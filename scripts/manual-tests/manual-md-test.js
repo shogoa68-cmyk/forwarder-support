@@ -9,7 +9,7 @@ const src = [
   '---', 'id: demo', 'title: デモ', 'group: はじめに', 'order: 5', 'level: 初級', 'open: tab-x', 'covers: tab-x, tab-y', 'watch: js/a.js,  js/b.js', 'updated: 2026-11-01', '---',
   'はじめの段落で **太字** と `保存` と [別の章](#manual:other)。', '', '## 見出し', '- いち', '- に', '', '1. 一', '2. 二', '', '> 💡 ひとこと',
   '<script>alert(1)</script>', '',
-  '```lesson', 'id: les', 'title: 練習', 'open: tab-x', 'step: - | 説明だけ', 'click: .btn | 押す', 'else: .alt | 代わり', 'step: #z | 最後', '```',
+  '```lesson', 'id: les', 'title: 練習', 'open: tab-x', 'step: - | 説明だけ', 'click: .btn | 押す', 'else: .alt | 代わり', 'do: step:2', 'do: rm -rf', 'do: tab:tab-ops', 'step: #z | 最後', '```',
 ].join('\n');
 const c = M.parseChapter(src, 'demo.md');
 ok(c.id === 'demo' && c.order === 5 && c.covers.join() === 'tab-x,tab-y' && c.watch.join() === 'js/a.js,js/b.js', '設定：一覧はカンマで分ける', c);
@@ -19,6 +19,7 @@ ok(!/<script>/.test(c.html) && /&lt;script&gt;/.test(c.html), '本文：HTML は
 ok(c.lessons.length === 1 && c.lessons[0].steps.length === 3, '練習：手順を読む（else は直前の手順の代わり）', c.lessons);
 const st = c.lessons[0].steps;
 ok(st[0].sel === '' && !st[0].wait && st[1].sel === '.btn' && st[1].wait && st[1].alt && st[1].alt.sel === '.alt' && st[1].alt.text === '代わり', '練習：- は場所なし・click は押すと進む・else の中身', st);
+ok(JSON.stringify(st[2].pre) === '["step:2","tab:tab-ops"]' && !st[0].pre && !st[1].pre, '練習：do: は次の手順の前の切り替え（決まった操作だけ・ほかは捨てる）', st[2]);
 ok(/data-lesson="les"/.test(c.html), '本文：練習の置き場所');
 ok(!/\*\*|`/.test(c.text) && /別の章/.test(c.text), '検索用の文字：書式の記号は外す');
 

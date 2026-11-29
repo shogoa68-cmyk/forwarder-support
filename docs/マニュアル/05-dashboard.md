@@ -7,7 +7,7 @@ level: 初級
 open: tab-quote-make
 covers: 
 watch: js/quote/dash-top.js, js/quote/cloud.js, css/card-c3.css
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 `💼 見積を作る` を押して最初に出る画面が、チームの見積の一覧（ダッシュボード）です。
 
@@ -34,6 +34,7 @@ updated: 2026-11-28
 id: find-case
 title: 案件を探してみる（約 1 分）
 open: tab-quote-make
+do: dashboard
 step: #dtChips | 上のチップで、ステータス（作業中・提示済み・受注…）ごとに絞り込めます。
 else: - | ログインすると、チームの案件が一覧に並び、ここで絞り込めます。
 step: #qpdSearch | ここにお客様名・案件名・見積番号を入れると、その案件だけが出ます。
