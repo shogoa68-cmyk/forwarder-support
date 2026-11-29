@@ -313,6 +313,12 @@
     "date": "2026-11-12",
     "hash": "406e957cf8a6f205a76faa53eeb689b49adc7981"
   },
+  "fn:ai-ocr": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "61845e7e65a8c363486a09994cdeb62a22e63de4",
+    "note": "デプロイ・鍵・AI_OCR_ENABLED 設定済み（2026-11-29 動作確認）"
+  },
   "fn:cp-proxy": {
     "status": "legacy",
     "date": "2026-11-12",
