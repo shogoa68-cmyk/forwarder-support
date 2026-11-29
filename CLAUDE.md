@@ -161,6 +161,17 @@ Design 製の Industry 版デザイン（鋼青のブループリント調）を
 - 試験：`node scripts/manual-tests/manual-md-test.js`（16 項目）・`node scripts/ai-trainer-tests/ai-trainer-test.mjs`（27 項目）・`node scripts/design-tests/trainer-nav-test.js`（「次へ」だけで最後まで・ステップ①〜⑤へ自動で切り替わる・戻るでは動かない・`EDITOR=v1` も）・`node scripts/design-tests/manual-test.js`（AI は偽物・既定 Industry／`THEME=classic`／`W=390`・約 30 項目：画面・検索・❓・練習 5 件を最後まで・else・未ログイン・AI の答え・送る中身・エラー）。上段・メニューの数を数える `cat-more-test.js`（17／15）・❓ の行を数える `fab-hint-test.js`（9 行）・`help-glossary-test.js` を更新。
 - **未実施**：定期実行（予約した作業が毎週 `/update-manual` を実行して変更案（PR）を出す）は未設定／画面の写真入りの説明／練習の進み具合のチーム共有／AI の答えの評価（👍👎）。
 
+## 📰 業界ニュース分析（業界紙の記事の要約・トレンド・質問／2026-11・`js/industry-news.js`／`js/industry-news-schema.js`／`css/industry-news.css`）
+
+「📂 その他 → 📰 業界ニュース分析」（`#tab-industry`・`switchCategory('industry')`・`window.initIndustryNewsTab`）。Google ドライブに集めた業界紙（日本海事新聞）の PDF（`jmd_YYYYMMDD/記事.pdf`）を、**毎朝 Claude の予約した作業が `/ingest-news`（`.claude/commands/ingest-news.md`）で読み**、要約・分類して Supabase へ入れる。**記事は有料記事：本文・要約・分析結果は Supabase にだけ置き、リポジトリ・コミット・試験に書かない**（試験の記事は架空）。手順は `docs/業界ニュース分析-セットアップ.md`。
+- **保存先**：`docs/sql/industry-news.sql`（**Supabase で実行する前提**・未実行なら画面に案内）＝`news_articles`（掲載日・版面・題名・3 行まとめ `summary`・要点 `points`・営業での使い方 `sales_angle`・重要度 1〜3・テーマ `topics`・会社 `companies`・港 `ports`・航路 `routes`・地域 `regions`・本文 `body`・URL・ドライブの URL・**`org_id`＝将来のマルチテナント用（いまは null）**・同じ `file_id` は上書き）と `news_digests`（日ごとのひと言と要点）。読む＝チームメンバー、消す＝管理者、**書くのは合言葉つきの `news_ingest`／取り込み済みを返す `news_known` だけ**（合言葉は引数か**ヘッダー `x-news-token`**＝クラウド環境の「ネットワークの秘密」で付けると作業側に値が見えない）。古い本文の掃除 `news_purge_bodies(365)`。
+- **形の決まり**：`industry-news-schema.js`（ブラウザ `window.NewsSchema`・Node の `require` 共用）＝テーマ 12 個の固定の一覧 `TOPICS`（自由に作るとトレンドがばらけるため）・`normalizeArticle`／`normalizeDigest`・PDF の先頭から掲載日を読む `parseJmdHeader`。
+- **取り込みスクリプト**：`node scripts/news/post-news.js known [--since]`／`check 分析結果.json`／`post 分析結果.json`（誤りが 1 件でもあれば送らない・50 件ずつ）。
+- **画面**：5 つの見方＝📅 今日のまとめ（日ごとの 3 行まとめ・🔥 要注目・テーマ別）／🔎 記事を探す（言葉・テーマ・期間・要注目・札で絞る）／📈 トレンド（テーマ・会社・港・航路・地域ごとの 8 週の週別本数の小さな棒・直近 2 週とその前 2 週の増減・「話題が増えています」）／🔗 つながり（直近 30 日の記事×マスターのお客様・サブコン・港、進行中の案件の港・お客様＝`nameCanon` で別名をそろえて照合）／💬 質問する。記事の詳細は `#inModal`（Esc で閉じる）。**通信量のため一覧は本文なしで直近 180 日・5 分は使い回す**。データの読み書きは `Data` の 1 か所だけ（`window.industryNews.data`）。
+- **質問する**：Edge Function `news-ask`（`supabase/functions/news-ask/{logic.ts,index.ts}`・貼り付け用 `supabase/news-ask-single/index.ts`＝`node scripts/cp-tests/build-edge-single.mjs news-ask`）。画面が言葉の一致・新しさで選んだ記事の **id だけ**（10 本まで）と質問を送り、本文は関数がログインした人の権限で読む。`claude-opus-5-5`・effort medium・構造化出力 `{answer, sources, followups}`（知らない id は捨てる）・断られたときの代わり・1 人 1 分 8 回。Secrets＝`ANTHROPIC_API_KEY`／`NEWS_ASK_ENABLED=1`／`NEWS_ASK_ALLOWED_ORIGINS`。未設定のときは関係しそうな記事を出すだけ。
+- 試験：`node scripts/news-tests/news-logic-test.mjs`（32・`TARGET=single` 34）・`node scripts/design-tests/industry-news-test.js`（29・`THEME=classic`／`W=390` 30）・`bash scripts/sql-tests/industry-news-sql-test.sh`（25）。マニュアルは `docs/マニュアル/14-industry-news.md`。「その他」のメニューが 1 つ増えたので `cat-more-test.js` は 18／16。
+- **未実施**：毎朝の予約した作業の設定（SQL・合言葉の登録のあと）／記事の既読・お気に入り・メモ／お客様ごとの「話せる話題」の通知／他の業界紙／販売時の会社ごとの取り込み（サーバー側＋Claude API）。
+
 ## 📱 統計画面のスマホ版（Design 案B「今日の確認」・2026-11・第1〜3回・`js/stats-mobile.js`／`css/stats-mobile.css`）
 
 〜600px のときだけ、既存の `#tab-stats`（タブ 14 個・数字カード 6 枚・各ペイン）の上に薄い表示層を足す（PC は変えない・既存の DOM／id／onclick は残し、`#tab-stats` に付けるクラス `sm-on`／`sm-view-home`／`sm-view-pane` で出し分け。見積のスマホ版 `#mcList` と同じ方針）。依頼は `docs/design-handoff/requests/14-…`、Design 回答は案B（3 案から採用）。
