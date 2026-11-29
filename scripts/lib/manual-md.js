@@ -22,9 +22,12 @@ function parseFront(src) {
 // ```lesson ... ``` を取り出す
 function parseLesson(text) {
   const L = { id: '', title: '', open: '', steps: [] };
+  let pre = [];
   text.split(/\r?\n/).forEach(line => {
-    const m = /^(id|title|open|step|click|else):\s*(.*)$/.exec(line.trim());
+    const m = /^(id|title|open|step|click|else|do):\s*(.*)$/.exec(line.trim());
     if (!m) return;
+    // do: 次の手順を出す前に、画面を自動で切り替える（dashboard／step:N／tab:tab-…）
+    if (m[1] === 'do') { const a = m[2].trim(); if (/^(dashboard|step:[1-5]|tab:tab-[a-z0-9-]+)$/.test(a)) pre.push(a); return; }
     if (m[1] === 'step' || m[1] === 'click' || m[1] === 'else') {
       const i = m[2].indexOf('|');
       const sel = (i < 0 ? '-' : m[2].slice(0, i)).trim();
@@ -33,6 +36,7 @@ function parseLesson(text) {
       // else: 直前の手順の場所が画面に無いときの、代わりの場所と説明（「-」なら説明だけ）
       if (m[1] === 'else') { const prev = L.steps[L.steps.length - 1]; if (prev && !prev.alt) prev.alt = st; return; }
       st.wait = m[1] === 'click';
+      if (pre.length) { st.pre = pre; pre = []; }
       L.steps.push(st);
     } else L[m[1]] = m[2].trim();
   });

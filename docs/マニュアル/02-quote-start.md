@@ -7,7 +7,7 @@ level: 初級
 open: tab-quote-make
 covers: tab-quote-make
 watch: js/quote/editor-v2.js, js/quote/steps-b.js, js/quote/new-quote-chooser.js, js/quote/case-info.js, js/quote/cond-flow.js, js/quote/route-flow.js, js/quote/cargo-flow.js
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 見積の入力画面は、**5 つの手順（ステップ）** に分かれています。上から順に入れていけば、見積ができあがります。
 
@@ -39,13 +39,28 @@ updated: 2026-11-28
 id: first-quote
 title: 見積を 1 件作ってみる（約 3 分）
 open: tab-quote-make
-step: - | 見積の入力の流れを、実際の画面で 1 歩ずつ見ていきます。途中でやめても大丈夫です。
-click: .qpd-newcard | ここが「新しい見積」のカードです。押してみましょう。（画面が変わったら次へ進みます）
-else: .qpd-local-link | いまはログインしていないので、「ログインせず試す」で練習できます（保存はできません）。押してみましょう。
-step: #nqOverlay | 「一から作成」を選ぶと、まっさらな見積が始まります。似ている過去の案件を下敷きにすることもできます。
+do: dashboard
+step: - | 見積の入力の流れを、実際の画面で 1 歩ずつ見ていきます。画面は自動で切り替わります。途中でやめても大丈夫です。
+click: .qpd-newcard | ここが「新しい見積」のカードです。押してみましょう。（「次へ」を押すと、代わりに押して進みます）
+else: .qpd-local-link | いまはログインしていないので、「ログインせず試す」で練習できます（保存はできません）。押してみましょう。（「次へ」でも進みます）
+click: #nqOverlay [data-nq="blank"] | 「一から作成」を選ぶと、まっさらな見積が始まります。似ている過去の案件を下敷きにすることもできます。
 else: - | 見積の入力画面が開きました。ここから ① 基本 → ⑤ 出力 の順に入れていきます。
+do: step:1
 step: #qf-customer | ① 基本：お客様の名前を入れます。マスターに登録したお客様は、候補から選べます。
 step: #qf-person | ご担当者の名前を入れます。「様」は自動で付くので、入れなくて大丈夫です。
-step: #e2Steps | 左の数字で、② ルート・③ 貨物・④ 費用・⑤ 出力へ移れます。
-step: #qadMode | 入れ終わったら、右上のここで保存します。保存すると、チームの一覧に並びます。
+do: step:2
+step: .cond-prim-group-inco | ② ルート：まず貿易条件（インコタームズ）を選びます。続けて、輸出／輸入と輸送モード（FCL・LCL・航空など）が選べるようになります。
+else: #section-cond | ② ルート：貿易条件・輸出／輸入・輸送モードを選び、積み港と揚げ港を入れます。
+step: #z2Pol | 積み港（POL＝荷物を船に積む港）と、揚げ港（POD＝荷物を降ろす港）を入れます。
+do: step:3
+step: #cond-cargo | ③ 貨物：品名・HS コード・コンテナの本数や荷姿を入れます。
+else: #section-cargo | ③ 貨物：品名・HS コード・コンテナの本数や荷姿を入れます。
+do: step:4
+step: #e2CostBar .e2-primary | ④ 費用：まず「＋ サブコンを追加」で協力会社の枠を作り、その中に料金の明細を入れます。
+else: #section-table | ④ 費用：協力会社（サブコン）ごとに料金の明細を入れます。仕入と乗せ幅を入れると、売値が自動で出ます。
+do: step:5
+step: #remarkTextarea | ⑤ リマーク・出力：見積書に添える注意書きを入れます。定型文からも選べます。
+step: #e2Out | できあがったら、ここから御見積書（PDF）を出せます。
+else: - | できあがったら、右上の「PDF」「プレビュー」から御見積書を出せます。
+step: #qadMode | 最後に、右上のここで保存します。保存すると、チームの一覧に並びます。
 ```
