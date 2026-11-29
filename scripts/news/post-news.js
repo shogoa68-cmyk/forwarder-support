@@ -16,6 +16,13 @@
  * ※ 記事の中身は業界紙の有料記事。この JSON はリポジトリに置かない（作業用の一時フォルダに置いて、送ったら消す）。
  */
 'use strict';
+// Node の fetch は、何も指定しないと環境変数 HTTPS_PROXY（作業環境の通信の通り道）を使わずに直接つなぐ。
+// クラウド環境の「ネットワークの秘密」（ヘッダー x-news-token）はその通り道で付くので、通らないと合言葉が届かない。
+// プロキシがある環境では、NODE_USE_ENV_PROXY=1 を付けて自分をもう一度起動する（Node 22.21 以降の機能）。
+if ((process.env.HTTPS_PROXY || process.env.https_proxy) && process.env.NODE_USE_ENV_PROXY !== '1' && require.main === module) {
+  const r = require('child_process').spawnSync(process.execPath, ['--no-warnings', ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, NODE_USE_ENV_PROXY: '1' } });
+  process.exit(r.status == null ? 1 : r.status);
+}
 const fs = require('fs');
 const path = require('path');
 const S = require(path.join(__dirname, '..', '..', 'フォワーダー支援', 'js', 'industry-news-schema.js'));
