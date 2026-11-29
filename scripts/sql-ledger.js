@@ -205,13 +205,14 @@ const STATUS = {
   changed: '変更あり',
   unknown: '不明',
   legacy: '過去分',
+  skip: '実行しない',
   applied: '渡し済み',
 };
 
 // 状態の判定。基準日（--baseline）を決めたあとは、印のないものは「新しい分＝未渡し」として扱う
 function judge(m, hash, onMain, marks) {
   if (m && m.status === 'legacy') return m.hash === hash ? 'legacy' : 'changed';
-  if (m && m.status === 'skip') return 'applied';
+  if (m && m.status === 'skip') return 'skip';
   if (m) return m.hash === hash ? 'applied' : 'changed';
   const hasBaseline = !!(marks._meta && marks._meta.baseline);
   return (onMain && !hasBaseline) ? 'unknown' : 'pending';
@@ -272,13 +273,15 @@ function renderMd(rows, meta) {
   o += `| 🟠 変更あり | ${cnt('changed')} | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |\n`;
   if (cnt('unknown')) o += `| ⚪ 不明 | ${cnt('unknown')} | 渡したか記録がない（確認待ち） |\n`;
   o += `| 📦 過去分 | ${cnt('legacy')} | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |\n`;
-  o += `| 🟢 渡し済み | ${cnt('applied')} | 実行・デプロイ済み（日付つき） |\n\n`;
+  o += `| 🟢 渡し済み | ${cnt('applied')} | 実行・デプロイ済み（日付つき） |\n`;
+  o += `| ⛔ 実行しない | ${cnt('skip')} | 機能を廃止した・使わないと決めたもの（メモに理由） |\n\n`;
   o += '## 使い方\n\n';
   o += '1. SQL を新しく作る → 台帳には何もしなくてよい（`node scripts/sql-ledger.js` で自動的に「未渡し」に出る）。\n';
   o += '2. 渡していない SQL をまとめて出す：`node scripts/sql-ledger.js --pending`（Supabase の SQL Editor に貼る）。関数は一覧と貼り付け用ファイルの場所が出る。\n';
   o += '3. 実行・デプロイしたら：`node scripts/sql-ledger.js --mark <名前>`（例：`--mark master-news.sql`／`--mark cp-proxy`）。Claude に「○○ を渡した」と伝えても同じ。\n';
-  o += '4. 過去分は管理しない方針（`--baseline` で基準日を決めて「過去分」にする）。あとで未実行と分かったら `--unmark`。\n';
-  o += '5. 台帳（このファイル）は `node scripts/sql-ledger.js` で作り直す。**別セッションの分を見るには先に `--fetch`**（全ブランチの最新を取り込む）。\n\n';
+  o += '4. 実行しないと決めたものは `--skip <名前> --note 理由`（「⛔ 実行しない」。戻すときは `--unmark`）。\n';
+  o += '5. 過去分は管理しない方針（`--baseline` で基準日を決めて「過去分」にする）。あとで未実行と分かったら `--unmark`。\n';
+  o += '6. 台帳（このファイル）は `node scripts/sql-ledger.js` で作り直す。**別セッションの分を見るには先に `--fetch`**（全ブランチの最新を取り込む）。\n\n';
   o += '※ まだ push していないブランチの SQL は、その作業ツリーでしか見えません。別セッションの SQL は、そのセッションが push した時点で拾えます。\n';
   o += '※ 台帳ファイルを別ブランチと同時に編集して競合したら、どちらかを採用してから `node scripts/sql-ledger.js` を実行すれば作り直せます（印は json 側。json が競合したら両方の行を残す）。\n\n';
 
@@ -301,6 +304,7 @@ function renderMd(rows, meta) {
   table('🟠 変更あり（渡したあとに書き換えた）', by('changed'), false);
   if (cnt('unknown')) table('⚪ 不明（実行したか記録なし）', by('unknown'), false);
   table('🟢 渡し済み', by('applied'), true);
+  table('⛔ 実行しない（不要）', by('skip'), true);
   o += `<details><summary>📦 過去分（管理対象外・${cnt('legacy')} 件）${basel ? '・基準日 ' + basel : ''}</summary>\n\n`;
   o += '基準日より前に作った SQL／関数です。渡したかどうかは管理していません。あとで「実行していなかった」と分かったら `node scripts/sql-ledger.js --unmark <名前>` で未渡しに戻せます。\n\n';
   o += '| 名前 | 何のためか |\n|---|---|\n';
@@ -330,6 +334,19 @@ if (has('--baseline')) {
   marks._meta = Object.assign({}, marks._meta, { baseline: date });
   saveMarks(marks);
   console.error(`📦 基準日を ${date} にしました。いまある「不明」${targets.length} 件を「過去分（管理対象外）」にしました。これ以降の新しい SQL／関数は「未渡し」から管理します`);
+} else if (has('--skip')) {
+  const date = opt('--date') || today();
+  const note = opt('--note') || '';
+  const targets = positional('--skip').map((x) => { const n = x.replace(/^fn:/, ''); return rows.some((r) => r.kind === 'fn' && r.label === n) ? 'fn:' + n : normPath(x); });
+  if (!targets.length) { console.error('対象を指定してください（例：--skip a.sql --note 理由）'); process.exit(1); }
+  for (const p of targets) {
+    const r = rows.find((x) => x.path === p);
+    if (!r) { console.error('見つかりません: ' + p); continue; }
+    marks[p] = { status: 'skip', date, hash: r.blob };
+    if (note) marks[p].note = note;
+  }
+  saveMarks(marks);
+  console.error(`⛔ ${targets.length} 件を「実行しない」にしました`);
 } else if (has('--mark') || has('--mark-unknown')) {
   const date = opt('--date') || today();
   const note = opt('--note') || '';
@@ -355,7 +372,7 @@ if (has('--baseline')) {
   saveMarks(marks);
 }
 
-const final = (has('--baseline') || has('--mark') || has('--mark-unknown') || has('--unmark')) ? build().rows : rows;
+const final = (has('--baseline') || has('--skip') || has('--mark') || has('--mark-unknown') || has('--unmark')) ? build().rows : rows;
 
 if (has('--pending')) {
   const list = final.filter((r) => r.kind === 'sql' && (r.status === 'pending' || r.status === 'changed'));
@@ -385,5 +402,5 @@ if (has('--json')) {
 fs.writeFileSync(MD_FILE, renderMd(final, loadMarks()._meta), 'utf8');
 const c = (s) => final.filter((r) => r.status === s).length;
 console.log(`台帳を作り直しました: ${path.relative(ROOT, MD_FILE)}`);
-console.log(`  🔴 未渡し ${c('pending')} ／ 🟠 変更あり ${c('changed')} ／ 🟢 渡し済み ${c('applied')} ／ 📦 過去分 ${c('legacy')}` + (c('unknown') ? ` ／ ⚪ 不明 ${c('unknown')}` : ''));
+console.log(`  🔴 未渡し ${c('pending')} ／ 🟠 変更あり ${c('changed')} ／ 🟢 渡し済み ${c('applied')} ／ 📦 過去分 ${c('legacy')}` + (c('skip') ? ` ／ ⛔ 実行しない ${c('skip')}` : '') + (c('unknown') ? ` ／ ⚪ 不明 ${c('unknown')}` : ''));
 for (const r of final.filter((x) => x.status === 'pending' || x.status === 'changed')) console.log(`  - [${STATUS[r.status]}] ${r.kind === 'fn' ? '🧩 関数 ' + r.label : r.path}  (${r.source})`);

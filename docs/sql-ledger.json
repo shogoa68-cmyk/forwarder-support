@@ -87,6 +87,24 @@
     "date": "2026-11-12",
     "hash": "4f863a537d815dc452c0d32b0ec8275bba3d05ac"
   },
+  "docs/sql/email-import-feedback.sql": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "774eb834202b742fdbef615c6a50a967931a3743",
+    "note": "ユーザーが Supabase で実行済みと連絡"
+  },
+  "docs/sql/email-import-unread.sql": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "6a5cfef43b871d3e8f93592a3d28510b60d77d62",
+    "note": "ユーザーが Supabase で実行済みと連絡"
+  },
+  "docs/sql/email-rule-proposals.sql": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "4ed717a3344458ed8d2fd3002ffcc060b864a411",
+    "note": "ユーザーが Supabase で実行済みと連絡"
+  },
   "docs/sql/feedback-ai-export.sql": {
     "status": "legacy",
     "date": "2026-11-12",
@@ -122,6 +140,18 @@
     "date": "2026-11-12",
     "hash": "a21e3049c0368f382147acdc41e78bb555c60282"
   },
+  "docs/sql/ops-cards.sql": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "6a40836101580d8a3dfff2d17ec362410d46b0ac",
+    "note": "ユーザーが Supabase で実行済みと連絡"
+  },
+  "docs/sql/ops-files.sql": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "e32f7207c390751fb4e5e88f95bb20a79ca12582",
+    "note": "ユーザーが Supabase で実行済みと連絡"
+  },
   "docs/sql/org-teams.sql": {
     "status": "applied",
     "date": "2026-11-18",
@@ -132,6 +162,12 @@
     "status": "legacy",
     "date": "2026-11-12",
     "hash": "3d96d9ea19b50ae67d56f17ec448a0ad18d38732"
+  },
+  "docs/sql/quote-preset-links-hierarchy.sql": {
+    "status": "skip",
+    "date": "2026-11-29",
+    "hash": "c055799182413c4820b3a565aa53624a7762f787",
+    "note": "メイン／サブの案は廃止の方針（未実行のまま）"
   },
   "docs/sql/quote-preset-links.sql": {
     "status": "legacy",
@@ -147,6 +183,12 @@
     "status": "legacy",
     "date": "2026-11-12",
     "hash": "9435623f0a2bac76bee3a313a7b77a36f72ec20e"
+  },
+  "docs/sql/quote-temp-files.sql": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "d564e87ab64b893888317da71f53750ca42e5cf5",
+    "note": "ユーザーが Supabase で実行済みと連絡"
   },
   "docs/sql/remark-presets-cargo-verify.sql": {
     "status": "legacy",
@@ -177,6 +219,12 @@
     "status": "legacy",
     "date": "2026-11-12",
     "hash": "06fc4ee0d610d50a4fb9549606b2cef1dc0982d7"
+  },
+  "docs/sql/write-guards.sql": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "90b220febeb3079a59befd0a24185c67e04c310f",
+    "note": "ユーザーが Supabase で実行済みと連絡"
   },
   "docs/supabase-alias-rules-setup.sql": {
     "status": "legacy",
