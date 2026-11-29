@@ -208,7 +208,7 @@
       '<p class="trn-b-h"><span id="trnBTitle"></span><span id="trnBStep"></span></p><p class="trn-b-t" id="trnBText"></p><p class="trn-b-miss" id="trnBMiss" hidden>この場所は、いまの画面には見つかりません。説明だけ読んで「次へ」を押してください。</p>' +
       '<div class="trn-b-acts"><button type="button" class="trn-b-btn" data-tour="stop">やめる</button><span></span><button type="button" class="trn-b-btn" data-tour="prev">← 戻る</button><button type="button" class="trn-b-btn trn-b-pri" data-tour="next">次へ →</button></div></div>';
     document.body.appendChild(t);
-    t.addEventListener('click', (e) => { const b = e.target.closest('[data-tour]'); if (!b) return; const a = b.dataset.tour; if (a === 'stop') stopLesson(); else if (a === 'prev') go(_tour.i - 1); else go(_tour.i + 1); });
+    t.addEventListener('click', (e) => { const b = e.target.closest('[data-tour]'); if (!b) return; const a = b.dataset.tour; if (a === 'stop') stopLesson(); else if (a === 'prev') go(_tour.i - 1); else next(); });
   }
   function findTarget(sel) {
     if (!sel) return null;
@@ -248,17 +248,58 @@
     left = Math.max(12, Math.min(vw - bw - 12, left));
     bub.style.left = Math.round(left) + 'px'; bub.style.top = Math.round(top) + 'px';
   }
-  function go(i) {
+  // ---- 画面の自動切り替え（原稿の do:）。決まった操作だけ（任意のコードは動かさない） ----
+  const SECS = { 1: 'section-ref', 2: 'section-cond', 3: 'section-cargo', 4: 'section-table', 5: 'section-remark' };
+  function openTab(id) {
+    const t = document.getElementById(id);
+    if (t && t.classList.contains('active')) return;
+    const b = document.querySelector('.cat-btn[aria-controls="' + id + '"]'); if (b) b.click();
+  }
+  async function runAction(a) {
+    try {
+      if (a === 'dashboard') {
+        openTab('tab-quote-make');
+        const t = document.getElementById('tab-quote-make');
+        if (t && !t.classList.contains('qp-dash') && window.qpBackToDashboard) await window.qpBackToDashboard();
+      } else if (a.indexOf('step:') === 0) {
+        const n = a.slice(5);
+        openTab('tab-quote-make');
+        const b = document.querySelector('#e2Steps [data-e2s="' + n + '"]');
+        if (b) b.click();
+        else { const sec = document.getElementById(SECS[n]); if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      } else if (a.indexOf('tab:') === 0) openTab(a.slice(4));
+    } catch (e) { /* 切り替えに失敗しても練習は続ける */ }
+  }
+  // 「次へ」：押す手順（click:）なら、その場所を代わりに押してから次へ（押せる場所が無ければそのまま次へ）
+  function next() {
+    if (!_tour || _tour.busy) return;
+    const st = _tour.L.steps[_tour.i];
+    if (st && st.wait && _tour.el && document.contains(_tour.el)) {
+      const i = _tour.i; _tour.busy = true;
+      try { _tour.el.click(); } catch (e) { }
+      setTimeout(() => { if (_tour) { _tour.busy = false; if (_tour.i === i) go(i + 1); } }, 500);
+      return;
+    }
+    go(_tour.i + 1);
+  }
+  async function go(i) {
     if (!_tour) return;
     const n = _tour.L.steps.length;
     if (i >= n) return finishLesson();
+    const forward = i > _tour.i || !_tour.started;
+    _tour.started = true;
     _tour.i = Math.max(0, i); _tour.waited = false;
     const st = _tour.L.steps[_tour.i];
+    // 進むときだけ、この手順の前の画面の切り替え（do:）を自動で行う（戻るときは今の画面のまま）
+    if (forward && st.pre && st.pre.length) {
+      const me = _tour;
+      for (const a of st.pre) { await runAction(a); if (_tour !== me) return; }
+    }
     $('trnBTitle').textContent = _tour.L.title;
     $('trnBStep').textContent = (_tour.i + 1) + ' / ' + n;
     $('trnBText').textContent = st.text;
     const nx = document.querySelector('#trnBubble [data-tour="next"]');
-    nx.textContent = _tour.i === n - 1 ? '終わる ✓' : (st.wait ? '次へ（押さずに進む）' : '次へ →');
+    nx.textContent = _tour.i === n - 1 ? '終わる ✓' : (st.wait ? '次へ（代わりに押す）' : '次へ →');
     document.querySelector('#trnBubble [data-tour="prev"]').disabled = _tour.i === 0;
     const t0 = Date.now();
     clearInterval(_tour.timer);
@@ -275,7 +316,8 @@
   function onDocClick(e) {
     if (!_tour) return;
     const st = _tour.L.steps[_tour.i];
-    if (!st || !st.wait || !_tour.el) return;
+    if (!st || !st.wait || !_tour.el || _tour.busy) return;
+    if (!e.isTrusted) return;                       // 「次へ」で代わりに押したとき（プログラムのクリック）は数えない
     if (e.target.closest('#trnTour')) return;
     if (_tour.el.contains(e.target)) { const i = _tour.i; setTimeout(() => { if (_tour && _tour.i === i) go(i + 1); }, 450); }
   }
@@ -290,7 +332,7 @@
       if (!tab || !tab.classList.contains('active')) { const b = document.querySelector('.cat-btn[aria-controls="' + L.open + '"]'); if (b) b.click(); }
     }
     ensureTour();
-    _tour = { L, i: 0, timer: 0, el: null, waited: false };
+    _tour = { L, i: 0, timer: 0, el: null, waited: false, started: false, busy: false };
     $('trnTour').hidden = false;
     document.body.classList.add('trn-touring');
     document.addEventListener('click', onDocClick, true);

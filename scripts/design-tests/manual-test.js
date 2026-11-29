@@ -70,7 +70,7 @@ const ok = (n, c, x) => { if (c) pass++; else fail++; console.log((c ? 'PASS ' :
   // 未ログインの試験では「新しい見積」のカードが無い → 代わり（else:）の「ログインせず試す」を囲む
   const alt = await p.evaluate(() => { const a = document.querySelector('.qpd-local-link'); const r = document.getElementById('trnRing').getBoundingClientRect(); const ar = a && a.getBoundingClientRect(); return { a: !!a, near: a ? Math.abs(r.left + 6 - ar.left) < 4 && Math.abs(r.top + 6 - ar.top) < 4 : null, txt: document.getElementById('trnBText').textContent, miss: !document.getElementById('trnBMiss').hidden }; });
   ok('場所が無いときは代わりの場所（else:）を囲み、代わりの説明を出す', t2.card || (alt.a && alt.near && /ログインせず試す/.test(alt.txt) && !alt.miss), alt);
-  await p.evaluate((c) => document.querySelector(c ? '.qpd-newcard' : '.qpd-local-link').click(), t2.card);
+  await p.click(t2.card ? '.qpd-newcard' : '.qpd-local-link');   // 本人が押す（プログラムのクリックは「次へ」の代わり押しと区別して数えない）
   await p.waitForTimeout(1000);
   ok('枠の場所を押すと自動で次の歩へ進む', await p.evaluate(() => /^3 \//.test(document.getElementById('trnBStep').textContent)), null);
   await p.waitForTimeout(1700);
@@ -126,8 +126,8 @@ const ok = (n, c, x) => { if (c) pass++; else fail++; console.log((c ? 'PASS ' :
   for (const id of ids) {
     await p.evaluate((id) => window.trainerStartLesson(id), id);
     const n = await p.evaluate((id) => window.manualLesson(id).steps.length, id);
-    for (let i = 0; i < n; i++) { await p.waitForTimeout(120); await p.evaluate(() => document.querySelector('#trnBubble [data-tour="next"]').click()); }
-    await p.waitForTimeout(150);
+    for (let i = 0; i < n; i++) { await p.waitForTimeout(700); if (!(await p.evaluate(() => window.trainerActive()))) break; await p.evaluate(() => document.querySelector('#trnBubble [data-tour="next"]').click()); }
+    await p.waitForTimeout(900);
     if (await p.evaluate(() => window.trainerActive())) { allDone = false; console.log('  止まった練習:', id); await p.evaluate(() => window.trainerStopLesson()); }
   }
   ok('練習 ' + ids.length + ' 件を最後まで進められる', allDone && ids.length >= 5, ids);
