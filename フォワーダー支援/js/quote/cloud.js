@@ -2445,14 +2445,23 @@
   window.cloudMigrateLocalPresets = cloudMigrateLocalPresets;
   window.cloudDiscardLocalPresets = cloudDiscardLocalPresets;
   // 新規見積（ダッシュボード or 未ログインの「ログインせず作成」から）→ エディタへ
+  // まだ保存していない新しい案件の番号（使い回し用）。保存済みの案件を開いていたら空。
+  function _unsavedRefForReuse() {
+    if (_loadedCloudId) return '';
+    const el = document.getElementById('qf-ref');
+    return el ? el.value.trim() : '';
+  }
   function qpNewQuote() {
     if (window.qtOwnGuard && window.qtOwnGuard(() => qpNewQuote())) return;   // 別のタブで見積を開いているときは止めて聞く
+    const prevRef = _unsavedRefForReuse();
     _exitShareEditing();
     _clearQuoteForm();
     _loadedCloudId = null; _loadedCloudTs = null;
     _resetQspChat();   // 右レールの「申し送り」に前の案件の内容を残さない
     if (typeof setCurrentQuoteName === 'function') setCurrentQuoteName('');
     _applyShareMode('edit');
+    // 新しい案件にも見積もり番号を自動で付ける（以前は起動時・ログイン時にしか付かず、2件目以降は空のままだった）
+    if (typeof window.maybeAutoFillRef === 'function') window.maybeAutoFillRef({ reuse: prevRef });
     qpShowEditor();
     window.scrollTo({ top: 0, behavior: 'instant' });   // ダッシュボードを下までスクロールしていても、新規は先頭から
     qfRenderAttachments();
@@ -2827,12 +2836,15 @@
     o = o || {};
     if (!_getClient() || !_cloudUser) { quoteShowToast('⚠️ 保管するには先に Google でログインしてください', 'warn'); return false; }
     // 未保存の確認は、モーダルを開く前（eiOpenStoreFromDashboard → cloudConfirmLeaveUnsaved）に済んでいる
+    const prevRef = _unsavedRefForReuse();
     _exitShareEditing();
     _clearQuoteForm();
     _loadedCloudId = null; _loadedCloudTs = null;
     _resetQspChat();
     if (typeof setCurrentQuoteName === 'function') setCurrentQuoteName('');
     _applyShareMode('edit');
+    // 保管した案件にも見積もり番号を付ける（あとで取り込む前から、メールの件名・検索に使えるように）
+    if (typeof window.maybeAutoFillRef === 'function') window.maybeAutoFillRef({ reuse: prevRef });
     const setV = (id, v) => { const e = document.getElementById(id); if (e && v) e.value = v; };
     setV('qf-customer', o.customer);
     setV('qf-memo', o.memo);
