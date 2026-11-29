@@ -8,10 +8,10 @@
 
 | 状態 | 件数 | 意味 |
 |---|---|---|
-| 🔴 未渡し | 7 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
+| 🔴 未渡し | 5 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
 | 🟠 変更あり | 0 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
 | 📦 過去分 | 52 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
-| 🟢 渡し済み | 8 | 実行・デプロイ済み（日付つき） |
+| 🟢 渡し済み | 10 | 実行・デプロイ済み（日付つき） |
 | ⛔ 実行しない | 1 | 機能を廃止した・使わないと決めたもの（メモに理由） |
 
 ## 使い方
@@ -26,14 +26,12 @@
 ※ まだ push していないブランチの SQL は、その作業ツリーでしか見えません。別セッションの SQL は、そのセッションが push した時点で拾えます。
 ※ 台帳ファイルを別ブランチと同時に編集して競合したら、どちらかを採用してから `node scripts/sql-ledger.js` を実行すれば作り直せます（印は json 側。json が競合したら両方の行を残す）。
 
-## 🔴 未渡し（7）
+## 🔴 未渡し（5）
 
 | ファイル | 何のための SQL か | どこにある | メモ |
 |---|---|---|---|
 | `docs/sql/allowed-emails.sql` | 許可リスト（allowed_emails）の鍵（RLS）— 記録用 | claude/security-hardening-1 |  |
 | `docs/sql/master-history.sql` | マスターの変更履歴（追記のみ・書き換え不可）【案・まだ Supabase では実行していない】 | claude/wonderful-wright-e7b23p |  |
-| `docs/sql/master-request-details.sql` | マスターの申請に「詳細」と「申請メモ」を持たせる（マスター管理の「マスターを申請」から、詳細ごと申請できるように） | main |  |
-| `docs/sql/ops-jobs.sql` | 📦 進行管理：見積とつながらない進行（スポット／レギュラー） | main |  |
 | `docs/sql/saas-export-core-schema.sql` | SaaS 化 段階 1-0：核になる定義の書き出し（読み取り専用・SELECT だけ） | claude/peaceful-ptolemy-tkb2rk |  |
 | `docs/sql/trash-quote-presets.sql` | 削除の「ゴミ箱」化・段階 1（案件 quote_presets ＋ 連鎖で消える quote_preset_links） | claude/security-policy-ledger |  |
 | 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | main |  |
@@ -42,15 +40,17 @@
 
 （なし）
 
-## 🟢 渡し済み（8）
+## 🟢 渡し済み（10）
 
 | ファイル | 何のための SQL か | 渡した日 | メモ |
 |---|---|---|---|
 | `docs/sql/email-import-feedback.sql` | 📩 メール取込：行の「評価」の蓄積と、AI が読むための読み取り口（解析パターンを増やすための材料） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/email-import-unread.sql` | 📩 メール取込：「読み取れなかった行」の蓄積（解析パターンを増やすための材料） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/email-rule-proposals.sql` | 🤖 メール取込：サブコン別の読み取りルールを「AI が提案し、人が採用する」ための仕組み | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
+| `docs/sql/master-request-details.sql` | マスターの申請に「詳細」と「申請メモ」を持たせる（マスター管理の「マスターを申請」から、詳細ごと申請できるように） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/ops-cards.sql` | 📦 進行管理：作業カード（手順メモ・やりとり） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/ops-files.sql` | 📦 進行管理：作業カードの添付ファイル — js/quote/ops-progress.js | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
+| `docs/sql/ops-jobs.sql` | 📦 進行管理：見積とつながらない進行（スポット／レギュラー） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/org-teams.sql` | 🏢 組織とチーム（名簿の整理・ダッシュボードの「全体／組織／チーム／自分」の絞り込み用） | 2026-11-18 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/quote-temp-files.sql` | 一時ファイル置き場（案件ごと・3 時間で自動削除）— js/quote/temp-files.js | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/write-guards.sql` | 書き込みの守り（2026-11・QA で見つかった 2 件） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |

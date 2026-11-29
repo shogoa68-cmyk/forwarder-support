@@ -140,6 +140,12 @@
     "date": "2026-11-12",
     "hash": "a21e3049c0368f382147acdc41e78bb555c60282"
   },
+  "docs/sql/master-request-details.sql": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "f0a75dd2f6a87914056f50ce9be53896ab4f81e7",
+    "note": "ユーザーが Supabase で実行済みと連絡"
+  },
   "docs/sql/ops-cards.sql": {
     "status": "applied",
     "date": "2026-11-29",
@@ -150,6 +156,12 @@
     "status": "applied",
     "date": "2026-11-29",
     "hash": "e32f7207c390751fb4e5e88f95bb20a79ca12582",
+    "note": "ユーザーが Supabase で実行済みと連絡"
+  },
+  "docs/sql/ops-jobs.sql": {
+    "status": "applied",
+    "date": "2026-11-29",
+    "hash": "530bc46b1c24802e5ee98721e4fd5879e377e0e2",
     "note": "ユーザーが Supabase で実行済みと連絡"
   },
   "docs/sql/org-teams.sql": {
