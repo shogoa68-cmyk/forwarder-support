@@ -17,6 +17,7 @@ THEME=1 node scripts/design-tests/acts-grace-test.js       # つまみのメニ�
 node scripts/design-tests/master-cloud-test.js             # マスターのクラウド必須化・名前の突き合わせ（偽の Supabase）
 node scripts/design-tests/min-charge-test.js               # ミニマム（最低料金：Min. $28.00 or $0.15/kg）。THEME=1 で Industry
 node scripts/design-tests/new-case-entry-test.js           # ダッシュボードの「新しい見積を作る」入口（点線カード・0 件の案内）。THEME=1 で Industry
+node scripts/design-tests/new-quote-ref-test.js            # 見積もり番号の自動採番（新規見積・自由入力で保管・使い回し・日付またぎ）（偽の Supabase）
 ```
 
 - 末尾に `OK` が出れば全項目成功。失敗は `❌` / `FAIL` の行に出る。
