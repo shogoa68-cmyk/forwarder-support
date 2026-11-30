@@ -25,6 +25,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
     if (opts.noJobs) await ctx.addInitScript(() => { window.__noJobs = true; });
+    await ctx.addInitScript(() => { window.__opsUndoMs = 300; });
     await ctx.addInitScript(() => {
       try { localStorage.setItem('fwd.uiMode', 'detail');  } catch (e) {}
       const iso = d => { const t = new Date(); t.setDate(t.getDate() + d); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
