@@ -49,6 +49,8 @@ document.addEventListener('keydown',function(e){if((e.key==='ArrowUp'||e.key==='
     window.switchTab = function (tabId) {
       var wasOnQuote = document.getElementById('tab-quote-make')?.classList.contains('active');
       if (wasOnQuote && tabId !== 'quote-make') _savedQuoteScrollY = window.scrollY;
+      // 進行管理（Design 53）：見積の画面から開いたときだけ「← 見積もりに戻る」を出す
+      if (tabId === 'ops') { if (wasOnQuote) document.body.setAttribute('data-ops-from', 'quote'); else document.body.removeAttribute('data-ops-from'); }
       var r = _origSwitchTab.apply(this, arguments);
       try { updateBackToQuoteFab(); } catch (e) {}
       if (tabId === 'quote-make' && _savedQuoteScrollY !== null) {
