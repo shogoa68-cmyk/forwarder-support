@@ -2207,7 +2207,7 @@
   }
 
   // 一覧が描き直されるたび（cloud.js → dtRefresh）に、帯とタブを更新する
-  function refreshAll() { renderBand(); renderTab(); autoSync(); if ($('ojModal') && !$('ojModal').hidden) renderJob(); }
+  function refreshAll() { renderBand(); renderTab(); autoSync(); if ($('ojModal') && !$('ojModal').hidden) renderJob(); try { document.dispatchEvent(new CustomEvent('ops:changed')); } catch (e) {} }
   function hook() {
     const orig = window.dtRefresh;
     window.dtRefresh = function () { const r = orig ? orig.apply(this, arguments) : undefined; setTimeout(refreshAll, 0); if (!JOBS.loaded) setTimeout(() => loadJobs(), 0); return r; };
@@ -2235,5 +2235,12 @@
   window.opsAutoSync = () => autoSync(true);
   window.opsAutoApply = autoApply;   // 試験用
   window.opsSetIdFormat = (re, ex) => { ID_RE = re || null; ID_EX = ex || ''; };   // 基幹 ID の形（試験・形が変わったとき）
+  // ホーム画面（js/home.js）の数字：進行中・期限切れ・今日／明日の締め切り（読むだけ）
+  window.opsHomeCounts = function () {
+    if (!JOBS.loaded && !JOBS.loading) loadJobs();
+    const g = groupsOf(collect());
+    const soon = collectDl(g.all).filter(o => o.state === 'soon').length;
+    return { active: g.active.length, over: g.over.length, soon, ready: JOBS.loaded || JOBS.missing };
+  };
   window.opsSummaryOf = r => (isTarget(r) ? summary(stateOf(r)) : null);
 })();
