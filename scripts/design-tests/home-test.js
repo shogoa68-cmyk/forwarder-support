@@ -143,6 +143,24 @@ const http = require('http'), fs = require('fs'), path = require('path');
   if (!phone) ok('ほかの画面ではナビの「すべての機能」が選択中', await p.evaluate(() => document.getElementById('hmNavAll').classList.contains('hm-on') && !document.getElementById('hmNavHome').classList.contains('hm-on')));
 
   // すべての機能
+  // すべての機能は画面を切り替えず、その場で開閉するパネル
+  if (!phone) await click(p, '#hmNavAll'); else await click(p, '#homeTabbar [data-hm-tab="all"]');
+  await p.waitForTimeout(300);
+  ok('ナビのボタンでパネルが開く（画面は計算のまま）', await p.evaluate(() => window.homeAllOpen() && !document.getElementById('afPanel').hidden) && (await act(p)) === 'tab-calc', await act(p));
+  ok('パネルは画面の中に収まる', await p.evaluate(() => { const r = document.getElementById('afPanel').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1; }));
+  if (!phone) ok('開いている間はナビの「すべての機能」が選択中・aria-expanded', await p.evaluate(() => { const b = document.getElementById('hmNavAll'); return b.classList.contains('hm-on') && b.getAttribute('aria-expanded') === 'true'; }));
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+  ok('Esc で閉じる', await p.evaluate(() => !window.homeAllOpen() && document.getElementById('afPanel').hidden));
+  if (!phone) await click(p, '#hmNavAll'); else await click(p, '#homeTabbar [data-hm-tab="all"]');
+  await p.waitForTimeout(200);
+  await p.mouse.click(phone ? 10 : 6, phone ? 40 : 990); await p.waitForTimeout(200);
+  ok('外側（暗い所）を押すと閉じる', await p.evaluate(() => !window.homeAllOpen()));
+  if (!phone) await click(p, '#hmNavAll'); else await click(p, '#homeTabbar [data-hm-tab="all"]');
+  await p.waitForTimeout(200);
+  await click(p, '#afClose'); await p.waitForTimeout(200);
+  ok('✕ で閉じる', await p.evaluate(() => !window.homeAllOpen()));
+  if (!phone) { await click(p, '#hmNavAll'); await p.waitForTimeout(200); await click(p, '#hmNavAll'); await p.waitForTimeout(200);
+    ok('もう一度ボタンを押すと閉じる', await p.evaluate(() => !window.homeAllOpen())); }
   await p.evaluate(() => window.homeOpenAll()); await p.waitForTimeout(300);
   ok('すべての機能：16 個', await p.evaluate(() => document.querySelectorAll('#allfeatRoot .af-ft').length) === 16, await p.evaluate(() => document.querySelectorAll('#allfeatRoot .af-ft').length));
   ok('カテゴリは 7 つ（この順）', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('#allfeatRoot .af-cat h3')].map(h => h.firstChild.textContent))) === JSON.stringify(['計算', '本船・航路・サイバーポート', '料金・チャージ', '書類・通関・Booking', '情報共有', '管理・実績', 'ヘルプ']));
@@ -168,6 +186,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('元に戻すと戻る', (await st(p)).items.includes('master'));
   await click(p, '[data-af-open="docs"]'); await p.waitForTimeout(300);
   ok('機能のカード本体を押すとその機能が開く', (await act(p)) === 'tab-bldo', await act(p));
+  ok('機能を開くとパネルは閉じる', await p.evaluate(() => !window.homeAllOpen() && document.getElementById('afPanel').hidden));
 
   // ホームで小タブのタイル
   await p.evaluate(() => window.homeOpen()); await p.waitForTimeout(400);
