@@ -101,3 +101,41 @@ export function isOriginAllowed(origin: string, list: string[]): boolean {
   if (list.length) return list.includes(origin);
   return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 }
+
+// ---------- トークン（AI が読んだ・書いた量）と料金の目安 ----------
+// 100 万トークンあたりの米ドル（入力・出力・キャッシュから読む・キャッシュに書く＝5 分）。2026-11 の Anthropic の公開価格。
+// 知らないモデルは料金を出さない（null）。価格が変わったらここを直す。
+export const PRICES: Record<string, { in: number; out: number; cr: number; cw: number }> = {
+  'claude-opus-5-5': { in: 4, out: 20, cr: 0.20, cw: 5 },
+  'claude-opus-5': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-opus-4-8': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-opus-4-7': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.10, cw: 2.5 },
+  'claude-sonnet-5': { in: 2, out: 10, cr: 0.20, cw: 2.5 },
+  'claude-fable-5-2': { in: 8, out: 40, cr: 0.20, cw: 10 },
+  'claude-haiku-5-5': { in: 0.10, out: 0.50, cr: 0.01, cw: 0.125 },
+};
+export type Usage = { model: string; input: number; output: number; cacheRead: number; cacheWrite: number; total: number; usd: number | null };
+const n0 = (v: unknown) => { const x = Number(v); return isFinite(x) && x > 0 ? Math.round(x) : 0; };
+const priceOf = (m: string) => PRICES[String(m || '').replace(/-\d{8}$/, '')] || null;
+// 応答の usage から合計を出す。断られて別のモデルが答えたとき（fallback）は usage.iterations に試した分が並ぶので、それを全部足す
+export function usageOf(r: Record<string, unknown>, fallbackModel: string): Usage {
+  const model = s(r && r.model, 60) || fallbackModel;
+  const u = (r && r.usage && typeof r.usage === 'object') ? r.usage as Record<string, unknown> : {};
+  const its = Array.isArray(u.iterations) && u.iterations.length ? u.iterations as Record<string, unknown>[] : [u];
+  let input = 0, output = 0, cacheRead = 0, cacheWrite = 0, usd = 0, known = true;
+  its.forEach((it) => {
+    const i = n0(it.input_tokens), o = n0(it.output_tokens), cr = n0(it.cache_read_input_tokens), cw = n0(it.cache_creation_input_tokens);
+    input += i; output += o; cacheRead += cr; cacheWrite += cw;
+    const p = priceOf(s(it.model, 60) || model);
+    if (!p) known = false; else usd += (i * p.in + o * p.out + cr * p.cr + cw * p.cw) / 1e6;
+  });
+  return { model, input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite, usd: known ? Math.round(usd * 1e6) / 1e6 : null };
+}
+// 保存する行（news_questions）。答え・根拠・トークン・料金の目安
+export function questionRow(a: Ask, out: { answer: string; sources: string[]; followups: string[] }, u: Usage, email: string) {
+  return {
+    question: a.question, answer: out.answer, sources: out.sources, followups: out.followups, asked_by: String(email || '').toLowerCase(),
+    model: u.model, input_tokens: u.input, output_tokens: u.output, cache_read: u.cacheRead, cache_write: u.cacheWrite, cost_usd: u.usd,
+  };
+}

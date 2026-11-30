@@ -227,3 +227,23 @@
 }
 .rc-gap { stroke-dasharray: 2 5; opacity: .55; }
 .rc-xl .rc-yr { font-size: 12px; opacity: .8; }
+
+/* ---------- 💬 質問する：チームの質問とトークンの目安（news-questions.sql） ---------- */
+.in-asktabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.in-usage { margin-top: 8px; color: var(--in-sub); font-size: var(--text-xs, 12px); font-variant-numeric: tabular-nums; }
+.in-saved { margin-top: 2px; color: var(--in-sub); font-size: var(--text-xs, 12px); }
+.in-qhint { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0; color: var(--in-sub); font-size: var(--text-sm, 13px); }
+.in-tsum { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--in-line); border-radius: 8px; background: var(--in-bg); font-size: var(--text-sm, 13px); font-variant-numeric: tabular-nums; }
+.in-tsum-all { color: var(--in-sub); }
+.in-tbar { display: flex; gap: 8px; margin-bottom: 10px; }
+.in-tbar .in-q { flex: 1 1 auto; }
+.in-tqs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.in-tq { border: 1px solid var(--in-line); border-radius: 8px; background: var(--in-bg); }
+.in-tq.is-open { border-color: var(--in-pri); }
+.in-tq-head { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px 12px; border: 0; background: none; text-align: left; cursor: pointer; color: var(--in-ink); font: inherit; }
+.in-tq-q { font-weight: 700; font-size: var(--text-base, 14px); line-height: 1.5; }
+.in-tq-meta { color: var(--in-sub); font-size: var(--text-xs, 12px); font-variant-numeric: tabular-nums; }
+.in-tq-old { color: #9a4a06; font-weight: 700; }
+.in-tq-body { padding: 0 12px 12px; }
+.in-tq-acts { display: flex; gap: 8px; margin-top: 10px; }
+.in-btn-danger { color: #b42318; border-color: #f2b8b5; }

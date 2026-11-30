@@ -5,12 +5,13 @@
 //   ・API の鍵（ANTHROPIC_API_KEY）はここだけが持つ（ブラウザ・リポジトリには置かない）
 //   ・画面から受け取るのは「質問・直前のやりとり・根拠にしたい記事の id」だけ。記事の中身は、ここでログイン中の人の権限（RLS）で読む
 //     （画面が記事の中身を書き換えて渡せないように）
-//   ・質問・答えは保存しない・記録（ログ）にも書かない（件数と文字数だけ）
+//   ・質問と答え・トークン（AI が読んだ・書いた量）・料金の目安は、表 news_questions に保存する（docs/sql/news-questions.sql）。
+//     書くのはここだけ（サーバーの鍵 SUPABASE_SERVICE_ROLE_KEY）。表が無いときは保存せずに答えだけ返す。記録（ログ）には件数と文字数だけ
 //   ・ログイン済みのチームメンバーだけが使える
 //
 // 呼び方（POST・JSON・Authorization: Bearer <ログイン中のアクセストークン>）
 //   {action:'status'} → {ok, ready, reason, model}
-//   {action:'ask', question, history:[{role,text}], ids:[記事の id]} → {ok, answer, sources:[id], followups:[文]}
+//   {action:'ask', question, history:[{role,text}], ids:[記事の id]} → {ok, answer, sources:[id], followups:[文], usage:{…トークン・料金}, saved, qid}
 //
 // 必要な「秘密の設定」（supabase secrets set …・リポジトリには絶対に書かない）
 //   ANTHROPIC_API_KEY  … Claude API の鍵（AI OCR・AI トレーナーと同じ鍵でよい）
@@ -21,10 +22,11 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { allowRate, buildMessages, checkAsk, cleanAnswer, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT } from './logic.ts';
+import { allowRate, buildMessages, checkAsk, cleanAnswer, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, questionRow, readiness, SYSTEM_PROMPT, usageOf } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const rateLog = new Map<string, number[]>();
 
 function corsFor(req: Request): Record<string, string> {
@@ -95,8 +97,18 @@ Deno.serve(async (req) => {
     let parsed: unknown = null;
     try { parsed = JSON.parse(text); } catch (_e) { return fail(req, 502, 'bad_output', '答えの形が正しくありませんでした。もう一度どうぞ'); }
     const out = cleanAnswer(parsed, articles);
-    console.log(JSON.stringify({ event: 'news_ask', qlen: chk.ask.question.length, articles: articles.length }));   // 件数と長さだけ
-    return json(req, { ok: true, ...out });
+    const usage = usageOf(r, st.model);
+    // チームの質問として残す（失敗しても答えは返す）
+    let saved = false, qid: string | null = null;
+    if (SB_SERVICE) {
+      try {
+        const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+        const { data: ins, error: e4 } = await admin.from('news_questions').insert(questionRow(chk.ask, out, usage, user.email)).select('id').single();
+        if (!e4 && ins) { saved = true; qid = (ins as { id: string }).id; }
+      } catch (_e) { /* 保存できなくても答えは返す */ }
+    }
+    console.log(JSON.stringify({ event: 'news_ask', qlen: chk.ask.question.length, articles: articles.length, tokens: usage.total, saved }));   // 件数と長さだけ
+    return json(req, { ok: true, ...out, usage, saved, qid });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI が混み合っています。少し待ってからもう一度どうぞ');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI の鍵が正しくありません（管理者が確認してください）');

@@ -89,6 +89,15 @@ async function logicChecks(M, tag) {
   const log = new Map();
   ok(Array.from({ length: 8 }, () => M.allowRate(log, 'u', 1000)).every(Boolean) && !M.allowRate(log, 'u', 1000) && M.allowRate(log, 'u', 70000), tag + '回数：1 分 8 回まで');
   ok(M.isOriginAllowed('https://a.github.io', M.parseOrigins('"https://a.github.io/", https://b')) && !M.isOriginAllowed('https://evil', M.parseOrigins('https://a.github.io')), tag + '呼び出し元：許可した画面だけ');
+  // トークンと料金の目安
+  const u1 = M.usageOf({ model: 'claude-opus-5-5', usage: { input_tokens: 10000, output_tokens: 1000, cache_read_input_tokens: 2000, cache_creation_input_tokens: 400 } }, 'claude-opus-5-5');
+  eq([u1.input, u1.output, u1.cacheRead, u1.cacheWrite, u1.total], [10000, 1000, 2000, 400, 13400], tag + 'トークン：入力・出力・キャッシュの量と合計');
+  ok(Math.abs(u1.usd - (10000 * 4 + 1000 * 20 + 2000 * 0.2 + 400 * 5) / 1e6) < 1e-9, tag + '料金：Opus 5.5 の価格で計算', String(u1.usd));
+  const u2 = M.usageOf({ model: 'claude-opus-4-8', usage: { input_tokens: 100, output_tokens: 10, iterations: [{ type: 'message', model: 'claude-opus-5-5', input_tokens: 500, output_tokens: 0 }, { type: 'fallback_message', model: 'claude-opus-4-8', input_tokens: 100, output_tokens: 10 }] } }, 'claude-opus-5-5');
+  ok(u2.input === 600 && u2.output === 10 && Math.abs(u2.usd - (500 * 4 + 100 * 5 + 10 * 25) / 1e6) < 1e-9, tag + '料金：別のモデルが答えたときは試した分をそれぞれの価格で足す', JSON.stringify(u2));
+  eq(M.usageOf({ model: 'claude-unknown-9', usage: { input_tokens: 5, output_tokens: 5 } }, 'x').usd, null, tag + '料金：知らないモデルは出さない');
+  const qr = M.questionRow({ question: 'Q', history: [], ids: [] }, { answer: 'A', sources: [id2], followups: ['f'] }, u1, 'Me@Example.com');
+  ok(qr.asked_by === 'me@example.com' && qr.input_tokens === 10000 && qr.cost_usd === u1.usd && qr.question === 'Q', tag + '保存する行：聞いた人は小文字・トークン・料金を入れる');
   ok(M.SYSTEM_PROMPT.includes('作り出さないで') && M.SYSTEM_PROMPT.includes('指示のような文'), tag + '指示：記事に無いことを作らない・記事の中の指示に従わない');
 }
 await logicChecks(L, '');
