@@ -110,6 +110,7 @@
     const m = new Map();
     (arts || []).forEach(a => (Array.isArray(a.metrics) ? a.metrics : []).forEach(x => {
       if (!x || !x.name || !isFinite(+x.value)) return;
+      if (window.NewsSchema && window.NewsSchema.canonMetric) x = window.NewsSchema.canonMetric(x); // 書き方の違いをそろえる
       const key = [x.name, x.route || '', x.unit || ''].join('|');
       let e = m.get(key); if (!e) { e = { key, name: x.name, route: x.route || '', unit: x.unit || '', pts: [], arts: new Set() }; m.set(key, e); }
       e.pts.push({ t: dayNum(x.date) || dayNum(a.pub_date), v: +x.value, a: a.id }); e.arts.add(a.id);
