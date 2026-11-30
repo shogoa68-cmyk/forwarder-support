@@ -557,3 +557,16 @@ body.opm-dragging, body.opm-dragging * { cursor: grabbing !important; user-selec
 .opm-b-dl.is-diff { outline: 1px dashed #b45309; }
 .opc-dlsync { flex-wrap: wrap; gap: 6px; }
 .opc-dlsync-m { flex: 1 1 100%; color: #9a4a06; font-size: var(--text-sm, 13px); }
+
+/* ── 作業の種類：外部（お客様・サブコン）／イレギュラー（2026-11）── */
+.opm-add select#opmAddKind { flex: 0 0 auto; min-height: 36px; padding: 0 8px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 6px; font: inherit; background: #fff; }
+.opm-add-hint { display: block; margin-top: 4px; font-size: var(--text-xs, 12px); color: var(--text-muted, #5a6475); }
+.opm-b-ext { background: #e8eefb; color: #24467f; font-weight: 700; }
+.opm-b-irr { background: #fde4e1; color: #a12a1d; font-weight: 700; }
+.opm-step.is-k-extc, .opm-step.is-k-exts { border-left: 3px solid #6f8fca; }
+.opm-step.is-k-irr { border-left: 3px solid #d0473a; background: #fff8f7; }
+.opc-kind { flex-wrap: wrap; }
+.opc-seg button[data-v="irr"][aria-pressed="true"] { background: #b3261e; }
+.opc-irr textarea { flex: 1 1 280px; min-height: 52px; padding: 6px 10px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 6px; font: inherit; resize: vertical; }
+.ops-irr { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 10px; background: #fde4e1; color: #a12a1d; font-size: var(--text-xs, 12px); font-weight: 700; }
+@media (pointer: coarse), (max-width: 600px) { .opm-add select#opmAddKind { min-height: 44px; } .opm-add { flex-wrap: wrap; } .opm-add select#opmAddKind { flex: 1 1 100%; } }
