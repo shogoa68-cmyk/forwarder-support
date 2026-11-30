@@ -1528,8 +1528,8 @@
     return c === 'JPY' ? '¥' + Math.round(n).toLocaleString('ja-JP') : c + ' ' + n.toLocaleString('ja-JP', { maximumFractionDigits: 2 });
   }
 
-  function _ledgerBuild(source) {
-    const period = document.getElementById('statsPeriod')?.value || 'all';
+  function _ledgerBuild(source, opts) {
+    const period = (opts && opts.all) ? 'all' : (document.getElementById('statsPeriod')?.value || 'all');
     const now = Date.now();
     const cutoff = { all: 0, month: now - 30 * 86400000, q3: now - 91 * 86400000, year: now - 365 * 86400000 }[period] || 0;
     const out = [];
@@ -1550,6 +1550,7 @@
         pod: isCloud ? (p.pod || '').trim() : _routeFromFields(f, 'pod'),
         creator: isCloud && p.created_by ? _creatorName(p.created_by) : '',
         ts,
+        issue: (f['qf-date'] || '').trim(),   // 発行日（💹 運賃チャートが時期の目安に使う）
       };
       d.rows.forEach(r => {
         if (!r || r._type !== 'data' || !Array.isArray(r.cells)) return;
@@ -1573,6 +1574,8 @@
     return out;
   }
 
+  // 💹 運賃チャート（業界ニュース分析）用：チーム共有の全案件の明細を 1 行ずつ（期間の絞り込みなし・読むだけ）
+  window.statsRateRows = function () { try { return _ledgerBuild('cloud', { all: true }); } catch (e) { return []; } };
   window.statsLedgerSet = function (key, val) {
     _ledgerF[key] = val;
     if (key !== 'status' && key !== 'sort' && key !== 'mode' && key !== 'dir') {

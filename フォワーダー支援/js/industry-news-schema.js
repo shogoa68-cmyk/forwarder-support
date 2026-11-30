@@ -59,6 +59,7 @@
       body: str(o.body, 20000),
       url: /^https?:\/\//i.test(str(o.url, 500)) ? str(o.url, 500) : '',
       drive_url: /^https?:\/\//i.test(str(o.drive_url, 500)) ? str(o.drive_url, 500) : '',
+      metrics: normalizeMetrics(o.metrics),
     };
     if (!art.file_id) errors.push('file_id がありません');
     if (!art.title) errors.push('title がありません');
@@ -68,6 +69,19 @@
     if (badTopics.length) errors.push('一覧に無いテーマ：' + badTopics.join('・') + '（使えるのは ' + TOPIC_KEYS.join('／') + '）');
     if (!art.topics.length) art.topics = ['人事・その他'];
     return { article: art, errors };
+  }
+  // 記事の中の運賃・指数の数字（💹 運賃チャート用）。名前と数値の値があるものだけ・12 件まで
+  //   {name: 'SCFI', route: '上海→東南アジア', value: 512.5, unit: 'USD/TEU', date: 'YYYY-MM-DD', change: -3.2（前回比 %）, note}
+  function normalizeMetrics(list) {
+    return (Array.isArray(list) ? list : []).filter(m => m && typeof m === 'object').map(m => {
+      const v = typeof m.value === 'number' ? m.value : parseFloat(String(m.value == null ? '' : m.value).replace(/,/g, ''));
+      const ch = m.change == null || m.change === '' ? null : (typeof m.change === 'number' ? m.change : parseFloat(String(m.change).replace(/[%,]/g, '')));
+      const o = { name: str(m.name, 40), route: str(m.route, 60), value: v, unit: str(m.unit, 20) };
+      const d = str(m.date, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) o.date = d;
+      if (ch != null && isFinite(ch)) o.change = ch;
+      const n = str(m.note, 80); if (n) o.note = n;
+      return o;
+    }).filter(o => o.name && isFinite(o.value)).slice(0, 12);
   }
   function normalizeDigest(d) {
     const o = (d && typeof d === 'object') ? d : {};
@@ -91,5 +105,5 @@
     if (u) out.url = u[0];
     return out;
   }
-  return { TOPICS, TOPIC_KEYS, FIELDS, LIMITS, normalizeArticle, normalizeDigest, parseJmdHeader };
+  return { TOPICS, TOPIC_KEYS, FIELDS, LIMITS, normalizeArticle, normalizeDigest, normalizeMetrics, parseJmdHeader };
 });

@@ -66,6 +66,15 @@ check "ヘッダーが違えば拒否" "token" "$($PSQL -At -c "select set_confi
 check "引数もヘッダーも無ければ拒否" "token" "$(as anon x "select public.news_known(null) ->> 'error'")"
 check "取り込み済みの一覧も合言葉が違えば出さない" "token" "$(as anon x "select public.news_known('nope') ->> 'error'")"
 
+MET='[{"file_id":"m1","pub_date":"2026-11-27","title":"運賃の記事","metrics":[{"name":"SCFI","route":"上海→東南アジア","value":"512.5","unit":"USD/TEU","date":"2026-11-21","change":"-3.2"},{"name":"","value":1},{"name":"だめ","value":"たかい"},"文字",{"name":"WCI","value":-1,"date":"11/21"}]}]'
+as anon x "select public.news_ingest('$TOKEN', '$MET'::jsonb)" >/dev/null
+check "運賃の数字：名前と数値の値があるものだけ残す（文字の値・名前なしは捨てる）" "2" "$($PSQL -At -c "select jsonb_array_length(metrics) from public.news_articles where file_id='m1'")"
+check "運賃の数字：値は数・日付は形が正しいときだけ" "512.5|2026-11-21|-3.2|" "$($PSQL -At -c "select (metrics->0->>'value')||'|'||(metrics->0->>'date')||'|'||(metrics->0->>'change')||'|'||coalesce(metrics->1->>'date','') from public.news_articles where file_id='m1'")"
+as anon x "select public.news_ingest('$TOKEN', '[{\"file_id\":\"m1\",\"pub_date\":\"2026-11-27\",\"title\":\"運賃の記事（続報）\"}]'::jsonb)" >/dev/null
+check "数字なしで上書きしても、前の数字は残す" "2" "$($PSQL -At -c "select jsonb_array_length(metrics) from public.news_articles where file_id='m1'")"
+check "13 件以上は 12 件まで" "12" "$(as anon x "select public.news_ingest('$TOKEN', (select jsonb_build_array(jsonb_build_object('file_id','m2','pub_date','2026-11-27','title','t','metrics',(select jsonb_agg(jsonb_build_object('name','X'||g,'value',g)) from generate_series(1,20) g)))))" >/dev/null; $PSQL -At -c "select jsonb_array_length(metrics) from public.news_articles where file_id='m2'")"
+$PSQL -c "delete from public.news_articles where file_id in ('m1','m2')" >/dev/null
+
 check "メンバーは記事を読める" "2" "$(as authenticated member@example.com "select count(*) from public.news_articles")"
 check "メンバーはまとめを読める" "1" "$(as authenticated member@example.com "select count(*) from public.news_digests")"
 check "メンバーでない人は 0 件" "0" "$(as authenticated mallory@example.com "select count(*) from public.news_articles")"

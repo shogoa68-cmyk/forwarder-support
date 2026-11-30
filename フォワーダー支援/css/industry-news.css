@@ -188,3 +188,42 @@
   .in-itable .in-sub-s, .in-itable thead th:last-child { display: none; }
   .in-todaysort { margin-left: 0; width: 100%; }
 }
+
+/* ---------- 💹 運賃チャート（js/industry-rate-chart.js） ---------- */
+:root { --rc-sell: #257de0; --rc-cost: #f47230; --rc-mkt: #00b894; --rc-grid: #e4e7ec; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rc-sell: #338ced; --rc-cost: #e76624; --rc-mkt: #00a888; --rc-grid: #2c3340; } }
+:root[data-theme="dark"] { --rc-sell: #338ced; --rc-cost: #e76624; --rc-mkt: #00a888; --rc-grid: #2c3340; }
+.rc-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; margin: 4px 0 10px; }
+.rc-filters label, .rc-mkt-sel { display: inline-flex; flex-direction: column; gap: 3px; font-size: var(--text-xs, 12px); color: var(--in-sub); }
+.rc-arrow { align-self: center; color: var(--in-sub); padding-top: 14px; }
+.rc-modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.rc-panel { border: 1px solid var(--in-line); border-radius: 10px; background: var(--in-bg); padding: 12px 14px; margin-bottom: 14px; }
+.rc-panel .in-sub { margin-top: 0; }
+.rc-mkt-sel { margin-bottom: 8px; }
+.rc-mkt-sel .in-select { max-width: 100%; }
+.rc-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: var(--text-xs, 12px); color: var(--in-sub); margin-bottom: 4px; }
+.rc-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.rc-legend i, .rc-tip i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; }
+.rc-plot { position: relative; }
+.rc-svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.rc-grid line { stroke: var(--rc-grid); stroke-width: 1; }
+.rc-grid text, .rc-xl text { fill: var(--in-sub); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rc-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.rc-dot { stroke: var(--in-bg); stroke-width: 2; }
+.rc-end { fill: var(--in-ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rc-cross { stroke: var(--in-sub); stroke-width: 1; stroke-dasharray: 3 3; }
+.rc-tip { position: absolute; top: 6px; min-width: 150px; padding: 8px 10px; border: 1px solid var(--in-line); border-radius: 8px; background: var(--in-bg); box-shadow: 0 4px 14px rgba(16,24,40,.12); font-size: var(--text-xs, 12px); color: var(--in-ink); pointer-events: none; z-index: 2; }
+.rc-tip div { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.rc-tip-n { color: var(--in-sub); }
+.rc-empty { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px dashed var(--in-line); border-radius: 8px; background: var(--in-soft); font-size: var(--text-sm, 13px); margin: 6px 0; }
+.rc-empty span { color: var(--in-sub); }
+.rc-table { margin: 4px 0 16px; }
+.rc-table summary { cursor: pointer; font-size: var(--text-sm, 13px); color: var(--in-pri); min-height: 32px; display: flex; align-items: center; }
+@media (max-width: 600px) {
+  .rc-filters label { flex: 1 1 calc(50% - 12px); }
+  .rc-filters .in-select { width: 100%; min-height: 44px; }
+  .rc-arrow { display: none; }
+  .rc-panel { padding: 10px; }
+}
+.rc-gap { stroke-dasharray: 2 5; opacity: .55; }
+.rc-xl .rc-yr { font-size: 12px; opacity: .8; }
