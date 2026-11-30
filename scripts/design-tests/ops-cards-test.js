@@ -137,6 +137,44 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('予定日（ETD）でも、つないだ作業が済んでいなければ過ぎたら赤', /is-over/.test(by(dr, /^ETD/).cls), by(dr, /^ETD/));
   const cmt = await p.evaluate(() => window.__db.quote_comments.map(c => c.body));
   ok('申し送りに「📅 業務：CY カット を …に」', cmt.some(t => /📅 業務：CY カット/.test(t)), cmt);
+  // 締め切りとつないだ作業の期限は同期する（どちらを直しても、もう一方もそろう）
+  o = await ops(p, 'B1');
+  const shipI = o.s.findIndex(s => /本船出港/.test(s.l)), d2 = await iso(2), dm3 = await iso(-3);
+  ok('締め切り（ETD）を入れると、つないだ作業（本船出港）の期限も同じ', o.s[shipI].due === dm3, o.s[shipI]);
+  await setv('#opmModal .opm-step .opm-due[data-i="' + shipI + '"]', d2); await p.waitForTimeout(600);
+  o = await ops(p, 'B1');
+  ok('作業の期限を直すと、つないだ締め切り（ETD）の日付も同じになる', o.s[shipI].due === d2 && o.dl.find(d => d.k === 'etd').d === d2, { due: o.s[shipI].due, etd: o.dl.find(d => d.k === 'etd').d });
+  ok('申し送りに「… の期限から」', (await p.evaluate(() => window.__db.quote_comments.map(c => c.body))).some(t => /ETD.*作業「本船出港」の期限から/.test(t)));
+  const etdI = o.dl.findIndex(d => d.k === 'etd');
+  await setv('#opmModal .opm-dl-d[data-i="' + etdI + '"]', dm3); await p.waitForTimeout(600);
+  o = await ops(p, 'B1');
+  ok('締め切りを直すと、手で入れた期限があっても同じ日付にそろう', o.s[shipI].due === dm3, o.s[shipI].due);
+  // ずれた記録を開いたとき：あとから入れた（日時の新しい）ほうに自動で合わせる
+  const reopen = async (mut) => {
+    await p.evaluate(mut);
+    await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-close, #opmModal [data-opm="close"]'); c && c.click(); }); await p.waitForTimeout(200);
+    await p.evaluate(() => window.cloudListPresets && window.cloudListPresets(true)); await p.waitForTimeout(800);
+    await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(800);
+  };
+  const mutB1 = (fn) => `(() => { const r = window.__db.quote_presets.find(x => x.id === 'B1'); const st = JSON.parse(r.data.fields['qf-ops']); (${fn})(st); r.data.fields['qf-ops'] = JSON.stringify(st); r.updated_at = new Date().toISOString(); })()`;
+  await reopen(mutB1(`st => { const x = st.s[${shipI}]; x.due = '${d2}'; x.dueAt = '2099-01-01T00:00:00Z'; }`));
+  o = await ops(p, 'B1');
+  ok('作業の期限のほうが新しければ、開いたとき締め切りをその日付に合わせる', o.s[shipI].due === d2 && o.dl.find(d => d.k === 'etd').d === d2, { due: o.s[shipI].due, etd: o.dl.find(d => d.k === 'etd').d });
+  ok('合わせたことを申し送りに残す', (await p.evaluate(() => window.__db.quote_comments.map(c => c.body))).some(t => /ずれを、あとから入れた日付に合わせました/.test(t)));
+  await reopen(mutB1(`st => { const d = st.dl.find(d => d.k === 'etd'); d.d = '${dm3}'; d.dAt = '2099-06-01T00:00:00Z'; }`));
+  o = await ops(p, 'B1');
+  ok('締め切りのほうが新しければ、作業の期限を締め切りの日付に合わせる', o.s[shipI].due === dm3 && o.dl.find(d => d.k === 'etd').d === dm3, { due: o.s[shipI].due });
+  ok('自動で合わせたあとは「期限と違う」は出ない', await p.evaluate(i => !/期限と違う/.test(document.querySelectorAll('#opmModal .opm-step')[i].textContent), shipI));
+  // 日時の記録が無い以前の記録：札に「⚠ 期限と違う」・カードでどちらかにそろえる
+  await reopen(mutB1(`st => { const x = st.s[${shipI}]; x.due = '${d2}'; delete x.dueAt; st.dl.forEach(d => delete d.dAt); }`));
+  ok('ずれている作業の札に「⚠ 期限と違う」', await p.evaluate(i => /期限と違う/.test(document.querySelectorAll('#opmModal .opm-step')[i].textContent), shipI));
+  await p.evaluate(i => { const b = document.querySelectorAll('#opmModal .opm-step')[i].querySelector('.opm-step-l'); b && b.click(); }, shipI); await p.waitForTimeout(300);
+  ok('作業カードに日付の違いと「そろえる」ボタン 2 つ', await p.evaluate(() => document.querySelectorAll('#opmModal .opc-dlsync [data-opm="dlsync"]').length === 2));
+  await click(p, '#opmModal .opc-dlsync [data-v="dl"]'); await p.waitForTimeout(600);
+  o = await ops(p, 'B1');
+  ok('「締め切りの日付にそろえる」で作業の期限が締め切りと同じに', o.s[shipI].due === dm3 && o.dl.find(d => d.k === 'etd').d === dm3, o.s[shipI].due);
+  ok('そろえると違いの案内は消える', await p.evaluate(() => !document.querySelector('#opmModal .opc-dlsync')));
+  await p.evaluate(i => { const b = document.querySelectorAll('#opmModal .opm-step')[i].querySelector('.opm-step-l'); b && b.click(); }, shipI); await p.waitForTimeout(200);
   // 作業を済ませると締め切りは「済み」
   const vi = o.s.indexOf(o.s.find(s => /バンニング/.test(s.l)));
   await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), vi); await p.waitForTimeout(600);
@@ -297,6 +335,30 @@ const http = require('http'), fs = require('fs'), path = require('path');
   o = await ops(p, 'B1');
   const etd2 = o.dl.find(d => d.k === 'etd');
   ok('［このままにする］で日付は変えず、同じ候補は出さない', etd2.d !== d5 && etd2.cx === d5 && !(await p.evaluate(() => document.querySelector('#opmModal [data-opm="dlapply"]'))), etd2);
+  // ---- 作業の種類：外部（お客様・サブコン）／イレギュラー ----
+  {
+    const n0 = (await ops(p, 'B1')).s.length;
+    await setv('#opmAddKind', 'irr'); await p.evaluate(() => { const i = document.getElementById('opmAddIn'); i.value = '搬入のやり直し'; }); await click(p, '#opmModal [data-opm="add"]'); await p.waitForTimeout(700);
+    o = await ops(p, 'B1'); let nx = o.s[o.s.length - 1];
+    ok('［種類：イレギュラー］で作業を足せる（k=irr・追加日時）', o.s.length === n0 + 1 && nx.k === 'irr' && !!nx.ia, nx);
+    ok('イレギュラーを足すとカードが開き「何が起きたか」の欄', await p.evaluate(() => !!document.querySelector('#opmModal .opm-card .opc-ir')));
+    await setv('#opmModal .opc-ir', '本船遅延で CY カットが変わった'); await p.waitForTimeout(700);
+    o = await ops(p, 'B1'); nx = o.s[o.s.length - 1];
+    ok('「何が起きたか」は保存される', nx.ir === '本船遅延で CY カットが変わった', nx);
+    ok('申し送りにイレギュラーの追加と内容', (await p.evaluate(() => window.__db.quote_comments.map(c => c.body))).filter(t => /イレギュラー/.test(t)).length >= 2);
+    ok('行に札「⚠ イレギュラー」', await p.evaluate(() => { const li = [...document.querySelectorAll('#opmModal .opm-step')].pop(); return li.classList.contains('is-k-irr') && /イレギュラー/.test(li.textContent); }));
+    const li = await p.evaluate(() => document.querySelectorAll('#opmModal .opm-step').length - 1);
+    await p.evaluate(i => document.querySelectorAll('#opmModal [data-opm="kind"][data-v="exts"][data-i="' + i + '"]')[0].click(), li); await p.waitForTimeout(700);
+    o = await ops(p, 'B1'); nx = o.s[o.s.length - 1];
+    ok('カードの「種類」で外部（サブコン）に変えられる', nx.k === 'exts', nx);
+    ok('外部（サブコン）の札「🤝 サブコンの作業」', await p.evaluate(() => /サブコンの作業/.test([...document.querySelectorAll('#opmModal .opm-step')].pop().textContent)));
+    await setv('#opmAddKind', 'extc'); await p.evaluate(() => { document.getElementById('opmAddIn').value = 'INV の提出（お客様）'; }); await click(p, '#opmModal [data-opm="add"]'); await p.waitForTimeout(700);
+    o = await ops(p, 'B1');
+    ok('外部（お客様）の作業も足せる・札「🙋 お客様の作業」', o.s[o.s.length - 1].k === 'extc' && await p.evaluate(() => /お客様の作業/.test([...document.querySelectorAll('#opmModal .opm-step')].pop().textContent)), o.s[o.s.length - 1]);
+    await p.evaluate(i => document.querySelector('#opmModal [data-opm="kind"][data-v=""][data-i="' + i + '"]').click(), li); await p.waitForTimeout(700);
+    o = await ops(p, 'B1');
+    ok('「通常」に戻すと種類は消える', !o.s[li].k, o.s[li]);
+  }
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();

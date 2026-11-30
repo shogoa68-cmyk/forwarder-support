@@ -29,6 +29,8 @@
 <!-- 「かんたん表示」（Claude Design 案）。<html class="mode-simple"> のときだけ効く。クラスが無ければ従来の「詳細表示」のまま。 -->
 <link rel="stylesheet" href="css/simple-mode.css">
 <link rel="stylesheet" href="css/feedback.css">
+<link rel="stylesheet" href="css/manual.css">
+<link rel="stylesheet" href="css/industry-news.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
@@ -64,6 +66,7 @@
 <link rel="stylesheet" href="css/tax-mark.css">
 <link rel="stylesheet" href="css/design-polish.css">
 <link rel="stylesheet" href="css/peek.css">
+<link rel="stylesheet" href="css/home.css">
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
    ?theme=industry / ?theme=classic のURLパラメータでも一時的に切替可（localStorage に保存される）。 */
@@ -99,6 +102,8 @@
      自動テスト（navigator.webdriver）では、旧画面前提の既存テスト約 100 本のため従来どおり旧画面を既定にする（新画面は ?editor=v2・EDITOR=v2 で試験）。 */
   try { var ev = new URLSearchParams(location.search).get('editor'); if (ev === 'v2') localStorage.setItem('fwd.editorV2', '1'); else if (ev === 'v1') localStorage.setItem('fwd.editorV2', '0'); } catch (e) {}
   try { var evs = localStorage.getItem('fwd.editorV2'); h.classList.toggle('editor-v2', evs === '1' || (evs === null && !navigator.webdriver)); } catch (e) {}   /* かんたん表示は廃止（2026-11）：常に詳細表示 */
+  /* ホーム画面と「すべての機能」（Design 51・2026-11・js/home.js）。?home=0|1・保存 fwd.home（'0'＝使わない）。既定は使う。自動テストは旧来の上段ナビのまま（fwd.home='1' で有効） */
+  try { var hm = new URLSearchParams(location.search).get('home'); if (hm === '1' || hm === '0') localStorage.setItem('fwd.home', hm); var hms = localStorage.getItem('fwd.home'); h.classList.toggle('home-on', hms === '1' || (hms === null && !navigator.webdriver)); } catch (e) {}
   h.setAttribute('data-ui-mode-default', UI_MODE_DEFAULT);
   [].forEach.call(document.querySelectorAll('link[data-theme-css]'), function (l) {
     l.media = on[l.getAttribute('data-theme-css')] ? 'all' : 'not all';
@@ -170,7 +175,7 @@
       </div>
     </div>
     <div class="cat-more cat-grp" id="catMore">
-      <button type="button" class="cat-btn cat-more-btn cat-btn-admin" id="catMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catMorePanel" title="実績を見る・マスター管理・計算・諸チャージ・Booking/SI・書類・通関・本船・航路・サイバーポート・作業フォルダ">📂 <span class="cat-grp-name">その他</span><span class="cat-more-label"></span> <span class="cat-more-caret" aria-hidden="true">▾</span></button>
+      <button type="button" class="cat-btn cat-more-btn cat-btn-admin" id="catMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catMorePanel" title="実績を見る・マスター管理・計算・諸チャージ・Booking/SI・書類・通関・本船・航路・サイバーポート・業界ニュース分析・作業フォルダ・マニュアル">📂 <span class="cat-grp-name">その他</span><span class="cat-more-label"></span> <span class="cat-more-caret" aria-hidden="true">▾</span></button>
       <div class="cat-more-panel" id="catMorePanel" role="tablist" aria-label="その他のカテゴリ" hidden>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-stats" data-desc="過去の見積・受注の実績（統計）" onclick="switchCategory('stats', this)">📊 実績を見る</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-master" data-desc="お客様・サブコン・港などの登録データ" onclick="switchCategory('master', this)">🗂 マスター管理</button>
@@ -180,7 +185,9 @@
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-bldo" data-desc="B/L・D/O・通関などの書類" onclick="switchCategory('docs', this)">📄 書類・通関</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-tracking" data-desc="本船の動き・航路のスケジュール" onclick="switchCategory('vessel', this)">🚢 本船・航路</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-cptest" data-desc="サイバーポート連携（読み取りのみ）" onclick="switchCategory('cptest', this)">🛰 サイバーポート</button>
+        <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-industry" data-desc="業界紙の記事の要約・トレンド・質問" onclick="switchCategory('industry', this)">📰 業界ニュース分析</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-workfolder" data-desc="自分専用のファイル置き場" onclick="switchCategory('workfolder', this)">📁 作業フォルダ</button>
+        <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-manual" data-desc="使い方の説明と、AI トレーナーの練習" onclick="switchCategory('manual', this)">📘 マニュアル</button>
       </div>
     </div>
   </div>
@@ -5053,6 +5060,8 @@
 
   <!-- ===================== Tab: CALENDAR ===================== -->
   <!-- 📦 進行管理（受注後の業務のチェックリスト一覧）。ロジックは js/quote/ops-progress.js -->
+  <div class="tab-content" id="tab-home" aria-hidden="true"><div id="homeRoot"></div></div>
+  <div class="tab-content" id="tab-allfeat" aria-hidden="true"><div id="allfeatRoot"></div></div>
   <div class="tab-content" id="tab-ops">
     <div class="opt-root" id="opsRoot"><div class="opt-empty">読み込み中…</div></div>
   </div><!-- /#tab-ops -->
@@ -5067,6 +5076,16 @@
   <div class="tab-content" id="tab-news">
     <div class="nf-root" id="nfRoot"><div class="nf-empty">読み込み中…</div></div>
   </div><!-- /#tab-news -->
+
+  <!-- 📘 マニュアル（js/manual.js・データは data/manual.js＝scripts/build-manual.js が docs/マニュアル/*.md から作る） -->
+  <div class="tab-content" id="tab-manual">
+    <div class="man-root" id="manRoot"><p>読み込み中…</p></div>
+  </div><!-- /#tab-manual -->
+
+  <!-- 📰 業界ニュース分析（js/industry-news.js・保存先は docs/sql/industry-news.sql・取り込みは /ingest-news） -->
+  <div class="tab-content" id="tab-industry">
+    <div class="in-root" id="inRoot"><p>読み込み中…</p></div>
+  </div><!-- /#tab-industry -->
 
   <!-- 📁 作業フォルダ（個人フォルダ・エクスプローラー風）。ロジックは js/workfolder.js、SQL は docs/sql/work-folders.sql -->
   <div class="tab-content" id="tab-workfolder">
@@ -5212,6 +5231,13 @@
 <script src="js/feedback.js"></script>
 <!-- 🔴 不具合の再現を記録する「見張り番」（Ctrl+Shift+L・再現手順つきの報告を作る） -->
 <script src="js/bug-recorder.js"></script>
+<!-- 📘 マニュアル と 🎓 AI トレーナー（docs/マニュアル → data/manual.js） -->
+<script src="data/manual.js"></script>
+<script src="js/manual.js"></script>
+<!-- 📰 業界ニュース分析 -->
+<script src="js/industry-news-schema.js"></script>
+<script src="js/industry-news.js"></script>
+<script src="js/trainer.js"></script>
 <script src="js/toast-phone.js"></script>
 <!-- Quiet テーマの置き場所変更（ヘッダーのボタンまとめ・見出しの絵文字）。html.theme-quiet のときだけ働く -->
 <script src="js/header-menu.js"></script>
@@ -5231,6 +5257,7 @@
 <script src="js/cp-carrier-guide.js"></script>
 <script src="js/cp-test.js"></script>
 <script src="js/cat-more.js"></script>
+<script src="js/home.js"></script>
 <script src="js/stats.js"></script>
 <script src="js/alias-rules.js"></script>
 <script src="js/stats-mobile.js"></script>

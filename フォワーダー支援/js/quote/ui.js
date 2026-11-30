@@ -1727,6 +1727,7 @@
   // ========== 仮REF# 自動採番（発番ID2桁 ＋ YYMMDD ＋ 連番3桁） ==========
   // 連番は端末ローカル（localStorage）で日次リセット。発番IDはチーム内で一意のためチーム全体で重複しない。
   const REF_SEQ_KEY = 'refSeq_v1';
+  let _lastAutoRef = null;   // 最後に自動採番した番号（maybeAutoFillRef の使い回し判定用）
   function _refTodayYmd() {
     const iso = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' }); // "YYYY-MM-DD" JST
     return iso.slice(2).replace(/-/g, ''); // "YYMMDD"
@@ -1772,15 +1773,23 @@
     }
     if (el.value.trim() && !confirm('現在の見積もり番号「' + el.value.trim() + '」を自動採番で上書きしますか？')) return;
     const v = generateQuoteRefValue();
-    if (v) { _setRefValue(v); quoteShowToast('🔢 見積もり番号 ' + v + ' を採番しました', 'success'); }
+    if (v) { _lastAutoRef = v; _setRefValue(v); quoteShowToast('🔢 見積もり番号 ' + v + ' を採番しました', 'success'); }
   }
   // 新規（REFが空）のときだけ自動採番。発番ID未取得時は何もしない（取得時に再試行される）
-  function maybeAutoFillRef() {
+  // opts.reuse：直前の「まだ保存していない新しい案件」の番号。それが最後に自動採番した番号で、
+  // 日付が今日なら、新しく採番せずにその番号を使い回す（起動時に付けた番号を捨てて連番が飛ぶのを防ぐ）。
+  function _refYmdOf(ref) { return String(ref || '').replace(/-/g, '').slice(2, 8); }
+  function maybeAutoFillRef(opts) {
     const el = document.getElementById('qf-ref');
     if (!el || el.value.trim()) return;
     if (window._myMemberNo == null) return;
-    const v = generateQuoteRefValue();
+    const reuse = opts && opts.reuse;
+    const override = window.adminCreatorRefOverride && window.adminCreatorRefOverride();
+    const v = (!override && reuse && reuse === _lastAutoRef && _refYmdOf(reuse) === _refTodayYmd())
+      ? reuse
+      : generateQuoteRefValue();
     if (!v) return;
+    _lastAutoRef = v;
     // 自動の採番は「ユーザーの入力」ではない（ログイン直後に空の新規画面へ番号が入っただけで「保存していない変更があります」が出ていた）
     if (typeof window.cloudAutoChange === 'function') window.cloudAutoChange(() => _setRefValue(v));
     else _setRefValue(v);

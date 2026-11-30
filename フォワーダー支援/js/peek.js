@@ -178,6 +178,7 @@
 
   window.peekOpen = id => open(String(id).startsWith('tab-') ? id : 'tab-' + id, document.querySelector('.cat-btn[aria-controls="' + (String(id).startsWith('tab-') ? id : 'tab-' + id) + '"]'));
   window.peekClose = close;
+  window.peekCan = id => !!PEEKABLE[id] && onEditor() && wide();   // ホームのタイルから（js/home.js）
   window.peekState = () => ({ open: !!(wrap && !wrap.hidden), id: cur ? cur.id : null, mode: mode() });
   window.peekSetMode = m => { set(LS_MODE, m === 'center' ? 'center' : 'side'); applyMode(); };
 })();
