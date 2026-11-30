@@ -155,7 +155,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const hClosed = await hz();
   ok('右の引き出しは閉じている間は本当に隠れ（display:none）、横スクロールもできない', hClosed.disp === 'none' && hClosed.w === 0 && hClosed.sw <= hClosed.cw, hClosed);
   await p.click('#e2Total [data-e2d="digest"]'); await p.waitForTimeout(500);
-  const dr = () => p.evaluate(() => { const r = document.querySelector('.quote-right-col').getBoundingClientRect(); const act = document.querySelector('#qrcRail .is-on'); const d = document.getElementById('qrcDrawer'); const vis = [...document.querySelectorAll('#qrcBody > *')].filter(e => e.style.display !== 'none').map(e => e.id); return { open: r.left < innerWidth - 200 && r.width > 200, mod: act && act.dataset.mod, drawer: d && getComputedStyle(d).display !== 'none', vis }; });
+  const dr = () => p.evaluate(() => { const r = document.querySelector('.quote-right-col').getBoundingClientRect(); const act = document.querySelector('#qrcRail .qrc-rail-btn[data-mod].is-on'); const d = document.getElementById('qrcDrawer'); const vis = [...document.querySelectorAll('#qrcBody > *')].filter(e => e.style.display !== 'none').map(e => e.id); return { open: r.left < innerWidth - 200 && r.width > 200, mod: act && act.dataset.mod, drawer: d && getComputedStyle(d).display !== 'none', vis }; });
   let d1 = await dr();
   ok('「費用の内訳」で右の引き出しが開き、費用のパネルが出る', d1.open && d1.mod === 'digest' && d1.drawer && d1.vis.includes('quoteSummaryPanel'), d1);
   const hOpen = await hz();
