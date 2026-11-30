@@ -334,6 +334,12 @@
     "hash": "61845e7e65a8c363486a09994cdeb62a22e63de4",
     "note": "デプロイ・鍵・AI_OCR_ENABLED 設定済み（2026-11-29 動作確認）"
   },
+  "fn:ai-trainer": {
+    "status": "applied",
+    "date": "2026-11-30",
+    "hash": "11a86c067c1825f6316582144bbbb67d652d3a9b",
+    "note": "デプロイ済みを確認（2026-11-30）"
+  },
   "fn:cp-proxy": {
     "status": "legacy",
     "date": "2026-11-12",
