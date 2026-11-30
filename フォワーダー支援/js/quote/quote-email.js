@@ -106,7 +106,7 @@
       if (r.name || sub || isActual || isCond || isRef) {
         curItems.push({
           name: r.name || '', qty, unit: r.un || '', ccy: r.bc || 'JPY',
-          price, minText: (() => { const rg = (typeof rowRange === 'function') ? rowRange(price, r.bphi) : null; return rg ? fmtNum(rg.lo, r.bc) + '〜' + fmtNum(rg.hi, r.bc) + ' ' + (r.bc || 'JPY') + (r.un ? '/' + r.un : '') : null; })() || ((minPriceText(price, r.bpmin, r.bc || 'JPY', r.un || '', qty) || '')) || null, amount: sub, note: ''   /* 行の備考は社内用（御見積書と同じく客先向けのメールには出さない） */, taxed: !!r.taxed, cat: r.cat || '',
+          price, minText: (() => { const rg = (typeof rowRange === 'function') ? rowRange(price, r.bphi) : null; return rg ? fmtNum(rg.lo, r.bc) + '〜' + fmtNum(rg.hi, r.bc) + ' ' + (r.bc || 'JPY') + (r.un ? '/' + r.un : '') : null; })() || ((minPriceText(price, r.bpmin, r.bc || 'JPY', r.un || '', qty) || '')) || null, amount: sub, note: ''   /* 行の備考は社内用（御見積書と同じく客先向けのメールには出さない） */, taxed: !!r.taxed && (r.bc || 'JPY') === 'JPY', cat: r.cat || '',
           pt: (r.pt || '').trim(),   // パターン（スポット/年間契約 等）。小見出しに使う
           actual: isActual, cond: isCond, ref: isRef, estimate: !!r._estimate, insInv: r.insInv || null,
         });
@@ -266,7 +266,8 @@
 
   // 明細行の表示名（課税マーク・発生時/参考の注記を付ける）
   function _itemLabel(it) {
-    return (it.taxed ? '*' : '') + it.name
+    // 品名の先頭の「*」は画面の課税の印。メールでは課税の有無（it.taxed）で 1 つだけ付ける（「**」にしない）
+    return (it.taxed ? '*' : '') + String(it.name || '').replace(/^\*\s?/, '')
       + (it.cond ? '（発生時のみ）' : '')
       + (it.ref  ? '（参考）' : '')
       + (it.insInv && typeof window.insInvoiceText === 'function' ? '（' + window.insInvoiceText(it.insInv, false) + '）' : '');

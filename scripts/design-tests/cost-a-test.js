@@ -48,6 +48,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const d = await p.evaluate(() => { const tr = document.querySelectorAll('#tableBody tr.ca-row')[1]; const pn = tr.querySelector('.row-detail-panel'); const v = s => { const e = pn.querySelector(s); return !!e && !!e.getClientRects().length; }; return { open: tr.classList.contains('ca-open'), w: Math.round(pn.getBoundingClientRect().width), tw: Math.round(document.getElementById('tableBody').getBoundingClientRect().width), title: pn.querySelector('.ca-dtitle').textContent, note: v('[data-field="nt"]'), cat: v('select.w-cat'), tax: v('[data-field="tx"]'), bc: v('select[data-field="bc"]'), chips: [...pn.querySelectorAll('.ca-chip[data-ca-q]')].map(x => x.textContent), more: pn.querySelector('.ca-dmore').hidden }; });
   ok('行の詳細：［▸ 詳細］を押すと、行の下に全幅で開く', d.open && d.w >= d.tw - 4, d);
   ok('行の詳細：見出し「THC の詳細」・備考／カテゴリ／課税／売の通貨', d.title === 'THC の詳細' && d.note && d.cat && d.tax && d.bc, d);
+  {
+    const r = await p.evaluate(() => { const tr = document.querySelectorAll('#tableBody tr.ca-row')[1]; const sl = tr.querySelector('[data-ca-slot="tax"]'); const cb = sl.querySelector('[data-field="tx"]'); const a = sl.getBoundingClientRect(), c = cb.getBoundingClientRect(), t = sl.querySelector('span').getBoundingClientRect(); return { tag: sl.tagName, before: cb.checked, txt: [t.x + t.width / 2, t.y + t.height / 2], empty: [a.right - 4, c.y + c.height / 2], cbw: Math.round(c.width), box: [c.x + c.width / 2, c.y + c.height / 2] }; });
+    await p.mouse.click(...r.txt); await p.mouse.click(...r.empty);
+    const after1 = await p.evaluate(() => document.querySelectorAll('#tableBody tr.ca-row')[1].querySelector('[data-field="tx"]').checked);
+    ok('課税：「課税」の文字・欄の空いた所を押しても切り替わらない', r.tag !== 'LABEL' && after1 === r.before && r.cbw <= 20, r);
+    await p.mouse.click(...r.box);
+    const after2 = await p.evaluate(() => document.querySelectorAll('#tableBody tr.ca-row')[1].querySelector('[data-field="tx"]').checked);
+    ok('課税：チェック欄そのものを押すと切り替わる', after2 === !r.before);
+    await p.mouse.click(...r.box);
+  }
   ok('行の詳細：単価の扱い［0円で載せる］［MIN］［幅］［%］＋［さらに ▾］（閉じている）', JSON.stringify(d.chips) === JSON.stringify(['0円で載せる', 'MIN', '幅', '%']) && d.more, d.chips);
   await p.evaluate(() => document.querySelectorAll('#tableBody tr.ca-row')[1].querySelector('[data-ca="more"]').click()); await p.waitForTimeout(100);
   ok('行の詳細：［さらに］で 単価のオプション・貿易条件・表示条件・有効期間 が出る', await p.evaluate(() => { const pn = document.querySelectorAll('#tableBody tr.ca-row')[1].querySelector('.ca-dmore'); return !pn.hidden && !!pn.querySelector('.row-mode-btns') && !!pn.querySelector('.ic-group') && !!pn.querySelector('.cn-group') && !!pn.querySelector('.w-valid'); }));
@@ -216,7 +226,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     return { vis: !!L.getClientRects().length, n: hd && hd.querySelector('.mc2-n').textContent, more: !!(hd && hd.querySelector('[data-gmore]')), add: !hd.querySelector('.mc2-add,[data-add]') && lastOfGrp && lastOfGrp.classList.contains('mc2-addrow') ? lastOfGrp.textContent : null,
       addH: lastOfGrp && Math.round(lastOfGrp.getBoundingClientRect().height), hdH: Math.round(hd.getBoundingClientRect().height), sum: hd.querySelector('.mc-sv-sum').textContent,
       top: rows[0] && rows[0].querySelector('.mc2-top .mc-nm').textContent, bot: rows[0] && rows[0].querySelector('.mc2-bot').textContent, yen: rows[0] && (rows[0].querySelector('.mc2-yen') || {}).textContent,
-      tag: rows[1] && (rows[1].querySelector('.mc2-tag') || {}).textContent, hmin: Math.min(...rows.map(r => r.getBoundingClientRect().height)) };
+      tag: rows[1] && (rows[1].querySelector('.mc2-tag:not(.is-tax)') || {}).textContent, hmin: Math.min(...rows.map(r => r.getBoundingClientRect().height)) };
   });
     ok('スマホ：見出しは 1 段（名前・行数・売・［⋯］）・［＋ 明細を追加］はグループのいちばん下（44px）', mc.vis && /^\d+行$/.test(mc.n) && mc.more && mc.add === '＋ 明細を追加' && mc.addH >= 44 && mc.hdH <= 60, mc);
   ok('スマホ：見出しの金額は「売 ¥…」（JPY 換算・外貨があれば ※）・通貨別の内訳は出さない', /^売 ¥[\d,]+※$/.test(mc.sum) && !/USD/.test(mc.sum), mc.sum);
@@ -261,6 +271,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => { document.querySelectorAll('#tableBody .row-select-chk:checked').forEach(c => { c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); }); const c = document.querySelectorAll('#tableBody tr.ca-row .row-select-chk')[3]; c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(200);
   ok('1 行だけ選んでいるときは［🔗 統合］は押せない', await p.evaluate(() => document.querySelector('#caSel [data-cs="merge"]').disabled));
   await p.evaluate(() => window.clearRowSelection && window.clearRowSelection()); await p.waitForTimeout(150);
+  // 明細の下のリマーク行：線・枠・ラベルを減らした「注記」の 1 行
+  await p.evaluate(() => { const tr = document.querySelector('#tableBody tr.ca-row'); window.insertRemarkRow(tr.id.replace('row-', ''), { text: '梱包倉庫搬入分のみ', noFocus: true }); window.insertRemarkRow(tr.id.replace('row-', ''), { text: '社内の確認事項', noFocus: true, internal: true }); });
+  await p.waitForTimeout(200);
+  const rmk = await p.evaluate(() => { const rs = [...document.querySelectorAll('#tableBody tr.remark-row')]; const cs = e => getComputedStyle(e); const r = rs.find(x => x.dataset.internal !== '1' && x.querySelector('.remark-row-input').value === '梱包倉庫搬入分のみ'), ri = rs.find(x => x.dataset.internal === '1'); const td = r.querySelector('td.remark-row-cell'), inp = r.querySelector('.remark-row-input'); return { n: rs.length, h: Math.round(r.getBoundingClientRect().height), bt: cs(td).borderTopWidth, bl: cs(r.querySelector('td')).borderLeftWidth, mk: cs(r.querySelector('.remark-row-marker')).fontSize, ib: cs(inp).borderTopColor, chk: cs(r.querySelector('td.check-cell')).visibility, tx: inp.value, it: cs(ri.querySelector('.remark-row-input')).fontStyle, ip: ri.dataset.internal }; });
+  ok('リマーク行：上下の線・左の太い帯なし・高さ 30px 前後', rmk.n >= 2 && rmk.bt === '0px' && rmk.bl === '0px' && rmk.h <= 34, rmk);
+  ok('リマーク行：「リマーク」の文字は出さず印だけ・入力欄はふだん枠なし・☐ は乗せたときだけ', rmk.mk === '0px' && /rgba\(0, 0, 0, 0\)/.test(rmk.ib) && rmk.chk === 'hidden' && rmk.tx === '梱包倉庫搬入分のみ', rmk);
+  ok('社内メモのリマーク行は灰色の斜体（見積書に出ない）', rmk.it === 'italic' && rmk.ip === '1', rmk);
   // 旧い画面に戻すと、元の場所へ戻る
   await p.evaluate(() => window.editorV2Toggle()); await p.waitForTimeout(400);
   ok('旧い画面に戻すと、欄は元の場所（サブコンはカテゴリ欄・課税は課税の列）', await p.evaluate(() => { const tr = document.querySelector('#tableBody tr:not([data-virtual]):not([data-type])'); return !tr.classList.contains('ca-row') && !!tr.querySelector('td.catsv-cell [data-field="sv"]') && !!tr.querySelector('td.tax-cell [data-field="tx"]') && !!tr.querySelector('td.ccy-cell select[data-field="pc"]') && !tr.querySelector('.ca-name'); }));

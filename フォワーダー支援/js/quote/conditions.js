@@ -355,6 +355,8 @@
       const txEl = tr.querySelector('[data-field="tx"]');
       if (txEl?.checked) tr.classList.add('taxed');
       else tr.classList.remove('taxed');
+      // 課税なのに品名の「*」が欠けている旧データも、開いたときに付け直す
+      if (txEl?.checked && typeof window.syncTaxMark === 'function') window.syncTaxMark(rowId);
       // % 計算モード／売値ベースモードの復元
       const ppmodeEl = tr.querySelector('[data-field="ppmode"]');
       if (ppmodeEl?.value === 'pct' && typeof window._restorePctMode === 'function') {
@@ -867,6 +869,7 @@
       _fxRates = { ...DEFAULT_FX_RATES, ...data.fxSnapshot.rates };
       saveFxRates();
       if (data.fxSnapshot.ts) localStorage.setItem(SharedStorage.KEYS.FX_LAST_FETCHED, data.fxSnapshot.ts);
+      if (typeof setFxManual === 'function') setFxManual(data.fxSnapshot.manual || {});   // 保存時に手入力だった通貨（旧データは無し＝取得した値）
     }
     _rebuildTable(data);
     _restoreUiState(data.fields);
@@ -1334,7 +1337,7 @@
              subconRemarks: (typeof getSubconRemarks === 'function' ? getSubconRemarks() : {}),
              groupNotes: (typeof getSubconGroupNotes === 'function' ? getSubconGroupNotes() : {}),
              groupDisplayState: (typeof getGroupDisplayState === 'function' ? getGroupDisplayState() : {}),
-             fxSnapshot: { rates: { ..._fxRates }, ts: localStorage.getItem(SharedStorage.KEYS.FX_LAST_FETCHED) || null },
+             fxSnapshot: { rates: { ..._fxRates }, ts: localStorage.getItem(SharedStorage.KEYS.FX_LAST_FETCHED) || null, manual: (typeof getFxManual === 'function' ? getFxManual() : {}) },
              ...(_loadedCopiedFrom ? { copiedFrom: _loadedCopiedFrom } : {}) };
   }
 
@@ -2953,6 +2956,7 @@
     setText('cdTotRt',  rt.toFixed(3));
     setText('cdTotCw',  SharedCalc.fmtCw(cw));  // 0.5kg 精度を保つ（Math.round だと 12.5→13）
     setText('cdTotCbmReflect', totCbm > 0 ? totCbm.toFixed(3) : '0.000');
+    setText('cdTotQtyReflect', totQty.toLocaleString());
 
     // 重量・容積（概算）欄は廃止。明細合計を直接保持してプレビュー等で参照
     // hidden に R/T・CW も保持（プレビュー等で参照可能に）
@@ -4645,10 +4649,10 @@ window.appendQuoteRows = function(rowObjects) {
 };
 
 // ---------- 物量計算結果を見積テーブルに反映 ----------
-// key: 'rt' → 単位 RT の行、'cw' → 単位 KG の行、'cbm' → 単位 M3/CBM の行
+// key: 'rt' → 単位 RT の行、'cw' → 単位 KG の行、'cbm' → 単位 M3/CBM の行、'pcs' → 単位 個・PCS・PKG などの行
 window.reflectToQuote = function(key) {
   const m = _lastCargoMetrics;
-  if (!m || (m.rt === 0 && m.cw === 0 && m.cbm === 0)) {
+  if (!m || (m.rt === 0 && m.cw === 0 && m.cbm === 0 && !(m.qty > 0))) {
     if (typeof quoteShowToast === 'function') quoteShowToast('先に物量情報を入力してください', 'warn');
     return;
   }
@@ -4658,6 +4662,8 @@ window.reflectToQuote = function(key) {
     rt:  { value: m.rt > 0 ? Math.max(m.rt, 1) : m.rt, label: 'R/T',  fmt: round3,  units: ['RT', 'R/T', 'W/M'],        kinds: ['rt'] },
     cw:  { value: m.cw,  label: 'CW',   fmt: String,   units: ['KG', 'CW', 'C/W'],                          kinds: ['cw', 'kg'] },
     cbm: { value: m.cbm, label: 'CBM',  fmt: round3,  units: ['M3', 'CBM', 'M³'],                          kinds: ['cbm'] },
+    // 個数：荷姿・貨物明細の合計の個数を、単位が 個・PCS・PKG・CTN・CASE・箱 などの行へ（2026-11）
+    pcs: { value: m.qty, label: '個数', fmt: String,  units: ['個', 'PCS', 'PKG', 'CTN', 'CASE'],          kinds: ['pcs'] },
   };
   const cfg = config[key];
   if (!cfg || !cfg.value) {

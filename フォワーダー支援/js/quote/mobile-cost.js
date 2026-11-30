@@ -19,9 +19,9 @@
     const hidden = tr.dataset.hideQuote === '1', pending = tr.dataset.pending === '1', done = tr.dataset.done === '1';
     const ccy = v(tr, 'bc') || 'JPY';
     return {
-      tr, id: tr.id, sv: (v(tr, 'sv') || '').trim(), pt: (v(tr, 'pt') || '').trim(), nm: (v(tr, 'nm') || '').trim(),
+      tr, id: tr.id, cat: (v(tr, 'cat') || tr.querySelector('select.w-cat')?.value || ''), sv: (v(tr, 'sv') || '').trim(), pt: (v(tr, 'pt') || '').trim(), nm: (v(tr, 'nm') || '').trim(),
       qty: v(tr, 'pq'), un: (v(tr, 'un') || '').trim(), bp: v(tr, 'bp'), ccy, st: stText(tr),
-      hidden, pending, done, out: !!tr.dataset.outRange, amount: num(stText(tr)),
+      hidden, pending, done, taxed: tr.classList.contains('taxed'), out: !!tr.dataset.outRange, amount: num(stText(tr)),
       doneText: (done && typeof window.rowDoneInfo === 'function' && window.rowDoneInfo(tr)) ? window.rowDoneInfo(tr).text : '',   // 入力完了を押した日時・ユーザー
       srcText: (!done && typeof window.rowSrcDoneInfo === 'function' && window.rowSrcDoneInfo(tr)) ? window.rowSrcDoneInfo(tr).text : '',   // 引用元の入力完了（類似案件からインポートした行）
     };
@@ -50,7 +50,7 @@
         if (r.pt !== curPt && (r.pt || curPt)) h += '<div class="mc-pt">' + esc(r.pt || '（パターン設定なし）') + '</div>';
         curPt = r.pt;
         const band = r.done ? 'is-done' : r.pending ? 'is-pending' : '';
-        h += '<button type="button" class="mc-row ' + band + (r.hidden ? ' is-hidden' : '') + (r.out ? ' is-out' : '') + '" data-row="' + esc(r.id) + '">' +
+        h += '<button type="button" class="mc-row ' + band + (r.hidden ? ' is-hidden' : '') + (r.out ? ' is-out' : '') + '" data-row="' + esc(r.id) + '"' + (r.cat ? ' data-cat="' + esc(r.cat) + '"' : '') + '>' +
           '<span class="mc-main"><span class="mc-nm">' + (esc(r.nm) || '<i>（品名未入力）</i>') + '</span>' +
           '<span class="mc-sub">' + esc(r.qty) + (r.un ? ' ' + esc(r.un) : '') + ' × ' + esc(r.bp) + ' ' + esc(r.ccy) + '</span>' +
           '<span class="mc-tags">' + (r.hidden ? '<b class="mc-tag t-hide">見積書に出さない</b>' : '') + (r.pending ? '<b class="mc-tag t-pend">🔍 要調査</b>' : '') + (r.done ? '<b class="mc-tag t-done">✓ 入力完了' + (r.doneText ? ' ' + esc(r.doneText) : '') + '</b>' : '') + (r.srcText ? '<b class="mc-tag t-src">📥 引用元の完了 ' + esc(r.srcText) + '</b>' : '') + (r.out ? '<b class="mc-tag t-out">適用外</b>' : '') + '</span></span>' +
@@ -66,12 +66,13 @@
   function badgeV2(r) {
     const why = r.tr.dataset.outReason || '';
     const list = [];
+    const tax = r.taxed ? '<b class="mc2-tag is-tax" title="課税の行（消費税 10%）">課税</b>' : '';
     if (r.pending) list.push(['要調査', 'is-warn']);
     if (r.hidden) list.push(['見積書に出さない', 'is-mute']);
     if (r.out) list.push([why === 'condition' ? '条件外' : why === 'incoterms' ? '貿易条件外' : '期間外', 'is-mute']);
-    if (!list.length) return r.done ? '<b class="mc2-ok" title="入力完了' + (r.doneText ? '（' + esc(r.doneText) + '）' : '') + '">✓</b>' : '';
+    if (!list.length) return tax + (r.done ? '<b class="mc2-ok" title="入力完了' + (r.doneText ? '（' + esc(r.doneText) + '）' : '') + '">✓</b>' : '');
     const t = list.map(x => x[0]).join('・');
-    return '<b class="mc2-tag ' + list[0][1] + '" title="' + esc(t) + '">' + esc(list[0][0]) + '</b>' + (list.length > 1 ? '<b class="mc2-tag is-more" title="' + esc(t) + '">+' + (list.length - 1) + '</b>' : '') + (r.done ? '<b class="mc2-ok" title="入力完了">✓</b>' : '');
+    return tax + '<b class="mc2-tag ' + list[0][1] + '" title="' + esc(t) + '">' + esc(list[0][0]) + '</b>' + (list.length > 1 ? '<b class="mc2-tag is-more" title="' + esc(t) + '">+' + (list.length - 1) + '</b>' : '') + (r.done ? '<b class="mc2-ok" title="入力完了">✓</b>' : '');
   }
   function yenOf(r) {
     if (r.ccy === 'JPY' || !r.amount || typeof window.toJPY !== 'function') return '';
@@ -101,7 +102,7 @@
         if (r.pt !== curPt && (r.pt || curPt)) h += '<div class="mc-pt">' + esc(r.pt || '（パターン設定なし）') + '</div>';
         curPt = r.pt;
         const yen = yenOf(r);
-        h += '<div class="mc2-line"><button type="button" class="mc-row mc2-row' + (r.hidden || r.out ? ' is-mute' : '') + (r.pending ? ' is-pending' : '') + '" data-row="' + esc(r.id) + '">' +
+        h += '<div class="mc2-line"><button type="button" class="mc-row mc2-row' + (r.hidden || r.out ? ' is-mute' : '') + (r.pending ? ' is-pending' : '') + '" data-row="' + esc(r.id) + '"' + (r.cat ? ' data-cat="' + esc(r.cat) + '"' : '') + '>' +
           '<span class="mc2-top"><span class="mc-nm">' + (esc(r.nm) || '<i>（品名未入力）</i>') + '</span>' + badgeV2(r) + '</span>' +
           '<span class="mc2-bot"><span class="mc2-q">' + esc(r.qty || '—') + (r.un ? ' × ' + esc(r.un) : '') + '</span><span class="mc2-dot">・</span>' +
           '<b class="mc2-st">' + esc(r.st || '—') + ' <small>' + esc(r.ccy) + '</small></b></span>' +

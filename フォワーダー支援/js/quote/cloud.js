@@ -89,6 +89,7 @@
   let _cpReturnTabId = null;
   // メンバープロフィール（email → display_name / avatar）
   let _profileMap  = {};     // { 'email': 'name', ... }（後方互換）
+  window.cloudKnownPeople = () => Object.values(_profileMap);   // メール取込の伏せ字（人名を伏せる）用
   let _profileAv   = {};     // { 'email': { color, emoji }, ... }
   // 同時編集（フェーズ1：保存競合検知）用にロード中の案件を追跡
   let _loadedCloudId = null;
@@ -643,6 +644,11 @@
   function _isUrgentTag(t) {
     return URGENT_TAGS.indexOf(String(t == null ? '' : t).normalize('NFKC').trim().toLowerCase()) >= 0;
   }
+  // 「情報待ち」（相手の返事待ち）の案件は、カード・行をグレーアウトして目立たなくする（自分が動く案件を見つけやすくする）
+  //   「失注」はグレーアウト＋バッテン（✕）で、終わった案件だと一目で分かるようにする
+  //   「受注」は王冠（👑）を被せてお祝いの見た目にする（_crownHtml）
+  function _waitCls(r) { const st = r && r.status; return st === '情報待ち' ? ' is-waiting' : st === '失注' ? ' is-lost' : st === '受注' ? ' is-won' : ''; }
+  function _crownHtml(r) { return (r && r.status === '受注') ? '<span class="cc-crown" aria-hidden="true">👑</span>' : ''; }
   function _isUrgent(r) {
     return !!(r && Array.isArray(r.tags) && r.tags.some(_isUrgentTag));
   }
@@ -1346,8 +1352,9 @@
             (_cloudLinkSel.has(r.id) ? ' checked' : '') + ' title="この案件を選択して他の案件と関連付ける">'
         : '';
       return '' +
-        '<div class="cloud-card cloud-card-labeled' + (others.length ? ' is-editing' : '') + (_cloudLinkMode ? ' cloud-card--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') +
+        '<div class="cloud-card cloud-card-labeled' + (others.length ? ' is-editing' : '') + (_cloudLinkMode ? ' cloud-card--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) +
           (simpleDash ? _hierCls(r) : '') + '"' + (simpleDash ? _hierStyle(r) : '') + '>' +
+          _crownHtml(r) +
           '<div class="cloud-card-main">' +
           '<div class="cc3-title' + (memoLine ? '' : ' is-empty') + '" title="' + escHtml(memoLine || '（案件名なし）') + '">' + escHtml(memoLine || '（案件名なし）') + '</div>' +
           _cc3Left(customer, personH) +
@@ -1534,7 +1541,7 @@
       const routePlain = [(rt0.pol || '').trim(), (rt0.pod || '').trim()].filter(Boolean).join(' → ');
       const headline = mem || routePlain || title;
       const hm = _hierListMark(r);
-      return '<div class="qpd-row qpd-row--simple' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' +
+      return '<div class="qpd-row qpd-row--simple' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' + _crownHtml(r) +
         linkChk +
         _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
         '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + hm.post + '</span>' +
@@ -1546,7 +1553,7 @@
       '</div>';
     }
     const hm = _hierListMark(r);
-    return '<div class="qpd-row' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' +
+    return '<div class="qpd-row' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' + _crownHtml(r) +
       linkChk +
       _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
       '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + escHtml(title) + hm.post + '</span>' +
@@ -1937,8 +1944,9 @@
   }
   // ロックを失った（管理者が強制解放 or 他メンバーが引き継ぎ）→ 閲覧モードへ落とす
   function _onLockLost(id) {
-    _dirtyKept = _quoteDirty;   // 未保存の入力は残る。再度「編集」しても未保存の印を消さない
-    const _drafted = _quoteDirty ? _draftSave(id, 'lost') : null;   // 未保存の入力があれば、下書きとしてこの端末に控える
+    const _realDirty = _dirtyNow();   // 中身が開いたときと同じなら、未保存の印を下ろしてから判定する
+    _dirtyKept = _realDirty;   // 未保存の入力は残る。再度「編集」しても未保存の印を消さない
+    const _drafted = _realDirty ? _draftSave(id, 'lost') : null;   // 未保存の入力があれば、下書きとしてこの端末に控える
     _stopLockHeartbeat();
     if (_lockHeldId === id) _lockHeldId = null;
     _setEditing(null);
@@ -1947,8 +1955,9 @@
   }
   // 自分が長時間放置 → 自分でロックを解放して閲覧モードへ（他メンバーが編集できるように）
   function _onSelfIdleRelease(id) {
-    _dirtyKept = _quoteDirty;   // 未保存の入力は残る。再度「編集」しても未保存の印を消さない
-    const _drafted = _quoteDirty ? _draftSave(id, 'idle') : null;   // 未保存の入力があれば、解放と同時に下書きとしてこの端末に控える
+    const _realDirty = _dirtyNow();   // 中身が開いたときと同じなら、未保存の印を下ろしてから判定する
+    _dirtyKept = _realDirty;   // 未保存の入力は残る。再度「編集」しても未保存の印を消さない
+    const _drafted = _realDirty ? _draftSave(id, 'idle') : null;   // 未保存の入力があれば、解放と同時に下書きとしてこの端末に控える
     _stopLockHeartbeat();
     _releaseLock(id);
     if (_lockHeldId === id) _lockHeldId = null;
@@ -2196,9 +2205,60 @@
   // ========== ページ切替（ダッシュボード／エディタ） ==========
   // 未保存検知：編集モード中のユーザー入力で dirty=true、保存/読込/新規でクリア
   var _quoteDirty = false;
-  function _markQuoteDirty() { if (_shareMode === 'edit') _quoteDirty = true; }
-  function _resetQuoteDirty() { _dirtyKept = false; _rowSigQuietUntil = Date.now() + 400; setTimeout(function () { _quoteDirty = false; _rowSig = _calcRowSig(); }, 0); }
+  function _markQuoteDirty() { if (_shareMode === 'edit') { _quoteDirty = true; _dirtyMemo.t = 0; } }
+  function _resetQuoteDirty() {
+    _dirtyKept = false; _rowSigQuietUntil = Date.now() + 400;
+    const gen = ++_dirtyGen;
+    setTimeout(function () {
+      _quoteDirty = false; _rowSig = _calcRowSig(); _dirtyBase = _dirtySnap();
+      // 開いた直後は表の組み立て・正規化などで値が少し動くことがある。1.5 秒のあいだに入力が無ければ、その時点を基準に取り直す
+      setTimeout(function () { if (gen === _dirtyGen && !_quoteDirty) _dirtyBase = _dirtySnap(); }, 1500);
+    }, 0);
+  }
+  // 「未保存の変更がある」の印は、入力・ボタン操作のたびに立てる（軽い）。ただし、開いた（保存した）ときと同じ内容に
+  // 戻っている／行の詳細や貿易条件のボタンを開いただけ、など中身が変わっていないときに確認を出さないよう、
+  // 確認を出す直前に、開いた（保存した）ときの内容（_dirtyBase）と今の内容を比べる。同じなら印を下ろす。
+  // 比べるのは案件の中身だけ（保存日時・グループの開閉・ダッシュボードの検索欄・右の引き出しの入力などは除く）。
+  var _dirtyBase = null, _dirtyGen = 0;
+  const _DIRTY_SKIP_IN = '#qpDashboard, #emailImportModal, #importChooser, .quote-right-col, #sqPanel';
+  function _dirtySnap() {
+    try {
+      if (typeof gatherAllData !== 'function') return null;
+      const d = gatherAllData();
+      const fields = {};
+      Object.keys(d.fields || {}).sort().forEach(k => {
+        const el = document.getElementById(k);
+        if (!el || !el.closest) return;
+        if (!el.closest('#tab-quote-make, #rmSheet')) return;   // 見積の画面の外（ほかのタブ・ダイアログ）の欄は案件の中身ではない
+        if (el.closest(_DIRTY_SKIP_IN)) return;
+        fields[k] = d.fields[k];
+      });
+      return JSON.stringify({ f: fields, r: d.rows, i: d.remarkImages, a: d.subconAliases, m: d.subconRemarks, n: d.groupNotes,
+        x: d.fxSnapshot && d.fxSnapshot.rates });
+    } catch (e) { return null; }
+  }
+  function _dirtyNow() {
+    if (!_quoteDirty) return false;
+    if (_dirtyBase == null) return true;
+    const s = _dirtySnap();
+    if (s != null && s === _dirtyBase) { _quoteDirty = false; _dirtyKept = false; return false; }
+    return true;
+  }
+  let _dirtyMemo = { t: 0, v: false };
+  function _dirtyNowCached() {   // 画面の表示（未保存の点など）から何度も呼ばれるため、0.8 秒は同じ答えを返す
+    if (!_quoteDirty) return false;
+    const now = Date.now();
+    if (now - _dirtyMemo.t < 800) return _dirtyMemo.v;
+    _dirtyMemo = { t: now, v: _dirtyNow() };
+    return _dirtyMemo.v;
+  }
   window.cloudMarkDirty = function () { _markQuoteDirty(); };   // input/change を出さない変更（航路の追加など）から呼ぶ
+  // アプリが自動で入れる値（ログイン後の見積もり番号の自動採番など）は、ユーザーの変更ではない。
+  // 変更の前に未保存の入力が無ければ、変更後の内容を「保存済みと同じ」の基準にして、未保存の確認を出さない。
+  window.cloudAutoChange = function (fn) {
+    const clean = !_quoteDirty && !_dirtyKept;
+    try { fn(); } finally { if (clean) _resetQuoteDirty(); }
+  };
   // 行の追加・削除・複製・並べ替えは input/change を出さないため、明細の行の並び（id の列）の変化で数える。
   // 案件を開いた直後・新規作成の直後（表を作り直す間）は数えない。
   var _rowSig = null, _rowSigQuietUntil = 0;
@@ -2209,7 +2269,7 @@
   // ブラウザ標準の confirm は 2 択しか作れず「その場で保存する」導線が作れないため、
   // 専用のモーダルを出す。戻り値 true＝そのまま進んでよい／false＝操作を中止する。
   function _confirmLeaveUnsaved(actionLabel) {
-    if (!(_quoteDirty && _shareMode === 'edit')) return Promise.resolve(true);
+    if (!(_shareMode === 'edit' && _dirtyNow())) return Promise.resolve(true);
     return new Promise(resolve => {
       let ov = document.getElementById('qpLeaveConfirm');
       if (!ov) {
@@ -2261,6 +2321,7 @@
     qpShowDashboard();
   }
   function qpShowDashboard() {
+    if (window.qtOwn) window.qtOwn.release();   // 見積の作業から離れた＝ほかのタブで見積を開いてよい（js/tab-sync.js）
     document.getElementById('tab-quote-make')?.classList.add('qp-dash');
     document.body.classList.add('qp-dash-active');
     _renderQpdAuth();
@@ -2270,8 +2331,11 @@
   }
   // 作業中の見積があるか（保存済みの案件を開いている／未保存の入力がある）。ダッシュボードの「作業中の見積に戻る」の出し分け
   window.qpHasWorkingQuote = function () { return !!_loadedCloudId || !!_quoteDirty; };
-  window.quoteIsDirty = function () { return !!_quoteDirty; };   // 未保存の変更があるか（見積入力の新画面の作業状態の札が読む）
+  window.quoteIsDirty = function () { return _dirtyNowCached(); };
+  // 別のタブへ見積を移すとき（未保存の変更が無いときだけ呼ばれる）：編集をやめ、画面を空にしてダッシュボードへ
+  window.quoteHandOff = function () { _exitShareEditing(); _clearQuoteForm(); _loadedCloudId = null; _loadedCloudTs = null; _resetQuoteDirty(); qpShowDashboard(); };   // 未保存の変更があるか（見積入力の新画面の作業状態の札が読む）
   function qpShowEditor() {
+    if (window.qtOwn) window.qtOwn.claim();     // このタブが見積の作業中（同時に開ける見積は 1 つ）
     document.getElementById('tab-quote-make')?.classList.remove('qp-dash');
     document.body.classList.remove('qp-dash-active');
   }
@@ -2381,18 +2445,29 @@
   window.cloudMigrateLocalPresets = cloudMigrateLocalPresets;
   window.cloudDiscardLocalPresets = cloudDiscardLocalPresets;
   // 新規見積（ダッシュボード or 未ログインの「ログインせず作成」から）→ エディタへ
+  // まだ保存していない新しい案件の番号（使い回し用）。保存済みの案件を開いていたら空。
+  function _unsavedRefForReuse() {
+    if (_loadedCloudId) return '';
+    const el = document.getElementById('qf-ref');
+    return el ? el.value.trim() : '';
+  }
   function qpNewQuote() {
+    if (window.qtOwnGuard && window.qtOwnGuard(() => qpNewQuote())) return;   // 別のタブで見積を開いているときは止めて聞く
+    const prevRef = _unsavedRefForReuse();
     _exitShareEditing();
     _clearQuoteForm();
     _loadedCloudId = null; _loadedCloudTs = null;
     _resetQspChat();   // 右レールの「申し送り」に前の案件の内容を残さない
     if (typeof setCurrentQuoteName === 'function') setCurrentQuoteName('');
     _applyShareMode('edit');
+    // 新しい案件にも見積もり番号を自動で付ける（以前は起動時・ログイン時にしか付かず、2件目以降は空のままだった）
+    if (typeof window.maybeAutoFillRef === 'function') window.maybeAutoFillRef({ reuse: prevRef });
     qpShowEditor();
     window.scrollTo({ top: 0, behavior: 'instant' });   // ダッシュボードを下までスクロールしていても、新規は先頭から
     qfRenderAttachments();
     if (typeof window.ciApplyNewCaseDefaults === 'function') window.ciApplyNewCaseDefaults();
     _resetQuoteDirty();
+    if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 新しい画面のステップの「!」の記録を消して ① から
     quoteShowToast('🆕 新規見積を作成します', 'success', 2500);
   }
 
@@ -2762,12 +2837,15 @@
     o = o || {};
     if (!_getClient() || !_cloudUser) { quoteShowToast('⚠️ 保管するには先に Google でログインしてください', 'warn'); return false; }
     // 未保存の確認は、モーダルを開く前（eiOpenStoreFromDashboard → cloudConfirmLeaveUnsaved）に済んでいる
+    const prevRef = _unsavedRefForReuse();
     _exitShareEditing();
     _clearQuoteForm();
     _loadedCloudId = null; _loadedCloudTs = null;
     _resetQspChat();
     if (typeof setCurrentQuoteName === 'function') setCurrentQuoteName('');
     _applyShareMode('edit');
+    // 保管した案件にも見積もり番号を付ける（あとで取り込む前から、メールの件名・検索に使えるように）
+    if (typeof window.maybeAutoFillRef === 'function') window.maybeAutoFillRef({ reuse: prevRef });
     const setV = (id, v) => { const e = document.getElementById(id); if (e && v) e.value = v; };
     setV('qf-customer', o.customer);
     setV('qf-memo', o.memo);
@@ -3673,7 +3751,7 @@
   }
 
   function cpToggleGroup(chk, sv) {
-    document.querySelectorAll(`#cpTableBody .cp-row[data-sv="${sv.replace(/"/g, '\\"')}"] .cp-chk`).forEach(c => {
+    document.querySelectorAll(`#cpTableBody .cp-row[data-sv="${CSS.escape(sv)}"] .cp-chk`).forEach(c => {
       c.checked = chk.checked;
     });
     _cpUpdateSelCount();
@@ -3694,7 +3772,7 @@
     // グループチェックボックスの indeterminate 更新
     document.querySelectorAll('#cpTableBody .cp-group-chk').forEach(gChk => {
       const sv = gChk.dataset.group;
-      const rows = document.querySelectorAll(`#cpTableBody .cp-row[data-sv="${sv.replace(/"/g, '\\"')}"] .cp-chk`);
+      const rows = document.querySelectorAll(`#cpTableBody .cp-row[data-sv="${CSS.escape(sv)}"] .cp-chk`);
       const chked = [...rows].filter(c => c.checked).length;
       gChk.indeterminate = chked > 0 && chked < rows.length;
       if (!gChk.indeterminate) gChk.checked = chked === rows.length;
@@ -3781,6 +3859,7 @@
   }
 
   async function cloudLoadPreset(rawId) {
+    if (window.qtOwnGuard && window.qtOwnGuard(() => cloudLoadPreset(rawId))) return;   // 別のタブで見積を開いているときは止めて聞く
     const c = _getClient();
     if (!c) return;
     // 編集中の入力を確認なしで捨てないよう、開く前に確認する（類似案件の「全体を読み込む」・進行管理・情報共有からも）
@@ -3839,6 +3918,7 @@
     if (typeof window.eiRefreshPendingBanner === 'function') window.eiRefreshPendingBanner();   // 📩 未取込の帯
     qfRenderAttachments();     // この案件の添付一覧を表示
     _resetQuoteDirty();        // 読込直後は未保存なし
+    if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 別の案件：ステップの記録を消して ① から
     _draftBarShow(id);         // 放置などで解放したときの未保存の下書きがあれば、復元／破棄の帯を出す
     const lk = _cloudRows.find(r => r.id === id);
     const by = lk ? _lockedByOther(lk) : null;
@@ -4396,6 +4476,17 @@
     delete newData.fields['qf-first-presented'];   // 初回の提示日時（回答スピード）もコピー元のもの
     delete newData.fields['qf-recv-time'];   // 受信時刻も元の依頼に固有
     delete newData.fields['qf-versions'];   // 提示履歴（版）はコピー元の案件のものなので引き継がない
+    // 発行日・有効期限・提出期限はコピー元の古い日付のまま出力されないよう、新しい案件と同じ初期値にする
+    // （発行日＝今日・有効期限＝今月末。有効期限が日付でない文字（スポットの「本船〇〇まで」等）はそのまま）
+    {
+      const _d = new Date(), _p = n => String(n).padStart(2, '0');
+      const _today = _d.getFullYear() + '-' + _p(_d.getMonth() + 1) + '-' + _p(_d.getDate());
+      const _eom = new Date(_d.getFullYear(), _d.getMonth() + 1, 0);
+      newData.fields['qf-date'] = _today;
+      const _vu = String(newData.fields['qf-valid-until'] || '');
+      if (!_vu || /^\d{4}-\d{2}-\d{2}$/.test(_vu)) newData.fields['qf-valid-until'] = _eom.getFullYear() + '-' + _p(_eom.getMonth() + 1) + '-' + _p(_eom.getDate());
+      delete newData.fields['qf-due'];
+    }
     if (_followOn()) newData.fields['qf-follower'] = (_cloudUser && _cloudUser.email) || ''; else delete newData.fields['qf-follower'];   // フォロー担当はコピーした人から（引き継ぎ履歴はコピー元のものなので消す）
     delete newData.fields['qf-follow-log'];
     delete newData.fields['qf-ops'];   // 受注後の業務の進捗はコピー元の案件のもの
@@ -4633,7 +4724,7 @@
     window.addEventListener('beforeunload', (e) => {
       // 編集中に未保存の変更があるまま再読込・タブを閉じようとしたら、ブラウザ標準の確認を出す（自動保存は廃止済みで、そのままだと入力が消える）。
       // 実際に離れるとき（pagehide）にロックは解放されるので、ここでは確認を出す場合は解放しない（「このページに留まる」を選んでも編集を続けられる）。
-      if (_quoteDirty && _shareMode === 'edit') { e.preventDefault(); e.returnValue = ''; return; }
+      if (_shareMode === 'edit' && _dirtyNow()) { e.preventDefault(); e.returnValue = ''; return; }
       if (_lockHeldId) _dropLock();
     });
     const c = _getClient();

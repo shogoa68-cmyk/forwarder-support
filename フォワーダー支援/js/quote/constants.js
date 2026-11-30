@@ -16,14 +16,17 @@ window.QuoteApp = window.QuoteApp || { state: {}, data: {}, fx: {} };
   // 単位の表記ゆれの吸収（物量の「→見積」「反映」で、R/T・C/W・W/M などの書き方の違いを同じ単位として扱う・2026-11）
   // 全角→半角・大文字小文字・空白・スラッシュ・ピリオド・ハイフンなどを無視して照合する。
   //   rt：RT／R/T／R.T／R T／W/M／WM／Revenue Ton／運賃トン　cw：CW／C/W／C.W／Chargeable Weight／課金重量
-  //   kg：KG／KGS／KGM／キロ　cbm：CBM／M3／m³／㎥／CU.M／立米　pcs：PCS／PC／PIECES／個
+  //   kg：KG／KGS／KGM／キロ　cbm：CBM／M3／m³／㎥／CU.M／立米　pcs：PCS／PC／個／PKG／CTN／CASE／箱／個口 など
   // 戻り値：'rt'|'cw'|'kg'|'cbm'|'pcs'|null（該当なし）。単位マスターの別名があれば代表名でも判定する。
   const _UNIT_KIND_TABLE = {
     rt:  ['RT', 'WM', 'RTON', 'REVENUETON', 'REVENUETONS', 'REVTON', 'FREIGHTTON', 'FRTTON', '運賃トン'],
     cw:  ['CW', 'CHARGEABLEWEIGHT', 'CHARGEWEIGHT', 'CHGWT', 'CHWT', 'CHGWEIGHT', '課金重量'],
     kg:  ['KG', 'KGS', 'KGM', 'KILO', 'KILOS', 'キロ', 'キログラム'],
     cbm: ['CBM', 'M3', 'CUM', 'CUBM', 'CUBICMETER', 'CUBICMETRE', 'CUBICMETERS', '立米', '立方メートル'],
-    pcs: ['PCS', 'PC', 'PIECE', 'PIECES', '個'],
+    // 個数：個・PCS に加え、荷姿の数で数える単位（PKG・カートン・ケース・箱・個口）も同じ「個数」として扱う（2026-11）
+    pcs: ['PCS', 'PC', 'PIECE', 'PIECES', '個', 'コ', 'ケ', 'ヶ', 'EA', 'EACH',
+          'PKG', 'PKGS', 'PK', 'PKS', 'PACKAGE', 'PACKAGES', 'PACK', 'PACKS', '個口', '口', '梱', '梱包',
+          'CTN', 'CTNS', 'CT', 'CARTON', 'CARTONS', 'カートン', 'ケース', 'CASE', 'CASES', 'CS', '箱', 'BOX', 'BOXES', 'BX'],
   };
   const _UNIT_KIND_MAP = (() => { const m = new Map(); Object.keys(_UNIT_KIND_TABLE).forEach(k => _UNIT_KIND_TABLE[k].forEach(a => m.set(a, k))); return m; })();
   function _unitNorm(raw) {
@@ -364,6 +367,20 @@ function saveFxRates() {
   SharedStorage.setJSON(SharedStorage.KEYS.FX_RATES, _fxRates);
 }
 
+// 手入力した為替レートの記録 {通貨: 入力した日時（ISO）}。自動取得に成功すると消える。
+// 御見積書の為替注記で「open.er-api.com から取得」と書かず「手入力の値」と書くために使う。
+const FX_MANUAL_KEY = 'fxManual_v1';
+function getFxManual() {
+  try { const o = JSON.parse(localStorage.getItem(FX_MANUAL_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
+}
+function setFxManual(obj) {
+  try {
+    if (obj && Object.keys(obj).length) localStorage.setItem(FX_MANUAL_KEY, JSON.stringify(obj));
+    else localStorage.removeItem(FX_MANUAL_KEY);
+  } catch (e) {}
+}
+function markFxManual(cur) { const o = getFxManual(); o[cur] = new Date().toISOString(); setFxManual(o); }
+
 function setFxAutoMode(on) {
   _fxAutoMode = !!on;
   SharedStorage.set(SharedStorage.KEYS.FX_AUTO_MODE, on ? '1' : '0');
@@ -385,6 +402,7 @@ async function fetchAutoFxRates() {
     });
     saveFxRates();
     localStorage.setItem(SharedStorage.KEYS.FX_LAST_FETCHED, new Date().toISOString());
+    setFxManual({});   // 取得した値で置き換わったので、手入力の記録は消す
     return true;
   } catch(e) {
     console.warn('為替レート取得失敗:', e);

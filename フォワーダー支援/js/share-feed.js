@@ -208,4 +208,10 @@
     _seenSet(Date.now());   // 次に開いたとき、ここから後の書き込みを「新着」にする
   };
   window.shareFeedReload = () => load(true).then(paint);
+  // ホーム画面（js/home.js）の「お知らせ・新着」用：新しい順に n 件（読むだけ・60 秒は読み直さない）
+  window.shareFeedLatest = async function (n) {
+    try { await load(false); } catch (_) {}
+    const seen = _seenGet(), me = _me();
+    return _items.slice(0, n || 3).map(x => Object.assign({}, x, { unread: _t(x.at) > seen && (!me || x.who !== me) }));
+  };
 })();

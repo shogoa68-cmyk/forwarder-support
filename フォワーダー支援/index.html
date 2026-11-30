@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" media="not all" data-theme-css="fonts">
 <link rel="stylesheet" href="css/theme-industry.css" media="not all" data-theme-css="site">
 <link rel="stylesheet" href="css/theme-industry-doc.css" media="not all" data-theme-css="doc">
+<link rel="stylesheet" href="css/doc-revision.css">
 <!-- 全テーマ共通の書体（Inter＋Noto Sans JP・display=swap：読み込み中は標準書体で先に表示）。読み込めない環境では --font-sans の予備（ヒラギノ等）で表示 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,6 +25,9 @@
 <!-- 「かんたん表示」（Claude Design 案）。<html class="mode-simple"> のときだけ効く。クラスが無ければ従来の「詳細表示」のまま。 -->
 <link rel="stylesheet" href="css/simple-mode.css">
 <link rel="stylesheet" href="css/feedback.css">
+<link rel="stylesheet" href="css/manual.css">
+<link rel="stylesheet" href="css/industry-news.css">
+<link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
 <link rel="stylesheet" href="css/org-teams.css">
@@ -36,6 +40,7 @@
 <link rel="stylesheet" href="css/master-drawer.css">
 <link rel="stylesheet" href="css/fix-hub.css">
 <link rel="stylesheet" href="css/header-menu.css">
+<link rel="stylesheet" href="css/tab-sync.css">
 <link rel="stylesheet" href="css/editor-v2.css">
 <link rel="stylesheet" href="css/right-col-a.css">
 <link rel="stylesheet" href="css/right-rail-v2.css">
@@ -53,6 +58,11 @@
   <link rel="stylesheet" href="css/route-cards.css">
 <link rel="stylesheet" href="css/group-header-b.css">
 <link rel="stylesheet" href="css/cost-a.css">
+<link rel="stylesheet" href="css/cat-colors.css">
+<link rel="stylesheet" href="css/tax-mark.css">
+<link rel="stylesheet" href="css/design-polish.css">
+<link rel="stylesheet" href="css/peek.css">
+<link rel="stylesheet" href="css/home.css">
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
    ?theme=industry / ?theme=classic のURLパラメータでも一時的に切替可（localStorage に保存される）。 */
@@ -94,6 +104,8 @@
     try { var ev = new URLSearchParams(location.search).get('editor'); if (ev === 'v2') localStorage.setItem('fwd.editorV2', '1'); else if (ev === 'v1') localStorage.setItem('fwd.editorV2', '0'); } catch (e) {}
     try { h.classList.toggle('editor-v2', localStorage.getItem('fwd.editorV2') !== '0'); } catch (e) { h.classList.add('editor-v2'); }
   } else { h.classList.add('editor-v2'); }   /* かんたん表示は廃止（2026-11）：常に詳細表示 */
+  /* ホーム画面と「すべての機能」（Design 51・2026-11・js/home.js）。?home=0|1・保存 fwd.home（'0'＝使わない）。既定は使う。自動テストは旧来の上段ナビのまま（fwd.home='1' で有効） */
+  try { var hm = new URLSearchParams(location.search).get('home'); if (hm === '1' || hm === '0') localStorage.setItem('fwd.home', hm); var hms = localStorage.getItem('fwd.home'); h.classList.toggle('home-on', hms === '1' || (hms === null && !navigator.webdriver)); } catch (e) {}
   h.setAttribute('data-ui-mode-default', UI_MODE_DEFAULT);
   [].forEach.call(document.querySelectorAll('link[data-theme-css]'), function (l) {
     l.media = on[l.getAttribute('data-theme-css')] ? 'all' : 'not all';
@@ -165,7 +177,7 @@
       </div>
     </div>
     <div class="cat-more cat-grp" id="catMore">
-      <button type="button" class="cat-btn cat-more-btn cat-btn-admin" id="catMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catMorePanel" title="実績を見る・マスター管理・計算・諸チャージ・Booking/SI・書類・通関・本船・航路・サイバーポート・作業フォルダ">📂 <span class="cat-grp-name">その他</span><span class="cat-more-label"></span> <span class="cat-more-caret" aria-hidden="true">▾</span></button>
+      <button type="button" class="cat-btn cat-more-btn cat-btn-admin" id="catMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catMorePanel" title="実績を見る・マスター管理・計算・諸チャージ・Booking/SI・書類・通関・本船・航路・サイバーポート・業界ニュース分析・作業フォルダ・マニュアル">📂 <span class="cat-grp-name">その他</span><span class="cat-more-label"></span> <span class="cat-more-caret" aria-hidden="true">▾</span></button>
       <div class="cat-more-panel" id="catMorePanel" role="tablist" aria-label="その他のカテゴリ" hidden>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-stats" data-desc="過去の見積・受注の実績（統計）" onclick="switchCategory('stats', this)">📊 実績を見る</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-master" data-desc="お客様・サブコン・港などの登録データ" onclick="switchCategory('master', this)">🗂 マスター管理</button>
@@ -175,7 +187,9 @@
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-bldo" data-desc="B/L・D/O・通関などの書類" onclick="switchCategory('docs', this)">📄 書類・通関</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-tracking" data-desc="本船の動き・航路のスケジュール" onclick="switchCategory('vessel', this)">🚢 本船・航路</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-cptest" data-desc="サイバーポート連携（読み取りのみ）" onclick="switchCategory('cptest', this)">🛰 サイバーポート</button>
+        <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-industry" data-desc="業界紙の記事の要約・トレンド・質問" onclick="switchCategory('industry', this)">📰 業界ニュース分析</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-workfolder" data-desc="自分専用のファイル置き場" onclick="switchCategory('workfolder', this)">📁 作業フォルダ</button>
+        <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-manual" data-desc="使い方の説明と、AI トレーナーの練習" onclick="switchCategory('manual', this)">📘 マニュアル</button>
       </div>
     </div>
   </div>
@@ -3904,6 +3918,7 @@
                       </tr>
                       <tr class="cargo-detail-derived">
                         <td colspan="9">
+                          <span class="cd-metric cd-metric-pcs" title="個数の合計（荷姿の数）">個数 <b id="cdTotQtyReflect">0</b><button class="cd-reflect-btn" onclick="reflectToQuote('pcs')" title="単位 個・PCS・PKG・CTN などの行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-rt" title="R/T（レベニュートン）＝ 容積(CBM) と 重量(t) の大きい方。海上LCLの運賃計算根拠">R/T <b id="cdTotRt">0.000</b><button class="cd-reflect-btn" onclick="reflectToQuote('rt')" title="単位 RT の行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-cw" title="CW（チャージャブルウェイト）＝ 実重量 と 容積重量(cm³÷6000) の大きい方。航空運賃の計算根拠">CW <b id="cdTotCw">0</b> kg<button class="cd-reflect-btn" onclick="reflectToQuote('cw')" title="単位 KG/CW の行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-cbm" title="CBM 合計（立方メートル）">CBM <b id="cdTotCbmReflect"></b><button class="cd-reflect-btn" onclick="reflectToQuote('cbm')" title="単位 M3/CBM の行に数量を反映">→見積</button></span>
@@ -4137,7 +4152,7 @@
                 <th class="hd-base hd-qty" style="width:65px;">数量·単位<small class="hd-sub hd-qpat" id="hdQtyPat" hidden></small></th>
                 <th class="hd-base hd-stk" style="width:62px;" title="上段＝支払い（仕入）通貨、下段＝請求（売値）通貨">通貨<br><small class="hd-sub"><span class="t-cost">仕</span>／<span class="t-sell">売</span></small></th>
                 <th class="hd-base hd-stk" style="width:118px;" title="上段＝支払い単価（仕入）、中＝＋乗せ幅、下段＝請求単価（売値）。CD は通貨差調整値">単価<button type="button" class="hint-i" data-hint="price" aria-label="仕・＋・売の説明" aria-haspopup="dialog">ⓘ</button><br><small class="hd-sub"><span class="t-cost">仕入</span>＋<span class="hd-mk-tag">乗せ幅</span>＝<span class="t-sell">売値</span></small></th>
-                <th class="hd-base" style="width:38px;" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」が付きます。免税（非課税）の行は OFF のままにしてください。">課税<br><button type="button" class="hint-i" data-hint="tax" aria-label="課税の説明" aria-haspopup="dialog">ⓘ</button></th>
+                <th class="hd-base" style="width:38px;" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」と「課税」の印が付きます。免税（非課税）の行は OFF のままにしてください。">課税<br><button type="button" class="hint-i" data-hint="tax" aria-label="課税の説明" aria-haspopup="dialog">ⓘ</button></th>
                 <th class="hd-bill" style="width:92px;">小計<br><small class="hd-sub t-sell">売</small></th>
                 <th class="hd-profit hd-pr" style="width:80px;">利益</th>
               </tr>
@@ -4395,6 +4410,7 @@
         <p class="ic-sub" id="icSub">取り込み方を選んでください</p>
         <button type="button" class="ic-opt" onclick="icChoose('text')"><span class="ic-ico">📝</span><span><b>テキストで取り込む</b><small>メール本文などを貼り付けて、見積の行にします</small></span></button>
         <button type="button" class="ic-opt" onclick="icChoose('pdf')"><span class="ic-ico">📄</span><span><b>PDFで取り込む</b><small>文字が入ったPDFから文字を取り出して解析します（スキャン画像のPDFは非対応）</small></span></button>
+        <button type="button" class="ic-opt" id="icAiOcr" onclick="icChoose('aiocr')"><span class="ic-ico">📷</span><span><b>画像を AI で読む（準備中）</b><small>写真・スキャン・文字の無い PDF。表だけ切り抜き、社名などを黒く塗ってから送ります（管理者の設定が済むまでは送れません）</small></span></button>
         <button type="button" class="ic-opt" id="icPacking" onclick="icChoose('packing')"><span class="ic-ico">📦</span><span><b>荷姿・貨物明細を取り込む</b><small>見積の明細ではなく、貨物の寸法・個数などが入ります</small></span></button>
         <input type="file" id="icPdfFile" accept="application/pdf,.pdf" hidden onchange="icPdfSelected(this)">
       </div>
@@ -4794,7 +4810,7 @@
         </span>
         <span class="actual-cost-badge" aria-hidden="true">実費</span>
       </td>
-      <td class="tax-cell"><input type="checkbox" data-field="tx" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」が付きます。免税（非課税）の行は OFF のままにしてください。"></td>
+      <td class="tax-cell"><input type="checkbox" data-field="tx" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」と「課税」の印が付きます。免税（非課税）の行は OFF のままにしてください。"></td>
       <td class="subtotal-cell" data-field="st">—</td>
       <td class="profit-cell profit-zero pr-cell" data-field="pr">0</td>
     </template>
@@ -5047,6 +5063,8 @@
 
   <!-- ===================== Tab: CALENDAR ===================== -->
   <!-- 📦 進行管理（受注後の業務のチェックリスト一覧）。ロジックは js/quote/ops-progress.js -->
+  <div class="tab-content" id="tab-home" aria-hidden="true"><div id="homeRoot"></div></div>
+  <div class="tab-content" id="tab-allfeat" aria-hidden="true"><div id="allfeatRoot"></div></div>
   <div class="tab-content" id="tab-ops">
     <div class="opt-root" id="opsRoot"><div class="opt-empty">読み込み中…</div></div>
   </div><!-- /#tab-ops -->
@@ -5061,6 +5079,16 @@
   <div class="tab-content" id="tab-news">
     <div class="nf-root" id="nfRoot"><div class="nf-empty">読み込み中…</div></div>
   </div><!-- /#tab-news -->
+
+  <!-- 📘 マニュアル（js/manual.js・データは data/manual.js＝scripts/build-manual.js が docs/マニュアル/*.md から作る） -->
+  <div class="tab-content" id="tab-manual">
+    <div class="man-root" id="manRoot"><p>読み込み中…</p></div>
+  </div><!-- /#tab-manual -->
+
+  <!-- 📰 業界ニュース分析（js/industry-news.js・保存先は docs/sql/industry-news.sql・取り込みは /ingest-news） -->
+  <div class="tab-content" id="tab-industry">
+    <div class="in-root" id="inRoot"><p>読み込み中…</p></div>
+  </div><!-- /#tab-industry -->
 
   <!-- 📁 作業フォルダ（個人フォルダ・エクスプローラー風）。ロジックは js/workfolder.js、SQL は docs/sql/work-folders.sql -->
   <div class="tab-content" id="tab-workfolder">
@@ -5133,6 +5161,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
 <script src="js/vanning3d.js"></script>
 <script src="js/calculator.js"></script>
+<script src="js/safe-links.js"></script>
 <script src="js/app.js"></script>
 <!-- 見積タブ用：初期化は switchTab フックで遅延実行（js/app.js 内） -->
 <script src="js/quote/constants.js"></script>
@@ -5160,6 +5189,7 @@
 <script src="js/quote/admin-creator-edit.js"></script>   <!-- 【一時機能】管理者が作成者を変更（やめるときは docs/sql/admin-edit-creator.sql 参照） -->
 <script src="js/quote/subcon-insert.js"></script>
 <script src="js/quote/email-import.js"></script>
+<script src="js/quote/ai-ocr.js"></script>
 <script src="js/quote/subcon-request-mail.js"></script>
 <script src="js/quote/memo-title.js"></script>
 <script src="js/quote/case-info.js"></script>
@@ -5182,6 +5212,7 @@
 <script src="js/quote/input-grid.js"></script>
 <script src="js/quote/group-header-b.js"></script>
 <script src="js/quote/cost-a.js"></script>
+<script src="js/quote/cat-colors.js"></script>
 <script src="js/quote/packing-import.js"></script>
 <script src="js/tweaks.js"></script>
 <script src="js/ui-mode.js"></script>
@@ -5203,8 +5234,17 @@
 <script src="js/feedback.js"></script>
 <!-- 🔴 不具合の再現を記録する「見張り番」（Ctrl+Shift+L・再現手順つきの報告を作る） -->
 <script src="js/bug-recorder.js"></script>
+<!-- 📘 マニュアル と 🎓 AI トレーナー（docs/マニュアル → data/manual.js） -->
+<script src="data/manual.js"></script>
+<script src="js/manual.js"></script>
+<!-- 📰 業界ニュース分析 -->
+<script src="js/industry-news-schema.js"></script>
+<script src="js/industry-news.js"></script>
+<script src="js/trainer.js"></script>
 <script src="js/toast-phone.js"></script>
 <script src="js/header-menu.js"></script>
+<script src="js/tab-sync.js"></script>
+<script src="js/peek.js"></script>
 <script src="js/quote/editor-v2.js"></script>
 <script src="js/quote/steps-b.js"></script>
 <!-- 欄ごとの説明書きを「？」にしまう（マウスを乗せる／タップで読める） -->
@@ -5218,6 +5258,7 @@
 <script src="js/cp-carrier-guide.js"></script>
 <script src="js/cp-test.js"></script>
 <script src="js/cat-more.js"></script>
+<script src="js/home.js"></script>
 <script src="js/stats.js"></script>
 <script src="js/alias-rules.js"></script>
 <script src="js/stats-mobile.js"></script>

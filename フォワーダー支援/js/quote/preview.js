@@ -241,16 +241,28 @@
   // 出力物（PDF/Excel/TSV）のフッターに刻む「為替の出典 / 取得日時」「作成日」メタ情報
   function getFxAuditMeta() {
     const last = localStorage.getItem(SharedStorage.KEYS.FX_LAST_FETCHED);
+    const fmt = t => new Date(t).toLocaleString('ja-JP', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+    const tail = '／参考値であり、実際の決済レート（TTS等）とは異なります。';
+    // 手入力したレート（見積で使っている外貨のうち）。使っている外貨が分からないときは記録のある通貨すべて
+    const manual = (typeof getFxManual === 'function') ? getFxManual() : {};
+    let used = null;
+    try { used = [...new Set(collectData().flatMap(d => [d.pc, d.bc]).filter(c => c && c !== 'JPY'))]; } catch (e) {}
+    const manCurs = Object.keys(manual).filter(c => !used || used.includes(c)).sort();
+    const manTxt = manCurs.length
+      ? manCurs.join('・') + ' は手入力の値（' + fmt(manCurs.map(c => manual[c]).sort().pop()) + ' 入力）' : '';
+    const allManual = manCurs.length && used && used.length && used.every(c => manCurs.includes(c));
     let fxLine;
-    if (last) {
-      fxLine = `為替：open.er-api.com 中値（${new Date(last).toLocaleString('ja-JP', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})} 取得）／参考値であり、実際の決済レート（TTS等）とは異なります。`;
+    if (allManual) {
+      fxLine = `為替：${manTxt}${tail}`;
+    } else if (last) {
+      fxLine = `為替：${manTxt ? manTxt + '、その他は ' : ''}open.er-api.com 中値（${fmt(last)} 取得）${tail}`;
     } else {
       // フォールバック（自動取得未実行）。デフォルト値の確認日を必ず明記し、根拠を追えるようにする（台帳 D）
       const asof = (typeof QuoteApp !== 'undefined' && QuoteApp.fx && QuoteApp.fx.DEFAULT_RATES_ASOF) || '';
-      fxLine = `為替：手動設定値（自動取得未実行${asof ? `・基準レート確認日 ${asof}` : ''}）／参考値であり、実際の決済レート（TTS等）とは異なります。`;
+      fxLine = `為替：${manTxt ? manTxt + '、その他は ' : ''}手動設定値（自動取得未実行${asof ? `・基準レート確認日 ${asof}` : ''}）${tail}`;
     }
-    const created = `作成日：${new Date().toLocaleString('ja-JP', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}`;
-    return { fxLine, created, hasFresh: !!last };
+    const created = `作成日：${fmt(Date.now())}`;
+    return { fxLine, created, hasFresh: !!last, manual: manCurs };
   }
 
   // 為替キャッシュが 24h 超過しているか
@@ -284,6 +296,8 @@
     if (!hdr.person)   document.getElementById('qf-person')?.classList.add('quote-warn-field');
     if (cond && !cond.incoterms && document.getElementById('cond-incoterms')?.value !== '設定なし') document.getElementById('cond-incoterms')?.classList.add('quote-warn-field');   // 「設定なし」は選択済み
     document.querySelectorAll('#tableBody tr[id^="row-"]').forEach(tr => {
+      // 客先に出ない行（PROFIT SHARE・見積書に出さない・除外・適用期間外）は確認しない
+      if (tr.dataset.virtual || tr.dataset.profitShare === '1' || tr.dataset.hideQuote === '1' || tr.dataset.excluded === '1' || (tr.dataset.outRange === '1' && tr.dataset.refInfo !== '1')) return;
       const nm   = tr.querySelector('[data-field="nm"]');
       const bp   = tr.querySelector('[data-field="bp"]');
       const un   = tr.querySelector('[data-field="un"]');
@@ -561,6 +575,25 @@
       if (unk.length)  infoItems.push({ msg: `表示条件を判定できない行が ${unk.length} 件あります（値が未入力のため表示のまま）：${list(unk)}`, focusEl: null });
     }
 
+    // 日付の確認：有効期限が過ぎている・発行日より前・発行日が 30 日より前・依頼受信日が未来
+    {
+      const iso = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+      const _d = new Date(), _p = n => String(n).padStart(2, '0');
+      const today = _d.getFullYear() + '-' + _p(_d.getMonth() + 1) + '-' + _p(_d.getDate());
+      const fmt = s => s.replace(/-/g, '/');
+      const elD = document.getElementById('qf-date'), elV = document.getElementById('qf-valid-until');
+      const recv = document.getElementById('qf-received')?.value || '';
+      if (iso(hdr.date)) {
+        const days = Math.round((new Date(today) - new Date(hdr.date)) / 86400000);
+        if (days > 30) infoItems.push({ msg: `発行日が ${fmt(hdr.date)}（${days} 日前）のままです。コピーした古い日付になっていませんか`, focusEl: elD || null });
+      }
+      if (iso(hdr.validUntil)) {
+        if (hdr.validUntil < today) infoItems.push({ msg: `有効期限 ${fmt(hdr.validUntil)} はもう過ぎています`, focusEl: elV || null });
+        else if (iso(hdr.date) && hdr.validUntil < hdr.date) infoItems.push({ msg: `有効期限 ${fmt(hdr.validUntil)} が発行日 ${fmt(hdr.date)} より前です`, focusEl: elV || null });
+      }
+      if (iso(recv) && recv > today) infoItems.push({ msg: `依頼受信日 ${fmt(recv)} が未来の日付です`, focusEl: document.getElementById('qf-received') || null });
+    }
+
     // 英語出力が ON のとき、英訳辞書で訳せていない品名・リマークを知らせる（日本語のまま出るので、辞書に英語を登録する）
     try {
       if (typeof window.jeScanCurrent === 'function' && typeof window.quoteDocLangEnOn === 'function' && window.quoteDocLangEnOn()) {
@@ -580,21 +613,54 @@
         if (d.pc && d.bc && d.pc !== d.bc) mixedCcyCount++;
         const isMemoRow = (d.un === '式' || d.un === 'note' || d.un === 'memo')
                        || (d.name && /^[#＃].+/.test(d.name.trim()));
-        if (!isMemoRow && canConvert) {
+        if (!isMemoRow && canConvert && !d._actual && !d._cond && !d._ref) {   // 実費・発生時のみ・参考は客先合計の外
           totBillJpy += toJPY(d.bill, d.bc || 'JPY');
           totCostJpy += toJPY(d.cost, d.pc || 'JPY');
         }
       });
 
+      // 条件と明細の食い違い（止めはしない・確認だけ）
+      if (cond) {
+        const code = (cond.incoterms || '').slice(0, 3).toUpperCase();
+        const dir  = cond.direction || '';
+        const nmOf = d => (d.name || '').replace(/^\*\s?/, '').trim() || '（品名未入力）';
+        const few  = arr => arr.slice(0, 4).join('、') + (arr.length > 4 ? ' ほか' : '');
+        const freight = data.filter(d => d.cat === 'ocean' || d.cat === 'air').map(nmOf);
+        if (freight.length && dir === 'export' && ['EXW', 'FCA', 'FAS', 'FOB'].includes(code))
+          infoItems.push({ msg: `輸出の ${code} では、幹線の運賃（海上・航空）は通常は買主が持ちます。お客様（売主）に請求してよいか確認してください（${freight.length} 件：${few(freight)}）`, focusEl: null });
+        if (freight.length && dir === 'import' && ['CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'].includes(code))
+          infoItems.push({ msg: `輸入の ${code} では、幹線の運賃（海上・航空）は通常は売主が持ちます。お客様（買主）に請求してよいか確認してください（${freight.length} 件：${few(freight)}）`, focusEl: null });
+        if (dir === 'export' && (code === 'CIF' || code === 'CIP') && !data.some(d => d.cat === 'insurance' || /保険|insurance/i.test(d.name || '')))
+          infoItems.push({ msg: `輸出の ${code} は売主が保険を手配する条件ですが、保険料の行がありません`, focusEl: null });
+        if (/^危険品/.test(cond.hazmat || '') && !data.some(d => /DG|危険|IMO|hazard|dangerous/i.test((d.name || '') + ' ' + (d.note || ''))))
+          infoItems.push({ msg: '貨物が「危険品」ですが、危険品の割増・申告料（DG など）の行がありません', focusEl: null });
+        const portKey = s => String(s || '').normalize('NFKC').replace(/\s+/g, '').toUpperCase();
+        if (cond.pol && cond.pod && portKey(cond.pol) === portKey(cond.pod))
+          infoItems.push({ msg: `積み港（POL）と揚げ港（POD）が同じ「${cond.pol}」です`, focusEl: document.getElementById('z2Pod') || null });
+        const mode = cond.mode || '';
+        if (/^航空/.test(mode) && ['FAS', 'FOB', 'CFR', 'CIF'].includes(code))
+          infoItems.push({ msg: `${code} は海上・内陸水路の専用の条件です。航空では FCA／CPT／CIP が使われます`, focusEl: document.getElementById('cond-incoterms') || null });
+        const cntrUnit = u => /^(20|40|45)\s*['’]?\s*(GP|DC|DV|HC|HQ|RF|RH|OT|FR)?$/i.test(String(u || '').normalize('NFKC').trim());
+        if (/LCL|航空/.test(mode)) {
+          const cu = data.filter(d => cntrUnit(d.un)).map(nmOf);
+          if (cu.length) infoItems.push({ msg: `輸送モードが「${mode}」ですが、コンテナ単位（20'GP など）の行があります（${cu.length} 件：${few(cu)}）`, focusEl: null });
+        }
+      }
+
+      // 課税の印がある外貨請求の行：消費税は円で請求する行だけに計算するため、御見積書の「*」も付けない
+      const fxTaxed = data.filter(d => d.taxed && (d.bc || 'JPY') !== 'JPY').map(d => (d.name || '').replace(/^\*\s?/, '').trim() || '（品名未入力）');
+      if (fxTaxed.length) infoItems.push({ msg: `外貨で請求する行に「課税」が付いています（${fxTaxed.length} 件：${fxTaxed.slice(0, 4).join('、')}${fxTaxed.length > 4 ? ' ほか' : ''}）。消費税は円の行だけ計算するため、この行は課税されず「*」も付きません`, focusEl: null });
       if (mixedCcyCount) {
         infoItems.push({ msg: `支払い通貨と請求通貨が異なる行が ${mixedCcyCount} 件あります（乗せ幅は請求通貨建てで加算）`, focusEl: null });
       }
       if (canConvert && totBillJpy > 0) {
         const gm = SharedCalc.grossMarginPct(totBillJpy, totCostJpy); // 売上ベース粗利率（B）
-        if (gm < 20 || gm > 40) {
-          const dir = gm < 20 ? '低め' : '高め';
-          infoItems.push({ msg: `粗利率 ${gm.toFixed(1)}% — 目安（20〜40%）より${dir}です`, focusEl: null });
-        }
+        // 目安は右パネルの「見積の診断」（diagnosis.js の TH）と同じ値を使う（画面ごとに違う目安を出さない）
+        const TH = window.qdgTH || { low: 5, stdLo: 8, stdHi: 12, high: 15 };
+        const lbl = '粗利率（売上に対する利益の割合）';
+        if (gm < 0) infoItems.push({ msg: `${lbl}が ${gm.toFixed(1)}% で赤字です`, focusEl: null });
+        else if (gm < TH.low) infoItems.push({ msg: `${lbl} ${gm.toFixed(1)}% — 目安（${TH.low}% 未満は低め・標準 ${TH.stdLo}〜${TH.stdHi}%）より低めです`, focusEl: null });
+        else if (gm >= TH.high) infoItems.push({ msg: `${lbl} ${gm.toFixed(1)}% — 目安（標準 ${TH.stdLo}〜${TH.stdHi}%・${TH.high}% 以上は高め）より高めです`, focusEl: null });
       }
       const usedNonJpy = [...new Set(data.flatMap(d => [d.pc, d.bc]).filter(c => c && c !== 'JPY'))];
       if (usedNonJpy.length && isFxStale()) {

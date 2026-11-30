@@ -10,6 +10,7 @@
     { label: '🛃 通関費用',        text: '通関費用・関税・消費税等は本見積もりに含まれておりません。', en: 'Customs clearance fees, duties, consumption tax, etc. are not included in this quotation.' },
     { label: '🛡️ 貨物保険',       text: '貨物保険料は含まれておりません。付保をご希望の場合は別途ご相談ください。', en: 'Cargo insurance is not included. Please contact us separately if you wish to arrange coverage.' },
     { label: '⚓ 港湾混雑',        text: '港湾混雑・ストライキ・天災等による遅延・追加費用は含まれておりません。', en: 'Delays and additional costs caused by port congestion, strikes, natural disasters, etc. are not included.' },
+    { label: '🌀 遅延の免責',      text: '天候不良・時化（しけ）・港湾混雑・ストライキ・天災等、当社の責に帰さない事由による輸送の遅延・スケジュール変更・不着については、当社は責任を負いかねます。', en: 'We shall not be held liable for any delay, schedule change or non-delivery caused by reasons beyond our control, such as bad weather, rough seas, port congestion, strikes or natural disasters.' },
     { label: '☣️ 危険品',         text: '危険品・温度管理貨物・特殊貨物については別途ご相談ください。条件が異なります。', en: 'Please consult us separately for dangerous goods, temperature-controlled cargo, and special cargo, as different conditions apply.' },
     { label: '🔄 条件変更',        text: '貨物の内容・数量・仕向地等に変更が生じた場合は再見積となります。', en: 'A re-quotation will be required if there are any changes to the cargo description, quantity, destination, etc.' },
     { label: '📋 書類締切',        text: 'B/L・AWB等の書類提出締め切りは船会社・航空会社の指定期日に従います。遅延の場合は追加費用が発生します。', en: 'The deadline for submitting documents such as B/L and AWB follows the date specified by the carrier or airline. Additional charges will apply for late submission.' },
@@ -919,6 +920,7 @@
   function updateFxRate(cur, val) {
     const v = parseFloat(val);
     if (v > 0) {
+      if (_fxRates[cur] !== v && typeof markFxManual === 'function') markFxManual(cur);   // 手入力した通貨を記録（為替注記で「手入力」と書く）
       _fxRates[cur] = v;
       saveFxRates();
       if (typeof window.recalcPctRows === 'function') window.recalcPctRows();   // 他の行を基準にした % 行（通貨が違うもの）も換算し直す
@@ -1573,8 +1575,16 @@
   // ========== フォーミュラ評価（ペースト時に計算式を自動評価） ==========
   function safeEvalExpr(expr) {
     try {
-      const clean = String(expr).replace(/[^0-9+\-*/.() ]/g, '').trim();
-      if (!clean || !/[+\-*/]/.test(clean)) return null;
+      // 数字・演算子以外の文字（USD・GP・e など）を黙って削ると、
+      // 「USD 1,200/20GP」→ 60 のような別の値になるため、削るのは先頭の「=」・カンマ・空白だけ。
+      const clean = String(expr).replace(/^\s*=/, '').replace(/[,\s]/g, '');
+      if (!clean || !/^[0-9+\-*/.()]+$/.test(clean)) return null;
+      // 日付（2026-11-24・2026/11/24）と、幅の書き方（1000-1500）は式として扱わない
+      if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(clean)) return null;
+      const rg = clean.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
+      if (rg && Number(rg[2]) > Number(rg[1])) return null;   // 「1,000-1,500」は幅（引き算ではない）
+      // 2 つの値の間に演算子があるときだけ式（「-500」のような符号だけは式ではない）
+      if (!/[0-9.)][+\-*/][(0-9.\-]/.test(clean)) return null;
       // eslint-disable-next-line no-new-func
       const result = Function('"use strict"; return (' + clean + ')')();
       return (typeof result === 'number' && isFinite(result)) ? result : null;
@@ -1646,6 +1656,13 @@
       if (!el.closest('#tableBody, #calcBody')) return;
       const text = (e.clipboardData || window.clipboardData).getData('text').trim();
       const result = safeEvalExpr(text);
+      // 「1,200」のようなカンマ区切りの数だけの貼り付けは、そのまま数として入れる
+      if (result === null && /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(text)) {
+        e.preventDefault();
+        el.value = text.replace(/,/g, '');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
       if (result !== null) {
         e.preventDefault();
         el.value = parseFloat(result.toFixed(6));
@@ -1710,6 +1727,7 @@
   // ========== 仮REF# 自動採番（発番ID2桁 ＋ YYMMDD ＋ 連番3桁） ==========
   // 連番は端末ローカル（localStorage）で日次リセット。発番IDはチーム内で一意のためチーム全体で重複しない。
   const REF_SEQ_KEY = 'refSeq_v1';
+  let _lastAutoRef = null;   // 最後に自動採番した番号（maybeAutoFillRef の使い回し判定用）
   function _refTodayYmd() {
     const iso = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' }); // "YYYY-MM-DD" JST
     return iso.slice(2).replace(/-/g, ''); // "YYMMDD"
@@ -1755,15 +1773,26 @@
     }
     if (el.value.trim() && !confirm('現在の見積もり番号「' + el.value.trim() + '」を自動採番で上書きしますか？')) return;
     const v = generateQuoteRefValue();
-    if (v) { _setRefValue(v); quoteShowToast('🔢 見積もり番号 ' + v + ' を採番しました', 'success'); }
+    if (v) { _lastAutoRef = v; _setRefValue(v); quoteShowToast('🔢 見積もり番号 ' + v + ' を採番しました', 'success'); }
   }
   // 新規（REFが空）のときだけ自動採番。発番ID未取得時は何もしない（取得時に再試行される）
-  function maybeAutoFillRef() {
+  // opts.reuse：直前の「まだ保存していない新しい案件」の番号。それが最後に自動採番した番号で、
+  // 日付が今日なら、新しく採番せずにその番号を使い回す（起動時に付けた番号を捨てて連番が飛ぶのを防ぐ）。
+  function _refYmdOf(ref) { return String(ref || '').replace(/-/g, '').slice(2, 8); }
+  function maybeAutoFillRef(opts) {
     const el = document.getElementById('qf-ref');
     if (!el || el.value.trim()) return;
     if (window._myMemberNo == null) return;
-    const v = generateQuoteRefValue();
-    if (v) _setRefValue(v);
+    const reuse = opts && opts.reuse;
+    const override = window.adminCreatorRefOverride && window.adminCreatorRefOverride();
+    const v = (!override && reuse && reuse === _lastAutoRef && _refYmdOf(reuse) === _refTodayYmd())
+      ? reuse
+      : generateQuoteRefValue();
+    if (!v) return;
+    _lastAutoRef = v;
+    // 自動の採番は「ユーザーの入力」ではない（ログイン直後に空の新規画面へ番号が入っただけで「保存していない変更があります」が出ていた）
+    if (typeof window.cloudAutoChange === 'function') window.cloudAutoChange(() => _setRefValue(v));
+    else _setRefValue(v);
   }
   window.fillQuoteRef     = fillQuoteRef;
   window.generateQuoteRefValue = generateQuoteRefValue;   // 管理者の一時機能（admin-creator-edit.js）からも使う
@@ -3453,7 +3482,7 @@
     // [ラベル, 値, reflectKey(省略可)]
     const rows = [];
     if (m.container) rows.push(['コンテナ', m.container]);
-    if (m.qty > 0)   rows.push(['総個数', m.qty.toLocaleString() + ' 個']);
+    if (m.qty > 0)   rows.push(['総個数', m.qty.toLocaleString() + ' 個', 'pcs']);
     if (m.cbm > 0)   rows.push(['総容積', m.cbm.toFixed(3) + ' CBM', 'cbm']);
     if (m.kg > 0)    rows.push(['総重量', Math.round(m.kg).toLocaleString() + ' kg']);
     if (m.rt > 0) {
@@ -3467,7 +3496,7 @@
     el.innerHTML = '<div class="qsp-section-label">📦 物量情報</div>'
       + rows.map(([k, v, rk]) => {
           const btn = rk
-            ? `<button class="qsp-reflect-btn" onclick="reflectToQuote('${rk}')" title="${rk.toUpperCase()} 単位の行に数量を反映">→見積</button>`
+            ? `<button class="qsp-reflect-btn" onclick="reflectToQuote('${rk}')" title="${rk === 'pcs' ? '個・PCS・PKG・CTN など' : rk.toUpperCase()} 単位の行に数量を反映">→見積</button>`
             : '';
           return `<div class="qsp-cargo-row"><span class="qsp-cargo-k">${k}</span><span class="qsp-cargo-v">${v}${btn}</span></div>`;
         }).join('');
@@ -4268,7 +4297,7 @@
         const sv = tr.dataset.svKey || '', pt = tr.dataset.ptKey || '';
         // 親サブコンの表示名を探す
         let svLabel = '';
-        const phdr = document.querySelector('#tableBody tr.subcon-group-header[data-sv-key="' + sv + '"]');
+        const phdr = document.querySelector('#tableBody tr.subcon-group-header[data-sv-key="' + CSS.escape(sv) + '"]');
         if (phdr) svLabel = phdr.dataset.svLabel || '';
         let sum = '';
         const tbody = document.getElementById('tableBody');
