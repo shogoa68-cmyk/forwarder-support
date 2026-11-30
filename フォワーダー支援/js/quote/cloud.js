@@ -2467,6 +2467,7 @@
     qfRenderAttachments();
     if (typeof window.ciApplyNewCaseDefaults === 'function') window.ciApplyNewCaseDefaults();
     _resetQuoteDirty();
+    if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 新しい画面のステップの「!」の記録を消して ① から
     quoteShowToast('🆕 新規見積を作成します', 'success', 2500);
   }
 
@@ -3917,6 +3918,7 @@
     if (typeof window.eiRefreshPendingBanner === 'function') window.eiRefreshPendingBanner();   // 📩 未取込の帯
     qfRenderAttachments();     // この案件の添付一覧を表示
     _resetQuoteDirty();        // 読込直後は未保存なし
+    if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 別の案件：ステップの記録を消して ① から
     _draftBarShow(id);         // 放置などで解放したときの未保存の下書きがあれば、復元／破棄の帯を出す
     const lk = _cloudRows.find(r => r.id === id);
     const by = lk ? _lockedByOther(lk) : null;
