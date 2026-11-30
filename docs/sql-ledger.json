@@ -125,6 +125,11 @@
     "date": "2026-11-12",
     "hash": "3d50bd91424f63f5f0bc0cf9531f20a758880ae8"
   },
+  "docs/sql/industry-news.sql": {
+    "status": "applied",
+    "date": "2026-11-30",
+    "hash": "ef549841c3575aeb6af2739dce8e4b7de294b45f"
+  },
   "docs/sql/master-approval.sql": {
     "status": "legacy",
     "date": "2026-11-12",
@@ -145,6 +150,11 @@
     "date": "2026-11-29",
     "hash": "f0a75dd2f6a87914056f50ce9be53896ab4f81e7",
     "note": "ユーザーが Supabase で実行済みと連絡"
+  },
+  "docs/sql/news-reactions.sql": {
+    "status": "applied",
+    "date": "2026-11-30",
+    "hash": "ad247327603b2a61d19769e7e4e63c05de75beae"
   },
   "docs/sql/ops-cards.sql": {
     "status": "applied",
@@ -221,6 +231,11 @@
     "status": "legacy",
     "date": "2026-11-12",
     "hash": "71acf9c2a320153f8fa3caf0025adbc14f9820e9"
+  },
+  "docs/sql/user-home.sql": {
+    "status": "applied",
+    "date": "2026-11-30",
+    "hash": "6f064600f9240e05c28f2924cb818456c5074844"
   },
   "docs/sql/work-folders-storage.sql": {
     "status": "legacy",
