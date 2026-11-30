@@ -142,6 +142,7 @@
   const catBtn = tab => document.querySelector('.cat-btn[aria-controls="' + tab + '"]');
   function openFeature(key) {
     const it = infoOf(key); if (!it) return;
+    closeAll(true);
     const tabId = it.sub ? 'tab-' + it.sub : it.f.tab;
     if (typeof window.peekCan === 'function' && window.peekCan(tabId) && typeof window.peekOpen === 'function') { window.peekOpen(tabId); return; }
     if (typeof window.switchCategory !== 'function') return;
@@ -150,7 +151,39 @@
     window.scrollTo(0, 0);
   }
   function goHome() { if (typeof window.switchCategory === 'function') window.switchCategory('home', $('hmNavHome')); window.scrollTo(0, 0); }
-  function goAll() { if (typeof window.switchCategory === 'function') window.switchCategory('allfeat', $('hmNavAll')); window.scrollTo(0, 0); }
+  // 「すべての機能」は画面を切り替えず、その場で開閉するパネル（PC＝ナビの下に重ねる／スマホ＝下から出るシート）
+  let _afOpen = false, _afBack = null;
+  function afPanel() {
+    let pn = $('afPanel'); if (pn) return pn;
+    const bg = document.createElement('div'); bg.id = 'afScrim'; bg.className = 'af-scrim'; bg.hidden = true;
+    bg.addEventListener('click', () => closeAll());
+    pn = document.createElement('div'); pn.id = 'afPanel'; pn.className = 'af-panel'; pn.hidden = true;
+    pn.setAttribute('role', 'dialog'); pn.setAttribute('aria-modal', 'false'); pn.setAttribute('aria-label', 'すべての機能');
+    pn.innerHTML = '<button type="button" class="af-close" id="afClose" aria-label="閉じる" title="閉じる（Esc）">✕</button>';
+    pn.querySelector('#afClose').addEventListener('click', () => closeAll());
+    const ar = $('allfeatRoot'); if (ar) pn.appendChild(ar);   // 一覧の中身（要素）をパネルへ移す
+    document.body.appendChild(bg); document.body.appendChild(pn);
+    return pn;
+  }
+  function placeAll() {
+    const pn = $('afPanel'); if (!pn || !_afOpen) return;
+    const nav = document.querySelector('.cat-nav'); const r = nav ? nav.getBoundingClientRect() : null;
+    document.body.style.setProperty('--af-top', Math.max(8, r ? Math.round(r.bottom) + 6 : 64) + 'px');
+  }
+  function openAll() {
+    const pn = afPanel(); _afBack = document.activeElement;
+    _afOpen = true; pn.hidden = false; $('afScrim').hidden = false; document.body.classList.add('af-open');
+    placeAll(); paintAll(); syncNav();
+    pn.scrollTop = 0; const r = $('allfeatRoot'); if (r) r.scrollTop = 0;
+    if (!matchMedia('(pointer: coarse)').matches) { const q = $('hmAllQ'); if (q) q.focus(); }
+  }
+  function closeAll(noFocus) {
+    if (!_afOpen) return;
+    _afOpen = false; const pn = $('afPanel'); if (pn) pn.hidden = true; const bg = $('afScrim'); if (bg) bg.hidden = true;
+    document.body.classList.remove('af-open'); syncNav();
+    if (!noFocus && _afBack && document.contains(_afBack)) { try { _afBack.focus(); } catch (e) {} }
+  }
+  function goAll() { if (_afOpen) closeAll(); else openAll(); }
   async function goQuoteList(status) {
     window.switchCategory('quote', catBtn('tab-quote-make'));
     const t = $('tab-quote-make');
@@ -254,16 +287,17 @@
   function syncNav() {
     const act = document.querySelector('.tab-content.active');
     const id = act ? act.id : '';
-    const k = id === 'tab-home' ? 'home' : id === 'tab-quote-make' ? 'quote' : id === 'tab-ops' ? 'ops' : 'all';
+    const k = _afOpen ? 'all' : id === 'tab-home' ? 'home' : id === 'tab-quote-make' ? 'quote' : id === 'tab-ops' ? 'ops' : 'all';
     const map = { home: $('hmNavHome'), quote: catBtn('tab-quote-make'), ops: catBtn('tab-ops'), all: $('hmNavAll') };
     Object.keys(map).forEach(x => { const b = map[x]; if (!b) return; b.classList.toggle('hm-on', x === k); b.setAttribute('aria-selected', x === k ? 'true' : 'false'); });
+    if (map.all) map.all.setAttribute('aria-expanded', _afOpen ? 'true' : 'false');
     const bar = $('homeTabbar');
     if (bar) bar.querySelectorAll('[data-hm-tab]').forEach(b => { const on = b.dataset.hmTab === k; b.classList.toggle('is-on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
     // 見積の編集中（ダッシュボードではない）は、下の固定（プレビュー・PDF・保存）があるのでタブを出さない
     const t = $('tab-quote-make');
     document.body.classList.toggle('hm-editing', !!(t && t.classList.contains('active') && !t.classList.contains('qp-dash')));
-    if (k === 'home' && act) { ensureRows(); paintHome(); }
-    if (k === 'all' && id === 'tab-allfeat') paintAll();
+    if (id === 'tab-home' && act) { ensureRows(); paintHome(); }
+    if (id === 'tab-allfeat') { closeAll(true); paintAll(); }
   }
 
   // ---------- ホーム ----------
@@ -401,7 +435,7 @@
     return fHit ? { f: true, subs: subHits.length ? (words.every(w => base.includes(w)) ? subs : subHits) : subs } : null;
   }
   function paintAll() {
-    const root = $('allfeatRoot'); if (!root || !$('tab-allfeat').classList.contains('active')) return;
+    const root = $('allfeatRoot'); if (!root || !(_afOpen || $('tab-allfeat').classList.contains('active'))) return;
     const input = $('hmAllQ'); const focused = input && document.activeElement === input; const pos = focused ? input.selectionStart : 0;
     let body = '', n = 0;
     CATS.forEach(([c, label]) => {
@@ -431,7 +465,9 @@
   window.initHomeTab = function () { ensureRows(); syncRemote(); paintHome(); };
   window.initAllFeatTab = function () { paintAll(); };
   window.homeOpen = goHome;
-  window.homeOpenAll = goAll;
+  window.homeOpenAll = openAll;
+  window.homeCloseAll = () => closeAll();
+  window.homeAllOpen = () => _afOpen;
   window.homeState = () => ({ items: PREF.items.slice(), intro: PREF.intro, remote: PREF.remote, edit: _edit });
   window.homeAdd = addItem;
   window.homeRemove = k => removeItem(k, true);
@@ -449,6 +485,10 @@
       ar.addEventListener('compositionend', e => { if (e.target.id === 'hmAllQ') { _q = e.target.value; paintAll(); } });
       ar.addEventListener('keydown', e => { const t = e.target.closest && e.target.closest('.af-ft[data-af-open]'); if (t && e.target === t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openFeature(t.dataset.afOpen); } });
     }
+    document.addEventListener('keydown', e => { if (_afOpen && e.key === 'Escape' && !e.__afDone) { e.__afDone = true; e.preventDefault(); closeAll(); } });
+    window.addEventListener('resize', placeAll); window.addEventListener('scroll', placeAll, { passive: true });
+    // ほかのナビのボタンを押したら閉じる（ホーム／見積／進行管理・スマホの下のタブ）
+    document.addEventListener('click', e => { if (!_afOpen) return; const b = e.target.closest && e.target.closest('.cat-nav .cat-btn, #homeTabbar [data-hm-tab]'); if (b && b.id !== 'hmNavAll' && b.dataset.hmTab !== 'all') closeAll(true); }, true);
     // 画面の切り替えを見て、ナビの印を更新（タブの class の変化だけを見る・軽い）
     const mo = new MutationObserver(() => { clearTimeout(mo._t); mo._t = setTimeout(syncNav, 0); });
     document.querySelectorAll('.tab-content').forEach(t => mo.observe(t, { attributes: true, attributeFilter: ['class'] }));

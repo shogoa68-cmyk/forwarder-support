@@ -198,3 +198,30 @@ body:has(#tab-home.active) #backToQuoteFab, body:has(#tab-allfeat.active) #backT
   .hm-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .af-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- 「すべての機能」は開閉式のパネル（画面を切り替えない・2026-11） ---------- */
+.af-scrim { position: fixed; left: 0; right: 0; bottom: 0; top: calc(var(--af-top, 64px) - 6px); z-index: 1390; background: rgba(16, 24, 40, .28); }
+.af-scrim[hidden], .af-panel[hidden] { display: none !important; }
+.af-panel { position: fixed; z-index: 1400; top: var(--af-top, 64px); left: 50%; transform: translateX(-50%);
+  width: min(1060px, calc(100vw - 32px)); max-height: calc(100vh - var(--af-top, 64px) - 16px);
+  display: flex; flex-direction: column; background: #fff; border: 1px solid var(--hm-line, #e4e7ec); border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(16, 24, 40, .22); animation: afIn .16s ease-out; }
+@keyframes afIn { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.af-panel #allfeatRoot { overflow-y: auto; overscroll-behavior: contain; max-width: none; margin: 0; border: 0; border-radius: 12px; padding: 16px 20px 24px; flex: 1 1 auto; min-height: 0; }
+.af-panel #allfeatRoot .af-head { padding-right: 44px; }
+.af-close { position: absolute; top: 10px; right: 10px; z-index: 2; width: 36px; height: 36px; border: 1px solid var(--hm-line, #e4e7ec); border-radius: 8px; background: #fff; color: var(--hm-ink2, #344054); font-size: 16px; cursor: pointer; }
+.af-close:hover { background: #f2f4f7; }
+.af-close:focus-visible { outline: 2px solid var(--hm-pri, #2f5fb3); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .af-scrim { top: 0; }
+  body.af-open .hm-tabbar { z-index: 1410; }
+  .af-panel { top: auto; left: 0; right: 0; bottom: 60px; transform: none; width: auto; max-height: calc(100vh - 120px);
+    border-radius: 16px 16px 0 0; border-bottom: 0; animation: afUp .18s ease-out; }
+  @keyframes afUp { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .af-panel #allfeatRoot { padding: 14px 12px 20px; background: #fff; }
+  .af-close { width: 44px; height: 44px; top: 6px; right: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { .af-panel { animation: none; } }
+@media print { .af-panel, .af-scrim { display: none !important; } }
+/* パネルを開いている間は、右下の ❓・左下の「見積もりに戻る」を出さない（暗幕の上に浮かないように） */
+body.af-open #backToQuoteFab, body.af-open #fbQuickFab, body.af-open .fb-fab-hint { visibility: hidden !important; }
