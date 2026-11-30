@@ -24,6 +24,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     opts = opts || {};
     const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
+    await ctx.addInitScript(() => { window.__opsUndoMs = 300; });
     await ctx.addInitScript(() => {
       try { localStorage.setItem('fwd.uiMode', 'detail');  } catch (e) {}
       const iso = d => { const t = new Date(); t.setDate(t.getDate() + d); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
@@ -193,6 +194,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => document.querySelector('#opsRoot .opt-tile[data-f="active"]').click()); await p.waitForTimeout(200);
   ls = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-row')].map(x => x.textContent.replace(/\s+/g, ' ')));
   ok('「進行中」で 3 件・期限切れが先頭', ls.length === 3 && ls[0].includes('R-B1'), ls);
+  await p.evaluate(() => { const b = document.querySelector('#opsRoot [data-opt="qopen"]'); if (b && getComputedStyle(b).display !== 'none') b.click(); });   // スマホは［🔍］で検索欄を出す（Design 53）
   await p.fill('#optQ', 'R-B2'); await p.waitForTimeout(200);
   ls = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-row')].length);
   ok('検索で絞り込める', ls === 1, ls);
@@ -210,8 +212,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.waitForTimeout(300);
   ok('タブの「チェックリスト」でチェックリストが開く', await p.evaluate(() => !document.getElementById('opmModal').hidden));
   await click(p, '#opmModal [data-opm="close"]');
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="dash"]').click()); await p.waitForTimeout(800);
-  ok('「見積ダッシュボードへ」で見積タブのダッシュボードに戻る', await p.evaluate(() => document.getElementById('tab-quote-make').classList.contains('active') && document.body.classList.contains('qp-dash-active')));
+  ok('上部の［見積ダッシュボードへ］はやめた（上段ナビの［見積］で行ける・Design 53）', await p.evaluate(() => !document.querySelector('#opsRoot .opt-head [data-opt="dash"]')));
+  await p.evaluate(() => window.opsGoDash()); await p.waitForTimeout(800);
+  ok('見積のダッシュボードに戻れる', await p.evaluate(() => document.getElementById('tab-quote-make').classList.contains('active') && document.body.classList.contains('qp-dash-active')));
   // 編集中（他の人）の案件は見るだけ
   await p.evaluate(() => { const c = [...document.querySelectorAll('#qpdListWrap .cloud-card')].find(c => c.querySelector('.cloud-card-links') && c.querySelector('.cloud-card-links').dataset.lid === 'B4'); c.querySelector('.ops-chip').click(); });
   await p.waitForTimeout(300);

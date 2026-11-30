@@ -115,7 +115,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const dlRows = () => p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-dl-row')].map(r => ({ l: r.querySelector('.opm-dl-l').textContent, cls: r.className, st: r.querySelector('.opm-dl-st').textContent, link: (r.querySelector('.opm-dl-link') || {}).textContent || '' })));
   const by = (rows, re) => rows.find(r => re.test(r.l)) || {};
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(400);
-  // ---- 📅 日程・締め切り ----
+  // ---- 📅 日程・締め切り（Design 53：作業の上に 1 行の帯にたたむ） ----
+  ok('締め切りは最初は 1 行の帯にたたんで、表は隠す', await p.evaluate(() => !!document.querySelector('#opmModal .opm-dl-band') && getComputedStyle(document.querySelector('#opmModal .opm-dl-body')).display === 'none'));
+  await click(p, '#opmModal [data-opm="dltoggle"]'); await p.waitForTimeout(300);
+  ok('帯を押すと締め切りの表が開く', await p.evaluate(() => getComputedStyle(document.querySelector('#opmModal .opm-dl-body')).display !== 'none'));
   let dr = await dlRows();
   ok('輸出 FCL の締め切り 5 つ（CY オープン・CY カット・SI カット・VGM カット・ETD）', dr.map(r => r.l).join('|') === 'CY オープン|CY カット|SI カット|VGM カット|ETD（出港予定日）', dr.map(r => r.l));
   ok('CY カットは作業「バンニング・CY 搬入の手配」とつながる', /バンニング/.test(dr[1].link) && /SI/.test(dr[2].link) && /本船出港/.test(dr[4].link), dr.map(r => r.link));
@@ -301,10 +304,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click(p, '#opsRoot .opt-dl-row [data-opt="dlopen"]'); await p.waitForTimeout(500);
   ok('［☑ 開く］でその案件のチェックリスト', await p.evaluate(() => !document.getElementById('opmModal').hidden && /輸出FCL案件/.test(document.getElementById('opmSub').textContent)));
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
-  await p.evaluate(() => { document.querySelector('#opsRoot [data-opt="f"][data-f="mine"]').click(); }); await p.waitForTimeout(400);
+  await p.evaluate(() => { const s = document.getElementById('optWho'); s.value = 'me'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(400);
   const mine = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-row')].map(e => e.textContent.replace(/\s+/g, ' ')));
   ok('「👤 自分の担当」で自分が担当の作業がある進行だけ', mine.length === 1 && /輸出FCL案件/.test(mine[0]), mine);
-  ok('一覧の行にいちばん早い締め切りの札（過ぎた ETD）', /📅 ETD（出港予定日）/.test(mine[0] || ''), mine[0]);
+  ok('一覧の行の期限の列にいちばん早い期限（過ぎた ETD＝「○日過ぎ」・赤い行）', /\d+日過ぎ/.test(mine[0] || '') && await p.evaluate(() => !!document.querySelector('#opsRoot .opt-row.is-over .opt-due.is-over')), mine[0]);
+  await p.evaluate(() => { const s = document.getElementById('optWho'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(300);
   // ---- 🛰 COLINS の日付を締め切りの候補に ----
   const d3 = await iso(3), d5 = await iso(5);
   await p.evaluate(([a, b]) => {
@@ -335,13 +339,14 @@ const http = require('http'), fs = require('fs'), path = require('path');
   o = await ops(p, 'B1');
   const etd2 = o.dl.find(d => d.k === 'etd');
   ok('［このままにする］で日付は変えず、同じ候補は出さない', etd2.d !== d5 && etd2.cx === d5 && !(await p.evaluate(() => document.querySelector('#opmModal [data-opm="dlapply"]'))), etd2);
-  // ---- 作業カードの開閉ボタン ----
+  // ---- 作業カードの開閉（Design 53：作業名を押す・［⋯］の「詳細を開く」） ----
   {
-    await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-card'); if (c) { const b = c.closest('.opm-step').querySelector('.opm-card-tog'); b && b.click(); } }); await p.waitForTimeout(400);
-    const info = await p.evaluate(() => { const b = document.querySelectorAll('#opmModal .opm-card-tog')[0]; if (!b) return null; const r = b.getBoundingClientRect(); return { t: b.textContent, w: r.width, h: r.height }; });
-    ok('各作業に「▸ 詳細」の開閉ボタン（押しやすい大きさ）', !!info && /詳細/.test(info.t) && info.h >= 32 && info.w >= 70, info);
-    await click(p, '#opmModal .opm-card-tog'); await p.waitForTimeout(500);
-    ok('押すとカードが開き、ボタンは「▾ 閉じる」', await p.evaluate(() => !!document.querySelector('#opmModal .opm-card') && /閉じる/.test(document.querySelector('#opmModal .opm-card-tog.is-open').textContent)));
+    await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-card'); if (c) { const b = c.closest('.opm-step').querySelector('.opm-step-l'); b && b.click(); } }); await p.waitForTimeout(400);
+    const info = await p.evaluate(() => { const li = document.querySelector('#opmModal .opm-step'); return li ? { tog: !!li.querySelector('.opm-card-tog'), more: !!li.querySelector('[data-opm="menu"]'), tools: !!li.querySelector('.opm-tools') } : null; });
+    ok('作業の行は［⋯］だけ（✎▲▼✕・▸ 詳細は行に出さない）', !!info && !info.tog && info.more && !info.tools, info);
+    await click(p, '#opmModal .opm-step [data-opm="menu"]'); await p.waitForTimeout(200);
+    await p.evaluate(() => { const m = document.querySelector('#opmModal .opm-menu:not([hidden])'); m.querySelector('[data-opm="card"]').click(); }); await p.waitForTimeout(500);
+    ok('［⋯］の「詳細を開く」でカードが開き、メニューは閉じる', await p.evaluate(() => !!document.querySelector('#opmModal .opm-card') && !document.querySelector('#opmModal .opm-menu:not([hidden])')));
     await click(p, '#opmModal .opc-close-row .opm-btn'); await p.waitForTimeout(400);
     ok('カードの下の「▴ カードを閉じる」でも閉じる', await p.evaluate(() => !document.querySelector('#opmModal .opm-card')));
   }
