@@ -1,0 +1,215 @@
+/* ================================================================
+   計算タブ 案B（Design 52・2026-11）＋ 読む・入れる画面の中央寄せ
+   js/calc-b.js が組み立てる。今のカードは隠すだけ（id・計算は不変）。
+   色はテーマの変数だけ（Industry／現行）。
+   ================================================================ */
+
+/* ---------- 0. 中央寄せ（最大 1040px）：読む・入れる画面 ---------- */
+/* ヘッダー・上段ナビは幅いっぱいのまま。表が広い画面（見積・進行管理・マスター管理・実績・諸チャージ・
+   本船・航路・Booking/SI・書類・通関・サイバーポート）は対象外。 */
+:is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause,
+    #tab-manual, #tab-share, #tab-news, #tab-industry, #tab-calendar, #tab-workfolder, #tab-home, #tab-allfeat),
+:is(#sub-ref, #sub-bookmark, #sub-calendar) {
+  max-width: 1040px;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+@media (max-width: 1099px) {
+  :is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause,
+      #tab-manual, #tab-share, #tab-news, #tab-industry, #tab-calendar, #tab-workfolder, #tab-home, #tab-allfeat) {
+    padding-left: 8px; padding-right: 8px; box-sizing: border-box;
+  }
+}
+
+/* ---------- 共通の部品 ---------- */
+.cb-root {
+  --cb-pri: var(--pol-pri, #2f5fb3);
+  --cb-pri-h: var(--pol-pri-hover, #24498c);
+  --cb-pri-50: color-mix(in srgb, var(--cb-pri) 7%, #fff);
+  --cb-ink: var(--q-ink, var(--pol-text, #1d2939));
+  --cb-mute: var(--text-md, #5a6475);
+  --cb-bd: var(--border, #d0d5dd);
+  --cb-surface: var(--card-bg, #fff);
+  container-type: inline-size;
+  color: var(--cb-ink);
+}
+/* 小タブ（サイズ／お金）は題の行のセグメントに置き換え */
+html #sub-calc { display: none !important; }
+/* 今のカードは隠す（中の欄は ③・内訳へ移したもの以外、計算のために残す） */
+#tab-calc.cb-on > .card { display: none !important; }
+.cb-root details.tab-help:not([open]) { display: none; }
+
+.cb-head { display: flex; align-items: center; gap: 12px; margin: 8px 0 14px; }
+.cb-title { font-size: 20px; font-weight: 700; margin: 0; }
+.cb-sp { flex: 1 1 auto; }
+.cb-seg { display: inline-flex; border: 1px solid var(--cb-bd); border-radius: 999px; padding: 2px; background: var(--cb-surface); }
+.cb-seg button { height: 30px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; color: var(--cb-mute);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.cb-seg button.is-on { background: var(--cb-pri-50); color: var(--cb-pri); box-shadow: inset 0 0 0 1px var(--cb-pri); }
+.cb-link { background: none; border: 0; padding: 4px 2px; color: var(--cb-pri); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.cb-link:hover { text-decoration: underline; }
+.cb-primary { height: 40px; padding: 0 20px; border: 0; border-radius: 6px; background: var(--cb-pri) !important; color: #fff !important;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.cb-primary:hover { background: var(--cb-pri-h) !important; }
+.cb-primary::after { display: none !important; }
+.cb-clear, .cb-root .btn-clear.cb-clear { background: none !important; border: 0 !important; padding: 4px 2px !important; color: var(--cb-mute) !important;
+  font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; box-shadow: none !important; }
+.cb-sec { height: 30px; padding: 0 12px; border: 1px solid var(--pol-sec-bd, #98a2b3); border-radius: 6px; background: var(--cb-surface);
+  color: var(--cb-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.cb-sec:disabled { opacity: .45; cursor: default; }
+.cb-primary:focus-visible, .cb-sec:focus-visible, .cb-link:focus-visible, .cb-seg button:focus-visible, .cb-chip:focus-visible {
+  outline: 2px solid var(--cb-pri); outline-offset: 2px; }
+
+.cb-card { background: var(--cb-surface); border: 1px solid var(--cb-bd); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
+.cb-card-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.cb-card-h h3 { font-size: 15px; font-weight: 700; margin: 0; }
+.cb-sub { font-size: 12px; color: var(--cb-mute); }
+.cb-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--cb-mute); }
+.cb-opt select, .cb-root select, .cb-root input[type="number"], .cb-root input[type="text"] {
+  height: 36px; box-sizing: border-box; border: 1px solid var(--cb-bd); border-radius: 6px; background: var(--cb-surface);
+  color: var(--cb-ink); font: inherit; font-size: 14px; padding: 0 10px; }
+.cb-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---------- ① 貨物の表 ---------- */
+.cb-thead, .cb-row { display: grid; grid-template-columns: 24px repeat(4, minmax(64px, 1fr)) minmax(120px, 1.4fr) minmax(76px, .8fr) minmax(64px, .7fr) 28px; gap: 8px; align-items: start; }
+.cb-thead { font-size: 12px; color: var(--cb-mute); margin-bottom: 4px; }
+.cb-row { margin-bottom: 8px; }
+.cb-n { font-size: 13px; color: var(--cb-mute); line-height: 36px; text-align: center; }
+.cb-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cb-f input, .cb-f select { width: 100%; }
+.cb-f input[type="number"] { text-align: right; font-variant-numeric: tabular-nums; }
+.cb-root input::placeholder { color: #98a2b3; font-style: italic; opacity: 1; }
+.cb-ml { display: none; font-size: 12px; color: var(--cb-mute); }
+.cb-del { width: 28px; height: 36px; border: 0; background: none; color: var(--cb-mute); font-size: 14px; cursor: pointer; border-radius: 6px; }
+.cb-del:hover { background: color-mix(in srgb, #d92d20 10%, transparent); color: #b42318; }
+.cb-actions { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+
+/* ---------- ② 結果 ---------- */
+.cb-res-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cb-box { border: 1px solid var(--cb-bd); border-radius: 10px; padding: 14px 16px; background: var(--cb-surface); display: flex; flex-direction: column; gap: 6px; }
+.cb-box.is-primary { background: var(--cb-pri-50); border: 2px solid var(--cb-pri); padding: 13px 15px; }
+.cb-box-name, .cb-ans-name { font-size: 13px; font-weight: 600; color: var(--cb-mute); }
+.cb-box-val { display: flex; align-items: baseline; gap: 4px; }
+.cb-box-val b { font-size: 28px; font-weight: 700; line-height: 1.1; color: var(--cb-ink); font-variant-numeric: tabular-nums; }
+.cb-box-val span { font-size: 14px; color: var(--cb-mute); font-weight: 600; }
+.cb-box-why { font-size: 12px; color: var(--cb-mute); line-height: 1.5; }
+.cb-box-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.cb-echo { font-size: 12px; color: var(--cb-mute); margin: 10px 0 0; line-height: 1.6; }
+.cb-detail { margin-top: 12px; border-top: 1px solid var(--cb-bd); padding-top: 12px; }
+.cb-detail-sec h4 { font-size: 13px; margin: 8px 0 6px; color: var(--cb-mute); }
+.cb-detail .calc-result { margin-top: 0; }
+
+/* ---------- ③ 積んでみる ---------- */
+.cb-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.cb-chip { height: 36px; padding: 0 16px; border: 1px solid var(--cb-bd); border-radius: 999px; background: var(--cb-surface);
+  color: var(--cb-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.cb-chip.is-on { border-color: var(--cb-pri); background: var(--cb-pri-50); color: var(--cb-pri); }
+.cb-stack-body { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
+.cb-stack-set { display: flex; flex-direction: column; gap: 10px; }
+.cb-set { display: none; flex-direction: column; gap: 10px; }
+.cb-set .calc-field { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.cb-set .calc-field .calc-label { font-size: 12px; color: var(--cb-mute); }
+.cb-set select, .cb-set input[type="number"] { width: 100% !important; min-width: 0 !important; }
+.cb-set #pal-custom-wrap { gap: 8px; }
+.cb-set #pal-custom-wrap .calc-field { flex: 1 1 0; }
+.cb-set label { font-size: 13px !important; white-space: normal !important; }
+#cbStack[data-cb-stack="pal"] [data-cb-set="pal"], #cbStack[data-cb-stack="van"] [data-cb-set="van"] { display: flex; }
+.cb-stack-set .cb-primary { align-self: flex-start; }
+.cb-fig { display: none; }
+#cbStack[data-cb-stack="pal"] [data-cb-fig="pal"], #cbStack[data-cb-stack="van"] [data-cb-fig="van"] { display: block; }
+.cb-fig .calc-result { margin-top: 0; }
+.cb-fig-empty { margin: 0; min-height: 180px; border: 1px dashed var(--cb-bd); border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  font-size: 13px; color: var(--cb-mute); background: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--cb-bd) 25%, transparent) 10px 11px); }
+.cb-fig-empty[hidden] { display: none; }
+
+/* スマホの下の帯は PC では出さない */
+.cb-dock { display: none; }
+
+/* 狭いところ（見積のサイドピーク・〜760px の画面）：結果の箱は縦、③ は縦並び */
+@container (max-width: 760px) {
+  .cb-res-grid { grid-template-columns: 1fr; }
+  .cb-stack-body { grid-template-columns: 1fr; }
+}
+
+/* ---------- 計算（お金） ---------- */
+#tab-rate.cb-on > .card { display: none; }
+.cb-money-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; container-type: inline-size; }
+.cb-money-grid .cb-mcard { margin: 0 !important; background: var(--card-bg, #fff) !important; border: 1px solid var(--border, #d0d5dd) !important;
+  border-radius: 12px !important; padding: 16px 18px !important; box-shadow: none !important; display: flex; flex-direction: column; gap: 10px; }
+.cb-money-grid .cb-mcard::after { display: none !important; }
+.cb-money-grid .cb-m-duty { grid-column: 1 / -1; }
+.cb-money-grid .cb-mcard .section-title { font-size: 15px; font-weight: 700; margin: 0; }
+.cb-money-grid .lookup-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 0; }
+.cb-money-grid .lookup-form .calc-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; min-width: 0; }
+.cb-money-grid .lookup-form .calc-label { font-size: 12px; color: var(--text-md, #5a6475); }
+.cb-money-grid .lookup-form :is(input, select) { width: 100% !important; min-width: 0 !important; height: 36px !important; box-sizing: border-box;
+  border: 1px solid var(--border, #d0d5dd) !important; border-radius: 6px !important; background: var(--card-bg, #fff) !important;
+  font-size: 14px !important; padding: 0 10px !important; }
+.cb-money-grid .lookup-form input[type="number"] { text-align: right; }
+.cb-money-grid .lookup-form input::placeholder { color: #98a2b3; font-style: italic; }
+.cb-money-grid .lookup-form .cb-primary { flex: 0 0 auto; }
+.cb-money-grid .lookup-form .cb-clear { margin-left: auto; flex: 0 0 auto; }
+.cb-money-grid .cb-primary { --cb-pri: var(--pol-pri, #2f5fb3); border-radius: 6px !important; height: 40px; }
+.cb-money-grid .btn-primary::after { display: none !important; }
+.cb-ans { border: 2px solid var(--pol-pri, #2f5fb3); background: color-mix(in srgb, var(--pol-pri, #2f5fb3) 7%, #fff); border-radius: 10px; padding: 13px 16px;
+  display: flex; flex-direction: column; gap: 6px; color: var(--q-ink, var(--pol-text, #1d2939)); }
+.cb-ans[hidden] { display: none; }
+.cb-ans .cb-box-val b { color: var(--q-ink, var(--pol-text, #1d2939)); }
+.cb-ans .cb-box-val span, .cb-ans .cb-box-why, .cb-ans .cb-ans-name { color: var(--text-md, #5a6475); }
+.cb-ans .cb-raw-btn { align-self: flex-start; color: var(--pol-pri, #2f5fb3); }
+.cb-raw:not(.cb-raw-open) { display: none !important; }
+.cb-duty-note { font-size: 12px; color: var(--text-md, #5a6475); margin: 0; }
+.cb-duty-note .cb-link { font-size: 12px; color: var(--pol-pri, #2f5fb3); }
+.cb-duty-more:not(.is-open) { display: none; }
+#rate-status { margin-top: 0 !important; }
+#rate-status:empty { display: none; }
+@container (max-width: 640px) { .cb-money-grid .cb-m-rate, .cb-money-grid .cb-m-ins { grid-column: 1 / -1; } }
+
+/* ---------- スマホ（〜600px） ---------- */
+@media (max-width: 600px) {
+  .cb-head { flex-wrap: wrap; }
+  .cb-howto { order: 3; }
+  .cb-card { padding: 14px; }
+  #cbCargo .cb-card-h .cb-opt { flex: 1 1 0; }
+  #cbCargo .cb-card-h .cb-opt select { flex: 1 1 auto; height: 44px; }
+  .cb-thead { display: none; }
+  .cb-row { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas:
+      "n n del" "l w h" "weight qty stack" "packing packing packing";
+    gap: 8px; border: 1px solid var(--cb-bd); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .cb-n { grid-area: n; text-align: left; line-height: 28px; font-weight: 700; color: var(--cb-ink); }
+  .cb-n::before { content: "貨物 "; }
+  .cb-del { grid-area: del; justify-self: end; height: 28px; }
+  .cb-f-l { grid-area: l; } .cb-f-w { grid-area: w; } .cb-f-h { grid-area: h; }
+  .cb-f-weight { grid-area: weight; } .cb-f-qty { grid-area: qty; } .cb-f-stack { grid-area: stack; } .cb-f-packing { grid-area: packing; }
+  .cb-ml { display: block; }
+  .cb-root input[type="number"], .cb-root input[type="text"], .cb-root select { height: 44px; }
+  .cb-actions #cbCalc { display: none; }
+  .cb-res-grid { grid-template-columns: 1fr 1fr; }
+  .cb-box.is-primary { grid-column: 1 / -1; order: -1; }
+  .cb-box-acts { display: none; }
+  .cb-box:not(.is-primary) .cb-box-val b { font-size: 22px; }
+  .cb-stack-body { grid-template-columns: 1fr; }
+  .cb-chip { height: 44px; }
+  .cb-primary, .cb-sec { min-height: 44px; }
+  /* 下のタブの上に固定の帯（計算する・📋・📝）。❓ はその上へ */
+  .cb-dock { display: flex; gap: 8px; position: fixed; left: 0; right: 0; bottom: var(--cb-dock-b, 60px); z-index: 900;
+    padding: 8px 12px; background: var(--cb-surface); border-top: 1px solid var(--cb-bd); }
+  .cb-dock .cb-primary { flex: 1 1 auto; height: 44px; }
+  .cb-dock .cb-icon { width: 48px; height: 44px; border: 1px solid var(--pol-sec-bd, #98a2b3); border-radius: 6px; background: var(--cb-surface); font-size: 18px; }
+  html:not(.home-on) .cb-dock { --cb-dock-b: 0px; }
+  #tab-calc.cb-on.active { padding-bottom: 140px; }
+  body:has(#tab-calc.cb-on.active) .fb-quick-fab { bottom: calc(var(--cb-dock-b-fab, 60px) + 72px) !important; }
+  html:not(.home-on) body:has(#tab-calc.cb-on.active) .fb-quick-fab { bottom: 72px !important; }
+  body:not(:has(#tab-calc.cb-on.active)) .cb-dock { display: none; }
+  .cb-money-grid { grid-template-columns: 1fr; }
+  .cb-money-grid .lookup-form { display: grid !important; grid-template-columns: auto 1fr; gap: 10px; align-items: center; }
+  .cb-money-grid .lookup-form .calc-field { grid-column: 1 / -1; }
+  .cb-money-grid .lookup-form .cb-clear { justify-self: end; }
+  .cb-money-grid .lookup-form :is(input, select) { height: 44px !important; }
+}
+@media print { .cb-dock, .cb-head .cb-seg, .cb-howto { display: none !important; } }
+
+/* はみ出し防止（③ の図・設定・内訳は中だけで折り返す／スクロール） */
+.cb-root, .cb-card, .cb-stack-body > *, .cb-set, .cb-set .calc-field, .cb-fig, .cb-detail { min-width: 0; }
+.cb-fig .calc-result, .cb-detail .calc-result { max-width: 100%; overflow-x: auto; }
+.cb-fig canvas { max-width: 100%; }

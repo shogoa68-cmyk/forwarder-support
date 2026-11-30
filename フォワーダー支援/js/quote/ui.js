@@ -3482,7 +3482,7 @@
     // [ラベル, 値, reflectKey(省略可)]
     const rows = [];
     if (m.container) rows.push(['コンテナ', m.container]);
-    if (m.qty > 0)   rows.push(['総個数', m.qty.toLocaleString() + ' 個']);
+    if (m.qty > 0)   rows.push(['総個数', m.qty.toLocaleString() + ' 個', 'pcs']);
     if (m.cbm > 0)   rows.push(['総容積', m.cbm.toFixed(3) + ' CBM', 'cbm']);
     if (m.kg > 0)    rows.push(['総重量', Math.round(m.kg).toLocaleString() + ' kg']);
     if (m.rt > 0) {
@@ -3496,7 +3496,7 @@
     el.innerHTML = '<div class="qsp-section-label">📦 物量情報</div>'
       + rows.map(([k, v, rk]) => {
           const btn = rk
-            ? `<button class="qsp-reflect-btn" onclick="reflectToQuote('${rk}')" title="${rk.toUpperCase()} 単位の行に数量を反映">→見積</button>`
+            ? `<button class="qsp-reflect-btn" onclick="reflectToQuote('${rk}')" title="${rk === 'pcs' ? '個・PCS・PKG・CTN など' : rk.toUpperCase()} 単位の行に数量を反映">→見積</button>`
             : '';
           return `<div class="qsp-cargo-row"><span class="qsp-cargo-k">${k}</span><span class="qsp-cargo-v">${v}${btn}</span></div>`;
         }).join('');

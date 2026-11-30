@@ -18,14 +18,10 @@
 <link rel="stylesheet" href="css/theme-industry.css" media="not all" data-theme-css="site">
 <link rel="stylesheet" href="css/theme-industry-doc.css" media="not all" data-theme-css="doc">
 <link rel="stylesheet" href="css/doc-revision.css">
-<!-- Quiet テーマ（Claude Design 案・3つ目のデザイン・既定オフ）。<html data-theme="quiet" class="theme-quiet"> のときだけ効く。
-     トークン：css/design-tokens-quiet.css／部品・画面：css/theme-quiet.css（Industry と同時には使わない） -->
 <!-- 全テーマ共通の書体（Inter＋Noto Sans JP・display=swap：読み込み中は標準書体で先に表示）。読み込めない環境では --font-sans の予備（ヒラギノ等）で表示 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="css/design-tokens-quiet.css" media="not all" data-theme-css="quiet">
-<link rel="stylesheet" href="css/theme-quiet.css" media="not all" data-theme-css="quiet">
 <!-- 「かんたん表示」（Claude Design 案）。<html class="mode-simple"> のときだけ効く。クラスが無ければ従来の「詳細表示」のまま。 -->
 <link rel="stylesheet" href="css/simple-mode.css">
 <link rel="stylesheet" href="css/feedback.css">
@@ -63,20 +59,27 @@
 <link rel="stylesheet" href="css/group-header-b.css">
 <link rel="stylesheet" href="css/cost-a.css">
 <link rel="stylesheet" href="css/cat-colors.css">
+<link rel="stylesheet" href="css/tax-mark.css">
 <link rel="stylesheet" href="css/design-polish.css">
+<link rel="stylesheet" href="css/calc-b.css">
 <link rel="stylesheet" href="css/peek.css">
+<link rel="stylesheet" href="css/home.css">
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
    ?theme=industry / ?theme=classic のURLパラメータでも一時的に切替可（localStorage に保存される）。 */
 (function () {
-  var KEY = 'forwarderTheme_v1', t = { site: true, doc: true, quiet: false }; /* 既定は Industry（保存済みの選択があればそれを優先） */
-  try { t = Object.assign(t, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
-  try {
-    var q = new URLSearchParams(location.search).get('theme');
-    if (q === 'industry') { t.site = true; t.doc = true; t.quiet = false; } else if (q === 'classic') { t.site = false; t.doc = false; t.quiet = false; }
-    else if (q === 'quiet') { t.quiet = true; t.site = false; }
-    if (q) localStorage.setItem(KEY, JSON.stringify(t));
-  } catch (e) {}
+  /* デザインは Industry に一本化（2026-11）。保存値・?theme= は無視する。自動テスト（navigator.webdriver）だけ、
+     現行／Quiet・旧い見積入力画面の既存試験のために従来の切替（保存値・?theme=・?editor=）を読む。 */
+  var KEY = 'forwarderTheme_v1', t = { site: true, doc: true, quiet: false };
+  var testing = false; try { testing = !!navigator.webdriver; } catch (e) {}
+  if (testing) {
+    try { t = Object.assign(t, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+    try {
+      var q = new URLSearchParams(location.search).get('theme');
+      if (q === 'industry') { t.site = true; t.doc = true; t.quiet = false; } else if (q === 'classic') { t.site = false; t.doc = false; t.quiet = false; }
+      if (q) localStorage.setItem(KEY, JSON.stringify(t));
+    } catch (e) {}
+  }
   var h = document.documentElement;
   h.classList.toggle('theme-industry', !!t.site);
   h.classList.toggle('theme-industry-doc', !!t.doc);
@@ -96,10 +99,14 @@
   /* スマホ幅（〜600px）は常に詳細表示（かんたん表示は使わない）。保存値は変えない */
   var phone = false; try { phone = window.matchMedia('(max-width: 600px)').matches; } catch (e) {}
   h.classList.remove('mode-simple');
-  /* 見積入力の新画面（Design 28）。保存 fwd.editorV2・?editor=v2|v1。**既定は新画面**（2026-11・ボタン配置レビューで推薦）。選んだ人（'0'＝旧／'1'＝新）はその選択を優先。
-     自動テスト（navigator.webdriver）では、旧画面前提の既存テスト約 100 本のため従来どおり旧画面を既定にする（新画面は ?editor=v2・EDITOR=v2 で試験）。 */
-  try { var ev = new URLSearchParams(location.search).get('editor'); if (ev === 'v2') localStorage.setItem('fwd.editorV2', '1'); else if (ev === 'v1') localStorage.setItem('fwd.editorV2', '0'); } catch (e) {}
-  try { var evs = localStorage.getItem('fwd.editorV2'); h.classList.toggle('editor-v2', evs === '1' || (evs === null && !navigator.webdriver)); } catch (e) {}   /* かんたん表示は廃止（2026-11）：常に詳細表示 */
+  /* 見積入力は新画面（editor-v2）に一本化（2026-11）。実際の利用では常に新画面（保存値・?editor= は無視）。
+     自動テスト（navigator.webdriver）も既定は新画面（旧画面は ?editor=v1 のときだけ）。 */
+  if (testing) {
+    try { var ev = new URLSearchParams(location.search).get('editor'); if (ev === 'v2') localStorage.setItem('fwd.editorV2', '1'); else if (ev === 'v1') localStorage.setItem('fwd.editorV2', '0'); } catch (e) {}
+    try { h.classList.toggle('editor-v2', localStorage.getItem('fwd.editorV2') !== '0'); } catch (e) { h.classList.add('editor-v2'); }
+  } else { h.classList.add('editor-v2'); }   /* かんたん表示は廃止（2026-11）：常に詳細表示 */
+  /* ホーム画面と「すべての機能」（Design 51・2026-11・js/home.js）。?home=0|1・保存 fwd.home（'0'＝使わない）。既定は使う。自動テストは旧来の上段ナビのまま（fwd.home='1' で有効） */
+  try { var hm = new URLSearchParams(location.search).get('home'); if (hm === '1' || hm === '0') localStorage.setItem('fwd.home', hm); var hms = localStorage.getItem('fwd.home'); h.classList.toggle('home-on', hms === '1' || (hms === null && !navigator.webdriver)); } catch (e) {}
   h.setAttribute('data-ui-mode-default', UI_MODE_DEFAULT);
   [].forEach.call(document.querySelectorAll('link[data-theme-css]'), function (l) {
     l.media = on[l.getAttribute('data-theme-css')] ? 'all' : 'not all';
@@ -3912,6 +3919,7 @@
                       </tr>
                       <tr class="cargo-detail-derived">
                         <td colspan="9">
+                          <span class="cd-metric cd-metric-pcs" title="個数の合計（荷姿の数）">個数 <b id="cdTotQtyReflect">0</b><button class="cd-reflect-btn" onclick="reflectToQuote('pcs')" title="単位 個・PCS・PKG・CTN などの行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-rt" title="R/T（レベニュートン）＝ 容積(CBM) と 重量(t) の大きい方。海上LCLの運賃計算根拠">R/T <b id="cdTotRt">0.000</b><button class="cd-reflect-btn" onclick="reflectToQuote('rt')" title="単位 RT の行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-cw" title="CW（チャージャブルウェイト）＝ 実重量 と 容積重量(cm³÷6000) の大きい方。航空運賃の計算根拠">CW <b id="cdTotCw">0</b> kg<button class="cd-reflect-btn" onclick="reflectToQuote('cw')" title="単位 KG/CW の行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-cbm" title="CBM 合計（立方メートル）">CBM <b id="cdTotCbmReflect"></b><button class="cd-reflect-btn" onclick="reflectToQuote('cbm')" title="単位 M3/CBM の行に数量を反映">→見積</button></span>
@@ -4145,7 +4153,7 @@
                 <th class="hd-base hd-qty" style="width:65px;">数量·単位<small class="hd-sub hd-qpat" id="hdQtyPat" hidden></small></th>
                 <th class="hd-base hd-stk" style="width:62px;" title="上段＝支払い（仕入）通貨、下段＝請求（売値）通貨">通貨<br><small class="hd-sub"><span class="t-cost">仕</span>／<span class="t-sell">売</span></small></th>
                 <th class="hd-base hd-stk" style="width:118px;" title="上段＝支払い単価（仕入）、中＝＋乗せ幅、下段＝請求単価（売値）。CD は通貨差調整値">単価<button type="button" class="hint-i" data-hint="price" aria-label="仕・＋・売の説明" aria-haspopup="dialog">ⓘ</button><br><small class="hd-sub"><span class="t-cost">仕入</span>＋<span class="hd-mk-tag">乗せ幅</span>＝<span class="t-sell">売値</span></small></th>
-                <th class="hd-base" style="width:38px;" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」が付きます。免税（非課税）の行は OFF のままにしてください。">課税<br><button type="button" class="hint-i" data-hint="tax" aria-label="課税の説明" aria-haspopup="dialog">ⓘ</button></th>
+                <th class="hd-base" style="width:38px;" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」と「課税」の印が付きます。免税（非課税）の行は OFF のままにしてください。">課税<br><button type="button" class="hint-i" data-hint="tax" aria-label="課税の説明" aria-haspopup="dialog">ⓘ</button></th>
                 <th class="hd-bill" style="width:92px;">小計<br><small class="hd-sub t-sell">売</small></th>
                 <th class="hd-profit hd-pr" style="width:80px;">利益</th>
               </tr>
@@ -4803,7 +4811,7 @@
         </span>
         <span class="actual-cost-badge" aria-hidden="true">実費</span>
       </td>
-      <td class="tax-cell"><input type="checkbox" data-field="tx" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」が付きます。免税（非課税）の行は OFF のままにしてください。"></td>
+      <td class="tax-cell"><input type="checkbox" data-field="tx" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」と「課税」の印が付きます。免税（非課税）の行は OFF のままにしてください。"></td>
       <td class="subtotal-cell" data-field="st">—</td>
       <td class="profit-cell profit-zero pr-cell" data-field="pr">0</td>
     </template>
@@ -5056,6 +5064,8 @@
 
   <!-- ===================== Tab: CALENDAR ===================== -->
   <!-- 📦 進行管理（受注後の業務のチェックリスト一覧）。ロジックは js/quote/ops-progress.js -->
+  <div class="tab-content" id="tab-home" aria-hidden="true"><div id="homeRoot"></div></div>
+  <div class="tab-content" id="tab-allfeat" aria-hidden="true"><div id="allfeatRoot"></div></div>
   <div class="tab-content" id="tab-ops">
     <div class="opt-root" id="opsRoot"><div class="opt-empty">読み込み中…</div></div>
   </div><!-- /#tab-ops -->
@@ -5152,6 +5162,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
 <script src="js/vanning3d.js"></script>
 <script src="js/calculator.js"></script>
+<script src="js/calc-b.js"></script>
 <script src="js/safe-links.js"></script>
 <script src="js/app.js"></script>
 <!-- 見積タブ用：初期化は switchTab フックで遅延実行（js/app.js 内） -->
@@ -5234,13 +5245,11 @@
 <script src="js/industry-news.js"></script>
 <script src="js/trainer.js"></script>
 <script src="js/toast-phone.js"></script>
-<!-- Quiet テーマの置き場所変更（ヘッダーのボタンまとめ・見出しの絵文字）。html.theme-quiet のときだけ働く -->
 <script src="js/header-menu.js"></script>
 <script src="js/tab-sync.js"></script>
 <script src="js/peek.js"></script>
 <script src="js/quote/editor-v2.js"></script>
 <script src="js/quote/steps-b.js"></script>
-<script src="js/theme-quiet.js"></script>
 <!-- 欄ごとの説明書きを「？」にしまう（マウスを乗せる／タップで読める） -->
 <script src="js/hint-fold.js"></script>
 <script src="js/help-hints.js"></script>
@@ -5252,6 +5261,7 @@
 <script src="js/cp-carrier-guide.js"></script>
 <script src="js/cp-test.js"></script>
 <script src="js/cat-more.js"></script>
+<script src="js/home.js"></script>
 <script src="js/stats.js"></script>
 <script src="js/alias-rules.js"></script>
 <script src="js/stats-mobile.js"></script>

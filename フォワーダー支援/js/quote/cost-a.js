@@ -123,7 +123,9 @@
     const done = tr.classList.contains('row-input-done');
     const b = q('.ca-badges');
     if (b) {
+      const taxed = tr.classList.contains('taxed');
       const html = (done ? '<span class="ca-done" title="入力完了">✓</span>' : '')
+        + (taxed ? '<span class="ca-tax" title="課税の行（消費税 10% を計算します）。外すときは［▸ 詳細］の「課税」のチェックを外します。">課税</span>' : '')
         + (st.length ? `<span class="ca-badge ${st[0][1]}">${esc(st[0][0])}</span>` : '')
         + (st.length > 1 ? `<span class="ca-badge is-more" title="${esc(st.map(x => x[0]).join('・'))}">+${st.length - 1}</span>` : '');
       if (b.__h !== html) { b.innerHTML = html; b.__h = html; }
@@ -256,7 +258,7 @@
     if (ths.length >= 10) {
       setText(ths[3], '項目名');
       setText(ths[4], '数量 × 単位');
-      setText(ths[6], '<span class="ca-h ca-h-pp" title="仕入単価（左は仕入の通貨）">仕入</span><span class="ca-h ca-h-mk" title="乗せ幅：仕入単価に加算して売単価になります">＋乗せ幅</span><span class="ca-h ca-h-bp" title="売単価＝仕入＋乗せ幅（自動）">売</span>');
+      setText(ths[6], '<span class="ca-h ca-h-pp" title="仕入単価（左は仕入の通貨）">仕入</span><span class="ca-h ca-h-mk" title="乗せ幅：仕入単価に加算して売単価になります">＋乗せ幅</span><span class="ca-h ca-h-bp" title="売単価＝仕入＋乗せ幅（自動）">売</span><button type="button" class="hint-i" data-hint="price" aria-label="仕・＋・売の説明" aria-haspopup="dialog">ⓘ</button>');
       setText(ths[8], '小計（売）');
       setText(ths[9], '粗利');
     }

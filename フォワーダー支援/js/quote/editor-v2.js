@@ -24,7 +24,13 @@
     const on = document.querySelector('#qrcRail .qrc-rail-btn.is-on'), rail = document.getElementById('qrcRail'); if (!rail) return;
     rrClosed = true; if (on) on.click();
   };
-  const visited = {};   // 開いたことのあるステップ（必須が欠けた「!」の印はここだけに出す＝順番は強制しない）
+  const visited = {};   // 開いたことのあるステップ（必須が欠けた「!」の印は、開いたことがあり、いま開いていないステップだけに出す＝順番は強制しない）
+  // 案件が変わったとき（新規作成・別の案件を開いた）は、開いたステップの記録を消して ① から始める。
+  // 以前は消していなかったため、前の案件で開いたステップに、新しい見積でも最初から「!」が付いていた
+  window.e2CaseChanged = function () {
+    Object.keys(visited).forEach(k => { delete visited[k]; });
+    if (isOn() && built) go(1, true);
+  };
 
   const isOn = () => root.classList.contains('editor-v2');
   const val = id => { const e = $(id); return e ? String(e.value || '').trim() : ''; };
@@ -276,7 +282,7 @@
     const s = summaries(), box = $('e2Steps'); if (!box) return;
     const REQ = { 1: 1, 2: 1, 4: 1 };   // 印は選択中でも 3 種のまま（選択中は印でなく行の線・背景で示す）
     const toggle = '<button type="button" class="e2-rail-toggle" aria-expanded="' + railOpen + '" title="' + (railOpen ? 'ステップをしまう（[ キー）' : 'ステップを開く（[ キー）') + '"><i>' + (railOpen ? '«' : '»') + '</i><b>しまう</b></button>';
-    const html = toggle + [1, 2, 3, 4, 5].map(n => { const warn = !s[n].ok && REQ[n] && visited[n]; const mark = n; const sm = s[n].s.replace(/</g, '&lt;'); return '<button type="button" data-e2s="' + n + '" title="' + NAMES[n] + '：' + sm + '" class="' + (n === step ? 'is-on' : '') + (s[n].ok ? ' is-ok' : '') + (warn ? ' is-warn' : '') + '"><i>' + mark + '</i><b>' + NAMES[n] + '</b><small>' + sm + '</small></button>'; }).join('');
+    const html = toggle + [1, 2, 3, 4, 5].map(n => { const warn = !s[n].ok && REQ[n] && visited[n] && n !== step; const mark = n; const sm = s[n].s.replace(/</g, '&lt;'); return '<button type="button" data-e2s="' + n + '" title="' + NAMES[n] + '：' + sm + '" class="' + (n === step ? 'is-on' : '') + (s[n].ok ? ' is-ok' : '') + (warn ? ' is-warn' : '') + '"><i>' + mark + '</i><b>' + NAMES[n] + '</b><small>' + sm + '</small></button>'; }).join('');
     if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
     const hd = $('e2Head'); if (hd) { const ht = '<b>' + step + ' ' + NAMES[step] + '</b><span>' + s[step].s.replace(/</g, '&lt;') + '</span>'; if (hd.dataset.h !== ht) { hd.dataset.h = ht; hd.innerHTML = ht; } }
     const pv = $('e2Prev'), nv = $('e2Next'); if (pv.disabled !== (step <= 1)) pv.disabled = step <= 1; if (nv.disabled !== (step >= 5)) nv.disabled = step >= 5;
@@ -455,7 +461,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    let tries = 0; const t = setInterval(() => { if (addMenuBtn() || ++tries > 20) clearInterval(t); }, 300);
+    // 旧い画面への切替の入口（☰ メニュー）は廃止（2026-11・新画面に一本化）。addMenuBtn は残置（未使用）
     if (isOn()) { build(); buildOut(); moveDock(true); moveRemark(true); placeOut(); watchMode(); syncMode(); try { window.lcCheck && window.lcCheck(); } catch (e) {} go(1, true); lastWide = null; syncRailWidth(); }
     // 入力のたびに要約・合計を更新（軽く間引く）
     let raf = 0; const kick = () => { if (!isOn()) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(refresh); };

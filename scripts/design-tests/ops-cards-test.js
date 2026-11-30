@@ -335,6 +335,30 @@ const http = require('http'), fs = require('fs'), path = require('path');
   o = await ops(p, 'B1');
   const etd2 = o.dl.find(d => d.k === 'etd');
   ok('［このままにする］で日付は変えず、同じ候補は出さない', etd2.d !== d5 && etd2.cx === d5 && !(await p.evaluate(() => document.querySelector('#opmModal [data-opm="dlapply"]'))), etd2);
+  // ---- 作業の種類：外部（お客様・サブコン）／イレギュラー ----
+  {
+    const n0 = (await ops(p, 'B1')).s.length;
+    await setv('#opmAddKind', 'irr'); await p.evaluate(() => { const i = document.getElementById('opmAddIn'); i.value = '搬入のやり直し'; }); await click(p, '#opmModal [data-opm="add"]'); await p.waitForTimeout(700);
+    o = await ops(p, 'B1'); let nx = o.s[o.s.length - 1];
+    ok('［種類：イレギュラー］で作業を足せる（k=irr・追加日時）', o.s.length === n0 + 1 && nx.k === 'irr' && !!nx.ia, nx);
+    ok('イレギュラーを足すとカードが開き「何が起きたか」の欄', await p.evaluate(() => !!document.querySelector('#opmModal .opm-card .opc-ir')));
+    await setv('#opmModal .opc-ir', '本船遅延で CY カットが変わった'); await p.waitForTimeout(700);
+    o = await ops(p, 'B1'); nx = o.s[o.s.length - 1];
+    ok('「何が起きたか」は保存される', nx.ir === '本船遅延で CY カットが変わった', nx);
+    ok('申し送りにイレギュラーの追加と内容', (await p.evaluate(() => window.__db.quote_comments.map(c => c.body))).filter(t => /イレギュラー/.test(t)).length >= 2);
+    ok('行に札「⚠ イレギュラー」', await p.evaluate(() => { const li = [...document.querySelectorAll('#opmModal .opm-step')].pop(); return li.classList.contains('is-k-irr') && /イレギュラー/.test(li.textContent); }));
+    const li = await p.evaluate(() => document.querySelectorAll('#opmModal .opm-step').length - 1);
+    await p.evaluate(i => document.querySelectorAll('#opmModal [data-opm="kind"][data-v="exts"][data-i="' + i + '"]')[0].click(), li); await p.waitForTimeout(700);
+    o = await ops(p, 'B1'); nx = o.s[o.s.length - 1];
+    ok('カードの「種類」で外部（サブコン）に変えられる', nx.k === 'exts', nx);
+    ok('外部（サブコン）の札「🤝 サブコンの作業」', await p.evaluate(() => /サブコンの作業/.test([...document.querySelectorAll('#opmModal .opm-step')].pop().textContent)));
+    await setv('#opmAddKind', 'extc'); await p.evaluate(() => { document.getElementById('opmAddIn').value = 'INV の提出（お客様）'; }); await click(p, '#opmModal [data-opm="add"]'); await p.waitForTimeout(700);
+    o = await ops(p, 'B1');
+    ok('外部（お客様）の作業も足せる・札「🙋 お客様の作業」', o.s[o.s.length - 1].k === 'extc' && await p.evaluate(() => /お客様の作業/.test([...document.querySelectorAll('#opmModal .opm-step')].pop().textContent)), o.s[o.s.length - 1]);
+    await p.evaluate(i => document.querySelector('#opmModal [data-opm="kind"][data-v=""][data-i="' + i + '"]').click(), li); await p.waitForTimeout(700);
+    o = await ops(p, 'B1');
+    ok('「通常」に戻すと種類は消える', !o.s[li].k, o.s[li]);
+  }
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
