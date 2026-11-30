@@ -105,4 +105,6 @@ r = p("1. THCD: USD 120/20’/40’HQ\n2. SEALF: USD 15/container.\n(3) Clearanc
 chk('行頭の番号・品名の後ろの「:」「.」を外し、「/20’/40’HQ」「/vehicle」「/葉」を単位にし、「At cost」は実費', its(r).length === 5 && its(r)[0].name === 'THCD' && its(r)[0].unit === "20'/40'HQ" && its(r)[1].name === 'SEALF' && its(r)[1].unit === 'container' && its(r)[2].name === 'Clearance Fee' && its(r)[2].unit === 'vehicle' && its(r)[3].name === '通関料金' && its(r)[3].unit === '葉' && its(r)[4].name === 'Extra charges' && its(r)[4].actual, its(r));
 r = p("1.5 CBM 海上運賃 USD 30");
 chk('小数「1.5」は行頭の番号として外さない', its(r)[0].name.startsWith('1.5'), its(r));
+r = p("作業待ち料（課税） : ¥4,000/時間（FREE 1時間）\nシャーシ料: ¥30,000/20DC（2軸・3軸同額）\nLabor: USD 40 per hour");
+chk('単位「/時間」「per hour」を読み、単位の後ろのカッコ書きは品名に残さず備考へ', its(r).length === 3 && its(r)[0].name === '作業待ち料' && its(r)[0].unit === '時間' && /FREE 1時間/.test(its(r)[0].note) && its(r)[1].name === 'シャーシ料' && its(r)[1].unit === '20DC' && /2軸/.test(its(r)[1].note) && its(r)[2].name === 'Labor' && its(r)[2].unit === 'hour', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
