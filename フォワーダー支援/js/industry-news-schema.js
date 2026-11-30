@@ -59,6 +59,7 @@
       body: str(o.body, 20000),
       url: /^https?:\/\//i.test(str(o.url, 500)) ? str(o.url, 500) : '',
       drive_url: /^https?:\/\//i.test(str(o.drive_url, 500)) ? str(o.drive_url, 500) : '',
+      metrics: normalizeMetrics(o.metrics),
     };
     if (!art.file_id) errors.push('file_id がありません');
     if (!art.title) errors.push('title がありません');
@@ -68,6 +69,43 @@
     if (badTopics.length) errors.push('一覧に無いテーマ：' + badTopics.join('・') + '（使えるのは ' + TOPIC_KEYS.join('／') + '）');
     if (!art.topics.length) art.topics = ['人事・その他'];
     return { article: art, errors };
+  }
+  // 運賃・指数の名前・区間・単位の書き方をそろえる（記事ごとに書き方が違っても、同じ線につながるように）
+  //   例：「米国西岸」「米西岸」→「北米西岸」／「上海 - 欧州」→「上海→欧州」／「ドル/FEU」→「USD/FEU」
+  const NAME_CANON = [[/SCFI/i, 'SCFI'], [/CCFI/i, 'CCFI'], [/IACI|域内アジア|アジア域内/i, 'IACI'], [/WCI|ワールド・?コンテナ指数/i, 'WCI']];
+  const PLACE_CANON = [
+    [/^(北米|米国|米|アメリカ)?西岸$|^USWC$|^北米西岸.*$/i, '北米西岸'], [/^(北米|米国|米|アメリカ)?東岸$|^USEC$|^北米東岸.*$/i, '北米東岸'],
+    [/^(北欧州?|欧州(基本港)?|ヨーロッパ|北欧)$/, '欧州'], [/^地中海(基本港)?$/, '地中海'],
+    [/^(東南ア(ジア)?)$/, '東南アジア'], [/^(南米)?東岸$|^南米東岸.*$/, '南米東岸'], [/^(南米|中南米)?西岸$|^南米西岸.*$/, '南米西岸'],
+    [/^(総合|全体|総合指数|全航路平均)$/, '総合'], [/^(インド・?パキスタン|インド\/パキスタン|印パ)$/, 'インド・パキスタン'],
+  ];
+  function canonPlace(x) { const t = String(x || '').trim(); for (const [re, v] of PLACE_CANON) if (re.test(t)) return v; return t; }
+  function canonRoute(r) {
+    let t = String(r || '').normalize('NFKC').replace(/\s+/g, '').replace(/[―－\-–—⇒>＞]+|～|〜/g, '→').replace(/発→?/g, '→').replace(/→+/g, '→').replace(/^→|→$/g, '');
+    if (!t) return '';
+    // 「北米西岸」「南米東岸」のような 1 語だけのものは、そのまま区間に（上海発の指数で多い）
+    return t.split('→').map(canonPlace).join('→');
+  }
+  function canonUnit(u) {
+    const t = String(u || '').normalize('NFKC').replace(/\s+/g, '').replace(/^(USD|US\$|\$|米ドル|ドル)\/?/i, 'USD/');
+    if (/^(pt|pts|point|points|ポイント|ポ)$/i.test(t)) return 'ポイント';
+    return t.replace(/USD\/(feu|FEU)/, 'USD/FEU').replace(/USD\/(teu|TEU)/, 'USD/TEU');
+  }
+  function canonName(n) { const t = String(n || '').normalize('NFKC').trim(); for (const [re, v] of NAME_CANON) if (re.test(t)) return v; return t; }
+  function canonMetric(m) { return Object.assign({}, m, { name: canonName(m.name), route: canonRoute(m.route), unit: canonUnit(m.unit) }); }
+  // 記事の中の運賃・指数の数字（💹 運賃チャート用）。名前と数値の値があるものだけ・12 件まで
+  //   {name: 'SCFI', route: '上海→東南アジア', value: 512.5, unit: 'USD/TEU', date: 'YYYY-MM-DD', change: -3.2（前回比 %）, note}
+  function normalizeMetrics(list) {
+    return (Array.isArray(list) ? list : []).filter(m => m && typeof m === 'object').map(m => {
+      const v = typeof m.value === 'number' ? m.value : parseFloat(String(m.value == null ? '' : m.value).replace(/,/g, ''));
+      const ch = m.change == null || m.change === '' ? null : (typeof m.change === 'number' ? m.change : parseFloat(String(m.change).replace(/[%,]/g, '')));
+      const c = canonMetric({ name: str(m.name, 40), route: str(m.route, 60), unit: str(m.unit, 20) });
+      const o = { name: c.name, route: c.route.slice(0, 60), value: v, unit: c.unit.slice(0, 20) };
+      const d = str(m.date, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(d)) o.date = d;
+      if (ch != null && isFinite(ch)) o.change = ch;
+      const n = str(m.note, 80); if (n) o.note = n;
+      return o;
+    }).filter(o => o.name && isFinite(o.value)).slice(0, 12);
   }
   function normalizeDigest(d) {
     const o = (d && typeof d === 'object') ? d : {};
@@ -91,5 +129,5 @@
     if (u) out.url = u[0];
     return out;
   }
-  return { TOPICS, TOPIC_KEYS, FIELDS, LIMITS, normalizeArticle, normalizeDigest, parseJmdHeader };
+  return { TOPICS, TOPIC_KEYS, FIELDS, LIMITS, normalizeArticle, normalizeDigest, normalizeMetrics, canonMetric, parseJmdHeader };
 });

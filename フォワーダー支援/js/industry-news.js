@@ -21,8 +21,9 @@
   const topicOf = k => (S.TOPICS.find(t => t.k === k) || { k, icon: '📌' });
   const LOAD_DAYS = 180, CACHE_MS = 5 * 60 * 1000;
   const COLS = 'id,pub_date,edition,section,title,summary,points,sales_angle,importance,topics,companies,ports,routes,regions,url,drive_url';
+  const COLS_M = COLS + ',metrics';   // 運賃・指数の数字（industry-news.sql を流し直す前は列が無いので、無ければ COLS で読み直す）
   const DIMS = [{ k: 'topics', l: 'テーマ' }, { k: 'companies', l: '会社' }, { k: 'ports', l: '港' }, { k: 'routes', l: '航路' }, { k: 'regions', l: '地域' }];
-  const VIEWS = [{ k: 'today', l: '📅 今日のまとめ' }, { k: 'search', l: '🔎 記事を探す' }, { k: 'trend', l: '📈 トレンド' }, { k: 'interest', l: '❤️ チームの関心' }, { k: 'link', l: '🔗 つながり' }, { k: 'ask', l: '💬 質問する' }];
+  const VIEWS = [{ k: 'today', l: '📅 今日のまとめ' }, { k: 'search', l: '🔎 記事を探す' }, { k: 'trend', l: '📈 トレンド' }, { k: 'rates', l: '💹 運賃チャート' }, { k: 'interest', l: '❤️ チームの関心' }, { k: 'link', l: '🔗 つながり' }, { k: 'ask', l: '💬 質問する' }];
 
   const ST = {
     view: 'today', rows: [], digests: [], loadedAt: 0, loading: null, state: '', err: '',
@@ -59,12 +60,15 @@
         const c = Data.client();
         if (!c || !Data.user()) { ST.state = 'login'; return; }
         const since = ymd(Date.now() - LOAD_DAYS * DAY);
-        const [a, d] = await Promise.all([
-          c.from('news_articles').select(COLS).gte('pub_date', since).order('pub_date', { ascending: false }).limit(3000),
+        const qa = cols => c.from('news_articles').select(cols).gte('pub_date', since).order('pub_date', { ascending: false }).limit(3000);
+        let [a, d] = await Promise.all([
+          qa(COLS_M),
           c.from('news_digests').select('pub_date,headline,bullets').gte('pub_date', since).order('pub_date', { ascending: false }).limit(400),
         ]);
+        ST.noMetrics = false;
+        if (a.error && /metrics/i.test(String(a.error.message || ''))) { ST.noMetrics = true; a = await qa(COLS); }
         if (a.error) { ST.state = Data.missing(a.error) ? 'missing' : 'error'; ST.err = a.error.message || String(a.error); return; }
-        ST.rows = (a.data || []).map(r => ({ ...r, topics: r.topics || [], companies: r.companies || [], ports: r.ports || [], routes: r.routes || [], regions: r.regions || [], points: Array.isArray(r.points) ? r.points : [] }));
+        ST.rows = (a.data || []).map(r => ({ ...r, topics: r.topics || [], companies: r.companies || [], ports: r.ports || [], routes: r.routes || [], regions: r.regions || [], points: Array.isArray(r.points) ? r.points : [], metrics: Array.isArray(r.metrics) ? r.metrics : [] }));
         ST.digests = d.error ? [] : (d.data || []);
         ST.state = ST.rows.length ? 'ok' : 'empty';
         ST.loadedAt = Date.now();
@@ -301,6 +305,13 @@
         : '<div class="in-empty"><p class="in-empty-h">この 8 週間には、比べられるだけの記事がありません。</p></div>');
   }
 
+  // ---------- 💹 運賃チャート（js/industry-rate-chart.js） ----------
+  function viewRates() {
+    const RCm = window.IndustryRateChart;
+    if (!RCm) return '<div class="in-empty"><p class="in-empty-h">運賃チャートを読み込めませんでした。</p></div>';
+    return RCm.html({ rows: ST.rows, noMetrics: !!ST.noMetrics, miniList, rerender: render });
+  }
+
   // ---------- チームの関心（フィードバックの集計・人数だけ） ----------
   // テーマごとの関心：直近 days 日の記事について、種類ごとの人数の合計と、記事 1 本あたりの関心（👍＋👀＋💼×2）
   function topicInterest(days) {
@@ -502,7 +513,8 @@
     root.innerHTML = '<header class="in-head"><div><h1 class="in-h1">📰 業界ニュース分析</h1><p class="in-lead">業界紙の記事を、営業の目線で要約・分類しています。' + (ok ? '最新 ' + esc(fmtDay(latest)) + '・' + ST.rows.length + ' 本（直近 180 日）' : '') + '</p></div>' +
         '<button type="button" class="in-btn" data-in="reload"' + (ST.loading ? ' disabled' : '') + '>↻ 更新</button></header>' +
       '<nav class="in-tabs" role="tablist" aria-label="見方">' + VIEWS.map(v => '<button type="button" role="tab" class="in-tab' + (ST.view === v.k ? ' is-on' : '') + '" aria-selected="' + (ST.view === v.k) + '" data-in="view" data-v="' + v.k + '">' + v.l + '</button>').join('') + '</nav>' +
-      '<div class="in-body">' + (!ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';
+      '<div class="in-body">' + (!ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';
+    if (ST.view === 'rates' && window.IndustryRateChart) window.IndustryRateChart.wire(root);
     if (focus) { const q = root.querySelector('[data-in="q"]'); if (q) { q.focus(); try { q.setSelectionRange(focus.s, focus.s); } catch (e) { } } }
   }
   function setView(v) { ST.view = v; ST.shown = 40; render(); if (v === 'ask') { ensureStatus().then(render); } }

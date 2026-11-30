@@ -38,6 +38,8 @@ create table if not exists public.news_articles (
 create unique index if not exists news_articles_uniq
   on public.news_articles (coalesce(org_id, '00000000-0000-0000-0000-000000000000'::uuid), source, file_id);
 create index if not exists news_articles_date on public.news_articles (pub_date desc);
+-- 記事の中の運賃・指数の数字（💹 運賃チャート用・2026-11 追加）：[{name, route, value, unit, date, change, note}]
+alter table public.news_articles add column if not exists metrics jsonb not null default '[]'::jsonb;
 
 create table if not exists public.news_digests (
   id         uuid primary key default gen_random_uuid(),
@@ -110,6 +112,19 @@ $$;
 -- p_articles: [{file_id, pub_date, edition, section, title, summary, points[], sales_angle, importance, topics[], companies[], ports[], routes[], regions[], body, url, drive_url}]
 -- p_digests : [{pub_date, headline, bullets[]}]
 -- 同じ file_id の記事は上書き（解析し直したとき）。1 回 100 件まで。返す：{ok, articles, digests, skipped}
+-- 運賃・指数の数字を整える：オブジェクトで、名前があり、値が数値のものだけ・12 件まで・文字は短く切る
+create or replace function public.news_metrics_arr(p jsonb) returns jsonb language sql immutable as $f$
+  select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+      'name', left(btrim(m->>'name'), 40), 'route', left(coalesce(m->>'route', ''), 60),
+      'value', (m->>'value')::numeric, 'unit', left(coalesce(m->>'unit', ''), 20),
+      'date', case when coalesce(m->>'date', '') ~ '^\d{4}-\d{2}-\d{2}$' then m->>'date' end,
+      'change', case when coalesce(m->>'change', '') ~ '^-?\d+(\.\d+)?$' then (m->>'change')::numeric end,
+      'note', nullif(left(coalesce(m->>'note', ''), 80), ''))) order by i), '[]'::jsonb)
+  from jsonb_array_elements(case when jsonb_typeof(p) = 'array' then p else '[]'::jsonb end) with ordinality x(m, i)
+  where i <= 12 and jsonb_typeof(m) = 'object' and coalesce(btrim(m->>'name'), '') <> ''
+    and coalesce(m->>'value', '') ~ '^-?\d+(\.\d+)?$'
+$f$;
+
 create or replace function public.news_ingest(p_token text, p_articles jsonb default '[]'::jsonb, p_digests jsonb default '[]'::jsonb, p_source text default 'jmd')
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare a jsonb; d jsonb; n_a int := 0; n_d int := 0; n_skip int := 0; src text;
@@ -122,20 +137,22 @@ begin
     if coalesce(btrim(a->>'file_id'), '') = '' or coalesce(btrim(a->>'title'), '') = ''
        or coalesce(a->>'pub_date', '') !~ '^\d{4}-\d{2}-\d{2}$' then n_skip := n_skip + 1; continue; end if;
     insert into public.news_articles as t (source, file_id, pub_date, edition, section, title, summary, points, sales_angle, importance,
-                                           topics, companies, ports, routes, regions, body, url, drive_url)
+                                           topics, companies, ports, routes, regions, body, url, drive_url, metrics)
     values (src, left(btrim(a->>'file_id'), 200), (a->>'pub_date')::date, left(coalesce(a->>'edition', ''), 60), left(coalesce(a->>'section', ''), 40),
             left(btrim(a->>'title'), 300), left(coalesce(a->>'summary', ''), 1200),
             to_jsonb(public.news_text_arr(a->'points', 8, 300)), left(coalesce(a->>'sales_angle', ''), 400),
             least(greatest(coalesce(nullif(a->>'importance', '')::int, 2), 1), 3),
             public.news_text_arr(a->'topics', 6, 30), public.news_text_arr(a->'companies', 20, 80), public.news_text_arr(a->'ports', 20, 60),
             public.news_text_arr(a->'routes', 10, 80), public.news_text_arr(a->'regions', 10, 40),
-            left(coalesce(a->>'body', ''), 20000), left(coalesce(a->>'url', ''), 500), left(coalesce(a->>'drive_url', ''), 500))
+            left(coalesce(a->>'body', ''), 20000), left(coalesce(a->>'url', ''), 500), left(coalesce(a->>'drive_url', ''), 500),
+            public.news_metrics_arr(a->'metrics'))
     on conflict (coalesce(org_id, '00000000-0000-0000-0000-000000000000'::uuid), source, file_id) do update set
       pub_date = excluded.pub_date, edition = excluded.edition, section = excluded.section, title = excluded.title, summary = excluded.summary,
       points = excluded.points, sales_angle = excluded.sales_angle, importance = excluded.importance, topics = excluded.topics,
       companies = excluded.companies, ports = excluded.ports, routes = excluded.routes, regions = excluded.regions,
       body = case when excluded.body <> '' then excluded.body else t.body end,
-      url = excluded.url, drive_url = excluded.drive_url, updated_at = now();
+      url = excluded.url, drive_url = excluded.drive_url,
+      metrics = case when jsonb_array_length(excluded.metrics) > 0 then excluded.metrics else t.metrics end, updated_at = now();
     n_a := n_a + 1;
   end loop;
   for d in select * from jsonb_array_elements(p_digests) loop
