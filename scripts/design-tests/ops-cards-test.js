@@ -335,6 +335,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   o = await ops(p, 'B1');
   const etd2 = o.dl.find(d => d.k === 'etd');
   ok('［このままにする］で日付は変えず、同じ候補は出さない', etd2.d !== d5 && etd2.cx === d5 && !(await p.evaluate(() => document.querySelector('#opmModal [data-opm="dlapply"]'))), etd2);
+  // ---- 作業カードの開閉ボタン ----
+  {
+    await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-card'); if (c) { const b = c.closest('.opm-step').querySelector('.opm-card-tog'); b && b.click(); } }); await p.waitForTimeout(400);
+    const info = await p.evaluate(() => { const b = document.querySelectorAll('#opmModal .opm-card-tog')[0]; if (!b) return null; const r = b.getBoundingClientRect(); return { t: b.textContent, w: r.width, h: r.height }; });
+    ok('各作業に「▸ 詳細」の開閉ボタン（押しやすい大きさ）', !!info && /詳細/.test(info.t) && info.h >= 32 && info.w >= 70, info);
+    await click(p, '#opmModal .opm-card-tog'); await p.waitForTimeout(500);
+    ok('押すとカードが開き、ボタンは「▾ 閉じる」', await p.evaluate(() => !!document.querySelector('#opmModal .opm-card') && /閉じる/.test(document.querySelector('#opmModal .opm-card-tog.is-open').textContent)));
+    await click(p, '#opmModal .opc-close-row .opm-btn'); await p.waitForTimeout(400);
+    ok('カードの下の「▴ カードを閉じる」でも閉じる', await p.evaluate(() => !document.querySelector('#opmModal .opm-card')));
+  }
   // ---- 作業カードのリンク ----
   {
     await p.evaluate(() => { const b = document.querySelectorAll('#opmModal .opm-step-l')[0]; if (!document.querySelector('#opmModal .opm-card')) b.click(); }); await p.waitForTimeout(500);

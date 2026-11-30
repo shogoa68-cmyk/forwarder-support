@@ -583,3 +583,12 @@ body.opm-dragging, body.opm-dragging * { cursor: grabbing !important; user-selec
 .opc-ln-u { flex: 2 1 260px; }
 .opc-ln-t { flex: 1 1 160px; }
 @media (pointer: coarse), (max-width: 600px) { .opc-ln-add input, .opc-ln-add .opm-btn { min-height: 44px; } .opc-ln-list li { min-height: 44px; } }
+
+/* ── 作業カードの開閉ボタン（2026-11・小さな ▸ をやめ、文字つきの押しやすいボタンに）── */
+.opm-card-tog { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 76px; min-height: 34px; padding: 0 12px; border: 1px solid #98a2b3; border-radius: 6px; background: #fff; color: #2f5fb3; font: inherit; font-size: var(--text-sm, 13px); font-weight: 700; cursor: pointer; white-space: nowrap; }
+.opm-card-tog:hover { background: #eef3fb; border-color: #2f5fb3; }
+.opm-card-tog.is-open { background: #2f5fb3; border-color: #2f5fb3; color: #fff; }
+.opm-card-tog:focus-visible { outline: 2px solid #2f5fb3; outline-offset: 2px; }
+.opc-close-row { display: flex; justify-content: flex-end; margin-top: 10px; }
+@media (pointer: coarse), (max-width: 600px) { .opm-card-tog { min-height: 44px; min-width: 88px; } .opc-close-row .opm-btn { min-height: 44px; } }
+@media print { .opm-card-tog, .opc-close-row { display: none; } }
