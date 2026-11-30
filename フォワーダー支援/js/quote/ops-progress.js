@@ -305,6 +305,8 @@
       else if (act === 'card') toggleCard(b.dataset.id);
       else if (act === 'wstate') setWState(i, b.dataset.v);
       else if (act === 'kind') setKind(i, b.dataset.v);
+      else if (act === 'lnadd') addLinks(i);
+      else if (act === 'lndel') delLink(i, +b.dataset.k);
       else if (act === 'whome') setWho(i, me());
       else if (act === 'gedit') { _cur.gedit = b.dataset.id + '|' + (b.dataset.s || 'all'); render(); const ta = $('opmBody').querySelector('.opc-g-in'); if (ta) ta.focus(); }
       else if (act === 'gcancel') { _cur.gedit = ''; render(); }
@@ -337,6 +339,7 @@
     ov.addEventListener('pointerdown', e => { const g = e.target.closest && e.target.closest('.opm-grip'); if (g) dragStart(e, g); });
     ov.addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.id === 'opmAddIn' && !e.isComposing) { e.preventDefault(); add(); }
+      else if (e.key === 'Enter' && !e.isComposing && e.target.matches && e.target.matches('.opc-ln-u, .opc-ln-t')) { e.preventDefault(); addLinks(+e.target.dataset.i); }
     });
     // 添付ファイルの欄へドラッグ＆ドロップ
     ov.addEventListener('dragover', e => { const z = e.target.closest && e.target.closest('.opc-files'); if (!z || readOnlyFiles()) return; e.preventDefault(); z.classList.add('is-drag'); });
@@ -475,6 +478,26 @@
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '作業を消しますか？', lines: ['「' + x.l + '」をこの案件のチェックリストから消します。'], okLabel: '消す', danger: true }) : true;
     if (!ok || !_cur) return;
     _cur.st.s.splice(i, 1); commit();
+  }
+  // 作業のリンク（x.ln＝[{u, t, by, at}]・http/https だけ・10 件まで）
+  const linksOf = x => (x && Array.isArray(x.ln)) ? x.ln.filter(l => l && /^https?:\/\//i.test(l.u || '')) : [];
+  const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
+  function addLinks(i) {
+    if (readOnly()) return; const x = _cur.st.s[i]; if (!x) return;
+    const box = $('opmBody').querySelector('.opm-card[data-step="' + (window.CSS && CSS.escape ? CSS.escape(x.id) : x.id) + '"]') || $('opmBody');
+    const ui = box.querySelector('.opc-ln-u'), ti = box.querySelector('.opc-ln-t');
+    const raw = (ui && ui.value || '').trim(), title = (ti && ti.value || '').trim().slice(0, 60);
+    const urls = (raw.match(/https?:\/\/[^\s<>"'、。）)]+/gi) || []).filter(u => !(window.isUnsafeUrl && window.isUnsafeUrl(u)));
+    if (!urls.length) { toast(raw ? '⚠️ http:// か https:// で始まる URL を入れてください' : 'URL を貼り付けてください', 'warn', 3000); if (ui) ui.focus(); return; }
+    const cur = linksOf(x), have = new Set(cur.map(l => l.u)); let added = 0;
+    urls.forEach(u => { if (have.has(u) || cur.length >= 10) return; cur.push({ u: u.slice(0, 1000), t: urls.length === 1 ? title : '', by: me(), at: new Date().toISOString() }); have.add(u); added++; });
+    if (!added) { toast(cur.length >= 10 ? '⚠️ リンクは 1 つの作業に 10 件までです' : 'このリンクはもう入っています', 'warn', 3000); return; }
+    x.ln = cur; commit('🔗 業務：「' + x.l + '」にリンクを追加（' + urls.slice(0, added).map(hostOf).join('、') + '）');
+  }
+  function delLink(i, k) {
+    if (readOnly()) return; const x = _cur.st.s[i]; if (!x) return;
+    const cur = linksOf(x); if (!cur[k]) return; cur.splice(k, 1);
+    if (cur.length) x.ln = cur; else delete x.ln; commit();
   }
   function setKind(i, v) {
     if (readOnly()) return; const x = _cur.st.s[i]; if (!x) return;
@@ -679,6 +702,7 @@
     if (dl) { const diff = dlDiff(x, dl);
       b.push('<span class="opm-b opm-b-dl is-' + dlState(st, dl) + (diff ? ' is-diff' : '') + '" title="' + (diff ? 'つないだ締め切りと、この作業の期限の日付が違います（作業カードでそろえられます）' : 'つないだ締め切り') + '">📅 ' + esc(stripLeg(dlLabel(st, dl))) + (dl.d ? ' ' + md(dl.d) : '') + (diff ? ' ⚠ 期限と違う' : '') + '</span>'); }
     const n = notesOf(x).length; if (n) b.push('<span class="opm-b" title="やりとり・記録">💬 ' + n + '</span>');
+    const nl = linksOf(x).length; if (nl) b.push('<span class="opm-b" title="リンク">🔗 ' + nl + '</span>');
     const nf = filesOf(x).length; if (nf) b.push('<span class="opm-b" title="添付ファイル">📎 ' + nf + '</span>');
     if (hasGuide(x)) b.push('<span class="opm-b" title="手順メモがあります">📖</span>');
     return b.length ? '<span class="opm-badges">' + b.join('') + '</span>' : '';
@@ -712,6 +736,16 @@
     h += '<div class="opc-row"><span class="opc-l">相手（サブコン）</span><input type="text" class="opc-sv" data-i="' + i + '" maxlength="80" list="opcSvList" value="' + esc(x.sv || '') + '" placeholder="例）○○運送（この作業でやりとりする会社）"' + dis + '>' +
       '<datalist id="opcSvList">' + svCandidates().map(v => '<option value="' + esc(v) + '"></option>').join('') + '</datalist>' +
       '<small class="opc-hint">入れると、そのサブコン向けの手順を書けます</small></div>';
+    // リンク（動静・トラッキングのページなど・この作業だけ）
+    { const ln = linksOf(x);
+      h += '<div class="opc-sec opc-links"><h5>🔗 リンク<small>動静・トラッキングのページなど。この作業だけに付きます（チームで共有）</small></h5>' +
+        (ln.length ? '<ul class="opc-ln-list">' + ln.map((l, k) => '<li><a href="' + esc(l.u) + '" target="_blank" rel="noopener noreferrer" title="' + esc(l.u) + '">' + esc(l.t || hostOf(l.u)) + ' ↗</a>' +
+          (l.t ? '<small class="opc-ln-host">' + esc(hostOf(l.u)) + '</small>' : '') +
+          (ro ? '' : '<button type="button" class="opc-n-del" data-opm="lndel" data-i="' + i + '" data-k="' + k + '" title="このリンクを外す">✕</button>') + '</li>').join('') + '</ul>'
+          : '<p class="opc-empty">まだリンクがありません。</p>') +
+        (ro ? '' : '<div class="opc-ln-add"><input type="url" class="opc-ln-u" data-i="' + i + '" maxlength="1000" placeholder="URL を貼り付け（https://…）">' +
+          '<input type="text" class="opc-ln-t" data-i="' + i + '" maxlength="60" placeholder="名前（任意・例：ONE トラッキング）">' +
+          '<button type="button" class="opm-btn" data-opm="lnadd" data-i="' + i + '">＋ 追加</button></div>') + '</div>'; }
     // 手順メモ（共通／お客様ごと／サブコンごと）
     h += '<div class="opc-sec"><h5>📖 この作業の手順<small>チームで共有。共通の手順に加えて、お客様ごと・サブコンごとの手順も書けます</small></h5>';
     if (GUIDE.missing) h += '<p class="opc-miss">手順メモを使うには、管理者が Supabase で <code>docs/sql/ops-cards.sql</code> を実行してください。</p>';

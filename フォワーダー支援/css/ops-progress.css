@@ -570,3 +570,16 @@ body.opm-dragging, body.opm-dragging * { cursor: grabbing !important; user-selec
 .opc-irr textarea { flex: 1 1 280px; min-height: 52px; padding: 6px 10px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 6px; font: inherit; resize: vertical; }
 .ops-irr { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 10px; background: #fde4e1; color: #a12a1d; font-size: var(--text-xs, 12px); font-weight: 700; }
 @media (pointer: coarse), (max-width: 600px) { .opm-add select#opmAddKind { min-height: 44px; } .opm-add { flex-wrap: wrap; } .opm-add select#opmAddKind { flex: 1 1 100%; } }
+
+/* ── 作業カードのリンク（動静・トラッキングのページなど・2026-11）── */
+.opc-ln-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.opc-ln-list li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border: 1px solid var(--border, #e2e6ec); border-radius: 6px; background: #fff; }
+.opc-ln-list a { color: #2f5fb3; font-weight: 700; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; }
+.opc-ln-list a:hover { text-decoration: underline; }
+.opc-ln-host { color: var(--text-muted, #5a6475); font-size: var(--text-xs, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opc-ln-list .opc-n-del { margin-left: auto; }
+.opc-ln-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.opc-ln-add input { min-height: 36px; padding: 0 10px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 6px; font: inherit; }
+.opc-ln-u { flex: 2 1 260px; }
+.opc-ln-t { flex: 1 1 160px; }
+@media (pointer: coarse), (max-width: 600px) { .opc-ln-add input, .opc-ln-add .opm-btn { min-height: 44px; } .opc-ln-list li { min-height: 44px; } }
