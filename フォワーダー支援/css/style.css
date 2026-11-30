@@ -6565,3 +6565,8 @@ html.theme-quiet #sqPanel { --sq-pri: var(--q-accent, #2f5fb3); --sq-pri-50: var
 .ei-prop button { min-height: 30px; padding: 2px 12px; border-radius: 6px; border: 1px solid #98a2b3; background: #fff; cursor: pointer; }
 .ei-prop .ei-prop-ok { background: #2f5fb3; border-color: #2f5fb3; color: #fff; }
 .ei-prop button:disabled { opacity: .5; cursor: default; }
+
+/* ニュースの投稿：「その他」（マスターに紐づかない）は押せない札（2026-11） */
+#tab-news .nf-target.nf-target-other { background: var(--bg-soft, #f2f4f7); color: var(--text-sub, #475467); cursor: default; }
+#tab-news .nf-target.nf-target-other:hover { text-decoration: none; }
+#tab-share .sf-open.sf-open-other { cursor: default; background: var(--bg-soft, #f2f4f7); display: inline-flex; align-items: center; }
