@@ -63,6 +63,7 @@
 <link rel="stylesheet" href="css/group-header-b.css">
 <link rel="stylesheet" href="css/cost-a.css">
 <link rel="stylesheet" href="css/cat-colors.css">
+<link rel="stylesheet" href="css/tax-mark.css">
 <link rel="stylesheet" href="css/design-polish.css">
 <link rel="stylesheet" href="css/peek.css">
 <link rel="stylesheet" href="css/home.css">
@@ -3915,6 +3916,7 @@
                       </tr>
                       <tr class="cargo-detail-derived">
                         <td colspan="9">
+                          <span class="cd-metric cd-metric-pcs" title="個数の合計（荷姿の数）">個数 <b id="cdTotQtyReflect">0</b><button class="cd-reflect-btn" onclick="reflectToQuote('pcs')" title="単位 個・PCS・PKG・CTN などの行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-rt" title="R/T（レベニュートン）＝ 容積(CBM) と 重量(t) の大きい方。海上LCLの運賃計算根拠">R/T <b id="cdTotRt">0.000</b><button class="cd-reflect-btn" onclick="reflectToQuote('rt')" title="単位 RT の行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-cw" title="CW（チャージャブルウェイト）＝ 実重量 と 容積重量(cm³÷6000) の大きい方。航空運賃の計算根拠">CW <b id="cdTotCw">0</b> kg<button class="cd-reflect-btn" onclick="reflectToQuote('cw')" title="単位 KG/CW の行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-cbm" title="CBM 合計（立方メートル）">CBM <b id="cdTotCbmReflect"></b><button class="cd-reflect-btn" onclick="reflectToQuote('cbm')" title="単位 M3/CBM の行に数量を反映">→見積</button></span>
@@ -4148,7 +4150,7 @@
                 <th class="hd-base hd-qty" style="width:65px;">数量·単位<small class="hd-sub hd-qpat" id="hdQtyPat" hidden></small></th>
                 <th class="hd-base hd-stk" style="width:62px;" title="上段＝支払い（仕入）通貨、下段＝請求（売値）通貨">通貨<br><small class="hd-sub"><span class="t-cost">仕</span>／<span class="t-sell">売</span></small></th>
                 <th class="hd-base hd-stk" style="width:118px;" title="上段＝支払い単価（仕入）、中＝＋乗せ幅、下段＝請求単価（売値）。CD は通貨差調整値">単価<button type="button" class="hint-i" data-hint="price" aria-label="仕・＋・売の説明" aria-haspopup="dialog">ⓘ</button><br><small class="hd-sub"><span class="t-cost">仕入</span>＋<span class="hd-mk-tag">乗せ幅</span>＝<span class="t-sell">売値</span></small></th>
-                <th class="hd-base" style="width:38px;" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」が付きます。免税（非課税）の行は OFF のままにしてください。">課税<br><button type="button" class="hint-i" data-hint="tax" aria-label="課税の説明" aria-haspopup="dialog">ⓘ</button></th>
+                <th class="hd-base" style="width:38px;" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」と「課税」の印が付きます。免税（非課税）の行は OFF のままにしてください。">課税<br><button type="button" class="hint-i" data-hint="tax" aria-label="課税の説明" aria-haspopup="dialog">ⓘ</button></th>
                 <th class="hd-bill" style="width:92px;">小計<br><small class="hd-sub t-sell">売</small></th>
                 <th class="hd-profit hd-pr" style="width:80px;">利益</th>
               </tr>
@@ -4806,7 +4808,7 @@
         </span>
         <span class="actual-cost-badge" aria-hidden="true">実費</span>
       </td>
-      <td class="tax-cell"><input type="checkbox" data-field="tx" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」が付きます。免税（非課税）の行は OFF のままにしてください。"></td>
+      <td class="tax-cell"><input type="checkbox" data-field="tx" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」と「課税」の印が付きます。免税（非課税）の行は OFF のままにしてください。"></td>
       <td class="subtotal-cell" data-field="st">—</td>
       <td class="profit-cell profit-zero pr-cell" data-field="pr">0</td>
     </template>
