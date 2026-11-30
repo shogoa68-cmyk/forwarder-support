@@ -350,6 +350,12 @@
     "date": "2026-11-12",
     "hash": "6ef33a0b0cdd2fe2cad45cc722776ab9396f69cd"
   },
+  "fn:news-ask": {
+    "status": "applied",
+    "date": "2026-11-30",
+    "hash": "1aadfbf9759f654b823e281546500aa8cdec277c",
+    "note": "デプロイ完了（2026-11-30）"
+  },
   "fn:workfolder": {
     "status": "legacy",
     "date": "2026-11-12",
