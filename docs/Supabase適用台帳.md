@@ -8,7 +8,7 @@
 
 | 状態 | 件数 | 意味 |
 |---|---|---|
-| 🔴 未渡し | 4 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
+| 🔴 未渡し | 10 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
 | 🟠 変更あり | 0 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
 | 📦 過去分 | 52 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
 | 🟢 渡し済み | 11 | 実行・デプロイ済み（日付つき） |
@@ -26,14 +26,20 @@
 ※ まだ push していないブランチの SQL は、その作業ツリーでしか見えません。別セッションの SQL は、そのセッションが push した時点で拾えます。
 ※ 台帳ファイルを別ブランチと同時に編集して競合したら、どちらかを採用してから `node scripts/sql-ledger.js` を実行すれば作り直せます（印は json 側。json が競合したら両方の行を残す）。
 
-## 🔴 未渡し（4）
+## 🔴 未渡し（10）
 
 | ファイル | 何のための SQL か | どこにある | メモ |
 |---|---|---|---|
 | `docs/sql/allowed-emails.sql` | 許可リスト（allowed_emails）の鍵（RLS）— 記録用 | claude/security-hardening-1 |  |
+| `docs/sql/industry-news.sql` | 📰 業界ニュース分析（業界紙の記事の要約・分類・トレンド）の保存先 | main, claude/beautiful-cray-ng6uwm |  |
 | `docs/sql/master-history.sql` | マスターの変更履歴（追記のみ・書き換え不可）【案・まだ Supabase では実行していない】 | claude/wonderful-wright-e7b23p |  |
+| `docs/sql/news-reactions.sql` | 📰 業界ニュース分析：記事へのフィードバック（👍 役に立った／👀 気になる／💼 お客様に話した／👎 関係ない） | main |  |
+| `docs/sql/remark-presets-conditions.sql` | remark_presets：おすすめ表示の「条件」・英文 ／ 使った記録（remark_preset_uses） | claude/affectionate-curie-pce8nz |  |
 | `docs/sql/saas-export-core-schema.sql` | SaaS 化 段階 1-0：核になる定義の書き出し（読み取り専用・SELECT だけ） | claude/peaceful-ptolemy-tkb2rk |  |
 | `docs/sql/trash-quote-presets.sql` | 削除の「ゴミ箱」化・段階 1（案件 quote_presets ＋ 連鎖で消える quote_preset_links） | claude/security-policy-ledger |  |
+| `docs/sql/user-home.sql` | ホーム画面の「マイ機能」の並び（アカウントごと・2026-11・js/home.js） | main |  |
+| 🧩 関数 `ai-trainer` | 🎓 AI トレーナー（アプリの使い方の質問に答える）用 Edge Function（Supabase / Deno） | main |  |
+| 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | main |  |
 
 ## 🟠 変更あり（渡したあとに書き換えた）（0）
 
