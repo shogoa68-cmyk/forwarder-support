@@ -484,6 +484,17 @@
 
   // ---------- つながり（マスター・進行中の案件） ----------
   function canon(field, v) { try { return typeof window.nameCanon === 'function' ? window.nameCanon(field, v) : v; } catch (e) { return v; } }
+  // 港名を代表名にそろえる：「港」を外す → マスターの別名 → 別名が無ければ港名のプリセット（東京 → TOKYO）
+  let _presetJa = null;
+  function portCanon(v) {
+    const x = S.portName ? S.portName(v) : String(v || '');
+    const c = canon('port', x);
+    if (norm(c) !== norm(x)) return c;
+    if (!_presetJa) { _presetJa = new Map(); (window.PORT_PRESETS || []).forEach(p => { if (p.ja && !_presetJa.has(p.ja)) _presetJa.set(p.ja, p.name); }); }
+    return _presetJa.get(x) || c;
+  }
+  // 案件の積み港・揚げ港を 1 港ずつに分ける（「TOKYO/YOKOHAMA」「東京・横浜」も）
+  const splitPorts = s => String(s || '').split(/[,、，\/／・]/).map(x => x.trim()).filter(Boolean);
   function masterSet(field) {
     const out = new Map();
     const ms = typeof window.statsGetMasters === 'function' ? (window.statsGetMasters() || []) : [];
@@ -503,7 +514,7 @@
     const byMaster = (key, field, tagField, label, icon, why) => {
       const ms = masterSet(field); const hit = new Map();
       if (ms.size) recent.forEach(r => (r[tagField] || []).forEach(v => {
-        const name = ms.get(norm(canon(field, v))) || ms.get(norm(v)); if (!name) return;
+        const name = ms.get(norm(field === 'port' ? portCanon(v) : canon(field, v))) || ms.get(norm(v)); if (!name) return;
         if (!hit.has(name)) hit.set(name, []); if (!hit.get(name).includes(r)) hit.get(name).push(r);
       }));
       const items = [...hit.entries()].map(([name, arts]) => ({ name, arts: arts.sort((a, b) => b.pub_date.localeCompare(a.pub_date)), why: why(name) }))
@@ -516,18 +527,17 @@
     // 進行中の案件の港・お客様（同じ港／お客様の社名が出た）
     const cases = [];
     active.slice(0, 300).forEach(r => {
-      const ports = String((r.pol || '') + ',' + (r.pod || '')).split(/[,、]/).map(s => s.trim()).filter(Boolean);
-      const pk = p => S.portName ? S.portName(p) : p;
-      const keys = new Set(ports.map(p => norm(canon('port', pk(p)))).concat(ports.map(p => norm(pk(p)))));
+      const ports = splitPorts((r.pol || '') + ',' + (r.pod || ''));
+      const keys = new Set(ports.map(p => norm(portCanon(p))).concat(ports.map(p => norm(S.portName ? S.portName(p) : p))));
       const cust = r.customer ? norm(canon('customer', r.customer)) : '';
       const hits = [];
       recent.forEach(a => {
-        const p = a.ports.find(x => keys.has(norm(canon('port', x))) || keys.has(norm(x)));
+        const p = a.ports.find(x => keys.has(norm(portCanon(x))) || keys.has(norm(x)));
         if (p) { hits.push({ a, why: '港「' + p + '」が同じ' }); return; }
         const c = cust && a.companies.find(x => norm(canon('customer', x)) === cust);
         if (c) hits.push({ a, why: 'お客様「' + c + '」が記事に出た' });
       });
-      if (hits.length) cases.push({ name: r.name || r.ref || '（案件名なし）', ref: r.ref || '', id: r.id, route: ports.join(' → '), customer: r.customer || '', hits: hits.sort((x, y) => y.a.pub_date.localeCompare(x.a.pub_date)) });
+      if (hits.length) cases.push({ name: r.name || r.ref || '（案件名なし）', ref: r.ref || '', id: r.id, route: [r.pol, r.pod].filter(Boolean).join(' → '), customer: r.customer || '', hits: hits.sort((x, y) => y.a.pub_date.localeCompare(x.a.pub_date)) });
     });
     cases.sort((a, b) => b.hits.length - a.hits.length);
     // 強調の箱：案件に関係しそうな記事（記事ごとに 1 つ・新しい順・5 本まで）

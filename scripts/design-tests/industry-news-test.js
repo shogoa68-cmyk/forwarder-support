@@ -114,6 +114,17 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('港：HAIPHONG を押すと関係する記事の一覧が開く（「ハイフォン港」と書いた記事も）',await p.evaluate(()=>/HAIPHONG/.test(document.querySelector('.in-lrow').textContent)&&document.querySelectorAll('.in-lrow.is-open .in-row').length>=6),null);
  await p.evaluate(()=>document.querySelector('.in-ltabs .in-chip[data-v="sv"]').click());await p.waitForTimeout(60);
  ok('サブコン：○○海運',await p.evaluate(()=>/○○海運/.test(document.querySelector('.in-lrow').textContent)),null);
+ // 別名の無い日本語の港名（プリセットで代表名へ）・「TOKYO/YOKOHAMA」の案件
+ const yk=await p.evaluate(()=>{const s=window.industryNews.state,gm=window.statsGetMasters,gr=window.cloudGetAllRows;
+  const d=new Date(),ymd=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  s.rows.push({id:'yk1',pub_date:ymd,title:'横浜のヤード混雑',summary:'a',points:[],topics:['港湾・ターミナル'],companies:[],ports:['横浜'],routes:[],regions:[],metrics:[]});
+  window.statsGetMasters=()=>gm().concat([{field:'port',value:'YOKOHAMA'}]);
+  window.cloudGetAllRows=()=>[{id:'c9',name:'京浜→ハイフォン',status:'提示済み',pol:'TOKYO/YOKOHAMA',pod:'HAIPHONG',customer:''}];
+  const L=window.industryNews.linkData(30);s.rows.pop();window.statsGetMasters=gm;window.cloudGetAllRows=gr;
+  const port=L.groups.find(g=>g.key==='port');
+  return {ports:port.items.map(i=>i.name),cases:L.cases.map(c=>c.name+'|'+c.route+'|'+c.hits.map(h=>h.why).join('/'))};});
+ ok('港：別名の無い「横浜」もプリセットで YOKOHAMA とつながる',yk.ports.includes('YOKOHAMA'),yk);
+ ok('案件：「TOKYO/YOKOHAMA」の積み港も 1 港ずつ照らし合わせる（表示は元のまま）',yk.cases.some(c=>/京浜→ハイフォン\|TOKYO\/YOKOHAMA → HAIPHONG\|.*港「横浜」が同じ/.test(c)),yk);
  // 質問する
  await p.evaluate(()=>window.industryNews.setView('ask'));await p.waitForTimeout(300);
  ok('質問の画面：例のチップ・右にチームの質問の欄',await p.evaluate(()=>document.querySelectorAll('.in-chat-intro .in-chip').length===4&&(innerWidth<600||!!document.querySelector('.in-tside'))),null);
