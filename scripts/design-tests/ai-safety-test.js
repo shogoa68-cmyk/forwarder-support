@@ -50,6 +50,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => document.querySelector('#trnPanel .trn-note .ai-safe-link').click()); await p.waitForTimeout(500);
   ok('リンクを押すとトレーナーを閉じて章を開く', await shown() && (await p.evaluate(() => document.getElementById('trnPanel').hidden)), null);
 
+  // そのほかの AI が絡む画面
+  ok('危険品の AI 取り込み：注意とリンク', await p.evaluate(() => !!document.querySelector('.hz-ai-warn .ai-safe-link')), null);
+  ok('不具合報告の「AI用にコピー」：注意とリンク', await p.evaluate(() => /お客様名/.test(document.querySelector('.fbr-ai-note')?.textContent || '') && !!document.querySelector('.fbr-ai-note .ai-safe-link')), null);
+  await p.evaluate(() => window.switchCategory && window.switchCategory('industry')); await p.waitForTimeout(600);
+  ok('業界ニュース分析：要約は AI が作ったという注意とリンク', await p.evaluate(() => /AI（Claude）/.test(document.querySelector('#tab-industry .in-ai-note')?.textContent || '') && !!document.querySelector('#tab-industry .in-ai-note .ai-safe-link')), null);
+  const src = await p.evaluate(async () => (await (await fetch('js/quote/email-import.js')).text()));
+  ok('AI からのルールの案・AI が読んだ行に注意がある（コード）', /AI が過去の評価から作った案/.test(src) && /AI が読んだ結果です/.test(src), null);
   ok('JS エラーなし', errs.length === 0, errs);
   console.log(out.join('\n'));
   const f = out.filter(s => s.startsWith('FAIL')).length;

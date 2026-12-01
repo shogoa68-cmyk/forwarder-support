@@ -846,7 +846,7 @@
       const ta = document.createElement('textarea'); ta.value = md; ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e2) {} ta.remove();
     }
-    toast('📋 ' + Math.min(rows.length, 80) + '件を Markdown でコピーしました。Claude に貼り付けて渡してください（メールアドレスは含まれません）', 'success', 6000);
+    toast('📋 ' + Math.min(rows.length, 80) + '件を Markdown でコピーしました。Claude に貼り付けて渡してください（メールアドレスは含まれません）。貼る前に、お客様名・金額などが入っていないか確かめてください', 'success', 7000);
   }
 
   function initBugReportsTab() {

@@ -1012,6 +1012,7 @@
       '</div>';
     html += unreadHtml(items.length);
     if (_parsed.ignored && _parsed.ignored.length) html += '<details class="ei-ignored"><summary>🚫 ルールで除外した行（' + _parsed.ignored.length + ' 件）</summary><ul>' + _parsed.ignored.slice(0, 12).map(x => '<li>' + _esc(x.src) + '</li>').join('') + '</ul><p>このサブコンの「取り込まない行」のルールに当たった行です。元に戻すときは、マスター管理のサブコン詳細「メール取込ルール」から外してください。</p></details>';
+    if (items.some(e => e && e.ai)) html += '<p class="ai-safe-note ei-ai-rows-note">🤖 印の行は AI が読んだ結果です。まちがえていることがあるので、金額・通貨・数量・単位を元のメールと見比べてから挿入してください。<a href=\"#\" class=\"man-link ai-safe-link\" data-man=\"ai-safety\">📘 AI を使うときの注意</a></p>';
     if (!items.length) html += '<div class="ei-rem-only">💡 明細行は抽出できませんでした。リマークだけを取り込めます（下のリマーク候補）。</div>';
     if (_svCtx && items.length) html += '<details class="ei-rate-guide"><summary>❓ ✅と❌の選び方</summary><div><p><b>✅ 合っている</b>：品名・数量・単位・通貨・金額が、<u>どれも直さなくてよい</u>とき。覚えさせると、同じ書き方の行が次回から確度「高」になります。</p><p><b>❌ 明細ではない</b>：費用の行ではないものが読まれたとき（合計・挨拶・署名・日付・電話・住所・注意書きなど）。覚えさせると、同じ書き方の行が次回から自動で除外されます。</p><p><b>直したとき</b>：品名・カテゴリ・単位を直した行は、✅は押せません（直した時点で「そのままでは合っていなかった」ため）。直した内容は自動で「直した例」として記録されます。</p><p><b>迷ったとき</b>：何も押さなくて大丈夫です。間違ったルールを覚えさせるより安全です。</p></div></details>';
     if (items.length) html += '<table class="ei-table"><thead><tr>' +
@@ -1230,6 +1231,7 @@
     if (!list.length) { el.innerHTML = ''; el.hidden = true; return; }
     el.hidden = false;
     el.innerHTML = '<div class="ei-props-h">🤖 AI からのルールの案（' + list.length + ' 件）<span>採用するとこのサブコンのルールに入ります。合っていなければ却下してください。</span></div>' +
+      '<p class="ai-safe-note">AI が過去の評価から作った案です。まちがえていることがあるので、内容を確かめてから採用してください。<a href=\"#\" class=\"man-link ai-safe-link\" data-man=\"ai-safety\">📘 AI を使うときの注意</a></p>' +
       list.map(p => '<div class="ei-prop" data-id="' + _esc(String(p.id)) + '"><span class="ei-prop-k">' + _esc(_PROP_KIND[p.kind] || p.kind) + '</span>' +
         '<span class="ei-prop-v">' + _propText(p) + '</span>' + (p.reason ? '<span class="ei-prop-r">' + _esc(p.reason) + '</span>' : '') +
         '<button type="button" class="ei-prop-ok">採用</button><button type="button" class="ei-prop-ng">却下</button></div>').join('');

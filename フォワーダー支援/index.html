@@ -3632,7 +3632,7 @@
                   <button type="button" class="hz-ai-btn hz-ai-go" onclick="hzAiImport()">⬇ 取り込む</button>
                   <span class="hz-ai-msg" id="hzAiMsg" role="status"></span>
                 </div>
-                <p class="hz-ai-warn">⚠️ AI の読み取りは誤りがあり得ます。取り込んだ内容には「🤖要確認」の印が付くので、SDS・IMDG と照合してから押して「照合済み」にしてください。</p>
+                <p class="hz-ai-warn">⚠️ AI の読み取りは誤りがあり得ます。取り込んだ内容には「🤖要確認」の印が付くので、SDS・IMDG と照合してから押して「照合済み」にしてください。外部の AI に資料を入れるときは、社外秘の資料・お客様の情報を入れてよいか確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>
               </details>
             </div>
 
@@ -4855,6 +4855,7 @@
           <button type="button" class="fbr-btn fbr-btn-primary" id="fbrBtnIdea" onclick="fbOpenIdea()" hidden>＋ アイデアを送る</button>
           <button type="button" class="fbr-btn" onclick="fbrReload()" title="最新の状態に更新">↺ 更新</button>
           <button type="button" class="fbr-btn" onclick="fbrCopyForAI()" title="いま表示している内容を Markdown にコピー（Claude に貼り付けて渡せます。メールアドレスは含みません）">📋 AI用にコピー</button>
+          <span class="ai-safe-note fbr-ai-note">AI に貼る前に、お客様名・金額などが報告文に入っていないか確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></span>
         </div>
       </div>
       <div class="fbr-banner" id="fbrBanner" hidden></div>

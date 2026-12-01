@@ -596,7 +596,7 @@
       DIMS.filter(d => d.k !== 'topics' && r[d.k].length).map(d => '<div class="in-kv"><span>' + d.l + '</span><div class="in-tags">' + chipList(r, d.k) + '</div></div>').join('') +
       '<div class="in-links">' + (safeUrl(r.url) ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">記事を開く ↗</a>' : '') + (safeUrl(r.drive_url) ? '<a href="' + esc(r.drive_url) + '" target="_blank" rel="noopener">元の PDF ↗</a>' : '') + '</div>' +
       '<div class="in-modal-rx">' + rxBar(r) + '</div>' +
-      '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
+      '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。<a href="#" data-in="close" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>' +
     '</div>';
     document.body.appendChild(ov);
     ov.addEventListener('submit', e => { if (e.target.matches('[data-in="noteform"]')) { e.preventDefault(); submitNote(e.target); } });
@@ -611,7 +611,7 @@
     const ok = ST.state === 'ok';
     const latest = dates()[0];
     const focus = document.activeElement && root.contains(document.activeElement) && document.activeElement.matches('[data-in="q"]') ? { s: document.activeElement.selectionStart } : null;
-    root.innerHTML = '<header class="in-head"><div><h1 class="in-h1">📰 業界ニュース分析</h1><p class="in-lead">業界紙の記事を、営業の目線で要約・分類しています。' + (ok ? '最新 ' + esc(fmtDay(latest)) + '・' + ST.rows.length + ' 本（直近 180 日）' : '') + '</p></div>' +
+    root.innerHTML = '<header class="in-head"><div><h1 class="in-h1">📰 業界ニュース分析</h1><p class="in-lead">業界紙の記事を、営業の目線で要約・分類しています。' + (ok ? '最新 ' + esc(fmtDay(latest)) + '・' + ST.rows.length + ' 本（直近 180 日）' : '') + '</p><p class="ai-safe-note in-ai-note">要約・分類・答えは AI（Claude）が作ったもので、まちがえていることがあります。大事な判断の前は元の記事で確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p></div>' +
         '<button type="button" class="in-btn" data-in="reload"' + (ST.loading ? ' disabled' : '') + '>↻ 更新</button></header>' +
       '<nav class="in-tabs" role="tablist" aria-label="見方">' + VIEWS.map(v => '<button type="button" role="tab" class="in-tab' + (ST.view === v.k ? ' is-on' : '') + '" aria-selected="' + (ST.view === v.k) + '" data-in="view" data-v="' + v.k + '">' + v.l + '</button>').join('') + '</nav>' +
       '<div class="in-body">' + (!ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';

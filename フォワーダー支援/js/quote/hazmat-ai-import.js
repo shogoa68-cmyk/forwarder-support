@@ -47,7 +47,7 @@
   }
   window.hzAiCopyPrompt = function () {
     const text = buildPrompt();
-    const done = () => toast('🤖 危険品の読み取り用プロンプトをコピーしました。NotebookLM（SDS を入れたノートブックのチャット）や ChatGPT などに貼り付けて実行してください', 'success', 5000);
+    const done = () => toast('🤖 危険品の読み取り用プロンプトをコピーしました。NotebookLM（SDS を入れたノートブックのチャット）や ChatGPT などに貼り付けて実行してください。AI の答えはまちがえることがあるので、取り込んだあと SDS・IMDG と照合してください', 'success', 7000);
     const fallback = () => {
       const ta = document.createElement('textarea');
       ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';

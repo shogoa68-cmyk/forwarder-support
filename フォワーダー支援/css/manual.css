@@ -138,3 +138,6 @@ body.trn-touring #fbFabHint, body.trn-touring .fb-help-card { display: none !imp
 #emailImportBox .ei-ai-warn { margin: 6px 0 10px; padding: 6px 10px; font-size: var(--text-xs, 12px); line-height: 1.6; color: #7a4a06; background: #fff7e6; border: 1px solid #f3d39a; border-radius: 6px; }
 #emailImportBox.ei-store-only .ei-ai-warn, #emailImportBox.ei-sv-ctx .ei-ai-warn { display: none; }
 @media print { .ai-safe-link, .ei-ai-warn { display: none !important; } }
+.fbr-head-actions .fbr-ai-note { flex-basis: 100%; margin: 4px 0 0; }
+#emailImportBox .ei-ai-rows-note, .ei-props .ai-safe-note { margin: 6px 0; padding: 6px 10px; background: #fff7e6; border: 1px solid #f3d39a; border-radius: 6px; color: #7a4a06; }
+.in-head .in-ai-note { margin: 4px 0 0; }
