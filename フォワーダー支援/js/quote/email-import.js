@@ -601,11 +601,103 @@
 
   // 取り込み画面の貼り付け文・確認画面は、閉じても残る（うっかり閉じても失わないため）。ただし、前の取り込みと「入口」が違う（別のサブコン見出し・通常の取込）か、
   // 前の取り込みを挿入し終えているときは、別のサブコンの名前が入った確認画面が残らないよう、開くときに空にする。
+  // ====== 確認作業の一時保存（この端末の localStorage・案件×入口ごとに 1 件） ======
+  //   解析結果（_parsed）・貼った文・確認画面の欄の値・✅❌ の評価を控える。入力のたびに自動で（0.8 秒まとめる）・閉じるとき・［💾 一時保存］で。
+  //   開き直したとき（ページの再読み込み・別の画面から戻ったとき）に「前回の続き」の帯を出す。挿入し終えたら消える。
+  const EID_KEY = 'eiReviewDrafts_v1', EID_MAX = 6, EID_DAYS = 14;
+  let _eidTimer = null, _eidAt = 0;
+  function _eidRead() { try { const o = JSON.parse(localStorage.getItem(EID_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; } }
+  function _eidWrite(o) { try { localStorage.setItem(EID_KEY, JSON.stringify(o)); return true; } catch (e) { return false; } }
+  function _eidKey(ctx) {
+    const id = (typeof window.cloudLoadedId === 'function' && window.cloudLoadedId()) || 'new';
+    return String(id) + '|' + String(ctx == null ? (_svCtx ? _svCtx.canon : '') : ctx);
+  }
+  function _eidSnap() {
+    const wrap = document.getElementById('eiReviewWrap');
+    if (!wrap || !_parsed) return null;
+    const fields = [...wrap.querySelectorAll('input,select,textarea')].map(el => (el.type === 'checkbox' || el.type === 'radio') ? (el.checked ? 1 : 0) : el.value);
+    const rates = [...wrap.querySelectorAll('tr.ei-row')].map(tr => tr.dataset.rate || '');
+    const ex = {};
+    ['eiBulkSv', 'eiF-customer', 'eiF-ref', 'eiF-valid'].forEach(id => { const el = document.getElementById(id); if (el) ex[id] = el.value; });
+    const sell = document.getElementById('eiSellMode'); if (sell) ex.sell = sell.checked ? 1 : 0;
+    const mb = document.querySelector('#eiActions .ei-mode-seg button.on'); ex.mode = mb ? mb.dataset.m : 'cur';
+    return { v: 1, at: Date.now(), ctx: _bodyCtx == null ? '' : _bodyCtx, text: document.getElementById('eiText')?.value || '', parsed: _parsed, fields, rates, ex,
+      n: (_parsed.entries || []).filter(e => e._kind === 'item').length };
+  }
+  function eiDraftSave(manual) {
+    clearTimeout(_eidTimer); _eidTimer = null;
+    if (_spent || !_parsed) { if (manual && window.quoteShowToast) quoteShowToast('ℹ️ 一時保存できる確認作業がありません（先に「読み取る」を押してください）', 'info'); return false; }
+    const snap = _eidSnap(); if (!snap) return false;
+    const all = _eidRead(), key = _eidKey(snap.ctx), lim = Date.now() - EID_DAYS * 864e5;
+    Object.keys(all).forEach(k => { if (!all[k] || (all[k].at || 0) < lim) delete all[k]; });
+    all[key] = snap;
+    const ids = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0));
+    ids.slice(EID_MAX).forEach(k => delete all[k]);
+    let ok = _eidWrite(all);
+    if (!ok) { ids.forEach(k => { if (k !== key) delete all[k]; }); ok = _eidWrite(all); }
+    if (ok) { _eidAt = snap.at; _eidStamp(); }
+    if (manual && window.quoteShowToast) quoteShowToast(ok ? '💾 確認作業を一時保存しました（この端末に控えます。開き直すと続きから再開できます）' : '⚠️ 一時保存できませんでした（ブラウザの保存領域がいっぱいです）', ok ? 'success' : 'warn', 5000);
+    return ok;
+  }
+  function _eidSchedule() { if (!_parsed || _spent) return; clearTimeout(_eidTimer); _eidTimer = setTimeout(() => eiDraftSave(false), 800); }
+  function _eidDrop(ctx) { const all = _eidRead(), k = _eidKey(ctx); if (all[k]) { delete all[k]; _eidWrite(all); } _eidAt = 0; _eidStamp(); }
+  function _eidStamp() {
+    const el = document.getElementById('eiDraftStamp'); if (!el) return;
+    if (!_eidAt) { el.textContent = ''; return; }
+    const d = new Date(_eidAt), p = n => String(n).padStart(2, '0');
+    el.textContent = '一時保存 ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function _eidFmt(t) { const d = new Date(t), p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+  // 開いたとき：手元に解析結果が無く、この案件×入口の控えがあれば「前回の続き」の帯を出す
+  function _eidOffer() {
+    const bar = document.getElementById('eiDraftBar'); if (!bar) return;
+    bar.hidden = true; bar.innerHTML = '';
+    if (_parsed || _storeOnlyOn()) return;
+    const d = _eidRead()[_eidKey()]; if (!d || !d.parsed) return;
+    bar.innerHTML = '<span>📝 前回の確認作業の続きがあります（' + _esc(_eidFmt(d.at)) + '・明細 ' + (d.n || 0) + ' 行）</span>' +
+      '<button type="button" class="ei-dr-go" onclick="eiDraftRestore()">続きから再開</button><button type="button" class="ei-dr-x" onclick="eiDraftDiscard()">破棄</button>';
+    bar.hidden = false;
+  }
+  function _storeOnlyOn() { return !!document.getElementById('emailImportBox')?.classList.contains('ei-store-only'); }
+  function eiDraftRestore() {
+    const d = _eidRead()[_eidKey()]; if (!d || !d.parsed) return;
+    const t = document.getElementById('eiText'); if (t) t.value = d.text || '';
+    _parsed = d.parsed; _bodyCtx = d.ctx || ''; _spent = false;
+    renderEiReview();
+    const wrap = document.getElementById('eiReviewWrap');
+    const els = wrap ? [...wrap.querySelectorAll('input,select,textarea')] : [];
+    if (els.length === (d.fields || []).length) {
+      els.forEach((el, i) => { const v = d.fields[i]; if (el.type === 'checkbox' || el.type === 'radio') el.checked = !!v; else el.value = v == null ? '' : v; });
+    }
+    const trs = wrap ? [...wrap.querySelectorAll('tr.ei-row')] : [];
+    trs.forEach((tr, i) => {
+      eiSyncEdited(tr);
+      const r = (d.rates || [])[i] || '';
+      tr.dataset.rate = r; tr.classList.toggle('ei-rate-okrow', r === 'ok'); tr.classList.toggle('ei-rate-ngrow', r === 'ng');
+      tr.querySelectorAll('.ei-rate-btn').forEach(b => b.classList.toggle('on', b.dataset.k === r));
+      if (typeof _fitNote === 'function') { const n = tr.querySelector('textarea.ei-note'); if (n) try { _fitNote(n); } catch (e) {} }
+    });
+    const ex = d.ex || {};
+    ['eiBulkSv', 'eiF-customer', 'eiF-ref', 'eiF-valid'].forEach(id => { const el = document.getElementById(id); if (el && ex[id] != null) el.value = ex[id]; });
+    const sell = document.getElementById('eiSellMode'); if (sell && ex.sell != null) sell.checked = !!ex.sell;
+    if (ex.mode) eiSetMode(ex.mode);
+    _refreshCounts();
+    _eidAt = d.at; _eidStamp();
+    const bar = document.getElementById('eiDraftBar'); if (bar) { bar.hidden = true; bar.innerHTML = ''; }
+    if (window.quoteShowToast) quoteShowToast('📝 前回の確認作業の続きから再開しました', 'success', 4000);
+  }
+  async function eiDraftDiscard() {
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '一時保存した確認作業を破棄しますか？', message: '解析結果・直した内容・✅❌ の評価の控えを消します。元に戻せません。', okText: '破棄する', danger: true }) : true;
+    if (!ok) return;
+    _eidDrop();
+    const bar = document.getElementById('eiDraftBar'); if (bar) { bar.hidden = true; bar.innerHTML = ''; }
+  }
+
   let _bodyCtx = null;    // いま貼り付け文・確認画面にある取り込みの入口（''＝サブコンを決めない取込・サブコン名＝そのサブコン専用）。null＝なし
   let _spent = false;     // 直前の取り込みを挿入し終えた
   function _resetImportBody() {
     const t = document.getElementById('eiText'); if (t) t.value = '';
-    _parsed = null; _bodyCtx = null; _spent = false;
+    _parsed = null; _bodyCtx = null; _spent = false; _eidAt = 0; _eidStamp();
     _clearReviewUi();
   }
   function _clearReviewUi() {
@@ -627,8 +719,10 @@
     document.getElementById('emailImportModal')?.classList.add('open');
     document.body.classList.add('ei-open');
     if (!_parsed) setTimeout(() => document.getElementById('eiText')?.focus(), 60);
+    setTimeout(_eidOffer, 0);   // サブコン専用の入口は、このあと _svCtx が決まるので一拍おく
   }
   function closeEmailImport() {
+    if (_parsed && !_spent) eiDraftSave(false);   // 閉じるときも控える（あとで続きから）
     document.body.classList.remove('ei-open');
     eiToggleRules(false);
     document.getElementById('emailImportModal')?.classList.remove('open');
@@ -987,6 +1081,8 @@
     if (rules) _applyRules(_parsed, rules);
     _applyMaster(_parsed);   // 品名・単位はマスターにそろえる
     renderEiReview();
+    { const bar = document.getElementById('eiDraftBar'); if (bar) { bar.hidden = true; bar.innerHTML = ''; } }
+    _eidSchedule();
     _recordUnread(_parsed.unread);   // 読めなかった行（数字を伏せた形）を、改善用に自動で記録する（待たない）
   }
 
@@ -1565,6 +1661,7 @@
     const chk = tr.querySelector('.ei-chk');
     if (chk) { if (next === 'ng') chk.checked = false; else if (cur === 'ng') chk.checked = true; }
     _refreshCounts();
+    _eidSchedule();
   }
   // 「読み取れなかった行」を、今後は無視する形として覚える（その場で保存）
   async function eiIgnoreUnread(i, btn) {
@@ -2093,6 +2190,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     }   // 待たない（取込の動作を遅くしない）
     const remN = _applyGlobalRemarks(rem.global);
     _spent = true;   // 挿入し終えた取り込みは、次に開くときに空にする
+    _eidDrop(_bodyCtx);   // 一時保存の控えも消す
     // 保管した自由入力から取り込んだときは、その 1 件を取込済みにする（原文は案件に残る）。
     // それ以外（貼り付けから直接）は、原文を案件の取込元メモ（#qf-import-src）に残す
     const doneId = _curEntryId;
@@ -2115,6 +2213,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (!rows.length) { if (window.quoteShowToast) quoteShowToast('⚠️ 展開する行にチェックを入れてください', 'warn'); return; }
     if (_stopIfBlankCcy()) return;
     if (!confirm('入力中の内容を破棄して、取込内容を新規案件として展開しますか？')) return;
+    _eidDrop(_bodyCtx);   // 新しい案件へ展開したら、一時保存の控えは消す（案件の id が変わるため先に）
     if (typeof window.qpNewQuote === 'function') window.qpNewQuote();
     const hf = _reviewFields();
     const fields = {};
@@ -2135,6 +2234,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
       const stamp = '📩 メール取込（' + new Date().toLocaleString('ja-JP') + '）';
       memo.value = memo.value ? memo.value + '\n' + stamp : stamp;
     }
+    _spent = true;
     closeEmailImport();
     eiRefreshPendingBanner();
     if (typeof window.qpShowEditor === 'function') window.qpShowEditor();
@@ -2165,10 +2265,16 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (!t.closest('#eiHelpPop, .ei-help-btn')) eiToggleHelp(false);
   }, true);
 
+  // 確認画面の入力・選択は、少しまとめて一時保存する
+  ['input', 'change'].forEach(ev => document.addEventListener(ev, (e) => {
+    const t = e.target; if (!t || !t.closest) return;
+    if (t.closest('#eiReviewWrap, #eiActions, #eiBulkPop, #eiNewMeta')) _eidSchedule();
+  }, true));
+  window.addEventListener('pagehide', () => { if (_parsed && !_spent && document.getElementById('emailImportModal')?.classList.contains('open')) eiDraftSave(false); });
   Object.assign(window, {
     eiPendingOf, eiFreeEntriesOf, eiMakeEntry, eiRefreshPendingBanner, eiOpenStoreFromDashboard, eiOpenStoreForCard, eiOpenStoreForCurrent,
     eiOpenStored, eiStoreRaw, eiFeImport, eiFeView, eiFeToggle, eiFeDelete,
-    openImportChooser, closeImportChooser, icChoose, icPdfSelected, openEmailImport, closeEmailImport, eiParse, eiToggleAll, eiToggleAllTax, eiInsertRows, eiApplyAsNew,
+    openImportChooser, closeImportChooser, icChoose, icPdfSelected, openEmailImport, closeEmailImport, eiParse, eiDraftSave, eiDraftRestore, eiDraftDiscard, eiToggleAll, eiToggleAllTax, eiInsertRows, eiApplyAsNew,
     eiSaveGroupAsPattern, eiApplyBulkSv, eiCopyAiPrompt,
     eiGoStep, eiToggleRow, eiFilter, eiToggleBulk, eiToggleMore, eiToggleHelp, eiToggleRules, eiToggleSrc, eiSetMode,
     eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
