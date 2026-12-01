@@ -195,20 +195,32 @@
     const M = marketData(cur, bs);
     _last = { bs, A, M, cur };
     const ccy = RC.ccy;
+    const sel = (k, list, cur2, aria) => '<select class="in-select rc-pill" data-rc="' + k + '" aria-label="' + aria + '">' + list + '</select>';
     const head = '<div class="rc-filters">' +
-      '<label>積み地 <select class="in-select" data-rc="pol">' + opts(A.pols, RC.pol, cLabel) + '</select></label><span class="rc-arrow">→</span>' +
-      '<label>揚げ地 <select class="in-select" data-rc="pod">' + opts(A.pods, RC.pod, cLabel) + '</select></label>' +
-      '<label>単位 <select class="in-select" data-rc="unit">' + opts(A.units, RC.unit, unitLabel) + '</select></label>' +
-      '<label>見積 <select class="in-select" data-rc="status"><option value="presented"' + (RC.status === 'presented' ? ' selected' : '') + '>提示した見積すべて</option><option value="won"' + (RC.status === 'won' ? ' selected' : '') + '>受注だけ</option></select></label>' +
-      '<label>区切り <select class="in-select" data-rc="gran"><option value="month"' + (RC.gran === 'month' ? ' selected' : '') + '>月ごと</option><option value="week"' + (RC.gran === 'week' ? ' selected' : '') + '>週ごと</option></select></label>' +
-      '<label>期間 <select class="in-select" data-rc="span">' + [[6, '6 か月'], [12, '12 か月'], [24, '24 か月']].map(([v, l]) => '<option value="' + v + '"' + (RC.span === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></label>' +
-      '<label>通貨 <select class="in-select" data-rc="ccy"><option value="USD"' + (ccy === 'USD' ? ' selected' : '') + '>USD</option><option value="JPY"' + (ccy === 'JPY' ? ' selected' : '') + '>円</option></select></label>' +
-      '</div>' +
-      '<div class="rc-modes" role="group" aria-label="見せ方"><button type="button" class="in-chip' + (RC.mode === 'split' ? ' is-on' : '') + '" data-rc="mode" data-v="split" aria-pressed="' + (RC.mode === 'split') + '">上下に分けて見る</button><button type="button" class="in-chip' + (RC.mode === 'index' ? ' is-on' : '') + '" data-rc="mode" data-v="index" aria-pressed="' + (RC.mode === 'index') + '">向きを比べる（最初の時点＝100）</button></div>';
+      '<span class="rc-route">' + sel('pol', opts(A.pols, RC.pol, cLabel), 0, '積み地') + '<span class="rc-arrow" aria-hidden="true">→</span>' + sel('pod', opts(A.pods, RC.pod, cLabel), 0, '揚げ地') + '</span>' +
+      sel('unit', opts(A.units, RC.unit, unitLabel), 0, '単位') +
+      sel('span', [[6, '6 か月'], [12, '12 か月'], [24, '24 か月']].map(([v, l]) => '<option value="' + v + '"' + (RC.span === v ? ' selected' : '') + '>' + l + '</option>').join(''), 0, '期間') +
+      sel('ccy', '<option value="USD"' + (ccy === 'USD' ? ' selected' : '') + '>USD</option><option value="JPY"' + (ccy === 'JPY' ? ' selected' : '') + '>円</option>', 0, '通貨') +
+      '<details class="rc-more"' + (RC.status !== 'presented' || RC.gran !== 'month' ? ' open' : '') + '><summary>⋯ 見積の種類・区切り</summary><div class="rc-more-b">' +
+        '<label>見積 <select class="in-select" data-rc="status"><option value="presented"' + (RC.status === 'presented' ? ' selected' : '') + '>提示した見積すべて</option><option value="won"' + (RC.status === 'won' ? ' selected' : '') + '>受注だけ</option></select></label>' +
+        '<label>区切り <select class="in-select" data-rc="gran"><option value="month"' + (RC.gran === 'month' ? ' selected' : '') + '>月ごと</option><option value="week"' + (RC.gran === 'week' ? ' selected' : '') + '>週ごと</option></select></label></div></details>' +
+      '<span class="rc-modes" role="group" aria-label="見せ方"><button type="button" class="in-chip' + (RC.mode === 'split' ? ' is-on' : '') + '" data-rc="mode" data-v="split" aria-pressed="' + (RC.mode === 'split') + '">上下に分けて</button><button type="button" class="in-chip' + (RC.mode === 'index' ? ' is-on' : '') + '" data-rc="mode" data-v="index" aria-pressed="' + (RC.mode === 'index') + '" title="最初の時点を 100 にそろえて向きを比べる">向きを比べる</button></span>' +
+      '</div>';
+    // 答えのカード（今のいちばん新しい値と、その前の値からの増減）
+    const lastTwo = arr => { const ix = []; (arr || []).forEach((v, i) => { if (v != null) ix.push(i); }); const a = ix[ix.length - 1], b = ix[ix.length - 2]; return a == null ? null : { v: arr[a], at: bs[a], prev: b == null ? null : arr[b], pat: b == null ? null : bs[b] }; };
+    const card = (label, o, unit, pct) => {
+      if (!o) return '<div class="rc-card is-empty"><span class="rc-card-l">' + esc(label) + '</span><span class="rc-card-n">—</span><span class="rc-card-s">まだ数字がありません</span></div>';
+      const d = o.prev == null ? null : o.v - o.prev;
+      const when = o.pat ? (o.pat.year ? o.pat.year + '年' : '') + o.pat.label : '';
+      const dt = d == null ? '比べる時期がありません' : (d > 0 ? '▲ +' : d < 0 ? '▼ ' : '±') + (pct && o.prev ? Math.round(d / o.prev * 100) + '%' : Math.round(d).toLocaleString('ja-JP')) + '（' + when + 'から）';
+      return '<div class="rc-card"><span class="rc-card-l">' + esc(label) + '（' + esc((o.at.year ? o.at.year + '年' : '') + o.at.label) + '）</span><span class="rc-card-n">' + (ccy === 'JPY' && unit !== 'mkt' ? '¥' : '') + Math.round(o.v).toLocaleString('ja-JP') + '<small> ' + esc(unit === 'mkt' ? (cur && cur.unit) || '' : ccy === 'JPY' ? '' : ccy) + '</small></span><span class="rc-card-s' + (d > 0 ? ' is-up' : d < 0 ? ' is-down' : '') + '">' + esc(dt) + '</span></div>';
+    };
     const routeTxt = cLabel(RC.pol) + '→' + cLabel(RC.pod) + '・' + unitLabel(RC.unit);
     const tick = v => ccy === 'JPY' ? '¥' + Math.round(v).toLocaleString('ja-JP') : v.toLocaleString('ja-JP', { maximumFractionDigits: 0 });
     const hasApp = A.sell.some(v => v != null) || A.cost.some(v => v != null);
     const hasMkt = !!(M && M.some(v => v != null));
+    const cards = '<div class="rc-cards">' + card('見積の売単価の平均', lastTwo(A.sell), 'app') + card('見積の仕入単価の平均', lastTwo(A.cost), 'app') + card(cur ? '市況 ' + seriesLabel(cur) : '市況（記事の運賃・指数）', hasMkt ? lastTwo(M) : null, 'mkt', true) + '</div>';
+    const fewBadge = A.total && A.total < 5 ? '<span class="rc-few" title="明細の数が少ないので目安です">件数 ' + A.total + '・目安</span>' : '';
     const mktSel = series.length ? '<label class="rc-mkt-sel">市況の線 <select class="in-select" data-rc="series">' + series.map(e => '<option value="' + esc(e.key) + '"' + (cur && e.key === cur.key ? ' selected' : '') + '>' + esc(seriesLabel(e)) + '（' + e.pts.length + '）</option>').join('') + '</select></label>' : '';
     const appEmpty = '<div class="rc-empty"><b>' + esc(routeTxt) + ' の海上運賃の明細が、この期間にありません。</b>' +
       (A.ocean ? '<span>海上運賃の明細は全部で ' + A.ocean + ' 行あります。積み地・揚げ地・単位を変えると見つかるかもしれません（単位は「40\'HC」「40HQ」なども同じものとして数えます）。</span>'
@@ -232,26 +244,26 @@
       const appLines = [{ v: A.sell, color: C.sell, short: '売', fmt: v => fmt(v, ccy) }, { v: A.cost, color: C.cost, short: '仕入', fmt: v => fmt(v, ccy) }];
       const mktLines = hasMkt ? [{ v: M, color: C.mkt, short: cur.name, fmt: v => v == null ? '—' : v.toLocaleString('ja-JP', { maximumFractionDigits: 1 }) + (cur.unit ? ' ' + cur.unit : '') }] : [];
       _last.lines = appLines.concat(mktLines);
-      body = '<section class="rc-panel"><h3 class="in-sub">🧾 アプリの見積：' + esc(routeTxt) + ' の海上運賃（1 本あたりの平均・' + esc(ccy === 'JPY' ? '円' : ccy) + '）</h3>' +
+      body = '<section class="rc-panel"><div class="rc-ph"><h3 class="in-sub">🧾 アプリの見積：' + esc(routeTxt) + '<small>1 本あたりの平均・' + esc(ccy === 'JPY' ? '円' : ccy) + '</small></h3>' + fewBadge + '</div>' +
           (hasApp ? legend([{ color: C.sell, label: '売単価の平均' }, { color: C.cost, label: '仕入単価の平均' }]) + '<div class="rc-plot">' + chart('rcApp', bs, appLines.filter(l => l.v.some(v => v != null)), { tick, aria: routeTxt + 'の売単価と仕入単価の平均' }) + '<div class="rc-tip" hidden></div></div>' +
-            '<p class="in-note">対象 ' + A.total + ' 行（' + (RC.status === 'won' ? '受注した見積' : '提示した見積') + '・発行日で区切る・外貨は今の為替レートで換算）。' + (A.total < 5 ? '<b>件数が少ないので目安です。</b>' : '') + (A.fxMiss ? '為替レートが無く換算できない行 ' + A.fxMiss + ' 行は除きました。' : '') + '</p>'
+            '<p class="in-note">対象 ' + A.total + ' 行（' + (RC.status === 'won' ? '受注した見積' : '提示した見積') + '・発行日で区切る・外貨は今の為替レートで換算）。' + (A.fxMiss ? '為替レートが無く換算できない行 ' + A.fxMiss + ' 行は除きました。' : '') + '</p>'
             : appEmpty) +
         '</section>' +
-        '<section class="rc-panel"><h3 class="in-sub">📰 業界紙の運賃・指数</h3>' + mktSel +
+        '<section class="rc-panel"><div class="rc-ph"><h3 class="in-sub">📰 業界紙の運賃・指数<small>記事の日付で区切って平均</small></h3>' + mktSel + '</div>' +
           (hasMkt ? legend([{ color: C.mkt, label: seriesLabel(cur) }]) + '<div class="rc-plot">' + chart('rcMkt', bs, mktLines, { tick: v => v.toLocaleString('ja-JP', { maximumFractionDigits: 0 }), aria: seriesLabel(cur) }) + '<div class="rc-tip" hidden></div></div>' +
             '<p class="in-note">記事に書いてあった数字を、記事の日付（数字の時点）で区切って平均しています。上の段とは区間・単位が違うことがあります（例：SCFI は上海発）。</p>' : mktEmpty) +
         '</section>';
     }
     // 表で見る（色に頼らず読めるように）
-    const tbl = '<details class="rc-table"><summary>表で見る</summary><table class="in-trend"><thead><tr><th scope="col">時期</th><th scope="col" class="num">売単価の平均</th><th scope="col" class="num">仕入単価の平均</th><th scope="col" class="num">明細の数</th><th scope="col" class="num">市況' + (cur ? '（' + esc(cur.name) + '）' : '') + '</th></tr></thead><tbody>' +
+    const tbl = '<details class="rc-table"><summary>表で見る ›</summary><table class="in-trend"><thead><tr><th scope="col">時期</th><th scope="col" class="num">売単価の平均</th><th scope="col" class="num">仕入単価の平均</th><th scope="col" class="num">明細の数</th><th scope="col" class="num">市況' + (cur ? '（' + esc(cur.name) + '）' : '') + '</th></tr></thead><tbody>' +
       bs.map((b, i) => '<tr><td>' + esc((b.year ? b.year + '年' : '') + b.label) + (RC.gran === 'month' ? '' : 'の週') + '</td><td class="num">' + fmt(A.sell[i], ccy) + '</td><td class="num">' + fmt(A.cost[i], ccy) + '</td><td class="num">' + (A.n[i] || '') + '</td><td class="num">' + (M && M[i] != null ? M[i].toLocaleString('ja-JP', { maximumFractionDigits: 1 }) : '—') + '</td></tr>').join('') + '</tbody></table></details>';
     // 関係しそうな記事（運賃・市況のテーマで、区間に揚げ地の国・東南アジアが入るもの）
     const podJa = cLabel(RC.pod);
     const rel = (ctx.rows || []).filter(a => (a.topics || []).includes('運賃・市況') && ((a.routes || []).concat(a.regions || []).some(x => x.includes(podJa) || /東南アジア/.test(x)) || (cur && cur.arts.has(a.id))))
       .slice(0, 6);
-    return '<p class="in-note">アプリに貯まった見積の海上運賃と、業界紙の記事に出てくる運賃・指数を、同じ時間の軸で並べます。記事の数字は毎朝の取り込みで貯まっていきます。</p>' +
-      head + body + tbl +
-      (rel.length && ctx.miniList ? '<h2 class="in-h2">📰 関係しそうな運賃・市況の記事</h2>' + ctx.miniList(rel) : '');
+    return head + (RC.mode === 'index' ? '' : cards) + body + tbl +
+      (rel.length && (ctx.rowList || ctx.miniList) ? (ctx.rowList ? '<section class="in-box rc-rel"><h2 class="in-box-h">📰 関係しそうな運賃・市況の記事<small>' + rel.length + ' 本</small></h2>' + ctx.rowList(rel) + '</section>' : '<h2 class="in-h2">📰 関係しそうな運賃・市況の記事</h2>' + ctx.miniList(rel)) : '') +
+      '<p class="in-note">アプリに貯まった見積の海上運賃と、業界紙の記事に出てくる運賃・指数を、同じ時間の軸で並べます。記事の数字は毎朝の取り込みで貯まっていきます。</p>';
   }
 
   // ---------- 動き（選ぶ・乗せると値が出る） ----------

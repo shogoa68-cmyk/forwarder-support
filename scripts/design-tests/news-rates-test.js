@@ -58,14 +58,15 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('市況の線は東南アジアの SCFI が先（WCI も選べる）',/SCFI/.test(v.ser[0])&&v.ser.some(s=>/WCI/.test(s)),v.ser);
  const tb=await p.evaluate(()=>[...document.querySelectorAll('.rc-table tbody tr')].map(r=>[...r.cells].map(c=>c.textContent)).filter(c=>c[1]!=='—'));
  ok('表で見る：今月 1,300・1,050・2 行・市況 500',tb.some(c=>/1,300/.test(c[1])&&/1,050/.test(c[2])&&c[3]==='2'&&c[4]==='500'),tb);
+ ok('答えのカード 3 枚：今月の売 1,300（前月から ▲ +）・仕入 1,050・市況 500・件数が少ないので「目安」の札',await p.evaluate(()=>{const c=[...document.querySelectorAll('.rc-card')].map(e=>e.textContent);return c.length===3&&/1,300/.test(c[0])&&/▲/.test(c[0])&&/1,050/.test(c[1])&&/500/.test(c[2])&&/件数 3・目安/.test(document.querySelector('.rc-few').textContent);}),await p.evaluate(()=>[...document.querySelectorAll('.rc-card')].map(e=>e.textContent)));
  // 乗せると値
  const box=await p.evaluate(()=>{const r=document.getElementById('rcApp').getBoundingClientRect();return {x:r.right-130,y:r.top+60};});
  await p.evaluate(()=>document.getElementById('rcApp').scrollIntoView({block:'center'}));const box2=await p.evaluate(()=>{const r=document.getElementById('rcApp').getBoundingClientRect();const s=document.getElementById('rcApp');const fx=(+s.dataset.w-+s.dataset.r)/+s.dataset.w;return {x:r.left+r.width*fx-2,y:r.top+r.height*0.4};});await p.mouse.move(box2.x,box2.y);await p.waitForTimeout(80);
  ok('グラフに乗せると、その時期の値が出る',await p.evaluate(()=>{const t=document.querySelector('#rcApp').parentNode.querySelector('.rc-tip');return !!t&&!t.hidden&&/売/.test(t.textContent)&&/明細/.test(t.textContent);}),null);
  // 受注だけ
- await p.selectOption('[data-rc=status]','won');await p.waitForTimeout(100);
+ await p.evaluate(()=>document.querySelector('.rc-more').open=true);await p.selectOption('[data-rc=status]','won');await p.waitForTimeout(100);
  ok('「受注だけ」にすると 1 行（1400）',await p.evaluate(()=>{const a=window.IndustryRateChart.appData();return a.total===1&&a.sell.filter(v=>v!=null)[0]===1400;}),null);
- await p.selectOption('[data-rc=status]','presented');await p.waitForTimeout(80);
+ await p.evaluate(()=>document.querySelector('.rc-more').open=true);await p.selectOption('[data-rc=status]','presented');await p.waitForTimeout(80);
  // 通貨
  await p.selectOption('[data-rc=ccy]','JPY');await p.waitForTimeout(80);
  ok('円にすると今の為替で換算',await p.evaluate(()=>{const a=window.IndustryRateChart.appData();return Math.abs(a.sell.filter(v=>v!=null)[1]-window.toJPY(1300,'USD'))<1;}),null);

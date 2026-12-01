@@ -58,7 +58,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  },o||{});
  const open=async()=>{await p.evaluate(()=>{window.switchCategory&&window.switchCategory('industry');});await p.evaluate(()=>window.industryNewsReload());await p.waitForTimeout(150);await p.evaluate(()=>window.industryNews.setView('ask'));await p.waitForTimeout(250);};
  await setup({});await open();
- ok('質問するの中に「💬 質問する｜📚 チームの質問 3」',await p.evaluate(()=>[...document.querySelectorAll('[data-in=asktab]')].map(b=>b.textContent).join('|')==='💬 質問する|📚 チームの質問 3'),await p.evaluate(()=>[...document.querySelectorAll('[data-in=asktab]')].map(b=>b.textContent)));
+ ok('質問するの中に「💬 質問する｜📚 チームの質問 3」',await p.evaluate(()=>[...document.querySelectorAll('.in-asktabs [data-in=asktab]')].map(b=>b.textContent).join('|')==='💬 質問する|📚 チームの質問 3'),await p.evaluate(()=>[...document.querySelectorAll('.in-asktabs [data-in=asktab]')].map(b=>b.textContent)));
  // 似た質問の案内
  await p.fill('#inAskQ','東南アジア航路の最近の動き');await p.waitForTimeout(450);
  ok('打っている間に似た質問を案内',await p.evaluate(()=>/似た質問/.test((document.getElementById('inQHint')||{}).textContent||'')&&document.querySelectorAll('#inQHint [data-in=tq]').length===1),await p.evaluate(()=>(document.getElementById('inQHintBox')||{}).innerHTML));
@@ -73,7 +73,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>document.querySelector('[data-in=asktab][data-v=team]').click());await p.waitForTimeout(200);
  const tv=await p.evaluate(()=>({sum:(document.querySelector('.in-tsum')||{}).textContent||'',items:[...document.querySelectorAll('.in-tq-head')].map(h=>h.textContent),noAnswer:!window.__ops.some(o=>o.single)}));
  ok('今月・これまでの件数・トークン・料金の合計',/今月 2 件 · 21,400 トークン · 約 \$0\.108（約 ¥16）/.test(tv.sum)&&/これまで 3 件/.test(tv.sum),tv.sum);
- ok('1 件ごとに質問・聞いた人・日時・トークン',tv.items.length===3&&/田中/.test(tv.items[0])&&/自分（あなた）/.test(tv.items[1])&&/🔢 12,900/.test(tv.items[0]),tv.items);
+ ok('1 件ごとに質問・聞いた人・日時・費用（トークンは開いた中だけ）',tv.items.length===3&&/田中/.test(tv.items[0])&&/自分（あなた）/.test(tv.items[1])&&/約 ¥10/.test(tv.items[0])&&!/🔢/.test(tv.items[0]),tv.items);
  ok('90 日より前の答えに「古い答え」',/古い答え/.test(tv.items[2])&&!/古い答え/.test(tv.items[0]),tv.items);
  ok('一覧では答えの本文を読まない（通信量のため）',tv.noAnswer,null);
  await p.evaluate(()=>document.querySelector('.in-tq-head').click());await p.waitForTimeout(200);

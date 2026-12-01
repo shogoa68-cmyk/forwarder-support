@@ -19,11 +19,19 @@
   const WD = ['日', '月', '火', '水', '木', '金', '土'];
   const fmtDay = s => { const t = dayNum(s); if (!t) return s || ''; const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + '（' + WD[d.getDay()] + '）'; };
   const topicOf = k => (S.TOPICS.find(t => t.k === k) || { k, icon: '📌' });
+  // テーマごとの色の番号（css の [data-tc]・見出しと札の色分け）
+  const tcOf = k => { const i = S.TOPICS.findIndex(t => t.k === k); return i < 0 ? 11 : i; };
+  // テーマは「色の点（8px）＋名前」だけで見分ける（面・線には色を使わない＝Design 55）
+  const dotOf = k => '<i class="in-dot" data-tc="' + tcOf(k) + '" aria-hidden="true"></i>';
+  const topicChip = (k, extra) => '<span class="in-topic">' + dotOf(k) + esc(k) + (extra || '') + '</span>';
   const LOAD_DAYS = 180, CACHE_MS = 5 * 60 * 1000;
   const COLS = 'id,pub_date,edition,section,title,summary,points,sales_angle,importance,topics,companies,ports,routes,regions,url,drive_url';
   const COLS_M = COLS + ',metrics';   // 運賃・指数の数字（industry-news.sql を流し直す前は列が無いので、無ければ COLS で読み直す）
   const DIMS = [{ k: 'topics', l: 'テーマ' }, { k: 'companies', l: '会社' }, { k: 'ports', l: '港' }, { k: 'routes', l: '航路' }, { k: 'regions', l: '地域' }];
-  const VIEWS = [{ k: 'today', l: '📅 今日のまとめ' }, { k: 'search', l: '🔎 記事を探す' }, { k: 'trend', l: '📈 トレンド' }, { k: 'rates', l: '💹 運賃チャート' }, { k: 'interest', l: '❤️ チームの関心' }, { k: 'link', l: '🔗 つながり' }, { k: 'ask', l: '💬 質問する' }];
+  // 毎日見る 2 つ（タブ）と、調べる 5 つ（「調べる ▾」の中・開いたら下に丸いチップ）
+  const DAILY = [{ k: 'today', l: '📅 今日のまとめ', s: '📅 今日' }, { k: 'search', l: '🔎 記事を探す', s: '🔎 探す' }];
+  const RESEARCH = [{ k: 'trend', l: '📈 トレンド', n: 'トレンド' }, { k: 'rates', l: '💹 運賃チャート', n: '運賃チャート' }, { k: 'interest', l: '❤️ チームの関心', n: 'チームの関心' }, { k: 'link', l: '🔗 つながり', n: 'つながり' }, { k: 'ask', l: '💬 質問する', n: '質問する' }];
+  const VIEWS = DAILY.concat(RESEARCH);
 
   const ST = {
     view: 'today', rows: [], digests: [], loadedAt: 0, loading: null, state: '', err: '',
@@ -31,7 +39,7 @@
     dim: 'topics', sort: 'up', ask: { history: [], busy: false, last: null, tab: 'chat', hint: null }, status: null,
     team: { state: '', rows: [], usage: null, q: '', open: '', answers: new Map(), loadedAt: 0, loading: null }, usdJpy: 0,
     rx: { state: '', counts: new Map(), mine: new Map(), myNote: new Map(), talked: [], noteFor: '', busy: new Set() },
-    ipr: '30', todaySort: (() => { try { return localStorage.getItem('inTodaySort_v1') === 'interest' ? 'interest' : 'topic'; } catch (e) { return 'topic'; } })(),
+    ipr: '30', lpr: '30', ltab: '', lopen: '', openId: '', resOpen: false, ptAll: false, todaySort: (() => { try { return localStorage.getItem('inTodaySort_v1') === 'interest' ? 'interest' : 'topic'; } catch (e) { return 'topic'; } })(),
   };
   // 記事へのフィードバックの種類（pos＝関心ありに数える）
   const RX = [
@@ -203,11 +211,17 @@
     return scored.slice(0, n).map(x => x.r);
   }
 
-  // ================= 描く =================
+  // ================= 描く（Design 55「朝の 2 分・新聞の 1 面」） =================
   function chipList(r, f) {
-    return (r[f] || []).slice(0, 6).map(v => '<button type="button" class="in-tag in-tag-' + f + '" data-in="facet" data-f="' + f + '" data-v="' + esc(v) + '">' + esc(v) + '</button>').join('');
+    return (r[f] || []).slice(0, 6).map(v => '<button type="button" class="in-tag in-tag-' + f + '" data-in="facet" data-f="' + f + '" data-v="' + esc(v) + '">' + (DIM_ICON[f] ? '<span aria-hidden="true">' + DIM_ICON[f] + '</span> ' : '') + esc(v) + '</button>').join('');
   }
-  // ---------- フィードバックのボタン ----------
+  const DIM_ICON = { companies: '🏢', ports: '⚓', routes: '🧭', regions: '🌏' };
+  const shortDay = s => { const t = dayNum(s); if (!t) return s || ''; const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); };
+  // 版面（「デイリー版1面」→「1面」）
+  const pageOf = r => { const m = String(r.edition || '').match(/(\d+)\s*面/); return m ? m[1] + '面' : String(r.edition || ''); };
+  const pageNum = r => { const m = String(r.edition || '').match(/(\d+)\s*面/); return m ? +m[1] : 99; };
+  const sumLines = r => String(r.summary || '').split(/\n+/).map(s => s.trim()).filter(Boolean);
+  // ---------- フィードバックのボタン（押すのは記事の中＝引き出しの中だけ） ----------
   function rxBar(r) {
     if (ST.rx.state !== 'ok') return '';
     const c = rxCount(r.id), mine = ST.rx.mine.get(r.id) || new Set();
@@ -221,20 +235,34 @@
       (editing ? '<form class="in-rx-note" data-in="noteform" data-id="' + esc(r.id) + '"><input type="text" class="in-q in-rx-noteq" maxlength="200" value="' + esc(note) + '" placeholder="どのお客様に・どう話したか（任意・チームに名前なしで共有）" aria-label="お客様に話したメモ"><button type="submit" class="in-btn in-btn-pri in-btn-s">保存</button><button type="button" class="in-btn in-btn-s" data-in="notex">あとで</button></form>'
         : mine.has('talked') ? '<div class="in-rx-memo">💼 ' + (note ? esc(note) : '<span class="in-rx-none">メモなし</span>') + ' <button type="button" class="in-link" data-in="noteedit" data-id="' + esc(r.id) + '">✎ メモ</button></div>' : '');
   }
-  function cardHtml(r, opt) {
-    const o = opt || {};
-    const sum = String(r.summary || '').split(/\n+/).filter(Boolean).slice(0, 3);
-    const url = safeUrl(r.url), drv = safeUrl(r.drive_url);
-    return '<article class="in-card' + (r.importance === 3 ? ' is-hot' : '') + '" data-id="' + esc(r.id) + '">' +
-      '<div class="in-card-top">' + r.topics.map(k => { const t = topicOf(k); return '<span class="in-topic">' + t.icon + ' ' + esc(k) + '</span>'; }).join('') +
-        (r.importance === 3 ? '<span class="in-hot">要注目</span>' : '') +
-        '<span class="in-meta">' + esc(fmtDay(r.pub_date)) + (r.edition ? ' · ' + esc(r.edition) : '') + (r.section ? ' · ' + esc(r.section) : '') + '</span></div>' +
+  // 反応の数だけ（チームの人数）。押すのは記事の中
+  function rxCounts(r, o) {
+    if (ST.rx.state !== 'ok') return '';
+    o = o || {}; const c = rxCount(r.id);
+    const parts = ['<span title="役に立った">👍 ' + (c.useful || 0) + '</span>', '<span title="気になる">👀 ' + (c.watch || 0) + '</span>'];
+    if (o.talked || c.talked) parts.push('<span class="in-rxc-talk" title="お客様に話した">💼 ' + (o.long ? '話した ' : '') + (c.talked || 0) + '</span>');
+    return '<span class="in-rxc" aria-label="チームの反応">' + parts.join('<i aria-hidden="true">・</i>') + '</span>';
+  }
+  // 記事の 1 行（題名＋1 行のまとめ／右に日付・版面・反応の数）。押すと右に中身が開く
+  function rowHtml(r, o) {
+    o = o || {};
+    const sub = o.sub != null ? o.sub : (sumLines(r)[0] || '');
+    return '<button type="button" class="in-row' + (ST.openId === r.id ? ' is-cur' : '') + '" data-in="open" data-id="' + esc(r.id) + '">' +
+      '<span class="in-row-main"><span class="in-row-t">' + (o.dot && r.topics[0] ? dotOf(r.topics[0]) : '') + (o.hot && r.importance === 3 ? '<span class="in-row-hot">🔥 要注目</span>' : '') + esc(r.title) + '</span>' +
+        (sub ? '<span class="in-row-s">' + esc(sub) + '</span>' : '') + '</span>' +
+      '<span class="in-row-side">' + (o.side != null ? o.side : '<span class="in-row-d">' + esc(shortDay(r.pub_date)) + (pageOf(r) ? ' · ' + esc(pageOf(r)) : '') + '</span>' + rxCounts(r, o.rx)) + '</span>' +
+      '<span class="in-row-go" aria-hidden="true">›</span></button>';
+  }
+  // 要注目の大きなカード（反応のボタンは出さず、数だけ）
+  function cardHtml(r) {
+    const sum = sumLines(r).join(' ');
+    return '<article class="in-card' + (r.importance === 3 ? ' is-hot' : '') + (ST.openId === r.id ? ' is-cur' : '') + '" data-id="' + esc(r.id) + '">' +
+      '<div class="in-card-top">' + r.topics.slice(0, 2).map(k => topicChip(k)).join('') + '<span class="in-meta">' + esc(r.edition || fmtDay(r.pub_date)) + '</span>' +
+        (r.importance === 3 ? '<span class="in-hot">🔥 要注目</span>' : '') + '</div>' +
       '<h3 class="in-title"><button type="button" class="in-title-btn" data-in="open" data-id="' + esc(r.id) + '">' + esc(r.title) + '</button></h3>' +
-      (o.compact ? '' : '<ul class="in-sum">' + sum.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>') +
-      (r.sales_angle && !o.compact ? '<p class="in-sales"><b>💼 営業では</b> ' + esc(r.sales_angle) + '</p>' : '') +
-      '<div class="in-tags">' + chipList(r, 'companies') + chipList(r, 'ports') + chipList(r, 'routes') + '</div>' +
-      '<div class="in-links">' + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">記事を開く ↗</a>' : '') + (drv ? '<a href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF ↗</a>' : '') + '</div>' +
-      rxBar(r) +
+      (sum ? '<p class="in-card-sum">' + esc(sum) + '</p>' : '') +
+      (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + esc(r.sales_angle) + '</span></div>' : '') +
+      '<div class="in-card-foot">' + rxCounts(r, { long: true, talked: true }) + '<button type="button" class="in-more-link" data-in="open" data-id="' + esc(r.id) + '">続きを読む ›</button></div>' +
     '</article>';
   }
   function emptyHtml() {
@@ -242,11 +270,15 @@
       login: ['🔒', 'ログインすると、業界ニュースの分析を見られます。', '記事は社内だけで見られる場所に保存しています。'],
       missing: ['🛠', 'サーバー側の準備がまだです。', '管理者が docs/sql/industry-news.sql を Supabase で実行すると使えます（手順：docs/業界ニュース分析-セットアップ.md）。'],
       empty: ['📭', 'まだ記事がありません。', '毎朝の自動取り込み（/ingest-news）が動くと、ここに記事が並びます。'],
-      error: ['⚠️', '記事を読み込めませんでした。', '［↻ 更新］でもう一度お試しください。' + (ST.err ? '（' + ST.err.slice(0, 120) + '）' : '')],
+      error: ['⚠️', '記事を読み込めませんでした。', '［↻］でもう一度お試しください。' + (ST.err ? '（' + ST.err.slice(0, 120) + '）' : '')],
     }[ST.state] || ['⏳', '読み込み中…', ''];
     return '<div class="in-empty"><div class="in-empty-ic">' + m[0] + '</div><p class="in-empty-h">' + esc(m[1]) + '</p><p class="in-empty-s">' + esc(m[2]) + '</p></div>';
   }
   function dates() { return [...new Set(ST.rows.map(r => r.pub_date))].sort().reverse(); }
+  const dayCount = d => ST.rows.filter(r => r.pub_date === d).length;
+  function dateSelect(ds, cls, short) {
+    return '<select class="in-select ' + (cls || '') + '" data-in="date" aria-label="日付">' + ds.map(d => '<option value="' + d + '"' + (d === ST.date ? ' selected' : '') + '>' + esc(short ? shortDay(d) : fmtDay(d) + '・' + dayCount(d) + ' 本') + '</option>').join('') + '</select>';
+  }
 
   function viewToday() {
     const ds = dates();
@@ -254,10 +286,13 @@
     const i = ds.indexOf(ST.date);
     const rows = ST.rows.filter(r => r.pub_date === ST.date);
     const dig = ST.digests.find(d => d.pub_date === ST.date);
-    const hot = rows.filter(r => r.importance === 3);
+    const byPage = (a, b) => (b.importance || 0) - (a.importance || 0) || pageNum(a) - pageNum(b);
+    const hot = rows.filter(r => r.importance === 3).sort(byPage);
+    // 要注目に出した記事は、テーマの段には出さない（重ならない）
     const byTopic = new Map();
     rows.filter(r => r.importance !== 3).forEach(r => { const k = r.topics[0] || '人事・その他'; if (!byTopic.has(k)) byTopic.set(k, []); byTopic.get(k).push(r); });
-    let order = S.TOPIC_KEYS.filter(k => byTopic.has(k));
+    byTopic.forEach(list => list.sort(byPage));
+    let order = S.TOPIC_KEYS.filter(k => byTopic.has(k)).sort((a, b) => byTopic.get(b).length - byTopic.get(a).length);
     const useInt = ST.todaySort === 'interest' && ST.rx.state === 'ok';
     if (useInt) {
       const ti = topicInterest(90);
@@ -267,19 +302,30 @@
       hot.sort((a, b) => rxScore(b.id) - rxScore(a.id));
     }
     const counts = new Map(); rows.forEach(r => r.topics.forEach(k => counts.set(k, (counts.get(k) || 0) + 1)));
+    const bullets = dig && Array.isArray(dig.bullets) ? dig.bullets.filter(Boolean) : [];
+    const jumpTo = k => byTopic.has(k) ? 'inT' + tcOf(k) : hot.some(r => r.topics.includes(k)) ? 'inHot' : '';
     return '<div class="in-daybar">' +
-        '<button type="button" class="in-btn" data-in="day" data-d="' + esc(ds[i + 1] || '') + '"' + (ds[i + 1] ? '' : ' disabled') + ' aria-label="前の日">‹ 前の日</button>' +
-        '<select class="in-select" data-in="date" aria-label="日付">' + ds.map(d => '<option value="' + d + '"' + (d === ST.date ? ' selected' : '') + '>' + esc(fmtDay(d)) + '・' + ST.rows.filter(r => r.pub_date === d).length + '本</option>').join('') + '</select>' +
-        '<button type="button" class="in-btn" data-in="day" data-d="' + esc(ds[i - 1] || '') + '"' + (i > 0 ? '' : ' disabled') + ' aria-label="次の日">次の日 ›</button>' +
-        (ST.rx.state === 'ok' ? '<label class="in-check in-todaysort">並び順 <select class="in-select" data-in="todaysort" aria-label="テーマの並び順"><option value="topic"' + (useInt ? '' : ' selected') + '>テーマの順</option><option value="interest"' + (useInt ? ' selected' : '') + '>チームの関心が高い順</option></select></label>' : '') +
+        '<button type="button" class="in-btn in-btn-ic" data-in="day" data-d="' + esc(ds[i + 1] || '') + '"' + (ds[i + 1] ? '' : ' disabled') + ' aria-label="前の日" title="前の日">‹</button>' +
+        dateSelect(ds) +
+        '<button type="button" class="in-btn in-btn-ic" data-in="day" data-d="' + esc(ds[i - 1] || '') + '"' + (i > 0 ? '' : ' disabled') + ' aria-label="次の日" title="次の日">›</button>' +
+        (ST.rx.state === 'ok' ? '<label class="in-todaysort">並び順 <select class="in-select" data-in="todaysort" aria-label="テーマの並び順"><option value="topic"' + (useInt ? '' : ' selected') + '>記事の多いテーマから</option><option value="interest"' + (useInt ? ' selected' : '') + '>チームの関心が高い順</option></select></label>' : '') +
       '</div>' +
-      '<section class="in-digest"><div class="in-digest-h">' + esc(fmtDay(ST.date)) + 'の 3 行まとめ <span>記事 ' + rows.length + ' 本</span></div>' +
-        (dig ? '<p class="in-digest-head">' + esc(dig.headline) + '</p><ul class="in-digest-list">' + (Array.isArray(dig.bullets) ? dig.bullets : []).map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>'
-             : '<p class="in-digest-none">この日のまとめはまだありません（記事ごとの 3 行まとめは下にあります）。</p>') +
-        '<div class="in-mix">' + [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => '<span class="in-topic">' + topicOf(k).icon + ' ' + esc(k) + ' ' + n + '</span>').join('') + '</div>' +
+      // ① 今日のひと言
+      '<section class="in-digest" aria-label="この日のまとめ"><div class="in-digest-h">' + esc(fmtDay(ST.date)) + 'のまとめ ・ 記事 ' + rows.length + ' 本</div>' +
+        (dig ? '<p class="in-digest-head" title="' + esc(dig.headline) + '">' + esc(dig.headline) + '</p>' +
+            (bullets.length ? '<ol class="in-digest-list' + (ST.ptAll ? ' is-all' : '') + '">' + bullets.map((b, j) => '<li' + (j >= 2 ? ' class="in-pt-x"' : '') + '><b class="in-pt-n">' + (j + 1) + '</b><span>' + esc(b) + '</span></li>').join('') + '</ol>' +
+              (bullets.length > 2 && !ST.ptAll ? '<button type="button" class="in-link in-pt-more" data-in="ptmore">ほか ' + (bullets.length - 2) + ' つ ▾</button>' : '') : '')
+             : '<p class="in-digest-none">この日のまとめはまだありません（記事ごとのまとめは下にあります）。</p>') +
+        (counts.size ? '<div class="in-mix">' + [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => { const t = jumpTo(k);
+          return '<button type="button" class="in-topic in-mix-chip" data-in="jump" data-v="' + t + '"' + (t ? ' title="「' + esc(k) + '」の記事へ"' : ' disabled') + '>' + dotOf(k) + esc(k) + ' <b>' + n + '</b></button>'; }).join('') + '</div>' : '') +
       '</section>' +
-      (hot.length ? '<h2 class="in-h2">🔥 要注目（お客様の輸送にすぐ影響しそうなもの）</h2><div class="in-grid">' + hot.map(r => cardHtml(r)).join('') + '</div>' : '') +
-      order.map(k => '<h2 class="in-h2">' + topicOf(k).icon + ' ' + esc(k) + ' <span>' + byTopic.get(k).length + '</span></h2><div class="in-grid">' + byTopic.get(k).map(r => cardHtml(r)).join('') + '</div>').join('');
+      // ② 要注目
+      (hot.length ? '<h2 class="in-h2 in-h2-hot" id="inHot">🔥 要注目<small>お客様の輸送にすぐ影響しそうなもの ・ ' + hot.length + ' 本</small></h2>' +
+        '<div class="in-hotgrid' + (hot.length === 1 ? ' is-one' : '') + '">' + hot.map(r => cardHtml(r)).join('') + '</div>' : '') +
+      // ③ テーマごとの記事
+      (order.length ? '<h2 class="in-h2">テーマごとの記事<small>題名を押すと、右に中身が開きます</small></h2>' +
+        order.map(k => '<section class="in-tbox" id="inT' + tcOf(k) + '"><h3 class="in-tbox-h">' + dotOf(k) + esc(k) + '<small>' + byTopic.get(k).length + ' 本</small></h3>' +
+          '<div class="in-rows">' + byTopic.get(k).map(r => rowHtml(r)).join('') + '</div></section>').join('') : '');
   }
 
   function viewSearch() {
@@ -290,10 +336,10 @@
         '<label class="in-check"><input type="checkbox" data-in="imp"' + (ST.imp ? ' checked' : '') + '> 要注目だけ</label>' +
       '</div>' +
       '<div class="in-chips"><button type="button" class="in-chip' + (ST.topic ? '' : ' is-on') + '" data-in="topic" data-v="">すべて</button>' +
-        S.TOPICS.map(t => '<button type="button" class="in-chip' + (ST.topic === t.k ? ' is-on' : '') + '" data-in="topic" data-v="' + esc(t.k) + '" title="' + esc(t.hint) + '">' + t.icon + ' ' + esc(t.k) + '</button>').join('') + '</div>' +
+        S.TOPICS.map(t => '<button type="button" class="in-chip' + (ST.topic === t.k ? ' is-on' : '') + '" data-in="topic" data-v="' + esc(t.k) + '" title="' + esc(t.hint) + '">' + dotOf(t.k) + esc(t.k) + '</button>').join('') + '</div>' +
       (ST.facet ? '<div class="in-facet">絞り込み中：' + esc((DIMS.find(d => d.k === ST.facet.f) || {}).l || '') + '「' + esc(ST.facet.v) + '」 <button type="button" class="in-btn in-btn-s" data-in="facet-x">✕ 外す</button></div>' : '') +
-      '<p class="in-count">' + list.length + ' 本が見つかりました</p>' +
-      (list.length ? '<div class="in-grid">' + list.slice(0, ST.shown).map(r => cardHtml(r)).join('') + '</div>' + (list.length > ST.shown ? '<button type="button" class="in-btn in-more" data-in="more">さらに表示（残り ' + (list.length - ST.shown) + ' 本）</button>' : '')
+      '<p class="in-count">' + list.length + ' 本が見つかりました<small>題名を押すと、右に中身が開きます</small></p>' +
+      (list.length ? '<div class="in-rows in-rows-box">' + list.slice(0, ST.shown).map(r => rowHtml(r, { dot: true, hot: true })).join('') + '</div>' + (list.length > ST.shown ? '<button type="button" class="in-btn in-more" data-in="more">さらに表示（残り ' + (list.length - ST.shown) + ' 本）</button>' : '')
                    : '<div class="in-empty"><p class="in-empty-h">条件に合う記事がありません。</p><button type="button" class="in-btn" data-in="clear">条件をクリア</button></div>');
   }
 
@@ -314,24 +360,34 @@
     const out = [...m.values()].map(e => { const now = e.w[W - 1] + e.w[W - 2], before = e.w[W - 3] + e.w[W - 4]; return { ...e, now, before, diff: now - before }; });
     return { starts, items: out };
   }
-  function spark(e, starts) {
-    const max = Math.max(1, ...e.w), H = 28, BW = 10, GAP = 2;
-    return '<svg class="in-spark" width="' + (e.w.length * (BW + GAP)) + '" height="' + H + '" role="img" aria-label="週ごとの件数：' + e.w.join('、') + '">' +
-      e.w.map((n, i) => { const h = n ? Math.max(3, Math.round(n / max * (H - 2))) : 1; const d = new Date(starts[i]);
+  function spark(e, starts, o) {
+    o = o || {};
+    const max = Math.max(1, ...e.w), H = o.big ? 60 : 28, BW = o.big ? 30 : 10, GAP = o.big ? 8 : 2, Wd = e.w.length * (BW + GAP) - GAP;
+    return '<svg class="in-spark' + (o.big ? ' is-big' : '') + '" ' + (o.big ? 'viewBox="0 0 ' + Wd + ' ' + H + '" preserveAspectRatio="none"' : 'width="' + Wd + '" height="' + H + '"') + ' role="img" aria-label="週ごとの件数：' + e.w.join('、') + '">' +
+      e.w.map((n, i) => { const h = n ? Math.max(3, Math.round(n / max * (H - 2))) : 2; const d = new Date(starts[i]);
         return '<rect class="' + (n ? 'in-bar' : 'in-bar0') + (i >= e.w.length - 2 ? ' is-now' : '') + '" x="' + (i * (BW + GAP)) + '" y="' + (H - h) + '" width="' + BW + '" height="' + h + '" rx="2"><title>' + (d.getMonth() + 1) + '/' + d.getDate() + 'の週：' + n + '本</title></rect>'; }).join('') + '</svg>';
   }
   function viewTrend() {
     const { starts, items } = trendData(ST.dim);
     const list = items.filter(e => e.total >= (ST.dim === 'topics' ? 1 : 2));
     list.sort(ST.sort === 'up' ? ((a, b) => b.diff - a.diff || b.now - a.now || b.total - a.total) : ((a, b) => b.total - a.total || b.diff - a.diff));
-    const rising = items.filter(e => e.diff >= 2 && e.now >= 3).sort((a, b) => b.diff - a.diff).slice(0, 3);
+    let rising = items.filter(e => e.diff >= 2 && e.now >= 3).sort((a, b) => b.diff - a.diff || b.now - a.now).slice(0, 3);
+    if (!rising.length) rising = items.filter(e => e.diff > 0).sort((a, b) => b.diff - a.diff || b.now - a.now).slice(0, 3);
     const f0 = new Date(starts[0]), dimL = (DIMS.find(d => d.k === ST.dim) || {}).l;
+    const nm = e => (ST.dim === 'topics' ? dotOf(e.name) : '') + esc(e.name);
     return '<div class="in-chips">' + DIMS.map(d => '<button type="button" class="in-chip' + (ST.dim === d.k ? ' is-on' : '') + '" data-in="dim" data-v="' + d.k + '">' + d.l + '</button>').join('') +
         '<select class="in-select in-sort" data-in="sort" aria-label="並び順"><option value="up"' + (ST.sort === 'up' ? ' selected' : '') + '>増えている順</option><option value="total"' + (ST.sort === 'total' ? ' selected' : '') + '>記事の多い順</option></select></div>' +
-      '<p class="in-note">' + (f0.getMonth() + 1) + '/' + f0.getDate() + 'の週から 8 週間の、' + esc(dimL) + 'ごとの記事の本数です。「増減」は直近 2 週と、その前の 2 週の差。棒にマウスを乗せると週ごとの本数が出ます。</p>' +
-      (rising.length ? '<div class="in-rising"><b>📈 話題が増えています：</b>' + rising.map(e => '<button type="button" class="in-tag" data-in="facet" data-f="' + ST.dim + '" data-v="' + esc(e.name) + '">' + esc(e.name) + ' +' + e.diff + '</button>').join('') + '</div>' : '') +
-      (list.length ? '<table class="in-trend"><thead><tr><th scope="col">' + esc(dimL) + '</th><th scope="col">週ごとの本数（8 週）</th><th scope="col" class="num">8 週の合計</th><th scope="col" class="num">増減</th></tr></thead><tbody>' +
-        list.slice(0, 30).map(e => '<tr><td><button type="button" class="in-link" data-in="facet" data-f="' + ST.dim + '" data-v="' + esc(e.name) + '">' + (ST.dim === 'topics' ? topicOf(e.name).icon + ' ' : '') + esc(e.name) + '</button></td><td>' + spark(e, starts) + '</td><td class="num">' + e.total + '</td><td class="num ' + (e.diff > 0 ? 'is-up' : e.diff < 0 ? 'is-down' : '') + '">' + (e.before === 0 && e.now > 0 ? '🆕 ' : '') + (e.diff > 0 ? '▲ +' + e.diff : e.diff < 0 ? '▼ ' + e.diff : '±0') + '</td></tr>').join('') + '</tbody></table>'
+      // ① 増えている話題（上位 3 つを大きく）
+      '<h2 class="in-h2">📈 増えている話題<small>直近 2 週と、その前の 2 週の差</small></h2>' +
+      (rising.length ? '<div class="in-rising">' + rising.map(e => '<button type="button" class="in-rcard" data-in="facet" data-f="' + ST.dim + '" data-v="' + esc(e.name) + '" title="「' + esc(e.name) + '」の記事を探す">' +
+          '<span class="in-rcard-k">増えている' + esc(dimL) + '</span><b class="in-rcard-n">' + nm(e) + '</b>' +
+          '<span class="in-rcard-up"><b>+' + e.diff + '</b> 本（直近 2 週）</span>' + spark(e, starts, { big: true }) + '</button>').join('') + '</div>'
+        : '<p class="in-note">この 8 週間で、増えている' + esc(dimL) + 'はありません。</p>') +
+      // ② 表
+      '<h2 class="in-h2">' + esc(dimL) + 'ごと（8 週）<small>' + (f0.getMonth() + 1) + '/' + f0.getDate() + 'の週から・濃い棒＝直近 2 週・行を押すとその記事を探す</small></h2>' +
+      (list.length ? '<table class="in-trend"><thead><tr><th scope="col">' + esc(dimL) + '</th><th scope="col">週ごとの本数</th><th scope="col" class="num">8 週の合計</th><th scope="col" class="num">増減</th></tr></thead><tbody>' +
+        list.slice(0, 30).map(e => '<tr class="in-trow" data-in="facet" data-f="' + ST.dim + '" data-v="' + esc(e.name) + '"><td><button type="button" class="in-link" data-in="facet" data-f="' + ST.dim + '" data-v="' + esc(e.name) + '">' + nm(e) + '</button></td><td>' + spark(e, starts) + '</td><td class="num">' + e.total + ' 本</td><td class="num ' + (e.diff > 0 ? 'is-up' : e.diff < 0 ? 'is-down' : '') + '">' + (e.before === 0 && e.now > 0 ? '🆕 ' : '') + (e.diff > 0 ? '▲ +' + e.diff : e.diff < 0 ? '▼ ' + e.diff : '±0') + '</td></tr>').join('') + '</tbody></table>' +
+        '<p class="in-note">「増減」は直近 2 週と、その前の 2 週の本数の差。棒にマウスを乗せると週ごとの本数が出ます。</p>'
         : '<div class="in-empty"><p class="in-empty-h">この 8 週間には、比べられるだけの記事がありません。</p></div>');
   }
 
@@ -339,7 +395,7 @@
   function viewRates() {
     const RCm = window.IndustryRateChart;
     if (!RCm) return '<div class="in-empty"><p class="in-empty-h">運賃チャートを読み込めませんでした。</p></div>';
-    return RCm.html({ rows: ST.rows, noMetrics: !!ST.noMetrics, miniList, rerender: render });
+    return RCm.html({ rows: ST.rows, noMetrics: !!ST.noMetrics, miniList, rowList: arts => '<div class="in-rows">' + arts.map(r => rowHtml(r, { side: '<span class="in-row-d">' + esc(fmtDay(r.pub_date)) + '</span>' })).join('') + '</div>', rerender: render });
   }
 
   // ---------- チームの関心（フィードバックの集計・人数だけ） ----------
@@ -376,39 +432,54 @@
     const talked = ST.rx.talked.map(t => ({ ...t, r: byId.get(t.a) })).filter(t => t.r && dayNum(t.r.pub_date) >= since).slice(0, 30);
     return { tot, topics, companies: dimRank('companies'), ports: dimRank('ports'), routes: dimRank('routes'), noted, talked, arts: arts.length };
   }
+  // 期間の反応の合計（記事の掲載日で数える）
+  function rxTotal(from, to) {
+    const t = { useful: 0, watch: 0, talked: 0, skip: 0, reacted: 0, arts: 0 };
+    ST.rows.forEach(r => { const d = dayNum(r.pub_date); if (d < from || d >= to) return; t.arts++; const c = rxCount(r.id); let any = 0; RX.forEach(x => { t[x.k] += c[x.k] || 0; any += c[x.k] || 0; }); if (any) t.reacted++; });
+    t.pos = t.useful + t.watch + t.talked;
+    return t;
+  }
+  const IPR = [['7', '1 週間'], ['30', '1 か月'], ['90', '3 か月'], ['180', '6 か月']];
   function viewInterest() {
     if (ST.rx.state !== 'ok') {
       const m = ST.rx.state === 'missing' ? ['🛠', 'フィードバックの準備がまだです。', '管理者が docs/sql/news-reactions.sql を Supabase で実行すると、記事にボタンが付き、ここにチームの関心が出ます。']
-        : ST.rx.state === 'login' ? ['🔒', 'ログインすると使えます。', ''] : ['⚠️', 'フィードバックを読み込めませんでした。', '［↻ 更新］でもう一度お試しください。'];
+        : ST.rx.state === 'login' ? ['🔒', 'ログインすると使えます。', ''] : ['⚠️', 'フィードバックを読み込めませんでした。', '［↻］でもう一度お試しください。'];
       return '<div class="in-empty"><div class="in-empty-ic">' + m[0] + '</div><p class="in-empty-h">' + esc(m[1]) + '</p><p class="in-empty-s">' + esc(m[2]) + '</p></div>';
     }
-    const days = +ST.ipr, D = interestData(days);
-    const head = '<div class="in-filters"><select class="in-select" data-in="ipr" aria-label="期間">' + [['7', '直近 7 日'], ['30', '直近 30 日'], ['90', '直近 90 日'], ['180', '直近 180 日']].map(([v, l]) => '<option value="' + v + '"' + (ST.ipr === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+    const days = +ST.ipr, D = interestData(days), pl = (IPR.find(x => x[0] === ST.ipr) || IPR[1])[1];
+    const end = Date.now() + DAY, since = Date.now() - days * DAY - DAY;
+    const now = rxTotal(since, end), prev = rxTotal(since - days * DAY, since);
+    const head = '<div class="in-chips in-ipr" role="group" aria-label="期間">' + IPR.map(([v, l]) => '<button type="button" class="in-chip' + (ST.ipr === v ? ' is-on' : '') + '" data-in="ipr" data-v="' + v + '" aria-pressed="' + (ST.ipr === v) + '">' + l + '</button>').join('') +
       '<span class="in-note in-note-inline">記事の掲載日で数えます。だれが押したかは出さず、人数だけを数えます。</span></div>';
+    const diff = (a, b, unit) => { const d = a - b; return d > 0 ? '▲ +' + d + unit + '（前の ' + pl + 'から）' : d < 0 ? '▼ ' + d + unit + '（前の ' + pl + 'から）' : '前の ' + pl + 'と同じ'; };
+    const top = D.topics[0];
     const tiles = '<div class="in-tiles">' +
-      '<div class="in-tile"><span class="in-tile-n">' + D.tot.reacted + '<small> / ' + D.arts + ' 本</small></span><span class="in-tile-l">反応があった記事</span></div>' +
-      RX.map(x => '<div class="in-tile"><span class="in-tile-n">' + (D.tot[x.k] || 0) + '</span><span class="in-tile-l">' + x.icon + ' ' + esc(x.l) + '</span></div>').join('') + '</div>';
-    if (!D.tot.reacted) return head + tiles + '<div class="in-empty"><div class="in-empty-ic">🙌</div><p class="in-empty-h">この期間には、まだフィードバックがありません。</p><p class="in-empty-s">記事の下の 👍 役に立った・👀 気になる・💼 お客様に話した・👎 関係ない を押すと、チームの関心がここに貯まっていきます。</p></div>';
+      '<div class="in-tile"><span class="in-tile-l">チームの反応</span><span class="in-tile-n">' + now.pos + '<small> 件</small></span><span class="in-tile-s">反応があった記事 ' + D.tot.reacted + ' / ' + D.arts + ' 本 ・ 前の ' + pl + ' ' + prev.pos + ' 件' + (now.skip ? ' ・ 👎 ' + now.skip : '') + '</span></div>' +
+      '<div class="in-tile is-talk"><span class="in-tile-l">お客様に話した</span><span class="in-tile-n">' + now.talked + '<small> 件</small></span><span class="in-tile-s ' + (now.talked > prev.talked ? 'is-up' : '') + '">' + diff(now.talked, prev.talked, '') + '</span></div>' +
+      '<div class="in-tile"><span class="in-tile-l">いちばん関心の高いテーマ</span>' + (top ? '<span class="in-tile-t">' + dotOf(top.k) + esc(top.k) + '</span><span class="in-tile-s">反応 ' + (top.useful + top.watch + top.talked) + ' 件</span>' : '<span class="in-tile-t">—</span>') + '</div>' +
+    '</div>';
+    if (!D.tot.reacted) return head + tiles + '<div class="in-empty"><div class="in-empty-ic">🙌</div><p class="in-empty-h">この期間には、まだフィードバックがありません。</p><p class="in-empty-s">記事を開いて、下の 👍 役に立った・👀 気になる・💼 お客様に話した・👎 関係ない を押すと、チームの関心がここに貯まっていきます。</p></div>';
+    const topArts = ST.rows.filter(r => dayNum(r.pub_date) >= since && rxScore(r.id) > 0).sort((a, b) => rxScore(b.id) - rxScore(a.id)).slice(0, 5);
     const maxPos = Math.max(1, ...D.topics.map(e => e.useful + e.watch + e.talked));
-    const legend = '<div class="in-legend" aria-hidden="true">' + RX.filter(x => x.pos).map(x => '<span><i class="in-sw in-sw-' + x.k + '"></i>' + x.icon + ' ' + esc(x.l) + '</span>').join('') + '<span class="in-legend-s">（右の数字：👎 関係ない の人数）</span></div>';
+    const legend = '<div class="in-legend" aria-hidden="true">' + RX.filter(x => x.pos).map(x => '<span><i class="in-sw in-sw-' + x.k + '"></i>' + esc(x.l) + '</span>').join('') + '</div>';
     const bars = D.topics.map(e => {
       const pos = e.useful + e.watch + e.talked;
       const seg = RX.filter(x => x.pos && e[x.k]).map(x => '<span class="in-seg in-sw-' + x.k + '" style="width:' + (e[x.k] / maxPos * 100).toFixed(2) + '%" title="' + esc(e.k) + '・' + x.icon + ' ' + esc(x.l) + '：' + e[x.k] + '人"></span>').join('');
-      return '<tr><th scope="row"><button type="button" class="in-link" data-in="facet" data-f="topics" data-v="' + esc(e.k) + '">' + topicOf(e.k).icon + ' ' + esc(e.k) + '</button></th>' +
-        '<td class="in-ibar-cell"><div class="in-ibar" role="img" aria-label="👍' + e.useful + '・👀' + e.watch + '・💼' + e.talked + '">' + seg + '</div></td>' +
-        '<td class="num">' + pos + '</td><td class="num in-skipn">' + (e.skip ? '👎 ' + e.skip : '') + '</td>' +
-        '<td class="num in-sub-s" title="記事 1 本あたりの関心（👍＋👀＋💼×2）">' + e.arts + ' 本・' + e.per.toFixed(1) + '</td></tr>';
+      return '<button type="button" class="in-ibrow" data-in="facet" data-f="topics" data-v="' + esc(e.k) + '" title="記事 ' + e.arts + ' 本・1 本あたりの関心 ' + e.per.toFixed(1) + '（👍＋👀＋💼×2）・押すとこのテーマの記事を探す">' +
+        '<span class="in-ibrow-k">' + dotOf(e.k) + esc(e.k) + '</span>' +
+        '<span class="in-ibar" role="img" aria-label="👍' + e.useful + '・👀' + e.watch + '・💼' + e.talked + '">' + seg + '</span>' +
+        '<b class="in-ibrow-n">' + pos + '</b><span class="in-skipn">' + (e.skip ? '👎 ' + e.skip : '') + '</span></button>';
     }).join('');
     const rank = (title, f, list) => list.length ? '<div class="in-rank"><h3 class="in-sub">' + title + '</h3><ol>' + list.map(e => '<li><button type="button" class="in-link" data-in="facet" data-f="' + f + '" data-v="' + esc(e.name) + '">' + esc(e.name) + '</button><span>関心 ' + e.score + '</span></li>').join('') + '</ol></div>' : '';
     return head + tiles +
-      '<h2 class="in-h2">🏷 テーマごとの関心</h2>' + legend +
-      '<table class="in-trend in-itable"><thead><tr><th scope="col">テーマ</th><th scope="col">関心ありの人数（👍・👀・💼）</th><th scope="col" class="num">合計</th><th scope="col" class="num">👎</th><th scope="col" class="num">記事・1 本あたり</th></tr></thead><tbody>' + bars + '</tbody></table>' +
-      '<p class="in-note">「1 本あたり」は、そのテーマの記事 1 本につき集まった関心（👍＋👀＋💼×2）です。記事が多いだけのテーマと、本当に関心が高いテーマを見分けられます。</p>' +
-      '<div class="in-ranks">' + rank('🏢 関心の高い会社', 'companies', D.companies) + rank('⚓ 関心の高い港', 'ports', D.ports) + rank('🛳 関心の高い航路', 'routes', D.routes) + '</div>' +
-      (D.noted.length ? '<h2 class="in-h2">⭐ この 1 週間にチームが注目した記事 <span>' + D.noted.length + '</span></h2><div class="in-grid">' + D.noted.map(r => cardHtml(r, { compact: true })).join('') + '</div>' : '') +
-      '<h2 class="in-h2">💼 お客様に話した記録 <span>' + D.talked.length + '</span></h2>' +
-      (D.talked.length ? '<ul class="in-talked">' + D.talked.map(t => '<li><span class="in-talked-d">' + esc(fmtDay(String(t.at || '').slice(0, 10))) + '</span><span class="in-talked-n">' + esc(t.note) + '</span><button type="button" class="in-link" data-in="open" data-id="' + esc(t.a) + '">' + esc(t.r.title) + '</button></li>').join('') + '</ul>'
-        : '<p class="in-note">まだありません。記事の 💼 お客様に話した を押すと、どのお客様に・どう話したかのメモを残せます（名前は出さずにチームで共有）。</p>');
+      (topArts.length ? '<section class="in-box"><h2 class="in-box-h">❤️ チームがいちばん反応した記事<small>' + pl + '</small></h2><div class="in-rows">' + topArts.map(r => rowHtml(r, { sub: (r.topics[0] || '') + ' ・ ' + shortDay(r.pub_date), side: rxCounts(r, { talked: true }) })).join('') + '</div></section>' : '') +
+      '<section class="in-box"><div class="in-box-hrow"><h2 class="in-box-h">テーマごとの反応</h2>' + legend + '</div><div class="in-ibars">' + bars + '</div>' +
+        '<p class="in-note">右の数字は 👍＋👀＋💼 の人数。行にマウスを乗せると「記事 1 本あたりの関心」が出ます（記事が多いだけのテーマと、本当に関心が高いテーマを見分けられます）。</p></section>' +
+      '<section class="in-box"><h2 class="in-box-h">💼 お客様に話した記録<small>' + D.talked.length + ' 件</small></h2>' +
+        (D.talked.length ? '<ul class="in-talked">' + D.talked.map(t => '<li><span class="in-talked-d">' + esc(fmtDay(String(t.at || '').slice(0, 10))) + '</span><span class="in-talked-b"><span class="in-talked-n">' + (t.note ? esc(t.note) : '<span class="in-rx-none">メモなし</span>') + '</span><button type="button" class="in-link" data-in="open" data-id="' + esc(t.a) + '">「' + esc(t.r.title) + '」</button></span></li>').join('') + '</ul>' +
+          '<p class="in-note">だれが話したかは出さず、メモだけをチームで共有しています。</p>'
+          : '<p class="in-note">まだありません。記事を開いて 💼 お客様に話した を押すと、どのお客様に・どう話したかのメモを残せます（名前は出さずにチームで共有）。</p>') + '</section>' +
+      '<div class="in-ranks">' + rank('🏢 関心の高い会社', 'companies', D.companies) + rank('⚓ 関心の高い港', 'ports', D.ports) + rank('🛳 関心の高い航路', 'routes', D.routes) + '</div>';
   }
 
   // ---------- つながり（マスター・進行中の案件） ----------
@@ -420,44 +491,77 @@
     return out;
   }
   const ACTIVE = s => !['受注', '失注', '辞退', '保留'].includes(String(s || ''));
-  function linkData() {
-    const since = Date.now() - 30 * DAY;
+  // つながり：直近 N 日の記事と、マスター（お客様・サブコン・港）・進行中の案件。「なぜつながったか」の理由つき
+  function linkData(daysArg) {
+    const days = +(daysArg || ST.lpr || 30);
+    const since = Date.now() - days * DAY;
     const recent = ST.rows.filter(r => dayNum(r.pub_date) >= since);
+    const rows = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : [];
+    const active = rows.filter(r => ACTIVE(r.status));
+    const custOpen = new Set(active.map(r => r.customer ? norm(canon('customer', r.customer)) : '').filter(Boolean));
     const groups = [];
-    const byMaster = (field, tagField, label, icon) => {
-      const ms = masterSet(field); if (!ms.size) return;
-      const hit = new Map();
-      recent.forEach(r => (r[tagField] || []).forEach(v => {
-        const c = canon(field, v); const key = norm(c);
-        const name = ms.get(key) || ms.get(norm(v)); if (!name) return;
+    const byMaster = (key, field, tagField, label, icon, why) => {
+      const ms = masterSet(field); const hit = new Map();
+      if (ms.size) recent.forEach(r => (r[tagField] || []).forEach(v => {
+        const name = ms.get(norm(canon(field, v))) || ms.get(norm(v)); if (!name) return;
         if (!hit.has(name)) hit.set(name, []); if (!hit.get(name).includes(r)) hit.get(name).push(r);
       }));
-      if (hit.size) groups.push({ label, icon, items: [...hit.entries()].sort((a, b) => b[1].length - a[1].length) });
+      const items = [...hit.entries()].map(([name, arts]) => ({ name, arts: arts.sort((a, b) => b.pub_date.localeCompare(a.pub_date)), why: why(name) }))
+        .sort((a, b) => b.arts.length - a.arts.length);
+      groups.push({ key, label, icon, items });
     };
-    byMaster('customer', 'companies', 'お客様', '🏢');
-    byMaster('sv', 'companies', 'サブコン・船会社', '🤝');
-    byMaster('port', 'ports', '港', '⚓');
-    // 進行中の案件の港・お客様
-    const rows = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : [];
+    byMaster('customer', 'customer', 'companies', 'お客様', '🏢', n => custOpen.has(norm(canon('customer', n))) ? '進行中の案件があるお客様' : '記事に社名が出た');
+    byMaster('sv', 'sv', 'companies', 'サブコン', '🤝', () => '記事に社名が出た');
+    byMaster('port', 'port', 'ports', '港', '⚓', () => '記事に港が出た');
+    // 進行中の案件の港・お客様（同じ港／お客様の社名が出た）
     const cases = [];
-    rows.filter(r => ACTIVE(r.status)).slice(0, 300).forEach(r => {
+    active.slice(0, 300).forEach(r => {
       const ports = String((r.pol || '') + ',' + (r.pod || '')).split(/[,、]/).map(s => s.trim()).filter(Boolean);
       const keys = new Set(ports.map(p => norm(canon('port', p))).concat(ports.map(norm)));
       const cust = r.customer ? norm(canon('customer', r.customer)) : '';
-      const hits = recent.filter(a => a.ports.some(p => keys.has(norm(canon('port', p))) || keys.has(norm(p))) || (cust && a.companies.some(c => norm(canon('customer', c)) === cust)));
-      if (hits.length) cases.push({ name: r.name || r.ref || '（案件名なし）', id: r.id, route: ports.join(' → '), customer: r.customer || '', hits });
+      const hits = [];
+      recent.forEach(a => {
+        const p = a.ports.find(x => keys.has(norm(canon('port', x))) || keys.has(norm(x)));
+        if (p) { hits.push({ a, why: '港「' + p + '」が同じ' }); return; }
+        const c = cust && a.companies.find(x => norm(canon('customer', x)) === cust);
+        if (c) hits.push({ a, why: 'お客様「' + c + '」が記事に出た' });
+      });
+      if (hits.length) cases.push({ name: r.name || r.ref || '（案件名なし）', ref: r.ref || '', id: r.id, route: ports.join(' → '), customer: r.customer || '', hits: hits.sort((x, y) => y.a.pub_date.localeCompare(x.a.pub_date)) });
     });
-    return { groups, cases: cases.sort((a, b) => b.hits.length - a.hits.length).slice(0, 30), hasMasters: !!(typeof window.statsGetMasters === 'function' && (window.statsGetMasters() || []).length) };
+    cases.sort((a, b) => b.hits.length - a.hits.length);
+    // 強調の箱：案件に関係しそうな記事（記事ごとに 1 つ・新しい順・5 本まで）
+    const seen = new Set(), picks = [];
+    cases.forEach(c => c.hits.forEach(h => { if (!seen.has(h.a.id)) { seen.add(h.a.id); picks.push({ a: h.a, why: h.why, c }); } }));
+    picks.sort((x, y) => (y.a.importance || 0) - (x.a.importance || 0) || y.a.pub_date.localeCompare(x.a.pub_date));
+    return { groups, cases: cases.slice(0, 30), picks: picks.slice(0, 5), days, hasMasters: !!(typeof window.statsGetMasters === 'function' && (window.statsGetMasters() || []).length) };
   }
   function miniList(arts) {
     return '<ul class="in-mini">' + arts.slice(0, 4).map(r => '<li><button type="button" class="in-link" data-in="open" data-id="' + esc(r.id) + '">' + esc(r.title) + '</button><span>' + esc(fmtDay(r.pub_date)) + '</span></li>').join('') + (arts.length > 4 ? '<li class="in-mini-more">ほか ' + (arts.length - 4) + ' 本</li>' : '') + '</ul>';
   }
   function viewLink() {
     const L = linkData();
-    return '<p class="in-note">直近 30 日の記事のうち、マスターに登録したお客様・サブコン・港と、進行中の案件（受注・失注・辞退・保留を除く）の港・お客様に関係するものです。名前は別名・表記ゆれをマスターの名前にそろえて照合します。</p>' +
-      (L.cases.length ? '<h2 class="in-h2">📋 進行中の案件に関係する記事 <span>' + L.cases.length + ' 件の案件</span></h2><div class="in-linkgrid">' + L.cases.map(c => '<div class="in-linkcard"><div class="in-linkcard-h"><b>' + esc(c.name) + '</b>' + (c.customer ? '<span>' + esc(c.customer) + '</span>' : '') + '</div>' + (c.route ? '<div class="in-linkcard-s">' + esc(c.route) + '</div>' : '') + miniList(c.hits) + '</div>').join('') + '</div>' : '') +
-      L.groups.map(g => '<h2 class="in-h2">' + g.icon + ' ' + esc(g.label) + ' <span>' + g.items.length + '</span></h2><div class="in-linkgrid">' + g.items.slice(0, 24).map(([name, arts]) => '<div class="in-linkcard"><div class="in-linkcard-h"><b>' + esc(name) + '</b><span>' + arts.length + ' 本</span></div>' + miniList(arts) + '</div>').join('') + '</div>').join('') +
-      (!L.cases.length && !L.groups.length ? '<div class="in-empty"><p class="in-empty-h">直近 30 日の記事に、マスター・進行中の案件とつながるものはありませんでした。</p><p class="in-empty-s">' + (L.hasMasters ? 'お客様・サブコン・港をマスターに登録すると、つながりが見つかりやすくなります（港は日本語の別名「釜山」なども登録すると確実です）。' : 'マスターがまだ読み込まれていません。「マスター管理」を一度開くか、ログインしてください。') + '</p></div>' : '');
+    const tabs = L.groups.map(g => ({ k: g.key, l: g.label, n: g.items.length, icon: g.icon })).concat([{ k: 'case', l: '進行中の案件', n: L.cases.length, icon: '📋' }]);
+    if (!ST.ltab || !tabs.some(t => t.k === ST.ltab && t.n)) ST.ltab = (tabs.find(t => t.n) || tabs[0]).k;
+    const cur = tabs.find(t => t.k === ST.ltab);
+    const lrow = (key, icon, name, latest, why, n, arts, sub) => {
+      const open = ST.lopen === key;
+      return '<div class="in-lrow' + (open ? ' is-open' : '') + '"><button type="button" class="in-lrow-h" data-in="lopen" data-v="' + esc(key) + '" aria-expanded="' + open + '">' +
+        '<span class="in-lrow-ic" aria-hidden="true">' + icon + '</span>' +
+        '<span class="in-lrow-m"><b class="in-lrow-n">' + esc(name) + '</b>' + (sub ? '<span class="in-lrow-s">' + esc(sub) + '</span>' : '') +
+          '<span class="in-lrow-s">最新：' + esc(latest.title) + '（' + esc(shortDay(latest.pub_date)) + '）</span>' + (why ? '<span class="in-why">' + esc(why) + '</span>' : '') + '</span>' +
+        '<span class="in-lrow-c"><b>' + n + '</b> 本</span><span class="in-row-go" aria-hidden="true">' + (open ? '▾' : '›') + '</span></button>' +
+        (open ? '<div class="in-rows in-lrow-arts">' + arts.slice(0, 8).map(a => rowHtml(a.a || a, { sub: a.why || null })).join('') + '</div>' : '') + '</div>';
+    };
+    let list = '';
+    if (cur.k === 'case') list = L.cases.map(c => lrow('case:' + c.id, '📋', c.name, c.hits[0].a, c.hits[0].why, c.hits.length, c.hits, [c.customer, c.route].filter(Boolean).join(' ・ '))).join('');
+    else { const g = L.groups.find(x => x.key === cur.k); list = g.items.slice(0, 40).map(it => lrow(g.key + ':' + it.name, g.icon, it.name, it.arts[0], it.why, it.arts.length, it.arts)).join(''); }
+    return (L.picks.length ? '<section class="in-box in-box-pri"><h2 class="in-box-h">⚡ 進行中の案件に関係しそうな記事<small>' + L.picks.length + ' 本</small></h2><div class="in-rows">' +
+        L.picks.map(p => rowHtml(p.a, { sub: p.why, side: '<span class="in-row-d">' + esc((p.c.ref ? p.c.ref + ' / ' : '') + p.c.name) + '</span>' })).join('') + '</div></section>' : '') +
+      '<div class="in-chips in-ltabs">' + tabs.map(t => '<button type="button" class="in-chip' + (t.k === ST.ltab ? ' is-on' : '') + '" data-in="ltab" data-v="' + t.k + '"' + (t.n ? '' : ' disabled') + '>' + esc(t.l) + ' <b>' + t.n + '</b></button>').join('') +
+        '<select class="in-select in-sort" data-in="lpr" aria-label="期間">' + [['30', '直近 30 日'], ['90', '直近 90 日'], ['180', '直近 180 日']].map(([v, l]) => '<option value="' + v + '"' + (String(L.days) === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
+      (cur.n ? '<section class="in-box"><h2 class="in-box-h">' + esc(cur.l) + 'ごと<small>記事が多い順 ・ 押すと関係する記事の一覧</small></h2>' + list + '</section>'
+        : '<div class="in-empty"><p class="in-empty-h">直近 ' + L.days + ' 日の記事に、マスター・進行中の案件とつながるものはありませんでした。</p><p class="in-empty-s">' + (L.hasMasters ? 'お客様・サブコン・港をマスターに登録すると、つながりが見つかりやすくなります（港は日本語の別名「釜山」なども登録すると確実です）。' : 'マスターがまだ読み込まれていません。「マスター管理」を一度開くか、ログインしてください。') + '</p></div>') +
+      '<p class="in-note">名前は別名・表記ゆれをマスターの名前にそろえて照合します。進行中の案件＝受注・失注・辞退・保留を除いた案件です。</p>';
   }
 
   // ---------- 質問する ----------
@@ -497,22 +601,33 @@
   }
   function viewAsk() {
     const T = ST.team, n = T.state === 'ok' ? T.rows.length : 0;
-    const tabs = '<div class="in-asktabs" role="tablist"><button type="button" role="tab" class="in-chip' + (ST.ask.tab === 'chat' ? ' is-on' : '') + '" aria-selected="' + (ST.ask.tab === 'chat') + '" data-in="asktab" data-v="chat">💬 質問する</button>' +
+    const tabs = '<div class="in-asktabs in-chips" role="tablist"><button type="button" role="tab" class="in-chip' + (ST.ask.tab === 'chat' ? ' is-on' : '') + '" aria-selected="' + (ST.ask.tab === 'chat') + '" data-in="asktab" data-v="chat">💬 質問する</button>' +
       '<button type="button" role="tab" class="in-chip' + (ST.ask.tab === 'team' ? ' is-on' : '') + '" aria-selected="' + (ST.ask.tab === 'team') + '" data-in="asktab" data-v="team">📚 チームの質問' + (n ? ' ' + n : '') + '</button></div>';
     return tabs + (ST.ask.tab === 'team' ? viewTeam() : viewChat());
+  }
+  const costText = usd => usd == null ? '' : (ST.usdJpy ? '約 ¥' + fmtN(Math.max(1, +usd * ST.usdJpy)) : '約 ' + fmtUsd(usd));
+  // 右の欄：チームの最近の質問 3 つ・今月の件数と費用
+  function teamSide() {
+    const T = ST.team;
+    const mo = T.usage && T.usage.month;
+    const body = T.state !== 'ok' ? '<p class="in-note">' + (T.state === 'missing' ? 'チームの質問を残す準備がまだです。' : T.state === 'login' ? 'ログインすると見られます。' : '読み込んでいます…') + '</p>'
+      : T.rows.length ? '<ul class="in-tside-l">' + T.rows.slice(0, 3).map(r => '<li><button type="button" data-in="tq" data-id="' + esc(r.id) + '"><b>' + esc(r.question) + '</b><span>' + esc(nameOf(r.asked_by)) + ' · ' + esc(fmtAt(r.created_at).split(' ')[0]) + (isOld(r) ? ' · <i class="in-tq-old">古い答え</i>' : '') + '</span></button></li>').join('') + '</ul>'
+      : '<p class="in-note">まだありません。聞いた質問と答えがここに残り、チームのみんなが見られます。</p>';
+    return '<aside class="in-tside" aria-label="チームの質問"><div class="in-tside-h"><b>📚 チームの質問</b>' + (T.rows.length ? '<button type="button" class="in-link" data-in="asktab" data-v="team">すべて ›</button>' : '') + '</div>' + body +
+      (mo ? '<div class="in-tside-sum">今月 ' + fmtN(mo.n) + ' 件' + (mo.usd != null ? ' ・ ' + costText(mo.usd) : '') + '</div>' : '') + '</aside>';
   }
   function viewChat() {
     const st = ST.status;
     const note = !st ? '' : st.ready ? '' : '<div class="in-warn">' + esc(st.message || 'AI への質問はまだ使えない設定です（管理者の設定がまだです）。いまは、関係しそうな記事を探して出します。') + '</div>';
     const h = ST.ask.history;
-    return note + '<div class="in-chat" id="inChat">' +
-        (h.length ? h.map(m => m.role === 'user' ? '<div class="in-msg is-me">' + esc(m.text) + '</div>' : '<div class="in-msg">' + answerHtml(m) + '</div>').join('')
-                  : '<div class="in-chat-intro"><p>集めた業界紙の記事をもとに答えます（記事に書いていないことは「分からない」と答えます）。答えは「📚 チームの質問」に残り、チームのみんなが見られます。</p><div class="in-chips">' + EXAMPLES.map(e => '<button type="button" class="in-chip" data-in="ex" data-v="' + esc(e) + '">' + esc(e) + '</button>').join('') + '</div></div>') +
-        (ST.ask.busy ? '<div class="in-msg is-busy">記事を読んで考えています…</div>' : '') +
+    return note + '<div class="in-askwrap"><section class="in-chatbox"><div class="in-chat" id="inChat">' +
+        (h.length ? h.map(m => m.role === 'user' ? '<div class="in-msg is-me"><div class="in-bubble">' + esc(m.text) + '</div></div>' : '<div class="in-msg"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-msg-b">' + answerHtml(m) + '</div></div>').join('')
+                  : '<div class="in-chat-intro"><p>集めた業界紙の記事をもとに答えます（記事に書いていないことは「分からない」と答えます）。答えは「📚 チームの質問」に残り、チームのみんなが見られます。</p><div class="in-chips">' + EXAMPLES.map(e => '<button type="button" class="in-chip in-chip-q" data-in="ex" data-v="' + esc(e) + '">' + esc(e) + '</button>').join('') + '</div></div>') +
+        (ST.ask.busy ? '<div class="in-msg is-busy"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-bubble">記事を読んで考えています…</div></div>' : '') +
       '</div>' + '<div id="inQHintBox">' + hintHtml() + '</div>' +
-      '<form class="in-askbar" data-in="askform"><textarea class="in-askq" id="inAskQ" rows="2" maxlength="600" placeholder="記事について質問する（Enter で送る・Shift+Enter で改行）" aria-label="質問"></textarea><button type="submit" class="in-btn in-btn-pri"' + (ST.ask.busy ? ' disabled' : '') + '>送る</button>' +
-      (h.length ? '<button type="button" class="in-btn" data-in="askclear">最初から</button>' : '') + '</form>' +
-      '<p class="in-note">送るのは質問の文と、根拠にする記事の id だけです（案件・お客様の情報は送りません）。質問の文はチームの質問に残るので、お客様の名前などは書かないでください。</p>';
+      '<form class="in-askbar" data-in="askform"><textarea class="in-askq" id="inAskQ" rows="1" maxlength="600" placeholder="記事について質問する（Enter で送る・Shift+Enter で改行）" aria-label="質問"></textarea><button type="submit" class="in-btn in-btn-pri"' + (ST.ask.busy ? ' disabled' : '') + '>送る</button></form>' +
+      '<p class="in-asknote">送るのは質問の文と記事の id だけ。お客様の名前などは書かないでください。' + (h.length ? ' <button type="button" class="in-link" data-in="askclear">最初から</button>' : '') + '</p>' +
+      '</section>' + teamSide() + '</div>';
   }
   function viewTeam() {
     const T = ST.team;
@@ -528,9 +643,11 @@
     const items = list.map(r => {
       const open = T.open === r.id, a = T.answers.get(r.id), mine = r.asked_by === myEmail();
       const tok = (+r.input_tokens || 0) + (+r.output_tokens || 0) + (+r.cache_read || 0) + (+r.cache_write || 0);
-      const head = '<button type="button" class="in-tq-head" data-in="tq" data-id="' + esc(r.id) + '" aria-expanded="' + open + '"><span class="in-tq-q">' + (open ? '▾ ' : '▸ ') + esc(r.question) + '</span>' +
-        '<span class="in-tq-meta">' + esc(nameOf(r.asked_by)) + (mine ? '（あなた）' : '') + ' · ' + esc(fmtAt(r.created_at)) + (isOld(r) ? ' · <span class="in-tq-old" title="' + OLD_DAYS + ' 日より前の答えです。そのあとの記事で状況が変わっているかもしれません。">古い答え</span>' : '') +
-        ' · 🔢 ' + fmtN(tok) + (r.cost_usd != null ? ' · 約 ' + fmtUsd(r.cost_usd) : '') + '</span></button>';
+      const nsrc = (r.sources || []).length;
+      const head = '<button type="button" class="in-tq-head" data-in="tq" data-id="' + esc(r.id) + '" aria-expanded="' + open + '">' +
+        '<span class="in-tq-m"><span class="in-tq-q">' + esc(r.question) + '</span><span class="in-tq-s">' + (nsrc ? '根拠の記事 ' + nsrc + ' 本' : '根拠の記事なし') + (isOld(r) ? ' · <span class="in-tq-old" title="' + OLD_DAYS + ' 日より前の答えです。そのあとの記事で状況が変わっているかもしれません。">古い答え（記事が更新されています）</span>' : '') + '</span></span>' +
+        '<span class="in-tq-meta">' + esc(nameOf(r.asked_by)) + (mine ? '（あなた）' : '') + ' · ' + esc(fmtAt(r.created_at)) + (r.cost_usd != null ? '<span class="in-tq-cost">' + esc(costText(r.cost_usd)) + '</span>' : '') + '</span>' +
+        '<span class="in-row-go" aria-hidden="true">' + (open ? '▾' : '›') + '</span></button>';
       if (!open) return '<li class="in-tq">' + head + '</li>';
       const body = !a ? '<div class="in-tq-body">読み込んでいます…</div>' : '<div class="in-tq-body">' + (isOld(r) ? '<div class="in-warn">' + OLD_DAYS + ' 日より前の答えです。最新の記事で聞き直すと状況が変わっているかもしれません。<button type="button" class="in-btn" data-in="reask" data-v="' + esc(r.question) + '">いまの記事で聞き直す</button></div>' : '') +
         answerHtml({ text: a.answer, sources: r.sources || [], followups: a.followups || [] }) +
@@ -539,18 +656,23 @@
         (mine || isAdmin() ? '<button type="button" class="in-btn in-btn-danger" data-in="tqdel" data-id="' + esc(r.id) + '">削除</button>' : '') + '</div></div>';
       return '<li class="in-tq is-open">' + head + body + '</li>';
     }).join('');
-    return sum + '<div class="in-tbar"><input type="search" class="in-q" data-in="tqq" value="' + esc(T.q) + '" placeholder="質問・聞いた人で探す" aria-label="チームの質問を探す"><button type="button" class="in-btn" data-in="treload"' + (T.loading ? ' disabled' : '') + '>↻</button></div>' +
+    return '<div class="in-tbar"><input type="search" class="in-q" data-in="tqq" value="' + esc(T.q) + '" placeholder="質問・聞いた人で探す" aria-label="チームの質問を探す"><button type="button" class="in-btn in-btn-ic" data-in="treload"' + (T.loading ? ' disabled' : '') + ' aria-label="読み直す" title="読み直す">↻</button></div>' +
       (T.rows.length ? (list.length ? '<ul class="in-tqs">' + items + '</ul>' : '<div class="in-empty"><p class="in-empty-h">見つかりませんでした。</p></div>')
-        : '<div class="in-empty"><p class="in-empty-h">まだチームの質問はありません。</p><p class="in-empty-s">「💬 質問する」で聞いた質問と答えがここに残ります。</p></div>');
+        : '<div class="in-empty"><p class="in-empty-h">まだチームの質問はありません。</p><p class="in-empty-s">「💬 質問する」で聞いた質問と答えがここに残ります。</p></div>') + sum;
+  }
+  function srcCards(arts) {
+    return '<div class="in-srccards">' + arts.map(r => '<button type="button" class="in-srccard" data-in="open" data-id="' + esc(r.id) + '"><span aria-hidden="true">📰</span><b>' + esc(r.title) + '</b><span>' + esc(fmtDay(r.pub_date)) + '</span></button>').join('') + '</div>';
   }
   function answerHtml(m) {
     const byId = new Map(ST.rows.map(r => [r.id, r]));
     const srcs = (m.sources || []).map(id => byId.get(id)).filter(Boolean);
     const rel = (m.related || []).filter(r => !srcs.includes(r));
-    return (m.text ? '<div class="in-ans">' + esc(m.text).replace(/\n/g, '<br>') + '</div>' : '') +
-      (srcs.length ? '<div class="in-srcs"><b>根拠にした記事</b>' + miniList(srcs) + '</div>' : '') +
-      (rel.length ? '<div class="in-srcs"><b>' + (m.text ? 'ほかに関係しそうな記事' : '関係しそうな記事') + '</b>' + miniList(rel) + '</div>' : '') +
-      ((m.followups || []).length ? '<div class="in-chips">' + m.followups.map(f => '<button type="button" class="in-chip" data-in="ex" data-v="' + esc(f) + '">' + esc(f) + '</button>').join('') + '</div>' : '') +
+    const bubble = (m.text ? '<div class="in-ans">' + esc(m.text).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>') + '</div>' : '') +
+      (srcs.length ? '<div class="in-srcs"><b class="in-srcs-h">根拠にした記事</b>' + srcCards(srcs) + '</div>' : '') +
+      (rel.length ? (m.text ? '<details class="in-srcs in-rel"><summary>ほかに関係しそうな記事 ' + rel.length + ' 本</summary>' + miniList(rel) + '</details>'
+                            : '<div class="in-srcs"><b class="in-srcs-h">関係しそうな記事</b>' + srcCards(rel.slice(0, 6)) + '</div>') : '');
+    return (bubble ? '<div class="in-bubble">' + bubble + '</div>' : '') +
+      ((m.followups || []).length ? '<div class="in-chips in-fu">' + m.followups.map(f => '<button type="button" class="in-chip in-chip-q" data-in="ex" data-v="' + esc(f) + '">' + esc(f) + '</button>').join('') + '</div>' : '') +
       (m.usage ? usageHtml(m.usage) + (m.saved ? '<div class="in-saved">📚 チームの質問に残しました</div>' : '') : '');
   }
   async function ensureStatus() {
@@ -580,45 +702,78 @@
     const t = $('inAskQ'); if (t) t.focus();
   }
 
-  // ---------- 記事の詳細 ----------
+  // ---------- 記事の中身（右の引き出し・開いたまま別の行を押すと中身が入れ替わる） ----------
+  function drawerHtml(r) {
+    const url = safeUrl(r.url), drv = safeUrl(r.drive_url);
+    const tags = DIMS.filter(d => d.k !== 'topics' && r[d.k].length).map(d => chipList(r, d.k)).join('');
+    return '<div class="in-drawer-top"><div class="in-card-top">' + r.topics.map(k => topicChip(k)).join('') + '<span class="in-meta">' + esc(fmtDay(r.pub_date)) + (r.edition ? ' ' + esc(r.edition) : '') + (r.section ? ' · ' + esc(r.section) : '') + '</span>' + (r.importance === 3 ? '<span class="in-hot">🔥 要注目</span>' : '') + '</div>' +
+        '<button type="button" class="in-x" data-in="close" aria-label="閉じる" title="閉じる（Esc）">✕</button></div>' +
+      '<div class="in-drawer-body">' +
+        '<h2 id="inModalH" class="in-modal-h">' + esc(r.title) + '</h2>' +
+        '<ul class="in-sum">' + sumLines(r).map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
+        (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + esc(r.sales_angle) + '</span></div>' : '') +
+        (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') +
+        (tags ? '<div class="in-tags">' + tags + '</div>' : '') +
+        '<div class="in-links">' + (url ? '<a class="in-btn" href="' + esc(url) + '" target="_blank" rel="noopener">📄 記事を開く</a>' : '') + (drv ? '<a class="in-btn" href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF</a>' : '') + '</div>' +
+        '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
+      '</div>' +
+      '<div class="in-modal-rx">' + rxBar(r) + '</div>';
+  }
+  function markCur() {
+    document.querySelectorAll('#inRoot [data-id].is-cur').forEach(e => e.classList.remove('is-cur'));
+    if (ST.openId) document.querySelectorAll('#inRoot .in-row[data-id="' + CSS.escape(ST.openId) + '"], #inRoot .in-card[data-id="' + CSS.escape(ST.openId) + '"]').forEach(e => e.classList.add('is-cur'));
+  }
   function openArticle(id) {
     const r = ST.rows.find(x => x.id === id); if (!r) return;
-    closeArticle();
-    const ov = document.createElement('div');
-    ov.className = 'in-overlay'; ov.id = 'inModal'; ov.dataset.id = r.id;
-    ov.innerHTML = '<div class="in-modal" role="dialog" aria-modal="true" aria-labelledby="inModalH">' +
-      '<button type="button" class="in-x" data-in="close" aria-label="閉じる">✕</button>' +
-      '<div class="in-card-top">' + r.topics.map(k => '<span class="in-topic">' + topicOf(k).icon + ' ' + esc(k) + '</span>').join('') + '<span class="in-meta">' + esc(fmtDay(r.pub_date)) + (r.edition ? ' · ' + esc(r.edition) : '') + (r.section ? ' · ' + esc(r.section) : '') + '</span></div>' +
-      '<h2 id="inModalH" class="in-modal-h">' + esc(r.title) + '</h2>' +
-      '<h3 class="in-sub">3 行まとめ</h3><ul class="in-sum">' + String(r.summary || '').split(/\n+/).filter(Boolean).map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
-      (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') +
-      (r.sales_angle ? '<p class="in-sales"><b>💼 営業では</b> ' + esc(r.sales_angle) + '</p>' : '') +
-      DIMS.filter(d => d.k !== 'topics' && r[d.k].length).map(d => '<div class="in-kv"><span>' + d.l + '</span><div class="in-tags">' + chipList(r, d.k) + '</div></div>').join('') +
-      '<div class="in-links">' + (safeUrl(r.url) ? '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">記事を開く ↗</a>' : '') + (safeUrl(r.drive_url) ? '<a href="' + esc(r.drive_url) + '" target="_blank" rel="noopener">元の PDF ↗</a>' : '') + '</div>' +
-      '<div class="in-modal-rx">' + rxBar(r) + '</div>' +
-      '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
-    '</div>';
-    document.body.appendChild(ov);
-    ov.addEventListener('submit', e => { if (e.target.matches('[data-in="noteform"]')) { e.preventDefault(); submitNote(e.target); } });
-    ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('[data-in="close"]')) closeArticle(); else onClick(e); });
-    const x = ov.querySelector('.in-x'); if (x) x.focus();
+    let dr = $('inModal'); const first = !dr;
+    if (!dr) {
+      dr = document.createElement('aside');
+      dr.className = 'in-drawer'; dr.id = 'inModal';
+      dr.setAttribute('role', 'dialog'); dr.setAttribute('aria-labelledby', 'inModalH');
+      document.body.appendChild(dr);
+      dr.addEventListener('submit', e => { if (e.target.matches('[data-in="noteform"]')) { e.preventDefault(); submitNote(e.target); } });
+      dr.addEventListener('click', e => { if (e.target.closest('[data-in="close"]')) closeArticle(); else onClick(e); });
+    }
+    if (ST.rx.noteFor && ST.rx.noteFor !== id) ST.rx.noteFor = '';
+    dr.dataset.id = r.id; dr.innerHTML = drawerHtml(r); dr.scrollTop = 0;
+    const body = dr.querySelector('.in-drawer-body'); if (body) body.scrollTop = 0;
+    ST.openId = r.id; markCur();
+    document.body.classList.add('in-drawer-open');
+    if (first) { const x = dr.querySelector('.in-x'); if (x) x.focus({ preventScroll: true }); }
   }
-  function closeArticle() { const m = $('inModal'); if (m) m.remove(); }
+  function closeArticle() {
+    const m = $('inModal'); if (m) m.remove();
+    ST.openId = ''; markCur(); document.body.classList.remove('in-drawer-open');
+  }
 
   // ---------- 画面全体 ----------
+  function tabsHtml(ok) {
+    const res = RESEARCH.find(v => v.k === ST.view);
+    const ds = ok && ST.view === 'today' ? dates() : [];
+    return '<nav class="in-tabs" aria-label="見方">' +
+        DAILY.map(v => '<button type="button" class="in-tab' + (ST.view === v.k ? ' is-on' : '') + '" aria-current="' + (ST.view === v.k ? 'page' : 'false') + '" data-in="view" data-v="' + v.k + '"><span class="in-tab-l">' + v.l + '</span><span class="in-tab-s">' + v.s + '</span></button>').join('') +
+        '<span class="in-tabs-sep" aria-hidden="true"></span>' +
+        '<div class="in-resw"><button type="button" class="in-tab in-tab-res' + (res ? ' is-on' : '') + '" data-in="resmenu" aria-haspopup="true" aria-expanded="' + !!ST.resOpen + '">' + (res ? '調べる<span class="in-tab-l">：' + esc(res.n) + '</span>' : '調べる') + ' ▾</button>' +
+          (ST.resOpen ? '<div class="in-resmenu" role="menu">' + RESEARCH.map(v => '<button type="button" role="menuitem" class="in-resitem' + (ST.view === v.k ? ' is-on' : '') + '" data-in="view" data-v="' + v.k + '">' + v.l + '</button>').join('') + '</div>' : '') + '</div>' +
+        (ds.length ? dateSelect(ds, 'in-tabs-date', true) : '') +
+      '</nav>' +
+      (res ? '<div class="in-chips in-reschips" role="group" aria-label="調べる">' + RESEARCH.map(v => '<button type="button" class="in-chip in-rchip' + (ST.view === v.k ? ' is-on' : '') + '" data-in="view" data-v="' + v.k + '" aria-pressed="' + (ST.view === v.k) + '">' + v.l + '</button>').join('') + '</div>' : '');
+  }
   function render() {
     const root = $('inRoot'); if (!root) return;
     const ok = ST.state === 'ok';
     const latest = dates()[0];
     const focus = document.activeElement && root.contains(document.activeElement) && document.activeElement.matches('[data-in="q"]') ? { s: document.activeElement.selectionStart } : null;
-    root.innerHTML = '<header class="in-head"><div><h1 class="in-h1">📰 業界ニュース分析</h1><p class="in-lead">業界紙の記事を、営業の目線で要約・分類しています。' + (ok ? '最新 ' + esc(fmtDay(latest)) + '・' + ST.rows.length + ' 本（直近 180 日）' : '') + '</p></div>' +
-        '<button type="button" class="in-btn" data-in="reload"' + (ST.loading ? ' disabled' : '') + '>↻ 更新</button></header>' +
-      '<nav class="in-tabs" role="tablist" aria-label="見方">' + VIEWS.map(v => '<button type="button" role="tab" class="in-tab' + (ST.view === v.k ? ' is-on' : '') + '" aria-selected="' + (ST.view === v.k) + '" data-in="view" data-v="' + v.k + '">' + v.l + '</button>').join('') + '</nav>' +
+    root.innerHTML = '<header class="in-head"><div class="in-head-l"><h1 class="in-h1">📰 業界ニュース</h1>' +
+        '<span class="in-lead">業界紙の記事を、営業の目線でまとめています' + (ok ? ' ・ 最新 ' + esc(fmtDay(latest)) + ' ' + dayCount(latest) + ' 本' : '') + '</span>' +
+        '<details class="in-help"><summary aria-label="この画面について" title="この画面について">?</summary><div class="in-help-b">業界紙（日本海事新聞）の記事を毎朝 AI が読み、1 本ずつ「まとめ・要点・営業での使い方・重要度・テーマ」に分けています。直近 180 日・' + ST.rows.length + ' 本。<br>「今日のまとめ」で朝の 2 分、「記事を探す」で言葉・テーマから探し、「調べる」でトレンド・運賃・チームの関心・つながり・AI への質問を見られます。記事の中身は社内だけで見られます。</div></details></div>' +
+        '<button type="button" class="in-btn in-btn-ic" data-in="reload" aria-label="更新（記事を読み直す）" title="更新（記事を読み直す）"' + (ST.loading ? ' disabled' : '') + '>↻</button></header>' +
+      tabsHtml(ok) +
       '<div class="in-body">' + (!ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';
     if (ST.view === 'rates' && window.IndustryRateChart) window.IndustryRateChart.wire(root);
     if (focus) { const q = root.querySelector('[data-in="q"]'); if (q) { q.focus(); try { q.setSelectionRange(focus.s, focus.s); } catch (e) { } } }
   }
-  function setView(v) { ST.view = v; ST.shown = 40; render(); if (v === 'ask') { ensureStatus().then(render); Promise.all([Data.teamLoad(false), ensureUsdJpy()]).then(() => { if (ST.view === 'ask') render(); }); } }
+  function setView(v) { ST.view = v; ST.shown = 40; ST.resOpen = false; render(); if (v === 'ask') { ensureStatus().then(render); Promise.all([Data.teamLoad(false), ensureUsdJpy()]).then(() => { if (ST.view === 'ask') render(); }); } }
   async function openTq(id, toggle) {
     const T = ST.team; ST.ask.tab = 'team'; T.open = (toggle && T.open === id) ? '' : id; render();
     if (T.open) { await Data.teamAnswer(id); if (ST.view === 'ask' && T.open === id) render(); }
@@ -635,9 +790,16 @@
   function onClick(e) {
     const b = e.target.closest('[data-in]'); if (!b) return;
     const k = b.dataset.in, v = b.dataset.v;
+    if (k !== 'resmenu' && ST.resOpen && !b.closest('.in-resmenu')) ST.resOpen = false;
     if (k === 'view') setView(v);
+    else if (k === 'resmenu') { ST.resOpen = !ST.resOpen; render(); const f = document.querySelector('#inRoot .in-resitem'); if (ST.resOpen && f) f.focus(); }
+    else if (k === 'jump') { const t = v && $(v); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    else if (k === 'ptmore') { ST.ptAll = true; render(); }
+    else if (k === 'ltab') { ST.ltab = v; ST.lopen = ''; render(); }
+    else if (k === 'lopen') { ST.lopen = ST.lopen === v ? '' : v; render(); }
+    else if (k === 'ipr') { ST.ipr = v; render(); }
     else if (k === 'reload') { Data.load(true).then(render); render(); }
-    else if (k === 'day') { if (b.dataset.d) { ST.date = b.dataset.d; render(); } }
+    else if (k === 'day') { if (b.dataset.d) { ST.date = b.dataset.d; ST.ptAll = false; render(); } }
     else if (k === 'open') openArticle(b.dataset.id);
     else if (k === 'facet') facet(b.dataset.f, v);
     else if (k === 'facet-x') { ST.facet = null; render(); }
@@ -664,11 +826,12 @@
   }
   function onChange(e) {
     const t = e.target; if (!t.dataset) return;
-    if (t.dataset.in === 'date') { ST.date = t.value; render(); }
+    if (t.dataset.in === 'date') { ST.date = t.value; ST.ptAll = false; render(); }
     else if (t.dataset.in === 'period') { ST.period = t.value; render(); }
     else if (t.dataset.in === 'imp') { ST.imp = t.checked; render(); }
     else if (t.dataset.in === 'sort') { ST.sort = t.value; render(); }
     else if (t.dataset.in === 'ipr') { ST.ipr = t.value; render(); }
+    else if (t.dataset.in === 'lpr') { ST.lpr = t.value; ST.lopen = ''; render(); }
     else if (t.dataset.in === 'todaysort') { ST.todaySort = t.value; try { localStorage.setItem('inTodaySort_v1', t.value); } catch (e) { } render(); }
   }
   // 画面と、開いていれば詳細の窓の両方を描き直す
@@ -694,13 +857,22 @@
   function wire() {
     if (_wired) return; const root = $('inRoot'); if (!root) return; _wired = true;
     root.addEventListener('click', onClick);
+    // ほかの画面へ移ったら、記事の引き出しを閉じる
+    const tab = $('tab-industry');
+    if (tab && window.MutationObserver) new MutationObserver(() => { if (!tab.classList.contains('active') && $('inModal')) closeArticle(); }).observe(tab, { attributes: true, attributeFilter: ['class'] });
     root.addEventListener('input', onInput);
     root.addEventListener('change', onChange);
     root.addEventListener('compositionstart', e => { e.target.__composing = true; });
     root.addEventListener('compositionend', e => { e.target.__composing = false; onInput(e); });
     root.addEventListener('submit', e => { if (e.target.matches('[data-in="noteform"]')) { e.preventDefault(); submitNote(e.target); return; } if (e.target.matches('[data-in="askform"]')) { e.preventDefault(); const t = $('inAskQ'); const q = t ? t.value : ''; ask(q); } });
     root.addEventListener('keydown', e => { if (e.target.id === 'inAskQ' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(e.target.value); } });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('inModal')) { closeArticle(); e.stopPropagation(); } }, true);
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (ST.resOpen) { ST.resOpen = false; render(); const t = document.querySelector('#inRoot .in-tab-res'); if (t) t.focus(); e.stopPropagation(); return; }
+      if ($('inModal')) { closeArticle(); e.stopPropagation(); }
+    }, true);
+    // 「調べる ▾」の外を押すと閉じる
+    document.addEventListener('click', e => { if (ST.resOpen && !e.target.closest('.in-resw')) { ST.resOpen = false; render(); } });
   }
   window.initIndustryNewsTab = function () { wire(); render(); Data.load(false).then(render); };
   window.industryNewsReload = function () { return Data.load(true).then(render); };
