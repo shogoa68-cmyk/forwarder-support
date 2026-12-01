@@ -757,9 +757,56 @@
     document.querySelectorAll('#inRoot [data-id].is-cur').forEach(e => e.classList.remove('is-cur'));
     if (ST.openId) document.querySelectorAll('#inRoot .in-row[data-id="' + CSS.escape(ST.openId) + '"], #inRoot .in-card[data-id="' + CSS.escape(ST.openId) + '"]').forEach(e => e.classList.add('is-cur'));
   }
+  // スマホ（〜600px）は下から出るシート：下へ引くと閉じる・後ろの一覧の位置はそのまま・戻る操作でも閉じる
+  const isPhone = () => window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
+  const SHEET = { y: 0, locked: false, pushed: false, skipPop: false };
+  function lockPage() {
+    if (SHEET.locked) return;
+    SHEET.y = window.scrollY || window.pageYOffset || 0; SHEET.locked = true;
+    // 戻る操作で、ブラウザが勝手にスクロール位置を戻さないように（位置はこちらで戻す）
+    try { if (SHEET.sr == null) { SHEET.sr = history.scrollRestoration; history.scrollRestoration = 'manual'; } } catch (e) { }
+    const b = document.body.style; b.position = 'fixed'; b.top = (-SHEET.y) + 'px'; b.left = '0'; b.right = '0'; b.width = '100%';
+  }
+  function unlockPage() {
+    if (!SHEET.locked) return;
+    const b = document.body.style; b.position = ''; b.top = ''; b.left = ''; b.right = ''; b.width = '';
+    SHEET.locked = false; window.scrollTo(0, SHEET.y);
+    const y = SHEET.y; requestAnimationFrame(() => { if (!SHEET.locked && Math.abs((window.scrollY || 0) - y) > 1) window.scrollTo(0, y); });
+    try { if (SHEET.sr != null) { history.scrollRestoration = SHEET.sr; SHEET.sr = null; } } catch (e) { }
+  }
+  // 下へ引いて閉じる（上の取っ手・見出しはいつでも、本文はいちばん上までスクロールしているときだけ）
+  function wireSwipe(dr) {
+    let y0 = 0, dy = 0, t0 = 0, drag = false, can = false;
+    dr.addEventListener('touchstart', e => {
+      if (!dr.classList.contains('is-sheet') || e.touches.length !== 1) { can = false; return; }
+      const body = dr.querySelector('.in-drawer-body');
+      const onTop = e.target.closest('.in-sheet-grab, .in-drawer-top');
+      const inBody = body && body.contains(e.target);
+      can = !!onTop || (inBody && body.scrollTop <= 0) || (!inBody && !e.target.closest('.in-modal-rx'));
+      if (e.target.closest('input, textarea, select')) can = false;
+      y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); drag = false;
+    }, { passive: true });
+    dr.addEventListener('touchmove', e => {
+      if (!can) return;
+      const d = e.touches[0].clientY - y0;
+      if (!drag && d > 6) { drag = true; dr.classList.add('is-drag'); }
+      if (!drag) { if (d < -4) can = false; return; }
+      dy = Math.max(0, d); dr.style.transform = 'translateY(' + dy + 'px)';
+      const bg = $('inSheetBg'); if (bg) bg.style.opacity = String(Math.max(0, 1 - dy / 400));
+      e.preventDefault();
+    }, { passive: false });
+    const end = () => {
+      if (!drag) return; drag = false; dr.classList.remove('is-drag');
+      const fast = dy > 40 && (dy / Math.max(1, Date.now() - t0)) > 0.6;
+      if (dy > Math.min(140, dr.offsetHeight * 0.25) || fast) closeArticle();
+      else { dr.style.transform = ''; const bg = $('inSheetBg'); if (bg) bg.style.opacity = ''; }
+    };
+    dr.addEventListener('touchend', end); dr.addEventListener('touchcancel', end);
+  }
   function openArticle(id) {
     const r = ST.rows.find(x => x.id === id); if (!r) return;
     let dr = $('inModal'); const first = !dr;
+    const phone = isPhone();
     if (!dr) {
       dr = document.createElement('aside');
       dr.className = 'in-drawer'; dr.id = 'inModal';
@@ -767,18 +814,49 @@
       document.body.appendChild(dr);
       dr.addEventListener('submit', e => { if (e.target.matches('[data-in="noteform"]')) { e.preventDefault(); submitNote(e.target); } });
       dr.addEventListener('click', e => { if (e.target.closest('[data-in="close"]')) closeArticle(); else onClick(e); });
+      wireSwipe(dr);
+      if (phone) {
+        dr.classList.add('is-sheet'); dr.setAttribute('aria-modal', 'true');
+        const bg = document.createElement('div'); bg.id = 'inSheetBg'; bg.className = 'in-sheet-bg';
+        bg.addEventListener('click', () => closeArticle());
+        document.body.insertBefore(bg, dr);
+        lockPage();
+        try { history.pushState(Object.assign({}, history.state || {}, { inSheet: 1 }), ''); SHEET.pushed = true; } catch (e) { SHEET.pushed = false; }
+      }
     }
     if (ST.rx.noteFor && ST.rx.noteFor !== id) ST.rx.noteFor = '';
-    dr.dataset.id = r.id; dr.innerHTML = drawerHtml(r); dr.scrollTop = 0;
+    ST.returnId = ST.returnId || id;
+    dr.dataset.id = r.id; dr.innerHTML = (dr.classList.contains('is-sheet') ? '<div class="in-sheet-grab" aria-hidden="true"><span></span></div>' : '') + drawerHtml(r); dr.scrollTop = 0;
+    dr.style.transform = '';
     const body = dr.querySelector('.in-drawer-body'); if (body) body.scrollTop = 0;
     ST.openId = r.id; markCur();
     document.body.classList.add('in-drawer-open');
     if (first) { const x = dr.querySelector('.in-x'); if (x) x.focus({ preventScroll: true }); }
   }
-  function closeArticle() {
-    const m = $('inModal'); if (m) m.remove();
-    ST.openId = ''; markCur(); document.body.classList.remove('in-drawer-open');
+  function closeArticle(opt) {
+    const m = $('inModal'); if (!m) return;
+    const sheet = m.classList.contains('is-sheet'), back = ST.returnId;
+    const done = () => {
+      m.remove(); const bg = $('inSheetBg'); if (bg) bg.remove();
+      ST.openId = ''; ST.returnId = ''; markCur(); document.body.classList.remove('in-drawer-open');
+      if (sheet) unlockPage();
+      // 押した記事にカーソルを戻す（位置は動かさない）
+      const row = back && document.querySelector('#inRoot [data-in="open"][data-id="' + CSS.escape(back) + '"]');
+      if (row) try { row.focus({ preventScroll: true }); } catch (e) { }
+    };
+    if (sheet && SHEET.pushed && !(opt && opt.fromPop)) { SHEET.pushed = false; SHEET.skipPop = true; try { history.back(); } catch (e) { SHEET.skipPop = false; } }
+    else if (sheet) SHEET.pushed = false;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (sheet && !reduce && !(opt && opt.now)) {
+      m.classList.add('is-closing'); m.style.transform = 'translateY(100%)';
+      const bg = $('inSheetBg'); if (bg) bg.style.opacity = '0';
+      setTimeout(done, 200);
+    } else done();
   }
+  window.addEventListener('popstate', () => {
+    if (SHEET.skipPop) { SHEET.skipPop = false; if (!SHEET.locked) window.scrollTo(0, SHEET.y); return; }
+    if ($('inModal') && $('inModal').classList.contains('is-sheet')) closeArticle({ fromPop: true });
+  });
 
   // ---------- 画面全体 ----------
   function tabsHtml(ok) {
@@ -820,7 +898,7 @@
     if (ST.team.open === id) ST.team.open = ''; render();
   }
   function reask(q) { ST.ask.tab = 'chat'; render(); const t = $('inAskQ'); if (t) { t.value = q; t.focus(); } }
-  function facet(f, v) { closeArticle(); ST.facet = { f, v }; ST.q = ''; ST.topic = ''; ST.period = 'all'; ST.imp = false; ST.view = 'search'; ST.shown = 40; render(); window.scrollTo && window.scrollTo(0, 0); }
+  function facet(f, v) { closeArticle({ now: true }); ST.facet = { f, v }; ST.q = ''; ST.topic = ''; ST.period = 'all'; ST.imp = false; ST.view = 'search'; ST.shown = 40; render(); window.scrollTo && window.scrollTo(0, 0); }
   function onClick(e) {
     const b = e.target.closest('[data-in]'); if (!b) return;
     const k = b.dataset.in, v = b.dataset.v;
@@ -894,7 +972,7 @@
     root.addEventListener('click', onClick);
     // ほかの画面へ移ったら、記事の引き出しを閉じる
     const tab = $('tab-industry');
-    if (tab && window.MutationObserver) new MutationObserver(() => { if (!tab.classList.contains('active') && $('inModal')) closeArticle(); }).observe(tab, { attributes: true, attributeFilter: ['class'] });
+    if (tab && window.MutationObserver) new MutationObserver(() => { if (!tab.classList.contains('active') && $('inModal')) closeArticle({ now: true }); }).observe(tab, { attributes: true, attributeFilter: ['class'] });
     root.addEventListener('input', onInput);
     root.addEventListener('change', onChange);
     root.addEventListener('compositionstart', e => { e.target.__composing = true; });
