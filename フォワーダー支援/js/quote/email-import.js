@@ -990,7 +990,7 @@
     const unreadHtml = n => unread.length
       ? '<details class="ei-unread"' + (n ? '' : ' open') + '><summary>⚠ 金額らしい数字を含むのに読み取れなかった行（' + unread.length + ' 件）</summary><ul>' +
         unread.slice(0, 12).map((l, i) => '<li>' + _esc(l) + (_svCtx ? ' <button type="button" class="ei-ign-btn" onclick="eiIgnoreUnread(' + i + ', this)" title="明細ではない行として、このサブコンの次回から無視します">🚫 今後は無視</button>' : '') + '</li>').join('') + (unread.length > 12 ? '<li>ほか ' + (unread.length - 12) + ' 件</li>' : '') +
-        '</ul><p>通貨記号（¥・$・USD）や単位（/VAN など）の書き方が読み取れていない可能性があります。ログイン中は、<b>数字を 9 に伏せた形</b>が読み取りの改善用に自動で記録されます（金額・社名・メールアドレスは残りません）。</p><button type="button" class="ei-unread-copy" onclick="eiCopyUnread()">📋 改善用にコピー</button></details>' : '';
+        '</ul><p>通貨記号（¥・$・USD）や単位（/VAN など）の書き方が読み取れていない可能性があります。ログイン中は、<b>数字を 9 に伏せた形</b>が読み取りの改善用に自動で記録されます（金額・社名・メールアドレスは残りません）。</p><button type="button" class="ei-unread-ai" onclick="eiAiRead(\'unread\')" title="読み取れなかった行だけを、社名・人名・連絡先を伏せてから AI で読みます（送る前に中身を確認できます）">🤖 この ' + unread.length + ' 行を AI で読む</button> <button type="button" class="ei-unread-copy" onclick="eiCopyUnread()">📋 改善用にコピー</button></details>' : '';
     if (!items.length && !rems.length) {
       wrap.innerHTML = '<div class="preset-empty">明細行を抽出できませんでした。<br><small>金額（¥1,234 / 100 USD 等）を含む行が対象です。書式を確認してください。</small></div>' + unreadHtml(0);
       document.getElementById('eiActions').hidden = true;
@@ -1024,7 +1024,7 @@
       if (e._kind === 'group') { curGroup = e.label; return; }
       gi++;
       const cat = e.ruleCat || inferCat(e.name);
-      const flags = (e.cond ? '都度 ' : '') + (e.ref ? '参考 ' : '') + (e.actual ? '実費 ' : '') + (e.priceHi != null ? '幅〜' + Math.round(e.priceHi * 100) / 100 : '') + (e.ccyAssumed ? ' 通貨は既定' : '') + (e.ruleHit ? ' 🧠置換' : '') + (e.okHit ? ' ✅確認済みの形' : '') + (e.masterHit ? ' 📚マスター名' : '') + (e.unitMaster ? ' 📚単位' : '') + (e.unitFilled ? ' 単位は既定' : '');
+      const flags = (e.cond ? '都度 ' : '') + (e.ref ? '参考 ' : '') + (e.actual ? '実費 ' : '') + (e.priceHi != null ? '幅〜' + Math.round(e.priceHi * 100) / 100 : '') + (e.ccyAssumed ? ' 通貨は既定' : '') + (e.ai ? ' 🤖AI' : '') + (e.noCcy ? ' ⚠通貨なし（確認）' : '') + (e.ruleHit ? ' 🧠置換' : '') + (e.okHit ? ' ✅確認済みの形' : '') + (e.masterHit ? ' 📚マスター名' : '') + (e.unitMaster ? ' 📚単位' : '') + (e.unitFilled ? ' 単位は既定' : '');
       html += `<tr data-gi="${gi}" data-src="${_esc(e.src || '')}" data-un-auto="${e.unitFilled ? '1' : ''}" data-orig-name="${_esc(e.origName || e.name)}" data-orig-cat="${_esc(cat)}" data-orig-unit="${_esc(e.unit || '')}" data-base-name="${_esc(e.name || '')}" data-base-cat="${_esc(cat)}" data-base-unit="${_esc(e.unit || '')}" class="ei-row ei-${e.conf}">` +
         `<td><input type="checkbox" class="ei-chk" checked></td>` +
         `<td class="ei-group-cell"><input type="text" class="ei-in ei-group" value="${_esc(curGroup)}" title="挿入時：小計行のラベル、かつ各行の「パターン（任意）」に登録されます（空欄可）">` +
@@ -1034,7 +1034,7 @@
         `<td><input type="text" class="ei-in ei-name" value="${_esc(e.name)}" list="nmSuggestions"></td>` +
         `<td><input type="number" class="ei-in ei-qty" value="${e.qty ?? ''}" step="any"></td>` +
         `<td><input type="text" class="ei-in ei-unit" value="${_esc(e.unit || '')}" list="unit-list"></td>` +
-        `<td><input type="text" class="ei-in ei-ccy" value="${_esc(e.ccy || 'JPY')}" list="eiCcyList"></td>` +
+        `<td><input type="text" class="ei-in ei-ccy" value="${_esc(e.noCcy ? '' : (e.ccy || 'JPY'))}" list="eiCcyList"></td>` +
         `<td><input type="number" class="ei-in ei-price" value="${e.price != null ? Math.round(e.price * 10000) / 10000 : ''}" step="any"></td>` +
         `<td class="ei-tax-cell"><input type="checkbox" class="ei-tax"${e.taxed ? ' checked' : ''} title="${e.taxSrc === 'on' ? '本文の語（[課税]・課税対象・税別 等）から課税と判定' : e.taxSrc === 'off' ? '本文の語（非課税・免税 等）から非課税と判定' : '判定できなかったため非課税（必要ならチェック）'}"></td>` +
         `<td class="ei-flags" title="解析されたフラグ（都度/参考/実費）">${_esc(flags.trim() || '—')}</td>` +
@@ -1488,6 +1488,76 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fb); else fb();
   }
   // 「📋 改善用にコピー」：読めなかった行を、数字を 9 に伏せた形でコピーする（そのまま開発側へ貼れる）
+  // ====== 🤖 文を AI で読む（ai-ocr の Edge Function・2026-11）======
+  //  読めなかった行だけ（'unread'）か、貼り付けた文全体（'all'）を、社名・人名・連絡先を伏せてから送る。
+  //  送る前に、伏せた文そのものを確認画面で見せる。読んだ結果はいつもの確認画面に「🤖AI」の印つきで入る（人が確かめてから挿入）
+  function eiAiMask(text) {
+    let t = String(text || '');
+    t = t.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<mail>').replace(/https?:\/\/\S+|www\.\S+/gi, '<url>');
+    t = t.replace(/〒\s*\d{3}-?\d{4}/g, '〒<郵便番号>');
+    t = t.replace(/((?:TEL|FAX|Tel|Fax|tel|fax|電話|携帯|ＴＥＬ|ＦＡＸ)\s*[:：.]?\s*)[+\d()（）\-－‐ ]{6,}/g, '$1<tel>');
+    t = t.replace(/(?:\+\d{1,3}[- ]?)?\(?0\d{1,4}\)?[-－‐]\d{1,4}[-－‐]\d{3,4}/g, '<tel>');
+    try { t = t.replace(_knownNameRe('co'), '<社名>').replace(_knownNameRe('pp'), '<人名>'); } catch (e) { /* 名前の一覧が無いときはそのまま */ }
+    t = t.replace(/^.*(株式会社|有限会社|合同会社|\(株\)|（株）|Co\.,?\s*Ltd|Inc\.|Corporation|LLC).*$/gim, l => /\d/.test(l) && /[¥$€£]|USD|JPY|EUR|円/.test(l) ? l : '<社名の行>');
+    t = t.replace(/(\S{1,20})\s*(様|殿|御中)/g, '<宛名>$2');
+    return t;
+  }
+  function _aiNum(v) { const n = parseFloat(String(v == null ? '' : v).replace(/[,，\s]/g, '')); return isFinite(n) ? n : null; }
+  function _aiEntries(rows, rules) {
+    return (rows || []).map(r => {
+      const qty = _aiNum(r.qty), amt = _aiNum(r.amount);
+      let price = _aiNum(r.price);
+      if (price == null && amt != null) price = qty ? Math.round(amt / qty * 10000) / 10000 : amt;
+      let ccy = String(r.ccy || '').toUpperCase(), noCcy = false, assumed = false;
+      if (!ccy && rules && rules.ccy) { ccy = rules.ccy; assumed = true; }
+      if (!ccy) noCcy = true;
+      const tx = _taxOf(String(r.name || '') + ' ' + String(r.note || ''));
+      return { _kind: 'item', conf: 'low', ai: true, name: String(r.name || '').trim(), origName: String(r.name || '').trim(), qty: qty == null ? '' : qty, unit: String(r.unit || '').trim(),
+        ccy: ccy || 'JPY', noCcy, ccyAssumed: assumed, price, taxed: tx === 'on', taxSrc: tx, cond: false, ref: false, note: String(r.note || '').trim(),
+        src: [r.name, r.qty, r.unit, r.ccy, r.price, r.amount].filter(x => x != null && x !== '').join(' ') };
+    }).filter(e => e.name && e.price != null);
+  }
+  async function eiAiRead(mode) {
+    if (!_parsed && mode === 'unread') return;
+    const full = document.getElementById('eiText')?.value || '';
+    const src = mode === 'unread' ? ((_parsed && _parsed.unread) || []).join('\n') : full;
+    if (!src.trim()) { if (window.quoteShowToast) quoteShowToast(mode === 'unread' ? '読み取れなかった行はありません' : '⚠️ メール本文を貼り付けてください', 'warn'); return; }
+    if (typeof window.aiOcrPost !== 'function') { if (window.quoteShowToast) quoteShowToast('⚠️ AI 読み取りの部品が読み込まれていません', 'warn'); return; }
+    const st = typeof window.aiOcrStatus === 'function' ? await window.aiOcrStatus(false) : null;
+    if (!st || !st.ready) { if (window.quoteShowToast) quoteShowToast('🤖 ' + ((typeof window.aiOcrStatusText === 'function' && window.aiOcrStatusText(st)) || 'AI 読み取りはまだ使えません（準備中）'), 'warn', 7000); return; }
+    const masked = eiAiMask(src).slice(0, 20000);
+    const box = document.createElement('div');
+    box.className = 'ei-ai-preview';
+    box.innerHTML = '<div class="ei-ai-pv-h">送る文（社名・人名・連絡先は伏せてあります。金額は読み取りのため残します）</div><pre></pre>' +
+      '<label class="ei-ai-ok"><input type="checkbox" class="ei-ai-ck"> 社内の決まり・お客様やサブコンとの約束で、料金の表を送ってよいことを確認した</label>';
+    box.querySelector('pre').textContent = masked;
+    const go = typeof window.uiConfirm === 'function'
+      ? await window.uiConfirm({ title: mode === 'unread' ? '読めなかった行を AI で読みますか？' : '文全体を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
+      : confirm('外部の AI に送りますか？');
+    if (!go) return;
+    if (!box.querySelector('.ei-ai-ck').checked) { if (window.quoteShowToast) quoteShowToast('送る前の確認にチェックを入れてください（送っていません）', 'warn'); return; }
+    if (window.quoteShowToast) quoteShowToast('🤖 AI が読み取っています…', 'info', 4000);
+    const r = await window.aiOcrPost({ action: 'readText', text: masked });
+    if (!r || !r.ok) { if (window.quoteShowToast) quoteShowToast('⚠️ ' + ((r && r.message) || 'AI で読み取れませんでした'), 'warn', 7000); return; }
+    const rules = _svCtx ? _rulesOf(_svCtx.canon) : null;
+    const add = { entries: _aiEntries(r.rows, rules), unread: [], remarks: (r.remarks || []).map(t => ({ text: t, itemIdx: null })), ignored: [] };
+    if (rules) _applyRules(add, rules);
+    _applyMaster(add);
+    if (mode === 'all' || !_parsed) {
+      if (!_parsed) _parsed = parseQuoteEmail(full, { defaultCcy: rules && rules.ccy, qtyAsUnit: rules && rules.qtyAsUnit });
+      _parsed.entries = add.entries;
+      _parsed.remarks = add.remarks;
+      _parsed.ignored = add.ignored || [];
+    } else {
+      _parsed.entries = _parsed.entries.concat(add.entries);
+      const base = _parsed.entries.filter(e => e._kind === 'item').length - add.entries.length;
+      _parsed.remarks = (_parsed.remarks || []).concat(add.remarks.map(x => ({ text: x.text, itemIdx: x.itemIdx == null ? null : x.itemIdx + base })));
+    }
+    _parsed.unread = (r.unreadable || []).slice(0, 50);
+    _bodyCtx = _svCtx ? _svCtx.canon : '';
+    renderEiReview();
+    if (window.quoteShowToast) quoteShowToast('🤖 AI が ' + add.entries.length + ' 行を読みました（「🤖AI」の印）。金額・通貨・単位を確かめてから挿入してください', 'success', 7000);
+  }
   function eiCopyUnread() {
     const lines = [...new Set(((_parsed && _parsed.unread) || []).map(eiMaskLine).filter(Boolean))];
     if (!lines.length) return;
@@ -1690,10 +1760,23 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
   }
 
   // 現在の見積へ行を挿入
+  // 通貨が空のままチェックされた行があれば止める（AI が通貨を読めなかった行を、黙って JPY にしないため）
+  function _blankCcyRows() {
+    return [...document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')].filter(tr => tr.querySelector('.ei-chk')?.checked && !(tr.querySelector('.ei-ccy')?.value || '').trim());
+  }
+  function _stopIfBlankCcy() {
+    const bad = _blankCcyRows();
+    if (!bad.length) return false;
+    bad.forEach(tr => tr.querySelector('.ei-ccy')?.classList.add('ei-need'));
+    bad[0].querySelector('.ei-ccy')?.focus();
+    if (window.quoteShowToast) quoteShowToast('⚠️ 通貨が空の行が ' + bad.length + ' 行あります。通貨（JPY・USD など）を入れるか、チェックを外してください', 'warn', 7000);
+    return true;
+  }
   function eiInsertRows() {
     const rows = _gatherReviewRows();
     const rem = _gatherRemarks(_checkedItemSet());
     if (!rows.length && !rem.count) { if (window.quoteShowToast) quoteShowToast('⚠️ 挿入する行（またはリマーク）にチェックを入れてください', 'warn'); return; }
+    if (_stopIfBlankCcy()) return;
     if (typeof window.appendQuoteRows !== 'function') return;
     if (_isViewMode()) { if (window.quoteShowToast) quoteShowToast('🔒 閲覧モードです。「✏️ 編集」を押してから挿入してください', 'warn'); return; }
     const usedKeys = _svCtx ? _usedRuleKeys() : [];
@@ -1726,6 +1809,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
   function eiApplyAsNew() {
     const rows = _gatherReviewRows();
     if (!rows.length) { if (window.quoteShowToast) quoteShowToast('⚠️ 展開する行にチェックを入れてください', 'warn'); return; }
+    if (_stopIfBlankCcy()) return;
     if (!confirm('入力中の内容を破棄して、取込内容を新規案件として展開しますか？')) return;
     if (typeof window.qpNewQuote === 'function') window.qpNewQuote();
     const hf = _reviewFields();
@@ -1759,7 +1843,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     eiOpenStored, eiStoreRaw, eiFeImport, eiFeView, eiFeToggle, eiFeDelete,
     openImportChooser, closeImportChooser, icChoose, icPdfSelected, openEmailImport, closeEmailImport, eiParse, eiToggleAll, eiToggleAllTax, eiInsertRows, eiApplyAsNew,
     eiSaveGroupAsPattern, eiApplyBulkSv, eiCopyAiPrompt,
-    eiCopyUnread, eiMaskLine, eiOpenForSubcon, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
+    eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
     eiApplyRules: _applyRules,   // テスト用
     parseQuoteEmail,   // テスト・将来の AI パーサー差し替え用に公開
   });
