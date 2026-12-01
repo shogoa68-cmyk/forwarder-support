@@ -347,7 +347,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await click(p, '#opmModal .opm-step [data-opm="menu"]'); await p.waitForTimeout(200);
     await p.evaluate(() => { const m = document.querySelector('#opmModal .opm-menu:not([hidden])'); m.querySelector('[data-opm="card"]').click(); }); await p.waitForTimeout(500);
     ok('［⋯］の「詳細を開く」でカードが開き、メニューは閉じる', await p.evaluate(() => !!document.querySelector('#opmModal .opm-card') && !document.querySelector('#opmModal .opm-menu:not([hidden])')));
-    await click(p, '#opmModal .opc-close-row .opm-btn'); await p.waitForTimeout(400);
+    await click(p, '#opmModal .opc-close-row [data-opm="card"]'); await p.waitForTimeout(400);
     ok('カードの下の「▴ カードを閉じる」でも閉じる', await p.evaluate(() => !document.querySelector('#opmModal .opm-card')));
   }
   // ---- 作業カードのリンク ----
@@ -395,6 +395,20 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(i => document.querySelector('#opmModal [data-opm="kind"][data-v=""][data-i="' + i + '"]').click(), li); await p.waitForTimeout(700);
     o = await ops(p, 'B1');
     ok('「通常」に戻すと種類は消える', !o.s[li].k, o.s[li]);
+  }
+  // ---- 作業カードの複製 ----
+  {
+    let o = await ops(p, 'B1'); const n0 = o.s.length;
+    const src = o.s[n0 - 1];
+    await p.evaluate(() => { const li = [...document.querySelectorAll('#opmModal .opm-step')].pop(); li.querySelector('[data-opm="dup"]').click(); }); await p.waitForTimeout(700);
+    o = await ops(p, 'B1'); const y = o.s[n0];
+    ok('⋯ の「複製する」で作業が 1 つ増える（直後に入る）', o.s.length === n0 + 1 && !!y && y.id !== src.id, o.s.map(s => s.l));
+    ok('名前は「（コピー）」つき・種類は引き継ぐ・完了と期限は空', y && y.l === src.l + '（コピー）' && (y.k || '') === (src.k || '') && !y.d && !y.due, y);
+    ok('複製した作業のカードが開く', await p.evaluate(id => { const c = document.querySelector('#opmModal .opm-card'); return !!c && !!c.closest('.opm-step') && c.closest('.opm-step').querySelector('[data-opm="card"][data-id="' + id + '"]') !== null; }, y && y.id));
+    await p.evaluate(() => document.querySelector('#opmModal .opc-close-row [data-opm="dup"]').click()); await p.waitForTimeout(700);
+    o = await ops(p, 'B1');
+    ok('カードの「📋 この作業を複製」でも複製・名前は（コピー2）', o.s.length === n0 + 2 && o.s[n0 + 1].l === src.l + '（コピー2）', o.s.map(s => s.l));
+    ok('申し送りに「📋 業務：…を複製」', (await p.evaluate(() => window.__db.quote_comments.map(c => c.body))).some(t => /📋 業務：.*を複製/.test(t)));
   }
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   ok('ページのエラーなし', errs.length === 0, errs);
