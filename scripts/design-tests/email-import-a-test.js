@@ -50,6 +50,14 @@ const TXT = "お世話になっております。\n下記の通りお見積り�
   ok('明細の行を選ぶと、左のメールのその行（5 行目＝THC）に色が付く', hl.row && hl.sel.length === 1 && hl.sel[0] === 4, hl);
   await p.evaluate(() => document.querySelector('#eiSrcLines li[data-ln="6"]').click()); await p.waitForTimeout(200);
   ok('左のメールの行を押すと、右のその明細が選ばれる（逆向き）', await p.evaluate(() => document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')[3].classList.contains('is-sel') && document.activeElement === document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')[3].querySelector('.ei-name')), null);
+  const marks = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#eiSrcLines li')].map(li => [li.dataset.ln, (li.querySelector('.ei-lk') || {}).textContent || ''])));
+  ok('① 左の各行の右端に、つながっている先の印（→ 明細 N／→ リマーク／⚠ 読めず）。あいさつの行には出ない', marks['3'] === '→ 明細 1' && marks['6'] === '→ 明細 4' && marks['11'] === '→ リマーク' && marks['7'] === '⚠ 読めず' && marks['0'] === '', marks);
+  await p.evaluate(() => document.querySelector('#eiSrcLines li[data-ln="11"]').click()); await p.waitForTimeout(150);
+  ok('② リマーク候補の行を押すと、右のリマーク候補のその行へ移る（色が付き、文の欄にカーソル）', await p.evaluate(() => { const tr = document.querySelector('#eiReviewWrap .ei-remarks tr[data-ln="11"]'); return !!tr && tr.classList.contains('ei-lk-sel') && document.activeElement === tr.querySelector('.ei-rem-text'); }), null);
+  await p.evaluate(() => { document.querySelector('#eiReviewWrap .ei-unread').open = false; document.querySelector('#eiSrcLines li[data-ln="7"]').click(); }); await p.waitForTimeout(150);
+  ok('③ 読み取れなかった行を押すと、黄色い帯が開いて、その行に色が付く', await p.evaluate(() => { const li = document.querySelector('#eiReviewWrap .ei-unread li[data-ln="7"]'); return document.querySelector('#eiReviewWrap .ei-unread').open && !!li && li.classList.contains('ei-lk-sel'); }), null);
+  await p.evaluate(() => document.querySelector('#eiSrcLines li[data-ln="0"]').click()); await p.waitForTimeout(100);
+  ok('④ どこにもつながらない行を押すと「この行からは何も読んでいません」と小さく出る', await p.evaluate(() => /何も読んでいません/.test(document.querySelector('#eiSrcLines li[data-ln="0"] .ei-src-none')?.textContent || '') && document.querySelector('#eiSrcLines li[data-ln="0"]').classList.contains('is-sel')), null);
   ok('読み取れなかった行（8 行目）は左で橙、リマーク候補の行は灰', await p.evaluate(() => document.querySelector('#eiSrcLines li[data-ln="7"]').classList.contains('is-unread') && document.querySelector('#eiSrcLines li[data-ln="11"]').classList.contains('is-rem')), null);
   ok('読み取れなかった行は、表の下に「メールの 8 行目」と出る', await p.evaluate(() => /読み取れなかった行 1 件/.test(document.querySelector('#eiReviewWrap .ei-unread summary').textContent) && /8 行目/.test(document.querySelector('#eiReviewWrap .ei-unread summary').textContent)), await p.evaluate(() => document.querySelector('#eiReviewWrap .ei-unread summary').textContent));
   // ▸ 行の詳細

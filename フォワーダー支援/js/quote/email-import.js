@@ -1083,6 +1083,7 @@
   }
   function _selectRow(tr, scrollSrc) {
     document.querySelectorAll('#eiReviewWrap .ei-table tbody tr.is-sel').forEach(x => { if (x !== tr) x.classList.remove('is-sel'); });
+    document.querySelectorAll('#eiReviewWrap .ei-lk-sel').forEach(x => x.classList.remove('ei-lk-sel'));
     if (!tr) { _hiliteSrc(-1); return; }
     tr.classList.add('is-sel');
     _hiliteSrc(tr.dataset.ln === '' ? -1 : parseInt(tr.dataset.ln, 10), scrollSrc);
@@ -1201,6 +1202,7 @@
       wrap.innerHTML = '<div class="preset-empty">明細行を抽出できませんでした。<br><small>金額（¥1,234 / 100 USD 等）を含む行が対象です。書式を確認するか、「🤖 AI で読む」をお試しください。</small></div>' + unreadHtml(0);
       document.getElementById('eiActions').hidden = true;
       _wireReview(wrap);
+      _markSrcLinks();
       return;
     }
     const confTxt = c => c === 'high' ? '高' : c === 'mid' ? '中' : '要確認';
@@ -1241,11 +1243,12 @@
     });
     if (items.length) html += '</tbody></table>';
     html += unreadHtml(items.length);
-    if (_parsed.ignored && _parsed.ignored.length) html += '<details class="ei-ignored"><summary>🚫 ルールで除外した行（' + _parsed.ignored.length + ' 件）</summary><ul>' + _parsed.ignored.slice(0, 12).map(x => '<li>' + _esc(x.src) + '</li>').join('') + '</ul><p>このサブコンの「取り込まない行」のルールに当たった行です。元に戻すときは、マスター管理のサブコン詳細「メール取込ルール」から外してください。</p></details>';
+    if (_parsed.ignored && _parsed.ignored.length) html += '<details class="ei-ignored"><summary>🚫 ルールで除外した行（' + _parsed.ignored.length + ' 件）</summary><ul>' + _parsed.ignored.slice(0, 12).map(x => '<li data-ln="' + _findSrcLine(x.src, lines) + '">' + _esc(x.src) + '</li>').join('') + '</ul><p>このサブコンの「取り込まない行」のルールに当たった行です。元に戻すときは、マスター管理のサブコン詳細「メール取込ルール」から外してください。</p></details>';
     html += _remarksHtml(items, rems);
     html += '<datalist id="eiCcyList">' + CCY_LIST.map(c => `<option value="${c}">`).join('') + '</datalist>';
     wrap.innerHTML = html;
     _wireReview(wrap);
+    _markSrcLinks();
     if (typeof window.arMarkUnregistered === 'function') wrap.querySelectorAll('.ei-name').forEach(i => window.arMarkUnregistered(i, 'nm'));   // マスターに無い品名に印
     wrap.querySelectorAll('.ei-table tbody tr').forEach(tr => { _refreshRowState(tr); _fitNote(tr.querySelector('.ei-note')); });
     document.getElementById('eiActions').hidden = false;
@@ -1278,20 +1281,70 @@
     }
   }
   // 左のメールの行を押すと、右のその明細へ移る（逆向き）
+  // 左の元のメールの各行に、つながっている先の印を付ける（→ 明細 N ／ → リマーク ／ ⚠ 読めず ／ 🚫 除外）
+  function _srcLinkOf(ln) {
+    const q = sel => [...document.querySelectorAll(sel)];
+    const rows = q('#eiReviewWrap .ei-table tbody tr[data-ln="' + ln + '"]');
+    if (rows.length) return { kind: 'item', el: rows[0], label: '→ 明細 ' + rows.map(tr => (+tr.dataset.gi) + 1).join('・') };
+    const rem = q('#eiReviewWrap .ei-remarks tr[data-ln="' + ln + '"]');
+    if (rem.length) return { kind: 'rem', el: rem[0], label: '→ リマーク' };
+    const un = q('#eiReviewWrap .ei-unread li[data-ln="' + ln + '"]');
+    if (un.length) return { kind: 'unread', el: un[0], label: '⚠ 読めず' };
+    const ig = q('#eiReviewWrap .ei-ignored li[data-ln="' + ln + '"]');
+    if (ig.length) return { kind: 'ignored', el: ig[0], label: '🚫 除外' };
+    return null;
+  }
+  function _markSrcLinks() {
+    document.querySelectorAll('#eiSrcLines li[data-ln]').forEach(li => {
+      li.querySelector('.ei-lk')?.remove();
+      const t = li.querySelector('.ei-lt'); if (!t || !t.textContent.trim()) return;
+      const lk = _srcLinkOf(li.dataset.ln);
+      li.dataset.link = lk ? lk.kind : '';
+      if (!lk) return;
+      const sp = document.createElement('span');
+      sp.className = 'ei-lk ei-lk-' + lk.kind; sp.textContent = lk.label;
+      li.appendChild(sp);
+    });
+  }
+  function _flashSel(el) {
+    document.querySelectorAll('#eiReviewWrap .ei-lk-sel').forEach(x => x.classList.remove('ei-lk-sel'));
+    el.classList.add('ei-lk-sel');
+  }
   function _wireSrc() {
     const ol = document.getElementById('eiSrcLines'); if (!ol || ol.__wired) return;
     ol.__wired = true;
     ol.addEventListener('click', ev => {
       const li = ev.target.closest('li[data-ln]'); if (!li) return;
-      const ln = li.dataset.ln;
-      const tr = document.querySelector('#eiReviewWrap .ei-table tbody tr[data-ln="' + ln + '"]');
-      if (tr) {
+      if (String(window.getSelection ? window.getSelection() : '').length) return;   // 文字を選んでいるときは動かさない（コピーの邪魔をしない）
+      const ln = li.dataset.ln, n = parseInt(ln, 10);
+      const lk = _srcLinkOf(ln);
+      _hiliteSrc(n, false);
+      if (!lk) {   // どこにもつながらない行
+        if (!li.querySelector('.ei-lt')?.textContent.trim()) return;
+        li.querySelector('.ei-src-none')?.remove();
+        const sp = document.createElement('span');
+        sp.className = 'ei-src-none'; sp.textContent = 'この行からは何も読んでいません';
+        li.appendChild(sp);
+        setTimeout(() => sp.remove(), 2500);
+        return;
+      }
+      if (lk.kind === 'item') {
+        const tr = lk.el;
         if (tr.offsetParent === null) eiFilter('all');
         _selectRow(tr, false);
         tr.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         tr.querySelector('.ei-name')?.focus({ preventScroll: true });
-        eiToggleSrc(false);
-      } else _hiliteSrc(parseInt(ln, 10), false);
+      } else if (lk.kind === 'rem') {
+        _flashSel(lk.el);
+        lk.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        lk.el.querySelector('.ei-rem-text')?.focus({ preventScroll: true });
+      } else {
+        const det = lk.el.closest('details'); if (det) det.open = true;
+        _flashSel(lk.el);
+        lk.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      _hiliteSrc(n, false);
+      eiToggleSrc(false);
     });
   }
 
