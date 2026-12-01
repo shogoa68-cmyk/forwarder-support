@@ -217,3 +217,7 @@ html.editor-v2 #tableWrap.sf-empty #e2CostBar [data-f="openAddSubconFrame"] { di
 .sf-rt-all, #tab-quote-make .sf-rt-all { min-height: 30px; padding: 0 10px; border: 1px solid var(--accent, #2f5fb3); border-radius: 6px; background: var(--accent, #2f5fb3); color: #fff; font: inherit; font-size: var(--text-xs, 12px); font-weight: 700; cursor: pointer; }
 .sf-pop .sf-rt { max-width: none; }
 @media (max-width: 600px) { .sf-rt-chip, #tab-quote-make .sf-rt-chip, .sf-rt-all, #tab-quote-make .sf-rt-all { min-height: 44px; } .sf-rt-name { max-width: 150px; } }
+
+/* ルートのサブコンの候補：採用していない航路（検討中）・使用不可の航路の札（2026-12） */
+.sf-rt-st, #tab-quote-make .sf-rt-st { flex: none; padding: 0 6px; border-radius: 4px; font-size: var(--text-xs, 12px); font-weight: 700; line-height: 18px; color: #475467; background: #eaecf0; }
+.sf-rt-st-ng, #tab-quote-make .sf-rt-st-ng { color: #b42318; background: #fde8e7; }
