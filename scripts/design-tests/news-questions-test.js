@@ -96,6 +96,18 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('古い答えには注意と「いまの記事で聞き直す」',await p.evaluate(()=>/90 日より前/.test(document.querySelector('.in-tq.is-open').textContent)&&!!document.querySelector('.in-tq.is-open [data-in=reask]')),null);
  await p.evaluate(()=>document.querySelector('.in-tq.is-open [data-in=reask]').click());await p.waitForTimeout(150);
  ok('聞き直すと質問の欄に文が入る',await p.evaluate(()=>window.industryNews.state.ask.tab==='chat'&&document.getElementById('inAskQ').value==='昔の運賃の話'),null);
+ // 同じ質問：30 日以内ならチームの答えへ案内・それより前は新しく聞く
+ await p.evaluate(()=>{window.__sent=[];window.industryNews.state.ask.history=[];});
+ await p.focus('#inAskQ');await p.keyboard.press('Enter');await p.waitForTimeout(400);
+ ok('久しぶり（30 日より前）の同じ質問は AI に新しく聞く',await p.evaluate(()=>window.industryNews.state.ask.history.length===2&&!window.industryNews.state.ask.history[1].dup&&!document.querySelector('.in-dup')),null);
+ await p.evaluate(()=>{window.__sent=[];window.industryNews.state.ask.history=[];window.industryNews.setView('ask');});await p.waitForTimeout(150);
+ await p.fill('#inAskQ','東南アジア航路の最近の動きは？');await p.keyboard.press('Enter');await p.waitForTimeout(400);
+ const dp=await p.evaluate(()=>({sent:window.__sent.filter(x=>x.action==='ask').length,t:(document.querySelector('.in-dup')||{}).textContent||''}));
+ ok('最近の同じ質問は AI に聞かずチームの答えを出す',dp.sent===0&&/同じ質問/.test(dp.t)&&/田中/.test(dp.t)&&/釜山経由/.test(dp.t),dp);
+ ok('「チームの質問で開く」「それでも新しく聞く」',await p.evaluate(()=>!!document.querySelector('.in-dup [data-in=tq]')&&!!document.querySelector('.in-dup [data-in=asknew]')),null);
+ await p.evaluate(()=>document.querySelector('.in-dup [data-in=asknew]').click());await p.waitForTimeout(400);
+ ok('「それでも新しく聞く」で AI に聞く',await p.evaluate(()=>window.__sent.some(x=>x.action==='ask'&&x.question==='東南アジア航路の最近の動きは？')&&!document.querySelector('.in-dup')),null);
+ ok('会話の続きの質問は案内しない',await p.evaluate(()=>{window.__sent=[];return true;})&&await (async()=>{await p.fill('#inAskQ','港の混雑で注意することは？');await p.keyboard.press('Enter');await p.waitForTimeout(400);return p.evaluate(()=>window.__sent.some(x=>x.action==='ask')&&!document.querySelector('.in-dup'));})(),null);
  // 表が無い
  await setup({noQ:true});await open();
  await p.evaluate(()=>document.querySelector('[data-in=asktab][data-v=team]').click());await p.waitForTimeout(200);

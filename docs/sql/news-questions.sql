@@ -52,3 +52,7 @@ begin
 end $$;
 revoke all on function public.news_question_usage() from public, anon;
 grant execute on function public.news_question_usage() to authenticated;
+
+-- Edge Function（サーバーの鍵 service_role）が書き込めるように。
+-- 新しい Supabase のプロジェクトでは、新しい表に service_role の権限が自動で付かないことがあるため、明示して付ける。
+grant select, insert, update, delete on public.news_questions to service_role;
