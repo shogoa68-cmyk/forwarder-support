@@ -33,7 +33,8 @@ argument-hint: "[報告番号 | realtime | batch]"
 6. **commit／push**（開発ブランチ）。コミットメッセージに報告の番号は書いてよいが、本文の中身は書かない。
 7. **状態を変える**（`docs/sql/feedback-ai-status.sql` を実行済みのときだけ。まだなら「状態の変更口がまだありません」と出るので、そのまま 8 へ）
    - 直してブランチに push した報告：`node scripts/set-feedback-status.js --report 12 --status in_progress --note "fix-report-12 で直しました（確認待ち）"`
-   - **解決済みにするのは、直したブランチが main に入ったあとだけ**：対応中の報告ごとに `git merge-base --is-ancestor origin/fix-report-12 origin/main` が成功したら `--status resolved --note "main に入りました"`
+   - **解決済みにするのは、直したブランチが main に入ったあとだけ**：対応中の報告ごとに `git log origin/main --oneline --grep "^fix(#12)"` で見つかったら（まとめて入れる squash でも見つかる）`--status resolved --note "main に入りました"`
+   - そのため、直したときのコミットの題は必ず `fix(#12): …` で始める
    - 要相談・再現できなかった報告は変えない（未対応のまま）。確認待ち・対応しないは AI からは変えられない
    - メモは報告者にも見える。報告の本文・お客様名・金額は書かない
 8. **ユーザーへの報告**：報告ごとに「処理の方法・再現できたか・原因・直した内容・テスト結果・残ったこと・状態をどう変えたか」。直せなかったものは理由を書く。
