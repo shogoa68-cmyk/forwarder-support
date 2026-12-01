@@ -99,16 +99,18 @@ Deno.serve(async (req) => {
     const out = cleanAnswer(parsed, articles);
     const usage = usageOf(r, st.model);
     // チームの質問として残す（失敗しても答えは返す）
-    let saved = false, qid: string | null = null;
-    if (SB_SERVICE) {
+    let saved = false, qid: string | null = null, saveError = '';
+    if (!SB_SERVICE) saveError = 'no_service_key';
+    else {
       try {
         const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
         const { data: ins, error: e4 } = await admin.from('news_questions').insert(questionRow(chk.ask, out, usage, user.email)).select('id').single();
         if (!e4 && ins) { saved = true; qid = (ins as { id: string }).id; }
-      } catch (_e) { /* 保存できなくても答えは返す */ }
+        else saveError = String((e4 && ((e4 as { code?: string }).code || (e4 as { message?: string }).message)) || 'insert_failed').slice(0, 80);
+      } catch (e5) { saveError = String((e5 as Error)?.message || 'insert_exception').slice(0, 80); /* 保存できなくても答えは返す */ }
     }
-    console.log(JSON.stringify({ event: 'news_ask', qlen: chk.ask.question.length, articles: articles.length, tokens: usage.total, saved }));   // 件数と長さだけ
-    return json(req, { ok: true, ...out, usage, saved, qid });
+    console.log(JSON.stringify({ event: 'news_ask', qlen: chk.ask.question.length, articles: articles.length, tokens: usage.total, saved, saveError }));   // 件数と長さだけ
+    return json(req, { ok: true, ...out, usage, saved, qid, saveError });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI が混み合っています。少し待ってからもう一度どうぞ');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI の鍵が正しくありません（管理者が確認してください）');

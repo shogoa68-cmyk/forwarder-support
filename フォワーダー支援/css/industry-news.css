@@ -247,6 +247,13 @@
 .in-tq-body { padding: 0 12px 12px; }
 .in-tq-acts { display: flex; gap: 8px; margin-top: 10px; }
 .in-btn-danger { color: #b42318; border-color: #f2b8b5; }
+<<<<<<< HEAD
+.in-saved.is-ng { color: #b45309; }
+/* 同じ質問がチームにあるときの案内 */
+.in-dup { border-left: 3px solid var(--in-pri, #2f5fb3); padding-left: 10px; }
+.in-dup-h { font-weight: 700; margin-bottom: 4px; }
+.in-dup-q { color: var(--in-sub); margin-bottom: 6px; }
+=======
 
 /* ===== Design 55「朝の 2 分・新聞の 1 面」（2026-12・docs/design-handoff/requests/55-…）=====
    読む順番を上から決める（①答えを大きく ②中身 ③細かい表は最後）・太さは 700 と 400 だけ・
@@ -609,3 +616,4 @@
 #tab-industry .in-talked li { margin: 0; padding: 12px 0; border: 0; border-top: 1px solid var(--in-line); border-radius: 0; background: none; }
 #tab-industry .in-talked li:first-child { border-top: 0; }
 #tab-industry .rc-arrow { margin: 0; align-self: center; padding: 0; }
+>>>>>>> origin/main
