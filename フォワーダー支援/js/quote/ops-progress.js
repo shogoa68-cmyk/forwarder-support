@@ -309,6 +309,7 @@
       else if (act === 'up') move(i, -1);
       else if (act === 'down') move(i, 1);
       else if (act === 'del') del(i);
+      else if (act === 'dup') dup(i);
       else if (act === 'add') add();
       else if (act === 'rename') rename(i);
       else if (act === 'reset') reset();
@@ -431,6 +432,7 @@
               '<button type="button" role="menuitem" data-opm="whofocus" data-i="' + i + '">担当を変える</button>' +
               '<button type="button" role="menuitem" data-opm="up" data-i="' + i + '"' + (i ? '' : ' disabled') + '>上へ</button>' +
               '<button type="button" role="menuitem" data-opm="down" data-i="' + i + '"' + (i < st.s.length - 1 ? '' : ' disabled') + '>下へ</button>' +
+              '<button type="button" role="menuitem" data-opm="dup" data-i="' + i + '">複製する</button>' +
               '<button type="button" role="menuitem" class="is-danger" data-opm="del" data-i="' + i + '">削除</button>') +
           '</div></div>' +
         (open ? cardHtml(x, i, st, ro) : '') +
@@ -549,6 +551,26 @@
     if (v) x.k = v; else delete x.k;
     if (v === 'irr' && !x.ia) x.ia = new Date().toISOString();
     commit('🏷 業務：「' + x.l + '」の種類を「' + kindLbl(v) + '」に');
+  }
+  // 作業カードの複製：名前・種類・担当・相手（サブコン）・イレギュラーの内容・リンクを写す。
+  // 完了・期限・状態（作業中／返事待ち）・締め切りとのつなぎ・やりとり・添付ファイルは写さない（新しい作業として始める）。
+  function dup(i) {
+    if (readOnly()) return; const x = _cur.st.s[i]; if (!x) return;
+    const base = String(x.l || '').replace(/（コピー\d*）$/, '');
+    const names = new Set(_cur.st.s.map(s => s.l));
+    let l = base + '（コピー）', n = 2;
+    while (names.has(l)) l = base + '（コピー' + (n++) + '）';
+    l = l.slice(0, 60);
+    const y = { id: newId(), l, d: false, at: '', by: '', due: '' };
+    if (x.k) y.k = x.k;
+    if (x.k === 'irr') { y.ia = new Date().toISOString(); if (x.ir) y.ir = x.ir; }
+    if (x.who) y.who = x.who;
+    if (x.sv) y.sv = x.sv;
+    if (Array.isArray(x.ln) && x.ln.length) y.ln = x.ln.map(o => ({ u: o.u, t: o.t || '', by: me(), at: new Date().toISOString() }));
+    _cur.st.s.splice(i + 1, 0, y);
+    _cur.open = y.id;
+    commit('📋 業務：「' + x.l + '」を複製（' + l + '）');
+    toast('作業を複製しました（' + l + '）');
   }
   function add() {
     if (readOnly()) return;
@@ -832,7 +854,7 @@
         (n.created_by && n.created_by === me() ? '<button type="button" class="opc-n-del" data-opm="ndel" data-id="' + esc(n.id) + '" title="この記録を消す">✕</button>' : '') + '</div><div class="opc-n-b">' + linkify(n.body) + '</div></li>').join('') + '</ul>' : '';
       if (logged) h += '<div class="opc-n-add"><textarea class="opc-n-in" data-i="' + i + '" rows="2" maxlength="2000" placeholder="例）お客様に INV の確認を依頼（11/20）"></textarea><button type="button" class="opm-btn" data-opm="nadd" data-i="' + i + '">記録する</button></div>';
     }
-    h += '<div class="opc-close-row"><button type="button" class="opm-btn" data-opm="card" data-id="' + esc(x.id) + '">▴ カードを閉じる</button></div>';
+    h += '<div class="opc-close-row">' + (ro ? '' : '<button type="button" class="opm-btn" data-opm="dup" data-i="' + i + '">📋 この作業を複製</button>') + '<button type="button" class="opm-btn" data-opm="card" data-id="' + esc(x.id) + '">▴ カードを閉じる</button></div>';
     return h + '</div></div>';
   }
   function toggleCard(id) {
