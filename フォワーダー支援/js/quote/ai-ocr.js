@@ -269,5 +269,7 @@
   window.aiOcrOpen = open;
   window.aiOcrClose = close;
   window.aiOcrStatus = loadStatus;
+  window.aiOcrPost = post;   // メール取込の「🤖 AI で読む」（文）も同じ窓口を使う
+  window.aiOcrStatusText = (st) => (st && STATUS_TEXT[st.reason]) ? STATUS_TEXT[st.reason].replace(/切り抜き・黒塗りまでは試せます。?/, '').trim() : ((st && st.message) || '');
   window.aiOcrDebug = { applyRect: (t, x, y, w, h) => { _tool = t; return applyRect(x, y, w, h); }, setTool: (t) => { _tool = t; syncTools(); }, size: () => _work ? [_work.width, _work.height] : null, rowsToText, pixel: (x, y) => _work ? [..._work.getContext('2d').getImageData(x, y, 1, 1).data] : null, setCanvas: (c) => setWork(c) };
 })();
