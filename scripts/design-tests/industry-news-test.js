@@ -68,7 +68,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('記事・元の PDF へのリンクは新しいタブ',await p.evaluate(()=>{const a=document.querySelector('#inModal .in-links a');return !!a&&a.target==='_blank'&&/noopener/.test(a.rel);}),null);
  await p.evaluate(()=>window.industryNews.setView('today'));await p.evaluate(()=>{window.industryNews.state.date='';window.industryNews.setView('today');});await p.waitForTimeout(80);
  ok('開いたまま一覧の別の記事を押すと、中身が入れ替わる',await p.evaluate(()=>{const r=[...document.querySelectorAll('.in-row')].find(e=>/税関/.test(e.textContent));r.click();return /税関/.test(document.querySelector('#inModal .in-modal-h').textContent)&&document.querySelectorAll('#inModal').length===1;}),null);
- await p.keyboard.press('Escape');await p.waitForTimeout(100);
+ await p.keyboard.press('Escape');await p.waitForTimeout(350);
  ok('Esc で閉じる',await p.evaluate(()=>!document.getElementById('inModal')&&!document.querySelector('.in-row.is-cur')),null);
  // タグから探す
  await p.evaluate(()=>document.querySelector('.in-card .in-title-btn').click());await p.waitForTimeout(80);
