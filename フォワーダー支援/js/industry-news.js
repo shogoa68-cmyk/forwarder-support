@@ -551,7 +551,7 @@
       (srcs.length ? '<div class="in-srcs"><b>根拠にした記事</b>' + miniList(srcs) + '</div>' : '') +
       (rel.length ? '<div class="in-srcs"><b>' + (m.text ? 'ほかに関係しそうな記事' : '関係しそうな記事') + '</b>' + miniList(rel) + '</div>' : '') +
       ((m.followups || []).length ? '<div class="in-chips">' + m.followups.map(f => '<button type="button" class="in-chip" data-in="ex" data-v="' + esc(f) + '">' + esc(f) + '</button>').join('') + '</div>' : '') +
-      (m.usage ? usageHtml(m.usage) + (m.saved ? '<div class="in-saved">📚 チームの質問に残しました</div>' : '') : '');
+      (m.usage ? usageHtml(m.usage) + (m.saved ? '<div class="in-saved">📚 チームの質問に残しました</div>' : '<div class="in-saved is-ng">⚠ チームの質問に残せませんでした' + (m.saveError ? '（' + esc(m.saveError) + '）' : '') + '</div>') : '');
   }
   async function ensureStatus() {
     if (ST.status && Date.now() - (ST.status.at || 0) < 60000) return;
@@ -570,7 +570,7 @@
     else if (!ST.status.ready) reply = { role: 'assistant', text: '', related };
     else {
       const r = await Data.post({ action: 'ask', question: q, ids: related.map(x => x.id), history: hist.slice(0, -1).slice(-6).map(m => ({ role: m.role, text: m.text || '' })) });
-      reply = r.ok ? { role: 'assistant', text: r.answer, sources: r.sources || [], followups: r.followups || [], related, usage: r.usage || null, saved: !!r.saved } : { role: 'assistant', text: '⚠️ ' + (r.message || '答えを受け取れませんでした'), related };
+      reply = r.ok ? { role: 'assistant', text: r.answer, sources: r.sources || [], followups: r.followups || [], related, usage: r.usage || null, saved: !!r.saved, saveError: r.saveError || '' } : { role: 'assistant', text: '⚠️ ' + (r.message || '答えを受け取れませんでした'), related };
     }
     hist.push(reply);
     ST.ask.busy = false; ST.ask.hint = null;

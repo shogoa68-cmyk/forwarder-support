@@ -247,3 +247,4 @@
 .in-tq-body { padding: 0 12px 12px; }
 .in-tq-acts { display: flex; gap: 8px; margin-top: 10px; }
 .in-btn-danger { color: #b42318; border-color: #f2b8b5; }
+.in-saved.is-ng { color: #b45309; }
