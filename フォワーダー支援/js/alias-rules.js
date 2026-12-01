@@ -1012,7 +1012,15 @@
     // ふりがな（読み）そのままの確定 → マスター値に自動変換（例: かいじょううんちん → 海上運賃）
     // ※ 同期変換すると sv 欄では renderSubconGroups の DOM 並べ替え中に再発火した change が
     //    レンダリングと競合するため、setTimeout で描画完了後に変換する
-    const fv = (typeof window.mdValueForFurigana === 'function') ? window.mdValueForFurigana(field, t.value) : null;
+    let fv = (typeof window.mdValueForFurigana === 'function') ? window.mdValueForFurigana(field, t.value) : null;
+    // すでに代表表記・入力候補にある名前、または別名として代表表記が分かる名前は、読み・英語名からは変換しない。
+    // （古い詳細の英語名が大文字小文字だけ違う別の表記を指していると、「置換」→ 変換 → 「置換」…と往復し続けたため）
+    if (fv && fv !== t.value) {
+      const cur = (t.value || '').trim();
+      const dl = document.getElementById(t.getAttribute('list'));
+      const inList = !!(dl && cur && Array.from(dl.children).some(o => o.value === cur));
+      if (inList || _canonicalFor(field, t.value)) fv = null;
+    }
     if (fv && fv !== t.value) {
       const orig = t.value;
       setTimeout(() => {
