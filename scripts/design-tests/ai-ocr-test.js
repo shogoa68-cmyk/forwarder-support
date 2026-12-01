@@ -86,7 +86,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => document.querySelectorAll('#aoModal .ao-ck').forEach(c => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }));
   ok('チェックを入れると送れる', await p.evaluate(() => !document.getElementById('aoSend').disabled));
   await p.evaluate(() => window.aiOcrDebug.applyRect('black', 0, 0, 100, 100));
-  ok('画像を変えたら、確認のチェックはやり直し', await p.evaluate(() => document.getElementById('aoSend').disabled && [...document.querySelectorAll('#aoModal .ao-ck')].every(c => !c.checked)));
+  ok('塗り足しても、確認のチェックは残る（塗るほど情報は減るため）', await p.evaluate(() => !document.getElementById('aoSend').disabled && [...document.querySelectorAll('#aoModal .ao-ck')].every(c => c.checked)));
   await p.evaluate(() => document.querySelectorAll('#aoModal .ao-ck').forEach(c => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }));
   state.mode = 'readFail';
   await p.evaluate(() => document.getElementById('aoSend').click()); await p.waitForTimeout(600);
@@ -150,6 +150,60 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('PDF：別のページは、そのページの絵', pg.p2[1] > 150 && pg.p2[0] < 50, pg);
   ok('PDF：ページを移って戻っても黒塗りが残る', pg.p1.slice(0, 3).join() === '0,0,0' && /1 \/ 3/.test(pg.label), pg);
   ok('PDF：戻ったページでも「↩ 戻す」が使える', pg.undoOk && pg.p1u[0] > 150, pg);
+  // PDF：確認のチェックはページを移っても残る・開いたページをまとめて読む（1・2 ページは上で開いた・3 はまだ）
+  const mp = await p.evaluate(async () => {
+    const click = async (k) => { document.querySelector('#aoModal [data-ao="' + k + '"]').click(); await new Promise(r => setTimeout(r, 300)); };
+    const cks = () => [...document.querySelectorAll('#aoModal .ao-ck')];
+    cks().forEach(c => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+    const lab1 = document.getElementById('aoSend').textContent, pages1 = document.getElementById('aoPages').textContent;
+    await click('next');
+    const kept = cks().every(c => c.checked);
+    const lab2 = document.getElementById('aoSend').textContent;
+    const ps = document.getElementById('aoPageSend'); ps.checked = false; ps.dispatchEvent(new Event('change', { bubbles: true }));
+    const lab3 = document.getElementById('aoSend').textContent, pages3 = document.getElementById('aoPages').textContent;
+    await click('prev');
+    const ck1 = document.getElementById('aoPageSend').checked;
+    await click('next');
+    const ck2 = document.getElementById('aoPageSend').checked;
+    ps.checked = true; ps.dispatchEvent(new Event('change', { bubbles: true }));
+    return { lab1, pages1, kept, lab2, lab3, pages3, ck1, ck2, list: window.aiOcrDebug.pages() };
+  });
+  ok('PDF：ページを移っても確認のチェックは残る', mp.kept, mp);
+  ok('PDF：送るのは開いて確かめたページだけ（まだのページを案内）', /2 ページ/.test(mp.lab1) && /まだ開いていない：3/.test(mp.pages1) && /2 ページ/.test(mp.lab2), mp);
+  ok('PDF：「このページを送る」を外すと、そのページは送らない', /1 ページ/.test(mp.lab3) && /送らない：2/.test(mp.pages3) && mp.ck1 === true && mp.ck2 === false, mp);
+  ok('PDF：送るページの一覧', JSON.stringify(mp.list) === '[1,2]', mp.list);
+  state.reqs = [];
+  await p.evaluate(() => { window.__aoRetryMs = 10; document.getElementById('aoSend').click(); }); await p.waitForTimeout(1500);
+  const mpr = await p.evaluate(() => ({ text: document.getElementById('eiText').value, toasts: window.__toasts.slice(-1)[0] || '' }));
+  ok('PDF：開いたページを 1 ページずつまとめて読む（2 回送る）', state.reqs.filter(x => x.action === 'read').length === 2, state.reqs.length);
+  ok('PDF：読んだ行をつないで確認画面へ（ページ数・料金の合計つき）', (mpr.text.match(/^THC/gm) || []).length === 2 && (mpr.text.match(/書類代は別途/g) || []).length === 1 && /2 ページから 4 行/.test(mpr.toasts) && /8,000 トークン/.test(mpr.toasts) && /\$0\.064/.test(mpr.toasts), mpr);
+  await p.evaluate(() => window.closeEmailImport && window.closeEmailImport());
+
+  // 拡大・縮小（表示だけ）と、拡大しても囲んだ所に正しく塗れる
+  const zm = await p.evaluate(async () => {
+    window.aiOcrOpen('');
+    const c = document.createElement('canvas'); c.width = 800; c.height = 400; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 800, 400);
+    window.aiOcrDebug.setCanvas(c);
+    const cv = document.getElementById('aoCanvas'); const w0 = cv.getBoundingClientRect().width;
+    const click = (k) => document.querySelector('#aoModal [data-ao="' + k + '"]').click();
+    click('zoomIn'); click('zoomIn');
+    const w2 = cv.getBoundingClientRect().width, lab = document.getElementById('aoZoom').textContent, size = window.aiOcrDebug.size();
+    const sc = document.getElementById('aoScroll'); const scrollable = sc.scrollWidth > sc.clientWidth;
+    window.aiOcrDebug.setTool('black');
+    sc.scrollLeft = 0; sc.scrollTop = 0;
+    const r = cv.getBoundingClientRect(), k = r.width / 800;
+    const ev = (type, px, py) => cv.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + px * k, clientY: r.top + py * k, pointerId: 1 }));
+    ev('pointerdown', 100, 100); ev('pointermove', 160, 150); ev('pointerup', 160, 150);
+    const inside = window.aiOcrDebug.pixel(130, 125), outside = window.aiOcrDebug.pixel(300, 300);
+    click('zoomFit');
+    const wf = cv.getBoundingClientRect().width;
+    return { w0, w2, lab, size, scrollable, inside, outside, wf, z: window.aiOcrDebug.zoom() };
+  });
+  ok('＋で拡大できる（200%）・画像そのものの大きさは変わらない', zm.w2 > zm.w0 * 1.9 && zm.lab === '200%' && JSON.stringify(zm.size) === '[800,400]', zm);
+  ok('拡大すると枠の中でスクロールできる', zm.scrollable, zm);
+  ok('拡大したままでも、囲んだ所に正しく塗れる', zm.inside.slice(0, 3).join() === '0,0,0' && zm.outside[0] > 200, zm);
+  ok('「100%」で画面に合わせた大きさに戻る', Math.abs(zm.wf - zm.w0) < 2 && zm.z === 1, zm);
+
   await p.keyboard.press('Escape'); await p.waitForTimeout(150);
   ok('Esc で閉じる', await p.evaluate(() => !document.getElementById('aoModal').classList.contains('open')));
 
