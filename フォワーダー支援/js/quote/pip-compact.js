@@ -68,6 +68,18 @@
     .add{margin:2px 8px 12px;font:inherit;font-size:13px;padding:8px;border:1px dashed #8d99a6;background:#fff;border-radius:6px;cursor:pointer;color:#2f4458}
     .add:hover{background:#eef2f6}
     .empty{padding:24px 12px;text-align:center;color:#6b7683}
+    .memo{background:#fffbea;border-bottom:1px solid #d4a940}
+    .memo>summary{cursor:pointer;padding:5px 10px;font-size:13px;font-weight:700;color:#5a3a10;display:flex;gap:8px;align-items:center;list-style:none}
+    .memo>summary::-webkit-details-marker{display:none}
+    .memo>summary::before{content:'▸';font-size:11px}
+    .memo[open]>summary::before{content:'▾'}
+    .memo .lb{font-size:12px;font-weight:400;border-radius:4px;padding:0 6px;background:#efe7d4;color:#5a4a2a}
+    .memo .mprev{flex:1;min-width:0;font-weight:400;color:#7a5a20;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .memo[open] .mprev{display:none}
+    .memo .mnote{font-size:12px;color:#7a5a20;padding:0 10px 4px}
+    .memo .mnote[hidden]{display:none}
+    .memo textarea{display:block;width:calc(100% - 16px);margin:0 8px 8px;height:110px;min-height:60px;resize:vertical;font:inherit;font-size:13px;line-height:1.6;border:1px solid #d9c07a;border-radius:6px;padding:6px 8px;background:#fff;color:#3a2a10}
+    .memo textarea[readonly]{background:#f8f3e2;color:#6a5a40}
   `;
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -232,7 +244,23 @@
     list.querySelectorAll('.row').forEach(syncRow);
     syncScope();
     syncHeader();
+    syncMemo();
     const n = doc.getElementById('pcCount'); if (n) n.textContent = rows.length + ' 行' + (scope.sv !== null ? '（全 ' + rowsNow().length + ' 行中）' : '') + '・完了 ' + rows.filter(r => r.dataset.done === '1').length;
+  }
+
+  // 社内メモの欄（memo-pip.js と同じ仕組みで #qf-memo とそろえる）
+  function syncMemo() {
+    if (!doc) return;
+    const ta = doc.getElementById('pcMemoTa'); if (!ta) return;
+    if (window.memoPipSyncArea) window.memoPipSyncArea(ta, doc.getElementById('pcMemoNote'), null);
+    const pv = doc.getElementById('pcMemoPrev'); if (pv) { const t = (ta.value || '').replace(/\s+/g, ' ').trim(); pv.textContent = t || '（まだありません）'; }
+  }
+  function showMemo(on) {
+    if (!win || win.closed || !doc) return false;
+    const d = doc.getElementById('pcMemo'); if (!d) return false;
+    d.open = on !== false; syncMemo();
+    if (d.open) { try { win.focus(); } catch (e) {} doc.getElementById('pcMemoTa')?.focus(); }
+    return true;
   }
 
   function build() {
@@ -242,9 +270,13 @@
     doc.body.innerHTML =
       '<div class="top"><div class="hd"><b>🪟 見積（コンパクト）</b><span class="tot"><span><em>行</em><span id="pcCount">—</span></span><span><em>仕</em><span id="pcCost">—</span></span><span><em>売</em><span id="pcSell">—</span></span><span><em>粗利</em><span id="pcProfit">—</span></span></span>'
       + '<button type="button" id="pcBack" title="元の画面を前面に出す">元の画面へ</button><button type="button" id="pcClose">閉じる</button></div>'
-      + '<div class="scope" id="pcScope"><label for="pcSv">範囲</label><select id="pcSv"></select><label for="pcPt" id="pcPtLbl" hidden>→</label><select id="pcPt" hidden></select><span class="ssum" id="pcScopeSum"></span></div></div>'
+      + '<div class="scope" id="pcScope"><label for="pcSv">範囲</label><select id="pcSv"></select><label for="pcPt" id="pcPtLbl" hidden>→</label><select id="pcPt" hidden></select><span class="ssum" id="pcScopeSum"></span></div>'
+      + '<details class="memo" id="pcMemo"><summary>📝 社内メモ <span class="lb">🔒 社内だけ</span><span class="mprev" id="pcMemoPrev"></span></summary><div class="mnote" id="pcMemoNote" hidden></div><textarea id="pcMemoTa" placeholder="1行目が案件名になります。担当者間の申し送り・注意事項など（お客様向けの出力には含まれません）"></textarea></details></div>'
       + '<div class="list" id="list"></div><button type="button" class="add" id="pcAdd" style="width:calc(100% - 16px)">＋ 行を追加</button>';
     const list = doc.getElementById('list');
+    const mta = doc.getElementById('pcMemoTa');
+    mta.addEventListener('input', () => { if (window.memoPipWriteBack) window.memoPipWriteBack(mta); syncMemo(); });
+    doc.getElementById('pcMemo').addEventListener('toggle', syncMemo);
     doc.getElementById('pcSv').addEventListener('change', e => { const v = e.target.value; scope = { sv: v === '*' ? null : v.slice(2), pt: null }; sync(true); });
     doc.getElementById('pcPt').addEventListener('change', e => { const v = e.target.value; scope = { sv: scope.sv, pt: v === '*' ? null : v.slice(2) }; sync(true); });
     list.addEventListener('input', e => { const el = e.target.closest('[data-bind]'); if (el) send(el, 'input'); });
@@ -309,6 +341,7 @@
       toast('この機能は Chrome／Edge（バージョン116以降）で使えます。Safari・Firefox では未対応です。');
       return;
     }
+    const memoWas = typeof window.memoPipIsOpen === 'function' && window.memoPipIsOpen();   // メモの小窓から切り替える＝明細の小窓の中にメモを開いておく
     let size = { width: 560, height: 640 };
     try { const s = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null'); if (s && s.width >= 320 && s.height >= 240) size = s; } catch (e) {}
     try {
@@ -319,6 +352,7 @@
     doc = win.document;
     build();
     sync(true);
+    if (memoWas) showMemo(true);
     const tb = $('tableBody');
     listen = () => sync();
     if (tb) {
@@ -343,5 +377,7 @@
   window.quotePipToggle = toggle;
   window.quotePipSupported = supported;
   window.quotePipSync = () => sync(true);
+  window.quotePipIsOpen = () => !!(win && !win.closed);
+  window.quotePipShowMemo = showMemo;
   document.addEventListener('DOMContentLoaded', refreshButtons);
 })();

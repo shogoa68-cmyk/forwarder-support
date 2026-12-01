@@ -11,7 +11,26 @@
   const SECS = { 1: ['section-ref', 'section-scope'], 2: ['section-cond'], 3: ['section-cargo', 'section-volume'], 4: ['section-table'], 5: ['section-remark'] };
   const NAMES = { 1: '基本', 2: 'ルート', 3: '貨物・物量', 4: '費用', 5: 'リマーク・出力' };
   let step = 1, built = false, dockHome = null, railOpen = false;
-  const visited = {};   // 開いたことのあるステップ（必須が欠けた「!」の印はここだけに出す＝順番は強制しない）
+  // 左のレール：画面が広いとき（1400px 以上）は最初から開いた「固定」表示（本文をずらし、暗幕なし）。開閉は任意で、広い画面では選んだ状態を覚える
+  const wideRail = () => !!(window.matchMedia && window.matchMedia('(min-width: 1400px)').matches) && !(window.matchMedia && window.matchMedia('(max-width: 600px)').matches);
+  // 値が変わるときだけ hidden を書く（同じ値でも書くと、:has() の規則のせいで画面全体の CSS の計算し直しが起きる）
+  const H = (el, v) => { if (el && el.hidden !== !!v) el.hidden = !!v; };
+  const railPref = () => { try { return localStorage.getItem('fwd.e2Rail'); } catch (e) { return null; } };
+  const isDock = () => railOpen && wideRail();
+  // 右レールを常時表示する広い画面（1500px 以上）では、最初は引き出しを閉じた状態で始める（右レールの既定は「費用」を開いた状態で、本文に重なるため）。1 回だけ
+  let rrClosed = false;
+  const closeRightOnce = () => {
+    if (rrClosed || !window.matchMedia || !window.matchMedia('(min-width: 1500px)').matches || document.body.classList.contains('e2-drawer')) return;
+    const on = document.querySelector('#qrcRail .qrc-rail-btn.is-on'), rail = document.getElementById('qrcRail'); if (!rail) return;
+    rrClosed = true; if (on) on.click();
+  };
+  const visited = {};   // 開いたことのあるステップ（必須が欠けた「!」の印は、開いたことがあり、いま開いていないステップだけに出す＝順番は強制しない）
+  // 案件が変わったとき（新規作成・別の案件を開いた）は、開いたステップの記録を消して ① から始める。
+  // 以前は消していなかったため、前の案件で開いたステップに、新しい見積でも最初から「!」が付いていた
+  window.e2CaseChanged = function () {
+    Object.keys(visited).forEach(k => { delete visited[k]; });
+    if (isOn() && built) go(1, true);
+  };
 
   const isOn = () => root.classList.contains('editor-v2');
   const val = id => { const e = $(id); return e ? String(e.value || '').trim() : ''; };
@@ -19,7 +38,10 @@
 
   function summaries() {
     const cust = val('qf-customer'), name = val('qf-case-name'), pol = val('z2Pol'), pod = val('z2Pod'), cargo = val('cond-cargo-name') || val('cargo-name') || val('cond-cargo');
-    const rows = document.querySelectorAll('#tableBody tr:not([data-virtual]):not(.tr-sub):not(.tr-remark)').length;
+    const rows = [...document.querySelectorAll('#tableBody tr:not([data-virtual]):not(.tr-sub):not(.tr-remark):not(.subtotal-row):not(.remark-row)')].filter(tr => {   // 空の 1 行（新しい見積の最初の行）は数えない
+      const v = f => { const e = tr.querySelector('[data-field="' + f + '"]'); return e ? String(e.value || '').trim() : ''; };
+      return !!(v('nm') || (parseFloat(v('pp')) || 0) || (parseFloat(v('bp')) || 0) || (parseFloat(v('mk')) || 0));
+    }).length;
     const sell = ($('tot-subtotal') && $('tot-subtotal').textContent || '').replace(/\s+/g, ' ').trim();
     return {
       1: { s: [cust, name].filter(Boolean).join(' / ') || '未入力', ok: !!(cust && val('qf-person')) },
@@ -106,11 +128,51 @@
     const need = document.createElement('button'); need.type = 'button'; need.id = 'e2PatNeed'; need.hidden = true;
     need.addEventListener('click', () => { if (typeof window.jumpToQtyNeedsCheck === 'function') window.jumpToQtyNeedsCheck(); });
     pat.after(need);
+    // Design 42r-2：関連が 1 件以上のときだけ「🔗 関連 N件」（押すと右の「類似」の引き出し＝上に関連付けた案件）
+    const rel = document.createElement('button'); rel.type = 'button'; rel.id = 'e2Rel'; rel.hidden = true; rel.title = '関連付けた案件を見る';
+    rel.addEventListener('click', e => { e.stopPropagation(); openRel(); });
+    st.after(rel);
+    const menu = $('tbMenuMore');
+    if (menu && !$('e2RelMi')) {
+      const mi = document.createElement('button'); mi.type = 'button'; mi.id = 'e2RelMi'; mi.className = 'tb-menu-item e2-rel-mi'; mi.hidden = true;
+      mi.innerHTML = '<span class="tb-mi-icon">🔗</span><span class="tb-mi-body"><span class="tb-mi-title"></span><span class="tb-mi-sub">関連付けた案件を見る</span></span>';
+      mi.addEventListener('click', () => { if (typeof window.closeTbMenus === 'function') window.closeTbMenus(); openRel(); });
+      menu.insertBefore(mi, menu.firstChild);
+    }
     const br = document.createElement('span'); br.id = 'e2Br'; t.after(br);
     $('e2PatBtn').addEventListener('click', e => { e.stopPropagation(); $('e2PatMenu').hidden = !$('e2PatMenu').hidden; });
     $('e2PatMenu').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; $('e2PatMenu').hidden = true; if (typeof window.switchPackingPattern === 'function') window.switchPackingPattern(+b.dataset.i); });
     document.addEventListener('click', e => { const m = $('e2PatMenu'); if (m && !m.hidden && !$('e2Pat').contains(e.target)) m.hidden = true; });
   }
+  // 関連の件数（ダッシュボードのカードと同じ数え方＝メイン・サブ・孫・ただの関連をまとめる）。案件が変わったとき・60 秒ごとに読み直す
+  let relId = null, relAt = 0, relN = 0, relBusy = false;
+  function openRel() {
+    const btn = document.querySelector('#qrcRail .qrc-rail-btn[data-mod="similar"]');
+    if (document.body.classList.contains('e2-drawer') && document.body.dataset.e2drawer === 'similar') return;
+    toggleDrawer('similar');
+    if (!btn) return;
+    setTimeout(() => { const sec = document.querySelector('#sqPanel .sq-links-section'); if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start' }); }, 300);
+  }
+  window.e2OpenRelated = openRel;
+  function paintRel() {
+    const b = $('e2Rel'), mi = $('e2RelMi'), t = relN > 0 ? '🔗 関連 ' + relN + '件' : '';
+    if (b) { H(b, !t); if (b.textContent !== t) b.textContent = t; }
+    if (mi) { H(mi, !t); const tt = mi.querySelector('.tb-mi-title'); if (tt && tt.textContent !== t) tt.textContent = t; }
+  }
+  function refreshRel(force) {
+    const id = typeof window.quoteCloudLoadedId === 'function' ? window.quoteCloudLoadedId() : null;
+    if (!id) { relId = null; relN = 0; paintRel(); return; }
+    if (relBusy || (!force && id === relId && Date.now() - relAt < 60000)) { paintRel(); return; }
+    if (typeof window.cloudFetchPresetLinks !== 'function') return;
+    relBusy = true; relId = id; relAt = Date.now();
+    Promise.resolve(window.cloudFetchPresetLinks(id)).then(list => {
+      const seen = new Set([id]);
+      const walk = l => (l || []).forEach(x => { const oid = x.otherId || x.id || (x.preset && x.preset.id); if (oid && !seen.has(oid)) seen.add(oid); walk(x.kids); });
+      walk(list);
+      if (id === relId) relN = seen.size - 1;
+    }).catch(() => {}).finally(() => { relBusy = false; paintRel(); });
+  }
+  window.e2RefreshRelated = () => refreshRel(true);
   function refreshTitle() {
     const n = $('e2tName'); if (!n) return;
     const name = val('qf-case-name') || (($('qf-memo') && $('qf-memo').value || '').split('\n')[0].trim()) || val('qf-customer') || '（案件名なし）';
@@ -120,7 +182,7 @@
     const sa = $('e2tSave'), q = ($('qmBanner') && $('qmBanner').textContent || '').trim();
     const sat = /編集中|閲覧モード/.test(q) ? '' : q;   // 「編集中（あなたが作業中）」はツールバー側のチップに出ているので重ねて出さない
     if (sa && sa.textContent !== sat) sa.textContent = sat;
-    refreshState(q); refreshPat();
+    refreshState(q); refreshPat(); refreshRel();
   }
   // 作業状態の札：閲覧中／編集中（未保存なら足す）／ロック（他の人が編集中＝この画面では判定できないため、押したときの案内に出る）
   function refreshState(q) {
@@ -130,19 +192,20 @@
     const lk = view && typeof window.quoteLockedByOther === 'function' ? window.quoteLockedByOther() : null;   // 他の人が編集中（一覧の情報＝目安）
     const ro = window._myRole === 'viewer';   // 閲覧のみ権限（チーム管理のロール）
     const t = ro ? '🔒 閲覧のみ（権限）' : lk ? '🔒 ' + lk.name + 'さんが編集中' : view ? '👁 閲覧中' : edit ? '✏️ 編集中' + (dirty ? '　● 未保存' : '') : '';
-    b.hidden = !t; if (b.textContent !== t) b.textContent = t;
-    b.className = (lk || ro) ? 'is-lock' : view ? 'is-view' : edit ? 'is-edit' : '';
-    const mb = $('qadMode');   // ロック中は主ボタンを［🔒 閲覧のみ］（押せない）に。ロックが外れたら（一覧の再読み込みで）元に戻る
-    if (mb) { if (lk || ro) { mb.dataset.e2lock = '1'; mb.disabled = true; if (mb.textContent !== '🔒 閲覧のみ') mb.textContent = '🔒 閲覧のみ'; } else if (mb.dataset.e2lock === '1') { delete mb.dataset.e2lock; mb.disabled = false; mb.textContent = view ? '✏️ 編集' : '💾 保存'; } }
+    H(b, !t); if (b.textContent !== t) b.textContent = t;
+    const bc = (lk || ro) ? 'is-lock' : view ? 'is-view' : edit ? 'is-edit' : ''; if (b.className !== bc) b.className = bc;
+    const mb = $('qadMode');   // ロック中・閲覧のみ権限のとき：［✏️ 編集を始める］が［🔒 閲覧のみ］（押せない）になる（文字は syncMode が決める。保存ボタンは「保存」のまま押せない）。ロックが外れたら元に戻る
+    if (mb) { if (lk || ro) { if (mb.dataset.e2lock !== '1') mb.dataset.e2lock = '1'; if (!mb.disabled) mb.disabled = true; } else if (mb.dataset.e2lock === '1') { delete mb.dataset.e2lock; mb.disabled = false; } }
+    syncMode();
     const pop = $('e2StatePop'); if (pop && pop.textContent !== (q || '')) pop.textContent = q || '';
-    b.title = q || '';
+    if (b.title !== (q || '')) b.title = q || '';
   }
   function refreshPat() {
     const chips = [].slice.call(document.querySelectorAll('#qtyPatternBar .qpat-chip'));
     const box = $('e2Pat'); if (!box) return;
-    const multi = chips.length >= 2; box.hidden = !multi;
+    const multi = chips.length >= 2; H(box, !multi);
     const need = $('e2PatNeed'), nb = document.querySelector('#qtyPatternBar .qpat-need');
-    if (need) { need.hidden = !(multi && nb); if (nb) { const t = nb.textContent.trim(); if (need.textContent !== t) need.textContent = t; } }
+    if (need) { H(need, !(multi && nb)); if (nb) { const t = nb.textContent.trim(); if (need.textContent !== t) need.textContent = t; } }
     if (!multi) return;
     const nm = c => (c.querySelector('.qpat-name') || c).textContent.trim();
     const act = chips.find(c => c.classList.contains('is-active')) || chips[0];
@@ -156,12 +219,12 @@
     const m = $('tbMenuMore'); if (!m) return;
     m.querySelectorAll('.tb-menu-group').forEach(g => { const t = g.textContent.trim(); g.dataset.e2mg = t === '操作' ? 'misc' : t === '取り込み・送る' ? 'case' : 'set'; });
   }
-  // ④ 費用：上に［すべて折りたたむ］［すべて展開］［＋ 行を追加］［📦 チャージ］（既存の関数を呼ぶだけ）
+  // ④ 費用：上に［すべて折りたたむ］［すべて展開］［＋ サブコンを追加］［📦 チャージ］（既存の関数を呼ぶだけ）
   function buildCostBar() {
     const w = $('tableWrap'); if (!w || $('e2CostBar')) return;
     const bar = document.createElement('div'); bar.id = 'e2CostBar';
-    bar.innerHTML = '<button type="button" data-f="collapseAllGroups">▶ すべて折りたたむ</button><button type="button" data-f="expandAllGroups">▼ すべて展開</button><button type="button" data-f="addRow">＋ 行を追加</button><button type="button" data-f="lcOpenPicker">📦 チャージ</button>';
-    bar.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; const f = window[b.dataset.f]; if (typeof f === 'function') { try { f(); } catch (x) {} } });
+    bar.innerHTML = '<button type="button" data-f="collapseAllGroups">▶ すべて折りたたむ</button><button type="button" data-f="expandAllGroups">▼ すべて展開</button><button type="button" data-f="openAddSubconFrame" class="e2-primary" title="先にサブコン（費用の取引先）の枠をつくり、その中へ明細を入力します">＋ サブコンを追加</button><button type="button" data-f="lcOpenPicker">📦 チャージ</button>';
+    bar.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; const f = window[b.dataset.f]; if (typeof f === 'function') { try { f(b); } catch (x) {} } });
     const c = w.querySelector(':scope > .container') || w.firstElementChild; w.insertBefore(bar, c);
   }
 
@@ -175,28 +238,29 @@
     const head = document.createElement('div'); head.id = 'e2Head'; ws.parentNode.insertBefore(head, ws);
     const scrim = document.createElement('div'); scrim.id = 'e2Scrim'; scrim.addEventListener('click', () => setRail(false));
     const tabEl = $('tab-quote-make'); if (tabEl) tabEl.appendChild(scrim);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && railOpen) { e.stopPropagation(); setRail(false); } }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && railOpen && !isDock()) { e.stopPropagation(); setRail(false); } }, true);
     const foot = document.createElement('div'); foot.id = 'e2Nav';
     foot.innerHTML = '<button type="button" id="e2Prev">← 戻る</button><button type="button" id="e2Next">次へ →</button>';
     const main = ws.querySelector('.quote-main'); (main || ws).appendChild(foot);
     const tot = document.createElement('div'); tot.id = 'e2Total';
     tot.innerHTML = '<div class="e2t-amts"><span><i>売</i><b id="e2tSell">—</b></span><span><i>仕入</i><b id="e2tCost">—</b></span><span><i>粗利</i><b id="e2tProfit">—</b></span></div>' +
-      '<div class="e2t-btns"><button type="button" data-e2q="1" title="単位ごとの数量をまとめて登録・変更する">数量登録</button><button type="button" data-e2p="1" title="数量パターン（FCL案／LCL案など）を追加する">パターン登録</button><button type="button" data-e2d="digest">費用の内訳 ▸</button><button type="button" data-e2d="ref">参考 ▸</button></div>';
+      '<div class="e2t-btns"><button type="button" data-e2q="1" class="e2t-q" title="単位ごとの数量をまとめて登録・変更する">数量登録</button><button type="button" data-e2d="digest">費用の内訳 ▸</button><button type="button" data-e2d="ref">参考 ▸</button></div>';
     document.getElementById('tab-quote-make').appendChild(tot);
     steps.addEventListener('click', e => {
-      if (e.target.closest('.e2-rail-toggle')) { setRail(!railOpen); return; }
+      if (e.target.closest('.e2-rail-toggle')) { setRail(!railOpen, true); return; }
       const b = e.target.closest('[data-e2s]'); if (!b) return;
       go(+b.dataset.e2s);
-      if (railOpen) setRail(false);   // 開いて選んだら自動でしまう（しまったまま押したときは開かず、切替だけ）
+      if (railOpen && !isDock()) setRail(false);   // 重ねて開いているときは、選んだら自動でしまう（固定表示のときは開いたまま）
     });
     document.addEventListener('keydown', e => {
       if (e.key !== '[' || e.ctrlKey || e.metaKey || e.altKey || !isOn() || phone()) return;
       const a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || (a && a.isContentEditable)) return;
       const tab = $('tab-quote-make'); if (!tab || !tab.classList.contains('active') && tab.classList.contains('qp-dash')) return;
-      e.preventDefault(); setRail(!railOpen);
+      e.preventDefault(); setRail(!railOpen, true);
     });
     foot.addEventListener('click', e => { if (e.target.id === 'e2Prev') go(step - 1); if (e.target.id === 'e2Next') go(step + 1); });
     tot.addEventListener('click', e => {
+      if (e.target.closest('[data-e2f]')) { if (window.rmsIsOpen && window.rmsIsOpen() && window.rmsPane && window.rmsPane() === 'files') window.rmsClose(); else if (window.rmsShowFiles) window.rmsShowFiles(); return; }
       if (e.target.closest('[data-e2q]')) toggleDrawer('scenario');
       if (e.target.closest('[data-e2p]') && typeof window.addPackingPattern === 'function') window.addPackingPattern();
     });
@@ -214,14 +278,14 @@
   }
   function refresh() {
     if (!isOn() || !built) return;
-    refreshBasics(); refreshTitle(); tagRows(); buildChips(); refreshChips();
+    kickRailTop(); closeRightOnce(); refreshBasics(); refreshTitle(); tagRows(); buildChips(); refreshChips();
     const s = summaries(), box = $('e2Steps'); if (!box) return;
     const REQ = { 1: 1, 2: 1, 4: 1 };   // 印は選択中でも 3 種のまま（選択中は印でなく行の線・背景で示す）
     const toggle = '<button type="button" class="e2-rail-toggle" aria-expanded="' + railOpen + '" title="' + (railOpen ? 'ステップをしまう（[ キー）' : 'ステップを開く（[ キー）') + '"><i>' + (railOpen ? '«' : '»') + '</i><b>しまう</b></button>';
-    const html = toggle + [1, 2, 3, 4, 5].map(n => { const warn = !s[n].ok && REQ[n] && visited[n]; const mark = s[n].ok ? '✓' : warn ? '!' : n; const sm = s[n].s.replace(/</g, '&lt;'); return '<button type="button" data-e2s="' + n + '" title="' + NAMES[n] + '：' + sm + '" class="' + (n === step ? 'is-on' : '') + (s[n].ok ? ' is-ok' : '') + (warn ? ' is-warn' : '') + '"><i>' + mark + '</i><b>' + NAMES[n] + '</b><small>' + sm + '</small></button>'; }).join('');
+    const html = toggle + [1, 2, 3, 4, 5].map(n => { const warn = !s[n].ok && REQ[n] && visited[n] && n !== step; const mark = n; const sm = s[n].s.replace(/</g, '&lt;'); return '<button type="button" data-e2s="' + n + '" title="' + NAMES[n] + '：' + sm + '" class="' + (n === step ? 'is-on' : '') + (s[n].ok ? ' is-ok' : '') + (warn ? ' is-warn' : '') + '"><i>' + mark + '</i><b>' + NAMES[n] + '</b><small>' + sm + '</small></button>'; }).join('');
     if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
     const hd = $('e2Head'); if (hd) { const ht = '<b>' + step + ' ' + NAMES[step] + '</b><span>' + s[step].s.replace(/</g, '&lt;') + '</span>'; if (hd.dataset.h !== ht) { hd.dataset.h = ht; hd.innerHTML = ht; } }
-    $('e2Prev').disabled = step <= 1; $('e2Next').disabled = step >= 5;
+    const pv = $('e2Prev'), nv = $('e2Next'); if (pv.disabled !== (step <= 1)) pv.disabled = step <= 1; if (nv.disabled !== (step >= 5)) nv.disabled = step >= 5;
     const nx = $('e2Next'), nt = step < 5 ? '次へ：' + NAMES[step + 1] + ' →' : '次へ'; if (nx.textContent !== nt) nx.textContent = nt;
     const t = (id, to) => { const a = $(id), b = $(to); if (!a || !b) return; const v = a.textContent.replace(/\s+/g, ' ').replace(/^粗利\s*/, '').replace(/\s*粗利\s*/, '  ').trim() || '—'; if (b.textContent !== v) b.textContent = v; };
     t('tot-subtotal', 'e2tSell'); t('tot-cost', 'e2tCost'); t('tot-profit', 'e2tProfit');
@@ -239,6 +303,12 @@
   function toggleDrawer(mod) {
     toggleDrawer0(mod); syncDrawerBtns();
   }
+  // 外から引き出しを開く（すでにそのモジュールで開いていれば何もしない＝閉じない）
+  window.e2OpenDrawer = function (mod) {
+    if (!mod) return;
+    if (document.body.classList.contains('e2-drawer') && document.body.dataset.e2drawer === mod) return;
+    toggleDrawer(mod);
+  };
   function toggleDrawer0(mod) {
     const open = document.body.classList.contains('e2-drawer'), same = document.body.dataset.e2drawer === mod;
     if (open && same) { document.body.classList.remove('e2-drawer'); return; }
@@ -246,7 +316,22 @@
     if (btn && !btn.classList.contains('is-on')) btn.click();   // レールの選択を切り替える（パネルの出し分け・読み込みは右レール側）
     document.body.classList.add('e2-drawer'); document.body.dataset.e2drawer = mod;
   }
-  function setRail(on) { railOpen = !!on; const tab = $('tab-quote-make'); if (tab) tab.classList.toggle('e2-rail-open', railOpen); refresh(); }
+  function setRail(on, byUser) {
+    railOpen = !!on; const tab = $('tab-quote-make');
+    if (byUser && wideRail()) { try { localStorage.setItem('fwd.e2Rail', railOpen ? '1' : '0'); } catch (e) {} }
+    if (tab) { tab.classList.toggle('e2-rail-open', railOpen); tab.classList.toggle('e2-rail-dock', isDock()); }
+    refresh();
+  }
+  // 広い画面に変わったら開いた状態へ、狭くなったら重ねる表示（しまった状態）へ
+  // 画面幅が「広い／狭い」の境目をまたいだときだけ動かす（ドラッグで幅を変えている間、毎回 refresh() で画面全体の CSS を計算し直させない＝重くなる原因だった）
+  let lastWide = null;
+  const syncRailWidth = () => { if (!isOn() || !built) return; const w = wideRail(); if (w === lastWide) return; lastWide = w; if (w) { if (!railOpen && railPref() !== '0') setRail(true); else setRail(railOpen); } else if (railOpen) setRail(false); };
+  window.addEventListener('resize', () => syncRailWidth());
+  // 右レールの帯は、ツールバー（保存・PDF）の下に付いて動く（スクロール後も上に隙間ができない）
+  let railTopRaf = 0;
+  const syncRailTop = () => { railTopRaf = 0; const tb = $('saveToolbar'), tab = $('tab-quote-make'); if (!tb || !tab) return; const r = tb.getBoundingClientRect(); tab.style.setProperty('--e2-rail-top', Math.max(0, Math.round(r.bottom + 8)) + 'px'); };
+  const kickRailTop = () => { if (!railTopRaf) railTopRaf = requestAnimationFrame(syncRailTop); };
+  window.addEventListener('scroll', kickRailTop, { passive: true }); window.addEventListener('resize', kickRailTop);
   function go(n, quiet) {
     if (n < 1 || n > 5) return;
     step = n; visited[n] = true;
@@ -273,33 +358,88 @@
   }
   // 右下の固定ボタン（PDF／プレビュー／保存）を上部ツールバーへ。切り戻すときは元の場所へ
   const phone = () => window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
-  // ［プレビュー ▾］：▾ の中に［PDF 出力］（元のボタンを要素ごと移すだけ。id・onclick は不変。旧画面へ戻すときは元の位置へ返す）
+  // 出力ボタンは［📄 PDF］［📋 プレビュー］［💾 保存］を別々に見せる（以前は PDF を［プレビュー ▾］の中に入れていたが、新人が見つけられなかった＝ボタン配置レビュー）。
+  // ここでは、以前の▾メニューが残っていれば元に戻すだけ。［✏️ 編集］は閲覧中だけ保存ボタンの隣に出す（下の syncMode）
   function pvMenu(dock, on) {
-    const pdf = dock.querySelector('.qad-pdf'), pv = dock.querySelector('.qad-preview'); if (!pdf || !pv) return;
-    if (on) {
-      if ($('e2PvMore')) return;
-      const more = document.createElement('button'); more.type = 'button'; more.id = 'e2PvMore'; more.textContent = '▾'; more.setAttribute('aria-label', 'PDF 出力などのメニュー'); more.setAttribute('aria-haspopup', 'true');
-      const menu = document.createElement('div'); menu.id = 'e2PvMenu'; menu.hidden = true;
-      pv.after(more); more.after(menu); menu.appendChild(pdf);
-      more.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; });
-      menu.addEventListener('click', () => { menu.hidden = true; });
-      document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
-    } else {
-      const m = $('e2PvMenu'); if (m) { const p = m.querySelector('.qad-pdf'); if (p) dock.insertBefore(p, dock.firstChild); m.remove(); }
-      const mo = $('e2PvMore'); if (mo) mo.remove();
+    if (on) return;
+    const pdf = dock.querySelector('.qad-pdf'); const m = $('e2PvMenu');
+    if (m) { const p = m.querySelector('.qad-pdf'); if (p) dock.insertBefore(p, dock.firstChild); m.remove(); }
+    const mo = $('e2PvMore'); if (mo) mo.remove();
+  }
+  // ［✏️ 編集］と［💾 保存］を別のボタンにする：閲覧中は［✏️ 編集を始める］と、押せない［💾 保存］（見た目だけの別ボタン）を出し、本物の保存ボタン（#qadMode）は隠す。
+  // 編集中は本物の［💾 保存］だけ出す。#qadMode の文字・動きは cloud.js が決めるので、ここでは書き換えない（書き換えると cloud.js と取り合いになる）
+  let modeObs = null;
+  function syncMode() {
+    const mb = $('qadMode'), dock = $('quoteActionDock'); if (!mb || !dock) return;
+    let eb = $('e2EditBtn'), gh = $('e2SaveGhost');
+    if (!eb) { eb = document.createElement('button'); eb.type = 'button'; eb.id = 'e2EditBtn'; eb.className = 'qad-btn qad-edit-start'; eb.addEventListener('click', () => { if (!eb.disabled && typeof window.qpDockAction === 'function') window.qpDockAction(); }); dock.insertBefore(eb, mb); }
+    if (!gh) { gh = document.createElement('button'); gh.type = 'button'; gh.id = 'e2SaveGhost'; gh.className = 'qad-btn qad-save'; gh.disabled = true; gh.textContent = '💾 保存'; gh.title = '編集を始めると保存できます'; dock.insertBefore(gh, mb); }
+    const locked = mb.dataset.e2lock === '1';
+    const view = mb.classList.contains('qad-edit') || locked;
+    // 閲覧中（ロックでない）だけ［✏️ 編集を始める］（主）。ロック／閲覧のみ権限は［🔒 閲覧のみ］（薄い・押せない）を保存の位置に出す
+    H(eb, !view || locked); H(gh, !view);
+    if (eb.textContent !== '✏️ 編集を始める') eb.textContent = '✏️ 編集を始める';
+    if (eb.disabled) eb.disabled = false;
+    const gt = locked ? '🔒 閲覧のみ' : '💾 保存';
+    if (gh.textContent !== gt) gh.textContent = gt;
+    const ght = locked ? '他の人が編集中、または閲覧のみの権限です' : '編集を始めると保存できます'; if (gh.title !== ght) gh.title = ght;
+    // 未保存の点（保存ボタンの右上・編集中で未保存のときだけ）
+    const dirty = !view && dirtyNow();
+    if (mb.classList.contains('is-dirty') !== dirty) mb.classList.toggle('is-dirty', dirty);
+    const tt = dirty ? '未保存の変更があります' : '保存して作業終了';
+    if (!view && mb.title !== tt) mb.title = tt;
+    // ⑤の「出力する」枠：閲覧中の編集ボタン・保存の薄い表示・未保存の一文
+    const out = $('e2Out');
+    if (out) {
+      const oe = out.querySelector('[data-e2o="edit"]'), os = out.querySelector('[data-e2o="save"]'), ow = out.querySelector('.e2o-warn');
+      if (oe) H(oe, !view || locked);
+      if (os) { if (os.classList.contains('is-off') !== view) os.classList.toggle('is-off', view); const ot = locked ? '🔒 閲覧のみ' : '💾 保存'; if (os.textContent !== ot) os.textContent = ot; }
+      if (ow) H(ow, !dirty);
     }
   }
+  const dirtyNow = () => !!(window.quoteIsDirty && window.quoteIsDirty());
+  function watchMode() {
+    const mb = $('qadMode'); if (!mb || modeObs) return;
+    modeObs = new MutationObserver(() => syncMode());
+    modeObs.observe(mb, { attributes: true, attributeFilter: ['class'] });
+  }
+  function unwatchMode() {
+    if (modeObs) { modeObs.disconnect(); modeObs = null; }
+    ['e2EditBtn', 'e2SaveGhost'].forEach(id => { const e = $(id); if (e) e.remove(); });
+    const mb = $('qadMode'); if (mb) { mb.classList.remove('is-dirty'); mb.removeAttribute('title'); mb.title = '閲覧中は編集を開始／編集中は保存して作業終了'; }
+  }
+  // ステップ⑤の最後に、出力の 3 つのボタン（PDF・プレビュー・保存）をもう一度出す。上のバーのボタンは残したまま、元の関数を呼ぶだけ
+  function buildOut() {
+    if ($('e2Out')) return;
+    const nav = $('e2Nav'); if (!nav || !nav.parentNode) return;
+    const out = document.createElement('div'); out.id = 'e2Out';
+    out.innerHTML = '<p class="e2o-t">出力する</p><p class="e2o-d">できあがったら、ここから御見積書を出せます。</p>' +
+      '<p class="e2o-warn" hidden>● 未保存の変更があります。先に［💾 保存］をおすすめします。</p>' +
+      '<div class="e2o-btns"><button type="button" data-e2o="pv" class="e2o-pv">📋 プレビュー</button><button type="button" data-e2o="pdf" class="e2o-pdf">📄 PDF 出力</button><button type="button" data-e2o="files" class="e2o-files" title="見積に添えて送るファイル（3時間）や、案件の資料（14日）を、まとめて見る・置く">📁 案件のファイル</button><button type="button" data-e2o="edit" class="e2o-edit" hidden>✏️ 編集を始める</button><button type="button" data-e2o="save" class="e2o-save">💾 保存</button></div>';
+    nav.parentNode.insertBefore(out, nav);
+    out.addEventListener('click', e => {
+      const b = e.target.closest('[data-e2o]'); if (!b) return;
+      if (b.dataset.e2o === 'files') { if (typeof window.cfOpen === 'function') window.cfOpen('send'); else if (window.rmsShowFiles) window.rmsShowFiles(); return; }
+      if (b.dataset.e2o === 'edit') { if (typeof window.qpDockAction === 'function') window.qpDockAction(); }
+      else if (b.dataset.e2o === 'pdf' && typeof window.quickQuotePdf === 'function') window.quickQuotePdf();
+      else if (b.dataset.e2o === 'pv' && typeof window.openQuotePreview === 'function') window.openQuotePreview();
+      else if (b.dataset.e2o === 'save') { const mb = $('qadMode'); if (b.classList.contains('is-off')) return; if (mb && !mb.disabled) mb.click(); else if (typeof window.quoteShowToast === 'function') window.quoteShowToast('編集を始めると保存できます（上の［✏️ 編集を始める］）', 'info', 3000); }
+    });
+  }
+  const placeOut = () => { const out = $('e2Out'), nav = $('e2Nav'); if (out && nav && nav.parentNode && out.nextSibling !== nav) nav.parentNode.insertBefore(out, nav); };
+
   function moveDock(on) {
     const dock = $('quoteActionDock'), tb = $('saveToolbar'); if (!dock || !tb) return;
     if (on && phone()) { pvMenu(dock, true); return; }   // スマホ幅はドックを下に固定のまま、［プレビュー ▾］だけ付ける
-    if (on) { if (!dockHome) dockHome = { p: dock.parentNode, n: dock.nextSibling }; tb.appendChild(dock); dock.classList.add('e2-in-toolbar'); pvMenu(dock, true); }
+    if (on) { if (dock.parentNode === tb && dock.classList.contains('e2-in-toolbar')) return;   // もう上部にある（幅を変えるたびに入れ直すと、画面全体の CSS の計算し直しが起きて重い）
+      if (!dockHome) dockHome = { p: dock.parentNode, n: dock.nextSibling }; tb.appendChild(dock); dock.classList.add('e2-in-toolbar'); pvMenu(dock, true); }
     else { pvMenu(dock, false); if (dockHome) { dock.classList.remove('e2-in-toolbar'); dockHome.p.insertBefore(dock, dockHome.n); dockHome = null; } }
   }
 
   function apply(on) {
     root.classList.toggle('editor-v2', on);
     ls.set(KEY, on ? '1' : '0');
-    if (on) { build(); moveDock(true); moveRemark(true); try { window.lcCheck && window.lcCheck(); } catch (e) {} go(step, true); } else { moveRemark(false); try { window.lcCheck && window.lcCheck(); } catch (e) {} moveDock(false); document.body.classList.remove('e2-drawer'); const tab = $('tab-quote-make'); if (tab) delete tab.dataset.e2; try { window.rmsClose && 0; } catch (e) {} }
+    if (on) { build(); buildOut(); moveDock(true); moveRemark(true); placeOut(); watchMode(); syncMode(); try { window.lcCheck && window.lcCheck(); } catch (e) {} go(step, true); lastWide = null; syncRailWidth(); } else { { const t0 = $('tab-quote-make'); if (t0) t0.classList.remove('e2-rail-open', 'e2-rail-dock'); railOpen = false; } unwatchMode(); { const o = $('e2Out'); if (o) o.remove(); } moveRemark(false); try { window.lcCheck && window.lcCheck(); } catch (e) {} moveDock(false); document.body.classList.remove('e2-drawer'); const tab = $('tab-quote-make'); if (tab) delete tab.dataset.e2; try { window.rmsClose && 0; } catch (e) {} }
     syncBtn();
   }
   window.editorV2Set = apply;
@@ -313,12 +453,16 @@
     const ref = $('hdrDesignBtn'), b = document.createElement('a');
     b.id = 'hdrEditorV2Btn'; b.href = '#'; b.className = ref ? ref.className : ''; b.setAttribute('role', 'button');
     b.addEventListener('click', e => { e.preventDefault(); window.editorV2Toggle(); });
-    panel.appendChild(b); syncBtn(); return true;
+    const lab = document.createElement('p'); lab.className = 'hdr-panel-label'; lab.textContent = '画面の切替';
+    // Design 42-6：旧い画面は動く状態を保つだけ（新しい機能・見た目の改修は新しい画面だけ）
+    const note = document.createElement('p'); note.id = 'hdrEditorV2Note'; note.className = 'hdr-panel-note';
+    note.textContent = '旧い画面では一部の新しい機能は使えません';
+    panel.appendChild(lab); panel.appendChild(b); panel.appendChild(note); syncBtn(); return true;
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    let tries = 0; const t = setInterval(() => { if (addMenuBtn() || ++tries > 20) clearInterval(t); }, 300);
-    if (isOn()) { build(); moveDock(true); moveRemark(true); try { window.lcCheck && window.lcCheck(); } catch (e) {} go(1, true); }
+    // 旧い画面への切替の入口（☰ メニュー）は廃止（2026-11・新画面に一本化）。addMenuBtn は残置（未使用）
+    if (isOn()) { build(); buildOut(); moveDock(true); moveRemark(true); placeOut(); watchMode(); syncMode(); try { window.lcCheck && window.lcCheck(); } catch (e) {} go(1, true); lastWide = null; syncRailWidth(); }
     // 入力のたびに要約・合計を更新（軽く間引く）
     let raf = 0; const kick = () => { if (!isOn()) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(refresh); };
     window.addEventListener('resize', () => { if (isOn()) moveDock(true); });

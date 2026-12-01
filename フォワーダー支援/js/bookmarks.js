@@ -885,7 +885,7 @@ async function saveBm() {
   const note    = document.getElementById('bmFormNote')?.value.trim()   || null;
 
   if (!label) { quoteShowToast('⚠️ ラベルを入力してください', 'warn'); return; }
-  if (urlRaw && !url) { quoteShowToast('⚠️ URL は http:// または https:// で始まる形で入力してください（空白や引用符は使えません）', 'warn', 6500); return; }
+  if (urlRaw && !url) { quoteShowToast('⚠️ この URL は安全でない書き方のため保存できません（http:// か https:// で始まる URL にしてください。空白や引用符は使えません）', 'warn', 6500); return; }
   // 機能カテゴリは任意。未選択は「未分類」で登録し、後から整理できるようにする。
   const fnVal = fn || '未分類';
 

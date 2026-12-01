@@ -1,7 +1,7 @@
-// 🔧 ゆらぎ・未登録（マスター管理のハブ・Design 29 案B ①b）：名寄せの表を「1 行＝名前・件数・状態の札」に畳み、
+// 🔧 名前の整理（マスター管理のハブ・Design 29 案B ①b）：名寄せの表を「1 行＝名前・件数・状態の札」に畳み、
 // 開くと表記の一覧と「主ボタン 1 つ」を出す薄い表示層。既存の表（stats.js _renderGrouped）の DOM・ボタン・onclick は残し、
 // 行に要素を足して CSS（css/fix-hub.css）で出し分けるだけ。実際の登録・別名は既存の関数（statsToggleVote／synAddAlias）を呼ぶ。
-//   ・［この名前にまとめる］＝ゆらぎのある行（確認ダイアログ → 別名にまとめる → 下のバーに［元に戻す］）
+//   ・［この名前にまとめる］＝表記ゆれのある行（確認ダイアログ → 別名にまとめる → 下のバーに［元に戻す］）
 //   ・［☆ マスターに登録］＝未登録の単独の行（→ 下のバーに［元に戻す］）
 //   ・メンバー（承認制）は「申請」の文言・元に戻すは出さない（申請は管理者が承認するまで確定しない）
 //   ・☆登録・→別名にする・≠別物 などは行の［⋯ その他 ▾］の中
@@ -23,7 +23,7 @@
     const field = FIELD[kind], chips = chipsOf(tr), isSyn = tr.classList.contains('stats-syn-row'), hasV = tr.classList.contains('stats-has-variant') && chips.length > 1;
     const tog = document.createElement('button'); tog.type = 'button'; tog.className = 'fh-tog'; tog.setAttribute('aria-expanded', 'false'); tog.title = '開く／閉じる'; tog.textContent = '▶';
     val.insertBefore(tog, val.firstChild);
-    // 状態の札（ゆらぎは既存の「ゆらぎ N種」の札を使う）
+    // 状態の札（表記ゆれは既存の「表記ゆれ N種」の札を使う）
     let st = '';
     if (isSyn) st = '<span class="fh-st fh-st-ok">整理済み</span>';
     else if (!hasV) st = chips[0] && chips[0].voted ? '<span class="fh-st fh-st-ok">登録済み</span>' : '<span class="fh-st fh-st-new">未登録</span>';
@@ -45,6 +45,38 @@
     val.addEventListener('click', e => { if (e.target.closest('button, a, input, select')) return; flip(); });
     bar.querySelector('.fh-more').addEventListener('click', e => { const o = tr.classList.toggle('fh-more-on'); e.currentTarget.setAttribute('aria-expanded', o); });
     bar.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act, tr, kind, field); });
+    // Design 42-5：スマホでは表記ごとの「☆ 登録」と「☆ マスターに登録」を 1 つのボタンにし、押すと下から 2 択
+    tr.querySelectorAll('.stats-chip').forEach(c => {
+      const v = c.querySelector('.stats-vote-btn'), sy = c.querySelector('.stats-syn-star');
+      if (!v || !sy || c.querySelector('.fh-star1')) return;
+      const one = document.createElement('button'); one.type = 'button'; one.className = 'fh-star1';
+      one.textContent = (v.classList.contains('stats-voted') || sy.classList.contains('on')) ? '⭐ 登録' : '☆ 登録';
+      one.addEventListener('click', e => { e.stopPropagation(); starSheet(c, v, sy); });
+      v.parentNode.insertBefore(one, v);
+    });
+  }
+  // Design 42r-3：1 つめは「自分の 1 票」、2 つめは「マスターに登録」（承認制のメンバーは押せない理由を 1 行）
+  function starOpts(voted, canon) {
+    const restricted = typeof window.statsAliasNeedsApproval === 'function' && !!window.statsAliasNeedsApproval();
+    const o1 = '<button type="button" class="fh-star-opt" data-k="v"><b>' + (voted ? '★ 1票を入れています（取り消す）' : '☆ 自分の1票を入れる') + '</b><small>票が集まると、マスターに入れる候補になります</small></button>';
+    const o2 = restricted
+      ? '<button type="button" class="fh-star-opt" disabled><b>☆ マスターに登録（チームで使う）</b><small>マスターへの登録は管理者が行います（名前をまとめるときは「まとめるを申請」から）</small></button>'
+      : '<button type="button" class="fh-star-opt" data-k="s"><b>' + (canon ? '⭐ マスターの設定を外す' : '☆ マスターに登録（チームで使う）') + '</b><small>' + (canon ? 'チームの候補から外れます' : 'すぐにチームの候補に出ます') + '</small></button>';
+    return '<div class="fh-star-opts">' + o1 + o2 + '</div>';
+  }
+  function starSheet(chip, v, sy) {
+    const old = document.getElementById('fhStarSheet'); if (old) old.remove();
+    const name = (chip.querySelector('.stats-chip-text')?.textContent || '').replace(/^\s*⭐\s*/, '').trim();
+    const w = document.createElement('div'); w.id = 'fhStarSheet'; w.className = 'sm-sheet-wrap';
+    const voted = v.classList.contains('stats-voted'), canon = sy.classList.contains('on');
+    w.innerHTML = '<div class="sm-sheet-bg"></div><div class="sm-sheet" role="dialog" aria-label="登録のしかた"><div class="sm-sheet-head"><b>「' + esc(name) + '」を登録</b><button type="button" class="sm-btn" data-x aria-label="閉じる">✕</button></div>' +
+      starOpts(voted, canon) + '</div>';
+    document.body.appendChild(w);
+    w.addEventListener('click', e => {
+      if (e.target.classList.contains('sm-sheet-bg') || e.target.closest('[data-x]')) { w.remove(); return; }
+      const o = e.target.closest('[data-k]'); if (!o) return;
+      w.remove(); (o.dataset.k === 'v' ? v : sy).click();
+    });
   }
   function enhance() {
     if (busy) return; busy = true;

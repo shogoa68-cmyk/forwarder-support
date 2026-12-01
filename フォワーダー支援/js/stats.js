@@ -206,6 +206,7 @@
       if (v == null || v === '' || (Array.isArray(v) && !v.length)) return;
       let t;
       if (sc.contacts) t = v.map(c => [c.name, c.dept, c.phone, c.email].filter(Boolean).join(' ')).join(' ／ ');
+      else if (sc.sites) t = v.map(c => [c.name, c.kind, c.address].filter(Boolean).join(' ')).join(' ／ ');
       else if (sc.areas) t = v.map(k => window.areaLabel ? window.areaLabel(k) : k).join('、');
       else if (sc.country) t = window.countryLabel ? window.countryLabel(v) : v;
       else t = Array.isArray(v) ? v.join('、') : String(v);
@@ -373,7 +374,7 @@
     }
     return out;
   }
-  // お客様名を全プリセットから収集（ゆらぎ件数の集計用。お客様タブ自体は別途集計）。
+  // お客様名を全プリセットから収集（表記ゆれ件数の集計用。お客様タブ自体は別途集計）。
   function _gatherCustomers(source) {
     const out = [];
     if (source !== 'cloud') _getLocalPresets().forEach(p => { const v = (((p.data || {}).fields || {})['qf-customer'] || '').trim(); if (v) out.push(v); });
@@ -394,7 +395,7 @@
     return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([value, count]) => ({ value, count }));
   }
 
-  // ゆらぎ判定用の正規化キー。NFKC で全角英数・半角カナ・㈱等の互換文字を統一し、
+  // 表記ゆれ判定用の正規化キー。NFKC で全角英数・半角カナ・㈱等の互換文字を統一し、
   // 記号・空白・長音等を除去、カタカナはひらがなへ寄せる。
   // field==='customer' のときは日本の法人格（株式会社／(株)／㈱／有限会社／合同会社…）を
   // 社名本体から切り離し、位置（前置・後置）の違いだけを吸収する（「株式会社ハブネット」＝「ハブネット(株)」）。
@@ -534,11 +535,11 @@
 
   // === レンダリングヘルパー ===
 
-  function _esc(s)  { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function _esc(s)  { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
   // onclick 属性内のシングルクォート文字列リテラル用エスケープ。
   // HTML エンティティ（&#39;）はブラウザが JS 実行前に ' に戻してしまい構文エラーになるため、
   // JS の \' エスケープを使う（HTML は \ をデコードしない）。
-  function _ea(s)   { return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+  function _ea(s)   { return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
   // HTML value="" 属性用
   function _eav(s)  { return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 
@@ -589,6 +590,13 @@
     const chips = [];
     schema.forEach(s => {
       const raw = details[s.key];
+      if (s.sites) {
+        const list = Array.isArray(raw) ? raw.filter(c => c && (c.name || c.address)) : [];
+        if (!list.length) return;
+        const tip = list.map(c => '・' + [c.name, c.kind, c.address, c.terms].filter(Boolean).join(' / ')).join('\n');
+        chips.push(`<span class="stats-md-chip" title="${_eav(s.label + '：' + list.length + '件\n' + tip)}"><b>${_esc(s.label)}</b>📍 ${list.length}件</span>`);
+        return;
+      }
       if (s.contacts) {
         const list = typeof window.mdContactsOf === 'function' ? window.mdContactsOf(details) : (Array.isArray(raw) ? raw : []);
         if (!list.length) return;
@@ -665,7 +673,7 @@
       h += `<span class="stats-syn-into" title="「${_eav(canon)}」の別名になっています">→${_esc(canon)}</span>` +
            `<button class="stats-syn-unmerge" onclick="statsSynUnmerge('${_ea(field)}','${_ea(value)}')" title="別名から外す">✕</button>`;
     } else if (canons.size) {
-      h += `<button class="stats-syn-merge" onclick="statsSynMergePicker('${_ea(field)}','${_ea(value)}',this)" title="既存のマスターの別名にする（件数が合算されます）">→ 別名にする</button>`;
+      h += `<button class="stats-syn-merge" onclick="statsSynMergePicker('${_ea(field)}','${_ea(value)}',this)" title="この名前も、選んだマスターと同じものとして扱います。件数が合算されます（過去の案件の入力は書き換わりません）">→ 別名にする</button>`;
     }
     return h;
   }
@@ -744,6 +752,8 @@
     return out;
   }
 
+  // 使っている案件の数（読み込み済みの案件から数える。スマホの先のお客様の一覧などから）
+  window.statsCasesCount = function (field, value) { try { return _casesUsing(field, value).length; } catch (e) { return null; } };
   // 「使用案件」ポップオーバー（body 直下に fixed 配置、既存 syn-suggest と同じ流儀）
   let _usagePop = null;
   function _usagePopOutsideClick(e) {
@@ -818,9 +828,9 @@
     return h;
   }
 
-  // ゆらぎグループ表示（nm/sv/carrier/port 共通）。
+  // 表記ゆれグループ表示（nm/sv/carrier/port 共通）。
   // 手動の同義グループ（⭐代表→統合）は単位タブと同様に1行へ統合表示し、
-  // それ以外は従来どおり自動ゆらぎ検出グループとして表示（併存）。
+  // それ以外は従来どおり自動表記ゆれ検出グループとして表示（併存）。
   // === 並べ替え（件数順／名前順）===
   // 名前順にすると似た表記が隣接し、代表登録（⭐代表→統合）作業がしやすくなる。
   let _statsSort = 'count';   // 'count' | 'name'
@@ -854,7 +864,7 @@
     _listLimit = {};
     _renderActivePane();
   };
-  // 「ゆらぎありのみ」表示フィルタ：表記ゆれ（同じ読みで複数の表記）がある項目だけを表示する。
+  // 「表記ゆれありのみ」表示フィルタ：表記ゆれ（同じ読みで複数の表記）がある項目だけを表示する。
   let _statsFluctOnly = false;
   window.statsToggleFluct = function () {
     _statsFluctOnly = !_statsFluctOnly;
@@ -869,7 +879,7 @@
            `<label class="stats-unorg-toggle sm-f-unorg" title="⭐マスター登録済み・別名として整理済みの項目を隠し、未整理の項目だけ表示します">` +
            `<input type="checkbox" onchange="statsToggleUnorganized()"${_statsUnorganizedOnly ? ' checked' : ''}> 未整理のみ表示</label>` +
            `<label class="stats-unorg-toggle sm-f-fluct" title="表記ゆれ（同じ読みで複数の表記）がある項目だけ表示します">` +
-           `<input type="checkbox" onchange="statsToggleFluct()"${_statsFluctOnly ? ' checked' : ''}> ゆらぎありのみ表示</label></div>`;
+           `<input type="checkbox" onchange="statsToggleFluct()"${_statsFluctOnly ? ' checked' : ''}> 表記ゆれありのみ表示</label></div>`;
   }
 
   // サブコン・キャリア：「所属グループ」ごとの合計（グループ傘下の会社の件数を合算して内訳を出す）
@@ -917,7 +927,7 @@
       return { g, own, aliasCnt, total: own + aliasCnt };
     });
     synRows.sort((a, b) => _statsSort === 'name' ? _cmpName(a.g.canonical, b.g.canonical) : b.total - a.total);
-    // 残りの自動ゆらぎグループ（同義グループに取り込まれた値を除外）
+    // 残りの自動表記ゆれグループ（同義グループに取り込まれた値を除外）
     const restGroups = [];
     groups.forEach((g, gIdx) => {
       const variants = g.variants.filter(v => !consumed.has(v.value));
@@ -927,9 +937,9 @@
     if (_statsSort === 'name') restGroups.sort((a, b) => _cmpName(a.variants[0].value, b.variants[0].value));
 
     // 「未整理のみ」フィルタ：同義グループ行（＝整理済み）を隠し、まだ手つかずの
-    // 単独項目（個別マスター登録もされていないもの）だけ残す。ゆらぎ複数種の行は
+    // 単独項目（個別マスター登録もされていないもの）だけ残す。表記ゆれ複数種の行は
     // まだ同義グループに統合されていない＝手つかずなので常に表示する。
-    // 「ゆらぎありのみ」：同義グループ（整理済み）は隠し、複数表記のある自動ゆらぎグループだけ残す。
+    // 「表記ゆれありのみ」：同義グループ（整理済み）は隠し、複数表記のある自動表記ゆれグループだけ残す。
     const visSynRows  = (_statsUnorganizedOnly || _statsFluctOnly) ? [] : synRows;
     let visRestGroups = _statsUnorganizedOnly
       ? restGroups.filter(g => g.variants.length > 1 || !_masterRegistered(mf, g.variants[0].value, null, synCanons))
@@ -939,7 +949,7 @@
     if (!visSynRows.length && !visRestGroups.length) {
       e.innerHTML = _sortToolbar() + (synRows.length || restGroups.length
         ? (_statsFluctOnly
-            ? '<p class="stats-empty">ゆらぎのある項目はありません。</p>'
+            ? '<p class="stats-empty">表記ゆれのある項目はありません。</p>'
             : '<p class="stats-empty">🎉 未整理の項目はありません。すべてマスター登録済み（または別名として整理済み）です。</p>')
         : '<p class="stats-empty">データなし</p>');
       return;
@@ -954,7 +964,7 @@
     const shownRest = visRestGroups.slice(0, Math.max(0, pageLimit - shownSyn.length));
 
     let h = _sortToolbar() + _groupSummaryHtml(mf, cntMap, synAliasOf) +
-            '<p class="stats-syn-hint">「☆ マスターに登録」で正しい名前を決め、他の表記を「→ 別名にする」でまとめると、⭐行に集約され件数が合算されます（非破壊）。表記ゆれの一括置換は「ゆらぎ N種」バッジから。</p>' +
+            '<p class="stats-syn-hint">「☆ マスターに登録」で正しい名前を決め、他の表記を「→ 別名にする」でまとめると、⭐行に集約され件数が合算されます（非破壊）。表記ゆれの一括置換は「表記ゆれ N種」バッジから。</p>' +
             (field === 'carrier' ? '<p class="stats-syn-hint">🔀 キャリアはサブコンのマスターとして登録します（ここでの登録・別名は、マスター管理の「サブコン」に入ります。集計は幹線輸送の入力から数えます）。</p>' : '') +
             `<table class="stats-table stats-nm-table"><thead><tr>` +
             `<th>${colLabel}</th><th class="stats-num-col">合計</th><th>別名・略称 / バリアント</th>` +
@@ -985,7 +995,7 @@
            `</td></tr>`;
     });
 
-    // --- 残りの自動ゆらぎグループ ---
+    // --- 残りの自動表記ゆれグループ ---
     shownRest.forEach(g => {
       const hasV = g.variants.length > 1;
       const gId  = paneId + '-' + g.origIdx;
@@ -996,7 +1006,7 @@
         if (g.isAbbrevGroup) {
           h += ` <span class="stats-variant-badge stats-variant-badge--abbrev" title="別名として登録された表記">別名 ${g.variants.length}種</span>`;
         } else {
-          h += ` <button class="stats-variant-badge stats-variant-badge--link" onclick="statsJumpToAlias('${gId}')" title="エイリアス是正タブで一括登録">ゆらぎ ${g.variants.length}種</button>`;
+          h += ` <button class="stats-variant-badge stats-variant-badge--link" onclick="statsJumpToAlias('${gId}')" title="エイリアス是正タブで一括登録">表記ゆれ ${g.variants.length}種</button>`;
         }
       }
       h += `</td>`;
@@ -1010,7 +1020,7 @@
              `<span class="stats-chip-text">${_usageSpan(field, v.value)}</span>` +
              `<span class="stats-chip-cnt">×${v.count}</span>` +
              _voteBtn(mf, v.value, synCanons) +
-             (hasV ? `<button class="stats-excl-chip-btn" onclick="statsExcludeVariant('${_ea(field)}','${_ea(v.value)}')" title="ゆらぎ判定から除外（別物として扱う）">≠</button>` : '') +
+             (hasV ? `<button class="stats-excl-chip-btn" onclick="statsExcludeVariant('${_ea(field)}','${_ea(v.value)}')" title="表記ゆれ判定から除外（別物として扱う）">≠</button>` : '') +
              _synBtns(aliasField, v.value, synCanons, synAliasOf, cntMap) +
              `</span>`;
       });
@@ -1091,6 +1101,7 @@
       );
     }
     // エイリアス是正は独立した「🗂 マスター管理」タブへ移設済み。そちらへ遷移。
+    _markReturn();
     const catBtn = document.querySelector('.cat-btn[aria-controls="tab-master"]');
     if (typeof window.switchCategory === 'function' && catBtn) window.switchCategory('master', catBtn);
     if (typeof window.masterSetPane === 'function') window.masterSetPane('alias');
@@ -1113,20 +1124,22 @@
     }
   }
   window.statsJumpToMaster = async function (field, value, openDetail) {
+    // 重さの対策（2026-11）：以前は「タブを開く（initMasterTab がクラウドを読み込んで描画）」と「ここでもう一度
+    // クラウドを読み込んで描画」が二重に走り、さらに種別の絞り込みでもう一度描き直していた。
+    // いまは絞り込みを先に決めてから開き（描画は 1 回）、読み込みは共通の 1 本（_ensureMasterData）だけにする。
+    _markReturn();
+    // openDetail にタブ名（'news'／'cases'／'rules' など）を渡すと、詳細をそのタブで開く（master-tabs.js が読む）
+    window.__mtWantTab = typeof openDetail === 'string' ? openDetail : '';
+    _masterFieldFilter = field || 'all';
+    _masterDeal = ''; _masterSvType = ''; _masterRegion = ''; _masterSub = ''; _masterAreaKind = ''; _masterArea = ''; _masterSort = 'name';
+    _jumpPending = true;
+    const tab = document.getElementById('tab-master');
     const catBtn = document.querySelector('.cat-btn[aria-controls="tab-master"]');
-    if (typeof window.switchCategory === 'function' && catBtn) window.switchCategory('master', catBtn);
-    if (typeof window.masterSetPane === 'function') window.masterSetPane('master');
-    // クラウド最新化してからフィルタ・スクロール（ローカルのみの場合は同期的に完了する）
-    if (_cloud()) {
-      _cvMap = null;
-      await _loadCloudVotes();
-      if (typeof window.synLoadCloud === 'function') await window.synLoadCloud();
-      if (typeof window.mdLoadCloud === 'function') await window.mdLoadCloud();
-      if (typeof window.arLoadCloud === 'function') await window.arLoadCloud();
-      if (typeof window.arRefreshDatalist === 'function') window.arRefreshDatalist();
-    }
-    if (typeof window.statsMasterSetFilter === 'function') window.statsMasterSetFilter(field);
-    else _renderMaster();
+    if (!(tab && tab.classList.contains('active')) && typeof window.switchCategory === 'function' && catBtn) window.switchCategory('master', catBtn);
+    else masterSetPane('master');
+    let refreshed = false;
+    try { refreshed = await _ensureMasterData(); } finally { _jumpPending = false; }
+    if (refreshed) _renderMaster();
     _scrollToMasterRow(field, value, openDetail);
   };
 
@@ -1515,8 +1528,8 @@
     return c === 'JPY' ? '¥' + Math.round(n).toLocaleString('ja-JP') : c + ' ' + n.toLocaleString('ja-JP', { maximumFractionDigits: 2 });
   }
 
-  function _ledgerBuild(source) {
-    const period = document.getElementById('statsPeriod')?.value || 'all';
+  function _ledgerBuild(source, opts) {
+    const period = (opts && opts.all) ? 'all' : (document.getElementById('statsPeriod')?.value || 'all');
     const now = Date.now();
     const cutoff = { all: 0, month: now - 30 * 86400000, q3: now - 91 * 86400000, year: now - 365 * 86400000 }[period] || 0;
     const out = [];
@@ -1537,6 +1550,7 @@
         pod: isCloud ? (p.pod || '').trim() : _routeFromFields(f, 'pod'),
         creator: isCloud && p.created_by ? _creatorName(p.created_by) : '',
         ts,
+        issue: (f['qf-date'] || '').trim(),   // 発行日（💹 運賃チャートが時期の目安に使う）
       };
       d.rows.forEach(r => {
         if (!r || r._type !== 'data' || !Array.isArray(r.cells)) return;
@@ -1560,6 +1574,8 @@
     return out;
   }
 
+  // 💹 運賃チャート（業界ニュース分析）用：チーム共有の全案件の明細を 1 行ずつ（期間の絞り込みなし・読むだけ）
+  window.statsRateRows = function () { try { return _ledgerBuild('cloud', { all: true }); } catch (e) { return []; } };
   window.statsLedgerSet = function (key, val) {
     _ledgerF[key] = val;
     if (key !== 'status' && key !== 'sort' && key !== 'mode' && key !== 'dir') {
@@ -2100,8 +2116,8 @@
       const aliasCount = (g.aliases || []).reduce((s, a) => s + (countMap[a] || 0), 0);
       displayList.push({ type: 'canonical', canonical: g.canonical, ownCount, aliasCount, total: ownCount + aliasCount, aliases: g.aliases || [] });
     });
-    // 代表・統合済みでない表記だけを未整理として並べる。正規化キーが同じ表記（ゆらぎ）は
-    // 隣り合う行にまとめ、先頭行に「ゆらぎ N種」バッジを付ける。
+    // 代表・統合済みでない表記だけを未整理として並べる。正規化キーが同じ表記ゆれは
+    // 隣り合う行にまとめ、先頭行に「表記ゆれ N種」バッジを付ける。
     const ungroupedGroups = [];
     rawGroups.forEach(g => {
       const rest = g.variants.filter(v => !canonicalSet.has(v.value) && !aliasToCanon[v.value]);
@@ -2117,14 +2133,14 @@
     }));
 
     // 「未整理のみ」フィルタ：代表（⭐）に統合済みの単位グループを隠し、
-    // まだ代表未設定の単位（ungrouped）だけ表示する。「ゆらぎありのみ」は複数表記のある未整理単位だけ。
+    // まだ代表未設定の単位（ungrouped）だけ表示する。「表記ゆれありのみ」は複数表記のある未整理単位だけ。
     let visList = displayList;
     if (_statsUnorganizedOnly) visList = visList.filter(it => it.type !== 'canonical');
     if (_statsFluctOnly)       visList = visList.filter(it => it.type === 'ungrouped' && it.fluct);
 
     if (!visList.length) {
       e.innerHTML = _sortToolbar() + (_statsFluctOnly
-        ? '<p class="stats-empty">ゆらぎのある単位はありません。</p>'
+        ? '<p class="stats-empty">表記ゆれのある単位はありません。</p>'
         : '<p class="stats-empty">🎉 未整理の単位はありません。すべてマスター登録・別名の整理済みです。</p>');
       return;
     }
@@ -2152,7 +2168,7 @@
              `</tr>`;
       } else {
         const badge = (item.fluct && item.first)
-          ? ` <span class="stats-variant-badge" title="読みが同じ表記が複数あります（${item.fluctN}種）。マスターを決めて別名にすると件数が合算されます">ゆらぎ ${item.fluctN}種</span>`
+          ? ` <span class="stats-variant-badge" title="読みが同じ表記が複数あります（${item.fluctN}種）。マスターを決めて別名にすると件数が合算されます">表記ゆれ ${item.fluctN}種</span>`
           : '';
         h += `<tr class="ua-ungrouped-row${item.fluct ? ' stats-has-variant' : ''}">` +
              `<td class="stats-val">${_usageSpan('un', item.value)}${badge}</td>` +
@@ -2160,7 +2176,7 @@
              `<td></td>` +
              `<td class="ua-ops">` +
              `<button class="ua-set-canon" onclick="uaSetCanonical('${_ea(item.value)}')" title="この単位をマスター（正しい名前）として登録">⭐ マスターに</button>` +
-             `<button class="ua-merge-btn" onclick="uaShowMergePicker('${_ea(item.value)}',this)" title="既存のマスターの別名にする">→ 別名にする</button>` +
+             `<button class="ua-merge-btn" onclick="uaShowMergePicker('${_ea(item.value)}',this)" title="この名前も、選んだマスターと同じものとして扱います（過去の案件の入力は書き換わりません）">→ 別名にする</button>` +
              `</td></tr>`;
       }
     });
@@ -2533,14 +2549,14 @@
     });
     const groups = [...map.values()].sort((a, b) => b.count - a.count);
 
-    // ゆらぎグループ化（表記ゆれを検出）
+    // 表記ゆれグループ化（表記ゆれを検出）
     const custExcl = new Set(
       (typeof window.arGetExclusions === 'function' ? window.arGetExclusions() : [])
         .filter(e => e.field === 'customer').map(e => e.value)
     );
     const custNames = groups.map(g => g.customer).filter(Boolean);
     const custGroups = _groupSimilar(custNames, custExcl, 'customer');
-    // 正規化キー → グループ先頭名のマップ（ゆらぎバッジ用）
+    // 正規化キー → グループ先頭名のマップ（表記ゆれバッジ用）
     const normToCanon = new Map();
     custGroups.forEach(cg => {
       if (cg.variants.length > 1) cg.variants.forEach(v => normToCanon.set(_normalize(v.value, 'customer'), cg));
@@ -2614,8 +2630,8 @@
            `</tr>`;
     });
 
-    // --- 残りのお客様（自動ゆらぎ検出は従来表示）---
-    // ゆらぎありのみ：同じゆらぎクラスタの表記が隣り合うよう正規化キー順に並べる
+    // --- 残りのお客様（自動表記ゆれ検出は従来表示）---
+    // 表記ゆれありのみ：同じ表記ゆれクラスタの表記が隣り合うよう正規化キー順に並べる
     const restCust = _statsFluctOnly
       ? [...groups].sort((a, b) => _cmpName(_normalize(a.customer, 'customer'), _normalize(b.customer, 'customer')) || b.count - a.count)
       : (_statsSort === 'name'
@@ -2632,7 +2648,7 @@
       const persons = [...g.persons].join('、') || '—';
       const stHtml = _stHtml(g.statuses);
 
-      // ゆらぎバッジ（同じ正規化キーに複数表記がある場合）
+      // 表記ゆれバッジ（同じ正規化キーに複数表記がある場合）
       const cg = cg0;
       let variantBadge = '';
       if (cg && cg.variants.length > 1 && cg.variants[0].value === g.customer) {
@@ -2641,7 +2657,7 @@
         _renderedGroups[gId] = { aliasField: 'customer', variants: cg.variants };
         variantBadge = cg.isAbbrevGroup
           ? ` <span class="stats-variant-badge stats-variant-badge--abbrev" title="別名として登録された表記">別名 ${cg.variants.length}種</span>`
-          : ` <button class="stats-variant-badge stats-variant-badge--link" onclick="statsJumpToAlias('${gId}')" title="エイリアス是正タブで一括登録">ゆらぎ ${cg.variants.length}種</button>`;
+          : ` <button class="stats-variant-badge stats-variant-badge--link" onclick="statsJumpToAlias('${gId}')" title="エイリアス是正タブで一括登録">表記ゆれ ${cg.variants.length}種</button>`;
         gIdx++;
       }
 
@@ -2662,7 +2678,7 @@
     e.innerHTML = shownRows
       ? h + '</tbody></table>' + _moreHtml('statsPane-customer', shownRows)
       : _sortToolbar() + (_statsFluctOnly
-          ? '<p class="stats-empty">ゆらぎのある項目はありません。</p>'
+          ? '<p class="stats-empty">表記ゆれのある項目はありません。</p>'
           : '<p class="stats-empty">🎉 未整理の項目はありません。すべてマスター登録済み（または別名として整理済み）です。</p>');
   }
 
@@ -2726,11 +2742,18 @@
     const m = _regModalEl(); if (!m) return;
     m.remove();
     if (!document.getElementById('mdDetailModal')) document.body.classList.remove('md-modal-open');
+    if (typeof window.cloudRefreshDashList === 'function') window.cloudRefreshDashList();   // ダッシュボードの「マスター登録」ボタン／詳細リンクを最新に（登録・申請したあと）
   };
-  window.statsMasterToggleRegister = function () {
+  // 種別・名前を入れた状態で登録モーダルを開く（ダッシュボードの未登録のお客様の「マスター登録」から）。画面は切り替えない
+  window.statsOpenRegister = function (field, value) {
+    if (_regModalEl()) window.statsMasterCloseRegister();
+    window.statsMasterToggleRegister({ field: field, value: value });
+  };
+  window.statsMasterToggleRegister = function (preset) {
     if (_regModalEl()) { window.statsMasterCloseRegister(); return; }
     window.statsCloseMasterDetail();
-    const cur = _REG_FIELDS.some(f => f[0] === _masterFieldFilter) ? _masterFieldFilter : 'sv';
+    const pf = preset && typeof preset === 'object' && _REG_FIELDS.some(f => f[0] === preset.field) ? preset.field : '';
+    const cur = pf || (_REG_FIELDS.some(f => f[0] === _masterFieldFilter) ? _masterFieldFilter : 'sv');
     const req = _approvalOn() && !_isAdmin();   // 承認制のメンバー：登録ではなく「申請」（管理者が承認するとマスターになる）
     const m = document.createElement('div');
     m.id = 'masterNewModal'; m.className = 'md-modal-overlay'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
@@ -2758,6 +2781,7 @@
       box.hidden = !box.innerHTML.trim();
     };
     sel.addEventListener('change', paint); paint();
+    if (pf && preset.value) inp.value = String(preset.value);   // 名前を入れた状態で開く
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); window.statsMasterAddCanonical(); } });
     m.addEventListener('click', e => { if (e.target === m || e.target.closest('.md-modal-close')) window.statsMasterCloseRegister(); });
     inp.focus();
@@ -2790,11 +2814,13 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') _closeOpsMenu(); });
   // 個別マスターの解除（確認つき。入力候補から外れる）
   window.statsMasterRemove = async function (field, value) {
+    // Design 42-4：使っている案件の数を出す（読み込み済みの案件から数える＝追加の通信なし）
+    let n = null;
+    try { n = _casesUsing(field, value).length; } catch (e) { n = null; }
     const ok = await window.uiConfirm({
-      title: 'マスターから解除しますか？',
-      lines: [(_FIELD_LABEL[field] || field) + '「' + value + '」を、チーム共有のマスター（入力候補）から外します。', '見積データそのものは削除されません。'],
-      irreversible: '解除すると、入力候補から消えます（再び使うには、あらためて登録・申請が必要です）。',
-      okLabel: '外す', danger: true,
+      title: '「' + value + '」をマスターから解除しますか？',
+      lines: [(n == null ? 'この名前を使っている案件があるかもしれません。' : 'この名前を使っている案件：' + n + ' 件'), '案件の中の表記はそのまま残ります（マスターの候補に出なくなるだけ）。'],
+      cancelLabel: 'やめる', okLabel: '解除する', danger: true,
     });
     if (ok) await window.statsToggleVote(field, value);
   };
@@ -2948,14 +2974,14 @@
     _todoOpen = !(_todoOpen === null ? false : _todoOpen);
     const t = document.getElementById('mhTodo'); if (!t) return;
     t.classList.toggle('is-closed', !_todoOpen);
-    const h = t.querySelector('.mh-todo-h'); if (h) { h.setAttribute('aria-expanded', _todoOpen); const c = h.querySelector('.mh-todo-c'); if (c) c.textContent = _todoOpen ? '▲ 閉じる' : '▼ 開く（ゆらぎチェック・申請・お知らせ）'; }
+    const h = t.querySelector('.mh-todo-h'); if (h) { h.setAttribute('aria-expanded', _todoOpen); const c = h.querySelector('.mh-todo-c'); if (c) c.textContent = _todoOpen ? '▲ 閉じる' : '▼ 開く（表記ゆれチェック・申請・お知らせ）'; }
   };
   function _renderMaster() {
     const act = document.activeElement;
     const keep = act && act.id === 'masterSearch' ? { s: act.selectionStart, e: act.selectionEnd } : null;
     _renderMasterInner();
     _applyIndexBar();
-    if (typeof window.driftRenderCard === 'function') window.driftRenderCard();   // 🔍 ゆらぎチェックのカード（js/drift-check.js）
+    if (typeof window.driftRenderCard === 'function') window.driftRenderCard();   // 🔍 表記ゆれチェックのカード（js/drift-check.js）
     const inp = document.getElementById('masterSearch');
     if (inp && keep) { inp.focus(); try { inp.setSelectionRange(keep.s, keep.e); } catch (e) { /* 無視 */ } }
     const c = document.getElementById('masterSearchCount');
@@ -3180,17 +3206,17 @@
       _masterHitCount = rowsAll.length;
     }
 
-    // 画面の上に縦に積んでいたお知らせ（ゆらぎチェック・取引ルールの再確認・移行の案内・申請）を「📋 今日やること」の 1 枚にまとめる（Design 29・案B ②）。
+    // 画面の上に縦に積んでいたお知らせ（表記ゆれチェック・取引ルールの再確認・移行の案内・申請）を「📋 今日やること」の 1 枚にまとめる（Design 29・案B ②）。
     // 件数のタイルは上に残し、本体は開閉できる（承認待ちがあるときは開いて始まる・選んだ開閉は覚える）。DOM・id（#driftCard など）は不変。
     const _todoBody = '<div id="driftCard" class="drift-card"></div>' + _crStaleNotice() + (typeof window.masterTopNoticeHtml === 'function' ? window.masterTopNoticeHtml() : '') + _requestsHtml();
     const _pendN = _approvalOn() ? (_isAdmin() ? _reqs.filter(r => r.status === 'pending').length : _reqs.filter(r => r.requested_by === _me() && r.status === 'pending').length) : 0;
     if (_todoOpen === null) _todoOpen = _pendN > 0;
     const headH = _masterHeadHtml(totalCount, allSyn.length) +
-      '<div id="mhTodo" class="mh-todo' + (_todoOpen ? '' : ' is-closed') + '"><button type="button" class="mh-todo-h" aria-expanded="' + _todoOpen + '" onclick="statsMhTodoToggle()">📋 今日やること' + (_pendN ? ' <span class="mh-todo-n">' + (_isAdmin() ? '承認待ち ' : '申請中 ') + _pendN + '</span>' : '') + '<span class="mh-todo-c">' + (_todoOpen ? '▲ 閉じる' : '▼ 開く（ゆらぎチェック・申請・お知らせ）') + '</span></button><div class="mh-todo-b">' + _todoBody + '</div></div>';
+      '<div id="mhTodo" class="mh-todo' + (_todoOpen ? '' : ' is-closed') + '"><button type="button" class="mh-todo-h" aria-expanded="' + _todoOpen + '" onclick="statsMhTodoToggle()">📋 今日やること' + (_pendN ? ' <span class="mh-todo-n">' + (_isAdmin() ? '承認待ち ' : '申請中 ') + _pendN + '</span>' : '') + '<span class="mh-todo-c">' + (_todoOpen ? '▲ 閉じる' : '▼ 開く（表記ゆれチェック・申請・お知らせ）') + '</span></button><div class="mh-todo-b">' + _todoBody + '</div></div>';
     if (!rowsAll.length) {
       e.innerHTML = headH + formH + chipsH + (_terms.length
         ? '<p class="stats-empty">「' + _esc(_masterQuery.trim()) + '」に一致するマスターはありません。<br><button type="button" class="master-type-preset" onclick="statsMasterClearQuery()">検索をクリア</button>（種別の絞り込みも確認してください）</p>'
-        : '<p class="stats-empty">マスター登録はまだありません。<br>各集計の「☆ 登録」、または上の「登録」から追加できます。</p>');
+        : '<p class="stats-empty">マスター登録はまだありません。<br>上の「＋ マスターを新規登録」から追加できます。「🔧 名前の整理」の画面からも、案件で使った名前をそのまま登録できます。</p>');
       return;
     }
     const usageDesc = {
@@ -3455,6 +3481,29 @@
     tmp.innerHTML = _mdContactRowHtml({});
     wrap.appendChild(tmp.firstElementChild);
   };
+  // 倉庫・配送先（お客様の拠点を複数件。名称・種別・住所・現地担当・電話・受入条件・備考）
+  const _SITE_KINDS = ['倉庫', '配送先', '工場', '通関先', 'その他'];
+  function _mdSiteRowHtml(c) {
+    c = c || {};
+    const opts = _SITE_KINDS.map(k => `<option value="${_eav(k)}"${c.kind === k ? ' selected' : ''}>${_esc(k)}</option>`).join('');
+    return `<div class="md-site-row">` +
+      `<input type="text" class="ar-input md-site-name" placeholder="名称（例：川崎倉庫・○○物流センター）" value="${_eav(c.name || '')}">` +
+      `<select class="ar-input md-site-kind" title="種別">${opts}</select>` +
+      `<input type="text" class="ar-input md-site-addr" placeholder="住所" value="${_eav(c.address || '')}">` +
+      `<input type="text" class="ar-input md-site-contact" placeholder="現地担当者" value="${_eav(c.contact || '')}">` +
+      `<input type="text" class="ar-input md-site-phone" placeholder="電話番号" value="${_eav(c.phone || '')}">` +
+      `<input type="text" class="ar-input md-site-terms" placeholder="受入条件（例：受入 9-17時・予約要・11tまで・フォークリフト有）" value="${_eav(c.terms || '')}">` +
+      `<input type="text" class="ar-input md-site-note" placeholder="備考" value="${_eav(c.note || '')}">` +
+      `<button type="button" class="md-contact-del" title="この拠点を削除" onclick="this.closest('.md-site-row').remove()">✕</button>` +
+      `</div>`;
+  }
+  window.statsAddSiteRow = function (containerId) {
+    const wrap = document.getElementById(containerId);
+    if (!wrap) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = _mdSiteRowHtml({});
+    wrap.appendChild(tmp.firstElementChild);
+  };
   // 得意エリアの入力（国内の地方／海外の小地域をボタンで選び、個別の国は候補から追加）
   function _mdAreaChipHtml(key) { return `<span class="stats-md-tag-chip stats-md-area-chip" data-area="${_eav(key)}">${_esc(window.areaLabel(key))}<button type="button" onclick="var w=this.closest('.master-detail-areas');this.parentElement.remove();statsSyncAreas(w)">✕</button></span>`; }
   window.statsSyncAreas = function (box) {
@@ -3589,6 +3638,14 @@
           `<button type="button" class="master-contact-add" onclick="statsAddContactRow('${id}')">＋ 担当者を追加</button>` +
           `</div>`;
       }
+      if (s.sites) {
+        const list = Array.isArray(details[s.key]) && details[s.key].length ? details[s.key] : [{}];
+        return `<div class="master-detail-contacts master-detail-sites">` +
+          `<span class="master-detail-contacts-label">${s.label}</span>` +
+          `<div id="${id}" class="master-contacts-editor">${list.map(_mdSiteRowHtml).join('')}</div>` +
+          `<button type="button" class="master-contact-add" onclick="statsAddSiteRow('${id}')">＋ 拠点を追加</button>` +
+          `</div>`;
+      }
       if (s.areas) return _mdAreasEditorHtml(id, s, Array.isArray(details[s.key]) ? details[s.key] : []);
       if (s.via) return _mdViaSelectHtml(id, s, value, (typeof window.mdViaOf === 'function' ? window.mdViaOf(value) : '') || details[s.key] || '');
       if (s.children) return _mdViaChildrenHtml(id, s, value);
@@ -3651,19 +3708,20 @@
     row.id = 'mdDetailModal';
     row.className = 'md-modal-overlay';
     row.setAttribute('role', 'dialog'); row.setAttribute('aria-modal', 'true');
-    row.innerHTML = `<div class="md-modal"><div class="md-modal-head"><h3>📇 ${_esc(_FIELD_LABEL[field] || field)}　${_esc(value)}</h3>` +
+    row.innerHTML = `<div class="md-modal"><div class="md-resize" role="separator" aria-orientation="vertical" title="ドラッグで幅を変更（ダブルクリックで元に戻す）"></div><div class="md-modal-head"><h3>📇 ${_esc(_FIELD_LABEL[field] || field)}　${_esc(value)}</h3>` +
       `<button type="button" class="md-modal-close" title="閉じる（Esc）" onclick="statsCloseMasterDetail()">✕</button></div>` +
       `<div class="md-modal-body"><div class="master-detail-form">${fieldsHtml}` +
       `<div class="master-detail-actions">` +
       `<button class="master-detail-save" onclick="statsSaveMasterDetail('${_ea(field)}','${_ea(value)}')">💾 保存</button>` +
       (existing ? `<button class="master-detail-del" onclick="statsDeleteMasterDetail('${_ea(field)}','${_ea(value)}')">削除</button>` : '') +
       `</div></div>` +
-      `<div class="master-attach-box">` +
+      `<div class="master-attach-box" data-field="${_esc(field)}" data-value="${_esc(value)}">` +
         `<div class="master-attach-hdr"><span>📎 添付ファイル（保管期限なし）</span>` +
           `<label class="master-attach-upload-btn">＋ ファイルを追加` +
             `<input type="file" multiple hidden onchange="mdAttachUpload('${_ea(field)}','${_ea(value)}',this.files);this.value='';"></label>` +
         `</div>` +
         `<div class="master-attach-list" id="mdAttachList"><span class="master-attach-loading">読み込み中…</span></div>` +
+        `<div class="master-attach-drop" aria-hidden="true">📥 ここにファイルをドラッグ＆ドロップして追加（複数可・25MBまで）</div>` +
       `</div>` +
       // お客様：取引ルール（お客様・担当者ごとの決まりごと。customer-rules.js）
       (field === 'sv' || field === 'customer' ? `<div class="mn-section"><div class="master-attach-hdr"><span>📰 ニュース（新着・事務所移転・担当変更など／時系列・チーム共有）</span></div><div class="mn-panel" id="mnPanel"></div></div>` : '') +
@@ -3673,6 +3731,19 @@
       `</div></div>`;
     document.body.appendChild(row);
     document.body.classList.add('md-modal-open');
+    (function () {   // 幅をドラッグで変えられる（右ドロワー・幅は端末に記憶）
+      const modal = row.querySelector('.md-modal'), h = row.querySelector('.md-resize');
+      const KEY = 'mdDrawerW_v1', clamp = w => Math.max(420, Math.min(window.innerWidth, w));
+      try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) modal.style.setProperty('--md-w', clamp(w) + 'px'); } catch (e) {}
+      h.addEventListener('pointerdown', ev => {
+        ev.preventDefault(); h.setPointerCapture(ev.pointerId); row.classList.add('is-resizing');
+        const mv = e => modal.style.setProperty('--md-w', clamp(window.innerWidth - e.clientX) + 'px');
+        const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); row.classList.remove('is-resizing');
+          try { localStorage.setItem(KEY, String(parseInt(modal.style.getPropertyValue('--md-w'), 10) || '')); } catch (e) {} };
+        h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
+      });
+      h.addEventListener('dblclick', () => { modal.style.removeProperty('--md-w'); try { localStorage.removeItem(KEY); } catch (e) {} });
+    })();
     const firstInput = row.querySelector('input,textarea,select'); if (firstInput) firstInput.focus();
     window.statsRefreshMasterAttachments(field, value);
     if ((field === 'sv' || field === 'customer') && typeof window.mnMountPanel === 'function') window.mnMountPanel(document.getElementById('mnPanel'), field, value);
@@ -3732,6 +3803,17 @@
           dept: row.querySelector('.md-contact-dept')?.value.trim() || '',
           title: row.querySelector('.md-contact-title')?.value.trim() || '',
         })).filter(c => c.name || c.furigana || c.phone || c.email || c.other || c.location || c.dept || c.title);
+        if (rows.length) details[s.key] = rows;
+        return;
+      }
+      if (s.sites) {
+        const wrap = document.getElementById(id);
+        if (!wrap) return;
+        const q = (row, c) => row.querySelector(c)?.value.trim() || '';
+        const rows = Array.from(wrap.querySelectorAll('.md-site-row')).map(row => ({
+          name: q(row, '.md-site-name'), kind: q(row, '.md-site-kind'), address: q(row, '.md-site-addr'),
+          contact: q(row, '.md-site-contact'), phone: q(row, '.md-site-phone'), terms: q(row, '.md-site-terms'), note: q(row, '.md-site-note'),
+        })).filter(c => c.name || c.address || c.contact || c.phone || c.terms || c.note);
         if (rows.length) details[s.key] = rows;
         return;
       }
@@ -3838,7 +3920,7 @@
     set('statsRows',     _data.totalRows);
     set('statsSvCount',  _data.svGroups.length + _data.carrierGroups.length);
     set('statsNmGroups', _data.nmGroups.length);
-    // ゆらぎ件数 = バリアントが2種以上のグループ数の合計
+    // 表記ゆれ件数 = バリアントが2種以上のグループ数の合計
     const blur = [..._data.svGroups, ..._data.carrierGroups, ..._data.nmGroups, ..._data.unGroups, ..._data.customerGroups]
       .filter(g => g.variants.length > 1).length;
     set('statsBlurCount', blur);
@@ -3849,7 +3931,7 @@
   }
 
   // ===== スマホ版「今日の確認」（js/stats-mobile.js）用の要約 =====
-  // 読み取りだけ（保存・表示は変えない）。ゆらぎ・未整理・粗利率の低い明細・受注率と失注の件数を返す。
+  // 読み取りだけ（保存・表示は変えない）。表記ゆれ・未整理・粗利率の低い明細・受注率と失注の件数を返す。
   window.statsLowMarginPct = function (v) {
     if (v !== undefined) { try { localStorage.setItem('statsLowMarginPct', String(v)); } catch (e) {} }
     let n = 10;
@@ -3860,7 +3942,7 @@
     const source = document.getElementById('statsSource')?.value || 'both';
     if (!_data) { try { _data = _build(source); } catch (e) { return null; } }
     const out = { blur: 0, unorg: 0, low: { n: 0, th: window.statsLowMarginPct(), worst: null, skipped: 0 }, win: { won: 0, sent: 0, rate: null, lost: 0, topReason: null, topN: 0, reasoned: 0 } };
-    // ゆらぎ（複数表記のグループ）と未整理（まだマスターにも別名にもなっていない項目）
+    // 表記ゆれ（複数表記のグループ）と未整理（まだマスターにも別名にもなっていない項目）
     const FIELDS = [['sv', _data.svGroups, 'sv'], ['sv', _data.carrierGroups, 'carrier'], ['customer', _data.customerGroups, 'customer'], ['nm', _data.nmGroups, 'nm'], ['un', _data.unGroups, 'un']];
     out.byPane = {};
     FIELDS.forEach(([mf, groups, pane]) => {
@@ -4010,7 +4092,9 @@
     e.innerHTML =
       '<p class="stats-empty">🎯 KPI（目標値を定めた指標）は準備中です。<br>' +
       '<small>目標値の設定方法を決めたうえで、ここに目標に対する達成状況を表示します。' +
-      '目標値を持たない実績の集計（案件数・受注率・作成者別成績）は「📊 データ」タブで確認できます。</small></p>';
+      '目標値を持たない実績の集計（案件数・受注率・作成者別成績）は「📊 データ」タブで確認できます。</small></p>' +
+      // Design 42-5：スマホは空の状態のカード
+      '<div class="sm-kpi-empty"><b>📊 KPI は準備中です</b><span>受注率・粗利率の目標と、今の進み具合をここで見られるようになります。</span></div>';
   }
 
   // === 🔖 パターン別：受注率・粗利率 ===
@@ -4116,7 +4200,7 @@
 
   // === サブタブ切替 ===
 
-  // 名寄せ 6 種（サブコン／キャリア／お客様／品名／単位／チャージ）は「🗂 マスター管理 → 🔧 ゆらぎ・未登録」へ移設した（Design 29・案B）。
+  // 名寄せ 6 種（サブコン／キャリア／お客様／品名／単位／チャージ）は「🗂 マスター管理 → 🔧 名前の整理」へ移設した（Design 29・案B）。
   // 統計から呼ばれても（statsSetPane('sv') など）マスター管理のその種別を開く。
   const _FIX_KINDS = ['sv', 'carrier', 'customer', 'nm', 'un', 'charges'];
   const _FIX_LABEL = { sv: '🏢 サブコン', carrier: '🚢 キャリア', customer: '👤 お客様', nm: '📝 品名', un: '📐 単位', charges: '💰 チャージ' };
@@ -4144,6 +4228,7 @@
     _fixKind = _FIX_KINDS.includes(kind) ? kind : 'sv';
     const tab = document.getElementById('tab-master');
     if (tab && tab.classList.contains('active')) { masterSetPane('fix'); return; }
+    _markReturn();
     window.__masterWant = 'fix';
     const btn = document.querySelector('.cat-btn[aria-controls="tab-master"]');
     if (typeof window.switchCategory === 'function') window.switchCategory('master', btn);
@@ -4250,21 +4335,87 @@
   }
   window.masterSetPane = masterSetPane;
 
+  // マスター管理の読み込みは 1 本にまとめる（タブを開く・他の画面から飛んでくる、のどちらから呼んでも同じ）。
+  // 読み込み中ならその完了を待つだけ・最後に読んでから 60 秒以内なら読み直さない（画面は手元のデータですぐ出す）。
+  const _MASTER_FRESH_MS = 60 * 1000;
+  let _masterDataAt = 0, _masterLoadP = null, _jumpPending = false;
+  function _ensureMasterData(force) {
+    if (!_cloud()) return Promise.resolve(false);
+    if (_masterLoadP) return _masterLoadP;
+    if (!force && _masterDataAt && Date.now() - _masterDataAt < _MASTER_FRESH_MS) return Promise.resolve(false);
+    _masterLoadP = (async () => {
+      _cvMap = null;
+      await Promise.all([
+        _loadCloudVotes(),
+        typeof window.synLoadCloud === 'function' ? window.synLoadCloud() : null,
+        typeof window.mdLoadCloud === 'function' ? window.mdLoadCloud() : null,
+        typeof window.arLoadCloud === 'function' ? window.arLoadCloud() : null,
+      ]);
+      if (typeof window.arRefreshDatalist === 'function') window.arRefreshDatalist();   // 読み込んだクラウドのマスターを入力補完へ
+      _masterDataAt = Date.now();
+      return true;
+    })().finally(() => { _masterLoadP = null; });
+    return _masterLoadP;
+  }
+  window.statsEnsureMasterData = _ensureMasterData;
   window.initMasterTab = async function () {
+    _syncReturn();
     const _want = window.__masterWant === 'fix' ? 'fix' : 'master'; window.__masterWant = null;
     masterSetPane(_want);
     if (typeof window.arRefreshDatalist === 'function') window.arRefreshDatalist();
-    if (_cloud()) {
-      _cvMap = null;
-      await _loadCloudVotes();
-      if (typeof window.synLoadCloud === 'function') await window.synLoadCloud();
-      if (typeof window.mdLoadCloud === 'function') await window.mdLoadCloud();
-      if (typeof window.arLoadCloud === 'function') await window.arLoadCloud();
-      if (typeof window.arRefreshDatalist === 'function') window.arRefreshDatalist();   // 読み込んだクラウドのマスターを入力補完へ
-      // アクティブなマスタータブのペインを再描画
-      const active = document.querySelector('#tab-master .stats-pane.is-active');
-      if (active && active.id === 'statsPane-alias') _renderAlias(); else if (active && active.id === 'statsPane-fix') fixSetKind(_fixKind); else _renderMaster();
+    const refreshed = await _ensureMasterData();
+    if (!refreshed || _jumpPending) return;   // 飛んできたとき（statsJumpToMaster）は向こうで描く
+    const active = document.querySelector('#tab-master .stats-pane.is-active');
+    if (active && active.id === 'statsPane-alias') _renderAlias(); else if (active && active.id === 'statsPane-fix') fixSetKind(_fixKind); else _renderMaster();
+  };
+  // ===== 元の画面に戻る（他の画面からマスター管理へ飛んできたとき） =====
+  // 飛ぶ直前の画面（タブ）とスクロール位置を覚え、マスター管理の上部に［← ○○に戻る］を出す。
+  // ナビのボタンから自分でマスター管理を開いたときは出さない（戻り先を持たない）。
+  let _ret = null, _retPending = false;
+  function _markReturn() {
+    const cur = document.querySelector('.tab-content.active');
+    if (cur && cur.id !== 'tab-master') {
+      const btn = document.querySelector('.cat-btn[aria-controls="' + cur.id + '"]');
+      const label = btn ? (btn.textContent || '').replace(/[▾]/g, '').trim() : '';
+      _ret = { tab: cur.id, y: window.scrollY, label: label || '元の画面' };
     }
+    _retPending = true;
+  }
+  window.statsMarkMasterReturn = _markReturn;
+  function _syncReturn() {
+    if (!_retPending) _ret = null;   // ナビから開いた＝戻り先なし
+    _retPending = false;
+    let bar = document.getElementById('masterBackBar');
+    if (!_ret) { if (bar) bar.hidden = true; return; }
+    const tab = document.getElementById('tab-master');
+    if (!tab) return;
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'masterBackBar'; bar.className = 'master-back-bar';
+      bar.innerHTML = '<button type="button" class="master-back-btn" onclick="statsMasterGoBack()"></button>';
+      tab.insertBefore(bar, tab.firstChild);
+    }
+    bar.querySelector('.master-back-btn').textContent = '← ' + _ret.label + 'に戻る';
+    bar.hidden = false;
+  }
+  window.statsMasterReturnLabel = () => (_ret ? _ret.label : '');
+  window.statsMasterGoBack = function () {
+    const r = _ret; if (!r) return;
+    // 詳細を未保存のまま戻ろうとしたら確かめる（破棄して戻る／やめる）
+    const m = document.getElementById('mdDetailModal');
+    if (m && m.dataset.mtDirty && typeof window.uiConfirm === 'function') {
+      window.uiConfirm({ title: '保存していない変更があります', lines: ['このまま戻ると、入力した内容は失われます。', '変更：' + m.dataset.mtDirty], okLabel: '破棄して戻る', danger: true }).then(ok => {
+        if (!ok) return; delete m.dataset.mtDirty; window.statsMasterGoBack();
+      });
+      return;
+    }
+    _ret = null;
+    const bar = document.getElementById('masterBackBar'); if (bar) bar.hidden = true;
+    if (typeof window.statsCloseMasterDetail === 'function' && document.getElementById('mdDetailModal')) window.statsCloseMasterDetail();
+    const btn = document.querySelector('.cat-btn[aria-controls="' + r.tab + '"]');
+    if (btn) btn.click();
+    else if (typeof window.switchTab === 'function') window.switchTab(r.tab.replace(/^tab-/, ''));
+    // 見積タブは app.js がスクロール位置を戻す。ほかのタブはここで戻す
+    if (r.tab !== 'tab-quote-make') requestAnimationFrame(() => window.scrollTo({ top: r.y, behavior: 'instant' }));
   };
 
   // 昇格済みマスターを全フィールド分まとめて返す（alias-rules.js の datalist 補完用）
@@ -4502,13 +4653,13 @@
     });
   };
 
-  // ゆらぎチェック（js/drift-check.js）用：全期間の表記グループと、判定に使う正規化・読み込み状態
+  // 表記ゆれチェック（js/drift-check.js）用：全期間の表記グループと、判定に使う正規化・読み込み状態
   window.statsDriftInput = function () {
     const d = _build('both', true);
     return { customer: d.customerGroups, sv: d.svGroups, port: d.portGroups, nm: d.nmGroups, un: d.unGroups };
   };
   window.statsNormalizeKey = _normalize;
-  // マスター一覧のカード用：この名前に表記ゆれ（同じ読みで別の綴り）があるか。読み取りだけ・30 秒使い回す（Design 29 ③の［ゆらぎ ▸ 直す］）
+  // マスター一覧のカード用：この名前に表記ゆれ（同じ読みで別の綴り）があるか。読み取りだけ・30 秒使い回す（Design 29 ③の［表記ゆれ ▸ 直す］）
   let _driftCache = null;
   window.statsMasterHasDrift = function (field, name) {
     try {

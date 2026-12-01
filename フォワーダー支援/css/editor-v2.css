@@ -111,10 +111,12 @@ html.editor-v2 #tbMenuMore .tb-menu-group[data-e2mg="case"]::after { content: "�
 html.editor-v2 #tbMenuMore .tb-menu-group[data-e2mg="misc"]::after { content: "その他"; font-size: var(--text-xs, 12px); }
 html.editor-v2 #tbMenuMore .tb-menu-group[data-e2mg="set"] { display: none !important; }
 html.editor-v2 #tbMenuMore .tb-menu-group[data-e2mg="case"] { order: 1; }
-html.editor-v2 #tbMenuMore [onclick^="openEmailImport"] { order: 2; }
+html.editor-v2 #tbMenuMore [onclick^="openEmailImport"], html.editor-v2 #tbMenuMore [onclick^="openImportChooser"] { order: 2; }
 html.editor-v2 #tbMenuMore [onclick^="eiOpenStoreForCurrent"] { order: 3; }
 html.editor-v2 #tbMenuMore [onclick^="openSubconRequestMail"] { order: 4; }
+html.editor-v2 #tbMenuMore [onclick^="quoteTableCopy"] { order: 4; }
 html.editor-v2 #tbMenuMore [onclick^="toggleMemoFloat"] { order: 5; }
+html.editor-v2 #tbMenuMore [onclick^="memoPipToggle"] { order: 5; }
 html.editor-v2 #tbMenuMore .tb-menu-group[data-e2mg="misc"] { order: 10; }
 html.editor-v2 #tbMenuMore #btnQuoteUndoMenu { order: 11; }
 html.editor-v2 #tbMenuMore #btnQuoteRedoMenu { order: 12; }
@@ -139,7 +141,7 @@ html.editor-v2 #tbMenuMore .tb-mi-quiet-only { order: 6; }
 html.editor-v2 #tab-quote-make #quoteTable #tableBody tr:not(:hover):not(:focus-within) .row-detail-btn:not(:has(.used-badge:not([data-n="0"]))):not([aria-expanded="true"]) { visibility: hidden !important; }
 
 /* サブコン・パターン見出し：客先表示名・リマークの入力は、空のあいだは見出しにカーソルを乗せる／入力するまで隠す（入っていれば出したまま） */
-html.editor-v2 #tab-quote-make #quoteTable :is(.subcon-group-header, .subcon-subgroup-header):not(:hover):not(:focus-within) .hdr-notes:not(:has(input:not(:placeholder-shown))) { display: none !important; }
+html.editor-v2 #tab-quote-make #quoteTable :is(.subcon-group-header, .subcon-subgroup-header):not(.gb-notes-open):not(:hover):not(:focus-within) .hdr-notes:not(:has(input:not(:placeholder-shown))) { display: none !important; }
 
 /* スマホ幅：費用の操作を 1 行に（上の e2CostBar は横にスクロール・重複する下の操作バーは出さない＝小計行の追加は「⋯」側・DOM は残す） */
 @media (max-width: 600px) {
@@ -234,4 +236,21 @@ html.editor-v2 #e2PvMenu .qad-pdf { display: flex !important; width: 100%; min-h
   html.editor-v2 #quoteActionDock #e2PvMore { min-height: 44px; width: 40px; }
   html.editor-v2 #quoteActionDock #qadMode { flex: 1 1 0; min-height: 44px; }
   html.editor-v2 #quoteActionDock #e2PvMenu:not([hidden]) { bottom: 60px; left: 10px; }
+}
+
+/* Design 42r-2：上のバーの「🔗 関連 N件」（関連があるときだけ・スマホは ⋯ の中） */
+html.editor-v2 #tab-quote-make #e2Rel {
+  flex: 0 0 auto; height: 24px; padding: 0 10px; border: 1px solid transparent; border-radius: 12px;
+  background: #eef0f3; color: #344054; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+html.editor-v2 #tab-quote-make #e2Rel:hover, html.editor-v2 #tab-quote-make #e2Rel:focus-visible { border-color: #98a2b3; }
+html.editor-v2 #tab-quote-make #e2Rel[hidden] { display: none; }
+#tbMenuMore .e2-rel-mi { display: none; }
+@media (max-width: 600px) {
+  html.editor-v2 #tab-quote-make #e2Rel { display: none !important; }
+  html.editor-v2 #tbMenuMore .e2-rel-mi:not([hidden]) { display: flex; min-height: 44px; }
+}
+@media (max-width: 600px) {
+  /* Design 42r-5：本文の下に ❓ の分の余白（56px）を足す（いちばん下のカードのボタンに ❓ が重ならない） */
+  html.editor-v2 #tab-quote-make:not(.qp-dash) { padding-bottom: 186px !important; }
 }
