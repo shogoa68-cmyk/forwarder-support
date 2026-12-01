@@ -31,7 +31,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     return send(200, { ok: true, rows: [
       { name: 'THC', qty: '1', unit: 'CNTR', ccy: 'JPY', price: '34900', amount: '34900', note: '' },
       { name: 'OCEAN FREIGHT', qty: '2', unit: "20'GP", ccy: 'USD', price: '1200', amount: '2400', note: '' },
-    ], remarks: ['書類代は別途'], unreadable: ['よめない行'] });
+    ], remarks: ['書類代は別途'], unreadable: ['よめない行'], usage: { model: 'claude-opus-5-5', input: 3000, output: 1000, cacheRead: 0, cacheWrite: 0, total: 4000, usd: 0.032 }, logged: true });
   });
   const p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message));
@@ -39,7 +39,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(800);
   await p.evaluate(() => { const t = document.querySelector('[onclick*="quote-make"]'); t && t.click(); }); await p.waitForTimeout(900);
   await p.evaluate(() => window.qpShowEditor && window.qpShowEditor()); await p.waitForTimeout(900);
-  const login = (on) => p.evaluate((on) => { window.cloudGetClient = () => ({ auth: { getSession: async () => ({ data: { session: on ? { access_token: 'tok' } : null } }) } }); }, on);
+  // 合計（ai_usage_summary）の偽物：window.__sum が null なら「表がまだ」
+  const SUM = { ok: true, today: { n: 2, usd: 0.05 }, month: { n: 3, usd: 0.08 }, mine: { n: 1, usd: 0.03 }, all: { n: 9, usd: 0.2, rows: 40 }, byAction: { read: { n: 2, usd: 0.06 }, readText: { n: 1, usd: 0.02 } }, byUser: [{ who: 'me@example.com', n: 3, usd: 0.08 }] };
+  const login = (on) => p.evaluate(([on, SUM]) => { if (!('__sum' in window)) window.__sum = SUM; window.__rpcN = 0; window.cloudGetClient = () => ({ auth: { getSession: async () => ({ data: { session: on ? { access_token: 'tok' } : null } }) }, rpc: async (fn) => { window.__rpcN++; return fn === 'ai_usage_summary' ? (window.__sum ? { data: window.__sum, error: null } : { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }) : { data: null, error: { message: 'x' } }; } }); window.__toasts = []; const o = window.quoteShowToast; window.quoteShowToast = (m, t, ms) => { window.__toasts.push(String(m)); return o && o(m, t, ms); }; }, [on, SUM]);
 
   // 未ログイン
   await login(false);
@@ -76,6 +78,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   state.mode = 'ready';
   await p.evaluate(async () => { await window.aiOcrStatus(true); window.aiOcrOpen(''); }); await p.waitForTimeout(400);
   ok('使えるときは準備中の案内を出さない', await p.evaluate(() => document.getElementById('aoBanner').hidden));
+  const cost0 = await p.evaluate(() => document.getElementById('aoCost').textContent);
+  ok('料金：今月・今日の合計を画面に出す', /今月 3 回/.test(cost0) && /今日 2 回/.test(cost0) && /\$0\.080/.test(cost0), cost0);
+  ok('料金：内訳（自分・画像／文・これまで）も見られる', /あなた（今月）：1 回/.test(cost0) && /画像 2 回/.test(cost0) && /文 1 回/.test(cost0) && /これまでの合計：9 回/.test(cost0), cost0);
   await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 3000; c.height = 1500; c.getContext('2d').fillRect(0, 0, 10, 10); window.aiOcrDebug.setCanvas(c); });
   ok('送れるのは 3 つの確認にチェックを入れてから', await p.evaluate(() => document.getElementById('aoSend').disabled));
   await p.evaluate(() => document.querySelectorAll('#aoModal .ao-ck').forEach(c => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }));
@@ -92,6 +97,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   state.reqs = [];
   await p.evaluate(() => document.getElementById('aoSend').click()); await p.waitForTimeout(900);
   const sent = state.reqs.find(x => x.action === 'read');
+  const tst = await p.evaluate(() => window.__toasts.join(' / '));
+  ok('料金：読んだあと、その回のトークンと料金を知らせる', /4,000 トークン/.test(tst) && /\$0\.032/.test(tst), tst);
   ok('送るのは JPEG に作り直した画像（形式・base64）', sent && sent.mediaType === 'image/jpeg' && /^\/9j\//.test(sent.image), sent && { t: sent.mediaType, head: String(sent.image).slice(0, 8) });
   const rv = await p.evaluate(() => ({
     open: document.getElementById('emailImportModal').classList.contains('open'),
@@ -103,6 +110,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('明細の表として読める（品名・通貨・単価）', rv.rows.some(r => r.n === 'THC' && r.c === 'JPY' && Number(r.p) === 34900) && rv.rows.some(r => /OCEAN FREIGHT/.test(r.n) && r.c === 'USD' && Number(r.p) === 1200), rv.rows);
   ok('リマークは【リマーク】として渡す', /【リマーク】\n書類代は別途/.test(rv.text), rv.text);
   ok('読みにくい行は文に入れない', !/よめない行/.test(rv.text));
+  // 表がまだ（SQL 未実行）
+  const miss = await p.evaluate(async () => { window.__sum = null; window.aiUsageDirty(); window.aiOcrOpen(''); await new Promise(r => setTimeout(r, 400)); const t = document.getElementById('aoCost').textContent; window.aiOcrClose(); window.__sum = undefined; return t; });
+  ok('料金：記録の表がまだなら、SQL の案内を出す', /ai-usage\.sql/.test(miss), miss);
   ok('画面のエラーが出ていない', errs.length === 0, errs);
 
   // 長辺を 2000px にそろえる（読み込み時）

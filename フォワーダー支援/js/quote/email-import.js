@@ -1531,6 +1531,12 @@
     box.innerHTML = '<div class="ei-ai-pv-h">送る文（社名・人名・連絡先は伏せてあります。金額は読み取りのため残します）</div><pre></pre>' +
       '<label class="ei-ai-ok"><input type="checkbox" class="ei-ai-ck"> 社内の決まり・お客様やサブコンとの約束で、料金の表を送ってよいことを確認した</label>';
     box.querySelector('pre').textContent = masked;
+    // これまでの料金の合計（目安）も見せる
+    if (typeof window.aiUsageLoad === 'function') {
+      const sum = await window.aiUsageLoad(false);
+      const h = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : '';
+      if (h) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + h + '</div>');
+    }
     const go = typeof window.uiConfirm === 'function'
       ? await window.uiConfirm({ title: mode === 'unread' ? '読めなかった行を AI で読みますか？' : '文全体を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : confirm('外部の AI に送りますか？');
@@ -1538,7 +1544,9 @@
     if (!box.querySelector('.ei-ai-ck').checked) { if (window.quoteShowToast) quoteShowToast('送る前の確認にチェックを入れてください（送っていません）', 'warn'); return; }
     if (window.quoteShowToast) quoteShowToast('🤖 AI が読み取っています…', 'info', 4000);
     const r = await window.aiOcrPost({ action: 'readText', text: masked });
-    if (!r || !r.ok) { if (window.quoteShowToast) quoteShowToast('⚠️ ' + ((r && r.message) || 'AI で読み取れませんでした'), 'warn', 7000); return; }
+    const costTxt = (r && r.usage && typeof window.aiUsageText === 'function') ? '　' + window.aiUsageText(r.usage) : '';
+    if (r && r.usage && typeof window.aiUsageDirty === 'function') window.aiUsageDirty();
+    if (!r || !r.ok) { if (window.quoteShowToast) quoteShowToast('⚠️ ' + ((r && r.message) || 'AI で読み取れませんでした') + costTxt, 'warn', 7000); return; }
     const rules = _svCtx ? _rulesOf(_svCtx.canon) : null;
     const add = { entries: _aiEntries(r.rows, rules), unread: [], remarks: (r.remarks || []).map(t => ({ text: t, itemIdx: null })), ignored: [] };
     if (rules) _applyRules(add, rules);
@@ -1556,7 +1564,7 @@
     _parsed.unread = (r.unreadable || []).slice(0, 50);
     _bodyCtx = _svCtx ? _svCtx.canon : '';
     renderEiReview();
-    if (window.quoteShowToast) quoteShowToast('🤖 AI が ' + add.entries.length + ' 行を読みました（「🤖AI」の印）。金額・通貨・単位を確かめてから挿入してください', 'success', 7000);
+    if (window.quoteShowToast) quoteShowToast('🤖 AI が ' + add.entries.length + ' 行を読みました（「🤖AI」の印）。金額・通貨・単位を確かめてから挿入してください' + costTxt, 'success', 8000);
   }
   function eiCopyUnread() {
     const lines = [...new Set(((_parsed && _parsed.unread) || []).map(eiMaskLine).filter(Boolean))];

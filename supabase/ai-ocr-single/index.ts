@@ -19,7 +19,9 @@
 //   AI_OCR_ENABLED     … 1 にすると使える（準備だけしておき、社内の確認が済んでから 1 にする）
 //   AI_OCR_MODEL       … 省略時は claude-opus-5-5
 //   AI_OCR_ALLOWED_ORIGINS … 画面を公開している URL（カンマ区切り。未設定なら localhost だけ）
-//   ※ SUPABASE_URL / SUPABASE_ANON_KEY は Supabase が自動で渡す
+//   ※ SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY は Supabase が自動で渡す
+// 使った量（トークン）と料金の目安は、応答の usage に入れて返し、表 ai_usage_log（docs/sql/ai-usage.sql）に 1 行ずつ残す。
+//   残すのは量・料金・件数・使った人だけ（画像・文・読み取り結果は残さない）。表が無いときは記録せずに結果だけ返す
 // 手順は docs/AI-OCR-セットアップ.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -133,11 +135,52 @@ function isOriginAllowed(origin: string, list: string[]): boolean {
   if (list.length) return list.includes(origin);
   return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 }
+
+// ---------- 使った量（トークン）と料金の目安 ----------
+// 100 万トークンあたりの米ドル（Anthropic の公開価格。in＝読む・out＝書く・cr＝キャッシュから読む・cw＝キャッシュに書く）
+const PRICES: Record<string, { in: number; out: number; cr: number; cw: number }> = {
+  'claude-opus-5-5': { in: 4, out: 20, cr: 0.20, cw: 5 },
+  'claude-opus-5': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-opus-4-8': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-opus-4-7': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.10, cw: 2.5 },
+  'claude-sonnet-5': { in: 2, out: 10, cr: 0.20, cw: 2.5 },
+  'claude-fable-5-2': { in: 8, out: 40, cr: 0.20, cw: 10 },
+  'claude-haiku-5-5': { in: 0.10, out: 0.50, cr: 0.01, cw: 0.125 },
+};
+type Usage = { model: string; input: number; output: number; cacheRead: number; cacheWrite: number; total: number; usd: number | null };
+const _n0 = (v: unknown) => { const x = Number(v); return isFinite(x) && x > 0 ? Math.round(x) : 0; };
+const _str = (v: unknown, n: number) => String(v == null ? '' : v).trim().slice(0, n);
+const _priceOf = (m: string) => PRICES[String(m || '').replace(/-\d{8}$/, '')] || null;
+// 応答の usage から合計を出す。断られて別のモデルが答えたとき（fallback）は usage.iterations に試した分が並ぶので全部足す
+function usageOf(r: Record<string, unknown> | null | undefined, fallbackModel: string): Usage {
+  const model = _str(r && r.model, 60) || fallbackModel;
+  const u = (r && r.usage && typeof r.usage === 'object') ? r.usage as Record<string, unknown> : {};
+  const its = Array.isArray(u.iterations) && u.iterations.length ? u.iterations as Record<string, unknown>[] : [u];
+  let input = 0, output = 0, cacheRead = 0, cacheWrite = 0, usd = 0, known = true;
+  its.forEach((it) => {
+    const i = _n0(it.input_tokens), o = _n0(it.output_tokens), cr = _n0(it.cache_read_input_tokens), cw = _n0(it.cache_creation_input_tokens);
+    input += i; output += o; cacheRead += cr; cacheWrite += cw;
+    const p = _priceOf(_str(it.model, 60) || model);
+    if (!p) known = false; else usd += (i * p.in + o * p.out + cr * p.cr + cw * p.cw) / 1e6;
+  });
+  return { model, input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite, usd: known ? Math.round(usd * 1e6) / 1e6 : null };
+}
+// 記録の表（ai_usage_log）に入れる 1 行。読んだ中身（画像・文・結果）は入れない＝量と料金と件数だけ
+function usageRow(u: Usage, action: string, result: string, rows: number, email: string) {
+  return {
+    fn: 'ai-ocr', action: action === 'readText' ? 'readText' : 'read', result: _str(result, 20) || 'ok',
+    used_by: _str(email, 200).toLowerCase(), model: _str(u.model, 60),
+    input_tokens: u.input, output_tokens: u.output, cache_read: u.cacheRead, cache_write: u.cacheWrite,
+    cost_usd: u.usd, rows: Math.max(0, Math.min(10000, Math.round(Number(rows) || 0))),
+  };
+}
 // ======== logic.ts ここまで ========
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';   // 使った量の記録（ai_usage_log）を書くときだけ使う
 const rateLog = new Map<string, number[]>();
 
 function corsFor(req: Request): Record<string, string> {
@@ -180,12 +223,13 @@ async function callClaude(system: string, content: unknown[], model: string) {
   } as never);
   // deno-lint-ignore no-explicit-any
   const r = response as any;
-  if (r.stop_reason === 'refusal') return { refused: true };
-  if (r.stop_reason === 'max_tokens') return { tooLong: true };
+  const usage = usageOf(r, model);
+  if (r.stop_reason === 'refusal') return { refused: true, usage };
+  if (r.stop_reason === 'max_tokens') return { tooLong: true, usage };
   const text = (r.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
   let parsed: unknown = null;
-  try { parsed = JSON.parse(text); } catch (_e) { return { badJson: true }; }
-  return { result: cleanResult(parsed) };
+  try { parsed = JSON.parse(text); } catch (_e) { return { badJson: true, usage }; }
+  return { result: cleanResult(parsed), usage };
 }
 const readImage = (b64: string, mediaType: string, model: string) => callClaude(SYSTEM_PROMPT, [
   { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } },
@@ -194,6 +238,16 @@ const readImage = (b64: string, mediaType: string, model: string) => callClaude(
 const readText = (text: string, model: string) => callClaude(TEXT_PROMPT, [
   { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの文の見積の料金の明細を、決められた形の JSON で書き出してください。' },
 ], model);
+
+// 使った量を表に 1 行残す（失敗しても読み取りは止めない）
+async function logUsage(u: Usage, action: string, result: string, rows: number, email: string): Promise<boolean> {
+  if (!SB_SERVICE) return false;
+  try {
+    const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+    const { error } = await admin.from('ai_usage_log').insert(usageRow(u, action, result, rows, email));
+    return !error;
+  } catch (_e) { return false; }
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
@@ -214,11 +268,15 @@ Deno.serve(async (req) => {
 
   try {
     const out = isText ? await readText(body.text as string, st.model) : await readImage(body.image as string, body.mediaType as string, st.model);
-    if ('refused' in out) return fail(req, 422, 'refused', 'この画像は読み取れませんでした（AI が読み取りを断りました）');
-    if ('tooLong' in out) return fail(req, 422, 'too_long', '明細が多すぎて読み切れませんでした。表を分けて切り抜いてください');
-    if ('badJson' in out) return fail(req, 502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
-    console.log(JSON.stringify({ event: isText ? 'ai_text_read' : 'ai_ocr_read', rows: out.result.rows.length, size: 'bytes' in chk ? chk.bytes : chk.chars }));   // 件数と大きさだけ（中身・人は書かない）
-    return json(req, { ok: true, ...out.result });
+    // 失敗でも AI は動いているので料金はかかる＝失敗も記録して、料金を返す
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, body.action as string, code, 0, user.email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この画像は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '明細が多すぎて読み切れませんでした。表を分けて切り抜いてください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const logged = await logUsage(out.usage, body.action as string, 'ok', out.result.rows.length, user.email);
+    console.log(JSON.stringify({ event: isText ? 'ai_text_read' : 'ai_ocr_read', rows: out.result.rows.length, size: 'bytes' in chk ? chk.bytes : chk.chars, tokens: out.usage.total, logged }));   // 件数と大きさだけ（中身・人は書かない）
+    return json(req, { ok: true, ...out.result, usage: out.usage, logged });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');

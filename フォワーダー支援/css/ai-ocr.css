@@ -44,3 +44,14 @@
 .ei-ai-preview .ei-ai-ok { display: flex; gap: 8px; align-items: flex-start; font-size: var(--text-sm, 13px); cursor: pointer; }
 .ei-ai-preview .ei-ai-ok input { margin-top: 3px; width: 16px; height: 16px; }
 #tab-quote-make #eiReviewWrap .ei-ccy.ei-need { border-color: #d1242f; background: #fff1f0; }
+
+/* 🔢 AI の料金（目安）の合計 */
+.ao-cost { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--bg-subtle, #f6f8fa); border: 1px solid var(--border, #d0d7de); font-size: var(--text-sm, 13px); color: var(--text, #1f2328); }
+.ao-cost summary { cursor: pointer; line-height: 1.6; }
+.ao-cost summary b { margin: 0 6px; }
+.ao-cost ul { margin: 6px 0 0; padding-left: 18px; }
+.ao-cost li { margin: 2px 0; }
+.ao-cost-sub { margin-top: 6px; font-weight: 600; }
+.ao-cost-note { margin: 6px 0 0; color: var(--text-muted, #57606a); font-size: var(--text-xs, 12px); }
+.ao-cost.is-missing { color: var(--text-muted, #57606a); }
+.ei-ai-cost { margin-top: 10px; }
