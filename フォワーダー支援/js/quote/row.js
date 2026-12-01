@@ -1564,6 +1564,11 @@
       : '¥' + Math.round(n).toLocaleString('ja-JP');
   }
 
+  // マスター登録の確認（取り消しにくい操作なので標準の confirm ではなく uiConfirm。無ければ confirm）
+  async function _mregAsk(title, lines, okLabel) {
+    if (typeof window.uiConfirm === 'function') return !!(await window.uiConfirm({ title, lines, okLabel }));
+    return confirm(title + '\n\n' + lines.join('\n'));
+  }
   // 📇 この行をマスター登録：品名（単位/備考/カテゴリ/代表単価）＋サブコンを upsert。
   // 既存マスターは非破壊マージ（行が空の項目は既存値を残す）。価格は明示クリックなので常に更新。
   async function registerRowToMaster(id) {
@@ -1588,7 +1593,7 @@
       canonSv !== sv && 'サブコン「' + sv + '」は「' + canonSv + '」の別名です。',
     ].filter(Boolean);
     if (aliasNote.length) {
-      if (!confirm(aliasNote.join('\n') + '\n\n代表名のほうのマスターに登録します。よろしいですか？')) return;
+      if (!(await _mregAsk('代表名のマスターに登録しますか？', aliasNote.concat(['代表名のほうのマスターに登録します。']), '登録する'))) return;
       nm = canonNm; sv = canonSv;
     }
     // 既存マスターとマージ（ふりがな等の既存項目を保持）
@@ -1611,14 +1616,17 @@
       .map(k => '・' + LABELS[k] + '：' + show(k, prev[k]) + ' → ' + show(k, details[k]));
     // 承認制（docs/sql/master-approval.sql 実行後）のメンバーは、マスターへの登録が「申請」になる
     const asRequest = typeof window.statsIsApprovalOn === 'function' && window.statsIsApprovalOn();
-    const msg = isNew
+    // 一緒に保存する内容（この行から）
+    const keep = [un && '単位「' + un + '」', cat && 'カテゴリ「' + catLabel(cat) + '」', nt && '備考', (details.refCost || details.refSell) && '代表単価', sv && 'サブコン「' + sv + '」'].filter(Boolean);
+    const withLine = keep.length ? '一緒に保存するもの：' + keep.join('・') : '';
+    const ask = isNew
       ? (asRequest
-        ? '品名「' + nm + '」のマスター登録を申請します（管理者の承認後に、チーム全員の入力候補に出ます）。\n単位・カテゴリなどの詳細は今すぐ保存されます。よろしいですか？'
-        : '品名「' + nm + '」を新しくマスターに登録します。\nチーム全員の入力候補・自動入力に使われます。よろしいですか？')
+        ? ['品名「' + nm + '」のマスター登録を申請しますか？', ['管理者の承認後に、チーム全員の入力候補に出ます。', '単位・カテゴリなどの詳細は今すぐ保存されます。', withLine], '申請する']
+        : ['品名「' + nm + '」をマスターに登録しますか？', ['チーム全員の入力候補・自動入力に使われます。', withLine], '登録する'])
       : changes.length
-        ? '品名「' + nm + '」のマスターを、この行の内容で更新します。\nチーム全員の自動入力・参考単価が変わります。\n\n' + changes.join('\n') + '\n\nよろしいですか？'
-        : '品名「' + nm + '」のマスターに、この行の内容を登録します（既存の値は変わりません）。よろしいですか？';
-    if (!confirm(msg)) return;
+        ? ['品名「' + nm + '」のマスターを更新しますか？', ['この行の内容で更新します。チーム全員の自動入力・参考単価が変わります。'].concat(changes), '更新する']
+        : ['品名「' + nm + '」のマスターに登録しますか？', ['この行の内容を登録します（既存の値は変わりません）。'], '登録する'];
+    if (!(await _mregAsk(ask[0], ask[1].filter(Boolean), ask[2]))) return;
     // ① マスター一覧へ登録（マスター管理タブに出る本体。詳細ストアとは別）
     if (typeof window.statsEnsureMaster === 'function') await window.statsEnsureMaster('nm', nm);
     // ② 詳細（単位/備考/カテゴリ/代表単価）を保存

@@ -47,7 +47,7 @@
     let nm = q('.ca-name');
     if (!nm) {
       nm = document.createElement('div'); nm.className = 'ca-name'; nm.dataset.caNew = '1';
-      nm.innerHTML = '<span class="ca-badges"></span><span class="ca-note"></span><button type="button" class="ca-valid" data-ca="valid" hidden></button>';
+      nm.innerHTML = '<span class="ca-badges"></span><span class="ca-note"></span><button type="button" class="ca-valid" data-ca="valid" hidden></button><button type="button" class="ca-reg" data-ca="reg" hidden></button>';
       nameCell.insertBefore(nm, nameCell.firstChild);
     }
     put(q('input[data-field="nm"]'), nm, nm.firstChild);
@@ -111,6 +111,23 @@
     syncRow(tr);
   }
 
+  // 品名のマスター状態：null（登録済み・未入力・判定しない）／'pending'（申請中）／'request'（申請になる）／'add'（そのまま登録）
+  function regState(tr) {
+    const inp = tr.querySelector('input[data-field="nm"]');
+    if (!inp || !inp.classList.contains('name-unregistered')) return null;
+    const v = (inp.value || '').replace(/^\*+\s*/, '').trim(); if (!v) return null;
+    const canon = typeof window.nameCanon === 'function' ? window.nameCanon('nm', v) : v;
+    const ms = typeof window.statsMasterState === 'function' ? window.statsMasterState('nm', canon) : 'none';
+    if (ms === 'master') return null;
+    if (ms === 'pending') return 'pending';
+    return typeof window.statsIsApprovalOn === 'function' && window.statsIsApprovalOn() ? 'request' : 'add';
+  }
+  function doRegister(tr) {
+    const id = (tr.id || '').replace('row-', '');
+    if (!id || typeof window.registerRowToMaster !== 'function') return;
+    Promise.resolve(window.registerRowToMaster(id)).catch(() => {}).then(() => setTimeout(() => syncRow(tr), 60));
+  }
+
   // 状態の札（1 つまで＋「+n」）・備考・売の通貨・粗利 0% の色
   function syncRow(tr) {
     if (!tr.__caDone) return;
@@ -157,6 +174,22 @@
       const t = vf || vt ? '📅 ' + (vf ? md(vf) : '') + '〜' + (vt ? md(vt) : '') : '📅 期間を設定';
       if (vc.hidden === show) vc.hidden = !show;
       if (vc.textContent !== t) { vc.textContent = t; vc.title = (vf || vt ? '有効期間 ' + (vf || '') + '〜' + (vt || '') : '有効期間が未設定です') + '（押すと期間の欄を開く）'; vc.classList.toggle('is-empty', !(vf || vt)); }
+    }
+    // 品名がマスターに無い行は、項目名の後ろに［＋ マスターに登録］（承認制のメンバーは［📨 登録を申請］・申請済みは押せない［📨 申請中］）
+    const rg = q('.ca-reg');
+    if (rg) {
+      const st = regState(tr);
+      const show = !!st;
+      if (rg.hidden === show) rg.hidden = !show;
+      if (st) {
+        const lab = st === 'pending' ? '📨 申請中' : st === 'request' ? '📨 登録を申請' : '＋ マスターに登録';
+        const t = st === 'pending' ? 'この品名はマスター登録を申請中です（管理者の承認待ち）'
+          : st === 'request' ? 'この品名をマスターに登録するよう申請します（管理者の承認後に、チーム全員の入力候補に出ます）'
+          : 'この品名をマスターに登録します（単位・備考・カテゴリ・代表単価も一緒に。次からは入力候補・自動入力に出ます）';
+        if (rg.textContent !== lab) { rg.textContent = lab; rg.title = t; rg.setAttribute('aria-label', t); }
+        rg.disabled = st === 'pending';
+        rg.classList.toggle('is-pending', st === 'pending');
+      }
     }
     const nt = q('input[data-field="nt"]'), n = q('.ca-note');
     if (n) { const t = nt && nt.value.trim() ? '· ' + nt.value.trim() : ''; if (n.textContent !== t) { n.textContent = t; n.title = t ? nt.value.trim() : ''; } }
@@ -226,6 +259,8 @@
       ['＋ 直下に行を追加', () => tr.querySelector('.row-add-btn')?.click()],
       ['削除', () => tr.querySelector('.row-del-btn')?.click(), 'danger'],
     ];
+    { const rs = regState(tr);   // 品名がマスターに無い行だけ「マスターに登録／登録を申請」
+      if (rs && rs !== 'pending') items.splice(2, 0, [rs === 'request' ? '📨 品名のマスター登録を申請' : '📇 品名をマスターに登録', () => doRegister(tr)]); }
     menu = document.createElement('div'); menu.className = 'ca-menu'; menu.setAttribute('role', 'menu');
     items.forEach(([t, f, d]) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.className = 'ca-mi' + (d ? ' is-danger' : ''); b.textContent = t; b.addEventListener('click', () => { closeMenu(); f(); }); menu.appendChild(b); });
     document.body.appendChild(menu);
@@ -521,6 +556,7 @@
         else if (k === 'hide') tr.querySelector('.row-hidequote-btn')?.click();
         else if (k === 'tog') { e.stopPropagation(); window.caToggleDetail(tr); }
         else if (k === 'del') tr.querySelector('.row-del-btn')?.click();
+        else if (k === 'reg') { e.stopPropagation(); if (!ca.disabled) doRegister(tr); }
         else if (k === 'more') { const m = tr.querySelector('.ca-dmore'); if (m) setMore(tr, m.hidden); }
         else if (k === 'valid') { e.stopPropagation(); openDetail(tr); setMore(tr, true); const f = tr.querySelector('[data-field="vf"]'); if (f) { try { f.focus({ preventScroll: true }); } catch (x) {} f.scrollIntoView({ block: 'nearest' }); } }
         return;

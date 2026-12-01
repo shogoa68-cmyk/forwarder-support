@@ -173,7 +173,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // マスター登録：クラウドに書き、このブラウザには書かない
     dlg.length = 0;
     await p.fill('#nm-' + id, '新しい費用ABC'); await p.fill('#un-' + id, 'shipment');
-    await p.evaluate(id => registerRowToMaster(id), id); await p.waitForTimeout(400);
+    await p.evaluate(id => { registerRowToMaster(id); }, id);
+    { const c = await confirmDlg(p, 'ok'); dlg.push(c.text); } await p.waitForTimeout(400);
     const r4 = await p.evaluate(() => ({
       md: window.__db.master_details.some(m => m.value === '新しい費用ABC'),
       vote: window.__db.master_votes.some(m => m.value === '新しい費用ABC'),
@@ -181,7 +182,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     }));
     ok(L + 'マスター登録はクラウドに保存', r4.md && r4.vote, r4);
     ok(L + 'このブラウザには保存しない', !r4.local, r4);
-    ok(L + '新規登録の確認', dlg.some(m => m.includes('新しくマスターに登録')), dlg);
+    ok(L + '新規登録の確認', dlg.some(m => m.includes('マスターに登録しますか')), dlg);
     // 移行の案内と移行
     const notice = await p.evaluate(() => window.masterTopNoticeHtml());
     ok(L + '移行の案内（このブラウザにだけあるデータ）', notice.includes('このブラウザにだけ保存されている') && notice.includes('<b>1</b><span>マスター</span>') && notice.includes('<b>1</b><span>略称</span>'), notice);
@@ -226,14 +227,15 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.waitForTimeout(500);
     const id = await rowId(p);
     dlg.length = 0;
-    await p.fill('#nm-' + id, '申請する費用'); await p.evaluate(id => registerRowToMaster(id), id); await p.waitForTimeout(500);
+    await p.fill('#nm-' + id, '申請する費用'); await p.evaluate(id => { registerRowToMaster(id); }, id);
+    { const c = await confirmDlg(p, 'ok'); dlg.push(c.text); } await p.waitForTimeout(500);
     const r = await p.evaluate(() => ({
       req: window.__db.master_requests.find(x => x.value === '申請する費用'),
       vote: window.__db.master_votes.some(m => m.value === '申請する費用'),
       cand: [...document.getElementById('nmSuggestions').children].some(o => o.value === '申請する費用'),
     }));
     ok(L + '登録は「申請」になる（申請中・マスターにはならない）', r.req && r.req.status === 'pending' && !r.vote && !r.cand, r);
-    ok(L + '確認画面は「申請します」', dlg.some(m => m.includes('申請します')), dlg);
+    ok(L + '確認画面は「申請しますか」', dlg.some(m => m.includes('申請しますか')), dlg);
     // 解除はできない
     await p.evaluate(() => statsToggleVote('nm', 'THC')); await p.waitForTimeout(300);
     ok(L + 'マスターの解除はできない', await p.evaluate(() => window.__db.master_votes.some(m => m.value === 'THC')));
@@ -302,7 +304,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // 管理者の登録は直接マスター
     const id = await rowId(p);
     // マスター管理タブを開いているため入力欄は見えない：値を直接入れて登録する
-    await p.evaluate(id => { document.getElementById('nm-' + id).value = '管理者の費用'; registerRowToMaster(id); }, id); await p.waitForTimeout(400);
+    await p.evaluate(id => { document.getElementById('nm-' + id).value = '管理者の費用'; registerRowToMaster(id); }, id); await confirmDlg(p, 'ok'); await p.waitForTimeout(400);
     ok(L + '管理者の登録は直接マスター（申請なし）', await p.evaluate(() => window.__db.master_votes.some(m => m.value === '管理者の費用') && !window.__db.master_requests.some(x => x.value === '管理者の費用')));
     ok(L + 'JS エラーなし', errs.length === 0, errs);
     await ctx.close();
@@ -459,7 +461,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok(L + 'マスター画面に「ログインしてください」', r.notice.includes('ログインしてください'), r.notice);
     const id = await rowId(p);
     const before = await p.evaluate(() => localStorage.getItem('masterDetails_v1'));
-    await p.fill('#nm-' + id, 'ログインなし費用'); await p.evaluate(id => registerRowToMaster(id), id); await p.waitForTimeout(400);
+    await p.fill('#nm-' + id, 'ログインなし費用'); await p.evaluate(id => { registerRowToMaster(id); }, id); await p.waitForTimeout(300);
+    if (await p.$('.confirm-dialog')) await confirmDlg(p, 'ok'); await p.waitForTimeout(300);
     const after = await p.evaluate(() => localStorage.getItem('masterDetails_v1'));
     ok(L + 'マスター登録はこのブラウザに保存しない', before === after, { before, after });
     ok(L + 'JS エラーなし', errs.length === 0, errs);
