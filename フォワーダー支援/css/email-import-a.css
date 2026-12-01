@@ -489,3 +489,16 @@ body.ei-open { overflow: hidden; }
 #tab-quote-make #emailImportModal #emailImportBox .ei-rate-guide { margin: 0 0 0 4px; border: 0; border-radius: 0; background: none; padding: 0; vertical-align: middle; }
 #tab-quote-make #emailImportModal #emailImportBox .ei-rate-guide > summary { padding: 0; font-weight: 700; }
 #tab-quote-make #emailImportModal #emailImportBox .ei-dt-f.ei-group-cell { align-items: stretch; }
+/* 元のメールの行の右端：つながっている先の印（→ 明細 N ／ → リマーク ／ ⚠ 読めず ／ 🚫 除外） */
+#tab-quote-make #emailImportBox .ei-src-lines li { grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 6px; }
+#tab-quote-make #emailImportBox .ei-lk {
+  align-self: start; margin-top: 4px; font-size: 11px; font-weight: 700; line-height: 1.6; padding: 0 6px; border-radius: 4px; white-space: nowrap;
+  color: var(--ei-pri); background: var(--ei-pri-50);
+}
+#tab-quote-make #emailImportBox .ei-lk-rem { color: #475467; background: #e4e7ec; }
+#tab-quote-make #emailImportBox .ei-lk-unread { color: var(--ei-org); background: #ffead5; }
+#tab-quote-make #emailImportBox .ei-lk-ignored { color: var(--ei-muted); background: #eef0f3; }
+#tab-quote-make #emailImportBox .ei-src-lines li:not([data-link=""]):not([data-link]) { }
+#tab-quote-make #emailImportBox .ei-src-lines li[data-link=""] { cursor: default; }
+#tab-quote-make #emailImportBox .ei-src-none { grid-column: 2 / -1; font-size: 12px; color: var(--ei-muted); line-height: 1.6; }
+#tab-quote-make #emailImportBox #eiReviewWrap .ei-lk-sel { background: var(--ei-sel) !important; border-radius: 6px; }
