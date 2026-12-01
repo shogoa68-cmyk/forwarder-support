@@ -247,13 +247,11 @@
 .in-tq-body { padding: 0 12px 12px; }
 .in-tq-acts { display: flex; gap: 8px; margin-top: 10px; }
 .in-btn-danger { color: #b42318; border-color: #f2b8b5; }
-<<<<<<< HEAD
 .in-saved.is-ng { color: #b45309; }
 /* 同じ質問がチームにあるときの案内 */
 .in-dup { border-left: 3px solid var(--in-pri, #2f5fb3); padding-left: 10px; }
 .in-dup-h { font-weight: 700; margin-bottom: 4px; }
 .in-dup-q { color: var(--in-sub); margin-bottom: 6px; }
-=======
 
 /* ===== Design 55「朝の 2 分・新聞の 1 面」（2026-12・docs/design-handoff/requests/55-…）=====
    読む順番を上から決める（①答えを大きく ②中身 ③細かい表は最後）・太さは 700 と 400 だけ・
@@ -616,4 +614,35 @@
 #tab-industry .in-talked li { margin: 0; padding: 12px 0; border: 0; border-top: 1px solid var(--in-line); border-radius: 0; background: none; }
 #tab-industry .in-talked li:first-child { border-top: 0; }
 #tab-industry .rc-arrow { margin: 0; align-self: center; padding: 0; }
->>>>>>> origin/main
+/* スマホ：記事の中身は下から出るシート（下へ引くと閉じる・後ろの一覧はそのまま） */
+.in-sheet-bg { position: fixed; inset: 0; z-index: 1499; background: rgba(16,24,40,.38); transition: opacity .2s; animation: inBgIn .2s ease-out; }
+@keyframes inBgIn { from { opacity: 0; } to { opacity: 1; } }
+.in-drawer.is-sheet { top: auto; left: 0; right: 0; bottom: 0; width: 100vw; height: 88vh; height: 88dvh; border-left: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -10px 32px rgba(16,24,40,.18); animation: inSheetIn .24s cubic-bezier(.2,.8,.2,1); transition: transform .2s ease-out; overscroll-behavior: contain; touch-action: pan-y; }
+.in-drawer.is-sheet.is-drag { transition: none; }
+.in-drawer.is-sheet .in-drawer-body { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.in-drawer.is-sheet .in-drawer-top { padding-top: 4px; }
+.in-sheet-grab { flex: 0 0 auto; display: flex; justify-content: center; padding: 10px 0 6px; cursor: grab; }
+.in-sheet-grab span { width: 44px; height: 5px; border-radius: 3px; background: var(--in-line, #d0d5dd); }
+@keyframes inSheetIn { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .in-drawer.is-sheet, .in-sheet-bg { animation: none; transition: none; } }
+@media print { .in-sheet-bg { display: none; } }
+
+/* 記事の詳細の「関連」（案件・マスター／2026-12） */
+.in-drawer .in-rel { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--in-line, #e4e7ec); }
+.in-drawer .in-rel .in-sub small { margin-left: 6px; font-weight: 400; color: #667085; }
+.in-rel-cases { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.in-rel-case { display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%; padding: 8px 10px; border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; cursor: pointer; font: inherit; color: inherit; min-height: 44px; }
+.in-rel-case:hover, .in-rel-case:focus-visible { border-color: #2f5fb3; background: #f5f8fd; }
+.in-rel-case-t { font-weight: 700; font-size: 14px; }
+.in-rel-case-s { font-size: 13px; color: #475467; }
+.in-rel-st { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; background: #eef3fb; color: #2f5fb3; font-size: 12px; font-weight: 700; }
+.in-rel-st.is-done { background: #f2f4f7; color: #475467; }
+.in-rel-line { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+.in-rel-l { flex: 0 0 64px; font-size: 13px; color: #667085; padding-top: 4px; }
+.in-rel-v { display: flex; flex-wrap: wrap; gap: 6px; }
+.in-rel-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid #c9d6ec; border-radius: 999px; background: #fff; color: #1d3f7a; font: inherit; font-size: 13px; cursor: pointer; }
+.in-rel-chip:hover, .in-rel-chip:focus-visible { background: #eef3fb; }
+.in-rel-chip.is-plain { cursor: default; border-color: #e4e7ec; color: #344054; }
+.in-rel-chip.is-off { cursor: default; border-style: dashed; border-color: #d0d5dd; color: #667085; }
+@media (max-width: 600px) { .in-rel-chip { min-height: 36px; } }
+@media print { .in-drawer .in-rel { display: none; } }

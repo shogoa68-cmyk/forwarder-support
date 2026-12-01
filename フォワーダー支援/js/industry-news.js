@@ -736,6 +736,78 @@
     const t = $('inAskQ'); if (t) t.focus();
   }
 
+  // ---------- 記事の詳細の「関連」：この記事につながるマスター（国・港・お客様・サブコン）と案件 ----------
+  //   照合は名前を代表名にそろえて（nameCanon）。読むだけ（保存しない）。案件は失注・辞退を除き、つながりの強い順
+  const CASE_OFF = s => ['失注', '辞退'].includes(String(s || ''));
+  function portCountry(name) {
+    try { const d = typeof window.mdGet === 'function' && window.mdGet('port', name); const c = d && d.details && d.details.country; if (c) return String(c).toUpperCase(); } catch (e) { }
+    return typeof window.guessPortCountry === 'function' ? window.guessPortCountry(name) : null;
+  }
+  function relData(r) {
+    const pk = p => S.portName ? S.portName(p) : p;
+    const pick = (field, vals) => {
+      const ms = masterSet(field), out = [], seen = new Set();
+      vals.forEach(v => { const n = ms.get(norm(canon(field, v))) || ms.get(norm(v)); if (n && !seen.has(n)) { seen.add(n); out.push(n); } });
+      return out;
+    };
+    const cust = pick('customer', r.companies), sv = pick('sv', r.companies), ports = pick('port', r.ports);
+    const portsOff = r.ports.filter(p => !ports.some(n => norm(canon('port', n)) === norm(canon('port', p))));
+    // 国：地域の札（国名）と、記事の港の国
+    const cc = new Set();
+    (r.regions || []).forEach(x => { const c = typeof window.findCountry === 'function' && window.findCountry(x); if (c) cc.add(c.code); });
+    r.ports.forEach(p => { const c = portCountry(p); if (c) cc.add(c); });
+    const countries = [...cc];
+    // 案件：お客様（3）・サブコン（2）・港（2）・国（1）で点数をつける
+    const rows = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : [];
+    const custK = new Set(cust.map(n => norm(canon('customer', n)))), svK = new Set(sv.map(n => norm(canon('sv', n))));
+    const portK = new Set(r.ports.map(p => norm(canon('port', p))).concat(r.ports.map(p => norm(p))));
+    const cases = [];
+    rows.forEach(c => {
+      if (CASE_OFF(c.status)) return;
+      const why = []; let sc = 0;
+      if (c.customer && custK.has(norm(canon('customer', c.customer)))) { why.push('お客様「' + c.customer + '」'); sc += 3; }
+      const cp = String((c.pol || '') + ',' + (c.pod || '')).split(/[,、]/).map(x => x.trim()).filter(Boolean);
+      const hp = cp.filter(p => portK.has(norm(canon('port', pk(p)))) || portK.has(norm(pk(p))));
+      if (hp.length) { why.push('港「' + [...new Set(hp.map(pk))].join('・') + '」'); sc += 2; }
+      if (svK.size && c.data && typeof window.quoteExtractSubcons === 'function') {
+        try { const hs = window.quoteExtractSubcons(c.data).map(o => o.name).filter(n => svK.has(norm(canon('sv', n)))); if (hs.length) { why.push('サブコン「' + [...new Set(hs)].join('・') + '」'); sc += 2; } } catch (e) { }
+      }
+      if (!hp.length && countries.length) {
+        const hc = [...new Set(cp.map(p => portCountry(pk(p))).filter(x => x && countries.includes(x)))];
+        if (hc.length) { why.push('国「' + hc.map(x => typeof window.countryLabel === 'function' ? window.countryLabel(x) : x).join('・') + '」'); sc += 1; }
+      }
+      if (sc) cases.push({ c, why, sc, act: ACTIVE(c.status) });
+    });
+    cases.sort((a, b) => b.sc - a.sc || (b.act - a.act) || String(b.c.updated_at || '').localeCompare(String(a.c.updated_at || '')));
+    return { cust, sv, ports, portsOff, countries, cases, hasMasters: !!(typeof window.statsGetMasters === 'function' && (window.statsGetMasters() || []).length), hasCases: rows.length > 0 };
+  }
+  function relHtml(r) {
+    const R = relData(r);
+    const mchip = (field, icon, name) => '<button type="button" class="in-rel-chip" data-in="master" data-f="' + field + '" data-v="' + esc(name) + '" title="マスターの詳細を開く">' + icon + ' ' + esc(name) + '</button>';
+    const line = (label, inner) => inner ? '<div class="in-rel-line"><span class="in-rel-l">' + label + '</span><span class="in-rel-v">' + inner + '</span></div>' : '';
+    const countries = R.countries.map(x => {
+      return '<span class="in-rel-chip is-plain" title="国（港のマスターの国・記事の地域から）">🌐 ' + esc(typeof window.countryLabel === 'function' ? window.countryLabel(x) : x) + '</span>';
+    }).join('');
+    const masters = line('国', countries) +
+      line('港', R.ports.map(n => mchip('port', '⚓', n)).join('') + R.portsOff.map(n => '<span class="in-rel-chip is-off" title="港のマスターに未登録">⚓ ' + esc(n) + '</span>').join('')) +
+      line('お客様', R.cust.map(n => mchip('customer', '🏢', n)).join('')) +
+      line('サブコン', R.sv.map(n => mchip('sv', '🤝', n)).join(''));
+    const MAXC = 6, open = ST.relAll === r.id;
+    const list = (open ? R.cases : R.cases.slice(0, MAXC)).map(k => {
+      const c = k.c;
+      return '<button type="button" class="in-rel-case" data-in="case" data-v="' + esc(c.id) + '"><span class="in-rel-case-t">' + esc((c.ref ? c.ref + ' ' : '') + (c.name || '（案件名なし）')) + '</span>' +
+        '<span class="in-rel-case-s">' + (c.status ? '<b class="in-rel-st' + (k.act ? '' : ' is-done') + '">' + esc(c.status) + '</b>' : '') + esc([c.customer, [c.pol, c.pod].filter(Boolean).join(' → ')].filter(Boolean).join(' ・ ')) + '</span>' +
+        '<span class="in-why">' + esc(k.why.join('・')) + 'が同じ</span></button>';
+    }).join('');
+    const more = R.cases.length > MAXC ? '<button type="button" class="in-link" data-in="relall" data-v="' + esc(r.id) + '">' + (open ? '閉じる' : 'ほか ' + (R.cases.length - MAXC) + ' 件を見る') + '</button>' : '';
+    const casesBox = R.cases.length ? '<div class="in-rel-cases">' + list + '</div>' + more
+      : '<p class="in-note">' + (R.hasCases ? 'この記事につながる案件はありません。' : '案件は、見積の一覧を読み込むと出ます（ログインが必要です）。') + '</p>';
+    return '<section class="in-rel" aria-label="この記事の関連">' +
+      '<h3 class="in-sub">🔗 関連する案件<small>' + R.cases.length + ' 件</small></h3>' + casesBox +
+      '<h3 class="in-sub">📚 関連するマスター</h3>' + (masters || '<p class="in-note">' + (R.hasMasters ? 'マスターに登録された名前は出ていません。' : 'マスターはログインすると出ます。') + '</p>') +
+      '</section>';
+  }
+
   // ---------- 記事の中身（右の引き出し・開いたまま別の行を押すと中身が入れ替わる） ----------
   function drawerHtml(r) {
     const url = safeUrl(r.url), drv = safeUrl(r.drive_url);
@@ -748,6 +820,7 @@
         (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + esc(r.sales_angle) + '</span></div>' : '') +
         (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') +
         (tags ? '<div class="in-tags">' + tags + '</div>' : '') +
+        relHtml(r) +
         '<div class="in-links">' + (url ? '<a class="in-btn" href="' + esc(url) + '" target="_blank" rel="noopener">📄 記事を開く</a>' : '') + (drv ? '<a class="in-btn" href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF</a>' : '') + '</div>' +
         '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
       '</div>' +
@@ -757,9 +830,56 @@
     document.querySelectorAll('#inRoot [data-id].is-cur').forEach(e => e.classList.remove('is-cur'));
     if (ST.openId) document.querySelectorAll('#inRoot .in-row[data-id="' + CSS.escape(ST.openId) + '"], #inRoot .in-card[data-id="' + CSS.escape(ST.openId) + '"]').forEach(e => e.classList.add('is-cur'));
   }
+  // スマホ（〜600px）は下から出るシート：下へ引くと閉じる・後ろの一覧の位置はそのまま・戻る操作でも閉じる
+  const isPhone = () => window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
+  const SHEET = { y: 0, locked: false, pushed: false, skipPop: false };
+  function lockPage() {
+    if (SHEET.locked) return;
+    SHEET.y = window.scrollY || window.pageYOffset || 0; SHEET.locked = true;
+    // 戻る操作で、ブラウザが勝手にスクロール位置を戻さないように（位置はこちらで戻す）
+    try { if (SHEET.sr == null) { SHEET.sr = history.scrollRestoration; history.scrollRestoration = 'manual'; } } catch (e) { }
+    const b = document.body.style; b.position = 'fixed'; b.top = (-SHEET.y) + 'px'; b.left = '0'; b.right = '0'; b.width = '100%';
+  }
+  function unlockPage() {
+    if (!SHEET.locked) return;
+    const b = document.body.style; b.position = ''; b.top = ''; b.left = ''; b.right = ''; b.width = '';
+    SHEET.locked = false; window.scrollTo(0, SHEET.y);
+    const y = SHEET.y; requestAnimationFrame(() => { if (!SHEET.locked && Math.abs((window.scrollY || 0) - y) > 1) window.scrollTo(0, y); });
+    try { if (SHEET.sr != null) { history.scrollRestoration = SHEET.sr; SHEET.sr = null; } } catch (e) { }
+  }
+  // 下へ引いて閉じる（上の取っ手・見出しはいつでも、本文はいちばん上までスクロールしているときだけ）
+  function wireSwipe(dr) {
+    let y0 = 0, dy = 0, t0 = 0, drag = false, can = false;
+    dr.addEventListener('touchstart', e => {
+      if (!dr.classList.contains('is-sheet') || e.touches.length !== 1) { can = false; return; }
+      const body = dr.querySelector('.in-drawer-body');
+      const onTop = e.target.closest('.in-sheet-grab, .in-drawer-top');
+      const inBody = body && body.contains(e.target);
+      can = !!onTop || (inBody && body.scrollTop <= 0) || (!inBody && !e.target.closest('.in-modal-rx'));
+      if (e.target.closest('input, textarea, select')) can = false;
+      y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); drag = false;
+    }, { passive: true });
+    dr.addEventListener('touchmove', e => {
+      if (!can) return;
+      const d = e.touches[0].clientY - y0;
+      if (!drag && d > 6) { drag = true; dr.classList.add('is-drag'); }
+      if (!drag) { if (d < -4) can = false; return; }
+      dy = Math.max(0, d); dr.style.transform = 'translateY(' + dy + 'px)';
+      const bg = $('inSheetBg'); if (bg) bg.style.opacity = String(Math.max(0, 1 - dy / 400));
+      e.preventDefault();
+    }, { passive: false });
+    const end = () => {
+      if (!drag) return; drag = false; dr.classList.remove('is-drag');
+      const fast = dy > 40 && (dy / Math.max(1, Date.now() - t0)) > 0.6;
+      if (dy > Math.min(140, dr.offsetHeight * 0.25) || fast) closeArticle();
+      else { dr.style.transform = ''; const bg = $('inSheetBg'); if (bg) bg.style.opacity = ''; }
+    };
+    dr.addEventListener('touchend', end); dr.addEventListener('touchcancel', end);
+  }
   function openArticle(id) {
     const r = ST.rows.find(x => x.id === id); if (!r) return;
     let dr = $('inModal'); const first = !dr;
+    const phone = isPhone();
     if (!dr) {
       dr = document.createElement('aside');
       dr.className = 'in-drawer'; dr.id = 'inModal';
@@ -767,18 +887,49 @@
       document.body.appendChild(dr);
       dr.addEventListener('submit', e => { if (e.target.matches('[data-in="noteform"]')) { e.preventDefault(); submitNote(e.target); } });
       dr.addEventListener('click', e => { if (e.target.closest('[data-in="close"]')) closeArticle(); else onClick(e); });
+      wireSwipe(dr);
+      if (phone) {
+        dr.classList.add('is-sheet'); dr.setAttribute('aria-modal', 'true');
+        const bg = document.createElement('div'); bg.id = 'inSheetBg'; bg.className = 'in-sheet-bg';
+        bg.addEventListener('click', () => closeArticle());
+        document.body.insertBefore(bg, dr);
+        lockPage();
+        try { history.pushState(Object.assign({}, history.state || {}, { inSheet: 1 }), ''); SHEET.pushed = true; } catch (e) { SHEET.pushed = false; }
+      }
     }
     if (ST.rx.noteFor && ST.rx.noteFor !== id) ST.rx.noteFor = '';
-    dr.dataset.id = r.id; dr.innerHTML = drawerHtml(r); dr.scrollTop = 0;
+    ST.returnId = ST.returnId || id;
+    dr.dataset.id = r.id; dr.innerHTML = (dr.classList.contains('is-sheet') ? '<div class="in-sheet-grab" aria-hidden="true"><span></span></div>' : '') + drawerHtml(r); dr.scrollTop = 0;
+    dr.style.transform = '';
     const body = dr.querySelector('.in-drawer-body'); if (body) body.scrollTop = 0;
     ST.openId = r.id; markCur();
     document.body.classList.add('in-drawer-open');
     if (first) { const x = dr.querySelector('.in-x'); if (x) x.focus({ preventScroll: true }); }
   }
-  function closeArticle() {
-    const m = $('inModal'); if (m) m.remove();
-    ST.openId = ''; markCur(); document.body.classList.remove('in-drawer-open');
+  function closeArticle(opt) {
+    const m = $('inModal'); if (!m) return;
+    const sheet = m.classList.contains('is-sheet'), back = ST.returnId;
+    const done = () => {
+      m.remove(); const bg = $('inSheetBg'); if (bg) bg.remove();
+      ST.openId = ''; ST.returnId = ''; markCur(); document.body.classList.remove('in-drawer-open');
+      if (sheet) unlockPage();
+      // 押した記事にカーソルを戻す（位置は動かさない）
+      const row = back && document.querySelector('#inRoot [data-in="open"][data-id="' + CSS.escape(back) + '"]');
+      if (row) try { row.focus({ preventScroll: true }); } catch (e) { }
+    };
+    if (sheet && SHEET.pushed && !(opt && opt.fromPop)) { SHEET.pushed = false; SHEET.skipPop = true; try { history.back(); } catch (e) { SHEET.skipPop = false; } }
+    else if (sheet) SHEET.pushed = false;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (sheet && !reduce && !(opt && opt.now)) {
+      m.classList.add('is-closing'); m.style.transform = 'translateY(100%)';
+      const bg = $('inSheetBg'); if (bg) bg.style.opacity = '0';
+      setTimeout(done, 200);
+    } else done();
   }
+  window.addEventListener('popstate', () => {
+    if (SHEET.skipPop) { SHEET.skipPop = false; if (!SHEET.locked) window.scrollTo(0, SHEET.y); return; }
+    if ($('inModal') && $('inModal').classList.contains('is-sheet')) closeArticle({ fromPop: true });
+  });
 
   // ---------- 画面全体 ----------
   function tabsHtml(ok) {
@@ -820,7 +971,7 @@
     if (ST.team.open === id) ST.team.open = ''; render();
   }
   function reask(q) { ST.ask.tab = 'chat'; render(); const t = $('inAskQ'); if (t) { t.value = q; t.focus(); } }
-  function facet(f, v) { closeArticle(); ST.facet = { f, v }; ST.q = ''; ST.topic = ''; ST.period = 'all'; ST.imp = false; ST.view = 'search'; ST.shown = 40; render(); window.scrollTo && window.scrollTo(0, 0); }
+  function facet(f, v) { closeArticle({ now: true }); ST.facet = { f, v }; ST.q = ''; ST.topic = ''; ST.period = 'all'; ST.imp = false; ST.view = 'search'; ST.shown = 40; render(); window.scrollTo && window.scrollTo(0, 0); }
   function onClick(e) {
     const b = e.target.closest('[data-in]'); if (!b) return;
     const k = b.dataset.in, v = b.dataset.v;
@@ -835,6 +986,9 @@
     else if (k === 'reload') { Data.load(true).then(render); render(); }
     else if (k === 'day') { if (b.dataset.d) { ST.date = b.dataset.d; ST.ptAll = false; render(); } }
     else if (k === 'open') openArticle(b.dataset.id);
+    else if (k === 'relall') { ST.relAll = ST.relAll === v ? '' : v; const bd = document.querySelector('#inModal .in-drawer-body'), y = bd ? bd.scrollTop : 0; if (ST.openId) openArticle(ST.openId); const nb = document.querySelector('#inModal .in-drawer-body'); if (nb) nb.scrollTop = y; }
+    else if (k === 'master') { const f = b.dataset.f; closeArticle({ now: true }); if (typeof window.statsJumpToMaster === 'function') window.statsJumpToMaster(f, v); }
+    else if (k === 'case') { closeArticle({ now: true }); const btn = document.querySelector('.cat-btn[aria-controls="tab-quote-make"]'); if (typeof window.switchCategory === 'function') window.switchCategory('quote', btn); setTimeout(() => { if (typeof window.cloudLoadPreset === 'function') window.cloudLoadPreset(encodeURIComponent(v)); }, 0); }
     else if (k === 'facet') facet(b.dataset.f, v);
     else if (k === 'facet-x') { ST.facet = null; render(); }
     else if (k === 'topic') { ST.topic = v; ST.shown = 40; render(); }
@@ -894,7 +1048,7 @@
     root.addEventListener('click', onClick);
     // ほかの画面へ移ったら、記事の引き出しを閉じる
     const tab = $('tab-industry');
-    if (tab && window.MutationObserver) new MutationObserver(() => { if (!tab.classList.contains('active') && $('inModal')) closeArticle(); }).observe(tab, { attributes: true, attributeFilter: ['class'] });
+    if (tab && window.MutationObserver) new MutationObserver(() => { if (!tab.classList.contains('active') && $('inModal')) closeArticle({ now: true }); }).observe(tab, { attributes: true, attributeFilter: ['class'] });
     root.addEventListener('input', onInput);
     root.addEventListener('change', onChange);
     root.addEventListener('compositionstart', e => { e.target.__composing = true; });
