@@ -4449,6 +4449,7 @@
           <section class="ei-paste" aria-label="① 貼る">
             <h4 class="ei-paste-h">① メール本文を貼り付けてください</h4>
             <p class="ei-paste-sub">サブコン・船会社からの見積のメールをそのまま</p>
+            <div id="eiDraftBar" class="ei-draft-bar" hidden></div>
             <textarea id="eiText" rows="14" placeholder="ここにメール本文を貼り付け…&#10;例）&#10;《東京 → PENANG》&#10;  ・海上運賃20  1 20'GP × 475 USD ＝ 475 USD&#10;  ・THC  1 CNTR × ¥34,900 ＝ ¥34,900"></textarea>
             <div class="ei-store-meta" id="eiStoreMeta">
               <label class="ei-sm-new">お客様 <input type="text" id="eiS-customer" list="custSuggestions" placeholder="任意"></label>
@@ -4512,6 +4513,7 @@
         <div id="eiActions" class="ei-actions" hidden>
           <div class="ei-act-sum" id="eiActSum"></div>
           <button type="button" class="ei-learn-btn ei-act-learn" onclick="eiLearnFromCorrections()" title="品名・カテゴリ・単位を直した行と、✅❌の評価を、このサブコンのルールに追加します（チーム共有）">🧠 修正と評価をルールとして覚える</button>
+          <button type="button" class="ei-draft-btn" onclick="eiDraftSave(true)" title="解析結果と確認作業（直した内容・✅❌ の評価・チェック）をこの端末に控えます。入力のたびにも自動で控えます。開き直すと続きから再開できます">💾 一時保存</button><span class="ei-draft-stamp" id="eiDraftStamp"></span>
           <span class="ei-head-sp"></span>
           <span class="ei-act-target" id="eiInsertTarget"></span>
           <div class="ei-mode-seg" role="group" aria-label="入れ先">
