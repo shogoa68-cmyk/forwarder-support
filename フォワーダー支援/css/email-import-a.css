@@ -1,0 +1,491 @@
+/* ============================================================
+   📩 メール取込（Design 54 案A・2026-12）
+   全画面。上の帯（56px）＝題名・段の表示・ルール・AI 整形用プロンプト・?・✕。
+   ① 貼る：中央に最大 900px の列。② 確かめる：左に元のメール（420px）・右に読み取った明細。
+   下の帯（64px）＝挿入する行数・入れ先の切り替え・⋯・主ボタン。
+   既存の quote.css（#tab-quote-make #emailImportBox …）と Industry の上に、ID を重ねた指定で載せる。
+   ============================================================ */
+#tab-quote-make #emailImportModal {
+  inset: 0; background: rgba(16, 24, 40, .35); align-items: stretch; justify-content: stretch; z-index: 9000;
+}
+#tab-quote-make #emailImportModal #emailImportBox {
+  --ei-pri: var(--pol-pri, #2f5fb3);
+  --ei-pri-50: #eef3fb;
+  --ei-text: #101828;
+  --ei-muted: #667085;
+  --ei-line: #e4e7ec;
+  --ei-line-2: #d0d5dd;
+  --ei-bg: #fff;
+  --ei-bg-2: #f7f8fa;
+  --ei-red: #b42318; --ei-red-50: #fef3f2;
+  --ei-ai: #6941c6; --ei-ai-50: #f4f0ff;
+  --ei-org: #b54708; --ei-org-50: #fff6ed; --ei-org-line: #f79009;
+  --ei-ok: #067647; --ei-ok-50: #ecfdf3;
+  --ei-sel: #fff3c4;
+  position: relative;
+  width: 100vw; height: 100vh; height: 100dvh; max-height: none; max-width: none;
+  margin: 0; padding: 0; border-radius: 0; box-shadow: none; overflow: hidden;
+  display: flex; flex-direction: column;
+  background: var(--ei-bg); color: var(--ei-text);
+  font-size: 14px;
+}
+body.ei-open { overflow: hidden; }
+#tab-quote-make #emailImportBox [hidden] { display: none !important; }
+#tab-quote-make #emailImportBox .ei-head-sp { flex: 1 1 auto; }
+#tab-quote-make #emailImportBox .ei-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+#tab-quote-make #emailImportBox .ei-link {
+  border: 0; background: none; padding: 4px 2px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: var(--ei-pri);
+}
+#tab-quote-make #emailImportBox .ei-link:hover { text-decoration: underline; }
+
+/* ---------- 上の帯 ---------- */
+#tab-quote-make #emailImportModal #emailImportBox .ei-head {
+  flex: 0 0 56px; height: 56px; margin: 0; padding: 0 16px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--ei-line); background: var(--ei-bg);
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-head h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ei-text); white-space: nowrap; }
+#tab-quote-make #emailImportBox .ei-svchip {
+  font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--ei-bg-2); border: 1px solid var(--ei-line); color: var(--ei-text);
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#tab-quote-make #emailImportBox .ei-steps { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+#tab-quote-make #emailImportBox .ei-steps li { display: flex; align-items: center; gap: 6px; }
+#tab-quote-make #emailImportBox .ei-steps li + li::before { content: '›'; color: #98a2b3; font-size: 14px; }
+#tab-quote-make #emailImportBox .ei-steps button,
+#tab-quote-make #emailImportBox .ei-steps span {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; border: 0;
+  background: var(--ei-bg-2); color: var(--ei-muted); font: inherit; font-size: 14px; font-weight: 600; cursor: default;
+}
+#tab-quote-make #emailImportBox .ei-steps button { cursor: pointer; }
+#tab-quote-make #emailImportBox .ei-steps i {
+  font-style: normal; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: #d0d5dd; color: #fff; font-size: 12px; font-weight: 700;
+}
+/* いまの段＝主色・済んだ段＝緑の ✓ */
+#tab-quote-make #emailImportBox[data-ei-step="paste"] .ei-steps li[data-s="paste"] button,
+#tab-quote-make #emailImportBox[data-ei-step="review"] .ei-steps li[data-s="review"] button { background: var(--ei-pri-50); color: var(--ei-pri); }
+#tab-quote-make #emailImportBox[data-ei-step="paste"] .ei-steps li[data-s="paste"] i,
+#tab-quote-make #emailImportBox[data-ei-step="review"] .ei-steps li[data-s="review"] i { background: var(--ei-pri); }
+#tab-quote-make #emailImportBox[data-ei-step="review"] .ei-steps li[data-s="paste"] button { background: var(--ei-ok-50); color: var(--ei-ok); }
+#tab-quote-make #emailImportBox[data-ei-step="review"] .ei-steps li[data-s="paste"] i { background: var(--ei-ok); font-size: 0; }
+#tab-quote-make #emailImportBox[data-ei-step="review"] .ei-steps li[data-s="paste"] i::after { content: '✓'; font-size: 12px; }
+#tab-quote-make #emailImportBox[data-ei-step="paste"] .ei-steps li[data-s="review"] button { cursor: default; }
+#tab-quote-make #emailImportBox .ei-rules-btn {
+  height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid #b2ddd6; background: #effaf8; color: #1f6f65;
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-ai-prompt-btn {
+  margin: 0; height: 36px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--ei-line-2); background: var(--ei-bg);
+  color: var(--ei-ai); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-ai-prompt-btn:hover { background: var(--ei-ai-50); }
+#tab-quote-make #emailImportBox .ei-help-btn,
+#tab-quote-make #emailImportModal #emailImportBox .ei-close {
+  width: 36px; height: 36px; padding: 0; border-radius: 6px; border: 1px solid var(--ei-line-2); background: var(--ei-bg);
+  color: var(--ei-text); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; flex: 0 0 auto;
+}
+#tab-quote-make #emailImportBox .ei-help-btn:hover,
+#tab-quote-make #emailImportModal #emailImportBox .ei-close:hover { background: var(--ei-bg-2); }
+#tab-quote-make #emailImportBox .ei-help-pop {
+  position: absolute; top: 60px; right: 16px; z-index: 30; width: min(460px, calc(100vw - 32px)); max-height: 70vh; overflow: auto;
+  background: var(--ei-bg); border: 1px solid var(--ei-line); border-radius: 10px; box-shadow: 0 12px 32px rgba(16,24,40,.18);
+  padding: 12px 16px; font-size: 13px; line-height: 1.7; color: var(--ei-text);
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-help-pop .ei-desc { font-size: 13px; color: var(--ei-text); margin: 0 0 8px; }
+#tab-quote-make #emailImportBox .ei-help-pop p { margin: 0 0 8px; }
+#tab-quote-make #emailImportBox .ei-help-colors span { display: inline-block; padding: 0 6px; border-radius: 4px; margin: 2px 4px 2px 0; }
+#tab-quote-make #emailImportBox .ei-c-sel { background: var(--ei-sel); }
+#tab-quote-make #emailImportBox .ei-c-unread { background: var(--ei-org-50); }
+#tab-quote-make #emailImportBox .ei-c-rem { background: #eef0f3; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-hint { font-size: 13px; color: var(--ei-muted); line-height: 1.7; margin: 0; }
+
+/* ---------- 本体（段ごとに出し分け） ---------- */
+#tab-quote-make #emailImportBox .ei-main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1fr; }
+#tab-quote-make #emailImportBox .ei-src,
+#tab-quote-make #emailImportBox .ei-right { display: none; }
+#tab-quote-make #emailImportBox[data-ei-step="review"] .ei-main { grid-template-columns: 420px minmax(0, 1fr); }
+#tab-quote-make #emailImportBox[data-ei-step="review"] .ei-paste { display: none; }
+#tab-quote-make #emailImportBox[data-ei-step="review"] .ei-src,
+#tab-quote-make #emailImportBox[data-ei-step="review"] .ei-right { display: block; min-height: 0; overflow: auto; }
+
+/* ① 貼る */
+#tab-quote-make #emailImportBox .ei-paste { overflow: auto; padding: 32px 24px 40px; }
+#tab-quote-make #emailImportBox .ei-paste > * { max-width: 900px; margin-left: auto; margin-right: auto; }
+#tab-quote-make #emailImportBox .ei-paste-h { font-size: 18px; font-weight: 700; margin: 0 auto 4px; color: var(--ei-text); }
+#tab-quote-make #emailImportBox .ei-paste-sub { font-size: 12px; color: var(--ei-muted); margin: 0 auto 12px; }
+#tab-quote-make #emailImportModal #emailImportBox #eiText {
+  display: block; width: 100%; min-height: 420px; height: 46vh; box-sizing: border-box; resize: vertical;
+  font-family: inherit; font-size: 14px; line-height: 1.8; color: var(--ei-text);
+  background: var(--ei-bg); border: 1px solid var(--ei-line-2); border-radius: 8px; padding: 12px 14px;
+}
+#tab-quote-make #emailImportModal #emailImportBox #eiText::placeholder { color: #98a2b3; }
+#tab-quote-make #emailImportModal #emailImportBox #eiText:focus { outline: none; border-color: var(--ei-pri); box-shadow: 0 0 0 3px var(--ei-pri-50); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-parse-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px auto 16px; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-parse-btn {
+  height: 40px; padding: 0 20px; border-radius: 6px; border: 1px solid var(--ei-pri); background: var(--ei-pri); color: #fff;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-parse-btn:hover { filter: brightness(.95); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-parse-bar .ei-ai-btn {
+  height: 40px; min-height: 40px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--ei-line-2); background: var(--ei-bg);
+  color: var(--ei-ai); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-parse-bar .ei-store-btn {
+  margin: 0; height: auto; padding: 4px 2px; border: 0; background: none; color: var(--ei-muted); text-decoration: underline;
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-format-help { border: 1px solid var(--ei-line); border-radius: 8px; background: var(--ei-bg-2); margin: 0 auto; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-format-help summary { color: var(--ei-text); font-size: 13px; padding: 10px 12px; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-store-meta { margin: 12px auto 0; }
+/* 保管だけのとき：段・確認・下の帯を出さない（保管のボタンは主ボタンの見た目） */
+#tab-quote-make #emailImportBox.ei-store-only .ei-steps,
+#tab-quote-make #emailImportBox.ei-store-only .ei-ai-btn,
+#tab-quote-make #emailImportBox.ei-store-only .ei-help-btn,
+#tab-quote-make #emailImportBox.ei-store-only .ei-paste-h,
+#tab-quote-make #emailImportBox.ei-store-only .ei-paste-sub,
+#tab-quote-make #emailImportBox.ei-store-only .ei-newmeta { display: none !important; }
+#tab-quote-make #emailImportModal #emailImportBox.ei-store-only .ei-parse-bar .ei-store-btn {
+  height: 40px; padding: 0 20px; border-radius: 6px; border: 1px solid var(--ei-pri); background: var(--ei-pri); color: #fff; text-decoration: none; font-weight: 700; font-size: 14px; order: -1;
+}
+#tab-quote-make #emailImportBox.ei-store-only .ei-paste::before { content: '提示した見積の内容（メール本文・メモ・金額など、書式は自由）をそのまま貼り付けて保管します。'; display: block; max-width: 900px; margin: 0 auto 12px; font-size: 13px; color: var(--ei-muted); }
+
+/* ② 左：元のメール */
+#tab-quote-make #emailImportBox .ei-src { background: var(--ei-bg-2); border-right: 1px solid var(--ei-line); }
+#tab-quote-make #emailImportBox .ei-src-head {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--ei-bg-2); border-bottom: 1px solid var(--ei-line);
+}
+#tab-quote-make #emailImportBox .ei-src-head b { font-size: 15px; }
+#tab-quote-make #emailImportBox .ei-src-meta { font-size: 12px; color: var(--ei-muted); white-space: nowrap; }
+#tab-quote-make #emailImportBox .ei-src-close { display: none; width: 36px; height: 36px; border: 1px solid var(--ei-line-2); border-radius: 6px; background: var(--ei-bg); cursor: pointer; font: inherit; }
+#tab-quote-make #emailImportBox .ei-src-lines { list-style: none; margin: 0; padding: 8px 8px 24px; font-size: 13px; line-height: 1.9; }
+#tab-quote-make #emailImportBox .ei-src-lines li {
+  display: grid; grid-template-columns: 28px 1fr; border-radius: 4px; border-left: 3px solid transparent; padding: 0 6px 0 2px; cursor: pointer;
+}
+#tab-quote-make #emailImportBox .ei-src-lines li:hover { background: #eef0f3; }
+#tab-quote-make #emailImportBox .ei-src-lines .ei-ln { font-size: 11px; color: #98a2b3; text-align: right; padding-right: 8px; user-select: none; }
+#tab-quote-make #emailImportBox .ei-src-lines .ei-lt { white-space: pre-wrap; word-break: break-word; }
+#tab-quote-make #emailImportBox .ei-src-lines li.is-unread { background: var(--ei-org-50); }
+#tab-quote-make #emailImportBox .ei-src-lines li.is-rem { background: #eef0f3; }
+#tab-quote-make #emailImportBox .ei-src-lines li.is-sel { background: var(--ei-sel); border-left-color: var(--ei-org-line); }
+
+/* ② 右：読み取った明細 */
+#tab-quote-make #emailImportBox .ei-right { padding: 0 16px 24px; position: relative; }
+#tab-quote-make #emailImportBox .ei-right-head {
+  position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 12px 0; background: var(--ei-bg); border-bottom: 1px solid var(--ei-line);
+}
+#tab-quote-make #emailImportBox .ei-rh-t { font-size: 15px; }
+#tab-quote-make #emailImportBox .ei-rh-meta { font-size: 12px; color: var(--ei-muted); }
+#tab-quote-make #emailImportBox .ei-fchip {
+  height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--ei-line-2); background: var(--ei-bg);
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ei-text); cursor: pointer;
+}
+#tab-quote-make #emailImportBox .ei-fchip.on { border-color: var(--ei-text); background: var(--ei-bg-2); }
+#tab-quote-make #emailImportBox .ei-fchip-need { color: var(--ei-org); border-color: #fec84b; background: var(--ei-org-50); }
+#tab-quote-make #emailImportBox .ei-fchip-need.on { border-color: var(--ei-org); }
+#tab-quote-make #emailImportBox .ei-src-chip { display: none; }
+#tab-quote-make #emailImportBox .ei-bulk-pop {
+  position: absolute; right: 16px; top: 56px; z-index: 20; display: flex; flex-direction: column; gap: 10px; width: 320px;
+  padding: 12px; background: var(--ei-bg); border: 1px solid var(--ei-line); border-radius: 10px; box-shadow: 0 12px 32px rgba(16,24,40,.18); font-size: 13px;
+}
+#tab-quote-make #emailImportBox .ei-bulk-pop label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+#tab-quote-make #emailImportBox .ei-bulk-pop label.ei-bulk-tax { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
+#tab-quote-make #emailImportBox .ei-bulk-pop input[type=text] { height: 32px; border: 1px solid var(--ei-line-2); border-radius: 6px; padding: 0 8px; font: inherit; }
+#tab-quote-make #emailImportBox .ei-bulk-sv-btn { align-self: flex-start; height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--ei-line-2); background: var(--ei-bg); cursor: pointer; font: inherit; font-weight: 600; }
+
+/* 明細の表：<tr> 1 つ＝グリッドの 1 行。▸ で同じ行の下に詳細（td.ei-dt）が開く */
+#tab-quote-make #emailImportModal #emailImportBox .ei-table { display: block; width: 100%; border: 0; font-size: 13px; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table thead,
+#tab-quote-make #emailImportModal #emailImportBox .ei-table tbody { display: block; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table tr {
+  --eic: 24px minmax(130px, 1fr) 56px 76px 76px 100px minmax(170px, 1.6fr) 100px 32px;
+  display: grid; grid-template-columns: var(--eic); column-gap: 8px; align-items: start;
+  padding: 8px 8px 8px 6px; border-bottom: 1px solid var(--ei-line); border-left: 3px solid transparent;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-table.ei-has-rate tr { --eic: 24px minmax(130px, 1fr) 56px 76px 76px 100px minmax(170px, 1.6fr) 100px 76px 32px; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table thead tr {
+  position: sticky; top: 57px; z-index: 3; background: var(--ei-bg); padding-top: 10px; padding-bottom: 6px; align-items: center;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-table th,
+#tab-quote-make #emailImportModal #emailImportBox .ei-table td { display: block; padding: 0; border: 0; background: none; min-width: 0; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table th { font-size: 12px; font-weight: 600; color: var(--ei-muted); text-align: left; white-space: nowrap; position: relative; }
+#tab-quote-make #emailImportBox .ei-table th.ei-c-qty,
+#tab-quote-make #emailImportBox .ei-table th.ei-c-price { text-align: right; }
+#tab-quote-make #emailImportBox .ei-table td.ei-c-chk,
+#tab-quote-make #emailImportBox .ei-table th.ei-c-chk { padding-top: 7px; }
+#tab-quote-make #emailImportBox .ei-table input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--ei-pri); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table .ei-in {
+  width: 100%; box-sizing: border-box; height: 32px; padding: 0 8px; border: 1px solid var(--ei-line-2); border-radius: 6px;
+  background: var(--ei-bg); color: var(--ei-text); font: inherit; font-size: 13px;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-table .ei-in:focus { outline: none; border-color: var(--ei-pri); box-shadow: 0 0 0 3px var(--ei-pri-50); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table .ei-qty,
+#tab-quote-make #emailImportModal #emailImportBox .ei-table .ei-price { text-align: right; font-variant-numeric: tabular-nums; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table textarea.ei-note {
+  display: block; height: auto; min-height: 32px; line-height: 18px; padding: 6px 8px; resize: none; overflow: hidden;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-table textarea.ei-note::placeholder,
+#tab-quote-make #emailImportModal #emailImportBox .ei-table .ei-in::placeholder { color: #98a2b3; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table .ei-ccy.ei-need,
+#tab-quote-make #emailImportBox .ei-table tr.ei-noccy-row .ei-ccy { border-color: var(--ei-red); background: var(--ei-red-50); }
+#tab-quote-make #emailImportBox .ei-table tbody tr.ei-noccy-row { border-left-color: var(--ei-red); }
+#tab-quote-make #emailImportBox .ei-table tbody tr.is-sel { background: #fffbea; border-left-color: var(--ei-org-line); }
+#tab-quote-make #emailImportBox .ei-table tbody tr.is-sel.ei-noccy-row { border-left-color: var(--ei-red); }
+#tab-quote-make #emailImportBox .ei-table tbody tr.ei-rate-ngrow { opacity: .55; }
+#tab-quote-make #emailImportBox .ei-table tbody tr.ei-flash { animation: eiFlash 1.2s ease-out 1; }
+@keyframes eiFlash { 0%, 40% { background: var(--ei-red-50); } 100% { background: transparent; } }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table.ei-only-need tbody tr:not(.ei-need-row) { display: none; }
+/* 確かめる札 */
+#tab-quote-make #emailImportBox .ei-st-box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 5px; }
+#tab-quote-make #emailImportBox .ei-st { display: inline-block; font-size: 12px; font-weight: 700; line-height: 1.6; padding: 0 8px; border-radius: 4px; white-space: nowrap; }
+#tab-quote-make #emailImportBox .ei-st-ccy { color: var(--ei-red); background: var(--ei-red-50); }
+#tab-quote-make #emailImportBox .ei-st-ai { color: var(--ei-ai); background: var(--ei-ai-50); }
+#tab-quote-make #emailImportBox .ei-st-chk { color: var(--ei-org); background: var(--ei-org-50); }
+/* 評価（サブコン専用） */
+#tab-quote-make #emailImportModal #emailImportBox .ei-rate-cell { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rate-btn {
+  width: 30px; height: 30px; padding: 0; border: 1px solid var(--ei-line-2); border-radius: 6px; background: var(--ei-bg); cursor: pointer; font-size: 13px; line-height: 1;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-rate-btn[data-k="ok"].on { background: var(--ei-ok-50); border-color: var(--ei-ok); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rate-btn[data-k="ng"].on { background: var(--ei-red-50); border-color: var(--ei-red); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rate-btn:disabled { opacity: .4; cursor: not-allowed; }
+#tab-quote-make #emailImportBox .ei-edited-tag { font-size: 11px; color: var(--ei-muted); white-space: nowrap; }
+#tab-quote-make #emailImportBox .ei-rate-guide { display: inline-block; position: static; }
+#tab-quote-make #emailImportBox .ei-rate-guide > summary {
+  display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--ei-line-2); font-size: 11px; cursor: pointer; list-style: none; color: var(--ei-muted);
+}
+#tab-quote-make #emailImportBox .ei-rate-guide > summary::-webkit-details-marker { display: none; }
+#tab-quote-make #emailImportBox .ei-rate-guide > div {
+  position: absolute; right: 0; top: 24px; z-index: 10; width: 340px; white-space: normal; padding: 10px 12px; font-size: 12px; font-weight: 400; color: var(--ei-text); line-height: 1.7;
+  background: var(--ei-bg); border: 1px solid var(--ei-line); border-radius: 8px; box-shadow: 0 12px 32px rgba(16,24,40,.18);
+}
+#tab-quote-make #emailImportBox .ei-rate-guide p { margin: 0 0 6px; }
+/* ▸ 行の詳細 */
+#tab-quote-make #emailImportBox .ei-tog {
+  width: 30px; height: 30px; padding: 0; border: 1px solid var(--ei-line-2); border-radius: 6px; background: var(--ei-bg); cursor: pointer; font-size: 12px; color: var(--ei-text);
+}
+#tab-quote-make #emailImportBox .ei-table tr.ei-open .ei-tog { background: var(--ei-pri-50); border-color: var(--ei-pri); color: var(--ei-pri); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table td.ei-dt { display: none; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table tr.ei-open td.ei-dt {
+  display: grid; grid-column: 1 / -1; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px;
+  margin: 8px 0 0 32px; padding: 10px 12px; background: var(--ei-bg-2); border-radius: 8px;
+}
+#tab-quote-make #emailImportBox .ei-dt-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#tab-quote-make #emailImportBox .ei-dt-f > span:first-child { font-size: 12px; font-weight: 600; color: var(--ei-muted); }
+#tab-quote-make #emailImportBox .ei-dt-g { display: flex; gap: 4px; }
+#tab-quote-make #emailImportBox .ei-group-pattern-btn { flex: 0 0 32px; height: 32px; border: 1px solid var(--ei-line-2); border-radius: 6px; background: var(--ei-bg); cursor: pointer; }
+#tab-quote-make #emailImportBox .ei-dt-tax { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border: 1px solid var(--ei-line-2); border-radius: 6px; background: var(--ei-bg); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-flags {
+  display: flex; align-items: center; min-height: 32px; padding: 0 8px; border: 1px solid var(--ei-line); border-radius: 6px; background: var(--ei-bg); font-size: 12px; color: var(--ei-text); white-space: normal;
+}
+
+/* 読み取れなかった行（表のすぐ下の黄色い帯） */
+#tab-quote-make #emailImportModal #emailImportBox .ei-unread { margin: 12px 0; padding: 0; border: 1px solid #fec84b; border-radius: 8px; background: #fffaeb; font-size: 13px; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-unread > summary {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; cursor: pointer; color: #7a2e0e; list-style: none;
+}
+#tab-quote-make #emailImportBox .ei-unread > summary::-webkit-details-marker { display: none; }
+#tab-quote-make #emailImportBox .ei-unread-ln { color: var(--ei-muted); font-weight: 400; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-unread .ei-unread-ai {
+  margin: 0; height: 32px; padding: 0 12px; border: 1px solid var(--ei-line-2); border-radius: 6px; background: var(--ei-bg); color: var(--ei-ai); font-weight: 600; cursor: pointer; font-size: 13px;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-unread ul { margin: 0; padding: 0 12px 4px 28px; }
+#tab-quote-make #emailImportBox .ei-unread li { cursor: pointer; }
+#tab-quote-make #emailImportBox .ei-ign-btn { border: 0; background: none; color: var(--ei-text); text-decoration: underline; cursor: pointer; font: inherit; font-size: 12px; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-unread p { margin: 4px 12px 10px; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-unread .ei-unread-copy { margin: 0 0 0 4px; height: 28px; padding: 0 10px; font-size: 12px; }
+#tab-quote-make #emailImportBox .ei-ignored { margin: 12px 0; font-size: 13px; color: var(--ei-muted); }
+
+/* リマーク候補（1 行ずつ：チェック・文・付ける先の札） */
+#tab-quote-make #emailImportModal #emailImportBox .ei-remarks { margin: 12px 0; padding: 12px; border: 1px solid var(--ei-line); border-radius: 8px; background: var(--ei-bg); }
+#tab-quote-make #emailImportBox .ei-rem-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+#tab-quote-make #emailImportBox .ei-rem-allbox input { width: 18px; height: 18px; margin: 0; accent-color: var(--ei-pri); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rem-hint { font-size: 12px; color: var(--ei-muted); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rem-table { display: block; width: 100%; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rem-table tbody { display: block; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rem-table tr { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rem-table td { display: block; padding: 0; border: 0; }
+#tab-quote-make #emailImportBox .ei-rem-c1 input { width: 18px; height: 18px; margin: 0; accent-color: var(--ei-pri); }
+#tab-quote-make #emailImportBox .ei-rem-c2 { flex: 1 1 auto; min-width: 0; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rem-table .ei-rem-text {
+  width: 100%; min-width: 0; height: 32px; box-sizing: border-box; border: 1px solid transparent; border-radius: 6px; padding: 0 8px; background: transparent; font: inherit; font-size: 13px; color: var(--ei-text);
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-rem-table .ei-rem-text:hover { border-color: var(--ei-line); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rem-table .ei-rem-text:focus { outline: none; border-color: var(--ei-pri); background: var(--ei-bg); }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rem-table .ei-rem-to {
+  width: auto; max-width: 240px; height: 28px; border: 0; border-radius: 6px; padding: 0 8px; background: var(--ei-bg-2); font: inherit; font-size: 12px; font-weight: 600; color: var(--ei-text); cursor: pointer;
+}
+#tab-quote-make #emailImportBox .ei-remarks tr:has(.ei-rem-chk:not(:checked)) .ei-rem-text { color: #98a2b3; }
+#tab-quote-make #emailImportBox .ei-rem-only { margin: 12px 0; font-size: 13px; color: var(--ei-muted); }
+#tab-quote-make #emailImportBox .preset-empty { margin: 16px 0; }
+
+/* ---------- サブコン専用：読み取りルールの引き出し（右から） ---------- */
+#tab-quote-make #emailImportBox .ei-drawer {
+  position: absolute; top: 56px; right: 0; bottom: 0; z-index: 40; width: min(440px, 100vw); box-sizing: border-box; overflow: auto;
+  background: var(--ei-bg); border-left: 1px solid var(--ei-line); box-shadow: -8px 0 24px rgba(16,24,40,.12);
+  transform: translateX(105%); transition: transform .18s ease-out; visibility: hidden;
+}
+#tab-quote-make #emailImportBox.ei-rules-open .ei-drawer { transform: none; visibility: visible; }
+#tab-quote-make #emailImportBox .ei-drawer-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: var(--ei-bg); border-bottom: 1px solid var(--ei-line); }
+#tab-quote-make #emailImportBox .ei-drawer-head .ei-src-close { display: inline-block; }
+#tab-quote-make #emailImportModal #emailImportBox #eiSvCtx { margin: 0; padding: 12px 16px; }
+#tab-quote-make #emailImportModal #emailImportBox #eiSvCtx .ei-rules { border: 0; padding: 0; background: none; }
+#tab-quote-make #emailImportModal #emailImportBox #eiSvCtx .ei-rules > summary { pointer-events: none; list-style: none; font-size: 14px; }
+
+/* ---------- 下の帯（③ 入れる） ---------- */
+#tab-quote-make #emailImportBox .ei-newmeta { display: none; }
+#tab-quote-make #emailImportBox[data-ei-step="review"].ei-mode-new .ei-newmeta {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap; flex: 0 0 auto; padding: 10px 16px; border-top: 1px solid var(--ei-line); background: var(--ei-bg-2);
+}
+#tab-quote-make #emailImportBox .ei-newmeta-h { font-size: 13px; font-weight: 700; }
+#tab-quote-make #emailImportBox .ei-newmeta label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ei-muted); }
+#tab-quote-make #emailImportBox .ei-newmeta input { height: 32px; border: 1px solid var(--ei-line-2); border-radius: 6px; padding: 0 8px; font: inherit; font-size: 13px; background: var(--ei-bg); }
+#tab-quote-make #emailImportBox[data-ei-step="paste"] #eiActions { display: none !important; }
+#tab-quote-make #emailImportModal #emailImportBox #eiActions {
+  flex: 0 0 64px; height: 64px; box-sizing: border-box; margin: 0; padding: 0 16px;
+  display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--ei-line); background: var(--ei-bg);
+}
+#tab-quote-make #emailImportBox .ei-act-sum { font-size: 14px; color: var(--ei-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#tab-quote-make #emailImportBox .ei-sum-bad { color: var(--ei-red); font-weight: 700; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-act-learn { display: none; margin: 0; height: 36px; padding: 0 12px; white-space: nowrap; }
+#tab-quote-make #emailImportModal #emailImportBox.ei-sv-ctx .ei-act-learn { display: inline-block; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-act-target { font-size: 12px; color: var(--ei-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+#tab-quote-make #emailImportBox .ei-mode-seg { display: inline-flex; border: 1px solid var(--ei-line-2); border-radius: 8px; padding: 2px; background: var(--ei-bg-2); flex: 0 0 auto; }
+#tab-quote-make #emailImportBox .ei-mode-seg button { height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--ei-muted); cursor: pointer; white-space: nowrap; }
+#tab-quote-make #emailImportBox .ei-mode-seg button.on { background: var(--ei-bg); color: var(--ei-pri); box-shadow: 0 1px 2px rgba(16,24,40,.12); }
+#tab-quote-make #emailImportBox.ei-sv-ctx .ei-mode-seg,
+#tab-quote-make #emailImportBox.ei-from-entry .ei-mode-seg { display: none; }
+#tab-quote-make #emailImportBox .ei-more-wrap { position: relative; flex: 0 0 auto; }
+#tab-quote-make #emailImportBox .ei-act-more { width: 40px; height: 40px; border: 1px solid var(--ei-line-2); border-radius: 6px; background: var(--ei-bg); cursor: pointer; font-size: 16px; font-weight: 700; }
+#tab-quote-make #emailImportBox .ei-more-menu {
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 30; width: 280px; display: flex; flex-direction: column; gap: 4px; padding: 6px;
+  background: var(--ei-bg); border: 1px solid var(--ei-line); border-radius: 10px; box-shadow: 0 12px 32px rgba(16,24,40,.18);
+}
+#tab-quote-make #emailImportBox .ei-more-menu > * {
+  display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 6px; background: none;
+  font: inherit; font-size: 13px; color: var(--ei-text); text-align: left; cursor: pointer;
+}
+#tab-quote-make #emailImportBox .ei-more-menu > *:hover { background: var(--ei-bg-2); }
+#tab-quote-make #emailImportBox.ei-sv-ctx .ei-more-store,
+#tab-quote-make #emailImportBox.ei-sv-ctx .ei-sellmode-label { display: none !important; }
+#tab-quote-make #emailImportBox.ei-sv-ctx .ei-act-more { display: none; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-act-insert,
+#tab-quote-make #emailImportModal #emailImportBox .ei-act-new {
+  height: 44px; padding: 0 20px; border-radius: 6px; border: 1px solid var(--ei-pri); background: var(--ei-pri); color: #fff;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; margin: 0;
+}
+#tab-quote-make #emailImportModal #emailImportBox .ei-act-insert.is-blocked,
+#tab-quote-make #emailImportModal #emailImportBox .ei-act-new.is-blocked { opacity: .5; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-act-new { display: none; }
+#tab-quote-make #emailImportModal #emailImportBox.ei-mode-new .ei-act-new { display: inline-block; }
+#tab-quote-make #emailImportModal #emailImportBox.ei-mode-new .ei-act-insert { display: none; }
+#tab-quote-make #emailImportModal #emailImportBox.ei-sv-ctx .ei-act-new,
+#tab-quote-make #emailImportModal #emailImportBox.ei-from-entry .ei-act-new { display: none; }
+#tab-quote-make #emailImportBox.ei-mode-new .ei-act-target { display: none; }
+
+/* ---------- 中くらいの画面：左のメールを少し細く ---------- */
+@media (max-width: 1280px) {
+  #tab-quote-make #emailImportBox[data-ei-step="review"] .ei-main { grid-template-columns: 340px minmax(0, 1fr); }
+  #tab-quote-make #emailImportBox .ei-act-target { display: none; }
+}
+@media (max-width: 1100px) {
+  #tab-quote-make #emailImportModal #emailImportBox .ei-table tr { --eic: 24px minmax(110px, 1fr) 52px 70px 70px 90px minmax(130px, 1.3fr) 92px 32px; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-table.ei-has-rate tr { --eic: 24px minmax(110px, 1fr) 52px 70px 70px 90px minmax(130px, 1.3fr) 92px 72px 32px; }
+  #tab-quote-make #emailImportBox .ei-rh-meta { display: none; }
+}
+
+/* ---------- スマホ（〜600px） ---------- */
+@media (max-width: 600px) {
+  #tab-quote-make #emailImportModal #emailImportBox .ei-head { flex: 0 0 auto; height: auto; flex-wrap: wrap; padding: 8px 12px; row-gap: 8px; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-head h3 { flex: 1 1 auto; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-close { order: 1; width: 44px; height: 44px; }
+  #tab-quote-make #emailImportBox .ei-steps { order: 2; flex: 1 1 100%; }
+  #tab-quote-make #emailImportBox .ei-steps li + li::before { display: none; }
+  #tab-quote-make #emailImportBox .ei-steps button, #tab-quote-make #emailImportBox .ei-steps span { height: 36px; }
+  #tab-quote-make #emailImportBox .ei-svchip { order: 3; }
+  #tab-quote-make #emailImportBox .ei-rules-btn { order: 4; max-width: 100%; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-ai-prompt-btn,
+  #tab-quote-make #emailImportBox .ei-help-btn { display: none; }
+  #tab-quote-make #emailImportBox .ei-head .ei-head-sp { display: none; }
+  #tab-quote-make #emailImportBox .ei-paste { padding: 16px 12px 96px; }
+  #tab-quote-make #emailImportModal #emailImportBox #eiText { min-height: 50vh; height: 50vh; font-size: 16px; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-parse-bar { display: grid; grid-template-columns: 1fr; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-parse-btn {
+    position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 50; height: 48px;
+  }
+  #tab-quote-make #emailImportModal #emailImportBox.ei-store-only .ei-parse-btn { position: static; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-parse-bar .ei-ai-btn { order: -1; height: 44px; }
+  #tab-quote-make #emailImportBox .ei-parse-bar .ei-head-sp { display: none; }
+
+  #tab-quote-make #emailImportBox[data-ei-step="review"] .ei-main { grid-template-columns: 1fr; }
+  #tab-quote-make #emailImportBox[data-ei-step="review"] .ei-src { display: none; }
+  #tab-quote-make #emailImportBox[data-ei-step="review"].ei-src-open .ei-src {
+    display: block; position: fixed; left: 0; right: 0; bottom: 0; height: 72vh; z-index: 60; border-radius: 14px 14px 0 0; border: 1px solid var(--ei-line); box-shadow: 0 -12px 32px rgba(16,24,40,.25);
+  }
+  #tab-quote-make #emailImportBox.ei-src-open .ei-src-close { display: inline-block; }
+  #tab-quote-make #emailImportBox .ei-right { padding: 0 12px 24px; }
+  #tab-quote-make #emailImportBox .ei-rh-t, #tab-quote-make #emailImportBox .ei-rh-meta { display: none; }
+  #tab-quote-make #emailImportBox .ei-right-head .ei-head-sp { display: none; }
+  #tab-quote-make #emailImportBox .ei-src-chip { display: inline-block; }
+  #tab-quote-make #emailImportBox .ei-fchip { height: 40px; }
+  #tab-quote-make #emailImportBox .ei-bulk-pop { position: fixed; left: 12px; right: 12px; top: auto; bottom: 140px; width: auto; }
+  /* 1 行＝1 枚のカード */
+  #tab-quote-make #emailImportModal #emailImportBox .ei-table thead tr { display: none; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-table tbody tr,
+  #tab-quote-make #emailImportModal #emailImportBox .ei-table.ei-has-rate tbody tr {
+    grid-template-columns: 28px 1fr 1fr 44px; row-gap: 8px; column-gap: 8px; margin: 10px 0; padding: 12px; border: 1px solid var(--ei-line); border-left-width: 3px; border-radius: 10px;
+  }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-chk { grid-column: 1; grid-row: 1; padding-top: 12px; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-name { grid-column: 2 / 4; grid-row: 1; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-tog { grid-column: 4; grid-row: 1; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-st { grid-column: 2 / 5; grid-row: 2; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-st .ei-st-box { flex-direction: row; padding-top: 0; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-table td.ei-c-st:not(:has(.ei-st)) { display: none; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-qty { grid-column: 2; grid-row: 3; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-unit { grid-column: 3; grid-row: 3; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-ccy { grid-column: 2; grid-row: 4; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-price { grid-column: 3; grid-row: 4; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-note { grid-column: 2 / 5; grid-row: 5; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-rate { grid-column: 2 / 5; grid-row: 6; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-table tr.ei-open td.ei-dt { grid-column: 1 / -1; grid-row: 7; margin: 0; grid-template-columns: 1fr 1fr; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-qty::before { content: '数量'; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-unit::before { content: '単位'; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-ccy::before { content: '通貨'; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-price::before { content: '単価'; }
+  #tab-quote-make #emailImportBox .ei-table td.ei-c-note::before { content: '備考'; }
+  #tab-quote-make #emailImportBox .ei-table td:is(.ei-c-qty, .ei-c-unit, .ei-c-ccy, .ei-c-price, .ei-c-note)::before { display: block; font-size: 12px; color: var(--ei-muted); margin-bottom: 2px; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-table .ei-in { height: 44px; font-size: 16px; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-table textarea.ei-note { min-height: 44px; overflow: hidden; font-size: 16px; line-height: 22px; padding: 10px; }
+  #tab-quote-make #emailImportBox .ei-table input[type=checkbox] { width: 22px; height: 22px; }
+  #tab-quote-make #emailImportBox .ei-tog { width: 44px; height: 44px; font-size: 0; }
+  #tab-quote-make #emailImportBox .ei-tog::after { content: '⋯'; font-size: 18px; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-rate-btn { width: 44px; height: 44px; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-rem-table tr { flex-wrap: wrap; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-rem-table .ei-rem-to { height: 36px; }
+  /* 下の帯：要約・入れ先・主ボタン */
+  #tab-quote-make #emailImportModal #emailImportBox #eiActions { flex: 0 0 auto; height: auto; flex-wrap: wrap; padding: 8px 12px 12px; row-gap: 8px; }
+  #tab-quote-make #emailImportBox .ei-act-sum { flex: 1 1 100%; white-space: normal; font-size: 13px; }
+  #tab-quote-make #emailImportBox #eiActions .ei-head-sp { display: none; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-act-learn { flex: 1 1 100%; height: 44px; }
+  #tab-quote-make #emailImportModal #emailImportBox .ei-act-insert,
+  #tab-quote-make #emailImportModal #emailImportBox .ei-act-new { flex: 1 1 100%; height: 48px; order: 5; }
+  #tab-quote-make #emailImportBox .ei-mode-seg { flex: 1 1 auto; }
+  #tab-quote-make #emailImportBox .ei-mode-seg button { flex: 1 1 50%; height: 40px; }
+  #tab-quote-make #emailImportBox .ei-act-more { width: 44px; height: 44px; }
+  #tab-quote-make #emailImportBox .ei-drawer { top: 0; }
+  #tab-quote-make #emailImportBox[data-ei-step="review"].ei-mode-new .ei-newmeta label { flex: 1 1 100%; }
+  #tab-quote-make #emailImportBox .ei-newmeta input { flex: 1 1 auto; height: 44px; }
+}
+@media print { #tab-quote-make #emailImportModal { display: none !important; } }
+#tab-quote-make #emailImportBox .ei-src-head b,
+#tab-quote-make #emailImportBox .ei-src-head .ei-link { white-space: nowrap; flex: 0 0 auto; }
+#tab-quote-make #emailImportBox .ei-src-head .ei-src-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#tab-quote-make #emailImportBox .ei-table td.ei-c-chk { padding-top: 7px; }
+#tab-quote-make #emailImportBox .ei-dt-f, #tab-quote-make #emailImportBox .ei-dt-f > span:first-child { text-align: left; }
+#tab-quote-make #emailImportBox .ei-fchip-need:has(.ei-cnt-need:empty),
+#tab-quote-make #emailImportBox .ei-fchip-need.is-zero { color: var(--ei-muted); background: var(--ei-bg); border-color: var(--ei-line-2); }
+@media (max-width: 600px) { #tab-quote-make #emailImportBox .ei-table td { text-align: left; } }
+#tab-quote-make #emailImportModal #emailImportBox .ei-table .ei-in { min-width: 0; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rate-guide { margin: 0 0 0 4px; border: 0; border-radius: 0; background: none; padding: 0; vertical-align: middle; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-rate-guide > summary { padding: 0; font-weight: 700; }
+#tab-quote-make #emailImportModal #emailImportBox .ei-dt-f.ei-group-cell { align-items: stretch; }
