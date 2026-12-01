@@ -50,6 +50,20 @@ ok(L.isOriginAllowed('http://localhost:18765', []) && !L.isOriginAllowed('https:
 // スキーマ：構造化出力の決まり（additionalProperties:false・required が全部）
 eq(Object.keys(L.OUTPUT_SCHEMA.properties).sort(), [...L.OUTPUT_SCHEMA.required].sort(), 'スキーマ：全項目が required');
 
+// 使った量（トークン）と料金の目安
+{
+  const u = L.usageOf({ model: 'claude-opus-5-5', usage: { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 500, cache_creation_input_tokens: 0 } }, 'x');
+  eq([u.input, u.output, u.cacheRead, u.total], [1000, 200, 500, 1700], '量：入力・出力・キャッシュを足す');
+  eq(u.usd, (1000 * 4 + 200 * 20 + 500 * 0.2) / 1e6, '量：料金の目安（公開価格）');
+  const f = L.usageOf({ model: 'claude-opus-5-5', usage: { iterations: [{ model: 'claude-opus-5-5', input_tokens: 100, output_tokens: 10 }, { model: 'claude-sonnet-5-5', input_tokens: 100, output_tokens: 10 }] } }, 'x');
+  eq(f.total, 220, '量：代わりのモデル（fallback）の分も足す');
+  eq(L.usageOf({ model: 'mystery-1', usage: { input_tokens: 10 } }, 'x').usd, null, '量：知らないモデルの料金は不明');
+  eq(L.usageOf(null, 'claude-opus-5-5').total, 0, '量：usage が無くても落ちない');
+  const row = L.usageRow(u, 'ok', 'A@Example.com');
+  eq([row.fn, row.action, row.used_by, row.rows], ['ai-trainer', 'ask', 'a@example.com', 0], '記録：機能・操作・人（小文字）');
+  ok(!('question' in row) && !('answer' in row), '記録：質問・答えの中身は入れない');
+}
+
 // 貼り付け用の 1 枚版が元とそろっているか
 const single = readFileSync(path.join(root, 'supabase/ai-trainer-single/index.ts'), 'utf8');
 ok(single.includes('function buildMessages') && single.includes("action !== 'ask'") && !/from '\.\/logic\.ts'/.test(single), '1 枚版：logic.ts を含み、import を外している');

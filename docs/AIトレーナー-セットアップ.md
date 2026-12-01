@@ -26,6 +26,9 @@ AI トレーナーは 2 つの働きを持ちます。
    - `AI_TRAINER_ALLOWED_ORIGINS`：画面の URL（例 `https://<ユーザー名>.github.io`）。未設定なら `AI_OCR_ALLOWED_ORIGINS` を使う
    - `AI_TRAINER_MODEL`：省略可（既定 `claude-opus-5-5`）
 3. 画面で ❓ →「🎓 AI トレーナーに聞く」→ 質問して、答えと「📘 章」のボタンが出れば完了。
+4. **使った量（トークン）の記録**（任意・おすすめ）：Supabase の SQL Editor で `docs/sql/ai-usage.sql` を実行する（AI OCR で実行済みでも、もう一度流す＝AI トレーナーの記録「ask」を受け付けるようになる。何度流しても安全）。
+   そのあと Edge Function `ai-trainer` を、新しい `supabase/ai-trainer-single/index.ts` で貼り直す。
+   記録されるのは量・料金の目安・使った人・日時だけ（質問・答えの中身は残さない）。画面の `📊 使った量` タブで見られる。
 
 ## 止めたいとき
 
@@ -33,9 +36,9 @@ AI トレーナーは 2 つの働きを持ちます。
 
 ## 費用の目安
 
-1 回の質問は、マニュアルの抜き書き（多くて約 1 万文字）＋質問で、入力 数千トークン・出力 数百トークン程度です。1 人 1 分 10 回までに制限しています。
+1 回の質問は、マニュアルの抜き書き（多くて約 1 万文字）＋質問で、入力 数千トークン・出力 数百トークン程度です。1 人 1 分 10 回までに制限しています。実際に使った量は、AI トレーナーの `📊 使った量` タブ（今回の分・チーム全体の今月の合計）と、答えの下の「🔢 … トークン · 約 $…」で確かめられます。料金は公開価格からの目安で、実際の請求は Claude Console で確認します。
 
 ## 開発者向け
 
 - 判断の部分：`supabase/functions/ai-trainer/logic.ts`（指示文・送られた内容の確認・答えの整え方）。直したら `node scripts/cp-tests/build-edge-single.mjs ai-trainer` で 1 枚版を作り直す。
-- 試験：`node scripts/ai-trainer-tests/ai-trainer-test.mjs`。画面は `scripts/design-tests/manual-test.js`（AI は偽物）。
+- 試験：`node scripts/ai-trainer-tests/ai-trainer-test.mjs`。画面は `scripts/design-tests/manual-test.js`・`trainer-feedback-test.js`（ご意見の入口・使った量。AI は偽物）。記録の表は `bash scripts/sql-tests/ai-usage-sql-test.sh`。

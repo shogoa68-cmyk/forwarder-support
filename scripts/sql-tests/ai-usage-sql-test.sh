@@ -64,6 +64,9 @@ check "合計は未ログインでは呼べない" "permission denied" "$(as ano
 check "メンバーは記録を消せない（0 行）" "0" "$(as authenticated member@example.com "with d as (delete from public.ai_usage_log returning 1) select count(*) from d")"
 check "管理者は消せる" "4" "$(as authenticated admin@example.com "with d as (delete from public.ai_usage_log returning 1) select count(*) from d")"
 check "空のときも合計を返す" "0|0" "$(as authenticated member@example.com "select (j->'month'->>'n')||'|'||(j->'month'->>'usd') from (select public.ai_usage_summary() j) x")"
+check "AI トレーナーの質問（ask）も書ける" "1" "$(as service_role x "with i as (insert into public.ai_usage_log (fn,action,result,used_by,model,input_tokens,output_tokens,cost_usd) values ('ai-trainer','ask','ok','member@example.com','claude-opus-5-5',2000,300,0.014) returning 1) select count(*) from i")"
+check "今月の内訳：AI トレーナー" "1" "$(as authenticated member@example.com "select public.ai_usage_summary()->'byAction'->'ask'->>'n'")"
+check "もう一度流しても安全（ask は残る）" "1" "$($PSQL -At -f "$ROOT/docs/sql/ai-usage.sql" >/dev/null && $PSQL -At -c "select count(*) from public.ai_usage_log where action='ask'")"
 check "知らない種類は入らない" "check" "$($PSQL -At -c "insert into public.ai_usage_log (action) values ('other')" 2>&1 | grep -o 'check' | head -1)"
 
 echo "$PASS 項目 OK / $FAIL 件 NG"; [ "$FAIL" = 0 ]
