@@ -1469,10 +1469,10 @@
   window.routeSubcons = function () {
     const out = [], seen = new Set();
     const norm = v => (typeof subconNormKey === 'function') ? subconNormKey(v) : String(v || '').trim().toLowerCase();
-    const add = (name, side, sideLabel, cat) => {
+    const add = (name, side, sideLabel, cat, rst) => {
       const v = String(name || '').trim(); if (!v) return;
       const k = norm(v); if (!k || seen.has(k)) return;
-      seen.add(k); out.push({ name: v, side, sideLabel, cat });
+      seen.add(k); out.push({ name: v, side, sideLabel, cat, rst: rst || '' });
     };
     const zone = (on, defArea, pieces, side, label, cat) => {
       if (!on) return;
@@ -1480,13 +1480,16 @@
       pieces.forEach(([pid, area]) => { if (document.getElementById(pid)?.checked) _getAllScValues(area).forEach(v => add(v, side, label, cat)); });
     };
     zone(_zone1On, 'z1DefaultScArea', [['piece-pickup', 'sc-pickup'], ['piece-wh-origin', 'sc-wh-origin'], ['piece-customs-e', 'sc-customs-e']], 'origin', '出発地側', 'domestic');
-    const act = _routeEntries.filter(r => r.enabled !== false);
-    if (act.length) {
-      act.forEach(r => {
-        add(r.carrier, 'main', '幹線輸送', 'ocean');
-        (Array.isArray(r.segs) ? r.segs : []).forEach(x => x && add(x.carrier, 'main', '幹線輸送', 'ocean'));
+    // 航路は採用したものだけでなく、検討中・使用不可のものも出す（採用の前に複数のサブコンを比べるため・2026-12）。
+    // 同じ会社が複数の航路にあるときは 採用 → 検討中 → 使用不可 の順に 1 つだけ（rst＝''／'cand'／'ng'）。
+    if (_routeEntries.length) {
+      const rank = r => r.ng ? 2 : (r.enabled !== false ? 0 : 1);
+      _routeEntries.slice().sort((a, b) => rank(a) - rank(b)).forEach(r => {
+        const rst = ['', 'cand', 'ng'][rank(r)];
+        add(r.carrier, 'main', '幹線輸送', 'ocean', rst);
+        (Array.isArray(r.segs) ? r.segs : []).forEach(x => x && add(x.carrier, 'main', '幹線輸送', 'ocean', rst));
       });
-    } else if (!_routeEntries.length) {
+    } else {
       add(document.getElementById('z2Carrier')?.value, 'main', '幹線輸送', 'ocean');
     }
     zone(_zone3On, 'z3DefaultScArea', [['piece-customs-i', 'sc-customs-i'], ['piece-wh-dest', 'sc-wh-dest'], ['piece-deliver', 'sc-deliver']], 'dest', '到着地側', 'overseas');
