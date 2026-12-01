@@ -16,6 +16,7 @@
   let _hist = [];               // 戻すための控え（canvas）
   let _tool = 'crop';           // 'crop'＝表だけ切り抜く／'black'＝黒く塗る
   let _pdf = null, _page = 1;   // PDF のとき
+  let _pages = {};              // PDF のページごとの加工中の画像と「戻す」の控え（ページを移っても黒塗り・切り抜きを消さない）
   let _drag = null;
 
   const $ = (id) => document.getElementById(id);
@@ -109,7 +110,7 @@
   }
   function close() { $('aoModal')?.classList.remove('open'); resetAll(); }
   function resetAll() {
-    _work = null; _hist = []; _pdf = null; _page = 1; _tool = 'crop';
+    _work = null; _hist = []; _pdf = null; _page = 1; _pages = {}; _tool = 'crop';
     if ($('aoEdit')) { $('aoEdit').hidden = true; $('aoPick').hidden = false; $('aoSend').disabled = true; }
     document.querySelectorAll('#aoModal .ao-ck').forEach((c) => { c.checked = false; });
     syncTools();
@@ -141,8 +142,8 @@
     else if (a === 'tool') { _tool = b.dataset.t; syncTools(); }
     else if (a === 'undo') { if (_hist.length) { _work = _hist.pop(); draw(); } }
     else if (a === 'reset') { if (_hist.length) { _work = _hist[0]; _hist = []; draw(); } }
-    else if (a === 'prev' && _pdf && _page > 1) renderPdfPage(_page - 1);
-    else if (a === 'next' && _pdf && _page < _pdf.numPages) renderPdfPage(_page + 1);
+    else if (a === 'prev' && _pdf && _page > 1) goPage(_page - 1);
+    else if (a === 'next' && _pdf && _page < _pdf.numPages) goPage(_page + 1);
     else if (a === 'send') send();
   }
 
@@ -156,9 +157,10 @@
         if (typeof window.pdfjsLib === 'undefined') { toast('⚠️ PDF の部品を読み込めませんでした。時間をおいてもう一度お試しください', 'warn'); return; }
         if (!pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/' + pdfjsLib.version + '/pdf.worker.min.js';
         _pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+        _pages = {};
         await renderPdfPage(1);
       } else if (/^image\//.test(f.type)) {
-        _pdf = null;
+        _pdf = null; _pages = {};
         const img = await loadImg(f);
         setWork(fit(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
       } else { toast('画像（JPEG・PNG など）か PDF を選んでください', 'warn'); }
@@ -166,6 +168,13 @@
   }
   function loadImg(file) {
     return new Promise((res, rej) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = () => { URL.revokeObjectURL(u); rej(new Error('img')); }; i.src = u; });
+  }
+  // ページを移る：いまのページの加工を控え、行き先が加工済みならそれを出す（PDF から描き直さない）
+  async function goPage(n) {
+    if (_work) _pages[_page] = { work: _work, hist: _hist };
+    const saved = _pages[n];
+    if (saved) { _page = n; setWork(saved.work, saved.hist); return; }
+    await renderPdfPage(n);
   }
   async function renderPdfPage(n) {
     const page = await _pdf.getPage(n);
@@ -185,8 +194,8 @@
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(src, 0, 0, c.width, c.height);
     return c;
   }
-  function setWork(c) {
-    _work = c; _hist = [];
+  function setWork(c, hist) {
+    _work = c; _hist = hist || [];
     $('aoPick').hidden = true; $('aoEdit').hidden = false;
     const pg = $('aoPager'); pg.hidden = !_pdf;
     if (_pdf) $('aoPageNo').textContent = _page + ' / ' + _pdf.numPages + ' ページ';

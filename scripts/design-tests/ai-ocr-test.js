@@ -116,6 +116,30 @@ const http = require('http'), fs = require('fs'), path = require('path');
     return window.aiOcrDebug.size();
   });
   ok('画像ファイルは長辺 2000px に縮めて読み込む', JSON.stringify(fitted) === '[2000,500]', fitted);
+  // PDF：ページを移って戻っても、黒塗り・切り抜きが消えない（ページごとに控える）
+  const pg = await p.evaluate(async () => {
+    window.pdfjsLib = { version: 'x', GlobalWorkerOptions: { workerSrc: 'x' }, getDocument: () => ({ promise: Promise.resolve({ numPages: 3, getPage: async (n) => ({
+      getViewport: ({ scale }) => ({ width: 400 * scale, height: 200 * scale }),
+      render: ({ canvasContext: c, viewport: v }) => ({ promise: (async () => { c.fillStyle = ['#c00', '#0c0', '#00c'][n - 1]; c.fillRect(0, 0, v.width, v.height); })() }),
+    }) }) }) };
+    window.aiOcrClose(); window.aiOcrOpen('');
+    const f = new File([new Uint8Array([37, 80, 68, 70])], 'q.pdf', { type: 'application/pdf' });
+    const inp = document.getElementById('aoFile'); const dt = new DataTransfer(); dt.items.add(f); inp.files = dt.files; inp.dispatchEvent(new Event('change'));
+    await new Promise(r => setTimeout(r, 400));
+    const W = window.aiOcrDebug.size()[0];
+    window.aiOcrDebug.applyRect('black', 0, 0, 200, 200);
+    const click = async (k) => { document.querySelector('#aoModal [data-ao="' + k + '"]').click(); await new Promise(r => setTimeout(r, 300)); };
+    await click('next');
+    const p2 = window.aiOcrDebug.pixel(10, 10);
+    await click('prev');
+    const p1 = window.aiOcrDebug.pixel(10, 10), undoOk = !document.getElementById('aoUndo').disabled;
+    await click('undo');
+    const p1u = window.aiOcrDebug.pixel(10, 10);
+    return { W, p2, p1, undoOk, p1u, label: document.getElementById('aoPageNo').textContent };
+  });
+  ok('PDF：別のページは、そのページの絵', pg.p2[1] > 150 && pg.p2[0] < 50, pg);
+  ok('PDF：ページを移って戻っても黒塗りが残る', pg.p1.slice(0, 3).join() === '0,0,0' && /1 \/ 3/.test(pg.label), pg);
+  ok('PDF：戻ったページでも「↩ 戻す」が使える', pg.undoOk && pg.p1u[0] > 150, pg);
   await p.keyboard.press('Escape'); await p.waitForTimeout(150);
   ok('Esc で閉じる', await p.evaluate(() => !document.getElementById('aoModal').classList.contains('open')));
 
