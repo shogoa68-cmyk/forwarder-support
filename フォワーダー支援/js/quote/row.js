@@ -5586,12 +5586,14 @@
   function _routeSvHtml() {
     const st = _routeSvState();
     if (!st.length) return '';
-    const left = st.filter(x => !x.added);
+    const left = st.filter(x => !x.added && x.rst !== 'ng');
+    const RST = { cand: ['検討中', '採用していない航路のサブコン'], ng: ['使用不可', '「使用不可」にした航路のサブコン'] };
     return '<div class="sf-rt"><div class="sf-rt-h">ルートで入力したサブコンから選ぶ' +
       (left.length >= 2 ? `<button type="button" class="sf-rt-all">ルートのサブコンをすべて追加（${left.length}社）</button>` : '') + '</div>' +
       '<div class="sf-rt-list">' + st.map((x, i) =>
         `<button type="button" class="sf-rt-chip${x.added ? ' is-added' : ''}" data-i="${i}"${x.added ? ' disabled title="すでに表に枠があります"' : ` title="「${_sfEsc(x.name)}」の枠をつくる"`}>` +
         `<span class="sf-rt-side sf-rt-${x.side}">${x.sideLabel}</span><span class="sf-rt-name">${_sfEsc(x.name)}</span>` +
+        (RST[x.rst] ? `<span class="sf-rt-st sf-rt-st-${x.rst}" title="${RST[x.rst][1]}">${RST[x.rst][0]}</span>` : '') +
         (x.added ? '<span class="sf-rt-ok">✓ 追加済み</span>' : '<span class="sf-rt-plus">＋</span>') + '</button>').join('') +
       '</div></div>';
   }
@@ -5604,7 +5606,7 @@
     }));
     const all = root.querySelector('.sf-rt-all');
     if (all) all.addEventListener('click', () => {
-      const left = st.filter(x => !x.added);
+      const left = st.filter(x => !x.added && x.rst !== 'ng');   // 使用不可の航路のサブコンは「すべて追加」に入れない（1 社ずつなら追加できる）
       if (after) after();
       let first = null;
       left.forEach(x => { const id = addSubconFrame(x.name, { cat: x.cat }); if (!first && id && id !== true) first = id; });
