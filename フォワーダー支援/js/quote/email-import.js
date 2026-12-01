@@ -315,8 +315,9 @@
     let inRemarks = false;
     let itemCount = 0;
     let lastItemIdx = -1;   // 直前の行が明細だったとき、その明細の番号
+    let curLn = -1;    // いま読んでいる行の番号（0 始まり。確認画面で、左の元のメールのその行に色を付ける）
     let curSrc = '';   // いま読んでいる行の文（明細に元の行として持たせる＝確認画面の評価・ルールの「形」に使う）
-    const pushItem = o => { if (!o.src) o.src = curSrc; entries.push(o); lastItemIdx = itemCount; itemCount++; };
+    const pushItem = o => { if (!o.src) o.src = curSrc; if (o.ln == null) o.ln = curLn; entries.push(o); lastItemIdx = itemCount; itemCount++; };
     const _AUTO_NOTE_RE = /為替レートにより請求金額が変動|外貨建ての項目は記載の通貨でのご請求|外貨建ての原価を基に円で算出|「〜」で幅を示した項目を含むため/;   // 本アプリが自動で付ける注記は、取り込まない
     // 結びのあいさつ（「よろしくお願いいたします」「以上…」「ご不明点…」など）。リマークにしない・リマークの見出しのブロックを終える（あとに続く署名も拾わない）
     const _CLOSING_RE = /^(以上|宜しく|よろしく|何卒|なにとぞ|今後とも|引き続き|ご査収|ご検討|ご確認の(?:程|ほど)|お手数|お忙しい|ご不明|ご質問|取り急ぎ|どうぞ|お世話に)/;
@@ -324,7 +325,7 @@
       const text = String(raw || '').replace(/^[・･\-\*●○※\s　]+/, '').trim();
       if (!text || _AUTO_NOTE_RE.test(text) || _CLOSING_RE.test(text)) return;
       if (remarks.some(r => r.text === text && r.itemIdx === itemIdx)) return;
-      remarks.push({ text, itemIdx: itemIdx == null ? null : itemIdx });
+      remarks.push({ text, itemIdx: itemIdx == null ? null : itemIdx, ln: curLn });
     };
 
     // 冒頭の宛先（「〇〇 様 / 御中」）を顧客名として拾う
@@ -337,7 +338,8 @@
     }
 
     let tableCols = null;   // 表（タブ／| 区切り）の見出しから決めた列の役割。空行で解除
-    lines.forEach(raw => {
+    lines.forEach((raw, li) => {
+      curLn = li;
       // メールの引用記号（「> 」）は外す（返信メールの引用部分に見積が入っていることが多い）
       const line = raw.replace(/^(?:[ \t]*>)+[ \t]?/, '').replace(/\s+$/, '');
       const t = line.trim();
@@ -604,8 +606,13 @@
   function _resetImportBody() {
     const t = document.getElementById('eiText'); if (t) t.value = '';
     _parsed = null; _bodyCtx = null; _spent = false;
-    const w = document.getElementById('eiReviewWrap'); if (w) w.innerHTML = '';
+    _clearReviewUi();
+  }
+  function _clearReviewUi() {
+    ['eiReviewWrap', 'eiRightHead', 'eiBulkPop', 'eiNewMeta', 'eiSrcLines', 'eiHelpHint'].forEach(id => { const e = document.getElementById(id); if (e) e.innerHTML = ''; });
     const a = document.getElementById('eiActions'); if (a) a.hidden = true;
+    eiSetMode('cur');
+    eiGoStep('paste');
   }
   function openEmailImport(ctx) {
     const want = typeof ctx === 'string' ? ctx : '';
@@ -614,10 +621,16 @@
     _setStoreOnly(false);
     _curEntryId = null;
     _fromEntry(false);
+    _wireSrc();
+    eiToggleHelp(false); eiToggleMore(false); eiToggleBulk(false); eiToggleSrc(false);
+    eiGoStep(_parsed ? 'review' : 'paste');
     document.getElementById('emailImportModal')?.classList.add('open');
-    setTimeout(() => document.getElementById('eiText')?.focus(), 60);
+    document.body.classList.add('ei-open');
+    if (!_parsed) setTimeout(() => document.getElementById('eiText')?.focus(), 60);
   }
   function closeEmailImport() {
+    document.body.classList.remove('ei-open');
+    eiToggleRules(false);
     document.getElementById('emailImportModal')?.classList.remove('open');
     _svCtx = null; _renderSvCtx();   // サブコン専用の状態（サブコン名の自動入力・ルール・専用の見た目）を持ち越さない（次に「保管した原文を取り込む」を開いたとき、前のサブコンが勝手に入るのを防ぐ）
     _setStoreOnly(false);
@@ -813,22 +826,22 @@
     }
     _storeTarget = on ? (target || { kind: 'new' }) : null;
     const h = document.getElementById('eiTitle');
-    if (h) h.textContent = on ? '📝 自由入力で保管（あとで取り込む）' : '📩 メール取込（見積データ化）';
+    if (h) h.textContent = on ? '📝 自由入力で保管（あとで取り込む）' : '📩 メール取込';
     const d = document.getElementById('eiDesc');
     if (d) d.textContent = on
       ? ((target && target.kind !== 'new')
           ? '提示した見積の内容（メール本文・メモ・金額など、書式は自由）をそのまま貼り付けて、この案件に保管します。案件を開くと一覧に出て、あとで表に取り込めます。'
           : '提示した見積の内容（メール本文・メモ・金額など、書式は自由）をそのまま貼り付けて保管します。保管した案件は「📩 未取込」として一覧に出るので、あとで開いて表に取り込めます。')
-      : 'メールで提示した見積の本文を貼り付けて「解析」を押してください。自アプリのメール形式は高精度で復元でき、自由文も金額を含む行から明細候補を抽出します。';
+      : 'メールで提示した見積の本文を貼り付けて「読み取る」を押してください。自アプリのメール形式は高精度で復元でき、自由文も金額を含む行から明細候補を抽出します。左に元のメール、右に読み取った明細が並びます。行を押すと、元のメールのその行に色が付きます。';
   }
   function _openStoreModal(target) {
     const t = document.getElementById('eiText'); if (t) t.value = '';
     ['eiS-customer', 'eiS-memo', 'eiS-label'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
     _parsed = null; _curEntryId = null; _fromEntry(false);
-    const w = document.getElementById('eiReviewWrap'); if (w) w.innerHTML = '';
-    const a = document.getElementById('eiActions'); if (a) a.hidden = true;
+    _clearReviewUi();
     _setStoreOnly(true, target);
     document.getElementById('emailImportModal')?.classList.add('open');
+    document.body.classList.add('ei-open');
     setTimeout(() => document.getElementById('eiText')?.focus(), 60);
   }
 
@@ -983,6 +996,166 @@
       `<option value="${_esc(c.value)}"${c.value === sel ? ' selected' : ''}>${_esc(c.label || c.value)}</option>`).join('');
   }
 
+  // ====== 確認画面（Design 54 案A：左に元のメール・右に読み取った明細・下の帯で入れる）======
+  // 明細の 1 行は <tr> 1 つ（品名・数量・単位・通貨・単価・備考・確かめる札・[評価]・▸）。カテゴリ・サブコン・グループ・課税・読み方は
+  // 同じ <tr> の中の「行の詳細」（td.ei-dt・▸ で開く）にしまう＝行の欄の探し方（tr.querySelector('.ei-cat') など）は従来のまま
+  const _srcLines = () => String(document.getElementById('eiText')?.value || '').replace(/\r\n?/g, '\n').split('\n');
+  const _srcKey = t => String(t || '').replace(/^(?:[ \t]*>)+[ \t]?/, '').replace(/[\s　]+/g, '');
+  // 文から元のメールの行番号を探す（読み取れなかった行・AI が読んだ行用。見つからなければ -1）
+  function _findSrcLine(text, lines, fuzzy) {
+    const k = _srcKey(text); if (!k) return -1;
+    let i = lines.findIndex(l => _srcKey(l) === k);
+    if (i < 0 && fuzzy) {
+      const nm = String(text || '').trim().toLowerCase().replace(/[\s　]+/g, '');
+      if (nm.length >= 2) i = lines.findIndex(l => _srcKey(l).toLowerCase().includes(nm));
+    }
+    return i;
+  }
+  // 確かめる札（3 種類だけ）：通貨なし（赤）／🤖 AI（紫）／要確認（橙・何を確かめるかを言葉で）。問題の無い行は何も出さない
+  function _checkWord(e) {
+    if (e.ai || e.noCcy || e.okHit || e.conf === 'high') return '';
+    if (e.conf !== 'low') return '';
+    if (e.ccyAssumed) return '通貨を確認';
+    if (!e.unit || e.unitFilled) return '単位を確認';
+    if (e.qty === '' || e.qty == null) return '数量を確認';
+    if (e.price == null && !e.actual) return '金額を確認';
+    return '';
+  }
+  function _stateHtml(tr) {
+    const ccyEmpty = !(tr.querySelector('.ei-ccy')?.value || '').trim();
+    const b = [];
+    if (ccyEmpty) b.push('<span class="ei-st ei-st-ccy">通貨なし</span>');
+    if (tr.dataset.ai === '1') b.push('<span class="ei-st ei-st-ai">🤖 AI</span>');
+    const w = tr.dataset.chk || '';
+    if (w && b.length < 2) b.push('<span class="ei-st ei-st-chk">' + _esc(w) + '</span>');
+    return b.slice(0, 2).join('');
+  }
+  function _refreshRowState(tr) {
+    const box = tr && tr.querySelector('.ei-st-box'); if (!box) return;
+    const conf = box.querySelector('.ei-conf');
+    box.innerHTML = _stateHtml(tr);
+    if (conf) box.appendChild(conf);
+    const need = !!box.querySelector('.ei-st');
+    tr.classList.toggle('ei-need-row', need);
+    tr.classList.toggle('ei-noccy-row', !!box.querySelector('.ei-st-ccy'));
+  }
+  // 件数（確かめる行・挿入する行・通貨なし）を、右の見出し・下の帯・主ボタンへ反映
+  function _refreshCounts() {
+    const trs = [...document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')];
+    const need = trs.filter(tr => tr.classList.contains('ei-need-row')).length;
+    const on = trs.filter(tr => tr.querySelector('.ei-chk')?.checked);
+    const noCcy = on.filter(tr => !(tr.querySelector('.ei-ccy')?.value || '').trim()).length;
+    const set = (sel, t) => document.querySelectorAll(sel).forEach(e => { e.textContent = t; });
+    set('#eiRightHead .ei-cnt-need', String(need));
+    document.querySelector('#eiRightHead .ei-fchip-need')?.classList.toggle('is-zero', !need);
+    set('#eiRightHead .ei-cnt-all', String(trs.length));
+    const remN = document.querySelectorAll('#eiReviewWrap .ei-rem-chk:checked').length;
+    const sum = document.getElementById('eiActSum');
+    if (sum) sum.innerHTML = '<b>' + on.length + ' 行</b>を挿入' + (remN ? '・リマーク ' + remN + ' 件' : '') + (noCcy ? ' ・ <span class="ei-sum-bad">通貨なし ' + noCcy + ' 行</span>（入れる前に直してください）' : '');
+    const ins = document.querySelector('#eiActions .ei-act-insert');
+    if (ins) { ins.textContent = '✏️ この見積へ ' + on.length + ' 行を挿入'; ins.classList.toggle('is-blocked', noCcy > 0); ins.title = noCcy ? '通貨が空の行があります（押すとその行へ移ります）' : 'チェックした行を、今開いている見積テーブルの末尾に追加'; }
+    const nb = document.querySelector('#eiActions .ei-act-new');
+    if (nb) nb.classList.toggle('is-blocked', noCcy > 0);
+  }
+  // 左の元のメール（行番号つき）
+  function _renderSrc() {
+    const ol = document.getElementById('eiSrcLines'); if (!ol) return;
+    const lines = _srcLines();
+    const unreadSet = new Set(((_parsed && _parsed.unread) || []).map(t => _findSrcLine(t, lines)).filter(i => i >= 0));
+    const remSet = new Set(((_parsed && _parsed.remarks) || []).map(r => r.ln).filter(i => i != null && i >= 0));
+    ol.innerHTML = lines.map((l, i) => '<li data-ln="' + i + '" class="' + (unreadSet.has(i) ? 'is-unread' : remSet.has(i) ? 'is-rem' : '') + '"><span class="ei-ln">' + (i + 1) + '</span><span class="ei-lt">' + (_esc(l) || '&nbsp;') + '</span></li>').join('');
+    const meta = document.getElementById('eiSrcMeta');
+    if (meta) meta.textContent = lines.length + ' 行 ・ 色＝今選んでいる行';
+  }
+  function _hiliteSrc(ln, scroll) {
+    const ol = document.getElementById('eiSrcLines'); if (!ol) return;
+    ol.querySelectorAll('li.is-sel').forEach(li => li.classList.remove('is-sel'));
+    if (ln == null || ln < 0) return;
+    const li = ol.querySelector('li[data-ln="' + ln + '"]'); if (!li) return;
+    li.classList.add('is-sel');
+    if (scroll) {
+      const pane = document.getElementById('eiSrc');
+      if (pane && pane.scrollHeight > pane.clientHeight) {
+        const top = li.offsetTop - pane.clientHeight / 3;
+        pane.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+    }
+  }
+  function _selectRow(tr, scrollSrc) {
+    document.querySelectorAll('#eiReviewWrap .ei-table tbody tr.is-sel').forEach(x => { if (x !== tr) x.classList.remove('is-sel'); });
+    if (!tr) { _hiliteSrc(-1); return; }
+    tr.classList.add('is-sel');
+    _hiliteSrc(tr.dataset.ln === '' ? -1 : parseInt(tr.dataset.ln, 10), scrollSrc);
+  }
+  function eiToggleRow(btn) {
+    const tr = btn && btn.closest('tr'); if (!tr) return;
+    const open = !tr.classList.contains('ei-open');
+    tr.classList.toggle('ei-open', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? '▾' : '▸';
+  }
+  function eiFilter(kind) {
+    const tb = document.querySelector('#eiReviewWrap .ei-table'); if (!tb) return;
+    tb.classList.toggle('ei-only-need', kind === 'need');
+    document.querySelectorAll('#eiRightHead .ei-fchip').forEach(b => b.classList.toggle('on', b.dataset.f === kind));
+  }
+  function eiToggleBulk(on) {
+    const p = document.getElementById('eiBulkPop'); if (!p) return;
+    const open = on == null ? p.hidden : !!on;
+    p.hidden = !open;
+    document.querySelector('#eiRightHead .ei-bulk-btn')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function eiToggleMore(on) {
+    const m = document.getElementById('eiMoreMenu'); if (!m) return;
+    const open = on == null ? m.hidden : !!on;
+    m.hidden = !open;
+    document.querySelector('#eiActions .ei-act-more')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function eiToggleHelp(on) {
+    const m = document.getElementById('eiHelpPop'); if (!m) return;
+    const open = on == null ? m.hidden : !!on;
+    m.hidden = !open;
+    document.querySelector('#emailImportBox .ei-help-btn')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function eiToggleRules(on) {
+    const box = document.getElementById('emailImportBox'); if (!box) return;
+    const open = on == null ? !box.classList.contains('ei-rules-open') : !!on;
+    box.classList.toggle('ei-rules-open', open && !!_svCtx);
+    document.getElementById('eiRulesBtn')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function eiToggleSrc(on) {   // スマホ：元のメールを下からのシートで見る
+    const box = document.getElementById('emailImportBox'); if (!box) return;
+    box.classList.toggle('ei-src-open', on == null ? !box.classList.contains('ei-src-open') : !!on);
+  }
+  // 入れ先：この見積へ／新規案件として（新規のときだけ、お客様・REF#・有効期限の欄を下の帯の上に出す）
+  function eiSetMode(m) {
+    const box = document.getElementById('emailImportBox'); if (!box) return;
+    const isNew = m === 'new' && !_svCtx && !box.classList.contains('ei-from-entry');
+    box.classList.toggle('ei-mode-new', isNew);
+    document.querySelectorAll('#eiActions .ei-mode-seg button').forEach(b => b.classList.toggle('on', b.dataset.m === (isNew ? 'new' : 'cur')));
+  }
+  // 段：paste（貼る）／review（確かめる）
+  function eiGoStep(step) {
+    const box = document.getElementById('emailImportBox'); if (!box) return;
+    if (step === 'review' && !_parsed) return;
+    box.dataset.eiStep = step;
+    if (step === 'paste') {
+      eiToggleSrc(false); eiToggleBulk(false); eiToggleMore(false);
+      setTimeout(() => document.getElementById('eiText')?.focus(), 30);
+    }
+  }
+  function _updateRulesBtn() {
+    const b = document.getElementById('eiRulesBtn'), chip = document.getElementById('eiSvChip');
+    if (!_svCtx) {
+      if (b) b.hidden = true; if (chip) chip.hidden = true;
+      eiToggleRules(false); return;
+    }
+    const r = _rulesOf(_svCtx.canon);
+    const n = (r.aliases || []).length + (r.ignore || []).length + (r.ok || []).length + (r.ccy ? 1 : 0) + (r.unit ? 1 : 0) + (r.qtyAsUnit ? 1 : 0);
+    if (chip) { chip.hidden = false; chip.textContent = 'サブコン：' + _svCtx.canon; }
+    if (b) { b.hidden = false; b.textContent = '🧠 ' + _svCtx.canon + ' の読み取りルール ' + n + '件 ▸'; }
+  }
+
   function renderEiReview() {
     const wrap = document.getElementById('eiReviewWrap');
     if (!wrap || !_parsed) return;
@@ -990,37 +1163,55 @@
     const items = entries.filter(e => e._kind === 'item');
     const rems = _parsed.remarks || [];
     const unread = _parsed.unread || [];
-    const unreadHtml = n => unread.length
-      ? '<details class="ei-unread"' + (n ? '' : ' open') + '><summary>⚠ 金額らしい数字を含むのに読み取れなかった行（' + unread.length + ' 件）</summary><ul>' +
-        unread.slice(0, 12).map((l, i) => '<li>' + _esc(l) + (_svCtx ? ' <button type="button" class="ei-ign-btn" onclick="eiIgnoreUnread(' + i + ', this)" title="明細ではない行として、このサブコンの次回から無視します">🚫 今後は無視</button>' : '') + '</li>').join('') + (unread.length > 12 ? '<li>ほか ' + (unread.length - 12) + ' 件</li>' : '') +
-        '</ul><p>通貨記号（¥・$・USD）や単位（/VAN など）の書き方が読み取れていない可能性があります。ログイン中は、<b>数字を 9 に伏せた形</b>が読み取りの改善用に自動で記録されます（金額・社名・メールアドレスは残りません）。</p><button type="button" class="ei-unread-ai" onclick="eiAiRead(\'unread\')" title="読み取れなかった行だけを、社名・人名・連絡先を伏せてから AI で読みます（送る前に中身を確認できます）">🤖 この ' + unread.length + ' 行を AI で読む</button> <button type="button" class="ei-unread-copy" onclick="eiCopyUnread()">📋 改善用にコピー</button></details>' : '';
-    if (!items.length && !rems.length) {
-      wrap.innerHTML = '<div class="preset-empty">明細行を抽出できませんでした。<br><small>金額（¥1,234 / 100 USD 等）を含む行が対象です。書式を確認してください。</small></div>' + unreadHtml(0);
-      document.getElementById('eiActions').hidden = true;
-      return;
-    }
-    const confBadge = c => c === 'high' ? '<span class="ei-conf ei-conf-high" title="自アプリ形式として解析">高</span>'
-                        : c === 'mid'  ? '<span class="ei-conf ei-conf-mid" title="箇条書き＋金額から推定">中</span>'
-                                       : '<span class="ei-conf ei-conf-low" title="金額のみから推定。内容を確認してください">要確認</span>';
-    let html = '';
-    // ヘッダー項目
-    html += '<div class="ei-fields">' +
+    const lines = _srcLines();
+    const head = document.getElementById('eiRightHead');
+    const bulk = document.getElementById('eiBulkPop');
+    const meta = document.getElementById('eiNewMeta');
+    const sell = document.getElementById('eiSellMode'); if (sell) sell.checked = false;   // 解析し直したら既定（オフ）に戻す（従来どおり）
+    _renderSrc();
+    eiGoStep('review');
+    // 読み取れなかった行：表のすぐ下の黄色い 1 行（開くと行の一覧・AI で読む・今後は無視・改善用にコピー）
+    const unreadHtml = n => {
+      if (!unread.length) return '';
+      const lnTxt = unread.slice(0, 6).map(t => _findSrcLine(t, lines)).filter(i => i >= 0).map(i => i + 1);
+      return '<details class="ei-unread"' + (n ? '' : ' open') + '><summary><b>⚠ 読み取れなかった行 ' + unread.length + ' 件</b>' + (lnTxt.length ? '<span class="ei-unread-ln">（メールの ' + lnTxt.join('・') + ' 行目' + (unread.length > lnTxt.length ? ' ほか' : '') + '）</span>' : '') +
+        '<span class="ei-head-sp"></span><button type="button" class="ei-unread-ai" onclick="event.preventDefault();eiAiRead(\'unread\')" title="読み取れなかった行だけを、社名・人名・連絡先を伏せてから AI で読みます（送る前に中身を確認できます）">🤖 ' + (unread.length === 1 ? 'この行' : 'この ' + unread.length + ' 行') + 'を AI で読む</button></summary><ul>' +
+        unread.slice(0, 12).map((l, i) => { const ln = _findSrcLine(l, lines); return '<li data-ln="' + ln + '"><span class="ei-unread-t">' + _esc(l) + '</span>' + (_svCtx ? ' <button type="button" class="ei-ign-btn" onclick="eiIgnoreUnread(' + i + ', this)" title="明細ではない行として、このサブコンの次回から無視します">今後は無視</button>' : '') + '</li>'; }).join('') + (unread.length > 12 ? '<li>ほか ' + (unread.length - 12) + ' 件</li>' : '') +
+        '</ul><p>通貨記号（¥・$・USD）や単位（/VAN など）の書き方が読み取れていない可能性があります。ログイン中は、<b>数字を 9 に伏せた形</b>が読み取りの改善用に自動で記録されます（金額・社名・メールアドレスは残りません）。 <button type="button" class="ei-unread-copy" onclick="eiCopyUnread()">📋 改善用にコピー</button></p></details>';
+    };
+    // 説明（? の中へ）
+    const hint = document.getElementById('eiHelpHint');
+    if (hint) hint.innerHTML = '<p class="ei-hint">💡 通常は単価が仕入・売の両方に入ります（粗利0）。仕入額が分かる場合は挿入後に修正してください。' +
+      (_svCtx ? '' : '「⋯」の「💰 単価を売値として取り込む」をONにすると、単価は売値としてのみ登録され、挿入後に仕入単価を入力すれば乗せ幅が自動算出されます。') +
+      '「課税」（行の ▸ の中）は本文の語（[課税]・課税対象・税別・非課税・免税 等）から判定した結果です。違う行はチェックで直してください。「確かめる」の札がある行は品名・金額を必ず確認してください。</p>';
+    // 新規案件として展開するときだけ使う欄（下の帯の上）
+    if (meta) meta.innerHTML = '<span class="ei-newmeta-h">🆕 新規案件</span>' +
       '<label class="ei-f-meta">お客様 <input type="text" id="eiF-customer" value="' + _esc(fields.customer || '') + '"></label>' +
       '<label class="ei-f-meta">REF# <input type="text" id="eiF-ref" value="' + _esc(fields.ref || '') + '"></label>' +
-      '<label class="ei-f-meta">有効期限 <input type="date" id="eiF-valid" value="' + _esc(fields.validUntil || '') + '"></label>' +
-      '<label>サブコン一括設定 <input type="text" id="eiBulkSv" list="svSuggestions" value="' + _esc(_svCtx ? _svCtx.canon : '') + '" placeholder="例）〇〇物流">' +
-        '<button type="button" class="ei-bulk-sv-btn" onclick="eiApplyBulkSv()" title="入力したサブコン名を全行に反映します（個別に直したい行は挿入前に上書き可能）">全行に設定</button></label>' +
-      '<label class="ei-sellmode-label" title="既存システムからの移植等、取り込む単価が「売値」しか分からない場合向け。チェックすると、取り込んだ単価は売単価として登録され、仕入単価は空欄になります。挿入後に見積テーブルで行ごとに「仕入単価」を入力すると、乗せ幅が自動で算出されます（売単価－仕入単価）。">' +
-        '<input type="checkbox" id="eiSellMode"> 💰 単価を売値として取り込む（仕入を後で入力→乗せ幅を自動算出）</label>' +
-      '</div>';
-    html += unreadHtml(items.length);
-    if (_parsed.ignored && _parsed.ignored.length) html += '<details class="ei-ignored"><summary>🚫 ルールで除外した行（' + _parsed.ignored.length + ' 件）</summary><ul>' + _parsed.ignored.slice(0, 12).map(x => '<li>' + _esc(x.src) + '</li>').join('') + '</ul><p>このサブコンの「取り込まない行」のルールに当たった行です。元に戻すときは、マスター管理のサブコン詳細「メール取込ルール」から外してください。</p></details>';
+      '<label class="ei-f-meta">有効期限 <input type="date" id="eiF-valid" value="' + _esc(fields.validUntil || '') + '"></label>';
+    // 一括設定（右の見出しの「一括設定 ▾」）
+    if (bulk) { bulk.hidden = true; bulk.innerHTML = '<label>サブコン（全行） <input type="text" id="eiBulkSv" list="svSuggestions" value="' + _esc(_svCtx ? _svCtx.canon : '') + '" placeholder="例）〇〇物流"></label>' +
+      '<button type="button" class="ei-bulk-sv-btn" onclick="eiApplyBulkSv()" title="入力したサブコン名を全行に反映します（個別に直したい行は挿入前に上書き可能）">全行に設定</button>' +
+      '<label class="ei-bulk-tax"><input type="checkbox" id="eiTaxAll" onchange="eiToggleAllTax(this.checked)"> 全行を課税にする</label>'; }
+    if (head) head.innerHTML = '<b class="ei-rh-t">② 読み取った明細</b><span class="ei-rh-meta">' + items.length + ' 行 ・ 行を押すと、左のメールのその行に色が付きます</span><span class="ei-head-sp"></span>' +
+      (items.length ? '<button type="button" class="ei-fchip ei-fchip-need" data-f="need" onclick="eiFilter(\'need\')">確かめる行 <b class="ei-cnt-need">0</b></button><button type="button" class="ei-fchip on" data-f="all" onclick="eiFilter(\'all\')">すべて <b class="ei-cnt-all">' + items.length + '</b></button>' +
+      '<button type="button" class="ei-link ei-bulk-btn" onclick="eiToggleBulk()" aria-expanded="false">一括設定 ▾</button>' : '') +
+      '<button type="button" class="ei-fchip ei-src-chip" onclick="eiToggleSrc()">✉ 元のメール</button>';
+    if (!items.length && !rems.length) {
+      wrap.innerHTML = '<div class="preset-empty">明細行を抽出できませんでした。<br><small>金額（¥1,234 / 100 USD 等）を含む行が対象です。書式を確認するか、「🤖 AI で読む」をお試しください。</small></div>' + unreadHtml(0);
+      document.getElementById('eiActions').hidden = true;
+      _wireReview(wrap);
+      return;
+    }
+    const confTxt = c => c === 'high' ? '高' : c === 'mid' ? '中' : '要確認';
+    let html = '';
     if (!items.length) html += '<div class="ei-rem-only">💡 明細行は抽出できませんでした。リマークだけを取り込めます（下のリマーク候補）。</div>';
-    if (_svCtx && items.length) html += '<details class="ei-rate-guide"><summary>❓ ✅と❌の選び方</summary><div><p><b>✅ 合っている</b>：品名・数量・単位・通貨・金額が、<u>どれも直さなくてよい</u>とき。覚えさせると、同じ書き方の行が次回から確度「高」になります。</p><p><b>❌ 明細ではない</b>：費用の行ではないものが読まれたとき（合計・挨拶・署名・日付・電話・住所・注意書きなど）。覚えさせると、同じ書き方の行が次回から自動で除外されます。</p><p><b>直したとき</b>：品名・カテゴリ・単位を直した行は、✅は押せません（直した時点で「そのままでは合っていなかった」ため）。直した内容は自動で「直した例」として記録されます。</p><p><b>迷ったとき</b>：何も押さなくて大丈夫です。間違ったルールを覚えさせるより安全です。</p></div></details>';
-    if (items.length) html += '<table class="ei-table"><thead><tr>' +
-      '<th><input type="checkbox" id="eiChkAll" checked onchange="eiToggleAll(this.checked)"></th>' +
-      '<th>グループ</th><th>カテゴリ</th><th>サブコン</th><th>品名</th><th>数量</th><th>単位</th><th>通貨</th><th>単価</th><th class="ei-tax-th" title="課税対象の行にチェック。見出しのチェックで全行を一括切替">課税 <input type="checkbox" id="eiTaxAll" onchange="eiToggleAllTax(this.checked)"></th><th>フラグ</th><th>備考</th><th>確度</th>' +
-      (_svCtx ? '<th title="この行の解析結果を評価します。✅合っている／❌明細ではない（押したあと「覚える」で次回から反映）">評価</th>' : '') + '</tr></thead><tbody>';
+    const rateGuide = '<details class="ei-rate-guide"><summary title="✅と❌の選び方">?</summary><div><p><b>✅ 合っている</b>：品名・数量・単位・通貨・金額が、<u>どれも直さなくてよい</u>とき。覚えさせると、同じ書き方の行が次回から確かめる札なしになります。</p><p><b>❌ 明細ではない</b>：費用の行ではないものが読まれたとき（合計・挨拶・署名・日付・電話・住所・注意書きなど）。覚えさせると、同じ書き方の行が次回から自動で除外されます。</p><p><b>直したとき</b>：品名・カテゴリ・単位を直した行は、✅は押せません（直した内容は自動で「直した例」として記録されます）。</p><p><b>迷ったとき</b>：何も押さなくて大丈夫です。</p></div></details>';
+    if (items.length) html += '<table class="ei-table' + (_svCtx ? ' ei-has-rate' : '') + '"><thead><tr>' +
+      '<th class="ei-c-chk"><input type="checkbox" id="eiChkAll" checked onchange="eiToggleAll(this.checked)" aria-label="すべて挿入する"></th>' +
+      '<th class="ei-c-name">品名</th><th class="ei-c-qty">数量</th><th class="ei-c-unit">単位</th><th class="ei-c-ccy">通貨</th><th class="ei-c-price">単価</th><th class="ei-c-note">備考</th><th class="ei-c-st">確かめる</th>' +
+      (_svCtx ? '<th class="ei-c-rate" title="この行の解析結果を評価します。✅合っている／❌明細ではない（押したあと「覚える」で次回から反映）">評価 ' + rateGuide + '</th>' : '') +
+      '<th class="ei-c-tog"><span class="ei-sr">詳細</span></th></tr></thead><tbody>';
     let curGroup = '';
     let gi = -1;
     entries.forEach(e => {
@@ -1028,52 +1219,95 @@
       gi++;
       const cat = e.ruleCat || inferCat(e.name);
       const flags = (e.cond ? '都度 ' : '') + (e.ref ? '参考 ' : '') + (e.actual ? '実費 ' : '') + (e.priceHi != null ? '幅〜' + Math.round(e.priceHi * 100) / 100 : '') + (e.ccyAssumed ? ' 通貨は既定' : '') + (e.ai ? ' 🤖AI' : '') + (e.noCcy ? ' ⚠通貨なし（確認）' : '') + (e.ruleHit ? ' 🧠置換' : '') + (e.okHit ? ' ✅確認済みの形' : '') + (e.masterHit ? ' 📚マスター名' : '') + (e.unitMaster ? ' 📚単位' : '') + (e.unitFilled ? ' 単位は既定' : '');
-      html += `<tr data-gi="${gi}" data-src="${_esc(e.src || '')}" data-un-auto="${e.unitFilled ? '1' : ''}" data-orig-name="${_esc(e.origName || e.name)}" data-orig-cat="${_esc(cat)}" data-orig-unit="${_esc(e.unit || '')}" data-base-name="${_esc(e.name || '')}" data-base-cat="${_esc(cat)}" data-base-unit="${_esc(e.unit || '')}" class="ei-row ei-${e.conf}">` +
-        `<td><input type="checkbox" class="ei-chk" checked></td>` +
-        `<td class="ei-group-cell"><input type="text" class="ei-in ei-group" value="${_esc(curGroup)}" title="挿入時：小計行のラベル、かつ各行の「パターン（任意）」に登録されます（空欄可）">` +
-        `<button type="button" class="ei-group-pattern-btn" title="同じグループのチェック済み行を「行パターン」として登録" onclick="eiSaveGroupAsPattern(this)">🔖</button></td>` +
-        `<td><select class="ei-in ei-cat">${_catOptions(cat)}</select></td>` +
-        `<td><input type="text" class="ei-in ei-sv" value="${_esc(_svCtx ? _svCtx.canon : '')}" list="svSuggestions" placeholder="任意"></td>` +
-        `<td><input type="text" class="ei-in ei-name" value="${_esc(e.name)}" list="nmSuggestions"></td>` +
-        `<td><input type="number" class="ei-in ei-qty" value="${e.qty ?? ''}" step="any"></td>` +
-        `<td><input type="text" class="ei-in ei-unit" value="${_esc(e.unit || '')}" list="unit-list"></td>` +
-        `<td><input type="text" class="ei-in ei-ccy" value="${_esc(e.noCcy ? '' : (e.ccy || 'JPY'))}" list="eiCcyList"></td>` +
-        `<td><input type="number" class="ei-in ei-price" value="${e.price != null ? Math.round(e.price * 10000) / 10000 : ''}" step="any"></td>` +
-        `<td class="ei-tax-cell"><input type="checkbox" class="ei-tax"${e.taxed ? ' checked' : ''} title="${e.taxSrc === 'on' ? '本文の語（[課税]・課税対象・税別 等）から課税と判定' : e.taxSrc === 'off' ? '本文の語（非課税・免税 等）から非課税と判定' : '判定できなかったため非課税（必要ならチェック）'}"></td>` +
-        `<td class="ei-flags" title="解析されたフラグ（都度/参考/実費）">${_esc(flags.trim() || '—')}</td>` +
-        `<td><input type="text" class="ei-in ei-note" value="${_esc(e.note || '')}"></td>` +
-        `<td>${confBadge(e.conf)}</td>` +
-        (_svCtx ? `<td class="ei-rate-cell"><button type="button" class="ei-rate-btn" data-k="ok" onclick="eiRate(this,'ok')" title="この行の読み取りは合っている（覚えると、同じ形の行は確度「高」になります）">✅</button><button type="button" class="ei-rate-btn" data-k="ng" onclick="eiRate(this,'ng')" title="明細ではない行（覚えると、同じ形の行は次回から自動で除外されます）">❌</button><span class="ei-edited-tag" hidden title="品名・カテゴリ・単位を直した行です。直した内容が「直した例」として記録されるので、✅は不要です">✏️ 修正済み</span></td>` : '') +
-        `</tr>`;
+      const ln = e.ln != null && e.ln >= 0 ? e.ln : _findSrcLine(e.src || e.name, lines, true);
+      html += `<tr data-gi="${gi}" data-ln="${ln >= 0 ? ln : ''}" data-ai="${e.ai ? '1' : ''}" data-chk="${_esc(_checkWord(e))}" data-src="${_esc(e.src || '')}" data-un-auto="${e.unitFilled ? '1' : ''}" data-orig-name="${_esc(e.origName || e.name)}" data-orig-cat="${_esc(cat)}" data-orig-unit="${_esc(e.unit || '')}" data-base-name="${_esc(e.name || '')}" data-base-cat="${_esc(cat)}" data-base-unit="${_esc(e.unit || '')}" class="ei-row ei-${e.conf}">` +
+        `<td class="ei-c-chk"><input type="checkbox" class="ei-chk" checked aria-label="この行を挿入する"></td>` +
+        `<td class="ei-c-name"><input type="text" class="ei-in ei-name" value="${_esc(e.name)}" list="nmSuggestions" aria-label="品名"></td>` +
+        `<td class="ei-c-qty"><input type="number" class="ei-in ei-qty" value="${e.qty ?? ''}" step="any" aria-label="数量"></td>` +
+        `<td class="ei-c-unit"><input type="text" class="ei-in ei-unit" value="${_esc(e.unit || '')}" list="unit-list" aria-label="単位"></td>` +
+        `<td class="ei-c-ccy"><input type="text" class="ei-in ei-ccy" value="${_esc(e.noCcy ? '' : (e.ccy || 'JPY'))}" list="eiCcyList" placeholder="通貨" aria-label="通貨"></td>` +
+        `<td class="ei-c-price"><input type="number" class="ei-in ei-price" value="${e.price != null ? Math.round(e.price * 10000) / 10000 : ''}" step="any" aria-label="単価"></td>` +
+        `<td class="ei-c-note"><textarea class="ei-in ei-note" rows="1" placeholder="備考（任意）" aria-label="備考">${_esc(e.note || '')}</textarea></td>` +
+        `<td class="ei-c-st"><div class="ei-st-box"><span class="ei-conf ei-conf-${e.conf}" hidden>${confTxt(e.conf)}</span></div></td>` +
+        (_svCtx ? `<td class="ei-c-rate ei-rate-cell"><button type="button" class="ei-rate-btn" data-k="ok" onclick="eiRate(this,'ok')" title="この行の読み取りは合っている（覚えると、同じ形の行は次回から確かめる札なしになります）" aria-label="合っている">✅</button><button type="button" class="ei-rate-btn" data-k="ng" onclick="eiRate(this,'ng')" title="明細ではない行（覚えると、同じ形の行は次回から自動で除外されます）" aria-label="明細ではない">❌</button><span class="ei-edited-tag" hidden title="品名・カテゴリ・単位を直した行です。直した内容が「直した例」として記録されるので、✅は不要です">✏️ 修正済み</span></td>` : '') +
+        `<td class="ei-c-tog"><button type="button" class="ei-tog" onclick="eiToggleRow(this)" aria-expanded="false" title="カテゴリ・サブコン・グループ・課税・読み方">▸</button></td>` +
+        `<td class="ei-dt">` +
+          `<label class="ei-dt-f"><span>カテゴリ</span><select class="ei-in ei-cat">${_catOptions(cat)}</select></label>` +
+          `<label class="ei-dt-f"><span>サブコン</span><input type="text" class="ei-in ei-sv" value="${_esc(_svCtx ? _svCtx.canon : '')}" list="svSuggestions" placeholder="任意"></label>` +
+          `<div class="ei-dt-f ei-group-cell"><span>グループ（パターン）</span><div class="ei-dt-g"><input type="text" class="ei-in ei-group" value="${_esc(curGroup)}" placeholder="なし" title="挿入時：小計行のラベル、かつ各行の「パターン（任意）」に登録されます（空欄可）"><button type="button" class="ei-group-pattern-btn" title="同じグループのチェック済み行を「行パターン」として登録" onclick="eiSaveGroupAsPattern(this)">🔖</button></div></div>` +
+          `<label class="ei-dt-f ei-tax-cell"><span>課税</span><span class="ei-dt-tax"><input type="checkbox" class="ei-tax"${e.taxed ? ' checked' : ''} title="${e.taxSrc === 'on' ? '本文の語（[課税]・課税対象・税別 等）から課税と判定' : e.taxSrc === 'off' ? '本文の語（非課税・免税 等）から非課税と判定' : '判定できなかったため非課税（必要ならチェック）'}"> 課税</span></label>` +
+          `<div class="ei-dt-f"><span>読み方</span><span class="ei-flags" title="解析されたフラグ（都度/参考/実費など）">${_esc(flags.trim() || '—')}</span></div>` +
+        `</td></tr>`;
     });
     if (items.length) html += '</tbody></table>';
+    html += unreadHtml(items.length);
+    if (_parsed.ignored && _parsed.ignored.length) html += '<details class="ei-ignored"><summary>🚫 ルールで除外した行（' + _parsed.ignored.length + ' 件）</summary><ul>' + _parsed.ignored.slice(0, 12).map(x => '<li>' + _esc(x.src) + '</li>').join('') + '</ul><p>このサブコンの「取り込まない行」のルールに当たった行です。元に戻すときは、マスター管理のサブコン詳細「メール取込ルール」から外してください。</p></details>';
     html += _remarksHtml(items, rems);
     html += '<datalist id="eiCcyList">' + CCY_LIST.map(c => `<option value="${c}">`).join('') + '</datalist>';
-    if (_svCtx && items.length) html += '<div class="ei-learn"><button type="button" class="ei-learn-btn" onclick="eiLearnFromCorrections()" title="品名・カテゴリ・単位を直した行を、このサブコンの「呼び名の置き換え」ルールに追加します（チーム共有）">🧠 修正と評価をこのサブコンのルールとして覚える</button><span>品名・カテゴリ・単位を直した行が、次回から自動で直ります</span></div>';
-    // 「単価を売値として取り込む」はサブコン専用の取込では出さないので、その説明もそのときは外す
-    html += '<p class="ei-hint">💡 通常は単価が仕入・売の両方に入ります（粗利0）。仕入額が分かる場合は挿入後に修正してください。' +
-      (_svCtx ? '' : '「💰 単価を売値として取り込む」をONにすると、単価は売値としてのみ登録され、挿入後に仕入単価を入力すれば乗せ幅が自動算出されます。') +
-      '「課税」列は本文の語（[課税]・課税対象・税別・非課税・免税 等）から判定した結果です。違う行はチェックで直してください。「要確認」行は品名・金額を必ず確認。</p>';
     wrap.innerHTML = html;
-    wrap.onchange = eiOnReviewChange;   // 品名・単位を直したら、マスターに合わせる
+    _wireReview(wrap);
     if (typeof window.arMarkUnregistered === 'function') wrap.querySelectorAll('.ei-name').forEach(i => window.arMarkUnregistered(i, 'nm'));   // マスターに無い品名に印
+    wrap.querySelectorAll('.ei-table tbody tr').forEach(tr => { _refreshRowState(tr); _fitNote(tr.querySelector('.ei-note')); });
     document.getElementById('eiActions').hidden = false;
     _updateInsertTarget();
+    _refreshCounts();
+  }
+  // 備考：ふだんは 2 行まで、フォーカスすると全部
+  function _fitNote(ta) {
+    if (!ta) return;
+    ta.style.height = 'auto';
+    const lh = 18, pad = 10;
+    const full = ta.scrollHeight;
+    const phone = window.matchMedia && window.matchMedia('(max-width: 600px)').matches;   // スマホは全部見せる
+    ta.style.height = (phone || document.activeElement === ta ? full : Math.min(full, lh * 2 + pad)) + 'px';
+  }
+  function _wireReview(wrap) {
+    wrap.onchange = ev => { eiOnReviewChange(ev); const tr = ev.target.closest && ev.target.closest('tr.ei-row'); if (tr) _refreshRowState(tr); _refreshCounts(); };   // 品名・単位を直したら、マスターに合わせる
+    wrap.oninput = ev => { const t = ev.target; if (t.classList.contains('ei-note')) _fitNote(t); if (t.classList.contains('ei-ccy')) { const tr = t.closest('tr.ei-row'); if (tr) { _refreshRowState(tr); if (t.value.trim()) t.classList.remove('ei-need'); } _refreshCounts(); } };
+    wrap.onclick = _onReviewClick;
+    if (wrap.__eiFocusWired) return;
+    wrap.__eiFocusWired = true;
+    wrap.addEventListener('focusin', ev => { const t = ev.target; const tr = t.closest && t.closest('.ei-table tbody tr'); if (tr) _selectRow(tr, true); if (t.classList && t.classList.contains('ei-note')) _fitNote(t); const li = t.closest && t.closest('.ei-unread li, .ei-remarks tr[data-ln]'); if (li && li.dataset.ln !== '' && li.dataset.ln !== '-1') _hiliteSrc(parseInt(li.dataset.ln, 10), true); });
+    wrap.addEventListener('focusout', ev => { const t = ev.target; if (t.classList && t.classList.contains('ei-note')) setTimeout(() => _fitNote(t), 0); });
+  }
+  function _onReviewClick(ev) {
+    {
+      const t = ev.target;
+      const tr = t.closest && t.closest('.ei-table tbody tr'); if (tr) { _selectRow(tr, true); return; }
+      const li = t.closest && t.closest('.ei-unread li[data-ln], .ei-remarks tr[data-ln]'); if (li && li.dataset.ln !== '' && li.dataset.ln !== '-1') _hiliteSrc(parseInt(li.dataset.ln, 10), true);
+    }
+  }
+  // 左のメールの行を押すと、右のその明細へ移る（逆向き）
+  function _wireSrc() {
+    const ol = document.getElementById('eiSrcLines'); if (!ol || ol.__wired) return;
+    ol.__wired = true;
+    ol.addEventListener('click', ev => {
+      const li = ev.target.closest('li[data-ln]'); if (!li) return;
+      const ln = li.dataset.ln;
+      const tr = document.querySelector('#eiReviewWrap .ei-table tbody tr[data-ln="' + ln + '"]');
+      if (tr) {
+        if (tr.offsetParent === null) eiFilter('all');
+        _selectRow(tr, false);
+        tr.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        tr.querySelector('.ei-name')?.focus({ preventScroll: true });
+        eiToggleSrc(false);
+      } else _hiliteSrc(parseInt(ln, 10), false);
+    });
   }
 
-  // 📝 リマーク候補（チェック・付ける先・文を直してから挿入）
+  // 📝 リマーク候補（1 行ずつ：チェック・文・付ける先の札。文は直せる）
   //  付ける先：「全体リマーク」（見積全体の条件・リマーク欄へ追記）／「明細：品名」（その明細行の備考へ追記）
   function _remarksHtml(items, rems) {
     if (!rems.length) return '';
     const opts = sel => '<option value="g"' + (sel == null ? ' selected' : '') + '>全体リマーク</option>' +
       items.map((it, gi) => '<option value="' + gi + '"' + (sel === gi ? ' selected' : '') + '>明細' + (gi + 1) + '：' + _esc(String(it.name || '').slice(0, 30)) + '</option>').join('');
-    let h = '<div class="ei-remarks"><div class="ei-rem-head"><b>📝 リマーク候補</b>' +
-      '<span class="ei-rem-hint">チェックしたものを挿入します。「付ける先」で、見積全体のリマーク欄／特定の明細の備考を選べます（文は直せます）。</span></div>' +
-      '<table class="ei-rem-table"><thead><tr><th><input type="checkbox" id="eiRemAll" checked onchange="document.querySelectorAll(\'#eiReviewWrap .ei-rem-chk\').forEach(c=>{c.checked=this.checked})"></th><th>付ける先</th><th>内容</th></tr></thead><tbody>';
+    let h = '<div class="ei-remarks"><div class="ei-rem-head"><label class="ei-rem-allbox"><input type="checkbox" id="eiRemAll" checked onchange="document.querySelectorAll(\'#eiReviewWrap .ei-rem-chk\').forEach(c=>{c.checked=this.checked});document.getElementById(\'eiReviewWrap\').dispatchEvent(new Event(\'change\'))" aria-label="リマークをすべて選ぶ"></label><b>📝 リマーク候補</b>' +
+      '<span class="ei-rem-hint">' + rems.length + ' 件 ・ 付ける先の札を押すと、全体リマーク／特定の明細の備考を選べます（文は直せます）</span></div>' +
+      '<table class="ei-rem-table"><tbody>';
     rems.forEach((r, i) => {
-      h += '<tr data-ri="' + i + '"><td><input type="checkbox" class="ei-rem-chk" checked></td>' +
-        '<td><select class="ei-in ei-rem-to">' + opts(r.itemIdx) + '</select></td>' +
-        '<td><input type="text" class="ei-in ei-rem-text" value="' + _esc(r.text) + '"></td></tr>';
+      h += '<tr data-ri="' + i + '" data-ln="' + (r.ln != null && r.ln >= 0 ? r.ln : '') + '"><td class="ei-rem-c1"><input type="checkbox" class="ei-rem-chk" checked aria-label="このリマークを入れる"></td>' +
+        '<td class="ei-rem-c2"><input type="text" class="ei-in ei-rem-text" value="' + _esc(r.text) + '" aria-label="リマークの文"></td>' +
+        '<td class="ei-rem-c3"><select class="ei-in ei-rem-to" aria-label="付ける先">' + opts(r.itemIdx) + '</select></td></tr>';
     });
     return h + '</tbody></table></div>';
   }
@@ -1119,7 +1353,7 @@
     const label = (nameEl && !nameEl.hidden && nameEl.textContent.trim())
       ? nameEl.textContent.trim()
       : '📝 新規見積（未保存）';
-    el.textContent = '挿入先 → ' + label;
+    el.textContent = '挿入先：' + label;
   }
 
   function eiToggleAllTax(on) {
@@ -1163,14 +1397,16 @@
     openEmailImport(canon);
     _svCtx = { canon };
     document.getElementById('emailImportBox')?.classList.add('ei-sv-ctx');
-    const t = document.getElementById('eiTitle'); if (t) t.textContent = '📩 メール取込 — 📦 ' + canon;
+    const t = document.getElementById('eiTitle'); if (t) t.textContent = '📩 メール取込';
     const d = document.getElementById('eiDesc');
-    if (d) d.textContent = '「' + canon + '」からのメール（見積）を貼り付けて「解析」を押してください。取り込んだ行は、このサブコンの明細グループに入ります。直した内容は「🧠 修正をこのサブコンのルールとして覚える」で、次回から自動で直ります（チーム共有）。';
+    if (d) d.textContent = '「' + canon + '」からのメール（見積）を貼り付けて「読み取る」を押してください。取り込んだ行は、このサブコンの明細グループに入ります。直した内容と ✅❌ の評価は、下の「🧠 修正と評価をルールとして覚える」で、次回から自動で直ります（チーム共有）。';
+    eiSetMode('cur');
     _renderSvCtx();
   }
   function _renderSvCtx() {
     const box = document.getElementById('emailImportBox'); if (box && !_svCtx) box.classList.remove('ei-sv-ctx');
     const wrap = document.getElementById('eiSvCtx'); if (!wrap) return;
+    _updateRulesBtn();
     if (!_svCtx) { wrap.hidden = true; wrap.innerHTML = ''; return; }
     const r = _rulesOf(_svCtx.canon);
     const ccyOpts = '<option value="">（なし）</option>' + CCY_LIST.map(c => '<option' + (r.ccy === c ? ' selected' : '') + '>' + c + '</option>').join('');
@@ -1178,7 +1414,7 @@
       ? '<ul class="ei-rule-list">' + r.aliases.map((a, i) => '<li><span>' + _esc(a.from) + ' → <b>' + _esc(a.to) + '</b>' + (a.cat ? ' <i>[' + _esc(a.cat) + ']</i>' : '') + '</span><button type="button" onclick="eiRuleDel(' + i + ')" title="このルールを外す">✕</button></li>').join('') + '</ul>'
       : '<div class="ei-rule-none">呼び名の置き換えルールはまだありません（確認画面で直して「覚える」を押すと増えます）</div>';
     wrap.hidden = false;
-    wrap.innerHTML = '<details class="ei-rules"' + (r.aliases.length || r.ccy || r.unit ? '' : '') + '><summary>🧠 「' + _esc(_svCtx.canon) + '」の読み取りルール（置き換え ' + r.aliases.length + ' 件' + (r.ccy ? '・既定の通貨 ' + _esc(r.ccy) : '') + (r.unit ? '・既定の単位 ' + _esc(r.unit) : '') + (r.qtyAsUnit ? '・数量付きの金額は単価' : '') + '）</summary>' +
+    wrap.innerHTML = '<details class="ei-rules" open><summary>🧠 「' + _esc(_svCtx.canon) + '」の読み取りルール（置き換え ' + r.aliases.length + ' 件' + (r.ccy ? '・既定の通貨 ' + _esc(r.ccy) : '') + (r.unit ? '・既定の単位 ' + _esc(r.unit) : '') + (r.qtyAsUnit ? '・数量付きの金額は単価' : '') + '）</summary>' +
       '<div class="ei-rule-row"><label>既定の通貨 <select id="eiRuleCcy">' + ccyOpts + '</select></label>' +
       '<label>既定の単位 <input type="text" id="eiRuleUnit" value="' + _esc(r.unit) + '" placeholder="例）20\'GP"></label>' +
       '<button type="button" class="ei-rule-save" onclick="eiRuleSaveDefaults()">保存</button></div>' +
@@ -1275,6 +1511,7 @@
     tr.querySelectorAll('.ei-rate-btn').forEach(b => b.classList.toggle('on', b.dataset.k === next));
     const chk = tr.querySelector('.ei-chk');
     if (chk) { if (next === 'ng') chk.checked = false; else if (cur === 'ng') chk.checked = true; }
+    _refreshCounts();
   }
   // 「読み取れなかった行」を、今後は無視する形として覚える（その場で保存）
   async function eiIgnoreUnread(i, btn) {
@@ -1779,7 +2016,10 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     const bad = _blankCcyRows();
     if (!bad.length) return false;
     bad.forEach(tr => tr.querySelector('.ei-ccy')?.classList.add('ei-need'));
-    bad[0].querySelector('.ei-ccy')?.focus();
+    eiFilter('all');
+    bad[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    bad[0].classList.remove('ei-flash'); void bad[0].offsetWidth; bad[0].classList.add('ei-flash');
+    bad[0].querySelector('.ei-ccy')?.focus({ preventScroll: true });
     if (window.quoteShowToast) quoteShowToast('⚠️ 通貨が空の行が ' + bad.length + ' 行あります。通貨（JPY・USD など）を入れるか、チェックを外してください', 'warn', 7000);
     return true;
   }
@@ -1849,11 +2089,35 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (window.quoteShowToast) quoteShowToast('📩 取込内容を新規案件として展開しました。内容を確認して保存してください', 'success', 4000);
   }
 
+  // Esc：開いている小さなメニュー・引き出しから順に閉じ、最後に画面を閉じる（上に確認の窓があるときは譲る）
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.__eiHandled) return;
+    const m = document.getElementById('emailImportModal'); if (!m || !m.classList.contains('open')) return;
+    if (document.querySelector('.confirm-overlay') || document.querySelector('#rowPatternModal.open')) return;
+    const box = document.getElementById('emailImportBox');
+    const close = (sel, fn) => { const el = document.querySelector(sel); if (el && !el.hidden) { fn(); return true; } return false; };
+    e.__eiHandled = true;
+    if (close('#eiMoreMenu', () => eiToggleMore(false)) || close('#eiBulkPop', () => eiToggleBulk(false)) || close('#eiHelpPop', () => eiToggleHelp(false))) return;
+    if (box && box.classList.contains('ei-rules-open')) { eiToggleRules(false); return; }
+    if (box && box.classList.contains('ei-src-open')) { eiToggleSrc(false); return; }
+    const det = document.querySelector('#eiReviewWrap .ei-rate-guide[open]'); if (det) { det.open = false; return; }
+    closeEmailImport();
+  });
+  // ⋯・一括設定・? は外側を押すと閉じる
+  document.addEventListener('click', e => {
+    const m = document.getElementById('emailImportModal'); if (!m || !m.classList.contains('open')) return;
+    const t = e.target;
+    if (!t.closest('.ei-more-wrap')) eiToggleMore(false);
+    if (!t.closest('#eiBulkPop, .ei-bulk-btn')) eiToggleBulk(false);
+    if (!t.closest('#eiHelpPop, .ei-help-btn')) eiToggleHelp(false);
+  }, true);
+
   Object.assign(window, {
     eiPendingOf, eiFreeEntriesOf, eiMakeEntry, eiRefreshPendingBanner, eiOpenStoreFromDashboard, eiOpenStoreForCard, eiOpenStoreForCurrent,
     eiOpenStored, eiStoreRaw, eiFeImport, eiFeView, eiFeToggle, eiFeDelete,
     openImportChooser, closeImportChooser, icChoose, icPdfSelected, openEmailImport, closeEmailImport, eiParse, eiToggleAll, eiToggleAllTax, eiInsertRows, eiApplyAsNew,
     eiSaveGroupAsPattern, eiApplyBulkSv, eiCopyAiPrompt,
+    eiGoStep, eiToggleRow, eiFilter, eiToggleBulk, eiToggleMore, eiToggleHelp, eiToggleRules, eiToggleSrc, eiSetMode,
     eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
     eiApplyRules: _applyRules,   // テスト用
     parseQuoteEmail,   // テスト・将来の AI パーサー差し替え用に公開
