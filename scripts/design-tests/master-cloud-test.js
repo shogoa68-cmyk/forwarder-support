@@ -13,7 +13,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     fs.createReadStream(f).pipe(r);
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
-  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html`;
+  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html?editor=v1`;  // 旧画面前提の試験（自動テストの既定が新画面になったため）
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
   const out = [];
   const ok = (n, c, d) => out.push((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' → ' + JSON.stringify(d)));
@@ -76,6 +76,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
           delete() { st.op = 'delete'; return api; },
           single() { st.one = true; return api; }, maybeSingle() { st.one = true; return api; },
           then(res, rej) {
+            if (st.op === 'select') { window.__sel = window.__sel || {}; window.__sel[t] = (window.__sel[t] || 0) + 1; }
             // 申請テーブルは承認制の試験のときだけ存在する（無いときは未作成のエラー＝従来の動き）
             if ((t === 'master_requests' || t === 'stats_exclusions') && !db[t]) return Promise.resolve({ data: null, error: { message: 'relation "' + t + '" does not exist' } }).then(res, rej);
             const rows = (db[t] = db[t] || []);
@@ -121,6 +122,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => { const t = document.querySelector('[onclick*="quote-make"]'); t && t.click(); }); await p.waitForTimeout(1000);
     await p.evaluate(() => window.qpShowEditor && window.qpShowEditor()); await p.waitForTimeout(1200);
     await p.evaluate(async () => { if (window.statsLoadMasterCache) await window.statsLoadMasterCache(); if (window.arRefreshDatalist) window.arRefreshDatalist(); });
+    // 詳細ポップアップはタブ形式：隠れているタブの中の入力欄を操作するときは、先にそのタブを開く
+    for (const m of ['fill', 'click', 'selectOption']) {
+      const orig = p[m].bind(p);
+      p[m] = async (sel, ...r) => {
+        if (typeof sel === 'string' && sel.includes('#md')) {
+          await p.evaluate(s => { const e = document.querySelector(s); const pn = e && e.closest('.mt-panel'); if (pn && pn.hidden) { const t = document.querySelector('#mdDetailModal .mt-tab[data-mt="' + pn.dataset.mt + '"]'); t && t.click(); } }, sel).catch(() => {});
+        }
+        return orig(sel, ...r);
+      };
+    }
     return { ctx, p, errs, dlg };
   }
   // 取り消しにくい操作の確認画面（uiConfirm）：開くのを待ち、本文を返して、指定のボタンを押す（which：'ok'＝実行／'cancel'＝やめる）
@@ -241,7 +252,42 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const html = await p.evaluate(() => document.getElementById('statsPane-master')?.innerHTML || '');
     ok(L + '承認待ちの一覧（承認・却下）', html.includes('承認待ち 1 件') && html.includes('承認待ち費用') && html.includes('statsApproveRequest'), html.slice(0, 300));
     if (process.env.OUT) { await p.evaluate(() => window.scrollTo(0, 0)); await p.screenshot({ path: path.join(process.env.OUT, 'master-approval.png') }); }
+    // 📋 今日やること（Design 29 ②）：お知らせを 1 枚に・承認待ちがあれば開いて始まる・畳める
+    const td = await p.evaluate(() => { const t = document.getElementById('mhTodo'); const b = t && t.querySelector('.mh-todo-b'); return { has: !!t, open: !!t && !t.classList.contains('is-closed'), inside: !!b && !!b.querySelector('#driftCard') && !!b.querySelector('.stats-req-section'), n: t && t.querySelector('.mh-todo-n') && t.querySelector('.mh-todo-n').textContent }; });
+    ok(L + '[今日やること] 申請・表記ゆれチェックが 1 枚の中に入り、承認待ちがあるので開いている', td.has && td.open && td.inside && /承認待ち 1/.test(td.n || ''), td);
+    await p.evaluate(() => statsMhTodoToggle()); await p.waitForTimeout(100);
+    ok(L + '[今日やること] 押すと畳まれ、本文が隠れる', await p.evaluate(() => { const t = document.getElementById('mhTodo'); return t.classList.contains('is-closed') && getComputedStyle(t.querySelector('.mh-todo-b')).display === 'none'; }));
+    await p.evaluate(() => statsMhTodoToggle()); await p.waitForTimeout(100);
+    // ③ いまの条件のチップ行（Design 29）
+    ok(L + '[条件チップ] 条件がないときは出ない', await p.evaluate(() => { statsMasterClearCond(); return !document.getElementById('mhCond'); }));
+    await p.evaluate(() => { statsMasterSetFilter('port'); }); await p.waitForTimeout(200);
+    await p.evaluate(() => { statsMasterSetQuery('a'); }); await p.waitForTimeout(400);
+    ok(L + '[条件チップ] 種別・検索がチップで出る', await p.evaluate(() => { const c = document.getElementById('mhCond'); return !!c && c.querySelectorAll('.mc-chip').length === 2 && /港/.test(c.textContent) && !!c.querySelector('.mc-clear'); }));
+    await p.evaluate(() => document.querySelector('#mhCond .mc-chip[data-k="q"] .mc-x').click()); await p.waitForTimeout(300);
+    ok(L + '[条件チップ] ✕で検索だけ外れる', await p.evaluate(() => { const c = document.getElementById('mhCond'); return !!c && c.querySelectorAll('.mc-chip').length === 1; }));
+    await p.evaluate(() => document.querySelector('#mhCond .mc-clear').click()); await p.waitForTimeout(300);
+    ok(L + '[条件チップ] 条件をクリアで全部外れる', await p.evaluate(() => !document.getElementById('mhCond')));
+    await p.evaluate(() => statsMasterSetFilter('all')); await p.waitForTimeout(200);
+    ok(L + '[印] 3 つ以上の印は上位 2 つ＋「他 N」', await p.evaluate(() => {
+      const td = document.createElement('td'); td.className = 'stats-val'; td.innerHTML = '<span class="cr-chip">a</span><span class="mn-chip">b</span><span class="cc-chip">c</span><span class="stats-md-via">d</span>';
+      const t = document.createElement('table'); t.className = 'master-grid'; const tr = document.createElement('tr'); tr.appendChild(td); t.appendChild(tr);
+      document.getElementById('statsPane-master').appendChild(t); mmMarksEnhance();
+      const hidden = td.querySelectorAll('.mm-hide').length, btn = td.querySelector('.mm-more'); const ok1 = hidden === 2 && btn && btn.textContent === '他2' && getComputedStyle(td.querySelector('.mn-chip')).display === 'none';
+      btn.click(); const ok2 = td.classList.contains('mm-open') && btn.textContent === '閉じる'; t.remove(); return ok1 && ok2; }));
+    ok(L + '[表記ゆれ ▸ 直す] 表記ゆれのあるカードにだけ出て、押すと「名前の整理」へ', await p.evaluate(() => {
+      const f0 = window.statsMasterFieldFilter, h0 = window.statsMasterHasDrift, m0 = window.masterSetPane, k0 = window.fixSetKind; let got = [];
+      window.statsMasterFieldFilter = () => 'customer'; window.statsMasterHasDrift = (f, n) => n === '乱れ商事'; window.masterSetPane = x => got.push('m:' + x); window.fixSetKind = x => got.push('k:' + x);
+      const mk = nm => { const td = document.createElement('td'); td.className = 'stats-val'; td.innerHTML = '<span class="master-name-toggle">' + nm + '</span>'; const t = document.createElement('table'); t.className = 'master-grid'; const tr = document.createElement('tr'); tr.appendChild(td); t.appendChild(tr); document.getElementById('statsPane-master').appendChild(t); return [t, td]; };
+      const [t1, a] = mk('乱れ商事'), [t2, b] = mk('正常商事'); mmMarksEnhance();
+      const r = !!a.querySelector('.mm-fix') && !b.querySelector('.mm-fix'); a.querySelector('.mm-fix').click();
+      t1.remove(); t2.remove(); window.statsMasterFieldFilter = f0; window.statsMasterHasDrift = h0; window.masterSetPane = m0; window.fixSetKind = k0;
+      return r && got.join() === 'm:fix,k:customer'; }));
     await p.evaluate(() => statsApproveRequest('q1')); await p.waitForTimeout(500);
+    await p.evaluate(() => { window.__db.master_requests.push({ id: 'qd1', field: 'customer', value: '詳細つき申請社', requested_by: 'm@example.com', status: 'pending', details: { location: '福岡市博多区', mainGoods: '雑貨' }, note: '急ぎです', created_at: new Date().toISOString() }); });
+    await p.evaluate(async () => { await statsLoadMasterCache(); statsRerenderActive(); }); await p.waitForTimeout(400);
+    ok(L + '管理者の申請一覧に詳細・申請メモが出る', await p.evaluate(() => { const t = (document.querySelector('#statsPane-master .stats-req-section') || { textContent: '' }).textContent; return t.includes('詳細つき申請社') && t.includes('福岡市博多区') && t.includes('急ぎです'); }));
+    await p.evaluate(() => statsApproveRequest('qd1')); await p.waitForTimeout(700);
+    ok(L + '詳細つきの申請を承認すると、マスターと詳細が一緒に登録される', await p.evaluate(() => window.__db.master_votes.some(v => v.value === '詳細つき申請社') && ((window.__db.master_details.find(m => m.value === '詳細つき申請社') || { details: {} }).details.location === '福岡市博多区')));
     const r = await p.evaluate(() => ({
       req: window.__db.master_requests.find(x => x.id === 'q1'),
       vote: window.__db.master_votes.some(m => m.value === '承認待ち費用'),
@@ -313,8 +359,25 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const gr = await confirmDlg(p, 'ok'); await p.waitForTimeout(500);
     ok(L + 'グループの解除も確認つき', gr.text.includes('別名をすべて外しますか') && await p.evaluate(() => !window.__db.synonym_groups.some(g => g.canonical === 'Yokohama')), gr);
     // 代表を新規登録の開閉
-    await p.evaluate(() => statsMasterToggleRegister());
-    ok(L + '「マスターを新規登録」が開く', await p.evaluate(() => document.querySelector('#statsPane-master .master-register').classList.contains('is-open')));
+    ok(L + '「＋ マスターを新規登録」のボタンが画面に出ている（インラインの入力帯は無い）', await p.evaluate(() => { const b = document.querySelector('#statsPane-master .master-register-toggle'); return !!b && getComputedStyle(b).display !== 'none' && !document.querySelector('#statsPane-master .master-register'); }));
+    await p.evaluate(() => { statsMasterSetFilter('port'); }); await p.waitForTimeout(250);
+    await p.click('#statsPane-master .master-register-toggle'); await p.waitForTimeout(250);
+    ok(L + '押すとモーダル（詳細ポップアップと同じ見た目）が開き、いまの種別が選ばれる', await p.evaluate(() => { const m = document.getElementById('masterNewModal'); return !!m && m.classList.contains('md-modal-overlay') && !!m.querySelector('.md-modal-head') && document.getElementById('masterNewField').value === 'port' && document.activeElement.id === 'masterNewValue'; }));
+    ok(L + '種別を変えると入力例が変わる', await p.evaluate(() => { const s = document.getElementById('masterNewField'); s.value = 'nm'; s.dispatchEvent(new Event('change')); const r = document.getElementById('masterNewValue').placeholder.includes('海上運賃'); s.value = 'port'; s.dispatchEvent(new Event('change')); return r; }));
+    ok(L + '種別ごとの詳細フォームが同じモーダルに出る（港＝国など）／名前欄が縦に伸びない', await p.evaluate(() => { const f = document.getElementById('masterNewFields'); const i = document.getElementById('masterNewValue'); return !!f && !f.hidden && !!f.querySelector('#md_country') && i.getBoundingClientRect().height < 60; }));
+    ok(L + '種別を変えると詳細フォームが入れ替わる（サブコン＝担当者）', await p.evaluate(() => { const s = document.getElementById('masterNewField'); s.value = 'sv'; s.dispatchEvent(new Event('change')); const r = !!document.getElementById('md_contacts') && !document.getElementById('md_country'); s.value = 'port'; s.dispatchEvent(new Event('change')); return r; }));
+    await p.evaluate(() => { document.getElementById('md_country').value = 'ベトナム'; });
+    await p.fill('#masterNewValue', 'モーダル登録港'); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
+    ok(L + 'Enter で登録され、モーダルが閉じる', await p.evaluate(() => !document.getElementById('masterNewModal') && window.__db.master_votes.concat(window.__db.synonym_groups).some(r => r.value === 'モーダル登録港' || r.canonical === 'モーダル登録港')));
+    ok(L + '登録と同時に入力した詳細（国）も保存される', await p.evaluate(() => { const d = window.mdGet('port', 'モーダル登録港'); return !!d && d.details && d.details.country === 'VN'; }));
+    await p.click('#statsPane-master .master-register-toggle'); await p.waitForTimeout(200);
+    await p.evaluate(() => { document.getElementById('masterNewMore').checked = true; });
+    await p.fill('#masterNewValue', '連続登録A'); await p.click('#masterNewModal .master-new-btn'); await p.waitForTimeout(500);
+    ok(L + '「続けて登録」なら閉じず、入力欄が空になる', await p.evaluate(() => !!document.getElementById('masterNewModal') && document.getElementById('masterNewValue').value === ''));
+    await p.click('#masterNewModal .master-new-btn'); await p.waitForTimeout(200);
+    ok(L + '名前が空のままでは登録しない', await p.evaluate(() => !!document.getElementById('masterNewModal')));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    ok(L + 'Esc で閉じる', await p.evaluate(() => !document.getElementById('masterNewModal')));
     // 表の列：個別マスターと同義グループは 1 つの表（同じ列）
     const cols = await p.evaluate(() => [...document.querySelectorAll('#statsPane-master table.master-table')].map(t => [...t.querySelectorAll('thead th')].map(h => h.textContent.trim()).join('|')));
     ok(L + '表は 1 つで、列は 種別｜マスター名｜別名・略称｜操作', cols.length === 1 && cols[0] === '種別|マスター名|別名・略称（英語表記・省略形）|操作', cols);
@@ -341,6 +404,15 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok(L + '役割バッジ（メンバー）・件数（承認待ち／承認済み／却下）', r.badge === 'メンバー' && !r.admin && r.kpis.join() === '1承認待ち,1承認済み,1却下', r);
     ok(L + '申請の状態を記号用の class つきで表示', r.states.length === 3 && r.states.some(x => x.includes('is-wait')) && r.states.some(x => x.includes('is-ok')) && r.states.some(x => x.includes('is-no')), r.states);
     ok(L + 'メンバーには個別マスターの解除（「⋯」）を出さない', r.ops === 0, r);
+    ok(L + 'メンバーの新規登録ボタンは「マスターを申請」', await p.evaluate(() => { const b = document.querySelector('#statsPane-master .master-register-toggle'); return !!b && b.textContent.includes('申請'); }));
+    await p.evaluate(() => statsMasterSetFilter('customer')); await p.waitForTimeout(300);
+    await p.click('#statsPane-master .master-register-toggle'); await p.waitForTimeout(250);
+    ok(L + '申請のモーダル（申請メモ欄・「📨 申請する」・詳細の入力欄）', await p.evaluate(() => { const m = document.getElementById('masterNewModal'); return !!m && !!m.querySelector('#masterNewNote') && m.querySelector('.master-new-btn').textContent.includes('申請する') && !!m.querySelector('#md_location'); }));
+    await p.selectOption('#masterNewField', 'customer'); await p.waitForTimeout(150);
+    await p.fill('#masterNewValue', 'メンバー申請商事'); await p.fill('#md_location', '大阪市北区'); await p.fill('#md_referrer', '紹介元商事'); await p.fill('#masterNewNote', '展示会で名刺交換しました');
+    await p.click('#masterNewModal .master-new-btn'); await p.waitForTimeout(700);
+    ok(L + '申請が詳細・メモつきで出る（マスターには直接ならない）', await p.evaluate(() => { const q = window.__db.master_requests.find(x => x.value === 'メンバー申請商事'); return !!q && q.status === 'pending' && q.field === 'customer' && q.details && q.details.location === '大阪市北区' && q.details.referrer === '紹介元商事' && q.note === '展示会で名刺交換しました' && !window.__db.master_votes.some(v => v.value === 'メンバー申請商事'); }));
+    ok(L + '申請後にモーダルが閉じ、「あなたの申請」に出る', await p.evaluate(() => !document.getElementById('masterNewModal') && document.querySelector('#statsPane-master .stats-req-section').textContent.includes('メンバー申請商事') && document.querySelector('#statsPane-master .req-details').textContent.includes('大阪市北区')));
     ok(L + 'JS エラーなし', errs.length === 0, errs);
     await ctx.close();
   }
@@ -569,14 +641,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1200);
     await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="テスト運送"] .stats-master-detail-btn').click());
     await p.waitForTimeout(300);
+    await p.evaluate(() => { const t = document.querySelector('#mdDetailModal .mt-tab[data-mt="company"]'); t && t.click(); });
     const presets = await p.evaluate(() => [...document.querySelectorAll('.master-type-preset')].map(b => b.textContent));
     ok(L + 'ひな形 9 種が並ぶ', ['通関業者', '倉庫業者', '運送業者', 'FCL CARRIER', 'LCL CARRIER', 'AIR CARRIER', '海外代理店', '保険会社', 'サーベイヤー'].every(t => presets.includes(t)), presets);
     ok(L + 'ほかの人が追加した種別も候補に出る', presets.includes('保税蔵置場'), presets);
     await p.click('.master-type-preset:text("通関業者")'); await p.click('.master-type-preset:text("倉庫業者")');
     await p.fill('#md_svTypes_input', 'トラック手配'); await p.keyboard.press('Enter');
+    await p.fill('#md_location', '東京都港区海岸1-2-3'); 
     await p.click('.master-detail-save'); await p.waitForTimeout(800);
     const d = await p.evaluate(() => (window.__db.master_details.find(m => m.value === 'テスト運送') || {}).details);
     ok(L + '複数の種別（ひな形＋自由入力）が保存される', d && JSON.stringify(d.svTypes) === JSON.stringify(['通関業者', '倉庫業者', 'トラック手配']), d);
+    ok(L + 'サブコンにも住所（所在地）が保存され、一覧のチップに出る', d && d.location === '東京都港区海岸1-2-3' && await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="テスト運送"]').textContent.includes('東京都港区海岸1-2-3')), d);
     ok(L + '一覧の名称欄にも種別が出る', await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="テスト運送"]').textContent.includes('通関業者')));
     ok(L + 'JS エラーなし', errs.length === 0, errs);
     await ctx.close();
@@ -684,6 +759,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // サブコン：詳細に「ニュース」欄
     await p.evaluate(() => statsMasterSetFilter('sv')); await p.waitForTimeout(300);
     await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="ニュース運輸"] .stats-master-detail-btn').click()); await p.waitForTimeout(600);
+    await p.evaluate(() => { const t = document.querySelector('#mdDetailModal .mt-tab[data-mt="news"]'); t && t.click(); });
     ok(L + 'サブコンの詳細にニュース欄と追加フォームが出る', await p.evaluate(() => !!document.querySelector('#mnPanel .mn-form')));
     const add = async (d, k, t, b, u) => { await p.fill('#mnPanel .mn-f-date', d); await p.selectOption('#mnPanel .mn-f-kind', k); await p.fill('#mnPanel .mn-f-title', t); await p.fill('#mnPanel .mn-f-body', b || ''); await p.fill('#mnPanel .mn-f-url', u || ''); await p.click('#mnPanel [data-mn="save"]'); await p.waitForTimeout(500); };
     await add('2026-01-10', 'contact', '営業担当が田中さんに変更', '前任は鈴木');
@@ -730,9 +806,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="カルテ商事"] .stats-master-detail-btn').click()); await p.waitForTimeout(600);
     ok(L + 'お客様の詳細にタブ「顧客カルテ」がある', await p.evaluate(() => !!document.querySelector('#mdDetailModal .mt-tab[data-mt="cases"]')));
     await p.evaluate(() => document.querySelector('#mdDetailModal .mt-tab[data-mt="cases"]').click());
-    ok(L + '追加フォームが出る', await p.evaluate(() => !!document.querySelector('#ccPanel .cc-form')));
+    ok(L + '0 件のときは点線の箱と［＋ 事例を記録］だけ（入力欄はいきなり出さない）', await p.evaluate(() => !!document.querySelector('#ccPanel .cc-empty-box [data-cc="new"]') && !document.querySelector('#ccPanel .cc-form')));
+    await p.evaluate(() => document.querySelector('#ccPanel [data-cc="new"]').click()); await p.waitForTimeout(200);
+    ok(L + '［＋ 事例を記録］で入力欄が出る（欄の上に見出し・分類はチップ）', await p.evaluate(() => !!document.querySelector('#ccPanel .cc-form') && document.querySelectorAll('#ccPanel .cc-kchip').length === 6 && /見出し/.test(document.querySelector('#ccPanel .cc-form').textContent)));
+    await p.evaluate(() => document.querySelector('#ccPanel [data-cc="save"]').click()); await p.waitForTimeout(200);
+    ok(L + '見出しが空のまま記録すると赤枠と案内（保存しない）', await p.evaluate(() => document.querySelector('#ccPanel .cc-f-title').classList.contains('is-err') && !document.querySelector('#ccPanel .cc-err').hidden && (window.__db.customer_cases || []).length === 0));
+    await p.evaluate(() => document.querySelector('#ccPanel .cc-kchip[data-k="cargo"]').click());
+    ok(L + '分類のチップは隠した select に値を入れる', await p.evaluate(() => document.querySelector('#ccPanel .cc-f-kind').value === 'cargo'));
+    await p.evaluate(() => document.querySelector('#ccPanel [data-cc="cancel"]').click()); await p.waitForTimeout(200);
     const add = async (d, k, ref, t, s1, a1, i1, resolved) => {
-      await p.fill('#ccPanel .cc-f-date', d); await p.selectOption('#ccPanel .cc-f-kind', k); await p.fill('#ccPanel .cc-f-ref', ref); await p.fill('#ccPanel .cc-f-title', t);
+      if (!(await p.$('#ccPanel .cc-form'))) { await p.evaluate(() => document.querySelector('#ccPanel [data-cc="new"]').click()); await p.waitForTimeout(200); }
+      await p.fill('#ccPanel .cc-f-date', d); await p.click('#ccPanel .cc-kchip[data-k="' + k + '"]'); await p.fill('#ccPanel .cc-f-ref', ref); await p.fill('#ccPanel .cc-f-title', t);
       await p.fill('#ccPanel .cc-f-situation', s1); await p.fill('#ccPanel .cc-f-action', a1); await p.fill('#ccPanel .cc-f-improvement', i1);
       await p.evaluate(r => { document.querySelector('#ccPanel .cc-f-resolved').checked = r; }, !!resolved);
       await p.click('#ccPanel [data-cc="save"]'); await p.waitForTimeout(500);
@@ -740,12 +824,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await add('2026-02-01', 'doc', 'R-001', '原本が間に合わず1便遅れ', '原本の郵送が遅れた', '電子B/Lに切替', 'B/L原本は船積3営業日前までに依頼', true);
     await add('2026-03-10', 'cost', 'R-002', '請求書の宛先違い', '旧住所宛てに発行', '', '', false);
     ok(L + '2 件が保存される（お客様・案件・3 項目）', await p.evaluate(() => window.__db.customer_cases.length === 2 && window.__db.customer_cases.every(c => c.customer === 'カルテ商事' && c.ref && c.created_by) && window.__db.customer_cases.some(c => c.improvement && c.status === 'resolved')));
-    ok(L + '日付の新しい順・未解決が目立つ', await p.evaluate(() => [...document.querySelectorAll('#ccPanel .cc-item .cc-title')].map(e => e.textContent).join('|') === '請求書の宛先違い|原本が間に合わず1便遅れ' && !!document.querySelector('#ccPanel .cc-state.is-open') && /未解決 1件/.test(document.querySelector('#ccPanel .cc-summary').textContent)));
+    ok(L + '日付の新しい順・未解決が目立つ', await p.evaluate(() => [...document.querySelectorAll('#ccPanel .cc-item .cc-title')].map(e => e.textContent).join('|') === '請求書の宛先違い|原本が間に合わず1便遅れ' && !!document.querySelector('#ccPanel .cc-state.is-open') && /未解決\s*1/.test(document.querySelector('#ccPanel .cc-seg-b.is-on').textContent)));
+    ok(L + '未解決があるときは切り替えの既定が「未解決」（解決済みは隠れる）', await p.evaluate(() => document.querySelector('#ccPanel .cc-list').dataset.filter === 'open' && getComputedStyle(document.querySelector('#ccPanel .cc-grp-done')).display === 'none'));
     ok(L + '「次回どうすれば良いか」がある事例だけ「ルールにする」が出る', await p.evaluate(() => document.querySelectorAll('#ccPanel [data-cc="promote"]').length === 1));
     // 未解決 → 解決済み
     await p.evaluate(() => document.querySelector('#ccPanel .cc-st-open [data-cc="resolve"]').click()); await p.waitForTimeout(400);
     ok(L + '解決済みにできる', await p.evaluate(() => window.__db.customer_cases.every(c => c.status === 'resolved')));
     // ルール昇格
+    ok(L + '全部解決済みになると「すべて」・解決済みは「✓ 解決済み N 件」で畳まれる', await p.evaluate(() => document.querySelector('#ccPanel .cc-list').dataset.filter === 'all' && /解決済み 2 件/.test(document.querySelector('#ccPanel .cc-done-toggle').textContent)));
+    await p.evaluate(() => document.querySelector('#ccPanel [data-cc="donetoggle"]').click()); await p.waitForTimeout(150);
+    await p.evaluate(() => document.querySelector('#ccPanel .cc-item [data-cc="menu"]').click()); await p.waitForTimeout(150);
+    ok(L + '［⋯］で「取引ルールに登録」「削除…」が出る', await p.evaluate(() => { const m = document.querySelector('#ccPanel .cc-menu-open .cc-menu'); return !!m && getComputedStyle(m).display !== 'none' && /取引ルール/.test(m.textContent) && /削除/.test(m.textContent); }));
     await p.evaluate(() => document.querySelector('#ccPanel [data-cc="promote"]').click()); await p.waitForTimeout(700);
     ok(L + '取引ルール（要確認）に昇格し、ルール化済みの印が付く', await p.evaluate(() => (window.__db.customer_rules || []).some(r => r.customer === 'カルテ商事' && r.level === 'check' && r.body.includes('B/L原本') && r.reason.includes('R-001')) && window.__db.customer_cases.some(c => c.promoted_at) && !!document.querySelector('#ccPanel .cc-promoted') && document.querySelectorAll('#ccPanel [data-cc="promote"]').length === 0));
     await p.evaluate(() => statsCloseMasterDetail()); await p.waitForTimeout(300);
@@ -754,7 +843,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(async () => { document.getElementById('qf-ref').value = 'R-009'; document.getElementById('qf-customer').value = 'カルテ商事'; document.getElementById('qf-person').value = ''; await crRefreshBanner(); });
     ok(L + '見積タブの帯に「過去の事例（2件）」が並ぶ', await p.evaluate(() => { const c = document.querySelector('#crBanner .cc-chip'); return !!c && c.textContent.includes('2件'); }));
     await p.evaluate(() => document.querySelector('#crBanner .cc-chip').click()); await p.waitForTimeout(400);
-    ok(L + '押すと事例一覧のモーダルが開き、案件番号が初期値に入る', await p.evaluate(() => !!document.getElementById('ccModal') && document.querySelectorAll('#ccModalBody .cc-item').length === 2 && document.querySelector('#ccModalBody .cc-f-ref').value === 'R-009'));
+    ok(L + '押すと事例一覧のモーダルが開く（入力欄は出さない）', await p.evaluate(() => !!document.getElementById('ccModal') && document.querySelectorAll('#ccModalBody .cc-item').length === 2 && !document.querySelector('#ccModalBody .cc-form')));
+    await p.evaluate(() => document.querySelector('#ccModalBody [data-cc="new"]').click()); await p.waitForTimeout(200);
+    ok(L + '［＋ 事例を記録］で案件番号が初期値に入る', await p.evaluate(() => document.querySelector('#ccModalBody .cc-f-ref').value === 'R-009'));
+    await p.fill('#ccModalBody .cc-f-situation', '書きかけ'); await p.keyboard.press('Escape'); await p.waitForTimeout(250);
+    ok(L + '入力中に閉じようとすると「破棄しますか」を聞く', await p.evaluate(() => !!document.querySelector('.confirm-dialog') && !!document.getElementById('ccModal')));
+    await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-dialog button')].find(x => /キャンセル|やめる|戻る/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(250);
+    ok(L + '「やめる」で入力は残る', await p.evaluate(() => !!document.getElementById('ccModal') && document.querySelector('#ccModalBody .cc-f-situation').value === '書きかけ'));
     await p.fill('#ccModalBody .cc-f-title', 'この案件の新しい事例'); await p.click('#ccModalBody [data-cc="save"]'); await p.waitForTimeout(500);
     ok(L + '見積タブからも事例を追加でき、帯の件数が増える', await p.evaluate(() => window.__db.customer_cases.length === 3 && window.__db.customer_cases.some(c => c.ref === 'R-009') && document.querySelector('#crBanner .cc-chip').textContent.includes('3件')));
     await p.keyboard.press('Escape'); await p.waitForTimeout(200);
@@ -868,11 +963,39 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // タブ化（Design 回答 2026-11・案1）
     const vis2 = sel => p.evaluate(x => { const e = document.querySelector(x); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }, sel);
     ok(L + '[タブ] 上に基本情報（ふりがな・英語名称・取引形態）が常に見える', await vis2('#mdDetailModal #md_furigana') && await vis2('#mdDetailModal #md_enName') && await vis2('#mdDetailModal #md_dealType'));
-    ok(L + '[タブ] 6 つのタブ（担当者／会社の詳細・タグ／顧客カルテ／取引ルール／ニュース／メモ・添付）', (await p.$$eval('#mdDetailModal .mt-tab', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim().replace(/\s*\d.*$/, '')))).join('|').startsWith('担当者|会社の詳細・タグ|顧客カルテ|取引ルール|ニュース|メモ・添付'));
+    ok(L + '[タブ] 7 つのタブ（担当者／倉庫・配送先／会社の詳細・タグ／顧客カルテ／取引ルール／ニュース／メモ・添付）', (await p.$$eval('#mdDetailModal .mt-tab', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim().replace(/\s*\d.*$/, '')))).join('|').startsWith('担当者|倉庫・配送先|会社の詳細・タグ|顧客カルテ|取引ルール|ニュース|メモ・添付'));
     ok(L + '[タブ] 最初は担当者タブ（担当者の入力欄が見え、メモ欄は見えない）', await vis2('#mdDetailModal .md-contact-name') && !(await vis2('#mdDetailModal #md_memo')));
     ok(L + '[タブ] 担当者タブの要約に「1名」', (await p.textContent('#mdDetailModal .mt-tab[data-mt="people"] .mt-sum')).includes('1名'));
+
+    // サブコンの詳細もお客様と同じタブ形式
+    await p.evaluate(() => statsCloseMasterDetail && statsCloseMasterDetail()); await p.evaluate(() => statsMasterSetFilter('sv')); await p.waitForTimeout(300);
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="テスト運送"] .stats-master-detail-btn').click()); await p.waitForTimeout(600);
+    ok(L + '[サブコン詳細] お客様と同じタブ形式（担当者／会社の詳細・種別・エリア／メール取込ルール／ニュース／メモ・添付）', (await p.$$eval('#mdDetailModal .mt-tab', els => els.map(e => e.textContent.replace(/\s+/g, ' ').trim().replace(/\s*\d.*$/, '')))).join('|').startsWith('担当者|会社の詳細・種別・エリア|メール取込ルール|ニュース|メモ・添付'));
+    ok(L + '[サブコン詳細] 上にふりがな・英語名称、下に保存バー', await vis2('#mdDetailModal #md_furigana') && await vis2('#mdDetailModal #md_enName') && await p.evaluate(() => !!document.querySelector('#mdDetailModal .mt-foot .master-detail-save')));
+    await p.evaluate(() => document.querySelector('#mdDetailModal .mt-tab[data-mt="company"]').click());
+    ok(L + '[サブコン詳細] 会社タブに種別・得意エリア・所属グループがある', await vis2('#mdDetailModal .master-detail-areas') && await vis2('#mdDetailModal #md_group') && await vis2('#mdDetailModal .master-detail-tags'));
+    await p.evaluate(() => statsCloseMasterDetail && statsCloseMasterDetail()); await p.evaluate(() => statsMasterSetFilter('customer')); await p.waitForTimeout(300);
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="ポップ商事"] .stats-master-detail-btn').click()); await p.waitForTimeout(600);
     ok(L + '[タブ] 保存バーは本文のスクロールの外に常時表示', await p.evaluate(() => { const f = document.querySelector('#mdDetailModal .mt-foot'); const b = document.querySelector('#mdDetailModal .md-modal-body'); return !!f && !b.contains(f) && !!f.querySelector('.master-detail-save') && f.getBoundingClientRect().bottom <= innerHeight; }));
     await p.click('#mdDetailModal .mt-tab[data-mt="memo"]'); ok(L + '[タブ] メモ・添付タブ：メモ欄と添付が見える・担当者は隠れる', await vis2('#mdDetailModal #md_memo') && await vis2('#mdDetailModal .master-attach-box') && !(await vis2('#mdDetailModal .md-contact-name')));
+    { // 添付のドラッグ＆ドロップ
+      const dd = await p.evaluate(() => {
+        const box = document.querySelector('#mdDetailModal .master-attach-box'); const zone = box && box.querySelector('.master-attach-drop');
+        const orig = window.mdAttachUpload; let got = null; window.mdAttachUpload = (f, v, files) => { got = { f, v, n: files.length, name: files[0] && files[0].name }; };
+        const dt = new DataTransfer(); dt.items.add(new File(['abc'], 'test.pdf', { type: 'application/pdf' }));
+        const ov = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }); zone.dispatchEvent(ov);
+        const hl = box.classList.contains('is-drag');
+        const dr = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }); zone.dispatchEvent(dr);
+        // 箱の外（タブの見出し）へ落としても、ブラウザがファイルを開かない（止めるだけ・追加しない）
+        const got1 = got; got = null;
+        const out = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }); document.querySelector('#mdDetailModal .mt-tabs').dispatchEvent(out);
+        window.mdAttachUpload = orig;
+        return { zone: !!zone, hl, prevented: dr.defaultPrevented, got1, after: box.classList.contains('is-drag'), outPrevented: out.defaultPrevented, outGot: got };
+      });
+      ok(L + '[添付DD] 箱にドロップの案内がある・ドラッグ中は強調', dd.zone && dd.hl, dd);
+      ok(L + '[添付DD] ドロップでその会社に添付する（種別・名前・ファイル）', dd.prevented && dd.got1 && dd.got1.n === 1 && dd.got1.name === 'test.pdf' && !!dd.got1.f && !!dd.got1.v && !dd.after, dd);
+      ok(L + '[添付DD] 箱の外に落としても開かない・追加しない', dd.outPrevented && dd.outGot === null, dd);
+    }
     ok(L + '[タブ] どのタブでも保存ボタンが見える', await vis2('#mdDetailModal .mt-foot .master-detail-save'));
     await p.click('#mdDetailModal .mt-tab[data-mt="company"]'); ok(L + '[タブ] 会社の詳細・タグタブ：所在地・タグが見える', await vis2('#mdDetailModal #md_location') && await vis2('#mdDetailModal .master-detail-tags'));
     await p.click('#mdDetailModal .mt-tab[data-mt="rules"]'); ok(L + '[タブ] 取引ルールタブ：ルール欄が見える', await vis2('#mdDetailModal #crPanel'));
@@ -881,6 +1004,23 @@ const http = require('http'), fs = require('fs'), path = require('path');
     if (process.env.OUT) await p.screenshot({ path: require('path').join(process.env.OUT, 'master-detail-modal.png') });
     await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     ok(L + 'Esc で閉じる', await p.evaluate(() => !document.getElementById('mdDetailModal') && !document.body.classList.contains('md-modal-open')));
+    // 詳細は右からのドロワー（Design 29・④）：右寄せ・幅 560px 以下・高さいっぱい・「● 編集中（未保存）」・未保存で閉じる確認
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="ポップ商事"] .stats-master-detail-btn').click()); await p.waitForTimeout(500);
+    const dg = await p.evaluate(() => { const b = document.querySelector('#mdDetailModal .md-modal').getBoundingClientRect(); const d = document.querySelector('#mdDetailModal .mt-dirty'); return { right: Math.round(b.right), w: Math.round(b.width), h: Math.round(b.height), vw: innerWidth, vh: innerHeight, dirtyHidden: !!d && d.hidden }; });
+    ok(L + '[ドロワー] 右から出る（右寄せ・幅 560px 以下・高さいっぱい）', dg.right === dg.vw && dg.w <= 560 && dg.h === dg.vh, dg);
+    ok(L + '[ドロワー] 開いた直後は「編集中」の印が出ない', dg.dirtyHidden);
+    await p.fill('#md_furigana', 'ぽっぷ'); await p.waitForTimeout(100);
+    ok(L + '[ドロワー] 入力すると「● 編集中（未保存）」が出る', await p.evaluate(() => { const d = document.querySelector('#mdDetailModal .mt-dirty'); return !!d && !d.hidden && /編集中/.test(d.textContent); }));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    ok(L + '[ドロワー] 未保存で Esc → 確認が出て、閉じない', await p.evaluate(() => !!document.querySelector('.confirm-dialog') && !!document.getElementById('mdDetailModal')));
+    await p.evaluate(() => document.querySelector('.confirm-dialog .btn-cancel').click()); await p.waitForTimeout(200);
+    ok(L + '[ドロワー] 「やめる」でそのまま編集に戻る', await p.evaluate(() => !document.querySelector('.confirm-dialog') && !!document.getElementById('mdDetailModal')));
+    await p.evaluate(() => document.querySelector('#mdDetailModal .md-modal-close').click()); await p.waitForTimeout(300);
+    await p.evaluate(() => document.querySelector('.confirm-dialog .btn-danger').click()); await p.waitForTimeout(300);
+    ok(L + '[ドロワー] 「破棄して閉じる」で閉じる', await p.evaluate(() => !document.getElementById('mdDetailModal') && !document.querySelector('.confirm-dialog')));
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="ポップ商事"] .stats-master-detail-btn').click()); await p.waitForTimeout(400);
+    await p.evaluate(() => { const o = document.getElementById('mdDetailModal'); o.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); o.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); await p.waitForTimeout(200);
+    ok(L + '[ドロワー] 背景（暗い所）クリックで閉じる（未保存なし）', await p.evaluate(() => !document.getElementById('mdDetailModal')));
     await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="ポップ商事"] .stats-master-detail-btn').click()); await p.waitForTimeout(400);
     await p.fill('#md_furigana', 'ぽっぷしょうじ'); await p.click('.master-detail-save'); await p.waitForTimeout(800);
     ok(L + '保存すると保存されて閉じる', await p.evaluate(() => !document.getElementById('mdDetailModal') && window.__db.master_details.find(m => m.value === 'ポップ商事').details.furigana === 'ぽっぷしょうじ'));
@@ -918,6 +1058,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // 詳細の入力欄：グループ名の候補に、入力済みの名前が出る
     await p.evaluate(() => statsMasterSetFilter('sv')); await p.waitForTimeout(300);
     await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="単独社"] .stats-master-detail-btn').click()); await p.waitForTimeout(500);
+    await p.evaluate(() => { const t = document.querySelector('#mdDetailModal .mt-tab[data-mt="company"]'); t && t.click(); });
     const opts = await p.evaluate(() => [...document.querySelectorAll('#md_group_list option')].map(o => o.value));
     ok(L + '詳細の「所属グループ」欄に、入力済みのグループ名が候補で出る', opts.includes('CMA CGM グループ') && opts.includes('ONE グループ'), opts);
     await p.fill('#md_group', 'ONE グループ'); await p.click('.master-detail-save'); await p.waitForTimeout(700);
@@ -1140,6 +1281,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => statsMasterSetAreaKind('')); await p.waitForTimeout(200);
     // 入力：ボタンで地方・小地域を選び、国は候補から追加
     await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="エリア無し運送"] .stats-master-detail-btn').click()); await p.waitForTimeout(500);
+    await p.evaluate(() => { const t = document.querySelector('#mdDetailModal .mt-tab[data-mt="company"]'); t && t.click(); });
     ok(L + '詳細に「得意エリア」（国内の地方・海外の小地域のボタン）がある', await p.evaluate(() => !!document.querySelector('#md_areas') && document.querySelectorAll('.master-area-btn').length > 25));
     await p.evaluate(() => { [...document.querySelectorAll('.master-area-btn')].find(b => b.textContent === '関西' || b.textContent === '近畿').click(); [...document.querySelectorAll('.master-area-btn')].find(b => b.textContent === '東アジア').click(); });
     await p.fill('#md_areas_input', 'ベトナム'); await p.keyboard.press('Enter'); await p.waitForTimeout(200);
@@ -1242,7 +1384,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok(L + '旧キャリアのマスターの別名も、これまでどおり効く', await p.evaluate(() => nameCanon('carrier', 'Ocean Network Express') === 'ONE'));
     await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1000);
     ok(L + 'マスター管理に「キャリア」の絞り込み・行は出ない（旧データは残る）', await p.evaluate(() => !document.querySelector('.master-filter-chip[onclick*="\'carrier\'"]') && !document.querySelector('#statsPane-master tr[data-mfield="carrier"]') && window.__db.master_votes.some(v => v.field === 'carrier')));
-    ok(L + '新規登録の種別にキャリアは無い', await p.evaluate(() => ![...document.querySelectorAll('#masterNewField option')].some(o => o.value === 'carrier')));
+    await p.evaluate(() => statsMasterToggleRegister()); await p.waitForTimeout(150);
+    ok(L + '新規登録の種別にキャリアは無い', await p.evaluate(() => { const o = [...document.querySelectorAll('#masterNewField option')]; return o.length > 0 && !o.some(x => x.value === 'carrier'); })); await p.evaluate(() => statsMasterCloseRegister());
     ok(L + 'JS エラーなし', errs.length === 0, errs);
     await ctx.close();
   }
@@ -1279,6 +1422,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok(L + '取引形態に「海外代理店」がある', await p.evaluate(() => { statsToggleMasterDetail('customer', 'ABC Agency'); return [...document.querySelectorAll('#md_dealType option')].some(o => o.value === '海外代理店'); }));
     await p.evaluate(() => statsCloseMasterDetail());
     ok(L + '海外代理店は専用の色（agent）になる', await p.evaluate(() => (document.querySelector('#statsPane-master tr[data-mvalue="ABC Agency"]') || { dataset: {} }).dataset.deal === 'agent'));
+    await p.evaluate(() => statsMasterSetDeal('agent')); await p.waitForTimeout(250);
+    ok(L + '取引形態のチップで絞り込める（海外代理店だけ・条件チップに出る）', await p.evaluate(() => !!document.querySelector('#statsPane-master tr[data-mvalue="ABC Agency"]') && !document.querySelector('#statsPane-master tr[data-mvalue="お客様だけ社"]') && !!document.querySelector('#mhCond .mc-chip[data-k="deal"]') && document.querySelectorAll('.master-deal-chip').length >= 2));
+    await p.evaluate(() => document.querySelector('#mhCond .mc-chip[data-k="deal"] .mc-x').click()); await p.waitForTimeout(250);
+    ok(L + '✕で取引形態の絞り込みが外れる', await p.evaluate(() => !!document.querySelector('#statsPane-master tr[data-mvalue="お客様だけ社"]')));
     await p.evaluate(() => statsMasterSetSort('deal')); await p.waitForTimeout(250);
     ok(L + '「取引形態ごとにまとめる」に海外代理店の見出しが出る', await p.evaluate(() => !!document.querySelector('#statsPane-master tr.mtg-deal[data-deal="agent"]')));
     await p.evaluate(() => statsMasterSetSort('name')); await p.waitForTimeout(250);
@@ -1299,17 +1446,183 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await ctx.close();
   }
 
-  // ===== マスター管理の種別チップの並び：すべて｜サブコン｜お客様｜港｜品名｜単位 =====
+  // ===== インデックスバー（頭文字で探す） =====
+  {
+    const { ctx, p, errs } = await open(true, { legacy: {}, noLegacy: true, role: 'admin' });
+    const L = '[インデックスバー] ';
+    await p.evaluate(async () => {
+      const V = (f, v) => window.__db.master_votes.push({ field: f, value: v, voter_email: 's@example.com' });
+      ['ABC Logistics', 'Zeta Trading', 'Beta Corp', '株式会社あおぞら運輸', '田中運輸', 'カワサキ通運', '123商事', 'さくら物産', 'Maersk Line', 'ヤマト運輸'].forEach(n => V('customer', n));
+      window.__db.master_details.push({ field: 'customer', value: '田中運輸', details: { furigana: 'たなかうんゆ' } });
+      await statsLoadMasterCache(); await mdLoadCloud();
+    });
+    await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1000);
+    await p.evaluate(() => statsMasterSetFilter('customer')); await p.waitForTimeout(400);
+    ok(L + '頭文字の判定（かな・カタカナ→ひらがな・株式会社を飛ばす・英字・数字・ふりがな）', await p.evaluate(() => { const k = (n) => statsMasterIndexKey('customer', n); return ['株式会社あおぞら運輸', 'カワサキ通運', '田中運輸', 'ABC Logistics', '123商事', 'ヤマト運輸', '無読み漢字'].map(k).join(''); }) === 'あかたA0-9や他', await p.evaluate(() => ['株式会社あおぞら運輸', 'カワサキ通運', '田中運輸', 'ABC Logistics', '123商事', 'ヤマト運輸', '無読み漢字'].map(n => statsMasterIndexKey('customer', n)).join(',')));
+    ok(L + '頭文字の判定：(株)・㈱で始まる名前／アクセント付き英字／濁音・半角カナ', await p.evaluate(() => ['(株)ほげ', '㈱ほげ', '（株）ABC', 'Éclair', 'ｶﾞｲｱ', 'ヴィクトリア'].map(n => statsMasterIndexKey('customer', n)).join('')) === 'ははAEか' + 'あ');
+    ok(L + 'インデックスバーが出る（かな 10 行は常に・英字はある分だけ・ない行は薄い）', await p.evaluate(() => { const b = document.getElementById('masterIndexBar'); if (!b) return false; const ks = [...b.querySelectorAll('.mib-k')].map(x => x.dataset.k); const off = [...b.querySelectorAll('.mib-k.is-off')].map(x => x.dataset.k); return ['あ', 'か', 'さ', 'た', 'な', 'は', 'ま', 'や', 'ら', 'わ'].every(k => ks.includes(k)) && ks.includes('A') && ks.includes('Z') && !ks.includes('Q') && off.includes('は') && !off.includes('あ'); }));
+    ok(L + '名前順は頭文字の順（かな→英字→数字）で並ぶ', await p.evaluate(() => { const o = [...document.querySelectorAll('#statsPane-master table.master-table > tbody > tr[data-mvalue]')].map(r => r.dataset.idx); const iA = o.indexOf('A'), iあ = o.indexOf('あ'), i0 = o.indexOf('0-9'); return iあ < iA && iA < i0 && o.indexOf('Z') > o.indexOf('B'); }));
+    await p.evaluate(() => window.scrollTo(0, 0));
+    if (process.env.OUT) await p.screenshot({ path: require('path').join(process.env.OUT, 'master-index.png') });
+    await p.click('#masterIndexBar .mib-k[data-k="Z"]'); await p.waitForTimeout(900);
+    ok(L + '押すとその頭文字の最初のカードへ移動する', await p.evaluate(() => { const r = document.querySelector('#statsPane-master tr[data-idx="Z"]').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }));
+    ok(L + '薄い行（該当なし）は押しても何も起きない', await p.evaluate(() => { const y = window.scrollY; document.querySelector('#masterIndexBar .mib-k[data-k="は"]').click(); return Math.abs(window.scrollY - y) < 2; }));
+    await p.evaluate(() => statsMasterSetSort('tag')); await p.waitForTimeout(300);
+    ok(L + 'グループごとのまとめ表示では出さない', await p.evaluate(() => !document.getElementById('masterIndexBar')));
+    await p.evaluate(() => statsMasterSetSort('name')); await p.waitForTimeout(300);
+    ok(L + '名前順に戻すと出る', await p.evaluate(() => !!document.getElementById('masterIndexBar')));
+    ok(L + 'JS エラーなし', errs.length === 0, errs);
+    await ctx.close();
+  }
+
+  // ===== 取引形態「乙仲」・契約形態（業務委託） =====
+  {
+    const { ctx, p, errs } = await open(true, { legacy: {}, noLegacy: true });
+    const L = '[乙仲・契約形態] ';
+    await p.evaluate(async () => {
+      const V = (f, v) => window.__db.master_votes.push({ field: f, value: v, voter_email: 's@example.com' });
+      V('customer', '乙仲A社'); V('customer', '同業C社');
+      await statsLoadMasterCache(); await mdLoadCloud();
+    });
+    await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1000);
+    await p.evaluate(() => statsMasterSetFilter('customer')); await p.waitForTimeout(300);
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="乙仲A社"] .stats-master-detail-btn').click()); await p.waitForTimeout(400);
+    ok(L + '取引形態に「乙仲」がある', await p.evaluate(() => [...document.querySelectorAll('#md_dealType option')].some(o => o.value === '乙仲')));
+    ok(L + '契約形態の選択肢（未設定／通常取引／業務委託契約）がある', await p.evaluate(() => { const o = [...document.querySelectorAll('#md_contractType option')].map(x => x.value); return o.join() === ',通常取引,業務委託'; }));
+    await p.selectOption('#md_dealType', '乙仲'); await p.click('.master-detail-save'); await p.waitForTimeout(800);
+    ok(L + '乙仲は専用の色（otsu）になる', await p.evaluate(() => (document.querySelector('#statsPane-master tr[data-mvalue="乙仲A社"]') || { dataset: {} }).dataset.deal === 'otsu'));
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="同業C社"] .stats-master-detail-btn').click()); await p.waitForTimeout(400);
+    await p.selectOption('#md_dealType', '同業者（フォワーダー・代理店）'); await p.selectOption('#md_contractType', '業務委託'); await p.click('.master-detail-save'); await p.waitForTimeout(800);
+    ok(L + '契約形態が保存される', await p.evaluate(() => (window.__db.master_details.find(m => m.value === '同業C社') || { details: {} }).details.contractType === '業務委託'));
+    ok(L + '一覧に「契約形態 業務委託契約」の印が常に出る（折りたたみに入らない）', await p.evaluate(() => { const c = document.querySelector('#statsPane-master tr[data-mvalue="同業C社"] .stats-md-contract'); return !!c && c.textContent.includes('契約形態') && !c.classList.contains('md-fold-chip'); }));
+    await p.evaluate(() => statsMasterSetSort('deal')); await p.waitForTimeout(250);
+    ok(L + '「取引形態ごとにまとめる」に乙仲の見出しが出る', await p.evaluate(() => !!document.querySelector('#statsPane-master tr.mtg-deal[data-deal="otsu"]')));
+    ok(L + 'JS エラーなし', errs.length === 0, errs);
+    await ctx.close();
+  }
+
+  // ===== 紹介元（誰かから紹介されたお客様） =====
+  {
+    const { ctx, p, errs } = await open(true, { legacy: {}, noLegacy: true });
+    const L = '[紹介元] ';
+    await p.evaluate(async () => {
+      const V = (f, v) => window.__db.master_votes.push({ field: f, value: v, voter_email: 's@example.com' });
+      V('customer', '紹介元商事'); V('customer', '新規のお客様'); V('customer', '別のお客様'); V('sv', '紹介元サブコン');
+      await statsLoadMasterCache(); await mdLoadCloud();
+    });
+    await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1000);
+    await p.evaluate(() => statsMasterSetFilter('customer')); await p.waitForTimeout(300);
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="新規のお客様"] .stats-master-detail-btn').click()); await p.waitForTimeout(400);
+    ok(L + 'お客様の詳細に「紹介元」「紹介の経緯・時期」の欄がある', await p.evaluate(() => !!document.querySelector('#md_referrer') && !!document.querySelector('#md_referralNote')));
+    ok(L + '紹介元の候補にお客様・サブコンのマスター名が出る（自分自身は出ない）', await p.evaluate(() => { const o = [...document.querySelectorAll('#md_referrer_list option')].map(x => x.value); return o.includes('紹介元商事') && o.includes('紹介元サブコン') && !o.includes('新規のお客様'); }));
+    await p.fill('#md_referrer', '紹介元商事'); await p.fill('#md_referralNote', '2026-10 展示会で紹介');
+    await p.click('.master-detail-save'); await p.waitForTimeout(800);
+    ok(L + '保存される', await p.evaluate(() => { const d = (window.__db.master_details.find(m => m.value === '新規のお客様') || { details: {} }).details; return d.referrer === '紹介元商事' && d.referralNote === '2026-10 展示会で紹介'; }));
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="別のお客様"] .stats-master-detail-btn').click()); await p.waitForTimeout(400);
+    await p.fill('#md_referrer', '紹介元サブコン'); await p.click('.master-detail-save'); await p.waitForTimeout(800);
+    ok(L + '紹介元の側に「🤝 紹介したお客様 1社」の印（詳細が未登録の会社でも）', await p.evaluate(() => { const c = document.querySelector('#statsPane-master tr[data-mvalue="紹介元商事"] .stats-md-refd'); return !!c && c.textContent.includes('1社') && c.title.includes('新規のお客様'); }));
+    await p.evaluate(() => statsMasterSetFilter('sv')); await p.waitForTimeout(300);
+    ok(L + 'サブコンが紹介元のときも印が出る', await p.evaluate(() => { const c = document.querySelector('#statsPane-master tr[data-mvalue="紹介元サブコン"] .stats-md-refd'); return !!c && c.title.includes('別のお客様'); }));
+    await p.evaluate(() => statsMasterSetFilter('customer')); await p.waitForTimeout(300);
+    await p.evaluate(() => statsMasterSetQuery('展示会')); await p.waitForTimeout(500);
+    ok(L + '検索で紹介の経緯が見つかる', await p.evaluate(() => !!document.querySelector('#statsPane-master tr[data-mvalue="新規のお客様"]') && !document.querySelector('#statsPane-master tr[data-mvalue="別のお客様"]')));
+    await p.evaluate(() => statsMasterSetQuery('')); await p.waitForTimeout(300);
+    await p.evaluate(() => statsMasterSetQuery('新規のお客様')); await p.waitForTimeout(500);
+    await p.evaluate(() => statsMasterSetQuery('')); await p.waitForTimeout(200);
+    ok(L + 'JS エラーなし', errs.length === 0, errs);
+    await ctx.close();
+  }
+
+  // ===== 他の画面から飛んできたとき：読み込みは 1 回・［← 元の画面に戻る］ =====
+  {
+    const { ctx, p, errs } = await open(true, { legacy: {}, noLegacy: true });
+    const L = '[戻る・読み込み] ';
+    await p.evaluate(async () => {
+      window.__db.master_votes.push({ field: 'customer', value: '飛び先のお客様', voter_email: 's@example.com' });
+      await statsLoadMasterCache(); await mdLoadCloud();
+    });
+    await p.evaluate(() => { switchCategory('quote', document.querySelector('.cat-btn[aria-controls="tab-quote-make"]')); }); await p.waitForTimeout(800);
+    await p.evaluate(() => { window.scrollTo(0, 0); window.__sel = {}; window.__rm = 0; });
+    await p.evaluate(async () => { await statsJumpToMaster('customer', '飛び先のお客様', false); });
+    await p.waitForTimeout(800);
+    ok(L + '飛んできたときのマスターの読み込みは 1 回だけ', await p.evaluate(() => (window.__sel.master_votes || 0) === 1), await p.evaluate(() => window.__sel));
+    ok(L + '［← 見積を作るに戻る］が出る', await p.evaluate(() => { const b = document.querySelector('#masterBackBar:not([hidden]) .master-back-btn'); return !!b && /戻る/.test(b.textContent) && /見積/.test(b.textContent); }));
+    ok(L + '右下の「← 見積もりに戻る」とは重ならない（隠れる）', await p.evaluate(() => { const f = document.getElementById('backToQuoteFab'); return !f || f.hidden || getComputedStyle(f).display === 'none'; }));
+    await p.evaluate(() => { window.__sel = {}; });
+    await p.evaluate(async () => { await statsJumpToMaster('customer', '飛び先のお客様', false); });
+    await p.waitForTimeout(500);
+    ok(L + '60 秒以内にもう一度飛んでも読み直さない', await p.evaluate(() => (window.__sel.master_votes || 0) === 0), await p.evaluate(() => window.__sel));
+    await p.click('#masterBackBar .master-back-btn'); await p.waitForTimeout(600);
+    ok(L + '押すと元の画面（見積）に戻る', await p.evaluate(() => document.getElementById('tab-quote-make').classList.contains('active')));
+    await p.evaluate(() => { switchCategory('master', document.querySelector('.cat-btn[aria-controls="tab-master"]')); }); await p.waitForTimeout(600);
+    ok(L + 'ナビから自分で開いたときは戻るボタンを出さない', await p.evaluate(() => { const b = document.getElementById('masterBackBar'); return !b || b.hidden; }));
+    await p.evaluate(async () => { await statsJumpToMaster('customer', '飛び先のお客様', 'news'); }); await p.waitForTimeout(800);
+    ok(L + 'タブを指定して飛ぶと、詳細がそのタブ（ニュース）で開く', await p.evaluate(() => { const t = document.querySelector('#mdDetailModal .mt-tab.is-on'); const pn = document.querySelector('#mdDetailModal .mt-panel[data-mt="news"]'); return !!t && t.dataset.mt === 'news' && pn && !pn.hidden; }));
+    await p.evaluate(() => statsCloseMasterDetail({ force: true })); await p.waitForTimeout(200);
+    await p.evaluate(async () => { await statsJumpToMaster('customer', '飛び先のお客様', true); }); await p.waitForTimeout(800);
+    ok(L + 'タブの指定なしは従来どおり「担当者」で開く', await p.evaluate(() => { const t = document.querySelector('#mdDetailModal .mt-tab.is-on'); return !!t && t.dataset.mt === 'people'; }));
+    await p.evaluate(() => statsCloseMasterDetail({ force: true })); await p.waitForTimeout(200);
+    // 他の画面から飛んで詳細を開いたとき：詳細の見出しに［← ○○に戻る］
+    await p.evaluate(() => { switchCategory('quote', document.querySelector('.cat-btn[aria-controls="tab-quote-make"]')); }); await p.waitForTimeout(600);
+    await p.evaluate(async () => { await statsJumpToMaster('customer', '飛び先のお客様', 'news'); }); await p.waitForTimeout(800);
+    ok(L + '詳細の見出しに［← 見積を作るに戻る］が出る', await p.evaluate(() => { const b = document.querySelector('#mdDetailModal .md-back-btn'); return !!b && /見積/.test(b.textContent) && /戻る/.test(b.textContent); }));
+    await p.evaluate(() => { const i = document.querySelector('#mdDetailModal input[id^="md_"]'); if (i) { i.value = 'x'; i.dispatchEvent(new Event('input', { bubbles: true })); } });
+    await p.evaluate(() => document.querySelector('#mdDetailModal .md-back-btn').click()); await p.waitForTimeout(300);
+    ok(L + '未保存のまま戻ろうとすると確認が出る（まだ移らない）', await p.evaluate(() => !!document.querySelector('.confirm-overlay') && document.getElementById('tab-master').classList.contains('active')));
+    await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /破棄/.test(x.textContent)); if (b) b.click(); }); await p.waitForTimeout(600);
+    ok(L + '「破棄して戻る」で詳細を閉じて元の画面（見積）へ戻る', await p.evaluate(() => !document.getElementById('mdDetailModal') && document.getElementById('tab-quote-make').classList.contains('active')));
+    await p.evaluate(() => { switchCategory('master', document.querySelector('.cat-btn[aria-controls="tab-master"]')); }); await p.waitForTimeout(600);
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="飛び先のお客様"] .stats-master-detail-btn').click()); await p.waitForTimeout(400);
+    ok(L + 'ナビから開いた詳細には戻るボタンを出さない', await p.evaluate(() => !document.querySelector('#mdDetailModal .md-back-btn')));
+    await p.evaluate(() => statsCloseMasterDetail({ force: true })); await p.waitForTimeout(200);
+    ok(L + 'JS エラーなし', errs.length === 0, errs);
+    await ctx.close();
+  }
+
+  // ===== お客様の「倉庫・配送先」 =====
+  {
+    const { ctx, p, errs } = await open(true, { legacy: {}, noLegacy: true });
+    const L = '[倉庫・配送先] ';
+    await p.evaluate(async () => {
+      window.__db.master_votes.push({ field: 'customer', value: '拠点のお客様', voter_email: 's@example.com' });
+      await statsLoadMasterCache(); await mdLoadCloud();
+    });
+    await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1000);
+    await p.evaluate(() => statsMasterSetFilter('customer')); await p.waitForTimeout(300);
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="拠点のお客様"] .stats-master-detail-btn').click()); await p.waitForTimeout(400);
+    ok(L + 'タブ「倉庫・配送先」がある', await p.evaluate(() => !!document.querySelector('.mt-tab[data-mt="sites"]')));
+    await p.evaluate(() => document.querySelector('.mt-tab[data-mt="sites"]').click());
+    await p.fill('#md_sites .md-site-name', '川崎倉庫');
+    await p.selectOption('#md_sites .md-site-kind', '倉庫');
+    await p.fill('#md_sites .md-site-addr', '神奈川県川崎市川崎区1-2-3');
+    await p.fill('#md_sites .md-site-terms', '受入 9-17時・予約要');
+    await p.click('button.master-contact-add[onclick*="statsAddSiteRow"]');
+    ok(L + '「＋ 拠点を追加」で行が増える', await p.evaluate(() => document.querySelectorAll('#md_sites .md-site-row').length === 2));
+    await p.click('.master-detail-save'); await p.waitForTimeout(800);
+    ok(L + '空の行は保存されず、1 件だけ保存される', await p.evaluate(() => { const d = (window.__db.master_details.find(m => m.value === '拠点のお客様') || { details: {} }).details; return Array.isArray(d.sites) && d.sites.length === 1 && d.sites[0].name === '川崎倉庫' && d.sites[0].kind === '倉庫' && d.sites[0].terms === '受入 9-17時・予約要'; }));
+    ok(L + '一覧に「倉庫・配送先 📍 1件」の印', await p.evaluate(() => { const c = document.querySelector('#statsPane-master tr[data-mvalue="拠点のお客様"]'); return !!c && /倉庫・配送先/.test(c.textContent) && /1件/.test(c.textContent); }));
+    await p.evaluate(() => statsMasterSetQuery('川崎倉庫')); await p.waitForTimeout(500);
+    ok(L + '拠点名の検索でお客様が見つかる', await p.evaluate(() => !!document.querySelector('#statsPane-master tr[data-mvalue="拠点のお客様"]')));
+    await p.evaluate(() => statsMasterSetQuery('')); await p.waitForTimeout(300);
+    await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="拠点のお客様"] .stats-master-detail-btn').click()); await p.waitForTimeout(400);
+    await p.evaluate(() => document.querySelector('.mt-tab[data-mt="sites"]').click());
+    ok(L + '開き直すと復元される', await p.evaluate(() => document.querySelector('#md_sites .md-site-name').value === '川崎倉庫' && document.querySelector('#md_sites .md-site-kind').value === '倉庫'));
+    ok(L + 'タブの要約が「1件」', await p.evaluate(() => /1件/.test(document.querySelector('.mt-tab[data-mt="sites"] .mt-sum').textContent)));
+    ok(L + 'JS エラーなし', errs.length === 0, errs);
+    await ctx.close();
+  }
+
+  // ===== マスター管理の種別チップの並び：すべて｜サブコン｜お客様｜港｜ICD｜品名｜単位 =====
   {
     const { ctx, p, errs } = await open(true, { legacy: {}, noLegacy: true });
     const L = '[種別チップの並び] ';
     await p.evaluate(async () => {
-      ['sv', 'customer', 'port', 'nm', 'un'].forEach(f => window.__db.master_votes.push({ field: f, value: 'テスト' + f, voter_email: 's@example.com' }));
+      ['sv', 'customer', 'port', 'icd', 'nm', 'un'].forEach(f => window.__db.master_votes.push({ field: f, value: 'テスト' + f, voter_email: 's@example.com' }));
       await statsLoadMasterCache();
     });
     await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1000);
     const names = await p.evaluate(() => [...document.querySelector('#statsPane-master .master-filter-chips').querySelectorAll('.master-filter-chip')].map(c => c.firstChild.textContent.trim()));
-    ok(L + 'すべて｜サブコン｜お客様｜港｜品名｜単位 の順', names.join('|') === 'すべて|サブコン|お客様|港|品名|単位', names);
+    ok(L + 'すべて｜サブコン｜お客様｜港｜ICD｜品名｜単位 の順', names.join('|') === 'すべて|サブコン|お客様|港|ICD|品名|単位', names);
     ok(L + 'JS エラーなし', errs.length === 0, errs);
     await ctx.close();
   }
@@ -1476,6 +1789,30 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const order = await p.evaluate(() => [...document.querySelectorAll('#statsPane-master tbody tr[data-mvalue]')].map(r => r.dataset.mvalue + ':' + (r.dataset.viaDepth || 0)));
     const iB = order.indexOf('同業B社:0');
     ok(L + '一覧：先のお客様は同業者の直下に字下げして並ぶ（B→A→X・Y）', iB >= 0 && order[iB + 1] === '同業A社:1' && order[iB + 2].startsWith('荷主') && order[iB + 2].endsWith(':2') && order[iB + 3].endsWith(':2'), order);
+    ok(L + 'カード表示：同業者のカードの中に先のお客様のカードが入れ子で入る（B の中に A、A の中に X・Y）', await p.evaluate(() => {
+      const B = document.querySelector('#statsPane-master table.master-grid > tbody > tr[data-mvalue="同業B社"]');
+      const A = B && B.querySelector(':scope > td.master-nest-cell tr[data-mvalue="同業A社"]');
+      const X = A && A.querySelector(':scope > td.master-nest-cell tr[data-mvalue="荷主X"]');
+      const Y = A && A.querySelector(':scope > td.master-nest-cell tr[data-mvalue="荷主Y"]');
+      return !!B && B.hasAttribute('data-nest') && !!A && !!X && !!Y && /先のお客様 1社/.test(B.querySelector('.master-nest-title').textContent) && /先のお客様 2社/.test(A.querySelector('.master-nest-title').textContent);
+    }));
+    ok(L + '先のお客様のカードは外には並ばない（最上位に重複して出ない）', await p.evaluate(() => !document.querySelector('#statsPane-master table.master-grid > tbody > tr[data-mvalue="荷主X"]') && !document.querySelector('#statsPane-master table.master-grid > tbody > tr[data-mvalue="同業A社"]')));
+    ok(L + '外枠は全幅・中のカードは外のカードと同じ見た目（枠・角丸）', await p.evaluate(() => {
+      const B = document.querySelector('#statsPane-master table.master-grid > tbody > tr[data-mvalue="同業B社"]');
+      const X = B.querySelector('tr[data-mvalue="荷主X"]');
+      const cs = getComputedStyle(X);
+      return getComputedStyle(B).gridColumnStart === '1' && getComputedStyle(B).gridColumnEnd === '-1' && parseFloat(cs.borderTopLeftRadius) >= 8 && cs.display === 'flex';
+    }));
+    if (process.env.OUT) { await p.evaluate(() => { const e = document.querySelector('#statsPane-master tr[data-mvalue="同業B社"]'); e && e.scrollIntoView(); window.scrollBy(0, -70); }); await p.waitForTimeout(200); await p.screenshot({ path: require('path').join(process.env.OUT, 'master-nest.png') }); }
+    ok(L + '外のカードの詳細を開いても、中のカードの詳細は開かない（独立して開閉）', await p.evaluate(() => {
+      const B = document.querySelector('#statsPane-master table.master-grid > tbody > tr[data-mvalue="同業B社"]');
+      const X = B.querySelector('tr[data-mvalue="荷主X"]');
+      const t = B.querySelector(':scope > td.stats-val .master-name-toggle');
+      if (t) t.click();
+      const closedInner = !X.classList.contains('is-open');
+      if (t) t.click();
+      return closedInner;
+    }));
     await openDetail('同業A社');
     ok(L + '循環は候補・選択肢に出ない（上位の同業B社は先のお客様にできない）', await p.evaluate(() => !([...document.querySelectorAll('#md_viaChildren_list option')].map(x => x.value).includes('同業B社'))));
     // 経由する同業者の選択（先のお客様の側）

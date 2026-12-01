@@ -10,6 +10,7 @@
     { label: '🛃 通関費用',        text: '通関費用・関税・消費税等は本見積もりに含まれておりません。', en: 'Customs clearance fees, duties, consumption tax, etc. are not included in this quotation.' },
     { label: '🛡️ 貨物保険',       text: '貨物保険料は含まれておりません。付保をご希望の場合は別途ご相談ください。', en: 'Cargo insurance is not included. Please contact us separately if you wish to arrange coverage.' },
     { label: '⚓ 港湾混雑',        text: '港湾混雑・ストライキ・天災等による遅延・追加費用は含まれておりません。', en: 'Delays and additional costs caused by port congestion, strikes, natural disasters, etc. are not included.' },
+    { label: '🌀 遅延の免責',      text: '天候不良・時化（しけ）・港湾混雑・ストライキ・天災等、当社の責に帰さない事由による輸送の遅延・スケジュール変更・不着については、当社は責任を負いかねます。', en: 'We shall not be held liable for any delay, schedule change or non-delivery caused by reasons beyond our control, such as bad weather, rough seas, port congestion, strikes or natural disasters.' },
     { label: '☣️ 危険品',         text: '危険品・温度管理貨物・特殊貨物については別途ご相談ください。条件が異なります。', en: 'Please consult us separately for dangerous goods, temperature-controlled cargo, and special cargo, as different conditions apply.' },
     { label: '🔄 条件変更',        text: '貨物の内容・数量・仕向地等に変更が生じた場合は再見積となります。', en: 'A re-quotation will be required if there are any changes to the cargo description, quantity, destination, etc.' },
     { label: '📋 書類締切',        text: 'B/L・AWB等の書類提出締め切りは船会社・航空会社の指定期日に従います。遅延の場合は追加費用が発生します。', en: 'The deadline for submitting documents such as B/L and AWB follows the date specified by the carrier or airline. Additional charges will apply for late submission.' },
@@ -847,6 +848,14 @@
       .replace(/&/g,'&amp;').replace(/</g,'&lt;')
       .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
+  // onclick="f('…')" の中に入れる値：JS の文字列として（\ と '）、そのあと HTML 属性として（& " < >）処理する。
+  // ブラウザは属性を HTML として戻してから JS を動かすため、&#39; では ' に戻って文字列を抜けられてしまう。
+  function jsAttr(s) {
+    return String(s == null ? '' : s)
+      .replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+      .replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+  window.jsAttr = jsAttr;
 
   // ========== テーブル上部 為替レートバー ==========
   // JPY換算に使われている非JPY通貨のレートをコンパクト表示
@@ -911,8 +920,10 @@
   function updateFxRate(cur, val) {
     const v = parseFloat(val);
     if (v > 0) {
+      if (_fxRates[cur] !== v && typeof markFxManual === 'function') markFxManual(cur);   // 手入力した通貨を記録（為替注記で「手入力」と書く）
       _fxRates[cur] = v;
       saveFxRates();
+      if (typeof window.recalcPctRows === 'function') window.recalcPctRows();   // 他の行を基準にした % 行（通貨が違うもの）も換算し直す
       updateTotals();
       // 通知なし（FBにより削除）
     }
@@ -923,6 +934,7 @@
     if (btn) { btn.disabled = true; btn.textContent = '取得中…'; }
     const ok = await fetchAutoFxRates();
     renderFxPanel();
+    if (typeof window.recalcPctRows === 'function') window.recalcPctRows();
     updateTotals();
     if (btn) { btn.disabled = false; btn.textContent = '🔄 今すぐ取得'; }
     quoteShowToast(ok ? '✅ 為替レートを更新しました' : '⚠️ 取得失敗。デフォルト値を使用します', ok ? 'success' : 'warn', 3000);
@@ -944,7 +956,7 @@
     const list = document.getElementById('userCatList');
     if (!list) return;
     if (!cats.length) {
-      list.innerHTML = '<span style="color:#aaa;font-size:12px;">カスタムカテゴリなし</span>';
+      list.innerHTML = '<span style="color:#6b7280;font-size:12px;">カスタムカテゴリなし</span>';
       return;
     }
     list.innerHTML = cats.map(c =>
@@ -1563,8 +1575,16 @@
   // ========== フォーミュラ評価（ペースト時に計算式を自動評価） ==========
   function safeEvalExpr(expr) {
     try {
-      const clean = String(expr).replace(/[^0-9+\-*/.() ]/g, '').trim();
-      if (!clean || !/[+\-*/]/.test(clean)) return null;
+      // 数字・演算子以外の文字（USD・GP・e など）を黙って削ると、
+      // 「USD 1,200/20GP」→ 60 のような別の値になるため、削るのは先頭の「=」・カンマ・空白だけ。
+      const clean = String(expr).replace(/^\s*=/, '').replace(/[,\s]/g, '');
+      if (!clean || !/^[0-9+\-*/.()]+$/.test(clean)) return null;
+      // 日付（2026-11-24・2026/11/24）と、幅の書き方（1000-1500）は式として扱わない
+      if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(clean)) return null;
+      const rg = clean.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
+      if (rg && Number(rg[2]) > Number(rg[1])) return null;   // 「1,000-1,500」は幅（引き算ではない）
+      // 2 つの値の間に演算子があるときだけ式（「-500」のような符号だけは式ではない）
+      if (!/[0-9.)][+\-*/][(0-9.\-]/.test(clean)) return null;
       // eslint-disable-next-line no-new-func
       const result = Function('"use strict"; return (' + clean + ')')();
       return (typeof result === 'number' && isFinite(result)) ? result : null;
@@ -1636,6 +1656,13 @@
       if (!el.closest('#tableBody, #calcBody')) return;
       const text = (e.clipboardData || window.clipboardData).getData('text').trim();
       const result = safeEvalExpr(text);
+      // 「1,200」のようなカンマ区切りの数だけの貼り付けは、そのまま数として入れる
+      if (result === null && /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(text)) {
+        e.preventDefault();
+        el.value = text.replace(/,/g, '');
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
       if (result !== null) {
         e.preventDefault();
         el.value = parseFloat(result.toFixed(6));
@@ -1700,6 +1727,7 @@
   // ========== 仮REF# 自動採番（発番ID2桁 ＋ YYMMDD ＋ 連番3桁） ==========
   // 連番は端末ローカル（localStorage）で日次リセット。発番IDはチーム内で一意のためチーム全体で重複しない。
   const REF_SEQ_KEY = 'refSeq_v1';
+  let _lastAutoRef = null;   // 最後に自動採番した番号（maybeAutoFillRef の使い回し判定用）
   function _refTodayYmd() {
     const iso = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' }); // "YYYY-MM-DD" JST
     return iso.slice(2).replace(/-/g, ''); // "YYMMDD"
@@ -1745,15 +1773,26 @@
     }
     if (el.value.trim() && !confirm('現在の見積もり番号「' + el.value.trim() + '」を自動採番で上書きしますか？')) return;
     const v = generateQuoteRefValue();
-    if (v) { _setRefValue(v); quoteShowToast('🔢 見積もり番号 ' + v + ' を採番しました', 'success'); }
+    if (v) { _lastAutoRef = v; _setRefValue(v); quoteShowToast('🔢 見積もり番号 ' + v + ' を採番しました', 'success'); }
   }
   // 新規（REFが空）のときだけ自動採番。発番ID未取得時は何もしない（取得時に再試行される）
-  function maybeAutoFillRef() {
+  // opts.reuse：直前の「まだ保存していない新しい案件」の番号。それが最後に自動採番した番号で、
+  // 日付が今日なら、新しく採番せずにその番号を使い回す（起動時に付けた番号を捨てて連番が飛ぶのを防ぐ）。
+  function _refYmdOf(ref) { return String(ref || '').replace(/-/g, '').slice(2, 8); }
+  function maybeAutoFillRef(opts) {
     const el = document.getElementById('qf-ref');
     if (!el || el.value.trim()) return;
     if (window._myMemberNo == null) return;
-    const v = generateQuoteRefValue();
-    if (v) _setRefValue(v);
+    const reuse = opts && opts.reuse;
+    const override = window.adminCreatorRefOverride && window.adminCreatorRefOverride();
+    const v = (!override && reuse && reuse === _lastAutoRef && _refYmdOf(reuse) === _refTodayYmd())
+      ? reuse
+      : generateQuoteRefValue();
+    if (!v) return;
+    _lastAutoRef = v;
+    // 自動の採番は「ユーザーの入力」ではない（ログイン直後に空の新規画面へ番号が入っただけで「保存していない変更があります」が出ていた）
+    if (typeof window.cloudAutoChange === 'function') window.cloudAutoChange(() => _setRefValue(v));
+    else _setRefValue(v);
   }
   window.fillQuoteRef     = fillQuoteRef;
   window.generateQuoteRefValue = generateQuoteRefValue;   // 管理者の一時機能（admin-creator-edit.js）からも使う
@@ -1796,6 +1835,9 @@
           pod:     (r.pod     || '').trim(),
           via:     (r.via     || '').trim(),
           carrier: (r.carrier || '').trim(),
+          plan:    String(r.plan || '').trim(),                                  // ルート案の名前・採用の印（カードの表示用）
+          adopt:   r.adopt === 'adopt' || r.adopt === 'reject' ? r.adopt : '',
+          segs:    Array.isArray(r.segs) ? r.segs.filter(x => x && typeof x === 'object').map(x => ({ mode: String(x.mode || ''), carrier: String(x.carrier || ''), etd: String(x.etd || '') })) : [],
         })).filter(r => r.pol || r.pod);
       }
     } catch (e) {}
@@ -1887,7 +1929,7 @@
     }).join('');
     var more = pu.names.length - shown.length;
     var allDone = pu.filled === pu.total;
-    return '<span class="qp-step qp-step--sub' + (allDone ? ' qp-done' : '') +
+    return '<span class="qp-step qp-step--sub' + (allDone ? ' qp-done' : (pu.filled > 0 ? ' qp-part' : '')) +
         '" title="仕入：' + pu.filled + '/' + pu.total + ' 社入力済み（サブコン数が多いほど工数大）">' +
       '<span class="qp-sub-label">仕入 ' + pu.filled + '/' + pu.total + '</span>' +
       '<span class="qp-sub-cells">' + cells + (more > 0 ? '<span class="qp-sub-more">+' + more + '</span>' : '') + '</span>' +
@@ -2824,13 +2866,16 @@
     if (ctrl && !e.shiftKey && !e.altKey && e.key === 's') {
       e.preventDefault();
       if (quoteTab.classList.contains('qp-dash')) return;
-      if (typeof cloudSaveCurrent === 'function') cloudSaveCurrent();
+      // 画面の［保存］ボタンと同じ入口（閲覧中は「閲覧中です」で止める＝ロックを取らずに上書きしない）
+      if (typeof quoteModeSaveDone === 'function') quoteModeSaveDone();
+      else if (typeof cloudSaveCurrent === 'function') cloudSaveCurrent();
       return;
     }
     // Ctrl+P → プレビュー
     if (ctrl && !e.shiftKey && !e.altKey && e.key === 'p') {
       e.preventDefault();
-      if (typeof openPreview === 'function') openPreview();
+      if (typeof window.openQuotePreview === 'function') window.openQuotePreview();
+      else if (typeof openPreview === 'function') openPreview();
       return;
     }
     // Ctrl+D → 選択行を下にコピー / 未選択はフォーカス行を複製
@@ -3096,7 +3141,7 @@
 
   function restoreLayoutScale() {
     // 旧 quoteFontSize（px 数値）は破棄してデフォルト md にフォールバック
-    const saved = localStorage.getItem(LAYOUT_SCALE_KEY) || 'md';
+    const saved = 'md';   // 表示サイズ（大／中／小）の切替は廃止（2026-11）。以前に選んだ値が残っていても標準（中）で表示する
     applyLayoutScale(saved);
   }
 
@@ -3374,7 +3419,7 @@
     }
 
     if (!blocks.length) {
-      wrap.innerHTML = '<div class="bm-rail-empty">「貿易条件・輸送モード」で輸送モードとキャリア／サブコンを設定すると、関連するリンクがここに表示されます。<br><br>※ リンクはチーム共有ブックマークから表示します（ログイン必須）。初回は「🔖 BOOKMARK」タブの「🌱 内蔵リンク取込」で内蔵リンクを取り込んでください。</div>';
+      wrap.innerHTML = '<div class="qrc-empty bm-rail-empty"><b>この案件に合うリンクはまだありません</b><span>「貿易条件・輸送モード」でキャリア／サブコンを設定すると、関連するリンクがここに出ます。</span>' + (typeof window.seedCarrierBookmarks === 'function' ? '<button type="button" class="qrc-btn-pri" onclick="seedCarrierBookmarks()">内蔵リンクを取り込む</button>' : '') + '<button type="button" class="qrc-btn-text" onclick="document.querySelector(\'.cat-btn[aria-controls=&quot;tab-bookmark&quot;]\')?.click()">ブックマークを管理</button></div>';
       return;
     }
     wrap.innerHTML = blocks.join('');
@@ -3437,7 +3482,7 @@
     // [ラベル, 値, reflectKey(省略可)]
     const rows = [];
     if (m.container) rows.push(['コンテナ', m.container]);
-    if (m.qty > 0)   rows.push(['総個数', m.qty.toLocaleString() + ' 個']);
+    if (m.qty > 0)   rows.push(['総個数', m.qty.toLocaleString() + ' 個', 'pcs']);
     if (m.cbm > 0)   rows.push(['総容積', m.cbm.toFixed(3) + ' CBM', 'cbm']);
     if (m.kg > 0)    rows.push(['総重量', Math.round(m.kg).toLocaleString() + ' kg']);
     if (m.rt > 0) {
@@ -3451,7 +3496,7 @@
     el.innerHTML = '<div class="qsp-section-label">📦 物量情報</div>'
       + rows.map(([k, v, rk]) => {
           const btn = rk
-            ? `<button class="qsp-reflect-btn" onclick="reflectToQuote('${rk}')" title="${rk.toUpperCase()} 単位の行に数量を反映">→見積</button>`
+            ? `<button class="qsp-reflect-btn" onclick="reflectToQuote('${rk}')" title="${rk === 'pcs' ? '個・PCS・PKG・CTN など' : rk.toUpperCase()} 単位の行に数量を反映">→見積</button>`
             : '';
           return `<div class="qsp-cargo-row"><span class="qsp-cargo-k">${k}</span><span class="qsp-cargo-v">${v}${btn}</span></div>`;
         }).join('');
@@ -3472,7 +3517,7 @@
     });
 
     if (!activeRows.length) {
-      panel.innerHTML = '<p class="qsp-empty">費用項目を入力すると<br>ここにまとめが表示されます</p>';
+      panel.innerHTML = '<div class="qrc-empty qsp-empty"><b>まだ金額がありません</b><span>費用の明細を入れると、売・仕入・粗利がここにまとまります。</span><button type="button" class="qrc-btn-sub" onclick="qrcGoCost()">④ 費用へ</button></div>';
       window._qspLast = null;
       if (typeof window.qdgRender === 'function') window.qdgRender();
       return;
@@ -3535,7 +3580,7 @@
     const internalMk = SharedCalc.grossMarginPct(totalBillJPY + psBillJPY, totalCostJPY + psCostJPY);
     const psLines = hasPs
       ? `<div class="qsp-section-label">🤝 社内利益（PROFIT SHARE 込み）</div>
-         <div class="qsp-total-row"><span>代理店収益</span><span>¥${fmtJPY(psBillJPY)}</span></div>
+         <div class="qsp-total-row"><span>${psCostJPY && psBillJPY ? 'PS（代理店との精算）' : psCostJPY ? 'PS（代理店へ返す）' : 'PS（代理店から受け取る）'}</span><span>${psBillJPY - psCostJPY < 0 ? '−' : psBillJPY - psCostJPY > 0 ? '＋' : ''}¥${fmtJPY(Math.abs(psBillJPY - psCostJPY))}</span></div>
          <div class="qsp-profit-row ${internalProfit >= 0 ? 'qsp-profit-pos' : 'qsp-profit-neg'}"><span>社内利益</span><span>¥${fmtJPY(internalProfit)}</span></div>
          <div class="qsp-markup-row"><span>社内粗利率</span><span>${internalMk.toFixed(1)}%</span></div>`
       : '';
@@ -3550,20 +3595,22 @@
     const taxAmt = Math.ceil(taxAmtJPY);
     const taxLabel = '消費税（10%）';
 
+    // Design 49（K2）：通貨ごとの請求小計／合計（JPY 換算）／消費税 の 3 グループ（枠 1px・頭は薄い灰）。クラス名・文言は従来どおり
+    const _g = (head, body, cls) => `<section class="qrc-group ${cls || ''}"><div class="qrc-group-head qsp-section-label">${head}</div><div class="qrc-group-body">${body}</div></section>`;
+    const lowMk = mkPct < 5;
     panel.innerHTML = `
       <div class="qsp-row-count">${activeRows.length} 費用項目</div>
-      <div class="qsp-section-label">通貨別請求小計</div>
-      ${curLines}
-      <div class="qsp-section-label">合計（JPY 換算）</div>
-      <div class="qsp-total-row"><span>仕入合計</span><span>¥${fmtJPY(totalCostJPY)}</span></div>
-      <div class="qsp-total-row"><span>売上合計</span><span>¥${fmtJPY(totalBillJPY)}</span></div>
-      <div class="qsp-profit-row ${profCls}"><span>利益</span><span>¥${fmtJPY(profit)}</span></div>
-      <div class="qsp-markup-row"><span>粗利率</span><span>${mkPct.toFixed(1)}%</span></div>
-      ${psLines}
-      <div class="qsp-section-label">消費税</div>
-      <div class="qsp-tax-row"><span>課税合計</span><span>¥${fmtJPY(taxableJPY)}</span></div>
-      <div class="qsp-tax-row"><span>免税合計</span><span>¥${fmtJPY(exemptJPY)}</span></div>
-      <div class="qsp-tax-row qsp-tax-amt"><span>${taxLabel}</span><span>¥${fmtJPY(taxAmt)}</span></div>
+      ${curLines ? _g('通貨ごとの請求小計', curLines, 'qrc-g-cur') : ''}
+      ${_g('合計（JPY 換算）', `
+        <div class="qsp-total-row"><span>仕入合計</span><span>¥${fmtJPY(totalCostJPY)}</span></div>
+        <div class="qsp-total-row"><span>売上合計</span><span>¥${fmtJPY(totalBillJPY)}</span></div>
+        <div class="qsp-profit-row ${profCls}"><span>利益</span><span>¥${fmtJPY(profit)}</span></div>
+        <div class="qsp-markup-row${lowMk ? ' is-low' : ''}"><span>粗利率</span><span>${mkPct.toFixed(1)}%</span></div>`)}
+      ${psLines ? `<section class="qrc-group qrc-g-ps">${psLines}</section>` : ''}
+      ${_g('消費税', `
+        <div class="qsp-tax-row"><span>課税合計</span><span>¥${fmtJPY(taxableJPY)}</span></div>
+        <div class="qsp-tax-row"><span>免税合計</span><span>¥${fmtJPY(exemptJPY)}</span></div>
+        <div class="qsp-tax-row qsp-tax-amt"><span>${taxLabel}</span><span>¥${fmtJPY(taxAmt)}</span></div>`)}
       ${hasFx ? '<p class="qsp-fx-note">※ 外貨は現在の参照レートで換算（概算）</p>' : ''}
     `;
     window._qspLast = { count: activeRows.length, bill: totalBillJPY, cost: totalCostJPY, mk: mkPct, hasFx };   // 診断カード（diagnosis.js）が読む
@@ -3933,7 +3980,6 @@
     '.cargo-ref-chip',          // 貨物欄の参考リンク（他法令・税関・各省庁）
     '.hs-tariff-link',          // HS 欄の「WEBタリフ ↗」（参考リンクにも同じものがある）
     '#presetBtns button',       // リマークの定型文・区切り線（本文欄へ直接入れられる）
-    '[data-field="lu"]',        // 行の更新日（自動で入る社内情報）
   ].join(',');
   // グループのボタン：Tab ではグループに 1 回だけ止まり、グループ内は矢印キーで移る（選ぶのは Enter／Space）
   const ROVING_SEL = '#qf-status-btns, #dirBtns, #seaAirBtns, #hazChips, .cc-cat-tabs';
@@ -4157,7 +4203,8 @@
             const mgPart = (g.marginPct != null)
               ? '<span class="qsp-dig-row-mg' + (g.marginPct < 0 ? ' is-neg' : '') + '" title="粗利率（JPY換算・行単位）">粗利 ' + g.marginPct.toFixed(1) + '%</span>'
               : '';
-            if (mkPart || mgPart) metaBits = '<span class="qsp-dig-row-meta">' + mkPart + mgPart + '</span>';
+            const csPart = g.costTxt ? '<span class="qsp-dig-row-cs" title="仕入（JPY換算）">仕入 ' + escapeHtml(g.costTxt) + '</span>' : '';
+            if (csPart || mkPart || mgPart) metaBits = '<span class="qsp-dig-row-meta">' + csPart + mkPart + mgPart + '</span>';
           }
           const priceStack = '<span class="qsp-dig-row-price">' + sumHtml + metaBits + '</span>';
           return '<div class="qsp-dig-grp-item is-row' + stateCls + (hideOn ? ' is-hidden-row' : '') + '" ' +
@@ -4175,8 +4222,8 @@
               'title="この行を別ブランチ（サブコン/パターン）へコピー">⧉</button>' +
             '</div>';
         }
-        const addSv = escapeHtml(g.svLabel || '').replace(/'/g, '&#39;');
-        const addPt = escapeHtml(g.pt || '').replace(/'/g, '&#39;');
+        const addSv = jsAttr(g.svLabel || '');
+        const addPt = jsAttr(g.pt || '');
         // ブランチ別 申し送りメモ（進捗管理）
         const notePt = g.level === 1 ? (g.pt || '') : '';
         const note = (typeof window.getSubconGroupNote === 'function') ? window.getSubconGroupNote(g.sv, notePt) : null;
@@ -4211,11 +4258,27 @@
             'onclick="window._qspGroupAction(' + i + ',\'exclude\')" ' +
             'title="' + (g.isExcluded ? '見積もりに含める' : '見積もりから除外') + '">' +
             (g.isExcluded ? '含む' : '除外') + '</button>' +
+          '<button type="button" class="qsp-dig-grp-more" onclick="window._qspGrpMenu(this,event)" title="明細を追加・見積から外す" aria-label="その他の操作">⋯</button>' +
           '</div>' + noteLine;
       }).join('') + '</div>';
     }
     el.innerHTML = html;
     if (typeof window._qspInitRowDrag === 'function') window._qspInitRowDrag();
+  };
+  // Design 49：会社の頭の［＋］［除外］は［⋯］1 つへ（元のボタンを押すだけ・DOM は残す）
+  window._qspGrpMenu = function (btn, ev) {
+    if (ev) ev.stopPropagation();
+    const old = document.getElementById('qspGrpMenu'); if (old) { old.remove(); return; }
+    const item = btn.closest('.qsp-dig-grp-item'); if (!item) return;
+    const add = item.querySelector('.qsp-dig-grp-add'), ex = item.querySelector('.qsp-dig-grp-excl');
+    const m = document.createElement('div'); m.id = 'qspGrpMenu'; m.className = 'qsp-grp-menu';
+    [[add, '＋ 明細を追加'], [ex, ex ? (ex.textContent === '含む' ? '見積に含める' : '見積から外す') : '']].forEach(function (a) {
+      if (!a[0]) return; const b = document.createElement('button'); b.type = 'button'; b.textContent = a[1];
+      b.onclick = function () { m.remove(); a[0].click(); }; m.appendChild(b);
+    });
+    document.body.appendChild(m);
+    const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 4) + 'px'; m.style.left = Math.max(8, r.right - 150) + 'px';
+    setTimeout(function () { document.addEventListener('click', function f() { m.remove(); document.removeEventListener('click', f); }); }, 0);
   };
   // 費用テーブルのサブコン／パターン見出し行＋明細行を DOM 順に収集（ジャンプ用）
   function _collectTableGroups() {
@@ -4234,7 +4297,7 @@
         const sv = tr.dataset.svKey || '', pt = tr.dataset.ptKey || '';
         // 親サブコンの表示名を探す
         let svLabel = '';
-        const phdr = document.querySelector('#tableBody tr.subcon-group-header[data-sv-key="' + sv + '"]');
+        const phdr = document.querySelector('#tableBody tr.subcon-group-header[data-sv-key="' + CSS.escape(sv) + '"]');
         if (phdr) svLabel = phdr.dataset.svLabel || '';
         let sum = '';
         const tbody = document.getElementById('tableBody');
@@ -4285,7 +4348,8 @@
       // これが無いと、パターンの後に続く「パターン無し」の行まで見た目上その
       // パターンの子として並んでしまい、折りたたみ状態も誤って引き継いでしまう。
       const inPattern = tr.classList.contains('subcon-subchild');
-      out.push({ level: 2, rowId: tr.id, mkTxt, marginPct, isActual, inPattern,
+      const costTxt = cost ? '¥' + Math.round(cost).toLocaleString('ja-JP') : '';   // 仕入（JPY換算・MIN適用後）
+      out.push({ level: 2, rowId: tr.id, mkTxt, costTxt, marginPct, isActual, inPattern,
                  label: (nm || '（名称未入力）') + suffix,
                  sum, isCollapsed: false, isExcluded, isHidden, el: tr });
     });
@@ -4665,16 +4729,20 @@
     window.scrollTo({ top, behavior: 'smooth' });
   };
 
-  // ===== 用語の説明：Industry は右からのドロワー（検索＋グループ）。現行は従来どおり、使い方の補足欄の用語集へスクロール =====
-  // 中身は #quoteGlossary 直後の <ul>（用語集）の <li> から作る（用語集の本文はここ 1 か所だけを直せばよい）
-  const _GL_GROUPS = [['all', '全部'], ['qty', '数量・重量'], ['fare', '運賃・チャージ'], ['doc', '書類・申告'], ['party', '取引・関係者'], ['sur', 'サーチャージ']];
-  function _glGroupOf(term) {
-    if (/BAF|CAF|PSS|GRI/.test(term)) return 'sur';
-    if (/D\/O|S\/I|VGM|AMS|ISF|DGD|MSDS/.test(term)) return 'doc';
-    if (/W\/M|R\/T|C\/W|GP|RF|FCL|POL/.test(term)) return 'qty';
-    if (/サブコン|キャリア|実運送人|NVOCC|コローダー|マスター/.test(term)) return 'party';
-    return 'fare';
-  }
+  // ===== 用語の説明ドロワー（全画面・全テーマ共通／Design 35 案A2）=====
+  // 中身は #quoteGlossary 直後の <ul>（用語集）の <li> から作る（用語集の本文はここ 1 か所だけを直せばよい。
+  // 見積入力以外の画面でも、index.html の静的な DOM から読むので使える）。重ねて開く（本文は押し縮めない）。
+  // 分類は用語の名前から決めるルール（データは増やさない）。1 つの用語が複数の分類に入ってよい。
+  const _GL_GROUPS = [['all', '全部'], ['fav', 'よく使う'], ['table', '見積の表の見方'], ['qty', '数量・重量・コンテナ'], ['party', '港・取引先'], ['charge', 'チャージ'], ['doc', '書類・申告']];
+  const _GL_RULES = {
+    fav: /仕入|サブコン|R\/T|FCL|POL|THC/,
+    table: /仕入|^※|パターン|^CD|サブコン|ヨコヨコ|マスター/,
+    qty: /W\/M|R\/T|C\/W|GP|RF|FCL/,
+    party: /POL|キャリア|実運送人|NVOCC|コローダー|サブコン/,
+    charge: /THC|DEM|BAF|CAF|PSS|GRI/,
+    doc: /D\/O|S\/I|VGM|AMS|DGD|MSDS/
+  };
+  function _glGroupsOf(term) { return Object.keys(_GL_RULES).filter(k => _GL_RULES[k].test(term)); }
   function _glBuild() {
     const ul = document.querySelector('#quoteGlossary + ul');
     if (!ul) return [];
@@ -4686,56 +4754,102 @@
       const rest = c.innerHTML.replace(/^\s*[：:]\s*/, '');
       // 「正式名（説明）」の形だけ分ける。「A（a）／ B（b）」のように括弧が複数あるものは、そのまま本文に出す
       const m = (rest.match(/[（(]/g) || []).length === 1 ? rest.match(/^([^（(<]*)[（(]([\s\S]*)[）)]\s*$/) : null;
-      return { term, full: m ? m[1].trim() : '', body: m ? m[2] : rest, group: _glGroupOf(term) };
+      return { term, full: m ? m[1].trim() : '', body: m ? m[2] : rest, groups: _glGroupsOf(term) };
     });
   }
-  let _glInit = false;
+  let _glGroup = 'fav', _glPinned = false, _glOpenTab = '', _glObs = null;
+  const _glEsc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function _glRender(q, group) {
     const list = document.querySelector('#glossaryDrawer .gl-list');
     if (!list) return;
     const needle = (q || '').trim().toLowerCase();
-    const items = _glBuild().filter(it => (group === 'all' || it.group === group) &&
+    // 検索語があるときは分類にかかわらず全体から探す（見つからない原因を分類にしない）
+    const items = _glBuild().filter(it => (needle || group === 'all' || it.groups.indexOf(group) >= 0) &&
       (!needle || (it.term + ' ' + it.full + ' ' + it.body.replace(/<[^>]+>/g, '')).toLowerCase().includes(needle)));
-    const esc = t => String(t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     list.innerHTML = items.length ? items.map(it =>
-      '<div class="gl-item"><div class="gl-term">' + esc(it.term) + '</div><div class="gl-body">' +
-      '<div class="gl-full">' + esc(it.full) + '</div><div class="gl-desc">' + it.body + '</div></div></div>').join('')
-      : '<p class="gl-empty">該当する用語がありません。</p>';
+      '<div class="gl-item"><div class="gl-term">' + _glEsc(it.term) + '</div><div class="gl-body">' +
+      '<div class="gl-full">' + _glEsc(it.full) + '</div><div class="gl-desc">' + it.body + '</div></div></div>').join('')
+      : '<div class="gl-empty"><div class="gl-empty-ic" aria-hidden="true">🔍</div>' +
+        '<p class="gl-empty-t">「' + _glEsc((q || '').trim()) + '」は見つかりませんでした</p>' +
+        '<p class="gl-empty-d">言い方を変えるか、よく使う用語から探してください。それでも無いときは、用語の追加をおくってください。</p>' +
+        '<button type="button" class="gl-empty-btn">💡 この用語を追加してほしい</button></div>';
   }
-  function _glOpenDrawer() {
-    let d = document.getElementById('glossaryDrawer');
-    if (!d) {
-      d = document.createElement('aside');
-      d.id = 'glossaryDrawer'; d.className = 'glossary-drawer'; d.hidden = true;
-      d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', '用語の説明');
-      d.innerHTML = '<div class="gl-head"><span>📖 用語の説明</span><button type="button" class="gl-close" aria-label="閉じる">✕</button></div>' +
-        '<input type="search" class="gl-search" placeholder="用語を検索（例：R/T、燃油）" aria-label="用語を検索">' +
-        '<div class="gl-groups">' + _GL_GROUPS.map(g => '<button type="button" data-g="' + g[0] + '"' + (g[0] === 'all' ? ' class="is-on"' : '') + '>' + g[1] + '</button>').join('') + '</div>' +
-        '<div class="gl-list"></div>';
-      document.body.appendChild(d);
-      let group = 'all';
-      const q = d.querySelector('.gl-search');
-      q.addEventListener('input', () => _glRender(q.value, group));
-      d.querySelector('.gl-groups').addEventListener('click', e => {
-        const b = e.target.closest('button[data-g]'); if (!b) return;
-        group = b.dataset.g;
-        d.querySelectorAll('.gl-groups button').forEach(x => x.classList.toggle('is-on', x === b));
-        _glRender(q.value, group);
-      });
-      d.querySelector('.gl-close').addEventListener('click', () => { d.hidden = true; });
-      document.addEventListener('keydown', e => { if (e.key === 'Escape' && !d.hidden) { d.hidden = true; } });
-      _glInit = true;
-    }
-    d.hidden = !d.hidden ? true : false;   // ボタンを押すたびに開閉
-    if (!d.hidden) { _glRender(d.querySelector('.gl-search').value, d.querySelector('.gl-groups .is-on')?.dataset.g || 'all'); d.querySelector('.gl-search').focus(); }
+  function _glActiveTabId() { const t = document.querySelector('.tab-content.active'); return t ? t.id : ''; }
+  function _glWatch(on) {
+    if (_glObs) { _glObs.disconnect(); _glObs = null; }
+    if (!on) return;
+    _glObs = new MutationObserver(() => {   // 画面（タブ）を切り替えたら閉じる（📌 固定のときは残す）
+      const d = document.getElementById('glossaryDrawer');
+      if (d && !d.hidden && !_glPinned && _glActiveTabId() !== _glOpenTab) window.closeQuoteGlossary();
+    });
+    document.querySelectorAll('.tab-content').forEach(t => _glObs.observe(t, { attributes: true, attributeFilter: ['class'] }));
   }
-
-  window.openQuoteGlossary = function() {
-    if (document.documentElement.classList.contains('theme-industry') && document.querySelector('#quoteGlossary + ul')) { _glOpenDrawer(); return; }
-    window.openQuoteTabHelp();
-    const g = document.getElementById('quoteGlossary');
-    if (!g) return;
-    setTimeout(() => window.scrollTo({ top: window.scrollY + g.getBoundingClientRect().top - 160, behavior: 'smooth' }), 50);
+  function _glBuildDrawer() {
+    const d = document.createElement('aside');
+    d.id = 'glossaryDrawer'; d.className = 'glossary-drawer'; d.hidden = true;
+    d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', '用語の説明');
+    d.innerHTML = '<div class="gl-handle" aria-hidden="true"></div>' +
+      '<div class="gl-head"><span class="gl-title">📖 用語の説明</span>' +
+      '<button type="button" class="gl-pin" aria-pressed="false" title="固定する（画面を切り替えても開いたままにします）">📌</button>' +
+      '<button type="button" class="gl-close" aria-label="閉じる">✕</button></div>' +
+      '<input type="search" class="gl-search" placeholder="用語を検索（例：R/T、燃油）" aria-label="用語を検索">' +
+      '<div class="gl-groups">' + _GL_GROUPS.map(g => '<button type="button" data-g="' + g[0] + '">' + g[1] + '</button>').join('') + '</div>' +
+      '<div class="gl-list"></div>';
+    document.body.appendChild(d);
+    const q = d.querySelector('.gl-search');
+    q.addEventListener('input', () => _glRender(q.value, _glGroup));
+    d.querySelector('.gl-groups').addEventListener('click', e => {
+      const b = e.target.closest('button[data-g]'); if (!b) return;
+      _glGroup = b.dataset.g;
+      d.querySelectorAll('.gl-groups button').forEach(x => x.classList.toggle('is-on', x === b));
+      _glRender(q.value, _glGroup);
+    });
+    d.querySelector('.gl-close').addEventListener('click', () => window.closeQuoteGlossary());
+    d.querySelector('.gl-pin').addEventListener('click', e => {
+      _glPinned = !_glPinned; e.currentTarget.setAttribute('aria-pressed', _glPinned ? 'true' : 'false');
+      e.currentTarget.classList.toggle('is-on', _glPinned);
+    });
+    d.querySelector('.gl-list').addEventListener('click', e => {
+      if (!e.target.closest('.gl-empty-btn')) return;
+      const word = q.value.trim();
+      window.closeQuoteGlossary();
+      if (typeof window.fbOpenIdea === 'function') {
+        window.fbOpenIdea();
+        setTimeout(() => { const t = document.getElementById('fbTitle'); if (t && !t.value) { t.value = '用語の追加：' + word; t.dispatchEvent(new Event('input', { bubbles: true })); } }, 80);
+      }
+    });
+    // 外側を押したら閉じる（❓のカード・❓ボタン・ⓘの吹き出しは「外側」にしない）
+    document.addEventListener('click', e => {
+      if (d.hidden || _glPinned || !e.target.isConnected) return;   // 📌 固定のときは外側を押しても閉じない
+      if (e.target.closest('#glossaryDrawer, #fbHelpCard, #fbQuickFab, #hintI, .hint-i, .q-glossary-btn')) return;
+      window.closeQuoteGlossary();
+    });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !d.hidden) { window.closeQuoteGlossary(); } });
+    return d;
+  }
+  window.closeQuoteGlossary = function() {
+    const d = document.getElementById('glossaryDrawer');
+    if (d) d.hidden = true;
+    _glWatch(false);
+    document.body.classList.remove('gl-open');
+    document.dispatchEvent(new CustomEvent('glossary:toggle', { detail: { open: false } }));
+  };
+  // 用語の説明を開く。引数に検索語を渡すと、その語を検索した状態で開く。すでに開いているときに引数なしで呼ぶと閉じる（トグル）
+  window.openQuoteGlossary = function(query) {
+    const word = typeof query === 'string' ? query : '';
+    if (!document.querySelector('#quoteGlossary + ul')) return;
+    const d = document.getElementById('glossaryDrawer') || _glBuildDrawer();
+    if (!d.hidden && !word) { window.closeQuoteGlossary(); return; }
+    d.hidden = false;
+    document.body.classList.add('gl-open');
+    _glOpenTab = _glActiveTabId(); _glWatch(true);
+    const q = d.querySelector('.gl-search');
+    q.value = word;
+    _glGroup = word ? 'all' : 'fav';   // 既定は「よく使う」（初めての人が辞書の全部を見なくて済む）
+    d.querySelectorAll('.gl-groups button').forEach(x => x.classList.toggle('is-on', x.dataset.g === _glGroup));
+    _glRender(q.value, _glGroup);
+    document.dispatchEvent(new CustomEvent('glossary:toggle', { detail: { open: true } }));
+    setTimeout(() => { try { q.focus({ preventScroll: true }); } catch (e) { q.focus(); } }, 30);
   };
 
   // ===== ステータスボタン =====
@@ -4837,3 +4951,27 @@
       if (typeof quoteShowToast === 'function') quoteShowToast('⚠️ コピーに失敗しました', 'warn', 2000);
     });
   };
+
+// 操作バーの「⋯」「⚙」のパネルは、ボタンの位置（レイアウトで左右に変わる）に関係なく、
+// 開いたときに画面の中へ収める（右端そろえで左へ広げると、ボタンが左寄りのとき画面の左に切れていた）。
+(function () {
+  function clamp(d) {
+    const pop = d.querySelector(':scope > .cmdbar-gear-pop, :scope > .cmdbar-more-pop');
+    if (!pop) return;
+    pop.style.transform = '';
+    if (!d.open) return;
+    requestAnimationFrame(function () {
+      const r = pop.getBoundingClientRect();
+      const vw = document.documentElement.clientWidth;
+      let dx = 0;
+      if (r.left < 8) dx = 8 - r.left;
+      else if (r.right > vw - 8) dx = vw - 8 - r.right;
+      if (dx) pop.style.transform = 'translateX(' + Math.round(dx) + 'px)';
+    });
+  }
+  // toggle は泡のように上がらないので、捕まえる側（capture）で受ける
+  document.addEventListener('toggle', function (e) {
+    const d = e.target;
+    if (d && d.matches && d.matches('#cmdbarGear, #cmdbarMore')) clamp(d);
+  }, true);
+})();

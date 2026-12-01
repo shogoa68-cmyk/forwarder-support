@@ -1,10 +1,10 @@
 /* ===================================================================
- * 🔍 ゆらぎ（表記ゆれ）チェック：定期チェック＋自動対応＋人への振り分け（2026-11）
+ * 🔍 表記ゆれチェック：定期チェック＋自動対応＋人への振り分け（2026-11）
  *
  * 判定は js/drift-engine.js（純粋関数）。このファイルは、画面のデータを集めて判定にかけ、
  *   ① 自動対応：代表（マスター）が決まっていて、読みが完全に同じ表記 → 別名として自動登録（管理者のログイン時に、前回から 1 週間以上あいていれば。
  *      1 回の上限 100 件。登録は「別名」＝元の案件データは書き換えない。元に戻せる）
- *   ② 要確認：代表が未決定のゆらぎ・綴りや社名の一部がよく似た別々の名前 → マスター管理の上部のカードに出し、1 クリックで決められる
+ *   ② 要確認：代表が未決定の表記ゆれ・綴りや社名の一部がよく似た別々の名前 → マスター管理の上部のカードに出し、1 クリックで決められる
  *   ③ 人間が判断：代表が複数ある・単位（意味が変わりうる）→ 理由つきで一覧に出すだけ（自動では触らない）
  * に仕分ける。AI・外部への送信はなし。保存は、別名＝既存の synonym_groups。記録（登録した別名・元に戻したもの・別物と決めた組・前回の実行日）は
  * チーム共有のテーブル drift_log（docs/sql/drift-log.sql を実行すると共有される。未実行の間はこの端末のブラウザ localStorage に残す）。
@@ -71,22 +71,22 @@
     const loc = jget(LOCAL_KEY, null);
     const legacy = jget(LEGACY_LOG, []).length || jget(LEGACY_DISMISS, []).length || jget(LEGACY_RUN, 0);
     if (!isAdmin() || (!(Array.isArray(loc) && loc.length) && !legacy)) return;
-    const rows = localEntries().map(e => ({ at: e.at, kind: e.kind, mode: e.mode || null, field: e.field || null, alias: e.alias || null, canonical: e.canonical || null, by: me() }));
+    const rows = localEntries().map(e => ({ at: e.at, kind: e.kind, mode: e.mode || null, field: e.field || null, alias: e.alias || null, canonical: e.canonical || null, by: me(), note: e.note || null }));
     if (rows.length) {
       const { error } = await client().from(TABLE).insert(rows);
       if (error) return;   // 移せなければ、この端末の保存はそのまま残す
       _entries = _entries.concat(rows);
     }
     [LOCAL_KEY, LEGACY_LOG, LEGACY_RUN, LEGACY_DISMISS].forEach(k => { try { localStorage.removeItem(k); } catch (e) { /* 無視 */ } });
-    toast('🔍 この端末のゆらぎチェックの記録を、チーム共有へ移しました（' + rows.length + ' 件）', 'info', 5000);
+    toast('🔍 この端末の表記ゆれチェックの記録を、チーム共有へ移しました（' + rows.length + ' 件）', 'info', 5000);
   }
   async function append(list) {
     const now = new Date().toISOString();
     const rows = list.map(e => Object.assign({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), at: now, by: me() }, e));
     if (_shared) {
-      const { error } = await client().from(TABLE).insert(rows.map(r => ({ at: r.at, kind: r.kind, mode: r.mode || null, field: r.field || null, alias: r.alias || null, canonical: r.canonical || null, by: r.by })));
+      const { error } = await client().from(TABLE).insert(rows.map(r => ({ at: r.at, kind: r.kind, mode: r.mode || null, field: r.field || null, alias: r.alias || null, canonical: r.canonical || null, by: r.by, note: r.note || null })));
       if (!error) { _entries = _entries.concat(rows); return true; }
-      if (!_warned) { _warned = true; toast('⚠️ ゆらぎチェックの記録を共有に書けませんでした（この端末にだけ残します）：' + error.message, 'warn', 6000); }
+      if (!_warned) { _warned = true; toast('⚠️ 表記ゆれチェックの記録を共有に書けませんでした（この端末にだけ残します）：' + error.message, 'warn', 6000); }
     }
     const loc = localEntries().concat(rows); jset(LOCAL_KEY, loc);
     _entries = _entries.concat(rows);
@@ -100,7 +100,11 @@
       if (e.kind === 'run') lastRun = Math.max(lastRun, dayOf(e));
       else if (e.kind === 'alias') active.set(keyOf(e), e);
       else if (e.kind === 'undo') { active.delete(keyOf(e)); if (window.DriftEngine) dismissed.add(window.DriftEngine.pairKey(e.field, e.alias, e.canonical)); }
-      else if (e.kind === 'dismiss') { if (window.DriftEngine) dismissed.add(window.DriftEngine.pairKey(e.field, e.alias, e.canonical)); }
+      else if (e.kind === 'dismiss') {
+        const sn = /^snooze:(\d{4}-\d{2}-\d{2})/.exec(e.note || '');   // 「保留」＝期限まで候補から外す（期限が過ぎたらまた出る）
+        if (sn && Date.now() >= +new Date(sn[1] + 'T00:00:00')) return;
+        if (window.DriftEngine) dismissed.add(window.DriftEngine.pairKey(e.field, e.alias, e.canonical));
+      }
     });
     return { lastRun, dismissed, history: [...active.values()].reverse() };
   }
@@ -144,21 +148,25 @@
   function updateBadge() {
     const btn = document.querySelector('.cat-btn[aria-controls="tab-master"]'); if (!btn) return;
     let b = document.getElementById('driftTabBadge');
+    if (!isAdmin()) { if (b) b.remove(); return; }   // 表記ゆれチェックは管理者だけ
     const c = counts(_res), n = c.review + c.human + c.auto;
     if (!n) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('span'); b.id = 'driftTabBadge'; b.className = 'drift-tab-badge'; btn.appendChild(b); }
-    b.textContent = n; b.title = 'ゆらぎチェック：要確認 ' + c.review + ' 件・人が判断 ' + c.human + ' 件' + (c.auto ? '・自動で別名にできるもの ' + c.auto + ' 件' : '');
+    b.textContent = n; b.title = '表記ゆれチェック：要確認 ' + c.review + ' 件・人が判断 ' + c.human + ' 件' + (c.auto ? '・自動で別名にできるもの ' + c.auto + ' 件' : '');
   }
 
   // ---------- 別名の登録（自動・手動の共通） ----------
-  async function registerAliases(field, items, mode) {
+  async function registerAliases(field, items, mode, opts) {
     // items: [{canonical, aliases:[...]}]
     const before = typeof window.synGetNormalizeMap === 'function' ? window.synGetNormalizeMap(field) : {};
     if (needsApproval()) {   // 承認制のメンバーは、1 件ずつ申請になる
       for (const it of items) for (const a of it.aliases) await window.synAddAlias(field, a, it.canonical);
       return { added: 0, requested: items.reduce((s, x) => s + x.aliases.length, 0) };
     }
-    const r = await window.synAddAliasesMany(field, items);
+    // seq：すでにマスターの名前も別名にできるよう、1 件ずつ synAddAlias（詳細の合流・旧別名の引き継ぎも行う）で登録する
+    let r = null;
+    if (opts && opts.seq) { for (const it of items) for (const a of it.aliases) await window.synAddAlias(field, a, it.canonical); }
+    else r = await window.synAddAliasesMany(field, items);
     const after = window.synGetNormalizeMap(field);
     const entries = [];
     items.forEach(it => it.aliases.forEach(a => {
@@ -200,8 +208,8 @@
       if (opts.apply && isAdmin()) await append([{ kind: 'run' }]);
       if (opts.notify) {
         const c = counts(res);
-        if (applied && applied.added) toast('🔍 ゆらぎチェック：別名 ' + applied.added + ' 件を自動登録しました' + (c.review + c.human ? '（要確認 ' + (c.review + c.human) + ' 件：マスター管理で確認できます）' : ''), 'success', 6000);
-        else if (c.review + c.human) toast('🔍 ゆらぎチェック：確認が必要なものが ' + (c.review + c.human) + ' 件あります（マスター管理）', 'info', 6000);
+        if (applied && applied.added) toast('🔍 表記ゆれチェック：別名 ' + applied.added + ' 件を自動登録しました' + (c.review + c.human ? '（要確認 ' + (c.review + c.human) + ' 件：マスター管理で確認できます）' : ''), 'success', 6000);
+        else if (c.review + c.human) toast('🔍 表記ゆれチェック：確認が必要なものが ' + (c.review + c.human) + ' 件あります（マスター管理）', 'info', 6000);
       }
       return res;
     } catch (e) {
@@ -211,23 +219,57 @@
   }
   window.driftRunNow = () => run({ apply: isAdmin(), notify: true });
 
+  // ---------- 「別の名前にまとめる」用：名前の入力ダイアログと、提案する名前 ----------
+  function askName(opts) {
+    return new Promise(resolve => {
+      const ov = document.createElement('div'); ov.className = 'confirm-overlay';
+      const dlg = document.createElement('div'); dlg.className = 'confirm-dialog'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true');
+      const h = document.createElement('h3'); h.className = 'confirm-title'; h.textContent = opts.title; dlg.appendChild(h);
+      const body = document.createElement('div'); body.className = 'confirm-body';
+      (opts.lines || []).forEach(t => { const p = document.createElement('p'); p.textContent = t; body.appendChild(p); });
+      const inp = document.createElement('input'); inp.type = 'text'; inp.id = 'driftMergeName'; inp.className = 'drift-merge-input'; inp.value = opts.value || ''; inp.setAttribute('data-allow-focus', '1');
+      body.appendChild(inp); dlg.appendChild(body);
+      const act = document.createElement('div'); act.className = 'confirm-actions';
+      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-cancel'; cancel.textContent = 'やめる';
+      const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn-primary'; ok.textContent = opts.okLabel || 'まとめる';
+      act.appendChild(cancel); act.appendChild(ok); dlg.appendChild(act); ov.appendChild(dlg); document.body.appendChild(ov);
+      const done = v => { document.removeEventListener('keydown', onKey, true); ov.remove(); resolve(v); };
+      const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } else if (e.key === 'Enter' && document.activeElement === inp) { e.preventDefault(); done(inp.value.trim() || null); } };
+      document.addEventListener('keydown', onKey, true);
+      cancel.addEventListener('click', () => done(null));
+      ok.addEventListener('click', () => done(inp.value.trim() || null));
+      ov.addEventListener('pointerdown', e => { if (e.target === ov) done(null); });
+      inp.focus(); inp.select();
+    });
+  }
+  // まとめる名前の提案：全部が「社名(括弧)」で社名が同じなら社名、そうでなければ共通の先頭部分、無ければ先頭の名前
+  function suggestName(names) {
+    const P = window.DriftEngine && window.DriftEngine.parenOf;
+    const ps = names.map(n => (P ? P(n) : null));
+    if (ps.every(Boolean) && new Set(ps.map(x => x.base.toLowerCase())).size === 1) return ps[0].base;
+    let pre = names[0];
+    names.forEach(n => { let i = 0; while (i < pre.length && i < n.length && pre[i].toLowerCase() === n[i].toLowerCase()) i++; pre = pre.slice(0, i); });
+    pre = pre.replace(/[\s\-_/.,(（・]+$/, '');
+    return pre.length >= 3 ? pre : names[0];
+  }
+
   // ---------- カード ----------
-  const nameBtn = (idx, label, cls) => `<button type="button" class="drift-btn${cls ? ' ' + cls : ''}" onclick="driftAct(${idx})">${label}</button>`;
+  const nameBtn = (idx, label, cls, tip) => `<button type="button" class="drift-btn${cls ? ' ' + cls : ''}" onclick="driftAct(${idx})"${tip ? ' title="' + tip + '"' : ''}>${label}</button>`;
   const act = a => { _acts.push(a); return _acts.length - 1; };
 
   function render() {
     const el = document.getElementById('driftCard'); if (!el) return;
-    if (!cloudOn()) { el.innerHTML = ''; return; }
+    if (!cloudOn() || !isAdmin()) { el.innerHTML = ''; return; }   // 表記ゆれチェックは管理者だけ（メンバーには出さない）
     _acts = [];
     if (!_res) {
-      el.innerHTML = '<div class="drift-head"><span class="drift-title">🔍 ゆらぎチェック</span><span class="drift-sub">' + (_busy ? '確認しています…' : '準備しています…') + '</span></div>';
+      el.innerHTML = '<div class="drift-head"><span class="drift-title">🔍 表記ゆれチェック</span><span class="drift-sub">' + (_busy ? '確認しています…' : '準備しています…') + '</span></div>';
       if (!_busy && !_kicked && typeof window.statsMastersReady === 'function' && window.statsMastersReady()) { _kicked = true; run({ apply: false }); }
       return;
     }
     const c = counts(_res);
     const dv = derive();
     const last = dv.lastRun;
-    const head = '<div class="drift-head"><span class="drift-title">🔍 ゆらぎチェック</span>' +
+    const head = '<div class="drift-head"><span class="drift-title">🔍 表記ゆれチェック</span>' +
       `<span class="drift-sub">${last ? '前回の自動チェック ' + esc(fmt(last)) : '自動チェックはまだ実行されていません'}（管理者のログイン時、1 週間おき）${_shared ? '・🌐 チームで共有' : '・この端末だけに記録（docs/sql/drift-log.sql を実行すると共有されます）'}</span>` +
       `<button type="button" class="drift-btn drift-run" onclick="driftRunNow()"${_busy ? ' disabled' : ''}>${_busy ? '確認中…' : '今すぐチェック'}</button></div>`;
     const hint = '<p class="drift-note">別名にしても、過去の案件に入っている表記は書き換わりません（統計はまとめて数えられます）。過去の案件の表記も揃えたいときは「エイリアス是正」の一括置換から。</p>';
@@ -256,13 +298,16 @@
       r.pick.forEach(p => {
         rev += `<li><span class="drift-fld">${esc(LBL[f])}</span>読みが同じ表記が複数あります（代表が未決定）：` +
           p.variants.map(v => `「${esc(v.value)}」<small>${v.count}件</small>`).join(' ') + '<div class="drift-actions">' +
-          p.variants.map(v => nameBtn(act({ t: 'alias', field: f, canonical: v.value, aliases: p.variants.filter(x => x !== v).map(x => x.value) }), `「${esc(v.value)}」を代表にする`, v.value === p.suggested ? 'drift-primary' : '')).join('') + '</div></li>';
+          p.variants.map(v => nameBtn(act({ t: 'alias', field: f, canonical: v.value, aliases: p.variants.filter(x => x !== v).map(x => x.value) }), `「${esc(v.value)}」を代表にする`, v.value === p.suggested ? 'drift-primary' : '')).join('') +
+          nameBtn(act({ t: 'merge', field: f, names: p.variants.map(v => v.value) }), '別の名前にまとめる…', 'drift-ghost') + '</div></li>';
       });
       r.near.slice(0, 40).forEach(n => {
         rev += `<li><span class="drift-fld">${esc(LBL[f])}</span>「${esc(n.a)}」<small>${n.aCount}件</small> ≈ 「${esc(n.b)}」<small>${n.bCount}件</small><span class="drift-why">${esc(n.reason)}</span><div class="drift-actions">` +
           nameBtn(act({ t: 'alias', field: f, canonical: n.suggest.canonical, aliases: [n.suggest.alias] }), `「${esc(n.suggest.alias)}」を「${esc(n.suggest.canonical)}」の別名にする`, 'drift-primary') +
           nameBtn(act({ t: 'alias', field: f, canonical: n.suggest.alias, aliases: [n.suggest.canonical] }), '逆にする', 'drift-ghost') +
-          nameBtn(act({ t: 'dismiss', field: f, a: n.a, b: n.b }), '≠ 別物', 'drift-ghost') + '</div></li>';
+          nameBtn(act({ t: 'merge', field: f, names: [n.a, n.b] }), '別の名前にまとめる…', 'drift-ghost') +
+          nameBtn(act({ t: 'snooze', field: f, a: n.a, b: n.b }), '保留（30日）', 'drift-ghost') +
+          nameBtn(act({ t: 'dismiss', field: f, a: n.a, b: n.b }), '≠ 別物', 'drift-ghost', '別の会社・別のものなので、まとめません（この組み合わせは、もう候補に出ません）') + '</div></li>';
       });
       if (r.near.length > 40) rev += `<li class="drift-more">${esc(LBL[f])}：ほか ${r.near.length - 40} 件（上から順に片付けると出てきます）</li>`;
     });
@@ -273,11 +318,15 @@
     FIELDS.forEach(([f]) => (_res[f] ? _res[f].human : []).forEach(h => {
       const vs = h.variants.map(v => `「${esc(v.value)}」<small>${v.count}件</small>`).join(' ');
       hum += `<li><span class="drift-fld">${esc(LBL[f])}</span>${vs}<span class="drift-why">${esc(h.note)}</span>` +
-        (h.kind === 'multi-master' ? '<div class="drift-actions">' + h.masters.slice(0, 3).map(m => nameBtn(act({ t: 'jump', field: f, value: m }), `「${esc(m)}」を開く`, 'drift-ghost')).join('') + '</div>' : '') + '</li>';
+        (h.kind === 'multi-master' ? '<div class="drift-actions">' + h.masters.slice(0, 3).map(m => nameBtn(act({ t: 'jump', field: f, value: m }), `「${esc(m)}」を開く`, 'drift-ghost')).join('') + '</div>' : '') +
+        (h.kind === 'paren' ? '<div class="drift-actions">' +
+          nameBtn(act({ t: 'merge', field: f, names: h.pair }), '同じ会社として別の名前にまとめる…', 'drift-primary') +
+          nameBtn(act({ t: 'snooze', field: f, a: h.pair[0], b: h.pair[1] }), '保留（30日）', 'drift-ghost') +
+          nameBtn(act({ t: 'dismiss', field: f, a: h.pair[0], b: h.pair[1] }), '≠ 別物（このまま）', 'drift-ghost', '別のものなので、まとめません（この組み合わせは、もう候補に出ません）') + '</div>' : '') + '</li>';
     }));
     if (hum) body += sec('human', '🔵 人が判断（自動では触りません）', c.human, '<ul class="drift-list">' + hum + '</ul>', 'human');
 
-    if (!body) body = '<p class="drift-ok">✅ 確認が必要なゆらぎはありません。</p>';
+    if (!body) body = '<p class="drift-ok">✅ 確認が必要な表記ゆれはありません。</p>';
     el.innerHTML = head + body + hint;
   }
   window.driftRenderCard = render;
@@ -289,6 +338,24 @@
       await append([{ kind: 'dismiss', field: a.field, alias: a.a, canonical: a.b }]);
       await analyzeAll(); render(); toast('別物として記録しました（今後は候補に出しません' + (_shared ? '。チーム全員に反映されます' : '・この端末のみ') + '）', 'info', 3500); return;
     }
+    if (a.t === 'snooze') {
+      const d = new Date(Date.now() + 30 * 86400000);
+      const ymd = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      await append([{ kind: 'dismiss', field: a.field, alias: a.a, canonical: a.b, note: 'snooze:' + ymd }]);
+      await analyzeAll(); render(); toast('30 日間（' + ymd + ' まで）保留にしました。そのあとまた候補に出ます', 'info', 3500); return;
+    }
+    if (a.t === 'merge') {
+      const name = await askName({
+        title: '別の名前にまとめる',
+        lines: ['次の表記を、ひとつの名前の別名としてまとめます。まとめる名前（マスター名）を入れてください。', a.names.map(n => '・' + n).join('\n'), '過去の案件の表記は書き換わりません（統計はまとめて数えられます）。'],
+        value: suggestName(a.names), okLabel: 'この名前でまとめる',
+      });
+      if (!name) return;
+      const r = await registerAliases(a.field, [{ canonical: name, aliases: a.names.filter(x => x !== name) }], 'manual', { seq: true });
+      if (r.requested) toast('📨 管理者への申請を出しました（' + r.requested + ' 件）', 'success');
+      else if (r.added) toast('✅「' + name + '」に ' + r.added + ' 件をまとめました', 'success');
+      await analyzeAll(); render(); return;
+    }
     if (a.t === 'jump') { if (typeof window.statsJumpToMaster === 'function') window.statsJumpToMaster(a.field, a.value, true); return; }
     if (a.t === 'undo') {
       if (!isAdmin()) return;
@@ -299,10 +366,12 @@
       await analyzeAll(); render(); return;
     }
     if (a.t === 'alias') {
-      const r = await registerAliases(a.field, [{ canonical: a.canonical, aliases: a.aliases }], 'manual');
+      // 手動の操作は、マスターの名前を別名にする場合（「逆にする」など）もあるため、1 件ずつ synAddAlias（マスターの付け替え・詳細の合流つき）で登録する
+      const r = await registerAliases(a.field, [{ canonical: a.canonical, aliases: a.aliases }], 'manual', { seq: true });
       if (r.requested) toast('📨 管理者への申請を出しました（' + r.requested + ' 件）', 'success');
       else if (r.restricted) toast('マスター・別名の変更は管理者が行います', 'warn');
       else if (r.added) toast('✅ 別名 ' + r.added + ' 件を登録しました', 'success');
+      else toast('別名を登録できませんでした（すでに登録済みか、書き込みに失敗しました）。マスター管理で状態を確認してください', 'warn', 6000);
       await analyzeAll(); render();
     }
   };

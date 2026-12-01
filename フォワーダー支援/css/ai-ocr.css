@@ -1,0 +1,66 @@
+/* 📷 画像を AI で読む（js/quote/ai-ocr.js・2026-11）— body 直下のモーダル */
+#aoModal { display: none; position: fixed; inset: 0; z-index: 2600; background: rgba(16, 24, 40, .45); align-items: center; justify-content: center; padding: 16px; }
+#aoModal.open { display: flex; }
+#aoModal .ao-box { background: var(--card-bg, #fff); color: var(--text, #1f2937); width: min(980px, 100%); max-height: calc(100vh - 32px); overflow: auto; border-radius: 12px; padding: 16px 18px; box-shadow: 0 12px 40px rgba(0, 0, 0, .25); font-size: var(--text-base, 14px); line-height: var(--lh-ui, 1.5); }
+#aoModal .ao-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#aoModal .ao-head h3 { margin: 0; font-size: var(--text-lg, 16px); }
+#aoModal .ao-x { border: 0; background: none; font-size: 18px; min-width: 44px; min-height: 44px; cursor: pointer; color: inherit; }
+#aoModal .ao-sub { margin: 4px 0 10px; color: var(--text-muted, #57606a); font-size: var(--text-sm, 13px); }
+#aoModal .ao-banner { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #fff7e6; border: 1px solid #f0c36d; color: #7a4b00; font-size: var(--text-sm, 13px); }
+#aoModal .ao-banner[hidden], #aoModal .ao-edit[hidden], #aoModal .ao-pick[hidden], #aoModal .ao-pager[hidden], #aoModal .ao-sel[hidden] { display: none; }
+#aoModal .ao-pick { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 28px 16px; border: 2px dashed var(--border, #d0d7de); border-radius: 10px; justify-content: center; color: var(--text-muted, #57606a); }
+#aoModal button { font-family: inherit; font-size: var(--text-sm, 13px); min-height: 36px; padding: 4px 12px; border-radius: 6px; border: 1px solid #98a2b3; background: #fff; color: #1f2937; cursor: pointer; }
+#aoModal button:disabled { opacity: .5; cursor: default; }
+#aoModal .ao-primary { background: #2f5fb3; border-color: #2f5fb3; color: #fff; font-weight: 600; }
+#aoModal .ao-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#aoModal .ao-tool[aria-pressed="true"] { background: #e8f0fb; border-color: #2f5fb3; color: #1d3f7a; font-weight: 600; }
+#aoModal .ao-pager { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+#aoModal .ao-hint { margin: 6px 0; font-size: var(--text-sm, 13px); color: var(--text-muted, #57606a); }
+#aoModal .ao-scroll { overflow: auto; max-height: 58vh; max-width: 100%; border: 1px solid var(--border, #d0d7de); background: #f6f7f9; }
+#aoModal .ao-stage { position: relative; display: inline-block; vertical-align: top; touch-action: none; }
+#aoModal #aoCanvas { display: block; max-width: none; max-height: none; cursor: crosshair; }
+#aoModal .ao-zoom { display: inline-flex; align-items: center; gap: 2px; }
+#aoModal .ao-zoom button { min-width: 36px; padding: 4px 8px; }
+#aoModal #aoZoom { min-width: 58px; font-variant-numeric: tabular-nums; }
+#aoModal .ao-pgsend { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: var(--text-sm, 13px); cursor: pointer; }
+#aoModal .ao-pgsend input { width: 16px; height: 16px; }
+#aoModal .ao-pages { margin: 0 0 6px; font-size: var(--text-sm, 13px); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#aoModal .ao-pages[hidden] { display: none; }
+#aoModal .ao-pages .ao-yet { color: #9a4a06; }
+#aoModal .ao-sel { position: absolute; pointer-events: none; }
+#aoModal .ao-sel.is-crop { border: 2px dashed #2f5fb3; background: rgba(47, 95, 179, .08); }
+#aoModal .ao-sel.is-black { background: rgba(0, 0, 0, .7); }
+#aoModal .ao-size { margin: 4px 0 8px; font-size: var(--text-xs, 12px); color: var(--text-muted, #57606a); }
+#aoModal .ao-check { border: 1px solid var(--border, #d0d7de); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; }
+#aoModal .ao-check legend { font-size: var(--text-sm, 13px); font-weight: 600; padding: 0 4px; }
+#aoModal .ao-check label { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; font-size: var(--text-sm, 13px); cursor: pointer; }
+#aoModal .ao-check input { margin-top: 3px; width: 16px; height: 16px; }
+#aoModal .ao-foot { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  #aoModal { padding: 0; align-items: flex-end; }
+  #aoModal .ao-box { border-radius: 12px 12px 0 0; max-height: 92vh; }
+  #aoModal button { min-height: 44px; }
+  #aoModal .ao-foot button { flex: 1 1 100%; }
+}
+@media print { #aoModal { display: none !important; } }
+
+/* 🤖 文を AI で読む（メール取込・email-import.js eiAiRead） */
+#tab-quote-make .ei-parse-bar .ei-ai-btn, .ei-parse-bar .ei-ai-btn { padding: 6px 14px; min-height: 36px; border: 1px solid #2f5fb3; border-radius: 6px; background: #fff; color: #1d3f7a; font-weight: 600; cursor: pointer; font-family: inherit; font-size: var(--text-sm, 13px); }
+#tab-quote-make .ei-unread .ei-unread-ai { margin-top: 8px; padding: 5px 12px; border: 1px solid #2f5fb3; border-radius: 6px; background: #2f5fb3; color: #fff; cursor: pointer; font-size: var(--text-sm, 13px); font-weight: 600; }
+.ei-ai-preview { margin-top: 8px; }
+.ei-ai-preview .ei-ai-pv-h { font-size: var(--text-xs, 12px); color: var(--text-muted, #57606a); margin-bottom: 4px; }
+.ei-ai-preview pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; background: #f6f7f9; border: 1px solid var(--border, #d0d7de); border-radius: 6px; padding: 8px 10px; font-size: var(--text-xs, 12px); line-height: 1.6; margin: 0 0 8px; }
+.ei-ai-preview .ei-ai-ok { display: flex; gap: 8px; align-items: flex-start; font-size: var(--text-sm, 13px); cursor: pointer; }
+.ei-ai-preview .ei-ai-ok input { margin-top: 3px; width: 16px; height: 16px; }
+#tab-quote-make #eiReviewWrap .ei-ccy.ei-need { border-color: #d1242f; background: #fff1f0; }
+
+/* 🔢 AI の料金（目安）の合計 */
+.ao-cost { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--bg-subtle, #f6f8fa); border: 1px solid var(--border, #d0d7de); font-size: var(--text-sm, 13px); color: var(--text, #1f2328); }
+.ao-cost summary { cursor: pointer; line-height: 1.6; }
+.ao-cost summary b { margin: 0 6px; }
+.ao-cost ul { margin: 6px 0 0; padding-left: 18px; }
+.ao-cost li { margin: 2px 0; }
+.ao-cost-sub { margin-top: 6px; font-weight: 600; }
+.ao-cost-note { margin: 6px 0 0; color: var(--text-muted, #57606a); font-size: var(--text-xs, 12px); }
+.ao-cost.is-missing { color: var(--text-muted, #57606a); }
+.ei-ai-cost { margin-top: 10px; }
