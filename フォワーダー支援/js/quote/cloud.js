@@ -1919,6 +1919,9 @@
     ['scroll', 'wheel', 'mousemove', 'touchstart', 'touchmove'].forEach(ev =>
       window.addEventListener(ev, mark, { capture: true, passive: true }));
   }
+  function _importBusy() {
+    return !!document.querySelector('#emailImportModal.open, #aoModal.open, #importChooser.open');
+  }
   function _startLockHeartbeat(id) {
     _stopLockHeartbeat();
     _lastLockActivity = Date.now();
@@ -1926,6 +1929,8 @@
     _lockTimer = setInterval(async () => {
       if (_lockHeldId !== id) return;
       // 10分以上 無操作なら「放置」とみなし、自分でロックを解放して閲覧モードへ
+      // 取り込み（メール・PDF・画像の AI 読み取り）の画面を開いている間は、確認に時間がかかるので放置とみなさない
+      if (_importBusy()) _lastLockActivity = Date.now();
       if (Date.now() - _lastLockActivity > LOCK_IDLE_LIMIT_MS) { _onSelfIdleRelease(id); return; }
       const held = await _renewLock(id);     // 更新のみ
       // 通信中に自分で保存・解放・放置解放した場合は何もしない（解放済みのロックを握り直さない）

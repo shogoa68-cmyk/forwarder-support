@@ -12,7 +12,9 @@
 // 呼び方（POST・JSON・Authorization: Bearer <ログイン中のアクセストークン>）
 //   {action:'status'} → {ok, ready, reason, model}
 //   {action:'ask', question, history:[{role,text}], screen, level, excerpts:[{id,title,text,lessons}], toc:[{id,title}]}
-//     → {ok, answer, chapters:[id], lesson}
+//     → {ok, answer, chapters:[id], lesson, usage:{model,input,output,cacheRead,cacheWrite,total,usd}, logged}
+//   使った量（トークン）と料金の目安は、表 ai_usage_log（docs/sql/ai-usage.sql）に 1 行ずつ残す（量だけ・中身は残さない）
+//   ※ SUPABASE_SERVICE_ROLE_KEY は Supabase が自動で渡す（記録を書くときだけ使う）
 //
 // 必要な「秘密の設定」（supabase secrets set …・リポジトリには絶対に書かない）
 //   ANTHROPIC_API_KEY   … Claude API の鍵（AI OCR と同じ鍵でよい）
@@ -133,11 +135,52 @@ function isOriginAllowed(origin: string, list: string[]): boolean {
   if (list.length) return list.includes(origin);
   return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 }
+
+// ---------- 使った量（トークン）と料金の目安（ai-ocr と同じ計算・表 ai_usage_log に 1 行ずつ残す） ----------
+// 100 万トークンあたりの米ドル（Anthropic の公開価格。in＝読む・out＝書く・cr＝キャッシュから読む・cw＝キャッシュに書く）
+const PRICES: Record<string, { in: number; out: number; cr: number; cw: number }> = {
+  'claude-opus-5-5': { in: 4, out: 20, cr: 0.20, cw: 5 },
+  'claude-opus-5': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-opus-4-8': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-opus-4-7': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.10, cw: 2.5 },
+  'claude-sonnet-5': { in: 2, out: 10, cr: 0.20, cw: 2.5 },
+  'claude-fable-5-2': { in: 8, out: 40, cr: 0.20, cw: 10 },
+  'claude-haiku-5-5': { in: 0.10, out: 0.50, cr: 0.01, cw: 0.125 },
+};
+type Usage = { model: string; input: number; output: number; cacheRead: number; cacheWrite: number; total: number; usd: number | null };
+const _un0 = (v: unknown) => { const x = Number(v); return isFinite(x) && x > 0 ? Math.round(x) : 0; };
+const _ustr = (v: unknown, n: number) => String(v == null ? '' : v).trim().slice(0, n);
+const _priceOf = (m: string) => PRICES[String(m || '').replace(/-\d{8}$/, '')] || null;
+// 応答の usage から合計を出す。断られて別のモデルが答えたとき（fallback）は usage.iterations に試した分が並ぶので全部足す
+function usageOf(r: Record<string, unknown> | null | undefined, fallbackModel: string): Usage {
+  const model = _ustr(r && r.model, 60) || fallbackModel;
+  const u = (r && r.usage && typeof r.usage === 'object') ? r.usage as Record<string, unknown> : {};
+  const its = Array.isArray(u.iterations) && u.iterations.length ? u.iterations as Record<string, unknown>[] : [u];
+  let input = 0, output = 0, cacheRead = 0, cacheWrite = 0, usd = 0, known = true;
+  its.forEach((it) => {
+    const i = _un0(it.input_tokens), o = _un0(it.output_tokens), cr = _un0(it.cache_read_input_tokens), cw = _un0(it.cache_creation_input_tokens);
+    input += i; output += o; cacheRead += cr; cacheWrite += cw;
+    const p = _priceOf(_ustr(it.model, 60) || model);
+    if (!p) known = false; else usd += (i * p.in + o * p.out + cr * p.cr + cw * p.cw) / 1e6;
+  });
+  return { model, input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite, usd: known ? Math.round(usd * 1e6) / 1e6 : null };
+}
+// 記録の表（ai_usage_log）に入れる 1 行。質問・答えの中身は入れない＝量と料金だけ
+function usageRow(u: Usage, result: string, email: string) {
+  return {
+    fn: 'ai-trainer', action: 'ask', result: _ustr(result, 20) || 'ok',
+    used_by: _ustr(email, 200).toLowerCase(), model: _ustr(u.model, 60),
+    input_tokens: u.input, output_tokens: u.output, cache_read: u.cacheRead, cache_write: u.cacheWrite,
+    cost_usd: u.usd, rows: 0,
+  };
+}
 // ======== logic.ts ここまで ========
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';   // 使った量の記録（ai_usage_log）を書くときだけ使う
 const rateLog = new Map<string, number[]>();
 
 function corsFor(req: Request): Record<string, string> {
@@ -164,6 +207,16 @@ async function authUser(req: Request): Promise<{ email: string } | null> {
   const { data: isMember, error: e2 } = await userClient.rpc('is_team_member');
   if (e2 || isMember !== true) return null;
   return { email: data.user.email.toLowerCase() };
+}
+
+// 使った量を表に 1 行残す（失敗しても答えは返す）
+async function logUsage(u: Usage, result: string, email: string): Promise<boolean> {
+  if (!SB_SERVICE) return false;
+  try {
+    const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+    const { error } = await admin.from('ai_usage_log').insert(usageRow(u, result, email));
+    return !error;
+  } catch (_e) { return false; }
 }
 
 Deno.serve(async (req) => {
@@ -195,14 +248,19 @@ Deno.serve(async (req) => {
     } as never);
     // deno-lint-ignore no-explicit-any
     const r = response as any;
-    if (r.stop_reason === 'refusal') return fail(req, 422, 'refused', 'この質問には答えられませんでした。言葉を変えて聞いてみてください');
-    if (r.stop_reason === 'max_tokens') return fail(req, 422, 'too_long', '答えが長くなりすぎました。質問を短くしてみてください');
+    const usage = usageOf(r, st.model);
+    // 失敗でも料金はかかるので、量は記録して応答にも入れる
+    const failU = (status: number, code: string, msg: string) => logUsage(usage, code, user.email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage, logged }, status));
+    if (r.stop_reason === 'refusal') return failU(422, 'refused', 'この質問には答えられませんでした。言葉を変えて聞いてみてください');
+    if (r.stop_reason === 'max_tokens') return failU(422, 'too_long', '答えが長くなりすぎました。質問を短くしてみてください');
     const text = (r.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
     let parsed: unknown = null;
-    try { parsed = JSON.parse(text); } catch (_e) { return fail(req, 502, 'bad_output', '答えの形が正しくありませんでした。もう一度どうぞ'); }
+    try { parsed = JSON.parse(text); } catch (_e) { return failU(502, 'bad_output', '答えの形が正しくありませんでした。もう一度どうぞ'); }
     const out = cleanAnswer(parsed, chk.ask);
-    console.log(JSON.stringify({ event: 'ai_trainer_ask', qlen: chk.ask.question.length, excerpts: chk.ask.excerpts.length }));   // 件数と長さだけ（中身・人は書かない）
-    return json(req, { ok: true, ...out });
+    const logged = await logUsage(usage, 'ok', user.email);
+    console.log(JSON.stringify({ event: 'ai_trainer_ask', qlen: chk.ask.question.length, excerpts: chk.ask.excerpts.length, tokens: usage.total, logged }));   // 件数と長さだけ（中身・人は書かない）
+    return json(req, { ok: true, ...out, usage, logged });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI が混み合っています。少し待ってからもう一度どうぞ');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI の鍵が正しくありません（管理者が確認してください）');

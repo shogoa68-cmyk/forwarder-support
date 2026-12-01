@@ -98,6 +98,18 @@
 .trn-form textarea { flex: 1; min-height: 44px; max-height: 140px; resize: vertical; box-sizing: border-box; padding: 10px; border: 1px solid #98a2b3; border-radius: 8px; font: inherit; background: var(--man-bg); color: var(--man-ink); }
 .trn-form textarea:focus { outline: none; border-color: var(--man-pri); box-shadow: 0 0 0 3px var(--man-pri-50); }
 .trn-send { min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--man-pri); color: #fff; font-weight: 700; cursor: pointer; }
+.trn-fb { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--man-line, #e4e7ec); font-size: var(--text-xs, 12px); color: var(--man-sub); }
+.trn-fb-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.trn-fb-btn { flex: 1 1 auto; min-height: 36px; padding: 6px 10px; border: 1px solid var(--man-line, #d0d5dd); border-radius: 8px; background: var(--man-bg, #fff); color: var(--man-ink); cursor: pointer; font-size: var(--text-sm, 13px); }
+.trn-fb-btn:hover { border-color: var(--man-pri-200); color: var(--man-pri); }
+.trn-fbask { display: block; margin-top: 6px; padding: 2px 0; border: 0; background: none; color: var(--man-sub); font-size: var(--text-xs, 12px); text-decoration: underline; cursor: pointer; }
+.trn-fbask:hover { color: var(--man-pri); }
+.trn-use { display: block; margin-top: 6px; font-size: var(--text-xs, 12px); color: var(--man-sub); font-variant-numeric: tabular-nums; }
+.trn-use-box { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--man-line); border-radius: 8px; font-size: var(--text-sm, 13px); color: var(--man-ink); }
+.trn-use-box span { font-variant-numeric: tabular-nums; color: var(--man-sub); }
+#trnUsage .ao-cost { font-size: var(--text-sm, 13px); }
+#trnUsage { overflow-y: auto; }
+#trnUsage > * { flex-shrink: 0; }
 .trn-note { margin: 8px 0 0; font-size: var(--text-xs, 12px); color: var(--man-sub); line-height: 1.6; }
 .trn-lead { margin: 0 0 4px; font-size: var(--text-sm, 13px); color: var(--man-sub); line-height: 1.7; }
 .trn-lesson { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--man-line); border-radius: 10px; }
@@ -107,7 +119,8 @@
 .trn-link { align-self: flex-start; margin-top: 8px; border: 0; background: none; color: var(--man-pri); cursor: pointer; font-size: var(--text-sm, 13px); text-decoration: underline; }
 @media (max-width: 600px) {
   .trn-panel { left: 0; right: 0; bottom: 0; width: auto; max-width: none; height: 78vh; border-radius: 16px 16px 0 0; }
-  .trn-tab, .trn-sug, .trn-ref { min-height: 44px; }
+  .trn-tab, .trn-sug, .trn-ref, .trn-fb-btn { min-height: 44px; }
+  .trn-fbask { min-height: 44px; }
   .trn-form textarea { font-size: 16px; }
 }
 

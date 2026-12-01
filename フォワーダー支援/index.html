@@ -64,6 +64,7 @@
 <link rel="stylesheet" href="css/calc-b.css">
 <link rel="stylesheet" href="css/peek.css">
 <link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/email-import-a.css">
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
    ?theme=industry / ?theme=classic のURLパラメータでも一時的に切替可（localStorage に保存される）。 */
@@ -2553,6 +2554,12 @@
           <button type="button" class="tb-menu-item tb-mi-simple" onclick="openSubconRequestMail(); closeTbMenus()">
             <span class="tb-mi-icon">✉️</span><span class="tb-mi-body"><span class="tb-mi-title">サブコン依頼メール</span><span class="tb-mi-sub">見積・作業の依頼メールを作る</span></span>
           </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" onclick="quoteTableCopy({format:'text'}); closeTbMenus()">
+            <span class="tb-mi-icon">📋</span><span class="tb-mi-body"><span class="tb-mi-title">明細をテキストでコピー</span><span class="tb-mi-sub">メール・チャットに貼れる文章（仕入・利益つきの社内用）</span></span>
+          </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" onclick="quoteTableCopy({format:'tsv'}); closeTbMenus()">
+            <span class="tb-mi-icon">📊</span><span class="tb-mi-body"><span class="tb-mi-title">明細を表の形でコピー</span><span class="tb-mi-sub">Excel・スプレッドシートに貼り付けできる（タブ区切り）</span></span>
+          </button>
           <div class="tb-menu-group tb-mi-simple">設定</div>
           <div class="tb-menu-item tb-mi-simple tb-mi-scale tb-mi-static"><span class="tb-mi-icon">📐</span><span class="tb-mi-body"><span class="tb-mi-title">表示の大きさ</span>
             <span class="tb-segrow"><button type="button" class="tb-seg-btn layout-scale-btn" data-scale="lg" onclick="setLayoutScale('lg')">大</button><button type="button" class="tb-seg-btn layout-scale-btn" data-scale="md" onclick="setLayoutScale('md')">中</button><button type="button" class="tb-seg-btn layout-scale-btn" data-scale="sm" onclick="setLayoutScale('sm')">小</button></span></span></div>
@@ -4423,15 +4430,46 @@
     </div>
     <!-- 📩 メール取込モーダル（貼り付け→解析→レビュー→挿入/新規展開） -->
     <div id="emailImportModal" onclick="if(event.target===this)closeEmailImport()">
-      <div id="emailImportBox">
+      <!-- 📩 メール取込（Design 54 案A）：全画面。① 貼る → ② 確かめる（左に元のメール・右に読み取った明細）→ ③ 入れる（下の帯） -->
+      <div id="emailImportBox" data-ei-step="paste">
         <div class="ei-head">
-          <h3 id="eiTitle">📩 メール取込（見積データ化）</h3>
-          <button type="button" class="ei-close" onclick="closeEmailImport()" title="閉じる">✕</button>
+          <h3 id="eiTitle">📩 メール取込</h3>
+          <span class="ei-svchip" id="eiSvChip" hidden></span>
+          <ol class="ei-steps" id="eiSteps" aria-label="手順">
+            <li data-s="paste"><button type="button" onclick="eiGoStep('paste')"><i>1</i>貼る</button></li>
+            <li data-s="review"><button type="button" onclick="eiGoStep('review')"><i>2</i>確かめる</button></li>
+            <li data-s="insert"><span><i>3</i>入れる</span></li>
+          </ol>
+          <button type="button" class="ei-rules-btn" id="eiRulesBtn" hidden onclick="eiToggleRules()" aria-expanded="false"></button>
+          <span class="ei-head-sp"></span>
+          <button type="button" class="ei-ai-prompt-btn" onclick="eiCopyAiPrompt()" title="業者からの見積（メール本文・PDFのテキスト・表など）をGemini/Copilot/Claude/ChatGPT等に貼り付けて、この画面が高精度で読み取れる書式へ変換させるためのプロンプトをコピーします">🤖 AI 整形用プロンプト</button>
+          <button type="button" class="ei-help-btn" onclick="eiToggleHelp()" title="この画面の使い方" aria-expanded="false">?</button>
+          <button type="button" class="ei-close" onclick="closeEmailImport()" title="閉じる（Esc）" aria-label="閉じる">✕</button>
         </div>
-        <p class="ei-desc" id="eiDesc">メールで提示した見積の本文を貼り付けて「解析」を押してください。自アプリのメール形式は高精度で復元でき、自由文も金額を含む行から明細候補を抽出します。</p>
-        <button type="button" class="ei-ai-prompt-btn" onclick="eiCopyAiPrompt()" title="業者からの見積（メール本文・PDFのテキスト・表など）をGemini/Copilot/Claude/ChatGPT等に貼り付けて、この画面が高精度で読み取れる書式へ変換させるためのプロンプトをコピーします">🤖 AI整形用プロンプトをコピー</button>
+        <div class="ei-help-pop" id="eiHelpPop" hidden>
+          <p class="ei-desc" id="eiDesc">メールで提示した見積の本文を貼り付けて「読み取る」を押してください。自アプリのメール形式は高精度で復元でき、自由文も金額を含む行から明細候補を抽出します。</p>
+          <p class="ei-help-colors"><b>元のメールの色</b>：<span class="ei-c-sel">黄色＝いま選んでいる行</span> <span class="ei-c-unread">橙＝読み取れなかった行</span> <span class="ei-c-rem">灰＝リマーク候補にした行</span></p>
+          <div id="eiHelpHint"></div>
+        </div>
+        <div class="ei-main">
+          <section class="ei-paste" aria-label="① 貼る">
+            <h4 class="ei-paste-h">① メール本文を貼り付けてください</h4>
+            <p class="ei-paste-sub">サブコン・船会社からの見積のメールをそのまま</p>
+            <div id="eiDraftBar" class="ei-draft-bar" hidden></div>
+            <textarea id="eiText" rows="14" placeholder="ここにメール本文を貼り付け…&#10;例）&#10;《東京 → PENANG》&#10;  ・海上運賃20  1 20'GP × 475 USD ＝ 475 USD&#10;  ・THC  1 CNTR × ¥34,900 ＝ ¥34,900"></textarea>
+            <div class="ei-store-meta" id="eiStoreMeta">
+              <label class="ei-sm-new">お客様 <input type="text" id="eiS-customer" list="custSuggestions" placeholder="任意"></label>
+              <label class="ei-sm-new">件名・メモ <input type="text" id="eiS-memo" placeholder="任意（例：○○向け 横浜→PENANG 暫定提示）"></label>
+              <label class="ei-sm-case">この保管のメモ <input type="text" id="eiS-label" placeholder="任意（例：○○社 改定見積 11/2 受領）"></label>
+            </div>
+            <div class="ei-parse-bar">
+              <button type="button" class="ei-parse-btn" onclick="eiParse()">🔍 読み取る</button>
+              <button type="button" class="ei-ai-btn" onclick="eiAiRead('all')" title="貼り付けた文全体を、社名・人名・連絡先を伏せてから AI（Claude）で読みます。送る前に中身を確認できます（管理者の設定が済むまでは使えません）">🤖 AI で読む</button>
+              <span class="ei-head-sp"></span>
+              <button type="button" class="ei-store-btn" onclick="eiStoreRaw()" title="解析せず、貼り付けた原文のまま案件として保管します（あとで「📩 未取込」から表に取り込めます）">📝 原文のまま保管（あとで取り込む）</button>
+            </div>
         <details class="ei-format-help">
-          <summary>💡 高精度で読み取れる書き方を見る（推奨フォーマット）</summary>
+          <summary>💡 高い精度で読める書き方</summary>
           <div class="ei-format-body">
             <p>次のように書くと、品名・数量・単価・通貨まで正確に取り込めます（本アプリのメール本文出力と同じ形式）。</p>
             <pre ondragstart="return false;">【見積番号】QT-2026-001
@@ -4457,24 +4495,45 @@
             <p>上記の形式でなくても<b>金額を含む行</b>なら自由文からも拾いますが、確度は「中」または「要確認」になります。取込後に品名・金額を必ず見直してください。</p>
           </div>
         </details>
-        <div id="eiSvCtx" class="ei-sv-ctx-wrap" hidden></div>
-        <textarea id="eiText" rows="7" placeholder="ここにメール本文を貼り付け…&#10;例）&#10;《東京 → PENANG》&#10;  ・海上運賃20  1 20'GP × 475 USD ＝ 475 USD&#10;  ・THC  1 CNTR × ¥34,900 ＝ ¥34,900"></textarea>
-        <div class="ei-store-meta" id="eiStoreMeta">
-          <label class="ei-sm-new">お客様 <input type="text" id="eiS-customer" list="custSuggestions" placeholder="任意"></label>
-          <label class="ei-sm-new">件名・メモ <input type="text" id="eiS-memo" placeholder="任意（例：○○向け 横浜→PENANG 暫定提示）"></label>
-          <label class="ei-sm-case">この保管のメモ <input type="text" id="eiS-label" placeholder="任意（例：○○社 改定見積 11/2 受領）"></label>
+          </section>
+          <aside class="ei-src" id="eiSrc" aria-label="元のメール">
+            <div class="ei-src-head">
+              <b>① 元のメール</b><span class="ei-src-meta" id="eiSrcMeta"></span>
+              <span class="ei-head-sp"></span>
+              <button type="button" class="ei-link" onclick="eiGoStep('paste')" title="貼り付けた文を直して、もう一度読み取ります（文はそのまま残ります）">✎ 直して読み直す</button>
+              <button type="button" class="ei-src-close" onclick="eiToggleSrc(false)" aria-label="元のメールを閉じる">✕</button>
+            </div>
+            <ol class="ei-src-lines" id="eiSrcLines"></ol>
+          </aside>
+          <section class="ei-right" aria-label="② 読み取った明細">
+            <div class="ei-right-head" id="eiRightHead"></div>
+            <div class="ei-bulk-pop" id="eiBulkPop" hidden></div>
+            <div id="eiReviewWrap"></div>
+          </section>
         </div>
-        <div class="ei-parse-bar">
-          <button type="button" class="ei-parse-btn" onclick="eiParse()">🔍 解析する</button>
-          <button type="button" class="ei-ai-btn" onclick="eiAiRead('all')" title="貼り付けた文全体を、社名・人名・連絡先を伏せてから AI（Claude）で読みます。送る前に中身を確認できます（管理者の設定が済むまでは使えません）">🤖 AI で読む</button>
-          <button type="button" class="ei-store-btn" onclick="eiStoreRaw()" title="解析せず、貼り付けた原文のまま案件として保管します（あとで「📩 未取込」から表に取り込めます）">📝 原文のまま保管（あとで取り込む）</button>
+        <div class="ei-drawer" id="eiSvDrawer" aria-label="読み取りルール">
+          <div class="ei-drawer-head"><b>🧠 読み取りルール</b><button type="button" class="ei-src-close" onclick="eiToggleRules(false)" aria-label="閉じる">✕</button></div>
+          <div id="eiSvCtx" class="ei-sv-ctx-wrap" hidden></div>
         </div>
-        <div id="eiReviewWrap"></div>
+        <div class="ei-newmeta" id="eiNewMeta"></div>
         <div id="eiActions" class="ei-actions" hidden>
-          <div class="ei-act-col">
-            <button type="button" class="ei-act-insert" onclick="eiInsertRows()" title="チェックした行を、今開いている見積テーブルの末尾に追加">✏️ この見積へ行を挿入</button>
-            <span class="ei-act-target" id="eiInsertTarget"></span>
+          <div class="ei-act-sum" id="eiActSum"></div>
+          <button type="button" class="ei-learn-btn ei-act-learn" onclick="eiLearnFromCorrections()" title="品名・カテゴリ・単位を直した行と、✅❌の評価を、このサブコンのルールに追加します（チーム共有）">🧠 修正と評価をルールとして覚える</button>
+          <button type="button" class="ei-draft-btn" onclick="eiDraftSave(true)" title="解析結果と確認作業（直した内容・✅❌ の評価・チェック）をこの端末に控えます。入力のたびにも自動で控えます。開き直すと続きから再開できます">💾 一時保存</button><span class="ei-draft-stamp" id="eiDraftStamp"></span>
+          <span class="ei-head-sp"></span>
+          <span class="ei-act-target" id="eiInsertTarget"></span>
+          <div class="ei-mode-seg" role="group" aria-label="入れ先">
+            <button type="button" data-m="cur" class="on" onclick="eiSetMode('cur')">この見積へ</button>
+            <button type="button" data-m="new" onclick="eiSetMode('new')">新規案件として</button>
           </div>
+          <div class="ei-more-wrap">
+            <button type="button" class="ei-act-more" onclick="eiToggleMore()" title="そのほか" aria-label="そのほか" aria-expanded="false">⋯</button>
+            <div class="ei-more-menu" id="eiMoreMenu" hidden>
+              <label class="ei-sellmode-label" title="既存システムからの移植等、取り込む単価が「売値」しか分からない場合向け。チェックすると、取り込んだ単価は売単価として登録され、仕入単価は空欄になります。挿入後に見積テーブルで行ごとに「仕入単価」を入力すると、乗せ幅が自動で算出されます（売単価－仕入単価）。"><input type="checkbox" id="eiSellMode"> 💰 単価を売値として取り込む</label>
+              <button type="button" class="ei-more-store" onclick="eiToggleMore(false);eiStoreRaw()">📝 原文のまま保管</button>
+            </div>
+          </div>
+          <button type="button" class="ei-act-insert" onclick="eiInsertRows()" title="チェックした行を、今開いている見積テーブルの末尾に追加">✏️ この見積へ行を挿入</button>
           <button type="button" class="ei-act-new" onclick="eiApplyAsNew()" title="入力中の内容をクリアし、取込内容で新しい案件を作る（原文も案件データに保存）">🆕 新規案件として展開</button>
         </div>
       </div>
@@ -5221,6 +5280,7 @@
 <script src="js/quote/input-grid.js"></script>
 <script src="js/quote/group-header-b.js"></script>
 <script src="js/quote/cost-a.js"></script>
+<script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>
 <script src="js/quote/packing-import.js"></script>
 <script src="js/tweaks.js"></script>

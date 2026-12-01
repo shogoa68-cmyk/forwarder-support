@@ -37,6 +37,16 @@
     return out.slice(0, max);
   };
 
+  // 港・空港の名前の後ろの「港」「空港」を外す（「東京港」→「東京」・マスターの別名「東京」とつながるように）。
+  //   外すと 1 文字になる名前（香港・津港）と「〇〇新港」（天津新港）はそのまま。
+  function portName(v) {
+    const s = String(v == null ? '' : v).trim();
+    if (/新港$/.test(s)) return s;
+    const m = s.match(/^(.+?)(?:国際空港|空港|港)$/);
+    return m && m[1].length >= 2 ? m[1] : s;
+  }
+  const portArr = (v, max, len) => arr((Array.isArray(v) ? v : arr(v, 99, len)).map(portName), max, len);
+
   // 1 件の記事を整える。直せない誤り（id・題名・日付が無い）は errors に入れる
   function normalizeArticle(a) {
     const o = (a && typeof a === 'object') ? a : {};
@@ -53,7 +63,7 @@
       importance: Math.min(3, Math.max(1, parseInt(o.importance, 10) || 2)),
       topics: arr(o.topics, LIMITS.topics, 30).filter(t => TOPIC_KEYS.includes(t)),
       companies: arr(o.companies, LIMITS.companies, 80),
-      ports: arr(o.ports, LIMITS.ports, 60),
+      ports: portArr(o.ports, LIMITS.ports, 60),
       routes: arr(o.routes, LIMITS.routes, 80),
       regions: arr(o.regions, LIMITS.regions, 40),
       body: str(o.body, 20000),
@@ -129,5 +139,5 @@
     if (u) out.url = u[0];
     return out;
   }
-  return { TOPICS, TOPIC_KEYS, FIELDS, LIMITS, normalizeArticle, normalizeDigest, normalizeMetrics, canonMetric, parseJmdHeader };
+  return { TOPICS, TOPIC_KEYS, FIELDS, LIMITS, normalizeArticle, normalizeDigest, normalizeMetrics, canonMetric, parseJmdHeader, portName };
 });
