@@ -7,7 +7,7 @@ level: 初級
 open: tab-quote-make
 covers: 
 watch: js/quote/quote-pdf.js, js/quote/preview.js, js/quote/quote-email.js, js/quote/preview-phone.js
-updated: 2026-11-28
+updated: 2026-12-02
 ---
 ## 御見積書（PDF）を出す
 
@@ -20,6 +20,7 @@ updated: 2026-11-28
 
 - **英語で出力**：品名・リマークを英語にします（訳せない文は日本語のまま残り、「未訳」と出ます）。
 - **合計・税サマリを非表示**：案を並べて比べる見積のとき。
+- **小計の表示**・**パターン名を出す**：サブコン・パターン（FCL案 など）の小計や見出しを出すかを選べます。案件ごとに保存されます。
 - **貿易条件の図解**：費用とリスクの分担の図を付けます。
 
 ## メール本文・Excel

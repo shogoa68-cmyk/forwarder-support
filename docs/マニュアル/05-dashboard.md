@@ -7,7 +7,7 @@ level: 初級
 open: tab-quote-make
 covers: 
 watch: js/quote/dash-top.js, js/quote/cloud.js, css/card-c3.css
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 `💼 見積を作る` を押して最初に出る画面が、チームの見積の一覧（ダッシュボード）です。
 

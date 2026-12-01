@@ -31,7 +31,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
   add(0,{title:'<img src=x onerror="window.__xss=1">悪い題名',topics:['港湾・ターミナル'],ports:['釜山']});
   add(0,{title:'税関が密輸の取り締まり',topics:['通関・規制'],companies:['△△物産']});
   add(1,{title:'前の日の記事',topics:['運賃・市況']});
-  for(let i=0;i<6;i++) add(i,{title:'ハイフォンの混雑'+i,topics:['港湾・ターミナル'],ports:['ハイフォン']});   // 直近 2 週で増えている
+  for(let i=0;i<6;i++) add(i,{title:'ハイフォンの混雑'+i,topics:['港湾・ターミナル'],ports:[i<2?'ハイフォン港':'ハイフォン']});   // 「ハイフォン港」も「港」を外してつながる   // 直近 2 週で増えている
   add(40,{title:'昔のハイフォン',topics:['港湾・ターミナル'],ports:['ハイフォン']});
   for(let i=0;i<3;i++) add(20+i,{title:'昔の運賃'+i,topics:['運賃・市況'],companies:['□□ライン']});   // 減っている
   const T={news_articles:A,news_digests:[{pub_date:ymd(0),headline:'今日はベトナム航路の話題',bullets:['○○海運が参入','釜山で積み替え']}]};
@@ -111,7 +111,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('1 行＝相手・最新の記事・なぜつながったか',/△△物産/.test(ln.rows[0]||'')&&/最新：税関が密輸/.test(ln.rows[0]||'')&&/記事に社名が出た/.test(ln.rows[0]||''),ln.rows);
  await p.evaluate(()=>document.querySelector('.in-ltabs .in-chip[data-v="port"]').click());await p.waitForTimeout(60);
  await p.evaluate(()=>document.querySelector('.in-lrow-h').click());await p.waitForTimeout(60);
- ok('港：HAIPHONG を押すと関係する記事の一覧が開く',await p.evaluate(()=>/HAIPHONG/.test(document.querySelector('.in-lrow').textContent)&&document.querySelectorAll('.in-lrow.is-open .in-row').length>=6),null);
+ ok('港：HAIPHONG を押すと関係する記事の一覧が開く（「ハイフォン港」と書いた記事も）',await p.evaluate(()=>/HAIPHONG/.test(document.querySelector('.in-lrow').textContent)&&document.querySelectorAll('.in-lrow.is-open .in-row').length>=6),null);
  await p.evaluate(()=>document.querySelector('.in-ltabs .in-chip[data-v="sv"]').click());await p.waitForTimeout(60);
  ok('サブコン：○○海運',await p.evaluate(()=>/○○海運/.test(document.querySelector('.in-lrow').textContent)),null);
  // 質問する

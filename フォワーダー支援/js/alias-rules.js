@@ -1012,7 +1012,10 @@
     // ふりがな（読み）そのままの確定 → マスター値に自動変換（例: かいじょううんちん → 海上運賃）
     // ※ 同期変換すると sv 欄では renderSubconGroups の DOM 並べ替え中に再発火した change が
     //    レンダリングと競合するため、setTimeout で描画完了後に変換する
-    const fv = (typeof window.mdValueForFurigana === 'function') ? window.mdValueForFurigana(field, t.value) : null;
+    let fv = (typeof window.mdValueForFurigana === 'function') ? window.mdValueForFurigana(field, t.value) : null;
+    // 変換先が「代表表記に揃える？」で今の値へ戻される名前（今の値が代表名）なら変換しない。
+    //   例：旧キャリアのマスター「Yang Ming」（英語名 YANG MING）と代表名「YANG MING」が別にあると、置換と変換で行ったり来たりした
+    if (fv && fv !== t.value && _canonicalFor(field, fv) === (t.value || '').trim()) fv = null;
     if (fv && fv !== t.value) {
       const orig = t.value;
       setTimeout(() => {
