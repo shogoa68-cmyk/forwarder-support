@@ -167,6 +167,10 @@ Design 製の Industry 版デザイン（鋼青のブループリント調）を
 - 試験：`node scripts/manual-tests/manual-md-test.js`（16 項目）・`node scripts/ai-trainer-tests/ai-trainer-test.mjs`（27 項目）・`node scripts/design-tests/trainer-nav-test.js`（「次へ」だけで最後まで・ステップ①〜⑤へ自動で切り替わる・戻るでは動かない・`EDITOR=v1` も）・`node scripts/design-tests/manual-test.js`（AI は偽物・既定 Industry／`THEME=classic`／`W=390`・約 30 項目：画面・検索・❓・練習 5 件を最後まで・else・未ログイン・AI の答え・送る中身・エラー）。上段・メニューの数を数える `cat-more-test.js`（17／15）・❓ の行を数える `fab-hint-test.js`（9 行）・`help-glossary-test.js` を更新。
 - **未実施**：定期実行（予約した作業が毎週 `/update-manual` を実行して変更案（PR）を出す）は未設定／画面の写真入りの説明／練習の進み具合のチーム共有／AI の答えの評価（👍👎）。
 
+## ⚠ AI を使うときの注意（利用者への周知・2026-12）
+
+アプリの中の AI 機能（📷 画像を AI で読む・🤖 文を AI で読む・🎓 AI トレーナー・📰 業界ニュースの質問・🤖 AI整形用プロンプトのコピー）の注意点を、**読むだけ**で伝える（同意の記録・利用の制限はしない。会社の AI 利用ルールは未策定＝決まったら章を直す）。①マニュアルの章 `docs/マニュアル/15-ai.md`（id `ai-safety`・6 つの約束＝自分の目で確かめる／送ってはいけない情報／責任は人／答えが古いことがある／料金がかかる／有料記事を外に出さない＋「AI整形用プロンプトはアプリが伏せ字をしない」）。06・12・14 章から章へのリンク。②各 AI 機能の画面に 1 行の注意と「📘 AI を使うときの注意」（`a.man-link.ai-safe-link[data-man=ai-safety]`・押すとその画面を閉じて章を開く）：メール取込のプロンプトのボタンの下 `.ei-ai-warn`（`index.html`・サブコン専用／保管専用では隠す）・コピーのトースト・文を AI で読む前の確認・画像を AI で読むの確認欄の下 `.ai-safe-note`（`ai-ocr.js`）・トレーナーの `.trn-note`・業界ニュースの `.in-note`。CSS は `css/manual.css` 末尾。**AI 機能を足すときは、この章の表に足し、画面にも同じリンクを置くこと**。テストは `scripts/design-tests/ai-safety-test.js`（9 項目・`THEME=1`／`W=390`）。
+
 ## 📰 業界ニュース分析（業界紙の記事の要約・トレンド・質問／2026-11・`js/industry-news.js`／`js/industry-news-schema.js`／`css/industry-news.css`）
 
 「📂 その他 → 📰 業界ニュース分析」（`#tab-industry`・`switchCategory('industry')`・`window.initIndustryNewsTab`）。Google ドライブに集めた業界紙（日本海事新聞）の PDF（`jmd_YYYYMMDD/記事.pdf`）を、**毎朝 Claude の予約した作業が `/ingest-news`（`.claude/commands/ingest-news.md`）で読み**、要約・分類して Supabase へ入れる。**記事は有料記事：本文・要約・分析結果は Supabase にだけ置き、リポジトリ・コミット・試験に書かない**（試験の記事は架空）。手順は `docs/業界ニュース分析-セットアップ.md`。

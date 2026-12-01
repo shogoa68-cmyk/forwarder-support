@@ -73,7 +73,7 @@
         '<div class="trn-log" id="trnLog" aria-live="polite"></div>' +
         '<div class="trn-status" id="trnStatus" hidden></div>' +
         '<form class="trn-form" id="trnForm"><textarea id="trnQ" rows="2" placeholder="例）LCL の見積はどう作る？" aria-label="質問"></textarea><button type="submit" class="trn-send" id="trnSend">送る</button></form>' +
-        '<p class="trn-note">🔒 質問の文と、いま開いている画面の名前だけを送ります。お客様名・金額などは書かないでください。</p>' +
+        '<p class="trn-note">🔒 質問の文と、いま開いている画面の名前だけを送ります。お客様名・金額などは書かないでください。AI の答えはまちがえることがあります。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>' +
       '</div>' +
       '<div class="trn-pane" id="trnLearn" hidden></div>';
     document.body.appendChild(p);

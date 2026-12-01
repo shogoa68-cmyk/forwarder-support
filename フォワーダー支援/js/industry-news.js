@@ -512,7 +512,7 @@
       '</div>' + '<div id="inQHintBox">' + hintHtml() + '</div>' +
       '<form class="in-askbar" data-in="askform"><textarea class="in-askq" id="inAskQ" rows="2" maxlength="600" placeholder="記事について質問する（Enter で送る・Shift+Enter で改行）" aria-label="質問"></textarea><button type="submit" class="in-btn in-btn-pri"' + (ST.ask.busy ? ' disabled' : '') + '>送る</button>' +
       (h.length ? '<button type="button" class="in-btn" data-in="askclear">最初から</button>' : '') + '</form>' +
-      '<p class="in-note">送るのは質問の文と、根拠にする記事の id だけです（案件・お客様の情報は送りません）。質問の文はチームの質問に残るので、お客様の名前などは書かないでください。</p>';
+      '<p class="in-note">送るのは質問の文と、根拠にする記事の id だけです（案件・お客様の情報は送りません）。質問の文はチームの質問に残るので、お客様の名前などは書かないでください。答えはまちがえることがあるので、大事な判断の前は元の記事で確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>';
   }
   function viewTeam() {
     const T = ST.team;

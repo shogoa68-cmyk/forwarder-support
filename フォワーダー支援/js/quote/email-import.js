@@ -1538,7 +1538,7 @@
       if (h) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + h + '</div>');
     }
     const go = typeof window.uiConfirm === 'function'
-      ? await window.uiConfirm({ title: mode === 'unread' ? '読めなかった行を AI で読みますか？' : '文全体を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
+      ? await window.uiConfirm({ title: mode === 'unread' ? '読めなかった行を AI で読みますか？' : '文全体を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。', 'AI の読み取りはまちがえることがあります。挿入する前に、金額・通貨・数量を元のメールと見比べてください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : confirm('外部の AI に送りますか？');
     if (!go) return;
     if (!box.querySelector('.ei-ai-ck').checked) { if (window.quoteShowToast) quoteShowToast('送る前の確認にチェックを入れてください（送っていません）', 'warn'); return; }
@@ -1647,7 +1647,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
 `;
 
   function eiCopyAiPrompt() {
-    const done = () => { if (window.quoteShowToast) quoteShowToast('🤖 AI整形用プロンプトをコピーしました。Gemini/Copilot/Claude/ChatGPT等に見積本文と一緒に貼り付けてください', 'success', 4500); };
+    const done = () => { if (window.quoteShowToast) quoteShowToast('🤖 AI整形用プロンプトをコピーしました。見積本文と一緒に外部の AI に貼り付けてください。貼る前にお客様名・担当者・連絡先・署名を消してください', 'success', 7000); };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(AI_IMPORT_PROMPT).then(done).catch(() => _eiCopyFallback(done));
     } else {

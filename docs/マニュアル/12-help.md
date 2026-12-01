@@ -7,7 +7,7 @@ level: 初級
 open: 
 covers: tab-manual, tab-bugreports
 watch: js/feedback.js, js/bug-recorder.js, js/trainer.js, js/manual.js
-updated: 2026-11-28
+updated: 2026-12-01
 ---
 ## 右下の「？」
 
@@ -25,6 +25,7 @@ updated: 2026-11-28
 - **質問する**：「LCL の見積はどう作る？」のように、ふだんの言葉で聞けます。答えには、関係するマニュアルの章と練習が付きます。
 - 質問には、お客様名・金額などの社内の情報を書かないでください（質問の文と、いま開いている画面の名前だけが AI に送られます）。
 - AI が使えない設定のときは、マニュアルの中から近い説明を探して出します。
+- AI を使う前に [AI を使うときの注意](#manual:ai-safety) を一度読んでください。
 
 ## 不具合を見つけたら
 
