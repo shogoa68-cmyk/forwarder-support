@@ -77,7 +77,7 @@
         ST.noMetrics = false;
         if (a.error && /metrics/i.test(String(a.error.message || ''))) { ST.noMetrics = true; a = await qa(COLS); }
         if (a.error) { ST.state = Data.missing(a.error) ? 'missing' : 'error'; ST.err = a.error.message || String(a.error); return; }
-        ST.rows = (a.data || []).map(r => ({ ...r, topics: r.topics || [], companies: r.companies || [], ports: r.ports || [], routes: r.routes || [], regions: r.regions || [], points: Array.isArray(r.points) ? r.points : [], metrics: Array.isArray(r.metrics) ? r.metrics : [] }));
+        ST.rows = (a.data || []).map(r => ({ ...r, topics: r.topics || [], companies: r.companies || [], ports: [...new Set((r.ports || []).map(x => S.portName ? S.portName(x) : x))], routes: r.routes || [], regions: r.regions || [], points: Array.isArray(r.points) ? r.points : [], metrics: Array.isArray(r.metrics) ? r.metrics : [] }));
         ST.digests = d.error ? [] : (d.data || []);
         ST.state = ST.rows.length ? 'ok' : 'empty';
         ST.loadedAt = Date.now();
@@ -517,7 +517,8 @@
     const cases = [];
     active.slice(0, 300).forEach(r => {
       const ports = String((r.pol || '') + ',' + (r.pod || '')).split(/[,、]/).map(s => s.trim()).filter(Boolean);
-      const keys = new Set(ports.map(p => norm(canon('port', p))).concat(ports.map(norm)));
+      const pk = p => S.portName ? S.portName(p) : p;
+      const keys = new Set(ports.map(p => norm(canon('port', pk(p)))).concat(ports.map(p => norm(pk(p)))));
       const cust = r.customer ? norm(canon('customer', r.customer)) : '';
       const hits = [];
       recent.forEach(a => {
