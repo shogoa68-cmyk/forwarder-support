@@ -19,6 +19,9 @@
   const WD = ['日', '月', '火', '水', '木', '金', '土'];
   const fmtDay = s => { const t = dayNum(s); if (!t) return s || ''; const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + '（' + WD[d.getDay()] + '）'; };
   const topicOf = k => (S.TOPICS.find(t => t.k === k) || { k, icon: '📌' });
+  // テーマごとの色の番号（css の [data-tc]・見出しと札の色分け）
+  const tcOf = k => { const i = S.TOPICS.findIndex(t => t.k === k); return i < 0 ? 11 : i; };
+  const topicChip = (k, extra) => '<span class="in-topic" data-tc="' + tcOf(k) + '">' + topicOf(k).icon + ' ' + esc(k) + (extra || '') + '</span>';
   const LOAD_DAYS = 180, CACHE_MS = 5 * 60 * 1000;
   const COLS = 'id,pub_date,edition,section,title,summary,points,sales_angle,importance,topics,companies,ports,routes,regions,url,drive_url';
   const COLS_M = COLS + ',metrics';   // 運賃・指数の数字（industry-news.sql を流し直す前は列が無いので、無ければ COLS で読み直す）
@@ -226,7 +229,7 @@
     const sum = String(r.summary || '').split(/\n+/).filter(Boolean).slice(0, 3);
     const url = safeUrl(r.url), drv = safeUrl(r.drive_url);
     return '<article class="in-card' + (r.importance === 3 ? ' is-hot' : '') + '" data-id="' + esc(r.id) + '">' +
-      '<div class="in-card-top">' + r.topics.map(k => { const t = topicOf(k); return '<span class="in-topic">' + t.icon + ' ' + esc(k) + '</span>'; }).join('') +
+      '<div class="in-card-top">' + r.topics.map(k => topicChip(k)).join('') +
         (r.importance === 3 ? '<span class="in-hot">要注目</span>' : '') +
         '<span class="in-meta">' + esc(fmtDay(r.pub_date)) + (r.edition ? ' · ' + esc(r.edition) : '') + (r.section ? ' · ' + esc(r.section) : '') + '</span></div>' +
       '<h3 class="in-title"><button type="button" class="in-title-btn" data-in="open" data-id="' + esc(r.id) + '">' + esc(r.title) + '</button></h3>' +
@@ -276,10 +279,10 @@
       '<section class="in-digest"><div class="in-digest-h">' + esc(fmtDay(ST.date)) + 'の 3 行まとめ <span>記事 ' + rows.length + ' 本</span></div>' +
         (dig ? '<p class="in-digest-head">' + esc(dig.headline) + '</p><ul class="in-digest-list">' + (Array.isArray(dig.bullets) ? dig.bullets : []).map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>'
              : '<p class="in-digest-none">この日のまとめはまだありません（記事ごとの 3 行まとめは下にあります）。</p>') +
-        '<div class="in-mix">' + [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => '<span class="in-topic">' + topicOf(k).icon + ' ' + esc(k) + ' ' + n + '</span>').join('') + '</div>' +
+        '<div class="in-mix">' + [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => topicChip(k, ' <b>' + n + '</b>')).join('') + '</div>' +
       '</section>' +
-      (hot.length ? '<h2 class="in-h2">🔥 要注目（お客様の輸送にすぐ影響しそうなもの）</h2><div class="in-grid">' + hot.map(r => cardHtml(r)).join('') + '</div>' : '') +
-      order.map(k => '<h2 class="in-h2">' + topicOf(k).icon + ' ' + esc(k) + ' <span>' + byTopic.get(k).length + '</span></h2><div class="in-grid">' + byTopic.get(k).map(r => cardHtml(r)).join('') + '</div>').join('');
+      (hot.length ? '<h2 class="in-h2 in-h2-hot">🔥 要注目（お客様の輸送にすぐ影響しそうなもの）</h2><div class="in-grid">' + hot.map(r => cardHtml(r)).join('') + '</div>' : '') +
+      order.map(k => '<h2 class="in-h2 in-h2-t" data-tc="' + tcOf(k) + '">' + topicOf(k).icon + ' ' + esc(k) + ' <span>' + byTopic.get(k).length + '</span></h2><div class="in-grid">' + byTopic.get(k).map(r => cardHtml(r)).join('') + '</div>').join('');
   }
 
   function viewSearch() {
@@ -588,7 +591,7 @@
     ov.className = 'in-overlay'; ov.id = 'inModal'; ov.dataset.id = r.id;
     ov.innerHTML = '<div class="in-modal" role="dialog" aria-modal="true" aria-labelledby="inModalH">' +
       '<button type="button" class="in-x" data-in="close" aria-label="閉じる">✕</button>' +
-      '<div class="in-card-top">' + r.topics.map(k => '<span class="in-topic">' + topicOf(k).icon + ' ' + esc(k) + '</span>').join('') + '<span class="in-meta">' + esc(fmtDay(r.pub_date)) + (r.edition ? ' · ' + esc(r.edition) : '') + (r.section ? ' · ' + esc(r.section) : '') + '</span></div>' +
+      '<div class="in-card-top">' + r.topics.map(k => topicChip(k)).join('') + '<span class="in-meta">' + esc(fmtDay(r.pub_date)) + (r.edition ? ' · ' + esc(r.edition) : '') + (r.section ? ' · ' + esc(r.section) : '') + '</span></div>' +
       '<h2 id="inModalH" class="in-modal-h">' + esc(r.title) + '</h2>' +
       '<h3 class="in-sub">3 行まとめ</h3><ul class="in-sum">' + String(r.summary || '').split(/\n+/).filter(Boolean).map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
       (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') +
