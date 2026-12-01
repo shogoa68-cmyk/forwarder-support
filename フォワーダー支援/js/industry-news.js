@@ -736,6 +736,78 @@
     const t = $('inAskQ'); if (t) t.focus();
   }
 
+  // ---------- 記事の詳細の「関連」：この記事につながるマスター（国・港・お客様・サブコン）と案件 ----------
+  //   照合は名前を代表名にそろえて（nameCanon）。読むだけ（保存しない）。案件は失注・辞退を除き、つながりの強い順
+  const CASE_OFF = s => ['失注', '辞退'].includes(String(s || ''));
+  function portCountry(name) {
+    try { const d = typeof window.mdGet === 'function' && window.mdGet('port', name); const c = d && d.details && d.details.country; if (c) return String(c).toUpperCase(); } catch (e) { }
+    return typeof window.guessPortCountry === 'function' ? window.guessPortCountry(name) : null;
+  }
+  function relData(r) {
+    const pk = p => S.portName ? S.portName(p) : p;
+    const pick = (field, vals) => {
+      const ms = masterSet(field), out = [], seen = new Set();
+      vals.forEach(v => { const n = ms.get(norm(canon(field, v))) || ms.get(norm(v)); if (n && !seen.has(n)) { seen.add(n); out.push(n); } });
+      return out;
+    };
+    const cust = pick('customer', r.companies), sv = pick('sv', r.companies), ports = pick('port', r.ports);
+    const portsOff = r.ports.filter(p => !ports.some(n => norm(canon('port', n)) === norm(canon('port', p))));
+    // 国：地域の札（国名）と、記事の港の国
+    const cc = new Set();
+    (r.regions || []).forEach(x => { const c = typeof window.findCountry === 'function' && window.findCountry(x); if (c) cc.add(c.code); });
+    r.ports.forEach(p => { const c = portCountry(p); if (c) cc.add(c); });
+    const countries = [...cc];
+    // 案件：お客様（3）・サブコン（2）・港（2）・国（1）で点数をつける
+    const rows = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : [];
+    const custK = new Set(cust.map(n => norm(canon('customer', n)))), svK = new Set(sv.map(n => norm(canon('sv', n))));
+    const portK = new Set(r.ports.map(p => norm(canon('port', p))).concat(r.ports.map(p => norm(p))));
+    const cases = [];
+    rows.forEach(c => {
+      if (CASE_OFF(c.status)) return;
+      const why = []; let sc = 0;
+      if (c.customer && custK.has(norm(canon('customer', c.customer)))) { why.push('お客様「' + c.customer + '」'); sc += 3; }
+      const cp = String((c.pol || '') + ',' + (c.pod || '')).split(/[,、]/).map(x => x.trim()).filter(Boolean);
+      const hp = cp.filter(p => portK.has(norm(canon('port', pk(p)))) || portK.has(norm(pk(p))));
+      if (hp.length) { why.push('港「' + [...new Set(hp.map(pk))].join('・') + '」'); sc += 2; }
+      if (svK.size && c.data && typeof window.quoteExtractSubcons === 'function') {
+        try { const hs = window.quoteExtractSubcons(c.data).map(o => o.name).filter(n => svK.has(norm(canon('sv', n)))); if (hs.length) { why.push('サブコン「' + [...new Set(hs)].join('・') + '」'); sc += 2; } } catch (e) { }
+      }
+      if (!hp.length && countries.length) {
+        const hc = [...new Set(cp.map(p => portCountry(pk(p))).filter(x => x && countries.includes(x)))];
+        if (hc.length) { why.push('国「' + hc.map(x => typeof window.countryLabel === 'function' ? window.countryLabel(x) : x).join('・') + '」'); sc += 1; }
+      }
+      if (sc) cases.push({ c, why, sc, act: ACTIVE(c.status) });
+    });
+    cases.sort((a, b) => b.sc - a.sc || (b.act - a.act) || String(b.c.updated_at || '').localeCompare(String(a.c.updated_at || '')));
+    return { cust, sv, ports, portsOff, countries, cases, hasMasters: !!(typeof window.statsGetMasters === 'function' && (window.statsGetMasters() || []).length), hasCases: rows.length > 0 };
+  }
+  function relHtml(r) {
+    const R = relData(r);
+    const mchip = (field, icon, name) => '<button type="button" class="in-rel-chip" data-in="master" data-f="' + field + '" data-v="' + esc(name) + '" title="マスターの詳細を開く">' + icon + ' ' + esc(name) + '</button>';
+    const line = (label, inner) => inner ? '<div class="in-rel-line"><span class="in-rel-l">' + label + '</span><span class="in-rel-v">' + inner + '</span></div>' : '';
+    const countries = R.countries.map(x => {
+      return '<span class="in-rel-chip is-plain" title="国（港のマスターの国・記事の地域から）">🌐 ' + esc(typeof window.countryLabel === 'function' ? window.countryLabel(x) : x) + '</span>';
+    }).join('');
+    const masters = line('国', countries) +
+      line('港', R.ports.map(n => mchip('port', '⚓', n)).join('') + R.portsOff.map(n => '<span class="in-rel-chip is-off" title="港のマスターに未登録">⚓ ' + esc(n) + '</span>').join('')) +
+      line('お客様', R.cust.map(n => mchip('customer', '🏢', n)).join('')) +
+      line('サブコン', R.sv.map(n => mchip('sv', '🤝', n)).join(''));
+    const MAXC = 6, open = ST.relAll === r.id;
+    const list = (open ? R.cases : R.cases.slice(0, MAXC)).map(k => {
+      const c = k.c;
+      return '<button type="button" class="in-rel-case" data-in="case" data-v="' + esc(c.id) + '"><span class="in-rel-case-t">' + esc((c.ref ? c.ref + ' ' : '') + (c.name || '（案件名なし）')) + '</span>' +
+        '<span class="in-rel-case-s">' + (c.status ? '<b class="in-rel-st' + (k.act ? '' : ' is-done') + '">' + esc(c.status) + '</b>' : '') + esc([c.customer, [c.pol, c.pod].filter(Boolean).join(' → ')].filter(Boolean).join(' ・ ')) + '</span>' +
+        '<span class="in-why">' + esc(k.why.join('・')) + 'が同じ</span></button>';
+    }).join('');
+    const more = R.cases.length > MAXC ? '<button type="button" class="in-link" data-in="relall" data-v="' + esc(r.id) + '">' + (open ? '閉じる' : 'ほか ' + (R.cases.length - MAXC) + ' 件を見る') + '</button>' : '';
+    const casesBox = R.cases.length ? '<div class="in-rel-cases">' + list + '</div>' + more
+      : '<p class="in-note">' + (R.hasCases ? 'この記事につながる案件はありません。' : '案件は、見積の一覧を読み込むと出ます（ログインが必要です）。') + '</p>';
+    return '<section class="in-rel" aria-label="この記事の関連">' +
+      '<h3 class="in-sub">🔗 関連する案件<small>' + R.cases.length + ' 件</small></h3>' + casesBox +
+      '<h3 class="in-sub">📚 関連するマスター</h3>' + (masters || '<p class="in-note">' + (R.hasMasters ? 'マスターに登録された名前は出ていません。' : 'マスターはログインすると出ます。') + '</p>') +
+      '</section>';
+  }
+
   // ---------- 記事の中身（右の引き出し・開いたまま別の行を押すと中身が入れ替わる） ----------
   function drawerHtml(r) {
     const url = safeUrl(r.url), drv = safeUrl(r.drive_url);
@@ -748,6 +820,7 @@
         (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + esc(r.sales_angle) + '</span></div>' : '') +
         (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') +
         (tags ? '<div class="in-tags">' + tags + '</div>' : '') +
+        relHtml(r) +
         '<div class="in-links">' + (url ? '<a class="in-btn" href="' + esc(url) + '" target="_blank" rel="noopener">📄 記事を開く</a>' : '') + (drv ? '<a class="in-btn" href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF</a>' : '') + '</div>' +
         '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
       '</div>' +
@@ -913,6 +986,9 @@
     else if (k === 'reload') { Data.load(true).then(render); render(); }
     else if (k === 'day') { if (b.dataset.d) { ST.date = b.dataset.d; ST.ptAll = false; render(); } }
     else if (k === 'open') openArticle(b.dataset.id);
+    else if (k === 'relall') { ST.relAll = ST.relAll === v ? '' : v; const bd = document.querySelector('#inModal .in-drawer-body'), y = bd ? bd.scrollTop : 0; if (ST.openId) openArticle(ST.openId); const nb = document.querySelector('#inModal .in-drawer-body'); if (nb) nb.scrollTop = y; }
+    else if (k === 'master') { const f = b.dataset.f; closeArticle({ now: true }); if (typeof window.statsJumpToMaster === 'function') window.statsJumpToMaster(f, v); }
+    else if (k === 'case') { closeArticle({ now: true }); const btn = document.querySelector('.cat-btn[aria-controls="tab-quote-make"]'); if (typeof window.switchCategory === 'function') window.switchCategory('quote', btn); setTimeout(() => { if (typeof window.cloudLoadPreset === 'function') window.cloudLoadPreset(encodeURIComponent(v)); }, 0); }
     else if (k === 'facet') facet(b.dataset.f, v);
     else if (k === 'facet-x') { ST.facet = null; render(); }
     else if (k === 'topic') { ST.topic = v; ST.shown = 40; render(); }
