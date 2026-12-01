@@ -5402,6 +5402,8 @@
     // サブコン小計（外側）とパターン小計（内側）の2階層を同時集計する
     let scSumEl = null, scSubRow = null, scSell = 0, scCost = 0, scMixed = false, scHi = 0;
     let ptSell = 0, ptCost = 0, ptMixed = false, ptHi = 0;
+    // パターン見出しで「見積書から外す」にしたパターンの明細は、サブコンの小計に数えない（パターン自身の小計には残す）
+    let ptExcl = false;
     // 幅（売単価〜上限）のある行の上限ぶんの上乗せ（hi）。売値の小計は「下限〜上限」で示す（粗利率も同様）
     const rgYen = (lo, hi, mark) => (Math.round(hi) !== Math.round(lo) ? '¥' + fmt(Math.round(lo)) + '〜¥' + fmt(Math.round(hi)) : '¥' + fmt(Math.round(lo))) + mark;
     const writeSub = (row, sell, cost, mixed, hi) => {
@@ -5447,14 +5449,19 @@
         resetPt();
         return;
       }
-      if (tr.dataset.subGroup) { resetPt(); return; }  // 内側グループ見出し：内側累計を開始（透過）
+      if (tr.dataset.subGroup) {             // 内側グループ見出し：内側累計を開始（透過）
+        resetPt();
+        const ck = tr.dataset.svKey && tr.dataset.ptKey != null ? tr.dataset.svKey + '\x00' + tr.dataset.ptKey : null;
+        ptExcl = !!(ck && _excludedPatterns.has(ck));
+        return;
+      }
       if (tr.dataset.subSum) {               // サブコン小計行
         scSubRow = tr; flushSc(); return;
       }
       if (tr.dataset.virtual) {              // サブコングループ見出し
         flushSc();
         scSumEl = tr.querySelector('.subcon-group-sum');
-        scSubRow = null; scSell = 0; scCost = 0; scMixed = false; scHi = 0; resetPt();
+        scSubRow = null; scSell = 0; scCost = 0; scMixed = false; scHi = 0; resetPt(); ptExcl = false;
         return;
       }
       if (tr.dataset.type) return;           // 小計・リマーク・社内メモ行は除外
@@ -5480,7 +5487,7 @@
       let hiX = 0;
       { const rgG = rowRangeAmt(bq, bp, val(`bphi-${id}`), document.getElementById(`bpmin-${id}`)?.value);
         if (rgG) { hiX = rgG.hi - applyRowMin(bq * bp, id, 'sell'); if (bc !== 'JPY' && typeof toJPY === 'function') hiX = toJPY(rgG.hi, bc) - toJPY(applyRowMin(bq * bp, id, 'sell'), bc); } }
-      scSell += sell; scCost += cost; scHi += hiX; if (mixed) scMixed = true;
+      if (!ptExcl) { scSell += sell; scCost += cost; scHi += hiX; if (mixed) scMixed = true; }
       if (catSumEl) { catSell += sell; catHi += hiX; if (mixed) catMixed = true; }
       ptSell += sell; ptCost += cost; ptHi += hiX; if (mixed) ptMixed = true;
     });
