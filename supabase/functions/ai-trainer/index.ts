@@ -10,7 +10,9 @@
 // 呼び方（POST・JSON・Authorization: Bearer <ログイン中のアクセストークン>）
 //   {action:'status'} → {ok, ready, reason, model}
 //   {action:'ask', question, history:[{role,text}], screen, level, excerpts:[{id,title,text,lessons}], toc:[{id,title}]}
-//     → {ok, answer, chapters:[id], lesson}
+//     → {ok, answer, chapters:[id], lesson, usage:{model,input,output,cacheRead,cacheWrite,total,usd}, logged}
+//   使った量（トークン）と料金の目安は、表 ai_usage_log（docs/sql/ai-usage.sql）に 1 行ずつ残す（量だけ・中身は残さない）
+//   ※ SUPABASE_SERVICE_ROLE_KEY は Supabase が自動で渡す（記録を書くときだけ使う）
 //
 // 必要な「秘密の設定」（supabase secrets set …・リポジトリには絶対に書かない）
 //   ANTHROPIC_API_KEY   … Claude API の鍵（AI OCR と同じ鍵でよい）
@@ -21,10 +23,11 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { allowRate, buildMessages, checkAsk, cleanAnswer, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT } from './logic.ts';
+import { allowRate, buildMessages, checkAsk, cleanAnswer, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT, usageOf, usageRow, type Usage } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';   // 使った量の記録（ai_usage_log）を書くときだけ使う
 const rateLog = new Map<string, number[]>();
 
 function corsFor(req: Request): Record<string, string> {
@@ -51,6 +54,16 @@ async function authUser(req: Request): Promise<{ email: string } | null> {
   const { data: isMember, error: e2 } = await userClient.rpc('is_team_member');
   if (e2 || isMember !== true) return null;
   return { email: data.user.email.toLowerCase() };
+}
+
+// 使った量を表に 1 行残す（失敗しても答えは返す）
+async function logUsage(u: Usage, result: string, email: string): Promise<boolean> {
+  if (!SB_SERVICE) return false;
+  try {
+    const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+    const { error } = await admin.from('ai_usage_log').insert(usageRow(u, result, email));
+    return !error;
+  } catch (_e) { return false; }
 }
 
 Deno.serve(async (req) => {
@@ -82,14 +95,19 @@ Deno.serve(async (req) => {
     } as never);
     // deno-lint-ignore no-explicit-any
     const r = response as any;
-    if (r.stop_reason === 'refusal') return fail(req, 422, 'refused', 'この質問には答えられませんでした。言葉を変えて聞いてみてください');
-    if (r.stop_reason === 'max_tokens') return fail(req, 422, 'too_long', '答えが長くなりすぎました。質問を短くしてみてください');
+    const usage = usageOf(r, st.model);
+    // 失敗でも料金はかかるので、量は記録して応答にも入れる
+    const failU = (status: number, code: string, msg: string) => logUsage(usage, code, user.email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage, logged }, status));
+    if (r.stop_reason === 'refusal') return failU(422, 'refused', 'この質問には答えられませんでした。言葉を変えて聞いてみてください');
+    if (r.stop_reason === 'max_tokens') return failU(422, 'too_long', '答えが長くなりすぎました。質問を短くしてみてください');
     const text = (r.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
     let parsed: unknown = null;
-    try { parsed = JSON.parse(text); } catch (_e) { return fail(req, 502, 'bad_output', '答えの形が正しくありませんでした。もう一度どうぞ'); }
+    try { parsed = JSON.parse(text); } catch (_e) { return failU(502, 'bad_output', '答えの形が正しくありませんでした。もう一度どうぞ'); }
     const out = cleanAnswer(parsed, chk.ask);
-    console.log(JSON.stringify({ event: 'ai_trainer_ask', qlen: chk.ask.question.length, excerpts: chk.ask.excerpts.length }));   // 件数と長さだけ（中身・人は書かない）
-    return json(req, { ok: true, ...out });
+    const logged = await logUsage(usage, 'ok', user.email);
+    console.log(JSON.stringify({ event: 'ai_trainer_ask', qlen: chk.ask.question.length, excerpts: chk.ask.excerpts.length, tokens: usage.total, logged }));   // 件数と長さだけ（中身・人は書かない）
+    return json(req, { ok: true, ...out, usage, logged });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI が混み合っています。少し待ってからもう一度どうぞ');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI の鍵が正しくありません（管理者が確認してください）');

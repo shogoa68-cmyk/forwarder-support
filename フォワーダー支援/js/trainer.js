@@ -68,14 +68,16 @@
     p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'AI トレーナー');
     p.innerHTML =
       '<div class="trn-head"><span class="trn-ic" aria-hidden="true">🎓</span><b>AI トレーナー</b><button type="button" class="trn-x" data-trn="close" aria-label="閉じる">✕</button></div>' +
-      '<div class="trn-tabs" role="tablist"><button type="button" role="tab" class="trn-tab" data-trn-tab="ask">💬 質問する</button><button type="button" role="tab" class="trn-tab" data-trn-tab="learn">▶ 練習する</button></div>' +
+      '<div class="trn-tabs" role="tablist"><button type="button" role="tab" class="trn-tab" data-trn-tab="ask">💬 質問する</button><button type="button" role="tab" class="trn-tab" data-trn-tab="learn">▶ 練習する</button><button type="button" role="tab" class="trn-tab" data-trn-tab="usage">📊 使った量</button></div>' +
       '<div class="trn-pane" id="trnAsk">' +
         '<div class="trn-log" id="trnLog" aria-live="polite"></div>' +
         '<div class="trn-status" id="trnStatus" hidden></div>' +
         '<form class="trn-form" id="trnForm"><textarea id="trnQ" rows="2" placeholder="例）LCL の見積はどう作る？" aria-label="質問"></textarea><button type="submit" class="trn-send" id="trnSend">送る</button></form>' +
         '<p class="trn-note">🔒 質問の文と、いま開いている画面の名前だけを送ります。お客様名・金額などは書かないでください。</p>' +
+        '<div class="trn-fb"><span>アプリへのご意見・ご要望もここから送れます</span><div class="trn-fb-btns"><button type="button" class="trn-fb-btn" data-trn="idea">💡 ご意見・要望を送る</button><button type="button" class="trn-fb-btn" data-trn="bug">🐞 不具合を伝える</button></div></div>' +
       '</div>' +
-      '<div class="trn-pane" id="trnLearn" hidden></div>';
+      '<div class="trn-pane" id="trnLearn" hidden></div>' +
+      '<div class="trn-pane" id="trnUsage" hidden></div>';
     document.body.appendChild(p);
     p.addEventListener('click', onPanelClick);
     $('trnForm').addEventListener('submit', (e) => { e.preventDefault(); ask($('trnQ').value); });
@@ -90,9 +92,11 @@
         '<div class="trn-sugs">' + SUGGEST.map((q) => '<button type="button" class="trn-sug" data-trn-q="' + esc(q) + '">' + esc(q) + '</button>').join('') + '</div>';
       return;
     }
-    el.innerHTML = _log.map((m) => m.role === 'user'
+    el.innerHTML = _log.map((m, i) => m.role === 'user'
       ? '<div class="trn-msg trn-me"><p>' + esc(m.text) + '</p></div>'
-      : '<div class="trn-msg trn-ai">' + (m.html || '<p>' + esc(m.text) + '</p>') + '</div>').join('') +
+      : '<div class="trn-msg trn-ai">' + (m.html || '<p>' + esc(m.text) + '</p>') +
+        (m.usage && window.aiUsageText ? '<span class="trn-use">' + esc(window.aiUsageText(m.usage)) + '</span>' : '') +
+        '<button type="button" class="trn-fbask" data-trn-fb="' + i + '">解決しなかったら → ご意見・要望として送る</button></div>').join('') +
       (_busy ? '<div class="trn-msg trn-ai trn-wait"><p>考えています…</p></div>' : '');
     el.scrollTop = el.scrollHeight;
   }
@@ -106,11 +110,31 @@
         : '<p class="trn-lead">練習はまだありません。</p>') +
       '<button type="button" class="trn-link" data-trn="manual">📘 マニュアルを読む</button>';
   }
+  // 使った量（トークン）と料金の目安：この画面で今回使った分＋表 ai_usage_log の合計（ai-ocr.js の窓口を使う）
+  let _sess = { n: 0, total: 0, usd: 0, unknown: false };
+  async function renderUsage() {
+    const el = $('trnUsage'); if (!el) return;
+    const fmtN = (n) => Math.round(+n || 0).toLocaleString('ja-JP');
+    const sessTxt = _sess.n ? fmtN(_sess.n) + ' 回 · ' + (window.aiUsageText ? window.aiUsageText({ total: _sess.total, usd: _sess.unknown ? null : _sess.usd }).replace(/^🔢 /, '') : fmtN(_sess.total) + ' トークン') : 'まだ質問していません';
+    el.innerHTML = '<p class="trn-lead">AI に質問すると、そのたびにトークン（AI が読み書きした文字の量）を使い、料金がかかります。</p>' +
+      '<div class="trn-use-box"><b>この画面で今回使った量</b><span>' + esc(sessTxt) + '</span></div>' +
+      '<div class="trn-use-box" id="trnUseMonth"><b>AI トレーナーの合計（今月・チーム全体）</b><span>読み込んでいます…</span></div>' +
+      '<div id="trnUseAll"></div>' +
+      '<p class="trn-note">練習（▶ 練習する）とマニュアルの検索は AI を使わないので、トークンは使いません。料金は公開価格からの目安です。実際の請求は Claude Console で確認してください。</p>';
+    const sum = window.aiUsageLoad ? await window.aiUsageLoad(true) : null;
+    const m = $('trnUseMonth'); if (!m) return;
+    const sp = m.querySelector('span');
+    if (!sum) { sp.textContent = 'ログインすると、チームの合計が見られます'; return; }
+    if (sum.missing) { sp.textContent = '記録の表がまだありません（管理者が docs/sql/ai-usage.sql を実行すると出ます）'; return; }
+    const a = (sum.byAction || {}).ask || { n: 0, usd: 0 };
+    sp.textContent = fmtN(a.n) + ' 回 · ' + (window.aiUsageText ? window.aiUsageText({ total: 0, usd: a.usd }).replace(/^🔢 0 トークン · /, '') : '');
+    const all = $('trnUseAll'); if (all && window.aiUsageHtml) all.innerHTML = window.aiUsageHtml(sum).replace('<details class="ao-cost">', '<details class="ao-cost trn-use-all">').replace('🔢 AI の料金（目安）', '🔢 AI 全体の料金（目安・OCR も含む）');
+  }
   function setTab(t) {
-    _tab = t === 'learn' ? 'learn' : 'ask';
+    _tab = t === 'learn' || t === 'usage' ? t : 'ask';
     document.querySelectorAll('#trnPanel .trn-tab').forEach((b) => { const on = b.dataset.trnTab === _tab; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
-    $('trnAsk').hidden = _tab !== 'ask'; $('trnLearn').hidden = _tab !== 'learn';
-    if (_tab === 'learn') renderLearn(); else { renderLog(); syncStatus(); }
+    $('trnAsk').hidden = _tab !== 'ask'; $('trnLearn').hidden = _tab !== 'learn'; $('trnUsage').hidden = _tab !== 'usage';
+    if (_tab === 'learn') renderLearn(); else if (_tab === 'usage') renderUsage(); else { renderLog(); syncStatus(); }
   }
   async function syncStatus() {
     const st = await loadStatus(); const el = $('trnStatus'); if (!el) return;
@@ -130,13 +154,37 @@
   }
   function close() { const p = $('trnPanel'); if (p) p.hidden = true; document.body.classList.remove('trn-open'); }
   function onPanelClick(e) {
-    const t = e.target.closest('[data-trn],[data-trn-tab],[data-trn-q],[data-lesson],[data-man]'); if (!t) return;
+    const t = e.target.closest('[data-trn],[data-trn-tab],[data-trn-q],[data-lesson],[data-man],[data-trn-fb]'); if (!t) return;
     if (t.dataset.trn === 'close') return close();
+    if (t.dataset.trn === 'idea' || t.dataset.trn === 'bug') return sendFeedback(t.dataset.trn);
+    if (t.dataset.trnFb != null) return sendFeedback('idea', +t.dataset.trnFb);
     if (t.dataset.trn === 'manual') { close(); if (window.manualOpen) window.manualOpen(); return; }
     if (t.dataset.trnTab) return setTab(t.dataset.trnTab);
     if (t.dataset.trnQ) return ask(t.dataset.trnQ);
     if (t.dataset.lesson) return startLesson(t.dataset.lesson);
     if (t.dataset.man != null) { e.preventDefault(); close(); if (window.manualOpen) window.manualOpen(t.dataset.man); }
+  }
+
+  // ---------- ご意見・要望を送る（既存の 🐞／💡 のフォームを開く。送るかどうかは本人が決める） ----------
+  //   idx を渡したとき：その答えと直前の質問を、フォームの「困っていること」に下書きする（自分で直せる）
+  function sendFeedback(kind, idx) {
+    const fn = kind === 'bug' ? window.fbOpenQuick : window.fbOpenIdea;
+    if (typeof fn !== 'function') { if (window.quoteShowToast) window.quoteShowToast('ご意見のフォームを開けませんでした。右下の ❓ から送ってください', 'warn'); return; }
+    let q = '', a = '';
+    if (idx != null && _log[idx]) {
+      a = String(_log[idx].text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      for (let j = idx - 1; j >= 0; j--) if (_log[j].role === 'user') { q = _log[j].text; break; }
+    }
+    close();
+    fn();
+    if (!q) return;
+    setTimeout(() => {
+      const set = (id, v) => { const el = $(id); if (el && !el.value) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } };
+      const note = 'AI トレーナーで「' + q.slice(0, 200) + '」と聞いたが、解決しなかった。' + (a ? '\n（AI の答え：' + a + '）' : '');
+      if (kind === 'bug') set('fbBody', note + '\n\n');
+      else set('fbIdeaWhy', note);
+      const t = $('fbTitle'); if (t) t.focus();
+    }, 80);
   }
 
   // ---------- 質問 ----------
@@ -189,10 +237,15 @@
     const level = ls.get('trnLevel_v1') || '初級';
     const r = await post({ action: 'ask', question: q, history, screen: sc ? sc.name : '', level, excerpts, toc: (window.manualChapters ? window.manualChapters() : []).map((c) => ({ id: c.id, title: c.title })) });
     _busy = false;
+    if (r.usage) {
+      _sess.n++; _sess.total += +r.usage.total || 0;
+      if (r.usage.usd == null) _sess.unknown = true; else _sess.usd += +r.usage.usd || 0;
+      if (window.aiUsageDirty) window.aiUsageDirty();
+    }
     if (!r.ok) {
-      _log.push({ role: 'ai', text: '', html: localAnswer(q, (r.message || 'AI に答えてもらえませんでした') + '。かわりに、マニュアルから近い説明を探しました。') });
+      _log.push({ role: 'ai', text: '', usage: r.usage || null, html: localAnswer(q, (r.message || 'AI に答えてもらえませんでした') + '。かわりに、マニュアルから近い説明を探しました。') });
     } else {
-      _log.push({ role: 'ai', text: r.answer || '', html: answerHtml(r.answer, r.chapters, r.lesson) });
+      _log.push({ role: 'ai', text: r.answer || '', usage: r.usage || null, html: answerHtml(r.answer, r.chapters, r.lesson) });
     }
     renderLog();
   }
@@ -366,4 +419,5 @@
   window.trainerStartLesson = startLesson;
   window.trainerStopLesson = () => stopLesson();
   window.trainerActive = () => !!_tour;
+  window.trainerUsage = () => ({ ..._sess });
 })();

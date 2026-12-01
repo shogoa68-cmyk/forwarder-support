@@ -1,17 +1,17 @@
 -- ============================================================
--- 🔢 AI の使った量と料金の記録（📷 画像を AI で読む／🤖 文を AI で読む）
+-- 🔢 AI の使った量と料金の記録（📷 画像を AI で読む／🤖 文を AI で読む／🎓 AI トレーナーの質問）
 --
 -- ・Supabase の SQL Editor で実行する（何度流しても安全）。
--- ・書き込むのは Edge Function「ai-ocr」だけ（サーバーの鍵 service_role で書く）。
+-- ・書き込むのは Edge Function「ai-ocr」「ai-trainer」だけ（サーバーの鍵 service_role で書く）。
 --   画面（メンバー）からは書けない＝実際に AI を呼んだ分だけが残る。
--- ・残すのは「量・料金・件数・使った人・日時」だけ。画像・文・読み取り結果は残さない。
+-- ・残すのは「量・料金・件数・使った人・日時」だけ。画像・文・読み取り結果・質問・答えは残さない。
 -- ・料金は Anthropic の公開価格からの計算の目安（米ドル）。実際の請求は Claude Console で確認する。
 -- ・読めるのはチームメンバー全員（合計は ai_usage_summary() で）。消せるのは管理者だけ。
 -- ============================================================
 create table if not exists public.ai_usage_log (
   id             uuid primary key default gen_random_uuid(),
   fn             text not null default 'ai-ocr',          -- どの機能か
-  action         text not null default 'read' check (action in ('read', 'readText')),   -- read＝画像／readText＝文
+  action         text not null default 'read' check (action in ('read', 'readText', 'ask')),   -- read＝画像／readText＝文／ask＝AI トレーナーの質問
   result         text not null default 'ok',              -- ok／refused／too_long／bad_output（失敗でも料金はかかる）
   used_by        text not null default '',                -- 使った人（メール・小文字）
   model          text not null default '',
@@ -23,6 +23,9 @@ create table if not exists public.ai_usage_log (
   rows           integer not null default 0 check (rows >= 0),   -- 読めた明細の行数
   created_at     timestamptz not null default now()
 );
+-- 前の版で作った表にも「ask」（AI トレーナー）を足す（何度流しても安全）
+alter table public.ai_usage_log drop constraint if exists ai_usage_log_action_check;
+alter table public.ai_usage_log add constraint ai_usage_log_action_check check (action in ('read', 'readText', 'ask'));
 create index if not exists ai_usage_log_created on public.ai_usage_log (created_at desc);
 
 alter table public.ai_usage_log enable row level security;
@@ -36,7 +39,7 @@ drop policy if exists ai_usage_log_delete on public.ai_usage_log;
 create policy ai_usage_log_delete on public.ai_usage_log for delete to authenticated
   using (public.is_team_member() and coalesce(public.get_my_role(), 'member') = 'admin');
 
--- 合計（今日・今月・全期間）と、今月の内訳（画像／文・人ごと）。日付は日本時間で区切る
+-- 合計（今日・今月・全期間）と、今月の内訳（画像／文／AI トレーナー・人ごと）。日付は日本時間で区切る
 create or replace function public.ai_usage_summary()
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare
