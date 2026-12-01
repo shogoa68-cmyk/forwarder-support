@@ -16,8 +16,17 @@
 #aoModal .ao-tool[aria-pressed="true"] { background: #e8f0fb; border-color: #2f5fb3; color: #1d3f7a; font-weight: 600; }
 #aoModal .ao-pager { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 #aoModal .ao-hint { margin: 6px 0; font-size: var(--text-sm, 13px); color: var(--text-muted, #57606a); }
-#aoModal .ao-stage { position: relative; display: inline-block; max-width: 100%; border: 1px solid var(--border, #d0d7de); background: #f6f7f9; touch-action: none; }
-#aoModal #aoCanvas { display: block; max-width: 100%; max-height: 58vh; cursor: crosshair; }
+#aoModal .ao-scroll { overflow: auto; max-height: 58vh; max-width: 100%; border: 1px solid var(--border, #d0d7de); background: #f6f7f9; }
+#aoModal .ao-stage { position: relative; display: inline-block; vertical-align: top; touch-action: none; }
+#aoModal #aoCanvas { display: block; max-width: none; max-height: none; cursor: crosshair; }
+#aoModal .ao-zoom { display: inline-flex; align-items: center; gap: 2px; }
+#aoModal .ao-zoom button { min-width: 36px; padding: 4px 8px; }
+#aoModal #aoZoom { min-width: 58px; font-variant-numeric: tabular-nums; }
+#aoModal .ao-pgsend { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: var(--text-sm, 13px); cursor: pointer; }
+#aoModal .ao-pgsend input { width: 16px; height: 16px; }
+#aoModal .ao-pages { margin: 0 0 6px; font-size: var(--text-sm, 13px); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#aoModal .ao-pages[hidden] { display: none; }
+#aoModal .ao-pages .ao-yet { color: #9a4a06; }
 #aoModal .ao-sel { position: absolute; pointer-events: none; }
 #aoModal .ao-sel.is-crop { border: 2px dashed #2f5fb3; background: rgba(47, 95, 179, .08); }
 #aoModal .ao-sel.is-black { background: rgba(0, 0, 0, .7); }
