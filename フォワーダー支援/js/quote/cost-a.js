@@ -309,6 +309,9 @@
       }]);
     }
     items.push('-');
+    items.push(['📋 明細をテキストでコピー', () => window.quoteTableCopy && window.quoteTableCopy({ format: 'text' })]);
+    items.push(['📊 明細を表の形でコピー（Excel に貼れる）', () => window.quoteTableCopy && window.quoteTableCopy({ format: 'tsv' })]);
+    items.push('-');
     items.push(['⚙ 表の設定（為替・カテゴリ）', () => { const g = $('cmdbarGear'); if (g) { g.open = true; const s = g.querySelector('summary'); if (s) s.click(); g.open = true; } }]);
     items.push(['そのほか（並び替え・CSV・電卓など）', () => { const m = $('cmdbarMore'); if (m) m.open = true; }]);
     menu = document.createElement('div'); menu.className = 'ca-menu'; menu.setAttribute('role', 'menu');
@@ -409,6 +412,9 @@
     listMenu(anchor, [
       ['📋 保持する（あとで貼り付け）', () => window.copyRowsToClipboard && window.copyRowsToClipboard()],
       ['📌 保持した行を貼り付け（選んだ行の前へ）', () => window.pasteClipboardRows && window.pasteClipboardRows(), paste && paste.disabled ? '先に「保持する」で行を保持してください' : ''],
+      '-',
+      ['📋 選んだ行をテキストでコピー', () => window.quoteTableCopy && window.quoteTableCopy({ format: 'text', rows })],
+      ['📊 選んだ行を表の形でコピー（Excel に貼れる）', () => window.quoteTableCopy && window.quoteTableCopy({ format: 'tsv', rows })],
       '-',
       ['カテゴリをまとめて変える', b => pickFromSelect(anchor, 'bulkCatSet', '選んだ ' + rows.length + ' 行のカテゴリ', 'applyBulkCategorySet')],
       ['通貨をまとめて変える', b => pickFromSelect(anchor, 'bulkCurrencySet', '選んだ ' + rows.length + ' 行の通貨', 'applyBulkCurrencySet')],
