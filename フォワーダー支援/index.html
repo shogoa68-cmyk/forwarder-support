@@ -2540,6 +2540,9 @@
           <button type="button" class="tb-menu-item tb-mi-simple" onclick="toggleMemoFloat(); closeTbMenus()">
             <span class="tb-mi-icon">📝</span><span class="tb-mi-body"><span class="tb-mi-title">社内メモ（付箋）を開く／閉じる</span><span class="tb-mi-sub">案件名欄の「📝 社内メモ」と同じ</span></span>
           </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" data-memo-pip-btn onclick="memoPipToggle(); closeTbMenus()">
+            <span class="tb-mi-icon">🪟</span><span class="tb-mi-body"><span class="tb-mi-title">社内メモを常に前面に出す</span><span class="tb-mi-sub">メモの小窓を他のアプリの上に出す（Chrome／Edge）</span></span>
+          </button>
                     <div class="tb-menu-group tb-mi-simple">取り込み・送る</div>
           <button type="button" class="tb-menu-item tb-mi-simple" onclick="openImportChooser(); closeTbMenus()">
             <span class="tb-mi-icon">📥</span><span class="tb-mi-body"><span class="tb-mi-title">取り込み</span><span class="tb-mi-sub">メール本文・PDFから見積の行を作る</span></span>
@@ -3105,6 +3108,7 @@
             <div class="qf-memo-float-head" id="qfMemoFloatHead">
               <span class="qf-memo-float-icon">📝</span>
               <span class="qf-memo-float-title">案件名・社内メモ</span><span class="memo-label is-internal">🔒 社内だけ</span>
+              <button type="button" class="qf-memo-float-btn" data-memo-pip-btn onclick="memoPipToggle()" title="社内メモを、ほかのアプリの上にも出す小窓で開く（Chrome・Edge）">🪟 前面</button>
               <button type="button" class="qf-memo-float-btn" onclick="openMemoPopout()" title="全画面で編集">⤢</button>
               <button type="button" class="qf-memo-float-btn" onclick="closeMemoFloat()" title="付箋を閉じる">✕</button>
             </div>
@@ -5206,6 +5210,7 @@
 <script src="js/quote/mobile-cost.js"></script>
 <script src="js/quote/mobile-sheet.js"></script>
 <script src="js/quote/pip-compact.js"></script>
+<script src="js/quote/memo-pip.js"></script>
 <script src="js/quote/layout-cols.js"></script>
 <script src="js/quote/remark-sheet.js"></script>
 <script src="js/quote/temp-files.js"></script>

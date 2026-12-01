@@ -115,6 +115,7 @@ html.editor-v2 #tbMenuMore [onclick^="openEmailImport"], html.editor-v2 #tbMenuM
 html.editor-v2 #tbMenuMore [onclick^="eiOpenStoreForCurrent"] { order: 3; }
 html.editor-v2 #tbMenuMore [onclick^="openSubconRequestMail"] { order: 4; }
 html.editor-v2 #tbMenuMore [onclick^="toggleMemoFloat"] { order: 5; }
+html.editor-v2 #tbMenuMore [onclick^="memoPipToggle"] { order: 5; }
 html.editor-v2 #tbMenuMore .tb-menu-group[data-e2mg="misc"] { order: 10; }
 html.editor-v2 #tbMenuMore #btnQuoteUndoMenu { order: 11; }
 html.editor-v2 #tbMenuMore #btnQuoteRedoMenu { order: 12; }
