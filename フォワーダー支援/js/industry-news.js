@@ -757,6 +757,8 @@
     (r.regions || []).forEach(x => { const c = typeof window.findCountry === 'function' && window.findCountry(x); if (c) cc.add(c.code); });
     r.ports.forEach(p => { const c = portCountry(p); if (c) cc.add(c); });
     const countries = [...cc];
+    // 案件とのつながりの判定に使う国。日本は除く（ほとんどの案件・記事に出てくるので、つながりの理由にならない）
+    const caseCountries = countries.filter(x => x !== 'JP');
     // 案件：お客様（3）・サブコン（2）・港（2）・国（1）で点数をつける
     const rows = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : [];
     const custK = new Set(cust.map(n => norm(canon('customer', n)))), svK = new Set(sv.map(n => norm(canon('sv', n))));
@@ -772,8 +774,8 @@
       if (svK.size && c.data && typeof window.quoteExtractSubcons === 'function') {
         try { const hs = window.quoteExtractSubcons(c.data).map(o => o.name).filter(n => svK.has(norm(canon('sv', n)))); if (hs.length) { why.push('サブコン「' + [...new Set(hs)].join('・') + '」'); sc += 2; } } catch (e) { }
       }
-      if (!hp.length && countries.length) {
-        const hc = [...new Set(cp.map(p => portCountry(pk(p))).filter(x => x && countries.includes(x)))];
+      if (!hp.length && caseCountries.length) {
+        const hc = [...new Set(cp.map(p => portCountry(pk(p))).filter(x => x && caseCountries.includes(x)))];
         if (hc.length) { why.push('国「' + hc.map(x => typeof window.countryLabel === 'function' ? window.countryLabel(x) : x).join('・') + '」'); sc += 1; }
       }
       if (sc) cases.push({ c, why, sc, act: ACTIVE(c.status) });

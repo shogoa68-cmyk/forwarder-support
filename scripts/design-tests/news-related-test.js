@@ -21,7 +21,8 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
   const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
   const base={edition:'デイリー版1面',section:'コンテナ',summary:'1\n2\n3',points:[],sales_angle:'',importance:2,topics:['航路・サービス'],routes:[],url:'',drive_url:''};
   const A=[Object.assign({},base,{id:id(1),pub_date:ymd(0),title:'ベトナム航路の記事',companies:['○○海運','△△物産','知らない会社'],ports:['ハイフォン','謎の港'],regions:['ベトナム']}),
-           Object.assign({},base,{id:id(2),pub_date:ymd(0),title:'関係のない記事',companies:[],ports:[],regions:[]})];
+           Object.assign({},base,{id:id(2),pub_date:ymd(0),title:'関係のない記事',companies:[],ports:[],regions:[]}),
+           Object.assign({},base,{id:id(3),pub_date:ymd(0),title:'国内の記事',companies:[],ports:['名古屋'],regions:['日本']})];
   const T={news_articles:A,news_digests:[]};
   const q=tb=>{const api={select(){return api},gte(){return api},order(){return api},limit(){return api},in(){return api},eq(){return api},then(res){res(T[tb]?{data:T[tb].slice(),error:null}:{data:null,error:{message:'relation "'+tb+'" does not exist'}});}};return api;};
   window.cloudGetClient=()=>({from:q,auth:{getSession:async()=>({data:{session:{access_token:'t'}}})}});
@@ -37,7 +38,8 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
    {id:'c3',ref:'99-3',name:'サブコンの案件',status:'受注',pol:'OSAKA',pod:'SHANGHAI',customer:'x',data:sv('○○海運'),updated_at:'2026-11-03'},
    {id:'c4',ref:'99-4',name:'国の案件',status:'提示済み',pol:'KOBE',pod:'DANANG',customer:'y',updated_at:'2026-11-04'},
    {id:'c5',ref:'99-5',name:'失注の案件',status:'失注',pol:'TOKYO',pod:'HAIPHONG',customer:'△△物産'},
-   {id:'c6',ref:'99-6',name:'無関係',status:'提示済み',pol:'TOKYO',pod:'LA',customer:'z'}];
+   {id:'c6',ref:'99-6',name:'無関係',status:'提示済み',pol:'TOKYO',pod:'LA',customer:'z'},
+   {id:'c7',ref:'99-7',name:'国内の案件',status:'提示済み',pol:'TOKYO',pod:'YOKOHAMA',customer:'w'}];
   window.__jump=[];window.statsJumpToMaster=(f,v)=>window.__jump.push([f,v]);
   window.__load=[];window.cloudLoadPreset=id=>window.__load.push(id);
   const s=window.industryNews&&window.industryNews.state;if(s){s.loadedAt=0;s.rows=[];s.state='';s.view='today';}
@@ -67,6 +69,8 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>window.industryNews.setView('search'));await p.waitForTimeout(100);
  await openA('関係のない記事');await p.waitForTimeout(150);
  ok('つながりの無い記事は「ありません」の案内',await p.evaluate(()=>{const s=document.querySelector('#inModal .in-rel').textContent;return /つながる案件はありません/.test(s)&&/マスターに登録された名前は出ていません/.test(s);}),null);
+ await openA('国内の記事');await p.waitForTimeout(150);
+ ok('国のつながりは日本を除く（日本の港だけの記事は、日本の港どうしの案件とつながらない）',await p.evaluate(()=>{const s=document.querySelector('#inModal .in-rel');return s.querySelectorAll('.in-rel-case').length===0&&/つながる案件はありません/.test(s.textContent)&&/日本（JP）/.test(s.textContent);}),null);
  ok('JS エラーなし',errs.length===0,errs);
  console.log(pass+' 項目 OK / '+fail+' 件 NG');
  await b.close();srv.close();process.exit(fail?1:0);
