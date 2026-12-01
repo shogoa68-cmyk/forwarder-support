@@ -318,9 +318,11 @@
     let curSrc = '';   // いま読んでいる行の文（明細に元の行として持たせる＝確認画面の評価・ルールの「形」に使う）
     const pushItem = o => { if (!o.src) o.src = curSrc; entries.push(o); lastItemIdx = itemCount; itemCount++; };
     const _AUTO_NOTE_RE = /為替レートにより請求金額が変動|外貨建ての項目は記載の通貨でのご請求|外貨建ての原価を基に円で算出|「〜」で幅を示した項目を含むため/;   // 本アプリが自動で付ける注記は、取り込まない
+    // 結びのあいさつ（「よろしくお願いいたします」「以上…」「ご不明点…」など）。リマークにしない・リマークの見出しのブロックを終える（あとに続く署名も拾わない）
+    const _CLOSING_RE = /^(以上|宜しく|よろしく|何卒|なにとぞ|今後とも|引き続き|ご査収|ご検討|ご確認の(?:程|ほど)|お手数|お忙しい|ご不明|ご質問|取り急ぎ|どうぞ|お世話に)/;
     const pushRemark = (raw, itemIdx) => {
       const text = String(raw || '').replace(/^[・･\-\*●○※\s　]+/, '').trim();
-      if (!text || _AUTO_NOTE_RE.test(text)) return;
+      if (!text || _AUTO_NOTE_RE.test(text) || _CLOSING_RE.test(text)) return;
       if (remarks.some(r => r.text === text && r.itemIdx === itemIdx)) return;
       remarks.push({ text, itemIdx: itemIdx == null ? null : itemIdx });
     };
@@ -353,6 +355,7 @@
       if (inScope) return;
       if (inRemarks) {
         if (/^[─═―_\-=]{4,}/.test(t)) { inRemarks = false; return; }   // 罫線でブロックを終える
+        if (_CLOSING_RE.test(t.replace(/^[・･\-\*●○※\s　]+/, ''))) { inRemarks = false; return; }   // 結びのあいさつでブロックを終える（署名を拾わない）
         pushRemark(t, null); return;
       }
 
