@@ -3715,12 +3715,13 @@
       `<button class="master-detail-save" onclick="statsSaveMasterDetail('${_ea(field)}','${_ea(value)}')">💾 保存</button>` +
       (existing ? `<button class="master-detail-del" onclick="statsDeleteMasterDetail('${_ea(field)}','${_ea(value)}')">削除</button>` : '') +
       `</div></div>` +
-      `<div class="master-attach-box">` +
+      `<div class="master-attach-box" data-field="${_esc(field)}" data-value="${_esc(value)}">` +
         `<div class="master-attach-hdr"><span>📎 添付ファイル（保管期限なし）</span>` +
           `<label class="master-attach-upload-btn">＋ ファイルを追加` +
             `<input type="file" multiple hidden onchange="mdAttachUpload('${_ea(field)}','${_ea(value)}',this.files);this.value='';"></label>` +
         `</div>` +
         `<div class="master-attach-list" id="mdAttachList"><span class="master-attach-loading">読み込み中…</span></div>` +
+        `<div class="master-attach-drop" aria-hidden="true">📥 ここにファイルをドラッグ＆ドロップして追加（複数可・25MBまで）</div>` +
       `</div>` +
       // お客様：取引ルール（お客様・担当者ごとの決まりごと。customer-rules.js）
       (field === 'sv' || field === 'customer' ? `<div class="mn-section"><div class="master-attach-hdr"><span>📰 ニュース（新着・事務所移転・担当変更など／時系列・チーム共有）</span></div><div class="mn-panel" id="mnPanel"></div></div>` : '') +

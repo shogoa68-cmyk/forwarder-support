@@ -13,7 +13,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     fs.createReadStream(f).pipe(r);
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
-  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html`;
+  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html?editor=v1`;  // 旧画面前提の試験（自動テストの既定が新画面になったため）
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
   const out = [];
   const ok = (n, c, d) => out.push((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' → ' + JSON.stringify(d)));
@@ -978,6 +978,24 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="ポップ商事"] .stats-master-detail-btn').click()); await p.waitForTimeout(600);
     ok(L + '[タブ] 保存バーは本文のスクロールの外に常時表示', await p.evaluate(() => { const f = document.querySelector('#mdDetailModal .mt-foot'); const b = document.querySelector('#mdDetailModal .md-modal-body'); return !!f && !b.contains(f) && !!f.querySelector('.master-detail-save') && f.getBoundingClientRect().bottom <= innerHeight; }));
     await p.click('#mdDetailModal .mt-tab[data-mt="memo"]'); ok(L + '[タブ] メモ・添付タブ：メモ欄と添付が見える・担当者は隠れる', await vis2('#mdDetailModal #md_memo') && await vis2('#mdDetailModal .master-attach-box') && !(await vis2('#mdDetailModal .md-contact-name')));
+    { // 添付のドラッグ＆ドロップ
+      const dd = await p.evaluate(() => {
+        const box = document.querySelector('#mdDetailModal .master-attach-box'); const zone = box && box.querySelector('.master-attach-drop');
+        const orig = window.mdAttachUpload; let got = null; window.mdAttachUpload = (f, v, files) => { got = { f, v, n: files.length, name: files[0] && files[0].name }; };
+        const dt = new DataTransfer(); dt.items.add(new File(['abc'], 'test.pdf', { type: 'application/pdf' }));
+        const ov = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }); zone.dispatchEvent(ov);
+        const hl = box.classList.contains('is-drag');
+        const dr = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }); zone.dispatchEvent(dr);
+        // 箱の外（タブの見出し）へ落としても、ブラウザがファイルを開かない（止めるだけ・追加しない）
+        const got1 = got; got = null;
+        const out = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }); document.querySelector('#mdDetailModal .mt-tabs').dispatchEvent(out);
+        window.mdAttachUpload = orig;
+        return { zone: !!zone, hl, prevented: dr.defaultPrevented, got1, after: box.classList.contains('is-drag'), outPrevented: out.defaultPrevented, outGot: got };
+      });
+      ok(L + '[添付DD] 箱にドロップの案内がある・ドラッグ中は強調', dd.zone && dd.hl, dd);
+      ok(L + '[添付DD] ドロップでその会社に添付する（種別・名前・ファイル）', dd.prevented && dd.got1 && dd.got1.n === 1 && dd.got1.name === 'test.pdf' && !!dd.got1.f && !!dd.got1.v && !dd.after, dd);
+      ok(L + '[添付DD] 箱の外に落としても開かない・追加しない', dd.outPrevented && dd.outGot === null, dd);
+    }
     ok(L + '[タブ] どのタブでも保存ボタンが見える', await vis2('#mdDetailModal .mt-foot .master-detail-save'));
     await p.click('#mdDetailModal .mt-tab[data-mt="company"]'); ok(L + '[タブ] 会社の詳細・タグタブ：所在地・タグが見える', await vis2('#mdDetailModal #md_location') && await vis2('#mdDetailModal .master-detail-tags'));
     await p.click('#mdDetailModal .mt-tab[data-mt="rules"]'); ok(L + '[タブ] 取引ルールタブ：ルール欄が見える', await vis2('#mdDetailModal #crPanel'));
