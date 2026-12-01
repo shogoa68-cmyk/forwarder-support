@@ -102,13 +102,15 @@
 
   // ---- 単位・数量の見つけ方（「/20GP」「per 40HC」「(20GP)」「× 3台」「2×40'HC」）----
   // 20・40・45 は「'」かサイズ記号（GP/HC…）が付くときだけ単位（日付の「/20」などを単位と取り違えない）
-  const _UNIT_SRC = "(?:(?:20|40|45)(?:\\s*['’]\\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT|TEU|FEU)?|\\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT|TEU|FEU))|R\\/T|RT|CBM|M3|M³|㎥|KGS?|MT|CNTR|CTR|CNT|CONTAINER|B\\/L|BL|SHPT|SHIPMENT|SHP|VAN|JOB|PKG|PLT|PALLET|CTN|PCS?|SET|BOX|TEU|FEU|VEHICLES?|UNITS?|TRUCKS?|件|葉|台|本|枚|式|梱|才|個|便|回|コンテナ|ロット|口|パレット|トン|立米|DAY|WEEK|MONTH|YEAR|日|週|月|年|期)";
+  const _UNIT_SRC = "(?:(?:20|40|45)(?:\\s*['’]\\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT|TEU|FEU)?|\\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT|TEU|FEU))|R\\/T|RT|CBM|M3|M³|㎥|KGS?|MT|CNTR|CTR|CNT|CONTAINER|B\\/L|BL|SHPT|SHIPMENT|SHP|VAN|JOB|PKG|PLT|PALLET|CTN|PCS?|SET|BOX|TEU|FEU|VEHICLES?|UNITS?|TRUCKS?|件|葉|台|本|枚|式|梱|才|個|便|回|コンテナ|ロット|口|パレット|トン|立米|DAY|WEEK|MONTH|YEAR|HOURS?|HRS?|時間|日|週|月|年|期)";
   const _UNIT_END = '(?![A-Za-z0-9])';
   const _PER_RE        = new RegExp('(?:\\/|\\bper\\b|あたり|につき|毎|@)\\s*(?:1\\s*)?(' + _UNIT_SRC + ')' + _UNIT_END, 'i');
   const _PERIOD_RE     = new RegExp('(?:^|\\s)\\/\\s*(DAY|WEEK|MONTH|YEAR|日|週|月|年|期)' + _UNIT_END, 'i');
   const _PAREN_UNIT_RE = new RegExp('[（(]\\s*(' + _UNIT_SRC + ')\\s*[）)]', 'i');
   const _LEAD_X_RE     = new RegExp('^\\s*(\\d+(?:\\.\\d+)?)\\s*[×xX]\\s*(' + _UNIT_SRC + ')' + _UNIT_END + '\\s*', 'i');
   const _TRAIL_X_RE    = new RegExp('(?:×|(?:^|[\\s)）])x)\\s*(\\d+(?:\\.\\d+)?)\\s*(' + _UNIT_SRC + ')?' + _UNIT_END + '\\s*$', 'i');
+  // 金額の直前のサイズ（「GENOA 40’ USD 1,800」「20' USD 150」）。GP/HC が無くても「'」があれば単位
+  const _PRE_SIZE_RE   = /(?:^|\s)((?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)?|(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)))\s*$/i;
   const _CNTR_TAIL_RE  = /(?:^|\s)((?:20|40|45)\s*['’]?\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT))\s*$/i;
   const _fmtMoney = t => (t.ccy === 'JPY' ? '¥' : '') + t.v.toLocaleString('en-US') + (t.ccy === 'JPY' ? '' : ' ' + t.ccy);
 
@@ -128,15 +130,27 @@
       else { if (!main) main = tk; cut.push([tk.start, tk.end]); }
     });
     if (!main) { main = toks[0]; minNote = ''; cut.length = 0; cut.push([main.start, main.end]); }
+    // 金額の直前にサイズ（40’・20'GP）があり、金額のあとに「/単位」「(単位)」が無いときは、そのサイズを単位にする
+    //  （同じ長さの空白に置き換えるので、金額の位置はずれない）
+    let preUnit = '';
+    {
+      const pre = body.slice(0, main.start), post = body.slice(main.end);
+      const sm = pre.match(_PRE_SIZE_RE);
+      if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+    }
     // 金額の直後の「-」（7,000- のような円の書き方）も一緒に取り除く
     cut.forEach(c => { const dm = body.slice(c[1]).match(/^[-－ー—]+(?=\s|$)/); if (dm) c[1] += dm[0].length; });
     let rest = body;
     cut.sort((a, b) => b[0] - a[0]).forEach(([a, b]) => { rest = rest.slice(0, a) + ' ' + rest.slice(b); });
 
-    let qty = null, unit = '', perUnit = false, m;
+    let qty = null, unit = preUnit, perUnit = !!preUnit, m;
     if ((m = rest.match(_LEAD_X_RE))) { qty = _num(m[1]); unit = m[2]; rest = rest.slice(m[0].length); perUnit = true; }
     else if ((m = rest.match(_TRAIL_X_RE))) { qty = _num(m[1]); if (m[2]) unit = m[2]; rest = rest.slice(0, m.index); perUnit = true; }
-    if ((m = rest.match(_PER_RE)) || (m = rest.match(_PAREN_UNIT_RE))) {
+    if (!preUnit && ((m = rest.match(_PER_RE)) || (m = rest.match(_PAREN_UNIT_RE)))) {
       if (!unit) unit = m[1];
       rest = rest.slice(0, m.index) + ' ' + rest.slice(m.index + m[0].length);
       perUnit = true;
@@ -161,6 +175,10 @@
     const nn0 = name.replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').trim();
     if (nn0 && nn0 !== name && /[A-Za-z぀-ヿ一-鿿]/.test(nn0)) name = nn0;
 
+    // 金額のあとに続いた括弧書き（「待機料 : ¥3,000/時間（FREE 1時間）」）は、品名に残さず備考へ
+    let parenNote = '';
+    { const pm2 = name.match(/^(.+?\S)\s*[:：]\s*[（(]([^（）()]+)[）)]$/); if (pm2) { name = pm2[1].trim(); parenNote = pm2[2].trim(); } }
+
     // 「検品料1台あたり」のように「N台あたり」が品名に混ざるときは、単位（台など）として取り出す（品名が空になるときは残す）
     if (!unit && (m = name.match(/(\d+)\s*(台|個|本|枚)(?:あたり|当たり)(?=\s|$)/))) {
       const nn = (name.slice(0, m.index) + ' ' + name.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
@@ -180,7 +198,7 @@
     const div = (perUnit || popts.qtyAsUnit) ? 1 : (qty || 1);   // 数量付きの金額を単価として書くサブコン（qtyAsUnit）は割らない
     return {
       name, qty: qty ?? 1, unit, ccy: main.ccy,
-      price: main.v / div, priceHi: main.hi != null ? main.hi / div : null, minNote,
+      price: main.v / div, priceHi: main.hi != null ? main.hi / div : null, minNote, parenNote,
     };
   }
 
@@ -456,7 +474,7 @@
           _kind: 'item', conf: (isBullet && !assumed) ? 'mid' : 'low',
           name: r.name, qty: r.qty, unit: r.unit, ccy: r.ccy, price: r.price, priceHi: r.priceHi, ccyAssumed: assumed,
           taxed, taxSrc: tax, cond, ref: refFlg,
-          note: [si === segs.length - 1 ? note : '', r.minNote].filter(Boolean).join(' / '),
+          note: [si === segs.length - 1 ? note : '', r.parenNote, r.minNote].filter(Boolean).join(' / '),
         });
       });
       // 数字（2 桁以上）を含むのに読めなかった行を控える（日付・電話・住所らしい行は除く）

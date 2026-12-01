@@ -111,4 +111,10 @@ r = p("【備考】\n今後ともよろしくお願いいたします。\nご不
 chk('結びのあいさつだけの備考はリマークにしない', (r.remarks || []).length === 0, r.remarks);
 r = p("【リマーク】\n書類は前日までにご提出をお願いします。\nよろしくお願いいたします。");
 chk('「お願いします」で終わる注記（書類の提出など）は残し、結びのあいさつだけ外す', (r.remarks || []).map(x => x.text).join('|') === '書類は前日までにご提出をお願いします。', r.remarks);
+r = p("Ocean Freight: OSAKA / BUSAN 40’ USD 1500\nOVW (over weight / 20' only) 20' USD 150");
+chk('金額の直前のサイズ「40’」「20’」（GP/HC なし）を単位にし、品名に残さない', its(r).length === 2 && its(r)[0].name === 'Ocean Freight: OSAKA / BUSAN' && its(r)[0].unit === "40'" && its(r)[1].name === "OVW (over weight / 20' only)" && its(r)[1].unit === "20'", its(r));
+r = p("待機料（課税） : ¥3,000/時間（FREE 2時間）\n作業料 : USD 80/hour");
+chk('「/時間」「/hour」を単位として読む', its(r).length === 2 && its(r)[0].unit === '時間' && its(r)[1].unit.toLowerCase() === 'hour', its(r));
+r = p("待機料 : ¥3,000/時間（FREE 2時間）\n横持料: ¥20,000/20DC（2軸・3軸同額）");
+chk('金額のあとの括弧書きは備考へ（品名に「 : （…）」を残さない）', its(r).length === 2 && its(r)[0].name === '待機料' && /FREE 2時間/.test(its(r)[0].note) && its(r)[1].name === '横持料' && its(r)[1].unit === '20DC' && /2軸・3軸同額/.test(its(r)[1].note), its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
