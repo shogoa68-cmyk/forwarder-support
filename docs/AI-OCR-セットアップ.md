@@ -52,6 +52,18 @@ Claude Console（console.anthropic.com）で、会社のアカウントの API �
 
 鍵と `AI_OCR_ENABLED=1` の両方がそろって、はじめて画面から送れるようになります（画面を開き直すと反映されます）。止めたいときは `AI_OCR_ENABLED` を消すか `0` にします。
 
+## 🔢 使った量と料金を記録する（試行中のコストを測る）
+
+AI を 1 回使うたびに、使った量（トークン）と料金の目安を記録し、合計を画面に出せます。
+
+1. **Supabase の SQL Editor で `docs/sql/ai-usage.sql` を実行**する（表 `ai_usage_log` と、合計を出す関数 `ai_usage_summary` ができます。何度流しても安全です）。
+2. **Edge Function「ai-ocr」を入れ直す**（`supabase/ai-ocr-single/index.ts` を貼り直す）。記録を書くのに使う鍵（`SUPABASE_SERVICE_ROLE_KEY`）は Supabase が自動で渡すので、新しい Secrets は要りません。
+
+- **1 回ごと**：読み終わったときの知らせに「🔢 4,000 トークン · 約 $0.032（約 ¥5）」と出ます（失敗した回も、AI が動いた分の料金を出します）。
+- **合計**：「📷 画像を AI で読む」の画面の上と、文を送る前の確認画面に「🔢 AI の料金（目安） 今月 N 回 · 約 $… 今日 …」。押すと、あなたの分・画像／文の内訳・これまでの合計・人ごとが開きます。
+- 記録するのは **量・料金・読めた行数・使った人・日時だけ**です。画像・文・読み取り結果は残しません。読めるのはチームメンバー、消せるのは管理者だけです。
+- 料金は Anthropic の公開価格から計算した**目安**です。実際の請求は Claude Console で確認してください。SQL を実行するまでは、画面に「記録の表がまだ」の案内が出ます（読み取りはそのまま使えます）。
+
 ## 制限・未実施
 - 1 人 1 分に 6 回まで（目安）。画像は 4.5MB まで（画面で長辺 2000px に縮めるので普段は 1MB 以下）。
 - PDF は 1 ページずつ（ページを切り替えて、それぞれ送る）。
@@ -60,4 +72,5 @@ Claude Console（console.anthropic.com）で、会社のアカウントの API �
 
 ## 試験
 - `node scripts/ai-ocr-tests/ai-ocr-test.mjs`（Edge Function の判断と入口・偽の Claude API。`TARGET=single` で 1 枚版）
-- `node scripts/design-tests/ai-ocr-test.js`（画面。`THEME=1`／`W=390` も）
+- `node scripts/design-tests/ai-ocr-test.js`・`ai-text-test.js`（画面。`THEME=1`／`W=390` も）
+- `bash scripts/sql-tests/ai-usage-sql-test.sh`（料金の記録の表・使い捨ての PostgreSQL）

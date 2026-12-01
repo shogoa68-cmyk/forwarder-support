@@ -47,6 +47,56 @@
     _statusAt = r.ok ? Date.now() : 0;   // 未ログイン・通信の失敗は覚えない（ログインした直後に使えるように）
     return _status;
   }
+  // ---------- 使った量（トークン）と料金の目安 ----------
+  // Edge Function が応答に入れる usage と、表 ai_usage_log の合計（ai_usage_summary）を画面に出す。料金は公開価格からの目安
+  let _usdJpy = 0, _sum = null, _sumAt = 0;
+  const fmtN = (n) => Math.round(+n || 0).toLocaleString('ja-JP');
+  function usdJpy() {
+    const q = window._fxRates && +window._fxRates.USD; if (q > 0) _usdJpy = q;
+    if (!_usdJpy && window.SharedFX && window.SharedFX.getRate) window.SharedFX.getRate('USD', 'JPY').then((v) => { if (+v > 0) _usdJpy = +v; }).catch(() => {});
+    return _usdJpy;
+  }
+  function fmtUsd(v) {
+    if (v == null || !isFinite(+v)) return '料金は不明';
+    const x = +v, y = usdJpy();
+    return '約 $' + (x < 0.01 ? x.toFixed(4) : x.toFixed(x < 1 ? 3 : 2)) + (y ? '（約 ¥' + Math.max(0, Math.round(x * y)).toLocaleString('ja-JP') + '）' : '');
+  }
+  // 1 回分：「🔢 2,500 トークン · 約 $0.018（約 ¥3）」
+  function usageText(u) { if (!u) return ''; return '🔢 ' + fmtN(u.total) + ' トークン · ' + fmtUsd(u.usd); }
+  // 合計（今日・今月・自分・全期間・内訳）。表が無いときは {missing:true}
+  async function loadUsage(force) {
+    if (!force && _sum && Date.now() - _sumAt < 30_000) return _sum;
+    const c = typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null;
+    if (!c) return null;
+    try {
+      const { data, error } = await c.rpc('ai_usage_summary');
+      if (error) { _sum = /PGRST202|42883|does not exist|Could not find/i.test((error.code || '') + ' ' + (error.message || '')) ? { missing: true } : null; }
+      else _sum = data && data.ok ? data : null;
+    } catch (_e) { _sum = null; }
+    _sumAt = _sum ? Date.now() : 0;
+    return _sum;
+  }
+  const _sumLine = (x) => fmtN(x && x.n) + ' 回 · ' + fmtUsd(x && x.usd);
+  // 合計の HTML（AI OCR の画面・文を送る前の確認で使う）
+  function usageHtml(sum) {
+    if (!sum) return '';
+    if (sum.missing) return '<div class="ao-cost is-missing">🔢 使った量の記録の表がまだありません（管理者が docs/sql/ai-usage.sql を実行すると、料金の合計が出ます）</div>';
+    const nm = (e) => (typeof window.cloudNameFor === 'function' && window.cloudNameFor(e)) || String(e || '').split('@')[0] || '—';
+    const ba = sum.byAction || {};
+    const users = (sum.byUser || []).slice(0, 8).map((u) => '<li>' + esc(nm(u.who)) + '：' + _sumLine(u) + '</li>').join('');
+    return '<details class="ao-cost"><summary>🔢 AI の料金（目安）　<b>今月 ' + _sumLine(sum.month) + '</b>　今日 ' + _sumLine(sum.today) + '</summary>' +
+      '<ul><li>あなた（今月）：' + _sumLine(sum.mine) + '</li>' +
+      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '</li>' +
+      '<li>これまでの合計：' + _sumLine(sum.all) + '（読めた行 ' + fmtN(sum.all && sum.all.rows) + '）</li></ul>' +
+      (users ? '<div class="ao-cost-sub">今月の人ごと</div><ul>' + users + '</ul>' : '') +
+      '<p class="ao-cost-note">料金は Anthropic の公開価格から計算した目安です（失敗した回も含みます）。実際の請求は Claude Console で確認してください。</p></details>';
+  }
+  async function renderCost(force) {
+    const el = $('aoCost'); if (!el) return;
+    const sum = await loadUsage(force);
+    el.innerHTML = usageHtml(sum);
+  }
+
   const STATUS_TEXT = {
     login: 'ログインすると使えます。切り抜き・黒塗りまでは試せます。',
     nofunction: 'AI 読み取りは準備中です（サーバー側の部品がまだ配置されていません）。切り抜き・黒塗りまでは試せます。',
@@ -65,6 +115,7 @@
         '<div class="ao-head"><h3 id="aoTitle">📷 画像を AI で読む</h3><button type="button" class="ao-x" data-ao="close" aria-label="閉じる">✕</button></div>' +
         '<p class="ao-sub" id="aoSub"></p>' +
         '<div class="ao-banner" id="aoBanner" hidden></div>' +
+        '<div id="aoCost"></div>' +
         '<div class="ao-pick" id="aoPick"><button type="button" class="ao-primary" data-ao="pick">画像・PDF を選ぶ</button><span>写真・スキャン・文字の無い PDF（1 ページずつ）</span></div>' +
         '<div class="ao-edit" id="aoEdit" hidden>' +
           '<div class="ao-tools" role="toolbar" aria-label="画像の加工">' +
@@ -107,6 +158,7 @@
     const st = await loadStatus(false);
     renderBanner(st);
     syncSend();
+    renderCost(false);
   }
   function close() { $('aoModal')?.classList.remove('open'); resetAll(); }
   function resetAll() {
@@ -263,22 +315,27 @@
     try {
       const data = _work.toDataURL('image/jpeg', JPEG_Q).split(',')[1];
       const r = await post({ action: 'read', image: data, mediaType: 'image/jpeg' });
-      if (!r.ok) { toast('⚠️ ' + (r.message || '読み取れませんでした'), 'warn', 7000); if (['disabled', 'not_configured', 'nofunction', 'bad_key'].includes(r.error)) { _status = null; renderBanner(await loadStatus(true)); } return; }
-      if (!r.rows || !r.rows.length) { toast('料金の行が見つかりませんでした。表の部分を切り抜き直してお試しください', 'warn', 6000); return; }
+      if (r.usage) _sumAt = 0;   // 使ったので合計を読み直す
+      if (!r.ok) { toast('⚠️ ' + (r.message || '読み取れませんでした') + (r.usage ? '　' + usageText(r.usage) : ''), 'warn', 7000); renderCost(true); if (['disabled', 'not_configured', 'nofunction', 'bad_key'].includes(r.error)) { _status = null; renderBanner(await loadStatus(true)); } return; }
+      if (!r.rows || !r.rows.length) { toast('料金の行が見つかりませんでした。表の部分を切り抜き直してお試しください' + (r.usage ? '　' + usageText(r.usage) : ''), 'warn', 6000); renderCost(true); return; }
       const canon = _canon;
       close();
       if (canon && typeof window.eiOpenForSubcon === 'function') window.eiOpenForSubcon(canon); else if (typeof window.openEmailImport === 'function') window.openEmailImport();
       const t = $('eiText'); if (!t) return;
       t.value = rowsToText(r);
       if (typeof window.eiParse === 'function') window.eiParse();
-      toast('📷 AI が ' + r.rows.length + ' 行を読みました' + (r.unreadable && r.unreadable.length ? '（読みにくい行 ' + r.unreadable.length + ' 件は入れていません）' : '') + '。金額・単位を確かめてから挿入してください', 'success', 7000);
+      toast('📷 AI が ' + r.rows.length + ' 行を読みました' + (r.unreadable && r.unreadable.length ? '（読みにくい行 ' + r.unreadable.length + ' 件は入れていません）' : '') + '。金額・単位を確かめてから挿入してください' + (r.usage ? '　' + usageText(r.usage) : ''), 'success', 8000);
     } finally { btn.textContent = label; syncSend(); }
   }
 
   window.aiOcrOpen = open;
   window.aiOcrClose = close;
   window.aiOcrStatus = loadStatus;
-  window.aiOcrPost = post;   // メール取込の「🤖 AI で読む」（文）も同じ窓口を使う
+  window.aiOcrPost = post;
+  window.aiUsageText = usageText;                       // 1 回分の量と料金の文
+  window.aiUsageLoad = loadUsage;                       // 合計（今日・今月・自分・全期間）
+  window.aiUsageHtml = usageHtml;                       // 合計の表示（details）
+  window.aiUsageDirty = () => { _sumAt = 0; };   // メール取込の「🤖 AI で読む」（文）も同じ窓口を使う
   window.aiOcrStatusText = (st) => (st && STATUS_TEXT[st.reason]) ? STATUS_TEXT[st.reason].replace(/切り抜き・黒塗りまでは試せます。?/, '').trim() : ((st && st.message) || '');
   window.aiOcrDebug = { applyRect: (t, x, y, w, h) => { _tool = t; return applyRect(x, y, w, h); }, setTool: (t) => { _tool = t; syncTools(); }, size: () => _work ? [_work.width, _work.height] : null, rowsToText, pixel: (x, y) => _work ? [..._work.getContext('2d').getImageData(x, y, 1, 1).data] : null, setCanvas: (c) => setWork(c) };
 })();

@@ -17,15 +17,18 @@
 //   AI_OCR_ENABLED     … 1 にすると使える（準備だけしておき、社内の確認が済んでから 1 にする）
 //   AI_OCR_MODEL       … 省略時は claude-opus-5-5
 //   AI_OCR_ALLOWED_ORIGINS … 画面を公開している URL（カンマ区切り。未設定なら localhost だけ）
-//   ※ SUPABASE_URL / SUPABASE_ANON_KEY は Supabase が自動で渡す
+//   ※ SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY は Supabase が自動で渡す
+// 使った量（トークン）と料金の目安は、応答の usage に入れて返し、表 ai_usage_log（docs/sql/ai-usage.sql）に 1 行ずつ残す。
+//   残すのは量・料金・件数・使った人だけ（画像・文・読み取り結果は残さない）。表が無いときは記録せずに結果だけ返す
 // 手順は docs/AI-OCR-セットアップ.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { allowRate, checkImage, checkText, cleanResult, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT, TEXT_PROMPT } from './logic.ts';
+import { allowRate, checkImage, checkText, cleanResult, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT, TEXT_PROMPT, usageOf, usageRow, type Usage } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';   // 使った量の記録（ai_usage_log）を書くときだけ使う
 const rateLog = new Map<string, number[]>();
 
 function corsFor(req: Request): Record<string, string> {
@@ -68,12 +71,13 @@ async function callClaude(system: string, content: unknown[], model: string) {
   } as never);
   // deno-lint-ignore no-explicit-any
   const r = response as any;
-  if (r.stop_reason === 'refusal') return { refused: true };
-  if (r.stop_reason === 'max_tokens') return { tooLong: true };
+  const usage = usageOf(r, model);
+  if (r.stop_reason === 'refusal') return { refused: true, usage };
+  if (r.stop_reason === 'max_tokens') return { tooLong: true, usage };
   const text = (r.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
   let parsed: unknown = null;
-  try { parsed = JSON.parse(text); } catch (_e) { return { badJson: true }; }
-  return { result: cleanResult(parsed) };
+  try { parsed = JSON.parse(text); } catch (_e) { return { badJson: true, usage }; }
+  return { result: cleanResult(parsed), usage };
 }
 const readImage = (b64: string, mediaType: string, model: string) => callClaude(SYSTEM_PROMPT, [
   { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } },
@@ -82,6 +86,16 @@ const readImage = (b64: string, mediaType: string, model: string) => callClaude(
 const readText = (text: string, model: string) => callClaude(TEXT_PROMPT, [
   { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの文の見積の料金の明細を、決められた形の JSON で書き出してください。' },
 ], model);
+
+// 使った量を表に 1 行残す（失敗しても読み取りは止めない）
+async function logUsage(u: Usage, action: string, result: string, rows: number, email: string): Promise<boolean> {
+  if (!SB_SERVICE) return false;
+  try {
+    const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+    const { error } = await admin.from('ai_usage_log').insert(usageRow(u, action, result, rows, email));
+    return !error;
+  } catch (_e) { return false; }
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
@@ -102,11 +116,15 @@ Deno.serve(async (req) => {
 
   try {
     const out = isText ? await readText(body.text as string, st.model) : await readImage(body.image as string, body.mediaType as string, st.model);
-    if ('refused' in out) return fail(req, 422, 'refused', 'この画像は読み取れませんでした（AI が読み取りを断りました）');
-    if ('tooLong' in out) return fail(req, 422, 'too_long', '明細が多すぎて読み切れませんでした。表を分けて切り抜いてください');
-    if ('badJson' in out) return fail(req, 502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
-    console.log(JSON.stringify({ event: isText ? 'ai_text_read' : 'ai_ocr_read', rows: out.result.rows.length, size: 'bytes' in chk ? chk.bytes : chk.chars }));   // 件数と大きさだけ（中身・人は書かない）
-    return json(req, { ok: true, ...out.result });
+    // 失敗でも AI は動いているので料金はかかる＝失敗も記録して、料金を返す
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, body.action as string, code, 0, user.email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この画像は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '明細が多すぎて読み切れませんでした。表を分けて切り抜いてください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const logged = await logUsage(out.usage, body.action as string, 'ok', out.result.rows.length, user.email);
+    console.log(JSON.stringify({ event: isText ? 'ai_text_read' : 'ai_ocr_read', rows: out.result.rows.length, size: 'bytes' in chk ? chk.bytes : chk.chars, tokens: out.usage.total, logged }));   // 件数と大きさだけ（中身・人は書かない）
+    return json(req, { ok: true, ...out.result, usage: out.usage, logged });
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
