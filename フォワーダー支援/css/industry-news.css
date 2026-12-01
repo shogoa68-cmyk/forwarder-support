@@ -248,3 +248,7 @@
 .in-tq-acts { display: flex; gap: 8px; margin-top: 10px; }
 .in-btn-danger { color: #b42318; border-color: #f2b8b5; }
 .in-saved.is-ng { color: #b45309; }
+/* 同じ質問がチームにあるときの案内 */
+.in-dup { border-left: 3px solid var(--in-pri, #2f5fb3); padding-left: 10px; }
+.in-dup-h { font-weight: 700; margin-bottom: 4px; }
+.in-dup-q { color: var(--in-sub); margin-bottom: 6px; }

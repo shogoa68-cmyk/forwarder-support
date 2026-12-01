@@ -485,6 +485,19 @@
     return ST.team.rows.map(r => { const b = grams(r.question); let hit = 0; a.forEach(x => { if (b.has(x)) hit++; }); return { r, sc: hit / Math.max(1, Math.min(a.size, b.size)) }; })
       .filter(x => x.sc >= 0.6).sort((p, q2) => q2.sc - p.sc).slice(0, n || 3).map(x => x.r);
   }
+  // 同じ質問（似た質問よりも厳しく・重なり 0.8 以上）。REUSE_DAYS 日以内に聞かれたものだけ＝それより前は「久しぶり」として新しく聞く
+  const REUSE_DAYS = 30, SAME_SC = 0.8;
+  function sameQ(q) {
+    const a = grams(q); if (a.size < 3) return null;
+    let best = null;
+    ST.team.rows.forEach(r => {
+      if (Date.now() - new Date(r.created_at).getTime() > REUSE_DAYS * DAY) return;
+      const b = grams(r.question); let hit = 0; a.forEach(x => { if (b.has(x)) hit++; });
+      const sc = hit / Math.max(1, Math.max(a.size, b.size));
+      if (sc >= SAME_SC && (!best || sc > best.sc || (sc === best.sc && r.created_at > best.r.created_at))) best = { r, sc };
+    });
+    return best ? best.r : null;
+  }
   const OLD_DAYS = 90;
   const isOld = r => Date.now() - new Date(r.created_at).getTime() > OLD_DAYS * DAY;
   const fmtAt = s2 => { const d = new Date(s2); return isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -506,7 +519,7 @@
     const note = !st ? '' : st.ready ? '' : '<div class="in-warn">' + esc(st.message || 'AI への質問はまだ使えない設定です（管理者の設定がまだです）。いまは、関係しそうな記事を探して出します。') + '</div>';
     const h = ST.ask.history;
     return note + '<div class="in-chat" id="inChat">' +
-        (h.length ? h.map(m => m.role === 'user' ? '<div class="in-msg is-me">' + esc(m.text) + '</div>' : '<div class="in-msg">' + answerHtml(m) + '</div>').join('')
+        (h.length ? h.map(m => m.role === 'user' ? '<div class="in-msg is-me">' + esc(m.text) + '</div>' : '<div class="in-msg">' + (m.dup ? dupHtml(m.dup) : answerHtml(m)) + '</div>').join('')
                   : '<div class="in-chat-intro"><p>集めた業界紙の記事をもとに答えます（記事に書いていないことは「分からない」と答えます）。答えは「📚 チームの質問」に残り、チームのみんなが見られます。</p><div class="in-chips">' + EXAMPLES.map(e => '<button type="button" class="in-chip" data-in="ex" data-v="' + esc(e) + '">' + esc(e) + '</button>').join('') + '</div></div>') +
         (ST.ask.busy ? '<div class="in-msg is-busy">記事を読んで考えています…</div>' : '') +
       '</div>' + '<div id="inQHintBox">' + hintHtml() + '</div>' +
@@ -543,6 +556,15 @@
       (T.rows.length ? (list.length ? '<ul class="in-tqs">' + items + '</ul>' : '<div class="in-empty"><p class="in-empty-h">見つかりませんでした。</p></div>')
         : '<div class="in-empty"><p class="in-empty-h">まだチームの質問はありません。</p><p class="in-empty-s">「💬 質問する」で聞いた質問と答えがここに残ります。</p></div>');
   }
+  function dupHtml(r) {
+    const a = ST.team.answers.get(r.id);
+    return '<div class="in-dup"><div class="in-dup-h">📚 同じ質問を ' + esc(fmtAt(r.created_at)) + ' に ' + esc(nameOf(r.asked_by)) + ' さんが聞いています。チームの答えを出します（AI には聞いていません）。</div>' +
+      '<div class="in-dup-q">「' + esc(r.question) + '」</div>' +
+      (a ? '<div class="in-ans">' + esc(a.answer || '').replace(/\n/g, '<br>') + '</div>' : '<div class="in-ans">読み込んでいます…</div>') +
+      '<div class="in-chips"><button type="button" class="in-btn" data-in="tq" data-id="' + esc(r.id) + '">📚 チームの質問で開く</button>' +
+      '<button type="button" class="in-btn" data-in="asknew">それでも新しく聞く</button></div>' +
+      '<p class="in-note">' + REUSE_DAYS + ' 日より前の同じ質問は、新しい記事で答え直すため、ふつうに AI に聞きます。</p></div>';
+  }
   function answerHtml(m) {
     const byId = new Map(ST.rows.map(r => [r.id, r]));
     const srcs = (m.sources || []).map(id => byId.get(id)).filter(Boolean);
@@ -558,9 +580,20 @@
     const r = await Data.post({ action: 'status' });
     ST.status = r.ok ? { ready: !!r.ready, at: Date.now(), message: r.ready ? '' : 'AI への質問はまだ使えない設定です（管理者の設定がまだです）。いまは、関係しそうな記事を探して出します。' } : { ready: false, at: Date.now(), message: r.message };
   }
-  async function ask(q) {
+  async function ask(q, opt) {
     q = String(q || '').trim(); if (!q || ST.ask.busy) return;
     const hist = ST.ask.history;
+    // 会話の最初の質問で、30 日以内にチームで同じ質問があれば、AI に聞かずにその答えへ案内する
+    if (!(opt && opt.force) && !hist.length) {
+      if (ST.team.state !== 'ok') await Data.teamLoad(false);
+      const d = sameQ(q);
+      if (d) {
+        hist.push({ role: 'user', text: q }, { role: 'assistant', dup: d });
+        ST.ask.hint = null; render();
+        await Data.teamAnswer(d.id); if (ST.view === 'ask') render();
+        return;
+      }
+    }
     const related = pickForQuestion(q + ' ' + ((hist.filter(m => m.role === 'user').slice(-1)[0] || {}).text || ''), 10);
     hist.push({ role: 'user', text: q });
     ST.ask.busy = true; render();
@@ -647,6 +680,7 @@
     else if (k === 'dim') { ST.dim = v; render(); }
     else if (k === 'ex') { if (ST.view !== 'ask') setView('ask'); ask(v); }
     else if (k === 'askclear') { ST.ask.history = []; render(); }
+    else if (k === 'asknew') { const h = ST.ask.history; const i = h.findIndex(m => m.dup); if (i > 0) { const q = h[i - 1].text; h.splice(i - 1, 2); ask(q, { force: true }); } }
     else if (k === 'asktab') { ST.ask.tab = v; render(); if (v === 'team') Data.teamLoad(false).then(render); }
     else if (k === 'tq') openTq(b.dataset.id, !b.closest('#inQHint'));
     else if (k === 'tqdel') delTq(b.dataset.id);
@@ -704,5 +738,5 @@
   }
   window.initIndustryNewsTab = function () { wire(); render(); Data.load(false).then(render); };
   window.industryNewsReload = function () { return Data.load(true).then(render); };
-  window.industryNews = { state: ST, data: Data, similarQs, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, facet, setView };
+  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, facet, setView };
 })();
