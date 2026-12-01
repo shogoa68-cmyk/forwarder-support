@@ -335,6 +335,12 @@ html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row > td.handle-cell > .
 html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .ca-valid { flex: none; border: 1px solid #b9cbe8; background: #eef3fb; color: #2f5fb3; border-radius: 999px; font-size: 12px; line-height: 20px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
 html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .ca-valid.is-empty { border-style: dashed; background: #fff; color: #b45309; border-color: #f0c48a; }
 html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .ca-valid[hidden] { display: none !important; }
+/* 品名がマスターに無い行の［＋ マスターに登録］／［📨 登録を申請］（2026-12） */
+html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .ca-reg { flex: none; border: 1px dashed #d9a13f; background: #fff8eb; color: #8a5a10; border-radius: 999px; font-size: 12px; line-height: 20px; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .ca-reg:hover { background: #fdecc8; border-style: solid; }
+html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .ca-reg.is-pending { border: 1px solid #b9cbe8; background: #eef3fb; color: #2f5fb3; cursor: default; }
+html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .ca-reg[hidden] { display: none !important; }
+@media print { html.editor-v2 #tab-quote-make #tableBody .ca-reg { display: none !important; } }
 /* 行の詳細の「さらに」の中の有効期間は、いつも出す（空の欄を隠す規則・サーチャージ以外は隠す規則より強く） */
 html.editor-v2 #tab-quote-make.ca-on #quoteTable #tableBody > tr.ca-row.ca-open .ca-dmore .rd-group .w-valid { display: flex !important; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0; }
 
