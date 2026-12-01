@@ -2554,6 +2554,12 @@
           <button type="button" class="tb-menu-item tb-mi-simple" onclick="openSubconRequestMail(); closeTbMenus()">
             <span class="tb-mi-icon">✉️</span><span class="tb-mi-body"><span class="tb-mi-title">サブコン依頼メール</span><span class="tb-mi-sub">見積・作業の依頼メールを作る</span></span>
           </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" onclick="quoteTableCopy({format:'text'}); closeTbMenus()">
+            <span class="tb-mi-icon">📋</span><span class="tb-mi-body"><span class="tb-mi-title">明細をテキストでコピー</span><span class="tb-mi-sub">メール・チャットに貼れる文章（仕入・利益つきの社内用）</span></span>
+          </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" onclick="quoteTableCopy({format:'tsv'}); closeTbMenus()">
+            <span class="tb-mi-icon">📊</span><span class="tb-mi-body"><span class="tb-mi-title">明細を表の形でコピー</span><span class="tb-mi-sub">Excel・スプレッドシートに貼り付けできる（タブ区切り）</span></span>
+          </button>
           <div class="tb-menu-group tb-mi-simple">設定</div>
           <div class="tb-menu-item tb-mi-simple tb-mi-scale tb-mi-static"><span class="tb-mi-icon">📐</span><span class="tb-mi-body"><span class="tb-mi-title">表示の大きさ</span>
             <span class="tb-segrow"><button type="button" class="tb-seg-btn layout-scale-btn" data-scale="lg" onclick="setLayoutScale('lg')">大</button><button type="button" class="tb-seg-btn layout-scale-btn" data-scale="md" onclick="setLayoutScale('md')">中</button><button type="button" class="tb-seg-btn layout-scale-btn" data-scale="sm" onclick="setLayoutScale('sm')">小</button></span></span></div>
@@ -5274,6 +5280,7 @@
 <script src="js/quote/input-grid.js"></script>
 <script src="js/quote/group-header-b.js"></script>
 <script src="js/quote/cost-a.js"></script>
+<script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>
 <script src="js/quote/packing-import.js"></script>
 <script src="js/tweaks.js"></script>

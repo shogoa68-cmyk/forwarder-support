@@ -170,6 +170,20 @@
     });
   }
 
+  // パターン見出しの下の明細（次の見出しまで）
+  function rowsUnderPt(tr) {
+    const out = []; let n = tr.nextElementSibling;
+    while (n && !n.classList.contains('subcon-group-header') && !n.classList.contains('subcon-subgroup-header')) { if (!n.dataset.virtual && !n.dataset.type && (n.id || '').startsWith('row-')) out.push(n); n = n.nextElementSibling; }
+    return out;
+  }
+  function copyGroup(tr, isPt, format) {
+    if (typeof window.quoteTableCopy !== 'function') return;
+    const rows = isPt ? rowsUnderPt(tr) : rowsUnder(tr);
+    const sv = rows.length ? (rows[0].querySelector('input[data-field="sv"]')?.value || '').trim() : '';
+    const pt = isPt && rows.length ? (rows[0].querySelector('input[data-field="pt"]')?.value || '').trim() : '';
+    window.quoteTableCopy({ format, rows, label: (sv || 'サブコン未設定') + (isPt ? ' ／ ' + (pt || 'パターンなし') : '') });
+  }
+
   function itemsFor(tr) {
     const isPt = tr.classList.contains('subcon-subgroup-header');
     const ex = tr.classList.contains('is-excluded');
@@ -194,6 +208,9 @@
       const dt = q(tr, '.sv-hdr-detail'); if (isShown(dt)) add('📇', '詳細（マスター）', () => dt.click());
       const bm = q(tr, '.sv-hdr-bm');     if (isShown(bm)) add('🔖', 'BOOKMARK', () => bm.click());
     }
+    sep();
+    add('📋', isPt ? 'このパターンをテキストでコピー' : 'このサブコンをテキストでコピー', () => copyGroup(tr, isPt, 'text'));
+    add('📊', '表の形でコピー（Excel に貼れる）', () => copyGroup(tr, isPt, 'tsv'));
     sep();
     const so = q(tr, '.subcon-group-sort-btn'); if (so) add('⇅', 'カテゴリ順に並べる', () => so.click());
     sep();
