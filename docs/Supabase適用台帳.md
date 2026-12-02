@@ -8,7 +8,7 @@
 
 | 状態 | 件数 | 意味 |
 |---|---|---|
-| 🔴 未渡し | 11 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
+| 🔴 未渡し | 13 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
 | 🟠 変更あり | 4 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
 | 📦 過去分 | 51 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
 | 🟢 渡し済み | 17 | 実行・デプロイ済み（日付つき） |
@@ -26,7 +26,7 @@
 ※ まだ push していないブランチの SQL は、その作業ツリーでしか見えません。別セッションの SQL は、そのセッションが push した時点で拾えます。
 ※ 台帳ファイルを別ブランチと同時に編集して競合したら、どちらかを採用してから `node scripts/sql-ledger.js` を実行すれば作り直せます（印は json 側。json が競合したら両方の行を残す）。
 
-## 🔴 未渡し（11）
+## 🔴 未渡し（13）
 
 | ファイル | 何のための SQL か | どこにある | メモ |
 |---|---|---|---|
@@ -35,9 +35,11 @@
 | `docs/sql/email-import-mark.sql` | 📩 メール取込：記録の「対応状況」を、定期作業（AI）が合言葉つきで更新するための入口 | ccr-ed1a0439-kfqjd7 |  |
 | `docs/sql/glossary-ai.sql` | 📖 用語集：AI の下書きの印と、ファクトチェック（⭕ 合っている／❌ 間違いがある） | main |  |
 | `docs/sql/glossary.sql` | 📖 用語集（チームで育てる用語の説明） | main |  |
+| `docs/sql/mail-stats.sql` | 📨 メールの統計（グループメールの受信・送信の「要点」だけを記録する） | claude/gallant-carson-28a096 |  |
 | `docs/sql/master-history.sql` | マスターの変更履歴（追記のみ・書き換え不可）【案・まだ Supabase では実行していない】 | claude/wonderful-wright-e7b23p |  |
-| `docs/sql/name-proposals.sql` | 🤖 名寄せ（表記ゆれ）を「AI が案を出し、人が採用する」ための仕組み | claude/vibrant-fermat-94ph8g |  |
+| `docs/sql/name-proposals.sql` | 🤖 名寄せ（表記ゆれ）を「AI が案を出し、人が採用する」ための仕組み | main |  |
 | `docs/sql/news-reads.sql` | 📰 業界ニュース分析：記事の既読・未読（ユーザーごと）と閲覧数 | main |  |
+| `docs/sql/quote-help.sql` | 🆘 見積のヘルプ（進行中の見積を手伝ってほしいときに、ほかのメンバーへ知らせる） | main |  |
 | `docs/sql/remark-presets-conditions.sql` | remark_presets：おすすめ表示の「条件」・英文 ／ 使った記録（remark_preset_uses） | claude/affectionate-curie-pce8nz |  |
 | `docs/sql/saas-export-core-schema.sql` | SaaS 化 段階 1-0：核になる定義の書き出し（読み取り専用・SELECT だけ） | claude/peaceful-ptolemy-tkb2rk |  |
 | `docs/sql/trash-quote-presets.sql` | 削除の「ゴミ箱」化・段階 1（案件 quote_presets ＋ 連鎖で消える quote_preset_links） | claude/security-policy-ledger |  |
@@ -46,7 +48,7 @@
 
 | ファイル | 何のための SQL か | どこにある | メモ |
 |---|---|---|---|
-| `docs/sql/ai-usage.sql` | 🔢 AI の使った量と料金の記録（📷 画像を AI で読む／🤖 文を AI で読む／🎓 AI トレーナーの質問） | main, claude/amazing-fermat-lekjvj | （2026-12-02 に渡した版から変更） |
+| `docs/sql/ai-usage.sql` | 🔢 AI の使った量と料金の記録（📷 画像を AI で読む／🤖 文を AI で読む／🎓 AI トレーナーの質問） | main | （2026-12-02 に渡した版から変更） |
 | `docs/sql/master-news.sql` | サブコン・お客様の「ニュース」（新着ニュース・事務所移転・担当変更などを時系列で記録／チーム共有） | main | （2026-11-12 に渡した版から変更） |
 | 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | main | （2026-11-29 に渡した版から変更） |
 | 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | main | （2026-12-02 に渡した版から変更） |
