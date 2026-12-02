@@ -9,6 +9,7 @@
  *   SUPABASE_URL=https://xxxx.supabase.co SUPABASE_ANON_KEY=sb_publishable_xxx EMAIL_EXPORT_TOKEN=xxxx \
  *   node scripts/fetch-email-unread.js [--status new|handled|ignored|all] [--json] [--limit 300]
  *   ・環境変数が無いときは使い方だけ表示して正常終了（CI を壊さない）
+ *   ・対応したものは scripts/mark-email-records.js で handled／ignored にする（次から --status new に出なくなる）
  */
 'use strict';
 function arg(name, dflt) { const i = process.argv.indexOf(name); if (i < 0) return dflt; const v = process.argv[i + 1]; return v && !v.startsWith('--') ? v : true; }
@@ -33,11 +34,11 @@ async function main() {
   const day = s => String(s || '').slice(0, 10);
   const lines = ['# メール取込：解析の改善材料（数字は 9 に伏せてあります）', ''];
   lines.push('## ⚠ 読み取れなかった行（' + un.length + ' 件）');
-  un.forEach(r => lines.push('- ×' + r.seen_count + '  `' + r.shape + '`  (' + day(r.last_seen) + (r.status !== 'new' ? '・' + r.status : '') + ')'));
+  un.forEach(r => lines.push('- ×' + r.seen_count + '  `' + r.shape + '`  (' + day(r.last_seen) + (r.status !== 'new' ? '・' + r.status : '') + ')' + (r.note ? '  📝 ' + r.note : '')));
   const group = (kind, title) => {
     const a = fb.filter(r => r.kind === kind);
     lines.push('', '## ' + title + '（' + a.length + ' 件）');
-    a.forEach(r => lines.push('- ×' + r.seen_count + (r.sv ? '  [' + r.sv + ']' : '') + '  `' + r.shape + '`' + (r.hint ? '  → ' + r.hint : '') + '  (' + day(r.last_seen) + ')'));
+    a.forEach(r => lines.push('- ×' + r.seen_count + (r.sv ? '  [' + r.sv + ']' : '') + '  `' + r.shape + '`' + (r.hint ? '  → ' + r.hint : '') + '  (' + day(r.last_seen) + (r.status !== 'new' ? '・' + r.status : '') + ')' + (r.note ? '  📝 ' + r.note : '')));
   };
   group('fix', '✏️ 品名・カテゴリ・単位を直した行（解析が間違えた例）');
   group('ignore', '❌ 明細ではないとされた行（解析が明細にしてしまった例）');

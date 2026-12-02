@@ -110,4 +110,22 @@ sed "s/<長いランダム文字列>/<長いランダム文字列>/" "$ROOT/docs
 $PSQL -f "$ROOT/docs/sql/email-rule-proposals.sql" >/dev/null
 check "置き換え忘れのまま流し直しても、使っている合言葉は消えない" "4" "$(as anon x@example.com "select jsonb_array_length(public.email_import_export('$TOKEN','all')->'proposals')")"
 
+# ----- 📌 対応状況の更新（docs/sql/email-import-mark.sql） -----
+for i in 1 2; do $PSQL -f "$ROOT/docs/sql/email-import-mark.sql" >/dev/null; done
+ok; echo "PASS 対応状況の SQL を 2 回流してもエラーなし（冪等）"
+mark() { as anon x@example.com "select public.email_import_mark('$1', '$2'::jsonb)"; }
+mk() { as anon x@example.com "select (public.email_import_mark('$1', '$2'::jsonb)->>'$3')"; }
+check "違う合言葉では何も変えない" "{}" "$(mark wrong-token '[{"table":"unread","shape":"読めない行 999","status":"handled"}]')"
+check "正しい合言葉で、読めなかった行を対応済みにできる" "1" "$(mk "$TOKEN" '[{"table":"unread","shape":"読めない行  999","status":"handled","note":"解析を直した"}]' updated)"
+check "状態・メモ・日時が残る" "handled|解析を直した|true" "$(as authenticated member@example.com "select status||'|'||note||'|'||(status_at is not null)::text from public.email_import_unread where shape='読めない行 999'")"
+check "対応済みは new の読み取りに出なくなる" "0" "$(as anon x@example.com "select jsonb_array_length(public.email_import_export('$TOKEN','new')->'unread')")"
+check "評価の記録は形とサブコンで絞って変えられる" "1" "$(mk "$TOKEN" '[{"table":"feedback","shape":"THCD USD 99","kind":"fix","sv":"ABC物流","status":"handled"}]' updated)"
+check "別のサブコンの同じ形は変わらない" "new" "$(as authenticated member@example.com "select status from public.email_import_feedback where shape='THCD USD 99' and sv='XYZ運送'")"
+check "サブコンを省くと同じ形を全部変える（note を省けばメモは変えない）" "2|" "$(mk "$TOKEN" '[{"table":"feedback","shape":"THCD USD 99","status":"ignored","note":"要相談"}]' updated)|$(mk "$TOKEN" '[{"table":"feedback","shape":"THCD USD 99","status":"ignored"}]' x)"
+check "メモは前のまま残る" "要相談" "$(as authenticated member@example.com "select distinct note from public.email_import_feedback where shape='THCD USD 99'")"
+check "当てはまる記録が無い項目は missed に数える" "1" "$(mk "$TOKEN" '[{"table":"unread","shape":"無い形 999","status":"handled"}]' missed)"
+check "不正な table・status・メールアドレス入りのメモは飛ばす" "3" "$(mk "$TOKEN" '[{"table":"evil","shape":"x 999","status":"handled"},{"table":"unread","shape":"読めない行 999","status":"done"},{"table":"unread","shape":"読めない行 999","status":"new","note":"a@b"}]' skipped)"
+check "対応済みの形がまた記録されると「新規」に戻る" "new" "$(as authenticated member@example.com "select public.email_unread_record(array['読めない行 999'])" >/dev/null; as authenticated member@example.com "select status from public.email_import_unread where shape='読めない行 999'")"
+check "画面（メンバー）からは呼べても合言葉が無ければ何もしない" "{}" "$(as authenticated member@example.com "select public.email_import_mark('', '[]'::jsonb)")"
+
 echo "$PASS 項目 OK / $FAIL 件 NG"; [ "$FAIL" = 0 ]
