@@ -712,14 +712,15 @@
     return '<aside class="in-tside" aria-label="チームの質問"><div class="in-tside-h"><b>📚 チームの質問</b>' + (T.rows.length ? '<button type="button" class="in-link" data-in="asktab" data-v="team">すべて ›</button>' : '') + '</div>' + body +
       (mo ? '<div class="in-tside-sum">今月 ' + fmtN(mo.n) + ' 件' + (mo.usd != null ? ' ・ ' + costText(mo.usd) : '') + '</div>' : '') + '</aside>';
   }
+  const askedAlready = f => ST.ask.history.some(m => m.role === 'user' && m.text === f);
   function viewChat() {
     const st = ST.status;
     const note = !st ? '' : st.ready ? '' : '<div class="in-warn">' + esc(st.message || 'AI への質問はまだ使えない設定です（管理者の設定がまだです）。いまは、関係しそうな記事を探して出します。') + '</div>';
     const h = ST.ask.history;
     return note + '<div class="in-askwrap"><section class="in-chatbox"><div class="in-chat" id="inChat">' +
         (h.length ? h.map(m => m.role === 'user' ? '<div class="in-msg is-me"><div class="in-bubble">' + esc(m.text) + '</div></div>' : '<div class="in-msg"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-msg-b">' + (m.dup ? dupHtml(m.dup) : answerHtml(m)) + '</div></div>').join('')
-                  : '<div class="in-chat-intro"><p>集めた業界紙の記事をもとに答えます（記事に書いていないことは「分からない」と答えます）。答えは「📚 チームの質問」に残り、チームのみんなが見られます。</p><div class="in-chips">' + EXAMPLES.map(e => '<button type="button" class="in-chip in-chip-q" data-in="ex" data-v="' + esc(e) + '">' + esc(e) + '</button>').join('') + '</div></div>') +
-        (ST.ask.busy ? '<div class="in-msg is-busy"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-bubble">記事を読んで考えています…</div></div>' : '') +
+                  : '<div class="in-chat-intro"><p>集めた業界紙の記事をもとに答えます（記事に書いていないことは「分からない」と答えます）。答えは「📚 チームの質問」に残り、チームのみんなが見られます。</p><div class="in-chips">' + EXAMPLES.map(e => '<button type="button" class="in-chip in-chip-q" data-in="ex" data-v="' + esc(e) + '"' + (ST.ask.busy ? ' disabled' : '') + '>' + esc(e) + '</button>').join('') + '</div></div>') +
+        (ST.ask.busy ? '<div class="in-msg is-busy" role="status" aria-live="polite"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-bubble"><span class="in-dots" aria-hidden="true"><i></i><i></i><i></i></span>記事を読んで考えています<span class="in-busy-t" id="inBusyT">' + esc(busyText()) + '</span></div></div>' : '') +
       '</div>' + '<div id="inQHintBox">' + hintHtml() + '</div>' +
       '<form class="in-askbar" data-in="askform"><textarea class="in-askq" id="inAskQ" rows="1" maxlength="600" placeholder="記事について質問する（Enter で送る・Shift+Enter で改行）" aria-label="質問"></textarea><button type="submit" class="in-btn in-btn-pri"' + (ST.ask.busy ? ' disabled' : '') + '>送る</button></form>' +
       '<p class="in-asknote">送るのは質問の文と記事の id だけ。お客様の名前などは書かないでください。' + (h.length ? ' <button type="button" class="in-link" data-in="askclear">最初から</button>' : '') + '</p>' +
@@ -777,7 +778,7 @@
       (rel.length ? (m.text ? '<details class="in-srcs in-rel"><summary>ほかに関係しそうな記事 ' + rel.length + ' 本</summary>' + miniList(rel) + '</details>'
                             : '<div class="in-srcs"><b class="in-srcs-h">関係しそうな記事</b>' + srcCards(rel.slice(0, 6)) + '</div>') : '');
     return (bubble ? '<div class="in-bubble">' + bubble + '</div>' : '') +
-      ((m.followups || []).length ? '<div class="in-chips in-fu">' + m.followups.map(f => '<button type="button" class="in-chip in-chip-q" data-in="ex" data-v="' + esc(f) + '">' + esc(f) + '</button>').join('') + '</div>' : '') +
+      ((m.followups || []).length ? '<div class="in-chips in-fu">' + m.followups.map(f => '<button type="button" class="in-chip in-chip-q' + (askedAlready(f) ? ' is-asked' : '') + '" data-in="ex" data-v="' + esc(f) + '"' + (ST.ask.busy ? ' disabled title="いまの質問の答えを待っています"' : askedAlready(f) ? ' title="この質問は聞きました"' : '') + '>' + (askedAlready(f) ? '✓ ' : '') + esc(f) + '</button>').join('') + '</div>' : '') +
       (m.usage ? usageHtml(m.usage) + (m.saved ? '<div class="in-saved">📚 チームの質問に残しました</div>' : '<div class="in-saved is-ng">⚠ チームの質問に残せませんでした' + (m.saveError ? '（' + esc(m.saveError) + '）' : '') + '</div>') : '');
   }
   async function ensureStatus() {
@@ -785,23 +786,47 @@
     const r = await Data.post({ action: 'status' });
     ST.status = r.ok ? { ready: !!r.ready, at: Date.now(), message: r.ready ? '' : 'AI への質問はまだ使えない設定です（管理者の設定がまだです）。いまは、関係しそうな記事を探して出します。' } : { ready: false, at: Date.now(), message: r.message };
   }
+  // 考えている間の表示：経過の秒数と、長いときのひと言（画面全体は描き直さない）
+  let _busyT = null;
+  function busyStart() {
+    ST.ask.busy = true; ST.ask.busyAt = Date.now(); render(); scrollChat();
+    clearInterval(_busyT);
+    _busyT = setInterval(() => { const e = $('inBusyT'); if (!e) return; e.textContent = busyText(); }, 1000);
+  }
+  function busyEnd() { ST.ask.busy = false; clearInterval(_busyT); _busyT = null; }
+  function busyText() {
+    const sec = Math.floor((Date.now() - (ST.ask.busyAt || Date.now())) / 1000);
+    return sec < 1 ? '' : sec + ' 秒' + (sec >= 20 ? ' ・ 長い答えは 30〜60 秒ほどかかります。このままお待ちください' : '');
+  }
+  // 会話の最後（考えている所・答え）が見えるように、会話の中と画面の両方を動かす
+  function scrollChat() {
+    const c = $('inChat'); if (!c) return;
+    c.scrollTop = c.scrollHeight;
+    const last = c.lastElementChild;
+    // 画面の下の固定ボタン（見積もりに戻る・？）に隠れないよう、真ん中へ
+    if (last) try { last.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { last.scrollIntoView(false); }
+  }
   async function ask(q, opt) {
     q = String(q || '').trim(); if (!q || ST.ask.busy) return;
     const hist = ST.ask.history;
+    const first = !hist.length;
+    const prevQ = (hist.filter(m => m.role === 'user').slice(-1)[0] || {}).text || '';
+    // 押したらすぐ：質問を会話に出し、「考えています」を見える所へ（何も起きないように見えない）
+    hist.push({ role: 'user', text: q });
+    ST.ask.hint = null;
+    busyStart();
     // 会話の最初の質問で、30 日以内にチームで同じ質問があれば、AI に聞かずにその答えへ案内する
-    if (!(opt && opt.force) && !hist.length) {
+    if (!(opt && opt.force) && first) {
       if (ST.team.state !== 'ok') await Data.teamLoad(false);
       const d = sameQ(q);
       if (d) {
-        hist.push({ role: 'user', text: q }, { role: 'assistant', dup: d });
-        ST.ask.hint = null; render();
+        hist.push({ role: 'assistant', dup: d });
+        busyEnd(); render(); scrollChat();
         await Data.teamAnswer(d.id); if (ST.view === 'ask') render();
         return;
       }
     }
-    const related = pickForQuestion(q + ' ' + ((hist.filter(m => m.role === 'user').slice(-1)[0] || {}).text || ''), 10);
-    hist.push({ role: 'user', text: q });
-    ST.ask.busy = true; render();
+    const related = pickForQuestion(q + ' ' + prevQ, 10);
     await ensureStatus();
     let reply;
     if (!related.length) reply = { role: 'assistant', text: '関係しそうな記事が見つかりませんでした。言葉を変えて（会社名・港・航路・テーマなど）聞いてみてください。', related: [] };
@@ -811,10 +836,12 @@
       reply = r.ok ? { role: 'assistant', text: r.answer, sources: r.sources || [], followups: r.followups || [], related, usage: r.usage || null, saved: !!r.saved, saveError: r.saveError || '' } : { role: 'assistant', text: '⚠️ ' + (r.message || '答えを受け取れませんでした'), related };
     }
     hist.push(reply);
-    ST.ask.busy = false; ST.ask.hint = null;
+    busyEnd(); ST.ask.hint = null;
     if (reply.saved) { ST.team.loadedAt = 0; Data.teamLoad(true).then(() => { if (ST.view === 'ask') render(); }); }
     render();
-    const c = $('inChat'); if (c) c.scrollTop = c.scrollHeight;
+    // 答えの頭が見えるように（長い答えでも、最初から読める）
+    const c = $('inChat');
+    if (c) { const ms = c.querySelectorAll('.in-msg'); const m = ms[ms.length - 1]; if (m) { c.scrollTop += m.getBoundingClientRect().top - c.getBoundingClientRect().top - 12; try { m.scrollIntoView({ block: 'nearest' }); } catch (e) { } } }
     const t = $('inAskQ'); if (t) t.focus();
   }
 

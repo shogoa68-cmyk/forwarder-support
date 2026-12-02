@@ -658,3 +658,17 @@
 #inModal .in-readbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--in-line); }
 #inModal .in-readbar .in-views { margin-left: 0; }
 #inModal .in-unread-tag { font-size: var(--text-xs, 12px); color: var(--in-pri); }
+
+/* ===== 質問を送ったあとの「考えています」（2026-12） ===== */
+#tab-industry .in-msg.is-busy { font-style: normal; color: var(--in-ink); }
+#tab-industry .in-msg.is-busy .in-bubble { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; border: 1px solid var(--in-pri-200); background: var(--in-pri-50); }
+#tab-industry .in-dots { display: inline-flex; gap: 4px; }
+#tab-industry .in-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--in-pri); animation: inDot 1.2s ease-in-out infinite; }
+#tab-industry .in-dots i:nth-child(2) { animation-delay: .2s; }
+#tab-industry .in-dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes inDot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { #tab-industry .in-dots i { animation: none; opacity: .7; } }
+#tab-industry .in-busy-t { font-size: var(--text-xs, 12px); color: var(--in-sub); font-variant-numeric: tabular-nums; }
+#tab-industry .in-busy-t:empty { display: none; }
+#tab-industry .in-chip-q:disabled { opacity: .45; cursor: wait; }
+#tab-industry .in-chip-q.is-asked { color: var(--in-sub); border-style: dashed; }
