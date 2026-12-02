@@ -258,7 +258,7 @@
     DROP_FIELDS.forEach(k => { delete data.fields[k]; });
     data.fields['qf-status'] = '下書き中';
     delete data.copiedFrom;   // 「代替わり」の印・コピー元との差分表示は付けない（別の見積の下敷きであって、次の版ではない）
-    if (Array.isArray(data.rows)) data.rows.forEach(r => { if (r) { delete r.done; delete r.doneAt; delete r.doneBy; delete r.srcDoneAt; delete r.srcDoneBy; delete r.srcFrom; } });
+    if (Array.isArray(data.rows)) data.rows.forEach(r => { if (r) { delete r.done; delete r.doneAt; delete r.doneBy; delete r.srcDoneAt; delete r.srcDoneBy; delete r.srcFrom; delete r.imp; } });
     return data;
   }
   function copyAsNew(id) {

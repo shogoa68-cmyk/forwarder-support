@@ -612,6 +612,7 @@
       const t = document.getElementById('eiText'); if (!t) return;
       // 表の列は Tab でつなぐ（表として読む解析にそのまま渡せる）
       t.value = r.lines.map(cells => cells.join('\t')).join('\n');
+      _srcKind = 'pdf';
       eiParse();
       if (window.quoteShowToast) quoteShowToast('📄 PDFの文字を取り出して解析しました。内容を確認してから挿入してください（表の崩れは文字を直すか、AI整形用プロンプトをお使いください）', 'success', 6000);
     } finally { input.value = ''; }
@@ -713,9 +714,13 @@
 
   let _bodyCtx = null;    // いま貼り付け文・確認画面にある取り込みの入口（''＝サブコンを決めない取込・サブコン名＝そのサブコン専用）。null＝なし
   let _spent = false;     // 直前の取り込みを挿入し終えた
+  // 取り込み元（行の目印 imp.k 用）：'mail'（貼り付け・入力）／'pdf'（PDF の文字）／'ocr'（画像を AI で読んだ）。AI で読んだ行は行ごとに 'ai'
+  let _srcKind = 'mail';
+  window.eiSetSrcKind = k => { _srcKind = k || 'mail'; };
+  document.addEventListener('input', e => { if (e.target && e.target.id === 'eiText') _srcKind = 'mail'; }, true);
   function _resetImportBody() {
     const t = document.getElementById('eiText'); if (t) t.value = '';
-    _parsed = null; _bodyCtx = null; _spent = false; _eidAt = 0; _eidStamp();
+    _parsed = null; _bodyCtx = null; _spent = false; _eidAt = 0; _eidStamp(); _srcKind = 'mail';
     _clearReviewUi();
   }
   function _clearReviewUi() {
@@ -888,6 +893,7 @@
     _curEntryId = id;
     _fromEntry(true);
     document.getElementById('eiText').value = e.text;
+    _srcKind = 'mail';
     document.getElementById('emailImportModal')?.classList.add('open');
     eiParse();
   }
@@ -2137,6 +2143,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     const sellMode = document.getElementById('eiSellMode')?.checked;
     const out = [];
     const rem = _gatherRemarks(_checkedItemSet());
+    const impAt = new Date().toISOString(), impBy = (typeof window.cloudCurrentUser === 'function' && window.cloudCurrentUser()?.email) || '';
     document.querySelectorAll('#eiReviewWrap .ei-table tbody tr').forEach(tr => {
       if (!tr.querySelector('.ei-chk')?.checked) return;
       const gi = parseInt(tr.dataset.gi, 10);
@@ -2159,7 +2166,9 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
       };
       CELL_FIELDS.forEach(k => cells.push(f[k]));
       if (!f.nm) return;
-      out.push({ _type: 'data', cells });
+      const imp = { k: src.ai ? 'ai' : _srcKind, at: impAt };
+      if (impBy) imp.by = impBy;
+      out.push({ _type: 'data', cells, imp });   // 取り込んだ行の目印（conditions.js _applyImp）
     });
     return out;
   }

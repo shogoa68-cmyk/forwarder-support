@@ -577,6 +577,7 @@
         else { const db = tr.querySelector('.row-done-btn'); if (db) { db.classList.add('is-on'); db.title = '入力完了（クリックで解除）'; } }
       }
       else _applySrcDone(tr, row);   // 入力完了ではない行に残っている「引用元の入力完了」の記録
+      _applyImp(tr, row);   // 取り込み機能で入れた行の目印
       // 港ペア（子グループキー）を復元
       // 旧データの港ペアはパターンへ統合（パターン未設定時のみ移行）
       if (row.portPair) { const ptEl = tr.querySelector('[data-field="pt"]'); if (ptEl && !ptEl.value) ptEl.value = row.portPair; }
@@ -1328,6 +1329,7 @@
         if (tr.dataset.srcFrom) rowObj.srcFrom = tr.dataset.srcFrom;
       }
       if (tr.dataset.portPair) rowObj.portPair = tr.dataset.portPair; // 港ペア（子グループ）
+      if (tr.dataset.imp) { try { const im = JSON.parse(tr.dataset.imp); if (im && im.k) rowObj.imp = im; } catch (e) {} }   // 取り込み機能で入れた行の目印
       rows.push(rowObj);
     });
     // _rowFormat: v3 = 小計行・リマーク行を含む型付きオブジェクト配列
@@ -4604,6 +4606,58 @@ function _applySrcDone(tr, row) {
   tr.classList.add('row-src-done');
 }
 
+// 取り込み機能（📥 取り込み＝テキスト／PDF／画像の AI 読み取り・文の AI 読み取り、類似案件からの行の追加）で入れた行の目印
+//   行オブジェクトの imp＝{k: 'mail'|'pdf'|'ocr'|'ai'|'case', at: ISO, by: email, from: 案件名（類似案件のとき）}
+//   画面は tr.dataset.imp（JSON）と tr.row-imported。目印は押すと外せる（確認つき）。保存・読込で残る。コピーして新規案件にすると消える
+const _IMP_LABEL = { mail: 'テキスト取込', pdf: 'PDF取込', ocr: '画像（AI）取込', ai: 'AI 読み取り', case: '類似案件から' };
+function _applyImp(tr, row) {
+  if (!tr) return;
+  if (row && row.imp && row.imp.k) { tr.dataset.imp = JSON.stringify(row.imp); tr.classList.add('row-imported'); }
+  if (typeof window.rowSyncImpTag === 'function') window.rowSyncImpTag(tr);
+}
+window.rowImpInfo = function (tr) {
+  if (!tr || !tr.dataset.imp) return null;
+  let im; try { im = JSON.parse(tr.dataset.imp); } catch (e) { return null; }
+  if (!im || !im.k) return null;
+  const label = _IMP_LABEL[im.k] || '取込';
+  const f = (im.at && typeof window.rowDoneFormat === 'function') ? window.rowDoneFormat(im.at, im.by || '') : null;
+  const when = f ? f.text : '';
+  const title = '📥 ' + label + 'で取り込んだ行' + (im.from ? '（案件「' + im.from + '」）' : '') + (when ? '：' + when : '') + '。中身を確かめたら、押すと目印を外せます';
+  return { k: im.k, label, at: im.at || '', by: im.by || '', from: im.from || '', when, title };
+};
+// 目印の札（旧い画面＝品名の欄の下。新しい画面は cost-a.js が項目名の後ろに出す）
+window.rowSyncImpTag = function (tr) {
+  if (!tr) return;
+  const info = window.rowImpInfo(tr);
+  let tag = tr.querySelector('td.name-cell .row-imp-tag');
+  if (!info) { if (tag) tag.remove(); tr.classList.remove('row-imported'); return; }
+  tr.classList.add('row-imported');
+  if (!tag) {
+    const nm = tr.querySelector('td.name-cell input[data-field="nm"]'); if (!nm) return;
+    tag = document.createElement('button'); tag.type = 'button'; tag.className = 'row-imp-tag'; tag.tabIndex = -1;
+    tag.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); window.rowAskClearImp(tr); });
+    nm.after(tag);
+  }
+  const t = '📥 ' + info.label;
+  if (tag.textContent !== t) tag.textContent = t;
+  if (tag.title !== info.title) { tag.title = info.title; tag.setAttribute('aria-label', info.title); }
+};
+window.rowClearImp = function (tr) {
+  if (!tr || !tr.dataset.imp) return;
+  delete tr.dataset.imp; tr.classList.remove('row-imported');
+  window.rowSyncImpTag(tr);
+  if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
+};
+window.rowAskClearImp = async function (tr) {
+  const info = window.rowImpInfo(tr); if (!info) return;
+  const nm = (tr.querySelector('[data-field="nm"]') || {}).value || '（項目名なし）';
+  let yes;
+  if (typeof window.uiConfirm === 'function') {
+    yes = await window.uiConfirm({ title: '「' + nm + '」の取り込みの目印を外しますか？', lines: [info.title.replace(/。中身を確かめたら.*$/, ''), '行の中身は変わりません。'], okLabel: '目印を外す' });
+  } else yes = confirm('取り込みの目印を外しますか？');
+  if (yes) window.rowClearImp(tr);
+};
+
 // 選択した行オブジェクト配列を現在のテーブル末尾に追加する
 window.appendQuoteRows = function(rowObjects) {
   if (!rowObjects || !rowObjects.length) return 0;
@@ -4643,6 +4697,7 @@ window.appendQuoteRows = function(rowObjects) {
     const tr = tbody.lastElementChild;
     _applyCells(tr, cells);
     _applySrcDone(tr, row);   // 類似案件からのインポート：引用元で入力完了が押されていた日時・ユーザー（入力完了マーク自体は付けない）
+    _applyImp(tr, row);       // 取り込み機能で入れた行の目印
     regularTrs.push(tr);
     parentTr = tr;
   });
