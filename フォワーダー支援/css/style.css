@@ -6082,6 +6082,12 @@ html.theme-quiet .cc-root { --cc-pri: #1f4fd6; --cc-pri-50: #eef3ff; }
 .drift-review .drift-count { background: #fdecd8; color: #9a4a00; }
 .drift-human .drift-count { background: #e1ecf8; color: #1f4f82; }
 .drift-auto .drift-count { background: #e3f4e8; color: #1d6b36; }
+.drift-ai .drift-count { background: #ece6fa; color: #5b3a9e; }
+/* AI の案（docs/sql/name-proposals.sql）の自信の札 */
+.drift-cf { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: var(--text-xs); line-height: 1.6; vertical-align: middle; }
+.drift-cf-high { background: #e3f4e8; color: #1d6b36; }
+.drift-cf-mid  { background: #eef1f5; color: #475467; }
+.drift-cf-low  { background: #fdecd8; color: #9a4a00; }
 .drift-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
 .drift-list li { font-size: var(--text-sm); line-height: var(--lh-body, 1.7); }
 .drift-fld { display: inline-block; font-size: var(--text-xs); padding: 0 6px; margin-right: 6px; border-radius: 4px; background: #eef1f5; color: #44505c; }
