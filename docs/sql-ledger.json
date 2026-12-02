@@ -183,6 +183,11 @@
     "hash": "e32f7207c390751fb4e5e88f95bb20a79ca12582",
     "note": "ユーザーが Supabase で実行済みと連絡"
   },
+  "docs/sql/ops-jobs-split.sql": {
+    "status": "applied",
+    "date": "2026-12-02",
+    "hash": "34cbc27fa9e52ba865a84a87c7796096d324cafe"
+  },
   "docs/sql/ops-jobs.sql": {
     "status": "applied",
     "date": "2026-11-29",
