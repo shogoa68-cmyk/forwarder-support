@@ -1,0 +1,331 @@
+/* ============================================================
+ * 📖 用語集（js/glossary.js・CSS は css/glossary.css）
+ *   ・画面：「📂 その他 → 📖 用語集」（#tab-glossary／#glRoot・window.initGlossaryTab）
+ *   ・記事の中のリンク：window.Glossary.linkify(文, seen) が、文の中の用語を
+ *     <button class="gl-term"> にして返す（同じ用語は 1 つの記事で最初の 1 か所だけ）。
+ *     押すと小さな吹き出し（#glPop）に説明が出て、［用語集でくわしく見る］でこのタブへ。
+ *   ・用語＝アプリに入っている標準の用語（BUILTIN）＋チームで足した用語（表 glossary_terms
+ *     ＝docs/sql/glossary.sql）。同じ名前ならチームの方が優先（標準の用語を直す＝上書き）。
+ *     表が無い（SQL 未実行）・未ログインのあいだは標準の用語だけ。
+ * ============================================================ */
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/\s+/g, '');
+  const keyOf = s => String(s || '').normalize('NFKC').trim().toLowerCase();
+  const CACHE_MS = 5 * 60 * 1000;
+  const CATS = ['運賃・料金', 'コンテナ・貨物', '船・航路', '港・物流', '書類・通関', '取引条件', '環境・規制', '市況・指数', '見積の画面'];
+
+  // ---------- 標準の用語（一般的な業界用語の説明・アプリが持つ） ----------
+  //   [用語, 読み・正式名, 別の書き方, 分類, ひと言, くわしい説明]
+  const B = [
+    ['BAF', 'Bunker Adjustment Factor', ['バンカーサーチャージ', '燃油サーチャージ'], '運賃・料金', '燃料（重油）の値段の上下に合わせて、海上運賃に足す割増料金。', '燃料の値段は大きく変わるため、運賃とは別に BAF として決め、定期的に見直します。LSS（低硫黄燃料の割増）と一緒に案内されることもあります。'],
+    ['CAF', 'Currency Adjustment Factor', [], '運賃・料金', '為替の変動に合わせて運賃に足す（引く）割増料金。', ''],
+    ['GRI', 'General Rate Increase', ['一律運賃値上げ'], '運賃・料金', '船会社が航路の運賃を一律に上げること。日付を決めて事前に案内される。', '市況によっては案内どおりに浸透しないこともあります。お客様への見積の有効期限と合わせて確かめます。'],
+    ['PSS', 'Peak Season Surcharge', ['繁忙期割増'], '運賃・料金', '荷物が多い時期に、運賃に足される割増料金。', ''],
+    ['THC', 'Terminal Handling Charge', ['ターミナル・ハンドリング・チャージ'], '運賃・料金', 'コンテナターミナルでコンテナを積み下ろし・取り扱う料金。', '積み地側（輸出 THC）と揚げ地側（輸入 THC）でそれぞれかかります。'],
+    ['LSS', 'Low Sulphur Surcharge', ['低硫黄燃料サーチャージ'], '運賃・料金', '硫黄分の少ない燃料（規制対応）を使う分の割増料金。', ''],
+    ['DEM', 'Demurrage', ['デマレージ'], '運賃・料金', 'コンテナをターミナル（CY）に置いたまま、無料期間を過ぎたときの保管料。', '無料期間（フリータイム）は船会社・港で違います。DET と合わせて「DEM/DET」と呼ばれます。'],
+    ['DET', 'Detention', ['ディテンション'], '運賃・料金', 'コンテナをターミナルの外へ持ち出したまま、返却期限を過ぎたときの延滞料。', ''],
+    ['フリータイム', 'Free Time', [], '運賃・料金', 'コンテナを無料で置いておける・借りておける日数。過ぎると DEM・DET がかかる。', ''],
+    ['スポット運賃', 'Spot Rate', ['スポット', 'スポットレート'], '運賃・料金', 'その時々の市況で決まる、1 回ごとの運賃。長期契約の運賃より動きが大きい。', ''],
+    ['長期契約運賃', 'Contract Rate', ['長期契約', 'コントラクト運賃'], '運賃・料金', '荷主と船会社が、一定期間（多くは 1 年）の運賃をあらかじめ決めて結ぶ契約の運賃。', ''],
+    ['R/T', 'Revenue Ton（運賃トン）', ['RT', 'W/M', '運賃トン'], '運賃・料金', '重さ（トン）と容積（CBM）の大きい方で数える、LCL の運賃の単位。', '1 R/T＝1 トンまたは 1 CBM。'],
+    ['C/W', 'Chargeable Weight（課金重量）', ['課金重量'], '運賃・料金', '航空運賃を計算する重さ。実際の重さと容積重量の大きい方。', '容積重量は 縦×横×高さ（cm）÷ 6,000 で求めます。'],
+    ['TEU', 'Twenty-foot Equivalent Unit', [], 'コンテナ・貨物', '20 フィートのコンテナ 1 本分を 1 とする、輸送量・船の大きさの単位。', '40 フィートのコンテナは 2 TEU（＝1 FEU）です。'],
+    ['FEU', 'Forty-foot Equivalent Unit', [], 'コンテナ・貨物', '40 フィートのコンテナ 1 本分を 1 とする単位（＝2 TEU）。', ''],
+    ['FCL', 'Full Container Load', [], 'コンテナ・貨物', 'コンテナ 1 本を 1 つの荷主で貸し切って運ぶこと。', ''],
+    ['LCL', 'Less than Container Load', ['混載'], 'コンテナ・貨物', 'いくつかの荷主の荷物を 1 本のコンテナにまとめて運ぶこと（混載）。', ''],
+    ['CBM', 'Cubic Meter（立方メートル）', ['M3', '立米'], 'コンテナ・貨物', '荷物の容積。縦×横×高さ（m）。', ''],
+    ['リーファー', 'Reefer（冷凍・冷蔵コンテナ）', ['リーファーコンテナ', '冷凍コンテナ'], 'コンテナ・貨物', '温度を保てる冷凍・冷蔵のコンテナ。電源につないで使う。', ''],
+    ['空コンテナ', 'Empty Container', ['空コン', 'エンプティ'], 'コンテナ・貨物', '荷物の入っていないコンテナ。地域ごとの過不足（偏在）が運賃にも影響する。', ''],
+    ['アライアンス', 'Alliance', ['海運アライアンス'], '船・航路', 'いくつかの船会社が船を出し合い、航路を共同で運航するしくみ。', '組み合わせは数年ごとに見直されることがあり、寄港地や所要日数が変わることがあります。'],
+    ['ブランクセーリング', 'Blank Sailing', ['欠便', '抜港', 'ブランク・セーリング'], '船・航路', '予定していた便を出さない（欠便にする）こと。荷物が少ない時期の調整に使われる。', '似た言葉の「抜港」は、ある港に寄らないこと。どちらもブッキング・納期に影響します。'],
+    ['スケジュール遵守率', 'Schedule Reliability', ['定時性', 'スケジュール信頼性'], '船・航路', '船が予定どおりの日に着いた割合。', ''],
+    ['トランシップ', 'Transshipment', ['積み替え', 'T/S', 'トランシップメント'], '船・航路', '途中の港で別の船に積み替えて運ぶこと。', ''],
+    ['フィーダー', 'Feeder', ['フィーダー船'], '船・航路', '大きな港（ハブ）と周りの小さな港を結ぶ、小さめの船・航路。', ''],
+    ['本船', 'Mother Vessel', [], '船・航路', '幹線の航路を走る大きな船。フィーダーに対していう。', ''],
+    ['NVOCC', 'Non-Vessel Operating Common Carrier', ['NVO'], '船・航路', '自社の船を持たず、船会社のスペースを使って運送を引き受ける事業者。', ''],
+    ['用船', 'Chartering', ['傭船', 'チャーター'], '船・航路', '船を持ち主から借りること。期間で借りる・1 航海だけ借りる などがある。', ''],
+    ['喜望峰回り', 'Cape of Good Hope Routing', ['喜望峰経由'], '船・航路', 'スエズ運河を通らず、アフリカ南端を回る航路。日数と燃料が増える。', ''],
+    ['ETD', 'Estimated Time of Departure', [], '船・航路', '出港（出発）の予定日時。', ''],
+    ['ETA', 'Estimated Time of Arrival', [], '船・航路', '入港（到着）の予定日時。', ''],
+    ['CY', 'Container Yard', ['コンテナヤード'], '港・物流', '港でコンテナを受け渡し・保管する場所。', ''],
+    ['CFS', 'Container Freight Station', [], '港・物流', 'LCL の荷物を集めてコンテナに積み込む（取り出す）倉庫。', ''],
+    ['CYカット', 'CY Cut', ['CY CUT'], '港・物流', '輸出のコンテナを CY に搬入できる締め切り。', ''],
+    ['滞船', 'Port Congestion', ['港湾混雑', '沖待ち', 'コンジェスチョン'], '港・物流', '港が混んで、船が入港・荷役を待つこと。遅れやサーチャージの原因になる。', ''],
+    ['ハブ港', 'Hub Port', [], '港・物流', '多くの航路が集まり、積み替えの拠点になる大きな港。', ''],
+    ['ICD', 'Inland Container Depot', ['インランドデポ'], '港・物流', '内陸にあるコンテナの受け渡し・通関の拠点。', ''],
+    ['B/L', 'Bill of Lading（船荷証券）', ['船荷証券'], '書類・通関', '船会社が荷物を受け取った証拠で、荷物を受け取る権利を表す書類。', ''],
+    ['D/O', 'Delivery Order（荷渡指図書）', ['荷渡指図書'], '書類・通関', '輸入で、荷物を引き取るために必要な書類。', ''],
+    ['S/I', 'Shipping Instruction（船積指図書）', ['船積指図書'], '書類・通関', 'B/L を作るための情報を船会社に伝える書類。', ''],
+    ['VGM', 'Verified Gross Mass', [], '書類・通関', 'コンテナの総重量を確かめて、船に積む前に届け出るもの（国際的な決まり）。', ''],
+    ['AFR', 'Advance Filing Rules', ['出港前報告'], '書類・通関', '日本へ入る海上コンテナの荷物の情報を、積み地を出る前に届け出る決まり。', ''],
+    ['AMS', 'Automated Manifest System', [], '書類・通関', '米国へ入る荷物の情報を、積む前に届け出る決まり。', ''],
+    ['HSコード', 'HS Code', ['関税分類'], '書類・通関', '品物を分類する世界共通の番号。関税率や規制を調べるときに使う。', ''],
+    ['インコタームズ', 'Incoterms', [], '取引条件', '売り手と買い手が、費用とリスクをどこまで持つかを決める世界共通の取引条件。', 'EXW・FOB・CIF・DAP などがあります。'],
+    ['FOB', 'Free On Board', [], '取引条件', '売り手が積み地で本船に積むまでの費用とリスクを持つ取引条件。', ''],
+    ['CIF', 'Cost, Insurance and Freight', [], '取引条件', '売り手が揚げ地までの運賃と保険料を持つ取引条件（リスクは積み地で移る）。', ''],
+    ['CII', 'Carbon Intensity Indicator', [], '環境・規制', '船が貨物を運ぶときの CO2 の出し方を格付けする国際的な決まり。', ''],
+    ['EU ETS', 'EU Emissions Trading System', ['ETS', '排出量取引'], '環境・規制', 'EU の排出量取引の制度。海運も対象になり、運賃の割増につながることがある。', ''],
+    ['LNG燃料', 'LNG Fuel', ['LNG燃料船'], '環境・規制', '液化天然ガスを燃料にすること。重油より CO2 などが少ない。', ''],
+    ['IMO', 'International Maritime Organization（国際海事機関）', ['国際海事機関'], '環境・規制', '船の安全や環境の決まりを作る国連の機関。', ''],
+    ['SCFI', 'Shanghai Containerized Freight Index', ['上海輸出コンテナ運賃指数'], '市況・指数', '上海から各地へのコンテナのスポット運賃の動きを表す指数。毎週出る。', ''],
+    ['WCI', 'World Container Index', [], '市況・指数', '主な航路のコンテナ運賃の動きを表す指数。毎週出る。', ''],
+    ['運賃指数', 'Freight Index', [], '市況・指数', '運賃の動きを数字で表したもの。運賃の上がり下がりをつかむ目安。', ''],
+    ['サブコン', 'Sub-Contractor', ['協力会社'], '見積の画面', '見積の行ごとの費用の支払い先（集荷・通関・配送の業者や船会社など）。', ''],
+    ['乗せ幅', 'Mark-up', ['マークアップ'], '見積の画面', '仕入に足す自社の利益の分。仕入＋乗せ幅＝売値。', ''],
+  ];
+  const BUILTIN = B.map(a => ({ term: a[0], reading: a[1], aliases: a[2], category: a[3], short: a[4], body: a[5], src: 'builtin' }));
+
+  // ---------- データ ----------
+  const ST = { state: '', rows: [], loadedAt: 0, loading: null, q: '', cat: '', open: '', edit: null, saving: false, msg: '' };
+  const listeners = new Set();
+  const client = () => typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null;
+  const user = () => typeof window.cloudCurrentUser === 'function' ? window.cloudCurrentUser() : null;
+  const missing = e => /relation|does not exist|schema cache|not find|PGRST205|42P01/i.test(String((e && (e.message || e.code)) || ''));
+  const canWrite = () => !!user() && ST.state === 'ok' && window._myRole !== 'viewer';
+  const me = () => String((user() || {}).email || '').toLowerCase();
+  const nameOf = e => typeof window.cloudNameFor === 'function' ? window.cloudNameFor(e) : String(e || '').split('@')[0];
+
+  async function load(force) {
+    if (!force && ST.loadedAt && Date.now() - ST.loadedAt < CACHE_MS && !(ST.state === 'login' && user())) return;
+    if (ST.loading) return ST.loading;
+    ST.loading = (async () => {
+      const c = client();
+      if (!c || !user()) { ST.state = 'login'; ST.rows = []; return; }
+      try {
+        const r = await c.from('glossary_terms').select('id,term,reading,aliases,category,short,body,no_link,created_by,updated_by,updated_at').order('term').limit(2000);
+        if (r.error) { ST.state = missing(r.error) ? 'missing' : 'error'; ST.rows = []; return; }
+        ST.rows = r.data || []; ST.state = 'ok'; ST.loadedAt = Date.now();
+      } catch (e) { ST.state = 'error'; ST.rows = []; }
+    })().finally(() => { ST.loading = null; rebuild(); listeners.forEach(fn => { try { fn(); } catch (e) { } }); });
+    return ST.loading;
+  }
+
+  // 標準の用語＋チームの用語（同じ名前はチームが優先）
+  let ALL = [], BYKEY = new Map(), MATCH = null;
+  function rebuild() {
+    const m = new Map();
+    BUILTIN.forEach(t => m.set(keyOf(t.term), Object.assign({ key: keyOf(t.term) }, t)));
+    ST.rows.forEach(r => {
+      const k = keyOf(r.term), base = m.get(k);
+      m.set(k, { key: k, id: r.id, term: r.term, reading: r.reading || '', aliases: Array.isArray(r.aliases) ? r.aliases.map(String).filter(Boolean) : [], category: r.category || '', short: r.short || '', body: r.body || '', noLink: !!r.no_link, src: 'team', over: !!(base && base.src === 'builtin'), createdBy: r.created_by, updatedBy: r.updated_by, updatedAt: r.updated_at });
+    });
+    ALL = [...m.values()].sort((a, b) => sortKey(a).localeCompare(sortKey(b), 'ja'));
+    BYKEY = m; MATCH = null;
+  }
+  const sortKey = t => (/^[\x20-\x7e]/.test(t.term) ? 'z' : '') + norm(t.term);
+  rebuild();
+
+  // ---------- 記事の中の言葉をリンクにする ----------
+  //   長い言葉が先（「CYカット」を「CY」より先に）。英数字の言葉は前後が英数字でないときだけ（「TEUS」の TEU は取らない）。
+  function matcher() {
+    if (MATCH) return MATCH;
+    const words = new Map();
+    ALL.forEach(t => {
+      if (t.noLink) return;
+      [t.term].concat(t.aliases || []).forEach(w => {
+        w = String(w || '').trim(); if ([...w].length < 2) return;
+        const k = w.toLowerCase(); if (!words.has(k)) words.set(k, t.key);
+      });
+    });
+    const list = [...words.keys()].sort((a, b) => b.length - a.length);
+    const rx = list.length ? new RegExp(list.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi') : null;
+    MATCH = { rx, words };
+    return MATCH;
+  }
+  const isAsc = c => /[A-Za-z0-9]/.test(c || '');
+  // text をエスケープしつつ、用語を <button class="gl-term"> にする。seen（Set）に入った用語はもうリンクしない
+  function linkify(text, seen) {
+    const s = String(text == null ? '' : text), M = matcher();
+    if (!M.rx || !s) return esc(s);
+    seen = seen || new Set();
+    let out = '', last = 0, m;
+    M.rx.lastIndex = 0;
+    while ((m = M.rx.exec(s))) {
+      const w = m[0], i = m.index;
+      if (/^[A-Za-z0-9]/.test(w) && isAsc(s[i - 1])) continue;
+      if (/[A-Za-z0-9]$/.test(w) && isAsc(s[i + w.length])) continue;
+      const key = M.words.get(w.toLowerCase());
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const t = BYKEY.get(key);
+      out += esc(s.slice(last, i)) + '<button type="button" class="gl-term" data-gl="' + esc(key) + '" title="' + esc(t.term + '：' + t.short) + '">' + esc(w) + '</button>';
+      last = i + w.length;
+    }
+    return out + esc(s.slice(last));
+  }
+
+  // ---------- 吹き出し ----------
+  function closePop() { const p = $('glPop'); if (p) p.remove(); window.removeEventListener('keydown', popKey, true); }
+  function popKey(e) { if (e.key === 'Escape' && $('glPop')) { e.stopPropagation(); e.preventDefault(); const k = $('glPop').dataset.from; closePop(); const b = k && document.querySelector('.gl-term[data-gl="' + CSS.escape(k) + '"]'); if (b) b.focus(); } }
+  function showPop(btn) {
+    const t = BYKEY.get(btn.dataset.gl); if (!t) return;
+    closePop();
+    const p = document.createElement('div');
+    p.id = 'glPop'; p.className = 'gl-pop'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', '用語の説明：' + t.term); p.dataset.from = t.key;
+    p.innerHTML = '<div class="gl-pop-h"><b>' + esc(t.term) + '</b>' + (t.reading ? '<span>' + esc(t.reading) + '</span>' : '') + '<button type="button" class="gl-pop-x" data-gl-act="close" aria-label="閉じる">✕</button></div>' +
+      '<p class="gl-pop-s">' + esc(t.short) + '</p>' +
+      '<div class="gl-pop-f">' + (t.category ? '<span class="gl-cat">' + esc(t.category) + '</span>' : '') +
+      '<button type="button" class="gl-pop-go" data-gl-act="go" data-gl-k="' + esc(t.key) + '">📖 用語集でくわしく見る ›</button></div>';
+    document.body.appendChild(p);
+    const phone = window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
+    if (phone) p.classList.add('is-sheet');
+    else {
+      const r = btn.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
+      let x = Math.min(Math.max(8, r.left), window.innerWidth - w - 8), y = r.bottom + 6;
+      if (y + h > window.innerHeight - 8) y = Math.max(8, r.top - h - 6);
+      p.style.left = x + 'px'; p.style.top = y + 'px';
+    }
+    window.addEventListener('keydown', popKey, true);
+    const go = p.querySelector('.gl-pop-go'); if (go) go.focus({ preventScroll: true });
+  }
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-gl-act]');
+    if (a && a.closest('#glPop')) { e.preventDefault(); if (a.dataset.glAct === 'go') { const k = a.dataset.glK; closePop(); openTerm(k); } else closePop(); return; }
+    const b = e.target.closest('.gl-term[data-gl]');
+    if (b) { e.preventDefault(); e.stopPropagation(); if ($('glPop') && $('glPop').dataset.from === b.dataset.gl) closePop(); else showPop(b); return; }
+    if ($('glPop') && !e.target.closest('#glPop')) closePop();
+  }, true);
+  window.addEventListener('scroll', e => { const p = $('glPop'); if (p && !p.classList.contains('is-sheet') && !(e.target && e.target.closest && e.target.closest('#glPop'))) closePop(); }, true);
+
+  // このタブでその用語を開く
+  function openTerm(key) {
+    const btn = document.querySelector('.cat-btn[aria-controls="tab-glossary"]');
+    ST.q = ''; ST.cat = ''; ST.open = key || ''; ST.edit = null;
+    if (typeof window.switchCategory === 'function') window.switchCategory('glossary', btn);
+    else render();
+    setTimeout(() => { const c = document.querySelector('#glRoot .gl-card[data-k="' + CSS.escape(key) + '"]'); if (c) { try { c.scrollIntoView({ block: 'center' }); } catch (e) { } const h = c.querySelector('.gl-card-h'); if (h) h.focus({ preventScroll: true }); } }, 30);
+  }
+
+  // ---------- 画面 ----------
+  const hay = t => norm([t.term, t.reading, (t.aliases || []).join(' '), t.category, t.short, t.body].join(' '));
+  function filtered() {
+    const words = String(ST.q || '').split(/\s+/).map(norm).filter(Boolean);
+    return ALL.filter(t => (!ST.cat || (t.category || 'その他') === ST.cat) && words.every(w => hay(t).includes(w)));
+  }
+  function catsInUse() {
+    const c = new Map(); ALL.forEach(t => { const k = t.category || 'その他'; c.set(k, (c.get(k) || 0) + 1); });
+    const order = CATS.concat(['その他']);
+    return [...c.entries()].sort((a, b) => (order.indexOf(a[0]) + 1 || 99) - (order.indexOf(b[0]) + 1 || 99));
+  }
+  const bodyHtml = s => esc(s).replace(/https?:\/\/[^\s<>"']+/g, u => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>').replace(/\n/g, '<br>');
+  function noteHtml() {
+    if (ST.state === 'login') return '<p class="gl-note">ログインすると、チームで足した用語も見られ、用語を足せます（いまはアプリの標準の用語だけ）。</p>';
+    if (ST.state === 'missing') return '<p class="gl-note">チームで用語を足すには、サーバー側の準備（docs/sql/glossary.sql の実行）が必要です。いまは標準の用語だけです。</p>';
+    if (ST.state === 'error') return '<p class="gl-note is-err">チームの用語を読み込めませんでした。［↻］でもう一度読み込めます。</p>';
+    if (window._myRole === 'viewer') return '<p class="gl-note">閲覧のみの権限のため、用語の追加・編集はできません。</p>';
+    return '';
+  }
+  function formHtml(t) {
+    const v = t || {};
+    return '<form class="gl-form" data-gl-form="1">' +
+      '<h3>' + (t ? (t.src === 'builtin' ? '標準の用語を直す（チームの説明として保存）' : '用語を直す') : '＋ 用語を追加') + '</h3>' +
+      '<label><span>用語 <i>必須</i></span><input name="term" maxlength="60" required value="' + esc(v.term || '') + '"' + (t ? ' readonly' : '') + ' placeholder="例）TEU"></label>' +
+      '<label><span>読み・正式名</span><input name="reading" maxlength="80" value="' + esc(v.reading || '') + '" placeholder="例）Twenty-foot Equivalent Unit"></label>' +
+      '<label><span>別の書き方（記事の中で見つける言葉・「、」で区切る）</span><input name="aliases" value="' + esc((v.aliases || []).join('、')) + '" placeholder="例）20フィート換算"></label>' +
+      '<label><span>分類</span><input name="category" maxlength="30" list="glCatList" value="' + esc(v.category || '') + '"><datalist id="glCatList">' + CATS.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist></label>' +
+      '<label><span>ひと言の説明 <i>必須</i>（記事の中の吹き出しに出る・200 字まで）</span><textarea name="short" maxlength="200" rows="2" required>' + esc(v.short || '') + '</textarea></label>' +
+      '<label><span>くわしい説明（任意）</span><textarea name="body" maxlength="3000" rows="4">' + esc(v.body || '') + '</textarea></label>' +
+      '<label class="gl-chk"><input type="checkbox" name="no_link"' + (v.noLink ? ' checked' : '') + '> 記事の中ではリンクにしない</label>' +
+      (ST.msg ? '<p class="gl-note is-err">' + esc(ST.msg) + '</p>' : '') +
+      '<div class="gl-form-f"><button type="button" class="gl-btn" data-gl-act2="cancel">やめる</button><button type="submit" class="gl-btn is-pri"' + (ST.saving ? ' disabled' : '') + '>' + (ST.saving ? '保存しています…' : '保存する') + '</button></div></form>';
+  }
+  function cardHtml(t) {
+    const open = ST.open === t.key, w = canWrite();
+    const src = t.src === 'builtin' ? '<span class="gl-src">標準</span>' : t.over ? '<span class="gl-src is-team">チームで直した</span>' : '<span class="gl-src is-team">チーム</span>';
+    return '<li class="gl-card' + (open ? ' is-open' : '') + '" data-k="' + esc(t.key) + '">' +
+      '<button type="button" class="gl-card-h" data-gl-act2="toggle" aria-expanded="' + open + '"><b>' + esc(t.term) + '</b>' + (t.reading ? '<span class="gl-read">' + esc(t.reading) + '</span>' : '') + '<span class="gl-short">' + esc(t.short) + '</span></button>' +
+      (open ? '<div class="gl-card-b">' +
+        '<p class="gl-short-full">' + esc(t.short) + '</p>' +
+        (t.body ? '<p class="gl-body">' + bodyHtml(t.body) + '</p>' : '') +
+        '<div class="gl-meta">' + (t.category ? '<span class="gl-cat">' + esc(t.category) + '</span>' : '') + src +
+          (t.aliases && t.aliases.length ? '<span>別の書き方：' + esc(t.aliases.join('、')) + '</span>' : '') +
+          (t.noLink ? '<span>記事の中ではリンクにしない</span>' : '') +
+          (t.src === 'team' && t.updatedBy ? '<span>最後に直した人：' + esc(nameOf(t.updatedBy)) + '</span>' : '') + '</div>' +
+        (w ? '<div class="gl-acts"><button type="button" class="gl-btn" data-gl-act2="edit">✎ 直す</button>' +
+          (t.src === 'team' && (t.createdBy === me() || window._myRole === 'admin') ? '<button type="button" class="gl-btn is-danger" data-gl-act2="del">' + (t.over ? '標準の説明に戻す' : '削除') + '</button>' : '') + '</div>' : '') +
+        (ST.edit && ST.edit.key === t.key ? formHtml(t) : '') +
+      '</div>' : '') + '</li>';
+  }
+  function render() {
+    const root = $('glRoot'); if (!root) return;
+    const ae = document.activeElement, keepQ = ae && ae.matches && ae.matches('[data-gl-q]') ? ae.selectionStart : null;
+    const list = filtered(), cats = catsInUse();
+    root.innerHTML = '<div class="gl-head"><h2>📖 用語集</h2>' +
+        '<details class="gl-help"><summary aria-label="この画面について">?</summary><p>業界の言葉と、この画面で使う言葉の説明です。業界ニュースの記事の中で、ここにある言葉は点線の下線つきになり、押すと説明が出ます。チームで用語を足したり、説明を直したりできます。</p></details>' +
+        '<button type="button" class="gl-btn gl-reload" data-gl-act2="reload" title="読み込み直す" aria-label="読み込み直す">↻</button>' +
+        (canWrite() ? '<button type="button" class="gl-btn is-pri" data-gl-act2="new">＋ 用語を追加</button>' : '') + '</div>' +
+      noteHtml() +
+      (ST.edit && ST.edit.key === '' ? formHtml(null) : '') +
+      '<div class="gl-tools"><input type="search" class="gl-q" data-gl-q="1" value="' + esc(ST.q) + '" placeholder="🔍 用語・読み・説明で探す" aria-label="用語を探す"></div>' +
+      '<div class="gl-chips" role="group" aria-label="分類"><button type="button" class="gl-chip' + (!ST.cat ? ' is-on' : '') + '" data-gl-cat="">すべて ' + ALL.length + '</button>' +
+        cats.map(([c, n]) => '<button type="button" class="gl-chip' + (ST.cat === c ? ' is-on' : '') + '" data-gl-cat="' + esc(c) + '">' + esc(c) + ' ' + n + '</button>').join('') + '</div>' +
+      '<p class="gl-count">' + list.length + ' 件' + (ST.q || ST.cat ? ' ・ <button type="button" class="gl-link" data-gl-act2="clear">条件をクリア</button>' : '') + '</p>' +
+      (list.length ? '<ul class="gl-list">' + list.map(cardHtml).join('') + '</ul>'
+        : '<div class="gl-empty"><p>「' + esc(ST.q) + '」は見つかりませんでした。</p>' + (canWrite() ? '<button type="button" class="gl-btn is-pri" data-gl-act2="newq">＋ 「' + esc(ST.q) + '」を用語集に追加</button>' : '') + '</div>');
+    if (keepQ != null) { const q = root.querySelector('[data-gl-q]'); if (q) { q.focus(); try { q.setSelectionRange(keepQ, keepQ); } catch (e) { } } }
+  }
+
+  async function save(form) {
+    const f = new FormData(form), term = String(f.get('term') || '').trim(), short = String(f.get('short') || '').trim();
+    if (!term || !short) { ST.msg = '用語とひと言の説明を入れてください'; render(); return; }
+    const row = { term, reading: String(f.get('reading') || '').trim(), aliases: String(f.get('aliases') || '').split(/[、,，\n]/).map(s => s.trim()).filter(Boolean).slice(0, 20), category: String(f.get('category') || '').trim(), short, body: String(f.get('body') || '').trim(), no_link: !!f.get('no_link') };
+    const k = keyOf(term), cur = BYKEY.get(k);
+    if (ST.edit && ST.edit.key === '' && cur) { ST.msg = '「' + cur.term + '」はもう用語集にあります（直すときはその用語の［✎ 直す］から）'; render(); return; }
+    const c = client(); if (!c) return;
+    ST.saving = true; ST.msg = ''; render();
+    try {
+      const r = cur && cur.src === 'team' && cur.id ? await c.from('glossary_terms').update(row).eq('id', cur.id).select('id') : await c.from('glossary_terms').insert(row).select('id');
+      if (r.error || !(r.data || []).length) throw r.error || new Error('保存できませんでした');
+      ST.edit = null; ST.open = k; ST.q = ''; ST.cat = '';
+      await load(true);
+      if (typeof window.quoteShowToast === 'function') window.quoteShowToast('用語集に保存しました', 'success');
+    } catch (e) {
+      ST.msg = /duplicate/i.test(String(e && e.message)) ? '同じ名前の用語がもうあります' : '保存できませんでした（' + String((e && e.message) || e).slice(0, 80) + '）';
+    } finally { ST.saving = false; render(); }
+  }
+  async function del(t) {
+    const go = typeof window.uiConfirm === 'function'
+      ? await window.uiConfirm({ title: t.over ? '標準の説明に戻しますか？' : '「' + t.term + '」を削除しますか？', lines: [t.over ? 'チームで直した説明を消して、アプリの標準の説明に戻します。' : 'チームの用語集から消えます。'], okLabel: t.over ? '標準に戻す' : '削除する', danger: true })
+      : window.confirm('削除しますか？');
+    if (!go) return;
+    const c = client(); if (!c) return;
+    const r = await c.from('glossary_terms').delete().eq('id', t.id).select('id');
+    if (r.error || !(r.data || []).length) { if (typeof window.quoteShowToast === 'function') window.quoteShowToast('削除できませんでした（作った人と管理者だけ消せます）', 'error'); return; }
+    await load(true); render();
+  }
+
+  function wire() {
+    const root = $('glRoot'); if (!root || root.__wired) return; root.__wired = true;
+    root.addEventListener('click', e => {
+      const ch = e.target.closest('[data-gl-cat]');
+      if (ch) { ST.cat = ch.dataset.glCat; ST.open = ''; render(); return; }
+      const b = e.target.closest('[data-gl-act2]'); if (!b) return;
+      const a = b.dataset.glAct2, card = b.closest('.gl-card'), k = card && card.dataset.k, t = k && BYKEY.get(k);
+      if (a === 'toggle') { ST.open = ST.open === k ? '' : k; if (ST.edit && ST.edit.key !== '') ST.edit = null; render(); }
+      else if (a === 'new' || a === 'newq') { ST.edit = { key: '' }; ST.msg = ''; render(); const f = root.querySelector('.gl-form input[name="term"]'); if (f) { if (a === 'newq') f.value = ST.q; f.focus(); } }
+      else if (a === 'edit' && t) { ST.edit = { key: k }; ST.msg = ''; render(); const f = root.querySelector('.gl-card[data-k="' + CSS.escape(k) + '"] textarea[name="short"]'); if (f) f.focus(); }
+      else if (a === 'cancel') { ST.edit = null; ST.msg = ''; render(); }
+      else if (a === 'del' && t) del(t);
+      else if (a === 'clear') { ST.q = ''; ST.cat = ''; render(); }
+      else if (a === 'reload') { load(true).then(render); }
+    });
+    root.addEventListener('submit', e => { if (e.target.matches('[data-gl-form]')) { e.preventDefault(); save(e.target); } });
+    root.addEventListener('compositionstart', e => { if (e.target.matches('[data-gl-q]')) e.target.__composing = true; });
+    root.addEventListener('compositionend', e => { if (e.target.matches('[data-gl-q]')) { e.target.__composing = false; ST.q = e.target.value; render(); } });
+    root.addEventListener('input', e => { if (e.target.matches('[data-gl-q]') && !e.target.__composing) { ST.q = e.target.value; ST.open = ''; render(); } });
+  }
+  window.initGlossaryTab = function () { wire(); render(); load(false).then(render); };
+
+  window.Glossary = {
+    load, linkify, openTerm,
+    terms: () => ALL.slice(),
+    get: k => BYKEY.get(keyOf(k)) || null,
+    onChange: fn => { listeners.add(fn); return () => listeners.delete(fn); },
+    state: () => ST.state,
+    closePop,
+  };
+})();

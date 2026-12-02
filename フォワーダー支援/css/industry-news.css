@@ -751,3 +751,13 @@
 @media (max-width: 600px) { #tab-industry .in-row-pm { display: block; } }
 @media (max-width: 600px) { #tab-industry .in-thead { flex-wrap: nowrap; gap: 8px; } #tab-industry .in-thead .in-h2 { white-space: nowrap; } #tab-industry .in-ph-x { display: none; } }
 #tab-industry .in-tqopen .in-msg { align-self: stretch; }
+
+/* 記事の関連：この記事をもとにしたチームの質問 */
+.in-rel-tq { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
+.in-rel-tqb { display: grid; gap: 2px; width: 100%; text-align: left; padding: 8px 12px; border: 1px solid var(--in-line); border-radius: 8px; background: var(--in-bg); color: var(--in-ink); cursor: pointer; font-size: var(--text-sm, 13px); }
+.in-rel-tqb:hover { border-color: var(--in-pri); background: var(--in-pri-50); }
+.in-rel-tqb:focus-visible { outline: 2px solid var(--in-pri); outline-offset: 2px; }
+.in-rel-tqb b { font-weight: 700; line-height: 1.5; }
+.in-rel-tqb span { color: var(--in-sub); font-size: var(--text-xs, 12px); }
+.in-rel-ask { margin: 4px 0 14px; }
+@media (max-width: 600px) { .in-rel-tqb { min-height: 44px; } .in-rel-ask .in-btn { min-height: 44px; } }
