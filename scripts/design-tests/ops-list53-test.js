@@ -210,9 +210,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('スマホ：案件名は 2 行まで（番号だけにしない）', await p.evaluate(() => { const b = document.querySelector('#opsRoot .opt-row .opt-t b'); return getComputedStyle(b).whiteSpace !== 'nowrap'; }));
   }
   // 「← 見積もりに戻る」：上段ナビから開いたときは出さない・見積から来たら出す
-  const fabVis = () => p.evaluate(() => { const f = document.getElementById('backToQuoteFab'); return !!f && !f.hidden && getComputedStyle(f).display !== 'none'; });
+  // 見積へ戻るボタン：いつもの #backToQuoteFab か、戻り先が見積の #retNavBtn（return-nav.js）のどちらか
+  const fabVis = () => p.evaluate(() => { const vis = f => !!f && !f.hidden && getComputedStyle(f).display !== 'none'; const r = document.getElementById('retNavBtn'); return vis(document.getElementById('backToQuoteFab')) || (vis(r) && document.body.dataset.retTo === 'quote'); });
   await p.evaluate(() => window.switchCategory('bookmark', document.querySelector('.cat-btn[aria-controls="tab-bookmark"]'))); await p.waitForTimeout(400);
-  await p.evaluate(() => window.switchCategory('ops', document.querySelector('.cat-btn[aria-controls="tab-ops"]'))); await p.waitForTimeout(500);
+  await p.evaluate(() => { window.switchCategory('ops', document.querySelector('.cat-btn[aria-controls="tab-ops"]')); window.retNavClear && window.retNavClear(); }); await p.waitForTimeout(500);
   ok('ほかの画面から開いたときは「← 見積もりに戻る」を出さない', !(await fabVis()));
   await p.evaluate(() => window.switchCategory('quote', document.querySelector('.cat-btn[aria-controls="tab-quote-make"]'))); await p.waitForTimeout(500);
   await p.evaluate(() => window.switchCategory('ops', document.querySelector('.cat-btn[aria-controls="tab-ops"]'))); await p.waitForTimeout(500);

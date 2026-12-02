@@ -1,0 +1,32 @@
+/* return-nav.js：画面の中のボタンで別の画面へ移ったときの「← ○○に戻る」（2026-12）
+   左下の「← 見積もりに戻る」と同じ見た目。戻り先が見積なら「見積もりに戻る」の代わりに出す。 */
+#retNavBtn {
+  position: fixed;
+  left: max(16px, calc(16px + env(safe-area-inset-left)));
+  bottom: max(20px, calc(20px + env(safe-area-inset-bottom)));
+  z-index: 1150;
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 40px; max-width: calc(100vw - 120px);
+  padding: 0 14px;
+  background: #fff; color: #1d2939;
+  border: 1px solid #98a2b3; border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(16, 24, 40, .14);
+  font: 700 14px/1.2 var(--font-sans, sans-serif);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer;
+}
+#retNavBtn:hover { background: #f2f4f7; }
+#retNavBtn:focus-visible { outline: 2px solid #2f5fb3; outline-offset: 2px; }
+#retNavBtn[hidden] { display: none !important; }
+/* 戻り先が見積のときは、いつもの「← 見積もりに戻る」は出さない（同じ働きのボタンを重ねない） */
+body[data-ret-to="quote"] #backToQuoteFab { display: none !important; }
+/* 「← 見積もりに戻る」も出ているときは、その上に積む */
+body:not([data-ret-to="quote"]):has(#backToQuoteFab:not([hidden])) #retNavBtn { bottom: max(72px, calc(72px + env(safe-area-inset-bottom))); }
+/* マスター管理の上部の［← ○○に戻る］が出ているときは重ねない */
+body:has(#tab-master.active #masterBackBar:not([hidden])) #retNavBtn { display: none !important; }
+/* 見積の画面・ホーム・プレビュー・印刷では出さない場所がある */
+body:has(#previewOverlay.open) #retNavBtn, body:has(#quoteDocOverlay.open) #retNavBtn { display: none !important; }
+@media (max-width: 600px) {
+  #retNavBtn { min-height: 44px; bottom: max(84px, calc(84px + env(safe-area-inset-bottom))); font-size: 15px; }
+}
+@media print { #retNavBtn { display: none !important; } }
