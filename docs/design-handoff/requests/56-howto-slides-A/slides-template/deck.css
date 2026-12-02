@@ -1,0 +1,86 @@
+/* ===== 使い方ガイド：シリーズ共通（案A）=====
+   今の deck.css に足す／置き換える部分。色・文字の土台は今のまま。 */
+body { font-family: 'Noto Sans JP', Arial, sans-serif; color: #14263D; }
+section { background: #F6F4EE; color: #14263D; padding: 96px 128px 140px; box-sizing: border-box; }
+section.dark { background: #14263D; color: #F6F4EE; }
+h1 { font-size: 112px; font-weight: 700; line-height: 1.15; }
+h2 { position: absolute; left: 128px; top: 120px; margin: 0; font-size: 60px; font-weight: 700; line-height: 1.2; }
+
+/* 色の役目：オレンジ＝見る・押す／青緑＝道しるべ／濃紺＝覚えること・表紙 */
+
+/* 上の小さな印「手順 1 / 4」＋進み具合の線 */
+.stepbar { position: absolute; left: 128px; top: 72px; display: flex; align-items: center; gap: 14px; font-size: 26px; font-weight: 700; color: #0E7C86; }
+.stepbar .bars { display: flex; gap: 6px; }
+.stepbar .bars b { display: block; width: 40px; height: 8px; border-radius: 4px; background: #C9D9DA; }
+.stepbar .bars b.on { background: #0E7C86; }
+.stepbar .name { color: #6A7179; font-weight: 500; }
+
+/* 画面の写真（押す場所のまわりだけを切り抜く・写真の中の文字が 20px 以上） */
+.shot { position: absolute; object-fit: cover; object-position: left top; background: #FFFFFF; border: 2px solid #DDD8CB; border-radius: 16px; box-sizing: border-box; box-shadow: 0 12px 32px rgba(20, 38, 61, 0.12); }
+
+/* 画面全体のどこかを示す小さな地図（右上・自前の図） */
+.map { position: absolute; right: 128px; top: 64px; width: 240px; height: 150px; border-radius: 10px; background: #FFFFFF; border: 2px solid #DDD8CB; overflow: hidden; }
+.map .m-bar { position: absolute; left: 0; right: 0; top: 0; height: 20px; background: #1D2939; }
+.map .m-box { position: absolute; border-radius: 4px; background: #E4E7EC; }
+.map .m-here { position: absolute; border-radius: 4px; border: 3px solid #F2A93B; background: #FFFAEB; }
+.map .m-label { position: absolute; right: 6px; bottom: 4px; font-size: 14px; color: #6A7179; }  /* 地図の中だけ 14px（読ませない飾り） */
+
+/* 見る場所の枠と番号（オレンジ） */
+.hl { position: absolute; border: 6px solid #F2A93B; border-radius: 14px; box-sizing: border-box; box-shadow: 0 0 0 10px rgba(242, 169, 59, 0.25); }
+.badge { position: absolute; width: 64px; height: 64px; border-radius: 32px; background: #F2A93B; color: #14263D; font-size: 38px; font-weight: 700; text-align: center; line-height: 64px; box-shadow: 0 4px 10px rgba(20, 38, 61, 0.2); }
+
+/* 右の列の手順の文（写真の番号と同じ番号） */
+.steps { position: absolute; display: flex; flex-direction: column; gap: 20px; }
+.st { display: flex; gap: 20px; align-items: flex-start; background: #FDFCF8; border-radius: 16px; padding: 24px 28px; box-sizing: border-box; box-shadow: 0 6px 18px rgba(20, 38, 61, 0.08); }
+.st-n { flex: none; width: 56px; height: 56px; border-radius: 28px; background: #F2A93B; color: #14263D; font-size: 32px; font-weight: 700; text-align: center; line-height: 56px; }
+.st-t { font-size: 36px; font-weight: 700; line-height: 1.3; }
+.st-b { font-size: 28px; line-height: 1.5; color: #4A5568; margin-top: 6px; }
+
+/* ことばの説明（初めて出るアプリの言葉・青緑の点線） */
+.word { position: absolute; font-size: 26px; line-height: 1.5; color: #4A5568; background: #FFFFFF; border: 2px dashed #9FC6C9; border-radius: 12px; padding: 14px 20px; box-sizing: border-box; }
+.word b { color: #0E7C86; }
+
+/* 下の「覚えること」（どのスライドにも1行） */
+.keep { position: absolute; left: 128px; width: 1664px; top: 864px; height: 96px; border-radius: 16px; background: #14263D; color: #F6F4EE; display: flex; align-items: center; gap: 22px; padding: 0 36px; box-sizing: border-box; font-size: 40px; font-weight: 700; }
+.keep-tag { flex: none; font-size: 26px; font-weight: 700; color: #14263D; background: #F2A93B; border-radius: 999px; padding: 6px 18px; }
+
+/* 流れ（4枚のカード） */
+.flow { position: absolute; left: 128px; top: 270px; width: 1664px; display: flex; gap: 28px; }
+.fc { flex: 1; background: #FDFCF8; border-radius: 18px; padding: 36px 32px; border-top: 10px solid #0E7C86; box-shadow: 0 6px 18px rgba(20, 38, 61, 0.08); box-sizing: border-box; }
+.fc-ic { font-size: 56px; line-height: 1; }
+.fc-n { font-size: 72px; font-weight: 700; color: #0E7C86; line-height: 1; margin-top: 10px; }
+.fc-t { font-size: 40px; font-weight: 700; line-height: 1.3; margin-top: 14px; }
+.fc-b { font-size: 28px; line-height: 1.5; color: #4A5568; margin-top: 10px; }
+.fc-arrow { flex: none; align-self: center; font-size: 48px; color: #0E7C86; }
+
+/* まとめ（覚える3つ） */
+.sum { position: absolute; left: 128px; top: 250px; width: 1664px; display: flex; flex-direction: column; gap: 22px; }
+.sm { display: flex; align-items: center; gap: 28px; background: #FDFCF8; border-radius: 18px; padding: 28px 36px; box-shadow: 0 6px 18px rgba(20, 38, 61, 0.08); box-sizing: border-box; }
+.sm-n { flex: none; width: 76px; height: 76px; border-radius: 38px; background: #0E7C86; color: #FFFFFF; font-size: 40px; font-weight: 700; text-align: center; line-height: 76px; }
+.sm-t { font-size: 44px; font-weight: 700; }
+.sm-b { font-size: 30px; color: #4A5568; margin-top: 4px; }
+.sm-shot { margin-left: auto; width: 300px; height: 110px; object-fit: cover; border-radius: 10px; border: 2px solid #DDD8CB; background: #FFFFFF; }
+.help { position: absolute; left: 128px; width: 1664px; top: 900px; border-radius: 16px; border: 3px dashed #0E7C86; background: #FFFFFF; padding: 16px 32px; box-sizing: border-box; font-size: 28px; }
+
+/* 文面・図の型：イメージ図の札 */
+.imgtag { position: absolute; right: 128px; top: 120px; font-size: 24px; font-weight: 700; color: #6A7179; background: #FFFFFF; border: 2px solid #DDD8CB; border-radius: 999px; padding: 6px 18px; }
+
+/* 表紙 */
+.cover-tag { position: absolute; left: 128px; top: 300px; font-size: 32px; font-weight: 700; color: #F2A93B; }
+.cover-tag span { color: #A9B6C7; font-weight: 500; }
+.cover-lead { position: absolute; left: 128px; top: 650px; font-size: 44px; color: #D5DCE6; }
+.cover-steps { position: absolute; left: 128px; top: 760px; display: flex; gap: 16px; }
+.cover-steps p { font-size: 28px; border: 2px solid #475467; border-radius: 999px; padding: 8px 22px; color: #D5DCE6; }
+
+.foot { position: absolute; left: 128px; bottom: 48px; width: 1664px; font-size: 24px; color: #6A7179; }
+section.dark .foot { color: #A9B6C7; }
+
+/* クリックで順番に出す（今のまま）＋まだの手順は薄く見せる */
+.fragment { opacity: 0; transform: translateY(16px); transition: opacity 400ms ease, transform 400ms ease; }
+.fragment.visible { opacity: 1; transform: translateY(0px); }
+.fragment.ghost { opacity: 0.35; transform: none; }          /* 手順の文・2枚目の写真：最初から薄く見せ、クリックではっきり */
+.fragment.ghost.visible { opacity: 1; }
+.hl.fragment { transform: scale(1.12); }
+.hl.fragment.visible { transform: scale(1); }
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0px); } }
+.arrive { animation: rise 600ms ease both; animation-delay: calc(var(--i) * 150ms); }
