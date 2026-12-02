@@ -2256,18 +2256,23 @@
     return to === 'JPY' ? jpy : jpy / toJPY(1, to);
   }
 
-  // 外貨へ換算した単価の端数処理：小数と 1 の位を切り捨てる（10 単位で丸める）。
-  // 換算値をそのまま出すと 66.67 のような半端な単価が客先に出てしまうため。
-  // ただし 10 未満の値まで一律 10 単位で丸めると、PHP→USD のように換算後の
-  // 単価が小さい通貨ペアで結果が常に 0 になってしまう（例：300 PHP≒5.2 USD → 0）。
-  // 10 未満は小数だけ切り捨てて金額を残す。
+  // 外貨へ換算した単価の端数処理（2026-12・QA の指摘で切り捨て→切り上げに変更）。
+  // 換算値をそのまま出すと 66.6667 のような半端な単価が客先に出るため丸める。
+  //   ・絶対値 100 以上 → 10 単位で切り上げ（1,234.5 → 1,240）
+  //   ・100 未満        → 小数 2 桁で切り上げ（66.6667 → 66.67／5.2 → 5.2）
+  // 以前は 10 以上を 10 単位で「切り捨て」ていたため、¥10,000→USD 66.67 が 60 になり、
+  // 乗せ幅 0 でも売単価が原価を下回って赤字になっていた。切り上げなので原価を下回らない。
   function _floorUnit(n) {
     const v = Number(n) || 0;
-    if (v >= 10 || v <= -10) return Math.floor(v / 10) * 10;
-    return Math.floor(v);
+    if (!v) return 0;
+    const sgn = v < 0 ? -1 : 1, a = Math.abs(v);
+    const r = a >= 100
+      ? Math.ceil(a / 10 - 1e-9) * 10
+      : Math.ceil(a * 100 - 1e-7) / 100;
+    return sgn * r;
   }
 
-  // 独立モード（仕入通貨 ≠ 売通貨）の基準額＝仕入単価を売通貨へ換算し 10 単位で切り捨てた値。
+  // 独立モード（仕入通貨 ≠ 売通貨）の基準額＝仕入単価を売通貨へ換算して切り上げた値（_floorUnit）。
   // 売単価はこれに乗せ幅（売通貨建て）を足したもの。
   function _indepBase(id) {
     const pp = val(`pp-${id}`);
@@ -2298,7 +2303,7 @@
   };
 
   // 行の売通貨（bc）を仕入通貨（pc）と別建てにするか（独立モード）の UI 反映。
-  // 独立モード：売単価＝換算後の仕入単価（10単位切り捨て）＋乗せ幅（売通貨建て）。
+  // 独立モード：売単価＝換算後の仕入単価（切り上げ）＋乗せ幅（売通貨建て）。
   //             乗せ幅・売単価のどちらからでも入力でき、もう一方が追従する。
   function _setRowBcIndepUI(id, indep) {
     const bpEl = document.getElementById(`bp-${id}`);
@@ -2328,10 +2333,8 @@
 
   // 独立モード（仕入通貨≠売通貨）のとき、売単価欄の近くに「原価換算」の目安
   // （＝これを下回ると赤字になるライン）を表示する。数値は一切変更しない参考表示のみ。
-  // 注意：dataset.base（＝_indepBase の戻り値）は「客先へ出す綺麗な数字」にするため
-  // 10 単位で切り捨てた値であり、真の損益分岐点よりわずかに低い（最大 9.99 通貨単位）。
-  // 乗せ幅 0 のままだと、この切り捨てだけで見かけ上の赤字が出てしまうため、ここでは
-  // 切り捨て前の正確な換算原価を計算して表示する（bp/dataset.base の更新有無に依存しない）。
+  // dataset.base（＝_indepBase の戻り値）は丸めた（切り上げた）値なので、ここでは
+  // 丸める前の正確な換算原価を計算して表示する（bp/dataset.base の更新有無に依存しない）。
   function _updateBpBaseHint(id) {
     const tr = document.getElementById(`row-${id}`);
     const hint = tr?.querySelector('.bp-base-hint');
@@ -2376,7 +2379,7 @@
         if (prevBc !== bc) mkEl.value = _floorUnit(_convCur(val(`mk-${id}`), prevBc, bc));
         mkEl.dataset.ccy = bc;
       }
-      // 基準額＝仕入単価を売通貨へ換算し 10 単位で切り捨てた値。売単価はこれ＋乗せ幅
+      // 基準額＝仕入単価を売通貨へ換算して切り上げた値。売単価はこれ＋乗せ幅
       const bpEl = document.getElementById(`bp-${id}`);
       if (bpEl) {
         const base = _indepBase(id);
@@ -2455,7 +2458,7 @@
     const mk = val(`mk-${id}`);
     const bpEl = document.getElementById(`bp-${id}`);
     // 売単価＝基準額＋乗せ幅。基準額は連動モードなら仕入単価、
-    // 独立モードなら仕入単価を売通貨へ換算し 10 単位で切り捨てた値。
+    // 独立モードなら仕入単価を売通貨へ換算し 切り上げた値（_floorUnit）。
     // 売値ベースモードでは売単価そのものが入力値のため上書きしない
     if (bpEl && !_isSellMode(id)) bpEl.value = _addPrice(parseFloat(bpEl.dataset.base) || 0, mk);
     // PROFIT SHARE：代理店へ仕入の金額（最低料金を含む）を返す扱い。売には数字を入れない（売単価 0・売の小計 0）
@@ -2593,11 +2596,11 @@
       if (bc !== 'JPY' && canFx && subtotal) {
         const jpySub = Math.ceil(toJPY(subtotal, bc));
         stHTML = '<div class="st-main">' + estPrefix + fmt(subtotal) + '</div><div class="st-sub jpy"><small class="jpy-conv-hint">(≈¥' + fmt(jpySub) + ')</small></div>';
-        if (taxed) stHTML += '<div class="st-sub tax"><small class="tax-hint">（消費税：≈¥' + fmt(Math.ceil(jpySub * taxRate)) + '）</small></div>';
+        if (taxed) stHTML += '<div class="st-sub tax"><small class="tax-hint">（消費税：≈¥' + fmt(Math.floor(jpySub * taxRate + 1e-7)) + '）</small></div>';
       } else {
         if (subtotal) {
           stHTML = '<div class="st-main">' + estPrefix + fmt(subtotal) + '</div>';
-          if (taxed) stHTML += '<div class="st-sub tax"><small class="tax-hint">（消費税：' + fmt(Math.ceil(subtotal * taxRate)) + '円）</small></div>';
+          if (taxed) stHTML += '<div class="st-sub tax"><small class="tax-hint">（消費税：' + fmt(Math.floor(subtotal * taxRate + 1e-7)) + '円）</small></div>';
         } else if (isZeroConfirmed) {
           stHTML = '<div class="st-main"><span class="zero-confirmed-badge">あえて¥0</span></div>';
         } else {

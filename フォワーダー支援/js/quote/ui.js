@@ -2878,6 +2878,14 @@
       else if (typeof openPreview === 'function') openPreview();
       return;
     }
+    // 閲覧モード中は、表を書き換えるショートカット（元に戻す・やり直し・行の複製）を止める（2026-12・QA の指摘）。
+    // 以前は閲覧中でも Ctrl+Z／Y／D が効き、画面の内容が変わってしまっていた。
+    if (ctrl && !e.altKey && /^[zyd]$/i.test(e.key) && typeof window.quoteIsViewMode === 'function' && window.quoteIsViewMode()) {
+      e.preventDefault();
+      e.stopPropagation();
+      quoteShowToast('👁 閲覧中は変更できません。編集するには「✏️ 編集」を押してください', 'info', 2500);
+      return;
+    }
     // Ctrl+D → 選択行を下にコピー / 未選択はフォーカス行を複製
     // Ctrl+Shift+D → 選択行を上にコピー
     if (ctrl && !e.altKey && (e.key === 'd' || e.key === 'D')) {
@@ -3528,7 +3536,8 @@
     let hasFx = false;
     // 消費税集計（外貨建ては輸出免税が原則のため消費税額は JPY のみ）
     let taxableJPY = 0, exemptJPY = 0, taxAmtJPY = 0;
-    const taxRate = 0.10; // 標準10%固定。課否は行ごとの「課税」チェックで制御
+    const taxRate = (typeof getEffectiveTaxRate === 'function') ? getEffectiveTaxRate() : 0.10; // 課否は行ごとの「課税」チェックで制御
+    let taxBaseJPY = 0;   // 円で請求する課税の行の合計（消費税はここから 1 回だけ計算）
 
     activeRows.forEach(tr => {
       const id = tr.id.replace('row-', '');
@@ -3550,7 +3559,7 @@
       // 課税/免税判定（行に taxed クラス）
       if (tr.classList.contains('taxed')) {
         taxableJPY += billingJPY;
-        if (bc === 'JPY') taxAmtJPY += billing * taxRate;
+        if (bc === 'JPY') taxBaseJPY += SharedCalc.jpyRound(billing);
       } else {
         exemptJPY += billingJPY;
       }
@@ -3592,8 +3601,8 @@
         `<div class="qsp-currency-row"><span class="qsp-cur">${cur}</span><span class="qsp-amount">${cur === 'JPY' ? fmtJPY(amt) : fmt(amt)}</span></div>`
       ).join('');
 
-    const taxAmt = Math.ceil(taxAmtJPY);
-    const taxLabel = '消費税（10%）';
+    const taxAmt = SharedCalc.taxAmount(taxBaseJPY, taxRate);   // 合計から 1 回だけ・1 円未満切り捨て（御見積書と同じ）
+    const taxLabel = '消費税（' + Math.round(taxRate * 100) + '%）';
 
     // Design 49（K2）：通貨ごとの請求小計／合計（JPY 換算）／消費税 の 3 グループ（枠 1px・頭は薄い灰）。クラス名・文言は従来どおり
     const _g = (head, body, cls) => `<section class="qrc-group ${cls || ''}"><div class="qrc-group-head qsp-section-label">${head}</div><div class="qrc-group-body">${body}</div></section>`;

@@ -691,17 +691,15 @@
       const jpy = Math.ceil(_toJPY(sub, r.bc || 'JPY'));      // JPY換算
       const _jpyHi = _rgAmt ? Math.ceil(_toJPY(_rgAmt.hi, r.bc || 'JPY')) : jpy;   // 幅のある行の上限（JPY）。サブコン・パターン小計の「下限〜上限」用
       // 外貨建ては輸出免税が原則（Excel/プレビューと同一ポリシー）。課税は JPY 建て行のみ。
-      // 消費税は行ごとに切り上げて積み上げ、各出力経路（御見積書/プレビュー/Excel）で一致させる。
+      // 消費税は課税対象（円）の合計から 1 回だけ計算し 1 円未満は切り捨て（SharedCalc.taxAmount・全経路で同じ）。
       const isActual = r._actual;   // 実費（金額未確定・合計除外・単価/金額は「実費」表示）
       const isCond   = r._cond;     // 都度請求（発生時のみ・金額は表示・合計に加算しない）
       const isRef    = r._ref;      // 参考情報（金額は表示・合計に加算しない）
       if (!isActual && !isCond && !isRef) {
         const jpyHi = _rgAmt ? Math.ceil(_toJPY(_rgAmt.hi, r.bc || 'JPY')) : jpy;   // 幅のある行の上限（JPY）
         if (r.taxed && (r.bc || 'JPY') === 'JPY') {
-          taxableSub += jpy;
-          taxSum += Math.ceil(jpy * taxRate);
+          taxableSub += jpy;      // 消費税は最後に課税対象の合計から 1 回だけ計算する（SharedCalc.taxAmount）
           taxableSubHi += jpyHi;
-          taxSumHi += Math.ceil(jpyHi * taxRate);
         } else {
           exemptSub += jpy;
           exemptSubHi += jpyHi;
@@ -821,7 +819,9 @@
       lineHTML.push(`<tr class="qd-remark"><td colspan="5">※ ${_curLangEn ? 'Totals are shown as a range because some items are quoted as a range (lower to upper amount).' : '「〜」で幅を示した項目を含むため、合計も下限〜上限の幅で表示しています。'}</td></tr>`);
     }
 
-    const tax   = taxSum;   // 行ごと切り上げの合計（Math.floor 一括計算からの修正）
+    taxSum   = SharedCalc.taxAmount(taxableSub, taxRate);     // 課税対象の合計から 1 回だけ（1 円未満切り捨て）
+    taxSumHi = SharedCalc.taxAmount(taxableSubHi, taxRate);
+    const tax   = taxSum;
     const total = taxableSub + exemptSub + tax;
     const totalHi = taxableSubHi + exemptSubHi + taxSumHi;   // 幅（〜）のある行を上限で数えた合計
     // 幅のある行を含むときは、合計を「下限〜上限」で表示する

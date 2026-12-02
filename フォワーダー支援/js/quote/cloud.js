@@ -1889,6 +1889,7 @@
   const LOCK_IDLE_LIMIT_MS = 10 * 60 * 1000; // 10分 無操作が続いたら「放置」とみなし自分でロックを解放（開きっぱなし対策）
   let _lockHeldId = null;                     // 自分がロック保持中の案件id
   let _lockTimer  = null;
+  let _lockGotAt  = 0;                        // ロックを取った時刻（それ以降に管理者が強制解放したかを見分ける）
   let _lastLockActivity = 0;                  // 編集中の最終操作時刻（放置判定用）
   let _lockActivityBound = false;             // 操作リスナー登録済みフラグ
 
@@ -1944,21 +1945,50 @@
       // 取り込み（メール・PDF・画像の AI 読み取り）の画面を開いている間は、確認に時間がかかるので放置とみなさない
       if (_importBusy()) _lastLockActivity = Date.now();
       if (Date.now() - _lastLockActivity > LOCK_IDLE_LIMIT_MS) { _onSelfIdleRelease(id); return; }
-      const held = await _renewLock(id);     // 更新のみ
-      // 通信中に自分で保存・解放・放置解放した場合は何もしない（解放済みのロックを握り直さない）
-      if (_lockHeldId !== id) return;
-      if (held === false) {
-        // 更新できない＝ロックが自分名義でない。ただし「自分の別タブが放置/クローズで
-        // クリアしただけ」なら握り直せる。管理者が強制解放した場合は acquire が
-        // 'COOLDOWN' を返して拒否される（＝本当に失った）。
-        const r = await _acquireLock(id);
-        if (_lockHeldId !== id) { if (r === 'OK') _releaseLock(id); return; }   // 通信中に解放済み→握ったロックを返す
-        if (r === 'OK') return;              // 握り直せた（自分の別タブがクリア等）→ 継続
-        if (r === 'COOLDOWN' || (typeof r === 'string' && r.indexOf('@') >= 0)) _onLockLost(id);
-        // r === null / 'NOTFOUND' / 'DENIED' は不明 → 誤った閲覧モード化を避けて継続
-      }
+      await _lockCheck(id);
     }, LOCK_HEARTBEAT_MS);
   }
+  // 管理者がこの案件を、自分がロックを取ったあとに強制解放したか（true／false／null＝分からない）。
+  // 以前は「強制解放から 60 秒だけ再取得を断る」だけだったため、タブが裏に回ってハートビートが
+  // 遅れる（ブラウザが裏のタブのタイマーを 1 分に 1 回などへ間引く）と、60 秒を過ぎてから
+  // 黙ってロックを取り直し、トーストも出ずにそのまま保存できてしまっていた（2026-12・利用者の報告）。
+  async function _forceReleasedMe(id) {
+    const c = _getClient();
+    if (!c || !id || !_cloudUser) return null;
+    try {
+      const { data, error } = await c.from(_table()).select('force_released_from, force_released_at').eq('id', id).maybeSingle();
+      if (error || !data) return null;
+      const me = String(_cloudUser.email || '').toLowerCase();
+      if (!data.force_released_from || String(data.force_released_from).toLowerCase() !== me) return false;
+      const at = Date.parse(data.force_released_at || '');
+      return !isNaN(at) && at >= _lockGotAt - 5000;   // 端末とサーバーの時計の小さなずれは許す
+    } catch (e) { return null; }
+  }
+  // いまもロックを持っているかを確かめる（ハートビート・画面に戻ったとき・保存の直前）。true＝持っている
+  let _lockChecking = null;
+  function _lockCheck(id) {
+    if (_lockChecking) return _lockChecking;
+    _lockChecking = (async () => {
+      const held = await _renewLock(id);     // 更新のみ
+      // 通信中に自分で保存・解放・放置解放した場合は何もしない（解放済みのロックを握り直さない）
+      if (_lockHeldId !== id) return false;
+      if (held !== false) return true;
+      // 更新できない＝ロックが自分名義でない。管理者が強制解放したなら、時間がたっていても取り直さない
+      if (await _forceReleasedMe(id)) { if (_lockHeldId === id) _onLockLost(id); return false; }
+      // 「自分の別タブが放置/クローズでクリアしただけ」なら握り直せる。管理者が強制解放した直後は
+      // acquire が 'COOLDOWN' を返して拒否される（＝本当に失った）。
+      const r = await _acquireLock(id);
+      if (_lockHeldId !== id) { if (r === 'OK') _releaseLock(id); return false; }   // 通信中に解放済み→握ったロックを返す
+      if (r === 'OK') { _lockGotAt = Date.now(); return true; }   // 握り直せた（自分の別タブがクリア等）→ 継続
+      if (r === 'COOLDOWN' || (typeof r === 'string' && r.indexOf('@') >= 0)) { _onLockLost(id); return false; }
+      return true;   // r === null / 'NOTFOUND' / 'DENIED' は不明 → 誤った閲覧モード化を避けて継続
+    })().finally(() => { _lockChecking = null; });
+    return _lockChecking;
+  }
+  // 裏に回っていたタブが前に戻ったら、すぐに確かめる（ハートビートの遅れを待たずにトーストを出す）
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && _lockHeldId) _lockCheck(_lockHeldId);
+  });
   // ロックを失った（管理者が強制解放 or 他メンバーが引き継ぎ）→ 閲覧モードへ落とす
   function _onLockLost(id) {
     const _realDirty = _dirtyNow();   // 中身が開いたときと同じなら、未保存の印を下ろしてから判定する
@@ -2071,7 +2101,7 @@
   async function _takeLock(id) {
     if (_lockHeldId && _lockHeldId !== id) { await _releaseLock(_lockHeldId); _lockHeldId = null; _stopLockHeartbeat(); }
     const r = await _acquireLock(id);
-    if (r === 'OK')               { _lockHeldId = id; _startLockHeartbeat(id); return { ok: true }; }
+    if (r === 'OK')               { _lockHeldId = id; _lockGotAt = Date.now(); _startLockHeartbeat(id); return { ok: true }; }
     if (r === null || r === 'NOTFOUND' || r === 'DENIED') { _lockHeldId = null; _stopLockHeartbeat(); return { ok: true, unmanaged: true }; }
     _lockHeldId = null; _stopLockHeartbeat();
     if (r === 'COOLDOWN') return { ok: false, cooldown: true };
@@ -2222,6 +2252,7 @@
   // ========== ページ切替（ダッシュボード／エディタ） ==========
   // 未保存検知：編集モード中のユーザー入力で dirty=true、保存/読込/新規でクリア
   var _quoteDirty = false;
+  window.quoteIsViewMode = () => _shareMode === 'view';   // 閲覧モード中か（ショートカットを止めるため・ui.js）
   function _markQuoteDirty() { if (_shareMode === 'edit') { _quoteDirty = true; _dirtyMemo.t = 0; } }
   function _resetQuoteDirty() {
     _dirtyKept = false; _rowSigQuietUntil = Date.now() + 400;
@@ -2484,6 +2515,7 @@
     qfRenderAttachments();
     if (typeof window.ciApplyNewCaseDefaults === 'function') window.ciApplyNewCaseDefaults();
     _resetQuoteDirty();
+    if (typeof window.quoteHistoryReset === 'function') window.quoteHistoryReset();   // 前の案件の「元に戻す」履歴を持ち越さない
     if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 新しい画面のステップの「!」の記録を消して ① から
     quoteShowToast('🆕 新規見積を作成します', 'success', 2500);
   }
@@ -3295,6 +3327,8 @@
     let resp;
     if (existingId) {
       const exId = existingId;
+      // 保存の直前に、いまも編集権を持っているかを確かめる（管理者が強制解放していたら保存しない）
+      if (_lockHeldId === exId && !(await _lockCheck(exId))) return;
       // フェーズ1：競合検知 — 自分がロードした後に他者が更新していないか
       let confirmed = false;
       if (exId === _loadedCloudId && _loadedCloudTs) {
@@ -3936,6 +3970,7 @@
     if (typeof window.eiRefreshPendingBanner === 'function') window.eiRefreshPendingBanner();   // 📩 未取込の帯
     qfRenderAttachments();     // この案件の添付一覧を表示
     _resetQuoteDirty();        // 読込直後は未保存なし
+    if (typeof window.quoteHistoryReset === 'function') window.quoteHistoryReset();   // 前の案件の「元に戻す」履歴を持ち越さない
     if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 別の案件：ステップの記録を消して ① から
     _draftBarShow(id);         // 放置などで解放したときの未保存の下書きがあれば、復元／破棄の帯を出す
     const lk = _cloudRows.find(r => r.id === id);
