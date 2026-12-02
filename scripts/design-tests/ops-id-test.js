@@ -252,7 +252,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => window.opsGoTab('all')); await p.waitForTimeout(800);
   await p.evaluate(() => { const i = document.getElementById('optQ'); i.value = 'exp2611303ー00'; i.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(300);
   const rows = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-row')].map(r => r.textContent.replace(/\s+/g, ' ')));
-  ok('進行管理の一覧は基幹 ID で探せる・🆔 が出る', rows.length === 1 && /ID輸出案件/.test(rows[0]) && /🆔 EXP2611303-00/.test(rows[0]), rows);
+  ok('進行管理の一覧は基幹 ID で探せる・REF# の札が出る', rows.length === 1 && /ID輸出案件/.test(rows[0]) && /REF# EXP2611303-00/.test(rows[0]), rows);
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
   {

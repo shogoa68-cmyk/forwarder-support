@@ -42,7 +42,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
           mk('B6', '15', '受注', '', { name: 'ベトナム向け 建材', customer: 'テスト物産' }),
         ],
         ops_jobs: [
-          { id: 'J1', kind: 'spot', title: '展示会の機材 返送', customer: 'イベント社', status: 'active', updated_at: '2026-11-20T00:00:00Z', created_by: 'me@x.com', data: { dir: 'import', mode: '航空（AIR）' } },
+          { id: 'J1', kind: 'spot', title: '展示会の機材 返送', customer: 'イベント社', status: 'active', updated_at: '2026-11-20T00:00:00Z', created_by: 'me@x.com', data: { dir: 'import', mode: '航空（AIR）', coreId: 'IMP2611001-00' } },
           { id: 'J2', kind: 'regular', title: '毎月の部品 定期便', customer: 'X社', status: 'active', updated_at: '2026-11-21T00:00:00Z', created_by: 'me@x.com', data: { dir: 'export', mode: '海上（LCL）', ships: [{ id: 'S1', label: '11月便', date: '2026-11-10', billed: true }, { id: 'S2', label: '12月便', date: '2026-12-08' }] } },
         ],
         ops_guides: [], ops_notes: [], ops_files: [], cp_watch_targets: [], calendar_holidays: [],
@@ -132,7 +132,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await shot('checklist', '#opmModal .opm-box');
   await p.evaluate(() => document.querySelectorAll('#opmModal .opm-step [data-opm="menu"]')[2].click()); await p.waitForTimeout(200);
   const menu = await p.evaluate(() => { const m = document.querySelector('#opmModal .opm-menu:not([hidden])'); return m ? [...m.querySelectorAll('button')].map(b => b.textContent) : null; });
-  ok('［⋯］：詳細を開く／名前を変える／期限を変える／担当を変える／上へ／下へ／削除', !!menu && menu.join('|') === '詳細を開く|名前を変える|期限を変える|担当を変える|上へ|下へ|削除', menu);
+  ok('［⋯］：詳細を開く／名前を変える／期限を変える／担当を変える／上へ／下へ／複製する／削除', !!menu && menu.join('|') === '詳細を開く|名前を変える|期限を変える|担当を変える|上へ|下へ|複製する|削除', menu);
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   ok('Esc はまず［⋯］だけ閉じる', await p.evaluate(() => !document.querySelector('#opmModal .opm-menu:not([hidden])') && !document.getElementById('opmModal').hidden));
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
@@ -147,6 +147,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('ボタンは［✓ 次を完了］［開く］［💼］', await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B1')); return !!r.querySelector('[data-opt="next"]') && r.querySelector('[data-opt="list"]').textContent === '開く' && r.querySelector('[data-opt="quote"]').textContent === '💼'; }));
   if (W > 600) ok('進み具合の棒は全部同じ長さ', await p.evaluate(() => { const w = [...document.querySelectorAll('#opsRoot .opt-pbar')].map(b => Math.round(b.getBoundingClientRect().width)); return w.length >= 3 && w.every(x => x === w[0]); }));
   ok('レギュラーは「便 2（進行中 2）」と［＋］', await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.dataset.src === 'regular'); return !!r && /便 2（進行中 2）/.test(r.textContent) && r.querySelector('[data-opt="ship"]').textContent === '＋'; }));
+  ok('お客様名は行の先頭に大きく（.opt-cust）', await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('上海向け')); const c = r && r.querySelector('.opt-cust'); return !!c && /株式会社サンプル商事/.test(c.textContent) && parseFloat(getComputedStyle(c).fontSize) >= 16 && parseFloat(getComputedStyle(c).fontSize) > parseFloat(getComputedStyle(r.querySelector('.opt-t b')).fontSize) && !/サンプル商事/.test(r.querySelector('.opt-main small').textContent); }));
+  ok('基幹REF# のある進行は目立つ札（.opt-ref）・無い行には出さない', await p.evaluate(() => { const rs = [...document.querySelectorAll('#opsRoot .opt-row')]; const j = rs.find(x => x.textContent.includes('展示会の機材')); const o = rs.find(x => x.textContent.includes('上海向け')); const f = j && j.querySelector('.opt-ref'); return !!f && /IMP2611001-00/.test(f.textContent) && getComputedStyle(f).backgroundColor !== 'rgba(0, 0, 0, 0)' && !o.querySelector('.opt-ref') && !/🆔/.test(j.querySelector('.opt-main small').textContent); }));
   ok('「未着手」の文字は出さない', await p.evaluate(() => !/未着手/.test(document.getElementById('opsRoot').textContent)));
   // ［次を完了］→ 元に戻す
   await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B1')); r.querySelector('[data-opt="next"]').click(); });
