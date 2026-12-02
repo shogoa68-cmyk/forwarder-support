@@ -49,7 +49,8 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
   window.cloudGetClient=()=>({from:q,rpc,auth:{getSession:async()=>({data:{session:{access_token:'tok'}}})}});
   window.cloudCurrentUser=()=>({email:'me@x.jp'});
   window.quoteShowToast=(m)=>{window.__toast=m;};
-  if(window.industryNews){const s=window.industryNews.state;s.loadedAt=0;s.rows=[];s.state='';s.view='today';s.date='';s.facet=null;s.unread=false;s.rd.state='';s.rd.viewed=new Map();}
+  try{localStorage.removeItem('inUnreadOnly_v1');}catch(e){}
+  if(window.industryNews){const s=window.industryNews.state;s.loadedAt=0;s.rows=[];s.state='';s.view='today';s.date='';s.facet=null;s.unread=false;s.rd.state='';s.rd.viewed=new Map();s.rd.keep=new Set();}
  },o||{});
  const open=async()=>{await p.evaluate(()=>{if(window.industryNews&&document.getElementById('inModal'))window.industryNews.close&&window.industryNews.close();window.switchCategory&&window.switchCategory('industry');});await p.evaluate(()=>window.industryNewsReload());await p.waitForTimeout(250);};
  const row=t=>`(()=>{const r=window.industryNews.state.rows.find(x=>x.title===${JSON.stringify(t)});return r&&document.querySelector('#inRoot .in-row[data-id="'+r.id+'"], #inRoot .in-card[data-id="'+r.id+'"]');})()`;
@@ -87,6 +88,25 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>{window.industryNews.state.view='search';window.industryNews.state.period='all';});await p.evaluate(()=>window.industryNewsReload());await p.waitForTimeout(200);
  await p.evaluate(()=>{const c=document.querySelector('[data-in="unread"]');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(150);
  ok('記事を探す：「未読だけ」で未読の記事だけ',await p.evaluate(()=>{const t=[...document.querySelectorAll('#inRoot .in-row .in-row-t')].map(e=>e.textContent);return t.length===1&&/昨日より前の記事/.test(t[0]);}),await p.evaluate(()=>[...document.querySelectorAll('#inRoot .in-row .in-row-t')].map(e=>e.textContent)));
+ // 今日のまとめの「未読だけ」
+ await setup({});await open();
+ const titles=()=>p.evaluate(()=>[...document.querySelectorAll('#inRoot .in-row .in-row-t, #inRoot .in-card .in-title-btn')].map(e=>e.textContent));
+ ok('今日のまとめにも「未読だけ」',await p.evaluate(()=>!!document.querySelector('#inRoot .in-daybar [data-in="unread"]')),null);
+ await p.evaluate(()=>{const c=document.querySelector('#inRoot .in-daybar [data-in="unread"]');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(150);
+ let tt=await titles();
+ ok('未読だけ：読んだ記事（運賃）は出ない・未読の 2 本だけ',tt.length===2&&!tt.some(t=>/運賃/.test(t)),tt);
+ await openArt('航路の記事A');await p.waitForTimeout(150);
+ tt=await titles();
+ ok('開いて読んだ記事は、その場では消えない（既読の見た目で残る）',tt.length===2&&tt.some(t=>/航路の記事A/.test(t))&&!(await st('航路の記事A')).unread,tt);
+ await p.keyboard.press('Escape');await p.waitForTimeout(350);
+ ok('選んだ状態は覚える（localStorage）',await p.evaluate(()=>localStorage.getItem('inUnreadOnly_v1')==='1'),null);
+ await p.evaluate(()=>document.querySelector('[data-in="readall"]').click());await p.waitForTimeout(150);
+ ok('全部読むと「すべて読みました」と、未読のある日への案内',await p.evaluate(()=>{const x=document.querySelector('#inRoot .in-allread-box');return !!x&&/すべて読みました/.test(x.textContent)&&/未読のある日へ/.test(x.textContent);}),await p.evaluate(()=>(document.querySelector('#inRoot .in-allread-box')||{}).textContent));
+ await p.evaluate(()=>document.querySelector('#inRoot .in-allread-box [data-in="day"]').click());await p.waitForTimeout(150);
+ tt=await titles();
+ ok('案内のボタンで未読の残る日へ移る',tt.length===1&&/昨日より前の記事/.test(tt[0]),tt);
+ await p.evaluate(()=>{const c=document.querySelector('#inRoot .in-daybar [data-in="unread"]');c.checked=false;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(150);
+ ok('外すとすべて表示に戻る',await p.evaluate(()=>localStorage.getItem('inUnreadOnly_v1')==='0'),null);
  // 失敗
  await setup({failWrite:true});await open();
  await openArt('人事の記事');await p.waitForTimeout(200);

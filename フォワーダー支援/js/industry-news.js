@@ -40,7 +40,8 @@
     team: { state: '', rows: [], usage: null, q: '', open: '', answers: new Map(), loadedAt: 0, loading: null }, usdJpy: 0,
     rx: { state: '', counts: new Map(), mine: new Map(), myNote: new Map(), talked: [], noteFor: '', busy: new Set() },
     // 既読・未読（本人の分）と閲覧数（チームの数）。unread＝「未読だけ」の絞り込み
-    rd: { state: '', mine: new Map(), counts: new Map(), viewed: new Map() }, unread: false,
+    rd: { state: '', mine: new Map(), counts: new Map(), viewed: new Map(), keep: new Set() },
+    unread: (() => { try { return localStorage.getItem('inUnreadOnly_v1') === '1'; } catch (e) { return false; } })(),
     ipr: '30', lpr: '30', ltab: '', lopen: '', openId: '', resOpen: false, ptAll: false, todaySort: (() => { try { return localStorage.getItem('inTodaySort_v1') === 'interest' ? 'interest' : 'topic'; } catch (e) { return 'topic'; } })(),
   };
   // 記事へのフィードバックの種類（pos＝関心ありに数える）
@@ -242,7 +243,7 @@
   function matches(r) {
     if (ST.topic && !r.topics.includes(ST.topic)) return false;
     if (ST.imp && (r.importance || 0) < 3) return false;
-    if (ST.unread && rdOn() && isRead(r.id)) return false;
+    if (!showByRead(r)) return false;
     if (ST.period !== 'all' && dayNum(r.pub_date) < Date.now() - (+ST.period) * DAY - DAY) return false;
     if (ST.facet && !(r[ST.facet.f] || []).some(v => norm(v) === norm(ST.facet.v))) return false;
     const words = String(ST.q || '').split(/[\s　]+/).map(norm).filter(Boolean);
@@ -298,6 +299,9 @@
   // ---------- 既読・未読と閲覧数 ----------
   function rdOn() { return ST.rd.state === 'ok'; }
   function isRead(id) { const m = ST.rd.mine.get(id); return !!(m && m.read); }
+  // 「未読だけ」のとき出す記事（いま開いて読んだ記事は、絞り込みを変えるまで残す＝押した途端に消えない）
+  const showByRead = r => !(ST.unread && rdOn()) || !isRead(r.id) || ST.rd.keep.has(r.id);
+  function setUnread(v) { ST.unread = !!v; ST.rd.keep.clear(); ST.shown = 40; try { localStorage.setItem('inUnreadOnly_v1', ST.unread ? '1' : '0'); } catch (e) { } render(); }
   const unreadDot = id => rdOn() && !isRead(id) ? '<span class="in-unread" role="img" aria-label="未読" title="未読"></span>' : '';
   // 閲覧数（チーム全体・名前は出さない）。0 のときは出さない
   function viewsHtml(id, long) {
@@ -350,10 +354,11 @@
     const rows = ST.rows.filter(r => r.pub_date === ST.date);
     const dig = ST.digests.find(d => d.pub_date === ST.date);
     const byPage = (a, b) => (b.importance || 0) - (a.importance || 0) || pageNum(a) - pageNum(b);
-    const hot = rows.filter(r => r.importance === 3).sort(byPage);
+    const vis = rows.filter(showByRead);
+    const hot = vis.filter(r => r.importance === 3).sort(byPage);
     // 要注目に出した記事は、テーマの段には出さない（重ならない）
     const byTopic = new Map();
-    rows.filter(r => r.importance !== 3).forEach(r => { const k = r.topics[0] || '人事・その他'; if (!byTopic.has(k)) byTopic.set(k, []); byTopic.get(k).push(r); });
+    vis.filter(r => r.importance !== 3).forEach(r => { const k = r.topics[0] || '人事・その他'; if (!byTopic.has(k)) byTopic.set(k, []); byTopic.get(k).push(r); });
     byTopic.forEach(list => list.sort(byPage));
     let order = S.TOPIC_KEYS.filter(k => byTopic.has(k)).sort((a, b) => byTopic.get(b).length - byTopic.get(a).length);
     const useInt = ST.todaySort === 'interest' && ST.rx.state === 'ok';
@@ -372,6 +377,7 @@
         '<button type="button" class="in-btn in-btn-ic" data-in="day" data-d="' + esc(ds[i + 1] || '') + '"' + (ds[i + 1] ? '' : ' disabled') + ' aria-label="前の日" title="前の日">‹</button>' +
         dateSelect(ds) +
         '<button type="button" class="in-btn in-btn-ic" data-in="day" data-d="' + esc(ds[i - 1] || '') + '"' + (i > 0 ? '' : ' disabled') + ' aria-label="次の日" title="次の日">›</button>' +
+        (rdOn() ? '<label class="in-check in-unread-only"><input type="checkbox" data-in="unread"' + (ST.unread ? ' checked' : '') + '> 未読だけ</label>' : '') +
         (ST.rx.state === 'ok' ? '<label class="in-todaysort">並び順 <select class="in-select" data-in="todaysort" aria-label="テーマの並び順"><option value="topic"' + (useInt ? '' : ' selected') + '>記事の多いテーマから</option><option value="interest"' + (useInt ? ' selected' : '') + '>チームの関心が高い順</option></select></label>' : '') +
       '</div>' +
       // ① 今日のひと言
@@ -387,10 +393,20 @@
       // ② 要注目
       (hot.length ? '<h2 class="in-h2 in-h2-hot" id="inHot">🔥 要注目<small>お客様の輸送にすぐ影響しそうなもの ・ ' + hot.length + ' 本</small></h2>' +
         '<div class="in-hotgrid' + (hot.length === 1 ? ' is-one' : '') + '">' + hot.map(r => cardHtml(r)).join('') + '</div>' : '') +
+      (ST.unread && rdOn() && !vis.length ? allReadHtml(ds) : '') +
       // ③ テーマごとの記事
       (order.length ? '<h2 class="in-h2">テーマごとの記事<small>題名を押すと、右に中身が開きます</small></h2>' +
         order.map(k => '<section class="in-tbox" id="inT' + tcOf(k) + '"><h3 class="in-tbox-h">' + dotOf(k) + esc(k) + '<small>' + byTopic.get(k).length + ' 本</small></h3>' +
           '<div class="in-rows">' + byTopic.get(k).map(r => rowHtml(r)).join('') + '</div></section>').join('') : '');
+  }
+
+  // 「未読だけ」でこの日に未読が無いとき：未読の残っている日へ案内
+  function allReadHtml(ds) {
+    const left = ds.map(d => [d, ST.rows.filter(r => r.pub_date === d && !isRead(r.id)).length]).filter(x => x[1]);
+    const near = left.find(x => x[0] < ST.date) || left[0];
+    return '<div class="in-empty in-allread-box"><div class="in-empty-ic">✅</div><p class="in-empty-h">この日の記事はすべて読みました。</p>' +
+      (near ? '<p class="in-empty-s">ほかに未読の記事があります（' + left.reduce((a, x) => a + x[1], 0) + ' 本）。</p><button type="button" class="in-btn in-btn-pri" data-in="day" data-d="' + esc(near[0]) + '">未読のある日へ：' + esc(shortDay(near[0])) + '（' + near[1] + ' 本）</button> ' : '<p class="in-empty-s">未読の記事はもうありません。</p>') +
+      '<button type="button" class="in-btn" data-in="unreadoff">すべての記事を表示</button></div>';
   }
 
   function viewSearch() {
@@ -980,6 +996,7 @@
   // 記事を開いたら既読にして閲覧数を数える（一覧の印・数を描き直す）
   function readOnOpen(id) {
     if (!rdOn()) return;
+    if (ST.unread && !isRead(id)) ST.rd.keep.add(id);
     const p = Data.markRead([id], true); refreshRead(id);
     p.then(res => { if (!res.ok) refreshRead(id); });
   }
@@ -990,7 +1007,8 @@
   }
   async function readAll(d) {
     const ids = ST.rows.filter(r => r.pub_date === d && !isRead(r.id)).map(r => r.id);
-    if (!ids.length) return;
+    ST.rd.keep.clear();
+    if (!ids.length) { render(); return; }
     const p = Data.markRead(ids, false); render();
     const res = await p;
     if (!res.ok) { render(); if (typeof window.quoteShowToast === 'function') window.quoteShowToast('既読にできませんでした。もう一度お試しください', 'error'); }
@@ -1052,7 +1070,7 @@
     if (ST.view === 'rates' && window.IndustryRateChart) window.IndustryRateChart.wire(root);
     if (focus) { const q = root.querySelector('[data-in="q"]'); if (q) { q.focus(); try { q.setSelectionRange(focus.s, focus.s); } catch (e) { } } }
   }
-  function setView(v) { ST.view = v; ST.shown = 40; ST.resOpen = false; render(); if (v === 'ask') { ensureStatus().then(render); Promise.all([Data.teamLoad(false), ensureUsdJpy()]).then(() => { if (ST.view === 'ask') render(); }); } }
+  function setView(v) { ST.rd.keep.clear(); ST.view = v; ST.shown = 40; ST.resOpen = false; render(); if (v === 'ask') { ensureStatus().then(render); Promise.all([Data.teamLoad(false), ensureUsdJpy()]).then(() => { if (ST.view === 'ask') render(); }); } }
   async function openTq(id, toggle) {
     const T = ST.team; ST.ask.tab = 'team'; T.open = (toggle && T.open === id) ? '' : id; render();
     if (T.open) { await Data.teamAnswer(id); if (ST.view === 'ask' && T.open === id) render(); }
@@ -1080,7 +1098,8 @@
     else if (k === 'lopen') { ST.lopen = ST.lopen === v ? '' : v; render(); }
     else if (k === 'ipr') { ST.ipr = v; render(); }
     else if (k === 'reload') { Data.load(true).then(render); render(); }
-    else if (k === 'day') { if (b.dataset.d) { ST.date = b.dataset.d; ST.ptAll = false; render(); } }
+    else if (k === 'day') { if (b.dataset.d) { ST.date = b.dataset.d; ST.ptAll = false; ST.rd.keep.clear(); render(); } }
+    else if (k === 'unreadoff') setUnread(false);
     else if (k === 'open') openArticle(b.dataset.id);
     else if (k === 'relall') { ST.relAll = ST.relAll === v ? '' : v; const bd = document.querySelector('#inModal .in-drawer-body'), y = bd ? bd.scrollTop : 0; if (ST.openId) openArticle(ST.openId); const nb = document.querySelector('#inModal .in-drawer-body'); if (nb) nb.scrollTop = y; }
     else if (k === 'master') { const f = b.dataset.f; closeArticle({ now: true }); if (typeof window.statsJumpToMaster === 'function') window.statsJumpToMaster(f, v); }
@@ -1089,7 +1108,7 @@
     else if (k === 'facet-x') { ST.facet = null; render(); }
     else if (k === 'topic') { ST.topic = v; ST.shown = 40; render(); }
     else if (k === 'more') { ST.shown += 40; render(); }
-    else if (k === 'clear') { ST.q = ''; ST.topic = ''; ST.facet = null; ST.imp = false; ST.unread = false; ST.period = '30'; render(); }
+    else if (k === 'clear') { ST.q = ''; ST.topic = ''; ST.facet = null; ST.imp = false; ST.period = '30'; setUnread(false); }
     else if (k === 'dim') { ST.dim = v; render(); }
     else if (k === 'ex') { if (ST.view !== 'ask') setView('ask'); ask(v); }
     else if (k === 'askclear') { ST.ask.history = []; render(); }
@@ -1111,10 +1130,10 @@
   }
   function onChange(e) {
     const t = e.target; if (!t.dataset) return;
-    if (t.dataset.in === 'date') { ST.date = t.value; ST.ptAll = false; render(); }
+    if (t.dataset.in === 'date') { ST.date = t.value; ST.ptAll = false; ST.rd.keep.clear(); render(); }
     else if (t.dataset.in === 'period') { ST.period = t.value; render(); }
     else if (t.dataset.in === 'imp') { ST.imp = t.checked; render(); }
-    else if (t.dataset.in === 'unread') { ST.unread = t.checked; ST.shown = 40; render(); }
+    else if (t.dataset.in === 'unread') setUnread(t.checked);
     else if (t.dataset.in === 'sort') { ST.sort = t.value; render(); }
     else if (t.dataset.in === 'ipr') { ST.ipr = t.value; render(); }
     else if (t.dataset.in === 'lpr') { ST.lpr = t.value; ST.lopen = ''; render(); }
