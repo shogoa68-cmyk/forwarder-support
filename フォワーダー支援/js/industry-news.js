@@ -987,6 +987,29 @@
     cases.sort((a, b) => b.sc - a.sc || (b.act - a.act) || String(b.c.updated_at || '').localeCompare(String(a.c.updated_at || '')));
     return { cust, sv, ports, portsOff, countries, cases, hasMasters: !!(typeof window.statsGetMasters === 'function' && (window.statsGetMasters() || []).length), hasCases: rows.length > 0 };
   }
+  // この記事を根拠にしたチームの質問（news_questions の sources に記事の id があるもの・新しい順）
+  function relTq(r) { return ST.team.state === 'ok' ? ST.team.rows.filter(q => (q.sources || []).includes(r.id)) : []; }
+  function relTqHtml(r) {
+    const T = ST.team, list = relTq(r), MAXQ = 5, open = ST.relTqAll === r.id;
+    const ask = '<button type="button" class="in-btn in-btn-s" data-in="askabout" data-id="' + esc(r.id) + '">💬 この記事について質問する</button>';
+    let body;
+    if (T.state === 'ok') {
+      body = list.length ? '<ul class="in-rel-tq">' + (open ? list : list.slice(0, MAXQ)).map(q => '<li><button type="button" class="in-rel-tqb" data-in="reltq" data-id="' + esc(q.id) + '"><b>' + esc(q.question) + '</b><span>' + esc(nameOf(q.asked_by)) + ' · ' + esc(fmtAt(q.created_at)) + (isOld(q) ? ' · <i class="in-tq-old">古い答え</i>' : '') + '</span></button></li>').join('') + '</ul>' +
+          (list.length > MAXQ ? '<button type="button" class="in-link" data-in="reltqall" data-v="' + esc(r.id) + '">' + (open ? '閉じる' : 'ほか ' + (list.length - MAXQ) + ' 件を見る') + '</button>' : '')
+        : '<p class="in-note">この記事をもとにしたチームの質問は、まだありません。</p>';
+    } else if (T.state === 'login') body = '<p class="in-note">チームの質問は、ログインすると出ます。</p>';
+    else if (T.state === 'missing' || T.state === 'error') body = '';
+    else body = '<p class="in-note">チームの質問を読み込んでいます…</p>';
+    return '<h3 class="in-sub">💬 この記事をもとにしたチームの質問<small>' + (T.state === 'ok' ? list.length + ' 件' : '') + '</small></h3>' + body + '<div class="in-rel-ask">' + ask + '</div>';
+  }
+  // 引き出しの中身だけ描き直す（スクロールの位置は保つ）
+  function refreshDrawer(id) {
+    const m = $('inModal'); if (!m || (id && m.dataset.id !== id)) return;
+    const bd = m.querySelector('.in-drawer-body'), y = bd ? bd.scrollTop : 0, ae = document.activeElement && m.contains(document.activeElement) ? document.activeElement.dataset.in : '';
+    openArticle(m.dataset.id, { keep: true });
+    const nb = document.querySelector('#inModal .in-drawer-body'); if (nb) nb.scrollTop = y;
+    if (ae) { const f = document.querySelector('#inModal [data-in="' + ae + '"]'); if (f) f.focus({ preventScroll: true }); }
+  }
   function relHtml(r) {
     const R = relData(r);
     const mchip = (field, icon, name) => '<button type="button" class="in-rel-chip" data-in="master" data-f="' + field + '" data-v="' + esc(name) + '" title="マスターの詳細を開く">' + icon + ' ' + esc(name) + '</button>';
@@ -1008,7 +1031,7 @@
     const more = R.cases.length > MAXC ? '<button type="button" class="in-link" data-in="relall" data-v="' + esc(r.id) + '">' + (open ? '閉じる' : 'ほか ' + (R.cases.length - MAXC) + ' 件を見る') + '</button>' : '';
     const casesBox = R.cases.length ? '<div class="in-rel-cases">' + list + '</div>' + more
       : '<p class="in-note">' + (R.hasCases ? 'この記事につながる案件はありません。' : '案件は、見積の一覧を読み込むと出ます（ログインが必要です）。') + '</p>';
-    return '<section class="in-rel" aria-label="この記事の関連">' +
+    return '<section class="in-rel" aria-label="この記事の関連">' + relTqHtml(r) +
       '<h3 class="in-sub">🔗 関連する案件<small>' + R.cases.length + ' 件</small></h3>' + casesBox +
       '<h3 class="in-sub">📚 関連するマスター</h3>' + (masters || '<p class="in-note">' + (R.hasMasters ? 'マスターに登録された名前は出ていません。' : 'マスターはログインすると出ます。') + '</p>') +
       '</section>';
@@ -1016,15 +1039,17 @@
 
   // ---------- 記事の中身（右の引き出し・開いたまま別の行を押すと中身が入れ替わる） ----------
   function drawerHtml(r) {
+    // 用語集にある言葉は点線の下線つきのボタンに（同じ言葉は 1 つの記事で最初の 1 か所だけ）
+    const seen = new Set(), gl = t => window.Glossary ? window.Glossary.linkify(t, seen) : esc(t);
     const url = safeUrl(r.url), drv = safeUrl(r.drive_url);
     const tags = DIMS.filter(d => d.k !== 'topics' && r[d.k].length).map(d => chipList(r, d.k)).join('');
     return '<div class="in-drawer-top"><div class="in-card-top">' + r.topics.map(k => topicChip(k)).join('') + '<span class="in-meta">' + esc(fmtDay(r.pub_date)) + (r.edition ? ' ' + esc(r.edition) : '') + (r.section ? ' · ' + esc(r.section) : '') + '</span>' + (r.importance === 3 ? '<span class="in-hot">🔥 要注目</span>' : '') + '</div>' +
         '<button type="button" class="in-x" data-in="close" aria-label="閉じる" title="閉じる（Esc）">✕</button></div>' +
       '<div class="in-drawer-body">' + readBand(r) +
         '<h2 id="inModalH" class="in-modal-h">' + esc(r.title) + '</h2>' +
-        '<ul class="in-sum">' + sumLines(r).map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
-        (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + esc(r.sales_angle) + '</span></div>' : '') +
-        (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') +
+        '<ul class="in-sum">' + sumLines(r).map(l => '<li>' + gl(l) + '</li>').join('') + '</ul>' +
+        (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + gl(r.sales_angle) + '</span></div>' : '') +
+        (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + gl(p) + '</li>').join('') + '</ul>' : '') +
         (tags ? '<div class="in-tags">' + tags + '</div>' : '') +
         relHtml(r) +
         '<div class="in-links">' + (url ? '<a class="in-btn" href="' + esc(url) + '" target="_blank" rel="noopener">📄 記事を開く</a>' : '') + (drv ? '<a class="in-btn" href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF</a>' : '') + '</div>' +
@@ -1084,8 +1109,9 @@
     };
     dr.addEventListener('touchend', end); dr.addEventListener('touchcancel', end);
   }
-  function openArticle(id) {
+  function openArticle(id, opt) {
     const r = ST.rows.find(x => x.id === id); if (!r) return;
+    const keep = !!(opt && opt.keep);
     let dr = $('inModal'); const first = !dr;
     const phone = isPhone();
     if (!dr) {
@@ -1113,7 +1139,11 @@
     const body = dr.querySelector('.in-drawer-body'); if (body) body.scrollTop = 0;
     ST.openId = r.id; markCur();
     document.body.classList.add('in-drawer-open');
+    if (keep) return;
     readOnOpen(r.id);
+    // チームの質問・用語集は、読み込めたら引き出しを描き直す
+    if (ST.team.state !== 'ok' && ST.team.state !== 'missing') Data.teamLoad(false).then(() => refreshDrawer(id));
+    if (window.Glossary) { const before = window.Glossary.terms().length; window.Glossary.load(false).then(() => { if (window.Glossary.terms().length !== before) refreshDrawer(id); }); }
     if (first) { const x = dr.querySelector('.in-x'); if (x) x.focus({ preventScroll: true }); }
   }
   // 記事を開いたら既読にして閲覧数を数える（一覧の印・数を描き直す）
@@ -1197,6 +1227,8 @@
     const ok = ST.state === 'ok';
     const latest = dates()[0];
     const focus = document.activeElement && root.contains(document.activeElement) && document.activeElement.matches('[data-in="q"]') ? { s: document.activeElement.selectionStart } : null;
+    // 質問の欄に書きかけの文は、描き直しても消さない（焦点・カーソルの位置も戻す）
+    const aq = $('inAskQ'), aqv = aq ? aq.value : '', aqf = aq && document.activeElement === aq ? aq.selectionStart : null;
     root.innerHTML = '<header class="in-head"><div class="in-head-l"><h1 class="in-h1">📰 業界ニュース</h1>' +
         '<span class="in-lead">業界紙の記事を、営業の目線でまとめています' + (ok ? ' ・ 最新 ' + esc(fmtDay(latest)) + ' ' + dayCount(latest) + ' 本' : '') + '</span>' +
         '<details class="in-help"><summary aria-label="この画面について" title="この画面について">?</summary><div class="in-help-b">業界紙（日本海事新聞）の記事を毎朝 AI が読み、1 本ずつ「まとめ・要点・営業での使い方・重要度・テーマ」に分けています。直近 180 日・' + ST.rows.length + ' 本。<br>「今日のまとめ」で朝の 2 分、「記事を探す」で言葉・テーマから探し、「調べる」でトレンド・運賃・チームの関心・つながり・AI への質問を見られます。記事の中身は社内だけで見られます。<br>題名を押すと、右に中身が開きます（スマホは下から）。開いた記事は既読になり、「未読」の札が消えます。<br>👁 は チームで読んだ人数。名前は出ません。</div></details></div>' +
@@ -1205,6 +1237,8 @@
       '<div class="in-body">' + (!ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';
     if (ST.view === 'rates' && window.IndustryRateChart) window.IndustryRateChart.wire(root);
     if (focus) { const q = root.querySelector('[data-in="q"]'); if (q) { q.focus(); try { q.setSelectionRange(focus.s, focus.s); } catch (e) { } } }
+    const nq = $('inAskQ');
+    if (nq && aqv && !nq.value && !ST.ask.busy) { nq.value = aqv; if (aqf != null) { nq.focus(); try { nq.setSelectionRange(aqf, aqf); } catch (e) { } } }
   }
   function setView(v) { ST.rd.keep.clear(); ST.view = v; ST.shown = 40; ST.resOpen = false; render(); if (v === 'ask') { ensureStatus().then(render); Promise.all([Data.teamLoad(false), ensureUsdJpy()]).then(() => { if (ST.view === 'ask') render(); }); } }
   async function openTq(id, toggle) {
@@ -1240,6 +1274,9 @@
     else if (k === 'day') { if (b.dataset.d) { ST.date = b.dataset.d; ST.ptAll = false; ST.rd.keep.clear(); render(); } }
     else if (k === 'unreadoff') setUnread(false);
     else if (k === 'open') openArticle(b.dataset.id);
+    else if (k === 'reltq') { const qid = b.dataset.id; closeArticle({ now: true }); setView('ask'); openTq(qid); }
+    else if (k === 'reltqall') { ST.relTqAll = ST.relTqAll === v ? '' : v; refreshDrawer(ST.openId); }
+    else if (k === 'askabout') { const r = ST.rows.find(x => x.id === b.dataset.id); closeArticle({ now: true }); ST.ask.tab = 'chat'; setView('ask'); const t = $('inAskQ'); if (t && r) { t.value = '「' + r.title + '」について、'; t.focus(); try { t.setSelectionRange(t.value.length, t.value.length); } catch (e) { } } }
     else if (k === 'relall') { ST.relAll = ST.relAll === v ? '' : v; const bd = document.querySelector('#inModal .in-drawer-body'), y = bd ? bd.scrollTop : 0; if (ST.openId) openArticle(ST.openId); const nb = document.querySelector('#inModal .in-drawer-body'); if (nb) nb.scrollTop = y; }
     else if (k === 'master') { const f = b.dataset.f; closeArticle({ now: true }); if (typeof window.statsJumpToMaster === 'function') window.statsJumpToMaster(f, v); }
     else if (k === 'case') { closeArticle({ now: true }); const btn = document.querySelector('.cat-btn[aria-controls="tab-quote-make"]'); if (typeof window.switchCategory === 'function') window.switchCategory('quote', btn); setTimeout(() => { if (typeof window.cloudLoadPreset === 'function') window.cloudLoadPreset(encodeURIComponent(v)); }, 0); }
