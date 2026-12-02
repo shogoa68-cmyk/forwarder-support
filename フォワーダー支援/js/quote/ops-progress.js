@@ -1209,7 +1209,7 @@
   }
 
   // ---------- ④「📦 進行管理」タブ（#tab-ops・独立した画面） ----------
-  const TAB = { f: 'active', src: '', q: '', sort: 'due', dir: '', who: '', due: '', loading: false, asked: false, view: 'list', cal: 'month', cur: '', fsOpen: false, qOpen: false };
+  const TAB = { f: 'active', src: '', q: '', sort: 'due', dir: '', who: '', due: '', loading: false, asked: false, view: 'list', cal: 'month', cur: '', fsOpen: false, qOpen: false, refEdit: '', refVal: '' };
   // 数字の箱（Design 53：「今日まで」→「今日・明日」）。mine／nodue／all は旧い呼び出し（opsGoTab）のため残す
   const FILTERS = [['active', '進行中'], ['over', '期限切れ'], ['today', '今日・明日'], ['week', '7日以内'], ['dl', '📅 締め切り'], ['mine', '👤 自分の担当'], ['nodue', '期限なし'], ['done', '完了'], ['all', 'すべて']];
   const SRCS = [['', 'すべて'], ['quote', '見積から'], ['spot', 'スポット'], ['regular', 'レギュラー']];
@@ -1278,6 +1278,9 @@
       else if (a === 'job') afterFlush(() => openJob(id));
       else if (a === 'jnext') quickDoneJob(id, b);
       else if (a === 'undo') pendUndo();
+      else if (a === 'refedit') { const k = b.dataset.kind + ':' + decodeURIComponent(id) + ':' + b.dataset.n; if (TAB.refEdit !== k) { TAB.refEdit = k; TAB.refVal = ''; } renderTab(); refFocus(); }
+      else if (a === 'refcancel') { TAB.refEdit = ''; TAB.refVal = ''; renderTab(); }
+      else if (a === 'refsave') refSave(b.dataset.kind, id, +b.dataset.n);
       else if (a === 'ship') afterFlush(() => addShip(id));
       else if (a === 'new') openCreate();
       else if (a === 'dash') goDash();
@@ -1293,6 +1296,12 @@
       else if (a === 'caltoday') { TAB.cur = todayStr(); renderTab(); }
       else if (a === 'calday') { TAB.cur = b.dataset.d; TAB.cal = 'week'; renderTab(); }
       else if (a === 'calhol') { HOL.on[b.dataset.k] = !HOL.on[b.dataset.k]; holSave(); renderTab(); }
+    });
+    root.addEventListener('input', e => { if (e.target.classList.contains('opt-ref-in')) TAB.refVal = e.target.value; });
+    root.addEventListener('keydown', e => {
+      const t = e.target; if (!t.classList || !t.classList.contains('opt-ref-in') || e.isComposing) return;
+      if (e.key === 'Enter') { e.preventDefault(); const w = t.closest('.opt-ref-edit'); refSave(w.dataset.kind, w.dataset.id, +w.dataset.n); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); TAB.refEdit = ''; TAB.refVal = ''; renderTab(); }
     });
     root.addEventListener('input', e => { if (e.target.id === 'optQ' && !e.isComposing) { TAB.q = e.target.value; renderTab(true); } });
     root.addEventListener('compositionend', e => { if (e.target.id === 'optQ') { TAB.q = e.target.value; renderTab(true); } });
@@ -1390,6 +1399,7 @@
     const pos = hadFocus ? document.activeElement.selectionStart : 0;
     const helpOpen = !!root.querySelector('.opt-lead:not([hidden])');
     root.innerHTML = h;
+    if (TAB.refEdit && !hadFocus) refFocus();
     if (helpOpen) { const l = root.querySelector('.opt-lead'), hb = root.querySelector('.opt-help'); if (l) l.hidden = false; if (hb) hb.setAttribute('aria-expanded', 'true'); }
     if (hadFocus || keepSearch) { const qi = $('optQ'); if (qi && hadFocus) { qi.focus(); try { qi.setSelectionRange(pos, pos); } catch (e) {} } }
   }
@@ -1602,14 +1612,42 @@
     return '<li class="opt-undo" role="status"><span>✓ ' + esc(PEND.ref) + '『' + esc(PEND.label) + '』を完了しました' + (PEND.next ? '　<small>次：' + esc(PEND.next) + '</small>' : '') + '</span>' +
       '<button type="button" class="opt-btn opt-undo-b" data-opt="undo">元に戻す（<span id="optUndoN">' + left + '</span>）</button></li>';
   }
-  // お客様名は行の先頭に大きく（いちばん目立たせる）
+  // 行の 1 段目：基幹 REF# → お客様名（REF# が無い進行は「REF# 未入力」を押すと、その場で入力できる）
+  const refKind = x => x.src === 'quote' ? 'case' : 'job';
+  const refKey = (x, n) => refKind(x) + ':' + x.id + ':' + n;
+  function refHtml(x) {
+    const kind = refKind(x), legs = idLegs(kind, x.id); if (!legs.length) return '';
+    const ro = idReadOnly(kind, x.id), idA = esc(encodeURIComponent(x.id));
+    return legs.map(L => {
+      const lb = L.label ? '<small>' + L.label + '</small>' : '';
+      const at = ' data-kind="' + kind + '" data-id="' + idA + '" data-n="' + L.n + '"';
+      if (TAB.refEdit === refKey(x, L.n)) {
+        return '<span class="opt-ref-edit"' + at + '>' + lb + '<input type="text" class="opt-ref-in" maxlength="40" autocomplete="off" spellcheck="false" inputmode="latin" value="' + esc(TAB.refVal || '') + '" placeholder="' + esc(ID_EX ? '例）' + ID_EX : '基幹 REF#') + '" aria-label="基幹 REF#' + (L.label ? '（' + L.label + '）' : '') + '">' +
+          '<button type="button" class="opt-btn opt-btn-pri opt-ref-ok" data-opt="refsave"' + at + '>保存</button><button type="button" class="opt-btn" data-opt="refcancel">やめる</button></span>';
+      }
+      if (L.val) return '<span class="opt-ref" title="基幹 REF#（サイバーポートの取引名）">' + lb + 'REF# ' + esc(normId(L.val)) + '</span>';
+      return ro ? '<span class="opt-ref is-empty" title="基幹 REF# はまだ入っていません">' + lb + 'REF# 未入力</span>'
+        : '<button type="button" class="opt-ref is-empty" data-opt="refedit"' + at + ' title="押すと基幹 REF# をここで入力できます">' + lb + 'REF# 未入力 ✎</button>';
+    }).join('');
+  }
   function custHtml(x) {
     const c = String(x.customer || '').trim();
     const cu = c ? '<span class="opt-cust" title="お客様：' + esc(c) + '"><span class="opt-cust-ico" aria-hidden="true">🏢</span>' + esc(c) + '</span>'
       : '<span class="opt-cust is-none">お客様未設定</span>';
-    const ids = idsOf(x);
-    const ref = ids.length ? '<span class="opt-ref" title="基幹REF#（サイバーポートの取引名）">REF# ' + ids.map(esc).join(' / ') + '</span>' : '';
-    return '<span class="opt-custrow">' + cu + ref + '</span>';
+    return '<span class="opt-custrow">' + refHtml(x) + cu + '</span>';
+  }
+  async function refSave(kind, idA, n) {
+    const id = decodeURIComponent(idA), raw = TAB.refVal || '';
+    if (!normId(raw)) { toast('基幹 REF# を入れてください（例：' + (ID_EX || '') + '）', 'warn', 3500); return; }
+    await idSave(kind, id, n, raw);
+    const L = idLegs(kind, id).find(v => v.n === n);
+    if (L && normId(L.val) === normId(raw)) { TAB.refEdit = ''; TAB.refVal = ''; renderTab(); }
+    else refFocus();   // 形が違う・ほかで使用中などで保存しなかったときは入力を続ける
+  }
+  function refFocus() {
+    if (!TAB.refEdit) return;
+    const i = document.querySelector('#opsRoot .opt-ref-in'); if (!i || document.activeElement === i) return;
+    i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) {}
   }
   function rowHtml(x, today) {
     const sm = x.sm, id = esc(encodeURIComponent(x.id));
