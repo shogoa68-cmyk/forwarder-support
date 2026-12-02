@@ -1,0 +1,20 @@
+{
+  "v": 5,
+  "createdOnFiles": {"v": 1, "at": "2026-11-29T00:00:00Z"},
+  "lists": "css",
+  "format": {"v": 1, "shared": ["project/deck.css"]},
+  "title": "見積依頼メールが届いたら（案件番号の使い方）",
+  "order": ["cover", "flow", "s-create", "s-import", "s-number", "s-copy", "s-auto", "s-outlook", "s-related"],
+  "sections": {
+    "s1": {"description": "表紙と、全体の流れ", "start": "cover"},
+    "s2": {"description": "依頼メールから案件をつくり、番号を付ける", "start": "s-create"},
+    "s3": {"description": "番号をメールに入れて、Outlookで探す", "start": "s-copy"}
+  },
+  "faces": {
+    "noto-sans-jp": {
+      "family": "Noto Sans JP",
+      "href": "https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap"
+    }
+  },
+  "designSystems": []
+}
