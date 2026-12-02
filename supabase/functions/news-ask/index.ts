@@ -12,6 +12,8 @@
 // 呼び方（POST・JSON・Authorization: Bearer <ログイン中のアクセストークン>）
 //   {action:'status'} → {ok, ready, reason, model}
 //   {action:'ask', question, history:[{role,text}], ids:[記事の id]} → {ok, answer, sources:[id], followups:[文], usage:{…トークン・料金}, saved, qid}
+//   {action:'term', term, context, cats:[分類]} → {ok, draft:{reading, short, body, category, confidence, note}, usage, logged}
+//     📖 用語集の説明の下書き（保存はしない。使った量だけ ai_usage_log に残す＝docs/sql/ai-usage.sql）
 //
 // 必要な「秘密の設定」（supabase secrets set …・リポジトリには絶対に書かない）
 //   ANTHROPIC_API_KEY  … Claude API の鍵（AI OCR・AI トレーナーと同じ鍵でよい）
@@ -22,7 +24,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { allowRate, buildMessages, checkAsk, cleanAnswer, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, questionRow, readiness, SYSTEM_PROMPT, usageOf } from './logic.ts';
+import { allowRate, buildMessages, buildTermMessages, checkAsk, checkTerm, cleanAnswer, cleanTerm, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, questionRow, readiness, SYSTEM_PROMPT, TERM_PROMPT, TERM_SCHEMA, termUsageRow, usageOf } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -56,6 +58,50 @@ async function authUser(req: Request): Promise<{ email: string; client: any } | 
   return { email: data.user.email.toLowerCase(), client: userClient };
 }
 
+// 📖 用語集の説明の下書き
+async function termDraft(req: Request, body: Record<string, unknown>, email: string, model: string): Promise<Response> {
+  const chk = checkTerm(body);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて頼まれました。1 分ほど待ってからもう一度どうぞ');
+  try {
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+    const response = await client.beta.messages.create({
+      model,
+      max_tokens: 3000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: TERM_SCHEMA } },
+      system: TERM_PROMPT,
+      messages: buildTermMessages(chk.ask),
+    } as never);
+    // deno-lint-ignore no-explicit-any
+    const r = response as any;
+    const usage = usageOf(r, model);
+    let logged = false;
+    if (SB_SERVICE) {
+      try {
+        const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+        const row = termUsageRow(usage, email);
+        if (r.stop_reason !== 'end_turn' && r.stop_reason) row.result = String(r.stop_reason).slice(0, 20);
+        const { error } = await admin.from('ai_usage_log').insert(row);
+        logged = !error;
+      } catch (_e) { /* 記録できなくても下書きは返す */ }
+    }
+    if (r.stop_reason === 'refusal') return json(req, { ok: false, error: 'refused', message: 'この言葉の下書きは作れませんでした。自分で書いてください', usage, logged }, 422);
+    if (r.stop_reason === 'max_tokens') return json(req, { ok: false, error: 'too_long', message: '下書きが長くなりすぎました。もう一度どうぞ', usage, logged }, 422);
+    const text = (r.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
+    let parsed: unknown = null;
+    try { parsed = JSON.parse(text); } catch (_e) { return json(req, { ok: false, error: 'bad_output', message: '下書きの形が正しくありませんでした。もう一度どうぞ', usage, logged }, 502); }
+    console.log(JSON.stringify({ event: 'news_term', tlen: chk.ask.term.length, clen: chk.ask.context.length, tokens: usage.total, logged }));   // 長さと量だけ
+    return json(req, { ok: true, draft: cleanTerm(parsed, chk.ask), usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI が混み合っています。少し待ってからもう一度どうぞ');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI の鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI でエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
   if (req.method !== 'POST') return fail(req, 405, 'method', 'POST だけ受け付けます');
@@ -66,8 +112,9 @@ Deno.serve(async (req) => {
 
   const st = readiness((k) => Deno.env.get(k));
   if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
-  if (body.action !== 'ask') return fail(req, 400, 'bad_action', '使えない操作です');
+  if (body.action !== 'ask' && body.action !== 'term') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', '記事への質問はまだ使えない設定です（管理者の設定が必要です）');
+  if (body.action === 'term') return termDraft(req, body, user.email, st.model);
   const chk = checkAsk(body);
   if (!chk.ok) return fail(req, 400, chk.code, chk.message);
   if (!allowRate(rateLog, user.email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて質問されました。1 分ほど待ってからもう一度どうぞ');
