@@ -128,6 +128,21 @@
     Promise.resolve(window.registerRowToMaster(id)).catch(() => {}).then(() => setTimeout(() => syncRow(tr), 60));
   }
 
+  // 単価の扱い（あえて¥0／実費／PS／必要時／参考／概算）が ON の行は、行の詳細を閉じていても項目名の後ろに札で出す
+  const OPTS = [
+    ['zc', 'あえて¥0', 'is-zc', 'あえて¥0：0 円であることを確認済みの行'],
+    ['ac', '実費', 'is-ac', '実費：金額未確定・別途精算（合計に入れません）'],
+    ['ps', 'PS', 'is-ps', 'PROFIT SHARE：客先の見積書には出さず、代理店との精算として社内利益に計上します'],
+    ['co', '必要時', 'is-co', '必要時のみ請求：金額は見積書に出しますが、合計には入れません'],
+    ['ri', '参考', 'is-ri', '参考情報：金額は見積書に出しますが、合計には入れません'],
+    ['es', '概算', 'is-es', '概算：金額の前に「約」を付けて出します（合計には入れます）'],
+  ];
+  function priceOpts(tr) {
+    const v = f => ((tr.querySelector(`input[data-field="${f}"]`) || {}).value || '') === '1';
+    return OPTS.filter(o => v(o[0])).filter(o => o[0] !== 'zc' || !v('ac'));  // 実費とあえて¥0 は排他（実費が優先）
+  }
+  window.rowPriceOpts = tr => tr ? priceOpts(tr).map(o => ({ key: o[0], label: o[1], cls: o[2], title: o[3] })) : [];
+
   // 状態の札（1 つまで＋「+n」）・備考・売の通貨・粗利 0% の色
   function syncRow(tr) {
     if (!tr.__caDone) return;
@@ -143,6 +158,7 @@
       const taxed = tr.classList.contains('taxed');
       const html = (done ? '<span class="ca-done" title="入力完了">✓</span>' : '')
         + (taxed ? '<span class="ca-tax" title="課税の行（消費税 10% を計算します）。外すときは［▸ 詳細］の「課税」のチェックを外します。">課税</span>' : '')
+        + priceOpts(tr).map(o => `<span class="ca-opt ${o[2]}" title="${esc(o[3] + '（外すときは［▸ 詳細］→「さらに ▾」の「単価の扱い」）')}">${esc(o[1])}</span>`).join('')
         + (st.length ? `<span class="ca-badge ${st[0][1]}">${esc(st[0][0])}</span>` : '')
         + (st.length > 1 ? `<span class="ca-badge is-more" title="${esc(st.map(x => x[0]).join('・'))}">+${st.length - 1}</span>` : '');
       if (b.__h !== html) { b.innerHTML = html; b.__h = html; }
