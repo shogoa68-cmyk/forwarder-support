@@ -1428,6 +1428,7 @@
           copiedFromHtml +
           linksSection +
           _cc3Who(r, lockedBy) +
+          (typeof window.helpCardHtml === 'function' ? window.helpCardHtml(r) : '') +
           (typeof window.opsCardHtml === 'function' ? window.opsCardHtml(r, lockedBy) : '') +
           (sd ? '' : chatFooter) +
           '<div class="cloud-card-foot">' +
@@ -1498,6 +1499,7 @@
         (opt.hold ? mi("cloudToggleHoldReminder(\'" + idAttr + "\'," + (!opt.hold.off) + ")", opt.hold.off ? '🔔 リマインドを再開' : '🔕 リマインド止める', 'cc3-mi') : '') +
         (lockedBy ? '' : mi("cloudEditFollow(\'" + idAttr + "\')", '🔔 料金フォロー', 'cc3-mi')) +
         mi("dashOpenCardChat(\'" + idAttr + "\')", '💬 申し送りを開く', 'cc3-mi') +
+        (typeof window.helpMenuHtml === 'function' ? window.helpMenuHtml(idAttr) : '') +
         (opt.follow && !lockedBy ? sep + (opt.follow.mine ? '' : mi("cloudFollowMe(\'" + idAttr + "\')", opt.follow.has ? '🔁 担当を引き継ぐ' : '🙋 フォローする', 'cc3-mi')) +
           mi("cloudFollowAssign(\'" + idAttr + "\')", '👥 担当を渡す…', 'cc3-mi') +
           (opt.follow.has ? mi("cloudFollowRelease(\'" + idAttr + "\')", '🙌 フォローを外す', 'cc3-mi') : '') + sep : '') +

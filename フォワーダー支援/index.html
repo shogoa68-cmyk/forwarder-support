@@ -50,6 +50,7 @@
   <link rel="stylesheet" href="css/bulk-bar.css">
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/ops-progress.css">
+<link rel="stylesheet" href="css/help-req.css">
 <link rel="stylesheet" href="css/card-c3.css">
 <link rel="stylesheet" href="css/button-layout.css">
 <link rel="stylesheet" href="css/case-files.css">
@@ -2539,6 +2540,9 @@
           </button>
           <button type="button" class="tb-menu-item tb-mi-simple" data-pip-btn onclick="quotePipToggle(); closeTbMenus()">
             <span class="tb-mi-icon">🪟</span><span class="tb-mi-body"><span class="tb-mi-title" data-pip-label>常に前面</span><span class="tb-mi-sub">明細だけの小窓を他のアプリの上に出す（Chrome／Edge）</span></span>
+          </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" id="tbHelpMi" onclick="helpAskCurrent(); closeTbMenus()">
+            <span class="tb-mi-icon">🆘</span><span class="tb-mi-body"><span class="tb-mi-title">🆘 ヘルプを求める</span><span class="tb-mi-sub">ほかのメンバーに手伝いを頼む</span></span>
           </button>
           <button type="button" class="tb-menu-item tb-mi-simple" onclick="toggleMemoFloat(); closeTbMenus()">
             <span class="tb-mi-icon">📝</span><span class="tb-mi-body"><span class="tb-mi-title">社内メモ（付箋）を開く／閉じる</span><span class="tb-mi-sub">案件名欄の「📝 社内メモ」と同じ</span></span>
@@ -5255,6 +5259,7 @@
 <script src="js/quote/cloud.js"></script>
 <script src="js/quote/dash-top.js"></script>
 <script src="js/quote/ops-progress.js"></script>
+<script src="js/quote/help-req.js"></script>
 <script src="js/quote/users.js"></script>
 <script src="js/quote/hazmat-ai-import.js"></script>
 <script src="js/quote/total-float.js"></script>
