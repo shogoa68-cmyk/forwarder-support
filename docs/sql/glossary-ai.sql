@@ -75,6 +75,6 @@ create policy glossary_checks_delete on public.glossary_checks for delete to aut
 do $$ begin
   if to_regclass('public.ai_usage_log') is not null then
     alter table public.ai_usage_log drop constraint if exists ai_usage_log_action_check;
-    alter table public.ai_usage_log add constraint ai_usage_log_action_check check (action in ('read', 'readText', 'ask', 'term'));
+    alter table public.ai_usage_log add constraint ai_usage_log_action_check check (action in ('read', 'readText', 'ask', 'readCard', 'term'));
   end if;
 end $$;
