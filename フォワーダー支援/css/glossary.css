@@ -1,0 +1,80 @@
+/* 📖 用語集（js/glossary.js・#tab-glossary と、記事の中の言葉 .gl-term・吹き出し #glPop） */
+:root { --gl-pri: #2f5fb3; --gl-pri-50: #eef3fb; --gl-pri-200: #c7d6f0; --gl-line: #e4e7ec; --gl-ink: #1d2939; --gl-sub: #5a6475; --gl-bg: #fff; --gl-soft: #f7f8fa; --gl-danger: #b42318; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --gl-pri: #7ea6ec; --gl-pri-50: #1c2a42; --gl-pri-200: #34507e; --gl-line: #3a4150; --gl-ink: #e8ecf3; --gl-sub: #aab3c2; --gl-bg: #161b24; --gl-soft: #1d2330; --gl-danger: #f97066; } }
+:root[data-theme="dark"] { --gl-pri: #7ea6ec; --gl-pri-50: #1c2a42; --gl-pri-200: #34507e; --gl-line: #3a4150; --gl-ink: #e8ecf3; --gl-sub: #aab3c2; --gl-bg: #161b24; --gl-soft: #1d2330; --gl-danger: #f97066; }
+
+/* 記事の中の言葉（点線の下線・押すと説明） */
+button.gl-term { all: unset; cursor: help; color: inherit; border-bottom: 1px dotted var(--gl-pri); text-decoration: none; }
+button.gl-term:hover { color: var(--gl-pri); background: var(--gl-pri-50); }
+button.gl-term:focus-visible { outline: 2px solid var(--gl-pri); outline-offset: 1px; border-radius: 2px; }
+
+/* 吹き出し */
+.gl-pop { position: fixed; z-index: 2600; width: min(320px, calc(100vw - 16px)); background: var(--gl-bg); color: var(--gl-ink); border: 1px solid var(--gl-line); border-radius: 10px; box-shadow: 0 8px 24px rgba(16,24,40,.18); padding: 12px 14px; font-size: var(--text-sm, 13px); line-height: var(--lh-body, 1.7); }
+.gl-pop.is-sheet { left: 0; right: 0; bottom: 0; top: auto; width: auto; border-radius: 14px 14px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); font-size: var(--text-base, 14px); }
+.gl-pop-h { display: flex; align-items: baseline; gap: 8px; }
+.gl-pop-h b { font-size: var(--text-lg, 16px); }
+.gl-pop-h span { color: var(--gl-sub); font-size: var(--text-xs, 12px); flex: 1 1 auto; min-width: 0; }
+.gl-pop-x { margin-left: auto; border: 0; background: none; color: var(--gl-sub); font-size: 16px; min-width: 32px; min-height: 32px; cursor: pointer; }
+.gl-pop-s { margin: 6px 0 8px; }
+.gl-pop-f { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gl-pop-go { margin-left: auto; border: 0; background: none; color: var(--gl-pri); font-weight: 700; font-size: var(--text-sm, 13px); cursor: pointer; min-height: 32px; }
+.gl-cat { display: inline-block; padding: 1px 8px; border-radius: 99px; background: var(--gl-soft); border: 1px solid var(--gl-line); color: var(--gl-sub); font-size: var(--text-xs, 12px); }
+
+/* タブ */
+#tab-glossary .gl-root { color: var(--gl-ink); font-size: var(--text-base, 14px); line-height: var(--lh-ui, 1.5); margin: 12px auto 96px; padding: 0 8px; }
+.gl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gl-head h2 { margin: 0; font-size: var(--text-xl, 18px); }
+.gl-help { position: relative; }
+.gl-help summary { list-style: none; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--gl-line); display: inline-flex; align-items: center; justify-content: center; color: var(--gl-sub); cursor: pointer; font-size: var(--text-xs, 12px); }
+.gl-help summary::-webkit-details-marker { display: none; }
+.gl-help p { position: absolute; z-index: 5; top: 30px; left: 0; width: min(360px, 80vw); margin: 0; padding: 10px 12px; background: var(--gl-bg); border: 1px solid var(--gl-line); border-radius: 8px; box-shadow: 0 4px 14px rgba(16,24,40,.12); font-size: var(--text-sm, 13px); line-height: var(--lh-body, 1.7); }
+.gl-reload { margin-left: auto; }
+.gl-btn { min-height: 36px; padding: 0 14px; border: 1px solid #98a2b3; border-radius: 6px; background: var(--gl-bg); color: var(--gl-ink); font-size: var(--text-sm, 13px); cursor: pointer; white-space: nowrap; }
+.gl-btn:hover:not(:disabled) { border-color: var(--gl-pri); color: var(--gl-pri); }
+.gl-btn.is-pri { background: var(--gl-pri); border-color: var(--gl-pri); color: #fff; font-weight: 700; }
+.gl-btn.is-pri:hover:not(:disabled) { color: #fff; filter: brightness(1.08); }
+.gl-btn.is-danger { color: var(--gl-danger); }
+.gl-btn:disabled { opacity: .5; cursor: default; }
+.gl-btn:focus-visible, .gl-chip:focus-visible, .gl-card-h:focus-visible, .gl-link:focus-visible { outline: 2px solid var(--gl-pri); outline-offset: 2px; }
+.gl-note { margin: 4px 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--gl-soft); color: var(--gl-sub); font-size: var(--text-sm, 13px); }
+.gl-note.is-err { background: #fef3f2; color: var(--gl-danger); }
+.gl-tools { display: flex; gap: 8px; margin: 8px 0; }
+.gl-q { flex: 1 1 auto; height: 40px; padding: 0 12px; border: 1px solid var(--gl-line); border-radius: 6px; background: var(--gl-bg); color: var(--gl-ink); font-size: var(--text-base, 14px); min-width: 0; }
+.gl-q:focus, .gl-form input:focus, .gl-form textarea:focus { outline: none; border-color: var(--gl-pri); box-shadow: 0 0 0 3px var(--gl-pri-50); }
+.gl-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.gl-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--gl-line); border-radius: 99px; background: var(--gl-bg); color: var(--gl-sub); font-size: var(--text-sm, 13px); cursor: pointer; }
+.gl-chip.is-on { background: var(--gl-pri); border-color: var(--gl-pri); color: #fff; font-weight: 700; }
+.gl-count { margin: 6px 0; color: var(--gl-sub); font-size: var(--text-sm, 13px); }
+.gl-link { border: 0; background: none; color: var(--gl-pri); cursor: pointer; padding: 0; font-size: inherit; }
+.gl-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--gl-line); border-radius: 10px; background: var(--gl-bg); overflow: hidden; }
+.gl-card + .gl-card { border-top: 1px solid var(--gl-line); }
+.gl-card-h { display: grid; grid-template-columns: minmax(110px, 180px) minmax(0, 220px) minmax(0, 1fr); gap: 12px; align-items: baseline; width: 100%; text-align: left; padding: 10px 14px; border: 0; background: none; color: inherit; font-size: var(--text-sm, 13px); cursor: pointer; min-height: 44px; }
+.gl-card-h:hover { background: var(--gl-soft); }
+.gl-card-h b { font-size: var(--text-base, 14px); }
+.gl-read { color: var(--gl-sub); font-size: var(--text-xs, 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-short { color: var(--gl-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-card.is-open { background: var(--gl-pri-50); }
+.gl-card.is-open .gl-short { visibility: hidden; }
+.gl-card-b { padding: 0 14px 14px; }
+.gl-short-full { margin: 0 0 6px; font-size: var(--text-base, 14px); line-height: var(--lh-body, 1.7); }
+.gl-body { margin: 0 0 8px; line-height: var(--lh-body, 1.7); }
+.gl-meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--gl-sub); font-size: var(--text-xs, 12px); }
+.gl-src { padding: 1px 8px; border-radius: 99px; border: 1px solid var(--gl-line); background: var(--gl-bg); }
+.gl-src.is-team { border-color: var(--gl-pri-200); color: var(--gl-pri); }
+.gl-acts { display: flex; gap: 8px; margin-top: 10px; }
+.gl-empty { padding: 24px; text-align: center; border: 1px dashed var(--gl-line); border-radius: 10px; color: var(--gl-sub); }
+.gl-form { display: grid; gap: 10px; margin: 10px 0; padding: 14px; border: 1px solid var(--gl-pri-200); border-radius: 10px; background: var(--gl-bg); }
+.gl-form h3 { margin: 0; font-size: var(--text-base, 14px); }
+.gl-form label { display: grid; gap: 4px; font-size: var(--text-sm, 13px); color: var(--gl-sub); }
+.gl-form label i { font-style: normal; color: var(--gl-danger); font-size: var(--text-xs, 12px); }
+.gl-form input:not([type="checkbox"]), .gl-form textarea { padding: 8px 10px; border: 1px solid var(--gl-line); border-radius: 6px; background: var(--gl-bg); color: var(--gl-ink); font-size: var(--text-base, 14px); font-family: inherit; }
+.gl-form input[readonly] { background: var(--gl-soft); }
+.gl-form .gl-chk { display: flex; align-items: center; gap: 6px; }
+.gl-form-f { display: flex; gap: 8px; justify-content: flex-end; }
+@media (max-width: 600px) {
+  .gl-card-h { grid-template-columns: 1fr; gap: 2px; }
+  .gl-read, .gl-short { white-space: normal; }
+  .gl-btn, .gl-chip { min-height: 44px; }
+  .gl-q { height: 44px; }
+}
+@media print { .gl-pop { display: none; } }
