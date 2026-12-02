@@ -913,6 +913,7 @@
   }
 
   function quoteUndo() {
+    if (typeof window.quoteIsViewMode === 'function' && window.quoteIsViewMode()) { quoteShowToast('👁 閲覧中は変更できません', 'info', 2000); return; }   // ボタン・メニューから押しても閲覧中は動かさない
     snapshotNow(); // 入力途中の保留分を確定
     if (!_undoStack.length) {
       quoteShowToast('ℹ️ これ以上戻せません', 'info', 1500);
@@ -934,6 +935,7 @@
   }
 
   function quoteRedo() {
+    if (typeof window.quoteIsViewMode === 'function' && window.quoteIsViewMode()) { quoteShowToast('👁 閲覧中は変更できません', 'info', 2000); return; }   // ボタン・メニューから押しても閲覧中は動かさない
     if (!_redoStack.length) {
       quoteShowToast('ℹ️ やり直す変更がありません', 'info', 1500);
       return;
@@ -980,6 +982,26 @@
         .observe(tbody, { childList: true });
     }
   }
+
+  // 案件を開いた・新規にしたときに「元に戻す／やり直し」の履歴を空にする（2026-12・QA の指摘）。
+  // 以前は見積タブの初期化のときにしか消えず、別の案件を開いたあとに Ctrl+Z を押すと
+  // 前の案件の内容が画面に戻り、そのまま保存すると別の案件を上書きしてしまえた。
+  // 読み込みの描き直しが落ち着くまで（0.4 秒）は収録を止め、落ち着いた状態を起点にする。
+  window.quoteHistoryReset = function () {
+    clearTimeout(_snapshotTimer);
+    _undoStack.length = 0;
+    _redoStack.length = 0;
+    _historyApplying = true;
+    _updateHistoryButtonsUI();
+    setTimeout(() => {
+      clearTimeout(_snapshotTimer);
+      _historyApplying = false;
+      _undoStack.length = 0;
+      _redoStack.length = 0;
+      _resyncLastSnapshot();
+      _updateHistoryButtonsUI();
+    }, 400);
+  };
 
   // ===== 参照URL：貼り付けたURLを自動リンク化（複数可・改行/空白区切り） =====
   const _ruEsc = s => String(s)
@@ -4509,10 +4531,14 @@
     if (!links.length) { panel.style.display = 'none'; panel.innerHTML = ''; done(); return; }
 
     const icon = c.icon || '';
+    // 入力したキャリア名・リンクの名前／説明は必ず無害化して入れる（2026-12・QA の指摘：
+    // 以前はそのまま innerHTML に入れていたため、キャリア名に <img onerror=…> を入れるとスクリプトが動いた）。
+    // リンクは http／https だけ（javascript: などは出さない）。
+    const _okUrl = u => /^https?:\/\//i.test(String(u || '').trim()) && !(typeof window.isUnsafeUrl === 'function' && window.isUnsafeUrl(u));
     panel.innerHTML =
-      `<span class="carrier-links-name">${icon} ${val}</span>` +
-      links.map(l =>
-        `<a class="carrier-link-chip" href="${l.url}" target="_blank" rel="noopener" title="${l.title}">${l.label}</a>`
+      `<span class="carrier-links-name">${_ruEsc(icon)} ${_ruEsc(val)}</span>` +
+      links.filter(l => _okUrl(l.url)).map(l =>
+        `<a class="carrier-link-chip" href="${_ruEsc(l.url)}" target="_blank" rel="noopener" title="${_ruEsc(l.title)}">${_ruEsc(l.label)}</a>`
       ).join('');
     panel.style.display = 'flex';
     done();
