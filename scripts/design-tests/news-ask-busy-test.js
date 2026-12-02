@@ -4,6 +4,7 @@
 //   node scripts/design-tests/news-ask-busy-test.js（既定 Industry）／THEME=classic／W=390
 const { chromium } = (()=>{try{return require('playwright-core')}catch(e){return require('playwright')}})();
 const http=require('http'),fs=require('fs'),path=require('path');
+const OUT=process.env.OUT||'';
 let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PASS ':'FAIL ')+n+(c?'':' → '+JSON.stringify(x)));};
 (async()=>{
  const root=path.resolve(__dirname,'..','..');
@@ -40,11 +41,14 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>document.querySelector('#inRoot [data-in="ex"]').click());
  await p.waitForTimeout(150);
  const snap=()=>p.evaluate(()=>{const b=document.querySelector('#inRoot .in-msg.is-busy');const r=b&&b.getBoundingClientRect();
-   return {busy:!!b,visible:!!r&&r.top>=0&&r.bottom<=innerHeight,me:[...document.querySelectorAll('#inRoot .in-msg.is-me')].map(e=>e.textContent),dots:!!(b&&b.querySelector('.in-dots i')),
+   return {busy:!!b,visible:!!r&&r.top>=0&&r.bottom<=innerHeight,me:[...document.querySelectorAll('#inRoot .in-msg.is-me')].map(e=>e.textContent),dots:!!b&&/答えを作っています/.test(b.textContent)&&!!b.querySelector('.in-busy-steps')&&!!b.querySelector('[data-in="askstop"]'),steps:((b&&b.querySelector('.in-busy-steps'))||{}).textContent||'',ph:(document.getElementById('inAskQ')||{}).placeholder||'',
      chipsOff:[...document.querySelectorAll('#inRoot [data-in="ex"]')].every(x=>x.disabled),send:(document.querySelector('#inRoot .in-askbar [type=submit]')||{}).disabled,t:((document.getElementById('inBusyT')||{}).textContent||'')};});
  let s=await snap();
  ok('例のボタンを押すとすぐ、質問が会話に出る',s.me.length===1,s);
- ok('すぐに「考えています」（動く点つき）が見える所に出る',s.busy&&s.visible&&s.dots,s);
+ ok('すぐに「答えを作っています」（段階・やめる つき）が見える所に出る',s.busy&&s.visible&&s.dots,s);
+ if(OUT)await p.screenshot({path:OUT+'/news-ask-busy-'+(process.env.THEME||'industry')+'-'+W+'.png'});
+ ok('段階の 1 つ目は本物：送る前に選んだ記事の本数で ✓',/✓ 記事を探す（\d+ 本）/.test(s.steps)&&/● 記事を読む/.test(s.steps),s.steps);
+ ok('入力欄は「答えが出たら、次の質問を書けます」',/答えが出たら/.test(s.ph),s.ph);
  ok('考えている間は送る・ほかのボタンを押せない',s.send===true&&s.chipsOff,s);
  await p.waitForFunction(()=>!document.querySelector('#inRoot .in-msg.is-busy'),null,{timeout:8000});
  // 続きの質問のボタン
@@ -55,13 +59,27 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('続きの質問を押すとすぐ質問が出る（2 つ目）',s.me.length===2&&/来月の見通し/.test(s.me[1]),s);
  ok('上へスクロールしていても「考えています」が見える所へ動く',s.busy&&s.visible,s);
  ok('前の答えの続きの質問ボタンも押せない',s.chipsOff,s);
+ ok('待っている間は候補の下に「✓＝もう聞いた質問 ・ 答えが出るまで…」',await p.evaluate(()=>[...document.querySelectorAll('#inRoot .in-fu-note')].some(e=>/答えが出るまで/.test(e.textContent))),null);
  await p.waitForTimeout(1600);
  s=await snap();
  ok('経過の秒数が出る（例：1 秒 → 2 秒…）',/\d+ 秒/.test(s.t),s);
  await p.waitForFunction(()=>!document.querySelector('#inRoot .in-msg.is-busy'),null,{timeout:8000});
  ok('答えが来たら「考えています」は消え、答えが出る',await p.evaluate(()=>[...document.querySelectorAll('#inRoot .in-msg:not(.is-me)')].some(e=>/来月の見通し/.test(e.textContent))),null);
  ok('一度聞いた続きの質問は ✓ で分かる',await p.evaluate(()=>[...document.querySelectorAll('#inRoot .in-fu .is-asked')].some(e=>/来月の見通し/.test(e.textContent)&&/✓/.test(e.textContent))),null);
+ ok('聞いた候補を押しても新しく聞かない（その答えの所へ動く）',await p.evaluate(async()=>{const b=[...document.querySelectorAll('#inRoot .in-fu [data-in="exgo"]')].pop();if(!b)return false;b.click();await new Promise(r=>setTimeout(r,200));return !document.querySelector('#inRoot .in-msg.is-busy');}),null);
  ok('AI への問い合わせは 2 回だけ（二重に送らない）',await p.evaluate(()=>window.__asks.length===2),await p.evaluate(()=>window.__asks));
+ // ［■ やめる］
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#inRoot .in-fu [data-in="ex"]')].pop();b.click();});await p.waitForTimeout(150);
+ await p.evaluate(()=>document.querySelector('#inRoot [data-in="askstop"]').click());await p.waitForTimeout(150);
+ s=await snap();
+ ok('［■ やめる］で待ちが消え「やめました」＋［もう一度聞く］・送るが押せる',!s.busy&&s.send===false&&await p.evaluate(()=>{const m=[...document.querySelectorAll('#inRoot .in-msg.is-stopped')].pop();return !!m&&/やめました/.test(m.textContent)&&!!m.querySelector('[data-in="askagain"]');}),s);
+ const nAns=await p.evaluate(()=>document.querySelectorAll('#inRoot .in-msg:not(.is-me):not(.is-stopped)').length);
+ await p.waitForTimeout(2700);
+ ok('やめたあとに届いた答えは出さない',await p.evaluate(n=>document.querySelectorAll('#inRoot .in-msg:not(.is-me):not(.is-stopped)').length===n&&!!document.querySelector('#inRoot .in-msg.is-stopped'),nAns),null);
+ await p.evaluate(()=>document.querySelector('#inRoot [data-in="askagain"]').click());await p.waitForTimeout(150);
+ ok('［もう一度聞く］で同じ質問をもう一度聞く（やめた分は消える）',await p.evaluate(()=>!!document.querySelector('#inRoot .in-msg.is-busy')&&!document.querySelector('#inRoot .in-msg.is-stopped')),null);
+ await p.waitForFunction(()=>!document.querySelector('#inRoot .in-msg.is-busy'),null,{timeout:8000});
+ ok('もう一度聞いた答えが出る',await p.evaluate(()=>/新サービス/.test([...document.querySelectorAll('#inRoot .in-msg:not(.is-me)')].pop().textContent)),null);
  ok('画面のエラーなし',errs.length===0,errs);
  console.log(`\n${pass} PASS / ${fail} FAIL`);await b.close();srv.close();process.exit(fail?1:0);
 })();
