@@ -17,7 +17,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const T = n => Array.from({ length: n }, (_, i) => 'タグ' + String.fromCharCode(65 + i));
     const rows = [
       mk('1', '下書き中', ['インド', '緊急']), mk('2', '改定中', ['インド']), mk('3', '情報待ち', ['緊急']), mk('4', '提出済み', ['インド', '緊急', '大口']),
-      mk('5', '受注', ['インド']), mk('6', '受注', []), mk('7', '失注', ['緊急']), mk('8', '保留', []), mk('9', 'ヨコヨコ提示', ['大口']),
+      mk('5', '受注', ['インド']), mk('6', '受注', [], { data: { rows: [], fields: { 'qf-status': '受注', 'qf-customer': 'X社', 'qf-person': '山田', 'qf-ops': JSON.stringify({ v: 1, tpl: 'x', s: [{ id: 'a', l: '手配', d: true }, { id: 'b', l: '請求書', d: true }] }) } } }), mk('7', '失注', ['緊急']), mk('8', '保留', []), mk('9', 'ヨコヨコ提示', ['大口']),
       mk('10', '下書き中', T(12)), mk('11', '辞退', [], { pol: 'TOKYO' }),
       mk('12', '下書き中', [], { data: { rows: [], fields: { 'qf-status': '下書き中', 'qf-free-entries': JSON.stringify([{ id: 'e1', text: 'メモ', status: 'pending', at: '2026-11-01', by: 'me@x.com' }]) } } }),
     ];
@@ -156,13 +156,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => window.cloudFilterStatus && window.cloudFilterStatus('')); await p.waitForTimeout(300);
   const dimInfo = () => p.evaluate(() => {
     const cards = [...document.querySelectorAll('#qpdListWrap .cloud-card, #qpdListWrap .qpd-row')];
-    const w = cards.filter(c => c.classList.contains('is-waiting')), n = cards.filter(c => !c.classList.contains('is-waiting'));
+    const w = cards.filter(c => c.classList.contains('is-waiting') && !c.classList.contains('is-declined')), n = cards.filter(c => !c.classList.contains('is-waiting'));
     return { w: w.length, n: n.length, wOp: w[0] ? +getComputedStyle(w[0]).opacity : null, nOp: n[0] ? +getComputedStyle(n[0]).opacity : null, ok: w.every(c => /情報待ち/.test(c.textContent)) };
   });
   const di = await dimInfo();
   ok('情報待ちのカード（1 件）だけ is-waiting・薄く表示、他は通常の濃さ', di.w === 1 && di.ok && di.wOp < 0.7 && di.nOp === 1, di);
-  await p.hover('#qpdListWrap .is-waiting'); await p.waitForTimeout(300);
-  ok('乗せると読みやすく戻る', await p.evaluate(() => +getComputedStyle(document.querySelector('#qpdListWrap .is-waiting')).opacity > 0.9));
+  await p.hover('#qpdListWrap .is-waiting:not(.is-declined)'); await p.waitForTimeout(300);
+  ok('乗せると読みやすく戻る', await p.evaluate(() => +getComputedStyle(document.querySelector('#qpdListWrap .is-waiting:not(.is-declined)')).opacity > 0.9));
   const lost = await p.evaluate(() => {
     const ls = [...document.querySelectorAll('#qpdListWrap .is-lost')];
     const e = ls[0]; if (!e) return { n: 0 };
@@ -179,8 +179,21 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const hit = e && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { n: ws.length, crowns: cr.length, others: document.querySelectorAll('#qpdListWrap .cc-crown').length, txt: ws.every(c => /受注/.test(c.textContent)), onCorner: !!e && r.top < cr2.top && r.left < cr2.left + 10, visible: !!hit && (hit === e || e.contains(hit)), pe: e && getComputedStyle(e).pointerEvents };
   });
-  ok('受注のカード（2 件）だけ王冠を被せる（左上の角からはみ出して見える・押す操作は通す）', won.n === 2 && won.crowns === 2 && won.others === 2 && won.txt && won.onCorner && won.pe === 'none', won);
-  await p.mouse.move(2, 890); await p.evaluate(() => document.querySelector('#qpdListWrap .is-won').scrollIntoView({ block: 'center' })); await p.waitForTimeout(400);
+  ok('受注のカード（2 件）のうち、進行が済んでいない 1 件だけ王冠を被せる（左上の角からはみ出して見える・押す操作は通す）', won.n === 2 && won.crowns === 1 && won.others === 1 && won.txt && won.onCorner && won.pe === 'none', won);
+  await p.evaluate(() => { window.cloudFilterStatus('辞退'); document.activeElement && document.activeElement.blur && document.activeElement.blur(); }); await p.mouse.move(2, 890); await p.waitForTimeout(400);
+  const dec = await p.evaluate(() => {
+    const ds = [...document.querySelectorAll('#qpdListWrap .is-declined')];
+    return { n: ds.length, txt: ds.every(c => /辞退/.test(c.textContent)), op: ds[0] ? +getComputedStyle(ds[0]).opacity : null };
+  });
+  ok('辞退のカード（1 件）だけグレーアウト', dec.n === 1 && dec.txt && dec.op < 0.7, dec);
+  await p.evaluate(() => window.cloudFilterStatus('')); await p.waitForTimeout(400);
+  const cmp = await p.evaluate(() => {
+    const cs = [...document.querySelectorAll('#qpdListWrap .is-complete')];
+    const st = cs[0] && cs[0].querySelector(':scope > .cc-stamp');
+    return { n: cs.length, stamp: !!st, txt: st ? st.textContent : '', crown: !!(cs[0] && cs[0].querySelector(':scope > .cc-crown')), pe: st && getComputedStyle(st).pointerEvents, all: document.querySelectorAll('#qpdListWrap .cc-stamp').length, api: window.opsCaseComplete(window.cloudGetAllRows().find(r => r.id === '6')) === true && window.opsCaseComplete(window.cloudGetAllRows().find(r => r.id === '5')) === false };
+  });
+  ok('進行がすべて済んだ受注の案件（1 件）に「COMPLETE」のスタンプ（王冠の代わり・押す操作は通す）', cmp.n === 1 && cmp.stamp && /COMPLETE/.test(cmp.txt) && !cmp.crown && cmp.pe === 'none' && cmp.all === 1 && cmp.api, cmp);
+  await p.mouse.move(2, 890); await p.evaluate(() => document.querySelector('#qpdListWrap .is-complete').scrollIntoView({ block: 'center' })); await p.waitForTimeout(400);
   await shot('won-lost');
   ok('JS エラーなし', errs.length === 0, errs);
   console.log(fails ? 'NG' : 'OK'); await b.close(); srv.close(); process.exit(fails ? 1 : 0);

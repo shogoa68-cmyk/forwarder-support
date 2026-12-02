@@ -647,8 +647,15 @@
   // 「情報待ち」（相手の返事待ち）の案件は、カード・行をグレーアウトして目立たなくする（自分が動く案件を見つけやすくする）
   //   「失注」はグレーアウト＋バッテン（✕）で、終わった案件だと一目で分かるようにする
   //   「受注」は王冠（👑）を被せてお祝いの見た目にする（_crownHtml）
-  function _waitCls(r) { const st = r && r.status; return st === '情報待ち' ? ' is-waiting' : st === '失注' ? ' is-lost' : st === '受注' ? ' is-won' : ''; }
-  function _crownHtml(r) { return (r && r.status === '受注') ? '<span class="cc-crown" aria-hidden="true">👑</span>' : ''; }
+  //   「辞退」はグレーアウト（情報待ちと同じ）
+  //   受注のうち、進行が最後まで済んだ案件は「完了」＝王冠の代わりに「COMPLETE」のスタンプ（判定は ops-progress.js の opsCaseComplete・保存上のステータスは受注のまま）
+  function _caseDone(r) { try { return typeof window.opsCaseComplete === 'function' && !!window.opsCaseComplete(r); } catch (e) { return false; } }
+  function _waitCls(r) { const st = r && r.status; return st === '情報待ち' ? ' is-waiting' : st === '辞退' ? ' is-waiting is-declined' : st === '失注' ? ' is-lost' : st === '受注' ? (_caseDone(r) ? ' is-won is-complete' : ' is-won') : ''; }
+  function _crownHtml(r) {
+    if (!r || r.status !== '受注') return '';
+    if (_caseDone(r)) return '<span class="cc-stamp" role="img" aria-label="完了（進行がすべて済みました）" title="完了：受注のあと、進行（業務）が最後まで済みました"><b>COMPLETE</b><small>完了</small></span>';
+    return '<span class="cc-crown" aria-hidden="true">👑</span>';
+  }
   function _isUrgent(r) {
     return !!(r && Array.isArray(r.tags) && r.tags.some(_isUrgentTag));
   }
