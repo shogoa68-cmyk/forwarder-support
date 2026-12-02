@@ -14,8 +14,8 @@
     const basic = [L('md_furigana'), L('md_enName'), L('md_dealType'), L('md_contractType'), L('md_via'), L('md_referrer'), L('md_referralNote'), holder(form, 'md_viaChildren', '.master-detail-via')].filter(Boolean);
     const people = [holder(form, 'md_contacts', '.master-detail-contacts')].filter(Boolean);
     const company = isSv
-      ? [L('md_location'), L('md_website'), holder(form, 'md_svTypes', '.master-detail-tags'), holder(form, 'md_areas', '.master-detail-areas'), L('md_group')].filter(Boolean)
-      : [L('md_location'), L('md_mainGoods'), L('md_destCountry'), L('md_tendency'), L('md_website'), holder(form, 'md_tags', '.master-detail-tags')].filter(Boolean);
+      ? [L('md_location'), L('md_website'), L('md_mailDomains'), holder(form, 'md_svTypes', '.master-detail-tags'), holder(form, 'md_areas', '.master-detail-areas'), L('md_group')].filter(Boolean)
+      : [L('md_location'), L('md_mainGoods'), L('md_destCountry'), L('md_tendency'), L('md_website'), L('md_mailDomains'), holder(form, 'md_tags', '.master-detail-tags')].filter(Boolean);
     const sites = [holder(form, 'md_sites', '.master-detail-contacts')].filter(Boolean);
     const memo = [L('md_memo')].filter(Boolean);
     // 基本情報

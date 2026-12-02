@@ -1,6 +1,6 @@
 // 🏠 ホーム画面と「すべての機能」（js/home.js・Design 51 案A）
 //   起動でホーム・上段 4 つ／スマホは下のタブ・数字のカード・マイ機能（最初の 6 つ・追加・小タブ・外す・元に戻す・並べ替え・保存）・
-//   すべての機能（17 個・7 カテゴリ・検索）・数字の箱の絞り込み・編集中はサイドピーク・アカウントの並びを読む・表が無いとき、を確かめる。
+//   すべての機能（18 個・7 カテゴリ・検索）・数字の箱の絞り込み・編集中はサイドピーク・アカウントの並びを読む・表が無いとき、を確かめる。
 //   node scripts/design-tests/home-test.js   （CLASSIC=1 で現行／W=390 でスマホ幅）
 const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
 const http = require('http'), fs = require('fs'), path = require('path');
@@ -162,7 +162,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   if (!phone) { await click(p, '#hmNavAll'); await p.waitForTimeout(200); await click(p, '#hmNavAll'); await p.waitForTimeout(200);
     ok('もう一度ボタンを押すと閉じる', await p.evaluate(() => !window.homeAllOpen())); }
   await p.evaluate(() => window.homeOpenAll()); await p.waitForTimeout(300);
-  ok('すべての機能：17 個', await p.evaluate(() => document.querySelectorAll('#allfeatRoot .af-ft').length) === 17, await p.evaluate(() => document.querySelectorAll('#allfeatRoot .af-ft').length));
+  ok('すべての機能：18 個', await p.evaluate(() => document.querySelectorAll('#allfeatRoot .af-ft').length) === 18, await p.evaluate(() => document.querySelectorAll('#allfeatRoot .af-ft').length));
   ok('カテゴリは 7 つ（この順）', JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('#allfeatRoot .af-cat h3')].map(h => h.firstChild.textContent))) === JSON.stringify(['計算', '本船・航路・サイバーポート', '料金・チャージ', '書類・通関・Booking', '情報共有', '管理・実績', 'ヘルプ']));
   ok('ホームにある機能は「✓ ホームにあり」', await p.evaluate(() => document.querySelector('[data-af-toggle="calc"]').textContent.includes('ホームにあり') && document.querySelector('[data-af-toggle="master"]').textContent.includes('ホームに追加')));
   ok('画面で隠している小タブ（BL記載事項など）は出さない', await p.evaluate(() => !document.querySelector('[data-af-toggle="docs/blrules"]') && !!document.querySelector('[data-af-toggle="vessel/cycut"]')));

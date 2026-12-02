@@ -28,6 +28,7 @@
 <link rel="stylesheet" href="css/manual.css">
 <link rel="stylesheet" href="css/industry-news.css">
 <link rel="stylesheet" href="css/glossary.css">
+<link rel="stylesheet" href="css/mail-stats.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
@@ -182,7 +183,7 @@
       </div>
     </div>
     <div class="cat-more cat-grp" id="catMore">
-      <button type="button" class="cat-btn cat-more-btn cat-btn-admin" id="catMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catMorePanel" title="実績を見る・マスター管理・計算・諸チャージ・Booking/SI・書類・通関・本船・航路・サイバーポート・業界ニュース分析・作業フォルダ・マニュアル">📂 <span class="cat-grp-name">その他</span><span class="cat-more-label"></span> <span class="cat-more-caret" aria-hidden="true">▾</span></button>
+      <button type="button" class="cat-btn cat-more-btn cat-btn-admin" id="catMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catMorePanel" title="実績を見る・マスター管理・計算・諸チャージ・Booking/SI・書類・通関・本船・航路・サイバーポート・業界ニュース分析・用語集・メールの統計・作業フォルダ・マニュアル">📂 <span class="cat-grp-name">その他</span><span class="cat-more-label"></span> <span class="cat-more-caret" aria-hidden="true">▾</span></button>
       <div class="cat-more-panel" id="catMorePanel" role="tablist" aria-label="その他のカテゴリ" hidden>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-stats" data-desc="過去の見積・受注の実績（統計）" onclick="switchCategory('stats', this)">📊 実績を見る</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-master" data-desc="お客様・サブコン・港などの登録データ" onclick="switchCategory('master', this)">🗂 マスター管理</button>
@@ -194,6 +195,7 @@
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-cptest" data-desc="サイバーポート連携（読み取りのみ）" onclick="switchCategory('cptest', this)">🛰 サイバーポート</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-industry" data-desc="業界紙の記事の要約・トレンド・質問" onclick="switchCategory('industry', this)">📰 業界ニュース分析</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-glossary" data-desc="業界の言葉の説明（チームで育てる）" onclick="switchCategory('glossary', this)">📖 用語集</button>
+        <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-mailstats" data-desc="グループメールの件数・返信の速さ" onclick="switchCategory('mailstats', this)">📨 メールの統計</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-workfolder" data-desc="自分専用のファイル置き場" onclick="switchCategory('workfolder', this)">📁 作業フォルダ</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-manual" data-desc="使い方の説明と、AI トレーナーの練習" onclick="switchCategory('manual', this)">📘 マニュアル</button>
       </div>
@@ -5168,6 +5170,11 @@
     <div class="gl-root" id="glRoot"><p>読み込み中…</p></div>
   </div><!-- /#tab-glossary -->
 
+  <!-- 📨 メールの統計（js/mail-stats.js・保存先は docs/sql/mail-stats.sql・本文・件名・メールアドレスは保存しない） -->
+  <div class="tab-content" id="tab-mailstats">
+    <div class="ms-root" id="msRoot"><p>読み込み中…</p></div>
+  </div><!-- /#tab-mailstats -->
+
   <!-- 📁 作業フォルダ（個人フォルダ・エクスプローラー風）。ロジックは js/workfolder.js、SQL は docs/sql/work-folders.sql -->
   <div class="tab-content" id="tab-workfolder">
     <div class="wf-root" id="wfRoot"><div class="wf-empty">読み込み中…</div></div>
@@ -5323,6 +5330,9 @@
 <script src="js/industry-news-schema.js"></script>
 <script src="js/industry-rate-chart.js"></script>
 <script src="js/glossary.js"></script>
+<!-- 📨 メールの統計 -->
+<script src="js/mail-stats-core.js"></script>
+<script src="js/mail-stats.js"></script>
 <script src="js/industry-news.js"></script>
 <script src="js/trainer.js"></script>
 <script src="js/toast-phone.js"></script>

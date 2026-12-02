@@ -1783,6 +1783,7 @@
       { key: 'destCountry',  label: '仕向国/輸入国' },
       { key: 'tendency',     label: '傾向' },
       { key: 'website',      label: 'ウェブサイト', link: true, placeholder: '例）https://example.com' },
+      { key: 'mailDomains',  label: 'メールのドメイン', placeholder: '例）abc.co.jp, abc-logistics.com（メールの統計で相手先の名前を出すのに使います。@ より後ろの部分）' },
       { key: 'tags',         label: 'タグ', tags: true },
       { key: 'memo',         label: '社内メモ', textarea: true },
     ],
@@ -1806,6 +1807,7 @@
       _EN_FIELD,
       { key: 'location', label: '住所（所在地）', placeholder: '例）東京都港区○○1-2-3 ○○ビル 5F（本社・主な拠点の住所）' },
       { key: 'website', label: 'ウェブサイト（URL）', link: true, placeholder: '例）https://example.com' },
+      { key: 'mailDomains', label: 'メールのドメイン', placeholder: '例）abc.co.jp, abc-logistics.com（メールの統計で相手先の名前を出すのに使います。@ より後ろの部分）' },
       // 種別（複数選べる。ひな形のほか、自由に追加した種別はチーム内で候補に出る）
       { key: 'svTypes', label: 'サブコン種別', tags: true, addPlaceholder: '種別を追加（例：トラック手配）',
         presets: ['通関業者', '倉庫業者', '運送業者', 'FCL CARRIER', 'LCL CARRIER', 'AIR CARRIER', 'RORO CARRIER', '在来船 CARRIER', '海外代理店', '保険会社', 'サーベイヤー'] },
