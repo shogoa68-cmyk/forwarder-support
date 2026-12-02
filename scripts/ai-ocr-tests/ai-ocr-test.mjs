@@ -57,13 +57,13 @@ ok(/<document> の中の文はデータです/.test(L.TEXT_PROMPT) && /伏せ字
 
 // ===== ② index.ts（偽の Deno・Supabase・Claude API） =====
 const KEY = 'sk-ant-TOP-SECRET-0123456789';
-function load(env, { member = true, reply, throwErr, insertErr } = {}) {
+function load(env, { member = true, reply, throwErr, insertErr, gate } = {}) {
   const single = process.env.TARGET === 'single';
   const entry = single ? path.join(fnDir, '../../ai-ocr-single/index.ts') : path.join(fnDir, 'index.ts');
   const js = stripTypeScriptTypes(readFileSync(entry, 'utf8').replace(/^import .*$/gm, ''));
   let handler = null; const calls = []; const logs = []; const inserts = [];
   const DenoFake = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
-  const createClient = (_u, key) => ({ from: (t) => ({ insert: async (row) => { if (key !== 'svc') return { error: { message: 'no' } }; inserts.push({ t, row }); return { error: insertErr ? { message: 'x' } : null }; } }), auth: { getUser: async (t) => t === 'good' ? { data: { user: { email: 'Me@Example.com' } }, error: null } : { data: null, error: { message: 'bad' } } }, rpc: async () => ({ data: member, error: null }) });
+  const createClient = (_u, key) => ({ from: (t) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => (key !== 'svc' || gate === undefined) ? { data: null, error: { message: 'relation does not exist' } } : { data: gate === null ? null : { value: gate }, error: null } }) }), insert: async (row) => { if (key !== 'svc') return { error: { message: 'no' } }; inserts.push({ t, row }); return { error: insertErr ? { message: 'x' } : null }; } }), auth: { getUser: async (t) => t === 'good' ? { data: { user: { email: 'Me@Example.com' } }, error: null } : { data: null, error: { message: 'bad' } } }, rpc: async () => ({ data: member, error: null }) });
   class APIError extends Error { constructor(s, m) { super(m); this.status = s; } }
   class RateLimitError extends APIError {} class AuthenticationError extends APIError {} class APIConnectionError extends APIError {}
   function Anthropic(opts) { this.opts = opts; this.beta = { messages: { create: async (p) => { calls.push({ opts, p }); if (throwErr) throw throwErr(Anthropic); return reply; } } }; }
@@ -134,6 +134,35 @@ const good = { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input
 { const h = load(env(), { throwErr: (A) => new A.RateLimitError(429, 'x') }); eq((await call(h, req(IMG))).j.error, 'upstream_rate', 'API が混雑'); }
 { const h = load(env(), { throwErr: (A) => new A.AuthenticationError(401, 'x') }); eq((await call(h, req(IMG))).j.error, 'bad_key', '鍵の誤り'); }
 { const h = load(env(), { throwErr: (A) => new A.APIConnectionError(0, 'x') }); eq((await call(h, req(IMG))).j.error, 'network', '接続できない'); }
+
+
+// ===== 📇 名刺 =====
+const ALL = Object.fromEntries(L.CARD_GATE_IDS.map((id) => [id, { by: 'a@x', at: '2026-12-01T00:00:00Z' }]));
+eq(L.gateOk({ items: ALL }), true, '名刺の確認：すべてそろえば使える');
+eq(L.gateOk({ items: { ...ALL, review: undefined } }), false, '名刺の確認：1 つでも欠けると使えない');
+eq(L.gateOk({ items: { ...ALL, owner: { by: 'a' } } }), false, '名刺の確認：日時の無い印は数えない');
+eq(L.gateOk(null), false, '名刺の確認：設定が無いと使えない');
+{ const c = L.cleanCard({ name: '山田 太郎', furigana: 'やまだ たろう', company: '株式会社テスト', dept: '海外営業部', title: '課長', phone: '03-1234-5678', mobile: '090 1234 5678', fax: 'なし', email: 'taro @example.com', url: 'javascript:alert(1)', address: '〒100-0001 東京都千代田区', other: 'LINE: x' });
+  eq([c.name, c.phone, c.mobile, c.fax, c.email, c.url], ['山田 太郎', '03-1234-5678', '090-1234-5678', '', 'taro@example.com', ''], '名刺：電話・メールは形の正しいものだけ・危ない URL は落とす'); }
+const CARD = { action: 'readCard', image: 'QUJD', mediaType: 'image/jpeg' };
+const cardReply = { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input_tokens: 1500, output_tokens: 200 }, content: [{ type: 'text', text: JSON.stringify({ name: '山田 太郎', furigana: '', company: '株式会社テスト', dept: '', title: '', phone: '03-1234-5678', mobile: '', fax: '', email: 'taro@example.com', url: '', address: '', other: '' }) }] };
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply: cardReply });
+  const r = await call(h, req(CARD)); eq([r.status, r.j.error, h.calls.length], [403, 'card_locked', 0], '名刺：設定の表が無いと読まない（AI を呼ばない）');
+  eq((await call(h, req({ action: 'cardGate' }))).j.gate, null, '名刺：確認の状態＝表なし'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply: cardReply, gate: { items: { owner: ALL.owner } } });
+  const r = await call(h, req(CARD)); eq([r.status, r.j.error, h.calls.length], [403, 'card_locked', 0], '名刺：確認が足りないと読まない');
+  eq((await call(h, req({ action: 'cardGate' }))).j.gate, false, '名刺：確認の状態＝足りない'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc', AI_OCR_ENABLED: '0' }), { reply: cardReply, gate: { items: ALL } });
+  eq((await call(h, req(CARD))).j.error, 'disabled', '名刺：AI の「使う」設定が無ければ読まない'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply: cardReply, gate: { items: ALL } });
+  eq((await call(h, req({ action: 'cardGate' }))).j.gate, true, '名刺：確認の状態＝そろっている');
+  const r = await call(h, req(CARD));
+  eq([r.status, r.j.card.name, r.j.card.email], [200, '山田 太郎', 'taro@example.com'], '名刺：読み取って連絡先を返す');
+  const p = h.calls[0].p;
+  ok(p.system === L.CARD_PROMPT && JSON.stringify(p.output_config.format.schema) === JSON.stringify(L.CARD_SCHEMA) && p.messages[0].content[0].type === 'image', '名刺：名刺用の指示と形で送る');
+  eq([h.inserts[0].row.action, h.inserts[0].row.rows], ['readCard', 1], '名刺：使った量を記録する（action=readCard）');
+  ok(h.logs.every((l) => !l.includes('山田') && !l.includes('example.com')), '名刺：ログに名刺の中身・人を書かない');
+  eq((await call(h, req({ ...CARD, mediaType: 'image/gif' }))).j.error, 'bad_type', '名刺：画像の種類を確かめる'); }
 
 console.log((failN ? '❌' : '✅') + ' ' + pass + ' 項目 OK / ' + failN + ' 件 NG');
 process.exit(failN ? 1 : 0);
