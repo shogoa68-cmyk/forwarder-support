@@ -1,7 +1,7 @@
 // 見積ダッシュボード上部の整理（Design 20「案D＋タグ T2」・2026-11）。
 // 既存の DOM（統計タイル・範囲チップ・検索・並び替え・カード／リスト・詳細検索・タグ欄）は残したまま、表示だけ組み替える薄い層。
 //  ・見出し行：要フォロー／未取込の札（0 件は出さない）・［＋ 新しい見積を作る］・［▶ 作業中の見積に戻る］（作業中だけ）・［⋯］（自由入力で保管／かんたん・詳細表示）
-//  ・ステータスのチップ 1 行（全体・作業中・提示済み・受注＋「その他 ▾」）…隠したタイルを押して既存の絞り込みを動かす
+//  ・ステータスのチップ 1 行（全体・作業中・提示済み・受注・完了＋「その他 ▾」）…隠したタイルを押して既存の絞り込みを動かす
 //  ・道具の 1 行：範囲 ▾／検索／🏷 タグ ▾／🔎 絞り込み／表示 ▾（スマホは下から出るシート）
 //  ・タグのパネル：検索・選択中（すべて含む／どれか含む）・よく使う 10・最近使った・すべてのタグ・N 件を見る
 // 絞り込みの状態は cloud.js が持つ（cloudTagState／cloudTagToggle ほか）。ここは見せ方だけ。
@@ -277,7 +277,7 @@
       return '<button type="button" class="dt-chip' + (i.on ? ' is-on' : '') + '" data-dt-st="' + esc(val) + '" aria-pressed="' + i.on + '">' + esc(label) + '<span class="dt-chip-n">' + esc(i.n) + '</span></button>';
     };
     const otherOn = OTHERS.find(o => (info[o] || {}).on);
-    let h = chip('', '全体') + chip('__draft_revising__', '作業中') + chip('提出済み', '提示済み') + chip('受注', '受注');
+    let h = chip('', '全体') + chip('__draft_revising__', '作業中') + chip('提出済み', '提示済み') + chip('受注', '受注') + chip('__done__', '完了');
     h += '<div class="dt-pop-wrap"><button type="button" class="dt-chip dt-chip-more' + (otherOn ? ' is-on' : '') + '" id="dtChipMoreBtn" aria-haspopup="true" aria-expanded="false">' + esc(otherOn || 'その他') + ' ▾</button>' +
       '<div class="dt-pop dt-sheet dt-chipmore" id="dtChipMorePop" role="menu" hidden><div class="dt-sheet-head"><b>その他のステータス</b><button type="button" class="dt-x" data-dt-close aria-label="閉じる">✕</button></div>' +
       OTHERS.map(o => '<button type="button" class="dt-menu' + ((info[o] || {}).on ? ' is-on' : '') + '" data-dt-st="' + esc(o) + '">' + esc(o) + '<span class="dt-chip-n">' + esc((info[o] || { n: '0' }).n) + '</span></button>').join('') + '</div></div>';
