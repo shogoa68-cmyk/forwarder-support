@@ -646,3 +646,15 @@
 .in-rel-chip.is-off { cursor: default; border-style: dashed; border-color: #d0d5dd; color: #667085; }
 @media (max-width: 600px) { .in-rel-chip { min-height: 36px; } }
 @media print { .in-drawer .in-rel { display: none; } }
+
+/* ===== 既読・未読と閲覧数（2026-12） ===== */
+#inRoot .in-unread, #inModal .in-unread { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--in-pri); margin-right: 6px; vertical-align: middle; flex: 0 0 auto; }
+#inRoot .in-row.is-unread .in-row-t { font-weight: 700; }
+#inRoot .in-row:not(.is-unread) .in-row-t, #inRoot .in-card:not(.is-unread) .in-title-btn { color: var(--in-sub); }
+#inRoot .in-views, #inModal .in-views { font-size: var(--text-xs, 12px); color: var(--in-sub); white-space: nowrap; margin-left: 8px; font-variant-numeric: tabular-nums; }
+#inRoot .in-unread-n { color: var(--in-pri); }
+#inRoot .in-allread { color: var(--in-up); }
+#inRoot .in-readall { margin-left: 4px; }
+#inModal .in-readbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--in-line); }
+#inModal .in-readbar .in-views { margin-left: 0; }
+#inModal .in-unread-tag { font-size: var(--text-xs, 12px); color: var(--in-pri); }
