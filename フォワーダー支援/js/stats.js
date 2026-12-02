@@ -3177,7 +3177,8 @@
     if (_masterFieldFilter === 'sv') chipsH += '<div class="cm-entry"><span>🔀 旧「キャリア」のマスターはサブコンに統合しました（元のデータは読み取り専用で残しています）。キャリアは、サブコンの種別（FCL／LCL／AIR／RORO／在来船 CARRIER）で見分けます。</span><button type="button" class="cm-entry-btn" onclick="statsShowCarrierMigrationReport()">移行の状況を確認する（読み取りのみ）</button></div>';
     // 港を見ているときだけ：国がまだ付いていない港へ、国の候補を提案する
     if (_masterFieldFilter === 'port') chipsH += '<div class="cm-entry"><span>🌐 過去の案件で使った港を、国つきで一括登録できます。登録済みの港には、国を自動で付けられます（将来は国ごとのルールを見積で参照できるようにします）。</span><button type="button" class="cm-entry-btn" onclick="statsShowPortCountryAssist()">港を一括登録・国を自動で付ける（候補を確認）</button></div>' +
-      '<div class="cm-entry"><span>📦 主要な港（日本・アジア・欧米など約 430 件）を、国ごとに選んでまとめて登録できます（英語名＋日本語の別名＋国）。</span><button type="button" class="cm-entry-btn" onclick="statsShowPortPreset()">港名のプリセットを登録</button></div>';
+      '<div class="cm-entry"><span>📦 主要な港（日本・アジア・欧米など約 430 件）を、国ごとに選んでまとめて登録できます（英語名＋日本語の別名＋国）。</span><button type="button" class="cm-entry-btn" onclick="statsShowPortPreset()">港名のプリセットを登録</button></div>' +
+      '<div class="cm-entry"><span>🧩 登録済みの港に、日本語表記・港コード（UN/LOCODE・例 JPTYO）・漢字表記（例 高雄）・国を、英語名を軸にプリセットから補えます（空の項目だけ）。</span><button type="button" class="cm-entry-btn" onclick="statsShowPortEnrich()">港の情報を補う（候補を確認）</button></div>';
     // 並び順（名前順／種別・タグごと／所属グループごと）。サブコン・キャリアは「所属グループごと」も選べる
     const _hasGroup = _masterFieldFilter === 'sv' || _masterFieldFilter === 'carrier';
     if (_SUB_FILTER[_masterFieldFilter] || _hasGroup) {
@@ -4622,7 +4623,7 @@
     };
     body.innerHTML =
       `<p>プリセットの港 <b>${rows.length}</b> 件のうち、未登録は <b>${nNew}</b> 件です。登録したい港を選んでください（国ごとにまとめて選べます）。</p>` +
-      `<ul class="cm-facts"><li>英語名（大文字）がマスター名、日本語名は別名（横浜で入力しても YOKOHAMA になる）、国も付きます。</li><li>すでに登録済みの港は、選べません（変更しません）。</li>` +
+      `<ul class="cm-facts"><li>英語名（大文字）がマスター名、日本語名は別名（横浜で入力しても YOKOHAMA になる）。国・日本語表記・港コード（UN/LOCODE）・漢字表記も付きます。</li><li>すでに登録済みの港は、選べません（変更しません）。</li>` +
       (restricted && !admin ? '<li>承認制のため、登録は管理者への申請になります（日本語の別名は、承認後に管理者が追加します）。</li>' : '') + '</ul>' +
       `<div class="pp-quick"><button type="button" class="master-type-preset" data-q="jp">日本だけ</button><button type="button" class="master-type-preset" data-q="asia">日本とアジア</button><button type="button" class="master-type-preset" data-q="all">すべて</button><button type="button" class="master-type-preset" data-q="none">すべて解除</button><span id="ppSel" class="pp-cnt"></span></div>` +
       `<div class="pc-scroll">${ccs.map(sec).join('')}</div>` +
@@ -4641,10 +4642,97 @@
       try {
         const reg = await window.statsEnsureMasterMany('port', picks.map(p => p.name));
         const items = [];
-        picks.forEach(p => { const cur = (window.mdGet('port', p.name) || {}).details || {}; if (!cur.country) items.push({ value: p.name, details: Object.assign({}, cur, { country: p.cc }) }); });
+        picks.forEach(p => { const cur = (window.mdGet('port', p.name) || {}).details || {}, d = Object.assign({}, cur); if (!d.country) d.country = p.cc; if (!d.jaName && p.ja) d.jaName = p.ja; if (!d.code && p.code) d.code = p.code; if (!d.kanji && p.kanji) d.kanji = p.kanji; if (JSON.stringify(d) !== JSON.stringify(cur)) items.push({ value: p.name, details: d }); });
         const res = reg.done && items.length ? await window.mdSaveMany('port', items) : { ok: 0, ng: 0 };
         const al = reg.done ? await window.synAddAliasesMany('port', picks.filter(p => p.ja).map(p => ({ canonical: p.name, aliases: [p.ja] }))) : { added: 0, skipped: 0 };
         msg.textContent = '　✅ 登録 ' + reg.done + ' 件' + (reg.requested ? '（承認待ちの申請 ' + reg.requested + ' 件）' : '') + '／国を付けた ' + res.ok + ' 件／日本語の別名 ' + al.added + ' 件' + (al.restricted ? '（承認制のため別名は管理者が追加）' : '') + (reg.failed ? '／失敗 ' + reg.failed + ' 件' : '');
+      } catch (e) {
+        msg.textContent = '　⚠ 実行できませんでした：' + (e && e.message || e);
+      }
+      if (typeof window.statsLoadMasterCache === 'function') await window.statsLoadMasterCache();
+      if (typeof window.arRefreshDatalist === 'function') window.arRefreshDatalist();
+      if (typeof window.statsRerenderActive === 'function') window.statsRerenderActive();
+      btn.disabled = false;
+    });
+  };
+
+  // 登録済みの港に、プリセットの情報（日本語表記・港コード・漢字表記・国・英語名・日本語の別名）を補う。英語名を軸に照合し、空の項目だけ埋める（入っている値は変えない）
+  //   照合：マスター名・別名・詳細の英語名／日本語表記が、プリセットの英語名か日本語名と一致（大文字小文字・空白・全角半角を無視）。国が入っている港は同じ国のプリセットだけ。候補が 2 つ以上なら補わない
+  window.statsPortEnrichPlan = function () {
+    const list = window.PORT_PRESETS || [];
+    const norm = s => String(s || '').normalize('NFKC').toUpperCase().replace(/[\s　.\-・]/g, '');
+    const idx = new Map();
+    list.forEach(p => [p.name, p.ja].forEach(k => { const n = norm(k); if (!n) return; if (!idx.has(n)) idx.set(n, []); if (!idx.get(n).includes(p)) idx.get(n).push(p); }));
+    const groups = typeof window.synGetGroups === 'function' ? window.synGetGroups('port') : [];
+    const taken = new Set(); groups.forEach(g => { taken.add(g.canonical); (g.aliases || []).forEach(a => taken.add(a)); });
+    const masters = [...new Set(window.statsGetMasters().filter(m => m.field === 'port').map(m => m.value))];
+    masters.forEach(v => taken.add(v));
+    const out = [];
+    masters.forEach(v => {
+      const det = ((window.mdGet && window.mdGet('port', v)) || {}).details || {};
+      const g = groups.find(x => x.canonical === v);
+      const keys = [v, det.enName, det.jaName].concat(g ? g.aliases || [] : []);
+      let cand = [];
+      keys.forEach(k => (idx.get(norm(k)) || []).forEach(p => { if (!cand.includes(p)) cand.push(p); }));
+      const cc = String(det.country || '').toUpperCase();
+      if (cc) cand = cand.filter(p => p.cc === cc);
+      if (cand.length !== 1) return;
+      const p = cand[0], fill = {};
+      if (!det.jaName && p.ja) fill.jaName = p.ja;
+      if (!det.code && p.code) fill.code = p.code;
+      if (!det.kanji && p.kanji) fill.kanji = p.kanji;
+      if (!cc) fill.country = p.cc;
+      if (!det.enName && norm(v) !== norm(p.name)) fill.enName = p.name;
+      const mine = new Set([v].concat(g ? g.aliases || [] : []).map(norm));
+      const aliases = [p.ja, p.name].filter(a => a && !mine.has(norm(a)) && !taken.has(a));
+      if (!Object.keys(fill).length && !aliases.length) return;
+      out.push({ value: v, preset: p, fill, aliases, details: det });
+    });
+    return out;
+  };
+  window.statsShowPortEnrich = async function () {
+    const old = document.getElementById('peModal'); if (old) old.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'peModal'; wrap.className = 'md-modal-overlay'; wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true');
+    wrap.innerHTML = '<div class="md-modal"><div class="md-modal-head"><h3>🧩 港の情報を補う</h3><button type="button" class="md-modal-close" title="閉じる" onclick="document.getElementById(\'peModal\').remove()">✕</button></div><div class="md-modal-body"><p>読み込み中…</p></div></div>';
+    document.body.appendChild(wrap);
+    const body = wrap.querySelector('.md-modal-body');
+    if (!(window.PORT_PRESETS || []).length) { body.innerHTML = '<p class="stats-empty">プリセットのデータが読み込まれていません。</p>'; return; }
+    if (typeof window.mdLoadCloud === 'function') await window.mdLoadCloud();
+    const plan = window.statsPortEnrichPlan();
+    const admin = typeof _isAdmin === 'function' ? _isAdmin() : false;
+    const restricted = typeof window.statsAliasNeedsApproval === 'function' && window.statsAliasNeedsApproval();
+    const LBL = { jaName: '日本語表記', code: '港コード', kanji: '漢字表記', country: '国', enName: '英語名' };
+    if (!plan.length) { body.innerHTML = '<p class="stats-empty">✅ 補える情報はありません（登録済みの港は、プリセットの情報がそろっているか、プリセットに無い港です）。</p>'; return; }
+    const row = (x, i) => `<label class="pe-row"><input type="checkbox" class="pe-chk" data-i="${i}" checked> <b>${_esc(x.value)}</b>` +
+      Object.keys(x.fill).map(k => `<span class="pe-add">${LBL[k]}：${_esc(k === 'country' && window.countryJa ? window.countryJa(x.fill[k]) + '（' + x.fill[k] + '）' : x.fill[k])}</span>`).join('') +
+      (x.aliases.length ? `<span class="pe-add pe-al">別名：${x.aliases.map(_esc).join('・')}</span>` : '') + '</label>';
+    body.innerHTML =
+      `<p>登録済みの港 <b>${plan.length}</b> 件に、主要な港のプリセットから情報を補えます。英語名を軸に照合し、<b>空の項目だけ</b>埋めます（入っている値は変えません）。</p>` +
+      '<ul class="cm-facts"><li>港コードは UN/LOCODE（国コード 2 文字＋3 文字。例 東京＝JPTYO）。確かなものだけ用意しているので、空の港もあります。</li><li>漢字表記は中国（簡体字）・台湾・香港・韓国・日本の港。</li><li>国が入っている港は、同じ国のプリセットとだけ照合します。候補が 2 つ以上ある港は補いません。</li>' +
+      (restricted && !admin ? '<li>承認制のため、日本語の別名の追加は管理者だけです（詳細の項目は補えます）。</li>' : '') + '</ul>' +
+      `<div class="pp-quick"><button type="button" class="master-type-preset" data-q="all">すべて選ぶ</button><button type="button" class="master-type-preset" data-q="none">すべて解除</button><span id="peSel" class="pp-cnt"></span></div>` +
+      `<div class="pc-scroll pe-list">${plan.map(row).join('')}</div>` +
+      `<div class="cm-run"><button type="button" class="master-detail-save" id="peApplyBtn">選んだ港に補う</button><span id="peMsg"></span></div>`;
+    const chks = () => [...body.querySelectorAll('.pe-chk')];
+    const upd = () => { const n = chks().filter(c => c.checked).length; body.querySelector('#peSel').textContent = '　選択中 ' + n + ' 件'; const b = body.querySelector('#peApplyBtn'); b.disabled = !n; b.textContent = n ? '選んだ ' + n + ' 件の港に補う' : '選んだ港に補う'; };
+    body.addEventListener('change', upd);
+    body.querySelectorAll('.pp-quick [data-q]').forEach(btn => btn.addEventListener('click', () => { chks().forEach(c => { c.checked = btn.dataset.q === 'all'; }); upd(); }));
+    upd();
+    body.querySelector('#peApplyBtn').addEventListener('click', async () => {
+      const btn = body.querySelector('#peApplyBtn'), msg = body.querySelector('#peMsg');
+      const picks = chks().filter(c => c.checked).map(c => plan[+c.dataset.i]);
+      if (!picks.length) return;
+      btn.disabled = true; msg.textContent = '　保存中…';
+      try {
+        const items = picks.filter(x => Object.keys(x.fill).length).map(x => {
+          const cur = ((window.mdGet && window.mdGet('port', x.value)) || {}).details || {}, d = Object.assign({}, cur);
+          Object.keys(x.fill).forEach(k => { if (!d[k]) d[k] = x.fill[k]; });
+          return { value: x.value, details: d };
+        });
+        const res = items.length ? await window.mdSaveMany('port', items) : { ok: 0, ng: 0 };
+        const al = await window.synAddAliasesMany('port', picks.filter(x => x.aliases.length).map(x => ({ canonical: x.value, aliases: x.aliases })));
+        msg.textContent = '　✅ 情報を補った港 ' + res.ok + ' 件／別名 ' + (al.added || 0) + ' 件' + (al.restricted ? '（承認制のため別名は管理者が追加）' : '') + (res.ng ? '／失敗 ' + res.ng + ' 件' : '');
       } catch (e) {
         msg.textContent = '　⚠ 実行できませんでした：' + (e && e.message || e);
       }

@@ -1817,7 +1817,7 @@
     // 港の「国」（国コードで保存・表示は日本語名。POL/POD の国ごとの情報の土台。data/countries.js の候補から選ぶ）
     // ICD（インランドデポ）：インドの内陸通関拠点など。国で絞って、幹線輸送のPODがその国のときに候補に出す（js/icd.js）
     icd:     [_FURIGANA_FIELD, _EN_FIELD, { key: 'country', label: '国', country: true, placeholder: '例）インド（国名・国コード IN のどちらでも。候補から選べます）' }],
-    port:    [_FURIGANA_FIELD, _EN_FIELD, { key: 'country', label: '国', country: true, placeholder: '例）ベトナム（国名・国コード VN のどちらでも。候補から選べます）' }],
+    port:    [_FURIGANA_FIELD, _EN_FIELD, { key: 'jaName', label: '日本語表記', placeholder: '例）東京' }, { key: 'code', label: '港コード（UN/LOCODE）', placeholder: '例）JPTYO（国コード 2 文字＋3 文字）' }, { key: 'kanji', label: '漢字表記', placeholder: '例）高雄・宁波（中国・台湾・香港・韓国の港の現地の書き方）' }, { key: 'country', label: '国', country: true, placeholder: '例）ベトナム（国名・国コード VN のどちらでも。候補から選べます）' }],
   };
 
   // カタカナ→ひらがな正規化（読み比較用）

@@ -6582,3 +6582,8 @@ html.theme-quiet #sqPanel { --sq-pri: var(--q-accent, #2f5fb3); --sq-pri-50: var
 #mdDetailModal .master-attach-box.is-drag { outline: 2px solid var(--accent, #2f5fb3); outline-offset: 4px; border-radius: 8px; background: #eef3fb; }
 #mdDetailModal .master-attach-box.is-drag .master-attach-drop { border-color: var(--accent, #2f5fb3); color: var(--accent, #2f5fb3); background: #e3ecf9; font-weight: 700; }
 @media (pointer: coarse) { #mdDetailModal .master-attach-drop { display: none; } }
+/* 🧩 港の情報を補う（stats.js statsShowPortEnrich） */
+.pe-list { display: flex; flex-direction: column; gap: 4px; }
+.pe-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: var(--text-sm, 13px); padding: 6px 8px; border: 1px solid #e4e7ec; border-radius: 6px; background: #fff; cursor: pointer; }
+.pe-add { font-size: var(--text-xs, 12px); color: #1e7a4a; background: #f3fbf6; border: 1px solid #a6dcb9; border-radius: 999px; padding: 1px 8px; }
+.pe-add.pe-al { color: #2f5fb3; background: #eef3fb; border-color: #c7d2e3; }

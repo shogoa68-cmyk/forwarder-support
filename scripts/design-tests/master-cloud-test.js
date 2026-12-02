@@ -1752,6 +1752,37 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok(L + '日本語名で入力しても代表名になる', await p.evaluate(() => { nameCacheClear(); return nameCanon('port', '東京') === 'TOKYO'; }));
     await p.evaluate(() => statsShowPortPreset()); await p.waitForTimeout(600);
     ok(L + '登録した港は次回から選べない（登録済み）', await p.evaluate(() => document.querySelector('.pp-chk[data-name="TOKYO"]').disabled));
+    ok(L + 'プリセット登録で港コード・漢字表記・日本語表記も付く（TOKYO＝JPTYO・東京）', await p.evaluate(() => { const d = (window.__db.master_details.find(m => m.field === 'port' && m.value === 'TOKYO') || { details: {} }).details; return d.code === 'JPTYO' && d.kanji === '東京' && d.jaName === '東京'; }));
+    ok(L + 'プリセット：高雄＝TWKHH・寧波の漢字表記は簡体字（宁波）・コードの無い港は空', await p.evaluate(() => { const f = n => PORT_PRESETS.find(x => x.name === n); return f('KAOHSIUNG').code === 'TWKHH' && f('KAOHSIUNG').kanji === '高雄' && f('NINGBO').kanji === '宁波' && f('SENDAI').code === '' && f('HAIPHONG').kanji === ''; }));
+    // 🧩 港の情報を補う：登録済みの港（英語名・日本語名・国の違い・入力済みの値）
+    await p.evaluate(async () => {
+      document.getElementById('ppModal') && document.getElementById('ppModal').remove();
+      ['KAOHSIUNG', '寧波', 'BUSAN', 'COLON'].forEach(v => window.__db.master_votes.push({ field: 'port', value: v, voter_email: 's@example.com' }));
+      window.__db.master_details.push({ field: 'port', value: 'BUSAN', details: { code: 'KRXXX', furigana: 'ぷさん' } });
+      window.__db.master_details.push({ field: 'port', value: 'COLON', details: { country: 'JP' } });
+      await statsLoadMasterCache(); await mdLoadCloud(); await synLoadCloud();
+    });
+    ok(L + '港を見ているとき「港の情報を補う」ボタンが出る', await p.evaluate(() => { statsMasterSetFilter('port'); return [...document.querySelectorAll('.cm-entry-btn')].some(b => b.textContent.includes('港の情報を補う')); }));
+    const plan = await p.evaluate(() => Object.fromEntries(statsPortEnrichPlan().map(x => [x.value, { fill: x.fill, aliases: x.aliases }])));
+    ok(L + '英語名で照合：KAOHSIUNG に 日本語表記・港コード・漢字表記・国・別名「高雄」', plan.KAOHSIUNG && plan.KAOHSIUNG.fill.code === 'TWKHH' && plan.KAOHSIUNG.fill.kanji === '高雄' && plan.KAOHSIUNG.fill.jaName === '高雄' && plan.KAOHSIUNG.fill.country === 'TW' && plan.KAOHSIUNG.aliases.includes('高雄'), plan.KAOHSIUNG);
+    ok(L + '日本語名で登録した港（寧波）にも英語名 NINGBO・CNNGB・宁波', plan['寧波'] && plan['寧波'].fill.enName === 'NINGBO' && plan['寧波'].fill.code === 'CNNGB' && plan['寧波'].fill.kanji === '宁波' && plan['寧波'].fill.jaName === '寧波', plan['寧波']);
+    ok(L + '入っている値（BUSAN の港コード）は変えない', plan.BUSAN && !('code' in plan.BUSAN.fill) && plan.BUSAN.fill.kanji === '釜山', plan.BUSAN);
+    ok(L + '国が違う港（COLON＝JP）は補わない', !plan.COLON, plan.COLON);
+    ok(L + '情報のそろった港（TOKYO）は候補に出ない', !plan.TOKYO, plan.TOKYO);
+    await p.evaluate(() => statsShowPortEnrich()); await p.waitForTimeout(600);
+    ok(L + '確認画面に候補が並ぶ（YOKOHAMA・KAOHSIUNG・寧波・BUSAN）', await p.evaluate(() => { const t = [...document.querySelectorAll('#peModal .pe-row b')].map(b => b.textContent); return ['YOKOHAMA', 'KAOHSIUNG', '寧波', 'BUSAN'].every(n => t.includes(n)) && !t.includes('COLON') && !t.includes('TOKYO'); }));
+    await p.evaluate(() => { const c = [...document.querySelectorAll('#peModal .pe-row')].find(r => r.textContent.includes('BUSAN')); c.querySelector('input').click(); });
+    await p.click('#peApplyBtn'); await p.waitForTimeout(1500);
+    const st2 = await p.evaluate(() => {
+      const d = v => (window.__db.master_details.find(m => m.field === 'port' && m.value === v) || { details: {} }).details;
+      const al = v => (window.__db.synonym_groups.filter(g => g.field === 'port').find(g => g.canonical === v) || { aliases: [] }).aliases;
+      return { k: d('KAOHSIUNG'), n: d('寧波'), b: d('BUSAN'), ka: al('KAOHSIUNG'), na: al('寧波'), msg: document.querySelector('#peMsg').textContent };
+    });
+    ok(L + '補った：KAOHSIUNG に港コード・漢字表記・国', st2.k.code === 'TWKHH' && st2.k.kanji === '高雄' && st2.k.country === 'TW', st2.k);
+    ok(L + '補った：寧波 に英語名と港コード、別名 NINGBO', st2.n.enName === 'NINGBO' && st2.n.code === 'CNNGB' && st2.na.includes('NINGBO'), st2);
+    ok(L + '補った：KAOHSIUNG の別名に 高雄', st2.ka.includes('高雄'), st2.ka);
+    ok(L + 'チェックを外した港（BUSAN）は変えない', st2.b.code === 'KRXXX' && !st2.b.kanji && st2.b.furigana === 'ぷさん', st2.b);
+    ok(L + 'マスターの詳細の欄に 日本語表記・港コード・漢字表記 がある', await p.evaluate(() => ['jaName', 'code', 'kanji'].every(k => (MD_SCHEMA.port || []).some(f => f.key === k))));
     ok(L + 'JS エラーなし', errs.length === 0, errs);
     await ctx.close();
   }
