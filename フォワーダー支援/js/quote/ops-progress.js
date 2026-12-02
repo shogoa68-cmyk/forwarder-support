@@ -1602,6 +1602,15 @@
     return '<li class="opt-undo" role="status"><span>✓ ' + esc(PEND.ref) + '『' + esc(PEND.label) + '』を完了しました' + (PEND.next ? '　<small>次：' + esc(PEND.next) + '</small>' : '') + '</span>' +
       '<button type="button" class="opt-btn opt-undo-b" data-opt="undo">元に戻す（<span id="optUndoN">' + left + '</span>）</button></li>';
   }
+  // お客様名は行の先頭に大きく（いちばん目立たせる）
+  function custHtml(x) {
+    const c = String(x.customer || '').trim();
+    const cu = c ? '<span class="opt-cust" title="お客様：' + esc(c) + '"><span class="opt-cust-ico" aria-hidden="true">🏢</span>' + esc(c) + '</span>'
+      : '<span class="opt-cust is-none">お客様未設定</span>';
+    const ids = idsOf(x);
+    const ref = ids.length ? '<span class="opt-ref" title="基幹REF#（サイバーポートの取引名）">REF# ' + ids.map(esc).join(' / ') + '</span>' : '';
+    return '<span class="opt-custrow">' + cu + ref + '</span>';
+  }
   function rowHtml(x, today) {
     const sm = x.sm, id = esc(encodeURIComponent(x.id));
     const badge = '<span class="opt-kind opt-kind-' + x.src + '">' + KIND_LBL[x.src].replace(/^\S+\s/, '') + '</span>';
@@ -1610,9 +1619,9 @@
     const nextBtn = (act, lock) => !sm.all && sm.next && !lock ? '<button type="button" class="opt-btn opt-btn-ok" data-opt="' + act + '" data-id="' + id + '" title="「' + esc(sm.next.l) + '」を完了にする（5 秒は元に戻せます）"><span class="opt-l-long">✓ 次を完了</span><span class="opt-l-short">✓ 次</span></button>' : '';
     if (x.src === 'quote') {
       const lockedBy = typeof window.cloudIsLockedByOther === 'function' ? window.cloudIsLockedByOther(x.id) : null;
-      const meta = [x.customer, dirLbl(x), x.mode, idsOf(x).length ? '🆔 ' + idsOf(x).join(' / ') : ''].filter(Boolean);
+      const meta = [dirLbl(x), x.mode].filter(Boolean);
       return '<li class="' + cls + '" data-src="quote">' + dueCell(x, today) +
-        '<div class="opt-main"><span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（案件名なし）') + '</b></span><small>' + esc(meta.join(' · ')) + (lockedBy ? ' · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中' : '') + '</small></div>' +
+        '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（案件名なし）') + '</b></span><small>' + esc(meta.join(' · ')) + (lockedBy ? ' · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中' : '') + '</small></div>' +
         progCell(x) + nextCell(x, today) +
         '<div class="opt-acts">' + nextBtn('next', lockedBy) +
           '<button type="button" class="opt-btn" data-opt="list" data-id="' + id + '" title="チェックリストを開く">開く</button>' +
@@ -1621,9 +1630,9 @@
     }
     const j = x.job, tot = totalsText(chargeTotals(j.data.charges));
     const linkQ = j.preset_id ? rowById(j.preset_id) : null;
-    const meta = [x.customer, dirLbl(x), x.mode, j.data.route, tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : '', idsOf(x).length ? '🆔 ' + idsOf(x).join(' / ') : ''].filter(Boolean);
+    const meta = [dirLbl(x), x.mode, j.data.route, tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : ''].filter(Boolean);
     return '<li class="' + cls + '" data-src="' + x.src + '">' + dueCell(x, today) +
-      '<div class="opt-main"><span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + (j.preset_id ? '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' : '') + '</span><small>' + esc(meta.join(' · ')) + '</small></div>' +
+      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + (j.preset_id ? '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' : '') + '</span><small>' + esc(meta.join(' · ')) + '</small></div>' +
       progCell(x) + nextCell(x, today) +
       '<div class="opt-acts">' + nextBtn('jnext', false) +
         '<button type="button" class="opt-btn" data-opt="job" data-id="' + id + '" title="開く">開く</button>' +
