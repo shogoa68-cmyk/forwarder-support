@@ -17,7 +17,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const T = n => Array.from({ length: n }, (_, i) => 'タグ' + String.fromCharCode(65 + i));
     const rows = [
       mk('1', '下書き中', ['インド', '緊急']), mk('2', '改定中', ['インド']), mk('3', '情報待ち', ['緊急']), mk('4', '提出済み', ['インド', '緊急', '大口']),
-      mk('5', '受注', ['インド']), mk('6', '受注', [], { data: { rows: [], fields: { 'qf-status': '受注', 'qf-customer': 'X社', 'qf-person': '山田', 'qf-ops': JSON.stringify({ v: 1, tpl: 'x', s: [{ id: 'a', l: '手配', d: true }, { id: 'b', l: '請求書', d: true }] }) } } }), mk('7', '失注', ['緊急']), mk('8', '保留', []), mk('9', 'ヨコヨコ提示', ['大口']),
+      mk('5', '受注', ['インド']), mk('6', '受注', [], { data: { rows: [], fields: { 'qf-status': '受注', 'qf-customer': 'X社', 'qf-person': '山田', 'qf-ops': JSON.stringify({ v: 1, tpl: 'x', s: [{ id: 'a', l: '手配', d: true }, { id: 'b', l: '請求書', d: true }] }) } } }), mk('7', '失注', ['緊急']), mk('8', '保留', [], { updated_at: new Date().toISOString() }), mk('9', 'ヨコヨコ提示', ['大口']),
       mk('10', '下書き中', T(12)), mk('11', '辞退', [], { pol: 'TOKYO' }),
       mk('12', '下書き中', [], { data: { rows: [], fields: { 'qf-status': '下書き中', 'qf-free-entries': JSON.stringify([{ id: 'e1', text: 'メモ', status: 'pending', at: '2026-11-01', by: 'me@x.com' }]) } } }),
     ];
@@ -44,7 +44,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('組み替えが効いている', await p.evaluate(() => document.getElementById('qpDashboard').classList.contains('dt-on')));
   ok('統計タイル（元）は隠れ、チップが出る', !(await vis('#qpdStats')) && await vis('#dtChips'));
   const chips = await chipTxt();
-  ok('チップ：全体12・作業中5・提示済み1・受注2・その他', chips[0] === '全体12' && chips[1] === '作業中5' && chips[2] === '提示済み1' && chips[3] === '受注2' && /^その他/.test(chips[4]), chips);
+  ok('チップ：全体12・作業中5・提示済み1・受注2・完了1・その他', chips[0] === '全体12' && chips[1] === '作業中5' && chips[2] === '提示済み1' && chips[3] === '受注2' && chips[4] === '完了1' && /^その他/.test(chips[5]), chips);
   ok('新規は一覧先頭の点線カードだけ（右上の主ボタンは廃止）', await vis('.qpd-newcard') && !(await vis('.qpd-new')));
   ok('作業中の見積が無いので「戻る」は出ない', !(await vis('.qpd-resume')));
   ok('札：未取込 1 が出て、要フォロー（0件）は出ない', await p.evaluate(() => { const t = document.getElementById('dtBadges').textContent; return /未取込 1/.test(t) && !/要フォロー/.test(t); }));
@@ -59,13 +59,15 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('最初は 12 件', (await cardsN()) === 12, await cardsN());
   await p.click('#dtChips [data-dt-st="受注"]'); await p.waitForTimeout(400);
   ok('「受注」を押すと 2 件・押した色', (await cardsN()) === 2 && await p.evaluate(() => document.querySelector('#dtChips [data-dt-st="受注"]').classList.contains('is-on')), await cardsN());
+  await p.click('#dtChips [data-dt-st="__done__"]'); await p.waitForTimeout(400);
+  ok('「完了」を押すと、進行まで済んだ受注の 1 件だけ・押した色', (await cardsN()) === 1 && await p.evaluate(() => document.querySelector('#dtChips [data-dt-st="__done__"]').classList.contains('is-on') && !!document.querySelector('#qpdListWrap .cloud-card .cc-stamp')), await cardsN());
   await p.click('#dtChips [data-dt-st="__draft_revising__"]'); await p.waitForTimeout(400);
   ok('「作業中」＝下書き中・改定中・情報待ちの合算（5 件）', (await cardsN()) === 5, await cardsN());
   await p.click('#dtChipMoreBtn'); await p.waitForTimeout(150);
   ok('「その他 ▾」を開くと 4 つ（ヨコヨコ提示・失注・辞退・保留）', await p.$$eval('#dtChipMorePop button[data-dt-st]', e => e.map(x => x.dataset.dtSt).join(',') === 'ヨコヨコ提示,失注,辞退,保留'));
   await shot('other');
   await p.click('#dtChipMorePop [data-dt-st="失注"]'); await p.waitForTimeout(400);
-  ok('「失注」を選ぶと「その他」が「失注」に変わり 1 件', (await cardsN()) === 1 && /^失注/.test((await chipTxt())[4]), await chipTxt());
+  ok('「失注」を選ぶと「その他」が「失注」に変わり 1 件', (await cardsN()) === 1 && /^失注/.test((await chipTxt())[5]), await chipTxt());
   await p.click('#dtChips [data-dt-st=""]'); await p.waitForTimeout(300);
   ok('「全体」で戻る', (await cardsN()) === 12);
   await p.click('#dtBadges [data-dt-tile="pend"]'); await p.waitForTimeout(300);

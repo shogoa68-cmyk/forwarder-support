@@ -25,6 +25,8 @@
   // ステータス選択肢（STATUS_CHOICES）や詳細検索チップ（_renderStatusChips）は従来通り区別する。
   const DRAFT_GROUP_STATUSES = ['下書き中', '改定中', '情報待ち'];
   const DRAFT_GROUP_FILTER = '__draft_revising__';
+  // 「完了」＝受注のうち進行（業務）が最後まで済んだ案件（保存上は受注のまま・判定は ops-progress.js の opsCaseComplete）
+  const DONE_FILTER = '__done__';
 
   // 「保留」のまま何日更新されなかったら下書きに自動的に戻すか（放置防止のリマインド）
   const HOLD_STALE_DAYS = 14;
@@ -534,6 +536,7 @@
       const st = _normalizeStatus(r.status) || CLOUD_STATUS_DEFAULT;
       const matchesStatus = (_cloudStatusFilter === DRAFT_GROUP_FILTER)
         ? DRAFT_GROUP_STATUSES.includes(st)
+        : (_cloudStatusFilter === DONE_FILTER) ? (st === '受注' && _caseDone(r))
         : st === _normalizeStatus(_cloudStatusFilter);
       if (!matchesStatus) return false;
     }
@@ -1595,6 +1598,8 @@
     html += card(DRAFT_GROUP_FILTER, '下書き中・改定中・情報待ち', draftGroupN, 'draft');
     html += CLOUD_STATUSES.filter(st => !DRAFT_GROUP_STATUSES.includes(st))
       .map(st => card(st, _statusLabel(st), count(st), _statusClass(st))).join('');
+    // ✅ 完了（受注のうち進行まで済んだ案件・受注の件数にも含まれる）
+    html += card(DONE_FILTER, '完了', _cloudRows.filter(r => _normalizeStatus(r.status) === '受注' && _caseDone(r)).length, 'done');
     // 🔔 料金更新フォロー（要フォロー）タイル。期限超過があれば件数を強調
     const follows = _cloudRows.filter(_priceFollow);
     if (follows.length) {
@@ -5595,7 +5600,7 @@
   window.qpDockAction      = qpDockAction;
   // ダッシュボード：詳細検索・並び替え・表示切替
   window.qpdToggleAdv   = qpdToggleAdv;
-  window.cloudRerenderDash = function () { try { _applyCloudFilter(); } catch (e) {} };   // 表示モード切替時に一覧を描き直す（js/ui-mode.js）
+  window.cloudRerenderDash = function () { try { _renderQpdStats(); _applyCloudFilter(); } catch (e) {} };   // 表示モード切替時に一覧を描き直す（js/ui-mode.js）
   window.qpdApplyAdv    = qpdApplyAdv;
   window.qpdClearAdv    = qpdClearAdv;
   window.qpdClearSearch = qpdClearSearch;
