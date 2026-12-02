@@ -78,3 +78,34 @@ button.gl-term:focus-visible { outline: 2px solid var(--gl-pri); outline-offset:
   .gl-q { height: 44px; }
 }
 @media print { .gl-pop { display: none; } }
+
+/* 見つけた言葉を用語集へ：文字を選ぶと出るボタン（#glPick）と、その場で登録する窓（#glAdd） */
+.gl-pick { position: fixed; z-index: 2650; display: flex; background: var(--gl-ink); border-radius: 8px; box-shadow: 0 6px 18px rgba(16,24,40,.25); }
+.gl-pick button { border: 0; background: none; color: #fff; font: inherit; font-size: var(--text-sm, 13px); font-weight: 700; padding: 0 12px; min-height: 36px; cursor: pointer; white-space: nowrap; border-radius: 8px; }
+.gl-pick button:hover, .gl-pick button:focus-visible { background: rgba(255,255,255,.14); outline: none; }
+:root[data-theme="dark"] .gl-pick button { color: #161b24; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .gl-pick button { color: #161b24; } }
+.gl-add-bg { position: fixed; inset: 0; z-index: 2700; background: rgba(16,24,40,.32); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.gl-add { width: min(440px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--gl-bg); color: var(--gl-ink); border-radius: 12px; box-shadow: 0 12px 32px rgba(16,24,40,.25); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; font-size: var(--text-base, 14px); }
+.gl-add-h { display: flex; align-items: center; gap: 8px; }
+.gl-add-h b { font-size: var(--text-lg, 16px); }
+.gl-add-d { margin: 0; color: var(--gl-sub); font-size: var(--text-sm, 13px); line-height: var(--lh-body, 1.7); }
+.gl-add label { display: flex; flex-direction: column; gap: 4px; }
+.gl-add label > span { font-size: var(--text-xs, 12px); color: var(--gl-sub); }
+.gl-add label i { font-style: normal; color: var(--gl-danger); margin-left: 4px; }
+.gl-add input, .gl-add textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--gl-line); border-radius: 6px; background: var(--gl-bg); color: var(--gl-ink); min-height: 36px; box-sizing: border-box; }
+.gl-add input:focus, .gl-add textarea:focus { outline: none; border-color: var(--gl-pri); box-shadow: 0 0 0 3px var(--gl-pri-50); }
+.gl-add-msg { margin: 0; color: var(--gl-danger); font-size: var(--text-sm, 13px); }
+.gl-add-f { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gl-add-f > span { flex: 1 1 auto; }
+.gl-add .gl-link { border: 0; background: none; color: var(--gl-pri); font: inherit; font-size: var(--text-sm, 13px); cursor: pointer; padding: 0; min-height: 32px; }
+.in-gl-hint { margin: 12px 0 0; font-size: var(--text-sm, 13px); color: var(--gl-sub); }
+.in-gl-hint .in-link { color: var(--gl-pri); font-weight: 700; min-height: 32px; margin-left: 6px; }
+@media (max-width: 600px) {
+  .gl-add-bg { align-items: flex-end; padding: 0; }
+  .gl-add { width: 100%; border-radius: 14px 14px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .gl-add input, .gl-add textarea { min-height: 44px; font-size: 16px; }
+  .gl-add-f .gl-btn { min-height: 44px; }
+  .gl-pick button { min-height: 44px; }
+}
+@media print { .gl-pick, .gl-add-bg, .in-gl-hint { display: none !important; } }

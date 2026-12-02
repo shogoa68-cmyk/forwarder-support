@@ -161,8 +161,8 @@
   // ---------- 吹き出し ----------
   function closePop() { const p = $('glPop'); if (p) p.remove(); window.removeEventListener('keydown', popKey, true); }
   function popKey(e) { if (e.key === 'Escape' && $('glPop')) { e.stopPropagation(); e.preventDefault(); const k = $('glPop').dataset.from; closePop(); const b = k && document.querySelector('.gl-term[data-gl="' + CSS.escape(k) + '"]'); if (b) b.focus(); } }
-  function showPop(btn) {
-    const t = BYKEY.get(btn.dataset.gl); if (!t) return;
+  function showPop(btn, keyArg, rectArg) {
+    const t = BYKEY.get(keyArg || btn.dataset.gl); if (!t) return;
     closePop();
     const p = document.createElement('div');
     p.id = 'glPop'; p.className = 'gl-pop'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', '用語の説明：' + t.term); p.dataset.from = t.key;
@@ -174,7 +174,7 @@
     const phone = window.matchMedia && window.matchMedia('(max-width: 600px)').matches;
     if (phone) p.classList.add('is-sheet');
     else {
-      const r = btn.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
+      const r = rectArg || btn.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
       let x = Math.min(Math.max(8, r.left), window.innerWidth - w - 8), y = r.bottom + 6;
       if (y + h > window.innerHeight - 8) y = Math.max(8, r.top - h - 6);
       p.style.left = x + 'px'; p.style.top = y + 'px';
@@ -269,19 +269,28 @@
     if (keepQ != null) { const q = root.querySelector('[data-gl-q]'); if (q) { q.focus(); try { q.setSelectionRange(keepQ, keepQ); } catch (e) { } } }
   }
 
+  // 1 件を表へ書く（用語集の画面の入力欄・記事の中から登録する小さな窓の両方で使う）。成功で true
+  async function saveRow(row, opts) {
+    opts = opts || {};
+    const k = keyOf(row.term), cur = BYKEY.get(k);
+    if (opts.isNew && cur) throw new Error('「' + cur.term + '」はもう用語集にあります');
+    const c = client(); if (!c) throw new Error('ログインしてください');
+    const r = cur && cur.src === 'team' && cur.id ? await c.from('glossary_terms').update(row).eq('id', cur.id).select('id') : await c.from('glossary_terms').insert(row).select('id');
+    if (r.error || !(r.data || []).length) throw r.error || new Error('保存できませんでした');
+    await load(true);
+    return k;
+  }
+  const errText = e => /duplicate/i.test(String(e && e.message)) ? '同じ名前の用語がもうあります' : String((e && e.message) || e).slice(0, 100);
   async function save(form) {
     const f = new FormData(form), term = String(f.get('term') || '').trim(), short = String(f.get('short') || '').trim();
     if (!term || !short) { ST.msg = '用語とひと言の説明を入れてください'; render(); return; }
     const row = { term, reading: String(f.get('reading') || '').trim(), aliases: String(f.get('aliases') || '').split(/[、,，\n]/).map(s => s.trim()).filter(Boolean).slice(0, 20), category: String(f.get('category') || '').trim(), short, body: String(f.get('body') || '').trim(), no_link: !!f.get('no_link') };
-    const k = keyOf(term), cur = BYKEY.get(k);
+    const cur = BYKEY.get(keyOf(term));
     if (ST.edit && ST.edit.key === '' && cur) { ST.msg = '「' + cur.term + '」はもう用語集にあります（直すときはその用語の［✎ 直す］から）'; render(); return; }
-    const c = client(); if (!c) return;
     ST.saving = true; ST.msg = ''; render();
     try {
-      const r = cur && cur.src === 'team' && cur.id ? await c.from('glossary_terms').update(row).eq('id', cur.id).select('id') : await c.from('glossary_terms').insert(row).select('id');
-      if (r.error || !(r.data || []).length) throw r.error || new Error('保存できませんでした');
+      const k = await saveRow(row);
       ST.edit = null; ST.open = k; ST.q = ''; ST.cat = '';
-      await load(true);
       if (typeof window.quoteShowToast === 'function') window.quoteShowToast('用語集に保存しました', 'success');
     } catch (e) {
       ST.msg = /duplicate/i.test(String(e && e.message)) ? '同じ名前の用語がもうあります' : '保存できませんでした（' + String((e && e.message) || e).slice(0, 80) + '）';
@@ -320,6 +329,135 @@
   }
   window.initGlossaryTab = function () { wire(); render(); load(false).then(render); };
 
+
+  // ---------- 見つけた言葉を用語集へ（記事・チームの質問の文字を選ぶと出るボタン） ----------
+  //   選んだ文字（2〜40 字・1 行）が用語集にある → 「説明を見る」／ない → 書ける人は「用語集に登録」、
+  //   書けない人（未ログイン・閲覧のみ・準備がまだ）は「追加をお願いする」（💡 アイデアの下書き）。
+  const PICK_AREAS = '#inModal .in-drawer-body, #inRoot .in-msg, #inRoot .in-tqopen, #glRoot .gl-body, #glRoot .gl-short-full';
+  const trimPick = s => String(s || '').replace(/\s+/g, ' ').trim().replace(/^[「『（(【\[〈《"'“‘・\s]+|[」』）)】\]〉》"'”’、。，．,.:：；;!?！？\s]+$/g, '');
+  function findKey(txt) {
+    const k = keyOf(txt); if (BYKEY.has(k)) return k;
+    const M = matcher(); return M.words.get(String(txt).toLowerCase()) || '';
+  }
+  function hidePick() { const p = $('glPick'); if (p) p.remove(); }
+  function pickTarget() {
+    const s = window.getSelection && window.getSelection();
+    if (!s || s.isCollapsed || !s.rangeCount) return null;
+    const raw = String(s.toString());
+    if (/[\r\n]/.test(raw.trim())) return null;
+    const txt = trimPick(raw), n = [...txt].length;
+    if (n < 2 || n > 40) return null;
+    const rg = s.getRangeAt(0), node = rg.commonAncestorContainer, el = node && (node.nodeType === 1 ? node : node.parentElement);
+    if (!el || !el.closest(PICK_AREAS) || el.closest('input, textarea, select, [contenteditable="true"], button')) return null;
+    const rect = rg.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height)) return null;
+    return { txt, rect };
+  }
+  function showPick(t) {
+    hidePick();
+    const key = findKey(t.txt), p = document.createElement('div');
+    p.id = 'glPick'; p.className = 'gl-pick'; p.setAttribute('role', 'toolbar'); p.setAttribute('aria-label', '選んだ言葉');
+    p.dataset.txt = t.txt; p.dataset.key = key;
+    const lbl = '「' + ([...t.txt].length > 14 ? [...t.txt].slice(0, 14).join('') + '…' : t.txt) + '」';
+    p.innerHTML = key ? '<button type="button" data-gl-pick="see">📖 ' + esc(lbl) + 'の説明を見る</button>'
+      : canWrite() ? '<button type="button" data-gl-pick="add">📖 ' + esc(lbl) + 'を用語集に登録</button>'
+      : '<button type="button" data-gl-pick="ask">💡 ' + esc(lbl) + 'の追加をお願いする</button>';
+    document.body.appendChild(p);
+    const w = p.offsetWidth, h = p.offsetHeight, r = t.rect;
+    let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8), y = r.top - h - 8;
+    if (y < 8) y = Math.min(window.innerHeight - h - 8, r.bottom + 8);
+    p.style.left = x + 'px'; p.style.top = y + 'px';
+    p.__rect = r;
+  }
+  let pickTm = 0;
+  function pickCheck() { const t = pickTarget(); if (t) showPick(t); else if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest('#glPick')) hidePick(); }
+  document.addEventListener('selectionchange', () => { clearTimeout(pickTm); pickTm = setTimeout(pickCheck, 250); });
+  document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('#glPick')) e.preventDefault(); }, true);   // 押しても選択を外さない
+  window.addEventListener('scroll', e => { if ($('glPick') && !(e.target && e.target.closest && e.target.closest('#glPick'))) hidePick(); }, true);
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && $('glPick') && !$('glAdd')) { hidePick(); } }, true);
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-gl-pick]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const p = $('glPick'), txt = p ? p.dataset.txt : '', key = p ? p.dataset.key : '', rect = p && p.__rect;
+    hidePick();
+    try { window.getSelection().removeAllRanges(); } catch (x) { }
+    if (b.dataset.glPick === 'see' && key) showPop(null, key, rect);
+    else if (b.dataset.glPick === 'add') openAdd(txt);
+    else askAdd(txt);
+  }, true);
+
+  // 書けない人：💡 アイデアとして「用語の追加：○○」を下書き（送るのは本人）
+  function askAdd(word) {
+    if (typeof window.fbOpenIdea !== 'function') { if (typeof window.quoteShowToast === 'function') window.quoteShowToast('用語の追加は、管理者に伝えてください', 'info'); return; }
+    window.fbOpenIdea();
+    setTimeout(() => {
+      const t = document.getElementById('fbTitle'); if (t && !t.value) { t.value = '用語の追加：' + word; t.dispatchEvent(new Event('input', { bubbles: true })); }
+      const w = document.getElementById('fbIdeaWhy'); if (w && !w.value) { w.value = '記事を読んでいて「' + word + '」の意味が分からなかった'; w.dispatchEvent(new Event('input', { bubbles: true })); }
+    }, 90);
+  }
+
+  // 書ける人：その場で登録する小さな窓（用語・読み・ひと言・分類だけ。くわしくは用語集で）
+  function closeAdd(back) { const m = $('glAdd'); if (!m) return; m.remove(); window.removeEventListener('keydown', addKey, true); if (back && back.focus) try { back.focus({ preventScroll: true }); } catch (e) { } }
+  function addKey(e) { if (e.key === 'Escape' && $('glAdd')) { e.stopPropagation(); e.preventDefault(); closeAdd(); } }
+  function openAdd(word) {
+    word = trimPick(word || '');
+    if (!canWrite()) { askAdd(word); return; }
+    closeAdd(); closePop();
+    const back = document.activeElement;
+    const m = document.createElement('div');
+    m.id = 'glAdd'; m.className = 'gl-add-bg';
+    m.innerHTML = '<form class="gl-add" role="dialog" aria-modal="true" aria-labelledby="glAddTtl" data-gl-addform="1" novalidate>' +
+      '<div class="gl-add-h"><b id="glAddTtl">📖 用語集に登録</b><button type="button" class="gl-pop-x" data-gl-add="close" aria-label="閉じる">✕</button></div>' +
+      '<p class="gl-add-d">チームの用語集に入ります。保存すると、記事の中のこの言葉が押せるようになります。</p>' +
+      '<label><span>用語 <i>必須</i></span><input name="term" maxlength="60" required value="' + esc(word) + '"></label>' +
+      '<label><span>読み・正式名</span><input name="reading" maxlength="80" placeholder="例）Twenty-foot Equivalent Unit"></label>' +
+      '<label><span>ひと言の説明 <i>必須</i>（200 字まで）</span><textarea name="short" maxlength="200" rows="3" required placeholder="例）20 フィートのコンテナ 1 本を 1 とした数え方。"></textarea></label>' +
+      '<label><span>分類</span><input name="category" maxlength="30" list="glAddCats"><datalist id="glAddCats">' + CATS.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist></label>' +
+      '<p class="gl-add-msg" role="alert" hidden></p>' +
+      '<div class="gl-add-f"><button type="button" class="gl-link" data-gl-add="more">くわしく書く（用語集で開く）›</button><span></span>' +
+      '<button type="button" class="gl-btn" data-gl-add="close">やめる</button><button type="submit" class="gl-btn is-pri">登録する</button></div></form>';
+    document.body.appendChild(m);
+    m.__back = back;
+    window.addEventListener('keydown', addKey, true);
+    const f = m.querySelector(word ? '[name="short"]' : '[name="term"]'); if (f) f.focus();
+  }
+  function addMsg(t) { const el = document.querySelector('#glAdd .gl-add-msg'); if (el) { el.textContent = t; el.hidden = !t; } }
+  document.addEventListener('click', e => {
+    const m = $('glAdd'); if (!m) return;
+    if (e.target === m) { closeAdd(m.__back); return; }
+    const a = e.target.closest('[data-gl-add]'); if (!a || !m.contains(a)) return;
+    e.preventDefault();
+    if (a.dataset.glAdd === 'close') closeAdd(m.__back);
+    else if (a.dataset.glAdd === 'more') {
+      const fd = new FormData(m.querySelector('form')), term = String(fd.get('term') || '').trim();
+      closeAdd();
+      const btn = document.querySelector('.cat-btn[aria-controls="tab-glossary"]');
+      ST.q = ''; ST.cat = ''; ST.open = ''; ST.msg = ''; ST.edit = { key: '' };
+      if (typeof window.switchCategory === 'function') window.switchCategory('glossary', btn); else render();
+      setTimeout(() => {
+        const r = $('glRoot'); if (!r) return; render();
+        ['term', 'reading', 'short', 'category'].forEach(n => { const el = r.querySelector('.gl-form [name="' + n + '"]'); if (el) el.value = String(fd.get(n) || ''); });
+        const s = r.querySelector('.gl-form [name="body"]'); if (s) s.focus();
+      }, 40);
+    }
+  });
+  document.addEventListener('submit', async e => {
+    const form = e.target; if (!form.matches || !form.matches('[data-gl-addform]')) return;
+    e.preventDefault();
+    const fd = new FormData(form), term = String(fd.get('term') || '').trim(), short = String(fd.get('short') || '').trim();
+    if (!term || !short) { addMsg('用語とひと言の説明を入れてください'); return; }
+    const sub = form.querySelector('[type="submit"]'); sub.disabled = true; sub.textContent = '登録しています…'; addMsg('');
+    try {
+      await saveRow({ term, reading: String(fd.get('reading') || '').trim(), aliases: [], category: String(fd.get('category') || '').trim(), short, body: '', no_link: false }, { isNew: true });
+      const m = $('glAdd'); closeAdd(m && m.__back);
+      if (typeof window.quoteShowToast === 'function') window.quoteShowToast('「' + term + '」を用語集に登録しました', 'success');
+      if ($('glRoot') && document.querySelector('#tab-glossary.active')) render();
+    } catch (x) {
+      addMsg('登録できませんでした（' + errText(x) + '）');
+      sub.disabled = false; sub.textContent = '登録する';
+    }
+  });
+
   window.Glossary = {
     load, linkify, openTerm,
     terms: () => ALL.slice(),
@@ -327,5 +465,6 @@
     onChange: fn => { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => ST.state,
     closePop,
+    openAdd, askAdd, canWrite,
   };
 })();

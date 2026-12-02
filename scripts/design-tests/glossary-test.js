@@ -112,6 +112,51 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>document.querySelector('#glRoot .gl-card.is-open [data-gl-act2="del"]').click());await p.waitForTimeout(400);
  ok('［標準の説明に戻す］で、チームの説明を消して標準に戻る',await p.evaluate(()=>window.__writes.slice(-1)[0][0]==='delete'&&window.Glossary.get('TEU').src==='builtin'),null);
 
+
+ // 見つけた言葉を用語集へ（文字を選ぶ → ボタン → その場で登録）
+ const sel=(t)=>p.evaluate(t=>{const root=document.querySelector('#inModal .in-drawer-body');const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){const i=n.data.indexOf(t);if(i>=0&&!n.parentElement.closest('button')){const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+t.length);const s=getSelection();s.removeAllRanges();s.addRange(r);return true;}}return false;},t);
+ await openInd();await openA('架空の航路');await p.waitForTimeout(300);
+ ok('記事に「文字を選ぶと登録できる」の案内',await p.evaluate(()=>!!document.querySelector('#inModal [data-in="gladd"]')),null);
+ ok('記事の中の言葉を選べる（試験の準備）',await sel('取扱量'),null);await p.waitForTimeout(400);
+ const pk=await p.evaluate(()=>{const e=document.getElementById('glPick');return e?e.textContent:null;});
+ ok('用語集に無い言葉を選ぶと［用語集に登録］のボタン',pk&&/「取扱量」を用語集に登録/.test(pk),pk);
+ if(OUT) await p.screenshot({path:OUT+'/glossary-pick'+(W<600?'-phone':'')+'.png'});
+ await p.evaluate(()=>document.querySelector('#glPick [data-gl-pick="add"]').click());await p.waitForTimeout(150);
+ ok('押すと登録の窓・用語が入りひと言に焦点・記事は開いたまま',await p.evaluate(()=>{const f=document.querySelector('#glAdd form');return !!f&&f.querySelector('[name="term"]').value==='取扱量'&&document.activeElement===f.querySelector('[name="short"]')&&!!document.getElementById('inModal')&&!document.getElementById('glPick');}),null);
+ if(OUT) await p.screenshot({path:OUT+'/glossary-add'+(W<600?'-phone':'')+'.png'});
+ await p.evaluate(()=>document.querySelector('#glAdd [type="submit"]').click());await p.waitForTimeout(150);
+ ok('ひと言が空なら登録しない（案内が出る）',await p.evaluate(()=>!!document.getElementById('glAdd')&&!document.querySelector('#glAdd .gl-add-msg').hidden),null);
+ await p.keyboard.press('Escape');await p.waitForTimeout(100);
+ ok('Esc で窓だけ閉じる（記事は開いたまま）',await p.evaluate(()=>!document.getElementById('glAdd')&&!!document.getElementById('inModal')),null);
+ await sel('取扱量');await p.waitForTimeout(400);
+ await p.evaluate(()=>document.querySelector('#glPick [data-gl-pick="add"]').click());await p.waitForTimeout(150);
+ await p.fill('#glAdd [name="short"]','運んだ荷物の量（試験の説明）');
+ await p.evaluate(()=>document.querySelector('#glAdd [type="submit"]').click());await p.waitForTimeout(500);
+ const w2=await p.evaluate(()=>window.__writes.slice(-1)[0]);
+ ok('登録すると表に入る',w2&&w2[0]==='insert'&&w2[2].term==='取扱量'&&w2[2].short==='運んだ荷物の量（試験の説明）',w2);
+ ok('登録した言葉が、開いている記事ですぐ押せる',await p.evaluate(()=>!document.getElementById('glAdd')&&!!document.querySelector('#inModal .gl-term[data-gl="取扱量"]')),null);
+ await sel('通航');await p.waitForTimeout(400);
+ ok('用語集にある言葉を選ぶと［説明を見る］',await sel('TEU').then(()=>p.waitForTimeout(400)).then(()=>p.evaluate(()=>/説明を見る/.test((document.getElementById('glPick')||{}).textContent||''))),null);
+ await p.evaluate(()=>document.querySelector('#glPick [data-gl-pick="see"]').click());await p.waitForTimeout(150);
+ ok('押すとその場で説明の吹き出し',await p.evaluate(()=>/20 フィート/.test((document.getElementById('glPop')||{}).textContent||'')),null);
+ await p.keyboard.press('Escape');await p.waitForTimeout(100);
+ await p.evaluate(()=>window.Glossary.openAdd('取扱量'));await p.waitForTimeout(100);
+ await p.fill('#glAdd [name="short"]','もう一度');
+ await p.evaluate(()=>document.querySelector('#glAdd [type="submit"]').click());await p.waitForTimeout(300);
+ ok('同じ名前はもう一度登録しない（案内）',await p.evaluate(()=>/もう用語集にあります/.test(document.querySelector('#glAdd .gl-add-msg').textContent)),null);
+ await p.evaluate(()=>{document.querySelector('#glAdd [name="term"]').value='新しい語';document.querySelector('#glAdd [name="short"]').value='途中まで';document.querySelector('#glAdd [data-gl-add="more"]').click();});await p.waitForTimeout(400);
+ ok('［くわしく書く］で用語集のタブの追加の欄へ（入れた内容のまま）',await p.evaluate(()=>{const f=document.querySelector('#glRoot .gl-form');return document.getElementById('tab-glossary').classList.contains('active')&&!!f&&f.querySelector('[name="term"]').value==='新しい語'&&f.querySelector('[name="short"]').value==='途中まで';}),null);
+ await p.evaluate(()=>document.querySelector('#glRoot [data-gl-act2="cancel"]').click());
+ // 書けない人は「追加をお願いする」（💡 アイデアの下書き）
+ await p.evaluate(()=>{window._myRole='viewer';window.__idea=0;window.fbOpenIdea=()=>{window.__idea++;};});
+ await openInd();await openA('架空の航路');await p.waitForTimeout(300);
+ await sel('通航');await p.waitForTimeout(400);
+ ok('閲覧のみの人は［追加をお願いする］',await p.evaluate(()=>/「通航」の追加をお願いする/.test((document.getElementById('glPick')||{}).textContent||'')),null);
+ await p.evaluate(()=>document.querySelector('#glPick [data-gl-pick="ask"]').click());await p.waitForTimeout(200);
+ ok('押すと 💡 アイデアの入力を開く（登録の窓は出ない）',await p.evaluate(()=>window.__idea===1&&!document.getElementById('glAdd')),null);
+ await p.evaluate(()=>{window._myRole='member';});
+ await p.keyboard.press('Escape');await p.waitForTimeout(200);
+
  // 閲覧のみ
  await p.evaluate(()=>{window._myRole='viewer';window.initGlossaryTab();});await p.waitForTimeout(150);
  ok('閲覧のみの人には追加・直すが出ない',await p.evaluate(()=>!document.querySelector('#glRoot [data-gl-act2="new"]')&&/閲覧のみ/.test(document.getElementById('glRoot').textContent)),null);
