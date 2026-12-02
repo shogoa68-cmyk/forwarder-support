@@ -25,20 +25,27 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
    news_questions:[{id:'q1',question:'架空の航路の見通しは？',asked_by:'b@x.jp',created_at:new Date().toISOString(),sources:[id(1)]},{id:'q2',question:'ほかの記事の質問',asked_by:'b@x.jp',created_at:new Date().toISOString(),sources:['00000000-0000-4000-8000-000000000099']}],
    glossary_terms:[{id:'g1',term:'スエズ運河',reading:'すえずうんが',aliases:[],category:'船・航路',short:'地中海と紅海を結ぶ運河（チームの説明）',body:'くわしい説明 https://example.com/a',no_link:false,created_by:'me@x.jp',updated_by:'b@x.jp',updated_at:new Date().toISOString()},
                    {id:'g2',term:'BAF',reading:'',aliases:[],category:'運賃・料金',short:'チームで直した BAF の説明',body:'',no_link:false,created_by:'b@x.jp',updated_by:'b@x.jp',updated_at:new Date().toISOString()}]};
+  T.glossary_checks=[];
   if(opt.noGloss) delete T.glossary_terms;
+  if(opt.noChecks) delete T.glossary_checks;
   window.__T=T;window.__writes=[];
-  const q=tb=>{let op='select',payload=null,filt=null;const api={select(){return api},gte(){return api},order(){return api},limit(){return api},in(){return api},
+  const q=tb=>{let op='select',payload=null,filt=null,cols='';const api={select(c){cols=String(c||'');return api},gte(){return api},order(){return api},limit(){return api},in(){return api},
    eq(k,v){filt=[k,v];return api},maybeSingle(){return api},
    insert(r){op='insert';payload=r;return api},update(r){op='update';payload=r;return api},delete(){op='delete';return api},
    then(res){const t=T[tb];if(!t){res({data:null,error:{message:'relation "'+tb+'" does not exist'}});return;}
-    if(op==='insert'){const row=Object.assign({id:'n'+(t.length+1),created_by:'me@x.jp',updated_by:'me@x.jp'},payload);t.push(row);window.__writes.push(['insert',tb,payload]);res({data:[{id:row.id}],error:null});return;}
-    if(op==='update'){const row=t.find(x=>x[filt[0]]===filt[1]);if(row)Object.assign(row,payload,{updated_by:'me@x.jp'});window.__writes.push(['update',tb,payload]);res({data:row?[{id:row.id}]:[],error:null});return;}
+    if(opt.noAiCol&&op==='select'&&/ai_draft/.test(cols)){res({data:null,error:{message:'column glossary_terms.ai_draft does not exist'}});return;}
+    if(opt.noAiCol&&op==='insert'&&payload&&'ai_draft' in payload){res({data:null,error:{message:'column ai_draft does not exist'}});return;}
+    if(op==='insert'){const row=Object.assign({id:'n'+(t.length+1),created_by:'me@x.jp',updated_by:'me@x.jp',user_email:'me@x.jp',updated_at:new Date().toISOString()},payload);t.push(row);window.__writes.push(['insert',tb,payload]);res({data:[{id:row.id}],error:null});return;}
+    if(op==='update'){const row=t.find(x=>x[filt[0]]===filt[1]);if(row)Object.assign(row,payload,{updated_by:'me@x.jp',updated_at:new Date().toISOString()});window.__writes.push(['update',tb,payload]);res({data:row?[{id:row.id}]:[],error:null});return;}
     if(op==='delete'){const i=t.findIndex(x=>x[filt[0]]===filt[1]);if(i>=0)t.splice(i,1);window.__writes.push(['delete',tb,filt[1]]);res({data:i>=0?[{id:filt[1]}]:[],error:null});return;}
     if(tb==='news_questions'&&filt){const row=t.find(x=>x.id===filt[1]);res({data:row?{answer:'架空の答え',followups:[]}:null,error:null});return;}
     res({data:t.slice(),error:null});}};return api;};
   window.cloudGetClient=()=>({from:q,rpc:async()=>({data:null,error:{message:'function does not exist',code:'PGRST202'}}),auth:{getSession:async()=>({data:{session:{access_token:'t'}}})}});
   window.cloudCurrentUser=opt.noLogin?()=>null:()=>({email:'me@x.jp'});
   window.uiConfirm=async()=>true;
+  window.__fn=[];window.__fnReply=opt.fnReply||null;
+  if(!window.__origFetch) window.__origFetch=window.fetch;
+  window.fetch=async(u,o)=>{if(String(u).includes('/functions/v1/news-ask')){const b=JSON.parse(o.body);window.__fn.push(b);const r=window.__fnReply||{ok:true,draft:{reading:'かくうしすう',short:'AI が書いた架空の指数の説明',body:'AI が書いたくわしい説明',category:'市況・指数',confidence:'low',note:'元の記事で確かめてください'},usage:{model:'claude-opus-5-5',total:1234,usd:0.01}};return new Response(JSON.stringify(r),{status:r.ok===false?400:200,headers:{'Content-Type':'application/json'}});}return window.__origFetch(u,o);};
   window.CLOUD_CONFIG=Object.assign({},window.CLOUD_CONFIG||{},{url:'https://fake.supabase.co',publishableKey:'pub'});
   const s=window.industryNews&&window.industryNews.state;if(s){s.loadedAt=0;s.rows=[];s.state='';s.view='today';s.team.loadedAt=0;s.team.state='';s.team.rows=[];s.team.open='';}
  },opt||{});
@@ -112,12 +119,112 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>document.querySelector('#glRoot .gl-card.is-open [data-gl-act2="del"]').click());await p.waitForTimeout(400);
  ok('［標準の説明に戻す］で、チームの説明を消して標準に戻る',await p.evaluate(()=>window.__writes.slice(-1)[0][0]==='delete'&&window.Glossary.get('TEU').src==='builtin'),null);
 
+
+ // 見つけた言葉を用語集へ（文字を選ぶ → ボタン → その場で登録）
+ const sel=(t)=>p.evaluate(t=>{const root=document.querySelector('#inModal .in-drawer-body');const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){const i=n.data.indexOf(t);if(i>=0&&!n.parentElement.closest('button')){const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+t.length);const s=getSelection();s.removeAllRanges();s.addRange(r);return true;}}return false;},t);
+ await openInd();await openA('架空の航路');await p.waitForTimeout(300);
+ ok('記事に「文字を選ぶと登録できる」の案内',await p.evaluate(()=>!!document.querySelector('#inModal [data-in="gladd"]')),null);
+ ok('記事の中の言葉を選べる（試験の準備）',await sel('取扱量'),null);await p.waitForTimeout(400);
+ const pk=await p.evaluate(()=>{const e=document.getElementById('glPick');return e?e.textContent:null;});
+ ok('用語集に無い言葉を選ぶと［用語集に登録］のボタン',pk&&/「取扱量」を用語集に登録/.test(pk),pk);
+ if(OUT) await p.screenshot({path:OUT+'/glossary-pick'+(W<600?'-phone':'')+'.png'});
+ await p.evaluate(()=>document.querySelector('#glPick [data-gl-pick="add"]').click());await p.waitForTimeout(150);
+ ok('押すと登録の窓・用語が入りひと言に焦点・記事は開いたまま',await p.evaluate(()=>{const f=document.querySelector('#glAdd form');return !!f&&f.querySelector('[name="term"]').value==='取扱量'&&document.activeElement===f.querySelector('[name="short"]')&&!!document.getElementById('inModal')&&!document.getElementById('glPick');}),null);
+ if(OUT) await p.screenshot({path:OUT+'/glossary-add'+(W<600?'-phone':'')+'.png'});
+ await p.evaluate(()=>document.querySelector('#glAdd [type="submit"]').click());await p.waitForTimeout(150);
+ ok('ひと言が空なら登録しない（案内が出る）',await p.evaluate(()=>!!document.getElementById('glAdd')&&!document.querySelector('#glAdd .gl-add-msg').hidden),null);
+ await p.keyboard.press('Escape');await p.waitForTimeout(100);
+ ok('Esc で窓だけ閉じる（記事は開いたまま）',await p.evaluate(()=>!document.getElementById('glAdd')&&!!document.getElementById('inModal')),null);
+ await sel('取扱量');await p.waitForTimeout(400);
+ await p.evaluate(()=>document.querySelector('#glPick [data-gl-pick="add"]').click());await p.waitForTimeout(150);
+ await p.fill('#glAdd [name="short"]','運んだ荷物の量（試験の説明）');
+ await p.evaluate(()=>document.querySelector('#glAdd [type="submit"]').click());await p.waitForTimeout(500);
+ const w2=await p.evaluate(()=>window.__writes.slice(-1)[0]);
+ ok('登録すると表に入る',w2&&w2[0]==='insert'&&w2[2].term==='取扱量'&&w2[2].short==='運んだ荷物の量（試験の説明）',w2);
+ ok('登録した言葉が、開いている記事ですぐ押せる',await p.evaluate(()=>!document.getElementById('glAdd')&&!!document.querySelector('#inModal .gl-term[data-gl="取扱量"]')),null);
+ await sel('通航');await p.waitForTimeout(400);
+ ok('用語集にある言葉を選ぶと［説明を見る］',await sel('TEU').then(()=>p.waitForTimeout(400)).then(()=>p.evaluate(()=>/説明を見る/.test((document.getElementById('glPick')||{}).textContent||''))),null);
+ await p.evaluate(()=>document.querySelector('#glPick [data-gl-pick="see"]').click());await p.waitForTimeout(150);
+ ok('押すとその場で説明の吹き出し',await p.evaluate(()=>/20 フィート/.test((document.getElementById('glPop')||{}).textContent||'')),null);
+ await p.keyboard.press('Escape');await p.waitForTimeout(100);
+ await p.evaluate(()=>window.Glossary.openAdd('取扱量'));await p.waitForTimeout(100);
+ await p.fill('#glAdd [name="short"]','もう一度');
+ await p.evaluate(()=>document.querySelector('#glAdd [type="submit"]').click());await p.waitForTimeout(300);
+ ok('同じ名前はもう一度登録しない（案内）',await p.evaluate(()=>/もう用語集にあります/.test(document.querySelector('#glAdd .gl-add-msg').textContent)),null);
+ await p.evaluate(()=>{document.querySelector('#glAdd [name="term"]').value='新しい語';document.querySelector('#glAdd [name="short"]').value='途中まで';document.querySelector('#glAdd [data-gl-add="more"]').click();});await p.waitForTimeout(400);
+ ok('［くわしく書く］で用語集のタブの追加の欄へ（入れた内容のまま）',await p.evaluate(()=>{const f=document.querySelector('#glRoot .gl-form');return document.getElementById('tab-glossary').classList.contains('active')&&!!f&&f.querySelector('[name="term"]').value==='新しい語'&&f.querySelector('[name="short"]').value==='途中まで';}),null);
+ await p.evaluate(()=>document.querySelector('#glRoot [data-gl-act2="cancel"]').click());
+
+ // 🤖 AI に下書きを作らせる・⭕／❌ のファクトチェック
+ await p.evaluate(()=>window.Glossary.openAdd('架空の指数','架空の指数が先週から上がった（試験の文）'));await p.waitForTimeout(150);
+ ok('登録の窓に［AI に下書きを作らせる］',await p.evaluate(()=>!!document.querySelector('#glAdd [data-gl-add="ai"]')),null);
+ await p.evaluate(()=>document.querySelector('#glAdd [data-gl-add="ai"]').click());await p.waitForTimeout(400);
+ const fb=await p.evaluate(()=>window.__fn.slice(-1)[0]);
+ ok('AI に送るのは用語・その文・分類の候補だけ',fb&&fb.action==='term'&&fb.term==='架空の指数'&&/先週から上がった/.test(fb.context)&&Array.isArray(fb.cats)&&Object.keys(fb).sort().join()==='action,cats,context,term',fb);
+ const fl=await p.evaluate(()=>{const f=document.querySelector('#glAdd form');return {s:f.short.value,b:f.body.value,r:f.reading.value,c:f.category.value,ai:f.ai.value,n:(f.querySelector('.gl-ai-note')||{}).textContent||''};});
+ ok('下書きが欄に入り、「AI の下書き」の案内・自信がないときの注意・使った量が出る',fl.s==='AI が書いた架空の指数の説明'&&fl.b==='AI が書いたくわしい説明'&&fl.r==='かくうしすう'&&fl.c==='市況・指数'&&fl.ai==='claude-opus-5-5'&&/AI の下書きです/.test(fl.n)&&/自信がありません/.test(fl.n)&&/1,?234/.test(fl.n),fl);
+ if(OUT) await p.screenshot({path:OUT+'/glossary-ai'+(W<600?'-phone':'')+'.png'});
+ await p.evaluate(()=>document.querySelector('#glAdd [type="submit"]').click());await p.waitForTimeout(500);
+ const w3=await p.evaluate(()=>window.__writes.slice(-1)[0]);
+ ok('保存すると「AI が支援」の印つきで表に入る',w3&&w3[0]==='insert'&&w3[2].term==='架空の指数'&&w3[2].ai_draft===true&&w3[2].ai_model==='claude-opus-5-5',w3);
+ ok('人だけで書いた用語には AI の印を送らない',await p.evaluate(()=>{const w=window.__writes.find(x=>x[2]&&x[2].term==='取扱量');return !!w&&!('ai_draft' in w[2]);}),null);
+ await p.evaluate(()=>window.Glossary.openTerm('架空の指数'));await p.waitForTimeout(400);
+ const card=()=>p.evaluate(()=>{const c=document.querySelector('#glRoot .gl-card.is-open');return c?{h:c.querySelector('.gl-card-h').textContent,fc:(c.querySelector('.gl-fc')||{}).textContent||'',ok:(c.querySelector('.gl-fc-b.is-ok')||{}).getAttribute&&c.querySelector('.gl-fc-b.is-ok').getAttribute('aria-pressed')}:null;});
+ let cd=await card();
+ ok('用語集に「AI 支援・確認待ち」の札と、AI が支援した旨の表示',cd&&/AI 支援/.test(cd.h)&&/確認待ち/.test(cd.h)&&/AI が作成を支援しました/.test(cd.fc),cd);
+ ok('「🤖 AI 支援」の絞り込み（確認待ちの数つき）',await p.evaluate(()=>/AI 支援 1（確認待ち 1）/.test((document.querySelector('#glRoot [data-gl-cat="__ai"]')||{}).textContent||'')),null);
+ await p.evaluate(()=>document.querySelector('#glRoot .gl-card.is-open .gl-fc-b.is-ok').click());await p.waitForTimeout(400);
+ cd=await card();
+ ok('⭕ を押すと付く（自分の 1 つ・数が出る）',await p.evaluate(()=>{const t=window.__T.glossary_checks;return t.length===1&&t[0].verdict==='ok';})&&cd.ok==='true'&&/⭕1 ❌0/.test(cd.h),cd);
+ if(OUT) await p.screenshot({path:OUT+'/glossary-fc'+(W<600?'-phone':'')+'.png'});
+ await p.evaluate(()=>document.querySelector('#glRoot .gl-card.is-open .gl-fc-b.is-ok').click());await p.waitForTimeout(400);
+ ok('もう一度押すと取り消し',await p.evaluate(()=>window.__T.glossary_checks.length===0),null);
+ await p.evaluate(()=>document.querySelector('#glRoot .gl-card.is-open .gl-fc-b.is-ng').click());await p.waitForTimeout(150);
+ ok('❌ を押すと「どこが違うか」の欄',await p.evaluate(()=>!!document.querySelector('#glRoot .gl-fc-form textarea')),null);
+ await p.fill('#glRoot .gl-fc-form textarea','数字が古い');
+ await p.evaluate(()=>document.querySelector('#glRoot .gl-fc-form [type="submit"]').click());await p.waitForTimeout(400);
+ cd=await card();
+ ok('❌ とメモが付き、だれの指摘か出る',await p.evaluate(()=>{const t=window.__T.glossary_checks;return t.length===1&&t[0].verdict==='ng'&&t[0].note==='数字が古い';})&&/❌ me.*数字が古い/.test(cd.fc)&&/❌1/.test(cd.h),cd);
+ await p.evaluate(()=>window.__T.glossary_checks.push({id:'c9',term_id:window.Glossary.get('架空の指数').id,user_email:'b@x.jp',verdict:'ok',note:'',updated_at:new Date().toISOString()}));
+ await p.evaluate(()=>window.Glossary.load(true).then(()=>window.initGlossaryTab()));await p.waitForTimeout(100);
+ ok('ほかの人の確認も数える（⭕1・❌1）',/⭕1 ❌1/.test((await card()).h),null);
+ ok('記事の吹き出しにも AI 支援と ⭕／❌（間違いの指摘あり）',await p.evaluate(()=>{const b=document.createElement('button');b.className='gl-term';b.dataset.gl='架空の指数';document.body.appendChild(b);b.click();const t=(document.getElementById('glPop')||{}).textContent||'';window.Glossary.closePop();b.remove();return /AI が作成を支援/.test(t)&&/⭕ 1・❌ 1（間違いの指摘あり）/.test(t);}),null);
+ await p.evaluate(()=>{const r=window.__T.glossary_terms.find(x=>x.term==='架空の指数');r.updated_at=new Date(Date.now()+60000).toISOString();});
+ await p.evaluate(()=>window.Glossary.load(true).then(()=>window.initGlossaryTab()));await p.waitForTimeout(100);
+ cd=await card();
+ ok('説明を直したあとは、前の確認を「直す前」として数えない',/確認待ち/.test(cd.h)&&/説明を直す前の確認：⭕ 1・❌ 1/.test(cd.fc),cd);
+ await p.evaluate(()=>document.querySelector('#glRoot .gl-card.is-open .gl-fc-b.is-ok').click());await p.waitForTimeout(400);
+ ok('直す前に付けた自分の確認は、押すと付け直し（新しい確認になる）',await p.evaluate(()=>{const m=window.__T.glossary_checks.find(x=>x.user_email==='me@x.jp');return m.verdict==='ok'&&window.__T.glossary_checks.length===2;}),null);
+ // 用語集の画面の追加の欄からも
+ await p.evaluate(()=>{window.__fnReply={ok:false,error:'bad_action',message:'x'};document.querySelector('#glRoot [data-gl-act2="new"]').click();});await p.waitForTimeout(100);
+ await p.fill('#glRoot .gl-form input[name="term"]','架空語2');
+ await p.evaluate(()=>document.querySelector('#glRoot .gl-form [data-gl-act2="ai"]').click());await p.waitForTimeout(300);
+ ok('用語集の画面の追加の欄にも AI ボタン・準備がまだのときは案内',await p.evaluate(()=>/準備中/.test((document.querySelector('#glRoot .gl-ai-note')||{}).textContent||'')),null);
+ await p.evaluate(()=>{window.__fnReply=null;document.querySelector('#glRoot [data-gl-act2="cancel"]').click();});
+
+ // 書けない人は「追加をお願いする」（💡 アイデアの下書き）
+ await p.evaluate(()=>{window._myRole='viewer';window.__idea=0;window.fbOpenIdea=()=>{window.__idea++;};});
+ await openInd();await openA('架空の航路');await p.waitForTimeout(300);
+ await sel('通航');await p.waitForTimeout(400);
+ ok('閲覧のみの人は［追加をお願いする］',await p.evaluate(()=>/「通航」の追加をお願いする/.test((document.getElementById('glPick')||{}).textContent||'')),null);
+ await p.evaluate(()=>document.querySelector('#glPick [data-gl-pick="ask"]').click());await p.waitForTimeout(200);
+ ok('押すと 💡 アイデアの入力を開く（登録の窓は出ない）',await p.evaluate(()=>window.__idea===1&&!document.getElementById('glAdd')),null);
+ await p.evaluate(()=>{window._myRole='member';});
+ await p.keyboard.press('Escape');await p.waitForTimeout(200);
+
  // 閲覧のみ
  await p.evaluate(()=>{window._myRole='viewer';window.initGlossaryTab();});await p.waitForTimeout(150);
  ok('閲覧のみの人には追加・直すが出ない',await p.evaluate(()=>!document.querySelector('#glRoot [data-gl-act2="new"]')&&/閲覧のみ/.test(document.getElementById('glRoot').textContent)),null);
  await p.evaluate(()=>{window._myRole='member';});
 
  // 表が無い（SQL 未実行）・未ログイン
+
+ await setup({noAiCol:true});await p.evaluate(()=>window.Glossary.load(true));
+ await p.evaluate(()=>window.initGlossaryTab());await p.waitForTimeout(200);
+ ok('AI の列がまだ無いとき（glossary-ai.sql 未実行）：用語は読めて AI ボタンは出ない',await p.evaluate(()=>window.Glossary.state()==='ok'&&window.Glossary.get('スエズ運河').src==='team'&&(document.querySelector('#glRoot [data-gl-act2="new"]').click(),!document.querySelector('#glRoot [data-gl-act2="ai"]'))),null);
+ await setup({noChecks:true});await p.evaluate(()=>{window.__T.glossary_terms[0].ai_draft=true;});await p.evaluate(()=>window.Glossary.load(true));
+ await p.evaluate(()=>window.Glossary.openTerm('スエズ運河'));await p.waitForTimeout(300);
+ ok('確認の表が無いときは ⭕／❌ の代わりに案内',await p.evaluate(()=>{const c=document.querySelector('#glRoot .gl-card.is-open .gl-fc');return !!c&&/glossary-ai\.sql/.test(c.textContent)&&!c.querySelector('.gl-fc-b');}),null);
  await setup({noGloss:true});await p.evaluate(()=>window.Glossary.load(true));
  await p.evaluate(()=>window.initGlossaryTab());await p.waitForTimeout(200);
  ok('表が無いときは案内・標準の用語だけで動く',await p.evaluate(()=>/サーバー側の準備/.test(document.getElementById('glRoot').textContent)&&window.Glossary.get('BAF').src==='builtin'&&!document.querySelector('#glRoot [data-gl-act2="new"]')),null);

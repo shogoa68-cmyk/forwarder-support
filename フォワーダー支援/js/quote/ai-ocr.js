@@ -89,7 +89,7 @@
     const users = (sum.byUser || []).slice(0, 8).map((u) => '<li>' + esc(nm(u.who)) + '：' + _sumLine(u) + '</li>').join('');
     return '<details class="ao-cost"><summary>🔢 AI の料金（目安）　<b>今月 ' + _sumLine(sum.month) + '</b>　今日 ' + _sumLine(sum.today) + '</summary>' +
       '<ul><li>あなた（今月）：' + _sumLine(sum.mine) + '</li>' +
-      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '</li>' +
+      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '</li>' +
       '<li>これまでの合計：' + _sumLine(sum.all) + '（読めた行 ' + fmtN(sum.all && sum.all.rows) + '）</li></ul>' +
       (users ? '<div class="ao-cost-sub">今月の人ごと</div><ul>' + users + '</ul>' : '') +
       '<p class="ao-cost-note">料金は Anthropic の公開価格から計算した目安です（失敗した回も含みます）。実際の請求は Claude Console で確認してください。</p></details>';
