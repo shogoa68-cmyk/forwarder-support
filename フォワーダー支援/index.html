@@ -18,17 +18,16 @@
 <link rel="stylesheet" href="css/theme-industry.css" media="not all" data-theme-css="site">
 <link rel="stylesheet" href="css/theme-industry-doc.css" media="not all" data-theme-css="doc">
 <link rel="stylesheet" href="css/doc-revision.css">
-<!-- Quiet テーマ（Claude Design 案・3つ目のデザイン・既定オフ）。<html data-theme="quiet" class="theme-quiet"> のときだけ効く。
-     トークン：css/design-tokens-quiet.css／部品・画面：css/theme-quiet.css（Industry と同時には使わない） -->
 <!-- 全テーマ共通の書体（Inter＋Noto Sans JP・display=swap：読み込み中は標準書体で先に表示）。読み込めない環境では --font-sans の予備（ヒラギノ等）で表示 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="css/design-tokens-quiet.css" media="not all" data-theme-css="quiet">
-<link rel="stylesheet" href="css/theme-quiet.css" media="not all" data-theme-css="quiet">
 <!-- 「かんたん表示」（Claude Design 案）。<html class="mode-simple"> のときだけ効く。クラスが無ければ従来の「詳細表示」のまま。 -->
 <link rel="stylesheet" href="css/simple-mode.css">
 <link rel="stylesheet" href="css/feedback.css">
+<link rel="stylesheet" href="css/manual.css">
+<link rel="stylesheet" href="css/industry-news.css">
+<link rel="stylesheet" href="css/glossary.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
@@ -40,6 +39,7 @@
 <link rel="stylesheet" href="css/stats-analysis.css">
 <link rel="stylesheet" href="css/master-mobile.css">
 <link rel="stylesheet" href="css/master-drawer.css">
+<link rel="stylesheet" href="css/master-card.css">
 <link rel="stylesheet" href="css/fix-hub.css">
 <link rel="stylesheet" href="css/header-menu.css">
 <link rel="stylesheet" href="css/tab-sync.css">
@@ -61,20 +61,28 @@
 <link rel="stylesheet" href="css/group-header-b.css">
 <link rel="stylesheet" href="css/cost-a.css">
 <link rel="stylesheet" href="css/cat-colors.css">
+<link rel="stylesheet" href="css/tax-mark.css">
 <link rel="stylesheet" href="css/design-polish.css">
+<link rel="stylesheet" href="css/calc-b.css">
 <link rel="stylesheet" href="css/peek.css">
+<link rel="stylesheet" href="css/home.css">
+<link rel="stylesheet" href="css/email-import-a.css">
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
    ?theme=industry / ?theme=classic のURLパラメータでも一時的に切替可（localStorage に保存される）。 */
 (function () {
-  var KEY = 'forwarderTheme_v1', t = { site: true, doc: true, quiet: false }; /* 既定は Industry（保存済みの選択があればそれを優先） */
-  try { t = Object.assign(t, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
-  try {
-    var q = new URLSearchParams(location.search).get('theme');
-    if (q === 'industry') { t.site = true; t.doc = true; t.quiet = false; } else if (q === 'classic') { t.site = false; t.doc = false; t.quiet = false; }
-    else if (q === 'quiet') { t.quiet = true; t.site = false; }
-    if (q) localStorage.setItem(KEY, JSON.stringify(t));
-  } catch (e) {}
+  /* デザインは Industry に一本化（2026-11）。保存値・?theme= は無視する。自動テスト（navigator.webdriver）だけ、
+     現行／Quiet・旧い見積入力画面の既存試験のために従来の切替（保存値・?theme=・?editor=）を読む。 */
+  var KEY = 'forwarderTheme_v1', t = { site: true, doc: true, quiet: false };
+  var testing = false; try { testing = !!navigator.webdriver; } catch (e) {}
+  if (testing) {
+    try { t = Object.assign(t, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+    try {
+      var q = new URLSearchParams(location.search).get('theme');
+      if (q === 'industry') { t.site = true; t.doc = true; t.quiet = false; } else if (q === 'classic') { t.site = false; t.doc = false; t.quiet = false; }
+      if (q) localStorage.setItem(KEY, JSON.stringify(t));
+    } catch (e) {}
+  }
   var h = document.documentElement;
   h.classList.toggle('theme-industry', !!t.site);
   h.classList.toggle('theme-industry-doc', !!t.doc);
@@ -94,10 +102,14 @@
   /* スマホ幅（〜600px）は常に詳細表示（かんたん表示は使わない）。保存値は変えない */
   var phone = false; try { phone = window.matchMedia('(max-width: 600px)').matches; } catch (e) {}
   h.classList.remove('mode-simple');
-  /* 見積入力の新画面（Design 28）。保存 fwd.editorV2・?editor=v2|v1。**既定は新画面**（2026-11・ボタン配置レビューで推薦）。選んだ人（'0'＝旧／'1'＝新）はその選択を優先。
-     自動テスト（navigator.webdriver）では、旧画面前提の既存テスト約 100 本のため従来どおり旧画面を既定にする（新画面は ?editor=v2・EDITOR=v2 で試験）。 */
-  try { var ev = new URLSearchParams(location.search).get('editor'); if (ev === 'v2') localStorage.setItem('fwd.editorV2', '1'); else if (ev === 'v1') localStorage.setItem('fwd.editorV2', '0'); } catch (e) {}
-  try { var evs = localStorage.getItem('fwd.editorV2'); h.classList.toggle('editor-v2', evs === '1' || (evs === null && !navigator.webdriver)); } catch (e) {}   /* かんたん表示は廃止（2026-11）：常に詳細表示 */
+  /* 見積入力は新画面（editor-v2）に一本化（2026-11）。実際の利用では常に新画面（保存値・?editor= は無視）。
+     自動テスト（navigator.webdriver）も既定は新画面（旧画面は ?editor=v1 のときだけ）。 */
+  if (testing) {
+    try { var ev = new URLSearchParams(location.search).get('editor'); if (ev === 'v2') localStorage.setItem('fwd.editorV2', '1'); else if (ev === 'v1') localStorage.setItem('fwd.editorV2', '0'); } catch (e) {}
+    try { h.classList.toggle('editor-v2', localStorage.getItem('fwd.editorV2') !== '0'); } catch (e) { h.classList.add('editor-v2'); }
+  } else { h.classList.add('editor-v2'); }   /* かんたん表示は廃止（2026-11）：常に詳細表示 */
+  /* ホーム画面と「すべての機能」（Design 51・2026-11・js/home.js）。?home=0|1・保存 fwd.home（'0'＝使わない）。既定は使う。自動テストは旧来の上段ナビのまま（fwd.home='1' で有効） */
+  try { var hm = new URLSearchParams(location.search).get('home'); if (hm === '1' || hm === '0') localStorage.setItem('fwd.home', hm); var hms = localStorage.getItem('fwd.home'); h.classList.toggle('home-on', hms === '1' || (hms === null && !navigator.webdriver)); } catch (e) {}
   h.setAttribute('data-ui-mode-default', UI_MODE_DEFAULT);
   [].forEach.call(document.querySelectorAll('link[data-theme-css]'), function (l) {
     l.media = on[l.getAttribute('data-theme-css')] ? 'all' : 'not all';
@@ -169,7 +181,7 @@
       </div>
     </div>
     <div class="cat-more cat-grp" id="catMore">
-      <button type="button" class="cat-btn cat-more-btn cat-btn-admin" id="catMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catMorePanel" title="実績を見る・マスター管理・計算・諸チャージ・Booking/SI・書類・通関・本船・航路・サイバーポート・作業フォルダ">📂 <span class="cat-grp-name">その他</span><span class="cat-more-label"></span> <span class="cat-more-caret" aria-hidden="true">▾</span></button>
+      <button type="button" class="cat-btn cat-more-btn cat-btn-admin" id="catMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="catMorePanel" title="実績を見る・マスター管理・計算・諸チャージ・Booking/SI・書類・通関・本船・航路・サイバーポート・業界ニュース分析・作業フォルダ・マニュアル">📂 <span class="cat-grp-name">その他</span><span class="cat-more-label"></span> <span class="cat-more-caret" aria-hidden="true">▾</span></button>
       <div class="cat-more-panel" id="catMorePanel" role="tablist" aria-label="その他のカテゴリ" hidden>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-stats" data-desc="過去の見積・受注の実績（統計）" onclick="switchCategory('stats', this)">📊 実績を見る</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-master" data-desc="お客様・サブコン・港などの登録データ" onclick="switchCategory('master', this)">🗂 マスター管理</button>
@@ -179,7 +191,10 @@
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-bldo" data-desc="B/L・D/O・通関などの書類" onclick="switchCategory('docs', this)">📄 書類・通関</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-tracking" data-desc="本船の動き・航路のスケジュール" onclick="switchCategory('vessel', this)">🚢 本船・航路</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-cptest" data-desc="サイバーポート連携（読み取りのみ）" onclick="switchCategory('cptest', this)">🛰 サイバーポート</button>
+        <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-industry" data-desc="業界紙の記事の要約・トレンド・質問" onclick="switchCategory('industry', this)">📰 業界ニュース分析</button>
+        <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-glossary" data-desc="業界の言葉の説明（チームで育てる）" onclick="switchCategory('glossary', this)">📖 用語集</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-workfolder" data-desc="自分専用のファイル置き場" onclick="switchCategory('workfolder', this)">📁 作業フォルダ</button>
+        <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-manual" data-desc="使い方の説明と、AI トレーナーの練習" onclick="switchCategory('manual', this)">📘 マニュアル</button>
       </div>
     </div>
   </div>
@@ -2529,6 +2544,9 @@
           <button type="button" class="tb-menu-item tb-mi-simple" onclick="toggleMemoFloat(); closeTbMenus()">
             <span class="tb-mi-icon">📝</span><span class="tb-mi-body"><span class="tb-mi-title">社内メモ（付箋）を開く／閉じる</span><span class="tb-mi-sub">案件名欄の「📝 社内メモ」と同じ</span></span>
           </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" data-memo-pip-btn onclick="memoPipToggle(); closeTbMenus()">
+            <span class="tb-mi-icon">🪟</span><span class="tb-mi-body"><span class="tb-mi-title">社内メモを常に前面に出す</span><span class="tb-mi-sub">メモの小窓を他のアプリの上に出す（Chrome／Edge）</span></span>
+          </button>
                     <div class="tb-menu-group tb-mi-simple">取り込み・送る</div>
           <button type="button" class="tb-menu-item tb-mi-simple" onclick="openImportChooser(); closeTbMenus()">
             <span class="tb-mi-icon">📥</span><span class="tb-mi-body"><span class="tb-mi-title">取り込み</span><span class="tb-mi-sub">メール本文・PDFから見積の行を作る</span></span>
@@ -2538,6 +2556,12 @@
           </button>
           <button type="button" class="tb-menu-item tb-mi-simple" onclick="openSubconRequestMail(); closeTbMenus()">
             <span class="tb-mi-icon">✉️</span><span class="tb-mi-body"><span class="tb-mi-title">サブコン依頼メール</span><span class="tb-mi-sub">見積・作業の依頼メールを作る</span></span>
+          </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" onclick="quoteTableCopy({format:'text'}); closeTbMenus()">
+            <span class="tb-mi-icon">📋</span><span class="tb-mi-body"><span class="tb-mi-title">明細をテキストでコピー</span><span class="tb-mi-sub">メール・チャットに貼れる文章（仕入・利益つきの社内用）</span></span>
+          </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" onclick="quoteTableCopy({format:'tsv'}); closeTbMenus()">
+            <span class="tb-mi-icon">📊</span><span class="tb-mi-body"><span class="tb-mi-title">明細を表の形でコピー</span><span class="tb-mi-sub">Excel・スプレッドシートに貼り付けできる（タブ区切り）</span></span>
           </button>
           <div class="tb-menu-group tb-mi-simple">設定</div>
           <div class="tb-menu-item tb-mi-simple tb-mi-scale tb-mi-static"><span class="tb-mi-icon">📐</span><span class="tb-mi-body"><span class="tb-mi-title">表示の大きさ</span>
@@ -3094,6 +3118,7 @@
             <div class="qf-memo-float-head" id="qfMemoFloatHead">
               <span class="qf-memo-float-icon">📝</span>
               <span class="qf-memo-float-title">案件名・社内メモ</span><span class="memo-label is-internal">🔒 社内だけ</span>
+              <button type="button" class="qf-memo-float-btn" data-memo-pip-btn onclick="memoPipToggle()" title="社内メモを、ほかのアプリの上にも出す小窓で開く（Chrome・Edge）">🪟 前面</button>
               <button type="button" class="qf-memo-float-btn" onclick="openMemoPopout()" title="全画面で編集">⤢</button>
               <button type="button" class="qf-memo-float-btn" onclick="closeMemoFloat()" title="付箋を閉じる">✕</button>
             </div>
@@ -3908,6 +3933,7 @@
                       </tr>
                       <tr class="cargo-detail-derived">
                         <td colspan="9">
+                          <span class="cd-metric cd-metric-pcs" title="個数の合計（荷姿の数）">個数 <b id="cdTotQtyReflect">0</b><button class="cd-reflect-btn" onclick="reflectToQuote('pcs')" title="単位 個・PCS・PKG・CTN などの行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-rt" title="R/T（レベニュートン）＝ 容積(CBM) と 重量(t) の大きい方。海上LCLの運賃計算根拠">R/T <b id="cdTotRt">0.000</b><button class="cd-reflect-btn" onclick="reflectToQuote('rt')" title="単位 RT の行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-cw" title="CW（チャージャブルウェイト）＝ 実重量 と 容積重量(cm³÷6000) の大きい方。航空運賃の計算根拠">CW <b id="cdTotCw">0</b> kg<button class="cd-reflect-btn" onclick="reflectToQuote('cw')" title="単位 KG/CW の行に数量を反映">→見積</button></span>
                           <span class="cd-metric cd-metric-cbm" title="CBM 合計（立方メートル）">CBM <b id="cdTotCbmReflect"></b><button class="cd-reflect-btn" onclick="reflectToQuote('cbm')" title="単位 M3/CBM の行に数量を反映">→見積</button></span>
@@ -3947,6 +3973,7 @@
         <p class="section-desc">この見積もりで当社が担当する作業範囲（業務の範囲）を記述します。当面は自由入力です。お客様への出力反映は今後対応予定。</p>
         <input type="hidden" id="qf-multi-out" value="">
         <input type="hidden" id="qf-subtotal-mode" value="">
+        <input type="hidden" id="qf-pattern-names" value="">
         <textarea id="qf-scope" class="qf-scope-area" placeholder="例）輸出通関手配、保税搬入、海上スペースブッキング、船積書類（B/L・I/V・P/L）作成、本船手配。&#10;※ 国内集荷・梱包・現地配送は含みません 等"></textarea>
       </div>
     </div><!-- /section-scope -->
@@ -4141,7 +4168,7 @@
                 <th class="hd-base hd-qty" style="width:65px;">数量·単位<small class="hd-sub hd-qpat" id="hdQtyPat" hidden></small></th>
                 <th class="hd-base hd-stk" style="width:62px;" title="上段＝支払い（仕入）通貨、下段＝請求（売値）通貨">通貨<br><small class="hd-sub"><span class="t-cost">仕</span>／<span class="t-sell">売</span></small></th>
                 <th class="hd-base hd-stk" style="width:118px;" title="上段＝支払い単価（仕入）、中＝＋乗せ幅、下段＝請求単価（売値）。CD は通貨差調整値">単価<button type="button" class="hint-i" data-hint="price" aria-label="仕・＋・売の説明" aria-haspopup="dialog">ⓘ</button><br><small class="hd-sub"><span class="t-cost">仕入</span>＋<span class="hd-mk-tag">乗せ幅</span>＝<span class="t-sell">売値</span></small></th>
-                <th class="hd-base" style="width:38px;" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」が付きます。免税（非課税）の行は OFF のままにしてください。">課税<br><button type="button" class="hint-i" data-hint="tax" aria-label="課税の説明" aria-haspopup="dialog">ⓘ</button></th>
+                <th class="hd-base" style="width:38px;" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」と「課税」の印が付きます。免税（非課税）の行は OFF のままにしてください。">課税<br><button type="button" class="hint-i" data-hint="tax" aria-label="課税の説明" aria-haspopup="dialog">ⓘ</button></th>
                 <th class="hd-bill" style="width:92px;">小計<br><small class="hd-sub t-sell">売</small></th>
                 <th class="hd-profit hd-pr" style="width:80px;">利益</th>
               </tr>
@@ -4406,15 +4433,46 @@
     </div>
     <!-- 📩 メール取込モーダル（貼り付け→解析→レビュー→挿入/新規展開） -->
     <div id="emailImportModal" onclick="if(event.target===this)closeEmailImport()">
-      <div id="emailImportBox">
+      <!-- 📩 メール取込（Design 54 案A）：全画面。① 貼る → ② 確かめる（左に元のメール・右に読み取った明細）→ ③ 入れる（下の帯） -->
+      <div id="emailImportBox" data-ei-step="paste">
         <div class="ei-head">
-          <h3 id="eiTitle">📩 メール取込（見積データ化）</h3>
-          <button type="button" class="ei-close" onclick="closeEmailImport()" title="閉じる">✕</button>
+          <h3 id="eiTitle">📩 メール取込</h3>
+          <span class="ei-svchip" id="eiSvChip" hidden></span>
+          <ol class="ei-steps" id="eiSteps" aria-label="手順">
+            <li data-s="paste"><button type="button" onclick="eiGoStep('paste')"><i>1</i>貼る</button></li>
+            <li data-s="review"><button type="button" onclick="eiGoStep('review')"><i>2</i>確かめる</button></li>
+            <li data-s="insert"><span><i>3</i>入れる</span></li>
+          </ol>
+          <button type="button" class="ei-rules-btn" id="eiRulesBtn" hidden onclick="eiToggleRules()" aria-expanded="false"></button>
+          <span class="ei-head-sp"></span>
+          <button type="button" class="ei-ai-prompt-btn" onclick="eiCopyAiPrompt()" title="業者からの見積（メール本文・PDFのテキスト・表など）をGemini/Copilot/Claude/ChatGPT等に貼り付けて、この画面が高精度で読み取れる書式へ変換させるためのプロンプトをコピーします">🤖 AI 整形用プロンプト</button>
+          <button type="button" class="ei-help-btn" onclick="eiToggleHelp()" title="この画面の使い方" aria-expanded="false">?</button>
+          <button type="button" class="ei-close" onclick="closeEmailImport()" title="閉じる（Esc）" aria-label="閉じる">✕</button>
         </div>
-        <p class="ei-desc" id="eiDesc">メールで提示した見積の本文を貼り付けて「解析」を押してください。自アプリのメール形式は高精度で復元でき、自由文も金額を含む行から明細候補を抽出します。</p>
-        <button type="button" class="ei-ai-prompt-btn" onclick="eiCopyAiPrompt()" title="業者からの見積（メール本文・PDFのテキスト・表など）をGemini/Copilot/Claude/ChatGPT等に貼り付けて、この画面が高精度で読み取れる書式へ変換させるためのプロンプトをコピーします">🤖 AI整形用プロンプトをコピー</button>
+        <div class="ei-help-pop" id="eiHelpPop" hidden>
+          <p class="ei-desc" id="eiDesc">メールで提示した見積の本文を貼り付けて「読み取る」を押してください。自アプリのメール形式は高精度で復元でき、自由文も金額を含む行から明細候補を抽出します。</p>
+          <p class="ei-help-colors"><b>元のメールの色</b>：<span class="ei-c-sel">黄色＝いま選んでいる行</span> <span class="ei-c-unread">橙＝読み取れなかった行</span> <span class="ei-c-rem">灰＝リマーク候補にした行</span></p>
+          <div id="eiHelpHint"></div>
+        </div>
+        <div class="ei-main">
+          <section class="ei-paste" aria-label="① 貼る">
+            <h4 class="ei-paste-h">① メール本文を貼り付けてください</h4>
+            <p class="ei-paste-sub">サブコン・船会社からの見積のメールをそのまま</p>
+            <div id="eiDraftBar" class="ei-draft-bar" hidden></div>
+            <textarea id="eiText" rows="14" placeholder="ここにメール本文を貼り付け…&#10;例）&#10;《東京 → PENANG》&#10;  ・海上運賃20  1 20'GP × 475 USD ＝ 475 USD&#10;  ・THC  1 CNTR × ¥34,900 ＝ ¥34,900"></textarea>
+            <div class="ei-store-meta" id="eiStoreMeta">
+              <label class="ei-sm-new">お客様 <input type="text" id="eiS-customer" list="custSuggestions" placeholder="任意"></label>
+              <label class="ei-sm-new">件名・メモ <input type="text" id="eiS-memo" placeholder="任意（例：○○向け 横浜→PENANG 暫定提示）"></label>
+              <label class="ei-sm-case">この保管のメモ <input type="text" id="eiS-label" placeholder="任意（例：○○社 改定見積 11/2 受領）"></label>
+            </div>
+            <div class="ei-parse-bar">
+              <button type="button" class="ei-parse-btn" onclick="eiParse()">🔍 読み取る</button>
+              <button type="button" class="ei-ai-btn" onclick="eiAiRead('all')" title="貼り付けた文全体を、社名・人名・連絡先を伏せてから AI（Claude）で読みます。送る前に中身を確認できます（管理者の設定が済むまでは使えません）">🤖 AI で読む</button>
+              <span class="ei-head-sp"></span>
+              <button type="button" class="ei-store-btn" onclick="eiStoreRaw()" title="解析せず、貼り付けた原文のまま案件として保管します（あとで「📩 未取込」から表に取り込めます）">📝 原文のまま保管（あとで取り込む）</button>
+            </div>
         <details class="ei-format-help">
-          <summary>💡 高精度で読み取れる書き方を見る（推奨フォーマット）</summary>
+          <summary>💡 高い精度で読める書き方</summary>
           <div class="ei-format-body">
             <p>次のように書くと、品名・数量・単価・通貨まで正確に取り込めます（本アプリのメール本文出力と同じ形式）。</p>
             <pre ondragstart="return false;">【見積番号】QT-2026-001
@@ -4440,23 +4498,45 @@
             <p>上記の形式でなくても<b>金額を含む行</b>なら自由文からも拾いますが、確度は「中」または「要確認」になります。取込後に品名・金額を必ず見直してください。</p>
           </div>
         </details>
-        <div id="eiSvCtx" class="ei-sv-ctx-wrap" hidden></div>
-        <textarea id="eiText" rows="7" placeholder="ここにメール本文を貼り付け…&#10;例）&#10;《東京 → PENANG》&#10;  ・海上運賃20  1 20'GP × 475 USD ＝ 475 USD&#10;  ・THC  1 CNTR × ¥34,900 ＝ ¥34,900"></textarea>
-        <div class="ei-store-meta" id="eiStoreMeta">
-          <label class="ei-sm-new">お客様 <input type="text" id="eiS-customer" list="custSuggestions" placeholder="任意"></label>
-          <label class="ei-sm-new">件名・メモ <input type="text" id="eiS-memo" placeholder="任意（例：○○向け 横浜→PENANG 暫定提示）"></label>
-          <label class="ei-sm-case">この保管のメモ <input type="text" id="eiS-label" placeholder="任意（例：○○社 改定見積 11/2 受領）"></label>
+          </section>
+          <aside class="ei-src" id="eiSrc" aria-label="元のメール">
+            <div class="ei-src-head">
+              <b>① 元のメール</b><span class="ei-src-meta" id="eiSrcMeta"></span>
+              <span class="ei-head-sp"></span>
+              <button type="button" class="ei-link" onclick="eiGoStep('paste')" title="貼り付けた文を直して、もう一度読み取ります（文はそのまま残ります）">✎ 直して読み直す</button>
+              <button type="button" class="ei-src-close" onclick="eiToggleSrc(false)" aria-label="元のメールを閉じる">✕</button>
+            </div>
+            <ol class="ei-src-lines" id="eiSrcLines"></ol>
+          </aside>
+          <section class="ei-right" aria-label="② 読み取った明細">
+            <div class="ei-right-head" id="eiRightHead"></div>
+            <div class="ei-bulk-pop" id="eiBulkPop" hidden></div>
+            <div id="eiReviewWrap"></div>
+          </section>
         </div>
-        <div class="ei-parse-bar">
-          <button type="button" class="ei-parse-btn" onclick="eiParse()">🔍 解析する</button>
-          <button type="button" class="ei-store-btn" onclick="eiStoreRaw()" title="解析せず、貼り付けた原文のまま案件として保管します（あとで「📩 未取込」から表に取り込めます）">📝 原文のまま保管（あとで取り込む）</button>
+        <div class="ei-drawer" id="eiSvDrawer" aria-label="読み取りルール">
+          <div class="ei-drawer-head"><b>🧠 読み取りルール</b><button type="button" class="ei-src-close" onclick="eiToggleRules(false)" aria-label="閉じる">✕</button></div>
+          <div id="eiSvCtx" class="ei-sv-ctx-wrap" hidden></div>
         </div>
-        <div id="eiReviewWrap"></div>
+        <div class="ei-newmeta" id="eiNewMeta"></div>
         <div id="eiActions" class="ei-actions" hidden>
-          <div class="ei-act-col">
-            <button type="button" class="ei-act-insert" onclick="eiInsertRows()" title="チェックした行を、今開いている見積テーブルの末尾に追加">✏️ この見積へ行を挿入</button>
-            <span class="ei-act-target" id="eiInsertTarget"></span>
+          <div class="ei-act-sum" id="eiActSum"></div>
+          <button type="button" class="ei-learn-btn ei-act-learn" onclick="eiLearnFromCorrections()" title="品名・カテゴリ・単位を直した行と、✅❌の評価を、このサブコンのルールに追加します（チーム共有）。押し忘れても、挿入するときに自動で覚えます">🧠 修正と評価をルールとして覚える</button>
+          <button type="button" class="ei-draft-btn" onclick="eiDraftSave(true)" title="解析結果と確認作業（直した内容・✅❌ の評価・チェック）をこの端末に控えます。入力のたびにも自動で控えます。開き直すと続きから再開できます">💾 一時保存</button><span class="ei-draft-stamp" id="eiDraftStamp"></span>
+          <span class="ei-head-sp"></span>
+          <span class="ei-act-target" id="eiInsertTarget"></span>
+          <div class="ei-mode-seg" role="group" aria-label="入れ先">
+            <button type="button" data-m="cur" class="on" onclick="eiSetMode('cur')">この見積へ</button>
+            <button type="button" data-m="new" onclick="eiSetMode('new')">新規案件として</button>
           </div>
+          <div class="ei-more-wrap">
+            <button type="button" class="ei-act-more" onclick="eiToggleMore()" title="そのほか" aria-label="そのほか" aria-expanded="false">⋯</button>
+            <div class="ei-more-menu" id="eiMoreMenu" hidden>
+              <label class="ei-sellmode-label" title="既存システムからの移植等、取り込む単価が「売値」しか分からない場合向け。チェックすると、取り込んだ単価は売単価として登録され、仕入単価は空欄になります。挿入後に見積テーブルで行ごとに「仕入単価」を入力すると、乗せ幅が自動で算出されます（売単価－仕入単価）。"><input type="checkbox" id="eiSellMode"> 💰 単価を売値として取り込む</label>
+              <button type="button" class="ei-more-store" onclick="eiToggleMore(false);eiStoreRaw()">📝 原文のまま保管</button>
+            </div>
+          </div>
+          <button type="button" class="ei-act-insert" onclick="eiInsertRows()" title="チェックした行を、今開いている見積テーブルの末尾に追加">✏️ この見積へ行を挿入</button>
           <button type="button" class="ei-act-new" onclick="eiApplyAsNew()" title="入力中の内容をクリアし、取込内容で新しい案件を作る（原文も案件データに保存）">🆕 新規案件として展開</button>
         </div>
       </div>
@@ -4799,7 +4879,7 @@
         </span>
         <span class="actual-cost-badge" aria-hidden="true">実費</span>
       </td>
-      <td class="tax-cell"><input type="checkbox" data-field="tx" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」が付きます。免税（非課税）の行は OFF のままにしてください。"></td>
+      <td class="tax-cell"><input type="checkbox" data-field="tx" title="ON にすると消費税 10% が自動計算され、項目名先頭に「*」と「課税」の印が付きます。免税（非課税）の行は OFF のままにしてください。"></td>
       <td class="subtotal-cell" data-field="st">—</td>
       <td class="profit-cell profit-zero pr-cell" data-field="pr">0</td>
     </template>
@@ -5052,6 +5132,8 @@
 
   <!-- ===================== Tab: CALENDAR ===================== -->
   <!-- 📦 進行管理（受注後の業務のチェックリスト一覧）。ロジックは js/quote/ops-progress.js -->
+  <div class="tab-content" id="tab-home" aria-hidden="true"><div id="homeRoot"></div></div>
+  <div class="tab-content" id="tab-allfeat" aria-hidden="true"><div id="allfeatRoot"></div></div>
   <div class="tab-content" id="tab-ops">
     <div class="opt-root" id="opsRoot"><div class="opt-empty">読み込み中…</div></div>
   </div><!-- /#tab-ops -->
@@ -5066,6 +5148,21 @@
   <div class="tab-content" id="tab-news">
     <div class="nf-root" id="nfRoot"><div class="nf-empty">読み込み中…</div></div>
   </div><!-- /#tab-news -->
+
+  <!-- 📘 マニュアル（js/manual.js・データは data/manual.js＝scripts/build-manual.js が docs/マニュアル/*.md から作る） -->
+  <div class="tab-content" id="tab-manual">
+    <div class="man-root" id="manRoot"><p>読み込み中…</p></div>
+  </div><!-- /#tab-manual -->
+
+  <!-- 📰 業界ニュース分析（js/industry-news.js・保存先は docs/sql/industry-news.sql・取り込みは /ingest-news） -->
+  <div class="tab-content" id="tab-industry">
+    <div class="in-root" id="inRoot"><p>読み込み中…</p></div>
+  </div><!-- /#tab-industry -->
+
+  <!-- 📖 用語集（js/glossary.js・保存先は docs/sql/glossary.sql・記事の中の言葉のリンクも） -->
+  <div class="tab-content" id="tab-glossary">
+    <div class="gl-root" id="glRoot"><p>読み込み中…</p></div>
+  </div><!-- /#tab-glossary -->
 
   <!-- 📁 作業フォルダ（個人フォルダ・エクスプローラー風）。ロジックは js/workfolder.js、SQL は docs/sql/work-folders.sql -->
   <div class="tab-content" id="tab-workfolder">
@@ -5138,6 +5235,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
 <script src="js/vanning3d.js"></script>
 <script src="js/calculator.js"></script>
+<script src="js/calc-b.js"></script>
 <script src="js/safe-links.js"></script>
 <script src="js/app.js"></script>
 <!-- 見積タブ用：初期化は switchTab フックで遅延実行（js/app.js 内） -->
@@ -5181,6 +5279,7 @@
 <script src="js/quote/mobile-cost.js"></script>
 <script src="js/quote/mobile-sheet.js"></script>
 <script src="js/quote/pip-compact.js"></script>
+<script src="js/quote/memo-pip.js"></script>
 <script src="js/quote/layout-cols.js"></script>
 <script src="js/quote/remark-sheet.js"></script>
 <script src="js/quote/temp-files.js"></script>
@@ -5189,6 +5288,7 @@
 <script src="js/quote/input-grid.js"></script>
 <script src="js/quote/group-header-b.js"></script>
 <script src="js/quote/cost-a.js"></script>
+<script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>
 <script src="js/quote/packing-import.js"></script>
 <script src="js/tweaks.js"></script>
@@ -5211,14 +5311,21 @@
 <script src="js/feedback.js"></script>
 <!-- 🔴 不具合の再現を記録する「見張り番」（Ctrl+Shift+L・再現手順つきの報告を作る） -->
 <script src="js/bug-recorder.js"></script>
+<!-- 📘 マニュアル と 🎓 AI トレーナー（docs/マニュアル → data/manual.js） -->
+<script src="data/manual.js"></script>
+<script src="js/manual.js"></script>
+<!-- 📰 業界ニュース分析 -->
+<script src="js/industry-news-schema.js"></script>
+<script src="js/industry-rate-chart.js"></script>
+<script src="js/glossary.js"></script>
+<script src="js/industry-news.js"></script>
+<script src="js/trainer.js"></script>
 <script src="js/toast-phone.js"></script>
-<!-- Quiet テーマの置き場所変更（ヘッダーのボタンまとめ・見出しの絵文字）。html.theme-quiet のときだけ働く -->
 <script src="js/header-menu.js"></script>
 <script src="js/tab-sync.js"></script>
 <script src="js/peek.js"></script>
 <script src="js/quote/editor-v2.js"></script>
 <script src="js/quote/steps-b.js"></script>
-<script src="js/theme-quiet.js"></script>
 <!-- 欄ごとの説明書きを「？」にしまう（マウスを乗せる／タップで読める） -->
 <script src="js/hint-fold.js"></script>
 <script src="js/help-hints.js"></script>
@@ -5230,6 +5337,7 @@
 <script src="js/cp-carrier-guide.js"></script>
 <script src="js/cp-test.js"></script>
 <script src="js/cat-more.js"></script>
+<script src="js/home.js"></script>
 <script src="js/stats.js"></script>
 <script src="js/alias-rules.js"></script>
 <script src="js/stats-mobile.js"></script>
@@ -5248,6 +5356,7 @@
 <script src="js/master-peek.js"></script>
 <script src="js/customer-cases.js"></script>
 <script src="js/master-tabs.js"></script>
+<script src="js/master-card.js"></script>
 <script src="js/fix-hub.js"></script>
 <script src="js/master-marks.js"></script>
 <script src="js/carrier-migration.js"></script>

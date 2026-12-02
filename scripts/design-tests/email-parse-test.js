@@ -105,4 +105,16 @@ r = p("1. THCD: USD 120/20’/40’HQ\n2. SEALF: USD 15/container.\n(3) Clearanc
 chk('行頭の番号・品名の後ろの「:」「.」を外し、「/20’/40’HQ」「/vehicle」「/葉」を単位にし、「At cost」は実費', its(r).length === 5 && its(r)[0].name === 'THCD' && its(r)[0].unit === "20'/40'HQ" && its(r)[1].name === 'SEALF' && its(r)[1].unit === 'container' && its(r)[2].name === 'Clearance Fee' && its(r)[2].unit === 'vehicle' && its(r)[3].name === '通関料金' && its(r)[3].unit === '葉' && its(r)[4].name === 'Extra charges' && its(r)[4].actual, its(r));
 r = p("1.5 CBM 海上運賃 USD 30");
 chk('小数「1.5」は行頭の番号として外さない', its(r)[0].name.startsWith('1.5'), its(r));
+r = p("海上運賃 USD 1,200 /20GP\n※燃料サーチャージは別途\n\n【リマーク】\n・有効期限は今月末まで\n\nよろしくお願いいたします。\n以上、ご検討のほどお願い申し上げます。\n山田");
+chk('リマークの見出しのあとの結びのあいさつ（よろしく…・以上…）と署名はリマークにしない', (r.remarks || []).map(x => x.text).join('|') === '燃料サーチャージは別途|有効期限は今月末まで', r.remarks);
+r = p("【備考】\n今後ともよろしくお願いいたします。\nご不明点がございましたらお知らせください。");
+chk('結びのあいさつだけの備考はリマークにしない', (r.remarks || []).length === 0, r.remarks);
+r = p("【リマーク】\n書類は前日までにご提出をお願いします。\nよろしくお願いいたします。");
+chk('「お願いします」で終わる注記（書類の提出など）は残し、結びのあいさつだけ外す', (r.remarks || []).map(x => x.text).join('|') === '書類は前日までにご提出をお願いします。', r.remarks);
+r = p("Ocean Freight: OSAKA / BUSAN 40’ USD 1500\nOVW (over weight / 20' only) 20' USD 150");
+chk('金額の直前のサイズ「40’」「20’」（GP/HC なし）を単位にし、品名に残さない', its(r).length === 2 && its(r)[0].name === 'Ocean Freight: OSAKA / BUSAN' && its(r)[0].unit === "40'" && its(r)[1].name === "OVW (over weight / 20' only)" && its(r)[1].unit === "20'", its(r));
+r = p("待機料（課税） : ¥3,000/時間（FREE 2時間）\n作業料 : USD 80/hour");
+chk('「/時間」「/hour」を単位として読む', its(r).length === 2 && its(r)[0].unit === '時間' && its(r)[1].unit.toLowerCase() === 'hour', its(r));
+r = p("待機料 : ¥3,000/時間（FREE 2時間）\n横持料: ¥20,000/20DC（2軸・3軸同額）");
+chk('金額のあとの括弧書きは備考へ（品名に「 : （…）」を残さない）', its(r).length === 2 && its(r)[0].name === '待機料' && /FREE 2時間/.test(its(r)[0].note) && its(r)[1].name === '横持料' && its(r)[1].unit === '20DC' && /2軸・3軸同額/.test(its(r)[1].note), its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

@@ -67,7 +67,7 @@
     return (window.mnAll ? window.mnAll() : []).map(n => ({
       type: 'news', id: 'n:' + n.id, at: n.created_at || n.news_date, who: n.created_by, title: n.title, body: n.body || '',
       sub: ((K[n.kind] || {}).icon || '📰') + ' ' + ((K[n.kind] || {}).label || '') + '　' + String(n.news_date || '').replace(/-/g, '/'),
-      company: n.name, field: n.field,
+      company: n.name || (n.field === 'other' ? 'その他' : ''), field: n.field,
     }));
   }
   async function _cases() {
@@ -128,6 +128,7 @@
     const T = TYPES[x.type];
     const isNew = _seenBefore && _t(x.at) > _seenBefore && x.who !== _me();
     const target = x.type === 'comment' ? `<button type="button" class="sf-open" data-sf="case" data-id="${_esc(x.presetId)}">💼 案件を開く</button>`
+      : x.field === 'other' ? `<span class="sf-open sf-open-other">📌 ${_esc(x.company || 'その他')}</span>`
       : x.company ? `<button type="button" class="sf-open" data-sf="master" data-k="${x.type}" data-f="${_esc(x.field || 'customer')}" data-name="${_esc(x.company)}">${x.field === 'sv' ? '🤝' : '🏢'} ${_esc(x.company)}</button>` : '';
     return `<li class="sf-item sf-t-${x.type}${x.important ? ' is-imp' : ''}${isNew ? ' is-new' : ''}">
       <span class="sf-ico" aria-hidden="true">${T.icon}</span>
@@ -208,4 +209,10 @@
     _seenSet(Date.now());   // 次に開いたとき、ここから後の書き込みを「新着」にする
   };
   window.shareFeedReload = () => load(true).then(paint);
+  // ホーム画面（js/home.js）の「お知らせ・新着」用：新しい順に n 件（読むだけ・60 秒は読み直さない）
+  window.shareFeedLatest = async function (n) {
+    try { await load(false); } catch (_) {}
+    const seen = _seenGet(), me = _me();
+    return _items.slice(0, n || 3).map(x => Object.assign({}, x, { unread: _t(x.at) > seen && (!me || x.who !== me) }));
+  };
 })();

@@ -43,6 +43,16 @@
     const v = (document.getElementById('qf-subtotal-mode')?.value || '').trim();
     return SUBTOTAL_MODES.includes(v) ? v : 'auto';
   }
+  // パターン名を出すか（案件ごと・隠し項目 #qf-pattern-names。空＝出す／'0'＝出さない）
+  function loadPatternNames() {
+    return (document.getElementById('qf-pattern-names')?.value || '').trim() !== '0';
+  }
+  function savePatternNames(on) {
+    const f = document.getElementById('qf-pattern-names');
+    if (f) f.value = on ? '' : '0';
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+    if (f) f.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   function saveSubtotalMode(v) {
     const f = document.getElementById('qf-subtotal-mode');
     if (f) f.value = (v === 'auto' || !SUBTOTAL_MODES.includes(v)) ? '' : v;
@@ -631,6 +641,7 @@
     // 小計の出し方（PDF 出力設定「小計の表示」・案件ごとに保存）：auto＝おまかせ（下記の既定の判断）／all＝両方／
     // subcon＝サブコン小計だけ／pattern＝パターン小計だけ／none＝出さない。手で入れた「小計」行（qd-sub）は対象外
     const _stMode = loadSubtotalMode();
+    const _ptNames = loadPatternNames();   // OFF＝パターンの見出し行（📋 パターン名）を出さない（小計は「↳ 小計」のまま）
     const _ptPush = () => {
       // パターン小計はサブコン内に2パターン以上あるときだけ出す
       // （1パターンのみだと直後のサブコン小計と同額の小計行が2行並び冗長）
@@ -680,17 +691,15 @@
       const jpy = Math.ceil(_toJPY(sub, r.bc || 'JPY'));      // JPY換算
       const _jpyHi = _rgAmt ? Math.ceil(_toJPY(_rgAmt.hi, r.bc || 'JPY')) : jpy;   // 幅のある行の上限（JPY）。サブコン・パターン小計の「下限〜上限」用
       // 外貨建ては輸出免税が原則（Excel/プレビューと同一ポリシー）。課税は JPY 建て行のみ。
-      // 消費税は行ごとに切り上げて積み上げ、各出力経路（御見積書/プレビュー/Excel）で一致させる。
+      // 消費税は課税対象（円）の合計から 1 回だけ計算し 1 円未満は切り捨て（SharedCalc.taxAmount・全経路で同じ）。
       const isActual = r._actual;   // 実費（金額未確定・合計除外・単価/金額は「実費」表示）
       const isCond   = r._cond;     // 都度請求（発生時のみ・金額は表示・合計に加算しない）
       const isRef    = r._ref;      // 参考情報（金額は表示・合計に加算しない）
       if (!isActual && !isCond && !isRef) {
         const jpyHi = _rgAmt ? Math.ceil(_toJPY(_rgAmt.hi, r.bc || 'JPY')) : jpy;   // 幅のある行の上限（JPY）
         if (r.taxed && (r.bc || 'JPY') === 'JPY') {
-          taxableSub += jpy;
-          taxSum += Math.ceil(jpy * taxRate);
+          taxableSub += jpy;      // 消費税は最後に課税対象の合計から 1 回だけ計算する（SharedCalc.taxAmount）
           taxableSubHi += jpyHi;
-          taxSumHi += Math.ceil(jpyHi * taxRate);
         } else {
           exemptSub += jpy;
           exemptSubHi += jpyHi;
@@ -759,7 +768,7 @@
         if (_ptHas && p !== _ptKey) { _ptPush(); _catKey = null; }
         if (!_ptHas || p !== _ptKey) {
           _ptKey = p;
-          lineHTML.push(`<tr class="qd-pattern-head"><td colspan="5">📋 ${esc(_ptKey || t('noPattern'))}</td></tr>`);
+          if (_ptNames) lineHTML.push(`<tr class="qd-pattern-head"><td colspan="5">📋 ${esc(_ptKey || t('noPattern'))}</td></tr>`);
           // パターン別リマーク（「見積書に表示」がONのときのみ御見積書PDFにも表示）
           if (_ptKey) {
             const _rmP = (typeof getSubconRemarks === 'function' ? getSubconRemarks()[_scKey + '||' + _ptKey] : null);
@@ -810,7 +819,9 @@
       lineHTML.push(`<tr class="qd-remark"><td colspan="5">※ ${_curLangEn ? 'Totals are shown as a range because some items are quoted as a range (lower to upper amount).' : '「〜」で幅を示した項目を含むため、合計も下限〜上限の幅で表示しています。'}</td></tr>`);
     }
 
-    const tax   = taxSum;   // 行ごと切り上げの合計（Math.floor 一括計算からの修正）
+    taxSum   = SharedCalc.taxAmount(taxableSub, taxRate);     // 課税対象の合計から 1 回だけ（1 円未満切り捨て）
+    taxSumHi = SharedCalc.taxAmount(taxableSubHi, taxRate);
+    const tax   = taxSum;
     const total = taxableSub + exemptSub + tax;
     const totalHi = taxableSubHi + exemptSubHi + taxSumHi;   // 幅（〜）のある行を上限で数えた合計
     // 幅のある行を含むときは、合計を「下限〜上限」で表示する
@@ -989,6 +1000,10 @@
                   <option value="none">小計を出さない</option>
                 </select></div>
               </div>
+              <label class="qd-toggle" title="OFFにすると、パターンの見出し行（📋 FCL案 など）を御見積書に出しません（この案件に保存）。パターンの小計は「↳ 小計」として残ります。">
+                <span class="qd-toggle-l">パターン名を出す<small>📋 FCL案 などの見出し</small></span>
+                <input type="checkbox" id="qdPatternNames"><span class="qd-toggle-sw"></span>
+              </label>
               <label class="qd-toggle" title="ONにすると、貿易条件（インコタームズ）の下に、費用とリスクを売主・買主のどちらが負うかを示す図を入れます。往復案件で往路と復路の条件が違うときは2つ並べます。">
                 <span class="qd-toggle-l">📐 貿易条件の図解<small>売主／買主の分担</small></span>
                 <input type="checkbox" id="qdIncoDiagram"><span class="qd-toggle-sw"></span>
@@ -1027,6 +1042,8 @@
       }
       const stSel = overlay.querySelector('#qdSubtotalMode');
       if (stSel) stSel.addEventListener('change', () => { saveSubtotalMode(stSel.value); refreshQuoteDoc(); });
+      const pnChk = overlay.querySelector('#qdPatternNames');
+      if (pnChk) pnChk.addEventListener('change', () => { savePatternNames(pnChk.checked); refreshQuoteDoc(); });
       const incoChk = overlay.querySelector('#qdIncoDiagram');
       if (incoChk) incoChk.addEventListener('change', () => {
         if (typeof window.setIncoDiagramEnabled === 'function') window.setIncoDiagramEnabled(incoChk.checked);
@@ -1052,6 +1069,8 @@
     if (hideChk) hideChk.checked = loadHideTotal();
     const stSel2 = overlay.querySelector('#qdSubtotalMode');
     if (stSel2) stSel2.value = loadSubtotalMode();
+    const pnChk2 = overlay.querySelector('#qdPatternNames');
+    if (pnChk2) pnChk2.checked = loadPatternNames();
     const incoChk2 = overlay.querySelector('#qdIncoDiagram');
     if (incoChk2) incoChk2.checked = typeof window.incoDiagramEnabled === 'function' && window.incoDiagramEnabled();
     const autoChk2 = overlay.querySelector('#qdAutoStatus');

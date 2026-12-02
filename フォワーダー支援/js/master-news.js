@@ -48,7 +48,7 @@
   // 名前は別名・表記ゆれを代表名にそろえて照合する
   const _canon = (field, name) => {
     const v = String(name || '').trim();
-    return v && typeof window.nameCanon === 'function' ? (window.nameCanon(field, v) || v) : v;
+    return v && field !== 'other' && typeof window.nameCanon === 'function' ? (window.nameCanon(field, v) || v) : v;
   };
   const _sorted = a => a.slice().sort((x, y) => String(y.news_date).localeCompare(String(x.news_date)) || String(y.created_at).localeCompare(String(x.created_at)));
   window.mnFor = (field, name) => { const co = _canon(field, name); return _sorted(_items.filter(n => n.field === field && _canon(field, n.name) === co)); };
@@ -75,13 +75,13 @@
   }
   window.mnSave = function (r) {
     const title = String(r.title || '').trim();
-    if (!r.name || !title) { _toast('ニュースの見出しを入力してください', 'warn'); return Promise.resolve(false); }
+    if ((!r.name && r.field !== 'other') || !title) { _toast('ニュースの見出しを入力してください', 'warn'); return Promise.resolve(false); }
     const url = String(r.url || '').trim();
     if (url && !_safeUrl(url)) { _toast('リンクは http:// または https:// で始まる URL を入れてください', 'warn'); return Promise.resolve(false); }
     const row = { kind: KINDS[r.kind] ? r.kind : 'news', news_date: /^\d{4}-\d{2}-\d{2}$/.test(r.news_date || '') ? r.news_date : _today(), title,
       body: String(r.body || '').trim() || null, url: url || null, updated_by: _me(), updated_at: new Date().toISOString() };
     if (r.id) return _write(t => t.update(row).eq('id', r.id), '✅ ニュースを更新しました');
-    return _write(t => t.insert(Object.assign(row, { field: r.field, name: _canon(r.field, r.name), created_by: _me() })), '✅ ニュースを登録しました');
+    return _write(t => t.insert(Object.assign(row, { field: r.field, name: _canon(r.field, r.name || ''), created_by: _me() })), '✅ ニュースを登録しました');
   };
   window.mnDelete = id => _write(t => t.delete().eq('id', id), 'ニュースを削除しました');
 

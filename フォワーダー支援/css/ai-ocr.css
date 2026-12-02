@@ -16,8 +16,17 @@
 #aoModal .ao-tool[aria-pressed="true"] { background: #e8f0fb; border-color: #2f5fb3; color: #1d3f7a; font-weight: 600; }
 #aoModal .ao-pager { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 #aoModal .ao-hint { margin: 6px 0; font-size: var(--text-sm, 13px); color: var(--text-muted, #57606a); }
-#aoModal .ao-stage { position: relative; display: inline-block; max-width: 100%; border: 1px solid var(--border, #d0d7de); background: #f6f7f9; touch-action: none; }
-#aoModal #aoCanvas { display: block; max-width: 100%; max-height: 58vh; cursor: crosshair; }
+#aoModal .ao-scroll { overflow: auto; max-height: 58vh; max-width: 100%; border: 1px solid var(--border, #d0d7de); background: #f6f7f9; }
+#aoModal .ao-stage { position: relative; display: inline-block; vertical-align: top; touch-action: none; }
+#aoModal #aoCanvas { display: block; max-width: none; max-height: none; cursor: crosshair; }
+#aoModal .ao-zoom { display: inline-flex; align-items: center; gap: 2px; }
+#aoModal .ao-zoom button { min-width: 36px; padding: 4px 8px; }
+#aoModal #aoZoom { min-width: 58px; font-variant-numeric: tabular-nums; }
+#aoModal .ao-pgsend { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: var(--text-sm, 13px); cursor: pointer; }
+#aoModal .ao-pgsend input { width: 16px; height: 16px; }
+#aoModal .ao-pages { margin: 0 0 6px; font-size: var(--text-sm, 13px); display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#aoModal .ao-pages[hidden] { display: none; }
+#aoModal .ao-pages .ao-yet { color: #9a4a06; }
 #aoModal .ao-sel { position: absolute; pointer-events: none; }
 #aoModal .ao-sel.is-crop { border: 2px dashed #2f5fb3; background: rgba(47, 95, 179, .08); }
 #aoModal .ao-sel.is-black { background: rgba(0, 0, 0, .7); }
@@ -34,3 +43,24 @@
   #aoModal .ao-foot button { flex: 1 1 100%; }
 }
 @media print { #aoModal { display: none !important; } }
+
+/* 🤖 文を AI で読む（メール取込・email-import.js eiAiRead） */
+#tab-quote-make .ei-parse-bar .ei-ai-btn, .ei-parse-bar .ei-ai-btn { padding: 6px 14px; min-height: 36px; border: 1px solid #2f5fb3; border-radius: 6px; background: #fff; color: #1d3f7a; font-weight: 600; cursor: pointer; font-family: inherit; font-size: var(--text-sm, 13px); }
+#tab-quote-make .ei-unread .ei-unread-ai { margin-top: 8px; padding: 5px 12px; border: 1px solid #2f5fb3; border-radius: 6px; background: #2f5fb3; color: #fff; cursor: pointer; font-size: var(--text-sm, 13px); font-weight: 600; }
+.ei-ai-preview { margin-top: 8px; }
+.ei-ai-preview .ei-ai-pv-h { font-size: var(--text-xs, 12px); color: var(--text-muted, #57606a); margin-bottom: 4px; }
+.ei-ai-preview pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; background: #f6f7f9; border: 1px solid var(--border, #d0d7de); border-radius: 6px; padding: 8px 10px; font-size: var(--text-xs, 12px); line-height: 1.6; margin: 0 0 8px; }
+.ei-ai-preview .ei-ai-ok { display: flex; gap: 8px; align-items: flex-start; font-size: var(--text-sm, 13px); cursor: pointer; }
+.ei-ai-preview .ei-ai-ok input { margin-top: 3px; width: 16px; height: 16px; }
+#tab-quote-make #eiReviewWrap .ei-ccy.ei-need { border-color: #d1242f; background: #fff1f0; }
+
+/* 🔢 AI の料金（目安）の合計 */
+.ao-cost { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--bg-subtle, #f6f8fa); border: 1px solid var(--border, #d0d7de); font-size: var(--text-sm, 13px); color: var(--text, #1f2328); }
+.ao-cost summary { cursor: pointer; line-height: 1.6; }
+.ao-cost summary b { margin: 0 6px; }
+.ao-cost ul { margin: 6px 0 0; padding-left: 18px; }
+.ao-cost li { margin: 2px 0; }
+.ao-cost-sub { margin-top: 6px; font-weight: 600; }
+.ao-cost-note { margin: 6px 0 0; color: var(--text-muted, #57606a); font-size: var(--text-xs, 12px); }
+.ao-cost.is-missing { color: var(--text-muted, #57606a); }
+.ei-ai-cost { margin-top: 10px; }

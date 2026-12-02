@@ -6565,3 +6565,14 @@ html.theme-quiet #sqPanel { --sq-pri: var(--q-accent, #2f5fb3); --sq-pri-50: var
 .ei-prop button { min-height: 30px; padding: 2px 12px; border-radius: 6px; border: 1px solid #98a2b3; background: #fff; cursor: pointer; }
 .ei-prop .ei-prop-ok { background: #2f5fb3; border-color: #2f5fb3; color: #fff; }
 .ei-prop button:disabled { opacity: .5; cursor: default; }
+
+/* ニュースの投稿：「その他」（マスターに紐づかない）は押せない札（2026-11） */
+#tab-news .nf-target.nf-target-other { background: var(--bg-soft, #f2f4f7); color: var(--text-sub, #475467); cursor: default; }
+#tab-news .nf-target.nf-target-other:hover { text-decoration: none; }
+#tab-share .sf-open.sf-open-other { cursor: default; background: var(--bg-soft, #f2f4f7); display: inline-flex; align-items: center; }
+
+/* マスター詳細の添付：ドラッグ＆ドロップ（2026-11・alias-rules.js） */
+#mdDetailModal .master-attach-drop { margin-top: var(--sp-8, 8px); padding: 14px 12px; border: 2px dashed var(--border-md, #98a2b3); border-radius: 8px; color: var(--text-muted, #5a6475); font-size: var(--text-sm, 13px); text-align: center; background: var(--card-bg, #fff); }
+#mdDetailModal .master-attach-box.is-drag { outline: 2px solid var(--accent, #2f5fb3); outline-offset: 4px; border-radius: 8px; background: #eef3fb; }
+#mdDetailModal .master-attach-box.is-drag .master-attach-drop { border-color: var(--accent, #2f5fb3); color: var(--accent, #2f5fb3); background: #e3ecf9; font-weight: 700; }
+@media (pointer: coarse) { #mdDetailModal .master-attach-drop { display: none; } }

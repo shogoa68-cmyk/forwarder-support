@@ -168,13 +168,22 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const c = tr.querySelector('select[data-field="cat"]'); c.value = 'surcharge'; c.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 400));
     const chip = tr.querySelector('.ca-valid'); const r = { chip: vis(chip) && chip.textContent, inMore: !!tr.querySelector('.ca-dmore .w-valid') };
     chip.click(); await new Promise(r => setTimeout(r, 300));
-    const vf = tr.querySelector('[data-field="vf"]'); r.open = tr.classList.contains('ca-open'); r.vf = vis(vf) && vf.getBoundingClientRect().width > 40;
-    vf.value = '2026-12-01'; vf.dispatchEvent(new Event('input', { bubbles: true })); vf.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300));
+    const pop = document.querySelector('.ca-valid-pop'); r.open = tr.classList.contains('ca-open'); r.pop = vis(pop); r.focus = document.activeElement && document.activeElement.classList.contains('ca-vp-f');
+    const pf = pop.querySelector('.ca-vp-f'); pf.value = '2026-12-01'; pf.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300));
+    r.vf = tr.querySelector('[data-field="vf"]').value; r.focusT = document.activeElement && document.activeElement.classList.contains('ca-vp-t');
+    const pt = pop.querySelector('.ca-vp-t'); pt.value = '2026-11-01'; pt.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 100));
+    r.warn = /終了日が開始日より前/.test(pop.textContent);
+    pt.value = '2026-12-31'; pt.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300));
+    r.vt = tr.querySelector('[data-field="vt"]').value;
+    pop.querySelector('[data-x]').click(); r.closed = !document.querySelector('.ca-valid-pop');
     r.chip2 = tr.querySelector('.ca-valid').textContent; r.inMore2 = !!tr.querySelector('.ca-dmore .w-valid');
     window.caToggleDetail(tr, false); return r; });
   ok('サーチャージの行：有効期間は行の詳細の「さらに」の中（品名の欄に戻して隠さない）', vp.inMore && vp.inMore2, vp);
-  ok('サーチャージの行：項目名の後ろに「📅 期間を設定」・押すと詳細が開き期間の欄が見える', vp.chip === '📅 期間を設定' && vp.open && vp.vf, vp);
-  ok('期間を入れると札が「📅 12/1〜…」になる', /^📅 12\/1〜/.test(vp.chip2), vp);
+  ok('サーチャージの行：項目名の後ろに「📅 期間を設定」・押すと詳細を開かずにその場で期間の窓（開始の日付欄に焦点）', vp.chip === '📅 期間を設定' && !vp.open && vp.pop && vp.focus, vp);
+  ok('窓で開始日を入れると行の期間に入り、終了の欄へ移る', vp.vf === '2026-12-01' && vp.focusT, vp);
+  ok('終了日が開始日より前なら注意を出す', vp.warn, vp);
+  ok('終了日も行に入り、［完了］で閉じる', vp.vt === '2026-12-31' && vp.closed, vp);
+  ok('期間を入れると札が「📅 12/1〜12/31」になる', vp.chip2 === '📅 12/1〜12/31', vp);
   // パターンの入力（行の詳細のサブコン・パターン欄／見出しの［⋯］→ パターンを追加／選んだ行にパターンを付ける）
   const yr = () => p.evaluate(() => [...document.querySelectorAll('#tableBody tr.ca-row')].find(tr => tr.querySelector('[data-field="sv"]').value === '山田運送').id);
   const yid = await yr();
@@ -226,7 +235,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     return { vis: !!L.getClientRects().length, n: hd && hd.querySelector('.mc2-n').textContent, more: !!(hd && hd.querySelector('[data-gmore]')), add: !hd.querySelector('.mc2-add,[data-add]') && lastOfGrp && lastOfGrp.classList.contains('mc2-addrow') ? lastOfGrp.textContent : null,
       addH: lastOfGrp && Math.round(lastOfGrp.getBoundingClientRect().height), hdH: Math.round(hd.getBoundingClientRect().height), sum: hd.querySelector('.mc-sv-sum').textContent,
       top: rows[0] && rows[0].querySelector('.mc2-top .mc-nm').textContent, bot: rows[0] && rows[0].querySelector('.mc2-bot').textContent, yen: rows[0] && (rows[0].querySelector('.mc2-yen') || {}).textContent,
-      tag: rows[1] && (rows[1].querySelector('.mc2-tag') || {}).textContent, hmin: Math.min(...rows.map(r => r.getBoundingClientRect().height)) };
+      tag: rows[1] && (rows[1].querySelector('.mc2-tag:not(.is-tax)') || {}).textContent, hmin: Math.min(...rows.map(r => r.getBoundingClientRect().height)) };
   });
     ok('スマホ：見出しは 1 段（名前・行数・売・［⋯］）・［＋ 明細を追加］はグループのいちばん下（44px）', mc.vis && /^\d+行$/.test(mc.n) && mc.more && mc.add === '＋ 明細を追加' && mc.addH >= 44 && mc.hdH <= 60, mc);
   ok('スマホ：見出しの金額は「売 ¥…」（JPY 換算・外貨があれば ※）・通貨別の内訳は出さない', /^売 ¥[\d,]+※$/.test(mc.sum) && !/USD/.test(mc.sum), mc.sum);

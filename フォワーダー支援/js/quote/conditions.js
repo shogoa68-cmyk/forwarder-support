@@ -355,6 +355,8 @@
       const txEl = tr.querySelector('[data-field="tx"]');
       if (txEl?.checked) tr.classList.add('taxed');
       else tr.classList.remove('taxed');
+      // 課税なのに品名の「*」が欠けている旧データも、開いたときに付け直す
+      if (txEl?.checked && typeof window.syncTaxMark === 'function') window.syncTaxMark(rowId);
       // % 計算モード／売値ベースモードの復元
       const ppmodeEl = tr.querySelector('[data-field="ppmode"]');
       if (ppmodeEl?.value === 'pct' && typeof window._restorePctMode === 'function') {
@@ -575,6 +577,7 @@
         else { const db = tr.querySelector('.row-done-btn'); if (db) { db.classList.add('is-on'); db.title = '入力完了（クリックで解除）'; } }
       }
       else _applySrcDone(tr, row);   // 入力完了ではない行に残っている「引用元の入力完了」の記録
+      _applyImp(tr, row);   // 取り込み機能で入れた行の目印
       // 港ペア（子グループキー）を復元
       // 旧データの港ペアはパターンへ統合（パターン未設定時のみ移行）
       if (row.portPair) { const ptEl = tr.querySelector('[data-field="pt"]'); if (ptEl && !ptEl.value) ptEl.value = row.portPair; }
@@ -910,6 +913,7 @@
   }
 
   function quoteUndo() {
+    if (typeof window.quoteIsViewMode === 'function' && window.quoteIsViewMode()) { quoteShowToast('👁 閲覧中は変更できません', 'info', 2000); return; }   // ボタン・メニューから押しても閲覧中は動かさない
     snapshotNow(); // 入力途中の保留分を確定
     if (!_undoStack.length) {
       quoteShowToast('ℹ️ これ以上戻せません', 'info', 1500);
@@ -931,6 +935,7 @@
   }
 
   function quoteRedo() {
+    if (typeof window.quoteIsViewMode === 'function' && window.quoteIsViewMode()) { quoteShowToast('👁 閲覧中は変更できません', 'info', 2000); return; }   // ボタン・メニューから押しても閲覧中は動かさない
     if (!_redoStack.length) {
       quoteShowToast('ℹ️ やり直す変更がありません', 'info', 1500);
       return;
@@ -977,6 +982,26 @@
         .observe(tbody, { childList: true });
     }
   }
+
+  // 案件を開いた・新規にしたときに「元に戻す／やり直し」の履歴を空にする（2026-12・QA の指摘）。
+  // 以前は見積タブの初期化のときにしか消えず、別の案件を開いたあとに Ctrl+Z を押すと
+  // 前の案件の内容が画面に戻り、そのまま保存すると別の案件を上書きしてしまえた。
+  // 読み込みの描き直しが落ち着くまで（0.4 秒）は収録を止め、落ち着いた状態を起点にする。
+  window.quoteHistoryReset = function () {
+    clearTimeout(_snapshotTimer);
+    _undoStack.length = 0;
+    _redoStack.length = 0;
+    _historyApplying = true;
+    _updateHistoryButtonsUI();
+    setTimeout(() => {
+      clearTimeout(_snapshotTimer);
+      _historyApplying = false;
+      _undoStack.length = 0;
+      _redoStack.length = 0;
+      _resyncLastSnapshot();
+      _updateHistoryButtonsUI();
+    }, 400);
+  };
 
   // ===== 参照URL：貼り付けたURLを自動リンク化（複数可・改行/空白区切り） =====
   const _ruEsc = s => String(s)
@@ -1326,6 +1351,7 @@
         if (tr.dataset.srcFrom) rowObj.srcFrom = tr.dataset.srcFrom;
       }
       if (tr.dataset.portPair) rowObj.portPair = tr.dataset.portPair; // 港ペア（子グループ）
+      if (tr.dataset.imp) { try { const im = JSON.parse(tr.dataset.imp); if (im && im.k) rowObj.imp = im; } catch (e) {} }   // 取り込み機能で入れた行の目印
       rows.push(rowObj);
     });
     // _rowFormat: v3 = 小計行・リマーク行を含む型付きオブジェクト配列
@@ -1467,10 +1493,10 @@
   window.routeSubcons = function () {
     const out = [], seen = new Set();
     const norm = v => (typeof subconNormKey === 'function') ? subconNormKey(v) : String(v || '').trim().toLowerCase();
-    const add = (name, side, sideLabel, cat) => {
+    const add = (name, side, sideLabel, cat, rst) => {
       const v = String(name || '').trim(); if (!v) return;
       const k = norm(v); if (!k || seen.has(k)) return;
-      seen.add(k); out.push({ name: v, side, sideLabel, cat });
+      seen.add(k); out.push({ name: v, side, sideLabel, cat, rst: rst || '' });
     };
     const zone = (on, defArea, pieces, side, label, cat) => {
       if (!on) return;
@@ -1478,13 +1504,16 @@
       pieces.forEach(([pid, area]) => { if (document.getElementById(pid)?.checked) _getAllScValues(area).forEach(v => add(v, side, label, cat)); });
     };
     zone(_zone1On, 'z1DefaultScArea', [['piece-pickup', 'sc-pickup'], ['piece-wh-origin', 'sc-wh-origin'], ['piece-customs-e', 'sc-customs-e']], 'origin', '出発地側', 'domestic');
-    const act = _routeEntries.filter(r => r.enabled !== false);
-    if (act.length) {
-      act.forEach(r => {
-        add(r.carrier, 'main', '幹線輸送', 'ocean');
-        (Array.isArray(r.segs) ? r.segs : []).forEach(x => x && add(x.carrier, 'main', '幹線輸送', 'ocean'));
+    // 航路は採用したものだけでなく、検討中・使用不可のものも出す（採用の前に複数のサブコンを比べるため・2026-12）。
+    // 同じ会社が複数の航路にあるときは 採用 → 検討中 → 使用不可 の順に 1 つだけ（rst＝''／'cand'／'ng'）。
+    if (_routeEntries.length) {
+      const rank = r => r.ng ? 2 : (r.enabled !== false ? 0 : 1);
+      _routeEntries.slice().sort((a, b) => rank(a) - rank(b)).forEach(r => {
+        const rst = ['', 'cand', 'ng'][rank(r)];
+        add(r.carrier, 'main', '幹線輸送', 'ocean', rst);
+        (Array.isArray(r.segs) ? r.segs : []).forEach(x => x && add(x.carrier, 'main', '幹線輸送', 'ocean', rst));
       });
-    } else if (!_routeEntries.length) {
+    } else {
       add(document.getElementById('z2Carrier')?.value, 'main', '幹線輸送', 'ocean');
     }
     zone(_zone3On, 'z3DefaultScArea', [['piece-customs-i', 'sc-customs-i'], ['piece-wh-dest', 'sc-wh-dest'], ['piece-deliver', 'sc-deliver']], 'dest', '到着地側', 'overseas');
@@ -2954,6 +2983,7 @@
     setText('cdTotRt',  rt.toFixed(3));
     setText('cdTotCw',  SharedCalc.fmtCw(cw));  // 0.5kg 精度を保つ（Math.round だと 12.5→13）
     setText('cdTotCbmReflect', totCbm > 0 ? totCbm.toFixed(3) : '0.000');
+    setText('cdTotQtyReflect', totQty.toLocaleString());
 
     // 重量・容積（概算）欄は廃止。明細合計を直接保持してプレビュー等で参照
     // hidden に R/T・CW も保持（プレビュー等で参照可能に）
@@ -4501,10 +4531,14 @@
     if (!links.length) { panel.style.display = 'none'; panel.innerHTML = ''; done(); return; }
 
     const icon = c.icon || '';
+    // 入力したキャリア名・リンクの名前／説明は必ず無害化して入れる（2026-12・QA の指摘：
+    // 以前はそのまま innerHTML に入れていたため、キャリア名に <img onerror=…> を入れるとスクリプトが動いた）。
+    // リンクは http／https だけ（javascript: などは出さない）。
+    const _okUrl = u => /^https?:\/\//i.test(String(u || '').trim()) && !(typeof window.isUnsafeUrl === 'function' && window.isUnsafeUrl(u));
     panel.innerHTML =
-      `<span class="carrier-links-name">${icon} ${val}</span>` +
-      links.map(l =>
-        `<a class="carrier-link-chip" href="${l.url}" target="_blank" rel="noopener" title="${l.title}">${l.label}</a>`
+      `<span class="carrier-links-name">${_ruEsc(icon)} ${_ruEsc(val)}</span>` +
+      links.filter(l => _okUrl(l.url)).map(l =>
+        `<a class="carrier-link-chip" href="${_ruEsc(l.url)}" target="_blank" rel="noopener" title="${_ruEsc(l.title)}">${_ruEsc(l.label)}</a>`
       ).join('');
     panel.style.display = 'flex';
     done();
@@ -4598,6 +4632,58 @@ function _applySrcDone(tr, row) {
   tr.classList.add('row-src-done');
 }
 
+// 取り込み機能（📥 取り込み＝テキスト／PDF／画像の AI 読み取り・文の AI 読み取り、類似案件からの行の追加）で入れた行の目印
+//   行オブジェクトの imp＝{k: 'mail'|'pdf'|'ocr'|'ai'|'case', at: ISO, by: email, from: 案件名（類似案件のとき）}
+//   画面は tr.dataset.imp（JSON）と tr.row-imported。目印は押すと外せる（確認つき）。保存・読込で残る。コピーして新規案件にすると消える
+const _IMP_LABEL = { mail: 'テキスト取込', pdf: 'PDF取込', ocr: '画像（AI）取込', ai: 'AI 読み取り', case: '類似案件から' };
+function _applyImp(tr, row) {
+  if (!tr) return;
+  if (row && row.imp && row.imp.k) { tr.dataset.imp = JSON.stringify(row.imp); tr.classList.add('row-imported'); }
+  if (typeof window.rowSyncImpTag === 'function') window.rowSyncImpTag(tr);
+}
+window.rowImpInfo = function (tr) {
+  if (!tr || !tr.dataset.imp) return null;
+  let im; try { im = JSON.parse(tr.dataset.imp); } catch (e) { return null; }
+  if (!im || !im.k) return null;
+  const label = _IMP_LABEL[im.k] || '取込';
+  const f = (im.at && typeof window.rowDoneFormat === 'function') ? window.rowDoneFormat(im.at, im.by || '') : null;
+  const when = f ? f.text : '';
+  const title = '📥 ' + label + 'で取り込んだ行' + (im.from ? '（案件「' + im.from + '」）' : '') + (when ? '：' + when : '') + '。中身を確かめたら、押すと目印を外せます';
+  return { k: im.k, label, at: im.at || '', by: im.by || '', from: im.from || '', when, title };
+};
+// 目印の札（旧い画面＝品名の欄の下。新しい画面は cost-a.js が項目名の後ろに出す）
+window.rowSyncImpTag = function (tr) {
+  if (!tr) return;
+  const info = window.rowImpInfo(tr);
+  let tag = tr.querySelector('td.name-cell .row-imp-tag');
+  if (!info) { if (tag) tag.remove(); tr.classList.remove('row-imported'); return; }
+  tr.classList.add('row-imported');
+  if (!tag) {
+    const nm = tr.querySelector('td.name-cell input[data-field="nm"]'); if (!nm) return;
+    tag = document.createElement('button'); tag.type = 'button'; tag.className = 'row-imp-tag'; tag.tabIndex = -1;
+    tag.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); window.rowAskClearImp(tr); });
+    nm.after(tag);
+  }
+  const t = '📥 ' + info.label;
+  if (tag.textContent !== t) tag.textContent = t;
+  if (tag.title !== info.title) { tag.title = info.title; tag.setAttribute('aria-label', info.title); }
+};
+window.rowClearImp = function (tr) {
+  if (!tr || !tr.dataset.imp) return;
+  delete tr.dataset.imp; tr.classList.remove('row-imported');
+  window.rowSyncImpTag(tr);
+  if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
+};
+window.rowAskClearImp = async function (tr) {
+  const info = window.rowImpInfo(tr); if (!info) return;
+  const nm = (tr.querySelector('[data-field="nm"]') || {}).value || '（項目名なし）';
+  let yes;
+  if (typeof window.uiConfirm === 'function') {
+    yes = await window.uiConfirm({ title: '「' + nm + '」の取り込みの目印を外しますか？', lines: [info.title.replace(/。中身を確かめたら.*$/, ''), '行の中身は変わりません。'], okLabel: '目印を外す' });
+  } else yes = confirm('取り込みの目印を外しますか？');
+  if (yes) window.rowClearImp(tr);
+};
+
 // 選択した行オブジェクト配列を現在のテーブル末尾に追加する
 window.appendQuoteRows = function(rowObjects) {
   if (!rowObjects || !rowObjects.length) return 0;
@@ -4637,6 +4723,7 @@ window.appendQuoteRows = function(rowObjects) {
     const tr = tbody.lastElementChild;
     _applyCells(tr, cells);
     _applySrcDone(tr, row);   // 類似案件からのインポート：引用元で入力完了が押されていた日時・ユーザー（入力完了マーク自体は付けない）
+    _applyImp(tr, row);       // 取り込み機能で入れた行の目印
     regularTrs.push(tr);
     parentTr = tr;
   });
@@ -4646,10 +4733,10 @@ window.appendQuoteRows = function(rowObjects) {
 };
 
 // ---------- 物量計算結果を見積テーブルに反映 ----------
-// key: 'rt' → 単位 RT の行、'cw' → 単位 KG の行、'cbm' → 単位 M3/CBM の行
+// key: 'rt' → 単位 RT の行、'cw' → 単位 KG の行、'cbm' → 単位 M3/CBM の行、'pcs' → 単位 個・PCS・PKG などの行
 window.reflectToQuote = function(key) {
   const m = _lastCargoMetrics;
-  if (!m || (m.rt === 0 && m.cw === 0 && m.cbm === 0)) {
+  if (!m || (m.rt === 0 && m.cw === 0 && m.cbm === 0 && !(m.qty > 0))) {
     if (typeof quoteShowToast === 'function') quoteShowToast('先に物量情報を入力してください', 'warn');
     return;
   }
@@ -4659,6 +4746,8 @@ window.reflectToQuote = function(key) {
     rt:  { value: m.rt > 0 ? Math.max(m.rt, 1) : m.rt, label: 'R/T',  fmt: round3,  units: ['RT', 'R/T', 'W/M'],        kinds: ['rt'] },
     cw:  { value: m.cw,  label: 'CW',   fmt: String,   units: ['KG', 'CW', 'C/W'],                          kinds: ['cw', 'kg'] },
     cbm: { value: m.cbm, label: 'CBM',  fmt: round3,  units: ['M3', 'CBM', 'M³'],                          kinds: ['cbm'] },
+    // 個数：荷姿・貨物明細の合計の個数を、単位が 個・PCS・PKG・CTN・CASE・箱 などの行へ（2026-11）
+    pcs: { value: m.qty, label: '個数', fmt: String,  units: ['個', 'PCS', 'PKG', 'CTN', 'CASE'],          kinds: ['pcs'] },
   };
   const cfg = config[key];
   if (!cfg || !cfg.value) {

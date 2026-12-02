@@ -57,6 +57,23 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  ok('タイムラインの先頭に出て（新しい順）、月の見出しがつく',/担当が佐藤さんに変更/.test(s1.first)&&s1.months.length===2&&/2026年11月/.test(s1.months[0]),s1);
  ok('投稿後はフォームが空に戻る',s1.title==='',s1);
  ok('同じ投稿がマスター詳細のニュース（mnFor）にも出る＝マスターに紐づく',s1.mn===1,s1);
+ // 「その他」（マスターに紐づかない）
+ await p.click('.nf-seg[data-v="other"]');await p.waitForTimeout(150);
+ const o0=await p.evaluate(()=>({list:document.querySelector('.nf-f-name').getAttribute('list'),ph:document.querySelector('.nf-f-name').placeholder,note:document.querySelector('.nf-note').textContent}));
+ ok('「その他」を選ぶと、名前はマスター候補を引かない自由入力（任意）',!o0.list&&/任意/.test(o0.ph)&&/紐づかず/.test(o0.note),o0);
+ await p.fill('.nf-f-name','横浜税関');await p.waitForTimeout(100);
+ ok('「その他」は未登録の注意を出さない',await p.evaluate(()=>document.querySelector('.nf-name-hint').textContent.trim()===''),null);
+ await p.fill('.nf-f-title','年末年始の通関体制');await p.click('[data-nf="save"]');await p.waitForTimeout(400);
+ const o1=await p.evaluate(()=>({last:window.__rows[window.__rows.length-1],tag:(document.querySelector('.nf-target-other')||{}).textContent||'',btn:!!document.querySelector('.nf-target-other[data-nf]')}));
+ ok('「その他」で投稿すると field=other・名前そのままで保存され、押せない札で出る',o1.last.field==='other'&&o1.last.name==='横浜税関'&&/横浜税関/.test(o1.tag)&&!o1.btn,o1);
+ await p.click('.nf-seg[data-v="other"]');await p.waitForTimeout(100);
+ await p.fill('.nf-f-title','業界全体の運賃改定');await p.click('[data-nf="save"]');await p.waitForTimeout(400);
+ ok('「その他」は対象の名前が空でも投稿できる',await p.evaluate(()=>{const r=window.__rows[window.__rows.length-1];return r.field==='other'&&r.name===''&&r.title==='業界全体の運賃改定';}),null);
+ await p.click('.nf-chip[data-v="other"]');await p.waitForTimeout(150);
+ ok('「その他」で絞ると その他の 2 件だけ',await p.evaluate(()=>document.querySelectorAll('.nf-item').length===2&&/その他/.test(document.querySelector('.nf-chip[data-v="other"]').textContent)),null);
+ await p.evaluate(async()=>{for(const r of window.__rows.filter(r=>r.field==='other'))await window.mnDelete(r.id);});await p.waitForTimeout(300);
+ await p.click('.nf-chip[data-v="all"]');await p.waitForTimeout(100);
+ await p.click('.nf-seg[data-v="customer"]');await p.waitForTimeout(100);
  // 絞り込み
  await p.click('.nf-chip[data-v="sv"]');await p.waitForTimeout(150);
  ok('「サブコン」で絞ると サブコンの 1 件だけ',await p.evaluate(()=>document.querySelectorAll('.nf-item').length===1&&/ABC運輸/.test(document.querySelector('.nf-item').textContent)),null);

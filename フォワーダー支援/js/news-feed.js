@@ -8,7 +8,8 @@
   const _who = e => (typeof window._nameFor === 'function' ? window._nameFor(e) : String(e || '').split('@')[0]);
   const _logged = () => !!(typeof window.cloudCurrentUser === 'function' && window.cloudCurrentUser());
   const _today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-  const FIELDS = { customer: { label: 'お客様', icon: '🏢', list: 'custSuggestions' }, sv: { label: 'サブコン', icon: '🤝', list: 'svSuggestions' } };
+  const FIELDS = { customer: { label: 'お客様', icon: '🏢', list: 'custSuggestions' }, sv: { label: 'サブコン', icon: '🤝', list: 'svSuggestions' }, other: { label: 'その他', icon: '📌', list: '' } };
+  // 「その他」＝お客様・サブコン以外の情報（税関・港湾・業界全体など）。マスターには紐づかず、対象の名前は自由入力・空でもよい
   const _canon = (f, n) => { const v = String(n || '').trim(); return v && typeof window.nameCanon === 'function' ? (window.nameCanon(f, v) || v) : v; };
   const _norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
@@ -19,6 +20,7 @@
 
   // マスターに登録されているか（別名も代表名にそろえて）。読み込み前は 'unknown'
   function masterState(field, name) {
+    if (field === 'other') return 'free';
     if (typeof window.statsMasterState !== 'function') return 'unknown';
     return window.statsMasterState(field, _canon(field, name));
   }
@@ -32,7 +34,7 @@
     return `<form class="nf-form" onsubmit="return false">
       <div class="nf-form-h">${edit ? '✏️ ニュースを直す' : '＋ ニュースを投稿'}</div>
       <div class="nf-row"><span class="nf-lab">だれの情報？</span><span class="nf-segs">${fOpts}</span>
-        <input type="text" class="nf-f-name" list="${FIELDS[f].list}" autocomplete="off" placeholder="${FIELDS[f].label}の名前（マスターから選ぶ）" value="${_esc(edit ? edit.name : (st.draftName || ''))}"${edit ? ' disabled' : ''}></div>
+        <input type="text" class="nf-f-name"${FIELDS[f].list ? ` list="${FIELDS[f].list}"` : ''} autocomplete="off" placeholder="${f === 'other' ? '対象（任意：税関・港湾・業界全体など）' : FIELDS[f].label + 'の名前（マスターから選ぶ）'}" value="${_esc(edit ? edit.name : (st.draftName || ''))}"${edit ? ' disabled' : ''}></div>
       <div class="nf-name-hint" aria-live="polite"></div>
       <div class="nf-row"><label class="nf-lab2">日付<input type="date" class="nf-f-date" value="${_esc(edit ? edit.news_date : _today())}"></label>
         <label class="nf-lab2">種類<select class="nf-f-kind">${kOpts}</select></label></div>
@@ -40,7 +42,7 @@
       <textarea class="nf-f-body" rows="3" placeholder="くわしい内容（任意：だれから聞いたか・新しい住所・連絡先など）">${_esc(edit ? edit.body || '' : '')}</textarea>
       <input type="text" class="nf-f-url" placeholder="参考リンク（任意：https://…）" value="${_esc(edit ? edit.url || '' : '')}">
       <div class="nf-actions"><button type="button" class="nf-post" data-nf="save">${edit ? '💾 更新する' : '📰 投稿する'}</button>${edit ? '<button type="button" class="nf-sub" data-nf="cancel">やめる</button>' : ''}
-        <span class="nf-note">投稿は、その${edit ? FIELDS[edit.field].label : FIELDS[f].label}のマスター詳細「ニュース」にも保存されます（社内だけ・見積書には出ません）</span></div>
+        <span class="nf-note">${f === 'other' ? '「その他」の投稿はマスターには紐づかず、このタイムラインに残ります（社内だけ・見積書には出ません）' : `投稿は、その${FIELDS[f].label}のマスター詳細「ニュース」にも保存されます（社内だけ・見積書には出ません）`}</span></div>
     </form>`;
   }
 
@@ -52,7 +54,7 @@
       <div class="nf-card">
         <div class="nf-head"><span class="nf-date">${_esc(String(n.news_date || '').replace(/-/g, '/'))}</span>
           <span class="mn-badge mn-badge-${_esc(n.kind)}">${k.icon} ${_esc(k.label)}</span>
-          <button type="button" class="nf-target" data-nf="open" data-f="${_esc(n.field)}" data-name="${_esc(n.name)}" title="この会社のニュースを見る">${F.icon} ${_esc(n.name)}</button></div>
+          ${n.field === 'other' ? `<span class="nf-target nf-target-other">${F.icon} ${_esc(n.name || 'その他')}</span>` : `<button type="button" class="nf-target" data-nf="open" data-f="${_esc(n.field)}" data-name="${_esc(n.name)}" title="この会社のニュースを見る">${F.icon} ${_esc(n.name)}</button>`}</div>
         <div class="nf-title">${_esc(n.title)}</div>
         ${n.body ? `<div class="nf-body">${_esc(n.body)}</div>` : ''}
         ${url ? `<div class="nf-link"><a href="${_esc(url)}" target="_blank" rel="noopener noreferrer">🔗 ${_esc(url.length > 60 ? url.slice(0, 60) + '…' : url)}</a></div>` : ''}
@@ -73,7 +75,7 @@
     const list = filtered();
     const K = kinds();
     const cnt = f => all.filter(n => f === 'all' || n.field === f).length;
-    const fchips = ['all', 'customer', 'sv'].map(f => `<button type="button" class="nf-chip${st.field === f ? ' is-on' : ''}" data-nf="field" data-v="${f}">${f === 'all' ? 'すべて' : FIELDS[f].icon + ' ' + FIELDS[f].label} <b>${cnt(f)}</b></button>`).join('');
+    const fchips = ['all', 'customer', 'sv', 'other'].map(f => `<button type="button" class="nf-chip${st.field === f ? ' is-on' : ''}" data-nf="field" data-v="${f}">${f === 'all' ? 'すべて' : FIELDS[f].icon + ' ' + FIELDS[f].label} <b>${cnt(f)}</b></button>`).join('');
     const kOpts = '<option value="all">種類：すべて</option>' + Object.keys(K).map(k => `<option value="${k}"${st.kind === k ? ' selected' : ''}>${K[k].icon} ${_esc(K[k].label)}</option>`).join('');
     let h = `<div class="nf-tools"><span class="nf-chips">${fchips}</span><select class="nf-kind" data-nf="kind">${kOpts}</select>
       <input type="search" class="nf-q" placeholder="会社名・見出し・内容で探す" value="${_esc(st.q)}"></div>`;
@@ -101,7 +103,7 @@
     else if (window.mnIsMissing && window.mnIsMissing()) body = '<div class="nf-empty">ニュースの保存先が未作成です。<code>docs/sql/master-news.sql</code> を Supabase で実行してください。</div>';
     else body = formHtml() + '<div class="nf-list">' + listHtml() + '</div>';
     root.innerHTML = `<div class="nf-hd"><h2 class="nf-h">📰 ニュースの投稿</h2>
-      <p class="nf-lead">お客様・サブコンから聞いた新しい情報を投稿して、チームで時系列に見られます。投稿はそれぞれのマスター詳細にも保存されます。</p></div>` + body;
+      <p class="nf-lead">お客様・サブコン・その他（税関・港湾・業界全体など）から聞いた新しい情報を投稿して、チームで時系列に見られます。お客様・サブコンの投稿はそれぞれのマスター詳細にも保存されます。</p></div>` + body;
     checkName();
   }
 
@@ -122,7 +124,7 @@
     const g = c => root.querySelector(c);
     const edit = st.editId ? window.mnAll().find(n => n.id === st.editId) : null;
     const field = edit ? edit.field : st.formField, name = edit ? edit.name : g('.nf-f-name').value.trim();
-    if (!name) { if (window.quoteShowToast) window.quoteShowToast(`${FIELDS[field].label}の名前を入れてください`, 'warn'); g('.nf-f-name').focus(); return; }
+    if (!name && field !== 'other') { if (window.quoteShowToast) window.quoteShowToast(`${FIELDS[field].label}の名前を入れてください`, 'warn'); g('.nf-f-name').focus(); return; }
     if (!edit && masterState(field, name) === 'none') {
       if (window.quoteShowToast) window.quoteShowToast(`「${name}」は${FIELDS[field].label}のマスターに未登録です。先にマスター登録してください`, 'warn', 5000);
       return;

@@ -159,7 +159,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   {
     const { ctx, p, errs } = await open(true, { legacy: {}, role: 'member' });
     const first = '#tableBody tr[id^="row-"]:not([data-type]):not([data-virtual])';
-    const hdrBtn = () => p.evaluate(() => { const b = document.querySelector('#tableBody tr.subcon-group-header .sv-hdr-import'); return { exists: !!b, shown: !!b && !b.hidden && b.offsetParent !== null, canon: b ? b.dataset.canon : '' }; });
+    const hdrBtn = () => p.evaluate(() => { const b = document.querySelector('#tableBody tr.subcon-group-header .sv-hdr-import'); return { exists: !!b, // 新画面（Design 43）では見出しのボタンは隠して［⋯］メニューの「取り込み」から押す（メニューは !hidden のときだけ項目を出す）ため、登録済みかどうかは hidden 属性で見る
+      shown: !!b && !b.hidden, canon: b ? b.dataset.canon : '' }; });
 
     await setSv(p, 'テスト運送');
     let h = await hdrBtn();
@@ -171,7 +172,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
     // ルールを先に保存（既定の通貨 USD・既定の単位）→ 通貨のない数字も読める
     await p.evaluate(() => { document.querySelector('#tableBody tr.subcon-group-header .sv-hdr-import').click(); window.icChoose('text'); }); await p.waitForTimeout(400);
-    const m = await p.evaluate(() => ({ open: document.getElementById('emailImportModal').classList.contains('open'), ctx: document.getElementById('emailImportBox').classList.contains('ei-sv-ctx'), title: document.getElementById('eiTitle').textContent, rules: !document.getElementById('eiSvCtx').hidden, newBtnHidden: getComputedStyle(document.querySelector('.ei-act-new')).display === 'none' }));
+    const m = await p.evaluate(() => ({ open: document.getElementById('emailImportModal').classList.contains('open'), ctx: document.getElementById('emailImportBox').classList.contains('ei-sv-ctx'), title: document.getElementById('eiTitle').textContent + ' ' + document.getElementById('eiSvChip').textContent, rules: !document.getElementById('eiSvCtx').hidden && !document.getElementById('eiRulesBtn').hidden, newBtnHidden: getComputedStyle(document.querySelector('.ei-act-new')).display === 'none' }));
     ok('押すとそのサブコン専用の取込ダイアログが開く（タイトルにサブコン名・「新規案件として展開」は出さない）', m.open && m.ctx && /テスト運送/.test(m.title) && m.rules && m.newBtnHidden, m);
     await p.evaluate(() => { document.getElementById('eiRuleCcy').value = 'USD'; window.eiRuleSaveDefaults(); }); await p.waitForTimeout(500);
     const saved = await p.evaluate(() => (window.__db.master_details.find(r => r.field === 'sv' && r.value === 'テスト運送') || {}).details);
@@ -205,10 +206,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
     // 通常の取込（ヘッダーの入口）は従来どおり：サブコン専用の表示が残らない
     await p.evaluate(() => { window.closeEmailImport(); window.openEmailImport(); }); await p.waitForTimeout(200);
-    const plain = await p.evaluate(() => ({ ctx: document.getElementById('emailImportBox').classList.contains('ei-sv-ctx'), box: document.getElementById('eiSvCtx').hidden, title: document.getElementById('eiTitle').textContent }));
+    const plain = await p.evaluate(() => ({ ctx: document.getElementById('emailImportBox').classList.contains('ei-sv-ctx'), box: document.getElementById('eiSvCtx').hidden && document.getElementById('eiSvChip').hidden && document.getElementById('eiRulesBtn').hidden, title: document.getElementById('eiTitle').textContent }));
     await p.evaluate(() => { document.getElementById('eiText').value = '海上運賃 USD 1,200 /20GP'; window.eiParse(); }); await p.waitForTimeout(300);
-    ok('通常のメール取込の説明文には、従来どおり「売値として取り込む」の説明がある', await p.evaluate(() => /売値として取り込む/.test(document.querySelector('#eiReviewWrap .ei-hint').textContent)), null);
-    ok('通常のメール取込では、お客様・REF#・有効期限・「単価を売値として取り込む」も従来どおり表示される', await p.evaluate(() => ['#eiF-customer', '#eiF-ref', '#eiF-valid', '#eiSellMode'].every(s => { const e = document.querySelector(s); return !!e && e.offsetParent !== null; })), null);
+    ok('通常のメール取込の説明文には、従来どおり「売値として取り込む」の説明がある', await p.evaluate(() => /売値として取り込む/.test(document.querySelector('#emailImportBox .ei-hint').textContent)), null);
+    await p.evaluate(() => { window.eiSetMode('new'); window.eiToggleMore(true); });
+    ok('通常のメール取込では、「新規案件として」を選ぶとお客様・REF#・有効期限が、「⋯」に「単価を売値として取り込む」が出る', await p.evaluate(() => ['#eiF-customer', '#eiF-ref', '#eiF-valid', '#eiSellMode'].every(s => { const e = document.querySelector(s); return !!e && e.offsetParent !== null; })), null);
     ok('通常のメール取込（サブコンを決めない入口）では、一括設定の欄は空のまま', await p.evaluate(() => document.getElementById('eiBulkSv').value === ''), await p.evaluate(() => document.getElementById('eiBulkSv').value));
     ok('通常のメール取込を開き直すと、サブコン専用の表示は残らない', !plain.ctx && plain.box && !/テスト運送/.test(plain.title), plain);
     // サブコン専用の取込を閉じたあと、別の入口（保管した原文の取り込み）を開いても、前のサブコンが持ち越されない
@@ -396,8 +398,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('「抽出できませんでした」だった文面が、4 行の明細として読める（サブコンも入る）', rows.length === 4 && rows.every(r => r.ccy === 'JPY' && r.sv === 'テスト運送') && rows[0].unit === 'M3/期' && rows[0].price === '850' && /Min/.test(rows[1].note), rows);
     ok('サブコン専用の取込では、「サブコン一括設定」の欄にもサブコン名が最初から入る（各行と同じ）', await p.evaluate(() => document.getElementById('eiBulkSv').value === 'テスト運送' && [...document.querySelectorAll('#eiReviewWrap .ei-sv')].every(i => i.value === 'テスト運送')), await p.evaluate(() => document.getElementById('eiBulkSv').value));
     const vis = sel => p.evaluate(s => { const e = document.querySelector(s); return !!e && e.offsetParent !== null; }, sel);
+    await p.evaluate(() => { window.eiSetMode('new'); window.eiToggleMore(true); window.eiToggleBulk(true); });
     ok('サブコン専用の取込では、お客様・REF#・有効期限・「単価を売値として取り込む」は表示しない（サブコン一括設定は出す）', !(await vis('#eiF-customer')) && !(await vis('#eiF-ref')) && !(await vis('#eiF-valid')) && !(await vis('#eiSellMode')) && await vis('#eiBulkSv'), [await vis('#eiF-customer'), await vis('#eiSellMode'), await vis('#eiBulkSv')]);
-    ok('サブコン専用の取込の説明文には、非表示にした「売値として取り込む」の説明が残らない', await p.evaluate(() => { const h = document.querySelector('#eiReviewWrap .ei-hint').textContent; return !/売値として取り込む/.test(h) && /課税/.test(h); }), await p.evaluate(() => document.querySelector('#eiReviewWrap .ei-hint').textContent));
+    ok('サブコン専用の取込の説明文には、非表示にした「売値として取り込む」の説明が残らない', await p.evaluate(() => { const h = document.querySelector('#emailImportBox .ei-hint').textContent; return !/売値として取り込む/.test(h) && /課税/.test(h); }), await p.evaluate(() => document.querySelector('#emailImportBox .ei-hint').textContent));
     ok('読み取れなかった行の案内は出ない（すべて読めたため）', await p.evaluate(() => !document.querySelector('#eiReviewWrap .ei-unread')), null);
     // 直して覚える → 次回から自動
     await p.evaluate(() => { const tr = document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')[3]; tr.querySelector('.ei-name').value = '東京CY搬入（ショートドレー）'; window.eiLearnFromCorrections(); }); await p.waitForTimeout(700);
@@ -542,6 +545,23 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('同じ内容は、このページから二度送らない', (await fbCalls()).length === fbSent0, fbSent0);
     await p.evaluate(() => window.closeEmailImport());
     ok('サブコンから開いた取込の評価には、サブコン名（sv）が付く', (await fbCalls()).every(x => x.sv === 'ABCキャリア'), (await fbCalls()).map(x => x.sv));
+    // ===== 押し忘れ：「覚える」を押さずに挿入しても、直した内容・評価は自動で覚える（2026-12） =====
+    await p.evaluate(() => { window.__toasts = []; const o = window.quoteShowToast; window.quoteShowToast = (m, t, ms) => { window.__toasts.push(String(m)); return o && o(m, t, ms); }; });
+    await p.evaluate(() => { window.eiOpenForSubcon('ABCキャリア'); document.getElementById('eiText').value = "書類作成代 USD 40 /BL\nおまけ料 USD 5 at cost"; window.eiParse(); }); await p.waitForTimeout(400);
+    await p.evaluate(() => { const trs = document.querySelectorAll('#eiReviewWrap .ei-table tbody tr'); const n = trs[0].querySelector('.ei-name'); n.value = 'DOC FEE'; n.dispatchEvent(new Event('change', { bubbles: true })); if (trs[1]) window.eiRate(trs[1].querySelector('.ei-rate-btn') || trs[1].firstElementChild, 'ng'); }); await p.waitForTimeout(200);
+    await p.evaluate(() => window.eiInsertRows()); await p.waitForTimeout(1800);
+    rr = await abcRules();
+    ok('押し忘れ：挿入すると、直した品名がサブコンのルールに自動で入る', rr.aliases.some(a => a.from === '書類作成代' && a.to === 'DOC FEE'), rr.aliases);
+    ok('押し忘れ：直した例（fix）が伏せた形で共有の表に記録される', (await fbCalls()).some(x => x.kind === 'fix' && /書類作成代/.test(x.shape)), await fbCalls());
+    ok('押し忘れ：自動で覚えたことを知らせる', (await p.evaluate(() => window.__toasts)).some(t => /自動で覚えました/.test(t)), await p.evaluate(() => window.__toasts));
+    // 何も直さずに挿入したときは、知らせない・保存しない
+    const saves0 = await p.evaluate(() => window.__db.master_details.find(r => r.field === 'sv' && r.value === 'ABCキャリア').details.importRules.aliases.length);
+    await p.evaluate(() => { window.__toasts = []; window.eiOpenForSubcon('ABCキャリア'); document.getElementById('eiText').value = "海上運賃 USD 1,200 /20GP"; window.eiParse(); window.eiInsertRows(); }); await p.waitForTimeout(1800);
+    ok('何も直さずに挿入したときは「覚えました」を出さない', !(await p.evaluate(() => window.__toasts)).some(t => /自動で覚えました/.test(t)) && (await p.evaluate(() => window.__db.master_details.find(r => r.field === 'sv' && r.value === 'ABCキャリア').details.importRules.aliases.length)) === saves0, await p.evaluate(() => window.__toasts));
+    // サブコンを決めない取込でも、直した例は共有の表へ記録する（ルールは作らない）
+    await p.evaluate(() => { window.openEmailImport(); document.getElementById('eiText').value = "手配料金 USD 30 /BL"; window.eiParse(); }); await p.waitForTimeout(400);
+    await p.evaluate(() => { const n = document.querySelector('#eiReviewWrap .ei-table tbody tr .ei-name'); n.value = 'HANDLING FEE'; n.dispatchEvent(new Event('change', { bubbles: true })); window.eiInsertRows(); }); await p.waitForTimeout(900);
+    ok('通常の取込：挿入すると、直した例（fix）が記録される（サブコン名なし）', (await fbCalls()).some(x => x.kind === 'fix' && /手配料金/.test(x.shape) && !x.sv), await fbCalls());
     // ===== AI からのルールの案（email_rule_proposals）：採用／却下 =====
     await p.evaluate(() => {
       window.__db.email_rule_proposals = [

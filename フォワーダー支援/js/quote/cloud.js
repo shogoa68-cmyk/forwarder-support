@@ -25,6 +25,8 @@
   // ステータス選択肢（STATUS_CHOICES）や詳細検索チップ（_renderStatusChips）は従来通り区別する。
   const DRAFT_GROUP_STATUSES = ['下書き中', '改定中', '情報待ち'];
   const DRAFT_GROUP_FILTER = '__draft_revising__';
+  // 「完了」＝受注のうち進行（業務）が最後まで済んだ案件（保存上は受注のまま・判定は ops-progress.js の opsCaseComplete）
+  const DONE_FILTER = '__done__';
 
   // 「保留」のまま何日更新されなかったら下書きに自動的に戻すか（放置防止のリマインド）
   const HOLD_STALE_DAYS = 14;
@@ -534,6 +536,7 @@
       const st = _normalizeStatus(r.status) || CLOUD_STATUS_DEFAULT;
       const matchesStatus = (_cloudStatusFilter === DRAFT_GROUP_FILTER)
         ? DRAFT_GROUP_STATUSES.includes(st)
+        : (_cloudStatusFilter === DONE_FILTER) ? (st === '受注' && _caseDone(r))
         : st === _normalizeStatus(_cloudStatusFilter);
       if (!matchesStatus) return false;
     }
@@ -647,8 +650,15 @@
   // 「情報待ち」（相手の返事待ち）の案件は、カード・行をグレーアウトして目立たなくする（自分が動く案件を見つけやすくする）
   //   「失注」はグレーアウト＋バッテン（✕）で、終わった案件だと一目で分かるようにする
   //   「受注」は王冠（👑）を被せてお祝いの見た目にする（_crownHtml）
-  function _waitCls(r) { const st = r && r.status; return st === '情報待ち' ? ' is-waiting' : st === '失注' ? ' is-lost' : st === '受注' ? ' is-won' : ''; }
-  function _crownHtml(r) { return (r && r.status === '受注') ? '<span class="cc-crown" aria-hidden="true">👑</span>' : ''; }
+  //   「辞退」はグレーアウト（情報待ちと同じ）
+  //   受注のうち、進行が最後まで済んだ案件は「完了」＝王冠の代わりに「COMPLETE」のスタンプ（判定は ops-progress.js の opsCaseComplete・保存上のステータスは受注のまま）
+  function _caseDone(r) { try { return typeof window.opsCaseComplete === 'function' && !!window.opsCaseComplete(r); } catch (e) { return false; } }
+  function _waitCls(r) { const st = r && r.status; return st === '情報待ち' ? ' is-waiting' : st === '辞退' ? ' is-waiting is-declined' : st === '失注' ? ' is-lost' : st === '受注' ? (_caseDone(r) ? ' is-won is-complete' : ' is-won') : ''; }
+  function _crownHtml(r) {
+    if (!r || r.status !== '受注') return '';
+    if (_caseDone(r)) return '<span class="cc-stamp" role="img" aria-label="完了（進行がすべて済みました）" title="完了：受注のあと、進行（業務）が最後まで済みました"><b>COMPLETE</b><small>完了</small></span>';
+    return '<span class="cc-crown" aria-hidden="true">👑</span>';
+  }
   function _isUrgent(r) {
     return !!(r && Array.isArray(r.tags) && r.tags.some(_isUrgentTag));
   }
@@ -1588,6 +1598,8 @@
     html += card(DRAFT_GROUP_FILTER, '下書き中・改定中・情報待ち', draftGroupN, 'draft');
     html += CLOUD_STATUSES.filter(st => !DRAFT_GROUP_STATUSES.includes(st))
       .map(st => card(st, _statusLabel(st), count(st), _statusClass(st))).join('');
+    // ✅ 完了（受注のうち進行まで済んだ案件・受注の件数にも含まれる）
+    html += card(DONE_FILTER, '完了', _cloudRows.filter(r => _normalizeStatus(r.status) === '受注' && _caseDone(r)).length, 'done');
     // 🔔 料金更新フォロー（要フォロー）タイル。期限超過があれば件数を強調
     const follows = _cloudRows.filter(_priceFollow);
     if (follows.length) {
@@ -1877,6 +1889,7 @@
   const LOCK_IDLE_LIMIT_MS = 10 * 60 * 1000; // 10分 無操作が続いたら「放置」とみなし自分でロックを解放（開きっぱなし対策）
   let _lockHeldId = null;                     // 自分がロック保持中の案件id
   let _lockTimer  = null;
+  let _lockGotAt  = 0;                        // ロックを取った時刻（それ以降に管理者が強制解放したかを見分ける）
   let _lastLockActivity = 0;                  // 編集中の最終操作時刻（放置判定用）
   let _lockActivityBound = false;             // 操作リスナー登録済みフラグ
 
@@ -1919,6 +1932,9 @@
     ['scroll', 'wheel', 'mousemove', 'touchstart', 'touchmove'].forEach(ev =>
       window.addEventListener(ev, mark, { capture: true, passive: true }));
   }
+  function _importBusy() {
+    return !!document.querySelector('#emailImportModal.open, #aoModal.open, #importChooser.open');
+  }
   function _startLockHeartbeat(id) {
     _stopLockHeartbeat();
     _lastLockActivity = Date.now();
@@ -1926,22 +1942,53 @@
     _lockTimer = setInterval(async () => {
       if (_lockHeldId !== id) return;
       // 10分以上 無操作なら「放置」とみなし、自分でロックを解放して閲覧モードへ
+      // 取り込み（メール・PDF・画像の AI 読み取り）の画面を開いている間は、確認に時間がかかるので放置とみなさない
+      if (_importBusy()) _lastLockActivity = Date.now();
       if (Date.now() - _lastLockActivity > LOCK_IDLE_LIMIT_MS) { _onSelfIdleRelease(id); return; }
-      const held = await _renewLock(id);     // 更新のみ
-      // 通信中に自分で保存・解放・放置解放した場合は何もしない（解放済みのロックを握り直さない）
-      if (_lockHeldId !== id) return;
-      if (held === false) {
-        // 更新できない＝ロックが自分名義でない。ただし「自分の別タブが放置/クローズで
-        // クリアしただけ」なら握り直せる。管理者が強制解放した場合は acquire が
-        // 'COOLDOWN' を返して拒否される（＝本当に失った）。
-        const r = await _acquireLock(id);
-        if (_lockHeldId !== id) { if (r === 'OK') _releaseLock(id); return; }   // 通信中に解放済み→握ったロックを返す
-        if (r === 'OK') return;              // 握り直せた（自分の別タブがクリア等）→ 継続
-        if (r === 'COOLDOWN' || (typeof r === 'string' && r.indexOf('@') >= 0)) _onLockLost(id);
-        // r === null / 'NOTFOUND' / 'DENIED' は不明 → 誤った閲覧モード化を避けて継続
-      }
+      await _lockCheck(id);
     }, LOCK_HEARTBEAT_MS);
   }
+  // 管理者がこの案件を、自分がロックを取ったあとに強制解放したか（true／false／null＝分からない）。
+  // 以前は「強制解放から 60 秒だけ再取得を断る」だけだったため、タブが裏に回ってハートビートが
+  // 遅れる（ブラウザが裏のタブのタイマーを 1 分に 1 回などへ間引く）と、60 秒を過ぎてから
+  // 黙ってロックを取り直し、トーストも出ずにそのまま保存できてしまっていた（2026-12・利用者の報告）。
+  async function _forceReleasedMe(id) {
+    const c = _getClient();
+    if (!c || !id || !_cloudUser) return null;
+    try {
+      const { data, error } = await c.from(_table()).select('force_released_from, force_released_at').eq('id', id).maybeSingle();
+      if (error || !data) return null;
+      const me = String(_cloudUser.email || '').toLowerCase();
+      if (!data.force_released_from || String(data.force_released_from).toLowerCase() !== me) return false;
+      const at = Date.parse(data.force_released_at || '');
+      return !isNaN(at) && at >= _lockGotAt - 5000;   // 端末とサーバーの時計の小さなずれは許す
+    } catch (e) { return null; }
+  }
+  // いまもロックを持っているかを確かめる（ハートビート・画面に戻ったとき・保存の直前）。true＝持っている
+  let _lockChecking = null;
+  function _lockCheck(id) {
+    if (_lockChecking) return _lockChecking;
+    _lockChecking = (async () => {
+      const held = await _renewLock(id);     // 更新のみ
+      // 通信中に自分で保存・解放・放置解放した場合は何もしない（解放済みのロックを握り直さない）
+      if (_lockHeldId !== id) return false;
+      if (held !== false) return true;
+      // 更新できない＝ロックが自分名義でない。管理者が強制解放したなら、時間がたっていても取り直さない
+      if (await _forceReleasedMe(id)) { if (_lockHeldId === id) _onLockLost(id); return false; }
+      // 「自分の別タブが放置/クローズでクリアしただけ」なら握り直せる。管理者が強制解放した直後は
+      // acquire が 'COOLDOWN' を返して拒否される（＝本当に失った）。
+      const r = await _acquireLock(id);
+      if (_lockHeldId !== id) { if (r === 'OK') _releaseLock(id); return false; }   // 通信中に解放済み→握ったロックを返す
+      if (r === 'OK') { _lockGotAt = Date.now(); return true; }   // 握り直せた（自分の別タブがクリア等）→ 継続
+      if (r === 'COOLDOWN' || (typeof r === 'string' && r.indexOf('@') >= 0)) { _onLockLost(id); return false; }
+      return true;   // r === null / 'NOTFOUND' / 'DENIED' は不明 → 誤った閲覧モード化を避けて継続
+    })().finally(() => { _lockChecking = null; });
+    return _lockChecking;
+  }
+  // 裏に回っていたタブが前に戻ったら、すぐに確かめる（ハートビートの遅れを待たずにトーストを出す）
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && _lockHeldId) _lockCheck(_lockHeldId);
+  });
   // ロックを失った（管理者が強制解放 or 他メンバーが引き継ぎ）→ 閲覧モードへ落とす
   function _onLockLost(id) {
     const _realDirty = _dirtyNow();   // 中身が開いたときと同じなら、未保存の印を下ろしてから判定する
@@ -2054,7 +2101,7 @@
   async function _takeLock(id) {
     if (_lockHeldId && _lockHeldId !== id) { await _releaseLock(_lockHeldId); _lockHeldId = null; _stopLockHeartbeat(); }
     const r = await _acquireLock(id);
-    if (r === 'OK')               { _lockHeldId = id; _startLockHeartbeat(id); return { ok: true }; }
+    if (r === 'OK')               { _lockHeldId = id; _lockGotAt = Date.now(); _startLockHeartbeat(id); return { ok: true }; }
     if (r === null || r === 'NOTFOUND' || r === 'DENIED') { _lockHeldId = null; _stopLockHeartbeat(); return { ok: true, unmanaged: true }; }
     _lockHeldId = null; _stopLockHeartbeat();
     if (r === 'COOLDOWN') return { ok: false, cooldown: true };
@@ -2205,6 +2252,7 @@
   // ========== ページ切替（ダッシュボード／エディタ） ==========
   // 未保存検知：編集モード中のユーザー入力で dirty=true、保存/読込/新規でクリア
   var _quoteDirty = false;
+  window.quoteIsViewMode = () => _shareMode === 'view';   // 閲覧モード中か（ショートカットを止めるため・ui.js）
   function _markQuoteDirty() { if (_shareMode === 'edit') { _quoteDirty = true; _dirtyMemo.t = 0; } }
   function _resetQuoteDirty() {
     _dirtyKept = false; _rowSigQuietUntil = Date.now() + 400;
@@ -2445,19 +2493,30 @@
   window.cloudMigrateLocalPresets = cloudMigrateLocalPresets;
   window.cloudDiscardLocalPresets = cloudDiscardLocalPresets;
   // 新規見積（ダッシュボード or 未ログインの「ログインせず作成」から）→ エディタへ
+  // まだ保存していない新しい案件の番号（使い回し用）。保存済みの案件を開いていたら空。
+  function _unsavedRefForReuse() {
+    if (_loadedCloudId) return '';
+    const el = document.getElementById('qf-ref');
+    return el ? el.value.trim() : '';
+  }
   function qpNewQuote() {
     if (window.qtOwnGuard && window.qtOwnGuard(() => qpNewQuote())) return;   // 別のタブで見積を開いているときは止めて聞く
+    const prevRef = _unsavedRefForReuse();
     _exitShareEditing();
     _clearQuoteForm();
     _loadedCloudId = null; _loadedCloudTs = null;
     _resetQspChat();   // 右レールの「申し送り」に前の案件の内容を残さない
     if (typeof setCurrentQuoteName === 'function') setCurrentQuoteName('');
     _applyShareMode('edit');
+    // 新しい案件にも見積もり番号を自動で付ける（以前は起動時・ログイン時にしか付かず、2件目以降は空のままだった）
+    if (typeof window.maybeAutoFillRef === 'function') window.maybeAutoFillRef({ reuse: prevRef });
     qpShowEditor();
     window.scrollTo({ top: 0, behavior: 'instant' });   // ダッシュボードを下までスクロールしていても、新規は先頭から
     qfRenderAttachments();
     if (typeof window.ciApplyNewCaseDefaults === 'function') window.ciApplyNewCaseDefaults();
     _resetQuoteDirty();
+    if (typeof window.quoteHistoryReset === 'function') window.quoteHistoryReset();   // 前の案件の「元に戻す」履歴を持ち越さない
+    if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 新しい画面のステップの「!」の記録を消して ① から
     quoteShowToast('🆕 新規見積を作成します', 'success', 2500);
   }
 
@@ -2827,12 +2886,15 @@
     o = o || {};
     if (!_getClient() || !_cloudUser) { quoteShowToast('⚠️ 保管するには先に Google でログインしてください', 'warn'); return false; }
     // 未保存の確認は、モーダルを開く前（eiOpenStoreFromDashboard → cloudConfirmLeaveUnsaved）に済んでいる
+    const prevRef = _unsavedRefForReuse();
     _exitShareEditing();
     _clearQuoteForm();
     _loadedCloudId = null; _loadedCloudTs = null;
     _resetQspChat();
     if (typeof setCurrentQuoteName === 'function') setCurrentQuoteName('');
     _applyShareMode('edit');
+    // 保管した案件にも見積もり番号を付ける（あとで取り込む前から、メールの件名・検索に使えるように）
+    if (typeof window.maybeAutoFillRef === 'function') window.maybeAutoFillRef({ reuse: prevRef });
     const setV = (id, v) => { const e = document.getElementById(id); if (e && v) e.value = v; };
     setV('qf-customer', o.customer);
     setV('qf-memo', o.memo);
@@ -3265,6 +3327,8 @@
     let resp;
     if (existingId) {
       const exId = existingId;
+      // 保存の直前に、いまも編集権を持っているかを確かめる（管理者が強制解放していたら保存しない）
+      if (_lockHeldId === exId && !(await _lockCheck(exId))) return;
       // フェーズ1：競合検知 — 自分がロードした後に他者が更新していないか
       let confirmed = false;
       if (exId === _loadedCloudId && _loadedCloudTs) {
@@ -3815,7 +3879,8 @@
       // 引用元で「入力完了」が押されていた日時・ユーザーを、インポートした行に「引用元の入力完了」として持たせる
       // （入力完了マーク自体は付けない＝この案件では未確認。引用元の行がさらに引用だったときも、その記録を引き継ぐ）
       const at = r.doneAt || r.srcDoneAt;
-      selected.push(at ? Object.assign({}, r, { srcDoneAt: at, srcDoneBy: r.doneAt ? (r.doneBy || '') : (r.srcDoneBy || ''), srcFrom: r.doneAt ? (_cpFullName || '') : (r.srcFrom || '') }) : r);
+      const imp = { k: 'case', at: new Date().toISOString(), by: (window.cloudCurrentUser && window.cloudCurrentUser()?.email) || '', from: _cpFullName || '' };
+      selected.push(Object.assign({}, r, { imp }, at ? { srcDoneAt: at, srcDoneBy: r.doneAt ? (r.doneBy || '') : (r.srcDoneBy || ''), srcFrom: r.doneAt ? (_cpFullName || '') : (r.srcFrom || '') } : {}));
       // 明細に紐づくリマーク行（💬 見積書に表示／🔒 社内メモ）も、明細の直後へ一緒に追加する
       if (withRemarks) (_cpRemarksByIdx[i] || []).forEach(m => { selected.push(m); remarkN++; });
     });
@@ -3905,6 +3970,8 @@
     if (typeof window.eiRefreshPendingBanner === 'function') window.eiRefreshPendingBanner();   // 📩 未取込の帯
     qfRenderAttachments();     // この案件の添付一覧を表示
     _resetQuoteDirty();        // 読込直後は未保存なし
+    if (typeof window.quoteHistoryReset === 'function') window.quoteHistoryReset();   // 前の案件の「元に戻す」履歴を持ち越さない
+    if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 別の案件：ステップの記録を消して ① から
     _draftBarShow(id);         // 放置などで解放したときの未保存の下書きがあれば、復元／破棄の帯を出す
     const lk = _cloudRows.find(r => r.id === id);
     const by = lk ? _lockedByOther(lk) : null;
@@ -4420,7 +4487,7 @@
     const newData = JSON.parse(JSON.stringify(src.data));
     if (!newData.fields) newData.fields = {};
     // 新規案件としてのコピーのため、コピー元の「入力完了」マークは引き継がない
-    if (Array.isArray(newData.rows)) newData.rows.forEach(r => { if (r) { delete r.done; delete r.doneAt; delete r.doneBy; delete r.srcDoneAt; delete r.srcDoneBy; delete r.srcFrom; } });
+    if (Array.isArray(newData.rows)) newData.rows.forEach(r => { if (r) { delete r.done; delete r.doneAt; delete r.doneBy; delete r.srcDoneAt; delete r.srcDoneBy; delete r.srcFrom; delete r.imp; } });
     // ステータスもコピー元を引き継がず「下書き中」に戻す（下の insert の status 列と揃える）。
     // ここを揃えないと、コピー直後にこの案件を開いた際 data.fields の古いステータスで
     // 復元されてしまう（cloudSetStatus と同じ理由の食い違い）。
@@ -5568,7 +5635,7 @@
   window.qpDockAction      = qpDockAction;
   // ダッシュボード：詳細検索・並び替え・表示切替
   window.qpdToggleAdv   = qpdToggleAdv;
-  window.cloudRerenderDash = function () { try { _applyCloudFilter(); } catch (e) {} };   // 表示モード切替時に一覧を描き直す（js/ui-mode.js）
+  window.cloudRerenderDash = function () { try { _renderQpdStats(); _applyCloudFilter(); } catch (e) {} };   // 表示モード切替時に一覧を描き直す（js/ui-mode.js）
   window.qpdApplyAdv    = qpdApplyAdv;
   window.qpdClearAdv    = qpdClearAdv;
   window.qpdClearSearch = qpdClearSearch;

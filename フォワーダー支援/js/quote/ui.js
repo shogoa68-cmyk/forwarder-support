@@ -1727,6 +1727,7 @@
   // ========== 仮REF# 自動採番（発番ID2桁 ＋ YYMMDD ＋ 連番3桁） ==========
   // 連番は端末ローカル（localStorage）で日次リセット。発番IDはチーム内で一意のためチーム全体で重複しない。
   const REF_SEQ_KEY = 'refSeq_v1';
+  let _lastAutoRef = null;   // 最後に自動採番した番号（maybeAutoFillRef の使い回し判定用）
   function _refTodayYmd() {
     const iso = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' }); // "YYYY-MM-DD" JST
     return iso.slice(2).replace(/-/g, ''); // "YYMMDD"
@@ -1772,15 +1773,23 @@
     }
     if (el.value.trim() && !confirm('現在の見積もり番号「' + el.value.trim() + '」を自動採番で上書きしますか？')) return;
     const v = generateQuoteRefValue();
-    if (v) { _setRefValue(v); quoteShowToast('🔢 見積もり番号 ' + v + ' を採番しました', 'success'); }
+    if (v) { _lastAutoRef = v; _setRefValue(v); quoteShowToast('🔢 見積もり番号 ' + v + ' を採番しました', 'success'); }
   }
   // 新規（REFが空）のときだけ自動採番。発番ID未取得時は何もしない（取得時に再試行される）
-  function maybeAutoFillRef() {
+  // opts.reuse：直前の「まだ保存していない新しい案件」の番号。それが最後に自動採番した番号で、
+  // 日付が今日なら、新しく採番せずにその番号を使い回す（起動時に付けた番号を捨てて連番が飛ぶのを防ぐ）。
+  function _refYmdOf(ref) { return String(ref || '').replace(/-/g, '').slice(2, 8); }
+  function maybeAutoFillRef(opts) {
     const el = document.getElementById('qf-ref');
     if (!el || el.value.trim()) return;
     if (window._myMemberNo == null) return;
-    const v = generateQuoteRefValue();
+    const reuse = opts && opts.reuse;
+    const override = window.adminCreatorRefOverride && window.adminCreatorRefOverride();
+    const v = (!override && reuse && reuse === _lastAutoRef && _refYmdOf(reuse) === _refTodayYmd())
+      ? reuse
+      : generateQuoteRefValue();
     if (!v) return;
+    _lastAutoRef = v;
     // 自動の採番は「ユーザーの入力」ではない（ログイン直後に空の新規画面へ番号が入っただけで「保存していない変更があります」が出ていた）
     if (typeof window.cloudAutoChange === 'function') window.cloudAutoChange(() => _setRefValue(v));
     else _setRefValue(v);
@@ -2869,6 +2878,14 @@
       else if (typeof openPreview === 'function') openPreview();
       return;
     }
+    // 閲覧モード中は、表を書き換えるショートカット（元に戻す・やり直し・行の複製）を止める（2026-12・QA の指摘）。
+    // 以前は閲覧中でも Ctrl+Z／Y／D が効き、画面の内容が変わってしまっていた。
+    if (ctrl && !e.altKey && /^[zyd]$/i.test(e.key) && typeof window.quoteIsViewMode === 'function' && window.quoteIsViewMode()) {
+      e.preventDefault();
+      e.stopPropagation();
+      quoteShowToast('👁 閲覧中は変更できません。編集するには「✏️ 編集」を押してください', 'info', 2500);
+      return;
+    }
     // Ctrl+D → 選択行を下にコピー / 未選択はフォーカス行を複製
     // Ctrl+Shift+D → 選択行を上にコピー
     if (ctrl && !e.altKey && (e.key === 'd' || e.key === 'D')) {
@@ -3473,7 +3490,7 @@
     // [ラベル, 値, reflectKey(省略可)]
     const rows = [];
     if (m.container) rows.push(['コンテナ', m.container]);
-    if (m.qty > 0)   rows.push(['総個数', m.qty.toLocaleString() + ' 個']);
+    if (m.qty > 0)   rows.push(['総個数', m.qty.toLocaleString() + ' 個', 'pcs']);
     if (m.cbm > 0)   rows.push(['総容積', m.cbm.toFixed(3) + ' CBM', 'cbm']);
     if (m.kg > 0)    rows.push(['総重量', Math.round(m.kg).toLocaleString() + ' kg']);
     if (m.rt > 0) {
@@ -3487,7 +3504,7 @@
     el.innerHTML = '<div class="qsp-section-label">📦 物量情報</div>'
       + rows.map(([k, v, rk]) => {
           const btn = rk
-            ? `<button class="qsp-reflect-btn" onclick="reflectToQuote('${rk}')" title="${rk.toUpperCase()} 単位の行に数量を反映">→見積</button>`
+            ? `<button class="qsp-reflect-btn" onclick="reflectToQuote('${rk}')" title="${rk === 'pcs' ? '個・PCS・PKG・CTN など' : rk.toUpperCase()} 単位の行に数量を反映">→見積</button>`
             : '';
           return `<div class="qsp-cargo-row"><span class="qsp-cargo-k">${k}</span><span class="qsp-cargo-v">${v}${btn}</span></div>`;
         }).join('');
@@ -3519,7 +3536,8 @@
     let hasFx = false;
     // 消費税集計（外貨建ては輸出免税が原則のため消費税額は JPY のみ）
     let taxableJPY = 0, exemptJPY = 0, taxAmtJPY = 0;
-    const taxRate = 0.10; // 標準10%固定。課否は行ごとの「課税」チェックで制御
+    const taxRate = (typeof getEffectiveTaxRate === 'function') ? getEffectiveTaxRate() : 0.10; // 課否は行ごとの「課税」チェックで制御
+    let taxBaseJPY = 0;   // 円で請求する課税の行の合計（消費税はここから 1 回だけ計算）
 
     activeRows.forEach(tr => {
       const id = tr.id.replace('row-', '');
@@ -3541,7 +3559,7 @@
       // 課税/免税判定（行に taxed クラス）
       if (tr.classList.contains('taxed')) {
         taxableJPY += billingJPY;
-        if (bc === 'JPY') taxAmtJPY += billing * taxRate;
+        if (bc === 'JPY') taxBaseJPY += SharedCalc.jpyRound(billing);
       } else {
         exemptJPY += billingJPY;
       }
@@ -3583,8 +3601,8 @@
         `<div class="qsp-currency-row"><span class="qsp-cur">${cur}</span><span class="qsp-amount">${cur === 'JPY' ? fmtJPY(amt) : fmt(amt)}</span></div>`
       ).join('');
 
-    const taxAmt = Math.ceil(taxAmtJPY);
-    const taxLabel = '消費税（10%）';
+    const taxAmt = SharedCalc.taxAmount(taxBaseJPY, taxRate);   // 合計から 1 回だけ・1 円未満切り捨て（御見積書と同じ）
+    const taxLabel = '消費税（' + Math.round(taxRate * 100) + '%）';
 
     // Design 49（K2）：通貨ごとの請求小計／合計（JPY 換算）／消費税 の 3 グループ（枠 1px・頭は薄い灰）。クラス名・文言は従来どおり
     const _g = (head, body, cls) => `<section class="qrc-group ${cls || ''}"><div class="qrc-group-head qsp-section-label">${head}</div><div class="qrc-group-body">${body}</div></section>`;

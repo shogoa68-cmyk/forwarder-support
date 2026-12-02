@@ -95,10 +95,10 @@
         const jpyHi = rgA ? Math.ceil(toJPYx(rgA.hi, r.bc || 'JPY')) : jpy;
         if (rgA) hasRange = true;
         // 外貨建ては輸出免税が原則（御見積書PDF・Excel・プレビューと同一ポリシー）。課税は JPY 建て行のみ、
-        // 消費税は行ごとに切り上げて積み上げる（一括 floor だと御見積書と数円ズレるため）。上限側も同じ扱い
+        // 消費税は課税対象（円）の合計から 1 回だけ計算する（SharedCalc.taxAmount・御見積書と同じ）。上限側も同じ扱い
         if (r.taxed && (r.bc || 'JPY') === 'JPY') {
-          taxableSub += jpy; taxSum += Math.ceil(jpy * taxRate);
-          taxableSubHi += jpyHi; taxSumHi += Math.ceil(jpyHi * taxRate);
+          taxableSub += jpy;
+          taxableSubHi += jpyHi;
         } else { exemptSub += jpy; exemptSubHi += jpyHi; }
         zoneSum += jpy; zoneSumHi += jpyHi;
       }
@@ -131,6 +131,8 @@
       }
     }
 
+    taxSum = SharedCalc.taxAmount(taxableSub, taxRate);
+    taxSumHi = SharedCalc.taxAmount(taxableSubHi, taxRate);
     const tax = taxSum;
     const total = taxableSub + exemptSub + tax;
     const taxHi = taxSumHi;
@@ -266,7 +268,8 @@
 
   // 明細行の表示名（課税マーク・発生時/参考の注記を付ける）
   function _itemLabel(it) {
-    return (it.taxed ? '*' : '') + it.name
+    // 品名の先頭の「*」は画面の課税の印。メールでは課税の有無（it.taxed）で 1 つだけ付ける（「**」にしない）
+    return (it.taxed ? '*' : '') + String(it.name || '').replace(/^\*\s?/, '')
       + (it.cond ? '（発生時のみ）' : '')
       + (it.ref  ? '（参考）' : '')
       + (it.insInv && typeof window.insInvoiceText === 'function' ? '（' + window.insInvoiceText(it.insInv, false) + '）' : '');
