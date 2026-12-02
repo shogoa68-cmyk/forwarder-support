@@ -2576,7 +2576,26 @@
   }
 
   // 一覧が描き直されるたび（cloud.js → dtRefresh）に、帯とタブを更新する
-  function refreshAll() { renderBand(); renderTab(); autoSync(); if ($('ojModal') && !$('ojModal').hidden) renderJob(); try { document.dispatchEvent(new CustomEvent('ops:changed')); } catch (e) {} }
+  // 見積から受注→進行へ進み、進行が最後まで済んだ案件＝「完了」（2026-11）
+  //   保存上のステータスは「受注」のまま（統計の受注率・サイバーポートの自動確認・基幹 REF# の表示が「受注」を見ているため）、画面にだけ「完了」として出す。
+  //   判定：受注の案件で、①紐づけた進行（ops_jobs）が「完了」になっている（スポットはチェックリストがすべて済みでも可）、または
+  //   ②紐づけた進行が無く、案件のチェックリスト（qf-ops）を始めていて、すべて済み。
+  function caseComplete(r) {
+    if (!r || statusOf(r) !== '受注') return false;
+    const j = JOBS.list.find(x => x.preset_id && x.preset_id === r.id);
+    if (j) return j.status === 'done' || (j.kind === 'spot' && !!(j.data.st && summary(j.data.st).all));
+    const sv = savedOf(r);
+    return !!sv && summary(sv).all;
+  }
+  // 完了の顔ぶれが変わったら（チェックを入れた・進行を読み込んだ）、ダッシュボードのカードを描き直してスタンプを付け外しする
+  let _doneSig = null;
+  function syncDoneCards() {
+    let sig = '';
+    try { sig = rowsAll().filter(caseComplete).map(r => r.id).sort().join(','); } catch (e) { return; }
+    if (_doneSig !== null && sig !== _doneSig) { _doneSig = sig; if (typeof window.cloudRerenderDash === 'function') window.cloudRerenderDash(); return; }
+    _doneSig = sig;
+  }
+  function refreshAll() { syncDoneCards(); renderBand(); renderTab(); autoSync(); if ($('ojModal') && !$('ojModal').hidden) renderJob(); try { document.dispatchEvent(new CustomEvent('ops:changed')); } catch (e) {} }
   function hook() {
     const orig = window.dtRefresh;
     window.dtRefresh = function () { const r = orig ? orig.apply(this, arguments) : undefined; setTimeout(refreshAll, 0); if (!JOBS.loaded) setTimeout(() => loadJobs(), 0); return r; };
@@ -2592,6 +2611,7 @@
   setTimeout(hookSave, 0);
 
   window.opsCardHtml = opsCardHtml;
+  window.opsCaseComplete = caseComplete;
   window.opsOpen = opsOpen;
   window.opsGoTab = opsGoTab;
   window.opsOpenList = opsGoTab;   // 互換（以前の一覧モーダルの入口）
