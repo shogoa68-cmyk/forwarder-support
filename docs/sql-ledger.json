@@ -190,9 +190,9 @@
   },
   "docs/sql/ops-jobs.sql": {
     "status": "applied",
-    "date": "2026-11-29",
-    "hash": "530bc46b1c24802e5ee98721e4fd5879e377e0e2",
-    "note": "ユーザーが Supabase で実行済みと連絡"
+    "date": "2026-12-03",
+    "hash": "b16a6592fdb33ebe8fac5c146148926503bf8b52",
+    "note": "変更は ops-jobs-split.sql と同じ内容（実行済み）"
   },
   "docs/sql/org-teams.sql": {
     "status": "applied",

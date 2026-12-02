@@ -8,10 +8,10 @@
 
 | 状態 | 件数 | 意味 |
 |---|---|---|
-| 🔴 未渡し | 6 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
-| 🟠 変更あり | 0 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
-| 📦 過去分 | 52 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
-| 🟢 渡し済み | 20 | 実行・デプロイ済み（日付つき） |
+| 🔴 未渡し | 11 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
+| 🟠 変更あり | 4 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
+| 📦 過去分 | 51 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
+| 🟢 渡し済み | 17 | 実行・デプロイ済み（日付つき） |
 | ⛔ 実行しない | 1 | 機能を廃止した・使わないと決めたもの（メモに理由） |
 
 ## 使い方
@@ -26,26 +26,35 @@
 ※ まだ push していないブランチの SQL は、その作業ツリーでしか見えません。別セッションの SQL は、そのセッションが push した時点で拾えます。
 ※ 台帳ファイルを別ブランチと同時に編集して競合したら、どちらかを採用してから `node scripts/sql-ledger.js` を実行すれば作り直せます（印は json 側。json が競合したら両方の行を残す）。
 
-## 🔴 未渡し（6）
+## 🔴 未渡し（11）
 
 | ファイル | 何のための SQL か | どこにある | メモ |
 |---|---|---|---|
 | `docs/sql/allowed-emails.sql` | 許可リスト（allowed_emails）の鍵（RLS）— 記録用 | claude/security-hardening-1 |  |
+| `docs/sql/app-settings.sql` | ⚙️ チームの設定（app_settings）— いまは「📇 名刺を AI で読む」の利用開始の確認（ai_card_gate）だけに使う | main |  |
 | `docs/sql/email-import-mark.sql` | 📩 メール取込：記録の「対応状況」を、定期作業（AI）が合言葉つきで更新するための入口 | ccr-ed1a0439-kfqjd7 |  |
+| `docs/sql/glossary-ai.sql` | 📖 用語集：AI の下書きの印と、ファクトチェック（⭕ 合っている／❌ 間違いがある） | main |  |
+| `docs/sql/glossary.sql` | 📖 用語集（チームで育てる用語の説明） | main |  |
 | `docs/sql/master-history.sql` | マスターの変更履歴（追記のみ・書き換え不可）【案・まだ Supabase では実行していない】 | claude/wonderful-wright-e7b23p |  |
+| `docs/sql/name-proposals.sql` | 🤖 名寄せ（表記ゆれ）を「AI が案を出し、人が採用する」ための仕組み | claude/vibrant-fermat-94ph8g |  |
+| `docs/sql/news-reads.sql` | 📰 業界ニュース分析：記事の既読・未読（ユーザーごと）と閲覧数 | main |  |
 | `docs/sql/remark-presets-conditions.sql` | remark_presets：おすすめ表示の「条件」・英文 ／ 使った記録（remark_preset_uses） | claude/affectionate-curie-pce8nz |  |
 | `docs/sql/saas-export-core-schema.sql` | SaaS 化 段階 1-0：核になる定義の書き出し（読み取り専用・SELECT だけ） | claude/peaceful-ptolemy-tkb2rk |  |
 | `docs/sql/trash-quote-presets.sql` | 削除の「ゴミ箱」化・段階 1（案件 quote_presets ＋ 連鎖で消える quote_preset_links） | claude/security-policy-ledger |  |
 
-## 🟠 変更あり（渡したあとに書き換えた）（0）
+## 🟠 変更あり（渡したあとに書き換えた）（4）
 
-（なし）
+| ファイル | 何のための SQL か | どこにある | メモ |
+|---|---|---|---|
+| `docs/sql/ai-usage.sql` | 🔢 AI の使った量と料金の記録（📷 画像を AI で読む／🤖 文を AI で読む／🎓 AI トレーナーの質問） | main, claude/amazing-fermat-lekjvj | （2026-12-02 に渡した版から変更） |
+| `docs/sql/master-news.sql` | サブコン・お客様の「ニュース」（新着ニュース・事務所移転・担当変更などを時系列で記録／チーム共有） | main | （2026-11-12 に渡した版から変更） |
+| 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | main | （2026-11-29 に渡した版から変更） |
+| 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | main | （2026-12-02 に渡した版から変更） |
 
-## 🟢 渡し済み（20）
+## 🟢 渡し済み（17）
 
 | ファイル | 何のための SQL か | 渡した日 | メモ |
 |---|---|---|---|
-| `docs/sql/ai-usage.sql` | 🔢 AI の使った量と料金の記録（📷 画像を AI で読む／🤖 文を AI で読む／🎓 AI トレーナーの質問） | 2026-12-02 |  |
 | `docs/sql/email-import-feedback.sql` | 📩 メール取込：行の「評価」の蓄積と、AI が読むための読み取り口（解析パターンを増やすための材料） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/email-import-unread.sql` | 📩 メール取込：「読み取れなかった行」の蓄積（解析パターンを増やすための材料） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/email-rule-proposals.sql` | 🤖 メール取込：サブコン別の読み取りルールを「AI が提案し、人が採用する」ための仕組み | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
@@ -57,14 +66,12 @@
 | `docs/sql/ops-cards.sql` | 📦 進行管理：作業カード（手順メモ・やりとり） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/ops-files.sql` | 📦 進行管理：作業カードの添付ファイル — js/quote/ops-progress.js | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/ops-jobs-split.sql` | 進行管理：1 つの見積から複数の進行を作れるようにする（分納・2026-12） | 2026-12-02 |  |
-| `docs/sql/ops-jobs.sql` | 📦 進行管理：見積とつながらない進行（スポット／レギュラー） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
+| `docs/sql/ops-jobs.sql` | 📦 進行管理：見積とつながらない進行（スポット／レギュラー） | 2026-12-03 | 変更は ops-jobs-split.sql と同じ内容（実行済み） |
 | `docs/sql/org-teams.sql` | 🏢 組織とチーム（名簿の整理・ダッシュボードの「全体／組織／チーム／自分」の絞り込み用） | 2026-11-18 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/quote-temp-files.sql` | 一時ファイル置き場（案件ごと・3 時間で自動削除）— js/quote/temp-files.js | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/user-home.sql` | ホーム画面の「マイ機能」の並び（アカウントごと・2026-11・js/home.js） | 2026-11-30 |  |
 | `docs/sql/write-guards.sql` | 書き込みの守り（2026-11・QA で見つかった 2 件） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
-| 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | 2026-11-29 | デプロイ・鍵・AI_OCR_ENABLED 設定済み（2026-11-29 動作確認） |
 | 🧩 関数 `ai-trainer` | 🎓 AI トレーナー（アプリの使い方の質問に答える）用 Edge Function（Supabase / Deno） | 2026-12-02 | 最新版に差し替え（2026-12-02） |
-| 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | 2026-12-02 | 最新版に差し替え（2026-12-02） |
 
 ## ⛔ 実行しない（不要）（1）
 
@@ -72,7 +79,7 @@
 |---|---|---|---|
 | `docs/sql/quote-preset-links-hierarchy.sql` | quote_preset_links に「メイン／サブ」の向きを足す（関連付けた案件を入れ子・ツリーで見せるため） | 2026-11-29 | メイン／サブの案は廃止の方針（未実行のまま） |
 
-<details><summary>📦 過去分（管理対象外・52 件）・基準日 2026-11-12</summary>
+<details><summary>📦 過去分（管理対象外・51 件）・基準日 2026-11-12</summary>
 
 基準日より前に作った SQL／関数です。渡したかどうかは管理していません。あとで「実行していなかった」と分かったら `node scripts/sql-ledger.js --unmark <名前>` で未渡しに戻せます。
 
@@ -100,7 +107,6 @@
 | `docs/sql/feedback-reports.sql` | 不具合報告（フィードバック拡張）：添付（スクショ・動画）／対応状況／画面情報 |
 | `docs/sql/feedback-votes.sql` | 💡 アイデア：「いいね（👍）」投票 |
 | `docs/sql/master-approval.sql` | マスターの承認制（申請 → 管理者が承認） |
-| `docs/sql/master-news.sql` | サブコン・お客様の「ニュース」（新着ニュース・事務所移転・担当変更などを時系列で記録／チーム共有） |
 | `docs/sql/master-request-country.sql` | 港の登録申請に「国」を持たせる（見積の POL／経由地／POD で国を選んで未登録の港を申請したとき、承認と一緒に国を付ける） |
 | `docs/sql/quote-preset-editors.sql` | quote_presets：更新者の履歴（editors）をトリガーで自動記録 |
 | `docs/sql/quote-preset-links.sql` | quote_preset_links: 見積案件同士の関連付け（分割・代替提案・過去履歴の参照など） |
