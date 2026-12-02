@@ -4,6 +4,7 @@
 //   node scripts/design-tests/news-reads-test.js（既定 Industry）／THEME=classic／W=390
 const { chromium } = (()=>{try{return require('playwright-core')}catch(e){return require('playwright')}})();
 const http=require('http'),fs=require('fs'),path=require('path');
+const OUT=process.env.OUT||'';
 let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PASS ':'FAIL ')+n+(c?'':' → '+JSON.stringify(x)));};
 (async()=>{
  const root=path.resolve(__dirname,'..','..');
@@ -58,43 +59,50 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  const openArt=t=>p.evaluate(t=>{const r=window.industryNews.state.rows.find(x=>x.title===t);window.industryNews.open(r.id);},t);
  await setup({});await open();
  let a=await st('航路の記事A');
- ok('読んでいない記事は未読の印（青い点・太字）',a&&a.unread&&a.dot,a);
- ok('チームの閲覧数を出す（👁 5）',a&&/👁\s*5/.test(a.views),a);
+ ok('読んでいない記事は未読の印（「未読」の札・左の線・太字）',a&&a.unread&&a.dot,a);
+ ok('チームの閲覧数は読んだ人数（👁 3人）',a&&/👁\s*3人/.test(a.views),a);
  a=await st('運賃の記事');
  ok('読んだ記事は印なし',a&&!a.unread&&!a.dot,a);
- ok('今日のまとめの見出しに未読の本数と「すべて既読にする」',await p.evaluate(()=>/未読 2 本/.test(document.querySelector('#inRoot .in-digest-h').textContent)&&!!document.querySelector('[data-in="readall"]')),await p.evaluate(()=>document.querySelector('#inRoot .in-digest-h').textContent));
+ if(OUT)await p.screenshot({path:OUT+'/news-reads-today-'+(process.env.THEME||'industry')+'-'+W+'.png',fullPage:true});
+ ok('「テーマごとの記事」の見出しの行に未読の本数と［未読だけ］［すべて既読にする］',await p.evaluate(()=>{const h=document.querySelector('#inRoot .in-thead');return !!h&&/未読 2 本/.test(h.textContent)&&!!h.querySelector('[data-in="readall"]')&&!!h.querySelector('[data-in="unreadtg"]')&&!/未読/.test(document.querySelector('#inRoot .in-digest-h').textContent);}),await p.evaluate(()=>(document.querySelector('#inRoot .in-thead')||{}).textContent));
  // 開く
  await openArt('航路の記事A');await p.waitForTimeout(150);
  a=await st('航路の記事A');
- ok('開くと既読になり、閲覧数が 1 増える（👁 6）',a&&!a.unread&&/👁\s*6/.test(a.views),a);
+ if(OUT)await p.screenshot({path:OUT+'/news-reads-drawer-'+(process.env.THEME||'industry')+'-'+W+'.png'});
+ ok('開くと既読になり、読んだ人数が 1 増える（👁 4人）',a&&!a.unread&&/👁\s*4人/.test(a.views),a);
  ok('保存は news_mark_read（記事 1 件・閲覧として）',await p.evaluate(()=>{const c=window.__calls.filter(x=>x[0]==='news_mark_read');const l=c[c.length-1];return c.length===1&&l[1].p_ids.length===1&&l[1].p_view===true;}),null);
- ok('記事の中に「閲覧 6 回・4 人」と［未読に戻す］',await p.evaluate(()=>{const m=document.querySelector('#inModal .in-readbar');return !!m&&/閲覧 6 回・4 人/.test(m.textContent)&&!!m.querySelector('[data-in="unread1"]');}),await p.evaluate(()=>(document.querySelector('#inModal .in-readbar')||{}).textContent));
+ ok('記事の上に「✓ 読みました」と［↩ 未読に戻す］・下に「チームで 4 人が読みました（あなたを含む）・開いた回数 6 回」',await p.evaluate(()=>{const m=document.querySelector('#inModal .in-readband'),v=document.querySelector('#inModal .in-viewline');return !!m&&/読みました/.test(m.textContent)&&!!m.querySelector('[data-in="unread1"]')&&!!v&&/4 人/.test(v.textContent)&&/あなたを含む/.test(v.textContent)&&/6 回/.test(v.textContent);}),await p.evaluate(()=>[(document.querySelector('#inModal .in-readband')||{}).textContent,(document.querySelector('#inModal .in-viewline')||{}).textContent]));
  await p.keyboard.press('Escape');await p.waitForTimeout(350);
  await openArt('航路の記事A');await p.waitForTimeout(150);
  a=await st('航路の記事A');
- ok('すぐに開き直しても閲覧数は増えない（👁 6 のまま）',a&&/👁\s*6/.test(a.views),a);
+ ok('すぐに開き直しても数は増えない（👁 4人 のまま）',a&&/👁\s*4人/.test(a.views)&&await p.evaluate(()=>/6 回/.test(document.querySelector('#inModal .in-viewline').textContent)),a);
  // 未読に戻す
  await p.evaluate(()=>document.querySelector('#inModal [data-in="unread1"]').click());await p.waitForTimeout(150);
  a=await st('航路の記事A');
- ok('［未読に戻す］で一覧に未読の印が戻る・閲覧数はそのまま',a&&a.unread&&/👁\s*6/.test(a.views),a);
+ ok('［未読に戻す］で一覧に未読の印が戻る・人数はそのまま',a&&a.unread&&/👁\s*4人/.test(a.views),a);
  ok('保存は news_mark_unread',await p.evaluate(()=>window.__calls.some(x=>x[0]==='news_mark_unread')),null);
- ok('記事の中は「未読に戻しました」',await p.evaluate(()=>/未読に戻しました/.test(document.querySelector('#inModal .in-readbar').textContent)),null);
+ ok('記事の中は「未読に戻しました」＋［↩ 取り消す］',await p.evaluate(()=>{const m=document.querySelector('#inModal .in-readband.is-undone');return !!m&&/未読に戻しました/.test(m.textContent)&&!!m.querySelector('[data-in="reread1"]');}),null);
+ await p.evaluate(()=>document.querySelector('#inModal [data-in="reread1"]').click());await p.waitForTimeout(150);
+ a=await st('航路の記事A');
+ ok('［↩ 取り消す］でもう一度既読（閲覧数は増やさない）',a&&!a.unread&&await p.evaluate(()=>{const c=window.__calls.filter(x=>x[0]==='news_mark_read').pop();return c[1].p_view===false&&!!document.querySelector('#inModal .in-readband:not(.is-undone)');}),a);
+ await p.evaluate(()=>document.querySelector('#inModal [data-in="unread1"]').click());await p.waitForTimeout(150);
  await p.keyboard.press('Escape');await p.waitForTimeout(350);
  // すべて既読
  await p.evaluate(()=>document.querySelector('[data-in="readall"]').click());await p.waitForTimeout(150);
- ok('「この日をすべて既読にする」で今日の記事の印が消える',await p.evaluate(()=>!document.querySelector('#inRoot .in-digest ~ * .in-row.is-unread, #inRoot .in-tbox .in-row.is-unread, #inRoot .in-card.is-unread')&&/すべて読みました/.test(document.querySelector('#inRoot .in-digest-h').textContent)),await p.evaluate(()=>document.querySelector('#inRoot .in-digest-h').textContent));
- ok('まとめて既読は閲覧として数えない（p_view=false）・閲覧数は変わらない',await p.evaluate(()=>{const c=window.__calls.filter(x=>x[0]==='news_mark_read').pop();return c[1].p_view===false&&c[1].p_ids.length===2;})&&/👁\s*6/.test((await st('航路の記事A')).views),null);
+ ok('「この日をすべて既読にする」で今日の記事の印が消える',await p.evaluate(()=>!document.querySelector('#inRoot .in-digest ~ * .in-row.is-unread, #inRoot .in-tbox .in-row.is-unread, #inRoot .in-card.is-unread')&&/すべて読みました/.test(document.querySelector('#inRoot .in-thead').textContent)&&!document.querySelector('#inRoot .in-thead [data-in="readall"]')),await p.evaluate(()=>document.querySelector('#inRoot .in-thead').textContent));
+ ok('まとめて既読は閲覧として数えない（p_view=false）・閲覧数は変わらない',await p.evaluate(()=>{const c=window.__calls.filter(x=>x[0]==='news_mark_read').pop();return c[1].p_view===false&&c[1].p_ids.length===2;})&&/👁\s*4人/.test((await st('航路の記事A')).views),null);
  // 未読だけ
  await p.evaluate(()=>{window.industryNews.state.view='search';window.industryNews.state.period='all';});await p.evaluate(()=>window.industryNewsReload());await p.waitForTimeout(200);
- await p.evaluate(()=>{const c=document.querySelector('[data-in="unread"]');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(150);
+ await p.evaluate(()=>document.querySelector('#inRoot .in-count-row [data-in="unreadtg"]').click());await p.waitForTimeout(150);
  ok('記事を探す：「未読だけ」で未読の記事だけ',await p.evaluate(()=>{const t=[...document.querySelectorAll('#inRoot .in-row .in-row-t')].map(e=>e.textContent);return t.length===1&&/昨日より前の記事/.test(t[0]);}),await p.evaluate(()=>[...document.querySelectorAll('#inRoot .in-row .in-row-t')].map(e=>e.textContent)));
  // 今日のまとめの「未読だけ」
  await setup({});await open();
- const titles=()=>p.evaluate(()=>[...document.querySelectorAll('#inRoot .in-row .in-row-t, #inRoot .in-card .in-title-btn')].map(e=>e.textContent));
- ok('今日のまとめにも「未読だけ」',await p.evaluate(()=>!!document.querySelector('#inRoot .in-daybar [data-in="unread"]')),null);
- await p.evaluate(()=>{const c=document.querySelector('#inRoot .in-daybar [data-in="unread"]');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(150);
+ const titles=()=>p.evaluate(()=>[...document.querySelectorAll('#inRoot .in-tbox .in-row .in-row-t')].map(e=>e.textContent));
+ ok('日付の横のチェックはやめ、ボタンに一本化',await p.evaluate(()=>!document.querySelector('#inRoot .in-daybar [data-in="unread"]')&&!!document.querySelector('#inRoot .in-thead [data-in="unreadtg"]')),null);
+ await p.evaluate(()=>document.querySelector('#inRoot .in-thead [data-in="unreadtg"]').click());await p.waitForTimeout(150);
  let tt=await titles();
- ok('未読だけ：読んだ記事（運賃）は出ない・未読の 2 本だけ',tt.length===2&&!tt.some(t=>/運賃/.test(t)),tt);
+ ok('未読だけ：テーマごとの記事は未読の 2 本だけ・ボタンは「✓ 未読だけ」',tt.length===2&&/✓ 未読だけ/.test(await p.evaluate(()=>document.querySelector('#inRoot [data-in="unreadtg"]').textContent)),tt);
+ ok('要注目のカードは読んだもの（運賃）も出して「✓ 読んだ」',await p.evaluate(()=>{const c=[...document.querySelectorAll('#inRoot .in-card')].find(e=>/運賃/.test(e.textContent));return !!c&&/✓ 読んだ/.test(c.textContent)&&!c.querySelector('.in-unread');}),null);
  await openArt('航路の記事A');await p.waitForTimeout(150);
  tt=await titles();
  ok('開いて読んだ記事は、その場では消えない（既読の見た目で残る）',tt.length===2&&tt.some(t=>/航路の記事A/.test(t))&&!(await st('航路の記事A')).unread,tt);
@@ -105,7 +113,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>document.querySelector('#inRoot .in-allread-box [data-in="day"]').click());await p.waitForTimeout(150);
  tt=await titles();
  ok('案内のボタンで未読の残る日へ移る',tt.length===1&&/昨日より前の記事/.test(tt[0]),tt);
- await p.evaluate(()=>{const c=document.querySelector('#inRoot .in-daybar [data-in="unread"]');c.checked=false;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(150);
+ await p.evaluate(()=>document.querySelector('#inRoot [data-in="unreadtg"]').click());await p.waitForTimeout(150);
  ok('外すとすべて表示に戻る',await p.evaluate(()=>localStorage.getItem('inUnreadOnly_v1')==='0'),null);
  // 失敗
  await setup({failWrite:true});await open();
@@ -117,7 +125,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await setup({noRd:true});await open();
  ok('SQL 未実行のときは印・閲覧数・ボタンを出さない（記事は見られる）',await p.evaluate(()=>document.querySelectorAll('#inRoot .in-row').length>0&&!document.querySelector('#inRoot .in-unread, #inRoot .in-views, [data-in="readall"]')),null);
  await openArt('人事の記事');await p.waitForTimeout(150);
- ok('SQL 未実行のときは保存を呼ばない',await p.evaluate(()=>!window.__calls.some(x=>x[0]==='news_mark_read')&&!document.querySelector('#inModal .in-readbar')),null);
+ ok('SQL 未実行のときは保存を呼ばない',await p.evaluate(()=>!window.__calls.some(x=>x[0]==='news_mark_read')&&!document.querySelector('#inModal .in-readband')),null);
  ok('画面のエラーなし',errs.length===0,errs);
  console.log(`\n${pass} PASS / ${fail} FAIL`);await b.close();srv.close();process.exit(fail?1:0);
 })();

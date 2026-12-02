@@ -40,7 +40,7 @@
     team: { state: '', rows: [], usage: null, q: '', open: '', answers: new Map(), loadedAt: 0, loading: null }, usdJpy: 0,
     rx: { state: '', counts: new Map(), mine: new Map(), myNote: new Map(), talked: [], noteFor: '', busy: new Set() },
     // 既読・未読（本人の分）と閲覧数（チームの数）。unread＝「未読だけ」の絞り込み
-    rd: { state: '', mine: new Map(), counts: new Map(), viewed: new Map(), keep: new Set() },
+    rd: { state: '', mine: new Map(), counts: new Map(), viewed: new Map(), keep: new Set(), undone: new Set() },
     unread: (() => { try { return localStorage.getItem('inUnreadOnly_v1') === '1'; } catch (e) { return false; } })(),
     ipr: '30', lpr: '30', ltab: '', lopen: '', openId: '', resOpen: false, ptAll: false, todaySort: (() => { try { return localStorage.getItem('inTodaySort_v1') === 'interest' ? 'interest' : 'topic'; } catch (e) { return 'topic'; } })(),
   };
@@ -144,12 +144,12 @@
       try {
         const [sum, mine] = await Promise.all([
           c.rpc('news_read_summary', { p_since: ymd(Date.now() - LOAD_DAYS * DAY) }),
-          c.from('news_reads').select('article_id,is_read,views').limit(5000),
+          c.from('news_reads').select('article_id,is_read,views,first_at,last_at').limit(5000),
         ]);
         const e = sum.error || mine.error || (sum.data && sum.data.ok === false ? { message: sum.data.error } : null);
         if (e) { R.state = Data.missing(e) ? 'missing' : 'error'; return; }
         R.counts = new Map(((sum.data && sum.data.counts) || []).map(x => [x.a, { v: +x.v || 0, u: +x.u || 0 }]));
-        R.mine = new Map((mine.data || []).map(x => [x.article_id, { read: !!x.is_read, views: +x.views || 0 }]));
+        R.mine = new Map((mine.data || []).map(x => [x.article_id, { read: !!x.is_read, views: +x.views || 0, at: x.last_at || x.first_at || '' }]));
         R.state = 'ok';
       } catch (err) { R.state = 'error'; }
     },
@@ -163,6 +163,7 @@
           const last = R.viewed.get(id) || 0;
           if (Date.now() - last > 30 * 60 * 1000) { if (!m.views) cnt.u++; cnt.v++; m.views++; R.viewed.set(id, Date.now()); }
         }
+        if (view || !m.read || !m.at) m.at = new Date().toISOString();
         m.read = true; R.mine.set(id, m); R.counts.set(id, cnt);
       });
       try {
@@ -216,15 +217,15 @@
       return { ok: true };
     },
     fnUrl() { return String((window.CLOUD_CONFIG || {}).url || '').replace(/\/$/, '') + '/functions/v1/news-ask'; },
-    async post(body) {
+    async post(body, signal) {
       const c = Data.client();
       let s = null;
       try { s = c ? (await c.auth.getSession()).data.session : null; } catch (e) { s = null; }
       if (!s) return { ok: false, error: 'login', message: 'ログインすると質問できます' };
       let res;
       try {
-        res = await fetch(Data.fnUrl(), { method: 'POST', headers: { Authorization: 'Bearer ' + s.access_token, apikey: (window.CLOUD_CONFIG || {}).publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      } catch (e) { return { ok: false, error: 'network', message: 'AI に接続できませんでした' }; }
+        res = await fetch(Data.fnUrl(), { method: 'POST', headers: { Authorization: 'Bearer ' + s.access_token, apikey: (window.CLOUD_CONFIG || {}).publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+      } catch (e) { if (e && e.name === 'AbortError') return { ok: false, error: 'aborted', message: 'やめました' }; return { ok: false, error: 'network', message: 'AI に接続できませんでした' }; }
       const j = await res.json().catch(() => ({}));
       if (res.status === 404 && !j.error) return { ok: false, error: 'nofunction', message: '質問の機能はまだ準備中です（管理者の設定がまだです）' };
       if (!res.ok || j.ok === false) return { ok: false, error: j.error || 'error', message: j.message || ('エラー（' + res.status + '）') };
@@ -292,9 +293,12 @@
   function rxCounts(r, o) {
     if (ST.rx.state !== 'ok') return '';
     o = o || {}; const c = rxCount(r.id);
-    const parts = ['<span title="役に立った">👍 ' + (c.useful || 0) + '</span>', '<span title="気になる">👀 ' + (c.watch || 0) + '</span>'];
-    if (o.talked || c.talked) parts.push('<span class="in-rxc-talk" title="お客様に話した">💼 ' + (o.long ? '話した ' : '') + (c.talked || 0) + '</span>');
-    return '<span class="in-rxc" aria-label="チームの反応">' + parts.join('<i aria-hidden="true">・</i>') + '</span>';
+    // 0 のものは出さない（Design 57）
+    const parts = [];
+    if (c.useful) parts.push('<span title="役に立った">👍 ' + c.useful + '</span>');
+    if (c.watch) parts.push('<span title="気になる">👀 ' + c.watch + '</span>');
+    if (c.talked) parts.push('<span class="in-rxc-talk" title="お客様に話した">💼 ' + (o.long ? '話した ' : '') + c.talked + '</span>');
+    return parts.length ? '<span class="in-rxc" aria-label="チームの反応">' + parts.join('<i aria-hidden="true">・</i>') + '</span>' : '';
   }
   // ---------- 既読・未読と閲覧数 ----------
   function rdOn() { return ST.rd.state === 'ok'; }
@@ -302,34 +306,56 @@
   // 「未読だけ」のとき出す記事（いま開いて読んだ記事は、絞り込みを変えるまで残す＝押した途端に消えない）
   const showByRead = r => !(ST.unread && rdOn()) || !isRead(r.id) || ST.rd.keep.has(r.id);
   function setUnread(v) { ST.unread = !!v; ST.rd.keep.clear(); ST.shown = 40; try { localStorage.setItem('inUnreadOnly_v1', ST.unread ? '1' : '0'); } catch (e) { } render(); }
-  const unreadDot = id => rdOn() && !isRead(id) ? '<span class="in-unread" role="img" aria-label="未読" title="未読"></span>' : '';
-  // 閲覧数（チーム全体・名前は出さない）。0 のときは出さない
-  function viewsHtml(id, long) {
+  // 未読の印：題名の前の「未読」の札（Design 57・丸い点はテーマの色の印なので使わない）
+  const unreadDot = id => rdOn() && !isRead(id) ? '<span class="in-unread" title="まだ開いていない記事">未読</span>' : '';
+  // 閲覧数（チームで読んだ人数だけ・名前は出さない）。0 のときは出さない
+  function viewsHtml(id) {
     if (!rdOn()) return '';
-    const c = ST.rd.counts.get(id); if (!c || !c.v) return '';
-    return '<span class="in-views" title="閲覧 ' + c.v + ' 回・' + c.u + ' 人（同じ人の 30 分以内の開き直しは数えません）">👁 ' + (long ? '閲覧 ' + c.v + ' 回・' + c.u + ' 人' : c.v) + '</span>';
+    const c = ST.rd.counts.get(id); if (!c || !c.u) return '';
+    return '<span class="in-views" title="チームで読んだ人数（名前は出ません）">👁 ' + c.u + '人</span>';
+  }
+  // 記事の引き出しの下：「👁 チームで N 人が読みました（あなたを含む）・開いた回数 V 回」
+  function viewLine(id) {
+    if (!rdOn()) return '';
+    const c = ST.rd.counts.get(id) || { v: 0, u: 0 }, me = (ST.rd.mine.get(id) || {}).views > 0;
+    return '<p class="in-viewline">👁 チームで <b>' + (c.u || 0) + ' 人</b> が読みました' + (me ? '（あなたを含む）' : '') + ' ・ 開いた回数 ' + (c.v || 0) + ' 回</p>';
+  }
+  // 行の右の 1 行：「12/2 · 2面 ・ 👁 4人 ・ 👍 1」（0 は出さない）
+  function metaLine(r, rx) {
+    const parts = ['<span class="in-row-d">' + esc(shortDay(r.pub_date)) + (pageOf(r) ? ' · ' + esc(pageOf(r)) : '') + '</span>', viewsHtml(r.id), rxCounts(r, rx)].filter(Boolean);
+    return parts.join('<i class="in-sep" aria-hidden="true">・</i>');
+  }
+  // 記事の引き出しのいちばん上：読んだ／未読に戻した、の帯
+  function readBand(r) {
+    if (!rdOn()) return '';
+    const m = ST.rd.mine.get(r.id) || {};
+    if (ST.rd.undone.has(r.id) && !m.read) return '<div class="in-readband is-undone" role="status"><span>未読に戻しました</span><button type="button" class="in-btn in-btn-s" data-in="reread1" data-id="' + esc(r.id) + '">↩ 取り消す</button></div>';
+    if (!m.read) return '';
+    return '<div class="in-readband" role="status"><span>✓ 読みました' + (m.at ? ' ・ ' + esc(fmtAt(m.at)) : '') + '</span><button type="button" class="in-btn in-btn-s" data-in="unread1" data-id="' + esc(r.id) + '">↩ 未読に戻す</button></div>';
   }
   // 記事の 1 行（題名＋1 行のまとめ／右に日付・版面・反応の数）。押すと右に中身が開く
   function rowHtml(r, o) {
     o = o || {};
     const sub = o.sub != null ? o.sub : (sumLines(r)[0] || '');
     const un = rdOn() && !isRead(r.id);
-    return '<button type="button" class="in-row' + (ST.openId === r.id ? ' is-cur' : '') + (un ? ' is-unread' : '') + '" data-in="open" data-id="' + esc(r.id) + '">' +
+    return '<button type="button" class="in-row' + (ST.openId === r.id ? ' is-cur' : '') + (un ? ' is-unread' : rdOn() ? ' is-read' : '') + '" data-in="open" data-id="' + esc(r.id) + '">' +
       '<span class="in-row-main"><span class="in-row-t">' + unreadDot(r.id) + (o.dot && r.topics[0] ? dotOf(r.topics[0]) : '') + (o.hot && r.importance === 3 ? '<span class="in-row-hot">🔥 要注目</span>' : '') + esc(r.title) + '</span>' +
-        (sub ? '<span class="in-row-s">' + esc(sub) + '</span>' : '') + '</span>' +
-      '<span class="in-row-side">' + (o.side != null ? o.side : '<span class="in-row-d">' + esc(shortDay(r.pub_date)) + (pageOf(r) ? ' · ' + esc(pageOf(r)) : '') + '</span>' + rxCounts(r, o.rx) + viewsHtml(r.id)) + '</span>' +
+        (sub ? '<span class="in-row-s">' + esc(sub) + '</span>' : '') + (o.side == null ? '<span class="in-row-pm">' + [ '<span class="in-row-d">' + esc(shortDay(r.pub_date)) + (pageOf(r) ? ' · ' + esc(pageOf(r)) : '') + '</span>', viewsHtml(r.id)].filter(Boolean).join('<i class="in-sep" aria-hidden="true">・</i>') + '</span>' : '') + '</span>' +
+      '<span class="in-row-side">' + (o.side != null ? o.side : metaLine(r, o.rx)) + '</span>' +
       '<span class="in-row-go" aria-hidden="true">›</span></button>';
   }
   // 要注目の大きなカード（反応のボタンは出さず、数だけ）
   function cardHtml(r) {
     const sum = sumLines(r).join(' ');
-    return '<article class="in-card' + (r.importance === 3 ? ' is-hot' : '') + (ST.openId === r.id ? ' is-cur' : '') + (rdOn() && !isRead(r.id) ? ' is-unread' : '') + '" data-id="' + esc(r.id) + '">' +
-      '<div class="in-card-top">' + r.topics.slice(0, 2).map(k => topicChip(k)).join('') + '<span class="in-meta">' + esc(r.edition || fmtDay(r.pub_date)) + '</span>' +
+    const un = rdOn() && !isRead(r.id), rd = rdOn() && !un;
+    const foot = [viewsHtml(r.id), rxCounts(r, { long: true })].filter(Boolean).join('<i class="in-sep" aria-hidden="true">・</i>');
+    return '<article class="in-card' + (r.importance === 3 ? ' is-hot' : '') + (ST.openId === r.id ? ' is-cur' : '') + (un ? ' is-unread' : rd ? ' is-read' : '') + '" data-id="' + esc(r.id) + '">' +
+      '<div class="in-card-top">' + unreadDot(r.id) + r.topics.slice(0, 2).map(k => topicChip(k)).join('') + '<span class="in-meta">' + esc(r.edition || fmtDay(r.pub_date)) + '</span>' +
         (r.importance === 3 ? '<span class="in-hot">🔥 要注目</span>' : '') + '</div>' +
-      '<h3 class="in-title"><button type="button" class="in-title-btn" data-in="open" data-id="' + esc(r.id) + '">' + unreadDot(r.id) + esc(r.title) + '</button></h3>' +
+      '<h3 class="in-title"><button type="button" class="in-title-btn" data-in="open" data-id="' + esc(r.id) + '">' + esc(r.title) + '</button></h3>' +
       (sum ? '<p class="in-card-sum">' + esc(sum) + '</p>' : '') +
       (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + esc(r.sales_angle) + '</span></div>' : '') +
-      '<div class="in-card-foot">' + rxCounts(r, { long: true, talked: true }) + viewsHtml(r.id) + '<button type="button" class="in-more-link" data-in="open" data-id="' + esc(r.id) + '">続きを読む ›</button></div>' +
+      '<div class="in-card-foot"><span class="in-card-meta">' + foot + (rd ? '<b class="in-read-ok">✓ 読んだ</b>' : '') + '</span><button type="button" class="in-more-link" data-in="open" data-id="' + esc(r.id) + '">続きを読む ›</button></div>' +
     '</article>';
   }
   function emptyHtml() {
@@ -354,11 +380,12 @@
     const rows = ST.rows.filter(r => r.pub_date === ST.date);
     const dig = ST.digests.find(d => d.pub_date === ST.date);
     const byPage = (a, b) => (b.importance || 0) - (a.importance || 0) || pageNum(a) - pageNum(b);
-    const vis = rows.filter(showByRead);
-    const hot = vis.filter(r => r.importance === 3).sort(byPage);
+    // 要注目のカードは［未読だけ］でも読んだものを含めて出す（絞るのはテーマごとの記事の行だけ）
+    const hot = rows.filter(r => r.importance === 3).sort(byPage);
+    const rest = rows.filter(r => r.importance !== 3), vis = rest.filter(showByRead);
     // 要注目に出した記事は、テーマの段には出さない（重ならない）
     const byTopic = new Map();
-    vis.filter(r => r.importance !== 3).forEach(r => { const k = r.topics[0] || '人事・その他'; if (!byTopic.has(k)) byTopic.set(k, []); byTopic.get(k).push(r); });
+    vis.forEach(r => { const k = r.topics[0] || '人事・その他'; if (!byTopic.has(k)) byTopic.set(k, []); byTopic.get(k).push(r); });
     byTopic.forEach(list => list.sort(byPage));
     let order = S.TOPIC_KEYS.filter(k => byTopic.has(k)).sort((a, b) => byTopic.get(b).length - byTopic.get(a).length);
     const useInt = ST.todaySort === 'interest' && ST.rx.state === 'ok';
@@ -377,12 +404,10 @@
         '<button type="button" class="in-btn in-btn-ic" data-in="day" data-d="' + esc(ds[i + 1] || '') + '"' + (ds[i + 1] ? '' : ' disabled') + ' aria-label="前の日" title="前の日">‹</button>' +
         dateSelect(ds) +
         '<button type="button" class="in-btn in-btn-ic" data-in="day" data-d="' + esc(ds[i - 1] || '') + '"' + (i > 0 ? '' : ' disabled') + ' aria-label="次の日" title="次の日">›</button>' +
-        (rdOn() ? '<label class="in-check in-unread-only"><input type="checkbox" data-in="unread"' + (ST.unread ? ' checked' : '') + '> 未読だけ</label>' : '') +
         (ST.rx.state === 'ok' ? '<label class="in-todaysort">並び順 <select class="in-select" data-in="todaysort" aria-label="テーマの並び順"><option value="topic"' + (useInt ? '' : ' selected') + '>記事の多いテーマから</option><option value="interest"' + (useInt ? ' selected' : '') + '>チームの関心が高い順</option></select></label>' : '') +
       '</div>' +
       // ① 今日のひと言
-      '<section class="in-digest" aria-label="この日のまとめ"><div class="in-digest-h">' + esc(fmtDay(ST.date)) + 'のまとめ ・ 記事 ' + rows.length + ' 本' +
-          (rdOn() ? (unN ? ' ・ <b class="in-unread-n">未読 ' + unN + ' 本</b> <button type="button" class="in-link in-readall" data-in="readall" data-d="' + esc(ST.date) + '">この日をすべて既読にする</button>' : ' ・ <span class="in-allread">✓ すべて読みました</span>') : '') + '</div>' +
+      '<section class="in-digest" aria-label="この日のまとめ"><div class="in-digest-h">' + esc(fmtDay(ST.date)) + 'のまとめ ・ 記事 ' + rows.length + ' 本</div>' +
         (dig ? '<p class="in-digest-head" title="' + esc(dig.headline) + '">' + esc(dig.headline) + '</p>' +
             (bullets.length ? '<ol class="in-digest-list' + (ST.ptAll ? ' is-all' : '') + '">' + bullets.map((b, j) => '<li' + (j >= 2 ? ' class="in-pt-x"' : '') + '><b class="in-pt-n">' + (j + 1) + '</b><span>' + esc(b) + '</span></li>').join('') + '</ol>' +
               (bullets.length > 2 && !ST.ptAll ? '<button type="button" class="in-link in-pt-more" data-in="ptmore">ほか ' + (bullets.length - 2) + ' つ ▾</button>' : '') : '')
@@ -393,13 +418,24 @@
       // ② 要注目
       (hot.length ? '<h2 class="in-h2 in-h2-hot" id="inHot">🔥 要注目<small>お客様の輸送にすぐ影響しそうなもの ・ ' + hot.length + ' 本</small></h2>' +
         '<div class="in-hotgrid' + (hot.length === 1 ? ' is-one' : '') + '">' + hot.map(r => cardHtml(r)).join('') + '</div>' : '') +
-      (ST.unread && rdOn() && !vis.length ? allReadHtml(ds) : '') +
-      // ③ テーマごとの記事
-      (order.length ? '<h2 class="in-h2">テーマごとの記事<small>題名を押すと、右に中身が開きます</small></h2>' +
-        order.map(k => '<section class="in-tbox" id="inT' + tcOf(k) + '"><h3 class="in-tbox-h">' + dotOf(k) + esc(k) + '<small>' + byTopic.get(k).length + ' 本</small></h3>' +
+      // ③ テーマごとの記事（見出しの行に、未読の数・［未読だけ］・［すべて既読にする］）
+      (rest.length ? themeHead(unN) : '') +
+      (ST.unread && rdOn() && rest.length && !vis.length ? allReadHtml(ds) : '') +
+      (order.length ? order.map(k => '<section class="in-tbox" id="inT' + tcOf(k) + '"><h3 class="in-tbox-h">' + dotOf(k) + esc(k) + '<small>' + byTopic.get(k).length + ' 本</small></h3>' +
           '<div class="in-rows">' + byTopic.get(k).map(r => rowHtml(r)).join('') + '</div></section>').join('') : '');
   }
 
+  // ［未読だけ］のボタン（今日のまとめ・記事を探すで共通・選んだ状態は覚える）
+  const unreadBtn = () => rdOn() ? '<button type="button" class="in-btn in-unread-btn' + (ST.unread ? ' is-on' : '') + '" data-in="unreadtg" aria-pressed="' + ST.unread + '">' + (ST.unread ? '✓ ' : '') + '未読だけ</button>' : '';
+  function themeHead(unN) {
+    const on = rdOn();
+    return '<div class="in-thead"><h2 class="in-h2">テーマごとの記事</h2>' +
+      (on ? (unN ? '<b class="in-unread-n">未読 ' + unN + '<span class="in-ph-x"> 本</span></b>' : '<span class="in-allread">✓ すべて読みました</span>') : '') +
+      (on ? '<span class="in-thead-r">' + unreadBtn() +
+        (unN ? '<button type="button" class="in-btn in-btn-link in-readall" data-in="readall" data-d="' + esc(ST.date) + '">すべて既読にする</button>' +
+          '<details class="in-thead-more"><summary class="in-btn in-btn-ic" aria-label="ほかの操作" title="ほかの操作">⋯</summary><div class="in-thead-menu"><button type="button" class="in-resitem" data-in="readall" data-d="' + esc(ST.date) + '">すべて既読にする</button></div></details>' : '') +
+        '</span>' : '') + '</div>';
+  }
   // 「未読だけ」でこの日に未読が無いとき：未読の残っている日へ案内
   function allReadHtml(ds) {
     const left = ds.map(d => [d, ST.rows.filter(r => r.pub_date === d && !isRead(r.id)).length]).filter(x => x[1]);
@@ -415,12 +451,11 @@
         '<input type="search" class="in-q" data-in="q" placeholder="言葉で探す（例：ベトナム 運賃）" value="' + esc(ST.q) + '" aria-label="言葉で探す">' +
         '<select class="in-select" data-in="period" aria-label="期間">' + [['7', '7 日'], ['30', '30 日'], ['90', '90 日'], ['all', 'すべて（180 日）']].map(([v, l]) => '<option value="' + v + '"' + (ST.period === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
         '<label class="in-check"><input type="checkbox" data-in="imp"' + (ST.imp ? ' checked' : '') + '> 要注目だけ</label>' +
-        (rdOn() ? '<label class="in-check"><input type="checkbox" data-in="unread"' + (ST.unread ? ' checked' : '') + '> 未読だけ</label>' : '') +
       '</div>' +
       '<div class="in-chips"><button type="button" class="in-chip' + (ST.topic ? '' : ' is-on') + '" data-in="topic" data-v="">すべて</button>' +
         S.TOPICS.map(t => '<button type="button" class="in-chip' + (ST.topic === t.k ? ' is-on' : '') + '" data-in="topic" data-v="' + esc(t.k) + '" title="' + esc(t.hint) + '">' + dotOf(t.k) + esc(t.k) + '</button>').join('') + '</div>' +
       (ST.facet ? '<div class="in-facet">絞り込み中：' + esc((DIMS.find(d => d.k === ST.facet.f) || {}).l || '') + '「' + esc(ST.facet.v) + '」 <button type="button" class="in-btn in-btn-s" data-in="facet-x">✕ 外す</button></div>' : '') +
-      '<p class="in-count">' + list.length + ' 本が見つかりました<small>題名を押すと、右に中身が開きます</small></p>' +
+      '<div class="in-count-row"><p class="in-count">' + list.length + ' 本が見つかりました</p>' + unreadBtn() + '</div>' +
       (list.length ? '<div class="in-rows in-rows-box">' + list.slice(0, ST.shown).map(r => rowHtml(r, { dot: true, hot: true })).join('') + '</div>' + (list.length > ST.shown ? '<button type="button" class="in-btn in-more" data-in="more">さらに表示（残り ' + (list.length - ST.shown) + ' 本）</button>' : '')
                    : '<div class="in-empty"><p class="in-empty-h">条件に合う記事がありません。</p><button type="button" class="in-btn" data-in="clear">条件をクリア</button></div>');
   }
@@ -697,64 +732,86 @@
   }
   function viewAsk() {
     const T = ST.team, n = T.state === 'ok' ? T.rows.length : 0;
-    const tabs = '<div class="in-asktabs in-chips" role="tablist"><button type="button" role="tab" class="in-chip' + (ST.ask.tab === 'chat' ? ' is-on' : '') + '" aria-selected="' + (ST.ask.tab === 'chat') + '" data-in="asktab" data-v="chat">💬 質問する</button>' +
-      '<button type="button" role="tab" class="in-chip' + (ST.ask.tab === 'team' ? ' is-on' : '') + '" aria-selected="' + (ST.ask.tab === 'team') + '" data-in="asktab" data-v="team">📚 チームの質問' + (n ? ' ' + n : '') + '</button></div>';
+    const tabs = '<div class="in-asktabs in-chips" role="tablist"><button type="button" role="tab" class="in-chip' + (ST.ask.tab === 'chat' ? ' is-on' : '') + '" aria-selected="' + (ST.ask.tab === 'chat') + '" data-in="asktab" data-v="chat">✏️ 新しく聞く</button>' +
+      '<button type="button" role="tab" class="in-chip' + (ST.ask.tab === 'team' ? ' is-on' : '') + '" aria-selected="' + (ST.ask.tab === 'team') + '" data-in="asktab" data-v="team">📚 チームの質問' + (n ? ' ' + n : '') + '</button>' +
+      (ST.ask.tab === 'team' && T.state === 'ok' && !T.open ? '<input type="search" class="in-q in-tqq" data-in="tqq" value="' + esc(T.q) + '" placeholder="🔍 質問・聞いた人で探す" aria-label="チームの質問を探す">' : '') + '</div>';
     return tabs + (ST.ask.tab === 'team' ? viewTeam() : viewChat());
   }
   const costText = usd => usd == null ? '' : (ST.usdJpy ? '約 ¥' + fmtN(Math.max(1, +usd * ST.usdJpy)) : '約 ' + fmtUsd(usd));
-  // 右の欄：チームの最近の質問 3 つ・今月の件数と費用
+  // 右の欄：チームの最近の質問 3 つと「すべて N ›」だけ（件数と費用は一覧の下へ）
   function teamSide() {
     const T = ST.team;
-    const mo = T.usage && T.usage.month;
     const body = T.state !== 'ok' ? '<p class="in-note">' + (T.state === 'missing' ? 'チームの質問を残す準備がまだです。' : T.state === 'login' ? 'ログインすると見られます。' : '読み込んでいます…') + '</p>'
-      : T.rows.length ? '<ul class="in-tside-l">' + T.rows.slice(0, 3).map(r => '<li><button type="button" data-in="tq" data-id="' + esc(r.id) + '"><b>' + esc(r.question) + '</b><span>' + esc(nameOf(r.asked_by)) + ' · ' + esc(fmtAt(r.created_at).split(' ')[0]) + (isOld(r) ? ' · <i class="in-tq-old">古い答え</i>' : '') + '</span></button></li>').join('') + '</ul>'
+      : T.rows.length ? '<ul class="in-tside-l">' + T.rows.slice(0, 3).map(r => '<li><button type="button" data-in="tq" data-id="' + esc(r.id) + '"><b>' + esc(r.question) + '</b><span>' + esc(nameOf(r.asked_by)) + ' · ' + esc(fmtAt(r.created_at)) + (isOld(r) ? ' · <i class="in-tq-old">古い答え</i>' : '') + '</span></button></li>').join('') + '</ul>'
       : '<p class="in-note">まだありません。聞いた質問と答えがここに残り、チームのみんなが見られます。</p>';
-    return '<aside class="in-tside" aria-label="チームの質問"><div class="in-tside-h"><b>📚 チームの質問</b>' + (T.rows.length ? '<button type="button" class="in-link" data-in="asktab" data-v="team">すべて ›</button>' : '') + '</div>' + body +
-      (mo ? '<div class="in-tside-sum">今月 ' + fmtN(mo.n) + ' 件' + (mo.usd != null ? ' ・ ' + costText(mo.usd) : '') + '</div>' : '') + '</aside>';
+    return '<aside class="in-tside" aria-label="チームの質問"><div class="in-tside-h"><b>📚 チームの質問</b>' + (T.rows.length ? '<button type="button" class="in-link" data-in="tqall">すべて ' + T.rows.length + ' ›</button>' : '') + '</div>' + body + '</aside>';
   }
+  const askedAlready = f => ST.ask.history.some(m => m.role === 'user' && m.text === f);
   function viewChat() {
     const st = ST.status;
     const note = !st ? '' : st.ready ? '' : '<div class="in-warn">' + esc(st.message || 'AI への質問はまだ使えない設定です（管理者の設定がまだです）。いまは、関係しそうな記事を探して出します。') + '</div>';
     const h = ST.ask.history;
     return note + '<div class="in-askwrap"><section class="in-chatbox"><div class="in-chat" id="inChat">' +
-        (h.length ? h.map(m => m.role === 'user' ? '<div class="in-msg is-me"><div class="in-bubble">' + esc(m.text) + '</div></div>' : '<div class="in-msg"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-msg-b">' + (m.dup ? dupHtml(m.dup) : answerHtml(m)) + '</div></div>').join('')
-                  : '<div class="in-chat-intro"><p>集めた業界紙の記事をもとに答えます（記事に書いていないことは「分からない」と答えます）。答えは「📚 チームの質問」に残り、チームのみんなが見られます。</p><div class="in-chips">' + EXAMPLES.map(e => '<button type="button" class="in-chip in-chip-q" data-in="ex" data-v="' + esc(e) + '">' + esc(e) + '</button>').join('') + '</div></div>') +
-        (ST.ask.busy ? '<div class="in-msg is-busy"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-bubble">記事を読んで考えています…</div></div>' : '') +
+        (h.length ? h.map((m, i) => m.role === 'user' ? '<div class="in-msg is-me" data-mi="' + i + '"><div class="in-bubble">' + esc(m.text) + '</div></div>'
+                    : m.stopped ? '<div class="in-msg is-stopped" data-mi="' + i + '"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-msg-b"><div class="in-bubble">やめました<small>AI の処理は途中で止められないため、答えがあとで「📚 チームの質問」に残ることがあります。</small></div><button type="button" class="in-btn in-btn-s" data-in="askagain" data-v="' + esc(m.q) + '"' + (ST.ask.busy ? ' disabled' : '') + '>もう一度聞く</button></div></div>'
+                    : '<div class="in-msg" data-mi="' + i + '"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-msg-b">' + (m.dup ? dupHtml(m.dup) : answerHtml(m)) + '</div></div>').join('')
+                  : '<div class="in-chat-intro"><p>集めた業界紙の記事をもとに答えます（記事に書いていないことは「分からない」と答えます）。答えは「📚 チームの質問」に残り、チームのみんなが見られます。</p><div class="in-chips">' + EXAMPLES.map(e => '<button type="button" class="in-chip in-chip-q" data-in="ex" data-v="' + esc(e) + '"' + (ST.ask.busy ? ' disabled' : '') + '>' + esc(e) + '</button>').join('') + '</div></div>') +
+        (ST.ask.busy ? '<div class="in-msg is-busy" role="status" aria-live="polite"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-msg-b"><div class="in-bubble">' +
+            '<div class="in-busy-h"><b>答えを作っています</b><span class="in-busy-t" id="inBusyT">' + esc(busyText()) + '</span></div>' +
+            '<div class="in-busy-steps" id="inBusyS">' + busySteps() + '</div>' +
+            '<div class="in-busy-n" id="inBusyN">' + esc(busyNote()) + '</div></div>' +
+          '<button type="button" class="in-btn in-btn-s in-busy-stop" data-in="askstop">■ やめる</button></div></div>' : '') +
       '</div>' + '<div id="inQHintBox">' + hintHtml() + '</div>' +
-      '<form class="in-askbar" data-in="askform"><textarea class="in-askq" id="inAskQ" rows="1" maxlength="600" placeholder="記事について質問する（Enter で送る・Shift+Enter で改行）" aria-label="質問"></textarea><button type="submit" class="in-btn in-btn-pri"' + (ST.ask.busy ? ' disabled' : '') + '>送る</button></form>' +
+      '<form class="in-askbar" data-in="askform"><textarea class="in-askq" id="inAskQ" rows="1" maxlength="600" placeholder="' + (ST.ask.busy ? '答えが出たら、次の質問を書けます' : '記事について質問する（Enter で送る・Shift+Enter で改行）') + '" aria-label="質問"' + (ST.ask.busy ? ' disabled' : '') + '></textarea><button type="submit" class="in-btn in-btn-pri"' + (ST.ask.busy ? ' disabled' : '') + '>送る</button></form>' +
       '<p class="in-asknote">送るのは質問の文と記事の id だけ。お客様の名前などは書かないでください。' + (h.length ? ' <button type="button" class="in-link" data-in="askclear">最初から</button>' : '') + '</p>' +
       '</section>' + teamSide() + '</div>';
   }
+  // 答えの 1 文目（読み込み済みの答えだけ。一覧では答えの本文を読まない＝通信量のため）
+  const firstSentence = t => { const m = String(t || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().match(/^.*?[。．！？!?](?=\s|$|[^。．])/); return m ? m[0] : String(t || '').slice(0, 60); };
   function viewTeam() {
     const T = ST.team;
     if (T.state === 'login') return '<div class="in-empty"><p class="in-empty-h">ログインすると、チームの質問を見られます。</p></div>';
     if (T.state === 'missing') return '<div class="in-empty"><p class="in-empty-h">チームの質問を残す準備がまだです。</p><p class="in-empty-s">管理者が docs/sql/news-questions.sql を Supabase で実行し、質問の機能（news-ask）を入れ直すと使えます。</p></div>';
     if (T.state === 'error') return '<div class="in-empty"><p class="in-empty-h">チームの質問を読み込めませんでした。</p><button type="button" class="in-btn" data-in="treload">もう一度</button></div>';
     if (T.state !== 'ok') return '<div class="in-empty"><p class="in-empty-h">読み込んでいます…</p></div>';
-    const u = T.usage, mo = u && u.month, al = u && u.all;
-    const sum = mo ? '<div class="in-tsum"><b>今月</b> ' + fmtN(mo.n) + ' 件 · ' + fmtN((+mo.in || 0) + (+mo.out || 0)) + ' トークン · 約 ' + fmtUsd(mo.usd) + fmtYen(mo.usd) +
-      (al ? '<span class="in-tsum-all">これまで ' + fmtN(al.n) + ' 件 · ' + fmtN((+al.in || 0) + (+al.out || 0)) + ' トークン · 約 ' + fmtUsd(al.usd) + fmtYen(al.usd) + '</span>' : '') + '</div>' : '';
+    const cur = T.open && T.rows.find(r => r.id === T.open);
+    if (cur) return teamOpenHtml(cur);
+    const mo = T.usage && T.usage.month;
     const words = String(T.q || '').split(/[\s　]+/).map(norm).filter(Boolean);
     const list = T.rows.filter(r => !words.length || words.every(w => norm(r.question).includes(w) || norm(nameOf(r.asked_by)).includes(w)));
     const items = list.map(r => {
-      const open = T.open === r.id, a = T.answers.get(r.id), mine = r.asked_by === myEmail();
-      const tok = (+r.input_tokens || 0) + (+r.output_tokens || 0) + (+r.cache_read || 0) + (+r.cache_write || 0);
-      const nsrc = (r.sources || []).length;
-      const head = '<button type="button" class="in-tq-head" data-in="tq" data-id="' + esc(r.id) + '" aria-expanded="' + open + '">' +
-        '<span class="in-tq-m"><span class="in-tq-q">' + esc(r.question) + '</span><span class="in-tq-s">' + (nsrc ? '根拠の記事 ' + nsrc + ' 本' : '根拠の記事なし') + (isOld(r) ? ' · <span class="in-tq-old" title="' + OLD_DAYS + ' 日より前の答えです。そのあとの記事で状況が変わっているかもしれません。">古い答え（記事が更新されています）</span>' : '') + '</span></span>' +
-        '<span class="in-tq-meta">' + esc(nameOf(r.asked_by)) + (mine ? '（あなた）' : '') + ' · ' + esc(fmtAt(r.created_at)) + (r.cost_usd != null ? '<span class="in-tq-cost">' + esc(costText(r.cost_usd)) + '</span>' : '') + '</span>' +
-        '<span class="in-row-go" aria-hidden="true">' + (open ? '▾' : '›') + '</span></button>';
-      if (!open) return '<li class="in-tq">' + head + '</li>';
-      const body = !a ? '<div class="in-tq-body">読み込んでいます…</div>' : '<div class="in-tq-body">' + (isOld(r) ? '<div class="in-warn">' + OLD_DAYS + ' 日より前の答えです。最新の記事で聞き直すと状況が変わっているかもしれません。<button type="button" class="in-btn" data-in="reask" data-v="' + esc(r.question) + '">いまの記事で聞き直す</button></div>' : '') +
-        answerHtml({ text: a.answer, sources: r.sources || [], followups: a.followups || [] }) +
-        usageHtml({ total: tok, input: +r.input_tokens || 0, output: +r.output_tokens || 0, cacheRead: +r.cache_read || 0, cacheWrite: +r.cache_write || 0, usd: r.cost_usd == null ? null : +r.cost_usd }) +
-        '<div class="in-tq-acts"><button type="button" class="in-btn" data-in="reask" data-v="' + esc(r.question) + '">この質問を続ける</button>' +
-        (mine || isAdmin() ? '<button type="button" class="in-btn in-btn-danger" data-in="tqdel" data-id="' + esc(r.id) + '">削除</button>' : '') + '</div></div>';
-      return '<li class="in-tq is-open">' + head + body + '</li>';
+      const a = T.answers.get(r.id), nsrc = (r.sources || []).length, mine = r.asked_by === myEmail();
+      const s1 = a && a.answer ? firstSentence(a.answer) : '';
+      const sub = [s1 ? esc(s1) : '', nsrc ? '根拠 ' + nsrc + ' 本' : '根拠の記事なし', isOld(r) ? '<span class="in-tq-old">古い答え</span>' : ''].filter(Boolean).join('<i class="in-sep" aria-hidden="true">・</i>');
+      return '<li class="in-tq"><button type="button" class="in-tq-head" data-in="tq" data-id="' + esc(r.id) + '">' +
+        '<span class="in-tq-m"><span class="in-tq-q">' + esc(r.question) + '</span><span class="in-tq-s">' + sub + '</span></span>' +
+        '<span class="in-tq-meta">' + esc(mine ? '自分' : nameOf(r.asked_by)) + ' · ' + esc(fmtAt(r.created_at)) + '</span>' +
+        '<span class="in-row-go" aria-hidden="true">›</span></button></li>';
     }).join('');
-    return '<div class="in-tbar"><input type="search" class="in-q" data-in="tqq" value="' + esc(T.q) + '" placeholder="質問・聞いた人で探す" aria-label="チームの質問を探す"><button type="button" class="in-btn in-btn-ic" data-in="treload"' + (T.loading ? ' disabled' : '') + ' aria-label="読み直す" title="読み直す">↻</button></div>' +
-      (T.rows.length ? (list.length ? '<ul class="in-tqs">' + items + '</ul>' : '<div class="in-empty"><p class="in-empty-h">見つかりませんでした。</p></div>')
-        : '<div class="in-empty"><p class="in-empty-h">まだチームの質問はありません。</p><p class="in-empty-s">「💬 質問する」で聞いた質問と答えがここに残ります。</p></div>') + sum;
+    const sum = mo ? '<div class="in-tsum">今月 ' + fmtN(mo.n) + ' 件' + (mo.usd != null ? ' ・ 約 ' + fmtUsd(mo.usd) + fmtYen(mo.usd) : '') + '（費用は開いた中に）</div>' : '';
+    return (T.rows.length ? (list.length ? '<section class="in-tqbox"><div class="in-tqbox-h"><b>チームの質問</b><small>新しい順 ・ 押すと答えと根拠の記事</small></div><ul class="in-tqs">' + items + '</ul></section>' : '<div class="in-empty"><p class="in-empty-h">見つかりませんでした。</p></div>')
+        : '<div class="in-empty"><p class="in-empty-h">まだチームの質問はありません。</p><p class="in-empty-s">「✏️ 新しく聞く」で聞いた質問と答えがここに残ります。</p></div>') + sum;
+  }
+  // 開いた質問：一覧の代わりに 1 つの箱（全部左寄せ）
+  function teamOpenHtml(r) {
+    const a = ST.team.answers.get(r.id), mine = r.asked_by === myEmail();
+    const byId = new Map(ST.rows.map(x => [x.id, x]));
+    const srcs = (r.sources || []).map(id => byId.get(id)).filter(Boolean);
+    const inn = (+r.input_tokens || 0) + (+r.cache_read || 0) + (+r.cache_write || 0), out = +r.output_tokens || 0;
+    const d = new Date(r.created_at);
+    return '<section class="in-tqopen">' +
+      '<button type="button" class="in-link in-tq-back" data-in="tqback">‹ チームの質問にもどる</button>' +
+      '<div class="in-tqo-meta"><span>' + esc(mine ? '自分' : nameOf(r.asked_by)) + ' · ' + esc(fmtAt(r.created_at)) + ' に聞いた質問</span>' +
+        '<button type="button" class="in-btn" data-in="reask" data-v="' + esc(r.question) + '">✏️ この質問を続ける</button></div>' +
+      (isOld(r) ? '<div class="in-tqo-old"><span class="in-tq-old">古い答え</span>' + OLD_DAYS + ' 日より前の答えです。最新の記事で状況が変わっているかもしれません。<button type="button" class="in-btn in-btn-s" data-in="reask" data-v="' + esc(r.question) + '">いまの記事で聞き直す</button></div>' : '') +
+      '<div class="in-msg is-q"><div class="in-bubble">' + esc(r.question) + '</div></div>' +
+      '<div class="in-msg"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-msg-b"><div class="in-bubble">' +
+        (a ? '<div class="in-ans">' + esc(a.answer || '').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>') + '</div>' : '<div class="in-ans">読み込んでいます…</div>') +
+        (srcs.length ? '<div class="in-srcs"><b class="in-srcs-h">根拠にした記事 ' + srcs.length + ' 本</b>' + srcCards(srcs) + '</div>' : '') +
+      '</div></div></div>' +
+      '<div class="in-tqo-foot"><span>🔢 ' + fmtN(inn + out) + ' トークン（読む ' + fmtN(inn) + '・書く ' + fmtN(out) + '）' + (r.cost_usd != null ? ' ・ 約 ' + fmtUsd(r.cost_usd) + fmtYen(r.cost_usd) : '') + ' ・ 答えは ' + (isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate()) + ' 時点の記事から</span>' +
+        (mine || isAdmin() ? '<button type="button" class="in-link in-tq-del" data-in="tqdel" data-id="' + esc(r.id) + '">削除</button>' : '') + '</div>' +
+    '</section>';
   }
   function srcCards(arts) {
     return '<div class="in-srccards">' + arts.map(r => '<button type="button" class="in-srccard" data-in="open" data-id="' + esc(r.id) + '"><span aria-hidden="true">📰</span><b>' + esc(r.title) + '</b><span>' + esc(fmtDay(r.pub_date)) + '</span></button>').join('') + '</div>';
@@ -777,7 +834,9 @@
       (rel.length ? (m.text ? '<details class="in-srcs in-rel"><summary>ほかに関係しそうな記事 ' + rel.length + ' 本</summary>' + miniList(rel) + '</details>'
                             : '<div class="in-srcs"><b class="in-srcs-h">関係しそうな記事</b>' + srcCards(rel.slice(0, 6)) + '</div>') : '');
     return (bubble ? '<div class="in-bubble">' + bubble + '</div>' : '') +
-      ((m.followups || []).length ? '<div class="in-chips in-fu">' + m.followups.map(f => '<button type="button" class="in-chip in-chip-q" data-in="ex" data-v="' + esc(f) + '">' + esc(f) + '</button>').join('') + '</div>' : '') +
+      ((m.followups || []).length ? '<div class="in-chips in-fu">' + m.followups.map(f => { const done = askedAlready(f);
+          return '<button type="button" class="in-chip in-chip-q' + (done ? ' is-asked' : '') + '" data-in="' + (done ? 'exgo' : 'ex') + '" data-v="' + esc(f) + '"' + (done ? ' title="もう聞いた質問です。押すと、その答えの所へ動きます"' : ST.ask.busy ? ' disabled title="いまの質問の答えを待っています"' : '') + '>' + (done ? '✓ ' : '') + esc(f) + '</button>'; }).join('') + '</div>' +
+        (ST.ask.busy || m.followups.some(askedAlready) ? '<p class="in-fu-note">✓＝もう聞いた質問' + (ST.ask.busy ? ' ・ 答えが出るまで、ほかの候補は押せません' : '') + '</p>' : '') : '') +
       (m.usage ? usageHtml(m.usage) + (m.saved ? '<div class="in-saved">📚 チームの質問に残しました</div>' : '<div class="in-saved is-ng">⚠ チームの質問に残せませんでした' + (m.saveError ? '（' + esc(m.saveError) + '）' : '') + '</div>') : '');
   }
   async function ensureStatus() {
@@ -785,36 +844,99 @@
     const r = await Data.post({ action: 'status' });
     ST.status = r.ok ? { ready: !!r.ready, at: Date.now(), message: r.ready ? '' : 'AI への質問はまだ使えない設定です（管理者の設定がまだです）。いまは、関係しそうな記事を探して出します。' } : { ready: false, at: Date.now(), message: r.message };
   }
+  // 考えている間の表示：経過の秒数と、長いときのひと言（画面全体は描き直さない）
+  let _busyT = null;
+  function busyStart() {
+    ST.ask.busy = true; ST.ask.busyAt = Date.now(); ST.ask.busyN = null; render(); scrollChat();
+    clearInterval(_busyT);
+    _busyT = setInterval(busyTick, 1000);
+  }
+  function busyTick() {
+    const e = $('inBusyT'); if (e) e.textContent = busyText();
+    const st = $('inBusyS'); if (st) { const h = busySteps(); if (st.innerHTML !== h) st.innerHTML = h; }
+    const n = $('inBusyN'); if (n) n.textContent = busyNote();
+  }
+  function busyEnd() { ST.ask.busy = false; clearInterval(_busyT); _busyT = null; }
+  const busySec = () => Math.floor((Date.now() - (ST.ask.busyAt || Date.now())) / 1000);
+  function busyText() { const sec = busySec(); return sec < 1 ? '' : sec + ' 秒'; }
+  function busyNote() { return busySec() >= 20 ? '長い答えは 30〜60 秒ほどかかります。このままお待ちください ・ この画面を離れても、答えはチームの質問に残ります' : 'ふつう 10〜20 秒 ・ この画面を離れても、答えはチームの質問に残ります'; }
+  // 段階：①記事を探す（AI に送る前にアプリが選んだ本数＝本物）②記事を読む ③答えを書く（AI の返事は一度に来るので、②③は時間で進める）
+  const BUSY_WRITE_SEC = 8;
+  function busySteps() {
+    const n = ST.ask.busyN, found = n != null;
+    const sendAt = ST.ask.sentAt || 0, writing = found && sendAt && (Date.now() - sendAt) / 1000 >= BUSY_WRITE_SEC;
+    const st = (t, s2) => '<span class="in-bs is-' + s2 + '">' + (s2 === 'done' ? '✓ ' : s2 === 'now' ? '● ' : '') + t + '</span>';
+    return [st('記事を探す' + (found ? '（' + n + ' 本）' : ''), found ? 'done' : 'now'), st('記事を読む', !found ? 'todo' : writing ? 'done' : 'now'), st('答えを書く', writing ? 'now' : 'todo')].join('<i class="in-bs-sep" aria-hidden="true">›</i>');
+  }
+  // 会話の最後（考えている所・答え）が見えるように、会話の中と画面の両方を動かす
+  function scrollChat() {
+    const c = $('inChat'); if (!c) return;
+    c.scrollTop = c.scrollHeight;
+    const last = c.lastElementChild;
+    // 画面の下の固定ボタン（見積もりに戻る・？）に隠れないよう、真ん中へ
+    if (last) try { last.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { last.scrollIntoView(false); }
+  }
+  // ［■ やめる］：答えを待つのをやめる（送った AI の処理はサーバーで続くので、費用はかかり、答えがチームの質問に残ることがある）
+  function askStop() {
+    if (!ST.ask.busy) return;
+    const h = ST.ask.history, q = (h.filter(m => m.role === 'user').slice(-1)[0] || {}).text || '';
+    ST.ask.tok = (ST.ask.tok || 0) + 1;
+    if (ST.ask.ctl) { try { ST.ask.ctl.abort(); } catch (e) { } ST.ask.ctl = null; }
+    busyEnd(); h.push({ role: 'assistant', stopped: true, q });
+    render(); scrollChat();
+    const t = $('inAskQ'); if (t) t.focus();
+  }
+  // もう聞いた候補を押したとき：新しく聞かずに、その答えの所へ動かす
+  function goAsked(f) {
+    const h = ST.ask.history, i = h.findIndex(m => m.role === 'user' && m.text === f);
+    const el = i >= 0 && (document.querySelector('#inChat [data-mi="' + (i + 1) + '"]') || document.querySelector('#inChat [data-mi="' + i + '"]'));
+    if (el) try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { el.scrollIntoView(); }
+  }
   async function ask(q, opt) {
     q = String(q || '').trim(); if (!q || ST.ask.busy) return;
     const hist = ST.ask.history;
+    const first = !hist.length;
+    const prevQ = (hist.filter(m => m.role === 'user').slice(-1)[0] || {}).text || '';
+    // 押したらすぐ：質問を会話に出し、「考えています」を見える所へ（何も起きないように見えない）
+    hist.push({ role: 'user', text: q });
+    ST.ask.hint = null;
+    const tok = ST.ask.tok = (ST.ask.tok || 0) + 1, live = () => ST.ask.tok === tok && ST.ask.busy;
+    ST.ask.sentAt = 0;
+    busyStart();
     // 会話の最初の質問で、30 日以内にチームで同じ質問があれば、AI に聞かずにその答えへ案内する
-    if (!(opt && opt.force) && !hist.length) {
+    if (!(opt && opt.force) && first) {
       if (ST.team.state !== 'ok') await Data.teamLoad(false);
+      if (!live()) return;
       const d = sameQ(q);
       if (d) {
-        hist.push({ role: 'user', text: q }, { role: 'assistant', dup: d });
-        ST.ask.hint = null; render();
+        hist.push({ role: 'assistant', dup: d });
+        busyEnd(); render(); scrollChat();
         await Data.teamAnswer(d.id); if (ST.view === 'ask') render();
         return;
       }
     }
-    const related = pickForQuestion(q + ' ' + ((hist.filter(m => m.role === 'user').slice(-1)[0] || {}).text || ''), 10);
-    hist.push({ role: 'user', text: q });
-    ST.ask.busy = true; render();
+    const related = pickForQuestion(q + ' ' + prevQ, 10);
+    ST.ask.busyN = related.length; busyTick();
     await ensureStatus();
+    if (!live()) return;
     let reply;
     if (!related.length) reply = { role: 'assistant', text: '関係しそうな記事が見つかりませんでした。言葉を変えて（会社名・港・航路・テーマなど）聞いてみてください。', related: [] };
     else if (!ST.status.ready) reply = { role: 'assistant', text: '', related };
     else {
-      const r = await Data.post({ action: 'ask', question: q, ids: related.map(x => x.id), history: hist.slice(0, -1).slice(-6).map(m => ({ role: m.role, text: m.text || '' })) });
+      ST.ask.sentAt = Date.now(); busyTick();
+      const ctl = ST.ask.ctl = (typeof AbortController === 'function') ? new AbortController() : null;
+      const r = await Data.post({ action: 'ask', question: q, ids: related.map(x => x.id), history: hist.slice(0, -1).filter(m => !m.stopped && !(m.role === 'user' && hist[hist.indexOf(m) + 1] && hist[hist.indexOf(m) + 1].stopped)).slice(-6).map(m => ({ role: m.role, text: m.text || '' })) }, ctl ? ctl.signal : undefined);
+      if (ST.ask.ctl === ctl) ST.ask.ctl = null;
+      if (!live()) return;
       reply = r.ok ? { role: 'assistant', text: r.answer, sources: r.sources || [], followups: r.followups || [], related, usage: r.usage || null, saved: !!r.saved, saveError: r.saveError || '' } : { role: 'assistant', text: '⚠️ ' + (r.message || '答えを受け取れませんでした'), related };
     }
     hist.push(reply);
-    ST.ask.busy = false; ST.ask.hint = null;
+    busyEnd(); ST.ask.hint = null;
     if (reply.saved) { ST.team.loadedAt = 0; Data.teamLoad(true).then(() => { if (ST.view === 'ask') render(); }); }
     render();
-    const c = $('inChat'); if (c) c.scrollTop = c.scrollHeight;
+    // 答えの頭が見えるように（長い答えでも、最初から読める）
+    const c = $('inChat');
+    if (c) { const ms = c.querySelectorAll('.in-msg'); const m = ms[ms.length - 1]; if (m) { c.scrollTop += m.getBoundingClientRect().top - c.getBoundingClientRect().top - 12; try { m.scrollIntoView({ block: 'nearest' }); } catch (e) { } } }
     const t = $('inAskQ'); if (t) t.focus();
   }
 
@@ -898,19 +1020,19 @@
     const tags = DIMS.filter(d => d.k !== 'topics' && r[d.k].length).map(d => chipList(r, d.k)).join('');
     return '<div class="in-drawer-top"><div class="in-card-top">' + r.topics.map(k => topicChip(k)).join('') + '<span class="in-meta">' + esc(fmtDay(r.pub_date)) + (r.edition ? ' ' + esc(r.edition) : '') + (r.section ? ' · ' + esc(r.section) : '') + '</span>' + (r.importance === 3 ? '<span class="in-hot">🔥 要注目</span>' : '') + '</div>' +
         '<button type="button" class="in-x" data-in="close" aria-label="閉じる" title="閉じる（Esc）">✕</button></div>' +
-      '<div class="in-drawer-body">' +
+      '<div class="in-drawer-body">' + readBand(r) +
         '<h2 id="inModalH" class="in-modal-h">' + esc(r.title) + '</h2>' +
         '<ul class="in-sum">' + sumLines(r).map(l => '<li>' + esc(l) + '</li>').join('') + '</ul>' +
         (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + esc(r.sales_angle) + '</span></div>' : '') +
         (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') +
         (tags ? '<div class="in-tags">' + tags + '</div>' : '') +
         relHtml(r) +
-        (rdOn() ? '<div class="in-readbar">' + (viewsHtml(r.id, true) || '<span class="in-views">👁 閲覧 0 回</span>') +
-          (isRead(r.id) ? '<button type="button" class="in-link" data-in="unread1" data-id="' + esc(r.id) + '">未読に戻す</button>' : '<span class="in-unread-tag">未読に戻しました</span>') + '</div>' : '') +
         '<div class="in-links">' + (url ? '<a class="in-btn" href="' + esc(url) + '" target="_blank" rel="noopener">📄 記事を開く</a>' : '') + (drv ? '<a class="in-btn" href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF</a>' : '') + '</div>' +
         '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
       '</div>' +
-      '<div class="in-modal-rx">' + rxBar(r) + '</div>';
+      '<div class="in-modal-rx">' + rxBox(r) + '</div>';
+  }
+  function rxBox(r) { return rxBar(r) + viewLine(r.id);
   }
   function markCur() {
     document.querySelectorAll('#inRoot [data-id].is-cur').forEach(e => e.classList.remove('is-cur'));
@@ -984,6 +1106,7 @@
       }
     }
     if (ST.rx.noteFor && ST.rx.noteFor !== id) ST.rx.noteFor = '';
+    if (($('inModal') || {}).dataset && $('inModal').dataset.id !== id) ST.rd.undone.clear();
     ST.returnId = ST.returnId || id;
     dr.dataset.id = r.id; dr.innerHTML = (dr.classList.contains('is-sheet') ? '<div class="in-sheet-grab" aria-hidden="true"><span></span></div>' : '') + drawerHtml(r); dr.scrollTop = 0;
     dr.style.transform = '';
@@ -1003,7 +1126,12 @@
   function refreshRead(id) {
     render();
     const m = $('inModal'), r = ST.rows.find(x => x.id === id);
-    if (m && r && m.dataset.id === id) { const b = m.querySelector('.in-readbar'); if (b) { const t = document.createElement('div'); t.innerHTML = drawerHtml(r); const nb = t.querySelector('.in-readbar'); if (nb) b.replaceWith(nb); } }
+    if (m && r && m.dataset.id === id) {
+      const body = m.querySelector('.in-drawer-body'), old = m.querySelector('.in-readband');
+      const t = document.createElement('div'); t.innerHTML = readBand(r); const nb = t.firstElementChild;
+      if (old) { if (nb) old.replaceWith(nb); else old.remove(); } else if (nb && body) body.insertBefore(nb, body.firstChild);
+      const vl = m.querySelector('.in-viewline'); if (vl) { t.innerHTML = viewLine(id); if (t.firstElementChild) vl.replaceWith(t.firstElementChild); }
+    }
   }
   async function readAll(d) {
     const ids = ST.rows.filter(r => r.pub_date === d && !isRead(r.id)).map(r => r.id);
@@ -1014,16 +1142,24 @@
     if (!res.ok) { render(); if (typeof window.quoteShowToast === 'function') window.quoteShowToast('既読にできませんでした。もう一度お試しください', 'error'); }
   }
   async function unread1(id) {
+    ST.rd.undone.add(id); ST.rd.keep.add(id);
     const p = Data.markUnread(id); refreshRead(id);
     const res = await p;
-    if (!res.ok) { refreshRead(id); if (typeof window.quoteShowToast === 'function') window.quoteShowToast('未読に戻せませんでした', 'error'); }
+    if (!res.ok) { ST.rd.undone.delete(id); refreshRead(id); if (typeof window.quoteShowToast === 'function') window.quoteShowToast('未読に戻せませんでした', 'error'); }
+  }
+  // 「未読に戻しました」の［↩ 取り消す］＝もう一度既読にする（閲覧数は増やさない）
+  async function reread1(id) {
+    ST.rd.undone.delete(id);
+    const p = Data.markRead([id], false); refreshRead(id);
+    const res = await p;
+    if (!res.ok) { ST.rd.undone.add(id); refreshRead(id); }
   }
   function closeArticle(opt) {
     const m = $('inModal'); if (!m) return;
     const sheet = m.classList.contains('is-sheet'), back = ST.returnId;
     const done = () => {
       m.remove(); const bg = $('inSheetBg'); if (bg) bg.remove();
-      ST.openId = ''; ST.returnId = ''; markCur(); document.body.classList.remove('in-drawer-open');
+      ST.openId = ''; ST.returnId = ''; ST.rd.undone.clear(); markCur(); document.body.classList.remove('in-drawer-open');
       if (sheet) unlockPage();
       // 押した記事にカーソルを戻す（位置は動かさない）
       const row = back && document.querySelector('#inRoot [data-in="open"][data-id="' + CSS.escape(back) + '"]');
@@ -1063,7 +1199,7 @@
     const focus = document.activeElement && root.contains(document.activeElement) && document.activeElement.matches('[data-in="q"]') ? { s: document.activeElement.selectionStart } : null;
     root.innerHTML = '<header class="in-head"><div class="in-head-l"><h1 class="in-h1">📰 業界ニュース</h1>' +
         '<span class="in-lead">業界紙の記事を、営業の目線でまとめています' + (ok ? ' ・ 最新 ' + esc(fmtDay(latest)) + ' ' + dayCount(latest) + ' 本' : '') + '</span>' +
-        '<details class="in-help"><summary aria-label="この画面について" title="この画面について">?</summary><div class="in-help-b">業界紙（日本海事新聞）の記事を毎朝 AI が読み、1 本ずつ「まとめ・要点・営業での使い方・重要度・テーマ」に分けています。直近 180 日・' + ST.rows.length + ' 本。<br>「今日のまとめ」で朝の 2 分、「記事を探す」で言葉・テーマから探し、「調べる」でトレンド・運賃・チームの関心・つながり・AI への質問を見られます。記事の中身は社内だけで見られます。</div></details></div>' +
+        '<details class="in-help"><summary aria-label="この画面について" title="この画面について">?</summary><div class="in-help-b">業界紙（日本海事新聞）の記事を毎朝 AI が読み、1 本ずつ「まとめ・要点・営業での使い方・重要度・テーマ」に分けています。直近 180 日・' + ST.rows.length + ' 本。<br>「今日のまとめ」で朝の 2 分、「記事を探す」で言葉・テーマから探し、「調べる」でトレンド・運賃・チームの関心・つながり・AI への質問を見られます。記事の中身は社内だけで見られます。<br>題名を押すと、右に中身が開きます（スマホは下から）。開いた記事は既読になり、「未読」の札が消えます。<br>👁 は チームで読んだ人数。名前は出ません。</div></details></div>' +
         '<button type="button" class="in-btn in-btn-ic" data-in="reload" aria-label="更新（記事を読み直す）" title="更新（記事を読み直す）"' + (ST.loading ? ' disabled' : '') + '>↻</button></header>' +
       tabsHtml(ok) +
       '<div class="in-body">' + (!ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';
@@ -1072,7 +1208,8 @@
   }
   function setView(v) { ST.rd.keep.clear(); ST.view = v; ST.shown = 40; ST.resOpen = false; render(); if (v === 'ask') { ensureStatus().then(render); Promise.all([Data.teamLoad(false), ensureUsdJpy()]).then(() => { if (ST.view === 'ask') render(); }); } }
   async function openTq(id, toggle) {
-    const T = ST.team; ST.ask.tab = 'team'; T.open = (toggle && T.open === id) ? '' : id; render();
+    const T = ST.team; ST.ask.tab = 'team'; T.open = id; render();
+    const box = document.querySelector('#inRoot .in-tqopen'); if (box) try { box.scrollIntoView({ block: 'nearest' }); } catch (e) { }
     if (T.open) { await Data.teamAnswer(id); if (ST.view === 'ask' && T.open === id) render(); }
   }
   async function delTq(id) {
@@ -1094,6 +1231,8 @@
     else if (k === 'ptmore') { ST.ptAll = true; render(); }
     else if (k === 'readall') readAll(b.dataset.d);
     else if (k === 'unread1') unread1(b.dataset.id);
+    else if (k === 'reread1') reread1(b.dataset.id);
+    else if (k === 'unreadtg') setUnread(!ST.unread);
     else if (k === 'ltab') { ST.ltab = v; ST.lopen = ''; render(); }
     else if (k === 'lopen') { ST.lopen = ST.lopen === v ? '' : v; render(); }
     else if (k === 'ipr') { ST.ipr = v; render(); }
@@ -1113,9 +1252,14 @@
     else if (k === 'ex') { if (ST.view !== 'ask') setView('ask'); ask(v); }
     else if (k === 'askclear') { ST.ask.history = []; render(); }
     else if (k === 'asknew') { const h = ST.ask.history; const i = h.findIndex(m => m.dup); if (i > 0) { const q = h[i - 1].text; h.splice(i - 1, 2); ask(q, { force: true }); } }
-    else if (k === 'asktab') { ST.ask.tab = v; render(); if (v === 'team') Data.teamLoad(false).then(render); }
+    else if (k === 'asktab') { ST.ask.tab = v; if (v === 'team') ST.team.open = ''; render(); if (v === 'team') Data.teamLoad(false).then(render); }
     else if (k === 'tq') openTq(b.dataset.id, !b.closest('#inQHint'));
     else if (k === 'tqdel') delTq(b.dataset.id);
+    else if (k === 'tqback') { ST.team.open = ''; render(); }
+    else if (k === 'tqall') { ST.ask.tab = 'team'; ST.team.open = ''; render(); Data.teamLoad(false).then(render); }
+    else if (k === 'askstop') askStop();
+    else if (k === 'askagain') { const h = ST.ask.history; let i = h.length - 1; while (i >= 0 && !(h[i].stopped && h[i].q === v)) i--; if (i > 0) h.splice(i - 1, 2); ask(v, { force: true }); }
+    else if (k === 'exgo') goAsked(v);
     else if (k === 'treload') { Data.teamLoad(true).then(render); render(); }
     else if (k === 'reask') reask(v);
     else if (k === 'rx') toggleRx(b.dataset.id, b.dataset.k);
@@ -1142,7 +1286,7 @@
   // 画面と、開いていれば詳細の窓の両方を描き直す
   function rerender() {
     render();
-    const m = $('inModal'); if (m) { const id = m.dataset.id; const box = m.querySelector('.in-modal-rx'); const r = ST.rows.find(x => x.id === id); if (box && r) box.innerHTML = rxBar(r); }
+    const m = $('inModal'); if (m) { const id = m.dataset.id; const box = m.querySelector('.in-modal-rx'); const r = ST.rows.find(x => x.id === id); if (box && r) box.innerHTML = rxBox(r); }
   }
   function focusNote() { const f = ($('inModal') || $('inRoot')).querySelector('.in-rx-noteq') || document.querySelector('.in-rx-noteq'); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) { } } }
   async function toggleRx(id, kind) {
