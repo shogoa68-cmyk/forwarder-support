@@ -89,6 +89,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('文全体：伏せた全文を送る', sentAll && /THC/.test(sentAll.text) && /<tel>/.test(sentAll.text) && !/03-1234-5678|yamada@/.test(sentAll.text), sentAll && sentAll.text);
   it = await items();
   ok('文全体：AI の結果で確認画面を作り直す', it.length === 2 && it.every(x => /🤖AI/.test(x.f)), it);
+  // AI が読んだ行も、左の元のメールの行とつながる（品名・金額で行を探す）
+  const lk = await p.evaluate(() => ({
+    ln: [...document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')].map(tr => tr.dataset.ln || ''),
+    mk: [...document.querySelectorAll('#eiSrcLines li[data-ln]')].map(li => (li.querySelector('.ei-lk')?.textContent || '')),
+  }));
+  ok('AI の行：品名・金額が元のメールにある行は、その行番号を持つ（海上運賃＝6 行目）', lk.ln[0] === '5', lk);
+  ok('AI の行：元のメールに無い行は、行番号を持たない', lk.ln[1] === '', lk);
+  ok('AI の行：左の元のメールに「→ 明細 1」の印', /明細\s*1/.test(lk.mk[5] || ''), lk.mk);
+  await p.evaluate(() => document.querySelector('#eiSrcLines li[data-ln="5"]').click()); await p.waitForTimeout(200);
+  ok('AI の行：左の行を押すと右の明細が選ばれる', await p.evaluate(() => document.querySelector('#eiReviewWrap .ei-table tbody tr')?.classList.contains('ei-row-sel') || document.activeElement?.closest('tr')?.dataset.ln === '5'));
   // 通貨が空の行は挿入を止める
   await p.evaluate(() => window.eiInsertRows()); await p.waitForTimeout(300);
   let nm0 = await p.evaluate(() => [...document.querySelectorAll('#tableBody input[data-field="nm"]')].map(i => i.value));
