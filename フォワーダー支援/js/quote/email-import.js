@@ -1928,8 +1928,51 @@
       const tx = _taxOf(String(r.name || '') + ' ' + String(r.note || ''));
       return { _kind: 'item', conf: 'low', ai: true, name: String(r.name || '').trim(), origName: String(r.name || '').trim(), qty: qty == null ? '' : qty, unit: String(r.unit || '').trim(),
         ccy: ccy || 'JPY', noCcy, ccyAssumed: assumed, price, taxed: tx === 'on', taxSrc: tx, cond: false, ref: false, note: String(r.note || '').trim(),
-        src: [r.name, r.qty, r.unit, r.ccy, r.price, r.amount].filter(x => x != null && x !== '').join(' ') };
+        amount: amt, src: [r.name, r.qty, r.unit, r.ccy, r.price, r.amount].filter(x => x != null && x !== '').join(' ') };
     }).filter(e => e.name && e.price != null);
+  }
+  // AI が読んだ行には「元のメールの何行目か」が無い。品名・金額（数字）を手がかりに、元のメールの行を探す。
+  //   同じ品名が何度も出るときは、まだ使っていない行を先に使う（上から順に対応させる）
+  function _aiNorm(t) {
+    let x = String(t == null ? '' : t);
+    try { x = x.normalize('NFKC'); } catch (e) {}
+    return x.toLowerCase().replace(/[\s　,，]+/g, '').replace(/^(?:>)+/, '');
+  }
+  function _aiNumKey(v) {
+    const n = Number(v); if (!isFinite(n) || n === 0) return '';
+    const s = String(Math.round(n * 100) / 100);
+    return s.replace(/\.0+$/, '').length >= 2 ? s.replace(/\.0+$/, '') : '';
+  }
+  function _aiLocate(add, full) {
+    const lines = String(full || '').replace(/\r\n?/g, '\n').split('\n');
+    const norm = lines.map(_aiNorm);
+    const used = new Set();
+    (add.entries || []).forEach(e => {
+      if (e._kind !== 'item' || (e.ln != null && e.ln >= 0)) return;
+      const nm = _aiNorm(e.name);
+      const nums = [_aiNumKey(e.price), _aiNumKey(e.amount)].filter(Boolean);
+      let best = -1, bestScore = 0;
+      norm.forEach((l, i) => {
+        if (!l) return;
+        let sc = 0;
+        if (nm.length >= 2 && l.includes(nm)) sc += 4;
+        else if (nm.length >= 4) {   // 品名の一部（前の 4 文字）だけでも手がかりにする
+          if (l.includes(nm.slice(0, 4))) sc += 2;
+        }
+        nums.forEach(k => { if (new RegExp('(^|[^0-9.])' + k.replace('.', '\\.') + '(?![0-9])').test(l)) sc += 2; });
+        if (!sc) return;
+        if (!used.has(i)) sc += 0.5;   // 同じ点数なら、まだ使っていない行
+        if (sc > bestScore) { bestScore = sc; best = i; }
+      });
+      if (best >= 0 && bestScore >= 2) { e.ln = best; used.add(best); }
+    });
+    (add.remarks || []).forEach(r => {
+      if (r.ln != null && r.ln >= 0) return;
+      const k = _aiNorm(r.text); if (k.length < 2) return;
+      let i = norm.findIndex(l => l && l.includes(k));
+      if (i < 0 && k.length >= 6) i = norm.findIndex(l => l && l.includes(k.slice(0, 6)));
+      if (i >= 0) r.ln = i;
+    });
   }
   async function eiAiRead(mode) {
     if (!_parsed && mode === 'unread') return;
@@ -1963,6 +2006,7 @@
     if (!r || !r.ok) { if (window.quoteShowToast) quoteShowToast('⚠️ ' + ((r && r.message) || 'AI で読み取れませんでした') + costTxt, 'warn', 7000); return; }
     const rules = _svCtx ? _rulesOf(_svCtx.canon) : null;
     const add = { entries: _aiEntries(r.rows, rules), unread: [], remarks: (r.remarks || []).map(t => ({ text: t, itemIdx: null })), ignored: [] };
+    _aiLocate(add, full);   // 元のメールの何行目から読んだかを、品名・金額で探す（左の元のメールとのつながり）
     if (rules) _applyRules(add, rules);
     _applyMaster(add);
     if (mode === 'all' || !_parsed) {
@@ -1973,7 +2017,7 @@
     } else {
       _parsed.entries = _parsed.entries.concat(add.entries);
       const base = _parsed.entries.filter(e => e._kind === 'item').length - add.entries.length;
-      _parsed.remarks = (_parsed.remarks || []).concat(add.remarks.map(x => ({ text: x.text, itemIdx: x.itemIdx == null ? null : x.itemIdx + base })));
+      _parsed.remarks = (_parsed.remarks || []).concat(add.remarks.map(x => ({ text: x.text, itemIdx: x.itemIdx == null ? null : x.itemIdx + base, ln: x.ln })));
     }
     _parsed.unread = (r.unreadable || []).slice(0, 50);
     _bodyCtx = _svCtx ? _svCtx.canon : '';
