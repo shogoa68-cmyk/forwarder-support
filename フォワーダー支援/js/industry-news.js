@@ -39,6 +39,8 @@
     dim: 'topics', sort: 'up', ask: { history: [], busy: false, last: null, tab: 'chat', hint: null }, status: null,
     team: { state: '', rows: [], usage: null, q: '', open: '', answers: new Map(), loadedAt: 0, loading: null }, usdJpy: 0,
     rx: { state: '', counts: new Map(), mine: new Map(), myNote: new Map(), talked: [], noteFor: '', busy: new Set() },
+    // 既読・未読（本人の分）と閲覧数（チームの数）。unread＝「未読だけ」の絞り込み
+    rd: { state: '', mine: new Map(), counts: new Map(), viewed: new Map() }, unread: false,
     ipr: '30', lpr: '30', ltab: '', lopen: '', openId: '', resOpen: false, ptAll: false, todaySort: (() => { try { return localStorage.getItem('inTodaySort_v1') === 'interest' ? 'interest' : 'topic'; } catch (e) { return 'topic'; } })(),
   };
   // 記事へのフィードバックの種類（pos＝関心ありに数える）
@@ -82,7 +84,7 @@
         ST.state = ST.rows.length ? 'ok' : 'empty';
         ST.loadedAt = Date.now();
         _search = null;
-        await Data.loadRx();
+        await Promise.all([Data.loadRx(), Data.loadRd()]);
       })().catch(e => { ST.state = 'error'; ST.err = String(e && e.message || e); }).finally(() => { ST.loading = null; });
       return ST.loading;
     },
@@ -133,6 +135,55 @@
       if (note) ST.rx.myNote.set(id, note); else ST.rx.myNote.delete(id);
       if (note) ST.rx.talked.unshift({ a: id, note, at: new Date().toISOString(), mine: true });
       return { ok: true };
+    },
+    // ---- 既読・未読と閲覧数 ----
+    async loadRd() {
+      const c = Data.client(), R = ST.rd;
+      if (!c || !Data.user() || typeof c.rpc !== 'function') { R.state = c && Data.user() ? 'missing' : 'login'; return; }
+      try {
+        const [sum, mine] = await Promise.all([
+          c.rpc('news_read_summary', { p_since: ymd(Date.now() - LOAD_DAYS * DAY) }),
+          c.from('news_reads').select('article_id,is_read,views').limit(5000),
+        ]);
+        const e = sum.error || mine.error || (sum.data && sum.data.ok === false ? { message: sum.data.error } : null);
+        if (e) { R.state = Data.missing(e) ? 'missing' : 'error'; return; }
+        R.counts = new Map(((sum.data && sum.data.counts) || []).map(x => [x.a, { v: +x.v || 0, u: +x.u || 0 }]));
+        R.mine = new Map((mine.data || []).map(x => [x.article_id, { read: !!x.is_read, views: +x.views || 0 }]));
+        R.state = 'ok';
+      } catch (err) { R.state = 'error'; }
+    },
+    // 開いた（view=true）／まとめて既読にする（view=false）。先に画面を変え、失敗したら戻す
+    async markRead(ids, view) {
+      const c = Data.client(), R = ST.rd; if (!c || R.state !== 'ok' || !ids.length) return { ok: false };
+      const old = ids.map(id => [id, R.mine.get(id), R.counts.get(id)]);
+      ids.forEach(id => {
+        const m = Object.assign({ read: false, views: 0 }, R.mine.get(id)), cnt = Object.assign({ v: 0, u: 0 }, R.counts.get(id));
+        if (view) {
+          const last = R.viewed.get(id) || 0;
+          if (Date.now() - last > 30 * 60 * 1000) { if (!m.views) cnt.u++; cnt.v++; m.views++; R.viewed.set(id, Date.now()); }
+        }
+        m.read = true; R.mine.set(id, m); R.counts.set(id, cnt);
+      });
+      try {
+        for (let i = 0; i < ids.length; i += 500) {
+          const r = await c.rpc('news_mark_read', { p_ids: ids.slice(i, i + 500), p_view: !!view });
+          if (r.error || (r.data && r.data.ok === false)) throw r.error || new Error(r.data.error);
+        }
+        return { ok: true };
+      } catch (e) {
+        old.forEach(([id, m, cnt]) => { m ? R.mine.set(id, m) : R.mine.delete(id); cnt ? R.counts.set(id, cnt) : R.counts.delete(id); });
+        return { ok: false, error: e };
+      }
+    },
+    async markUnread(id) {
+      const c = Data.client(), R = ST.rd; if (!c || R.state !== 'ok') return { ok: false };
+      const m = R.mine.get(id); if (!m || !m.read) return { ok: true };
+      R.mine.set(id, Object.assign({}, m, { read: false }));
+      try {
+        const r = await c.rpc('news_mark_unread', { p_id: id });
+        if (r.error || (r.data && r.data.ok === false)) throw r.error || new Error(r.data.error);
+        return { ok: true };
+      } catch (e) { R.mine.set(id, m); return { ok: false, error: e }; }
     },
     // チームの質問（本文の答えは開いたときだけ読む＝通信量のため）
     async teamLoad(force) {
@@ -191,6 +242,7 @@
   function matches(r) {
     if (ST.topic && !r.topics.includes(ST.topic)) return false;
     if (ST.imp && (r.importance || 0) < 3) return false;
+    if (ST.unread && rdOn() && isRead(r.id)) return false;
     if (ST.period !== 'all' && dayNum(r.pub_date) < Date.now() - (+ST.period) * DAY - DAY) return false;
     if (ST.facet && !(r[ST.facet.f] || []).some(v => norm(v) === norm(ST.facet.v))) return false;
     const words = String(ST.q || '').split(/[\s　]+/).map(norm).filter(Boolean);
@@ -243,26 +295,37 @@
     if (o.talked || c.talked) parts.push('<span class="in-rxc-talk" title="お客様に話した">💼 ' + (o.long ? '話した ' : '') + (c.talked || 0) + '</span>');
     return '<span class="in-rxc" aria-label="チームの反応">' + parts.join('<i aria-hidden="true">・</i>') + '</span>';
   }
+  // ---------- 既読・未読と閲覧数 ----------
+  function rdOn() { return ST.rd.state === 'ok'; }
+  function isRead(id) { const m = ST.rd.mine.get(id); return !!(m && m.read); }
+  const unreadDot = id => rdOn() && !isRead(id) ? '<span class="in-unread" role="img" aria-label="未読" title="未読"></span>' : '';
+  // 閲覧数（チーム全体・名前は出さない）。0 のときは出さない
+  function viewsHtml(id, long) {
+    if (!rdOn()) return '';
+    const c = ST.rd.counts.get(id); if (!c || !c.v) return '';
+    return '<span class="in-views" title="閲覧 ' + c.v + ' 回・' + c.u + ' 人（同じ人の 30 分以内の開き直しは数えません）">👁 ' + (long ? '閲覧 ' + c.v + ' 回・' + c.u + ' 人' : c.v) + '</span>';
+  }
   // 記事の 1 行（題名＋1 行のまとめ／右に日付・版面・反応の数）。押すと右に中身が開く
   function rowHtml(r, o) {
     o = o || {};
     const sub = o.sub != null ? o.sub : (sumLines(r)[0] || '');
-    return '<button type="button" class="in-row' + (ST.openId === r.id ? ' is-cur' : '') + '" data-in="open" data-id="' + esc(r.id) + '">' +
-      '<span class="in-row-main"><span class="in-row-t">' + (o.dot && r.topics[0] ? dotOf(r.topics[0]) : '') + (o.hot && r.importance === 3 ? '<span class="in-row-hot">🔥 要注目</span>' : '') + esc(r.title) + '</span>' +
+    const un = rdOn() && !isRead(r.id);
+    return '<button type="button" class="in-row' + (ST.openId === r.id ? ' is-cur' : '') + (un ? ' is-unread' : '') + '" data-in="open" data-id="' + esc(r.id) + '">' +
+      '<span class="in-row-main"><span class="in-row-t">' + unreadDot(r.id) + (o.dot && r.topics[0] ? dotOf(r.topics[0]) : '') + (o.hot && r.importance === 3 ? '<span class="in-row-hot">🔥 要注目</span>' : '') + esc(r.title) + '</span>' +
         (sub ? '<span class="in-row-s">' + esc(sub) + '</span>' : '') + '</span>' +
-      '<span class="in-row-side">' + (o.side != null ? o.side : '<span class="in-row-d">' + esc(shortDay(r.pub_date)) + (pageOf(r) ? ' · ' + esc(pageOf(r)) : '') + '</span>' + rxCounts(r, o.rx)) + '</span>' +
+      '<span class="in-row-side">' + (o.side != null ? o.side : '<span class="in-row-d">' + esc(shortDay(r.pub_date)) + (pageOf(r) ? ' · ' + esc(pageOf(r)) : '') + '</span>' + rxCounts(r, o.rx) + viewsHtml(r.id)) + '</span>' +
       '<span class="in-row-go" aria-hidden="true">›</span></button>';
   }
   // 要注目の大きなカード（反応のボタンは出さず、数だけ）
   function cardHtml(r) {
     const sum = sumLines(r).join(' ');
-    return '<article class="in-card' + (r.importance === 3 ? ' is-hot' : '') + (ST.openId === r.id ? ' is-cur' : '') + '" data-id="' + esc(r.id) + '">' +
+    return '<article class="in-card' + (r.importance === 3 ? ' is-hot' : '') + (ST.openId === r.id ? ' is-cur' : '') + (rdOn() && !isRead(r.id) ? ' is-unread' : '') + '" data-id="' + esc(r.id) + '">' +
       '<div class="in-card-top">' + r.topics.slice(0, 2).map(k => topicChip(k)).join('') + '<span class="in-meta">' + esc(r.edition || fmtDay(r.pub_date)) + '</span>' +
         (r.importance === 3 ? '<span class="in-hot">🔥 要注目</span>' : '') + '</div>' +
-      '<h3 class="in-title"><button type="button" class="in-title-btn" data-in="open" data-id="' + esc(r.id) + '">' + esc(r.title) + '</button></h3>' +
+      '<h3 class="in-title"><button type="button" class="in-title-btn" data-in="open" data-id="' + esc(r.id) + '">' + unreadDot(r.id) + esc(r.title) + '</button></h3>' +
       (sum ? '<p class="in-card-sum">' + esc(sum) + '</p>' : '') +
       (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + esc(r.sales_angle) + '</span></div>' : '') +
-      '<div class="in-card-foot">' + rxCounts(r, { long: true, talked: true }) + '<button type="button" class="in-more-link" data-in="open" data-id="' + esc(r.id) + '">続きを読む ›</button></div>' +
+      '<div class="in-card-foot">' + rxCounts(r, { long: true, talked: true }) + viewsHtml(r.id) + '<button type="button" class="in-more-link" data-in="open" data-id="' + esc(r.id) + '">続きを読む ›</button></div>' +
     '</article>';
   }
   function emptyHtml() {
@@ -303,6 +366,7 @@
     }
     const counts = new Map(); rows.forEach(r => r.topics.forEach(k => counts.set(k, (counts.get(k) || 0) + 1)));
     const bullets = dig && Array.isArray(dig.bullets) ? dig.bullets.filter(Boolean) : [];
+    const unN = rdOn() ? rows.filter(r => !isRead(r.id)).length : 0;
     const jumpTo = k => byTopic.has(k) ? 'inT' + tcOf(k) : hot.some(r => r.topics.includes(k)) ? 'inHot' : '';
     return '<div class="in-daybar">' +
         '<button type="button" class="in-btn in-btn-ic" data-in="day" data-d="' + esc(ds[i + 1] || '') + '"' + (ds[i + 1] ? '' : ' disabled') + ' aria-label="前の日" title="前の日">‹</button>' +
@@ -311,7 +375,8 @@
         (ST.rx.state === 'ok' ? '<label class="in-todaysort">並び順 <select class="in-select" data-in="todaysort" aria-label="テーマの並び順"><option value="topic"' + (useInt ? '' : ' selected') + '>記事の多いテーマから</option><option value="interest"' + (useInt ? ' selected' : '') + '>チームの関心が高い順</option></select></label>' : '') +
       '</div>' +
       // ① 今日のひと言
-      '<section class="in-digest" aria-label="この日のまとめ"><div class="in-digest-h">' + esc(fmtDay(ST.date)) + 'のまとめ ・ 記事 ' + rows.length + ' 本</div>' +
+      '<section class="in-digest" aria-label="この日のまとめ"><div class="in-digest-h">' + esc(fmtDay(ST.date)) + 'のまとめ ・ 記事 ' + rows.length + ' 本' +
+          (rdOn() ? (unN ? ' ・ <b class="in-unread-n">未読 ' + unN + ' 本</b> <button type="button" class="in-link in-readall" data-in="readall" data-d="' + esc(ST.date) + '">この日をすべて既読にする</button>' : ' ・ <span class="in-allread">✓ すべて読みました</span>') : '') + '</div>' +
         (dig ? '<p class="in-digest-head" title="' + esc(dig.headline) + '">' + esc(dig.headline) + '</p>' +
             (bullets.length ? '<ol class="in-digest-list' + (ST.ptAll ? ' is-all' : '') + '">' + bullets.map((b, j) => '<li' + (j >= 2 ? ' class="in-pt-x"' : '') + '><b class="in-pt-n">' + (j + 1) + '</b><span>' + esc(b) + '</span></li>').join('') + '</ol>' +
               (bullets.length > 2 && !ST.ptAll ? '<button type="button" class="in-link in-pt-more" data-in="ptmore">ほか ' + (bullets.length - 2) + ' つ ▾</button>' : '') : '')
@@ -334,6 +399,7 @@
         '<input type="search" class="in-q" data-in="q" placeholder="言葉で探す（例：ベトナム 運賃）" value="' + esc(ST.q) + '" aria-label="言葉で探す">' +
         '<select class="in-select" data-in="period" aria-label="期間">' + [['7', '7 日'], ['30', '30 日'], ['90', '90 日'], ['all', 'すべて（180 日）']].map(([v, l]) => '<option value="' + v + '"' + (ST.period === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
         '<label class="in-check"><input type="checkbox" data-in="imp"' + (ST.imp ? ' checked' : '') + '> 要注目だけ</label>' +
+        (rdOn() ? '<label class="in-check"><input type="checkbox" data-in="unread"' + (ST.unread ? ' checked' : '') + '> 未読だけ</label>' : '') +
       '</div>' +
       '<div class="in-chips"><button type="button" class="in-chip' + (ST.topic ? '' : ' is-on') + '" data-in="topic" data-v="">すべて</button>' +
         S.TOPICS.map(t => '<button type="button" class="in-chip' + (ST.topic === t.k ? ' is-on' : '') + '" data-in="topic" data-v="' + esc(t.k) + '" title="' + esc(t.hint) + '">' + dotOf(t.k) + esc(t.k) + '</button>').join('') + '</div>' +
@@ -823,6 +889,8 @@
         (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') +
         (tags ? '<div class="in-tags">' + tags + '</div>' : '') +
         relHtml(r) +
+        (rdOn() ? '<div class="in-readbar">' + (viewsHtml(r.id, true) || '<span class="in-views">👁 閲覧 0 回</span>') +
+          (isRead(r.id) ? '<button type="button" class="in-link" data-in="unread1" data-id="' + esc(r.id) + '">未読に戻す</button>' : '<span class="in-unread-tag">未読に戻しました</span>') + '</div>' : '') +
         '<div class="in-links">' + (url ? '<a class="in-btn" href="' + esc(url) + '" target="_blank" rel="noopener">📄 記事を開く</a>' : '') + (drv ? '<a class="in-btn" href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF</a>' : '') + '</div>' +
         '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
       '</div>' +
@@ -906,7 +974,31 @@
     const body = dr.querySelector('.in-drawer-body'); if (body) body.scrollTop = 0;
     ST.openId = r.id; markCur();
     document.body.classList.add('in-drawer-open');
+    readOnOpen(r.id);
     if (first) { const x = dr.querySelector('.in-x'); if (x) x.focus({ preventScroll: true }); }
+  }
+  // 記事を開いたら既読にして閲覧数を数える（一覧の印・数を描き直す）
+  function readOnOpen(id) {
+    if (!rdOn()) return;
+    const p = Data.markRead([id], true); refreshRead(id);
+    p.then(res => { if (!res.ok) refreshRead(id); });
+  }
+  function refreshRead(id) {
+    render();
+    const m = $('inModal'), r = ST.rows.find(x => x.id === id);
+    if (m && r && m.dataset.id === id) { const b = m.querySelector('.in-readbar'); if (b) { const t = document.createElement('div'); t.innerHTML = drawerHtml(r); const nb = t.querySelector('.in-readbar'); if (nb) b.replaceWith(nb); } }
+  }
+  async function readAll(d) {
+    const ids = ST.rows.filter(r => r.pub_date === d && !isRead(r.id)).map(r => r.id);
+    if (!ids.length) return;
+    const p = Data.markRead(ids, false); render();
+    const res = await p;
+    if (!res.ok) { render(); if (typeof window.quoteShowToast === 'function') window.quoteShowToast('既読にできませんでした。もう一度お試しください', 'error'); }
+  }
+  async function unread1(id) {
+    const p = Data.markUnread(id); refreshRead(id);
+    const res = await p;
+    if (!res.ok) { refreshRead(id); if (typeof window.quoteShowToast === 'function') window.quoteShowToast('未読に戻せませんでした', 'error'); }
   }
   function closeArticle(opt) {
     const m = $('inModal'); if (!m) return;
@@ -982,6 +1074,8 @@
     else if (k === 'resmenu') { ST.resOpen = !ST.resOpen; render(); const f = document.querySelector('#inRoot .in-resitem'); if (ST.resOpen && f) f.focus(); }
     else if (k === 'jump') { const t = v && $(v); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     else if (k === 'ptmore') { ST.ptAll = true; render(); }
+    else if (k === 'readall') readAll(b.dataset.d);
+    else if (k === 'unread1') unread1(b.dataset.id);
     else if (k === 'ltab') { ST.ltab = v; ST.lopen = ''; render(); }
     else if (k === 'lopen') { ST.lopen = ST.lopen === v ? '' : v; render(); }
     else if (k === 'ipr') { ST.ipr = v; render(); }
@@ -995,7 +1089,7 @@
     else if (k === 'facet-x') { ST.facet = null; render(); }
     else if (k === 'topic') { ST.topic = v; ST.shown = 40; render(); }
     else if (k === 'more') { ST.shown += 40; render(); }
-    else if (k === 'clear') { ST.q = ''; ST.topic = ''; ST.facet = null; ST.imp = false; ST.period = '30'; render(); }
+    else if (k === 'clear') { ST.q = ''; ST.topic = ''; ST.facet = null; ST.imp = false; ST.unread = false; ST.period = '30'; render(); }
     else if (k === 'dim') { ST.dim = v; render(); }
     else if (k === 'ex') { if (ST.view !== 'ask') setView('ask'); ask(v); }
     else if (k === 'askclear') { ST.ask.history = []; render(); }
@@ -1020,6 +1114,7 @@
     if (t.dataset.in === 'date') { ST.date = t.value; ST.ptAll = false; render(); }
     else if (t.dataset.in === 'period') { ST.period = t.value; render(); }
     else if (t.dataset.in === 'imp') { ST.imp = t.checked; render(); }
+    else if (t.dataset.in === 'unread') { ST.unread = t.checked; ST.shown = 40; render(); }
     else if (t.dataset.in === 'sort') { ST.sort = t.value; render(); }
     else if (t.dataset.in === 'ipr') { ST.ipr = t.value; render(); }
     else if (t.dataset.in === 'lpr') { ST.lpr = t.value; ST.lopen = ''; render(); }
@@ -1067,5 +1162,5 @@
   }
   window.initIndustryNewsTab = function () { wire(); render(); Data.load(false).then(render); };
   window.industryNewsReload = function () { return Data.load(true).then(render); };
-  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, facet, setView };
+  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, close: closeArticle, facet, setView };
 })();
