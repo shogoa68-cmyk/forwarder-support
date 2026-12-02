@@ -7,6 +7,11 @@
     "date": "2026-11-12",
     "hash": "fb13e5cd4486ad9932096f33b1489f3b30c16699"
   },
+  "docs/sql/ai-usage.sql": {
+    "status": "applied",
+    "date": "2026-12-02",
+    "hash": "54f3107bde7090b51d960b22f65cc9bb830ef84a"
+  },
   "docs/sql/alias-rules-add-customer.sql": {
     "status": "legacy",
     "date": "2026-11-12",
@@ -110,6 +115,11 @@
     "date": "2026-11-12",
     "hash": "6e8ae85a9cbab426158b8d686a578eb4d2100045"
   },
+  "docs/sql/feedback-ai-status.sql": {
+    "status": "applied",
+    "date": "2026-12-02",
+    "hash": "5d6a562a4b1c228201185cc7c422e6236369d575"
+  },
   "docs/sql/feedback-comments.sql": {
     "status": "legacy",
     "date": "2026-11-12",
@@ -150,6 +160,11 @@
     "date": "2026-11-29",
     "hash": "f0a75dd2f6a87914056f50ce9be53896ab4f81e7",
     "note": "ユーザーが Supabase で実行済みと連絡"
+  },
+  "docs/sql/news-questions.sql": {
+    "status": "applied",
+    "date": "2026-12-02",
+    "hash": "7be26722faeb1d9bff4f8dec014d75de4d4fb2d2"
   },
   "docs/sql/news-reactions.sql": {
     "status": "applied",
