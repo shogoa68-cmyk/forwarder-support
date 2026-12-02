@@ -430,6 +430,7 @@
       if (canon && typeof window.eiOpenForSubcon === 'function') window.eiOpenForSubcon(canon); else if (typeof window.openEmailImport === 'function') window.openEmailImport();
       const t = $('eiText'); if (!t) return;
       t.value = rowsToText({ rows, remarks });
+      if (typeof window.eiSetSrcKind === 'function') window.eiSetSrcKind('ocr');
       if (typeof window.eiParse === 'function') window.eiParse();
       const done = pages.length - failed.length;
       toast('📷 AI が ' + (pages.length > 1 ? done + ' ページから ' : '') + rows.length + ' 行を読みました' +

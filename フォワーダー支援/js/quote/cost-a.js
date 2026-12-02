@@ -158,6 +158,7 @@
       const taxed = tr.classList.contains('taxed');
       const html = (done ? '<span class="ca-done" title="入力完了">✓</span>' : '')
         + (taxed ? '<span class="ca-tax" title="課税の行（消費税 10% を計算します）。外すときは［▸ 詳細］の「課税」のチェックを外します。">課税</span>' : '')
+        + (() => { const im = window.rowImpInfo && window.rowImpInfo(tr); return im ? `<button type="button" class="ca-imp" data-ca="imp" title="${esc(im.title)}" aria-label="${esc(im.title)}">📥 ${esc(im.label)}</button>` : ''; })()
         + priceOpts(tr).map(o => `<span class="ca-opt ${o[2]}" title="${esc(o[3] + '（外すときは［▸ 詳細］→「さらに ▾」の「単価の扱い」）')}">${esc(o[1])}</span>`).join('')
         + (st.length ? `<span class="ca-badge ${st[0][1]}">${esc(st[0][0])}</span>` : '')
         + (st.length > 1 ? `<span class="ca-badge is-more" title="${esc(st.map(x => x[0]).join('・'))}">+${st.length - 1}</span>` : '');
@@ -573,6 +574,7 @@
         else if (k === 'tog') { e.stopPropagation(); window.caToggleDetail(tr); }
         else if (k === 'del') tr.querySelector('.row-del-btn')?.click();
         else if (k === 'reg') { e.stopPropagation(); if (!ca.disabled) doRegister(tr); }
+        else if (k === 'imp') { e.stopPropagation(); if (window.rowAskClearImp) window.rowAskClearImp(tr); }
         else if (k === 'more') { const m = tr.querySelector('.ca-dmore'); if (m) setMore(tr, m.hidden); }
         else if (k === 'valid') { e.stopPropagation(); openDetail(tr); setMore(tr, true); const f = tr.querySelector('[data-field="vf"]'); if (f) { try { f.focus({ preventScroll: true }); } catch (x) {} f.scrollIntoView({ block: 'nearest' }); } }
         return;

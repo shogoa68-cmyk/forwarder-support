@@ -67,6 +67,7 @@
     const why = r.tr.dataset.outReason || '';
     const list = [];
     const tax = (r.taxed ? '<b class="mc2-tag is-tax" title="課税の行（消費税 10%）">課税</b>' : '')
+      + (() => { const im = typeof window.rowImpInfo === 'function' && window.rowImpInfo(r.tr); return im ? '<b class="mc2-tag mc2-imp" title="' + esc(im.title) + '">📥 ' + esc(im.label) + '</b>' : ''; })()
       + (typeof window.rowPriceOpts === 'function' ? window.rowPriceOpts(r.tr).map(o => '<b class="mc2-tag mc2-opt ' + o.cls + '" title="' + esc(o.title) + '">' + esc(o.label) + '</b>').join('') : '');
     if (r.pending) list.push(['要調査', 'is-warn']);
     if (r.hidden) list.push(['見積書に出さない', 'is-mute']);
