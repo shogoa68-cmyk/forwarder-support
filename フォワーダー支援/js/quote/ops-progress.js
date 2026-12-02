@@ -1278,7 +1278,11 @@
       else if (a === 'job') afterFlush(() => openJob(id));
       else if (a === 'jnext') quickDoneJob(id, b);
       else if (a === 'undo') pendUndo();
-      else if (a === 'refedit') { const k = b.dataset.kind + ':' + decodeURIComponent(id) + ':' + b.dataset.n; if (TAB.refEdit !== k) { TAB.refEdit = k; TAB.refVal = ''; } renderTab(); refFocus(); }
+      else if (a === 'refedit') {
+        const kd = b.dataset.kind, iid = decodeURIComponent(id), k = kd + ':' + iid + ':' + b.dataset.n;
+        if (TAB.refEdit !== k) { const L = idLegs(kd, iid).find(v => v.n === +b.dataset.n); TAB.refEdit = k; TAB.refVal = ID_MASK && L && L.dir ? (L.dir === 'import' ? 'IMP' : 'EXP') : ''; }
+        renderTab(); refFocus();
+      }
       else if (a === 'refcancel') { TAB.refEdit = ''; TAB.refVal = ''; renderTab(); }
       else if (a === 'refsave') refSave(b.dataset.kind, id, +b.dataset.n);
       else if (a === 'ship') afterFlush(() => addShip(id));
@@ -1297,7 +1301,7 @@
       else if (a === 'calday') { TAB.cur = b.dataset.d; TAB.cal = 'week'; renderTab(); }
       else if (a === 'calhol') { HOL.on[b.dataset.k] = !HOL.on[b.dataset.k]; holSave(); renderTab(); }
     });
-    root.addEventListener('input', e => { if (e.target.classList.contains('opt-ref-in')) TAB.refVal = e.target.value; });
+    root.addEventListener('input', e => { if (e.target.classList.contains('opt-ref-in')) { idMaskInput(e.target, e); TAB.refVal = e.target.value; } });
     root.addEventListener('keydown', e => {
       const t = e.target; if (!t.classList || !t.classList.contains('opt-ref-in') || e.isComposing) return;
       if (e.key === 'Enter') { e.preventDefault(); const w = t.closest('.opt-ref-edit'); refSave(w.dataset.kind, w.dataset.id, +w.dataset.n); }
@@ -1622,10 +1626,11 @@
       const lb = L.label ? '<small>' + L.label + '</small>' : '';
       const at = ' data-kind="' + kind + '" data-id="' + idA + '" data-n="' + L.n + '"';
       if (TAB.refEdit === refKey(x, L.n)) {
-        return '<span class="opt-ref-edit"' + at + '>' + lb + '<input type="text" class="opt-ref-in" maxlength="40" autocomplete="off" spellcheck="false" inputmode="latin" value="' + esc(TAB.refVal || '') + '" placeholder="' + esc(ID_EX ? '例）' + ID_EX : '基幹 REF#') + '" aria-label="基幹 REF#' + (L.label ? '（' + L.label + '）' : '') + '">' +
-          '<button type="button" class="opt-btn opt-btn-pri opt-ref-ok" data-opt="refsave"' + at + '>保存</button><button type="button" class="opt-btn" data-opt="refcancel">やめる</button></span>';
+        return '<span class="opt-ref-edit"' + at + '>' + lb + '<input type="text" class="opt-ref-in" maxlength="40" autocomplete="off" spellcheck="false" inputmode="latin" value="' + esc(TAB.refVal || '') + '" placeholder="' + esc(ID_EX ? '例）' + (ID_MASK ? idExFor(L.dir) : ID_EX) : '基幹 REF#') + '" aria-label="基幹 REF#' + (L.label ? '（' + L.label + '）' : '') + '">' +
+          '<button type="button" class="opt-btn opt-btn-pri opt-ref-ok" data-opt="refsave"' + at + '>保存</button><button type="button" class="opt-btn" data-opt="refcancel">やめる</button>' +
+          (ID_MASK && ID_RE ? (r => '<span class="oid-fmt ' + r[1] + '">' + r[0] + '</span>')(idFmtHint(TAB.refVal)) : '') + '</span>';
       }
-      if (L.val) return '<span class="opt-ref" title="基幹 REF#（サイバーポートの取引名）">' + lb + 'REF# ' + esc(normId(L.val)) + '</span>';
+      if (L.val) return '<span class="opt-ref" title="基幹 REF#（サイバーポートの取引名）">' + lb + 'REF# ' + esc(normId(L.val)) + '</span>' + cpMarkHtml(L.val);
       return ro ? '<span class="opt-ref is-empty" title="基幹 REF# はまだ入っていません">' + lb + 'REF# 未入力</span>'
         : '<button type="button" class="opt-ref is-empty" data-opt="refedit"' + at + ' title="押すと基幹 REF# をここで入力できます">' + lb + 'REF# 未入力 ✎</button>';
     }).join('');
@@ -1638,10 +1643,10 @@
   }
   async function refSave(kind, idA, n) {
     const id = decodeURIComponent(idA), raw = TAB.refVal || '';
-    if (!normId(raw)) { toast('基幹 REF# を入れてください（例：' + (ID_EX || '') + '）', 'warn', 3500); return; }
+    if (!normId(raw) || idBlank(idMask(raw, true))) { toast('基幹 REF# を入れてください（例：' + (ID_MASK ? idExFor((idLegs(kind, decodeURIComponent(idA)).find(v => v.n === n) || {}).dir) : ID_EX || '') + '）', 'warn', 3500); return; }
     await idSave(kind, id, n, raw);
     const L = idLegs(kind, id).find(v => v.n === n);
-    if (L && normId(L.val) === normId(raw)) { TAB.refEdit = ''; TAB.refVal = ''; renderTab(); }
+    if (L && L.val && normId(L.val) === idMask(raw, true)) { TAB.refEdit = ''; TAB.refVal = ''; renderTab(); }
     else refFocus();   // 形が違う・ほかで使用中などで保存しなかったときは入力を続ける
   }
   function refFocus() {
@@ -2021,7 +2026,7 @@
   //  ②朝夕の自動確認の結果を、取引番号で案件・進行に結び付けて、出港・入港などのチェックを自動で入れる（autoSync）
   // 番号の形（決まった書式）は ID_RE で確かめる（未設定なら空白を除いて大文字にそろえるだけ）。
   // 形：EXP（輸出）／IMP（輸入）＋年 2 桁＋月 2 桁＋連番 3 桁＋「-」＋枝番 2 桁（例 EXP2611303-00）
-  let ID_RE = /^(EXP|IMP)\d{2}(0[1-9]|1[0-2])\d{3}-\d{2}$/, ID_EX = 'EXP2611303-00';
+  let ID_RE = /^(EXP|IMP)\d{2}(0[1-9]|1[0-2])\d{3}-\d{2}$/, ID_EX = 'EXP2612345-00';
   const normId = s => String(s == null ? '' : s).normalize('NFKC').replace(/[\s\u3000]+/g, '').replace(/[\u2010-\u2015\u2212\u30fc\uff70]/g, '-').toUpperCase();
   const idDir = v => /^EXP/.test(v) ? 'export' : /^IMP/.test(v) ? 'import' : '';
   const isRound = d => d === 'export_import' || d === 'import_export';
@@ -2060,6 +2065,71 @@
   function idReadOnly(kind, id) {
     if (!(typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn())) return true;
     return kind === 'case' && !!(typeof window.cloudIsLockedByOther === 'function' && window.cloudIsLockedByOther(id));
+  }
+  // ---- 入力の型（EXP／IMP＋年2桁＋月2桁＋連番3桁－枝番2桁）----
+  // 打った文字を型に合わせる：英字は先頭 3 文字まで・数字は 9 桁まで・7 桁目のあとに「-」を自動で入れる
+  const ID_DEF_RE = ID_RE; let ID_MASK = true;
+  const idExFor = dir => dir === 'import' ? 'IMP2612345-00' : 'EXP2612345-00';
+  function idMask(raw, noTrail) {
+    if (!ID_MASK) return normId(raw);
+    const v = normId(raw), m = v.match(/^[A-Z]{0,3}/)[0], d = v.slice(m.length).replace(/\D/g, '').slice(0, 9);
+    if (!d) return m;
+    return m + d.slice(0, 7) + (d.length > 7 || (d.length === 7 && !noTrail) ? '-' + d.slice(7) : '');
+  }
+  const idBlank = v => ID_MASK && /^(EXP|IMP)?$/.test(v);   // 先頭の EXP／IMP だけ＝まだ入れていない
+  // 入力中の案内（形が合っているか・あと何桁か）
+  function idFmtHint(raw) {
+    const v = idMask(raw, true);
+    if (!ID_MASK || !ID_RE) return ['', ''];
+    if (idBlank(v)) return ['形：EXP（輸出）／IMP（輸入）＋年2桁＋月2桁＋連番3桁－枝番2桁', ''];
+    if (ID_RE.test(v)) return ['✓ 形は合っています（' + v + '）', 'is-ok'];
+    if (!/^(EXP|IMP)/.test(v) && v.length >= 3) return ['先頭は EXP（輸出）か IMP（輸入）です', 'is-ng'];
+    const d = v.replace(/^[A-Z]*/, '').replace(/\D/g, '');
+    if (d.length >= 4 && !/^(0[1-9]|1[0-2])$/.test(d.slice(2, 4))) return ['5〜6 桁目は月（01〜12）です', 'is-ng'];
+    return ['あと ' + Math.max(0, 9 - d.length) + ' 桁（枝番 2 桁まで入れてください）', 'is-wip'];
+  }
+  // 入力欄に型を当てる（input のたび）。消している最中は末尾の「-」を足さない
+  function idMaskInput(t, e) {
+    if (!ID_MASK || (e && e.isComposing)) return;
+    const del = e && /^delete/.test(e.inputType || ''), nv = idMask(t.value, del);
+    if (nv !== t.value) { t.value = nv; try { t.setSelectionRange(nv.length, nv.length); } catch (x) {} }
+    const h = t.parentElement && t.parentElement.querySelector('.oid-fmt');
+    if (h) { const r = idFmtHint(nv); h.textContent = r[0]; h.className = 'oid-fmt ' + r[1]; }
+  }
+  // 空の欄に入ったら、向きの先頭（EXP／IMP）を入れておく
+  function idPrefill(t, dir) {
+    if (!ID_MASK || t.value || !dir) return;
+    t.value = dir === 'import' ? 'IMP' : 'EXP';
+    try { t.setSelectionRange(3, 3); } catch (x) {}
+    idMaskInput(t);
+  }
+
+  // ---- サイバーポートで取引があるかを自動で照合（入れた直後）----
+  // 結果は番号ごとに覚える（ページを開いている間）：loading／found／none／err
+  const CPL = new Map();
+  async function cpFind(v) {
+    const r = await window.CyberPort.tradesSearch({ keyword: v });
+    const list = Array.isArray(r.data) ? r.data : (r.data && Array.isArray(r.data.items) ? r.data.items : []);
+    // 基幹の番号は、サイバーポートでは「取引名」に入る（取引番号はサイバーポートが振る EXP_2026… の番号）。両方で照合する
+    return list.find(x => normId(gv(x, 'tradeNo')) === v) || list.find(x => normId(gv(x, 'tradeName')) === v) || null;
+  }
+  const cpErrText = e => e && e.code === 'login' ? 'ログインが必要です' : e && e.code === 'nofunction' ? 'サイバーポートとの接続（サーバー側）がまだ準備されていません' : 'サイバーポートに問い合わせできませんでした';
+  function cpSet(v, o) { CPL.set(v, o); renderTab(); if ($('ojModal') && !$('ojModal').hidden) renderJob(); }
+  async function cpLookup(v) {
+    v = normId(v); if (!v || !window.CyberPort) return;
+    const c = CPL.get(v); if (c && c.st !== 'err') return;
+    cpSet(v, { st: 'loading' });
+    try { const tr = await cpFind(v); cpSet(v, tr ? { st: 'found', no: String(gv(tr, 'tradeNo') || v), name: String(gv(tr, 'tradeName') || '') } : { st: 'none' }); }
+    catch (e) { cpSet(v, { st: 'err', why: cpErrText(e) }); }
+  }
+  // 一覧の REF# の札の横に出す照合の結果
+  function cpMarkHtml(v) {
+    v = normId(v); const c = CPL.get(v), t = AUTO.trades ? AUTO.trades.get(v) : null;
+    if (c && c.st === 'loading') return '<span class="opt-cpm is-wip">🛰 照合中…</span>';
+    if ((c && c.st === 'found') || t) return '<span class="opt-cpm is-ok" title="サイバーポートに取引があります' + (c && c.no ? '（取引番号 ' + esc(c.no) + '）' : '') + '">🛰 取引あり</span>';
+    if (c && c.st === 'none') return '<span class="opt-cpm is-none" title="サイバーポートに、この番号の取引（取引名・取引番号）が見つかりませんでした">サイバーポートに取引なし</span>';
+    if (c && c.st === 'err') return '<span class="opt-cpm is-err" title="' + esc(c.why) + '">照合できません</span>';
+    return '';
   }
   const WST = t => !t ? null : t.state === 'done' ? ['追跡完了', 'is-done'] : t.state === 'ask' ? ['確認待ち', 'is-ask'] : t.trace === false ? ['一時停止', 'is-off'] : ['🛰 追跡中', 'is-on'];
   let _idp = null;   // 開いている確認の欄 { kind, id, n, loading, err, trade, dir, bl, bk, ctn, title }
@@ -2224,9 +2294,10 @@
     legs.forEach(L => {
       const t = L.val && AUTO.trades ? AUTO.trades.get(normId(L.val)) : null, ws = WST(t);
       h += '<div class="oid-row">' + (L.label ? '<span class="oid-l">' + L.label + (L.dir ? '<small>' + DIR_LBL[L.dir] + '</small>' : '') + '</span>' : '') +
-        '<input type="text" class="oid-in" data-oid-n="' + L.n + '" maxlength="40" autocomplete="off" spellcheck="false" inputmode="latin" value="' + esc(L.val) + '" placeholder="' + esc(ID_EX ? '例）' + ID_EX : '基幹システムの番号') + '" aria-label="基幹 ID' + (L.label ? '（' + L.label + '）' : '') + '"' + (ro ? ' disabled' : '') + '>' +
+        '<input type="text" class="oid-in" data-oid-n="' + L.n + '" maxlength="40" autocomplete="off" spellcheck="false" inputmode="latin" value="' + esc(L.val) + '" data-dir="' + (L.dir || '') + '" placeholder="' + esc(ID_EX ? '例）' + (ID_MASK ? idExFor(L.dir) : ID_EX) : '基幹システムの番号') + '" aria-label="基幹 ID' + (L.label ? '（' + L.label + '）' : '') + '"' + (ro ? ' disabled' : '') + '>' +
         (ws ? '<span class="oid-st ' + ws[1] + '">' + ws[0] + '</span>' : L.val ? '<span class="oid-st is-none">サイバーポート未登録</span>' : '') +
-        (L.val && !ro ? '<button type="button" class="opm-btn" data-oid="check" data-n="' + L.n + '">🛰 サイバーポートで確認</button>' : '') + '</div>';
+        (L.val && !ro ? '<button type="button" class="opm-btn" data-oid="check" data-n="' + L.n + '">🛰 サイバーポートで確認</button>' : '') +
+        (!ro && ID_MASK && ID_RE ? (r => '<span class="oid-fmt ' + r[1] + '">' + r[0] + '</span>')(idFmtHint(L.val)) : '') + '</div>';
       if (L.val) {
         const k = idKeys(kind, id, L.n), dis = ro ? ' disabled' : '';
         h += '<div class="oid-keys" data-oid-n="' + L.n + '"><span class="oid-keys-l">手がかり<small>アプリに保存</small></span>' +
@@ -2275,7 +2346,8 @@
     const p = _queue.then(run, run); _queue = p.catch(() => {}); return p;
   }
   async function idSave(kind, id, n, raw) {
-    const v = normId(raw), L = idLegs(kind, id).find(x => x.n === n); if (!L) return;
+    let v = idMask(raw, true); if (idBlank(v)) v = '';
+    const L = idLegs(kind, id).find(x => x.n === n); if (!L) return;
     if (v === normId(L.val)) { idRerender(); return; }
     if (v && ID_RE && !ID_RE.test(v)) { toast('⚠️ 番号の形が違います（例：' + (ID_EX || '') + '。輸入は先頭が IMP）', 'warn', 5000); idRerender(); return; }
     if (v && L.dir && idDir(v) && idDir(v) !== L.dir) { toast('⚠️ この欄は' + DIR_LBL[L.dir] + 'です。番号の先頭は ' + (L.dir === 'export' ? 'EXP' : 'IMP') + ' になるはずです', 'warn', 5000); idRerender(); return; }
@@ -2289,6 +2361,11 @@
     }
     if (ok) toast(v ? '🆔 基幹 ID を保存しました' : '基幹 ID を消しました', 'success', 2500);
     idRerender();
+    // 入れた番号は、すぐサイバーポートで取引があるかを照合する（チェックリスト・進行の画面では詳しい確認の欄を開く）
+    if (ok && v) {
+      const inPane = ($('opmModal') && !$('opmModal').hidden && document.querySelector('#opmModal .oid-sec')) || ($('ojModal') && !$('ojModal').hidden && document.querySelector('#ojModal .oid-sec'));
+      if (inPane && !idReadOnly(kind, id)) idCheck(kind, id, n); else cpLookup(v);
+    }
   }
   // 応答の中から、コンテナ番号の形（英字 4＋数字 7）の文字をすべて拾う（応答の形が分からなくても取れるように）
   function scanCtns(o, out, depth) {
@@ -2307,10 +2384,8 @@
     const done = p => { if (_idp && _idp.kind === kind && _idp.id === id && _idp.n === n) { _idp = Object.assign({ kind, id, n }, p); idRerender(); } };
     if (!window.CyberPort) return done({ err: 'サイバーポートの連携が読み込まれていません。' });
     try {
-      const r = await window.CyberPort.tradesSearch({ keyword: v });
-      const list = Array.isArray(r.data) ? r.data : (r.data && Array.isArray(r.data.items) ? r.data.items : []);
-      // 基幹の番号は、サイバーポートでは「取引名」に入る（取引番号はサイバーポートが振る EXP_2026… の番号）。両方で照合する
-      const tr = list.find(x => normId(gv(x, 'tradeNo')) === v) || list.find(x => normId(gv(x, 'tradeName')) === v) || null;
+      const tr = await cpFind(v);
+      CPL.set(v, tr ? { st: 'found', no: String(gv(tr, 'tradeNo') || v), name: String(gv(tr, 'tradeName') || '') } : { st: 'none' });
       if (!tr) return done({ err: 'サイバーポートに「' + v + '」の取引（取引名・取引番号）が見つかりませんでした。番号を確かめるか、サイバーポートに登録されたあとでもう一度確かめてください。' });
       const ctns = scanCtns(tr);
       try { const c = await window.CyberPort.get('/API/v2/Trades/GetContainers/' + encodeURIComponent(gv(tr, 'tradeNo'))); scanCtns(c && c.data, ctns); } catch (e) { /* コンテナ一覧が取れなくても続ける */ }
@@ -2319,6 +2394,7 @@
       const mine = idKeys(kind, id, n);   // アプリに保存した手がかりを優先し、空の欄だけサイバーポートの値で埋める
       done({ trade: { no, name: String(gv(tr, 'tradeName') || ''), type, status: String(gv(tr, 'tradeStatus') || '') }, dir, bl: mine.bl || String(gv(tr, 'blNo') || ''), bk: mine.bk || String(gv(tr, 'bookingNo') || ''), ctn: mine.ctn || [...ctns].slice(0, 10).join(' '), title: (kind === 'case' ? caseTitle(rowById(id)) : (jobById(id) || {}).title) || '' });
     } catch (e) {
+      CPL.set(v, { st: 'err', why: cpErrText(e) });
       done({ err: (e && e.code === 'login' ? 'ログインが必要です。' : e && e.code === 'nofunction' ? 'サイバーポートとの接続（サーバー側）がまだ準備されていません。' : 'サイバーポートに問い合わせできませんでした：' + ((e && e.message) || e)) });
     }
   }
@@ -2361,6 +2437,11 @@
       const er = keysError(k); if (er) { toast('⚠️ ' + er, 'warn', 4500); return; }
       idKeysSave(sec.dataset.oidKind, sec.dataset.oidId, n, k).then(() => idRerender());
     }
+  });
+  document.addEventListener('input', e => { const t = e.target; if (t.classList && t.classList.contains('oid-in')) idMaskInput(t, e); });
+  document.addEventListener('focusin', e => { const t = e.target; if (t.classList && t.classList.contains('oid-in') && !t.disabled) idPrefill(t, t.dataset.dir); });
+  document.addEventListener('focusout', e => {   // 先頭の EXP／IMP だけ入れたまま離れたら、空に戻す（保存はしない）
+    const t = e.target; if (t.classList && t.classList.contains('oid-in') && idBlank(normId(t.value)) && t.value && !t.defaultValue) { t.value = ''; idMaskInput(t); }
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.isComposing && e.target.classList && (e.target.classList.contains('oid-in') || e.target.classList.contains('oid-k'))) { e.preventDefault(); e.target.blur(); }
@@ -2522,7 +2603,7 @@
   window.opsTemplateKeys = tplKeysOf;   // 試験・ほかの機能から
   window.opsAutoSync = () => autoSync(true);
   window.opsAutoApply = autoApply;   // 試験用
-  window.opsSetIdFormat = (re, ex) => { ID_RE = re || null; ID_EX = ex || ''; };   // 基幹 ID の形（試験・形が変わったとき）
+  window.opsSetIdFormat = (re, ex) => { ID_RE = re || null; ID_EX = ex || ''; ID_MASK = ID_RE === ID_DEF_RE; };   // 基幹 ID の形（試験・形が変わったとき）
   // ホーム画面（js/home.js）の数字：進行中・期限切れ・今日／明日の締め切り（読むだけ）
   window.opsHomeCounts = function () {
     if (!JOBS.loaded && !JOBS.loading) loadJobs();
