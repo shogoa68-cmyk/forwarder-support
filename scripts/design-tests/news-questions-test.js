@@ -58,7 +58,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  },o||{});
  const open=async()=>{await p.evaluate(()=>{window.switchCategory&&window.switchCategory('industry');});await p.evaluate(()=>window.industryNewsReload());await p.waitForTimeout(150);await p.evaluate(()=>window.industryNews.setView('ask'));await p.waitForTimeout(250);};
  await setup({});await open();
- ok('質問するの中に「💬 質問する｜📚 チームの質問 3」',await p.evaluate(()=>[...document.querySelectorAll('.in-asktabs [data-in=asktab]')].map(b=>b.textContent).join('|')==='💬 質問する|📚 チームの質問 3'),await p.evaluate(()=>[...document.querySelectorAll('.in-asktabs [data-in=asktab]')].map(b=>b.textContent)));
+ ok('質問するの中に「✏️ 新しく聞く｜📚 チームの質問 3」',await p.evaluate(()=>[...document.querySelectorAll('.in-asktabs [data-in=asktab]')].map(b=>b.textContent).join('|')==='✏️ 新しく聞く|📚 チームの質問 3'),await p.evaluate(()=>[...document.querySelectorAll('.in-asktabs [data-in=asktab]')].map(b=>b.textContent)));
  // 似た質問の案内
  await p.fill('#inAskQ','東南アジア航路の最近の動き');await p.waitForTimeout(450);
  ok('打っている間に似た質問を案内',await p.evaluate(()=>/似た質問/.test((document.getElementById('inQHint')||{}).textContent||'')&&document.querySelectorAll('#inQHint [data-in=tq]').length===1),await p.evaluate(()=>(document.getElementById('inQHintBox')||{}).innerHTML));
@@ -69,17 +69,20 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('答えの下にトークンと料金の目安（円つき）',/12,800 トークン（読む 12,000・書く 800）/.test(u.usage)&&/\$0\.060/.test(u.usage)&&/約 ¥9/.test(u.usage),u);
  ok('「チームの質問に残しました」',/残しました/.test(u.saved),u);
  ok('送ったのは質問と記事の id だけ',await p.evaluate(()=>{const s=window.__sent.find(x=>x.action==='ask');return !!s&&JSON.stringify(Object.keys(s).sort())==='["action","history","ids","question"]';}),null);
+ ok('右の欄は最近の 3 件と「すべて 3 ›」だけ（件数・費用は出さない）',await p.evaluate(()=>{const t=document.querySelector('.in-tside');return !!t&&/すべて 3 ›/.test(t.textContent)&&!/今月/.test(t.textContent)&&t.querySelectorAll('[data-in=tq]').length===3;}),null);
  // チームの質問
  await p.evaluate(()=>document.querySelector('[data-in=asktab][data-v=team]').click());await p.waitForTimeout(200);
  const tv=await p.evaluate(()=>({sum:(document.querySelector('.in-tsum')||{}).textContent||'',items:[...document.querySelectorAll('.in-tq-head')].map(h=>h.textContent),noAnswer:!window.__ops.some(o=>o.single)}));
- ok('今月・これまでの件数・トークン・料金の合計',/今月 2 件 · 21,400 トークン · 約 \$0\.108（約 ¥16）/.test(tv.sum)&&/これまで 3 件/.test(tv.sum),tv.sum);
- ok('1 件ごとに質問・聞いた人・日時・費用（トークンは開いた中だけ）',tv.items.length===3&&/田中/.test(tv.items[0])&&/自分（あなた）/.test(tv.items[1])&&/約 ¥10/.test(tv.items[0])&&!/🔢/.test(tv.items[0]),tv.items);
+ ok('一覧の下に今月の件数と料金（費用は開いた中に）',/今月 2 件 ・ 約 \$0\.108（約 ¥16）/.test(tv.sum),tv.sum);
+ ok('1 件＝1 行：質問・根拠の本数・聞いた人・日時（費用とトークンは開いた中だけ）',tv.items.length===3&&/田中/.test(tv.items[0])&&/自分 ·/.test(tv.items[1])&&/根拠 1 本/.test(tv.items[0])&&!/¥|\$|🔢/.test(tv.items.join('')),tv.items);
  ok('90 日より前の答えに「古い答え」',/古い答え/.test(tv.items[2])&&!/古い答え/.test(tv.items[0]),tv.items);
  ok('一覧では答えの本文を読まない（通信量のため）',tv.noAnswer,null);
  await p.evaluate(()=>document.querySelector('.in-tq-head').click());await p.waitForTimeout(200);
- ok('押すと答え・根拠の記事・トークンが開く',await p.evaluate(()=>{const o=document.querySelector('.in-tq.is-open');return !!o&&/釜山経由/.test(o.textContent)&&/東南アジア航路の新サービス/.test(o.textContent)&&!!o.querySelector('.in-usage');}),null);
- ok('他の人の質問には削除が出ない',await p.evaluate(()=>!document.querySelector('.in-tq.is-open [data-in=tqdel]')),null);
+ ok('押すと一覧の代わりに答え・根拠の記事・トークンの箱が開く',await p.evaluate(()=>{const o=document.querySelector('.in-tqopen');return !!o&&!document.querySelector('.in-tqs')&&/釜山経由/.test(o.textContent)&&/根拠にした記事 1 本/.test(o.textContent)&&/東南アジア航路の新サービス/.test(o.textContent)&&/🔢/.test((o.querySelector('.in-tqo-foot')||{}).textContent||'')&&/に聞いた質問/.test(o.textContent)&&!!o.querySelector('[data-in=reask]')&&!!o.querySelector('[data-in=tqback]');}),null);
+ ok('他の人の質問には削除が出ない',await p.evaluate(()=>!document.querySelector('.in-tqopen [data-in=tqdel]')),null);
  await p.screenshot({path:OUT+'/news-questions-'+(process.env.THEME||'industry')+'-'+W+'.png'});
+ await p.evaluate(()=>document.querySelector('[data-in=tqback]').click());await p.waitForTimeout(150);
+ ok('「‹ チームの質問にもどる」で一覧へ',await p.evaluate(()=>!!document.querySelector('.in-tqs')&&!document.querySelector('.in-tqopen')),null);
  // 探す
  await p.fill('[data-in=tqq]','港');await p.waitForTimeout(150);
  ok('質問の言葉で探せる',await p.evaluate(()=>document.querySelectorAll('.in-tq').length===1&&/港の混雑/.test(document.querySelector('.in-tq').textContent)),null);
@@ -88,13 +91,13 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.fill('[data-in=tqq]','');await p.waitForTimeout(150);
  // 自分の質問を開いて削除
  await p.evaluate(()=>[...document.querySelectorAll('.in-tq-head')].find(h=>/港の混雑/.test(h.textContent)).click());await p.waitForTimeout(200);
- ok('自分の質問には削除が出る',await p.evaluate(()=>!!document.querySelector('.in-tq.is-open [data-in=tqdel]')),null);
- await p.evaluate(()=>document.querySelector('.in-tq.is-open [data-in=tqdel]').click());await p.waitForTimeout(250);
+ ok('自分の質問には削除が出る',await p.evaluate(()=>!!document.querySelector('.in-tqopen [data-in=tqdel]')),null);
+ await p.evaluate(()=>document.querySelector('.in-tqopen [data-in=tqdel]').click());await p.waitForTimeout(250);
  ok('削除すると一覧から消える',await p.evaluate(()=>![...document.querySelectorAll('.in-tq-head')].some(h=>/港の混雑/.test(h.textContent))&&window.__ops.some(o=>o.op==='delete')),null);
  // 古い答えを聞き直す
  await p.evaluate(()=>[...document.querySelectorAll('.in-tq-head')].find(h=>/昔の運賃/.test(h.textContent)).click());await p.waitForTimeout(200);
- ok('古い答えには注意と「いまの記事で聞き直す」',await p.evaluate(()=>/90 日より前/.test(document.querySelector('.in-tq.is-open').textContent)&&!!document.querySelector('.in-tq.is-open [data-in=reask]')),null);
- await p.evaluate(()=>document.querySelector('.in-tq.is-open [data-in=reask]').click());await p.waitForTimeout(150);
+ ok('古い答えには「古い答え」の札と「いまの記事で聞き直す」',await p.evaluate(()=>{const o=document.querySelector('.in-tqo-old');return !!o&&/古い答え/.test(o.textContent)&&/90 日より前/.test(o.textContent)&&!!o.querySelector('[data-in=reask]');}),null);
+ await p.evaluate(()=>document.querySelector('.in-tqo-old [data-in=reask]').click());await p.waitForTimeout(150);
  ok('聞き直すと質問の欄に文が入る',await p.evaluate(()=>window.industryNews.state.ask.tab==='chat'&&document.getElementById('inAskQ').value==='昔の運賃の話'),null);
  // 同じ質問：30 日以内ならチームの答えへ案内・それより前は新しく聞く
  await p.evaluate(()=>{window.__sent=[];window.industryNews.state.ask.history=[];});

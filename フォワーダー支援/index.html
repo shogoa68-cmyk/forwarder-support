@@ -27,6 +27,7 @@
 <link rel="stylesheet" href="css/feedback.css">
 <link rel="stylesheet" href="css/manual.css">
 <link rel="stylesheet" href="css/industry-news.css">
+<link rel="stylesheet" href="css/glossary.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
@@ -38,6 +39,7 @@
 <link rel="stylesheet" href="css/stats-analysis.css">
 <link rel="stylesheet" href="css/master-mobile.css">
 <link rel="stylesheet" href="css/master-drawer.css">
+<link rel="stylesheet" href="css/master-card.css">
 <link rel="stylesheet" href="css/fix-hub.css">
 <link rel="stylesheet" href="css/header-menu.css">
 <link rel="stylesheet" href="css/tab-sync.css">
@@ -190,6 +192,7 @@
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-tracking" data-desc="本船の動き・航路のスケジュール" onclick="switchCategory('vessel', this)">🚢 本船・航路</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-cptest" data-desc="サイバーポート連携（読み取りのみ）" onclick="switchCategory('cptest', this)">🛰 サイバーポート</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-industry" data-desc="業界紙の記事の要約・トレンド・質問" onclick="switchCategory('industry', this)">📰 業界ニュース分析</button>
+        <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-glossary" data-desc="業界の言葉の説明（チームで育てる）" onclick="switchCategory('glossary', this)">📖 用語集</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-workfolder" data-desc="自分専用のファイル置き場" onclick="switchCategory('workfolder', this)">📁 作業フォルダ</button>
         <button class="cat-btn" role="tab" aria-selected="false" aria-controls="tab-manual" data-desc="使い方の説明と、AI トレーナーの練習" onclick="switchCategory('manual', this)">📘 マニュアル</button>
       </div>
@@ -4518,7 +4521,7 @@
         <div class="ei-newmeta" id="eiNewMeta"></div>
         <div id="eiActions" class="ei-actions" hidden>
           <div class="ei-act-sum" id="eiActSum"></div>
-          <button type="button" class="ei-learn-btn ei-act-learn" onclick="eiLearnFromCorrections()" title="品名・カテゴリ・単位を直した行と、✅❌の評価を、このサブコンのルールに追加します（チーム共有）">🧠 修正と評価をルールとして覚える</button>
+          <button type="button" class="ei-learn-btn ei-act-learn" onclick="eiLearnFromCorrections()" title="品名・カテゴリ・単位を直した行と、✅❌の評価を、このサブコンのルールに追加します（チーム共有）。押し忘れても、挿入するときに自動で覚えます">🧠 修正と評価をルールとして覚える</button>
           <button type="button" class="ei-draft-btn" onclick="eiDraftSave(true)" title="解析結果と確認作業（直した内容・✅❌ の評価・チェック）をこの端末に控えます。入力のたびにも自動で控えます。開き直すと続きから再開できます">💾 一時保存</button><span class="ei-draft-stamp" id="eiDraftStamp"></span>
           <span class="ei-head-sp"></span>
           <span class="ei-act-target" id="eiInsertTarget"></span>
@@ -5156,6 +5159,11 @@
     <div class="in-root" id="inRoot"><p>読み込み中…</p></div>
   </div><!-- /#tab-industry -->
 
+  <!-- 📖 用語集（js/glossary.js・保存先は docs/sql/glossary.sql・記事の中の言葉のリンクも） -->
+  <div class="tab-content" id="tab-glossary">
+    <div class="gl-root" id="glRoot"><p>読み込み中…</p></div>
+  </div><!-- /#tab-glossary -->
+
   <!-- 📁 作業フォルダ（個人フォルダ・エクスプローラー風）。ロジックは js/workfolder.js、SQL は docs/sql/work-folders.sql -->
   <div class="tab-content" id="tab-workfolder">
     <div class="wf-root" id="wfRoot"><div class="wf-empty">読み込み中…</div></div>
@@ -5309,6 +5317,7 @@
 <!-- 📰 業界ニュース分析 -->
 <script src="js/industry-news-schema.js"></script>
 <script src="js/industry-rate-chart.js"></script>
+<script src="js/glossary.js"></script>
 <script src="js/industry-news.js"></script>
 <script src="js/trainer.js"></script>
 <script src="js/toast-phone.js"></script>
@@ -5347,6 +5356,7 @@
 <script src="js/master-peek.js"></script>
 <script src="js/customer-cases.js"></script>
 <script src="js/master-tabs.js"></script>
+<script src="js/master-card.js"></script>
 <script src="js/fix-hub.js"></script>
 <script src="js/master-marks.js"></script>
 <script src="js/carrier-migration.js"></script>

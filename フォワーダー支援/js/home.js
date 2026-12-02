@@ -61,6 +61,7 @@
     { id: 'ref', name: '知識・参考', desc: 'インコタームズほか', icon: 'book', c: 'share', cat: 'ref', tab: 'tab-incoterms', kw: '用語 インコタームズ 保険 ほけん 約款 コンテナ サイズ', subs: [['incoterms', 'インコタームズ'], ['sizes', '種類・サイズ'], ['insurance', '海上貨物保険'], ['blclause', 'BL約款']] },
     { id: 'calendar', name: 'カレンダー', desc: '締め切り・予定', icon: 'cal', c: 'share', cat: 'calendar', tab: 'tab-calendar', kw: '祝日 休業日 予定' },
     { id: 'industry', name: '業界ニュース分析', desc: '記事の要約', icon: 'search', c: 'share', cat: 'industry', tab: 'tab-industry', kw: '海事新聞 トレンド 業界紙' },
+    { id: 'glossary', name: '用語集', desc: '業界の言葉の説明', icon: 'book', c: 'share', cat: 'glossary', tab: 'tab-glossary', kw: '用語 略語 意味 ようご TEU BAF' },
     { id: 'stats', name: '実績を見る', desc: '見積・受注の統計', icon: 'bar', c: 'admin', cat: 'stats', tab: 'tab-stats', kw: '統計 受注率 粗利 分析' },
     { id: 'master', name: 'マスター管理', desc: 'お客様・サブコン・港', icon: 'db', c: 'admin', cat: 'master', tab: 'tab-master', kw: '表記ゆれ 別名 登録 お客様 サブコン 港' },
     { id: 'workfolder', name: '作業フォルダ', desc: '自分のファイル', icon: 'folder', c: 'admin', cat: 'workfolder', tab: 'tab-workfolder', kw: 'ファイル 保存' },
