@@ -856,3 +856,49 @@ body:has(#tab-ops.active):not([data-ops-from="quote"]) #backToQuoteFab { display
 .opt-cpm.is-err { background: #fff; color: #9a4a06; border-color: #f4c38a; border-style: dashed; }
 .opt-cpm.is-wip { background: #eef3fb; color: #2f5fb3; }
 @media print { .opt-cpm, .oid-fmt { display: none !important; } }
+
+/* ---------- 📦 1 つの見積から複数の進行（分納）・🔖 ルートの会社のリンク（2026-12） ---------- */
+#tab-ops .opt-grp { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border, #e2e6ec); background: #f3f6fb; }
+#tab-ops .opt-grp-ico { font-size: 16px; }
+#tab-ops .opt-grp-t { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+#tab-ops .opt-grp-t b { font-size: var(--text-base, 14px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tab-ops .opt-grp-t small { font-size: var(--text-xs, 12px); color: var(--text-muted, #5a6475); }
+#tab-ops .opt-grp-over { font-style: normal; color: #b42318; font-weight: 700; }
+#tab-ops .opt-grp-acts { display: flex; gap: 6px; flex: 0 0 auto; }
+#tab-ops .opt-row.is-child { padding-left: 34px; position: relative; }
+#tab-ops .opt-row.is-child::before { content: ""; position: absolute; left: 18px; top: 0; bottom: 0; border-left: 2px solid #c9d4e6; }
+.opt-link.opt-split { background: #eef3fb; color: #2f5fb3; }
+@media (max-width: 600px) {
+  #tab-ops .opt-grp { margin-top: 6px; border: 1px solid #c9d4e6; border-radius: 10px; }
+  #tab-ops .opt-row.is-child { margin-left: 14px; padding-left: 12px; }
+  #tab-ops .opt-row.is-child::before { display: none; }
+}
+.opm-split { margin: 0 0 12px; padding: 10px 12px; border: 1px solid #c9d4e6; border-radius: 10px; background: #f6f8fc; }
+.opm-split .opm-sec-h { margin: 0 0 8px; }
+.opm-split-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.opm-split-i { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: var(--text-sm, 13px); }
+.opm-split-i.is-all { opacity: .7; }
+.opm-split-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opm-split-n { color: var(--text-muted, #5a6475); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opm-split-foot { margin-top: 8px; }
+.opm-split.is-entry { background: transparent; border-style: dashed; }
+.opm-split-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.opm-split-q { font-size: var(--text-sm, 13px); color: var(--text-muted, #5a6475); margin-right: auto; }
+@media (max-width: 600px) { .opm-split-i { grid-template-columns: auto minmax(0, 1fr) auto; } .opm-split-n { display: none; } }
+.opm-bm { margin: 0 0 12px; }
+.opm-bm .opm-sec-h { margin: 0 0 6px; }
+.opm-bm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.opm-bm-row { display: flex; align-items: flex-start; gap: 10px; }
+.opm-bm-co { display: flex; flex-direction: column; flex: 0 0 140px; min-width: 0; }
+.opm-bm-co small { font-size: var(--text-xs, 12px); color: var(--text-muted, #5a6475); }
+.opm-bm-co b { font-size: var(--text-sm, 13px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opm-bm-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; min-width: 0; align-items: center; }
+.opm-bm-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px; border: 1px solid #b7d7c4; border-radius: 999px; background: #eef8f1; color: #1e6b41; font-size: var(--text-sm, 13px); text-decoration: none; cursor: pointer; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opm-bm-chip:hover { background: #dff1e6; }
+.opm-bm-note { font-size: var(--text-xs, 12px); color: var(--text-muted, #5a6475); }
+.opm-bm-add { flex: 0 0 auto; width: 28px; height: 28px; border: 1px dashed #98a2b3; border-radius: 6px; background: #fff; cursor: pointer; }
+@media (max-width: 600px) { .opm-bm-row { flex-wrap: wrap; } .opm-bm-co { flex-basis: 100%; } .opm-bm-chip, .opm-bm-add { min-height: 40px; } .opm-bm-add { width: 40px; height: 40px; } }
+.oj-sibs { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.oj-sib { display: flex; gap: 8px; align-items: baseline; font-size: var(--text-sm, 13px); }
+.oj-sib span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oj-sib.is-all { opacity: .7; }

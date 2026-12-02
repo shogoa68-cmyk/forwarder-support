@@ -239,6 +239,8 @@
 
   // ---------- ①案件カードの札 ----------
   function opsCardHtml(r) {
+    const js = splitsOf(r.id);
+    if (js.length) return jobsCardHtml(r, js);
     if (!isTarget(r)) return '';
     const st = stateOf(r), sm = summary(st), started = !!savedOf(r);
     const idAttr = encodeURIComponent(r.id).replace(/'/g, '%27');
@@ -299,6 +301,12 @@
       if (act !== 'menu') closeMenus();
       if (act === 'close') close();
       else if (act === 'help') { _cur.help = !_cur.help; render(); }
+      else if (act === 'split') splitFromQuote(b.dataset.pid);
+      else if (act === 'regular') regularFromQuote(b.dataset.pid);
+      else if (act === 'openjob') { const jid = b.dataset.jid; close(); afterFlush(() => openJob(encodeURIComponent(jid))); }
+      else if (act === 'bmall') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
+      else if (act === 'bmadd') { if (typeof window.openAddBmModal === 'function') window.openAddBmModal({ carrier: b.dataset.name }); }
+      else if (act === 'bmfile') { if (typeof window.bmOpenFilePath === 'function') window.bmOpenFilePath(b.dataset.path); }
       else if (act === 'menu') toggleMenu(b);
       else if (act === 'dltoggle') { _cur.dlOpen = !_cur.dlOpen; DLPREF = _cur.dlOpen; render(); }
       else if (act === 'dladdopen') { _cur.dlOpen = true; _cur.dlAddOpen = true; render(); const t = $('opmDlType'); if (t) t.focus(); }
@@ -408,6 +416,8 @@
     if (!isJob && targetsForCase(rowById(_cur.id)).length || isJob && autoTargetOfJob(jobById(_cur.jobId), _cur.shipId)) h += '<p class="opm-auto">🛰 サイバーポートで追跡中：出港・入港の実績、空コンテナの返却が入ると、当てはまる作業に自動でチェックが入ります（朝夕の自動確認の結果から）。</p>';
     if (lockedBy) h += '<p class="opm-lock">🔒 ' + esc(nameOf(lockedBy)) + ' さんがこの案件を編集中のため、いまは見るだけです。</p>';
     else if (ro) h += '<p class="opm-lock">ログインすると記録できます。</p>';
+    if (!isJob) h += splitSecHtml(_cur.id, ro);
+    h += bmSecHtml(isJob ? (jobById(_cur.jobId) || {}).preset_id : _cur.id);
     h += dlSecHtml(st, ro, today);
     h += '<div class="opm-steps-h"><h4 class="opm-sec-h">☑ 作業<small>作業名を押すと、手順・担当・やりとりのカード</small></h4>' +
       (ro ? '' : '<button type="button" class="opm-link opm-add-link" data-opm="addfocus">＋ 作業を追加</button>') + '</div>';
@@ -1075,7 +1085,7 @@
       const { data, error } = await c.from('ops_jobs').update(body).eq('id', id).select('*');
       if (error || !data || !data.length) {
         const k = JOBS.list.indexOf(j); if (k >= 0) JOBS.list[k] = before;
-        toast('⚠️ 保存できませんでした' + (error ? '：' + error.message : ''), 'warn', 5000);
+        toast(isDupErr(error) ? 'ℹ️ ' + SPLIT_SQL_MSG : '⚠️ 保存できませんでした' + (error ? '：' + error.message : ''), 'warn', isDupErr(error) ? 7000 : 5000);
         refreshAll(); return false;
       }
       const k = JOBS.list.findIndex(x => x.id === id); if (k >= 0) JOBS.list[k] = normJob(data[0]);
@@ -1134,6 +1144,232 @@
   }
   const fmtAmt = (v, ccy) => (ccy === 'JPY' ? '¥' + Math.round(v).toLocaleString('ja-JP') : ccy + ' ' + (Math.round(v * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 }));
   const totalsText = t => Object.keys(t).map(k => fmtAmt(t[k], k)).join(' ＋ ');
+
+  // ================================================================
+  // ---------- 📦 1 つの見積から複数の進行（分納）／料金固定のレギュラー（2026-12） ----------
+  // ================================================================
+  // 分納＝同じ見積の貨物を何回かに分けて出す。見積 1 件の下に、スポットの進行を「分納1」「分納2」…と作る（data.split＝番号）。
+  // それぞれが自分の基幹 REF#・チェックリスト・締め切り・手がかりを持つ。見積の行は一覧から消え、分納の行がまとまって並ぶ。
+  // レギュラー＝料金が固定の繰り返し取引だけ（月ごとに料金が変わるなら、毎回見積を作る）。見積の売単価を請求料金の控えに写す。
+  // 保存先の一意の索引（1 つの見積に進行 1 件）を外す SQL＝docs/sql/ops-jobs-split.sql。未実行の間は 2 件目で断られる（案内を出す）
+  function splitsOf(pid) {
+    if (!pid) return [];
+    return JOBS.list.filter(j => j.preset_id === pid && j.status !== 'archived')
+      .sort((a, b) => ((a.data && a.data.split) || 99) - ((b.data && b.data.split) || 99) || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  }
+  const isDupErr = e => !!e && (e.code === '23505' || /uq_ops_jobs_preset|duplicate key/i.test(e.message || ''));
+  const SPLIT_SQL_MSG = '1 つの見積から複数の進行を作るには、先に Supabase で docs/sql/ops-jobs-split.sql を実行してください';
+  const fieldsOf = r => (r && r.data && r.data.fields) || {};
+  function baseTitle(r) {
+    const f = fieldsOf(r);
+    return String(f['qf-case-name'] || '').trim() || String(f['qf-memo'] || '').split('\n')[0].trim() || r.name || f['qf-ref'] || r.ref || '見積';
+  }
+  function quoteRouteText(r) {
+    const f = fieldsOf(r);
+    const pol = r.pol || f.z2Pol || '', pod = r.pod || f.z2Pod || '';
+    return [pol, pod].filter(Boolean).join(' → ');
+  }
+  // 見積の明細（売単価）から請求料金の控えを作る（保存形式の行：cells[項目+1]）
+  function quoteCharges(r) {
+    const rows = (r && r.data && Array.isArray(r.data.rows)) ? r.data.rows : [];
+    const out = [];
+    rows.forEach(row => {
+      if (!row || (row._type && row._type !== 'data') || !Array.isArray(row.cells)) return;
+      const c = row.cells, name = String(c[4] || '').replace(/^\*+\s*/, '').trim(), price = parseFloat(c[11]);
+      if (!name || !(price > 0)) return;
+      out.push({ id: newId(), name, qty: parseFloat(c[5]) || 1, unit: String(c[6] || ''), ccy: String(c[9] || 'JPY') || 'JPY', price });
+    });
+    return out;
+  }
+  async function insertJob(row) {
+    const c = client(); if (!c) return null;
+    const { data: rows, error } = await c.from('ops_jobs').insert(Object.assign({ status: 'active', created_by: me(), updated_by: me() }, row)).select('*');
+    if (error || !rows || !rows.length) {
+      if (isMissingTable(error)) { JOBS.missing = true; refreshAll(); toast('ℹ️ 先に Supabase で docs/sql/ops-jobs.sql を実行してください', 'warn', 6000); }
+      else if (isDupErr(error)) toast('ℹ️ ' + SPLIT_SQL_MSG, 'warn', 7000);
+      else toast('⚠️ 作れませんでした' + (error ? '：' + error.message : ''), 'warn', 5000);
+      return null;
+    }
+    const j = normJob(rows[0]); JOBS.list.unshift(j); return j;
+  }
+  function canSplit() {
+    if (JOBS.missing) { toast('ℹ️ 先に Supabase で docs/sql/ops-jobs.sql を実行してください', 'warn', 5000); return false; }
+    if (!(typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn())) { toast('ログインすると作れます', 'warn'); return false; }
+    return true;
+  }
+  let _splitBusy = false;
+  async function splitFromQuote(pidA) {
+    const pid = decodeURIComponent(pidA || ''), r = rowById(pid);
+    if (!r) { toast('⚠️ 見積が見つかりません', 'warn'); return; }
+    if (!canSplit() || _splitBusy) return;
+    if (!JOBS.loaded) await loadJobs();
+    const sibs = splitsOf(pid), f = fieldsOf(r), base = baseTitle(r);
+    const dataBase = () => ({ dir: f['cond-direction'] || '', mode: f['cond-mode'] || '', route: quoteRouteText(r), note: '', charges: [], ships: [] });
+    const conf = async (title, lines) => typeof window.uiConfirm === 'function' ? window.uiConfirm({ title, lines, okLabel: '分納に分ける' }) : true;
+    _splitBusy = true;
+    try {
+      const made = [];
+      if (!sibs.length) {
+        const saved = savedOf(r), sm = saved ? summary(saved) : null;
+        if (!(await conf('分納に分けますか？', ['「' + base + '（分納1）」と「（分納2）」の 2 つの進行を作ります。',
+          saved ? 'いまのチェックリスト（' + sm.done + '/' + sm.total + ' 完了）は「分納1」に引き継ぎます。' : '作業のひな形は、見積の輸出入・輸送モードから選びます。',
+          (f['qf-core-ref'] ? '基幹 REF#「' + f['qf-core-ref'] + '」は「分納1」に引き継ぎます。分納2 の REF# は別に入れてください。' : '基幹 REF# は分納ごとに入れます（同じ番号は使えません）。'),
+          'これからは分納ごとに進み具合を記録します（見積の行は一覧から消え、分納の行が並びます）。']))) return;
+        const d1 = dataBase(); d1.split = 1;
+        d1.st = ensureDl(JSON.parse(JSON.stringify(saved || fromTemplate(r.data))));
+        if (f['qf-core-ref']) d1.coreId = f['qf-core-ref'];
+        if (f['qf-core-ref2']) d1.coreId2 = f['qf-core-ref2'];
+        try { const k = JSON.parse(f['qf-cp-keys'] || 'null'); if (k && typeof k === 'object') d1.cpKeys = k; } catch (e) {}
+        const j1 = await insertJob({ kind: 'spot', title: base + '（分納1）', customer: r.customer || '', preset_id: pid, data: d1 }); if (!j1) return;
+        made.push(j1);
+        const d2 = dataBase(); d2.split = 2; d2.st = fromTemplate(r.data);
+        const j2 = await insertJob({ kind: 'spot', title: base + '（分納2）', customer: r.customer || '', preset_id: pid, data: d2 });
+        if (j2) made.push(j2);
+      } else {
+        if (sibs.some(j => j.kind === 'regular')) { toast('ℹ️ この見積はレギュラーの進行で管理しています。出荷は［＋ 便］で足してください', 'info', 5000); return; }
+        if (sibs.length === 1 && !(sibs[0].data && sibs[0].data.split)) {
+          if (!(await conf('分納に分けますか？', ['いまの進行「' + sibs[0].title + '」を「分納1」として、「' + base + '（分納2）」を作ります。']))) return;
+          const d0 = jobData(sibs[0]); d0.split = 1;
+          if (!(await saveJob(sibs[0].id, { data: d0 }))) return;
+        }
+        const n = splitsOf(pid).reduce((m, j) => Math.max(m, (j.data && j.data.split) || 0), 0) + 1;
+        const d = dataBase(); d.split = n; d.st = fromTemplate(r.data);
+        const j = await insertJob({ kind: 'spot', title: base + '（分納' + n + '）', customer: r.customer || '', preset_id: pid, data: d });
+        if (j) made.push(j);
+      }
+      if (!made.length) return;
+      try { const c = client(); if (c) c.from('quote_comments').insert({ preset_id: pid, body: '📦 業務：分納の進行を作りました（' + made.map(j => j.title).join('・') + '）', created_by: me() }).then(() => {}, () => {}); } catch (e) {}
+      toast('📦 ' + made.map(j => '「' + j.title + '」').join('') + 'を作りました', 'success', 3500);
+      if (_cur && !_cur.kind && _cur.id === pid) close();
+      refreshAll();
+      if ($('ojModal') && !$('ojModal').hidden) renderJob(); else openJob(encodeURIComponent(made[made.length - 1].id));
+    } finally { _splitBusy = false; }
+  }
+  async function regularFromQuote(pidA) {
+    const pid = decodeURIComponent(pidA || ''), r = rowById(pid);
+    if (!r) { toast('⚠️ 見積が見つかりません', 'warn'); return; }
+    if (!canSplit() || _splitBusy) return;
+    if (!JOBS.loaded) await loadJobs();
+    const sibs = splitsOf(pid);
+    const reg = sibs.find(j => j.kind === 'regular');
+    if (reg) { if (_cur) close(); openJob(encodeURIComponent(reg.id)); return; }
+    if (sibs.length) { toast('ℹ️ この見積はすでに分納（スポット）の進行で管理しています', 'info', 4500); return; }
+    const f = fieldsOf(r), charges = quoteCharges(r);
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '料金固定のレギュラーにしますか？', okLabel: 'レギュラーにする', lines: [
+      '同じ料金で繰り返す取引として、進行「' + baseTitle(r) + '」を作ります。出荷のたびに「便」を足して、便ごとに作業を記録します。',
+      charges.length ? '見積の売単価 ' + charges.length + ' 行を「請求料金の控え（1 便あたり）」に写します。' : '請求料金の控えは、作ったあとに入れられます。',
+      '月ごとに料金が変わる取引は、毎回見積を作り直してください（レギュラーは料金が固定のときだけ）。'] }) : true;
+    if (!ok) return;
+    _splitBusy = true;
+    try {
+      const d = { dir: f['cond-direction'] || '', mode: f['cond-mode'] || '', route: quoteRouteText(r), note: '', charges, ships: [] };
+      if (f['qf-core-ref']) d.coreId = f['qf-core-ref'];
+      const j = await insertJob({ kind: 'regular', title: baseTitle(r), customer: r.customer || '', preset_id: pid, data: d }); if (!j) return;
+      toast('🔁 レギュラーの進行「' + j.title + '」を作りました', 'success', 3000);
+      if (_cur) close();
+      refreshAll(); openJob(encodeURIComponent(j.id));
+    } finally { _splitBusy = false; }
+  }
+  // 分納の進み具合のまとめ（一覧の見出し・見積カードの札・見積のチェックリスト）
+  function splitAgg(js) {
+    const sums = js.map(j => ({ j, sm: jobSummary(j) }));
+    const done = sums.filter(o => o.sm.all).length;
+    const open = sums.filter(o => !o.sm.all);
+    const over = open.reduce((n, o) => n + o.sm.overdue, 0);
+    const nearest = open.map(o => o.sm.nearest).filter(Boolean).sort()[0] || '';
+    return { sums, done, open: open.length, over, nearest };
+  }
+  const splitLbl = j => (j.kind === 'regular' ? '🔁 レギュラー' : j.data && j.data.split ? '📦 分納' + j.data.split : '⚡ スポット');
+  function jobsCardHtml(r, js) {
+    const a = splitAgg(js), today = todayStr(), idAttr = encodeURIComponent(r.id).replace(/'/g, '%27');
+    const segs = a.sums.map(o => '<i class="' + (o.sm.all ? 'is-done' : o.sm.overdue ? 'is-over' : '') + '" title="' + esc(o.j.title) + '"></i>').join('');
+    const lbl = js.length > 1 ? '分納 ' + js.length + '件' : splitLbl(js[0]).replace(/^\S+\s/, '');
+    const cur = a.sums.find(o => !o.sm.all);
+    const nextH = !cur ? '<span class="ops-next is-all">✅ すべて完了</span>'
+      : '<span class="ops-next">' + (js.length > 1 ? esc(splitLbl(cur.j).replace(/^\S+\s/, '')) + '：' : '') + (cur.sm.next ? '次：<b>' + esc(cur.sm.next.l) + '</b>' : '作業がありません') +
+        (a.nearest ? '<span class="ops-due' + dueCls(a.nearest, today) + '">期限 ' + md(a.nearest) + '</span>' : '') + '</span>';
+    return '<div class="ops-card ops-card-jobs' + (cur ? '' : ' is-all') + (a.over ? ' has-over' : '') + '">' +
+      '<button type="button" class="ops-chip" onclick="event.stopPropagation();opsOpen(\'' + idAttr + '\')" title="この見積から作った進行の進み具合（押すと一覧を開きます）">' +
+        '<span class="ops-lbl">📦 業務</span><span class="ops-segs" aria-hidden="true">' + segs + '</span>' +
+        '<span class="ops-n">' + esc(lbl) + (js.length > 1 ? ' · 完了 ' + a.done : '') + '</span>' + nextH +
+        (a.over ? '<span class="ops-warn">⚠ 期限切れ ' + a.over + '</span>' : '') +
+      '</button></div>';
+  }
+  // 見積のチェックリストの上：分納の一覧／分ける入口
+  function splitSecHtml(pid, ro) {
+    const js = splitsOf(pid), today = todayStr(), pidA = esc(encodeURIComponent(pid));
+    if (js.length) {
+      const reg = js.some(j => j.kind === 'regular');
+      return '<section class="opm-split"><h4 class="opm-sec-h">📦 ' + (js.length > 1 ? 'この見積は分納 ' + js.length + ' 件に分かれています' : 'この見積は進行で管理しています') +
+        '<small>進み具合は、それぞれの進行に記録します（このチェックリストは使いません）</small></h4><ul class="opm-split-list">' +
+        js.map(j => { const sm = jobSummary(j);
+          return '<li class="opm-split-i' + (sm.all ? ' is-all' : '') + (sm.overdue ? ' has-over' : '') + '"><b>' + esc(splitLbl(j)) + '</b><span class="opm-split-t">' + esc(j.title) + '</span>' +
+            '<span class="opt-prog"><span class="ops-segs" aria-hidden="true">' + segsHtml(j.kind === 'regular' ? (sm.curShip ? sm.curShip.st : { s: [] }) : j.data.st, today) + '</span><b>' + (j.kind === 'regular' ? '便 ' + (sm.ships || 0) : sm.done + '/' + sm.total) + '</b></span>' +
+            '<span class="opm-split-n">' + (sm.all ? '✅ 完了' : sm.next ? '次：' + esc(sm.next.l) : '') + '</span>' +
+            '<button type="button" class="opm-btn" data-opm="openjob" data-jid="' + esc(j.id) + '">開く</button></li>'; }).join('') + '</ul>' +
+        (ro || reg ? '' : '<div class="opm-split-foot"><button type="button" class="opm-btn" data-opm="split" data-pid="' + pidA + '">＋ 分納を追加</button></div>') + '</section>';
+    }
+    if (ro || JOBS.missing || !JOBS.loaded) return '';
+    return '<section class="opm-split is-entry"><div class="opm-split-row"><span class="opm-split-q">何回かに分けて出す・同じ料金で繰り返すときは</span>' +
+      '<button type="button" class="opm-btn" data-opm="split" data-pid="' + pidA + '" title="同じ見積の貨物を何回かに分けて出すとき。分納ごとに REF#・作業を記録します">📦 分納に分ける</button>' +
+      '<button type="button" class="opm-btn" data-opm="regular" data-pid="' + pidA + '" title="料金が固定で繰り返す取引のとき。出荷のたびに「便」を足します">🔁 レギュラーにする（料金固定）</button></div></section>';
+  }
+
+  // ---------- 🔖 見積のルートの会社（出発地側・幹線輸送・到着地側のサブコン）のブックマークを、進行に出す ----------
+  function routeCos(r) {
+    if (!r) return [];
+    const f = fieldsOf(r), out = [], seen = new Set();
+    const add = (v, side) => { v = canonName('sv', v); if (!v) return; const k = norm(v); if (seen.has(k)) return; seen.add(k); out.push({ name: v, side }); };
+    add(f.z1DefaultSc, '出発地側');
+    let routes = [];
+    try { routes = JSON.parse(f['z2-routes-data'] || '[]') || []; } catch (e) {}
+    const use = routes.filter(x => x && !x.ng && x.enabled !== false);
+    if (use.length) use.forEach(x => { add(x.carrier, '幹線輸送'); (Array.isArray(x.segs) ? x.segs : []).forEach(sg => sg && add(sg.carrier, '幹線輸送')); });
+    else add(f.z2Carrier, '幹線輸送');
+    add(f.z3DefaultSc, '到着地側');
+    return out;
+  }
+  const BMC = new Map();   // 会社名 → { at, rows, err, loading }（5 分は使い回す）
+  async function bmLoad(name) {
+    const c = client(); if (!c) return;
+    const o = BMC.get(name) || {}; if (o.loading) return;
+    o.loading = true; BMC.set(name, o);
+    try {
+      const vs = typeof window.nameVariants === 'function' ? window.nameVariants(['carrier', 'sv'], name) : [name];
+      const { data, error } = await c.from('bookmarks').select('id,label,url,carrier,function,note,file_path,file_name')
+        .in('carrier', [...new Set([name].concat(vs || []))]).or('url.not.is.null,file_path.not.is.null');
+      o.rows = error ? [] : (data || []); o.err = error ? (error.message || 'error') : '';
+      const rank = b => (window.bmFnRank ? window.bmFnRank(b.function) : 0), clicks = b => (window.bmClickTotal ? window.bmClickTotal(b.id) : 0);
+      o.rows.sort((a, b) => rank(a) - rank(b) || clicks(b) - clicks(a) || String(a.label || '').localeCompare(String(b.label || ''), 'ja'));
+    } catch (e) { o.rows = []; o.err = String(e && e.message || e); }
+    o.at = Date.now(); o.loading = false;
+    if (_cur && $('opmModal') && !$('opmModal').hidden) render();
+    if ($('ojModal') && !$('ojModal').hidden) renderJob();
+  }
+  function bmSecHtml(pid) {
+    const r = pid ? rowById(pid) : null, cos = routeCos(r);
+    if (!cos.length) return '';
+    const logged = typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn();
+    const rows = cos.map(co => {
+      let chips = '';
+      if (!logged) chips = '<span class="opm-bm-note">ログインすると見られます</span>';
+      else {
+        const o = BMC.get(co.name);
+        if (!o || (!o.loading && Date.now() - (o.at || 0) > 300000)) { setTimeout(() => bmLoad(co.name), 0); chips = '<span class="opm-bm-note">読み込み中…</span>'; }
+        else if (o.loading && !o.rows) chips = '<span class="opm-bm-note">読み込み中…</span>';
+        else if (o.err) chips = '<span class="opm-bm-note">読み込めませんでした</span>';
+        else if (!o.rows.length) chips = '<span class="opm-bm-note">まだブックマークがありません</span>';
+        else chips = o.rows.slice(0, 8).map(b => b.file_path
+          ? '<button type="button" class="opm-bm-chip is-file" data-bm-click="' + esc(b.id) + '" data-opm="bmfile" data-oj="bmfile" data-path="' + esc(encodeURIComponent(b.file_path)) + '" title="' + esc(b.note || b.label || '') + '">📎 ' + esc(b.label || b.file_name || '') + '</button>'
+          : '<a class="opm-bm-chip" data-bm-click="' + esc(b.id) + '" href="' + esc(b.url) + '" target="_blank" rel="noopener noreferrer" title="' + esc(b.note || b.url || '') + '">' + esc(b.label || b.url) + '</a>').join('') +
+          (o.rows.length > 8 ? '<button type="button" class="opm-link" data-opm="bmall" data-oj="bmall" data-name="' + esc(co.name) + '">すべて（' + o.rows.length + '）</button>' : '');
+      }
+      return '<li class="opm-bm-row"><span class="opm-bm-co"><small>' + esc(co.side) + '</small><b>' + esc(co.name) + '</b></span><span class="opm-bm-chips">' + chips + '</span>' +
+        (logged ? '<button type="button" class="opm-bm-add" data-opm="bmadd" data-oj="bmadd" data-name="' + esc(co.name) + '" title="「' + esc(co.name) + '」のブックマークを追加">＋</button>' : '') + '</li>';
+    }).join('');
+    return '<section class="opm-bm"><h4 class="opm-sec-h">🔖 ルートの会社のリンク<small>見積のルートに入れたサブコン・キャリアのブックマーク</small></h4><ul class="opm-bm-list">' + rows + '</ul></section>';
+  }
+  window.opsRouteCos = pid => routeCos(rowById(pid));
 
   // ---------- 一覧に並べる「進行」（見積から＋スポット＋レギュラー） ----------
   function collect() {
@@ -1286,6 +1522,7 @@
       else if (a === 'refcancel') { TAB.refEdit = ''; TAB.refVal = ''; renderTab(); }
       else if (a === 'refsave') refSave(b.dataset.kind, id, +b.dataset.n);
       else if (a === 'ship') afterFlush(() => addShip(id));
+      else if (a === 'split') afterFlush(() => splitFromQuote(id));
       else if (a === 'new') openCreate();
       else if (a === 'dash') goDash();
       else if (a === 'reload') { pendFlush(); reload(); }
@@ -1343,13 +1580,34 @@
       '<input type="search" id="optQ" class="opt-q" placeholder="🔍 案件名・お客様・基幹 ID・作業名" value="' + esc(TAB.q) + '" aria-label="検索">' +
       (isCal ? '' : '<label class="opt-sort"><select id="optSort" aria-label="並び順">' + SORTS.map(s => '<option value="' + s[0] + '"' + (TAB.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>').join('') + '</select></label>') + '</div>';
   }
+  // 同じ見積から作った進行（分納）が 2 件以上あるときは、見積の見出しの下にまとめて並べる（並びの位置＝最初に出てきた分納）
+  function rowsHtml(list, today) {
+    const seen = new Set(); let h = '';
+    list.forEach(x => {
+      const p = x.job && x.job.preset_id;
+      if (!p || splitsOf(p).length < 2) { h += rowHtml(x, today); return; }
+      if (seen.has(p)) return; seen.add(p);
+      const mem = list.filter(y => y.job && y.job.preset_id === p);
+      h += grpHtml(p, today) + mem.map(y => rowHtml(y, today, true)).join('');
+    });
+    return h;
+  }
+  function grpHtml(pid, today) {
+    const js = splitsOf(pid), a = splitAgg(js), q = rowById(pid), id = esc(encodeURIComponent(pid));
+    const reg = js.some(j => j.kind === 'regular');
+    return '<li class="opt-grp" data-pid="' + esc(pid) + '"><span class="opt-grp-ico" aria-hidden="true">💼</span>' +
+      '<span class="opt-grp-t"><b title="' + esc(q ? caseTitle(q) : '') + '">' + esc(q ? caseTitle(q) || '（案件名なし）' : '紐づけた見積') + '</b>' +
+      '<small>' + esc([q && q.customer, '分納 ' + js.length + '件', '進行中 ' + a.open, '完了 ' + a.done].filter(Boolean).join(' · ')) + (a.over ? ' · <em class="opt-grp-over">⚠ 期限切れ ' + a.over + '</em>' : '') + '</small></span>' +
+      '<span class="opt-grp-acts">' + (q ? '<button type="button" class="opt-btn opt-btn-ico" data-opt="quote" data-id="' + id + '" title="見積を開く" aria-label="見積を開く">💼</button>' : '') +
+      (reg ? '' : '<button type="button" class="opt-btn" data-opt="split" data-id="' + id + '" title="同じ見積から次の分納の進行を作る">＋ 分納</button>') + '</span></li>';
+  }
   function listHtml(list, today) {
     const head = '<li class="opt-lhead" aria-hidden="true"><span>期限</span><span>案件</span><span>進み具合</span><span>次の作業・担当</span><span></span></li>';
-    if (TAB.sort !== 'dir') return '<ul class="opt-list">' + head + list.map(x => rowHtml(x, today)).join('') + '</ul>';
+    if (TAB.sort !== 'dir') return '<ul class="opt-list">' + head + rowsHtml(list, today) + '</ul>';
     const groups = [['exp', '📤 輸出'], ['imp', '📥 輸入'], ['rt', '🔁 往復'], ['', '方向なし']];
     const keyOf = x => { const k = dirKind(x); return k === 'ei' || k === 'ie' ? 'rt' : k; };
     return groups.map(g => { const ls = list.filter(x => keyOf(x) === g[0]); if (!ls.length) return '';
-      return '<h3 class="opt-dir-h" data-dir="' + (g[0] || 'none') + '">' + g[1] + ' <small>' + ls.length + '件</small></h3><ul class="opt-list">' + head + ls.map(x => rowHtml(x, today)).join('') + '</ul>'; }).join('');
+      return '<h3 class="opt-dir-h" data-dir="' + (g[0] || 'none') + '">' + g[1] + ' <small>' + ls.length + '件</small></h3><ul class="opt-list">' + head + rowsHtml(ls, today) + '</ul>'; }).join('');
   }
   function renderTab(keepSearch) {
     const root = ensureTab(); if (!root || !tabActive()) return;
@@ -1654,11 +1912,11 @@
     const i = document.querySelector('#opsRoot .opt-ref-in'); if (!i || document.activeElement === i) return;
     i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) {}
   }
-  function rowHtml(x, today) {
+  function rowHtml(x, today, child) {
     const sm = x.sm, id = esc(encodeURIComponent(x.id));
     const badge = '<span class="opt-kind opt-kind-' + x.src + '">' + KIND_LBL[x.src].replace(/^\S+\s/, '') + '</span>';
     const d = sm.all ? '' : sm.nearest, tone = d && d < today ? ' is-over' : d && d <= addDays(today, 1) ? ' is-soon' : '';
-    const cls = 'opt-row' + (sm.all ? ' is-all' : '') + (sm.overdue ? ' has-over' : '') + tone;
+    const cls = 'opt-row' + (child ? ' is-child' : '') + (sm.all ? ' is-all' : '') + (sm.overdue ? ' has-over' : '') + tone;
     const nextBtn = (act, lock) => !sm.all && sm.next && !lock ? '<button type="button" class="opt-btn opt-btn-ok" data-opt="' + act + '" data-id="' + id + '" title="「' + esc(sm.next.l) + '」を完了にする（5 秒は元に戻せます）"><span class="opt-l-long">✓ 次を完了</span><span class="opt-l-short">✓ 次</span></button>' : '';
     if (x.src === 'quote') {
       const lockedBy = typeof window.cloudIsLockedByOther === 'function' ? window.cloudIsLockedByOther(x.id) : null;
@@ -1675,7 +1933,7 @@
     const linkQ = j.preset_id ? rowById(j.preset_id) : null;
     const meta = [dirLbl(x), x.mode, j.data.route, tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : ''].filter(Boolean);
     return '<li class="' + cls + '" data-src="' + x.src + '">' + dueCell(x, today) +
-      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + (j.preset_id ? '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' : '') + '</span><small>' + esc(meta.join(' · ')) + '</small></div>' +
+      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納の ' + j.data.split + ' 件目">📦 分納' + j.data.split + '/' + splitsOf(j.preset_id).length + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>') : '') + '</span><small>' + esc(meta.join(' · ')) + '</small></div>' +
       progCell(x) + nextCell(x, today) +
       '<div class="opt-acts">' + nextBtn('jnext', false) +
         '<button type="button" class="opt-btn" data-opt="job" data-id="' + id + '" title="開く">開く</button>' +
@@ -1815,6 +2073,11 @@
       else if (a === 'openq') { const j = jobById(_job); if (j && j.preset_id) { closeJob(); openQuote(encodeURIComponent(j.preset_id)); } }
       else if (a === 'unlink') unlinkQuote();
       else if (a === 'linkq') linkQuote(b.dataset.pid);
+      else if (a === 'split') { const j = jobById(_job); if (j && j.preset_id) splitFromQuote(encodeURIComponent(j.preset_id)); }
+      else if (a === 'sib') { const jid = b.dataset.jid; if (jid && jobById(jid)) { _job = jid; renderJob(); } }
+      else if (a === 'bmall') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
+      else if (a === 'bmadd') { if (typeof window.openAddBmModal === 'function') window.openAddBmModal({ carrier: b.dataset.name }); }
+      else if (a === 'bmfile') { if (typeof window.bmOpenFilePath === 'function') window.bmOpenFilePath(b.dataset.path); }
       else if (a === 'status') setStatus(b.dataset.v);
       else if (a === 'delete') delJob();
     });
@@ -1870,6 +2133,7 @@
       '<label class="oj-f"><span>輸送モード</span><select data-oj-f="mode">' + MODES.map(m => '<option value="' + esc(m) + '"' + (d.mode === m ? ' selected' : '') + '>' + (m || '（未設定）') + '</option>').join('') + '</select></label>' +
       '<label class="oj-f oj-f-wide"><span>メモ</span><textarea data-oj-f="note" rows="2" maxlength="1000" placeholder="社内メモ（お客様には出ません）">' + esc(d.note || '') + '</textarea></label>' +
       '</div></section>';
+    if (j.preset_id) h += bmSecHtml(j.preset_id).replace('<section class="opm-bm">', '<section class="oj-sec opm-bm">');
     // 料金の控え
     const tot = chargeTotals(d.charges);
     h += '<section class="oj-sec"><h3>💴 請求料金の控え' + (j.kind === 'regular' ? '<small>（1 便あたり・どの便も同じ料金）</small>' : '') + '</h3>' +
@@ -1912,8 +2176,14 @@
     const q = j.preset_id ? rowById(j.preset_id) : null;
     h += '<section class="oj-sec"><h3>💼 見積との紐付け</h3>';
     if (j.preset_id) {
-      h += '<p class="oj-linked">💼 ' + esc(q ? caseTitle(q) : '紐づけた見積（一覧に見当たりません）') + (q && q.customer ? '　' + esc(q.customer) : '') + '</p>' +
-        '<div class="oj-crow-foot">' + (q ? '<button type="button" class="opm-btn" data-oj="openq">💼 見積を開く</button>' : '') + '<button type="button" class="opm-link" data-oj="unlink">紐付けを外す</button></div>';
+      const sibs = splitsOf(j.preset_id);
+      h += '<p class="oj-linked">💼 ' + esc(q ? caseTitle(q) : '紐づけた見積（一覧に見当たりません）') + (q && q.customer ? '　' + esc(q.customer) : '') + '</p>';
+      if (sibs.length > 1) h += '<p class="oj-hint">この見積から作った進行（分納）：</p><ul class="oj-sibs">' + sibs.map(x => { const sm = jobSummary(x);
+        return '<li class="oj-sib' + (x.id === j.id ? ' is-cur' : '') + (sm.all ? ' is-all' : '') + '">' + (x.id === j.id ? '<b>' + esc(splitLbl(x)) + '（いま開いている）</b>' : '<button type="button" class="opm-link" data-oj="sib" data-jid="' + esc(x.id) + '">' + esc(splitLbl(x)) + '</button>') +
+          '<span>' + esc(x.title) + '</span><small>' + (x.kind === 'regular' ? '便 ' + (sm.ships || 0) : sm.done + '/' + sm.total) + (sm.all ? ' ✅' : '') + '</small></li>'; }).join('') + '</ul>';
+      h += '<div class="oj-crow-foot">' + (q ? '<button type="button" class="opm-btn" data-oj="openq">💼 見積を開く</button>' : '') +
+        (q && j.kind === 'spot' ? '<button type="button" class="opm-btn" data-oj="split" title="同じ見積の貨物を何回かに分けて出すとき">＋ 同じ見積から分納を追加</button>' : '') +
+        '<button type="button" class="opm-link" data-oj="unlink">紐付けを外す</button></div>';
     } else {
       h += '<p class="oj-hint">見積書が必要になったら、この進行から見積を作れます（お客様・名前・料金の控えを見積へ写し、保存すると自動で紐づきます）。すでにある見積に紐づけることもできます。</p>' +
         '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oj="mkquote">💼 この進行から見積を作る</button></div>' +
@@ -1931,9 +2201,9 @@
     const ul = $('ojLinkList'); if (!ul) return;
     const linked = new Set(JOBS.list.map(j => j.preset_id).filter(Boolean));
     const qn = norm(qv);
-    const rows = rowsAll().filter(r => !linked.has(r.id) && (!qn || norm(caseTitle(r) + ' ' + (r.customer || '')).includes(qn)))
+    const rows = rowsAll().filter(r => (!qn || norm(caseTitle(r) + ' ' + (r.customer || '')).includes(qn)))
       .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || ''))).slice(0, 8);
-    ul.innerHTML = rows.length ? rows.map(r => '<li><button type="button" class="oj-link-o" data-oj="linkq" data-pid="' + esc(r.id) + '"><b>' + esc(caseTitle(r) || '（案件名なし）') + '</b><small>' + esc([r.customer, statusOf(r)].filter(Boolean).join(' · ')) + '</small></button></li>').join('')
+    ul.innerHTML = rows.length ? rows.map(r => '<li><button type="button" class="oj-link-o" data-oj="linkq" data-pid="' + esc(r.id) + '"><b>' + esc(caseTitle(r) || '（案件名なし）') + '</b><small>' + esc([r.customer, statusOf(r), linked.has(r.id) ? '進行 ' + splitsOf(r.id).length + ' 件あり（分納として追加）' : ''].filter(Boolean).join(' · ')) + '</small></button></li>').join('')
       : '<li class="oj-empty">当てはまる見積はありません。</li>';
   }
   function chargeAdd() { const j = jobById(_job); if (!j) return; const d = jobData(j); d.charges.push({ id: newId(), name: '', qty: 1, unit: '', ccy: 'JPY', price: '' }); saveJob(j.id, { data: d }).then(() => { const ins = $('ojBody') && $('ojBody').querySelectorAll('[data-k="name"][data-oj-c]'); if (ins && ins.length) ins[ins.length - 1].focus(); }); }
@@ -1965,8 +2235,18 @@
   }
   function linkQuote(pid) {
     const j = jobById(_job); if (!j || !pid) return;
-    if (JOBS.list.some(x => x.preset_id === pid && x.id !== j.id)) { toast('⚠️ その見積は別の進行に紐づいています', 'warn'); return; }
-    saveJob(j.id, { preset_id: pid }).then(ok => { if (ok) toast('🔗 見積と紐づけました', 'success', 2500); });
+    const others = splitsOf(pid).filter(x => x.id !== j.id);
+    if (!others.length) { saveJob(j.id, { preset_id: pid }).then(ok => { if (ok) toast('🔗 見積と紐づけました', 'success', 2500); }); return; }
+    if (others.some(x => x.kind === 'regular') || j.kind === 'regular') { toast('⚠️ レギュラーの進行とは、同じ見積に並べられません', 'warn', 4000); return; }
+    (async () => {
+      const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '分納として紐づけますか？', okLabel: '分納として紐づける', lines: ['この見積には、すでに進行が ' + others.length + ' 件あります（' + others.map(x => x.title).join('・') + '）。', 'この進行を同じ見積の「分納」として並べます。基幹 REF# は分納ごとに別の番号を入れてください。'] }) : true;
+      if (!ok) return;
+      let n = 0;
+      for (const x of others) { n = Math.max(n, (x.data && x.data.split) || 0); }
+      for (const x of others) { if (!(x.data && x.data.split)) { const dx = jobData(x); dx.split = ++n; if (!(await saveJob(x.id, { data: dx }))) return; } }
+      const d = jobData(j); d.split = n + 1;
+      if (await saveJob(j.id, { preset_id: pid, data: d })) toast('🔗 分納' + d.split + ' として見積と紐づけました', 'success', 3000);
+    })();
   }
   async function unlinkQuote() {
     const j = jobById(_job); if (!j) return;
@@ -2512,8 +2792,10 @@
   }
   function targetsForJob(j, shipId) {
     if (!j || shipId || j.kind !== 'spot' || !AUTO.map) return [];
-    const tm = AUTO.trades || new Map(), q = j.preset_id ? rowById(j.preset_id) : null;
-    return uniq([j.preset_id ? AUTO.map.get(j.preset_id) : null, tm.get(normId(j.data.coreId)), tm.get(normId(j.data.coreId2))].concat(q ? targetsForCase(q) : []));
+    // 分納（同じ見積に進行が 2 件以上）のときは、見積の追跡を分納のどれか 1 つに当てはめない（各分納の基幹 ID で追う）
+    const solo = j.preset_id && splitsOf(j.preset_id).length <= 1;
+    const tm = AUTO.trades || new Map(), q = solo ? rowById(j.preset_id) : null;
+    return uniq([solo ? AUTO.map.get(j.preset_id) : null, tm.get(normId(j.data.coreId)), tm.get(normId(j.data.coreId2))].concat(q ? targetsForCase(q) : []));
   }
   const autoTargetOfJob = (j, shipId) => targetsForJob(j, shipId).length > 0;
   async function autoLoad() {
