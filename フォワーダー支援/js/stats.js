@@ -3635,7 +3635,9 @@
         return `<div class="master-detail-contacts">` +
           `<span class="master-detail-contacts-label">${s.label}</span>` +
           `<div id="${id}" class="master-contacts-editor">${list.map(_mdContactRowHtml).join('')}</div>` +
-          `<button type="button" class="master-contact-add" onclick="statsAddContactRow('${id}')">＋ 担当者を追加</button>` +
+          `<div class="master-contact-acts"><button type="button" class="master-contact-add" onclick="statsAddContactRow('${id}')">＋ 担当者を追加</button>` +
+          `<button type="button" class="master-contact-sig" onclick="mcOpen('${id}','sig')" title="メールの署名を貼り付けると、氏名・部署・電話などに振り分けます（AI は使いません）">✍️ 署名から追加</button>` +
+          `<button type="button" class="master-contact-card" onclick="mcOpen('${id}','card')" title="名刺の写真を AI で読み取ります（管理者が利用開始の確認を済ませると使えます）">📇 名刺を AI で読む</button></div>` +
           `</div>`;
       }
       if (s.sites) {
