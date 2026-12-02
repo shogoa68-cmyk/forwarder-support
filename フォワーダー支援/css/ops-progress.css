@@ -831,3 +831,28 @@ body:has(#tab-ops.active):not([data-ops-from="quote"]) #backToQuoteFab { display
 @media print { #tab-ops .opt-ref { background: none; color: #000; border: 1px solid #000; } }
 #tab-ops .opt-ref { max-width: 100%; overflow-wrap: anywhere; }
 @media (max-width: 600px) { #tab-ops .opt-cust-ico { margin-right: 5px; } #tab-ops .opt-ref { white-space: normal; } }
+/* 基幹 REF# はお客様名の前。未入力は点線の札（押すとその場で入力） */
+#tab-ops .opt-ref small { font-size: var(--text-xs, 12px); font-weight: 400; opacity: .85; margin-right: 4px; }
+#tab-ops .opt-ref.is-empty { background: #fff; color: #b54708; border: 1px dashed #d9822b; font-weight: 700; }
+#tab-ops button.opt-ref.is-empty { cursor: pointer; font: inherit; font-size: var(--text-sm, 13px); font-weight: 700; min-height: 26px; }
+#tab-ops button.opt-ref.is-empty:hover, #tab-ops button.opt-ref.is-empty:focus-visible { background: #fff8ee; outline: 2px solid #d9822b; outline-offset: 1px; }
+#tab-ops .opt-ref-edit { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+#tab-ops .opt-ref-edit small { font-size: var(--text-xs, 12px); color: var(--text-md, #475467); }
+#tab-ops .opt-ref-in { width: 170px; height: 32px; padding: 0 8px; border: 1px solid #2f5fb3; border-radius: 6px; font: inherit; font-size: var(--text-sm, 13px); font-variant-numeric: tabular-nums; text-transform: uppercase; }
+#tab-ops .opt-ref-in:focus { outline: 2px solid rgba(47,95,179,.25); }
+#tab-ops .opt-ref-edit .opt-btn { min-height: 32px; padding: 0 10px; }
+@media (max-width: 600px) { #tab-ops .opt-ref-in { width: 100%; min-width: 0; height: 44px; } #tab-ops .opt-ref-edit { width: 100%; } #tab-ops .opt-ref-edit .opt-btn { min-height: 44px; } #tab-ops button.opt-ref.is-empty { min-height: 36px; } }
+@media print { #tab-ops .opt-ref.is-empty { display: none; } }
+
+/* 基幹 REF# の入力の型（案内）と、サイバーポートの自動照合の印（2026-12） */
+.oid-fmt { display: block; flex-basis: 100%; font-size: 12px; line-height: 1.5; color: #5a6475; margin-top: 2px; }
+.oid-fmt.is-ok { color: #1e7a4a; font-weight: 700; }
+.oid-fmt.is-ng { color: #b42318; font-weight: 700; }
+.oid-fmt.is-wip { color: #9a4a06; }
+.opt-ref-edit { flex-wrap: wrap; }
+.opt-cpm { display: inline-flex; align-items: center; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; border: 1px solid transparent; }
+.opt-cpm.is-ok { background: #dcf3e4; color: #1e7a4a; border-color: #a6dcb9; }
+.opt-cpm.is-none { background: #f2f4f7; color: #475467; border-color: #d0d5dd; }
+.opt-cpm.is-err { background: #fff; color: #9a4a06; border-color: #f4c38a; border-style: dashed; }
+.opt-cpm.is-wip { background: #eef3fb; color: #2f5fb3; }
+@media print { .opt-cpm, .oid-fmt { display: none !important; } }

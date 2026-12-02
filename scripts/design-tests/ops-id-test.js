@@ -150,11 +150,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const setId = (sel, v) => p.evaluate(([sel, v]) => { const i = document.querySelector(sel); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);
   // 形のチェック・向きのチェック
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(400);
-  await setId('#opmModal .oid-in[data-oid-n="1"]', 'EXP261130300'); await p.waitForTimeout(500);
+  await setId('#opmModal .oid-in[data-oid-n="1"]', 'EXP26113'); await p.waitForTimeout(500);
   await setId('#opmModal .oid-in[data-oid-n="1"]', 'EXP2613303-00'); await p.waitForTimeout(500);
   await setId('#opmModal .oid-in[data-oid-n="1"]', 'IMP2611303-05'); await p.waitForTimeout(500);
   const f1 = await p.evaluate(() => window.__db.quote_presets.find(r => r.id === 'B1').data.fields['qf-core-ref'] || '');
-  ok('形が違う番号（ハイフンなし・13 月）と、向きの違う番号（輸出の案件に IMP）は保存しない', f1 === '', f1);
+  ok('形が違う番号（桁が足りない・13 月）と、向きの違う番号（輸出の案件に IMP）は保存しない', f1 === '', f1);
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   await p.evaluate(() => window.opsOpen('B9')); await p.waitForTimeout(500);
   const sec = await p.evaluate(() => { const s = document.querySelector('#opmModal .oid-sec'); return s ? { n: s.querySelectorAll('.oid-in').length, t: s.textContent } : null; });
@@ -162,8 +162,18 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await setId('#opmModal .oid-in[data-oid-n="1"]', ' exp2611303ー00 '); await p.waitForTimeout(800);
   const f9 = await p.evaluate(() => window.__db.quote_presets.find(r => r.id === 'B9').data.fields['qf-core-ref']);
   ok('ID は空白を除き、大文字・半角のハイフンにそろえて保存（qf-core-ref）', f9 === 'EXP2611303-00', f9);
+  const auto9 = await p.evaluate(() => ({ calls: window.__cpCalls.filter(c => c[0] === 'search' && c[1].keyword === 'EXP2611303-00').length, pane: (document.querySelector('#opmModal .oid-pane') || {}).textContent || '' }));
+  ok('入れた直後に、サイバーポートで取引を自動で照合して確認の欄を開く', auto9.calls >= 1 && /EXP_2026111602062021/.test(auto9.pane), auto9);
   const st9 = await p.evaluate(() => (document.querySelector('#opmModal .oid-st') || {}).textContent || '');
   ok('まだ追いかけていない ID には「サイバーポート未登録」', /未登録/.test(st9), st9);
+  // 入力の型：枝番の「-」を自動で入れる・案内
+  const mk = await p.evaluate(() => {
+    const i = document.querySelector('#opmModal .oid-in[data-oid-n="1"]'); const typ = v => { i.value = v; i.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); return i.value; };
+    const r = { a: typ('exp2612345'), b: typ('EXP261234500'), c: typ('EXP2612345-007'), hint: (document.querySelector('#opmModal .oid-fmt') || {}).textContent || '' };
+    r.d = typ('EXP2613'); r.hint2 = (document.querySelector('#opmModal .oid-fmt') || {}).textContent || '';
+    i.value = 'EXP2611303-00'; i.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); return r; });
+  ok('入力の型：7 桁目のあとに「-」を自動で入れ、枝番は 2 桁まで・大文字にそろえる', mk.a === 'EXP2612345-' && mk.b === 'EXP2612345-00' && mk.c === 'EXP2612345-00' && /形は合って/.test(mk.hint), mk);
+  ok('入力の型：月が 13 などのときは案内で知らせる', /月（01〜12）/.test(mk.hint2), mk.hint2);
   // 重複
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   await p.evaluate(() => window.opsOpen('B5')); await p.waitForTimeout(400);
