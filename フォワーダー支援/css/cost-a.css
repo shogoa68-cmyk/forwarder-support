@@ -442,3 +442,13 @@ html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .ca-imp:hover,
 #tab-quote-make #tableBody > tr .row-imp-tag { margin: 2px 0; }
 html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .row-imp-tag { display: none; }
 @media print { #tab-quote-make .row-imp-tag, html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .ca-imp { display: none !important; } }
+
+/* 有効期間をその場で設定する小さな窓（2026-12・cost-a.js askValid） */
+.ca-valid-pop { min-width: 340px; }
+.ca-valid-pop .ca-vp-row { display: flex; align-items: flex-end; gap: 6px; }
+.ca-valid-pop .ca-vp-row label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #5a6475; flex: 1 1 0; }
+.ca-valid-pop .ca-vp-sep { padding-bottom: 8px; color: #5a6475; }
+.ca-valid-pop .ca-move-in { width: 100%; }
+.ca-valid-pop .ca-sp { flex: 1; }
+.ca-valid-pop .ca-ask-note.is-warn { color: #b42318; font-weight: 700; }
+@media (max-width: 600px) { .ca-valid-pop { min-width: 0; left: 8px !important; right: 8px; } .ca-valid-pop .ca-move-in { height: 44px; } }
