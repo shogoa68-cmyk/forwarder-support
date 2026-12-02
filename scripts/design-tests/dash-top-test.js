@@ -16,12 +16,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const mk = (id, st, tags, extra) => Object.assign({ id, name: '案件' + id, status: st, customer: id === '2' ? '丸山物流 株式会社 とても長い名前のお客様ですよ' : 'X社', person: '山田', editors: [{ email: 'me@x.com', at: '2026-11-10T00:00:00Z', count: 2 }, { email: 'sub@x.com', at: '2026-11-09T00:00:00Z', count: 1 }], created_by: 'me@x.com', owner_email: 'me@x.com', updated_at: '2026-11-10T00:00:00Z', ref: 'R-' + id, tags, data: { rows: [], fields: { 'qf-status': st, 'qf-customer': id === '2' ? '丸山物流 株式会社 とても長い名前のお客様ですよ' : 'X社', 'qf-person': '山田' } } }, extra || {});
     const T = n => Array.from({ length: n }, (_, i) => 'タグ' + String.fromCharCode(65 + i));
     const rows = [
-      mk('1', '下書き中', ['インド', '緊急']), mk('2', '改定中', ['インド']), mk('3', '情報待ち', ['緊急']), mk('4', '提出済み', ['インド', '緊急', '大口']),
-      mk('5', '受注', ['インド']), mk('6', '受注', [], { data: { rows: [], fields: { 'qf-status': '受注', 'qf-customer': 'X社', 'qf-person': '山田', 'qf-ops': JSON.stringify({ v: 1, tpl: 'x', s: [{ id: 'a', l: '手配', d: true }, { id: 'b', l: '請求書', d: true }] }) } } }), mk('7', '失注', ['緊急']), mk('8', '保留', [], { updated_at: new Date().toISOString() }), mk('9', 'ヨコヨコ提示', ['大口']),
+      mk('1', '下書き中', ['インド', '緊急']), mk('2', '改定中', ['インド']), mk('3', '情報待ち', ['緊急']), mk('4', '提出済み', ['インド', '緊急', '大口'], { editors: [{ email: 'tanaka@x.com', at: '2026-11-11T00:00:00Z', count: 1 }, { email: 'me@x.com', at: '2026-11-10T00:00:00Z', count: 2 }] }),
+      mk('5', '受注', ['インド']), mk('6', '受注', [], { data: { rows: [], fields: { 'qf-status': '受注', 'qf-customer': 'X社', 'qf-person': '山田', 'qf-ops': JSON.stringify({ v: 1, tpl: 'x', s: [{ id: 'a', l: '手配', d: true }, { id: 'b', l: '請求書', d: true }] }) } } }), mk('7', '失注', ['緊急']), mk('8', '保留', [], { updated_at: new Date().toISOString() }), mk('9', 'ヨコヨコ提示', ['大口'], { editors: [{ email: 'tanaka@x.com', at: '2026-11-11T00:00:00Z', count: 1 }, { email: 'me@x.com', at: '2026-11-10T00:00:00Z', count: 2 }] }),
       mk('10', '下書き中', T(12)), mk('11', '辞退', [], { pol: 'TOKYO' }),
       mk('12', '下書き中', [], { data: { rows: [], fields: { 'qf-status': '下書き中', 'qf-free-entries': JSON.stringify([{ id: 'e1', text: 'メモ', status: 'pending', at: '2026-11-01', by: 'me@x.com' }]) } } }),
     ];
-    const db = { master_votes: [{ field: 'customer', value: 'X社', voter_email: 'me@x.com' }], master_details: [{ field: 'customer', value: 'X社', details: { dealType: '荷主（直接）' } }, { field: 'customer', value: '丸山物流 株式会社 とても長い名前のお客様ですよ', details: { dealType: '乙仲', via: '同業ABC' } }], quote_presets: rows, quote_preset_links: [], allowed_emails: [{ email: 'me@x.com', role: 'admin', member_no: 1 }], user_profiles: [], quote_comments: [], synonym_groups: [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [] };
+    const db = { master_votes: [{ field: 'customer', value: 'X社', voter_email: 'me@x.com' }], master_details: [{ field: 'customer', value: 'X社', details: { dealType: '荷主（直接）' } }, { field: 'customer', value: '丸山物流 株式会社 とても長い名前のお客様ですよ', details: { dealType: '乙仲', via: '同業ABC' } }], quote_presets: rows, quote_preset_links: [], allowed_emails: [{ email: 'me@x.com', role: 'admin', member_no: 1 }], user_profiles: [{ email: 'tanaka@x.com', display_name: '田中' }], quote_comments: [], synonym_groups: [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [] };
     const qb = t => { const st = { op: 'select', f: [] }; const api = { select() { return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, is() { return api; }, ilike() { return api; }, gte() { return api; }, lte() { return api; }, neq() { return api; }, contains() { return api; }, range() { return api; }, or() { return api; },
       eq(k, v) { st.f.push(r => r[k] === v); return api; }, in(k, vs) { st.f.push(r => vs.includes(r[k])); return api; }, upsert() { return api; }, insert() { return api; }, update() { return api; }, delete() { return api; }, single() { return api; }, maybeSingle() { return api; },
       then(res, rej) { const data = (db[t] || []).filter(r => st.f.every(f => f(r))).map(r => Object.assign({}, r)); return Promise.resolve({ data, error: null }).then(res, rej); } }; return api; };
@@ -114,7 +114,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.fill('#qpdFilterPol', 'TOKYO'); await p.waitForTimeout(500);
   ok('積み地で絞ると 1 件・件数バッジ', (await cardsN()) === 1 && await p.evaluate(() => document.getElementById('dtFilterN').textContent === '1'), await cardsN());
   await shot('filter');
-  await p.fill('#qpdFilterPol', ''); await p.waitForTimeout(300); await p.click('#dtFilterPop .dt-primary'); await p.waitForTimeout(200);
+  await p.fill('#qpdFilterPol', ''); await p.waitForTimeout(300);
+  // 👤 担当者（作成・更新した人）
+  ok('担当者のチップ：すべて・自分（あなた）が先頭・田中 2', await vis('#dtFilterPop #dtPersonChips') && await p.evaluate(() => { const b = [...document.querySelectorAll('#dtPersonChips [data-dt-person]')]; return b.length >= 3 && b[0].textContent === 'すべて' && b[0].getAttribute('aria-pressed') === 'true' && /あなた/.test(b[1].textContent) && b.some(x => /田中/.test(x.textContent) && x.querySelector('.dt-pern').textContent === '2'); }));
+  await p.click('#dtPersonChips [data-dt-person="tanaka@x.com"]'); await p.waitForTimeout(400); await shot('person');
+  ok('田中を選ぶと関わった 2 件・バッジ 1・絞り込み中の札', (await cardsN()) === 2 && await p.evaluate(() => document.getElementById('dtFilterN').textContent === '1' && document.querySelector('#dtPersonChips [data-dt-person="tanaka@x.com"]').getAttribute('aria-pressed') === 'true' && /担当者：田中/.test(document.getElementById('dtSelTags').textContent)), await cardsN());
+  await p.click('#dtPersonChips [data-dt-person="tanaka@x.com"]'); await p.waitForTimeout(400);
+  ok('もう一度押すと外れる', (await cardsN()) === 12);
+  await p.click('#dtPersonChips [data-dt-person="tanaka@x.com"]'); await p.waitForTimeout(300);
+  await p.click('#dtFilterReset'); await p.waitForTimeout(400);
+  ok('リセットで担当者も外れる', (await cardsN()) === 12 && await p.evaluate(() => document.getElementById('dtSelTags').hidden)); await p.click('#dtFilterPop .dt-primary'); await p.waitForTimeout(200);
   await p.click('#dtViewBtn'); await p.waitForTimeout(200);
   ok('表示の中：並び替え・カード／リスト', await vis('#dtViewPop #qpdSort') && await vis('#dtViewPop #qpdViewList'));
   await p.click('#qpdViewList'); await p.waitForTimeout(300);

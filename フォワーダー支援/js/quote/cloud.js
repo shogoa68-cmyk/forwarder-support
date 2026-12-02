@@ -53,6 +53,7 @@
   }
   let _cloudFollowFilter  = false; // 🔔 料金更新フォロー（要フォロー）だけに絞り込む
   let _cloudFilterFollower = '';   // 🙋 フォロー担当での絞り込み（メール／'__none'＝未フォロー）
+  let _cloudFilterPerson = '';     // 👤 担当者（作成・更新した人＝関わった全員）での絞り込み（メール・小文字）
   // 案件の範囲：全体／組織／チーム／自分（作成者の所属で絞る。見える範囲は変えない＝全員が全案件を見られる）。
   //   _cloudScopeSel＝組織・チームの id（空＝自分の所属）。選択は端末に覚える（qpdScope_v1）。組織とチームの所属は js/org-teams.js
   let _cloudScope = 'all';
@@ -517,6 +518,14 @@
   // 絞り込み条件に一致するか。opts.skipCustomer=true でお客様絞り込みだけ、
   // opts.skipTag=true でタグ絞り込みだけを無視する（各ランキングが「他の条件は
   // 効かせたまま、自分自身の軸だけは選び直せる」よう、その条件だけ外して集計するため）。
+  // 案件に関わった社内の人（作成者・最終更新者・更新した人の履歴）のメール（小文字）
+  function _involvedOf(r) {
+    const set = new Set();
+    const add = e => { const v = String(e || '').trim().toLowerCase(); if (v) set.add(v); };
+    add(r.created_by); add(r.owner_email);
+    _editorsOf(r).forEach(e => add(e.email));
+    return set;
+  }
   function _rowMatchesFilters(r, opts) {
     const skipCustomer = !!(opts && opts.skipCustomer);
     const skipTag = !!(opts && opts.skipTag);
@@ -527,6 +536,7 @@
     if (!_inScope(r, _cloudScope, _cloudScopeSel)) return false;   // 全体／組織／チーム／自分
     if (_cloudFollowFilter && !_priceFollow(r)) return false;   // 🔔 要フォローのみ
     if (_cloudPendingFilter && !_pendingImport(r)) return false; // 📩 未取込のみ
+    if (_cloudFilterPerson && !(opts && opts.skipPerson) && !_involvedOf(r).has(_cloudFilterPerson)) return false;   // 👤 担当者（作成・更新した人）
     if (_cloudFilterFollower) {   // 🙋 フォロー担当：進行中の案件だけ（受注・失注・辞退・保留は割り振りの対象外）
       if (!_isActiveCase(r)) return false;
       const fo = _followerOf(r);
@@ -588,7 +598,7 @@
     // 絞り込み・並び替えが変わったときだけ先頭ページに戻す（ステータス変更や Presence 等の
     // 付随的な再描画では表示件数を保つ＝スクロール位置・展開状態を崩さない）
     const sig = JSON.stringify([_cloudSearch, _cloudStatusFilter, _cloudFilterCustomer, _cloudFilterTags.join('\u0001'), _cloudTagMode,
-      _cloudFilterMode, _cloudFilterInco, _cloudFilterPol, _cloudFilterPod, _cloudFilterCarrier, _cloudSort, _cloudView, _cloudFollowFilter, _cloudPendingFilter, _cloudFilterFollower, _cloudScope, _cloudScopeSel]);
+      _cloudFilterMode, _cloudFilterInco, _cloudFilterPol, _cloudFilterPod, _cloudFilterCarrier, _cloudSort, _cloudView, _cloudFollowFilter, _cloudPendingFilter, _cloudFilterFollower, _cloudFilterPerson, _cloudScope, _cloudScopeSel]);
     if (sig !== _dashFilterSig) { _dashFilterSig = sig; _dashLimit = DASH_PAGE; }
     _renderCloudList(rows);
     _renderTagChips();        // タグチップは現在の絞り込み（ステータス等）に連動して件数・顔ぶれを更新
@@ -606,7 +616,7 @@
   // 何らかの絞り込みが効いているか（「すべて解除」ボタンの出し分けに使う）
   function _anyFilterActive() {
     return !!(_cloudScope !== 'all' || _cloudSearch.trim() || _cloudStatusFilter || _cloudFilterCustomer || _cloudFilterTags.length ||
-              _cloudFilterMode || _cloudFilterInco || _cloudFollowFilter || _cloudPendingFilter || _cloudFilterFollower ||
+              _cloudFilterMode || _cloudFilterInco || _cloudFollowFilter || _cloudPendingFilter || _cloudFilterFollower || _cloudFilterPerson ||
               _cloudFilterPol.trim() || _cloudFilterPod.trim() || _cloudFilterCarrier.trim());
   }
   function _syncResetAllBtn() {
@@ -624,6 +634,7 @@
     _cloudFilterTags = [];
     _cloudFollowFilter = false;
     _cloudFilterFollower = '';
+    _cloudFilterPerson = '';
     _cloudPendingFilter = false;
     _cloudScope = 'all'; _cloudScopeSel = ''; _saveScope();
     _cloudFilterMode = _cloudFilterInco = _cloudFilterPol = _cloudFilterPod = _cloudFilterCarrier = '';
@@ -904,6 +915,23 @@
     cloudTagToggle(c.tag);   // 同じものを再クリックで外す
   }
   // タグパネル（js/quote/dash-top.js）が読む状態
+  // 👤 担当者（作成・更新した人）の絞り込み：候補と件数（ほかの絞り込みは効かせたまま、担当者の条件だけ外して数える）
+  function cloudPersonState() {
+    const me = String((_cloudUser && _cloudUser.email) || '').toLowerCase();
+    const cnt = new Map();
+    _cloudRows.forEach(r => { if (!_rowMatchesFilters(r, { skipPerson: true })) return; _involvedOf(r).forEach(e => cnt.set(e, (cnt.get(e) || 0) + 1)); });
+    if (_cloudFilterPerson && !cnt.has(_cloudFilterPerson)) cnt.set(_cloudFilterPerson, 0);   // 選んだ人は 0 件でも残す（外せるように）
+    const people = [...cnt.entries()].map(([email, n]) => {
+      const name = _nameFor(email), av = _avatarFor(email, name);
+      return { email, name, n, me: !!me && email === me, color: av.color, label: av.label };
+    }).sort((a, b) => (b.me - a.me) || (b.n - a.n) || a.name.localeCompare(b.name, 'ja'));
+    return { sel: _cloudFilterPerson, selName: _cloudFilterPerson ? _nameFor(_cloudFilterPerson) : '', people };
+  }
+  function cloudFilterPerson(email) {
+    const v = String(email || '').trim().toLowerCase();
+    _cloudFilterPerson = (v && v !== _cloudFilterPerson) ? v : '';
+    _applyCloudFilter();
+  }
   function cloudTagState() {
     return { customer: _cloudFilterCustomer ? ((_qpdCustomerRanking().find(x => x.key === _cloudFilterCustomer) || {}).label || _cloudFilterCustomer) : '', tags: _cloudFilterTags.slice(), mode: _cloudTagMode, list: _tagCounts(), recent: _recentTags(), shown: (_dashFilteredRows || []).length };
   }
@@ -1400,6 +1428,7 @@
           copiedFromHtml +
           linksSection +
           _cc3Who(r, lockedBy) +
+          (typeof window.helpCardHtml === 'function' ? window.helpCardHtml(r) : '') +
           (typeof window.opsCardHtml === 'function' ? window.opsCardHtml(r, lockedBy) : '') +
           (sd ? '' : chatFooter) +
           '<div class="cloud-card-foot">' +
@@ -1470,6 +1499,7 @@
         (opt.hold ? mi("cloudToggleHoldReminder(\'" + idAttr + "\'," + (!opt.hold.off) + ")", opt.hold.off ? '🔔 リマインドを再開' : '🔕 リマインド止める', 'cc3-mi') : '') +
         (lockedBy ? '' : mi("cloudEditFollow(\'" + idAttr + "\')", '🔔 料金フォロー', 'cc3-mi')) +
         mi("dashOpenCardChat(\'" + idAttr + "\')", '💬 申し送りを開く', 'cc3-mi') +
+        (typeof window.helpMenuHtml === 'function' ? window.helpMenuHtml(idAttr) : '') +
         (opt.follow && !lockedBy ? sep + (opt.follow.mine ? '' : mi("cloudFollowMe(\'" + idAttr + "\')", opt.follow.has ? '🔁 担当を引き継ぐ' : '🙋 フォローする', 'cc3-mi')) +
           mi("cloudFollowAssign(\'" + idAttr + "\')", '👥 担当を渡す…', 'cc3-mi') +
           (opt.follow.has ? mi("cloudFollowRelease(\'" + idAttr + "\')", '🙌 フォローを外す', 'cc3-mi') : '') + sep : '') +
@@ -2538,6 +2568,7 @@
   }
   function qpdClearAdv() {
     _cloudFilterMode = _cloudFilterInco = _cloudFilterPol = _cloudFilterPod = _cloudFilterCarrier = '';
+    _cloudFilterPerson = '';
     _cloudFilterCustomer = '';
     ['qpdFilterMode','qpdFilterInco','qpdFilterPol','qpdFilterPod','qpdFilterCarrier'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
     _applyCloudFilter();
@@ -3227,6 +3258,7 @@
     const i = c.querySelector('.ccc-input'); if (i) setTimeout(() => i.focus(), 150);
   };
   window.cloudTagToggle = cloudTagToggle; window.cloudTagClear = cloudTagClear; window.cloudTagSetMode = cloudTagSetMode; window.cloudTagState = cloudTagState;
+  window.cloudPersonState = cloudPersonState; window.cloudFilterPerson = cloudFilterPerson;
   window.qpdTagQuickFilterInput  = qpdTagQuickFilterInput;
   window.qpdTagQuickFilterCommit = qpdTagQuickFilterCommit;
   window.cloudAddTag     = cloudAddTag;
