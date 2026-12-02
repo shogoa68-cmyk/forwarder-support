@@ -545,6 +545,23 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('同じ内容は、このページから二度送らない', (await fbCalls()).length === fbSent0, fbSent0);
     await p.evaluate(() => window.closeEmailImport());
     ok('サブコンから開いた取込の評価には、サブコン名（sv）が付く', (await fbCalls()).every(x => x.sv === 'ABCキャリア'), (await fbCalls()).map(x => x.sv));
+    // ===== 押し忘れ：「覚える」を押さずに挿入しても、直した内容・評価は自動で覚える（2026-12） =====
+    await p.evaluate(() => { window.__toasts = []; const o = window.quoteShowToast; window.quoteShowToast = (m, t, ms) => { window.__toasts.push(String(m)); return o && o(m, t, ms); }; });
+    await p.evaluate(() => { window.eiOpenForSubcon('ABCキャリア'); document.getElementById('eiText').value = "書類作成代 USD 40 /BL\nおまけ料 USD 5 at cost"; window.eiParse(); }); await p.waitForTimeout(400);
+    await p.evaluate(() => { const trs = document.querySelectorAll('#eiReviewWrap .ei-table tbody tr'); const n = trs[0].querySelector('.ei-name'); n.value = 'DOC FEE'; n.dispatchEvent(new Event('change', { bubbles: true })); if (trs[1]) window.eiRate(trs[1].querySelector('.ei-rate-btn') || trs[1].firstElementChild, 'ng'); }); await p.waitForTimeout(200);
+    await p.evaluate(() => window.eiInsertRows()); await p.waitForTimeout(1800);
+    rr = await abcRules();
+    ok('押し忘れ：挿入すると、直した品名がサブコンのルールに自動で入る', rr.aliases.some(a => a.from === '書類作成代' && a.to === 'DOC FEE'), rr.aliases);
+    ok('押し忘れ：直した例（fix）が伏せた形で共有の表に記録される', (await fbCalls()).some(x => x.kind === 'fix' && /書類作成代/.test(x.shape)), await fbCalls());
+    ok('押し忘れ：自動で覚えたことを知らせる', (await p.evaluate(() => window.__toasts)).some(t => /自動で覚えました/.test(t)), await p.evaluate(() => window.__toasts));
+    // 何も直さずに挿入したときは、知らせない・保存しない
+    const saves0 = await p.evaluate(() => window.__db.master_details.find(r => r.field === 'sv' && r.value === 'ABCキャリア').details.importRules.aliases.length);
+    await p.evaluate(() => { window.__toasts = []; window.eiOpenForSubcon('ABCキャリア'); document.getElementById('eiText').value = "海上運賃 USD 1,200 /20GP"; window.eiParse(); window.eiInsertRows(); }); await p.waitForTimeout(1800);
+    ok('何も直さずに挿入したときは「覚えました」を出さない', !(await p.evaluate(() => window.__toasts)).some(t => /自動で覚えました/.test(t)) && (await p.evaluate(() => window.__db.master_details.find(r => r.field === 'sv' && r.value === 'ABCキャリア').details.importRules.aliases.length)) === saves0, await p.evaluate(() => window.__toasts));
+    // サブコンを決めない取込でも、直した例は共有の表へ記録する（ルールは作らない）
+    await p.evaluate(() => { window.openEmailImport(); document.getElementById('eiText').value = "手配料金 USD 30 /BL"; window.eiParse(); }); await p.waitForTimeout(400);
+    await p.evaluate(() => { const n = document.querySelector('#eiReviewWrap .ei-table tbody tr .ei-name'); n.value = 'HANDLING FEE'; n.dispatchEvent(new Event('change', { bubbles: true })); window.eiInsertRows(); }); await p.waitForTimeout(900);
+    ok('通常の取込：挿入すると、直した例（fix）が記録される（サブコン名なし）', (await fbCalls()).some(x => x.kind === 'fix' && /手配料金/.test(x.shape) && !x.sv), await fbCalls());
     // ===== AI からのルールの案（email_rule_proposals）：採用／却下 =====
     await p.evaluate(() => {
       window.__db.email_rule_proposals = [
