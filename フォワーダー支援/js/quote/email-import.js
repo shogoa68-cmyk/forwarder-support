@@ -1700,9 +1700,27 @@
       _renderSvCtx();
     }
   }
-  async function eiLearnFromCorrections() {
-    if (!_svCtx) return;
+  //  opts.auto＝挿入・新規展開のときに自動で呼ぶ（2026-12・押し忘れても直した内容が無駄にならないように）：
+  //    覚えることが無ければ何も言わない／ルールが前と同じなら保存しない／サブコンを決めない取込でも、
+  //    直した例（fix）は数字を伏せた形で共有の表へ記録する（ルールはサブコン専用の取込のときだけ）
+  async function eiLearnFromCorrections(opts) {
+    const auto = !!(opts && opts.auto);
+    if (!_svCtx) {
+      if (!auto) return;
+      const fb = [];
+      document.querySelectorAll('#eiReviewWrap .ei-table tbody tr').forEach(tr => {
+        const src = tr.dataset.src || '', orig = (tr.dataset.origName || '').trim();
+        const cur = (tr.querySelector('.ei-name')?.value || '').trim();
+        const cat = tr.querySelector('.ei-cat')?.value || '', unit = (tr.querySelector('.ei-unit')?.value || '').trim();
+        if (!src || !orig || !cur) return;
+        if (cur !== orig || (cat && cat !== (tr.dataset.origCat || '')) || (unit && unit !== (tr.dataset.origUnit || '')))
+          fb.push({ kind: 'fix', shape: src, hint: '解析=' + orig + ' / ' + (tr.dataset.origUnit || '') + ' 直し=' + cur + ' / ' + (cat || '') + ' / ' + unit });
+      });
+      _recordFeedback(fb);
+      return { added: 0, fix: fb.length };
+    }
     const r = _rulesOf(_svCtx.canon);
+    const before = JSON.stringify({ a: r.aliases, i: r.ignore, o: r.ok });
     let added = 0;
     let ignN = 0, okN = 0;
     const fbItems = [];
@@ -1727,6 +1745,12 @@
       added++;
     });
     _recordFeedback(fbItems);   // 待たない（共有の表が無くても取込は動く）
+    if (auto) {
+      if (JSON.stringify({ a: r.aliases, i: r.ignore, o: r.ok }) === before) return { added: 0 };   // もう覚えている（押したあと・何も直していない）
+      const ok = await _saveRules(_svCtx.canon, r);
+      if (ok) _renderSvCtx();
+      return { added: ok ? added + ignN + okN : 0, canon: _svCtx && _svCtx.canon };
+    }
     if (!added && !ignN && !okN) { if (window.quoteShowToast) quoteShowToast('ℹ️ 覚えさせる内容がありません（品名・カテゴリ・単位を直すか、行の ✅／❌ を押してから押してください）', 'info'); return; }
     if (await _saveRules(_svCtx.canon, r)) {
       if (window.quoteShowToast) quoteShowToast('🧠 「' + _svCtx.canon + '」のルールとして覚えました（チーム共有）：' + [added ? '修正 ' + added + ' 件' : '', ignN ? '取り込まない行 ' + ignN + ' 件' : '', okN ? '確認済みの形 ' + okN + ' 件' : ''].filter(Boolean).join('・') + '。次回から自動で反映されます', 'success');
@@ -2244,6 +2268,14 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (window.quoteShowToast) quoteShowToast('⚠️ 通貨が空の行が ' + bad.length + ' 行あります。通貨（JPY・USD など）を入れるか、チェックを外してください', 'warn', 7000);
     return true;
   }
+  function _autoLearn() {
+    try { return Promise.resolve(eiLearnFromCorrections({ auto: true })).catch(() => null); } catch (e) { return Promise.resolve(null); }
+  }
+  function _autoLearnToast(p) {
+    p.then(res => {
+      if (res && res.added && window.quoteShowToast) setTimeout(() => quoteShowToast('🧠 直した内容・評価を「' + res.canon + '」のルールとして自動で覚えました（' + res.added + ' 件・マスター管理のサブコン詳細で外せます）', 'success'), 1200);
+    });
+  }
   function eiInsertRows() {
     const rows = _gatherReviewRows();
     const rem = _gatherRemarks(_checkedItemSet());
@@ -2252,6 +2284,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (typeof window.appendQuoteRows !== 'function') return;
     if (_isViewMode()) { if (window.quoteShowToast) quoteShowToast('🔒 閲覧モードです。「✏️ 編集」を押してから挿入してください', 'warn'); return; }
     const usedKeys = _svCtx ? _usedRuleKeys() : [];
+    const learnP = _autoLearn();   // 直した内容・✅❌は、押し忘れても挿入のときに自動で覚える（画面を閉じる前に読む）
     const n = rows.length ? window.appendQuoteRows(rows) : 0;
     if (_svCtx) {
       const its = (_parsed && _parsed.entries || []).filter(e => e._kind === 'item');
@@ -2275,6 +2308,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     closeEmailImport();
     eiRefreshPendingBanner();
     if (typeof window.qpShowEditor === 'function') window.qpShowEditor();
+    _autoLearnToast(learnP);
     if (window.quoteShowToast) quoteShowToast('📩 メールから ' + n + ' 行を挿入しました' + (rem.count ? '（リマーク ' + rem.count + ' 件：全体 ' + remN + ' 件・明細の備考 ' + Object.keys(rem.perItem).reduce((a, k) => a + rem.perItem[k].length, 0) + ' 件）' : ''), 'success');
   }
 
@@ -2284,6 +2318,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (!rows.length) { if (window.quoteShowToast) quoteShowToast('⚠️ 展開する行にチェックを入れてください', 'warn'); return; }
     if (_stopIfBlankCcy()) return;
     if (!confirm('入力中の内容を破棄して、取込内容を新規案件として展開しますか？')) return;
+    _autoLearnToast(_autoLearn());   // 直した内容・✅❌を自動で覚える（展開で画面を作り直す前に読む）
     _eidDrop(_bodyCtx);   // 新しい案件へ展開したら、一時保存の控えは消す（案件の id が変わるため先に）
     if (typeof window.qpNewQuote === 'function') window.qpNewQuote();
     const hf = _reviewFields();

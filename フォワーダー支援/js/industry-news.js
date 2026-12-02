@@ -1053,6 +1053,7 @@
         (tags ? '<div class="in-tags">' + tags + '</div>' : '') +
         relHtml(r) +
         '<div class="in-links">' + (url ? '<a class="in-btn" href="' + esc(url) + '" target="_blank" rel="noopener">📄 記事を開く</a>' : '') + (drv ? '<a class="in-btn" href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF</a>' : '') + '</div>' +
+        (window.Glossary ? '<p class="in-gl-hint">📖 分からない言葉は、<b>文字を選ぶ</b>と用語集に登録できます。<button type="button" class="in-link" data-in="gladd">＋ 用語を足す</button></p>' : '') +
         '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
       '</div>' +
       '<div class="in-modal-rx">' + rxBox(r) + '</div>';
@@ -1275,6 +1276,7 @@
     else if (k === 'unreadoff') setUnread(false);
     else if (k === 'open') openArticle(b.dataset.id);
     else if (k === 'reltq') { const qid = b.dataset.id; closeArticle({ now: true }); setView('ask'); openTq(qid); }
+    else if (k === 'gladd') { if (window.Glossary) (window.Glossary.canWrite() ? window.Glossary.openAdd('') : window.Glossary.askAdd('')); }
     else if (k === 'reltqall') { ST.relTqAll = ST.relTqAll === v ? '' : v; refreshDrawer(ST.openId); }
     else if (k === 'askabout') { const r = ST.rows.find(x => x.id === b.dataset.id); closeArticle({ now: true }); ST.ask.tab = 'chat'; setView('ask'); const t = $('inAskQ'); if (t && r) { t.value = '「' + r.title + '」について、'; t.focus(); try { t.setSelectionRange(t.value.length, t.value.length); } catch (e) { } } }
     else if (k === 'relall') { ST.relAll = ST.relAll === v ? '' : v; const bd = document.querySelector('#inModal .in-drawer-body'), y = bd ? bd.scrollTop : 0; if (ST.openId) openArticle(ST.openId); const nb = document.querySelector('#inModal .in-drawer-body'); if (nb) nb.scrollTop = y; }
@@ -1343,6 +1345,8 @@
   function wire() {
     if (_wired) return; const root = $('inRoot'); if (!root) return; _wired = true;
     root.addEventListener('click', onClick);
+    // 用語集に言葉が増えたら、開いている記事の言葉もすぐ押せるように描き直す
+    if (window.Glossary) window.Glossary.onChange(() => { if (ST.openId && $('inModal')) refreshDrawer(ST.openId); });
     // ほかの画面へ移ったら、記事の引き出しを閉じる
     const tab = $('tab-industry');
     if (tab && window.MutationObserver) new MutationObserver(() => { if (!tab.classList.contains('active') && $('inModal')) closeArticle({ now: true }); }).observe(tab, { attributes: true, attributeFilter: ['class'] });

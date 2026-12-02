@@ -115,7 +115,30 @@
   let _busy = false;
   let _kicked = false;    // カードを開いたときの最初の分析は 1 回だけ自動で始める
   let _acts = [];         // カードのボタンが指す操作（onclick は番号で参照する）
-  let _openSec = { auto: false, review: true, human: false };
+  let _openSec = { auto: false, review: true, human: false, ai: true };
+
+  // ---------- AI からの名寄せの案（docs/sql/name-proposals.sql の name_merge_proposals。未実行なら出さない） ----------
+  // 週 1 回の作業（AI・.claude/commands/merge-names.md）が案の表にだけ書く。ここで管理者が［採用］すると別名になり、［却下］すると二度と出ない
+  let _ai = null;          // null＝まだ読んでいない／false＝表が無い（SQL 未実行）／配列＝まだ決めていない案
+  let _aiLoading = false;
+  async function loadAi() {
+    const c = client();
+    if (!c || !cloudOn() || !isAdmin() || _aiLoading) return;
+    _aiLoading = true;
+    try {
+      const { data, error } = await c.from('name_merge_proposals').select('*').eq('status', 'pending').order('created_at', { ascending: true }).limit(200);
+      _ai = error ? false : (data || []).filter(p => LBL[p.field] && Array.isArray(p.aliases) && p.aliases.length);
+    } catch (e) { _ai = false; }
+    finally { _aiLoading = false; }
+    updateBadge();
+  }
+  async function aiDecide(id, status) {
+    try {
+      const { data, error } = await client().rpc('name_merge_decide', { p_id: id, p_status: status });
+      return !error && data === true;
+    } catch (e) { return false; }
+  }
+  const aiPending = () => (Array.isArray(_ai) ? _ai : []);
 
   // ---------- 分析 ----------
   async function analyzeAll() {
@@ -143,16 +166,16 @@
   const counts = res => {
     let auto = 0, review = 0, human = 0;
     FIELDS.forEach(([f]) => { const r = res && res[f]; if (!r) return; auto += r.auto.length; review += r.pick.length + r.near.length; human += r.human.length; });
-    return { auto, review, human };
+    return { auto, review, human, ai: aiPending().length };
   };
   function updateBadge() {
     const btn = document.querySelector('.cat-btn[aria-controls="tab-master"]'); if (!btn) return;
     let b = document.getElementById('driftTabBadge');
     if (!isAdmin()) { if (b) b.remove(); return; }   // 表記ゆれチェックは管理者だけ
-    const c = counts(_res), n = c.review + c.human + c.auto;
+    const c = counts(_res), n = c.review + c.human + c.auto + c.ai;
     if (!n) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('span'); b.id = 'driftTabBadge'; b.className = 'drift-tab-badge'; btn.appendChild(b); }
-    b.textContent = n; b.title = '表記ゆれチェック：要確認 ' + c.review + ' 件・人が判断 ' + c.human + ' 件' + (c.auto ? '・自動で別名にできるもの ' + c.auto + ' 件' : '');
+    b.textContent = n; b.title = '表記ゆれチェック：要確認 ' + c.review + ' 件・人が判断 ' + c.human + ' 件' + (c.auto ? '・自動で別名にできるもの ' + c.auto + ' 件' : '') + (c.ai ? '・AI の案 ' + c.ai + ' 件' : '');
   }
 
   // ---------- 別名の登録（自動・手動の共通） ----------
@@ -198,6 +221,7 @@
     _busy = true; render();
     try {
       await loadLog();   // 他の管理者の記録（元に戻した・別物・前回の実行日）も取り込む
+      await loadAi();
       let res = await analyzeAll();
       if (!res) return null;
       let applied = null;
@@ -261,6 +285,7 @@
     const el = document.getElementById('driftCard'); if (!el) return;
     if (!cloudOn() || !isAdmin()) { el.innerHTML = ''; return; }   // 表記ゆれチェックは管理者だけ（メンバーには出さない）
     _acts = [];
+    if (_ai === null && !_aiLoading) loadAi().then(() => { if (_ai) render(); });
     if (!_res) {
       el.innerHTML = '<div class="drift-head"><span class="drift-title">🔍 表記ゆれチェック</span><span class="drift-sub">' + (_busy ? '確認しています…' : '準備しています…') + '</span></div>';
       if (!_busy && !_kicked && typeof window.statsMastersReady === 'function' && window.statsMastersReady()) { _kicked = true; run({ apply: false }); }
@@ -290,6 +315,23 @@
         log.slice(0, 12).map(x => `<li><span class="drift-fld">${esc(LBL[x.field] || x.field)}</span>「${esc(x.alias)}」→「${esc(x.canonical)}」<small>${esc(fmt(x.at))}・${x.mode === 'auto' ? '自動' : '手動'}${x.by ? '・' + esc(who(x.by)) : ''}</small> ${isAdmin() ? nameBtn(act({ t: 'undo', id: x.id }), '元に戻す', 'drift-ghost') : ''}</li>`).join('') + '</ul>';
     }
     if (autoInner) body += sec('auto', '✅ 自動対応（読みが完全に同じ）', pend.length + log.slice(0, 12).length, autoInner, 'auto');
+
+    // AI からの案（理由つき・採用すると別名になる）
+    const ais = aiPending();
+    if (ais.length) {
+      const CF = { high: ['自信：高', 'drift-cf-high'], medium: ['自信：中', 'drift-cf-mid'], low: ['自信：低', 'drift-cf-low'] };
+      const items = ais.slice(0, 40).map(p => {
+        const cf = CF[p.confidence] || CF.medium;
+        return `<li class="drift-ai-item" data-ai-id="${esc(p.id)}"><span class="drift-fld">${esc(LBL[p.field])}</span>` +
+          p.aliases.map(a => `「${esc(a)}」`).join('') + ` → 「${esc(p.canonical)}」` +
+          `<span class="drift-cf ${cf[1]}">${cf[0]}</span>` + (p.reason ? `<span class="drift-why">${esc(p.reason)}</span>` : '') +
+          '<div class="drift-actions">' +
+          nameBtn(act({ t: 'ai-accept', id: p.id }), '採用（別名にする）', 'drift-primary', '「' + esc(p.canonical) + '」の別名として登録します。過去の案件の表記は書き換わりません') +
+          nameBtn(act({ t: 'ai-reject', id: p.id }), '却下', 'drift-ghost', 'この案は採用しません（同じ案は二度と出ません）') + '</div></li>';
+      }).join('') + (ais.length > 40 ? `<li class="drift-more">ほか ${ais.length - 40} 件（上から順に決めると出てきます）</li>` : '');
+      body += sec('ai', '🤖 AI からの名寄せの案（人が採用するまで何も変わりません）', ais.length,
+        '<p class="drift-lead">週に 1 回、AI が「同じ会社・同じものらしい」名前の組を探して案にしています（英語名と日本語名・略称・社名の変更など、綴りが違うもの）。間違った案は「却下」してください。</p><ul class="drift-list">' + items + '</ul>', 'ai');
+    }
 
     // 要確認
     let rev = '';
@@ -334,6 +376,22 @@
 
   window.driftAct = async function (i) {
     const a = _acts[i]; if (!a) return;
+    if (a.t === 'ai-accept' || a.t === 'ai-reject') {
+      const p = aiPending().find(x => x.id === a.id); if (!p) return;
+      if (a.t === 'ai-reject') {
+        if (!(await aiDecide(p.id, 'rejected'))) { toast('却下を記録できませんでした（管理者でログインしているか確認してください）', 'warn', 5000); return; }
+        _ai = aiPending().filter(x => x !== p); updateBadge(); render(); toast('案を却下しました（同じ案は二度と出ません）', 'info', 3000); return;
+      }
+      const r = await registerAliases(p.field, [{ canonical: p.canonical, aliases: p.aliases }], 'manual', { seq: true });
+      if (r.restricted) { toast('マスター・別名の変更は管理者が行います', 'warn'); return; }
+      const map = typeof window.synGetNormalizeMap === 'function' ? window.synGetNormalizeMap(p.field) : {};
+      const done = p.aliases.every(x => x === p.canonical || map[x] === p.canonical);
+      if (!r.added && !done) { toast('別名を登録できませんでした（書き込みに失敗しました）。案はそのまま残しています', 'warn', 6000); return; }
+      await aiDecide(p.id, 'accepted');
+      _ai = aiPending().filter(x => x !== p);
+      toast('✅「' + p.canonical + '」に ' + (r.added || p.aliases.length) + ' 件をまとめました（間違いは「最近、登録された別名」から元に戻せます）', 'success', 5000);
+      await analyzeAll(); render(); return;
+    }
     if (a.t === 'dismiss') {
       await append([{ kind: 'dismiss', field: a.field, alias: a.a, canonical: a.b }]);
       await analyzeAll(); render(); toast('別物として記録しました（今後は候補に出しません' + (_shared ? '。チーム全員に反映されます' : '・この端末のみ') + '）', 'info', 3500); return;
@@ -395,5 +453,5 @@
     await run({ apply: true, notify: true });
   }
   window.addEventListener('load', () => setTimeout(tick, 4000));
-  window.driftDebug = { analyzeAll, run, loadLog, derive, counts: () => counts(_res), res: () => _res, entries: () => _entries, shared: () => _shared, due: () => Date.now() - derive().lastRun >= INTERVAL_MS };
+  window.driftDebug = { loadAi, ai: () => _ai, analyzeAll, run, loadLog, derive, counts: () => counts(_res), res: () => _res, entries: () => _entries, shared: () => _shared, due: () => Date.now() - derive().lastRun >= INTERVAL_MS };
 })();
