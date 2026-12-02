@@ -529,6 +529,10 @@ IT に不慣れな新規ユーザーにも分かりやすいよう、Design 案�
 - **あわせて直した既存の不具合**：チーム管理の `.um-pane` は `display:flex` が `hidden` に勝っていて、タブを切り替えても全タブ（メンバー／ロールと権限）が常に表示されていた → `.um-pane[hidden]{display:none}` を `announcements.css` に追加。
 - テストは Chromium の疑似 Supabase で 31 項目（期間・並び・閉じる・再表示・XSS・トースト・投稿／編集／終了／削除・RLS・SQL 未実行・ログアウト）。
 
+## ↩ 画面の中のボタンで移った先の「← ○○に戻る」（2026-12・`js/return-nav.js`／`css/return-nav.css`）
+
+画面の中のボタン・リンクから**別のカテゴリの画面へ移ったとき**、左下に `#retNavBtn`「← ○○に戻る」（名前は上段ナビのボタンの文字）を出し、押すと**元の画面・小タブ・スクロール位置**へ戻す。`switchTab` を包み（`peek.js`・`tab-sync.js` の後・最後に読み込む）、カテゴリ（小タブ `#sub-<cat>` はそのカテゴリ・`quote-make`＝quote）が変わる切り替えだけを見る。**ふつうの移動は覚えない**：直前（0.9 秒以内）に押した場所が `.cat-nav`・`.cat-more-panel`・`#homeTabbar`・`#afPanel`・`#homeRoot`・`#allfeatRoot`・`.sub-nav`・戻るボタン類（`NAV_SEL`）なら、覚えていた戻り先も捨てる（ナビ以外を押すと印は消える）。起動後 1.2 秒（`#view=` の画面を開くなど）も覚えない。何段か飛んでも順に戻れる（5 段まで・戻り先の画面へ来たらそこより上は捨てる）。ほかのモジュールが `switchTab` を包み直しても二重に数えない（`inWrap`）。**重ねない**：戻り先が見積のときは `#backToQuoteFab` を隠し（`body[data-ret-to="quote"]`）、ほかが戻り先で「見積もりに戻る」も出ているときはその上に積む。マスター管理の上部の `#masterBackBar`（`stats.js _markReturn`）が出ているときは出さない。プレビュー・PDF 出力・印刷では出さない。窓口 `retNavState()`／`retNavBack()`／`retNavClear()`。テストは `scripts/design-tests/return-nav-test.js`（19 項目・`THEME=classic`／`W=390`）。`ops-list53-test.js` の「見積から開いたとき」は、どちらの戻るボタンでも可に更新。
+
 ## 🔄 古い版を開いたままの人へ「更新してください」を自動で知らせる（2026-11・`js/update-check.js`）
 
 デプロイのたびに公開 HTML のローカル JS／CSS に版の印 `?v=<コミットSHA 8 桁>` が付く（`.github/workflows/deploy.yml` の cache-bust。**このワークフローは変更していない**）。この仕組みを使い、画面が読み込んだ版（`js/app.js` の `?v=`）と、サーバーの最新 `index.html` の版を比べ、違えば `#updBar`（ヘッダー直下の琥珀色の帯・「🔄 新しいバージョンがあります。保存してから『更新する』を押してください」・[更新する]／[あとで]）を出す。
