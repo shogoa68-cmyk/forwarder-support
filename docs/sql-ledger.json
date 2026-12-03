@@ -9,8 +9,8 @@
   },
   "docs/sql/ai-usage.sql": {
     "status": "applied",
-    "date": "2026-12-02",
-    "hash": "54f3107bde7090b51d960b22f65cc9bb830ef84a"
+    "date": "2026-12-03",
+    "hash": "4551c53eca9cf21ddb89d931ff7ab3b3f77101b8"
   },
   "docs/sql/alias-rules-add-customer.sql": {
     "status": "legacy",
@@ -21,6 +21,11 @@
     "status": "legacy",
     "date": "2026-11-12",
     "hash": "eb394636385b9f05752fab96d6f03750dc6e830f"
+  },
+  "docs/sql/app-settings.sql": {
+    "status": "applied",
+    "date": "2026-12-03",
+    "hash": "cad690310e9cdf42f334df638812b03263cb3149"
   },
   "docs/sql/bookmark-clicks.sql": {
     "status": "legacy",
@@ -135,6 +140,16 @@
     "date": "2026-11-12",
     "hash": "3d50bd91424f63f5f0bc0cf9531f20a758880ae8"
   },
+  "docs/sql/glossary-ai.sql": {
+    "status": "applied",
+    "date": "2026-12-03",
+    "hash": "5bc2487b4fc90f9ed30cbddb0b4c5b0e53bd187d"
+  },
+  "docs/sql/glossary.sql": {
+    "status": "applied",
+    "date": "2026-12-03",
+    "hash": "dd027a48161bd9428cab088be86fe80796fc4be7"
+  },
   "docs/sql/industry-news.sql": {
     "status": "applied",
     "date": "2026-11-30",
@@ -146,9 +161,9 @@
     "hash": "123486b27cc60cb939324fa014bcd10d37502a1c"
   },
   "docs/sql/master-news.sql": {
-    "status": "legacy",
-    "date": "2026-11-12",
-    "hash": "6270c1445abc3f9d07b9394b15dba001297f6890"
+    "status": "applied",
+    "date": "2026-12-03",
+    "hash": "7ccb85bf4e7be1b81fe0847cbefe39d6e40a2b6c"
   },
   "docs/sql/master-request-country.sql": {
     "status": "legacy",
@@ -161,6 +176,12 @@
     "hash": "f0a75dd2f6a87914056f50ce9be53896ab4f81e7",
     "note": "ユーザーが Supabase で実行済みと連絡"
   },
+  "docs/sql/name-proposals.sql": {
+    "status": "applied",
+    "date": "2026-12-03",
+    "hash": "e5205182c9fcf04b15b5fb965a951b3a7e249f7c",
+    "note": "合言葉は後から設定"
+  },
   "docs/sql/news-questions.sql": {
     "status": "applied",
     "date": "2026-12-02",
@@ -170,6 +191,11 @@
     "status": "applied",
     "date": "2026-11-30",
     "hash": "ad247327603b2a61d19769e7e4e63c05de75beae"
+  },
+  "docs/sql/news-reads.sql": {
+    "status": "applied",
+    "date": "2026-12-03",
+    "hash": "ba442fec639ea2d43704161476101f80710bbdc6"
   },
   "docs/sql/ops-cards.sql": {
     "status": "applied",
@@ -199,6 +225,11 @@
     "date": "2026-11-18",
     "hash": "66752a66b237be107119aace40db725976c72571",
     "note": "ユーザーが Supabase で実行済みと連絡"
+  },
+  "docs/sql/quote-help.sql": {
+    "status": "applied",
+    "date": "2026-12-03",
+    "hash": "f2f4d9bcdf7ae21106c4d88143cfb69766b1c7cd"
   },
   "docs/sql/quote-preset-editors.sql": {
     "status": "legacy",
