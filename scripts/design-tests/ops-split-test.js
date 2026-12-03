@@ -126,6 +126,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
     const ent = await dom(p, () => ({ split: !!document.querySelector('#opmModal [data-opm="split"]'), reg: !!document.querySelector('#opmModal [data-opm="regular"]') }));
     ok('見積のチェックリストに［分納に分ける］［レギュラーにする］', ent.split && ent.reg, ent);
+    // 管理番号のコピー（チェックリストの見出しの下）
+    await p.evaluate(() => { window.__copied = []; window.copyRefNumber = (r) => window.__copied.push(r); });
+    ok('チェックリストの見出しの下に管理番号のコピー', await dom(p, () => (document.querySelector('#opmSub .ref-copy-mini') || {}).dataset?.ref === 'R-B1'));
+    await clickSel(p, '#opmSub .ref-copy-mini'); await p.waitForTimeout(150);
+    ok('押すと「R-B1」をコピーし、チェックリストは開いたまま', await dom(p, () => window.__copied.join() === 'R-B1' && !document.getElementById('opmModal').hidden));
     // ルートの会社のリンク
     await p.waitForTimeout(500);
     const bm = await dom(p, () => { const s = document.querySelector('#opmModal .opm-bm'); return s ? { t: s.textContent.replace(/\s+/g, ' '), chips: [...s.querySelectorAll('.opm-bm-chip')].map(a => a.textContent + '|' + a.getAttribute('href')) } : null; });
@@ -155,8 +160,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await clickSel(p, '#ojModal [data-oj="split"]'); await p.waitForTimeout(800);
     js = await J(p);
     ok('［＋ 同じ見積から分納を追加］で分納3（確認なし）', js.length === 3 && js.some(j => j.data.split === 3 && j.title === '機械部品（分納3）'), js.map(j => j.title));
+    ok('進行の画面にも見積の管理番号のコピー（見出しの下・紐付けの欄）', await dom(p, () => [...document.querySelectorAll('#ojModal .ref-copy-mini')].filter(b => b.dataset.ref === 'R-B1').length >= 1));
     await clickSel(p, '#ojModal [data-oj="close"]'); await p.waitForTimeout(300);
     // ---- 一覧：見積の見出しの下にまとまる ----
+    {
+      const rc = await dom(p, () => { window.__copied = []; const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(r => r.textContent.includes('輸入AIR案件')); const b = row && row.querySelector('.ref-copy-mini'); if (b) b.click(); return { has: !!b, ref: b && b.dataset.ref, grp: !!document.querySelector('#opsRoot .opt-grp .ref-copy-mini'), open: !document.getElementById('opmModal').hidden }; });
+      ok('一覧の行・見積の見出しに管理番号のコピー（押しても行は開かない）', rc.has && rc.ref === 'R-B2' && rc.grp && !rc.open && (await dom(p, () => window.__copied.join())) === 'R-B2', rc);
+    }
     const L = await dom(p, () => {
       const items = [...document.querySelectorAll('#opsRoot .opt-list > li')].map(li => ({ c: li.className, t: li.textContent.replace(/\s+/g, ' ') }));
       return items;
