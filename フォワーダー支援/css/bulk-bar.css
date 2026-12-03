@@ -83,3 +83,11 @@ body.ppref-picking #tab-quote-make #tableBody tr:not(.ppref-cand) { cursor: not-
 #tab-quote-make .row-pctref-badge { display: inline-block; margin-top: 3px; padding: 1px 8px; font-size: var(--text-xs, 12px); font-weight: 700; color: #1d3f7a; background: #dbe7fa; border: 1px solid #2f5fb3; border-radius: 10px; cursor: pointer; line-height: 1.5; }
 #tab-quote-make .row-pctref-badge:hover { background: #c7daf6; }
 #tab-quote-make #tableBody tr.is-pct-ref > td:first-child { box-shadow: inset 4px 0 0 #2f5fb3; }
+
+/* ===== 案ごとの集荷地・配送先：欄の下の「この場所は○○案の値です」（2026-12・conditions.js _renderPlaceNotes） ===== */
+#tab-quote-make .qpat-place-note {
+  margin: 4px 0 2px; padding: 3px 8px; border-radius: 6px;
+  background: #eef3fb; color: #2f4f86; font-size: var(--text-xs, 12px); line-height: 1.5;
+}
+#tab-quote-make .qpat-place-note[hidden] { display: none; }
+@media print { #tab-quote-make .qpat-place-note { display: none !important; } }

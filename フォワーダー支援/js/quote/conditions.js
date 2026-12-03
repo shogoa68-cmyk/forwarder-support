@@ -2200,8 +2200,56 @@
     if (act && _packingPatterns.length >= 2 && !_qpatSwitching) {
       const inco = document.getElementById('cond-incoterms');
       if (inco) act.incoterms = inco.value;
+      act.places = _readPlaces();   // 集荷地・配送先も案ごとに持つ
     }
   }
+
+  // ===== 案ごとの集荷地・配送先（出発地側／到着地側の「場所」「国」）=====
+  const _PLACE_IDS = ['z1Place', 'z1Country', 'z3Place', 'z3Country'];
+  function _readPlaces() {
+    const o = {};
+    _PLACE_IDS.forEach(id => { const el = document.getElementById(id); o[id] = el ? el.value : ''; });
+    return o;
+  }
+  // 値を持つ案だけ反映（持っていない旧い案は、いまの値のまま）。fire=true なら input/change を発火して画面の連動を動かす
+  function _writePlaces(places, fire) {
+    if (!places || typeof places !== 'object') return false;
+    let changed = false;
+    _PLACE_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el || typeof places[id] !== 'string' || el.value === places[id]) return;
+      el.value = places[id]; changed = true;
+      if (fire) { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+    });
+    return changed;
+  }
+  function _applyPatternPlaces(i) {
+    const pat = _packingPatterns[i];
+    if (pat) _writePlaces(pat.places, true);
+  }
+  function _clonePlaces(p) { return (p && typeof p === 'object') ? { ...p } : undefined; }
+  // 案が 2 つ以上あるとき、集荷地・配送先の欄の下に「この場所は○○案の値です」を出す
+  function _renderPlaceNotes() {
+    const many = _packingPatterns.length >= 2;
+    const pat = _packingPatterns[_packingActiveIdx];
+    const nm = pat ? (pat.name || `パターン${_packingActiveIdx + 1}`) : '';
+    [1, 3].forEach(z => {
+      const inp = document.getElementById(`z${z}Place`);
+      const row = inp && inp.closest('.zone-addr-row');
+      if (!row) return;
+      let n = document.getElementById(`z${z}PlaceNote`);
+      if (!n) {
+        n = document.createElement('div');
+        n.id = `z${z}PlaceNote`; n.className = 'qpat-place-note';
+        row.insertAdjacentElement('afterend', n);
+      }
+      if (!many) { if (!n.hidden) n.hidden = true; return; }
+      const t = `📋 この${z === 1 ? '集荷地' : '配送先'}は「${nm}」の値です（案ごとに変えられます）`;
+      if (n.textContent !== t) n.textContent = t;
+      if (n.hidden) n.hidden = false;
+    });
+  }
+  window.qpatRenderPlaceNotes = _renderPlaceNotes;
 
   function _syncPackingPatternsData() {
     const el = document.getElementById('cond-packing-patterns');
@@ -2310,6 +2358,8 @@
     const incoSel = document.getElementById('cond-incoterms');
     const savedInco = incoSel ? incoSel.value : '';
     let incoSwapped = false;
+    const savedPlaces = _readPlaces();
+    let placesSwapped = false;
     try {
       _packingActiveIdx = i;
       _packingEntries = pat.entries;
@@ -2329,6 +2379,8 @@
         incoSel.value = pat.incoterms; incoSwapped = true;
         if (typeof window.rowRefreshIncoterms === 'function') window.rowRefreshIncoterms();
       }
+      // 案ごとの集荷地・配送先（イベントは出さず、出力が読む欄の値だけ差し替える）
+      placesSwapped = _writePlaces(pat.places, false);
       const links = pat.routeLinks || {};
       (_routeEntries || []).forEach(r => {
         if (r.rid && Object.prototype.hasOwnProperty.call(links, r.rid)) r.enabled = !!links[r.rid];
@@ -2342,6 +2394,7 @@
       _currentTransport = saved.transport; _currentSeaSub = saved.sub; _containerEntries = saved.cont;
       if (sel) sel.value = saved.mode;
       (_routeEntries || []).forEach((r, k) => { r.enabled = saved.routes[k]; });
+      if (placesSwapped) _writePlaces(savedPlaces, false);
       if (incoSwapped && incoSel) { incoSel.value = savedInco; if (typeof window.rowRefreshIncoterms === 'function') window.rowRefreshIncoterms(); }
     }
   };
@@ -2385,6 +2438,7 @@
       routeLinks: { ...(src.routeLinks || {}) },
       mode: otherMode,
       incoterms: src.incoterms,
+      places: _clonePlaces(src.places),
       containers: otherMode === 'lcl' ? [] : (src.containers || []).map(e => ({ ...e })),
     };
     _packingPatterns.splice(_packingActiveIdx + 1, 0, cloned);
@@ -2404,6 +2458,7 @@
     _qpatSwitching = true;
     try {
       _applyPatternIncoterms(i);        // 案ごとの貿易条件
+      _applyPatternPlaces(i);           // 案ごとの集荷地・配送先
       _applyPatternMode(i);             // FCL/LCL/AIR 指定があれば輸送モード・コンテナを切替
     } finally { _qpatSwitching = false; }
     _renderPackingEntries();
@@ -2493,6 +2548,7 @@
   // あわせて、表の上端の線・数量の列見出しを、編集中のパターンの色（FCL＝緑／LCL＝青／指定なし＝茶）にする。
   // 枠線の凡例（緑＝このパターン専用の数量／橙の点線＝他のパターンだけに設定があり、このパターンは未設定）と、要確認の行数・ジャンプも出す。
   function renderQtyPatternBar() {
+    try { _renderPlaceNotes(); } catch (_) {}
     const bar = document.getElementById('qtyPatternBar');
     const tab = document.getElementById('tab-quote-make');
     const hd  = document.getElementById('hdQtyPat');
@@ -2594,6 +2650,7 @@
       routeLinks: { ...(src.routeLinks || {}) },
       mode,
       incoterms: src.incoterms,
+      places: _clonePlaces(src.places),
       containers: mode === 'fcl' ? (Array.isArray(src.containers) ? src.containers.map(e => ({ ...e })) : (_containerEntries || []).map(e => ({ ...e }))) : undefined,
     };
     _packingPatterns.splice(_packingActiveIdx + 1, 0, cloned);
@@ -2779,6 +2836,7 @@
     if (!pat.qtyLinks) pat.qtyLinks = {};
     if (!pat.hideLinks) pat.hideLinks = {};
     { const inco = document.getElementById('cond-incoterms'); if (inco) pat.incoterms = inco.value; }   // 貿易条件も、この案の値として確定
+    pat.places = _readPlaces();   // 集荷地・配送先も、この案の値として確定
     document.querySelectorAll('#tableBody tr[id^="row-"]').forEach(tr => {
       if (tr.dataset.type || tr.dataset.virtual) return;
       const id = tr.id.replace('row-', '');
@@ -2836,7 +2894,7 @@
     // これをしないと、複数パターンを使い始める前に入力した数量がどのパターンにも
     // 属さないまま扱われ、後で他パターンへ切替→戻すと値が引き継がれない不具合になる
     _snapshotAllQtyIntoPattern(_packingActiveIdx);
-    _packingPatterns.push({ name: name.trim() || `パターン${_packingPatterns.length + 1}`, entries: [], qtyLinks: {}, excludedUnits: [], hideLinks: {}, groupExcludeLinks: {}, routeLinks: {}, incoterms: (document.getElementById('cond-incoterms') || {}).value });
+    _packingPatterns.push({ name: name.trim() || `パターン${_packingPatterns.length + 1}`, entries: [], qtyLinks: {}, excludedUnits: [], hideLinks: {}, groupExcludeLinks: {}, routeLinks: {}, incoterms: (document.getElementById('cond-incoterms') || {}).value, places: _readPlaces() });
     _packingActiveIdx = _packingPatterns.length - 1;
     _packingEntries = _packingPatterns[_packingActiveIdx].entries;
     _renderPackingEntries();
@@ -2867,6 +2925,7 @@
       routeLinks: { ...(src.routeLinks || {}) },   // 航路の有効/無効も複製元を引き継ぐ
       mode: src.mode,                              // 輸送モード（FCL/LCL/AIR）・コンテナ指定も引き継ぐ
       incoterms: src.incoterms,                    // 貿易条件も引き継ぐ
+      places: _clonePlaces(src.places),            // 集荷地・配送先も引き継ぐ
       containers: Array.isArray(src.containers) ? src.containers.map(e => ({ ...e })) : undefined,
     };
     _packingPatterns.splice(_packingActiveIdx + 1, 0, cloned);   // 複製元の直後に挿入
@@ -2903,6 +2962,7 @@
     _qpatSwitching = true;
     try {
       _applyPatternIncoterms(_packingActiveIdx);
+      _applyPatternPlaces(_packingActiveIdx);
       _applyPatternMode(_packingActiveIdx);
     } finally { _qpatSwitching = false; }
     _renderPackingEntries();
@@ -3483,6 +3543,7 @@
         routeLinks: (pt && pt.routeLinks && typeof pt.routeLinks === 'object') ? pt.routeLinks : {},
         mode: (pt && (pt.mode === 'fcl' || pt.mode === 'lcl' || pt.mode === 'air')) ? pt.mode : undefined,
         incoterms: (pt && typeof pt.incoterms === 'string') ? pt.incoterms : undefined,
+        places: (pt && pt.places && typeof pt.places === 'object') ? pt.places : undefined,
         containers: (pt && Array.isArray(pt.containers)) ? pt.containers : undefined,
       }));
       _packingActiveIdx = (Number.isInteger(restoredPt.activeIdx) && _packingPatterns[restoredPt.activeIdx]) ? restoredPt.activeIdx : 0;
