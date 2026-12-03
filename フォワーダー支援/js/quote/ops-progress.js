@@ -417,7 +417,6 @@
     if (lockedBy) h += '<p class="opm-lock">🔒 ' + esc(nameOf(lockedBy)) + ' さんがこの案件を編集中のため、いまは見るだけです。</p>';
     else if (ro) h += '<p class="opm-lock">ログインすると記録できます。</p>';
     if (!isJob) h += splitSecHtml(_cur.id, ro);
-    h += bmSecHtml(isJob ? (jobById(_cur.jobId) || {}).preset_id : _cur.id);
     h += dlSecHtml(st, ro, today);
     h += '<div class="opm-steps-h"><h4 class="opm-sec-h">☑ 作業<small>作業名を押すと、手順・担当・やりとりのカード</small></h4>' +
       (ro ? '' : '<button type="button" class="opm-link opm-add-link" data-opm="addfocus">＋ 作業を追加</button>') + '</div>';
@@ -1367,7 +1366,7 @@
       return '<li class="opm-bm-row"><span class="opm-bm-co"><small>' + esc(co.side) + '</small><b>' + esc(co.name) + '</b></span><span class="opm-bm-chips">' + chips + '</span>' +
         (logged ? '<button type="button" class="opm-bm-add" data-opm="bmadd" data-oj="bmadd" data-name="' + esc(co.name) + '" title="「' + esc(co.name) + '」のブックマークを追加">＋</button>' : '') + '</li>';
     }).join('');
-    return '<section class="opm-bm"><h4 class="opm-sec-h">🔖 ルートの会社のリンク<small>見積のルートに入れたサブコン・キャリアのブックマーク</small></h4><ul class="opm-bm-list">' + rows + '</ul></section>';
+    return '<div class="opm-bm oid-bm"><h4 class="opm-sec-h">🔖 ルートの会社のリンク<small>見積のルートに入れたサブコン・キャリアのブックマーク</small></h4><ul class="opm-bm-list">' + rows + '</ul></div>';
   }
   window.opsRouteCos = pid => routeCos(rowById(pid));
 
@@ -2133,7 +2132,6 @@
       '<label class="oj-f"><span>輸送モード</span><select data-oj-f="mode">' + MODES.map(m => '<option value="' + esc(m) + '"' + (d.mode === m ? ' selected' : '') + '>' + (m || '（未設定）') + '</option>').join('') + '</select></label>' +
       '<label class="oj-f oj-f-wide"><span>メモ</span><textarea data-oj-f="note" rows="2" maxlength="1000" placeholder="社内メモ（お客様には出ません）">' + esc(d.note || '') + '</textarea></label>' +
       '</div></section>';
-    if (j.preset_id) h += bmSecHtml(j.preset_id).replace('<section class="opm-bm">', '<section class="oj-sec opm-bm">');
     // 料金の控え
     const tot = chargeTotals(d.charges);
     h += '<section class="oj-sec"><h3>💴 請求料金の控え' + (j.kind === 'regular' ? '<small>（1 便あたり・どの便も同じ料金）</small>' : '') + '</h3>' +
@@ -2565,7 +2563,10 @@
   });
 
   function idSecHtml(kind, id) {
-    const legs = idLegs(kind, id); if (!legs.length) return '';
+    // ルートの会社（サブコン・キャリア）のブックマークも、この欄の最後にまとめる
+    const bmPid = kind === 'case' ? id : (jobById(id) || {}).preset_id;
+    const bm = bmSecHtml(bmPid);
+    const legs = idLegs(kind, id); if (!legs.length) return bm ? '<section class="oj-sec oid-sec">' + bm + '</section>' : '';
     crListSync();
     const ro = idReadOnly(kind, id);
     if (!AUTO.loaded && !AUTO.busy && !AUTO.missing) autoRefreshTargets();
@@ -2591,7 +2592,7 @@
       if (_idp && _idp.kind === kind && _idp.id === id && _idp.n === L.n) h += idPanelHtml(L, t);
     });
     if (AUTO.missing) h += '<p class="oj-hint">※ 追いかけの名簿（サーバー側の準備 cp-watch.sql）がまだのため、自動チェックは動きません。</p>';
-    return h + '</section>';
+    return h + bm + '</section>';
   }
   function idPanelHtml(L, t) {
     const p = _idp;

@@ -131,6 +131,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const bm = await dom(p, () => { const s = document.querySelector('#opmModal .opm-bm'); return s ? { t: s.textContent.replace(/\s+/g, ' '), chips: [...s.querySelectorAll('.opm-bm-chip')].map(a => a.textContent + '|' + a.getAttribute('href')) } : null; });
     ok('見積のチェックリストに「ルートの会社のリンク」（出発地側 ヤマト運輸・幹線輸送 ONE）', bm && bm.t.includes('ヤマト運輸') && bm.t.includes('ONE'), bm);
     ok('ONE のブックマークがチップで出る（新しいタブのリンク）', bm && bm.chips.some(c => c.startsWith('ONE トラッキング|https://example.com/one')), bm);
+    ok('ルートの会社のリンクは「基幹 ID・手がかり・船会社のリンク」の中', await dom(p, () => !!document.querySelector('#opmModal details.opm-more .oid-sec .opm-bm') && document.querySelectorAll('#opmModal .opm-bm').length === 1));
     ok('使用不可の航路（MSC）は出さない', bm && !bm.t.includes('MSC'), bm);
     ok('ブックマークの無い会社は「まだブックマークがありません」', bm && bm.t.includes('まだブックマークがありません'), bm);
     // 先に 1 つ作業を済ませておく（分納1 に引き継がれるか）
