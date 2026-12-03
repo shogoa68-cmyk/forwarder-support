@@ -235,6 +235,8 @@
     const memo = String(f['qf-case-name'] || '').trim() || String(f['qf-memo'] || '').split('\n')[0].trim();
     return [f['qf-ref'] || r.ref || '', memo || r.name || ''].filter(Boolean).join(' / ');
   };
+  const refOf = r => { const f = (r && r.data && r.data.fields) || {}; return String(f['qf-ref'] || (r && r.ref) || '').trim(); };
+  const refBtn = ref => (window.refCopyHtml ? window.refCopyHtml(ref) : '');
   const dueCls = (due, today) => !due ? '' : (due < today ? ' is-over' : (due === today ? ' is-today' : ''));
 
   // ---------- ①案件カードの札 ----------
@@ -404,8 +406,8 @@
     const lockedBy = (!isJob && typeof window.cloudIsLockedByOther === 'function') ? window.cloudIsLockedByOther(_cur.id) : null;
     if (isJob) {
       const j = jobById(_cur.jobId), sh = j && _cur.shipId ? (j.data.ships || []).find(x => x.id === _cur.shipId) : null;
-      $('opmSub').textContent = j ? (KIND_LBL[j.kind] + '　' + (j.title || '') + (sh ? '　' + (sh.label || '') : '') + (j.customer ? ' ・ ' + j.customer : '')) : '';
-    } else $('opmSub').textContent = r ? (caseTitle(r) + (r.customer ? ' ・ ' + r.customer : '')) : '';
+      $('opmSub').innerHTML = j ? esc(KIND_LBL[j.kind] + '　' + (j.title || '') + (sh ? '　' + (sh.label || '') : '') + (j.customer ? ' ・ ' + j.customer : '')) + (j.preset_id ? refBtn(refOf(rowById(j.preset_id))) : '') : '';
+    } else $('opmSub').innerHTML = r ? esc(caseTitle(r) + (r.customer ? ' ・ ' + r.customer : '')) + refBtn(refOf(r)) : '';
     $('opmTitle').textContent = isJob ? '☑ 作業の進み具合' : '📦 受注後の業務';
     const pct = sm.total ? Math.round(sm.done / sm.total * 100) : 0;
     $('opmHeadProg').innerHTML = '<span class="opm-bar"><span style="width:' + pct + '%"></span></span><b>' + sm.done + '/' + sm.total + ' 完了</b>';
@@ -417,7 +419,6 @@
     if (lockedBy) h += '<p class="opm-lock">🔒 ' + esc(nameOf(lockedBy)) + ' さんがこの案件を編集中のため、いまは見るだけです。</p>';
     else if (ro) h += '<p class="opm-lock">ログインすると記録できます。</p>';
     if (!isJob) h += splitSecHtml(_cur.id, ro);
-    h += bmSecHtml(isJob ? (jobById(_cur.jobId) || {}).preset_id : _cur.id);
     h += dlSecHtml(st, ro, today);
     h += '<div class="opm-steps-h"><h4 class="opm-sec-h">☑ 作業<small>作業名を押すと、手順・担当・やりとりのカード</small></h4>' +
       (ro ? '' : '<button type="button" class="opm-link opm-add-link" data-opm="addfocus">＋ 作業を追加</button>') + '</div>';
@@ -1367,7 +1368,7 @@
       return '<li class="opm-bm-row"><span class="opm-bm-co"><small>' + esc(co.side) + '</small><b>' + esc(co.name) + '</b></span><span class="opm-bm-chips">' + chips + '</span>' +
         (logged ? '<button type="button" class="opm-bm-add" data-opm="bmadd" data-oj="bmadd" data-name="' + esc(co.name) + '" title="「' + esc(co.name) + '」のブックマークを追加">＋</button>' : '') + '</li>';
     }).join('');
-    return '<section class="opm-bm"><h4 class="opm-sec-h">🔖 ルートの会社のリンク<small>見積のルートに入れたサブコン・キャリアのブックマーク</small></h4><ul class="opm-bm-list">' + rows + '</ul></section>';
+    return '<div class="opm-bm oid-bm"><h4 class="opm-sec-h">🔖 ルートの会社のリンク<small>見積のルートに入れたサブコン・キャリアのブックマーク</small></h4><ul class="opm-bm-list">' + rows + '</ul></div>';
   }
   window.opsRouteCos = pid => routeCos(rowById(pid));
 
@@ -1596,7 +1597,7 @@
     const js = splitsOf(pid), a = splitAgg(js), q = rowById(pid), id = esc(encodeURIComponent(pid));
     const reg = js.some(j => j.kind === 'regular');
     return '<li class="opt-grp" data-pid="' + esc(pid) + '"><span class="opt-grp-ico" aria-hidden="true">💼</span>' +
-      '<span class="opt-grp-t"><b title="' + esc(q ? caseTitle(q) : '') + '">' + esc(q ? caseTitle(q) || '（案件名なし）' : '紐づけた見積') + '</b>' +
+      '<span class="opt-grp-t"><b title="' + esc(q ? caseTitle(q) : '') + '">' + esc(q ? caseTitle(q) || '（案件名なし）' : '紐づけた見積') + '</b>' + refBtn(refOf(q)) +
       '<small>' + esc([q && q.customer, '分納 ' + js.length + '件', '進行中 ' + a.open, '完了 ' + a.done].filter(Boolean).join(' · ')) + (a.over ? ' · <em class="opt-grp-over">⚠ 期限切れ ' + a.over + '</em>' : '') + '</small></span>' +
       '<span class="opt-grp-acts">' + (q ? '<button type="button" class="opt-btn opt-btn-ico" data-opt="quote" data-id="' + id + '" title="見積を開く" aria-label="見積を開く">💼</button>' : '') +
       (reg ? '' : '<button type="button" class="opt-btn" data-opt="split" data-id="' + id + '" title="同じ見積から次の分納の進行を作る">＋ 分納</button>') + '</span></li>';
@@ -1922,7 +1923,7 @@
       const lockedBy = typeof window.cloudIsLockedByOther === 'function' ? window.cloudIsLockedByOther(x.id) : null;
       const meta = [dirLbl(x), x.mode].filter(Boolean);
       return '<li class="' + cls + '" data-src="quote">' + dueCell(x, today) +
-        '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（案件名なし）') + '</b></span><small>' + esc(meta.join(' · ')) + (lockedBy ? ' · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中' : '') + '</small></div>' +
+        '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（案件名なし）') + '</b>' + refBtn(refOf(x.r)) + '</span><small>' + esc(meta.join(' · ')) + (lockedBy ? ' · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中' : '') + '</small></div>' +
         progCell(x) + nextCell(x, today) +
         '<div class="opt-acts">' + nextBtn('next', lockedBy) +
           '<button type="button" class="opt-btn" data-opt="list" data-id="' + id + '" title="チェックリストを開く">開く</button>' +
@@ -1933,7 +1934,7 @@
     const linkQ = j.preset_id ? rowById(j.preset_id) : null;
     const meta = [dirLbl(x), x.mode, j.data.route, tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : ''].filter(Boolean);
     return '<li class="' + cls + '" data-src="' + x.src + '">' + dueCell(x, today) +
-      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納の ' + j.data.split + ' 件目">📦 分納' + j.data.split + '/' + splitsOf(j.preset_id).length + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>') : '') + '</span><small>' + esc(meta.join(' · ')) + '</small></div>' +
+      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納の ' + j.data.split + ' 件目">📦 分納' + j.data.split + '/' + splitsOf(j.preset_id).length + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small>' + esc(meta.join(' · ')) + '</small></div>' +
       progCell(x) + nextCell(x, today) +
       '<div class="opt-acts">' + nextBtn('jnext', false) +
         '<button type="button" class="opt-btn" data-opt="job" data-id="' + id + '" title="開く">開く</button>' +
@@ -2133,7 +2134,6 @@
       '<label class="oj-f"><span>輸送モード</span><select data-oj-f="mode">' + MODES.map(m => '<option value="' + esc(m) + '"' + (d.mode === m ? ' selected' : '') + '>' + (m || '（未設定）') + '</option>').join('') + '</select></label>' +
       '<label class="oj-f oj-f-wide"><span>メモ</span><textarea data-oj-f="note" rows="2" maxlength="1000" placeholder="社内メモ（お客様には出ません）">' + esc(d.note || '') + '</textarea></label>' +
       '</div></section>';
-    if (j.preset_id) h += bmSecHtml(j.preset_id).replace('<section class="opm-bm">', '<section class="oj-sec opm-bm">');
     // 料金の控え
     const tot = chargeTotals(d.charges);
     h += '<section class="oj-sec"><h3>💴 請求料金の控え' + (j.kind === 'regular' ? '<small>（1 便あたり・どの便も同じ料金）</small>' : '') + '</h3>' +
@@ -2177,7 +2177,7 @@
     h += '<section class="oj-sec"><h3>💼 見積との紐付け</h3>';
     if (j.preset_id) {
       const sibs = splitsOf(j.preset_id);
-      h += '<p class="oj-linked">💼 ' + esc(q ? caseTitle(q) : '紐づけた見積（一覧に見当たりません）') + (q && q.customer ? '　' + esc(q.customer) : '') + '</p>';
+      h += '<p class="oj-linked">💼 ' + esc(q ? caseTitle(q) : '紐づけた見積（一覧に見当たりません）') + (q && q.customer ? '　' + esc(q.customer) : '') + refBtn(refOf(q)) + '</p>';
       if (sibs.length > 1) h += '<p class="oj-hint">この見積から作った進行（分納）：</p><ul class="oj-sibs">' + sibs.map(x => { const sm = jobSummary(x);
         return '<li class="oj-sib' + (x.id === j.id ? ' is-cur' : '') + (sm.all ? ' is-all' : '') + '">' + (x.id === j.id ? '<b>' + esc(splitLbl(x)) + '（いま開いている）</b>' : '<button type="button" class="opm-link" data-oj="sib" data-jid="' + esc(x.id) + '">' + esc(splitLbl(x)) + '</button>') +
           '<span>' + esc(x.title) + '</span><small>' + (x.kind === 'regular' ? '便 ' + (sm.ships || 0) : sm.done + '/' + sm.total) + (sm.all ? ' ✅' : '') + '</small></li>'; }).join('') + '</ul>';
@@ -2565,7 +2565,10 @@
   });
 
   function idSecHtml(kind, id) {
-    const legs = idLegs(kind, id); if (!legs.length) return '';
+    // ルートの会社（サブコン・キャリア）のブックマークも、この欄の最後にまとめる
+    const bmPid = kind === 'case' ? id : (jobById(id) || {}).preset_id;
+    const bm = bmSecHtml(bmPid);
+    const legs = idLegs(kind, id); if (!legs.length) return bm ? '<section class="oj-sec oid-sec">' + bm + '</section>' : '';
     crListSync();
     const ro = idReadOnly(kind, id);
     if (!AUTO.loaded && !AUTO.busy && !AUTO.missing) autoRefreshTargets();
@@ -2591,7 +2594,7 @@
       if (_idp && _idp.kind === kind && _idp.id === id && _idp.n === L.n) h += idPanelHtml(L, t);
     });
     if (AUTO.missing) h += '<p class="oj-hint">※ 追いかけの名簿（サーバー側の準備 cp-watch.sql）がまだのため、自動チェックは動きません。</p>';
-    return h + '</section>';
+    return h + bm + '</section>';
   }
   function idPanelHtml(L, t) {
     const p = _idp;

@@ -902,3 +902,5 @@ body:has(#tab-ops.active):not([data-ops-from="quote"]) #backToQuoteFab { display
 .oj-sib { display: flex; gap: 8px; align-items: baseline; font-size: var(--text-sm, 13px); }
 .oj-sib span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oj-sib.is-all { opacity: .7; }
+/* ルートの会社のリンクは「基幹 ID・手がかり・船会社のリンク」の中にまとめる（2026-12） */
+.oid-sec .oid-bm { margin: 12px 0 0; padding-top: 10px; border-top: 1px dashed var(--border, #e4e7ec); }

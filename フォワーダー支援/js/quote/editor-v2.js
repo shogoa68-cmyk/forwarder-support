@@ -112,7 +112,7 @@
   function buildTitle() {
     const tb = $('saveToolbar'); if (!tb || $('e2Title')) return;
     const t = document.createElement('div'); t.id = 'e2Title';
-    t.innerHTML = '<b id="e2tName"></b><span id="e2tStatus"></span><span id="e2tSave"></span>';
+    t.innerHTML = '<b id="e2tName"></b><span id="e2tRefCopy"></span><span id="e2tStatus"></span><span id="e2tSave"></span>';
     const grp = $('qmGroup'); tb.insertBefore(t, grp ? grp.nextSibling : tb.firstChild);
     const back = $('qmDash'); if (back) back.setAttribute('aria-label', 'ダッシュボードに戻る');
     // 作業状態の札（1 つだけ・題名の右）。長い説明は押したときのポップアップに
@@ -178,6 +178,8 @@
     const name = val('qf-case-name') || (($('qf-memo') && $('qf-memo').value || '').split('\n')[0].trim()) || val('qf-customer') || '（案件名なし）';
     const ref = val('qf-ref'), full = (ref ? ref + ' / ' : '') + name;   // 案件番号 / 案件名
     if (n.textContent !== full) { n.textContent = full; n.title = full; }
+    const rc = $('e2tRefCopy');
+    if (rc && rc.dataset.ref !== ref) { rc.dataset.ref = ref; rc.innerHTML = window.refCopyHtml ? window.refCopyHtml(ref) : ''; }
     const st = $('e2tStatus'), sv = val('qf-status'); if (st && st.textContent !== sv) st.textContent = sv;
     const sa = $('e2tSave'), q = ($('qmBanner') && $('qmBanner').textContent || '').trim();
     const sat = /編集中|閲覧モード/.test(q) ? '' : q;   // 「編集中（あなたが作業中）」はツールバー側のチップに出ているので重ねて出さない

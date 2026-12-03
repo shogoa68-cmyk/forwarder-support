@@ -4946,6 +4946,13 @@
   };
 
   // 管理番号を "番号" 形式でクリップボードにコピー
+  // 管理番号の小さなコピーボタン（各画面で共通。押しても行・カードのクリックは動かさない）
+  window.refCopyHtml = function(ref, extraCls) {
+    ref = String(ref == null ? '' : ref).trim();
+    if (!ref) return '';
+    const e = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    return '<button type="button" class="ref-copy-mini' + (extraCls ? ' ' + extraCls : '') + '" data-ref="' + e(ref) + '" onclick="event.stopPropagation();event.preventDefault();copyRefNumber(this.dataset.ref,this)" title="管理番号「' + e(ref) + '」をコピー" aria-label="管理番号をコピー"><svg class="icon-copy" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="1" width="9" height="9" rx="1.5"/><rect x="1" y="4" width="9" height="9" rx="1.5"/></svg></button>';
+  };
   window.copyRefNumber = function(ref, btn) {
     const text = '”' + ref + '”'; // “番号”（二重引用符）
     navigator.clipboard.writeText(text).then(() => {
