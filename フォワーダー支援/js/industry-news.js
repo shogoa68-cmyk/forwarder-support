@@ -20,7 +20,7 @@
   const fmtDay = s => { const t = dayNum(s); if (!t) return s || ''; const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + '（' + WD[d.getDay()] + '）'; };
   const topicOf = k => (S.TOPICS.find(t => t.k === k) || { k, icon: '📌' });
   // テーマごとの色の番号（css の [data-tc]・見出しと札の色分け）
-  const tcOf = k => { const i = S.TOPICS.findIndex(t => t.k === k); return i < 0 ? 11 : i; };
+  const tcOf = k => { const i = S.TOPICS.findIndex(t => t.k === k); return i < 0 ? S.TOPICS.length - 1 : i; };
   // テーマは「色の点（8px）＋名前」だけで見分ける（面・線には色を使わない＝Design 55）
   const dotOf = k => '<i class="in-dot" data-tc="' + tcOf(k) + '" aria-hidden="true"></i>';
   const topicChip = (k, extra) => '<span class="in-topic">' + dotOf(k) + esc(k) + (extra || '') + '</span>';
