@@ -180,7 +180,7 @@
     "status": "applied",
     "date": "2026-12-03",
     "hash": "e5205182c9fcf04b15b5fb965a951b3a7e249f7c",
-    "note": "合言葉は後から設定"
+    "note": "合言葉も設定済み"
   },
   "docs/sql/news-questions.sql": {
     "status": "applied",
@@ -381,9 +381,8 @@
   },
   "fn:ai-ocr": {
     "status": "applied",
-    "date": "2026-11-29",
-    "hash": "61845e7e65a8c363486a09994cdeb62a22e63de4",
-    "note": "デプロイ・鍵・AI_OCR_ENABLED 設定済み（2026-11-29 動作確認）"
+    "date": "2026-12-03",
+    "hash": "417d3e80ea92d1ee8222abdbd25eb6fd50daa11a"
   },
   "fn:ai-trainer": {
     "status": "applied",
@@ -403,9 +402,8 @@
   },
   "fn:news-ask": {
     "status": "applied",
-    "date": "2026-12-02",
-    "hash": "ed35497b470c50bd0ce89d6ad54d57d856ac9f33",
-    "note": "最新版に差し替え（2026-12-02）"
+    "date": "2026-12-03",
+    "hash": "865676f931a10b3828f8dc406d34c6885881d792"
   },
   "fn:workfolder": {
     "status": "legacy",
