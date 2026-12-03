@@ -12,6 +12,7 @@
 //   {action:'read', image:'<base64>', mediaType:'image/jpeg'} → {ok, rows:[{name,qty,unit,ccy,price,amount,note}], remarks, unreadable}
 //   {action:'readText', text:'…'}                       → 同じ形（メール本文などの文を読む。社名・人名・連絡先は画面側で伏せてから送る）
 //   {action:'cardGate'}                                → {ok, gate:true|false|null}  名刺の利用開始の確認がそろっているか（null＝設定の表が無い）
+//   {action:'readTasks', text:'…', today:'YYYY-MM-DD'} → {ok, items:[{kind:'deadline'|'task', type, name, date, note}]}（進行管理：メール・メモから作業・締め切りを読む。伏せてから送る）
 //   {action:'readCard', image:'<base64>', mediaType}   → {ok, card:{name,furigana,company,dept,title,phone,mobile,fax,email,url,address,other}}
 //      名刺は個人情報。チームの設定 app_settings の ai_card_gate がすべてそろっているときだけ受け付ける（docs/sql/app-settings.sql）
 //
@@ -27,7 +28,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { allowRate, CARD_PROMPT, CARD_SCHEMA, checkImage, cleanCard, gateOk, checkText, cleanResult, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT, TEXT_PROMPT, usageOf, usageRow, type Usage } from './logic.ts';
+import { allowRate, CARD_PROMPT, CARD_SCHEMA, checkImage, cleanCard, gateOk, checkText, cleanResult, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT, TEXT_PROMPT, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, usageOf, usageRow, type Usage } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -142,6 +143,36 @@ async function handleCard(req: Request, body: Record<string, unknown>, email: st
   }
 }
 
+const readTasksText = (text: string, today: string, model: string) => callClaude(TASKS_PROMPT, [
+  { type: 'text', text: 'today: ' + today + '\n<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの文の締め切り・予定日と、やるべき作業を、決められた形の JSON で書き出してください。' },
+], model, TASKS_SCHEMA, cleanTasks);
+
+// メール・メモから作業・締め切りを読む（進行管理）
+async function handleTasks(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const chk = checkText(body.text);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(body.today || '')) ? String(body.today) : new Date().toISOString().slice(0, 10);
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await readTasksText(body.text as string, today, st.model);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readTasks', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この文は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '長すぎて読み切れませんでした。文を分けてください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const items = (out.result as { items: unknown[] }).items;
+    const logged = await logUsage(out.usage, 'readTasks', 'ok', items.length, email);
+    console.log(JSON.stringify({ event: 'ai_tasks_read', rows: items.length, size: chk.chars, tokens: out.usage.total, logged }));   // 件数と大きさだけ
+    return json(req, { ok: true, items, usage: out.usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
   if (req.method !== 'POST') return fail(req, 405, 'method', 'POST だけ受け付けます');
@@ -154,6 +185,7 @@ Deno.serve(async (req) => {
   if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
   if (body.action === 'cardGate') return json(req, { ok: true, gate: await cardGate() });
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
+  if (body.action === 'readTasks') return handleTasks(req, body, user.email, st);
   if (body.action !== 'read' && body.action !== 'readText') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
   const isText = body.action === 'readText';
