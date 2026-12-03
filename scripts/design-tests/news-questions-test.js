@@ -75,6 +75,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  const tv=await p.evaluate(()=>({sum:(document.querySelector('.in-tsum')||{}).textContent||'',items:[...document.querySelectorAll('.in-tq-head')].map(h=>h.textContent),noAnswer:!window.__ops.some(o=>o.single)}));
  ok('一覧の下に今月の件数と料金（費用は開いた中に）',/今月 2 件 ・ 約 \$0\.108（約 ¥16）/.test(tv.sum),tv.sum);
  ok('1 件＝1 行：質問・根拠の本数・聞いた人・日時（費用とトークンは開いた中だけ）',tv.items.length===3&&/田中/.test(tv.items[0])&&/自分 ·/.test(tv.items[1])&&/根拠 1 本/.test(tv.items[0])&&!/¥|\$|🔢/.test(tv.items.join('')),tv.items);
+ ok('一覧の 1 行は横並びで間延びしない（高さ 100px 未満・質問と聞いた人が同じ段）',await p.evaluate(()=>{const h=document.querySelector('.in-tq-head');const q=h.querySelector('.in-tq-q').getBoundingClientRect(),m=h.querySelector('.in-tq-meta').getBoundingClientRect();return getComputedStyle(h).flexDirection==='row'&&h.getBoundingClientRect().height<100&&(innerWidth<=600||(m.left>q.left&&Math.abs((m.top+m.bottom)/2-(h.getBoundingClientRect().top+h.getBoundingClientRect().bottom)/2)<20));}),await p.evaluate(()=>document.querySelector('.in-tq-head').getBoundingClientRect().height));
  ok('90 日より前の答えに「古い答え」',/古い答え/.test(tv.items[2])&&!/古い答え/.test(tv.items[0]),tv.items);
  ok('一覧では答えの本文を読まない（通信量のため）',tv.noAnswer,null);
  await p.evaluate(()=>document.querySelector('.in-tq-head').click());await p.waitForTimeout(200);
