@@ -117,4 +117,7 @@ r = p("待機料（課税） : ¥3,000/時間（FREE 2時間）\n作業料 : USD
 chk('「/時間」「/hour」を単位として読む', its(r).length === 2 && its(r)[0].unit === '時間' && its(r)[1].unit.toLowerCase() === 'hour', its(r));
 r = p("待機料 : ¥3,000/時間（FREE 2時間）\n横持料: ¥20,000/20DC（2軸・3軸同額）");
 chk('金額のあとの括弧書きは備考へ（品名に「 : （…）」を残さない）', its(r).length === 2 && its(r)[0].name === '待機料' && /FREE 2時間/.test(its(r)[0].note) && its(r)[1].name === '横持料' && its(r)[1].unit === '20DC' && /2軸・3軸同額/.test(its(r)[1].note), its(r));
+r = p("保管料 2 20F JPY 4,500 9,000\n検査立会料 1 枚 JPY 5,500 5,500 ※必要時のみ\n配送料 3 台 JPY 12,000 30,000");
+chk('「品名 数量 単位 通貨 単価 金額」（金額＝数量×単価）の 1 行は、数量・単位・単価を分けて読み、後ろの文は備考へ。金額が合わない行は従来どおり',
+  its(r).length === 3 && its(r)[0].name === '保管料' && its(r)[0].qty === 2 && its(r)[0].unit === '20F' && its(r)[0].price === 4500 && its(r)[1].name === '検査立会料' && its(r)[1].unit === '枚' && its(r)[1].price === 5500 && /必要時のみ/.test(its(r)[1].note) && its(r)[2].name !== '配送料', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
