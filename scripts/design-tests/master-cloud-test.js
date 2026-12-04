@@ -13,7 +13,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     fs.createReadStream(f).pipe(r);
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
-  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html`;
+  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html?editor=v1`;  // 旧画面前提の試験（自動テストの既定が新画面になったため）
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
   const out = [];
   const ok = (n, c, d) => out.push((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' → ' + JSON.stringify(d)));
@@ -173,7 +173,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // マスター登録：クラウドに書き、このブラウザには書かない
     dlg.length = 0;
     await p.fill('#nm-' + id, '新しい費用ABC'); await p.fill('#un-' + id, 'shipment');
-    await p.evaluate(id => registerRowToMaster(id), id); await p.waitForTimeout(400);
+    await p.evaluate(id => { registerRowToMaster(id); }, id);
+    { const c = await confirmDlg(p, 'ok'); dlg.push(c.text); } await p.waitForTimeout(400);
     const r4 = await p.evaluate(() => ({
       md: window.__db.master_details.some(m => m.value === '新しい費用ABC'),
       vote: window.__db.master_votes.some(m => m.value === '新しい費用ABC'),
@@ -181,7 +182,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     }));
     ok(L + 'マスター登録はクラウドに保存', r4.md && r4.vote, r4);
     ok(L + 'このブラウザには保存しない', !r4.local, r4);
-    ok(L + '新規登録の確認', dlg.some(m => m.includes('新しくマスターに登録')), dlg);
+    ok(L + '新規登録の確認', dlg.some(m => m.includes('マスターに登録しますか')), dlg);
     // 移行の案内と移行
     const notice = await p.evaluate(() => window.masterTopNoticeHtml());
     ok(L + '移行の案内（このブラウザにだけあるデータ）', notice.includes('このブラウザにだけ保存されている') && notice.includes('<b>1</b><span>マスター</span>') && notice.includes('<b>1</b><span>略称</span>'), notice);
@@ -226,14 +227,15 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.waitForTimeout(500);
     const id = await rowId(p);
     dlg.length = 0;
-    await p.fill('#nm-' + id, '申請する費用'); await p.evaluate(id => registerRowToMaster(id), id); await p.waitForTimeout(500);
+    await p.fill('#nm-' + id, '申請する費用'); await p.evaluate(id => { registerRowToMaster(id); }, id);
+    { const c = await confirmDlg(p, 'ok'); dlg.push(c.text); } await p.waitForTimeout(500);
     const r = await p.evaluate(() => ({
       req: window.__db.master_requests.find(x => x.value === '申請する費用'),
       vote: window.__db.master_votes.some(m => m.value === '申請する費用'),
       cand: [...document.getElementById('nmSuggestions').children].some(o => o.value === '申請する費用'),
     }));
     ok(L + '登録は「申請」になる（申請中・マスターにはならない）', r.req && r.req.status === 'pending' && !r.vote && !r.cand, r);
-    ok(L + '確認画面は「申請します」', dlg.some(m => m.includes('申請します')), dlg);
+    ok(L + '確認画面は「申請しますか」', dlg.some(m => m.includes('申請しますか')), dlg);
     // 解除はできない
     await p.evaluate(() => statsToggleVote('nm', 'THC')); await p.waitForTimeout(300);
     ok(L + 'マスターの解除はできない', await p.evaluate(() => window.__db.master_votes.some(m => m.value === 'THC')));
@@ -302,7 +304,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // 管理者の登録は直接マスター
     const id = await rowId(p);
     // マスター管理タブを開いているため入力欄は見えない：値を直接入れて登録する
-    await p.evaluate(id => { document.getElementById('nm-' + id).value = '管理者の費用'; registerRowToMaster(id); }, id); await p.waitForTimeout(400);
+    await p.evaluate(id => { document.getElementById('nm-' + id).value = '管理者の費用'; registerRowToMaster(id); }, id); await confirmDlg(p, 'ok'); await p.waitForTimeout(400);
     ok(L + '管理者の登録は直接マスター（申請なし）', await p.evaluate(() => window.__db.master_votes.some(m => m.value === '管理者の費用') && !window.__db.master_requests.some(x => x.value === '管理者の費用')));
     ok(L + 'JS エラーなし', errs.length === 0, errs);
     await ctx.close();
@@ -459,7 +461,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok(L + 'マスター画面に「ログインしてください」', r.notice.includes('ログインしてください'), r.notice);
     const id = await rowId(p);
     const before = await p.evaluate(() => localStorage.getItem('masterDetails_v1'));
-    await p.fill('#nm-' + id, 'ログインなし費用'); await p.evaluate(id => registerRowToMaster(id), id); await p.waitForTimeout(400);
+    await p.fill('#nm-' + id, 'ログインなし費用'); await p.evaluate(id => { registerRowToMaster(id); }, id); await p.waitForTimeout(300);
+    if (await p.$('.confirm-dialog')) await confirmDlg(p, 'ok'); await p.waitForTimeout(300);
     const after = await p.evaluate(() => localStorage.getItem('masterDetails_v1'));
     ok(L + 'マスター登録はこのブラウザに保存しない', before === after, { before, after });
     ok(L + 'JS エラーなし', errs.length === 0, errs);
@@ -978,6 +981,24 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => document.querySelector('#statsPane-master tr[data-mvalue="ポップ商事"] .stats-master-detail-btn').click()); await p.waitForTimeout(600);
     ok(L + '[タブ] 保存バーは本文のスクロールの外に常時表示', await p.evaluate(() => { const f = document.querySelector('#mdDetailModal .mt-foot'); const b = document.querySelector('#mdDetailModal .md-modal-body'); return !!f && !b.contains(f) && !!f.querySelector('.master-detail-save') && f.getBoundingClientRect().bottom <= innerHeight; }));
     await p.click('#mdDetailModal .mt-tab[data-mt="memo"]'); ok(L + '[タブ] メモ・添付タブ：メモ欄と添付が見える・担当者は隠れる', await vis2('#mdDetailModal #md_memo') && await vis2('#mdDetailModal .master-attach-box') && !(await vis2('#mdDetailModal .md-contact-name')));
+    { // 添付のドラッグ＆ドロップ
+      const dd = await p.evaluate(() => {
+        const box = document.querySelector('#mdDetailModal .master-attach-box'); const zone = box && box.querySelector('.master-attach-drop');
+        const orig = window.mdAttachUpload; let got = null; window.mdAttachUpload = (f, v, files) => { got = { f, v, n: files.length, name: files[0] && files[0].name }; };
+        const dt = new DataTransfer(); dt.items.add(new File(['abc'], 'test.pdf', { type: 'application/pdf' }));
+        const ov = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }); zone.dispatchEvent(ov);
+        const hl = box.classList.contains('is-drag');
+        const dr = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }); zone.dispatchEvent(dr);
+        // 箱の外（タブの見出し）へ落としても、ブラウザがファイルを開かない（止めるだけ・追加しない）
+        const got1 = got; got = null;
+        const out = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }); document.querySelector('#mdDetailModal .mt-tabs').dispatchEvent(out);
+        window.mdAttachUpload = orig;
+        return { zone: !!zone, hl, prevented: dr.defaultPrevented, got1, after: box.classList.contains('is-drag'), outPrevented: out.defaultPrevented, outGot: got };
+      });
+      ok(L + '[添付DD] 箱にドロップの案内がある・ドラッグ中は強調', dd.zone && dd.hl, dd);
+      ok(L + '[添付DD] ドロップでその会社に添付する（種別・名前・ファイル）', dd.prevented && dd.got1 && dd.got1.n === 1 && dd.got1.name === 'test.pdf' && !!dd.got1.f && !!dd.got1.v && !dd.after, dd);
+      ok(L + '[添付DD] 箱の外に落としても開かない・追加しない', dd.outPrevented && dd.outGot === null, dd);
+    }
     ok(L + '[タブ] どのタブでも保存ボタンが見える', await vis2('#mdDetailModal .mt-foot .master-detail-save'));
     await p.click('#mdDetailModal .mt-tab[data-mt="company"]'); ok(L + '[タブ] 会社の詳細・タグタブ：所在地・タグが見える', await vis2('#mdDetailModal #md_location') && await vis2('#mdDetailModal .master-detail-tags'));
     await p.click('#mdDetailModal .mt-tab[data-mt="rules"]'); ok(L + '[タブ] 取引ルールタブ：ルール欄が見える', await vis2('#mdDetailModal #crPanel'));

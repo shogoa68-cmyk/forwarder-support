@@ -1,7 +1,7 @@
 // 見積ダッシュボード上部の整理（Design 20「案D＋タグ T2」・2026-11）。
 // 既存の DOM（統計タイル・範囲チップ・検索・並び替え・カード／リスト・詳細検索・タグ欄）は残したまま、表示だけ組み替える薄い層。
 //  ・見出し行：要フォロー／未取込の札（0 件は出さない）・［＋ 新しい見積を作る］・［▶ 作業中の見積に戻る］（作業中だけ）・［⋯］（自由入力で保管／かんたん・詳細表示）
-//  ・ステータスのチップ 1 行（全体・作業中・提示済み・受注＋「その他 ▾」）…隠したタイルを押して既存の絞り込みを動かす
+//  ・ステータスのチップ 1 行（全体・作業中・提示済み・受注・完了＋「その他 ▾」）…隠したタイルを押して既存の絞り込みを動かす
 //  ・道具の 1 行：範囲 ▾／検索／🏷 タグ ▾／🔎 絞り込み／表示 ▾（スマホは下から出るシート）
 //  ・タグのパネル：検索・選択中（すべて含む／どれか含む）・よく使う 10・最近使った・すべてのタグ・N 件を見る
 // 絞り込みの状態は cloud.js が持つ（cloudTagState／cloudTagToggle ほか）。ここは見せ方だけ。
@@ -83,7 +83,10 @@
       const moreBtn = document.createElement('button'); moreBtn.type = 'button'; moreBtn.id = 'dtFilterMoreBtn'; moreBtn.className = 'dt-btn dt-morebtn';
       moreBtn.innerHTML = '<span>さらに条件<b id="dtFilterMoreN"></b></span><span id="dtFilterMoreArw">▾</span>';
       moreBtn.addEventListener('click', e => { e.stopPropagation(); setMore(more.hidden); });
-      adv.prepend(gMode, gRoute, moreBtn, more);
+      // 👤 担当者（作成・更新した人＝関わった全員）。チップは cloudPersonState() から毎回作る
+      const chipsPer = document.createElement('div'); chipsPer.className = 'dt-chips dt-perchips'; chipsPer.id = 'dtPersonChips';
+      const gPer = mkGrp('dt-g-person', '担当者（作成・更新した人）', chipsPer);
+      adv.prepend(gMode, gRoute, gPer, moreBtn, more);
     }
     const advClr = $('dtFilterSlot').querySelector('.qpd-adv-clear'); if (advClr) advClr.classList.add('dt-hide');
     $('dtFilterSlot').insertAdjacentHTML('beforeend', '<div class="dt-pop-foot dt-bar2"><button type="button" class="dt-btn" id="dtFilterReset">リセット</button><button type="button" class="dt-btn dt-primary" id="dtFilterSee" data-dt-close>件を見る</button></div>');
@@ -112,7 +115,17 @@
     const nb = $('dtFilterMoreN'); if (nb) nb.textContent = n ? '（' + n + '）' : '';
     if (n && $('dtFilterMore') && $('dtFilterMore').hidden && !$('dtFilterMore').dataset.userClosed) setMore(true);
   }
+  function syncPersonChips() {
+    const box = $('dtPersonChips'); if (!box || typeof window.cloudPersonState !== 'function') return;
+    const st = window.cloudPersonState();
+    if (!st.people.length) { box.innerHTML = '<span class="dt-muted">まだ案件がありません</span>'; return; }
+    box.innerHTML = '<button type="button" class="dt-fchip" data-dt-person="" aria-pressed="' + !st.sel + '">すべて</button>' +
+      st.people.map(p => '<button type="button" class="dt-fchip dt-perchip' + (p.me ? ' is-me' : '') + '" data-dt-person="' + esc(p.email) + '" aria-pressed="' + (st.sel === p.email) + '" title="' + esc(p.name + ' さんが作成または更新した案件 ' + p.n + ' 件') + '">' +
+        '<span class="dt-perav" style="background:' + esc(p.color) + '">' + esc(p.label || '?') + '</span>' + esc(p.name) + (p.me ? '（あなた）' : '') + '<b class="dt-pern">' + p.n + '</b></button>').join('');
+  }
   function onFilterChipClick(e) {
+    const pc = e.target.closest('[data-dt-person]');
+    if (pc) { e.stopPropagation(); if (typeof window.cloudFilterPerson === 'function') window.cloudFilterPerson(pc.dataset.dtPerson === '' ? '' : (window.cloudPersonState().sel === pc.dataset.dtPerson ? '' : pc.dataset.dtPerson)); return true; }
     const t = e.target.closest('[data-dt-fchip],[data-dt-fother]'); if (!t) return false;
     e.stopPropagation();
     if (t.dataset.dtFother) { const s = $('qpdFilterInco'); s.classList.toggle('dt-open'); return true; }
@@ -210,8 +223,9 @@
 
   // ---- タグ ----
   function onTagClick(e) {
-    const t = e.target.closest('[data-dt-tag],[data-dt-tagx],[data-dt-mode],[data-dt-tagclear],[data-dt-tagall],[data-dt-custx]'); if (!t) return;
+    const t = e.target.closest('[data-dt-tag],[data-dt-tagx],[data-dt-mode],[data-dt-tagclear],[data-dt-tagall],[data-dt-custx],[data-dt-perx]'); if (!t) return;
     e.stopPropagation();
+    if (t.dataset.dtPerx != null) { if (typeof window.cloudFilterPerson === 'function') window.cloudFilterPerson(''); return; }
     if (t.dataset.dtCustx != null) { if (typeof window.qpdFilterCustomer === 'function') window.qpdFilterCustomer(''); return; }
     if (t.dataset.dtTag != null) window.cloudTagToggle(t.dataset.dtTag);
     else if (t.dataset.dtTagx != null) window.cloudTagToggle(t.dataset.dtTagx);
@@ -221,8 +235,11 @@
   }
   function renderSelTags() {
     const st = window.cloudTagState(), box = $('dtSelTags'); if (!box) return;
-    box.hidden = !st.tags.length && !st.customer;
-    const custChip = st.customer ? '<span class="dt-seltags-l">絞り込み中</span><button type="button" class="dt-tagchip is-on" data-dt-custx title="外す">お客様：' + esc(st.customer) + ' ✕</button>' : '';
+    const ps = typeof window.cloudPersonState === 'function' ? window.cloudPersonState() : { sel: '' };
+    box.hidden = !st.tags.length && !st.customer && !ps.sel;
+    const custChip = (st.customer || ps.sel ? '<span class="dt-seltags-l">絞り込み中</span>' : '') +
+      (st.customer ? '<button type="button" class="dt-tagchip is-on" data-dt-custx title="外す">お客様：' + esc(st.customer) + ' ✕</button>' : '') +
+      (ps.sel ? '<button type="button" class="dt-tagchip is-on" data-dt-perx title="外す">担当者：' + esc(ps.selName) + ' ✕</button>' : '');
     box.innerHTML = custChip + (st.tags.length ? '<span class="dt-seltags-l">タグ</span>' + st.tags.map(t => '<button type="button" class="dt-tagchip is-on" data-dt-tagx="' + esc(t) + '" title="外す">🏷 ' + esc(t) + ' ✕</button>').join('') +
       (st.tags.length > 1 ? '<span class="dt-seltags-m">' + (st.mode === 'or' ? 'どれか含む' : 'すべて含む') + '</span>' : '') +
       '<button type="button" class="dt-link" data-dt-tagclear>すべて外す</button>' : '');
@@ -277,7 +294,7 @@
       return '<button type="button" class="dt-chip' + (i.on ? ' is-on' : '') + '" data-dt-st="' + esc(val) + '" aria-pressed="' + i.on + '">' + esc(label) + '<span class="dt-chip-n">' + esc(i.n) + '</span></button>';
     };
     const otherOn = OTHERS.find(o => (info[o] || {}).on);
-    let h = chip('', '全体') + chip('__draft_revising__', '作業中') + chip('提出済み', '提示済み') + chip('受注', '受注');
+    let h = chip('', '全体') + chip('__draft_revising__', '作業中') + chip('提出済み', '提示済み') + chip('受注', '受注') + chip('__done__', '完了');
     h += '<div class="dt-pop-wrap"><button type="button" class="dt-chip dt-chip-more' + (otherOn ? ' is-on' : '') + '" id="dtChipMoreBtn" aria-haspopup="true" aria-expanded="false">' + esc(otherOn || 'その他') + ' ▾</button>' +
       '<div class="dt-pop dt-sheet dt-chipmore" id="dtChipMorePop" role="menu" hidden><div class="dt-sheet-head"><b>その他のステータス</b><button type="button" class="dt-x" data-dt-close aria-label="閉じる">✕</button></div>' +
       OTHERS.map(o => '<button type="button" class="dt-menu' + ((info[o] || {}).on ? ' is-on' : '') + '" data-dt-st="' + esc(o) + '">' + esc(o) + '<span class="dt-chip-n">' + esc((info[o] || { n: '0' }).n) + '</span></button>').join('') + '</div></div>';
@@ -320,10 +337,12 @@
     // タグ・絞り込みのバッジ
     renderSelTags();
     if ($('dtTagPop') && !$('dtTagPop').hidden) renderTagPop(document.activeElement && document.activeElement.id === 'dtTagSearch');
-    const adv = ['qpdFilterMode', 'qpdFilterInco', 'qpdFilterPol', 'qpdFilterPod', 'qpdFilterCarrier'].filter(id => { const e = $(id); return e && String(e.value || '').trim(); }).length;
+    const adv = ['qpdFilterMode', 'qpdFilterInco', 'qpdFilterPol', 'qpdFilterPod', 'qpdFilterCarrier'].filter(id => { const e = $(id); return e && String(e.value || '').trim(); }).length +
+      (typeof window.cloudPersonState === 'function' && window.cloudPersonState().sel ? 1 : 0);
     const fn = $('dtFilterN'); if (fn) { fn.hidden = !adv; fn.textContent = adv; }
     const see = $('dtFilterSee'); if (see) see.textContent = window.cloudTagState().shown + ' 件を見る';
     syncFilterChips();
+    syncPersonChips();
     const rs2 = $('dtFilterReset'); if (rs2) rs2.disabled = !adv;
   }
 

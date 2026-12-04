@@ -126,6 +126,8 @@
     return '<div class="nq-cards">'
       + '<button type="button" class="nq-card" data-nq="blank"><span class="nq-ico" aria-hidden="true">✨</span>'
       + '<b>一から作成</b><small>空の見積から始めます</small></button>'
+      + '<button type="button" class="nq-card" data-nq="fromtext"><span class="nq-ico" aria-hidden="true">🤖</span>'
+      + '<b>依頼の文から作成</b><small>お客様のメールを貼ると、港・集荷地・コンテナなどを読み取って入れます（確かめてから入ります）</small></button>'
       + '<button type="button" class="nq-card" data-nq="similar"' + (n ? '' : ' disabled') + '><span class="nq-ico" aria-hidden="true">🔍</span>'
       + '<b>似ている案件を参考に作成</b>'
       + '<small>' + (n ? '過去の案件（' + n + ' 件）から、お客様・積み港・揚げ港・モードで探して、コピーして始めます' : '参考にできる案件がまだありません（チーム共有にログインすると使えます）') + '</small></button>'
@@ -242,6 +244,10 @@
     const act = b.getAttribute('data-nq');
     if (act === 'close') close();
     else if (act === 'blank') { close(); if (typeof window.qpNewQuote === 'function') window.qpNewQuote(); }
+    else if (act === 'fromtext') {   // 依頼の文から作成：空の見積を開いてから、ルート・貨物の読み取り画面を出す（js/quote/route-ai.js）
+      close(); if (typeof window.qpNewQuote === 'function') window.qpNewQuote();
+      setTimeout(() => { if (typeof window.routeAiOpen === 'function') window.routeAiOpen({ fromNew: true }); }, 60);
+    }
     else if (act === 'similar') { st.step = 'similar'; render(); const c = $('nqCust'); if (c && !window.matchMedia('(pointer: coarse)').matches) c.focus(); }
     else if (act === 'back') { st.step = 'choose'; render(); const f = document.querySelector('#nqBody .nq-card'); if (f) f.focus(); }
     else if (act === 'clear') { st.f = { cust: '', pol: '', pod: '', mode: '' }; render(); }
@@ -258,7 +264,7 @@
     DROP_FIELDS.forEach(k => { delete data.fields[k]; });
     data.fields['qf-status'] = '下書き中';
     delete data.copiedFrom;   // 「代替わり」の印・コピー元との差分表示は付けない（別の見積の下敷きであって、次の版ではない）
-    if (Array.isArray(data.rows)) data.rows.forEach(r => { if (r) { delete r.done; delete r.doneAt; delete r.doneBy; delete r.srcDoneAt; delete r.srcDoneBy; delete r.srcFrom; } });
+    if (Array.isArray(data.rows)) data.rows.forEach(r => { if (r) { delete r.done; delete r.doneAt; delete r.doneBy; delete r.srcDoneAt; delete r.srcDoneBy; delete r.srcFrom; delete r.imp; } });
     return data;
   }
   function copyAsNew(id) {

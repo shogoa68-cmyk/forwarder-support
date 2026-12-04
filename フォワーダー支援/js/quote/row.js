@@ -1564,6 +1564,11 @@
       : '¥' + Math.round(n).toLocaleString('ja-JP');
   }
 
+  // マスター登録の確認（取り消しにくい操作なので標準の confirm ではなく uiConfirm。無ければ confirm）
+  async function _mregAsk(title, lines, okLabel) {
+    if (typeof window.uiConfirm === 'function') return !!(await window.uiConfirm({ title, lines, okLabel }));
+    return confirm(title + '\n\n' + lines.join('\n'));
+  }
   // 📇 この行をマスター登録：品名（単位/備考/カテゴリ/代表単価）＋サブコンを upsert。
   // 既存マスターは非破壊マージ（行が空の項目は既存値を残す）。価格は明示クリックなので常に更新。
   async function registerRowToMaster(id) {
@@ -1588,7 +1593,7 @@
       canonSv !== sv && 'サブコン「' + sv + '」は「' + canonSv + '」の別名です。',
     ].filter(Boolean);
     if (aliasNote.length) {
-      if (!confirm(aliasNote.join('\n') + '\n\n代表名のほうのマスターに登録します。よろしいですか？')) return;
+      if (!(await _mregAsk('代表名のマスターに登録しますか？', aliasNote.concat(['代表名のほうのマスターに登録します。']), '登録する'))) return;
       nm = canonNm; sv = canonSv;
     }
     // 既存マスターとマージ（ふりがな等の既存項目を保持）
@@ -1611,14 +1616,17 @@
       .map(k => '・' + LABELS[k] + '：' + show(k, prev[k]) + ' → ' + show(k, details[k]));
     // 承認制（docs/sql/master-approval.sql 実行後）のメンバーは、マスターへの登録が「申請」になる
     const asRequest = typeof window.statsIsApprovalOn === 'function' && window.statsIsApprovalOn();
-    const msg = isNew
+    // 一緒に保存する内容（この行から）
+    const keep = [un && '単位「' + un + '」', cat && 'カテゴリ「' + catLabel(cat) + '」', nt && '備考', (details.refCost || details.refSell) && '代表単価', sv && 'サブコン「' + sv + '」'].filter(Boolean);
+    const withLine = keep.length ? '一緒に保存するもの：' + keep.join('・') : '';
+    const ask = isNew
       ? (asRequest
-        ? '品名「' + nm + '」のマスター登録を申請します（管理者の承認後に、チーム全員の入力候補に出ます）。\n単位・カテゴリなどの詳細は今すぐ保存されます。よろしいですか？'
-        : '品名「' + nm + '」を新しくマスターに登録します。\nチーム全員の入力候補・自動入力に使われます。よろしいですか？')
+        ? ['品名「' + nm + '」のマスター登録を申請しますか？', ['管理者の承認後に、チーム全員の入力候補に出ます。', '単位・カテゴリなどの詳細は今すぐ保存されます。', withLine], '申請する']
+        : ['品名「' + nm + '」をマスターに登録しますか？', ['チーム全員の入力候補・自動入力に使われます。', withLine], '登録する'])
       : changes.length
-        ? '品名「' + nm + '」のマスターを、この行の内容で更新します。\nチーム全員の自動入力・参考単価が変わります。\n\n' + changes.join('\n') + '\n\nよろしいですか？'
-        : '品名「' + nm + '」のマスターに、この行の内容を登録します（既存の値は変わりません）。よろしいですか？';
-    if (!confirm(msg)) return;
+        ? ['品名「' + nm + '」のマスターを更新しますか？', ['この行の内容で更新します。チーム全員の自動入力・参考単価が変わります。'].concat(changes), '更新する']
+        : ['品名「' + nm + '」のマスターに登録しますか？', ['この行の内容を登録します（既存の値は変わりません）。'], '登録する'];
+    if (!(await _mregAsk(ask[0], ask[1].filter(Boolean), ask[2]))) return;
     // ① マスター一覧へ登録（マスター管理タブに出る本体。詳細ストアとは別）
     if (typeof window.statsEnsureMaster === 'function') await window.statsEnsureMaster('nm', nm);
     // ② 詳細（単位/備考/カテゴリ/代表単価）を保存
@@ -2205,6 +2213,39 @@
     calc(id);
   }
 
+  // 課税の行の「*」と見た目（tr.taxed）を、課税のチェックに合わせる（2026-11）。
+  //   以前は「*」を品名の文字として付けるだけだったため、課税にしたあと品名を打ち直す・
+  //   候補から選ぶと「*」が消え、課税のままなのに印が無くなっていた（税の計算と出力は
+  //   チェックで決まるので正しいまま）。品名を確定したとき・案件を開いたとき・行を差し込んだときに付け直す。
+  function syncTaxMark(id) {
+    const tr = document.getElementById(`row-${id}`);
+    const nm = document.getElementById(`nm-${id}`);
+    const tx = document.getElementById(`tx-${id}`);
+    if (!tr || !nm || !tx) return;
+    if (tx.checked) {
+      tr.classList.add('taxed');
+      if (!nm.value.startsWith('*')) { nm.value = '*' + nm.value; tr.dataset.taxAuto = '1'; }
+    } else {
+      tr.classList.remove('taxed');
+    }
+  }
+  function syncAllTaxMarks() {
+    document.querySelectorAll('#tableBody tr[id^="row-"]:not([data-virtual])').forEach(tr => {
+      const id = tr.id.replace('row-', '');
+      if (document.getElementById(`tx-${id}`)) syncTaxMark(id);
+    });
+  }
+  window.syncTaxMark = syncTaxMark;
+  window.syncAllTaxMarks = syncAllTaxMarks;
+  // 品名の確定（change／欄を離れる）のあとに付け直す。ほかの change の処理（マスター名へのそろえ等）より後に。
+  ['change', 'focusout'].forEach(ev => document.addEventListener(ev, e => {
+    const el = e.target;
+    if (!el || !el.matches || !el.matches('#tableBody input[data-field="nm"]')) return;
+    const tr = el.closest('tr[id^="row-"]'); if (!tr) return;
+    const id = tr.id.replace('row-', '');
+    setTimeout(() => syncTaxMark(id), 0);
+  }, true));
+
   // ========== 計算 ==========
   // 通貨換算（from→to）。FX 未ロード時は素の値を返す
   function _convCur(amount, from, to) {
@@ -2215,18 +2256,23 @@
     return to === 'JPY' ? jpy : jpy / toJPY(1, to);
   }
 
-  // 外貨へ換算した単価の端数処理：小数と 1 の位を切り捨てる（10 単位で丸める）。
-  // 換算値をそのまま出すと 66.67 のような半端な単価が客先に出てしまうため。
-  // ただし 10 未満の値まで一律 10 単位で丸めると、PHP→USD のように換算後の
-  // 単価が小さい通貨ペアで結果が常に 0 になってしまう（例：300 PHP≒5.2 USD → 0）。
-  // 10 未満は小数だけ切り捨てて金額を残す。
+  // 外貨へ換算した単価の端数処理（2026-12・QA の指摘で切り捨て→切り上げに変更）。
+  // 換算値をそのまま出すと 66.6667 のような半端な単価が客先に出るため丸める。
+  //   ・絶対値 100 以上 → 10 単位で切り上げ（1,234.5 → 1,240）
+  //   ・100 未満        → 小数 2 桁で切り上げ（66.6667 → 66.67／5.2 → 5.2）
+  // 以前は 10 以上を 10 単位で「切り捨て」ていたため、¥10,000→USD 66.67 が 60 になり、
+  // 乗せ幅 0 でも売単価が原価を下回って赤字になっていた。切り上げなので原価を下回らない。
   function _floorUnit(n) {
     const v = Number(n) || 0;
-    if (v >= 10 || v <= -10) return Math.floor(v / 10) * 10;
-    return Math.floor(v);
+    if (!v) return 0;
+    const sgn = v < 0 ? -1 : 1, a = Math.abs(v);
+    const r = a >= 100
+      ? Math.ceil(a / 10 - 1e-9) * 10
+      : Math.ceil(a * 100 - 1e-7) / 100;
+    return sgn * r;
   }
 
-  // 独立モード（仕入通貨 ≠ 売通貨）の基準額＝仕入単価を売通貨へ換算し 10 単位で切り捨てた値。
+  // 独立モード（仕入通貨 ≠ 売通貨）の基準額＝仕入単価を売通貨へ換算して切り上げた値（_floorUnit）。
   // 売単価はこれに乗せ幅（売通貨建て）を足したもの。
   function _indepBase(id) {
     const pp = val(`pp-${id}`);
@@ -2257,7 +2303,7 @@
   };
 
   // 行の売通貨（bc）を仕入通貨（pc）と別建てにするか（独立モード）の UI 反映。
-  // 独立モード：売単価＝換算後の仕入単価（10単位切り捨て）＋乗せ幅（売通貨建て）。
+  // 独立モード：売単価＝換算後の仕入単価（切り上げ）＋乗せ幅（売通貨建て）。
   //             乗せ幅・売単価のどちらからでも入力でき、もう一方が追従する。
   function _setRowBcIndepUI(id, indep) {
     const bpEl = document.getElementById(`bp-${id}`);
@@ -2287,10 +2333,8 @@
 
   // 独立モード（仕入通貨≠売通貨）のとき、売単価欄の近くに「原価換算」の目安
   // （＝これを下回ると赤字になるライン）を表示する。数値は一切変更しない参考表示のみ。
-  // 注意：dataset.base（＝_indepBase の戻り値）は「客先へ出す綺麗な数字」にするため
-  // 10 単位で切り捨てた値であり、真の損益分岐点よりわずかに低い（最大 9.99 通貨単位）。
-  // 乗せ幅 0 のままだと、この切り捨てだけで見かけ上の赤字が出てしまうため、ここでは
-  // 切り捨て前の正確な換算原価を計算して表示する（bp/dataset.base の更新有無に依存しない）。
+  // dataset.base（＝_indepBase の戻り値）は丸めた（切り上げた）値なので、ここでは
+  // 丸める前の正確な換算原価を計算して表示する（bp/dataset.base の更新有無に依存しない）。
   function _updateBpBaseHint(id) {
     const tr = document.getElementById(`row-${id}`);
     const hint = tr?.querySelector('.bp-base-hint');
@@ -2335,7 +2379,7 @@
         if (prevBc !== bc) mkEl.value = _floorUnit(_convCur(val(`mk-${id}`), prevBc, bc));
         mkEl.dataset.ccy = bc;
       }
-      // 基準額＝仕入単価を売通貨へ換算し 10 単位で切り捨てた値。売単価はこれ＋乗せ幅
+      // 基準額＝仕入単価を売通貨へ換算して切り上げた値。売単価はこれ＋乗せ幅
       const bpEl = document.getElementById(`bp-${id}`);
       if (bpEl) {
         const base = _indepBase(id);
@@ -2414,7 +2458,7 @@
     const mk = val(`mk-${id}`);
     const bpEl = document.getElementById(`bp-${id}`);
     // 売単価＝基準額＋乗せ幅。基準額は連動モードなら仕入単価、
-    // 独立モードなら仕入単価を売通貨へ換算し 10 単位で切り捨てた値。
+    // 独立モードなら仕入単価を売通貨へ換算し 切り上げた値（_floorUnit）。
     // 売値ベースモードでは売単価そのものが入力値のため上書きしない
     if (bpEl && !_isSellMode(id)) bpEl.value = _addPrice(parseFloat(bpEl.dataset.base) || 0, mk);
     // PROFIT SHARE：代理店へ仕入の金額（最低料金を含む）を返す扱い。売には数字を入れない（売単価 0・売の小計 0）
@@ -2552,11 +2596,11 @@
       if (bc !== 'JPY' && canFx && subtotal) {
         const jpySub = Math.ceil(toJPY(subtotal, bc));
         stHTML = '<div class="st-main">' + estPrefix + fmt(subtotal) + '</div><div class="st-sub jpy"><small class="jpy-conv-hint">(≈¥' + fmt(jpySub) + ')</small></div>';
-        if (taxed) stHTML += '<div class="st-sub tax"><small class="tax-hint">（消費税：≈¥' + fmt(Math.ceil(jpySub * taxRate)) + '）</small></div>';
+        if (taxed) stHTML += '<div class="st-sub tax"><small class="tax-hint">（消費税：≈¥' + fmt(Math.floor(jpySub * taxRate + 1e-7)) + '）</small></div>';
       } else {
         if (subtotal) {
           stHTML = '<div class="st-main">' + estPrefix + fmt(subtotal) + '</div>';
-          if (taxed) stHTML += '<div class="st-sub tax"><small class="tax-hint">（消費税：' + fmt(Math.ceil(subtotal * taxRate)) + '円）</small></div>';
+          if (taxed) stHTML += '<div class="st-sub tax"><small class="tax-hint">（消費税：' + fmt(Math.floor(subtotal * taxRate + 1e-7)) + '円）</small></div>';
         } else if (isZeroConfirmed) {
           stHTML = '<div class="st-main"><span class="zero-confirmed-badge">あえて¥0</span></div>';
         } else {
@@ -5553,12 +5597,14 @@
   function _routeSvHtml() {
     const st = _routeSvState();
     if (!st.length) return '';
-    const left = st.filter(x => !x.added);
+    const left = st.filter(x => !x.added && x.rst !== 'ng');
+    const RST = { cand: ['検討中', '採用していない航路のサブコン'], ng: ['使用不可', '「使用不可」にした航路のサブコン'] };
     return '<div class="sf-rt"><div class="sf-rt-h">ルートで入力したサブコンから選ぶ' +
       (left.length >= 2 ? `<button type="button" class="sf-rt-all">ルートのサブコンをすべて追加（${left.length}社）</button>` : '') + '</div>' +
       '<div class="sf-rt-list">' + st.map((x, i) =>
         `<button type="button" class="sf-rt-chip${x.added ? ' is-added' : ''}" data-i="${i}"${x.added ? ' disabled title="すでに表に枠があります"' : ` title="「${_sfEsc(x.name)}」の枠をつくる"`}>` +
         `<span class="sf-rt-side sf-rt-${x.side}">${x.sideLabel}</span><span class="sf-rt-name">${_sfEsc(x.name)}</span>` +
+        (RST[x.rst] ? `<span class="sf-rt-st sf-rt-st-${x.rst}" title="${RST[x.rst][1]}">${RST[x.rst][0]}</span>` : '') +
         (x.added ? '<span class="sf-rt-ok">✓ 追加済み</span>' : '<span class="sf-rt-plus">＋</span>') + '</button>').join('') +
       '</div></div>';
   }
@@ -5571,7 +5617,7 @@
     }));
     const all = root.querySelector('.sf-rt-all');
     if (all) all.addEventListener('click', () => {
-      const left = st.filter(x => !x.added);
+      const left = st.filter(x => !x.added && x.rst !== 'ng');   // 使用不可の航路のサブコンは「すべて追加」に入れない（1 社ずつなら追加できる）
       if (after) after();
       let first = null;
       left.forEach(x => { const id = addSubconFrame(x.name, { cat: x.cat }); if (!first && id && id !== true) first = id; });

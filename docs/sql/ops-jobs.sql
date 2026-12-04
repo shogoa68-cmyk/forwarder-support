@@ -25,8 +25,10 @@ create table if not exists public.ops_jobs (
   updated_at  timestamptz not null default now()
 );
 create index if not exists idx_ops_jobs_updated on public.ops_jobs (updated_at desc);
--- 1 つの見積に紐づく進行は 1 件だけ（同じ見積を 2 つの進行で二重に管理しない）
-create unique index if not exists uq_ops_jobs_preset on public.ops_jobs (preset_id) where preset_id is not null;
+-- 1 つの見積から複数の進行を作れる（分納＝同じ見積を何回かに分けて出す・2026-12）。
+-- 以前は「1 つの見積に進行は 1 件だけ」の一意の索引があったので、あれば外す（ops-jobs-split.sql と同じ）
+drop index if exists public.uq_ops_jobs_preset;
+create index if not exists idx_ops_jobs_preset on public.ops_jobs (preset_id) where preset_id is not null;
 
 -- 更新日時と更新者はサーバーで決める（画面の時計・申告に頼らない）。作成者は後から変えられない
 create or replace function public.ops_jobs_touch() returns trigger language plpgsql as $$

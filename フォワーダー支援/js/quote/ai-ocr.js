@@ -16,7 +16,11 @@
   let _hist = [];               // 戻すための控え（canvas）
   let _tool = 'crop';           // 'crop'＝表だけ切り抜く／'black'＝黒く塗る
   let _pdf = null, _page = 1;   // PDF のとき
+  let _pages = {};              // PDF のページごとの加工中の画像と「戻す」の控え（ページを移っても黒塗り・切り抜きを消さない）
   let _drag = null;
+  let _send = {};               // PDF のページごとの「このページを送る」（開いたページだけ・既定は送る）
+  let _zoom = 1;                // 表示の拡大（1＝画面に合わせる）
+  const ZOOMS = [1, 1.5, 2, 3, 4];
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -46,6 +50,56 @@
     _statusAt = r.ok ? Date.now() : 0;   // 未ログイン・通信の失敗は覚えない（ログインした直後に使えるように）
     return _status;
   }
+  // ---------- 使った量（トークン）と料金の目安 ----------
+  // Edge Function が応答に入れる usage と、表 ai_usage_log の合計（ai_usage_summary）を画面に出す。料金は公開価格からの目安
+  let _usdJpy = 0, _sum = null, _sumAt = 0;
+  const fmtN = (n) => Math.round(+n || 0).toLocaleString('ja-JP');
+  function usdJpy() {
+    const q = window._fxRates && +window._fxRates.USD; if (q > 0) _usdJpy = q;
+    if (!_usdJpy && window.SharedFX && window.SharedFX.getRate) window.SharedFX.getRate('USD', 'JPY').then((v) => { if (+v > 0) _usdJpy = +v; }).catch(() => {});
+    return _usdJpy;
+  }
+  function fmtUsd(v) {
+    if (v == null || !isFinite(+v)) return '料金は不明';
+    const x = +v, y = usdJpy();
+    return '約 $' + (x < 0.01 ? x.toFixed(4) : x.toFixed(x < 1 ? 3 : 2)) + (y ? '（約 ¥' + Math.max(0, Math.round(x * y)).toLocaleString('ja-JP') + '）' : '');
+  }
+  // 1 回分：「🔢 2,500 トークン · 約 $0.018（約 ¥3）」
+  function usageText(u) { if (!u) return ''; return '🔢 ' + fmtN(u.total) + ' トークン · ' + fmtUsd(u.usd); }
+  // 合計（今日・今月・自分・全期間・内訳）。表が無いときは {missing:true}
+  async function loadUsage(force) {
+    if (!force && _sum && Date.now() - _sumAt < 30_000) return _sum;
+    const c = typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null;
+    if (!c) return null;
+    try {
+      const { data, error } = await c.rpc('ai_usage_summary');
+      if (error) { _sum = /PGRST202|42883|does not exist|Could not find/i.test((error.code || '') + ' ' + (error.message || '')) ? { missing: true } : null; }
+      else _sum = data && data.ok ? data : null;
+    } catch (_e) { _sum = null; }
+    _sumAt = _sum ? Date.now() : 0;
+    return _sum;
+  }
+  const _sumLine = (x) => fmtN(x && x.n) + ' 回 · ' + fmtUsd(x && x.usd);
+  // 合計の HTML（AI OCR の画面・文を送る前の確認で使う）
+  function usageHtml(sum) {
+    if (!sum) return '';
+    if (sum.missing) return '<div class="ao-cost is-missing">🔢 使った量の記録の表がまだありません（管理者が docs/sql/ai-usage.sql を実行すると、料金の合計が出ます）</div>';
+    const nm = (e) => (typeof window.cloudNameFor === 'function' && window.cloudNameFor(e)) || String(e || '').split('@')[0] || '—';
+    const ba = sum.byAction || {};
+    const users = (sum.byUser || []).slice(0, 8).map((u) => '<li>' + esc(nm(u.who)) + '：' + _sumLine(u) + '</li>').join('');
+    return '<details class="ao-cost"><summary>🔢 AI の料金（目安）　<b>今月 ' + _sumLine(sum.month) + '</b>　今日 ' + _sumLine(sum.today) + '</summary>' +
+      '<ul><li>あなた（今月）：' + _sumLine(sum.mine) + '</li>' +
+      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '</li>' +
+      '<li>これまでの合計：' + _sumLine(sum.all) + '（読めた行 ' + fmtN(sum.all && sum.all.rows) + '）</li></ul>' +
+      (users ? '<div class="ao-cost-sub">今月の人ごと</div><ul>' + users + '</ul>' : '') +
+      '<p class="ao-cost-note">料金は Anthropic の公開価格から計算した目安です（失敗した回も含みます）。実際の請求は Claude Console で確認してください。</p></details>';
+  }
+  async function renderCost(force) {
+    const el = $('aoCost'); if (!el) return;
+    const sum = await loadUsage(force);
+    el.innerHTML = usageHtml(sum);
+  }
+
   const STATUS_TEXT = {
     login: 'ログインすると使えます。切り抜き・黒塗りまでは試せます。',
     nofunction: 'AI 読み取りは準備中です（サーバー側の部品がまだ配置されていません）。切り抜き・黒塗りまでは試せます。',
@@ -64,17 +118,22 @@
         '<div class="ao-head"><h3 id="aoTitle">📷 画像を AI で読む</h3><button type="button" class="ao-x" data-ao="close" aria-label="閉じる">✕</button></div>' +
         '<p class="ao-sub" id="aoSub"></p>' +
         '<div class="ao-banner" id="aoBanner" hidden></div>' +
-        '<div class="ao-pick" id="aoPick"><button type="button" class="ao-primary" data-ao="pick">画像・PDF を選ぶ</button><span>写真・スキャン・文字の無い PDF（1 ページずつ）</span></div>' +
+        '<div id="aoCost"></div>' +
+        '<div class="ao-pick" id="aoPick"><button type="button" class="ao-primary" data-ao="pick">画像・PDF を選ぶ</button><span>写真・スキャン・文字の無い PDF（開いて確かめたページをまとめて読みます）</span></div>' +
         '<div class="ao-edit" id="aoEdit" hidden>' +
           '<div class="ao-tools" role="toolbar" aria-label="画像の加工">' +
             '<button type="button" class="ao-tool" data-ao="tool" data-t="crop" aria-pressed="true">✂️ 表だけ切り抜く</button>' +
             '<button type="button" class="ao-tool" data-ao="tool" data-t="black" aria-pressed="false">⬛ 黒く塗る</button>' +
+            '<button type="button" class="ao-tool" data-ao="tool" data-t="pan" aria-pressed="false" title="拡大したとき、画像をつかんで動かす">✋ 動かす</button>' +
             '<button type="button" data-ao="undo" id="aoUndo">↩ 戻す</button>' +
             '<button type="button" data-ao="reset">最初から</button>' +
-            '<span class="ao-pager" id="aoPager" hidden><button type="button" data-ao="prev" aria-label="前のページ">‹</button><span id="aoPageNo"></span><button type="button" data-ao="next" aria-label="次のページ">›</button></span>' +
+            '<span class="ao-zoom" role="group" aria-label="表示の大きさ"><button type="button" data-ao="zoomOut" aria-label="縮小">－</button><button type="button" data-ao="zoomFit" id="aoZoom" title="画面に合わせる">100%</button><button type="button" data-ao="zoomIn" aria-label="拡大">＋</button></span>' +
+            '<span class="ao-pager" id="aoPager" hidden><button type="button" data-ao="prev" aria-label="前のページ">‹</button><span id="aoPageNo"></span><button type="button" data-ao="next" aria-label="次のページ">›</button>' +
+              '<label class="ao-pgsend"><input type="checkbox" id="aoPageSend" checked> このページを送る</label></span>' +
           '</div>' +
           '<p class="ao-hint" id="aoHint"></p>' +
-          '<div class="ao-stage" id="aoStage"><canvas id="aoCanvas"></canvas><div class="ao-sel" id="aoSel" hidden></div></div>' +
+          '<p class="ao-pages" id="aoPages" hidden></p>' +
+          '<div class="ao-scroll" id="aoScroll"><div class="ao-stage" id="aoStage"><canvas id="aoCanvas"></canvas><div class="ao-sel" id="aoSel" hidden></div></div></div>' +
           '<p class="ao-size" id="aoSize"></p>' +
           '<fieldset class="ao-check"><legend>送る前に確かめてください（外部の AI に画像を送ります）</legend>' +
             '<label><input type="checkbox" class="ao-ck"> 宛先・差出人・署名・ロゴは写っていない（切り抜いた・塗った）</label>' +
@@ -87,7 +146,13 @@
       '</div>';
     document.body.appendChild(m);
     m.addEventListener('click', onClick);
-    m.addEventListener('change', (e) => { if (e.target.classList.contains('ao-ck')) syncSend(); });
+    m.addEventListener('change', (e) => {
+      if (e.target.classList.contains('ao-ck')) syncSend();
+      else if (e.target.id === 'aoPageSend') { _send[_page] = e.target.checked; syncPages(); syncSend(); }
+    });
+    // Ctrl（Mac は ⌘）＋ホイールで拡大・縮小
+    $('aoScroll').addEventListener('wheel', (e) => { if (!(e.ctrlKey || e.metaKey) || !_work) return; e.preventDefault(); stepZoom(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+    window.addEventListener('resize', () => { if ($('aoModal')?.classList.contains('open')) applyZoom(); });
     $('aoFile').addEventListener('change', onFile);
     const cv = $('aoCanvas');
     cv.addEventListener('pointerdown', dragStart);
@@ -106,10 +171,11 @@
     const st = await loadStatus(false);
     renderBanner(st);
     syncSend();
+    renderCost(false);
   }
   function close() { $('aoModal')?.classList.remove('open'); resetAll(); }
   function resetAll() {
-    _work = null; _hist = []; _pdf = null; _page = 1; _tool = 'crop';
+    _work = null; _hist = []; _pdf = null; _page = 1; _pages = {}; _send = {}; _zoom = 1; _tool = 'crop';
     if ($('aoEdit')) { $('aoEdit').hidden = true; $('aoPick').hidden = false; $('aoSend').disabled = true; }
     document.querySelectorAll('#aoModal .ao-ck').forEach((c) => { c.checked = false; });
     syncTools();
@@ -120,15 +186,57 @@
     b.hidden = false;
     b.textContent = (st && STATUS_TEXT[st.reason]) || (st && st.message ? st.message + '（切り抜き・黒塗りまでは試せます）' : '');
   }
+  // 送るページ（PDF＝開いて確かめたページのうち「送る」にしたもの・ページ順／画像＝その 1 枚）
+  function sendPages() {
+    if (!_pdf) return _work ? [0] : [];
+    return Object.keys(_send).map(Number).filter((n) => _send[n]).sort((a, b) => a - b);
+  }
+  function syncPages() {
+    const el = $('aoPages'); if (!el) return;
+    if (!_pdf) { el.hidden = true; return; }
+    const all = Array.from({ length: _pdf.numPages }, (_, i) => i + 1);
+    const go = all.filter((n) => _send[n] === true), off = all.filter((n) => _send[n] === false), yet = all.filter((n) => !(n in _send));
+    el.hidden = false;
+    el.innerHTML = '<b>送るページ：' + (go.length ? go.join('・') : 'なし') + '</b>' +
+      (off.length ? '<span>送らない：' + off.join('・') + '</span>' : '') +
+      (yet.length ? '<span class="ao-yet">まだ開いていない：' + yet.join('・') + '（開いて確かめたページだけ送ります）</span>' : '');
+    const ck = $('aoPageSend'); if (ck) ck.checked = _send[_page] !== false;
+  }
   function syncSend() {
     const all = [...document.querySelectorAll('#aoModal .ao-ck')].every((c) => c.checked);
     const btn = $('aoSend'); if (!btn) return;
-    btn.disabled = !(_work && all && _status && _status.ready);
-    btn.title = !(_status && _status.ready) ? 'AI 読み取りはまだ使えません（準備中）' : (!all ? '3 つの確認にチェックを入れてください' : '');
+    const n = sendPages().length;
+    btn.disabled = !(_work && n && all && _status && _status.ready);
+    if (!btn.dataset.busy) btn.textContent = _pdf ? 'AI で読む（' + n + ' ページを外部に送る）' : 'AI で読む（外部に送る）';
+    btn.title = !(_status && _status.ready) ? 'AI 読み取りはまだ使えません（準備中）' : (!n ? '送るページを 1 つ以上選んでください' : (!all ? '3 つの確認にチェックを入れてください' : ''));
+  }
+  // ---------- 表示の拡大・縮小（画像そのものは変えない・見るためだけ） ----------
+  function applyZoom() {
+    const cv = $('aoCanvas'), sc = $('aoScroll'); if (!cv || !sc || !_work) return;
+    const avail = Math.max(120, sc.clientWidth - 2), maxH = Math.max(200, window.innerHeight * 0.58);
+    const base = Math.min(avail, _work.width * maxH / _work.height);
+    cv.style.width = Math.round(base * _zoom) + 'px'; cv.style.height = 'auto';
+    const z = $('aoZoom'); if (z) z.textContent = Math.round(_zoom * 100) + '%';
+    document.querySelectorAll('#aoModal [data-ao="zoomOut"]').forEach((b) => { b.disabled = _zoom <= ZOOMS[0]; });
+    document.querySelectorAll('#aoModal [data-ao="zoomIn"]').forEach((b) => { b.disabled = _zoom >= ZOOMS[ZOOMS.length - 1]; });
+  }
+  function setZoom(z) {
+    const sc = $('aoScroll'); if (!sc) return;
+    // いま見ている所の真ん中を保って拡大する
+    const cx = (sc.scrollLeft + sc.clientWidth / 2) / Math.max(1, sc.scrollWidth), cy = (sc.scrollTop + sc.clientHeight / 2) / Math.max(1, sc.scrollHeight);
+    _zoom = z; applyZoom();
+    sc.scrollLeft = cx * sc.scrollWidth - sc.clientWidth / 2; sc.scrollTop = cy * sc.scrollHeight - sc.clientHeight / 2;
+  }
+  function stepZoom(d) {
+    let i = ZOOMS.findIndex((z) => z >= _zoom - 1e-6); if (i < 0) i = ZOOMS.length - 1;
+    if (d > 0 && ZOOMS[i] <= _zoom + 1e-6) i++;
+    else if (d < 0) i--;
+    setZoom(ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i))]);
   }
   function syncTools() {
     document.querySelectorAll('#aoModal .ao-tool').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.t === _tool)));
-    const h = $('aoHint'); if (h) h.textContent = _tool === 'crop' ? '表の部分を囲むようにドラッグすると、その部分だけが残ります。' : '隠したい所（会社名・人名・区間・番号など）をドラッグで囲むと、黒く塗ります。';
+    const h = $('aoHint'); if (h) h.textContent = (_tool === 'crop' ? '表の部分を囲むようにドラッグすると、その部分だけが残ります。' : _tool === 'pan' ? '画像をつかんで動かせます（拡大したときに使います）。' : '隠したい所（会社名・人名・区間・番号など）をドラッグで囲むと、黒く塗ります。') + '　＋で拡大すると細かい所まで見えます（Ctrl＋ホイールでも）。';
+    const cv = $('aoCanvas'); if (cv) cv.style.cursor = _tool === 'pan' ? 'grab' : 'crosshair';
     const u = $('aoUndo'); if (u) u.disabled = !_hist.length;
   }
 
@@ -141,8 +249,11 @@
     else if (a === 'tool') { _tool = b.dataset.t; syncTools(); }
     else if (a === 'undo') { if (_hist.length) { _work = _hist.pop(); draw(); } }
     else if (a === 'reset') { if (_hist.length) { _work = _hist[0]; _hist = []; draw(); } }
-    else if (a === 'prev' && _pdf && _page > 1) renderPdfPage(_page - 1);
-    else if (a === 'next' && _pdf && _page < _pdf.numPages) renderPdfPage(_page + 1);
+    else if (a === 'prev' && _pdf && _page > 1) goPage(_page - 1);
+    else if (a === 'next' && _pdf && _page < _pdf.numPages) goPage(_page + 1);
+    else if (a === 'zoomIn') stepZoom(1);
+    else if (a === 'zoomOut') stepZoom(-1);
+    else if (a === 'zoomFit') setZoom(1);
     else if (a === 'send') send();
   }
 
@@ -151,14 +262,18 @@
     const f = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    // 別のファイルにしたら、確認のチェックはやり直してもらう（同じファイルの中では、ページを移っても・塗り足しても消さない）
+    document.querySelectorAll('#aoModal .ao-ck').forEach((c) => { c.checked = false; });
+    _send = {}; _zoom = 1;
     try {
       if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
         if (typeof window.pdfjsLib === 'undefined') { toast('⚠️ PDF の部品を読み込めませんでした。時間をおいてもう一度お試しください', 'warn'); return; }
         if (!pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/' + pdfjsLib.version + '/pdf.worker.min.js';
         _pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+        _pages = {};
         await renderPdfPage(1);
       } else if (/^image\//.test(f.type)) {
-        _pdf = null;
+        _pdf = null; _pages = {};
         const img = await loadImg(f);
         setWork(fit(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
       } else { toast('画像（JPEG・PNG など）か PDF を選んでください', 'warn'); }
@@ -167,6 +282,14 @@
   function loadImg(file) {
     return new Promise((res, rej) => { const u = URL.createObjectURL(file); const i = new Image(); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = () => { URL.revokeObjectURL(u); rej(new Error('img')); }; i.src = u; });
   }
+  // ページを移る：いまのページの加工を控え、行き先が加工済みならそれを出す（PDF から描き直さない）
+  async function goPage(n) {
+    keepPage();
+    const saved = _pages[n];
+    if (saved) { _page = n; setWork(saved.work, saved.hist); return; }
+    await renderPdfPage(n);
+  }
+  function keepPage() { if (_pdf && _work) _pages[_page] = { work: _work, hist: _hist }; }
   async function renderPdfPage(n) {
     const page = await _pdf.getPage(n);
     const v1 = page.getViewport({ scale: 1 });
@@ -185,18 +308,19 @@
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(src, 0, 0, c.width, c.height);
     return c;
   }
-  function setWork(c) {
-    _work = c; _hist = [];
+  function setWork(c, hist) {
+    _work = c; _hist = hist || [];
     $('aoPick').hidden = true; $('aoEdit').hidden = false;
     const pg = $('aoPager'); pg.hidden = !_pdf;
-    if (_pdf) $('aoPageNo').textContent = _page + ' / ' + _pdf.numPages + ' ページ';
-    document.querySelectorAll('#aoModal .ao-ck').forEach((x) => { x.checked = false; });
+    if (_pdf) { $('aoPageNo').textContent = _page + ' / ' + _pdf.numPages + ' ページ'; if (!(_page in _send)) _send[_page] = true; }
+    syncPages();
     draw();
   }
   function draw() {
     const cv = $('aoCanvas'); if (!cv || !_work) return;
     cv.width = _work.width; cv.height = _work.height;
     cv.getContext('2d').drawImage(_work, 0, 0);
+    applyZoom();
     const kb = Math.round((_work.width * _work.height * 0.12) / 1024);   // 目安（JPEG にしたときの大きさのおおよそ）
     $('aoSize').textContent = '送る画像：' + _work.width + '×' + _work.height + ' px（約 ' + kb + ' KB の JPEG に作り直して送ります）';
     syncTools(); syncSend();
@@ -207,8 +331,16 @@
     const cv = $('aoCanvas'), r = cv.getBoundingClientRect();
     return { x: Math.max(0, Math.min(cv.width, (e.clientX - r.left) * cv.width / r.width)), y: Math.max(0, Math.min(cv.height, (e.clientY - r.top) * cv.height / r.height)), cx: e.clientX - r.left, cy: e.clientY - r.top };
   }
-  function dragStart(e) { if (!_work) return; e.preventDefault(); $('aoCanvas').setPointerCapture?.(e.pointerId); _drag = { a: pt(e), b: pt(e) }; showSel(); }
-  function dragMove(e) { if (!_drag) return; _drag.b = pt(e); showSel(); }
+  function dragStart(e) {
+    if (!_work) return; e.preventDefault(); $('aoCanvas').setPointerCapture?.(e.pointerId);
+    if (_tool === 'pan') { const sc = $('aoScroll'); _drag = { pan: true, x: e.clientX, y: e.clientY, l: sc.scrollLeft, t: sc.scrollTop }; return; }
+    _drag = { a: pt(e), b: pt(e) }; showSel();
+  }
+  function dragMove(e) {
+    if (!_drag) return;
+    if (_drag.pan) { const sc = $('aoScroll'); sc.scrollLeft = _drag.l - (e.clientX - _drag.x); sc.scrollTop = _drag.t - (e.clientY - _drag.y); return; }
+    _drag.b = pt(e); showSel();
+  }
   function showSel() {
     const s = $('aoSel'), d = _drag; if (!d) return;
     s.hidden = false; s.className = 'ao-sel ' + (_tool === 'black' ? 'is-black' : 'is-crop');
@@ -217,6 +349,7 @@
   }
   function dragEnd(e) {
     if (!_drag) return;
+    if (_drag.pan) { _drag = null; return; }
     _drag.b = pt(e);
     const d = _drag; _drag = null; $('aoSel').hidden = true;
     applyRect(Math.min(d.a.x, d.b.x), Math.min(d.a.y, d.b.y), Math.abs(d.a.x - d.b.x), Math.abs(d.a.y - d.b.y));
@@ -234,8 +367,6 @@
       const ctx = c.getContext('2d'); ctx.drawImage(_work, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h);
     }
     _work = c;
-    // 画像が変わったら、確認のチェックはやり直してもらう
-    document.querySelectorAll('#aoModal .ao-ck').forEach((k) => { k.checked = false; });
     draw();
     return true;
   }
@@ -248,26 +379,76 @@
     if (r.remarks && r.remarks.length) { lines.push('', '【リマーク】'); r.remarks.forEach((t) => lines.push(t)); }
     return lines.join('\n');
   }
+  // 量と料金を足す（料金の分からない回があれば合計の料金も「分からない」）
+  function addUsage(sum, u) {
+    if (!u) return sum;
+    if (!sum) return { ...u };
+    return { ...sum, total: (sum.total || 0) + (u.total || 0), input: (sum.input || 0) + (u.input || 0), output: (sum.output || 0) + (u.output || 0), usd: (sum.usd == null || u.usd == null) ? null : sum.usd + u.usd };
+  }
   async function send() {
     const btn = $('aoSend'); if (!btn || btn.disabled || !_work) return;
-    btn.disabled = true; const label = btn.textContent; btn.textContent = '読み取り中…';
+    keepPage();
+    const pages = sendPages(); if (!pages.length) return;
+    btn.disabled = true; btn.dataset.busy = '1';
+    const rows = [], remarks = [], unread = [], failed = [];
+    let usage = null, stop = null;
     try {
-      const data = _work.toDataURL('image/jpeg', JPEG_Q).split(',')[1];
-      const r = await post({ action: 'read', image: data, mediaType: 'image/jpeg' });
-      if (!r.ok) { toast('⚠️ ' + (r.message || '読み取れませんでした'), 'warn', 7000); if (['disabled', 'not_configured', 'nofunction', 'bad_key'].includes(r.error)) { _status = null; renderBanner(await loadStatus(true)); } return; }
-      if (!r.rows || !r.rows.length) { toast('料金の行が見つかりませんでした。表の部分を切り抜き直してお試しください', 'warn', 6000); return; }
+      for (let i = 0; i < pages.length; i++) {
+        const n = pages[i];
+        const cv = _pdf ? (_pages[n] && _pages[n].work) : _work; if (!cv) continue;
+        btn.textContent = pages.length > 1 ? '読み取り中… ' + (i + 1) + ' / ' + pages.length + ' ページ' : '読み取り中…';
+        const data = cv.toDataURL('image/jpeg', JPEG_Q).split(',')[1];
+        let r = await post({ action: 'read', image: data, mediaType: 'image/jpeg' });
+        // 1 人 1 分 6 回までの決まりがあるので、ページが多くて断られたら少し待ってやり直す
+        for (let k = 0; k < 4 && !r.ok && (r.error === 'rate_limited' || r.error === 'upstream_rate'); k++) {
+          const ms = window.__aoRetryMs != null ? window.__aoRetryMs : 20000;
+          btn.textContent = '混み合っているため待っています…（' + (i + 1) + ' / ' + pages.length + ' ページ）';
+          await new Promise((res) => setTimeout(res, ms));
+          r = await post({ action: 'read', image: data, mediaType: 'image/jpeg' });
+        }
+        usage = addUsage(usage, r.usage);
+        if (!r.ok) {
+          failed.push({ n, msg: r.message || '読み取れませんでした' });
+          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate'].includes(r.error)) { stop = r; break; }
+          continue;
+        }
+        (r.rows || []).forEach((x) => rows.push(x));
+        (r.remarks || []).forEach((t) => { if (t && !remarks.includes(t)) remarks.push(t); });
+        (r.unreadable || []).forEach((t) => unread.push(t));
+      }
+      if (usage) _sumAt = 0;   // 使ったので合計を読み直す
+      const uTxt = usage ? '　' + usageText(usage) : '';
+      const pgName = (n) => _pdf ? n + ' ページ目' : '画像';
+      if (!rows.length) {
+        const why = failed.length ? failed.map((f) => pgName(f.n) + '：' + f.msg).join(' ／ ') : '料金の行が見つかりませんでした。表の部分を切り抜き直してお試しください';
+        toast('⚠️ ' + why + uTxt, 'warn', 8000); renderCost(true);
+        if (stop && ['disabled', 'not_configured', 'nofunction', 'bad_key'].includes(stop.error)) { _status = null; renderBanner(await loadStatus(true)); }
+        return;
+      }
       const canon = _canon;
       close();
       if (canon && typeof window.eiOpenForSubcon === 'function') window.eiOpenForSubcon(canon); else if (typeof window.openEmailImport === 'function') window.openEmailImport();
       const t = $('eiText'); if (!t) return;
-      t.value = rowsToText(r);
+      t.value = rowsToText({ rows, remarks });
+      if (typeof window.eiSetSrcKind === 'function') window.eiSetSrcKind('ocr');
       if (typeof window.eiParse === 'function') window.eiParse();
-      toast('📷 AI が ' + r.rows.length + ' 行を読みました' + (r.unreadable && r.unreadable.length ? '（読みにくい行 ' + r.unreadable.length + ' 件は入れていません）' : '') + '。金額・単位を確かめてから挿入してください', 'success', 7000);
-    } finally { btn.textContent = label; syncSend(); }
+      const done = pages.length - failed.length;
+      toast('📷 AI が ' + (pages.length > 1 ? done + ' ページから ' : '') + rows.length + ' 行を読みました' +
+        (unread.length ? '（読みにくい行 ' + unread.length + ' 件は入れていません）' : '') +
+        (failed.length ? '。読めなかったページ：' + failed.map((f) => f.n).join('・') : '') +
+        (stop ? '（途中で止めました：' + stop.message + '）' : '') +
+        '。金額・単位を確かめてから挿入してください' + uTxt, failed.length ? 'warn' : 'success', 9000);
+    } finally { delete btn.dataset.busy; syncSend(); }
   }
 
   window.aiOcrOpen = open;
   window.aiOcrClose = close;
   window.aiOcrStatus = loadStatus;
-  window.aiOcrDebug = { applyRect: (t, x, y, w, h) => { _tool = t; return applyRect(x, y, w, h); }, setTool: (t) => { _tool = t; syncTools(); }, size: () => _work ? [_work.width, _work.height] : null, rowsToText, pixel: (x, y) => _work ? [..._work.getContext('2d').getImageData(x, y, 1, 1).data] : null, setCanvas: (c) => setWork(c) };
+  window.aiOcrPost = post;
+  window.aiUsageText = usageText;                       // 1 回分の量と料金の文
+  window.aiUsageLoad = loadUsage;                       // 合計（今日・今月・自分・全期間）
+  window.aiUsageHtml = usageHtml;                       // 合計の表示（details）
+  window.aiUsageDirty = () => { _sumAt = 0; };   // メール取込の「🤖 AI で読む」（文）も同じ窓口を使う
+  window.aiOcrStatusText = (st) => (st && STATUS_TEXT[st.reason]) ? STATUS_TEXT[st.reason].replace(/切り抜き・黒塗りまでは試せます。?/, '').trim() : ((st && st.message) || '');
+  window.aiOcrDebug = { applyRect: (t, x, y, w, h) => { _tool = t; return applyRect(x, y, w, h); }, setTool: (t) => { _tool = t; syncTools(); }, size: () => _work ? [_work.width, _work.height] : null, rowsToText, pixel: (x, y) => _work ? [..._work.getContext('2d').getImageData(x, y, 1, 1).data] : null, setCanvas: (c) => setWork(c), zoom: () => _zoom, pages: () => sendPages() };
 })();

@@ -270,18 +270,19 @@
         pf.parentNode.insertBefore(hd, pf);
       }
       const open = first || vol.classList.contains('e2-pack-open');
-      const tot = 'R/T ' + (txt($('cdTotRt')) || '0.000') + ' ・ CW ' + (txt($('cdTotCw')) || '0') + ' kg ・ CBM ' + (txt($('cdTotCbm')) || '0.000');
+      const tot = '個数 ' + (txt($('cdTotQty')) || '0') + ' ・ R/T ' + (txt($('cdTotRt')) || '0.000') + ' ・ CW ' + (txt($('cdTotCw')) || '0') + ' kg ・ CBM ' + (txt($('cdTotCbm')) || '0.000');
       const h = '<b>荷姿・貨物明細</b><span class="sb-note">' + (first ? '' : '任意（FCL）') + '</span>' + (first ? '' : '<span class="sb-pack-tog">' + (open ? '▾ 畳む' : '▸ 開く') + '</span>') + '<span class="sb-pack-tot">' + tot + '</span>';
       if (hd.innerHTML !== h) hd.innerHTML = h;
       hd.setAttribute('aria-expanded', String(open)); hd.classList.toggle('is-static', first);
       // 合計の行：［→ 費用に数量を入れる ▾］［⋯］
       const td = pf.querySelector('.cargo-detail-derived td');
       if (td && !$('sbReflect')) {
-        const r = mkBtn('sbReflect', 'sb-btn', '→ 費用に数量を入れる ▾', '費用の表の数量へ入れる（R/T・CW・CBM）');
+        const r = mkBtn('sbReflect', 'sb-btn', '→ 費用に数量を入れる ▾', '費用の表の数量へ入れる（R/T・CW・CBM・個数）');
         r.addEventListener('click', () => openMenu(r, [
           { label: 'R/T を入れる（単位が RT・R/T の行）', run: () => window.reflectToQuote && window.reflectToQuote('rt') },
           { label: 'CW を入れる（単位が KG・CW の行）', run: () => window.reflectToQuote && window.reflectToQuote('cw') },
           { label: 'CBM を入れる（単位が M3・CBM の行）', run: () => window.reflectToQuote && window.reflectToQuote('cbm') },
+          { label: '個数を入れる（単位が 個・PCS・PKG・CTN などの行）', run: () => window.reflectToQuote && window.reflectToQuote('pcs') },
         ]));
         const m = mkBtn('sbPackMore', 'sb-btn sb-more', '⋯', '荷姿のそのほかの操作');
         m.addEventListener('click', () => openMenu(m, packMenuItems()));

@@ -48,6 +48,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const d = await p.evaluate(() => { const tr = document.querySelectorAll('#tableBody tr.ca-row')[1]; const pn = tr.querySelector('.row-detail-panel'); const v = s => { const e = pn.querySelector(s); return !!e && !!e.getClientRects().length; }; return { open: tr.classList.contains('ca-open'), w: Math.round(pn.getBoundingClientRect().width), tw: Math.round(document.getElementById('tableBody').getBoundingClientRect().width), title: pn.querySelector('.ca-dtitle').textContent, note: v('[data-field="nt"]'), cat: v('select.w-cat'), tax: v('[data-field="tx"]'), bc: v('select[data-field="bc"]'), chips: [...pn.querySelectorAll('.ca-chip[data-ca-q]')].map(x => x.textContent), more: pn.querySelector('.ca-dmore').hidden }; });
   ok('行の詳細：［▸ 詳細］を押すと、行の下に全幅で開く', d.open && d.w >= d.tw - 4, d);
   ok('行の詳細：見出し「THC の詳細」・備考／カテゴリ／課税／売の通貨', d.title === 'THC の詳細' && d.note && d.cat && d.tax && d.bc, d);
+  {
+    const r = await p.evaluate(() => { const tr = document.querySelectorAll('#tableBody tr.ca-row')[1]; const sl = tr.querySelector('[data-ca-slot="tax"]'); const cb = sl.querySelector('[data-field="tx"]'); const a = sl.getBoundingClientRect(), c = cb.getBoundingClientRect(), t = sl.querySelector('span').getBoundingClientRect(); return { tag: sl.tagName, before: cb.checked, txt: [t.x + t.width / 2, t.y + t.height / 2], empty: [a.right - 4, c.y + c.height / 2], cbw: Math.round(c.width), box: [c.x + c.width / 2, c.y + c.height / 2] }; });
+    await p.mouse.click(...r.txt); await p.mouse.click(...r.empty);
+    const after1 = await p.evaluate(() => document.querySelectorAll('#tableBody tr.ca-row')[1].querySelector('[data-field="tx"]').checked);
+    ok('課税：「課税」の文字・欄の空いた所を押しても切り替わらない', r.tag !== 'LABEL' && after1 === r.before && r.cbw <= 20, r);
+    await p.mouse.click(...r.box);
+    const after2 = await p.evaluate(() => document.querySelectorAll('#tableBody tr.ca-row')[1].querySelector('[data-field="tx"]').checked);
+    ok('課税：チェック欄そのものを押すと切り替わる', after2 === !r.before);
+    await p.mouse.click(...r.box);
+  }
   ok('行の詳細：単価の扱い［0円で載せる］［MIN］［幅］［%］＋［さらに ▾］（閉じている）', JSON.stringify(d.chips) === JSON.stringify(['0円で載せる', 'MIN', '幅', '%']) && d.more, d.chips);
   await p.evaluate(() => document.querySelectorAll('#tableBody tr.ca-row')[1].querySelector('[data-ca="more"]').click()); await p.waitForTimeout(100);
   ok('行の詳細：［さらに］で 単価のオプション・貿易条件・表示条件・有効期間 が出る', await p.evaluate(() => { const pn = document.querySelectorAll('#tableBody tr.ca-row')[1].querySelector('.ca-dmore'); return !pn.hidden && !!pn.querySelector('.row-mode-btns') && !!pn.querySelector('.ic-group') && !!pn.querySelector('.cn-group') && !!pn.querySelector('.w-valid'); }));
@@ -158,13 +168,22 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const c = tr.querySelector('select[data-field="cat"]'); c.value = 'surcharge'; c.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 400));
     const chip = tr.querySelector('.ca-valid'); const r = { chip: vis(chip) && chip.textContent, inMore: !!tr.querySelector('.ca-dmore .w-valid') };
     chip.click(); await new Promise(r => setTimeout(r, 300));
-    const vf = tr.querySelector('[data-field="vf"]'); r.open = tr.classList.contains('ca-open'); r.vf = vis(vf) && vf.getBoundingClientRect().width > 40;
-    vf.value = '2026-12-01'; vf.dispatchEvent(new Event('input', { bubbles: true })); vf.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300));
+    const pop = document.querySelector('.ca-valid-pop'); r.open = tr.classList.contains('ca-open'); r.pop = vis(pop); r.focus = document.activeElement && document.activeElement.classList.contains('ca-vp-f');
+    const pf = pop.querySelector('.ca-vp-f'); pf.value = '2026-12-01'; pf.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300));
+    r.vf = tr.querySelector('[data-field="vf"]').value; r.focusT = document.activeElement && document.activeElement.classList.contains('ca-vp-t');
+    const pt = pop.querySelector('.ca-vp-t'); pt.value = '2026-11-01'; pt.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 100));
+    r.warn = /終了日が開始日より前/.test(pop.textContent);
+    pt.value = '2026-12-31'; pt.dispatchEvent(new Event('change', { bubbles: true })); await new Promise(r => setTimeout(r, 300));
+    r.vt = tr.querySelector('[data-field="vt"]').value;
+    pop.querySelector('[data-x]').click(); r.closed = !document.querySelector('.ca-valid-pop');
     r.chip2 = tr.querySelector('.ca-valid').textContent; r.inMore2 = !!tr.querySelector('.ca-dmore .w-valid');
     window.caToggleDetail(tr, false); return r; });
   ok('サーチャージの行：有効期間は行の詳細の「さらに」の中（品名の欄に戻して隠さない）', vp.inMore && vp.inMore2, vp);
-  ok('サーチャージの行：項目名の後ろに「📅 期間を設定」・押すと詳細が開き期間の欄が見える', vp.chip === '📅 期間を設定' && vp.open && vp.vf, vp);
-  ok('期間を入れると札が「📅 12/1〜…」になる', /^📅 12\/1〜/.test(vp.chip2), vp);
+  ok('サーチャージの行：項目名の後ろに「📅 期間を設定」・押すと詳細を開かずにその場で期間の窓（開始の日付欄に焦点）', vp.chip === '📅 期間を設定' && !vp.open && vp.pop && vp.focus, vp);
+  ok('窓で開始日を入れると行の期間に入り、終了の欄へ移る', vp.vf === '2026-12-01' && vp.focusT, vp);
+  ok('終了日が開始日より前なら注意を出す', vp.warn, vp);
+  ok('終了日も行に入り、［完了］で閉じる', vp.vt === '2026-12-31' && vp.closed, vp);
+  ok('期間を入れると札が「📅 12/1〜12/31」になる', vp.chip2 === '📅 12/1〜12/31', vp);
   // パターンの入力（行の詳細のサブコン・パターン欄／見出しの［⋯］→ パターンを追加／選んだ行にパターンを付ける）
   const yr = () => p.evaluate(() => [...document.querySelectorAll('#tableBody tr.ca-row')].find(tr => tr.querySelector('[data-field="sv"]').value === '山田運送').id);
   const yid = await yr();
@@ -216,7 +235,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     return { vis: !!L.getClientRects().length, n: hd && hd.querySelector('.mc2-n').textContent, more: !!(hd && hd.querySelector('[data-gmore]')), add: !hd.querySelector('.mc2-add,[data-add]') && lastOfGrp && lastOfGrp.classList.contains('mc2-addrow') ? lastOfGrp.textContent : null,
       addH: lastOfGrp && Math.round(lastOfGrp.getBoundingClientRect().height), hdH: Math.round(hd.getBoundingClientRect().height), sum: hd.querySelector('.mc-sv-sum').textContent,
       top: rows[0] && rows[0].querySelector('.mc2-top .mc-nm').textContent, bot: rows[0] && rows[0].querySelector('.mc2-bot').textContent, yen: rows[0] && (rows[0].querySelector('.mc2-yen') || {}).textContent,
-      tag: rows[1] && (rows[1].querySelector('.mc2-tag') || {}).textContent, hmin: Math.min(...rows.map(r => r.getBoundingClientRect().height)) };
+      tag: rows[1] && (rows[1].querySelector('.mc2-tag:not(.is-tax)') || {}).textContent, hmin: Math.min(...rows.map(r => r.getBoundingClientRect().height)) };
   });
     ok('スマホ：見出しは 1 段（名前・行数・売・［⋯］）・［＋ 明細を追加］はグループのいちばん下（44px）', mc.vis && /^\d+行$/.test(mc.n) && mc.more && mc.add === '＋ 明細を追加' && mc.addH >= 44 && mc.hdH <= 60, mc);
   ok('スマホ：見出しの金額は「売 ¥…」（JPY 換算・外貨があれば ※）・通貨別の内訳は出さない', /^売 ¥[\d,]+※$/.test(mc.sum) && !/USD/.test(mc.sum), mc.sum);

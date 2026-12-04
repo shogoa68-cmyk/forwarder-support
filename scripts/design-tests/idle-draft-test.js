@@ -194,6 +194,19 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => window.cloudLoadPreset('c1')); await p.waitForTimeout(600);
   ok('他の人（共有 PC）の下書きは帯に出さない', !(await p.$('#qmDraftBar')));
 
+  // ===== 7) 取り込みの画面を開いている間は、放置とみなさない =====
+  await p.evaluate(() => { localStorage.removeItem('quoteIdleDrafts_v1'); });
+  await p.evaluate(() => window.cloudLoadPreset('c1')); await p.waitForTimeout(500);
+  await p.evaluate(() => window.quoteModeEdit()); await p.waitForTimeout(400);
+  await p.evaluate(() => window.openEmailImport()); await p.waitForTimeout(200);
+  await advance(p, 11 * 60e3); await p.waitForTimeout(800);
+  ok('メール取込の画面を開いている間は、10 分たっても編集モードを外さない', !(await viewing(p)));
+  await advance(p, 11 * 60e3); await p.waitForTimeout(800);
+  ok('（さらに 11 分たっても外さない）', !(await viewing(p)));
+  await p.evaluate(() => window.closeEmailImport()); await p.waitForTimeout(200);
+  await advance(p, 11 * 60e3); await p.waitForTimeout(800);
+  ok('取り込みの画面を閉じたあとは、10 分の放置で従来どおり外す', await viewing(p));
+
   // ===== 8) 帯はダッシュボードでは出ない・別の案件を開くと消える =====
   await p.evaluate(() => { localStorage.setItem('quoteIdleDrafts_v1', JSON.stringify({ c1: { at: Date.now(), reason: 'idle', by: 'me@x.com', base: '2026-11-01T00:00:00Z', data: { fields: {}, rows: [] } } })); });
   await p.evaluate(() => window.cloudLoadPreset('c1')); await p.waitForTimeout(600);

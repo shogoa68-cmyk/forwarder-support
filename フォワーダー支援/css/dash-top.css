@@ -188,3 +188,17 @@
   #qpDashboard.dt-on .dt-fl { min-height: 44px; }
   #qpDashboard.dt-on .dt-follow { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
 }
+
+/* 「完了」のチップ（受注のうち進行まで済んだ案件）：COMPLETE のスタンプと同じ緑 */
+#qpDashboard.dt-on .dt-chip[data-dt-st="__done__"]::before { content: "✓"; color: #1e7a4a; font-weight: 800; }
+#qpDashboard.dt-on .dt-chip[data-dt-st="__done__"].is-on { background: #1e7a4a; border-color: #1e7a4a; }
+#qpDashboard.dt-on .dt-chip[data-dt-st="__done__"].is-on::before { color: #fff; }
+#qpDashboard .qpd-stat--done .qpd-stat-n { color: #1e7a4a; }
+
+/* 👤 担当者（作成・更新した人）の絞り込みチップ（2026-12） */
+#qpDashboard.dt-on .dt-perchips { flex-wrap: wrap; }
+#qpDashboard.dt-on .dt-perchip { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px 0 6px; }
+#qpDashboard.dt-on .dt-perav { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-size: var(--text-xs, 12px); font-weight: 700; flex: none; }
+#qpDashboard.dt-on .dt-pern { margin-left: 2px; font-size: var(--text-xs, 12px); color: var(--text-muted, #5a6475); font-weight: 700; }
+#qpDashboard.dt-on .dt-perchip[aria-pressed="true"] .dt-pern { color: #fff; }
+#qpDashboard.dt-on .dt-perchip.is-me { border-color: var(--pol-pri, #2f5fb3); }

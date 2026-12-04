@@ -16,12 +16,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const mk = (id, st, tags, extra) => Object.assign({ id, name: '案件' + id, status: st, customer: id === '2' ? '丸山物流 株式会社 とても長い名前のお客様ですよ' : 'X社', person: '山田', editors: [{ email: 'me@x.com', at: '2026-11-10T00:00:00Z', count: 2 }, { email: 'sub@x.com', at: '2026-11-09T00:00:00Z', count: 1 }], created_by: 'me@x.com', owner_email: 'me@x.com', updated_at: '2026-11-10T00:00:00Z', ref: 'R-' + id, tags, data: { rows: [], fields: { 'qf-status': st, 'qf-customer': id === '2' ? '丸山物流 株式会社 とても長い名前のお客様ですよ' : 'X社', 'qf-person': '山田' } } }, extra || {});
     const T = n => Array.from({ length: n }, (_, i) => 'タグ' + String.fromCharCode(65 + i));
     const rows = [
-      mk('1', '下書き中', ['インド', '緊急']), mk('2', '改定中', ['インド']), mk('3', '情報待ち', ['緊急']), mk('4', '提出済み', ['インド', '緊急', '大口']),
-      mk('5', '受注', ['インド']), mk('6', '受注', []), mk('7', '失注', ['緊急']), mk('8', '保留', []), mk('9', 'ヨコヨコ提示', ['大口']),
+      mk('1', '下書き中', ['インド', '緊急']), mk('2', '改定中', ['インド']), mk('3', '情報待ち', ['緊急']), mk('4', '提出済み', ['インド', '緊急', '大口'], { editors: [{ email: 'tanaka@x.com', at: '2026-11-11T00:00:00Z', count: 1 }, { email: 'me@x.com', at: '2026-11-10T00:00:00Z', count: 2 }] }),
+      mk('5', '受注', ['インド']), mk('6', '受注', [], { data: { rows: [], fields: { 'qf-status': '受注', 'qf-customer': 'X社', 'qf-person': '山田', 'qf-ops': JSON.stringify({ v: 1, tpl: 'x', s: [{ id: 'a', l: '手配', d: true }, { id: 'b', l: '請求書', d: true }] }) } } }), mk('7', '失注', ['緊急']), mk('8', '保留', [], { updated_at: new Date().toISOString() }), mk('9', 'ヨコヨコ提示', ['大口'], { editors: [{ email: 'tanaka@x.com', at: '2026-11-11T00:00:00Z', count: 1 }, { email: 'me@x.com', at: '2026-11-10T00:00:00Z', count: 2 }] }),
       mk('10', '下書き中', T(12)), mk('11', '辞退', [], { pol: 'TOKYO' }),
       mk('12', '下書き中', [], { data: { rows: [], fields: { 'qf-status': '下書き中', 'qf-free-entries': JSON.stringify([{ id: 'e1', text: 'メモ', status: 'pending', at: '2026-11-01', by: 'me@x.com' }]) } } }),
     ];
-    const db = { master_votes: [{ field: 'customer', value: 'X社', voter_email: 'me@x.com' }], master_details: [{ field: 'customer', value: 'X社', details: { dealType: '荷主（直接）' } }, { field: 'customer', value: '丸山物流 株式会社 とても長い名前のお客様ですよ', details: { dealType: '乙仲', via: '同業ABC' } }], quote_presets: rows, quote_preset_links: [], allowed_emails: [{ email: 'me@x.com', role: 'admin', member_no: 1 }], user_profiles: [], quote_comments: [], synonym_groups: [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [] };
+    const db = { master_votes: [{ field: 'customer', value: 'X社', voter_email: 'me@x.com' }], master_details: [{ field: 'customer', value: 'X社', details: { dealType: '荷主（直接）' } }, { field: 'customer', value: '丸山物流 株式会社 とても長い名前のお客様ですよ', details: { dealType: '乙仲', via: '同業ABC' } }], quote_presets: rows, quote_preset_links: [], allowed_emails: [{ email: 'me@x.com', role: 'admin', member_no: 1 }], user_profiles: [{ email: 'tanaka@x.com', display_name: '田中' }], quote_comments: [], synonym_groups: [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [] };
     const qb = t => { const st = { op: 'select', f: [] }; const api = { select() { return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, is() { return api; }, ilike() { return api; }, gte() { return api; }, lte() { return api; }, neq() { return api; }, contains() { return api; }, range() { return api; }, or() { return api; },
       eq(k, v) { st.f.push(r => r[k] === v); return api; }, in(k, vs) { st.f.push(r => vs.includes(r[k])); return api; }, upsert() { return api; }, insert() { return api; }, update() { return api; }, delete() { return api; }, single() { return api; }, maybeSingle() { return api; },
       then(res, rej) { const data = (db[t] || []).filter(r => st.f.every(f => f(r))).map(r => Object.assign({}, r)); return Promise.resolve({ data, error: null }).then(res, rej); } }; return api; };
@@ -44,7 +44,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('組み替えが効いている', await p.evaluate(() => document.getElementById('qpDashboard').classList.contains('dt-on')));
   ok('統計タイル（元）は隠れ、チップが出る', !(await vis('#qpdStats')) && await vis('#dtChips'));
   const chips = await chipTxt();
-  ok('チップ：全体12・作業中5・提示済み1・受注2・その他', chips[0] === '全体12' && chips[1] === '作業中5' && chips[2] === '提示済み1' && chips[3] === '受注2' && /^その他/.test(chips[4]), chips);
+  ok('チップ：全体12・作業中5・提示済み1・受注2・完了1・その他', chips[0] === '全体12' && chips[1] === '作業中5' && chips[2] === '提示済み1' && chips[3] === '受注2' && chips[4] === '完了1' && /^その他/.test(chips[5]), chips);
   ok('新規は一覧先頭の点線カードだけ（右上の主ボタンは廃止）', await vis('.qpd-newcard') && !(await vis('.qpd-new')));
   ok('作業中の見積が無いので「戻る」は出ない', !(await vis('.qpd-resume')));
   ok('札：未取込 1 が出て、要フォロー（0件）は出ない', await p.evaluate(() => { const t = document.getElementById('dtBadges').textContent; return /未取込 1/.test(t) && !/要フォロー/.test(t); }));
@@ -59,13 +59,15 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('最初は 12 件', (await cardsN()) === 12, await cardsN());
   await p.click('#dtChips [data-dt-st="受注"]'); await p.waitForTimeout(400);
   ok('「受注」を押すと 2 件・押した色', (await cardsN()) === 2 && await p.evaluate(() => document.querySelector('#dtChips [data-dt-st="受注"]').classList.contains('is-on')), await cardsN());
+  await p.click('#dtChips [data-dt-st="__done__"]'); await p.waitForTimeout(400);
+  ok('「完了」を押すと、進行まで済んだ受注の 1 件だけ・押した色', (await cardsN()) === 1 && await p.evaluate(() => document.querySelector('#dtChips [data-dt-st="__done__"]').classList.contains('is-on') && !!document.querySelector('#qpdListWrap .cloud-card .cc-stamp')), await cardsN());
   await p.click('#dtChips [data-dt-st="__draft_revising__"]'); await p.waitForTimeout(400);
   ok('「作業中」＝下書き中・改定中・情報待ちの合算（5 件）', (await cardsN()) === 5, await cardsN());
   await p.click('#dtChipMoreBtn'); await p.waitForTimeout(150);
   ok('「その他 ▾」を開くと 4 つ（ヨコヨコ提示・失注・辞退・保留）', await p.$$eval('#dtChipMorePop button[data-dt-st]', e => e.map(x => x.dataset.dtSt).join(',') === 'ヨコヨコ提示,失注,辞退,保留'));
   await shot('other');
   await p.click('#dtChipMorePop [data-dt-st="失注"]'); await p.waitForTimeout(400);
-  ok('「失注」を選ぶと「その他」が「失注」に変わり 1 件', (await cardsN()) === 1 && /^失注/.test((await chipTxt())[4]), await chipTxt());
+  ok('「失注」を選ぶと「その他」が「失注」に変わり 1 件', (await cardsN()) === 1 && /^失注/.test((await chipTxt())[5]), await chipTxt());
   await p.click('#dtChips [data-dt-st=""]'); await p.waitForTimeout(300);
   ok('「全体」で戻る', (await cardsN()) === 12);
   await p.click('#dtBadges [data-dt-tile="pend"]'); await p.waitForTimeout(300);
@@ -112,7 +114,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.fill('#qpdFilterPol', 'TOKYO'); await p.waitForTimeout(500);
   ok('積み地で絞ると 1 件・件数バッジ', (await cardsN()) === 1 && await p.evaluate(() => document.getElementById('dtFilterN').textContent === '1'), await cardsN());
   await shot('filter');
-  await p.fill('#qpdFilterPol', ''); await p.waitForTimeout(300); await p.click('#dtFilterPop .dt-primary'); await p.waitForTimeout(200);
+  await p.fill('#qpdFilterPol', ''); await p.waitForTimeout(300);
+  // 👤 担当者（作成・更新した人）
+  ok('担当者のチップ：すべて・自分（あなた）が先頭・田中 2', await vis('#dtFilterPop #dtPersonChips') && await p.evaluate(() => { const b = [...document.querySelectorAll('#dtPersonChips [data-dt-person]')]; return b.length >= 3 && b[0].textContent === 'すべて' && b[0].getAttribute('aria-pressed') === 'true' && /あなた/.test(b[1].textContent) && b.some(x => /田中/.test(x.textContent) && x.querySelector('.dt-pern').textContent === '2'); }));
+  await p.click('#dtPersonChips [data-dt-person="tanaka@x.com"]'); await p.waitForTimeout(400); await shot('person');
+  ok('田中を選ぶと関わった 2 件・バッジ 1・絞り込み中の札', (await cardsN()) === 2 && await p.evaluate(() => document.getElementById('dtFilterN').textContent === '1' && document.querySelector('#dtPersonChips [data-dt-person="tanaka@x.com"]').getAttribute('aria-pressed') === 'true' && /担当者：田中/.test(document.getElementById('dtSelTags').textContent)), await cardsN());
+  await p.click('#dtPersonChips [data-dt-person="tanaka@x.com"]'); await p.waitForTimeout(400);
+  ok('もう一度押すと外れる', (await cardsN()) === 12);
+  await p.click('#dtPersonChips [data-dt-person="tanaka@x.com"]'); await p.waitForTimeout(300);
+  await p.click('#dtFilterReset'); await p.waitForTimeout(400);
+  ok('リセットで担当者も外れる', (await cardsN()) === 12 && await p.evaluate(() => document.getElementById('dtSelTags').hidden)); await p.click('#dtFilterPop .dt-primary'); await p.waitForTimeout(200);
   await p.click('#dtViewBtn'); await p.waitForTimeout(200);
   ok('表示の中：並び替え・カード／リスト', await vis('#dtViewPop #qpdSort') && await vis('#dtViewPop #qpdViewList'));
   await p.click('#qpdViewList'); await p.waitForTimeout(300);
@@ -152,6 +163,49 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => window.qpShowDashboard()); await p.waitForTimeout(500);
   ok('「作業中の見積に戻る」は作業中でも出さない（廃止）', !(await vis('.qpd-resume')));
   ok('横にはみ出さない（最後）', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // 情報待ちのカード・行はグレーアウト（他のステータスは普通のまま・乗せると戻る）
+  await p.evaluate(() => window.cloudFilterStatus && window.cloudFilterStatus('')); await p.waitForTimeout(300);
+  const dimInfo = () => p.evaluate(() => {
+    const cards = [...document.querySelectorAll('#qpdListWrap .cloud-card, #qpdListWrap .qpd-row')];
+    const w = cards.filter(c => c.classList.contains('is-waiting') && !c.classList.contains('is-declined')), n = cards.filter(c => !c.classList.contains('is-waiting'));
+    return { w: w.length, n: n.length, wOp: w[0] ? +getComputedStyle(w[0]).opacity : null, nOp: n[0] ? +getComputedStyle(n[0]).opacity : null, ok: w.every(c => /情報待ち/.test(c.textContent)) };
+  });
+  const di = await dimInfo();
+  ok('情報待ちのカード（1 件）だけ is-waiting・薄く表示、他は通常の濃さ', di.w === 1 && di.ok && di.wOp < 0.7 && di.nOp === 1, di);
+  await p.hover('#qpdListWrap .is-waiting:not(.is-declined)'); await p.waitForTimeout(300);
+  ok('乗せると読みやすく戻る', await p.evaluate(() => +getComputedStyle(document.querySelector('#qpdListWrap .is-waiting:not(.is-declined)')).opacity > 0.9));
+  const lost = await p.evaluate(() => {
+    const ls = [...document.querySelectorAll('#qpdListWrap .is-lost')];
+    const e = ls[0]; if (!e) return { n: 0 };
+    const a = getComputedStyle(e, '::after');
+    return { n: ls.length, txt: ls.every(c => /失注/.test(c.textContent)), op: +getComputedStyle(e).opacity, bg: a.backgroundImage, pe: a.pointerEvents, pos: getComputedStyle(e).position };
+  });
+  ok('失注のカード（1 件）だけ is-lost・薄く表示＋バッテン（2 本の線・押す操作は通す）', lost.n === 1 && lost.txt && lost.op < 0.7 && /linear-gradient.*linear-gradient/.test(lost.bg) && lost.pe === 'none' && lost.pos === 'relative', lost);
+  await p.hover('#qpdListWrap .is-lost'); await p.waitForTimeout(300);
+  ok('失注も乗せると読みやすく戻り、バッテンは残る', await p.evaluate(() => { const e = document.querySelector('#qpdListWrap .is-lost'); return +getComputedStyle(e).opacity > 0.8 && /linear-gradient/.test(getComputedStyle(e, '::after').backgroundImage); }));
+  const won = await p.evaluate(() => {
+    const ws = [...document.querySelectorAll('#qpdListWrap .is-won')];
+    const cr = ws.map(c => c.querySelector(':scope > .cc-crown')).filter(Boolean);
+    const e = cr[0], r = e && e.getBoundingClientRect(), cr2 = e && e.parentElement.getBoundingClientRect();
+    const hit = e && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { n: ws.length, crowns: cr.length, others: document.querySelectorAll('#qpdListWrap .cc-crown').length, txt: ws.every(c => /受注/.test(c.textContent)), onCorner: !!e && r.top < cr2.top && r.left < cr2.left + 10, visible: !!hit && (hit === e || e.contains(hit)), pe: e && getComputedStyle(e).pointerEvents };
+  });
+  ok('受注のカード（2 件）のうち、進行が済んでいない 1 件だけ王冠を被せる（左上の角からはみ出して見える・押す操作は通す）', won.n === 2 && won.crowns === 1 && won.others === 1 && won.txt && won.onCorner && won.pe === 'none', won);
+  await p.evaluate(() => { window.cloudFilterStatus('辞退'); document.activeElement && document.activeElement.blur && document.activeElement.blur(); }); await p.mouse.move(2, 890); await p.waitForTimeout(400);
+  const dec = await p.evaluate(() => {
+    const ds = [...document.querySelectorAll('#qpdListWrap .is-declined')];
+    return { n: ds.length, txt: ds.every(c => /辞退/.test(c.textContent)), op: ds[0] ? +getComputedStyle(ds[0]).opacity : null };
+  });
+  ok('辞退のカード（1 件）だけグレーアウト', dec.n === 1 && dec.txt && dec.op < 0.7, dec);
+  await p.evaluate(() => window.cloudFilterStatus('')); await p.waitForTimeout(400);
+  const cmp = await p.evaluate(() => {
+    const cs = [...document.querySelectorAll('#qpdListWrap .is-complete')];
+    const st = cs[0] && cs[0].querySelector(':scope > .cc-stamp');
+    return { n: cs.length, stamp: !!st, txt: st ? st.textContent : '', crown: !!(cs[0] && cs[0].querySelector(':scope > .cc-crown')), pe: st && getComputedStyle(st).pointerEvents, all: document.querySelectorAll('#qpdListWrap .cc-stamp').length, api: window.opsCaseComplete(window.cloudGetAllRows().find(r => r.id === '6')) === true && window.opsCaseComplete(window.cloudGetAllRows().find(r => r.id === '5')) === false };
+  });
+  ok('進行がすべて済んだ受注の案件（1 件）に「COMPLETE」のスタンプ（王冠の代わり・押す操作は通す）', cmp.n === 1 && cmp.stamp && /COMPLETE/.test(cmp.txt) && !cmp.crown && cmp.pe === 'none' && cmp.all === 1 && cmp.api, cmp);
+  await p.mouse.move(2, 890); await p.evaluate(() => document.querySelector('#qpdListWrap .is-complete').scrollIntoView({ block: 'center' })); await p.waitForTimeout(400);
+  await shot('won-lost');
   ok('JS エラーなし', errs.length === 0, errs);
   console.log(fails ? 'NG' : 'OK'); await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();

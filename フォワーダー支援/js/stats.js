@@ -1528,8 +1528,8 @@
     return c === 'JPY' ? '¥' + Math.round(n).toLocaleString('ja-JP') : c + ' ' + n.toLocaleString('ja-JP', { maximumFractionDigits: 2 });
   }
 
-  function _ledgerBuild(source) {
-    const period = document.getElementById('statsPeriod')?.value || 'all';
+  function _ledgerBuild(source, opts) {
+    const period = (opts && opts.all) ? 'all' : (document.getElementById('statsPeriod')?.value || 'all');
     const now = Date.now();
     const cutoff = { all: 0, month: now - 30 * 86400000, q3: now - 91 * 86400000, year: now - 365 * 86400000 }[period] || 0;
     const out = [];
@@ -1550,6 +1550,7 @@
         pod: isCloud ? (p.pod || '').trim() : _routeFromFields(f, 'pod'),
         creator: isCloud && p.created_by ? _creatorName(p.created_by) : '',
         ts,
+        issue: (f['qf-date'] || '').trim(),   // 発行日（💹 運賃チャートが時期の目安に使う）
       };
       d.rows.forEach(r => {
         if (!r || r._type !== 'data' || !Array.isArray(r.cells)) return;
@@ -1573,6 +1574,8 @@
     return out;
   }
 
+  // 💹 運賃チャート（業界ニュース分析）用：チーム共有の全案件の明細を 1 行ずつ（期間の絞り込みなし・読むだけ）
+  window.statsRateRows = function () { try { return _ledgerBuild('cloud', { all: true }); } catch (e) { return []; } };
   window.statsLedgerSet = function (key, val) {
     _ledgerF[key] = val;
     if (key !== 'status' && key !== 'sort' && key !== 'mode' && key !== 'dir') {
@@ -3213,7 +3216,7 @@
     if (!rowsAll.length) {
       e.innerHTML = headH + formH + chipsH + (_terms.length
         ? '<p class="stats-empty">「' + _esc(_masterQuery.trim()) + '」に一致するマスターはありません。<br><button type="button" class="master-type-preset" onclick="statsMasterClearQuery()">検索をクリア</button>（種別の絞り込みも確認してください）</p>'
-        : '<p class="stats-empty">マスター登録はまだありません。<br>各集計の「☆ 登録」、または上の「登録」から追加できます。</p>');
+        : '<p class="stats-empty">マスター登録はまだありません。<br>上の「＋ マスターを新規登録」から追加できます。「🔧 名前の整理」の画面からも、案件で使った名前をそのまま登録できます。</p>');
       return;
     }
     const usageDesc = {
@@ -3632,7 +3635,9 @@
         return `<div class="master-detail-contacts">` +
           `<span class="master-detail-contacts-label">${s.label}</span>` +
           `<div id="${id}" class="master-contacts-editor">${list.map(_mdContactRowHtml).join('')}</div>` +
-          `<button type="button" class="master-contact-add" onclick="statsAddContactRow('${id}')">＋ 担当者を追加</button>` +
+          `<div class="master-contact-acts"><button type="button" class="master-contact-add" onclick="statsAddContactRow('${id}')">＋ 担当者を追加</button>` +
+          `<button type="button" class="master-contact-sig" onclick="mcOpen('${id}','sig')" title="メールの署名を貼り付けると、氏名・部署・電話などに振り分けます（AI は使いません）">✍️ 署名から追加</button>` +
+          `<button type="button" class="master-contact-card" onclick="mcOpen('${id}','card')" title="名刺の写真を AI で読み取ります（管理者が利用開始の確認を済ませると使えます）">📇 名刺を AI で読む</button></div>` +
           `</div>`;
       }
       if (s.sites) {
@@ -3712,12 +3717,13 @@
       `<button class="master-detail-save" onclick="statsSaveMasterDetail('${_ea(field)}','${_ea(value)}')">💾 保存</button>` +
       (existing ? `<button class="master-detail-del" onclick="statsDeleteMasterDetail('${_ea(field)}','${_ea(value)}')">削除</button>` : '') +
       `</div></div>` +
-      `<div class="master-attach-box">` +
+      `<div class="master-attach-box" data-field="${_esc(field)}" data-value="${_esc(value)}">` +
         `<div class="master-attach-hdr"><span>📎 添付ファイル（保管期限なし）</span>` +
           `<label class="master-attach-upload-btn">＋ ファイルを追加` +
             `<input type="file" multiple hidden onchange="mdAttachUpload('${_ea(field)}','${_ea(value)}',this.files);this.value='';"></label>` +
         `</div>` +
         `<div class="master-attach-list" id="mdAttachList"><span class="master-attach-loading">読み込み中…</span></div>` +
+        `<div class="master-attach-drop" aria-hidden="true">📥 ここにファイルをドラッグ＆ドロップして追加（複数可・25MBまで）</div>` +
       `</div>` +
       // お客様：取引ルール（お客様・担当者ごとの決まりごと。customer-rules.js）
       (field === 'sv' || field === 'customer' ? `<div class="mn-section"><div class="master-attach-hdr"><span>📰 ニュース（新着・事務所移転・担当変更など／時系列・チーム共有）</span></div><div class="mn-panel" id="mnPanel"></div></div>` : '') +

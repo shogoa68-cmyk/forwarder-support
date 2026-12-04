@@ -154,9 +154,14 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 8) スマホ幅：ボタンや本文に重なる位置なら出さない（回数も数えない）／出すときは画面内・右端から 16px 以内
   {
     const { ctx, p } = await open({ w: 390, h: 800, mobile: true });
+    // 旧画面前提の位置（ログイン案内ボタンに重なる）で確認する（新画面では ❓ が上がり重ならない）
+    await p.evaluate(() => document.documentElement.classList.remove('editor-v2'));
     await p.waitForTimeout(5200);
     const auto = await hintInfo(p);
-    ok('スマホ幅：下に押せる部品が隠れる位置なら、自動では出さない（回数は数えない）', !auto.shown && (await store(p)).n === null, { auto, s: await store(p) });
+    // 押せる部品に重なる位置なら出さない／出したときは、押せる部品に重なっていない（画面の配置しだいでどちらにもなる）
+    const covers = await p.evaluate(() => { const h = document.getElementById('fbFabHint'); if (!h || !h.getClientRects().length) return false; const r = h.getBoundingClientRect();
+      return [...document.querySelectorAll('button, a[href], input, select, textarea')].some(e => { if (e.closest('#fbFabHint') || e.id === 'fbQuickFab' || !e.getClientRects().length) return false; const b = e.getBoundingClientRect(); return b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top; }); });
+    ok('スマホ幅：下に押せる部品が隠れる位置なら、自動では出さない（出すときは押せる部品に重ならない）', auto.shown ? !covers : (await store(p)).n === null, { auto, covers, s: await store(p) });
     await p.evaluate(() => window.fbHintShow(true));
     const i = await hintInfo(p);
     ok('スマホ幅（手動で出した場合）：「？」の真上・画面内・はみ出さない', i.shown && i.above && i.inView && !i.overflowX && i.w <= 210, i);
@@ -187,7 +192,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
         above: a.bottom <= r.top, inView: a.left >= 0 && a.top >= 0 && a.right <= innerWidth, title: card.querySelector('.fbhc-title').textContent, exp: f.getAttribute('aria-expanded') };
     });
     ok('押すとカード「困ったとき」が「？」の上に開く（幅 250px・画面内）', c.title === '困ったとき' && c.exp === 'true' && c.above && c.inView && c.w === 250, c);
-    ok('中身は 7 つ（📖 用語を調べる／🧭 この画面の使い方／🐞／🔴 再現を記録／📋／💡／📣）・各 44px 以上', c.rows.length === 7 && /用語を調べる/.test(c.rows[0]) && /この画面の使い方/.test(c.rows[1]) && /不具合・ご意見を送る/.test(c.rows[2]) && /再現を記録/.test(c.rows[3]) && /報告の状況/.test(c.rows[4]) && /アイデア/.test(c.rows[5]) && /改修予定/.test(c.rows[6]) && c.minH >= 44, c);
+    ok('中身は 9 つ（📖 用語を調べる／🧭 この画面の使い方／📘 マニュアル／🎓 AI トレーナー／🐞／🔴 再現を記録／📋／💡／📣）・各 44px 以上', c.rows.length === 9 && /用語を調べる/.test(c.rows[0]) && /この画面の使い方/.test(c.rows[1]) && /マニュアル/.test(c.rows[2]) && /AI トレーナー/.test(c.rows[3]) && /不具合・ご意見を送る/.test(c.rows[4]) && /再現を記録/.test(c.rows[5]) && /報告の状況/.test(c.rows[6]) && /アイデア/.test(c.rows[7]) && /改修予定/.test(c.rows[8]) && c.minH >= 44, c);
     ok('移した 3 つは id・onclick・href がそのまま', await p.evaluate(() => { const g = id => document.getElementById(id); return /switchCategory\('bugreports'\); fbrSetMode\('bug'\)/.test(g('hdrBugReportsBtn').getAttribute('onclick')) && /fbrSetMode\('idea'\)/.test(g('hdrIdeasBtn').getAttribute('onclick')) && document.querySelector('#fbHelpCard a[href="roadmap.html"]'); }));
     ok('各行にアイコンが 1 つだけ（二重にならない）', await p.evaluate(() => [...document.querySelectorAll('#fbHelpCard a.hdr-roadmap')].every(a => getComputedStyle(a, '::before').content === 'none')));
     if (process.env.OUT) await p.screenshot({ path: path.join(OUT, `help-card-pc${process.env.THEME ? '-industry' : ''}.png`), clip: { x: 900, y: 450, width: 500, height: 450 } });
@@ -217,6 +222,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   {
     const { ctx, p } = await open({ store: { fbFabHintDone_v1: '1' } });
     const bottom = () => p.evaluate(() => Math.round(innerHeight - document.getElementById('fbQuickFab').getBoundingClientRect().bottom));
+    await p.evaluate(() => document.documentElement.classList.remove('editor-v2'));   // 既定は新画面なので、旧画面の位置はクラスを外して確認
     const base = await bottom();
     ok('旧画面・ダッシュボード（PC）：下から 72px', base === 72, base);
     await p.evaluate(() => document.documentElement.classList.add('editor-v2'));
@@ -224,6 +230,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await ctx.close();
     const m = await open({ w: 390, h: 800, mobile: true, store: { fbFabHintDone_v1: '1' } });
     const mb = () => m.p.evaluate(() => Math.round(innerHeight - document.getElementById('fbQuickFab').getBoundingClientRect().bottom));
+    await m.p.evaluate(() => document.documentElement.classList.remove('editor-v2'));
     ok('スマホ（旧画面）：下から 72px', (await mb()) === 72, await mb());
     await m.p.evaluate(() => document.documentElement.classList.add('editor-v2'));
     ok('スマホ（新画面）：下の固定ドック＋合計バーの上（下から 120px）', (await mb()) === 120, await mb());

@@ -1012,7 +1012,10 @@
     // ふりがな（読み）そのままの確定 → マスター値に自動変換（例: かいじょううんちん → 海上運賃）
     // ※ 同期変換すると sv 欄では renderSubconGroups の DOM 並べ替え中に再発火した change が
     //    レンダリングと競合するため、setTimeout で描画完了後に変換する
-    const fv = (typeof window.mdValueForFurigana === 'function') ? window.mdValueForFurigana(field, t.value) : null;
+    let fv = (typeof window.mdValueForFurigana === 'function') ? window.mdValueForFurigana(field, t.value) : null;
+    // 変換先が「代表表記に揃える？」で今の値へ戻される名前（今の値が代表名）なら変換しない。
+    //   例：旧キャリアのマスター「Yang Ming」（英語名 YANG MING）と代表名「YANG MING」が別にあると、置換と変換で行ったり来たりした
+    if (fv && fv !== t.value && _canonicalFor(field, fv) === (t.value || '').trim()) fv = null;
     if (fv && fv !== t.value) {
       const orig = t.value;
       setTimeout(() => {
@@ -1970,6 +1973,34 @@
     if (okN && window.quoteShowToast) window.quoteShowToast('📎 ' + okN + ' 件を添付しました', 'success', 2500);
     if (typeof window.statsRefreshMasterAttachments === 'function') window.statsRefreshMasterAttachments(field, value);
   };
+
+  // マスター詳細の添付ファイル：ドラッグ＆ドロップでも追加できる（2026-11）
+  //   詳細（#mdDetailModal）の中へファイルを落としたとき、添付の箱（.master-attach-box）の上なら追加、
+  //   それ以外の場所ならブラウザがファイルを開いてしまわないよう止めるだけ。
+  (function () {
+    const isFiles = e => !!(e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0);
+    const boxOf = e => (e.target && e.target.closest) ? e.target.closest('#mdDetailModal .master-attach-box') : null;
+    const clear = () => document.querySelectorAll('#mdDetailModal .master-attach-box.is-drag').forEach(b => b.classList.remove('is-drag'));
+    document.addEventListener('dragover', e => {
+      if (!isFiles(e) || !(e.target.closest && e.target.closest('#mdDetailModal'))) return;
+      e.preventDefault();
+      const box = boxOf(e);
+      e.dataTransfer.dropEffect = box ? 'copy' : 'none';
+      document.querySelectorAll('#mdDetailModal .master-attach-box').forEach(b => b.classList.toggle('is-drag', b === box));
+    });
+    document.addEventListener('dragleave', e => {
+      const box = boxOf(e); if (!box) return;
+      if (!e.relatedTarget || !box.contains(e.relatedTarget)) box.classList.remove('is-drag');
+    });
+    document.addEventListener('drop', e => {
+      if (!isFiles(e) || !(e.target.closest && e.target.closest('#mdDetailModal'))) return;
+      e.preventDefault(); clear();
+      const box = boxOf(e); if (!box) return;
+      const files = e.dataTransfer.files;
+      if (files && files.length) window.mdAttachUpload(box.dataset.field, box.dataset.value, files);
+    });
+    document.addEventListener('dragend', clear);
+  })();
 
   window.mdAttachOpen = async function (rawPath) {
     const c = _c(); if (!c) return;

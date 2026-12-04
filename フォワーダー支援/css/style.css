@@ -6033,12 +6033,18 @@ html.theme-quiet .cc-root { --cc-pri: #1f4fd6; --cc-pri-50: #eef3ff; }
 .cc-cancel { background: none; border: 0; color: var(--cc-ink2); font-size: 13px; cursor: pointer; height: 36px; padding: 0 10px; }
 .cc-save { height: 36px; padding: 0 18px; border-radius: 6px; border: 1px solid var(--cc-pri); background: var(--cc-pri); color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
 .cc-modal { max-width: 760px; }
+.cc-sheet-bar { display: none; }
 /* スマホ：短いカード→押すと下から全文、［＋ 事例を記録］は下に固定、入力は全画面 */
 @media (max-width: 600px) {
   .cc-root { font-size: 14px; }
   .cc-item { min-height: 44px; cursor: pointer; }
   .cc-item:not(.cc-sheet-open) .cc-body { display: none; }
   .cc-root .cc-item.cc-sheet-open { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2100; max-height: 82vh; overflow: auto; border-radius: 14px 14px 0 0; border-left-width: 1px; box-shadow: 0 -8px 24px rgba(16,24,40,.25); cursor: default; }
+  .cc-root .cc-item.cc-sheet-open { padding-top: 0; }
+  .cc-root .cc-item.cc-sheet-open .cc-sheet-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; position: sticky; top: 0; z-index: 1; margin: 0 -14px 8px; padding: 8px 14px; background: inherit; background-color: #fff; border-bottom: 1px solid #e4e7ec; font-size: 13px; color: #475467; }
+  .cc-sheet-close { min-height: 44px; padding: 0 16px; border: 1px solid #98a2b3; border-radius: 6px; background: #fff; color: #1d2939; font-size: 14px; font-weight: 700; cursor: pointer; }
+  /* シートを開いている間は、下に固定の［＋ 事例を記録］を出さない（重なって押し間違えないように） */
+  .cc-root.cc-has-sheet[data-view="list"] .cc-tools .cc-new { display: none; }
   .cc-root.cc-has-sheet::after { content: ''; position: fixed; inset: 0; background: rgba(16,24,40,.35); z-index: 2090; }
   .cc-sec { grid-template-columns: 1fr; gap: 0; }
   .cc-btns > button, .cc-more, .cc-seg-b, .cc-kchip, .cc-done-toggle { min-height: 44px; }
@@ -6076,6 +6082,12 @@ html.theme-quiet .cc-root { --cc-pri: #1f4fd6; --cc-pri-50: #eef3ff; }
 .drift-review .drift-count { background: #fdecd8; color: #9a4a00; }
 .drift-human .drift-count { background: #e1ecf8; color: #1f4f82; }
 .drift-auto .drift-count { background: #e3f4e8; color: #1d6b36; }
+.drift-ai .drift-count { background: #ece6fa; color: #5b3a9e; }
+/* AI の案（docs/sql/name-proposals.sql）の自信の札 */
+.drift-cf { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: var(--text-xs); line-height: 1.6; vertical-align: middle; }
+.drift-cf-high { background: #e3f4e8; color: #1d6b36; }
+.drift-cf-mid  { background: #eef1f5; color: #475467; }
+.drift-cf-low  { background: #fdecd8; color: #9a4a00; }
 .drift-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
 .drift-list li { font-size: var(--text-sm); line-height: var(--lh-body, 1.7); }
 .drift-fld { display: inline-block; font-size: var(--text-xs); padding: 0 6px; margin-right: 6px; border-radius: 4px; background: #eef1f5; color: #44505c; }
@@ -6559,3 +6571,24 @@ html.theme-quiet #sqPanel { --sq-pri: var(--q-accent, #2f5fb3); --sq-pri-50: var
 .ei-prop button { min-height: 30px; padding: 2px 12px; border-radius: 6px; border: 1px solid #98a2b3; background: #fff; cursor: pointer; }
 .ei-prop .ei-prop-ok { background: #2f5fb3; border-color: #2f5fb3; color: #fff; }
 .ei-prop button:disabled { opacity: .5; cursor: default; }
+
+/* ニュースの投稿：「その他」（マスターに紐づかない）は押せない札（2026-11） */
+#tab-news .nf-target.nf-target-other { background: var(--bg-soft, #f2f4f7); color: var(--text-sub, #475467); cursor: default; }
+#tab-news .nf-target.nf-target-other:hover { text-decoration: none; }
+#tab-share .sf-open.sf-open-other { cursor: default; background: var(--bg-soft, #f2f4f7); display: inline-flex; align-items: center; }
+
+/* マスター詳細の添付：ドラッグ＆ドロップ（2026-11・alias-rules.js） */
+#mdDetailModal .master-attach-drop { margin-top: var(--sp-8, 8px); padding: 14px 12px; border: 2px dashed var(--border-md, #98a2b3); border-radius: 8px; color: var(--text-muted, #5a6475); font-size: var(--text-sm, 13px); text-align: center; background: var(--card-bg, #fff); }
+#mdDetailModal .master-attach-box.is-drag { outline: 2px solid var(--accent, #2f5fb3); outline-offset: 4px; border-radius: 8px; background: #eef3fb; }
+#mdDetailModal .master-attach-box.is-drag .master-attach-drop { border-color: var(--accent, #2f5fb3); color: var(--accent, #2f5fb3); background: #e3ecf9; font-weight: 700; }
+@media (pointer: coarse) { #mdDetailModal .master-attach-drop { display: none; } }
+
+/* 管理番号のコピー（各画面共通の小さなボタン・2026-12・ui.js refCopyHtml） */
+.ref-copy-mini { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 22px; height: 22px; margin: 0 0 0 6px; padding: 0; vertical-align: middle; border: 1px solid #d0d5dd; border-radius: 5px; background: #fff; color: #667085; cursor: pointer; line-height: 1; font-size: 12px; }
+.ref-copy-mini .icon-copy { width: 12px; height: 12px; display: block; }
+.ref-copy-mini:hover, .ref-copy-mini:focus-visible { border-color: #2f5fb3; color: #2f5fb3; background: #eef3fb; }
+.ref-copy-mini.copied { border-color: #7aaf40; color: #3a6a10; background: #eef7e4; }
+#e2tRefCopy { display: inline-flex; flex: 0 0 auto; }
+#e2tRefCopy:empty { display: none; }
+@media (pointer: coarse) { .ref-copy-mini { width: 32px; height: 32px; } .ref-copy-mini .icon-copy { width: 14px; height: 14px; } }
+@media print { .ref-copy-mini { display: none !important; } }

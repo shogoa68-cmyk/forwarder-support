@@ -25,6 +25,8 @@
   // ステータス選択肢（STATUS_CHOICES）や詳細検索チップ（_renderStatusChips）は従来通り区別する。
   const DRAFT_GROUP_STATUSES = ['下書き中', '改定中', '情報待ち'];
   const DRAFT_GROUP_FILTER = '__draft_revising__';
+  // 「完了」＝受注のうち進行（業務）が最後まで済んだ案件（保存上は受注のまま・判定は ops-progress.js の opsCaseComplete）
+  const DONE_FILTER = '__done__';
 
   // 「保留」のまま何日更新されなかったら下書きに自動的に戻すか（放置防止のリマインド）
   const HOLD_STALE_DAYS = 14;
@@ -51,6 +53,7 @@
   }
   let _cloudFollowFilter  = false; // 🔔 料金更新フォロー（要フォロー）だけに絞り込む
   let _cloudFilterFollower = '';   // 🙋 フォロー担当での絞り込み（メール／'__none'＝未フォロー）
+  let _cloudFilterPerson = '';     // 👤 担当者（作成・更新した人＝関わった全員）での絞り込み（メール・小文字）
   // 案件の範囲：全体／組織／チーム／自分（作成者の所属で絞る。見える範囲は変えない＝全員が全案件を見られる）。
   //   _cloudScopeSel＝組織・チームの id（空＝自分の所属）。選択は端末に覚える（qpdScope_v1）。組織とチームの所属は js/org-teams.js
   let _cloudScope = 'all';
@@ -515,6 +518,14 @@
   // 絞り込み条件に一致するか。opts.skipCustomer=true でお客様絞り込みだけ、
   // opts.skipTag=true でタグ絞り込みだけを無視する（各ランキングが「他の条件は
   // 効かせたまま、自分自身の軸だけは選び直せる」よう、その条件だけ外して集計するため）。
+  // 案件に関わった社内の人（作成者・最終更新者・更新した人の履歴）のメール（小文字）
+  function _involvedOf(r) {
+    const set = new Set();
+    const add = e => { const v = String(e || '').trim().toLowerCase(); if (v) set.add(v); };
+    add(r.created_by); add(r.owner_email);
+    _editorsOf(r).forEach(e => add(e.email));
+    return set;
+  }
   function _rowMatchesFilters(r, opts) {
     const skipCustomer = !!(opts && opts.skipCustomer);
     const skipTag = !!(opts && opts.skipTag);
@@ -525,6 +536,7 @@
     if (!_inScope(r, _cloudScope, _cloudScopeSel)) return false;   // 全体／組織／チーム／自分
     if (_cloudFollowFilter && !_priceFollow(r)) return false;   // 🔔 要フォローのみ
     if (_cloudPendingFilter && !_pendingImport(r)) return false; // 📩 未取込のみ
+    if (_cloudFilterPerson && !(opts && opts.skipPerson) && !_involvedOf(r).has(_cloudFilterPerson)) return false;   // 👤 担当者（作成・更新した人）
     if (_cloudFilterFollower) {   // 🙋 フォロー担当：進行中の案件だけ（受注・失注・辞退・保留は割り振りの対象外）
       if (!_isActiveCase(r)) return false;
       const fo = _followerOf(r);
@@ -534,6 +546,7 @@
       const st = _normalizeStatus(r.status) || CLOUD_STATUS_DEFAULT;
       const matchesStatus = (_cloudStatusFilter === DRAFT_GROUP_FILTER)
         ? DRAFT_GROUP_STATUSES.includes(st)
+        : (_cloudStatusFilter === DONE_FILTER) ? (st === '受注' && _caseDone(r))
         : st === _normalizeStatus(_cloudStatusFilter);
       if (!matchesStatus) return false;
     }
@@ -585,7 +598,7 @@
     // 絞り込み・並び替えが変わったときだけ先頭ページに戻す（ステータス変更や Presence 等の
     // 付随的な再描画では表示件数を保つ＝スクロール位置・展開状態を崩さない）
     const sig = JSON.stringify([_cloudSearch, _cloudStatusFilter, _cloudFilterCustomer, _cloudFilterTags.join('\u0001'), _cloudTagMode,
-      _cloudFilterMode, _cloudFilterInco, _cloudFilterPol, _cloudFilterPod, _cloudFilterCarrier, _cloudSort, _cloudView, _cloudFollowFilter, _cloudPendingFilter, _cloudFilterFollower, _cloudScope, _cloudScopeSel]);
+      _cloudFilterMode, _cloudFilterInco, _cloudFilterPol, _cloudFilterPod, _cloudFilterCarrier, _cloudSort, _cloudView, _cloudFollowFilter, _cloudPendingFilter, _cloudFilterFollower, _cloudFilterPerson, _cloudScope, _cloudScopeSel]);
     if (sig !== _dashFilterSig) { _dashFilterSig = sig; _dashLimit = DASH_PAGE; }
     _renderCloudList(rows);
     _renderTagChips();        // タグチップは現在の絞り込み（ステータス等）に連動して件数・顔ぶれを更新
@@ -603,7 +616,7 @@
   // 何らかの絞り込みが効いているか（「すべて解除」ボタンの出し分けに使う）
   function _anyFilterActive() {
     return !!(_cloudScope !== 'all' || _cloudSearch.trim() || _cloudStatusFilter || _cloudFilterCustomer || _cloudFilterTags.length ||
-              _cloudFilterMode || _cloudFilterInco || _cloudFollowFilter || _cloudPendingFilter || _cloudFilterFollower ||
+              _cloudFilterMode || _cloudFilterInco || _cloudFollowFilter || _cloudPendingFilter || _cloudFilterFollower || _cloudFilterPerson ||
               _cloudFilterPol.trim() || _cloudFilterPod.trim() || _cloudFilterCarrier.trim());
   }
   function _syncResetAllBtn() {
@@ -621,6 +634,7 @@
     _cloudFilterTags = [];
     _cloudFollowFilter = false;
     _cloudFilterFollower = '';
+    _cloudFilterPerson = '';
     _cloudPendingFilter = false;
     _cloudScope = 'all'; _cloudScopeSel = ''; _saveScope();
     _cloudFilterMode = _cloudFilterInco = _cloudFilterPol = _cloudFilterPod = _cloudFilterCarrier = '';
@@ -643,6 +657,18 @@
   const URGENT_TAGS = ['緊急', '至急', 'urgent'];
   function _isUrgentTag(t) {
     return URGENT_TAGS.indexOf(String(t == null ? '' : t).normalize('NFKC').trim().toLowerCase()) >= 0;
+  }
+  // 「情報待ち」（相手の返事待ち）の案件は、カード・行をグレーアウトして目立たなくする（自分が動く案件を見つけやすくする）
+  //   「失注」はグレーアウト＋バッテン（✕）で、終わった案件だと一目で分かるようにする
+  //   「受注」は王冠（👑）を被せてお祝いの見た目にする（_crownHtml）
+  //   「辞退」はグレーアウト（情報待ちと同じ）
+  //   受注のうち、進行が最後まで済んだ案件は「完了」＝王冠の代わりに「COMPLETE」のスタンプ（判定は ops-progress.js の opsCaseComplete・保存上のステータスは受注のまま）
+  function _caseDone(r) { try { return typeof window.opsCaseComplete === 'function' && !!window.opsCaseComplete(r); } catch (e) { return false; } }
+  function _waitCls(r) { const st = r && r.status; return st === '情報待ち' ? ' is-waiting' : st === '辞退' ? ' is-waiting is-declined' : st === '失注' ? ' is-lost' : st === '受注' ? (_caseDone(r) ? ' is-won is-complete' : ' is-won') : ''; }
+  function _crownHtml(r) {
+    if (!r || r.status !== '受注') return '';
+    if (_caseDone(r)) return '<span class="cc-stamp" role="img" aria-label="完了（進行がすべて済みました）" title="完了：受注のあと、進行（業務）が最後まで済みました"><b>COMPLETE</b><small>完了</small></span>';
+    return '<span class="cc-crown" aria-hidden="true">👑</span>';
   }
   function _isUrgent(r) {
     return !!(r && Array.isArray(r.tags) && r.tags.some(_isUrgentTag));
@@ -889,6 +915,23 @@
     cloudTagToggle(c.tag);   // 同じものを再クリックで外す
   }
   // タグパネル（js/quote/dash-top.js）が読む状態
+  // 👤 担当者（作成・更新した人）の絞り込み：候補と件数（ほかの絞り込みは効かせたまま、担当者の条件だけ外して数える）
+  function cloudPersonState() {
+    const me = String((_cloudUser && _cloudUser.email) || '').toLowerCase();
+    const cnt = new Map();
+    _cloudRows.forEach(r => { if (!_rowMatchesFilters(r, { skipPerson: true })) return; _involvedOf(r).forEach(e => cnt.set(e, (cnt.get(e) || 0) + 1)); });
+    if (_cloudFilterPerson && !cnt.has(_cloudFilterPerson)) cnt.set(_cloudFilterPerson, 0);   // 選んだ人は 0 件でも残す（外せるように）
+    const people = [...cnt.entries()].map(([email, n]) => {
+      const name = _nameFor(email), av = _avatarFor(email, name);
+      return { email, name, n, me: !!me && email === me, color: av.color, label: av.label };
+    }).sort((a, b) => (b.me - a.me) || (b.n - a.n) || a.name.localeCompare(b.name, 'ja'));
+    return { sel: _cloudFilterPerson, selName: _cloudFilterPerson ? _nameFor(_cloudFilterPerson) : '', people };
+  }
+  function cloudFilterPerson(email) {
+    const v = String(email || '').trim().toLowerCase();
+    _cloudFilterPerson = (v && v !== _cloudFilterPerson) ? v : '';
+    _applyCloudFilter();
+  }
   function cloudTagState() {
     return { customer: _cloudFilterCustomer ? ((_qpdCustomerRanking().find(x => x.key === _cloudFilterCustomer) || {}).label || _cloudFilterCustomer) : '', tags: _cloudFilterTags.slice(), mode: _cloudTagMode, list: _tagCounts(), recent: _recentTags(), shown: (_dashFilteredRows || []).length };
   }
@@ -1347,8 +1390,9 @@
             (_cloudLinkSel.has(r.id) ? ' checked' : '') + ' title="この案件を選択して他の案件と関連付ける">'
         : '';
       return '' +
-        '<div class="cloud-card cloud-card-labeled' + (others.length ? ' is-editing' : '') + (_cloudLinkMode ? ' cloud-card--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') +
+        '<div class="cloud-card cloud-card-labeled' + (others.length ? ' is-editing' : '') + (_cloudLinkMode ? ' cloud-card--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) +
           (simpleDash ? _hierCls(r) : '') + '"' + (simpleDash ? _hierStyle(r) : '') + '>' +
+          _crownHtml(r) +
           '<div class="cloud-card-main">' +
           '<div class="cc3-title' + (memoLine ? '' : ' is-empty') + '" title="' + escHtml(memoLine || '（案件名なし）') + '">' + escHtml(memoLine || '（案件名なし）') + '</div>' +
           _cc3Left(customer, personH) +
@@ -1384,6 +1428,7 @@
           copiedFromHtml +
           linksSection +
           _cc3Who(r, lockedBy) +
+          (typeof window.helpCardHtml === 'function' ? window.helpCardHtml(r) : '') +
           (typeof window.opsCardHtml === 'function' ? window.opsCardHtml(r, lockedBy) : '') +
           (sd ? '' : chatFooter) +
           '<div class="cloud-card-foot">' +
@@ -1454,6 +1499,7 @@
         (opt.hold ? mi("cloudToggleHoldReminder(\'" + idAttr + "\'," + (!opt.hold.off) + ")", opt.hold.off ? '🔔 リマインドを再開' : '🔕 リマインド止める', 'cc3-mi') : '') +
         (lockedBy ? '' : mi("cloudEditFollow(\'" + idAttr + "\')", '🔔 料金フォロー', 'cc3-mi')) +
         mi("dashOpenCardChat(\'" + idAttr + "\')", '💬 申し送りを開く', 'cc3-mi') +
+        (typeof window.helpMenuHtml === 'function' ? window.helpMenuHtml(idAttr) : '') +
         (opt.follow && !lockedBy ? sep + (opt.follow.mine ? '' : mi("cloudFollowMe(\'" + idAttr + "\')", opt.follow.has ? '🔁 担当を引き継ぐ' : '🙋 フォローする', 'cc3-mi')) +
           mi("cloudFollowAssign(\'" + idAttr + "\')", '👥 担当を渡す…', 'cc3-mi') +
           (opt.follow.has ? mi("cloudFollowRelease(\'" + idAttr + "\')", '🙌 フォローを外す', 'cc3-mi') : '') + sep : '') +
@@ -1535,10 +1581,10 @@
       const routePlain = [(rt0.pol || '').trim(), (rt0.pod || '').trim()].filter(Boolean).join(' → ');
       const headline = mem || routePlain || title;
       const hm = _hierListMark(r);
-      return '<div class="qpd-row qpd-row--simple' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' +
+      return '<div class="qpd-row qpd-row--simple' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' + _crownHtml(r) +
         linkChk +
         _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
-        '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + hm.post + '</span>' +
+        '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + ((m && m.ref && window.refCopyHtml) ? window.refCopyHtml(m.ref) : '') + hm.post + '</span>' +
         '<span class="qpd-row-cust">' + _custDealChip(cust) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
         '<span class="qpd-row-route">' + escHtml(routePlain) + '</span>' +
         '<span class="qpd-row-ts">' + ts + '</span>' +
@@ -1547,7 +1593,7 @@
       '</div>';
     }
     const hm = _hierListMark(r);
-    return '<div class="qpd-row' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' +
+    return '<div class="qpd-row' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' + _crownHtml(r) +
       linkChk +
       _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
       '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + escHtml(title) + hm.post + '</span>' +
@@ -1582,6 +1628,8 @@
     html += card(DRAFT_GROUP_FILTER, '下書き中・改定中・情報待ち', draftGroupN, 'draft');
     html += CLOUD_STATUSES.filter(st => !DRAFT_GROUP_STATUSES.includes(st))
       .map(st => card(st, _statusLabel(st), count(st), _statusClass(st))).join('');
+    // ✅ 完了（受注のうち進行まで済んだ案件・受注の件数にも含まれる）
+    html += card(DONE_FILTER, '完了', _cloudRows.filter(r => _normalizeStatus(r.status) === '受注' && _caseDone(r)).length, 'done');
     // 🔔 料金更新フォロー（要フォロー）タイル。期限超過があれば件数を強調
     const follows = _cloudRows.filter(_priceFollow);
     if (follows.length) {
@@ -1871,6 +1919,7 @@
   const LOCK_IDLE_LIMIT_MS = 10 * 60 * 1000; // 10分 無操作が続いたら「放置」とみなし自分でロックを解放（開きっぱなし対策）
   let _lockHeldId = null;                     // 自分がロック保持中の案件id
   let _lockTimer  = null;
+  let _lockGotAt  = 0;                        // ロックを取った時刻（それ以降に管理者が強制解放したかを見分ける）
   let _lastLockActivity = 0;                  // 編集中の最終操作時刻（放置判定用）
   let _lockActivityBound = false;             // 操作リスナー登録済みフラグ
 
@@ -1913,6 +1962,9 @@
     ['scroll', 'wheel', 'mousemove', 'touchstart', 'touchmove'].forEach(ev =>
       window.addEventListener(ev, mark, { capture: true, passive: true }));
   }
+  function _importBusy() {
+    return !!document.querySelector('#emailImportModal.open, #aoModal.open, #importChooser.open');
+  }
   function _startLockHeartbeat(id) {
     _stopLockHeartbeat();
     _lastLockActivity = Date.now();
@@ -1920,22 +1972,53 @@
     _lockTimer = setInterval(async () => {
       if (_lockHeldId !== id) return;
       // 10分以上 無操作なら「放置」とみなし、自分でロックを解放して閲覧モードへ
+      // 取り込み（メール・PDF・画像の AI 読み取り）の画面を開いている間は、確認に時間がかかるので放置とみなさない
+      if (_importBusy()) _lastLockActivity = Date.now();
       if (Date.now() - _lastLockActivity > LOCK_IDLE_LIMIT_MS) { _onSelfIdleRelease(id); return; }
-      const held = await _renewLock(id);     // 更新のみ
-      // 通信中に自分で保存・解放・放置解放した場合は何もしない（解放済みのロックを握り直さない）
-      if (_lockHeldId !== id) return;
-      if (held === false) {
-        // 更新できない＝ロックが自分名義でない。ただし「自分の別タブが放置/クローズで
-        // クリアしただけ」なら握り直せる。管理者が強制解放した場合は acquire が
-        // 'COOLDOWN' を返して拒否される（＝本当に失った）。
-        const r = await _acquireLock(id);
-        if (_lockHeldId !== id) { if (r === 'OK') _releaseLock(id); return; }   // 通信中に解放済み→握ったロックを返す
-        if (r === 'OK') return;              // 握り直せた（自分の別タブがクリア等）→ 継続
-        if (r === 'COOLDOWN' || (typeof r === 'string' && r.indexOf('@') >= 0)) _onLockLost(id);
-        // r === null / 'NOTFOUND' / 'DENIED' は不明 → 誤った閲覧モード化を避けて継続
-      }
+      await _lockCheck(id);
     }, LOCK_HEARTBEAT_MS);
   }
+  // 管理者がこの案件を、自分がロックを取ったあとに強制解放したか（true／false／null＝分からない）。
+  // 以前は「強制解放から 60 秒だけ再取得を断る」だけだったため、タブが裏に回ってハートビートが
+  // 遅れる（ブラウザが裏のタブのタイマーを 1 分に 1 回などへ間引く）と、60 秒を過ぎてから
+  // 黙ってロックを取り直し、トーストも出ずにそのまま保存できてしまっていた（2026-12・利用者の報告）。
+  async function _forceReleasedMe(id) {
+    const c = _getClient();
+    if (!c || !id || !_cloudUser) return null;
+    try {
+      const { data, error } = await c.from(_table()).select('force_released_from, force_released_at').eq('id', id).maybeSingle();
+      if (error || !data) return null;
+      const me = String(_cloudUser.email || '').toLowerCase();
+      if (!data.force_released_from || String(data.force_released_from).toLowerCase() !== me) return false;
+      const at = Date.parse(data.force_released_at || '');
+      return !isNaN(at) && at >= _lockGotAt - 5000;   // 端末とサーバーの時計の小さなずれは許す
+    } catch (e) { return null; }
+  }
+  // いまもロックを持っているかを確かめる（ハートビート・画面に戻ったとき・保存の直前）。true＝持っている
+  let _lockChecking = null;
+  function _lockCheck(id) {
+    if (_lockChecking) return _lockChecking;
+    _lockChecking = (async () => {
+      const held = await _renewLock(id);     // 更新のみ
+      // 通信中に自分で保存・解放・放置解放した場合は何もしない（解放済みのロックを握り直さない）
+      if (_lockHeldId !== id) return false;
+      if (held !== false) return true;
+      // 更新できない＝ロックが自分名義でない。管理者が強制解放したなら、時間がたっていても取り直さない
+      if (await _forceReleasedMe(id)) { if (_lockHeldId === id) _onLockLost(id); return false; }
+      // 「自分の別タブが放置/クローズでクリアしただけ」なら握り直せる。管理者が強制解放した直後は
+      // acquire が 'COOLDOWN' を返して拒否される（＝本当に失った）。
+      const r = await _acquireLock(id);
+      if (_lockHeldId !== id) { if (r === 'OK') _releaseLock(id); return false; }   // 通信中に解放済み→握ったロックを返す
+      if (r === 'OK') { _lockGotAt = Date.now(); return true; }   // 握り直せた（自分の別タブがクリア等）→ 継続
+      if (r === 'COOLDOWN' || (typeof r === 'string' && r.indexOf('@') >= 0)) { _onLockLost(id); return false; }
+      return true;   // r === null / 'NOTFOUND' / 'DENIED' は不明 → 誤った閲覧モード化を避けて継続
+    })().finally(() => { _lockChecking = null; });
+    return _lockChecking;
+  }
+  // 裏に回っていたタブが前に戻ったら、すぐに確かめる（ハートビートの遅れを待たずにトーストを出す）
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && _lockHeldId) _lockCheck(_lockHeldId);
+  });
   // ロックを失った（管理者が強制解放 or 他メンバーが引き継ぎ）→ 閲覧モードへ落とす
   function _onLockLost(id) {
     const _realDirty = _dirtyNow();   // 中身が開いたときと同じなら、未保存の印を下ろしてから判定する
@@ -2048,7 +2131,7 @@
   async function _takeLock(id) {
     if (_lockHeldId && _lockHeldId !== id) { await _releaseLock(_lockHeldId); _lockHeldId = null; _stopLockHeartbeat(); }
     const r = await _acquireLock(id);
-    if (r === 'OK')               { _lockHeldId = id; _startLockHeartbeat(id); return { ok: true }; }
+    if (r === 'OK')               { _lockHeldId = id; _lockGotAt = Date.now(); _startLockHeartbeat(id); return { ok: true }; }
     if (r === null || r === 'NOTFOUND' || r === 'DENIED') { _lockHeldId = null; _stopLockHeartbeat(); return { ok: true, unmanaged: true }; }
     _lockHeldId = null; _stopLockHeartbeat();
     if (r === 'COOLDOWN') return { ok: false, cooldown: true };
@@ -2199,6 +2282,7 @@
   // ========== ページ切替（ダッシュボード／エディタ） ==========
   // 未保存検知：編集モード中のユーザー入力で dirty=true、保存/読込/新規でクリア
   var _quoteDirty = false;
+  window.quoteIsViewMode = () => _shareMode === 'view';   // 閲覧モード中か（ショートカットを止めるため・ui.js）
   function _markQuoteDirty() { if (_shareMode === 'edit') { _quoteDirty = true; _dirtyMemo.t = 0; } }
   function _resetQuoteDirty() {
     _dirtyKept = false; _rowSigQuietUntil = Date.now() + 400;
@@ -2247,6 +2331,12 @@
     return _dirtyMemo.v;
   }
   window.cloudMarkDirty = function () { _markQuoteDirty(); };   // input/change を出さない変更（航路の追加など）から呼ぶ
+  // アプリが自動で入れる値（ログイン後の見積もり番号の自動採番など）は、ユーザーの変更ではない。
+  // 変更の前に未保存の入力が無ければ、変更後の内容を「保存済みと同じ」の基準にして、未保存の確認を出さない。
+  window.cloudAutoChange = function (fn) {
+    const clean = !_quoteDirty && !_dirtyKept;
+    try { fn(); } finally { if (clean) _resetQuoteDirty(); }
+  };
   // 行の追加・削除・複製・並べ替えは input/change を出さないため、明細の行の並び（id の列）の変化で数える。
   // 案件を開いた直後・新規作成の直後（表を作り直す間）は数えない。
   var _rowSig = null, _rowSigQuietUntil = 0;
@@ -2433,19 +2523,30 @@
   window.cloudMigrateLocalPresets = cloudMigrateLocalPresets;
   window.cloudDiscardLocalPresets = cloudDiscardLocalPresets;
   // 新規見積（ダッシュボード or 未ログインの「ログインせず作成」から）→ エディタへ
+  // まだ保存していない新しい案件の番号（使い回し用）。保存済みの案件を開いていたら空。
+  function _unsavedRefForReuse() {
+    if (_loadedCloudId) return '';
+    const el = document.getElementById('qf-ref');
+    return el ? el.value.trim() : '';
+  }
   function qpNewQuote() {
     if (window.qtOwnGuard && window.qtOwnGuard(() => qpNewQuote())) return;   // 別のタブで見積を開いているときは止めて聞く
+    const prevRef = _unsavedRefForReuse();
     _exitShareEditing();
     _clearQuoteForm();
     _loadedCloudId = null; _loadedCloudTs = null;
     _resetQspChat();   // 右レールの「申し送り」に前の案件の内容を残さない
     if (typeof setCurrentQuoteName === 'function') setCurrentQuoteName('');
     _applyShareMode('edit');
+    // 新しい案件にも見積もり番号を自動で付ける（以前は起動時・ログイン時にしか付かず、2件目以降は空のままだった）
+    if (typeof window.maybeAutoFillRef === 'function') window.maybeAutoFillRef({ reuse: prevRef });
     qpShowEditor();
     window.scrollTo({ top: 0, behavior: 'instant' });   // ダッシュボードを下までスクロールしていても、新規は先頭から
     qfRenderAttachments();
     if (typeof window.ciApplyNewCaseDefaults === 'function') window.ciApplyNewCaseDefaults();
     _resetQuoteDirty();
+    if (typeof window.quoteHistoryReset === 'function') window.quoteHistoryReset();   // 前の案件の「元に戻す」履歴を持ち越さない
+    if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 新しい画面のステップの「!」の記録を消して ① から
     quoteShowToast('🆕 新規見積を作成します', 'success', 2500);
   }
 
@@ -2467,6 +2568,7 @@
   }
   function qpdClearAdv() {
     _cloudFilterMode = _cloudFilterInco = _cloudFilterPol = _cloudFilterPod = _cloudFilterCarrier = '';
+    _cloudFilterPerson = '';
     _cloudFilterCustomer = '';
     ['qpdFilterMode','qpdFilterInco','qpdFilterPol','qpdFilterPod','qpdFilterCarrier'].forEach(id => { const e = document.getElementById(id); if (e) e.value = ''; });
     _applyCloudFilter();
@@ -2815,12 +2917,15 @@
     o = o || {};
     if (!_getClient() || !_cloudUser) { quoteShowToast('⚠️ 保管するには先に Google でログインしてください', 'warn'); return false; }
     // 未保存の確認は、モーダルを開く前（eiOpenStoreFromDashboard → cloudConfirmLeaveUnsaved）に済んでいる
+    const prevRef = _unsavedRefForReuse();
     _exitShareEditing();
     _clearQuoteForm();
     _loadedCloudId = null; _loadedCloudTs = null;
     _resetQspChat();
     if (typeof setCurrentQuoteName === 'function') setCurrentQuoteName('');
     _applyShareMode('edit');
+    // 保管した案件にも見積もり番号を付ける（あとで取り込む前から、メールの件名・検索に使えるように）
+    if (typeof window.maybeAutoFillRef === 'function') window.maybeAutoFillRef({ reuse: prevRef });
     const setV = (id, v) => { const e = document.getElementById(id); if (e && v) e.value = v; };
     setV('qf-customer', o.customer);
     setV('qf-memo', o.memo);
@@ -3153,6 +3258,7 @@
     const i = c.querySelector('.ccc-input'); if (i) setTimeout(() => i.focus(), 150);
   };
   window.cloudTagToggle = cloudTagToggle; window.cloudTagClear = cloudTagClear; window.cloudTagSetMode = cloudTagSetMode; window.cloudTagState = cloudTagState;
+  window.cloudPersonState = cloudPersonState; window.cloudFilterPerson = cloudFilterPerson;
   window.qpdTagQuickFilterInput  = qpdTagQuickFilterInput;
   window.qpdTagQuickFilterCommit = qpdTagQuickFilterCommit;
   window.cloudAddTag     = cloudAddTag;
@@ -3253,6 +3359,8 @@
     let resp;
     if (existingId) {
       const exId = existingId;
+      // 保存の直前に、いまも編集権を持っているかを確かめる（管理者が強制解放していたら保存しない）
+      if (_lockHeldId === exId && !(await _lockCheck(exId))) return;
       // フェーズ1：競合検知 — 自分がロードした後に他者が更新していないか
       let confirmed = false;
       if (exId === _loadedCloudId && _loadedCloudTs) {
@@ -3367,7 +3475,7 @@
 
     const z1On = f['cond-zone1-on'] === 'true' || f['cond-zone1-on'] === true;
     if (z1On) {
-      const z1 = [f['z1Place'], f['z1Country']].filter(Boolean).join(', ');
+      const z1 = [[f['z1Place'], f['z1Country']]].concat((() => { try { const a = JSON.parse(f['z1PlacesMore'] || '[]'); return Array.isArray(a) ? a.map(x => [x && x.p, x && x.c]) : []; } catch (_) { return []; } })()).map(x => x.filter(Boolean).join(', ')).filter(Boolean).join(' ／ ');
       if (z1) condRows.push(_cpKV('出発地', z1));
     }
     // 複数航路（z2-routes-data）対応。なければ単一フィールドにフォールバック
@@ -3419,7 +3527,7 @@
     });
     const z3On = f['cond-zone3-on'] === 'true' || f['cond-zone3-on'] === true;
     if (z3On) {
-      const z3 = [f['z3Place'], f['z3Country']].filter(Boolean).join(', ');
+      const z3 = [[f['z3Place'], f['z3Country']]].concat((() => { try { const a = JSON.parse(f['z3PlacesMore'] || '[]'); return Array.isArray(a) ? a.map(x => [x && x.p, x && x.c]) : []; } catch (_) { return []; } })()).map(x => x.filter(Boolean).join(', ')).filter(Boolean).join(' ／ ');
       if (z3) condRows.push(_cpKV('到着地', z3));
     }
 
@@ -3803,7 +3911,8 @@
       // 引用元で「入力完了」が押されていた日時・ユーザーを、インポートした行に「引用元の入力完了」として持たせる
       // （入力完了マーク自体は付けない＝この案件では未確認。引用元の行がさらに引用だったときも、その記録を引き継ぐ）
       const at = r.doneAt || r.srcDoneAt;
-      selected.push(at ? Object.assign({}, r, { srcDoneAt: at, srcDoneBy: r.doneAt ? (r.doneBy || '') : (r.srcDoneBy || ''), srcFrom: r.doneAt ? (_cpFullName || '') : (r.srcFrom || '') }) : r);
+      const imp = { k: 'case', at: new Date().toISOString(), by: (window.cloudCurrentUser && window.cloudCurrentUser()?.email) || '', from: _cpFullName || '' };
+      selected.push(Object.assign({}, r, { imp }, at ? { srcDoneAt: at, srcDoneBy: r.doneAt ? (r.doneBy || '') : (r.srcDoneBy || ''), srcFrom: r.doneAt ? (_cpFullName || '') : (r.srcFrom || '') } : {}));
       // 明細に紐づくリマーク行（💬 見積書に表示／🔒 社内メモ）も、明細の直後へ一緒に追加する
       if (withRemarks) (_cpRemarksByIdx[i] || []).forEach(m => { selected.push(m); remarkN++; });
     });
@@ -3893,6 +4002,8 @@
     if (typeof window.eiRefreshPendingBanner === 'function') window.eiRefreshPendingBanner();   // 📩 未取込の帯
     qfRenderAttachments();     // この案件の添付一覧を表示
     _resetQuoteDirty();        // 読込直後は未保存なし
+    if (typeof window.quoteHistoryReset === 'function') window.quoteHistoryReset();   // 前の案件の「元に戻す」履歴を持ち越さない
+    if (typeof window.e2CaseChanged === 'function') window.e2CaseChanged();   // 別の案件：ステップの記録を消して ① から
     _draftBarShow(id);         // 放置などで解放したときの未保存の下書きがあれば、復元／破棄の帯を出す
     const lk = _cloudRows.find(r => r.id === id);
     const by = lk ? _lockedByOther(lk) : null;
@@ -4408,7 +4519,7 @@
     const newData = JSON.parse(JSON.stringify(src.data));
     if (!newData.fields) newData.fields = {};
     // 新規案件としてのコピーのため、コピー元の「入力完了」マークは引き継がない
-    if (Array.isArray(newData.rows)) newData.rows.forEach(r => { if (r) { delete r.done; delete r.doneAt; delete r.doneBy; delete r.srcDoneAt; delete r.srcDoneBy; delete r.srcFrom; } });
+    if (Array.isArray(newData.rows)) newData.rows.forEach(r => { if (r) { delete r.done; delete r.doneAt; delete r.doneBy; delete r.srcDoneAt; delete r.srcDoneBy; delete r.srcFrom; delete r.imp; } });
     // ステータスもコピー元を引き継がず「下書き中」に戻す（下の insert の status 列と揃える）。
     // ここを揃えないと、コピー直後にこの案件を開いた際 data.fields の古いステータスで
     // 復元されてしまう（cloudSetStatus と同じ理由の食い違い）。
@@ -5556,7 +5667,7 @@
   window.qpDockAction      = qpDockAction;
   // ダッシュボード：詳細検索・並び替え・表示切替
   window.qpdToggleAdv   = qpdToggleAdv;
-  window.cloudRerenderDash = function () { try { _applyCloudFilter(); } catch (e) {} };   // 表示モード切替時に一覧を描き直す（js/ui-mode.js）
+  window.cloudRerenderDash = function () { try { _renderQpdStats(); _applyCloudFilter(); } catch (e) {} };   // 表示モード切替時に一覧を描き直す（js/ui-mode.js）
   window.qpdApplyAdv    = qpdApplyAdv;
   window.qpdClearAdv    = qpdClearAdv;
   window.qpdClearSearch = qpdClearSearch;

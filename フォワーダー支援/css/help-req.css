@@ -1,0 +1,57 @@
+/* help-req.css — 🆘 見積のヘルプ（js/quote/help-req.js）
+ * ダッシュボードの専用の 1 行（#hrRow）・案件カードの印（.hr-chip）・見積の画面の上のバーの札（#hrTb）
+ * 色：求めている＝赤み（#b42318）／対応中＝青（#2f5fb3）。文字は 12／13／14px。 */
+
+#hrRow.hr-row { display: flex; align-items: flex-start; gap: 12px; margin: 10px 0 12px; padding: 10px 12px; border: 1px solid #f3b4ab; border-left: 4px solid #d92d20; border-radius: 8px; background: #fff5f3; }
+#hrRow[hidden] { display: none; }
+#hrRow .hr-row-l { flex: none; display: inline-flex; flex-direction: column; gap: 2px; min-width: 96px; font-size: var(--text-sm, 13px); font-weight: 700; color: #b42318; line-height: 1.4; }
+#hrRow .hr-row-l b { font-size: var(--text-lg, 16px); }
+#hrRow .hr-row-l small { font-size: var(--text-xs, 12px); font-weight: 400; color: #2f5fb3; }
+#hrRow .hr-items { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+#hrRow .hr-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; background: #fff; border: 1px solid #fadcd6; }
+#hrRow .hr-item.is-taken { border-color: #c9d7f0; background: #f5f8fd; }
+#hrRow .hr-item-b { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#hrRow .hr-item-t { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: var(--text-base, 14px); }
+#hrRow .hr-case { all: unset; cursor: pointer; color: #2f5fb3; text-decoration: underline; text-underline-offset: 2px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm, 13px); }
+#hrRow .hr-case:focus-visible { outline: 2px solid #2f5fb3; outline-offset: 2px; }
+#hrRow .hr-ago { color: #5a6475; font-size: var(--text-xs, 12px); }
+#hrRow .hr-item-n { color: #344054; font-size: var(--text-sm, 13px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hrRow .hr-item-s { color: #2f5fb3; font-size: var(--text-xs, 12px); font-weight: 700; }
+#hrRow .hr-item-a { flex: none; display: flex; gap: 6px; }
+
+.hr-av { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-size: var(--text-xs, 12px); font-weight: 700; }
+
+.hr-b, #tab-quote-make #qpDashboard .hr-b, #tab-quote-make #saveToolbar .hr-b { box-sizing: border-box; min-height: 32px; padding: 0 12px; border: 1px solid #98a2b3; border-radius: 6px; background: #fff; color: #1d2939; font: inherit; font-size: var(--text-sm, 13px); cursor: pointer; white-space: nowrap; }
+.hr-b.is-sm, #tab-quote-make #qpDashboard .hr-b.is-sm, #tab-quote-make #saveToolbar .hr-b.is-sm { min-height: 30px; padding: 0 10px; }
+.hr-b.is-pri, #tab-quote-make #qpDashboard .hr-b.is-pri, #tab-quote-make #saveToolbar .hr-b.is-pri { background: #d92d20; border-color: #d92d20; color: #fff; font-weight: 700; }
+.hr-b:hover { filter: brightness(.96); }
+.hr-b:focus-visible { outline: 2px solid #2f5fb3; outline-offset: 2px; }
+
+/* 案件カードの印 */
+#tab-quote-make #qpDashboard .hr-chip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 12px 0; padding: 6px 10px; border-radius: 6px; border: 1px solid #f3b4ab; background: #fff5f3; font-size: var(--text-sm, 13px); }
+#tab-quote-make #qpDashboard .hr-chip.is-taken { border-color: #c9d7f0; background: #f5f8fd; }
+#tab-quote-make #qpDashboard .hr-chip-t { font-weight: 700; color: #b42318; }
+#tab-quote-make #qpDashboard .hr-chip.is-taken .hr-chip-t { color: #2f5fb3; }
+#tab-quote-make #qpDashboard .hr-chip-w { color: #5a6475; font-size: var(--text-xs, 12px); }
+#tab-quote-make #qpDashboard .hr-chip-n { color: #344054; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tab-quote-make #qpDashboard .hr-chip-a { margin-left: auto; display: flex; gap: 6px; }
+
+/* 見積の画面の上のバー */
+.hr-tb { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+.hr-tb[hidden] { display: none; }
+.hr-tb-t { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 13px; background: #fdecea; color: #b42318; font-size: var(--text-xs, 12px); font-weight: 700; white-space: nowrap; }
+.hr-tb-t.is-taken { background: #e7eefb; color: #2f5fb3; }
+
+.hr-note-box { margin-top: 8px; }
+.hr-note-l { display: block; margin-bottom: 4px; font-size: var(--text-sm, 13px); color: #344054; }
+.hr-note-in { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #98a2b3; border-radius: 6px; font: inherit; font-size: var(--text-base, 14px); resize: vertical; }
+
+@media (max-width: 600px) {
+  #hrRow.hr-row { flex-direction: column; gap: 8px; }
+  #hrRow .hr-row-l { flex-direction: row; align-items: baseline; gap: 8px; }
+  #hrRow .hr-item { flex-wrap: wrap; }
+  #hrRow .hr-item-a { width: 100%; justify-content: flex-end; }
+  .hr-b, .hr-b.is-sm, #tab-quote-make #qpDashboard .hr-b, #tab-quote-make #qpDashboard .hr-b.is-sm { min-height: 44px; padding: 0 14px; }
+  .hr-tb .hr-b { display: none; }   /* スマホの上のバーは札だけ（操作は「⋯」から） */
+}
+@media print { #hrRow, .hr-chip, .hr-tb { display: none !important; } }

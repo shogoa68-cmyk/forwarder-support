@@ -139,6 +139,16 @@ window.SharedCalc = (function () {
   // 小数 6 桁で丸めてから切り上げる。
   function jpyRound(v) { return Math.ceil(Math.round((v || 0) * 1e6) / 1e6); }
 
+  // ---- 消費税（全経路で統一・2026-12） ----
+  // 消費税は「課税対象（円）の合計」に税率を掛けて 1 回だけ計算し、1 円未満は切り捨てる
+  // （インボイス制度の「1 つの書類につき税率ごとに 1 回の端数処理」に合わせる）。
+  // 以前は行ごとに切り上げて足していたため、課税の行が多いほど数円ずつ多くなっていた。
+  // 画面の合計・御見積書・メール本文・プレビュー・Excel はすべてこの関数を使う。
+  function taxAmount(taxableJpy, rate) {
+    const r = (rate == null) ? 0.10 : rate;
+    return Math.floor(Math.round((taxableJpy || 0) * r * 1e6) / 1e6);
+  }
+
   /** マークアップ率(値入率)(%) = (売上 - 原価) / 原価 × 100。原価が 0 以下なら 0 */
   function markupPct(billing, cost) {
     const c = cost || 0;
@@ -155,6 +165,6 @@ window.SharedCalc = (function () {
     containerSpecs,
     suggestContainers,
     grossMarginPct, markupPct,
-    jpyRound,
+    jpyRound, taxAmount,
   };
 })();
