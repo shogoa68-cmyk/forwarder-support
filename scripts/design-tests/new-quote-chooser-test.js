@@ -96,7 +96,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // ===== 入口 =====
   await p.click('.qpd-newcard'); await p.waitForTimeout(250);
   ok('「新規見積を作成」でモーダルが開く（すぐには編集画面へ行かない）', await q('#nqOverlay') && await q('#qpDashboard') && !(await p.evaluate(() => document.getElementById('qpEditor') && !document.getElementById('qpEditor').hidden && getComputedStyle(document.getElementById('qpEditor')).display !== 'none')), null);
-  ok('2 つの選択肢（一から作成／似ている案件を参考に作成）', (await p.evaluate(() => [...document.querySelectorAll('#nqOverlay .nq-card b')].map(b => b.textContent))).join() === '一から作成,似ている案件を参考に作成', null);
+  ok('3 つの選択肢（一から作成／依頼の文から作成／似ている案件を参考に作成）', (await p.evaluate(() => [...document.querySelectorAll('#nqOverlay .nq-card b')].map(b => b.textContent))).join() === '一から作成,依頼の文から作成,似ている案件を参考に作成', null);
   ok('案件があるので「似ている案件」は押せる', await p.evaluate(() => !document.querySelector('.nq-card[data-nq="similar"]').disabled), null);
   await p.keyboard.press('Escape'); await p.waitForTimeout(150);
   ok('Esc で閉じる', !(await q('#nqOverlay')), null);

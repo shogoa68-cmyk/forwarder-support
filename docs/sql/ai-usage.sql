@@ -11,7 +11,7 @@
 create table if not exists public.ai_usage_log (
   id             uuid primary key default gen_random_uuid(),
   fn             text not null default 'ai-ocr',          -- どの機能か
-  action         text not null default 'read' check (action in ('read', 'readText', 'ask', 'readCard', 'term', 'readDates')),   -- read＝画像／readText＝文／ask＝AI トレーナーの質問／readCard＝名刺／term＝用語集の下書き／readDates＝お知らせの日付の読み取り
+  action         text not null default 'read' check (action in ('read', 'readText', 'ask', 'readCard', 'term', 'readDates', 'readRoute')),   -- read＝画像／readText＝文／ask＝AI トレーナーの質問／readCard＝名刺／term＝用語集の下書き／readDates＝お知らせの日付の読み取り／readRoute＝依頼の文からルート・貨物
   result         text not null default 'ok',              -- ok／refused／too_long／bad_output（失敗でも料金はかかる）
   used_by        text not null default '',                -- 使った人（メール・小文字）
   model          text not null default '',
@@ -25,7 +25,7 @@ create table if not exists public.ai_usage_log (
 );
 -- 前の版で作った表にも「ask」（AI トレーナー）・「term」（用語集の下書き）を足す（何度流しても安全）
 alter table public.ai_usage_log drop constraint if exists ai_usage_log_action_check;
-alter table public.ai_usage_log add constraint ai_usage_log_action_check check (action in ('read', 'readText', 'ask', 'readCard', 'term', 'readDates'));
+alter table public.ai_usage_log add constraint ai_usage_log_action_check check (action in ('read', 'readText', 'ask', 'readCard', 'term', 'readDates', 'readRoute'));
 create index if not exists ai_usage_log_created on public.ai_usage_log (created_at desc);
 
 alter table public.ai_usage_log enable row level security;
