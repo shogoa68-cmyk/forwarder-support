@@ -70,6 +70,7 @@ check "もう一度流しても安全（ask は残る）" "1" "$($PSQL -At -f "$
 check "名刺の読み取り（readCard）も書ける" "1" "$(as service_role x "with i as (insert into public.ai_usage_log (fn,action,result,used_by,model,input_tokens,output_tokens,cost_usd,rows) values ('ai-ocr','readCard','ok','member@example.com','claude-opus-5-5',1500,200,0.01,1) returning 1) select count(*) from i")"
 check "お知らせの日付の読み取り（readDates）も書ける" "1" "$(as service_role x "with i as (insert into public.ai_usage_log (fn,action,result,used_by,model,input_tokens,output_tokens,cost_usd,rows) values ('ai-ocr','readDates','ok','member@example.com','claude-opus-5-5',1500,200,0.01,1) returning 1) select count(*) from i")"
 check "ルート・貨物の読み取り（readRoute）も書ける" "1" "$(as service_role x "with i as (insert into public.ai_usage_log (fn,action,result,used_by,model,input_tokens,output_tokens,cost_usd,rows) values ('ai-ocr','readRoute','ok','member@example.com','claude-opus-5-5',1200,300,0.01,8) returning 1) select count(*) from i")"
+check "リマークの読み取り（readRemarks）も書ける" "1" "$(as service_role x "with i as (insert into public.ai_usage_log (fn,action,result,used_by,model,input_tokens,output_tokens,cost_usd,rows) values ('ai-ocr','readRemarks','ok','member@example.com','claude-opus-5-5',1200,300,0.01,8) returning 1) select count(*) from i")"
 check "知らない種類は入らない" "check" "$($PSQL -At -c "insert into public.ai_usage_log (action) values ('other')" 2>&1 | grep -o 'check' | head -1)"
 
 echo "$PASS 項目 OK / $FAIL 件 NG"; [ "$FAIL" = 0 ]

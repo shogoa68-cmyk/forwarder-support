@@ -1,0 +1,39 @@
+/* 🤖 リマーク（条件・免責）を AI で読む（js/quote/remark-ai.js・2026-12）
+   箱・ボタン・注意書きは route-ai.css の .ra-* をそのまま使う。ここは確認画面の一覧と入口のボタンだけ */
+#tab-quote-make #rsTools .rma-open-btn { border-style: solid; border-color: var(--pol-pri, #2f5fb3); color: var(--pol-pri, #2f5fb3); font-weight: 700; background: #f3f7fd; }
+#tab-quote-make #rsTools .rma-open-btn:hover { background: #e8f0fb; }
+
+.rma-box { width: min(860px, 100%); }
+.rma-img-row { margin: 10px 0 0; font-size: var(--text-sm, 13px); color: #475467; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rma-legend { font-size: var(--text-xs, 12px); color: #5a6475; }
+.rma-tools { display: flex; gap: 6px; margin: 4px 0 8px; }
+.rma-mini { min-height: 30px; padding: 4px 10px; font-size: var(--text-xs, 12px); }
+.rma-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rma-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; }
+.rma-item.is-on { border-color: #9db5dc; background: #f5f8fd; }
+.rma-ck { padding-top: 6px; cursor: pointer; }
+.rma-ck input { width: 18px; height: 18px; cursor: pointer; }
+.rma-main { flex: 1; min-width: 0; }
+.rma-ja { width: 100%; box-sizing: border-box; border: 1px solid transparent; border-radius: 6px; padding: 5px 8px; font: inherit; font-size: var(--text-sm, 13px); line-height: 1.6; resize: vertical; background: transparent; color: #1d2939; }
+.rma-ja:hover { border-color: #d0d5dd; background: #fff; }
+.rma-ja:focus { outline: 2px solid rgba(47, 95, 179, .25); border-color: var(--pol-pri, #2f5fb3); background: #fff; }
+.rma-item:not(.is-on) .rma-ja { color: #667085; }
+.rma-en { margin: 2px 8px 0; font-size: var(--text-xs, 12px); color: #5a6475; line-height: 1.5; }
+.rma-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 8px 0; }
+.rma-tag { display: inline-block; padding: 0 8px; border-radius: 9px; font-size: var(--text-xs, 12px); line-height: 20px; background: #f2f4f7; color: #344054; }
+.rma-tag.is-kind { background: #eef3fb; color: #24497f; }
+.rma-tag.is-int { background: #fdebd3; color: #8a4b08; }
+.rma-tag.is-dup { background: #e4e7ec; color: #475467; }
+.rma-tag.is-pre { background: #dcf3e4; color: #1e6b41; }
+.rma-star { border: 1px dashed #98a2b3; background: #fff; color: #475467; border-radius: 6px; padding: 0 8px; font-size: var(--text-xs, 12px); line-height: 20px; cursor: pointer; }
+.rma-star:hover { border-style: solid; border-color: var(--pol-pri, #2f5fb3); color: var(--pol-pri, #2f5fb3); }
+.rma-dict { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: var(--text-sm, 13px); color: #344054; cursor: pointer; }
+.rma-dict input { margin-top: 3px; }
+
+@media (max-width: 600px) {
+  .rma-ck input { width: 22px; height: 22px; }
+  .rma-mini { min-height: 40px; }
+  .rma-star { line-height: 32px; }
+  .rma-foot .ra-btn, .rma-box .ra-foot .ra-btn { min-height: 44px; }
+}
+@media print { #tab-quote-make #rsTools .rma-open-btn { display: none; } }
