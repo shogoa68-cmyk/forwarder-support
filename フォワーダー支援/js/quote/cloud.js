@@ -3475,7 +3475,7 @@
 
     const z1On = f['cond-zone1-on'] === 'true' || f['cond-zone1-on'] === true;
     if (z1On) {
-      const z1 = [f['z1Place'], f['z1Country']].filter(Boolean).join(', ');
+      const z1 = [[f['z1Place'], f['z1Country']]].concat((() => { try { const a = JSON.parse(f['z1PlacesMore'] || '[]'); return Array.isArray(a) ? a.map(x => [x && x.p, x && x.c]) : []; } catch (_) { return []; } })()).map(x => x.filter(Boolean).join(', ')).filter(Boolean).join(' ／ ');
       if (z1) condRows.push(_cpKV('出発地', z1));
     }
     // 複数航路（z2-routes-data）対応。なければ単一フィールドにフォールバック
@@ -3527,7 +3527,7 @@
     });
     const z3On = f['cond-zone3-on'] === 'true' || f['cond-zone3-on'] === true;
     if (z3On) {
-      const z3 = [f['z3Place'], f['z3Country']].filter(Boolean).join(', ');
+      const z3 = [[f['z3Place'], f['z3Country']]].concat((() => { try { const a = JSON.parse(f['z3PlacesMore'] || '[]'); return Array.isArray(a) ? a.map(x => [x && x.p, x && x.c]) : []; } catch (_) { return []; } })()).map(x => x.filter(Boolean).join(', ')).filter(Boolean).join(' ／ ');
       if (z3) condRows.push(_cpKV('到着地', z3));
     }
 

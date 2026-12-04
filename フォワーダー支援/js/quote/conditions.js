@@ -12,7 +12,7 @@
     if (!confirm('貨物情報・引き合い条件をクリアしますか？')) return;
     ['z2Carrier','z2Service','z2CarrierRole','z2ActualCarrier','z2Pol','z2Via','z2Pod','z2Icd','z2PolCountry','z2ViaCountry','z2PodCountry','z2Tt','cond-origin','cond-dest','cond-cargo','cond-hs','cond-hs-basic','cond-hs-pref','cond-hs-pref-note',
      'cond-packing','cond-packing-preset','condFreeText','cond-cargo-unknown-note',
-     'cond-origin-country','cond-dest-country','z1Place','z1Country','z3Place','z3Country',
+     'cond-origin-country','cond-dest-country','z1Place','z1Country','z3Place','z3Country','z1PlacesMore','z3PlacesMore',
      'cond-container-count']
       .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     ['cond-incoterms','cond-incoterms-ret','cond-handling','cond-mode','cond-container-type','cond-hazmat']
@@ -32,6 +32,7 @@
     if (typeof _applyCargoUnknownUI === 'function') _applyCargoUnknownUI();
     const _crp = document.getElementById('calcResultsPanel');
     if (_crp) _crp.style.display = 'none';
+    if (typeof window.zpSync === 'function') window.zpSync();
   }
 
   // 航路の契約先役割ラベル（航路チップ・各種テキスト出力で共用）
@@ -76,8 +77,9 @@
     const pod    = _r0 ? _r0.pod : g('z2Pod');
     const z1p    = g('z1Place');   const z1c = g('z1Country');
     const z3p    = g('z3Place');   const z3c = g('z3Country');
-    const origin = [z1p, z1c].filter(Boolean).join(', ');
-    const dest   = [z3p, z3c].filter(Boolean).join(', ');
+    // 集荷地・配送先が複数あるとき（multi-places.js）は「川崎市, 日本 ／ 横浜市, 日本」とつなぐ
+    const origin = (typeof window.zpText === 'function') ? window.zpText(1) : [z1p, z1c].filter(Boolean).join(', ');
+    const dest   = (typeof window.zpText === 'function') ? window.zpText(3) : [z3p, z3c].filter(Boolean).join(', ');
     // 複数航路：有効（enabled）航路のみ返す
     const routes = _activeRoutes.slice();
     return {
@@ -892,6 +894,7 @@
     if (typeof window.ciSync === 'function') window.ciSync();
     if (typeof window.cfSync === 'function') window.cfSync();
     if (typeof window.htSync === 'function') window.htSync();
+    if (typeof window.zpSync === 'function') window.zpSync();
     if (typeof window.icdRefresh === 'function') window.icdRefresh();
     if (typeof window.rfSync === 'function') window.rfSync();
     if (typeof window.cgSync === 'function') window.cgSync();
@@ -2205,7 +2208,7 @@
   }
 
   // ===== 案ごとの集荷地・配送先（出発地側／到着地側の「場所」「国」）=====
-  const _PLACE_IDS = ['z1Place', 'z1Country', 'z3Place', 'z3Country'];
+  const _PLACE_IDS = ['z1Place', 'z1Country', 'z3Place', 'z3Country', 'z1PlacesMore', 'z3PlacesMore'];   // 2 か所目以降（multi-places.js の隠し項目）も案ごと
   function _readPlaces() {
     const o = {};
     _PLACE_IDS.forEach(id => { const el = document.getElementById(id); o[id] = el ? el.value : ''; });
