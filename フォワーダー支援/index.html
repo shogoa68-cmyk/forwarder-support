@@ -29,6 +29,7 @@
 <link rel="stylesheet" href="css/industry-news.css">
 <link rel="stylesheet" href="css/glossary.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
+<link rel="stylesheet" href="css/cal-ai.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
 <link rel="stylesheet" href="css/org-teams.css">
@@ -5186,6 +5187,7 @@
       <button class="cal-add-btn" id="calHistBtn" onclick="openCalHistory()" hidden title="編集履歴を表示">🕘 履歴</button>
       <button class="cal-add-btn" id="calAddHolBtn" onclick="openAddCalHolidayModal()" hidden>＋ 協力会社休業日</button>
       <button class="cal-add-btn" id="calAddSurBtn" onclick="openAddCalSurchargeModal()" hidden>＋ サーチャージ適用日</button>
+      <button class="cal-add-btn cal-ai-btn" id="calAiBtn" onclick="calAiOpen()" hidden title="休業案内・料金改定・祝日のお知らせの文や画像から、AI が日付を読み取ります（確かめてから登録します）">🤖 お知らせから読み取る</button>
     </div>
 
     <div class="cal-filters">
@@ -5304,6 +5306,8 @@
 <script src="js/ui-mode.js"></script>
 <script src="js/bookmarks.js"></script>
 <script src="js/calendar.js"></script>
+<!-- 🤖 お知らせの文・画像から日付を読み取って、カレンダー・進行管理の締め切りへ登録する（js/cal-ai.js） -->
+<script src="js/cal-ai.js"></script>
 <script src="js/similar-quotes.js"></script>
 <script src="js/quote/scenario.js"></script>
 <script src="js/quote/compare.js"></script>

@@ -92,6 +92,17 @@ AI を 1 回使うたびに、使った量（トークン）と料金の目安�
 - ［✍️ 署名から追加］は AI を使わず、外部にも送りません（規則だけで振り分け）。鍵とは関係なくいつでも使えます。
 - これは社内の確認を進めるための手順で、法的な判断の代わりにはなりません。
 
+## 📅 お知らせから日付を読み取る（カレンダー・進行管理の締め切り）
+
+協力会社の休業案内・船会社の料金改定（サーチャージ）・海外の祝日の案内・本船スケジュール／ブッキング確認の文や PDF・画像から、日付を AI で読み取り、**人が確かめてから**登録します（AI は登録しません）。
+
+- 入口：📅 カレンダーの［🤖 お知らせから読み取る］（ログイン中だけ）／📦 進行管理のチェックリストの「日程・締め切り」の［🤖 お知らせの文・画像から読み取る］。
+- 文は、送る前に社名・人名・メール・電話・URL・郵便番号を伏せ、**送る文を見せて確認の印を付けてから**送ります。画像は伏せられないので、写っているものの確認の印を付けてから送ります（PDF は文字があれば文として、スキャンなら先頭 3 ページを画像で）。
+- 会社名は AI に送らないので、協力会社の休業日・サーチャージの船会社は、画面の「だれからのお知らせ？」で選びます。
+- 登録先は今までの表（`calendar_holidays`・`calendar_surcharges`）と、開いているチェックリストの締め切り。同じものがすでにあれば登録しません。
+
+**管理者の作業**：①**Edge Function「ai-ocr」を入れ直す**（`supabase/ai-ocr-single/index.ts` を貼り直す。新しい操作 `readDates`）②**`docs/sql/ai-usage.sql` を流し直す**（記録の種類に `readDates` を足しました。何度流しても安全）。Secrets は今までのまま。
+
 ## 制限・未実施
 - 1 人 1 分に 6 回まで（目安）。画像は 4.5MB まで（画面で長辺 2000px に縮めるので普段は 1MB 以下）。
 - PDF は 1 ページずつ（ページを切り替えて、それぞれ送る）。
@@ -100,6 +111,6 @@ AI を 1 回使うたびに、使った量（トークン）と料金の目安�
 
 ## 試験
 - `node scripts/ai-ocr-tests/ai-ocr-test.mjs`（Edge Function の判断と入口・偽の Claude API。`TARGET=single` で 1 枚版）
-- `node scripts/design-tests/ai-ocr-test.js`・`ai-text-test.js`（画面。`THEME=1`／`W=390` も）
+- `node scripts/design-tests/ai-ocr-test.js`・`ai-text-test.js`・`cal-ai-test.js`（画面。`THEME=1`／`THEME=classic`／`W=390` も）
 - `bash scripts/sql-tests/ai-usage-sql-test.sh`（料金の記録の表・使い捨ての PostgreSQL）
 - `node scripts/design-tests/master-card-test.js`（署名・名刺の画面。`THEME=1`／`W=390` も）・`bash scripts/sql-tests/app-settings-sql-test.sh`（名刺の確認の表）

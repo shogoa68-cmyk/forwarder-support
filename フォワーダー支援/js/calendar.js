@@ -95,6 +95,8 @@ async function _calLoad() {
   if (histBtn)   histBtn.hidden   = !user;
   if (addHolBtn) addHolBtn.hidden = !user;
   if (addSurBtn) addSurBtn.hidden = !user;
+  const aiBtn = document.getElementById('calAiBtn');
+  if (aiBtn) aiBtn.hidden = !user;
 
   if (!user) {
     if (grid) grid.innerHTML =
@@ -728,6 +730,7 @@ function closeCalHistory(e) {
 
 // ---------- window 公開 ----------
 window.initCalendarTab        = initCalendarTab;
+window.calReload             = _calLoad;   // 🤖 お知らせからの登録（js/cal-ai.js）のあとに読み直す
 window.calPrevMonth           = calPrevMonth;
 window.calNextMonth           = calNextMonth;
 window.calGoToday             = calGoToday;
