@@ -1,0 +1,82 @@
+/* 🤖 依頼の文からルート・貨物を入れる（js/quote/route-ai.js・2026-12） */
+#tab-quote-make .ra-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 12px; padding: 8px 12px; border: 1px dashed #9db5dc; border-radius: 8px; background: #f3f7fd; }
+#tab-quote-make .ra-bar-btn { border: 1px solid var(--pol-pri, #2f5fb3); background: #fff; color: var(--pol-pri, #2f5fb3); font-weight: 700; border-radius: 6px; padding: 6px 12px; font-size: var(--text-sm, 13px); cursor: pointer; min-height: 34px; }
+#tab-quote-make .ra-bar-btn:hover { background: #e8f0fb; }
+#tab-quote-make .ra-bar-sub { font-size: var(--text-xs, 12px); color: #5a6475; }
+html.editor-v2 #tab-quote-make:not([data-e2="2"]) .ra-bar { display: none; }
+
+.ra-overlay { position: fixed; inset: 0; z-index: 2400; background: rgba(16, 24, 40, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.ra-overlay[hidden] { display: none; }
+.ra-box { background: #fff; color: #1d2939; width: min(920px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; border-radius: 12px; box-shadow: 0 16px 48px rgba(16, 24, 40, .25); font-size: var(--text-base, 14px); line-height: 1.5; }
+.ra-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #e4e7ec; font-size: var(--text-lg, 16px); }
+.ra-head b { flex: 1; }
+.ra-x { border: 0; background: transparent; font-size: 18px; width: 36px; height: 36px; border-radius: 6px; cursor: pointer; color: #475467; }
+.ra-x:hover { background: #f2f4f7; }
+.ra-body { padding: 12px 16px; overflow: auto; flex: 1; }
+.ra-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid #e4e7ec; flex-wrap: wrap; }
+.ra-sp { flex: 1; }
+.ra-btn { border: 1px solid #98a2b3; background: #fff; color: #344054; border-radius: 6px; padding: 7px 14px; font-size: var(--text-sm, 13px); cursor: pointer; min-height: 36px; font-weight: 600; }
+.ra-btn:hover:not(:disabled) { background: #f2f4f7; }
+.ra-btn.ra-pri { background: var(--pol-pri, #2f5fb3); border-color: var(--pol-pri, #2f5fb3); color: #fff; }
+.ra-btn.ra-pri:hover:not(:disabled) { background: #264f96; }
+.ra-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ra-desc { margin: 0 0 10px; color: #344054; font-size: var(--text-sm, 13px); line-height: 1.7; }
+.ra-text { width: 100%; box-sizing: border-box; min-height: 240px; border: 1px solid #d0d5dd; border-radius: 8px; padding: 10px 12px; font: inherit; font-size: var(--text-sm, 13px); line-height: 1.6; resize: vertical; }
+.ra-text:focus, .ra-in:focus { outline: 2px solid rgba(47, 95, 179, .25); border-color: var(--pol-pri, #2f5fb3); }
+.ra-note { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: #f2f4f7; font-size: var(--text-sm, 13px); color: #344054; }
+.ra-note.is-warn { background: #fff7e6; border: 1px solid #f5d08a; color: #7a4a00; }
+.ra-note ul { margin: 4px 0 0; padding-left: 18px; }
+.ra-cost { margin-top: 8px; font-size: var(--text-xs, 12px); color: #5a6475; }
+.ra-tbl { width: 100%; border-collapse: collapse; font-size: var(--text-sm, 13px); }
+.ra-tbl thead th { text-align: left; font-size: var(--text-xs, 12px); color: #5a6475; font-weight: 600; padding: 4px 6px; border-bottom: 1px solid #e4e7ec; }
+.ra-tbl .ra-sec th { text-align: left; padding: 10px 6px 4px; font-size: var(--text-sm, 13px); color: #1d2939; border-bottom: 1px solid #e4e7ec; }
+.ra-tbl td, .ra-tbl tbody th[scope=row] { padding: 6px; border-bottom: 1px solid #f2f4f7; vertical-align: top; text-align: left; }
+.ra-tbl tbody th[scope=row] { font-weight: 600; white-space: nowrap; width: 9.5em; }
+.ra-tbl .ra-ck { width: 32px; text-align: center; }
+.ra-tbl .ra-ck input { width: 18px; height: 18px; margin-top: 6px; cursor: pointer; }
+.ra-row:not(.is-on) td.ra-v, .ra-row:not(.is-on) th[scope=row] { opacity: .6; }
+.ra-cur { color: #5a6475; width: 26%; word-break: break-word; }
+.ra-in { border: 1px solid #d0d5dd; border-radius: 6px; padding: 5px 8px; font: inherit; font-size: var(--text-sm, 13px); min-height: 32px; box-sizing: border-box; max-width: 100%; background: #fff; }
+input.ra-in:not(.ra-num) { width: 100%; }
+textarea.ra-in { width: 100%; resize: vertical; }
+.ra-num { width: 5.5em; }
+.ra-pl { display: flex; gap: 6px; margin-bottom: 4px; }
+.ra-pl .ra-pl-c { max-width: 9em; }
+.ra-ct { display: inline-flex; align-items: center; gap: 4px; margin: 0 10px 4px 0; }
+.ra-pk { border-collapse: collapse; width: 100%; }
+.ra-pk th { font-size: var(--text-xs, 12px); color: #5a6475; font-weight: 600; text-align: left; padding: 2px 4px; }
+.ra-pk td { padding: 2px 4px; border: 0; }
+.ra-pk .ra-dim { white-space: nowrap; }
+.ra-pk .ra-dim .ra-num { width: 4.2em; }
+.ra-cc { display: inline-block; margin-top: 4px; font-size: var(--text-xs, 12px); color: #475467; }
+.ra-mark { display: block; margin-top: 2px; font-size: var(--text-xs, 12px); font-weight: 600; color: #9a4a06; }
+.ra-sub { margin-top: 2px; font-size: var(--text-xs, 12px); color: #5a6475; }
+.ra-same { color: #1e7a4a; font-weight: 600; }
+.ra-empty { color: #98a2b3; }
+.ra-repl { display: block; font-size: var(--text-xs, 12px); color: #9a4a06; }
+.ra-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+body.ra-open { overflow: hidden; }
+@media (max-width: 600px) {
+  .ra-overlay { padding: 0; align-items: flex-end; }
+  .ra-box { max-height: 92vh; border-radius: 12px 12px 0 0; }
+  .ra-btn, .ra-in, .ra-bar-btn { min-height: 44px; }
+  .ra-tbl thead { display: none; }
+  .ra-tbl tr.ra-row { display: grid; grid-template-columns: 32px 1fr; gap: 2px 6px; padding: 6px 0; border-bottom: 1px solid #e4e7ec; }
+  .ra-tbl tr.ra-row > * { border: 0; padding: 2px 0; }
+  .ra-tbl tr.ra-row th[scope=row] { width: auto; white-space: normal; }
+  .ra-tbl tr.ra-row td.ra-v, .ra-tbl tr.ra-row td.ra-cur { grid-column: 2; width: auto; }
+  .ra-tbl tr.ra-row td.ra-cur::before { content: 'いまの値：'; }
+  .ra-tbl .ra-sec { display: block; }
+  .ra-tbl .ra-sec th { display: block; }
+  .ra-pk, .ra-pk tbody, .ra-pk tr { display: block; }
+  .ra-pk tr:first-child { display: none; }
+  .ra-pk td { display: inline-block; }
+  #tab-quote-make .ra-bar-sub { display: none; }
+}
+@media print { #tab-quote-make .ra-bar, .ra-overlay { display: none !important; } }
+/* 新規見積の入口：カードが 3 枚になったので 3 列（スマホは 1 列） */
+#nqOverlay .nq-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 680px) { #nqOverlay .nq-cards { grid-template-columns: 1fr; } }
+
+/* 新画面の「⋯」：取り込みの区分の中に並べる */
+html.editor-v2 #tbMenuMore #raMenuItem { order: 2; }
