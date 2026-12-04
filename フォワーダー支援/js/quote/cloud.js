@@ -1584,7 +1584,7 @@
       return '<div class="qpd-row qpd-row--simple' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' + _crownHtml(r) +
         linkChk +
         _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
-        '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + hm.post + '</span>' +
+        '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + ((m && m.ref && window.refCopyHtml) ? window.refCopyHtml(m.ref) : '') + hm.post + '</span>' +
         '<span class="qpd-row-cust">' + _custDealChip(cust) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
         '<span class="qpd-row-route">' + escHtml(routePlain) + '</span>' +
         '<span class="qpd-row-ts">' + ts + '</span>' +
@@ -3475,7 +3475,7 @@
 
     const z1On = f['cond-zone1-on'] === 'true' || f['cond-zone1-on'] === true;
     if (z1On) {
-      const z1 = [f['z1Place'], f['z1Country']].filter(Boolean).join(', ');
+      const z1 = [[f['z1Place'], f['z1Country']]].concat((() => { try { const a = JSON.parse(f['z1PlacesMore'] || '[]'); return Array.isArray(a) ? a.map(x => [x && x.p, x && x.c]) : []; } catch (_) { return []; } })()).map(x => x.filter(Boolean).join(', ')).filter(Boolean).join(' ／ ');
       if (z1) condRows.push(_cpKV('出発地', z1));
     }
     // 複数航路（z2-routes-data）対応。なければ単一フィールドにフォールバック
@@ -3527,7 +3527,7 @@
     });
     const z3On = f['cond-zone3-on'] === 'true' || f['cond-zone3-on'] === true;
     if (z3On) {
-      const z3 = [f['z3Place'], f['z3Country']].filter(Boolean).join(', ');
+      const z3 = [[f['z3Place'], f['z3Country']]].concat((() => { try { const a = JSON.parse(f['z3PlacesMore'] || '[]'); return Array.isArray(a) ? a.map(x => [x && x.p, x && x.c]) : []; } catch (_) { return []; } })()).map(x => x.filter(Boolean).join(', ')).filter(Boolean).join(' ／ ');
       if (z3) condRows.push(_cpKV('到着地', z3));
     }
 

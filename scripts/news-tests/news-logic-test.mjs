@@ -32,7 +32,8 @@ eq(bad.article.topics, ['人事・その他'], '形：テーマが無ければ�
 eq(S.normalizeDigest({ pub_date: '2026-11-27', headline: 'h', bullets: 'a、b' }).digest.bullets, ['a', 'b'], '形：まとめの要点は文字でも配列にする');
 const hd = S.parseJmdHeader('題名|日本海事新聞 電子版\n\n2026年11⽉27⽇ デイリー版1⾯ コンテナ\n\n本文 https://www.jmd.co.jp/article.php?no=123 ');
 eq(hd, { pub_date: '2026-11-27', edition: 'デイリー版1面', section: 'コンテナ', url: 'https://www.jmd.co.jp/article.php?no=123' }, '形：PDF の先頭から掲載日・版面・面・URL を読む（康煕部首の「⽉」も）');
-eq(S.TOPIC_KEYS.length, 12, '形：テーマは 12 個');
+eq(S.TOPIC_KEYS.length, 13, '形：テーマは 13 個');
+eq(S.TOPIC_KEYS.includes('DX・サイバーポート') && S.TOPIC_KEYS[S.TOPIC_KEYS.length - 1] === '人事・その他', true, '形：DX・サイバーポートがあり、人事・その他は最後');
 eq(['東京港', '羽田空港', '関西国際空港', '香港', '天津新港', '津港', '横浜'].map(S.portName), ['東京', '羽田', '関西', '香港', '天津新港', '津港', '横浜'], '形：港名の後ろの「港」「空港」を外す（香港・〇〇新港・1 文字になる名前はそのまま）');
 eq(S.normalizeArticle({ ...good, ports: ['東京港', '東京', '横浜港'] }).article.ports, ['東京', '横浜'], '形：港名は「港」を外してから重なりを除く');
 

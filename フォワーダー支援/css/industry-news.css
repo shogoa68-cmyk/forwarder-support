@@ -264,7 +264,7 @@
 .in-dot { display: inline-block; flex: 0 0 auto; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--tc, #667085); vertical-align: .08em; }
 [data-tc="0"] { --tc: #2f5fb3; } [data-tc="1"] { --tc: #0e7490; } [data-tc="2"] { --tc: #4d6b8a; } [data-tc="3"] { --tc: #7c52d1; }
 [data-tc="4"] { --tc: #345d8c; } [data-tc="5"] { --tc: #2563eb; } [data-tc="6"] { --tc: #b45309; } [data-tc="7"] { --tc: #c2410c; }
-[data-tc="8"] { --tc: #1e7a4a; } [data-tc="9"] { --tc: #b42318; } [data-tc="10"] { --tc: #6d28d9; } [data-tc="11"] { --tc: #667085; }
+[data-tc="8"] { --tc: #1e7a4a; } [data-tc="9"] { --tc: #b42318; } [data-tc="10"] { --tc: #6d28d9; } [data-tc="11"] { --tc: #0f766e; } [data-tc="12"] { --tc: #667085; }
 #tab-industry .in-topic, #inModal .in-topic { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: var(--in-ink); font-size: var(--text-xs, 12px); font-weight: 700; }
 /* 題の行 */
 #tab-industry .in-head { align-items: center; margin-bottom: 14px; }
@@ -468,10 +468,10 @@
 /* チームの質問 */
 #tab-industry .in-tbar { justify-content: flex-end; }
 #tab-industry .in-tbar .in-q { flex: 0 1 320px; }
-#tab-industry .in-tqs { border: 1px solid var(--in-line); border-radius: 12px; background: var(--in-bg); overflow: hidden; }
-#tab-industry .in-tq { border-top: 1px solid var(--in-line); }
+#tab-industry .in-tqs { border: 1px solid var(--in-line); border-radius: 12px; background: var(--in-bg); overflow: hidden; gap: 0; }
+#tab-industry .in-tq { border: 0; border-top: 1px solid var(--in-line); border-radius: 0; }
 #tab-industry .in-tq:first-child { border-top: 0; }
-#tab-industry .in-tq-head { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 18px; border: 0; background: none; color: var(--in-ink); font: inherit; text-align: left; cursor: pointer; }
+#tab-industry .in-tq-head { display: flex; flex-direction: row; align-items: center; gap: 14px; width: 100%; padding: 14px 18px; border: 0; background: none; color: var(--in-ink); font: inherit; text-align: left; cursor: pointer; }
 #tab-industry .in-tq-head:hover { background: var(--in-soft); }
 #tab-industry .in-tq-m { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 #tab-industry .in-tq-q { font-size: 15px; font-weight: 700; }
