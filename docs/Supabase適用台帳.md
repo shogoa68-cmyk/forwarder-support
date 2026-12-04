@@ -8,10 +8,10 @@
 
 | 状態 | 件数 | 意味 |
 |---|---|---|
-| 🔴 未渡し | 7 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
-| 🟠 変更あり | 0 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
+| 🔴 未渡し | 8 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
+| 🟠 変更あり | 2 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
 | 📦 過去分 | 51 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
-| 🟢 渡し済み | 27 | 実行・デプロイ済み（日付つき） |
+| 🟢 渡し済み | 25 | 実行・デプロイ済み（日付つき） |
 | ⛔ 実行しない | 1 | 機能を廃止した・使わないと決めたもの（メモに理由） |
 
 ## 使い方
@@ -26,7 +26,7 @@
 ※ まだ push していないブランチの SQL は、その作業ツリーでしか見えません。別セッションの SQL は、そのセッションが push した時点で拾えます。
 ※ 台帳ファイルを別ブランチと同時に編集して競合したら、どちらかを採用してから `node scripts/sql-ledger.js` を実行すれば作り直せます（印は json 側。json が競合したら両方の行を残す）。
 
-## 🔴 未渡し（7）
+## 🔴 未渡し（8）
 
 | ファイル | 何のための SQL か | どこにある | メモ |
 |---|---|---|---|
@@ -34,19 +34,22 @@
 | `docs/sql/email-import-mark.sql` | 📩 メール取込：記録の「対応状況」を、定期作業（AI）が合言葉つきで更新するための入口 | ccr-ed1a0439-kfqjd7 |  |
 | `docs/sql/mail-stats.sql` | 📨 メールの統計（グループメールの受信・送信の「要点」だけを記録する） | claude/gallant-carson-28a096 |  |
 | `docs/sql/master-history.sql` | マスターの変更履歴（追記のみ・書き換え不可）【案・まだ Supabase では実行していない】 | claude/wonderful-wright-e7b23p |  |
+| `docs/sql/news-topic-dx.sql` | 業界ニュース：取り込み済みの記事に、テーマ「DX・サイバーポート」を付け直す（2026-12・1 回だけ流す） | main |  |
 | `docs/sql/remark-presets-conditions.sql` | remark_presets：おすすめ表示の「条件」・英文 ／ 使った記録（remark_preset_uses） | claude/affectionate-curie-pce8nz |  |
 | `docs/sql/saas-export-core-schema.sql` | SaaS 化 段階 1-0：核になる定義の書き出し（読み取り専用・SELECT だけ） | claude/peaceful-ptolemy-tkb2rk |  |
 | `docs/sql/trash-quote-presets.sql` | 削除の「ゴミ箱」化・段階 1（案件 quote_presets ＋ 連鎖で消える quote_preset_links） | claude/security-policy-ledger |  |
 
-## 🟠 変更あり（渡したあとに書き換えた）（0）
+## 🟠 変更あり（渡したあとに書き換えた）（2）
 
-（なし）
+| ファイル | 何のための SQL か | どこにある | メモ |
+|---|---|---|---|
+| `docs/sql/ai-usage.sql` | 🔢 AI の使った量と料金の記録（📷 画像を AI で読む／🤖 文を AI で読む／🎓 AI トレーナーの質問） | main, claude/affectionate-lamport-ie717a, claude/eager-hawking-cbcugj, claude/magical-faraday-2ako5v | （2026-12-03 に渡した版から変更） |
+| 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | main, claude/affectionate-lamport-ie717a, claude/eager-hawking-cbcugj, claude/magical-faraday-2ako5v | （2026-12-03 に渡した版から変更） |
 
-## 🟢 渡し済み（27）
+## 🟢 渡し済み（25）
 
 | ファイル | 何のための SQL か | 渡した日 | メモ |
 |---|---|---|---|
-| `docs/sql/ai-usage.sql` | 🔢 AI の使った量と料金の記録（📷 画像を AI で読む／🤖 文を AI で読む／🎓 AI トレーナーの質問） | 2026-12-03 |  |
 | `docs/sql/app-settings.sql` | ⚙️ チームの設定（app_settings）— いまは「📇 名刺を AI で読む」の利用開始の確認（ai_card_gate）だけに使う | 2026-12-03 |  |
 | `docs/sql/email-import-feedback.sql` | 📩 メール取込：行の「評価」の蓄積と、AI が読むための読み取り口（解析パターンを増やすための材料） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/email-import-unread.sql` | 📩 メール取込：「読み取れなかった行」の蓄積（解析パターンを増やすための材料） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
@@ -70,7 +73,6 @@
 | `docs/sql/quote-temp-files.sql` | 一時ファイル置き場（案件ごと・3 時間で自動削除）— js/quote/temp-files.js | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/user-home.sql` | ホーム画面の「マイ機能」の並び（アカウントごと・2026-11・js/home.js） | 2026-11-30 |  |
 | `docs/sql/write-guards.sql` | 書き込みの守り（2026-11・QA で見つかった 2 件） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
-| 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | 2026-12-03 |  |
 | 🧩 関数 `ai-trainer` | 🎓 AI トレーナー（アプリの使い方の質問に答える）用 Edge Function（Supabase / Deno） | 2026-12-02 | 最新版に差し替え（2026-12-02） |
 | 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | 2026-12-03 |  |
 
