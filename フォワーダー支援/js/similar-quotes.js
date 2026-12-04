@@ -77,8 +77,9 @@ function _sqHits(r, p) {
   used.customer = !!p.customer; hit.customer = used.customer && _sqMatch('customer', r.customer, p.customer);
   used.pol = !!p.pol;           hit.pol = used.pol && _sqMatch('port', r.pol, p.pol);
   used.pod = !!p.pod;           hit.pod = used.pod && _sqMatch('port', r.pod, p.pod);
-  used.mode = !!p.mode;         hit.mode = used.mode && ci(r.transport_mode) === ci(p.mode);
-  used.inco = !!p.inco;         hit.inco = used.inco && ci(r.incoterms) === ci(p.inco);
+  // 案（パターン）が複数ある案件は「海上（FCL）／航空（AIR）」のように持つ＝どれかの案が当てはまれば一致
+  used.mode = !!p.mode;         hit.mode = used.mode && _sqCondHit(r.transport_mode, p.mode);
+  used.inco = !!p.inco;         hit.inco = used.inco && _sqCondHit(r.incoterms, p.inco);
   return { used, hit };
 }
 
@@ -215,11 +216,18 @@ function _sqMatch(field, rv, pv) {
   return typeof window.nameSame === 'function' && window.nameSame(field, rv, pv);
 }
 
+// 輸送モード・貿易条件の一致：案件側・探す側のどちらも「／」区切りで複数ありうる（constants.js caseCondList）。1 つでも同じなら一致
+function _sqCondHit(rv, pv) {
+  const L = window.caseCondList || (v => String(v || '').split('／').map(x => x.trim()).filter(Boolean));
+  const a = L(rv).map(x => x.toLowerCase()), b = L(pv).map(x => x.toLowerCase());
+  return b.some(x => a.includes(x));
+}
+
 function _sqScore(r, p) {
   let s = 0;
   const ci = v => (v || '').toLowerCase();
-  if (p.mode     && ci(r.transport_mode) === ci(p.mode))           s += _SQ_W.mode;
-  if (p.inco     && ci(r.incoterms)      === ci(p.inco))           s += _SQ_W.inco;
+  if (p.mode     && _sqCondHit(r.transport_mode, p.mode))          s += _SQ_W.mode;
+  if (p.inco     && _sqCondHit(r.incoterms, p.inco))               s += _SQ_W.inco;
   if (p.pol      && _sqMatch('port', r.pol, p.pol))                s += _SQ_W.pol;
   if (p.pod      && _sqMatch('port', r.pod, p.pod))                s += _SQ_W.pod;
   if (p.customer && _sqMatch('customer', r.customer, p.customer))  s += _SQ_W.customer;
@@ -487,7 +495,7 @@ async function _sqRunSearch(db, f, q, ref, pol, pod) {
     if (pol) dbq = dbq.or(_sqVariants('port', pol).filter(safe).map(v => `pol.ilike.%${v}%`).join(',') || `pol.ilike.%${pol}%`);
     if (pod) dbq = dbq.or(_sqVariants('port', pod).filter(safe).map(v => `pod.ilike.%${v}%`).join(',') || `pod.ilike.%${pod}%`);
     if (f.st)   dbq = dbq.eq('status', f.st);
-    if (f.mode) dbq = dbq.eq('transport_mode', f.mode);
+    if (f.mode) dbq = dbq.ilike('transport_mode', `%${f.mode}%`);   // 案が複数ある案件（「海上（FCL）／航空（AIR）」）も当たるよう部分一致
     return dbq;
   };
   let { data, error } = await build(true);

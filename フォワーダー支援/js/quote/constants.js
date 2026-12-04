@@ -585,3 +585,45 @@ window.rowRangeAmt = rowRangeAmt;
 window.minAmt = minAmt;
 window.applyRowMin = applyRowMin;
 window.minPriceText = minPriceText;
+
+// ===== 案件の輸送モード・貿易条件（案＝パターンが複数あるときは全部の案の値）=====
+// 一覧・検索用の列（transport_mode／incoterms）は 1 つの文字列なので、複数の値は「／」でつなぐ
+// （例：「海上（FCL）／航空（AIR）」）。どの案を開いて保存しても同じ値になる。
+// 検索・絞り込みは caseCondHas（どれかの案が当てはまれば当たり）・選択肢は caseCondList（1 つずつ）で読む。
+const CASE_COND_SEP = '／';
+const _PAT_MODE_LABEL = { fcl: '海上（FCL）', lcl: '海上（LCL）', air: '航空（AIR）' };
+function caseCondList(s) {
+  return String(s || '').split(CASE_COND_SEP).map(x => x.trim()).filter(Boolean);
+}
+function caseCondHas(s, v) {
+  const want = String(v || '').trim().toLowerCase();
+  if (!want) return true;
+  return caseCondList(s).some(x => x.toLowerCase() === want);
+}
+// fields（gatherAllData().fields）から、全部の案の輸送モード・貿易条件を集める
+function quoteCaseConds(fields) {
+  const f = fields || {};
+  const baseMode = String(f['cond-mode'] || '').trim();
+  const baseInco = String(f['cond-incoterms'] || '').trim();
+  let pats = [], act = 0;
+  try {
+    const j = JSON.parse(f['cond-packing-patterns'] || 'null');
+    if (j && Array.isArray(j.patterns)) { pats = j.patterns; act = Number.isInteger(j.activeIdx) ? j.activeIdx : 0; }
+  } catch (e) {}
+  const modes = [], incos = [];
+  const add = (arr, v) => { v = String(v || '').trim(); if (v && !arr.includes(v)) arr.push(v); };
+  if (pats.length < 2) { add(modes, baseMode); add(incos, baseInco); }
+  else {
+    pats.forEach((p, i) => {
+      p = p || {};
+      // 開いていた案は画面の値そのもの（海上＋陸上 などもそのまま）。ほかの案は案に指定したモード、無ければ画面の値
+      add(modes, i === act ? baseMode : (_PAT_MODE_LABEL[p.mode] || baseMode));
+      add(incos, i === act ? baseInco : (typeof p.incoterms === 'string' ? p.incoterms : baseInco));
+    });
+  }
+  return { modes, incos, mode: modes.join(CASE_COND_SEP), incoterms: incos.join(CASE_COND_SEP) };
+}
+window.CASE_COND_SEP = CASE_COND_SEP;
+window.caseCondList = caseCondList;
+window.caseCondHas = caseCondHas;
+window.quoteCaseConds = quoteCaseConds;
