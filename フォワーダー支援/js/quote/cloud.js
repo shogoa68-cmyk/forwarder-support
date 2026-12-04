@@ -497,6 +497,19 @@
   // の有無等の差が原因で同じお客様の案件がランキング上で分裂するのを防ぐ。
   // 同義グループ未登録の組み合わせ（法人格の差だけでは自動では吸収されない）は
   // 従来通り別お客様として扱われる。
+  // 案件の輸送モード・貿易条件（全部の案）。本体（data）が手元にあれば本体から求める（保存し直す前の古い案件も、
+  // 開いていた案のモードだけでなく全部の案で当たる）。本体が無ければ一覧の列の値（保存時に全部の案をつないだもの）
+  const _ccCache = new WeakMap();   // 本体（data）ごとに 1 回だけ計算（絞り込みは描くたびに全件を見るため）
+  function _rowCC(r) {
+    if (!r || !r.data || !r.data.fields || !window.quoteCaseConds) return null;
+    let c = _ccCache.get(r.data);
+    if (!c) { c = window.quoteCaseConds(r.data.fields); _ccCache.set(r.data, c); }
+    return c;
+  }
+  function _rowMode(r) { const c = _rowCC(r); return c ? c.mode : (r && r.transport_mode) || ''; }
+  function _rowInco(r) { const c = _rowCC(r); return c ? c.incoterms : (r && r.incoterms) || ''; }
+  window.cloudRowConds = r => ({ mode: _rowMode(r), incoterms: _rowInco(r) });
+
   function _custKey(name) {
     const raw = String(name == null ? '' : name).trim();
     let canon = raw;
@@ -550,8 +563,9 @@
         : st === _normalizeStatus(_cloudStatusFilter);
       if (!matchesStatus) return false;
     }
-    if (_cloudFilterMode    && r.transport_mode !== _cloudFilterMode)  return false;
-    if (_cloudFilterInco    && r.incoterms       !== _cloudFilterInco) return false;
+    // 案が複数ある案件は「海上（FCL）／航空（AIR）」のように持つので、どれかの案が当てはまれば当たり
+    if (_cloudFilterMode    && !caseCondHas(_rowMode(r), _cloudFilterMode)) return false;
+    if (_cloudFilterInco    && !caseCondHas(_rowInco(r), _cloudFilterInco)) return false;
     if (pol && !(r.pol     || '').toLowerCase().includes(pol)) return false;
     if (pod && !(r.pod     || '').toLowerCase().includes(pod)) return false;
     if (car && !(r.carrier || '').toLowerCase().includes(car)) return false;
@@ -698,9 +712,10 @@
 
   // 詳細検索ドロップダウンをロード済みデータから生成（モーダル＋ダッシュボード両方）
   function _renderAdvancedFilters() {
-    const unique = (key) => [...new Set(_cloudRows.map(r => r[key]).filter(Boolean))].sort();
-    const modes  = unique('transport_mode');
-    const incos  = unique('incoterms');
+    // 選択肢は 1 つずつ（「海上（FCL）／航空（AIR）」の案件は FCL と AIR の両方に数える）
+    const unique = (get) => [...new Set(_cloudRows.flatMap(r => caseCondList(get(r))))].sort();
+    const modes  = unique(_rowMode);
+    const incos  = unique(_rowInco);
     const fill = (el, head, list, cur) => {
       if (!el) return;
       el.innerHTML = '<option value="">' + head + '</option>' +
@@ -1225,8 +1240,8 @@
       const pol     = m ? m.pol       : r.pol;
       const pod     = m ? m.pod       : r.pod;
       const carrier = m ? m.carrier   : r.carrier;
-      const inco    = m ? m.incoterms : r.incoterms;
-      const mode    = m ? m.mode      : r.transport_mode;
+      const inco    = _rowInco(r);   // 案が複数あるときは全部の案（「／」区切り）
+      const mode    = _rowMode(r);
       const customer = m ? m.customer : r.customer;
       const person   = m ? m.person   : r.person;
       const subcons  = (m && Array.isArray(m.subcons)) ? m.subcons : (Array.isArray(r.subcons) ? r.subcons : []);
@@ -1236,8 +1251,8 @@
         ? window.quoteRouteHtml(routeMeta, 'cloud-kv-arrow')
         : ((pol || pod) ? [pol, pod].filter(Boolean).map(escHtml).join(' <span class="cloud-kv-arrow">→</span> ') : '');
       const condHtml =
-        ((inco && inco !== '設定なし') ? '<span class="cloud-tag cloud-tag-inco">' + escHtml(String(inco).split('（')[0]) + '</span>' : '') +
-        (mode ? '<span class="cloud-tag cloud-tag-mode" data-m="' + (/航空|AIR/i.test(mode) ? 'air' : /陸|トラック|TRUCK/i.test(mode) ? 'land' : 'sea') + '">' + escHtml(mode) + '</span>' : '');
+        caseCondList(inco).filter(v => v !== '設定なし').map(v => '<span class="cloud-tag cloud-tag-inco">' + escHtml(String(v).split('（')[0]) + '</span>').join('') +
+        caseCondList(mode).map(v => '<span class="cloud-tag cloud-tag-mode" data-m="' + (/航空|AIR/i.test(v) ? 'air' : /陸|トラック|TRUCK/i.test(v) ? 'land' : 'sea') + '">' + escHtml(v) + '</span>').join('');
       const personH = person && (window.formatPersonWithHonorific ? window.formatPersonWithHonorific(person) : person);
       const custDd = _custDealChip(customer) + [customer && _custNameHtml(customer), personH && escHtml(personH)].filter(Boolean).join('・');
       const titleText = (m && m.ref) ? m.ref : r.name;   // 見出しは仮REF#のみ（顧客/担当は下に別掲）
@@ -3290,8 +3305,10 @@
     const customer       = (f['qf-customer']    || '').trim() || null;
     const person         = (f['qf-person']      || '').trim() || null;
     const ref            = (f['qf-ref']         || '').trim() || null;
-    const incoterms      = (f['cond-incoterms'] || '').trim() || null;
-    const transport_mode = (f['cond-mode']       || '').trim() || null;
+    // 案（パターン）が複数あるときは、全部の案の輸送モード・貿易条件を「／」でつなぐ（constants.js quoteCaseConds）
+    const _cc = window.quoteCaseConds ? window.quoteCaseConds(f) : null;
+    const incoterms      = (_cc ? _cc.incoterms : (f['cond-incoterms'] || '').trim()) || null;
+    const transport_mode = (_cc ? _cc.mode      : (f['cond-mode']       || '').trim()) || null;
     const status         = (f['qf-status']      || '').trim() || CLOUD_STATUS_DEFAULT;
     // 複数航路（z2-routes-data）対応：単一フィールドが空なら航路配列から収集
     let pol     = (f['z2Pol']     || '').trim() || null;
@@ -4586,8 +4603,9 @@
     const f = newData.fields || {};
     const customer       = (f['qf-customer']    || '').trim() || null;
     const person         = (f['qf-person']      || '').trim() || null;
-    const incoterms      = (f['cond-incoterms'] || '').trim() || null;
-    const transport_mode = (f['cond-mode']       || '').trim() || null;
+    const _cc = window.quoteCaseConds ? window.quoteCaseConds(f) : null;   // 全部の案の値（_presetColumns と同じ）
+    const incoterms      = (_cc ? _cc.incoterms : (f['cond-incoterms'] || '').trim()) || null;
+    const transport_mode = (_cc ? _cc.mode      : (f['cond-mode']       || '').trim()) || null;
     let pol = (f['z2Pol'] || '').trim() || null;
     let pod = (f['z2Pod'] || '').trim() || null;
     let carrier = (f['z2Carrier'] || '').trim() || null;

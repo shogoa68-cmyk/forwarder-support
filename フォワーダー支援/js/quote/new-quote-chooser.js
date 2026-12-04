@@ -79,7 +79,10 @@
   }
 
   // ---------- 絞り込みと並び順 ----------
-  // 入力のある条件だけを効かせる（AND）。お客様・港は部分一致、モードは完全一致。
+  // 入力のある条件だけを効かせる（AND）。お客様・港は部分一致、モードは完全一致（案が複数ある案件はどれかの案が一致すれば当たり）。
+  // 案件の輸送モード・貿易条件（全部の案・「／」区切り）＝cloud.js cloudRowConds（本体から求める）
+  const condOf = r => (typeof window.cloudRowConds === 'function') ? window.cloudRowConds(r) : { mode: r.transport_mode || '', incoterms: r.incoterms || '' };
+  const modeOf = r => condOf(r).mode;
   function matchInfo(r, f) {
     const hit = { cust: false, pol: false, pod: false, mode: false };
     const used = { cust: !!f.cust.trim(), pol: !!f.pol.trim(), pod: !!f.pod.trim(), mode: !!f.mode };
@@ -87,7 +90,7 @@
     if (used.cust) { hit.cust = custKey(r.customer).includes(custKey(f.cust)); ok = ok && hit.cust; }
     if (used.pol) { hit.pol = portHit(r.pol, f.pol); ok = ok && hit.pol; }
     if (used.pod) { hit.pod = portHit(r.pod, f.pod); ok = ok && hit.pod; }
-    if (used.mode) { hit.mode = (r.transport_mode || '') === f.mode; ok = ok && hit.mode; }
+    if (used.mode) { hit.mode = caseCondHas(modeOf(r), f.mode); ok = ok && hit.mode; }
     return { ok, hit, used, score: (hit.cust ? 1 : 0) + (hit.pol ? 1 : 0) + (hit.pod ? 1 : 0) + (hit.mode ? 1 : 0) };
   }
   function results() {
@@ -138,7 +141,7 @@
     const rows = allRows();
     const custs = masterOptions('customer', rows.map(r => r.customer));
     const ports = masterOptions('port', [].concat.apply([], rows.map(r => portsOf(r.pol).concat(portsOf(r.pod)))));
-    const modes = distinct(rows.map(r => r.transport_mode));
+    const modes = distinct([].concat.apply([], rows.map(r => caseCondList(modeOf(r)))));
     const f = st.f;
     return '<button type="button" class="nq-back" data-nq="back">‹ 戻る</button>'
       + '<div class="nq-filters">'
@@ -171,7 +174,7 @@
       const route = (r.pol || r.pod) ? esc(r.pol || '—') + ' → ' + esc(r.pod || '—') : '';
       const chip = (k, label) => m.used[k] ? '<span class="nq-hit' + (m.hit[k] ? ' is-on' : '') + '">' + label + '</span>' : '';
       const meta = [r.customer ? '<span class="nq-cust">' + esc(r.customer) + '</span>' : '', route ? '<span>' + route + '</span>' : '',
-        r.transport_mode ? '<span>' + esc(r.transport_mode) + '</span>' : '', r.incoterms ? '<span>' + esc(r.incoterms) + '</span>' : ''].filter(Boolean).join('<i aria-hidden="true">・</i>');
+        modeOf(r) ? '<span>' + esc(modeOf(r)) + '</span>' : '', condOf(r).incoterms ? '<span>' + esc(condOf(r).incoterms) + '</span>' : ''].filter(Boolean).join('<i aria-hidden="true">・</i>');
       const n = rowCount(r);
       return '<li class="nq-item"><div class="nq-item-main">'
         + '<div class="nq-item-top">' + (r.ref ? '<code class="nq-ref">' + esc(r.ref) + '</code>' : '') + '<span class="nq-name">' + esc(r.name || '（無題）') + '</span>' + statusBadge(r.status) + '</div>'
