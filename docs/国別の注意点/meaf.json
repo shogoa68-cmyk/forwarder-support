@@ -1,0 +1,1188 @@
+{
+ "countries": [
+  {
+   "cc": "IN",
+   "summary": "B/LにIEC・GSTIN、BIS認証対象品と中古品の規制に注意",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "海上マニフェスト（SCMTR）",
+     "body": "インドは海上マニフェスト規則（SCMTR）で、従来の IGM（輸入積荷目録）に代わり到着前の電子申告（SAM など）を求める。船社だけでなくNVOCC（HBL）分のデータも必要。締め切りは段階導入・港で扱いが異なる情報があるため、船社に最新の締め切りを確認すること。",
+     "deadline": "最新の締め切りを船社に確認すること",
+     "who": "船社・NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "インド向け海上貨物は事前マニフェスト申告が必要なため、船社指定の締め切りまでにB/L情報をご提出ください。",
+     "remark_en": "For sea cargo to India, advance manifest filing is required; please submit B/L details by the carrier's cut-off.",
+     "src": [
+      {
+       "t": "Maersk: SCMTR guidelines for import cargo into India",
+       "u": "https://www.maersk.com/news/articles/2025/05/07/sea-cargo-manifest-and-transshipment-regulations-guidelines-for-import-cargo-into-india"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "B/LにIEC・GSTINを記載",
+     "body": "荷受人（輸入者）のIEC（輸出入者コード・10桁）・GST番号（GSTIN）・メールアドレスをB/Lとマニフェストに記載するよう船社が求めている。不足するとマニフェスト訂正や通関遅れの原因になる。",
+     "deadline": "",
+     "who": "荷主・フォワーダー",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "インド向けはB/Lの荷受人欄に輸入者のIEC・GSTIN・連絡先の記載が必要です。",
+     "remark_en": "For India, the consignee's IEC, GSTIN and contact details must be shown on the B/L.",
+     "src": [
+      {
+       "t": "Emirates Line India import guideline",
+       "u": "https://www.emiratesline.com/wp-content/uploads/2025/02/INDIA-IMPORT-GUIDELINE-11-Jul-2024.pdf"
+      },
+      {
+       "t": "DGFT",
+       "u": "https://www.dgft.gov.in/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "BIS認証（品質管理令）",
+     "body": "電気製品・鉄鋼・化学品など品質管理令（QCO）の対象品は、BIS（インド規格局）の認証・登録がないと輸入・通関できない。対象は頻繁に追加・撤回されるので、品目ごとに最新の状況を確認すること。",
+     "deadline": "",
+     "who": "輸入者・メーカー",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "BIS認証（品質管理令）対象品は、認証取得済みであることを事前にご確認ください。",
+     "remark_en": "Products under India's BIS Quality Control Orders require valid BIS certification prior to shipment.",
+     "src": [
+      {
+       "t": "BIS: QCOs notified",
+       "u": "https://www.bis.gov.in/upcoming-qcos-notified-and-due-for-implementation/?lang=en"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古品の輸入",
+     "body": "中古品は外国貿易政策（FTP）第2章の中古品規定（Para 2.31）で扱われ、品目により制限・条件がある（中古電子機器などは別規定）。中古機械を送る前に輸入者に可否と必要書類を確認すること。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "中古品のインド向け輸出は輸入条件が品目ごとに異なるため、事前に輸入者様にてご確認ください。",
+     "remark_en": "Import conditions for second-hand goods into India vary by item; please confirm with the importer in advance.",
+     "src": [
+      {
+       "t": "DGFT FTP Chapter 2",
+       "u": "https://content.dgft.gov.in/Website/Chapter_2_Revised_FTP_v1.2.2.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "ICD（内陸デポ）向けの通し輸送",
+     "body": "デリー周辺など内陸の顧客向けは、港から鉄道・トラックでICD（内陸デポ）まで保税輸送し、そこで通関することが多い。港渡しかICD渡しかで費用・日数が大きく変わるので、見積時に仕向地を確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "ICD（内陸デポ）渡しの場合、港からの鉄道・陸送費用および日数が別途かかります。",
+     "remark_en": "For delivery to an ICD, inland rail/truck charges and transit time from the port apply separately.",
+     "src": [
+      {
+       "t": "CBIC (Indian Customs)",
+       "u": "https://www.cbic.gov.in/"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "port",
+     "title": "デマレージ・保管料",
+     "body": "通関遅れ（書類不備・検査）でデマレージ（コンテナ超過使用料）やCFSの保管料が膨らみやすい。フリータイムは船社・港で異なるため、見積では船社の条件を確認して明記する。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "現地での通関遅延等により発生するデマレージ・保管料は、荷受人様のご負担となります。",
+     "remark_en": "Demurrage and storage charges arising from customs delays at destination are for the consignee's account.",
+     "src": [
+      {
+       "t": "CBIC (Indian Customs)",
+       "u": "https://www.cbic.gov.in/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "BD",
+   "summary": "B/L・マニフェストに荷受人のBIN必須",
+   "items": [
+    {
+     "cat": "docs",
+     "title": "B/LにBIN（事業者番号）必須",
+     "body": "荷受人（輸入者）のBIN（VAT登録番号）をB/Lとマニフェストに記載する必要がある。フォワーダーはBINではなくAIN（代理店番号）を使う。桁数（11桁／13桁）の扱いは情報が分かれるので現地代理店に確認する。",
+     "deadline": "",
+     "who": "荷主・フォワーダー",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "バングラデシュ向けはB/Lに荷受人様の有効なBIN（VAT登録番号）の記載が必要です。",
+     "remark_en": "For Bangladesh, a valid consignee BIN (VAT registration number) must be shown on the B/L.",
+     "src": [
+      {
+       "t": "Maersk Bangladesh IGM submission guideline",
+       "u": "https://eascpcd.maersk.com/~/media_sc9/maersk/local-information/files/west-central-asia/bangladesh/import/import-general-manifest-igm-submission-guideline.pdf"
+      },
+      {
+       "t": "Bangladesh Customs: general documents",
+       "u": "https://hub.bangladeshcustoms.gov.bd/hs-code/details/description/general-documents"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "L/C取引とTo Order B/L",
+     "body": "輸入は銀行のL/C（信用状）決済が多く、B/Lは「To order of 銀行名」になることが多い。B/L・インボイスの記載をL/Cの条件と一字一句合わせないと買取不可（ディスクレ）になる。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "L/C決済の場合、B/L等の記載内容はL/C条件に合わせて作成いたしますので、事前にL/Cの写しをご提供ください。",
+     "remark_en": "For L/C transactions, please provide a copy of the L/C in advance so documents can match its terms.",
+     "src": [
+      {
+       "t": "Bangladesh Customs: general documents",
+       "u": "https://hub.bangladeshcustoms.gov.bd/hs-code/details/description/general-documents"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "チッタゴン港の混雑",
+     "body": "チッタゴン（チャットグラム）港は祝日（イード）明けや天候で滞船・ヤード混雑が起きやすく、到着遅れや混雑割増が出ることがある。日程に余裕を持たせる。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "チッタゴン港の混雑状況により、到着遅延や船社の混雑割増が発生する場合があります。",
+     "remark_en": "Congestion at Chittagong may cause arrival delays or carrier congestion surcharges.",
+     "src": [
+      {
+       "t": "Kuehne+Nagel: disruptions at Chittagong",
+       "u": "https://mykn.kuehne-nagel.com/news/article/disruptions-chittagong-shipping-news"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古車の年式制限",
+     "body": "再生（中古）車は年式の上限（現在5年とされる）がある。2026–2029年の輸入政策令では中古EVの輸入が禁止されたと報じられている。最新の輸入政策令を確認すること。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Dhaka Tribune: used EV import ban",
+       "u": "https://www.dhakatribune.com/amp/business/419530/barvida-demands-lifting-import-ban-on"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "other",
+     "title": "イード（ラマダン明け）休暇",
+     "body": "イードの連休中は税関・港の処理が止まり、明けに混雑する。ラマダン月・イードの時期は手配日程に余裕を見る。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Kuehne+Nagel: disruptions at Chittagong",
+       "u": "https://mykn.kuehne-nagel.com/news/article/disruptions-chittagong-shipping-news"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "PK",
+   "summary": "IGMに荷受人NTN等が必須（2026年8月〜）",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "IGMに荷受人の識別番号",
+     "body": "2026年8月15日から、パキスタン向け全輸入貨物でIGM（輸入積荷目録）に荷受人の識別番号が必須（一般貨物はNTN（納税者番号）またはFTN、手荷物車両などはCNIC・パスポート番号）。B/Lの荷受人欄にも記載する。不備はIGM拒否・揚げ荷トラブルの原因。",
+     "deadline": "2026-08-15から",
+     "who": "荷主・フォワーダー",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "パキスタン向けはB/L荷受人欄に輸入者様のNTN（納税者番号）等の記載が必要です。",
+     "remark_en": "For Pakistan, the consignee's NTN (or other required ID) must be shown in the consignee field of the B/L.",
+     "src": [
+      {
+       "t": "Maersk: Pakistan mandatory consignee identification",
+       "u": "https://www.maersk.com/news/articles/2026/07/29/pakistan-mandatory-consignee-identification-imports"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "filing",
+     "title": "WeBOC（電子通関）",
+     "body": "通関は税関の電子システムWeBOCで行い、IGMは到着前に船社・代理店が電子提出する。輸入者のNTNが通関の前提。",
+     "deadline": "",
+     "who": "船社・代理店・輸入者",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "FBR (Pakistan Customs)",
+       "u": "https://www.fbr.gov.pk/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古車の輸入規制",
+     "body": "中古車は商業輸入が2025年に解禁された一方、個人手荷物スキームでの輸入は禁止され、日本からの車両は船積み前検査証明が求められるなど、規則が頻繁に変わっている。手配前に最新の輸入政策令を確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "パキスタン向け中古車は輸入規則が頻繁に変更されるため、輸入者様にて最新の条件をご確認ください。",
+     "remark_en": "Rules for used vehicle imports into Pakistan change frequently; please confirm current conditions with the importer.",
+     "src": [
+      {
+       "t": "Dawn: no more imports of personal used cars",
+       "u": "https://www.dawn.com/news/1967208"
+      },
+      {
+       "t": "Global Trade Alert",
+       "u": "https://globaltradealert.org/intervention/149624-pakistan-allows-commercial-import-of-used-vehicles-with-age-limit-until-june-2026"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "外貨送金・L/C",
+     "body": "外貨不足時期には送金・L/C開設が遅れることがある。前払い条件か確認し、引取りの遅れによる保管料に注意。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "FBR (Pakistan Customs)",
+       "u": "https://www.fbr.gov.pk/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "LK",
+   "summary": "車両輸入は2025年再開だが規則変更に注意",
+   "items": [
+    {
+     "cat": "import",
+     "title": "車両輸入の再開と制限",
+     "body": "2020年から停止していた車両輸入は2025年1月末に解禁されたが、段階的で、中古車の年式などの条件がある。最新の告示（ガゼット）を確認すること。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "スリランカ向け車両は輸入条件が変更されることがあるため、輸入者様にて最新の条件をご確認ください。",
+     "remark_en": "Vehicle import conditions for Sri Lanka may change; please confirm current requirements with the importer.",
+     "src": [
+      {
+       "t": "FT.lk: Sri Lanka ends five-year vehicle import ban",
+       "u": "https://www.ft.lk/top-story/Sri-Lanka-ends-five-year-vehicle-import-ban-sparking-mixed-concerns/26-772594"
+      },
+      {
+       "t": "Sri Lanka Customs",
+       "u": "https://www.customs.gov.lk/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "輸入管理品目・ライセンス",
+     "body": "一部の品目は輸出入管理局の輸入ライセンスが必要。対象品目は変わるので輸入者に確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Sri Lanka Customs",
+       "u": "https://www.customs.gov.lk/"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "port",
+     "title": "コロンボ港の積み替え",
+     "body": "コロンボは南アジアの積み替えハブで、混雑時は積み替え待ちで日数が延びることがある。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "The Loadstar: Colombo port congestion",
+       "u": "https://theloadstar.com/colombo-port-congestion-brings-extra-expense-for-bangladeshi-shippers"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "外貨・送金",
+     "body": "過去の外貨危機で送金・L/Cが遅れた経緯がある。支払条件を確認しておく。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Central Bank of Sri Lanka",
+       "u": "https://www.cbsl.gov.lk/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "AE",
+   "summary": "積地での事前積荷情報（MPCI/ACI）とインボイス認証",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "積地での事前積荷情報（MPCI）",
+     "body": "UAE国家事前情報センター（NAIC）の積地前積荷情報（MPCI）で、船社・フォワーダーが積込前に貨物情報を提出する。締め切りは船社案内で「積込24時間前」「到着前33時間」など表記が分かれるため、船社の最新の締め切りに従う。ドバイ税関の事前積荷情報（ACI、MBL・HBL）も別にある。",
+     "deadline": "船社の締め切りを確認",
+     "who": "船社・NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "UAE向け海上貨物は積込前の事前申告が必要なため、船社指定の締め切りまでに貨物情報をご提出ください。",
+     "remark_en": "Advance pre-loading cargo information is required for sea cargo to the UAE; please submit details by the carrier's cut-off.",
+     "src": [
+      {
+       "t": "MSC: UAE Advance Cargo Manifest Implementation",
+       "u": "https://www.msc.com/en/newsroom/customer-advisories/2026/february/uae-advance-cargo-manifest-implementation"
+      },
+      {
+       "t": "Maersk: UAE advance cargo manifest guidelines",
+       "u": "https://www.maersk.com/news/articles/2025/07/21/uae-advance-cargo-manifest-implementation-operational-guidelines"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "インボイス・原産地証明の認証",
+     "body": "UAE向けの商業インボイスと原産地証明は、外務省（MoFA）の電子認証（eDAS 2.0）での認証が必要（手数料は1通150ディルハム）。在外大使館では受け付けていない。通常は輸入者がUAE側で手続きする。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "UAE向けの商業インボイス・原産地証明の認証（MoFA eDAS）費用は、本見積に含まれておりません。",
+     "remark_en": "Attestation of commercial invoices/COO via UAE MoFA eDAS is not included in this quotation.",
+     "src": [
+      {
+       "t": "UAE MoFA: Commercial Invoice Attestation (eDAS 2.0)",
+       "u": "https://www.mofa.gov.ae/Services/EDAS-Attestation-v2"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "port",
+     "title": "ジュベル・アリと再輸出",
+     "body": "ドバイ（ジュベル・アリ）は中東・アフリカへの再輸出拠点で、フリーゾーン（保税）経由なら関税を払わずに再輸出できる。仕向地が最終国かフリーゾーンかを確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Dubai Customs",
+       "u": "https://www.dubaicustoms.gov.ae/"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "other",
+     "title": "ラマダン中の業務時間",
+     "body": "ラマダン月は官庁・港湾の業務時間が短くなり、通関が遅れやすい。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "UAE Government portal",
+       "u": "https://u.ae/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "SA",
+   "summary": "SABER証明（製品・出荷）と到着前マニフェスト",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "到着前マニフェスト（FASAH）",
+     "body": "2025年10月29日から、海上貨物のマニフェストと通関申告をFASAH（税関システム）で到着前に出すことが義務化。遠い港からは本船到着72時間前、近い港からは24時間前（船社案内）。",
+     "deadline": "本船到着の72時間前（遠方の港）／24時間前（近い港）",
+     "who": "船社・輸入者・通関業者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "サウジアラビア向け海上貨物は到着前の申告が必要なため、船社指定の締め切りまでに書類をご提出ください。",
+     "remark_en": "Pre-arrival manifest/declaration is mandatory for sea cargo to Saudi Arabia; please submit documents by the carrier's cut-off.",
+     "src": [
+      {
+       "t": "ZATCA: mandatory customs declaration 2025",
+       "u": "https://www.zatca.gov.sa/en/MediaCenter/News/Pages/mandatory-customs-declaration-2025.aspx"
+      },
+      {
+       "t": "ONE: Saudi Arabia AMS notice",
+       "u": "https://www.one-line.com/sites/oneglobal/files/2025-10/Saudi%20Arabia%20-%20AMS%20Notice%20-%2022%20Sept%202025.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "SABER（製品証明・出荷証明）",
+     "body": "SABER（規格適合の電子システム）で、製品ごとの適合証明（PCoC・有効1年）と、出荷ごとの出荷証明（SC）を取る。SCが無いと通関できない。規制対象外の品目も自己宣言が必要。",
+     "deadline": "出荷前",
+     "who": "輸入者・メーカー",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "サウジアラビア向けはSABERの製品証明・出荷証明の取得が必要です。取得費用は本見積に含まれておりません。",
+     "remark_en": "Shipments to Saudi Arabia require SABER product and shipment certificates; certification costs are not included.",
+     "src": [
+      {
+       "t": "trade.gov: Saudi Arabia standards",
+       "u": "https://www.trade.gov/country-commercial-guides/saudi-arabia-standards-trade"
+      },
+      {
+       "t": "SASO",
+       "u": "https://www.saso.gov.sa/"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "食品・化粧品はSFDA",
+     "body": "食品は輸入者・品目のSFDA（食品医薬品庁）登録、輸出国当局の衛生証明などが必要。品目により輸入許可・ハラール証明が要る。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "サウジアラビア向け食品は、SFDAへの事前登録等が完了していることをご確認ください。",
+     "remark_en": "For food to Saudi Arabia, please ensure SFDA registration is completed in advance.",
+     "src": [
+      {
+       "t": "SFDA: Conditions & requirements for importing food",
+       "u": "https://www.sfda.gov.sa/en/regulations/conditions-requirements-importing-food-saudi-arabia"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "other",
+     "title": "ラマダン・ハッジ期間",
+     "body": "ラマダンやハッジの時期は官庁・港の業務が遅れやすい。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "ZATCA",
+       "u": "https://zatca.gov.sa/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "EG",
+   "summary": "ACID取得と積込48時間前の事前申告（NAFEZA）",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "ACI／ACID（事前貨物情報）",
+     "body": "輸入者がNAFEZA（単一窓口）で貨物ごとのACID（番号）を取り、船積み前（少なくとも48時間前）に事前情報を出す。ACIDが無い貨物はエジプトに入れない。海上は2021年10月から義務。",
+     "deadline": "船積みの48時間前",
+     "who": "輸入者（NAFEZA）・輸出者（CargoX）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "エジプト向けは輸入者様が取得したACID番号が必要です。船積みの48時間前までにご提供ください。",
+     "remark_en": "For Egypt, the ACID number obtained by the importer is required at least 48 hours before shipment.",
+     "src": [
+      {
+       "t": "NAFEZA",
+       "u": "https://nafeza.gov.eg/en/pages/39"
+      },
+      {
+       "t": "DHL: Shipping to Egypt – new ACI rules",
+       "u": "https://www.dhl.com/ae-en/home/global-forwarding/latest-news-and-webinars/shipping-to-egypt-new-aci-rules-apply.html"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "B/L・インボイスにACID記載",
+     "body": "ACID番号はB/L・インボイスなどに記載する。輸出者はCargoX（電子書類の仕組み）に登録し、書類一式を電子で送る。",
+     "deadline": "",
+     "who": "輸出者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "エジプト向けはB/L・インボイスへのACID番号の記載と、輸出者様のCargoX登録が必要です。",
+     "remark_en": "For Egypt, the ACID must appear on the B/L and invoice, and the exporter must be registered on CargoX.",
+     "src": [
+      {
+       "t": "AEB: Egypt ACI/CargoX",
+       "u": "https://www.aeb.com/en/magazine/articles/egypt-cargox-aci-seafreight-airfreight.php"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "filing",
+     "title": "航空もACI義務化",
+     "body": "航空貨物も2026年1月1日から全空港でACIを実施すると財務相が発表。AWBにACIDを記載する。過去に延期された経緯があるので最新の状況を確認する。",
+     "deadline": "2026-01-01から",
+     "who": "輸入者・航空会社",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "air"
+     ],
+     "remark": "エジプト向け航空貨物はAWBにACID番号の記載が必要です。",
+     "remark_en": "For air cargo to Egypt, the ACID number must be shown on the AWB.",
+     "src": [
+      {
+       "t": "AHK Egypt: mandatory ACI for air freight from 1 Jan 2026",
+       "u": "https://aegypten.ahk.de/en/news2/egypt-to-enforce-mandatory-aci-for-air-freight-starting-january-1-2026"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "輸出者・工場の登録",
+     "body": "一部の消費財は、海外の製造者・ブランドがエジプト輸出入管理機関（GOEIC）に登録されていないと輸入できない。最新の対象品目を確認すること。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "GOEIC",
+       "u": "https://www.goeic.gov.eg/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "IR",
+   "summary": "制裁対象国：取り扱わない",
+   "items": [
+    {
+     "cat": "sanction",
+     "title": "イラン向けは取り扱わない",
+     "body": "2025年9月28日、日本は国連制裁の復活によりイランへの制裁を再開（核・ミサイル関連品の輸出承認、資金移動の制限など）。米国の二次制裁もあり、船社・銀行・保険も引き受けないことが多い。社の方針としてイラン向け・イラン発の貨物は取り扱わない。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "METI: 対イラン措置",
+       "u": "https://www.meti.go.jp/policy/external_economy/trade_control/01_seido/04_seisai/iran.html"
+      },
+      {
+       "t": "MOFA Japan press release",
+       "u": "https://www.mofa.go.jp/press/statement/pressite_000001_00004.html"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "sanction",
+     "title": "経由・積み替えも確認",
+     "body": "第三国（UAEなど）経由でイランへ回る貨物も制裁違反になりうる。最終仕向地・需要者が不明な中東向けは確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "METI: 安全保障貿易管理",
+       "u": "https://www.meti.go.jp/policy/anpo/"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "IL",
+   "summary": "規格の輸入改革（EU基準の受け入れ）に注意",
+   "items": [
+    {
+     "cat": "import",
+     "title": "規格の輸入改革",
+     "body": "「欧州で良いものはイスラエルでも良い」改革で、EU規格に適合した製品は申告で輸入できる道ができた（従来の経路も残る）。段階的に対象が広がっているので、製品が義務規格の対象か輸入者に確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "trade.gov: Israel harmonizes import standards with Europe",
+       "u": "https://www.trade.gov/market-intelligence/israel-harmonizes-import-standards-europe"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "ラベル・食品の要件",
+     "body": "食品などはヘブライ語表示などの要件がある。具体的な要件は輸入者に確認すること。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Israel Ministry of Health",
+       "u": "https://www.gov.il/en/departments/ministry_of_health"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "other",
+     "title": "安息日・祝日",
+     "body": "土曜（安息日）と祝日は港・税関の業務が止まる。秋の祝日が続く時期は遅れやすい。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Israel Tax Authority (Customs)",
+       "u": "https://www.gov.il/en/departments/israel_tax_authority"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "port",
+     "title": "航路の乱れ",
+     "body": "紅海の情勢により航路変更・日数増・追加料金が出ることがある。最新の船社案内を確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea"
+     ],
+     "remark": "紅海周辺の情勢により、航路変更・遅延・追加料金が発生する場合があります。",
+     "remark_en": "Due to the Red Sea situation, rerouting, delays or additional surcharges may apply.",
+     "src": [
+      {
+       "t": "Israel Ports",
+       "u": "https://www.israports.co.il/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "NG",
+   "summary": "Form M番号をB/Lに記載、PAARで通関",
+   "items": [
+    {
+     "cat": "docs",
+     "title": "B/LにForm M番号",
+     "body": "輸入者は船積み前に銀行経由でForm M（輸入申請）を登録する。Form M番号をB/Lに記載することが求められている。車両は車台番号（VIN）全桁も記載。",
+     "deadline": "船積み前",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "ナイジェリア向けは輸入者様のForm M番号をB/Lに記載する必要があるため、船積み前にご提供ください。",
+     "remark_en": "For Nigeria, the importer's Form M number must be shown on the B/L; please provide it before shipment.",
+     "src": [
+      {
+       "t": "ZIM: new import regulations to Nigeria",
+       "u": "https://www.zim.com/news/shipping-news-regulations/new-import-regulations-to-nigeria"
+      },
+      {
+       "t": "ONE: notice from Nigerian Shippers' Council",
+       "u": "https://jp.one-line.com/ja/node/5466"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "filing",
+     "title": "PAARとB'Odogwu",
+     "body": "通関はPAAR（到着前評価書）が前提で、税関の新システムB'Odogwuで処理する（旧NICIS IIから移行）。PAAR申請に電子B/Lの番号を使う仕組みが2026年12月から始まり、2027年1月から義務化と報じられている。",
+     "deadline": "",
+     "who": "輸入者・通関業者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Nigeria Customs Service: One Service Delivery Model",
+       "u": "https://cms.customs.gov.ng/wp-content/uploads/2026/05/NCS-One-Service-Deliver-Model_vf.pdf"
+      },
+      {
+       "t": "Legit.ng: eBL for PAAR",
+       "u": "https://www.legit.ng/business-economy/industry/1744718-nigeria-customs-introduces-rule-importers-sets-january-2027-deadline/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "NAFDAC・SONCAP",
+     "body": "食品・医薬品・化粧品はNAFDAC登録、工業製品はSON（規格庁）のSONCAP証明が必要。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Nigeria Customs Service",
+       "u": "https://customs.gov.ng/"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "port",
+     "title": "ラゴス港の混雑と費用",
+     "body": "ラゴス（アパパ・ティンキャン）は混雑・通関遅れが多く、デマレージ・保管料が高額になりやすい。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "現地での通関遅延等により発生するデマレージ・保管料は、荷受人様のご負担となります。",
+     "remark_en": "Demurrage and storage charges arising from customs delays at destination are for the consignee's account.",
+     "src": [
+      {
+       "t": "Nigeria Ports Authority",
+       "u": "https://nigerianports.gov.ng/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "KE",
+   "summary": "KEBSのPVoC（適合証明）なしは罰金・入国拒否",
+   "items": [
+    {
+     "cat": "import",
+     "title": "PVoC（船積み前の適合証明）",
+     "body": "規制対象品はKEBS（ケニア規格局）指定の検査機関でCoC（適合証明）を取ってから船積みする。CoCなしで到着すると到着地検査・罰金（CIF価格の一定割合）や入国拒否になる。",
+     "deadline": "船積み前",
+     "who": "売主（輸出者）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "ケニア向けの規制対象品はKEBSのPVoC適合証明（CoC）の取得が必要です。取得費用は本見積に含まれておりません。",
+     "remark_en": "Regulated goods to Kenya require a KEBS PVoC Certificate of Conformity; certification costs are not included.",
+     "src": [
+      {
+       "t": "KEBS: PVoC Manual Version 15",
+       "u": "https://kebs.org/wp-content/uploads/2026/03/PVoC-Manual-Version-15.pdf"
+      },
+      {
+       "t": "KEBS: without CoC procedure",
+       "u": "https://kebs.org/wp-content/uploads/2023/09/without_coc_procedure.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "中古車の8年ルール",
+     "body": "中古車は初度登録から8年以内のものだけ輸入できる。日本からはQISJ（KEBS指定の検査会社）の船積み前検査が必要。対象の年は毎年ずれるので最新の告示を確認する。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "ケニア向け中古車は年式制限およびKEBS指定機関の船積み前検査が必要です。",
+     "remark_en": "Used vehicles to Kenya are subject to an age limit and pre-shipment inspection by a KEBS-appointed agent.",
+     "src": [
+      {
+       "t": "KEBS: notice to importers of used vehicles",
+       "u": "https://www.kebs.org/wp-content/uploads/2023/12/NOTICE-TO-IMPORTERS-OF-USED-SECONDHAND-MOTOR-VEHICLES.pdf"
+      },
+      {
+       "t": "KEBS: validation of used motor vehicles",
+       "u": "https://www.kebs.org/wp-content/uploads/2025/07/PUBLIC-NOTICE-VALIDATION-OF-USED-MOTOR-VEHICLES.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "docs",
+     "title": "UCR番号（KenTrade）",
+     "body": "輸入者は貨物ごとにKenTrade（単一窓口）でUCR（固有の貨物番号）を取る。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "KenTrade",
+       "u": "https://kentrade.go.ke/faqs"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "内陸国向けの電子シール",
+     "body": "ケニア経由でウガンダ・ルワンダ等へ運ぶ保税貨物は、税関（KRA）の電子追跡シールで監視される。2026年10月26日からKRAのシールは使えず、認定業者の機器に切り替わった。",
+     "deadline": "2026-10-26から",
+     "who": "",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "KRA: multi-vendor e-seal framework",
+       "u": "https://www.kra.go.ke/news-center/public-notices/2401-notification-of-the-full-roll-out-of-the-electronic-monitoring-and-tracking-of-goods-under-customs-control-and-transition-to-the-multi-vendor-user-owned-e-seal-framework"
+      }
+     ],
+     "confidence": "high"
+    }
+   ]
+  },
+  {
+   "cc": "ZA",
+   "summary": "積込24時間前の事前通知（RCG）、中古品は許可制",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "積込24時間前の事前通知",
+     "body": "税関（SARS）の報告制度（RCG）で、船社は南アフリカ向けコンテナ貨物を積込の24時間前までに届け出る。混載（LCL）のハウス分は船社に渡すか、フォワーダー等が自分で届け出る。",
+     "deadline": "積込の24時間前",
+     "who": "船社・NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "南アフリカ向け海上貨物は積込24時間前までの事前申告が必要なため、船社指定の締め切りまでに書類をご提出ください。",
+     "remark_en": "Advance loading reports are required 24 hours before loading for sea cargo to South Africa; please submit documents by the carrier's cut-off.",
+     "src": [
+      {
+       "t": "SARS: reporting of conveyances and goods",
+       "u": "https://www.sars.gov.za/customs-and-excise/about-customs/reporting-of-conveyances-and-goods/"
+      },
+      {
+       "t": "ONE: South Africa 24-hour advance manifest rule",
+       "u": "https://us.one-line.com/news/south-africa-24-hour-advance-manifest-rule"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古品はITACの許可",
+     "body": "中古品・廃棄物・スクラップはITAC（国際貿易管理委員会）の輸入許可が必要。中古車などはNRCS（強制規格規制機関）の許可書（LOA）も先に要る。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "南アフリカ向け中古品はITACの輸入許可が必要です。許可取得は輸入者様にてお願いいたします。",
+     "remark_en": "Used goods to South Africa require an ITAC import permit, to be obtained by the importer.",
+     "src": [
+      {
+       "t": "ITAC: import control",
+       "u": "https://itac.org.za/pages/services/import-control"
+      },
+      {
+       "t": "gov.za: importing a used vehicle",
+       "u": "https://www.gov.za/services/import/importing-second-hand-or-used-vehicle"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "NRCS認証（電気製品等）",
+     "body": "電気製品・自動車部品など強制規格の対象品はNRCSのLOA（承認書）が必要。対象は税番ごとにSARSの一覧で変わる。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "SARS: prohibited and restricted imports list",
+       "u": "https://www.sars.gov.za/customs-and-excise/prohibited-restricted-and-counterfeit-goods/whats-new-prohibited-and-restricted-imports-and-exports-list/"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "port",
+     "title": "ダーバン港の遅れ",
+     "body": "ダーバン港は荷役の遅れ・滞船が起きやすく、到着が延びることがある。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Transnet National Ports Authority",
+       "u": "https://www.transnetnationalportsauthority.net/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  }
+ ],
+ "checked": "2026-12-06"
+}

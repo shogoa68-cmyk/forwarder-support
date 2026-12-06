@@ -1,0 +1,581 @@
+{
+ "countries": [
+  {
+   "cc": "US",
+   "summary": "AMS・ISF（積込24時間前）を守らないと積めず罰金。関税は頻繁に変わる",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "AMS（積込24時間前）",
+     "body": "米国向け海上貨物は、外国の積み港で船に積む24時間前までに積荷情報（マニフェスト）を米国税関（CBP）へ電子申告する（24時間ルール）。NVOCC（自社B/Lを出すフォワーダー）はハウスB/L分を自分で出す。遅れると積めない・罰金の対象。",
+     "deadline": "積み港での船積みの24時間前",
+     "who": "船会社（マスター）／NVOCC（ハウス）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "米国向けは積込24時間前までのAMS申告が必要なため、B/L情報は早めにご提供ください。",
+     "remark_en": "For U.S.-bound cargo, AMS must be filed 24 hours before loading; please provide B/L details in advance.",
+     "src": [
+      {
+       "t": "CBP: Cargo Security and Examinations / 24-Hour Rule (19 CFR 4.7)",
+       "u": "https://www.cbp.gov/border-security/ports-entry/cargo-security"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "filing",
+     "title": "ISF 10+2（輸入者の事前申告）",
+     "body": "海上貨物は、輸入者（または代理の通関業者）が積込の24時間前までに売主・買主・製造者・HSコード（6桁）・原産国・バンニング場所など10項目をCBPへ申告する（船会社は2項目）。未提出・遅延・誤りは1件あたり最大5,000ドルの罰金、貨物の留め置きの対象。",
+     "deadline": "積み港での船積みの24時間前",
+     "who": "米国の輸入者（ISF Importer）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "米国向け海上貨物はISF（10+2）の申告が必要です。未申告・遅延の罰金はお客様（輸入者）のご負担となります。",
+     "remark_en": "ISF (10+2) filing is required for U.S. ocean imports; penalties for late or missing filing are borne by the importer.",
+     "src": [
+      {
+       "t": "CBP: Importer Security Filing 10+2",
+       "u": "https://www.cbp.gov/border-security/ports-entry/cargo-security/importer-security-filing-102"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "filing",
+     "title": "航空のACAS・事前マニフェスト",
+     "body": "航空貨物も到着前（日本発のように4時間以上の便は到着4時間前まで）に積荷情報をCBPへ送る。保安のためのACAS（搭載前の事前データ）は搭載前に送る。航空会社と混載業者（ハウスAWB）が提出する。",
+     "deadline": "到着4時間前（長距離便）／ACASは搭載前",
+     "who": "航空会社／混載業者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "CBP: Air Cargo Advance Screening (ACAS)",
+       "u": "https://www.cbp.gov/border-security/ports-entry/cargo-security/acas"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "追加関税（301条・232条）",
+     "body": "2026年2月に最高裁がIEEPA（国際緊急経済権限法）による関税を違法と判断し、代わりの122条課徴金（2026年2〜7月）を経て、7月24日から301条の新関税が発動。日本産品は通常関税と合わせて12.5%が上限の扱い。鉄鋼・アルミ・銅・自動車などは232条の関税が別にかかる。改定が非常に多いので、見積の時点で最新の税率を確認すること。",
+     "deadline": "",
+     "who": "米国の輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "米国の追加関税は頻繁に改定されます。関税額は通関時点の税率により変わり、本見積には含みません。",
+     "remark_en": "U.S. additional tariffs change frequently; duties are assessed at the rate in effect at entry and are not included in this quotation.",
+     "src": [
+      {
+       "t": "Federal Register（関税関係の告示）",
+       "u": "https://www.federalregister.gov/"
+      },
+      {
+       "t": "CBP: Trade Remedies / Section 232・301",
+       "u": "https://www.cbp.gov/trade/programs-administration/trade-remedies"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "少額免税（デミニミス）停止",
+     "body": "800ドル以下の貨物を関税なしで通す制度（デミニミス）は2025年8月29日から全ての国について停止され、2026年6月の規則で無期限の停止となった。サンプル・少額の貨物でも正式な輸入申告と関税の支払いが要る。",
+     "deadline": "",
+     "who": "米国の輸入者／通関業者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "米国では少額貨物の免税制度が停止されており、サンプル等の少額貨物にも関税・通関費用がかかります。",
+     "remark_en": "The U.S. de minimis exemption is suspended; low-value shipments, including samples, are subject to duties and entry fees.",
+     "src": [
+      {
+       "t": "Federal Register: Indefinite Suspension of the De Minimis Exemption (2026-06-24)",
+       "u": "https://www.federalregister.gov/documents/2026/06/24/2026-12670/indefinite-suspension-of-the-de-minimis-exemption-for-merchandise-arriving-through-all-modes-other"
+      },
+      {
+       "t": "Federal Register 2025-16802",
+       "u": "https://www.govinfo.gov/content/pkg/FR-2025-09-02/html/2025-16802.htm"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "FDA事前通知（食品）",
+     "body": "食品（飲料・サプリ・動物用含む）は到着前にFDAへ事前通知（Prior Notice）が必要。海上は到着8時間前、航空は4時間前まで。製造施設のFDA登録番号も要る。なければ港で留め置き。",
+     "deadline": "海上：到着8時間前／航空：到着4時間前",
+     "who": "輸入者・荷主（代理人可）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "食品を含む場合はFDAへの事前通知と施設登録番号が必要です。手配はお客様にてお願いします。",
+     "remark_en": "Food shipments require FDA Prior Notice and facility registration numbers, to be arranged by the shipper/importer.",
+     "src": [
+      {
+       "t": "FDA: Prior Notice of Imported Foods",
+       "u": "https://www.fda.gov/food/importing-food-products-united-states/prior-notice-imported-foods"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "レイシー法・TSCA",
+     "body": "木材・紙・植物を使った製品の一部は、レイシー法（違法伐採木材の規制）の申告（樹種・伐採国）が要る。化学品・化学品を含む製品はTSCA（有害物質規制法）の適合証明（Positive/Negative certification）を輸入者が出す。",
+     "deadline": "輸入申告時",
+     "who": "米国の輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木製品・化学品はレイシー法申告・TSCA証明が必要となる場合があります。樹種・成分の情報をご提供ください。",
+     "remark_en": "Wood products or chemicals may require a Lacey Act declaration or TSCA certification; please provide species/composition details.",
+     "src": [
+      {
+       "t": "USDA APHIS: Lacey Act",
+       "u": "https://www.aphis.usda.gov/plant-imports/lacey-act"
+      },
+      {
+       "t": "EPA: Importing Chemicals under TSCA",
+       "u": "https://www.epa.gov/tsca-import-export-requirements"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包はISPM15",
+     "body": "パレット・木枠などの木材梱包材は熱処理・燻蒸済みのISPM15マーク（国際基準の消毒の印）が必須。マーク無しや虫の発見は、梱包ごと積み戻しの対象。",
+     "deadline": "",
+     "who": "荷主",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材はISPM15（消毒処理のマーク）適合品をご使用ください。不適合の場合は積み戻し費用が発生します。",
+     "remark_en": "Wood packaging must comply with ISPM 15; non-compliant packaging may be re-exported at the shipper's cost.",
+     "src": [
+      {
+       "t": "CBP: Wood Packaging Materials",
+       "u": "https://www.cbp.gov/border-security/protecting-agriculture/wpm"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "輸入ボンドとUFLPA",
+     "body": "商業輸入には税関ボンド（関税の支払い保証）が要る。新疆ウイグル関連の原材料を含む疑いがある品はUFLPA（強制労働防止法）で差し止められ、供給網の証明を求められることがある。",
+     "deadline": "",
+     "who": "米国の輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "CBP: Uyghur Forced Labor Prevention Act",
+       "u": "https://www.cbp.gov/trade/forced-labor/UFLPA"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "検査・D&Dの費用",
+     "body": "CBPの検査（X線・開梱）に回ると数日〜数週間かかり、検査費・デマレージ（港の保管延長料）・ディテンション（コンテナ返却遅れ料）が発生する。米国内鉄道（内陸）向けは更に日数がかかる。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "税関検査に伴う検査費用・保管料・デマレージ等は実費にて別途ご請求となります。",
+     "remark_en": "Customs examination fees, storage and demurrage, if incurred, will be charged at cost.",
+     "src": [
+      {
+       "t": "FMC: Demurrage and Detention",
+       "u": "https://www.fmc.gov/"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "CA",
+   "summary": "ACI eManifest（海上は積込24時間前）とCARM登録が必須",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "ACI eManifest（事前申告）",
+     "body": "カナダ向けは積荷情報をCBSA（カナダ国境サービス庁）へ事前に電子送信する。海上コンテナは積み港での積込24時間前、航空は到着4時間前（短距離便は離陸時）まで。船会社・航空会社が積荷、フォワーダー（ハウスB/L）は自分で二次（House bill）データを送る。",
+     "deadline": "海上：積込24時間前／航空：到着4時間前",
+     "who": "運送人／フォワーダー（ハウス）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "カナダ向けは積込24時間前までのACI（事前積荷申告）が必要なため、B/L情報は早めにご提供ください。",
+     "remark_en": "Canada-bound cargo requires ACI advance filing 24 hours before loading (ocean); please provide B/L details early.",
+     "src": [
+      {
+       "t": "CBSA: eManifest",
+       "u": "https://www.cbsa-asfc.gc.ca/prog/manif/menu-eng.html"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "CARM登録と担保",
+     "body": "2024年10月からカナダの関税・税の支払いはCARM（評価・歳入管理システム）で行う。輸入者はCARMポータルに登録し、通関業者に権限を委任し、到着前に貨物を引き取る（RPP）には自分の担保（保証金）が要る。未登録だと通関が止まる。",
+     "deadline": "",
+     "who": "カナダの輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "カナダの輸入者様はCARMへの登録と担保の差し入れが必要です。未登録の場合は通関できません。",
+     "remark_en": "Canadian importers must be registered in CARM with security posted; otherwise customs release may be delayed.",
+     "src": [
+      {
+       "t": "CBSA: CARM",
+       "u": "https://www.cbsa-asfc.gc.ca/services/carm-gcra/menu-eng.html"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "docs",
+     "title": "CPTPPの原産地申告",
+     "body": "日本産品はCPTPP（環太平洋パートナーシップ協定）で関税が下がる。輸出者・生産者・輸入者による原産地の自己申告が要るので、インボイス等に原産地の情報を準備する。",
+     "deadline": "輸入申告時",
+     "who": "輸出者・輸入者",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "CPTPP税率の適用には原産地申告が必要です。必要書類はお客様にてご準備ください。",
+     "remark_en": "CPTPP preferential tariff requires a certification of origin, to be prepared by the exporter/importer.",
+     "src": [
+      {
+       "t": "CBSA: CPTPP",
+       "u": "https://www.cbsa-asfc.gc.ca/services/fta-ale/cptpp-ptpgp/menu-eng.html"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "表示は英語・仏語の2か国語",
+     "body": "消費者向け商品・食品のラベルは英語とフランス語の両方が原則。食品はCFIA（食品検査庁）の規則、電気製品は認証機関のマークが要る。",
+     "deadline": "",
+     "who": "輸入者・荷主",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "CFIA: Food labelling",
+       "u": "https://inspection.canada.ca/en/food-labels/labelling"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "packing",
+     "title": "ISPM15と船のガ（AGM）",
+     "body": "木材梱包材はISPM15が必須。日本の港に寄った船は、時期によりアジア型マイマイガ（AGM）が付いていない証明が必要（船会社の対応）。",
+     "deadline": "",
+     "who": "荷主／船会社",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "木材梱包材はISPM15適合品をご使用ください。",
+     "remark_en": "Wood packaging must comply with ISPM 15.",
+     "src": [
+      {
+       "t": "CFIA: Wood packaging",
+       "u": "https://inspection.canada.ca/en/plant-health/forestry/wood-packaging"
+      },
+      {
+       "t": "CFIA: Asian gypsy moth",
+       "u": "https://inspection.canada.ca/en/plant-health/invasive-species/insects/spongy-moth/asian-spongy-moth"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "内陸（鉄道）とストの遅れ",
+     "body": "バンクーバー・プリンスルパートで揚げ、鉄道でトロント・モントリオールの内陸デポへ運ぶ経路が多い。港湾・鉄道の労使紛争（スト）で大きく遅れることがあるので最新の状況を確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea"
+     ],
+     "remark": "港湾・鉄道の労使紛争等による遅延・追加費用は弊社の責に帰さないものとします。",
+     "remark_en": "Delays or extra costs due to port or rail labour disruptions are beyond our control.",
+     "src": [
+      {
+       "t": "Port of Vancouver",
+       "u": "https://www.portvancouver.com/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "MX",
+   "summary": "輸入者のRFC・登録が必須、2026年は税関法改正と関税引上げで書類審査が厳しい",
+   "items": [
+    {
+     "cat": "docs",
+     "title": "輸入者のRFCと登録",
+     "body": "輸入者はRFC（納税者番号）を持ち、輸入者登録（Padrón de Importadores）に載っていることが必要。B/L・インボイスに荷受人のRFCを書くことが求められる。不備は通関不可。",
+     "deadline": "",
+     "who": "メキシコの輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "メキシコ向けは荷受人のRFC（納税者番号）の記載と輸入者登録が必要です。",
+     "remark_en": "For Mexico, the consignee's RFC (tax ID) must be shown and the importer must be registered in the Padrón de Importadores.",
+     "src": [
+      {
+       "t": "SAT: Padrón de Importadores",
+       "u": "https://www.sat.gob.mx/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "2026年の税関法改正",
+     "body": "2025年11月公布の税関法（Ley Aduanera）改正が2026年1月から施行され、通関士（agente aduanal）の責任が重くなった。申告内容の正確さが厳しく見られるため、インボイス・パッキングリストの品名・数量・価格は正確に揃える。",
+     "deadline": "",
+     "who": "輸入者・通関士",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "メキシコでは書類審査が厳格化されています。インボイス等の品名・数量・金額は正確にご記載ください。",
+     "remark_en": "Mexican customs scrutiny has tightened; invoices and packing lists must accurately state descriptions, quantities and values.",
+     "src": [
+      {
+       "t": "DOF（官報）",
+       "u": "https://www.dof.gob.mx/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "非FTA国の関税引上げ",
+     "body": "2026年1月からFTAの無い国の品目約1,460品目の関税が5〜50%に上がった。日本はメキシコとEPA（経済連携協定）・CPTPPがあるので、原産地証明があれば対象外。日本経由でも原産地が中国等なら対象になる。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "日本原産品の特恵税率の適用には原産地証明書が必要です。第三国原産品には高い関税がかかる場合があります。",
+     "remark_en": "Preferential duty for Japanese-origin goods requires a certificate of origin; non-originating goods may face high tariffs.",
+     "src": [
+      {
+       "t": "Secretaría de Economía",
+       "u": "https://www.gob.mx/se"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "NOMラベル（スペイン語表示）",
+     "body": "消費者向け商品・食品・電気製品などはNOM（メキシコ公式規格）に沿ったスペイン語ラベルが要り、通関前に貼るか認定倉庫で貼る。ラベル不備は通関不可。",
+     "deadline": "通関前",
+     "who": "輸入者・荷主",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "NOM規格に基づくスペイン語ラベルの貼付が必要な商品があります。ラベル作成・貼付はお客様にてご手配ください。",
+     "remark_en": "Some products require Spanish-language NOM labels prior to clearance, to be arranged by the customer.",
+     "src": [
+      {
+       "t": "Secretaría de Economía: NOM",
+       "u": "https://www.gob.mx/se"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "国内輸送はCarta Porte",
+     "body": "港から納品先までの国内トラック輸送には、電子請求書（CFDI）にCarta Porte（運送明細）を付けることが必要。版や細則は改定が多いので最新を確認。",
+     "deadline": "",
+     "who": "国内運送会社",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "SAT: Complemento Carta Porte",
+       "u": "http://omawww.sat.gob.mx/tramitesyservicios/Paginas/complemento_carta_porte.htm"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "IMMEX（保税加工）",
+     "body": "IMMEXは輸出用の部材を関税なしで一時輸入できる制度。在庫管理・期限の管理が厳しく、USMCA（米墨加協定）で米国へ出す品は非原産部材の関税がかかることがある。",
+     "deadline": "",
+     "who": "輸入者（IMMEX企業）",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Secretaría de Economía: IMMEX",
+       "u": "https://www.gob.mx/se/acciones-y-programas/industria-y-comercio-immex"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "filing",
+     "title": "事前マニフェスト",
+     "body": "メキシコ向けの海上貨物も、運送人が到着前に積荷情報を税関へ電子送信する決まりがある。締め切りの時間は最新の規則で確認すること。",
+     "deadline": "最新の規則を確認",
+     "who": "船会社／フォワーダー",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "ANAM（税関庁）",
+       "u": "https://www.anam.gob.mx/"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包はISPM15",
+     "body": "木材梱包材はISPM15マークが必須。不適合はSENASICA（農業衛生当局）の判断で処理・積み戻し。",
+     "deadline": "",
+     "who": "荷主",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材はISPM15適合品をご使用ください。",
+     "remark_en": "Wood packaging must comply with ISPM 15.",
+     "src": [
+      {
+       "t": "SENASICA",
+       "u": "https://www.gob.mx/senasica"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "マンサニージョの混雑・検査",
+     "body": "主要港マンサニージョは混雑しやすく、通関時の検査（赤信号＝抽選の検査）で数日延びることがある。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "港の混雑・税関検査による遅延・保管料等は実費にて別途ご請求となります。",
+     "remark_en": "Delays and storage costs due to port congestion or customs inspection will be charged at cost.",
+     "src": [
+      {
+       "t": "Puerto de Manzanillo",
+       "u": "https://www.puertomanzanillo.com.mx/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  }
+ ],
+ "checked": "2026-12-06"
+}

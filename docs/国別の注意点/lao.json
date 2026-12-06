@@ -1,0 +1,1156 @@
+{
+ "countries": [
+  {
+   "cc": "BR",
+   "summary": "CNPJ・NCM・運賃の正確な B/L 記載と 48 時間前の電子申告",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "Siscomex Carga（Mercante）の事前申告",
+     "body": "ブラジル向け海上貨物は、船社がマニフェストと CE（電子 B/L）を、NVOCC が House の CE（agregado）を Siscomex Carga に登録する。長距離航路は船の到着の 48 時間前までが原則（IN RFB 800/2007 第 22 条）で、2021 年からはシステムが期限を自動で確かめる。遅れると 1 件ごとに罰金がある。",
+     "deadline": "船の到着の 48 時間前まで（長距離航路）",
+     "who": "船社（Master）／NVOCC（House）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "ブラジル向けは到着前に電子申告（Siscomex Carga）が必要なため、B/L 情報は早めに確定させてください。",
+     "remark_en": "Advance electronic filing (Siscomex Carga) is required for Brazil; please finalize B/L details early.",
+     "src": [
+      {
+       "t": "Receita Federal: Siscomex Carga/Mercante マニュアル",
+       "u": "https://www.gov.br/receitafederal/pt-br/assuntos/aduana-e-comercio-exterior/manuais/mercante/topicos"
+      },
+      {
+       "t": "IN RFB 800/2007（legisweb）",
+       "u": "https://www.legisweb.com.br/legislacao/?id=77180"
+      },
+      {
+       "t": "DHL: Siscomex Carga / Mantra",
+       "u": "https://www.dhl.com/discover/en-br/logistics-advice/siscomex-cargo-mantra-brazil"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "B/L に CNPJ と NCM を記載",
+     "body": "輸入 B/L には荷受人（またはノーティファイ）のブラジル法人の納税者番号 CNPJ と、品目の NCM コード（メルコスール共通の関税分類）を記載する。NCM は貨物の記載欄に入れるよう船社が求めている。桁数は船社・荷主の指示（6 桁以上とする例が多い）を確かめること。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "ブラジル向けは B/L に荷受人の CNPJ と NCM コードの記載が必須です。事前にご提供ください。",
+     "remark_en": "For Brazil, the consignee's CNPJ and NCM code must be shown on the B/L. Please provide them in advance.",
+     "src": [
+      {
+       "t": "Maersk: Shipping to and from Brazil",
+       "u": "https://www.maersk.com/local-information/latin-america/brazil/import"
+      },
+      {
+       "t": "DHL: Bill of lading / AWB Brazil",
+       "u": "https://www.dhl.com/discover/en-br/logistics-advice/bill-of-lading-air-waybill-brazil"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "B/L の訂正は罰金・遅延の元",
+     "body": "CNPJ・荷受人・重量・個数・運賃の払い方などの訂正は、Mercante 上の訂正申請になり、税関の承認が要る。到着の直前の訂正は罰金や貨物の留め置きにつながりやすい。B/L とインボイス・パッキングリストの内容（荷受人・重量・個数）を出港前に必ず突き合わせる。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "ブラジル向けは B/L 訂正に罰金・遅延が生じやすいため、出港前に記載内容をご確認ください。",
+     "remark_en": "B/L amendments for Brazil may incur fines and delays; please confirm all details before departure.",
+     "src": [
+      {
+       "t": "Maersk: Shipping to and from Brazil",
+       "u": "https://www.maersk.com/local-information/latin-america/brazil/import"
+      },
+      {
+       "t": "Receita Federal: 電子 B/L・マニフェストの訂正",
+       "u": "https://www.gov.br/pt-br/servicos/retificar-conhecimento-eletronico-manifesto-ou-escala"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "運賃額の正確な記載（AFRMM）",
+     "body": "ブラジルでは海上運賃に AFRMM（商船隊更新追加税。長距離航路は運賃の 8%）がかかり、B/L・CE の運賃額が課税の元になる。運賃の桁違い・内訳の誤りは運賃の不一致として留め置きの原因になる。運賃とその他チャージの内訳は正確に申告する。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "ブラジル向けは運賃に対し AFRMM（運賃の 8%）が輸入者様に課されます。",
+     "remark_en": "For Brazil, AFRMM (8% of ocean freight) is levied on the importer.",
+     "src": [
+      {
+       "t": "Lei 10.893/2004（Planalto）",
+       "u": "https://www.planalto.gov.br/ccivil_03/_ato2004-2006/2004/lei/l10.893.htm"
+      },
+      {
+       "t": "Lei 14.301/2022（BR do Mar）",
+       "u": "https://www.planalto.gov.br/ccivil_03/_Ato2019-2022/2022/Lei/L14301.htm"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "中古品・許可が要る品目",
+     "body": "ブラジルは中古品の輸入を原則として制限し、輸入許可（LI）が要る品目もある（SECEX の規則）。許可が要る品目は船積み前に許可を取るのが基本。お客様（輸入者）に事前に確認してもらう。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "中古品・許可対象品目は輸入者様にて事前に輸入許可の要否をご確認ください。",
+     "remark_en": "For used goods or licensed items, the importer must confirm import licensing requirements in advance.",
+     "src": [
+      {
+       "t": "Portaria SECEX 249/2023（統合版）",
+       "u": "https://www.gov.br/siscomex/pt-br/legislacao/PortariaSecex249de2023TextoConsolidado.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包は ISPM15",
+     "body": "木製パレット・木箱は ISPM15（国際基準の熱処理・燻蒸とスタンプ）が必要。スタンプの無い木材梱包は積み戻し・処分の対象になる。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材は ISPM15 規格（熱処理・刻印）に適合したものをご使用ください。",
+     "remark_en": "Wood packaging must comply with ISPM15 (treated and stamped).",
+     "src": [
+      {
+       "t": "IPPC: ISPM 15",
+       "u": "https://www.ippc.int/en/core-activities/standards-setting/ispms/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "export",
+     "title": "ブラジルから日本へ：DU-E",
+     "body": "ブラジルからの輸出は Portal Único の DU-E（電子輸出申告）で行う。日本とブラジルの間に EPA は無いため、特恵の原産地証明は通常使わない。",
+     "deadline": "",
+     "who": "輸出者（通関業者）",
+     "level": "info",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "gov.br: 輸出貨物のマニフェスト",
+       "u": "https://www.gov.br/pt-br/servicos/manifestar-carga-de-exportacao"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "カーニバル期間の通関の遅れ",
+     "body": "2〜3 月のカーニバル期間は港・税関が休み・縮小となり、通関や引き取りが遅れやすい。年末年始も同様。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Maersk: Shipping to and from Brazil",
+       "u": "https://www.maersk.com/local-information/latin-america/brazil/import"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "AR",
+   "summary": "運送書類に荷受人の CUIT と NCM（6 桁以上）が必須",
+   "items": [
+    {
+     "cat": "docs",
+     "title": "CUIT・NCM・品名を運送書類に",
+     "body": "アルゼンチン着の運送書類（B/L・AWB）には、荷受人の納税者番号 CUIT、正確な品名、NCM コード（6 桁以上）を品名の下に記載する（RG 2879/10）。荷受人がフォワーダーでない場合、マニフェストにも CUIT と NCM が入る。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "アルゼンチン向けは B/L に荷受人の CUIT と NCM コード（6 桁以上）の記載が必須です。",
+     "remark_en": "For Argentina, the consignee's CUIT and NCM code (min. 6 digits) must appear on the B/L.",
+     "src": [
+      {
+       "t": "trade.gov: Argentina Import Requirements",
+       "u": "https://www.trade.gov/country-commercial-guides/argentina-import-requirements-and-documentation"
+      },
+      {
+       "t": "Maersk: Shipping to and from Argentina",
+       "u": "https://www.maersk.com/local-information/latin-america/argentina/import"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "重量は kg・インボイス日付は B/L より前",
+     "body": "B/L の重量は kg で記載する。商業インボイスの日付は B/L の日付より前でなければならない。ノーティファイはアルゼンチン国内の相手を入れる（船社の指示）。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "アルゼンチン向けは B/L の重量を kg 表記とし、インボイス日付を B/L 日付より前にしてください。",
+     "remark_en": "For Argentina, show weight in kg on the B/L, and date the invoice before the B/L date.",
+     "src": [
+      {
+       "t": "trade.gov: Argentina Import Requirements",
+       "u": "https://www.trade.gov/country-commercial-guides/argentina-import-requirements-and-documentation"
+      },
+      {
+       "t": "Maersk: Argentina import",
+       "u": "https://www.maersk.com/local-information/latin-america/argentina/import"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "SIRA・SEDI は廃止済み",
+     "body": "輸入の事前申告制度 SIRA（2022〜2023）とその後の SEDI は廃止され、SEDI は 2025 年 2 月 26 日に効力を失った（RG 5651/2025）。ただし輸入者は ARCA（旧 AFIP）の輸出入者登録が必要。制度は変わりやすいので最新を確認する。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Marval: Se deroga el SEDI",
+       "u": "https://www.marval.com/publicacion/se-deroga-el-sedi-17116"
+      },
+      {
+       "t": "argentina.gob.ar: 輸入制度の変更",
+       "u": "https://www.argentina.gob.ar/noticias/cambios-en-el-sistema-de-importaciones"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "送金・為替の規制に注意",
+     "body": "アルゼンチンは長く外貨送金の規制があり、2025 年に緩和が進んだが、企業の支払いには条件が残る場合がある。運賃・輸入代金の支払い条件は最新の規則をお客様に確認してもらう。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "アルゼンチン向けは外貨送金規制により支払条件が変わる場合があります。事前にご確認ください。",
+     "remark_en": "Payment terms for Argentina may be affected by foreign exchange regulations; please confirm in advance.",
+     "src": [
+      {
+       "t": "trade.gov: Argentina Import Requirements",
+       "u": "https://www.trade.gov/country-commercial-guides/argentina-import-requirements-and-documentation"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包は ISPM15",
+     "body": "木製の梱包材は ISPM15 の処理とスタンプが必要。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材は ISPM15 規格（熱処理・刻印）に適合したものをご使用ください。",
+     "remark_en": "Wood packaging must comply with ISPM15 (treated and stamped).",
+     "src": [
+      {
+       "t": "IPPC: ISPM 15",
+       "u": "https://www.ippc.int/en/core-activities/standards-setting/ispms/"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "CL",
+   "summary": "到着前の電子マニフェストと SAG の検疫（木材・中古品）",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "海上の電子マニフェスト",
+     "body": "チリ着の海上貨物は、船社・フォワーダーが B/L 単位の電子マニフェストを到着前にチリ税関に送る。期限は到着予定の 24 時間前とする規則がある（改正が続いており最新の規則を確認すること）。",
+     "deadline": "到着予定の 24 時間前まで（最新を確認）",
+     "who": "船社／NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "チリ向けは到着前の電子マニフェスト提出が必要なため、B/L 情報は早めに確定させてください。",
+     "remark_en": "Advance electronic manifest is required for Chile; please finalize B/L details early.",
+     "src": [
+      {
+       "t": "Aduana de Chile: 海上電子マニフェスト",
+       "u": "https://www.aduana.cl/resolucion-exenta-n-0059-03-01-2013/aduana/2014-01-06/092209.html"
+      },
+      {
+       "t": "Aduana de Chile: 第 3 章 貨物の輸入",
+       "u": "https://www.aduana.cl/capitulo-3-ingreso-de-mercancias/aduana/2007-02-16/135454.html"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "docs",
+     "title": "荷受人の RUT を記載",
+     "body": "チリの輸入では荷受人の納税者番号 RUT が通関に必要で、B/L にも記載を求める船社が多い。事前にお客様から入手する。",
+     "deadline": "",
+     "who": "荷主／輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "チリ向けは荷受人様の RUT（納税者番号）を B/L に記載しますので、事前にご提供ください。",
+     "remark_en": "For Chile, please provide the consignee's RUT (tax ID) for the B/L.",
+     "src": [
+      {
+       "t": "Aduana de Chile: 第 3 章 貨物の輸入",
+       "u": "https://www.aduana.cl/capitulo-3-ingreso-de-mercancias/aduana/2007-02-16/135454.html"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包と SAG の検査",
+     "body": "チリは農畜産庁 SAG の検疫が厳しく、木材梱包は ISPM15 が必要。スタンプの無い・虫のいる木材は処理・積み戻しになる。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材は ISPM15 規格（熱処理・刻印）に適合したものをご使用ください。",
+     "remark_en": "Wood packaging must comply with ISPM15 (treated and stamped).",
+     "src": [
+      {
+       "t": "IPPC: ISPM 15",
+       "u": "https://www.ippc.int/en/core-activities/standards-setting/ispms/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古車の輸入は原則禁止",
+     "body": "チリは中古車の輸入を原則として禁じている（例外あり）。中古の機械・部品も確認が要る。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "中古車両は原則チリへ輸入できません。中古品は事前にご相談ください。",
+     "remark_en": "Used vehicles generally cannot be imported into Chile; please consult us in advance for used goods.",
+     "src": [
+      {
+       "t": "trade.gov: Chile Prohibited and Restricted Imports",
+       "u": "https://www.trade.gov/country-commercial-guides/chile-prohibited-and-restricted-imports"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "export",
+     "title": "日チリ EPA・CPTPP の原産地証明",
+     "body": "チリから日本へは日チリ EPA と CPTPP が使える。関税を下げるには原産地証明（EPA は第三者証明、CPTPP は自己申告）を用意する。",
+     "deadline": "",
+     "who": "輸出者",
+     "level": "info",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "日本側で EPA 税率を適用する場合、原産地証明書（または原産性申告）をご用意ください。",
+     "remark_en": "To apply preferential EPA tariffs in Japan, please prepare a certificate/declaration of origin.",
+     "src": [
+      {
+       "t": "税関: EPA 原産地証明",
+       "u": "https://www.customs.go.jp/roo/procedure/index.htm"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "PE",
+   "summary": "到着前のマニフェスト送信と荷受人の RUC",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "積荷目録（マニフェスト）の事前送信",
+     "body": "ペルー着の海上貨物は、船社がマニフェストを、フォワーダーが混載のマニフェスト（manifiesto desconsolidado）を到着前に SUNAT へ送る。期限は以前の規則で到着の 48 時間前、コンテナ貨物は 72 時間前とする資料もあり、改正が続いているので最新の手続（DESPA-PG.09）を確認する。",
+     "deadline": "到着前（時間は最新の DESPA-PG.09 を確認）",
+     "who": "船社／NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "ペルー向けは到着前のマニフェスト送信が必要なため、B/L 情報は早めに確定させてください。",
+     "remark_en": "Advance manifest transmission is required for Peru; please finalize B/L details early.",
+     "src": [
+      {
+       "t": "SUNAT: 手続 DESPA-PG.09 積荷目録（2025 年の改正）",
+       "u": "https://www.sunat.gob.pe/legislacion/procedim/despacho/manifiestos/procGeneral/ctrlCambios/cambios/cc-pg.09-238-13.07.2025.htm"
+      },
+      {
+       "t": "SUNAT: 解説資料（貨物）",
+       "u": "https://www.sunat.gob.pe/institucional/iata/capacitacion/materialCharlasAd/presentaciones/nsigad/02_CARGA.pdf"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "docs",
+     "title": "荷受人の RUC を記載",
+     "body": "ペルーの輸入では荷受人の納税者番号 RUC が必要で、B/L への記載を求められることが多い。事前にお客様から入手する。",
+     "deadline": "",
+     "who": "荷主／輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "ペルー向けは荷受人様の RUC（納税者番号）を B/L に記載しますので、事前にご提供ください。",
+     "remark_en": "For Peru, please provide the consignee's RUC (tax ID) for the B/L.",
+     "src": [
+      {
+       "t": "SUNAT: 手続 DESPA-PG.09 積荷目録（2025 年の改正）",
+       "u": "https://www.sunat.gob.pe/legislacion/procedim/despacho/manifiestos/procGeneral/ctrlCambios/cambios/cc-pg.09-238-13.07.2025.htm"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包は ISPM15",
+     "body": "木製の梱包材は ISPM15 の処理とスタンプが必要（植物検疫は SENASA）。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材は ISPM15 規格（熱処理・刻印）に適合したものをご使用ください。",
+     "remark_en": "Wood packaging must comply with ISPM15 (treated and stamped).",
+     "src": [
+      {
+       "t": "IPPC: ISPM 15",
+       "u": "https://www.ippc.int/en/core-activities/standards-setting/ispms/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古車・中古品の制限",
+     "body": "ペルーは中古車の輸入に年式・走行距離などの条件がある。中古品は事前に輸入可否を確かめる。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "中古車両・中古品はペルーの輸入条件を事前にご確認ください。",
+     "remark_en": "Please confirm Peru's import conditions for used vehicles and goods in advance.",
+     "src": [
+      {
+       "t": "trade.gov: Peru Prohibited and Restricted Imports",
+       "u": "https://www.trade.gov/country-commercial-guides/peru-prohibited-and-restricted-imports"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "export",
+     "title": "日ペルー EPA・CPTPP の原産地証明",
+     "body": "ペルーから日本へは日ペルー EPA と CPTPP が使える。関税を下げるには原産地証明を用意する。",
+     "deadline": "",
+     "who": "輸出者",
+     "level": "info",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "日本側で EPA 税率を適用する場合、原産地証明書（または原産性申告）をご用意ください。",
+     "remark_en": "To apply preferential EPA tariffs in Japan, please prepare a certificate/declaration of origin.",
+     "src": [
+      {
+       "t": "税関: EPA 原産地証明",
+       "u": "https://www.customs.go.jp/roo/procedure/index.htm"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "CO",
+   "summary": "到着前の電子マニフェストと荷受人の NIT",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "マニフェストと運送書類の事前提出",
+     "body": "コロンビア着の貨物は、船社が積荷目録を、フォワーダー（agente de carga）が混載の運送書類（House）を DIAN の電子システムで到着前に出す（Decreto 1165/2019・Resolución 46/2019）。期限の時間は改正が続いているため最新の規則を確認する。",
+     "deadline": "到着前（時間は最新を確認）",
+     "who": "船社／NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "コロンビア向けは到着前に電子マニフェスト提出が必要なため、B/L 情報は早めに確定させてください。",
+     "remark_en": "Advance electronic manifest is required for Colombia; please finalize B/L details early.",
+     "src": [
+      {
+       "t": "DIAN: Oficio 21348/2023（マニフェスト）",
+       "u": "https://normograma.dian.gov.co/dian/compilacion/docs/oficio_dian_21348_2023.htm"
+      },
+      {
+       "t": "DIAN: 事前輸入申告",
+       "u": "https://www.dian.gov.co/aduanas/Paginas/Declaracion-Anticipada-de-Importacion.aspx"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "import",
+     "title": "事前輸入申告の義務がある場合",
+     "body": "コロンビアでは一部の輸入で到着前の事前申告（declaración anticipada）が必要。対象かどうかは輸入者・通関業者に確認する。",
+     "deadline": "到着前",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "コロンビア向けは事前輸入申告が必要な場合があります。輸入者様にてご確認ください。",
+     "remark_en": "Advance import declaration may be required for Colombia; please check with the importer.",
+     "src": [
+      {
+       "t": "DIAN: 事前輸入申告",
+       "u": "https://www.dian.gov.co/aduanas/Paginas/Declaracion-Anticipada-de-Importacion.aspx"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "荷受人の NIT を記載",
+     "body": "コロンビアの輸入では荷受人の納税者番号 NIT が必要で、B/L への記載を求められることが多い。",
+     "deadline": "",
+     "who": "荷主／輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "コロンビア向けは荷受人様の NIT（納税者番号）を B/L に記載しますので、事前にご提供ください。",
+     "remark_en": "For Colombia, please provide the consignee's NIT (tax ID) for the B/L.",
+     "src": [
+      {
+       "t": "trade.gov: Colombia Import Requirements",
+       "u": "https://www.trade.gov/country-commercial-guides/colombia-import-requirements-and-documentation"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包は ISPM15",
+     "body": "木製の梱包材は ISPM15 の処理とスタンプが必要（植物検疫は ICA）。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材は ISPM15 規格（熱処理・刻印）に適合したものをご使用ください。",
+     "remark_en": "Wood packaging must comply with ISPM15 (treated and stamped).",
+     "src": [
+      {
+       "t": "IPPC: ISPM 15",
+       "u": "https://www.ippc.int/en/core-activities/standards-setting/ispms/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "export",
+     "title": "日本へ：EPA なし",
+     "body": "日本とコロンビアの間に発効した EPA は無い（交渉は過去にあった）。一般の税率で輸入される。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "税関: EPA 原産地証明",
+       "u": "https://www.customs.go.jp/roo/procedure/index.htm"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "EC",
+   "summary": "ECUAPASS の到着前マニフェスト（MIM）と OCE 登録",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "海上マニフェスト（MIM）を ECUAPASS で",
+     "body": "エクアドル着の海上貨物は、船社・フォワーダーが ECUAPASS で海上マニフェスト（MIM）を到着前に送る。送るには事前に外国貿易事業者（OCE）の登録が必要。期限の時間は SENAE の決議（SENAE-DGN-2014-0422-RE ほか）で決まっているので最新を確認する。",
+     "deadline": "到着前（時間は最新を確認）",
+     "who": "船社／NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "エクアドル向けは到着前のマニフェスト送信が必要なため、B/L 情報は早めに確定させてください。",
+     "remark_en": "Advance manifest transmission is required for Ecuador; please finalize B/L details early.",
+     "src": [
+      {
+       "t": "gob.ec: 輸入マニフェストの登録",
+       "u": "https://www.gob.ec/senae/tramites/registro-manifiesto-importacion"
+      },
+      {
+       "t": "SENAE-DGN-2014-0422-RE",
+       "u": "https://www.gob.ec/regulaciones/resolucion-nro-senae-dgn-2014-0422-re-consideraciones-transmision-manifiesto-importacion-maritimo"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "マニフェストの訂正は申請が必要",
+     "body": "マニフェストの誤りは CDT（訂正申請）で直すが、到着の登録以降は手続が増える。荷受人の RUC など記載内容を出港前に確かめる。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "エクアドル向けは B/L 訂正に手続・費用が生じるため、出港前に記載内容をご確認ください。",
+     "remark_en": "B/L amendments for Ecuador involve procedures and costs; please confirm details before departure.",
+     "src": [
+      {
+       "t": "gob.ec: 輸入マニフェストの訂正",
+       "u": "https://www.gob.ec/senae/tramites/aprobacion-solicitud-correccion-manifiestos-importacion"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古品・中古車の制限",
+     "body": "エクアドルは中古車・中古品の輸入を強く制限している。事前に輸入可否を確かめる。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "中古車両・中古品はエクアドルへの輸入制限があります。事前にご相談ください。",
+     "remark_en": "Ecuador restricts imports of used vehicles and goods; please consult us in advance.",
+     "src": [
+      {
+       "t": "trade.gov: Ecuador Prohibited and Restricted Imports",
+       "u": "https://www.trade.gov/country-commercial-guides/ecuador-prohibited-and-restricted-imports"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包は ISPM15",
+     "body": "木製の梱包材は ISPM15 の処理とスタンプが必要（植物検疫は Agrocalidad）。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材は ISPM15 規格（熱処理・刻印）に適合したものをご使用ください。",
+     "remark_en": "Wood packaging must comply with ISPM15 (treated and stamped).",
+     "src": [
+      {
+       "t": "IPPC: ISPM 15",
+       "u": "https://www.ippc.int/en/core-activities/standards-setting/ispms/"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "PA",
+   "summary": "到着 24 時間前の海上マニフェスト（2026 年 3 月から義務）",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "海上マニフェストを到着 24 時間前に",
+     "body": "パナマ税関（ANA）は、海上の積荷目録を船の到着の 24 時間前までに電子で送ることを、2026 年 3 月 23 日から義務にした（報道）。守らないと罰則がある。以前は 48 時間前とする資料もあるので、最新を確認する。",
+     "deadline": "到着の 24 時間前まで",
+     "who": "船社／NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "パナマ向けは到着 24 時間前までの電子マニフェスト送信が必要なため、B/L 情報は早めに確定させてください。",
+     "remark_en": "Electronic manifest must be submitted at least 24 hours before arrival in Panama; please finalize B/L details early.",
+     "src": [
+      {
+       "t": "La Estrella de Panamá（2026 年 3 月）",
+       "u": "https://www.laestrella.com.pa/economia/aduanas-panama-nueva-regla-de-trazabilidad-maritima-sera-obligatoria-desde-marzo-PD20891079"
+      },
+      {
+       "t": "ANA: PORTCEL よくある質問",
+       "u": "https://www.ana.gob.pa/w_ana/images/ANA_pdf/siga_portel/preguntas_frecuentes_PORTCEL.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "積み替えとコロン・フリーゾーン",
+     "body": "パナマはバルボア・クリストバル（コロン）など積み替えの拠点で、コロン・フリーゾーン（保税の自由地域）向けの貨物も多い。最終仕向地がパナマ国内か、フリーゾーンか、他国への積み替えかで書類・手続が変わる。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "ANA: PORTCEL よくある質問",
+       "u": "https://www.ana.gob.pa/w_ana/images/ANA_pdf/siga_portel/preguntas_frecuentes_PORTCEL.pdf"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包は ISPM15",
+     "body": "木製の梱包材は ISPM15 の処理とスタンプが必要。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材は ISPM15 規格（熱処理・刻印）に適合したものをご使用ください。",
+     "remark_en": "Wood packaging must comply with ISPM15 (treated and stamped).",
+     "src": [
+      {
+       "t": "IPPC: ISPM 15",
+       "u": "https://www.ippc.int/en/core-activities/standards-setting/ispms/"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "AU",
+   "summary": "BMSB 季節措置（9/1〜4/30 船積み）と石綿ゼロ・厳しい検疫",
+   "items": [
+    {
+     "cat": "import",
+     "title": "BMSB（カメムシ）季節措置",
+     "body": "9 月 1 日〜翌 4 月 30 日に船積みする特定の貨物（対象国製・対象国発の機械・車両・部品など）は、カメムシ対策の処理（燻蒸・熱処理）が必要（2026-27 年は 2026/9/1〜2027/4/30）。日本は「対象国」ではないが「新たなリスク国（emerging risk）」で、日本発の貨物は抜き打ち検査の対象になり得る。他国経由・他国製の貨物は対象国の扱いになることがある。",
+     "deadline": "船積み 2026/9/1〜2027/4/30",
+     "who": "輸入者／処理業者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "9 月〜4 月の豪州向け海上貨物は BMSB（カメムシ）対策により検査・処理が発生する場合があり、費用は別途となります。",
+     "remark_en": "Australia-bound sea cargo shipped Sep–Apr may be subject to BMSB inspection/treatment; any costs will be charged separately.",
+     "src": [
+      {
+       "t": "DAFF: Brown marmorated stink bugs",
+       "u": "https://www.agriculture.gov.au/biosecurity-trade/import/before/brown-marmorated-stink-bugs"
+      },
+      {
+       "t": "DAFF: 2026-27 BMSB 説明資料",
+       "u": "https://www.agriculture.gov.au/sites/default/files/documents/2026-27-bmsb-industry-presentation.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "RoRo 船の BMSB 監視",
+     "body": "RoRo 船（自動車船）が対象国や日本・中国・韓国に寄港・積み込みした場合、BMSB の季節中は船への監視が強まる。中古車・建機を RoRo で送るときは検査・遅れを見込む。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "9 月〜4 月の RoRo 船による豪州向け車両・建機は、BMSB 対策の検査で遅延が生じる場合があります。",
+     "remark_en": "Vehicles/machinery shipped to Australia by RoRo during the BMSB season may be delayed by inspections.",
+     "src": [
+      {
+       "t": "DAFF: BMSB と船舶",
+       "u": "https://www.agriculture.gov.au/biosecurity-trade/import/before/brown-marmorated-stink-bugs/vessels"
+      },
+      {
+       "t": "DAFF: 2026-27 BMSB 説明資料",
+       "u": "https://www.agriculture.gov.au/sites/default/files/documents/2026-27-bmsb-industry-presentation.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "石綿（アスベスト）は含有ゼロ",
+     "body": "豪州は石綿を含む物の輸入を禁止しており、許容量はゼロ。仕入先の「含まない」宣言だけでは不十分とされ、試験成績書（認定試験所）などの裏付けが要る。日本の基準での「含有しない」証明はそのまま豪州の基準の証明にはならない。見つかると没収・処分。",
+     "deadline": "",
+     "who": "輸入者／荷主",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "豪州向けは石綿（アスベスト）を一切含まないことの証明（試験成績書等）が必要となる場合があります。",
+     "remark_en": "Australia requires evidence (e.g. test certificates) that goods contain no asbestos.",
+     "src": [
+      {
+       "t": "ABF: 石綿を含まないことの確認",
+       "u": "https://www.abf.gov.au/importing-exporting-and-manufacturing/prohibited-goods/asbestos/ensuring-the-goods-do-not-contain-asbestos"
+      },
+      {
+       "t": "ABF: Asbestos at the border",
+       "u": "https://www.abf.gov.au/prohibited-goods-subsite/files/fs-asbestos-at-the-border.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "filing",
+     "title": "ICS の貨物報告（海上 48 時間前）",
+     "body": "船社・フォワーダーは豪州の ICS（統合貨物システム）に貨物報告を出す。海上は原則として最初の豪州の港の到着予定の 48 時間前まで（航海が短いときは短縮）、航空は到着予定の 2 時間前まで。報告前の貨物は通関できない。",
+     "deadline": "海上：到着の 48 時間前／航空：到着の 2 時間前",
+     "who": "船社／NVOCC／航空会社",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "ABF: 貨物報告者の義務",
+       "u": "https://www.abf.gov.au/importing-exporting-and-manufacturing/cargo-reporting-and-transhipped-goods/cargo-reports/cargo-reporter-obligations"
+      },
+      {
+       "t": "ABF: 輸入貨物報告の期限",
+       "u": "https://www.abf.gov.au/help-and-support/ics/integrated-cargo-system-(ics)/software-developers/messaging/ics-message-implementation-guidelines/ics-import-overview-process/import-cargo-reporting-timeframes"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包と包装申告",
+     "body": "木材梱包は ISPM15 の処理・スタンプ（樹皮なし）が必要。FCL では梱包の内容を示す包装申告（Packing declaration）と、コンテナの清掃の申告を求められることがある。不適合は燻蒸・積み戻しの対象。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "豪州向けは ISPM15 適合の木材梱包をご使用のうえ、包装申告書（Packing declaration）をご提出ください。",
+     "remark_en": "For Australia, use ISPM15-compliant wood packaging and provide a packing declaration.",
+     "src": [
+      {
+       "t": "DAFF: BICON（輸入条件）",
+       "u": "https://bicon.agriculture.gov.au/BiconWeb4.0"
+      },
+      {
+       "t": "IPPC: ISPM 15",
+       "u": "https://www.ippc.int/en/core-activities/standards-setting/ispms/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古車・中古機械は土・汚れに注意",
+     "body": "中古の車両・機械は土や植物の付着が検疫で問題になり、洗浄・処理の費用がかかる。中古車の輸入には別途の輸入承認も要る。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "中古車両・中古機械は豪州検疫での洗浄・処理費用が別途発生する場合があります。",
+     "remark_en": "Used vehicles/machinery may incur cleaning/treatment costs at Australian biosecurity.",
+     "src": [
+      {
+       "t": "DAFF: Brown marmorated stink bugs",
+       "u": "https://www.agriculture.gov.au/biosecurity-trade/import/before/brown-marmorated-stink-bugs"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "export",
+     "title": "日豪 EPA・CPTPP の原産地申告",
+     "body": "豪州から日本へは日豪 EPA・CPTPP・RCEP が使える。日豪 EPA は自己申告の原産地申告で関税を下げられる。",
+     "deadline": "",
+     "who": "輸出者",
+     "level": "info",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "日本側で EPA 税率を適用する場合、原産地証明書（または原産性申告）をご用意ください。",
+     "remark_en": "To apply preferential EPA tariffs in Japan, please prepare a certificate/declaration of origin.",
+     "src": [
+      {
+       "t": "税関: EPA 原産地証明",
+       "u": "https://www.customs.go.jp/roo/procedure/index.htm"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "NZ",
+   "summary": "MPI の BMSB 季節措置と到着 48 時間前の ICR",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "Inward Cargo Report（48 時間前）",
+     "body": "NZ 着の海上貨物は、船社が到着予定の 48 時間前までに Trade Single Window で Inward Cargo Report（ICR）を出す。混載では、NVOCC・デコンソリデーターも House B/L の単位の ICR を 48 時間前までに出す。",
+     "deadline": "到着予定の 48 時間前まで",
+     "who": "船社／NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "NZ 向けは到着 48 時間前までに貨物報告が必要なため、B/L 情報は早めに確定させてください。",
+     "remark_en": "Cargo must be reported 48 hours before arrival in New Zealand; please finalize B/L details early.",
+     "src": [
+      {
+       "t": "NZ Customs: ICR（海上）ファクトシート",
+       "u": "https://prod2.customs.govt.nz/globalassets/documents/tsw/inward-cargo-report-sea-fact-sheet.pdf"
+      },
+      {
+       "t": "NZ Customs: Inward Cargo Report Rules 2024",
+       "u": "https://www.customs.govt.nz/media/cifnikg3/customs-inward-cargo-report-rules-2024.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "BMSB（カメムシ）季節措置",
+     "body": "9 月 1 日以降に輸出し 4 月 30 日までに着く対象の車両・機械・部品は、BMSB の対象国（輸入衛生基準の Schedule 3）からなら承認業者での処理が必要。日本が対象国かは最新の基準で確かめる（2026-27 年の規則は MPI が見直し中との情報あり）。",
+     "deadline": "輸出 9/1 以降・到着 4/30 まで",
+     "who": "輸入者／処理業者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "9 月〜4 月の NZ 向け車両・機械・部品は BMSB 対策により検査・処理が発生する場合があり、費用は別途となります。",
+     "remark_en": "NZ-bound vehicles/machinery/parts shipped Sep–Apr may be subject to BMSB inspection/treatment; costs are extra.",
+     "src": [
+      {
+       "t": "MPI: 車両・機械・部品の BMSB 要件",
+       "u": "https://www.mpi.govt.nz/import/vehicles-machinery-parts/brown-marmorated-stink-bug-requirements-for-importers/brown-marmorated-stink-bug-requirements-for-importing-vehicles-machinery-and-parts"
+      },
+      {
+       "t": "Toll: BMSB seasonal measures",
+       "u": "https://www.tollgroup.com/solutions/transportation/customer-advisories/brown-marmorated-stink-bug-bmsb-seasonal-measures"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古車・機械の検疫（MPI）",
+     "body": "中古車・中古機械は土・植物・虫が付いていないことが条件で、MPI の検査・清掃が入ることがある。日本からの中古車は輸出前の検査（承認制度）を使うことが多い。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "中古車両・機械は NZ 検疫での検査・清掃費用が別途発生する場合があります。",
+     "remark_en": "Used vehicles/machinery may incur inspection/cleaning costs at NZ biosecurity (MPI).",
+     "src": [
+      {
+       "t": "MPI: 車両・機械・部品の輸入",
+       "u": "https://www.mpi.govt.nz/import/vehicles-machinery-parts"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包とコンテナの清潔",
+     "body": "木材梱包は ISPM15 の処理・スタンプが必要。コンテナの外も中も土・植物が無いことが求められ、汚れていると清掃・処理の費用がかかる。",
+     "deadline": "",
+     "who": "",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "NZ 向けは ISPM15 適合の木材梱包をご使用ください。コンテナ清掃費用が別途発生する場合があります。",
+     "remark_en": "Use ISPM15-compliant wood packaging for NZ; container cleaning costs may apply.",
+     "src": [
+      {
+       "t": "MPI: 輸入の手続",
+       "u": "https://www.mpi.govt.nz/import/importing-into-nz-how-it-works/importing-process"
+      },
+      {
+       "t": "IPPC: ISPM 15",
+       "u": "https://www.ippc.int/en/core-activities/standards-setting/ispms/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "export",
+     "title": "CPTPP・RCEP の原産地",
+     "body": "NZ から日本へは CPTPP・RCEP の特恵税率が使える（日 NZ の 2 国間 EPA は無い）。",
+     "deadline": "",
+     "who": "輸出者",
+     "level": "info",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "日本側で EPA 税率を適用する場合、原産地証明書（または原産性申告）をご用意ください。",
+     "remark_en": "To apply preferential EPA tariffs in Japan, please prepare a certificate/declaration of origin.",
+     "src": [
+      {
+       "t": "税関: EPA 原産地証明",
+       "u": "https://www.customs.go.jp/roo/procedure/index.htm"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  }
+ ],
+ "checked": "2026-12-06"
+}
