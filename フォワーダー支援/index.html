@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/quote.css">
+<link rel="stylesheet" href="css/remark-suggest.css">
+<link rel="stylesheet" href="css/remark-ai.css">
 <link rel="stylesheet" href="css/tokens-doc.css">
 <link rel="stylesheet" href="css/quote-pdf.css">
 <!-- Industry テーマ（Claude Design 案・既定オフ）。media="not all" の間は何も効かない。
@@ -29,6 +31,7 @@
 <link rel="stylesheet" href="css/industry-news.css">
 <link rel="stylesheet" href="css/glossary.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
+<link rel="stylesheet" href="css/cal-ai.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
 <link rel="stylesheet" href="css/org-teams.css">
@@ -49,6 +52,7 @@
 <link rel="stylesheet" href="css/phone-tabs.css">
   <link rel="stylesheet" href="css/retired-ui.css">
   <link rel="stylesheet" href="css/bulk-bar.css">
+  <link rel="stylesheet" href="css/route-ai.css">
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/ops-progress.css">
 <link rel="stylesheet" href="css/help-req.css">
@@ -5185,6 +5189,7 @@
       <button class="cal-add-btn" id="calHistBtn" onclick="openCalHistory()" hidden title="編集履歴を表示">🕘 履歴</button>
       <button class="cal-add-btn" id="calAddHolBtn" onclick="openAddCalHolidayModal()" hidden>＋ 協力会社休業日</button>
       <button class="cal-add-btn" id="calAddSurBtn" onclick="openAddCalSurchargeModal()" hidden>＋ サーチャージ適用日</button>
+      <button class="cal-add-btn cal-ai-btn" id="calAiBtn" onclick="calAiOpen()" hidden title="休業案内・料金改定・祝日のお知らせの文や画像から、AI が日付を読み取ります（確かめてから登録します）">🤖 お知らせから読み取る</button>
     </div>
 
     <div class="cal-filters">
@@ -5280,9 +5285,12 @@
 <script src="js/quote/cond-flow.js"></script>
 <script src="js/quote/handling-terms.js"></script>
 <script src="js/quote/multi-places.js"></script>
+<script src="js/quote/route-ai.js"></script>
 <script src="js/quote/route-flow.js"></script>
 <script src="js/quote/cargo-flow.js"></script>
 <script src="js/quote/remark-tabs.js"></script>
+<script src="js/quote/remark-suggest.js"></script>
+<script src="js/quote/remark-ai.js"></script>
 <script src="js/quote/mobile-cost.js"></script>
 <script src="js/quote/mobile-sheet.js"></script>
 <script src="js/quote/pip-compact.js"></script>
@@ -5302,6 +5310,8 @@
 <script src="js/ui-mode.js"></script>
 <script src="js/bookmarks.js"></script>
 <script src="js/calendar.js"></script>
+<!-- 🤖 お知らせの文・画像から日付を読み取って、カレンダー・進行管理の締め切りへ登録する（js/cal-ai.js） -->
+<script src="js/cal-ai.js"></script>
 <script src="js/similar-quotes.js"></script>
 <script src="js/quote/scenario.js"></script>
 <script src="js/quote/compare.js"></script>

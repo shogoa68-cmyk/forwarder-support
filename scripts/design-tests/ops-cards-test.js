@@ -279,6 +279,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   await p.evaluate(() => { const r = window.__db.quote_presets.find(x => x.id === 'B3'); r.status = '受注'; r.updated_at = new Date().toISOString(); r.data.fields['qf-status'] = '受注'; Object.assign(r.data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（LCL）' }); });
   await p.evaluate(() => window.cloudListPresets && window.cloudListPresets(true)); await p.waitForTimeout(800);
+  // 🤖 お知らせから読み取った締め切りを入れる（cal-ai.js → opsApplyDeadlines）
+  await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
+  ok('🤖 締め切りの欄に「お知らせの文・画像から読み取る」', await p.evaluate(() => !!document.querySelector('#opmModal [data-opm="dlai"]')));
+  ok('🤖 opsDlContext：開いているチェックリストの情報', await p.evaluate(() => { const c = window.opsDlContext(); return !!c && c.two === false && c.types.some(t => t[0] === 'cy_cut'); }));
+  const d9 = await iso(9);
+  await p.evaluate(d => window.opsApplyDeadlines([{ dl: 'vgm_cut', name: 'VGM', date: d, note: '17:00', g: 0 }, { dl: 'free', name: '書類の締め切り', date: d, note: '', g: 0 }]), d9); await p.waitForTimeout(700);
+  const o9 = await ops(p, 'B1');
+  const vgm = o9.dl.find(d => d.k === 'vgm_cut'), frd = o9.dl.find(d => d.k === 'free' && d.l === '書類の締め切り');
+  ok('🤖 同じ種類の締め切りへ日付を入れる（重ねない）', vgm && vgm.d === d9 && vgm.note === '17:00' && o9.dl.filter(d => d.k === 'vgm_cut').length === 1, o9.dl);
+  ok('🤖 自由な名前の締め切りは足す', frd && frd.d === d9, o9.dl);
   await p.evaluate(() => window.opsOpen('B3')); await p.waitForTimeout(500);
   const lclDl = (await dlRows()).map(r => r.l).join('|');
   ok('輸出 LCL の締め切り（CFS カット・倉庫の搬入締め切り・SI カット・ETD）', lclDl === 'CFS カット|倉庫の搬入締め切り|SI カット|ETD（出港予定日）', lclDl);

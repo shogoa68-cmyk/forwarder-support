@@ -111,6 +111,8 @@
   const _TRAIL_X_RE    = new RegExp('(?:×|(?:^|[\\s)）])x)\\s*(\\d+(?:\\.\\d+)?)\\s*(' + _UNIT_SRC + ')?' + _UNIT_END + '\\s*$', 'i');
   // 金額の直前のサイズ（「GENOA 40’ USD 1,800」「20' USD 150」）。GP/HC が無くても「'」があれば単位
   const _PRE_SIZE_RE   = /(?:^|\s)((?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)?|(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)))\s*$/i;
+  const _PRE_WORD_UNIT_RE  = /(?:^|\s)(TEU|FEU)\s*$/i;
+  const _POST_WORD_UNIT_RE = /^\s+(W\/M|R\/T|RT|CBM|M3|TEU|FEU)\s*\.?\s*$/i;
   const _CNTR_TAIL_RE  = /(?:^|\s)((?:20|40|45)\s*['’]?\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT))\s*$/i;
   const _fmtMoney = t => (t.ccy === 'JPY' ? '¥' : '') + t.v.toLocaleString('en-US') + (t.ccy === 'JPY' ? '' : ' ' + t.ccy);
 
@@ -145,10 +147,22 @@
     let preUnit = '';
     {
       const pre = body.slice(0, main.start), post = body.slice(main.end);
-      const sm = pre.match(_PRE_SIZE_RE);
+      let sm = pre.match(_PRE_SIZE_RE);
       if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+      // 金額の直前の「TEU」「FEU」（「EBS TEU USD 120」）も単位にする（品名が残るときだけ）
+      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(_PRE_WORD_UNIT_RE)) && pre.slice(0, sm.index).trim()) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].toUpperCase();
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+      // 金額の直後に「/」なしで単位だけが続く行末（「O.FRT : USD 25 w/m」）も単位にする
+      else if ((sm = post.match(_POST_WORD_UNIT_RE)) && pre.trim()) {
+        const i0 = main.end + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].toUpperCase();
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
       }
     }

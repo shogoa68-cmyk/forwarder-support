@@ -120,4 +120,7 @@ chk('金額のあとの括弧書きは備考へ（品名に「 : （…）」を
 r = p("保管料 2 20F JPY 4,500 9,000\n検査立会料 1 枚 JPY 5,500 5,500 ※必要時のみ\n配送料 3 台 JPY 12,000 30,000");
 chk('「品名 数量 単位 通貨 単価 金額」（金額＝数量×単価）の 1 行は、数量・単位・単価を分けて読み、後ろの文は備考へ。金額が合わない行は従来どおり',
   its(r).length === 3 && its(r)[0].name === '保管料' && its(r)[0].qty === 2 && its(r)[0].unit === '20F' && its(r)[0].price === 4500 && its(r)[1].name === '検査立会料' && its(r)[1].unit === '枚' && its(r)[1].price === 5500 && /必要時のみ/.test(its(r)[1].note) && its(r)[2].name !== '配送料', its(r));
+r = p("BAF TEU USD 250\nLSS (low sulphur) FEU USD 80\nLCL FRT : USD 35 w/m\nCFS CHARGE JPY 4,000 R/T");
+chk('金額の直前の「TEU」「FEU」・金額の直後の「w/m」「R/T」（「/」なし）を単位にし、品名に残さない',
+  its(r).length === 4 && its(r)[0].name === 'BAF' && its(r)[0].unit === 'TEU' && its(r)[0].price === 250 && its(r)[1].name === 'LSS (low sulphur)' && its(r)[1].unit === 'FEU' && its(r)[2].name === 'LCL FRT' && its(r)[2].unit === 'W/M' && its(r)[2].price === 35 && its(r)[3].name === 'CFS CHARGE' && its(r)[3].unit === 'R/T', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

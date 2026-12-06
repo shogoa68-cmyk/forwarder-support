@@ -11,6 +11,12 @@
 //   {action:'status'}                                  → {ok, ready, reason, model}  使える状態か（鍵があるか・使う設定か）
 //   {action:'read', image:'<base64>', mediaType:'image/jpeg'} → {ok, rows:[{name,qty,unit,ccy,price,amount,note}], remarks, unreadable}
 //   {action:'readText', text:'…'}                       → 同じ形（メール本文などの文を読む。社名・人名・連絡先は画面側で伏せてから送る）
+//   {action:'readDates', text:'…', today:'YYYY-MM-DD'} または {action:'readDates', image, mediaType, today}
+//      → {ok, items:[{kind,name,start,end,country,lane,amount,dl,note}], unreadable}  お知らせの文・画像から日付を持つ出来事を書き出す（登録は画面で人が確かめてから）
+//   {action:'readRemarks', text:'…'} または {action:'readRemarks', image, mediaType}
+//      → {ok, items:[{ja,en,kind,audience}], unreadable}  見積・取引条件からリマーク（条件・免責）を書き出す
+//   {action:'readRoute', text:'…'}                      → {ok, route:{incoterms,direction,mode,pol,via,pod,…,pickups,deliveries,cargo,containers,packages,…}}
+//      依頼の文から見積のルート・貨物の項目を読む（社名・人名・連絡先は画面側で伏せてから送る）
 //   {action:'cardGate'}                                → {ok, gate:true|false|null}  名刺の利用開始の確認がそろっているか（null＝設定の表が無い）
 //   {action:'readCard', image:'<base64>', mediaType}   → {ok, card:{name,furigana,company,dept,title,phone,mobile,fax,email,url,address,other}}
 //      名刺は個人情報。チームの設定 app_settings の ai_card_gate がすべてそろっているときだけ受け付ける（docs/sql/app-settings.sql）
@@ -27,7 +33,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { allowRate, CARD_PROMPT, CARD_SCHEMA, checkImage, cleanCard, gateOk, checkText, cleanResult, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT, TEXT_PROMPT, usageOf, usageRow, type Usage } from './logic.ts';
+import { allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -90,10 +96,105 @@ const readText = (text: string, model: string) => callClaude(TEXT_PROMPT, [
   { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの文の見積の料金の明細を、決められた形の JSON で書き出してください。' },
 ], model);
 
+const readRouteText = (text: string, model: string) => callClaude(ROUTE_PROMPT, [
+  { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの依頼の文から、見積のルートと貨物の項目を、決められた形の JSON で書き出してください。' },
+], model, ROUTE_SCHEMA, cleanRoute);
+
+// 依頼の文からルート・貨物を読む
+async function handleRoute(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const chk = checkText(body.text);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await readRouteText(body.text as string, st.model);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readRoute', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この文は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '読み切れませんでした。依頼の部分だけを貼り付けてください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const route = out.result as RouteResult;
+    const n = routeFieldCount(route);
+    const logged = await logUsage(out.usage, 'readRoute', 'ok', n, email);
+    console.log(JSON.stringify({ event: 'ai_route_read', fields: n, size: chk.chars, tokens: out.usage.total, logged }));   // 数と大きさだけ（中身・人は書かない）
+    return json(req, { ok: true, route, usage: out.usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
+// リマーク（条件・免責）の読み取り（文か画像）
+const readRemarks = (body: Record<string, unknown>, model: string) => {
+  const ask = 'この' + (body.image ? '画像' : '文') + 'から、御見積書のリマーク（条件・免責事項）に使える文を、決められた形の JSON で書き出してください。';
+  const content = body.image
+    ? [{ type: 'image', source: { type: 'base64', media_type: body.mediaType, data: body.image } }, { type: 'text', text: ask }]
+    : [{ type: 'text', text: '<document>\n' + String(body.text).replace(/<\/?document>/gi, '') + '\n</document>\n' + ask }];
+  return callClaude(REMARKS_PROMPT, content, model, REMARKS_SCHEMA, cleanRemarks);
+};
+async function handleRemarks(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const chk = body.image ? checkImage(body.image, body.mediaType) : checkText(body.text);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await readRemarks(body, st.model);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readRemarks', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この文は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '読み切れませんでした。条件の部分だけを貼り付けてください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const res = out.result as { items: unknown[]; unreadable: string[] };
+    const logged = await logUsage(out.usage, 'readRemarks', 'ok', res.items.length, email);
+    console.log(JSON.stringify({ event: 'ai_remarks_read', items: res.items.length, tokens: out.usage.total, logged }));   // 件数と量だけ（中身・人は書かない）
+    return json(req, { ok: true, ...res, usage: out.usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
 const readCardImage = (b64: string, mediaType: string, model: string) => callClaude(CARD_PROMPT, [
   { type: 'image', source: { type: 'base64', media_type: mediaType, data: b64 } },
   { type: 'text', text: 'この名刺の連絡先を、決められた形の JSON で書き出してください。' },
 ], model, CARD_SCHEMA, cleanCard);
+
+// 日付の読み取り（文か画像）。today は年が書かれていないときの基準
+const readDates = (body: Record<string, unknown>, model: string) => {
+  const today = checkToday(body.today);
+  const ask = 'today（今日の日付）は ' + today + ' です。この' + (body.image ? '画像' : '文') + 'のお知らせから、日付を持つ出来事を決められた形の JSON で書き出してください。';
+  const content = body.image
+    ? [{ type: 'image', source: { type: 'base64', media_type: body.mediaType, data: body.image } }, { type: 'text', text: ask }]
+    : [{ type: 'text', text: '<document>\n' + String(body.text).replace(/<\/?document>/gi, '') + '\n</document>\n' + ask }];
+  return callClaude(DATES_PROMPT, content, model, DATES_SCHEMA, cleanDates);
+};
+async function handleDates(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const chk = body.image ? checkImage(body.image, body.mediaType) : checkText(body.text);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await readDates(body, st.model);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readDates', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この文は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '出来事が多すぎて読み切れませんでした。文を分けてください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const res = out.result as { items: unknown[]; unreadable: string[] };
+    const logged = await logUsage(out.usage, 'readDates', 'ok', res.items.length, email);
+    console.log(JSON.stringify({ event: 'ai_dates_read', items: res.items.length, tokens: out.usage.total, logged }));   // 件数と量だけ（中身・人は書かない）
+    return json(req, { ok: true, ...res, usage: out.usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
 
 // 名刺の利用開始の確認（app_settings の ai_card_gate）。表が無い・読めないときは null
 async function cardGate(): Promise<boolean | null> {
@@ -154,6 +255,9 @@ Deno.serve(async (req) => {
   if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
   if (body.action === 'cardGate') return json(req, { ok: true, gate: await cardGate() });
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
+  if (body.action === 'readDates') return handleDates(req, body, user.email, st);
+  if (body.action === 'readRoute') return handleRoute(req, body, user.email, st);
+  if (body.action === 'readRemarks') return handleRemarks(req, body, user.email, st);
   if (body.action !== 'read' && body.action !== 'readText') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
   const isText = body.action === 'readText';
