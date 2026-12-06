@@ -85,12 +85,12 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  // タブ：毎日 2 つ＋「調べる ▾」
  ok('タブは毎日 2 つと「調べる ▾」',await p.evaluate(()=>document.querySelectorAll('.in-tabs > .in-tab').length===2&&!!document.querySelector('.in-tab-res')&&!document.querySelector('.in-reschips')),null);
  await p.evaluate(()=>document.querySelector('.in-tab-res').click());await p.waitForTimeout(80);
- ok('「調べる ▾」を押すと 5 つのメニュー',await p.evaluate(()=>document.querySelectorAll('.in-resmenu .in-resitem').length===5),null);
+ ok('「調べる ▾」を押すと 6 つのメニュー（サイバーポートを含む）',await p.evaluate(()=>document.querySelectorAll('.in-resmenu .in-resitem').length===6),null);
  await p.keyboard.press('Escape');await p.waitForTimeout(60);
  ok('Esc でメニューを閉じる',await p.evaluate(()=>!document.querySelector('.in-resmenu')),null);
  await p.evaluate(()=>document.querySelector('.in-tab-res').click());await p.waitForTimeout(60);
  await p.evaluate(()=>[...document.querySelectorAll('.in-resitem')].find(e=>/トレンド/.test(e.textContent)).click());await p.waitForTimeout(100);
- ok('開くとタブが「調べる：トレンド」になり、下に 5 つの丸いチップ',await p.evaluate(()=>/調べる：トレンド/.test(document.querySelector('.in-tab-res').textContent)&&document.querySelectorAll('.in-reschips .in-rchip').length===5&&document.querySelector('.in-rchip.is-on').dataset.v==='trend'),null);
+ ok('開くとタブが「調べる：トレンド」になり、下に 6 つの丸いチップ',await p.evaluate(()=>/調べる：トレンド/.test(document.querySelector('.in-tab-res').textContent)&&document.querySelectorAll('.in-reschips .in-rchip').length===6&&document.querySelector('.in-rchip.is-on').dataset.v==='trend'),null);
  // トレンド
  await p.evaluate(()=>document.querySelector('.in-chip[data-in="dim"][data-v="ports"]').click());await p.waitForTimeout(80);
  const tr=await p.evaluate(()=>({rows:[...document.querySelectorAll('.in-trend tbody tr')].map(t=>t.textContent),rising:[...document.querySelectorAll('.in-rising .in-rcard')].map(e=>e.textContent),bars:document.querySelectorAll('.in-trend .in-spark rect').length,tip:(document.querySelector('.in-spark rect title')||{}).textContent||''}));

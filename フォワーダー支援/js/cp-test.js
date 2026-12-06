@@ -754,6 +754,11 @@
     var dirSel = $id('cptDir'); if (dirSel) dirSel.value = ST.dir;
     var vhint = $id('cptDirHintV'); if (vhint) vhint.hidden = !isVessel;
     // メッセージ（入力の誤り・0件・エラーは本体の代わりに出す。進行中・成功は本体の上に出す）
+    // 📰 最新情報（js/cp-news.js）：検索欄・一覧の代わりに出す
+    var newsEl = $id('cptNews'), isNews = ST.tab === 'news';
+    if (newsEl) { newsEl.hidden = !isNews; if (isNews && window.CpNews && !newsEl.__cpnWired) window.CpNews.mount(newsEl); }
+    if (isNews) { $id('cptLive').hidden = true; $id('cptMain').hidden = true; var srch = r.querySelector('.cpt-search'); if (srch) srch.hidden = true; return; }
+    var srch2 = r.querySelector('.cpt-search'); if (srch2) srch2.hidden = false;
     var live = $id('cptLive'), m = s.msg;
     live.innerHTML = msgHtml(m);
     live.hidden = !m;
@@ -970,7 +975,8 @@
       '<button type="button" role="tab" class="cpt-tab" data-tab="trade" aria-selected="false">取引</button>' +
       '<button type="button" role="tab" class="cpt-tab" data-tab="vessel" aria-selected="false">本船の動静</button>' +
       '<button type="button" role="tab" class="cpt-tab" data-tab="ctn" aria-selected="true">コンテナの状況<span class="cpt-chip is-over is-s" id="cptBadge" hidden></span></button>' +
-      '<button type="button" role="tab" class="cpt-tab" data-tab="watch" aria-selected="false">ウォッチリスト<span class="cpt-chip is-warn is-s" id="cptWatchBadge" hidden></span></button></div>' +
+      '<button type="button" role="tab" class="cpt-tab" data-tab="watch" aria-selected="false">ウォッチリスト<span class="cpt-chip is-warn is-s" id="cptWatchBadge" hidden></span></button>' +
+      '<button type="button" role="tab" class="cpt-tab" data-tab="news" aria-selected="false">📰 最新情報</button></div>' +
       '<div class="cpt-search">' +
       '<select id="cptDir" class="cpt-select" aria-label="輸入・輸出" hidden><option value="import">輸入</option><option value="export">輸出</option></select>' +
       '<input type="text" id="cptKw" class="cpt-input" data-for="trade" maxlength="45" autocomplete="off" placeholder="取引番号・B/L・ブッキング・社内管理番号（空なら直近30日の更新）" aria-label="取引の検索">' +
@@ -986,6 +992,7 @@
       '<div class="cpt-hint" id="cptWatchHint" data-for="watch">「取引」や「コンテナの状況」の結果で「☆ ウォッチに入れる」を押すと、ここに入ります。朝・夕に自動で動きを確認し、前回との違いを記録します（読み取りのみ）。</div>' +
       '<div class="cpt-hint" id="cptDirHintV" data-for="vessel">港は一覧から選びます（一覧に無い港は「その他」を選んで、UN/LOCODE の5桁コードを入力します。例：JPTYO＝東京）。「輸入／輸出」はコンテナの照会と共通です。動静は、照会した日の前後2週間のものを表示します。</div></div>' +
       '<div id="cptLive" class="cpt-live" aria-live="polite" hidden></div>' +
+      '<div id="cptNews" class="cpt-news" hidden></div>' +
       '<div id="cptMain" class="cpt-main"><div class="cpt-split" id="cptSplit" data-mv="list"><div class="cpt-listpane"><div id="cptSortBar" class="cpt-sortbar" hidden></div><div id="cptNote" class="cpt-note" hidden></div><div id="cptFilter" class="cpt-filter"></div><div id="cptList"></div></div><div class="cpt-detailpane" id="cptDetail"></div></div></div></div>' +
       '<div id="cptNotify"></div>' +
       '<div class="cpt-devwrap"><button type="button" class="cpt-btn is-g is-s" id="cptDevBtn" aria-expanded="false">▸ 開発者向け情報（普段は閉じておきます）</button><div id="cptDev" class="cpt-card cpt-dev" hidden></div></div>';

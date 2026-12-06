@@ -25,12 +25,12 @@
   const dotOf = k => '<i class="in-dot" data-tc="' + tcOf(k) + '" aria-hidden="true"></i>';
   const topicChip = (k, extra) => '<span class="in-topic">' + dotOf(k) + esc(k) + (extra || '') + '</span>';
   const LOAD_DAYS = 180, CACHE_MS = 5 * 60 * 1000;
-  const COLS = 'id,pub_date,edition,section,title,summary,points,sales_angle,importance,topics,companies,ports,routes,regions,url,drive_url';
+  const COLS = 'id,source,pub_date,edition,section,title,summary,points,sales_angle,importance,topics,companies,ports,routes,regions,url,drive_url';
   const COLS_M = COLS + ',metrics';   // 運賃・指数の数字（industry-news.sql を流し直す前は列が無いので、無ければ COLS で読み直す）
   const DIMS = [{ k: 'topics', l: 'テーマ' }, { k: 'companies', l: '会社' }, { k: 'ports', l: '港' }, { k: 'routes', l: '航路' }, { k: 'regions', l: '地域' }];
   // 毎日見る 2 つ（タブ）と、調べる 5 つ（「調べる ▾」の中・開いたら下に丸いチップ）
   const DAILY = [{ k: 'today', l: '📅 今日のまとめ', s: '📅 今日' }, { k: 'search', l: '🔎 記事を探す', s: '🔎 探す' }];
-  const RESEARCH = [{ k: 'trend', l: '📈 トレンド', n: 'トレンド' }, { k: 'rates', l: '💹 運賃チャート', n: '運賃チャート' }, { k: 'interest', l: '❤️ チームの関心', n: 'チームの関心' }, { k: 'link', l: '🔗 つながり', n: 'つながり' }, { k: 'ask', l: '💬 質問する', n: '質問する' }];
+  const RESEARCH = [{ k: 'trend', l: '📈 トレンド', n: 'トレンド' }, { k: 'rates', l: '💹 運賃チャート', n: '運賃チャート' }, { k: 'interest', l: '❤️ チームの関心', n: 'チームの関心' }, { k: 'link', l: '🔗 つながり', n: 'つながり' }, { k: 'cp', l: '🚢 サイバーポート', n: 'サイバーポート' }, { k: 'ask', l: '💬 質問する', n: '質問する' }];
   const VIEWS = DAILY.concat(RESEARCH);
 
   const ST = {
@@ -80,7 +80,7 @@
         ST.noMetrics = false;
         if (a.error && /metrics/i.test(String(a.error.message || ''))) { ST.noMetrics = true; a = await qa(COLS); }
         if (a.error) { ST.state = Data.missing(a.error) ? 'missing' : 'error'; ST.err = a.error.message || String(a.error); return; }
-        ST.rows = (a.data || []).map(r => ({ ...r, topics: r.topics || [], companies: r.companies || [], ports: [...new Set((r.ports || []).map(x => S.portName ? S.portName(x) : x))], routes: r.routes || [], regions: r.regions || [], points: Array.isArray(r.points) ? r.points : [], metrics: Array.isArray(r.metrics) ? r.metrics : [] }));
+        ST.rows = (a.data || []).filter(r => r.source !== 'cp').map(r => ({ ...r, topics: r.topics || [], companies: r.companies || [], ports: [...new Set((r.ports || []).map(x => S.portName ? S.portName(x) : x))], routes: r.routes || [], regions: r.regions || [], points: Array.isArray(r.points) ? r.points : [], metrics: Array.isArray(r.metrics) ? r.metrics : [] }));
         ST.digests = d.error ? [] : (d.data || []);
         ST.state = ST.rows.length ? 'ok' : 'empty';
         ST.loadedAt = Date.now();
@@ -1301,8 +1301,9 @@
         '<details class="in-help"><summary aria-label="この画面について" title="この画面について">?</summary><div class="in-help-b">業界紙（日本海事新聞）の記事を毎朝 AI が読み、1 本ずつ「まとめ・要点・営業での使い方・重要度・テーマ」に分けています。直近 180 日・' + ST.rows.length + ' 本。<br>「今日のまとめ」で朝の 2 分、「記事を探す」で言葉・テーマから探し、「調べる」でトレンド・運賃・チームの関心・つながり・AI への質問を見られます。記事の中身は社内だけで見られます。<br>題名を押すと、右に中身が開きます（スマホは下から）。開いた記事は既読になり、「未読」の札が消えます。<br>👁 は チームで読んだ人数。名前は出ません。</div></details></div>' +
         '<button type="button" class="in-btn in-btn-ic" data-in="reload" aria-label="更新（記事を読み直す）" title="更新（記事を読み直す）"' + (ST.loading ? ' disabled' : '') + '>↻</button></header>' +
       tabsHtml(ok) +
-      '<div class="in-body">' + (!ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';
+      '<div class="in-body">' + (ST.view === 'cp' ? '<div id="inCpNews"></div>' : !ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';
     if (ST.view === 'rates' && window.IndustryRateChart) window.IndustryRateChart.wire(root);
+    if (ST.view === 'cp' && window.CpNews) window.CpNews.mount($('inCpNews'), { compact: true });   // サイバーポートの最新情報（js/cp-news.js）
     // 選んだ「調べる」のチップが画面の外に切れないよう、チップの行の中だけ横に動かす
     const rc = root.querySelector('.in-reschips'), rcOn = rc && rc.querySelector('.in-rchip.is-on');
     if (rc && rcOn && rc.scrollWidth > rc.clientWidth) rc.scrollLeft = Math.max(0, rcOn.offsetLeft - rc.offsetLeft - (rc.clientWidth - rcOn.offsetWidth) / 2);
