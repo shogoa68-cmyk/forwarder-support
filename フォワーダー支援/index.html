@@ -31,6 +31,7 @@
 <link rel="stylesheet" href="css/industry-news.css">
 <link rel="stylesheet" href="css/news-topics.css">
 <link rel="stylesheet" href="css/glossary.css">
+<link rel="stylesheet" href="css/country-rules.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/cal-ai.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
@@ -234,6 +235,7 @@
     <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('sizes',      this)">📏 種類・サイズ</button>
     <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('insurance',  this)">🛡️ 海上貨物保険</button>
     <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('blclause',   this)">📜 BL約款</button>
+    <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('countryrules', this)">🌍 国別の注意点</button>
   </div>
   <div class="tab-nav sub-nav" id="sub-quote" role="tablist" aria-label="quote サブタブ">
     <!-- サブタブなし：switchCategory で直接 tab-quote-make を表示 -->
@@ -1291,6 +1293,9 @@
         </p>
       </div>
     </div>  </div><!-- /tab-blclause -->
+
+  <!-- 🌍 国別の注意点（js/country-rules.js・データは data/country-rules.js） -->
+  <div class="tab-content" role="tabpanel" id="tab-countryrules"><div id="crRoot" class="cr-root"></div></div>
 
 
   <!-- ===================== Tab: 貿易管理令・他法令 ===================== -->
@@ -5240,6 +5245,8 @@
 <script src="shared/calc.js"></script>
 <script src="data/carriers.js"></script>
 <script src="data/countries.js"></script>
+<script src="data/country-rules.js"></script>
+<script src="js/country-rules.js"></script>
 <script src="data/port-presets.js"></script>
 <script src="data/incoterms.js"></script>
 <!-- three.js はバンニング計算（3D 表示）でだけ使い、vanning3d.js は使う時点で window.THREE の有無を見る。起動時にページの読み込みを止めないよう defer -->
