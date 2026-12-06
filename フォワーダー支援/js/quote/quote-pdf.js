@@ -977,54 +977,71 @@
               </div>
             </div>
             <div class="qd-panel-body">
-              <div class="qd-fg">
-                <label for="qdPdfTitle">ファイル名</label>
+              <div class="qd-fg qd-file-fg">
+                <label for="qdPdfTitle">ファイル名<span class="qd-paper">用紙：A4 縦</span></label>
                 <div class="qd-inp"><input type="text" id="qdPdfTitle" placeholder="ファイル名（拡張子不要）" title="PDF保存時のファイル名（ブラウザの印刷ダイアログに反映）"><span class="qd-ext">.pdf</span></div>
               </div>
-              <div class="qd-sec-h">よく使う設定</div>
-              <label class="qd-toggle" title="ONにすると、見出し・項目名・合計欄等の固定ラベルを英語で出力します（海外客先向け）。品名・備考・サブコン名等のご自身で入力した文章は翻訳されず日本語のまま出力されます。">
-                <span class="qd-toggle-l">🌐 英語で出力<small>固定ラベルのみ</small></span>
-                <input type="checkbox" id="qdLangEn"><span class="qd-toggle-sw"></span>
-              </label>
-              <label class="qd-toggle" title="ONにすると上部の御見積額・下部の合計／税サマリを非表示にします。小計行でパターンA/B比較を行う用途向け。複数のパターン（FCL案／LCL案など）があるサブコンでは、案どうしを足したサブコン小計も出しません（パターンごとの小計は残ります）。">
-                <span class="qd-toggle-l">合計・税サマリを非表示<small>パターン比較用</small></span>
-                <input type="checkbox" id="qdHideTotal"><span class="qd-toggle-sw"></span>
-              </label>
-              <div class="qd-fg qd-st-fg" title="御見積書に出す小計の行を選びます（この案件に保存）。おまかせ：サブコン名を出した枠はサブコン小計、名前を出していない枠はパターンの小計を出します。手で入れた「小計」行はいつも出ます。">
-                <label for="qdSubtotalMode">小計の表示<small>サブコン・パターンの小計</small></label>
-                <div class="qd-inp"><select id="qdSubtotalMode">
-                  <option value="auto">おまかせ（おすすめ）</option>
-                  <option value="all">サブコン小計とパターン小計を出す</option>
-                  <option value="subcon">サブコン小計だけ出す</option>
-                  <option value="pattern">パターン小計だけ出す</option>
-                  <option value="none">小計を出さない</option>
-                </select></div>
-              </div>
-              <label class="qd-toggle" title="OFFにすると、パターンの見出し行（📋 FCL案 など）を御見積書に出しません（この案件に保存）。パターンの小計は「↳ 小計」として残ります。">
-                <span class="qd-toggle-l">パターン名を出す<small>📋 FCL案 などの見出し</small></span>
-                <input type="checkbox" id="qdPatternNames"><span class="qd-toggle-sw"></span>
-              </label>
-              <label class="qd-toggle" title="ONにすると、貿易条件（インコタームズ）の下に、費用とリスクを売主・買主のどちらが負うかを示す図を入れます。往復案件で往路と復路の条件が違うときは2つ並べます。">
-                <span class="qd-toggle-l">📐 貿易条件の図解<small>売主／買主の分担</small></span>
-                <input type="checkbox" id="qdIncoDiagram"><span class="qd-toggle-sw"></span>
-              </label>
-              <div class="qd-sec-h">そのほか</div>
-              <label class="qd-toggle" id="qdMultiWrap" title="ONにすると、物量パターン（例：FCL案／LCL案）の比較表と、案ごとの明細・条件・合計を1つの御見積書にまとめて出力します。タブの🔒（見積書に表示しない）を付けたパターンは含みません。パターンが2つ以上あるときに使えます。">
-                <span class="qd-toggle-l">🆚 パターンを併記<small>FCL案／LCL案など</small></span>
-                <input type="checkbox" id="qdMultiOut"><span class="qd-toggle-sw"></span>
-              </label>
-              <div class="qd-why" id="qdMultiWhy" hidden>パターン（FCL案／LCL案など）が 2 つ以上あるときに使えます</div>
-              <label class="qd-toggle" title="PDF を出力したあと、案件ステータスが「下書き中」なら自動で「提示済み」に進めます。受注・失注などのステータスは変更しません。">
-                <span class="qd-toggle-l">出力後に「提示済み」へ<small>下書き中のときだけ</small></span>
-                <input type="checkbox" id="qdAutoStatus"><span class="qd-toggle-sw"></span>
-              </label>
-              <div class="qd-issuer-card">
-                <div class="qd-ic-head"><span>📇 発行元</span><button type="button" class="qd-ic-edit" id="qdEditIssuer">編集</button></div>
-                <div class="qd-ic-body" id="qdIssuerSummary"></div>
-              </div>
-              <div class="qd-issuer-wrap" id="qdIssuerWrap" style="display:none;"></div>
-              <div class="qd-fg"><label>用紙</label><div class="qd-inp qd-static">A4 縦</div></div>
-              <button type="button" class="qd-je-btn" id="qdJeBtn" title="英語で出力するとき、品名・リマークを英語にする辞書です。訳せていない文があれば、ここで英語を登録できます（AI・外部送信なし）">📖 英訳辞書<span id="qdJeCnt"></span></button>
+              <section class="qd-grp qd-grp-show" data-qd-grp="show">
+                <div class="qd-sec-h">見積書に出すもの<span class="qd-sec-s">スイッチ ON＝出す</span></div>
+                <label class="qd-toggle" title="OFFにすると上部の御見積額・下部の合計／税サマリを出しません。小計行でパターンA/B比較を行う用途向け。複数のパターン（FCL案／LCL案など）があるサブコンでは、案どうしを足したサブコン小計も出しません（パターンごとの小計は残ります）。">
+                  <span class="qd-toggle-l">合計・税サマリ<em class="qd-scope">この端末</em><small>上の御見積額・下の合計と消費税</small></span>
+                  <input type="checkbox" id="qdShowTotal"><span class="qd-toggle-sw"></span>
+                </label>
+                <input type="checkbox" id="qdHideTotal" hidden>
+                <div class="qd-fg qd-st-fg" title="御見積書に出す小計の行を選びます（この案件に保存）。おまかせ：サブコン名を出した枠はサブコン小計、名前を出していない枠はパターンの小計を出します。手で入れた「小計」行はいつも出ます。">
+                  <label for="qdSubtotalMode">小計<em class="qd-scope">この案件</em><small>サブコン・パターンごとの小計の行</small></label>
+                  <div class="qd-inp"><select id="qdSubtotalMode">
+                    <option value="auto">おまかせ（おすすめ）</option>
+                    <option value="all">サブコン小計とパターン小計を出す</option>
+                    <option value="subcon">サブコン小計だけ出す</option>
+                    <option value="pattern">パターン小計だけ出す</option>
+                    <option value="none">小計を出さない</option>
+                  </select></div>
+                </div>
+                <label class="qd-toggle" title="OFFにすると、パターンの見出し行（📋 FCL案 など）を御見積書に出しません（この案件に保存）。パターンの小計は「↳ 小計」として残ります。">
+                  <span class="qd-toggle-l">パターン名<em class="qd-scope">この案件</em><small>📋 FCL案 などの見出しの行</small></span>
+                  <input type="checkbox" id="qdPatternNames"><span class="qd-toggle-sw"></span>
+                </label>
+                <label class="qd-toggle" title="ONにすると、貿易条件（インコタームズ）の下に、費用とリスクを売主・買主のどちらが負うかを示す図を入れます。往復案件で往路と復路の条件が違うときは2つ並べます。">
+                  <span class="qd-toggle-l">貿易条件の図解<em class="qd-scope">この端末</em><small>売主・買主の費用とリスクの分担</small></span>
+                  <input type="checkbox" id="qdIncoDiagram"><span class="qd-toggle-sw"></span>
+                </label>
+                <label class="qd-toggle" id="qdMultiWrap" title="ONにすると、物量パターン（例：FCL案／LCL案）の比較表と、案ごとの明細・条件・合計を1つの御見積書にまとめて出力します。タブの🔒（見積書に表示しない）を付けたパターンは含みません。パターンが2つ以上あるときに使えます。">
+                  <span class="qd-toggle-l">パターンを並べて比べる<em class="qd-scope">この案件</em><small>FCL案／LCL案などを 1 枚に</small></span>
+                  <input type="checkbox" id="qdMultiOut"><span class="qd-toggle-sw"></span>
+                </label>
+                <div class="qd-why" id="qdMultiWhy" hidden>パターン（FCL案／LCL案など）が 2 つ以上あるときに使えます</div>
+              </section>
+              <details class="qd-grp qd-grp-fold" data-qd-grp="lang">
+                <summary class="qd-sec-h">言語<span class="qd-sum" data-qd-sum="lang"></span></summary>
+                <div class="qd-grp-b">
+                  <label class="qd-toggle" title="ONにすると、見出し・項目名・合計欄等の固定ラベルを英語で出力します（海外客先向け）。品名・リマークは英訳辞書にある言葉だけ英語になります。">
+                    <span class="qd-toggle-l">英語で出力<em class="qd-scope">この端末</em><small>見出し・項目名など。品名・リマークは辞書で</small></span>
+                    <input type="checkbox" id="qdLangEn"><span class="qd-toggle-sw"></span>
+                  </label>
+                  <button type="button" class="qd-je-btn" id="qdJeBtn" title="英語で出力するとき、品名・リマークを英語にする辞書です。訳せていない文があれば、ここで英語を登録できます（AI・外部送信なし）">📖 英訳辞書<span id="qdJeCnt"></span></button>
+                </div>
+              </details>
+              <details class="qd-grp qd-grp-fold" data-qd-grp="issuer">
+                <summary class="qd-sec-h">発行元<span class="qd-sum" data-qd-sum="issuer"></span></summary>
+                <div class="qd-grp-b">
+                  <div class="qd-issuer-card">
+                    <div class="qd-ic-head"><span>📇 発行元</span><button type="button" class="qd-ic-edit" id="qdEditIssuer">編集</button></div>
+                    <div class="qd-ic-body" id="qdIssuerSummary"></div>
+                  </div>
+                  <div class="qd-issuer-wrap" id="qdIssuerWrap" style="display:none;"></div>
+                </div>
+              </details>
+              <details class="qd-grp qd-grp-fold" data-qd-grp="after">
+                <summary class="qd-sec-h">出力したあと<span class="qd-sum" data-qd-sum="after"></span></summary>
+                <div class="qd-grp-b">
+                  <label class="qd-toggle" title="PDF を出力したあと、案件ステータスが「下書き中」なら自動で「提示済み」に進めます。受注・失注などのステータスは変更しません。">
+                    <span class="qd-toggle-l">「提示済み」に進める<em class="qd-scope">この端末</em><small>下書き中のときだけ</small></span>
+                    <input type="checkbox" id="qdAutoStatus"><span class="qd-toggle-sw"></span>
+                  </label>
+                </div>
+              </details>
+              <div class="qd-scope-note"><em class="qd-scope">この案件</em>＝案件と一緒に保存（ほかの人にも同じ）<br><em class="qd-scope">この端末</em>＝このブラウザだけで覚える</div>
             </div>
           </aside>
         </div>`;
@@ -1038,8 +1055,14 @@
       overlay.querySelector('#qdEditIssuer').addEventListener('click', toggleIssuerForm);
       const hideChk = overlay.querySelector('#qdHideTotal');
       if (hideChk) {
-        hideChk.addEventListener('change', () => { saveHideTotal(hideChk.checked); refreshQuoteDoc(); });
+        hideChk.addEventListener('change', () => { saveHideTotal(hideChk.checked); const sw = overlay.querySelector('#qdShowTotal'); if (sw) sw.checked = !hideChk.checked; refreshQuoteDoc(); });
       }
+      // 「合計・税サマリ」は ON＝出す（保存は従来どおり「非表示」の値）
+      const showChk = overlay.querySelector('#qdShowTotal');
+      if (showChk && hideChk) showChk.addEventListener('change', () => { hideChk.checked = !showChk.checked; hideChk.dispatchEvent(new Event('change')); });
+      // 畳んだ組の見出しに、いまの設定を短く出す
+      overlay.addEventListener('change', () => _qdSyncSummaries(overlay));
+      overlay.addEventListener('click', e => { if (e.target.closest('#qdIssuerWrap button')) setTimeout(() => _qdSyncSummaries(overlay), 0); });
       const stSel = overlay.querySelector('#qdSubtotalMode');
       if (stSel) stSel.addEventListener('change', () => { saveSubtotalMode(stSel.value); refreshQuoteDoc(); });
       const pnChk = overlay.querySelector('#qdPatternNames');
@@ -1067,6 +1090,8 @@
     // チェック状態・ファイル名を保存値に同期（オーバーレイ再利用時も整合）
     const hideChk = overlay.querySelector('#qdHideTotal');
     if (hideChk) hideChk.checked = loadHideTotal();
+    const showChk2 = overlay.querySelector('#qdShowTotal');
+    if (showChk2) showChk2.checked = !loadHideTotal();
     const stSel2 = overlay.querySelector('#qdSubtotalMode');
     if (stSel2) stSel2.value = loadSubtotalMode();
     const pnChk2 = overlay.querySelector('#qdPatternNames');
@@ -1088,6 +1113,7 @@
     const titleIn = overlay.querySelector('#qdPdfTitle');
     if (titleIn) titleIn.value = _defaultPdfTitle();
     refreshQuoteDoc();
+    _qdSyncSummaries(overlay);
     overlay.classList.add('open');
     document.body.classList.add('qd-printing-ready');
     if (typeof window.pvWarnGuidePlace === 'function') window.pvWarnGuidePlace();   // 確認ガイドは用紙の上の帯へ
@@ -1133,6 +1159,30 @@
     // 英語出力で訳せなかった文の件数を、英訳辞書のボタンに出す
     const jc = document.getElementById('qdJeCnt');
     if (jc) { const n = _curLangEn && typeof window.jeMissing === 'function' ? window.jeMissing().length : 0; jc.textContent = n ? '　未訳 ' + n + '件' : ''; jc.parentElement.classList.toggle('has-miss', !!n); }
+    _qdSyncSummaries();
+  }
+
+  // 畳んだ組（言語・発行元・出力したあと）の見出しの右に、いまの設定を短く出す。
+  // 英語出力が ON・発行元が未設定のときは、見落とさないよう最初から開いておく（自分で閉じたら閉じたまま）
+  function _qdSyncSummaries(ov) {
+    ov = ov || document.getElementById('quoteDocOverlay');
+    if (!ov) return;
+    const set = (k, t, warn) => { const e = ov.querySelector('[data-qd-sum="' + k + '"]'); if (e) { e.textContent = t; e.classList.toggle('is-warn', !!warn); } };
+    const en = !!(ov.querySelector('#qdLangEn') || {}).checked;
+    const jc = ((ov.querySelector('#qdJeCnt') || {}).textContent || '').trim();
+    set('lang', (en ? '英語' : '日本語') + (en && jc ? '・' + jc : ''), en && jc);
+    const co = (loadIssuer().company || '').trim();
+    set('issuer', co || '未設定', !co);
+    set('after', (ov.querySelector('#qdAutoStatus') || {}).checked ? '提示済みに進める' : '何もしない');
+    ov.querySelectorAll('details.qd-grp-fold').forEach(d => {
+      if (d.dataset.qdTouched) return;
+      const want = (d.dataset.qdGrp === 'lang' && en) || (d.dataset.qdGrp === 'issuer' && !co);
+      if (want && !d.open) d.open = true;
+    });
+    if (!ov.__qdFoldWired) {
+      ov.__qdFoldWired = true;
+      ov.querySelectorAll('details.qd-grp-fold > summary').forEach(sm => sm.addEventListener('click', () => { sm.parentElement.dataset.qdTouched = '1'; }));
+    }
   }
 
   // 右パネルの発行元サマリ（会社名＋住所など）を描画

@@ -107,7 +107,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('41-F：0 円の税の行（課税対象小計）は省く', !d.tax, d);
   const panel = await p.evaluate(() => { const ps = document.querySelector('#quoteDocOverlay .qd-panel'); const kids = [...ps.children].map(c => c.className); return { kids, secs: [...ps.querySelectorAll('.qd-sec-h')].map(x => x.textContent), why: !document.getElementById('qdMultiWhy').hidden }; });
   ok('41-G：［PDF 出力（印刷）］は設定の上（見出しの直後）', panel.kids[1] === 'qd-panel-foot' && panel.kids[2] === 'qd-panel-body', panel.kids);
-  ok('41-G：設定は「よく使う設定」「そのほか」に分ける・併記が押せない理由を出す', JSON.stringify(panel.secs) === '["よく使う設定","そのほか"]' && panel.why, panel);
+  ok('41-G：設定は「見積書に出すもの」「言語」「発行元」「出力したあと」に分ける・併記が押せない理由を出す', panel.secs.map(t => t.replace(/(スイッチ|日本語|英語|未設定|提示済み|何もし|JCT).*$/,'').trim()).join('|') === '見積書に出すもの|言語|発行元|出力したあと' && panel.why, panel);
   if (PHONE) {
     const z = await p.evaluate(() => +(document.getElementById('qdPreview').style.zoom || 1));
     ok('41-H：スマホは御見積書を画面幅に縮める', z < 0.6, z);
