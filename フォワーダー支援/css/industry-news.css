@@ -784,3 +784,8 @@ body:has(#tab-industry.active):not([data-industry-from="quote"]) #backToQuoteFab
   #tab-industry .in-daybar { display: flex; }
   #tab-industry .in-root { padding-bottom: 96px; }
 }
+/* 今日のまとめ（2026-12）：記事に出てくる近い日付・案件につながる印 */
+#tab-industry .in-eff, .in-drawer .in-eff { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: var(--in-soft); color: var(--in-sub); font-size: var(--text-xs, 12px); font-weight: 700; white-space: nowrap; vertical-align: 1px; }
+#tab-industry .in-eff.is-near { background: #fdebd3; color: #9a4a06; }
+#tab-industry .in-casebadge { display: inline-block; padding: 0 6px; border-radius: 6px; background: var(--in-pri-50); color: var(--in-pri); font-size: var(--text-xs, 12px); font-weight: 700; white-space: nowrap; }
+#tab-industry .in-mine { margin-bottom: 18px; }
