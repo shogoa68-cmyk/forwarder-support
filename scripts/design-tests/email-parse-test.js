@@ -123,4 +123,9 @@ chk('「品名 数量 単位 通貨 単価 金額」（金額＝数量×単価�
 r = p("BAF TEU USD 250\nLSS (low sulphur) FEU USD 80\nLCL FRT : USD 35 w/m\nCFS CHARGE JPY 4,000 R/T");
 chk('金額の直前の「TEU」「FEU」・金額の直後の「w/m」「R/T」（「/」なし）を単位にし、品名に残さない',
   its(r).length === 4 && its(r)[0].name === 'BAF' && its(r)[0].unit === 'TEU' && its(r)[0].price === 250 && its(r)[1].name === 'LSS (low sulphur)' && its(r)[1].unit === 'FEU' && its(r)[2].name === 'LCL FRT' && its(r)[2].unit === 'W/M' && its(r)[2].price === 35 && its(r)[3].name === 'CFS CHARGE' && its(r)[3].unit === 'R/T', its(r));
+r = p("BAF 20GP USD 120 Per Container\nDOCS 40HC JPY 6,000 Per DOC\nSEAL 20DC JPY 800 Per Seal\nO/F 40HC USD 1,500 Per Container / subject to local charges");
+chk('「品名 サイズ 通貨 金額 Per ○○ [/ 注記]」は、金額の直前のサイズを単位にし、「Per ○○」と「/」の後ろは品名に残さず備考へ',
+  its(r).length === 4 && its(r)[0].name === 'BAF' && its(r)[0].unit === '20GP' && its(r)[0].price === 120 && !its(r)[0].note && its(r)[1].name === 'DOCS' && its(r)[1].unit === '40HC' && /Per DOC/.test(its(r)[1].note) && its(r)[2].name === 'SEAL' && its(r)[2].unit === '20DC' && /Per Seal/.test(its(r)[2].note) && its(r)[3].name === 'O/F' && its(r)[3].unit === '40HC' && /subject to local charges/.test(its(r)[3].note), its(r));
+r = p("THC USD 100 per container\nO/F USD 900 per 40HC");
+chk('サイズが金額の前に無い「per container」「per 40HC」は従来どおり単位', its(r)[0].unit.toLowerCase() === 'container' && its(r)[1].unit === '40HC', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
