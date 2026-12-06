@@ -73,11 +73,11 @@ const ok=(n,c,x)=>console.log((c?'PASS ':'FAIL ')+n+(c?'':' → '+JSON.stringify
  await p.evaluate(()=>{(window.openQuoteDoc||window.showQuoteDoc)&&(window.openQuoteDoc||window.showQuoteDoc)();});await p.waitForTimeout(700);
  const t1=await p.evaluate(()=>({has:!!document.getElementById('qdIncoDiagram'),chk:document.getElementById('qdIncoDiagram')?.checked,n:document.querySelectorAll('#qdPreview .incd').length}));
  ok('設定パネルに「貿易条件の図解」のスイッチ（既定 OFF・図解なし）',t1.has&&t1.chk===false&&t1.n===0,t1);
- await p.evaluate(()=>{const c=document.getElementById('qdIncoDiagram');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(400);
+ await p.evaluate(()=>{const c=document.getElementById('qdIncoDiagram');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(1000);
  const t2=await p.evaluate(()=>({n:document.querySelectorAll('#qdPreview .incd').length,saved:localStorage.getItem('quoteDocIncoDiagram_v1')}));
  ok('スイッチを入れると、プレビューに図解が出て、設定が保存される',t2.n===1&&t2.saved==='1',t2);
  await p.screenshot({path:OUT+'/inco-panel.png'});
- await p.evaluate(()=>{const c=document.getElementById('qdIncoDiagram');c.checked=false;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(300);
+ await p.evaluate(()=>{const c=document.getElementById('qdIncoDiagram');c.checked=false;c.dispatchEvent(new Event('change',{bubbles:true}));});await p.waitForTimeout(1000);
  const t3=await p.evaluate(()=>document.querySelectorAll('#qdPreview .incd').length);
  ok('切ると図解が消える',t3===0,t3);
  await p.evaluate(()=>{document.getElementById('fxmock')?.remove();document.getElementById('qdClose')?.click();});

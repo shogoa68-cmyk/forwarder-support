@@ -156,7 +156,7 @@
         // 明細の下に付けたリマーク（子リマーク）は、親の明細が見積書に出ないなら一緒に出さない
         const _pid = tr.dataset.parentId;
         const _hideQuote = !!(_pid && _hiddenParents.has('row-' + _pid));
-        rows.push({ _type: 'remark', text, internal: tr.dataset.internal === '1', parentId: _pid || '', _hideQuote });
+        rows.push({ _type: 'remark', text, internal: tr.dataset.internal === '1', parentId: _pid || '', _hideQuote, _rid: tr.id });
         return;
       }
       if (tr.dataset.type === 'internal') return; // 社内メモ行は全出力対象外
@@ -197,7 +197,7 @@
       // 適用期間外は「参考」指定があれば例外的に出力する（金額は括弧書き・合計外のまま、客先へ参考提示したい場合）
       const _hideQuote  = _hideManual || (_outRange && !_ref) || _ps;
       if (_hideQuote) _hiddenParents.add(tr.id);
-      rows.push({ _type: 'data', taxed, cat, name, pq, un, pc, pp, cd, bq, bc, bp, mk, cost, bill, profit, ppmin: val(`ppmin-${id}`), bpmin: val(`bpmin-${id}`), bphi: val(`bphi-${id}`), note, sv, pt, vf, vt, zc, uid, insInv: (typeof window.rowInsInvoice === 'function' ? window.rowInsInvoice(id) : null), _actual, _ps, _cond, _ref, _estimate, _hideQuote, _hideManual, _outRange, _outReason });
+      rows.push({ _type: 'data', taxed, cat, name, pq, un, pc, pp, cd, bq, bc, bp, mk, cost, bill, profit, ppmin: val(`ppmin-${id}`), bpmin: val(`bpmin-${id}`), bphi: val(`bphi-${id}`), note, sv, pt, vf, vt, zc, uid, insInv: (typeof window.rowInsInvoice === 'function' ? window.rowInsInvoice(id) : null), _actual, _ps, _cond, _ref, _estimate, _hideQuote, _hideManual, _outRange, _outReason, _rid: tr.id });
     });
     return rows;
   }
@@ -1147,7 +1147,7 @@
       // 貿易条件の図解（御見積書と同じ設定。ここでも切り替えられる）
       if (cond.incoterms && typeof window.incoDiagramBlockHTML === 'function') {
         const _incoOn = typeof window.incoDiagramEnabled === 'function' && window.incoDiagramEnabled();
-        pvCond.innerHTML += `<label class="pv-inco-toggle"><input type="checkbox" id="pvIncoDiagram"${_incoOn ? ' checked' : ''}> 📐 貿易条件の図解を表示（御見積書にも反映）</label>`;
+        pvCond.innerHTML += `<label class="pv-inco-toggle pv-sw"><span>📐 貿易条件の図解<small>御見積書と同じ設定（この案件に保存）</small></span><input type="checkbox" id="pvIncoDiagram"${_incoOn ? ' checked' : ''}></label>`;
         if (_incoOn) {
           const _ro = dirIsRound(cond.direction);
           pvCond.innerHTML += window.incoDiagramBlockHTML(cond.incoterms, _ro ? cond.incotermsRet : '', {
