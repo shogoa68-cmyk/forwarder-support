@@ -110,7 +110,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await setup({noRx:true});await open();
  ok('表が無いときはボタンを出さない（記事は見える）',await p.evaluate(()=>document.querySelectorAll('.in-row').length>0&&(document.querySelector('.in-row').click(),!!document.getElementById('inModal')&&!document.querySelector('.in-rx'))),null);
  await p.evaluate(()=>window.industryNews.setView('interest'));await p.waitForTimeout(50);
- ok('チームの関心には準備の案内',await p.evaluate(()=>/news-reactions\.sql/.test(document.querySelector('.in-body').textContent)),null);
+ ok('チームの関心には準備の案内',await p.evaluate(()=>/準備ができると/.test(document.querySelector('.in-body').textContent)&&!/\.sql/.test(document.querySelector('.in-body').textContent)),null);
  ok('JS エラーなし',!errs.length,errs);
  console.log(pass+' 項目 OK / '+fail+' 件 NG');await b.close();srv.close();process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});
