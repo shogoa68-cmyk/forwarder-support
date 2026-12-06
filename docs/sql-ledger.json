@@ -381,8 +381,8 @@
   },
   "fn:ai-ocr": {
     "status": "applied",
-    "date": "2026-12-03",
-    "hash": "417d3e80ea92d1ee8222abdbd25eb6fd50daa11a"
+    "date": "2026-12-06",
+    "hash": "18cc87d151f476eb51619c1ff7a87446a25e4430"
   },
   "fn:ai-trainer": {
     "status": "applied",

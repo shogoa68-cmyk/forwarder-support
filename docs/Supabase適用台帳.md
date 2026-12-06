@@ -9,9 +9,9 @@
 | 状態 | 件数 | 意味 |
 |---|---|---|
 | 🔴 未渡し | 8 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
-| 🟠 変更あり | 1 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
+| 🟠 変更あり | 0 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
 | 📦 過去分 | 51 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
-| 🟢 渡し済み | 26 | 実行・デプロイ済み（日付つき） |
+| 🟢 渡し済み | 27 | 実行・デプロイ済み（日付つき） |
 | ⛔ 実行しない | 1 | 機能を廃止した・使わないと決めたもの（メモに理由） |
 
 ## 使い方
@@ -39,13 +39,11 @@
 | `docs/sql/saas-export-core-schema.sql` | SaaS 化 段階 1-0：核になる定義の書き出し（読み取り専用・SELECT だけ） | claude/peaceful-ptolemy-tkb2rk |  |
 | `docs/sql/trash-quote-presets.sql` | 削除の「ゴミ箱」化・段階 1（案件 quote_presets ＋ 連鎖で消える quote_preset_links） | claude/security-policy-ledger |  |
 
-## 🟠 変更あり（渡したあとに書き換えた）（1）
+## 🟠 変更あり（渡したあとに書き換えた）（0）
 
-| ファイル | 何のための SQL か | どこにある | メモ |
-|---|---|---|---|
-| 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | main, claude/affectionate-lamport-ie717a, claude/magical-faraday-2ako5v | （2026-12-03 に渡した版から変更） |
+（なし）
 
-## 🟢 渡し済み（26）
+## 🟢 渡し済み（27）
 
 | ファイル | 何のための SQL か | 渡した日 | メモ |
 |---|---|---|---|
@@ -73,6 +71,7 @@
 | `docs/sql/quote-temp-files.sql` | 一時ファイル置き場（案件ごと・3 時間で自動削除）— js/quote/temp-files.js | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/user-home.sql` | ホーム画面の「マイ機能」の並び（アカウントごと・2026-11・js/home.js） | 2026-11-30 |  |
 | `docs/sql/write-guards.sql` | 書き込みの守り（2026-11・QA で見つかった 2 件） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
+| 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | 2026-12-06 |  |
 | 🧩 関数 `ai-trainer` | 🎓 AI トレーナー（アプリの使い方の質問に答える）用 Edge Function（Supabase / Deno） | 2026-12-02 | 最新版に差し替え（2026-12-02） |
 | 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | 2026-12-03 |  |
 
