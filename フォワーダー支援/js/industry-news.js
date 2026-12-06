@@ -1437,5 +1437,48 @@
   }
   window.initIndustryNewsTab = function () { wire(); render(); Data.load(false).then(render); };
   window.industryNewsReload = function () { return Data.load(true).then(render); };
-  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, close: closeArticle, facet, setView };
+  // ---------- お客様ごとの「話せる話題」（見積入力・マスター詳細から使う） ----------
+  // 記事（直近 days 日）のうち、このお客様に話せそうなもの。理由＝①社名が記事に出た ②このお客様の案件でよく使う港 ③その港の国（日本は除く）
+  function topicsForCustomer(name, o) {
+    o = o || {};
+    const days = o.days || 30, since = Date.now() - days * DAY;
+    const cn = norm(canon('customer', name || '')); if (!cn) return [];
+    const all = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : [];
+    const mine = all.filter(r => r.customer && norm(canon('customer', r.customer)) === cn);
+    const pk = p => S.portName ? S.portName(p) : p;
+    const portCnt = new Map();
+    mine.forEach(r => String((r.pol || '') + ',' + (r.pod || '')).split(/[,、]/).map(x => x.trim()).filter(Boolean).forEach(p => {
+      const k = norm(canon('port', pk(p))); if (!portCnt.has(k)) portCnt.set(k, { name: pk(p), n: 0 }); portCnt.get(k).n++;
+    }));
+    const ccs = new Map();
+    portCnt.forEach(v => { const c = portCountry(v.name); if (c && c !== 'JP') ccs.set(c, (ccs.get(c) || 0) + v.n); });
+    const ccJa = [...ccs.keys()].map(c => { const f = typeof window.findCountry === 'function' && window.findCountry(c); return [c, (f && f.ja) || '']; }).filter(x => x[1]);
+    const out = [];
+    ST.rows.filter(r => dayNum(r.pub_date) >= since).forEach(r => {
+      const why = []; let sc = 0;
+      const c = r.companies.find(x => norm(canon('customer', x)) === cn); if (c) { why.push('社名「' + c + '」が記事に出た'); sc += 3; }
+      const ps = [...new Set(r.ports.filter(x => portCnt.has(norm(canon('port', x))) || portCnt.has(norm(x))))];
+      if (ps.length) { why.push('よく使う港「' + ps.join('・') + '」'); sc += 2; }
+      else {
+        const hit = ccJa.filter(([, ja]) => r.regions.concat(r.routes).some(x => String(x).includes(ja))).map(x => x[1]);
+        if (hit.length) { why.push('取引のある国「' + hit.join('・') + '」'); sc += 1; }
+      }
+      if (sc) out.push({ a: r, why: why.join('・'), sc: sc + (r.importance === 3 ? 1 : 0) });
+    });
+    out.sort((x, y) => y.sc - x.sc || y.a.pub_date.localeCompare(x.a.pub_date));
+    return out.slice(0, o.limit || 8);
+  }
+  // 記事を読み込んでから（5 分は使い回し）。返り値 { state: 'ok'|'login'|'missing'|'error'|'empty', items }
+  async function topicsFor(name, o) {
+    await Data.load(false);
+    if (ST.state !== 'ok') return { state: ST.state, items: [] };
+    return { state: 'ok', items: topicsForCustomer(name, o) };
+  }
+  // 業界ニュースの画面へ移り、記事を開く（見積入力・マスター詳細から）
+  function openFromOutside(id) {
+    const btn = document.querySelector('.cat-btn[aria-controls="tab-industry"]');
+    if (typeof window.switchCategory === 'function') window.switchCategory('industry', btn);
+    Data.load(false).then(() => { render(); openArticle(id); });
+  }
+  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, close: closeArticle, facet, setView, topicsFor, topicsForCustomer, openFromOutside, sumLines };
 })();
