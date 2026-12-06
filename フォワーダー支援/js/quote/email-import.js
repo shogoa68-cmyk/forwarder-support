@@ -144,11 +144,19 @@
     }
     // 金額の直前にサイズ（40’・20'GP）があり、金額のあとに「/単位」「(単位)」が無いときは、そのサイズを単位にする
     //  （同じ長さの空白に置き換えるので、金額の位置はずれない）
-    let preUnit = '';
+    let preUnit = '', perNote = '';
     {
       const pre = body.slice(0, main.start), post = body.slice(main.end);
-      let sm = pre.match(_PRE_SIZE_RE);
-      if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
+      let sm = pre.match(_PRE_SIZE_RE), pm;
+      // 「THC 20DC JPY 45,000 Per Container / 注記」：金額の直前にサイズがあり、金額のあとが「Per ○○（英字の語）[/ 注記]」だけのときは、
+      //  サイズを単位にして、「Per ○○」（Container・Unit などサイズと同じ意味の語は捨てる）と「/」の後ろは品名に残さず備考へ
+      if (sm && pre.slice(0, sm.index).trim() && (pm = post.match(/^\s+per\s+([A-Za-z][A-Za-z.]{1,15})(?![A-Za-z0-9'’])\s*\.?\s*(?:\/\s*(.*\S))?\s*$/i))) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        perNote = [/^(?:containers?|cntrs?|ctrs?|units?|box(?:es)?|vans?)$/i.test(pm[1]) ? '' : 'Per ' + pm[1], (pm[2] || '').trim()].filter(Boolean).join(' / ');
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length, main.end) + ' '.repeat(post.length);
+      }
+      else if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
@@ -202,6 +210,7 @@
     // 金額のあとに続いた括弧書き（「待機料 : ¥3,000/時間（FREE 1時間）」）は、品名に残さず備考へ
     let parenNote = '';
     { const pm2 = name.match(/^(.+?\S)\s*[:：]\s*[（(]([^（）()]+)[）)]$/); if (pm2) { name = pm2[1].trim(); parenNote = pm2[2].trim(); } }
+    if (perNote) parenNote = parenNote ? parenNote + ' / ' + perNote : perNote;
 
     // 「検品料1台あたり」のように「N台あたり」が品名に混ざるときは、単位（台など）として取り出す（品名が空になるときは残す）
     if (!unit && (m = name.match(/(\d+)\s*(台|個|本|枚)(?:あたり|当たり)(?=\s|$)/))) {
