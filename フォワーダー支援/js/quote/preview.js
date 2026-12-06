@@ -594,6 +594,9 @@
       if (iso(recv) && recv > today) infoItems.push({ msg: `依頼受信日 ${fmt(recv)} が未来の日付です`, focusEl: document.getElementById('qf-received') || null });
     }
 
+    // 🌍 国別の注意点：POL／POD の国の「必須」で、見積書のリマークの例が入っていないもの（js/quote/country-hints.js）
+    if (typeof window.cyhGateItems === 'function') window.cyhGateItems().forEach(x => infoItems.push(x));
+
     // 英語出力が ON のとき、英訳辞書で訳せていない品名・リマークを知らせる（日本語のまま出るので、辞書に英語を登録する）
     try {
       if (typeof window.jeScanCurrent === 'function' && typeof window.quoteDocLangEnOn === 'function' && window.quoteDocLangEnOn()) {
