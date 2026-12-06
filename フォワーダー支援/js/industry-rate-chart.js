@@ -226,7 +226,7 @@
       (A.ocean ? '<span>海上運賃の明細は全部で ' + A.ocean + ' 行あります。積み地・揚げ地・単位を変えると見つかるかもしれません（単位は「40\'HC」「40HQ」なども同じものとして数えます）。</span>'
                : '<span>' + (rowsNow.length ? 'カテゴリが「🚢 海上運賃」の明細がまだありません。' : '案件を読み込んでいます…（ログインしていないと読み込めません）') + '</span>') + '</div>';
     const mktEmpty = '<div class="rc-empty"><b>記事から取り出した運賃・指数の数字が' + (series.length ? 'この期間にありません。' : 'まだありません。') + '</b><span>' +
-      (ctx.noMetrics ? '管理者が docs/sql/industry-news.sql をもう一度 Supabase で実行すると、数字を保存できるようになります（合言葉は消えません）。'
+      (ctx.noMetrics ? (window._myRole === 'admin' ? '管理者が docs/sql/industry-news.sql をもう一度 Supabase で実行すると、数字を保存できるようになります（合言葉は消えません）。' : '管理者が準備を進めています。準備ができると、記事の数字がここに貯まります。')
                      : '毎朝の取り込みで、記事に書いてある SCFI などの数字を取り出して貯めていきます。貯まると、ここに線が出ます。') + '</span></div>';
     let body = '';
     if (RC.mode === 'index') {
@@ -261,7 +261,10 @@
     const podJa = cLabel(RC.pod);
     const rel = (ctx.rows || []).filter(a => (a.topics || []).includes('運賃・市況') && ((a.routes || []).concat(a.regions || []).some(x => x.includes(podJa) || /東南アジア/.test(x)) || (cur && cur.arts.has(a.id))))
       .slice(0, 6);
-    return head + (RC.mode === 'index' ? '' : cards) + body + tbl +
+    // 見積の数字も市況の数字も無いときは、中身が「—」だけのカードと表を出さず、空の案内だけにする
+    if (!hasApp && !hasMkt) body = '<section class="rc-panel rc-panel-empty">' + appEmpty + mktEmpty + '</section>';
+    const any = hasApp || hasMkt;
+    return head + (RC.mode === 'index' || !any ? '' : cards) + body + (any ? tbl : '') +
       (rel.length && (ctx.rowList || ctx.miniList) ? (ctx.rowList ? '<section class="in-box rc-rel"><h2 class="in-box-h">📰 関係しそうな運賃・市況の記事<small>' + rel.length + ' 本</small></h2>' + ctx.rowList(rel) + '</section>' : '<h2 class="in-h2">📰 関係しそうな運賃・市況の記事</h2>' + ctx.miniList(rel)) : '') +
       '<p class="in-note">アプリに貯まった見積の海上運賃と、業界紙の記事に出てくる運賃・指数を、同じ時間の軸で並べます。記事の数字は毎朝の取り込みで貯まっていきます。</p>';
   }

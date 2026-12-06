@@ -89,7 +89,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('記事に数字が無いときは「貯まると線が出る」の案内',await p.evaluate(()=>!document.querySelector('#rcMkt')&&/取り込みで/.test(document.querySelector('.in-body').textContent)&&!!document.querySelector('#rcApp')),null);
  // 列がまだ無い（SQL を流し直す前）
  await setup({noCol:true});await open();
- ok('数字の列がまだ無くても記事は読める・SQL の案内',await p.evaluate(()=>window.industryNews.state.state==='ok'&&/industry-news\.sql/.test(document.querySelector('.in-body').textContent)),null);
+ ok('数字の列がまだ無くても記事は読める・SQL の案内',await p.evaluate(()=>window.industryNews.state.state==='ok'&&/準備ができると/.test(document.querySelector('.in-body').textContent)&&!/\.sql/.test(document.querySelector('.in-body').textContent)),null);
  ok('JS エラーなし',!errs.length,errs);
  console.log(pass+' 項目 OK / '+fail+' 件 NG');await b.close();srv.close();process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});

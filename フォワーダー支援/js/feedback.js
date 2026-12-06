@@ -1066,8 +1066,11 @@
     if (!force && _hintCovers()) { fbHintHide(false); return; }      // 重なるなら出さない（回数は数えない）
     // Design 42-4：通知（トースト）が出ている間は出さない（回数は数えない）
     if (!force && document.querySelector('#toast-container > .toast')) { fbHintHide(false); return; }
+    const prevN = _ls.get(HINT_N) || '0';
     if (!force) _ls.set(HINT_N, String(HINT_MAX));
-    _hintPosTimer = setInterval(_hintPlace, 500);     // 全体リマークの引き出し等でボタンの位置が動いても追従
+    // 全体リマークの引き出し等でボタンの位置が動いても追従。あとから描かれた部品（表・選択欄）に重なったら、
+    // その場で消して回数も戻す（読み込みの遅い画面で、本文の上に吹き出しが残らないように）
+    _hintPosTimer = setInterval(() => { _hintPlace(); if (!force && _hintCovers()) { _ls.set(HINT_N, prevN); fbHintHide(false); } }, 500);
     _hintTimer = setTimeout(() => fbHintHide(false), HINT_SHOW_MS);
   }
   window.addEventListener('resize', _hintPlace);
