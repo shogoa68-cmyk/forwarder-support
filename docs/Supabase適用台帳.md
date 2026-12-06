@@ -8,10 +8,10 @@
 
 | 状態 | 件数 | 意味 |
 |---|---|---|
-| 🔴 未渡し | 8 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
+| 🔴 未渡し | 6 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
 | 🟠 変更あり | 0 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
 | 📦 過去分 | 51 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
-| 🟢 渡し済み | 27 | 実行・デプロイ済み（日付つき） |
+| 🟢 渡し済み | 29 | 実行・デプロイ済み（日付つき） |
 | ⛔ 実行しない | 1 | 機能を廃止した・使わないと決めたもの（メモに理由） |
 
 ## 使い方
@@ -26,7 +26,7 @@
 ※ まだ push していないブランチの SQL は、その作業ツリーでしか見えません。別セッションの SQL は、そのセッションが push した時点で拾えます。
 ※ 台帳ファイルを別ブランチと同時に編集して競合したら、どちらかを採用してから `node scripts/sql-ledger.js` を実行すれば作り直せます（印は json 側。json が競合したら両方の行を残す）。
 
-## 🔴 未渡し（8）
+## 🔴 未渡し（6）
 
 | ファイル | 何のための SQL か | どこにある | メモ |
 |---|---|---|---|
@@ -34,8 +34,6 @@
 | `docs/sql/email-import-mark.sql` | 📩 メール取込：記録の「対応状況」を、定期作業（AI）が合言葉つきで更新するための入口 | ccr-ed1a0439-kfqjd7 |  |
 | `docs/sql/mail-stats.sql` | 📨 メールの統計（グループメールの受信・送信の「要点」だけを記録する） | claude/gallant-carson-28a096 |  |
 | `docs/sql/master-history.sql` | マスターの変更履歴（追記のみ・書き換え不可）【案・まだ Supabase では実行していない】 | claude/wonderful-wright-e7b23p |  |
-| `docs/sql/news-topic-dx.sql` | 業界ニュース：取り込み済みの記事に、テーマ「DX・サイバーポート」を付け直す（2026-12・1 回だけ流す） | main |  |
-| `docs/sql/remark-presets-conditions.sql` | remark_presets：おすすめ表示の「条件」・英文 ／ 使った記録（remark_preset_uses） | main |  |
 | `docs/sql/saas-export-core-schema.sql` | SaaS 化 段階 1-0：核になる定義の書き出し（読み取り専用・SELECT だけ） | claude/peaceful-ptolemy-tkb2rk |  |
 | `docs/sql/trash-quote-presets.sql` | 削除の「ゴミ箱」化・段階 1（案件 quote_presets ＋ 連鎖で消える quote_preset_links） | claude/security-policy-ledger |  |
 
@@ -43,7 +41,7 @@
 
 （なし）
 
-## 🟢 渡し済み（27）
+## 🟢 渡し済み（29）
 
 | ファイル | 何のための SQL か | 渡した日 | メモ |
 |---|---|---|---|
@@ -62,6 +60,7 @@
 | `docs/sql/news-questions.sql` | 📰 業界ニュース分析：チームの質問と答えを残す（「💬 質問する」の履歴） | 2026-12-02 |  |
 | `docs/sql/news-reactions.sql` | 📰 業界ニュース分析：記事へのフィードバック（👍 役に立った／👀 気になる／💼 お客様に話した／👎 関係ない） | 2026-11-30 |  |
 | `docs/sql/news-reads.sql` | 📰 業界ニュース分析：記事の既読・未読（ユーザーごと）と閲覧数 | 2026-12-03 |  |
+| `docs/sql/news-topic-dx.sql` | 業界ニュース：取り込み済みの記事に、テーマ「DX・サイバーポート」を付け直す（2026-12・1 回だけ流す） | 2026-12-06 |  |
 | `docs/sql/ops-cards.sql` | 📦 進行管理：作業カード（手順メモ・やりとり） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/ops-files.sql` | 📦 進行管理：作業カードの添付ファイル — js/quote/ops-progress.js | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/ops-jobs-split.sql` | 進行管理：1 つの見積から複数の進行を作れるようにする（分納・2026-12） | 2026-12-02 |  |
@@ -69,6 +68,7 @@
 | `docs/sql/org-teams.sql` | 🏢 組織とチーム（名簿の整理・ダッシュボードの「全体／組織／チーム／自分」の絞り込み用） | 2026-11-18 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/quote-help.sql` | 🆘 見積のヘルプ（進行中の見積を手伝ってほしいときに、ほかのメンバーへ知らせる） | 2026-12-03 |  |
 | `docs/sql/quote-temp-files.sql` | 一時ファイル置き場（案件ごと・3 時間で自動削除）— js/quote/temp-files.js | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
+| `docs/sql/remark-presets-conditions.sql` | remark_presets：おすすめ表示の「条件」・英文 ／ 使った記録（remark_preset_uses） | 2026-12-06 |  |
 | `docs/sql/user-home.sql` | ホーム画面の「マイ機能」の並び（アカウントごと・2026-11・js/home.js） | 2026-11-30 |  |
 | `docs/sql/write-guards.sql` | 書き込みの守り（2026-11・QA で見つかった 2 件） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | 2026-12-06 |  |

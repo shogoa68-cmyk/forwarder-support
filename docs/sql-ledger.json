@@ -197,6 +197,11 @@
     "date": "2026-12-03",
     "hash": "ba442fec639ea2d43704161476101f80710bbdc6"
   },
+  "docs/sql/news-topic-dx.sql": {
+    "status": "applied",
+    "date": "2026-12-06",
+    "hash": "911017448ebe7861550b0f0d3246eab74423ec86"
+  },
   "docs/sql/ops-cards.sql": {
     "status": "applied",
     "date": "2026-11-29",
@@ -267,6 +272,11 @@
     "status": "legacy",
     "date": "2026-11-12",
     "hash": "3acb99b9dc7c0adeaefc5a4607de072f52770c97"
+  },
+  "docs/sql/remark-presets-conditions.sql": {
+    "status": "applied",
+    "date": "2026-12-06",
+    "hash": "606bfdd8cfa5f426081a94714f04dce25e437324"
   },
   "docs/sql/stats-exclusions.sql": {
     "status": "legacy",
