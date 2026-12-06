@@ -1,0 +1,36 @@
+/* 🌍 国別の注意点を見積に出す帯（js/quote/country-hints.js）。全体リマークの文章欄の上 */
+#tab-quote-make .cyh-bar { margin: 6px 0 8px; border: 1px solid #d0d5dd; border-left: 4px solid #2f5fb3; border-radius: 8px; background: #f8fafd; font-size: var(--text-sm, 13px); color: #1d2939; }
+html.editor-v2 #tab-quote-make #section-remark #remarkBody > #cyhBar { order: 3 !important; }   /* 「リマーク」の見出しの下・文章欄の上（文章欄も order 3・DOM ではこちらが先） */
+#tab-quote-make .cyh-bar[hidden] { display: none !important; }
+#tab-quote-make .cyh-tog { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; width: 100%; min-height: 40px; padding: 6px 12px; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: inherit; }
+#tab-quote-make .cyh-cs small { color: #5a6475; }
+#tab-quote-make .cyh-n { font-size: var(--text-xs, 12px); font-weight: 700; border-radius: 999px; padding: 1px 8px; }
+#tab-quote-make .cyh-n.is-must { background: #fef3f2; color: #b42318; }
+#tab-quote-make .cyh-n.is-cau { background: #fdf3e6; color: #9a4a06; }
+#tab-quote-make .cyh-n.is-miss { background: #b42318; color: #fff; }
+#tab-quote-make .cyh-car { margin-left: auto; color: #5a6475; }
+#tab-quote-make .cyh-body-w { padding: 0 12px 10px; max-height: 60vh; overflow: auto; }
+#tab-quote-make .cyh-note { margin: 0 0 6px; color: #5a6475; font-size: var(--text-xs, 12px); }
+#tab-quote-make .cyh-c { margin-top: 8px; }
+#tab-quote-make .cyh-ch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 0; border-bottom: 1px solid #e4e7ec; }
+#tab-quote-make .cyh-ul { list-style: none; margin: 0; padding: 0; }
+#tab-quote-make .cyh-it { padding: 8px 0 8px 10px; border-bottom: 1px solid #eef0f3; border-left: 3px solid #98a2b3; margin-top: 6px; }
+#tab-quote-make .cyh-it.lv-must { border-left-color: #b42318; }
+#tab-quote-make .cyh-it.lv-caution { border-left-color: #c26a12; }
+#tab-quote-make .cyh-ih { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+#tab-quote-make .cyh-lv { font-size: var(--text-xs, 12px); font-weight: 700; border-radius: 4px; padding: 0 6px; background: #f2f4f7; color: #475467; }
+#tab-quote-make .lv-must .cyh-lv { background: #fef3f2; color: #b42318; }
+#tab-quote-make .lv-caution .cyh-lv { background: #fdf3e6; color: #9a4a06; }
+#tab-quote-make .cyh-eu, #tab-quote-make .cyh-dl, #tab-quote-make .cyh-low { font-size: var(--text-xs, 12px); color: #5a6475; }
+#tab-quote-make .cyh-low { color: #9a4a06; font-weight: 700; }
+#tab-quote-make .cyh-body { margin: 4px 0 0; line-height: 1.6; overflow-wrap: anywhere; }
+#tab-quote-make .cyh-rm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #eef3fb; }
+#tab-quote-make .cyh-rm-t { flex: 1 1 280px; overflow-wrap: anywhere; }
+#tab-quote-make .cyh-in { font-size: var(--text-xs, 12px); color: #1e7a4a; font-weight: 700; }
+#tab-quote-make .cyh-btn { min-height: 30px; padding: 0 10px; border: 1px solid #2f5fb3; border-radius: 6px; background: #fff; color: #2f5fb3; font: inherit; font-size: var(--text-xs, 12px); font-weight: 700; cursor: pointer; white-space: nowrap; }
+#tab-quote-make .cyh-btn:hover { background: #2f5fb3; color: #fff; }
+#tab-quote-make .cyh-link { margin-left: auto; border: 0; background: none; color: #2f5fb3; font: inherit; font-size: var(--text-xs, 12px); cursor: pointer; }
+#tab-quote-make .cyh-more-n { margin: 4px 0 0; font-size: var(--text-xs, 12px); color: #5a6475; }
+#tab-quote-make .cyh-foot { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: var(--text-xs, 12px); color: #475467; }
+@media (max-width: 600px) { #tab-quote-make .cyh-btn, #tab-quote-make .cyh-tog { min-height: 44px; } }
+@media print { #tab-quote-make .cyh-bar { display: none !important; } }
