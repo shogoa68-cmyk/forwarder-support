@@ -1,0 +1,832 @@
+{
+ "countries": [
+  {
+   "cc": "CN",
+   "summary": "積込24時間前のマニフェストと荷主・荷受人の企業コード（USCI）",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "積込24時間前の電子マニフェスト",
+     "body": "中国税関（GACC）向けのマニフェスト（積荷目録）は、輸出・輸入とも積込港で本船に積む24時間前までに電子送信するのが原則。データが不足・不正確だと積込拒否や遅延の原因になる。2018年6月施行の公告56号（2017年）で記載項目が増えた。最新の運用は船社の案内で確認すること。",
+     "deadline": "積込港での積込24時間前",
+     "who": "船社（House分はNVOCC経由でデータ提供）",
+     "level": "must",
+     "dir": "both",
+     "mode": [
+      "sea"
+     ],
+     "remark": "中国税関の事前マニフェスト規則により、船積情報（荷主・荷受人の企業コードを含む）は船積の24時間前までにご提供ください。",
+     "remark_en": "Under China's advance manifest rules, shipping details including shipper/consignee enterprise codes must be provided at least 24 hours before loading.",
+     "src": [
+      {
+       "t": "Expeditors: China advance cargo manifest amendment (June 1)",
+       "u": "https://info.expeditors.com/newsflash/china-to-amend-advance-cargo-manifest-information-requirements-effective-june-1"
+      },
+      {
+       "t": "Shapiro: CCAM launched June 1st",
+       "u": "https://www.shapiro.com/alerts/china-customs-advanced-manifest-ccam-launches-june-1st/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "B/L・SIに企業コード必須",
+     "body": "中国側の荷主・荷受人は統一社会信用コード（USCI：中国の法人番号）を「USCI+コード」の形で記載する。日本側の会社も国ごとの企業コード（日本は法人番号など）を求められる。To Order B/L（指図式）の場合は通知先（Notify Party）のコードが必要。",
+     "deadline": "SI提出時",
+     "who": "荷主（データ）／NVOCC・船社（送信）",
+     "level": "must",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "中国向け・中国発の貨物は、荷主・荷受人（To Order の場合は通知先）の企業コードをB/Lに記載する必要がございます。",
+     "remark_en": "For shipments to/from China, enterprise codes of the shipper and consignee (or notify party for To Order B/Ls) must be shown on the B/L.",
+     "src": [
+      {
+       "t": "Flexport: Advisory on China Customs advanced manifest requirements",
+       "u": "https://www.flexport.com/blog/advisory-on-china-customs-advanced-manifest-requirements/"
+      },
+      {
+       "t": "IAG Cargo: New China customs requirements (air FWB/FHL)",
+       "u": "https://www.iagcargo.com/en/press/china-customs"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "CCC認証（強制製品認証）",
+     "body": "電気製品・自動車部品など対象品目は、CCC（中国強制認証）を取らないと輸入・販売できない。対象外でも税関に証明を求められることがあるため、対象外証明を用意すると安全。対象品目は改定されるので最新の目録を確認すること。",
+     "deadline": "",
+     "who": "輸入者・メーカー",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "中国向けの電気製品等はCCC認証が必要な場合がございます。認証の有無はお客様にてご確認ください。",
+     "remark_en": "Electrical and other regulated products to China may require CCC certification; please confirm certification status on your side.",
+     "src": [
+      {
+       "t": "JETRO: 中国の強制製品認証制度について",
+       "u": "https://www.jetro.go.jp/world/qa/C-160101.html"
+      },
+      {
+       "t": "US Trade.gov: China Standards for Trade",
+       "u": "https://www.trade.gov/country-commercial-guides/china-standards-trade"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "輸出食品メーカーの登録（第280号）",
+     "body": "中国へ食品を輸出する海外の製造者は、GACC（中国税関総署）への登録が必要。2026年6月1日から新しい規則（税関総署令第280号）が旧248号に代わって施行された。登録の無い製造者の食品は輸入できない。",
+     "deadline": "輸出前に登録",
+     "who": "日本の製造者（輸出者）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "中国向け食品は、製造者の中国税関（GACC）登録が必要です。登録状況をご確認ください。",
+     "remark_en": "Food exported to China requires the manufacturer to be registered with GACC; please confirm the registration status.",
+     "src": [
+      {
+       "t": "中国政府網: China updates regulations on registration of overseas food manufacturers",
+       "u": "https://english.www.gov.cn/news/202603/19/content_WS69bbfeeac6d00ca5f9a0a038.html"
+      },
+      {
+       "t": "上海市政府: New registration rules for overseas food manufacturers",
+       "u": "https://english.shanghai.gov.cn/en-PolicyInsights/20260520/107a02b4edc2431687cfe796d1d0c223.html"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "日本産水産物は輸入停止中",
+     "body": "中国は2025年6月に10都県以外の日本産水産物の輸入を条件付きで再開したが、2025年11月に再び事実上停止した。2026年の解除は確認できていないため、出荷前に最新の状況を確認すること。",
+     "deadline": "",
+     "who": "輸出者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "日本産水産物の中国向け輸出は現在停止されている可能性がございます。最新の規制状況をご確認ください。",
+     "remark_en": "Exports of Japanese seafood to China may currently be suspended; please check the latest regulatory status.",
+     "src": [
+      {
+       "t": "JETRO: 中国、日本産水産物の輸入を一部再開（2025年6月）",
+       "u": "https://www.jetro.go.jp/biznews/2025/06/641d5594626feebb.html"
+      },
+      {
+       "t": "中央社: 暫停進口日本水產品（2025年11月）",
+       "u": "https://www.cna.com.tw/news/aopl/202511190235.aspx"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包はISPM15表示",
+     "body": "パレット・木箱などの木材梱包材は、ISPM15（国際基準）の消毒と判読できるIPPCマークが必要。マークが無い・読めないと貨物が留め置かれ、処分・返送の費用がかかることがある。合板などの加工材は対象外。",
+     "deadline": "",
+     "who": "荷主・梱包業者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材をご使用の場合は、ISPM15に基づく消毒処理と表示が必要です。",
+     "remark_en": "Wooden packaging must be treated and marked in accordance with ISPM 15.",
+     "src": [
+      {
+       "t": "IPPC: China implementation of ISPM (AQSIQ Announcement No.11, 2005)",
+       "u": "https://ippc.int/en/countries/china/implementationispm/2013/02/aqsiq-announcement-no11-2005-promulgating-the-quarantine-requirements-for-wood-packaging-materials-used-to-transport-import-goods/"
+      },
+      {
+       "t": "NZ MPI: China forestry ICPR",
+       "u": "https://www.mpi.govt.nz/export/export-requirements/icpr-importing-countries-phytosanitary-requirements/forestry-products-importing-countries-phytosanitary-requirements/china"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "sanction",
+     "title": "日本向けデュアルユース規制",
+     "body": "中国は輸出管理法と2024年の両用品目（デュアルユース）輸出管理条例に基づき、2026年1月に日本の軍事用途・軍事ユーザー向けのデュアルユース品目の輸出を禁止した。レアアース（中・重希土類7種）は2025年4月から輸出許可制。中国発の素材・部品の手配では許可の有無と最終用途を確認すること。",
+     "deadline": "",
+     "who": "中国側輸出者",
+     "level": "caution",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "中国の輸出管理規制の対象品目は、輸出許可の取得により出荷が遅れる、または出荷できない場合がございます。",
+     "remark_en": "Items subject to China's export controls may be delayed or unavailable for shipment pending export licences.",
+     "src": [
+      {
+       "t": "Greenberg Traurig: China imposes escalated export controls on dual-use items to Japan",
+       "u": "https://www.gtlaw.com/en/insights/2026/2/china-imposes-escalated-export-controls-on-dual-use-items-to-japan"
+      },
+      {
+       "t": "China Daily（2026年1月）",
+       "u": "https://www.chinadaily.com.cn/a/202601/08/WS695f0814a310d6866eb329ac.html"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "export",
+     "title": "RCEPの原産地証明で減税",
+     "body": "中国→日本はRCEP（地域的な包括的経済連携）の特恵税率を使える。日本への輸入では、第三者証明の原産地証明書のほか、輸出者・輸入者の自己申告も使える。証明が無いと通常の税率になる。",
+     "deadline": "輸入申告時",
+     "who": "輸出者（証明書）／輸入者（申告）",
+     "level": "info",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "RCEP等の特恵税率の適用には原産地証明書等が必要です。ご手配をお願いいたします。",
+     "remark_en": "A certificate of origin or origin declaration is required to apply RCEP preferential tariffs.",
+     "src": [
+      {
+       "t": "税関: RCEP協定 原産地手続",
+       "u": "https://www.customs.go.jp/english/epa/rcep/rcep3.html"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "other",
+     "title": "春節は9連休（2027年）",
+     "body": "2027年の春節休みは2月5日〜13日の9日間（1月31日・2月14日は振替出勤）。前後は工場停止・船腹ひっ迫・通関の遅れが起きやすいので、早めにブッキングする。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "中国の春節休暇（2027年2月5日〜13日）前後は、船腹のひっ迫や通関の遅れが見込まれます。",
+     "remark_en": "Space shortages and customs delays are expected around China's Spring Festival holiday (Feb 5-13, 2027).",
+     "src": [
+      {
+       "t": "国务院办公厅关于2027年部分节假日安排的通知",
+       "u": "https://www.gov.cn/zhengce/content/202611/content_7085101.htm"
+      }
+     ],
+     "confidence": "high"
+    }
+   ]
+  },
+  {
+   "cc": "KR",
+   "summary": "積込24時間前のマニフェストとKC認証",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "積込24時間前のマニフェスト",
+     "body": "韓国税関（関税庁）の告示では、積荷目録（マニフェスト）は積込港で本船に積む24時間前までにUNI-PASS（電子通関システム）へ出すのが原則。日本・中国など近距離航路の例外の有無は確認できていないので、船社の締切で確認すること。House分はフォワーダーが出す。",
+     "deadline": "原則 積込24時間前（近距離航路は要確認）",
+     "who": "船社（Master）／フォワーダー（House）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "韓国向け貨物は事前マニフェストの提出が必要なため、船積情報はお早めにご提供ください。",
+     "remark_en": "Korea requires advance manifest filing; please provide shipping details early.",
+     "src": [
+      {
+       "t": "韓国 法令情報（保税貨物 告示）",
+       "u": "https://www.law.go.kr/LSW/flDownload.do?flSeq=168612207"
+      },
+      {
+       "t": "関税庁 UNI-PASS FAQ",
+       "u": "https://www.customs.go.kr/download/UNIPASS_FAQ_240604.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "電気製品はKC認証",
+     "body": "電気・電子・無線機器の多くは、KCマーク（韓国の安全認証）が必要。中古の家電も別途安全試験が要る場合がある。HSコードでUNI-PASSを引くと要件を確かめられる。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "韓国向けの電気製品はKC認証が必要な場合がございます。認証の有無はお客様にてご確認ください。",
+     "remark_en": "Electrical products to Korea may require KC certification; please confirm certification status on your side.",
+     "src": [
+      {
+       "t": "US Trade.gov: South Korea Standards for Trade",
+       "u": "https://trade.gov/country-commercial-guides/south-korea-standards-trade"
+      },
+      {
+       "t": "KTC: Key services",
+       "u": "https://ktc.re.kr/web_eunited/task/task.asp?pagen=2321"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "日本産水産物の8県禁輸",
+     "body": "韓国は福島など8県（青森・岩手・宮城・福島・茨城・栃木・群馬・千葉）の水産物の輸入を禁止している。2026年時点でも続いていると報じられている。ほかの地域の食品も証明書を求められることがある。",
+     "deadline": "",
+     "who": "輸出者・輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "韓国向けの日本産水産物は、産地により輸入できない場合がございます。産地をご確認ください。",
+     "remark_en": "Japanese seafood from certain prefectures cannot be imported into Korea; please confirm the origin.",
+     "src": [
+      {
+       "t": "Korea Times（2026年6月）",
+       "u": "https://www.koreatimes.co.kr/foreignaffairs/20260610/seoul-denies-report-of-japans-request-for-talks-on-fukushima-seafood-import-ban"
+      },
+      {
+       "t": "Asia Economy: MFDS maintains ban on 8 prefectures",
+       "u": "https://www.asiae.co.kr/en/article/2023033118354854570"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包はISPM15",
+     "body": "韓国も木材梱包材にISPM15の消毒と表示を求めている。国ごとの要件は植物防疫所のページで確認できる。",
+     "deadline": "",
+     "who": "荷主・梱包業者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材をご使用の場合は、ISPM15に基づく消毒処理と表示が必要です。",
+     "remark_en": "Wooden packaging must be treated and marked in accordance with ISPM 15.",
+     "src": [
+      {
+       "t": "植物防疫所: 木材こん包材（韓国）",
+       "u": "https://www.maff.go.jp/pps/j/konpozai/kuni/korea/korea.html"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "個人宛は個人通関固有符号",
+     "body": "個人宛の貨物は、個人通関固有符号（PCCC：個人用の通関番号）が必要。事業として輸入する電気製品は安全証明と輸入承認が求められる。",
+     "deadline": "",
+     "who": "荷受人",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "韓国の個人宛貨物は、荷受人様の個人通関固有符号（PCCC）が必要です。",
+     "remark_en": "Shipments to individuals in Korea require the consignee's Personal Customs Clearance Code (PCCC).",
+     "src": [
+      {
+       "t": "FedEx: Import clearance guideline Korea",
+       "u": "https://www.fedex.com/content/dam/fedex/apac-asia-pacific/downloads/fedex-import-clearance-guideline-en-kr.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "export",
+     "title": "RCEPの原産地証明",
+     "body": "韓国→日本はRCEPの特恵税率を使える。日本の輸入では第三者証明・輸出者の自己申告・輸入者の自己申告のどれかで原産性を示す。",
+     "deadline": "輸入申告時",
+     "who": "輸出者／輸入者",
+     "level": "info",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "RCEP等の特恵税率の適用には原産地証明書等が必要です。ご手配をお願いいたします。",
+     "remark_en": "A certificate of origin or origin declaration is required to apply RCEP preferential tariffs.",
+     "src": [
+      {
+       "t": "税関: RCEP協定 原産地手続",
+       "u": "https://www.customs.go.jp/english/epa/rcep/rcep3.html"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "other",
+     "title": "旧正月・秋夕の連休",
+     "body": "旧正月（ソルラル）と秋夕（チュソク）は数日の連休になり、通関・陸送が止まる。日付は毎年変わるので最新の暦を確認すること。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "関税庁 UNI-PASS",
+       "u": "https://www.customs.go.kr/download/UNIPASS_FAQ_240604.pdf"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "TW",
+   "summary": "電気製品のBSMI検査と、日本食品の規制解除",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "航空は到着2時間前に艙単",
+     "body": "台湾の法令では、最終積込空港から4時間を超える航空便は、到着2時間前までに輸入艙単（マニフェスト）を申告する。海上の艙単の締切は確かめきれていないので、船社の最新案内を確認すること。",
+     "deadline": "航空：到着2時間前（4時間超の便）",
+     "who": "航空会社・運送業者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "air",
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "植根法律網（関務署 法令）",
+       "u": "https://www.rootlaw.com.tw/LetterContent.aspx?LCode=12&SOID=155199"
+      },
+      {
+       "t": "財政部 法規資料庫",
+       "u": "https://law-out.mof.gov.tw/LawContent.aspx?id=FL044498"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "電気製品はBSMI検査",
+     "body": "電気・電子製品の多くは、BSMI（経済部標準検験局）の商品検験（RPC登録など）の対象。登録済みで表示（R＋番号）がある製品はそのまま通関できるが、未登録だと通関できない。対象は改定されるので最新の一覧を確認すること。",
+     "deadline": "輸入前",
+     "who": "輸入者・メーカー",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "台湾向けの電気製品はBSMIの検験登録が必要な場合がございます。登録の有無はお客様にてご確認ください。",
+     "remark_en": "Electrical products to Taiwan may require BSMI inspection/registration; please confirm on your side.",
+     "src": [
+      {
+       "t": "BSMI 資料",
+       "u": "https://www.bsmi.gov.tw/wSite/public/Data/f1744249855063.pdf"
+      },
+      {
+       "t": "US Trade.gov: Taiwan Standards for Trade",
+       "u": "https://www.trade.gov/knowledge-product/taiwan-standards-trade"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "日本食品の規制は解除済み",
+     "body": "台湾は2025年11月21日、福島など5県の食品に求めていた放射性物質検査報告・産地証明の規制を撤廃した。以後はほかの国の食品と同じ管理になる。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "外務省 プレスリリース",
+       "u": "https://www.mofa.go.jp/press/release/pressite_000001_01849.html"
+      },
+      {
+       "t": "Focus Taiwan（2025年11月）",
+       "u": "https://focustaiwan.tw/society/202511210024"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "port",
+     "title": "到着15日以内に輸入申告",
+     "body": "輸入申告は運送手段の到着日から15日以内に出す。運送業者が艙単を送ったあとなら、書類をそろえて事前申告もできる。期限を過ぎると滞納金がかかる。",
+     "deadline": "到着から15日以内",
+     "who": "輸入者（通関業者）",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "台湾での輸入申告は到着後15日以内に行う必要がございます。書類のご準備をお願いいたします。",
+     "remark_en": "Import declarations in Taiwan must be filed within 15 days of arrival; please prepare documents in advance.",
+     "src": [
+      {
+       "t": "台湾関務署: 事前申告の案内",
+       "u": "https://web.customs.gov.tw/ekeelung/singlehtml/1451"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "export",
+     "title": "日本と特恵協定なし",
+     "body": "台湾はRCEPなど日本との経済連携協定に入っていないため、台湾→日本の輸入は特恵税率を使えない（WTO協定税率が基本）。原産地証明は他法令や証明用として求められる場合のみ。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "税関: RCEP協定",
+       "u": "https://www.customs.go.jp/english/epa/rcep/rcep.html"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "旧正月は通関・物流が止まる",
+     "body": "台湾も旧正月（春節）は連休になり、通関・倉庫・陸送が止まる。日付は毎年の行政院の発表で確認すること。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "台湾関務署",
+       "u": "https://web.customs.gov.tw/en/multiplehtml/3338"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "HK",
+   "summary": "自由港だが14日以内の輸出入申告と戦略物資の許可",
+   "items": [
+    {
+     "cat": "docs",
+     "title": "14日以内に輸出入申告",
+     "body": "香港は原則関税なしの自由港だが、輸入・輸出の申告（統計用のトレード申告）を輸出入後14日以内に出す必要がある。遅れると申告料に加えて追加料金がかかる。",
+     "deadline": "輸出入後14日以内",
+     "who": "輸入者・輸出者",
+     "level": "must",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "香港では輸出入後14日以内の輸出入申告が必要です（お客様または代理人にてご対応ください）。",
+     "remark_en": "Hong Kong requires import/export declarations within 14 days of import/export.",
+     "src": [
+      {
+       "t": "香港税関: Import and Export Declaration",
+       "u": "https://www.customs.gov.hk/en/cargo_clearance/declaration/index.html"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "酒・たばこ等は課税品",
+     "body": "課税品（アルコール度30％超の酒、たばこ、一部の燃料油など）は許可・移動許可と税金が必要。メチルアルコールは2025年改正で外れたとの情報があり、最新の一覧を確認すること。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "香港向けの酒類・たばこ等の課税品は、輸入許可と税金のお支払いが必要です。",
+     "remark_en": "Dutiable commodities such as liquor and tobacco require an import licence and duty payment in Hong Kong.",
+     "src": [
+      {
+       "t": "香港税関: Import and Export Declaration / Dutiable Commodities",
+       "u": "https://customs.gov.hk/en/cargo_clearance/declaration/lodgement/types"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "sanction",
+     "title": "戦略物資は積替えも許可",
+     "body": "戦略物資（武器・化学兵器の前駆物質・核関連・デュアルユース品）は輸入・輸出の許可が必要で、積替え（トランシップ）・再輸出も対象。運送人は許可書を確認してから引き渡す・受け取る義務がある。",
+     "deadline": "出荷前",
+     "who": "輸入者・輸出者（運送人は確認）",
+     "level": "must",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "戦略物資に該当する貨物は、香港経由の積替えでも許可が必要となる場合がございます。",
+     "remark_en": "Strategic commodities may require a licence even when transhipped through Hong Kong.",
+     "src": [
+      {
+       "t": "香港工業貿易署: Strategic Trade Controls",
+       "u": "https://www.stc.tid.gov.hk/english/hksarsys/licensing.html"
+      },
+      {
+       "t": "香港税関: Trade controls",
+       "u": "https://www.customs.gov.hk/en/service-enforcement-information/trade-controls/controls/"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "日本産水産物は10都県禁輸",
+     "body": "香港は東京・福島・茨城・宮城・千葉・群馬・栃木・新潟・長野・埼玉の水産物（海塩・海藻を含む、2023年8月24日以降のもの）の輸入を禁止。福島の野菜・果物・乳製品も禁止、近隣4県の一部食品は放射能証明と輸出者証明が必要。2026年の変更は確認できていない。",
+     "deadline": "",
+     "who": "輸出者・輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "香港向けの日本産食品は、産地により輸入禁止または証明書が必要な場合がございます。",
+     "remark_en": "Japanese food to Hong Kong may be prohibited or require certificates depending on the prefecture of origin.",
+     "src": [
+      {
+       "t": "香港食物安全中心: Nuclear Event and Food Safety",
+       "u": "https://www.cfs.gov.hk/english/programme/programme_rafs/programme_rafs_fc_01_30_Nuclear_Event_and_Food_Safety_03.html"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "filing",
+     "title": "陸路の事前情報はTSWへ",
+     "body": "中国本土との陸路貨物の事前情報（旧ROCARS）は、2026年5月1日からTrade Single Window（TSW）へ移った。海上・航空の事前情報は任意の制度（e-SCC・ACCS）で、義務の締切は確認できていない。",
+     "deadline": "陸路：越境前",
+     "who": "運送業者・荷主",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "香港税関: TSW replaces ROCARS on May 1",
+       "u": "https://www.customs.gov.hk/en/customs-announcement/whats-new/index_id_179.html"
+      },
+      {
+       "t": "香港税関: e-SCC Scheme",
+       "u": "https://customs.gov.hk/en/service-enforcement-information/trade-facilitation/escc/index.html"
+      }
+     ],
+     "confidence": "high"
+    }
+   ]
+  },
+  {
+   "cc": "JP",
+   "summary": "出港24時間前のAFR（House B/LはNVOCCが報告）",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "AFR：出港24時間前に報告",
+     "body": "日本へ入る海上コンテナ貨物は、積地港を本船が出港する24時間前までにNACCSで税関へ積荷情報を報告する（出港前報告制度・AFR）。Master B/Lは船社、House B/LはNVOCCが出す。未報告・虚偽は関税法の罰則の対象で、積込禁止（DNL）などの通知が出ることがある。",
+     "deadline": "積地港の出港24時間前",
+     "who": "船社（Master）／NVOCC（House）",
+     "level": "must",
+     "dir": "from",
+     "mode": [
+      "sea"
+     ],
+     "remark": "日本向け海上貨物は出港前報告制度（AFR）により、出港24時間前までの積荷情報の報告が必要なため、船積情報はお早めにご提供ください。",
+     "remark_en": "Under Japan's Advance Filing Rules, cargo data must be filed 24 hours before vessel departure; please provide shipping details early.",
+     "src": [
+      {
+       "t": "税関: 出港前報告制度について",
+       "u": "https://www.customs.go.jp/news/news/advance5_j/index.htm"
+      },
+      {
+       "t": "Japan Customs: AFR leaflet",
+       "u": "https://www.customs.go.jp/english/summary/advance5/leaflet_e.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "docs",
+     "title": "AFRの記載項目（HS6桁等）",
+     "body": "AFRでは荷送人・荷受人などのほか、HSコード（6桁以上）、危険品なら国連番号などを報告する。荷主から正確な情報をもらえないと報告できない。",
+     "deadline": "SI提出時",
+     "who": "荷主（情報）／NVOCC（報告）",
+     "level": "must",
+     "dir": "from",
+     "mode": [
+      "sea"
+     ],
+     "remark": "日本向け貨物は、荷送人・荷受人の正確な情報とHSコード（6桁）をご提供ください。",
+     "remark_en": "For cargo to Japan, please provide accurate shipper/consignee details and the 6-digit HS code.",
+     "src": [
+      {
+       "t": "Descartes: Japan AFR resource center",
+       "u": "https://www.descartes.com/japan-advanced-filing-rules-resource-center"
+      },
+      {
+       "t": "Japan Customs: AFR summary",
+       "u": "https://www.customs.go.jp/english/summary/advance5/summary.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "filing",
+     "title": "航空：入港3時間前に報告",
+     "body": "航空貨物はMaster AWBに加えてHouse AWBの情報も、原則として入港3時間前までにNACCSで税関へ報告する（2019年3月から）。混載業者（フォワーダー）がHouse分を報告する。",
+     "deadline": "入港（到着）3時間前",
+     "who": "航空会社（Master）／混載業者（House）",
+     "level": "must",
+     "dir": "from",
+     "mode": [
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "税関: 航空貨物に係る事前報告制度について",
+       "u": "https://www.customs.go.jp/news/news/advance_j/aci.htm"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "食品は検疫所へ輸入届出",
+     "body": "販売・営業用の食品・添加物・器具・容器包装・乳幼児用おもちゃは、輸入のたびに検疫所へ食品等輸入届出（食品衛生法）を出す。加工食品は原材料・製造方法の資料が要るので、海外の荷主から早めに集める。",
+     "deadline": "輸入申告の前",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "食品等の輸入には検疫所への輸入届出が必要です。原材料・製造工程の資料のご提供をお願いいたします。",
+     "remark_en": "Food imports into Japan require a notification to the Quarantine Station; please provide ingredient and process information.",
+     "src": [
+      {
+       "t": "厚生労働省: 輸入手続",
+       "u": "https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000144562.html"
+      },
+      {
+       "t": "JETRO: 食品等輸入届出書の概要",
+       "u": "https://www.jetro.go.jp/world/qa/04A-010154.html"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包はISPM15",
+     "body": "日本へ入る木材梱包材は、輸出国でISPM15の消毒と表示がされていれば植物検疫の対象外。表示が無いものは検査・消毒・廃棄が必要になり、遅延と費用の元になる。",
+     "deadline": "",
+     "who": "海外の荷主",
+     "level": "caution",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材梱包材をご使用の場合は、ISPM15に基づく消毒処理と表示が必要です。",
+     "remark_en": "Wooden packaging must be treated and marked in accordance with ISPM 15.",
+     "src": [
+      {
+       "t": "植物防疫所: 木材こん包材の輸出入",
+       "u": "https://www.maff.go.jp/pps/j/konpozai/"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "電気製品はPSE（輸入事業者）",
+     "body": "電気用品を輸入する事業者は、電気用品安全法により事業開始から30日以内の届出、技術基準の確認、PSEマークの表示をする義務がある。海外メーカーが届出済みでも、日本の輸入事業者の義務は残る。",
+     "deadline": "事業開始から30日以内（届出）",
+     "who": "輸入事業者",
+     "level": "must",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "電気用品の輸入には、輸入事業者様による電気用品安全法（PSE）の手続きが必要です。",
+     "remark_en": "Importing electrical appliances into Japan requires the importer to comply with the Electrical Appliances and Materials Safety Act (PSE).",
+     "src": [
+      {
+       "t": "経済産業省: 電気用品安全法の概要",
+       "u": "https://www.meti.go.jp/policy/consumer/seian/denan/act_outline.html"
+      },
+      {
+       "t": "経済産業省: PSE 概要資料",
+       "u": "https://www.meti.go.jp/policy/consumer/seian/denan/file/PSE_gaiyo.pdf"
+      }
+     ],
+     "confidence": "high"
+    }
+   ]
+  }
+ ],
+ "checked": "2026-12-06"
+}

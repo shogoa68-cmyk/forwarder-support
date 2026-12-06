@@ -594,6 +594,9 @@
       if (iso(recv) && recv > today) infoItems.push({ msg: `依頼受信日 ${fmt(recv)} が未来の日付です`, focusEl: document.getElementById('qf-received') || null });
     }
 
+    // 🌍 国別の注意点：POL／POD の国の「必須」で、見積書のリマークの例が入っていないもの（js/quote/country-hints.js）
+    if (typeof window.cyhGateItems === 'function') window.cyhGateItems().forEach(x => infoItems.push(x));
+
     // 英語出力が ON のとき、英訳辞書で訳せていない品名・リマークを知らせる（日本語のまま出るので、辞書に英語を登録する）
     try {
       if (typeof window.jeScanCurrent === 'function' && typeof window.quoteDocLangEnOn === 'function' && window.quoteDocLangEnOn()) {
@@ -645,6 +648,33 @@
           const cu = data.filter(d => cntrUnit(d.un)).map(nmOf);
           if (cu.length) infoItems.push({ msg: `輸送モードが「${mode}」ですが、コンテナ単位（20'GP など）の行があります（${cu.length} 件：${few(cu)}）`, focusEl: null });
         }
+        // FCL：海上運賃（コンテナ単位）の行の数量と、物量情報のコンテナの本数の食い違い（2026-12・QA の指摘）
+        // 例）物量は 40'HC×2 本なのに、海上運賃の行が「1 × 40'HC」のまま
+        if (typeof window.quoteIsFcl === 'function' && window.quoteIsFcl() && typeof window.getContainerEntries === 'function') {
+          const cKey = u => {
+            const m = String(u || '').normalize('NFKC').trim().toUpperCase().match(/^(20|40|45)\s*['’]?\s*(GP|DC|DV|HC|HQ|RF|RH|OT|FR)?$/);
+            if (!m) return null;
+            const t = { DC: 'GP', DV: 'GP', HQ: 'HC' }[m[2]] || m[2] || '';
+            return { size: m[1], type: t };
+          };
+          const ents = window.getContainerEntries().map(e => ({ k: cKey(e.type), n: e.count })).filter(e => e.k && e.n > 0);
+          if (ents.length) {
+            const countFor = k => ents.filter(e => e.k.size === k.size && (!k.type || e.k.type === k.type)).reduce((a, e) => a + e.n, 0);
+            const bad = [];
+            data.forEach(d => {
+              if (d.cat !== 'ocean' || d._actual || d._cond || d._ref) return;
+              const k = cKey(d.un); if (!k) return;
+              const want = countFor(k);
+              const q = parseFloat(d.bq) || 0;
+              if (q !== want) bad.push(`${nmOf(d)}（${q} × ${d.un}・物量は ${want} 本）`);
+            });
+            if (bad.length) infoItems.push({ msg: `海上運賃の数量が、物量情報のコンテナの本数と合っていません（${bad.length} 件：${few(bad)}）`, focusEl: null });
+          }
+        }
+        // 国際輸送（海上・航空の運賃）は輸出入とも消費税が免税。課税の印が付いていたら知らせる（2026-12・QA の指摘）
+        const freightTaxed = data.filter(d => d.taxed && (d.cat === 'ocean' || d.cat === 'air') && (d.bc || 'JPY') === 'JPY').map(nmOf);
+        if (freightTaxed.length)
+          infoItems.push({ msg: `国際輸送の運賃（海上・航空）に「課税」が付いています（${freightTaxed.length} 件：${few(freightTaxed)}）。国際輸送は通常、消費税が免税です`, focusEl: null });
       }
 
       // 課税の印がある外貨請求の行：消費税は円で請求する行だけに計算するため、御見積書の「*」も付けない
@@ -1239,19 +1269,21 @@
     const totalSub  = parseFloat(document.getElementById('pvTotalSubtotal')?.dataset.raw || '0');
     const rate = getEffectiveTaxRate();
     // 行ごとの消費税セルを更新（課税行のみ計算・通貨別集計）
-    let totTaxJpy = 0;
+    let totTaxJpy = 0, jpyTaxBase = 0;
     const perCcyTax = {};
     document.querySelectorAll('#previewTable .pv-tax-cell').forEach(td => {
       const sub   = parseFloat(td.dataset.sub) || 0;
       const taxed = td.dataset.taxed === '1';
       const ccy   = td.dataset.ccy || 'JPY';
       if (!taxed) { td.textContent = ''; return; }
-      // 行単位で切り上げ（E-5: JPY行は ceil、外貨行はそのまま）
-      const amt = (ccy === 'JPY') ? Math.ceil(sub * rate) : sub * rate;
-      perCcyTax[ccy] = (perCcyTax[ccy] || 0) + amt;
-      totTaxJpy += (ccy === 'JPY') ? amt : 0;
+      // 行のセルは目安（1 円未満切り捨て）。合計は課税対象の合計から 1 回だけ計算する（SharedCalc.taxAmount）
+      const amt = (ccy === 'JPY') ? Math.floor(sub * rate + 1e-7) : sub * rate;
+      perCcyTax[ccy] = (perCcyTax[ccy] || 0) + (ccy === 'JPY' ? 0 : amt);
+      if (ccy === 'JPY') jpyTaxBase += SharedCalc.jpyRound(sub);
       td.textContent = fmtMoney(amt);
     });
+    totTaxJpy = SharedCalc.taxAmount(jpyTaxBase, rate);
+    perCcyTax.JPY = totTaxJpy;
     // 合計行の消費税セル（通貨別）
     document.querySelectorAll('#previewTable .pv-tax-total[data-ccy]').forEach(td => {
       const ccy = td.dataset.ccy;
@@ -1262,7 +1294,7 @@
         td.textContent = t > 0 ? fmtMoney(t) : '—';
       }
     });
-    // 底部サマリ（消費税額・税込合計）JPY換算ベース。行単位ceil済みのため再丸め不要（E-5）
+    // 底部サマリ（消費税額・税込合計）JPY換算ベース（課税対象の合計から 1 回だけ計算済み）
     const tax   = totTaxJpy;
     const total = Math.round(totalSub) + tax;
     const taxEl   = document.getElementById('pvTaxAmount');
@@ -2057,7 +2089,7 @@
       const g = ccyData[ccy];
       if (!g.sub) return;
       // 外貨建ては輸出免税が原則のため消費税は JPY 行のみ計算
-      const taxAmt = (ccy === 'JPY') ? Math.ceil(g.taxedSub * taxRate) : 0;
+      const taxAmt = (ccy === 'JPY') ? SharedCalc.taxAmount(SharedCalc.jpyRound(g.taxedSub), taxRate) : 0;
       const jpySub = (typeof toJPY === 'function' && ccy !== 'JPY') ? Math.ceil(toJPY(g.sub, ccy)) : '';
       rows.push([
         ccy,
@@ -2157,7 +2189,7 @@
         totJpyConv    += jpy;
         totTaxAmt     += taxAmt;
         // 外貨建ては輸出免税が原則のため JPY 行のみ税計算
-        totTaxAmtJpy  += (d.bc === 'JPY' && d.taxed) ? Math.ceil(jpy * getEffectiveTaxRate()) : 0;
+        totTaxAmtJpy  += (d.bc === 'JPY' && d.taxed) ? jpy : 0;   // ここでは課税対象を足し、下で 1 回だけ税にする
         totProfit     += d.profit;
         totProfitJpy  += jpy - costJpy;
         // 売通貨だけでなく仕入通貨も見る：売=JPYでも仕入が外貨の行が混じっていれば
@@ -2173,7 +2205,8 @@
     totalRow[0] = hasFxRows ? '合　計（≈JPY換算）' : '合　計';
     if (idxSub     >= 0) totalRow[idxSub]     = hasFxRows ? totJpyConv              : totSub;
     if (idxJpyConv >= 0) totalRow[idxJpyConv] = hasFxRows ? totJpyConv              : '';
-    if (idxTaxAmt  >= 0) totalRow[idxTaxAmt]  = hasFxRows ? totTaxAmtJpy            : totTaxAmt;
+    totTaxAmtJpy = SharedCalc.taxAmount(totTaxAmtJpy, getEffectiveTaxRate());
+    if (idxTaxAmt  >= 0) totalRow[idxTaxAmt]  = totTaxAmtJpy;   // 外貨が無いときも全部円の行なので同じ値（1 回だけ計算した消費税）
     if (idxProfit  >= 0) totalRow[idxProfit]  = hasFxRows ? Math.ceil(totProfitJpy) : totProfit;
     aoaRows.push(totalRow);
 

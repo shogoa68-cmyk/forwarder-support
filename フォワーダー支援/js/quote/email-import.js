@@ -102,13 +102,17 @@
 
   // ---- 単位・数量の見つけ方（「/20GP」「per 40HC」「(20GP)」「× 3台」「2×40'HC」）----
   // 20・40・45 は「'」かサイズ記号（GP/HC…）が付くときだけ単位（日付の「/20」などを単位と取り違えない）
-  const _UNIT_SRC = "(?:(?:20|40|45)(?:\\s*['’]\\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT|TEU|FEU)?|\\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT|TEU|FEU))|R\\/T|RT|CBM|M3|M³|㎥|KGS?|MT|CNTR|CTR|CNT|CONTAINER|B\\/L|BL|SHPT|SHIPMENT|SHP|VAN|JOB|PKG|PLT|PALLET|CTN|PCS?|SET|BOX|TEU|FEU|VEHICLES?|UNITS?|TRUCKS?|件|葉|台|本|枚|式|梱|才|個|便|回|コンテナ|ロット|口|パレット|トン|立米|DAY|WEEK|MONTH|YEAR|日|週|月|年|期)";
+  const _UNIT_SRC = "(?:(?:20|40|45)(?:\\s*['’]\\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT|TEU|FEU)?|\\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT|TEU|FEU))|R\\/T|RT|CBM|M3|M³|㎥|KGS?|MT|CNTR|CTR|CNT|CONTAINER|B\\/L|BL|SHPT|SHIPMENT|SHP|VAN|JOB|PKG|PLT|PALLET|CTN|PCS?|SET|BOX|TEU|FEU|VEHICLES?|UNITS?|TRUCKS?|件|葉|台|本|枚|式|梱|才|個|便|回|コンテナ|ロット|口|パレット|トン|立米|DAY|WEEK|MONTH|YEAR|HOURS?|HRS?|時間|日|週|月|年|期)";
   const _UNIT_END = '(?![A-Za-z0-9])';
   const _PER_RE        = new RegExp('(?:\\/|\\bper\\b|あたり|につき|毎|@)\\s*(?:1\\s*)?(' + _UNIT_SRC + ')' + _UNIT_END, 'i');
   const _PERIOD_RE     = new RegExp('(?:^|\\s)\\/\\s*(DAY|WEEK|MONTH|YEAR|日|週|月|年|期)' + _UNIT_END, 'i');
   const _PAREN_UNIT_RE = new RegExp('[（(]\\s*(' + _UNIT_SRC + ')\\s*[）)]', 'i');
   const _LEAD_X_RE     = new RegExp('^\\s*(\\d+(?:\\.\\d+)?)\\s*[×xX]\\s*(' + _UNIT_SRC + ')' + _UNIT_END + '\\s*', 'i');
   const _TRAIL_X_RE    = new RegExp('(?:×|(?:^|[\\s)）])x)\\s*(\\d+(?:\\.\\d+)?)\\s*(' + _UNIT_SRC + ')?' + _UNIT_END + '\\s*$', 'i');
+  // 金額の直前のサイズ（「GENOA 40’ USD 1,800」「20' USD 150」）。GP/HC が無くても「'」があれば単位
+  const _PRE_SIZE_RE   = /(?:^|\s)((?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)?|(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)))\s*$/i;
+  const _PRE_WORD_UNIT_RE  = /(?:^|\s)(TEU|FEU)\s*$/i;
+  const _POST_WORD_UNIT_RE = /^\s+(W\/M|R\/T|RT|CBM|M3|TEU|FEU)\s*\.?\s*$/i;
   const _CNTR_TAIL_RE  = /(?:^|\s)((?:20|40|45)\s*['’]?\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT))\s*$/i;
   const _fmtMoney = t => (t.ccy === 'JPY' ? '¥' : '') + t.v.toLocaleString('en-US') + (t.ccy === 'JPY' ? '' : ' ' + t.ccy);
 
@@ -128,15 +132,57 @@
       else { if (!main) main = tk; cut.push([tk.start, tk.end]); }
     });
     if (!main) { main = toks[0]; minNote = ''; cut.length = 0; cut.push([main.start, main.end]); }
+    // 表を 1 行に貼った「品名 数量 単位 通貨 単価 金額（＝数量×単価）[備考]」は、数量・単位・単価に分ける（金額が合うときだけ）
+    if (toks.length === 1 && !minNote && main.hi == null && main.v > 0) {
+      const tm = body.slice(0, main.start).match(/^(.*\S)\s+(\d+(?:\.\d+)?)\s+([^\s\d][^\s]{0,11}|\d{2}\s*['’]?[A-Za-z]{1,4})\s*$/);
+      const am = body.slice(main.end).match(/^\s+(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s+(.*))?$/);
+      const q = tm && _num(tm[2]), a = am && _num(am[1]);
+      if (q > 0 && a != null && Math.abs(q * main.v - a) < 0.005 && /[A-Za-z぀-ヿ一-鿿]/.test(tm[1])) {
+        const nm = tm[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || tm[1].trim();
+        return { name: nm, qty: q, unit: tm[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote: '', parenNote: (am[2] || '').trim() };
+      }
+    }
+    // 金額の直前にサイズ（40’・20'GP）があり、金額のあとに「/単位」「(単位)」が無いときは、そのサイズを単位にする
+    //  （同じ長さの空白に置き換えるので、金額の位置はずれない）
+    let preUnit = '', perNote = '';
+    {
+      const pre = body.slice(0, main.start), post = body.slice(main.end);
+      let sm = pre.match(_PRE_SIZE_RE), pm;
+      // 「THC 20DC JPY 45,000 Per Container / 注記」：金額の直前にサイズがあり、金額のあとが「Per ○○（英字の語）[/ 注記]」だけのときは、
+      //  サイズを単位にして、「Per ○○」（Container・Unit などサイズと同じ意味の語は捨てる）と「/」の後ろは品名に残さず備考へ
+      if (sm && pre.slice(0, sm.index).trim() && (pm = post.match(/^\s+per\s+([A-Za-z][A-Za-z.]{1,15})(?![A-Za-z0-9'’])\s*\.?\s*(?:\/\s*(.*\S))?\s*$/i))) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        perNote = [/^(?:containers?|cntrs?|ctrs?|units?|box(?:es)?|vans?)$/i.test(pm[1]) ? '' : 'Per ' + pm[1], (pm[2] || '').trim()].filter(Boolean).join(' / ');
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length, main.end) + ' '.repeat(post.length);
+      }
+      else if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+      // 金額の直前の「TEU」「FEU」（「EBS TEU USD 120」）も単位にする（品名が残るときだけ）
+      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(_PRE_WORD_UNIT_RE)) && pre.slice(0, sm.index).trim()) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].toUpperCase();
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+      // 金額の直後に「/」なしで単位だけが続く行末（「O.FRT : USD 25 w/m」）も単位にする
+      else if ((sm = post.match(_POST_WORD_UNIT_RE)) && pre.trim()) {
+        const i0 = main.end + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].toUpperCase();
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+    }
     // 金額の直後の「-」（7,000- のような円の書き方）も一緒に取り除く
     cut.forEach(c => { const dm = body.slice(c[1]).match(/^[-－ー—]+(?=\s|$)/); if (dm) c[1] += dm[0].length; });
     let rest = body;
     cut.sort((a, b) => b[0] - a[0]).forEach(([a, b]) => { rest = rest.slice(0, a) + ' ' + rest.slice(b); });
 
-    let qty = null, unit = '', perUnit = false, m;
+    let qty = null, unit = preUnit, perUnit = !!preUnit, m;
     if ((m = rest.match(_LEAD_X_RE))) { qty = _num(m[1]); unit = m[2]; rest = rest.slice(m[0].length); perUnit = true; }
     else if ((m = rest.match(_TRAIL_X_RE))) { qty = _num(m[1]); if (m[2]) unit = m[2]; rest = rest.slice(0, m.index); perUnit = true; }
-    if ((m = rest.match(_PER_RE)) || (m = rest.match(_PAREN_UNIT_RE))) {
+    if (!preUnit && ((m = rest.match(_PER_RE)) || (m = rest.match(_PAREN_UNIT_RE)))) {
       if (!unit) unit = m[1];
       rest = rest.slice(0, m.index) + ' ' + rest.slice(m.index + m[0].length);
       perUnit = true;
@@ -161,6 +207,11 @@
     const nn0 = name.replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').trim();
     if (nn0 && nn0 !== name && /[A-Za-z぀-ヿ一-鿿]/.test(nn0)) name = nn0;
 
+    // 金額のあとに続いた括弧書き（「待機料 : ¥3,000/時間（FREE 1時間）」）は、品名に残さず備考へ
+    let parenNote = '';
+    { const pm2 = name.match(/^(.+?\S)\s*[:：]\s*[（(]([^（）()]+)[）)]$/); if (pm2) { name = pm2[1].trim(); parenNote = pm2[2].trim(); } }
+    if (perNote) parenNote = parenNote ? parenNote + ' / ' + perNote : perNote;
+
     // 「検品料1台あたり」のように「N台あたり」が品名に混ざるときは、単位（台など）として取り出す（品名が空になるときは残す）
     if (!unit && (m = name.match(/(\d+)\s*(台|個|本|枚)(?:あたり|当たり)(?=\s|$)/))) {
       const nn = (name.slice(0, m.index) + ' ' + name.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
@@ -180,7 +231,7 @@
     const div = (perUnit || popts.qtyAsUnit) ? 1 : (qty || 1);   // 数量付きの金額を単価として書くサブコン（qtyAsUnit）は割らない
     return {
       name, qty: qty ?? 1, unit, ccy: main.ccy,
-      price: main.v / div, priceHi: main.hi != null ? main.hi / div : null, minNote,
+      price: main.v / div, priceHi: main.hi != null ? main.hi / div : null, minNote, parenNote,
     };
   }
 
@@ -456,7 +507,7 @@
           _kind: 'item', conf: (isBullet && !assumed) ? 'mid' : 'low',
           name: r.name, qty: r.qty, unit: r.unit, ccy: r.ccy, price: r.price, priceHi: r.priceHi, ccyAssumed: assumed,
           taxed, taxSrc: tax, cond, ref: refFlg,
-          note: [si === segs.length - 1 ? note : '', r.minNote].filter(Boolean).join(' / '),
+          note: [si === segs.length - 1 ? note : '', r.parenNote, r.minNote].filter(Boolean).join(' / '),
         });
       });
       // 数字（2 桁以上）を含むのに読めなかった行を控える（日付・電話・住所らしい行は除く）
@@ -594,6 +645,7 @@
       const t = document.getElementById('eiText'); if (!t) return;
       // 表の列は Tab でつなぐ（表として読む解析にそのまま渡せる）
       t.value = r.lines.map(cells => cells.join('\t')).join('\n');
+      _srcKind = 'pdf';
       eiParse();
       if (window.quoteShowToast) quoteShowToast('📄 PDFの文字を取り出して解析しました。内容を確認してから挿入してください（表の崩れは文字を直すか、AI整形用プロンプトをお使いください）', 'success', 6000);
     } finally { input.value = ''; }
@@ -695,9 +747,13 @@
 
   let _bodyCtx = null;    // いま貼り付け文・確認画面にある取り込みの入口（''＝サブコンを決めない取込・サブコン名＝そのサブコン専用）。null＝なし
   let _spent = false;     // 直前の取り込みを挿入し終えた
+  // 取り込み元（行の目印 imp.k 用）：'mail'（貼り付け・入力）／'pdf'（PDF の文字）／'ocr'（画像を AI で読んだ）。AI で読んだ行は行ごとに 'ai'
+  let _srcKind = 'mail';
+  window.eiSetSrcKind = k => { _srcKind = k || 'mail'; };
+  document.addEventListener('input', e => { if (e.target && e.target.id === 'eiText') _srcKind = 'mail'; }, true);
   function _resetImportBody() {
     const t = document.getElementById('eiText'); if (t) t.value = '';
-    _parsed = null; _bodyCtx = null; _spent = false; _eidAt = 0; _eidStamp();
+    _parsed = null; _bodyCtx = null; _spent = false; _eidAt = 0; _eidStamp(); _srcKind = 'mail';
     _clearReviewUi();
   }
   function _clearReviewUi() {
@@ -870,6 +926,7 @@
     _curEntryId = id;
     _fromEntry(true);
     document.getElementById('eiText').value = e.text;
+    _srcKind = 'mail';
     document.getElementById('emailImportModal')?.classList.add('open');
     eiParse();
   }
@@ -1676,9 +1733,27 @@
       _renderSvCtx();
     }
   }
-  async function eiLearnFromCorrections() {
-    if (!_svCtx) return;
+  //  opts.auto＝挿入・新規展開のときに自動で呼ぶ（2026-12・押し忘れても直した内容が無駄にならないように）：
+  //    覚えることが無ければ何も言わない／ルールが前と同じなら保存しない／サブコンを決めない取込でも、
+  //    直した例（fix）は数字を伏せた形で共有の表へ記録する（ルールはサブコン専用の取込のときだけ）
+  async function eiLearnFromCorrections(opts) {
+    const auto = !!(opts && opts.auto);
+    if (!_svCtx) {
+      if (!auto) return;
+      const fb = [];
+      document.querySelectorAll('#eiReviewWrap .ei-table tbody tr').forEach(tr => {
+        const src = tr.dataset.src || '', orig = (tr.dataset.origName || '').trim();
+        const cur = (tr.querySelector('.ei-name')?.value || '').trim();
+        const cat = tr.querySelector('.ei-cat')?.value || '', unit = (tr.querySelector('.ei-unit')?.value || '').trim();
+        if (!src || !orig || !cur) return;
+        if (cur !== orig || (cat && cat !== (tr.dataset.origCat || '')) || (unit && unit !== (tr.dataset.origUnit || '')))
+          fb.push({ kind: 'fix', shape: src, hint: '解析=' + orig + ' / ' + (tr.dataset.origUnit || '') + ' 直し=' + cur + ' / ' + (cat || '') + ' / ' + unit });
+      });
+      _recordFeedback(fb);
+      return { added: 0, fix: fb.length };
+    }
     const r = _rulesOf(_svCtx.canon);
+    const before = JSON.stringify({ a: r.aliases, i: r.ignore, o: r.ok });
     let added = 0;
     let ignN = 0, okN = 0;
     const fbItems = [];
@@ -1703,6 +1778,12 @@
       added++;
     });
     _recordFeedback(fbItems);   // 待たない（共有の表が無くても取込は動く）
+    if (auto) {
+      if (JSON.stringify({ a: r.aliases, i: r.ignore, o: r.ok }) === before) return { added: 0 };   // もう覚えている（押したあと・何も直していない）
+      const ok = await _saveRules(_svCtx.canon, r);
+      if (ok) _renderSvCtx();
+      return { added: ok ? added + ignN + okN : 0, canon: _svCtx && _svCtx.canon };
+    }
     if (!added && !ignN && !okN) { if (window.quoteShowToast) quoteShowToast('ℹ️ 覚えさせる内容がありません（品名・カテゴリ・単位を直すか、行の ✅／❌ を押してから押してください）', 'info'); return; }
     if (await _saveRules(_svCtx.canon, r)) {
       if (window.quoteShowToast) quoteShowToast('🧠 「' + _svCtx.canon + '」のルールとして覚えました（チーム共有）：' + [added ? '修正 ' + added + ' 件' : '', ignN ? '取り込まない行 ' + ignN + ' 件' : '', okN ? '確認済みの形 ' + okN + ' 件' : ''].filter(Boolean).join('・') + '。次回から自動で反映されます', 'success');
@@ -1904,8 +1985,51 @@
       const tx = _taxOf(String(r.name || '') + ' ' + String(r.note || ''));
       return { _kind: 'item', conf: 'low', ai: true, name: String(r.name || '').trim(), origName: String(r.name || '').trim(), qty: qty == null ? '' : qty, unit: String(r.unit || '').trim(),
         ccy: ccy || 'JPY', noCcy, ccyAssumed: assumed, price, taxed: tx === 'on', taxSrc: tx, cond: false, ref: false, note: String(r.note || '').trim(),
-        src: [r.name, r.qty, r.unit, r.ccy, r.price, r.amount].filter(x => x != null && x !== '').join(' ') };
+        amount: amt, src: [r.name, r.qty, r.unit, r.ccy, r.price, r.amount].filter(x => x != null && x !== '').join(' ') };
     }).filter(e => e.name && e.price != null);
+  }
+  // AI が読んだ行には「元のメールの何行目か」が無い。品名・金額（数字）を手がかりに、元のメールの行を探す。
+  //   同じ品名が何度も出るときは、まだ使っていない行を先に使う（上から順に対応させる）
+  function _aiNorm(t) {
+    let x = String(t == null ? '' : t);
+    try { x = x.normalize('NFKC'); } catch (e) {}
+    return x.toLowerCase().replace(/[\s　,，]+/g, '').replace(/^(?:>)+/, '');
+  }
+  function _aiNumKey(v) {
+    const n = Number(v); if (!isFinite(n) || n === 0) return '';
+    const s = String(Math.round(n * 100) / 100);
+    return s.replace(/\.0+$/, '').length >= 2 ? s.replace(/\.0+$/, '') : '';
+  }
+  function _aiLocate(add, full) {
+    const lines = String(full || '').replace(/\r\n?/g, '\n').split('\n');
+    const norm = lines.map(_aiNorm);
+    const used = new Set();
+    (add.entries || []).forEach(e => {
+      if (e._kind !== 'item' || (e.ln != null && e.ln >= 0)) return;
+      const nm = _aiNorm(e.name);
+      const nums = [_aiNumKey(e.price), _aiNumKey(e.amount)].filter(Boolean);
+      let best = -1, bestScore = 0;
+      norm.forEach((l, i) => {
+        if (!l) return;
+        let sc = 0;
+        if (nm.length >= 2 && l.includes(nm)) sc += 4;
+        else if (nm.length >= 4) {   // 品名の一部（前の 4 文字）だけでも手がかりにする
+          if (l.includes(nm.slice(0, 4))) sc += 2;
+        }
+        nums.forEach(k => { if (new RegExp('(^|[^0-9.])' + k.replace('.', '\\.') + '(?![0-9])').test(l)) sc += 2; });
+        if (!sc) return;
+        if (!used.has(i)) sc += 0.5;   // 同じ点数なら、まだ使っていない行
+        if (sc > bestScore) { bestScore = sc; best = i; }
+      });
+      if (best >= 0 && bestScore >= 2) { e.ln = best; used.add(best); }
+    });
+    (add.remarks || []).forEach(r => {
+      if (r.ln != null && r.ln >= 0) return;
+      const k = _aiNorm(r.text); if (k.length < 2) return;
+      let i = norm.findIndex(l => l && l.includes(k));
+      if (i < 0 && k.length >= 6) i = norm.findIndex(l => l && l.includes(k.slice(0, 6)));
+      if (i >= 0) r.ln = i;
+    });
   }
   async function eiAiRead(mode) {
     if (!_parsed && mode === 'unread') return;
@@ -1939,6 +2063,7 @@
     if (!r || !r.ok) { if (window.quoteShowToast) quoteShowToast('⚠️ ' + ((r && r.message) || 'AI で読み取れませんでした') + costTxt, 'warn', 7000); return; }
     const rules = _svCtx ? _rulesOf(_svCtx.canon) : null;
     const add = { entries: _aiEntries(r.rows, rules), unread: [], remarks: (r.remarks || []).map(t => ({ text: t, itemIdx: null })), ignored: [] };
+    _aiLocate(add, full);   // 元のメールの何行目から読んだかを、品名・金額で探す（左の元のメールとのつながり）
     if (rules) _applyRules(add, rules);
     _applyMaster(add);
     if (mode === 'all' || !_parsed) {
@@ -1949,7 +2074,7 @@
     } else {
       _parsed.entries = _parsed.entries.concat(add.entries);
       const base = _parsed.entries.filter(e => e._kind === 'item').length - add.entries.length;
-      _parsed.remarks = (_parsed.remarks || []).concat(add.remarks.map(x => ({ text: x.text, itemIdx: x.itemIdx == null ? null : x.itemIdx + base })));
+      _parsed.remarks = (_parsed.remarks || []).concat(add.remarks.map(x => ({ text: x.text, itemIdx: x.itemIdx == null ? null : x.itemIdx + base, ln: x.ln })));
     }
     _parsed.unread = (r.unreadable || []).slice(0, 50);
     _bodyCtx = _svCtx ? _svCtx.canon : '';
@@ -2075,6 +2200,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     const sellMode = document.getElementById('eiSellMode')?.checked;
     const out = [];
     const rem = _gatherRemarks(_checkedItemSet());
+    const impAt = new Date().toISOString(), impBy = (typeof window.cloudCurrentUser === 'function' && window.cloudCurrentUser()?.email) || '';
     document.querySelectorAll('#eiReviewWrap .ei-table tbody tr').forEach(tr => {
       if (!tr.querySelector('.ei-chk')?.checked) return;
       const gi = parseInt(tr.dataset.gi, 10);
@@ -2097,7 +2223,9 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
       };
       CELL_FIELDS.forEach(k => cells.push(f[k]));
       if (!f.nm) return;
-      out.push({ _type: 'data', cells });
+      const imp = { k: src.ai ? 'ai' : _srcKind, at: impAt };
+      if (impBy) imp.by = impBy;
+      out.push({ _type: 'data', cells, imp });   // 取り込んだ行の目印（conditions.js _applyImp）
     });
     return out;
   }
@@ -2173,6 +2301,14 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (window.quoteShowToast) quoteShowToast('⚠️ 通貨が空の行が ' + bad.length + ' 行あります。通貨（JPY・USD など）を入れるか、チェックを外してください', 'warn', 7000);
     return true;
   }
+  function _autoLearn() {
+    try { return Promise.resolve(eiLearnFromCorrections({ auto: true })).catch(() => null); } catch (e) { return Promise.resolve(null); }
+  }
+  function _autoLearnToast(p) {
+    p.then(res => {
+      if (res && res.added && window.quoteShowToast) setTimeout(() => quoteShowToast('🧠 直した内容・評価を「' + res.canon + '」のルールとして自動で覚えました（' + res.added + ' 件・マスター管理のサブコン詳細で外せます）', 'success'), 1200);
+    });
+  }
   function eiInsertRows() {
     const rows = _gatherReviewRows();
     const rem = _gatherRemarks(_checkedItemSet());
@@ -2181,6 +2317,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (typeof window.appendQuoteRows !== 'function') return;
     if (_isViewMode()) { if (window.quoteShowToast) quoteShowToast('🔒 閲覧モードです。「✏️ 編集」を押してから挿入してください', 'warn'); return; }
     const usedKeys = _svCtx ? _usedRuleKeys() : [];
+    const learnP = _autoLearn();   // 直した内容・✅❌は、押し忘れても挿入のときに自動で覚える（画面を閉じる前に読む）
     const n = rows.length ? window.appendQuoteRows(rows) : 0;
     if (_svCtx) {
       const its = (_parsed && _parsed.entries || []).filter(e => e._kind === 'item');
@@ -2204,6 +2341,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     closeEmailImport();
     eiRefreshPendingBanner();
     if (typeof window.qpShowEditor === 'function') window.qpShowEditor();
+    _autoLearnToast(learnP);
     if (window.quoteShowToast) quoteShowToast('📩 メールから ' + n + ' 行を挿入しました' + (rem.count ? '（リマーク ' + rem.count + ' 件：全体 ' + remN + ' 件・明細の備考 ' + Object.keys(rem.perItem).reduce((a, k) => a + rem.perItem[k].length, 0) + ' 件）' : ''), 'success');
   }
 
@@ -2213,6 +2351,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (!rows.length) { if (window.quoteShowToast) quoteShowToast('⚠️ 展開する行にチェックを入れてください', 'warn'); return; }
     if (_stopIfBlankCcy()) return;
     if (!confirm('入力中の内容を破棄して、取込内容を新規案件として展開しますか？')) return;
+    _autoLearnToast(_autoLearn());   // 直した内容・✅❌を自動で覚える（展開で画面を作り直す前に読む）
     _eidDrop(_bodyCtx);   // 新しい案件へ展開したら、一時保存の控えは消す（案件の id が変わるため先に）
     if (typeof window.qpNewQuote === 'function') window.qpNewQuote();
     const hf = _reviewFields();

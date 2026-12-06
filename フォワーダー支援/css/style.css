@@ -6082,6 +6082,12 @@ html.theme-quiet .cc-root { --cc-pri: #1f4fd6; --cc-pri-50: #eef3ff; }
 .drift-review .drift-count { background: #fdecd8; color: #9a4a00; }
 .drift-human .drift-count { background: #e1ecf8; color: #1f4f82; }
 .drift-auto .drift-count { background: #e3f4e8; color: #1d6b36; }
+.drift-ai .drift-count { background: #ece6fa; color: #5b3a9e; }
+/* AI の案（docs/sql/name-proposals.sql）の自信の札 */
+.drift-cf { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: var(--text-xs); line-height: 1.6; vertical-align: middle; }
+.drift-cf-high { background: #e3f4e8; color: #1d6b36; }
+.drift-cf-mid  { background: #eef1f5; color: #475467; }
+.drift-cf-low  { background: #fdecd8; color: #9a4a00; }
 .drift-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
 .drift-list li { font-size: var(--text-sm); line-height: var(--lh-body, 1.7); }
 .drift-fld { display: inline-block; font-size: var(--text-xs); padding: 0 6px; margin-right: 6px; border-radius: 4px; background: #eef1f5; color: #44505c; }
@@ -6576,3 +6582,13 @@ html.theme-quiet #sqPanel { --sq-pri: var(--q-accent, #2f5fb3); --sq-pri-50: var
 #mdDetailModal .master-attach-box.is-drag { outline: 2px solid var(--accent, #2f5fb3); outline-offset: 4px; border-radius: 8px; background: #eef3fb; }
 #mdDetailModal .master-attach-box.is-drag .master-attach-drop { border-color: var(--accent, #2f5fb3); color: var(--accent, #2f5fb3); background: #e3ecf9; font-weight: 700; }
 @media (pointer: coarse) { #mdDetailModal .master-attach-drop { display: none; } }
+
+/* 管理番号のコピー（各画面共通の小さなボタン・2026-12・ui.js refCopyHtml） */
+.ref-copy-mini { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 22px; height: 22px; margin: 0 0 0 6px; padding: 0; vertical-align: middle; border: 1px solid #d0d5dd; border-radius: 5px; background: #fff; color: #667085; cursor: pointer; line-height: 1; font-size: 12px; }
+.ref-copy-mini .icon-copy { width: 12px; height: 12px; display: block; }
+.ref-copy-mini:hover, .ref-copy-mini:focus-visible { border-color: #2f5fb3; color: #2f5fb3; background: #eef3fb; }
+.ref-copy-mini.copied { border-color: #7aaf40; color: #3a6a10; background: #eef7e4; }
+#e2tRefCopy { display: inline-flex; flex: 0 0 auto; }
+#e2tRefCopy:empty { display: none; }
+@media (pointer: coarse) { .ref-copy-mini { width: 32px; height: 32px; } .ref-copy-mini .icon-copy { width: 14px; height: 14px; } }
+@media print { .ref-copy-mini { display: none !important; } }

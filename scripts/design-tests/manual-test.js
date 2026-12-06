@@ -42,7 +42,7 @@ const ok = (n, c, x) => { if (c) pass++; else fail++; console.log((c ? 'PASS ' :
   await p.waitForTimeout(100);
   const hits = await p.evaluate(() => [...document.querySelectorAll('#manToc .man-toc-item')].map(b => b.dataset.man));
   ok('検索：「別名」でマスター管理の章が出る', hits.includes('master') && hits.length < 6, hits);
-  await p.fill('#manSearch', 'ぜんぜん関係ないぞぞぞ');
+  await p.fill('#manSearch', 'ぞぞぞぷぷぷむむむ');
   ok('検索：見つからないときは AI トレーナーへの案内', await p.evaluate(() => !!document.querySelector('#manToc .man-none [data-man-ask]')), null);
   await p.fill('#manSearch', '');
   ok('検索の関数：保存 → 見積の章が上位', await p.evaluate(() => window.manualSearch('保存できない', 3).some(c => c.id === 'quote-start')), null);

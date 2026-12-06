@@ -12,6 +12,7 @@
   const MAX_SIDE = 2000;        // 送る画像の長辺（px）
   const JPEG_Q = 0.85;
   let _canon = '', _status = null, _statusAt = 0;
+  let _target = null;   // null＝料金の明細（いつもの確認画面へ）／{kind:'remarks', onResult}＝リマーク（remark-ai.js の確認画面へ）
   let _work = null;             // いまの画像（canvas）
   let _hist = [];               // 戻すための控え（canvas）
   let _tool = 'crop';           // 'crop'＝表だけ切り抜く／'black'＝黒く塗る
@@ -89,7 +90,7 @@
     const users = (sum.byUser || []).slice(0, 8).map((u) => '<li>' + esc(nm(u.who)) + '：' + _sumLine(u) + '</li>').join('');
     return '<details class="ao-cost"><summary>🔢 AI の料金（目安）　<b>今月 ' + _sumLine(sum.month) + '</b>　今日 ' + _sumLine(sum.today) + '</summary>' +
       '<ul><li>あなた（今月）：' + _sumLine(sum.mine) + '</li>' +
-      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '</li>' +
+      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '／リマーク ' + _sumLine(ba.readRemarks) + '</li>' +
       '<li>これまでの合計：' + _sumLine(sum.all) + '（読めた行 ' + fmtN(sum.all && sum.all.rows) + '）</li></ul>' +
       (users ? '<div class="ao-cost-sub">今月の人ごと</div><ul>' + users + '</ul>' : '') +
       '<p class="ao-cost-note">料金は Anthropic の公開価格から計算した目安です（失敗した回も含みます）。実際の請求は Claude Console で確認してください。</p></details>';
@@ -162,10 +163,14 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('aoModal')?.classList.contains('open')) { e.stopPropagation(); close(); } }, true);
   }
 
-  async function open(canon) {
+  async function open(canon, opts) {
     ensureModal();
     _canon = String(canon || '').trim();
-    $('aoSub').textContent = (_canon ? '「' + _canon + '」の明細グループに取り込みます。' : '') + '見積の表の部分だけを切り抜き、会社名などを黒く塗ってから送ります。読んだ結果はいつもの確認画面で確かめてから挿入します。';
+    _target = opts && opts.target === 'remarks' ? { kind: 'remarks', onResult: opts.onResult } : null;
+    $('aoTitle').textContent = _target ? '📷 画像からリマーク（条件）を AI で読む' : '📷 画像を AI で読む';
+    $('aoSub').textContent = _target
+      ? '条件・免責事項が書かれた部分だけを切り抜き、会社名などを黒く塗ってから送ります。読んだ結果は確認画面で選んでからリマーク欄に入れます。'
+      : (_canon ? '「' + _canon + '」の明細グループに取り込みます。' : '') + '見積の表の部分だけを切り抜き、会社名などを黒く塗ってから送ります。読んだ結果はいつもの確認画面で確かめてから挿入します。';
     resetAll();
     $('aoModal').classList.add('open');
     const st = await loadStatus(false);
@@ -385,8 +390,53 @@
     if (!sum) return { ...u };
     return { ...sum, total: (sum.total || 0) + (u.total || 0), input: (sum.input || 0) + (u.input || 0), output: (sum.output || 0) + (u.output || 0), usd: (sum.usd == null || u.usd == null) ? null : sum.usd + u.usd };
   }
+  // リマーク（条件）を読む：ページごとに readRemarks を呼び、まとめて remark-ai.js の確認画面へ渡す
+  async function sendRemarks(btn, pages) {
+    const items = [], unread = [], failed = []; let usage = null, stop = null;
+    const seen = new Set();
+    try {
+      for (let i = 0; i < pages.length; i++) {
+        const n = pages[i];
+        const cv = _pdf ? (_pages[n] && _pages[n].work) : _work; if (!cv) continue;
+        btn.textContent = pages.length > 1 ? '読み取り中… ' + (i + 1) + ' / ' + pages.length + ' ページ' : '読み取り中…';
+        const data = cv.toDataURL('image/jpeg', JPEG_Q).split(',')[1];
+        let r = await post({ action: 'readRemarks', image: data, mediaType: 'image/jpeg' });
+        for (let k = 0; k < 4 && !r.ok && (r.error === 'rate_limited' || r.error === 'upstream_rate'); k++) {
+          const ms = window.__aoRetryMs != null ? window.__aoRetryMs : 20000;
+          btn.textContent = '混み合っているため待っています…（' + (i + 1) + ' / ' + pages.length + ' ページ）';
+          await new Promise((res) => setTimeout(res, ms));
+          r = await post({ action: 'readRemarks', image: data, mediaType: 'image/jpeg' });
+        }
+        usage = addUsage(usage, r.usage);
+        if (!r.ok) {
+          failed.push({ n, msg: r.error === 'bad_action' ? 'サーバー側の AI の部品が古いため、リマークを読めません（管理者が ai-ocr を入れ直す必要があります）' : (r.message || '読み取れませんでした') });
+          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate', 'bad_action'].includes(r.error)) { stop = r; break; }
+          continue;
+        }
+        (r.items || []).forEach((x) => { const k = String(x.ja || '').replace(/[\s　。、,.]/g, ''); if (k && !seen.has(k)) { seen.add(k); items.push(x); } });
+        (r.unreadable || []).forEach((t) => unread.push(t));
+      }
+      if (usage) _sumAt = 0;
+      if (!items.length) {
+        const pgName = (n) => _pdf ? n + ' ページ目' : '画像';
+        const why = failed.length ? failed.map((f) => pgName(f.n) + '：' + f.msg).join(' ／ ') : '条件・免責の文が見つかりませんでした。条件が書かれた部分を切り抜き直してお試しください';
+        toast('⚠️ ' + why + (usage ? '　' + usageText(usage) : ''), 'warn', 8000); renderCost(true);
+        if (stop && ['disabled', 'not_configured', 'nofunction', 'bad_key'].includes(stop.error)) { _status = null; renderBanner(await loadStatus(true)); }
+        return;
+      }
+      const cb = _target && _target.onResult;
+      close();
+      if (typeof cb === 'function') cb({ items, unreadable: unread, usage, failed: failed.map((f) => f.n), by: 'ai-image' });
+    } finally { delete btn.dataset.busy; syncSend(); }
+  }
   async function send() {
     const btn = $('aoSend'); if (!btn || btn.disabled || !_work) return;
+    if (_target && _target.kind === 'remarks') {
+      keepPage();
+      const pages = sendPages(); if (!pages.length) return;
+      btn.disabled = true; btn.dataset.busy = '1';
+      return sendRemarks(btn, pages);
+    }
     keepPage();
     const pages = sendPages(); if (!pages.length) return;
     btn.disabled = true; btn.dataset.busy = '1';
@@ -430,6 +480,7 @@
       if (canon && typeof window.eiOpenForSubcon === 'function') window.eiOpenForSubcon(canon); else if (typeof window.openEmailImport === 'function') window.openEmailImport();
       const t = $('eiText'); if (!t) return;
       t.value = rowsToText({ rows, remarks });
+      if (typeof window.eiSetSrcKind === 'function') window.eiSetSrcKind('ocr');
       if (typeof window.eiParse === 'function') window.eiParse();
       const done = pages.length - failed.length;
       toast('📷 AI が ' + (pages.length > 1 ? done + ' ページから ' : '') + rows.length + ' 行を読みました' +

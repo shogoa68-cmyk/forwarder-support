@@ -22,9 +22,9 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
   const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
   const A=[
    {id:id(1),pub_date:ymd(0),title:'運賃市況の記事',summary:'1\n2\n3',points:[],sales_angle:'',importance:2,topics:['運賃・市況'],companies:[],ports:[],routes:['上海―東南アジア'],regions:['東南アジア'],
-    metrics:o.noMet?[]:[{name:'SCFI',route:'上海→東南アジア',value:500,unit:'USD/TEU',date:ymd(0)},{name:'WCI',route:'上海→欧州',value:3000,unit:'USD/FEU',date:ymd(0)}]},
+    metrics:o.noMet?[]:[{name:'SCFI',route:'上海→東南アジア',value:500,unit:'USD/TEU',date:ymd(0)},{name:'WCI',route:'上海→欧州',value:3000,unit:'USD/FEU',date:ymd(0)},{name:'TAC 航空運賃指数',route:'香港→東南アジア',value:5,unit:'USD/kg',date:ymd(0)}]},
    {id:id(2),pub_date:ymd(2),title:'先々月の市況',summary:'1',points:[],sales_angle:'',importance:2,topics:['運賃・市況'],companies:[],ports:[],routes:[],regions:['東南アジア'],
-    metrics:o.noMet?[]:[{name:'SCFI',route:'上海→東南アジア',value:400,unit:'USD/TEU',date:ymd(2)}]},
+    metrics:o.noMet?[]:[{name:'SCFI',route:'上海→東南アジア',value:400,unit:'USD/TEU',date:ymd(2)},{name:'TAC 航空運賃指数',route:'香港→東南アジア',value:4,unit:'USD/kg',date:ymd(2)}]},
   ];
   const T={news_articles:A,news_digests:[]};
   const q=tb=>{const st={tb,gte:null,cols:''};const api={select(c){st.cols=c||'';return api},gte(k,v){st.gte=[k,v];return api},order(){return api},limit(){return api},in(){return api},eq(){return api},
@@ -34,6 +34,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
   window.cloudCurrentUser=()=>({email:'me@x.jp'});
   // 明細：cells[1]=カテゴリ [4]=品名 [5]=数量 [6]=単位 [8]=仕入通貨 [9]=売通貨 [10]=仕入単価 [11]=売単価
   const row=(un,pp,bp,cur)=>{const c=new Array(34).fill('');c[1]='ocean';c[4]='海上運賃';c[5]='1';c[6]=un;c[7]='1';c[8]=cur||'USD';c[9]=cur||'USD';c[10]=String(pp);c[11]=String(bp);return {_type:'data',cells:c};};
+  const air=(un,pp,bp)=>{const r=row(un,pp,bp);r.cells[1]='air';r.cells[4]='航空運賃';return r;};
   const cs=(n,st,pol,pod,m,rows)=>({id:'c'+n,name:'案件'+n,status:st,pol,pod,updated_at:new Date().toISOString(),data:{fields:{'qf-date':ymd(m)},rows}});
   window.cloudGetAllRows=()=>[
    cs(1,'提示済み','TOKYO','HAIPHONG',0,[row("40'HC",1000,1200),row("20'GP",600,700)]),
@@ -41,10 +42,12 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
    cs(3,'提示済み','TOKYO','HAIPHONG',2,[row('40HC',800,1000)]),
    cs(4,'下書き中','TOKYO','HAIPHONG',0,[row('40HC',9999,9999)]),
    cs(5,'提示済み','TOKYO','BUSAN',0,[row('40HC',300,400)]),
+   cs(6,'提示済み','TOKYO','HAIPHONG',0,[air('KG',3,4),air('CBM',99,99)]),
+   cs(7,'提示済み','TOKYO','HAIPHONG',2,[air('C/W',2.5,3)]),
   ];
   window.statsGetMasters=()=>[];
   const s=window.industryNews.state;s.loadedAt=0;s.rows=[];s.state='';s.view='today';
-  const R=window.IndustryRateChart.state;Object.assign(R,{pol:'JP',pod:'VN',unit:'40HC',status:'presented',gran:'month',span:12,ccy:'USD',series:'',mode:'split'});
+  const R=window.IndustryRateChart.state;Object.assign(R,{kind:'sea',pol:'JP',pod:'VN',unit:'40HC',status:'presented',gran:'month',span:12,ccy:'USD',series:'',mode:'split'});
  },o||{});
  const open=async()=>{await p.evaluate(()=>window.switchCategory&&window.switchCategory('industry'));await p.evaluate(()=>window.industryNewsReload());await p.evaluate(()=>window.industryNews.setView('rates'));await p.waitForTimeout(200);};
  await setup({});await open();
@@ -78,6 +81,19 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.screenshot({path:OUT+'/news-rates-index-'+(process.env.THEME||'industry')+'-'+W+'.png',fullPage:true});
  await p.evaluate(()=>document.querySelector('[data-rc=mode][data-v=split]').click());await p.waitForTimeout(80);
  await p.screenshot({path:OUT+'/news-rates-'+(process.env.THEME||'industry')+'-'+W+'.png',fullPage:true});
+ // 自社の見積と市況のひと言（市況 400→500＝+25%・売 1000→1300＝+30%）
+ const vd=await p.evaluate(()=>{const e=document.querySelector('.rc-verdict');return e?{t:e.textContent,c:e.className}:null;});
+ ok('ひと言：市況と自社の売単価の上がり方・粗利率の目安',vd&&/市況は \+25%/.test(vd.t)&&/自社の売単価は \+30%/.test(vd.t)&&/粗利率の目安 19\.2%/.test(vd.t),vd);
+ ok('ひと言：市況より上げているときは注意の色と案内',vd&&/is-high/.test(vd.c)&&/市況より上げています/.test(vd.t),vd);
+ // 航空（1kg あたり）
+ await p.evaluate(()=>document.querySelector('[data-rc=kind][data-v=air]').click());await p.waitForTimeout(150);
+ const air=await p.evaluate(()=>{const a=window.IndustryRateChart.appData();return {sell:a.sell.filter(v=>v!=null),total:a.total,unit:!!document.querySelector('[data-rc=unit]'),fixed:(document.querySelector('.rc-unit-fixed')||{}).textContent,ser:[...document.querySelectorAll('[data-rc=series] option')].map(o=>o.textContent),vd:(document.querySelector('.rc-verdict')||{}).textContent||''};});
+ ok('航空：単位が KG・C/W の行だけ（CBM は除く）・2 か月分（3→4）',air.total===2&&air.sell.join(',')==='3,4',air);
+ ok('航空：単位の選択は無く「1kg あたり」',!air.unit&&/1kg あたり/.test(air.fixed||''),air);
+ ok('航空：市況の線は航空の指数が先',/TAC/.test(air.ser[0]||''),air.ser);
+ ok('航空：ひと言（市況 +25%・自社 +33%）',/市況は \+25%/.test(air.vd)&&/自社の売単価は \+33%/.test(air.vd),air.vd);
+ await p.screenshot({path:OUT+'/news-rates-air-'+(process.env.THEME||'industry')+'-'+W+'.png',fullPage:true});
+ await p.evaluate(()=>document.querySelector('[data-rc=kind][data-v=sea]').click());await p.waitForTimeout(150);
  // 別の国
  await p.selectOption('[data-rc=pod]','KR');await p.waitForTimeout(80);
  ok('揚げ地を韓国にすると、その 1 行',await p.evaluate(()=>window.IndustryRateChart.appData().total===1),null);
@@ -89,7 +105,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('記事に数字が無いときは「貯まると線が出る」の案内',await p.evaluate(()=>!document.querySelector('#rcMkt')&&/取り込みで/.test(document.querySelector('.in-body').textContent)&&!!document.querySelector('#rcApp')),null);
  // 列がまだ無い（SQL を流し直す前）
  await setup({noCol:true});await open();
- ok('数字の列がまだ無くても記事は読める・SQL の案内',await p.evaluate(()=>window.industryNews.state.state==='ok'&&/industry-news\.sql/.test(document.querySelector('.in-body').textContent)),null);
+ ok('数字の列がまだ無くても記事は読める・SQL の案内',await p.evaluate(()=>window.industryNews.state.state==='ok'&&/準備ができると/.test(document.querySelector('.in-body').textContent)&&!/\.sql/.test(document.querySelector('.in-body').textContent)),null);
  ok('JS エラーなし',!errs.length,errs);
  console.log(pass+' 項目 OK / '+fail+' 件 NG');await b.close();srv.close();process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});

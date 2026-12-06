@@ -111,4 +111,21 @@ r = p("【備考】\n今後ともよろしくお願いいたします。\nご不
 chk('結びのあいさつだけの備考はリマークにしない', (r.remarks || []).length === 0, r.remarks);
 r = p("【リマーク】\n書類は前日までにご提出をお願いします。\nよろしくお願いいたします。");
 chk('「お願いします」で終わる注記（書類の提出など）は残し、結びのあいさつだけ外す', (r.remarks || []).map(x => x.text).join('|') === '書類は前日までにご提出をお願いします。', r.remarks);
+r = p("Ocean Freight: OSAKA / BUSAN 40’ USD 1500\nOVW (over weight / 20' only) 20' USD 150");
+chk('金額の直前のサイズ「40’」「20’」（GP/HC なし）を単位にし、品名に残さない', its(r).length === 2 && its(r)[0].name === 'Ocean Freight: OSAKA / BUSAN' && its(r)[0].unit === "40'" && its(r)[1].name === "OVW (over weight / 20' only)" && its(r)[1].unit === "20'", its(r));
+r = p("待機料（課税） : ¥3,000/時間（FREE 2時間）\n作業料 : USD 80/hour");
+chk('「/時間」「/hour」を単位として読む', its(r).length === 2 && its(r)[0].unit === '時間' && its(r)[1].unit.toLowerCase() === 'hour', its(r));
+r = p("待機料 : ¥3,000/時間（FREE 2時間）\n横持料: ¥20,000/20DC（2軸・3軸同額）");
+chk('金額のあとの括弧書きは備考へ（品名に「 : （…）」を残さない）', its(r).length === 2 && its(r)[0].name === '待機料' && /FREE 2時間/.test(its(r)[0].note) && its(r)[1].name === '横持料' && its(r)[1].unit === '20DC' && /2軸・3軸同額/.test(its(r)[1].note), its(r));
+r = p("保管料 2 20F JPY 4,500 9,000\n検査立会料 1 枚 JPY 5,500 5,500 ※必要時のみ\n配送料 3 台 JPY 12,000 30,000");
+chk('「品名 数量 単位 通貨 単価 金額」（金額＝数量×単価）の 1 行は、数量・単位・単価を分けて読み、後ろの文は備考へ。金額が合わない行は従来どおり',
+  its(r).length === 3 && its(r)[0].name === '保管料' && its(r)[0].qty === 2 && its(r)[0].unit === '20F' && its(r)[0].price === 4500 && its(r)[1].name === '検査立会料' && its(r)[1].unit === '枚' && its(r)[1].price === 5500 && /必要時のみ/.test(its(r)[1].note) && its(r)[2].name !== '配送料', its(r));
+r = p("BAF TEU USD 250\nLSS (low sulphur) FEU USD 80\nLCL FRT : USD 35 w/m\nCFS CHARGE JPY 4,000 R/T");
+chk('金額の直前の「TEU」「FEU」・金額の直後の「w/m」「R/T」（「/」なし）を単位にし、品名に残さない',
+  its(r).length === 4 && its(r)[0].name === 'BAF' && its(r)[0].unit === 'TEU' && its(r)[0].price === 250 && its(r)[1].name === 'LSS (low sulphur)' && its(r)[1].unit === 'FEU' && its(r)[2].name === 'LCL FRT' && its(r)[2].unit === 'W/M' && its(r)[2].price === 35 && its(r)[3].name === 'CFS CHARGE' && its(r)[3].unit === 'R/T', its(r));
+r = p("BAF 20GP USD 120 Per Container\nDOCS 40HC JPY 6,000 Per DOC\nSEAL 20DC JPY 800 Per Seal\nO/F 40HC USD 1,500 Per Container / subject to local charges");
+chk('「品名 サイズ 通貨 金額 Per ○○ [/ 注記]」は、金額の直前のサイズを単位にし、「Per ○○」と「/」の後ろは品名に残さず備考へ',
+  its(r).length === 4 && its(r)[0].name === 'BAF' && its(r)[0].unit === '20GP' && its(r)[0].price === 120 && !its(r)[0].note && its(r)[1].name === 'DOCS' && its(r)[1].unit === '40HC' && /Per DOC/.test(its(r)[1].note) && its(r)[2].name === 'SEAL' && its(r)[2].unit === '20DC' && /Per Seal/.test(its(r)[2].note) && its(r)[3].name === 'O/F' && its(r)[3].unit === '40HC' && /subject to local charges/.test(its(r)[3].note), its(r));
+r = p("THC USD 100 per container\nO/F USD 900 per 40HC");
+chk('サイズが金額の前に無い「per container」「per 40HC」は従来どおり単位', its(r)[0].unit.toLowerCase() === 'container' && its(r)[1].unit === '40HC', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

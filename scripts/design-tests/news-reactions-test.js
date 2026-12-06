@@ -46,7 +46,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
      if(st.op==='update'){window.__mine.filter(m).forEach(r=>Object.assign(r,st.row));res({data:null,error:null});return;}
     }
     let d=(T[st.tb]||[]).slice();if(st.gte)d=d.filter(r=>r[st.gte[0]]>=st.gte[1]);res({data:d,error:null});}};return api;};
-  const rpc=async(fn,args)=>{window.__rpc=args;if(o.noRx)return {data:null,error:{message:'Could not find the function public.news_reaction_summary',code:'PGRST202'}};return {data:{ok:true,counts,talked},error:null};};
+  const rpc=async(fn,args)=>{if(fn==='news_reaction_summary')window.__rpc=args;if(o.noRx)return {data:null,error:{message:'Could not find the function public.news_reaction_summary',code:'PGRST202'}};return {data:{ok:true,counts,talked},error:null};};
   window.cloudGetClient=()=>({from:q,rpc,auth:{getSession:async()=>({data:{session:{access_token:'tok'}}})}});
   window.cloudCurrentUser=()=>({email:'me@x.jp'});
   window.quoteShowToast=(m)=>{window.__toast=m;};
@@ -110,7 +110,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await setup({noRx:true});await open();
  ok('表が無いときはボタンを出さない（記事は見える）',await p.evaluate(()=>document.querySelectorAll('.in-row').length>0&&(document.querySelector('.in-row').click(),!!document.getElementById('inModal')&&!document.querySelector('.in-rx'))),null);
  await p.evaluate(()=>window.industryNews.setView('interest'));await p.waitForTimeout(50);
- ok('チームの関心には準備の案内',await p.evaluate(()=>/news-reactions\.sql/.test(document.querySelector('.in-body').textContent)),null);
+ ok('チームの関心には準備の案内',await p.evaluate(()=>/準備ができると/.test(document.querySelector('.in-body').textContent)&&!/\.sql/.test(document.querySelector('.in-body').textContent)),null);
  ok('JS エラーなし',!errs.length,errs);
  console.log(pass+' 項目 OK / '+fail+' 件 NG');await b.close();srv.close();process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -47,7 +47,7 @@
     let nm = q('.ca-name');
     if (!nm) {
       nm = document.createElement('div'); nm.className = 'ca-name'; nm.dataset.caNew = '1';
-      nm.innerHTML = '<span class="ca-badges"></span><span class="ca-note"></span><button type="button" class="ca-valid" data-ca="valid" hidden></button>';
+      nm.innerHTML = '<span class="ca-badges"></span><span class="ca-note"></span><button type="button" class="ca-valid" data-ca="valid" hidden></button><button type="button" class="ca-reg" data-ca="reg" hidden></button>';
       nameCell.insertBefore(nm, nameCell.firstChild);
     }
     put(q('input[data-field="nm"]'), nm, nm.firstChild);
@@ -111,6 +111,38 @@
     syncRow(tr);
   }
 
+  // 品名のマスター状態：null（登録済み・未入力・判定しない）／'pending'（申請中）／'request'（申請になる）／'add'（そのまま登録）
+  function regState(tr) {
+    const inp = tr.querySelector('input[data-field="nm"]');
+    if (!inp || !inp.classList.contains('name-unregistered')) return null;
+    const v = (inp.value || '').replace(/^\*+\s*/, '').trim(); if (!v) return null;
+    const canon = typeof window.nameCanon === 'function' ? window.nameCanon('nm', v) : v;
+    const ms = typeof window.statsMasterState === 'function' ? window.statsMasterState('nm', canon) : 'none';
+    if (ms === 'master') return null;
+    if (ms === 'pending') return 'pending';
+    return typeof window.statsIsApprovalOn === 'function' && window.statsIsApprovalOn() ? 'request' : 'add';
+  }
+  function doRegister(tr) {
+    const id = (tr.id || '').replace('row-', '');
+    if (!id || typeof window.registerRowToMaster !== 'function') return;
+    Promise.resolve(window.registerRowToMaster(id)).catch(() => {}).then(() => setTimeout(() => syncRow(tr), 60));
+  }
+
+  // 単価の扱い（あえて¥0／実費／PS／必要時／参考／概算）が ON の行は、行の詳細を閉じていても項目名の後ろに札で出す
+  const OPTS = [
+    ['zc', 'あえて¥0', 'is-zc', 'あえて¥0：0 円であることを確認済みの行'],
+    ['ac', '実費', 'is-ac', '実費：金額未確定・別途精算（合計に入れません）'],
+    ['ps', 'PS', 'is-ps', 'PROFIT SHARE：客先の見積書には出さず、代理店との精算として社内利益に計上します'],
+    ['co', '必要時', 'is-co', '必要時のみ請求：金額は見積書に出しますが、合計には入れません'],
+    ['ri', '参考', 'is-ri', '参考情報：金額は見積書に出しますが、合計には入れません'],
+    ['es', '概算', 'is-es', '概算：金額の前に「約」を付けて出します（合計には入れます）'],
+  ];
+  function priceOpts(tr) {
+    const v = f => ((tr.querySelector(`input[data-field="${f}"]`) || {}).value || '') === '1';
+    return OPTS.filter(o => v(o[0])).filter(o => o[0] !== 'zc' || !v('ac'));  // 実費とあえて¥0 は排他（実費が優先）
+  }
+  window.rowPriceOpts = tr => tr ? priceOpts(tr).map(o => ({ key: o[0], label: o[1], cls: o[2], title: o[3] })) : [];
+
   // 状態の札（1 つまで＋「+n」）・備考・売の通貨・粗利 0% の色
   function syncRow(tr) {
     if (!tr.__caDone) return;
@@ -126,6 +158,8 @@
       const taxed = tr.classList.contains('taxed');
       const html = (done ? '<span class="ca-done" title="入力完了">✓</span>' : '')
         + (taxed ? '<span class="ca-tax" title="課税の行（消費税 10% を計算します）。外すときは［▸ 詳細］の「課税」のチェックを外します。">課税</span>' : '')
+        + (() => { const im = window.rowImpInfo && window.rowImpInfo(tr); return im ? `<button type="button" class="ca-imp" data-ca="imp" title="${esc(im.title)}" aria-label="${esc(im.title)}">📥 ${esc(im.label)}</button>` : ''; })()
+        + priceOpts(tr).map(o => `<span class="ca-opt ${o[2]}" title="${esc(o[3] + '（外すときは［▸ 詳細］→「さらに ▾」の「単価の扱い」）')}">${esc(o[1])}</span>`).join('')
         + (st.length ? `<span class="ca-badge ${st[0][1]}">${esc(st[0][0])}</span>` : '')
         + (st.length > 1 ? `<span class="ca-badge is-more" title="${esc(st.map(x => x[0]).join('・'))}">+${st.length - 1}</span>` : '');
       if (b.__h !== html) { b.innerHTML = html; b.__h = html; }
@@ -156,7 +190,23 @@
       const show = !!(vf || vt || sur);
       const t = vf || vt ? '📅 ' + (vf ? md(vf) : '') + '〜' + (vt ? md(vt) : '') : '📅 期間を設定';
       if (vc.hidden === show) vc.hidden = !show;
-      if (vc.textContent !== t) { vc.textContent = t; vc.title = (vf || vt ? '有効期間 ' + (vf || '') + '〜' + (vt || '') : '有効期間が未設定です') + '（押すと期間の欄を開く）'; vc.classList.toggle('is-empty', !(vf || vt)); }
+      if (vc.textContent !== t) { vc.textContent = t; vc.title = (vf || vt ? '有効期間 ' + (vf || '') + '〜' + (vt || '') : '有効期間が未設定です') + '（押すとその場でカレンダーを開いて設定できます）'; vc.classList.toggle('is-empty', !(vf || vt)); }
+    }
+    // 品名がマスターに無い行は、項目名の後ろに［＋ マスターに登録］（承認制のメンバーは［📨 登録を申請］・申請済みは押せない［📨 申請中］）
+    const rg = q('.ca-reg');
+    if (rg) {
+      const st = regState(tr);
+      const show = !!st;
+      if (rg.hidden === show) rg.hidden = !show;
+      if (st) {
+        const lab = st === 'pending' ? '📨 申請中' : st === 'request' ? '📨 登録を申請' : '＋ マスターに登録';
+        const t = st === 'pending' ? 'この品名はマスター登録を申請中です（管理者の承認待ち）'
+          : st === 'request' ? 'この品名をマスターに登録するよう申請します（管理者の承認後に、チーム全員の入力候補に出ます）'
+          : 'この品名をマスターに登録します（単位・備考・カテゴリ・代表単価も一緒に。次からは入力候補・自動入力に出ます）';
+        if (rg.textContent !== lab) { rg.textContent = lab; rg.title = t; rg.setAttribute('aria-label', t); }
+        rg.disabled = st === 'pending';
+        rg.classList.toggle('is-pending', st === 'pending');
+      }
     }
     const nt = q('input[data-field="nt"]'), n = q('.ca-note');
     if (n) { const t = nt && nt.value.trim() ? '· ' + nt.value.trim() : ''; if (n.textContent !== t) { n.textContent = t; n.title = t ? nt.value.trim() : ''; } }
@@ -226,6 +276,8 @@
       ['＋ 直下に行を追加', () => tr.querySelector('.row-add-btn')?.click()],
       ['削除', () => tr.querySelector('.row-del-btn')?.click(), 'danger'],
     ];
+    { const rs = regState(tr);   // 品名がマスターに無い行だけ「マスターに登録／登録を申請」
+      if (rs && rs !== 'pending') items.splice(2, 0, [rs === 'request' ? '📨 品名のマスター登録を申請' : '📇 品名をマスターに登録', () => doRegister(tr)]); }
     menu = document.createElement('div'); menu.className = 'ca-menu'; menu.setAttribute('role', 'menu');
     items.forEach(([t, f, d]) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.className = 'ca-mi' + (d ? ' is-danger' : ''); b.textContent = t; b.addEventListener('click', () => { closeMenu(); f(); }); menu.appendChild(b); });
     document.body.appendChild(menu);
@@ -380,6 +432,40 @@
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } });
   }
   window.caAskText = askText;
+  // 有効期間をその場で設定する小さな窓（項目名の後ろの［📅 期間を設定］から・行の詳細は開かない）
+  //   開始・終了の日付欄は、行の元の欄（data-field="vf"/"vt"）へ input/change を送るだけ＝計算・期間外の判定・保存は従来どおり
+  function askValid(anchor, tr) {
+    if (menu && menu.__validTr === tr) { closeMenu(); return; }
+    closeMenu();
+    const src = n => tr.querySelector(`[data-field="${n}"]`);
+    const vf = src('vf'), vt = src('vt'); if (!vf || !vt) return;
+    menu = document.createElement('div'); menu.className = 'ca-menu ca-move ca-valid-pop'; menu.setAttribute('role', 'dialog'); menu.__validTr = tr;
+    const nm = ((src('nm') || {}).value || '').trim() || '（項目名なし）';
+    menu.innerHTML = '<b></b><div class="ca-vp-row"><label><span>開始</span><input type="date" class="ca-move-in ca-vp-f"></label><span class="ca-vp-sep">〜</span><label><span>終了</span><input type="date" class="ca-move-in ca-vp-t"></label></div>'
+      + '<small class="ca-ask-note">終了日は空でもかまいません。期間外の日付の見積では、この行は見積書・合計から外れます。</small>'
+      + '<div class="ca-move-row"><button type="button" class="ca-mi" data-clear>期間を消す</button><span class="ca-sp"></span><button type="button" class="ca-mi is-primary" data-x>完了</button></div>';
+    menu.querySelector('b').textContent = '📅 ' + nm + ' の有効期間';
+    const f = menu.querySelector('.ca-vp-f'), t = menu.querySelector('.ca-vp-t'), note = menu.querySelector('.ca-ask-note'), base = note.textContent;
+    f.value = vf.value || ''; t.value = vt.value || '';
+    const put = (el, v) => { if (el.value === v) return; el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const check = () => { const bad = f.value && t.value && t.value < f.value; t.classList.toggle('is-err', !!bad); note.textContent = bad ? '⚠ 終了日が開始日より前です。' : base; note.classList.toggle('is-warn', !!bad); };
+    f.addEventListener('change', () => { put(vf, f.value); check(); if (f.value && !t.value) { try { t.focus(); } catch (e) {} } setTimeout(() => syncRow(tr), 30); });
+    t.addEventListener('change', () => { put(vt, t.value); check(); setTimeout(() => syncRow(tr), 30); });
+    menu.querySelector('[data-clear]').addEventListener('click', () => { f.value = ''; t.value = ''; put(vf, ''); put(vt, ''); check(); setTimeout(() => syncRow(tr), 30); });
+    menu.querySelector('[data-x]').addEventListener('click', closeMenu);
+    menu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); closeMenu(); } });
+    document.body.appendChild(menu);
+    const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { bottom: 120, left: 120, top: 100 };
+    const below = r.bottom + 4 + menu.offsetHeight <= innerHeight - 8;
+    menu.style.top = (below ? r.bottom + 4 : Math.max(8, r.top - menu.offsetHeight - 4)) + 'px';
+    menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+    check();
+    // すぐにカレンダーを開く（開始が空なら開始、入っていれば終了）
+    const first = f.value && !t.value ? t : f;
+    try { first.focus({ preventScroll: true }); } catch (e) {}
+    try { if (typeof first.showPicker === 'function') first.showPicker(); } catch (e) {}
+  }
+  window.caAskValid = (tr, anchor) => askValid(anchor || (tr && tr.querySelector('.ca-valid')), tr);
   // 選んだ行の「⋯ そのほか」＝旧画面の選択バー（#cmdbarContext）にあって帯に無い操作（元の関数・欄をそのまま使う）
   function listMenu(anchor, items) {
     closeMenu();
@@ -521,8 +607,10 @@
         else if (k === 'hide') tr.querySelector('.row-hidequote-btn')?.click();
         else if (k === 'tog') { e.stopPropagation(); window.caToggleDetail(tr); }
         else if (k === 'del') tr.querySelector('.row-del-btn')?.click();
+        else if (k === 'reg') { e.stopPropagation(); if (!ca.disabled) doRegister(tr); }
+        else if (k === 'imp') { e.stopPropagation(); if (window.rowAskClearImp) window.rowAskClearImp(tr); }
         else if (k === 'more') { const m = tr.querySelector('.ca-dmore'); if (m) setMore(tr, m.hidden); }
-        else if (k === 'valid') { e.stopPropagation(); openDetail(tr); setMore(tr, true); const f = tr.querySelector('[data-field="vf"]'); if (f) { try { f.focus({ preventScroll: true }); } catch (x) {} f.scrollIntoView({ block: 'nearest' }); } }
+        else if (k === 'valid') { e.stopPropagation(); askValid(ca, tr); }   // その場で期間を設定（行の詳細は開かない）
         return;
       }
       const qk = e.target.closest('[data-ca-q]');
@@ -536,7 +624,7 @@
         const o = document.querySelector('#tableBody tr.ca-open'); if (o) { closeDetail(o); }
       }
     });
-    document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('.row-acts-hint, #caMoreBtn, [data-cs="move"], [data-cs="pat"], .gb-more, #gbMenu')) closeMenu(); }, true);
+    document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !e.target.closest('.row-acts-hint, #caMoreBtn, .ca-valid, [data-cs="move"], [data-cs="pat"], .gb-more, #gbMenu')) closeMenu(); }, true);
     // ドラッグで並べ替える前に、開いている詳細は閉じる
     tb.addEventListener('pointerdown', e => { if (on && e.target.closest('.drag-handle')) document.querySelectorAll('#tableBody tr.ca-open').forEach(closeDetail); }, true);
     sync();

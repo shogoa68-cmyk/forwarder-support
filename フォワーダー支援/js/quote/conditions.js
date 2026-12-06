@@ -12,7 +12,7 @@
     if (!confirm('貨物情報・引き合い条件をクリアしますか？')) return;
     ['z2Carrier','z2Service','z2CarrierRole','z2ActualCarrier','z2Pol','z2Via','z2Pod','z2Icd','z2PolCountry','z2ViaCountry','z2PodCountry','z2Tt','cond-origin','cond-dest','cond-cargo','cond-hs','cond-hs-basic','cond-hs-pref','cond-hs-pref-note',
      'cond-packing','cond-packing-preset','condFreeText','cond-cargo-unknown-note',
-     'cond-origin-country','cond-dest-country','z1Place','z1Country','z3Place','z3Country',
+     'cond-origin-country','cond-dest-country','z1Place','z1Country','z3Place','z3Country','z1PlacesMore','z3PlacesMore',
      'cond-container-count']
       .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     ['cond-incoterms','cond-incoterms-ret','cond-handling','cond-mode','cond-container-type','cond-hazmat']
@@ -32,6 +32,7 @@
     if (typeof _applyCargoUnknownUI === 'function') _applyCargoUnknownUI();
     const _crp = document.getElementById('calcResultsPanel');
     if (_crp) _crp.style.display = 'none';
+    if (typeof window.zpSync === 'function') window.zpSync();
   }
 
   // 航路の契約先役割ラベル（航路チップ・各種テキスト出力で共用）
@@ -76,8 +77,9 @@
     const pod    = _r0 ? _r0.pod : g('z2Pod');
     const z1p    = g('z1Place');   const z1c = g('z1Country');
     const z3p    = g('z3Place');   const z3c = g('z3Country');
-    const origin = [z1p, z1c].filter(Boolean).join(', ');
-    const dest   = [z3p, z3c].filter(Boolean).join(', ');
+    // 集荷地・配送先が複数あるとき（multi-places.js）は「川崎市, 日本 ／ 横浜市, 日本」とつなぐ
+    const origin = (typeof window.zpText === 'function') ? window.zpText(1) : [z1p, z1c].filter(Boolean).join(', ');
+    const dest   = (typeof window.zpText === 'function') ? window.zpText(3) : [z3p, z3c].filter(Boolean).join(', ');
     // 複数航路：有効（enabled）航路のみ返す
     const routes = _activeRoutes.slice();
     return {
@@ -577,6 +579,7 @@
         else { const db = tr.querySelector('.row-done-btn'); if (db) { db.classList.add('is-on'); db.title = '入力完了（クリックで解除）'; } }
       }
       else _applySrcDone(tr, row);   // 入力完了ではない行に残っている「引用元の入力完了」の記録
+      _applyImp(tr, row);   // 取り込み機能で入れた行の目印
       // 港ペア（子グループキー）を復元
       // 旧データの港ペアはパターンへ統合（パターン未設定時のみ移行）
       if (row.portPair) { const ptEl = tr.querySelector('[data-field="pt"]'); if (ptEl && !ptEl.value) ptEl.value = row.portPair; }
@@ -891,6 +894,7 @@
     if (typeof window.ciSync === 'function') window.ciSync();
     if (typeof window.cfSync === 'function') window.cfSync();
     if (typeof window.htSync === 'function') window.htSync();
+    if (typeof window.zpSync === 'function') window.zpSync();
     if (typeof window.icdRefresh === 'function') window.icdRefresh();
     if (typeof window.rfSync === 'function') window.rfSync();
     if (typeof window.cgSync === 'function') window.cgSync();
@@ -912,6 +916,7 @@
   }
 
   function quoteUndo() {
+    if (typeof window.quoteIsViewMode === 'function' && window.quoteIsViewMode()) { quoteShowToast('👁 閲覧中は変更できません', 'info', 2000); return; }   // ボタン・メニューから押しても閲覧中は動かさない
     snapshotNow(); // 入力途中の保留分を確定
     if (!_undoStack.length) {
       quoteShowToast('ℹ️ これ以上戻せません', 'info', 1500);
@@ -933,6 +938,7 @@
   }
 
   function quoteRedo() {
+    if (typeof window.quoteIsViewMode === 'function' && window.quoteIsViewMode()) { quoteShowToast('👁 閲覧中は変更できません', 'info', 2000); return; }   // ボタン・メニューから押しても閲覧中は動かさない
     if (!_redoStack.length) {
       quoteShowToast('ℹ️ やり直す変更がありません', 'info', 1500);
       return;
@@ -979,6 +985,26 @@
         .observe(tbody, { childList: true });
     }
   }
+
+  // 案件を開いた・新規にしたときに「元に戻す／やり直し」の履歴を空にする（2026-12・QA の指摘）。
+  // 以前は見積タブの初期化のときにしか消えず、別の案件を開いたあとに Ctrl+Z を押すと
+  // 前の案件の内容が画面に戻り、そのまま保存すると別の案件を上書きしてしまえた。
+  // 読み込みの描き直しが落ち着くまで（0.4 秒）は収録を止め、落ち着いた状態を起点にする。
+  window.quoteHistoryReset = function () {
+    clearTimeout(_snapshotTimer);
+    _undoStack.length = 0;
+    _redoStack.length = 0;
+    _historyApplying = true;
+    _updateHistoryButtonsUI();
+    setTimeout(() => {
+      clearTimeout(_snapshotTimer);
+      _historyApplying = false;
+      _undoStack.length = 0;
+      _redoStack.length = 0;
+      _resyncLastSnapshot();
+      _updateHistoryButtonsUI();
+    }, 400);
+  };
 
   // ===== 参照URL：貼り付けたURLを自動リンク化（複数可・改行/空白区切り） =====
   const _ruEsc = s => String(s)
@@ -1328,6 +1354,7 @@
         if (tr.dataset.srcFrom) rowObj.srcFrom = tr.dataset.srcFrom;
       }
       if (tr.dataset.portPair) rowObj.portPair = tr.dataset.portPair; // 港ペア（子グループ）
+      if (tr.dataset.imp) { try { const im = JSON.parse(tr.dataset.imp); if (im && im.k) rowObj.imp = im; } catch (e) {} }   // 取り込み機能で入れた行の目印
       rows.push(rowObj);
     });
     // _rowFormat: v3 = 小計行・リマーク行を含む型付きオブジェクト配列
@@ -2176,8 +2203,56 @@
     if (act && _packingPatterns.length >= 2 && !_qpatSwitching) {
       const inco = document.getElementById('cond-incoterms');
       if (inco) act.incoterms = inco.value;
+      act.places = _readPlaces();   // 集荷地・配送先も案ごとに持つ
     }
   }
+
+  // ===== 案ごとの集荷地・配送先（出発地側／到着地側の「場所」「国」）=====
+  const _PLACE_IDS = ['z1Place', 'z1Country', 'z3Place', 'z3Country', 'z1PlacesMore', 'z3PlacesMore'];   // 2 か所目以降（multi-places.js の隠し項目）も案ごと
+  function _readPlaces() {
+    const o = {};
+    _PLACE_IDS.forEach(id => { const el = document.getElementById(id); o[id] = el ? el.value : ''; });
+    return o;
+  }
+  // 値を持つ案だけ反映（持っていない旧い案は、いまの値のまま）。fire=true なら input/change を発火して画面の連動を動かす
+  function _writePlaces(places, fire) {
+    if (!places || typeof places !== 'object') return false;
+    let changed = false;
+    _PLACE_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el || typeof places[id] !== 'string' || el.value === places[id]) return;
+      el.value = places[id]; changed = true;
+      if (fire) { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+    });
+    return changed;
+  }
+  function _applyPatternPlaces(i) {
+    const pat = _packingPatterns[i];
+    if (pat) _writePlaces(pat.places, true);
+  }
+  function _clonePlaces(p) { return (p && typeof p === 'object') ? { ...p } : undefined; }
+  // 案が 2 つ以上あるとき、集荷地・配送先の欄の下に「この場所は○○案の値です」を出す
+  function _renderPlaceNotes() {
+    const many = _packingPatterns.length >= 2;
+    const pat = _packingPatterns[_packingActiveIdx];
+    const nm = pat ? (pat.name || `パターン${_packingActiveIdx + 1}`) : '';
+    [1, 3].forEach(z => {
+      const inp = document.getElementById(`z${z}Place`);
+      const row = inp && inp.closest('.zone-addr-row');
+      if (!row) return;
+      let n = document.getElementById(`z${z}PlaceNote`);
+      if (!n) {
+        n = document.createElement('div');
+        n.id = `z${z}PlaceNote`; n.className = 'qpat-place-note';
+        row.insertAdjacentElement('afterend', n);
+      }
+      if (!many) { if (!n.hidden) n.hidden = true; return; }
+      const t = `📋 この${z === 1 ? '集荷地' : '配送先'}は「${nm}」の値です（案ごとに変えられます）`;
+      if (n.textContent !== t) n.textContent = t;
+      if (n.hidden) n.hidden = false;
+    });
+  }
+  window.qpatRenderPlaceNotes = _renderPlaceNotes;
 
   function _syncPackingPatternsData() {
     const el = document.getElementById('cond-packing-patterns');
@@ -2286,6 +2361,8 @@
     const incoSel = document.getElementById('cond-incoterms');
     const savedInco = incoSel ? incoSel.value : '';
     let incoSwapped = false;
+    const savedPlaces = _readPlaces();
+    let placesSwapped = false;
     try {
       _packingActiveIdx = i;
       _packingEntries = pat.entries;
@@ -2305,6 +2382,8 @@
         incoSel.value = pat.incoterms; incoSwapped = true;
         if (typeof window.rowRefreshIncoterms === 'function') window.rowRefreshIncoterms();
       }
+      // 案ごとの集荷地・配送先（イベントは出さず、出力が読む欄の値だけ差し替える）
+      placesSwapped = _writePlaces(pat.places, false);
       const links = pat.routeLinks || {};
       (_routeEntries || []).forEach(r => {
         if (r.rid && Object.prototype.hasOwnProperty.call(links, r.rid)) r.enabled = !!links[r.rid];
@@ -2318,6 +2397,7 @@
       _currentTransport = saved.transport; _currentSeaSub = saved.sub; _containerEntries = saved.cont;
       if (sel) sel.value = saved.mode;
       (_routeEntries || []).forEach((r, k) => { r.enabled = saved.routes[k]; });
+      if (placesSwapped) _writePlaces(savedPlaces, false);
       if (incoSwapped && incoSel) { incoSel.value = savedInco; if (typeof window.rowRefreshIncoterms === 'function') window.rowRefreshIncoterms(); }
     }
   };
@@ -2361,6 +2441,7 @@
       routeLinks: { ...(src.routeLinks || {}) },
       mode: otherMode,
       incoterms: src.incoterms,
+      places: _clonePlaces(src.places),
       containers: otherMode === 'lcl' ? [] : (src.containers || []).map(e => ({ ...e })),
     };
     _packingPatterns.splice(_packingActiveIdx + 1, 0, cloned);
@@ -2380,6 +2461,7 @@
     _qpatSwitching = true;
     try {
       _applyPatternIncoterms(i);        // 案ごとの貿易条件
+      _applyPatternPlaces(i);           // 案ごとの集荷地・配送先
       _applyPatternMode(i);             // FCL/LCL/AIR 指定があれば輸送モード・コンテナを切替
     } finally { _qpatSwitching = false; }
     _renderPackingEntries();
@@ -2469,6 +2551,7 @@
   // あわせて、表の上端の線・数量の列見出しを、編集中のパターンの色（FCL＝緑／LCL＝青／指定なし＝茶）にする。
   // 枠線の凡例（緑＝このパターン専用の数量／橙の点線＝他のパターンだけに設定があり、このパターンは未設定）と、要確認の行数・ジャンプも出す。
   function renderQtyPatternBar() {
+    try { _renderPlaceNotes(); } catch (_) {}
     const bar = document.getElementById('qtyPatternBar');
     const tab = document.getElementById('tab-quote-make');
     const hd  = document.getElementById('hdQtyPat');
@@ -2570,6 +2653,7 @@
       routeLinks: { ...(src.routeLinks || {}) },
       mode,
       incoterms: src.incoterms,
+      places: _clonePlaces(src.places),
       containers: mode === 'fcl' ? (Array.isArray(src.containers) ? src.containers.map(e => ({ ...e })) : (_containerEntries || []).map(e => ({ ...e }))) : undefined,
     };
     _packingPatterns.splice(_packingActiveIdx + 1, 0, cloned);
@@ -2755,6 +2839,7 @@
     if (!pat.qtyLinks) pat.qtyLinks = {};
     if (!pat.hideLinks) pat.hideLinks = {};
     { const inco = document.getElementById('cond-incoterms'); if (inco) pat.incoterms = inco.value; }   // 貿易条件も、この案の値として確定
+    pat.places = _readPlaces();   // 集荷地・配送先も、この案の値として確定
     document.querySelectorAll('#tableBody tr[id^="row-"]').forEach(tr => {
       if (tr.dataset.type || tr.dataset.virtual) return;
       const id = tr.id.replace('row-', '');
@@ -2812,7 +2897,7 @@
     // これをしないと、複数パターンを使い始める前に入力した数量がどのパターンにも
     // 属さないまま扱われ、後で他パターンへ切替→戻すと値が引き継がれない不具合になる
     _snapshotAllQtyIntoPattern(_packingActiveIdx);
-    _packingPatterns.push({ name: name.trim() || `パターン${_packingPatterns.length + 1}`, entries: [], qtyLinks: {}, excludedUnits: [], hideLinks: {}, groupExcludeLinks: {}, routeLinks: {}, incoterms: (document.getElementById('cond-incoterms') || {}).value });
+    _packingPatterns.push({ name: name.trim() || `パターン${_packingPatterns.length + 1}`, entries: [], qtyLinks: {}, excludedUnits: [], hideLinks: {}, groupExcludeLinks: {}, routeLinks: {}, incoterms: (document.getElementById('cond-incoterms') || {}).value, places: _readPlaces() });
     _packingActiveIdx = _packingPatterns.length - 1;
     _packingEntries = _packingPatterns[_packingActiveIdx].entries;
     _renderPackingEntries();
@@ -2843,6 +2928,7 @@
       routeLinks: { ...(src.routeLinks || {}) },   // 航路の有効/無効も複製元を引き継ぐ
       mode: src.mode,                              // 輸送モード（FCL/LCL/AIR）・コンテナ指定も引き継ぐ
       incoterms: src.incoterms,                    // 貿易条件も引き継ぐ
+      places: _clonePlaces(src.places),            // 集荷地・配送先も引き継ぐ
       containers: Array.isArray(src.containers) ? src.containers.map(e => ({ ...e })) : undefined,
     };
     _packingPatterns.splice(_packingActiveIdx + 1, 0, cloned);   // 複製元の直後に挿入
@@ -2879,6 +2965,7 @@
     _qpatSwitching = true;
     try {
       _applyPatternIncoterms(_packingActiveIdx);
+      _applyPatternPlaces(_packingActiveIdx);
       _applyPatternMode(_packingActiveIdx);
     } finally { _qpatSwitching = false; }
     _renderPackingEntries();
@@ -3459,6 +3546,7 @@
         routeLinks: (pt && pt.routeLinks && typeof pt.routeLinks === 'object') ? pt.routeLinks : {},
         mode: (pt && (pt.mode === 'fcl' || pt.mode === 'lcl' || pt.mode === 'air')) ? pt.mode : undefined,
         incoterms: (pt && typeof pt.incoterms === 'string') ? pt.incoterms : undefined,
+        places: (pt && pt.places && typeof pt.places === 'object') ? pt.places : undefined,
         containers: (pt && Array.isArray(pt.containers)) ? pt.containers : undefined,
       }));
       _packingActiveIdx = (Number.isInteger(restoredPt.activeIdx) && _packingPatterns[restoredPt.activeIdx]) ? restoredPt.activeIdx : 0;
@@ -4507,10 +4595,14 @@
     if (!links.length) { panel.style.display = 'none'; panel.innerHTML = ''; done(); return; }
 
     const icon = c.icon || '';
+    // 入力したキャリア名・リンクの名前／説明は必ず無害化して入れる（2026-12・QA の指摘：
+    // 以前はそのまま innerHTML に入れていたため、キャリア名に <img onerror=…> を入れるとスクリプトが動いた）。
+    // リンクは http／https だけ（javascript: などは出さない）。
+    const _okUrl = u => /^https?:\/\//i.test(String(u || '').trim()) && !(typeof window.isUnsafeUrl === 'function' && window.isUnsafeUrl(u));
     panel.innerHTML =
-      `<span class="carrier-links-name">${icon} ${val}</span>` +
-      links.map(l =>
-        `<a class="carrier-link-chip" href="${l.url}" target="_blank" rel="noopener" title="${l.title}">${l.label}</a>`
+      `<span class="carrier-links-name">${_ruEsc(icon)} ${_ruEsc(val)}</span>` +
+      links.filter(l => _okUrl(l.url)).map(l =>
+        `<a class="carrier-link-chip" href="${_ruEsc(l.url)}" target="_blank" rel="noopener" title="${_ruEsc(l.title)}">${_ruEsc(l.label)}</a>`
       ).join('');
     panel.style.display = 'flex';
     done();
@@ -4604,6 +4696,58 @@ function _applySrcDone(tr, row) {
   tr.classList.add('row-src-done');
 }
 
+// 取り込み機能（📥 取り込み＝テキスト／PDF／画像の AI 読み取り・文の AI 読み取り、類似案件からの行の追加）で入れた行の目印
+//   行オブジェクトの imp＝{k: 'mail'|'pdf'|'ocr'|'ai'|'case', at: ISO, by: email, from: 案件名（類似案件のとき）}
+//   画面は tr.dataset.imp（JSON）と tr.row-imported。目印は押すと外せる（確認つき）。保存・読込で残る。コピーして新規案件にすると消える
+const _IMP_LABEL = { mail: 'テキスト取込', pdf: 'PDF取込', ocr: '画像（AI）取込', ai: 'AI 読み取り', case: '類似案件から' };
+function _applyImp(tr, row) {
+  if (!tr) return;
+  if (row && row.imp && row.imp.k) { tr.dataset.imp = JSON.stringify(row.imp); tr.classList.add('row-imported'); }
+  if (typeof window.rowSyncImpTag === 'function') window.rowSyncImpTag(tr);
+}
+window.rowImpInfo = function (tr) {
+  if (!tr || !tr.dataset.imp) return null;
+  let im; try { im = JSON.parse(tr.dataset.imp); } catch (e) { return null; }
+  if (!im || !im.k) return null;
+  const label = _IMP_LABEL[im.k] || '取込';
+  const f = (im.at && typeof window.rowDoneFormat === 'function') ? window.rowDoneFormat(im.at, im.by || '') : null;
+  const when = f ? f.text : '';
+  const title = '📥 ' + label + 'で取り込んだ行' + (im.from ? '（案件「' + im.from + '」）' : '') + (when ? '：' + when : '') + '。中身を確かめたら、押すと目印を外せます';
+  return { k: im.k, label, at: im.at || '', by: im.by || '', from: im.from || '', when, title };
+};
+// 目印の札（旧い画面＝品名の欄の下。新しい画面は cost-a.js が項目名の後ろに出す）
+window.rowSyncImpTag = function (tr) {
+  if (!tr) return;
+  const info = window.rowImpInfo(tr);
+  let tag = tr.querySelector('td.name-cell .row-imp-tag');
+  if (!info) { if (tag) tag.remove(); tr.classList.remove('row-imported'); return; }
+  tr.classList.add('row-imported');
+  if (!tag) {
+    const nm = tr.querySelector('td.name-cell input[data-field="nm"]'); if (!nm) return;
+    tag = document.createElement('button'); tag.type = 'button'; tag.className = 'row-imp-tag'; tag.tabIndex = -1;
+    tag.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); window.rowAskClearImp(tr); });
+    nm.after(tag);
+  }
+  const t = '📥 ' + info.label;
+  if (tag.textContent !== t) tag.textContent = t;
+  if (tag.title !== info.title) { tag.title = info.title; tag.setAttribute('aria-label', info.title); }
+};
+window.rowClearImp = function (tr) {
+  if (!tr || !tr.dataset.imp) return;
+  delete tr.dataset.imp; tr.classList.remove('row-imported');
+  window.rowSyncImpTag(tr);
+  if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
+};
+window.rowAskClearImp = async function (tr) {
+  const info = window.rowImpInfo(tr); if (!info) return;
+  const nm = (tr.querySelector('[data-field="nm"]') || {}).value || '（項目名なし）';
+  let yes;
+  if (typeof window.uiConfirm === 'function') {
+    yes = await window.uiConfirm({ title: '「' + nm + '」の取り込みの目印を外しますか？', lines: [info.title.replace(/。中身を確かめたら.*$/, ''), '行の中身は変わりません。'], okLabel: '目印を外す' });
+  } else yes = confirm('取り込みの目印を外しますか？');
+  if (yes) window.rowClearImp(tr);
+};
+
 // 選択した行オブジェクト配列を現在のテーブル末尾に追加する
 window.appendQuoteRows = function(rowObjects) {
   if (!rowObjects || !rowObjects.length) return 0;
@@ -4643,6 +4787,7 @@ window.appendQuoteRows = function(rowObjects) {
     const tr = tbody.lastElementChild;
     _applyCells(tr, cells);
     _applySrcDone(tr, row);   // 類似案件からのインポート：引用元で入力完了が押されていた日時・ユーザー（入力完了マーク自体は付けない）
+    _applyImp(tr, row);       // 取り込み機能で入れた行の目印
     regularTrs.push(tr);
     parentTr = tr;
   });
