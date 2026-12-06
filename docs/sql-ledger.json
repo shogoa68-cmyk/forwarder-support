@@ -9,8 +9,8 @@
   },
   "docs/sql/ai-usage.sql": {
     "status": "applied",
-    "date": "2026-12-03",
-    "hash": "4551c53eca9cf21ddb89d931ff7ab3b3f77101b8"
+    "date": "2026-12-06",
+    "hash": "2249b240d0a07c2717a15ef95a09191df3408045"
   },
   "docs/sql/alias-rules-add-customer.sql": {
     "status": "legacy",
