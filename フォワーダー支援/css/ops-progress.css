@@ -1114,6 +1114,8 @@ body.hf-t-ops:not(#hfz):not([data-ops-from="quote"]) #backToQuoteFab { display: 
 #opmModal .opc-gs-ed { font-size: var(--text-xs, 12px); }
 #opmModal .opc-gs-all + .opc-gs-ed { margin-left: 8px; }
 #opmModal .opc-gs-h > .opc-gs-ed:not(.opc-gs-all + .opc-gs-ed) { margin-left: auto; }
+#opmModal .opc-gs-del { font-size: var(--text-xs, 12px); color: #b42318; margin-left: 8px; }
+#opmModal .opc-acts > .opc-gs-del { margin-right: auto; margin-left: 0; }
 #opmModal .opc-from { padding: 1px 8px; border-radius: 999px; border: 1px solid #b7e4c7; color: var(--ok, #1e7a4a); font-size: var(--text-xs, 12px); background: #fff; }
 #opmModal .opc-how .opc-guide { font-size: var(--text-base, 14px); line-height: 1.75; }
 #opmModal .opc-pages { display: flex; flex-wrap: wrap; gap: 8px; }

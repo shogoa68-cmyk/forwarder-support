@@ -401,6 +401,7 @@
       else if (act === 'gscope') { const p0 = (_cur.gedit || '').split('|'); const ta = $('opmBody').querySelector('.opc-g-in'); if (ta && _cur.gpre === '') _cur.gpre = ''; _cur.gedit = p0[0] + '|' + (b.dataset.s || 'all') + '|' + (p0[2] || ''); render(); const t2 = $('opmBody').querySelector('.opc-g-in'); if (t2) t2.focus(); }
       else if (act === 'gcancel') { _cur.gedit = ''; _cur.gnew = false; _cur.gpre = ''; _cur.gsrc = null; render(); }
       else if (act === 'gsave') saveGuide(i, b.dataset.s || 'all', b.dataset.k || '');
+      else if (act === 'gdel') delGuide(i, b.dataset.s || 'all', b.dataset.k || '');
       else if (act === 'chip') { const x = _cur.st.s[i]; if (x) { const c = b.dataset.c; _cur.chip = _cur.chip && _cur.chip.id === x.id && _cur.chip.c === c ? null : { id: x.id, c }; render(); } }
       else if (act === 'rec') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = !_cur.rec[id]; render(); }
       else if (act === 'ctab') { _cur.ctab = _cur.ctab || {}; _cur.ctab[b.dataset.id] = b.dataset.v; render(); }
@@ -1082,12 +1083,12 @@
         h += '<div class="opc-gs opc-gs-' + scope + ' opc-gk-' + (kd[0] || 'g') + (g && g.body ? ' has-body' : '') + '" data-scope="' + scope + '" data-kind="' + kd[0] + '"><div class="opc-gs-h">' + SCOPE_TAG(scope, nm) + '<b>' + kd[1] + '</b>' +
           (from ? '<span class="opc-from">' + (from.t === 'note' ? '💬 やりとり' : from.t === 'link' ? '🔗 リンク' : '⚠ イレギュラー') + 'から入れました</span>' : '') +
           (scope === 'all' && !editing ? '<small class="opc-gs-all">「' + esc(stripLeg(x.l)) + '」の全案件に出ます</small>' : '') +
-          (!editing && logged ? '<button type="button" class="opm-link opc-gs-ed" data-opm="gedit" data-id="' + esc(x.id) + '" data-s="' + scope + '" data-k="' + kd[0] + '">✎ 直す</button>' : '') + '</div>';
+          (!editing && logged ? '<button type="button" class="opm-link opc-gs-ed" data-opm="gedit" data-id="' + esc(x.id) + '" data-s="' + scope + '" data-k="' + kd[0] + '">✎ 直す</button><button type="button" class="opm-link opc-gs-del" data-opm="gdel" data-i="' + i + '" data-s="' + scope + '" data-k="' + kd[0] + '" title="このやり方を消します（同じ名前の作業すべてから消えます）">🗑 消す</button>' : '') + '</div>';
         if (editing) {
           const pre = _cur.gpre ? (g && g.body ? g.body + '\n' : '') + _cur.gpre : (g ? g.body : '');
           if (_cur.gnew) h += '<div class="opc-gscope" role="group" aria-label="出す範囲">' + GSCOPES.map(s2 => { const ok = !!guideKeyFor(x, s2[0], kd[0]); return '<button type="button" class="opc-gsc" data-opm="gscope" data-i="' + i + '" data-s="' + s2[0] + '" aria-pressed="' + (s2[0] === scope) + '"' + (ok ? '' : ' disabled title="' + (s2[0] === 'c' ? 'この進行にお客様が入っていません' : '相手を入れると選べます') + '"') + '>' + (s2[0] === 'all' ? 'チーム共通' : s2[0] === 'c' ? esc(guideScopeName(x, 'c') || 'お客様') + 'だけ' : esc(guideScopeName(x, 's') || 'サブコン') + 'だけ') + '</button>'; }).join('') + '</div>';
           h += '<textarea class="opc-g-in" rows="5" maxlength="4000" placeholder="' + (kd[0] === 'p' ? '1 行に 1 つ：名前 と URL（例：ONE ブッキング https://…）' : kd[0] === 'n' ? '例）金曜の午後の依頼は月曜扱い。木曜までに送る。' : '例）&#10;1. 船会社の Web で予約&#10;2. ブッキング番号を手がかりへ') + '">' + esc(pre) + '</textarea>' +
-            '<div class="opc-acts"><button type="button" class="opm-link" data-opm="gcancel">やめる</button><button type="button" class="opm-btn opm-btn-pri" data-opm="gsave" data-i="' + i + '" data-s="' + scope + '" data-k="' + kd[0] + '">保存</button></div>';
+            '<div class="opc-acts">' + (g && g.body && !_cur.gnew ? '<button type="button" class="opm-link opc-gs-del" data-opm="gdel" data-i="' + i + '" data-s="' + scope + '" data-k="' + kd[0] + '">🗑 消す</button>' : '') + '<button type="button" class="opm-link" data-opm="gcancel">やめる</button><button type="button" class="opm-btn opm-btn-pri" data-opm="gsave" data-i="' + i + '" data-s="' + scope + '" data-k="' + kd[0] + '">保存</button></div>';
         } else h += howBodyHtml(kd[0], g.body) + '<small class="opc-meta">最後に直した人：' + esc(nameOf(g.updated_by)) + (g.updated_at ? '（' + esc(whenText(g.updated_at)) + '）' : '') + '</small>';
         h += '</div>';
       }));
@@ -1236,6 +1237,22 @@
     // 記録から入れたときは、その記録に「✓ 手順に入れた」の印（作業の pm・7 日はやり方の区画に「…から入れました」）
     if (src && body) { const pm = (x.pm || []).filter(p => p.s !== src.s); pm.push({ s: src.s, t: src.t, key, at: new Date().toISOString() }); x.pm = pm.slice(-40); commit(); }
     toast('📖 手順を保存しました（' + (scope === 'all' ? '同じ名前の作業すべてに出ます' : scope === 'c' ? 'このお客様の同じ名前の作業に出ます' : 'このサブコンが相手の同じ名前の作業に出ます') + '）', 'success', 3000); render();
+  }
+  // やり方（手順・使うページ・注意点）を消す：表 ops_guides の行を消す（同じ名前の作業すべてから消える）
+  async function delGuide(i, scope, kind) {
+    const x = _cur && _cur.st.s[i], c = client(); if (!x || !c) return;
+    scope = scope || 'all'; kind = kind || '';
+    const key = guideKeyFor(x, scope, kind); if (!key) return;
+    const nm = guideScopeName(x, scope);
+    const what = kind === 'p' ? '使うページ' : kind === 'n' ? '注意点' : '手順';
+    const where = scope === 'all' ? '「' + stripLeg(x.l) + '」という名前の作業すべて' : (scope === 'c' ? 'お客様「' + nm + '」' : 'サブコン「' + nm + '」') + 'の「' + stripLeg(x.l) + '」';
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'この' + what + 'を消しますか？', lines: [where + 'から消えます。', '消したやり方は元に戻せません。'], okLabel: '消す', danger: true }) : true;
+    if (!ok) return;
+    const { error } = await c.from('ops_guides').delete().eq('key', key);
+    if (error) { if (isMissingRel(error)) GUIDE.missing = true; toast('⚠️ 消せませんでした：' + (error.message || error.code), 'warn', 5000); render(); return; }
+    GUIDE.map.delete(key);
+    if (_cur) { _cur.gedit = ''; _cur.gnew = false; _cur.gpre = ''; _cur.gsrc = null; }
+    toast('🗑 ' + what + 'を消しました', 'success', 3000); render();
   }
   async function addNote(i) {
     const x = _cur && _cur.st.s[i], c = client(); if (!x || !c) return;
