@@ -2343,8 +2343,9 @@
     const cands = _packingPatterns.map((pt, i) => ({ pt, i })).filter(({ pt }) => pt.showInQuote !== false);
     if (cands.length < 2) return null;
     // 自動：輸送モード（FCL／LCL／AIR）が異なる案が 2 つ以上あるときだけ併記する
-    if (flag !== '1' && new Set(cands.map(c => c.pt.mode).filter(Boolean)).size < 2) return null;
-    return cands.map(({ pt, i }) => ({ idx: i, name: pt.name || `パターン${i + 1}`, mode: pt.mode || '' }));
+    const effOf = i => _patternRouteMode(i) || _packingPatterns[i].mode || '';
+    if (flag !== '1' && new Set(cands.map(c => effOf(c.i)).filter(Boolean)).size < 2) return null;
+    return cands.map(({ pt, i }) => ({ idx: i, name: pt.name || `パターン${i + 1}`, mode: effOf(i) }));
   };
 
   // 指定パターンを「表示したとき」の状態で fn を同期実行し、必ず元の状態へ戻す（イベントは発火しない・保存もしない）。
@@ -2366,16 +2367,17 @@
     try {
       _packingActiveIdx = i;
       _packingEntries = pat.entries;
-      if (pat.mode === 'air' && _currentTransport !== 'domestic') {
+      const effMode = _patternRouteMode(i) || pat.mode;   // 採用される航路のモードを優先（2026-12）
+      if (effMode === 'air' && _currentTransport !== 'domestic') {
         _currentTransport = 'air';
         if (sel) sel.value = '航空（AIR）';
         _containerEntries = [];
-      } else if (pat.mode && _currentTransport !== 'domestic') {
+      } else if (effMode && _currentTransport !== 'domestic') {
         _currentTransport = 'sea';
-        _currentSeaSub = pat.mode;
-        const LABELS = { fcl: '海上（FCL）', lcl: '海上（LCL）' };
-        if (sel) sel.value = LABELS[pat.mode];
-        _containerEntries = pat.mode === 'lcl' ? [] : (Array.isArray(pat.containers) ? pat.containers : _containerEntries);
+        _currentSeaSub = effMode;
+        const LABELS = { fcl: '海上（FCL）', lcl: '海上（LCL）', roro: '海上（RORO）', conv: '海上（在来船）' };
+        if (sel) sel.value = LABELS[effMode];
+        _containerEntries = effMode === 'fcl' ? (Array.isArray(pat.containers) ? pat.containers : _containerEntries) : [];
       }
       // 案ごとの貿易条件：行の「適用する貿易条件」の判定も、その案の値で引き直す（イベントは出さず、行の判定だけ更新）
       if (incoSel && pat.incoterms !== undefined && pat.incoterms !== null && pat.incoterms !== incoSel.value) {
@@ -2468,6 +2470,7 @@
     _applyPatternQtyLinks(i);
     _applyPatternRouteLinks(i);
     _renderRouteEntries();
+    _applyRouteMode();                  // 採用した航路にモードがあれば、案のモードより航路のモードを使う
     renderQtyPatternBar();
     if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
     if (typeof scheduleSnapshot === 'function') scheduleSnapshot();
@@ -2560,7 +2563,7 @@
     bar.hidden = false;   // 1 つだけのときも常に出す（「＋」から案を足せる入口）
     const act = _packingPatterns[_packingActiveIdx] || {};
     const label = p => p.name || `パターン${_packingPatterns.indexOf(p) + 1}`;
-    const modeOf = p => (p && (p.mode === 'fcl' || p.mode === 'lcl' || p.mode === 'air')) ? p.mode : '';
+    const modeOf = p => { const k = p ? (_patternRouteMode(_packingPatterns.indexOf(p)) || p.mode) : ''; return (k === 'fcl' || k === 'lcl' || k === 'air') ? k : ''; };
     if (tab) tab.dataset.qpat = multi ? (modeOf(act) || 'other') : '';
     if (hd) { hd.hidden = !multi; hd.textContent = multi ? label(act) : ''; hd.title = multi ? '編集中のパターン：' + label(act) : ''; }
     // ブラウザのタブのように並べる（名前のダブルクリックで改名・ドラッグで並べ替え・× で削除・「＋」で追加）
@@ -3775,6 +3778,67 @@
   // 1 本ずつ。往復で往路／復路の指定が無い航路は、従来どおり 1 本目＝往路・2 本目＝復路として 2 本まで）。
   // r.adopt は表示用に同期（'adopt'＝採用・'reject'＝不採用・''＝未定）。物量パターンの航路の紐付け（routeLinks）は enabled のまま。
   function _rAdopted(r) { return !!r && !r.ng && r.enabled !== false; }
+  // ===== 航路ごとの輸送モード（2026-12） =====
+  // r.mode＝'fcl'|'lcl'|'roro'|'conv'|'air'（空＝見積のモードのまま）。採用した航路（往復は往路）のモードが見積の輸送モードになる。
+  // 優先：採用した航路のモード ＞ 物量パターン（案）のモード。② ルートのモードのボタンを押すと、採用中の航路のモードもそれに直す。
+  const ROUTE_MODES = { fcl: 'FCL', lcl: 'LCL', roro: 'RO/RO', conv: '在来船', air: 'AIR' };
+  window.ROUTE_MODES = ROUTE_MODES;
+  function _curModeKey() {
+    if (_currentTransport === 'air') return 'air';
+    if (_currentTransport === 'sea') return ROUTE_MODES[_currentSeaSub] ? _currentSeaSub : 'fcl';
+    return '';
+  }
+  // 見積のモードを決める航路（採用した航路のうち、往復なら往路を先に・無ければ上から 1 本目）
+  function _primaryAdopted(list) {
+    list = list || _routeEntries || [];
+    const ad = list.filter(_rAdopted);
+    if (!ad.length) return null;
+    if (dirIsRound(_currentDirection)) { const o = ad.find(r => r.leg === 'out'); if (o) return o; }
+    return ad[0];
+  }
+  let _routeModeApplying = false;
+  function _applyRouteMode() {
+    if (_currentTransport === 'domestic') return false;
+    const r = _primaryAdopted();
+    if (!r || !ROUTE_MODES[r.mode] || r.mode === _curModeKey()) return false;
+    _routeModeApplying = true;
+    try { setTransport(r.mode); } finally { _routeModeApplying = false; }
+    return true;
+  }
+  window.applyRouteMode = _applyRouteMode;
+  // 物量パターン i を表示したときに採用される航路のモード（画面は変えない）
+  function _patternRouteMode(i) {
+    const pat = _packingPatterns[i];
+    const links = (pat && pat.routeLinks) || {};
+    const list = (_routeEntries || []).map(r => {
+      const c = Object.assign({}, r);
+      if (r.rid && Object.prototype.hasOwnProperty.call(links, r.rid)) c.enabled = !!links[r.rid];
+      return c;
+    });
+    _routesNormalize(list);
+    const p = _primaryAdopted(list);
+    return p && ROUTE_MODES[p.mode] ? p.mode : '';
+  }
+  window.patternRouteMode = _patternRouteMode;
+  // ② ルートのモードのボタン（人が押したとき）：採用中の航路のモードもそれに合わせる
+  document.addEventListener('click', e => {
+    if (!e.isTrusted) return;
+    const b = e.target.closest && e.target.closest('#seaAirBtns .cond-prim-btn[data-transport]');
+    if (!b) return;
+    setTimeout(() => {
+      const k = b.dataset.transport;
+      if (!ROUTE_MODES[k]) return;
+      const r = _primaryAdopted();
+      if (!r || r.mode === k) return;
+      r.mode = k;
+      _renderRouteEntries(); _routeSaved();
+      if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
+      if (typeof quoteShowToast === 'function') {
+        const nm = String(r.plan || '').trim() || [r.pol, r.pod].filter(Boolean).join(' → ') || r.carrier || '採用中の航路';
+        quoteShowToast('採用中の航路「' + nm + '」の輸送モードも ' + ROUTE_MODES[k] + ' にしました', 'info', 2600);
+      }
+    }, 0);
+  });
   function _rGroup(r) {
     if (!dirIsRound(_currentDirection)) return 'one';
     return r.leg === 'out' || r.leg === 'ret' ? r.leg : 'auto';
@@ -3815,19 +3879,19 @@
       _recordPatternRouteState(k);
     }
     _recordPatternRouteState(i);
-    _routesNormalize(); _renderRouteEntries(); _routeSaved(); _triggerCarrierBmFetch();
+    _routesNormalize(); _renderRouteEntries(); _applyRouteMode(); _routeSaved(); _triggerCarrierBmFetch();
   };
   window.rejectRoute = function (i) {
     const r = _routeEntries[i]; if (!r) return;
     r.enabled = false; r.adopt = 'reject';
     _recordPatternRouteState(i);
-    _routesNormalize(); _renderRouteEntries(); _routeSaved(); _triggerCarrierBmFetch();
+    _routesNormalize(); _renderRouteEntries(); _applyRouteMode(); _routeSaved(); _triggerCarrierBmFetch();
   };
   window.unsetRoute = function (i) {
     const r = _routeEntries[i]; if (!r) return;
     r.enabled = false; r.adopt = '';
     _recordPatternRouteState(i);
-    _routesNormalize(); _renderRouteEntries(); _routeSaved(); _triggerCarrierBmFetch();
+    _routesNormalize(); _renderRouteEntries(); _applyRouteMode(); _routeSaved(); _triggerCarrierBmFetch();
   };
   // 互換：旧ボタン（✓）と同じ入口。採用 ⇔ 未定
   window.cycleRouteAdopt = function (i) {
@@ -3928,12 +3992,22 @@
       const foot = document.createElement('div'); foot.className = 'z2-rl-boxfoot';
       foot.innerHTML = '<span class="z2-rl-boxttl"></span><span class="z2-rl-sp"></span><button type="button" class="z2-rl-cancel" onclick="routeAddCancel()">キャンセル</button>';
       box.insertBefore(foot, box.firstChild);
+      // 航路の名前（案の名前＝r.plan）。id を付けない（gatherAllData が案件の項目として保存しないように）
+      const nm = document.createElement('div'); nm.className = 'z2-rl-namerow';
+      nm.innerHTML = '<label class="z2-rl-nmwrap"><span class="z2-rl-namelbl">航路の名前<small>任意</small></span>'
+        + '<input type="text" class="z2-rl-name" maxlength="40" autocomplete="off" placeholder="例）案1・FCL直行案・ONE経由" title="カードの見出しに出る名前（画面の整理用・見積書には出ません）"></label>'
+        + '<label class="z2-rl-mdwrap"><span class="z2-rl-namelbl">輸送モード</span><select class="z2-rl-mode" title="この航路の輸送モード。採用した航路のモードが、見積の輸送モードになります">'
+        + '<option value="">（見積のモードのまま）</option>'
+        + Object.keys(ROUTE_MODES).map(k => '<option value="' + k + '">' + ROUTE_MODES[k] + '</option>').join('') + '</select></label>';
+      foot.after(nm);
+      nm.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addRouteEntry(); } });
     }
     return box;
   }
   window.routeAddOpen = function () {
     if (_rlEditIdx != null) window.routeAddCancel();
     _rlAdding = true; _renderRouteEntries(true);
+    { const m = _modeEl(); if (m) m.value = _curModeKey(); }   // 新しい航路の輸送モードは、いまの見積のモードから
     const pol = document.getElementById('z2Pol'); if (pol) { pol.focus(); }
   };
   window.routeAddCancel = function () {
@@ -3945,8 +4019,10 @@
     if (typeof onZ2CarrierChange === 'function') onZ2CarrierChange();
   };
   const _FORM_IDS = ['z2Carrier', 'z2Service', 'z2CarrierRole', 'z2ActualCarrier', 'z2Pol', 'z2Via', 'z2Pod', 'z2Icd', 'z2Tt'];
-  function _readForm() { const o = {}; _FORM_IDS.forEach(id => { const e = document.getElementById(id); o[id] = e ? e.value : ''; }); return o; }
-  function _restoreForm(o) { _FORM_IDS.forEach(id => { const e = document.getElementById(id); if (e && o && id in o) e.value = o[id]; }); }
+  function _nameEl() { return document.querySelector('#z2RlBox .z2-rl-name'); }
+  function _modeEl() { return document.querySelector('#z2RlBox .z2-rl-mode'); }
+  function _readForm() { const o = {}; _FORM_IDS.forEach(id => { const e = document.getElementById(id); o[id] = e ? e.value : ''; }); const n = _nameEl(); o.__name = n ? n.value : ''; const m = _modeEl(); o.__mode = m ? m.value : ''; return o; }
+  function _restoreForm(o) { _FORM_IDS.forEach(id => { const e = document.getElementById(id); if (e && o && id in o) e.value = o[id]; }); const n = _nameEl(); if (n && o && '__name' in o) n.value = o.__name; const m = _modeEl(); if (m && o && '__mode' in o) m.value = o.__mode; }
   function _placeRlBox() {
     const card = document.getElementById('zone2Card');
     const list = document.getElementById('z2RouteList');
@@ -3992,6 +4068,7 @@
     if (role) extra.push(_escMulti(role));
     if (r.actualCarrier) extra.push('実運送人 ' + _escMulti(r.actualCarrier));
     if (r.icd) extra.push('🚉 ' + _escMulti(r.icd));
+    const modeTag = ROUTE_MODES[r.mode] ? `<span class="z2-rc-mode is-${r.mode}" title="この航路の輸送モード（採用すると見積の輸送モードになります）">${ROUTE_MODES[r.mode]}</span>` : '';
     const badge = ad ? '<span class="z2-rc-badge is-adopt">✓ 採用</span>' : rej ? '<span class="z2-rc-badge is-reject">不採用</span>' : '';
     // Design 42r-4：使用不可＝赤い札＋2 行目の下に理由 1 行（空なら「理由：未入力」・押すと理由を直す）。採用にはできない
     const ngTag = ng ? '<span class="z2-rc-badge is-ng">🚫 使用不可</span>' : '';
@@ -4006,7 +4083,7 @@
     const canAdopt = !ad && !ng;
     const cls = 'z2-rcard' + (ad ? ' is-adopt' : '') + (rej ? ' is-reject' : '') + (ng ? ' is-ng' : '');
     return `<div class="${cls}" data-i="${i}">`
-      + `<div class="z2-rc-head"><span class="z2-route-drag z2-rc-drag" title="ドラッグして並び替え">⠿</span>${nameHtml}${badge}${_legBtn(r, i)}${ngTag}<span class="z2-rl-sp"></span>`
+      + `<div class="z2-rc-head"><span class="z2-route-drag z2-rc-drag" title="ドラッグして並び替え">⠿</span>${modeTag}${nameHtml}${badge}${_legBtn(r, i)}${ngTag}<span class="z2-rl-sp"></span>`
       + (canAdopt ? `<button type="button" class="z2-rc-link z2-rc-adopt" onclick="adoptRoute(${i})">採用にする</button>` : '')
       + `<button type="button" class="z2-rc-edit" onclick="editRouteEntry(${i})">✎ 直す</button>`
       + `<button type="button" class="z2-rc-edit z2-rc-dup" onclick="duplicateRoute(${i})" title="この航路を複製する（採用はしない）">⧉ 複製</button>`
@@ -4104,6 +4181,10 @@
     const via = (document.getElementById('z2Via')?.value || '').trim();
     const pod = (document.getElementById('z2Pod')?.value || '').trim();
     const tt  = (document.getElementById('z2Tt')?.value || '').trim();
+    const plan = (_nameEl()?.value || '').trim().slice(0, 40);   // 航路の名前（案の名前）
+    // 航路の輸送モード：箱が開いていれば欄の値、航路がまだ無いとき（最初の入力欄）は、いまの見積のモード
+    const boxOpen = _routeEntries.length > 0;
+    const mode = boxOpen ? (ROUTE_MODES[_modeEl()?.value] ? _modeEl().value : '') : _curModeKey();
     const icd = (document.getElementById('z2Icd')?.value || '').trim();   // ICD（インランドデポ）：POD の国がインドのとき（js/icd.js）。POL/POD と同じく、次の航路追加のあとも残す
     if (!carrier && !pol && !pod) {
       if (typeof quoteShowToast==='function') quoteShowToast('⚠️ キャリアまたはPOL/PODを入力してください', 'warn', 1800);
@@ -4112,10 +4193,11 @@
     // carrier=契約先（ブッキング/支払先）、carrierRole=その役割、actualCarrier=実運送人（実際の船会社）
     if (_rlEditIdx != null && _routeEntries[_rlEditIdx]) {
       // ✎ 直す：その場で書き換える（採用・不採用・使用不可・案の名前・区間・往路／復路・rid はそのまま）
-      Object.assign(_routeEntries[_rlEditIdx], { carrier, service, carrierRole, actualCarrier, pol, via, pod, icd, tt });
+      Object.assign(_routeEntries[_rlEditIdx], { carrier, service, carrierRole, actualCarrier, pol, via, pod, icd, tt, plan, mode });
       _rlEditIdx = null; _rlEditBackup = null; _rlAdding = false;
       _renderRouteEntries();
       _clearCarrierFields();
+      _applyRouteMode();
       _routeSaved(); _triggerCarrierBmFetch();
       return;
     }
@@ -4123,7 +4205,7 @@
     _pendingRouteFlags = null;
     // 新しい航路は、同じグループにまだ採用が無ければ採用、あれば未定（採用は 1 本だけ）
     const _nr = { carrier, service, carrierRole, actualCarrier, pol, via, pod, icd, tt,
-                  enabled: flags.enabled, ng: flags.ng, ngReason: flags.ngReason, rid: flags.rid || _newRouteId(), leg: flags.leg || '', plan: flags.plan || '', adopt: flags.adopt || '', segs: Array.isArray(flags.segs) ? flags.segs : [] };
+                  enabled: flags.enabled, ng: flags.ng, ngReason: flags.ngReason, rid: flags.rid || _newRouteId(), leg: flags.leg || '', plan: plan || flags.plan || '', adopt: flags.adopt || '', segs: Array.isArray(flags.segs) ? flags.segs : [], mode: mode || flags.mode || '' };
     if (_nr.enabled && !_nr.ng) {
       const g = _rGroup(_nr);
       if (_routeEntries.filter(x => _rAdopted(x) && _rGroup(x) === g).length >= _rGroupMax(g)) { _nr.enabled = false; _nr.adopt = ''; }
@@ -4135,6 +4217,7 @@
     }
     _renderRouteEntries();
     _clearCarrierFields();
+    _applyRouteMode();
     document.getElementById('z2Pol')?.focus();   // 欄の並び（POL → POD → キャリア）の先頭へ
     _routeSaved();
     _triggerCarrierBmFetch();
@@ -4151,6 +4234,7 @@
     if (actualEl) { actualEl.value = ''; }
     const ttEl = document.getElementById('z2Tt');
     if (ttEl) { ttEl.value = ''; }
+    const nmEl = _nameEl(); if (nmEl) nmEl.value = '';
     if (typeof onZ2CarrierChange === 'function') onZ2CarrierChange();
   }
 
@@ -4229,6 +4313,7 @@
     set('z2Tt', r.tt);
     _rlEditIdx = i; _rlAdding = false;
     _renderRouteEntries(true);
+    { const n = _nameEl(); if (n) n.value = r.plan || ''; const m = _modeEl(); if (m) m.value = ROUTE_MODES[r.mode] ? r.mode : ''; }
     if (typeof onZ2CarrierChange === 'function') onZ2CarrierChange();
     if (typeof window.icdRefresh === 'function') window.icdRefresh();
     if (typeof window.rfOpenCarrier === 'function') window.rfOpenCarrier();
@@ -4253,6 +4338,7 @@
         carrier: src.carrier || '', service: src.service || '',
         carrierRole: src.carrierRole || '', actualCarrier: src.actualCarrier || '',
         pol: src.pol || '', via: src.via || '', pod: src.pod || '', icd: src.icd || '', tt: src.tt || '',
+        mode: ROUTE_MODES[src.mode] ? src.mode : '',
         enabled: src.ng ? false : src.enabled !== false, ng: !!src.ng, ngReason: src.ng ? (src.ngReason || '') : '',
         rid: _newRouteId(), leg: ''
       };
