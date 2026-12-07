@@ -91,7 +91,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   // 見積書：並べて
   await p.evaluate(() => window.caseComboOpen()); await p.waitForTimeout(150);
-  await p.evaluate(() => document.querySelector('#qcmbModal [data-qcmb="all"]').click());
+  await p.evaluate(() => document.querySelector('#qcmbModal [data-qcmb="all"]').click()); await p.waitForTimeout(600); await goOn();
   D = await doc();
   const parts = await p.evaluate(() => [...document.querySelectorAll('#qdPreview .qd-page, #qdPreview .qd-sheet')].map(e => e.textContent));
   ok('「全部の案を並べて出す」＝両方の案が見積書に出る', /FCL案/.test(D) && /LCL案/.test(D), D.slice(0, 200));
