@@ -274,3 +274,8 @@
 #tab-quote-make #previewBox .pv-btns > .pv-btn-pdf { order: 9; }
 #tab-quote-make #previewBox .pv-btns > .pv-btn-close { order: 8; }
 #tab-quote-make #previewBox .pv-btns > .pv-copy-msg { order: 10; }
+
+/* 軽量化（2026-12）：御見積書の画面を開いている間は、後ろの見積入力（数万の要素）の描画・スタイル計算を止める。
+   大きさは直前の大きさを覚えさせる（auto）ので、閉じたときのスクロール位置は変わらない。値の読み取りには影響しない。 */
+body:has(#quoteDocOverlay.open) > .app { content-visibility: hidden; contain-intrinsic-size: auto 2000px; }
+@media print { body:has(#quoteDocOverlay.open) > .app { content-visibility: visible; } }

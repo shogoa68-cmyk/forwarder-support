@@ -448,18 +448,19 @@
     const left = new Map(other);
     return list.filter(el => { const k = keyOf(el); const n = left.get(k) || 0; if (n > 0) { left.set(k, n - 1); return false; } return true; });
   }
-  let _hlTimer = null, _busy = false;
+  let _hlTimer = null, _busy = false, _gen = 0;
   function changed(tag) {
     const pv = $('qdPreview');
     const q = Q();
     if (!pv || typeof window.buildQuoteDocHTML !== 'function') { if (q.refreshQuoteDoc) q.refreshQuoteDoc(); return; }
     const before = blocks(pv);
     const tmp = document.createElement('div');
-    tmp.innerHTML = window.buildQuoteDocHTML();
+    const html = window.buildQuoteDocHTML(), gen = ++_gen;
+    tmp.innerHTML = html;
     const after = blocks(tmp);
     const gone = picks(before, counts(after));
     const go = () => {
-      q.refreshQuoteDoc();
+      q.refreshQuoteDoc(gen === _gen ? html : undefined);   // 比べるために作った用紙をそのまま使う（その間にほかの変更があったら作り直す）
       const now = blocks(pv);
       const added = picks(now, counts(before));
       flash(added, tag, gone.length > 0);

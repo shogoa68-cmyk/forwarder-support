@@ -1177,9 +1177,9 @@
     openQuoteDoc();
   }
 
-  function refreshQuoteDoc() {
+  function refreshQuoteDoc(html) {   // html：作り済みの用紙（quote-doc-58.js の比べる処理が作ったもの・2 回作らないため）
     const prev = document.getElementById('qdPreview');
-    if (prev) prev.innerHTML = buildQuoteDocHTML();
+    if (prev) prev.innerHTML = typeof html === 'string' ? html : buildQuoteDocHTML();
     _renderIssuerSummary();
     // 英語出力で訳せなかった文の件数を、英訳辞書のボタンに出す
     const jc = document.getElementById('qdJeCnt');

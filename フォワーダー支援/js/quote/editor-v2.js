@@ -67,7 +67,7 @@
     const chips = [f('qf-received') && '受信 ' + f('qf-received').slice(5), f('qf-date') && '発行 ' + f('qf-date').slice(5), f('qf-valid-until') && '有効 ' + f('qf-valid-until').slice(5)].filter(Boolean);
     const txt = 'その他の情報（受信日・発行日・有効期限・関連番号・タグ・参照資料）' + (chips.length ? '：' + chips.join(' ・ ') : '') + (open ? '  ▴ 畳む' : '  ▾ 入力欄を開く');
     if (b.textContent !== txt) b.textContent = txt;
-    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (b.getAttribute('aria-expanded') !== String(open)) b.setAttribute('aria-expanded', String(open));
   }
 
   // ②ルート・③貨物・物量：入力済みの条件を「チップの 1 行」で見せる（DOM は変えず、ステップの先頭に要約の帯を 1 つ足す）。
@@ -106,7 +106,7 @@
     });
     const vol = $('section-volume'), b = $('e2PackBtn'); if (!vol || !b) return;
     const open = vol.classList.contains('e2-pack-open'), t = '荷姿・換算・シミュレーターなどの詳細' + (open ? '  ▴ 畳む' : '  ▾ 開く');
-    if (b.textContent !== t) b.textContent = t; b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (b.textContent !== t) b.textContent = t; if (b.getAttribute('aria-expanded') !== String(open)) b.setAttribute('aria-expanded', String(open));
   }
   // 上部ツールバー：案件名・状態・緊急・保存状態
   function buildTitle() {
@@ -331,7 +331,7 @@
   window.addEventListener('resize', () => syncRailWidth());
   // 右レールの帯は、ツールバー（保存・PDF）の下に付いて動く（スクロール後も上に隙間ができない）
   let railTopRaf = 0;
-  const syncRailTop = () => { railTopRaf = 0; const tb = $('saveToolbar'), tab = $('tab-quote-make'); if (!tb || !tab) return; const r = tb.getBoundingClientRect(); tab.style.setProperty('--e2-rail-top', Math.max(0, Math.round(r.bottom + 8)) + 'px'); };
+  const syncRailTop = () => { railTopRaf = 0; const tb = $('saveToolbar'), rail = document.querySelector('#tab-quote-make .quote-right-col'); if (!tb || !rail) return; const r = tb.getBoundingClientRect(); const v = Math.max(0, Math.round(r.bottom + 8)) + 'px'; if (rail.style.getPropertyValue('--e2-rail-top') !== v) rail.style.setProperty('--e2-rail-top', v); };   // 右の帯だけに書く（見積タブに書くとタブ全体＝数万の要素のスタイルを計算し直すため）・同じ値なら書かない
   const kickRailTop = () => { if (!railTopRaf) railTopRaf = requestAnimationFrame(syncRailTop); };
   window.addEventListener('scroll', kickRailTop, { passive: true }); window.addEventListener('resize', kickRailTop);
   function go(n, quiet) {
