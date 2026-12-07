@@ -42,3 +42,10 @@
 #fhStarSheet .fh-star-opt b { font-size: 15px; }
 #fhStarSheet .fh-star-opt small { font-size: 12px; color: #667085; font-weight: 400; line-height: 1.5; }
 #fhStarSheet .fh-star-opt:disabled { opacity: .65; cursor: not-allowed; background: var(--surface-2, #f2f4f7); }
+
+/* 表記ゆれの無い未登録の行（2026-12）：主ボタン［☆ マスターに登録］と同じ登録が下の表記の行にも並んで分かりにくかったため、
+   表記の行は出さない。［⋯ その他］を開いたときだけ、表記の行を「→ 別名にする」などのために出す（☆ の登録ボタンは出さない） */
+#statsPane-fix .stats-nm-table tr.fh-single-new:not(.fh-more-on) .stats-chip { display: none !important; }
+#statsPane-fix .stats-nm-table tr.fh-single-new .stats-chip .stats-vote-btn,
+#statsPane-fix .stats-nm-table tr.fh-single-new .stats-chip .stats-syn-star,
+#statsPane-fix .stats-nm-table tr.fh-single-new .stats-chip .fh-star1 { display: none !important; }
