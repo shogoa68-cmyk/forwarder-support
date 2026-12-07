@@ -148,7 +148,7 @@ const ENV_PRESETS: Record<CpEnvName, { base: string; openidUrl: string; scopeBas
 };
 
 export type CpConfig = {
-  env: CpEnvName; base: string; clientTokenUrl: string; openidUrl: string; openidScope: string;
+  env: CpEnvName; base: string; clientTokenUrl: string; openidUrl: string; openidScope: string; writeScope: string; organizationId: string;
   clientId: string; clientSecret: string; appId: string; userEmail: string; userPassword: string;
 };
 
@@ -170,6 +170,10 @@ export function resolveConfig(get: (k: string) => string | undefined): CpConfig 
     clientTokenUrl: cleanVal(get('CP_TOKEN_URL')) || base + '/Token',
     openidUrl: cleanVal(get('CP_OPENID_URL')) || pre.openidUrl,
     openidScope: cleanVal(get('CP_OPENID_SCOPE')) || 'openid ' + pre.scopeBase + '/read',
+    // 書き込み（取引の作成）のときだけ使うスコープ。読み取り用のトークンとは別に取る（読み取りは read のまま）。
+    writeScope: cleanVal(get('CP_OPENID_SCOPE_WRITE')) || 'openid ' + pre.scopeBase + '/read ' + pre.scopeBase + '/write',
+    // 取引を作る組織の ID（サイバーポートの「会社を管理する」＞組織）。秘密ではないが、画面からは変えられないようサーバー側で持つ。
+    organizationId: cleanVal(get('CP_ORGANIZATION_ID')),
     clientId: cleanVal(get('CP_CLIENT_ID')),
     clientSecret: cleanVal(get('CP_CLIENT_SECRET')),
     appId: cleanVal(get('CP_APP_ID')),
@@ -202,4 +206,50 @@ export function safeEqual(a: string, b: string): boolean {
   const n = Math.max(a.length, b.length);
   for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i % a.length) ^ b.charCodeAt(i % b.length));
   return diff === 0;
+}
+
+// ============================================================
+// 書き込み（第 1 段：取引の作成だけ）。通すのは決まった 1 つの操作だけで、任意のパスは呼べない。
+//   POST /API/v2/Trades/Create（organizationId・tradeType・tradeName）
+//   画面から来た値はここで形を確かめ、必要な項目だけで送る本文を作り直す（余計な項目は捨てる）。
+// ============================================================
+export function writeOpPath(op: unknown): string | null {
+  return op === 'trade_create' ? '/API/v2/Trades/Create' : null;
+}
+export const ORG_ID_RE = /^[A-Za-z0-9_-]{1,20}$/;
+
+export function cleanTradeName(raw: unknown): string {
+  return String(raw == null ? '' : raw).normalize('NFKC').replace(/[\s\u3000]+/g, ' ').trim();
+}
+
+export function validateTradeCreate(input: unknown, organizationId: string):
+  { ok: true; body: { organizationId: string; tradeType: 'Export' | 'Import'; tradeName: string } } | { ok: false; reason: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: '送る内容が正しくありません' };
+  const o = input as Record<string, unknown>;
+  if (!ORG_ID_RE.test(organizationId)) return { ok: false, reason: '取引を作る組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません' };
+  const tradeType = o.tradeType === 'Export' || o.tradeType === 'Import' ? o.tradeType : null;
+  if (!tradeType) return { ok: false, reason: '取引の種別は Export（輸出）か Import（輸入）です' };
+  const tradeName = cleanTradeName(o.tradeName);
+  if (!tradeName) return { ok: false, reason: '取引名（基幹 REF#）が空です' };
+  if (tradeName.length > 100) return { ok: false, reason: '取引名は 100 文字までです' };
+  if (/[\u0000-\u001f\u007f<>]/.test(tradeName)) return { ok: false, reason: '取引名に使えない文字が入っています' };
+  // 番号の頭（EXP／IMP）と種別が食い違うものは作らない（取り違えの防止）
+  const head = tradeName.slice(0, 3).toUpperCase();
+  if ((head === 'EXP' && tradeType !== 'Export') || (head === 'IMP' && tradeType !== 'Import')) {
+    return { ok: false, reason: '取引名の頭（' + head + '）と種別（' + tradeType + '）が合いません' };
+  }
+  return { ok: true, body: { organizationId, tradeType, tradeName } };
+}
+
+// 取引の一覧（Trades/Search の応答）から、同じ取引名・取引番号のものを探す（大文字小文字・空白は無視）。
+export function findSameTrade(data: unknown, name: string): { tradeNo: string; tradeName: string } | null {
+  const list = Array.isArray(data) ? data : (data && typeof data === 'object' && Array.isArray((data as { items?: unknown }).items) ? (data as { items: unknown[] }).items : []);
+  const key = (v: unknown) => cleanTradeName(v).replace(/ /g, '').toUpperCase();
+  const k = key(name);
+  for (const x of list) {
+    if (!x || typeof x !== 'object') continue;
+    const t = x as Record<string, unknown>;
+    if (key(t.tradeName) === k || key(t.tradeNo) === k) return { tradeNo: String(t.tradeNo ?? ''), tradeName: String(t.tradeName ?? '') };
+  }
+  return null;
 }

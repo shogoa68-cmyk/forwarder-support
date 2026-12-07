@@ -2954,7 +2954,15 @@
   function idPanelHtml(L, t) {
     const p = _idp;
     if (p.loading) return '<div class="oid-pane"><p>サイバーポートで取引「' + esc(L.val) + '」を探しています…</p></div>';
-    if (p.err) return '<div class="oid-pane is-err"><p>' + esc(p.err) + '</p><div class="oj-crow-foot"><button type="button" class="opm-link" data-oid="cancel">閉じる</button></div></div>';
+    if (p.creating) return '<div class="oid-pane"><p>サイバーポートに取引「' + esc(L.val) + '」を作っています…</p></div>';
+    if (p.err) {
+      // 取引が見つからないとき：管理者だけ、その番号で取引を作れる（サイバーポートへの書き込み）
+      const mk = p.notFound ? (isCpAdmin()
+        ? '<p class="oj-hint">管理者は、この番号を取引名にした取引をサイバーポートに作れます（' + (p.dir === 'export' ? '輸出' : p.dir === 'import' ? '輸入' : '向き未定') + '）。作った取引は、最初は自社の組織だけが見られます。</p>'
+        : '<p class="oj-hint">サイバーポートに取引を作れるのは管理者だけです。必要なら管理者に頼んでください。</p>') : '';
+      const btn = p.notFound && isCpAdmin() && p.dir ? '<button type="button" class="opm-btn opm-btn-pri" data-oid="cpcreate">🛰 サイバーポートに取引を作る</button>' : '';
+      return '<div class="oid-pane is-err"><p>' + esc(p.err) + '</p>' + mk + '<div class="oj-crow-foot"><button type="button" class="opm-link" data-oid="cancel">閉じる</button>' + btn + '</div></div>';
+    }
     const tr = p.trade || {};
     if (!t && tr.no && AUTO.trades) t = AUTO.trades.get(normId(tr.no)) || null;   // 取引番号ですでに追いかけている
     let h = '<div class="oid-pane"><dl class="oid-dl"><dt>取引番号</dt><dd>' + esc(tr.no) + '</dd>' + (tr.name ? '<dt>取引名</dt><dd>' + esc(tr.name) + '</dd>' : '') +
@@ -3024,7 +3032,7 @@
     try {
       const tr = await cpFind(v);
       CPL.set(v, tr ? { st: 'found', no: String(gv(tr, 'tradeNo') || v), name: String(gv(tr, 'tradeName') || '') } : { st: 'none' });
-      if (!tr) return done({ err: 'サイバーポートに「' + v + '」の取引（取引名・取引番号）が見つかりませんでした。番号を確かめるか、サイバーポートに登録されたあとでもう一度確かめてください。' });
+      if (!tr) return done({ err: 'サイバーポートに「' + v + '」の取引（取引名・取引番号）が見つかりませんでした。番号を確かめるか、サイバーポートに登録されたあとでもう一度確かめてください。', notFound: true, dir: L.dir || idDir(v) || '' });
       const ctns = scanCtns(tr);
       try { const c = await window.CyberPort.get('/API/v2/Trades/GetContainers/' + encodeURIComponent(gv(tr, 'tradeNo'))); scanCtns(c && c.data, ctns); } catch (e) { /* コンテナ一覧が取れなくても続ける */ }
       const no = String(gv(tr, 'tradeNo') || v), type = String(gv(tr, 'tradeType') || '');
@@ -3034,6 +3042,35 @@
     } catch (e) {
       CPL.set(v, { st: 'err', why: cpErrText(e) });
       done({ err: (e && e.code === 'login' ? 'ログインが必要です。' : e && e.code === 'nofunction' ? 'サイバーポートとの接続（サーバー側）がまだ準備されていません。' : 'サイバーポートに問い合わせできませんでした：' + ((e && e.message) || e)) });
+    }
+  }
+  const isCpAdmin = () => window._myRole === 'admin';
+  // サイバーポートに取引を作る（管理者だけ・本番への書き込み）。取引名＝基幹 REF#・種別＝向き。組織はサーバー側の設定。
+  async function idCreate(kind, id, n) {
+    const p = _idp; if (!p || !p.notFound || p.creating || !isCpAdmin()) return;
+    const L = idLegs(kind, id).find(x => x.n === n); if (!L || !L.val) return;
+    const v = normId(L.val), dir = p.dir, tradeType = dir === 'export' ? 'Export' : dir === 'import' ? 'Import' : '';
+    if (!tradeType) { toast('⚠️ 輸出か輸入かが決まっていないため、取引を作れません', 'warn', 4000); return; }
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({
+      title: 'サイバーポートに取引を作りますか？',
+      lines: ['取引名：' + v, '種別：' + (tradeType === 'Export' ? '輸出（Export）' : '輸入（Import）'),
+        'サイバーポートの本番に、取引を 1 件作ります。最初は自社の組織だけが見られます（相手先は加わりません）。'],
+      irreversible: '作った取引は、このアプリからは消せません（消すときはサイバーポートの画面で操作します）。',
+      okLabel: '取引を作る' }) : false;
+    if (!ok) return;
+    const done = q => { if (_idp && _idp.kind === kind && _idp.id === id && _idp.n === n) { _idp = Object.assign({ kind, id, n }, q); idRerender(); } };
+    done(Object.assign({}, p, { creating: true }));
+    try {
+      const r = await window.CyberPort.tradeCreate({ tradeName: v, tradeType });
+      const no = String(r.tradeNo || (r.data && r.data.tradeNo) || '');
+      CPL.set(v, { st: 'found', no: no || v, name: v });
+      toast('🛰 サイバーポートに取引を作りました' + (no ? '（取引番号 ' + no + '）' : ''), 'success', 5000);
+      const mine = idKeys(kind, id, n);
+      done({ trade: { no: no || v, name: v, type: tradeType, status: '' }, dir, bl: mine.bl, bk: mine.bk, ctn: mine.ctn, title: (kind === 'case' ? caseTitle(rowById(id)) : (jobById(id) || {}).title) || '' });
+      renderTab();
+    } catch (e) {
+      if (e && e.code === 'exists') { toast('この番号の取引は、すでにサイバーポートにあります' + (e.tradeNo ? '（取引番号 ' + e.tradeNo + '）' : ''), 'info', 4500); CPL.delete(v); idCheck(kind, id, n); return; }
+      done(Object.assign({}, p, { creating: false, err: '取引を作れませんでした：' + ((e && e.message) || e) }));
     }
   }
   async function idWatch(sec) {
@@ -3062,6 +3099,7 @@
     if (a === 'check') idCheck(kind, id, +b.dataset.n);
     else if (a === 'cancel') { _idp = null; idRerender(); }
     else if (a === 'watch') idWatch(sec);
+    else if (a === 'cpcreate') idCreate(kind, id, _idp ? _idp.n : 0);
     else if (a === 'crreg') crRegister(kind, id, +b.dataset.n);
     else if (a === 'crbm') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
   });

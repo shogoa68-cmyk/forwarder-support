@@ -146,7 +146,7 @@ function makeEnv(extra = {}) {
   return env;
 }
 
-function load(env, fetchImpl, { member = true, user = 'taro@example.com', sb = null } = {}) {
+function load(env, fetchImpl, { member = true, user = 'taro@example.com', sb = null, role = 'member' } = {}) {
   // CP_TARGET=single … ダッシュボード貼り付け用の 1 枚版（supabase/cp-proxy-single/index.ts）を試験する
   const entry = process.env.CP_TARGET === 'single' ? path.join(dir, '../../cp-proxy-single/index.ts') : path.join(dir, 'index.ts');
   const src = readFileSync(entry, 'utf8').replace(/^import .*$/gm, '');
@@ -155,11 +155,11 @@ function load(env, fetchImpl, { member = true, user = 'taro@example.com', sb = n
   const DenoFake = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
   const createClient = (_url, key) => (key === 'SERVICE-KEY-123' && sb) ? sb : ({
     auth: { getUser: async () => (user ? { data: { user: { email: user } }, error: null } : { data: null, error: { message: 'x' } }) },
-    rpc: async () => ({ data: member, error: null }),
+    rpc: async (name) => ({ data: name === 'get_my_role' ? role : member, error: null }),
   });
-  const fn = new Function('Deno', 'createClient', 'safeEqual', 'runWatchBatch', 'allowRate', 'backoffMs', 'buildQuery', 'classifyStatus', 'matchAllowed', 'truncate', 'isOriginAllowed', 'parseOrigins', 'formBody', 'resolveConfig', 'tokenFromResponse', 'fetch', 'setTimeout', 'console', js);
+  const fn = new Function('Deno', 'createClient', 'safeEqual', 'runWatchBatch', 'allowRate', 'backoffMs', 'buildQuery', 'classifyStatus', 'matchAllowed', 'truncate', 'isOriginAllowed', 'parseOrigins', 'formBody', 'resolveConfig', 'tokenFromResponse', 'findSameTrade', 'validateTradeCreate', 'writeOpPath', 'fetch', 'setTimeout', 'console', js);
   const noWait = (cb) => { cb(); return 0; };
-  fn(DenoFake, createClient, L.safeEqual, WT.runWatchBatch, L.allowRate, L.backoffMs, L.buildQuery, L.classifyStatus, L.matchAllowed, L.truncate, L.isOriginAllowed, L.parseOrigins, L.formBody, L.resolveConfig, L.tokenFromResponse, fetchImpl, noWait, { log() {}, error() {}, warn(m) { warnings.push(String(m)); } });
+  fn(DenoFake, createClient, L.safeEqual, WT.runWatchBatch, L.allowRate, L.backoffMs, L.buildQuery, L.classifyStatus, L.matchAllowed, L.truncate, L.isOriginAllowed, L.parseOrigins, L.formBody, L.resolveConfig, L.tokenFromResponse, L.findSameTrade, L.validateTradeCreate, L.writeOpPath, fetchImpl, noWait, { log() {}, error() {}, warn(m) { warnings.push(String(m)); } });
   return handler;
 }
 
@@ -547,6 +547,87 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
   h = load(makeEnv({ CP_WATCH_SECRET: WS, SUPABASE_SERVICE_ROLE_KEY: SK }), net({ api: (init, u) => (u.includes('ImportContainers') ? R(200, [impRec]) : R(200, [])) }), { sb: mkSb(st) });
   r = await runW(h, { action: 'watch_run' });
   eq([r.status, r.j.summary.saveErrors], [200, 1], '保存に失敗しても入口は落ちない・件数を返す');
+}
+
+// ============ ③ 書き込み（取引の作成・管理者だけ） ============
+{
+  // 形の確認
+  const V = (o, org = 'ORG_01') => L.validateTradeCreate(o, org);
+  eq(V({ tradeType: 'Export', tradeName: ' exp2611303-00 ' }), { ok: true, body: { organizationId: 'ORG_01', tradeType: 'Export', tradeName: 'exp2611303-00' } }, '書き込み：取引名は前後の空白を外す');
+  ok(V({ tradeType: 'Export', tradeName: 'EXP1' }, '').ok === false, '書き込み：組織 ID が無ければ断る');
+  ok(V({ tradeType: 'Export', tradeName: 'EXP1' }, 'a/b').ok === false, '書き込み：組織 ID の形が違えば断る');
+  ok(V({ tradeType: 'Both', tradeName: 'EXP1' }).ok === false, '書き込み：種別は Export／Import だけ');
+  ok(V({ tradeType: 'Export', tradeName: '' }).ok === false, '書き込み：取引名が空なら断る');
+  ok(V({ tradeType: 'Export', tradeName: 'x'.repeat(101) }).ok === false, '書き込み：取引名は 100 文字まで');
+  ok(V({ tradeType: 'Export', tradeName: 'EXP<script>' }).ok === false, '書き込み：記号 < > は断る');
+  ok(V({ tradeType: 'Import', tradeName: 'EXP2611303-00' }).ok === false, '書き込み：EXP の番号で輸入の取引は作らない');
+  ok(V({ tradeType: 'Export', tradeName: 'IMP2611303-00' }).ok === false, '書き込み：IMP の番号で輸出の取引は作らない');
+  eq(V({ tradeType: 'Export', tradeName: 'EXP1', organizationId: 'EVIL', message: 'x' }).body.organizationId, 'ORG_01', '書き込み：組織 ID は画面からは指定できない');
+  eq(L.findSameTrade([{ tradeNo: 'EXP_1', tradeName: 'exp 1' }], 'EXP1'), { tradeNo: 'EXP_1', tradeName: 'exp 1' }, '同じ取引：取引名（大小・空白は無視）');
+  eq(L.findSameTrade({ items: [{ tradeNo: 'EXP1', tradeName: 'z' }] }, 'exp1'), { tradeNo: 'EXP1', tradeName: 'z' }, '同じ取引：取引番号でも');
+  eq(L.findSameTrade([{ tradeNo: 'EXP_2', tradeName: 'EXP12' }], 'EXP1'), null, '同じ取引：部分一致は別物');
+  const c = L.resolveConfig((k) => ({ CP_ORGANIZATION_ID: ' ORG_01 ' })[k]);
+  ok(c.organizationId === 'ORG_01' && /\/read /.test(c.writeScope) && /\/write$/.test(c.writeScope) && !/write/.test(c.openidScope), '設定：書き込み用のスコープは別・読み取り用には write を足さない');
+  ok(L.matchAllowed('/API/v2/Trades/Create') === null, '書き込み：GET の口からは今も取引を作れない');
+
+  const ENVW = makeEnv({ CP_ORGANIZATION_ID: 'ORG_01', SUPABASE_SERVICE_ROLE_KEY: 'SERVICE-KEY-123' });
+  const mkLog = () => { const rows = []; return { rows, sb: { from: (t) => ({ insert: async (r) => { rows.push([t, r]); return { error: null }; } }) } }; };
+  const body = { action: 'write', op: 'trade_create', tradeType: 'Export', tradeName: 'EXP2611303-00' };
+
+  // 管理者でない → 403・何も通信しない
+  let f = net(); let lg = mkLog();
+  let h = load(ENVW, f, { role: 'member', sb: lg.sb });
+  let r = await call(h, body);
+  eq([r.status, r.j.error, f.calls.length], [403, 'not_admin', 0], '書き込み：管理者でなければ 403・通信しない');
+
+  // 作成できる：先に検索 → POST は 1 回・本文は決まった 3 項目・書き込み用スコープ
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : u.endsWith('/Trades/Create') ? R(201, { tradeNo: 'EXP_20261207000001', tradeName: 'EXP2611303-00' }) : R(500, 'x')) });
+  lg = mkLog(); h = load(ENVW, f, { role: 'admin', sb: lg.sb });
+  r = await call(h, body);
+  eq([r.status, r.j.ok, r.j.tradeNo], [200, true, 'EXP_20261207000001'], '書き込み：取引を作り、取引番号を返す');
+  const posts = f.api().filter((x) => x.init.method === 'POST');
+  eq(posts.length, 1, '書き込み：POST は 1 回だけ');
+  eq(JSON.parse(posts[0].init.body), { organizationId: 'ORG_01', tradeType: 'Export', tradeName: 'EXP2611303-00' }, '書き込み：送る本文は決まった 3 項目だけ');
+  ok(f.api()[0].url.includes('/Trades/Search?keyword=EXP2611303-00'), '書き込み：先に同じ取引が無いかを検索する');
+  ok(f.user().some((x) => /\/write/.test(form(x.init).scope)), '書き込み：利用者トークンは write のスコープで取る');
+  ok(f.user().some((x) => !/\/write/.test(form(x.init).scope)), '書き込み：検索（読み取り）は read のトークンのまま');
+  ok(lg.rows.some(([t, x]) => t === 'cp_write_log' && x.ok === true && x.trade_no === 'EXP_20261207000001' && x.who === 'taro@example.com'), '書き込み：だれが何を作ったかを記録する');
+
+  // 同じ取引がある → 409・POST しない
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, [{ tradeNo: 'EXP_9', tradeName: 'EXP2611303-00' }]) : R(201, {})) });
+  lg = mkLog(); h = load(ENVW, f, { role: 'admin', sb: lg.sb });
+  r = await call(h, body);
+  eq([r.status, r.j.error, r.j.tradeNo], [409, 'exists', 'EXP_9'], '書き込み：同じ取引があれば作らない（409）');
+  eq(f.api().filter((x) => x.init.method === 'POST').length, 0, '書き込み：同じ取引があるときは POST しない');
+
+  // 5xx は自動でやり直さない（二重に作らないため）
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : R(503, 'down')) });
+  h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  r = await call(h, body);
+  eq([r.status, r.j.error, f.api().filter((x) => x.init.method === 'POST').length], [502, 'write_unknown', 1], '書き込み：5xx でもやり直さない（POST は 1 回）');
+  // 401 はトークンを取り直して 1 回だけやり直す
+  let n401 = 0;
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : (n401++ === 0 ? R(401, 'exp') : R(201, { tradeNo: 'EXP_X' }))) });
+  h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  r = await call(h, body);
+  eq([r.status, r.j.tradeNo, f.api().filter((x) => x.init.method === 'POST').length], [200, 'EXP_X', 2], '書き込み：401 のときだけ取り直して 1 回やり直す');
+  // 書き込みの権限が無い（write のトークンが取れない）
+  f = net({ user: (init) => (/\/write/.test(form(init).scope) ? R(400, { error: 'invalid_scope' }) : R(200, { access_token: UTOK, expires_in: 3600 })), api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : R(201, {})) });
+  h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  r = await call(h, body);
+  eq(r.j.error, 'write_token_failed', '書き込み：write のトークンが取れなければ分かる言葉で返す');
+  // 組織 ID が未設定 → 400・通信しない
+  f = net(); h = load(makeEnv(), f, { role: 'admin' });
+  r = await call(h, body);
+  eq([r.status, r.j.error, f.calls.length], [400, 'bad_input', 0], '書き込み：組織 ID が未設定なら断る・通信しない');
+  // 知らない操作
+  h = load(ENVW, net(), { role: 'admin' });
+  eq((await call(h, { action: 'write', op: 'trade_delete' })).j.error, 'bad_op', '書き込み：決まった操作以外は断る');
+  // 回数の制限（10 分に 5 回）
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, [{ tradeNo: 'E', tradeName: 'EXP2611303-00' }]) : R(201, {})) });
+  h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  const sts = []; for (let i = 0; i < 6; i++) sts.push((await call(h, body)).status);
+  eq(sts, [409, 409, 409, 409, 409, 429], '書き込み：10 分に 5 回まで');
 }
 
 console.log(`\ncp-proxy 試験：${pass} 件合格 / ${failN} 件失敗`);

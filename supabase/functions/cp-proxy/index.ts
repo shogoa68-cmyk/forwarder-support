@@ -1,14 +1,18 @@
 // ============================================================
-// 🧪 サイバーポート（Cyber Port Ver.2）用 Edge Function（Supabase / Deno）— 読み取り専用
+// 🧪 サイバーポート（Cyber Port Ver.2）用 Edge Function（Supabase / Deno）— 読み取り＋取引の作成（管理者だけ）
 //
 // 役目：メンバーのブラウザとサイバーポートの API の間に立つ窓口。
 //   ・接続情報（client_id / client_secret）とトークンはここだけが持つ（ブラウザには渡さない）
-//   ・通すのは「読み取りの GET」だけ（logic.ts の ALLOWED_GET）。送信・返信・編集・削除などは呼べない
+//   ・通すのは「読み取りの GET」（logic.ts の ALLOWED_GET）と、決まった書き込み 1 つ（取引の作成＝writeOpPath）だけ。
+//     送信・返信・編集・削除・帳票などは呼べない
 //   ・ログイン済みのチームメンバーだけが使える（workfolder と同じ確認）
 //
 // 呼び方（POST・JSON・Authorization: Bearer <ログイン中のアクセストークン>）
 //   {action:'ping'}                              → 接続情報でトークンが取れるかだけ確かめる（API は呼ばない）
 //   {action:'get', path:'/API/v2/…', query:{…}}  → 許可された読み取り API を 1 回呼ぶ
+//   {action:'write', op:'trade_create', tradeName, tradeType}
+//       → 取引を 1 件作る（書き込みの第 1 段。管理者だけ・同じ取引名があれば作らない・記録は cp_write_log）
+//         組織 ID は CP_ORGANIZATION_ID（画面からは指定できない）。利用者トークンは書き込み用（read＋write）を別に取る。
 //
 // 予約実行（毎朝・毎夕の動静確認）専用の入口：ヘッダー x-cp-watch-secret に合言葉（CP_WATCH_SECRET）を付けて呼ぶ。
 //   {action:'watch_run', n:5}  → 追跡中の案件を古い順・急ぐ順に n 件（最大 10）確認し、結果を表に保存する（Supabase の pg_cron から）
@@ -25,13 +29,15 @@
 //   CP_USER_EMAIL / CP_USER_PASSWORD … 橋渡し用「API接続用ユーザー」のメールアドレスとパスワード
 //   CP_ALLOWED_ORIGINS … 画面を公開している URL（カンマ区切り。例：https://example.github.io。余計な引用符・空白・末尾の / は無視する）
 //   CP_WATCH_SECRET … 予約実行の合言葉（24 文字以上のランダムな文字列。pg_cron 側の Vault にも同じ値を入れる）。未設定なら予約実行は無効
+//   CP_ORGANIZATION_ID … 取引を作る組織の ID（書き込みを使うときだけ。未設定なら取引の作成は断る）
+//   CP_OPENID_SCOPE_WRITE … 書き込み用のスコープ（通常は設定しない＝read と write）
 //   CP_ENV        … sandbox にすると検証環境（省略時は本番）。接続情報は同じ環境どうしの組を使う
 //   CP_BASE_URL / CP_TOKEN_URL / CP_OPENID_URL / CP_OPENID_SCOPE … 通常は設定しない（環境ごとの公式の既定値を使う）
 //   ※ SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY は Supabase が自動で渡す
 // 手順は docs/サイバーポート連携-セットアップ.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { allowRate, backoffMs, buildQuery, classifyStatus, formBody, isOriginAllowed, matchAllowed, parseOrigins, resolveConfig, safeEqual, tokenFromResponse, truncate } from './logic.ts';
+import { allowRate, backoffMs, buildQuery, classifyStatus, findSameTrade, formBody, isOriginAllowed, matchAllowed, parseOrigins, resolveConfig, safeEqual, tokenFromResponse, truncate, validateTradeCreate, writeOpPath } from './logic.ts';
 import { runWatchBatch } from './watch.ts';
 import type { TargetResult, WatchTarget } from './watch.ts';
 
@@ -63,7 +69,7 @@ const fail = (req: Request, status: number, code: string, message: string, extra
   json(req, { ok: false, error: code, message, ...extra }, status);
 
 // ---------- 本人確認：ログイン中のチームメンバーか ----------
-async function authUser(req: Request): Promise<{ email: string } | null> {
+async function authUser(req: Request): Promise<{ email: string; admin: () => Promise<boolean> } | null> {
   const auth = req.headers.get('authorization') ?? '';
   if (!auth.toLowerCase().startsWith('bearer ')) return null;
   const userClient = createClient(SB_URL, SB_ANON, {
@@ -73,7 +79,11 @@ async function authUser(req: Request): Promise<{ email: string } | null> {
   if (error || !data?.user?.email) return null;
   const { data: isMember, error: e2 } = await userClient.rpc('is_team_member');
   if (e2 || isMember !== true) return null;
-  return { email: data.user.email.toLowerCase() };
+  return {
+    email: data.user.email.toLowerCase(),
+    // 管理者か（書き込みのときだけ確かめる）。画面の出し分けとは別に、ここでも必ず確かめる。
+    admin: async () => { const r = await userClient.rpc('get_my_role'); return !r.error && r.data === 'admin'; },
+  };
 }
 
 // ---------- 設定（鍵は呼び出しのたびに読む＝secrets を更新しても再デプロイ不要） ----------
@@ -141,8 +151,10 @@ async function getClientToken(force = false): Promise<string> {
 //   公式：POST <B2C の token>（grant_type=password・client_id＝アプリケーションID・scope）→ access_token。
 //   スコープは既定で読み取り（read）だけ（logic.ts resolveConfig）。
 let _userTok: { v: string; exp: number } | null = null;
-async function getUserToken(force = false): Promise<string> {
-  if (!force && _userTok && _userTok.exp > Date.now()) return _userTok.v;
+let _writeTok: { v: string; exp: number } | null = null;
+async function getUserToken(force = false, write = false): Promise<string> {
+  const cache = write ? _writeTok : _userTok;
+  if (!force && cache && cache.exp > Date.now()) return cache.v;
   const c = cfg();
   if (!c.appId || !c.userEmail || !c.userPassword) {
     throw new CpError('cp_user_not_configured', 503, 'API接続用ユーザーの情報が未設定です（CP_APP_ID / CP_USER_EMAIL / CP_USER_PASSWORD）');
@@ -152,7 +164,7 @@ async function getUserToken(force = false): Promise<string> {
     r = await fetch(c.openidUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: formBody({ grant_type: 'password', client_id: c.appId, username: c.userEmail, password: c.userPassword, response_type: 'token id_token', scope: c.openidScope }),
+      body: formBody({ grant_type: 'password', client_id: c.appId, username: c.userEmail, password: c.userPassword, response_type: 'token id_token', scope: write ? c.writeScope : c.openidScope }),
       signal: AbortSignal.timeout(20_000),
     });
   } catch (_e) {
@@ -168,12 +180,92 @@ async function getUserToken(force = false): Promise<string> {
     const err = typeof j.error === 'string' ? j.error : '';
     const desc = typeof j.error_description === 'string' ? truncate(j.error_description.split(/\r?\n/)[0], 200) : '';
     const detail = [err, desc].filter(Boolean).join(': ') || truncate(text, 120);
+    if (write) {
+      throw new CpError('write_token_failed', 502,
+        '書き込み用のトークンを取得できませんでした（' + r.status + '）。API接続用ユーザーに書き込み（write）の権限があるか、CP_OPENID_SCOPE_WRITE を確認してください',
+        { upstreamStatus: r.status, detail });
+    }
     throw new CpError('user_token_failed', 502,
       'API接続用ユーザーのトークンを取得できませんでした（' + r.status + '）。アプリケーションID・メールアドレス・パスワードと、そのユーザーがAPI用に登録されているかを確認してください',
       { upstreamStatus: r.status, detail });
   }
-  _userTok = { v: got.token, exp: got.exp };
+  if (write) _writeTok = { v: got.token, exp: got.exp }; else _userTok = { v: got.token, exp: got.exp };
   return got.token;
+}
+
+// ---------- 書き込み API を 1 回だけ呼ぶ ----------
+// 取引の作成は「やり直すと 2 件できる」おそれがあるため、通信エラー・5xx でも自動ではやり直さない。
+// 認証切れ（401＝相手は処理していない）のときだけ、トークンを取り直して 1 回やり直す。
+async function callWrite(path: string, payload: unknown): Promise<{ status: number; data: unknown }> {
+  const c = cfg();
+  for (let pass = 0; pass < 2; pass++) {
+    const clientToken = await getClientToken(pass > 0);
+    const userToken = await getUserToken(pass > 0, true);
+    let r: Response;
+    try {
+      r = await fetch(c.base + path, {
+        method: 'POST',
+        headers: { 'X-Authorization': clientToken, Authorization: 'Bearer ' + userToken, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch (_e) {
+      throw new CpError('write_unknown', 502, 'サイバーポートからの返事が届きませんでした。取引ができているかもしれないので、もう一度「サイバーポートで確認」してから作り直してください');
+    }
+    const text = await r.text().catch(() => '');
+    if (r.ok) {
+      let data: unknown = null;
+      if (text) { try { data = JSON.parse(text); } catch (_e) { data = text; } }
+      return { status: r.status, data };
+    }
+    if (r.status === 401 && pass === 0) { _clientTok = null; _writeTok = null; continue; }
+    const cls = classifyStatus(r.status);
+    const msg = r.status === 403 ? 'サイバーポートに書き込みを拒否されました（API接続用ユーザー・組織に取引を作る権限があるか確認してください）'
+      : r.status >= 500 ? 'サイバーポート側のエラーです。取引ができているかもしれないので、もう一度「サイバーポートで確認」してから作り直してください'
+      : cls.message;
+    throw new CpError(r.status >= 500 ? 'write_unknown' : cls.kind, 502, msg, { upstreamStatus: r.status, detail: truncate(text, 300) });
+  }
+  throw new CpError('upstream_auth', 502, 'サイバーポートに認証を拒否されました');
+}
+
+// ---------- 書き込みの記録（だれが・いつ・何を）。表が無くても書き込みそのものは止めない ----------
+async function writeLog(row: Record<string, unknown>): Promise<void> {
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!key) return;
+  try {
+    const sb = createClient(SB_URL, key, { auth: { persistSession: false } });
+    const r = await sb.from('cp_write_log').insert(row);
+    if (r.error) console.warn(JSON.stringify({ event: 'write_log_failed', error: truncate(r.error.message, 200) }));
+  } catch (_e) { /* 記録の失敗で本体を止めない */ }
+}
+
+const writeHits = new Map<string, number[]>();
+async function handleWrite(req: Request, user: { email: string; admin: () => Promise<boolean> }, body: Record<string, unknown>): Promise<Response> {
+  if (body.op !== 'trade_create' || !writeOpPath(body.op)) return fail(req, 400, 'bad_op', '不明な書き込みです');
+  if (!(await user.admin())) return fail(req, 403, 'not_admin', 'サイバーポートへの書き込みは管理者だけができます');
+  if (!allowRate(writeHits, user.email, Date.now(), 5, 10 * 60_000)) return fail(req, 429, 'rate_limited', '書き込みが続いています。10 分ほど待ってください');
+  const c = cfg();
+  const v = validateTradeCreate(body, c.organizationId);
+  if (!v.ok) return fail(req, 400, 'bad_input', v.reason);
+  const log = { who: user.email, op: 'trade_create', trade_name: v.body.tradeName, trade_type: v.body.tradeType, organization_id: v.body.organizationId };
+  // 先に同じ取引名・取引番号の取引が無いかを確かめる（二重に作らない）
+  const s = await callGet('/API/v2/Trades/Search' + (buildQuery({ keyword: v.body.tradeName }) as { qs: string }).qs);
+  const same = findSameTrade(s.data, v.body.tradeName);
+  if (same) {
+    await writeLog({ ...log, ok: false, trade_no: same.tradeNo, error: 'exists' });
+    return fail(req, 409, 'exists', 'サイバーポートに同じ取引がすでにあります（取引番号 ' + same.tradeNo + '）', { tradeNo: same.tradeNo, tradeName: same.tradeName });
+  }
+  try {
+    const res = await callWrite(writeOpPath('trade_create') as string, v.body);
+    const d = (res.data && typeof res.data === 'object' ? res.data : {}) as Record<string, unknown>;
+    const tradeNo = String(d.tradeNo ?? '');
+    await writeLog({ ...log, ok: true, trade_no: tradeNo || null, status: res.status });
+    console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'write', op: 'trade_create', status: res.status }));
+    return json(req, { ok: true, op: 'trade_create', status: res.status, data: res.data, tradeNo });
+  } catch (e) {
+    if (e instanceof CpError) await writeLog({ ...log, ok: false, status: (e.extra.upstreamStatus as number) ?? null, error: e.code });
+    throw e;
+  }
 }
 
 // ---------- 読み取り API を 1 回呼ぶ（認証切れ 1 回・通信/5xx は最大 3 回まで再試行） ----------
@@ -332,6 +424,7 @@ Deno.serve(async (req: Request) => {
         env: c.env, apiHost: new URL(c.base).host, tokenHost: new URL(c.clientTokenUrl).host, openidHost: new URL(c.openidUrl).host,
       });
     }
+    if (body.action === 'write') return await handleWrite(req, user, body);
     if (body.action === 'get') {
       const name = matchAllowed(body.path);
       if (!name) return fail(req, 403, 'path_not_allowed', 'この API は許可されていません（読み取り用の一部だけ使えます）');
