@@ -131,6 +131,7 @@
 #tab-quote-make #tableBody .ptr-chip.is-missing { border-color: #f5c27a !important; background: #fff4e0 !important; color: #9a4a06 !important; }
 #tab-quote-make #tableBody .ptr-chip:hover { filter: brightness(.97); text-decoration: underline; }
 #tab-quote-make #tableBody tr.ptr-off .subcon-subgroup-leg { color: #667085; text-decoration: line-through; }
+#tab-quote-make #tableBody tr.subcon-group-header.ptr-off .subcon-group-label { color: #667085; text-decoration: line-through; }
 @media print { #tab-quote-make #tableBody .ptr-chip { display: none !important; } }
 
 .ptr-pop { position: fixed; z-index: 10080; width: min(420px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 12px 14px; border: 1px solid #d0d5dd; border-radius: 10px; background: #fff; color: #1d2433; box-shadow: 0 10px 28px rgba(16, 24, 40, .18); font-size: 14px; }
@@ -161,3 +162,5 @@
   .ptr-pop .ptr-opt { min-height: 44px; }
   .ptr-pop .ptr-f button { min-height: 44px; }
 }
+/* 御見積書の航路の行：採用中の航路の名前（案の名前）＝ quote-pdf.js buildSubject の .qd-route-plan */
+.qd-route-plan { display: inline-block; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; font-weight: 700; font-size: .92em; line-height: 1.45; white-space: nowrap; }

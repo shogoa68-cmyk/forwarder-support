@@ -316,7 +316,11 @@
     // 反映する（パターンA/Bをそれぞれ出力したときに上書きし合わないように）
     const _multi = (typeof window.getOutputPatternViews === 'function') && !!window.getOutputPatternViews();
     const patternName = (!_multi && typeof window.getActivePatternName === 'function') ? window.getActivePatternName() : null;   // 併記出力は全案を含むためパターン名は付けない
-    const parts = [hdr.ref, hdr.customer, personH, patternName].map(safe).filter(Boolean);
+    // 採用中の航路の名前（案の名前）もファイル名に入れる（航路の案ごとに出したとき上書きし合わないように・物量パターン名と同じなら重ねない）
+    const _routes = (!_multi && typeof getConditions === 'function') ? ((getConditions() || {}).routes || []) : [];
+    const routePlans = [...new Set(_routes.map(r => String(r.plan || '').trim()).filter(Boolean))]
+      .filter(n => n !== String(patternName || '').trim()).join('・');
+    const parts = [hdr.ref, hdr.customer, personH, patternName, routePlans].map(safe).filter(Boolean);
     if (parts.length) return parts.join('_');
     const today = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' }).replace(/-/g, '');
     return '御見積書_' + today;
@@ -447,7 +451,10 @@
           let carrierHtml = esc(front);
           if (emphCarrier && carrierHtml.includes(esc(emphCarrier))) carrierHtml = carrierHtml.replace(esc(emphCarrier), `<span class="qd-carrier">${esc(emphCarrier)}</span>`);
           if (r.actualCarrier) carrierHtml += (carrierHtml ? ' ' : '') + `as <span class="qd-carrier">${esc(r.actualCarrier)}</span>`;
-          const html = [carrierHtml, esc(rt), esc(tt)].filter(Boolean).join('　');
+          // 採用中の航路の名前（案の名前・例「FCL直行案」）を先頭に。「案の名前」のスイッチ（#qf-pattern-names）が OFF なら出さない
+          const plan = String(r.plan || '').trim();
+          const planHtml = plan && loadPatternNames() ? `<span class="qd-route-plan">${esc(plan)}</span>` : '';
+          const html = [planHtml, carrierHtml, esc(rt), esc(tt)].filter(Boolean).join('　');
           meta.push([label, { html }]);
         }
       });
