@@ -117,6 +117,15 @@ function getUnitConversion(selectId, targetUnit) {
 
 // 寸法として使えない値（空・NaN・0・負数）が1つでもあれば true。負の CBM/CW や 0 割りを防ぐ
 function _badDims(a, b, c) { return [a, b, c].some(v => !(v > 0)); }
+// 何か入力がある行か（空の行は黙って飛ばしてよいが、入力のある行を外したときは知らせる）
+function _rowHasInput(row) {
+  return ['l', 'w', 'h', 'weight'].some(k => String(row.querySelector('[data-key="' + k + '"]')?.value ?? '').trim() !== '');
+}
+// 寸法・重量が足りない（または 0・マイナス）ため計算から外した行を知らせる（合計が黙って少なくならないように）
+function _warnSkipped(list) {
+  if (!list || !list.length) return;
+  quoteShowToast('⚠️ 行' + list.join('・') + ' は寸法・重量が足りない（または 0・マイナス）ため、合計に入れていません', 'warning', 6000);
+}
 // 個数の読み取り：空・0・負数は 1 個扱い
 function _qtyOr1(v) { const n = parseInt(v, 10); return n > 0 ? n : 1; }
 
@@ -585,14 +594,14 @@ function calcAirCW() {
   const { unit, factor } = getUnitConversion('air-unit', 'cm');
   const wrap = document.getElementById('air-rows-wrap');
   const rows = wrap.querySelectorAll('.calc-multi-row');
-  const results = [];
+  const results = [], skipped = [];
   for (const row of rows) {
     const lInput = parseFloat(row.querySelector('[data-key="l"]').value);
     const wInput = parseFloat(row.querySelector('[data-key="w"]').value);
     const hInput = parseFloat(row.querySelector('[data-key="h"]').value);
     const weight = parseFloat(row.querySelector('[data-key="weight"]').value);
     const qty    = _qtyOr1(row.querySelector('[data-key="qty"]').value);
-    if (_badDims(lInput,wInput,hInput) || !(weight >= 0)) continue;
+    if (_badDims(lInput,wInput,hInput) || !(weight >= 0)) { if (_rowHasInput(row)) skipped.push([...rows].indexOf(row) + 1); continue; }
     const meta  = getRowMeta(row);
     // cm 換算で計算式に投入。divisor は IATA 6000 / Express 5000 / Courier 4000 から選択
     const divisor = parseInt(document.getElementById('air-divisor')?.value, 10) || 6000;
@@ -603,6 +612,7 @@ function calcAirCW() {
     results.push({ l, w, h, lInput, wInput, hInput, weight, qty, volW1, cw1, cwTot: SharedCalc.airChargeableWeight(weight*qty, volW1*qty), tag: weight>=volW1?'W':'V', ...meta });
   }
   if (results.length === 0) { quoteShowToast('⚠️ すべての値を入力してください', 'warning'); return; }
+  _warnSkipped(skipped);
 
   if (results.length === 1) {
     const r   = results[0];
@@ -659,14 +669,14 @@ function calcLclRT() {
   const { unit, factor } = getUnitConversion('lcl-unit', 'cm');
   const wrap = document.getElementById('lcl-rows-wrap');
   const rows = wrap.querySelectorAll('.calc-multi-row');
-  const results = [];
+  const results = [], skipped = [];
   for (const row of rows) {
     const lInput = parseFloat(row.querySelector('[data-key="l"]').value);
     const wInput = parseFloat(row.querySelector('[data-key="w"]').value);
     const hInput = parseFloat(row.querySelector('[data-key="h"]').value);
     const weight = parseFloat(row.querySelector('[data-key="weight"]').value);
     const qty    = _qtyOr1(row.querySelector('[data-key="qty"]').value);
-    if (_badDims(lInput,wInput,hInput) || !(weight >= 0)) continue;
+    if (_badDims(lInput,wInput,hInput) || !(weight >= 0)) { if (_rowHasInput(row)) skipped.push([...rows].indexOf(row) + 1); continue; }
     const meta  = getRowMeta(row);
     // cm 換算で計算式に投入（CBM = L*W*H[cm] / 1e6）
     const l = lInput * factor, w = wInput * factor, h = hInput * factor;
@@ -678,6 +688,7 @@ function calcLclRT() {
       tag: wTon1>=cbm1?'W':'M', ...meta });
   }
   if (results.length === 0) { quoteShowToast('⚠️ すべての値を入力してください', 'warning'); return; }
+  _warnSkipped(skipped);
 
   if (results.length === 1) {
     const r   = results[0];
@@ -1640,18 +1651,21 @@ function calcDuty() {
   // 課税価格: 1,000円未満切り捨て
   const cifBase = Math.floor(cifRaw / 1000) * 1000;
 
+  // 小数の誤差で切り捨てが 1 段下がらないよう、小数 6 桁で丸めてから切り捨てる
+  // （例：¥100,000 × 4.1% は 4099.9999… と計算され、以前は ¥4,000 になっていた）
+  const floor100 = v => Math.floor(Math.round(v * 1e6) / 1e6 / 100) * 100;
   // 関税: 課税価格 × 関税率（100円未満切り捨て）
-  const duty    = Math.floor(cifBase * (dutyRate / 100) / 100) * 100;
-  const extra   = Math.floor(cifBase * (extraRate / 100) / 100) * 100;
+  const duty    = floor100(cifBase * (dutyRate / 100));
+  const extra   = floor100(cifBase * (extraRate / 100));
   const totalDuty = duty + extra;
 
   // 消費税の課税標準: 課税価格 + 関税（1,000円未満切り捨て）
   const consTaxBase = Math.floor((cifBase + totalDuty) / 1000) * 1000;
   // 消費税（国税）: 課税標準 × 7.8%（100円未満切り捨て）。地方消費税（2.2%＝国税 × 22/78）と合わせて 10%。
   // 以前は国税を 10% で計算したうえに地方消費税を足していて、税が約 28% 多く出ていた。
-  const consTax     = Math.floor(consTaxBase * 0.078 / 100) * 100;
+  const consTax     = floor100(consTaxBase * 0.078);
   // 地方消費税: 消費税 × 22/78（100円未満切り捨て）
-  const localTax    = Math.floor(consTax * (22/78) / 100) * 100;
+  const localTax    = floor100(consTax * (22/78));
   const totalTax    = totalDuty + consTax + localTax;
   const totalCost   = cifRaw + totalTax;
 
