@@ -195,7 +195,9 @@
       const _estimate   = tr.dataset.estimate === '1'; // 概算（金額は目安。合計には通常どおり加算する）
       // 客先出力・小計・PDF/Excel/CSV の除外は _hideQuote 一本で判定する（PROFIT SHARE も客先には出さない）。
       // 適用期間外は「参考」指定があれば例外的に出力する（金額は括弧書き・合計外のまま、客先へ参考提示したい場合）
-      const _hideQuote  = _hideManual || (_outRange && !_ref) || _ps;
+      // 「参考」で出すのは、サーチャージの適用期間外（outReason='period'）だけ。航路未採用・貿易条件外・表示条件外は、
+      // その案（パターン）の見積書に出さない（以前は「参考」が付いていると理由を問わず出てしまい、パターン別の出力で他の案の行が混ざった）
+      const _hideQuote  = _hideManual || (_outRange && !(_ref && _outReason === 'period')) || _ps;
       if (_hideQuote) _hiddenParents.add(tr.id);
       rows.push({ _type: 'data', taxed, cat, name, pq, un, pc, pp, cd, bq, bc, bp, mk, cost, bill, profit, ppmin: val(`ppmin-${id}`), bpmin: val(`bpmin-${id}`), bphi: val(`bphi-${id}`), note, sv, pt, vf, vt, zc, uid, insInv: (typeof window.rowInsInvoice === 'function' ? window.rowInsInvoice(id) : null), _actual, _ps, _cond, _ref, _estimate, _hideQuote, _hideManual, _outRange, _outReason, _rid: tr.id });
     });
@@ -210,7 +212,7 @@
       if (tr.dataset.excluded === '1') return;  // 除外グループはスキップ
       if (tr.dataset.hideQuote === '1') return; // 見積書非表示の行はスキップ（合計・CSV から除外）
       // 適用期間外のサーチャージはスキップ（客先合計・CSV から除外）。「参考」指定があれば例外的に出力する
-      if (tr.dataset.outRange === '1' && tr.dataset.refInfo !== '1') return;
+      if (tr.dataset.outRange === '1' && !(tr.dataset.refInfo === '1' && tr.dataset.outReason === 'period')) return;
       if (tr.dataset.profitShare === '1') return; // PROFIT SHARE は客先出力から除外
       if (tr.dataset.type === 'subtotal') return; // 小計行スキップ
       const id     = tr.id.replace('row-', '');
@@ -302,7 +304,7 @@
     if (cond && !cond.incoterms && document.getElementById('cond-incoterms')?.value !== '設定なし') document.getElementById('cond-incoterms')?.classList.add('quote-warn-field');   // 「設定なし」は選択済み
     document.querySelectorAll('#tableBody tr[id^="row-"]').forEach(tr => {
       // 客先に出ない行（PROFIT SHARE・見積書に出さない・除外・適用期間外）は確認しない
-      if (tr.dataset.virtual || tr.dataset.profitShare === '1' || tr.dataset.hideQuote === '1' || tr.dataset.excluded === '1' || (tr.dataset.outRange === '1' && tr.dataset.refInfo !== '1')) return;
+      if (tr.dataset.virtual || tr.dataset.profitShare === '1' || tr.dataset.hideQuote === '1' || tr.dataset.excluded === '1' || (tr.dataset.outRange === '1' && !(tr.dataset.refInfo === '1' && tr.dataset.outReason === 'period'))) return;
       const nm   = tr.querySelector('[data-field="nm"]');
       const bp   = tr.querySelector('[data-field="bp"]');
       const un   = tr.querySelector('[data-field="un"]');
