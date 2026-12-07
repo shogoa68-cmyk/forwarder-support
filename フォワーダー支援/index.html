@@ -133,7 +133,7 @@
 <!-- 荷姿・貨物明細のPDF一括取込（文字ベースPDFのテキスト位置抽出）に使用（PDF.js） -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
 <!-- Supabase JS v2（UMDビルド・defer なし：body スクリプトより先に評価が必要） -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<!-- supabase-js は画面の描画を止めないよう、本文の最後（shared/supabase.js の直前）で読み込む -->
 <!-- タッチ端末では、ボタンで欄を開いたときに自動でキーボードを出さない（js/no-autofocus-touch.js） -->
 <script src="js/no-autofocus-touch.js"></script>
 </head>
@@ -5244,6 +5244,8 @@
 </div><!-- /app -->
 
 
+<!-- Supabase 本体（以前は <head> で読み込み、届くまで画面の表示を止めていた） -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <!-- Supabase 初期化・認証ヘルパー -->
 <script src="shared/supabase.js"></script>
 <!-- 共通モジュール（見積支援と共有） -->

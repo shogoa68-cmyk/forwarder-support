@@ -12,7 +12,7 @@
     const h = document.querySelector('.app > .header, body .header');
     const nav = document.querySelector('.cat-nav');   // ヘッダーの下の上段ナビにも重ねない
     const b = Math.max(h ? h.getBoundingClientRect().bottom : 0, nav ? nav.getBoundingClientRect().bottom : 0);
-    c.style.setProperty('--toast-top', Math.max(8, Math.round(b) + 8) + 'px');
+    { const v = Math.max(8, Math.round(b) + 8) + 'px'; if (c.style.getPropertyValue('--toast-top') !== v) c.style.setProperty('--toast-top', v); }
   }
   function bye(el) { if (!el || el.__bye) return; el.__bye = 1; el.classList.remove('visible'); setTimeout(() => el.remove(), 320); }
   function tidy(c) {
