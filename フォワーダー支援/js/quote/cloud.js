@@ -15,6 +15,7 @@
 
   let _sbClient   = null;   // Supabase クライアント（遅延生成）
   let _cloudUser  = null;   // ログイン中ユーザー（null = 未ログイン）
+  let _authReady  = false;  // ログインの確認が終わったか（終わるまでダッシュボードは「案内」も「一覧」も出さない＝ログイン済みの人に案内が一瞬映らないように）
   let _cloudInited = false;
 
   // 案件ステータス定義（順序＝表示順、key は DB 保存値）
@@ -2454,8 +2455,9 @@
   function _renderQpdAuth() {
     const login = document.getElementById('qpdLogin');
     const main  = document.getElementById('qpdMain');
-    if (login) login.hidden = !!_cloudUser;
-    if (main)  main.hidden  = !_cloudUser;
+    // 確認中（_authReady=false）は、どちらも出さない。確認が終わった時点で _renderCloudAuth から改めて呼ばれる
+    if (login) login.hidden = !_authReady || !!_cloudUser;
+    if (main)  main.hidden  = !_authReady || !_cloudUser;
     _renderLocalMigrateNotice();
   }
 
@@ -4850,7 +4852,9 @@
       if (_lockHeldId) _dropLock();
     });
     const c = _getClient();
-    if (!c) { _renderCloudAuth(); return; }
+    if (!c) { _authReady = true; _renderCloudAuth(); return; }
+    // 確認が長引いても（通信が遅い等）、案内が永久に出ないことがないよう、4 秒で「未ログイン」として確定する
+    setTimeout(() => { if (!_authReady) { _authReady = true; _renderCloudAuth(); } }, 4000);
 
     // 「いま画面に反映済みのログインの人」。同じ人のままの通知では何も読み直さない（通信量の削減）。
     // supabase-js は、別のタブから戻ったとき・トークン更新のたびにも「ログインした」通知を出すため、
@@ -4863,13 +4867,14 @@
       if (u && _authUid === u.id) return;          // 通知側（INITIAL_SESSION）が先に処理済み
       _cloudUser = u;
       _authUid = u ? u.id : null;
+      _authReady = true;                           // ログインの確認が終わった（これまでは案内も一覧も出さない）
       _renderCloudAuth();
       if (_cloudUser) {
         _loadProfiles().then(_renderCloudAuth); _initPresence();
         if (typeof window.statsLoadMasterCache === 'function') window.statsLoadMasterCache();   // クラウドのマスターを入力補完（品名・サブコン等）へ
         if (document.body.classList.contains('qp-dash-active')) cloudListPresets(true);
       }
-    });
+    }).catch(() => { _authReady = true; _renderCloudAuth(); });
 
     // ログイン状態変化を監視
     c.auth.onAuthStateChange((_event, session) => {
@@ -4877,6 +4882,7 @@
       const same = !!u && _authUid === u.id;
       _cloudUser = u;   // トークンなど最新のユーザー情報には差し替える
       _authUid = u ? u.id : null;
+      _authReady = true;                           // ログインの確認が終わった（同じ人のままでも、確認自体は終わっている）
       if (same) {
         // 同じ人のまま（タブに戻った・トークン更新）：表示名などを変えたとき以外は何も読み直さない
         if (_event === 'USER_UPDATED') _renderCloudAuth();
