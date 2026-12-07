@@ -43,6 +43,7 @@
     return null;
   }
   window.zscCountryOf = n => { const z = ZONES.find(x => x.n === n); return z ? countryOfZone(z) : null; };
+  window.zscCountryForPort = name => _countryForPort(name);   // 港名 → 国（マスターの港の国 → 主要港の対応表）。国別の注意点（country-hints.js）が使う
 
   // 得意エリア（details.areas）がその国をカバーするか。日本は「日本全国」「関東」など国内のどのエリアでも該当
   function _covers(areas, code) {

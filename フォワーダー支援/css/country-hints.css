@@ -34,3 +34,17 @@ html.editor-v2 #tab-quote-make #section-remark #remarkBody > #cyhBar { order: 3 
 #tab-quote-make .cyh-foot { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: var(--text-xs, 12px); color: #475467; }
 @media (max-width: 600px) { #tab-quote-make .cyh-btn, #tab-quote-make .cyh-tog { min-height: 44px; } }
 @media print { #tab-quote-make .cyh-bar { display: none !important; } }
+#tab-quote-make .cyh-rm-s { display: block; margin-top: 2px; color: #5a6475; font-size: var(--text-xs, 12px); }
+/* ② ルートの画面の要約（#zoneBuilder の下） */
+#tab-quote-make .cyh-route { margin: 12px 0; padding: 8px 12px; border: 1px solid #d0d5dd; border-left: 4px solid #2f5fb3; border-radius: 8px; background: #f8fafd; font-size: var(--text-sm, 13px); color: #1d2939; }
+#tab-quote-make .cyh-route[hidden] { display: none !important; }
+#tab-quote-make .cyh-r-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+#tab-quote-make .cyh-r-h .cyh-btn { margin-left: auto; }
+#tab-quote-make .cyh-r-c { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
+#tab-quote-make .cyh-r-n { font-weight: 700; margin-right: 4px; }
+#tab-quote-make .cyh-r-t { font-size: var(--text-xs, 12px); border-radius: 999px; padding: 1px 8px; background: #fef3f2; color: #b42318; border: 1px solid #fecdca; }
+#tab-quote-make .cyh-r-t:not(.is-miss) { background: #ecfdf3; color: #1e7a4a; border-color: #abefc6; }
+#tab-quote-make .cyh-r-t:not(.is-miss)::before { content: '✓ '; }
+#tab-quote-make .cyh-r-more { font-size: var(--text-xs, 12px); color: #5a6475; }
+@media (max-width: 600px) { #tab-quote-make .cyh-r-h .cyh-btn { margin-left: 0; width: 100%; } }
+@media print { #tab-quote-make .cyh-route { display: none !important; } }

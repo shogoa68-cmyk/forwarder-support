@@ -252,6 +252,27 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click(p, '#opmModal [data-oid="check"]'); await p.waitForTimeout(600);
   const err = await p.evaluate(() => (document.querySelector('#opmModal .oid-pane.is-err') || {}).textContent || '');
   ok('見つからない番号は案内を出す', /見つかりませんでした/.test(err), err);
+  // ---- 見つからない番号は、管理者がサイバーポートに取引を作れる（書き込み）----
+  ok('（管理者）見つからないときは［🛰 サイバーポートに取引を作る］', await p.evaluate(() => !!document.querySelector('#opmModal .oid-pane [data-oid="cpcreate"]')));
+  await p.evaluate(() => {
+    window.__confirms = []; window.uiConfirm = async o => { window.__confirms.push(o); return true; };
+    window.CyberPort.tradeCreate = async o => { window.__cpCalls.push(['create', o]); return { ok: true, tradeNo: 'IMP_20261207000009', data: { tradeNo: 'IMP_20261207000009' } }; };
+  });
+  await click(p, '#opmModal [data-oid="cpcreate"]'); await p.waitForTimeout(800);
+  const cr = await p.evaluate(() => ({ calls: window.__cpCalls.filter(c => c[0] === 'create'), conf: window.__confirms[0], pane: (document.querySelector('#opmModal .oid-pane') || {}).textContent || '', watch: !!document.querySelector('#opmModal .oid-pane [data-oid="watch"]') }));
+  ok('取引を作る前に確認（取引名・種別・消せないこと）', !!cr.conf && cr.conf.lines.join().includes('IMP2611999-00') && /輸入/.test(cr.conf.lines.join()) && /消せません/.test(cr.conf.irreversible || ''), cr.conf);
+  ok('取引名＝基幹 REF#・種別＝輸入（Import）で作る', cr.calls.length === 1 && cr.calls[0][1].tradeName === 'IMP2611999-00' && cr.calls[0][1].tradeType === 'Import', cr.calls);
+  ok('作ったあとは取引番号を出し、そのまま［この取引を追いかける］へ', /IMP_20261207000009/.test(cr.pane) && cr.watch, cr.pane);
+  // 同じ取引があった（409）→ 照合し直す
+  await setId('#opmModal .oid-in[data-oid-n="1"]', 'IMP2611888-00'); await p.waitForTimeout(700);
+  await p.evaluate(() => { window.CyberPort.tradeCreate = async () => { const e = new Error('ある'); e.code = 'exists'; e.tradeNo = 'IMP_X'; throw e; }; });
+  await click(p, '#opmModal [data-oid="cpcreate"]'); await p.waitForTimeout(800);
+  const again = await p.evaluate(() => window.__cpCalls.filter(c => c[0] === 'search' && c[1].keyword === 'IMP2611888-00').length);
+  ok('同じ取引がすでにあると言われたら、照合し直す', again >= 2, again);
+  // 確認でやめたら作らない
+  await p.evaluate(() => { window.uiConfirm = async () => false; window.__made = 0; window.CyberPort.tradeCreate = async () => { window.__made++; return {}; }; });
+  await click(p, '#opmModal [data-oid="cpcreate"]'); await p.waitForTimeout(400);
+  ok('確認で「やめる」なら取引を作らない', await p.evaluate(() => window.__made === 0));
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   // ---- 進行の画面の ID 欄 ----
   await p.evaluate(() => window.opsOpenJob('J2')); await p.waitForTimeout(500);
@@ -285,6 +306,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await r.p.evaluate(() => document.querySelector('#opmModal [data-oid="crreg"]').click()); await r.p.waitForTimeout(900);
     const rq = await r.p.evaluate(() => ({ req: window.__db.master_requests.find(x => x.field === 'sv' && x.value === 'NEW LINE'), vote: window.__db.master_votes.some(v => v.value === 'NEW LINE'), mark: (document.querySelector('#opmModal .oid-cr-mark') || {}).textContent || '' }));
     ok('（メンバー）申請が出る（直接は登録しない）・「申請中」の印', !!rq.req && rq.req.status === 'pending' && !rq.vote && /申請中/.test(rq.mark), rq);
+    await r.p.evaluate(() => { window.CyberPort = Object.assign({}, window.CyberPort, { tradesSearch: async () => ({ data: [] }), tradeCreate: async () => { window.__made = 1; return {}; } }); });
+    await r.p.evaluate(() => document.querySelector('#opmModal [data-oid="check"]').click()); await r.p.waitForTimeout(700);
+    const mp = await r.p.evaluate(() => ({ btn: !!document.querySelector('#opmModal [data-oid="cpcreate"]'), t: (document.querySelector('#opmModal .oid-pane') || {}).textContent || '' }));
+    ok('（メンバー）取引を作るボタンは出ず、管理者に頼む案内', !mp.btn && /管理者だけ/.test(mp.t), mp);
     ok('（メンバー）ページのエラーなし', r.errs.length === 0, r.errs);
     await r.ctx.close();
   }
