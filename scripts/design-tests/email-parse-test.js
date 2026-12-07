@@ -128,4 +128,13 @@ chk('「品名 サイズ 通貨 金額 Per ○○ [/ 注記]」は、金額の�
   its(r).length === 4 && its(r)[0].name === 'BAF' && its(r)[0].unit === '20GP' && its(r)[0].price === 120 && !its(r)[0].note && its(r)[1].name === 'DOCS' && its(r)[1].unit === '40HC' && /Per DOC/.test(its(r)[1].note) && its(r)[2].name === 'SEAL' && its(r)[2].unit === '20DC' && /Per Seal/.test(its(r)[2].note) && its(r)[3].name === 'O/F' && its(r)[3].unit === '40HC' && /subject to local charges/.test(its(r)[3].note), its(r));
 r = p("THC USD 100 per container\nO/F USD 900 per 40HC");
 chk('サイズが金額の前に無い「per container」「per 40HC」は従来どおり単位', its(r)[0].unit.toLowerCase() === 'container' && its(r)[1].unit === '40HC', its(r));
+r = p("OVS (over size / 40' only)\n40' USD 300\nCleaning Fee\nUSD 50\nTYPE: 20’GP\nBAF TEU USD 120");
+chk('金額の無い見出しの行の次が「40\' USD 300」「USD 50」のように品名の無い金額だけなら、見出しを品名にする（サイズは単位へ）・見出しは読めなかった行に出さない',
+  its(r).length === 3 && its(r)[0].name === "OVS (over size / 40' only)" && its(r)[0].unit === "40'" && its(r)[0].price === 300 && its(r)[1].name === 'Cleaning Fee' && its(r)[1].price === 50 && its(r)[2].name === 'BAF' && (r.unread || []).length === 0, [its(r), r.unread]);
+r = p("下記の通りお見積りいたします。\nUSD 50\n\nHandling\n\nUSD 80");
+chk('句点で終わる文・空行をはさんだ行は品名にしない（品名の無い金額は従来どおり読めない）', its(r).length === 0, its(r));
+r = p("TYPE: 40’HQ\nContainer: 20GP x 2");
+chk('コンテナのサイズしか数字の無い行は、読めなかった行に出さない', (r.unread || []).length === 0, r.unread);
+r = p("THC 40HC 45,000");
+chk('サイズ以外の数字（通貨の無い金額）がある行は、従来どおり読めなかった行に出す', (r.unread || []).length === 1, r.unread);
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

@@ -93,7 +93,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     console.log(fails ? 'NG' : 'OK'); await b.close(); srv.close(); process.exit(fails ? 1 : 0);
   }
 
-  const row = await p.evaluate(() => { const r = document.getElementById('hrRow'); return r && { hidden: r.hidden, items: r.querySelectorAll('.hr-item').length, label: r.querySelector('.hr-row-l').textContent, afterChips: !!document.getElementById('dtChips') && document.getElementById('dtChips').nextElementSibling === r, txt: r.innerText }; });
+  const row = await p.evaluate(() => { const r = document.getElementById('hrRow'); return r && { hidden: r.hidden, items: r.querySelectorAll('.hr-item').length, label: r.querySelector('.hr-row-l').textContent, afterChips: (document.getElementById('dtPrio') || document.getElementById('dtChips')).nextElementSibling === r, txt: r.innerText }; });
   ok('ダッシュボードに専用の 1 行（ステータスのチップの直下・求めている 1・対応中 1）', row && !row.hidden && row.items === 2 && /ヘルプ求む\s*1/.test(row.label) && /対応中 1/.test(row.label) && row.afterChips, row);
   ok('閉じたヘルプは出さない・発信者・案件名・ひと言を出す', row && !/古い/.test(row.txt) && /田中 さん/.test(row.txt) && /R-3 見積3/.test(row.txt) && /通関の書類を見てほしい/.test(row.txt), row && row.txt);
   ok('並びは「求めている」が先', await p.evaluate(() => { const it = [...document.querySelectorAll('#hrRow .hr-item')]; return it[0].classList.contains('is-open') && it[1].classList.contains('is-taken'); }));

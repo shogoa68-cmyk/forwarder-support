@@ -1,5 +1,5 @@
 /* 💹 運賃チャート（業界ニュース分析の見方の 1 つ・js/industry-news.js から呼ばれる）
- *   上の段＝アプリに貯まった見積の海上運賃（売単価・仕入単価の平均）／下の段＝業界紙の記事から取り出した運賃・指数（metrics）。
+ *   上の段＝アプリに貯まった見積の海上運賃（航空は 1kg あたり・売単価・仕入単価の平均）／下の段＝業界紙の記事から取り出した運賃・指数（metrics）。
  *   ・2 つは金額の水準も単位も違う（例：SCFI は上海発）ので、同じ目盛りには載せない。上下 2 段に分けるか、
  *     「最初の時点＝100」にそろえて上がり下がりの向きだけを比べる。
  *   ・読むだけ。アプリの運賃は stats.js の statsRateRows()（明細台帳と同じ集め方）、記事は industry-news.js が読み込んだもの。
@@ -9,7 +9,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const DAY = 86400000;
-  const RC = { pol: 'JP', pod: 'VN', unit: '40HC', status: 'presented', gran: 'month', span: 12, ccy: 'USD', series: '', mode: 'split' };
+  const RC = { kind: 'sea', pol: 'JP', pod: 'VN', unit: '40HC', status: 'presented', gran: 'month', span: 12, ccy: 'USD', series: '', mode: 'split' };
   let _ctx = null, _last = null, _loading = false, _wiredRoot = null;
 
   // 状態：提示した見積すべて（下書き・保留・辞退・情報待ちなどは除く）／受注だけ
@@ -17,6 +17,8 @@
   const ymd = t => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const dayNum = s => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : 0; };
   const fmt = (v, ccy) => v == null || !isFinite(v) ? '—' : (ccy === 'JPY' ? '¥' + Math.round(v).toLocaleString('ja-JP') : (ccy ? ccy + ' ' : '') + v.toLocaleString('ja-JP', { maximumFractionDigits: v >= 100 ? 0 : 1 }));
+  // 小さな値（航空の 1kg あたりなど）は小数まで、大きな値は整数で
+  const num = v => (+v).toLocaleString('ja-JP', { maximumFractionDigits: Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2 });
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // 単位をそろえる：40'HC・40HC・40HQ・40' HC・40ＨＣ → 40HC
@@ -27,6 +29,10 @@
   }
   const unitLabel = u => ({ '20GP': "20'GP", '40GP': "40'GP", '40HC': "40'HC", '45HC': "45'HC", '20RF': "20'RF", '40RF': "40'RF", '40RH': "40'RH" }[u] || u);
   const isOcean = r => r.cat === 'ocean' || /海上運賃|OCEAN\s*FREIGHT|^O\s*\/\s*F\b/i.test(r.nm || '');
+  // 航空運賃（1kg あたりの単価だけを比べる＝単位が KG・C/W のもの）
+  const isAir = r => r.cat === 'air' || /航空運賃|AIR\s*FREIGHT|^A\s*\/\s*F\b/i.test(r.nm || '');
+  const isKgUnit = u => { const k = typeof window.quoteUnitKind === 'function' ? window.quoteUnitKind(u) : ''; return k === 'kg' || k === 'cw' || /^(KG|KGS|KGM|CW|C\/W)$/i.test(String(u || '').trim()); };
+  const isKind = r => RC.kind === 'air' ? isAir(r) : isOcean(r);
 
   // 港の名前から国（マスターの港の国 → 主要港の名前の対応表）
   const _pc = new Map();
@@ -78,7 +84,7 @@
   // ---------- アプリの運賃 ----------
   function appRows() { return typeof window.statsRateRows === 'function' ? (window.statsRateRows() || []) : []; }
   function appData(bs) {
-    const rows = appRows().filter(isOcean);
+    const rows = appRows().filter(isKind);
     const units = new Map(), pols = new Map(), pods = new Map();
     rows.forEach(r => {
       const u = normUnit(r.un); if (u) units.set(u, (units.get(u) || 0) + 1);
@@ -86,7 +92,8 @@
       countriesOf(r.pod).forEach(c => pods.set(c, (pods.get(c) || 0) + 1));
     });
     const okSt = s => RC.status === 'won' ? s === '受注' : PRESENTED.includes(s);
-    const hit = rows.filter(r => okSt(r.status) && normUnit(r.un) === RC.unit && countriesOf(r.pol).includes(RC.pol) && countriesOf(r.pod).includes(RC.pod));
+    const unitOk = r => RC.kind === 'air' ? isKgUnit(r.un) : normUnit(r.un) === RC.unit;
+    const hit = rows.filter(r => okSt(r.status) && unitOk(r) && countriesOf(r.pol).includes(RC.pol) && countriesOf(r.pod).includes(RC.pod));
     const pts = bs.map(() => ({ s: [], c: [], cases: new Set() }));
     let fxMiss = 0;
     hit.forEach(r => {
@@ -116,7 +123,8 @@
       e.pts.push({ t: dayNum(x.date) || dayNum(a.pub_date), v: +x.value, a: a.id }); e.arts.add(a.id);
     }));
     const podJa = cLabel(RC.pod), polJa = cLabel(RC.pol);
-    const score = e => (e.route.includes(podJa) ? 4 : 0) + (/東南アジア|アジア/.test(e.route) ? 2 : 0) + (e.route.includes(polJa) ? 1 : 0);
+    const airish = e => /航空|AIR|TAC|BAI|\/\s*KG|キロ/i.test(e.name + ' ' + e.unit);
+    const score = e => (e.route.includes(podJa) ? 4 : 0) + (/東南アジア|アジア/.test(e.route) ? 2 : 0) + (e.route.includes(polJa) ? 1 : 0) + (RC.kind === 'air' ? (airish(e) ? 8 : 0) : (airish(e) ? -8 : 0));
     return [...m.values()].sort((a, b) => score(b) - score(a) || b.pts.length - a.pts.length);
   }
   function seriesLabel(e) { return e.name + (e.route ? '（' + e.route + '）' : '') + (e.unit ? '・' + e.unit : ''); }
@@ -176,6 +184,37 @@
   }
   const legend = items => '<div class="rc-legend">' + items.map(it => '<span><i style="background:' + it.color + '"></i>' + esc(it.label) + '</span>').join('') + '</div>';
 
+  // 自社の売単価と市況を、同じ 2 つの時期（直近の値と、その 3 区切り前より前でいちばん近い値）で比べる
+  function changeOf(arr, bs) {
+    const ix = []; (arr || []).forEach((v, i) => { if (v != null && v > 0) ix.push(i); });
+    if (ix.length < 2) return null;
+    const b = ix[ix.length - 1]; let a = ix.filter(i => i <= b - 3).pop(); if (a == null) a = ix[0];
+    return { pct: (arr[b] - arr[a]) / arr[a] * 100, from: bs[a], to: bs[b], a, b };
+  }
+  const pctTxt = v => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(Math.round(v)) + '%';
+  const binLabel = b => (b.year ? b.year + '年' : '') + b.label;
+  function verdictHtml(bs, A, M, cur) {
+    const s = changeOf(A.sell, bs), m = M ? changeOf(M, bs) : null;
+    const lastI = arr => { let k = -1; (arr || []).forEach((v, i) => { if (v != null) k = i; }); return k; };
+    const li = lastI(A.sell), lc = lastI(A.cost);
+    const mg = li >= 0 && li === lc && A.sell[li] > 0 ? (A.sell[li] - A.cost[li]) / A.sell[li] * 100 : null;
+    const mgTxt = mg == null ? '' : '<span class="rc-v-sub">いまの粗利率の目安 ' + mg.toFixed(1) + '%（' + esc(binLabel(bs[li])) + '・売と仕入の平均から）</span>';
+    if (!s && !m) return '';
+    let tone = '', head = '', tip = '';
+    if (s && m) {
+      const d = s.pct - m.pct;
+      head = '市況は ' + pctTxt(m.pct) + '（' + binLabel(m.from) + '→' + binLabel(m.to) + '）、自社の売単価は ' + pctTxt(s.pct) + '（' + binLabel(s.from) + '→' + binLabel(s.to) + '）';
+      if (Math.abs(d) < 5) { tone = 'same'; tip = '市況とほぼ同じ動きです。'; }
+      else if (d < 0) { tone = m.pct > 0 ? 'low' : 'same'; tip = m.pct > 0 ? '市況ほど上げていません。仕入の値上げを売値に乗せきれているか確かめましょう。' : '市況より大きく下げています。粗利が削れていないか確かめましょう。'; }
+      else { tone = 'high'; tip = '市況より上げています。お客様に高く見えていないか、競合の動きを確かめましょう。'; }
+    } else if (s) {
+      head = '自社の売単価は ' + pctTxt(s.pct) + '（' + binLabel(s.from) + '→' + binLabel(s.to) + '）'; tip = '比べる市況の数字はまだありません（記事の数字が貯まると比べられます）。';
+    } else {
+      head = '市況は ' + pctTxt(m.pct) + '（' + binLabel(m.from) + '→' + binLabel(m.to) + '）'; tip = 'この条件の自社の見積がまだ少ないため、比べられません。';
+    }
+    return '<div class="rc-verdict' + (tone ? ' is-' + tone : '') + '" role="status"><b class="rc-v-h">' + esc(head) + '</b><span class="rc-v-tip">' + esc(tip) + '</span>' + mgTxt +
+      (s && m && cur ? '<span class="rc-v-sub">市況＝' + esc(seriesLabel(cur)) + '（区間・単位が見積と違うことがあります）</span>' : '') + '</div>';
+  }
   // ---------- 画面 ----------
   function opts(list, cur, label) {
     const has = list.some(([k]) => k === cur);
@@ -197,8 +236,9 @@
     const ccy = RC.ccy;
     const sel = (k, list, cur2, aria) => '<select class="in-select rc-pill" data-rc="' + k + '" aria-label="' + aria + '">' + list + '</select>';
     const head = '<div class="rc-filters">' +
+      '<span class="rc-modes rc-kind" role="group" aria-label="輸送の種類"><button type="button" class="in-chip' + (RC.kind === 'sea' ? ' is-on' : '') + '" data-rc="kind" data-v="sea" aria-pressed="' + (RC.kind === 'sea') + '">🚢 海上</button><button type="button" class="in-chip' + (RC.kind === 'air' ? ' is-on' : '') + '" data-rc="kind" data-v="air" aria-pressed="' + (RC.kind === 'air') + '" title="航空運賃（1kg あたり）">✈️ 航空</button></span>' +
       '<span class="rc-route">' + sel('pol', opts(A.pols, RC.pol, cLabel), 0, '積み地') + '<span class="rc-arrow" aria-hidden="true">→</span>' + sel('pod', opts(A.pods, RC.pod, cLabel), 0, '揚げ地') + '</span>' +
-      sel('unit', opts(A.units, RC.unit, unitLabel), 0, '単位') +
+      (RC.kind === 'air' ? '<span class="rc-unit-fixed">1kg あたり</span>' : sel('unit', opts(A.units, RC.unit, unitLabel), 0, '単位')) +
       sel('span', [[6, '6 か月'], [12, '12 か月'], [24, '24 か月']].map(([v, l]) => '<option value="' + v + '"' + (RC.span === v ? ' selected' : '') + '>' + l + '</option>').join(''), 0, '期間') +
       sel('ccy', '<option value="USD"' + (ccy === 'USD' ? ' selected' : '') + '>USD</option><option value="JPY"' + (ccy === 'JPY' ? ' selected' : '') + '>円</option>', 0, '通貨') +
       '<details class="rc-more"' + (RC.status !== 'presented' || RC.gran !== 'month' ? ' open' : '') + '><summary>⋯ 見積の種類・区切り</summary><div class="rc-more-b">' +
@@ -212,21 +252,24 @@
       if (!o) return '<div class="rc-card is-empty"><span class="rc-card-l">' + esc(label) + '</span><span class="rc-card-n">—</span><span class="rc-card-s">まだ数字がありません</span></div>';
       const d = o.prev == null ? null : o.v - o.prev;
       const when = o.pat ? (o.pat.year ? o.pat.year + '年' : '') + o.pat.label : '';
-      const dt = d == null ? '比べる時期がありません' : (d > 0 ? '▲ +' : d < 0 ? '▼ ' : '±') + (pct && o.prev ? Math.round(d / o.prev * 100) + '%' : Math.round(d).toLocaleString('ja-JP')) + '（' + when + 'から）';
-      return '<div class="rc-card"><span class="rc-card-l">' + esc(label) + '（' + esc((o.at.year ? o.at.year + '年' : '') + o.at.label) + '）</span><span class="rc-card-n">' + (ccy === 'JPY' && unit !== 'mkt' ? '¥' : '') + Math.round(o.v).toLocaleString('ja-JP') + '<small> ' + esc(unit === 'mkt' ? (cur && cur.unit) || '' : ccy === 'JPY' ? '' : ccy) + '</small></span><span class="rc-card-s' + (d > 0 ? ' is-up' : d < 0 ? ' is-down' : '') + '">' + esc(dt) + '</span></div>';
+      const dt = d == null ? '比べる時期がありません' : (d > 0 ? '▲ +' : d < 0 ? '▼ ' : '±') + (pct && o.prev ? Math.round(d / o.prev * 100) + '%' : num(d)) + '（' + when + 'から）';
+      return '<div class="rc-card"><span class="rc-card-l">' + esc(label) + '（' + esc((o.at.year ? o.at.year + '年' : '') + o.at.label) + '）</span><span class="rc-card-n">' + (ccy === 'JPY' && unit !== 'mkt' ? '¥' + Math.round(o.v).toLocaleString('ja-JP') : num(o.v)) + '<small> ' + esc(unit === 'mkt' ? (cur && cur.unit) || '' : ccy === 'JPY' ? '' : ccy) + '</small></span><span class="rc-card-s' + (d > 0 ? ' is-up' : d < 0 ? ' is-down' : '') + '">' + esc(dt) + '</span></div>';
     };
-    const routeTxt = cLabel(RC.pol) + '→' + cLabel(RC.pod) + '・' + unitLabel(RC.unit);
-    const tick = v => ccy === 'JPY' ? '¥' + Math.round(v).toLocaleString('ja-JP') : v.toLocaleString('ja-JP', { maximumFractionDigits: 0 });
+    const routeTxt = cLabel(RC.pol) + '→' + cLabel(RC.pod) + '・' + (RC.kind === 'air' ? '航空 1kg あたり' : unitLabel(RC.unit));
+    const kindJa = RC.kind === 'air' ? '航空運賃' : '海上運賃';
+    const tick = v => ccy === 'JPY' ? '¥' + Math.round(v).toLocaleString('ja-JP') : num(v);
     const hasApp = A.sell.some(v => v != null) || A.cost.some(v => v != null);
     const hasMkt = !!(M && M.some(v => v != null));
-    const cards = '<div class="rc-cards">' + card('見積の売単価の平均', lastTwo(A.sell), 'app') + card('見積の仕入単価の平均', lastTwo(A.cost), 'app') + card(cur ? '市況 ' + seriesLabel(cur) : '市況（記事の運賃・指数）', hasMkt ? lastTwo(M) : null, 'mkt', true) + '</div>';
+    // ひと言の判定：自社の見積（売単価）と市況の、同じ期間の上がり下がり
+    const verdict = verdictHtml(bs, A, hasMkt ? M : null, cur);
+    const cards = verdict + '<div class="rc-cards">' + card('見積の売単価の平均', lastTwo(A.sell), 'app') + card('見積の仕入単価の平均', lastTwo(A.cost), 'app') + card(cur ? '市況 ' + seriesLabel(cur) : '市況（記事の運賃・指数）', hasMkt ? lastTwo(M) : null, 'mkt', true) + '</div>';
     const fewBadge = A.total && A.total < 5 ? '<span class="rc-few" title="明細の数が少ないので目安です">件数 ' + A.total + '・目安</span>' : '';
     const mktSel = series.length ? '<label class="rc-mkt-sel">市況の線 <select class="in-select" data-rc="series">' + series.map(e => '<option value="' + esc(e.key) + '"' + (cur && e.key === cur.key ? ' selected' : '') + '>' + esc(seriesLabel(e)) + '（' + e.pts.length + '）</option>').join('') + '</select></label>' : '';
-    const appEmpty = '<div class="rc-empty"><b>' + esc(routeTxt) + ' の海上運賃の明細が、この期間にありません。</b>' +
-      (A.ocean ? '<span>海上運賃の明細は全部で ' + A.ocean + ' 行あります。積み地・揚げ地・単位を変えると見つかるかもしれません（単位は「40\'HC」「40HQ」なども同じものとして数えます）。</span>'
-               : '<span>' + (rowsNow.length ? 'カテゴリが「🚢 海上運賃」の明細がまだありません。' : '案件を読み込んでいます…（ログインしていないと読み込めません）') + '</span>') + '</div>';
+    const appEmpty = '<div class="rc-empty"><b>' + esc(routeTxt) + ' の' + kindJa + 'の明細が、この期間にありません。</b>' +
+      (A.ocean ? '<span>' + kindJa + 'の明細は全部で ' + A.ocean + ' 行あります。積み地・揚げ地' + (RC.kind === 'air' ? '' : '・単位') + 'を変えると見つかるかもしれません' + (RC.kind === 'air' ? '（単位が KG・C/W の行だけを数えます）。' : '（単位は「40\'HC」「40HQ」なども同じものとして数えます）。') + '</span>'
+               : '<span>' + (rowsNow.length ? 'カテゴリが「' + (RC.kind === 'air' ? '✈️ 航空運賃' : '🚢 海上運賃') + '」の明細がまだありません。' : '案件を読み込んでいます…（ログインしていないと読み込めません）') + '</span>') + '</div>';
     const mktEmpty = '<div class="rc-empty"><b>記事から取り出した運賃・指数の数字が' + (series.length ? 'この期間にありません。' : 'まだありません。') + '</b><span>' +
-      (ctx.noMetrics ? '管理者が docs/sql/industry-news.sql をもう一度 Supabase で実行すると、数字を保存できるようになります（合言葉は消えません）。'
+      (ctx.noMetrics ? (window._myRole === 'admin' ? '管理者が docs/sql/industry-news.sql をもう一度 Supabase で実行すると、数字を保存できるようになります（合言葉は消えません）。' : '管理者が準備を進めています。準備ができると、記事の数字がここに貯まります。')
                      : '毎朝の取り込みで、記事に書いてある SCFI などの数字を取り出して貯めていきます。貯まると、ここに線が出ます。') + '</span></div>';
     let body = '';
     if (RC.mode === 'index') {
@@ -244,13 +287,13 @@
       const appLines = [{ v: A.sell, color: C.sell, short: '売', fmt: v => fmt(v, ccy) }, { v: A.cost, color: C.cost, short: '仕入', fmt: v => fmt(v, ccy) }];
       const mktLines = hasMkt ? [{ v: M, color: C.mkt, short: cur.name, fmt: v => v == null ? '—' : v.toLocaleString('ja-JP', { maximumFractionDigits: 1 }) + (cur.unit ? ' ' + cur.unit : '') }] : [];
       _last.lines = appLines.concat(mktLines);
-      body = '<section class="rc-panel"><div class="rc-ph"><h3 class="in-sub">🧾 アプリの見積：' + esc(routeTxt) + '<small>1 本あたりの平均・' + esc(ccy === 'JPY' ? '円' : ccy) + '</small></h3>' + fewBadge + '</div>' +
+      body = '<section class="rc-panel"><div class="rc-ph"><h3 class="in-sub">🧾 アプリの見積：' + esc(routeTxt) + '<small>' + (RC.kind === 'air' ? '1kg' : '1 本') + 'あたりの平均・' + esc(ccy === 'JPY' ? '円' : ccy) + '</small></h3>' + fewBadge + '</div>' +
           (hasApp ? legend([{ color: C.sell, label: '売単価の平均' }, { color: C.cost, label: '仕入単価の平均' }]) + '<div class="rc-plot">' + chart('rcApp', bs, appLines.filter(l => l.v.some(v => v != null)), { tick, aria: routeTxt + 'の売単価と仕入単価の平均' }) + '<div class="rc-tip" hidden></div></div>' +
             '<p class="in-note">対象 ' + A.total + ' 行（' + (RC.status === 'won' ? '受注した見積' : '提示した見積') + '・発行日で区切る・外貨は今の為替レートで換算）。' + (A.fxMiss ? '為替レートが無く換算できない行 ' + A.fxMiss + ' 行は除きました。' : '') + '</p>'
             : appEmpty) +
         '</section>' +
         '<section class="rc-panel"><div class="rc-ph"><h3 class="in-sub">📰 業界紙の運賃・指数<small>記事の日付で区切って平均</small></h3>' + mktSel + '</div>' +
-          (hasMkt ? legend([{ color: C.mkt, label: seriesLabel(cur) }]) + '<div class="rc-plot">' + chart('rcMkt', bs, mktLines, { tick: v => v.toLocaleString('ja-JP', { maximumFractionDigits: 0 }), aria: seriesLabel(cur) }) + '<div class="rc-tip" hidden></div></div>' +
+          (hasMkt ? legend([{ color: C.mkt, label: seriesLabel(cur) }]) + '<div class="rc-plot">' + chart('rcMkt', bs, mktLines, { tick: v => num(v), aria: seriesLabel(cur) }) + '<div class="rc-tip" hidden></div></div>' +
             '<p class="in-note">記事に書いてあった数字を、記事の日付（数字の時点）で区切って平均しています。上の段とは区間・単位が違うことがあります（例：SCFI は上海発）。</p>' : mktEmpty) +
         '</section>';
     }
@@ -261,9 +304,12 @@
     const podJa = cLabel(RC.pod);
     const rel = (ctx.rows || []).filter(a => (a.topics || []).includes('運賃・市況') && ((a.routes || []).concat(a.regions || []).some(x => x.includes(podJa) || /東南アジア/.test(x)) || (cur && cur.arts.has(a.id))))
       .slice(0, 6);
-    return head + (RC.mode === 'index' ? '' : cards) + body + tbl +
+    // 見積の数字も市況の数字も無いときは、中身が「—」だけのカードと表を出さず、空の案内だけにする
+    if (!hasApp && !hasMkt) body = '<section class="rc-panel rc-panel-empty">' + appEmpty + mktEmpty + '</section>';
+    const any = hasApp || hasMkt;
+    return head + (RC.mode === 'index' || !any ? '' : cards) + body + (any ? tbl : '') +
       (rel.length && (ctx.rowList || ctx.miniList) ? (ctx.rowList ? '<section class="in-box rc-rel"><h2 class="in-box-h">📰 関係しそうな運賃・市況の記事<small>' + rel.length + ' 本</small></h2>' + ctx.rowList(rel) + '</section>' : '<h2 class="in-h2">📰 関係しそうな運賃・市況の記事</h2>' + ctx.miniList(rel)) : '') +
-      '<p class="in-note">アプリに貯まった見積の海上運賃と、業界紙の記事に出てくる運賃・指数を、同じ時間の軸で並べます。記事の数字は毎朝の取り込みで貯まっていきます。</p>';
+      '<p class="in-note">アプリに貯まった見積の' + kindJa + 'と、業界紙の記事に出てくる運賃・指数を、同じ時間の軸で並べます。記事の数字は毎朝の取り込みで貯まっていきます。</p>';
   }
 
   // ---------- 動き（選ぶ・乗せると値が出る） ----------
@@ -274,8 +320,10 @@
     if (_ctx && _ctx.rerender) _ctx.rerender();
   }
   function onClick(e) {
-    const b = e.target.closest('[data-rc="mode"]'); if (!b) return;
-    RC.mode = b.dataset.v; if (_ctx && _ctx.rerender) _ctx.rerender();
+    const b = e.target.closest('[data-rc="mode"],[data-rc="kind"]'); if (!b) return;
+    if (b.dataset.rc === 'kind') { if (RC.kind === b.dataset.v) return; RC.kind = b.dataset.v; RC.series = ''; }
+    else RC.mode = b.dataset.v;
+    if (_ctx && _ctx.rerender) _ctx.rerender();
   }
   function showTip(svg, clientX) {
     if (!_last) return;

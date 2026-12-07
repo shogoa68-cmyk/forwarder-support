@@ -29,7 +29,10 @@
 <link rel="stylesheet" href="css/feedback.css">
 <link rel="stylesheet" href="css/manual.css">
 <link rel="stylesheet" href="css/industry-news.css">
+<link rel="stylesheet" href="css/news-topics.css">
 <link rel="stylesheet" href="css/glossary.css">
+<link rel="stylesheet" href="css/country-rules.css">
+<link rel="stylesheet" href="css/country-hints.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/cal-ai.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
@@ -38,6 +41,7 @@
 <link rel="stylesheet" href="css/temp-files.css">
 <link rel="stylesheet" href="css/workfolder.css">
 <link rel="stylesheet" href="css/cp-test.css">
+<link rel="stylesheet" href="css/cp-news.css">
 <link rel="stylesheet" href="css/stats-mobile.css">
 <link rel="stylesheet" href="css/stats-analysis.css">
 <link rel="stylesheet" href="css/master-mobile.css">
@@ -56,6 +60,7 @@
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/ops-progress.css">
 <link rel="stylesheet" href="css/help-req.css">
+<link rel="stylesheet" href="css/case-priority.css">
 <link rel="stylesheet" href="css/card-c3.css">
 <link rel="stylesheet" href="css/button-layout.css">
 <link rel="stylesheet" href="css/case-files.css">
@@ -234,6 +239,7 @@
     <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('sizes',      this)">📏 種類・サイズ</button>
     <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('insurance',  this)">🛡️ 海上貨物保険</button>
     <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('blclause',   this)">📜 BL約款</button>
+    <button class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('countryrules', this)">🌍 国別の注意点</button>
   </div>
   <div class="tab-nav sub-nav" id="sub-quote" role="tablist" aria-label="quote サブタブ">
     <!-- サブタブなし：switchCategory で直接 tab-quote-make を表示 -->
@@ -1292,6 +1298,9 @@
       </div>
     </div>  </div><!-- /tab-blclause -->
 
+  <!-- 🌍 国別の注意点（js/country-rules.js・データは data/country-rules.js） -->
+  <div class="tab-content" role="tabpanel" id="tab-countryrules"><div id="cyrRoot" class="cyr-root"></div></div>
+
 
   <!-- ===================== Tab: 貿易管理令・他法令 ===================== -->
   <div class="tab-content" role="tabpanel" id="tab-regs">
@@ -2334,6 +2343,7 @@
             <label class="qpd-sort">並び替え
               <select id="qpdSort" onchange="qpdSetSort(this.value)">
                 <option value="updated">更新日（新しい順）</option>
+                <option value="prio">優先度の高い順（自分の優先度）</option>
                 <option value="status">ステータス順</option>
                 <option value="who">作業者（最終更新者）</option>
                 <option value="person">担当者</option>
@@ -5244,6 +5254,8 @@
 <script src="shared/calc.js"></script>
 <script src="data/carriers.js"></script>
 <script src="data/countries.js"></script>
+<script src="data/country-rules.js"></script>
+<script src="js/country-rules.js"></script>
 <script src="data/port-presets.js"></script>
 <script src="data/incoterms.js"></script>
 <!-- three.js はバンニング計算（3D 表示）でだけ使い、vanning3d.js は使う時点で window.THREE の有無を見る。起動時にページの読み込みを止めないよう defer -->
@@ -5273,6 +5285,7 @@
 <script src="js/quote/dash-top.js"></script>
 <script src="js/quote/ops-progress.js"></script>
 <script src="js/quote/help-req.js"></script>
+<script src="js/quote/case-priority.js"></script>
 <script src="js/quote/users.js"></script>
 <script src="js/quote/hazmat-ai-import.js"></script>
 <script src="js/quote/total-float.js"></script>
@@ -5297,6 +5310,7 @@
 <script src="js/quote/remark-tabs.js"></script>
 <script src="js/quote/remark-suggest.js"></script>
 <script src="js/quote/remark-ai.js"></script>
+<script src="js/quote/country-hints.js"></script>
 <script src="js/quote/mobile-cost.js"></script>
 <script src="js/quote/mobile-sheet.js"></script>
 <script src="js/quote/pip-compact.js"></script>
@@ -5342,6 +5356,9 @@
 <script src="js/industry-rate-chart.js"></script>
 <script src="js/glossary.js"></script>
 <script src="js/industry-news.js"></script>
+<!-- 📰 サイバーポートの最新情報（サイバーポート画面・業界ニュースの両方で使う） -->
+<script src="js/cp-news.js"></script>
+<script src="js/news-topics.js"></script>
 <script src="js/trainer.js"></script>
 <script src="js/toast-phone.js"></script>
 <script src="js/header-menu.js"></script>

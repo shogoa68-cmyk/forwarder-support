@@ -7,7 +7,7 @@ level: 初級
 open: tab-glossary
 covers: tab-glossary
 watch: js/glossary.js, css/glossary.css, js/industry-news.js
-updated: 2026-12-04
+updated: 2026-12-07
 ---
 業界の言葉（TEU・BAF・ブランクセーリング など）と、この画面で使う言葉の説明を集めた画面です。`📂 その他` → `📖 用語集` で開きます。
 

@@ -1,0 +1,822 @@
+{
+ "countries": [
+  {
+   "cc": "EU",
+   "summary": "ICS2（事前申告）は海上・航空とも必須。House B/L分はNVOCCも責任",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "ICS2 ENS（海上）",
+     "body": "EU向けの海上貨物は ICS2（EUの輸入管理システム）で ENS（Entry Summary Declaration＝積荷の事前申告）が必要。コンテナ貨物は外国の積み港で積む 24 時間前まで。マスター（船社）と House B/L（NVOCC）の両方のデータが要り、NVOCC は自分で出すか船社へハウスのデータを渡す。2025 年 4 月 1 日で海上の移行期間は終わり、ICS1 は 2025 年 9 月に全面終了。",
+     "deadline": "積み港で積む24時間前（コンテナ）",
+     "who": "船社＋NVOCC（House B/L 発行者）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "EU向け海上貨物はICS2（事前申告）の対象となるため、出港前に荷主・荷受人の正確な名称・住所、品名、HSコードのご提供をお願いいたします。",
+     "remark_en": "Shipments to the EU are subject to ICS2 advance filing; please provide accurate shipper/consignee names, addresses, goods descriptions and HS codes before departure.",
+     "src": [
+      {
+       "t": "Revenue Ireland: ICS2 release schedule",
+       "u": "https://www.revenue.ie/en/customs/businesses/electronic-systems/import-control-system/ics-2/ics2-release-schedule.aspx"
+      },
+      {
+       "t": "European Commission: ICS2 is live for maritime (2024-06-03)",
+       "u": "https://taxation-customs.ec.europa.eu/news/import-control-system-2-ics2-live-maritime-and-inland-waterway-transport-2024-06-03_en"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "filing",
+     "title": "ICS2 ENS（航空）",
+     "body": "航空貨物は積み込み前に PLACI（積載前の最小限のデータ）を出し、到着前に完全な ENS を出す二段構え（2023 年 3 月から）。混載ではフォワーダーが House のデータを出すか、航空会社へ渡す。到着前の締め切り時間は路線の長さで変わるため、航空会社の最新案内を確認すること。",
+     "deadline": "PLACI＝積載前／ENS＝到着前（時間は航空会社の案内で確認）",
+     "who": "航空会社＋混載フォワーダー",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "air"
+     ],
+     "remark": "EU向け航空貨物はICS2の事前申告が必要なため、品名は具体的に（\"Parts\"等の総称は不可）ご記載ください。",
+     "remark_en": "EU-bound air cargo requires ICS2 advance filing; please state specific goods descriptions (generic terms such as \"Parts\" are not accepted).",
+     "src": [
+      {
+       "t": "European Commission: New requirements for inbound air shipments",
+       "u": "https://taxation-customs.ec.europa.eu/news/new-requirements-inbound-air-shipments-eu-2022-06-30_en"
+      },
+      {
+       "t": "Tulli (Finnish Customs): Entry declarations ICS2",
+       "u": "https://tulli.fi/en/businesses/transport/declarations-for-arriving-goods/entry-declarations-ics2-air-and-sea-transport"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "docs",
+     "title": "EORI番号と品名の書き方",
+     "body": "EU で通関する荷受人（輸入者）は EORI 番号（EU の事業者識別番号）が必要。ICS2 では品名の総称（General cargo・FAK など）は受け付けられず、HS コード（6 桁）の提供も求められる。B/L・インボイスの品名と HS をそろえること。",
+     "deadline": "",
+     "who": "荷受人（EORI）・荷主（品名・HS）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "EUでの輸入通関には荷受人様のEORI番号が必要です。インボイス・B/Lには具体的な品名とHSコードをご記載ください。",
+     "remark_en": "Import clearance in the EU requires the consignee's EORI number. Please state specific goods descriptions and HS codes on the invoice and B/L.",
+     "src": [
+      {
+       "t": "Revenue Ireland: CCC 89 ICS2 operational guidance",
+       "u": "https://www.revenue.ie/en/customs/documents/ccc/ccc-89-ics2-operational-guidance.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "export",
+     "title": "日EU・EPAの原産地申告",
+     "body": "日EU・EPA の特恵税率は、輸出者の「原産地に関する申告文（Statement on origin）」か輸入者の知識で受ける。EU の輸出者は REX 番号（登録輸出者番号）、日本の輸出者は法人番号を申告文に書く。原産地証明書（第三者発給）は不要。",
+     "deadline": "",
+     "who": "輸出者（申告文の作成）",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "日EU・EPAの特恵税率適用には、輸出者による原産地申告文（Statement on origin）が必要です。",
+     "remark_en": "Preferential tariff under the Japan-EU EPA requires a Statement on origin issued by the exporter.",
+     "src": [
+      {
+       "t": "税関：日EU・EPA 原産地規則",
+       "u": "https://www.customs.go.jp/roo/text/eu.htm"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "CBAM（炭素国境調整）",
+     "body": "鉄鋼・アルミ・セメント・肥料・水素・電力を EU へ入れる輸入者は、2026 年 1 月から本格運用の CBAM の対象。年 50 トン（正味重量・品目合算）を超えて輸入する人は「認定 CBAM 申告者」の資格が要る。証書の購入は 2027 年 2 月から。日本の輸出者には排出量データを求められることが多い。",
+     "deadline": "2026年1月から本格運用",
+     "who": "EUの輸入者（または間接代理人）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "鉄鋼・アルミ等のCBAM対象品は、EU輸入者様に認定CBAM申告者の資格および排出量データが必要となる場合があります。",
+     "remark_en": "For CBAM goods such as steel and aluminium, the EU importer may need authorised CBAM declarant status and embedded emissions data.",
+     "src": [
+      {
+       "t": "European Commission: CBAM definitive regime",
+       "u": "https://taxation-customs.ec.europa.eu/carbon-border-adjustment-mechanism/cbam-definitive-regime_en"
+      },
+      {
+       "t": "EU Access2Markets: Start of the definitive period of CBAM",
+       "u": "https://trade.ec.europa.eu/access-to-markets/en/news/start-definitive-period-cbam-eu"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "EUDR（森林破壊防止規則）",
+     "body": "牛・カカオ・コーヒー・パーム油・ゴム・大豆・木材とその製品（紙・家具など）は、EU で売る前にデューデリジェンス声明（森林破壊とは無関係である証明）が必要。2 度延期され、大企業・中企業は 2026 年 12 月 30 日、零細・小企業は 2027 年 6 月 30 日から。2026 年 5 月の見直しで本文の再改正はされなかった。",
+     "deadline": "2026年12月30日（大・中企業）",
+     "who": "EUの輸入者・事業者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木材・ゴム・紙製品等はEUDRの対象となり、EU輸入者様によるデューデリジェンス声明が必要となる場合があります。",
+     "remark_en": "Wood, rubber, paper products, etc. may fall under the EUDR, requiring a due diligence statement by the EU importer.",
+     "src": [
+      {
+       "t": "EU Access2Markets: Delay until December 2026 of the EUDR",
+       "u": "https://trade.ec.europa.eu/access-to-markets/en/news/delay-until-december-2026-and-other-developments-implementation-eudr-regulation"
+      },
+      {
+       "t": "European Commission newsroom: EUDR simplification review",
+       "u": "https://ec.europa.eu/newsroom/env/items/935544/"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "CE・REACH・製品安全",
+     "body": "機械・電気製品・玩具などは CE マーク（EU の安全基準に適合した印）が必要で、化学物質は REACH（化学品の登録・制限）の確認が要る。消費者向け製品は 2024 年 12 月からの一般製品安全規則（GPSR）で EU 内の責任者の表示が求められる。輸入者側で書類（適合宣言書など）を用意しているか事前に確認する。",
+     "deadline": "",
+     "who": "EUの輸入者・製造者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "CEマーク・REACH等のEU規制への適合確認はお客様（輸入者様）にてお願いいたします。不適合の場合、通関保留となることがあります。",
+     "remark_en": "Compliance with EU requirements such as CE marking and REACH is the responsibility of the customer/importer; non-compliant goods may be held at customs.",
+     "src": [
+      {
+       "t": "European Commission: CE marking",
+       "u": "https://single-market-economy.ec.europa.eu/single-market/ce-marking_en"
+      },
+      {
+       "t": "ECHA: Understanding REACH",
+       "u": "https://echa.europa.eu/regulations/reach/understanding-reach"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "少額貨物の€3関税",
+     "body": "150 ユーロ以下の少額貨物（主に越境 EC の B2C）は、2026 年 7 月 1 日から 1 品目ごとに 3 ユーロの関税がかかる（2028 年 7 月 1 日までの暫定措置）。それまでの関税免除は廃止。B2B の少額貨物は通常の関税率になる。数え方（品目・HS ごと）は最新の案内で確認すること。",
+     "deadline": "2026年7月1日から",
+     "who": "輸入者・通関業者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "air"
+     ],
+     "remark": "EU向け150ユーロ以下の少額貨物は、2026年7月より関税（1品目3ユーロ等）の対象となります。",
+     "remark_en": "From July 2026, low-value consignments (EUR 150 or less) to the EU are subject to customs duty (e.g. EUR 3 per item).",
+     "src": [
+      {
+       "t": "European Commission: €3 customs duty on low-value parcels",
+       "u": "https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en"
+      },
+      {
+       "t": "EU Access2Markets: €3 per item duty",
+       "u": "https://trade.ec.europa.eu/access-to-markets/en/news/eu-applies-eu3-customs-duty-item-low-value-e-commerce-consignments"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "sanction",
+     "title": "デュアルユースと対ロ制裁",
+     "body": "EU から出す軍民両用品（デュアルユース）は EU 規則 2021/821 の輸出許可が要る。EU の輸出者は、共通高優先品目（CHP）などを第三国へ売るとき「No Russia clause（ロシアへ再輸出しない契約条項）」を入れる義務があるが、日本はパートナー国（附属書 VIII）のため日本の相手との契約は対象外。EU 経由でロシア・ベラルーシへ回す貨物は扱わない。",
+     "deadline": "",
+     "who": "EUの輸出者",
+     "level": "must",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "European Commission: FAQ No re-export to Russia",
+       "u": "https://finance.ec.europa.eu/system/files/2024-02/faqs-sanctions-russia-no-re-export_en.pdf"
+      },
+      {
+       "t": "European Commission: Dual-use trade controls",
+       "u": "https://policy.trade.ec.europa.eu/help-exporters-and-importers/exporting-dual-use-items_en"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "other",
+     "title": "EU ETS 等の追加料金",
+     "body": "2024 年から海運が EU ETS（排出量取引）の対象になり、船社は EU 寄港の運賃に ETS サーチャージを上乗せしている。2025 年からは FuelEU Maritime 関連の料金を出す船社もある。金額は船社・時期で変わるため見積時に確認する。",
+     "deadline": "",
+     "who": "船社（請求）",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea"
+     ],
+     "remark": "EU発着の海上運賃には、船社のETS（排出量取引）サーチャージ等が別途加算される場合があります。",
+     "remark_en": "Ocean freight to/from the EU may be subject to additional carrier surcharges such as ETS (Emissions Trading System) surcharges.",
+     "src": [
+      {
+       "t": "European Commission: Reducing emissions from the shipping sector",
+       "u": "https://climate.ec.europa.eu/eu-action/transport/reducing-emissions-shipping-sector_en"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "DE",
+   "summary": "輸出許可はBAFA、包装材は登録義務（VerpackG）",
+   "items": [
+    {
+     "cat": "export",
+     "title": "輸出申告ATLASとBAFA",
+     "body": "ドイツからの輸出申告は税関システム ATLAS（輸出は AES）で行う。デュアルユースや武器関連の輸出許可は BAFA（連邦経済輸出管理庁）が出す。許可が要る品目は許可番号がないと出荷できない。",
+     "deadline": "",
+     "who": "ドイツの輸出者・通関業者",
+     "level": "must",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "BAFA: Export control",
+       "u": "https://www.bafa.de/EN/Foreign_Trade/Export_Control/export_control_node.html"
+      },
+      {
+       "t": "Zoll: ATLAS",
+       "u": "https://www.zoll.de/EN/Businesses/Electronic-communication/ATLAS/atlas_node.html"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "包装法（VerpackG）",
+     "body": "ドイツの消費者へ届く包装材（箱・緩衝材）を市場に出す事業者は、包装登録 LUCID への登録と回収システムへの参加が必要。輸入者が該当することが多い。未登録だと販売禁止になる。",
+     "deadline": "",
+     "who": "ドイツの輸入者（販売者）",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Zentrale Stelle Verpackungsregister (LUCID)",
+       "u": "https://www.verpackungsregister.org/en/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "ハンブルク・ブレーマーハーフェン",
+     "body": "主な港はハンブルクとブレーマーハーフェン。混雑時は鉄道・内陸への接続で遅れが出やすい。EORI はドイツ税関（Zoll）で取る。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Zoll: EORI number",
+       "u": "https://www.zoll.de/EN/Businesses/Movement-of-goods/Import/Obligations/EORI-number/eori-number_node.html"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "NL",
+   "summary": "ロッテルダムは欧州の玄関。輸入VATの繰延べ（第23条）が便利",
+   "items": [
+    {
+     "cat": "other",
+     "title": "輸入VATの繰延べ（第23条）",
+     "body": "オランダには、輸入時の VAT（付加価値税）を通関で払わず VAT 申告で計上できる「第 23 条許可」がある。EU 外の会社はオランダの税務代理人（フィスカル・レプレゼンタティブ）を通じて使える。欧州全体への配送拠点としてロッテルダム・スキポールで通関する例が多い。",
+     "deadline": "",
+     "who": "輸入者・税務代理人",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Belastingdienst: Article 23 licence",
+       "u": "https://www.belastingdienst.nl/wps/wcm/connect/en/customs/content/article-23-licence"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "ロッテルダムで最初の入域",
+     "body": "アジアからの欧州航路はロッテルダムが最初の EU 寄港地になることが多く、ICS2 のリスク分析・検査指示もここで出やすい。最終仕向地が他国でも、ENS のデータ不備で止まるのはここ。",
+     "deadline": "",
+     "who": "船社・NVOCC",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Port of Rotterdam: ICS2",
+       "u": "https://www.portofrotterdam.com/en/logistics/connections/customs/ics2"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "FR",
+   "summary": "消費者向け製品はフランス語表示が必須",
+   "items": [
+    {
+     "cat": "import",
+     "title": "フランス語の表示義務",
+     "body": "消費者向けの製品の表示・取扱説明書・保証書はフランス語が必要（トゥーボン法）。日本語・英語だけのラベルの商品は、輸入者が貼り替えを用意する。",
+     "deadline": "",
+     "who": "フランスの輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "フランス向け消費者向け製品は、フランス語でのラベル・取扱説明が必要です。",
+     "remark_en": "Consumer products for France require labelling and instructions in French.",
+     "src": [
+      {
+       "t": "DGCCRF: Emploi de la langue française",
+       "u": "https://www.economie.gouv.fr/dgccrf/Publications/Vie-pratique/Fiches-pratiques/Emploi-de-la-langue-francaise"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "Triman・リサイクル表示",
+     "body": "フランスで売る消費者向けの製品・包装には、分別を示す Triman マークと分別の説明（Info-tri）の表示が求められる（AGEC 法）。拡大生産者責任（EPR）の登録も輸入者が確認する。",
+     "deadline": "",
+     "who": "フランスの輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "ADEME: Triman et Info-tri",
+       "u": "https://www.ecologie.gouv.fr/politiques-publiques/signaletique-triman-info-tri"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "IT",
+   "summary": "原産地の誤表示（Made in Italy風）は差し押さえの対象",
+   "items": [
+    {
+     "cat": "import",
+     "title": "原産地表示の取り締まり",
+     "body": "イタリアでは、イタリア製と誤解させる表示（イタリア国旗・イタリア語の名称など）がある外国製品は、原産地の誤表示として税関で差し押さえられることがある。日本製なら原産国を正しく明記する。",
+     "deadline": "",
+     "who": "輸入者・荷主",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "イタリア向け製品は原産国表示を正確にお願いいたします。誤解を招く表示は税関で差し押さえとなる場合があります。",
+     "remark_en": "Please ensure accurate country-of-origin marking for Italy; misleading indications may lead to seizure by customs.",
+     "src": [
+      {
+       "t": "Agenzia delle Dogane: Made in / origine",
+       "u": "https://www.adm.gov.it/portale/dogane/operatore/origine-delle-merci"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "port",
+     "title": "通関の検査と遅れ",
+     "body": "イタリアの通関は電子システム AIDA で行う。書類の不備や検査（書類・現物）で数日遅れることがあるため、インボイス・パッキングリストの数量・重量の一致を確認する。",
+     "deadline": "",
+     "who": "通関業者",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Agenzia delle Dogane e dei Monopoli",
+       "u": "https://www.adm.gov.it/portale/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "ES",
+   "summary": "カナリア諸島・セウタ・メリリャはEUの関税・VATの扱いが別",
+   "items": [
+    {
+     "cat": "import",
+     "title": "カナリア諸島は別扱い",
+     "body": "カナリア諸島は EU の関税領域だが VAT の対象外で、代わりに地方税 IGIC がかかる。セウタ・メリリャは EU の関税同盟の外。仕向地がこれらの場合は通関・税の扱いが本土と違うので、輸入者と事前に確認する。",
+     "deadline": "",
+     "who": "輸入者・通関業者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "カナリア諸島・セウタ・メリリャ向けは、スペイン本土と税・通関の扱いが異なります。",
+     "remark_en": "Shipments to the Canary Islands, Ceuta and Melilla are subject to different tax and customs treatment from mainland Spain.",
+     "src": [
+      {
+       "t": "Agencia Tributaria: Canarias, Ceuta y Melilla",
+       "u": "https://sede.agenciatributaria.gob.es/Sede/aduanas.html"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "SOIVRE検査",
+     "body": "スペインでは一部の品目（主に農産物・工業製品の安全）の輸出入で SOIVRE（貿易検査機関）の検査が要ることがある。該当品目か輸入者に確認する。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Ministerio de Economía: SOIVRE",
+       "u": "https://comercio.gob.es/ImportacionExportacion/Paginas/SOIVRE.aspx"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "GB",
+   "summary": "EUとは別の事前申告（S&S GB ENS）とGBのEORIが必要",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "S&S GB の ENS",
+     "body": "英国（GB）は EU の ICS2 ではなく、英国独自の安全保障申告（S&S GB）で ENS を出す。外航コンテナ貨物は積み港で積む 24 時間前まで、ばら積み・在来は到着の 4 時間前まで。法的責任は B/L を発行した者（House B/L なら NVOCC）にある。EU の ENS を出しても英国分にはならない。",
+     "deadline": "積み港で積む24時間前（コンテナ）",
+     "who": "B/L 発行者（船社・NVOCC）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "英国向け貨物はEUとは別に英国の事前申告（S&S GB ENS）が必要なため、出港前に正確な貨物情報のご提供をお願いいたします。",
+     "remark_en": "Shipments to the UK require a separate UK safety and security ENS (S&S GB); please provide accurate cargo details before departure.",
+     "src": [
+      {
+       "t": "GOV.UK: Safety and security import requirements – entry summary declarations",
+       "u": "https://www.gov.uk/guidance/safety-and-security-declarations/safety-and-security-import-requirements-entry-summary-declarations"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "docs",
+     "title": "GBで始まるEORI",
+     "body": "英国で通関する輸入者は GB で始まる EORI 番号が必要（EU の EORI では英国の通関はできない）。北アイルランドは XI で始まる番号の扱いがある。",
+     "deadline": "",
+     "who": "英国の輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "英国での輸入通関には、荷受人様のGBで始まるEORI番号が必要です。",
+     "remark_en": "UK import clearance requires the consignee's EORI number starting with GB.",
+     "src": [
+      {
+       "t": "GOV.UK: Get an EORI number",
+       "u": "https://www.gov.uk/eori"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "BTOM（動植物検疫）",
+     "body": "食品・動植物由来品・植物は BTOM（英国の国境管理の運用モデル）でリスク別の検査があり、IPAFFS（輸入通知システム）での事前通知が要る。英EU の SPS（衛生植物検疫）協定の交渉で運用が変わる途中のため、最新の案内を確認すること。",
+     "deadline": "",
+     "who": "英国の輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "英国向けの食品・動植物由来品は、輸入者様による事前通知（IPAFFS）および国境検査が必要となる場合があります。",
+     "remark_en": "Food and animal/plant products to the UK may require pre-notification by the importer (IPAFFS) and border checks.",
+     "src": [
+      {
+       "t": "GOV.UK: Changes to importing and exporting food, animals and plants",
+       "u": "https://www.gov.uk/guidance/changes-to-importing-and-exporting-food-animals-and-plants"
+      },
+      {
+       "t": "Final Border Target Operating Model",
+       "u": "https://assets.publishing.service.gov.uk/media/67079d6492bb81fcdbe7b619/Final_Border_Target_Operating_Model.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "export",
+     "title": "日英EPAの原産地申告",
+     "body": "日英 EPA（CEPA）の特恵税率は、輸出者の原産地申告文か輸入者の知識で受ける（日EU・EPA と同じ仕組みだが別の協定）。英国の輸出者は申告文に EORI 番号を書く。",
+     "deadline": "",
+     "who": "輸出者",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "日英EPAの特恵税率適用には、輸出者による原産地申告文が必要です。",
+     "remark_en": "Preferential tariff under the Japan-UK EPA requires a statement on origin by the exporter.",
+     "src": [
+      {
+       "t": "税関：日英EPA",
+       "u": "https://www.customs.go.jp/roo/text/uk.htm"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "UKCAマーク",
+     "body": "英国（GB）では UKCA マーク（英国版の適合マーク）があるが、多くの製品で CE マークも引き続き認められている。品目ごとの扱いは輸入者が確認する。",
+     "deadline": "",
+     "who": "英国の輸入者",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "GOV.UK: Using the UKCA marking",
+       "u": "https://www.gov.uk/guidance/using-the-ukca-marking"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "TR",
+   "summary": "EUとは別のENS（積込24時間前）とTAREKS検査に注意",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "トルコのENS（Özet Beyan）",
+     "body": "トルコ向けはトルコ税関への事前の積荷申告（ENS・トルコ語で Özet Beyan）が必要。外航のコンテナ貨物は外国の積み港で積む 24 時間前まで。通常は船社が出し、荷主・NVOCC は船社の SI 締め切りまでにデータを渡す。EU の ICS2 とは別。",
+     "deadline": "積み港で積む24時間前（コンテナ・外航）",
+     "who": "運送人（船社）・NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "トルコ向け貨物は事前申告（ENS）のため、船社の締め切りまでに正確な貨物情報のご提供をお願いいたします。",
+     "remark_en": "Shipments to Turkey require an advance ENS; please provide accurate cargo details by the carrier's cut-off.",
+     "src": [
+      {
+       "t": "T.C. Ticaret Bakanlığı: Summary Declaration FAQ",
+       "u": "https://www.trade.gov.tr/customs-formalities/frequently-asked-questions/summary-declaration"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "TAREKSと製品検査",
+     "body": "多くの工業製品はトルコの輸入時に TAREKS（リスクに基づく貿易管理システム）で安全基準の確認を受ける。TSE（トルコ規格協会）の認証が求められる品目もある。輸入者の手続きが終わるまで通関できない。",
+     "deadline": "",
+     "who": "トルコの輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "トルコ向け工業製品は、輸入者様によるTAREKS等の製品検査手続きが必要となる場合があります。",
+     "remark_en": "Industrial products to Turkey may require product conformity checks (TAREKS) by the importer.",
+     "src": [
+      {
+       "t": "T.C. Ticaret Bakanlığı: TAREKS",
+       "u": "https://tareks.ticaret.gov.tr/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "追加関税と中古品",
+     "body": "トルコは EU と関税同盟だが、日本とは EPA が発効していないため、日本原産品には品目により追加関税（Ek Gümrük Vergisi）がかかることがある。中古品・中古機械の輸入は許可が必要な場合が多い。最新の税率・規制を輸入者に確認する。",
+     "deadline": "",
+     "who": "トルコの輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "トルコ向けは品目により追加関税が課される場合があります。関税・税金は輸入者様のご負担となります。",
+     "remark_en": "Additional customs duties may apply to certain goods imported into Turkey; duties and taxes are for the importer's account.",
+     "src": [
+      {
+       "t": "MFA Türkiye: Information on Turkish Customs",
+       "u": "https://www.mfa.gov.tr/turkiye_ye-ait-gumruk-bilgileri.en.mfa"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "RU",
+   "summary": "日本の対ロ輸出入禁止が広範。扱う前に必ず該非・制裁を確認",
+   "items": [
+    {
+     "cat": "sanction",
+     "title": "日本の対ロ輸出禁止",
+     "body": "日本はロシア向けに、デュアルユース品・先端技術品・ぜいたく品、排気量 1900cc 超の自動車・ハイブリッド車・EV、貨物自動車・建機、2025 年 1 月追加の 335 品目などの輸出を禁止している。品目は追加が続くため、出荷前に経済産業省の最新の告示で HS ごとに確認すること。",
+     "deadline": "",
+     "who": "荷主（該非判定）・フォワーダー（確認）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "ロシア向け貨物は日本の輸出禁止措置の対象外であることを荷主様にてご確認いただいたうえでのお引き受けとなります。",
+     "remark_en": "Shipments to Russia are accepted only after the shipper confirms the goods are not subject to Japan's export bans.",
+     "src": [
+      {
+       "t": "経済産業省：ロシア向け輸出禁止措置（2024-04-05）",
+       "u": "https://www.meti.go.jp/press/2024/04/20240405001/20240405001-1-3.pdf"
+      },
+      {
+       "t": "経済産業省：追加措置（2025-01-10）",
+       "u": "https://www.meti.go.jp/press/2024/01/20250110001/20250110001-1.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "sanction",
+     "title": "第三国経由（迂回）は禁止",
+     "body": "禁止品を中央アジア・コーカサス・トルコなど第三国経由でロシアへ送るのは制裁の迂回にあたる。仕向地が第三国でも、荷受人・最終需要者がロシアにつながる場合は引き受けない。米国・EU の制裁（二次制裁）も日本企業に及ぶことがある。",
+     "deadline": "",
+     "who": "フォワーダー・荷主",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "European Commission: FAQ No re-export to Russia",
+       "u": "https://finance.ec.europa.eu/system/files/2024-02/faqs-sanctions-russia-no-re-export_en.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "sanction",
+     "title": "ロシアからの輸入禁止",
+     "body": "日本はロシアからの一部の物品（アルコール飲料・木材・機械類など）の輸入を禁止し、原油には上限価格を設けている。ロシア発の貨物は品目が対象外か事前に確認する。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "経済産業省：対ロシア等制裁関連",
+       "u": "https://www.meti.go.jp/policy/external_economy/trade_control/01_seido/04_seisai/crimea.html"
+      },
+      {
+       "t": "経済産業省：追加制裁（2025-09-12）",
+       "u": "https://www.meti.go.jp/press/2025/09/20250912003/20250912003-1.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "送金・船社の制約",
+     "body": "主要なロシアの銀行は SWIFT から外されており、運賃・立替金の送金・回収ができないことがある。大手船社の多くはロシア直行の引き受けを止めている。支払い条件と輸送手段を先に確かめる。",
+     "deadline": "",
+     "who": "フォワーダー",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "ロシア関連貨物は、送金・輸送手段の制約により運賃・諸費用の前払いをお願いする場合があります。",
+     "remark_en": "For Russia-related shipments, prepayment of freight and charges may be required due to payment and transport restrictions.",
+     "src": [
+      {
+       "t": "Council of the EU: Sanctions against Russia explained",
+       "u": "https://www.consilium.europa.eu/en/policies/sanctions-against-russia-explained/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  }
+ ],
+ "checked": "2026-12-06"
+}

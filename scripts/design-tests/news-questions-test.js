@@ -115,7 +115,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  // 表が無い
  await setup({noQ:true});await open();
  await p.evaluate(()=>document.querySelector('[data-in=asktab][data-v=team]').click());await p.waitForTimeout(200);
- ok('表が無いときは準備の案内（news-questions.sql）',await p.evaluate(()=>/news-questions\.sql/.test(document.querySelector('.in-body').textContent)),null);
+ ok('表が無いときは準備の案内（news-questions.sql）',await p.evaluate(()=>/準備ができると/.test(document.querySelector('.in-body').textContent)&&!/\.sql/.test(document.querySelector('.in-body').textContent)),null);
  ok('JS エラーなし',!errs.length,errs);
  console.log(pass+' 項目 OK / '+fail+' 件 NG');await b.close();srv.close();process.exit(fail?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});
