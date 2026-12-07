@@ -49,7 +49,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('開くと項目が並ぶ（必須が先）', await p.evaluate(() => { const li = document.querySelectorAll('#cyhBar .cyh-it'); return li.length > 0 && li[0].classList.contains('lv-must'); }));
   if (v1) await p.evaluate(() => window.rmsOpen && window.rmsOpen());
   await p.evaluate(() => { window.quoteIsViewMode = () => false; document.getElementById('remarkTextarea').value = '既存の文'; });
-  const btn = await p.evaluate(() => { const b = document.querySelector('#cyhBar [data-cyh="ins"]'); const t = b.closest('.cyh-rm').querySelector('.cyh-rm-t').textContent; b.click(); return t; });
+  const btn = await p.evaluate(() => { const b = document.querySelector('#cyhBar [data-cyh="ins"]'); const t = b.closest('.cyh-rm').querySelector('.cyh-rm-t').firstChild.textContent; b.click(); return t; });
   await p.waitForTimeout(150);
   ok('［＋ リマークに入れる］で例文がリマークの最後に入る', await p.evaluate(t => { const v = document.getElementById('remarkTextarea').value; return v.startsWith('既存の文\n') && v.endsWith(t); }, btn));
   ok('入れた項目は「✓ リマークに入っています」', await p.evaluate(() => /リマークに入っています/.test(document.getElementById('cyhBar').textContent)));
@@ -71,6 +71,28 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => { const b = document.getElementById('cyhBar'); if (!b.classList.contains('is-open')) b.querySelector('[data-cyh="tog"]').click(); b.querySelector('[data-cyh="open"]').click(); }); await p.waitForTimeout(300);
     return p.evaluate(() => document.getElementById('tab-countryrules').classList.contains('active') && /ドイツ/.test(document.querySelector('.cyr-dh h3')?.textContent || ''));
   })());
+  // ② ルートの画面の要約
+  await set('export', '日本', '米国', '海上（FCL）');
+  ok('② ルートの画面（#zoneBuilder の下）に要約と必須の題名が出る', await p.evaluate(() => { const r = document.getElementById('cyhRoute'); return !!r && !r.hidden && r.previousElementSibling && r.previousElementSibling.id === 'zoneBuilder' && r.querySelectorAll('.cyh-r-t').length > 0; }));
+  ok('リマークに入れた必須は、要約で ✓（緑）になる', await p.evaluate(() => document.querySelectorAll('#cyhRoute .cyh-r-t:not(.is-miss)').length > 0));
+  await p.evaluate(() => { document.getElementById('cyhBar').classList.contains('is-open') && document.querySelector('#cyhBar [data-cyh="tog"]').click(); document.querySelector('#cyhRoute [data-cyh="goremark"]').click(); }); await p.waitForTimeout(400);
+  ok('［⑤ リマークで確かめて入れる］で帯が開く', await p.evaluate(() => document.getElementById('cyhBar').classList.contains('is-open')));
+  // 往復：往路・復路ごと
+  await set('export_import', '日本', '中国', '海上（FCL）');
+  const t3 = await p.evaluate(() => window.cyhTargets().map(t => ({ cc: t.cc, leg: t.leg, dirs: [...new Set(t.items.map(x => x.dir))], ids: t.items.map(x => x._id) })));
+  ok('往復（往路＝輸出）：中国・往路は to／both、中国・復路は from（重ならない）', t3.length === 2 && t3[0].cc === 'CN' && t3[0].leg === '往路' && t3[1].leg === '復路' && t3[0].dirs.every(d => d !== 'from') && t3[1].dirs.every(d => d !== 'to') && !t3[1].ids.some(i => t3[0].ids.includes(i)), t3);
+  await p.evaluate(() => { document.getElementById('z2-routes-data').value = JSON.stringify([{ pol: 'TOKYO', pod: 'LOS ANGELES', leg: 'out', enabled: true }, { pol: 'HO CHI MINH', pod: 'TOKYO', leg: 'ret', enabled: true }]); window.cyhRefresh(); });
+  const t4 = await p.evaluate(() => window.cyhTargets().map(t => t.cc + ':' + t.leg));
+  ok('往復で航路の往路／復路の相手国が違えば、それぞれの国（米国・往路／ベトナム・復路）', JSON.stringify(t4) === JSON.stringify(['US:往路', 'VN:復路']), t4);
+  await p.evaluate(() => { document.getElementById('z2-routes-data').value = '[]'; });
+  ok('帯の見出しに「往路／復路」が出る', await p.evaluate(() => { window.cyhRefresh(); return /往路/.test(document.getElementById('cyhBar').textContent); }));
+  // 英語の御見積書
+  await set('export', '日本', '米国', '海上（FCL）');
+  await p.evaluate(() => { window.quoteDocLangEnOn = () => true; document.getElementById('remarkTextarea').value = ''; window.cyhRefresh(); if (!document.getElementById('cyhBar').classList.contains('is-open')) document.querySelector('#cyhBar [data-cyh="tog"]').click(); });
+  ok('英語出力のときは［リマークに英文で入れる］', await p.evaluate(() => /英文で入れる/.test(document.querySelector('#cyhBar [data-cyh="ins"]')?.textContent || '')));
+  const en = await p.evaluate(() => { window.quoteIsViewMode = () => false; const items = window.cyhTargets()[0].items; const i = items.findIndex(x => x.remark_en); window.cyhInsert(0, i); return items[i].remark_en; });
+  ok('英文の例がリマークに入る', await p.evaluate(e => document.getElementById('remarkTextarea').value.trim() === e.trim(), en));
+  ok('英文で入れた項目も「入っています」と数える（確認の警告から外れる）', await p.evaluate(e => /リマークに入っています/.test(document.getElementById('cyhBar').textContent), en));
   ok('JS エラーなし', errs.length === 0, errs);
   console.log(FAIL ? 'FAIL ' + FAIL : 'ALL PASS');
   await b.close(); srv.close(); process.exit(FAIL ? 1 : 0);
