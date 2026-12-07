@@ -262,6 +262,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await gwrite('p', 'all', 'ONE ブッキング https://example.com/one');
   gd2 = await p.evaluate(() => window.__db.ops_guides || []);
   ok('使うページは「作業名#p」で保存し、名前のボタンになる', gd2.some(g => g.key === 'si(船積指示)の提出#p') && await p.evaluate(() => { const a = document.querySelector('#opmModal .opc-page'); return !!a && /ONE ブッキング/.test(a.textContent) && a.getAttribute('href') === 'https://example.com/one'; }));
+  // やり方を消す（🗑 消す → 確認 → 表から消える・区画も消える）
+  ok('やり方の区画に［🗑 消す］', await p.evaluate(() => !!document.querySelector('#opmModal .opc-gk-p [data-opm="gdel"]')));
+  await p.evaluate(() => document.querySelector('#opmModal .opc-gk-p [data-opm="gdel"]').click()); await p.waitForTimeout(300);
+  ok('消す前に確認が出る（同じ名前の作業すべてから消える旨）', await p.evaluate(() => /すべて/.test((document.querySelector('.confirm-overlay') || {}).textContent || '')));
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(b => /消す/.test(b.textContent)); b && b.click(); }); await p.waitForTimeout(600);
+  gd2 = await p.evaluate(() => window.__db.ops_guides || []);
+  ok('消すと表の行が消え、区画も消える（ほかのやり方は残る）', !gd2.some(g => g.key === 'si(船積指示)の提出#p') && gd2.some(g => g.key === 'si(船積指示)の提出') && await p.evaluate(() => !document.querySelector('#opmModal .opc-gk-p') && !!document.querySelector('#opmModal .opc-gs-all .opc-guide')), gd2.map(g => g.key));
+  await p.evaluate(() => document.querySelector('#opmModal .opc-gs-c [data-opm="gedit"]').click()); await p.waitForTimeout(200);
+  ok('直している最中にも［🗑 消す］', await p.evaluate(() => !!document.querySelector('#opmModal .opc-acts [data-opm="gdel"]')));
+  await p.evaluate(() => document.querySelector('#opmModal [data-opm="gcancel"]').click()); await p.waitForTimeout(200);
+  await gwrite('p', 'all', 'ONE ブッキング https://example.com/one');
   // ① チップ
   ok('① 担当のチップに名前、相手のチップ', await p.evaluate(() => { const t = document.querySelector('#opmModal .opm-card .opc-chips').textContent; return /👤 自分/.test(t) && /相手：山田運送/.test(t); }));
   ok('チップを押すと、その欄だけ開く', await p.evaluate(() => { document.querySelector('#opmModal .opm-card .opc-chip[data-c="who"]').click(); return true; }) && await p.evaluate(() => !document.querySelector('#opmModal .opc-pnl[data-c="who"]').hidden && document.querySelector('#opmModal .opc-pnl[data-c="kind"]').hidden));
