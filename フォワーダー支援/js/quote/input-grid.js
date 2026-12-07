@@ -16,7 +16,7 @@
   const homes = {};   // 移した要素の元の場所 { key: {el, p, n} }
 
   function moveTo(key, el, parent, before) {
-    if (!el || !parent) return;
+    if (!el || !parent || before === el) return;   // 自分の前へ入れ直すと毎回 DOM が動く
     if (!homes[key]) homes[key] = { el, p: el.parentNode, n: el.nextSibling };
     if (el.parentNode !== parent || (before && el.nextSibling !== before)) parent.insertBefore(el, before || null);
   }
@@ -69,7 +69,7 @@
     const body = $('cargoBody'), act = body && body.querySelector('.cond-actions');
     const btn = act && act.querySelector('.btn-cond-clear');
     if (on() && act) {
-      act.classList.add('ig-clear-row');
+      if (!act.classList.contains('ig-clear-row')) act.classList.add('ig-clear-row');
       moveTo('clear', act, body, body.firstElementChild);
       if (btn && !btn.dataset.igText) { btn.dataset.igText = btn.textContent; btn.textContent = '貨物・ルートの入力をクリア'; btn.title = '貨物情報と引き合い条件（ルート）の入力を消します'; }
     } else if (act) {
