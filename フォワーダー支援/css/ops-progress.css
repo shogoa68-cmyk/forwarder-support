@@ -1023,15 +1023,42 @@ body:has(#tab-ops.active):not([data-ops-from="quote"]) #backToQuoteFab { display
   .opm-ms-box { width: 100%; max-height: 88vh; border-radius: 14px 14px 0 0; }
   .opm-ms-head .opm-ms-hint { display: none; }
   .opm-ms-head .opm-x { width: 44px; height: 44px; }
-  .opm-ms-line { flex-direction: column; align-items: stretch; min-width: 0; }
-  .opm-ms-node { width: auto; flex-direction: row; align-items: flex-start; text-align: left; gap: 10px; padding-bottom: 14px; }
-  .opm-ms-node::before { display: none; }
-  .opm-ms-node:not(:last-child)::after { content: ""; position: absolute; top: 11px; left: 82px; width: 3px; height: 100%; background: #c8d1df; }
-  .opm-ms-gap { position: absolute; top: -12px; right: auto; left: 100px; width: auto; text-align: left; }
-  .opm-ms-date { width: 62px; height: auto; flex: 0 0 auto; text-align: right; justify-content: flex-start; }
-  .opm-ms-dot { margin: 0; flex: 0 0 auto; }
-  .opm-ms-items { width: auto; flex: 1 1 auto; }
-  .opm-ms-it { min-height: 44px; }
+  .opm-ms-overlay .opm-ms-line { flex-direction: column; align-items: stretch; min-width: 0; }
+  .opm-ms-overlay .opm-ms-node { width: auto; flex-direction: row; align-items: flex-start; text-align: left; gap: 10px; padding-bottom: 14px; }
+  .opm-ms-overlay .opm-ms-node::before { display: none; }
+  .opm-ms-overlay .opm-ms-node:not(:last-child)::after { content: ""; position: absolute; top: 11px; left: 82px; width: 3px; height: 100%; background: #c8d1df; }
+  .opm-ms-overlay .opm-ms-gap { position: absolute; top: -12px; right: auto; left: 100px; width: auto; text-align: left; }
+  .opm-ms-overlay .opm-ms-date { width: 62px; height: auto; flex: 0 0 auto; text-align: right; justify-content: flex-start; }
+  .opm-ms-overlay .opm-ms-dot { margin: 0; flex: 0 0 auto; }
+  .opm-ms-overlay .opm-ms-items { width: auto; flex: 1 1 auto; }
+  .opm-ms-overlay .opm-ms-it { min-height: 44px; }
   #opmModal .opm-ms-btn { height: 36px; }
 }
 @media print { .opm-ms-overlay { display: none !important; } }
+
+/* 🗺 チェックリストの上に常に出す小さなマイルストーン（.opm-msi・横に流れる・スマホも横スクロール） */
+#opmModal .opm-msi { margin: 0 0 14px; padding: 10px 12px 6px; border: 1px solid var(--border, #e4e7ec); border-radius: 10px; background: #fafbfd; }
+#opmModal .opm-msi-h { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
+#opmModal .opm-msi-h .opm-sec-h { margin: 0; }
+#opmModal .opm-msi-sum { flex: 1 1 260px; min-width: 0; font-size: 13px; color: #475467; }
+#opmModal .opm-msi-sum .is-over { color: #b42318; }
+#opmModal .opm-msi-big { margin-left: auto; white-space: nowrap; }
+#opmModal .opm-msi-empty { margin: 6px 0 4px; font-size: 13px; color: #667085; }
+#opmModal .opm-msi-und { display: block; margin: 2px 0 4px; font-size: 12px; color: #667085; }
+#opmModal .opm-msi .opm-ms-scroll { padding: 6px 2px 8px; }
+#opmModal .opm-msi .opm-ms-node { width: 128px; }
+#opmModal .opm-msi .opm-ms-node::before { top: 41px; }
+#opmModal .opm-msi .opm-ms-gap { top: 22px; }
+#opmModal .opm-msi .opm-ms-date { height: 30px; }
+#opmModal .opm-msi .opm-ms-date b { font-size: 13px; }
+#opmModal .opm-msi .opm-ms-dot { width: 18px; height: 18px; border-width: 3px; margin: 3px 0 6px; font-size: 11px; }
+#opmModal .opm-msi .opm-ms-items { width: 118px; gap: 4px; }
+#opmModal .opm-msi .opm-ms-it { padding: 4px 6px; font-size: 12px; }
+#opmModal .opm-msi .opm-ms-who { display: none; }
+@media (max-width: 600px) {
+  #opmModal .opm-msi .opm-ms-node { width: 116px; }
+  #opmModal .opm-msi .opm-ms-items { width: 108px; }
+  #opmModal .opm-msi .opm-ms-it { min-height: 36px; }
+  #opmModal .opm-msi-sum { flex-basis: 100%; order: 3; }
+}
+@media print { #opmModal .opm-msi .opm-ms-scroll { overflow: visible; } }

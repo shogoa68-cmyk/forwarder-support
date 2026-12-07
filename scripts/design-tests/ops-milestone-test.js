@@ -114,8 +114,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const iso = n => p.evaluate(n => window.__iso(n), n);
   const idx = re => p.evaluate(src => [...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].findIndex(b => new RegExp(src).test(b.textContent)), re.source);
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
-  ok('チェックリストの見出しに［🗺 マイルストーン］', await p.evaluate(() => !!document.querySelector('#opmModal .opm-ms-btn')));
-  await click(p, '#opmModal .opm-ms-btn'); await p.waitForTimeout(300);
+  ok('チェックリストの上にマイルストーンが常に出る（見出しのボタンは無い）', await p.evaluate(() => !!document.querySelector('#opmModal .opm-msi') && !document.querySelector('#opmModal .opm-ms-btn')));
+  ok('日付が無いうちは常設の欄に案内', await p.evaluate(() => !!document.querySelector('#opmModal .opm-msi .opm-msi-empty')));
+  await click(p, '#opmModal .opm-msi-big'); await p.waitForTimeout(300);
   ok('日付が無いうちは案内（空の状態）と「日付未定」', await p.evaluate(() => !!document.querySelector('#opmMs .opm-ms-empty') && /日付未定/.test(document.querySelector('#opmMs').textContent)));
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   ok('Esc でマイルストーンだけ閉じる（チェックリストは開いたまま）', await p.evaluate(() => document.getElementById('opmMs').hidden && !document.getElementById('opmModal').hidden));
@@ -128,8 +129,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const bq = await idx(/ブッキング依頼/);
   await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), bq); await p.waitForTimeout(400);
   await setv('#opmModal .opm-step .opm-due[data-i="' + (await idx(/ブッキング依頼/)) + '"]', await iso(-5)).catch(() => {}); await p.waitForTimeout(300);
-  await click(p, '#opmModal .opm-ms-btn'); await p.waitForTimeout(400);
+  await click(p, '#opmModal .opm-msi-big'); await p.waitForTimeout(400);
   const d = await p.evaluate(() => window.opsMilestoneData());
+  ok('常設の欄にも日付の順の点が並ぶ（大きな画面と同じ数）', await p.evaluate(() => document.querySelectorAll('#opmModal .opm-msi .opm-ms-node').length === document.querySelectorAll('#opmMs .opm-ms-node').length && document.querySelectorAll('#opmModal .opm-msi .opm-ms-node').length >= 4));
+  ok('常設の欄に期間・済み・次の 1 行', /済み/.test(await p.evaluate(() => document.querySelector('#opmModal .opm-msi-sum').textContent)));
   const nodes = await p.evaluate(() => [...document.querySelectorAll('#opmMs .opm-ms-node')].map(n => ({ d: n.dataset.d, cls: n.className, t: n.querySelector('.opm-ms-items').textContent })));
   ok('点は日付の順に並ぶ', nodes.map(n => n.d).join() === nodes.map(n => n.d).slice().sort().join() && nodes.length >= 4, nodes);
   ok('今日の印が入る（今日の点）', nodes.some(n => /is-today/.test(n.cls)), nodes.map(n => n.cls));
@@ -144,15 +147,21 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 項目を押すとチェックリストのその場所へ
   await p.evaluate(() => [...document.querySelectorAll('#opmMs .opm-ms-it.is-step')].find(b => /ブッキング確定/.test(b.textContent)).click()); await p.waitForTimeout(400);
   ok('作業の期限を押すと、マイルストーンを閉じてその作業のカードを開く', await p.evaluate(() => document.getElementById('opmMs').hidden && /ブッキング確定/.test((document.querySelector('#opmModal .opm-step.is-open .opm-step-l') || {}).textContent || '')));
-  await click(p, '#opmModal .opm-ms-btn'); await p.waitForTimeout(300);
+  await click(p, '#opmModal .opm-msi-big'); await p.waitForTimeout(300);
   await p.evaluate(() => [...document.querySelectorAll('#opmMs .opm-ms-it.is-dl')].find(b => /CY カット/.test(b.textContent)).click()); await p.waitForTimeout(400);
   ok('締め切りを押すと締め切りの表を開いてその行へ', await p.evaluate(() => getComputedStyle(document.querySelector('#opmModal .opm-dl-body')).display !== 'none' && !!document.querySelector('#opmModal .opm-dl-row.opm-flash')));
+  // 常設の欄の項目を押してもその場所へ
+  await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-msi .opm-ms-it.is-step')].find(b => /ブッキング確定/.test(b.textContent)).click()); await p.waitForTimeout(400);
+  ok('常設の欄の作業を押すとその作業のカードを開く', await p.evaluate(() => /ブッキング確定/.test((document.querySelector('#opmModal .opm-step.is-open .opm-step-l') || {}).textContent || '')));
+  await p.evaluate(() => window.__n0 = document.querySelectorAll('#opmModal .opm-msi .opm-ms-node').length);
   // 開いたまま日付を変えると描き直す
-  await click(p, '#opmModal .opm-ms-btn'); await p.waitForTimeout(300);
+  await click(p, '#opmModal .opm-msi-big'); await p.waitForTimeout(300);
   await p.evaluate(() => window.__keep = document.querySelectorAll('#opmMs .opm-ms-node').length);
   await setv('#opmModal .opm-dl-d[data-i="0"]', await iso(20)); await p.waitForTimeout(500);
   ok('日付を足すと点が増える（開いたまま描き直す）', await p.evaluate(() => document.querySelectorAll('#opmMs .opm-ms-node').length > window.__keep));
+  ok('常設の欄も描き直して点が増える', await p.evaluate(() => document.querySelectorAll('#opmModal .opm-msi .opm-ms-node').length > window.__n0));
   await p.evaluate(() => document.querySelector('#opmMs [data-ms="close"]').click()); await p.waitForTimeout(200);
+  if (process.env.OUT) { await p.evaluate(() => { document.querySelectorAll('#opmModal .opm-step.is-open [data-opm="card"]').forEach(x => x.click()); document.getElementById('opmBody').scrollTop = 0; }); await p.waitForTimeout(300); await p.locator('#opmModal .opm-box').screenshot({ path: process.env.OUT.replace(/(\.png)?$/, '-inline.png') }); }
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="close"]').click()); await p.waitForTimeout(200);
   ok('チェックリストを閉じるとマイルストーンも閉じる', await p.evaluate(() => document.getElementById('opmMs').hidden));
   ok('ページのエラーなし', errs.length === 0, errs);
