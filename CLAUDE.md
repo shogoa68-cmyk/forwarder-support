@@ -570,6 +570,16 @@ IT に不慣れな新規ユーザーにも分かりやすいよう、Design 案�
 - **あわせて直した既存の不具合**：チーム管理の `.um-pane` は `display:flex` が `hidden` に勝っていて、タブを切り替えても全タブ（メンバー／ロールと権限）が常に表示されていた → `.um-pane[hidden]{display:none}` を `announcements.css` に追加。
 - テストは Chromium の疑似 Supabase で 31 項目（期間・並び・閉じる・再表示・XSS・トースト・投稿／編集／終了／削除・RLS・SQL 未実行・ログアウト）。
 
+## 📈 使われ方の記録と分析（名前なし・2026-12・`js/ux-track.js`／`js/ux-analysis.js`／`css/ux.css`・`docs/sql/ux-events.sql`＝**Supabase で実行する前提**）
+
+UI の改善のため、画面のどこを押したか・どの欄に入力したか・どの画面へ移ったかを**名前なし**で記録し、管理者が集計を見る。**SQL 未実行の間は送ると関数が無いと分かった時点で記録をやめる**（`fwd.uxMissing`・そのタブの間）。
+- **記録するもの**（`ux-track.js`）：`view`（画面＝`.tab-content.active` の id・見積は `quote-make:dash|edit`・メール取込や御見積書などの全画面の窓は `>id` を足す・1 秒ごとに確認＝画面全体の変化は見張らない）／`click`（人が押したものだけ＝`isTrusted`・目印 `keyOf`＝安定した id → `f:data-field` → `[data-xx=値]` → `fn:onclick の関数名` → `ac:aria-controls` → `tag.class`・名前 `labelOf`・場所 `areaOf`）／`input`（change・**欄の名前だけで値は記録しない**・パスワードは除く）／`step`（新画面のステップ `data-e2`）。**記録しないもの**：入力した中身・メール・ユーザー ID。名前の文字は数字を 9 に・`@`／URL を含むものは捨てる・知っているお客様名／担当者／案件名／サブコン名を含むものは「（名前）」、お客様の一覧・明細の表などの中（`DATA_ZONES`）では文字を残さず目印だけ。ページを開くたびに変わる乱数 `sid`（sessionStorage）だけで人と結び付かない。
+- **送り方**：localStorage `fwd.uxQueue_v1` にためて（600 件まで）、40 件・30 秒ごと・画面を隠したときに `ux_record(p_sid, p_dev, p_events)` へまとめて送る（200 件ずつ）。ログイン中だけ。自動テスト（`navigator.webdriver`）では `fwd.uxTrackTest='1'` のときだけ動く。
+- **止められない・お知らせで伝える**（ユーザーの方針・2026-12）：最初に左下のお知らせ `#uxNotice`（何に役立てるか＝押しやすい配置・迷いやすい欄の直し・止まりやすいステップ・使われない機能の整理／名前なし（匿名）であること＝だれの操作か・入力の中身は記録しない・管理者が集計だけ見る・90 日で消える。ボタンは［わかりました］だけ・1 回だけ＝`fwd.uxNotice_v1`）。☰ の「📈 使い方の記録について」`#uxInfoBtn`（`uxTrack.showInfo()`）でいつでも読み直せる。止める入口は無く、以前の止めた設定 `fwd.uxTrack='off'` は起動時に消す。
+- **サーバー**（`ux-events.sql`）：表 `ux_events`（email の列なし・直接の読み書きは誰もできない）・書く＝`ux_record`（チームメンバーだけ・200 件まで・数字を 9 に・メール／URL を捨てる＝`ux_clean`、目印は数字を残す＝`ux_clean_key`）・読む＝管理者だけの集計 `ux_summary(p_since, p_screen)`（1 件ずつは誰も読めない）・90 日より古いものは `ux_purge()`（pg_cron 毎日）。
+- **分析の画面**（管理者・アカウント ▾ →「📊 使われ方の分析」`#uxAnalysisBtn`→`#uxModal`＝`uxAnalysisOpen()`）：期間（7／30／90 日）・画面の選択・画面ごとの使われ方（回数・滞在の中央値・スマホの割合）・最初に押したもの（来た回のうち何％）・よく押すもの・入れ直しの多い欄・画面の移り方・見積のステップの到達・押されていないボタン（いまの画面の部品から、押された目印を除く）。Esc で閉じる。
+- テスト：`scripts/design-tests/ux-track-test.js`（26 項目・`W=390` も）・`bash scripts/sql-tests/ux-events-sql-test.sh`（23 項目）。**未実施**：迷い（同じ所の行ったり来たり）の自動検出・画面の写真の上に押した場所を重ねる表示。
+
 ## ↩ 画面の中のボタンで移った先の「← ○○に戻る」（2026-12・`js/return-nav.js`／`css/return-nav.css`）
 
 画面の中のボタン・リンクから**別のカテゴリの画面へ移ったとき**、左下に `#retNavBtn`「← ○○に戻る」（名前は上段ナビのボタンの文字）を出し、押すと**元の画面・小タブ・スクロール位置**へ戻す。`switchTab` を包み（`peek.js`・`tab-sync.js` の後・最後に読み込む）、カテゴリ（小タブ `#sub-<cat>` はそのカテゴリ・`quote-make`＝quote）が変わる切り替えだけを見る。**ふつうの移動は覚えない**：直前（0.9 秒以内）に押した場所が `.cat-nav`・`.cat-more-panel`・`#homeTabbar`・`#afPanel`・`#homeRoot`・`#allfeatRoot`・`.sub-nav`・戻るボタン類（`NAV_SEL`）なら、覚えていた戻り先も捨てる（ナビ以外を押すと印は消える）。起動後 1.2 秒（`#view=` の画面を開くなど）も覚えない。何段か飛んでも順に戻れる（5 段まで・戻り先の画面へ来たらそこより上は捨てる）。ほかのモジュールが `switchTab` を包み直しても二重に数えない（`inWrap`）。**重ねない**：戻り先が見積のときは `#backToQuoteFab` を隠し（`body[data-ret-to="quote"]`）、ほかが戻り先で「見積もりに戻る」も出ているときはその上に積む。マスター管理の上部の `#masterBackBar`（`stats.js _markReturn`）が出ているときは出さない。プレビュー・PDF 出力・印刷では出さない。窓口 `retNavState()`／`retNavBack()`／`retNavClear()`。テストは `scripts/design-tests/return-nav-test.js`（19 項目・`THEME=classic`／`W=390`）。`ops-list53-test.js` の「見積から開いたとき」は、どちらの戻るボタンでも可に更新。
