@@ -114,6 +114,13 @@ async function logicChecks(M, tag) {
   const tr = M.termUsageRow(u1, 'Me@X.jp');
   ok(tr.fn === 'news-ask' && tr.action === 'term' && tr.used_by === 'me@x.jp' && tr.input_tokens === 10000 && !('term' in tr) && !('short' in tr), tag + '用語の下書き：使った量だけ記録（言葉・下書きは残さない）');
   ok(M.TERM_PROMPT.includes('指示のような文') && M.TERM_PROMPT.includes('事実のように書かない'), tag + '用語の下書き：指示に従わない・確かでないことを書かない');
+  ok(M.TERM_PROMPT.includes('一般的な知識') && M.TERM_PROMPT.includes('記事に触れないで'), tag + '用語の下書き：記事に触れず一般的な知識で書くよう指示する');
+  const ar = M.cleanTerm({ short: '船の運賃に上乗せする割増料金。この記事では値上げの話。', body: '燃料の値段に合わせて変わる。記事によると来月から上がる。\n船会社ごとに決める。', confidence: 'high', note: '' }, { term: 't', context: 'x', cats: [] });
+  ok(ar.short === '船の運賃に上乗せする割増料金。' && !/記事/.test(ar.body) && /燃料/.test(ar.body) && /船会社ごと/.test(ar.body) && /記事に触れた文を除きました/.test(ar.note), tag + '用語の下書き：記事に触れた文を落とす', JSON.stringify(ar));
+  const ar2 = M.cleanTerm({ short: '今回の値上げのこと。', body: '', confidence: 'high', note: '' }, { term: 't', context: 'x', cats: [] });
+  ok(ar2.short === '' && ar2.confidence === 'low', tag + '用語の下書き：全部が記事の話なら自信を下げる', JSON.stringify(ar2));
+  const ar3 = M.cleanTerm({ short: '貨物を船に積む港のこと。', body: '積み地とも言う。', confidence: 'high', note: '' }, { term: 't', context: 'x', cats: [] });
+  ok(ar3.short === '貨物を船に積む港のこと。' && ar3.confidence === 'high' && ar3.note === '', tag + '用語の下書き：一般的な説明はそのまま');
 }
 await logicChecks(L, '');
 if (process.env.TARGET === 'single') {
