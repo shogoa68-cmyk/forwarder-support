@@ -141,7 +141,7 @@
     }
     const br = document.createElement('span'); br.id = 'e2Br'; t.after(br);
     $('e2PatBtn').addEventListener('click', e => { e.stopPropagation(); $('e2PatMenu').hidden = !$('e2PatMenu').hidden; });
-    $('e2PatMenu').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; $('e2PatMenu').hidden = true; if (typeof window.switchPackingPattern === 'function') window.switchPackingPattern(+b.dataset.i); });
+    $('e2PatMenu').addEventListener('click', e => { if (e.target.closest('[data-cmb]')) { $('e2PatMenu').hidden = true; if (typeof window.caseComboOpen === 'function') window.caseComboOpen(); return; } const b = e.target.closest('[data-i]'); if (!b) return; $('e2PatMenu').hidden = true; if (typeof window.switchPackingPattern === 'function') window.switchPackingPattern(+b.dataset.i); });
     document.addEventListener('click', e => { const m = $('e2PatMenu'); if (m && !m.hidden && !$('e2Pat').contains(e.target)) m.hidden = true; });
   }
   // 関連の件数（ダッシュボードのカードと同じ数え方＝メイン・サブ・孫・ただの関連をまとめる）。案件が変わったとき・60 秒ごとに読み直す
@@ -212,7 +212,7 @@
     const nm = c => (c.querySelector('.qpat-name') || c).textContent.trim();
     const act = chips.find(c => c.classList.contains('is-active')) || chips[0];
     const bt = '数量：' + nm(act) + ' ▾ ' + chips.length + '案'; const btn = $('e2PatBtn'); if (btn.textContent !== bt) btn.textContent = bt;
-    const html = chips.map((c, i) => '<button type="button" data-i="' + i + '"' + (c === act ? ' class="is-on"' : '') + '>' + nm(c).replace(/</g, '&lt;') + (c.querySelector('.qpat-mode') ? ' <small>' + c.querySelector('.qpat-mode').textContent + '</small>' : '') + '</button>').join('');
+    const html = chips.map((c, i) => '<button type="button" data-i="' + i + '"' + (c === act ? ' class="is-on"' : '') + '>' + nm(c).replace(/</g, '&lt;') + (c.querySelector('.qpat-mode') ? ' <small>' + c.querySelector('.qpat-mode').textContent + '</small>' : '') + '</button>').join('') + '<button type="button" data-cmb class="e2-pat-cmb">🧩 航路とサブコンの組み合わせ…</button>';
     const m = $('e2PatMenu'); if (m.dataset.h !== html) { m.dataset.h = html; m.innerHTML = html; }
   }
 

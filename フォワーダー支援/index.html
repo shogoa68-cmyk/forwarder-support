@@ -56,6 +56,7 @@
 <link rel="stylesheet" href="css/phone-tabs.css">
   <link rel="stylesheet" href="css/retired-ui.css">
   <link rel="stylesheet" href="css/bulk-bar.css">
+<link rel="stylesheet" href="css/case-combo.css">
   <link rel="stylesheet" href="css/route-ai.css">
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/ops-progress.css">
@@ -2557,6 +2558,9 @@
           </button>
           <button type="button" class="tb-menu-item tb-mi-simple" data-pip-btn onclick="quotePipToggle(); closeTbMenus()">
             <span class="tb-mi-icon">🪟</span><span class="tb-mi-body"><span class="tb-mi-title" data-pip-label>常に前面</span><span class="tb-mi-sub">明細だけの小窓を他のアプリの上に出す（Chrome／Edge）</span></span>
+          </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" id="tbCmbMi" onclick="caseComboOpen(); closeTbMenus()">
+            <span class="tb-mi-icon">🧩</span><span class="tb-mi-body"><span class="tb-mi-title">航路とサブコンの組み合わせ</span><span class="tb-mi-sub">案ごとに使う航路・サブコンを選んで見積書を出す</span></span>
           </button>
           <button type="button" class="tb-menu-item tb-mi-simple" id="tbHelpMi" onclick="helpAskCurrent(); closeTbMenus()">
             <span class="tb-mi-icon">🆘</span><span class="tb-mi-body"><span class="tb-mi-title">🆘 ヘルプを求める</span><span class="tb-mi-sub">ほかのメンバーに手伝いを頼む</span></span>
@@ -5342,6 +5346,7 @@
 <script src="js/quote/scenario.js"></script>
 <script src="js/quote/compare.js"></script>
 <script src="js/quote/fcl-lcl.js"></script>
+<script src="js/quote/case-combo.js"></script>
 <script src="js/quote/right-rail.js"></script>
 <script src="js/ui-confirm.js"></script>
 <script src="js/announcements.js"></script>
