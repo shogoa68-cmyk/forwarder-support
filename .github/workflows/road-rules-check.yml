@@ -1,0 +1,73 @@
+name: Road rules check
+
+# 🚚 国内陸送の注意点（docs/国内陸送の注意点/rules.json → フォワーダー支援/data/road-rules.js）の見張り。
+#   ・原稿の形・画面用のデータとの食い違いは失敗にする
+#   ・最後に確かめてから 180 日を過ぎた項目と、e-Gov 法令 API で見つかった「見直しの日より後の改正」は、
+#     失敗にはせず警告と Summary に出す。定期実行のときは Issue「🚚 国内陸送の注意点の見直し」を作る／更新する
+#     → 見直しは /update-road-rules（.claude/commands/update-road-rules.md）で行う
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/国内陸送の注意点/**'
+      - 'フォワーダー支援/data/road-rules.js'
+      - 'scripts/build-road-rules.js'
+      - 'scripts/road-rules-tests/**'
+      - '.github/workflows/road-rules-check.yml'
+  pull_request:
+    paths:
+      - 'docs/国内陸送の注意点/**'
+      - 'フォワーダー支援/data/road-rules.js'
+      - 'scripts/build-road-rules.js'
+      - 'scripts/road-rules-tests/**'
+  schedule:
+    - cron: '43 0 1 * *'   # 毎月 1 日 9:43（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 原稿の形と試験
+        run: |
+          node scripts/build-road-rules.js --check
+          node scripts/road-rules-tests/road-rules-test.js
+      - name: 画面用のデータが原稿と一致しているか
+        run: node scripts/build-road-rules.js --verify
+      - name: 見直しが要るもの（古い項目・法改正）
+        id: review
+        run: |
+          set +e
+          node scripts/build-road-rules.js --stale 180 > stale.txt; s=$?
+          node scripts/build-road-rules.js --amend > amend.txt; a=$?
+          cat stale.txt amend.txt
+          { echo '## 🚚 国内陸送の注意点の見張り'; echo; echo '### 最後に確かめた日'; echo '```'; cat stale.txt; echo '```';
+            echo '### e-Gov 法令 API（見直しの日より後の改正）'; echo '```'; cat amend.txt; echo '```'; } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ "$s" != "0" ] || [ "$a" != "0" ]; then
+            echo "::warning title=国内陸送の注意点の見直しが必要です::古い項目か法改正があります（/update-road-rules で更新）"
+            echo "need=1" >> "$GITHUB_OUTPUT"
+          fi
+          exit 0
+      - name: 定期実行のときは Issue を作る／更新する
+        if: steps.review.outputs.need == '1' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const title = '🚚 国内陸送の注意点の見直し';
+            const body = fs.readFileSync('report.md', 'utf8')
+              + '\n\n---\n見直しの手順：`/update-road-rules`（.claude/commands/update-road-rules.md）。直したら原稿の `checked`／`reviewed` を更新して `node scripts/build-road-rules.js` で作り直す。\n'
+              + '実行：' + context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId;
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: 'open', per_page: 100 });
+            const hit = open.find(i => i.title === title && !i.pull_request);
+            if (hit) await github.rest.issues.update({ ...context.repo, issue_number: hit.number, body });
+            else await github.rest.issues.create({ ...context.repo, title, body });

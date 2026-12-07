@@ -35,3 +35,4 @@
 #tab-quote-make .rdh-foot { margin-top: 10px; font-size: var(--text-xs, 12px); color: #475467; }
 @media (max-width: 600px) { #tab-quote-make .rdh-btn, #tab-quote-make .rdh-tog { min-height: 44px; } }
 @media print { #tab-quote-make .rdh-bar { display: none !important; } }
+#tab-quote-make .rdh-src .rdh-old { margin-left: 6px; color: #9a4a06; font-weight: 700; }

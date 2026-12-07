@@ -133,6 +133,7 @@
     return add.length;
   }
 
+  function isOld(d) { const t = Date.parse(d || ''); return isFinite(t) && (Date.now() - t) / 864e5 > 365; }
   function srcHtml(x) {
     return (x.src || []).filter(s => s && /^https:\/\//.test(s.url)).map(s => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.name) + ' ↗</a>').join(' ');
   }
@@ -149,7 +150,7 @@
           + (has ? '<span class="rdh-in">✓ リマークに入っています</span>'
                  : '<button type="button" class="rdh-btn" data-rdh="ins" data-i="' + i + '">＋ リマークに入れる</button>') + '</div>'
         : '')
-      + '<p class="rdh-src">出典：' + srcHtml(x) + '<span>（' + esc(x.checked || '') + ' 時点）</span></p>'
+      + '<p class="rdh-src">出典：' + srcHtml(x) + '<span>（' + esc(x.checked || '') + ' 時点）</span>' + (isOld(x.checked) ? '<span class="rdh-old" title="最後に確かめてから 1 年以上たっています。法改正で変わっていないか出典で確かめてください">⏳ 1年以上前の確認</span>' : '') + '</p>'
       + '</li>';
   }
 
