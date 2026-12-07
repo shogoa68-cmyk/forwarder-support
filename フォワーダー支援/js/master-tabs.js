@@ -8,7 +8,7 @@
   function organize(modal) {
     const form = $(modal, '.master-detail-form'), body = $(modal, '.md-modal-body'), box = $(modal, '.md-modal');
     if (!form || !body || !box || modal.dataset.mtDone) return; modal.dataset.mtDone = '1';
-    const actions = $(form, '.master-detail-actions'), attach = $(modal, '.master-attach-box'), cr = $(modal, '.cr-section'), mn = $(modal, '.mn-section'), cc = $(modal, '.cc-section'), ir = $(modal, '.ir-section');
+    const actions = $(form, '.master-detail-actions'), attach = $(modal, '.master-attach-box'), cr = $(modal, '.cr-section'), mn = $(modal, '.mn-section'), cc = $(modal, '.cc-section'), ir = $(modal, '.ir-section'), nt = $(modal, '.nt-section');
     const L = (id) => holder(form, id, '.master-detail-label');
     const isSv = modal.dataset.mtField === 'sv';
     const basic = [L('md_furigana'), L('md_enName'), L('md_dealType'), L('md_contractType'), L('md_via'), L('md_referrer'), L('md_referralNote'), holder(form, 'md_viaChildren', '.master-detail-via')].filter(Boolean);
@@ -33,7 +33,7 @@
       b.innerHTML = label + ' <span class="mt-sum"></span>'; b.addEventListener('click', () => show(k)); bar.appendChild(b);
     });
     people.forEach(e => panels.people.appendChild(e)); if (panels.sites) sites.forEach(e => panels.sites.appendChild(e)); company.forEach(e => panels.company.appendChild(e));
-    if (cr) panels.rules.appendChild(cr); if (mn) panels.news.appendChild(mn); if (cc) panels.cases.appendChild(cc); if (ir && panels.mail) panels.mail.appendChild(ir); memo.forEach(e => panels.memo.appendChild(e)); if (attach) panels.memo.appendChild(attach);
+    if (cr) panels.rules.appendChild(cr); if (mn) panels.news.appendChild(mn); if (nt) panels.news.appendChild(nt); if (cc) panels.cases.appendChild(cc); if (ir && panels.mail) panels.mail.appendChild(ir); memo.forEach(e => panels.memo.appendChild(e)); if (attach) panels.memo.appendChild(attach);
     form.innerHTML = ''; form.appendChild(top); form.appendChild(bar); defs.forEach(([k]) => form.appendChild(panels[k]));
     // 保存バー：下に常時表示（本文のスクロールの外）
     if (actions) { const foot = document.createElement('div'); foot.className = 'mt-foot'; foot.appendChild(actions); box.appendChild(foot); }

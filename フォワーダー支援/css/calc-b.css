@@ -7,7 +7,7 @@
 /* ---------- 0. 中央寄せ（最大 1040px）：読む・入れる画面 ---------- */
 /* ヘッダー・上段ナビは幅いっぱいのまま。表が広い画面（見積・進行管理・マスター管理・実績・諸チャージ・
    本船・航路・Booking/SI・書類・通関・サイバーポート）は対象外。 */
-:is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause,
+:is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause, #tab-countryrules,
     #tab-manual, #tab-glossary, #tab-share, #tab-news, #tab-industry, #tab-calendar, #tab-workfolder, #tab-home, #tab-allfeat),
 :is(#sub-ref, #sub-bookmark, #sub-calendar) {
   max-width: 1040px;
@@ -15,7 +15,7 @@
   margin-right: auto !important;
 }
 @media (max-width: 1099px) {
-  :is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause,
+  :is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause, #tab-countryrules,
       #tab-manual, #tab-glossary, #tab-share, #tab-news, #tab-industry, #tab-calendar, #tab-workfolder, #tab-home, #tab-allfeat) {
     padding-left: 8px; padding-right: 8px; box-sizing: border-box;
   }

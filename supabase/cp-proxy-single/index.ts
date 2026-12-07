@@ -554,11 +554,24 @@ function errText(e: unknown): string {
 const asArray = (d: unknown): unknown[] => (Array.isArray(d) ? d : d && typeof d === 'object' && Array.isArray((d as { items?: unknown[] }).items) ? (d as { items: unknown[] }).items : []);
 
 // 取引の探し方：輸入＝B/L番号（まとめて 1 回）／輸出＝ブッキング番号（まとめて 1 回）。無ければコンテナ番号ごと（最大 10 本）。
+// 「(DIRECT)」「-」「TBA」のように数字を 1 つも含まない値は、番号ではなく空欄の代わりの文字なので手がかりにしない
+function keyNo(raw: unknown): string {
+  const v = normalizeNo(raw);
+  return /\d/.test(v) ? v : '';
+}
+function ctnQueries(t: WatchTarget): Record<string, unknown>[] {
+  return (t.container_nos || []).map((c) => normalizeNo(c)).filter((c) => /^[A-Z]{4}\d{7}$/.test(c)).slice(0, 10).map((c) => ({ containerNo: c }));
+}
 function containerQueries(t: WatchTarget): Record<string, unknown>[] {
-  const bl = normalizeNo(t.bl_no), bk = normalizeNo(t.booking_no);
+  const bl = keyNo(t.bl_no), bk = keyNo(t.booking_no);
   if (t.direction === 'import' && bl) return [{ blNoList: [bl] }];
   if (t.direction === 'export' && bk) return [{ bookingNoList: [bk] }];
-  return (t.container_nos || []).map((c) => normalizeNo(c)).filter((c) => /^[A-Z]{4}\d{7}$/.test(c)).slice(0, 10).map((c) => ({ containerNo: c }));
+  return ctnQueries(t);
+}
+// B/L・ブッキング番号で 0 件だったとき、コンテナ番号で探し直す（COLINS に B/L・ブッキングが載っていないことがあるため）
+function fallbackQueries(t: WatchTarget, used: Record<string, unknown>[]): Record<string, unknown>[] {
+  if (!used.length || 'containerNo' in used[0]) return [];
+  return ctnQueries(t);
 }
 
 // ---------- 手がかりの自動補完（取引番号 → B/L・ブッキング・コンテナ番号） ----------
@@ -572,10 +585,10 @@ function scanContainers(o: unknown, out: Set<string> = new Set(), depth = 0): Se
   else if (typeof o === 'object') Object.values(o as Record<string, unknown>).forEach((x) => scanContainers(x, out, depth + 1));
   return out;
 }
-const firstStr = (o: unknown, paths: string[]): string | null => { for (const p of paths) { const v = str(g(o, p)); if (v) return normalizeNo(v); } return null; };
+const firstStr = (o: unknown, paths: string[]): string | null => { for (const p of paths) { const v = keyNo(str(g(o, p))); if (v) return v; } return null; };
 function needsKeys(t: WatchTarget): boolean {
   if (t.source !== 'trade' || !normalizeNo(t.trade_no)) return false;
-  return t.direction === 'export' ? !normalizeNo(t.booking_no) : !normalizeNo(t.bl_no);
+  return t.direction === 'export' ? !keyNo(t.booking_no) : !keyNo(t.bl_no);
 }
 // 取引を探して手がかりを返す（見つからなければ null）。いまの手がかりは消さず、足りない分だけ足す
 async function keysFromTrade(deps: Pick<WatchDeps, 'get'>, t: WatchTarget, count: () => void): Promise<TargetKeys | null> {
@@ -589,8 +602,8 @@ async function keysFromTrade(deps: Pick<WatchDeps, 'get'>, t: WatchTarget, count
   const old = (t.container_nos || []).map((c) => normalizeNo(c)).filter((c) => CTN_RE.test(c));
   const merged = [...new Set([...old, ...ctns])].slice(0, 10);
   return {
-    bl_no: normalizeNo(t.bl_no) || firstStr(tr, ['blNo', 'billOfLadingNo', 'billOfLadingDetail.blNo']),
-    booking_no: normalizeNo(t.booking_no) || firstStr(tr, ['bookingNo', 'bookingNumber', 'booking.bookingNo']),
+    bl_no: keyNo(t.bl_no) || firstStr(tr, ['blNo', 'billOfLadingNo', 'billOfLadingDetail.blNo']),
+    booking_no: keyNo(t.booking_no) || firstStr(tr, ['bookingNo', 'bookingNumber', 'booking.bookingNo']),
     container_nos: merged,
   };
 }
@@ -627,6 +640,9 @@ async function runWatchBatch(deps: WatchDeps, n: number): Promise<BatchSummary> 
       const prefix = '/API/v2/ColinsViewers/Get' + (t.direction === 'export' ? 'Export' : 'Import');
       const recs: unknown[] = [];
       for (const q of qs) { r.calls++; sum.calls++; recs.push(...asArray(await deps.get(prefix + 'Containers', q))); }
+      if (!recs.length) {
+        for (const q of fallbackQueries(t, qs)) { r.calls++; sum.calls++; recs.push(...asArray(await deps.get(prefix + 'Containers', q))); }
+      }
       if (!recs.length) {
         r.ok = true; r.status = 'nodata'; r.state_note = 'COLINS に該当するコンテナがまだありません';
         sum.nodata++;

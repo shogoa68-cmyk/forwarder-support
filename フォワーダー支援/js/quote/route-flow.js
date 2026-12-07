@@ -69,7 +69,9 @@
       const upd = () => {
         const on = !c.classList.contains('zone-off');
         btn.setAttribute('aria-checked', on ? 'true' : 'false');
-        const place = ($('z' + n + 'Place')?.value || '').trim();
+        let place = ($('z' + n + 'Place')?.value || '').trim();
+        const more = (typeof window.zpReadMore === 'function') ? window.zpReadMore(n).filter(x => x.p.trim() || x.c.trim()).length : 0;   // 2 か所目以降（multi-places.js）
+        if (more > 0) place = (place || '（1 か所目未入力）') + ' ほか' + more + 'か所';
         const pcs = [...c.querySelectorAll('.piece-item')].filter(l => l.querySelector('input:checked')).map(l => l.textContent.replace(/\s+/g, ' ').replace(/^[^\wぁ-んァ-ヶ一-龥]+/, '').trim());
         const t = [place, ...pcs].filter(Boolean).join('・');
         chip.hidden = !on || !t; chip.textContent = t;

@@ -220,7 +220,7 @@
       row = document.createElement('div'); row.id = 'hrRow'; row.className = 'hr-row'; row.setAttribute('role', 'region'); row.setAttribute('aria-label', 'ヘルプを求めている見積');
       row.addEventListener('click', onClick);
     }
-    const anchor = $('dtChips');
+    const anchor = $('dtPrio') || $('dtChips');   // ステータスのチップ（と自分の優先度のチップ）の下
     if (anchor) { if (anchor.nextElementSibling !== row) anchor.after(row); }
     else if (!row.parentNode) { const lw = $('qpdListWrap'); if (!lw) return; lw.before(row); }
     if (!list.length) { if (!row.hidden) { row.hidden = true; row.innerHTML = ''; } return; }

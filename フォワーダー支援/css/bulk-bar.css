@@ -91,3 +91,29 @@ body.ppref-picking #tab-quote-make #tableBody tr:not(.ppref-cand) { cursor: not-
 }
 #tab-quote-make .qpat-place-note[hidden] { display: none; }
 @media print { #tab-quote-make .qpat-place-note { display: none !important; } }
+
+/* ===== 集荷地・配送先を複数（multi-places.js）===== */
+#tab-quote-make .zone-addr-more { padding: 0 var(--sp-10, 10px) var(--sp-4, 4px); }
+#tab-quote-make .zone-addr-more .zm-row { padding: 0 0 var(--sp-6, 6px); align-items: center; }
+#tab-quote-make .zone-addr-more .zm-no {
+  flex: 0 0 auto; min-width: 20px; height: 20px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: var(--text-xs, 12px); font-weight: 700; color: #475467; background: #eef1f5;
+}
+#tab-quote-make .zone-addr-more .zm-del {
+  flex: 0 0 auto; width: 28px; height: 28px; border: 1px solid var(--border, #d0d5dd);
+  border-radius: 6px; background: var(--surface, #fff); color: #b42318; cursor: pointer; font-size: 13px;
+}
+#tab-quote-make .zone-addr-more .zm-del:hover:not(:disabled) { background: #fef3f2; }
+#tab-quote-make .zone-addr-more .zone-addr-add {
+  border: 1px dashed #98a2b3; background: transparent; color: var(--pol-pri, #2f5fb3);
+  border-radius: 6px; padding: 4px 10px; font-size: var(--text-xs, 12px); font-weight: 600; cursor: pointer;
+}
+#tab-quote-make .zone-addr-more .zone-addr-add:hover:not(:disabled) { background: #eef3fb; }
+#tab-quote-make .zone-addr-more button:disabled { opacity: .4; cursor: not-allowed; }
+#tab-quote-make .zone-off .zone-addr-more .zone-addr-add { display: none; }
+@media (pointer: coarse), (max-width: 600px) {
+  #tab-quote-make .zone-addr-more .zm-del { width: 44px; height: 44px; }
+  #tab-quote-make .zone-addr-more .zone-addr-add { min-height: 44px; }
+}
+@media print { #tab-quote-make .zone-addr-more .zone-addr-add, #tab-quote-make .zone-addr-more .zm-del { display: none; } }

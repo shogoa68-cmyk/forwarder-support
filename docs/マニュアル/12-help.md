@@ -7,7 +7,7 @@ level: 初級
 open: 
 covers: tab-manual, tab-bugreports
 watch: js/feedback.js, js/bug-recorder.js, js/trainer.js, js/manual.js
-updated: 2026-12-01
+updated: 2026-12-07
 ---
 ## 右下の「？」
 

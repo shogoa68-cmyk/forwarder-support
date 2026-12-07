@@ -1544,7 +1544,7 @@
         caseName: p.name || '（名称なし）',
         customer: ((isCloud ? p.customer : f['qf-customer']) || '').trim(),
         status: ((isCloud ? p.status : f['qf-status']) || '').trim(),
-        mode: ((isCloud ? p.transport_mode : f['cond-mode']) || '').trim(),
+        mode: _caseModeStr(p, f, isCloud),
         dir: (f['cond-direction'] || '').trim(),
         pol: isCloud ? (p.pol || '').trim() : _routeFromFields(f, 'pol'),
         pod: isCloud ? (p.pod || '').trim() : _routeFromFields(f, 'pod'),
@@ -1601,7 +1601,7 @@
       if (q.sv && !_fold(r.sv).includes(q.sv)) return false;
       if (q.nm && !_fold(r.nm + ' ' + r.cat).includes(q.nm)) return false;
       if (q.route && !_fold([r.pol, r.pod].join(' ')).includes(q.route)) return false;
-      if (f.mode && r.mode !== f.mode) return false;
+      if (f.mode && !_modeHas(r.mode, f.mode)) return false;
       if (f.dir && r.dir !== f.dir) return false;
       if (f.status === 'sent' && !_SENT_STATUSES.includes(r.status)) return false;
       if (f.status === 'won' && r.status !== '受注') return false;
@@ -1626,7 +1626,7 @@
     const uniq = fn => [...new Set(_ledgerCache.map(fn).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
     const dl = (id, arr) => `<datalist id="${id}">${arr.slice(0, 400).map(v => `<option value="${_eav(v)}">`).join('')}</datalist>`;
     const ports = [...new Set(_ledgerCache.flatMap(r => [r.pol, r.pod]).flatMap(v => String(v || '').split(',')).map(v => v.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
-    const modes = uniq(r => r.mode);
+    const modes = [...new Set(_ledgerCache.flatMap(r => _modeList(r.mode)))].sort((a, b) => a.localeCompare(b, 'ja'));
     const inp = (key, ph, list) => `<input class="ldg-in" type="text" value="${_eav(_ledgerF[key])}" placeholder="${ph}" list="${list}" oninput="statsLedgerSet('${key}',this.value)">`;
     const sel = (key, opts) => `<select class="ldg-in" onchange="statsLedgerSet('${key}',this.value)">` +
       opts.map(([v, l]) => `<option value="${_eav(v)}"${_ledgerF[key] === v ? ' selected' : ''}>${_esc(l)}</option>`).join('') + '</select>';
@@ -1906,7 +1906,7 @@
         reason: (f['qf-lost-reason'] || '').trim(),
         kind: (f['qf-inq-kind'] || '').trim(), channel: (f['qf-inq-channel'] || '').trim(), spec: (f['qf-inq-spec'] || '').trim(),
         customer: ((isCloud ? p.customer : f['qf-customer']) || '').trim(),
-        mode: ((isCloud ? p.transport_mode : f['cond-mode']) || '').trim(),
+        mode: _caseModeStr(p, f, isCloud),
         dir: (f['cond-direction'] || '').trim(),
         margin: _caseMarginPct(d.rows),
         resp: _respOf(f),
@@ -1933,7 +1933,7 @@
   window.statsDiagHistory = function (opts) {
     opts = opts || {};
     let cases = _diagCases();
-    if (opts.mode) cases = cases.filter(c => !c.mode || c.mode === opts.mode);
+    if (opts.mode) cases = cases.filter(c => !c.mode || _modeHas(c.mode, opts.mode));
     if (opts.dir) cases = cases.filter(c => !c.dir || c.dir === opts.dir);
     const won = list => list.filter(c => c.status === '受注').length;
     const avg = list => { const v = list.filter(c => c.margin != null).map(c => c.margin); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
@@ -1967,8 +1967,8 @@
       e.innerHTML = '<p class="stats-empty">提示後の案件がありません。<br><small>案件のステータスを「提示済み」以降にすると、ここに集計されます。</small></p>';
       return;
     }
-    const modes = [...new Set(all.map(c => c.mode).filter(Boolean))].sort();
-    const cases = all.filter(c => (!_wr.mode || c.mode === _wr.mode) && (!_wr.dir || c.dir === _wr.dir));
+    const modes = [...new Set(all.flatMap(c => _modeList(c.mode)))].sort();
+    const cases = all.filter(c => (!_wr.mode || _modeHas(c.mode, _wr.mode)) && (!_wr.dir || c.dir === _wr.dir));
     const sel = (key, opts) => `<select class="ldg-in" style="flex:0 1 200px" onchange="statsWrSet('${key}',this.value)">` +
       opts.map(([v, l]) => `<option value="${_eav(v)}"${_wr[key] === v ? ' selected' : ''}>${_esc(l)}</option>`).join('') + '</select>';
     let h = '<div class="ldg-filter">' +
@@ -2071,7 +2071,7 @@
     }
 
     // --- D. 失注・辞退の理由の内訳 ---
-    const lostAll = _wrCases(source, true).filter(c => (!_wr.mode || c.mode === _wr.mode) && (!_wr.dir || c.dir === _wr.dir));
+    const lostAll = _wrCases(source, true).filter(c => (!_wr.mode || _modeHas(c.mode, _wr.mode)) && (!_wr.dir || c.dir === _wr.dir));
     const reasons = window.QF_LOST_REASONS || [];
     const rcount = new Map();
     lostAll.forEach(c => { const k = c.reason || ''; rcount.set(k, (rcount.get(k) || 0) + 1); });
@@ -2311,6 +2311,15 @@
     return ok ? { cost, bill } : null;
   }
 
+  // 案件の輸送モード（案＝パターンが複数あるときは全部の案を「／」でつないだもの＝constants.js quoteCaseConds）。
+  // 絞り込みは _modeHas（どれかの案が当てはまれば当たり）、選択肢・件数は _modeList（1 つずつ）で読む
+  function _caseModeStr(p, f, isCloud) {
+    if (f && typeof window.quoteCaseConds === 'function' && (f['cond-mode'] || f['cond-packing-patterns'])) return window.quoteCaseConds(f).mode;
+    return (((isCloud ? p && p.transport_mode : f && f['cond-mode'])) || '').trim();
+  }
+  function _modeList(s) { return typeof window.caseCondList === 'function' ? window.caseCondList(s) : (s ? [s] : []); }
+  function _modeHas(s, v) { return !v || _modeList(s).includes(v); }
+
   // ローカル fields からの航路フォールバック（z2-routes-data）
   function _routeFromFields(f, key /* 'pol'|'pod'|'carrier' */) {
     const single = (f['z2Pol'] && key === 'pol') ? f['z2Pol']
@@ -2352,7 +2361,7 @@
           name: p.name || '（名称なし）', src: 'cloud',
           status:   (p.status         || '').trim(),
           customer: (p.customer       || '').trim(),
-          mode:     (p.transport_mode || '').trim(),
+          mode:     _caseModeStr(p, (p.data || {}).fields, true),
           pol:      (p.pol            || '').trim(),
           pod:      (p.pod            || '').trim(),
           carrier:  (p.carrier        || '').trim(),
@@ -2493,7 +2502,7 @@
       arr.filter(Boolean).forEach(v => m.set(v, (m.get(v) || 0) + 1));
       return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([value, count]) => ({ value, count }));
     };
-    const modeItems = freq(cases.map(c => c.mode))
+    const modeItems = freq(cases.flatMap(c => _modeList(c.mode)))   // 案が複数ある案件はそれぞれのモードに数える
       .map(i => ({ label: _MODE_LABEL[i.value] || i.value, count: i.count }));
     const routeItems = freq(cases.map(c => (c.pol || c.pod) ? `${c.pol || '?'} → ${c.pod || '?'}` : ''))
       .slice(0, 8).map(i => ({ label: i.value, count: i.count }));
@@ -3727,6 +3736,7 @@
       `</div>` +
       // お客様：取引ルール（お客様・担当者ごとの決まりごと。customer-rules.js）
       (field === 'sv' || field === 'customer' ? `<div class="mn-section"><div class="master-attach-hdr"><span>📰 ニュース（新着・事務所移転・担当変更など／時系列・チーム共有）</span></div><div class="mn-panel" id="mnPanel"></div></div>` : '') +
+      (field === 'customer' ? `<div class="nt-section"><div class="master-attach-hdr"><span>💬 話せる話題（業界ニュースの記事から・直近 30 日）</span></div><div class="nt-panel" id="ntPanel"></div></div>` : '') +
       (field === 'sv' ? `<div class="ir-section"><div class="master-attach-hdr"><span>📩 メール取込の読み取りルール（このサブコンのメールを取り込むときに自動で効く／チーム共有）</span></div><div class="ir-panel" id="irPanel"></div></div>` : '') +
       (field === 'customer' ? `<div class="cc-section"><div class="master-attach-hdr"><span>🗂 顧客カルテ（案件ごとのイレギュラー・解決策・改善案／チーム共有）</span></div><div class="cc-panel" id="ccPanel"></div></div>` : '') +
       (field === 'customer' ? `<div class="cr-section"><div class="master-attach-hdr"><span>📌 取引ルール（お客様・担当者ごと／チーム共有）</span></div><div class="cr-panel" id="crPanel"></div></div>` : '') +
@@ -3749,6 +3759,7 @@
     const firstInput = row.querySelector('input,textarea,select'); if (firstInput) firstInput.focus();
     window.statsRefreshMasterAttachments(field, value);
     if ((field === 'sv' || field === 'customer') && typeof window.mnMountPanel === 'function') window.mnMountPanel(document.getElementById('mnPanel'), field, value);
+    if (field === 'customer' && typeof window.ntMountPanel === 'function') window.ntMountPanel(document.getElementById('ntPanel'), value);
     if (field === 'sv' && typeof window.eiMountRulesPanel === 'function') window.eiMountRulesPanel(document.getElementById('irPanel'), value);
     if (field === 'customer' && typeof window.ccMountPanel === 'function') window.ccMountPanel(document.getElementById('ccPanel'), value);
     if (field === 'customer' && typeof window.crMountPanel === 'function') window.crMountPanel(document.getElementById('crPanel'), value);

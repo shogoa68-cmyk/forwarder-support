@@ -340,6 +340,7 @@
       else if (act === 'fdl') openFile(b.dataset.id, true);
       else if (act === 'fdel') delFile(b.dataset.id);
       else if (act === 'dladd') dlAdd();
+      else if (act === 'dlai') { if (typeof window.calAiOpen === 'function') window.calAiOpen({ target: 'ops' }); }
       else if (act === 'dlsync') dlSyncFix(i, b.dataset.v);
       else if (act === 'dlapply') { dlSetDate(i, b.dataset.v, '🛰 COLINS'); }
       else if (act === 'dlignore') { if (readOnly()) return; const x = dlOf(_cur.st)[i]; if (x) { x.cx = b.dataset.v; commit(); } }
@@ -979,6 +980,7 @@
           return ''; })() + '</div>';
     }).join('') + '</div>' : '<p class="opm-empty">締め切りがありません。下から足してください。</p>';
     if (!ro) h += (_cur.dlAddOpen ? '' : '<button type="button" class="opm-link opm-dl-addlink" data-opm="dladdopen">＋ 締め切りを追加</button>') +
+      '<button type="button" class="opm-link opm-dl-ailink" data-opm="dlai" title="ブッキング確認・本船スケジュールのメールや画像から、AI が日付を読み取ります（確かめてから入れます）">🤖 お知らせの文・画像から読み取る</button>' +
       '<div class="opm-dl-add"' + (_cur.dlAddOpen ? '' : ' hidden') + '><select id="opmDlType" aria-label="締め切りの種類">' + Object.keys(DL_TYPES).map(k => '<option value="' + k + '">' + esc(DL_TYPES[k][0]) + '</option>').join('') + '</select>' +
       (two ? '<select id="opmDlLeg" aria-label="往路・復路"><option value="0">往路</option><option value="1">復路</option></select>' : '') +
       '<input type="text" id="opmDlFree" maxlength="40" placeholder="名前（例：通関書類の提出）" hidden><button type="button" class="opm-btn" data-opm="dladd">＋ 追加</button></div>';
@@ -2897,6 +2899,29 @@
   });
   setTimeout(hookSave, 0);
 
+
+  // 🤖 お知らせから読み取った締め切りを、開いているチェックリストへ入れる（js/cal-ai.js から）
+  //  items＝[{dl:種類のキー, name, date:'YYYY-MM-DD', note, g:0|1}]。同じ種類・同じ往路／復路の締め切りがあれば日付を入れ替え、無ければ足す
+  window.opsDlContext = function () {
+    if (!_cur || !$('opmModal') || $('opmModal').hidden) return null;
+    return { two: String(_cur.st.tpl || '').split('+').length > 1, ro: readOnly(), types: Object.keys(DL_TYPES).map(k => [k, DL_TYPES[k][0]]), title: ($('opmSub') || {}).textContent || '' };
+  };
+  window.opsApplyDeadlines = function (items) {
+    if (!_cur || readOnly()) return 0;
+    const st = ensureDl(_cur.st), at = new Date().toISOString(); let n = 0;
+    (items || []).forEach(it => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(it.date || '')) return;
+      const k = DL_TYPES[it.dl] ? it.dl : 'free', g = it.g ? 1 : 0;
+      let x = k === 'free' ? null : st.dl.find(d => d.k === k && (d.g || 0) === g);
+      if (!x) { x = { id: 'd' + newId().slice(1), k, l: k === 'free' ? String(it.name || '').slice(0, 40) : '', d: '', note: '', g }; st.dl.push(x); }
+      x.d = it.date; x.dAt = at; delete x.cx;
+      if (it.note && !x.note) x.note = String(it.note).slice(0, 80);
+      st.s.forEach(s2 => { if (s2.dk === x.id) { s2.due = x.d; s2.dueAt = at; } });
+      n++;
+    });
+    if (n) { _cur.dlOpen = true; commit('🤖 業務：お知らせから締め切りを ' + n + ' 件入れました'); }
+    return n;
+  };
   window.opsCardHtml = opsCardHtml;
   window.opsCaseComplete = caseComplete;
   window.opsOpen = opsOpen;

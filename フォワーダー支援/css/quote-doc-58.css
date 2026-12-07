@@ -1,0 +1,276 @@
+/* ==========================================================================
+   御見積書を出す画面（Design 58・案A＋形のカード・2026-12）
+   回答：docs/design-handoff/requests/58-quote-doc-settings-A（Design → Code）.md
+   上＝白い帯（題・出力のボタン）／左＝用紙／右＝白いパネル（ファイル名・形・見積書に出すもの・
+   🙈 見積書に出ていないもの・自分の設定）。用紙（御見積書）の見た目と印刷は変えない。
+   #quoteDocOverlay.qd58 で書き、quote-pdf.css・theme-industry-doc.css・preview-roles.css の旧い濃紺パネルを上書きする。
+   ========================================================================== */
+#quoteDocOverlay.qd58 {
+  --q-line: #e2e6ec; --q-line-strong: #c8cfd9; --q-ink: #101828; --q-ink-2: #475467; --q-ink-3: #667085;
+  --q-pri: var(--pol-pri, #2f5fb3); --q-pri-50: #eef3fb; --q-warn: #b54708; --q-warn-50: #fffaeb; --q-hl: #fff3b0; --q-hl-line: #f5b800;
+  padding: 0 !important; background: #5b6474; flex-direction: column; align-items: stretch; justify-content: flex-start;
+  font-family: var(--font-sans, inherit); color: var(--q-ink);
+}
+
+/* ---------- 1. 上の帯 ---------- */
+#quoteDocOverlay.qd58 .qd-top {
+  flex: none; height: 60px; background: #fff; border-bottom: 1px solid var(--q-line);
+  display: flex; align-items: center; gap: 8px; padding: 0 18px; box-sizing: border-box;
+}
+#quoteDocOverlay.qd58 .qd-top-t { flex: 1 1 auto; min-width: 0; line-height: 1.3; }
+#quoteDocOverlay.qd58 .qd-top-t b { display: block; font-size: 18px; font-weight: 700; color: var(--q-ink); white-space: nowrap; }
+#quoteDocOverlay.qd58 .qd-top-t small { display: block; font-size: 12px; color: var(--q-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#quoteDocOverlay.qd58 .qd-top-acts { flex: none; display: flex; align-items: center; gap: 8px; }
+#quoteDocOverlay.qd58 .qd-tb {
+  display: inline-flex !important; align-items: center; gap: 6px; width: auto !important; height: 40px; padding: 0 14px !important;
+  border: 1px solid var(--q-line-strong) !important; border-radius: 8px !important; background: #fff !important; color: var(--q-ink) !important;
+  font: 600 14px/1 var(--font-sans, inherit) !important; white-space: nowrap; cursor: pointer; box-sizing: border-box; position: relative; margin: 0 !important;
+}
+#quoteDocOverlay.qd58 .qd-tb::after { content: ''; position: absolute; inset: -4px 0; }   /* 押せる範囲を上下に広げて 44px 以上に */
+#quoteDocOverlay.qd58 .qd-tb:hover { background: #f6f7f9 !important; }
+#quoteDocOverlay.qd58 .qd-tb-s { height: 36px; font-size: 13px !important; padding: 0 12px !important; }
+#quoteDocOverlay.qd58 .qd-tb-g { height: 36px; border-color: transparent !important; background: transparent !important; color: var(--q-ink-2) !important; font-size: 13px !important; }
+#quoteDocOverlay.qd58 .qd-tb-g:hover { background: #f2f4f7 !important; }
+#quoteDocOverlay.qd58 .qd-tb-p { background: var(--q-pri) !important; border-color: var(--q-pri) !important; color: #fff !important; }
+#quoteDocOverlay.qd58 .qd-tb-p:hover { filter: brightness(1.08); background: var(--q-pri) !important; }
+#quoteDocOverlay.qd58 .qd-vsep { width: 1px; height: 28px; background: var(--q-line); margin: 0 4px; }
+#quoteDocOverlay.qd58 .qd-in-tag { font: 600 12px/1.4 var(--font-sans, inherit); color: var(--q-warn); background: var(--q-warn-50); border-radius: 999px; padding: 1px 8px; }
+
+/* ---------- 用紙とパネルの枠 ---------- */
+#quoteDocOverlay.qd58 .qd-shell { flex: 1 1 auto; min-height: 0; width: 100%; max-width: none; height: auto; border-radius: 0; box-shadow: none; background: #5b6474; }
+#quoteDocOverlay.qd58 .qd-stage { background: #5b6474; position: relative; }
+#quoteDocOverlay.qd58 .qd-forms-ph { display: none; }
+#quoteDocOverlay.qd58 .qd-phbar { display: none; }
+
+/* ---------- 2. 右のパネル（白い地・幅 360px） ---------- */
+#quoteDocOverlay.qd58 .qd-panel {
+  width: 360px; min-width: 360px; max-width: 360px; background: #fff; color: var(--q-ink);
+  border-left: 1px solid var(--q-line); box-shadow: none;
+}
+#quoteDocOverlay.qd58 .qd-panel-body { padding: 16px 18px 24px; gap: 14px; }
+#quoteDocOverlay.qd58 .qd-panel small { color: var(--q-ink-3); }
+#quoteDocOverlay.qd58 .qd-h2 { display: flex; align-items: baseline; gap: 8px; font-size: 16px; font-weight: 700; color: var(--q-ink); margin: 0 0 8px; }
+#quoteDocOverlay.qd58 .qd-h2 small { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--q-ink-3); }
+
+/* 2-1 ファイル名 */
+#quoteDocOverlay.qd58 .qd-fg label { color: var(--q-ink-3); font-size: 12px; font-weight: 600; letter-spacing: 0; }
+#quoteDocOverlay.qd58 .qd-paper { color: var(--q-ink-3); opacity: 1; }
+#quoteDocOverlay.qd58 .qd-inp { height: 40px; background: #fff; border: 1px solid var(--q-line-strong); border-radius: 8px; color: var(--q-ink); font-size: 14px; padding: 0 12px; }
+#quoteDocOverlay.qd58 .qd-inp:focus-within { border-color: var(--q-pri); box-shadow: 0 0 0 3px var(--q-pri-50); }
+#quoteDocOverlay.qd58 .qd-inp .qd-ext { color: var(--q-ink-3); font-size: 13px; }
+
+/* 2-2 形 */
+#quoteDocOverlay.qd58 .qd-forms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#quoteDocOverlay.qd58 .qd-fcard {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-height: 92px; padding: 8px; box-sizing: border-box;
+  background: #fff; border: 1.5px solid var(--q-line); border-radius: 10px; cursor: pointer; text-align: left; color: var(--q-ink); font-family: inherit;
+}
+#quoteDocOverlay.qd58 .qd-fcard:hover { border-color: var(--q-line-strong); }
+#quoteDocOverlay.qd58 .qd-fcard:focus-visible { outline: 2px solid var(--q-pri); outline-offset: 2px; }
+#quoteDocOverlay.qd58 .qd-fcard.is-on { border-color: var(--q-pri); box-shadow: 0 0 0 3px var(--q-pri-50); }
+#quoteDocOverlay.qd58 .qd-fcard.is-off { opacity: .45; cursor: not-allowed; }
+#quoteDocOverlay.qd58 .qd-fname { font-size: 12px; font-weight: 700; line-height: 1.3; }
+#quoteDocOverlay.qd58 .qd-fcard.is-on .qd-fname { color: var(--q-pri); }
+#quoteDocOverlay.qd58 .qd-fdiff { font-size: 12px; color: var(--q-ink-3); line-height: 1.2; margin-top: -4px; }
+#quoteDocOverlay.qd58 .qd-fmini { position: relative; height: 46px; background: #f6f7f9; border-radius: 6px; padding: 6px 6px 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 3px; overflow: hidden; }
+#quoteDocOverlay.qd58 .qd-fmini i { display: block; height: 3px; border-radius: 2px; background: #c8cfd9; flex: none; }
+#quoteDocOverlay.qd58 .qd-fmini i.m-d { background: #1d2939; }
+#quoteDocOverlay.qd58 .qd-fmini i.m-p { background: var(--q-pri); opacity: .75; }
+#quoteDocOverlay.qd58 .qd-fmini i.m-o { background: #e8833a; }
+#quoteDocOverlay.qd58 .qd-fmini i.m-r { margin-left: auto; }
+#quoteDocOverlay.qd58 .qd-fmini .m-2 { display: flex; gap: 4px; }
+#quoteDocOverlay.qd58 .qd-fmini .m-2 i { flex: 1; height: 8px; opacity: .35; }
+#quoteDocOverlay.qd58 .qd-fmini .m-en { position: absolute; right: 4px; bottom: 2px; font: 700 9px/1 Inter, sans-serif; color: var(--q-pri); }
+#quoteDocOverlay.qd58 .qd-fadd { border-style: dashed; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: var(--q-ink-2); text-align: center; }
+#quoteDocOverlay.qd58 .qd-fav {
+  display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 12px; min-height: 44px; box-sizing: border-box;
+  background: var(--q-pri-50); border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--q-ink);
+}
+#quoteDocOverlay.qd58 .qd-fav.is-off { cursor: default; opacity: .6; }
+#quoteDocOverlay.qd58 .qd-fav-t { flex: 1; }
+#quoteDocOverlay.qd58 .qd-fav input { display: none; }
+
+/* スイッチ（44×26・ON＝主色） */
+#quoteDocOverlay.qd58 .qd-toggle-sw { width: 44px; height: 26px; border-radius: 13px; background: #d0d5dd; flex: none; }
+#quoteDocOverlay.qd58 .qd-toggle-sw::after { top: 3px; left: 3px; width: 20px; height: 20px; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+#quoteDocOverlay.qd58 input:checked ~ .qd-toggle-sw { background: var(--q-pri); }
+#quoteDocOverlay.qd58 input:checked ~ .qd-toggle-sw::after { left: 21px; }
+#quoteDocOverlay.qd58 input:disabled ~ .qd-toggle-sw { opacity: .4; }
+
+/* 2-3 見積書に出すもの */
+#quoteDocOverlay.qd58 .qd-grp-show { display: block; background: #fff; border: 1px solid var(--q-line); border-radius: 12px; padding: 10px 14px 4px; border-top: 1px solid var(--q-line); }
+#quoteDocOverlay.qd58 .qd-grp-show .qd-h2 { padding-bottom: 4px; }
+#quoteDocOverlay.qd58 .qd-grp-show .qd-toggle,
+#quoteDocOverlay.qd58 .qd-grp-show .qd-st-fg { min-height: 48px; padding: 6px 0; border-top: 1px solid var(--q-line); gap: 10px; box-sizing: border-box; }
+#quoteDocOverlay.qd58 .qd-toggle-l { flex: 1; font-size: 14px; font-weight: 600; color: var(--q-ink); line-height: 1.4; }
+#quoteDocOverlay.qd58 .qd-toggle-l small { display: block; margin-top: 1px; font-size: 12px; font-weight: 400; color: var(--q-ink-3); line-height: 1.4; }
+#quoteDocOverlay.qd58 .qd-st-fg label { font-size: 14px; font-weight: 600; color: var(--q-ink); }
+#quoteDocOverlay.qd58 .qd-st-fg label small { display: block; font-size: 12px; font-weight: 400; color: var(--q-ink-3); opacity: 1; }
+#quoteDocOverlay.qd58 .qd-seg { display: flex; border: 1px solid var(--q-line-strong); border-radius: 8px; overflow: hidden; margin: 4px 0 4px; }
+#quoteDocOverlay.qd58 .qd-seg button {
+  flex: 1; height: 36px; border: 0; border-left: 1px solid var(--q-line-strong); background: #fff; color: var(--q-ink-2);
+  font: 600 13px/1 var(--font-sans, inherit); cursor: pointer; position: relative; padding: 0;
+}
+#quoteDocOverlay.qd58 .qd-seg button::after { content: ''; position: absolute; inset: -4px 0; }
+#quoteDocOverlay.qd58 .qd-seg button:first-child { border-left: 0; }
+#quoteDocOverlay.qd58 .qd-seg button.is-on { background: var(--q-pri-50); color: var(--q-pri); }
+#quoteDocOverlay.qd58 .qd-seg button:focus-visible { outline: 2px solid var(--q-pri); outline-offset: -2px; }
+#quoteDocOverlay.qd58 .qd-st-auto { font-size: 12px; color: var(--q-ink-3); line-height: 1.5; padding-bottom: 4px; }
+#quoteDocOverlay.qd58 .qd-why { margin: -2px 0 6px; font-size: 12px; color: var(--q-ink-3); opacity: 1; }
+#quoteDocOverlay.qd58 #qdJeCnt.is-miss { color: var(--q-warn); font-weight: 700; }
+#quoteDocOverlay.qd58 .qd-je-btn { display: inline; margin: 0; padding: 0; border: 0; background: none; color: var(--q-pri); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+
+/* 2-4 🙈 見積書に出ていないもの */
+#quoteDocOverlay.qd58 .qd-hid { background: var(--q-warn-50); border: 1px solid #fedf89; border-radius: 12px; padding: 6px 14px; }
+#quoteDocOverlay.qd58 .qd-hid.is-none { background: #f9fafb; border-color: var(--q-line); }
+#quoteDocOverlay.qd58 .qd-hid-tog { width: 100%; min-height: 40px; display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; text-align: left; }
+#quoteDocOverlay.qd58 .qd-hid-tog:disabled { cursor: default; }
+#quoteDocOverlay.qd58 .qd-hid-t { flex: 1; font-size: 14px; font-weight: 700; color: var(--q-warn); }
+#quoteDocOverlay.qd58 .qd-hid.is-none .qd-hid-t { color: var(--q-ink-3); font-weight: 600; }
+#quoteDocOverlay.qd58 .qd-hid.is-none .qd-hid-open { display: none; }
+#quoteDocOverlay.qd58 .qd-hid-open { font-size: 12px; color: var(--q-ink-3); white-space: nowrap; }
+#quoteDocOverlay.qd58 .qd-hid-b { padding-bottom: 6px; }
+#quoteDocOverlay.qd58 .qd-ghost-btn { display: block; margin: 2px 0 8px auto; height: 32px; padding: 0 12px; border: 1px solid #fedf89; border-radius: 8px; background: #fff; color: var(--q-warn); font: 600 12px/1 var(--font-sans, inherit); cursor: pointer; }
+#quoteDocOverlay.qd58 .qd-ghost-btn[aria-pressed="true"] { background: var(--q-warn); color: #fff; border-color: var(--q-warn); }
+#quoteDocOverlay.qd58 .qd-hi { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 0; border-top: 1px solid #fde9b9; font-size: 13px; color: var(--q-ink); }
+#quoteDocOverlay.qd58 .qd-hi-x { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#quoteDocOverlay.qd58 .qd-hi-x small { display: block; font-size: 12px; color: var(--q-ink-3); line-height: 1.35; }
+#quoteDocOverlay.qd58 .qd-hi-b { height: 32px; padding: 0 10px; border: 1px solid var(--q-line-strong); border-radius: 6px; background: #fff; font: 600 12px/1 var(--font-sans, inherit); color: var(--q-ink); cursor: pointer; white-space: nowrap; }
+#quoteDocOverlay.qd58 .qd-hi-l { height: 32px; padding: 0 4px; border: 0; background: none; font: 600 13px/1 var(--font-sans, inherit); color: var(--q-pri); cursor: pointer; white-space: nowrap; }
+
+/* 2-5 自分の設定（この端末だけ） */
+#quoteDocOverlay.qd58 .qd-mine-h { font-size: 12px; font-weight: 600; color: var(--q-ink-3); margin: 6px 0 -8px; }
+#quoteDocOverlay.qd58 .qd-grp-fold { border-top: 1px solid var(--q-line); padding-top: 0; }
+#quoteDocOverlay.qd58 .qd-grp-fold > summary.qd-sec-h { min-height: 44px; margin: 0; font-size: 14px; font-weight: 600; color: var(--q-ink); opacity: 1; letter-spacing: 0; }
+#quoteDocOverlay.qd58 .qd-grp-fold > summary::before { color: var(--q-ink-3); opacity: 1; }
+#quoteDocOverlay.qd58 .qd-sum { color: var(--q-ink-3); font-size: 12px; opacity: 1; }
+#quoteDocOverlay.qd58 .qd-sum.is-warn { color: var(--q-warn); font-weight: 700; }
+#quoteDocOverlay.qd58 .qd-grp-b { padding: 0 0 10px 12px; }
+#quoteDocOverlay.qd58 .qd-issuer-card,
+#quoteDocOverlay.qd58 .qd-issuer-wrap { background: #f9fafb; border: 1px solid var(--q-line); color: var(--q-ink); }
+#quoteDocOverlay.qd58 .qd-ic-head span,
+#quoteDocOverlay.qd58 .qd-ic-edit,
+#quoteDocOverlay.qd58 .qd-issuer-ttl { color: var(--q-pri); }
+#quoteDocOverlay.qd58 .qd-ic-body { color: var(--q-ink-2); font-size: 12px; }
+#quoteDocOverlay.qd58 .qd-fld { color: var(--q-ink-3); font-size: 12px; }
+#quoteDocOverlay.qd58 .qd-fld input, #quoteDocOverlay.qd58 .qd-fld textarea { background: #fff; border: 1px solid var(--q-line-strong); color: var(--q-ink); font-size: 13px; }
+#quoteDocOverlay.qd58 .qd-fld input:focus, #quoteDocOverlay.qd58 .qd-fld textarea:focus { border-color: var(--q-pri); }
+#quoteDocOverlay.qd58 .qd-grp-fold .qd-toggle { padding: 6px 0; }
+
+/* 形の名前を入れる小さな窓 */
+.qd-fpop { position: fixed; z-index: 1100; width: 260px; background: #fff; border: 1px solid #c8cfd9; border-radius: 10px; box-shadow: 0 8px 24px rgba(16,24,40,.18); padding: 12px; box-sizing: border-box; color: #101828; font-family: var(--font-sans, inherit); }
+.qd-fpop-t { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.qd-fpop input { width: 100%; height: 40px; box-sizing: border-box; border: 1px solid #c8cfd9; border-radius: 8px; padding: 0 10px; font-size: 14px; }
+.qd-fpop-b { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+.qd-fpop-b button { height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #c8cfd9; background: #fff; font: 600 13px/1 var(--font-sans, inherit); cursor: pointer; }
+.qd-fpop-b .is-pri { background: var(--pol-pri, #2f5fb3); border-color: var(--pol-pri, #2f5fb3); color: #fff; }
+.qd-fpop-b .is-danger { margin-right: auto; color: #b42318; }
+
+/* ---------- 2-6 変わった所を光らせる ---------- */
+#quoteDocOverlay .qd-preview tr.qd-hl > td,
+#quoteDocOverlay .qd-preview tr.qd-hl-out > td,
+#quoteDocOverlay .qd-preview .qd-hl:not(tr),
+#quoteDocOverlay .qd-preview .qd-hl-out:not(tr) { background: #fff3b0 !important; transition: background .4s; }
+#quoteDocOverlay .qd-preview tr.qd-hl,
+#quoteDocOverlay .qd-preview tr.qd-hl-out,
+#quoteDocOverlay .qd-preview .qd-hl:not(tr),
+#quoteDocOverlay .qd-preview .qd-hl-out:not(tr) { outline: 2px solid #f5b800; outline-offset: -2px; }
+#quoteDocOverlay .qd-preview .qd-hl-out { opacity: .55; transition: opacity .6s; }
+#quoteDocOverlay .qd-chg-tag {
+  position: absolute; z-index: 5; transform: translate(-70%, -10%); background: #f5b800; color: #111; border-radius: 999px;
+  padding: 2px 10px; font: 700 12px/1.6 var(--font-sans, inherit); white-space: nowrap; pointer-events: none; box-shadow: 0 2px 6px rgba(0,0,0,.2);
+  transition: opacity .35s;
+}
+#quoteDocOverlay .qd-chg-tag.is-center { transform: translateX(-50%); }
+#quoteDocOverlay .qd-chg-tag.is-out { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  #quoteDocOverlay .qd-preview .qd-hl, #quoteDocOverlay .qd-preview .qd-hl > td, #quoteDocOverlay .qd-chg-tag { transition: none; }
+}
+
+/* 用紙に薄く出す（画面だけ） */
+#quoteDocOverlay .qd-preview tr.qd-ghost > td {
+  background: repeating-linear-gradient(135deg, #fff, #fff 6px, #f4f4f5 6px, #f4f4f5 12px) !important;
+  color: #667085 !important; text-decoration: line-through; opacity: .75;
+}
+#quoteDocOverlay .qd-preview tr.qd-ghost-band > td { background: #fffaeb !important; color: #b54708 !important; font-size: 12px; font-weight: 600; padding: 2px 8px 2px 34px !important; text-decoration: none; }
+#quoteDocOverlay .qd-preview tr.qd-ghost-band button { height: 22px; padding: 0 8px; border: 1px solid #fedf89; border-radius: 6px; background: #fff; color: #b54708; font: 600 12px/1 var(--font-sans, inherit); cursor: pointer; }
+
+/* ［場所 ›］で移った行を光らせる */
+#tableBody tr.qd-loc-flash > td { background: #fff3b0 !important; transition: background .3s; }
+#tableBody tr.qd-loc-flash { outline: 2px solid #f5b800; outline-offset: -2px; }
+
+@media print {
+  #quoteDocOverlay .qd-top, #quoteDocOverlay .qd-phbar, #quoteDocOverlay .qd-forms-ph, #quoteDocOverlay .qd-chg-tag,
+  #quoteDocOverlay .qd-preview tr.qd-ghost, #quoteDocOverlay .qd-preview tr.qd-ghost-band { display: none !important; }
+  #quoteDocOverlay .qd-preview .qd-hl, #quoteDocOverlay .qd-preview .qd-hl > td { background: none !important; outline: 0 !important; }
+}
+
+/* 中くらいの幅：上のボタンを詰めすぎない（名前は切らずに、題を省く） */
+@media (min-width: 601px) and (max-width: 1180px) {
+  #quoteDocOverlay.qd58 .qd-top-t small { display: none; }
+  #quoteDocOverlay.qd58 .qd-panel { width: 320px; min-width: 320px; max-width: 320px; }
+}
+@media (min-width: 601px) and (max-width: 960px) {
+  #quoteDocOverlay.qd58 .qd-top-v { display: none; }
+  #quoteDocOverlay.qd58 .qd-vsep { display: none; }
+}
+
+/* ---------- 3. スマホ（〜600px） ---------- */
+@media (max-width: 600px) {
+  #quoteDocOverlay.qd58 .qd-top { height: 52px; padding: 0 8px 0 14px; }
+  #quoteDocOverlay.qd58 .qd-top-t small, #quoteDocOverlay.qd58 .qd-top-v,
+  #quoteDocOverlay.qd58 #qdMail, #quoteDocOverlay.qd58 #qdExcel, #quoteDocOverlay.qd58 #qdCheck,
+  #quoteDocOverlay.qd58 .qd-vsep, #quoteDocOverlay.qd58 #qdPrint { display: none !important; }
+  #quoteDocOverlay.qd58 .qd-top-t b { font-size: 16px; }
+  #quoteDocOverlay.qd58 #qdClose { width: 44px !important; height: 44px; padding: 0 !important; justify-content: center; border-color: transparent !important; font-size: 0 !important; }
+  #quoteDocOverlay.qd58 #qdClose::before { content: '✕'; font-size: 20px; color: var(--q-ink-2); }
+  #quoteDocOverlay.qd58 .qd-forms-ph { display: block; flex: none; background: #fff; border-bottom: 1px solid var(--q-line); padding: 8px 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  #quoteDocOverlay.qd58 .qd-forms-ph .qd-forms { display: flex; gap: 8px; width: max-content; }
+  #quoteDocOverlay.qd58 .qd-forms-ph .qd-fcard { width: 100px; flex: none; min-height: 84px; }
+  #quoteDocOverlay.qd58 .qd-stage { padding: 12px 12px 88px !important; }
+  #quoteDocOverlay.qd58 .qd-phbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    background: #fff; border-top: 1px solid var(--q-line); box-sizing: border-box;
+  }
+  #quoteDocOverlay.qd58 .qd-phb { flex: 1 1 0; height: 48px; border: 1px solid var(--q-line-strong); border-radius: 10px; background: #fff; color: var(--q-ink); font: 600 14px/1 var(--font-sans, inherit); cursor: pointer; white-space: nowrap; }
+  #quoteDocOverlay.qd58 .qd-phb-p { flex: 2 1 0; background: var(--q-pri); border-color: var(--q-pri); color: #fff; }
+  #quoteDocOverlay.qd58 #qdMoreBtn { flex: 0 0 56px; font-size: 20px; }
+  #quoteDocOverlay.qd58 .qd-more-menu { position: absolute; right: 12px; bottom: 64px; min-width: 220px; background: #fff; border: 1px solid var(--q-line-strong); border-radius: 10px; box-shadow: 0 8px 24px rgba(16,24,40,.18); padding: 4px; }
+  #quoteDocOverlay.qd58 .qd-more-menu[hidden] { display: none; }
+  #quoteDocOverlay.qd58 .qd-more-menu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; background: none; border-radius: 8px; font: 600 14px/1 var(--font-sans, inherit); color: var(--q-ink); text-align: left; cursor: pointer; }
+  #quoteDocOverlay.qd58 .qd-more-menu button:hover { background: #f2f4f7; }
+  /* ［⚙ 設定］のシート：画面の半分まで。上に用紙と形のカードが見えたまま */
+  #quoteDocOverlay.qd58 .qd-panel { position: fixed; left: 0; right: 0; bottom: 64px; z-index: 3; width: auto !important; min-width: 0 !important; max-width: none !important; max-height: min(55vh, 420px); border-left: 0; border-top: 1px solid var(--q-line); border-radius: 14px 14px 0 0; box-shadow: 0 -8px 24px rgba(16,24,40,.18); }
+  #quoteDocOverlay.qd58 .qd-panel:not(.qd-panel-open) { display: none !important; }
+  #quoteDocOverlay.qd58 .qd-panel-body { overflow-y: auto; padding: 14px 14px 20px; }
+  #quoteDocOverlay.qd58 .qd-file-fg { order: 9; }
+  #quoteDocOverlay.qd58 .qd-forms-sec .qd-h2 { display: none; }
+}
+
+/* Industry の強い指定（html.theme-industry.theme-industry-doc #quoteDocOverlay …＝濃紺のパネル向けの薄い字）を打ち消す */
+#quoteDocOverlay.qd58 .qd-fg label,
+#quoteDocOverlay.qd58 .qd-inp .qd-ext,
+#quoteDocOverlay.qd58 .qd-toggle-l small,
+#quoteDocOverlay.qd58 .qd-st-fg label small { color: var(--q-ink-3) !important; }
+#quoteDocOverlay.qd58 .qd-st-fg > label { color: var(--q-ink) !important; }
+#quoteDocOverlay.qd58 .qd-fadd { font-size: 12px; }
+/* 光らせている間は字を濃く（濃い地に白い字の行でも読めるように） */
+#quoteDocOverlay .qd-preview .qd-hl, #quoteDocOverlay .qd-preview .qd-hl *,
+#quoteDocOverlay .qd-preview .qd-hl-out, #quoteDocOverlay .qd-preview .qd-hl-out * { color: #111 !important; }
+@media (max-width: 600px) { #quoteDocOverlay .qd-chg-tag { white-space: normal; max-width: calc(100% - 24px); } }
+
+/* ---------- 5. 社内チェック表（Design 58-5）：同じスイッチの部品・言葉・ボタンの並び ---------- */
+#tab-quote-make #previewBox .pv-rail { background: #fff; color: #101828; }
+#tab-quote-make #previewBox .pv-rail-h3 { display: flex; align-items: baseline; gap: 8px; font-size: 16px; font-weight: 700; color: #101828; letter-spacing: 0; text-transform: none; margin-bottom: 2px; }
+#tab-quote-make #previewBox .pv-rail-scope { margin-left: auto; font-size: 12px; font-weight: 400; color: #667085; }
+#tab-quote-make #previewBox .pv-sw { min-height: 48px; padding: 6px 0; font-size: 14px; color: #101828; border-bottom: 1px solid #e2e6ec; box-sizing: border-box; }
+#tab-quote-make #previewBox .pv-sw > span small { display: block; font-size: 12px; color: #667085; }
+#tab-quote-make #previewBox .pv-sw input[type=checkbox] { width: 44px; height: 26px; flex: 0 0 44px; border-radius: 13px; background: #d0d5dd; }
+#tab-quote-make #previewBox .pv-sw input[type=checkbox]::after { top: 3px; left: 3px; width: 20px; height: 20px; }
+#tab-quote-make #previewBox .pv-sw input[type=checkbox]:checked { background: var(--pol-pri, #2f5fb3); }
+#tab-quote-make #previewBox .pv-sw input[type=checkbox]:checked::after { left: 21px; }
+#tab-quote-make #previewBox .pv-inco-toggle.pv-sw { max-width: 420px; margin-top: 6px; border-bottom: 0; cursor: pointer; }
+/* 上のボタン：右から［📄 見積書に戻る］（主）［閉じる］、その左にメール本文・Excel・印刷 */
+#tab-quote-make #previewBox .pv-btns > .pv-btn-pdf { order: 9; }
+#tab-quote-make #previewBox .pv-btns > .pv-btn-close { order: 8; }
+#tab-quote-make #previewBox .pv-btns > .pv-copy-msg { order: 10; }

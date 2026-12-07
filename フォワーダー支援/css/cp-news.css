@@ -1,0 +1,53 @@
+/* cp-news.css — 📰 サイバーポートの最新情報（js/cp-news.js）。サイバーポート画面と業界ニュースの両方で使うので .cpn-root の中だけに効かせる。
+ * 色は共通トークン（--accent／--border など）。文字は 12／13／14／16／18px の 5 段（--text-*）。 */
+.cpn-root { display: flex; flex-direction: column; gap: 12px; font-size: var(--text-base, 14px); color: var(--text, #1d2939); }
+.cpn-root .cpn-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cpn-root .cpn-h { margin: 0; font-size: var(--text-lg, 16px); font-weight: 700; }
+.cpn-root .cpn-lead { color: var(--text-muted, #667085); font-size: var(--text-sm, 13px); }
+.cpn-root .cpn-btn { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 14px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 6px; background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; font-weight: 600; cursor: pointer; }
+.cpn-root .cpn-btn.is-ic { width: 34px; padding: 0; margin-left: auto; }
+.cpn-root .cpn-btn.is-pri { background: var(--accent, #2f5fb3); border-color: var(--accent, #2f5fb3); color: #fff; }
+.cpn-root .cpn-btn:disabled { opacity: .5; cursor: not-allowed; }
+.cpn-root .cpn-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cpn-root .cpn-seg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.cpn-root .cpn-tab { height: 34px; padding: 0 12px; border: 1px solid var(--border, #e2e6ec); border-radius: 999px; background: var(--surface, #fff); color: var(--text-md, #344054); font: inherit; font-size: var(--text-sm, 13px); font-weight: 600; cursor: pointer; }
+.cpn-root .cpn-tab.is-on { background: var(--accent, #2f5fb3); border-color: var(--accent, #2f5fb3); color: #fff; }
+.cpn-root .cpn-n { font-weight: 400; opacity: .8; font-size: var(--text-xs, 12px); }
+.cpn-root .cpn-input { height: 34px; padding: 0 10px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 6px; font: inherit; background: var(--surface, #fff); color: inherit; box-sizing: border-box; }
+.cpn-root .cpn-q { flex: 1 1 220px; min-width: 0; max-width: 360px; margin-left: auto; }
+.cpn-root .cpn-ta { width: 100%; height: auto; padding: 8px 10px; line-height: 1.6; resize: vertical; }
+.cpn-root .cpn-note { margin: 0 0 8px; color: var(--text-muted, #667085); font-size: var(--text-sm, 13px); line-height: 1.7; }
+.cpn-root .cpn-empty { padding: 28px 16px; text-align: center; color: var(--text-muted, #667085); border: 1px dashed var(--border, #e2e6ec); border-radius: 8px; line-height: 1.8; }
+.cpn-root .cpn-gh { margin: 14px 0 6px; font-size: var(--text-sm, 13px); font-weight: 700; color: var(--text-md, #344054); }
+.cpn-root .cpn-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border, #e2e6ec); border-radius: 8px; background: var(--surface, #fff); overflow: hidden; }
+.cpn-root .cpn-item + .cpn-item { border-top: 1px solid var(--border, #e2e6ec); }
+.cpn-root .cpn-item.is-hot { box-shadow: inset 3px 0 0 var(--red, #b42318); }
+.cpn-root .cpn-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 12px; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.cpn-root .cpn-row:hover { background: var(--surface-warm, #f6f7f9); }
+.cpn-root .cpn-date { flex: 0 0 84px; color: var(--text-muted, #667085); font-size: var(--text-xs, 12px); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.cpn-root .cpn-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cpn-root .cpn-t { font-weight: 700; line-height: 1.5; }
+.cpn-root .cpn-s { color: var(--text-muted, #667085); font-size: var(--text-sm, 13px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpn-root .cpn-hot { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; background: #fdecea; color: var(--red, #b42318); font-size: var(--text-xs, 12px); font-weight: 700; }
+.cpn-root .cpn-tag { flex: 0 0 auto; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 8px; height: 22px; line-height: 22px; border-radius: 999px; background: var(--surface-warm, #f6f7f9); border: 1px solid var(--border, #e2e6ec); font-size: var(--text-xs, 12px); color: var(--text-md, #344054); }
+.cpn-root .cpn-go { flex: 0 0 auto; color: var(--text-muted, #667085); }
+.cpn-root .cpn-detail { padding: 0 12px 12px 106px; line-height: 1.7; }
+.cpn-root .cpn-sum, .cpn-root .cpn-pts { margin: 0 0 6px; padding-left: 18px; }
+.cpn-root .cpn-dh { margin: 8px 0 2px; font-size: var(--text-xs, 12px); font-weight: 700; color: var(--text-muted, #667085); }
+.cpn-root .cpn-angle { margin: 0; padding: 6px 10px; background: #fff8e6; border-radius: 6px; }
+.cpn-root .cpn-links, .cpn-root .cpn-fu { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.cpn-root .cpn-link { color: var(--accent, #2f5fb3); font-weight: 600; font-size: var(--text-sm, 13px); }
+.cpn-root .cpn-mini { height: 30px; padding: 0 10px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 999px; background: var(--surface, #fff); color: var(--text-md, #344054); font: inherit; font-size: var(--text-sm, 13px); cursor: pointer; }
+.cpn-root .cpn-more { margin-top: 8px; width: 100%; height: 36px; border: 1px dashed var(--border-md, #c8cfd9); border-radius: 6px; background: transparent; color: var(--accent, #2f5fb3); font: inherit; font-weight: 600; cursor: pointer; }
+.cpn-root .cpn-askbar { display: flex; justify-content: flex-end; margin: 8px 0; }
+.cpn-root .cpn-ans { padding: 12px; border: 1px solid var(--border, #e2e6ec); border-radius: 8px; background: var(--surface-warm, #f6f7f9); line-height: 1.8; }
+.cpn-root .cpn-ans p { margin: 0 0 6px; }
+.cpn-root .cpn-ans.is-err { background: #fdecea; }
+@media (max-width: 600px) {
+  .cpn-root .cpn-q { max-width: none; margin-left: 0; flex-basis: 100%; }
+  .cpn-root .cpn-row { flex-wrap: wrap; min-height: 44px; }
+  .cpn-root .cpn-date { flex-basis: auto; }
+  .cpn-root .cpn-main { flex-basis: 100%; order: 3; }
+  .cpn-root .cpn-detail { padding-left: 12px; }
+  .cpn-root .cpn-tab { height: 40px; }
+}

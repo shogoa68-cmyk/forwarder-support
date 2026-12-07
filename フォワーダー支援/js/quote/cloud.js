@@ -53,6 +53,7 @@
   }
   let _cloudFollowFilter  = false; // 🔔 料金更新フォロー（要フォロー）だけに絞り込む
   let _cloudFilterFollower = '';   // 🙋 フォロー担当での絞り込み（メール／'__none'＝未フォロー）
+  let _cloudFilterPrio = '';       // ⭐ 自分の優先度での絞り込み（'1'＝高／'2'＝中／'3'＝低／'0'＝なし・空＝絞らない）js/quote/case-priority.js
   let _cloudFilterPerson = '';     // 👤 担当者（作成・更新した人＝関わった全員）での絞り込み（メール・小文字）
   // 案件の範囲：全体／組織／チーム／自分（作成者の所属で絞る。見える範囲は変えない＝全員が全案件を見られる）。
   //   _cloudScopeSel＝組織・チームの id（空＝自分の所属）。選択は端末に覚える（qpdScope_v1）。組織とチームの所属は js/org-teams.js
@@ -66,7 +67,7 @@
   let _followEditId       = null;  // 料金フォローのインライン編集中の案件ID
   let _cloudAdvOpen       = false;
   // ダッシュボード：並び替え・表示形式
-  let _cloudSort = 'updated';   // updated|status|who|person|customer|tags
+  let _cloudSort = 'updated';   // updated|prio|status|who|person|customer|tags
   let _cloudView = 'card';      // card|list
   // ダッシュボード段階表示（重さ対策：上位から N 件ずつ描画し「さらに読み込む」で追加）
   const DASH_PAGE = 10;         // 1 ページ＝10 件
@@ -497,6 +498,19 @@
   // の有無等の差が原因で同じお客様の案件がランキング上で分裂するのを防ぐ。
   // 同義グループ未登録の組み合わせ（法人格の差だけでは自動では吸収されない）は
   // 従来通り別お客様として扱われる。
+  // 案件の輸送モード・貿易条件（全部の案）。本体（data）が手元にあれば本体から求める（保存し直す前の古い案件も、
+  // 開いていた案のモードだけでなく全部の案で当たる）。本体が無ければ一覧の列の値（保存時に全部の案をつないだもの）
+  const _ccCache = new WeakMap();   // 本体（data）ごとに 1 回だけ計算（絞り込みは描くたびに全件を見るため）
+  function _rowCC(r) {
+    if (!r || !r.data || !r.data.fields || !window.quoteCaseConds) return null;
+    let c = _ccCache.get(r.data);
+    if (!c) { c = window.quoteCaseConds(r.data.fields); _ccCache.set(r.data, c); }
+    return c;
+  }
+  function _rowMode(r) { const c = _rowCC(r); return c ? c.mode : (r && r.transport_mode) || ''; }
+  function _rowInco(r) { const c = _rowCC(r); return c ? c.incoterms : (r && r.incoterms) || ''; }
+  window.cloudRowConds = r => ({ mode: _rowMode(r), incoterms: _rowInco(r) });
+
   function _custKey(name) {
     const raw = String(name == null ? '' : name).trim();
     let canon = raw;
@@ -526,6 +540,8 @@
     _editorsOf(r).forEach(e => add(e.email));
     return set;
   }
+  // ⭐ 自分の優先度（1＝高・2＝中・3＝低・0＝なし。js/quote/case-priority.js）
+  function _prioOf(r) { return (r && typeof window.casePrioOf === 'function') ? (window.casePrioOf(r.id) || 0) : 0; }
   function _rowMatchesFilters(r, opts) {
     const skipCustomer = !!(opts && opts.skipCustomer);
     const skipTag = !!(opts && opts.skipTag);
@@ -536,7 +552,8 @@
     if (!_inScope(r, _cloudScope, _cloudScopeSel)) return false;   // 全体／組織／チーム／自分
     if (_cloudFollowFilter && !_priceFollow(r)) return false;   // 🔔 要フォローのみ
     if (_cloudPendingFilter && !_pendingImport(r)) return false; // 📩 未取込のみ
-    if (_cloudFilterPerson && !(opts && opts.skipPerson) && !_involvedOf(r).has(_cloudFilterPerson)) return false;   // 👤 担当者（作成・更新した人）
+    if (_cloudFilterPerson && !(opts && opts.skipPerson) && !_involvedOf(r).has(_cloudFilterPerson)) return false;
+    if (_cloudFilterPrio && !(opts && opts.skipPrio) && String(_prioOf(r)) !== _cloudFilterPrio) return false;   // ⭐ 自分の優先度   // 👤 担当者（作成・更新した人）
     if (_cloudFilterFollower) {   // 🙋 フォロー担当：進行中の案件だけ（受注・失注・辞退・保留は割り振りの対象外）
       if (!_isActiveCase(r)) return false;
       const fo = _followerOf(r);
@@ -550,8 +567,9 @@
         : st === _normalizeStatus(_cloudStatusFilter);
       if (!matchesStatus) return false;
     }
-    if (_cloudFilterMode    && r.transport_mode !== _cloudFilterMode)  return false;
-    if (_cloudFilterInco    && r.incoterms       !== _cloudFilterInco) return false;
+    // 案が複数ある案件は「海上（FCL）／航空（AIR）」のように持つので、どれかの案が当てはまれば当たり
+    if (_cloudFilterMode    && !caseCondHas(_rowMode(r), _cloudFilterMode)) return false;
+    if (_cloudFilterInco    && !caseCondHas(_rowInco(r), _cloudFilterInco)) return false;
     if (pol && !(r.pol     || '').toLowerCase().includes(pol)) return false;
     if (pod && !(r.pod     || '').toLowerCase().includes(pod)) return false;
     if (car && !(r.carrier || '').toLowerCase().includes(car)) return false;
@@ -598,7 +616,7 @@
     // 絞り込み・並び替えが変わったときだけ先頭ページに戻す（ステータス変更や Presence 等の
     // 付随的な再描画では表示件数を保つ＝スクロール位置・展開状態を崩さない）
     const sig = JSON.stringify([_cloudSearch, _cloudStatusFilter, _cloudFilterCustomer, _cloudFilterTags.join('\u0001'), _cloudTagMode,
-      _cloudFilterMode, _cloudFilterInco, _cloudFilterPol, _cloudFilterPod, _cloudFilterCarrier, _cloudSort, _cloudView, _cloudFollowFilter, _cloudPendingFilter, _cloudFilterFollower, _cloudFilterPerson, _cloudScope, _cloudScopeSel]);
+      _cloudFilterMode, _cloudFilterInco, _cloudFilterPol, _cloudFilterPod, _cloudFilterCarrier, _cloudSort, _cloudView, _cloudFollowFilter, _cloudPendingFilter, _cloudFilterFollower, _cloudFilterPerson, _cloudFilterPrio, _cloudScope, _cloudScopeSel]);
     if (sig !== _dashFilterSig) { _dashFilterSig = sig; _dashLimit = DASH_PAGE; }
     _renderCloudList(rows);
     _renderTagChips();        // タグチップは現在の絞り込み（ステータス等）に連動して件数・顔ぶれを更新
@@ -616,7 +634,7 @@
   // 何らかの絞り込みが効いているか（「すべて解除」ボタンの出し分けに使う）
   function _anyFilterActive() {
     return !!(_cloudScope !== 'all' || _cloudSearch.trim() || _cloudStatusFilter || _cloudFilterCustomer || _cloudFilterTags.length ||
-              _cloudFilterMode || _cloudFilterInco || _cloudFollowFilter || _cloudPendingFilter || _cloudFilterFollower || _cloudFilterPerson ||
+              _cloudFilterMode || _cloudFilterInco || _cloudFollowFilter || _cloudPendingFilter || _cloudFilterFollower || _cloudFilterPerson || _cloudFilterPrio ||
               _cloudFilterPol.trim() || _cloudFilterPod.trim() || _cloudFilterCarrier.trim());
   }
   function _syncResetAllBtn() {
@@ -635,6 +653,7 @@
     _cloudFollowFilter = false;
     _cloudFilterFollower = '';
     _cloudFilterPerson = '';
+    _cloudFilterPrio = '';
     _cloudPendingFilter = false;
     _cloudScope = 'all'; _cloudScopeSel = ''; _saveScope();
     _cloudFilterMode = _cloudFilterInco = _cloudFilterPol = _cloudFilterPod = _cloudFilterCarrier = '';
@@ -683,6 +702,7 @@
       r.forEach(e => { e.__due = dueOf(e); });
       r.sort((a, b) => a.__due.localeCompare(b.__due) || upd(b).localeCompare(upd(a)));   // 期限が近い順（未設定は最後）
     }
+    else if (s === 'prio')     r.sort((a, b) => ((_prioOf(a) || 9) - (_prioOf(b) || 9)) || upd(b).localeCompare(upd(a)));   // ⭐ 自分の優先度の高い順（なしは最後）
     else if (s === 'status')   r.sort((a, b) => (_STATUS_ORDER[a.status] ?? 9) - (_STATUS_ORDER[b.status] ?? 9) || upd(b).localeCompare(upd(a)));
     else if (s === 'who')      r.sort((a, b) => who(a).localeCompare(who(b), 'ja') || upd(b).localeCompare(upd(a)));
     else if (s === 'person')   r.sort((a, b) => (a.person   || '').localeCompare(b.person   || '', 'ja') || upd(b).localeCompare(upd(a)));
@@ -698,9 +718,10 @@
 
   // 詳細検索ドロップダウンをロード済みデータから生成（モーダル＋ダッシュボード両方）
   function _renderAdvancedFilters() {
-    const unique = (key) => [...new Set(_cloudRows.map(r => r[key]).filter(Boolean))].sort();
-    const modes  = unique('transport_mode');
-    const incos  = unique('incoterms');
+    // 選択肢は 1 つずつ（「海上（FCL）／航空（AIR）」の案件は FCL と AIR の両方に数える）
+    const unique = (get) => [...new Set(_cloudRows.flatMap(r => caseCondList(get(r))))].sort();
+    const modes  = unique(_rowMode);
+    const incos  = unique(_rowInco);
     const fill = (el, head, list, cur) => {
       if (!el) return;
       el.innerHTML = '<option value="">' + head + '</option>' +
@@ -926,6 +947,17 @@
       return { email, name, n, me: !!me && email === me, color: av.color, label: av.label };
     }).sort((a, b) => (b.me - a.me) || (b.n - a.n) || a.name.localeCompare(b.name, 'ja'));
     return { sel: _cloudFilterPerson, selName: _cloudFilterPerson ? _nameFor(_cloudFilterPerson) : '', people };
+  }
+  // ⭐ 自分の優先度の絞り込み：件数（ほかの絞り込みは効かせたまま、優先度の条件だけ外して数える）
+  function cloudPrioState() {
+    const n = { 1: 0, 2: 0, 3: 0, 0: 0 };
+    _cloudRows.forEach(r => { if (_rowMatchesFilters(r, { skipPrio: true })) n[_prioOf(r)]++; });
+    return { sel: _cloudFilterPrio, n, any: (n[1] + n[2] + n[3]) > 0 || !!_cloudFilterPrio, logged: !!_cloudUser };
+  }
+  function cloudFilterPrio(v) {
+    v = String(v == null ? '' : v);
+    _cloudFilterPrio = (/^[0-3]$/.test(v) && v !== _cloudFilterPrio) ? v : '';
+    _applyCloudFilter();
   }
   function cloudFilterPerson(email) {
     const v = String(email || '').trim().toLowerCase();
@@ -1225,8 +1257,8 @@
       const pol     = m ? m.pol       : r.pol;
       const pod     = m ? m.pod       : r.pod;
       const carrier = m ? m.carrier   : r.carrier;
-      const inco    = m ? m.incoterms : r.incoterms;
-      const mode    = m ? m.mode      : r.transport_mode;
+      const inco    = _rowInco(r);   // 案が複数あるときは全部の案（「／」区切り）
+      const mode    = _rowMode(r);
       const customer = m ? m.customer : r.customer;
       const person   = m ? m.person   : r.person;
       const subcons  = (m && Array.isArray(m.subcons)) ? m.subcons : (Array.isArray(r.subcons) ? r.subcons : []);
@@ -1236,8 +1268,8 @@
         ? window.quoteRouteHtml(routeMeta, 'cloud-kv-arrow')
         : ((pol || pod) ? [pol, pod].filter(Boolean).map(escHtml).join(' <span class="cloud-kv-arrow">→</span> ') : '');
       const condHtml =
-        ((inco && inco !== '設定なし') ? '<span class="cloud-tag cloud-tag-inco">' + escHtml(String(inco).split('（')[0]) + '</span>' : '') +
-        (mode ? '<span class="cloud-tag cloud-tag-mode" data-m="' + (/航空|AIR/i.test(mode) ? 'air' : /陸|トラック|TRUCK/i.test(mode) ? 'land' : 'sea') + '">' + escHtml(mode) + '</span>' : '');
+        caseCondList(inco).filter(v => v !== '設定なし').map(v => '<span class="cloud-tag cloud-tag-inco">' + escHtml(String(v).split('（')[0]) + '</span>').join('') +
+        caseCondList(mode).map(v => '<span class="cloud-tag cloud-tag-mode" data-m="' + (/航空|AIR/i.test(v) ? 'air' : /陸|トラック|TRUCK/i.test(v) ? 'land' : 'sea') + '">' + escHtml(v) + '</span>').join('');
       const personH = person && (window.formatPersonWithHonorific ? window.formatPersonWithHonorific(person) : person);
       const custDd = _custDealChip(customer) + [customer && _custNameHtml(customer), personH && escHtml(personH)].filter(Boolean).join('・');
       const titleText = (m && m.ref) ? m.ref : r.name;   // 見出しは仮REF#のみ（顧客/担当は下に別掲）
@@ -1394,7 +1426,7 @@
           (simpleDash ? _hierCls(r) : '') + '"' + (simpleDash ? _hierStyle(r) : '') + '>' +
           _crownHtml(r) +
           '<div class="cloud-card-main">' +
-          '<div class="cc3-title' + (memoLine ? '' : ' is-empty') + '" title="' + escHtml(memoLine || '（案件名なし）') + '">' + escHtml(memoLine || '（案件名なし）') + '</div>' +
+          '<div class="cc3-title' + (memoLine ? '' : ' is-empty') + '" title="' + escHtml(memoLine || '（案件名なし）') + '">' + (typeof window.casePrioMark === 'function' ? window.casePrioMark(r.id) : '') + escHtml(memoLine || '（案件名なし）') + '</div>' +
           _cc3Left(customer, personH) +
           '<div class="cloud-card-row1">' +
             linkChk +
@@ -1500,6 +1532,7 @@
         (lockedBy ? '' : mi("cloudEditFollow(\'" + idAttr + "\')", '🔔 料金フォロー', 'cc3-mi')) +
         mi("dashOpenCardChat(\'" + idAttr + "\')", '💬 申し送りを開く', 'cc3-mi') +
         (typeof window.helpMenuHtml === 'function' ? window.helpMenuHtml(idAttr) : '') +
+        (typeof window.casePrioMenuHtml === 'function' ? window.casePrioMenuHtml(idAttr) : '') +
         (opt.follow && !lockedBy ? sep + (opt.follow.mine ? '' : mi("cloudFollowMe(\'" + idAttr + "\')", opt.follow.has ? '🔁 担当を引き継ぐ' : '🙋 フォローする', 'cc3-mi')) +
           mi("cloudFollowAssign(\'" + idAttr + "\')", '👥 担当を渡す…', 'cc3-mi') +
           (opt.follow.has ? mi("cloudFollowRelease(\'" + idAttr + "\')", '🙌 フォローを外す', 'cc3-mi') : '') + sep : '') +
@@ -1584,7 +1617,7 @@
       return '<div class="qpd-row qpd-row--simple' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' + _crownHtml(r) +
         linkChk +
         _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
-        '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + ((m && m.ref && window.refCopyHtml) ? window.refCopyHtml(m.ref) : '') + hm.post + '</span>' +
+        '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + (typeof window.casePrioMark === 'function' ? window.casePrioMark(r.id) : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + ((m && m.ref && window.refCopyHtml) ? window.refCopyHtml(m.ref) : '') + hm.post + '</span>' +
         '<span class="qpd-row-cust">' + _custDealChip(cust) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
         '<span class="qpd-row-route">' + escHtml(routePlain) + '</span>' +
         '<span class="qpd-row-ts">' + ts + '</span>' +
@@ -1596,7 +1629,7 @@
     return '<div class="qpd-row' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' + _crownHtml(r) +
       linkChk +
       _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
-      '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + escHtml(title) + hm.post + '</span>' +
+      '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + (typeof window.casePrioMark === 'function' ? window.casePrioMark(r.id) : '') + escHtml(title) + hm.post + '</span>' +
       '<span class="qpd-row-cust">' + _custDealChip(cust) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
       '<span class="qpd-row-who" title="' + escHtml(_whoTitle(r)) + '">' + escHtml(who) +
         (others > 0 ? '<span class="cloud-card-edn">+' + others + '</span>' : '') + '</span>' +
@@ -3259,6 +3292,7 @@
   };
   window.cloudTagToggle = cloudTagToggle; window.cloudTagClear = cloudTagClear; window.cloudTagSetMode = cloudTagSetMode; window.cloudTagState = cloudTagState;
   window.cloudPersonState = cloudPersonState; window.cloudFilterPerson = cloudFilterPerson;
+  window.cloudPrioState = cloudPrioState; window.cloudFilterPrio = cloudFilterPrio;
   window.qpdTagQuickFilterInput  = qpdTagQuickFilterInput;
   window.qpdTagQuickFilterCommit = qpdTagQuickFilterCommit;
   window.cloudAddTag     = cloudAddTag;
@@ -3290,8 +3324,10 @@
     const customer       = (f['qf-customer']    || '').trim() || null;
     const person         = (f['qf-person']      || '').trim() || null;
     const ref            = (f['qf-ref']         || '').trim() || null;
-    const incoterms      = (f['cond-incoterms'] || '').trim() || null;
-    const transport_mode = (f['cond-mode']       || '').trim() || null;
+    // 案（パターン）が複数あるときは、全部の案の輸送モード・貿易条件を「／」でつなぐ（constants.js quoteCaseConds）
+    const _cc = window.quoteCaseConds ? window.quoteCaseConds(f) : null;
+    const incoterms      = (_cc ? _cc.incoterms : (f['cond-incoterms'] || '').trim()) || null;
+    const transport_mode = (_cc ? _cc.mode      : (f['cond-mode']       || '').trim()) || null;
     const status         = (f['qf-status']      || '').trim() || CLOUD_STATUS_DEFAULT;
     // 複数航路（z2-routes-data）対応：単一フィールドが空なら航路配列から収集
     let pol     = (f['z2Pol']     || '').trim() || null;
@@ -3475,7 +3511,7 @@
 
     const z1On = f['cond-zone1-on'] === 'true' || f['cond-zone1-on'] === true;
     if (z1On) {
-      const z1 = [f['z1Place'], f['z1Country']].filter(Boolean).join(', ');
+      const z1 = [[f['z1Place'], f['z1Country']]].concat((() => { try { const a = JSON.parse(f['z1PlacesMore'] || '[]'); return Array.isArray(a) ? a.map(x => [x && x.p, x && x.c]) : []; } catch (_) { return []; } })()).map(x => x.filter(Boolean).join(', ')).filter(Boolean).join(' ／ ');
       if (z1) condRows.push(_cpKV('出発地', z1));
     }
     // 複数航路（z2-routes-data）対応。なければ単一フィールドにフォールバック
@@ -3527,7 +3563,7 @@
     });
     const z3On = f['cond-zone3-on'] === 'true' || f['cond-zone3-on'] === true;
     if (z3On) {
-      const z3 = [f['z3Place'], f['z3Country']].filter(Boolean).join(', ');
+      const z3 = [[f['z3Place'], f['z3Country']]].concat((() => { try { const a = JSON.parse(f['z3PlacesMore'] || '[]'); return Array.isArray(a) ? a.map(x => [x && x.p, x && x.c]) : []; } catch (_) { return []; } })()).map(x => x.filter(Boolean).join(', ')).filter(Boolean).join(' ／ ');
       if (z3) condRows.push(_cpKV('到着地', z3));
     }
 
@@ -4586,8 +4622,9 @@
     const f = newData.fields || {};
     const customer       = (f['qf-customer']    || '').trim() || null;
     const person         = (f['qf-person']      || '').trim() || null;
-    const incoterms      = (f['cond-incoterms'] || '').trim() || null;
-    const transport_mode = (f['cond-mode']       || '').trim() || null;
+    const _cc = window.quoteCaseConds ? window.quoteCaseConds(f) : null;   // 全部の案の値（_presetColumns と同じ）
+    const incoterms      = (_cc ? _cc.incoterms : (f['cond-incoterms'] || '').trim()) || null;
+    const transport_mode = (_cc ? _cc.mode      : (f['cond-mode']       || '').trim()) || null;
     let pol = (f['z2Pol'] || '').trim() || null;
     let pod = (f['z2Pod'] || '').trim() || null;
     let carrier = (f['z2Carrier'] || '').trim() || null;

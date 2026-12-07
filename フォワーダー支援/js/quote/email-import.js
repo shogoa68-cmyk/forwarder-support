@@ -111,6 +111,8 @@
   const _TRAIL_X_RE    = new RegExp('(?:×|(?:^|[\\s)）])x)\\s*(\\d+(?:\\.\\d+)?)\\s*(' + _UNIT_SRC + ')?' + _UNIT_END + '\\s*$', 'i');
   // 金額の直前のサイズ（「GENOA 40’ USD 1,800」「20' USD 150」）。GP/HC が無くても「'」があれば単位
   const _PRE_SIZE_RE   = /(?:^|\s)((?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)?|(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)))\s*$/i;
+  const _PRE_WORD_UNIT_RE  = /(?:^|\s)(TEU|FEU)\s*$/i;
+  const _POST_WORD_UNIT_RE = /^\s+(W\/M|R\/T|RT|CBM|M3|TEU|FEU)\s*\.?\s*$/i;
   const _CNTR_TAIL_RE  = /(?:^|\s)((?:20|40|45)\s*['’]?\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT))\s*$/i;
   const _fmtMoney = t => (t.ccy === 'JPY' ? '¥' : '') + t.v.toLocaleString('en-US') + (t.ccy === 'JPY' ? '' : ' ' + t.ccy);
 
@@ -142,13 +144,33 @@
     }
     // 金額の直前にサイズ（40’・20'GP）があり、金額のあとに「/単位」「(単位)」が無いときは、そのサイズを単位にする
     //  （同じ長さの空白に置き換えるので、金額の位置はずれない）
-    let preUnit = '';
+    let preUnit = '', perNote = '';
     {
       const pre = body.slice(0, main.start), post = body.slice(main.end);
-      const sm = pre.match(_PRE_SIZE_RE);
-      if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
+      let sm = pre.match(_PRE_SIZE_RE), pm;
+      // 「THC 20DC JPY 45,000 Per Container / 注記」：金額の直前にサイズがあり、金額のあとが「Per ○○（英字の語）[/ 注記]」だけのときは、
+      //  サイズを単位にして、「Per ○○」（Container・Unit などサイズと同じ意味の語は捨てる）と「/」の後ろは品名に残さず備考へ
+      if (sm && pre.slice(0, sm.index).trim() && (pm = post.match(/^\s+per\s+([A-Za-z][A-Za-z.]{1,15})(?![A-Za-z0-9'’])\s*\.?\s*(?:\/\s*(.*\S))?\s*$/i))) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        perNote = [/^(?:containers?|cntrs?|ctrs?|units?|box(?:es)?|vans?)$/i.test(pm[1]) ? '' : 'Per ' + pm[1], (pm[2] || '').trim()].filter(Boolean).join(' / ');
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length, main.end) + ' '.repeat(post.length);
+      }
+      else if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+      // 金額の直前の「TEU」「FEU」（「EBS TEU USD 120」）も単位にする（品名が残るときだけ）
+      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(_PRE_WORD_UNIT_RE)) && pre.slice(0, sm.index).trim()) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].toUpperCase();
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+      // 金額の直後に「/」なしで単位だけが続く行末（「O.FRT : USD 25 w/m」）も単位にする
+      else if ((sm = post.match(_POST_WORD_UNIT_RE)) && pre.trim()) {
+        const i0 = main.end + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].toUpperCase();
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
       }
     }
@@ -188,6 +210,7 @@
     // 金額のあとに続いた括弧書き（「待機料 : ¥3,000/時間（FREE 1時間）」）は、品名に残さず備考へ
     let parenNote = '';
     { const pm2 = name.match(/^(.+?\S)\s*[:：]\s*[（(]([^（）()]+)[）)]$/); if (pm2) { name = pm2[1].trim(); parenNote = pm2[2].trim(); } }
+    if (perNote) parenNote = parenNote ? parenNote + ' / ' + perNote : perNote;
 
     // 「検品料1台あたり」のように「N台あたり」が品名に混ざるときは、単位（台など）として取り出す（品名が空になるときは残す）
     if (!unit && (m = name.match(/(\d+)\s*(台|個|本|枚)(?:あたり|当たり)(?=\s|$)/))) {
@@ -366,12 +389,16 @@
     }
 
     let tableCols = null;   // 表（タブ／| 区切り）の見出しから決めた列の役割。空行で解除
+    let headLine = null;    // 直前の「金額の無い短い見出しの行」（次の行が「20' USD 150」のように品名の無い金額だけなら、その品名に使う）
+    // コンテナのサイズの書き方（20' / 40’HQ / 40HC / 20F）。サイズの数字しか無い行は「読み取れなかった行」に出さない
+    const _SIZE_ONLY_RE = /(?:^|[^\d])(?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|RF|RH|OT|FR|ST)?|(?:GP|HC|HQ|DC|DV|RF|RH|OT|FR|ST|F)(?![A-Za-z]))/gi;
     lines.forEach((raw, li) => {
       curLn = li;
       // メールの引用記号（「> 」）は外す（返信メールの引用部分に見積が入っていることが多い）
       const line = raw.replace(/^(?:[ \t]*>)+[ \t]?/, '').replace(/\s+$/, '');
       const t = line.trim();
       curSrc = t;
+      const prevHead = headLine; headLine = null;
       if (!t) { lastItemIdx = -1; tableCols = null; return; }   // 空行をはさんだ「※」は、直前の明細の注記にしない（全体リマーク）
       const prevItem = lastItemIdx; lastItemIdx = -1;   // 明細の直後だけ「※…」をその明細の注記として扱う
 
@@ -476,6 +503,14 @@
       let produced = 0;
       segs.forEach((seg, si) => {
         const r = _parseFreeSeg(seg, { qtyAsUnit: !!opts.qtyAsUnit });
+        // 「OW (OVER WEIGHT / for 20' only)」の次の行が「20' USD 150」のように品名の無い金額だけなら、直前の見出しの行を品名にする
+        if (r && r.price != null && segs.length === 1 && prevHead && !String(r.name || '').replace(_SIZE_ONLY_RE, '').trim()) {
+          // 品名の位置に残ったサイズ（「20'」）は単位にする
+          const sz = (r.name || '').replace(/\s+/g, '').replace(/’/g, "'");
+          if (sz && !r.unit) r.unit = sz;
+          r.name = prevHead.text;
+          if (prevHead.uIdx >= 0 && unread[prevHead.uIdx] === prevHead.raw) unread.splice(prevHead.uIdx, 1);
+        }
         if (!r || !r.name || r.price == null) return;
         if (!/[A-Za-z぀-ヿ一-鿿]/.test(r.name)) return;   // 数字・記号だけの名前（日付・番号など）は項目にしない
         if (/^(以上|宜しく|よろしく|お願い|下記|毎度|拝啓|敬具)/.test(r.name)) return;
@@ -488,8 +523,15 @@
         });
       });
       // 数字（2 桁以上）を含むのに読めなかった行を控える（日付・電話・住所らしい行は除く）
-      if (!produced && /\d{2,}/.test(body) && body.length <= 120
-          && !/\d{4}[\/\-.年]\s?\d{1,2}|\d{2,5}-\d{2,4}-\d{3,4}|\d{3}-\d{4}|〒|^(tel|fax|http)/i.test(body.trim())) unread.push(t);
+      let uIdx = -1;
+      if (!produced && /\d{2,}/.test(body.replace(_SIZE_ONLY_RE, ' ')) && body.length <= 120
+          && !/\d{4}[\/\-.年]\s?\d{1,2}|\d{2,5}-\d{2,4}-\d{3,4}|\d{3}-\d{4}|〒|^(tel|fax|http)/i.test(body.trim())) { uIdx = unread.length; unread.push(t); }
+      // 金額の無い短い見出しの行（文の終わりの句点・あいさつでない）は、次の行の品名の候補として控える
+      if (!produced && !_findMoneyAll(body).length && /[A-Za-z぀-ヿ一-鿿]/.test(body) && body.length <= 60
+          && !/[。．！？!?]$/.test(body) && !_CLOSING_RE.test(body)) {
+        const hn = body.replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim();
+        if (hn) headLine = { text: hn, raw: t, uIdx };
+      }
     });
 
     // 「品名：注記」の形のリマークは、その品名の明細へ付ける（品名は大文字小文字・空白の違いを無視して、含む・含まれるで照合）

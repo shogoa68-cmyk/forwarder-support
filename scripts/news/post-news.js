@@ -2,7 +2,8 @@
 /**
  * post-news.js — 業界紙の記事の分析結果（JSON）を Supabase の保存先へ送る（毎朝の自動取り込み用・/ingest-news から使う）
  *
- *   node scripts/news/post-news.js known [--since 2026-11-01]   … 取り込み済みの PDF の id と、まとめ済みの日付を表示（JSON）
+ *   node scripts/news/post-news.js known [--since 2026-11-01] [--source cp]   … 取り込み済みの PDF の id と、まとめ済みの日付を表示（JSON）
+ *     --source cp はサイバーポートの最新情報（/ingest-cp）。既定は jmd（業界紙）
  *   node scripts/news/post-news.js check 分析結果.json            … 形だけ確かめる（送らない）
  *   node scripts/news/post-news.js post  分析結果.json            … 確かめてから送る（誤りが 1 件でもあれば送らない）
  *
@@ -94,7 +95,8 @@ async function main() {
   if (cmd === 'known') {
     if (!c.url || !c.key) { console.error('Supabase の接続先が分かりません（cloud-config.js か SUPABASE_URL）。'); process.exitCode = 1; return; }
     const since = typeof arg('--since', '') === 'string' ? arg('--since', '') : '';
-    const res = await rpc(c, 'news_known', { p_token: c.token || null, p_since: since || null, p_source: 'jmd' });
+    const src = typeof arg('--source', '') === 'string' && arg('--source', '') ? String(arg('--source', '')).slice(0, 20) : 'jmd';
+    const res = await rpc(c, 'news_known', { p_token: c.token || null, p_since: since || null, p_source: src });
     if (!res || res.ok !== true) throw new Error(res && res.error === 'token' ? TOKEN_HELP : '取得を断られました：' + JSON.stringify(res));
     console.log(JSON.stringify({ files: res.files || [], digests: res.digests || [] }));
     return;

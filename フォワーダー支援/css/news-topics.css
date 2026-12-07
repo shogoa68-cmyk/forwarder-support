@@ -1,0 +1,26 @@
+/* 💬 お客様ごとの「話せる話題」（js/news-topics.js） */
+.nt-badge { margin: 6px 0 0; }
+.nt-badge-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid #b9cbe8; border-radius: 999px; background: #eef3fb; color: #2f5fb3; font: inherit; font-size: var(--text-sm, 13px); font-weight: 700; cursor: pointer; }
+.nt-badge-btn:hover, .nt-badge-btn:focus-visible { background: #dfe9f8; outline: none; }
+.nt-badge-btn b { font-size: var(--text-base, 14px); }
+.nt-badge-hot { padding: 0 6px; border-radius: 6px; background: #fde8e6; color: #b42318; font-size: var(--text-xs, 12px); }
+.nt-pop { position: fixed; z-index: 1500; max-height: min(70vh, 560px); overflow: auto; padding: 12px 14px; border: 1px solid #d0d5dd; border-radius: 12px; background: #fff; color: #1d2939; box-shadow: 0 12px 32px rgba(16,24,40,.18); }
+.nt-pop.is-sheet { left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto !important; border-radius: 14px 14px 0 0; max-height: 75vh; }
+.nt-pop-h { display: flex; align-items: center; gap: 8px; }
+.nt-pop-h b { flex: 1; font-size: var(--text-base, 14px); }
+.nt-x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; cursor: pointer; color: #475467; }
+.nt-x:hover { background: #f2f4f7; }
+.nt-pop-s, .nt-note, .nt-empty { margin: 4px 0 8px; color: #5a6475; font-size: var(--text-xs, 12px); line-height: 1.6; }
+.nt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.nt-open { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 10px; border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.nt-open:hover, .nt-open:focus-visible { border-color: #2f5fb3; outline: none; }
+.nt-t { font-size: var(--text-sm, 13px); line-height: 1.5; }
+.nt-hot { margin-right: 4px; }
+.nt-why { color: #2f5fb3; font-size: var(--text-xs, 12px); font-weight: 700; }
+.nt-sales { color: #475467; font-size: var(--text-xs, 12px); line-height: 1.6; }
+@media (pointer: coarse) { .nt-badge-btn { min-height: 44px; } .nt-x { width: 44px; height: 44px; } }
+@media print { .nt-badge, .nt-pop { display: none !important; } }
+/* 見積タブの共通ルール（#tab-quote-make * { margin:0; padding:0 }）に負けないよう ID つきで */
+#tab-quote-make .nt-badge { margin: 6px 0 0; }
+#tab-quote-make .nt-badge-btn { padding: 0 12px; gap: 6px; }
+#tab-quote-make .nt-badge-hot { padding: 0 6px; }
