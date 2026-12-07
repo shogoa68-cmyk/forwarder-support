@@ -515,6 +515,7 @@
     document.getElementById('tableBody').innerHTML = '';
     rowCount = 0;
     const regularTrs = [];
+    let parentTr = null;   // 直前の明細行：続く子リマークを「この明細の子」としてつなぎ直す
     (data.rows || []).forEach(row => {
       const tbody = document.getElementById('tableBody');
       if (row && row._type === 'subtotal') {
@@ -522,13 +523,17 @@
         const tr = tbody.lastElementChild;
         const lbl = tr?.querySelector('.subtotal-label');
         if (lbl) lbl.value = row.label || '';
+        parentTr = null;
         return;
       }
       if (row && row._type === 'remark') {
-        insertRemarkRow(null, { internal: row.internal });
+        insertRemarkRow(null, { internal: row.internal, noFocus: true });
         const tr = tbody.lastElementChild;
         const inp = tr?.querySelector('.remark-row-input');
         if (inp) inp.value = row.text || '';
+        // 子リマーク（child=1）と、記録の無い古いデータで明細の直後に続くリマークは、その明細につなぎ直す。
+        // 以前はここでつながりが消え、開き直すと「見積書に出さない」明細のリマークだけが見積書に出ていた。
+        if (tr && parentTr && row.child !== 0) tr.dataset.parentId = parentTr.id.replace('row-', '');
         return;
       }
       if (row && row._type === 'internal') {
@@ -584,6 +589,7 @@
       // 旧データの港ペアはパターンへ統合（パターン未設定時のみ移行）
       if (row.portPair) { const ptEl = tr.querySelector('[data-field="pt"]'); if (ptEl && !ptEl.value) ptEl.value = row.portPair; }
       regularTrs.push(tr);
+      parentTr = tr;
     });
     _afterRestoreRows(regularTrs, data.fields);
     // renderSubconGroups / updatePendingCounter は _applyQuoteData 末尾でまとめて実行する
@@ -1325,7 +1331,8 @@
         return;
       }
       if (tr.dataset.type === 'remark') {
-        rows.push({ _type: 'remark', text: tr.querySelector('.remark-row-input')?.value || '', internal: tr.dataset.internal === '1' });
+        // child：明細の下に付けたリマーク（子リマーク）か。開き直したときに親の明細とつなぎ直す（親を見積書に出さないと一緒に隠れる）
+        rows.push({ _type: 'remark', text: tr.querySelector('.remark-row-input')?.value || '', internal: tr.dataset.internal === '1', child: tr.dataset.parentId ? 1 : 0 });
         return;
       }
       if (tr.dataset.type === 'internal') {
@@ -4984,7 +4991,7 @@ window.appendQuoteRows = function(rowObjects) {
       const tr = tbody.lastElementChild;
       const inp = tr?.querySelector('.remark-row-input');
       if (inp) inp.value = row.text || '';
-      if (tr && parentTr) tr.dataset.parentId = parentTr.id.replace('row-', '');
+      if (tr && parentTr && row.child !== 0) tr.dataset.parentId = parentTr.id.replace('row-', '');
       return;
     }
     if (row._type === 'internal') {
