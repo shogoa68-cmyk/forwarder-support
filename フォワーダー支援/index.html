@@ -65,6 +65,7 @@
 <link rel="stylesheet" href="css/button-layout.css">
 <link rel="stylesheet" href="css/case-files.css">
 <link rel="stylesheet" href="css/preview-roles.css">
+<link rel="stylesheet" href="css/quote-doc-58.css">
 <link rel="stylesheet" href="css/input-grid.css">
 <link rel="stylesheet" href="css/steps-b.css">
   <link rel="stylesheet" href="css/route-cards.css">
@@ -3993,6 +3994,10 @@
         <input type="hidden" id="qf-multi-out" value="">
         <input type="hidden" id="qf-subtotal-mode" value="">
         <input type="hidden" id="qf-pattern-names" value="">
+        <input type="hidden" id="qf-doc-total" value="">
+        <input type="hidden" id="qf-doc-inco" value="">
+        <input type="hidden" id="qf-doc-en" value="">
+        <input type="hidden" id="qf-doc-form" value="">
         <textarea id="qf-scope" class="qf-scope-area" placeholder="例）輸出通関手配、保税搬入、海上スペースブッキング、船積書類（B/L・I/V・P/L）作成、本船手配。&#10;※ 国内集荷・梱包・現地配送は含みません 等"></textarea>
       </div>
     </div><!-- /section-scope -->
@@ -4638,12 +4643,12 @@
           <!-- pvCustomizeWrap id 維持（JS の listenerSet ガードと互換） -->
           <div class="pv-rail-customize" id="pvCustomizeWrap">
             <div class="pv-rail-grp">
-              <div class="pv-rail-h3">表示列</div>
+              <div class="pv-rail-h3">表に出す列<small class="pv-rail-scope">この端末</small></div>
               <label class="pv-sw"><span>カテゴリ</span><input type="checkbox" class="pv-col-chk" data-col="cat" checked></label>
-              <label class="pv-sw"><span>原価列（数量/通貨/単価）</span><input type="checkbox" class="pv-col-chk" data-col="pay" checked></label>
+              <label class="pv-sw"><span>仕入（数量・通貨・単価）</span><input type="checkbox" class="pv-col-chk" data-col="pay" checked></label>
               <label class="pv-sw"><span>CD</span><input type="checkbox" class="pv-col-chk" data-col="cd"></label>
               <label class="pv-sw"><span>単位</span><input type="checkbox" class="pv-col-chk" data-col="unit" checked></label>
-              <label class="pv-sw"><span>請求列（数量/通貨/単価）</span><input type="checkbox" class="pv-col-chk" data-col="bill" checked></label>
+              <label class="pv-sw"><span>請求（数量・通貨・単価）</span><input type="checkbox" class="pv-col-chk" data-col="bill" checked></label>
               <label class="pv-sw"><span>乗せ幅</span><input type="checkbox" class="pv-col-chk" data-col="mk" checked></label>
               <label class="pv-sw"><span>円換算</span><input type="checkbox" class="pv-col-chk" data-col="jpy-conv"></label>
               <label class="pv-sw"><span>消費税</span><input type="checkbox" class="pv-col-chk" data-col="tax-col"></label>
@@ -4652,13 +4657,13 @@
               <label class="pv-sw"><span>サブコン</span><input type="checkbox" class="pv-col-chk" data-col="sv" checked></label>
             </div>
             <div class="pv-rail-grp">
-              <div class="pv-rail-h3">セクション</div>
+              <div class="pv-rail-h3">表に出す段<small class="pv-rail-scope">この端末</small></div>
               <label class="pv-sw"><span>見積番号/お客様/担当</span><input type="checkbox" class="pv-sec-chk" data-sec="meta" checked></label>
               <label class="pv-sw"><span>引き合い条件</span><input type="checkbox" class="pv-sec-chk" data-sec="cond" checked></label>
-              <label class="pv-sw"><span>貨物ボリューム情報</span><input type="checkbox" class="pv-sec-chk" data-sec="cargo" checked></label>
-              <label class="pv-sw"><span>作業範囲</span><input type="checkbox" class="pv-sec-chk" data-sec="scope" checked></label>
+              <label class="pv-sw"><span>貨物の量</span><input type="checkbox" class="pv-sec-chk" data-sec="cargo" checked></label>
+              <label class="pv-sw"><span>作業の範囲</span><input type="checkbox" class="pv-sec-chk" data-sec="scope" checked></label>
               <label class="pv-sw"><span>条件・リマーク</span><input type="checkbox" class="pv-sec-chk" data-sec="remark" checked></label>
-              <label class="pv-sw"><span>テーブル内リマーク行</span><input type="checkbox" class="pv-sec-chk" data-sec="table-remark" checked></label>
+              <label class="pv-sw"><span>表の中のリマーク行</span><input type="checkbox" class="pv-sec-chk" data-sec="table-remark" checked></label>
               <label class="pv-sw"><span>消費税</span><input type="checkbox" class="pv-sec-chk" data-sec="tax" checked></label>
             </div>
           </div>
@@ -5272,6 +5277,7 @@
 <script src="js/quote/ui.js"></script>
 <script src="js/quote/ja-en-dict.js"></script>
 <script src="js/quote/quote-pdf.js"></script>
+<script src="js/quote/quote-doc-58.js"></script>
 <script src="js/quote/quote-email.js"></script>
 <script src="js/quote/select-mode.js"></script>
 <script src="js/quote/cloud-config.js"></script>
