@@ -113,7 +113,7 @@ html.editor-v2 #sbAside .sb-rh:hover .sb-op:not(.sb-sw) { background: #eef3fb; }
 /* ---------- 7. 飾りをやめる（四隅のかぎ印・途中に出るフッター・ナビのグラデーション） ---------- */
 html.theme-industry #tab-quote-make .quote-main::after,
 html.theme-industry #tab-quote-make .quote-main::before { content: none !important; display: none !important; }
-body:has(#tab-quote-make.active) .footer { display: none !important; }
+body.hf-tq:not(#hfz) .footer { display: none !important; }
 html:not(.theme-quiet) .footer { background: transparent !important; border: none !important; box-shadow: none !important; color: #98a2b3; }
 html:not(.theme-quiet) .cat-nav .cat-btn,
 html:not(.theme-quiet) .cat-nav .cat-more-btn {
@@ -152,11 +152,11 @@ html:not(.theme-quiet) #backToQuoteFab:hover { background: #f2f4f7 !important; t
 @media (max-width: 600px) { html:not(.theme-quiet) #backToQuoteFab { min-height: 44px !important; } }
 /* 上のバーに入れた ❓ は、入力中も消さない（バーの並びが動かないように） */
 @media (max-width: 600px) {
-  body:has(#tab-quote-make.active input:focus, #tab-quote-make.active textarea:focus) #saveToolbar #fbQuickFab.fb-in-toolbar { display: inline-flex !important; align-items: center; justify-content: center; }
+  body.hf-tqfocus2:not(#hfz):not(.hfz):not(hfz) #saveToolbar #fbQuickFab.fb-in-toolbar { display: inline-flex !important; align-items: center; justify-content: center; }
   #saveToolbar #fbQuickFab.fb-in-toolbar { display: inline-flex !important; align-items: center; justify-content: center; }
 }
 /* マスター管理でも同じ左下のボタンを出す（上部の［← ○○に戻る］のバーが出ているときは重ねない） */
-html:not(.theme-quiet) body:has(#tab-master.active):not(:has(#masterBackBar:not([hidden]))) #backToQuoteFab:not([hidden]) { display: inline-flex !important; }
+html:not(.theme-quiet) body.hf-tm:not(.hf-mbackany):not(#hfz):not(#hfz) #backToQuoteFab:not([hidden]) { display: inline-flex !important; }
 /* スマホ：ヘッダーは 1 行（題名・☰・ログイン）／上段ナビは折り返さない */
 @media (max-width: 600px) {
   html:not(.theme-quiet) .header { flex-wrap: nowrap !important; flex-direction: row !important; align-items: center !important; padding: 8px 12px !important; gap: 8px !important; }

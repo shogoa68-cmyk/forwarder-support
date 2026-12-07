@@ -307,14 +307,20 @@
 
   const _HONORIFIC_RE = /(様|さま|サマ|さん|御中|殿|先生|Mr\.|Ms\.|Mrs\.|Dear)\s*$/i;
 
-  function _defaultPdfTitle() {
+  // 御見積書の画面で選んだ「出す航路」（未採用でも可・保存しない・2026-12）。空＝いま採用中の航路のまま
+  let _qdRouteRid = '';
+  function _viewRoute(rid, fn) {
+    return (rid && typeof window.withRouteView === 'function') ? window.withRouteView(rid, fn) : fn();
+  }
+  function _titleNow() { return _viewRoute(_qdRouteRid, () => _defaultPdfTitle()); }
+  function _defaultPdfTitle(single) {
     const hdr = typeof getQuoteHeader === 'function' ? getQuoteHeader() : {};
     const safe = s => String(s || '').replace(/[\/\\:*?"<>|\t\n\r]/g, '_').replace(/_+/g, '_').trim().slice(0, 40);
     const personH = hdr.person && window.formatPersonWithHonorific
       ? window.formatPersonWithHonorific(hdr.person) : (hdr.person || '');
     // 複数の物量パターンを使っている案件では、現在出力対象のパターン名もファイル名に
     // 反映する（パターンA/Bをそれぞれ出力したときに上書きし合わないように）
-    const _multi = (typeof window.getOutputPatternViews === 'function') && !!window.getOutputPatternViews();
+    const _multi = !single && (typeof window.getOutputPatternViews === 'function') && !!window.getOutputPatternViews();
     const patternName = (!_multi && typeof window.getActivePatternName === 'function') ? window.getActivePatternName() : null;   // 併記出力は全案を含むためパターン名は付けない
     // 採用中の航路の名前（案の名前）もファイル名に入れる（航路の案ごとに出したとき上書きし合わないように・物量パターン名と同じなら重ねない）
     const _routes = (!_multi && typeof getConditions === 'function') ? ((getConditions() || {}).routes || []) : [];
@@ -536,7 +542,7 @@
       // 物量パターンの併記（FCL案／LCL案など）：比較表＋案ごとの明細を1つの文書にまとめる
       const views = (typeof window.getOutputPatternViews === 'function') ? window.getOutputPatternViews() : null;
       if (views && typeof window.withPatternView === 'function') return _buildMultiPatternHTML(views);
-      return _buildQuoteDocHTMLInner();
+      return _viewRoute(_qdRouteRid, () => _buildQuoteDocHTMLInner());
     }
     finally { window._outputLangEn = false; }
   }
@@ -548,12 +554,12 @@
   function _buildMultiPatternHTML(views) {
     const infos = [];
     const sections = views.map(v => {
-      const html = window.withPatternView(v.idx, () => _buildQuoteDocHTMLInner({ patternLabel: v.name, omitRemarks: true }));   // リマーク類は案ごとには出さない（最後に 1 回）
+      const html = window.withPatternView(v.idx, () => _viewRoute(_qdRouteRid, () => _buildQuoteDocHTMLInner({ patternLabel: v.name, omitRemarks: true })));   // リマーク類は案ごとには出さない（最後に 1 回）
       infos.push(Object.assign({}, v, _lastBuild));
       return `<div class="qd-pat-section">${_unwrapPage(html)}</div>`;
     });
     const hideTotal = loadHideTotal();
-    const head = _unwrapPage(_buildQuoteDocHTMLInner({ compare: true }));
+    const head = _unwrapPage(_viewRoute(_qdRouteRid, () => _buildQuoteDocHTMLInner({ compare: true })));
     const cutAt = head.indexOf('<table class="qd-items">');
     const header = cutAt >= 0 ? head.slice(0, cutAt) : head;
     const rowsHtml = infos.map(f => {
@@ -1015,6 +1021,14 @@
                   <input type="checkbox" id="qdFavCust"><span class="qd-toggle-sw"></span>
                 </label>
               </section>
+              <section class="qd-route-sec" id="qdRouteSec" hidden>
+                <div class="qd-h2">出す航路<small>この見積書だけ（保存しない）</small></div>
+                <div class="qd-route-fg" id="qdRouteFg">
+                  <select id="qdRouteSel" aria-label="御見積書に出す航路"></select>
+                  <div class="qd-route-note" id="qdRouteNote" hidden></div>
+                </div>
+                <button type="button" class="qd-bulk-btn" id="qdBulkBtn" title="案（パターン）・航路ごとの見積書を、まとめて出します">📦 案・航路ごとに一括で出す…</button>
+              </section>
               <section class="qd-grp qd-grp-show" data-qd-grp="show">
                 <div class="qd-h2">見積書に出すもの<small>この案件に保存</small></div>
                 <label class="qd-toggle" data-qd-k="total" title="OFFにすると上部の御見積額・下部の合計／税サマリを出しません。小計行で案（パターン）を比べる用途向け。">
@@ -1135,15 +1149,27 @@
         const f = document.getElementById('qf-multi-out');
         if (f) f.value = multiChk.checked ? '1' : '0';   // 案件に保存（'' は自動、'1' 併記、'0' 併記しない）
         if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
-        const ti = document.getElementById('qdPdfTitle'); if (ti) ti.value = _defaultPdfTitle();
+        const ti = document.getElementById('qdPdfTitle'); if (ti) ti.value = _titleNow();
         _chg('案を並べて比べるを「' + (multiChk.checked ? '出す' : '出さない') + '」にしました');
       });
+      const routeSel = overlay.querySelector('#qdRouteSel');
+      if (routeSel) routeSel.addEventListener('change', () => {
+        _qdRouteRid = routeSel.value || '';
+        _routeNote(overlay);
+        const ti = document.getElementById('qdPdfTitle'); if (ti) ti.value = _titleNow();
+        const o = routeSel.options[routeSel.selectedIndex];
+        _chg('出す航路を「' + (o ? o.dataset.short || o.textContent : '') + '」にしました');
+      });
+      const bulkBtn = overlay.querySelector('#qdBulkBtn');
+      if (bulkBtn) bulkBtn.addEventListener('click', () => { if (typeof window.qdBulkOpen === 'function') window.qdBulkOpen(); });
       if (typeof window.qd58Wire === 'function') window.qd58Wire(overlay);
     }
     if (typeof window.qd58BeforeOpen === 'function') window.qd58BeforeOpen(overlay);   // お客様の形・薄く出す表示の解除など
     _qdSyncControls(overlay);
     const titleIn = overlay.querySelector('#qdPdfTitle');
-    if (titleIn) titleIn.value = _defaultPdfTitle();
+    _qdRouteRid = '';   // 出す航路は開くたびに「いま採用中」へ戻す（保存しない）
+    _renderRouteSel(overlay);
+    if (titleIn) titleIn.value = _titleNow();
     refreshQuoteDoc();
     _qdSyncSummaries(overlay);
     overlay.classList.add('open');
@@ -1297,6 +1323,64 @@
     }
   }
 
+  // 「出す航路」の選択欄：使用不可の航路は選べない。航路が 1 本以下で案も 1 つなら欄ごと出さない
+  function _routeShort(r) {
+    const name = r.plan || [r.carrier, r.label].filter(Boolean).join(' · ') || '航路';
+    return name;
+  }
+  function _renderRouteSel(ov) {
+    ov = ov || document.getElementById('quoteDocOverlay');
+    if (!ov) return;
+    const sec = ov.querySelector('#qdRouteSec'), sel = ov.querySelector('#qdRouteSel'), fg = ov.querySelector('#qdRouteFg');
+    if (!sec || !sel) return;
+    const list = typeof window.routeChoicesForDoc === 'function' ? window.routeChoicesForDoc() : [];
+    const live = list.filter(r => !r.ng);
+    const nPat = (typeof window.getPackingPatternCount === 'function') ? window.getPackingPatternCount() : 1;
+    sec.hidden = live.length < 2 && nPat < 2;
+    if (fg) fg.hidden = live.length < 2;
+    if (_qdRouteRid && !live.some(r => r.rid === _qdRouteRid)) _qdRouteRid = '';
+    const MODE = { fcl: 'FCL', lcl: 'LCL', roro: 'RO/RO', conv: '在来船', air: 'AIR' };
+    const LEG = { out: '往路', ret: '復路' };
+    const curNames = list.filter(r => r.adopted).map(_routeShort).join('・') || 'なし';
+    let h = '<option value="" data-short="いま採用中の航路">いま採用中の航路（' + esc(curNames) + '）</option>';
+    list.forEach(r => {
+      const bits = [LEG[r.group] ? '【' + LEG[r.group] + '】' : '', r.mode ? '[' + MODE[r.mode] + ']' : '', _routeShort(r),
+        r.plan && r.label ? '（' + r.label + '）' : '', r.adopted ? '・採用中' : (r.ng ? '・🚫 使用不可' : '・未採用')].join(' ').replace(/\s+/g, ' ').trim();
+      h += '<option value="' + esc(r.rid) + '" data-short="' + esc(_routeShort(r)) + '"' + (r.ng ? ' disabled' : '') + (r.rid === _qdRouteRid ? ' selected' : '') + '>' + esc(bits) + '</option>';
+    });
+    sel.innerHTML = h;
+    sel.value = _qdRouteRid;
+    _routeNote(ov);
+  }
+  function _routeNote(ov) {
+    const note = ov.querySelector('#qdRouteNote');
+    if (!note) return;
+    const r = _qdRouteRid && typeof window.routeChoicesForDoc === 'function' ? window.routeChoicesForDoc().find(x => x.rid === _qdRouteRid) : null;
+    note.hidden = !r;
+    if (r) note.textContent = r.adopted ? 'この航路はいま採用中です。' : '採用していない航路で出します。案件の「採用」は変わりません（閉じると元に戻ります）。メール本文・Excel は、いま採用中の航路のままです。';
+    ov.querySelector('#qdRouteSec')?.classList.toggle('is-override', !!(r && !r.adopted));
+  }
+  // 1 つの見積書（案 caseIdx・航路 rid・どちらも空なら今のまま）を作る（一括で出す＝quote-bulk.js から使う）
+  function _buildOneDoc(caseIdx, rid, label) {
+    _curLangEn = loadLangEn();
+    window._outputLangEn = _curLangEn;
+    try {
+      const run = () => _viewRoute(rid, () => ({ html: _buildQuoteDocHTMLInner(label ? { patternLabel: label } : {}), title: _defaultPdfTitle(true) }));
+      return (caseIdx != null && typeof window.withPatternView === 'function') ? window.withPatternView(caseIdx, run) : run();
+    } finally { window._outputLangEn = false; }
+  }
+  // 指定の用紙で印刷する（一括で出す用）。終わったら用紙をいまの設定で描き直す
+  function _printHtml(html, title, opts) {
+    const prev = document.getElementById('qdPreview');
+    if (prev) prev.innerHTML = html;
+    const ti = document.getElementById('qdPdfTitle');
+    const keep = ti ? ti.value : '';
+    if (ti && title) ti.value = title;
+    printQuoteDoc({ noAdvance: !(opts && opts.advance) });
+    if (ti) ti.value = keep;
+    setTimeout(() => refreshQuoteDoc(), 320);
+  }
+
   function closeQuoteDoc() {
     const o = document.getElementById('quoteDocOverlay');
     if (o) o.classList.remove('open');
@@ -1304,7 +1388,7 @@
     if (typeof window.pvWarnGuidePlace === 'function') window.pvWarnGuidePlace();
   }
 
-  function printQuoteDoc() {
+  function printQuoteDoc(opts) {
     // 御見積書はプレビュー(#previewOverlay)上から開かれるため、印刷時に
     // quote.css の `body:has(#previewOverlay.open) > *:not(.app){display:none!important}`
     // が body 直下の #quoteDocOverlay まで隠してしまい、何も印字されない競合が起きる。
@@ -1326,7 +1410,7 @@
     setTimeout(() => {
       document.body.classList.remove('qd-print-mode');
       if (wasPreviewOpen) pv.classList.add('open');
-      _maybeAdvanceStatusAfterPdf();
+      if (!(opts && opts.noAdvance)) _maybeAdvanceStatusAfterPdf();
     }, 300);
   }
 
@@ -1358,7 +1442,12 @@
   window.quickQuotePdf = quickQuotePdf;
   window.openQuotePreview = openQuotePreview;
   window.closeQuoteDoc = closeQuoteDoc;
-  window.printQuoteDoc = printQuoteDoc;
+  window.printQuoteDoc = () => printQuoteDoc();
+  window.qdBuildOneDoc = _buildOneDoc;
+  window.qdPrintHtml = _printHtml;
+  window.qdAdvanceAfterPdf = _maybeAdvanceStatusAfterPdf;
+  window.qdRouteState = () => ({ rid: _qdRouteRid });
+  window.qdSetRoute = rid => { const s = document.getElementById('qdRouteSel'); if (s) { s.value = rid || ''; s.dispatchEvent(new Event('change')); } };
   window.buildQuoteDocHTML = buildQuoteDocHTML;
   window.quoteDocLangEnOn = loadLangEn;
   // Design 58（quote-doc-58.js）から使う

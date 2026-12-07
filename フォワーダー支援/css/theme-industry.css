@@ -98,7 +98,7 @@ html.theme-industry {
   max-width: 1440px;
   padding: var(--sp-20) var(--sp-16);
 }
-:where(html.theme-industry) body:has(#tab-quote-make.active) .app {
+:where(html.theme-industry) body.hf-tq:not(#hfz) .app {
   max-width: none;
   padding-left: var(--sp-8);
   padding-right: var(--sp-8);
@@ -273,7 +273,7 @@ html.theme-industry {
 :where(html.theme-industry) .footer {
   border-radius: 0;
 }
-:where(html.theme-industry) body:has(#tab-quote-make.active) .app {
+:where(html.theme-industry) body.hf-tq:not(#hfz) .app {
   padding-bottom: var(--sp-8);
 }
 :where(html.theme-industry) .footer-link {
@@ -7516,7 +7516,7 @@ html.theme-industry {
   background: #354e67;
 }
 @media print {
-  :where(html.theme-industry) body:has(#scPreviewOverlay:not([hidden])) .sc-pv-box {
+  :where(html.theme-industry) body.hf-scpv:not(#hfz) .sc-pv-box {
     border-radius: 0;
   }
 }
@@ -10096,7 +10096,7 @@ html.theme-industry {
   border-radius: 0;
   cursor: pointer;
 }
-:where(html.theme-industry) body:has(#tab-master.active) #backToQuoteFab {
+:where(html.theme-industry) body.hf-tm:not(#hfz) #backToQuoteFab {
   display: none !important;
 }
 :where(html.theme-industry) #tab-master .master-kpis {
@@ -10333,7 +10333,7 @@ html.theme-industry {
     color: var(--color-bg, #f2f2f3);
     border-right: 0;
   }
-  :where(html.theme-industry) body:has(#tab-quote-make.active) {
+  :where(html.theme-industry) body.hf-tq:not(#hfz) {
     padding-bottom: 72px;
   }
 }

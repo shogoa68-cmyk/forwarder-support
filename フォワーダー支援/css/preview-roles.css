@@ -3,20 +3,20 @@
    ========================================================================== */
 
 /* --- A：プレビュー・PDF 出力を開いている間は、社内の数字（合計バー）と ❓ を出さない --- */
-body:has(#previewOverlay.open) #e2Total,
-body:has(#quoteDocOverlay.open) #e2Total,
-body:has(#previewOverlay.open) #totFloat,
-body:has(#quoteDocOverlay.open) #totFloat,
-body:has(#previewOverlay.open) #fbQuickFab,
-body:has(#quoteDocOverlay.open) #fbQuickFab,
-body:has(#previewOverlay.open) #fbHelpCard,
-body:has(#quoteDocOverlay.open) #fbHelpCard,
-body:has(#previewOverlay.open) #fbFabHint,
-body:has(#quoteDocOverlay.open) #fbFabHint,
-body:has(#previewOverlay.open) #rmSheet,
-body:has(#quoteDocOverlay.open) #rmSheet,
-body:has(#previewOverlay.open) #quoteActionDock,
-body:has(#quoteDocOverlay.open) #quoteActionDock { display: none !important; }
+body.hf-pv:not(#hfz) #e2Total,
+body.hf-qd:not(#hfz) #e2Total,
+body.hf-pv:not(#hfz) #totFloat,
+body.hf-qd:not(#hfz) #totFloat,
+body.hf-pv:not(#hfz) #fbQuickFab,
+body.hf-qd:not(#hfz) #fbQuickFab,
+body.hf-pv:not(#hfz) #fbHelpCard,
+body.hf-qd:not(#hfz) #fbHelpCard,
+body.hf-pv:not(#hfz) #fbFabHint,
+body.hf-qd:not(#hfz) #fbFabHint,
+body.hf-pv:not(#hfz) #rmSheet,
+body.hf-qd:not(#hfz) #rmSheet,
+body.hf-pv:not(#hfz) #quoteActionDock,
+body.hf-qd:not(#hfz) #quoteActionDock { display: none !important; }
 
 /* --- B／C：プレビューは表計算だけ（見積書レイアウトの切替・左の見出しは出さない） --- */
 #tab-quote-make #previewBox .pv-rail-head,

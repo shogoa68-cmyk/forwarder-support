@@ -23,9 +23,9 @@ body[data-ret-to="quote"] #backToQuoteFab { display: none !important; }
 /* 「← 見積もりに戻る」も出ているときは、その上に積む */
 body:not([data-ret-to="quote"]):has(#backToQuoteFab:not([hidden])) #retNavBtn { bottom: max(72px, calc(72px + env(safe-area-inset-bottom))); }
 /* マスター管理の上部の［← ○○に戻る］が出ているときは重ねない */
-body:has(#tab-master.active #masterBackBar:not([hidden])) #retNavBtn { display: none !important; }
+body.hf-mback:not(#hfz):not(#hfz):not(.hfz) #retNavBtn { display: none !important; }
 /* 見積の画面・ホーム・プレビュー・印刷では出さない場所がある */
-body:has(#previewOverlay.open) #retNavBtn, body:has(#quoteDocOverlay.open) #retNavBtn { display: none !important; }
+body.hf-pv:not(#hfz) #retNavBtn, body.hf-qd:not(#hfz) #retNavBtn { display: none !important; }
 @media (max-width: 600px) {
   #retNavBtn { min-height: 44px; bottom: max(84px, calc(84px + env(safe-area-inset-bottom))); font-size: 15px; }
 }
