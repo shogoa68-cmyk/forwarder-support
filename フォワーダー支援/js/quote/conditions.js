@@ -3928,6 +3928,12 @@
       const foot = document.createElement('div'); foot.className = 'z2-rl-boxfoot';
       foot.innerHTML = '<span class="z2-rl-boxttl"></span><span class="z2-rl-sp"></span><button type="button" class="z2-rl-cancel" onclick="routeAddCancel()">キャンセル</button>';
       box.insertBefore(foot, box.firstChild);
+      // 航路の名前（案の名前＝r.plan）。id を付けない（gatherAllData が案件の項目として保存しないように）
+      const nm = document.createElement('label'); nm.className = 'z2-rl-namerow';
+      nm.innerHTML = '<span class="z2-rl-namelbl">航路の名前<small>任意</small></span>'
+        + '<input type="text" class="z2-rl-name" maxlength="40" autocomplete="off" placeholder="例）案1・FCL直行案・ONE経由" title="カードの見出しに出る名前（画面の整理用・見積書には出ません）">';
+      foot.after(nm);
+      nm.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addRouteEntry(); } });
     }
     return box;
   }
@@ -3945,8 +3951,9 @@
     if (typeof onZ2CarrierChange === 'function') onZ2CarrierChange();
   };
   const _FORM_IDS = ['z2Carrier', 'z2Service', 'z2CarrierRole', 'z2ActualCarrier', 'z2Pol', 'z2Via', 'z2Pod', 'z2Icd', 'z2Tt'];
-  function _readForm() { const o = {}; _FORM_IDS.forEach(id => { const e = document.getElementById(id); o[id] = e ? e.value : ''; }); return o; }
-  function _restoreForm(o) { _FORM_IDS.forEach(id => { const e = document.getElementById(id); if (e && o && id in o) e.value = o[id]; }); }
+  function _nameEl() { return document.querySelector('#z2RlBox .z2-rl-name'); }
+  function _readForm() { const o = {}; _FORM_IDS.forEach(id => { const e = document.getElementById(id); o[id] = e ? e.value : ''; }); const n = _nameEl(); o.__name = n ? n.value : ''; return o; }
+  function _restoreForm(o) { _FORM_IDS.forEach(id => { const e = document.getElementById(id); if (e && o && id in o) e.value = o[id]; }); const n = _nameEl(); if (n && o && '__name' in o) n.value = o.__name; }
   function _placeRlBox() {
     const card = document.getElementById('zone2Card');
     const list = document.getElementById('z2RouteList');
@@ -4104,6 +4111,7 @@
     const via = (document.getElementById('z2Via')?.value || '').trim();
     const pod = (document.getElementById('z2Pod')?.value || '').trim();
     const tt  = (document.getElementById('z2Tt')?.value || '').trim();
+    const plan = (_nameEl()?.value || '').trim().slice(0, 40);   // 航路の名前（案の名前）
     const icd = (document.getElementById('z2Icd')?.value || '').trim();   // ICD（インランドデポ）：POD の国がインドのとき（js/icd.js）。POL/POD と同じく、次の航路追加のあとも残す
     if (!carrier && !pol && !pod) {
       if (typeof quoteShowToast==='function') quoteShowToast('⚠️ キャリアまたはPOL/PODを入力してください', 'warn', 1800);
@@ -4112,7 +4120,7 @@
     // carrier=契約先（ブッキング/支払先）、carrierRole=その役割、actualCarrier=実運送人（実際の船会社）
     if (_rlEditIdx != null && _routeEntries[_rlEditIdx]) {
       // ✎ 直す：その場で書き換える（採用・不採用・使用不可・案の名前・区間・往路／復路・rid はそのまま）
-      Object.assign(_routeEntries[_rlEditIdx], { carrier, service, carrierRole, actualCarrier, pol, via, pod, icd, tt });
+      Object.assign(_routeEntries[_rlEditIdx], { carrier, service, carrierRole, actualCarrier, pol, via, pod, icd, tt, plan });
       _rlEditIdx = null; _rlEditBackup = null; _rlAdding = false;
       _renderRouteEntries();
       _clearCarrierFields();
@@ -4123,7 +4131,7 @@
     _pendingRouteFlags = null;
     // 新しい航路は、同じグループにまだ採用が無ければ採用、あれば未定（採用は 1 本だけ）
     const _nr = { carrier, service, carrierRole, actualCarrier, pol, via, pod, icd, tt,
-                  enabled: flags.enabled, ng: flags.ng, ngReason: flags.ngReason, rid: flags.rid || _newRouteId(), leg: flags.leg || '', plan: flags.plan || '', adopt: flags.adopt || '', segs: Array.isArray(flags.segs) ? flags.segs : [] };
+                  enabled: flags.enabled, ng: flags.ng, ngReason: flags.ngReason, rid: flags.rid || _newRouteId(), leg: flags.leg || '', plan: plan || flags.plan || '', adopt: flags.adopt || '', segs: Array.isArray(flags.segs) ? flags.segs : [] };
     if (_nr.enabled && !_nr.ng) {
       const g = _rGroup(_nr);
       if (_routeEntries.filter(x => _rAdopted(x) && _rGroup(x) === g).length >= _rGroupMax(g)) { _nr.enabled = false; _nr.adopt = ''; }
@@ -4151,6 +4159,7 @@
     if (actualEl) { actualEl.value = ''; }
     const ttEl = document.getElementById('z2Tt');
     if (ttEl) { ttEl.value = ''; }
+    const nmEl = _nameEl(); if (nmEl) nmEl.value = '';
     if (typeof onZ2CarrierChange === 'function') onZ2CarrierChange();
   }
 
@@ -4229,6 +4238,7 @@
     set('z2Tt', r.tt);
     _rlEditIdx = i; _rlAdding = false;
     _renderRouteEntries(true);
+    { const n = _nameEl(); if (n) n.value = r.plan || ''; }
     if (typeof onZ2CarrierChange === 'function') onZ2CarrierChange();
     if (typeof window.icdRefresh === 'function') window.icdRefresh();
     if (typeof window.rfOpenCarrier === 'function') window.rfOpenCarrier();
