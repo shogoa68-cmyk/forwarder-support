@@ -21,7 +21,7 @@ body {
 .app { max-width: 1440px; margin: 0 auto; padding: var(--sp-20) var(--sp-16); }
 /* 見積タブ active 時は .app の幅制限を解除（テーブル min-width:1300px との衝突を解消）
    :has() は Chrome 105+ / Firefox 121+ / Safari 15.4+ で対応 */
-body:has(#tab-quote-make.active) .app {
+body.hf-tq:not(#hfz) .app {
   max-width: none;
   padding-left: var(--sp-8);
   padding-right: var(--sp-8);
@@ -574,8 +574,8 @@ body:has(#tab-quote-make.active) .app {
 }
 .footer-text { font-size: var(--fs-12); color: var(--text-md); }
 /* 見積タブでは下部の余白を詰める（フッターを近づける） */
-body:has(#tab-quote-make.active) .footer { margin-top: var(--sp-6); padding: var(--sp-10) var(--sp-20); }
-body:has(#tab-quote-make.active) .app { padding-bottom: var(--sp-8); }
+body.hf-tq:not(#hfz) .footer { margin-top: var(--sp-6); padding: var(--sp-10) var(--sp-20); }
+body.hf-tq:not(#hfz) .app { padding-bottom: var(--sp-8); }
 .footer-link {
   display: inline-flex; align-items: center; gap: var(--sp-5);
   background: var(--accent-dk);
@@ -1369,11 +1369,11 @@ button:focus-visible {
   z-index: 1200;
   gap: var(--sp-10);
 }
-body:has(#tab-quote-make.active) #quoteActionDock { display: flex; }
+body.hf-tq:not(#hfz) #quoteActionDock { display: flex; }
 /* プレビューオーバーレイ・比較オーバーレイ表示中は隠す */
-body:has(#previewOverlay.open) #quoteActionDock,
-body:has(#quoteDocOverlay.open) #quoteActionDock,
-body:has(#compareOverlay.open) #quoteActionDock { display: none; }
+body.hf-pv:not(#hfz) #quoteActionDock,
+body.hf-qd:not(#hfz) #quoteActionDock,
+body.hf-cmp:not(#hfz) #quoteActionDock { display: none; }
 #quoteActionDock .qad-btn {
   display: inline-flex;
   align-items: center;

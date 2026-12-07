@@ -7848,7 +7848,7 @@ body.qp-dash-active #quoteActionDock { display: none !important; }
 /* ===== 印刷（PDF出力）用スタイル =====
    Phase 2c-Step3: 旧版は #tab-quote-make > * しか隠さず、ポータルヘッダー・
    カテゴリナビ・サブナビ（#tab-quote-make の外）が一緒に印刷されていた。
-   body:has(#previewOverlay.open) でガードして、プレビューが開いているときだけ
+   body.hf-pv:not(#hfz) でガードして、プレビューが開いているときだけ
    body 直下の全要素（ヘッダー/ナビ/他タブ/付箋/FAB/モーダル/トースト等）を非表示にする。
    プレビュー未表示時に Ctrl+P した場合は何も加工せず通常印刷。 */
 @media print {
@@ -7862,18 +7862,18 @@ body.qp-dash-active #quoteActionDock { display: none !important; }
   /* フロート付箋は常に印刷対象外 */
   .qf-memo-float { display: none !important; }
   /* ---- プレビューを開いているときだけ、本体以外を全て非表示にする ---- */
-  body:has(#previewOverlay.open) > *:not(.app) { display: none !important; }
-  body:has(#previewOverlay.open) .app > *:not(#tab-quote-make) { display: none !important; }
-  body:has(#previewOverlay.open) #tab-quote-make > *:not(#previewOverlay) { display: none !important; }
-  body:has(#previewOverlay.open) #tab-quote-make { display: block !important; }
-  body:has(#previewOverlay.open) .app { max-width: none !important; padding: 0 !important; margin: 0 !important; }
-  body:has(#previewOverlay.open) #previewOverlay {
+  body.hf-pv:not(#hfz) > *:not(.app) { display: none !important; }
+  body.hf-pv:not(#hfz) .app > *:not(#tab-quote-make) { display: none !important; }
+  body.hf-pv:not(#hfz) #tab-quote-make > *:not(#previewOverlay) { display: none !important; }
+  body.hf-pv:not(#hfz) #tab-quote-make { display: block !important; }
+  body.hf-pv:not(#hfz) .app { max-width: none !important; padding: 0 !important; margin: 0 !important; }
+  body.hf-pv:not(#hfz) #previewOverlay {
     position: static !important;
     background: transparent !important;
     overflow: visible !important;
     display: block !important;
   }
-  body:has(#previewOverlay.open) #previewBox {
+  body.hf-pv:not(#hfz) #previewBox {
     box-shadow: none !important;
     border: none !important;
     max-width: 100% !important;
@@ -7885,26 +7885,26 @@ body.qp-dash-active #quoteActionDock { display: none !important; }
     zoom: 1 !important;            /* 画面用の1画面フィット縮小を印刷では解除（実寸で出力） */
   }
   /* プレビュー上部UI（操作ボタン類）は常に非表示 */
-  body:has(#previewOverlay.open) .pv-btns,
-  body:has(#previewOverlay.open) .pv-hint,
-  body:has(#previewOverlay.open) .pv-mode-banner,
-  body:has(#previewOverlay.open) .pv-layout-row,
-  body:has(#previewOverlay.open) .pv-rail,
-  body:has(#previewOverlay.open) .pv-main-head,
-  body:has(#previewOverlay.open) #previewBox > h2 { display: none !important; }
-  body:has(#previewOverlay.open) #previewBox { display: block !important; max-height: none !important; overflow: visible !important; }
-  body:has(#previewOverlay.open) .pv-main { display: block !important; }
-  body:has(#previewOverlay.open) .pv-main-scroll { overflow: visible !important; padding: 0 !important; }
+  body.hf-pv:not(#hfz) .pv-btns,
+  body.hf-pv:not(#hfz) .pv-hint,
+  body.hf-pv:not(#hfz) .pv-mode-banner,
+  body.hf-pv:not(#hfz) .pv-layout-row,
+  body.hf-pv:not(#hfz) .pv-rail,
+  body.hf-pv:not(#hfz) .pv-main-head,
+  body.hf-pv:not(#hfz) #previewBox > h2 { display: none !important; }
+  body.hf-pv:not(#hfz) #previewBox { display: block !important; max-height: none !important; overflow: visible !important; }
+  body.hf-pv:not(#hfz) .pv-main { display: block !important; }
+  body.hf-pv:not(#hfz) .pv-main-scroll { overflow: visible !important; padding: 0 !important; }
 
   /* ============ A) 表計算レイアウト（layout-doc でない）の印刷 ============ */
-  body:has(#previewOverlay.open):not(:has(#previewBox.layout-doc)) #previewBox { page: pvLandscape; }
-  body:has(#previewOverlay.open):not(:has(#previewBox.layout-doc)) #pvTaxBox { display: none !important; }
-  body:has(#previewOverlay.open):not(:has(#previewBox.layout-doc)) #previewTable {
+  body.hf-pv:not(.hf-pvdoc):not(#hfz):not(#hfz) #previewBox { page: pvLandscape; }
+  body.hf-pv:not(.hf-pvdoc):not(#hfz):not(#hfz) #pvTaxBox { display: none !important; }
+  body.hf-pv:not(.hf-pvdoc):not(#hfz):not(#hfz) #previewTable {
     width: 100% !important;
     font-size: var(--fs-10) !important;
   }
-  body:has(#previewOverlay.open):not(:has(#previewBox.layout-doc)) #previewTable th,
-  body:has(#previewOverlay.open):not(:has(#previewBox.layout-doc)) #previewTable td {
+  body.hf-pv:not(.hf-pvdoc):not(#hfz):not(#hfz) #previewTable th,
+  body.hf-pv:not(.hf-pvdoc):not(#hfz):not(#hfz) #previewTable td {
     padding: var(--sp-2) var(--sp-4) !important;
   }
 
@@ -7912,14 +7912,14 @@ body.qp-dash-active #quoteActionDock { display: none !important; }
      プレビューは A4 ビューポートを overflow:hidden＋transform で 1 ページずつ
      「窓」表示している。印刷時は窓を解除してドキュメント全体を流し込み、
      ブラウザの自動改ページに任せる（A4縦）。 */
-  body:has(#previewBox.layout-doc) #previewDocWrap .qd-pager { display: none !important; }
-  body:has(#previewBox.layout-doc) #previewDocWrap {
+  body.hf-pvdoc:not(#hfz) #previewDocWrap .qd-pager { display: none !important; }
+  body.hf-pvdoc:not(#hfz) #previewDocWrap {
     display: block !important;
     background: var(--surface) !important;
     padding: 0 !important;
     gap: 0 !important;
   }
-  body:has(#previewBox.layout-doc) #previewDocWrap .qd-viewport {
+  body.hf-pvdoc:not(#hfz) #previewDocWrap .qd-viewport {
     width: 100% !important;
     max-width: none !important;
     height: auto !important;
@@ -7927,11 +7927,11 @@ body.qp-dash-active #quoteActionDock { display: none !important; }
     box-shadow: none !important;
     background: var(--surface) !important;
   }
-  body:has(#previewBox.layout-doc) #previewDocWrap .qd-doc-scroll {
+  body.hf-pvdoc:not(#hfz) #previewDocWrap .qd-doc-scroll {
     transform: none !important;
     transition: none !important;
   }
-  body:has(#previewBox.layout-doc) #previewDocWrap .qd-page {
+  body.hf-pvdoc:not(#hfz) #previewDocWrap .qd-page {
     width: 100% !important;
     min-height: auto !important;
     box-shadow: none !important;
@@ -7940,15 +7940,15 @@ body.qp-dash-active #quoteActionDock { display: none !important; }
   }
 
   /* 条件・免責事項ボックス：1ページ以内なら分断しない。1ページ超の場合は orphans/widows で行を制御 */
-  body:has(#previewOverlay.open) #pvRemarkBox {
+  body.hf-pv:not(#hfz) #pvRemarkBox {
     break-inside: avoid;
     page-break-inside: avoid;
     orphans: 4;
     widows: 4;
   }
-  body:has(#previewOverlay.open) #pvCondBox,
-  body:has(#previewOverlay.open) #pvScopeBox,
-  body:has(#previewOverlay.open) #pvCargoBox {
+  body.hf-pv:not(#hfz) #pvCondBox,
+  body.hf-pv:not(#hfz) #pvScopeBox,
+  body.hf-pv:not(#hfz) #pvCargoBox {
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -8089,11 +8089,11 @@ body.qp-dash-active #quoteActionDock { display: none !important; }
 
 /* 印刷時のフォントサイズを 9px → 10.5px へ拡大 ＋ A4 横向き既定 */
 @media print {
-  body:has(#previewOverlay.open) #previewTable {
+  body.hf-pv:not(#hfz) #previewTable {
     font-size: var(--fs-10-5) !important;
   }
-  body:has(#previewOverlay.open) #previewTable th,
-  body:has(#previewOverlay.open) #previewTable td {
+  body.hf-pv:not(#hfz) #previewTable th,
+  body.hf-pv:not(#hfz) #previewTable td {
     padding: var(--sp-3) var(--sp-6) !important;
   }
 }
@@ -10628,26 +10628,26 @@ button.um-memberno--empty:hover { background: var(--accent-lt); border-color: #a
 
 /* --- 印刷（シナリオ比較プレビュー） --- */
 @media print {
-  body:has(#scPreviewOverlay:not([hidden])) > *:not(#scPreviewOverlay) { display: none !important; }
-  body:has(#scPreviewOverlay:not([hidden])) #scPreviewOverlay {
+  body.hf-scpv:not(#hfz) > *:not(#scPreviewOverlay) { display: none !important; }
+  body.hf-scpv:not(#hfz) #scPreviewOverlay {
     position: static !important;
     background: transparent !important;
     display: block !important;
   }
-  body:has(#scPreviewOverlay:not([hidden])) .sc-pv-box {
+  body.hf-scpv:not(#hfz) .sc-pv-box {
     box-shadow: none !important;
     max-height: none !important;
     width: 100% !important;
     max-width: 100% !important;
     border-radius:0;
   }
-  body:has(#scPreviewOverlay:not([hidden])) .sc-pv-head,
-  body:has(#scPreviewOverlay:not([hidden])) .sc-pv-foot { display: none !important; }
-  body:has(#scPreviewOverlay:not([hidden])) .sc-pv-body {
+  body.hf-scpv:not(#hfz) .sc-pv-head,
+  body.hf-scpv:not(#hfz) .sc-pv-foot { display: none !important; }
+  body.hf-scpv:not(#hfz) .sc-pv-body {
     overflow: visible !important;
     padding: 0 !important;
   }
-  body:has(#scPreviewOverlay:not([hidden])) .sc-pv-scroll { overflow: visible !important; }
+  body.hf-scpv:not(#hfz) .sc-pv-scroll { overflow: visible !important; }
 }
 
 

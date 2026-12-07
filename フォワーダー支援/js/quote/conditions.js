@@ -2414,6 +2414,43 @@
     }
   };
 
+  // 指定した航路（rid）を「採用した」ものとして fn を同期実行し、必ず元へ戻す（イベントは出さない・保存しない）。
+  // 御見積書の画面で、未採用の航路を選んで出すとき／一括で出すときに使う（2026-12）。
+  // 同じ組（片道・往路・復路）のほかの航路は外す。航路にモードがあれば、出力中だけ見積の輸送モードもそれにする。
+  window.withRouteView = function (rid, fn) {
+    const list = _routeEntries || [];
+    const r = rid ? list.find(x => x.rid === rid) : null;
+    if (!r || r.ng) return fn();
+    const sel = document.getElementById('cond-mode');
+    const saved = { routes: list.map(x => x.enabled), transport: _currentTransport, sub: _currentSeaSub, cont: _containerEntries, mode: sel ? sel.value : '' };
+    try {
+      const g = _rGroup(r);
+      list.forEach(x => { if (_rGroup(x) === g) x.enabled = (x === r); });
+      const m = ROUTE_MODES[r.mode] ? r.mode : '';
+      if (m && _currentTransport !== 'domestic' && m !== _curModeKey()) {
+        if (m === 'air') { _currentTransport = 'air'; if (sel) sel.value = '航空（AIR）'; _containerEntries = []; }
+        else {
+          _currentTransport = 'sea'; _currentSeaSub = m;
+          const LABELS = { fcl: '海上（FCL）', lcl: '海上（LCL）', roro: '海上（RORO）', conv: '海上（在来船）' };
+          if (sel) sel.value = LABELS[m];
+          if (m !== 'fcl') _containerEntries = [];
+        }
+      }
+      if (typeof window.recomputeRowValidity === 'function' && ((typeof window.ptRouteHasLinks === 'function' && window.ptRouteHasLinks()))) window.recomputeRowValidity();
+      return fn();
+    } finally {
+      list.forEach((x, k) => { x.enabled = saved.routes[k]; });
+      _currentTransport = saved.transport; _currentSeaSub = saved.sub; _containerEntries = saved.cont;
+      if (sel) sel.value = saved.mode;
+      if (typeof window.recomputeRowValidity === 'function' && ((typeof window.ptRouteHasLinks === 'function' && window.ptRouteHasLinks()))) window.recomputeRowValidity();
+    }
+  };
+  // 御見積書で選べる航路（使用不可も含めて返す・選べないものは ng）
+  window.routeChoicesForDoc = function () {
+    return (_routeEntries || []).map((r, i) => ({ rid: r.rid, idx: i, plan: String(r.plan || '').trim(), carrier: r.carrier || '', mode: ROUTE_MODES[r.mode] ? r.mode : '',
+      label: [r.pol, r.via, r.pod].map(x => String(x || '').trim()).filter(Boolean).join(' → '), adopted: _rAdopted(r), ng: !!r.ng, group: _rGroup(r) })).filter(x => x.rid);
+  };
+
   window.setPackingPatternMode = function (mode) {
     const pat = _packingPatterns[_packingActiveIdx];
     if (!pat) return;

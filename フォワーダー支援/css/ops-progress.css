@@ -811,7 +811,7 @@ body.opm-dragging, body.opm-dragging * { cursor: grabbing !important; user-selec
   #opmModal .opm-step > .opm-chk { width: 44px; height: 44px; }
 }
 /* 「← 見積もりに戻る」は見積の画面から進行管理を開いたときだけ（Design 53） */
-body:has(#tab-ops.active):not([data-ops-from="quote"]) #backToQuoteFab { display: none !important; }
+body.hf-t-ops:not(#hfz):not([data-ops-from="quote"]) #backToQuoteFab { display: none !important; }
 .oj-ship-unrec { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #eef1f5; color: #475467; font-size: var(--text-xs, 12px); font-weight: 700; white-space: nowrap; }
 
 /* ===== 進行管理の一覧：お客様名を行の先頭に大きく（2026-12） ===== */
