@@ -2399,8 +2399,9 @@
       });
       if (typeof window.routesNormalize === 'function') window.routesNormalize();   // 採用は 1 本だけ（Design 42-3）
       window._outputPatternView = i;
-      // 明細のパターンを航路につないでいれば、この案で採用される航路で「航路未採用」の行を引き直す
-      if (typeof window.ptRouteHasLinks === 'function' && window.ptRouteHasLinks() && typeof window.recomputeRowValidity === 'function') window.recomputeRowValidity();
+      // この案の航路・輸送モード・コンテナ・物量で、行の「航路未採用」「表示条件外」「貿易条件外」を引き直す（2026-12：
+      // 以前は航路のつなぎがあるときだけ引き直し、表示条件（モード・コンテナ本数など）は開いている案の判定のまま出ていた）
+      if (typeof window.recomputeRowValidity === 'function') window.recomputeRowValidity();
       return fn();
     } finally {
       window._outputPatternView = saved.view;
@@ -2408,9 +2409,9 @@
       _currentTransport = saved.transport; _currentSeaSub = saved.sub; _containerEntries = saved.cont;
       if (sel) sel.value = saved.mode;
       (_routeEntries || []).forEach((r, k) => { r.enabled = saved.routes[k]; });
-      if (typeof window.ptRouteHasLinks === 'function' && window.ptRouteHasLinks() && typeof window.recomputeRowValidity === 'function') window.recomputeRowValidity();
       if (placesSwapped) _writePlaces(savedPlaces, false);
       if (incoSwapped && incoSel) { incoSel.value = savedInco; if (typeof window.rowRefreshIncoterms === 'function') window.rowRefreshIncoterms(); }
+      if (typeof window.recomputeRowValidity === 'function') window.recomputeRowValidity();   // 開いている案の判定へ戻す
     }
   };
 
