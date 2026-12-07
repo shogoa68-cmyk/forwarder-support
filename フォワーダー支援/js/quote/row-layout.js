@@ -81,6 +81,7 @@
     { label: '参考', cls: '', tip: '参考情報（合計に加算しない）', on: (tr, id) => fv(id, 'ri') === '1' },
     { label: '概算', cls: '', tip: '概算（金額は目安）', on: (tr, id) => fv(id, 'es') === '1' },
     { label: '貿易条件外', cls: 'is-warn', tip: 'いまの貿易条件では適用されない行（客先向けの出力と合計から外れます）', on: tr => tr.dataset.outReason === 'incoterms' },
+    { label: '航路未採用', cls: 'is-warn', tip: 'つないだ航路を採用していない行（客先向けの出力と合計から外れます）', on: tr => tr.dataset.outReason === 'route' },
     { label: '表示条件外', cls: 'is-warn', tip: '表示条件に合わない行（客先向けの出力と合計から外れます）', on: tr => tr.dataset.outReason === 'condition' },
     { label: '条件を判定できません', cls: 'is-warn', tip: '表示条件に使う値が未入力のため判定できません（表示のままです）', on: tr => tr.dataset.cnUnknown === '1' },
     { label: '幅あり', cls: '', tip: '売単価〜上限の幅で示す行（客先向けの単価・金額は「〜」で表示。合計は売単価で計算）', on: tr => tr.dataset.range === '1' },
