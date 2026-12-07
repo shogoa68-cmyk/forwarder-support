@@ -119,7 +119,7 @@ html.editor-v2 #quoteActionDock #qadMode.is-dirty::after { top: -5px; right: -5p
   html.editor-v2 #quoteActionDock #qadMode, html.editor-v2 #quoteActionDock .qad-edit-start, html.editor-v2 #quoteActionDock #e2SaveGhost { flex: 1.3 1 0; }
   html.editor-v2 #quoteActionDock .qad-edit-start:not([hidden]) ~ #e2SaveGhost { display: none; }
   /* ❓は入力中だけ隠す（入力欄に重なって見えにくくなるため） */
-  body:has(#tab-quote-make.active input:focus:not([type=checkbox]):not([type=radio]):not([type=button]), #tab-quote-make.active textarea:focus) #fbQuickFab { display: none; }
+  body.hf-tqfocus:not(#hfz):not(.hfz):not(.hfz):not(.hfz):not(.hfz):not(hfz) #fbQuickFab { display: none; }
 }
 
 /* ⑪ 見積入力（新画面）の配置の見直し

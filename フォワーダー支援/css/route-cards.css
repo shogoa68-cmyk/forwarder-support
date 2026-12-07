@@ -89,3 +89,82 @@
   #tab-quote-make .z2-rc-link { min-height: 44px; }
   .z2-rc-mi { min-height: 44px; }
 }
+
+/* 航路の複製（2026-12）：複製した直後のカードを少しのあいだ光らせる */
+#tab-quote-make .z2-rcard.is-dup-new { box-shadow: 0 0 0 3px #fff3b0, 0 0 0 4px #f5b800; transition: box-shadow .3s; }
+@media (prefers-reduced-motion: reduce) { #tab-quote-make .z2-rcard.is-dup-new { transition: none; } }
+
+/* 航路の名前（追加・直す箱の中・航路が 1 本以上あるときだけ） */
+#tab-quote-make .z2-rl-namerow { display: none; }
+#tab-quote-make #zone2Card.rl-open .z2-rl-namerow { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+#tab-quote-make .z2-rl-namelbl { flex: 0 0 auto; font-size: 13px; font-weight: 700; color: var(--text, #1d2433); }
+#tab-quote-make .z2-rl-namelbl small { margin-left: 6px; font-size: 12px; font-weight: 400; color: #667085; }
+#tab-quote-make #zone2Card .z2-rl-namerow input.z2-rl-name { flex: 1 1 auto; min-width: 0; max-width: 420px; height: 36px; padding: 0 10px; border: 1px solid #d0d5dd; border-radius: 6px; background: var(--surface, #fff); font-size: 14px; }
+#tab-quote-make #zone2Card .z2-rl-namerow input.z2-rl-name:focus { outline: none; border-color: var(--rc-pri, #2f5fb3); box-shadow: 0 0 0 3px rgba(47, 95, 179, .15); }
+@media (max-width: 600px) {
+  #tab-quote-make #zone2Card.rl-open .z2-rl-namerow { flex-wrap: wrap; gap: 4px; }
+  #tab-quote-make #zone2Card .z2-rl-namerow input.z2-rl-name { flex-basis: 100%; max-width: none; height: 44px; }
+}
+#tab-quote-make #zone2Card.rl-open .z2-rl-namerow { flex-wrap: wrap; gap: 8px 20px; }
+#tab-quote-make .z2-rl-nmwrap, #tab-quote-make .z2-rl-mdwrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#tab-quote-make .z2-rl-nmwrap { flex: 1 1 320px; }
+#tab-quote-make #zone2Card .z2-rl-namerow select.z2-rl-mode { height: 36px; min-width: 170px; padding: 0 8px; border: 1px solid #d0d5dd; border-radius: 6px; background: var(--surface, #fff); font-size: 14px; }
+
+/* 航路の輸送モードの札（カードの見出しの先頭） */
+#tab-quote-make .z2-rc-mode { flex: 0 0 auto; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 700; line-height: 1; color: #fff; background: #667085; }
+#tab-quote-make .z2-rc-mode.is-fcl { background: #1e7a4a; }
+#tab-quote-make .z2-rc-mode.is-lcl { background: #2f5fb3; }
+#tab-quote-make .z2-rc-mode.is-air { background: #7c52d1; }
+#tab-quote-make .z2-rc-mode.is-roro { background: #b45309; }
+#tab-quote-make .z2-rc-mode.is-conv { background: #475467; }
+@media (max-width: 600px) {
+  #tab-quote-make .z2-rl-nmwrap, #tab-quote-make .z2-rl-mdwrap { flex: 1 1 100%; flex-wrap: wrap; gap: 4px; }
+  #tab-quote-make #zone2Card .z2-rl-namerow select.z2-rl-mode { flex-basis: 100%; height: 44px; }
+}
+
+/* 明細のパターン → 航路のつなぎ（js/quote/pt-route-link.js） */
+#tab-quote-make #tableBody .ptr-chip { flex: 0 1 auto; min-width: 0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; height: 22px; margin: 0 4px; padding: 0 8px; border: 1px solid #a6d8b8; border-radius: 11px; background: #e8f6ee; color: #1e7a4a; font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; }
+#tab-quote-make #tableBody .ptr-chip.is-off { border-color: #d0d5dd; background: #f2f4f7; color: #475467; }
+#tab-quote-make #tableBody .ptr-chip.is-missing { border-color: #f5c27a; background: #fff4e0; color: #9a4a06; }
+#tab-quote-make #tableBody .ptr-chip { opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; height: 22px !important; padding: 0 8px !important; border-radius: 11px !important; border: 1px solid #a6d8b8 !important; background: #e8f6ee !important; color: #1e7a4a !important; font-size: 12px !important; }
+#tab-quote-make #tableBody .ptr-chip.is-off { border-color: #d0d5dd !important; background: #f2f4f7 !important; color: #475467 !important; }
+#tab-quote-make #tableBody .ptr-chip.is-missing { border-color: #f5c27a !important; background: #fff4e0 !important; color: #9a4a06 !important; }
+/* パターンがサブコンの航路を引き継いでいるとき（点線・少し薄い色） */
+#tab-quote-make #tableBody .ptr-chip.is-inherit { border-style: dashed !important; font-weight: 600 !important; background: #fff !important; }
+#tab-quote-make #tableBody .ptr-chip.is-inherit.is-off { background: #f9fafb !important; }
+#ptrPop .ptr-inh { color: #1e7a4a; }
+#tab-quote-make #tableBody .ptr-chip:hover { filter: brightness(.97); text-decoration: underline; }
+#tab-quote-make #tableBody tr.ptr-off .subcon-subgroup-leg { color: #667085; text-decoration: line-through; }
+#tab-quote-make #tableBody tr.subcon-group-header.ptr-off .subcon-group-label { color: #667085; text-decoration: line-through; }
+@media print { #tab-quote-make #tableBody .ptr-chip { display: none !important; } }
+
+.ptr-pop { position: fixed; z-index: 10080; width: min(420px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 12px 14px; border: 1px solid #d0d5dd; border-radius: 10px; background: #fff; color: #1d2433; box-shadow: 0 10px 28px rgba(16, 24, 40, .18); font-size: 14px; }
+.ptr-pop .ptr-h { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ptr-pop .ptr-h b { flex: 1; font-size: 15px; }
+.ptr-pop .ptr-x { width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; font-size: 16px; cursor: pointer; }
+.ptr-pop .ptr-note { margin: 0 0 10px; color: #475467; font-size: 13px; line-height: 1.6; }
+.ptr-pop .ptr-empty { margin: 8px 0; color: #9a4a06; font-size: 13px; }
+.ptr-pop .ptr-list { display: flex; flex-direction: column; gap: 6px; }
+.ptr-pop .ptr-opt { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid #e4e7ec; border-radius: 8px; cursor: pointer; }
+.ptr-pop .ptr-opt:has(input:checked) { border-color: #2f5fb3; background: #eef3fb; }
+.ptr-pop .ptr-opt input { margin-top: 3px; }
+.ptr-pop .ptr-opt.is-ng { opacity: .7; }
+.ptr-pop .ptr-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ptr-pop .ptr-l1 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ptr-pop .ptr-l2 { color: #667085; font-size: 12px; }
+.ptr-pop .ptr-mode { padding: 1px 7px; border-radius: 10px; background: #667085; color: #fff; font-size: 12px; }
+.ptr-pop .ptr-mode.is-fcl { background: #1e7a4a; } .ptr-pop .ptr-mode.is-lcl { background: #2f5fb3; } .ptr-pop .ptr-mode.is-air { background: #7c52d1; } .ptr-pop .ptr-mode.is-roro { background: #b45309; } .ptr-pop .ptr-mode.is-conv { background: #475467; }
+.ptr-pop .ptr-ad { color: #1e7a4a; font-size: 12px; font-weight: 700; }
+.ptr-pop .ptr-ngt { color: #b42318; font-size: 12px; font-weight: 700; }
+.ptr-pop .ptr-hint { padding: 1px 6px; border-radius: 4px; background: #fff3b0; color: #7a5b00; font-size: 12px; }
+.ptr-pop .ptr-f { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.ptr-pop .ptr-f button { min-height: 36px; padding: 0 14px; border-radius: 6px; font-size: 14px; cursor: pointer; }
+.ptr-pop .ptr-cancel { border: 1px solid #98a2b3; background: #fff; }
+.ptr-pop .ptr-ok { border: 1px solid #2f5fb3; background: #2f5fb3; color: #fff; font-weight: 700; }
+@media (max-width: 600px) {
+  .ptr-pop { left: 8px !important; right: 8px; width: auto; }
+  .ptr-pop .ptr-opt { min-height: 44px; }
+  .ptr-pop .ptr-f button { min-height: 44px; }
+}
+/* 御見積書の航路の行：採用中の航路の名前（案の名前）＝ quote-pdf.js buildSubject の .qd-route-plan */
+.qd-route-plan { display: inline-block; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; font-weight: 700; font-size: .92em; line-height: 1.45; white-space: nowrap; }

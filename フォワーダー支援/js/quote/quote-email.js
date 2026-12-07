@@ -54,7 +54,7 @@
   function buildModel() {
     // 見積書非表示・適用期間外（いずれも _hideQuote）の明細は客先向けメール本文・合計から除外
     const rows = ((typeof collectAllRows === 'function') ? collectAllRows() : [])
-      .filter(r => r._type !== 'data' || !r._hideQuote);
+      .filter(r => !r._hideQuote);   // 見積書に出さない明細に付いたリマークも除く
     const hdr  = (typeof getQuoteHeader === 'function') ? getQuoteHeader() : {};
     const cond = (typeof getConditions === 'function') ? getConditions() : {};
     const taxRate = (typeof getEffectiveTaxRate === 'function') ? getEffectiveTaxRate() : 0.10;
