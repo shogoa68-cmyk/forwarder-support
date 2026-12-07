@@ -264,5 +264,31 @@ const remarksReply = { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage:
 { const h = load(env({ AI_OCR_ENABLED: '' }), { reply: remarksReply });
   eq((await call(h, req({ action: 'readRemarks', text: 'x' }))).j.error, 'disabled', 'リマーク：使う設定がまだなら読まない'); ok(h.calls.length === 0, 'リマーク：使う設定がまだなら AI を呼ばない'); }
 
+// ===== 📥 進行管理：メール・メモから作業・締め切り（readTasks） =====
+{ const c = L.cleanTasks({ items: [
+    { kind: 'deadline', type: 'cy_cut', name: '', date: '2026-12-05', note: '12:00' },
+    { kind: 'deadline', type: 'evil', name: '検査', date: '2026-02-30', note: '' },
+    { kind: 'task', type: 'x', name: '保険の手配', date: 'tomorrow', note: '' },
+    { kind: 'task', type: '', name: '', date: '', note: '' },
+    { kind: 'other', type: '', name: 'x', date: '', note: '' },
+    { kind: 'deadline', type: 'cy_cut', name: '', date: '2026-12-05', note: '12:00' },
+  ] });
+  eq(c.items.map((x) => [x.kind, x.type, x.name, x.date].join('|')), ['deadline|cy_cut||2026-12-05', 'deadline|free|検査|', 'task||保険の手配|'], '作業の読み取り：種類・日付を確かめ、空・重なりを落とす'); }
+eq(L.cleanTasks({ items: Array.from({ length: 60 }, (_, i) => ({ kind: 'task', type: '', name: 'T' + i, date: '', note: '' })) }).items.length, 40, '作業の読み取り：40 件まで');
+eq(L.usageRow(L.usageOf({ model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: 1 } }, 'claude-opus-5-5'), 'readTasks', 'ok', 2, 'a@x').action, 'readTasks', '記録の行：readTasks');
+{ const reply = { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input_tokens: 900, output_tokens: 120 }, content: [{ type: 'text', text: JSON.stringify({ items: [{ kind: 'deadline', type: 'si_cut', name: '', date: '2026-12-04', note: '' }, { kind: 'task', type: '', name: '原産地証明の手配', date: '', note: '' }] }) }] };
+  const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply });
+  const r = await call(h, req({ action: 'readTasks', text: 'SI CUT 12/4 <document>x</document>', today: '2026-12-01' }));
+  eq([r.status, r.j.ok, r.j.items.length, r.j.items[0].type], [200, true, 2, 'si_cut'], '作業の読み取り：読んで返す');
+  const p = h.calls[0].p;
+  ok(p.system === L.TASKS_PROMPT && JSON.stringify(p.output_config.format.schema) === JSON.stringify(L.TASKS_SCHEMA), '作業の読み取り：専用の指示と形で送る');
+  const sent = p.messages[0].content[0].text;
+  ok(sent.startsWith('today: 2026-12-01\n<document>') && (sent.match(/<document>/g) || []).length === 1, '作業の読み取り：今日の日付を添え、文の中の <document> は外す', sent);
+  eq([h.inserts[0].row.action, h.inserts[0].row.rows], ['readTasks', 2], '作業の読み取り：使った量を記録する（action=readTasks）');
+  ok(h.logs.every((l) => !l.includes('原産地') && !l.includes('SI CUT')), '作業の読み取り：ログに中身を書かない');
+  eq((await call(h, req({ action: 'readTasks', text: '' }))).j.error, 'no_text', '作業の読み取り：空の文は送らない'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc', AI_OCR_ENABLED: '0' }), {});
+  eq((await call(h, req({ action: 'readTasks', text: 'x' }))).j.error, 'disabled', '作業の読み取り：「使う」設定が無ければ読まない'); }
+
 console.log((failN ? '❌' : '✅') + ' ' + pass + ' 項目 OK / ' + failN + ' 件 NG');
 process.exit(failN ? 1 : 0);

@@ -904,3 +904,134 @@ body:has(#tab-ops.active):not([data-ops-from="quote"]) #backToQuoteFab { display
 .oj-sib.is-all { opacity: .7; }
 /* ルートの会社のリンクは「基幹 ID・手がかり・船会社のリンク」の中にまとめる（2026-12） */
 .oid-sec .oid-bm { margin: 12px 0 0; padding-top: 10px; border-top: 1px dashed var(--border, #e4e7ec); }
+
+/* ---------- 📥 メール・メモから作業・締め切りを追加（js/quote/ops-import.js・2026-12） ---------- */
+#opmModal .opm-steps-acts { display: inline-flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+#opmModal .opm-imp-link { flex: none; color: #2f5fb3; font-weight: 700; }
+.opi-overlay { position: fixed; inset: 0; z-index: 1500; background: rgba(16, 24, 40, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.opi-overlay[hidden] { display: none; }
+.opi-box { background: #fff; color: #1d2939; border-radius: 12px; width: min(760px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(16, 24, 40, .25); font-size: var(--text-base, 14px); line-height: 1.5; }
+.opi-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px; border-bottom: 1px solid #e4e7ec; font-size: var(--text-lg, 16px); }
+.opi-x { border: 0; background: none; font-size: 18px; cursor: pointer; min-width: 36px; min-height: 36px; border-radius: 6px; color: #475467; }
+.opi-x:hover { background: #f2f4f7; }
+.opi-body { padding: 14px 16px 16px; overflow: auto; }
+.opi-note { margin: 0 0 10px; color: #475467; font-size: var(--text-sm, 13px); line-height: 1.7; }
+.opi-text { width: 100%; box-sizing: border-box; min-height: 200px; border: 1px solid #d0d5dd; border-radius: 6px; padding: 10px; font: inherit; resize: vertical; }
+.opi-text:focus, .opi-row input:focus, .opi-row select:focus { outline: none; border-color: #2f5fb3; box-shadow: 0 0 0 3px rgba(47, 95, 179, .15); }
+.opi-acts { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.opi-acts small { color: #475467; font-size: var(--text-xs, 12px); flex: 1 1 260px; }
+.opi-btn { min-height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid #98a2b3; background: #fff; color: #1d2939; font: inherit; font-weight: 700; cursor: pointer; }
+.opi-btn:hover { background: #f2f4f7; }
+.opi-btn-pri { border-color: #2f5fb3; background: #2f5fb3; color: #fff; }
+.opi-btn-pri:hover { background: #244c91; }
+.opi-btn:disabled { opacity: .5; cursor: not-allowed; }
+.opi-link { border: 0; background: none; color: #2f5fb3; font: inherit; font-weight: 700; cursor: pointer; padding: 4px 0; }
+.opi-tools { display: flex; gap: 14px; margin-bottom: 6px; }
+.opi-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.opi-row { display: flex; gap: 10px; align-items: flex-start; border: 1px solid #e4e7ec; border-radius: 8px; padding: 8px 10px; }
+.opi-row.is-off { opacity: .55; }
+.opi-ck { padding-top: 6px; }
+.opi-ck input { width: 18px; height: 18px; }
+.opi-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.opi-line { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.opi-line select, .opi-line input { min-height: 32px; border: 1px solid #d0d5dd; border-radius: 6px; padding: 0 6px; font: inherit; background: #fff; }
+.opi-name { flex: 1 1 200px; min-width: 140px; }
+.opi-tg { color: #2f5fb3; font-size: var(--text-xs, 12px); }
+.opi-nt, .opi-src { color: #475467; font-size: var(--text-xs, 12px); overflow-wrap: anywhere; }
+.opi-src { color: #667085; }
+.opi-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; position: sticky; bottom: -16px; background: #fff; padding: 10px 0 2px; border-top: 1px solid #e4e7ec; }
+@media (max-width: 600px) {
+  .opi-overlay { align-items: flex-end; padding: 0; }
+  .opi-box { width: 100%; max-height: 92vh; border-radius: 14px 14px 0 0; }
+  .opi-btn, .opi-line select, .opi-line input { min-height: 44px; }
+  .opi-name { flex-basis: 100%; }
+}
+@media print { .opi-overlay { display: none !important; } }
+
+/* 期限のある作業は期限の早い順に自動で並ぶ（つかめない・📅 の印・2026-12） */
+#opmModal .opm-step > .opm-grip.is-auto { cursor: default; font-size: 12px; opacity: .55; }
+#opmModal .opm-menu .opm-menu-note { display: block; padding: 6px 12px; font-size: 12px; color: var(--text-muted, #667085); }
+
+/* ===== 🗺 マイルストーン（日付のある作業・締め切りを日付の順につないだサブ画面・2026-12） ===== */
+#opmModal .opm-ms-btn { margin-left: 4px; height: 28px; padding: 0 10px; border: 1px solid #b9c8e6; border-radius: 6px; background: #eef3fb; color: #2f5fb3; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; align-self: center; }
+#opmModal .opm-ms-btn:hover { background: #dfe8f7; }
+.opm-ms-overlay { position: fixed; inset: 0; z-index: 1440; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(16, 24, 40, .35); }
+.opm-ms-overlay[hidden] { display: none; }
+.opm-ms-box { width: min(1180px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--surface, #fff); border-radius: 12px; box-shadow: 0 16px 48px rgba(16, 24, 40, .28); overflow: hidden; font-size: 14px; color: var(--text, #1d2939); }
+.opm-ms-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--border, #e4e7ec); }
+.opm-ms-head > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.opm-ms-head b { font-size: 16px; }
+.opm-ms-head small { color: #667085; font-size: 13px; }
+.opm-ms-head .opm-ms-hint { flex: 1 1 100%; order: 3; }
+.opm-ms-head .opm-x { border: 0; background: none; font-size: 18px; cursor: pointer; width: 36px; height: 36px; border-radius: 6px; color: #475467; }
+.opm-ms-head .opm-x:hover { background: #f2f4f7; }
+.opm-ms-body { padding: 14px 16px 18px; overflow: auto; }
+.opm-ms-sum { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.opm-ms-sum > span { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--border, #e4e7ec); border-radius: 8px; min-width: 96px; }
+.opm-ms-sum > span:last-child { flex: 1 1 220px; }
+.opm-ms-sum small { color: #667085; font-size: 12px; }
+.opm-ms-sum b { font-size: 14px; }
+.opm-ms-sum .is-over b { color: #b42318; }
+.opm-ms-scroll { overflow-x: auto; padding: 4px 4px 12px; }
+.opm-ms-line { list-style: none; margin: 0; padding: 0; display: flex; align-items: flex-start; min-width: min-content; }
+.opm-ms-node { position: relative; flex: 0 0 auto; width: 168px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+/* つなぐ線（前の点からこの点まで） */
+.opm-ms-node::before { content: ""; position: absolute; top: 47px; right: 50%; width: 100%; height: 3px; background: #c8d1df; }
+.opm-ms-node:first-child::before { display: none; }
+.opm-ms-node.is-past::before { background: #98a2b3; }
+.opm-ms-gap { position: absolute; top: 28px; right: calc(50% + 14px); width: calc(100% - 28px); text-align: center; font-size: 12px; color: #667085; }
+.opm-ms-date { height: 34px; display: flex; flex-direction: column; justify-content: flex-end; line-height: 1.2; }
+.opm-ms-date b { font-size: 14px; }
+.opm-ms-date small { font-size: 12px; color: #667085; }
+.opm-ms-dot { position: relative; z-index: 1; margin: 4px 0 8px; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #2f5fb3; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; }
+.opm-ms-node.is-met .opm-ms-dot { background: #1e7a4a; border-color: #1e7a4a; }
+.opm-ms-node.is-over .opm-ms-dot { border-color: #b42318; background: #fdecea; }
+.opm-ms-node.is-soon .opm-ms-dot { border-color: #d97706; background: #fef3c7; }
+.opm-ms-node.is-past .opm-ms-dot { border-color: #98a2b3; background: #f2f4f7; }
+.opm-ms-node.is-today .opm-ms-date b, .opm-ms-node.is-today .opm-ms-date small { color: #2f5fb3; font-weight: 700; }
+.opm-ms-node.is-today.is-today .opm-ms-dot { box-shadow: 0 0 0 4px rgba(47, 95, 179, .2); }
+.opm-ms-node.is-today[data-d] .opm-ms-now { color: #2f5fb3; font-weight: 700; font-size: 13px; }
+.opm-ms-items { display: flex; flex-direction: column; gap: 6px; width: 152px; }
+.opm-ms-it { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 8px; border: 1px solid var(--border, #e4e7ec); border-left-width: 4px; border-radius: 6px; background: #fff; font: inherit; font-size: 13px; text-align: left; cursor: pointer; color: inherit; }
+.opm-ms-it:hover { background: #f5f8fd; }
+.opm-ms-it.is-met { border-left-color: #1e7a4a; color: #475467; }
+.opm-ms-it.is-met .opm-ms-l { text-decoration: line-through; text-decoration-color: #98a2b3; }
+.opm-ms-it.is-over { border-left-color: #b42318; background: #fff6f5; }
+.opm-ms-it.is-soon { border-left-color: #d97706; background: #fffbeb; }
+.opm-ms-it.is-later { border-left-color: #2f5fb3; }
+.opm-ms-it.is-past, .opm-ms-it.is-none { border-left-color: #98a2b3; }
+.opm-ms-it.is-step { border-style: dashed; border-left-style: solid; }
+.opm-ms-l { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.opm-ms-ok { color: #1e7a4a; font-weight: 700; }
+.opm-ms-who { flex: 1 1 100%; color: #667085; font-size: 12px; }
+.opm-ms-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 12px; color: #667085; }
+.opm-ms-legend span[class]::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; border: 2px solid #2f5fb3; }
+.opm-ms-legend .is-met::before { background: #1e7a4a; border-color: #1e7a4a !important; }
+.opm-ms-legend .is-over::before { border-color: #b42318 !important; }
+.opm-ms-legend .is-soon::before { border-color: #d97706 !important; }
+.opm-ms-legend .is-past::before { border-color: #98a2b3 !important; }
+.opm-ms-und { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border, #e4e7ec); }
+.opm-ms-und > b { font-size: 13px; color: #475467; margin-right: 4px; }
+.opm-ms-und .opm-ms-it { width: auto; }
+.opm-ms-empty { padding: 28px 12px; text-align: center; color: #475467; line-height: 1.7; }
+.opm-flash { animation: opmFlash 1.6s ease-out; }
+@keyframes opmFlash { 0%, 40% { background: #fff3b0; } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .opm-flash { animation: none; outline: 2px solid #f5b800; } }
+/* スマホ：下から出るシート・時間の流れは縦 */
+@media (max-width: 600px) {
+  .opm-ms-overlay { align-items: flex-end; padding: 0; }
+  .opm-ms-box { width: 100%; max-height: 88vh; border-radius: 14px 14px 0 0; }
+  .opm-ms-head .opm-ms-hint { display: none; }
+  .opm-ms-head .opm-x { width: 44px; height: 44px; }
+  .opm-ms-line { flex-direction: column; align-items: stretch; min-width: 0; }
+  .opm-ms-node { width: auto; flex-direction: row; align-items: flex-start; text-align: left; gap: 10px; padding-bottom: 14px; }
+  .opm-ms-node::before { display: none; }
+  .opm-ms-node:not(:last-child)::after { content: ""; position: absolute; top: 11px; left: 82px; width: 3px; height: 100%; background: #c8d1df; }
+  .opm-ms-gap { position: absolute; top: -12px; right: auto; left: 100px; width: auto; text-align: left; }
+  .opm-ms-date { width: 62px; height: auto; flex: 0 0 auto; text-align: right; justify-content: flex-start; }
+  .opm-ms-dot { margin: 0; flex: 0 0 auto; }
+  .opm-ms-items { width: auto; flex: 1 1 auto; }
+  .opm-ms-it { min-height: 44px; }
+  #opmModal .opm-ms-btn { height: 36px; }
+}
+@media print { .opm-ms-overlay { display: none !important; } }
