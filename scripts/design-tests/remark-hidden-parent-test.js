@@ -57,6 +57,20 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(id => window.toggleRowHideQuoteById('row-' + id), A); await p.waitForTimeout(300);
   t = await pdfText();
   ok('明細を見積書に戻すとリマークも戻る', t.includes('HIDDENNOTE-A'));
+  // 保存して開き直したあと（以前はここで親とのつながりが消え、非表示の明細のリマークが出ていた）
+  await p.evaluate(() => { const d = window.gatherAllData(); window._applyQuoteData(JSON.parse(JSON.stringify(d))); });
+  await p.waitForTimeout(500);
+  const pids2 = await p.evaluate(() => [...document.querySelectorAll('#tableBody tr[data-type="remark"]')].map(t => [t.querySelector('.remark-row-input').value, !!t.dataset.parentId]));
+  ok('開き直したあともリマークは明細につながっている', pids2.length === 2 && pids2.every(x => x[1]), pids2);
+  const [A2] = await ids();
+  await p.evaluate(id => window.toggleRowHideQuoteById('row-' + id), A2); await p.waitForTimeout(300);
+  t = await pdfText();
+  ok('開き直したあと：非表示の明細のリマークは御見積書に出ない', !t.includes('HIDDENNOTE-A') && t.includes('VISIBLENOTE-B'));
+  // 明細に付けていないリマーク（表の先頭）は、開き直しても明細につながらない
+  await p.evaluate(() => { const d = window.gatherAllData(); d.rows.unshift({ _type: 'remark', text: 'TOPNOTE', internal: false, child: 0 }); window._applyQuoteData(d); });
+  await p.waitForTimeout(500);
+  const top = await p.evaluate(() => { const tr = [...document.querySelectorAll('#tableBody tr[data-type="remark"]')].find(t => t.querySelector('.remark-row-input').value === 'TOPNOTE'); return tr ? (tr.dataset.parentId || '') : null; });
+  ok('明細に付けていないリマークはつながらない', top === '', top);
   ok('JS エラーなし', errs.length === 0, errs);
   await b.close(); srv.close();
   console.log('\nFAIL=' + fails); process.exit(fails ? 1 : 0);
