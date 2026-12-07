@@ -2764,11 +2764,14 @@
         groups.push(cur);
       } else if (cur && h.dataset.svKey === cur.key) {
         const pt = h.dataset.ptKey || '';
-        cur.pts.push({ key: cur.key + '\x00' + pt, label: pt || '（パターンなし）' });
+        const unset = !pt || pt === '\uFFFE' || h.classList.contains('is-pt-unset');
+        cur.pts.push({ key: cur.key + '\x00' + pt, label: unset ? '（パターンなし）' : pt, unset });
       }
     });
+    // パターンが「パターンなし」だけのサブコンは、パターンの行を出さない（サブコンの行と同じ意味になるため）
+    groups.forEach(g => { if (g.pts.length === 1 && g.pts[0].unset) g.pts = []; });
     const routes = (_routeEntries || []).map((r, k) => ({
-      k, rid: r.rid, ng: !!r.ng, leg: r.leg || '', group: _rGroup(r),
+      k, rid: r.rid, ng: !!r.ng, leg: r.leg || '', group: _rGroup(r), mode: r.mode || '',
       label: String(r.plan || '').trim() || [r.pol, r.via, r.pod].filter(Boolean).join(' → ') || r.carrier || ('航路' + (k + 1)),
       sub: [r.carrier, r.service].filter(Boolean).join(' · '),
     }));
@@ -2821,6 +2824,43 @@
     const target = rid ? list.find(r => r.rid === rid) : null;
     const g = target ? _rGroup(target) : group;
     list.forEach(r => { if (_rGroup(r) === g) pat.routeLinks[r.rid] = !!rid && r.rid === rid; });
+    _qcmbChanged();
+  };
+  // 🧩 の画面から：名前の変更・輸送モードの変更（開いていない案は案の記録だけ直す）・重ならない名前
+  window.qcmbUniqueName = function (base) {
+    let nm = base, k = 2;
+    while (_packingPatterns.some(pt => pt.name === nm)) nm = base + k++;
+    return nm;
+  };
+  window.qcmbRename = function (i, name) {
+    const pt = _packingPatterns[i]; name = String(name || '').trim().slice(0, 40);
+    if (!pt || !name || pt.name === name) return false;
+    pt.name = name;
+    _renderPackingPatternTabs();
+    if (typeof window.udRefresh === 'function') window.udRefresh();
+    _qcmbChanged();
+    return true;
+  };
+  // 案を並べて出すときに、この案も出すか（🧩 の画面の 👁／🔒・qcmbData の shown と同じ判定で反転する）
+  window.qcmbSetShown = function (i, v) {
+    const pt = _packingPatterns[i]; if (!pt) return;
+    pt.showInQuote = !!v;
+    _renderPackingPatternTabs();
+    if (typeof window.renderQuoteCargoInfo === 'function') window.renderQuoteCargoInfo();
+    _qcmbChanged();
+  };
+  window.qcmbSetMode = function (i, mode) {
+    const pat = _packingPatterns[i]; if (!pat) return;
+    mode = (mode === 'fcl' || mode === 'lcl' || mode === 'air') ? mode : '';
+    if (i === _packingActiveIdx) return window.setPackingPatternMode(mode);
+    if ((pat.mode || '') === mode) return;
+    if (mode === 'fcl' && !Array.isArray(pat.containers)) {
+      const src = _packingPatterns[_packingActiveIdx];
+      pat.containers = (src && Array.isArray(src.containers) ? src.containers : (_containerEntries || [])).map(e => ({ ...e }));
+    }
+    pat.mode = mode || undefined;
+    if (!mode || mode === 'air') delete pat.containers;
+    _renderPackingPatternTabs();
     _qcmbChanged();
   };
   // 名前をその場で変更（ダブルクリック／メニュー）：入力欄に置き換え、Enter か欄を離れると確定・Esc で取り消し
@@ -3017,8 +3057,9 @@
     if (typeof scheduleSnapshot === 'function') scheduleSnapshot();
   };
 
-  window.addPackingPattern = function () {
-    const name = prompt('新しいパターン名を入力してください（例：パレット梱包の場合）');
+  window.addPackingPattern = function (givenName) {
+    // 名前を渡されたとき（🧩 の画面から）は聞かない
+    const name = typeof givenName === 'string' ? givenName : prompt('新しいパターン名を入力してください（例：パレット梱包の場合）');
     if (name == null) return;   // キャンセル
     // 現パターンが無名・未入力のまま2件目を作ろうとした場合の事故防止に、既定名を補う
     _packingPatterns.forEach((pt, i) => { if (!pt.name) pt.name = `パターン${i + 1}`; });
@@ -3036,12 +3077,12 @@
   };
 
   // 表示中のパターンを複製して新しいパターンを作る（似た構成から差分だけ直したい場合向け）
-  window.duplicatePackingPattern = function () {
+  window.duplicatePackingPattern = function (givenName) {
     _syncActivePatternContainers();   // 複製の元になる、いまのコンテナ指定を確定してから読む
     const src = _packingPatterns[_packingActiveIdx];
     if (!src) return;
     const srcLabel = src.name || `パターン${_packingActiveIdx + 1}`;
-    const name = prompt('複製後のパターン名を入力してください', `${srcLabel}のコピー`);
+    const name = typeof givenName === 'string' ? givenName : prompt('複製後のパターン名を入力してください', `${srcLabel}のコピー`);
     if (name == null) return;   // キャンセル
     _packingPatterns.forEach((pt, i) => { if (!pt.name) pt.name = `パターン${i + 1}`; });
     // 複製元パターンの数量も確定させてから複製する（addPackingPattern と同じ理由）
@@ -3082,10 +3123,10 @@
     if (typeof scheduleSnapshot === 'function') scheduleSnapshot();
   };
 
-  window.removePackingPattern = function (i) {
+  window.removePackingPattern = function (i, opts) {
     if (_packingPatterns.length <= 1 || !_packingPatterns[i]) return;
     const label = _packingPatterns[i].name || `パターン${i + 1}`;
-    if (!confirm(`「${label}」を削除しますか？（このパターンの荷姿・貨物明細のみ削除されます）`)) return;
+    if (!(opts && opts.noConfirm) && !confirm(`「${label}」を削除しますか？（このパターンの荷姿・貨物明細のみ削除されます）`)) return;
     _packingPatterns.splice(i, 1);
     // 削除したものがアクティブだった／それより手前なら index を合わせ直す
     if (_packingActiveIdx >= _packingPatterns.length) _packingActiveIdx = _packingPatterns.length - 1;
