@@ -1062,3 +1062,12 @@ body.hf-t-ops:not(#hfz):not([data-ops-from="quote"]) #backToQuoteFab { display: 
   #opmModal .opm-msi-sum { flex-basis: 100%; order: 3; }
 }
 @media print { #opmModal .opm-msi .opm-ms-scroll { overflow: visible; } }
+/* ⛓ 前の作業・後続の作業（2026-12） */
+.opm-b-pre { background: #eef1f6; color: #344054; border: 1px dashed #98a2b3; white-space: normal; }
+.opc-pre-list { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.opc-pre-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border: 1px solid #c8cfd9; border-radius: 999px; background: #fff; font-size: var(--text-sm, 13px); }
+.opc-pre-chip.is-done { background: #e9f6ef; border-color: #a6d8bd; color: #1e7a4a; }
+.opc-pre-chip .opc-n-del { margin: 0; }
+.opc-empty-in { color: var(--text-muted, #667085); font-size: var(--text-xs, 12px); }
+.opc-row.opc-pre .opc-hint { flex-basis: 100%; margin-left: 106px; }
+@media (max-width: 600px) { .opc-row.opc-pre .opc-hint { margin-left: 0; } }
