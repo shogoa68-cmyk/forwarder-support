@@ -305,7 +305,8 @@
     ov.id = 'opmModal'; ov.className = 'opm-overlay'; ov.hidden = true;
     ov.innerHTML = '<div class="opm-box" role="dialog" aria-modal="true" aria-labelledby="opmTitle">' +
       '<div class="opm-head"><div class="opm-head-t"><b id="opmTitle">📦 受注後の業務</b><small id="opmSub"></small>' +
-      '<button type="button" class="opm-help" data-opm="help" aria-expanded="false" aria-label="この画面の説明" title="この画面の説明">?</button></div>' +
+      '<button type="button" class="opm-help" data-opm="help" aria-expanded="false" aria-label="この画面の説明" title="この画面の説明">?</button>' +
+      '<button type="button" class="opm-ms-btn" data-opm="ms" title="日付のある作業・締め切りを、日付の順につないで見る">🗺 マイルストーン</button></div>' +
       '<div class="opm-head-prog" id="opmHeadProg"></div>' +
       '<button type="button" class="opm-x" data-opm="close" aria-label="閉じる">✕</button></div>' +
       '<div class="opm-body" id="opmBody"></div></div>';
@@ -317,6 +318,7 @@
       if (act !== 'menu') closeMenus();
       if (act === 'close') close();
       else if (act === 'help') { _cur.help = !_cur.help; render(); }
+      else if (act === 'ms') msOpen();
       else if (act === 'split') splitFromQuote(b.dataset.pid);
       else if (act === 'regular') regularFromQuote(b.dataset.pid);
       else if (act === 'openjob') { const jid = b.dataset.jid; close(); afterFlush(() => openJob(encodeURIComponent(jid))); }
@@ -387,6 +389,7 @@
     ov.addEventListener('drop', e => { const z = e.target.closest && e.target.closest('.opc-files'); if (!z) return; e.preventDefault(); z.classList.remove('is-drag'); if (readOnlyFiles()) return; uploadFiles(+z.dataset.i, e.dataTransfer && e.dataTransfer.files); });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
+      if ($('opmMs') && !$('opmMs').hidden) { e.stopPropagation(); e.__opsHandled = true; msClose(); return; }   // 🗺 マイルストーンを先に閉じる
       if ($('opmModal') && !$('opmModal').hidden && !document.querySelector('.confirm-overlay')) {
         e.stopPropagation(); e.__opsHandled = true;
         if (closeMenus()) return;   // 開いている［⋯］を先に閉じる
@@ -477,6 +480,7 @@
       '<button type="button" class="opm-link" data-opm="list">📦 進行管理で一覧を見る</button>' +
       '<button type="button" class="opm-btn opm-btn-pri" data-opm="close">閉じる</button></div>';
     $('opmBody').innerHTML = h;
+    if ($('opmMs') && !$('opmMs').hidden) msRender();
   }
   async function commit(comment) {
     if (!_cur) return;
@@ -1050,7 +1054,118 @@
     document.body.classList.add('opm-open');
     const f = $('opmModal').querySelector('.opm-chk:not([disabled])') || $('opmModal').querySelector('.opm-x'); if (f) f.focus();
   }
+  // ================================================================
+  // ---------- 🗺 マイルストーン（日付のある作業・締め切りを日付の順につないだサブ画面） ----------
+  // ================================================================
+  // 締め切り（dl）と期限のある作業（stepDls）を日付ごとの点にまとめ、線でつなぐ。今日の位置にも印。日付のないものは下に「日付未定」。
+  // 点の中の項目を押すと、チェックリストのその作業のカード（締め切りは締め切りの表）へ移る。読むだけ（保存しない）。
+  function msItems(st, today) {
+    const out = [];
+    allDls(st).forEach(x => {
+      const state = dlState(st, x, today);
+      const linked = x.virt ? (st.s || []).filter(s => s.id === x.sid) : (st.s || []).filter(s => s.dk === x.id);
+      out.push({ d: x.d || '', l: dlLabel(st, x), kind: x.virt ? 'step' : 'dl', state, sid: x.virt ? x.sid : '', dlid: x.virt ? '' : x.id,
+        sub: x.virt ? '' : linked.map(s => stripLeg(s.l)).join('・'), who: x.virt && linked[0] && linked[0].who ? nameOf(linked[0].who) : '' });
+    });
+    return out;
+  }
+  function msData(st, today) {
+    const items = msItems(st, today), dated = items.filter(x => x.d).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+    const nodes = [];
+    dated.forEach(x => { const n = nodes[nodes.length - 1]; if (n && n.d === x.d) n.items.push(x); else nodes.push({ d: x.d, items: [x] }); });
+    // 今日の印（同じ日の点があればその点に印・無ければ間に入れる）
+    if (nodes.length) {
+      const at = nodes.findIndex(n => n.d >= today);
+      if (at >= 0 && nodes[at].d === today) nodes[at].today = true;
+      else nodes.splice(at < 0 ? nodes.length : at, 0, { d: today, items: [], todayOnly: true, today: true });
+    }
+    nodes.forEach(n => {
+      const sts = n.items.map(x => x.state);
+      n.state = n.todayOnly ? 'today' : sts.every(v => v === 'met') ? 'met' : sts.includes('over') ? 'over' : sts.includes('soon') ? 'soon' : n.d < today ? 'past' : 'later';
+    });
+    return { nodes, undated: items.filter(x => !x.d), dated };
+  }
+  const MS_STATE = { met: '済み', over: '過ぎた', soon: '今日・明日', later: 'これから', past: '予定日が過ぎた', none: '日付なし', today: '今日' };
+  function msItemHtml(x) {
+    return '<button type="button" class="opm-ms-it is-' + x.state + ' is-' + x.kind + '" data-ms="go" data-sid="' + esc(x.sid) + '" data-dl="' + esc(x.dlid) + '"' +
+      ' title="' + esc((x.kind === 'dl' ? '締め切り' : '作業の期限') + '：' + x.l + '（' + MS_STATE[x.state] + '）' + (x.sub ? '\nつないだ作業：' + x.sub : '')) + '">' +
+      '<span class="opm-ms-k">' + (x.kind === 'dl' ? '📅' : '☑') + '</span><span class="opm-ms-l">' + esc(x.l) + '</span>' +
+      (x.state === 'met' ? '<span class="opm-ms-ok">✓</span>' : '') +
+      (x.who ? '<small class="opm-ms-who">' + esc(x.who) + '</small>' : '') + '</button>';
+  }
+  function msRender() {
+    const box = $('opmMs'); if (!box || !_cur) return;
+    const st = _cur.st, today = todayStr(), dt = msData(st, today), N = dt.dated.length;
+    const met = dt.dated.filter(x => x.state === 'met').length, over = dt.dated.filter(x => x.state === 'over').length;
+    const next = dt.dated.find(x => x.state !== 'met' && x.state !== 'past' && x.d >= today);
+    $('opmMsSub').textContent = ($('opmSub') ? $('opmSub').textContent : '').trim();
+    let h = '';
+    if (!N) {
+      h = '<div class="opm-ms-empty">📭 日付の入った作業・締め切りがまだありません。<br>チェックリストで作業の期限や締め切りの日付を入れると、ここに日付の順につながって並びます。</div>';
+    } else {
+      const first = dt.dated[0].d, last = dt.dated[N - 1].d;
+      h += '<div class="opm-ms-sum">' +
+        '<span><small>期間</small><b>' + md(first) + ' 〜 ' + md(last) + '</b><small>（' + (daysBetween(first, last) + 1) + '日間）</small></span>' +
+        '<span><small>済み</small><b>' + met + ' / ' + N + '</b></span>' +
+        '<span class="' + (over ? 'is-over' : '') + '"><small>過ぎた</small><b>' + over + '</b></span>' +
+        '<span><small>次</small><b>' + (next ? esc(next.l) + '（' + md(next.d) + '・' + relText(next.d, today) + '）' : '—') + '</b></span></div>';
+      h += '<div class="opm-ms-scroll"><ol class="opm-ms-line">' + dt.nodes.map((n, k) => {
+        const prev = dt.nodes[k - 1], gap = prev ? daysBetween(prev.d, n.d) : 0;
+        const segCls = prev ? (n.d <= today ? ' is-past' : '') : '';
+        return '<li class="opm-ms-node is-' + n.state + (n.today ? ' is-today' : '') + segCls + '" data-d="' + n.d + '">' +
+          (prev ? '<span class="opm-ms-gap">' + (gap > 0 ? gap + '日' : '') + '</span>' : '') +
+          '<div class="opm-ms-date"><b>' + md(n.d) + '</b><small>' + (n.today ? '今日' : relText(n.d, today)) + '</small></div>' +
+          '<span class="opm-ms-dot" aria-hidden="true">' + (n.state === 'met' ? '✓' : n.todayOnly ? '' : '') + '</span>' +
+          '<div class="opm-ms-items">' + (n.todayOnly ? '<span class="opm-ms-now">▲ 今日</span>' : n.items.map(msItemHtml).join('')) + '</div></li>';
+      }).join('') + '</ol></div>';
+      h += '<div class="opm-ms-legend"><span class="is-met">済み</span><span class="is-over">過ぎた</span><span class="is-soon">今日・明日</span><span class="is-later">これから</span><span class="is-past">予定日が過ぎた</span><span>📅 締め切り ・ ☑ 作業の期限</span></div>';
+    }
+    if (dt.undated.length) h += '<div class="opm-ms-und"><b>日付未定 ' + dt.undated.length + '件</b>' + dt.undated.map(msItemHtml).join('') + '</div>';
+    $('opmMsBody').innerHTML = h;
+    // 今日の位置が見えるように横へ動かす（PC）
+    const sc = $('opmMsBody').querySelector('.opm-ms-scroll'), tn = $('opmMsBody').querySelector('.opm-ms-node.is-today');
+    if (sc && tn && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = Math.max(0, tn.offsetLeft - sc.clientWidth / 3);
+  }
+  function ensureMs() {
+    if ($('opmMs')) return;
+    const ov = document.createElement('div');
+    ov.id = 'opmMs'; ov.className = 'opm-ms-overlay'; ov.hidden = true;
+    ov.innerHTML = '<div class="opm-ms-box" role="dialog" aria-modal="true" aria-labelledby="opmMsTitle">' +
+      '<div class="opm-ms-head"><div><b id="opmMsTitle">🗺 マイルストーン</b><small id="opmMsSub"></small></div>' +
+      '<small class="opm-ms-hint">日付のある作業・締め切りを、日付の順につないでいます。押すとチェックリストのその場所へ。</small>' +
+      '<button type="button" class="opm-x" data-ms="close" aria-label="閉じる">✕</button></div>' +
+      '<div class="opm-ms-body" id="opmMsBody"></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', e => {
+      if (e.target === ov) return msClose();
+      const b = e.target.closest('[data-ms]'); if (!b) return;
+      if (b.dataset.ms === 'close') msClose();
+      else if (b.dataset.ms === 'go') msGo(b.dataset.sid, b.dataset.dl);
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !$('opmMs') || $('opmMs').hidden) return;
+      e.stopPropagation(); e.__opsHandled = true; msClose();
+    }, true);
+  }
+  function msOpen() { if (!_cur) return; ensureMs(); $('opmMs').hidden = false; msRender(); const x = $('opmMs').querySelector('.opm-x'); if (x) x.focus(); }
+  function msClose() { if ($('opmMs')) $('opmMs').hidden = true; }
+  function msGo(sid, dlid) {
+    msClose(); if (!_cur) return;
+    if (sid) {
+      if (_cur.open !== sid) toggleCard(sid);
+      const li = Array.from($('opmBody').querySelectorAll('.opm-step')).find(l => l.querySelector('[data-opm="card"][data-id="' + CSS.escape(sid) + '"]'));
+      if (li) { li.scrollIntoView({ block: 'center' }); li.classList.add('opm-flash'); setTimeout(() => li.classList.remove('opm-flash'), 1600); }
+    } else if (dlid) {
+      _cur.dlOpen = true; render();
+      const row = $('opmBody').querySelector('.opm-dl-row[data-dl="' + CSS.escape(dlid) + '"]');
+      if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('opm-flash'); setTimeout(() => row.classList.remove('opm-flash'), 1600); }
+    }
+  }
+  window.opsMilestoneOpen = msOpen;
+  window.opsMilestoneData = () => _cur ? msData(_cur.st, todayStr()) : null;
+
   function close() {
+    msClose();
     if ($('opmModal')) $('opmModal').hidden = true;
     const wasJob = _cur && _cur.kind === 'job' ? _cur.jobId : null;
     _cur = null;
