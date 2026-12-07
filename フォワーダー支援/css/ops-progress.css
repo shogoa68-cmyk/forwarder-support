@@ -947,3 +947,7 @@ body:has(#tab-ops.active):not([data-ops-from="quote"]) #backToQuoteFab { display
   .opi-name { flex-basis: 100%; }
 }
 @media print { .opi-overlay { display: none !important; } }
+
+/* 期限のある作業は期限の早い順に自動で並ぶ（つかめない・📅 の印・2026-12） */
+#opmModal .opm-step > .opm-grip.is-auto { cursor: default; font-size: 12px; opacity: .55; }
+#opmModal .opm-menu .opm-menu-note { display: block; padding: 6px 12px; font-size: 12px; color: var(--text-muted, #667085); }

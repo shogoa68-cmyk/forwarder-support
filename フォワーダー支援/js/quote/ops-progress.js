@@ -209,9 +209,23 @@
   const isTarget = r => statusOf(r) === '受注' || !!savedOf(r);
   const stateOf = r => savedOf(r) || fromTemplate(r && r.data);
   const todayStr = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+  // 期限のある未完了の作業は、期限の早い順に自動で並べる（期限のある作業が入っていた位置の中だけで入れ替える・
+  // 期限のない作業と済んだ作業の位置は変えない・同じ期限は今までの順）。st.s をその場で並べ替え、変わったら true
+  const isAutoStep = x => !!(x && !x.d && x.due);
+  function sortStepsArr(arr) {
+    const slots = [], items = [];
+    arr.forEach((x, i) => { if (isAutoStep(x)) { slots.push(i); items.push(x); } });
+    if (items.length < 2) return false;
+    const sorted = items.map((x, k) => [x, k]).sort((a, b) => (a[0].due < b[0].due ? -1 : a[0].due > b[0].due ? 1 : a[1] - b[1])).map(a => a[0]);
+    let changed = false;
+    slots.forEach((pos, k) => { if (arr[pos] !== sorted[k]) { arr[pos] = sorted[k]; changed = true; } });
+    return changed;
+  }
+  function sortSteps(st) { return !!(st && Array.isArray(st.s)) && sortStepsArr(st.s); }
   function summary(st) {
     const total = st.s.length, done = st.s.filter(x => x.d).length;
-    const next = st.s.find(x => !x.d) || null;
+    const ordered = st.s.slice(); sortStepsArr(ordered);
+    const next = ordered.find(x => !x.d) || null;
     const today = todayStr();
     const overdue = st.s.filter(x => !x.d && x.due && x.due < today).length;
     const dueToday = st.s.filter(x => !x.d && x.due === today).length;
@@ -360,7 +374,7 @@
       else if (t.matches('.opm-dl-ok')) { if (readOnly()) return; const x = dlOf(_cur.st)[+t.dataset.i]; if (x) { x.ok = t.checked; commit(); } }
       else if (t.id === 'opmDlType') { const f = $('opmDlFree'); if (f) f.hidden = t.value !== 'free'; }
     });
-    ov.addEventListener('pointerdown', e => { const g = e.target.closest && e.target.closest('.opm-grip'); if (g) dragStart(e, g); });
+    ov.addEventListener('pointerdown', e => { const g = e.target.closest && e.target.closest('.opm-grip:not(.is-auto)'); if (g) dragStart(e, g); });
     // 期限の文字（「12/1 明日」「未定」）を押したら日付の選択を開く
     ov.addEventListener('click', e => { const t = e.target; if (t.matches && t.matches('.opm-due-w .opm-due') && !t.disabled) { try { t.showPicker(); } catch (er) {} } });
     ov.addEventListener('keydown', e => {
@@ -404,6 +418,7 @@
     if (!_cur) return;
     const isJob = _cur.kind === 'job';
     const r = isJob ? null : rowById(_cur.id);
+    sortSteps(_cur.st);
     const st = _cur.st, sm = summary(st), ro = readOnly(), today = todayStr();
     const lockedBy = (!isJob && typeof window.cloudIsLockedByOther === 'function') ? window.cloudIsLockedByOther(_cur.id) : null;
     if (isJob) {
@@ -429,7 +444,7 @@
       const isNext = sm.next === x, open = _cur.open === x.id;
       const dueTxt = x.due ? md(x.due) + (x.due < today ? ' 過ぎ' : x.due === today ? ' 今日' : x.due === addDays(today, 1) ? ' 明日' : '') : '';
       return '<li class="opm-step' + (x.d ? ' is-done' : '') + (isNext ? ' is-next' : '') + (open ? ' is-open' : '') + (x.w === 'wait' && !x.d ? ' is-wait' : '') + (kindOf(x) ? ' is-k-' + kindOf(x) : '') + '">' +
-        (ro || st.s.length < 2 ? '<span class="opm-grip-sp" aria-hidden="true"></span>' : '<span class="opm-grip" data-i="' + i + '" title="ドラッグで並べ替え" aria-hidden="true">⠿</span>') +
+        (ro || st.s.length < 2 ? '<span class="opm-grip-sp" aria-hidden="true"></span>' : isAutoStep(x) ? '<span class="opm-grip is-auto" title="期限のある作業は、期限の早い順に自動で並びます" aria-label="期限の順に自動で並びます">📅</span>' : '<span class="opm-grip" data-i="' + i + '" title="ドラッグで並べ替え" aria-hidden="true">⠿</span>') +
         '<button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + x.d + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '">' + (x.d ? '✓' : '') + '</button>' +
         '<div class="opm-step-main"><button type="button" class="opm-step-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="' + (open ? '作業カードを閉じる' : '作業カード（手順・担当・やりとり・リンク・添付）を開く') + '">' + (isNext ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' +
           stepBadges(x, st) +
@@ -444,8 +459,9 @@
             (ro ? '' : '<button type="button" role="menuitem" data-opm="rename" data-i="' + i + '">名前を変える</button>' +
               (x.d ? '' : '<button type="button" role="menuitem" data-opm="duefocus" data-i="' + i + '">期限を変える</button>') +
               '<button type="button" role="menuitem" data-opm="whofocus" data-i="' + i + '">担当を変える</button>' +
+              (isAutoStep(x) ? '<span class="opm-menu-note">📅 期限の早い順に自動で並びます</span>' :
               '<button type="button" role="menuitem" data-opm="up" data-i="' + i + '"' + (i ? '' : ' disabled') + '>上へ</button>' +
-              '<button type="button" role="menuitem" data-opm="down" data-i="' + i + '"' + (i < st.s.length - 1 ? '' : ' disabled') + '>下へ</button>' +
+              '<button type="button" role="menuitem" data-opm="down" data-i="' + i + '"' + (i < st.s.length - 1 ? '' : ' disabled') + '>下へ</button>') +
               '<button type="button" role="menuitem" data-opm="dup" data-i="' + i + '">複製する</button>' +
               '<button type="button" role="menuitem" class="is-danger" data-opm="del" data-i="' + i + '">削除</button>') +
           '</div></div>' +
@@ -465,6 +481,7 @@
   async function commit(comment) {
     if (!_cur) return;
     if (_cur.kind === 'job') return commitJobSteps();
+    sortSteps(_cur.st);
     const id = _cur.id, snapshot = JSON.parse(JSON.stringify(_cur.st));
     render();
     const ok = await save(id, snapshot, comment);
@@ -1103,6 +1120,7 @@
   function jobData(j) { return JSON.parse(JSON.stringify(j.data)); }
   async function commitJobSteps() {
     const cur = _cur, j = jobById(cur.jobId); if (!j) return;
+    sortSteps(cur.st);
     const d = jobData(j), snap = JSON.parse(JSON.stringify(cur.st));
     if (cur.shipId) { const sh = d.ships.find(x => x.id === cur.shipId); if (!sh) return; sh.st = snap; }
     else d.st = snap;

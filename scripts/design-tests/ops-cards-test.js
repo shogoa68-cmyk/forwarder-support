@@ -142,16 +142,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('申し送りに「📅 業務：CY カット を …に」', cmt.some(t => /📅 業務：CY カット/.test(t)), cmt);
   // 締め切りとつないだ作業の期限は同期する（どちらを直しても、もう一方もそろう）
   o = await ops(p, 'B1');
-  const shipI = o.s.findIndex(s => /本船出港/.test(s.l)), d2 = await iso(2), dm3 = await iso(-3);
-  ok('締め切り（ETD）を入れると、つないだ作業（本船出港）の期限も同じ', o.s[shipI].due === dm3, o.s[shipI]);
-  await setv('#opmModal .opm-step .opm-due[data-i="' + shipI + '"]', d2); await p.waitForTimeout(600);
+  const SHIP = o => o.s.find(s => /本船出港/.test(s.l)), domI = re => p.evaluate(src => [...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].findIndex(b => new RegExp(src).test(b.textContent)), re.source), d2 = await iso(2), dm3 = await iso(-3);
+  ok('締め切り（ETD）を入れると、つないだ作業（本船出港）の期限も同じ', SHIP(o).due === dm3, SHIP(o));
+  await setv('#opmModal .opm-step .opm-due[data-i="' + (await domI(/本船出港/)) + '"]', d2); await p.waitForTimeout(600);
   o = await ops(p, 'B1');
-  ok('作業の期限を直すと、つないだ締め切り（ETD）の日付も同じになる', o.s[shipI].due === d2 && o.dl.find(d => d.k === 'etd').d === d2, { due: o.s[shipI].due, etd: o.dl.find(d => d.k === 'etd').d });
+  ok('作業の期限を直すと、つないだ締め切り（ETD）の日付も同じになる', SHIP(o).due === d2 && o.dl.find(d => d.k === 'etd').d === d2, { due: SHIP(o).due, etd: o.dl.find(d => d.k === 'etd').d });
   ok('申し送りに「… の期限から」', (await p.evaluate(() => window.__db.quote_comments.map(c => c.body))).some(t => /ETD.*作業「本船出港」の期限から/.test(t)));
   const etdI = o.dl.findIndex(d => d.k === 'etd');
   await setv('#opmModal .opm-dl-d[data-i="' + etdI + '"]', dm3); await p.waitForTimeout(600);
   o = await ops(p, 'B1');
-  ok('締め切りを直すと、手で入れた期限があっても同じ日付にそろう', o.s[shipI].due === dm3, o.s[shipI].due);
+  ok('締め切りを直すと、手で入れた期限があっても同じ日付にそろう', SHIP(o).due === dm3, SHIP(o).due);
   // ずれた記録を開いたとき：あとから入れた（日時の新しい）ほうに自動で合わせる
   const reopen = async (mut) => {
     await p.evaluate(mut);
@@ -160,31 +160,30 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(800);
   };
   const mutB1 = (fn) => `(() => { const r = window.__db.quote_presets.find(x => x.id === 'B1'); const st = JSON.parse(r.data.fields['qf-ops']); (${fn})(st); r.data.fields['qf-ops'] = JSON.stringify(st); r.updated_at = new Date().toISOString(); })()`;
-  await reopen(mutB1(`st => { const x = st.s[${shipI}]; x.due = '${d2}'; x.dueAt = '2099-01-01T00:00:00Z'; }`));
+  await reopen(mutB1(`st => { const x = st.s.find(s => /本船出港/.test(s.l)); x.due = '${d2}'; x.dueAt = '2099-01-01T00:00:00Z'; }`));
   o = await ops(p, 'B1');
-  ok('作業の期限のほうが新しければ、開いたとき締め切りをその日付に合わせる', o.s[shipI].due === d2 && o.dl.find(d => d.k === 'etd').d === d2, { due: o.s[shipI].due, etd: o.dl.find(d => d.k === 'etd').d });
+  ok('作業の期限のほうが新しければ、開いたとき締め切りをその日付に合わせる', SHIP(o).due === d2 && o.dl.find(d => d.k === 'etd').d === d2, { due: SHIP(o).due, etd: o.dl.find(d => d.k === 'etd').d });
   ok('合わせたことを申し送りに残す', (await p.evaluate(() => window.__db.quote_comments.map(c => c.body))).some(t => /ずれを、あとから入れた日付に合わせました/.test(t)));
   await reopen(mutB1(`st => { const d = st.dl.find(d => d.k === 'etd'); d.d = '${dm3}'; d.dAt = '2099-06-01T00:00:00Z'; }`));
   o = await ops(p, 'B1');
-  ok('締め切りのほうが新しければ、作業の期限を締め切りの日付に合わせる', o.s[shipI].due === dm3 && o.dl.find(d => d.k === 'etd').d === dm3, { due: o.s[shipI].due });
-  ok('自動で合わせたあとは「期限と違う」は出ない', await p.evaluate(i => !/期限と違う/.test(document.querySelectorAll('#opmModal .opm-step')[i].textContent), shipI));
+  ok('締め切りのほうが新しければ、作業の期限を締め切りの日付に合わせる', SHIP(o).due === dm3 && o.dl.find(d => d.k === 'etd').d === dm3, { due: SHIP(o).due });
+  ok('自動で合わせたあとは「期限と違う」は出ない', await p.evaluate(i => !/期限と違う/.test(document.querySelectorAll('#opmModal .opm-step')[i].textContent), await domI(/本船出港/)));
   // 日時の記録が無い以前の記録：札に「⚠ 期限と違う」・カードでどちらかにそろえる
-  await reopen(mutB1(`st => { const x = st.s[${shipI}]; x.due = '${d2}'; delete x.dueAt; st.dl.forEach(d => delete d.dAt); }`));
-  ok('ずれている作業の札に「⚠ 期限と違う」', await p.evaluate(i => /期限と違う/.test(document.querySelectorAll('#opmModal .opm-step')[i].textContent), shipI));
-  await p.evaluate(i => { const b = document.querySelectorAll('#opmModal .opm-step')[i].querySelector('.opm-step-l'); b && b.click(); }, shipI); await p.waitForTimeout(300);
+  await reopen(mutB1(`st => { const x = st.s.find(s => /本船出港/.test(s.l)); x.due = '${d2}'; delete x.dueAt; st.dl.forEach(d => delete d.dAt); }`));
+  ok('ずれている作業の札に「⚠ 期限と違う」', await p.evaluate(i => /期限と違う/.test(document.querySelectorAll('#opmModal .opm-step')[i].textContent), await domI(/本船出港/)));
+  await p.evaluate(i => { const b = document.querySelectorAll('#opmModal .opm-step')[i].querySelector('.opm-step-l'); b && b.click(); }, await domI(/本船出港/)); await p.waitForTimeout(300);
   ok('作業カードに日付の違いと「そろえる」ボタン 2 つ', await p.evaluate(() => document.querySelectorAll('#opmModal .opc-dlsync [data-opm="dlsync"]').length === 2));
   await click(p, '#opmModal .opc-dlsync [data-v="dl"]'); await p.waitForTimeout(600);
   o = await ops(p, 'B1');
-  ok('「締め切りの日付にそろえる」で作業の期限が締め切りと同じに', o.s[shipI].due === dm3 && o.dl.find(d => d.k === 'etd').d === dm3, o.s[shipI].due);
+  ok('「締め切りの日付にそろえる」で作業の期限が締め切りと同じに', SHIP(o).due === dm3 && o.dl.find(d => d.k === 'etd').d === dm3, SHIP(o).due);
   ok('そろえると違いの案内は消える', await p.evaluate(() => !document.querySelector('#opmModal .opc-dlsync')));
-  await p.evaluate(i => { const b = document.querySelectorAll('#opmModal .opm-step')[i].querySelector('.opm-step-l'); b && b.click(); }, shipI); await p.waitForTimeout(200);
+  await p.evaluate(i => { const b = document.querySelectorAll('#opmModal .opm-step')[i].querySelector('.opm-step-l'); b && b.click(); }, await domI(/本船出港/)); await p.waitForTimeout(200);
   // 作業を済ませると締め切りは「済み」
-  const vi = o.s.indexOf(o.s.find(s => /バンニング/.test(s.l)));
-  await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), vi); await p.waitForTimeout(600);
+  await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), await domI(/バンニング/)); await p.waitForTimeout(600);
   dr = await dlRows();
   ok('つないだ作業が済むと、締め切りは「✅ 済み」', /is-met/.test(by(dr, /^CY カット/).cls) && /済み/.test(by(dr, /^CY カット/).st), by(dr, /^CY カット/));
   ok('済みの締め切りは一番下へ', dr[dr.length - 1].l === 'CY カット', dr.map(r => r.l));
-  await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), vi); await p.waitForTimeout(600);
+  await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), await domI(/バンニング/)); await p.waitForTimeout(600);
   // 自由な名前の締め切りを足す
   await setv('#opmDlType', 'free'); await p.evaluate(() => { document.getElementById('opmDlFree').value = '通関書類の提出'; document.querySelector('#opmModal [data-opm="dladd"]').click(); }); await p.waitForTimeout(600);
   dr = await dlRows();
@@ -206,16 +205,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   o = await ops(p, 'B1');
   ok('締め切りをドラッグで並べ替え（日付のないものの中で・保存される）', mkd && dr.map(r => r.l).indexOf('通関書類の提出') === dr.map(r => r.l).indexOf('CY オープン') - 1 && o.dl.map(d => d.l || d.k).indexOf('通関書類の提出') < o.dl.map(d => d.k).indexOf('cy_open'), dr.map(r => r.l));
   // 期限を入れた作業は、締め切りの一覧にも出る（締め切りとつないでいない作業）
-  const s0 = o.s.findIndex(x => !x.dk && !x.d);
-  await setv('#opmModal .opm-step .opm-due[data-i="' + s0 + '"]', await iso(2)); await p.waitForTimeout(600);
+  const s0l = o.s.find(x => !x.dk && !x.d).l, S0 = o => o.s.find(x => x.l === s0l), s0i = () => p.evaluate(l => [...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].findIndex(b => b.textContent.replace(/^次/, '') === l), s0l);
+  await setv('#opmModal .opm-step .opm-due[data-i="' + (await s0i()) + '"]', await iso(2)); await p.waitForTimeout(600);
   dr = await dlRows();
-  const vrow = dr.find(r => r.l.startsWith(o.s[s0].l));
+  const vrow = dr.find(r => r.l.startsWith(s0l));
   ok('期限を入れた作業が「作業の期限」として締め切りの一覧に出る（日付順の位置）', !!vrow && /作業の期限/.test(vrow.l) && /is-step/.test(vrow.cls) && /あと 2 日/.test(vrow.st), dr.map(r => r.l));
   if (process.env.OUT) await p.locator('#opmModal .opm-dl').screenshot({ path: process.env.OUT });
   await setv('#opmModal .opm-dl-row.is-step .opm-dl-sd', await iso(4)); await p.waitForTimeout(600);
   o = await ops(p, 'B1');
-  ok('一覧の日付を直すと作業の期限が変わる（締め切りは増えない）', o.s[s0].due === await iso(4) && o.dl.length === 6, { due: o.s[s0].due, n: o.dl.length });
-  await setv('#opmModal .opm-step .opm-due[data-i="' + s0 + '"]', ''); await p.waitForTimeout(600);
+  ok('一覧の日付を直すと作業の期限が変わる（締め切りは増えない）', S0(o).due === await iso(4) && o.dl.length === 6, { due: S0(o).due, n: o.dl.length });
+  await setv('#opmModal .opm-step .opm-due[data-i="' + (await s0i()) + '"]', ''); await p.waitForTimeout(600);
   ok('作業の期限を消すと一覧からも消える', !(await dlRows()).some(r => /作業の期限/.test(r.l)));
   ok('並べ替えても日付のある締め切りは日付順のまま上', dr.slice(0, 2).map(r => r.l).join('|') === 'ETD（出港予定日）|SI カット', dr.map(r => r.l));
   // ---- 🗂 作業カード ----
