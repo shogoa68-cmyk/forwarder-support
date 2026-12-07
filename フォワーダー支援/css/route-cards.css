@@ -89,3 +89,7 @@
   #tab-quote-make .z2-rc-link { min-height: 44px; }
   .z2-rc-mi { min-height: 44px; }
 }
+
+/* 航路の複製（2026-12）：複製した直後のカードを少しのあいだ光らせる */
+#tab-quote-make .z2-rcard.is-dup-new { box-shadow: 0 0 0 3px #fff3b0, 0 0 0 4px #f5b800; transition: box-shadow .3s; }
+@media (prefers-reduced-motion: reduce) { #tab-quote-make .z2-rcard.is-dup-new { transition: none; } }

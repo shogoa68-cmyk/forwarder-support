@@ -3835,6 +3835,36 @@
     if (_rAdopted(r)) window.rejectRoute(i); else if (r.adopt === 'reject') window.unsetRoute(i); else window.adoptRoute(i);
   };
 
+  // 航路の複製（2026-12）：中身（キャリア・サービス・POL／経由／POD・ICD・T/T・役割・実運送人・区間・往路／復路・
+  // 使用不可とその理由）をそのまま写した新しい航路を、元の直後に入れる。採用はしない（元の採用はそのまま）。
+  // 案の名前があれば「○○（コピー）」「○○（コピー2）」…。rid は新しく振る（物量パターンの紐付けは持たない＝未定）
+  function _dupPlanName(base) {
+    base = String(base || '').trim(); if (!base) return '';
+    const used = new Set(_routeEntries.map(r => String(r.plan || '').trim()));
+    let n = 1, nm = base + '（コピー）';
+    while (used.has(nm)) { n += 1; nm = base + '（コピー' + n + '）'; }
+    return nm;
+  }
+  window.duplicateRoute = function (i) {
+    const r = _routeEntries[i]; if (!r) return;
+    if (_rlEditIdx != null) window.routeAddCancel();
+    let c; try { c = JSON.parse(JSON.stringify(r)); } catch (e) { c = Object.assign({}, r); }
+    c.rid = _newRouteId();
+    c.enabled = false; c.adopt = '';
+    c.plan = _dupPlanName(r.plan);
+    _routeEntries.splice(i + 1, 0, c);
+    _renderRouteEntries(); _routeSaved(); _triggerCarrierBmFetch();
+    if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
+    const card = document.querySelector('#z2RouteList .z2-rcard[data-i="' + (i + 1) + '"]');
+    if (card) {
+      card.classList.add('is-dup-new');
+      try { card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+      setTimeout(() => card.classList.remove('is-dup-new'), 1600);
+    }
+    if (typeof quoteShowToast === 'function') quoteShowToast('航路を複製しました（採用はしていません。［✎ 直す］で中身を変えられます）', 'success');
+    return i + 1;
+  };
+
   // ［⋯］のメニュー
   let _rcMenu = null;
   function _closeRcMenu() { if (_rcMenu) { _rcMenu.remove(); _rcMenu = null; } }
@@ -3851,6 +3881,7 @@
       { t: r.ng ? '使用不可を解除' : '使用不可にする', f: () => toggleRouteNg(i) },
       r.ng ? { t: '理由を直す', f: () => editRouteNgReason(i) } : null,
       '-',
+      { t: '⧉ 複製する', f: () => window.duplicateRoute(i) },
       i > 0 ? { t: '上へ', f: () => moveRouteEntry(i, -1) } : null,
       i < n - 1 ? { t: '下へ', f: () => moveRouteEntry(i, 1) } : null,
       '-',
@@ -3978,6 +4009,7 @@
       + `<div class="z2-rc-head"><span class="z2-route-drag z2-rc-drag" title="ドラッグして並び替え">⠿</span>${nameHtml}${badge}${_legBtn(r, i)}${ngTag}<span class="z2-rl-sp"></span>`
       + (canAdopt ? `<button type="button" class="z2-rc-link z2-rc-adopt" onclick="adoptRoute(${i})">採用にする</button>` : '')
       + `<button type="button" class="z2-rc-edit" onclick="editRouteEntry(${i})">✎ 直す</button>`
+      + `<button type="button" class="z2-rc-edit z2-rc-dup" onclick="duplicateRoute(${i})" title="この航路を複製する（採用はしない）">⧉ 複製</button>`
       + `<button type="button" class="z2-rc-more" onclick="openRouteMenu(${i}, this)" title="そのほかの操作" aria-haspopup="menu">⋯</button></div>`
       + `<div class="z2-rc-line">${line}</div>` + ngWhy
       + (extra.length ? `<div class="z2-rc-extra">${extra.join(' · ')}</div>` : '')
