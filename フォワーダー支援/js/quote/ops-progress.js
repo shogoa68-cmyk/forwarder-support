@@ -306,7 +306,7 @@
     ov.innerHTML = '<div class="opm-box" role="dialog" aria-modal="true" aria-labelledby="opmTitle">' +
       '<div class="opm-head"><div class="opm-head-t"><b id="opmTitle">📦 受注後の業務</b><small id="opmSub"></small>' +
       '<button type="button" class="opm-help" data-opm="help" aria-expanded="false" aria-label="この画面の説明" title="この画面の説明">?</button>' +
-      '<button type="button" class="opm-ms-btn" data-opm="ms" title="日付のある作業・締め切りを、日付の順につないで見る">🗺 マイルストーン</button></div>' +
+      '</div>' +
       '<div class="opm-head-prog" id="opmHeadProg"></div>' +
       '<button type="button" class="opm-x" data-opm="close" aria-label="閉じる">✕</button></div>' +
       '<div class="opm-body" id="opmBody"></div></div>';
@@ -319,6 +319,7 @@
       if (act === 'close') close();
       else if (act === 'help') { _cur.help = !_cur.help; render(); }
       else if (act === 'ms') msOpen();
+      else if (act === 'msgo') msGo(b.dataset.sid, b.dataset.dl);
       else if (act === 'split') splitFromQuote(b.dataset.pid);
       else if (act === 'regular') regularFromQuote(b.dataset.pid);
       else if (act === 'openjob') { const jid = b.dataset.jid; close(); afterFlush(() => openJob(encodeURIComponent(jid))); }
@@ -439,6 +440,7 @@
     if (lockedBy) h += '<p class="opm-lock">🔒 ' + esc(nameOf(lockedBy)) + ' さんがこの案件を編集中のため、いまは見るだけです。</p>';
     else if (ro) h += '<p class="opm-lock">ログインすると記録できます。</p>';
     if (!isJob) h += splitSecHtml(_cur.id, ro);
+    h += msInlineHtml(st, today);
     h += dlSecHtml(st, ro, today);
     h += '<div class="opm-steps-h"><h4 class="opm-sec-h">☑ 作業<small>作業名を押すと、手順・担当・やりとりのカード</small></h4>' +
       (ro ? '' : '<span class="opm-steps-acts"><button type="button" class="opm-link opm-imp-link" data-opm="import" title="メールやメモを貼り付けて、締め切り・作業を読み取って足す">📥 メール・メモから追加</button>' +
@@ -479,7 +481,10 @@
     h += '<div class="opm-foot">' + (ro ? '' : '<button type="button" class="opm-link" data-opm="reset">ひな形から作り直す…</button>') +
       '<button type="button" class="opm-link" data-opm="list">📦 進行管理で一覧を見る</button>' +
       '<button type="button" class="opm-btn opm-btn-pri" data-opm="close">閉じる</button></div>';
+    const oldSc = $('opmBody').querySelector('.opm-msi .opm-ms-scroll');
+    if (oldSc && _cur.msKey === msKeyOf()) _cur.msSL = oldSc.scrollLeft;
     $('opmBody').innerHTML = h;
+    msInlinePlace();
     if ($('opmMs') && !$('opmMs').hidden) msRender();
   }
   async function commit(comment) {
@@ -1086,12 +1091,48 @@
     return { nodes, undated: items.filter(x => !x.d), dated };
   }
   const MS_STATE = { met: '済み', over: '過ぎた', soon: '今日・明日', later: 'これから', past: '予定日が過ぎた', none: '日付なし', today: '今日' };
-  function msItemHtml(x) {
-    return '<button type="button" class="opm-ms-it is-' + x.state + ' is-' + x.kind + '" data-ms="go" data-sid="' + esc(x.sid) + '" data-dl="' + esc(x.dlid) + '"' +
+  function msItemHtml(x, inl) {
+    return '<button type="button" class="opm-ms-it is-' + x.state + ' is-' + x.kind + '" ' + (inl ? 'data-opm="msgo"' : 'data-ms="go"') + ' data-sid="' + esc(x.sid) + '" data-dl="' + esc(x.dlid) + '"' +
       ' title="' + esc((x.kind === 'dl' ? '締め切り' : '作業の期限') + '：' + x.l + '（' + MS_STATE[x.state] + '）' + (x.sub ? '\nつないだ作業：' + x.sub : '')) + '">' +
       '<span class="opm-ms-k">' + (x.kind === 'dl' ? '📅' : '☑') + '</span><span class="opm-ms-l">' + esc(x.l) + '</span>' +
       (x.state === 'met' ? '<span class="opm-ms-ok">✓</span>' : '') +
       (x.who ? '<small class="opm-ms-who">' + esc(x.who) + '</small>' : '') + '</button>';
+  }
+  function msLineHtml(dt, today, inl) {
+    return '<div class="opm-ms-scroll"><ol class="opm-ms-line">' + dt.nodes.map((n, k) => {
+        const prev = dt.nodes[k - 1], gap = prev ? daysBetween(prev.d, n.d) : 0;
+        const segCls = prev ? (n.d <= today ? ' is-past' : '') : '';
+        return '<li class="opm-ms-node is-' + n.state + (n.today ? ' is-today' : '') + segCls + '" data-d="' + n.d + '">' +
+          (prev ? '<span class="opm-ms-gap">' + (gap > 0 ? gap + '日' : '') + '</span>' : '') +
+          '<div class="opm-ms-date"><b>' + md(n.d) + '</b><small>' + (n.today ? '今日' : relText(n.d, today)) + '</small></div>' +
+          '<span class="opm-ms-dot" aria-hidden="true">' + (n.state === 'met' ? '✓' : '') + '</span>' +
+          '<div class="opm-ms-items">' + (n.todayOnly ? '<span class="opm-ms-now">▲ 今日</span>' : n.items.map(x => msItemHtml(x, inl)).join('')) + '</div></li>';
+      }).join('') + '</ol></div>';
+  }
+  // チェックリストの上に常に出す小さなマイルストーン（押すとその場所へ・［⤢ 大きく表示］で全体のサブ画面）
+  function msKeyOf() { return _cur ? (_cur.kind === 'job' ? 'j:' + _cur.jobId + ':' + (_cur.shipId || '') : 'q:' + _cur.id) : ''; }
+  function msInlineHtml(st, today) {
+    const dt = msData(st, today), N = dt.dated.length;
+    const met = dt.dated.filter(x => x.state === 'met').length, over = dt.dated.filter(x => x.state === 'over').length;
+    const next = dt.dated.find(x => x.state !== 'met' && x.state !== 'past' && x.d >= today);
+    let h = '<section class="opm-msi" aria-label="マイルストーン"><div class="opm-msi-h"><h4 class="opm-sec-h">🗺 マイルストーン</h4>';
+    if (N) h += '<span class="opm-msi-sum">' + md(dt.dated[0].d) + '〜' + md(dt.dated[N - 1].d) + ' ・ 済み ' + met + '/' + N +
+      (over ? ' ・ <b class="is-over">過ぎた ' + over + '</b>' : '') +
+      (next ? ' ・ 次：' + esc(next.l) + '（' + md(next.d) + '・' + relText(next.d, today) + '）' : '') + '</span>';
+    h += '<button type="button" class="opm-link opm-msi-big" data-opm="ms" title="大きな画面で全体を見る（凡例・日付未定の一覧つき）">⤢ 大きく表示</button></div>';
+    if (!N) h += '<p class="opm-msi-empty">締め切りや作業の期限に日付を入れると、ここに日付の順につながって並びます。</p>';
+    else h += msLineHtml(dt, today, true);
+    if (dt.undated.length) h += '<small class="opm-msi-und">日付未定 ' + dt.undated.length + '件（' + dt.undated.slice(0, 4).map(x => esc(x.l)).join('・') + (dt.undated.length > 4 ? ' ほか' : '') + '）</small>';
+    return h + '</section>';
+  }
+  function msInlinePlace() {
+    const sc = $('opmBody') && $('opmBody').querySelector('.opm-msi .opm-ms-scroll'); if (!sc) return;
+    const key = msKeyOf();
+    if (_cur.msKey === key && typeof _cur.msSL === 'number') { sc.scrollLeft = _cur.msSL; return; }
+    _cur.msKey = key;
+    const tn = sc.querySelector('.opm-ms-node.is-today');
+    if (tn && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = Math.max(0, tn.offsetLeft - sc.clientWidth / 3);
+    _cur.msSL = sc.scrollLeft;
   }
   function msRender() {
     const box = $('opmMs'); if (!box || !_cur) return;
@@ -1109,15 +1150,7 @@
         '<span><small>済み</small><b>' + met + ' / ' + N + '</b></span>' +
         '<span class="' + (over ? 'is-over' : '') + '"><small>過ぎた</small><b>' + over + '</b></span>' +
         '<span><small>次</small><b>' + (next ? esc(next.l) + '（' + md(next.d) + '・' + relText(next.d, today) + '）' : '—') + '</b></span></div>';
-      h += '<div class="opm-ms-scroll"><ol class="opm-ms-line">' + dt.nodes.map((n, k) => {
-        const prev = dt.nodes[k - 1], gap = prev ? daysBetween(prev.d, n.d) : 0;
-        const segCls = prev ? (n.d <= today ? ' is-past' : '') : '';
-        return '<li class="opm-ms-node is-' + n.state + (n.today ? ' is-today' : '') + segCls + '" data-d="' + n.d + '">' +
-          (prev ? '<span class="opm-ms-gap">' + (gap > 0 ? gap + '日' : '') + '</span>' : '') +
-          '<div class="opm-ms-date"><b>' + md(n.d) + '</b><small>' + (n.today ? '今日' : relText(n.d, today)) + '</small></div>' +
-          '<span class="opm-ms-dot" aria-hidden="true">' + (n.state === 'met' ? '✓' : n.todayOnly ? '' : '') + '</span>' +
-          '<div class="opm-ms-items">' + (n.todayOnly ? '<span class="opm-ms-now">▲ 今日</span>' : n.items.map(msItemHtml).join('')) + '</div></li>';
-      }).join('') + '</ol></div>';
+      h += msLineHtml(dt, today, false);
       h += '<div class="opm-ms-legend"><span class="is-met">済み</span><span class="is-over">過ぎた</span><span class="is-soon">今日・明日</span><span class="is-later">これから</span><span class="is-past">予定日が過ぎた</span><span>📅 締め切り ・ ☑ 作業の期限</span></div>';
     }
     if (dt.undated.length) h += '<div class="opm-ms-und"><b>日付未定 ' + dt.undated.length + '件</b>' + dt.undated.map(msItemHtml).join('') + '</div>';
