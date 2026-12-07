@@ -162,7 +162,7 @@
 #tab-master .master-head { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
 #tab-master .master-title { font-family: var(--font-heading); font-size: 20px; letter-spacing: .08em; display: flex; align-items: center; gap: 12px; margin: 0; }
 #tab-master .master-back { display: inline-flex; align-items: center; margin-left: auto; min-height: 36px; padding: 0 14px; border: 1px solid var(--color-neutral-500, #98989b); background: transparent; color: var(--color-text, #1d1f20); border-radius: 0; cursor: pointer; }
-body:has(#tab-master.active) #backToQuoteFab { display: none !important; }
+body.hf-tm:not(#hfz) #backToQuoteFab { display: none !important; }
 /* 件数ストリップ（Design は .master-kpis > * に塗り・数字を指定。数字と名前を並べる） */
 #tab-master .master-kpis { margin: 0 0 16px; border-radius: 0; gap: 0; }
 #tab-master .master-kpis .kpi { border-radius: 0; border: 0; border-right: 1px solid var(--color-neutral-400, #b7b7ba); padding: 12px 22px; }
@@ -218,7 +218,7 @@ body:has(#tab-master.active) #backToQuoteFab { display: none !important; }
   #quoteActionDock .qad-btn { flex: 1 1 0; justify-content: center; min-height: 48px; padding: 0 4px; border: 0; border-right: 1px solid var(--color-neutral-400, #b7b7ba); border-radius: 0; box-shadow: none; background: transparent; color: var(--color-text, #1d1f20); font-size: 13px; transform: none; }
   #quoteActionDock .qad-btn:hover { transform: none; box-shadow: none; }
   #quoteActionDock .qad-save { background: var(--color-accent-900, #1d2d3d); color: var(--color-bg, #f2f2f3); border-right: 0; }
-  body:has(#tab-quote-make.active) { padding-bottom: 72px; }
+  body.hf-tq:not(#hfz) { padding-bottom: 72px; }
 }
 /* 期間外のサーチャージ・「見積書に出さない」行は、セル（td）ごと半透明（opacity）にしてある。パネルは品名セルの中なので、パネルまで半透明になり、
    セルが重ね合わせの単位になって次の行の下に隠れる（開いても中身が薄く、操作できない）。開いている間は、その行の半透明を戻す */

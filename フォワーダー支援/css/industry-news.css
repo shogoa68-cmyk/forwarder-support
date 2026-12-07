@@ -777,7 +777,7 @@
 /* 選んだ「調べる」の名前（スマホでも出す） */
 #tab-industry .in-tab-rl { font-weight: 700; }
 /* 見積の画面から来たときだけ「← 見積もりに戻る」を出す（本文に重ならないように） */
-body:has(#tab-industry.active):not([data-industry-from="quote"]) #backToQuoteFab { display: none !important; }
+body.hf-t-industry:not(#hfz):not([data-industry-from="quote"]) #backToQuoteFab { display: none !important; }
 @media (max-width: 600px) {
   #tab-industry .in-tabs { flex-wrap: wrap; }
   #tab-industry .in-tabs-date { display: none; }

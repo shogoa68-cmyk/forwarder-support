@@ -35,6 +35,7 @@
       const r = ds.outReason || 'period';
       if (r === 'incoterms') f.push('貿易条件外');
       else if (r === 'condition') f.push('表示条件外');
+      else if (r === 'route') f.push('航路を採用していない');
       else { const a = v('vf-' + id), b = v('vt-' + id); f.push('期間外' + (a || b ? '（' + [a, b].map(d => d ? d.slice(5).replace('-', '/') : '').join('〜') + '）' : '')); }
     }
     if (ds.hideQuote === '1') f.push('見積書に出さない');

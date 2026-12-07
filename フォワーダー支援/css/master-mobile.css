@@ -180,5 +180,5 @@
 #tab-master .mm-nest-all { align-self: flex-start; min-height: 44px; border: 0; background: none; color: #2f5fb3; font-size: 13px; padding: 0; cursor: pointer; }
 @media (max-width: 600px) {
   /* シートを開いている間は ❓ を隠す（［キャンセル］に重ねない） */
-  body:has(#masterNewModal.mm-reg) #fbQuickFab, body:has(#masterNewModal.mm-reg) #fbFabHint { display: none !important; }
+  body.hf-mmreg:not(#hfz) #fbQuickFab, body.hf-mmreg:not(#hfz) #fbFabHint { display: none !important; }
 }
