@@ -134,6 +134,7 @@
     // そのパターンに記録された数量・表示/非表示・サブコン含む/除外を当てはめた状態で収集する
     const _pv = (window._outputPatternView != null && typeof window.patternRowStates === 'function')
       ? window.patternRowStates(window._outputPatternView) : null;
+    const _hiddenParents = new Set();   // 見積書に出さない明細の行 id（子リマークも一緒に隠すため）
     document.querySelectorAll('#tableBody tr').forEach(tr => {
       if (tr.dataset.virtual) return;         // サブコングループヘッダー（仮想行）はスキップ
       const _st = _pv ? _pv.get(tr.id) : null;
@@ -152,7 +153,10 @@
       }
       if (tr.dataset.type === 'remark') {
         const text = tr.querySelector('.remark-row-input')?.value || '';
-        rows.push({ _type: 'remark', text, internal: tr.dataset.internal === '1' });
+        // 明細の下に付けたリマーク（子リマーク）は、親の明細が見積書に出ないなら一緒に出さない
+        const _pid = tr.dataset.parentId;
+        const _hideQuote = !!(_pid && _hiddenParents.has('row-' + _pid));
+        rows.push({ _type: 'remark', text, internal: tr.dataset.internal === '1', parentId: _pid || '', _hideQuote, _rid: tr.id });
         return;
       }
       if (tr.dataset.type === 'internal') return; // 社内メモ行は全出力対象外
@@ -192,7 +196,8 @@
       // 客先出力・小計・PDF/Excel/CSV の除外は _hideQuote 一本で判定する（PROFIT SHARE も客先には出さない）。
       // 適用期間外は「参考」指定があれば例外的に出力する（金額は括弧書き・合計外のまま、客先へ参考提示したい場合）
       const _hideQuote  = _hideManual || (_outRange && !_ref) || _ps;
-      rows.push({ _type: 'data', taxed, cat, name, pq, un, pc, pp, cd, bq, bc, bp, mk, cost, bill, profit, ppmin: val(`ppmin-${id}`), bpmin: val(`bpmin-${id}`), bphi: val(`bphi-${id}`), note, sv, pt, vf, vt, zc, uid, insInv: (typeof window.rowInsInvoice === 'function' ? window.rowInsInvoice(id) : null), _actual, _ps, _cond, _ref, _estimate, _hideQuote, _hideManual, _outRange, _outReason });
+      if (_hideQuote) _hiddenParents.add(tr.id);
+      rows.push({ _type: 'data', taxed, cat, name, pq, un, pc, pp, cd, bq, bc, bp, mk, cost, bill, profit, ppmin: val(`ppmin-${id}`), bpmin: val(`bpmin-${id}`), bphi: val(`bphi-${id}`), note, sv, pt, vf, vt, zc, uid, insInv: (typeof window.rowInsInvoice === 'function' ? window.rowInsInvoice(id) : null), _actual, _ps, _cond, _ref, _estimate, _hideQuote, _hideManual, _outRange, _outReason, _rid: tr.id });
     });
     return rows;
   }
@@ -837,6 +842,7 @@
     _seq.forEach(d => {
       if (d._type === 'remark') {
         if (d.internal) return; // 社内メモは見積書プレビューに出力しない
+        if (d._hideQuote) return; // 見積書に出さない明細に付いたリマークも出さない
         html += `<tr class="pv-table-remark-row">
           <td colspan="17" class="pv-remark-cell">💬 ${escHtml(d.text)}</td>
         </tr>`;
@@ -978,6 +984,8 @@
         ? '<span class="pv-hq-badge pv-ps-badge" title="PROFIT SHARE（代理店へ返す＝マイナス／代理店から受け取る＝プラス）。客先見積もりには出さず、社内利益にだけ計上します">🤝 PROFIT SHARE</span> '
         : d._outRange && d._outReason === 'incoterms'
         ? '<span class="pv-hq-badge pv-oor-badge" title="いまの貿易条件には適用されない行のため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🏷️ 貿易条件外</span> '
+        : d._outRange && d._outReason === 'route'
+        ? '<span class="pv-hq-badge pv-oor-badge" title="つないだ航路を採用していないため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🔗 航路を採用していない</span> '
         : d._outRange && d._outReason === 'condition'
         ? '<span class="pv-hq-badge pv-oor-badge" title="表示条件に合わない行のため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🔀 表示条件外</span> '
         : d._outRange
@@ -1094,7 +1102,8 @@
     const routeFields = (cond.routes && cond.routes.length >= 1)
       ? (_legItems || cond.routes.map((r, i) => ({ r, label: cond.routes.length === 1 ? '航路' : `航路${i + 1}` }))).map(({ r, label }) => ({
           lbl: label,
-          val: [(typeof window.formatRouteCarrierLine === 'function')
+          val: [r.plan ? `【${String(r.plan).trim()}】` : '',
+                (typeof window.formatRouteCarrierLine === 'function')
                   ? window.formatRouteCarrierLine(r)
                   : [r.carrier, r.service ? `(${r.service})` : ''].filter(Boolean).join(' '),
                 [r.pol, r.via, r.pod].filter(Boolean).join(' → '),
@@ -1144,7 +1153,7 @@
       // 貿易条件の図解（御見積書と同じ設定。ここでも切り替えられる）
       if (cond.incoterms && typeof window.incoDiagramBlockHTML === 'function') {
         const _incoOn = typeof window.incoDiagramEnabled === 'function' && window.incoDiagramEnabled();
-        pvCond.innerHTML += `<label class="pv-inco-toggle"><input type="checkbox" id="pvIncoDiagram"${_incoOn ? ' checked' : ''}> 📐 貿易条件の図解を表示（御見積書にも反映）</label>`;
+        pvCond.innerHTML += `<label class="pv-inco-toggle pv-sw"><span>📐 貿易条件の図解<small>御見積書と同じ設定（この案件に保存）</small></span><input type="checkbox" id="pvIncoDiagram"${_incoOn ? ' checked' : ''}></label>`;
         if (_incoOn) {
           const _ro = dirIsRound(cond.direction);
           pvCond.innerHTML += window.incoDiagramBlockHTML(cond.incoterms, _ro ? cond.incotermsRet : '', {
@@ -2135,7 +2144,8 @@
     const routePairs = (cExcel.routes && cExcel.routes.length >= 1)
       ? (routeLegItems(cExcel.direction, cExcel.routes, false) || cExcel.routes.map((r, i) => ({ r, label: cExcel.routes.length === 1 ? '航路' : `航路${i + 1}` }))).map(({ r, label }) => [
           label,
-          [(typeof window.formatRouteCarrierLine === 'function')
+          [r.plan ? `【${String(r.plan).trim()}】` : '',
+           (typeof window.formatRouteCarrierLine === 'function')
              ? window.formatRouteCarrierLine(r)
              : [r.carrier, r.service ? `(${r.service})` : ''].filter(Boolean).join(' '),
            [r.pol, r.via, r.pod].filter(Boolean).join(' → '),

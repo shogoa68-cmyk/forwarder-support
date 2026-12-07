@@ -64,9 +64,22 @@
   function rowOutReason(tr) {
     if (rowIncotermsMismatch(tr)) return 'incoterms';
     if (rowCondMismatch(tr)) return 'condition';
+    if (rowRouteMismatch(tr)) return 'route';
     return _rowOutOfPeriod(tr) ? 'period' : '';
   }
   window.rowOutReason = rowOutReason;
+  // 明細のパターン（またはサブコン）を航路につないだとき（js/quote/pt-route-link.js）、つないだ航路を採用していなければ外す。
+  // つないだ航路が見つからない（消した）ときは外さない
+  function rowRouteMismatch(tr) {
+    if (typeof window.ptRouteLinkOf !== 'function' || typeof window.routeAdoptedByRid !== 'function') return false;
+    const pt = _rowPattern(tr);
+    const rid = pt ? window.ptRouteLinkOf(pt) : '';
+    if (rid) return window.routeAdoptedByRid(rid) === false;   // パターンのつなぎが優先
+    // サブコンを航路につないでいれば、つないだ航路をどれも採用していないとき外す
+    if (typeof window.svRouteOut !== 'function') return false;
+    const sv = _rowSubcon(tr);
+    return !!sv && window.svRouteOut(sv);
+  }
   function _rowOutOfPeriod(tr) {
     if (!tr || !tr.id || !tr.id.startsWith('row-')) return false;
     const id = tr.id.replace('row-', '');
@@ -3984,6 +3997,7 @@
     const oldComp = svKey + '\x00' + ptKey, newComp = svKey + '\x00' + trimmed;
     if (_collapsedPatterns.has(oldComp)) { _collapsedPatterns.delete(oldComp); _collapsedPatterns.add(newComp); }
     if (_excludedPatterns.has(oldComp))  { _excludedPatterns.delete(oldComp);  _excludedPatterns.add(newComp); }
+    if (typeof window.ptRouteRename === 'function') window.ptRouteRename(ptKey, trimmed);   // 航路のつなぎも新しい名前へ写す
     const oldNote = (typeof window.getSubconGroupNote === 'function') ? window.getSubconGroupNote(svKey, ptKey) : null;
     if (oldNote && typeof window.setSubconGroupNote === 'function') {
       window.setSubconGroupNote(svKey, trimmed, oldNote.text);

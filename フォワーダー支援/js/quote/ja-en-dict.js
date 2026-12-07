@@ -201,7 +201,7 @@
     try {
       const rows = typeof window.collectAllRows === 'function' ? window.collectAllRows() : [];
       rows.forEach(r => {
-        if (r._type === 'remark') { if (!r.internal) add(r.text, '表内リマーク'); return; }
+        if (r._type === 'remark') { if (!r.internal && !r._hideQuote) add(r.text, '表内リマーク'); return; }
         if (r.name && !hasMaster(nm(r.name))) add(nm(r.name), '品名');
       });
     } catch (e) {}

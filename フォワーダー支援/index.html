@@ -57,14 +57,18 @@
 <link rel="stylesheet" href="css/phone-tabs.css">
   <link rel="stylesheet" href="css/retired-ui.css">
   <link rel="stylesheet" href="css/bulk-bar.css">
+<link rel="stylesheet" href="css/case-combo.css">
+<link rel="stylesheet" href="css/quote-bulk.css">
   <link rel="stylesheet" href="css/route-ai.css">
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/ops-progress.css">
 <link rel="stylesheet" href="css/help-req.css">
+<link rel="stylesheet" href="css/case-priority.css">
 <link rel="stylesheet" href="css/card-c3.css">
 <link rel="stylesheet" href="css/button-layout.css">
 <link rel="stylesheet" href="css/case-files.css">
 <link rel="stylesheet" href="css/preview-roles.css">
+<link rel="stylesheet" href="css/quote-doc-58.css">
 <link rel="stylesheet" href="css/input-grid.css">
 <link rel="stylesheet" href="css/steps-b.css">
   <link rel="stylesheet" href="css/route-cards.css">
@@ -144,11 +148,12 @@
 <!-- 荷姿・貨物明細のPDF一括取込（文字ベースPDFのテキスト位置抽出）に使用（PDF.js） -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
 <!-- Supabase JS v2（UMDビルド・defer なし：body スクリプトより先に評価が必要） -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<!-- supabase-js は画面の描画を止めないよう、本文の最後（shared/supabase.js の直前）で読み込む -->
 <!-- タッチ端末では、ボタンで欄を開いたときに自動でキーボードを出さない（js/no-autofocus-touch.js） -->
 <script src="js/no-autofocus-touch.js"></script>
 </head>
 <body class="qp-dash-active"><!-- 見積タブの最初の画面はダッシュボード。JS（initQuoteTab→qpShowDashboard）が付ける印を最初から付け、入力画面が一瞬映るのを防ぐ -->
+<script src="js/has-flags.js"></script>
 <!-- #clipboard-toast は Phase 2c-Step2 で削除（callers ゼロ、quoteShowToast に統一） -->
 <div class="app">
 
@@ -2354,6 +2359,7 @@
             <label class="qpd-sort">並び替え
               <select id="qpdSort" onchange="qpdSetSort(this.value)">
                 <option value="updated">更新日（新しい順）</option>
+                <option value="prio">優先度の高い順（自分の優先度）</option>
                 <option value="status">ステータス順</option>
                 <option value="who">作業者（最終更新者）</option>
                 <option value="person">担当者</option>
@@ -2567,6 +2573,9 @@
           </button>
           <button type="button" class="tb-menu-item tb-mi-simple" data-pip-btn onclick="quotePipToggle(); closeTbMenus()">
             <span class="tb-mi-icon">🪟</span><span class="tb-mi-body"><span class="tb-mi-title" data-pip-label>常に前面</span><span class="tb-mi-sub">明細だけの小窓を他のアプリの上に出す（Chrome／Edge）</span></span>
+          </button>
+          <button type="button" class="tb-menu-item tb-mi-simple" id="tbCmbMi" onclick="caseComboOpen(); closeTbMenus()">
+            <span class="tb-mi-icon">🧩</span><span class="tb-mi-body"><span class="tb-mi-title">航路とサブコンの組み合わせ</span><span class="tb-mi-sub">案ごとに使う航路・サブコンを選んで見積書を出す</span></span>
           </button>
           <button type="button" class="tb-menu-item tb-mi-simple" id="tbHelpMi" onclick="helpAskCurrent(); closeTbMenus()">
             <span class="tb-mi-icon">🆘</span><span class="tb-mi-body"><span class="tb-mi-title">🆘 ヘルプを求める</span><span class="tb-mi-sub">ほかのメンバーに手伝いを頼む</span></span>
@@ -2965,6 +2974,8 @@
             <input type="hidden" id="qf-status" value="下書き中" />
             <input type="hidden" id="qf-versions" value="[]" />
             <input type="hidden" id="qf-follower" value="" />
+            <input type="hidden" id="qf-pt-routes" value="" /><!-- 明細のパターン名 → つないだ航路の rid（JSON・js/quote/pt-route-link.js） -->
+            <input type="hidden" id="qf-sv-routes" value="" /><!-- サブコンの正規キー → つないだ航路の rid の配列（JSON・js/quote/pt-route-link.js） -->
             <input type="hidden" id="qf-follow-log" value="[]" />
             <input type="hidden" id="qf-ops" value="" />
             <input type="hidden" id="qf-core-ref2" value="" />
@@ -4004,6 +4015,10 @@
         <input type="hidden" id="qf-multi-out" value="">
         <input type="hidden" id="qf-subtotal-mode" value="">
         <input type="hidden" id="qf-pattern-names" value="">
+        <input type="hidden" id="qf-doc-total" value="">
+        <input type="hidden" id="qf-doc-inco" value="">
+        <input type="hidden" id="qf-doc-en" value="">
+        <input type="hidden" id="qf-doc-form" value="">
         <textarea id="qf-scope" class="qf-scope-area" placeholder="例）輸出通関手配、保税搬入、海上スペースブッキング、船積書類（B/L・I/V・P/L）作成、本船手配。&#10;※ 国内集荷・梱包・現地配送は含みません 等"></textarea>
       </div>
     </div><!-- /section-scope -->
@@ -4649,12 +4664,12 @@
           <!-- pvCustomizeWrap id 維持（JS の listenerSet ガードと互換） -->
           <div class="pv-rail-customize" id="pvCustomizeWrap">
             <div class="pv-rail-grp">
-              <div class="pv-rail-h3">表示列</div>
+              <div class="pv-rail-h3">表に出す列<small class="pv-rail-scope">この端末</small></div>
               <label class="pv-sw"><span>カテゴリ</span><input type="checkbox" class="pv-col-chk" data-col="cat" checked></label>
-              <label class="pv-sw"><span>原価列（数量/通貨/単価）</span><input type="checkbox" class="pv-col-chk" data-col="pay" checked></label>
+              <label class="pv-sw"><span>仕入（数量・通貨・単価）</span><input type="checkbox" class="pv-col-chk" data-col="pay" checked></label>
               <label class="pv-sw"><span>CD</span><input type="checkbox" class="pv-col-chk" data-col="cd"></label>
               <label class="pv-sw"><span>単位</span><input type="checkbox" class="pv-col-chk" data-col="unit" checked></label>
-              <label class="pv-sw"><span>請求列（数量/通貨/単価）</span><input type="checkbox" class="pv-col-chk" data-col="bill" checked></label>
+              <label class="pv-sw"><span>請求（数量・通貨・単価）</span><input type="checkbox" class="pv-col-chk" data-col="bill" checked></label>
               <label class="pv-sw"><span>乗せ幅</span><input type="checkbox" class="pv-col-chk" data-col="mk" checked></label>
               <label class="pv-sw"><span>円換算</span><input type="checkbox" class="pv-col-chk" data-col="jpy-conv"></label>
               <label class="pv-sw"><span>消費税</span><input type="checkbox" class="pv-col-chk" data-col="tax-col"></label>
@@ -4663,13 +4678,13 @@
               <label class="pv-sw"><span>サブコン</span><input type="checkbox" class="pv-col-chk" data-col="sv" checked></label>
             </div>
             <div class="pv-rail-grp">
-              <div class="pv-rail-h3">セクション</div>
+              <div class="pv-rail-h3">表に出す段<small class="pv-rail-scope">この端末</small></div>
               <label class="pv-sw"><span>見積番号/お客様/担当</span><input type="checkbox" class="pv-sec-chk" data-sec="meta" checked></label>
               <label class="pv-sw"><span>引き合い条件</span><input type="checkbox" class="pv-sec-chk" data-sec="cond" checked></label>
-              <label class="pv-sw"><span>貨物ボリューム情報</span><input type="checkbox" class="pv-sec-chk" data-sec="cargo" checked></label>
-              <label class="pv-sw"><span>作業範囲</span><input type="checkbox" class="pv-sec-chk" data-sec="scope" checked></label>
+              <label class="pv-sw"><span>貨物の量</span><input type="checkbox" class="pv-sec-chk" data-sec="cargo" checked></label>
+              <label class="pv-sw"><span>作業の範囲</span><input type="checkbox" class="pv-sec-chk" data-sec="scope" checked></label>
               <label class="pv-sw"><span>条件・リマーク</span><input type="checkbox" class="pv-sec-chk" data-sec="remark" checked></label>
-              <label class="pv-sw"><span>テーブル内リマーク行</span><input type="checkbox" class="pv-sec-chk" data-sec="table-remark" checked></label>
+              <label class="pv-sw"><span>表の中のリマーク行</span><input type="checkbox" class="pv-sec-chk" data-sec="table-remark" checked></label>
               <label class="pv-sw"><span>消費税</span><input type="checkbox" class="pv-sec-chk" data-sec="tax" checked></label>
             </div>
           </div>
@@ -5250,6 +5265,8 @@
 </div><!-- /app -->
 
 
+<!-- Supabase 本体（以前は <head> で読み込み、届くまで画面の表示を止めていた） -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <!-- Supabase 初期化・認証ヘルパー -->
 <script src="shared/supabase.js"></script>
 <!-- 共通モジュール（見積支援と共有） -->
@@ -5283,6 +5300,8 @@
 <script src="js/quote/ui.js"></script>
 <script src="js/quote/ja-en-dict.js"></script>
 <script src="js/quote/quote-pdf.js"></script>
+<script src="js/quote/quote-bulk.js"></script>
+<script src="js/quote/quote-doc-58.js"></script>
 <script src="js/quote/quote-email.js"></script>
 <script src="js/quote/select-mode.js"></script>
 <script src="js/quote/cloud-config.js"></script>
@@ -5290,6 +5309,7 @@
 <script src="js/quote/dash-top.js"></script>
 <script src="js/quote/ops-progress.js"></script>
 <script src="js/quote/help-req.js"></script>
+<script src="js/quote/case-priority.js"></script>
 <script src="js/quote/users.js"></script>
 <script src="js/quote/hazmat-ai-import.js"></script>
 <script src="js/quote/total-float.js"></script>
@@ -5299,6 +5319,7 @@
 <script src="js/quote/subcon-insert.js"></script>
 <script src="js/quote/email-import.js"></script>
 <script src="js/quote/ai-ocr.js"></script>
+<script src="js/quote/ops-import.js"></script>
 <script src="js/quote/subcon-request-mail.js"></script>
 <script src="js/quote/memo-title.js"></script>
 <script src="js/quote/case-info.js"></script>
@@ -5326,6 +5347,7 @@
 <script src="js/quote/preview-phone.js"></script>
 <script src="js/quote/input-grid.js"></script>
 <script src="js/quote/group-header-b.js"></script>
+<script src="js/quote/pt-route-link.js"></script>
 <script src="js/quote/cost-a.js"></script>
 <script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>
@@ -5340,6 +5362,7 @@
 <script src="js/quote/scenario.js"></script>
 <script src="js/quote/compare.js"></script>
 <script src="js/quote/fcl-lcl.js"></script>
+<script src="js/quote/case-combo.js"></script>
 <script src="js/quote/right-rail.js"></script>
 <script src="js/ui-confirm.js"></script>
 <script src="js/announcements.js"></script>
