@@ -2392,6 +2392,8 @@
       });
       if (typeof window.routesNormalize === 'function') window.routesNormalize();   // 採用は 1 本だけ（Design 42-3）
       window._outputPatternView = i;
+      // 明細のパターンを航路につないでいれば、この案で採用される航路で「航路未採用」の行を引き直す
+      if (typeof window.ptRouteHasLinks === 'function' && window.ptRouteHasLinks() && typeof window.recomputeRowValidity === 'function') window.recomputeRowValidity();
       return fn();
     } finally {
       window._outputPatternView = saved.view;
@@ -2399,6 +2401,7 @@
       _currentTransport = saved.transport; _currentSeaSub = saved.sub; _containerEntries = saved.cont;
       if (sel) sel.value = saved.mode;
       (_routeEntries || []).forEach((r, k) => { r.enabled = saved.routes[k]; });
+      if (typeof window.ptRouteHasLinks === 'function' && window.ptRouteHasLinks() && typeof window.recomputeRowValidity === 'function') window.recomputeRowValidity();
       if (placesSwapped) _writePlaces(savedPlaces, false);
       if (incoSwapped && incoSel) { incoSel.value = savedInco; if (typeof window.rowRefreshIncoterms === 'function') window.rowRefreshIncoterms(); }
     }
@@ -3885,6 +3888,18 @@
     return true;
   }
   window.applyRouteMode = _applyRouteMode;
+  // 明細のパターン → 航路のつなぎ（js/quote/pt-route-link.js）が使う：rid の航路が採用中か（見つからなければ null）
+  window.routeAdoptedByRid = function (rid) { const r = (_routeEntries || []).find(x => x.rid === rid); return r ? _rAdopted(r) : null; };
+  window.routeListForLink = function () {
+    return (_routeEntries || []).map(r => ({ rid: r.rid, plan: String(r.plan || '').trim(), carrier: r.carrier || '', mode: ROUTE_MODES[r.mode] ? r.mode : '',
+      label: [r.pol, r.via, r.pod].map(x => String(x || '').trim()).filter(Boolean).join(' → '), adopted: _rAdopted(r), ng: !!r.ng, leg: r.leg || '' }));
+  };
+  // 航路の採用が変わったら、つないだパターンの明細の「航路未採用」を判定し直す（つなぎが無ければ何もしない）
+  function _ptRouteRefresh() {
+    if (typeof window.ptRouteHasLinks !== 'function' || !window.ptRouteHasLinks()) return;
+    if (typeof scheduleUpdateTotals === 'function') scheduleUpdateTotals();
+    if (typeof window.ptRouteSyncHeaders === 'function') setTimeout(window.ptRouteSyncHeaders, 0);
+  }
   // 物量パターン i を表示したときに採用される航路のモード（画面は変えない）
   function _patternRouteMode(i) {
     const pat = _packingPatterns[i];
@@ -4187,6 +4202,7 @@
     _closeRcMenu();
     list.innerHTML = _routeEntries.map((r, i) => (_rlEditIdx === i ? '<div class="z2-rl-slot"></div>' : _routeCardHtml(r, i))).join('');
     _placeRlBox();
+    _ptRouteRefresh();
     if (typeof window.renderQuoteCarrierLinks === 'function') window.renderQuoteCarrierLinks();
     // パターン入力の候補（ptSuggestions）に航路（POL→via→POD）を供給：表記揺れ防止
     const dl = document.getElementById('ptSuggestions');

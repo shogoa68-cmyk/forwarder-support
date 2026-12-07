@@ -150,7 +150,7 @@
     const st = [];
     if (tr.classList.contains('row-pending')) st.push(['要調査', 'is-warn']);
     if (tr.classList.contains('row-hidden-quote')) st.push(['見積書に出さない', 'is-mute']);
-    const why = tr.dataset.outRange === '1' || tr.classList.contains('row-out-range') ? (tr.dataset.outReason === 'condition' ? '条件外' : tr.dataset.outReason === 'incoterms' ? '条件外' : '期間外') : '';
+    const why = tr.dataset.outRange === '1' || tr.classList.contains('row-out-range') ? (tr.dataset.outReason === 'condition' ? '条件外' : tr.dataset.outReason === 'incoterms' ? '条件外' : tr.dataset.outReason === 'route' ? '航路未採用' : '期間外') : '';
     if (why) st.push([why, 'is-mute']);
     const done = tr.classList.contains('row-input-done');
     const b = q('.ca-badges');

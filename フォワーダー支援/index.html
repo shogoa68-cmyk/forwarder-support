@@ -2959,6 +2959,8 @@
             <input type="hidden" id="qf-status" value="下書き中" />
             <input type="hidden" id="qf-versions" value="[]" />
             <input type="hidden" id="qf-follower" value="" />
+            <input type="hidden" id="qf-pt-routes" value="" /><!-- 明細のパターン名 → つないだ航路の rid（JSON・js/quote/pt-route-link.js） -->
+            <input type="hidden" id="qf-sv-routes" value="" /><!-- サブコンの正規キー → つないだ航路の rid の配列（JSON・js/quote/pt-route-link.js） -->
             <input type="hidden" id="qf-follow-log" value="[]" />
             <input type="hidden" id="qf-ops" value="" />
             <input type="hidden" id="qf-core-ref2" value="" />
@@ -5329,6 +5331,7 @@
 <script src="js/quote/preview-phone.js"></script>
 <script src="js/quote/input-grid.js"></script>
 <script src="js/quote/group-header-b.js"></script>
+<script src="js/quote/pt-route-link.js"></script>
 <script src="js/quote/cost-a.js"></script>
 <script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>

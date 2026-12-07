@@ -984,6 +984,8 @@
         ? '<span class="pv-hq-badge pv-ps-badge" title="PROFIT SHARE（代理店へ返す＝マイナス／代理店から受け取る＝プラス）。客先見積もりには出さず、社内利益にだけ計上します">🤝 PROFIT SHARE</span> '
         : d._outRange && d._outReason === 'incoterms'
         ? '<span class="pv-hq-badge pv-oor-badge" title="いまの貿易条件には適用されない行のため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🏷️ 貿易条件外</span> '
+        : d._outRange && d._outReason === 'route'
+        ? '<span class="pv-hq-badge pv-oor-badge" title="つないだ航路を採用していないため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🔗 航路を採用していない</span> '
         : d._outRange && d._outReason === 'condition'
         ? '<span class="pv-hq-badge pv-oor-badge" title="表示条件に合わない行のため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🔀 表示条件外</span> '
         : d._outRange
@@ -1100,7 +1102,8 @@
     const routeFields = (cond.routes && cond.routes.length >= 1)
       ? (_legItems || cond.routes.map((r, i) => ({ r, label: cond.routes.length === 1 ? '航路' : `航路${i + 1}` }))).map(({ r, label }) => ({
           lbl: label,
-          val: [(typeof window.formatRouteCarrierLine === 'function')
+          val: [r.plan ? `【${String(r.plan).trim()}】` : '',
+                (typeof window.formatRouteCarrierLine === 'function')
                   ? window.formatRouteCarrierLine(r)
                   : [r.carrier, r.service ? `(${r.service})` : ''].filter(Boolean).join(' '),
                 [r.pol, r.via, r.pod].filter(Boolean).join(' → '),
@@ -2141,7 +2144,8 @@
     const routePairs = (cExcel.routes && cExcel.routes.length >= 1)
       ? (routeLegItems(cExcel.direction, cExcel.routes, false) || cExcel.routes.map((r, i) => ({ r, label: cExcel.routes.length === 1 ? '航路' : `航路${i + 1}` }))).map(({ r, label }) => [
           label,
-          [(typeof window.formatRouteCarrierLine === 'function')
+          [r.plan ? `【${String(r.plan).trim()}】` : '',
+           (typeof window.formatRouteCarrierLine === 'function')
              ? window.formatRouteCarrierLine(r)
              : [r.carrier, r.service ? `(${r.service})` : ''].filter(Boolean).join(' '),
            [r.pol, r.via, r.pod].filter(Boolean).join(' → '),
