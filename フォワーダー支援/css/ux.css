@@ -2,19 +2,22 @@
 
 /* 記録のお知らせ（左下・1 回だけ） */
 .ux-notice {
-  position: fixed; left: 16px; bottom: 16px; z-index: 1500; max-width: 380px;
+  position: fixed; left: 16px; bottom: 16px; z-index: 1500; max-width: 420px; max-height: calc(100vh - 32px); overflow: auto;
   background: #fff; color: #1f2937; border: 1px solid #c9d3e3; border-radius: 10px;
   box-shadow: 0 8px 24px rgba(16, 24, 40, .16); padding: 14px 16px; font-size: var(--text-sm, 13px); line-height: 1.6;
 }
 .ux-notice-t { font-weight: 700; font-size: var(--text-base, 14px); margin-bottom: 4px; }
 .ux-notice-d { color: #475467; }
+.ux-notice-h { font-weight: 700; margin-top: 8px; color: #1f2937; }
+.ux-notice-l { margin: 2px 0 0; padding-left: 1.2em; color: #475467; }
+.ux-notice-l li { margin: 1px 0; }
 .ux-notice-a { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 .ux-notice-a button {
   min-height: 36px; padding: 0 14px; border-radius: 6px; border: 1px solid #98a2b3; background: #fff;
   color: #1f2937; font: inherit; cursor: pointer;
 }
 .ux-notice-a button.is-pri { background: #2f5fb3; border-color: #2f5fb3; color: #fff; font-weight: 700; }
-@media (max-width: 600px) { .ux-notice { left: 12px; right: 12px; bottom: 76px; max-width: none; } .ux-notice-a button { min-height: 44px; } }
+@media (max-width: 600px) { .ux-notice { left: 12px; right: 12px; bottom: 76px; max-width: none; max-height: calc(100vh - 140px); } .ux-notice-a button { min-height: 44px; } }
 @media print { .ux-notice, .ux-modal { display: none !important; } }
 
 .header .hdr-panel .ux-menu-btn { white-space: normal; text-align: left; }

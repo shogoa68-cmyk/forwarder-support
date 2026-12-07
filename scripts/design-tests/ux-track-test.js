@@ -1,5 +1,5 @@
 // 📈 使われ方の記録（js/ux-track.js）と 📊 分析（js/ux-analysis.js）の確認。偽の Supabase で、
-// お知らせ・押した記録・入力の記録（中身は残さない）・名前の伏せ字・画面の記録・まとめて送る・止める・SQL 未実行・分析画面を確かめる。
+// お知らせ（止められない・役立て方と匿名の説明）・押した記録・入力の記録（中身は残さない）・名前の伏せ字・画面の記録・まとめて送る・止める・SQL 未実行・分析画面を確かめる。
 //   node scripts/design-tests/ux-track-test.js   （W=390 でスマホ幅）
 const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
 const http = require('http'), fs = require('fs'), path = require('path');
@@ -13,7 +13,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const W = +(process.env.W || 1400), mobile = W <= 600;
   const ctx = await b.newContext({ viewport: { width: W, height: 900 }, locale: 'ja-JP', hasTouch: mobile, isMobile: mobile });
   await ctx.addInitScript(() => {
-    try { localStorage.setItem('fwd.uxTrackTest', '1'); localStorage.setItem('fwd.uiMode', 'detail'); } catch (e) {}
+    try { localStorage.setItem('fwd.uxTrackTest', '1'); localStorage.setItem('fwd.uxTrack', 'off'); localStorage.setItem('fwd.uiMode', 'detail'); } catch (e) {}
     const ME = 'me@x.com';
     window.__rpc = []; window.__uxMissing = false;
     const SUM = { since: '2026-11-01', screen: '', events: 120, sessions: 9,
@@ -40,7 +40,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.waitForTimeout(2500);
   const st = await p.evaluate(() => window.uxTrack.state());
   ok('ログイン中は記録が動く', st.enabled, st);
+  ok('以前の「止める」の保存値があっても記録する', st.enabled && await p.evaluate(() => localStorage.getItem('fwd.uxTrack') === null));
   ok('お知らせが 1 回出る', await p.locator('#uxNotice').isVisible());
+  const nt = await p.evaluate(() => document.getElementById('uxNotice').textContent);
+  ok('お知らせに役立て方と匿名の説明がある', /何に役立てるか/.test(nt) && /名前なし（匿名）/.test(nt) && /記録しません/.test(nt), nt);
+  ok('お知らせに「止める」ボタンは無い', await p.evaluate(() => document.querySelectorAll('#uxNotice button').length === 1 && !document.querySelector('#uxNotice [data-ux="off"]')));
   await p.click('#uxNotice [data-ux="ok"]');
   ok('「わかりました」で閉じ、二度と出さない', await p.evaluate(() => !document.getElementById('uxNotice') && localStorage.getItem('fwd.uxNotice_v1') === '1'));
   const ev = () => p.evaluate(() => [].concat(...window.uxTrack.queue().map(b => b.e)));
@@ -78,17 +82,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   // ☰ のメニュー・止める
   await p.evaluate(() => window.uxTrack._tick());
-  ok('☰ に「使い方の記録」がある', await p.evaluate(() => { const b = document.getElementById('uxToggleBtn'); return !!b && !b.hidden && /記録中/.test(b.textContent); }));
+  ok('☰ に「使い方の記録」がある', await p.evaluate(() => { const b = document.getElementById('uxInfoBtn'); return !!b && !b.hidden && /記録について/.test(b.textContent); }));
   ok('管理者にはアカウントに「使われ方の分析」', await p.evaluate(() => { const b = document.getElementById('uxAnalysisBtn'); return !!b && !b.hidden; }));
-  await p.click('#uxT3'); await p.waitForTimeout(100);
-  await p.evaluate(() => document.getElementById('uxToggleBtn').click());
-  const st2 = await p.evaluate(() => window.uxTrack.state());
-  ok('止めると記録しない・まだ送っていない分も捨てる', !st2.enabled && !st2.userOn && st2.queued === 0, st2);
-  await p.click('#uxT3');
-  ok('止めている間は押しても記録しない', (await p.evaluate(() => window.uxTrack.state().queued)) === 0);
-  ok('メニューの文字が「止めています」に', await p.evaluate(() => /止めています/.test(document.getElementById('uxToggleBtn').textContent)));
-  await p.evaluate(() => document.getElementById('uxToggleBtn').click());
-  ok('再開できる', await p.evaluate(() => window.uxTrack.state().enabled));
+  await p.evaluate(() => document.getElementById('uxInfoBtn').click());
+  ok('☰ の項目で説明をもう一度読める', await p.locator('#uxNotice').isVisible());
+  await p.click('#uxNotice [data-ux="ok"]');
+  ok('説明を閉じても記録は続く', await p.evaluate(() => window.uxTrack.state().enabled));
+  ok('止める入口は無い', await p.evaluate(() => !window.uxTrack.setOn && !document.getElementById('uxToggleBtn')));
 
   // 分析の画面
   await p.evaluate(() => { window._myRole = 'admin'; window.uxAnalysisOpen(); });

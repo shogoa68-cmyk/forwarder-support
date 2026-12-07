@@ -5,10 +5,11 @@
    名前なし（ページごとの乱数 sid だけ）で記録し、まとめて Supabase へ送る。
    ・入力した中身（金額・お客様名・文章）は記録しない（欄の名前だけ）。
    ・お客様の一覧・明細の表などの中で押したものは、部品の目印だけにして文字を残さない。
-   ・ログイン中だけ・本人がいつでも止められる（☰ →「使い方の記録」・localStorage fwd.uxTrack='off'）。
+   ・ログイン中だけ。記録は止められない（最初にお知らせで、何に使うか・名前なしであることを伝える。
+     ☰ →「使い方の記録について」でいつでも読み直せる）。
    ・送り先は docs/sql/ux-events.sql の ux_record()。SQL が未実行なら記録をやめる。
    ・自動テスト（navigator.webdriver）では localStorage fwd.uxTrackTest='1' のときだけ動く。
-   窓口：window.uxTrack = { state, flush, setOn, keyOf, labelOf, queue }
+   窓口：window.uxTrack = { state, flush, showInfo, keyOf, labelOf, queue }
    ============================================================ */
 (function () {
   'use strict';
@@ -29,7 +30,9 @@
   var sending = false, missing = ss(MISS_KEY) === '1';
 
   function testMode() { return !!navigator.webdriver; }
-  function userOn() { return ls(OFF_KEY) !== 'off'; }
+  // 記録は止められない（以前の「止める」の保存値は消す）
+  ls(OFF_KEY, null);
+  function userOn() { return true; }
   function loggedIn() { try { return !!(window.cloudCurrentUser && window.cloudCurrentUser()); } catch (e) { return false; } }
   function enabled() {
     if (missing || !userOn() || !loggedIn()) return false;
@@ -208,43 +211,38 @@
   }
 
   // ---------------- お知らせ・メニュー ----------------
-  function showNotice() {
-    if (ls(SEEN_KEY) || $('uxNotice') || !enabled()) return;
-    var d = document.createElement('div'); d.id = 'uxNotice'; d.className = 'ux-notice'; d.setAttribute('role', 'status');
-    d.innerHTML = '<div class="ux-notice-t">📈 使いやすさの改善のため、操作を<b>名前なし</b>で記録しています</div>' +
-      '<div class="ux-notice-d">押した場所・入力した欄の名前・移った画面だけを記録します。入力した中身（金額・お客様名・文章）は記録しません。90 日で消えます。</div>' +
-      '<div class="ux-notice-a"><button type="button" data-ux="off">記録を止める</button><button type="button" class="is-pri" data-ux="ok">わかりました</button></div>';
+  var INFO_HTML =
+    '<div class="ux-notice-t">📈 アプリを使いやすくするため、操作を<b>名前なし</b>で記録しています</div>' +
+    '<div class="ux-notice-h">何に役立てるか</div>' +
+    '<ul class="ux-notice-l"><li>よく使うボタンを、押しやすい場所へ動かす</li><li>入れ直しが多い欄（迷いやすい欄）の説明や並びを直す</li><li>見積の途中で止まりやすいステップを見つけて、手順を分かりやすくする</li><li>ほとんど使われていない機能を整理して、画面をすっきりさせる</li></ul>' +
+    '<div class="ux-notice-h">名前なし（匿名）です</div>' +
+    '<ul class="ux-notice-l"><li>だれの操作かは記録しません（名前・メールアドレスは残りません）</li><li>記録するのは、押した場所・入力した欄の名前・移った画面だけです</li><li>入力した中身（金額・お客様名・文章）は記録しません</li><li>見られるのは管理者だけで、それも全体の集計だけです。90 日で自動的に消えます</li></ul>';
+  function showNotice(force) {
+    if ($('uxNotice')) return;
+    if (!force && (ls(SEEN_KEY) || !enabled())) return;
+    var d = document.createElement('div'); d.id = 'uxNotice'; d.className = 'ux-notice'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', '使い方の記録について');
+    d.innerHTML = INFO_HTML + '<div class="ux-notice-a"><button type="button" class="is-pri" data-ux="ok">わかりました</button></div>';
     d.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-ux]'); if (!b) return;
-      ls(SEEN_KEY, '1');
-      if (b.getAttribute('data-ux') === 'off') setOn(false);
-      d.remove();
+      if (!e.target.closest('[data-ux="ok"]')) return;
+      ls(SEEN_KEY, '1'); d.remove();
     });
     document.body.appendChild(d);
   }
-  function setOn(on) {
-    ls(OFF_KEY, on ? null : 'off');
-    if (!on) ls(Q_KEY, null);                      // 止めたら、まだ送っていない分も捨てる
-    syncMenu();
-    if (typeof window.quoteShowToast === 'function') window.quoteShowToast(on ? '使い方の記録を再開しました（名前なし）' : '使い方の記録を止めました', 'info', 3500);
-    if (on) { curScreen = ''; checkScreen(); }
-  }
+  function showInfo() { var d = $('uxNotice'); if (d) d.remove(); showNotice(true); }
   function syncMenu() {
     var mp = $('hdrMenuPanel');
-    if (mp && !$('uxToggleBtn')) {
+    if (mp && !$('uxInfoBtn')) {
       var p = document.createElement('p'); p.className = 'hdr-panel-label'; p.id = 'uxMenuLabel'; p.textContent = '使い方の記録';
-      var b = document.createElement('button'); b.type = 'button'; b.id = 'uxToggleBtn'; b.className = 'hdr-cloud-mgr ux-menu-btn';
-      b.addEventListener('click', function () { setOn(!userOn()); });
+      var b = document.createElement('button'); b.type = 'button'; b.id = 'uxInfoBtn'; b.className = 'hdr-cloud-mgr ux-menu-btn';
+      b.addEventListener('click', showInfo);
       mp.appendChild(p); mp.appendChild(b);
     }
-    var tb = $('uxToggleBtn');
+    var tb = $('uxInfoBtn');
     if (tb) {
-      var on = userOn();
       tb.hidden = !loggedIn() || missing;
       if ($('uxMenuLabel')) $('uxMenuLabel').hidden = tb.hidden;
-      tb.textContent = on ? '📈 記録中（名前なし）― 押すと止める' : '⏸ 止めています ― 押すと再開';
-      tb.title = '押した場所・入力した欄の名前・移った画面だけを、名前なしで記録します（入力した中身は記録しません・90 日で消えます）';
-      tb.setAttribute('aria-pressed', on ? 'true' : 'false');
+      tb.textContent = '📈 使い方の記録について（名前なし）';
+      tb.title = '何を記録して、何に役立てるか';
     }
     var ap = $('hdrAcctPanel');
     if (ap && !$('uxAnalysisBtn')) {
@@ -264,7 +262,7 @@
     syncMenu();
     var on = enabled();
     if (on && !wasOn) { curScreen = ''; checkScreen(); showNotice(); flush(); }
-    if (!on && $('uxNotice')) $('uxNotice').remove();
+    if (!on && $('uxNotice') && !loggedIn()) $('uxNotice').remove();
     wasOn = on;
   }
   function init() {
@@ -281,7 +279,7 @@
 
   window.uxTrack = {
     state: function () { return { enabled: enabled(), userOn: userOn(), missing: missing, sid: sid, screen: curScreen, visit: visit, queued: qCount() }; },
-    flush: flush, setOn: setOn, keyOf: keyOf, labelOf: labelOf, areaOf: areaOf, screenNow: screenNow,
+    flush: flush, showInfo: showInfo, keyOf: keyOf, labelOf: labelOf, areaOf: areaOf, screenNow: screenNow,
     queue: function () { return readQ(); },
     _tick: tick,
   };
