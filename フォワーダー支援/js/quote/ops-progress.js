@@ -345,10 +345,12 @@
       '<button type="button" class="opm-help" data-opm="help" aria-expanded="false" aria-label="この画面の説明" title="この画面の説明">?</button>' +
       '</div>' +
       '<div class="opm-head-prog" id="opmHeadProg"></div>' +
+      '<span class="opm-head-more"><button type="button" class="opm-more-b opm-head-mb" data-opm="headmore" aria-haspopup="menu" aria-expanded="false" aria-label="そのほかの操作" title="分納・レギュラー・ひな形から作り直す">⋯</button><div class="opm-menu opm-head-menu" id="opmHeadMenu" role="menu" hidden></div></span>' +
       '<button type="button" class="opm-x" data-opm="close" aria-label="閉じる">✕</button></div>' +
       '<div class="opm-body" id="opmBody"></div></div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', e => {
+      { const hm = e.target.closest && e.target.closest('.opm-head-more'); if (!hm || (e.target.closest && e.target.closest('#opmHeadMenu [data-opm]'))) headMenu(false); }
       if (e.target === ov) return close();
       const b = e.target.closest('[data-opm]'); if (!b) { if (!e.target.closest('.opm-menu')) closeMenus(); return; }
       const act = b.dataset.opm, i = +b.dataset.i;
@@ -376,8 +378,11 @@
       else if (act === 'del') del(i);
       else if (act === 'dup') dup(i);
       else if (act === 'add') add();
+      else if (act === 'prenew') addLinked(i, b.dataset.s === '1');
+      else if (act === 'prenewx') { _cur.preNew = null; render(); }
       else if (act === 'rename') rename(i);
-      else if (act === 'reset') reset();
+      else if (act === 'reset') { headMenu(false); reset(); }
+      else if (act === 'headmore') headMenu($('opmHeadMenu').hidden);
       else if (act === 'list') { close(); opsGoTab('active'); }
       else if (act === 'card') toggleCard(b.dataset.id);
       else if (act === 'wstate') setWState(i, b.dataset.v);
@@ -394,7 +399,8 @@
       else if (act === 'gsave') saveGuide(i, b.dataset.s || 'all', b.dataset.k || '');
       else if (act === 'chip') { const x = _cur.st.s[i]; if (x) { const c = b.dataset.c; _cur.chip = _cur.chip && _cur.chip.id === x.id && _cur.chip.c === c ? null : { id: x.id, c }; render(); } }
       else if (act === 'rec') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = !_cur.rec[id]; render(); }
-      else if (act === 'recwrite') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = true; render(); const ta = $('opmBody').querySelector('.opc-n-in[data-i="' + i + '"]'); if (ta) ta.focus(); }
+      else if (act === 'ctab') { _cur.ctab = _cur.ctab || {}; _cur.ctab[b.dataset.id] = b.dataset.v; render(); }
+      else if (act === 'recwrite') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = true; _cur.ctab = _cur.ctab || {}; _cur.ctab[id] = 'rec'; render(); const ta = $('opmBody').querySelector('.opc-n-in[data-i="' + i + '"]'); if (ta) ta.focus(); }
       else if (act === 'promote') promote(i, b.dataset.t, b.dataset.id);
       else if (act === 'nadd') addNote(i);
       else if (act === 'ndel') delNote(b.dataset.id);
@@ -413,6 +419,7 @@
       if (t.matches('.opm-due')) setDue(+t.dataset.i, t.value);
       if (t.matches('.opc-due')) setDue(+t.dataset.i, t.value);
       else if (t.matches('.opc-who')) setWho(+t.dataset.i, t.value);
+      else if (t.matches('.opc-pre-add, .opc-suc-add') && t.value === '__new') { const x = _cur.st.s[+t.dataset.i]; if (x) { _cur.preNew = { id: x.id, suc: t.matches('.opc-suc-add') }; render(); const n = $('opmBody').querySelector('.opc-pre-new'); if (n) n.focus(); } }
       else if (t.matches('.opc-pre-add') && t.value) setPre(+t.dataset.i, t.value, true);
       else if (t.matches('.opc-suc-add') && t.value) setPre(+t.dataset.i, t.value, true, true);
       else if (t.matches('.opc-sv')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 80); if ((x.sv || '') === v) return; if (v) x.sv = v; else delete x.sv; _cur.gedit = ''; commit(); }
@@ -431,6 +438,10 @@
     ov.addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.id === 'opmAddIn' && !e.isComposing) { e.preventDefault(); add(); }
       else if (e.key === 'Enter' && !e.isComposing && e.target.matches && e.target.matches('.opc-ln-u, .opc-ln-t')) { e.preventDefault(); addLinks(+e.target.dataset.i); }
+      else if (e.target.matches && e.target.matches('.opc-pre-new') && !e.isComposing) {
+        if (e.key === 'Enter') { e.preventDefault(); addLinked(+e.target.dataset.i, e.target.dataset.s === '1'); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); _cur.preNew = null; render(); }
+      }
     });
     // 添付ファイルの欄へドラッグ＆ドロップ
     ov.addEventListener('dragover', e => { const z = e.target.closest && e.target.closest('.opc-files'); if (!z || readOnlyFiles()) return; e.preventDefault(); z.classList.add('is-drag'); });
@@ -438,9 +449,11 @@
     ov.addEventListener('drop', e => { const z = e.target.closest && e.target.closest('.opc-files'); if (!z) return; e.preventDefault(); z.classList.remove('is-drag'); if (readOnlyFiles()) return; uploadFiles(+z.dataset.i, e.dataTransfer && e.dataTransfer.files); });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
+      if (e.target && e.target.matches && e.target.matches('#opmModal .opc-pre-new')) return;   // 新しい作業の名前の欄は、その欄だけ閉じる（下の ov の keydown）
       if ($('opmMs') && !$('opmMs').hidden) { e.stopPropagation(); e.__opsHandled = true; msClose(); return; }   // 🗺 マイルストーンを先に閉じる
       if ($('opmModal') && !$('opmModal').hidden && !document.querySelector('.confirm-overlay')) {
         e.stopPropagation(); e.__opsHandled = true;
+        if ($('opmHeadMenu') && !$('opmHeadMenu').hidden) { headMenu(false); return; }
         if (closeMenus()) return;   // 開いている［⋯］を先に閉じる
         close();
       }
@@ -488,6 +501,7 @@
     if (lockedBy) h += '<p class="opm-lock">🔒 ' + esc(nameOf(lockedBy)) + ' さんがこの案件を編集中のため、いまは見るだけです。</p>';
     else if (ro) h += '<p class="opm-lock">ログインすると記録できます。</p>';
     if (!isJob) h += splitSecHtml(_cur.id, ro);
+    $('opmHeadMenu').innerHTML = headMenuHtml(isJob, ro);
     h += msInlineHtml(st, today);
     h += dlSecHtml(st, ro, today);
     h += '<div class="opm-steps-h"><h4 class="opm-sec-h">☑ 作業<small>作業名を押すと、手順・担当・やりとりのカード</small></h4>' +
@@ -699,6 +713,18 @@
     _cur.st.s.push(x);
     if (k === 'irr') _cur.open = x.id;   // 何が起きたかを書けるようにカードを開く
     commit(k === 'irr' ? '⚠ 業務：イレギュラーの作業「' + v + '」を追加' : '').then(() => { const n = $('opmAddIn'); if (n) n.focus(); });
+  }
+  // 前の作業・後続の作業を、その場で新しく作ってつなぐ（前＝この作業の直前・後続＝直後に入れる）
+  function addLinked(i, suc) {
+    if (readOnly()) return;
+    const x = _cur.st.s[i], n = $('opmBody').querySelector('.opc-pre-new'); if (!x) return;
+    const v = (n && n.value || '').trim().slice(0, 60);
+    if (!v) { if (n) n.focus(); return; }
+    const y = { id: newId(), l: v, d: false, at: '', by: '', due: '' };
+    _cur.st.s.splice(suc ? i + 1 : i, 0, y);
+    _cur.preNew = null;
+    setPre(_cur.st.s.indexOf(x), y.id, true, suc);
+    toast('＋ 作業「' + v + '」を足して、' + (suc ? '後続' : '前') + 'の作業につなぎました', 'success', 3000);
   }
   function rename(i) {
     if (readOnly()) return;
@@ -971,8 +997,12 @@
     if (dlx && dlDiff(x, dlx)) h += '<div class="opc-row opc-dlsync"><span class="opc-dlsync-m">⚠ 締め切り「' + esc(stripLeg(dlLabel(st, dlx))) + '」は ' + (dlx.d ? md(dlx.d) : '日付なし') + '、この作業の期限は ' + (x.due ? md(x.due) : '日付なし') + ' で、日付が違います。正しい日付のほうを選んでください。</span>' +
       (ro ? '' : '<button type="button" class="opm-btn" data-opm="dlsync" data-i="' + i + '" data-v="dl">締め切りの日付（' + (dlx.d ? md(dlx.d) : 'なし') + '）にそろえる</button><button type="button" class="opm-btn" data-opm="dlsync" data-i="' + i + '" data-v="step">作業の期限（' + (x.due ? md(x.due) : 'なし') + '）にそろえる</button>') + '</div>';
     h += '</section>';
+    // スマホだけ：［📖 やり方｜🗂 記録 N］のタブ（開いたときは「やり方」）
+    const ctab = (_cur.ctab && _cur.ctab[x.id]) || 'how';
+    const nRec = (NOTES.missing ? 0 : notesOf(x).length) + (FILES.missing ? 0 : filesOf(x).length) + linksOf(x).length + (k === 'irr' ? 1 : 0);
+    h += '<div class="opc-tabs" role="tablist"><button type="button" role="tab" data-opm="ctab" data-id="' + esc(x.id) + '" data-v="how" aria-selected="' + (ctab === 'how') + '">📖 やり方</button><button type="button" role="tab" data-opm="ctab" data-id="' + esc(x.id) + '" data-v="rec" aria-selected="' + (ctab === 'rec') + '">🗂 記録 ' + nRec + '</button></div>';
     // ② この作業のやり方（手順書になる部分・共有）
-    h += '<section class="opc-how"><div class="opc-how-h"><h5>📖 この作業のやり方</h5><small>手順書になる部分 ・ 次の案件にも出ます</small></div><div class="opc-how-b">';
+    h += '<section class="opc-how' + (ctab === 'how' ? ' is-tab' : '') + '"><div class="opc-how-h"><h5>📖 この作業のやり方</h5><small>手順書になる部分 ・ 次の案件にも出ます</small></div><div class="opc-how-b">';
     if (GUIDE.missing) h += '<p class="opc-miss">やり方を共有するには、管理者が Supabase で <code>docs/sql/ops-cards.sql</code> を実行してください。</p>';
     else {
       let any = false;
@@ -1006,7 +1036,7 @@
     const promo = (src, id, txt) => ro || !logged || GUIDE.missing ? '' : pmHas(src + ':' + id)
       ? '<span class="opc-promo is-done">✓ 手順に入れた</span>'
       : '<button type="button" class="opc-promo" data-opm="promote" data-i="' + i + '" data-t="' + src + '" data-id="' + esc(id) + '">📖 手順に入れる</button>';
-    h += '<section class="opc-rec' + (recOpen ? ' is-open' : '') + '"><div class="opc-rec-h"><button type="button" class="opc-rec-tog" data-opm="rec" data-id="' + esc(x.id) + '" aria-expanded="' + recOpen + '">' + (recOpen ? '▾' : '▸') + ' 🗂 この案件の記録</button>' + SCOPE_TAG('case') +
+    h += '<section class="opc-rec' + (recOpen ? ' is-open' : '') + (ctab === 'rec' ? ' is-tab' : '') + '"><div class="opc-rec-h"><button type="button" class="opc-rec-tog" data-opm="rec" data-id="' + esc(x.id) + '" aria-expanded="' + recOpen + '">' + (recOpen ? '▾' : '▸') + ' 🗂 この案件の記録</button>' + SCOPE_TAG('case') +
       '<small class="opc-rec-sum">💬 やりとり ' + ns.length + ' ・ 📎 添付 ' + fs.length + ' ・ 🔗 リンク ' + ln.length + ' ・ ⚠ イレギュラー ' + (k === 'irr' ? 1 : 0) + '</small>' +
       (logged && !NOTES.missing ? '<button type="button" class="opm-btn opc-rec-write" data-opm="recwrite" data-i="' + i + '" data-id="' + esc(x.id) + '">💬 書く</button>' : '') + '</div>';
     h += '<div class="opc-rec-b"' + (recOpen ? '' : ' hidden') + '>';
@@ -1045,6 +1075,9 @@
       if (logged) h += '<label class="opc-f-drop"><input type="file" class="opc-f-in" data-i="' + i + '" multiple hidden>＋ ファイルを選ぶ<small>またはここへドラッグ</small></label>';
     }
     h += '</div></div></section>';
+    // スマホだけ：下に固定の［💬 書く］［✓ 済みにする］
+    if (!ro) h += '<div class="opc-mbar">' + (logged && !NOTES.missing ? '<button type="button" class="opm-btn" data-opm="recwrite" data-i="' + i + '" data-id="' + esc(x.id) + '">💬 書く</button>' : '') +
+      '<button type="button" class="opm-btn opm-btn-pri" data-opm="toggle" data-i="' + i + '">' + (x.d ? '↩ 済みを取り消す' : '✓ 済みにする') + '</button></div>';
     return h + '</div>';
   }
   // ⛓ 前の作業・後続の作業の欄（作業カードの中）
@@ -1053,17 +1086,21 @@
       (ro ? '' : '<button type="button" class="opc-n-del" data-opm="' + kind + '" data-i="' + i + '" data-id="' + esc(y.id) + '" title="つなぎを外す" aria-label="' + esc(y.l) + ' とのつなぎを外す">✕</button>') + '</span>';
     const opts = (list) => list.map(y => '<option value="' + esc(y.id) + '">' + esc(y.l) + '</option>').join('');
     const pre = preSteps(st, x), suc = sucSteps(st, x);
+    // 選択肢に無い作業は、その場で作ってつなぐ（名前を入れて［追加してつなぐ］・Enter でも）
+    const newRow = sc => ro || !(_cur.preNew && _cur.preNew.id === x.id && !!_cur.preNew.suc === sc) ? '' :
+      '<span class="opc-pre-newrow"><input type="text" class="opc-pre-new" data-i="' + i + '" data-s="' + (sc ? 1 : 0) + '" maxlength="60" placeholder="' + (sc ? '後続' : '前') + 'の作業の名前（例：' + (sc ? '請求書の発行' : '書類の受領') + '）" aria-label="新しい' + (sc ? '後続' : '前') + 'の作業の名前">' +
+      '<button type="button" class="opm-btn opm-btn-pri" data-opm="prenew" data-i="' + i + '" data-s="' + (sc ? 1 : 0) + '">追加してつなぐ</button><button type="button" class="opm-link" data-opm="prenewx">やめる</button></span>';
     const canP = st.s.filter(y => y !== x && pre.indexOf(y) < 0 && canPre(st, x, y));
     const canS = st.s.filter(y => y !== x && suc.indexOf(y) < 0 && canPre(st, y, x));
     let h = '<div class="opc-row opc-pre"><span class="opc-l">前の作業</span><span class="opc-pre-list">' +
       (pre.length ? pre.map(y => chip(y, 'predel')).join('') : '<small class="opc-empty-in">なし</small>') + '</span>' +
-      (ro || !canP.length ? '' : '<select class="opc-pre-add" data-i="' + i + '" aria-label="前の作業を足す"><option value="">＋ 前の作業を足す</option>' + opts(canP) + '</select>') +
+      (ro ? '' : '<select class="opc-pre-add" data-i="' + i + '" aria-label="前の作業を足す"><option value="">＋ 前の作業を足す</option>' + opts(canP) + '<option value="__new">＋ 新しい作業を作って入れる…</option></select>') + newRow(false) +
       '<small class="opc-hint">ここに入れた作業が済むまで、この作業に「⛓ 待ち」の札が付き、並びもその後ろになります</small></div>';
     if (which === 'pre') return h;
     if (which === 'suc') h = '';
     h += '<div class="opc-row opc-pre"><span class="opc-l">後続の作業</span><span class="opc-pre-list">' +
       (suc.length ? suc.map(y => chip(y, 'sucdel')).join('') : '<small class="opc-empty-in">なし</small>') + '</span>' +
-      (ro || !canS.length ? '' : '<select class="opc-suc-add" data-i="' + i + '" aria-label="後続の作業を足す"><option value="">＋ 後続の作業を足す</option>' + opts(canS) + '</select>') +
+      (ro ? '' : '<select class="opc-suc-add" data-i="' + i + '" aria-label="後続の作業を足す"><option value="">＋ 後続の作業を足す</option>' + opts(canS) + '<option value="__new">＋ 新しい作業を作って入れる…</option></select>') + newRow(true) +
       '<small class="opc-hint">この作業が済んでから行う作業（例：本船入港・A/N のあとの D/O リリース）</small></div>';
     return h;
   }
@@ -1166,8 +1203,14 @@
     const bandTxt = !all.length ? '日程・締め切り（まだありません）'
       : top ? '<b class="is-' + top.state + '">' + esc(stripLeg(top.x.virt ? top.x.l : dlLabel(st, top.x))) + ' ' + md(top.x.d) + '（' + relText(top.x.d, today) + '）</b>' + (others.length ? '<span class="opm-dl-oth"> ・ ほか ' + others.length + '件（' + esc(otherNames) + '）</span>' : '')
       : '日程・締め切り（' + all.length + '件・日付は未定）';
+    // 締め切りのチップ 1 行（Design 60）：過ぎた＝赤・未定＝点線・押すとその場所へ・［編集 ▾］で表
+    const chipOf = i => { const x = all[i], stt = dlState(st, x, today), lb = stripLeg(x.virt ? x.l : dlLabel(st, x));
+      return '<button type="button" class="opm-dlc is-' + (x.d ? stt : 'none') + '" data-opm="msgo" data-sid="' + esc(x.virt ? x.sid : '') + '" data-dl="' + esc(x.virt ? '' : x.id) + '" title="' + esc(lb + (x.d ? '（' + relText(x.d, today) + '）' : '（日付は未定）')) + '">' + esc(lb) + ' ' + (x.d ? md(x.d) + (stt === 'over' ? ' ・ ' + relText(x.d, today) : '') : '未定') + '</button>'; };
     let h = '<section class="opm-dl' + (_cur.dlOpen ? ' is-open' : '') + '">' +
-      '<button type="button" class="opm-dl-band' + (top ? ' is-' + top.state : '') + '" data-opm="dltoggle" aria-expanded="' + !!_cur.dlOpen + '"><span class="opm-dl-band-t">📅 ' + bandTxt + (nCand ? ' <em class="opm-dl-band-c">🛰 COLINS の新しい日付 ' + nCand + '</em>' : '') + '</span><span class="opm-dl-band-r">日程・締め切り ' + (_cur.dlOpen ? '▴' : '▾') + '</span></button>' +
+      '<div class="opm-dl-band' + (top ? ' is-' + top.state : '') + '"><span class="opm-dl-band-l">📅 締め切り</span><span class="opm-dl-chips">' +
+      (all.length ? ord0.filter(i => { const stt = dlState(st, all[i], today); return stt !== 'met'; }).map(chipOf).join('') : '<small class="opm-dl-none">まだありません</small>') +
+      (nCand ? '<em class="opm-dl-band-c">🛰 COLINS の新しい日付 ' + nCand + '</em>' : '') + '</span>' +
+      '<button type="button" class="opm-link opm-dl-edit" data-opm="dltoggle" aria-expanded="' + !!_cur.dlOpen + '">' + (_cur.dlOpen ? '閉じる ▴' : '編集 ▾') + '</button></div>' +
       '<div class="opm-dl-body"><p class="opm-dl-hint">日付の早い順に自動で並びます（日付のないものは ⠿ で並べ替え）。作業とつないだ締め切りは、その作業が済むと「済み」になります。</p>';
     h += all.length ? '<div class="opm-dl-list">' + dlOrder(st, today, all).map(i => {
       const x = all[i], state = dlState(st, x, today);
@@ -1296,19 +1339,38 @@
   }
   // チェックリストの上に常に出す小さなマイルストーン（押すとその場所へ・［⤢ 大きく表示］で全体のサブ画面）
   function msKeyOf() { return _cur ? (_cur.kind === 'job' ? 'j:' + _cur.jobId + ':' + (_cur.shipId || '') : 'q:' + _cur.id) : ''; }
+  // チェックリストの上の 1 行（Design 60）：期間・小さな線（点＝締め切り・作業の期限／縦の線＝今日）・次・［⤢ 図］
   function msInlineHtml(st, today) {
     const dt = msData(st, today), N = dt.dated.length;
     const met = dt.dated.filter(x => x.state === 'met').length, over = dt.dated.filter(x => x.state === 'over').length;
     const next = dt.dated.find(x => x.state !== 'met' && x.state !== 'past' && x.d >= today);
-    let h = '<section class="opm-msi" aria-label="マイルストーン"><div class="opm-msi-h"><h4 class="opm-sec-h">🗺 マイルストーン</h4>';
-    if (N) h += '<span class="opm-msi-sum">' + md(dt.dated[0].d) + '〜' + md(dt.dated[N - 1].d) + ' ・ 済み ' + met + '/' + N +
-      (over ? ' ・ <b class="is-over">過ぎた ' + over + '</b>' : '') +
-      (next ? ' ・ 次：' + esc(next.l) + '（' + md(next.d) + '・' + relText(next.d, today) + '）' : '') + '</span>';
-    h += '<button type="button" class="opm-link opm-msi-big" data-opm="ms" title="大きな画面で全体を見る（凡例・日付未定の一覧つき）">⤢ 大きく表示</button></div>';
-    if (!N) h += '<p class="opm-msi-empty">締め切りや作業の期限に日付を入れると、ここに日付の順につながって並びます。</p>';
-    else h += msLineHtml(dt, today, true);
-    if (dt.undated.length) h += '<small class="opm-msi-und">日付未定 ' + dt.undated.length + '件（' + dt.undated.slice(0, 4).map(x => esc(x.l)).join('・') + (dt.undated.length > 4 ? ' ほか' : '') + '）</small>';
-    return h + '</section>';
+    let h = '<section class="opm-msi is-compact" aria-label="マイルストーン"><span class="opm-msi-t">🗺 ' + (N ? md(dt.dated[0].d) + '〜' + md(dt.dated[N - 1].d) : 'マイルストーン') + '</span>';
+    if (!N) h += '<p class="opm-msi-empty">締め切りや作業の期限に日付を入れると、ここに日付の順に並びます。</p>';
+    else {
+      const ds = dt.nodes.map(n => n.d), a = ds[0], z = ds[ds.length - 1], span = Math.max(1, daysBetween(a, z));
+      const pos = d => Math.round(daysBetween(a, d) / span * 1000) / 10;
+      h += '<ol class="opm-msi-track" aria-hidden="false">' + dt.nodes.map(n => n.todayOnly
+        ? '<li class="opm-msi-now" style="left:' + pos(n.d) + '%" title="今日"></li>'
+        : '<li class="opm-ms-node is-' + n.state + (n.today ? ' is-today' : '') + '" data-d="' + n.d + '" style="left:' + pos(n.d) + '%">' + n.items.map(x => msItemHtml(x, true)).join('') + '</li>').join('') + '</ol>';
+      h += '<span class="opm-msi-sum">' + (next ? '次：<b>' + esc(next.l) + ' ' + md(next.d) + '（' + relText(next.d, today) + '）</b>' : '済み ' + met + '/' + N) +
+        '<span class="opm-msi-sub"> ・ 済み ' + met + '/' + N + (over ? ' ・ <b class="is-over">過ぎた ' + over + '</b>' : '') + '</span></span>';
+    }
+    return h + '<button type="button" class="opm-link opm-msi-big" data-opm="ms" title="大きな図で全体を見る（凡例・日付未定の一覧つき）">⤢ 図</button></section>';
+  }
+  function headMenuHtml(isJob, ro) {
+    const it = (opm, txt, extra) => '<button type="button" role="menuitem" data-opm="' + opm + '"' + (extra || '') + '>' + txt + '</button>';
+    let h = '';
+    if (!isJob && !ro && !JOBS.missing && JOBS.loaded && !splitsOf(_cur.id).length) {
+      const pidA = esc(encodeURIComponent(_cur.id));
+      h += it('split', '📦 分納に分ける', ' data-pid="' + pidA + '" title="同じ見積の貨物を何回かに分けて出すとき"') + it('regular', '🔁 レギュラーにする（料金固定）', ' data-pid="' + pidA + '" title="料金が固定で繰り返す取引のとき"');
+    }
+    if (!ro) h += it('reset', 'ひな形から作り直す…');
+    h += it('list', '📦 進行管理で一覧を見る');
+    return h;
+  }
+  function headMenu(on) {
+    const m = $('opmHeadMenu'), b = $('opmModal') && $('opmModal').querySelector('.opm-head-mb'); if (!m) return;
+    m.hidden = !on; if (b) b.setAttribute('aria-expanded', String(!!on));
   }
   function msInlinePlace() {
     const sc = $('opmBody') && $('opmBody').querySelector('.opm-msi .opm-ms-scroll'); if (!sc) return;
@@ -1665,7 +1727,7 @@
             '<button type="button" class="opm-btn" data-opm="openjob" data-jid="' + esc(j.id) + '">開く</button></li>'; }).join('') + '</ul>' +
         (ro || reg ? '' : '<div class="opm-split-foot"><button type="button" class="opm-btn" data-opm="split" data-pid="' + pidA + '">＋ 分納を追加</button></div>') + '</section>';
     }
-    if (ro || JOBS.missing || !JOBS.loaded) return '';
+    return '';   // 分ける入口は見出しの［⋯］へ（Design 60）
     return '<section class="opm-split is-entry"><div class="opm-split-row"><span class="opm-split-q">何回かに分けて出す・同じ料金で繰り返すときは</span>' +
       '<button type="button" class="opm-btn" data-opm="split" data-pid="' + pidA + '" title="同じ見積の貨物を何回かに分けて出すとき。分納ごとに REF#・作業を記録します">📦 分納に分ける</button>' +
       '<button type="button" class="opm-btn" data-opm="regular" data-pid="' + pidA + '" title="料金が固定で繰り返す取引のとき。出荷のたびに「便」を足します">🔁 レギュラーにする（料金固定）</button></div></section>';
