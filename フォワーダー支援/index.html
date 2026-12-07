@@ -60,6 +60,7 @@
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/ops-progress.css">
 <link rel="stylesheet" href="css/help-req.css">
+<link rel="stylesheet" href="css/case-priority.css">
 <link rel="stylesheet" href="css/card-c3.css">
 <link rel="stylesheet" href="css/button-layout.css">
 <link rel="stylesheet" href="css/case-files.css">
@@ -2341,6 +2342,7 @@
             <label class="qpd-sort">並び替え
               <select id="qpdSort" onchange="qpdSetSort(this.value)">
                 <option value="updated">更新日（新しい順）</option>
+                <option value="prio">優先度の高い順（自分の優先度）</option>
                 <option value="status">ステータス順</option>
                 <option value="who">作業者（最終更新者）</option>
                 <option value="person">担当者</option>
@@ -5277,6 +5279,7 @@
 <script src="js/quote/dash-top.js"></script>
 <script src="js/quote/ops-progress.js"></script>
 <script src="js/quote/help-req.js"></script>
+<script src="js/quote/case-priority.js"></script>
 <script src="js/quote/users.js"></script>
 <script src="js/quote/hazmat-ai-import.js"></script>
 <script src="js/quote/total-float.js"></script>

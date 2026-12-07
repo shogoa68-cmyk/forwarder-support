@@ -39,6 +39,9 @@
     // --- 担当（フォロー）の帯：人ごとの進行中の件数。押すとその人の案件だけ／「未フォロー」だけに絞る（順位や色の判定は付けない）---
     const flw = document.createElement('div'); flw.id = 'dtFollow'; flw.className = 'dt-follow'; flw.setAttribute('role', 'group'); flw.setAttribute('aria-label', 'フォロー担当');
     chips.after(flw);
+    // --- ⭐ 自分の優先度の絞り込み（ステータスのチップの下・js/quote/case-priority.js）---
+    const pri = document.createElement('div'); pri.id = 'dtPrio'; pri.className = 'dt-prio'; pri.setAttribute('role', 'group'); pri.setAttribute('aria-label', '自分の優先度で絞り込み');
+    chips.after(pri);
 
     // --- 道具の 1 行 ---
     const bar = document.createElement('div'); bar.id = 'dtBar'; bar.className = 'dt-bar';
@@ -176,6 +179,10 @@
       const c = e.target.closest('[data-dt-st]'); if (!c) return;
       const tile = tileOf(c.dataset.dtSt); if (tile) tile.click();
     });
+    $('dtPrio').addEventListener('click', e => {
+      const b = e.target.closest('[data-dt-pr]'); if (!b) return;
+      if (typeof window.cloudFilterPrio === 'function') window.cloudFilterPrio(b.dataset.dtPr);
+    });
     $('dtFollow').addEventListener('click', e => {
       const b = e.target.closest('[data-dt-fl]'); if (!b) return;
       if (typeof window.cloudFilterFollower === 'function') window.cloudFilterFollower(b.dataset.dtFl);
@@ -223,8 +230,9 @@
 
   // ---- タグ ----
   function onTagClick(e) {
-    const t = e.target.closest('[data-dt-tag],[data-dt-tagx],[data-dt-mode],[data-dt-tagclear],[data-dt-tagall],[data-dt-custx],[data-dt-perx]'); if (!t) return;
+    const t = e.target.closest('[data-dt-tag],[data-dt-tagx],[data-dt-mode],[data-dt-tagclear],[data-dt-tagall],[data-dt-custx],[data-dt-perx],[data-dt-prx]'); if (!t) return;
     e.stopPropagation();
+    if (t.dataset.dtPrx != null) { if (typeof window.cloudFilterPrio === 'function') window.cloudFilterPrio(''); return; }
     if (t.dataset.dtPerx != null) { if (typeof window.cloudFilterPerson === 'function') window.cloudFilterPerson(''); return; }
     if (t.dataset.dtCustx != null) { if (typeof window.qpdFilterCustomer === 'function') window.qpdFilterCustomer(''); return; }
     if (t.dataset.dtTag != null) window.cloudTagToggle(t.dataset.dtTag);
@@ -233,11 +241,26 @@
     else if (t.dataset.dtTagclear != null) window.cloudTagClear();
     else if (t.dataset.dtTagall != null) { tagAll = !tagAll; renderTagPop(); }
   }
+  // ⭐ 自分の優先度のチップ（高・中・低・なし＋件数。押すとその優先度だけ・もう一度で外す）
+  const PRIO_LAB = { 1: '高', 2: '中', 3: '低', 0: 'なし' };
+  function renderPrio() {
+    const box = $('dtPrio'); if (!box) return;
+    const ps = typeof window.cloudPrioState === 'function' ? window.cloudPrioState() : null;
+    if (!ps) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    const chip = v => { const on = ps.sel === String(v);
+      return '<button type="button" class="dt-pr dt-pr' + v + (on ? ' is-on' : '') + (ps.n[v] ? '' : ' is-zero') + '" data-dt-pr="' + v + '" aria-pressed="' + on + '">' + PRIO_LAB[v] + '<b>' + ps.n[v] + '</b></button>'; };
+    box.innerHTML = '<span class="dt-pr-l" title="あなただけの優先度です（ほかのメンバーには見えません）。案件の「⋯」から付けられます">優先度</span>' +
+      chip(1) + chip(2) + chip(3) + chip(0) +
+      (ps.any ? '' : '<span class="dt-pr-hint">案件の「⋯」から 高・中・低 を付けられます（自分だけ）</span>');
+  }
   function renderSelTags() {
     const st = window.cloudTagState(), box = $('dtSelTags'); if (!box) return;
     const ps = typeof window.cloudPersonState === 'function' ? window.cloudPersonState() : { sel: '' };
-    box.hidden = !st.tags.length && !st.customer && !ps.sel;
-    const custChip = (st.customer || ps.sel ? '<span class="dt-seltags-l">絞り込み中</span>' : '') +
+    const pr = typeof window.cloudPrioState === 'function' ? window.cloudPrioState().sel : '';
+    box.hidden = !st.tags.length && !st.customer && !ps.sel && !pr;
+    const custChip = (st.customer || ps.sel || pr ? '<span class="dt-seltags-l">絞り込み中</span>' : '') +
+      (pr ? '<button type="button" class="dt-tagchip is-on" data-dt-prx title="外す">優先度：' + PRIO_LAB[pr] + ' ✕</button>' : '') +
       (st.customer ? '<button type="button" class="dt-tagchip is-on" data-dt-custx title="外す">お客様：' + esc(st.customer) + ' ✕</button>' : '') +
       (ps.sel ? '<button type="button" class="dt-tagchip is-on" data-dt-perx title="外す">担当者：' + esc(ps.selName) + ' ✕</button>' : '');
     box.innerHTML = custChip + (st.tags.length ? '<span class="dt-seltags-l">タグ</span>' + st.tags.map(t => '<button type="button" class="dt-tagchip is-on" data-dt-tagx="' + esc(t) + '" title="外す">🏷 ' + esc(t) + ' ✕</button>').join('') +
@@ -301,6 +324,7 @@
     const keepOpen = $('dtChipMorePop') && !$('dtChipMorePop').hidden;
     $('dtChips').innerHTML = h;
     if (keepOpen) { $('dtChipMorePop').hidden = false; $('dtChipMoreBtn').setAttribute('aria-expanded', 'true'); }
+    renderPrio();
     // 担当の帯（進行中の件数・期限が近い件数だけ。ログインしていない・メンバーがいないときは出さない）
     const fb = $('dtFollow');
     if (fb) {

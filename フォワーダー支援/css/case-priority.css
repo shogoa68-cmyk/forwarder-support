@@ -1,0 +1,45 @@
+/* case-priority.css — 案件の優先度（自分だけ・js/quote/case-priority.js）
+ * 色：高＝赤 #b42318／中＝橙 #b54708／低＝青 #2f5fb3。ステータスのチップより一段控えめ（高さ 32px）。 */
+
+/* ① ステータスのチップの下の絞り込み（#dtPrio） */
+#qpDashboard.dt-on .dt-prio { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 10px; }
+#qpDashboard.dt-on .dt-prio[hidden] { display: none; }
+#qpDashboard.dt-on .dt-pr-l { font-size: var(--text-xs, 12px); color: var(--text-muted, #5a6475); font-weight: 700; margin-right: 2px; cursor: help; white-space: nowrap; }
+#qpDashboard.dt-on .dt-pr { min-height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border, #d9dee5); border-radius: 16px; background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; font-size: var(--text-sm, 13px); font-weight: 600; cursor: pointer; white-space: nowrap; }
+#qpDashboard.dt-on .dt-pr b { font-weight: 700; font-variant-numeric: tabular-nums; }
+#qpDashboard.dt-on .dt-pr::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #98a2b3; }
+#qpDashboard.dt-on .dt-pr1::before { background: #d92d20; }
+#qpDashboard.dt-on .dt-pr2::before { background: #f79009; }
+#qpDashboard.dt-on .dt-pr3::before { background: #2f5fb3; }
+#qpDashboard.dt-on .dt-pr0 { border-style: dashed; }
+#qpDashboard.dt-on .dt-pr.is-zero:not(.is-on) { color: var(--text-muted, #667085); }
+#qpDashboard.dt-on .dt-pr.is-zero:not(.is-on) b { font-weight: 400; }
+#qpDashboard.dt-on .dt-pr.is-on { background: var(--accent-dk, #2c455d); border-color: var(--accent-dk, #2c455d); color: #fff; }
+#qpDashboard.dt-on .dt-pr:focus-visible { outline: 2px solid #2f5fb3; outline-offset: 2px; }
+#qpDashboard.dt-on .dt-pr-hint { font-size: var(--text-xs, 12px); color: var(--text-muted, #5a6475); }
+
+/* ② カード・一覧の札（付けていない案件は出さない） */
+.cp-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 22px; height: 20px; padding: 0 5px; margin-right: 6px; border-radius: 4px; font-size: var(--text-xs, 12px); font-weight: 700; line-height: 1; vertical-align: 2px; color: #fff; }
+.cp-mark.cp-p1 { background: #b42318; }
+.cp-mark.cp-p2 { background: #b54708; }
+.cp-mark.cp-p3 { background: #2f5fb3; }
+#tab-quote-make #qpDashboard .cc3-title .cp-mark { margin-right: 6px; }
+
+/* ③ カードの「⋯」の中の選択（高・中・低・なし） */
+.cloud-menu-panel .cp-menu { display: flex; align-items: center; gap: 4px; padding: 6px 10px; flex-wrap: wrap; }
+.cloud-menu-panel .cp-menu-l { font-size: var(--text-xs, 12px); color: var(--text-muted, #5a6475); font-weight: 700; margin-right: 4px; cursor: help; }
+#tab-quote-make .cloud-menu-panel .cp-mi, .cloud-menu-panel .cp-mi { min-height: 30px; min-width: 40px; padding: 0 10px; border: 1px solid #98a2b3; border-radius: 6px; background: #fff; color: #1d2939; font: inherit; font-size: var(--text-sm, 13px); font-weight: 600; cursor: pointer; }
+#tab-quote-make .cloud-menu-panel .cp-mi.is-on.cp-p1, .cloud-menu-panel .cp-mi.is-on.cp-p1 { background: #b42318; border-color: #b42318; color: #fff; }
+#tab-quote-make .cloud-menu-panel .cp-mi.is-on.cp-p2, .cloud-menu-panel .cp-mi.is-on.cp-p2 { background: #b54708; border-color: #b54708; color: #fff; }
+#tab-quote-make .cloud-menu-panel .cp-mi.is-on.cp-p3, .cloud-menu-panel .cp-mi.is-on.cp-p3 { background: #2f5fb3; border-color: #2f5fb3; color: #fff; }
+#tab-quote-make .cloud-menu-panel .cp-mi.is-on:not(.cp-p1):not(.cp-p2):not(.cp-p3), .cloud-menu-panel .cp-mi.is-on:not(.cp-p1):not(.cp-p2):not(.cp-p3) { background: #e4e7ec; border-color: #667085; }
+.cloud-menu-panel .cp-mi:focus-visible { outline: 2px solid #2f5fb3; outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  #qpDashboard.dt-on .dt-prio { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+  #qpDashboard.dt-on .dt-prio { gap: 4px; }
+  #qpDashboard.dt-on .dt-pr { min-height: 44px; padding: 0 10px; flex: none; }
+  #qpDashboard.dt-on .dt-pr-hint { white-space: nowrap; }
+  #tab-quote-make .cloud-menu-panel .cp-mi, .cloud-menu-panel .cp-mi { min-height: 44px; min-width: 48px; }
+}
+@media print { #qpDashboard .dt-prio, .cp-mark { display: none !important; } }
