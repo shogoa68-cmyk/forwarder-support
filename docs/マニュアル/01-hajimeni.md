@@ -6,7 +6,7 @@ order: 10
 level: 初級
 covers: 
 watch: js/header-menu.js, js/cat-more.js, js/quote/cloud.js, js/home.js, js/return-nav.js
-updated: 2026-12-04
+updated: 2026-12-08
 ---
 このアプリは、フォワーディング（国際物流の手配）の **見積づくり** と、受注したあとの **進み具合の管理** を、チームで一緒に行うための道具です。
 
