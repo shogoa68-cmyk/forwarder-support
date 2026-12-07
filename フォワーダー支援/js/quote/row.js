@@ -74,7 +74,11 @@
     if (typeof window.ptRouteLinkOf !== 'function' || typeof window.routeAdoptedByRid !== 'function') return false;
     const pt = _rowPattern(tr);
     const rid = pt ? window.ptRouteLinkOf(pt) : '';
-    if (rid) return window.routeAdoptedByRid(rid) === false;   // パターンのつなぎが優先
+    if (rid) {   // パターンのつなぎが優先（つないだ航路が消されていたら、サブコンのつなぎを引き継ぐ）
+      const ad = window.routeAdoptedByRid(rid);
+      if (ad !== null && ad !== undefined) return ad === false;
+    }
+    // パターンにつなぎが無い（「パターンなし」を含む）ときは、サブコンのつなぎを引き継ぐ：
     // サブコンを航路につないでいれば、つないだ航路をどれも採用していないとき外す
     if (typeof window.svRouteOut !== 'function') return false;
     const sv = _rowSubcon(tr);

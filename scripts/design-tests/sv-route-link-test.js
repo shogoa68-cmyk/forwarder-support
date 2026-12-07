@@ -61,6 +61,22 @@ let fails = 0; const ok = (n, c, x) => { if (!c) fails++; console.log((c ? 'PASS
   await p.evaluate(rid => window.ptRouteSet('YOKOHAMA → HONG KONG', rid), rids[1]); await p.waitForTimeout(400);
   o = await out();
   ok('パターンを採用中の航路につなぐと、サブコンのつなぎより優先して出る', !o['OCEAN FREIGHT'], o);
+  await p.evaluate(() => window.ptRouteSet('YOKOHAMA → HONG KONG', '')); await p.waitForTimeout(400);
+  // パターンにつなぎが無いときは、サブコンのつなぎを引き継ぐ
+  o = await out();
+  ok('パターンのつなぎを外すと、サブコンの航路（未採用）を引き継いで外れる', o['OCEAN FREIGHT'] === 'route', o);
+  const ptHdr = `[...document.querySelectorAll('#tableBody tr.subcon-subgroup-header.is-pattern')].find(h => h.dataset.ptKey === 'YOKOHAMA → HONG KONG')`;
+  ok('パターン見出しに「サブコンの航路」を引き継いだ札（点線・未採用）', await p.evaluate(s => { const h = eval(s); const c = h && h.querySelector('.ptr-chip'); return !!c && c.classList.contains('is-inherit') && c.classList.contains('is-off') && c.textContent.includes('サブコンの航路') && h.classList.contains('ptr-off'); }, ptHdr), await p.evaluate(s => { const h = eval(s); return h && h.outerHTML.slice(0, 300); }, ptHdr));
+  await p.evaluate(s => eval(s).querySelector('.ptr-chip').click(), ptHdr); await p.waitForTimeout(200);
+  ok('引き継いでいるパターンの吹き出しは「つながない（サブコンの航路を引き継ぐ）」', await p.evaluate(() => { const pp = document.getElementById('ptrPop'); return !!pp && pp.textContent.includes('サブコンの航路を引き継ぐ') && !!pp.querySelector('.ptr-inh'); }));
+  await p.evaluate(() => window.ptRouteClose());
+  await p.evaluate(() => window.adoptRoute(0)); await p.waitForTimeout(500);
+  o = await out();
+  ok('サブコンの航路を採用すると、引き継いだパターンの行も出る（札は緑）', !o['OCEAN FREIGHT'] && await p.evaluate(s => !!eval(s).querySelector('.ptr-chip.is-inherit.is-on'), ptHdr), o);
+  await p.evaluate(() => window.adoptRoute(1)); await p.waitForTimeout(400);
+  await p.evaluate(() => window.ptRouteSet('YOKOHAMA → HONG KONG', 'zz-gone')); await p.waitForTimeout(400);
+  o = await out();
+  ok('パターンのつないだ航路が消されていると、サブコンのつなぎを引き継ぐ', o['OCEAN FREIGHT'] === 'route' && await p.evaluate(s => !!eval(s).querySelector('.ptr-chip.is-inherit'), ptHdr), o);
   await p.evaluate(() => window.ptRouteSet('YOKOHAMA → HONG KONG', '')); await p.waitForTimeout(300);
   // 保存と復元
   const saved = await p.evaluate(() => JSON.stringify(window.gatherAllData()));
