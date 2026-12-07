@@ -164,6 +164,29 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(b => /消す/.test(b.textContent)); b && b.click(); }); await p.waitForTimeout(500);
   const sv2 = await p.evaluate(() => { const r = window.__db.quote_presets.find(x => x.id === 'B2'); return JSON.parse(r.data.fields['qf-ops']); });
   ok('作業を消すと、ほかの作業の前の作業からも外れる', !(sv2.s.find(s => /輸入通関/.test(s.l)).pre || []).length);
+  // 片方だけ日付があるとき、つないだ日付の無い作業を同じ日にする（2026-12）
+  const dueOf = async re => (await p.evaluate(() => JSON.parse(window.__db.quote_presets.find(x => x.id === 'B2').data.fields['qf-ops']))).s.find(s => re.test(s.l)).due || '';
+  const setDueOf = async (re, v) => { const i = await idx(re); await setv('#opmModal .opm-due[data-i="' + i + '"]', v); await p.waitForTimeout(400); };
+  await setDueOf(/配送/, '2026-12-20');
+  ok('（前提）請求書は日付なし', !(await dueOf(/請求/)));
+  await openCard(/配送/);
+  await setv('#opmModal .opc-pre-add[data-i="' + (await idx(/配送/)) + '"]', await idOf(/請求/)); await p.waitForTimeout(500);
+  ok('日付の無い前の作業は、紐付け元と同じ日になる', (await dueOf(/請求/)) === '2026-12-20', await dueOf(/請求/));
+  ok('お知らせが出る', await p.evaluate(() => /期限を 12\/20 にしました/.test(document.body.textContent)));
+  await setv('#opmModal .opc-pre-add[data-i="' + (await idx(/配送/)) + '"]', ''); await p.waitForTimeout(200);
+  // 後続：日付の無い作業を、日付のある作業の後続にする
+  ok('（前提）輸入通関は日付なし', !(await dueOf(/輸入通関/)));
+  await openCard(/配送/);
+  await setv('#opmModal .opc-suc-add[data-i="' + (await idx(/配送/)) + '"]', await idOf(/輸入通関/)); await p.waitForTimeout(500);
+  ok('日付の無い後続の作業は、紐付け元と同じ日になる', (await dueOf(/輸入通関/)) === '2026-12-20', await dueOf(/輸入通関/));
+  // 紐付け元に日付が無く、相手にあるとき → 紐付け元が相手の日付になる
+  await setDueOf(/D\/O/, '2026-12-10');
+  const eI = await idx(/空コンテナの返却/);
+  ok('（前提）空コンテナの返却は日付なし', !(await dueOf(/空コンテナの返却/)));
+  await openCard(/空コンテナの返却/);
+  await setv('#opmModal .opc-pre-add[data-i="' + (await idx(/空コンテナの返却/)) + '"]', await idOf(/D\/O/)); await p.waitForTimeout(500);
+  ok('紐付け元に日付が無ければ、相手の日付（以降）になる', (await dueOf(/空コンテナの返却/)) === '2026-12-10', await dueOf(/空コンテナの返却/));
+  ok('相手の日付は変わらない', (await dueOf(/D\/O/)) === '2026-12-10');
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
   await b.close(); srv.close();
