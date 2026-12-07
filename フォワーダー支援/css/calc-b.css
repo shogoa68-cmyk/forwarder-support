@@ -213,3 +213,6 @@ html #sub-calc { display: none !important; }
 .cb-root, .cb-card, .cb-stack-body > *, .cb-set, .cb-set .calc-field, .cb-fig, .cb-detail { min-width: 0; }
 .cb-fig .calc-result, .cb-detail .calc-result { max-width: 100%; overflow-x: auto; }
 .cb-fig canvas { max-width: 100%; }
+
+/* 計算に入れなかった行の知らせ（2026-12） */
+#tab-calc .cb-echo.cb-echo-warn{white-space:pre-line;color:#9a4a06}

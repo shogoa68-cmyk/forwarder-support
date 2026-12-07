@@ -3188,21 +3188,24 @@
     _updatePackingTotals();
   }
 
+  // 荷姿の数値は 0 より小さければ 0 として数える（マイナスを打つと合計が減っていた）
+  function _nn(v) { const n = parseFloat(v); return n > 0 ? n : 0; }
+  function _nq(v) { const n = parseInt(v, 10); return n > 0 ? n : 0; }
   function _rowCbm(e) {
-    const l = parseFloat(e.l) || 0, w = parseFloat(e.w) || 0, h = parseFloat(e.h) || 0;
-    const q = parseInt(e.qty, 10) || 0;
+    const l = _nn(e.l), w = _nn(e.w), h = _nn(e.h);
+    const q = _nq(e.qty);
     return (l * w * h / 1000000) * q; // cm³ → m³
   }
 
   function _updatePackingTotals() {
     let totQty = 0, totCbm = 0, totKg = 0, totVolWt = 0;
     _packingEntries.forEach(e => {
-      const q = parseInt(e.qty, 10) || 0;
+      const q = _nq(e.qty);
       totQty += q;
       totCbm += _rowCbm(e);
-      totKg  += (parseFloat(e.kg) || 0) * q;   // 重量は1個あたり × 個数
+      totKg  += _nn(e.kg) * q;   // 重量は1個あたり × 個数
       // 容積重量(kg) = 長さ×幅×高さ(cm) ÷ 6000 × 個数（航空 CW 用）
-      const l = parseFloat(e.l) || 0, w = parseFloat(e.w) || 0, h = parseFloat(e.h) || 0;
+      const l = _nn(e.l), w = _nn(e.w), h = _nn(e.h);
       totVolWt += (l * w * h / 6000) * q;
     });
     // R/T・CW は SharedCalc に一本化（docs/バグ台帳.md F）。
@@ -3323,10 +3326,10 @@
   function _patternWeightCbm(entries) {
     let kg = 0, cbm = 0, volWt = 0;
     (entries || []).forEach(e => {
-      const q = parseInt(e.qty, 10) || 0;
-      kg  += (parseFloat(e.kg) || 0) * q;
+      const q = _nq(e.qty);
+      kg  += _nn(e.kg) * q;
       cbm += _rowCbm(e);
-      const l = parseFloat(e.l) || 0, w = parseFloat(e.w) || 0, h = parseFloat(e.h) || 0;
+      const l = _nn(e.l), w = _nn(e.w), h = _nn(e.h);
       volWt += (l * w * h / 6000) * q;   // 容積重量(kg)＝L×W×H(cm)÷6000×個数（航空CW用）
     });
     const rt = SharedCalc.lclRt(cbm, kg);

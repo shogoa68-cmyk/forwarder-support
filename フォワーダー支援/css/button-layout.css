@@ -221,3 +221,6 @@ html.editor-v2 #tableWrap.sf-empty #e2CostBar [data-f="openAddSubconFrame"] { di
 /* ルートのサブコンの候補：採用していない航路（検討中）・使用不可の航路の札（2026-12） */
 .sf-rt-st, #tab-quote-make .sf-rt-st { flex: none; padding: 0 6px; border-radius: 4px; font-size: var(--text-xs, 12px); font-weight: 700; line-height: 18px; color: #475467; background: #eaecf0; }
 .sf-rt-st-ng, #tab-quote-make .sf-rt-st-ng { color: #b42318; background: #fde8e7; }
+
+/* 荷姿・貨物明細にマイナスを打ったとき、欄を赤く（計算では 0 として数える・2026-12） */
+#tab-quote-make :is(.cd-qty, .cd-dim, .cd-kg) input:invalid{border-color:#c0392b !important;background:#fdecea !important}
