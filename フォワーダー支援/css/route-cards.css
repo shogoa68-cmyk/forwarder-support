@@ -129,6 +129,10 @@
 #tab-quote-make #tableBody .ptr-chip { opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; height: 22px !important; padding: 0 8px !important; border-radius: 11px !important; border: 1px solid #a6d8b8 !important; background: #e8f6ee !important; color: #1e7a4a !important; font-size: 12px !important; }
 #tab-quote-make #tableBody .ptr-chip.is-off { border-color: #d0d5dd !important; background: #f2f4f7 !important; color: #475467 !important; }
 #tab-quote-make #tableBody .ptr-chip.is-missing { border-color: #f5c27a !important; background: #fff4e0 !important; color: #9a4a06 !important; }
+/* パターンがサブコンの航路を引き継いでいるとき（点線・少し薄い色） */
+#tab-quote-make #tableBody .ptr-chip.is-inherit { border-style: dashed !important; font-weight: 600 !important; background: #fff !important; }
+#tab-quote-make #tableBody .ptr-chip.is-inherit.is-off { background: #f9fafb !important; }
+#ptrPop .ptr-inh { color: #1e7a4a; }
 #tab-quote-make #tableBody .ptr-chip:hover { filter: brightness(.97); text-decoration: underline; }
 #tab-quote-make #tableBody tr.ptr-off .subcon-subgroup-leg { color: #667085; text-decoration: line-through; }
 #tab-quote-make #tableBody tr.subcon-group-header.ptr-off .subcon-group-label { color: #667085; text-decoration: line-through; }

@@ -123,19 +123,33 @@
     document.querySelectorAll('#tableBody tr.subcon-subgroup-header.is-pattern').forEach(tr => {
       const inner = tr.querySelector('.subcon-subgroup-inner'); if (!inner) return;
       let chip = inner.querySelector('.ptr-chip');
-      const st = tr.classList.contains('is-pt-unset') ? null : stateOf(tr.dataset.ptKey || '');
+      const own = tr.classList.contains('is-pt-unset') ? null : stateOf(tr.dataset.ptKey || '');
+      // パターン自身のつなぎが無ければ、サブコンのつなぎを引き継いだ状態を出す（「パターンなし」の見出しも同じ）
+      let inh = (own && !own.missing) ? null : svStateByKey(tr.dataset.svKey || '');
+      if (inh && inh.missing && own) inh = null;   // どちらのつなぎも消えているときは、パターンの「ありません」を出す
+      const st = inh || own;
       if (!st) { if (chip) chip.remove(); tr.classList.remove('ptr-off'); return; }
       if (!chip) {
         chip = document.createElement('button'); chip.type = 'button'; chip.className = 'ptr-chip';
-        chip.addEventListener('click', e => { e.stopPropagation(); window.ptRouteOpen(tr.dataset.ptKey || '', chip); });
+        chip.addEventListener('click', e => {
+          e.stopPropagation();
+          if (tr.classList.contains('is-pt-unset')) { const h = tr.dataset.svKey && [...document.querySelectorAll('#tableBody tr.subcon-group-header')].find(x => x.dataset.svKey === tr.dataset.svKey); if (h) window.svRouteOpen(h.dataset.svLabel || '', chip); return; }
+          window.ptRouteOpen(tr.dataset.ptKey || '', chip);
+        });
         const leg = inner.querySelector('.subcon-subgroup-leg');
         leg && leg.nextSibling ? inner.insertBefore(chip, leg.nextSibling) : inner.appendChild(chip);
       }
-      const cls = 'ptr-chip ' + (st.missing ? 'is-missing' : st.adopted ? 'is-on' : 'is-off');
+      const cls = 'ptr-chip ' + (st.missing ? 'is-missing' : st.adopted ? 'is-on' : 'is-off') + (inh ? ' is-inherit' : '');
       if (chip.className !== cls) chip.className = cls;
-      const html = chipHtml(st);
+      const html = inh
+        ? (inh.missing ? '↳ 🔗 サブコンのつないだ航路がありません' : '↳ 🔗 サブコンの航路：' + svRoutesText(inh) + (inh.adopted ? '' : ' ・ 未採用'))
+        : chipHtml(st);
       if (chip.innerHTML !== html) chip.innerHTML = html;
-      const tip = st.missing ? 'つないだ航路が消されています。押して航路を選び直してください（いまは見積書から外していません）'
+      const tip = inh
+        ? (inh.missing ? 'サブコンのつないだ航路が消されています（いまは見積書から外していません）。押すとこのパターンだけ別の航路につなげます'
+          : inh.adopted ? 'このパターンは航路につないでいないので、サブコンの航路を引き継いでいます。採用中なので明細は見積書に出ます（押すとこのパターンだけ別の航路につなげます）'
+          : 'このパターンは航路につないでいないので、サブコンの航路を引き継いでいます。採用していないので明細は見積書・合計から外れています（押すとこのパターンだけ別の航路につなげます）')
+        : st.missing ? 'つないだ航路が消されています。押して航路を選び直してください（いまは見積書から外していません）'
         : st.adopted ? 'この航路を採用しているので、このパターンの明細は見積書に出ます（押すとつなぎを変える）'
         : 'この航路を採用していないので、このパターンの明細は見積書・合計から外れています（押すとつなぎを変える）';
       if (chip.title !== tip) chip.title = tip;
@@ -149,6 +163,25 @@
     if (!rs.length) return { missing: true };
     return { rs, adopted: rs.some(r => r.adopted) };
   }
+  // サブコンの正規キー（見出しの data-sv-key）から、つないだ航路の状態を読む（パターンの引き継ぎ用）
+  function svStateByKey(key) {
+    const rids = key ? (svRead()[key] || []) : []; if (!rids.length) return null;
+    const list = typeof window.routeListForLink === 'function' ? window.routeListForLink() : [];
+    const rs = rids.map(id => list.find(x => x.rid === id)).filter(Boolean);
+    if (!rs.length) return { missing: true };
+    return { rs, adopted: rs.some(r => r.adopted) };
+  }
+  function svRoutesText(st) {
+    const show = st.rs.find(r => r.adopted) || st.rs[0];
+    const m = MODES()[show.mode];
+    return esc(routeName(show)) + (m ? '（' + m + '）' : '') + (st.rs.length > 1 ? ' ほか' + (st.rs.length - 1) : '');
+  }
+  // パターンにつなぎが無いとき、そのパターンはサブコンのつなぎを引き継ぐ（row.js rowRouteMismatch と同じ判定）
+  window.ptRouteInherited = function (ptName, svKey) {
+    const own = stateOf(ptName);
+    if (own && !own.missing) return null;
+    return svStateByKey(svKey || '');
+  };
   function syncSvHeaders() {
     document.querySelectorAll('#tableBody tr.subcon-group-header').forEach(tr => {
       const inner = tr.querySelector('.subcon-group-header-inner'); if (!inner) return;
@@ -200,6 +233,8 @@
     const list = typeof window.routeListForLink === 'function' ? window.routeListForLink() : [];
     const cur = window.ptRouteLinkOf(name);
     const norm = s => String(s || '').replace(/\s+/g, '').toLowerCase();
+    const atr = anchor && anchor.closest ? anchor.closest('tr') : null;
+    const inh = atr ? svStateByKey(atr.dataset.svKey || '') : null;   // サブコンのつなぎ（パターンにつなぎが無いと引き継ぐ）
     pop = document.createElement('div');
     pop.className = 'ptr-pop'; pop.id = 'ptrPop'; pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-label', 'パターンを航路につなぐ');
@@ -213,7 +248,8 @@
     }).join('');
     pop.innerHTML = `<div class="ptr-h"><b>「${esc(name)}」を航路につなぐ</b><button type="button" class="ptr-x" aria-label="閉じる">✕</button></div>`
       + '<p class="ptr-note">つないだ航路を採用していないとき、このパターンの明細は見積書・合計から外れます（画面には薄く残ります）。同じ名前のパターンはまとめてつながります。</p>'
-      + (list.length ? '<div class="ptr-list">' + rows + `<label class="ptr-opt is-none"><input type="radio" name="ptrRid" value=""${cur ? '' : ' checked'}><span class="ptr-body"><span class="ptr-l1">つながない（いつも見積書に出す）</span></span></label></div>`
+      + (inh && !inh.missing ? `<p class="ptr-note ptr-inh">↳ つながない間は、サブコンの航路（${svRoutesText(inh)}${inh.adopted ? '・採用中' : '・未採用'}）を引き継ぎます。</p>` : '')
+      + (list.length ? '<div class="ptr-list">' + rows + `<label class="ptr-opt is-none"><input type="radio" name="ptrRid" value=""${cur ? '' : ' checked'}><span class="ptr-body"><span class="ptr-l1">${inh && !inh.missing ? 'つながない（サブコンの航路を引き継ぐ）' : 'つながない（いつも見積書に出す）'}</span></span></label></div>`
         : '<p class="ptr-empty">まだ航路がありません。② ルートの幹線輸送で航路を登録してください。</p>')
       + '<div class="ptr-f"><button type="button" class="ptr-cancel">キャンセル</button>' + (list.length ? '<button type="button" class="ptr-ok">つなぐ</button>' : '') + '</div>';
     document.body.appendChild(pop);
