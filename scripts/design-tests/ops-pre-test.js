@@ -176,7 +176,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await setv('#opmModal .opc-pre-add[data-i="' + (await idx(/配送/)) + '"]', ''); await p.waitForTimeout(200);
   // 後続：日付の無い作業を、日付のある作業の後続にする
   ok('（前提）輸入通関は日付なし', !(await dueOf(/輸入通関/)));
-  await openCard(/配送/);
+  await openCard(/^(次)?配送$/);
   await setv('#opmModal .opc-suc-add[data-i="' + (await idx(/配送/)) + '"]', await idOf(/輸入通関/)); await p.waitForTimeout(500);
   ok('日付の無い後続の作業は、紐付け元と同じ日になる', (await dueOf(/輸入通関/)) === '2026-12-20', await dueOf(/輸入通関/));
   // 紐付け元に日付が無く、相手にあるとき → 紐付け元が相手の日付になる
@@ -187,6 +187,26 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await setv('#opmModal .opc-pre-add[data-i="' + (await idx(/空コンテナの返却/)) + '"]', await idOf(/D\/O/)); await p.waitForTimeout(500);
   ok('紐付け元に日付が無ければ、相手の日付（以降）になる', (await dueOf(/空コンテナの返却/)) === '2026-12-10', await dueOf(/空コンテナの返却/));
   ok('相手の日付は変わらない', (await dueOf(/D\/O/)) === '2026-12-10');
+  // 選択肢に無い作業は、その場で作ってつなぐ
+  await openCard(/配送/);
+  const nBefore = (await names()).length;
+  await setv('#opmModal .opc-pre-add[data-i="' + (await idx(/配送/)) + '"]', '__new'); await p.waitForTimeout(300);
+  ok('「＋ 新しい作業を作って入れる…」で名前の欄が出る', await p.evaluate(() => !!document.querySelector('#opmModal .opc-pre-new')));
+  await p.evaluate(() => { const n = document.querySelector('#opmModal .opc-pre-new'); n.value = '配送業者の手配'; n.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await p.waitForTimeout(600);
+  const svN = await p.evaluate(() => JSON.parse(window.__db.quote_presets.find(x => x.id === 'B2').data.fields['qf-ops']));
+  const nw = svN.s.find(s => s.l === '配送業者の手配'), hs = svN.s.find(s => /配送/.test(s.l) && s.l !== '配送業者の手配');
+  ok('新しい作業が足され、前の作業としてつながる', (await names()).length === nBefore + 1 && !!nw && (hs.pre || []).includes(nw.id), { nw, hs });
+  ok('新しい作業は相手の日付（以前）と同じ日になる', nw && nw.due === hs.due && !!nw.due, nw);
+  ok('新しい作業は前に並ぶ', (await idx(/配送業者の手配/)) < (await idx(/^(次)?配送$/)));
+  await openCard(/^(次)?配送$/);
+  await setv('#opmModal .opc-suc-add[data-i="' + (await idx(/^(次)?配送$/)) + '"]', '__new'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const n = document.querySelector('#opmModal .opc-pre-new'); n.value = '受領書の回収'; document.querySelector('#opmModal [data-opm="prenew"]').click(); }); await p.waitForTimeout(600);
+  const svS = await p.evaluate(() => JSON.parse(window.__db.quote_presets.find(x => x.id === 'B2').data.fields['qf-ops']));
+  const ns2 = svS.s.find(s => s.l === '受領書の回収');
+  ok('後続も同じく、作ってつなぐ（新しい作業の前の作業に元の作業）', !!ns2 && (ns2.pre || []).length === 1, ns2);
+  await setv('#opmModal .opc-pre-add[data-i="' + (await idx(/^(次)?配送$/)) + '"]', '__new'); await p.waitForTimeout(300);
+  await p.evaluate(() => document.querySelector('#opmModal .opc-pre-new').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))); await p.waitForTimeout(300);
+  ok('Esc で名前の欄だけ閉じる（チェックリストは開いたまま）', await p.evaluate(() => !document.querySelector('#opmModal .opc-pre-new') && !document.getElementById('opmModal').hidden), await p.evaluate(() => [!!document.querySelector('#opmModal .opc-pre-new'), document.getElementById('opmModal').hidden]));
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
   await b.close(); srv.close();

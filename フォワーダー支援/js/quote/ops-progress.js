@@ -378,6 +378,8 @@
       else if (act === 'del') del(i);
       else if (act === 'dup') dup(i);
       else if (act === 'add') add();
+      else if (act === 'prenew') addLinked(i, b.dataset.s === '1');
+      else if (act === 'prenewx') { _cur.preNew = null; render(); }
       else if (act === 'rename') rename(i);
       else if (act === 'reset') { headMenu(false); reset(); }
       else if (act === 'headmore') headMenu($('opmHeadMenu').hidden);
@@ -417,6 +419,7 @@
       if (t.matches('.opm-due')) setDue(+t.dataset.i, t.value);
       if (t.matches('.opc-due')) setDue(+t.dataset.i, t.value);
       else if (t.matches('.opc-who')) setWho(+t.dataset.i, t.value);
+      else if (t.matches('.opc-pre-add, .opc-suc-add') && t.value === '__new') { const x = _cur.st.s[+t.dataset.i]; if (x) { _cur.preNew = { id: x.id, suc: t.matches('.opc-suc-add') }; render(); const n = $('opmBody').querySelector('.opc-pre-new'); if (n) n.focus(); } }
       else if (t.matches('.opc-pre-add') && t.value) setPre(+t.dataset.i, t.value, true);
       else if (t.matches('.opc-suc-add') && t.value) setPre(+t.dataset.i, t.value, true, true);
       else if (t.matches('.opc-sv')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 80); if ((x.sv || '') === v) return; if (v) x.sv = v; else delete x.sv; _cur.gedit = ''; commit(); }
@@ -435,6 +438,10 @@
     ov.addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.id === 'opmAddIn' && !e.isComposing) { e.preventDefault(); add(); }
       else if (e.key === 'Enter' && !e.isComposing && e.target.matches && e.target.matches('.opc-ln-u, .opc-ln-t')) { e.preventDefault(); addLinks(+e.target.dataset.i); }
+      else if (e.target.matches && e.target.matches('.opc-pre-new') && !e.isComposing) {
+        if (e.key === 'Enter') { e.preventDefault(); addLinked(+e.target.dataset.i, e.target.dataset.s === '1'); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); _cur.preNew = null; render(); }
+      }
     });
     // 添付ファイルの欄へドラッグ＆ドロップ
     ov.addEventListener('dragover', e => { const z = e.target.closest && e.target.closest('.opc-files'); if (!z || readOnlyFiles()) return; e.preventDefault(); z.classList.add('is-drag'); });
@@ -442,6 +449,7 @@
     ov.addEventListener('drop', e => { const z = e.target.closest && e.target.closest('.opc-files'); if (!z) return; e.preventDefault(); z.classList.remove('is-drag'); if (readOnlyFiles()) return; uploadFiles(+z.dataset.i, e.dataTransfer && e.dataTransfer.files); });
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
+      if (e.target && e.target.matches && e.target.matches('#opmModal .opc-pre-new')) return;   // 新しい作業の名前の欄は、その欄だけ閉じる（下の ov の keydown）
       if ($('opmMs') && !$('opmMs').hidden) { e.stopPropagation(); e.__opsHandled = true; msClose(); return; }   // 🗺 マイルストーンを先に閉じる
       if ($('opmModal') && !$('opmModal').hidden && !document.querySelector('.confirm-overlay')) {
         e.stopPropagation(); e.__opsHandled = true;
@@ -705,6 +713,18 @@
     _cur.st.s.push(x);
     if (k === 'irr') _cur.open = x.id;   // 何が起きたかを書けるようにカードを開く
     commit(k === 'irr' ? '⚠ 業務：イレギュラーの作業「' + v + '」を追加' : '').then(() => { const n = $('opmAddIn'); if (n) n.focus(); });
+  }
+  // 前の作業・後続の作業を、その場で新しく作ってつなぐ（前＝この作業の直前・後続＝直後に入れる）
+  function addLinked(i, suc) {
+    if (readOnly()) return;
+    const x = _cur.st.s[i], n = $('opmBody').querySelector('.opc-pre-new'); if (!x) return;
+    const v = (n && n.value || '').trim().slice(0, 60);
+    if (!v) { if (n) n.focus(); return; }
+    const y = { id: newId(), l: v, d: false, at: '', by: '', due: '' };
+    _cur.st.s.splice(suc ? i + 1 : i, 0, y);
+    _cur.preNew = null;
+    setPre(_cur.st.s.indexOf(x), y.id, true, suc);
+    toast('＋ 作業「' + v + '」を足して、' + (suc ? '後続' : '前') + 'の作業につなぎました', 'success', 3000);
   }
   function rename(i) {
     if (readOnly()) return;
@@ -1066,17 +1086,21 @@
       (ro ? '' : '<button type="button" class="opc-n-del" data-opm="' + kind + '" data-i="' + i + '" data-id="' + esc(y.id) + '" title="つなぎを外す" aria-label="' + esc(y.l) + ' とのつなぎを外す">✕</button>') + '</span>';
     const opts = (list) => list.map(y => '<option value="' + esc(y.id) + '">' + esc(y.l) + '</option>').join('');
     const pre = preSteps(st, x), suc = sucSteps(st, x);
+    // 選択肢に無い作業は、その場で作ってつなぐ（名前を入れて［追加してつなぐ］・Enter でも）
+    const newRow = sc => ro || !(_cur.preNew && _cur.preNew.id === x.id && !!_cur.preNew.suc === sc) ? '' :
+      '<span class="opc-pre-newrow"><input type="text" class="opc-pre-new" data-i="' + i + '" data-s="' + (sc ? 1 : 0) + '" maxlength="60" placeholder="' + (sc ? '後続' : '前') + 'の作業の名前（例：' + (sc ? '請求書の発行' : '書類の受領') + '）" aria-label="新しい' + (sc ? '後続' : '前') + 'の作業の名前">' +
+      '<button type="button" class="opm-btn opm-btn-pri" data-opm="prenew" data-i="' + i + '" data-s="' + (sc ? 1 : 0) + '">追加してつなぐ</button><button type="button" class="opm-link" data-opm="prenewx">やめる</button></span>';
     const canP = st.s.filter(y => y !== x && pre.indexOf(y) < 0 && canPre(st, x, y));
     const canS = st.s.filter(y => y !== x && suc.indexOf(y) < 0 && canPre(st, y, x));
     let h = '<div class="opc-row opc-pre"><span class="opc-l">前の作業</span><span class="opc-pre-list">' +
       (pre.length ? pre.map(y => chip(y, 'predel')).join('') : '<small class="opc-empty-in">なし</small>') + '</span>' +
-      (ro || !canP.length ? '' : '<select class="opc-pre-add" data-i="' + i + '" aria-label="前の作業を足す"><option value="">＋ 前の作業を足す</option>' + opts(canP) + '</select>') +
+      (ro ? '' : '<select class="opc-pre-add" data-i="' + i + '" aria-label="前の作業を足す"><option value="">＋ 前の作業を足す</option>' + opts(canP) + '<option value="__new">＋ 新しい作業を作って入れる…</option></select>') + newRow(false) +
       '<small class="opc-hint">ここに入れた作業が済むまで、この作業に「⛓ 待ち」の札が付き、並びもその後ろになります</small></div>';
     if (which === 'pre') return h;
     if (which === 'suc') h = '';
     h += '<div class="opc-row opc-pre"><span class="opc-l">後続の作業</span><span class="opc-pre-list">' +
       (suc.length ? suc.map(y => chip(y, 'sucdel')).join('') : '<small class="opc-empty-in">なし</small>') + '</span>' +
-      (ro || !canS.length ? '' : '<select class="opc-suc-add" data-i="' + i + '" aria-label="後続の作業を足す"><option value="">＋ 後続の作業を足す</option>' + opts(canS) + '</select>') +
+      (ro ? '' : '<select class="opc-suc-add" data-i="' + i + '" aria-label="後続の作業を足す"><option value="">＋ 後続の作業を足す</option>' + opts(canS) + '<option value="__new">＋ 新しい作業を作って入れる…</option></select>') + newRow(true) +
       '<small class="opc-hint">この作業が済んでから行う作業（例：本船入港・A/N のあとの D/O リリース）</small></div>';
     return h;
   }

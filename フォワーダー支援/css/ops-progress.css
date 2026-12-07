@@ -1207,3 +1207,6 @@ body.hf-t-ops:not(#hfz):not([data-ops-from="quote"]) #backToQuoteFab { display: 
 }
 #opmModal .opm-msi-track .opm-ms-node::before, #opmModal .opm-msi-track .opm-ms-node::after { display: none; }
 #opmModal .opm-msi-track .opm-ms-node .opm-ms-it { padding: 0; min-height: 0; font-size: 0; }
+#opmModal .opc-pre-newrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; margin-top: 6px; }
+#opmModal .opc-pre-newrow .opc-pre-new { flex: 1 1 220px; min-height: 36px; }
+@media (max-width: 600px) { #opmModal .opc-pre-newrow .opc-pre-new, #opmModal .opc-pre-newrow .opm-btn { min-height: 44px; } }
