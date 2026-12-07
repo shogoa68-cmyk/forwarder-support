@@ -48,10 +48,46 @@
   function fromTemplate(data) {
     const keys = tplKeysOf(data), two = keys.length > 1;
     const s = [];
-    keys.forEach((k, i) => TPL[k].s.forEach(l => s.push({ id: newId(), l: (two ? (i ? '【復路】' : '【往路】') : '') + l, d: false, at: '', by: '', due: '' })));
+    keys.forEach((k, i) => {
+      const base = s.length;
+      TPL[k].s.forEach(l => s.push({ id: newId(), l: (two ? (i ? '【復路】' : '【往路】') : '') + l, d: false, at: '', by: '', due: '' }));
+      const pm = TPL_PRE[k] || {};
+      Object.keys(pm).forEach(j => { const x = s[base + +j]; if (x) x.pre = pm[j].map(q => s[base + q] && s[base + q].id).filter(Boolean); });
+    });
     const st = { v: 1, tpl: keys.join('+'), s };
     ensureDl(st);
     return st;
+  }
+  // ひな形の「前の作業」（作業の番号 → 前に済ませる作業の番号）。新しく作るチェックリストだけに付く
+  const TPL_PRE = {
+    'imp-fcl': { 4: [0, 1] },   // D/O の取得・搬出 ← 到着案内（A/N）・本船の入港
+    'imp-lcl': { 4: [0, 1] },   // 貨物の引き取り（CFS）← 到着案内（A/N）・本船の入港
+  };
+
+  // ---------- ⛓ 前の作業・後続の作業（作業 x.pre＝前に済ませる作業の id の配列・SQL 不要） ----------
+  const preIds = (st, x) => { const ids = new Set(st.s.map(s => s.id)); return Array.isArray(x && x.pre) ? x.pre.filter(id => id !== x.id && ids.has(id)) : []; };
+  const preSteps = (st, x) => preIds(st, x).map(id => st.s.find(s => s.id === id)).filter(Boolean);
+  const waitingOn = (st, x) => x.d ? [] : preSteps(st, x).filter(p => !p.d);
+  const sucSteps = (st, x) => st.s.filter(s => s !== x && preIds(st, s).indexOf(x.id) >= 0);
+  // y を x の前の作業にしてよいか（x が y の前の作業を（たどって）含むと、ぐるぐる回るので不可）
+  function canPre(st, x, y) {
+    if (!x || !y || x === y) return false;
+    const seen = new Set(), q = [y];
+    while (q.length) { const c = q.shift(); if (c === x) return false; if (seen.has(c.id)) continue; seen.add(c.id); preSteps(st, c).forEach(p => q.push(p)); }
+    return true;
+  }
+  // 前の作業より前に並んでいる作業を、前の作業のすぐ後ろへ動かす（並びを変えたら true）
+  function orderByPre(arr) {
+    const st = { s: arr }; let changed = false;
+    for (let n = 0; n < arr.length * 2; n++) {
+      let moved = false;
+      for (let i = 0; i < arr.length; i++) {
+        const x = arr[i], last = Math.max(-1, ...preIds(st, x).map(id => arr.findIndex(s => s.id === id)));
+        if (last > i) { arr.splice(i, 1); arr.splice(last, 0, x); moved = changed = true; break; }
+      }
+      if (!moved) break;
+    }
+    return changed;
   }
 
   // ---------- 📅 日程・締め切り（st.dl＝[{id,k,l,d,note,g,ok}]・作業 x.dk＝つないだ締め切りの id） ----------
@@ -221,11 +257,12 @@
     slots.forEach((pos, k) => { if (arr[pos] !== sorted[k]) { arr[pos] = sorted[k]; changed = true; } });
     return changed;
   }
-  function sortSteps(st) { return !!(st && Array.isArray(st.s)) && sortStepsArr(st.s); }
+  const sortAll = arr => { const a = sortStepsArr(arr), b = orderByPre(arr); return a || b; };
+  function sortSteps(st) { return !!(st && Array.isArray(st.s)) && sortAll(st.s); }
   function summary(st) {
     const total = st.s.length, done = st.s.filter(x => x.d).length;
-    const ordered = st.s.slice(); sortStepsArr(ordered);
-    const next = ordered.find(x => !x.d) || null;
+    const ordered = st.s.slice(); sortAll(ordered);
+    const next = ordered.find(x => !x.d && !waitingOn(st, x).length) || ordered.find(x => !x.d) || null;
     const today = todayStr();
     const overdue = st.s.filter(x => !x.d && x.due && x.due < today).length;
     const dueToday = st.s.filter(x => !x.d && x.due === today).length;
@@ -345,6 +382,8 @@
       else if (act === 'card') toggleCard(b.dataset.id);
       else if (act === 'wstate') setWState(i, b.dataset.v);
       else if (act === 'kind') setKind(i, b.dataset.v);
+      else if (act === 'predel') setPre(i, b.dataset.id, false);
+      else if (act === 'sucdel') setPre(i, b.dataset.id, false, true);
       else if (act === 'lnadd') addLinks(i);
       else if (act === 'lndel') delLink(i, +b.dataset.k);
       else if (act === 'whome') setWho(i, me());
@@ -367,6 +406,8 @@
       const t = e.target;
       if (t.matches('.opm-due')) setDue(+t.dataset.i, t.value);
       else if (t.matches('.opc-who')) setWho(+t.dataset.i, t.value);
+      else if (t.matches('.opc-pre-add') && t.value) setPre(+t.dataset.i, t.value, true);
+      else if (t.matches('.opc-suc-add') && t.value) setPre(+t.dataset.i, t.value, true, true);
       else if (t.matches('.opc-sv')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 80); if ((x.sv || '') === v) return; if (v) x.sv = v; else delete x.sv; _cur.gedit = ''; commit(); }
       else if (t.matches('.opc-f-in')) { const fl = Array.from(t.files || []); t.value = ''; uploadFiles(+t.dataset.i, fl); }
       else if (t.matches('.opc-ir')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 400); if ((x.ir || '') === v) return; if (v) x.ir = v; else delete x.ir; commit(v ? '⚠ 業務：イレギュラー「' + x.l + '」：' + v : ''); }
@@ -500,15 +541,32 @@
     }
     return ok;
   }
-  function toggle(i) {
+  async function toggle(i) {
     if (readOnly()) return;
     const x = _cur.st.s[i]; if (!x) return;
     const me = typeof window.cloudCurrentEmail === 'function' ? window.cloudCurrentEmail() : '';
+    const wait = waitingOn(_cur.st, x);
+    if (!x.d && wait.length && typeof window.uiConfirm === 'function') {
+      const ok = await window.uiConfirm({ title: '前の作業がまだ済んでいません', lines: ['「' + x.l + '」は、次の作業が済んでから行う決まりです：', ...wait.map(p => '・' + p.l), 'それでも完了にしますか？'], okLabel: 'それでも完了にする' });
+      if (!ok || !_cur || _cur.st.s[i] !== x) return;
+    }
     x.d = !x.d;
     if (x.d) { x.at = new Date().toISOString(); x.by = me; } else { x.at = ''; x.by = ''; }
     x.src = '';   // 自動で入ったチェックを外しても、同じ作業へは二度と自動で入れない（st.ax に残る）
     const sm = summary(_cur.st);
+    const freed = x.d ? sucSteps(_cur.st, x).filter(s => !s.d && !waitingOn(_cur.st, s).length) : [];
     commit(x.d ? ('✅ 業務：「' + x.l + '」を完了' + (sm.all ? '（すべての作業が完了）' : '')) : '');
+    if (freed.length) toast('⛓ 次に取りかかれます：' + freed.map(s => s.l).join('、'));
+  }
+  // 前の作業・後続の作業を足す／外す（どちらも x.pre を書き換える）
+  function setPre(xi, yid, on, suc) {
+    if (readOnly()) return; const st = _cur.st;
+    let x = st.s[xi], y = st.s.find(s => s.id === yid); if (!x || !y) return;
+    if (suc) { const t = x; x = y; y = t; }   // 後続＝y の前の作業に x を入れる
+    const cur = preIds(st, x);
+    if (on) { if (cur.indexOf(y.id) >= 0) return; if (!canPre(st, x, y)) { toast('⚠️ 順番がぐるぐる回ってしまうため、つなげません', 'warn', 3000); return; } x.pre = cur.concat(y.id); }
+    else { const n = cur.filter(id => id !== y.id); if (n.length) x.pre = n; else delete x.pre; }
+    commit(on ? '⛓ 業務：「' + x.l + '」は「' + y.l + '」のあとに' : '');
   }
   function move(i, d) {
     if (readOnly()) return;
@@ -562,7 +620,9 @@
     const x = _cur.st.s[i]; if (!x) return;
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '作業を消しますか？', lines: ['「' + x.l + '」をこの案件のチェックリストから消します。'], okLabel: '消す', danger: true }) : true;
     if (!ok || !_cur) return;
-    _cur.st.s.splice(i, 1); commit();
+    _cur.st.s.splice(i, 1);
+    _cur.st.s.forEach(s => { if (Array.isArray(s.pre)) { s.pre = s.pre.filter(id => id !== x.id); if (!s.pre.length) delete s.pre; } });
+    commit();
   }
   // 作業のリンク（x.ln＝[{u, t, by, at}]・http/https だけ・10 件まで）
   const linksOf = x => (x && Array.isArray(x.ln)) ? x.ln.filter(l => l && /^https?:\/\//i.test(l.u || '')) : [];
@@ -606,6 +666,7 @@
     if (x.k === 'irr') { y.ia = new Date().toISOString(); if (x.ir) y.ir = x.ir; }
     if (x.who) y.who = x.who;
     if (x.sv) y.sv = x.sv;
+    { const p = preIds(_cur.st, x); if (p.length) y.pre = p; }
     if (Array.isArray(x.ln) && x.ln.length) y.ln = x.ln.map(o => ({ u: o.u, t: o.t || '', by: me(), at: new Date().toISOString() }));
     _cur.st.s.splice(i + 1, 0, y);
     _cur.open = y.id;
@@ -801,6 +862,7 @@
     else if (k === 'exts') b.push('<span class="opm-b opm-b-ext" title="サブコンがする作業（こちらは確認するだけ）">🤝 サブコンの作業' + (x.sv ? '：' + esc(x.sv) : '') + '</span>');
     else if (k === 'irr') b.push('<span class="opm-b opm-b-irr" title="' + esc('予定外に発生した作業' + (x.ir ? '：' + x.ir : '')) + '">⚠ イレギュラー</span>');
     if (x.who) b.push('<span class="opm-b opm-b-who" title="担当">👤 ' + esc(nameOf(x.who)) + '</span>');
+    { const w = waitingOn(st, x); if (w.length) b.push('<span class="opm-b opm-b-pre" title="' + esc('前の作業が済んでから：' + w.map(p => p.l).join('、')) + '">⛓ 待ち：' + esc(w.map(p => stripLeg(p.l)).join('・')) + '</span>'); }
     if (!x.d && x.w === 'doing') b.push('<span class="opm-b opm-b-doing">作業中</span>');
     if (!x.d && x.w === 'wait') b.push('<span class="opm-b opm-b-wait" title="返事待ち">⏳ 返事待ち' + (x.wn ? '：' + esc(x.wn) : '') + '</span>');
     const dl = x.dk ? dlOf(st).find(d => d.id === x.dk) : null;
@@ -835,6 +897,7 @@
     h += '<div class="opc-row"><span class="opc-l">締め切り</span><select class="opc-dk" data-i="' + i + '"' + dis + '><option value="">（つながない）</option>' +
       dls.map(d => '<option value="' + esc(d.id) + '"' + (x.dk === d.id ? ' selected' : '') + '>' + esc(dlLabel(st, d)) + (d.d ? '（' + md(d.d) + '）' : '') + '</option>').join('') + '</select>' +
       '<small class="opc-hint">つなぐと、締め切りの日付とこの作業の期限が同じになります（どちらを直しても、もう一方もそろいます）</small></div>';
+    h += preHtml(x, i, st, ro);
     { const dl = x.dk ? dlOf(st).find(d => d.id === x.dk) : null;
       if (dl && dlDiff(x, dl)) h += '<div class="opc-row opc-dlsync"><span class="opc-l"></span><span class="opc-dlsync-m">⚠ 締め切り「' + esc(stripLeg(dlLabel(st, dl))) + '」は ' + (dl.d ? md(dl.d) : '日付なし') + '、この作業の期限は ' + (x.due ? md(x.due) : '日付なし') + ' で、日付が違います。以前の記録のため、どちらを後から入れたか分かりません。正しい日付のほうを選んでください。</span>' +
         (ro ? '' : '<button type="button" class="opm-btn" data-opm="dlsync" data-i="' + i + '" data-v="dl">締め切りの日付（' + (dl.d ? md(dl.d) : 'なし') + '）にそろえる</button><button type="button" class="opm-btn" data-opm="dlsync" data-i="' + i + '" data-v="step">作業の期限（' + (x.due ? md(x.due) : 'なし') + '）にそろえる</button>') + '</div>'; }
@@ -896,6 +959,24 @@
     }
     h += '<div class="opc-close-row">' + (ro ? '' : '<button type="button" class="opm-btn" data-opm="dup" data-i="' + i + '">📋 この作業を複製</button>') + '<button type="button" class="opm-btn" data-opm="card" data-id="' + esc(x.id) + '">▴ カードを閉じる</button></div>';
     return h + '</div></div>';
+  }
+  // ⛓ 前の作業・後続の作業の欄（作業カードの中）
+  function preHtml(x, i, st, ro) {
+    const chip = (y, kind) => '<span class="opc-pre-chip' + (y.d ? ' is-done' : '') + '">' + (y.d ? '✓ ' : '') + esc(y.l) +
+      (ro ? '' : '<button type="button" class="opc-n-del" data-opm="' + kind + '" data-i="' + i + '" data-id="' + esc(y.id) + '" title="つなぎを外す" aria-label="' + esc(y.l) + ' とのつなぎを外す">✕</button>') + '</span>';
+    const opts = (list) => list.map(y => '<option value="' + esc(y.id) + '">' + esc(y.l) + '</option>').join('');
+    const pre = preSteps(st, x), suc = sucSteps(st, x);
+    const canP = st.s.filter(y => y !== x && pre.indexOf(y) < 0 && canPre(st, x, y));
+    const canS = st.s.filter(y => y !== x && suc.indexOf(y) < 0 && canPre(st, y, x));
+    let h = '<div class="opc-row opc-pre"><span class="opc-l">前の作業</span><span class="opc-pre-list">' +
+      (pre.length ? pre.map(y => chip(y, 'predel')).join('') : '<small class="opc-empty-in">なし</small>') + '</span>' +
+      (ro || !canP.length ? '' : '<select class="opc-pre-add" data-i="' + i + '" aria-label="前の作業を足す"><option value="">＋ 前の作業を足す</option>' + opts(canP) + '</select>') +
+      '<small class="opc-hint">ここに入れた作業が済むまで、この作業に「⛓ 待ち」の札が付き、並びもその後ろになります</small></div>';
+    h += '<div class="opc-row opc-pre"><span class="opc-l">後続の作業</span><span class="opc-pre-list">' +
+      (suc.length ? suc.map(y => chip(y, 'sucdel')).join('') : '<small class="opc-empty-in">なし</small>') + '</span>' +
+      (ro || !canS.length ? '' : '<select class="opc-suc-add" data-i="' + i + '" aria-label="後続の作業を足す"><option value="">＋ 後続の作業を足す</option>' + opts(canS) + '</select>') +
+      '<small class="opc-hint">この作業が済んでから行う作業（例：本船入港・A/N のあとの D/O リリース）</small></div>';
+    return h;
   }
   function toggleCard(id) {
     if (!_cur) return;
