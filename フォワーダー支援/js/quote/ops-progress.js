@@ -566,7 +566,15 @@
     const cur = preIds(st, x);
     if (on) { if (cur.indexOf(y.id) >= 0) return; if (!canPre(st, x, y)) { toast('⚠️ 順番がぐるぐる回ってしまうため、つなげません', 'warn', 3000); return; } x.pre = cur.concat(y.id); }
     else { const n = cur.filter(id => id !== y.id); if (n.length) x.pre = n; else delete x.pre; }
-    commit(on ? '⛓ 業務：「' + x.l + '」は「' + y.l + '」のあとに' : '');
+    // 片方だけに日付（期限）があるときは、日付の無いほうを同じ日にする（前の作業＝その日以前・後続＝その日以降を満たす・2026-12）
+    let auto = '';
+    if (on && !!x.due !== !!y.due) {
+      const from = x.due ? x : y, to = x.due ? y : x;
+      applyDue(to, from.due);
+      auto = '（日付の無かった「' + to.l + '」の期限を、' + (to === y ? '後続' : '前') + 'の作業「' + from.l + '」と同じ ' + md(from.due) + ' にしました）';
+      toast('📅 「' + to.l + '」の期限を ' + md(from.due) + ' にしました（' + (to === y ? 'この日以前' : 'この日以降') + 'に行う作業のため・あとで直せます）', 'info', 4500);
+    }
+    commit(on ? '⛓ 業務：「' + x.l + '」は「' + y.l + '」のあとに' + auto : '');
   }
   function move(i, d) {
     if (readOnly()) return;
@@ -700,19 +708,22 @@
     inp.addEventListener('keydown', e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); fin(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fin(false); } });
     inp.addEventListener('blur', () => fin(true));
   }
-  function setDue(i, v) {
-    if (readOnly()) return;
-    const x = _cur.st.s[i]; if (!x) return;
+  // 作業の期限を入れる（締め切りとつないだ作業は、締め切りの日付と、同じ締め切りにつないだほかの作業の期限も同じにする＝同期・2026-11）。変えた締め切りを返す
+  function applyDue(x, v) {
     x.due = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; x.dueAt = new Date().toISOString();
-    // 締め切りとつないだ作業は、締め切りの日付（と、同じ締め切りにつないだほかの作業の期限）も同じにする（同期・2026-11）
     const dl = x.dk ? dlOf(_cur.st).find(d => d.id === x.dk) : null;
     if (dl && (dl.d || '') !== x.due) {
       dl.d = x.due; dl.dAt = x.dueAt; delete dl.cx;
       _cur.st.s.forEach(s => { if (s.dk === dl.id) { s.due = x.due; s.dueAt = x.dueAt; } });
-      commit(x.due ? '📅 業務：' + dlLabel(_cur.st, dl) + ' を ' + md(x.due) + ' に（作業「' + x.l + '」の期限から）' : '');
-      return;
+      return dl;
     }
-    commit();
+    return null;
+  }
+  function setDue(i, v) {
+    if (readOnly()) return;
+    const x = _cur.st.s[i]; if (!x) return;
+    const dl = applyDue(x, v);
+    commit(dl && x.due ? '📅 業務：' + dlLabel(_cur.st, dl) + ' を ' + md(x.due) + ' に（作業「' + x.l + '」の期限から）' : '');
   }
   // 以前の記録で、締め切りとつないだ作業の期限がずれているとき、どちらかにそろえる
   function dlSyncFix(i, side) {
