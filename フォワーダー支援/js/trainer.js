@@ -96,9 +96,16 @@
       ? '<div class="trn-msg trn-me"><p>' + esc(m.text) + '</p></div>'
       : '<div class="trn-msg trn-ai">' + (m.html || '<p>' + esc(m.text) + '</p>') +
         (m.usage && window.aiUsageText ? '<span class="trn-use">' + esc(window.aiUsageText(m.usage)) + '</span>' : '') +
-        '<button type="button" class="trn-fbask" data-trn-fb="' + i + '">解決しなかったら → ご意見・要望として送る</button></div>').join('') +
+        fbAskHtml(m, i) + '</div>').join('') +
       (_busy ? '<div class="trn-msg trn-ai trn-wait"><p>考えています…</p></div>' : '');
     el.scrollTop = el.scrollHeight;
+  }
+  // 答えの下：解決しなかったら、追加の入力なしでその場で要望として登録（registerIdea）。書き足したいときはフォームへ
+  function fbAskHtml(m, i) {
+    if (m.fbSent) return '<div class="trn-fbdone" role="status">✓ 要望として登録しました（右下の ❓ →「💡 アイデアを送る・見る」で確認できます）</div>';
+    return '<div class="trn-fbrow"><button type="button" class="trn-fbreg" data-trn-reg="' + i + '"' + (m.fbBusy ? ' disabled' : '') + '>' +
+      (m.fbBusy ? '登録しています…' : '💡 解決しなかった → 要望として登録') + '</button>' +
+      '<button type="button" class="trn-fbask" data-trn-fb="' + i + '">書き足して送る</button></div>';
   }
   function renderLearn() {
     const el = $('trnLearn'); if (!el) return;
@@ -154,7 +161,8 @@
   }
   function close() { const p = $('trnPanel'); if (p) p.hidden = true; document.body.classList.remove('trn-open'); }
   function onPanelClick(e) {
-    const t = e.target.closest('[data-trn],[data-trn-tab],[data-trn-q],[data-lesson],[data-man],[data-trn-fb]'); if (!t) return;
+    const t = e.target.closest('[data-trn],[data-trn-tab],[data-trn-q],[data-lesson],[data-man],[data-trn-fb],[data-trn-reg]'); if (!t) return;
+    if (t.dataset.trnReg != null) return registerIdea(+t.dataset.trnReg);
     if (t.dataset.trn === 'close') return close();
     if (t.dataset.trn === 'idea' || t.dataset.trn === 'bug') return sendFeedback(t.dataset.trn);
     if (t.dataset.trnFb != null) return sendFeedback('idea', +t.dataset.trnFb);
@@ -163,6 +171,59 @@
     if (t.dataset.trnQ) return ask(t.dataset.trnQ);
     if (t.dataset.lesson) return startLesson(t.dataset.lesson);
     if (t.dataset.man != null) { e.preventDefault(); close(); if (window.manualOpen) window.manualOpen(t.dataset.man); }
+  }
+
+  // ---------- 解決しなかった質問を、その場で要望（💡 アイデア）として登録する ----------
+  //   既存の不具合報告・アイデアと同じ表 feedbacks に、category='改善要望'（＝アイデア）で 1 行入れる。
+  //   本文は質問と AI の答え（300 字まで）。追加の入力は求めない。同じ答えから 2 回は送らない。
+  function qaOf(idx) {
+    let q = '', a = '';
+    const m = _log[idx];
+    if (m) {
+      a = String(m.text || '').replace(/\s+/g, ' ').trim();
+      if (!a && m.html) { const d = document.createElement('div'); d.innerHTML = m.html; a = (d.textContent || '').replace(/\s+/g, ' ').trim(); }
+      a = a.slice(0, 300);
+      q = m.q || '';
+      if (!q) for (let j = idx - 1; j >= 0; j--) if (_log[j].role === 'user') { q = _log[j].text; break; }
+    }
+    return { q: String(q || '').trim(), a };
+  }
+  async function registerIdea(idx) {
+    const m = _log[idx];
+    if (!m || m.fbSent || m.fbBusy) return;
+    const toast = (t, k) => { if (window.quoteShowToast) window.quoteShowToast(t, k || 'info', 5000); };
+    const client = window.SupabaseClient;
+    if (!client) { toast('要望を登録できませんでした（データベースにつながっていません）。「書き足して送る」から送ってください', 'warn'); return; }
+    const { q, a } = qaOf(idx);
+    if (!q) { toast('もとの質問が見つかりませんでした。「書き足して送る」から送ってください', 'warn'); return; }
+    m.fbBusy = true; renderLog();
+    const sc = screenName();
+    const body = ['【種類】その他',
+      '【困っていること・きっかけ】AI トレーナーに聞いたが、解決しなかった' + (sc && sc.name ? '（画面：' + sc.name + '）' : ''),
+      '【アイデア】次の質問に答えられるようにしてほしい（説明・機能の追加）',
+      '【質問】' + q.slice(0, 600),
+      a ? '【AI の答え】' + a : ''].filter(Boolean).join('\n');
+    const tabEl = document.querySelector('.tab-content.active');
+    try {
+      let user = null;
+      try { const r = await client.auth.getSession(); user = r && r.data && r.data.session && r.data.session.user; } catch (e) {}
+      const base = { category: '改善要望', section: 'わからない', body, ...(user && user.id ? { user_id: user.id } : {}) };
+      const extra = {
+        title: ('AI トレーナーで解決しなかった：' + q.replace(/\s+/g, ' ')).slice(0, 120),
+        page_url: String(location.href).slice(0, 500),
+        context: { source: 'ai-trainer', idea: { type: 'その他', from: '', to: '' }, tab: tabEl ? tabEl.id.replace(/^tab-/, '') : '', screen: sc ? sc.name : '', viewport: innerWidth + 'x' + innerHeight },
+        ...(user && user.email ? { reporter_email: user.email } : {}),
+      };
+      let { error } = await client.from('feedbacks').insert({ ...base, ...extra });
+      if (error && typeof window.fbIsMissingColumn === 'function' && window.fbIsMissingColumn(error)) ({ error } = await client.from('feedbacks').insert(base));
+      if (error) throw error;
+      m.fbSent = true;
+      toast('✅ 要望として登録しました。ありがとうございます', 'success');
+    } catch (err) {
+      toast('⚠️ 要望を登録できませんでした：' + ((err && (err.message || err.error_description)) || err) + '。「書き足して送る」から送ってください', 'warn');
+    } finally {
+      m.fbBusy = false; renderLog();
+    }
   }
 
   // ---------- ご意見・要望を送る（既存の 🐞／💡 のフォームを開く。送るかどうかは本人が決める） ----------
@@ -225,7 +286,7 @@
     const st = await loadStatus();
     if (!st.ready) {
       _busy = false;
-      _log.push({ role: 'ai', text: '', html: localAnswer(q, NOT_READY[st.reason] || NOT_READY.nofunction) });
+      _log.push({ role: 'ai', q, text: '', html: localAnswer(q, NOT_READY[st.reason] || NOT_READY.nofunction) });
       renderLog(); return;
     }
     const sc = screenName();
@@ -243,9 +304,9 @@
       if (window.aiUsageDirty) window.aiUsageDirty();
     }
     if (!r.ok) {
-      _log.push({ role: 'ai', text: '', usage: r.usage || null, html: localAnswer(q, (r.message || 'AI に答えてもらえませんでした') + '。かわりに、マニュアルから近い説明を探しました。') });
+      _log.push({ role: 'ai', q, text: '', usage: r.usage || null, html: localAnswer(q, (r.message || 'AI に答えてもらえませんでした') + '。かわりに、マニュアルから近い説明を探しました。') });
     } else {
-      _log.push({ role: 'ai', text: r.answer || '', usage: r.usage || null, html: answerHtml(r.answer, r.chapters, r.lesson) });
+      _log.push({ role: 'ai', q, text: r.answer || '', usage: r.usage || null, html: answerHtml(r.answer, r.chapters, r.lesson) });
     }
     renderLog();
   }

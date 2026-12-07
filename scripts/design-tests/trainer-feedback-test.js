@@ -42,7 +42,7 @@ const ok = (n, c, x) => { if (c) pass++; else fail++; console.log((c ? 'PASS ' :
 
   await p.evaluate(() => window.trainerAsk('保存のしかたが分からない'));
   await p.waitForTimeout(800);
-  ok('答えの下に「解決しなかったら → ご意見・要望として送る」', await p.evaluate(() => !!document.querySelector('#trnLog .trn-ai [data-trn-fb]')), null);
+  ok('答えの下に「書き足して送る」', await p.evaluate(() => !!document.querySelector('#trnLog .trn-ai [data-trn-fb]')), null);
   await p.click('#trnLog [data-trn-fb]');
   await p.waitForTimeout(400);
   const why = await p.evaluate(() => document.getElementById('fbIdeaWhy').value);
@@ -50,6 +50,45 @@ const ok = (n, c, x) => { if (c) pass++; else fail++; console.log((c ? 'PASS ' :
   ok('下書きは自分で直せる（入力欄）', await p.evaluate(() => !document.getElementById('fbIdeaWhy').readOnly), null);
   await p.evaluate(() => window.closeFeedback && window.closeFeedback());
   await p.waitForTimeout(200);
+
+  // ---- 解決しなかった → その場で要望として登録（追加の入力なし）----
+  await p.evaluate(() => {
+    window.__ins = []; window.__insFail = 0; window.__insNoCol = 0;
+    window.SupabaseClient = {
+      auth: { getSession: async () => ({ data: { session: { user: { id: 'u1', email: 'tester@example.com' } } } }) },
+      from: (t) => ({ insert: async (row) => {
+        if (window.__insFail) return { error: { message: '権限がありません' } };
+        if (window.__insNoCol && row.context) { window.__insNoCol--; return { error: { code: 'PGRST204', message: "Could not find the 'context' column" } }; }
+        window.__ins.push({ t, row }); return { error: null };
+      } }),
+    };
+    window.trainerOpen('ask');
+  });
+  await p.waitForTimeout(200);
+  ok('答えの下に「解決しなかった → 要望として登録」', await p.evaluate(() => !!document.querySelector('#trnLog .trn-ai [data-trn-reg]')), null);
+  await p.click('#trnLog [data-trn-reg]');
+  await p.waitForTimeout(500);
+  const ins = await p.evaluate(() => window.__ins);
+  const row = ins[0] && ins[0].row;
+  ok('フォームを開かずに 1 件登録', ins.length === 1 && ins[0].t === 'feedbacks' && await p.evaluate(() => !document.getElementById('fbOverlay').classList.contains('open')), ins);
+  ok('アイデア（改善要望）として登録', row && row.category === '改善要望' && row.section === 'わからない', row);
+  ok('本文に質問と AI の答え', row && /【質問】保存のしかたが分からない/.test(row.body) && /【AI の答え】\S/.test(row.body) && /^【種類】その他/.test(row.body), row && row.body);
+  ok('題名・出どころ・登録者', row && /^AI トレーナーで解決しなかった：保存のしかた/.test(row.title) && row.context.source === 'ai-trainer' && row.reporter_email === 'tester@example.com' && row.user_id === 'u1', row);
+  ok('登録後は「✓ 要望として登録しました」に変わる', await p.evaluate(() => !!document.querySelector('#trnLog .trn-fbdone') && !document.querySelector('#trnLog [data-trn-reg]')), null);
+  ok('パネルは開いたまま', await p.evaluate(() => !document.getElementById('trnPanel').hidden), null);
+  // 失敗したとき
+  await p.evaluate(() => { window.__insFail = 1; return window.trainerAsk('請求書の出し方'); });
+  await p.waitForTimeout(800);
+  await p.click('#trnLog .trn-ai:last-of-type [data-trn-reg]');
+  await p.waitForTimeout(500);
+  ok('失敗したらボタンが残る（やり直せる）', await p.evaluate(() => !!document.querySelector('#trnLog .trn-ai:last-of-type [data-trn-reg]:not([disabled])') && window.__ins.length === 1), null);
+  // 列がまだ無い環境（SQL 未実行）：本文だけで送り直す
+  await p.evaluate(() => { window.__insFail = 0; window.__insNoCol = 1; });
+  await p.click('#trnLog .trn-ai:last-of-type [data-trn-reg]');
+  await p.waitForTimeout(500);
+  const ins2 = await p.evaluate(() => window.__ins);
+  ok('列が無い環境でも本文だけで登録できる', ins2.length === 2 && !ins2[1].row.context && /請求書の出し方/.test(ins2[1].row.body), ins2[1]);
+  await p.evaluate(() => { delete window.SupabaseClient; window.trainerClose && window.trainerClose(); });
 
   // ---- 使った量（トークン）----
   await p.evaluate(() => {

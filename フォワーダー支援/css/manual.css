@@ -104,6 +104,12 @@
 .trn-fb-btn:hover { border-color: var(--man-pri-200); color: var(--man-pri); }
 .trn-fbask { display: block; margin-top: 6px; padding: 2px 0; border: 0; background: none; color: var(--man-sub); font-size: var(--text-xs, 12px); text-decoration: underline; cursor: pointer; }
 .trn-fbask:hover { color: var(--man-pri); }
+.trn-fbrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
+.trn-fbrow .trn-fbask { margin-top: 0; }
+.trn-fbreg { padding: 4px 10px; border: 1px solid var(--man-line, #d0d5dd); border-radius: 6px; background: var(--man-bg); color: var(--man-pri); font-size: var(--text-xs, 12px); font-weight: 700; cursor: pointer; }
+.trn-fbreg:hover:not([disabled]) { background: var(--man-pri-50, #eef3fb); }
+.trn-fbreg[disabled] { opacity: .6; cursor: default; }
+.trn-fbdone { margin-top: 8px; padding: 4px 8px; border-radius: 6px; background: #e7f6ec; color: #1e6b3c; font-size: var(--text-xs, 12px); }
 .trn-use { display: block; margin-top: 6px; font-size: var(--text-xs, 12px); color: var(--man-sub); font-variant-numeric: tabular-nums; }
 .trn-use-box { display: flex; flex-direction: column; gap: 2px; margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--man-line); border-radius: 8px; font-size: var(--text-sm, 13px); color: var(--man-ink); }
 .trn-use-box span { font-variant-numeric: tabular-nums; color: var(--man-sub); }
@@ -120,7 +126,7 @@
 @media (max-width: 600px) {
   .trn-panel { left: 0; right: 0; bottom: 0; width: auto; max-width: none; height: 78vh; border-radius: 16px 16px 0 0; }
   .trn-tab, .trn-sug, .trn-ref, .trn-fb-btn { min-height: 44px; }
-  .trn-fbask { min-height: 44px; }
+  .trn-fbask, .trn-fbreg { min-height: 44px; }
   .trn-form textarea { font-size: 16px; }
 }
 
