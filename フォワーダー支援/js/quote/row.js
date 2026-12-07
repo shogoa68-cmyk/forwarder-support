@@ -68,13 +68,17 @@
     return _rowOutOfPeriod(tr) ? 'period' : '';
   }
   window.rowOutReason = rowOutReason;
-  // 明細のパターンを航路につないだとき（js/quote/pt-route-link.js）、つないだ航路を採用していなければ外す。
+  // 明細のパターン（またはサブコン）を航路につないだとき（js/quote/pt-route-link.js）、つないだ航路を採用していなければ外す。
   // つないだ航路が見つからない（消した）ときは外さない
   function rowRouteMismatch(tr) {
     if (typeof window.ptRouteLinkOf !== 'function' || typeof window.routeAdoptedByRid !== 'function') return false;
-    const pt = _rowPattern(tr); if (!pt) return false;
-    const rid = window.ptRouteLinkOf(pt); if (!rid) return false;
-    return window.routeAdoptedByRid(rid) === false;
+    const pt = _rowPattern(tr);
+    const rid = pt ? window.ptRouteLinkOf(pt) : '';
+    if (rid) return window.routeAdoptedByRid(rid) === false;   // パターンのつなぎが優先
+    // サブコンを航路につないでいれば、つないだ航路をどれも採用していないとき外す
+    if (typeof window.svRouteOut !== 'function') return false;
+    const sv = _rowSubcon(tr);
+    return !!sv && window.svRouteOut(sv);
   }
   function _rowOutOfPeriod(tr) {
     if (!tr || !tr.id || !tr.id.startsWith('row-')) return false;

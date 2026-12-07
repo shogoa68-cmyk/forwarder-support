@@ -198,6 +198,7 @@
       const du = q(tr, '.sv-hdr-dup');
       if (du && !du.hidden) add('📋', 'このサブコンを複製', () => du.click());
       if (typeof window.addRowToSubconGroup === 'function') add('🔖', 'パターンを追加', () => addPattern(tr));
+      if (tr.dataset.svLabel && typeof window.svRouteOpen === 'function') add('🔗', window.svRouteLinksOf && window.svRouteLinksOf(tr.dataset.svLabel).length ? '航路のつなぎを変える' : '航路につなぐ', () => window.svRouteOpen(tr.dataset.svLabel, q(tr, '.gb-more') || tr));
     }
     if (q(tr, '.hdr-notes')) add('📝', tr.classList.contains('gb-notes-open') ? '注記の段を閉じる' : '注記を書く', () => toggleNotes(tr));
     if (isPt) {

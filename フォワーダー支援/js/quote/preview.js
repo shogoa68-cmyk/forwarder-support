@@ -1102,7 +1102,8 @@
     const routeFields = (cond.routes && cond.routes.length >= 1)
       ? (_legItems || cond.routes.map((r, i) => ({ r, label: cond.routes.length === 1 ? '航路' : `航路${i + 1}` }))).map(({ r, label }) => ({
           lbl: label,
-          val: [(typeof window.formatRouteCarrierLine === 'function')
+          val: [r.plan ? `【${String(r.plan).trim()}】` : '',
+                (typeof window.formatRouteCarrierLine === 'function')
                   ? window.formatRouteCarrierLine(r)
                   : [r.carrier, r.service ? `(${r.service})` : ''].filter(Boolean).join(' '),
                 [r.pol, r.via, r.pod].filter(Boolean).join(' → '),
@@ -2143,7 +2144,8 @@
     const routePairs = (cExcel.routes && cExcel.routes.length >= 1)
       ? (routeLegItems(cExcel.direction, cExcel.routes, false) || cExcel.routes.map((r, i) => ({ r, label: cExcel.routes.length === 1 ? '航路' : `航路${i + 1}` }))).map(({ r, label }) => [
           label,
-          [(typeof window.formatRouteCarrierLine === 'function')
+          [r.plan ? `【${String(r.plan).trim()}】` : '',
+           (typeof window.formatRouteCarrierLine === 'function')
              ? window.formatRouteCarrierLine(r)
              : [r.carrier, r.service ? `(${r.service})` : ''].filter(Boolean).join(' '),
            [r.pol, r.via, r.pod].filter(Boolean).join(' → '),
