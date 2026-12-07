@@ -1151,3 +1151,59 @@ body.hf-t-ops:not(#hfz):not([data-ops-from="quote"]) #backToQuoteFab { display: 
   #opmModal .opc-how-add small { margin-left: 0; }
 }
 @media print { #opmModal .opc-promo, #opmModal .opc-how-add { display: none; } }
+
+/* ===== チェックリストの上（Design 60・段階 2）：見出しの［⋯］・マイルストーン 1 行・締め切りのチップ ===== */
+#opmModal .opm-head-more { position: relative; flex: none; }
+#opmModal .opm-head-mb { min-width: 36px; min-height: 36px; }
+#opmModal .opm-head-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 240px; }
+#opmModal .opm-head-menu[hidden] { display: none; }
+#opmModal .opm-msi.is-compact { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--border, #e4e7ec); border-radius: 10px; background: #fff; margin-bottom: 8px; }
+#opmModal .opm-msi.is-compact .opm-msi-t { font-weight: 700; font-size: var(--text-sm, 13px); white-space: nowrap; }
+#opmModal .opm-msi.is-compact .opm-msi-empty { margin: 0; flex: 1; font-size: var(--text-xs, 12px); color: var(--text-muted, #667085); }
+#opmModal .opm-msi-track { position: relative; flex: 1 1 160px; min-width: 120px; height: 20px; margin: 0 8px; padding: 0; list-style: none; }
+#opmModal .opm-msi-track::before { content: ''; position: absolute; left: 0; right: 0; top: 9px; height: 2px; background: #d0d5dd; }
+#opmModal .opm-msi-track > li { position: absolute; top: 0; transform: translateX(-50%); }
+#opmModal .opm-msi-track .opm-msi-now { top: -2px; width: 2px; height: 24px; background: var(--pri, #2f5fb3); transform: none; }
+#opmModal .opm-msi-track .opm-ms-node { width: 14px; height: 14px; top: 3px; border-radius: 50%; border: 2px solid var(--pri, #2f5fb3); background: #fff; }
+#opmModal .opm-msi-track .opm-ms-node.is-over { background: #d92d20; border-color: #d92d20; }
+#opmModal .opm-msi-track .opm-ms-node.is-met { background: var(--ok, #1e7a4a); border-color: var(--ok, #1e7a4a); }
+#opmModal .opm-msi-track .opm-ms-node.is-soon { border-color: #dc6803; }
+#opmModal .opm-msi-track .opm-ms-node.is-today { box-shadow: 0 0 0 3px var(--pri-200, #c7d7f1); }
+#opmModal .opm-msi-track .opm-ms-it { position: absolute; inset: -12px; width: auto; height: auto; min-height: 0; padding: 0; border: 0; background: transparent; opacity: 0; overflow: hidden; cursor: pointer; }
+#opmModal .opm-msi-sum { font-size: var(--text-sm, 13px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%; }
+#opmModal .opm-msi-sub { color: var(--text-muted, #667085); font-size: var(--text-xs, 12px); }
+#opmModal .opm-msi-sum .is-over { color: #b42318; }
+#opmModal .opm-msi.is-compact .opm-msi-big { white-space: nowrap; }
+#opmModal .opm-dl-band { display: flex; align-items: flex-start; gap: 10px; padding: 0; border: 0; background: transparent; width: 100%; }
+#opmModal .opm-dl-band-l { flex: none; font-weight: 700; font-size: var(--text-sm, 13px); padding-top: 7px; white-space: nowrap; }
+#opmModal .opm-dl-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+#opmModal .opm-dlc { min-height: 32px; padding: 2px 12px; border-radius: 8px; border: 1px solid #d0d5dd; background: #fff; font: inherit; font-size: var(--text-sm, 13px); font-weight: 700; cursor: pointer; white-space: nowrap; }
+#opmModal .opm-dlc.is-over { background: #fef3f2; border-color: #fda29b; color: #b42318; }
+#opmModal .opm-dlc.is-soon { background: #fffaeb; border-color: #fec84b; color: #b54708; }
+#opmModal .opm-dlc.is-none, #opmModal .opm-dlc.is-past { border-style: dashed; color: var(--text-muted, #667085); font-weight: 400; }
+#opmModal .opm-dl-none { color: var(--text-muted, #667085); padding-top: 7px; }
+#opmModal .opm-dl-edit { flex: none; padding-top: 7px; white-space: nowrap; }
+@media (max-width: 600px) {
+  #opmModal .opm-msi.is-compact { flex-wrap: wrap; }
+  #opmModal .opm-msi-track { order: 3; flex-basis: 100%; margin: 4px 6px; }
+  #opmModal .opm-msi-sum { max-width: none; flex: 1; }
+  #opmModal .opm-dl-band { flex-wrap: wrap; }
+  #opmModal .opm-dl-chips { order: 3; flex-basis: 100%; flex-wrap: nowrap; overflow-x: auto; }
+  #opmModal .opm-dl-edit { margin-left: auto; }
+  #opmModal .opm-dlc { min-height: 40px; }
+}
+#opmModal .opm-dl .opm-dl-band, #opmModal .opm-dl .opm-dl-band.is-over, #opmModal .opm-dl .opm-dl-band:not(.is-soon):not(.is-over) { border: 0; background: transparent; padding: 0; min-height: 0; cursor: default; justify-content: flex-start; }
+/* スマホ：作業カードのタブと下の固定ボタン（Design 60） */
+#opmModal .opc-tabs, #opmModal .opc-mbar { display: none; }
+@media (max-width: 600px) {
+  #opmModal .opc-tabs { display: flex; margin: 8px 8px 0; border-bottom: 1px solid #e4e7ec; }
+  #opmModal .opc-tabs button { flex: 1; min-height: 44px; border: 0; border-bottom: 3px solid transparent; background: none; font: inherit; font-weight: 700; color: var(--text-muted, #667085); cursor: pointer; }
+  #opmModal .opc-tabs button[aria-selected="true"] { color: var(--pri, #2f5fb3); border-bottom-color: var(--pri, #2f5fb3); }
+  #opmModal .opc-how:not(.is-tab), #opmModal .opc-rec:not(.is-tab) { display: none; }
+  #opmModal .opc-rec.is-tab .opc-rec-b[hidden] { display: block; }
+  #opmModal .opc-rec.is-tab .opc-rec-tog { pointer-events: none; }
+  #opmModal .opc-mbar { display: flex; gap: 8px; position: sticky; bottom: 0; z-index: 5; padding: 8px; background: #fff; border-top: 1px solid #e4e7ec; }
+  #opmModal .opc-mbar .opm-btn { flex: 1; min-height: 48px; }
+}
+#opmModal .opm-msi-track .opm-ms-node::before, #opmModal .opm-msi-track .opm-ms-node::after { display: none; }
+#opmModal .opm-msi-track .opm-ms-node .opm-ms-it { padding: 0; min-height: 0; font-size: 0; }
