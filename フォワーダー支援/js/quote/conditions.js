@@ -2584,7 +2584,8 @@
     }).join('');
     const need = document.querySelectorAll('#tableBody .pq-pattern-needs-check').length;
     bar.innerHTML = `<div class="qpat-tabs" role="tablist" aria-label="案（パターン）">${tabs}` +
-      `<button type="button" class="qpat-add" onclick="qpatAddMenu(this)" aria-label="パターンを追加" title="パターンを追加（FCL案・LCL案・AIR案・現在の案のコピー・空の案）">＋</button></div>` +
+      `<button type="button" class="qpat-add" onclick="qpatAddMenu(this)" aria-label="パターンを追加" title="パターンを追加（FCL案・LCL案・AIR案・現在の案のコピー・空の案）">＋</button>` +
+      `<button type="button" class="qpat-cmb" onclick="caseComboOpen()" aria-label="航路とサブコンの組み合わせ" title="案ごとに、使う航路とサブコンの組み合わせを選ぶ">🧩</button></div>` +
       (multi && need ? `<button type="button" class="qpat-need" onclick="jumpToQtyNeedsCheck()" title="他の案では数量が設定されているのに、この案では未設定の行（値は自動では変わりません）。クリックで最初の行へ移動します">⚠ 要確認 ${need} 行</button>` : '') +
       (multi ? `<span class="qpat-legend"><i class="qpat-sw is-linked"></i>この案専用の数量<i class="qpat-sw is-check"></i>他の案だけに設定あり</span>` : '');
     // 編集中のタブが見切れないように、横スクロールを合わせる（ページ自体はスクロールさせない）
@@ -2685,6 +2686,7 @@
       `<div class="qpat-pop-sub">輸送モード</div>` +
       `<div class="qpat-pop-modes">${modeBtn('', '指定なし')}${modeBtn('fcl', 'FCL')}${modeBtn('lcl', 'LCL')}${modeBtn('air', 'AIR')}</div>` +
       `<button type="button" role="menuitem" class="qpat-pop-item" data-qpat-act="dup" onclick="qpatMenuAct('dup')"><b>⧉ 複製</b></button>` +
+      `<button type="button" role="menuitem" class="qpat-pop-item" data-qpat-act="cmb" onclick="qpatMenuAct('cmb')"><b>🧩 航路とサブコンの組み合わせ</b><small>案ごとに使う航路・サブコンを選ぶ</small></button>` +
       `<button type="button" role="menuitem" class="qpat-pop-item" data-qpat-act="vis" onclick="qpatMenuAct('vis')"><b>${shown ? '🔒 見積書に出さない' : '👁 見積書に出す'}</b><small>画面の案としては残ります</small></button>` +
       (only1 ? '' : `<div class="qpat-pop-sep"></div><button type="button" role="menuitem" class="qpat-pop-item is-danger" data-qpat-act="del" onclick="qpatMenuAct('del')"><b>🗑 この案を削除</b></button>`));
     window._qpatMenuIdx = i;
@@ -2694,8 +2696,85 @@
     if (act === 'rename') return setTimeout(() => window.qpatRename(i), 0);
     if (act === 'mode') return window.setPackingPatternMode(v);
     if (act === 'dup') return window.duplicatePackingPattern();
+    if (act === 'cmb') return setTimeout(() => window.caseComboOpen && window.caseComboOpen(), 0);
     if (act === 'vis') return window.togglePackingPatternVisibility(i);
     if (act === 'del') return window.removePackingPattern(i);
+  };
+  // ----- 案ごとの「航路 × サブコンの組み合わせ」（case-combo.js の画面が使う・2026-12） -----
+  // 読む：案・航路・サブコン（とサブコンの中のパターン）の一覧と、案ごとの採用航路・含む/除外。
+  // 紐付けの無い航路・サブコンは「いまの画面の状態」とみなす（patternRowStates／withPatternView と同じ考え方）
+  window.qcmbData = function () {
+    _ensureRouteIds();
+    const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+    const active = _packingActiveIdx;
+    const exNow = (key, isPt) => isPt ? (typeof _excludedPatterns !== 'undefined' && _excludedPatterns.has(key)) : (typeof _excludedGroups !== 'undefined' && _excludedGroups.has(key));
+    const groups = [];
+    let cur = null;
+    document.querySelectorAll('#tableBody tr.subcon-group-header, #tableBody tr.subcon-subgroup-header.is-pattern').forEach(h => {
+      if (h.classList.contains('subcon-group-header')) {
+        const key = h.dataset.svKey || '';
+        cur = { key, label: h.dataset.svLabel || '（サブコン未設定）', count: parseInt((h.querySelector('.subcon-group-count') || {}).textContent, 10) || 0, pts: [] };
+        groups.push(cur);
+      } else if (cur && h.dataset.svKey === cur.key) {
+        const pt = h.dataset.ptKey || '';
+        cur.pts.push({ key: cur.key + '\x00' + pt, label: pt || '（パターンなし）' });
+      }
+    });
+    const routes = (_routeEntries || []).map((r, k) => ({
+      k, rid: r.rid, ng: !!r.ng, leg: r.leg || '', group: _rGroup(r),
+      label: String(r.plan || '').trim() || [r.pol, r.via, r.pod].filter(Boolean).join(' → ') || r.carrier || ('航路' + (k + 1)),
+      sub: [r.carrier, r.service].filter(Boolean).join(' · '),
+    }));
+    const cases = _packingPatterns.map((pat, i) => {
+      const gl = pat.groupExcludeLinks || {}, rl = pat.routeLinks || {};
+      const ex = {};
+      groups.forEach(g => {
+        ex[g.key] = i === active ? exNow(g.key, false) : (has(gl, g.key) ? !!gl[g.key] : exNow(g.key, false));
+        g.pts.forEach(p => { ex[p.key] = i === active ? exNow(p.key, true) : (has(gl, p.key) ? !!gl[p.key] : exNow(p.key, true)); });
+      });
+      const on = {};
+      (_routeEntries || []).forEach(r => { on[r.rid] = i === active ? r.enabled !== false : (has(rl, r.rid) ? !!rl[r.rid] : r.enabled !== false); });
+      return { idx: i, name: pat.name || `パターン${i + 1}`, mode: _patternRouteMode(i) || pat.mode || '', active: i === active, shown: pat.showInQuote !== false, ex, on };   // 並べて出すときの対象（getOutputPatternViews と同じ）
+    });
+    return { cases, routes, groups, active };
+  };
+  function _qcmbChanged() {
+    _syncPackingPatternsData();
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+    if (typeof scheduleSnapshot === 'function') scheduleSnapshot();
+    if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
+  }
+  // 案 i で、サブコン（またはサブコン×パターン）を含める／外す。いま開いている案は画面の切替と同じ処理を通す
+  window.qcmbSetGroup = function (i, key, isPt, exclude) {
+    const pat = _packingPatterns[i]; if (!pat) return;
+    exclude = !!exclude;
+    if (i === _packingActiveIdx) {
+      const now = isPt ? _excludedPatterns.has(key) : _excludedGroups.has(key);
+      if (now !== exclude) { if (isPt) togglePatternExclude(key); else toggleSubconExclude(key); }
+      // 案が 1 つのときは画面の切替が記録しないので、ここで記録する（あとで案を足しても同じ状態から始まる）
+      if (!pat.groupExcludeLinks) pat.groupExcludeLinks = {};
+      pat.groupExcludeLinks[key] = exclude;
+    } else {
+      if (!pat.groupExcludeLinks) pat.groupExcludeLinks = {};
+      pat.groupExcludeLinks[key] = exclude;
+    }
+    _qcmbChanged();
+  };
+  // 案 i で、この航路を採用にする（同じ往路／復路のほかの航路は外す）。rid=null で、その組の採用を外す
+  window.qcmbSetRoute = function (i, rid, group) {
+    const pat = _packingPatterns[i]; if (!pat) return;
+    _ensureRouteIds();
+    const list = _routeEntries || [];
+    if (i === _packingActiveIdx) {
+      const k = list.findIndex(r => r.rid === rid);
+      if (k >= 0) window.adoptRoute(k);
+      else list.forEach((r, kk) => { if (_rGroup(r) === group && r.enabled !== false) window.unsetRoute(kk); });
+    }
+    if (!pat.routeLinks) pat.routeLinks = {};
+    const target = rid ? list.find(r => r.rid === rid) : null;
+    const g = target ? _rGroup(target) : group;
+    list.forEach(r => { if (_rGroup(r) === g) pat.routeLinks[r.rid] = !!rid && r.rid === rid; });
+    _qcmbChanged();
   };
   // 名前をその場で変更（ダブルクリック／メニュー）：入力欄に置き換え、Enter か欄を離れると確定・Esc で取り消し
   window.qpatRename = function (i, ev) {
