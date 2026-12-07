@@ -3,20 +3,20 @@
    ========================================================================== */
 
 /* --- A：プレビュー・PDF 出力を開いている間は、社内の数字（合計バー）と ❓ を出さない --- */
-body:has(#previewOverlay.open) #e2Total,
-body:has(#quoteDocOverlay.open) #e2Total,
-body:has(#previewOverlay.open) #totFloat,
-body:has(#quoteDocOverlay.open) #totFloat,
-body:has(#previewOverlay.open) #fbQuickFab,
-body:has(#quoteDocOverlay.open) #fbQuickFab,
-body:has(#previewOverlay.open) #fbHelpCard,
-body:has(#quoteDocOverlay.open) #fbHelpCard,
-body:has(#previewOverlay.open) #fbFabHint,
-body:has(#quoteDocOverlay.open) #fbFabHint,
-body:has(#previewOverlay.open) #rmSheet,
-body:has(#quoteDocOverlay.open) #rmSheet,
-body:has(#previewOverlay.open) #quoteActionDock,
-body:has(#quoteDocOverlay.open) #quoteActionDock { display: none !important; }
+body.hf-pv:not(#hfz) #e2Total,
+body.hf-qd:not(#hfz) #e2Total,
+body.hf-pv:not(#hfz) #totFloat,
+body.hf-qd:not(#hfz) #totFloat,
+body.hf-pv:not(#hfz) #fbQuickFab,
+body.hf-qd:not(#hfz) #fbQuickFab,
+body.hf-pv:not(#hfz) #fbHelpCard,
+body.hf-qd:not(#hfz) #fbHelpCard,
+body.hf-pv:not(#hfz) #fbFabHint,
+body.hf-qd:not(#hfz) #fbFabHint,
+body.hf-pv:not(#hfz) #rmSheet,
+body.hf-qd:not(#hfz) #rmSheet,
+body.hf-pv:not(#hfz) #quoteActionDock,
+body.hf-qd:not(#hfz) #quoteActionDock { display: none !important; }
 
 /* --- B／C：プレビューは表計算だけ（見積書レイアウトの切替・左の見出しは出さない） --- */
 #tab-quote-make #previewBox .pv-rail-head,
@@ -212,3 +212,40 @@ body:has(#quoteDocOverlay.open) #quoteActionDock { display: none !important; }
   #quoteDocOverlay .qd-panel:not(.qd-panel-open) .qd-more-out { display: none; }
 }
 @media print { #quoteDocOverlay .qd-more-out { display: none !important; } }
+
+/* --- PDF 出力設定パネルの整理（2026-12）：
+   「見積書に出すもの」（ON＝出す）を先頭にまとめ、言語・発行元・出力したあとは畳める組に。
+   各項目に保存先の札（この案件／この端末）。色はパネルの文字色をもとに透明度で（テーマ共通） --- */
+#quoteDocOverlay .qd-panel-body { gap: 14px; }
+#quoteDocOverlay .qd-file-fg label { display: flex; justify-content: space-between; align-items: baseline; }
+#quoteDocOverlay .qd-paper { font-weight: 400; opacity: .75; font-size: var(--text-xs, 12px); }
+#quoteDocOverlay .qd-grp { display: flex; flex-direction: column; border-top: 1px solid rgba(255,255,255,.14); padding-top: 10px; }
+#quoteDocOverlay .qd-grp .qd-sec-h { margin: 0 0 4px; display: flex; align-items: baseline; gap: 8px; font-size: var(--text-sm, 13px); opacity: 1; letter-spacing: .02em; }
+#quoteDocOverlay .qd-sec-s { font-weight: 400; font-size: var(--text-xs, 12px); opacity: .7; }
+#quoteDocOverlay .qd-grp-show { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.14); border-radius: 8px; padding: 10px 12px 6px; }
+#quoteDocOverlay .qd-grp-show .qd-toggle { border-top: 1px dashed rgba(255,255,255,.10); }
+#quoteDocOverlay .qd-grp-show .qd-st-fg { padding: 8px 0; border-top: 1px dashed rgba(255,255,255,.10); }
+#quoteDocOverlay .qd-grp-show .qd-why { margin: -4px 0 6px; }
+#quoteDocOverlay .qd-grp-fold > summary { cursor: pointer; list-style: none; padding: 4px 0; min-height: 28px; }
+#quoteDocOverlay .qd-grp-fold > summary::-webkit-details-marker { display: none; }
+#quoteDocOverlay .qd-grp-fold > summary::before { content: '▸'; display: inline-block; width: 12px; opacity: .7; transition: transform .15s; }
+#quoteDocOverlay .qd-grp-fold[open] > summary::before { transform: rotate(90deg); }
+#quoteDocOverlay .qd-sum { margin-left: auto; font-weight: 400; font-size: var(--text-xs, 12px); opacity: .8; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#quoteDocOverlay .qd-sum.is-warn { color: #f5b25c; opacity: 1; font-weight: 700; }
+#quoteDocOverlay .qd-grp-b { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 2px 12px; }
+#quoteDocOverlay .qd-toggle-l { line-height: 1.5; }
+#quoteDocOverlay .qd-toggle-l { font-size: var(--text-sm, 13px); }
+#quoteDocOverlay .qd-scope { display: inline-block; vertical-align: 1px; font-style: normal; font-size: 11px; line-height: 1; padding: 2px 6px; margin-left: 6px; border-radius: 999px; border: 1px solid currentColor; opacity: .6; font-weight: 400; letter-spacing: 0; }
+#quoteDocOverlay .qd-grp .qd-sec-h { white-space: nowrap; }
+@media (min-width: 601px) { #quoteDocOverlay .qd-set-btn { display: none; } }
+#quoteDocOverlay .qd-scope-note { font-size: var(--text-xs, 12px); opacity: .7; line-height: 1.8; }
+#quoteDocOverlay .qd-scope-note .qd-scope { margin: 0 4px 0 0; }
+@media (max-width: 600px) {
+  #quoteDocOverlay .qd-grp-fold > summary { min-height: 44px; display: flex; align-items: center; }
+}
+#quoteDocOverlay .qd-grp-fold > summary.qd-sec-h { display: flex !important; align-items: center; }
+#quoteDocOverlay .qd-grp-fold > summary .qd-sum { margin-left: auto; text-align: right; }
+#quoteDocOverlay .qd-grp-show .qd-st-fg > label { font-size: var(--text-sm, 13px); font-weight: 400; letter-spacing: 0; color: inherit; }
+#quoteDocOverlay .qd-grp-show .qd-st-fg > label small { font-size: 11px; margin-top: 2px; }
+#quoteDocOverlay .qd-grp-show .qd-why { font-size: 11px !important; line-height: 1.5; }
+#quoteDocOverlay .qd-grp-b .qd-ic-head > span { visibility: hidden; }

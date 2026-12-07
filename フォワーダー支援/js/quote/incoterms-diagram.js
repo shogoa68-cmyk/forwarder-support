@@ -12,11 +12,16 @@
   'use strict';
 
   const STORE_KEY = 'quoteDocIncoDiagram_v1';
+  // 案件ごと（隠し項目 #qf-doc-inco＝'1' 出す／'0' 出さない／空＝この端末の値）を優先する（Design 58）
   function enabled() {
+    const c = (document.getElementById('qf-doc-inco') || {}).value || '';
+    if (c === '1' || c === '0') return c === '1';
     try { return localStorage.getItem(STORE_KEY) === '1'; } catch (e) { return false; }
   }
   function setEnabled(on) {
     try { localStorage.setItem(STORE_KEY, on ? '1' : '0'); } catch (e) {}
+    const f = document.getElementById('qf-doc-inco');
+    if (f && f.value !== (on ? '1' : '0')) { f.value = on ? '1' : '0'; f.dispatchEvent(new Event('input', { bubbles: true })); }
   }
 
   // 10 の工程（左から右へ）

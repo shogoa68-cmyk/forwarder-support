@@ -139,6 +139,19 @@
     } catch (e) { return false; }
   }
   const aiPending = () => (Array.isArray(_ai) ? _ai : []);
+  // 案に出てくる名前（AI の案のまとめる先が先頭・重なりは 1 つ）
+  const aiNames = p => [...new Set([p.canonical, ...p.aliases])];
+  const _aiPick = {};      // 案の id → 画面で選んだまとめる先（描き直しても選択を保つ）
+  document.addEventListener('change', e => {
+    const sel = e.target && e.target.closest && e.target.closest('.drift-ai-canon'); if (!sel) return;
+    const li = sel.closest('.drift-ai-item'); if (li) _aiPick[li.getAttribute('data-ai-id')] = sel.value;
+  });
+  function aiChosen(p) {   // 画面で選んだ「まとめる先」（無ければ AI の案）
+    const li = [...document.querySelectorAll('.drift-ai-item')].find(x => x.getAttribute('data-ai-id') === String(p.id));
+    const sel = li && li.querySelector('.drift-ai-canon');
+    const v = sel ? sel.value : (_aiPick[String(p.id)] || '');
+    return aiNames(p).includes(v) ? v : p.canonical;
+  }
 
   // ---------- 分析 ----------
   async function analyzeAll() {
@@ -322,11 +335,17 @@
       const CF = { high: ['自信：高', 'drift-cf-high'], medium: ['自信：中', 'drift-cf-mid'], low: ['自信：低', 'drift-cf-low'] };
       const items = ais.slice(0, 40).map(p => {
         const cf = CF[p.confidence] || CF.medium;
+        // まとめる先（軸）は AI の案が既定。案の中のほかの名前も選べる（選んだ名前以外が、その別名になる）
+        const names = aiNames(p);
+        const pick = names.includes(_aiPick[String(p.id)]) ? _aiPick[String(p.id)] : p.canonical;
         return `<li class="drift-ai-item" data-ai-id="${esc(p.id)}"><span class="drift-fld">${esc(LBL[p.field])}</span>` +
           p.aliases.map(a => `「${esc(a)}」`).join('') + ` → 「${esc(p.canonical)}」` +
           `<span class="drift-cf ${cf[1]}">${cf[0]}</span>` + (p.reason ? `<span class="drift-why">${esc(p.reason)}</span>` : '') +
+          `<label class="drift-ai-canon-row">まとめる先（軸にする名前）：<select class="drift-ai-canon" title="ここで選んだ名前をマスター名にして、ほかの名前をその別名にします">` +
+          names.map(n => `<option value="${esc(n)}"${n === pick ? ' selected' : ''}>${esc(n)}${n === p.canonical ? '（AI の案）' : ''}</option>`).join('') +
+          '</select></label>' +
           '<div class="drift-actions">' +
-          nameBtn(act({ t: 'ai-accept', id: p.id }), '採用（別名にする）', 'drift-primary', '「' + esc(p.canonical) + '」の別名として登録します。過去の案件の表記は書き換わりません') +
+          nameBtn(act({ t: 'ai-accept', id: p.id }), '採用（別名にする）', 'drift-primary', '「まとめる先」で選んだ名前の別名として、ほかの名前を登録します。過去の案件の表記は書き換わりません') +
           nameBtn(act({ t: 'ai-reject', id: p.id }), '却下', 'drift-ghost', 'この案は採用しません（同じ案は二度と出ません）') + '</div></li>';
       }).join('') + (ais.length > 40 ? `<li class="drift-more">ほか ${ais.length - 40} 件（上から順に決めると出てきます）</li>` : '');
       body += sec('ai', '🤖 AI からの名寄せの案（人が採用するまで何も変わりません）', ais.length,
@@ -382,14 +401,19 @@
         if (!(await aiDecide(p.id, 'rejected'))) { toast('却下を記録できませんでした（管理者でログインしているか確認してください）', 'warn', 5000); return; }
         _ai = aiPending().filter(x => x !== p); updateBadge(); render(); toast('案を却下しました（同じ案は二度と出ません）', 'info', 3000); return;
       }
-      const r = await registerAliases(p.field, [{ canonical: p.canonical, aliases: p.aliases }], 'manual', { seq: true });
+      const canon = aiChosen(p);
+      const aliases = aiNames(p).filter(x => x !== canon);
+      if (typeof window.statsEnsureMaster === 'function' && canon !== p.canonical) {
+        try { await window.statsEnsureMaster(p.field, canon); } catch (e) { /* マスターにできなくても別名の登録は続ける */ }
+      }
+      const r = await registerAliases(p.field, [{ canonical: canon, aliases }], 'manual', { seq: true });
       if (r.restricted) { toast('マスター・別名の変更は管理者が行います', 'warn'); return; }
       const map = typeof window.synGetNormalizeMap === 'function' ? window.synGetNormalizeMap(p.field) : {};
-      const done = p.aliases.every(x => x === p.canonical || map[x] === p.canonical);
+      const done = aliases.every(x => map[x] === canon);
       if (!r.added && !done) { toast('別名を登録できませんでした（書き込みに失敗しました）。案はそのまま残しています', 'warn', 6000); return; }
       await aiDecide(p.id, 'accepted');
       _ai = aiPending().filter(x => x !== p);
-      toast('✅「' + p.canonical + '」に ' + (r.added || p.aliases.length) + ' 件をまとめました（間違いは「最近、登録された別名」から元に戻せます）', 'success', 5000);
+      toast('✅「' + canon + '」に ' + (r.added || aliases.length) + ' 件をまとめました（間違いは「最近、登録された別名」から元に戻せます）', 'success', 5000);
       await analyzeAll(); render(); return;
     }
     if (a.t === 'dismiss') {

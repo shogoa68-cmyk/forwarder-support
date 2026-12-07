@@ -389,12 +389,16 @@
     }
 
     let tableCols = null;   // 表（タブ／| 区切り）の見出しから決めた列の役割。空行で解除
+    let headLine = null;    // 直前の「金額の無い短い見出しの行」（次の行が「20' USD 150」のように品名の無い金額だけなら、その品名に使う）
+    // コンテナのサイズの書き方（20' / 40’HQ / 40HC / 20F）。サイズの数字しか無い行は「読み取れなかった行」に出さない
+    const _SIZE_ONLY_RE = /(?:^|[^\d])(?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|RF|RH|OT|FR|ST)?|(?:GP|HC|HQ|DC|DV|RF|RH|OT|FR|ST|F)(?![A-Za-z]))/gi;
     lines.forEach((raw, li) => {
       curLn = li;
       // メールの引用記号（「> 」）は外す（返信メールの引用部分に見積が入っていることが多い）
       const line = raw.replace(/^(?:[ \t]*>)+[ \t]?/, '').replace(/\s+$/, '');
       const t = line.trim();
       curSrc = t;
+      const prevHead = headLine; headLine = null;
       if (!t) { lastItemIdx = -1; tableCols = null; return; }   // 空行をはさんだ「※」は、直前の明細の注記にしない（全体リマーク）
       const prevItem = lastItemIdx; lastItemIdx = -1;   // 明細の直後だけ「※…」をその明細の注記として扱う
 
@@ -499,6 +503,14 @@
       let produced = 0;
       segs.forEach((seg, si) => {
         const r = _parseFreeSeg(seg, { qtyAsUnit: !!opts.qtyAsUnit });
+        // 「OW (OVER WEIGHT / for 20' only)」の次の行が「20' USD 150」のように品名の無い金額だけなら、直前の見出しの行を品名にする
+        if (r && r.price != null && segs.length === 1 && prevHead && !String(r.name || '').replace(_SIZE_ONLY_RE, '').trim()) {
+          // 品名の位置に残ったサイズ（「20'」）は単位にする
+          const sz = (r.name || '').replace(/\s+/g, '').replace(/’/g, "'");
+          if (sz && !r.unit) r.unit = sz;
+          r.name = prevHead.text;
+          if (prevHead.uIdx >= 0 && unread[prevHead.uIdx] === prevHead.raw) unread.splice(prevHead.uIdx, 1);
+        }
         if (!r || !r.name || r.price == null) return;
         if (!/[A-Za-z぀-ヿ一-鿿]/.test(r.name)) return;   // 数字・記号だけの名前（日付・番号など）は項目にしない
         if (/^(以上|宜しく|よろしく|お願い|下記|毎度|拝啓|敬具)/.test(r.name)) return;
@@ -511,8 +523,15 @@
         });
       });
       // 数字（2 桁以上）を含むのに読めなかった行を控える（日付・電話・住所らしい行は除く）
-      if (!produced && /\d{2,}/.test(body) && body.length <= 120
-          && !/\d{4}[\/\-.年]\s?\d{1,2}|\d{2,5}-\d{2,4}-\d{3,4}|\d{3}-\d{4}|〒|^(tel|fax|http)/i.test(body.trim())) unread.push(t);
+      let uIdx = -1;
+      if (!produced && /\d{2,}/.test(body.replace(_SIZE_ONLY_RE, ' ')) && body.length <= 120
+          && !/\d{4}[\/\-.年]\s?\d{1,2}|\d{2,5}-\d{2,4}-\d{3,4}|\d{3}-\d{4}|〒|^(tel|fax|http)/i.test(body.trim())) { uIdx = unread.length; unread.push(t); }
+      // 金額の無い短い見出しの行（文の終わりの句点・あいさつでない）は、次の行の品名の候補として控える
+      if (!produced && !_findMoneyAll(body).length && /[A-Za-z぀-ヿ一-鿿]/.test(body) && body.length <= 60
+          && !/[。．！？!?]$/.test(body) && !_CLOSING_RE.test(body)) {
+        const hn = body.replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim();
+        if (hn) headLine = { text: hn, raw: t, uIdx };
+      }
     });
 
     // 「品名：注記」の形のリマークは、その品名の明細へ付ける（品名は大文字小文字・空白の違いを無視して、含む・含まれるで照合）

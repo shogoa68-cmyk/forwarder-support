@@ -198,8 +198,8 @@ html #sub-calc { display: none !important; }
   .cb-dock .cb-icon { width: 48px; height: 44px; border: 1px solid var(--pol-sec-bd, #98a2b3); border-radius: 6px; background: var(--cb-surface); font-size: 18px; }
   html:not(.home-on) .cb-dock { --cb-dock-b: 0px; }
   #tab-calc.cb-on.active { padding-bottom: 140px; }
-  body:has(#tab-calc.cb-on.active) .fb-quick-fab { bottom: calc(var(--cb-dock-b-fab, 60px) + 72px) !important; }
-  html:not(.home-on) body:has(#tab-calc.cb-on.active) .fb-quick-fab { bottom: 72px !important; }
+  body.hf-cb:not(#hfz):not(.hfz) .fb-quick-fab { bottom: calc(var(--cb-dock-b-fab, 60px) + 72px) !important; }
+  html:not(.home-on) body.hf-cb:not(#hfz):not(.hfz) .fb-quick-fab { bottom: 72px !important; }
   body:not(:has(#tab-calc.cb-on.active)) .cb-dock { display: none; }
   .cb-money-grid { grid-template-columns: 1fr; }
   .cb-money-grid .lookup-form { display: grid !important; grid-template-columns: auto 1fr; gap: 10px; align-items: center; }

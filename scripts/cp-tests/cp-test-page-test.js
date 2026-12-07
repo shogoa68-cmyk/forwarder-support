@@ -48,7 +48,7 @@ function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, ' �
 
   // ===== 初期表示 =====
   ok(/接続は未確認/.test(await txt('#cptConn')) && !(await p.locator('#cptConn').evaluate((e) => e.classList.contains('is-ok'))), '初期：接続は未確認（灰色の札・赤くしない）');
-  eq(await p.locator('#tab-cptest .cpt-tab').allInnerTexts(), ['取引', '本船の動静', 'コンテナの状況', 'ウォッチリスト'], 'タブは 取引／本船の動静／コンテナの状況／追いかけ中');
+  eq(await p.locator('#tab-cptest .cpt-tab').allInnerTexts(), ['取引', '本船の動静', 'コンテナの状況', 'ウォッチリスト', '📰 最新情報'], 'タブは 取引／本船の動静／コンテナの状況／ウォッチリスト／最新情報');
   ok(await p.locator('#cptDev').isHidden(), '開発者向け情報は閉じている');
   ok(/読み取りのみ/.test(await txt('.cpt-head')), '「読み取りのみ」の札');
   ok(await p.locator('.cpt-banner, #cptRun, #cptMv, #cptCh').count() === 0, 'テスト用の注意書き・サンプル欄が無い');
@@ -212,6 +212,12 @@ function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, ' �
   await p.waitForSelector('#cptLive .cpt-msg.is-empty');
   eq(sent.at(-1).body, { action: 'get', path: '/API/v2/ColinsViewers/GetExportVessels/JPYOK', query: { vesselName: 'ONE HARMONY' } }, '本船：輸出・本船名つき');
   ok(/COLINS に情報がありません/.test(await txt('#cptLive')), '本船：0 件は「COLINS に情報がありません」');
+  // 航海番号は別の欄で voyageNo として送る（本船名に混ぜない）
+  ok(await p.locator('#cptVoyage').isVisible(), '本船：航海番号の欄がある');
+  await p.fill('#cptVoyage', ' 012e '); await p.waitForFunction(() => !document.getElementById('cptColinsV').disabled); await p.click('#cptColinsV');
+  await p.waitForSelector('#cptLive .cpt-msg.is-empty');
+  eq(sent.at(-1).body.query, { vesselName: 'ONE HARMONY', voyageNo: '012E' }, '本船：航海番号は voyageNo として別に送る（空白を除き大文字）');
+  await p.fill('#cptVoyage', '');
   await p.selectOption('#cptPortSel', 'JPTYO'); await p.fill('#cptVessel', '');
 
   // 港の一覧が取れないとき：よく使う港の固定リストを出す（「その他」でコードも入力できる）

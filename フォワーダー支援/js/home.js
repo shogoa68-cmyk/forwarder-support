@@ -169,7 +169,7 @@
   function placeAll() {
     const pn = $('afPanel'); if (!pn || !_afOpen) return;
     const nav = document.querySelector('.cat-nav'); const r = nav ? nav.getBoundingClientRect() : null;
-    document.body.style.setProperty('--af-top', Math.max(8, r ? Math.round(r.bottom) + 6 : 64) + 'px');
+    { const v = Math.max(8, r ? Math.round(r.bottom) + 6 : 64) + 'px'; if (document.body.style.getPropertyValue('--af-top') !== v) document.body.style.setProperty('--af-top', v); }
   }
   function openAll() {
     const pn = afPanel(); _afBack = document.activeElement;

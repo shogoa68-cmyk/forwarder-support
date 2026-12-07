@@ -15,6 +15,7 @@
 
   let _sbClient   = null;   // Supabase クライアント（遅延生成）
   let _cloudUser  = null;   // ログイン中ユーザー（null = 未ログイン）
+  let _authReady  = false;  // ログインの確認が終わったか（終わるまでダッシュボードは「案内」も「一覧」も出さない＝ログイン済みの人に案内が一瞬映らないように）
   let _cloudInited = false;
 
   // 案件ステータス定義（順序＝表示順、key は DB 保存値）
@@ -53,6 +54,7 @@
   }
   let _cloudFollowFilter  = false; // 🔔 料金更新フォロー（要フォロー）だけに絞り込む
   let _cloudFilterFollower = '';   // 🙋 フォロー担当での絞り込み（メール／'__none'＝未フォロー）
+  let _cloudFilterPrio = '';       // ⭐ 自分の優先度での絞り込み（'1'＝高／'2'＝中／'3'＝低／'0'＝なし・空＝絞らない）js/quote/case-priority.js
   let _cloudFilterPerson = '';     // 👤 担当者（作成・更新した人＝関わった全員）での絞り込み（メール・小文字）
   // 案件の範囲：全体／組織／チーム／自分（作成者の所属で絞る。見える範囲は変えない＝全員が全案件を見られる）。
   //   _cloudScopeSel＝組織・チームの id（空＝自分の所属）。選択は端末に覚える（qpdScope_v1）。組織とチームの所属は js/org-teams.js
@@ -66,7 +68,7 @@
   let _followEditId       = null;  // 料金フォローのインライン編集中の案件ID
   let _cloudAdvOpen       = false;
   // ダッシュボード：並び替え・表示形式
-  let _cloudSort = 'updated';   // updated|status|who|person|customer|tags
+  let _cloudSort = 'updated';   // updated|prio|status|who|person|customer|tags
   let _cloudView = 'card';      // card|list
   // ダッシュボード段階表示（重さ対策：上位から N 件ずつ描画し「さらに読み込む」で追加）
   const DASH_PAGE = 10;         // 1 ページ＝10 件
@@ -539,6 +541,8 @@
     _editorsOf(r).forEach(e => add(e.email));
     return set;
   }
+  // ⭐ 自分の優先度（1＝高・2＝中・3＝低・0＝なし。js/quote/case-priority.js）
+  function _prioOf(r) { return (r && typeof window.casePrioOf === 'function') ? (window.casePrioOf(r.id) || 0) : 0; }
   function _rowMatchesFilters(r, opts) {
     const skipCustomer = !!(opts && opts.skipCustomer);
     const skipTag = !!(opts && opts.skipTag);
@@ -549,7 +553,8 @@
     if (!_inScope(r, _cloudScope, _cloudScopeSel)) return false;   // 全体／組織／チーム／自分
     if (_cloudFollowFilter && !_priceFollow(r)) return false;   // 🔔 要フォローのみ
     if (_cloudPendingFilter && !_pendingImport(r)) return false; // 📩 未取込のみ
-    if (_cloudFilterPerson && !(opts && opts.skipPerson) && !_involvedOf(r).has(_cloudFilterPerson)) return false;   // 👤 担当者（作成・更新した人）
+    if (_cloudFilterPerson && !(opts && opts.skipPerson) && !_involvedOf(r).has(_cloudFilterPerson)) return false;
+    if (_cloudFilterPrio && !(opts && opts.skipPrio) && String(_prioOf(r)) !== _cloudFilterPrio) return false;   // ⭐ 自分の優先度   // 👤 担当者（作成・更新した人）
     if (_cloudFilterFollower) {   // 🙋 フォロー担当：進行中の案件だけ（受注・失注・辞退・保留は割り振りの対象外）
       if (!_isActiveCase(r)) return false;
       const fo = _followerOf(r);
@@ -612,7 +617,7 @@
     // 絞り込み・並び替えが変わったときだけ先頭ページに戻す（ステータス変更や Presence 等の
     // 付随的な再描画では表示件数を保つ＝スクロール位置・展開状態を崩さない）
     const sig = JSON.stringify([_cloudSearch, _cloudStatusFilter, _cloudFilterCustomer, _cloudFilterTags.join('\u0001'), _cloudTagMode,
-      _cloudFilterMode, _cloudFilterInco, _cloudFilterPol, _cloudFilterPod, _cloudFilterCarrier, _cloudSort, _cloudView, _cloudFollowFilter, _cloudPendingFilter, _cloudFilterFollower, _cloudFilterPerson, _cloudScope, _cloudScopeSel]);
+      _cloudFilterMode, _cloudFilterInco, _cloudFilterPol, _cloudFilterPod, _cloudFilterCarrier, _cloudSort, _cloudView, _cloudFollowFilter, _cloudPendingFilter, _cloudFilterFollower, _cloudFilterPerson, _cloudFilterPrio, _cloudScope, _cloudScopeSel]);
     if (sig !== _dashFilterSig) { _dashFilterSig = sig; _dashLimit = DASH_PAGE; }
     _renderCloudList(rows);
     _renderTagChips();        // タグチップは現在の絞り込み（ステータス等）に連動して件数・顔ぶれを更新
@@ -630,7 +635,7 @@
   // 何らかの絞り込みが効いているか（「すべて解除」ボタンの出し分けに使う）
   function _anyFilterActive() {
     return !!(_cloudScope !== 'all' || _cloudSearch.trim() || _cloudStatusFilter || _cloudFilterCustomer || _cloudFilterTags.length ||
-              _cloudFilterMode || _cloudFilterInco || _cloudFollowFilter || _cloudPendingFilter || _cloudFilterFollower || _cloudFilterPerson ||
+              _cloudFilterMode || _cloudFilterInco || _cloudFollowFilter || _cloudPendingFilter || _cloudFilterFollower || _cloudFilterPerson || _cloudFilterPrio ||
               _cloudFilterPol.trim() || _cloudFilterPod.trim() || _cloudFilterCarrier.trim());
   }
   function _syncResetAllBtn() {
@@ -649,6 +654,7 @@
     _cloudFollowFilter = false;
     _cloudFilterFollower = '';
     _cloudFilterPerson = '';
+    _cloudFilterPrio = '';
     _cloudPendingFilter = false;
     _cloudScope = 'all'; _cloudScopeSel = ''; _saveScope();
     _cloudFilterMode = _cloudFilterInco = _cloudFilterPol = _cloudFilterPod = _cloudFilterCarrier = '';
@@ -697,6 +703,7 @@
       r.forEach(e => { e.__due = dueOf(e); });
       r.sort((a, b) => a.__due.localeCompare(b.__due) || upd(b).localeCompare(upd(a)));   // 期限が近い順（未設定は最後）
     }
+    else if (s === 'prio')     r.sort((a, b) => ((_prioOf(a) || 9) - (_prioOf(b) || 9)) || upd(b).localeCompare(upd(a)));   // ⭐ 自分の優先度の高い順（なしは最後）
     else if (s === 'status')   r.sort((a, b) => (_STATUS_ORDER[a.status] ?? 9) - (_STATUS_ORDER[b.status] ?? 9) || upd(b).localeCompare(upd(a)));
     else if (s === 'who')      r.sort((a, b) => who(a).localeCompare(who(b), 'ja') || upd(b).localeCompare(upd(a)));
     else if (s === 'person')   r.sort((a, b) => (a.person   || '').localeCompare(b.person   || '', 'ja') || upd(b).localeCompare(upd(a)));
@@ -941,6 +948,17 @@
       return { email, name, n, me: !!me && email === me, color: av.color, label: av.label };
     }).sort((a, b) => (b.me - a.me) || (b.n - a.n) || a.name.localeCompare(b.name, 'ja'));
     return { sel: _cloudFilterPerson, selName: _cloudFilterPerson ? _nameFor(_cloudFilterPerson) : '', people };
+  }
+  // ⭐ 自分の優先度の絞り込み：件数（ほかの絞り込みは効かせたまま、優先度の条件だけ外して数える）
+  function cloudPrioState() {
+    const n = { 1: 0, 2: 0, 3: 0, 0: 0 };
+    _cloudRows.forEach(r => { if (_rowMatchesFilters(r, { skipPrio: true })) n[_prioOf(r)]++; });
+    return { sel: _cloudFilterPrio, n, any: (n[1] + n[2] + n[3]) > 0 || !!_cloudFilterPrio, logged: !!_cloudUser };
+  }
+  function cloudFilterPrio(v) {
+    v = String(v == null ? '' : v);
+    _cloudFilterPrio = (/^[0-3]$/.test(v) && v !== _cloudFilterPrio) ? v : '';
+    _applyCloudFilter();
   }
   function cloudFilterPerson(email) {
     const v = String(email || '').trim().toLowerCase();
@@ -1409,7 +1427,7 @@
           (simpleDash ? _hierCls(r) : '') + '"' + (simpleDash ? _hierStyle(r) : '') + '>' +
           _crownHtml(r) +
           '<div class="cloud-card-main">' +
-          '<div class="cc3-title' + (memoLine ? '' : ' is-empty') + '" title="' + escHtml(memoLine || '（案件名なし）') + '">' + escHtml(memoLine || '（案件名なし）') + '</div>' +
+          '<div class="cc3-title' + (memoLine ? '' : ' is-empty') + '" title="' + escHtml(memoLine || '（案件名なし）') + '">' + (typeof window.casePrioMark === 'function' ? window.casePrioMark(r.id) : '') + escHtml(memoLine || '（案件名なし）') + '</div>' +
           _cc3Left(customer, personH) +
           '<div class="cloud-card-row1">' +
             linkChk +
@@ -1515,6 +1533,7 @@
         (lockedBy ? '' : mi("cloudEditFollow(\'" + idAttr + "\')", '🔔 料金フォロー', 'cc3-mi')) +
         mi("dashOpenCardChat(\'" + idAttr + "\')", '💬 申し送りを開く', 'cc3-mi') +
         (typeof window.helpMenuHtml === 'function' ? window.helpMenuHtml(idAttr) : '') +
+        (typeof window.casePrioMenuHtml === 'function' ? window.casePrioMenuHtml(idAttr) : '') +
         (opt.follow && !lockedBy ? sep + (opt.follow.mine ? '' : mi("cloudFollowMe(\'" + idAttr + "\')", opt.follow.has ? '🔁 担当を引き継ぐ' : '🙋 フォローする', 'cc3-mi')) +
           mi("cloudFollowAssign(\'" + idAttr + "\')", '👥 担当を渡す…', 'cc3-mi') +
           (opt.follow.has ? mi("cloudFollowRelease(\'" + idAttr + "\')", '🙌 フォローを外す', 'cc3-mi') : '') + sep : '') +
@@ -1599,7 +1618,7 @@
       return '<div class="qpd-row qpd-row--simple' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' + _crownHtml(r) +
         linkChk +
         _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
-        '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + ((m && m.ref && window.refCopyHtml) ? window.refCopyHtml(m.ref) : '') + hm.post + '</span>' +
+        '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + (typeof window.casePrioMark === 'function' ? window.casePrioMark(r.id) : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + ((m && m.ref && window.refCopyHtml) ? window.refCopyHtml(m.ref) : '') + hm.post + '</span>' +
         '<span class="qpd-row-cust">' + _custDealChip(cust) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
         '<span class="qpd-row-route">' + escHtml(routePlain) + '</span>' +
         '<span class="qpd-row-ts">' + ts + '</span>' +
@@ -1611,7 +1630,7 @@
     return '<div class="qpd-row' + (_cloudLinkMode ? ' qpd-row--linkmode' : '') + (_isUrgent(r) ? ' is-urgent' : '') + _waitCls(r) + _hierCls(r).replace('is-sub', 'qpd-row--sub') + '"' + _hierStyle(r) + ' onclick="' + rowClick + '" title="' + (_cloudLinkMode ? 'クリックで選択' : 'クリックで開く') + '">' + _crownHtml(r) +
       linkChk +
       _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
-      '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + escHtml(title) + hm.post + '</span>' +
+      '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + (typeof window.casePrioMark === 'function' ? window.casePrioMark(r.id) : '') + escHtml(title) + hm.post + '</span>' +
       '<span class="qpd-row-cust">' + _custDealChip(cust) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
       '<span class="qpd-row-who" title="' + escHtml(_whoTitle(r)) + '">' + escHtml(who) +
         (others > 0 ? '<span class="cloud-card-edn">+' + others + '</span>' : '') + '</span>' +
@@ -2436,8 +2455,9 @@
   function _renderQpdAuth() {
     const login = document.getElementById('qpdLogin');
     const main  = document.getElementById('qpdMain');
-    if (login) login.hidden = !!_cloudUser;
-    if (main)  main.hidden  = !_cloudUser;
+    // 確認中（_authReady=false）は、どちらも出さない。確認が終わった時点で _renderCloudAuth から改めて呼ばれる
+    if (login) login.hidden = !_authReady || !!_cloudUser;
+    if (main)  main.hidden  = !_authReady || !_cloudUser;
     _renderLocalMigrateNotice();
   }
 
@@ -3274,6 +3294,7 @@
   };
   window.cloudTagToggle = cloudTagToggle; window.cloudTagClear = cloudTagClear; window.cloudTagSetMode = cloudTagSetMode; window.cloudTagState = cloudTagState;
   window.cloudPersonState = cloudPersonState; window.cloudFilterPerson = cloudFilterPerson;
+  window.cloudPrioState = cloudPrioState; window.cloudFilterPrio = cloudFilterPrio;
   window.qpdTagQuickFilterInput  = qpdTagQuickFilterInput;
   window.qpdTagQuickFilterCommit = qpdTagQuickFilterCommit;
   window.cloudAddTag     = cloudAddTag;
@@ -4831,7 +4852,9 @@
       if (_lockHeldId) _dropLock();
     });
     const c = _getClient();
-    if (!c) { _renderCloudAuth(); return; }
+    if (!c) { _authReady = true; _renderCloudAuth(); return; }
+    // 確認が長引いても（通信が遅い等）、案内が永久に出ないことがないよう、4 秒で「未ログイン」として確定する
+    setTimeout(() => { if (!_authReady) { _authReady = true; _renderCloudAuth(); } }, 4000);
 
     // 「いま画面に反映済みのログインの人」。同じ人のままの通知では何も読み直さない（通信量の削減）。
     // supabase-js は、別のタブから戻ったとき・トークン更新のたびにも「ログインした」通知を出すため、
@@ -4844,13 +4867,14 @@
       if (u && _authUid === u.id) return;          // 通知側（INITIAL_SESSION）が先に処理済み
       _cloudUser = u;
       _authUid = u ? u.id : null;
+      _authReady = true;                           // ログインの確認が終わった（これまでは案内も一覧も出さない）
       _renderCloudAuth();
       if (_cloudUser) {
         _loadProfiles().then(_renderCloudAuth); _initPresence();
         if (typeof window.statsLoadMasterCache === 'function') window.statsLoadMasterCache();   // クラウドのマスターを入力補完（品名・サブコン等）へ
         if (document.body.classList.contains('qp-dash-active')) cloudListPresets(true);
       }
-    });
+    }).catch(() => { _authReady = true; _renderCloudAuth(); });
 
     // ログイン状態変化を監視
     c.auth.onAuthStateChange((_event, session) => {
@@ -4858,6 +4882,7 @@
       const same = !!u && _authUid === u.id;
       _cloudUser = u;   // トークンなど最新のユーザー情報には差し替える
       _authUid = u ? u.id : null;
+      _authReady = true;                           // ログインの確認が終わった（同じ人のままでも、確認自体は終わっている）
       if (same) {
         // 同じ人のまま（タブに戻った・トークン更新）：表示名などを変えたとき以外は何も読み直さない
         if (_event === 'USER_UPDATED') _renderCloudAuth();
