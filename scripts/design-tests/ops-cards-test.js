@@ -51,7 +51,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const qb = t => {
         const st = { op: 'select', filters: [], payload: null };
         const api = {
-          select() { return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, is() { return api; }, ilike() { return api; },
+          select() { return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, is() { return api; }, ilike() { return api; }, like(k, pat) { const pre = String(pat).replace(/%$/, ''); st.filters.push(r => String(r[k] || '').startsWith(pre)); return api; },
           gte() { return api; }, lte() { return api; }, neq() { return api; }, contains() { return api; }, range() { return api; }, or() { return api; },
           eq(k, v) { st.filters.push(r => r[k] === v); return api; },
           in(k, vs) { st.filters.push(r => vs.includes(r[k])); return api; },
@@ -86,7 +86,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const client = {
         from: qb, rpc: name => Promise.resolve({ data: name === 'get_my_role' ? 'admin' : (name === 'quote_acquire_lock' ? 'OK' : null), error: null }), channel: () => ch, removeChannel() {},
         auth: { getSession: () => Promise.resolve({ data: { session: { user } } }), onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; }, signInWithOAuth() { return Promise.resolve({}); }, signOut() { return Promise.resolve({}); } },
-        storage: { from: bk => ({ upload: async (path, f) => { (window.__obj = window.__obj || []).push({ bk, path, size: f && f.size }); return { error: null }; }, remove: async ps => { window.__obj = (window.__obj || []).filter(o => !ps.includes(o.path)); return { error: null }; }, createSignedUrls: async () => ({ data: [], error: null }), createSignedUrl: async (path, sec, o) => { (window.__signed = window.__signed || []).push({ path, dl: !!(o && o.download) }); return { data: { signedUrl: 'http://127.0.0.1:1/' + path }, error: null }; } }) },
+        storage: { from: bk => ({ upload: async (path, f) => { (window.__obj = window.__obj || []).push({ bk, path, size: f && f.size }); return { error: null }; }, remove: async ps => { window.__obj = (window.__obj || []).filter(o => !ps.includes(o.path)); return { error: null }; }, createSignedUrls: async () => ({ data: [], error: null }), download: async path => ({ data: new Blob(['x'], { type: 'application/pdf' }), error: null }), createSignedUrl: async (path, sec, o) => { (window.__signed = window.__signed || []).push({ path, dl: !!(o && o.download) }); return { data: { signedUrl: 'http://127.0.0.1:1/' + path }, error: null }; } }) },
       };
       window.supabase = { createClient: () => client };
     }, opts.missing || []);
@@ -292,6 +292,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('⬇ で署名つきの URL（ダウンロード）を作り、元の名前で保存する', await p.evaluate(() => (window.__signed || []).some(x => x.dl) && window.__dl === 'BLドラフト.pdf'));
   await p.locator('#opmModal .opc-f-in').setInputFiles([{ name: 'big.zip', mimeType: 'application/zip', buffer: Buffer.alloc(11 * 1024 * 1024) }]); await p.waitForTimeout(500);
   ok('10MB を超えるファイルは付けない', (await p.evaluate(() => (window.__db.ops_files || []).length)) === 1);
+  // 📎 添付を「書類の見本」に写す（チーム共通・target＝g:作業名#f）
+  await p.evaluate(() => document.querySelector('#opmModal [data-opm="promote"][data-t="file"]').click()); await p.waitForTimeout(300);
+  ok('添付の［📖 手順に入れる］で「書類の見本を置く」（範囲を選ぶ）', await p.evaluate(() => !!document.querySelector('#opmModal .opc-sample-add') && /BLドラフト/.test(document.querySelector('#opmModal .opc-sample-add').textContent)));
+  await p.evaluate(() => document.querySelector('#opmModal [data-opm="scopy"]').click()); await p.waitForTimeout(800);
+  const smp = await p.evaluate(() => (window.__db.ops_files || []).filter(f => /^g:/.test(f.target)));
+  ok('書類の見本は ops_files に target「g:作業名#f」で置く（元の添付も残る）', smp.length === 1 && smp[0].target === 'g:si(船積指示)の提出#f' && smp[0].file_name === 'BLドラフト.pdf' && (await p.evaluate(() => (window.__db.ops_files || []).filter(f => f.target === 'q:B1').length)) === 1, smp);
+  ok('やり方に「チーム共通 書類の見本」・記録の行は「✓ 手順に入れた」', await p.evaluate(() => !!document.querySelector('#opmModal .opc-gk-f .opc-f-name') && /書類の見本/.test(document.querySelector('#opmModal .opc-gk-f').textContent) && !!document.querySelector('#opmModal .opc-files-list:not(.opc-samples) .opc-promo.is-done')));
+  // 見本を消して、以降の確認（元の添付を消す）を元のまま行う
+  await p.evaluate(() => document.querySelector('#opmModal .opc-samples [data-opm="fdel"]').click()); await p.waitForTimeout(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(b => /消す/.test(b.textContent)); b && b.click(); }); await p.waitForTimeout(600);
+  ok('書類の見本も消せる', await p.evaluate(() => !(window.__db.ops_files || []).some(f => /^g:/.test(f.target)) && !document.querySelector('#opmModal .opc-samples')));
   await click(p, '#opmModal [data-opm="fdel"]'); await p.waitForTimeout(300);
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(b => /消す/.test(b.textContent)); b && b.click(); }); await p.waitForTimeout(600);
   ok('自分のファイルは消せる（保存領域と行の両方）', await p.evaluate(() => (window.__db.ops_files || []).length === 0 && (window.__obj || []).length === 0));
