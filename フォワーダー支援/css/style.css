@@ -573,8 +573,8 @@ body {
 }
 .footer-text { font-size: var(--fs-12); color: var(--text-md); }
 /* 見積タブでは下部の余白を詰める（フッターを近づける） */
-body:has(#tab-quote-make.active) .footer { margin-top: var(--sp-6); padding: var(--sp-10) var(--sp-20); }
-body:has(#tab-quote-make.active) .app { padding-bottom: var(--sp-8); }
+body.hf-tq:not(#hfz) .footer { margin-top: var(--sp-6); padding: var(--sp-10) var(--sp-20); }
+body.hf-tq:not(#hfz) .app { padding-bottom: var(--sp-8); }
 .footer-link {
   display: inline-flex; align-items: center; gap: var(--sp-5);
   background: var(--accent-dk);
@@ -1432,13 +1432,13 @@ button:focus-visible {
   z-index: 1200;
   gap: var(--sp-10);
 }
-body:has(#tab-quote-make.active) #quoteActionDock { display: flex; }
+body.hf-tq:not(#hfz) #quoteActionDock { display: flex; }
 /* 全体リマークの引き出しを開いているあいだは、ドックは引き出しの裏に隠れる（引き出し z-index:1000 より下へ） */
 body.rms-open #quoteActionDock { z-index: 999; }
 /* プレビューオーバーレイ・比較オーバーレイ表示中は隠す */
-body:has(#previewOverlay.open) #quoteActionDock,
-body:has(#quoteDocOverlay.open) #quoteActionDock,
-body:has(#compareOverlay.open) #quoteActionDock { display: none; }
+body.hf-pv:not(#hfz) #quoteActionDock,
+body.hf-qd:not(#hfz) #quoteActionDock,
+body.hf-cmp:not(#hfz) #quoteActionDock { display: none; }
 #quoteActionDock .qad-btn {
   display: inline-flex;
   align-items: center;
@@ -1470,7 +1470,7 @@ body:has(#compareOverlay.open) #quoteActionDock { display: none; }
 #quoteActionDock .qad-edit:hover { background: var(--blue-32); }
 /* スマホ幅：ドックが画面幅いっぱいに並び、ページ末尾（ジャンプ欄など）を隠すため、ボタンを小さくし、ページ下にドックの分の余白を取る */
 @media (max-width: 680px) {
-  body:has(#tab-quote-make.active) { padding-bottom: var(--qad-dock-h); }
+  body.hf-tq:not(#hfz) { padding-bottom: var(--qad-dock-h); }
   #quoteActionDock { right: 10px; bottom: calc(10px + var(--rms-bar, 0px)); gap: var(--sp-6); }
   #quoteActionDock .qad-btn { padding: var(--sp-8) var(--sp-12); font-size: var(--fs-12); }
 }
@@ -6054,7 +6054,7 @@ html.theme-quiet .cc-root { --cc-pri: #1f4fd6; --cc-pri-50: #eef3ff; }
   .cc-root[data-view="form"] .cc-form-actions { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; padding: 8px 16px; z-index: 2110; }
   .cc-form input[type=text], .cc-form input[type=date], .cc-form select, .cc-save, .cc-cancel { height: 44px; font-size: 16px; }
   .cc-fl-date, .cc-fl-ref { width: 100%; }
-  body:has(.cc-root.cc-has-sheet, .cc-root[data-view="form"]) :is(#fbQuickFab, #fbHelpCard, #fbFabHint) { display: none !important; }
+  body.hf-ccsheet:not(.hfz) :is(#fbQuickFab, #fbHelpCard, #fbFabHint) { display: none !important; }
 }
 .cc-chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; background: #eef2f6; color: #3a4a5c; border: 1px solid #d5dde6; white-space: nowrap; cursor: pointer; }
 .cc-chip.has-open { background: #fde8e4; border-color: #c0392b; color: #8a1f14; font-weight: 700; }

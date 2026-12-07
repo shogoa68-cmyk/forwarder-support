@@ -17,6 +17,7 @@
     ['hf-tm',     () => !!q('#tab-master.active')],
     ['hf-cb',     () => !!q('#tab-calc.cb-on.active')],
     ['hf-mback',  () => !!q('#tab-master.active #masterBackBar:not([hidden])')],
+    ['hf-mbackany', () => !!q('#masterBackBar:not([hidden])')],
     ['hf-mmreg',  () => !!q('#masterNewModal.mm-reg')],
     ['hf-memo',   () => !!q('#qfMemoFloat:not([hidden])')],
     ['hf-ccsheet',() => !!q('.cc-root.cc-has-sheet, .cc-root[data-view="form"]')],
