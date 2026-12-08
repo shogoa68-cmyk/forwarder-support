@@ -538,6 +538,18 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
   const eu = st.updates.find((x) => x[0] === 'cp_watch_targets')[1];
   ok(eu.last_status === 'error' && eu.consecutive_errors === 2 && !('snapshot' in eu) && /upstream/.test(eu.last_error || ''), '失敗：連続失敗 1→2・写しは更新しない・理由を記録');
 
+  // 該当なし：理由を state_note に残す（写しは触らない）
+  st = st0();
+  h = load(makeEnv({ CP_WATCH_SECRET: WS, SUPABASE_SERVICE_ROLE_KEY: SK }), net({ api: () => R(200, []) }), { sb: mkSb(st) });
+  r = await runW(h, { action: 'watch_run' });
+  const nu = st.updates.find((x) => x[0] === 'cp_watch_targets')[1];
+  ok(nu.last_status === 'nodata' && /COLINS/.test(nu.state_note || '') && !('snapshot' in nu), '該当なし：理由を残し、写しは触らない');
+  st = st0(); st.targets = [{ preset_id: 'tr2', source: 'trade', trade_no: 'EXP2612001-00', direction: 'export', bl_no: null, booking_no: null, container_nos: [], snapshot: null, consecutive_errors: 0, state: 'active' }];
+  h = load(makeEnv({ CP_WATCH_SECRET: WS, SUPABASE_SERVICE_ROLE_KEY: SK }), net({ api: () => R(200, []) }), { sb: mkSb(st) });
+  await runW(h, { action: 'watch_run' });
+  const nu2 = st.updates.find((x) => x[0] === 'cp_watch_targets')[1];
+  ok(nu2.last_status === 'nodata' && /番号がまだ登録されていません/.test(nu2.state_note || ''), '番号の無い取引：まだ番号が無いことを残す');
+
   // 追跡の終わり：状態の変化が記録される
   st = st0();
   const retRec = JSON.parse(JSON.stringify(impRec)); retRec.emptyContainerReturn.actualAt = new Date(NOW - 3600000).toISOString();
