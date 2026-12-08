@@ -362,6 +362,8 @@ async function handleWatchRun(req: Request): Promise<Response> {
       if (r.status === 'ok') {   // 該当なし・失敗のときは前回の写しを残す
         upd.snapshot = r.items; upd.urgent_at = r.urgent_at; upd.state = r.state; upd.state_note = r.state_note;
         if (r.state !== (tg?.state ?? 'active')) upd.state_at = r.checked_at;
+      } else if (r.status === 'nodata' && (tg?.state ?? 'active') === 'active') {
+        upd.state_note = r.state_note;   // 該当なしの理由（番号がまだ無い／COLINS にまだ無い）を残す
       }
       const u = await sb.from('cp_watch_targets').update(upd).eq('preset_id', r.preset_id);
       if (u.error) throw new Error(truncate(u.error.message, 200));
