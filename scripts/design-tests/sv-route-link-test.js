@@ -68,7 +68,7 @@ let fails = 0; const ok = (n, c, x) => { if (!c) fails++; console.log((c ? 'PASS
   const ptHdr = `[...document.querySelectorAll('#tableBody tr.subcon-subgroup-header.is-pattern')].find(h => h.dataset.ptKey === 'YOKOHAMA → HONG KONG')`;
   ok('パターン見出しに「サブコンの航路」を引き継いだ札（点線・未採用）', await p.evaluate(s => { const h = eval(s); const c = h && h.querySelector('.ptr-chip'); return !!c && c.classList.contains('is-inherit') && c.classList.contains('is-off') && c.textContent.includes('サブコンの航路') && h.classList.contains('ptr-off'); }, ptHdr), await p.evaluate(s => { const h = eval(s); return h && h.outerHTML.slice(0, 300); }, ptHdr));
   await p.evaluate(s => eval(s).querySelector('.ptr-chip').click(), ptHdr); await p.waitForTimeout(200);
-  ok('引き継いでいるパターンの吹き出しは「つながない（サブコンの航路を引き継ぐ）」', await p.evaluate(() => { const pp = document.getElementById('ptrPop'); return !!pp && pp.textContent.includes('サブコンの航路を引き継ぐ') && !!pp.querySelector('.ptr-inh'); }));
+  ok('引き継いでいるパターンの吹き出しに「何も選ばない間は、サブコンの航路を引き継ぎます」', await p.evaluate(() => { const pp = document.getElementById('ptrPop'); return !!pp && pp.textContent.includes('サブコンの航路') && pp.textContent.includes('引き継ぎます') && !!pp.querySelector('.ptr-inh'); }));
   await p.evaluate(() => window.ptRouteClose());
   await p.evaluate(() => window.adoptRoute(0)); await p.waitForTimeout(500);
   o = await out();

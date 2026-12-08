@@ -229,14 +229,27 @@ async function callWrite(path: string, payload: unknown): Promise<{ status: numb
 }
 
 // ---------- 書き込みの記録（だれが・いつ・何を）。表が無くても書き込みそのものは止めない ----------
-async function writeLog(row: Record<string, unknown>): Promise<void> {
+// 戻り値：記録できたか（できなかったときは理由）。画面にも返して、記録の失敗に気づけるようにする
+async function writeLog(row: Record<string, unknown>): Promise<{ logged: boolean; logError?: string }> {
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!key) return;
+  if (!key) {
+    console.warn(JSON.stringify({ event: 'write_log_failed', error: 'no_service_key' }));
+    return { logged: false, logError: 'サーバーの鍵（SUPABASE_SERVICE_ROLE_KEY）が読めません' };
+  }
   try {
     const sb = createClient(SB_URL, key, { auth: { persistSession: false } });
     const r = await sb.from('cp_write_log').insert(row);
-    if (r.error) console.warn(JSON.stringify({ event: 'write_log_failed', error: truncate(r.error.message, 200) }));
-  } catch (_e) { /* 記録の失敗で本体を止めない */ }
+    if (r.error) {
+      const msg = truncate(String(r.error.message || r.error.code || 'insert_failed'), 200);
+      console.warn(JSON.stringify({ event: 'write_log_failed', error: msg, code: r.error.code ?? null }));
+      return { logged: false, logError: msg };
+    }
+    return { logged: true };
+  } catch (e) {
+    const msg = truncate(String((e as Error)?.message || e), 200);
+    console.warn(JSON.stringify({ event: 'write_log_failed', error: msg }));
+    return { logged: false, logError: msg };
+  }
 }
 
 const writeHits = new Map<string, number[]>();
@@ -252,16 +265,16 @@ async function handleWrite(req: Request, user: { email: string; admin: () => Pro
   const s = await callGet('/API/v2/Trades/Search' + (buildQuery({ keyword: v.body.tradeName }) as { qs: string }).qs);
   const same = findSameTrade(s.data, v.body.tradeName);
   if (same) {
-    await writeLog({ ...log, ok: false, trade_no: same.tradeNo, error: 'exists' });
-    return fail(req, 409, 'exists', 'サイバーポートに同じ取引がすでにあります（取引番号 ' + same.tradeNo + '）', { tradeNo: same.tradeNo, tradeName: same.tradeName });
+    const lg = await writeLog({ ...log, ok: false, trade_no: same.tradeNo, error: 'exists' });
+    return fail(req, 409, 'exists', 'サイバーポートに同じ取引がすでにあります（取引番号 ' + same.tradeNo + '）', { tradeNo: same.tradeNo, tradeName: same.tradeName, ...lg });
   }
   try {
     const res = await callWrite(writeOpPath('trade_create') as string, v.body);
     const d = (res.data && typeof res.data === 'object' ? res.data : {}) as Record<string, unknown>;
     const tradeNo = String(d.tradeNo ?? '');
-    await writeLog({ ...log, ok: true, trade_no: tradeNo || null, status: res.status });
-    console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'write', op: 'trade_create', status: res.status }));
-    return json(req, { ok: true, op: 'trade_create', status: res.status, data: res.data, tradeNo });
+    const lg = await writeLog({ ...log, ok: true, trade_no: tradeNo || null, status: res.status });
+    console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'write', op: 'trade_create', status: res.status, logged: lg.logged }));
+    return json(req, { ok: true, op: 'trade_create', status: res.status, data: res.data, tradeNo, ...lg });
   } catch (e) {
     if (e instanceof CpError) await writeLog({ ...log, ok: false, status: (e.extra.upstreamStatus as number) ?? null, error: e.code });
     throw e;
