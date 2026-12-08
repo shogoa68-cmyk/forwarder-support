@@ -75,10 +75,10 @@
     const pt = _rowPattern(tr);
     // パターンのつなぎが優先（複数の航路につなげる＝どれかを採用していれば出す。つないだ航路が全部消されていたら、サブコンのつなぎを引き継ぐ）
     if (pt && typeof window.ptRouteOut === 'function') {
-      const o = window.ptRouteOut(pt);
+      const o = window.ptRouteOut(pt, _rowSubcon(tr) || '');
       if (o !== null && o !== undefined) return o;
     } else if (pt) {
-      const rid = window.ptRouteLinkOf(pt);
+      const rid = window.ptRouteLinkOf(pt, _rowSubcon(tr) || '');
       const ad = rid ? window.routeAdoptedByRid(rid) : null;
       if (ad !== null && ad !== undefined) return ad === false;
     }
@@ -4005,7 +4005,7 @@
     const oldComp = svKey + '\x00' + ptKey, newComp = svKey + '\x00' + trimmed;
     if (_collapsedPatterns.has(oldComp)) { _collapsedPatterns.delete(oldComp); _collapsedPatterns.add(newComp); }
     if (_excludedPatterns.has(oldComp))  { _excludedPatterns.delete(oldComp);  _excludedPatterns.add(newComp); }
-    if (typeof window.ptRouteRename === 'function') window.ptRouteRename(ptKey, trimmed);   // 航路のつなぎも新しい名前へ写す
+    if (typeof window.ptRouteRename === 'function') window.ptRouteRename(ptKey, trimmed, svKey);   // 航路のつなぎも新しい名前へ写す
     const oldNote = (typeof window.getSubconGroupNote === 'function') ? window.getSubconGroupNote(svKey, ptKey) : null;
     if (oldNote && typeof window.setSubconGroupNote === 'function') {
       window.setSubconGroupNote(svKey, trimmed, oldNote.text);
@@ -4136,6 +4136,8 @@
       const dst = newKey + m;
       if (!_subconRemark[dst]) _subconRemark[dst] = Object.assign({}, _subconRemark[k]);
     });
+    // パターンの航路のつなぎ（サブコン × パターンごと）も写す
+    if (typeof window.ptRouteCopySv === 'function') window.ptRouteCopySv(svKey, newKey);
 
     renderSubconGroups();
     window.scrollTo({ top: savedScrollY, behavior: 'instant' });
