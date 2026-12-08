@@ -73,9 +73,13 @@
   function rowRouteMismatch(tr) {
     if (typeof window.ptRouteLinkOf !== 'function' || typeof window.routeAdoptedByRid !== 'function') return false;
     const pt = _rowPattern(tr);
-    const rid = pt ? window.ptRouteLinkOf(pt) : '';
-    if (rid) {   // パターンのつなぎが優先（つないだ航路が消されていたら、サブコンのつなぎを引き継ぐ）
-      const ad = window.routeAdoptedByRid(rid);
+    // パターンのつなぎが優先（複数の航路につなげる＝どれかを採用していれば出す。つないだ航路が全部消されていたら、サブコンのつなぎを引き継ぐ）
+    if (pt && typeof window.ptRouteOut === 'function') {
+      const o = window.ptRouteOut(pt);
+      if (o !== null && o !== undefined) return o;
+    } else if (pt) {
+      const rid = window.ptRouteLinkOf(pt);
+      const ad = rid ? window.routeAdoptedByRid(rid) : null;
       if (ad !== null && ad !== undefined) return ad === false;
     }
     // パターンにつなぎが無い（「パターンなし」を含む）ときは、サブコンのつなぎを引き継ぐ：
