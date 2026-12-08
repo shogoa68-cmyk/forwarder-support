@@ -204,7 +204,7 @@
     if (isPt) {
       const rn = q(tr, '.subcon-subgroup-rename'); if (rn) add('✎', rn.title.indexOf('付ける') >= 0 ? 'パターン名を付ける' : 'パターン名を変更', () => rn.click());
       const dp = q(tr, '.subcon-subgroup-dup'); if (dp) add('📋', 'このパターンを複製', () => dp.click());
-      if (!tr.classList.contains('is-pt-unset') && typeof window.ptRouteOpen === 'function') add('🔗', window.ptRouteLinkOf && window.ptRouteLinkOf(tr.dataset.ptKey || '') ? '航路のつなぎを変える' : '航路につなぐ', () => window.ptRouteOpen(tr.dataset.ptKey || '', q(tr, '.gb-more') || tr));
+      if (!tr.classList.contains('is-pt-unset') && typeof window.ptRouteOpen === 'function') add('🔗', window.ptRouteLinkOf && window.ptRouteLinkOf(tr.dataset.ptKey || '', tr.dataset.svKey || '') ? '航路のつなぎを変える' : '航路につなぐ', () => window.ptRouteOpen(tr.dataset.ptKey || '', q(tr, '.gb-more') || tr, tr.dataset.svKey || ''));
     } else {
       sep();
       const dt = q(tr, '.sv-hdr-detail'); if (isShown(dt)) add('📇', '詳細（マスター）', () => dt.click());
