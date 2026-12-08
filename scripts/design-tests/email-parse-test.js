@@ -137,4 +137,11 @@ r = p("TYPE: 40’HQ\nContainer: 20GP x 2");
 chk('コンテナのサイズしか数字の無い行は、読めなかった行に出さない', (r.unread || []).length === 0, r.unread);
 r = p("THC 40HC 45,000");
 chk('サイズ以外の数字（通貨の無い金額）がある行は、従来どおり読めなかった行に出す', (r.unread || []).length === 1, r.unread);
+r = p("SEAL\tPER CNTR\tJPY 3,000\nDOC FEE\tper BL\tJPY 4,000\nCLEANING\tPER CNTR/RF\tJPY 2,500");
+chk('表の単位のセルの「PER CNTR」「per BL」は「PER」を外して単位にする（長くて備考に回っていた「PER CNTR/RF」も単位へ）',
+  its(r).length === 3 && its(r)[0].unit === 'CNTR' && its(r)[1].unit === 'BL' && its(r)[2].unit === 'CNTR/RF' && !its(r)[2].note, its(r));
+r = p("項目\t単位\t金額\nSEAL\tPER CNTR\tJPY 3,000");
+chk('見出しのある表の単位の列も「PER」を外す', its(r)[0].unit === 'CNTR', its(r));
+r = p("項目\t単位\t金額\n倉庫料\tPERIOD\tJPY 3,000");
+chk('「PER」で始まる別の語（PERIOD など）は変えない', its(r)[0].unit === 'PERIOD', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
