@@ -26,6 +26,7 @@ for (const p of [
   '/API/v2/ColinsViewers/GetImportVessels/JPTYO', '/API/v2/ColinsViewers/GetExportVessels/JPYOK',
   '/API/v2/Terminals/GetList', '/API/v2/Terminals/Get/TYOAJ00C',
   '/API/v2/Master/NotifiableOperations/GetList', '/API/v2/Master/NotifiableOperations/Get/OP-001',
+  '/API/v2/Trades/Reports/GetList/EXP_2026110100000001', '/API/v2/Trades/Reports/Get/R-123', '/API/v2/Trades/Reports/GetCreatable/EXP_1',
 ]) ok(L.matchAllowed(p) !== null, '許可される: ' + p);
 // 不許可：書き込み系・別の API・すり抜けの工夫
 for (const p of [
@@ -42,7 +43,15 @@ for (const p of [
   '/API/v2/Organizations/UsedWebhooks/NotifyOperations/GetList/U1', '/API/v2/Organizations/UsedWebhooks/NotifyOperations/Register',
   '/API/v2/Master/NotifiableOperations/Register', '/API/v2/Master/NotifiableOperations/GetList/x',
   '/API/v2/Trades/Histories/GetNotifyOperationByWebhooksAdmin/H1', '/API/v2/Trades/Histories/MarkAsRead',
+  // 帳票の書き込み（作成・保存・提出・ロック・削除）は GET の口から呼べない。組織 ID を画面から付けるのも不可
+  '/API/v2/Reports/BookingRequests/Create', '/API/v2/Reports/ShippingInstructions/Update/R1', '/API/v2/Reports/ShippingInstructions/Submit/R1',
+  '/API/v2/Reports/ShippingInstructions/Lock/R1', '/API/v2/Reports/ShippingInstructions/Delete/R1', '/API/v2/Reports/ShippingInstructions/Get/R1',
+  '/API/v2/Trades/Reports/GetCreatable/EXP_1/ORG1', '/API/v2/Trades/Reports/GetWarehouseConfirmationList/EXP_1',
 ]) ok(L.matchAllowed(p) === null, '不許可: ' + String(p));
+eq(L.withOrgPath('Trades/Reports/Creatable', '/API/v2/Trades/Reports/GetCreatable/EXP_1', 'ORG_01'), '/API/v2/Trades/Reports/GetCreatable/EXP_1/ORG_01', '作れる帳票：組織 ID はサーバーが付ける');
+eq(L.withOrgPath('Trades/Reports/Creatable', '/API/v2/Trades/Reports/GetCreatable/EXP_1', ''), null, '作れる帳票：組織 ID が無ければ呼ばない');
+eq(L.withOrgPath('Trades/Reports/Creatable', '/API/v2/Trades/Reports/GetCreatable/EXP_1', 'a/b'), null, '作れる帳票：組織 ID の形が違えば呼ばない');
+eq(L.withOrgPath('Trades/Search', '/API/v2/Trades/Search', 'ORG_01'), '/API/v2/Trades/Search', 'ほかの API はそのまま');
 ok(L.ALLOWED_GET.every((a) => !/Send|Reply|Edit|Delete|Create|Register|Update|Set|Submit|Lock/.test(a.name)), '許可リストに書き込み系の名前が無い');
 
 // クエリ
@@ -157,9 +166,9 @@ function load(env, fetchImpl, { member = true, user = 'taro@example.com', sb = n
     auth: { getUser: async () => (user ? { data: { user: { email: user } }, error: null } : { data: null, error: { message: 'x' } }) },
     rpc: async (name) => ({ data: name === 'get_my_role' ? role : member, error: null }),
   });
-  const fn = new Function('Deno', 'createClient', 'safeEqual', 'runWatchBatch', 'allowRate', 'backoffMs', 'buildQuery', 'classifyStatus', 'matchAllowed', 'truncate', 'isOriginAllowed', 'parseOrigins', 'formBody', 'resolveConfig', 'tokenFromResponse', 'findSameTrade', 'validateTradeCreate', 'writeOpPath', 'fetch', 'setTimeout', 'console', js);
+  const fn = new Function('Deno', 'createClient', 'safeEqual', 'runWatchBatch', 'allowRate', 'backoffMs', 'buildQuery', 'classifyStatus', 'matchAllowed', 'truncate', 'isOriginAllowed', 'parseOrigins', 'formBody', 'resolveConfig', 'tokenFromResponse', 'findSameTrade', 'validateTradeCreate', 'withOrgPath', 'writeOpPath', 'fetch', 'setTimeout', 'console', js);
   const noWait = (cb) => { cb(); return 0; };
-  fn(DenoFake, createClient, L.safeEqual, WT.runWatchBatch, L.allowRate, L.backoffMs, L.buildQuery, L.classifyStatus, L.matchAllowed, L.truncate, L.isOriginAllowed, L.parseOrigins, L.formBody, L.resolveConfig, L.tokenFromResponse, L.findSameTrade, L.validateTradeCreate, L.writeOpPath, fetchImpl, noWait, { log() {}, error() {}, warn(m) { warnings.push(String(m)); } });
+  fn(DenoFake, createClient, L.safeEqual, WT.runWatchBatch, L.allowRate, L.backoffMs, L.buildQuery, L.classifyStatus, L.matchAllowed, L.truncate, L.isOriginAllowed, L.parseOrigins, L.formBody, L.resolveConfig, L.tokenFromResponse, L.findSameTrade, L.validateTradeCreate, L.withOrgPath, L.writeOpPath, fetchImpl, noWait, { log() {}, error() {}, warn(m) { warnings.push(String(m)); } });
   return handler;
 }
 
@@ -364,6 +373,18 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
   eq(api.init.headers['Authorization'], 'Bearer ' + UTOK, 'get：Authorization に「Bearer ＋ 空白 1 つ ＋ 利用者トークン」');
   await call(h, { action: 'get', path: '/API/v2/Trades/Histories/GetList' });
   eq([f.client().length, f.user().length], [1, 1], 'トークンは使い回す（どちらも取得は 1 回だけ）');
+}
+// 作れる帳票の種類：組織 ID はサーバーの設定から付ける（画面は知らない）
+{
+  const f = net({ api: () => R(200, [{ reportCode: 'SI', reportName: '船積依頼書' }]) });
+  const r = await call(load(makeEnv({ CP_ORGANIZATION_ID: 'ORG_01' }), f), { action: 'get', path: '/API/v2/Trades/Reports/GetCreatable/EXP_1' });
+  eq([r.status, r.j.api], [200, 'Trades/Reports/Creatable'], '作れる帳票：成功');
+  eq(f.api()[0].url, 'https://api.cyber-port.net/API/v2/Trades/Reports/GetCreatable/EXP_1/ORG_01', '作れる帳票：組織 ID を付けて呼ぶ');
+  const f2 = net();
+  const r2 = await call(load(makeEnv(), f2), { action: 'get', path: '/API/v2/Trades/Reports/GetCreatable/EXP_1' });
+  eq([r2.status, r2.j.error, f2.api().length], [503, 'cp_not_configured', 0], '作れる帳票：組織 ID が無ければ呼ばない');
+  const r3 = await call(load(makeEnv({ CP_ORGANIZATION_ID: 'ORG_01' }), net()), { action: 'get', path: '/API/v2/Trades/Reports/GetCreatable/EXP_1/ORG_X' });
+  eq(r3.j.error, 'path_not_allowed', '作れる帳票：画面から組織 ID を付けると拒否');
 }
 // 許可されない API は、相手先に届かない
 {

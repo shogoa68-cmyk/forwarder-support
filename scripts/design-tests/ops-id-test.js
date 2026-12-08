@@ -204,6 +204,21 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('確認の欄にはアプリに保存したブッキング番号が入る', bkv === 'NGOSJ04162965', bkv);
   const pane = await p.evaluate(() => { const x = document.querySelector('#opmModal .oid-pane'); return x ? { t: x.textContent, dir: (x.querySelector('[data-k="dir"]') || {}).value, ctn: (x.querySelector('[data-k="ctn"]') || {}).value } : null; });
   ok('基幹 ID は取引名で照合して見つかり、取引番号・向き（輸出）・コンテナ番号が入る', !!pane && /EXP_2026111602062021/.test(pane.t) && pane.dir === 'export' && pane.ctn === 'MSCU1234567', pane);
+  // ---- 📄 取引の帳票（読み取りだけ）----
+  ok('確認の欄に［帳票を調べる］', await p.evaluate(() => !!document.querySelector('#opmModal .oid-rep [data-oid="reports"]')));
+  await p.evaluate(() => {
+    const g0 = window.CyberPort.get;
+    window.CyberPort.get = async (path, q) => {
+      if (/Reports\/GetCreatable/.test(path)) { window.__cpCalls.push(['get', path]); return { data: [{ reportCode: 'BKR', reportName: 'ブッキング依頼書', apiPath: '/API/v2/Reports/BookingRequests', unit: 'Bl' }, { reportCode: 'PL', reportName: 'パッキングリスト', apiPath: '/API/v2/Reports/PackingLists', unit: 'Ul' }, { reportCode: 'SI', reportName: '船積依頼書', apiPath: '/API/v2/Reports/ShippingInstructions', unit: 'Bl' }] }; }
+      if (/Reports\/GetList/.test(path)) { window.__cpCalls.push(['get', path]); return { data: [{ inReport: { reportId: 'R1', reportNo: 1, reportType: { reportCode: 'BKR', reportName: 'ブッキング依頼書', apiPath: '/API/v2/Reports/BookingRequests' } }, applyType: 'NEW', isEditing: true, updated: { at: '2026-12-08T10:00:00' } }] }; }
+      return g0(path, q);
+    };
+  });
+  await click(p, '#opmModal .oid-rep [data-oid="reports"]'); await p.waitForTimeout(700);
+  const rep = await p.evaluate(() => { const x = document.querySelector('#opmModal .oid-rep'); return x ? { t: x.textContent, lis: [...x.querySelectorAll('li')].map(l => l.textContent), paths: window.__cpCalls.filter(c => /Reports/.test(c[1] || '')).map(c => c[1]) } : null; });
+  ok('帳票：作れる種類とすでにある帳票を読む（組織 ID は画面から付けない）', !!rep && rep.paths.includes('/API/v2/Trades/Reports/GetCreatable/EXP_2026111602062021') && rep.paths.includes('/API/v2/Trades/Reports/GetList/EXP_2026111602062021'), rep && rep.paths);
+  ok('帳票：すでにある帳票（名前・初回・編集中）', !!rep && /ブッキング依頼書/.test(rep.lis[0]) && /初回/.test(rep.lis[0]) && /編集中/.test(rep.lis[0]), rep && rep.lis);
+  ok('帳票：番号を書ける帳票が先に並び、書ける項目の札が付く', !!rep && /ブッキング依頼書/.test(rep.lis[1]) && /船積依頼書/.test(rep.lis[2]) && /パッキングリスト/.test(rep.lis[3]) && /コンテナ番号/.test(rep.lis[2]) && !/本船/.test(rep.lis[3]), rep && rep.lis);
   await click(p, '#opmModal [data-oid="watch"]'); await p.waitForTimeout(900);
   const w = await p.evaluate(() => window.__db.cp_watch_targets.find(t => t.trade_no === 'EXP_2026111602062021'));
   ok('追いかけの名簿に取引として入る（source=trade・本当の取引番号・名前は基幹 ID・コンテナ）', !!w && w.source === 'trade' && w.title === 'EXP2611303-00' && w.direction === 'export' && w.container_nos[0] === 'MSCU1234567' && w.trace === true, w);

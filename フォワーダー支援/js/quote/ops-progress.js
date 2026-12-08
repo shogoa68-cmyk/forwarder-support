@@ -3138,7 +3138,7 @@
       (tr.type ? '<dt>種別</dt><dd>' + esc(tr.type) + '</dd>' : '') + (tr.status ? '<dt>状態</dt><dd>' + esc(tr.status) + '</dd>' : '') + '</dl>';
     if (t) {
       const ws = WST(t);
-      return h + '<p class="oid-ok">この取引は、すでに追いかけの名簿に入っています（' + ws[0].replace('🛰 ', '') + '）。朝夕の自動確認の結果が、ここのチェックに反映されます。</p>' +
+      return h + '<p class="oid-ok">この取引は、すでに追いかけの名簿に入っています（' + ws[0].replace('🛰 ', '') + '）。朝夕の自動確認の結果が、ここのチェックに反映されます。</p>' + repHtml(p) +
         '<div class="oj-crow-foot"><button type="button" class="opm-link" data-oid="cancel">閉じる</button></div></div>';
     }
     h += '<p class="oj-hint">サイバーポートから取れた手がかり（輸入＝B/L 番号・輸出＝ブッキング番号・コンテナ番号）を入れてあります。空のままでも登録でき、朝夕の自動確認のときに取引から取り直します。</p>' +
@@ -3147,9 +3147,68 @@
       '<label class="oj-f"><span>B/L 番号</span><input type="text" class="oid-f" data-k="bl" value="' + esc(p.bl) + '" maxlength="40"></label>' +
       '<label class="oj-f"><span>ブッキング番号</span><input type="text" class="oid-f" data-k="bk" value="' + esc(p.bk) + '" maxlength="40"></label>' +
       '<label class="oj-f oj-f-wide"><span>コンテナ番号（10 本まで・空白区切り）</span><input type="text" class="oid-f" data-k="ctn" value="' + esc(p.ctn) + '" maxlength="200"></label>' +
-      '</div>' + (p.ferr ? '<p class="oid-ferr">' + esc(p.ferr) + '</p>' : '') +
+      '</div>' + (p.ferr ? '<p class="oid-ferr">' + esc(p.ferr) + '</p>' : '') + repHtml(p) +
       '<div class="oj-crow-foot"><button type="button" class="opm-link" data-oid="cancel">やめる</button><button type="button" class="opm-btn opm-btn-pri" data-oid="watch">🛰 この取引を追いかける</button></div></div>';
     return h;
+  }
+  // ---------- 📄 取引の中の帳票（読み取りだけ・帳票の提出に向けた下調べ） ----------
+  // 帳票の種類（apiPath の最後の名前）ごとに、提出したとき取引の記録へ入る主な項目。手がかり（本船・ブッキング・B/L・コンテナ番号）を
+  // サイバーポートへ書くときに使う候補の目安（仕様書 v2 の各帳票の項目から）。
+  const REP_KEYS = {
+    ShippingInstructions: '本船・ブッキング・B/L・コンテナ番号', BookingRequests: '本船・ブッキング', BookingConfirmations: '本船・ブッキング',
+    BillOfLadings: '本船・ブッキング・B/L・コンテナ番号', SeaWayBills: '本船・ブッキング・B/L・コンテナ番号', ArrivalNotices: '本船・ブッキング・B/L・コンテナ番号',
+    ContainerLoadPlans: '本船・ブッキング・コンテナ番号', DockReceipts: '本船・ブッキング・B/L・コンテナ番号', BillOfLadingNumberNotices: '本船・ブッキング・B/L',
+    VanningInstructions: '本船・ブッキング・コンテナ番号', DeliveryOrders: '本船・ブッキング・B/L・コンテナ番号', ImportInstructions: '本船・ブッキング・B/L・コンテナ番号',
+  };
+  const repSeg = path => String(path || '').split('/').filter(Boolean).pop() || '';
+  const UNIT_LBL = { Bl: 'B/L ごと', Cn: 'コンテナごと', Cr: 'コンテナ要求ごと', Dd: '危険物ごと', Ul: '制限なし' };
+  const APPLY_LBL = { NEW: '初回', AMEND: '訂正', CANCEL: 'キャンセル' };
+  function repParse(creatable, list) {
+    const arr = x => Array.isArray(x) ? x : (x && Array.isArray(x.items) ? x.items : x && Array.isArray(x.data) ? x.data : []);
+    const ty = t => ({ code: String(gv(t, 'reportCode') || ''), name: String(gv(t, 'reportName') || gv(t, 'reportNameEn') || ''), seg: repSeg(gv(t, 'apiPath')), unit: String(gv(t, 'unit') || '') });
+    return {
+      creatable: arr(creatable).map(ty).filter(t => t.code || t.name),
+      list: arr(list).map(r => {
+        const t = ty(gv(r, 'inReport.reportType') || {});
+        return Object.assign(t, { id: String(gv(r, 'inReport.reportId') || ''), no: gv(r, 'inReport.reportNo'), apply: String(gv(r, 'applyType') || gv(r, 'inReport.applyType') || ''),
+          editing: !!gv(r, 'isEditing'), at: String(gv(r, 'updated.at') || gv(r, 'created.at') || ''), ctn: String(gv(r, 'inReport.container.containerNo') || '') });
+      }),
+    };
+  }
+  async function repLoad(kind, id, n) {
+    const p = _idp; if (!p || !p.trade || !p.trade.no || !window.CyberPort) return;
+    p.rep = { loading: true }; idRerender();
+    const tn = encodeURIComponent(p.trade.no);
+    const done = r => { if (_idp === p) { p.rep = r; idRerender(); } };
+    try {
+      const [c, l] = await Promise.all([
+        window.CyberPort.get('/API/v2/Trades/Reports/GetCreatable/' + tn).catch(e => ({ err: e })),
+        window.CyberPort.get('/API/v2/Trades/Reports/GetList/' + tn).catch(e => ({ err: e })),
+      ]);
+      if (c.err && l.err) throw c.err;
+      const r = repParse(c.err ? [] : c.data, l.err ? [] : l.data);
+      r.cErr = c.err ? ((c.err.message) || String(c.err)) : ''; r.lErr = l.err ? ((l.err.message) || String(l.err)) : '';
+      done(r);
+    } catch (e) { done({ err: (e && e.code === 'path_not_allowed') ? 'サーバー側（cp-proxy）が古いため帳票を読めません。cp-proxy を入れ直してください。' : '帳票を読めませんでした：' + ((e && e.message) || e) }); }
+  }
+  function repHtml(p) {
+    const r = p.rep;
+    let h = '<div class="oid-rep"><div class="oid-rep-h">📄 この取引の帳票<small>（読み取りだけ）</small>' +
+      (!r || (!r.loading) ? '<button type="button" class="opm-link" data-oid="reports">' + (r && !r.err ? '↻ 読み直す' : '帳票を調べる') + '</button>' : '') + '</div>';
+    if (!r) return h + '<p class="oj-hint">この取引で作れる帳票の種類と、すでにある帳票を調べます（サイバーポートには何も書きません）。本船・ブッキング・コンテナ番号を帳票の提出で書き込む準備です。</p></div>';
+    if (r.loading) return h + '<p class="oj-hint">サイバーポートで帳票を調べています…</p></div>';
+    if (r.err) return h + '<p class="oid-ferr">' + esc(r.err) + '</p></div>';
+    const tag = t => REP_KEYS[t.seg] ? '<span class="oid-rep-key" title="提出すると取引の記録に入る主な項目">' + esc(REP_KEYS[t.seg]) + '</span>' : '';
+    h += '<p class="oid-rep-sub">すでにある帳票（' + r.list.length + ' 件）</p>';
+    h += r.list.length ? '<ul class="oid-rep-ul">' + r.list.map(t => '<li><b>' + esc(t.name || t.code) + '</b>' + (t.no != null && t.no !== '' ? ' <small>No.' + esc(t.no) + '</small>' : '') +
+      (t.apply ? ' <small>' + esc(APPLY_LBL[t.apply] || t.apply) + '</small>' : '') + (t.editing ? ' <span class="oid-rep-ed">編集中</span>' : '') + (t.ctn ? ' <small>' + esc(t.ctn) + '</small>' : '') +
+      (t.at ? ' <small>' + esc(t.at.slice(0, 16).replace('T', ' ')) + '</small>' : '') + tag(t) + '</li>').join('') + '</ul>'
+      : '<p class="oj-hint">' + (r.lErr ? '読めませんでした：' + esc(r.lErr) : 'まだ帳票はありません。') + '</p>';
+    const cr = r.creatable.slice().sort((a, b) => (REP_KEYS[b.seg] ? 1 : 0) - (REP_KEYS[a.seg] ? 1 : 0));
+    h += '<p class="oid-rep-sub">自社で作れる帳票（' + cr.length + ' 種類）</p>';
+    h += cr.length ? '<ul class="oid-rep-ul">' + cr.map(t => '<li><b>' + esc(t.name || t.code) + '</b>' + (t.unit ? ' <small>' + esc(UNIT_LBL[t.unit] || t.unit) + '</small>' : '') + tag(t) + '</li>').join('') + '</ul>'
+      : '<p class="oj-hint">' + (r.cErr ? '読めませんでした：' + esc(r.cErr) : '作れる帳票がありません（組織の事業種別・取引の権限による）。') + '</p>';
+    return h + '</div>';
   }
   function idRerender() {
     if (_cur && $('opmModal') && !$('opmModal').hidden) render();
@@ -3270,6 +3329,7 @@
     else if (a === 'cancel') { _idp = null; idRerender(); }
     else if (a === 'watch') idWatch(sec);
     else if (a === 'cpcreate') idCreate(kind, id, _idp ? _idp.n : 0);
+    else if (a === 'reports') repLoad(kind, id, _idp ? _idp.n : 0);
     else if (a === 'crreg') crRegister(kind, id, +b.dataset.n);
     else if (a === 'crbm') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
   });
