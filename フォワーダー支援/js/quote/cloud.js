@@ -1065,7 +1065,8 @@
     const def = d && _DEAL_CHIPS[d.dealType];
     const via = d && d.via ? nameCanonOrSelf(d.via) : '';
     return '<div class="cc3-left"' + (def ? ' data-deal="' + def.k + '"' : '') + '>' +
-      '<span class="cc3-lbl">' + (def ? '<span class="cc3-kind" title="取引形態：' + escHtml(d.dealType) + '">' + escHtml(def.lbl) + '</span>' : '') + '</span>' +
+      '<span class="cc3-lbl">' + (def ? '<span class="cc3-kind" title="取引形態：' + escHtml(d.dealType) + '">' + escHtml(def.lbl) + '</span>' : '') +
+        (name && typeof window.customerCardBtnHtml === 'function' ? window.customerCardBtnHtml(name, 'cc3-card-btn') : '') + '</span>' +
       (name ? (rec
         ? '<b class="cc3-cust is-link" role="button" tabindex="0" title="' + escHtml(name) + '（クリックでお客様の詳細）" onclick="event.stopPropagation();dashShowCustomerDetail(\'' + encodeURIComponent(name).replace(/'/g, '%27') + '\')" onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.click();}">' + escHtml(name) + '</b>'
         : '<b class="cc3-cust" title="' + escHtml(name) + '">' + escHtml(name) + '</b>' + _custRegHtml(name))
