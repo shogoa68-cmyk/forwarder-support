@@ -1957,6 +1957,105 @@
     return out;
   };
 
+  // ===== 🪪 お客様カード（js/customer-card.js）用：お客様 1 社の実績を全期間でまとめて返す（読み取りのみ） =====
+  // 判定の基準は受注分析と同じ（受注率＝受注 ÷ 提示後・歩留まり注意＝提示 5 件以上で全体の半分未満）。
+  // 名前は別名・表記ゆれ（nameCanon）と社名の正規化（_normalize）でそろえて照合する。
+  let _profCache = null;
+  window.statsCustomerProfile = function (name) {
+    const raw = String(name || '').trim(); if (!raw) return null;
+    const rowsAll = typeof window.cloudGetAllRows === 'function' ? window.cloudGetAllRows() : [];
+    const canonOf = v => typeof window.nameCanon === 'function' ? (window.nameCanon('customer', v) || v) : v;
+    const canon = canonOf(raw);
+    const ck = 'k:' + _normalize(canon, 'customer') + ':' + rowsAll.length;
+    if (_profCache && _profCache.k === ck && Date.now() - _profCache.at < 30000) return _profCache.v;
+    const keys = new Set([_normalize(raw, 'customer'), _normalize(canon, 'customer')]);
+    const memo = new Map();
+    const match = c => {
+      if (!c) return false;
+      if (memo.has(c)) return memo.get(c);
+      const ok = keys.has(_normalize(c, 'customer')) || keys.has(_normalize(canonOf(c), 'customer'));
+      memo.set(c, ok); return ok;
+    };
+    const all = [];
+    const add = (p, isCloud) => {
+      const d = p.data || {}, f = d.fields || {};
+      const cust = ((isCloud ? p.customer : f['qf-customer']) || f['qf-customer'] || '').trim();
+      if (!match(cust)) return;
+      const tsRaw = isCloud ? p.updated_at : (p.ts || p.updatedAt);
+      const fp = _firstPresentedOf(f);
+      const rows = Array.isArray(d.rows) ? d.rows : [];
+      all.push({
+        id: isCloud ? p.id : null, status: ((isCloud ? p.status : f['qf-status']) || '').trim() || '下書き中',
+        ts: tsRaw ? new Date(tsRaw).getTime() : 0, sentAt: fp ? fp.getTime() : 0,
+        name: (p.name || '').trim() || (f['qf-ref'] || '').trim() || '（名称なし）', ref: (f['qf-ref'] || '').trim(),
+        person: ((isCloud ? p.person : '') || f['qf-person'] || '').trim(),
+        margin: _caseMarginPct(rows), resp: _respOf(f), reason: (f['qf-lost-reason'] || '').trim(),
+        kind: (f['qf-inq-kind'] || '').trim(), channel: (f['qf-inq-channel'] || '').trim(), spec: (f['qf-inq-spec'] || '').trim(),
+        mode: _caseModeStr(p, f, isCloud),
+        pol: String((isCloud && p.pol) || f.z2Pol || '').split(',')[0].trim(), pod: String((isCloud && p.pod) || f.z2Pod || '').split(',')[0].trim(),
+        rows,
+      });
+    };
+    _getLocalPresets().forEach(p => add(p, false));
+    rowsAll.forEach(p => add(p, true));
+
+    const tally = (list, fn) => { const m = new Map(); list.forEach(x => { const v = fn(x); if (v) m.set(v, (m.get(v) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([label, n]) => ({ label, n })); };
+    const avg = list => { const v = list.filter(c => c.margin != null).map(c => c.margin); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const median = arr => { if (!arr.length) return null; const s = arr.slice().sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+    const sent = all.filter(c => _isSent(c.status));
+    const st = _wrStat(sent);
+    const overallCases = _diagCases();
+    const ov = _wrStat(overallCases);
+    const overall = _winRatePct(ov.won, ov.n), rate = _winRatePct(st.won, st.n);
+    const half = overall != null ? overall / 2 : null;
+    const watch = half != null && st.n >= 5 && rate != null && rate < half;
+    const ci = _wilson(st.won, st.n);
+    const now = Date.now();
+    const pendList = sent.filter(c => c.status !== '受注' && c.status !== '失注');
+    const stale = pendList.filter(c => { const t = c.sentAt || c.ts; return t && now - t > _WR_STALE_DAYS * 86400000; });
+    const resp = sent.filter(c => c.resp).map(c => c.resp.days), ovResp = overallCases.filter(c => c.resp).map(c => c.resp.days);
+    // よく出る品目：案件数の多い順（粗利率は仕入・売の両方が入った行だけ JPY 換算で合計）
+    const items = new Map();
+    all.forEach(c => {
+      const seen = new Set();
+      c.rows.forEach(r => {
+        if (!r || r._type !== 'data' || !Array.isArray(r.cells)) return;
+        const nm = String(r.cells[CI.nm] || '').replace(/^\*+/, '').trim(); if (!nm) return;
+        const key = _normalize(nm, 'nm');
+        if (!items.has(key)) items.set(key, { labels: {}, cases: 0, won: 0, bill: 0, cost: 0 });
+        const g = items.get(key);
+        g.labels[nm] = (g.labels[nm] || 0) + 1;
+        if (!seen.has(key)) { seen.add(key); g.cases++; if (c.status === '受注') g.won++; }
+        const pr = _pairJ(r.cells); if (!pr.skip) { g.bill += pr.bill; g.cost += pr.cost; }
+      });
+    });
+    const itemList = [...items.values()].map(g => ({
+      label: Object.keys(g.labels).sort((a, b) => g.labels[b] - g.labels[a])[0], cases: g.cases, won: g.won,
+      margin: g.bill > 0 && window.SharedCalc ? SharedCalc.grossMarginPct(g.bill, g.cost) : null,
+    })).sort((a, b) => b.cases - a.cases || a.label.localeCompare(b.label, 'ja')).slice(0, 6);
+    const v = {
+      name: canon, total: all.length,
+      byStatus: tally(all, c => c.status),
+      sent: st, rate, ci, overall, watch,
+      why: watch ? `提示 ${st.n} 件中 受注 ${st.won} 件＝${rate}%。全体 ${overall}% の半分（${Math.round(half)}%）を下回る` : '',
+      chance: !!(watch && ci && ci[1] >= overall),
+      marginWon: avg(sent.filter(c => c.status === '受注')), marginLost: avg(sent.filter(c => c.status === '失注')), marginSent: avg(sent),
+      overallMarginWon: avg(overallCases.filter(c => c.status === '受注')),
+      resp: median(resp), respN: resp.length, overallResp: median(ovResp),
+      stale: stale.length, staleDays: _WR_STALE_DAYS,
+      lastSent: sent.reduce((m, c) => Math.max(m, c.sentAt || c.ts || 0), 0),
+      lastWon: sent.filter(c => c.status === '受注').reduce((m, c) => Math.max(m, c.ts || 0), 0),
+      kind: tally(all, c => c.kind), channel: tally(all, c => c.channel), spec: tally(all, c => c.spec),
+      specKnown: all.filter(c => c.spec).length, priceOnly: all.filter(c => c.spec.indexOf('金額のみ') >= 0).length,
+      lost: tally(all.filter(c => c.status === '失注' || c.status === '辞退'), c => c.reason || '（理由の記録なし）'),
+      modes: tally(all, c => c.mode), routes: tally(all, c => c.pol && c.pod ? c.pol + ' → ' + c.pod : ''),
+      persons: tally(all, c => c.person), items: itemList,
+      recent: all.slice().sort((a, b) => b.ts - a.ts).slice(0, 8).map(c => ({ id: c.id, status: c.status, name: c.name, ref: c.ref, ts: c.ts, margin: c.margin })),
+    };
+    _profCache = { k: ck, at: Date.now(), v };
+    return v;
+  };
+
   window.statsWrSet = function (key, val) {
     _wr[key] = val; _listLimit = {};
     _renderWinRate();
@@ -2111,7 +2210,7 @@
     const lim = _limitOf('statsPane-winrate');
     list.slice(0, lim).forEach(g => {
       const m = g.mN ? g.mSum / g.mN : null, t = 'お客様：' + g.label;
-      h += `<tr><td class="stats-val">${_usageSpan('customer', g.label)}${g.watch ? ` <span class="stats-variant-badge wr-watch" title="${_ea(g.why)}">⚠ 歩留まり注意</span><div class="wr-why">根拠：${_esc(g.why)}</div>` : ''}</td>` +
+      h += `<tr><td class="stats-val">${_usageSpan('customer', g.label)}${g.label !== '（未入力）' && typeof window.customerCardBtnHtml === 'function' ? ' ' + window.customerCardBtnHtml(g.label, 'wr-card-btn') : ''}${g.watch ? ` <span class="stats-variant-badge wr-watch" title="${_ea(g.why)}">⚠ 歩留まり注意</span><div class="wr-why">根拠：${_esc(g.why)}</div>` : ''}</td>` +
         `<td class="stats-num-col">${_wrNum(g.list, 'all', t + '・提示後')}</td><td class="stats-num-col">${_wrNum(g.list, 'won', t + '・受注')}</td><td class="stats-num-col">${_wrNum(g.list, 'lost', t + '・失注')}</td>` +
         `<td class="stats-num-col">${_wrNum(g.list, 'pend', t + '・結果待ち')}</td>${_wrRateCell(g.won, g.n)}` +
         `<td class="stats-num-col">${m == null ? '—' : m.toFixed(1) + '%'}</td><td>${_wrDate(g.last)}</td></tr>`;
@@ -3821,6 +3920,7 @@
     row.className = 'md-modal-overlay';
     row.setAttribute('role', 'dialog'); row.setAttribute('aria-modal', 'true');
     row.innerHTML = `<div class="md-modal"><div class="md-resize" role="separator" aria-orientation="vertical" title="ドラッグで幅を変更（ダブルクリックで元に戻す）"></div><div class="md-modal-head"><h3>📇 ${_esc(_FIELD_LABEL[field] || field)}　${_esc(value)}</h3>` +
+      (field === 'customer' && typeof window.customerCardBtnHtml === 'function' ? window.customerCardBtnHtml(value, 'md-card-btn', '🪪 お客様カード') : '') +
       `<button type="button" class="md-modal-close" title="閉じる（Esc）" onclick="statsCloseMasterDetail()">✕</button></div>` +
       `<div class="md-modal-body"><div class="master-detail-form">${fieldsHtml}` +
       `<div class="master-detail-actions">` +

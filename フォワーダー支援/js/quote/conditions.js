@@ -616,6 +616,8 @@
     const value = (inp.value || '').trim();
     const has = !!(value && typeof window.mdGet === 'function' && (window.mdGetCanon || window.mdGet)('customer', value));
     btn.hidden = !has;
+    const card = document.getElementById('qfCustomerCardBtn');   // 🪪 お客様カード（js/customer-card.js）：名前があればマスター未登録でも出す（案件の実績から作れる）
+    if (card) { const v = !value || typeof window.customerCardOpen !== 'function'; if (card.hidden !== v) card.hidden = v; }
     window.qfRefreshPersonSuggestions();
     if (typeof window.crRefreshBanner === 'function') window.crRefreshBanner();   // このお客様の取引ルール（customer-rules.js）
   };
@@ -644,6 +646,12 @@
     });
   };
 
+  // 詳細ポップアップから 🪪 お客様カードへ（ポップアップは閉じる）
+  window.qfOpenCardFromDetail = function () {
+    const v = _cdValue;
+    if (typeof window.qfCloseCustomerDetail === 'function') window.qfCloseCustomerDetail();
+    if (typeof window.customerCardOpen === 'function') window.customerCardOpen(v);
+  };
   window.mdShowDetailPopup = function (field, value) {
     value = (value || '').trim();
     const rec = value && typeof window.mdGet === 'function' ? (window.mdGetCanon || window.mdGet)(field, value) : null;
@@ -652,6 +660,8 @@
     const overlay = document.getElementById('customerDetailOverlay');
     if (!rec || !body || !title || !overlay) return;
     _cdField = field; _cdValue = value;
+    const cardBtn = document.getElementById('cdCardBtn');
+    if (cardBtn) cardBtn.hidden = !(field === 'customer' && typeof window.customerCardOpen === 'function');
     const schema = (window.MD_SCHEMA && window.MD_SCHEMA[field]) || [];
     const details = rec.details || {};
     const rows = schema
