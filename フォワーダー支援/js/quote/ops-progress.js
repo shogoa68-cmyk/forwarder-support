@@ -3237,6 +3237,7 @@
       const mine = idKeys(kind, id, n);
       done({ trade: { no: no || v, name: v, type: tradeType, status: '' }, dir, bl: mine.bl, bk: mine.bk, ctn: mine.ctn, title: (kind === 'case' ? caseTitle(rowById(id)) : (jobById(id) || {}).title) || '' });
       renderTab();
+      if (r.logged === false) toast('⚠️ 取引は作れましたが、書き込みの記録（cp_write_log）を残せませんでした：' + (r.logError || '理由不明'), 'warn', 9000);
     } catch (e) {
       if (e && e.code === 'exists') { toast('この番号の取引は、すでにサイバーポートにあります' + (e.tradeNo ? '（取引番号 ' + e.tradeNo + '）' : ''), 'info', 4500); CPL.delete(v); idCheck(kind, id, n); return; }
       done(Object.assign({}, p, { creating: false, err: '取引を作れませんでした：' + ((e && e.message) || e) }));

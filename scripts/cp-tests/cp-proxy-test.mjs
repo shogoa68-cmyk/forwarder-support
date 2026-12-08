@@ -592,6 +592,13 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
   ok(f.user().some((x) => /\/write/.test(form(x.init).scope)), '書き込み：利用者トークンは write のスコープで取る');
   ok(f.user().some((x) => !/\/write/.test(form(x.init).scope)), '書き込み：検索（読み取り）は read のトークンのまま');
   ok(lg.rows.some(([t, x]) => t === 'cp_write_log' && x.ok === true && x.trade_no === 'EXP_20261207000001' && x.who === 'taro@example.com'), '書き込み：だれが何を作ったかを記録する');
+  eq([r.j.logged, r.j.logError], [true, undefined], '書き込み：記録できたことを画面に返す');
+  {
+    const f2 = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : u.endsWith('/Trades/Create') ? R(201, { tradeNo: 'EXP_2' }) : R(500, 'x')) });
+    const bad = { from: () => ({ insert: async () => ({ error: { message: 'permission denied for table cp_write_log', code: '42501' } }) }) };
+    const r2 = await call(load(ENVW, f2, { role: 'admin', sb: bad }), body);
+    eq([r2.status, r2.j.ok, r2.j.logged, /permission denied/.test(r2.j.logError || '')], [200, true, false, true], '書き込み：記録に失敗しても作成は成功・理由を画面に返す');
+  }
 
   // 同じ取引がある → 409・POST しない
   f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, [{ tradeNo: 'EXP_9', tradeName: 'EXP2611303-00' }]) : R(201, {})) });
