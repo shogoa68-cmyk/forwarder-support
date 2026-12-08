@@ -37,7 +37,7 @@
 // 手順は docs/サイバーポート連携-セットアップ.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { allowRate, backoffMs, buildQuery, classifyStatus, findSameTrade, formBody, isOriginAllowed, matchAllowed, parseOrigins, resolveConfig, safeEqual, tokenFromResponse, truncate, validateTradeCreate, writeOpPath } from './logic.ts';
+import { allowRate, backoffMs, buildQuery, classifyStatus, findSameTrade, formBody, isOriginAllowed, matchAllowed, parseOrigins, resolveConfig, safeEqual, tokenFromResponse, truncate, validateTradeCreate, withOrgPath, writeOpPath } from './logic.ts';
 import { runWatchBatch } from './watch.ts';
 import type { TargetResult, WatchTarget } from './watch.ts';
 
@@ -362,6 +362,8 @@ async function handleWatchRun(req: Request): Promise<Response> {
       if (r.status === 'ok') {   // 該当なし・失敗のときは前回の写しを残す
         upd.snapshot = r.items; upd.urgent_at = r.urgent_at; upd.state = r.state; upd.state_note = r.state_note;
         if (r.state !== (tg?.state ?? 'active')) upd.state_at = r.checked_at;
+      } else if (r.status === 'nodata' && (tg?.state ?? 'active') === 'active') {
+        upd.state_note = r.state_note;   // 該当なしの理由（番号がまだ無い／COLINS にまだ無い）を残す
       }
       const u = await sb.from('cp_watch_targets').update(upd).eq('preset_id', r.preset_id);
       if (u.error) throw new Error(truncate(u.error.message, 200));
@@ -443,7 +445,9 @@ Deno.serve(async (req: Request) => {
       if (!name) return fail(req, 403, 'path_not_allowed', 'この API は許可されていません（読み取り用の一部だけ使えます）');
       const q = buildQuery(body.query);
       if (!q.ok) return fail(req, 400, 'bad_query', q.reason);
-      const res = await callGet((body.path as string) + q.qs);
+      const full = withOrgPath(name, body.path as string, cfg().organizationId);
+      if (!full) return fail(req, 503, 'cp_not_configured', '組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません');
+      const res = await callGet(full + q.qs);
       console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'get', api: name, status: res.status }));
       return json(req, { ok: true, api: name, status: res.status, data: res.data });
     }

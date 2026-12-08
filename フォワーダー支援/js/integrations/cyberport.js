@@ -81,6 +81,10 @@
       return this.get('/API/v2/Terminals/GetList', port ? { portCode: port } : {});
     },
     // 通知できる操作の一覧（Webhook で何を知らせてもらえるか）。応答は [{notifiableOperationCode, operationType, reportType, process}]
+    // 取引の中の帳票（読み取りだけ）：作れる種類（組織 ID はサーバーが付ける）と、すでにある帳票の一覧・1 件
+    reportsCreatable: function (tradeNo) { return this.get('/API/v2/Trades/Reports/GetCreatable/' + encodeURIComponent(tradeNo)); },
+    reportsList: function (tradeNo) { return this.get('/API/v2/Trades/Reports/GetList/' + encodeURIComponent(tradeNo)); },
+    report: function (reportId) { return this.get('/API/v2/Trades/Reports/Get/' + encodeURIComponent(reportId)); },
     notifiableOperations: function () { return this.get('/API/v2/Master/NotifiableOperations/GetList', {}); },
     // 操作履歴 1 件の詳細（Webhook の通知に入っている historyId で引く）
     tradeHistory: function (historyId) { return this.get('/API/v2/Trades/Histories/Get/' + encodeURIComponent(historyId)); },

@@ -25,7 +25,20 @@ export const ALLOWED_GET: { name: string; re: RegExp }[] = [
   // シークレットトークンを含むため、意図して許可しない。
   { name: 'Master/NotifiableOperations/GetList', re: /^\/API\/v2\/Master\/NotifiableOperations\/GetList$/ },
   { name: 'Master/NotifiableOperations/Get', re: new RegExp('^/API/v2/Master/NotifiableOperations/Get/' + SEG + '$') },
+  // 取引の中の帳票（読み取りだけ）。帳票の作成・保存・提出（Reports/*/Create|Update|Submit）は含めない。
+  { name: 'Trades/Reports/GetList', re: new RegExp('^/API/v2/Trades/Reports/GetList/' + SEG + '$') },
+  { name: 'Trades/Reports/Get', re: new RegExp('^/API/v2/Trades/Reports/Get/' + SEG + '$') },
+  // 作れる帳票の種類。組織 ID は画面からは渡さず、サーバーが CP_ORGANIZATION_ID を後ろに付ける（withOrgPath）
+  { name: 'Trades/Reports/Creatable', re: new RegExp('^/API/v2/Trades/Reports/GetCreatable/' + SEG + '$') },
 ];
+
+// 組織 ID が要る読み取り API のパスに、サーバーの組織 ID を付ける（画面は組織 ID を知らない）。
+// 付ける必要が無い API はそのまま返す。組織 ID が無い・形が違うときは null（呼ばない）。
+export function withOrgPath(name: string, path: string, organizationId: string): string | null {
+  if (name !== 'Trades/Reports/Creatable') return path;
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(organizationId || '')) return null;
+  return path + '/' + organizationId;
+}
 
 export function matchAllowed(path: unknown): string | null {
   if (typeof path !== 'string' || path.length > 300) return null;
