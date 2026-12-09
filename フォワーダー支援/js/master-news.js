@@ -12,6 +12,7 @@
     contact: { label: '担当変更',     icon: '👤' },
     org:     { label: '社名・組織の変更', icon: '🔄' },
     terms:   { label: '取引条件の変更', icon: '📑' },
+    internal:{ label: '社内連絡',     icon: '📣' },   // 2026-12 追加（社内向けの連絡・周知）
     other:   { label: 'その他',       icon: '📌' },
   };
   const RECENT_DAYS = 30;   // この日数以内のニュースは一覧で「新着」の印
