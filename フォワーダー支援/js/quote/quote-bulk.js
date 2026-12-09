@@ -77,9 +77,9 @@
     const caseName = i => { const c = cases().find(x => x.idx === i); return c ? c.name : ''; };
     const rObj = rid => (typeof window.routeChoicesForDoc === 'function' ? window.routeChoicesForDoc() : []).find(r => r.rid === rid);
     const out = [];
-    if (cs.length && rs.length) cs.forEach(c => rs.forEach(r => out.push({ caseIdx: c, rid: r, caseName: caseName(c), routeName: rName(rObj(r) || {}) })));
+    if (cs.length && rs.length) cs.forEach(c => rs.forEach(r => out.push({ caseIdx: c, rid: r, caseName: caseName(c), routeName: rName(rObj(r) || {}), routePlan: (rObj(r) || {}).plan || '' })));
     else if (cs.length) cs.forEach(c => out.push({ caseIdx: c, rid: '', caseName: caseName(c), routeName: '' }));
-    else rs.forEach(r => out.push({ caseIdx: null, rid: r, caseName: '', routeName: rName(rObj(r) || {}) }));
+    else rs.forEach(r => out.push({ caseIdx: null, rid: r, caseName: '', routeName: rName(rObj(r) || {}), routePlan: (rObj(r) || {}).plan || '' }));
     return out;
   }
   function renderFoot() {
@@ -90,12 +90,18 @@
       `<button type="button" class="qdb-btn qdb-pri" data-qdb="go"${!n || over ? ' disabled' : ''}>🖨️ 出力する</button>`;
   }
 
+  // ファイル名：登録したパターン名（案の名前・航路の名前）だけを先頭に付け、続けて「番号_お客様_担当者」
+  //（名前の無い航路は船会社や区間で長くしない）
+  const safeName = s => String(s || '').replace(/[\/\\:*?"<>|\t\n\r]/g, '_').replace(/_+/g, '_').trim().slice(0, 30);
+  function regNames(it) {
+    return [...new Set([it.caseName, it.routePlan].map(safeName).filter(Boolean))];
+  }
   function build(it) {
     const label = [it.caseName, it.routeName].filter(Boolean).join(' ／ ');
     const r = window.qdBuildOneDoc(it.caseIdx, it.rid, it.caseName || '');
-    const suffix = it.routeName || '';
-    const title = r.title + (suffix && !String(r.title).includes(suffix) ? '_' + suffix.replace(/[\/\\:*?"<>|\t\n\r]/g, '_').slice(0, 30) : '');
-    return { html: r.html, title, label };
+    const base = r.base || r.title || '御見積書';
+    const title = regNames(it).concat(base).join('_');
+    return { html: r.html, title, label, base };
   }
 
   function go() {
@@ -108,7 +114,7 @@
     }
     const docs = list.map(build);
     const html = docs.map(d => `<div class="qd-bulk-item">${d.html}</div>`).join('');
-    const base = String(docs[0].title || '御見積書').split('_').slice(0, 3).join('_');
+    const base = docs[0].base || '御見積書';
     close();
     window.qdPrintHtml(html, base + '_一括' + docs.length + '件', { advance: true });
     if (typeof window.quoteShowToast === 'function') window.quoteShowToast('📦 ' + docs.length + ' 件の見積書を 1 つにまとめて出しました', 'success', 3200);
