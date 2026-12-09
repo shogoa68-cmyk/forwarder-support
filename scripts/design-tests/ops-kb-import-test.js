@@ -132,6 +132,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
     await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
     await clickSel(p, '#opmModal [data-opm="import"]'); await p.waitForTimeout(200);
+    ok('プロンプトの欄（最初は畳む）', await dom(p, () => { const d = document.getElementById('opiNb'); return d && !d.open && /ブロック1/.test(d.querySelector('pre').textContent) && /ブロック3/.test(d.querySelector('pre').textContent); }));
+    await p.evaluate(() => { window.__copied = ''; navigator.clipboard.writeText = async t => { window.__copied = t; }; document.querySelector('#opiNb summary').click(); });
+    await clickSel(p, '#opiModal [data-opi="nbcopy"]'); await p.waitForTimeout(200);
+    ok('［プロンプトをコピー］でプロンプトがコピーされる', await dom(p, () => window.__copied === window.opsNbPrompt && /作業名：/.test(window.__copied)));
+    ok('貼った要約の形がプロンプトの形と同じ（読める）', await p.evaluate(() => /作業名：/.test(window.opsNbPrompt) && /次回どうすれば良いか：/.test(window.opsNbPrompt) && /使ってよい言葉：CY OPEN/.test(window.opsNbPrompt)));
     await p.evaluate(t => { document.getElementById('opiText').value = t; }, KB);
     await clickSel(p, '#opiModal [data-opi="rule"]'); await p.waitForTimeout(300);
     const sec = await dom(p, () => [...document.querySelectorAll('#opiModal .opi-sh')].map(h => h.textContent));

@@ -193,8 +193,10 @@
       else if (a === 'ai') readAi();
       else if (a === 'back') { S.items = []; S.guides = []; S.cases = []; S.via = ''; paint(); }
       else if (a === 'apply') apply();
+      else if (a === 'nbcopy') copyPrompt(b);
       else if (a === 'all') { const on = b.dataset.v === '1'; S.items.forEach(x => { x.on = on; }); paint(); }
     });
+    ov.addEventListener('toggle', e => { if (e.target && e.target.id === 'opiNb') S.nbOpen = e.target.open; }, true);
     ov.addEventListener('change', e => {
       const gr = e.target.closest('[data-gk]'), cr = e.target.closest('[data-ck]');
       if (gr || cr) {
@@ -294,6 +296,17 @@
       ta('what', '何が起きた') + ta('how', 'どう解決した') + ta('next', '次回どうするか') +
       '<small class="opi-tg">' + (c.cust ? 'お客様「' + esc(c.cust) + '」の顧客カルテに記録' + (c.ref ? '（案件 ' + esc(c.ref) + '）' : '') : 'お客様を入れてください') + '</small></div></li>';
   }
+  // Gemini NotebookLM などに渡すプロンプト（要約をこの画面で読める形にしてもらう）
+  const NB_PROMPT = "あなたはフォワーディング会社の業務アシスタントです。\n読み込んだメールのやりとり（PDF）だけを根拠にして、次の3つのブロックを書いてください。\n資料に書かれていないことは推測で埋めず「不明」と書いてください。\n日付はすべて「2026-12-05」の形（年・月・日を数字）で書いてください。\n\n━━━━━━━━━━━━━━━━\n【ブロック1：作業と締め切り】\n（社内システムに貼り付けて読み込ませます。下の形を必ず守ってください）\n\n▼締め切り（1行に1つ。言葉は次のものだけを使う）\n使ってよい言葉：CY OPEN／CY CUT／CFS CUT／SI CUT／VGM CUT／倉庫搬入締め切り／フリータイム／搬出期限／返却期限／ETD／ETA／配送日\n書き方：「言葉：日付　メモ」\n例）\nCY CUT：2026-12-05　12:00まで\nSI CUT：2026-12-04\nETD：2026-12-08　本船 ONE HARMONY 012E\n\n▼やること（1行に1つ。必ず「〜までに」か「〜してください」で終える）\n例）\n・インボイスとパッキングリストを 2026-12-03 までに送付してください\n・通関書類の原本を 2026-12-06 までに手配してください\n\n━━━━━━━━━━━━━━━━\n【ブロック2：手順書の材料】\nこのやりとりから分かった「次も同じ作業をするときに役立つこと」を、作業ごとに書いてください。\n\n作業名：（例：ブッキング依頼）\nだれが：自社／お客様／協力会社（社名は書かず役割だけ）\n手順：番号つきで3〜6行\n注意点：失敗しやすい点・確認すべき点を1〜3行\n範囲：チーム共通／このお客様だけ／この協力会社だけ　のどれか\n\n━━━━━━━━━━━━━━━━\n【ブロック3：顧客カルテ（予定外のことが起きたときだけ）】\n遅れ・書類の不備・費用のもめごと・貨物の事故・連絡の行き違いなど、予定外のことがあった場合だけ書いてください。無ければ「なし」。\n\n発生日：\n分類：遅延／書類／費用・請求／貨物・事故／連絡・手配／その他　のどれか\n見出し：（20字以内）\n何が起きた：\nどう解決した：（未解決なら「未解決」）\n次回どうすれば良いか：（ルールとして残せる一文で）\n状態：未解決／解決済み\n\n━━━━━━━━━━━━━━━━\n注意：\n・挨拶、署名、電話番号、メールアドレスは書かないでください。\n・ブロック2・3では、個人の名前は書かず「お客様の担当者」「船会社」のように役割で書いてください。\n・最後に「資料から読み取れなかったこと」を箇条書きで添えてください。";
+  window.opsNbPrompt = NB_PROMPT;
+  async function copyPrompt(btn) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(NB_PROMPT); ok = true; } catch (e) {
+      try { const t = document.createElement('textarea'); t.value = NB_PROMPT; t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e2) {}
+    }
+    toast(ok ? '📋 プロンプトをコピーしました。NotebookLM のチャットに貼り付けてください' : 'コピーできませんでした。プロンプトの文を選んでコピーしてください', ok ? 'success' : 'warn', 5000);
+    if (ok && btn) { btn.textContent = '✓ コピーしました'; setTimeout(() => { if (btn.isConnected) btn.textContent = '📋 プロンプトをコピー'; }, 2500); }
+  }
   function paint() {
     const A = api(); if (!A || !A.cur()) return close();
     const two = A.legs() > 1;
@@ -301,6 +314,10 @@
     if (!hasAny()) {
       const prev = S.text || '';
       h += '<p class="opi-note">メール・メモを貼り付けて読むと、CY カット・SI カット・ETD などの<b>締め切り</b>と、「〜までに」「お願いします」などの<b>やること</b>を拾います。Gemini NotebookLM などの要約で「作業名：／手順：／注意点：／範囲：」「発生日：／見出し：／何が起きた：／どう解決した：／次回どうすれば良いか：」の形があれば、<b>手順書</b>と<b>顧客カルテ</b>にも取り込めます。読んだあとに確かめてから足すので、そのまま入ることはありません。</p>' +
+        '<details class="opi-nb" id="opiNb"' + (S.nbOpen ? ' open' : '') + '><summary>📋 Gemini NotebookLM に渡すプロンプト（要約をこの画面で読める形にする）</summary>' +
+          '<ol class="opi-nb-steps"><li>関係するメールのやりとりを PDF にして NotebookLM のソースに入れる</li><li>下のプロンプトをコピーして NotebookLM のチャットに貼る</li><li>返ってきた答えを全部コピーして、下の欄に貼り付けて［🔍 決まりで読む］</li></ol>' +
+          '<div class="opi-acts"><button type="button" class="opi-btn" data-opi="nbcopy">📋 プロンプトをコピー</button><small>社名・人名は役割で書くよう頼んでいます。中身は NotebookLM（Google）で処理されます</small></div>' +
+          '<pre class="opi-nb-pre" tabindex="0">' + esc(NB_PROMPT) + '</pre></details>' +
         '<textarea id="opiText" class="opi-text" rows="10" placeholder="例）\nCY CUT：12/5 12:00\nSI CUT：12/4\nETD：12/8\n・インボイスを 12/3 までにご送付ください">' + esc(prev) + '</textarea>' +
         '<div class="opi-acts"><button type="button" class="opi-btn opi-btn-pri" data-opi="rule">🔍 決まりで読む</button><small>このブラウザの中だけで読みます（外部に送りません）</small></div>' +
         '<div class="opi-acts"><button type="button" class="opi-btn" data-opi="ai">🤖 AI で読む</button><small>書き方がばらばらで決まりで読めないとき。社名・人名・連絡先を伏せた文を、確認してから外部の AI（Claude）に送ります</small></div>';
