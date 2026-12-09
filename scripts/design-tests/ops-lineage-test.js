@@ -1,4 +1,4 @@
-// 🌳 進行管理の「系譜」（お客様 › 輸送モード › 品物 › 揚げ地・仕向地のツリー）
+// 🌳 進行管理の「系譜」（お客様 › ご担当者 › 輸出入 › 輸送モード › 港のペア › 品名のツリー）
 //   受注した案件のカードの札・ひな形（輸出 FCL／輸入 AIR）・チェック（日時と名前の記録・申し送り）・期限・追加／名前変更／並べ替え／削除・
 //   上部の帯（進行中・期限切れ）・一覧・編集中の案件は見るだけ・コピーで引き継がない・編集画面の保存で消えない、を確かめる。
 //   node scripts/design-tests/ops-progress-test.js   （CLASSIC=1 で現行／W=390 でスマホ幅）
@@ -35,18 +35,18 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const F = (o) => o;
       const db = {
         quote_presets: [
-          mk('A1', '10', '受注', '', { name: '案件A1', customer: 'X社', pod: 'HONG KONG', data: { fields: { 'qf-ref': 'R-A1', 'qf-status': '受注', 'qf-case-name': '香港向け部品', 'cond-mode': '海上（FCL）', 'cond-cargo': '自動車部品', 'cond-direction': 'export', z2Pod: 'HONG KONG' }, rows: [] } }),
-          mk('A2', '11', '受注', '', { name: '案件A2', customer: 'X社', pod: 'HONG KONG', data: { fields: { 'qf-ref': 'R-A2', 'qf-status': '受注', 'qf-case-name': '香港向け部品2', 'cond-mode': '海上（FCL）', 'cond-cargo': '自動車部品', 'cond-direction': 'export', z2Pod: 'HONG KONG' }, rows: [] } }),
-          mk('A3', '12', '受注', '', { name: '案件A3', customer: 'X社', pod: 'SHANGHAI', data: { fields: { 'qf-ref': 'R-A3', 'qf-status': '受注', 'qf-case-name': '上海向け', 'cond-mode': '航空（AIR）', 'cond-cargo': '電子部品', 'cond-direction': 'export', z2Pod: 'SHANGHAI', 'cond-zone3-on': 'true', z3Place: '蘇州工場' }, rows: [] } }),
+          mk('A1', '10', '受注', '', { name: '案件A1', customer: 'X社', person: '山田', pol: 'TOKYO', pod: 'HONG KONG', data: { fields: { 'qf-ref': 'R-A1', 'qf-status': '受注', 'qf-case-name': '香港向け部品', 'cond-mode': '海上（FCL）', 'cond-cargo': '自動車部品', 'cond-direction': 'export', z2Pod: 'HONG KONG' }, rows: [] } }),
+          mk('A2', '11', '受注', '', { name: '案件A2', customer: 'X社', person: '山田 様', pol: 'TOKYO', pod: 'HONG KONG', data: { fields: { 'qf-ref': 'R-A2', 'qf-status': '受注', 'qf-case-name': '香港向け部品2', 'cond-mode': '海上（FCL）', 'cond-cargo': '自動車部品', 'cond-direction': 'export', z2Pod: 'HONG KONG' }, rows: [] } }),
+          mk('A3', '12', '受注', '', { name: '案件A3', customer: 'X社', person: '佐藤', pol: 'NARITA', pod: 'SHANGHAI', data: { fields: { 'qf-ref': 'R-A3', 'qf-status': '受注', 'qf-case-name': '上海向け', 'cond-mode': '航空（AIR）', 'cond-cargo': '電子部品', 'cond-direction': 'export', z2Pod: 'SHANGHAI', 'cond-zone3-on': 'true', z3Place: '蘇州工場' }, rows: [] } }),
           mk('A4', '13', '受注', '', { name: '案件A4', customer: 'Y社', data: { fields: { 'qf-ref': 'R-A4', 'qf-status': '受注', 'qf-case-name': 'Y社の案件', 'cond-mode': '海上（LCL）' }, rows: [] } }),
-          mk('A5', '14', '失注', '', { name: '案件A5', customer: 'X社', pod: 'HONG KONG', data: { fields: { 'qf-ref': 'R-A5', 'qf-status': '失注', 'qf-case-name': '失注の案件', 'cond-mode': '海上（FCL）', 'cond-cargo': '自動車部品', z2Pod: 'HONG KONG' }, rows: [] } }),
+          mk('A5', '14', '失注', '', { name: '案件A5', customer: 'X社', person: '山田', pol: 'TOKYO', pod: 'HONG KONG', data: { fields: { 'qf-ref': 'R-A5', 'qf-status': '失注', 'qf-case-name': '失注の案件', 'cond-mode': '海上（FCL）', 'cond-cargo': '自動車部品', z2Pod: 'HONG KONG' }, rows: [] } }),
         ],
         allowed_emails: [{ email: 'me@x.com', role: 'admin', member_no: 1 }],
         user_profiles: [{ email: 'me@x.com', display_name: '自分' }],
         ops_jobs: [{ id: 'J1', kind: 'spot', status: 'active', title: 'スポットの進行', customer: 'Y社', preset_id: null, data: { dir: 'import', mode: '航空（AIR）', route: 'BANGKOK → NARITA', note: '', charges: [], ships: [], st: { v: 1, tpl: 'gen', s: [{ id: 'x1', l: '手配', d: false }] } }, updated_at: '2026-11-20T00:00:00Z' }],
         quote_comments: [], quote_preset_links: [], master_votes: [], synonym_groups: [], master_details: [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [],
       };
-      window.__iso = iso; try { localStorage.removeItem('opsLineage_v1'); } catch (e) {}
+      window.__iso = iso; try { localStorage.removeItem('opsLineage_v2'); } catch (e) {}
       window.__db = db; window.__writes = [];
       const isLocked = r => r.locked_by && r.locked_by !== 'me@x.com' && (Date.now() - new Date(r.locked_at).getTime()) < 90000;
       const qb = t => {
@@ -105,16 +105,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('［🌳 系譜］のボタンがある', await p.evaluate(() => !!document.querySelector('#opsRoot [data-opt="view"][data-v="tree"]')));
   await p.evaluate(() => document.querySelector('#opsRoot [data-opt="view"][data-v="tree"]').click()); await p.waitForTimeout(400);
   const top = () => p.evaluate(() => [...document.querySelectorAll('#opsRoot .oln-root > .oln-node > .oln-d > .oln-s')].map(s => s.querySelector('.oln-l').textContent + ':' + s.querySelector('.oln-n').textContent));
-  ok('段の並び（お客様 › 輸送モード › 品物 › 揚げ地・仕向地）', await p.evaluate(() => [...document.querySelectorAll('#opsRoot .oln-chip')].map(c => c.textContent.replace(/[◀▶✕]/g, '').trim()).join('|') === '🏢 お客様|🚢 輸送モード|📦 品物|📍 揚げ地・仕向地'));
+  ok('段の並び（お客様 › ご担当者 › 輸出入 › 輸送モード › 港のペア › 品名）', await p.evaluate(() => [...document.querySelectorAll('#opsRoot .oln-chip')].map(c => c.textContent.replace(/[◀▶✕]/g, '').trim()).join('|') === '🏢 お客様|👤 ご担当者|↔ 輸出入|🚢 輸送モード|⚓ 港のペア|📦 品名'));
   let T = await top();
   ok('1 段目はお客様（件数の多い順）・失注は進行だけでは出さない', T.join() === 'X社:3件,Y社:2件', T);
   ok('件数とパターンの数', await p.evaluate(() => /5件 · パターン 4 種類/.test(document.querySelector('#opsRoot .oln-sum').textContent)), await p.evaluate(() => document.querySelector('#opsRoot .oln-sum').textContent));
   await p.evaluate(() => document.querySelector('#opsRoot [data-opt="linopen"][data-v="1"]').click()); await p.waitForTimeout(300);
   if (process.env.OUT0) await p.locator('#opsRoot').screenshot({ path: process.env.OUT0 });
   const leafs = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .oln-cases')].map(u => { const path = []; let n = u.closest('.oln-node'); while (n) { path.unshift(n.querySelector(':scope > .oln-d > .oln-s .oln-l').textContent); n = n.parentElement.closest('.oln-node'); } return path.join(' > ') + ' = ' + u.querySelectorAll('.oln-case').length; }));
-  ok('X社 > FCL > 自動車部品 > HONG KONG に 2 件', leafs.includes('X社 > 海上（FCL） > 自動車部品 > HONG KONG = 2'), leafs);
-  ok('仕向地は配送先（到着地側）を優先', leafs.includes('X社 > 航空（AIR） > 電子部品 > 蘇州工場 = 1'), leafs);
-  ok('空の値は（未設定）・スポットは区間の後ろ', leafs.includes('Y社 > 航空（AIR） > （未設定） > NARITA = 1') && leafs.includes('Y社 > 海上（LCL） > （未設定） > （未設定） = 1'), leafs);
+  ok('X社 > 山田（様は外す） > 輸出 > FCL > TOKYO → HONG KONG > 自動車部品 に 2 件', leafs.includes('X社 > 山田 > 輸出 > 海上（FCL） > TOKYO → HONG KONG > 自動車部品 = 2'), leafs);
+  ok('港のペアは積み地 → 揚げ地', leafs.includes('X社 > 佐藤 > 輸出 > 航空（AIR） > NARITA → SHANGHAI > 電子部品 = 1'), leafs);
+  ok('空の値は（未設定）・スポットは区間から', leafs.includes('Y社 > （未設定） > 輸入 > 航空（AIR） > BANGKOK → NARITA > （未設定） = 1') && leafs.includes('Y社 > （未設定） > （未設定） > 海上（LCL） > （未設定） > （未設定） = 1'), leafs);
   ok('葉の行に状態・名前・開くボタン', await p.evaluate(() => { const c = document.querySelector('#opsRoot .oln-case'); return !!c.querySelector('.oln-st') && !!c.querySelector('.oln-ct') && !!c.querySelector('[data-opt="list"],[data-opt="job"]'); }));
   await p.evaluate(() => document.querySelector('#opsRoot .oln-case [data-opt="list"]').click()); await p.waitForTimeout(500);
   ok('［☑ 開く］でチェックリスト', await p.evaluate(() => !document.getElementById('opmModal').hidden));
@@ -123,15 +123,15 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => document.querySelector('#opsRoot [data-opt="linscope"][data-v="all"]').click()); await p.waitForTimeout(300);
   T = await top();
   ok('すべての見積にすると失注の案件も入る', T.join() === 'X社:4件,Y社:2件', T);
-  ok('対象は端末に保存', await p.evaluate(() => JSON.parse(localStorage.getItem('opsLineage_v1')).scope === 'all'));
+  ok('対象は端末に保存', await p.evaluate(() => JSON.parse(localStorage.getItem('opsLineage_v2')).scope === 'all'));
   // 段の入れ替え
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="linmv"][data-i="1"][data-d="-1"]').click()); await p.waitForTimeout(300);
+  for (const i of [3, 2, 1]) { await p.evaluate(i => document.querySelector('#opsRoot [data-opt="linmv"][data-i="' + i + '"][data-d="-1"]').click(), i); await p.waitForTimeout(250); }
   T = await top();
   ok('◀ で輸送モードを先頭に', T.join() === '海上（FCL）:3件,航空（AIR）:2件,海上（LCL）:1件', T);
   await p.evaluate(() => document.querySelector('#opsRoot [data-opt="lindel"][data-i="0"]').click()); await p.waitForTimeout(300);
-  ok('✕ で段を外す', await p.evaluate(() => document.querySelectorAll('#opsRoot .oln-chip').length === 3));
-  await p.evaluate(() => { const s = document.getElementById('olnAdd'); s.value = 'dir'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(300);
-  ok('＋ 段を足す（輸出入）', await p.evaluate(() => /輸出入/.test([...document.querySelectorAll('#opsRoot .oln-chip')].pop().textContent)));
+  ok('✕ で段を外す', await p.evaluate(() => document.querySelectorAll('#opsRoot .oln-chip').length === 5));
+  await p.evaluate(() => { const s = document.getElementById('olnAdd'); s.value = 'inco'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(300);
+  ok('＋ 段を足す（貿易条件）', await p.evaluate(() => /貿易条件/.test([...document.querySelectorAll('#opsRoot .oln-chip')].pop().textContent)));
   await p.evaluate(() => document.querySelector('#opsRoot [data-opt="linreset"]').click()); await p.waitForTimeout(300);
   ok('元の並びに戻す', (await top()).join() === 'X社:4件,Y社:2件');
   // 検索
