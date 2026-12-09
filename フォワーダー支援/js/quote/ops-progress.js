@@ -3851,9 +3851,28 @@
   window.opsCaseComplete = caseComplete;
   window.opsOpen = opsOpen;
   // 📥 メール・メモから追加（js/quote/ops-import.js）が使う窓口
+  // 手順書（やり方）の取り込み：作業名で ops_guides に書く（同じ名前の作業すべてに出る）
+  async function guideUpsert(key, label, body) {
+    const c = client(); if (!c) return { error: { message: 'ログインしていません' } };
+    const { data, error } = await c.from('ops_guides').upsert({ key, label, body }, { onConflict: 'key' }).select('key,label,body,updated_by,updated_at');
+    if (error) { if (isMissingRel(error)) GUIDE.missing = true; return { error }; }
+    GUIDE.map.set(key, (data && data[0]) || { key, label, body, updated_by: me(), updated_at: new Date().toISOString() });
+    return { error: null };
+  }
+  function guideLabel(name, scope, kind, nm) {
+    return (stripLeg(name) + (kind === 'p' ? '・使うページ' : kind === 'n' ? '・注意点' : '') + (scope === 'all' ? '' : '（' + (scope === 'c' ? 'お客様' : 'サブコン') + '：' + nm + '）')).slice(0, 120);
+  }
+  // いまのチェックリストの案件の管理番号（顧客カルテの「案件」に入れる）
+  function curRef() {
+    if (!_cur) return '';
+    if (_cur.kind === 'job') { const j = jobById(_cur.jobId); if (!j) return ''; const r = j.preset_id ? rowById(j.preset_id) : null; return (r && refOf(r)) || (j.data && j.data.coreId) || ''; }
+    return refOf(rowById(_cur.id));
+  }
   window.opsImportApi = {
     cur: () => _cur, readOnly, render, commit, ensureDl, dlLabel, dlOf, DL_TYPES, DL_STEP, stripLeg, legOf, newId, todayStr, md,
     legs: () => (_cur ? String(_cur.st.tpl || '').split('+').length : 1),
+    guideKeyFor, guideScopeName, guideLabel, guideUpsert, loadGuides, svCandidates, curCustomer, curRef,
+    guide: key => GUIDE.map.get(key) || null, guideMissing: () => GUIDE.missing, canonName,
   };
   window.opsGoTab = opsGoTab;
   window.opsOpenList = opsGoTab;   // 互換（以前の一覧モーダルの入口）
