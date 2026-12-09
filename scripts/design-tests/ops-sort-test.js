@@ -138,10 +138,21 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await setv('#opmModal .opm-step .opm-due[data-i="' + last + '"]', await iso(10)); await p.waitForTimeout(600);
   n = await names();
   ok('同じ期限は今までの順（安定）', n[1] === before[1] && n[last] === lastName, n);
-  // 済ませると並びの対象から外れる（位置はそのまま）
+  // 済ませた作業は一番下へ送る
   await p.evaluate(() => document.querySelector('#opmModal .opm-chk[data-i="1"]').click()); await p.waitForTimeout(600);
   n = await names();
-  ok('済ませた作業はその場に残る', n[1] === before[1], n);
+  ok('済ませた作業は一番下へ', n[last] === before[1] && n[1] === before[2], n);
+  await p.evaluate(() => document.querySelector('#opmModal .opm-chk[data-i="0"]').click()); await p.waitForTimeout(600);
+  n = await names();
+  ok('2 つ目に済ませた作業も下へ（済んだもの同士は今までの順）', n[last - 1] === firstName && n[last] === before[1], n);
+  ok('済んだ作業は下にまとまる（チェックの並び）', await p.evaluate(() => { const d = [...document.querySelectorAll('#opmModal .opm-step')].map(li => li.classList.contains('is-done')); return d.indexOf(true) === d.length - 2 && d.slice(-2).every(Boolean); }));
+  o = await ops(p, 'B1');
+  ok('済んだ作業を下に送った順で保存', o.s[last].l === before[1] && o.s[last].d && o.s[last - 1].d, o.s.map(x => x.l));
+  ok('済んだ作業は ✓ の印でつかめない・メニューに案内', await p.evaluate(() => { const li = [...document.querySelectorAll('#opmModal .opm-step')].pop(); const g = li.querySelector('.opm-grip'); return g && g.classList.contains('is-auto') && !g.dataset.i && !li.querySelector('[data-opm="up"]') && /一番下にまとめて/.test(li.querySelector('.opm-menu').textContent); }));
+  // 完了を取り消すと、まだの作業の並びへ戻る
+  await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-chk')].pop().click()); await p.waitForTimeout(600);
+  n = await names();
+  ok('完了を取り消すと、済んだ作業より上へ戻る', n.indexOf(before[1]) < n.indexOf(firstName) && n[last] === firstName, n);
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
   await b.close(); srv.close();
