@@ -2056,6 +2056,11 @@
       else if (a === 'qopen') { TAB.qOpen = !TAB.qOpen; renderTab(); if (TAB.qOpen) { const qi = $('optQ'); if (qi) qi.focus(); } }
       else if (a === 'dlopen') afterFlush(() => { if (b.dataset.src === 'quote') opsOpen(id); else openJobSteps(decodeURIComponent(id), b.dataset.ship || ''); });
       else if (a === 'view') { TAB.view = b.dataset.v; renderTab(); }
+      else if (a === 'linscope') { LIN.scope = b.dataset.v; linSave(); renderTab(); }
+      else if (a === 'linmv') { const i = +b.dataset.i, j = i + (+b.dataset.d); const l = LIN.lv; [l[i], l[j]] = [l[j], l[i]]; LIN.open.clear(); LIN.touched = false; linSave(); renderTab(); }
+      else if (a === 'lindel') { LIN.lv.splice(+b.dataset.i, 1); LIN.open.clear(); LIN.touched = false; linSave(); renderTab(); }
+      else if (a === 'linreset') { LIN.lv = LIN_DEF.slice(); LIN.open.clear(); LIN.touched = false; linSave(); renderTab(); }
+      else if (a === 'linopen') { LIN.touched = true; LIN.open.clear(); if (b.dataset.v === '1') linAllPaths(collect()).forEach(p => LIN.open.add(p)); renderTab(); }
       else if (a === 'calmode') { TAB.cal = b.dataset.v; renderTab(); }
       else if (a === 'calnav') { calNav(+b.dataset.d); renderTab(); }
       else if (a === 'caltoday') { TAB.cur = todayStr(); renderTab(); }
@@ -2068,10 +2073,16 @@
       if (e.key === 'Enter') { e.preventDefault(); const w = t.closest('.opt-ref-edit'); refSave(w.dataset.kind, w.dataset.id, +w.dataset.n); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); TAB.refEdit = ''; TAB.refVal = ''; renderTab(); }
     });
+    root.addEventListener('toggle', e => {
+      const d = e.target; if (!d.classList || !d.classList.contains('oln-d')) return;
+      if (!LIN.touched) { LIN.touched = true; root.querySelectorAll('details.oln-d[open]').forEach(x => LIN.open.add(x.dataset.path)); }
+      if (d.open) LIN.open.add(d.dataset.path); else LIN.open.delete(d.dataset.path);
+    }, true);
     root.addEventListener('input', e => { if (e.target.id === 'optQ' && !e.isComposing) { TAB.q = e.target.value; renderTab(true); } });
     root.addEventListener('compositionend', e => { if (e.target.id === 'optQ') { TAB.q = e.target.value; renderTab(true); } });
     root.addEventListener('change', e => {
       const t = e.target;
+      if (t.id === 'olnAdd' && t.value) { LIN.lv.push(t.value); LIN.open.clear(); LIN.touched = false; linSave(); renderTab(); return; }
       if (t.id === 'optSort') { TAB.sort = t.value; renderTab(); }
       else if (t.id === 'optDir') { TAB.dir = t.value; renderTab(); }
       else if (t.id === 'optWho') { TAB.who = t.value; if (TAB.f === 'dl') TAB.f = 'active'; renderTab(); }
@@ -2095,7 +2106,8 @@
     return '<div class="opt-bar' + (isCal ? ' is-cal' : '') + (TAB.fsOpen ? ' fs-open' : '') + (TAB.qOpen || TAB.q ? ' q-open' : '') + '">' +
       '<div class="opt-seg opt-seg-view opt-view" role="group" aria-label="表示">' +
         '<button type="button" class="opt-seg-b opt-view-b' + (TAB.view === 'list' ? ' is-on' : '') + '" data-opt="view" data-v="list" aria-pressed="' + (TAB.view === 'list') + '">☰ 一覧</button>' +
-        '<button type="button" class="opt-seg-b opt-view-b' + (TAB.view === 'cal' ? ' is-on' : '') + '" data-opt="view" data-v="cal" aria-pressed="' + (TAB.view === 'cal') + '">📅 カレンダー</button></div>' +
+        '<button type="button" class="opt-seg-b opt-view-b' + (TAB.view === 'cal' ? ' is-on' : '') + '" data-opt="view" data-v="cal" aria-pressed="' + (TAB.view === 'cal') + '">📅 カレンダー</button>' +
+        '<button type="button" class="opt-seg-b opt-view-b' + (TAB.view === 'tree' ? ' is-on' : '') + '" data-opt="view" data-v="tree" aria-pressed="' + (TAB.view === 'tree') + '" title="お客様 › 輸送モード › 品物 › 揚げ地・仕向地で案件をまとめる">🌳 系譜</button></div>' +
       '<button type="button" class="opt-fs-btn" data-opt="fs" aria-expanded="' + TAB.fsOpen + '">種類・方向・担当' + (nOn ? ' <b>' + nOn + '</b>' : '') + ' ▾</button>' +
       '<div class="opt-fs" role="group" aria-label="絞り込み"><div class="opt-fs-h"><b>絞り込み</b><button type="button" class="opt-fs-x" data-opt="fsclose" aria-label="閉じる">✕</button></div>' + seg +
         sel('optDir', '方向', DIR_F, TAB.dir) + (isCal ? '' : sel('optWho', '担当', WHO_F, TAB.who) + sel('optDue', '期限', DUE_F, TAB.due)) +
@@ -2133,6 +2145,123 @@
     return groups.map(g => { const ls = list.filter(x => keyOf(x) === g[0]); if (!ls.length) return '';
       return '<h3 class="opt-dir-h" data-dir="' + (g[0] || 'none') + '">' + g[1] + ' <small>' + ls.length + '件</small></h3><ul class="opt-list">' + head + rowsHtml(ls, today) + '</ul>'; }).join('');
   }
+  // ---------- 🌳 案件の系譜（お客様 > 輸送モード > 品物 > 揚げ地・仕向地 のツリー）。読むだけ ----------
+  const LIN_KEY = 'opsLineage_v1';
+  const LIN_LV = { cust: '🏢 お客様', mode: '🚢 輸送モード', cargo: '📦 品物', dest: '📍 揚げ地・仕向地', pol: '⚓ 積み地', dir: '↔ 輸出入', inco: '📑 貿易条件' };
+  const LIN_DEF = ['cust', 'mode', 'cargo', 'dest'];
+  const LIN = { lv: LIN_DEF.slice(), scope: 'ops', open: new Set(), touched: false };
+  try { const v = JSON.parse(localStorage.getItem(LIN_KEY) || 'null'); if (v) { if (Array.isArray(v.lv)) { const l = v.lv.filter(k => LIN_LV[k]); if (l.length) LIN.lv = l; } if (v.scope === 'all') LIN.scope = 'all'; } } catch (e) {}
+  function linSave() { try { localStorage.setItem(LIN_KEY, JSON.stringify({ lv: LIN.lv, scope: LIN.scope })); } catch (e) {} }
+  const linCanon = (field, v) => { v = String(v || '').trim(); if (!v) return ''; try { return (typeof window.nameCanon === 'function' && window.nameCanon(field, v)) || v; } catch (e) { return v; } };
+  const linPort = s => String(s || '').split(/[,，、/／]/).map(t => t.trim()).filter(Boolean);
+  // 1 件の案件・進行から、系譜の各段の値を取り出す（空は ''）
+  function linVals(f, r, job) {
+    const d = (job && job.data) || {};
+    const rt = String(d.route || '').split('→').map(t => t.trim());
+    const z3 = f['cond-zone3-on'] === 'true' || f['cond-zone3-on'] === '1' || f['cond-zone3-on'] === true ? String(f.z3Place || '').trim() : '';
+    const pod = linPort((r && r.pod) || f.z2Pod)[0] || (rt.length > 1 ? rt[rt.length - 1] : '');
+    const pol = linPort((r && r.pol) || f.z2Pol)[0] || (rt.length > 1 ? rt[0] : '');
+    const dir = f['cond-direction'] || d.dir || '';
+    return {
+      cust: linCanon('customer', (job && job.customer) || (r && r.customer) || f['qf-customer']),
+      mode: String(f['cond-mode'] || d.mode || '').trim(),
+      cargo: String(f['cond-cargo'] || '').trim(),
+      dest: z3 || linCanon('port', pod),
+      pol: linCanon('port', pol),
+      dir: ({ export: '輸出', import: '輸入', export_import: '往復（輸出→輸入）', import_export: '往復（輸入→輸出）' })[dir] || '',
+      inco: String(f['cond-incoterms'] || '').split(/[（(]/)[0].trim(),
+    };
+  }
+  // 系譜にのせる案件：進行（進行管理の一覧と同じ）か、すべての見積＋進行
+  function linItems(all) {
+    const out = [];
+    all.forEach(x => {
+      const r = x.src === 'quote' ? x.r : (x.job && x.job.preset_id ? rowById(x.job.preset_id) : null);
+      const f = (r && r.data && r.data.fields) || {};
+      out.push({ x, r, title: x.title, ref: x.src === 'quote' ? refOf(r) : (r ? refOf(r) : ''), status: x.sm.all ? '完了' : '進行中', updated: x.updated, v: linVals(f, r, x.job) });
+    });
+    if (LIN.scope === 'all') {
+      const has = new Set(out.map(o => o.r && o.r.id).filter(Boolean));
+      rowsAll().forEach(r => { if (has.has(r.id)) return; const f = (r.data && r.data.fields) || {};
+        out.push({ x: null, r, title: caseTitle(r), ref: refOf(r), status: statusOf(r) || '下書き中', updated: r.updated_at || '', v: linVals(f, r, null) }); });
+    }
+    return out;
+  }
+  function linTree(items) {
+    const root = { kids: new Map(), items: [] };
+    items.forEach(it => {
+      let n = root;
+      LIN.lv.forEach(k => {
+        const val = it.v[k] || '', key = norm(val);
+        if (!n.kids.has(key)) n.kids.set(key, { label: val, kids: new Map(), items: [], n: 0 });
+        n = n.kids.get(key); n.n++;
+      });
+      n.items.push(it);
+    });
+    return root;
+  }
+  const linStat = items => { const c = { won: 0, prog: 0, done: 0, lost: 0 };
+    items.forEach(it => { if (it.status === '完了') c.done++; else if (it.status === '進行中' || it.status === '受注') c.prog++; else if (it.status === '失注' || it.status === '辞退') c.lost++; });
+    return c; };
+  function linAllItems(n) { let a = n.items.slice(); n.kids.forEach(k => { a = a.concat(linAllItems(k)); }); return a; }
+  function linNodeHtml(n, depth, path) {
+    const sorted = [...n.kids.entries()].sort((a, b) => (a[0] === '' ? 1 : 0) - (b[0] === '' ? 1 : 0) || b[1].n - a[1].n || String(a[1].label).localeCompare(String(b[1].label), 'ja'));
+    return sorted.map(([key, c]) => {
+      const p = path + '/' + key, lvk = LIN.lv[depth], its = linAllItems(c), s = linStat(its);
+      const open = !!TAB.q || LIN.open.has(p) || (!LIN.touched && depth === 0 && sorted.length <= 3);
+      const last = depth === LIN.lv.length - 1;
+      const meta = [s.prog ? '進行中 ' + s.prog : '', s.done ? '完了 ' + s.done : '', s.lost ? '失注・辞退 ' + s.lost : ''].filter(Boolean).join(' · ');
+      return '<li class="oln-node" data-depth="' + depth + '"><details class="oln-d" data-path="' + esc(p) + '"' + (open ? ' open' : '') + '><summary class="oln-s">' +
+        '<span class="oln-lv">' + esc(LIN_LV[lvk].split(' ')[0]) + '</span>' +
+        '<span class="oln-l' + (c.label ? '' : ' is-empty') + '">' + esc(c.label || '（未設定）') + '</span>' +
+        '<b class="oln-n">' + c.n + '件</b>' + (meta ? '<small class="oln-m">' + esc(meta) + '</small>' : '') + '</summary>' +
+        (last ? '<ul class="oln-cases">' + c.items.slice().sort((a, b) => String(b.updated).localeCompare(String(a.updated))).map(linCaseHtml).join('') + '</ul>'
+          : '<ul class="oln-tree">' + linNodeHtml(c, depth + 1, p) + '</ul>') + '</details></li>';
+    }).join('');
+  }
+  function linCaseHtml(it) {
+    const x = it.x, r = it.r, id = esc(encodeURIComponent(x ? x.id : r.id));
+    const st = it.status, cls = st === '完了' ? 'is-done' : (st === '進行中' || st === '受注') ? 'is-prog' : (st === '失注' || st === '辞退') ? 'is-lost' : '';
+    let btn = '';
+    if (x && x.src === 'quote') btn = '<button type="button" class="opt-btn" data-opt="list" data-id="' + id + '">☑ 開く</button>';
+    else if (x) btn = '<button type="button" class="opt-btn" data-opt="job" data-id="' + id + '">📂 開く</button>';
+    if (r) btn += '<button type="button" class="opt-btn opt-btn-ico" data-opt="quote" data-id="' + esc(encodeURIComponent(r.id)) + '" title="見積を開く" aria-label="見積を開く">💼</button>';
+    const kind = x && x.src === 'spot' ? '<span class="oln-k">スポット</span>' : x && x.src === 'regular' ? '<span class="oln-k">レギュラー</span>' : '';
+    return '<li class="oln-case"><span class="oln-st ' + cls + '">' + esc(st) + '</span>' + kind +
+      '<span class="oln-ct" title="' + esc(it.title) + '">' + esc(it.title || '（名前なし）') + '</span>' +
+      '<small class="oln-cu">' + esc(String(it.updated || '').slice(0, 10).replace(/-/g, '/')) + '</small>' +
+      '<span class="oln-acts">' + btn + '</span></li>';
+  }
+  function lineageHtml(all, q) {
+    let items = linItems(all);
+    if (LIN.scope === 'all') items = items.filter(it => !TAB.src || (it.x ? it.x.src === TAB.src : TAB.src === 'quote'));
+    if (q) items = items.filter(it => norm(it.title + ' ' + it.ref + ' ' + Object.values(it.v).join(' ')).includes(q));
+    const tree = linTree(items);
+    let leaves = 0; (function cnt(n, d) { if (d === LIN.lv.length) { leaves++; return; } n.kids.forEach(k => cnt(k, d + 1)); })(tree, 0);
+    const lvBar = '<div class="oln-lvs" role="group" aria-label="系譜の段">' + LIN.lv.map((k, i) =>
+      (i ? '<span class="oln-arr" aria-hidden="true">›</span>' : '') +
+      '<span class="oln-chip">' + esc(LIN_LV[k]) +
+        (i ? '<button type="button" class="oln-cb" data-opt="linmv" data-i="' + i + '" data-d="-1" title="前へ" aria-label="' + esc(LIN_LV[k]) + 'を前へ">◀</button>' : '') +
+        (i < LIN.lv.length - 1 ? '<button type="button" class="oln-cb" data-opt="linmv" data-i="' + i + '" data-d="1" title="後ろへ" aria-label="' + esc(LIN_LV[k]) + 'を後ろへ">▶</button>' : '') +
+        (LIN.lv.length > 1 ? '<button type="button" class="oln-cb" data-opt="lindel" data-i="' + i + '" title="この段を外す" aria-label="' + esc(LIN_LV[k]) + 'を外す">✕</button>' : '') + '</span>').join('') +
+      (Object.keys(LIN_LV).some(k => !LIN.lv.includes(k)) ? '<select id="olnAdd" class="oln-add" aria-label="段を足す"><option value="">＋ 段を足す</option>' +
+        Object.keys(LIN_LV).filter(k => !LIN.lv.includes(k)).map(k => '<option value="' + k + '">' + esc(LIN_LV[k]) + '</option>').join('') + '</select>' : '') +
+      (LIN.lv.join() !== LIN_DEF.join() ? '<button type="button" class="oln-reset" data-opt="linreset">元の並びに戻す</button>' : '') + '</div>';
+    const head = '<div class="oln-head">' + lvBar +
+      '<div class="oln-tools"><div class="opt-seg" role="group" aria-label="対象">' +
+        '<button type="button" class="opt-seg-b' + (LIN.scope === 'ops' ? ' is-on' : '') + '" data-opt="linscope" data-v="ops" aria-pressed="' + (LIN.scope === 'ops') + '">進行（受注）だけ</button>' +
+        '<button type="button" class="opt-seg-b' + (LIN.scope === 'all' ? ' is-on' : '') + '" data-opt="linscope" data-v="all" aria-pressed="' + (LIN.scope === 'all') + '">すべての見積</button></div>' +
+        '<span class="oln-sum">' + items.length + '件 · パターン ' + leaves + ' 種類</span>' +
+        '<button type="button" class="oln-tb" data-opt="linopen" data-v="1">すべて開く</button><button type="button" class="oln-tb" data-opt="linopen" data-v="0">すべて閉じる</button></div></div>';
+    if (!items.length) return '<div class="oln">' + head + '<div class="opt-empty">当てはまる案件はありません。</div></div>';
+    return '<div class="oln">' + head + '<ul class="oln-tree oln-root">' + linNodeHtml(tree, 0, '') + '</ul></div>';
+  }
+  function linAllPaths(all, q) {
+    const out = []; const tree = linTree(linItems(all));
+    (function walk(n, d, p) { n.kids.forEach((c, k) => { const pp = p + '/' + k; out.push(pp); if (d + 1 < LIN.lv.length) walk(c, d + 1, pp); }); })(tree, 0, '');
+    return out;
+  }
+  window.opsLineageData = () => { const all = collect(); return linTree(linItems(all)); };
   function renderTab(keepSearch) {
     const root = ensureTab(); if (!root || !tabActive()) return;
     const logged = typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn();
@@ -2173,12 +2302,13 @@
       tile('today', '今日・明日', g.today.length, (g.today.length ? 'is-today ' : '') + 'o-today') + tile('week', '7日以内', g.week.length, 'o-week') +
       (() => { const n = dlAll.filter(o => o.state !== 'later').length, nc = collectCand(all).length; return tile('dl', '📅 締め切り 48h' + (nc ? ' <em class="opt-cand-n" title="COLINS に新しい日付がある締め切り">🛰 ' + nc + '</em>' : ''), n, (dlAll.some(o => o.state === 'over') ? 'is-over ' : n ? 'is-today ' : '') + 'o-dl'); })() +
       tile('done', '完了', g.done.length, 'is-done o-done') + '</div>';
-    const isCal = TAB.view === 'cal';
-    h += filterBar(all0, isCal);
+    const isCal = TAB.view === 'cal', isTree = TAB.view === 'tree';
+    h += filterBar(all0, isCal || isTree);
     if ((TAB.loading || JOBS.loading) && !all0.length) h += '<div class="opt-empty">読み込み中…</div>';
     else if (!all0.length) h += '<div class="opt-empty">まだ進行はありません。<br><small>見積ダッシュボードで案件のステータスを「受注」にするか、［＋ 進行を作る］でスポット・レギュラーの進行を作ってください。</small><br>' +
       (canNew ? '<button type="button" class="opt-btn opt-btn-pri" data-opt="new">＋ 進行を作る</button> ' : '') + '<button type="button" class="opt-btn opt-btn-pri" data-opt="dash">💼 見積ダッシュボードへ</button></div>';
     else if (isCal) h += calHtml(all, q, today);
+    else if (isTree) h += lineageHtml(all, q);
     else if (TAB.f === 'dl') h += dlListHtml(dlAll, q, today, collectCand(all));
     else if (!list.length) h += '<div class="opt-empty">当てはまる進行はありません。</div>';
     else h += listHtml(list, today);
@@ -3721,9 +3851,28 @@
   window.opsCaseComplete = caseComplete;
   window.opsOpen = opsOpen;
   // 📥 メール・メモから追加（js/quote/ops-import.js）が使う窓口
+  // 手順書（やり方）の取り込み：作業名で ops_guides に書く（同じ名前の作業すべてに出る）
+  async function guideUpsert(key, label, body) {
+    const c = client(); if (!c) return { error: { message: 'ログインしていません' } };
+    const { data, error } = await c.from('ops_guides').upsert({ key, label, body }, { onConflict: 'key' }).select('key,label,body,updated_by,updated_at');
+    if (error) { if (isMissingRel(error)) GUIDE.missing = true; return { error }; }
+    GUIDE.map.set(key, (data && data[0]) || { key, label, body, updated_by: me(), updated_at: new Date().toISOString() });
+    return { error: null };
+  }
+  function guideLabel(name, scope, kind, nm) {
+    return (stripLeg(name) + (kind === 'p' ? '・使うページ' : kind === 'n' ? '・注意点' : '') + (scope === 'all' ? '' : '（' + (scope === 'c' ? 'お客様' : 'サブコン') + '：' + nm + '）')).slice(0, 120);
+  }
+  // いまのチェックリストの案件の管理番号（顧客カルテの「案件」に入れる）
+  function curRef() {
+    if (!_cur) return '';
+    if (_cur.kind === 'job') { const j = jobById(_cur.jobId); if (!j) return ''; const r = j.preset_id ? rowById(j.preset_id) : null; return (r && refOf(r)) || (j.data && j.data.coreId) || ''; }
+    return refOf(rowById(_cur.id));
+  }
   window.opsImportApi = {
     cur: () => _cur, readOnly, render, commit, ensureDl, dlLabel, dlOf, DL_TYPES, DL_STEP, stripLeg, legOf, newId, todayStr, md,
     legs: () => (_cur ? String(_cur.st.tpl || '').split('+').length : 1),
+    guideKeyFor, guideScopeName, guideLabel, guideUpsert, loadGuides, svCandidates, curCustomer, curRef,
+    guide: key => GUIDE.map.get(key) || null, guideMissing: () => GUIDE.missing, canonName,
   };
   window.opsGoTab = opsGoTab;
   window.opsOpenList = opsGoTab;   // 互換（以前の一覧モーダルの入口）
