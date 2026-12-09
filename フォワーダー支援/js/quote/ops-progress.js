@@ -2146,9 +2146,9 @@
       return '<h3 class="opt-dir-h" data-dir="' + (g[0] || 'none') + '">' + g[1] + ' <small>' + ls.length + '件</small></h3><ul class="opt-list">' + head + rowsHtml(ls, today) + '</ul>'; }).join('');
   }
   // ---------- 🌳 案件の系譜（お客様 > 輸送モード > 品物 > 揚げ地・仕向地 のツリー）。読むだけ ----------
-  const LIN_KEY = 'opsLineage_v1';
-  const LIN_LV = { cust: '🏢 お客様', mode: '🚢 輸送モード', cargo: '📦 品物', dest: '📍 揚げ地・仕向地', pol: '⚓ 積み地', dir: '↔ 輸出入', inco: '📑 貿易条件' };
-  const LIN_DEF = ['cust', 'mode', 'cargo', 'dest'];
+  const LIN_KEY = 'opsLineage_v2';
+  const LIN_LV = { cust: '🏢 お客様', person: '👤 ご担当者', dir: '↔ 輸出入', mode: '🚢 輸送モード', pair: '⚓ 港のペア', cargo: '📦 品名', dest: '📍 揚げ地・仕向地', pol: '⚓ 積み地', inco: '📑 貿易条件' };
+  const LIN_DEF = ['cust', 'person', 'dir', 'mode', 'pair', 'cargo'];
   const LIN = { lv: LIN_DEF.slice(), scope: 'ops', open: new Set(), touched: false };
   try { const v = JSON.parse(localStorage.getItem(LIN_KEY) || 'null'); if (v) { if (Array.isArray(v.lv)) { const l = v.lv.filter(k => LIN_LV[k]); if (l.length) LIN.lv = l; } if (v.scope === 'all') LIN.scope = 'all'; } } catch (e) {}
   function linSave() { try { localStorage.setItem(LIN_KEY, JSON.stringify({ lv: LIN.lv, scope: LIN.scope })); } catch (e) {} }
@@ -2164,7 +2164,9 @@
     const dir = f['cond-direction'] || d.dir || '';
     return {
       cust: linCanon('customer', (job && job.customer) || (r && r.customer) || f['qf-customer']),
+      person: String((r && r.person) || f['qf-person'] || d.person || '').trim().replace(/\s*(様|さま|殿)$/, ''),
       mode: String(f['cond-mode'] || d.mode || '').trim(),
+      pair: (pol || pod) ? (linCanon('port', pol) || '（積み地未設定）') + ' → ' + (linCanon('port', pod) || '（揚げ地未設定）') : '',
       cargo: String(f['cond-cargo'] || '').trim(),
       dest: z3 || linCanon('port', pod),
       pol: linCanon('port', pol),
