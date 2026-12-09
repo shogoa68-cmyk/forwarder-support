@@ -118,7 +118,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const { ctx, p, errs } = await open();
   const iso = n => p.evaluate(n => window.__iso(n), n);
   await p.evaluate(() => window.opsGoTab('active')); await p.waitForTimeout(800);
-  ok('進行管理に［☰ 一覧｜📅 カレンダー］の切り替え', await p.evaluate(() => document.querySelectorAll('#opsRoot .opt-view [data-opt="view"]').length === 2));
+  ok('進行管理に［☰ 一覧｜📅 カレンダー｜🌳 系譜］の切り替え', await p.evaluate(() => document.querySelectorAll('#opsRoot .opt-view [data-opt="view"]').length === 3));
   await p.evaluate(() => document.querySelector('#opsRoot [data-opt="view"][data-v="cal"]').click()); await p.waitForTimeout(400);
   const ev = () => p.evaluate(() => [...document.querySelectorAll('#opsRoot .opc-day')].map(d => ({ d: d.dataset.day, ev: [...d.querySelectorAll('.opc-ev')].map(e => ({ t: e.querySelector('.opc-ev-k').textContent, c: e.className })) })).filter(x => x.ev.length));
   let m = await ev();

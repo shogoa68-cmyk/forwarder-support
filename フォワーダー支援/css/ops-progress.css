@@ -1295,3 +1295,51 @@ body.omn-on #fbQuickFab, body.omn-on #fbFabHint, body.omn-on #fbHelpCard { displ
 #opmModal .opc-sample-add .opc-f-drop { display: block; margin: 6px 0; }
 .omn-file { border: 0; background: none; padding: 0; font: inherit; color: var(--pri, #2f5fb3); text-decoration: underline; cursor: pointer; }
 @media print { .omn-file { color: inherit; text-decoration: none; } }
+
+/* ===== 🌳 案件の系譜（お客様 › 輸送モード › 品物 › 揚げ地・仕向地のツリー） ===== */
+.oln { margin-top: 12px; }
+.oln-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.oln-lvs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.oln-chip { display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px 4px 10px; border: 1px solid #c9d6ea; background: #eef3fb; border-radius: 999px; font-size: var(--text-sm, 13px); font-weight: 700; color: #1f3d6e; }
+.oln-cb { border: 0; background: transparent; color: #5a6475; cursor: pointer; font-size: 12px; min-width: 24px; min-height: 24px; border-radius: 4px; }
+.oln-cb:hover { background: #dbe6f6; color: #1f3d6e; }
+.oln-arr { color: #98a2b3; font-weight: 700; }
+.oln-add { height: 30px; border: 1px dashed #98a2b3; border-radius: 6px; background: #fff; font-size: var(--text-sm, 13px); padding: 0 6px; }
+.oln-reset { border: 0; background: none; color: #2f5fb3; text-decoration: underline; cursor: pointer; font-size: var(--text-sm, 13px); }
+.oln-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.oln-sum { font-size: var(--text-sm, 13px); color: #475467; }
+.oln-tb { border: 1px solid #d0d5dd; background: #fff; border-radius: 6px; padding: 4px 10px; font-size: var(--text-sm, 13px); cursor: pointer; }
+.oln-tree { list-style: none; margin: 0; padding: 0; }
+.oln-tree .oln-tree, .oln-tree .oln-cases { margin-left: 18px; padding-left: 12px; border-left: 2px solid #e4e7ec; }
+.oln-root { border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; padding: 6px 8px; }
+.oln-s { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 4px; cursor: pointer; border-radius: 6px; list-style: none; min-height: 34px; }
+.oln-s::-webkit-details-marker { display: none; }
+.oln-s::before { content: '▸'; color: #98a2b3; width: 12px; display: inline-block; transition: transform .12s; }
+.oln-d[open] > .oln-s::before { transform: rotate(90deg); }
+.oln-s:hover { background: #f5f8fc; }
+.oln-lv { font-size: 14px; }
+.oln-l { font-weight: 700; color: #101828; font-size: var(--text-base, 14px); }
+.oln-node[data-depth="0"] > .oln-d > .oln-s .oln-l { font-size: var(--text-lg, 16px); }
+.oln-l.is-empty { color: #98a2b3; font-weight: 400; font-style: italic; }
+.oln-n { font-size: var(--text-sm, 13px); color: #2f5fb3; font-variant-numeric: tabular-nums; }
+.oln-m { font-size: var(--text-xs, 12px); color: #5a6475; }
+.oln-cases { list-style: none; margin: 2px 0 6px; padding: 0; }
+.oln-case { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-bottom: 1px dashed #eaecf0; }
+.oln-case:last-child { border-bottom: 0; }
+.oln-st { flex: none; font-size: var(--text-xs, 12px); padding: 2px 8px; border-radius: 999px; background: #eef0f3; color: #475467; font-weight: 700; }
+.oln-st.is-prog { background: #e3edfb; color: #1f4f9a; }
+.oln-st.is-done { background: #dcf3e4; color: #1e7a4a; }
+.oln-st.is-lost { background: #f2f4f7; color: #667085; text-decoration: line-through; }
+.oln-k { flex: none; font-size: var(--text-xs, 12px); color: #7c52d1; border: 1px solid #d9c9f5; border-radius: 4px; padding: 0 5px; }
+.oln-ct { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm, 13px); }
+.oln-cu { flex: none; color: #667085; font-size: var(--text-xs, 12px); font-variant-numeric: tabular-nums; }
+.oln-acts { flex: none; display: flex; gap: 4px; }
+@media (max-width: 600px) {
+  .oln-tree .oln-tree, .oln-tree .oln-cases { margin-left: 6px; padding-left: 8px; }
+  .oln-case { display: grid; grid-template-columns: auto auto 1fr auto; grid-template-areas: "st k cu cu" "ct ct ct acts"; gap: 4px 8px; align-items: center; }
+  .oln-st { grid-area: st; } .oln-k { grid-area: k; } .oln-cu { grid-area: cu; }
+  .oln-ct { grid-area: ct; white-space: normal; }
+  .oln-acts { grid-area: acts; }
+  .oln-s, .oln-tb, .oln-add { min-height: 44px; }
+  .oln-cb { min-width: 32px; min-height: 32px; }
+}
