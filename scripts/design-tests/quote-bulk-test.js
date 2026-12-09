@@ -26,6 +26,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => {
     window.setTransport('fcl');
     window.appendRouteEntries([{ pol: 'TOKYO', pod: 'HAIPHONG', carrier: 'ONE', enabled: true }, { pol: 'TOKYO', via: 'BUSAN', pod: 'HAIPHONG', carrier: 'HMM', enabled: true }]);
+    { const pr = window.prompt; window.prompt = () => '釜山経由案'; window.editRoutePlan(1); window.prompt = pr; }
     const mk = (sv, nm, pp) => {
       window.addRow();
       const trs = [...document.querySelectorAll('#tableBody tr[id^="row-"]:not([data-type]):not([data-virtual])')];
@@ -84,7 +85,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('航路も選ぶと 案 × 航路 の 4 件', await p.evaluate(() => window.qdBulkPicked().length === 4 && /4 件/.test(document.querySelector('.qdb-count').textContent)));
   await p.evaluate(() => { window.__prints = []; document.querySelector('[data-qdb="go"]').click(); }); await p.waitForTimeout(600);
   let P = await p.evaluate(() => window.__prints);
-  ok('1 回の印刷で 4 件の見積書（1 件ずつ改ページ）', P.length === 1 && P[0].n === 4 && /一括4件/.test(P[0].title), P.map(x => [x.title, x.n]));
+  ok('1 回の印刷で 4 件の見積書（1 件ずつ改ページ）', P.length === 1 && P[0].n === 4 && /一括4件$/.test(P[0].title) && !/HMM|ONE|釜山/.test(P[0].title), P.map(x => [x.title, x.n]));
   ok('4 件のうち BUSAN 経由は 2 件分', (P[0].text.match(/BUSAN/g) || []).length >= 2, (P[0].text.match(/BUSAN/g) || []).length);
   await p.waitForTimeout(500);
   ok('印刷のあと、用紙は元の 1 件に戻る', await p.evaluate(() => document.querySelectorAll('#qdPreview .qd-bulk-item').length === 0 && document.querySelectorAll('#qdPreview .qd-page').length >= 1));
@@ -98,8 +99,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('1 件ずつの一覧に［印刷］が 2 つ', await p.evaluate(() => document.querySelectorAll('.qdb-each [data-qdb="print"]').length === 2));
   await p.evaluate(() => { window.__prints = []; document.querySelector('.qdb-each [data-qdb="print"][data-i="1"]').click(); }); await p.waitForTimeout(700);
   P = await p.evaluate(() => window.__prints);
-  ok('2 件目を印刷：BUSAN 経由の 1 件だけ・ファイル名が分かれる', P.length === 1 && P[0].n === 1 && /BUSAN/.test(P[0].text) && /HMM/.test(P[0].title), P.map(x => [x.title, x.n]));
-  ok('印刷した行に ✓ が付き、数が進む', await p.evaluate(() => document.querySelectorAll('.qdb-each li.is-done').length === 1 && /1 \/ 2/.test(document.querySelector('.qdb-count').textContent)));
+  ok('2 件目を印刷：BUSAN 経由の 1 件だけ・ファイル名が分かれる', P.length === 1 && P[0].n === 1 && /BUSAN/.test(P[0].text) && /^釜山経由案_/.test(P[0].title) && !/HMM|BUSAN|TOKYO/.test(P[0].title), P.map(x => [x.title, x.n]));
+  await p.evaluate(() => { window.__prints = []; document.querySelector('.qdb-each [data-qdb="print"][data-i="0"]').click(); }); await p.waitForTimeout(700);
+  P = await p.evaluate(() => window.__prints);
+  ok('名前の無い航路は、船会社・区間をファイル名に付けない（短いまま）', P.length === 1 && !/ONE|TOKYO|HAIPHONG|_$/.test(P[0].title) && P[0].title.length < 60, P.map(x => x.title));
+  ok('印刷した行に ✓ が付き、数が進む', await p.evaluate(() => document.querySelectorAll('.qdb-each li.is-done').length === 2 && /2 \/ 2/.test(document.querySelector('.qdb-count').textContent)));
   await p.evaluate(() => document.querySelector('[data-qdb="close"]').click()); await p.waitForTimeout(200);
   ok('閉じられる', await p.evaluate(() => document.getElementById('qdBulkModal').hidden));
   ok('最後まで案件の採用は変わらない', JSON.stringify(await enabled()) === JSON.stringify(before), await enabled());

@@ -313,7 +313,7 @@
     return (rid && typeof window.withRouteView === 'function') ? window.withRouteView(rid, fn) : fn();
   }
   function _titleNow() { return _viewRoute(_qdRouteRid, () => _defaultPdfTitle()); }
-  function _defaultPdfTitle(single) {
+  function _defaultPdfTitle(single, opts) {
     const hdr = typeof getQuoteHeader === 'function' ? getQuoteHeader() : {};
     const safe = s => String(s || '').replace(/[\/\\:*?"<>|\t\n\r]/g, '_').replace(/_+/g, '_').trim().slice(0, 40);
     const personH = hdr.person && window.formatPersonWithHonorific
@@ -326,7 +326,8 @@
     const _routes = (!_multi && typeof getConditions === 'function') ? ((getConditions() || {}).routes || []) : [];
     const routePlans = [...new Set(_routes.map(r => String(r.plan || '').trim()).filter(Boolean))]
       .filter(n => n !== String(patternName || '').trim()).join('・');
-    const parts = [hdr.ref, hdr.customer, personH, patternName, routePlans].map(safe).filter(Boolean);
+    // opts.base：一括出力用に「番号_お客様_担当者」だけ（パターン名・航路名は呼ぶ側で先頭に付ける）
+    const parts = (opts && opts.base ? [hdr.ref, hdr.customer, personH] : [hdr.ref, hdr.customer, personH, patternName, routePlans]).map(safe).filter(Boolean);
     if (parts.length) return parts.join('_');
     const today = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' }).replace(/-/g, '');
     return '御見積書_' + today;
@@ -1365,7 +1366,7 @@
     _curLangEn = loadLangEn();
     window._outputLangEn = _curLangEn;
     try {
-      const run = () => _viewRoute(rid, () => ({ html: _buildQuoteDocHTMLInner(label ? { patternLabel: label } : {}), title: _defaultPdfTitle(true) }));
+      const run = () => _viewRoute(rid, () => ({ html: _buildQuoteDocHTMLInner(label ? { patternLabel: label } : {}), title: _defaultPdfTitle(true), base: _defaultPdfTitle(true, { base: true }) }));
       return (caseIdx != null && typeof window.withPatternView === 'function') ? window.withPatternView(caseIdx, run) : run();
     } finally { window._outputLangEn = false; }
   }
