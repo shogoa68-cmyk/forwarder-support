@@ -1082,7 +1082,14 @@ async function writeLog(row: Record<string, unknown>): Promise<{ logged: boolean
     const sb = createClient(SB_URL, key, { auth: { persistSession: false } });
     const r = await sb.from('cp_write_log').insert(row);
     if (r.error) {
-      const msg = truncate(String(r.error.message || r.error.code || 'insert_failed'), 200);
+      const code = String(r.error.code || '');
+      const raw = String(r.error.message || code || 'insert_failed');
+      // よくある原因は分かる言葉にする（SQL の未実行・権限）
+      const msg = (code === 'PGRST205' || code === '42P01' || /cp_write_log/.test(raw) && /(does not exist|schema cache|not find)/i.test(raw))
+        ? '記録の表 cp_write_log がありません。Supabase の SQL Editor で docs/sql/cp-write-log.sql を実行してください'
+        : (code === '42501' || /permission denied/i.test(raw))
+        ? '記録の表 cp_write_log に書く権限がありません。docs/sql/cp-write-log.sql をもう一度実行してください'
+        : truncate(raw, 200);
       console.warn(JSON.stringify({ event: 'write_log_failed', error: msg, code: r.error.code ?? null }));
       return { logged: false, logError: msg };
     }

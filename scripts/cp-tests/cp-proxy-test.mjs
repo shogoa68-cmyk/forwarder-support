@@ -635,7 +635,11 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
     const f2 = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : u.endsWith('/Trades/Create') ? R(201, { tradeNo: 'EXP_2' }) : R(500, 'x')) });
     const bad = { from: () => ({ insert: async () => ({ error: { message: 'permission denied for table cp_write_log', code: '42501' } }) }) };
     const r2 = await call(load(ENVW, f2, { role: 'admin', sb: bad }), body);
-    eq([r2.status, r2.j.ok, r2.j.logged, /permission denied/.test(r2.j.logError || '')], [200, true, false, true], '書き込み：記録に失敗しても作成は成功・理由を画面に返す');
+    eq([r2.status, r2.j.ok, r2.j.logged, /書く権限がありません/.test(r2.j.logError || '')], [200, true, false, true], '書き込み：記録に失敗しても作成は成功・理由を分かる言葉で返す（権限）');
+    const f3 = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : u.endsWith('/Trades/Create') ? R(201, { tradeNo: 'EXP_3' }) : R(500, 'x')) });
+    const none = { from: () => ({ insert: async () => ({ error: { message: "Could not find the table 'public.cp_write_log' in the schema cache", code: 'PGRST205' } }) }) };
+    const r3 = await call(load(ENVW, f3, { role: 'admin', sb: none }), body);
+    eq([r3.status, r3.j.ok, r3.j.logged, /cp-write-log\.sql を実行/.test(r3.j.logError || '')], [200, true, false, true], '書き込み：記録の表が無いときは SQL の実行を案内する');
   }
 
   // 同じ取引がある → 409・POST しない
