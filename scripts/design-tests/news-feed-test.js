@@ -69,8 +69,16 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  await p.click('.nf-seg[data-v="other"]');await p.waitForTimeout(100);
  await p.fill('.nf-f-title','業界全体の運賃改定');await p.click('[data-nf="save"]');await p.waitForTimeout(400);
  ok('「その他」は対象の名前が空でも投稿できる',await p.evaluate(()=>{const r=window.__rows[window.__rows.length-1];return r.field==='other'&&r.name===''&&r.title==='業界全体の運賃改定';}),null);
+ // 種類「社内連絡」
+ ok('種類に「社内連絡」がある',await p.evaluate(()=>[...document.querySelectorAll('.nf-f-kind option')].some(o=>o.value==='internal'&&/社内連絡/.test(o.textContent))&&[...document.querySelectorAll('.nf-kind option')].some(o=>o.value==='internal')),null);
+ await p.click('.nf-seg[data-v="other"]');await p.waitForTimeout(100);
+ await p.selectOption('.nf-f-kind','internal');await p.fill('.nf-f-title','年末年始の営業日のお知らせ');await p.click('[data-nf="save"]');await p.waitForTimeout(400);
+ ok('「社内連絡」で投稿すると kind=internal で保存され、札が出る',await p.evaluate(()=>{const r=window.__rows[window.__rows.length-1];const b=document.querySelector('.nf-item .mn-badge-internal');return r.kind==='internal'&&!!b&&/社内連絡/.test(b.textContent);}),null);
+ await p.selectOption('.nf-kind','internal');await p.waitForTimeout(150);
+ ok('種類「社内連絡」で絞ると 1 件だけ',await p.evaluate(()=>document.querySelectorAll('.nf-item').length===1&&/年末年始/.test(document.querySelector('.nf-item').textContent)),null);
+ await p.selectOption('.nf-kind','all');await p.waitForTimeout(100);
  await p.click('.nf-chip[data-v="other"]');await p.waitForTimeout(150);
- ok('「その他」で絞ると その他の 2 件だけ',await p.evaluate(()=>document.querySelectorAll('.nf-item').length===2&&/その他/.test(document.querySelector('.nf-chip[data-v="other"]').textContent)),null);
+ ok('「その他」で絞ると その他の 3 件だけ',await p.evaluate(()=>document.querySelectorAll('.nf-item').length===3&&/その他/.test(document.querySelector('.nf-chip[data-v="other"]').textContent)),null);
  await p.evaluate(async()=>{for(const r of window.__rows.filter(r=>r.field==='other'))await window.mnDelete(r.id);});await p.waitForTimeout(300);
  await p.click('.nf-chip[data-v="all"]');await p.waitForTimeout(100);
  await p.click('.nf-seg[data-v="customer"]');await p.waitForTimeout(100);
