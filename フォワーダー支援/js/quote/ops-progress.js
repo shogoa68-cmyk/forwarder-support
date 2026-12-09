@@ -229,6 +229,24 @@
   const KINDS = [['', '通常', ''], ['extc', '外部（お客様）', '🙋'], ['exts', '外部（サブコン）', '🤝'], ['irr', 'イレギュラー', '⚠']];
   const kindOf = x => (x && KINDS.some(k => k[0] === x.k) && x.k) || '';
   const kindLbl = k => { const v = KINDS.find(a => a[0] === k); return v ? v[1] : ''; };
+  // ---------- 🏐 コアポイント（作業 x.core＝1・x.bn＝ボールを持っている相手）：済むまで、並びでそれより後の作業はすべて止まる ----------
+  // 「いまボールは相手側にある」ことをチームに見せるための印（SQL 不要＝qf-ops／ops_jobs の st に入る）
+  function ballOf(x, cust) {
+    if (!x) return '';
+    if (x.bn) return x.bn;
+    const k = kindOf(x);
+    if (k === 'extc') return cust ? cust + '（お客様）' : 'お客様';
+    if (k === 'exts') return x.sv || 'サブコン';
+    if (x.w === 'wait' && x.wn) return x.wn;
+    return x.sv || '相手';
+  }
+  // x を止めているコアポイント（並びで x より前にある、まだ済んでいないコアポイント）
+  function blockedBy(st, x) {
+    if (!x || x.d) return null;
+    const o = st.s.slice(); sortAll(o);
+    const c = o.find(s => !s.d && s.core);
+    return c && c !== x && o.indexOf(x) > o.indexOf(c) ? c : null;
+  }
   function tplName(st) { return String((st && st.tpl) || '').split('+').map(k => (TPL[k] || {}).name || '').filter(Boolean).join('＋'); }
 
   // ---------- 読み取り ----------
@@ -260,8 +278,12 @@
   // 済んだ作業（チェック済み）はすべて一番下へ送る（済んだもの同士は今までの順）。まだの作業だけで期限の並べ替え・前後の順をそろえる
   function sortAll(arr) {
     const before = arr.slice();
-    const open = arr.filter(x => !(x && x.d)), done = arr.filter(x => x && x.d);
-    sortStepsArr(open); orderByPre(open);
+    const open0 = arr.filter(x => !(x && x.d)), done = arr.filter(x => x && x.d);
+    // 🏐 コアポイントは区切り：期限の並べ替えはコアポイントをまたがない（コアポイントより後の作業は後のまま）
+    const open = []; let seg = [];
+    const flush = () => { sortStepsArr(seg); open.push(...seg); seg = []; };
+    open0.forEach(x => { if (x && x.core) { flush(); open.push(x); } else seg.push(x); }); flush();
+    orderByPre(open);
     const next = open.concat(done);
     let changed = false;
     next.forEach((x, k) => { if (before[k] !== x) changed = true; arr[k] = x; });
@@ -271,14 +293,17 @@
   function summary(st) {
     const total = st.s.length, done = st.s.filter(x => x.d).length;
     const ordered = st.s.slice(); sortAll(ordered);
-    const next = ordered.find(x => !x.d && !waitingOn(st, x).length) || ordered.find(x => !x.d) || null;
+    const core = ordered.find(x => !x.d && x.core) || null, cIdx = core ? ordered.indexOf(core) : -1;
+    const free = (x, k) => !x.d && (cIdx < 0 || k <= cIdx);   // コアポイントより後の作業は止まっている
+    const blocked = cIdx < 0 ? 0 : ordered.filter((x, k) => !x.d && k > cIdx).length;
+    const next = ordered.find((x, k) => free(x, k) && !waitingOn(st, x).length) || ordered.find(free) || ordered.find(x => !x.d) || null;
     const today = todayStr();
     const overdue = st.s.filter(x => !x.d && x.due && x.due < today).length;
     const dueToday = st.s.filter(x => !x.d && x.due === today).length;
     // 期限の近い未完了の作業（期限のあるもののうち最も早い）
     const dues = st.s.filter(x => !x.d && x.due).map(x => x.due).sort();
     const irr = st.s.filter(x => x.k === 'irr').length, irrOpen = st.s.filter(x => x.k === 'irr' && !x.d).length;
-    return { total, done, next, overdue, dueToday, irr, irrOpen, nearest: dues[0] || '', all: total > 0 && done === total };
+    return { total, done, next, overdue, dueToday, irr, irrOpen, nearest: dues[0] || '', all: total > 0 && done === total, core, blocked };
   }
   const md = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? (+m[2]) + '/' + (+m[3]) : ''; };
   function whenText(iso) {
@@ -314,6 +339,7 @@
     else nextH = '<span class="ops-next">次：<b>' + esc(sm.next.l) + '</b>' + (sm.next.due ? '<span class="ops-due' + dueCls(sm.next.due, today) + '">期限 ' + md(sm.next.due) + '</span>' : '') + '</span>';
     const warn = (sm.overdue ? '<span class="ops-warn">⚠ 期限切れ ' + sm.overdue + '</span>' : '') + (sm.irr ? '<span class="ops-irr" title="予定外に発生した作業（イレギュラー）">⚠ イレギュラー ' + sm.irr + '</span>' : '');
     const nd = nearestDl(st, today);
+    if (sm.core) nextH += '<span class="ops-ball" title="' + esc('コアポイント「' + sm.core.l + '」が済むまで、以降の作業は止まっています') + '">🏐 ボールは相手側：' + esc(ballOf(sm.core, r.customer)) + '</span>';
     nextH += nd ? '<span class="ops-dl is-' + nd.state + '">📅 ' + esc(stripLeg(dlLabel(st, nd.x))) + ' ' + md(nd.x.d) + '</span>' : '';
     return '<div class="ops-card' + (sm.all ? ' is-all' : '') + (sm.overdue ? ' has-over' : '') + '">' +
       '<button type="button" class="ops-chip" onclick="event.stopPropagation();opsOpen(\'' + idAttr + '\')" title="受注後の業務の進み具合（押すとチェックリストを開きます）">' +
@@ -399,6 +425,7 @@
       else if (act === 'list') { close(); opsGoTab('active'); }
       else if (act === 'card') toggleCard(b.dataset.id);
       else if (act === 'wstate') setWState(i, b.dataset.v);
+      else if (act === 'core') { headMenu(false); setCore(i, b.dataset.v === '1'); }
       else if (act === 'kind') setKind(i, b.dataset.v);
       else if (act === 'predel') setPre(i, b.dataset.id, false);
       else if (act === 'sucdel') setPre(i, b.dataset.id, false, true);
@@ -444,6 +471,7 @@
       else if (t.matches('.opc-sv')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 80); if ((x.sv || '') === v) return; if (v) x.sv = v; else delete x.sv; _cur.gedit = ''; commit(); }
       else if (t.matches('.opc-f-in')) { const fl = Array.from(t.files || []); t.value = ''; uploadFiles(+t.dataset.i, fl); }
       else if (t.matches('.opc-ir')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 400); if ((x.ir || '') === v) return; if (v) x.ir = v; else delete x.ir; commit(v ? '⚠ 業務：イレギュラー「' + x.l + '」：' + v : ''); }
+      else if (t.matches('.opc-bn')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { const v = t.value.trim().slice(0, 80); if (v) x.bn = v; else delete x.bn; commit(); } }
       else if (t.matches('.opc-wn')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.wn = t.value.trim().slice(0, 80); commit(); } }
       else if (t.matches('.opc-dk')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.dk = t.value; const dl = dlOf(_cur.st).find(d => d.id === x.dk), nw = new Date().toISOString(); if (dl && dl.d) { x.due = dl.d; x.dueAt = nw; } else if (dl && x.due) { dl.d = x.due; dl.dAt = nw; } commit(); } }
       else if (t.matches('.opm-dl-d')) dlSetDate(+t.dataset.i, t.value);
@@ -520,6 +548,9 @@
     if (!isJob && targetsForCase(rowById(_cur.id)).length || isJob && autoTargetOfJob(jobById(_cur.jobId), _cur.shipId)) h += '<p class="opm-auto">🛰 サイバーポートで追跡中：出港・入港の実績、空コンテナの返却が入ると、当てはまる作業に自動でチェックが入ります（朝夕の自動確認の結果から）。</p>';
     if (lockedBy) h += '<p class="opm-lock">🔒 ' + esc(nameOf(lockedBy)) + ' さんがこの案件を編集中のため、いまは見るだけです。</p>';
     else if (ro) h += '<p class="opm-lock">ログインすると記録できます。</p>';
+    if (sm.core) h += '<div class="opm-ball" role="status"><span class="opm-ball-ic" aria-hidden="true">🏐</span><div class="opm-ball-t"><b>いまボールは相手側です：' + esc(ballOf(sm.core, curCustomer())) + '</b>' +
+      '<small>コアポイント「' + esc(sm.core.l) + '」が済むまで、それより後の作業' + (sm.blocked ? ' ' + sm.blocked + ' 件' : '') + 'は止まっています。</small></div>' +
+      '<button type="button" class="opm-btn" data-opm="card" data-id="' + esc(sm.core.id) + '">カードを開く</button></div>';
     if (!isJob) h += splitSecHtml(_cur.id, ro);
     $('opmHeadMenu').innerHTML = headMenuHtml(isJob, ro);
     h += msInlineHtml(st, today);
@@ -530,7 +561,7 @@
     h += '<ol class="opm-steps">' + st.s.map((x, i) => {
       const isNext = sm.next === x, open = _cur.open === x.id;
       const dueTxt = x.due ? md(x.due) + (x.due < today ? ' 過ぎ' : x.due === today ? ' 今日' : x.due === addDays(today, 1) ? ' 明日' : '') : '';
-      return '<li class="opm-step' + (x.d ? ' is-done' : '') + (isNext ? ' is-next' : '') + (open ? ' is-open' : '') + (x.w === 'wait' && !x.d ? ' is-wait' : '') + (kindOf(x) ? ' is-k-' + kindOf(x) : '') + '">' +
+      return '<li class="opm-step' + (x.d ? ' is-done' : '') + (isNext ? ' is-next' : '') + (open ? ' is-open' : '') + (x.w === 'wait' && !x.d ? ' is-wait' : '') + (kindOf(x) ? ' is-k-' + kindOf(x) : '') + (x.core ? ' is-core' : '') + (blockedBy(st, x) ? ' is-blocked' : '') + '">' +
         (ro || st.s.length < 2 ? '<span class="opm-grip-sp" aria-hidden="true"></span>' : x.d ? '<span class="opm-grip is-auto" title="済んだ作業は一番下にまとめて並びます" aria-label="済んだ作業は下にまとめて並びます">✓</span>' : isAutoStep(x) ? '<span class="opm-grip is-auto" title="期限のある作業は、期限の早い順に自動で並びます" aria-label="期限の順に自動で並びます">📅</span>' : '<span class="opm-grip" data-i="' + i + '" title="ドラッグで並べ替え" aria-hidden="true">⠿</span>') +
         '<button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + x.d + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '">' + (x.d ? '✓' : '') + '</button>' +
         '<div class="opm-step-main"><button type="button" class="opm-step-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="' + (open ? '作業カードを閉じる' : '作業カード（手順・担当・やりとり・リンク・添付）を開く') + '">' + (isNext ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' +
@@ -547,6 +578,7 @@
               (x.d ? '' : '<button type="button" role="menuitem" data-opm="duefocus" data-i="' + i + '">期限を変える</button>' +
                 (x.due ? '<button type="button" role="menuitem" data-opm="dueclear" data-i="' + i + '">期限を消す（日付なしにする）</button>' : '')) +
               '<button type="button" role="menuitem" data-opm="whofocus" data-i="' + i + '">担当を変える</button>' +
+              '<button type="button" role="menuitem" data-opm="core" data-i="' + i + '" data-v="' + (x.core ? '0' : '1') + '">' + (x.core ? '🏐 コアポイントを外す' : '🏐 コアポイントにする（ボールは相手側）') + '</button>' +
               (x.d ? '<span class="opm-menu-note">✓ 済んだ作業は一番下にまとめて並びます</span>' : isAutoStep(x) ? '<span class="opm-menu-note">📅 期限の早い順に自動で並びます</span>' :
               '<button type="button" role="menuitem" data-opm="up" data-i="' + i + '"' + (i ? '' : ' disabled') + '>上へ</button>' +
               '<button type="button" role="menuitem" data-opm="down" data-i="' + i + '"' + (i < st.s.length - 1 ? '' : ' disabled') + '>下へ</button>') +
@@ -588,6 +620,11 @@
     const x = _cur.st.s[i]; if (!x) return;
     const me = typeof window.cloudCurrentEmail === 'function' ? window.cloudCurrentEmail() : '';
     const wait = waitingOn(_cur.st, x);
+    const cb = blockedBy(_cur.st, x);
+    if (!x.d && cb && typeof window.uiConfirm === 'function') {
+      const ok = await window.uiConfirm({ title: 'コアポイントがまだ済んでいません', lines: ['🏐 コアポイント「' + cb.l + '」が済むまで、それより後の作業は止まっています（ボールは ' + ballOf(cb, curCustomer()) + ' 側）。', '「' + x.l + '」を、それでも完了にしますか？'], okLabel: 'それでも完了にする' });
+      if (!ok || !_cur || _cur.st.s[i] !== x) return;
+    }
     if (!x.d && wait.length && typeof window.uiConfirm === 'function') {
       const ok = await window.uiConfirm({ title: '前の作業がまだ済んでいません', lines: ['「' + x.l + '」は、次の作業が済んでから行う決まりです：', ...wait.map(p => '・' + p.l), 'それでも完了にしますか？'], okLabel: 'それでも完了にする' });
       if (!ok || !_cur || _cur.st.s[i] !== x) return;
@@ -597,8 +634,10 @@
     x.src = '';   // 自動で入ったチェックを外しても、同じ作業へは二度と自動で入れない（st.ax に残る）
     const sm = summary(_cur.st);
     const freed = x.d ? sucSteps(_cur.st, x).filter(s => !s.d && !waitingOn(_cur.st, s).length) : [];
-    commit(x.d ? ('✅ 業務：「' + x.l + '」を完了' + (sm.all ? '（すべての作業が完了）' : '')) : '');
-    if (freed.length) toast('⛓ 次に取りかかれます：' + freed.map(s => s.l).join('、'));
+    const coreBack = x.d && x.core ? (sm.core ? '（次のコアポイント「' + sm.core.l + '」でまた止まります）' : '') : '';
+    commit(x.d ? ('✅ 業務：「' + x.l + '」を完了' + (x.core ? '（🏐 コアポイント：ボールがこちらに戻りました）' : '') + (sm.all ? '（すべての作業が完了）' : '')) : '');
+    if (x.d && x.core) toast('🏐 ボールがこちらに戻りました。以降の作業に取りかかれます' + coreBack, 'success', 4000);
+    else if (freed.length) toast('⛓ 次に取りかかれます：' + freed.map(s => s.l).join('、'));
   }
   // 前の作業・後続の作業を足す／外す（どちらも x.pre を書き換える）
   function setPre(xi, yid, on, suc) {
@@ -983,6 +1022,9 @@
     if (k === 'extc') b.push('<span class="opm-b opm-b-ext" title="お客様がする作業（こちらは確認するだけ）">🙋 お客様の作業</span>');
     else if (k === 'exts') b.push('<span class="opm-b opm-b-ext" title="サブコンがする作業（こちらは確認するだけ）">🤝 サブコンの作業' + (x.sv ? '：' + esc(x.sv) : '') + '</span>');
     else if (k === 'irr') b.push('<span class="opm-b opm-b-irr" title="' + esc('予定外に発生した作業' + (x.ir ? '：' + x.ir : '')) + '">⚠ イレギュラー</span>');
+    if (x.core) b.push(x.d ? '<span class="opm-b opm-b-core is-done" title="コアポイント（済み）">🏐 コアポイント</span>'
+      : '<span class="opm-b opm-b-core" title="コアポイント：済むまで、それより後の作業はすべて止まります">🏐 ボールは相手側：' + esc(ballOf(x, curCustomer())) + '</span>');
+    { const cb = blockedBy(st, x); if (cb) b.push('<span class="opm-b opm-b-blk" title="' + esc('コアポイント「' + cb.l + '」が済むまで止まっています') + '">⛔ 止まっています：「' + esc(stripLeg(cb.l)) + '」待ち</span>'); }
     if (x.who) b.push('<span class="opm-b opm-b-who" title="担当">👤 ' + esc(nameOf(x.who)) + '</span>');
     { const w = waitingOn(st, x); if (w.length) b.push('<span class="opm-b opm-b-pre" title="' + esc('前の作業が済んでから：' + w.map(p => p.l).join('、')) + '">⛓ 待ち：' + esc(w.map(p => stripLeg(p.l)).join('・')) + '</span>'); }
     if (!x.d && x.w === 'doing') b.push('<span class="opm-b opm-b-doing">作業中</span>');
@@ -1044,6 +1086,7 @@
     let chips = chipHtml('kind', i, open, (ka[2] ? ka[2] + ' ' : '') + esc(ka[1]) + ' ▾', { tone: k === 'irr' ? 'irr' : '' });
     chips += x.d ? '<span class="opc-chip is-done">✅ 済み' + (x.at ? ' <small>' + esc(whenText(x.at)) + (x.by ? ' ' + esc(nameOf(x.by)) : '') + '</small>' : '') + '</span>'
       : chipHtml('state', i, open, '● ' + esc(ws[1]) + (x.w === 'wait' && x.wn ? ' <small>' + esc(x.wn) + '</small>' : '') + ' ▾', { tone: x.w === 'wait' ? 'wait' : '' });
+    chips += x.core ? chipHtml('core', i, open, '🏐 コアポイント' + (x.d ? '（済み）' : ' <small>ボールは ' + esc(ballOf(x, cust)) + ' 側</small>') + ' ▾', { tone: 'core' }) : chipHtml('core', i, open, '＋ コアポイント', { empty: true });
     chips += x.who ? chipHtml('who', i, open, '👤 ' + esc(nameOf(x.who)) + ' ▾') : chipHtml('who', i, open, '＋ 担当', { empty: true });
     chips += (x.due || dlx) ? chipHtml('due', i, open, '📅 ' + (x.due ? '期限 ' + md(x.due) : '期限 未定') + (dlx ? ' <small>' + esc(stripLeg(dlLabel(st, dlx))) + 'とつなぐ</small>' : '')) : chipHtml('due', i, open, '＋ 期限・締め切り', { empty: true });
     chips += pre.length ? chipHtml('pre', i, open, '⛓ 前：' + pre.map(y => esc(y.l) + (y.d ? ' ✓' : '')).join('、')) : chipHtml('pre', i, open, '＋ 前の作業', { empty: true });
@@ -1055,6 +1098,12 @@
       (k === 'extc' || k === 'exts' ? '<small class="opc-hint">' + (k === 'extc' ? 'お客様' : 'サブコン') + 'がする作業です。こちらは済んだかを確認してチェックします</small>' : '') + '</div>');
     if (!x.d) pn += pnl('state', '<div class="opc-row"><span class="opc-l">状態</span><span class="opc-seg" role="group" aria-label="状態">' + WSTATE.map(w => '<button type="button" data-opm="wstate" data-i="' + i + '" data-v="' + w[0] + '" aria-pressed="' + ((x.w || '') === w[0]) + '"' + dis + '>' + w[1] + '</button>').join('') + '</span></div>' +
       (x.w === 'wait' ? '<div class="opc-row"><span class="opc-l">待っている相手</span><input type="text" class="opc-wn" data-i="' + i + '" maxlength="80" value="' + esc(x.wn || '') + '" placeholder="例）お客様（INV の確認）"' + dis + '></div>' : ''));
+    pn += pnl('core', '<div class="opc-row"><span class="opc-l">コアポイント</span><span class="opc-seg" role="group" aria-label="コアポイント">' +
+        '<button type="button" data-opm="core" data-i="' + i + '" data-v="1" aria-pressed="' + !!x.core + '"' + dis + '>🏐 コアポイントにする</button>' +
+        '<button type="button" data-opm="core" data-i="' + i + '" data-v="0" aria-pressed="' + !x.core + '"' + dis + '>ふつうの作業</button></span>' +
+        '<small class="opc-hint">コアポイントは「相手の返事・作業が済まないと先へ進めない」作業です。チェックが入るまで、それより後の作業はすべて止まり、「ボールは相手側」とチームに表示されます</small></div>' +
+      (x.core ? '<div class="opc-row"><span class="opc-l">ボールを持っている相手</span><input type="text" class="opc-bn" data-i="' + i + '" maxlength="80" value="' + esc(x.bn || '') + '" placeholder="' + esc('例）' + ballOf(Object.assign({}, x, { bn: '' }), cust) + '（INV の確認）') + '"' + dis + '>' +
+        '<small class="opc-hint">空なら作業の種類・相手から決めます</small></div>' : ''));
     pn += pnl('who', '<div class="opc-row"><span class="opc-l">担当</span><select class="opc-who" data-i="' + i + '"' + dis + '><option value="">（決めていない）</option>' +
       ms.map(e => '<option value="' + esc(e) + '"' + (x.who === e ? ' selected' : '') + '>' + esc(nameOf(e)) + '</option>').join('') + '</select>' +
       (!ro && x.who !== me() ? '<button type="button" class="opm-link" data-opm="whome" data-i="' + i + '">自分にする</button>' : '') + '</div>');
@@ -1211,6 +1260,11 @@
     x.w = v || ''; if (x.w !== 'wait') delete x.wn;
     if (!x.w) delete x.w;
     commit(x.w === 'wait' ? '⏳ 業務：「' + x.l + '」を返事待ちに' : '');
+  }
+  function setCore(i, on) {
+    if (readOnly()) return; const x = _cur.st.s[i]; if (!x) return;
+    if (on) x.core = 1; else { delete x.core; delete x.bn; }
+    commit(on ? '🏐 業務：「' + x.l + '」をコアポイントに（済むまで以降の作業は止まります・ボールは ' + ballOf(x, curCustomer()) + ' 側）' : '🏐 業務：「' + x.l + '」のコアポイントを外しました');
   }
   function setWho(i, email) {
     if (readOnly()) return; const x = _cur.st.s[i]; if (!x) return;
@@ -1983,7 +2037,7 @@
   const SRCS = [['', 'すべて'], ['quote', '見積から'], ['spot', 'スポット'], ['regular', 'レギュラー']];
   const SORTS = [['due', '期限の近い順'], ['dir', '輸出・輸入で分ける'], ['progress', '進み具合の少ない順'], ['updated', '更新が新しい順'], ['name', '案件名順']];
   const DIR_F = [['', 'すべて'], ['exp', '輸出'], ['imp', '輸入']];
-  const WHO_F = [['', 'すべて'], ['me', '自分'], ['none', '担当なし']];
+  const WHO_F = [['', 'すべて'], ['me', '自分'], ['none', '担当なし'], ['ball', '🏐 ボールが相手側']];
   const DUE_F = [['', 'すべて'], ['nodue', '期限なし']];
   const tabActive = () => { const t = $('tab-ops'); return !!(t && t.classList.contains('active')); };
   const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
@@ -2293,6 +2347,7 @@
     let list = g[TAB.f] || g.active;
     if (TAB.who === 'me') list = list.filter(x => mineOf(x));
     else if (TAB.who === 'none') list = list.filter(x => !x.sm.all && x.sm.next && !nextWho(x));
+    else if (TAB.who === 'ball') list = list.filter(x => !x.sm.all && stsOf(x).some(o => summary(o.st).core));
     if (TAB.due === 'nodue') list = list.filter(x => !x.sm.nearest);
     const qId = normId(TAB.q);   // 基幹 ID は「ー」「－」などもハイフンにそろえて探す
     if (q) list = list.filter(x => norm(x.title + ' ' + x.customer + ' ' + idsOf(x).join(' ') + ' ' + (x.st.s || []).map(s => s.l).join(' ')).includes(q) || idsOf(x).some(id => id.includes(qId)));
@@ -2524,7 +2579,9 @@
     if (!nx) return '<div class="opt-next"></div>';
     const ship = j && j.kind === 'regular' && sm.curShip ? esc(sm.curShip.label || '便') + '：' : '';
     const who = nx.who ? '<span class="opt-who">担当 ' + esc(nameOf(nx.who)) + '</span>' : '<span class="opt-who is-none">担当なし</span>';
-    return '<div class="opt-next"><div class="opt-next-l">次：<b title="' + esc(nx.l) + '">' + ship + esc(nx.l) + '</b>' + dlBadge(x, today, sm.nearest) +
+    const bc = stsOf(x).map(o => summary(o.st).core).find(Boolean);
+    const ball = bc ? '<span class="ops-ball" title="' + esc('コアポイント「' + bc.l + '」が済むまで、以降の作業は止まっています') + '">🏐 ボールは相手側：' + esc(ballOf(bc, x.customer)) + '</span>' : '';
+    return '<div class="opt-next"><div class="opt-next-l">次：<b title="' + esc(nx.l) + '">' + ship + esc(nx.l) + '</b>' + ball + dlBadge(x, today, sm.nearest) +
       (nx.w === 'wait' ? '<span class="ops-wait">⏳ 返事待ち</span>' : nx.w === 'doing' ? '<span class="ops-doing">作業中</span>' : '') +
       (sm.irr ? ' <span class="ops-irr" title="予定外に発生した作業（イレギュラー）">⚠ イレギュラー ' + sm.irr + (sm.irrOpen ? '（未完了 ' + sm.irrOpen + '）' : '') + '</span>' : '') + '</div>' + who + '</div>';
   }
