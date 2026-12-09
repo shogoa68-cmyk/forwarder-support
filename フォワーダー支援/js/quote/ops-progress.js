@@ -3338,7 +3338,74 @@
     h += '<p class="oid-rep-sub">自社で作れる帳票（' + cr.length + ' 種類）</p>';
     h += cr.length ? '<ul class="oid-rep-ul">' + cr.map(t => '<li><b>' + esc(t.name || t.code) + '</b>' + (t.unit ? ' <small>' + esc(UNIT_LBL[t.unit] || t.unit) + '</small>' : '') + tag(t) + '</li>').join('') + '</ul>'
       : '<p class="oj-hint">' + (r.cErr ? '読めませんでした：' + esc(r.cErr) : '作れる帳票がありません（組織の事業種別・取引の権限による）。') + '</p>';
-    return h + '</div>';
+    return h + repWriteHtml(p, r) + '</div>';
+  }
+  // ---------- 📝 帳票の提出で、取引の記録へ番号を入れる（管理者だけ・サイバーポートへの書き込み） ----------
+  const REP_W = { si: { seg: 'ShippingInstructions', name: '船積依頼書（SI）', ctn: true }, bkr: { seg: 'BookingRequests', name: 'ブッキング依頼書', ctn: false } };
+  // 「ONE HARMONY 012E」→ 本船名 ONE HARMONY・航海番号 012E（最後の語に数字があれば航海番号とみなす）
+  function splitVs(vs) {
+    const w = String(vs || '').trim().split(/\s+/).filter(Boolean);
+    if (w.length > 1 && /\d/.test(w[w.length - 1])) return { vesselName: w.slice(0, -1).join(' '), voyageNo: w[w.length - 1] };
+    return { vesselName: w.join(' '), voyageNo: '' };
+  }
+  function repWriteKeys(p, type) {
+    const k = idKeys(p.kind, p.id, p.n), v = splitVs(k.vs);
+    const ctns = String(k.ctn || p.ctn || '').split(/[\s,、;]+/).map(normId).filter(Boolean);
+    return Object.assign({ reportType: type, tradeNo: p.trade.no, bookingNo: normId(k.bk || p.bk || '') },
+      v, REP_W[type].ctn ? { blNo: normId(k.bl || p.bl || ''), containers: ctns } : { blNo: '', containers: [] });
+  }
+  function repWriteHtml(p, r) {
+    if (!isCpAdmin()) return '';
+    const segs = new Set(r.creatable.map(t => t.seg).concat(r.list.map(t => t.seg)));
+    const types = Object.keys(REP_W).filter(k => segs.has(REP_W[k].seg));
+    if (!types.length) return '<p class="oj-hint">船積依頼書・ブッキング依頼書を作れないため、番号の書き込みはできません。</p>';
+    const w = p.repw || {};
+    const sel = types.includes(w.type) ? w.type : types[0];
+    const k = repWriteKeys(p, sel);
+    const items = [['本船名', k.vesselName], ['航海番号', k.voyageNo], ['ブッキング番号', k.bookingNo]].concat(REP_W[sel].ctn ? [['B/L 番号', k.blNo], ['コンテナ番号', k.containers.join(' ')]] : []).filter(x => x[1]);
+    let h = '<div class="oid-repw"><div class="oid-rep-h">📝 サイバーポートに番号を書き込む<small>（管理者だけ）</small></div>' +
+      '<p class="oj-hint">上の「手がかり」に入れた番号を、帳票を提出して取引の記録に入れます。自社以外の組織が加わっている取引には書き込みません（提出すると相手に届くため）。</p>' +
+      '<div class="oid-repw-r"><label><span>帳票</span><select class="oid-repw-type">' + types.map(t => '<option value="' + t + '"' + (t === sel ? ' selected' : '') + '>' + esc(REP_W[t].name) + '</option>').join('') + '</select></label></div>';
+    h += items.length ? '<ul class="oid-repw-ul">' + items.map(x => '<li><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></li>').join('') + '</ul>'
+      : '<p class="oid-ferr">書き込む番号がありません。上の「手がかり」に本船名・ブッキング番号などを入れてください。</p>';
+    if (w.busy) h += '<p class="oj-hint">' + esc(w.busy) + '</p>';
+    if (w.err) h += '<p class="oid-ferr">' + esc(w.err) + '</p>';
+    if (w.done) h += '<p class="oid-ok">' + esc(w.done) + '</p>';
+    return h + '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oid="repw"' + (!items.length || w.busy ? ' disabled' : '') + '>📝 番号を書き込む（帳票を提出）</button></div></div>';
+  }
+  async function repWrite(sec) {
+    const p = _idp; if (!p || !p.trade || !p.trade.no || !isCpAdmin() || !window.CyberPort || (p.repw && p.repw.busy)) return;
+    const selEl = sec.querySelector('.oid-repw-type');
+    const type = selEl && REP_W[selEl.value] ? selEl.value : 'si';
+    const set = q => { if (_idp === p) { p.repw = Object.assign({ type }, q); idRerender(); } };
+    const k = repWriteKeys(p, type);
+    set({ busy: 'サイバーポートで、帳票と取引の相手先を確かめています…' });
+    let plan;
+    try { plan = await window.CyberPort.reportKeys(Object.assign({ dry: true }, k)); }
+    catch (e) { return set({ err: repErrText(e) }); }
+    if (!plan.changed || !plan.changed.length) return set({ done: '書き込む番号は、すでに' + REP_W[type].name + 'に入っています（変更なし）。' });
+    set({});
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({
+      title: 'サイバーポートに番号を書き込みますか？',
+      lines: ['取引：' + p.trade.no, '帳票：' + REP_W[type].name + (plan.existing ? '（いまある帳票を直して提出）' : '（新しく作って提出）')]
+        .concat(plan.changed.map(c => '・' + c))
+        .concat(['いまこの取引には自社の組織だけが加わっているため、相手先には届きません。']),
+      irreversible: '提出した帳票は、このアプリからは消せません（直すときはもう一度提出し直します）。',
+      okLabel: '書き込む' }) : false;
+    if (!ok) return;
+    set({ busy: 'サイバーポートに書き込んでいます（帳票を' + (plan.existing ? 'ロック → 更新 → 提出' : '作成 → 更新 → 提出') + '）…' });
+    try {
+      const r = await window.CyberPort.reportKeys(k);
+      set({ done: r.noChange ? '変更はありませんでした。' : '✓ ' + REP_W[type].name + 'を提出しました（' + (r.changed || []).length + ' 項目）。' });
+      toast('🛰 サイバーポートに番号を書き込みました', 'success', 4500);
+      if (r.logged === false) toast('⚠️ 書き込めましたが、記録（cp_write_log）を残せませんでした：' + (r.logError || '理由不明'), 'warn', 9000);
+      repLoad(p.kind, p.id, p.n);
+    } catch (e) { set({ err: repErrText(e) }); }
+  }
+  function repErrText(e) {
+    const c = e && e.code;
+    if (c === 'bad_op') return 'サーバー側（cp-proxy）が古いため書き込めません。cp-proxy を入れ直してください。';
+    return '書き込めませんでした：' + ((e && e.message) || e);
   }
   function idRerender() {
     if (_cur && $('opmModal') && !$('opmModal').hidden) render();
@@ -3460,6 +3527,7 @@
     else if (a === 'watch') idWatch(sec);
     else if (a === 'cpcreate') idCreate(kind, id, _idp ? _idp.n : 0);
     else if (a === 'reports') repLoad(kind, id, _idp ? _idp.n : 0);
+    else if (a === 'repw') repWrite(sec);
     else if (a === 'crreg') crRegister(kind, id, +b.dataset.n);
     else if (a === 'crbm') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
   });

@@ -309,6 +309,125 @@ function findSameTrade(data: unknown, name: string): { tradeNo: string; tradeNam
   }
   return null;
 }
+
+// ============================================================
+// 書き込み（第 2 段：帳票の提出で、取引の記録へ本船・ブッキング・B/L・コンテナ番号を入れる・管理者だけ）
+//   通すのは 2 種類の帳票（船積依頼書／ブッキング依頼書）の Create／Lock／Update／Submit／Unlock だけ。
+//   パスはここで決める（画面からは種類のキーと番号だけを受け取る）。
+// ============================================================
+const REPORT_TYPES: Record<string, { seg: string; key: string; name: string; ctn: boolean }> = {
+  si: { seg: 'ShippingInstructions', key: 'shippingInstruction', name: '船積依頼書（SI）', ctn: true },
+  bkr: { seg: 'BookingRequests', key: 'bookingRequest', name: 'ブッキング依頼書', ctn: false },
+};
+type ReportStep = 'create' | 'get' | 'lock' | 'update' | 'submit' | 'unlock';
+function reportOpPath(type: string, step: ReportStep, reportId = ''): string | null {
+  const t = REPORT_TYPES[type];
+  if (!t) return null;
+  const base = '/API/v2/Reports/' + t.seg + '/';
+  if (step === 'create') return base + 'Create';
+  if (!/^[A-Za-z0-9._-]{1,80}$/.test(reportId)) return null;
+  const word = { get: 'Get', lock: 'Lock', update: 'Update', submit: 'Submit', unlock: 'Unlock' }[step];
+  return base + word + '/' + reportId;
+}
+
+const REP_NO_RE = /^[A-Z0-9][A-Z0-9 ./_-]{0,39}$/;
+const REP_CTN_RE = /^[A-Z]{4}\d{7}$/;
+type ReportKeys = { vesselName: string; voyageNo: string; bookingNo: string; blNo: string; containers: string[] };
+function cleanNo(raw: unknown): string {
+  return String(raw == null ? '' : raw).normalize('NFKC').toUpperCase().replace(/[\s　]+/g, ' ').trim();
+}
+
+function validateReportKeys(input: unknown):
+  { ok: true; type: string; tradeNo: string; keys: ReportKeys } | { ok: false; reason: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: '送る内容が正しくありません' };
+  const o = input as Record<string, unknown>;
+  const type = typeof o.reportType === 'string' && REPORT_TYPES[o.reportType] ? o.reportType : '';
+  if (!type) return { ok: false, reason: '帳票の種類は 船積依頼書（si）か ブッキング依頼書（bkr）です' };
+  const tradeNo = cleanNo(o.tradeNo).replace(/ /g, '');
+  if (!/^[A-Z0-9_-]{4,40}$/.test(tradeNo)) return { ok: false, reason: '取引番号の形が正しくありません' };
+  const vesselName = cleanNo(o.vesselName), voyageNo = cleanNo(o.voyageNo).replace(/ /g, '');
+  const bookingNo = cleanNo(o.bookingNo).replace(/ /g, ''), blNo = cleanNo(o.blNo).replace(/ /g, '');
+  if (vesselName && (vesselName.length > 40 || !/^[A-Z0-9][A-Z0-9 .'&()/-]*$/.test(vesselName))) return { ok: false, reason: '本船名は英数字で 40 文字までです' };
+  for (const [v, label] of [[voyageNo, '航海番号'], [bookingNo, 'ブッキング番号'], [blNo, 'B/L 番号']] as const) {
+    if (v && !REP_NO_RE.test(v)) return { ok: false, reason: label + 'は英数字で 40 文字までです' };
+  }
+  const raw = Array.isArray(o.containers) ? o.containers : String(o.containers ?? '').split(/[\s,、;]+/);
+  const containers = [...new Set(raw.map((x) => cleanNo(x).replace(/ /g, '')).filter(Boolean))];
+  const bad = containers.filter((c) => !REP_CTN_RE.test(c));
+  if (bad.length) return { ok: false, reason: 'コンテナ番号の形が違います（英字4文字＋数字7桁）：' + bad.slice(0, 3).join('、') };
+  if (containers.length > 30) return { ok: false, reason: 'コンテナ番号は 30 本までです' };
+  if (!REPORT_TYPES[type].ctn && containers.length) return { ok: false, reason: 'ブッキング依頼書にはコンテナ番号を入れられません（船積依頼書を使ってください）' };
+  if (!REPORT_TYPES[type].ctn && blNo) return { ok: false, reason: 'ブッキング依頼書には B/L 番号を入れられません' };
+  if (!vesselName && !voyageNo && !bookingNo && !blNo && !containers.length) return { ok: false, reason: '書き込む番号が 1 つもありません' };
+  return { ok: true, type, tradeNo, keys: { vesselName, voyageNo, bookingNo, blNo, containers } };
+}
+
+const repArr = (x: unknown): unknown[] => Array.isArray(x) ? x : (x && typeof x === 'object' && Array.isArray((x as { items?: unknown }).items) ? (x as { items: unknown[] }).items : []);
+const repGv = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((a, k) => (a && typeof a === 'object' ? (a as Record<string, unknown>)[k] : undefined), o);
+
+// 取引のパートナーのうち、自社以外の組織（いれば提出は止める＝相手に届くため）
+function otherPartners(data: unknown, organizationId: string): { id: string; name: string }[] {
+  const out: { id: string; name: string }[] = [];
+  for (const p of repArr(data)) {
+    const id = String(repGv(p, 'organization.organizationId') ?? '');
+    if (!id || id === organizationId) continue;
+    out.push({ id, name: String(repGv(p, 'organization.organizationName') ?? repGv(p, 'organization.organizationNameEn') ?? id) });
+  }
+  return out;
+}
+
+// 取引の帳票の一覧から、その種類の帳票を探す（いちばん新しい 1 件）。他社が編集中なら editingByOther
+function findReport(data: unknown, type: string, organizationId: string):
+  { reportId: string; editingByOther: boolean; editingBySelf: boolean; applyType: string } | null {
+  const seg = REPORT_TYPES[type]?.seg;
+  if (!seg) return null;
+  let best: { reportId: string; editingByOther: boolean; editingBySelf: boolean; applyType: string; at: string } | null = null;
+  for (const r of repArr(data)) {
+    const path = String(repGv(r, 'inReport.reportType.apiPath') ?? '');
+    if (path.split('/').filter(Boolean).pop() !== seg) continue;
+    const reportId = String(repGv(r, 'inReport.reportId') ?? '');
+    if (!reportId) continue;
+    const editOrg = String(repGv(r, 'editing.byPartner.organization.organizationId') ?? '');
+    const at = String(repGv(r, 'updated.at') ?? repGv(r, 'created.at') ?? '');
+    const ed = !!repGv(r, 'isEditing');
+    const cand = { reportId, editingByOther: ed && !!editOrg && editOrg !== organizationId, editingBySelf: ed && editOrg === organizationId, applyType: String(repGv(r, 'applyType') ?? ''), at };
+    if (!best || cand.at > best.at) best = cand;
+  }
+  return best ? { reportId: best.reportId, editingByOther: best.editingByOther, editingBySelf: best.editingBySelf, applyType: best.applyType } : null;
+}
+
+// 帳票の中身へ番号を入れる（入れる値があるところだけ・ほかの項目はそのまま）。変えた項目の一覧も返す
+function applyKeysToReport(obj: unknown, type: string, k: ReportKeys): { body: Record<string, unknown>; changed: string[] } {
+  const body = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? JSON.parse(JSON.stringify(obj)) as Record<string, unknown> : {};
+  const changed: string[] = [];
+  const setIn = (o: Record<string, unknown>, field: string, v: string, label: string) => {
+    if (!v) return;
+    if (String(o[field] ?? '') !== v) { o[field] = v; changed.push(label + '：' + v); }
+  };
+  const vessel = (body.vessel && typeof body.vessel === 'object') ? body.vessel as Record<string, unknown> : (body.vessel = {}) as Record<string, unknown>;
+  setIn(vessel, 'vesselName', k.vesselName, '本船名');
+  setIn(vessel, 'voyageNo', k.voyageNo, '航海番号');
+  setIn(vessel, 'bookingNo', k.bookingNo, 'ブッキング番号');
+  if (REPORT_TYPES[type]?.ctn) {
+    if (k.blNo) {
+      const bl = (body.billOfLadingDetail && typeof body.billOfLadingDetail === 'object') ? body.billOfLadingDetail as Record<string, unknown> : (body.billOfLadingDetail = {}) as Record<string, unknown>;
+      setIn(bl, 'blNo', k.blNo, 'B/L 番号');
+    }
+    if (k.containers.length) {
+      const allKey = 'containerWithSpecificationStatusReeferAndVgmsAll', listKey = 'containerWithSpecificationStatusReeferAndVgms';
+      const all = (body[allKey] && typeof body[allKey] === 'object') ? body[allKey] as Record<string, unknown> : (body[allKey] = {}) as Record<string, unknown>;
+      const list = Array.isArray(all[listKey]) ? all[listKey] as Record<string, unknown>[] : [];
+      const have = new Set(list.map((x) => cleanNo(repGv(x, 'container.containerNo')).replace(/ /g, '')));
+      for (const c of k.containers) {
+        if (have.has(c)) continue;
+        list.push({ container: { containerNo: c } }); have.add(c); changed.push('コンテナ番号：' + c);
+      }
+      all[listKey] = list;
+      all.totalNumberOfContainers = list.length;
+    }
+  }
+  return { body, changed };
+}
 // ======== logic.ts ここまで ========
 
 // ======== watch.ts（動静の自動確認の判断・実行器）ここから ========
@@ -918,7 +1037,7 @@ async function getUserToken(force = false, write = false): Promise<string> {
 // ---------- 書き込み API を 1 回だけ呼ぶ ----------
 // 取引の作成は「やり直すと 2 件できる」おそれがあるため、通信エラー・5xx でも自動ではやり直さない。
 // 認証切れ（401＝相手は処理していない）のときだけ、トークンを取り直して 1 回やり直す。
-async function callWrite(path: string, payload: unknown): Promise<{ status: number; data: unknown }> {
+async function callWrite(path: string, payload: unknown, method: 'POST' | 'PATCH' = 'POST', what = '取引'): Promise<{ status: number; data: unknown }> {
   const c = cfg();
   for (let pass = 0; pass < 2; pass++) {
     const clientToken = await getClientToken(pass > 0);
@@ -926,13 +1045,13 @@ async function callWrite(path: string, payload: unknown): Promise<{ status: numb
     let r: Response;
     try {
       r = await fetch(c.base + path, {
-        method: 'POST',
+        method,
         headers: { 'X-Authorization': clientToken, Authorization: 'Bearer ' + userToken, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(30_000),
       });
     } catch (_e) {
-      throw new CpError('write_unknown', 502, 'サイバーポートからの返事が届きませんでした。取引ができているかもしれないので、もう一度「サイバーポートで確認」してから作り直してください');
+      throw new CpError('write_unknown', 502, 'サイバーポートからの返事が届きませんでした。' + what + 'が書き込まれているかもしれないので、もう一度「サイバーポートで確認」してから、やり直してください');
     }
     const text = await r.text().catch(() => '');
     if (r.ok) {
@@ -942,8 +1061,9 @@ async function callWrite(path: string, payload: unknown): Promise<{ status: numb
     }
     if (r.status === 401 && pass === 0) { _clientTok = null; _writeTok = null; continue; }
     const cls = classifyStatus(r.status);
-    const msg = r.status === 403 ? 'サイバーポートに書き込みを拒否されました（API接続用ユーザー・組織に取引を作る権限があるか確認してください）'
-      : r.status >= 500 ? 'サイバーポート側のエラーです。取引ができているかもしれないので、もう一度「サイバーポートで確認」してから作り直してください'
+    const msg = r.status === 403 ? 'サイバーポートに書き込みを拒否されました（API接続用ユーザー・組織に' + what + 'を書き込む権限があるか確認してください）'
+      : r.status >= 500 ? 'サイバーポート側のエラーです。' + what + 'が書き込まれているかもしれないので、もう一度「サイバーポートで確認」してから、やり直してください'
+      : r.status === 400 ? 'サイバーポートが内容を受け付けませんでした（' + what + '）'
       : cls.message;
     throw new CpError(r.status >= 500 ? 'write_unknown' : cls.kind, 502, msg, { upstreamStatus: r.status, detail: truncate(text, 300) });
   }
@@ -976,6 +1096,7 @@ async function writeLog(row: Record<string, unknown>): Promise<{ logged: boolean
 
 const writeHits = new Map<string, number[]>();
 async function handleWrite(req: Request, user: { email: string; admin: () => Promise<boolean> }, body: Record<string, unknown>): Promise<Response> {
+  if (body.op === 'report_keys') return await handleReportKeys(req, user, body);
   if (body.op !== 'trade_create' || !writeOpPath(body.op)) return fail(req, 400, 'bad_op', '不明な書き込みです');
   if (!(await user.admin())) return fail(req, 403, 'not_admin', 'サイバーポートへの書き込みは管理者だけができます');
   if (!allowRate(writeHits, user.email, Date.now(), 5, 10 * 60_000)) return fail(req, 429, 'rate_limited', '書き込みが続いています。10 分ほど待ってください');
@@ -999,6 +1120,79 @@ async function handleWrite(req: Request, user: { email: string; admin: () => Pro
     return json(req, { ok: true, op: 'trade_create', status: res.status, data: res.data, tradeNo, ...lg });
   } catch (e) {
     if (e instanceof CpError) await writeLog({ ...log, ok: false, status: (e.extra.upstreamStatus as number) ?? null, error: e.code });
+    throw e;
+  }
+}
+
+// ---------- 帳票の提出で、取引の記録へ番号を入れる（管理者だけ）----------
+//   ①取引のパートナーに自社以外がいたら止める（提出すると相手に届くため）
+//   ②同じ種類の帳票があればそれをロックして使う／無ければ作る
+//   ③中身を取り、番号だけ差し替えて保存（Update）→ 提出（Submit）
+//   途中で止まったら、ロックを外す（Unlock）。dry:true は①②と変更の見込みだけ返す（書き込まない）
+async function handleReportKeys(req: Request, user: { email: string; admin: () => Promise<boolean> }, body: Record<string, unknown>): Promise<Response> {
+  if (!(await user.admin())) return fail(req, 403, 'not_admin', 'サイバーポートへの書き込みは管理者だけができます');
+  const dry = body.dry === true;
+  if (!dry && !allowRate(writeHits, user.email, Date.now(), 5, 10 * 60_000)) return fail(req, 429, 'rate_limited', '書き込みが続いています。10 分ほど待ってください');
+  const c = cfg();
+  if (!ORG_ID_RE.test(c.organizationId)) return fail(req, 503, 'cp_not_configured', '組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません');
+  const v = validateReportKeys(body);
+  if (!v.ok) return fail(req, 400, 'bad_input', v.reason);
+  const t = REPORT_TYPES[v.type], org = c.organizationId, tn = encodeURIComponent(v.tradeNo);
+  const pr = await callGet('/API/v2/Trades/Partners/GetList/' + tn);
+  const others = otherPartners(pr.data, org);
+  if (others.length) {
+    return fail(req, 409, 'has_partners', 'この取引には自社以外の組織（' + others.map((o) => o.name).slice(0, 3).join('、') + '）が加わっています。提出すると相手に届くため、いまは書き込めません', { partners: others });
+  }
+  const list = await callGet('/API/v2/Trades/Reports/GetList/' + tn);
+  const found = findReport(list.data, v.type, org);
+  if (found?.editingByOther) return fail(req, 409, 'editing_by_other', 'この帳票はほかの組織が編集中です');
+  if (found?.editingBySelf) return fail(req, 409, 'editing_by_self', 'この帳票は自社のだれかが編集中（ロック中）です。サイバーポートの画面で編集を終えてから、やり直してください');
+  let current: unknown = {};
+  if (found) {
+    const g = await callGet(reportOpPath(v.type, 'get', found.reportId) as string);
+    current = (g.data && typeof g.data === 'object') ? (g.data as Record<string, unknown>)[t.key] : {};
+  }
+  const plan = applyKeysToReport(current, v.type, v.keys);
+  if (dry) {
+    return json(req, { ok: true, dry: true, reportType: v.type, reportName: t.name, tradeNo: v.tradeNo, existing: found ? { reportId: found.reportId, applyType: found.applyType } : null, changed: plan.changed });
+  }
+  if (found && !plan.changed.length) return json(req, { ok: true, op: 'report_keys', noChange: true, reportId: found.reportId, changed: [] });
+  const log = { who: user.email, op: 'report_keys', trade_name: t.name, trade_type: v.type, organization_id: org, trade_no: v.tradeNo };
+  let reportId = found?.reportId || '', stage = 'create', locked = false;
+  try {
+    let obj: unknown = current;
+    if (found) {
+      stage = 'lock';
+      await callWrite(reportOpPath(v.type, 'lock', reportId) as string, { organizationId: org }, 'PATCH', '帳票');
+      locked = true;
+      // ロックしたあとに中身を取り直す（調べたあとに変わっていても上書きしないように）
+      stage = 'get';
+      const g2 = await callGet(reportOpPath(v.type, 'get', reportId) as string);
+      obj = (g2.data && typeof g2.data === 'object') ? (g2.data as Record<string, unknown>)[t.key] : {};
+    } else {
+      const cr = await callWrite(reportOpPath(v.type, 'create') as string, { organizationId: org, tradeNo: v.tradeNo, bookingNo: v.keys.bookingNo || undefined, blNo: t.ctn ? (v.keys.blNo || undefined) : undefined, message: 'フォワーダー支援から作成' }, 'POST', '帳票');
+      const d = (cr.data && typeof cr.data === 'object') ? cr.data as Record<string, unknown> : {};
+      reportId = String(d.reportId ?? '');
+      if (!reportId) throw new CpError('write_unknown', 502, '帳票は作られたかもしれませんが、帳票の番号が返ってきませんでした。サイバーポートの画面で確認してください');
+      locked = true;
+      obj = d[t.key] ?? {};
+    }
+    const next = applyKeysToReport(obj, v.type, v.keys);
+    stage = 'update';
+    await callWrite(reportOpPath(v.type, 'update', reportId) as string, { organizationId: org, [t.key]: next.body, message: 'フォワーダー支援から番号を更新' }, 'PATCH', '帳票');
+    stage = 'submit';
+    await callWrite(reportOpPath(v.type, 'submit', reportId) as string, { organizationId: org, message: 'フォワーダー支援から提出' }, 'PATCH', '帳票');
+    locked = false;
+    const lg = await writeLog({ ...log, ok: true, status: 204, error: null });
+    console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'write', op: 'report_keys', type: v.type, created: !found, logged: lg.logged }));
+    return json(req, { ok: true, op: 'report_keys', reportId, created: !found, reportName: t.name, changed: next.changed, ...lg });
+  } catch (e) {
+    let unlocked = false;
+    if (locked && reportId) {
+      try { await callWrite(reportOpPath(v.type, 'unlock', reportId) as string, { organizationId: org }, 'PATCH', '帳票'); unlocked = true; } catch (_e) { /* ロックの解除に失敗しても元のエラーを返す */ }
+    }
+    const lg = await writeLog({ ...log, ok: false, status: e instanceof CpError ? ((e.extra.upstreamStatus as number) ?? null) : null, error: (e instanceof CpError ? e.code : 'internal') + ':' + stage });
+    if (e instanceof CpError) return fail(req, e.status, e.code, e.message + '（段階：' + stage + (reportId ? '・帳票 ' + reportId : '') + (locked ? (unlocked ? '・ロックは外しました' : '・ロックが残っている可能性があります') : '') + '）', { ...e.extra, stage, reportId, ...lg });
     throw e;
   }
 }

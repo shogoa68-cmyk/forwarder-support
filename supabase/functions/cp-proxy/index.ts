@@ -37,7 +37,7 @@
 // 手順は docs/サイバーポート連携-セットアップ.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { allowRate, backoffMs, buildQuery, classifyStatus, findSameTrade, formBody, isOriginAllowed, matchAllowed, parseOrigins, resolveConfig, safeEqual, tokenFromResponse, truncate, validateTradeCreate, withOrgPath, writeOpPath } from './logic.ts';
+import { allowRate, backoffMs, buildQuery, classifyStatus, findSameTrade, formBody, isOriginAllowed, matchAllowed, parseOrigins, resolveConfig, safeEqual, tokenFromResponse, truncate, validateTradeCreate, withOrgPath, writeOpPath, ORG_ID_RE, REPORT_TYPES, reportOpPath, validateReportKeys, otherPartners, findReport, applyKeysToReport } from './logic.ts';
 import { runWatchBatch } from './watch.ts';
 import type { TargetResult, WatchTarget } from './watch.ts';
 
@@ -196,7 +196,7 @@ async function getUserToken(force = false, write = false): Promise<string> {
 // ---------- 書き込み API を 1 回だけ呼ぶ ----------
 // 取引の作成は「やり直すと 2 件できる」おそれがあるため、通信エラー・5xx でも自動ではやり直さない。
 // 認証切れ（401＝相手は処理していない）のときだけ、トークンを取り直して 1 回やり直す。
-async function callWrite(path: string, payload: unknown): Promise<{ status: number; data: unknown }> {
+async function callWrite(path: string, payload: unknown, method: 'POST' | 'PATCH' = 'POST', what = '取引'): Promise<{ status: number; data: unknown }> {
   const c = cfg();
   for (let pass = 0; pass < 2; pass++) {
     const clientToken = await getClientToken(pass > 0);
@@ -204,13 +204,13 @@ async function callWrite(path: string, payload: unknown): Promise<{ status: numb
     let r: Response;
     try {
       r = await fetch(c.base + path, {
-        method: 'POST',
+        method,
         headers: { 'X-Authorization': clientToken, Authorization: 'Bearer ' + userToken, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(30_000),
       });
     } catch (_e) {
-      throw new CpError('write_unknown', 502, 'サイバーポートからの返事が届きませんでした。取引ができているかもしれないので、もう一度「サイバーポートで確認」してから作り直してください');
+      throw new CpError('write_unknown', 502, 'サイバーポートからの返事が届きませんでした。' + what + 'が書き込まれているかもしれないので、もう一度「サイバーポートで確認」してから、やり直してください');
     }
     const text = await r.text().catch(() => '');
     if (r.ok) {
@@ -220,8 +220,9 @@ async function callWrite(path: string, payload: unknown): Promise<{ status: numb
     }
     if (r.status === 401 && pass === 0) { _clientTok = null; _writeTok = null; continue; }
     const cls = classifyStatus(r.status);
-    const msg = r.status === 403 ? 'サイバーポートに書き込みを拒否されました（API接続用ユーザー・組織に取引を作る権限があるか確認してください）'
-      : r.status >= 500 ? 'サイバーポート側のエラーです。取引ができているかもしれないので、もう一度「サイバーポートで確認」してから作り直してください'
+    const msg = r.status === 403 ? 'サイバーポートに書き込みを拒否されました（API接続用ユーザー・組織に' + what + 'を書き込む権限があるか確認してください）'
+      : r.status >= 500 ? 'サイバーポート側のエラーです。' + what + 'が書き込まれているかもしれないので、もう一度「サイバーポートで確認」してから、やり直してください'
+      : r.status === 400 ? 'サイバーポートが内容を受け付けませんでした（' + what + '）'
       : cls.message;
     throw new CpError(r.status >= 500 ? 'write_unknown' : cls.kind, 502, msg, { upstreamStatus: r.status, detail: truncate(text, 300) });
   }
@@ -254,6 +255,7 @@ async function writeLog(row: Record<string, unknown>): Promise<{ logged: boolean
 
 const writeHits = new Map<string, number[]>();
 async function handleWrite(req: Request, user: { email: string; admin: () => Promise<boolean> }, body: Record<string, unknown>): Promise<Response> {
+  if (body.op === 'report_keys') return await handleReportKeys(req, user, body);
   if (body.op !== 'trade_create' || !writeOpPath(body.op)) return fail(req, 400, 'bad_op', '不明な書き込みです');
   if (!(await user.admin())) return fail(req, 403, 'not_admin', 'サイバーポートへの書き込みは管理者だけができます');
   if (!allowRate(writeHits, user.email, Date.now(), 5, 10 * 60_000)) return fail(req, 429, 'rate_limited', '書き込みが続いています。10 分ほど待ってください');
@@ -277,6 +279,79 @@ async function handleWrite(req: Request, user: { email: string; admin: () => Pro
     return json(req, { ok: true, op: 'trade_create', status: res.status, data: res.data, tradeNo, ...lg });
   } catch (e) {
     if (e instanceof CpError) await writeLog({ ...log, ok: false, status: (e.extra.upstreamStatus as number) ?? null, error: e.code });
+    throw e;
+  }
+}
+
+// ---------- 帳票の提出で、取引の記録へ番号を入れる（管理者だけ）----------
+//   ①取引のパートナーに自社以外がいたら止める（提出すると相手に届くため）
+//   ②同じ種類の帳票があればそれをロックして使う／無ければ作る
+//   ③中身を取り、番号だけ差し替えて保存（Update）→ 提出（Submit）
+//   途中で止まったら、ロックを外す（Unlock）。dry:true は①②と変更の見込みだけ返す（書き込まない）
+async function handleReportKeys(req: Request, user: { email: string; admin: () => Promise<boolean> }, body: Record<string, unknown>): Promise<Response> {
+  if (!(await user.admin())) return fail(req, 403, 'not_admin', 'サイバーポートへの書き込みは管理者だけができます');
+  const dry = body.dry === true;
+  if (!dry && !allowRate(writeHits, user.email, Date.now(), 5, 10 * 60_000)) return fail(req, 429, 'rate_limited', '書き込みが続いています。10 分ほど待ってください');
+  const c = cfg();
+  if (!ORG_ID_RE.test(c.organizationId)) return fail(req, 503, 'cp_not_configured', '組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません');
+  const v = validateReportKeys(body);
+  if (!v.ok) return fail(req, 400, 'bad_input', v.reason);
+  const t = REPORT_TYPES[v.type], org = c.organizationId, tn = encodeURIComponent(v.tradeNo);
+  const pr = await callGet('/API/v2/Trades/Partners/GetList/' + tn);
+  const others = otherPartners(pr.data, org);
+  if (others.length) {
+    return fail(req, 409, 'has_partners', 'この取引には自社以外の組織（' + others.map((o) => o.name).slice(0, 3).join('、') + '）が加わっています。提出すると相手に届くため、いまは書き込めません', { partners: others });
+  }
+  const list = await callGet('/API/v2/Trades/Reports/GetList/' + tn);
+  const found = findReport(list.data, v.type, org);
+  if (found?.editingByOther) return fail(req, 409, 'editing_by_other', 'この帳票はほかの組織が編集中です');
+  if (found?.editingBySelf) return fail(req, 409, 'editing_by_self', 'この帳票は自社のだれかが編集中（ロック中）です。サイバーポートの画面で編集を終えてから、やり直してください');
+  let current: unknown = {};
+  if (found) {
+    const g = await callGet(reportOpPath(v.type, 'get', found.reportId) as string);
+    current = (g.data && typeof g.data === 'object') ? (g.data as Record<string, unknown>)[t.key] : {};
+  }
+  const plan = applyKeysToReport(current, v.type, v.keys);
+  if (dry) {
+    return json(req, { ok: true, dry: true, reportType: v.type, reportName: t.name, tradeNo: v.tradeNo, existing: found ? { reportId: found.reportId, applyType: found.applyType } : null, changed: plan.changed });
+  }
+  if (found && !plan.changed.length) return json(req, { ok: true, op: 'report_keys', noChange: true, reportId: found.reportId, changed: [] });
+  const log = { who: user.email, op: 'report_keys', trade_name: t.name, trade_type: v.type, organization_id: org, trade_no: v.tradeNo };
+  let reportId = found?.reportId || '', stage = 'create', locked = false;
+  try {
+    let obj: unknown = current;
+    if (found) {
+      stage = 'lock';
+      await callWrite(reportOpPath(v.type, 'lock', reportId) as string, { organizationId: org }, 'PATCH', '帳票');
+      locked = true;
+      // ロックしたあとに中身を取り直す（調べたあとに変わっていても上書きしないように）
+      stage = 'get';
+      const g2 = await callGet(reportOpPath(v.type, 'get', reportId) as string);
+      obj = (g2.data && typeof g2.data === 'object') ? (g2.data as Record<string, unknown>)[t.key] : {};
+    } else {
+      const cr = await callWrite(reportOpPath(v.type, 'create') as string, { organizationId: org, tradeNo: v.tradeNo, bookingNo: v.keys.bookingNo || undefined, blNo: t.ctn ? (v.keys.blNo || undefined) : undefined, message: 'フォワーダー支援から作成' }, 'POST', '帳票');
+      const d = (cr.data && typeof cr.data === 'object') ? cr.data as Record<string, unknown> : {};
+      reportId = String(d.reportId ?? '');
+      if (!reportId) throw new CpError('write_unknown', 502, '帳票は作られたかもしれませんが、帳票の番号が返ってきませんでした。サイバーポートの画面で確認してください');
+      locked = true;
+      obj = d[t.key] ?? {};
+    }
+    const next = applyKeysToReport(obj, v.type, v.keys);
+    stage = 'update';
+    await callWrite(reportOpPath(v.type, 'update', reportId) as string, { organizationId: org, [t.key]: next.body, message: 'フォワーダー支援から番号を更新' }, 'PATCH', '帳票');
+    stage = 'submit';
+    await callWrite(reportOpPath(v.type, 'submit', reportId) as string, { organizationId: org, message: 'フォワーダー支援から提出' }, 'PATCH', '帳票');
+    locked = false;
+    const lg = await writeLog({ ...log, ok: true, status: 204, error: null });
+    console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'write', op: 'report_keys', type: v.type, created: !found, logged: lg.logged }));
+    return json(req, { ok: true, op: 'report_keys', reportId, created: !found, reportName: t.name, changed: next.changed, ...lg });
+  } catch (e) {
+    let unlocked = false;
+    if (locked && reportId) {
+      try { await callWrite(reportOpPath(v.type, 'unlock', reportId) as string, { organizationId: org }, 'PATCH', '帳票'); unlocked = true; } catch (_e) { /* ロックの解除に失敗しても元のエラーを返す */ }
+    }
+    const lg = await writeLog({ ...log, ok: false, status: e instanceof CpError ? ((e.extra.upstreamStatus as number) ?? null) : null, error: (e instanceof CpError ? e.code : 'internal') + ':' + stage });
+    if (e instanceof CpError) return fail(req, e.status, e.code, e.message + '（段階：' + stage + (reportId ? '・帳票 ' + reportId : '') + (locked ? (unlocked ? '・ロックは外しました' : '・ロックが残っている可能性があります') : '') + '）', { ...e.extra, stage, reportId, ...lg });
     throw e;
   }
 }
