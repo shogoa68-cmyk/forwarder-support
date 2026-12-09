@@ -292,12 +292,14 @@
     const m = String(s || '').match(new RegExp('\\b(' + _CCY_ALL + ')\\b', 'i'));
     return m ? (m[1].toUpperCase() === 'RMB' ? 'CNY' : m[1].toUpperCase()) : '';
   }
+  // 表の単位のセルの「PER CNTR」「per BL」は「PER」を外す（「PERIOD」などの語は変えない）
+  const _tblUnit = c => String(c || '').replace(/^per\s+(?=\S)/i, '').trim();
   function _tableRow(cells, cols) {
     const plain = s => /^[\d,]+(?:\.\d+)?$/.test(s) ? _num(s) : null;
     let name = '', qty = null, unit = '', note = '', price = null, ccy = '', amt = null;
     if (cols) {
       const c = k => cols[k] != null ? (cells[cols[k]] || '') : '';
-      name = c('name'); unit = c('unit'); note = c('note'); qty = plain(c('qty'));
+      name = c('name'); unit = _tblUnit(c('unit')); note = c('note'); qty = plain(c('qty'));
       const pm = _findMoneyAll(c('price'))[0], am = _findMoneyAll(c('amount'))[0];
       ccy = (pm && pm.ccy) || (am && am.ccy) || c('ccy').toUpperCase() || _ccyInText(cols._hdr[cols.price]) || _ccyInText(cols._hdr[cols.amount]);
       price = pm ? pm.v : plain(c('price'));
@@ -312,7 +314,7 @@
         else if (plain(c) != null && !name) numCells.push(plain(c));
         else if (plain(c) != null) numCells.push(plain(c));
         else if (!name) name = c;
-        else if (!unit && c.length <= 8) unit = c;
+        else if (!unit && _tblUnit(c).length <= 8) unit = _tblUnit(c);
         else if (!note) note = c;
       });
       if (!moneyCells.length) return null;

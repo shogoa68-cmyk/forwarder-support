@@ -80,7 +80,8 @@ window.SharedCalc = (function () {
    *  画面・出力に出す CW はこれに統一する（docs/バグ台帳.md の F）。 */
   function airChargeableWeight(weightKg, volWeightKg) {
     const cw = Math.max(weightKg || 0, volWeightKg || 0);
-    return Math.ceil(cw * 2) / 2;
+    // 小数の誤差（10.000000000000002 など）で 0.5kg 余計に切り上がらないよう、小数 6 桁で丸めてから切り上げる
+    return Math.ceil(Math.round(cw * 2 * 1e6) / 1e6) / 2;
   }
 
   /** CW 表示用フォーマット。0.5kg 精度を保ったまま整数部を 3 桁カンマ区切りで返す。

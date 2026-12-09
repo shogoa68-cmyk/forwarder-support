@@ -68,7 +68,20 @@ const ALLOWED_GET: { name: string; re: RegExp }[] = [
   // シークレットトークンを含むため、意図して許可しない。
   { name: 'Master/NotifiableOperations/GetList', re: /^\/API\/v2\/Master\/NotifiableOperations\/GetList$/ },
   { name: 'Master/NotifiableOperations/Get', re: new RegExp('^/API/v2/Master/NotifiableOperations/Get/' + SEG + '$') },
+  // 取引の中の帳票（読み取りだけ）。帳票の作成・保存・提出（Reports/*/Create|Update|Submit）は含めない。
+  { name: 'Trades/Reports/GetList', re: new RegExp('^/API/v2/Trades/Reports/GetList/' + SEG + '$') },
+  { name: 'Trades/Reports/Get', re: new RegExp('^/API/v2/Trades/Reports/Get/' + SEG + '$') },
+  // 作れる帳票の種類。組織 ID は画面からは渡さず、サーバーが CP_ORGANIZATION_ID を後ろに付ける（withOrgPath）
+  { name: 'Trades/Reports/Creatable', re: new RegExp('^/API/v2/Trades/Reports/GetCreatable/' + SEG + '$') },
 ];
+
+// 組織 ID が要る読み取り API のパスに、サーバーの組織 ID を付ける（画面は組織 ID を知らない）。
+// 付ける必要が無い API はそのまま返す。組織 ID が無い・形が違うときは null（呼ばない）。
+function withOrgPath(name: string, path: string, organizationId: string): string | null {
+  if (name !== 'Trades/Reports/Creatable') return path;
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(organizationId || '')) return null;
+  return path + '/' + organizationId;
+}
 
 function matchAllowed(path: unknown): string | null {
   if (typeof path !== 'string' || path.length > 300) return null;
@@ -938,14 +951,27 @@ async function callWrite(path: string, payload: unknown): Promise<{ status: numb
 }
 
 // ---------- 書き込みの記録（だれが・いつ・何を）。表が無くても書き込みそのものは止めない ----------
-async function writeLog(row: Record<string, unknown>): Promise<void> {
+// 戻り値：記録できたか（できなかったときは理由）。画面にも返して、記録の失敗に気づけるようにする
+async function writeLog(row: Record<string, unknown>): Promise<{ logged: boolean; logError?: string }> {
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!key) return;
+  if (!key) {
+    console.warn(JSON.stringify({ event: 'write_log_failed', error: 'no_service_key' }));
+    return { logged: false, logError: 'サーバーの鍵（SUPABASE_SERVICE_ROLE_KEY）が読めません' };
+  }
   try {
     const sb = createClient(SB_URL, key, { auth: { persistSession: false } });
     const r = await sb.from('cp_write_log').insert(row);
-    if (r.error) console.warn(JSON.stringify({ event: 'write_log_failed', error: truncate(r.error.message, 200) }));
-  } catch (_e) { /* 記録の失敗で本体を止めない */ }
+    if (r.error) {
+      const msg = truncate(String(r.error.message || r.error.code || 'insert_failed'), 200);
+      console.warn(JSON.stringify({ event: 'write_log_failed', error: msg, code: r.error.code ?? null }));
+      return { logged: false, logError: msg };
+    }
+    return { logged: true };
+  } catch (e) {
+    const msg = truncate(String((e as Error)?.message || e), 200);
+    console.warn(JSON.stringify({ event: 'write_log_failed', error: msg }));
+    return { logged: false, logError: msg };
+  }
 }
 
 const writeHits = new Map<string, number[]>();
@@ -961,16 +987,16 @@ async function handleWrite(req: Request, user: { email: string; admin: () => Pro
   const s = await callGet('/API/v2/Trades/Search' + (buildQuery({ keyword: v.body.tradeName }) as { qs: string }).qs);
   const same = findSameTrade(s.data, v.body.tradeName);
   if (same) {
-    await writeLog({ ...log, ok: false, trade_no: same.tradeNo, error: 'exists' });
-    return fail(req, 409, 'exists', 'サイバーポートに同じ取引がすでにあります（取引番号 ' + same.tradeNo + '）', { tradeNo: same.tradeNo, tradeName: same.tradeName });
+    const lg = await writeLog({ ...log, ok: false, trade_no: same.tradeNo, error: 'exists' });
+    return fail(req, 409, 'exists', 'サイバーポートに同じ取引がすでにあります（取引番号 ' + same.tradeNo + '）', { tradeNo: same.tradeNo, tradeName: same.tradeName, ...lg });
   }
   try {
     const res = await callWrite(writeOpPath('trade_create') as string, v.body);
     const d = (res.data && typeof res.data === 'object' ? res.data : {}) as Record<string, unknown>;
     const tradeNo = String(d.tradeNo ?? '');
-    await writeLog({ ...log, ok: true, trade_no: tradeNo || null, status: res.status });
-    console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'write', op: 'trade_create', status: res.status }));
-    return json(req, { ok: true, op: 'trade_create', status: res.status, data: res.data, tradeNo });
+    const lg = await writeLog({ ...log, ok: true, trade_no: tradeNo || null, status: res.status });
+    console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'write', op: 'trade_create', status: res.status, logged: lg.logged }));
+    return json(req, { ok: true, op: 'trade_create', status: res.status, data: res.data, tradeNo, ...lg });
   } catch (e) {
     if (e instanceof CpError) await writeLog({ ...log, ok: false, status: (e.extra.upstreamStatus as number) ?? null, error: e.code });
     throw e;
@@ -1058,6 +1084,8 @@ async function handleWatchRun(req: Request): Promise<Response> {
       if (r.status === 'ok') {   // 該当なし・失敗のときは前回の写しを残す
         upd.snapshot = r.items; upd.urgent_at = r.urgent_at; upd.state = r.state; upd.state_note = r.state_note;
         if (r.state !== (tg?.state ?? 'active')) upd.state_at = r.checked_at;
+      } else if (r.status === 'nodata' && (tg?.state ?? 'active') === 'active') {
+        upd.state_note = r.state_note;   // 該当なしの理由（番号がまだ無い／COLINS にまだ無い）を残す
       }
       const u = await sb.from('cp_watch_targets').update(upd).eq('preset_id', r.preset_id);
       if (u.error) throw new Error(truncate(u.error.message, 200));
@@ -1139,7 +1167,9 @@ Deno.serve(async (req: Request) => {
       if (!name) return fail(req, 403, 'path_not_allowed', 'この API は許可されていません（読み取り用の一部だけ使えます）');
       const q = buildQuery(body.query);
       if (!q.ok) return fail(req, 400, 'bad_query', q.reason);
-      const res = await callGet((body.path as string) + q.qs);
+      const full = withOrgPath(name, body.path as string, cfg().organizationId);
+      if (!full) return fail(req, 503, 'cp_not_configured', '組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません');
+      const res = await callGet(full + q.qs);
       console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'get', api: name, status: res.status }));
       return json(req, { ok: true, api: name, status: res.status, data: res.data });
     }

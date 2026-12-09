@@ -141,6 +141,7 @@
 .ptr-pop { position: fixed; z-index: 10080; width: min(420px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; padding: 12px 14px; border: 1px solid #d0d5dd; border-radius: 10px; background: #fff; color: #1d2433; box-shadow: 0 10px 28px rgba(16, 24, 40, .18); font-size: 14px; }
 .ptr-pop .ptr-h { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .ptr-pop .ptr-h b { flex: 1; font-size: 15px; }
+.ptr-pop .ptr-h .ptr-sv { color: #475467; font-weight: 700; }
 .ptr-pop .ptr-x { width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; font-size: 16px; cursor: pointer; }
 .ptr-pop .ptr-note { margin: 0 0 10px; color: #475467; font-size: 13px; line-height: 1.6; }
 .ptr-pop .ptr-empty { margin: 8px 0; color: #9a4a06; font-size: 13px; }

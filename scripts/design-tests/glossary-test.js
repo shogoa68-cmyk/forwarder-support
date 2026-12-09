@@ -127,6 +127,11 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('記事の中の言葉を選べる（試験の準備）',await sel('取扱量'),null);await p.waitForTimeout(400);
  const pk=await p.evaluate(()=>{const e=document.getElementById('glPick');return e?e.textContent:null;});
  ok('用語集に無い言葉を選ぶと［用語集に登録］のボタン',pk&&/「取扱量」を用語集に登録/.test(pk),pk);
+ if(W<600){
+  ok('スマホは選んだ文字の近くではなく画面の下の帯（OS のメニューと重ならない）',await p.evaluate(()=>{const e=document.getElementById('glPick');const r=e.getBoundingClientRect();return e.classList.contains('is-dock')&&r.bottom<=innerHeight&&r.bottom>innerHeight-80&&r.width>innerWidth-40;}),null);
+  await p.evaluate(()=>{const b=document.querySelector('#inModal .in-drawer-body');b&&b.dispatchEvent(new Event('scroll'));window.dispatchEvent(new Event('scroll'));});
+  ok('スマホの帯はスクロールしても消えない',await p.evaluate(()=>!!document.getElementById('glPick')),null);
+ } else ok('PC は選んだ文字の近くに出す（帯にしない）',await p.evaluate(()=>!document.getElementById('glPick').classList.contains('is-dock')),null);
  if(OUT) await p.screenshot({path:OUT+'/glossary-pick'+(W<600?'-phone':'')+'.png'});
  await p.evaluate(()=>document.querySelector('#glPick [data-gl-pick="add"]').click());await p.waitForTimeout(150);
  ok('押すと登録の窓・用語が入りひと言に焦点・記事は開いたまま',await p.evaluate(()=>{const f=document.querySelector('#glAdd form');return !!f&&f.querySelector('[name="term"]').value==='取扱量'&&document.activeElement===f.querySelector('[name="short"]')&&!!document.getElementById('inModal')&&!document.getElementById('glPick');}),null);

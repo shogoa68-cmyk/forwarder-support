@@ -1901,8 +1901,12 @@
       const status = ((isCloud ? p.status : f['qf-status']) || '').trim();
       // 通常は受注率の分母になる「提示後」だけ。lostMode のときは失注・辞退（理由の内訳用）
       if (lostMode ? !(status === '失注' || status === '辞退') : !_isSent(status)) return;
+      const fp = _firstPresentedOf(f);
       out.push({
         status, ts,
+        id: isCloud ? p.id : null, src: isCloud ? 'cloud' : 'local',
+        name: (p.name || '').trim() || (f['qf-ref'] || '').trim() || '（名称なし）',
+        sentAt: fp ? fp.getTime() : 0,   // 初めて提示した日時（記録が無い古い案件は 0）
         reason: (f['qf-lost-reason'] || '').trim(),
         kind: (f['qf-inq-kind'] || '').trim(), channel: (f['qf-inq-channel'] || '').trim(), spec: (f['qf-inq-spec'] || '').trim(),
         customer: ((isCloud ? p.customer : f['qf-customer']) || '').trim(),
@@ -1953,14 +1957,187 @@
     return out;
   };
 
+  // ===== 🪪 お客様カード（js/customer-card.js）用：お客様 1 社の実績を全期間でまとめて返す（読み取りのみ） =====
+  // 判定の基準は受注分析と同じ（受注率＝受注 ÷ 提示後・歩留まり注意＝提示 5 件以上で全体の半分未満）。
+  // 名前は別名・表記ゆれ（nameCanon）と社名の正規化（_normalize）でそろえて照合する。
+  let _profCache = null;
+  window.statsCustomerProfile = function (name) {
+    const raw = String(name || '').trim(); if (!raw) return null;
+    const rowsAll = typeof window.cloudGetAllRows === 'function' ? window.cloudGetAllRows() : [];
+    const canonOf = v => typeof window.nameCanon === 'function' ? (window.nameCanon('customer', v) || v) : v;
+    const canon = canonOf(raw);
+    const ck = 'k:' + _normalize(canon, 'customer') + ':' + rowsAll.length;
+    if (_profCache && _profCache.k === ck && Date.now() - _profCache.at < 30000) return _profCache.v;
+    const keys = new Set([_normalize(raw, 'customer'), _normalize(canon, 'customer')]);
+    const memo = new Map();
+    const match = c => {
+      if (!c) return false;
+      if (memo.has(c)) return memo.get(c);
+      const ok = keys.has(_normalize(c, 'customer')) || keys.has(_normalize(canonOf(c), 'customer'));
+      memo.set(c, ok); return ok;
+    };
+    const all = [];
+    const add = (p, isCloud) => {
+      const d = p.data || {}, f = d.fields || {};
+      const cust = ((isCloud ? p.customer : f['qf-customer']) || f['qf-customer'] || '').trim();
+      if (!match(cust)) return;
+      const tsRaw = isCloud ? p.updated_at : (p.ts || p.updatedAt);
+      const fp = _firstPresentedOf(f);
+      const rows = Array.isArray(d.rows) ? d.rows : [];
+      all.push({
+        id: isCloud ? p.id : null, status: ((isCloud ? p.status : f['qf-status']) || '').trim() || '下書き中',
+        ts: tsRaw ? new Date(tsRaw).getTime() : 0, sentAt: fp ? fp.getTime() : 0,
+        name: (p.name || '').trim() || (f['qf-ref'] || '').trim() || '（名称なし）', ref: (f['qf-ref'] || '').trim(),
+        person: ((isCloud ? p.person : '') || f['qf-person'] || '').trim(),
+        margin: _caseMarginPct(rows), resp: _respOf(f), reason: (f['qf-lost-reason'] || '').trim(),
+        kind: (f['qf-inq-kind'] || '').trim(), channel: (f['qf-inq-channel'] || '').trim(), spec: (f['qf-inq-spec'] || '').trim(),
+        mode: _caseModeStr(p, f, isCloud),
+        pol: String((isCloud && p.pol) || f.z2Pol || '').split(',')[0].trim(), pod: String((isCloud && p.pod) || f.z2Pod || '').split(',')[0].trim(),
+        rows,
+      });
+    };
+    _getLocalPresets().forEach(p => add(p, false));
+    rowsAll.forEach(p => add(p, true));
+
+    const tally = (list, fn) => { const m = new Map(); list.forEach(x => { const v = fn(x); if (v) m.set(v, (m.get(v) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([label, n]) => ({ label, n })); };
+    const avg = list => { const v = list.filter(c => c.margin != null).map(c => c.margin); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const median = arr => { if (!arr.length) return null; const s = arr.slice().sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+    const sent = all.filter(c => _isSent(c.status));
+    const st = _wrStat(sent);
+    const overallCases = _diagCases();
+    const ov = _wrStat(overallCases);
+    const overall = _winRatePct(ov.won, ov.n), rate = _winRatePct(st.won, st.n);
+    const half = overall != null ? overall / 2 : null;
+    const watch = half != null && st.n >= 5 && rate != null && rate < half;
+    const ci = _wilson(st.won, st.n);
+    const now = Date.now();
+    const pendList = sent.filter(c => c.status !== '受注' && c.status !== '失注');
+    const stale = pendList.filter(c => { const t = c.sentAt || c.ts; return t && now - t > _WR_STALE_DAYS * 86400000; });
+    const resp = sent.filter(c => c.resp).map(c => c.resp.days), ovResp = overallCases.filter(c => c.resp).map(c => c.resp.days);
+    // よく出る品目：案件数の多い順（粗利率は仕入・売の両方が入った行だけ JPY 換算で合計）
+    const items = new Map();
+    all.forEach(c => {
+      const seen = new Set();
+      c.rows.forEach(r => {
+        if (!r || r._type !== 'data' || !Array.isArray(r.cells)) return;
+        const nm = String(r.cells[CI.nm] || '').replace(/^\*+/, '').trim(); if (!nm) return;
+        const key = _normalize(nm, 'nm');
+        if (!items.has(key)) items.set(key, { labels: {}, cases: 0, won: 0, bill: 0, cost: 0 });
+        const g = items.get(key);
+        g.labels[nm] = (g.labels[nm] || 0) + 1;
+        if (!seen.has(key)) { seen.add(key); g.cases++; if (c.status === '受注') g.won++; }
+        const pr = _pairJ(r.cells); if (!pr.skip) { g.bill += pr.bill; g.cost += pr.cost; }
+      });
+    });
+    const itemList = [...items.values()].map(g => ({
+      label: Object.keys(g.labels).sort((a, b) => g.labels[b] - g.labels[a])[0], cases: g.cases, won: g.won,
+      margin: g.bill > 0 && window.SharedCalc ? SharedCalc.grossMarginPct(g.bill, g.cost) : null,
+    })).sort((a, b) => b.cases - a.cases || a.label.localeCompare(b.label, 'ja')).slice(0, 6);
+    const v = {
+      name: canon, total: all.length,
+      byStatus: tally(all, c => c.status),
+      sent: st, rate, ci, overall, watch,
+      why: watch ? `提示 ${st.n} 件中 受注 ${st.won} 件＝${rate}%。全体 ${overall}% の半分（${Math.round(half)}%）を下回る` : '',
+      chance: !!(watch && ci && ci[1] >= overall),
+      marginWon: avg(sent.filter(c => c.status === '受注')), marginLost: avg(sent.filter(c => c.status === '失注')), marginSent: avg(sent),
+      overallMarginWon: avg(overallCases.filter(c => c.status === '受注')),
+      resp: median(resp), respN: resp.length, overallResp: median(ovResp),
+      stale: stale.length, staleDays: _WR_STALE_DAYS,
+      lastSent: sent.reduce((m, c) => Math.max(m, c.sentAt || c.ts || 0), 0),
+      lastWon: sent.filter(c => c.status === '受注').reduce((m, c) => Math.max(m, c.ts || 0), 0),
+      kind: tally(all, c => c.kind), channel: tally(all, c => c.channel), spec: tally(all, c => c.spec),
+      specKnown: all.filter(c => c.spec).length, priceOnly: all.filter(c => c.spec.indexOf('金額のみ') >= 0).length,
+      lost: tally(all.filter(c => c.status === '失注' || c.status === '辞退'), c => c.reason || '（理由の記録なし）'),
+      modes: tally(all, c => c.mode), routes: tally(all, c => c.pol && c.pod ? c.pol + ' → ' + c.pod : ''),
+      persons: tally(all, c => c.person), items: itemList,
+      recent: all.slice().sort((a, b) => b.ts - a.ts).slice(0, 8).map(c => ({ id: c.id, status: c.status, name: c.name, ref: c.ref, ts: c.ts, margin: c.margin })),
+    };
+    _profCache = { k: ck, at: Date.now(), v };
+    return v;
+  };
+
   window.statsWrSet = function (key, val) {
     _wr[key] = val; _listLimit = {};
     _renderWinRate();
   };
 
+  // ---- 判定の根拠を見せるための道具 ----
+  // 受注率の「確からしさ」：件数が少ないと偶然で大きく振れるため、95% の幅（Wilson の信頼区間）を添える
+  function _wilson(k, n) {
+    if (!n) return null;
+    const z = 1.96, p = k / n, d = 1 + z * z / n;
+    const c = (p + z * z / (2 * n)) / d, h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+    return [Math.max(0, Math.round((c - h) * 100)), Math.min(100, Math.round((c + h) * 100))];
+  }
+  // 2 つの受注率の差が「はっきりしている」か（95% の幅が重ならない）
+  const _wrClear = (a, b) => { const x = _wilson(a.won, a.n), y = _wilson(b.won, b.n); return !!(x && y && (x[1] < y[0] || y[1] < x[0])); };
+  const _WR_STALE_DAYS = 60;   // 提示からこれ以上たった「結果待ち」は、受注・失注の記録漏れの可能性が高い
+  let _wrDrill = [];           // 表の数字を押したときに出す案件の一覧（描くたびに作り直す）
+  const _wrStat = list => { const won = list.filter(c => c.status === '受注').length, lost = list.filter(c => c.status === '失注').length; return { n: list.length, won, lost, pend: list.length - won - lost }; };
+  // 件数を押せるボタンにする（0 件は数字だけ）。kind：all／won／lost／pend
+  function _wrNum(list, kind, title) {
+    const pick = kind === 'won' ? list.filter(c => c.status === '受注') : kind === 'lost' ? list.filter(c => c.status === '失注')
+      : kind === 'pend' ? list.filter(c => c.status !== '受注' && c.status !== '失注') : list;
+    if (!pick.length) return '0';
+    _wrDrill.push({ title, list: pick });
+    return `<button type="button" class="wr-drill" onclick="statsWrDrill(${_wrDrill.length - 1}, event)" title="この ${pick.length} 件の案件を見る">${pick.length}</button>`;
+  }
+  // 受注率のセル：棒・率・95% の幅（件数が少ないほど幅が広い＝当てにならない）
+  function _wrRateCell(won, n) {
+    const r = _winRatePct(won, n), w = _wilson(won, n);
+    const tip = w ? `受注 ${won} ÷ 提示後 ${n} 件 = ${r}%。件数から見た 95% の幅は ${w[0]}〜${w[1]}%（幅が広いほど偶然で振れやすい）` : '';
+    return `<td class="stats-num-col" title="${_ea(tip)}"><div class="stats-bar-wrap"><div class="stats-bar" style="width:${r == null ? 0 : r}%"></div><span class="stats-bar-label">${r == null ? '—' : r + '%'}</span></div>` +
+      (w ? `<div class="wr-ci">${w[0]}〜${w[1]}%</div>` : '') + '</td>';
+  }
+  const _wrDate = t => t ? new Date(t).toLocaleDateString('ja-JP', { year: '2-digit', month: '2-digit', day: '2-digit' }) : '—';
+
+  // 数字を押したときの案件一覧（クラウドの案件は押すとプレビュー）
+  window.statsWrDrill = function (i, ev) {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    const d = _wrDrill[i]; if (!d) return;
+    _dismissUsagePop();
+    const list = d.list.slice().sort((a, b) => (b.sentAt || b.ts) - (a.sentAt || a.ts));
+    const pop = document.createElement('div');
+    pop.className = 'stats-usage-pop wr-drill-pop';
+    const items = list.slice(0, 200).map(c => {
+      const meta = [
+        c.status,
+        c.customer ? '👤 ' + _esc(c.customer) : '',
+        c.margin != null ? '粗利 ' + c.margin.toFixed(1) + '%' : '粗利 —',
+        '提示 ' + _wrDate(c.sentAt || c.ts),
+        c.resp ? '回答 ' + (c.resp.days === 0 ? '当日' : c.resp.days + '日') : '',
+        c.reason ? '理由：' + _esc(c.reason) : '',
+      ].filter(Boolean).join('・');
+      const ok = c.src === 'cloud' && c.id != null;
+      return `<div class="stats-usage-pop-item${ok ? ' is-clickable' : ''}"${ok ? ` onclick="cloudPreviewPreset('${_ea(String(c.id))}')"` : ''} title="${ok ? 'クリックでプレビュー' : 'このブラウザの保存（プレビュー非対応）'}">` +
+        `<span class="stats-usage-pop-name">${_esc(c.name)}</span><span class="stats-usage-pop-meta">${meta}</span></div>`;
+    }).join('');
+    pop.innerHTML = `<div class="stats-usage-pop-head"><span>📂 ${_esc(d.title)}（${list.length}件）</span><button class="stats-usage-pop-close" onclick="statsHideUsage()">✕</button></div>` +
+      `<div class="stats-usage-pop-list">${items}${list.length > 200 ? `<p class="stats-usage-pop-empty">ほか ${list.length - 200} 件</p>` : ''}</div>`;
+    pop.style.position = 'fixed';
+    document.body.appendChild(pop);
+    const t = ev && (ev.currentTarget || ev.target);
+    const r = t ? t.getBoundingClientRect() : { bottom: 60, left: 20 };
+    pop.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - pop.offsetHeight - 8)) + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+    _usagePop = pop;
+    setTimeout(() => document.addEventListener('mousedown', _usagePopOutsideClick, true), 0);
+  };
+
+  // 表の 1 行（区分名・提示後・受注・失注・結果待ち・受注率）。件数が少ない行は薄く「参考」
+  function _wrRow(label, list, ctx, extra) {
+    const st = _wrStat(list), few = st.n > 0 && st.n < _WR_MIN_N;
+    const t = ctx + '：' + label;
+    return `<tr${few ? ' class="wr-few"' : ''}><td class="stats-val">${label}${few ? ' <small class="ldg-sub">（参考：件数少）</small>' : ''}${extra || ''}</td>` +
+      `<td class="stats-num-col">${_wrNum(list, 'all', t + '・提示後')}</td><td class="stats-num-col">${_wrNum(list, 'won', t + '・受注')}</td>` +
+      `<td class="stats-num-col">${_wrNum(list, 'lost', t + '・失注')}</td><td class="stats-num-col">${_wrNum(list, 'pend', t + '・結果待ち')}</td>${_wrRateCell(st.won, st.n)}</tr>`;
+  }
+  const _WR_HEAD = (first) => `<thead><tr><th>${first}</th><th class="stats-num-col">提示後</th><th class="stats-num-col">受注</th><th class="stats-num-col">失注</th><th class="stats-num-col">結果待ち</th><th class="stats-num-col">受注率<small class="wr-ci-h">（95%の幅）</small></th></tr></thead>`;
+
   function _renderWinRate() {
     const e = document.getElementById('statsPane-winrate');
     if (!e) return;
+    _wrDrill = [];
     const source = document.getElementById('statsSource')?.value || 'both';
     const all = _wrCases(source);
     if (!all.length) {
@@ -1971,91 +2148,93 @@
     const cases = all.filter(c => (!_wr.mode || _modeHas(c.mode, _wr.mode)) && (!_wr.dir || c.dir === _wr.dir));
     const sel = (key, opts) => `<select class="ldg-in" style="flex:0 1 200px" onchange="statsWrSet('${key}',this.value)">` +
       opts.map(([v, l]) => `<option value="${_eav(v)}"${_wr[key] === v ? ' selected' : ''}>${_esc(l)}</option>`).join('') + '</select>';
-    let h = '<div class="ldg-filter">' +
+    const tot = _wrStat(cases), overall = _winRatePct(tot.won, tot.n);
+    let head = '<div class="ldg-filter">' +
       sel('mode', [['', 'モード：すべて'], ...modes.map(m => [m, _MODE_LABEL[m] || m])]) +
       sel('dir', [['', '輸出入：すべて'], ['export', '輸出'], ['import', '輸入']]) + '</div>' +
-      `<p class="stats-syn-hint">${_WIN_RATE_NOTE}。提示後の案件だけが対象で、期間は上の「期間」に従います。「結果待ち」は提示済み・提出済み・ヨコヨコ提示のまま受注・失注が記録されていない案件です（失注はあまり記録されないため、結果待ちが多いと受注率は低めに出ます）。</p>`;
-
-    const rateCell = (won, n) => {
-      const r = _winRatePct(won, n);
-      return `<td class="stats-num-col"><div class="stats-bar-wrap"><div class="stats-bar" style="width:${r == null ? 0 : r}%"></div><span class="stats-bar-label">${r == null ? '—' : r + '%'}</span></div></td>`;
-    };
+      `<p class="stats-syn-hint">${_WIN_RATE_NOTE}。提示後の案件だけが対象で、期間は上の「期間」に従います。表の<b>件数を押すと、その数字のもとになった案件の一覧</b>が出ます（クラウドの案件は押すとプレビュー）。受注率の下の小さな数字は、件数から見た<b>95% の幅</b>です（件数が少ないほど幅が広く、偶然で上下しやすい）。</p>`;
+    let h = '';
+    const findings = [];   // 📌 読み取れること（自動判定）：{lv, html}
 
     // --- A. 粗利率の帯ごとの受注率 ---
     const priced = cases.filter(c => c.margin != null);
-    const noMargin = cases.length - priced.length;
-    const overallWon = cases.filter(c => c.status === '受注').length;
+    const noMargin = cases.filter(c => c.margin == null);
+    const bands = _WR_BANDS.map(b => ({ b, list: priced.filter(c => c.margin >= b.min && c.margin < b.max) })).map(x => Object.assign(x, _wrStat(x.list)));
+    const solid = bands.filter(x => x.n >= _WR_MIN_N);
+    let best = null, worst = null;
+    if (solid.length >= 2) {
+      best = solid.reduce((a, x) => (x.won / x.n > a.won / a.n ? x : a));
+      worst = solid.reduce((a, x) => (x.won / x.n < a.won / a.n ? x : a));
+      if (best !== worst) {
+        const clear = _wrClear(best, worst);
+        findings.push({ lv: clear ? 'info' : 'hint', html: `粗利率 <b>${best.b.label}</b> の受注率がいちばん高く <b>${_winRatePct(best.won, best.n)}%</b>（${best.n} 件中 ${best.won} 件）、<b>${worst.b.label}</b> がいちばん低く <b>${_winRatePct(worst.won, worst.n)}%</b>（${worst.n} 件中 ${worst.won} 件）。` +
+          (clear ? '件数から見ても差ははっきりしています。' : '<span class="wr-weak">ただし 95% の幅が重なっており、差は偶然の範囲かもしれません。</span>') + `<small class="wr-why">根拠：10 件以上ある帯どうしの比較（${solid.length} 帯）</small>` });
+      }
+    } else findings.push({ lv: 'hint', html: `粗利率の帯ごとの比較は、10 件以上ある帯が 2 つ以上になると判定します（いま ${solid.length} 帯）。` });
     h += `<h3 class="stats-kpi-section-title">粗利率の帯ごとの受注率</h3>` +
-         `<p class="stats-syn-hint">提示後 ${cases.length} 件（全体の受注率 ${_winRatePct(overallWon, cases.length) ?? '—'}%）のうち、粗利率が計算できる ${priced.length} 件を、案件全体の粗利率で帯に分けています` +
-         (noMargin ? `（仕入・売の単価が揃わない ${noMargin} 件は除外）` : '') + '。粗利率は仕入・売の両方が入った明細をJPY換算した合計です。</p>';
-    h += '<table class="stats-table"><thead><tr><th>粗利率の帯</th><th class="stats-num-col">提示後</th><th class="stats-num-col">受注</th><th class="stats-num-col">失注</th><th class="stats-num-col">結果待ち</th><th class="stats-num-col">受注率</th></tr></thead><tbody>';
-    _WR_BANDS.forEach(b => {
-      const rows = priced.filter(c => c.margin >= b.min && c.margin < b.max);
-      const won = rows.filter(c => c.status === '受注').length, lost = rows.filter(c => c.status === '失注').length;
-      const few = rows.length > 0 && rows.length < _WR_MIN_N;
-      h += `<tr${few ? ' style="opacity:.6"' : ''}><td class="stats-val">${b.label}${few ? ' <small class="ldg-sub">（参考：件数少）</small>' : ''}</td>` +
-           `<td class="stats-num-col">${rows.length}</td><td class="stats-num-col">${won}</td><td class="stats-num-col">${lost}</td>` +
-           `<td class="stats-num-col">${rows.length - won - lost}</td>${rateCell(won, rows.length)}</tr>`;
-    });
-    h += '</tbody></table>';
+      `<p class="stats-syn-hint">提示後 ${tot.n} 件（全体の受注率 ${overall ?? '—'}%）のうち、粗利率が計算できる ${priced.length} 件を、案件全体の粗利率で帯に分けています` +
+      (noMargin.length ? `（仕入・売の単価が揃わない ${_wrNum(noMargin, 'all', '粗利率を計算できない案件')} 件は除外）` : '') + '。粗利率は仕入・売の両方が入った明細をJPY換算した合計です。★ は件数のある帯でいちばん受注率が高い帯です。</p>';
+    h += '<table class="stats-table">' + _WR_HEAD('粗利率の帯') + '<tbody>' +
+      bands.map(x => _wrRow(x.b.label, x.list, '粗利率', x === best && best !== worst ? ' <span class="wr-star" title="10 件以上ある帯でいちばん受注率が高い">★</span>' : '')).join('') + '</tbody></table>';
 
     // --- B. お客様別の歩留まり ---
     const cmap = new Map();
     cases.forEach(c => {
       const raw = c.customer || '（未入力）';
       const key = _normalize(raw, 'customer');
-      if (!cmap.has(key)) cmap.set(key, { labels: {}, n: 0, won: 0, lost: 0, last: 0, mSum: 0, mN: 0 });
+      if (!cmap.has(key)) cmap.set(key, { labels: {}, list: [], last: 0, mSum: 0, mN: 0 });
       const g = cmap.get(key);
       g.labels[raw] = (g.labels[raw] || 0) + 1;
-      g.n++; if (c.status === '受注') g.won++; if (c.status === '失注') g.lost++;
+      g.list.push(c);
       if (c.ts > g.last) g.last = c.ts;
       if (c.margin != null) { g.mSum += c.margin; g.mN++; }
     });
-    let list = [...cmap.values()].map(g => Object.assign(g, {
-      label: Object.keys(g.labels).sort((a, b) => g.labels[b] - g.labels[a])[0],
-      rate: _winRatePct(g.won, g.n),
-    }));
-    const overall = _winRatePct(overallWon, cases.length);
+    let list = [...cmap.values()].map(g => Object.assign(g, _wrStat(g.list), { label: Object.keys(g.labels).sort((a, b) => g.labels[b] - g.labels[a])[0] }));
+    list.forEach(g => { g.rate = _winRatePct(g.won, g.n); });
     // 注意：提示が5件以上あるのに、全体の受注率の半分未満しか受注できていないお客様（当て馬・歩留まり不良の疑い）
-    list.forEach(g => { g.watch = overall != null && g.n >= 5 && g.rate != null && g.rate < overall / 2; });
+    const half = overall != null ? overall / 2 : null;
+    list.forEach(g => {
+      g.watch = half != null && g.n >= 5 && g.rate != null && g.rate < half;
+      // 根拠：判定に使った数字を文で残す（件数が少ないと偶然の可能性もあるので 95% の幅も添える）
+      if (g.watch) { const w = _wilson(g.won, g.n); g.why = `提示 ${g.n} 件中 受注 ${g.won} 件＝${g.rate}%。全体 ${overall}% の半分（${Math.round(half)}%）を下回る` + (w && w[1] >= overall ? `（ただし 95% の幅 ${w[0]}〜${w[1]}% は全体の受注率にかかっており、偶然の可能性もあります）` : ''); }
+    });
+    const watched = list.filter(g => g.watch);
+    if (watched.length) findings.push({ lv: 'warn', html: `<b>歩留まり注意のお客様 ${watched.length} 社</b>：${watched.slice(0, 3).map(g => _esc(g.label) + `（${g.n}件中${g.won}件）`).join('、')}${watched.length > 3 ? ' ほか' : ''}。<small class="wr-why">根拠：提示 5 件以上で、受注率が全体（${overall}%）の半分未満</small>` });
     if (_wr.sort === 'low') list = list.filter(g => g.n >= 3).sort((a, b) => (a.rate - b.rate) || (b.n - a.n));
     else list.sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'ja'));
     const sortBtn = (v, l) => `<button class="svp-by-btn${_wr.sort === v ? ' is-active' : ''}" onclick="statsWrSet('sort','${v}')">${l}</button>`;
     h += `<h3 class="stats-kpi-section-title">お客様別の歩留まり</h3>` +
-         '<div class="svp-toolbar"><span class="svp-by-label">並び順</span>' + sortBtn('count', '提示数の多い順') + sortBtn('low', '受注率の低い順（3件以上）') + '</div>' +
-         '<p class="stats-syn-hint">見積を多く出しているのに受注が少ないお客様を探します。「歩留まり注意」は、提示が5件以上あり、受注率が全体（' + (overall ?? '—') + '%）の半分未満のお客様です（当て馬・相見積もりの踏み台の可能性。新規かどうか・要件の具体性とあわせて判断してください）。</p>';
-    h += '<table class="stats-table"><thead><tr><th>お客様</th><th class="stats-num-col">提示後</th><th class="stats-num-col">受注</th><th class="stats-num-col">失注</th><th class="stats-num-col">結果待ち</th><th class="stats-num-col">受注率</th><th class="stats-num-col">平均粗利率</th><th>最後の提示</th></tr></thead><tbody>';
+      '<div class="svp-toolbar"><span class="svp-by-label">並び順</span>' + sortBtn('count', '提示数の多い順') + sortBtn('low', '受注率の低い順（3件以上）') + '</div>' +
+      '<p class="stats-syn-hint">見積を多く出しているのに受注が少ないお客様を探します。「歩留まり注意」は、提示が5件以上あり、受注率が全体（' + (overall ?? '—') + '%）の半分未満のお客様です（当て馬・相見積もりの踏み台の可能性。新規かどうか・要件の具体性とあわせて判断してください）。判定の根拠は名前の下に出します。</p>';
+    h += '<table class="stats-table"><thead><tr><th>お客様</th><th class="stats-num-col">提示後</th><th class="stats-num-col">受注</th><th class="stats-num-col">失注</th><th class="stats-num-col">結果待ち</th><th class="stats-num-col">受注率<small class="wr-ci-h">（95%の幅）</small></th><th class="stats-num-col">平均粗利率</th><th>最後の提示</th></tr></thead><tbody>';
     const lim = _limitOf('statsPane-winrate');
     list.slice(0, lim).forEach(g => {
-      const m = g.mN ? g.mSum / g.mN : null;
-      h += `<tr><td class="stats-val">${_usageSpan('customer', g.label)}${g.watch ? ' <span class="stats-variant-badge" style="background:#fbe3d0;color:#a04a00" title="提示数が多いのに受注率が低い">⚠ 歩留まり注意</span>' : ''}</td>` +
-           `<td class="stats-num-col">${g.n}</td><td class="stats-num-col">${g.won}</td><td class="stats-num-col">${g.lost}</td>` +
-           `<td class="stats-num-col">${g.n - g.won - g.lost}</td>${rateCell(g.won, g.n)}` +
-           `<td class="stats-num-col">${m == null ? '—' : m.toFixed(1) + '%'}</td>` +
-           `<td>${g.last ? new Date(g.last).toLocaleDateString('ja-JP', { year: '2-digit', month: '2-digit', day: '2-digit' }) : '—'}</td></tr>`;
+      const m = g.mN ? g.mSum / g.mN : null, t = 'お客様：' + g.label;
+      h += `<tr><td class="stats-val">${_usageSpan('customer', g.label)}${g.label !== '（未入力）' && typeof window.customerCardBtnHtml === 'function' ? ' ' + window.customerCardBtnHtml(g.label, 'wr-card-btn') : ''}${g.watch ? ` <span class="stats-variant-badge wr-watch" title="${_ea(g.why)}">⚠ 歩留まり注意</span><div class="wr-why">根拠：${_esc(g.why)}</div>` : ''}</td>` +
+        `<td class="stats-num-col">${_wrNum(g.list, 'all', t + '・提示後')}</td><td class="stats-num-col">${_wrNum(g.list, 'won', t + '・受注')}</td><td class="stats-num-col">${_wrNum(g.list, 'lost', t + '・失注')}</td>` +
+        `<td class="stats-num-col">${_wrNum(g.list, 'pend', t + '・結果待ち')}</td>${_wrRateCell(g.won, g.n)}` +
+        `<td class="stats-num-col">${m == null ? '—' : m.toFixed(1) + '%'}</td><td>${_wrDate(g.last)}</td></tr>`;
     });
     h += '</tbody></table>' + _moreHtml('statsPane-winrate', list.length);
 
     // --- C. 引き合いの経路別の受注率（案件の「引き合いの経路」欄。未記入は「未記入」） ---
-    const inqRow = (label, rows) => {
-      const won = rows.filter(c => c.status === '受注').length, lost = rows.filter(c => c.status === '失注').length;
-      const few = rows.length > 0 && rows.length < _WR_MIN_N;
-      return `<tr${few ? ' style="opacity:.6"' : ''}><td class="stats-val">${_esc(label)}${few ? ' <small class="ldg-sub">（参考：件数少）</small>' : ''}</td>` +
-             `<td class="stats-num-col">${rows.length}</td><td class="stats-num-col">${won}</td><td class="stats-num-col">${lost}</td><td class="stats-num-col">${rows.length - won - lost}</td>${rateCell(won, rows.length)}</tr>`;
-    };
     const inqTable = (title, key, choices) => {
-      const used = cases.filter(c => c[key]).length;
-      if (!used) return '';
+      if (!cases.some(c => c[key])) return '';
       const labels = [...choices, ...[...new Set(cases.map(c => c[key]).filter(v => v && !choices.includes(v)))]];
-      return `<h4 class="stats-kpi-section-title" style="font-size:var(--fs-13)">${title}</h4>` +
-        '<table class="stats-table"><thead><tr><th>区分</th><th class="stats-num-col">提示後</th><th class="stats-num-col">受注</th><th class="stats-num-col">失注</th><th class="stats-num-col">結果待ち</th><th class="stats-num-col">受注率</th></tr></thead><tbody>' +
-        labels.map(l => inqRow(l, cases.filter(c => c[key] === l))).join('') + inqRow('未記入', cases.filter(c => !c[key])) + '</tbody></table>';
+      return `<h4 class="stats-kpi-section-title" style="font-size:var(--fs-13)">${title}</h4><table class="stats-table">` + _WR_HEAD('区分') + '<tbody>' +
+        labels.map(l => _wrRow(_esc(l), cases.filter(c => c[key] === l), title)).join('') + _wrRow('未記入', cases.filter(c => !c[key]), title) + '</tbody></table>';
     };
     const inq = window.QF_INQ || { kind: [], channel: [], spec: [] };
     const inqHtml = inqTable('新規／既存', 'kind', inq.kind) + inqTable('依頼の受け方', 'channel', inq.channel) + inqTable('要件の具体性', 'spec', inq.spec);
     h += '<h3 class="stats-kpi-section-title">引き合いの経路別の受注率</h3>' +
       (inqHtml ? '<p class="stats-syn-hint">案件の「引き合いの経路」欄（見積入力の「その他」内）の記録を集計します。当て馬になりやすい条件（金額のみの問い合わせ・新規・メール一括など）で受注率が低いかを見ます。</p>' + inqHtml
                : '<p class="stats-empty">まだ記録がありません。<br><small>見積入力の「その他」にある「引き合いの経路」（新規／既存・依頼の受け方・要件の具体性）を入れると、ここに集計されます。</small></p>');
+    // 「金額のみの問い合わせ」とそれ以外の差（記録が十分あるとき）
+    const priceOnly = cases.filter(c => c.spec && c.spec.indexOf('金額のみ') >= 0), specOther = cases.filter(c => c.spec && c.spec.indexOf('金額のみ') < 0);
+    if (priceOnly.length >= _WR_MIN_N && specOther.length >= _WR_MIN_N) {
+      const a = _wrStat(priceOnly), b = _wrStat(specOther), clear = _wrClear(a, b);
+      findings.push({ lv: a.won / a.n < b.won / b.n && clear ? 'warn' : 'hint', html: `「金額のみの問い合わせ」の受注率は <b>${_winRatePct(a.won, a.n)}%</b>（${a.n} 件）、要件が具体的な依頼は <b>${_winRatePct(b.won, b.n)}%</b>（${b.n} 件）。` + (clear ? '差ははっきりしています。' : '<span class="wr-weak">差は偶然の範囲かもしれません。</span>') + '<small class="wr-why">根拠：引き合いの経路「要件の具体性」の記録（各 10 件以上）</small>' });
+    }
 
     // --- C2. 回答スピード別の受注率（依頼受信 → 初回の提示までの日数） ---
     const respCases = cases.filter(c => c.resp);
@@ -2064,30 +2243,51 @@
       h += '<p class="stats-empty">まだ記録がありません。<br><small>「依頼受信日」と、案件を「提示済み」にした日時（自動で記録）から、依頼から提示までの日数を集計します。</small></p>';
     } else {
       const sameDay = respCases.filter(c => c.resp.mins != null && c.resp.days === 0);
-      h += `<p class="stats-syn-hint">依頼を受けてから初めて提示するまでの日数（暦日）ごとの受注率です。対象は、受信日と提示の記録がある ${respCases.length} 件（提示後 ${cases.length} 件のうち）。スピードが受注率に効いているかを見ます。` +
+      h += `<p class="stats-syn-hint">依頼を受けてから初めて提示するまでの日数（暦日）ごとの受注率です。対象は、受信日と提示の記録がある ${respCases.length} 件（提示後 ${tot.n} 件のうち）。スピードが受注率に効いているかを見ます。` +
         (sameDay.length ? ` 受信時刻が入っている当日提示 ${sameDay.length} 件の所要時間は平均 ${Math.round(sameDay.reduce((a, c) => a + c.resp.mins, 0) / sameDay.length)} 分です。` : '') + '</p>' +
-        '<table class="stats-table"><thead><tr><th>提示までの日数</th><th class="stats-num-col">提示後</th><th class="stats-num-col">受注</th><th class="stats-num-col">失注</th><th class="stats-num-col">結果待ち</th><th class="stats-num-col">受注率</th></tr></thead><tbody>' +
-        _RESP_BUCKETS.map(b => inqRow(b.label, respCases.filter(c => c.resp.days >= b.min && c.resp.days <= b.max))).join('') + '</tbody></table>';
+        '<table class="stats-table">' + _WR_HEAD('提示までの日数') + '<tbody>' +
+        _RESP_BUCKETS.map(b => _wrRow(b.label, respCases.filter(c => c.resp.days >= b.min && c.resp.days <= b.max), '回答スピード')).join('') + '</tbody></table>';
+      const fast = _wrStat(respCases.filter(c => c.resp.days <= 1)), slow = _wrStat(respCases.filter(c => c.resp.days >= 2));
+      if (fast.n >= _WR_MIN_N && slow.n >= _WR_MIN_N) {
+        const clear = _wrClear(fast, slow);
+        findings.push({ lv: 'info', html: `翌日までに提示した見積の受注率は <b>${_winRatePct(fast.won, fast.n)}%</b>（${fast.n} 件）、2 日以上かかった見積は <b>${_winRatePct(slow.won, slow.n)}%</b>（${slow.n} 件）。` + (clear ? '差ははっきりしています。' : '<span class="wr-weak">差は偶然の範囲かもしれません。</span>') + '<small class="wr-why">根拠：依頼受信日と初回の提示日時の記録（各 10 件以上）</small>' });
+      }
     }
+
+    // --- 結果の記録漏れ：提示から長くたっても「結果待ち」のまま ---
+    const nowT = Date.now();
+    const stale = cases.filter(c => c.status !== '受注' && c.status !== '失注' && (c.sentAt || c.ts) && nowT - (c.sentAt || c.ts) > _WR_STALE_DAYS * 86400000);
+    if (stale.length) findings.push({ lv: 'warn', html: `提示から ${_WR_STALE_DAYS} 日以上たっても「結果待ち」のままの案件が ${_wrNum(stale, 'all', '提示から' + _WR_STALE_DAYS + '日以上たった結果待ち')} 件あります。受注・失注を記録すると、受注率がより正確になります。<small class="wr-why">根拠：初めて提示した日（記録が無い古い案件は最終更新日）から数えた日数</small>` });
 
     // --- D. 失注・辞退の理由の内訳 ---
     const lostAll = _wrCases(source, true).filter(c => (!_wr.mode || _modeHas(c.mode, _wr.mode)) && (!_wr.dir || c.dir === _wr.dir));
     const reasons = window.QF_LOST_REASONS || [];
-    const rcount = new Map();
-    lostAll.forEach(c => { const k = c.reason || ''; rcount.set(k, (rcount.get(k) || 0) + 1); });
+    const rmap = new Map();
+    lostAll.forEach(c => { const k = c.reason || ''; if (!rmap.has(k)) rmap.set(k, []); rmap.get(k).push(c); });
     h += '<h3 class="stats-kpi-section-title">失注・辞退の理由</h3>';
     if (!lostAll.length) {
       h += '<p class="stats-empty">失注・辞退の案件がありません。</p>';
     } else {
       const recorded = lostAll.filter(c => c.reason).length;
-      const order = [...reasons, ...[...rcount.keys()].filter(k => k && !reasons.includes(k))];
-      const maxN = Math.max(1, ...order.map(k => rcount.get(k) || 0));
+      const order = [...reasons, ...[...rmap.keys()].filter(k => k && !reasons.includes(k))];
+      const cnt = k => (rmap.get(k) || []).length;
+      const maxN = Math.max(1, ...order.map(cnt));
       h += `<p class="stats-syn-hint">失注・辞退 ${lostAll.length} 件のうち、理由が記録されているのは ${recorded} 件です。ダッシュボードで失注・辞退にしたときや、見積入力の「その他」で理由を記録できます。</p>` +
         '<table class="stats-table"><thead><tr><th>理由</th><th class="stats-num-col">件数</th></tr></thead><tbody>' +
-        order.map(k => `<tr><td class="stats-val">${_esc(k)}</td><td class="stats-num-col"><div class="stats-bar-wrap"><div class="stats-bar" style="width:${Math.round((rcount.get(k) || 0) / maxN * 100)}%"></div><span class="stats-bar-label">${rcount.get(k) || 0}</span></div></td></tr>`).join('') +
-        `<tr><td class="stats-val">未記録</td><td class="stats-num-col">${rcount.get('') || 0}</td></tr></tbody></table>`;
+        order.map(k => `<tr><td class="stats-val">${_esc(k)}</td><td class="stats-num-col"><div class="stats-bar-wrap"><div class="stats-bar" style="width:${Math.round(cnt(k) / maxN * 100)}%"></div><span class="stats-bar-label">${cnt(k) ? _wrNum(rmap.get(k), 'all', '失注・辞退の理由：' + k) : 0}</span></div></td></tr>`).join('') +
+        `<tr><td class="stats-val">未記録</td><td class="stats-num-col">${cnt('') ? _wrNum(rmap.get(''), 'all', '失注・辞退（理由が未記録）') : 0}</td></tr></tbody></table>`;
+      const top = order.filter(k => cnt(k)).sort((a, b) => cnt(b) - cnt(a))[0];
+      if (recorded >= 5 && top) findings.push({ lv: 'info', html: `記録された失注・辞退の理由でいちばん多いのは「<b>${_esc(top)}</b>」（${recorded} 件中 ${cnt(top)} 件）。<small class="wr-why">根拠：理由が記録された失注・辞退（5 件以上）</small>` });
     }
-    e.innerHTML = h;
+
+    // --- 📌 読み取れること（自動判定・根拠つき）を表の前に置く ---
+    const DOT = { warn: '🟠', info: '🔵', hint: '⚪' };
+    const sum = findings.length
+      ? '<div class="wr-findings"><div class="wr-findings-title">📌 読み取れること（自動判定・根拠つき）</div><ul>' +
+        findings.map(f => `<li class="wr-f-${f.lv}"><span class="wr-f-dot">${DOT[f.lv]}</span><span>${f.html}</span></li>`).join('') +
+        '</ul><p class="wr-findings-note">固定のルール（各 10 件以上で比較・95% の幅が重ならなければ「はっきりした差」）で判定しています。数字を押すと、もとになった案件を確認できます。</p></div>'
+      : '';
+    e.innerHTML = head + sum + h;
   }
 
   function _renderUn() {
@@ -3720,6 +3920,7 @@
     row.className = 'md-modal-overlay';
     row.setAttribute('role', 'dialog'); row.setAttribute('aria-modal', 'true');
     row.innerHTML = `<div class="md-modal"><div class="md-resize" role="separator" aria-orientation="vertical" title="ドラッグで幅を変更（ダブルクリックで元に戻す）"></div><div class="md-modal-head"><h3>📇 ${_esc(_FIELD_LABEL[field] || field)}　${_esc(value)}</h3>` +
+      (field === 'customer' && typeof window.customerCardBtnHtml === 'function' ? window.customerCardBtnHtml(value, 'md-card-btn', '🪪 お客様カード') : '') +
       `<button type="button" class="md-modal-close" title="閉じる（Esc）" onclick="statsCloseMasterDetail()">✕</button></div>` +
       `<div class="md-modal-body"><div class="master-detail-form">${fieldsHtml}` +
       `<div class="master-detail-actions">` +

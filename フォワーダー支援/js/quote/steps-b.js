@@ -165,6 +165,7 @@
     const perLab = document.querySelector('.ci-cell-person .quote-field > label');
     if (!onB) return;
     if (cust && custLab) put(cust, custLab);
+    const card = $('qfCustomerCardBtn'); if (card && custLab) put(card, custLab);
     if (refEdit && refLab) put(refEdit, refLab);
     if (perLab) setText(perLab, 'ご担当者 <span class="req-mark" aria-hidden="true">*</span><span class="sb-note">敬称は自動</span>');
     const memo = $('ciMemoBtn'); if (memo) memo.classList.toggle('sb-has-memo', !!val('qf-memo'));

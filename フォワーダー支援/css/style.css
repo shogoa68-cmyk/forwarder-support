@@ -6596,3 +6596,21 @@ html.theme-quiet #sqPanel { --sq-pri: var(--q-accent, #2f5fb3); --sq-pri-50: var
 #e2tRefCopy:empty { display: none; }
 @media (pointer: coarse) { .ref-copy-mini { width: 32px; height: 32px; } .ref-copy-mini .icon-copy { width: 14px; height: 14px; } }
 @media print { .ref-copy-mini { display: none !important; } }
+
+/* ===== 🎲 受注分析：判定の根拠（件数から案件一覧・95% の幅・自動判定のまとめ／2026-12） ===== */
+#statsPane-winrate .wr-drill { font: inherit; padding: 0 4px; border: none; background: none; color: var(--accent, #2d6a9f); text-decoration: underline dotted; cursor: pointer; }
+#statsPane-winrate .wr-drill:hover { text-decoration: underline; }
+#statsPane-winrate .wr-ci { font-size: var(--text-xs); color: var(--text-muted, #6b7683); text-align: right; line-height: 1.3; }
+#statsPane-winrate .wr-ci-h { display: block; font-weight: 400; font-size: var(--text-xs); color: var(--text-muted, #6b7683); }
+#statsPane-winrate tr.wr-few { opacity: .6; }
+#statsPane-winrate .wr-star { color: #c58a00; }
+#statsPane-winrate .wr-watch { background: #fbe3d0; color: #a04a00; }
+#statsPane-winrate .wr-why { display: block; font-size: var(--text-xs); color: var(--text-muted, #6b7683); line-height: var(--lh-body, 1.7); }
+#statsPane-winrate .wr-weak { color: var(--text-muted, #6b7683); }
+#statsPane-winrate .wr-findings { margin: 8px 0 14px; padding: 10px 12px; border: 1px solid var(--border, #d9dee5); border-radius: 10px; background: var(--surface, #fff); }
+#statsPane-winrate .wr-findings-title { font-weight: 700; font-size: var(--text-sm); margin-bottom: 4px; }
+#statsPane-winrate .wr-findings ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#statsPane-winrate .wr-findings li { display: flex; gap: 6px; font-size: var(--text-sm); line-height: var(--lh-body, 1.7); }
+#statsPane-winrate .wr-f-dot { flex: none; font-size: var(--text-xs); line-height: 1.9; }
+#statsPane-winrate .wr-findings-note { margin: 6px 0 0; font-size: var(--text-xs); color: var(--text-muted, #6b7683); }
+.wr-drill-pop .stats-usage-pop-meta { white-space: normal; }

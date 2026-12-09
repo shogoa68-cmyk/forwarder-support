@@ -553,7 +553,9 @@ const _MIN_CCY_SYM = { USD: '$', EUR: '€', GBP: '£', JPY: '¥' };
 function minAppliedKind(qty, price, min) {
   const m = parseFloat(min) || 0;
   if (!(m > 0)) return null;
-  return m > (Number(qty) || 0) * (Number(price) || 0) ? 'min' : 'rate';
+  // 小数の誤差（3 × 1.15 = 3.4499999…）で、同額なのに「最低料金を適用」と出ないよう 1e-9 で丸めて比べる
+  const amt = Math.round((Number(qty) || 0) * (Number(price) || 0) * 1e9) / 1e9;
+  return m > amt ? 'min' : 'rate';
 }
 window.minAppliedKind = minAppliedKind;
 // qty を渡すと、末尾にどちらが適用されたか（[MIN適用]／[従量適用]）を添える（Excel/CSV・メール本文用の文字列）
