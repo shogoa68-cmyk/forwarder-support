@@ -1367,3 +1367,20 @@ body.omn-on #fbQuickFab, body.omn-on #fbFabHint, body.omn-on #fbHelpCard { displ
   .oln-s, .oln-tb, .oln-add { min-height: 44px; }
   .oln-cb { min-width: 32px; min-height: 32px; }
 }
+
+/* 🏐 コアポイント（2026-12）：済むまで以降の作業は止まる・「ボールは相手側」をチームに見せる */
+.opm-ball { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid #f5b400; border-left: 4px solid #e08a00; border-radius: 8px; background: #fff7e0; color: #5c3b00; }
+.opm-ball-ic { font-size: 22px; line-height: 1; }
+.opm-ball-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.opm-ball-t b { font-size: 14px; }
+.opm-ball-t small { font-size: 12px; color: #6b4a00; }
+.opm-b.opm-b-core { background: #fff1c7; color: #7a4b00; border: 1px solid #f0c040; font-weight: 700; }
+.opm-b.opm-b-core.is-done { background: #eef6ee; color: #1e7a4a; border-color: #b9dfc6; font-weight: 600; }
+.opm-b.opm-b-blk { background: #f2f4f7; color: #475467; border: 1px dashed #98a2b3; }
+.opm-step.is-core:not(.is-done) { box-shadow: inset 3px 0 0 #e08a00; background: #fffbef; }
+.opm-step.is-blocked > .opm-step-main .opm-step-l,
+.opm-step.is-blocked > .opm-step-due,
+.opm-step.is-blocked > .opm-step-who { opacity: .55; }
+.opc-chip.is-core { background: #fff1c7; border-color: #f0c040; color: #7a4b00; }
+.ops-ball { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: #fff1c7; border: 1px solid #f0c040; color: #7a4b00; font-size: 12px; font-weight: 700; white-space: nowrap; }
+@media print { .opm-ball { border-color: #999; background: #fff; } }
