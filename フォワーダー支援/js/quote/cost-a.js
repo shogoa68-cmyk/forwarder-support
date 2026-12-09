@@ -125,7 +125,7 @@
   function doRegister(tr) {
     const id = (tr.id || '').replace('row-', '');
     if (!id || typeof window.registerRowToMaster !== 'function') return;
-    Promise.resolve(window.registerRowToMaster(id)).catch(() => {}).then(() => setTimeout(() => syncRow(tr), 60));
+    Promise.resolve(window.registerRowToMaster(id, { nameOnly: true })).catch(() => {}).then(() => setTimeout(() => syncRow(tr), 60));
   }
 
   // 単価の扱い（あえて¥0／実費／PS／必要時／参考／概算）が ON の行は、行の詳細を閉じていても項目名の後ろに札で出す

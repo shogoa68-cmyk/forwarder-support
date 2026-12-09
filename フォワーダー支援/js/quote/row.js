@@ -1592,7 +1592,9 @@
   }
   // 📇 この行をマスター登録：品名（単位/備考/カテゴリ/代表単価）＋サブコンを upsert。
   // 既存マスターは非破壊マージ（行が空の項目は既存値を残す）。価格は明示クリックなので常に更新。
-  async function registerRowToMaster(id) {
+  // opts.nameOnly＝品名だけを登録（新画面の［＋ マスターに登録］の近道。サブコンの確認・登録はしない）
+  async function registerRowToMaster(id, opts) {
+    const nameOnly = !!(opts && opts.nameOnly);
     if (typeof window.mdSave !== 'function') {
       if (window.quoteShowToast) quoteShowToast('⚠️ マスター機能が利用できません', 'warn'); return;
     }
@@ -1604,7 +1606,7 @@
       return;
     }
     const un = g('un'), nt = g('nt'), cat = g('cat');
-    let sv = g('sv');
+    let sv = nameOnly ? '' : g('sv');
     const pp = g('pp'), bp = g('bp'), bc = g('bc') || 'JPY';
     // 別名として登録済みの名前は、代表名のマスターを更新する（別名がマスターとして増え、表記の揺れの元になるのを防ぐ）
     const canonNm = typeof window.nameCanon === 'function' ? window.nameCanon('nm', nm) : nm;

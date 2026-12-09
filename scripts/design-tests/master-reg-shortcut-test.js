@@ -54,6 +54,22 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => { window.__saved = []; document.querySelector('#row-' + window.__id + ' .ca-reg').click(); });
   await p.waitForSelector('.confirm-dialog'); await p.click('.confirm-dialog .btn-cancel'); await p.waitForTimeout(300);
   ok('「やめる」なら何も保存しない', (await p.evaluate(() => window.__saved.length)) === 0);
+  // サブコン（別名）が入っている行：品名の登録だけをする（サブコンの登録・別名の確認は出さない）
+  await p.evaluate(() => {
+    window.__saved = [];
+    const orig = window.nameCanon;
+    window.nameCanon = (f, v) => (f === 'sv' && v === 'テスト陸送') ? 'テスト陸送株式会社' : (orig ? orig(f, v) : v);
+    const e = document.getElementById('sv-' + window.__id); e.value = 'テスト陸送'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await mark(true);
+  await p.evaluate(() => document.querySelector('#row-' + window.__id + ' .ca-reg').click());
+  await p.waitForSelector('.confirm-dialog', { timeout: 4000 });
+  const t3 = await p.evaluate(() => document.querySelector('.confirm-dialog').textContent);
+  ok('サブコンのある行でも、確認画面は品名の登録だけ（サブコンを出さない）', /品名「LSS 40」/.test(t3) && !/サブコン/.test(t3), t3);
+  await p.click('.confirm-dialog .confirm-actions button:not(.btn-cancel)'); await p.waitForTimeout(400);
+  const saved3 = await p.evaluate(() => window.__saved);
+  ok('サブコンはマスターに登録しない（品名だけ）', saved3.some(x => x[1] === 'nm') && !saved3.some(x => x[1] === 'sv'), saved3);
+  await p.evaluate(() => { const e = document.getElementById('sv-' + window.__id); e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); });
   // 承認制のメンバー
   await p.evaluate(() => { window.__appr = true; }); await mark(true);
   s = await st();
