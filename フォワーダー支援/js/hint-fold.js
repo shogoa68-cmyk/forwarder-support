@@ -114,7 +114,15 @@
     window.addEventListener('resize', hide);
     // 後から描かれる欄にも効かせる（少し間をおいてまとめて）
     var t = null;
-    new MutationObserver(function () { clearTimeout(t); t = setTimeout(function () { scan(document); }, 200); })
+    // 軽量化（2026-12）：明細の表の中の変化では探し直さない（対象の説明は表の中に無い）
+    var inTable = function (n) { var e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest('#tableBody, #mcList')); };
+    var ALL = SELECTORS.map(function (s) { return s[0]; }).join(',');
+    var relevant = function (m) {
+      if (inTable(m.target)) return false;
+      for (var i = 0; i < m.addedNodes.length; i++) { var n = m.addedNodes[i]; if (n.nodeType === 1 && (n.matches(ALL) || n.querySelector(ALL))) return true; }
+      return false;
+    };
+    new MutationObserver(function (muts) { if (!muts.some(relevant)) return; clearTimeout(t); t = setTimeout(function () { scan(document); }, 200); })
       .observe(document.body, { childList: true, subtree: true });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

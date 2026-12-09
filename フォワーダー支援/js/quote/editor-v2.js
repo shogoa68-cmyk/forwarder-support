@@ -190,7 +190,7 @@
   function refreshState(q) {
     const b = $('e2State'); if (!b) return;
     const view = /閲覧モード/.test(q || ''), edit = /編集中/.test(q || '');
-    const dirty = !!(window.quoteIsDirty && window.quoteIsDirty());
+    const dirty = !!(window.quoteIsDirtyLazy ? window.quoteIsDirtyLazy() : (window.quoteIsDirty && window.quoteIsDirty()));
     const lk = view && typeof window.quoteLockedByOther === 'function' ? window.quoteLockedByOther() : null;   // 他の人が編集中（一覧の情報＝目安）
     const ro = window._myRole === 'viewer';   // 閲覧のみ権限（チーム管理のロール）
     const t = ro ? '🔒 閲覧のみ（権限）' : lk ? '🔒 ' + lk.name + 'さんが編集中' : view ? '👁 閲覧中' : edit ? '✏️ 編集中' + (dirty ? '　● 未保存' : '') : '';
@@ -399,7 +399,8 @@
       if (ow) H(ow, !dirty);
     }
   }
-  const dirtyNow = () => !!(window.quoteIsDirty && window.quoteIsDirty());
+  const dirtyNow = () => !!(window.quoteIsDirtyLazy ? window.quoteIsDirtyLazy() : (window.quoteIsDirty && window.quoteIsDirty()));
+  document.addEventListener('quote:dirtychange', () => { try { refreshState((document.getElementById('qmBanner') && document.getElementById('qmBanner').textContent || '').trim()); syncMode(); } catch (e) {} });
   function watchMode() {
     const mb = $('qadMode'); if (!mb || modeObs) return;
     modeObs = new MutationObserver(() => syncMode());
