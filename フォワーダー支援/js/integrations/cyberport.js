@@ -9,6 +9,7 @@
  *   CyberPort.tradesSearch(query)         取引の検索（keyword に取引番号・B/L・ブッキング・社内管理番号・インボイス）
  *   CyberPort.colinsVessels(dir, 港コード, query) / colinsContainers(dir, 番号, query)   COLINS の本船の動静・コンテナの状況
  *   CyberPort.tradeCreate({tradeName, tradeType})  取引を 1 件作る（管理者だけ・同じ取引名があれば 409 exists＋tradeNo）
+ *   CyberPort.reportKeys({reportType, tradeNo, vesselName, voyageNo, bookingNo, blNo, containers, dry})  帳票の提出で番号を書き込む（管理者だけ）
  *   CyberPort.normalizeNo(s)              番号の整え（空白除去・大文字化）
  * 失敗は Error（code と message が日本語）。code：login／network／nofunction／cp_not_configured／token_failed／
  *   upstream_auth／not_found／upstream_error／upstream_network／rate_limited／path_not_allowed … */
@@ -55,6 +56,12 @@
     get: function (path, query) { return post({ action: 'get', path: path, query: query || {} }); },
     // 書き込み（取引の作成）。組織 ID はサーバー側の設定（CP_ORGANIZATION_ID）で、画面からは渡さない
     tradeCreate: function (o) { o = o || {}; return post({ action: 'write', op: 'trade_create', tradeName: String(o.tradeName || ''), tradeType: o.tradeType === 'Export' ? 'Export' : 'Import' }); },
+    // 帳票の提出で、取引の記録へ番号を入れる（管理者だけ）。reportType＝'si'（船積依頼書）｜'bkr'（ブッキング依頼書）。dry:true は確認だけ（書き込まない）
+    reportKeys: function (o) {
+      o = o || {};
+      return post({ action: 'write', op: 'report_keys', dry: o.dry === true, reportType: o.reportType === 'bkr' ? 'bkr' : 'si', tradeNo: String(o.tradeNo || ''),
+        vesselName: String(o.vesselName || ''), voyageNo: String(o.voyageNo || ''), bookingNo: String(o.bookingNo || ''), blNo: String(o.blNo || ''), containers: Array.isArray(o.containers) ? o.containers : [] });
+    },
     // ---- 画面向けの入口（名前と取り方をここに集める） ----
     tradesSearch: function (query) { return this.get('/API/v2/Trades/Search', query); },
     tradeHistories: function (query) { return this.get('/API/v2/Trades/Histories/GetList', query); },
