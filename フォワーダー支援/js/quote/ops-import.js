@@ -118,15 +118,70 @@
     return items.slice(0, 40);
   }
 
+  // ---------- ①b 手順書・顧客カルテの形（Gemini NotebookLM などの要約）を読む ----------
+  //  「作業名：」「手順：」「注意点：」「範囲：」／「発生日：」「見出し：」「何が起きた：」… の欄を拾う。
+  //  欄に当たらなかった行（作業・締め切りの部分）は rest で返し、opsParseTasks で読む
+  const KB_FIELDS = [
+    ['g', 'name', /^作業名$/], ['g', 'who', /^(?:だれが|誰が|担当)$/], ['g', 'steps', /^(?:手順|やり方)$/], ['g', 'notes', /^(?:注意点|注意)$/], ['g', 'scope', /^(?:範囲|出す範囲)$/],
+    ['c', 'date', /^(?:発生日|日付)$/], ['c', 'kind', /^分類$/], ['c', 'title', /^見出し$/], ['c', 'what', /^(?:何が起きた|何が起きたか|状況)$/],
+    ['c', 'how', /^(?:どう解決した|どう解決したか|対応|解決策)$/], ['c', 'next', /^(?:次回どうすれば良いか|次回どうすればよいか|次回どうするか|次回|改善案)$/], ['c', 'status', /^状態$/],
+  ];
+  const clean = l => String(l || '').replace(/\*\*|__/g, '').replace(/^\s*#{1,6}\s*/, '').replace(/^\s*[-*•・]\s+/, '').replace(/\s+$/, '');
+  function kbField(line) {
+    const m = /^\s*([^:：]{1,14})\s*[:：]\s*(.*)$/.exec(line); if (!m) return null;
+    const lab = m[1].replace(/[\s　【】\[\]]/g, '');
+    const f = KB_FIELDS.find(x => x[2].test(lab)); return f ? { g: f[0], k: f[1], v: m[2].trim() } : null;
+  }
+  const blockOf = l => /ブロック\s*[1１]|作業と締め切り/.test(l) ? 't' : /ブロック\s*[2２]|手順書/.test(l) ? 'g' : /ブロック\s*[3３]|顧客カルテ/.test(l) ? 'c' : '';
+  const CK = [['delay', /遅延|遅れ|スケジュール/], ['doc', /書類|手続/], ['cost', /費用|請求|料金/], ['cargo', /貨物|事故|破損/], ['comm', /連絡|手配/]];
+  function opsParseKb(text, today) {
+    today = /^\d{4}-\d{2}-\d{2}$/.test(today || '') ? today : new Date().toISOString().slice(0, 10);
+    const guides = [], cases = [], rest = [];
+    let mode = '', cur = null, fld = '';
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    lines.forEach(raw => {
+      if (/^\s*[━─=＝\-]{4,}\s*$/.test(raw)) { cur = null; fld = ''; return; }
+      const l = clean(raw), blk = /^\s*(?:[【\[▼■]|#|\*\*)/.test(raw) ? blockOf(l) : '';
+      if (blk && !kbField(l)) { mode = blk; cur = null; fld = ''; return; }
+      const f = kbField(l);
+      if (f) {
+        if (f.g === 'g' && (f.k === 'name' || !cur || cur.t !== 'g')) { cur = { t: 'g', name: '', who: '', steps: '', notes: '', scope: '' }; guides.push(cur); }
+        else if (f.g === 'c' && (!cur || cur.t !== 'c' || ((f.k === 'date' || f.k === 'title') && cur[f.k]))) { cur = { t: 'c', date: '', kind: '', title: '', what: '', how: '', next: '', status: '' }; cases.push(cur); }
+        mode = f.g === 'g' ? 'g' : 'c'; fld = f.k;
+        cur[fld] = f.v; return;
+      }
+      if (cur && fld && (mode === 'g' || mode === 'c')) {
+        if (!l.trim()) { if (fld === 'steps' || fld === 'notes' || fld === 'what' || fld === 'how' || fld === 'next') return; fld = ''; return; }
+        cur[fld] = cur[fld] ? cur[fld] + '\n' + l.trim() : l.trim(); return;
+      }
+      if (mode === 'g' || mode === 'c') return;   // ブロック2・3の中の見出しなどは作業として読まない
+      rest.push(raw);
+    });
+    const g2 = guides.map(g => {
+      const sc = /お客様|顧客/.test(g.scope) ? 'c' : /協力|サブコン|業者/.test(g.scope) ? 's' : 'all';
+      const who = /お客様|顧客|荷主/.test(g.who) ? 'extc' : /協力|サブコン|業者|船会社|乙仲/.test(g.who) ? 'exts' : '';
+      return { name: g.name.trim().slice(0, 60), who, steps: g.steps.trim(), notes: g.notes.trim(), scope: sc, sv: '' };
+    }).filter(g => g.name && (g.steps || g.notes));
+    const c2 = cases.map(c => {
+      const d = findDates(c.date, today)[0];
+      const kind = (CK.find(k => k[1].test(c.kind)) || ['other'])[0];
+      const st = /解決済|完了|済み/.test(c.status) ? 'resolved' : 'open';
+      return { date: d ? d.v : '', kind, title: c.title.trim().slice(0, 80), what: c.what.trim(), how: c.how.trim() === '未解決' ? '' : c.how.trim(), next: c.next.trim(), status: st };
+    }).filter(c => c.title && !/^(?:なし|無し|特になし|該当なし|不明)$/.test(c.title));
+    return { guides: g2, cases: c2, rest: rest.join('\n') };
+  }
+
   // ---------- 画面 ----------
-  const S = { items: [], via: '', busy: false };
+  const S = { items: [], guides: [], cases: [], via: '', busy: false };
+  const hasAny = () => !!(S.items.length || S.guides.length || S.cases.length);
+  const nrm = v => String(v || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
   function api() { return window.opsImportApi; }
   function ensureModal() {
     if ($('opiModal')) return;
     const ov = document.createElement('div');
     ov.id = 'opiModal'; ov.className = 'opi-overlay'; ov.hidden = true;
     ov.innerHTML = '<div class="opi-box" role="dialog" aria-modal="true" aria-labelledby="opiTitle">' +
-      '<div class="opi-head"><b id="opiTitle">📥 メール・メモから作業・締め切りを追加</b><button type="button" class="opi-x" data-opi="close" aria-label="閉じる">✕</button></div>' +
+      '<div class="opi-head"><b id="opiTitle">📥 メール・メモ・要約から取り込む</b><button type="button" class="opi-x" data-opi="close" aria-label="閉じる">✕</button></div>' +
       '<div class="opi-body" id="opiBody"></div></div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', e => {
@@ -136,11 +191,20 @@
       if (a === 'close') close();
       else if (a === 'rule') readRule();
       else if (a === 'ai') readAi();
-      else if (a === 'back') { S.items = []; S.via = ''; paint(); }
+      else if (a === 'back') { S.items = []; S.guides = []; S.cases = []; S.via = ''; paint(); }
       else if (a === 'apply') apply();
       else if (a === 'all') { const on = b.dataset.v === '1'; S.items.forEach(x => { x.on = on; }); paint(); }
     });
     ov.addEventListener('change', e => {
+      const gr = e.target.closest('[data-gk]'), cr = e.target.closest('[data-ck]');
+      if (gr || cr) {
+        const x = gr ? S.guides[+gr.dataset.gk] : S.cases[+cr.dataset.ck]; if (!x) return;
+        const f = e.target.dataset.f; if (!f) return;
+        x[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+        if (gr && (f === 'name' || f === 'scope' || f === 'sv')) { if (typeof x[f] === 'string' && f !== 'scope') x[f] = x[f].trim(); paint(); }
+        else if (f === 'on') { (gr || cr).classList.toggle('is-off', !x.on); paintFoot(); }
+        return;
+      }
       const r = e.target.closest('[data-k]'); if (!r) return;
       const x = S.items[+r.dataset.k]; if (!x) return;
       const f = e.target.dataset.f;
@@ -157,10 +221,11 @@
       e.stopPropagation(); e.__opsHandled = true; close();
     }, true);
   }
-  function close() { const ov = $('opiModal'); if (ov) ov.hidden = true; S.items = []; S.via = ''; }
+  function close() { const ov = $('opiModal'); if (ov) ov.hidden = true; S.items = []; S.guides = []; S.cases = []; S.via = ''; }
   function open() {
     const A = api(); if (!A || !A.cur() || A.readOnly()) { toast('いまは記録できません（見るだけ）', 'warn'); return; }
-    ensureModal(); S.items = []; S.via = ''; S.text = '';
+    ensureModal(); S.items = []; S.guides = []; S.cases = []; S.via = ''; S.text = '';
+    if (A.loadGuides) A.loadGuides();
     $('opiModal').hidden = false; paint();
     const ta = $('opiText'); if (ta) ta.focus();
   }
@@ -182,21 +247,66 @@
   }
   function paintTarget(k) { const el = document.querySelector('#opiBody [data-k="' + k + '"] .opi-tg'); if (el) el.textContent = targetText(S.items[k]); }
   function paintFoot() {
-    const n = S.items.filter(x => x.on).length, b = document.querySelector('#opiBody [data-opi="apply"]');
-    if (b) { b.textContent = n + ' 件を追加'; b.disabled = !n; }
+    const n = [S.items, S.guides, S.cases].reduce((a, l) => a + l.filter(x => x.on).length, 0), b = document.querySelector('#opiBody [data-opi="apply"]');
+    if (b) { b.textContent = S.busy ? '取り込んでいます…' : n + ' 件を取り込む'; b.disabled = !n || S.busy; }
+  }
+  // ---- 手順書（やり方）の行 ----
+  const stepNames = () => { const A = api(); return (A.cur() ? A.cur().st.s : []).map(x => A.stripLeg(x.l)).filter((v, i, a) => v && a.indexOf(v) === i); };
+  const stepExists = name => stepNames().some(v => nrm(v) === nrm(name));
+  function gKey(g, kind) { return api().guideKeyFor({ l: g.name, sv: g.sv }, g.scope, kind); }
+  function guideTarget(g) {
+    const A = api();
+    if (!g.name) return '作業名を入れてください';
+    if (g.scope === 's' && !g.sv) return 'サブコン名を入れてください（このサブコンが相手の作業に出ます）';
+    const k1 = gKey(g, ''), k2 = gKey(g, 'n');
+    if (!k1) return 'この範囲は選べません';
+    const add = (k, t, v) => !v ? '' : (A.guide(k) && A.guide(k).body ? t + 'を書き足す' : t + 'を新しく保存');
+    const where = g.scope === 'all' ? '「' + g.name + '」という名前の作業すべて' : g.scope === 'c' ? 'お客様「' + A.guideScopeName({ l: g.name }, 'c') + '」の「' + g.name + '」' : 'サブコン「' + g.sv + '」が相手の「' + g.name + '」';
+    return [add(k1, '手順', g.steps), add(k2, '注意点', g.notes)].filter(Boolean).join('・') + ' → ' + where + 'に出ます' + (stepExists(g.name) ? '' : '（このチェックリストに同じ名前の作業はありません）');
+  }
+  function guideRowHtml(g, k) {
+    const A = api(), cust = A.curCustomer ? A.canonName('customer', A.curCustomer()) : '';
+    const opt = (v, t, dis) => '<option value="' + v + '"' + (g.scope === v ? ' selected' : '') + (dis ? ' disabled' : '') + '>' + esc(t) + '</option>';
+    return '<li class="opi-row opi-kb' + (g.on ? '' : ' is-off') + '" data-gk="' + k + '">' +
+      '<label class="opi-ck"><input type="checkbox" data-f="on"' + (g.on ? ' checked' : '') + ' aria-label="取り込む"></label>' +
+      '<div class="opi-main"><div class="opi-line"><span class="opi-tag is-g">📖 手順書</span>' +
+        '<input type="text" data-f="name" class="opi-name" maxlength="60" list="opiStepList" value="' + esc(g.name) + '" placeholder="作業名" aria-label="作業名">' +
+        '<select data-f="scope" aria-label="出す範囲">' + opt('all', 'チーム共通') + opt('c', cust ? cust + 'だけ' : 'お客様だけ（お客様が未設定）', !cust) + opt('s', 'サブコンだけ') + '</select>' +
+        (g.scope === 's' ? '<input type="text" data-f="sv" class="opi-name opi-sv" list="opiSvList" value="' + esc(g.sv) + '" placeholder="サブコン名" aria-label="サブコン名">' : '') + '</div>' +
+      '<label class="opi-fl"><span>手順</span><textarea data-f="steps" rows="3">' + esc(g.steps) + '</textarea></label>' +
+      '<label class="opi-fl"><span>注意点</span><textarea data-f="notes" rows="2">' + esc(g.notes) + '</textarea></label>' +
+      '<small class="opi-tg">' + esc(guideTarget(g)) + '</small>' +
+      (g.name && !stepExists(g.name) ? '<label class="opi-sub"><input type="checkbox" data-f="addstep"' + (g.addstep ? ' checked' : '') + '> このチェックリストに作業「' + esc(g.name) + '」も追加する</label>' : '') +
+      '</div></li>';
+  }
+  // ---- 顧客カルテの行 ----
+  function caseRowHtml(c, k) {
+    const K = window.CC_KINDS || { other: { label: 'その他', icon: '📌' } };
+    const ta = (f, lab) => '<label class="opi-fl"><span>' + lab + '</span><textarea data-f="' + f + '" rows="2">' + esc(c[f]) + '</textarea></label>';
+    return '<li class="opi-row opi-kb' + (c.on ? '' : ' is-off') + '" data-ck="' + k + '">' +
+      '<label class="opi-ck"><input type="checkbox" data-f="on"' + (c.on ? ' checked' : '') + ' aria-label="取り込む"></label>' +
+      '<div class="opi-main"><div class="opi-line"><span class="opi-tag is-c">🗂 顧客カルテ</span>' +
+        '<input type="text" data-f="cust" class="opi-name" list="custSuggestions" value="' + esc(c.cust) + '" placeholder="お客様" aria-label="お客様">' +
+        '<input type="date" data-f="date" class="opi-date" value="' + esc(c.date) + '" aria-label="発生日">' +
+        '<select data-f="kind" aria-label="分類">' + Object.keys(K).map(x => '<option value="' + x + '"' + (c.kind === x ? ' selected' : '') + '>' + esc(K[x].icon + ' ' + K[x].label) + '</option>').join('') + '</select>' +
+        '<select data-f="status" aria-label="状態"><option value="open"' + (c.status === 'resolved' ? '' : ' selected') + '>未解決</option><option value="resolved"' + (c.status === 'resolved' ? ' selected' : '') + '>解決済み</option></select></div>' +
+      '<label class="opi-fl"><span>見出し</span><input type="text" data-f="title" maxlength="80" value="' + esc(c.title) + '"></label>' +
+      ta('what', '何が起きた') + ta('how', 'どう解決した') + ta('next', '次回どうするか') +
+      '<small class="opi-tg">' + (c.cust ? 'お客様「' + esc(c.cust) + '」の顧客カルテに記録' + (c.ref ? '（案件 ' + esc(c.ref) + '）' : '') : 'お客様を入れてください') + '</small></div></li>';
   }
   function paint() {
     const A = api(); if (!A || !A.cur()) return close();
     const two = A.legs() > 1;
     let h = '';
-    if (!S.items.length) {
+    if (!hasAny()) {
       const prev = S.text || '';
-      h += '<p class="opi-note">メール・メモを貼り付けて読むと、CY カット・SI カット・ETD などの<b>締め切り</b>と、「〜までに」「お願いします」などの<b>やること</b>を拾います。読んだあとに確かめてから足すので、そのまま入ることはありません。</p>' +
+      h += '<p class="opi-note">メール・メモを貼り付けて読むと、CY カット・SI カット・ETD などの<b>締め切り</b>と、「〜までに」「お願いします」などの<b>やること</b>を拾います。Gemini NotebookLM などの要約で「作業名：／手順：／注意点：／範囲：」「発生日：／見出し：／何が起きた：／どう解決した：／次回どうすれば良いか：」の形があれば、<b>手順書</b>と<b>顧客カルテ</b>にも取り込めます。読んだあとに確かめてから足すので、そのまま入ることはありません。</p>' +
         '<textarea id="opiText" class="opi-text" rows="10" placeholder="例）\nCY CUT：12/5 12:00\nSI CUT：12/4\nETD：12/8\n・インボイスを 12/3 までにご送付ください">' + esc(prev) + '</textarea>' +
         '<div class="opi-acts"><button type="button" class="opi-btn opi-btn-pri" data-opi="rule">🔍 決まりで読む</button><small>このブラウザの中だけで読みます（外部に送りません）</small></div>' +
         '<div class="opi-acts"><button type="button" class="opi-btn" data-opi="ai">🤖 AI で読む</button><small>書き方がばらばらで決まりで読めないとき。社名・人名・連絡先を伏せた文を、確認してから外部の AI（Claude）に送ります</small></div>';
     } else {
-      h += '<p class="opi-note">' + (S.via === 'ai' ? '🤖 AI が読んだ結果です。' : '🔍 決まりで読んだ結果です。') + '日付・種類を確かめて、足すものにチェックを入れてください。</p>' +
+      h += '<p class="opi-note">' + (S.via === 'ai' ? '🤖 AI が読んだ結果です。' : '🔍 決まりで読んだ結果です。') + '中身を確かめて、取り込むものにチェックを入れてください。</p>';
+      if (S.items.length) h += '<h4 class="opi-sh">☑ 作業・締め切り <small>' + S.items.length + '件</small></h4>' +
         '<div class="opi-tools"><button type="button" class="opi-link" data-opi="all" data-v="1">すべて選ぶ</button><button type="button" class="opi-link" data-opi="all" data-v="0">すべて外す</button></div>' +
         '<ul class="opi-list">' + S.items.map((x, k) =>
           '<li class="opi-row' + (x.on ? '' : ' is-off') + '" data-k="' + k + '">' +
@@ -208,24 +318,33 @@
             '</div>' +
             '<small class="opi-tg">' + esc(targetText(x)) + '</small>' +
             (x.note ? '<small class="opi-nt">メモ：' + esc(x.note) + '</small>' : '') +
-            (x.src ? '<small class="opi-src">元の文：' + esc(x.src) + '</small>' : '') + '</div></li>').join('') + '</ul>' +
-        '<div class="opi-foot"><button type="button" class="opi-link" data-opi="back">← 読み直す</button><button type="button" class="opi-btn opi-btn-pri" data-opi="apply"></button></div>';
+            (x.src ? '<small class="opi-src">元の文：' + esc(x.src) + '</small>' : '') + '</div></li>').join('') + '</ul>';
+      if (S.guides.length) h += '<h4 class="opi-sh">📖 手順書（作業カードの「やり方」） <small>' + S.guides.length + '件・チームで共有</small></h4><ul class="opi-list">' + S.guides.map(guideRowHtml).join('') + '</ul>' +
+        '<datalist id="opiStepList">' + stepNames().map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>' +
+        '<datalist id="opiSvList">' + (A.svCandidates ? A.svCandidates() : []).map(v => '<option value="' + esc(v) + '">').join('') + '</datalist>';
+      if (S.cases.length) h += '<h4 class="opi-sh">🗂 顧客カルテ <small>' + S.cases.length + '件・社内専用</small></h4><ul class="opi-list">' + S.cases.map(caseRowHtml).join('') + '</ul>';
+      h += '<div class="opi-foot"><button type="button" class="opi-link" data-opi="back">← 読み直す</button><button type="button" class="opi-btn opi-btn-pri" data-opi="apply"></button></div>';
     }
     $('opiBody').innerHTML = h;
-    if (S.items.length) paintFoot();
+    if (hasAny()) paintFoot();
   }
   function textNow() { const ta = $('opiText'); S.text = ta ? ta.value : (S.text || ''); return S.text; }
-  function setItems(list, via) {
+  function setItems(list, via, kb) {
     S.via = via;
+    const A = api(), cust = A.curCustomer ? A.canonName('customer', A.curCustomer()) : '', ref = A.curRef ? A.curRef() : '';
+    kb = kb || { guides: [], cases: [] };
+    S.guides = kb.guides.map(g => Object.assign({}, g, { scope: g.scope === 'c' && !cust ? 'all' : g.scope, on: true, addstep: false }));
+    S.cases = kb.cases.map(c => Object.assign({}, c, { cust, ref, on: true }));
     S.items = list.map(x => ({ kind: x.kind === 'deadline' ? 'deadline' : 'task', type: x.kind === 'deadline' ? (x.type || 'free') : '', name: x.name || '', date: x.date || '', note: x.note || '', src: x.src || '', g: 0, on: !!(x.date || x.kind === 'task') }));
     paint();
   }
   function readRule() {
     const t = textNow();
     if (!t.trim()) { toast('メール・メモを貼り付けてください', 'warn'); return; }
-    const list = opsParseTasks(t, api().todayStr());
-    if (!list.length) { toast('締め切り・やることを見つけられませんでした。「🤖 AI で読む」も使えます', 'warn', 6000); return; }
-    setItems(list, 'rule');
+    const kb = opsParseKb(t, api().todayStr());
+    const list = opsParseTasks(kb.rest, api().todayStr());
+    if (!list.length && !kb.guides.length && !kb.cases.length) { toast('締め切り・やること・手順書・顧客カルテを見つけられませんでした。「🤖 AI で読む」も使えます', 'warn', 6000); return; }
+    setItems(list, 'rule', kb);
   }
   function maskText(t) {
     if (typeof window.eiAiMask === 'function') return window.eiAiMask(t);
@@ -238,7 +357,9 @@
     if (typeof window.aiOcrPost !== 'function') { toast('AI 読み取りの部品が読み込まれていません', 'warn'); return; }
     const st = typeof window.aiOcrStatus === 'function' ? await window.aiOcrStatus(false) : null;
     if (!st || !st.ready) { toast('🤖 ' + ((typeof window.aiOcrStatusText === 'function' && window.aiOcrStatusText(st)) || 'AI 読み取りはまだ使えません（準備中）'), 'warn', 7000); return; }
-    const masked = maskText(t).slice(0, 20000);
+    const kb = opsParseKb(t, api().todayStr());
+    if (!kb.rest.trim() && (kb.guides.length || kb.cases.length)) { setItems([], 'rule', kb); toast('手順書・顧客カルテの形を決まりで読みました（AI には送っていません）', 'info', 5000); return; }
+    const masked = maskText(kb.rest).slice(0, 20000);
     const box = document.createElement('div');
     box.className = 'ei-ai-preview';
     box.innerHTML = '<div class="ei-ai-pv-h">送る文（社名・人名・連絡先は伏せてあります。日付は読み取りのため残します）</div><pre></pre>' +
@@ -261,14 +382,15 @@
     if (r && r.usage && typeof window.aiUsageDirty === 'function') window.aiUsageDirty();
     if (!r || !r.ok) { toast('⚠️ ' + ((r && r.message) || 'AI で読み取れませんでした') + costTxt, 'warn', 7000); return; }
     const list = (r.items || []).filter(x => x && (x.kind === 'deadline' || x.kind === 'task'));
-    if (!list.length) { toast('締め切り・やることは見つかりませんでした' + costTxt, 'warn', 7000); return; }
+    if (!list.length && !kb.guides.length && !kb.cases.length) { toast('締め切り・やることは見つかりませんでした' + costTxt, 'warn', 7000); return; }
     if (!$('opiModal') || $('opiModal').hidden) return;
-    setItems(list, 'ai');
+    setItems(list, 'ai', kb);
     toast('🤖 AI が ' + list.length + ' 件を読みました。日付を確かめてから足してください' + costTxt, 'success', 7000);
   }
-  function apply() {
+  async function apply() {
     const A = api(), cur = A && A.cur();
     if (!cur || A.readOnly()) { toast('いまは記録できません（見るだけ）', 'warn'); return; }
+    if (S.busy) return;
     const st = A.ensureDl(cur.st), now = new Date().toISOString();
     let nd = 0, nt = 0;
     S.items.filter(x => x.on).forEach(x => {
@@ -292,16 +414,51 @@
       if (x.note) dl.note = dl.note ? (dl.note.includes(x.note) ? dl.note : dl.note + ' / ' + x.note) : x.note;
       nd++;
     });
-    st.s.forEach(s => { if (s.dueAt === undefined) delete s.dueAt; });
-    if (!nd && !nt) { toast('足すものがありません', 'warn'); return; }
+    // 手順書：作業も足すもの
+    S.guides.filter(x => x.on && x.addstep && x.name && !stepExists(x.name)).forEach(x => {
+      st.s.push({ id: A.newId(), l: x.name.slice(0, 60), d: false, at: '', by: '', due: '', k: x.who || '', sv: x.scope === 's' ? x.sv : undefined }); nt++;
+    });
+    st.s.forEach(s => { if (s.dueAt === undefined) delete s.dueAt; if (s.sv === undefined) delete s.sv; });
+    // 手順書（やり方）と顧客カルテはサーバーへ
+    const gs = S.guides.filter(x => x.on), cs = S.cases.filter(x => x.on);
+    if (!nd && !nt && !gs.length && !cs.length) { toast('取り込むものがありません', 'warn'); return; }
+    for (const g of gs) { if (!g.name) { toast('手順書の作業名を入れてください', 'warn'); return; } if (g.scope === 's' && !g.sv) { toast('手順書「' + g.name + '」のサブコン名を入れてください', 'warn'); return; } }
+    for (const c of cs) { if (!c.cust) { toast('顧客カルテのお客様を入れてください', 'warn'); return; } if (!c.title) { toast('顧客カルテの見出しを入れてください', 'warn'); return; } }
+    if (cs.length && typeof window.ccSave !== 'function') { toast('顧客カルテの機能が読み込まれていません', 'warn'); return; }
+    S.busy = true; paintFoot();
+    let ng = 0, nc = 0; const errs = [];
+    try {
+      for (const g of gs) {
+        for (const [kind, val] of [['', g.steps], ['n', g.notes]]) {
+          const v = String(val || '').trim(); if (!v) continue;
+          const key = gKey(g, kind); if (!key) continue;
+          const old = A.guide(key), ob = old && old.body ? String(old.body).trim() : '';
+          if (ob && ob.includes(v)) continue;
+          const body = ob ? ob + '\n' + v : v;
+          const r = await A.guideUpsert(key, A.guideLabel(g.name, g.scope, kind, g.scope === 's' ? g.sv : A.guideScopeName({ l: g.name }, g.scope)), body.slice(0, 4000));
+          if (r && r.error) errs.push('手順書「' + g.name + '」：' + (r.error.message || '保存できません'));
+          else ng++;
+        }
+      }
+      for (const c of cs) {
+        const r = await window.ccSave({ customer: c.cust, occurred_on: /^\d{4}-\d{2}-\d{2}$/.test(c.date) ? c.date : A.todayStr(), kind: c.kind || 'other', ref: c.ref || '',
+          title: c.title.slice(0, 80), situation: c.what || '', action: c.how || '', improvement: c.next || '', subcon: '', contact: '', status: c.status === 'resolved' ? 'resolved' : 'open' }, { silent: true });
+        if (r === false || (r && r.error)) errs.push('顧客カルテ「' + c.title + '」：' + ((r && r.error && r.error.message) || '保存できません'));
+        else nc++;
+      }
+    } finally { S.busy = false; }
     const via = S.via === 'ai' ? 'AI' : '決まり';
+    const parts = [nd ? '締め切り ' + nd + ' 件' : '', nt ? '作業 ' + nt + ' 件' : '', ng ? '手順書 ' + ng + ' 件' : '', nc ? '顧客カルテ ' + nc + ' 件' : ''].filter(Boolean);
+    if (errs.length) { paintFoot(); toast('⚠️ ' + errs.join(' / '), 'warn', 9000); if (!parts.length) return; }
     close();
     if (nd) cur.dlOpen = true;
-    A.commit('📥 業務：メール・メモから（' + via + 'で読む）' + [nd ? '締め切り ' + nd + ' 件' : '', nt ? '作業 ' + nt + ' 件' : ''].filter(Boolean).join('・') + 'を追加');
-    toast('📥 ' + [nd ? '締め切り ' + nd + ' 件' : '', nt ? '作業 ' + nt + ' 件' : ''].filter(Boolean).join('・') + 'を追加しました', 'success');
+    if (nd || nt) A.commit('📥 業務：メール・メモから（' + via + 'で読む）' + parts.join('・') + 'を取り込み');
+    else A.render();
+    if (parts.length) toast('📥 ' + parts.join('・') + 'を取り込みました', 'success');
   }
 
   window.opsParseTasks = opsParseTasks;
+  window.opsParseKb = opsParseKb;
   window.opsImportOpen = open;
   window.opsImportClose = close;
 })();

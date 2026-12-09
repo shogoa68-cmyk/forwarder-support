@@ -142,10 +142,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const rows = await dom(p, () => [...document.querySelectorAll('#opiModal .opi-row')].map(r => ({ on: r.querySelector('[data-f=on]').checked, kt: r.querySelector('[data-f=kt]').value, tg: r.querySelector('.opi-tg').textContent })));
     ok('読んだ結果の一覧（締め切り 2・作業 1）', rows.length === 3 && rows[0].kt === 'cy_cut' && rows[1].kt === 'si_cut' && rows[2].kt === 'task', rows);
     ok('同じ種類の締め切りがあれば「日付を入れる」', /CY カット.*日付を入れる/.test(rows[0].tg), rows);
-    ok('足すボタンに件数', await dom(p, () => document.querySelector('#opiModal [data-opi="apply"]').textContent === '3 件を追加'));
+    ok('足すボタンに件数', await dom(p, () => document.querySelector('#opiModal [data-opi="apply"]').textContent === '3 件を取り込む'));
     // 作業を外して、締め切りだけ足す
     await p.evaluate(() => { const c = document.querySelectorAll('#opiModal .opi-row [data-f=on]')[2]; c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); });
-    ok('チェックを外すと件数が減る', await dom(p, () => document.querySelector('#opiModal [data-opi="apply"]').textContent === '2 件を追加'));
+    ok('チェックを外すと件数が減る', await dom(p, () => document.querySelector('#opiModal [data-opi="apply"]').textContent === '2 件を取り込む'));
     await clickSel(p, '#opiModal [data-opi="apply"]'); await p.waitForTimeout(900);
     let s1 = await st();
     const cy = s1 && s1.dl.find(d => d.k === 'cy_cut'), si = s1 && s1.dl.find(d => d.k === 'si_cut');
