@@ -144,4 +144,14 @@ r = p("項目\t単位\t金額\nSEAL\tPER CNTR\tJPY 3,000");
 chk('見出しのある表の単位の列も「PER」を外す', its(r)[0].unit === 'CNTR', its(r));
 r = p("項目\t単位\t金額\n倉庫料\tPERIOD\tJPY 3,000");
 chk('「PER」で始まる別の語（PERIOD など）は変えない', its(r)[0].unit === 'PERIOD', its(r));
+r = p("THC/L (INCL) 40ft DRY JPY 52,000\nEBS 20ft DRY,HC USD 180\nO/F 40’DRY,HQ/DG USD 2,100\nDG SURCHARGE 20'dry & HC USD 400");
+chk('金額の直前の「40ft DRY」「20ft DRY,HC」「40’DRY,HQ/DG」「20\'dry & HC」はサイズの単位にする（DRY→GP・HQ→HC・/DG は品名に (DG)）',
+  its(r).length === 4 && its(r)[0].name === 'THC/L (INCL)' && its(r)[0].unit === "40'GP" && its(r)[0].price === 52000 && its(r)[1].name === 'EBS' && its(r)[1].unit === "20'GP/HC" && its(r)[2].name === 'O/F (DG)' && its(r)[2].unit === "40'GP/HC" && its(r)[2].price === 2100 && its(r)[3].name === 'DG SURCHARGE' && its(r)[3].unit === "20'GP/HC", its(r));
+r = p("BAF 20' USD 120\nTHC 40HC JPY 48,000");
+chk('従来のサイズ（20\'・40HC）の読み方は変わらない', its(r)[0].unit === "20'" && its(r)[1].unit === '40HC', its(r));
+r = p("バンニング作業料 8.00 RT JPY 3,500 28,000 課 / 40FT：MIN/¥30,000\n荷役料 2 RT JPY 1,000 2,000 MIN ¥5,000");
+chk('表を 1 行に貼った行の後ろに「MIN/¥」「MIN ¥」があっても、数量・単位・単価に分け、最低料金は備考の Min へ',
+  its(r).length === 2 && its(r)[0].name === 'バンニング作業料' && its(r)[0].qty === 8 && its(r)[0].unit === 'RT' && its(r)[0].price === 3500 && /Min ¥30,000/.test(its(r)[0].note) && !/¥30,000.*¥30,000/.test(its(r)[0].note) && its(r)[1].qty === 2 && its(r)[1].unit === 'RT' && its(r)[1].price === 1000 && /Min ¥5,000/.test(its(r)[1].note), its(r));
+r = p("作業料 2 RT JPY 1,000 2,000 USD 50");
+chk('最低料金でない金額が 2 つある行は、表の 1 行としては読まない（従来どおり）', !(its(r)[0].qty === 2 && its(r)[0].unit === 'RT' && its(r)[0].price === 1000), its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
