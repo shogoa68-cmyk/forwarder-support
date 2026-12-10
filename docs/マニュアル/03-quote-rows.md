@@ -7,7 +7,7 @@ level: 初級
 open: tab-quote-make
 covers: 
 watch: js/quote/row.js, js/quote/cost-a.js, js/quote/group-header-b.js, js/quote/subcon-insert.js, js/quote/mobile-cost.js, js/quote/mobile-sheet.js
-updated: 2026-12-08
+updated: 2026-12-10
 ---
 ④ 費用では、料金を **サブコン（協力会社）ごとのまとまり** に分けて入れます。
 
@@ -27,6 +27,7 @@ updated: 2026-12-08
 - `▸ 詳細`：備考・カテゴリ・課税・最低料金（MIN）・幅（〜）など、細かい設定を開きます。課税にした行には「課税」の札が付きます。
 - `⋯`：行の複製・削除・すぐ下に行を追加。
 - 行を選ぶ（左のチェック）と、まとめて複製・削除・別のサブコンへ移す、ができます。
+- 品名がマスターに無い行には `＋ マスターに登録`（メンバーは `📨 登録を申請`）が出ます。押すと品名だけを登録します（サブコンは登録しません）。
 
 ## 明細をコピーする（社内用）
 
