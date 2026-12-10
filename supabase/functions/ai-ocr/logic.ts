@@ -277,6 +277,7 @@ export const ROUTE_INCOTERMS = ['EXW', 'FCA', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP',
 export const ROUTE_DIRECTIONS = ['export', 'import', 'export_import', 'import_export'];
 export const ROUTE_MODES = ['fcl', 'lcl', 'roro', 'conv', 'air', 'domestic'];
 export const ROUTE_HAZMAT = ['none', 'dg', 'chill', 'frozen', 'heavy', 'other'];
+export const ROUTE_REQ_KINDS = ['due', 'svc', 'doc', 'alt', 'ask', 'other'];
 export const ROUTE_CONTAINERS = ['20GP', '40GP', '40HC', '45HC', '20RF', '40RF', '20OT', '40OT', '20FR', '40FR'];
 export const ROUTE_PROMPT = [
   'あなたは日本のフォワーダー（国際物流）の担当者のために、お客様からの依頼の文（メール本文など）から、見積の「ルート」と「貨物」の項目を書き出す係です。',
@@ -294,7 +295,8 @@ export const ROUTE_PROMPT = [
   '・containers は種類（20GP 40GP 40HC 45HC 20RF 40RF 20OT 40OT 20FR 40FR のどれか。40HQ は 40HC）と本数（数字だけ）。',
   '・packages は荷姿ごとの行：pkg（荷姿：パレット・カートン・ケースなど）、qty（個数）、l・w・h（1 個の寸法・cm・数字だけ。m や mm は cm に直す）、kgEach（1 個の重さ kg）、kgTotal（その行の合計の重さ kg）。書かれていない欄は空。',
   '・totals は貨物全体の pieces（総個数）・kg（総重量）・cbm（総容積）。書かれていなければ空。',
-  '・notes は見積に役立つその他の条件（希望の出荷日・本船・フリータイム・通関の有無など）を 1 件 1 行で短く。挨拶・署名は書かない。',
+  '・requests は、お客様がこちらに「してほしい」と依頼・要望していることを 1 件 1 つ（例：見積の回答期限、通関・保険・梱包・倉庫保管・ラベル貼りなどを見積に含めてほしい、FCL と LCL を比べてほしい・別のルートの案もほしい、必要な書類・証明書、質問への回答）。text はこちらが対応する内容を短い日本語の 1 文（「〜の見積を含める」「〜を回答する」など）。kind は due＝回答・提出の期限／svc＝作業・手配の依頼（通関・保険・梱包・保管・配送など）／doc＝書類・証明書／alt＝比較・別案の依頼／ask＝質問・確認への回答／other＝それ以外。due は期限の日付が書かれていれば YYYY-MM-DD（年が無いときは今日より後の最も近い年）、無ければ空。ルート・貨物の欄で表せる事実（港・コンテナの本数など）は requests に書かない。',
+  '・notes は見積に役立つその他の条件（希望の出荷日・本船・フリータイムなど。requests に書いたものは書かない）を 1 件 1 行で短く。挨拶・署名は書かない。',
 ].join('\n');
 
 const _rs = { type: 'string' };
@@ -309,9 +311,10 @@ export const ROUTE_SCHEMA = {
     containers: { type: 'array', items: { type: 'object', properties: { type: _rs, count: _rs }, required: ['type', 'count'], additionalProperties: false } },
     packages: { type: 'array', items: { type: 'object', properties: { pkg: _rs, qty: _rs, l: _rs, w: _rs, h: _rs, kgEach: _rs, kgTotal: _rs }, required: ['pkg', 'qty', 'l', 'w', 'h', 'kgEach', 'kgTotal'], additionalProperties: false } },
     totals: { type: 'object', properties: { pieces: _rs, kg: _rs, cbm: _rs }, required: ['pieces', 'kg', 'cbm'], additionalProperties: false },
+    requests: { type: 'array', items: { type: 'object', properties: { text: _rs, kind: _rs, due: _rs }, required: ['text', 'kind', 'due'], additionalProperties: false } },
     notes: { type: 'array', items: _rs }, unclear: { type: 'array', items: _rs },
   },
-  required: ['incoterms', 'incotermsPlace', 'direction', 'mode', 'pol', 'polCountry', 'via', 'pod', 'podCountry', 'carrier', 'pickups', 'deliveries', 'cargo', 'hs', 'hazmat', 'containers', 'packages', 'totals', 'notes', 'unclear'],
+  required: ['incoterms', 'incotermsPlace', 'direction', 'mode', 'pol', 'polCountry', 'via', 'pod', 'podCountry', 'carrier', 'pickups', 'deliveries', 'cargo', 'hs', 'hazmat', 'containers', 'packages', 'totals', 'requests', 'notes', 'unclear'],
   additionalProperties: false,
 };
 export type RoutePlace = { place: string; country: string };
@@ -321,8 +324,9 @@ export type RouteResult = {
   pickups: RoutePlace[]; deliveries: RoutePlace[]; cargo: string; hs: string; hazmat: string;
   containers: { type: string; count: string }[];
   packages: { pkg: string; qty: string; l: string; w: string; h: string; kgEach: string; kgTotal: string }[];
-  totals: { pieces: string; kg: string; cbm: string }; notes: string[]; unclear: string[];
+  totals: { pieces: string; kg: string; cbm: string }; requests: RouteRequest[]; notes: string[]; unclear: string[];
 };
+export type RouteRequest = { text: string; kind: string; due: string };
 // 伏せ字・タグのような文字は値に入れない（港名・場所として誤って入らないように）
 const _noTag = (v: string) => (/[<>]/.test(v) ? '' : v);
 const _cc = (v: unknown) => { const t = s(v, 4).toUpperCase(); return /^[A-Z]{2}$/.test(t) ? t : ''; };
@@ -352,14 +356,30 @@ export function cleanRoute(raw: unknown): RouteResult {
     cargo: _noTag(s(o.cargo, 80)), hs: s(o.hs, 20).replace(/[^0-9.]/g, '').slice(0, 13), hazmat: _oneOf(o.hazmat, ROUTE_HAZMAT),
     containers: cont, packages: pk,
     totals: { pieces: _pos(t.pieces), kg: _pos(t.kg), cbm: _pos(t.cbm) },
+    requests: cleanRouteRequests(o.requests),
     notes: list(o.notes, 20), unclear: list(o.unclear, 20),
   };
+}
+// 依頼されていること：種類は決まった値だけ・日付は実在する YYYY-MM-DD だけ・同じ文は 1 件・伏せ字やタグの入った文は捨てる
+export function cleanRouteRequests(v: unknown): RouteRequest[] {
+  const seen = new Set<string>(); const out: RouteRequest[] = [];
+  (Array.isArray(v) ? v : []).slice(0, 40).forEach((x) => {
+    const o = (x && typeof x === 'object') ? x as Record<string, unknown> : { text: x };
+    const text = s(o.text, 160); if (!text || /[<>]/.test(text)) return;
+    const key = text.replace(/\s+/g, ''); if (seen.has(key)) return; seen.add(key);
+    const kind = _oneOf(o.kind, ROUTE_REQ_KINDS) || 'other';
+    let due = s(o.due, 12);
+    const m = due.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) due = ''; else { const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); if (d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) due = ''; }
+    out.push({ text, kind, due });
+  });
+  return out.slice(0, 20);
 }
 // 読めた項目の数（記録の rows に入れる＝0 なら「何も読めなかった」）
 export function routeFieldCount(r: RouteResult): number {
   let n = 0;
   ['incoterms', 'direction', 'mode', 'pol', 'via', 'pod', 'carrier', 'cargo', 'hs', 'hazmat'].forEach((k) => { if ((r as unknown as Record<string, string>)[k]) n++; });
-  return n + r.pickups.length + r.deliveries.length + r.containers.length + r.packages.length;
+  return n + r.pickups.length + r.deliveries.length + r.containers.length + r.packages.length + (r.requests || []).length;
 }
 
 // ---------- 📝 リマーク（条件・免責）を読む（2026-12） ----------

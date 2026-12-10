@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/remark-suggest.css">
 <link rel="stylesheet" href="css/remark-ai.css">
 <link rel="stylesheet" href="css/remark-reuse.css">
+<link rel="stylesheet" href="css/case-requests.css">
 <link rel="stylesheet" href="css/tokens-doc.css">
 <link rel="stylesheet" href="css/quote-pdf.css">
 <!-- Industry テーマ（Claude Design 案・既定オフ）。media="not all" の間は何も効かない。
@@ -3058,6 +3059,12 @@
           </div>
             </div>
           </div>
+          <!-- 🙋 依頼されていること（依頼の文から読み取った「こちらにしてほしいこと」・js/quote/case-requests.js） -->
+          <div class="crq-block" id="crqBlock">
+            <div class="crq-head"><b>🙋 依頼されていること</b><span class="crq-sum" id="crqSum"></span></div>
+            <input type="hidden" id="qf-requests" />
+            <div id="crqRoot" class="crq-root"></div>
+          </div>
           <!-- 日付：発行日・有効期限（標準は発行日の月末）。提出期限は任意 -->
           <div class="ci-block ci-dates">
             <div class="ci-head"><b>日付</b></div>
@@ -5343,6 +5350,7 @@
 <script src="js/quote/remark-suggest.js"></script>
 <script src="js/quote/remark-ai.js"></script>
 <script src="js/quote/remark-reuse.js"></script>
+<script src="js/quote/case-requests.js"></script>
 <script src="js/quote/country-hints.js"></script>
 <script src="data/road-rules.js"></script>
 <script src="js/quote/road-hints.js"></script>

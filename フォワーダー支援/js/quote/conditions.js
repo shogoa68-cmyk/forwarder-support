@@ -909,6 +909,7 @@
     if (typeof window.qmfSync === 'function') window.qmfSync();
     if (typeof window.ciSync === 'function') window.ciSync();
     if (typeof window.cfSync === 'function') window.cfSync();
+    if (typeof window.crqSync === 'function') window.crqSync();
     if (typeof window.htSync === 'function') window.htSync();
     if (typeof window.zpSync === 'function') window.zpSync();
     if (typeof window.icdRefresh === 'function') window.icdRefresh();
