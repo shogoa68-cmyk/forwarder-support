@@ -41,13 +41,15 @@
     for (const [cls, fn] of FLAGS) set(b, cls, fn());
     syncFocus();
   }
+  const inTable = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest('#tableBody, #mcList, #caSel, #sumTable, #sumRemark, .quote-right-col, #e2Total, #e2Steps, #e2Head')); };
   let queued = false;
   function queue() { if (queued) return; queued = true; queueMicrotask(() => { queued = false; sync(); }); }
   function start() {
     sync();
     new MutationObserver(muts => {
       // body 自身の目印の付け外しで呼ばれたときは何もしない（無限に回らないように）
-      for (const m of muts) { if (m.target !== document.body || m.type !== 'attributes') { queue(); return; } }
+      // 軽量化（2026-12）：明細の表の中の変化では調べ直さない（目印の対象は表の中に無い）
+      for (const m of muts) { if (m.target !== document.body || m.type !== 'attributes') { if (inTable(m.target)) continue; queue(); return; } }
     }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'data-view'] });
     document.addEventListener('focusin', syncFocus, true);
     document.addEventListener('focusout', () => setTimeout(syncFocus, 0), true);

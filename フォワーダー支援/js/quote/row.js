@@ -3964,12 +3964,22 @@
   }
   // 見出しチェックの状態を配下の行チェックから算出（全選択=ON／一部=中間／なし=OFF）
   function _syncGroupSelectChecks() {
+    // 軽量化（2026-12）：行を 1 回だけ数えて、見出しごとに使い回す（見出しの数 × 行数の探し直しをやめた）
+    const memo = {};
+    document.querySelectorAll('#tableBody tr:not([data-virtual])').forEach(tr => {
+      if (tr.dataset.type || !tr.id || !tr.id.startsWith('row-')) return;
+      const c = tr.querySelector('.row-select-chk'); if (!c) return;
+      const sk = subconNormKey(_rowSubcon(tr) ?? '') || _UNSET_KEY;
+      (memo[sk + '\u0001'] = memo[sk + '\u0001'] || []).push(c);
+      const pk = sk + '\u0001' + (_rowInnerKey(tr) || _PT_UNSET);
+      (memo[pk] = memo[pk] || []).push(c);
+    });
     document.querySelectorAll('#tableBody tr.subcon-group-header, #tableBody tr.subcon-subgroup-header.is-pattern').forEach(h => {
       const chk = h.querySelector('.subcon-group-chk');
       if (!chk) return;
       const svKey = h.dataset.svKey || _UNSET_KEY;
       const ptKey = h.classList.contains('subcon-subgroup-header') ? (h.dataset.ptKey || '') : '';
-      const boxes = _groupMemberRows(svKey, ptKey).map(tr => tr.querySelector('.row-select-chk')).filter(Boolean);
+      const boxes = (memo[svKey + '\u0001' + ptKey] || []);
       const n = boxes.filter(c => c.checked).length;
       chk.checked = boxes.length > 0 && n === boxes.length;
       chk.indeterminate = n > 0 && n < boxes.length;

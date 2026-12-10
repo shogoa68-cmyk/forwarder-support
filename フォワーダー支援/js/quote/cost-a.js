@@ -383,11 +383,12 @@
   function syncSel() {
     const s = $('caSel'); if (!s) return;
     const rows = selected();
-    s.hidden = !on || !rows.length;
-    const n = s.querySelector('.ca-sel-n'); if (n) n.textContent = rows.length + ' 行を選択';
+    const hid = !on || !rows.length; if (s.hidden !== hid) s.hidden = hid;   // 値が変わるときだけ書く（軽量化）
+    const n = s.querySelector('.ca-sel-n'), nt = rows.length + ' 行を選択'; if (n && n.textContent !== nt) n.textContent = nt;
     const mg = s.querySelector('[data-cs="merge"]');   // 統合は 2 行以上のときだけ
-    if (mg) { mg.disabled = rows.length < 2; mg.classList.toggle('is-off', rows.length < 2); }
-    document.querySelectorAll('#tableBody tr.ca-row').forEach(tr => tr.classList.toggle('ca-picked', rows.includes(tr)));
+    if (mg) { const off = rows.length < 2; if (mg.disabled !== off) mg.disabled = off; if (mg.classList.contains('is-off') !== off) mg.classList.toggle('is-off', off); }
+    const picked = new Set(rows);
+    document.querySelectorAll('#tableBody tr.ca-row').forEach(tr => { const v = picked.has(tr); if (tr.classList.contains('ca-picked') !== v) tr.classList.toggle('ca-picked', v); });
   }
   function selAction(k, btn) {
     const rows = selected();
@@ -560,8 +561,28 @@
     if (box.__h !== html) { box.innerHTML = html; box.__h = html; }
   }
 
-  let raf = 0;
-  function kick() { if (!on) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(syncAll); }
+  let raf = 0, full = false; const dirtyRows = new Set();
+  function kick() { if (!on) return; full = true; cancelAnimationFrame(raf); raf = requestAnimationFrame(flush); }
+  // 軽量化（2026-12）：表の中の変化は、変わった行だけ整え直す（以前は 1 か所の変化で全部の行を整え直していた）
+  function kickRows(muts) {
+    if (!on) return;
+    const tb = $('tableBody');
+    for (const m of muts) {
+      if (m.target === tb) { m.addedNodes.forEach(n => { if (n.nodeType === 1 && n.tagName === 'TR') dirtyRows.add(n); }); continue; }
+      const e = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+      let tr = e && e.closest && e.closest('tr'); while (tr && tr.parentElement !== tb) tr = tr.parentElement && tr.parentElement.closest('tr');
+      if (tr) dirtyRows.add(tr);
+    }
+    cancelAnimationFrame(raf); raf = requestAnimationFrame(flush);
+  }
+  function flush() {
+    if (!on) return;
+    if (full) { full = false; dirtyRows.clear(); syncAll(); return; }
+    prepBars();
+    dirtyRows.forEach(tr => { if (tr.isConnected && isDataRow(tr)) { prepRow(tr); syncRow(tr); } });
+    dirtyRows.clear();
+    syncGroups(); syncTotal(); syncSel();
+  }
   function syncAll() {
     if (!on) return;
     prepBars();
@@ -588,7 +609,7 @@
   function boot() {
     const tb = $('tableBody'); if (!tb) return setTimeout(boot, 300);
     new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ['class'] });
-    new MutationObserver(kick).observe(tb, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-out-range', 'data-out-reason'] });
+    new MutationObserver(kickRows).observe(tb, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-out-range', 'data-out-reason'] });
     const tf = document.querySelector('#quoteTable tfoot'); if (tf) new MutationObserver(kick).observe(tf, { childList: true, subtree: true, characterData: true });
     ['input', 'change'].forEach(ev => tb.addEventListener(ev, e => { if (!on) return; const tr = e.target.closest && e.target.closest('tr'); if (isDataRow(tr)) syncRow(tr); if (e.target.classList && e.target.classList.contains('row-select-chk')) syncSel(); }));
     document.addEventListener('change', e => { if (on && e.target && e.target.id === 'selectAllChk') setTimeout(syncSel, 0); });

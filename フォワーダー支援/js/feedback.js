@@ -56,7 +56,9 @@
   function buildContext() {
     const tabEl = document.querySelector('.tab-content.active');
     const cls = (document.documentElement.className || '').split(/\s+/).filter(c => /^(theme|mode)-/.test(c)).join(' ');
-    const ver = ((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=([^&]+)/);
+    // 版：サイトの版の印（<meta name="app-version">・デプロイで入る）。無い古い HTML は js/app.js の ?v=
+    const _vm = document.querySelector('meta[name="app-version"]');
+    const ver = (_vm && _vm.content) ? [null, _vm.content] : ((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/[?&]v=([^&]+)/);
     // 見張り番（js/bug-recorder.js）で作った再現記録つきの報告だけ、記録の要約を context に添える
     const fbBody = $('fbBody');
     const rec = (window.__fbRecCtx && fbBody && fbBody.value.indexOf('【再現手順（自動記録）】') >= 0) ? window.__fbRecCtx : null;

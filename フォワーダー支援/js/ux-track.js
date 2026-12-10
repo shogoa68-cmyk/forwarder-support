@@ -239,10 +239,12 @@
     }
     var tb = $('uxInfoBtn');
     if (tb) {
-      tb.hidden = !loggedIn() || missing;
-      if ($('uxMenuLabel')) $('uxMenuLabel').hidden = tb.hidden;
-      tb.textContent = '📈 使い方の記録について（名前なし）';
-      tb.title = '何を記録して、何に役立てるか';
+      // 1 秒ごとに呼ばれるので、値が変わるときだけ書く（同じ値を書いても画面全体の見直しの元になる）
+      var hid = !loggedIn() || missing;
+      if (tb.hidden !== hid) tb.hidden = hid;
+      var ml = $('uxMenuLabel'); if (ml && ml.hidden !== hid) ml.hidden = hid;
+      var tt = '📈 使い方の記録について（名前なし）'; if (tb.textContent !== tt) tb.textContent = tt;
+      if (tb.title !== '何を記録して、何に役立てるか') tb.title = '何を記録して、何に役立てるか';
     }
     var ap = $('hdrAcctPanel');
     if (ap && !$('uxAnalysisBtn')) {
@@ -253,7 +255,7 @@
       var out = $('hdrCloudLogout');
       if (out && out.parentNode === ap) ap.insertBefore(a, out); else ap.appendChild(a);
     }
-    if ($('uxAnalysisBtn')) $('uxAnalysisBtn').hidden = !(loggedIn() && window._myRole === 'admin');
+    var ab = $('uxAnalysisBtn'), ah = !(loggedIn() && window._myRole === 'admin'); if (ab && ab.hidden !== ah) ab.hidden = ah;
   }
 
   // ---------------- 起動 ----------------

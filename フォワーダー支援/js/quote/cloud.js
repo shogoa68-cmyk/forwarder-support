@@ -2445,6 +2445,19 @@
   // 作業中の見積があるか（保存済みの案件を開いている／未保存の入力がある）。ダッシュボードの「作業中の見積に戻る」の出し分け
   window.qpHasWorkingQuote = function () { return !!_loadedCloudId || !!_quoteDirty; };
   window.quoteIsDirty = function () { return _dirtyNowCached(); };
+  // 軽量化（2026-12）：画面の表示（作業状態の札・未保存の点）用。打っている最中は見積全体をまとめ直して比べず、
+  // 「未保存」とすぐ答え、入力が 1.2 秒止まってから 1 回だけ比べる（結果が変わったら quote:dirtychange を出す）。
+  let _dirtyLazyT = 0;
+  window.quoteIsDirtyLazy = function () {
+    if (!_quoteDirty) return false;
+    if (Date.now() - _dirtyMemo.t < 800) return _dirtyMemo.v;
+    clearTimeout(_dirtyLazyT);
+    _dirtyLazyT = setTimeout(() => {
+      const before = _dirtyMemo.v; _dirtyMemo.t = 0; const v = _dirtyNowCached();
+      if (v !== before || !v) document.dispatchEvent(new CustomEvent('quote:dirtychange', { detail: { dirty: v } }));
+    }, 1200);
+    return true;
+  };
   // 別のタブへ見積を移すとき（未保存の変更が無いときだけ呼ばれる）：編集をやめ、画面を空にしてダッシュボードへ
   window.quoteHandOff = function () { _exitShareEditing(); _clearQuoteForm(); _loadedCloudId = null; _loadedCloudTs = null; _resetQuoteDirty(); qpShowDashboard(); };   // 未保存の変更があるか（見積入力の新画面の作業状態の札が読む）
   function qpShowEditor() {
