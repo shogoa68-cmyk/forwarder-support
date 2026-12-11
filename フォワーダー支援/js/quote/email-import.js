@@ -116,6 +116,10 @@
   const _sizeType = t => ({ DRY: 'GP', DV: 'GP', DC: 'GP', GP: 'GP', HQ: 'HC', HC: 'HC' })[String(t).toUpperCase()];
   const _PRE_WORD_UNIT_RE  = /(?:^|\s)(TEU|FEU)\s*$/i;
   const _POST_WORD_UNIT_RE = /^\s+(W\/M|R\/T|RT|CBM|M3|TEU|FEU)\s*\.?\s*$/i;
+  // 金額の直前に表の単位の列だけが残った「SEAL FEE Container JPY 3,000」「保管料 台 JPY 12,000」。
+  //  品名にもなりうる語（Container・Shipment・Truck）は、品名が 2 語以上残るときだけ単位にする
+  const _PRE_UNITCOL_RE  = /(?:^|\s)(CNTRS?|CTNRS?|VANS?|B\/L|BL|HAWB|MAWB|HBL|MBL|AWB|SHPT|HOURS?|HRS?|件|台|葉|枚|本|Containers?|Shipments?|Trucks?)\s*$/i;
+  const _UNITCOL_WEAK_RE = /^(?:containers?|shipments?|trucks?)$/i;
   const _CNTR_TAIL_RE  = /(?:^|\s)((?:20|40|45)\s*['’]?\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT))\s*$/i;
   const _fmtMoney = t => (t.ccy === 'JPY' ? '¥' : '') + t.v.toLocaleString('en-US') + (t.ccy === 'JPY' ? '' : ' ' + t.ccy);
 
@@ -147,6 +151,14 @@
         return { name: nm, qty: q, unit: tm[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: (am[2] || '').replace(/\s+/g, ' ').trim() };
       }
     }
+    // 「品名 通貨 単価 金額」で単価と金額が同じ（数量 1 の表を 1 行に貼った）ときは、後ろの金額を品名に残さない
+    if (toks.length === 1 && main.hi == null && main.v > 0) {
+      const am1 = body.slice(main.end).match(/^\s+(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?=\s|$)/);
+      if (am1 && Math.abs(_num(am1[1]) - main.v) < 0.005 && !/\d\s*$/.test(body.slice(0, main.start)) && !/(?:^|\s)[\d.,]+\s+\S{1,12}\s*$/.test(body.slice(0, main.start))) {
+        const i0 = main.end + am1[0].indexOf(am1[1]);
+        body = body.slice(0, i0) + ' '.repeat(am1[1].length) + body.slice(i0 + am1[1].length);
+      }
+    }
     // 金額の直前にサイズ（40’・20'GP）があり、金額のあとに「/単位」「(単位)」が無いときは、そのサイズを単位にする
     //  （同じ長さの空白に置き換えるので、金額の位置はずれない）
     let preUnit = '', perNote = '';
@@ -176,6 +188,15 @@
       else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(_PRE_WORD_UNIT_RE)) && pre.slice(0, sm.index).trim()) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[1].toUpperCase();
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+      // 金額の直前に単位の語だけがある（表の「単位」の列を貼った）行も、その語を単位にする（品名が残るときだけ）
+      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && !_POST_WORD_UNIT_RE.test(post) && (sm = pre.match(_PRE_UNITCOL_RE))
+        && /[A-Za-z぀-ヿ一-鿿]/.test(pre.slice(0, sm.index))
+        && !/(?:^|\s)(?:for|of|by|to|per|[\d.,]+)$/i.test(pre.slice(0, sm.index).trim())
+        && (!_UNITCOL_WEAK_RE.test(sm[1]) || pre.slice(0, sm.index).trim().split(/\s+/).length >= 2)) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1];
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
       }
       // 金額の直後に「/」なしで単位だけが続く行末（「O.FRT : USD 25 w/m」）も単位にする
