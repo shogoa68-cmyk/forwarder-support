@@ -406,3 +406,14 @@
 .je-search { width: 100%; box-sizing: border-box; margin-bottom: 4px; font-size: 13px; padding: 3px 6px; }
 .je-empty { font-size: 13px; color: #6b7684; padding: 4px 0; }
 @media (max-width: 600px) { .je-row { grid-template-columns: 1fr; } }
+
+/* 🤖 英訳の下書き（英訳辞書の画面・2026-12） */
+.je-ai-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 2px 0 8px; padding: 8px 10px; background: #f4f0fb; border: 1px solid #ddd1f3; border-radius: 8px; }
+.je-ai-btn, .je-ai-all { font-size: 13px; padding: 5px 12px; border-radius: 6px; cursor: pointer; border: 1px solid #7c52d1; background: #fff; color: #5b3aa6; font-weight: 700; }
+.je-ai-btn { background: #7c52d1; color: #fff; }
+.je-ai-btn:disabled { opacity: .6; cursor: wait; }
+.je-ai-hint { font-size: 12px; color: #5a4a78; flex: 1 1 240px; }
+.je-row.is-ai .je-en { border-color: #b9a2e8; background: #fbf9ff; }
+.je-ai-note { grid-column: 1 / -1; font-size: 12px; color: #5b3aa6; margin: -1px 0 3px; }
+.je-ai-more { font-size: 12px; color: #6b4300; margin: 4px 0; }
+@media (max-width: 600px) { .je-ai-btn, .je-ai-all { min-height: 44px; } }

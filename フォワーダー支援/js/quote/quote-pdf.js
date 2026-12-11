@@ -1451,6 +1451,25 @@
   window.qdSetRoute = rid => { const s = document.getElementById('qdRouteSel'); if (s) { s.value = rid || ''; s.dispatchEvent(new Event('change')); } };
   window.buildQuoteDocHTML = buildQuoteDocHTML;
   window.quoteDocLangEnOn = loadLangEn;
+  // メール本文（quote-email.js）の英語出力が、御見積書と同じ訳し方を使うための窓口（この呼び出しの間だけ英語にする）
+  function _withEn(fn) { const prev = _curLangEn; _curLangEn = true; try { return fn(); } finally { _curLangEn = prev; } }
+  window.qdEn = {
+    label: k => _withEn(() => t(k)),
+    name:  n => _withEn(() => _taxName(n, false)),          // 品名：英語品名（マスター）→ 英訳辞書
+    text:  s => _withEn(() => _enText(s)),                 // リマーク：定型の英文 → 英訳辞書
+    cat:   v => _withEn(() => _catLabel(v)),
+    dir:   d => DIRECTION_EN[d] || '',
+    mode:  m => MODE_EN[m] || m,
+    inco:  v => _withEn(() => _incotermsDisp(v)),
+    master: (f, v) => _withEn(() => _masterEn(f, v)),
+    recipient: (co, pn) => _withEn(() => _formatRecipient(co, pn)),
+    issuer: () => { const i0 = loadIssuer(); return Object.assign({}, i0, {
+      company:  (i0.companyEn  || '').trim() || i0.company,
+      address1: (i0.address1En || '').trim() || i0.address1,
+      address2: (i0.address2En || '').trim() || i0.address2,
+      greeting: (i0.greetingEn || '').trim() || i0.greeting,
+      tel: _intlTel(i0.tel), fax: _intlTel(i0.fax) }); },
+  };
   // Design 58（quote-doc-58.js）から使う
   window.__qd = { loadHideTotal, saveHideTotal, loadSubtotalMode, saveSubtotalMode, loadPatternNames, savePatternNames,
     loadLangEn, saveLangEn, loadIssuer, refreshQuoteDoc, syncControls: _qdSyncControls, syncSummaries: _qdSyncSummaries, defaultTitle: _defaultPdfTitle };   // 英語出力が ON か（出力前の確認ガイドが使う）
