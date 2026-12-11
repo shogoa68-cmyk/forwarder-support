@@ -1,0 +1,48 @@
+/* 🙋 依頼されていること（見積入力 ① 基本・js/quote/case-requests.js） */
+#tab-quote-make #section-ref .crq-block { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; background: var(--surface, #fff); }
+#tab-quote-make #section-ref .crq-block.has-open { border-color: #f5b74e; background: #fffaf0; }
+#tab-quote-make #section-ref .crq-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+#tab-quote-make #section-ref .crq-head b { font-size: var(--text-base, 14px); color: var(--text, #1d2939); }
+#tab-quote-make #section-ref .crq-sum { font-size: var(--text-xs, 12px); color: var(--text-md, #475467); }
+#tab-quote-make #section-ref .crq-block.has-open .crq-sum { color: #9a4a06; font-weight: 700; }
+#tab-quote-make #section-ref .crq-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+#tab-quote-make #section-ref .crq-row { display: grid; grid-template-columns: 28px 128px minmax(0, 1fr) auto auto 28px; grid-template-areas: 'ck kind text due meta del'; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--border, #e4e7ec); }
+#tab-quote-make #section-ref .crq-row > .crq-ck { grid-area: ck; }
+#tab-quote-make #section-ref .crq-row > .crq-kind { grid-area: kind; max-width: none; width: 100%; }
+#tab-quote-make #section-ref .crq-row > .crq-text { grid-area: text; width: 100%; }
+#tab-quote-make #section-ref .crq-row > .crq-due { grid-area: due; }
+#tab-quote-make #section-ref .crq-row > .crq-meta { grid-area: meta; display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; }
+#tab-quote-make #section-ref .crq-row > .crq-del { grid-area: del; }
+#tab-quote-make #section-ref .crq-row:last-child { border-bottom: 0; }
+#tab-quote-make #section-ref .crq-ck { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 32px; cursor: pointer; }
+#tab-quote-make #section-ref .crq-ck input { width: 18px; height: 18px; margin: 0; cursor: pointer; }
+#tab-quote-make #section-ref .crq-kind { height: 32px; padding: 0 6px; border: 1px solid var(--border, #d0d5dd); border-radius: 6px; background: var(--surface, #fff); font-size: var(--text-xs, 12px); color: var(--text, #1d2939); max-width: 140px; }
+#tab-quote-make #section-ref .crq-text { flex: 1 1 220px; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid var(--border, #d0d5dd); border-radius: 6px; background: var(--surface, #fff); font-size: var(--text-sm, 13px); color: var(--text, #1d2939); }
+#tab-quote-make #section-ref .crq-text:focus, #tab-quote-make #section-ref .crq-kind:focus, #tab-quote-make #section-ref .crq-date:focus { outline: none; border-color: var(--pol-pri, #2f5fb3); box-shadow: 0 0 0 3px rgba(47, 95, 179, .15); }
+#tab-quote-make #section-ref .crq-due { display: inline-flex; align-items: center; gap: 4px; }
+#tab-quote-make #section-ref .crq-date { height: 32px; padding: 0 6px; border: 1px solid var(--border, #d0d5dd); border-radius: 6px; background: var(--surface, #fff); font-size: var(--text-xs, 12px); color: var(--text, #1d2939); width: 132px; }
+#tab-quote-make #section-ref .crq-dtx { font-size: var(--text-xs, 12px); color: var(--text-md, #475467); white-space: nowrap; }
+#tab-quote-make #section-ref .crq-due.is-soon .crq-dtx { color: #9a4a06; font-weight: 700; }
+#tab-quote-make #section-ref .crq-due.is-over .crq-dtx { color: #b42318; font-weight: 700; }
+#tab-quote-make #section-ref .crq-src { font-size: var(--text-xs, 12px); opacity: .7; }
+#tab-quote-make #section-ref .crq-by { font-size: var(--text-xs, 12px); color: #1e7a4a; white-space: nowrap; }
+#tab-quote-make #section-ref .crq-del { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-md, #667085); cursor: pointer; font-size: var(--text-sm, 13px); }
+#tab-quote-make #section-ref .crq-del:hover { background: #fee4e2; color: #b42318; }
+#tab-quote-make #section-ref .crq-row.is-done .crq-text { color: var(--text-md, #667085); text-decoration: line-through; background: var(--surface-2, #f9fafb); }
+#tab-quote-make #section-ref .crq-empty { margin: 0; font-size: var(--text-xs, 12px); line-height: 1.7; color: var(--text-md, #667085); }
+#tab-quote-make #section-ref .crq-foot { display: flex; gap: 14px; flex-wrap: wrap; }
+#tab-quote-make #section-ref .crq-link { padding: 0; border: 0; background: none; color: var(--pol-pri, #2f5fb3); font: inherit; font-size: var(--text-sm, 13px); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+#tab-quote-make #section-ref .crq-empty .crq-link { margin-left: 6px; }
+#tab-quote-make #section-ref .crq-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#tab-quote-make #section-ref .crq-btn { height: 32px; padding: 0 12px; border: 1px solid var(--border, #98a2b3); border-radius: 6px; background: var(--surface, #fff); color: var(--text, #1d2939); font-size: var(--text-sm, 13px); cursor: pointer; }
+#tab-quote-make #section-ref .crq-btn.crq-pri { border-color: var(--pol-pri, #2f5fb3); background: var(--pol-pri, #2f5fb3); color: #fff; }
+@media (max-width: 600px) {
+  #tab-quote-make #section-ref .crq-row { grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-areas: 'ck text del' '. kind kind' '. due due' '. meta meta'; gap: 6px; }
+  #tab-quote-make #section-ref .crq-row > .crq-meta { flex-direction: row; gap: 8px; }
+  #tab-quote-make #section-ref .crq-row > .crq-meta:empty { display: none; }
+  #tab-quote-make #section-ref .crq-text { height: 44px; }
+  #tab-quote-make #section-ref .crq-date { width: 150px; }
+  #tab-quote-make #section-ref .crq-kind, #tab-quote-make #section-ref .crq-date, #tab-quote-make #section-ref .crq-btn { height: 44px; }
+  #tab-quote-make #section-ref .crq-ck, #tab-quote-make #section-ref .crq-del { width: 44px; height: 44px; }
+}
+@media print { #tab-quote-make #section-ref .crq-block { display: none !important; } }

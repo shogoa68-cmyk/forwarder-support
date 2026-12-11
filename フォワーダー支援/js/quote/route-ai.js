@@ -113,12 +113,51 @@
       if (order.length >= 3) r.via = order[1].canon;
     } else if (order.length === 1) r.unclear.push('港が 1 つしか見つかりませんでした（' + order[0].canon + '）。積み地か揚げ地かを確かめてください');
     if (!r.pol && !r.pod) r.unclear.push('港の名前は見つかりませんでした（マスターにある港の名前だけを探します）');
+    r.requests = ruleRequests(src);
     r.unclear.push('AI を使わずに読みました。集荷地・配送先・貨物名・荷姿は読んでいません');
     return r;
   }
+  // 依頼されていること（AI を使わずに）：「お願いします」「ください」「希望」などで終わる文を拾う
+  const REQ_RE = /お願い|願います|ください|下さい|希望|いただけ|頂け|いただき|頂き|ほしい|欲しい|\bplease\b|\bkindly\b|\brequest|\bneed\b/i;
+  const REQ_SKIP = /^(?:よろしく|宜しく|何卒|今後とも|引き続き|お世話|お疲れ|いつも|以上|ありがとう|有難|thank|best regards|regards)/i;
+  function jstToday() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); }
+  function reqDue(s, today) {
+    const m = s.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/) || s.match(/(?:^|[^\d\/])(\d{1,2})\/(\d{1,2})(?![\d\/])/);
+    if (!m) return '';
+    const mo = +m[1], d = +m[2]; if (mo < 1 || mo > 12 || d < 1 || d > 31) return '';
+    let y = +today.slice(0, 4);
+    const pad = n => String(n).padStart(2, '0');
+    let ds = y + '-' + pad(mo) + '-' + pad(d);
+    if (Date.parse(ds) < Date.parse(today) - 60 * 86400e3) ds = (y + 1) + '-' + pad(mo) + '-' + pad(d);
+    const dt = new Date(ds + 'T00:00:00Z');
+    return dt.getUTCDate() === d ? ds : '';
+  }
+  function reqKind(s) {
+    if (/期限|締め?切|までに|迄に|\bby\b|\bdeadline\b|回答|返信|ご返答/i.test(s) && /\d/.test(s)) return 'due';
+    if (/比較|別案|両方|それぞれ|も併せて|案も|FCL.*LCL|LCL.*FCL|\balternative/i.test(s)) return 'alt';
+    if (/書類|証明|インボイス|パッキング|B\/L|原産地|\bdocument|\bcertificate/i.test(s)) return 'doc';
+    if (/通関|保険|手配|集荷|配送|バンニング|含め|込み|梱包|ラッシング|\bcustoms|\binsurance/i.test(s)) return 'svc';
+    if (/[?？]|教えて|確認|ご確認|\badvise/i.test(s)) return 'ask';
+    return 'other';
+  }
+  function ruleRequests(text, today) {
+    today = today || jstToday();
+    let t = String(text || ''); try { t = t.normalize('NFKC'); } catch (_) {}
+    const out = [], seen = new Set();
+    t.split(/\n+/).forEach(line => {
+      line.split(/(?<=[。！!])/).forEach(raw => {
+        const s = raw.replace(/^[\s・\-*●○◆◇■□>＞※]+|^\(?\d{1,2}[.)）]\s*/g, '').trim();
+        if (s.length < 4 || s.length > 160 || REQ_SKIP.test(s) || !REQ_RE.test(s)) return;
+        if (/@|https?:\/\//i.test(s)) return;
+        const k = s.replace(/\s+/g, '').toLowerCase(); if (seen.has(k)) return; seen.add(k);
+        out.push({ text: s, kind: reqKind(s), due: reqDue(s, today) });
+      });
+    });
+    return out.slice(0, 20);
+  }
   function emptyResult() {
     return { incoterms: '', incotermsPlace: '', direction: '', mode: '', pol: '', polCountry: '', via: '', pod: '', podCountry: '', carrier: '',
-      pickups: [], deliveries: [], cargo: '', hs: '', hazmat: '', containers: [], packages: [], totals: { pieces: '', kg: '', cbm: '' }, notes: [], unclear: [] };
+      pickups: [], deliveries: [], cargo: '', hs: '', hazmat: '', containers: [], packages: [], totals: { pieces: '', kg: '', cbm: '' }, notes: [], requests: [], unclear: [] };
   }
 
   // ---------- いまの値 ----------
@@ -180,7 +219,7 @@
   function render() {
     const body = $('raBody'), foot = $('raFoot'); if (!body || !foot) return;
     if (st.step === 'paste') {
-      body.innerHTML = '<p class="ra-desc">お客様からの依頼のメールなどを貼り付けてください。貿易条件・輸出入・輸送モード・積み港／揚げ港・キャリア・集荷地／配送先と、貨物名・コンテナ・荷姿を読み取り、<b>確かめてから</b>欄に入れます（勝手には入りません）。</p>' +
+      body.innerHTML = '<p class="ra-desc">お客様からの依頼のメールなどを貼り付けてください。貿易条件・輸出入・輸送モード・積み港／揚げ港・キャリア・集荷地／配送先と、貨物名・コンテナ・荷姿、<b>依頼されていること</b>（回答の期限・通関も含める など）を読み取り、<b>確かめてから</b>欄に入れます（勝手には入りません）。</p>' +
         '<div id="raStatus"></div>' +
         '<textarea id="raText" class="ra-text" rows="12" placeholder="例）\n川崎の工場と横浜の倉庫で集荷し、東京港から海防港まで 40HC×2 でお願いします。\nDAP Bac Ninh、品名は自動車部品（HS 8708.99）。12月上旬の出荷予定です。">' + esc(st.text || '') + '</textarea>';
       foot.innerHTML = '<button type="button" class="ra-btn" data-ra="close">やめる</button><span class="ra-sp"></span>' +
@@ -202,7 +241,7 @@
     body.innerHTML = '<p class="ra-desc">読み取った内容です（' + (st.by === 'ai' ? '🤖 AI' : '🔍 AI を使わずに読みました') + '）。<b>チェックした項目だけ</b>欄に入れます。値は直せます。' +
       (cur.routes ? '<br>航路がすでに ' + cur.routes + ' 本あるため、積み港・揚げ港・キャリアは<b>新しい航路として追加</b>します（採用はあとで選んでください）。' : '') + '</p>' +
       (rows.length ? '<table class="ra-tbl"><thead><tr><th class="ra-ck"><span class="ra-sr">入れる</span></th><th>項目</th><th>読み取った値</th><th>いまの値</th></tr></thead>' +
-        sec('🧭 ルート', g('route')) + sec('📍 集荷地・配送先', g('place')) + sec('📦 貨物', g('cargo')) + sec('📝 メモ', g('memo')) + '</table>'
+        sec('🙋 依頼されていること（① 基本の一覧に入ります）', g('req')) + sec('🧭 ルート', g('route')) + sec('📍 集荷地・配送先', g('place')) + sec('📦 貨物', g('cargo')) + sec('📝 メモ', g('memo')) + '</table>'
         : '<div class="ra-note is-warn">入れられる項目が見つかりませんでした。文を見直すか、「戻る」で別の文を貼り付けてください。</div>') +
       (info.length ? '<div class="ra-note">ℹ️ ' + info.map(esc).join('　') + '</div>' : '') +
       ((r.unclear || []).length ? '<div class="ra-note is-warn"><b>確かめてください</b><ul>' + r.unclear.map(u => '<li>' + esc(u) + '</li>').join('') + '</ul></div>' : '') +
@@ -244,8 +283,17 @@
     if (r.incotermsPlace) memo.push('貿易条件の指定地：' + r.incotermsPlace);
     (r.notes || []).forEach(x => memo.push(x));
     if (memo.length) out.push({ g: 'memo', k: 'memo', label: '社内メモに追記', v: memo.join('\n'), cur: '', on: true, type: 'memo' });
+    // 依頼されていること（① 基本の一覧へ・同じ文がすでにあれば「入力済み」でチェックなし）
+    const have = new Set((typeof window.crqList === 'function' ? window.crqList() : []).map(q => reqKey(q.t)));
+    (r.requests || []).forEach((q, i) => {
+      const t = String((q && (q.text || q.t)) || '').trim(); if (!t) return;
+      const same = have.has(reqKey(t));
+      out.push({ g: 'req', k: 'req' + i, label: (REQ_KINDS()[q.kind] || REQ_KINDS().other), v: { t, k: REQ_KINDS()[q.kind] ? q.kind : 'other', due: q.due || '' }, cur: same ? '入力済み' : '', same, on: !same, type: 'req' });
+    });
     return out;
   }
+  function REQ_KINDS() { return window.crqKinds || { due: '📅 回答・期限', svc: '🧰 作業・手配', doc: '📄 書類', alt: '🔀 比較・別案', ask: '❓ 質問への回答', other: '📌 その他' }; }
+  function reqKey(t) { let s = String(t || ''); try { s = s.normalize('NFKC'); } catch (_) {} return s.replace(/\s+/g, '').toLowerCase(); }
   function rowHtml(x, i) {
     const idx = st.items.indexOf(x);
     const ck = '<input type="checkbox" class="ra-on" data-i="' + idx + '"' + (x.on ? ' checked' : '') + ' aria-label="' + esc(x.label) + 'を入れる">';
@@ -261,10 +309,13 @@
         '<td class="ra-dim"><input class="ra-in ra-num" data-i="' + idx + '" data-j="' + j + '" data-f="l" value="' + esc(p.l) + '">×<input class="ra-in ra-num" data-i="' + idx + '" data-j="' + j + '" data-f="w" value="' + esc(p.w) + '">×<input class="ra-in ra-num" data-i="' + idx + '" data-j="' + j + '" data-f="h" value="' + esc(p.h) + '"></td>' +
         '<td><input class="ra-in ra-num" data-i="' + idx + '" data-j="' + j + '" data-f="kgEach" value="' + esc(each) + '"></td></tr>';
     }).join('') + '</table>';
+    else if (x.type === 'req') ed = '<div class="ra-req"><select class="ra-in ra-req-k" data-i="' + idx + '" data-f="k" aria-label="種類">' + Object.entries(REQ_KINDS()).map(o => '<option value="' + o[0] + '"' + (o[0] === x.v.k ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>' +
+      '<input class="ra-in ra-req-t" data-i="' + idx + '" data-f="t" value="' + esc(x.v.t) + '" aria-label="依頼の内容">' +
+      '<input class="ra-in ra-req-d" type="date" data-i="' + idx + '" data-f="due" value="' + esc(x.v.due) + '" aria-label="期限" title="期限（任意）"></div>';
     else if (x.type === 'memo') ed = '<textarea class="ra-in" data-i="' + idx + '" rows="3">' + esc(x.v) + '</textarea>';
     else ed = '<input class="ra-in" data-i="' + idx + '" value="' + esc(x.v) + '">';
     const mark = x.mark ? '<span class="ra-mark">' + esc(x.mark) + '</span>' : '';
-    const curTxt = x.same ? '<span class="ra-same">同じ</span>' : (x.cur ? esc(x.cur) + (x.on ? '' : '<span class="ra-repl">チェックすると置き換え</span>') : '<span class="ra-empty">（空）</span>');
+    const curTxt = x.type === 'req' ? (x.same ? '<span class="ra-same">入力済み</span>' : '<span class="ra-empty">（新しく足す）</span>') : x.same ? '<span class="ra-same">同じ</span>' : (x.cur ? esc(x.cur) + (x.on ? '' : '<span class="ra-repl">チェックすると置き換え</span>') : '<span class="ra-empty">（空）</span>');
     const note = x.note ? '<div class="ra-sub">' + esc(x.note) + '</div>' : '';
     return '<tr class="ra-row' + (x.on ? ' is-on' : '') + '" data-k="' + x.k + '"><td class="ra-ck">' + ck + '</td><th scope="row">' + esc(x.label) + mark + '</th><td class="ra-v">' + ed + note + '</td><td class="ra-cur">' + curTxt + '</td></tr>';
   }
@@ -281,7 +332,8 @@
       return;
     }
     const j = t.getAttribute('data-j'), f = t.getAttribute('data-f');
-    if (j != null && Array.isArray(x.v)) { if (x.v[+j]) x.v[+j][f] = t.value; }
+    if (x.type === 'req' && f) x.v[f] = t.value;
+    else if (j != null && Array.isArray(x.v)) { if (x.v[+j]) x.v[+j][f] = t.value; }
     else x.v = t.value;
     if (e.type === 'change' && !x.on) { x.on = true; const ck = t.closest('tr').querySelector('.ra-on'); if (ck) { ck.checked = true; onChange({ target: ck }); } }   // 直したら入れる
   }
@@ -295,7 +347,7 @@
       const text = val('raText'); if (!text) { toast('⚠️ 依頼の文を貼り付けてください', 'warn'); return; }
       st.text = text; st.result = ruleParse(text); st.by = 'rule'; st.usage = null; st.step = 'review'; render();
     } else if (a === 'ai') readAi(b);
-    else if (a === 'apply') { const n = apply(st.items); if (n) { close(); done(n); } }
+    else if (a === 'apply') { const n = apply(st.items); if (n) { close(); done(n, st.reqAdded || 0); } }
   }
   async function readAi(btn) {
     const text = val('raText'); if (!text) { toast('⚠️ 依頼の文を貼り付けてください', 'warn'); return; }
@@ -321,7 +373,7 @@
     if (!box.querySelector('.ei-ai-ck').checked) { toast('送る前の確認にチェックを入れてください（送っていません）', 'warn'); return; }
     btn.disabled = true; const old = btn.textContent; btn.textContent = '🤖 読み取っています…';
     let r = null;
-    try { r = await window.aiOcrPost({ action: 'readRoute', text: masked }); } finally { btn.disabled = false; btn.textContent = old; }
+    try { r = await window.aiOcrPost({ action: 'readRoute', text: masked, today: jstToday() }); } finally { btn.disabled = false; btn.textContent = old; }
     if (r && r.usage && typeof window.aiUsageDirty === 'function') window.aiUsageDirty();
     const costTxt = (r && r.usage && typeof window.aiUsageText === 'function') ? '　' + window.aiUsageText(r.usage) : '';
     if (!r || !r.ok || !r.route) {
@@ -409,14 +461,20 @@
       const m = $('qf-memo');
       if (m) { const add = '【依頼の文から】\n' + String(x.memo.v).trim(); m.value = m.value.trim() ? m.value.replace(/\s+$/, '') + '\n' + add : add; fire(m); if (typeof window.qmfSync === 'function') try { window.qmfSync(); } catch (_) {} n++; }
     }
+    // ⑦ 依頼されていること（① 基本の一覧へ・同じ文は重ねない）
+    st.reqAdded = 0;
+    const reqs = on.filter(it => it.g === 'req').map(it => ({ text: String(it.v.t || '').trim(), kind: it.v.k, due: it.v.due })).filter(q => q.text);
+    if (reqs.length && typeof window.crqAdd === 'function') { const k = window.crqAdd(reqs, { src: st.by === 'ai' ? 'ai' : 'rule' }) || 0; st.reqAdded = k; n += k; }
     // 画面の連動（要約・流れ・案内）
     ['cfSync', 'rfSync', 'zpSync', 'cgSync', 'htSync', 'icdRefresh', 'renderQuoteCargoInfo', 'updateSectionSummaries'].forEach(f => { if (typeof window[f] === 'function') try { window[f](); } catch (_) {} });
     if (n && typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
     return n;
   }
-  function done(n) {
-    toast('🤖 ' + n + ' 項目を入れました。中身を確かめてから保存してください', 'success', 6000);
-    const s2 = document.querySelector('#e2Steps [data-e2s="2"]');
+  function done(n, reqN) {
+    toast('🤖 ' + n + ' 項目を入れました' + (reqN ? '（依頼されていること ' + reqN + ' 件は ① 基本の一覧へ）' : '') + '。中身を確かめてから保存してください', 'success', 6000);
+    const only = reqN && reqN === n;
+    const s2 = document.querySelector('#e2Steps [data-e2s="' + (only ? 1 : 2) + '"]');
+    if (only) { if (s2) s2.click(); else { const b = $('crqBlock'); if (b) b.scrollIntoView({ block: 'center', behavior: 'smooth' }); } return; }
     if (s2) s2.click(); else if (typeof window.openQuoteSectionFromDigest === 'function') window.openQuoteSectionFromDigest('section-cond');
   }
 

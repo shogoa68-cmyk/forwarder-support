@@ -15,7 +15,7 @@
 //      → {ok, items:[{kind,name,start,end,country,lane,amount,dl,note}], unreadable}  お知らせの文・画像から日付を持つ出来事を書き出す（登録は画面で人が確かめてから）
 //   {action:'readRemarks', text:'…'} または {action:'readRemarks', image, mediaType}
 //      → {ok, items:[{ja,en,kind,audience}], unreadable}  見積・取引条件からリマーク（条件・免責）を書き出す
-//   {action:'readRoute', text:'…'}                      → {ok, route:{incoterms,direction,mode,pol,via,pod,…,pickups,deliveries,cargo,containers,packages,…}}
+//   {action:'readRoute', text:'…', today?}              → {ok, route:{incoterms,direction,mode,pol,via,pod,…,pickups,deliveries,cargo,containers,packages,requests,…}}
 //      依頼の文から見積のルート・貨物の項目を読む（社名・人名・連絡先は画面側で伏せてから送る）
 //   {action:'cardGate'}                                → {ok, gate:true|false|null}  名刺の利用開始の確認がそろっているか（null＝設定の表が無い）
 //   {action:'readTasks', text:'…', today:'YYYY-MM-DD'} → {ok, items:[{kind:'deadline'|'task', type, name, date, note}]}（進行管理：メール・メモから作業・締め切りを読む。伏せてから送る）
@@ -99,8 +99,8 @@ const readText = (text: string, model: string) => callClaude(TEXT_PROMPT, [
   { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの文の見積の料金の明細を、決められた形の JSON で書き出してください。' },
 ], model);
 
-const readRouteText = (text: string, model: string) => callClaude(ROUTE_PROMPT, [
-  { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの依頼の文から、見積のルートと貨物の項目を、決められた形の JSON で書き出してください。' },
+const readRouteText = (text: string, model: string, today: string) => callClaude(ROUTE_PROMPT, [
+  { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\n今日は ' + today + ' です。この依頼の文から、見積のルートと貨物の項目と、依頼されていること（requests）を、決められた形の JSON で書き出してください。' },
 ], model, ROUTE_SCHEMA, cleanRoute);
 
 // 依頼の文からルート・貨物を読む
@@ -110,7 +110,8 @@ async function handleRoute(req: Request, body: Record<string, unknown>, email: s
   if (!chk.ok) return fail(req, 400, chk.code, chk.message);
   if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
   try {
-    const out = await readRouteText(body.text as string, st.model);
+    const td = String(body.today || '');
+    const out = await readRouteText(body.text as string, st.model, /^\d{4}-\d{2}-\d{2}$/.test(td) ? td : new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10));
     const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readRoute', code, 0, email)
       .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
     if ('refused' in out) return failU(422, 'refused', 'この文は読み取れませんでした（AI が読み取りを断りました）');
