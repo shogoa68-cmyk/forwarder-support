@@ -154,4 +154,12 @@ chk('表を 1 行に貼った行の後ろに「MIN/¥」「MIN ¥」があって
   its(r).length === 2 && its(r)[0].name === 'バンニング作業料' && its(r)[0].qty === 8 && its(r)[0].unit === 'RT' && its(r)[0].price === 3500 && /Min ¥30,000/.test(its(r)[0].note) && !/¥30,000.*¥30,000/.test(its(r)[0].note) && its(r)[1].qty === 2 && its(r)[1].unit === 'RT' && its(r)[1].price === 1000 && /Min ¥5,000/.test(its(r)[1].note), its(r));
 r = p("作業料 2 RT JPY 1,000 2,000 USD 50");
 chk('最低料金でない金額が 2 つある行は、表の 1 行としては読まない（従来どおり）', !(its(r)[0].qty === 2 && its(r)[0].unit === 'RT' && its(r)[0].price === 1000), its(r));
+r = p("SEAL FEE Container JPY 3,000\nDOC FEE BL JPY 5,000\nImport declaration Shipment USD 40\n立会料 Hour JPY 4,000\n保管料 台 JPY 12,000\nDelivery Order HAWB USD 25");
+chk('金額の直前に単位の語（Container・BL・Shipment・Hour・台・HAWB）だけがある行は、その語を単位にして品名に残さない',
+  its(r).length === 6 && its(r)[0].name === 'SEAL FEE' && its(r)[0].unit === 'Container' && its(r)[0].price === 3000 && its(r)[1].name === 'DOC FEE' && its(r)[1].unit === 'BL' && its(r)[2].name === 'Import declaration' && its(r)[2].unit === 'Shipment' && its(r)[3].name === '立会料' && its(r)[3].unit === 'Hour' && its(r)[4].name === '保管料' && its(r)[4].unit === '台' && its(r)[5].name === 'Delivery Order' && its(r)[5].unit === 'HAWB', its(r));
+r = p("Empty Container USD 80\nContainer JPY 5,000\nESD for MBL USD 25\n陸送費 3 台 ¥30,000");
+chk('単位の語だけで品名が無くなる行・品名の一部になりうる語（Empty Container・品名が 1 語しか残らない）は、語を単位にしない', its(r)[0].name === 'Empty Container' && !its(r)[0].unit && its(r)[1].name === 'Container' && its(r)[2].name === 'ESD for MBL' && its(r)[3].name === '陸送費' && its(r)[3].qty === 3 && its(r)[3].price === 10000, its(r));
+r = p("倉庫料 JPY 3,000 3,000\n運送料 JPY 25,000 25,000 課\n手数料 JPY 3,000 6,000");
+chk('「品名 通貨 単価 金額」で単価と金額が同じ（数量 1）ときは、後ろの金額を品名に残さない（金額が違う行は従来どおり）',
+  its(r).length === 3 && its(r)[0].name === '倉庫料' && its(r)[0].price === 3000 && its(r)[0].qty === 1 && /^運送料/.test(its(r)[1].name) && !/25,000/.test(its(r)[1].name) && its(r)[1].price === 25000 && /6,000/.test(its(r)[2].name), its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
