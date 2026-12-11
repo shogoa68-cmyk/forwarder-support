@@ -99,6 +99,18 @@ const ok=(n,c,x)=>console.log((c?'PASS ':'FAIL ')+n+(c?'':' → '+JSON.stringify
  await p.click('#jeModal [data-je="ai"]');await p.waitForTimeout(400);await p.check('.confirm-overlay .ei-ai-ck');await p.click('.confirm-overlay .btn-ok, .confirm-overlay button:last-child');await p.waitForTimeout(500);
  ok('AI：サーバーが古いときは入れ直しの案内を出す',await p.evaluate(()=>/入れ直す必要/.test(document.body.textContent)));
  await p.keyboard.press('Escape');await p.waitForTimeout(200);
+ // ---- ✉️ メール本文（プレーンテキスト）の英語出力 ----
+ await p.evaluate(()=>{const r=document.getElementById('remarkTextarea');r.value='別途ご相談ください。\n未登録の注意文です。';r.dispatchEvent(new Event('input',{bubbles:true}));});
+ const mj=await p.evaluate(()=>quoteEmailText(false)), me=await p.evaluate(()=>quoteEmailText(true));
+ ok('メール本文：日本語は従来どおり',mj.includes('海上運賃')&&mj.includes('■ 明細')&&mj.includes('御見積額'),mj.slice(0,300));
+ ok('メール本文（英語）：見出し・合計が英語',me.includes('■ Details')&&me.includes('Total Quotation')&&me.includes('Consumption Tax')&&!me.includes('御見積額')&&!me.includes('【'),me);
+ ok('メール本文（英語）：品名が辞書で英語・挨拶と署名が英語',me.includes('Ocean Freight')&&!me.includes('海上運賃')&&me.includes('Thank you for your continued support')&&!me.includes('様'),me);
+ ok('メール本文（英語）：リマークは訳せる文は英語・訳せない文は日本語のまま',me.includes('Please consult us separately.')&&me.includes('未登録の注意文です'),me.slice(-500));
+ await p.evaluate(()=>{window.__tm=[];const o=window.quoteShowToast;window.quoteShowToast=(m,t)=>{window.__tm.push(m);};window.__oToast=o;window.__copied='';navigator.clipboard.writeText=t=>{window.__copied=t;return Promise.resolve();};localStorage.setItem('quoteDocLangEn_v1','1');copyQuoteEmail();});await p.waitForTimeout(300);
+ ok('メール本文のコピー：英語出力が ON なら英語でコピーし、訳せなかった文の数を知らせる',await p.evaluate(()=>window.__copied.includes('Total Quotation')&&window.__tm.some(m=>/英語/.test(m)&&/1 件/.test(m))),await p.evaluate(()=>window.__tm));
+ await p.evaluate(()=>{localStorage.setItem('quoteDocLangEn_v1','0');window.__copied='';copyQuoteEmail();});await p.waitForTimeout(300);
+ ok('メール本文のコピー：英語出力が OFF なら日本語',await p.evaluate(()=>window.__copied.includes('御見積額')));
+ await p.evaluate(()=>{window.quoteShowToast=window.__oToast;});
  ok('JS エラーなし',errs.length===0,errs);
  await b.close();srv.close();
 })();
