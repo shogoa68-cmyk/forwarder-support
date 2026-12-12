@@ -190,6 +190,7 @@
     if (error) { _toast('取り消しに失敗しました: ' + error.message, 'warn'); return; }
     await _loadRequests();
     _rerenderMasters();
+    if (typeof window.refreshAllRowSvChips === 'function') window.refreshAllRowSvChips();   // 見積タブの行・見出しの「申請中」の印を外す（バグ台帳 DT-9）
   };
   function _rerenderMasters() {
     try { _renderMaster(); } catch (e) {}
