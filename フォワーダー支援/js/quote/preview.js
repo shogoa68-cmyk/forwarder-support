@@ -73,7 +73,7 @@
   window.getRecipientExtra = getRecipientExtra;
   // 宛先の敬称（2026-12）。決め方：この案件の選択（#qf-person-honor／#qf-person-honor-en）＞ マスターの担当者（honor／honorEn）＞ 自動。
   //   日本語：自動＝担当者があれば「様」、会社だけなら「御中」。'none'＝付けない。
-  //   英語：自動＝付けない（Mr.／Ms. は性別が分からないため勝手に付けない）。'none'＝付けない。
+  //   英語：自動＝「Mr./Ms.」（性別が分からなくても失礼にならない書き方・2026-12 ユーザーの判断）。'none'＝付けない。
   //   名前の末尾に敬称を手で書いてあれば（山田様・Mr. など）足さない（pnHas）
   const HONOR_JA = ['様', '殿', '御中'], HONOR_EN = ['Mr.', 'Ms.', 'Mrs.', 'Dr.'];
   function getRecipientHonor(company, person) {
@@ -89,8 +89,8 @@
     const ve = pick(sel('qf-person-honor-en'), String(c.honorEn || ''), HONOR_EN);
     const ja = vj === 'none' ? '' : (vj || (pn ? '様' : '御中'));
     return {
-      ja, en: ve === 'none' ? '' : ve, contact: getRecipientContact(company, person),
-      pnHas: /(様|さま|サマ|さん|御中|殿|先生)\s*$/.test(pn) || /^(Mr|Ms|Mrs|Dr|Miss)\.?\s/i.test(pn),
+      ja, en: ve === 'none' ? '' : (ve || 'Mr./Ms.'), contact: getRecipientContact(company, person),
+      pnHas: /(様|さま|サマ|さん|御中|殿|先生)\s*$/.test(pn) || /^(Mr|Ms|Mrs|Dr|Miss)\.?(\/(Mr|Ms|Mrs)\.?)?\s/i.test(pn),
     };
   }
   window.getRecipientHonor = getRecipientHonor;
