@@ -47,12 +47,19 @@
     }
     return w;
   }
-  // 敬称付与（簡易）
+  // 敬称付与：宛先の敬称（この案件の選択 ＞ マスターの担当者 ＞ 自動＝担当者は「様」・会社だけは「御中」）は preview.js getRecipientHonor
   function honorific(customer, person) {
     const c = (customer || '').trim();
     const p = (person || '').trim();
-    let base = [c, p].filter(Boolean).join('　');
-    if (!base) return '';
+    if (!c && !p) return '';
+    if (typeof window.getRecipientHonor === 'function') {
+      const h = window.getRecipientHonor(c, p);
+      if (!p) return (!h.ja || /(様|さま|御中|殿)\s*$/.test(c)) ? c : c + ' ' + h.ja;
+      if (h.pnHas || !h.ja) return [c, p].filter(Boolean).join('　');
+      if (h.ja === '御中') return [c ? c + ' 御中' : '', p].filter(Boolean).join('　');
+      return [c, p].filter(Boolean).join('　') + ' ' + h.ja;
+    }
+    const base = [c, p].filter(Boolean).join('　');
     if (/(様|さま|御中|殿|Mr\.|Ms\.|Mrs\.)\s*$/i.test(base)) return base;
     return base + ' 様';
   }

@@ -366,8 +366,8 @@
   function _defaultPdfTitle(single, opts) {
     const hdr = typeof getQuoteHeader === 'function' ? getQuoteHeader() : {};
     const safe = s => String(s || '').replace(/[\/\\:*?"<>|\t\n\r]/g, '_').replace(/_+/g, '_').trim().slice(0, 40);
-    const personH = hdr.person && window.formatPersonWithHonorific
-      ? window.formatPersonWithHonorific(hdr.person) : (hdr.person || '');
+    const personH = hdr.person && window.formatRecipientPerson
+      ? window.formatRecipientPerson(hdr.customer, hdr.person) : (hdr.person || '');
     // 複数の物量パターンを使っている案件では、現在出力対象のパターン名もファイル名に
     // 反映する（パターンA/Bをそれぞれ出力したときに上書きし合わないように）
     const _multi = !single && (typeof window.getOutputPatternViews === 'function') && !!window.getOutputPatternViews();
@@ -382,25 +382,32 @@
     const today = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Tokyo' }).replace(/-/g, '');
     return '御見積書_' + today;
   }
-  // 宛先の敬称を自動付与：
-  //  - 担当者名あり → 「会社名　氏名 様」（個人宛は「様」）
-  //  - 会社名のみ   → 「会社名 御中」（法人宛は「御中」）
-  //  既に敬称が付いていれば追加しない
+  // 宛先（2026-12）：敬称は window.getRecipientHonor（この案件の選択 ＞ マスターの担当者 ＞ 自動）。
+  //  日本語：会社名（「御中」のときは会社名の後ろ）／所属部署・課／役職 氏名 様
+  //  英語：会社名の英語名称（マスター）／英語の部署／Attn: Mr. 英語表記の氏名, 英語の役職（マスターの担当者に英語表記があれば）
+  //  会社名だけのとき：日本語は「御中」（付けないを選べば付けない）、英語は会社名だけ
   function _formatRecipient(company, person) {
     const co = (company || '').trim();
     const pn = (person || '').trim();
-    // 英語出力では日本語の敬称（様／御中）は付けない（名前・社名部分は自由記述のため訳さずそのまま出す）
-    if (_curLangEn) return [_masterEn('customer', co), pn].filter(Boolean).join('\n');
-    if (pn) {
-      const honor = _HONORIFIC_RE.test(pn) ? '' : ' 様';
-      // マスターの担当者候補と一致するとき、所属部署・課（1 行）と役職（氏名の前）も宛先に出す
-      const ex = typeof window.getRecipientExtra === 'function' ? window.getRecipientExtra(co, pn) : null;
-      if (ex) return [co, ex.dept, (ex.title ? ex.title + ' ' : '') + pn + honor].filter(Boolean).join('\n');
-      // 会社名と担当者名は改行して分ける（同じ行に詰めると幅次第で
-      // 担当者名の途中（例：「鈴木」→「鈴」「木」）で折り返されてしまうため）
-      return [co, pn + honor].filter(Boolean).join('\n');
+    const h = typeof window.getRecipientHonor === 'function' ? window.getRecipientHonor(co, pn)
+      : { ja: pn ? '様' : '御中', en: '', contact: null, pnHas: _HONORIFIC_RE.test(pn) };
+    const c = h.contact || {};
+    const tr = v => String(v || '').trim();
+    if (_curLangEn) {
+      const coEn = _masterEn('customer', co);
+      if (!pn) return coEn || '';
+      const nm = tr(c.nameEn) || pn;
+      const who = (h.en && !h.pnHas && !/^(Mr|Ms|Mrs|Dr|Miss)\.?\s/i.test(nm) ? h.en + ' ' : '') + nm + (tr(c.titleEn) ? ', ' + tr(c.titleEn) : '');
+      return [coEn, tr(c.deptEn), 'Attn: ' + who].filter(Boolean).join('\n');
     }
-    if (co) return _HONORIFIC_RE.test(co) ? co : co + ' 御中';
+    if (pn) {
+      const onCo = h.ja === '御中' && !h.pnHas;
+      const honor = (h.pnHas || !h.ja || onCo) ? '' : ' ' + h.ja;
+      const coLine = co && onCo && !_HONORIFIC_RE.test(co) ? co + ' 御中' : co;
+      // 会社名と担当者名は改行して分ける（同じ行に詰めると幅次第で担当者名の途中で折り返されてしまうため）
+      return [coLine, tr(c.dept), (tr(c.title) ? tr(c.title) + ' ' : '') + pn + honor].filter(Boolean).join('\n');
+    }
+    if (co) return (_HONORIFIC_RE.test(co) || !h.ja) ? co : co + ' ' + h.ja;
     return '';
   }
 

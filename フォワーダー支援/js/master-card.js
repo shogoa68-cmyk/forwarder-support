@@ -151,7 +151,7 @@
     if (p.mobile) { if (!phone) phone = p.mobile; else other.push('携帯 ' + p.mobile); }
     if (p.fax) other.push('FAX ' + p.fax);
     if (p.other) other.push(p.other);
-    return { name: p.name || '', furigana: p.furigana || '', dept: p.dept || '', title: p.title || '', phone, email: p.email || '', other: other.join(' / '), location: p.address || '' };
+    return { name: p.name || '', furigana: p.furigana || '', dept: p.dept || '', title: p.title || '', phone, email: p.email || '', other: other.join(' / '), location: p.address || '', nameEn: p.nameEn || '' };
   }
 
   // ================= ② 名刺の利用開始の確認（GATE） =================
@@ -196,7 +196,7 @@
 
   // ================= ③ 画面 =================
   let _target = '', _mode = 'sig', _img = null, _rot = 0, _busy = false;
-  const F = [['name', '氏名'], ['furigana', 'ふりがな'], ['dept', '所属部署・課'], ['title', '役職'], ['phone', '電話番号'], ['email', 'E-MAIL'], ['other', 'その他連絡手段'], ['location', '所在地']];
+  const F = [['name', '氏名'], ['furigana', 'ふりがな'], ['dept', '所属部署・課'], ['title', '役職'], ['phone', '電話番号'], ['email', 'E-MAIL'], ['other', 'その他連絡手段'], ['location', '所在地'], ['nameEn', '英語表記']];
   function ensure() {
     if ($('mcModal')) return;
     const m = document.createElement('div');
@@ -364,7 +364,7 @@
       $('mcAdd').textContent = keep ? '担当者に追加' : '担当者を更新';
     } else { box.hidden = true; box.innerHTML = ''; box.dataset.sep = ''; $('mcAdd').textContent = '担当者に追加'; }
   }
-  const CLS = { name: 'name', furigana: 'furi', dept: 'dept', title: 'title', phone: 'phone', email: 'email', other: 'other', location: 'location' };
+  const CLS = { name: 'name', furigana: 'furi', dept: 'dept', title: 'title', phone: 'phone', email: 'email', other: 'other', location: 'location', nameEn: 'nameen' };
   function add() {
     const wrap = $(_target);
     if (!wrap) { toast('⚠️ 担当者の欄が見つかりません。詳細を開き直してください', 'warn'); return; }

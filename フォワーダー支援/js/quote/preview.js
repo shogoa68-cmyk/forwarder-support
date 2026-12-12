@@ -54,18 +54,55 @@
   window.formatPersonWithHonorific = formatPersonWithHonorific;
   // お客様マスターの担当者（氏名が一致する人）の所属部署・課と役職。ご担当者欄でマスターの候補を選ぶ（＝氏名がマスターの担当者と一致する）と
   // 宛先に出す。敬称（様など）・空白の違いは無視して照合。見つからなければ null
-  function getRecipientExtra(company, person) {
+  // お客様マスターの担当者のうち、氏名が一致する人（敬称・空白の違いは無視）。見つからなければ null
+  function getRecipientContact(company, person) {
     const co = (company || '').trim(), pn = (person || '').trim();
     if (!co || !pn || typeof window.mdGet !== 'function' || typeof window.mdContactsOf !== 'function') return null;
     const rec = (window.mdGetCanon || window.mdGet)('customer', co);
     if (!rec) return null;
     const norm = s => String(s || '').replace(/[\s　]+/g, '').replace(/(様|さま|さん|殿)$/, '');
     const key = norm(pn);
-    const c = window.mdContactsOf(rec.details).find(x => x && norm(x.name) === key);
+    return window.mdContactsOf(rec.details).find(x => x && (norm(x.name) === key || (x.nameEn && norm(x.nameEn) === key))) || null;
+  }
+  window.getRecipientContact = getRecipientContact;
+  function getRecipientExtra(company, person) {
+    const c = getRecipientContact(company, person);
     if (!c || !(c.dept || c.title)) return null;
     return { dept: (c.dept || '').trim(), title: (c.title || '').trim() };
   }
   window.getRecipientExtra = getRecipientExtra;
+  // 宛先の敬称（2026-12）。決め方：この案件の選択（#qf-person-honor／#qf-person-honor-en）＞ マスターの担当者（honor／honorEn）＞ 自動。
+  //   日本語：自動＝担当者があれば「様」、会社だけなら「御中」。'none'＝付けない。
+  //   英語：自動＝付けない（Mr.／Ms. は性別が分からないため勝手に付けない）。'none'＝付けない。
+  //   名前の末尾に敬称を手で書いてあれば（山田様・Mr. など）足さない（pnHas）
+  const HONOR_JA = ['様', '殿', '御中'], HONOR_EN = ['Mr.', 'Ms.', 'Mrs.', 'Dr.'];
+  function getRecipientHonor(company, person) {
+    const pn = (person || '').trim();
+    const c = getRecipientContact(company, person) || {};
+    const sel = id => (document.getElementById(id)?.value || '').trim();
+    const pick = (caseV, masterV, list) => {
+      if (caseV === 'none' || list.includes(caseV)) return caseV;
+      if (masterV === 'none' || list.includes(masterV)) return masterV;
+      return '';
+    };
+    const vj = pick(sel('qf-person-honor'), String(c.honor || ''), HONOR_JA);
+    const ve = pick(sel('qf-person-honor-en'), String(c.honorEn || ''), HONOR_EN);
+    const ja = vj === 'none' ? '' : (vj || (pn ? '様' : '御中'));
+    return {
+      ja, en: ve === 'none' ? '' : ve, contact: getRecipientContact(company, person),
+      pnHas: /(様|さま|サマ|さん|御中|殿|先生)\s*$/.test(pn) || /^(Mr|Ms|Mrs|Dr|Miss)\.?\s/i.test(pn),
+    };
+  }
+  window.getRecipientHonor = getRecipientHonor;
+  // 見積の宛先の担当者名＋敬称（日本語）。プレビュー・Excel・ファイル名など 1 行で出す所に使う。「御中」「付けない」のときは名前だけ
+  function formatRecipientPerson(company, person) {
+    const pn = (person || '').trim();
+    if (!pn) return '';
+    const h = getRecipientHonor(company, pn);
+    if (h.pnHas || !h.ja || h.ja === '御中') return pn;
+    return pn + ' ' + h.ja;
+  }
+  window.formatRecipientPerson = formatRecipientPerson;
 
   // プレビュー上の発行日／有効期限編集 → フォーム(qf-date / qf-valid-until)へ同期
   window.pvSyncDate = function (which, val) {
@@ -747,7 +784,7 @@
     const metaHTML = [
       hdr.ref      ? `<div class="pv-meta-item"><span class="lbl">見積もり番号</span><span class="val">${escHtml(hdr.ref)}</span></div>` : '',
       hdr.customer ? `<div class="pv-meta-item"><span class="lbl">お客様</span><span class="val">${escHtml(hdr.customer)}</span></div>` : '',
-      hdr.person   ? `<div class="pv-meta-item"><span class="lbl">担当</span><span class="val">${escHtml((() => { const x = getRecipientExtra(hdr.customer, hdr.person); return (x && x.dept ? x.dept + ' ' : '') + (x && x.title ? x.title + ' ' : '') + formatPersonWithHonorific(hdr.person); })())}</span></div>` : '',
+      hdr.person   ? `<div class="pv-meta-item"><span class="lbl">担当</span><span class="val">${escHtml((() => { const x = getRecipientExtra(hdr.customer, hdr.person); return (x && x.dept ? x.dept + ' ' : '') + (x && x.title ? x.title + ' ' : '') + formatRecipientPerson(hdr.customer, hdr.person); })())}</span></div>` : '',
       `<div class="pv-meta-item pv-meta-edit"><span class="lbl">発行日</span><input type="date" class="pv-meta-date" value="${escHtml(hdr.date)}" onchange="pvSyncDate('date', this.value)" title="フォームの発行日と同期します" /></div>`,
       `<div class="pv-meta-item pv-meta-edit"><span class="lbl">有効期限</span><input type="${validInputType}" class="pv-meta-date" value="${escHtml(hdr.validUntil)}" onchange="pvSyncDate('valid', this.value)" title="フォームの有効期限と同期します" /></div>`,
     ].join('');
@@ -1862,7 +1899,7 @@
     if (hdr.ref || hdr.customer || hdr.person || hdr.date || hdr.validUntil) {
       if (hdr.ref)        lines.push(`見積もり番号\t${hdr.ref}`);
       if (hdr.customer)   lines.push(`お客様\t${hdr.customer}`);
-      if (hdr.person)     lines.push(`担当\t${formatPersonWithHonorific(hdr.person)}`);
+      if (hdr.person)     lines.push(`担当\t${formatRecipientPerson(hdr.customer, hdr.person)}`);
       lines.push(`発行日\t${hdr.date || _pvTodayIso()}`);
       if (hdr.validUntil) lines.push(`有効期限\t${hdr.validUntil}`);
       lines.push('');
@@ -2138,7 +2175,7 @@
     const aoaRows = [];
     if (hdr.ref)        aoaRows.push(['見積もり番号', hdr.ref]);
     if (hdr.customer)   aoaRows.push(['お客様', hdr.customer]);
-    if (hdr.person)     aoaRows.push(['担当', formatPersonWithHonorific(hdr.person)]);
+    if (hdr.person)     aoaRows.push(['担当', formatRecipientPerson(hdr.customer, hdr.person)]);
     aoaRows.push(['発行日', hdr.date || _pvTodayIso()]);
     if (hdr.validUntil) aoaRows.push(['有効期限', hdr.validUntil]);
     // 引き合い条件（POL/POD/インコタームズ/輸送モード/コンテナ/貨物名）
