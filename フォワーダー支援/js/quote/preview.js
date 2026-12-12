@@ -306,7 +306,15 @@
       fxLine = `為替：${manTxt ? manTxt + '、その他は ' : ''}手動設定値（自動取得未実行${asof ? `・基準レート確認日 ${asof}` : ''}）${tail}`;
     }
     const created = `作成日：${fmt(Date.now())}`;
-    return { fxLine, created, hasFresh: !!last, manual: manCurs };
+    // 英語の御見積書用（2026-12）：同じ中身を英語で
+    const fmtE = t => { const d = new Date(t), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}/${z(d.getMonth() + 1)}/${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+    const tailE = ' / For reference only; actual settlement rates (TTS etc.) may differ.';
+    const manE = manCurs.length ? manCurs.join(', ') + ' entered manually (' + fmtE(manCurs.map(c => manual[c]).sort().pop()) + ')' : '';
+    const asofE = (typeof QuoteApp !== 'undefined' && QuoteApp.fx && QuoteApp.fx.DEFAULT_RATES_ASOF) || '';
+    const fxLineEn = 'Exchange rates: ' + (allManual ? manE
+      : (manE ? manE + '; others ' : '') + (last ? 'open.er-api.com mid rate (as of ' + fmtE(last) + ')' : 'preset rates' + (asofE ? ' (checked ' + asofE + ')' : ''))) + tailE;
+    const createdEn = 'Created: ' + fmtE(Date.now());
+    return { fxLine, created, fxLineEn, createdEn, hasFresh: !!last, manual: manCurs };
   }
 
   // 為替キャッシュが 24h 超過しているか

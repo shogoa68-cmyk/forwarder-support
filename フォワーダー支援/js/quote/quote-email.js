@@ -118,9 +118,10 @@
       }
       // 明細行（名前か金額があるもの、または実費・都度・参考行）
       if (r.name || sub || isActual || isCond || isRef) {
+        const _un = (_en && _en.unit) ? (_en.unit(r.un || '') || '') : (r.un || '');   // 英語出力では単位も英語（quote-pdf.js _unitEn）
         curItems.push({
-          name: r.name || '', qty, unit: r.un || '', ccy: r.bc || 'JPY',
-          price, minText: (() => { const rg = (typeof rowRange === 'function') ? rowRange(price, r.bphi) : null; return rg ? fmtNum(rg.lo, r.bc) + '〜' + fmtNum(rg.hi, r.bc) + ' ' + (r.bc || 'JPY') + (r.un ? '/' + r.un : '') : null; })() || (_minEn(minPriceText(price, r.bpmin, r.bc || 'JPY', r.un || '', qty) || '')) || null, amount: sub, note: ''   /* 行の備考は社内用（御見積書と同じく客先向けのメールには出さない） */, taxed: !!r.taxed && (r.bc || 'JPY') === 'JPY', cat: r.cat || '',
+          name: r.name || '', qty, unit: _un, ccy: r.bc || 'JPY',
+          price, minText: (() => { const rg = (typeof rowRange === 'function') ? rowRange(price, r.bphi) : null; return rg ? fmtNum(rg.lo, r.bc) + '〜' + fmtNum(rg.hi, r.bc) + ' ' + (r.bc || 'JPY') + (_un ? '/' + _un : '') : null; })() || (_minEn(minPriceText(price, r.bpmin, r.bc || 'JPY', _un, qty) || '')) || null, amount: sub, note: ''   /* 行の備考は社内用（御見積書と同じく客先向けのメールには出さない） */, taxed: !!r.taxed && (r.bc || 'JPY') === 'JPY', cat: r.cat || '',
           pt: (r.pt || '').trim(),   // パターン（スポット/年間契約 等）。小見出しに使う
           actual: isActual, cond: isCond, ref: isRef, estimate: !!r._estimate, insInv: r.insInv || null,
         });
@@ -448,7 +449,7 @@
     opts = opts || {};
     _en = opts.en ? (window.qdEn || null) : null;
     _wrap = opts.wrap || null;
-    const max = opts.maxBytes || 600;
+    const max = opts.maxBytes || 420;   // QR は表示ページへのリンク（Base32 で約 1.6 倍）になるため、要点は 420 バイトまで
     const tail = opts.textPage ? [L('（全文は見積書の最後のページ「テキスト版」）', '(Full text: "Text version" on the last page)')] : [];
     try {
       const views = opts.single ? null : ((typeof window.getOutputPatternViews === 'function') ? window.getOutputPatternViews() : null);

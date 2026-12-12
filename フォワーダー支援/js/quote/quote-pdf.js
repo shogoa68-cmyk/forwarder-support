@@ -113,14 +113,38 @@
   }
   const loadDocQr = () => _flagLoad('qf-doc-qr', DOC_QR_KEY);
   const loadDocText = () => _flagLoad('qf-doc-text', DOC_TEXT_KEY);
-  // QR コードの SVG（qrcode-generator・UTF-8・誤り訂正 M）。部品が読めていない・入りきらないときは ''
+  // QR の中身（2026-12）：iPhone の標準カメラは「文字だけの QR」の全文を見せず、電話番号などに見える所を札にするだけ。
+  // そこで QR は要点を表示するページ（qr.html）へのリンクにし、要点の文字は # の後ろに入れる（# の後ろはサーバーへ送られず、どこにも残らない）。
+  // 文字は UTF-8 を Base32（英大文字 A〜Z と数字 2〜7）にして、QR の英数字モードで詰める（Base64 をバイトで入れるより約 2 割小さい）
+  const QR_VIEW_PROD = 'https://shogoa68-cmyk.github.io/forwarder-support/qr.html';
+  function _qrViewBase() {
+    if (window.QR_VIEW_URL) return String(window.QR_VIEW_URL);
+    try { if (location.protocol === 'https:') return new URL('qr.html', location.href.split('#')[0]).href.split('?')[0]; } catch (e) {}
+    return QR_VIEW_PROD;   // 手元のファイル・試験のサーバーから出したときも、本番の表示ページを指す
+  }
+  const _B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  function _b32(text) {
+    const bytes = new TextEncoder().encode(String(text || ''));
+    let out = '', buf = 0, bits = 0;
+    for (const b of bytes) { buf = (buf << 8) | b; bits += 8; while (bits >= 5) { out += _B32[(buf >>> (bits - 5)) & 31]; bits -= 5; } buf &= 0xff; }
+    if (bits > 0) out += _B32[(buf << (5 - bits)) & 31];
+    return out;
+  }
+  // { url：QR に入れるリンク全体, prefix：表示ページの URL＋#, data：Base32 の文字 }（試験からも使う）
+  window.qdQrLink = function (text) {
+    const prefix = _qrViewBase() + '#', data = _b32(text);
+    return { url: prefix + data, prefix, data };
+  };
+  // QR コードの SVG（qrcode-generator・誤り訂正 M）。リンクの頭はバイト、要点は英数字モード。部品が読めていない・入りきらないときは ''
   function _qrSvg(text) {
     const Q = window.qrcode;
     if (typeof Q !== 'function' || !text) return '';
     try {
       if (Q.stringToBytesFuncs && Q.stringToBytesFuncs['UTF-8']) Q.stringToBytes = Q.stringToBytesFuncs['UTF-8'];
+      const lk = window.qdQrLink(text);
       const q = Q(0, 'M');
-      q.addData(text, 'Byte');
+      q.addData(lk.prefix, 'Byte');
+      q.addData(lk.data, 'Alphanumeric');
       q.make();
       return q.createSvgTag({ cellSize: 2, margin: 8, scalable: true });
     } catch (e) { return ''; }
@@ -131,13 +155,13 @@
     const qrOn = loadDocQr(), txOn = loadDocText();
     if ((!qrOn && !txOn) || typeof window.quoteDocText !== 'function') return html;
     let d;
-    try { d = window.quoteDocText({ en: _curLangEn, single, wrap, hideTotal: loadHideTotal(), textPage: txOn }); } catch (e) { return html; }
+    try { d = window.quoteDocText({ en: _curLangEn, single, wrap, hideTotal: loadHideTotal(), textPage: txOn, maxBytes: 420 }); } catch (e) { return html; }
     if (!d) return html;
     let out = String(html);
     if (qrOn) {
       const svg = _qrSvg(d.qr);
       const blk = svg
-        ? `<div class="qd-qr">${svg}<div class="qd-qr-cap">${_curLangEn ? 'Scan for a text summary of this quotation' : '読み取ると、見積の要点を文字で受け取れます'}</div></div>`
+        ? `<div class="qd-qr">${svg}<div class="qd-qr-cap">${_curLangEn ? 'Scan to view a text summary of this quotation' : 'スマホで読み取ると、見積の要点を文字で見られます'}</div></div>`
         : `<div class="qd-qr qd-qr-none">${_curLangEn ? '(QR code unavailable)' : '（QR コードを作れませんでした）'}</div>`;
       out = out.replace('<div class="qd-foot">', '<div class="qd-foot">' + blk);
     }
@@ -301,6 +325,17 @@
     const rec = window.mdGet(field, canon) || window.mdGet(field, v) || (window.mdGetCanon ? window.mdGetCanon(field, v) : null);
     const en = rec && rec.details && String(rec.details.enName || '').trim();
     return en || value;
+  }
+
+  // 英語出力：単位（2026-12）。日本語の単位を英語に（表に無いものは英訳辞書 → そのまま）。英字の単位（B/L・CBM・40'GP など）は変えない
+  const UNIT_EN = { '式': 'Lot', '一式': 'Lot', '件': 'Case', '台': 'Vehicle', '本': 'Unit', '個': 'Pc', '枚': 'Sheet', '箱': 'Box', '回': 'Time',
+    '通': 'Copy', '日': 'Day', '時間': 'Hour', '人': 'Person', '名': 'Person', 'ケース': 'Case', 'カートン': 'CTN', 'パレット': 'PLT', '便': 'Shipment', '契約': 'Contract', '月': 'Month', 'ヶ月': 'Month', 'か月': 'Month' };
+  function _unitEn(u) {
+    const v = String(u == null ? '' : u).trim();
+    if (!_curLangEn || !v || !/[^\x00-\x7F]/.test(v)) return u;
+    if (UNIT_EN[v]) return UNIT_EN[v];
+    const tr = _enText(v);
+    return (tr && tr !== v) ? tr : u;
   }
 
   // 英語出力：リマーク（定型文は定型の英文に、そのほかは英訳辞書で）。辞書で訳せない文は日本語のまま残る（ja-en-dict.js）
@@ -803,7 +838,7 @@
         ? t('unpriced')
         : estTag + (_rg ? (isNonJpy ? `${fmtNum(_rg.lo, 2)}〜${fmtNum(_rg.hi, 2)} ${esc(r.bc)}`
                                     : `${Number.isInteger(_rg.lo) && Number.isInteger(_rg.hi) ? fmtInt(_rg.lo) + '〜' + fmtInt(_rg.hi) : fmtNum(_rg.lo, 2) + '〜' + fmtNum(_rg.hi, 2)} JPY`)
-          : minPriceText(r.bp, r.bpmin, r.bc || 'JPY', r.un || '') ? esc(minPriceText(r.bp, r.bpmin, r.bc || 'JPY', r.un || ''))
+          : minPriceText(r.bp, r.bpmin, r.bc || 'JPY', _unitEn(r.un || '')) ? esc(minPriceText(r.bp, r.bpmin, r.bc || 'JPY', _unitEn(r.un || '')))
           : isNonJpy
           ? `${fmtNum(r.bp, 2)} ${esc(r.bc)}`
           : `${Number.isInteger(r.bp) ? fmtInt(r.bp) : fmtNum(r.bp, 2)} JPY`)
@@ -897,7 +932,7 @@
         `<tr${rowCls}${r._rid ? ` data-qd-rid="${esc(r._rid)}"` : ''}>
           <td class="qd-item qd-l3">${revIcon}${(r.taxed && (r.bc || 'JPY') === 'JPY') ? '<span class="qd-tax">*</span> ' : ''}${esc(_taxName(r.name, r.taxed))}${validBadge}${condNote}${refNote}${r.insInv ? `<div class="qd-ins-inv">${esc(window.insInvoiceText(r.insInv, _curLangEn))}</div>` : ''}</td>
           <td class="qd-num">${qtyDisp}</td>
-          <td class="qd-ctr">${esc(r.un || '')}</td>
+          <td class="qd-ctr">${esc(_unitEn(r.un || ''))}</td>
           <td class="qd-num">${unitDisp}</td>
           <td class="qd-num">${isActual ? t('unpriced') : isCond ? '' : isRef ? '<span style="color:var(--doc-note-ref-amt);">(¥' + fmtInt(jpy) + ')</span>' : estTag + (_rgAmt ? '¥' + fmtInt(Math.ceil(_toJPY(_rgAmt.lo, r.bc || 'JPY'))) + '〜¥' + fmtInt(Math.ceil(_toJPY(_rgAmt.hi, r.bc || 'JPY'))) : '¥' + fmtInt(jpy))}</td>
         </tr>`
@@ -925,7 +960,7 @@
     const fxMeta = (typeof getFxAuditMeta === 'function') ? getFxAuditMeta() : null;
     // 為替の出典・取得日時・参考値の注記は、幅の狭いレート表の下ではなく、御見積書の下端に横幅いっぱいの 1 行で出す（折り返しで読みにくくならないように）
     const fxMetaNote = fxMeta
-      ? `<div class="qd-fxnote">${esc(fxMeta.fxLine)}　${esc(fxMeta.created)}</div>`
+      ? `<div class="qd-fxnote">${esc(_curLangEn && fxMeta.fxLineEn ? fxMeta.fxLineEn : fxMeta.fxLine)}　${esc(_curLangEn && fxMeta.createdEn ? fxMeta.createdEn : fxMeta.created)}</div>`
       : '';
 
     const dateStr  = _fmtJpDate(hdr.date || _todayIso());
@@ -1536,6 +1571,7 @@
     mode:  m => MODE_EN[m] || m,
     inco:  v => _withEn(() => _incotermsDisp(v)),
     master: (f, v) => _withEn(() => _masterEn(f, v)),
+    unit: u => _withEn(() => _unitEn(u)),
     recipient: (co, pn) => _withEn(() => _formatRecipient(co, pn)),
     issuer: () => { const i0 = loadIssuer(); return Object.assign({}, i0, {
       company:  (i0.companyEn  || '').trim() || i0.company,
