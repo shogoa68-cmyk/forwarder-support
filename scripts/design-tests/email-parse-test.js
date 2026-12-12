@@ -170,4 +170,10 @@ chk('部首の「⽇」をそろえると「20日締」は金額にしない', i
 r = p("LCL O/F 3 RT USD 30 90 (MIN USD 60)\nTHC 2 20GP JPY 48,000 96,000 （最低 ¥50,000）");
 chk('表を 1 行に貼った行の後ろの「(MIN USD 60)」「（最低 ¥50,000）」は、閉じ括弧だけが備考に残らない',
   its(r).length === 2 && its(r)[0].qty === 3 && its(r)[0].price === 30 && /Min 60 USD/.test(its(r)[0].note) && !/[)）]/.test(its(r)[0].note) && its(r)[1].qty === 2 && its(r)[1].price === 48000 && /Min ¥50,000/.test(its(r)[1].note) && !/[)）]/.test(its(r)[1].note), its(r));
+// 意地悪テスト（2026-12-13）：「x 2」「× 3台」のあとに括弧の最低料金があると、数量が消えて品名に「x 2」が残り、単価が数量で割られていた
+r = p("海上運賃 USD 1,200 / 40'HC x 2 (MIN USD 2,000)\n陸送費 ¥25,000 × 3台 （最低 ¥50,000）\nLCL 運賃 JPY 8,500 /RT x 3 (Min JPY 3,000)");
+chk('数量「x 2」「× 3台」のあとに括弧の最低料金があっても、数量・単価・品名がくずれない',
+  its(r).length === 3 && its(r)[0].name === '海上運賃' && its(r)[0].qty === 2 && its(r)[0].price === 1200 && /Min 2,000 USD/.test(its(r)[0].note)
+  && its(r)[1].name === '陸送費' && its(r)[1].qty === 3 && its(r)[1].unit === '台' && its(r)[1].price === 25000 && /Min ¥50,000/.test(its(r)[1].note)
+  && its(r)[2].name === 'LCL 運賃' && its(r)[2].qty === 3 && its(r)[2].price === 8500 && !/[)）]/.test(its(r)[2].note), its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
