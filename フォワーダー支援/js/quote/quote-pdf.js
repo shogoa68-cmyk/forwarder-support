@@ -151,7 +151,11 @@
   }
   // 作った用紙に QR コード（最初の .qd-foot の先頭）とテキスト版のページ（最後）を足す。
   // single：いま当てている案だけ（一括出力・案の併記なし）／wrap：案の併記のとき各案に航路を当てる包み
+  // QR コード・テキスト版は、いまは使わない（2026-12 ユーザーの判断：PDF からのコピーが Windows で文字化けし、QR も一旦見送り）。
+  // スイッチを画面から隠し、案件に ON が残っていても出さない。仕組みは残してあり、window.QD_TEXT_OUTPUTS = true で戻る（試験もこれで動かす）。
+  function _textOutputsEnabled() { return window.QD_TEXT_OUTPUTS === true; }
   function _addTextOutputs(html, single, wrap) {
+    if (!_textOutputsEnabled()) return html;
     const qrOn = loadDocQr(), txOn = loadDocText();
     if ((!qrOn && !txOn) || typeof window.quoteDocText !== 'function') return html;
     let d;
@@ -1160,11 +1164,11 @@
                   <span class="qd-toggle-l">英語で出す<small><span id="qdJeCnt"></span><button type="button" class="qd-je-btn" id="qdJeBtn" title="英語で出力するとき、品名・リマークを英語にする辞書です。訳せていない文があれば、ここで英語を登録できます（AI・外部送信なし）">📖 英訳辞書</button></small></span>
                   <input type="checkbox" id="qdLangEn"><span class="qd-toggle-sw"></span>
                 </label>
-                <label class="qd-toggle" data-qd-k="qr" title="ONにすると、明細の下に QR コードを入れます。スマホで読み取ると、見積番号・有効期限・御見積額・明細の要点を文字で受け取れます（入りきらない明細は「ほか N 項目」）。">
+                <label class="qd-toggle" data-qd-k="qr"${_textOutputsEnabled() ? '' : ' style="display:none"'} title="ONにすると、明細の下に QR コードを入れます。スマホで読み取ると、見積番号・有効期限・御見積額・明細の要点を文字で受け取れます（入りきらない明細は「ほか N 項目」）。">
                   <span class="qd-toggle-l">QR コード<small>読み取ると見積の要点を文字で受け取れる</small></span>
                   <input type="checkbox" id="qdDocQr"><span class="qd-toggle-sw"></span>
                 </label>
-                <label class="qd-toggle" data-qd-k="text" title="ONにすると、御見積書の最後に、メール本文と同じ形の文字だけのページを足します。受け取った人が文字を選んでコピーできます。">
+                <label class="qd-toggle" data-qd-k="text"${_textOutputsEnabled() ? '' : ' style="display:none"'} title="ONにすると、御見積書の最後に、メール本文と同じ形の文字だけのページを足します。受け取った人が文字を選んでコピーできます。">
                   <span class="qd-toggle-l">テキスト版のページ<small>最後のページに、コピーできる文字の見積</small></span>
                   <input type="checkbox" id="qdDocText"><span class="qd-toggle-sw"></span>
                 </label>
