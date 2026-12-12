@@ -79,6 +79,7 @@
     const zones = [];
     let zoneSum = 0, zoneSumHi = 0;
     const remarks = [];
+    const itemByRid = {};   // 明細の行 id → 明細（その明細の下に付けたリマーク＝子リマークを、明細の下に並べるため）
 
     // 明細グループ（区間＝小計行で区切る）。小計行が無い場合は後段でカテゴリ別に再編成。
     const detailGroups = [];
@@ -88,7 +89,15 @@
     };
 
     rows.forEach(r => {
-      if (r._type === 'remark') { if (r.text && !r.internal) remarks.push(r.text); return; }
+      if (r._type === 'remark') {
+        if (!r.text || r.internal) return;
+        // 明細に付けたリマーク（子リマーク）は、その明細の下に出す（御見積書と同じ）。以前は全体の注記に混ざっていた。
+        // 親の明細が出ていない（品名も金額も無い）ときは、従来どおり全体の注記へ
+        const par = r.parentId ? itemByRid['row-' + r.parentId] : null;
+        if (par) { const t = String(r.text).replace(/^[\s　]*※[\s　]*/, '').trim(); if (t) par.remarks.push(_tx(t)); }
+        else remarks.push(r.text);
+        return;
+      }
       if (r._type === 'subtotal') {
         zones.push({ label: r.label ? _tx(r.label) : L('小計', 'Subtotal'), jpy: zoneSum, jpyHi: zoneSumHi });
         zoneSum = 0; zoneSumHi = 0;
@@ -119,12 +128,15 @@
       // 明細行（名前か金額があるもの、または実費・都度・参考行）
       if (r.name || sub || isActual || isCond || isRef) {
         const _un = (_en && _en.unit) ? (_en.unit(r.un || '') || '') : (r.un || '');   // 英語出力では単位も英語（quote-pdf.js _unitEn）
-        curItems.push({
+        const _it = {
           name: r.name || '', qty, unit: _un, ccy: r.bc || 'JPY',
           price, minText: (() => { const rg = (typeof rowRange === 'function') ? rowRange(price, r.bphi) : null; return rg ? fmtNum(rg.lo, r.bc) + '〜' + fmtNum(rg.hi, r.bc) + ' ' + (r.bc || 'JPY') + (_un ? '/' + _un : '') : null; })() || (_minEn(minPriceText(price, r.bpmin, r.bc || 'JPY', _un, qty) || '')) || null, amount: sub, note: ''   /* 行の備考は社内用（御見積書と同じく客先向けのメールには出さない） */, taxed: !!r.taxed && (r.bc || 'JPY') === 'JPY', cat: r.cat || '',
           pt: (r.pt || '').trim(),   // パターン（スポット/年間契約 等）。小見出しに使う
           actual: isActual, cond: isCond, ref: isRef, estimate: !!r._estimate, insInv: r.insInv || null,
-        });
+          remarks: [],   // この明細に付けたリマーク（子リマーク）
+        };
+        curItems.push(_it);
+        if (r._rid) itemByRid[r._rid] = _it;
       }
     });
     // 末尾に小計行が無い残り（小計未設定の行群）は zone（サマリ）には含めない（全体合計に反映済み）。
@@ -311,6 +323,7 @@
           const price = it.actual ? L('実費', 'At Cost') : (it.estimate ? L('約', 'Approx. ') : '') + (it.minText || fmtNum(it.price, it.ccy));
           // ミニマムの行は単価の文字に通貨・単位が入っている（Min. $28.00 or $0.15/kg）ので重ねて出さない
           out.push('  ' + [_itemLabel(it), it.minText ? '' : ccy, price, it.minText ? '' : it.unit].filter(Boolean).join(' | '));
+          (it.remarks || []).forEach(t => out.push(L('      ※ ', '      Note: ') + t));   // この明細に付けたリマーク
         });
       });
     });

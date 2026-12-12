@@ -432,7 +432,7 @@
       const coEn = _masterEn('customer', co);
       if (!pn) return coEn || '';
       const nm = tr(c.nameEn) || pn;
-      const who = (h.en && !h.pnHas && !/^(Mr|Ms|Mrs|Dr|Miss)\.?\s/i.test(nm) ? h.en + ' ' : '') + nm + (tr(c.titleEn) ? ', ' + tr(c.titleEn) : '');
+      const who = (h.en && !h.pnHas && !/^(Mr|Ms|Mrs|Dr|Miss)\.?(\/(Mr|Ms|Mrs)\.?)?\s/i.test(nm) ? h.en + ' ' : '') + nm + (tr(c.titleEn) ? ', ' + tr(c.titleEn) : '');
       return [coEn, tr(c.deptEn), 'Attn: ' + who].filter(Boolean).join('\n');
     }
     if (pn) {

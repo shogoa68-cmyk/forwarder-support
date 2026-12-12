@@ -3671,7 +3671,7 @@
   // 担当者1名分の入力行（氏名・電話番号・E-MAIL・その他連絡手段）
   // 宛先の敬称の選択肢（preview.js getRecipientHonor と同じ値。空＝自動）
   const _MD_HONOR_JA = [["", "様（自動）"], ["殿", "殿"], ["御中", "御中（会社あて）"], ["none", "付けない"]];
-  const _MD_HONOR_EN = [["", "英語の敬称：付けない"], ["Mr.", "Mr."], ["Ms.", "Ms."], ["Mrs.", "Mrs."], ["Dr.", "Dr."]];
+  const _MD_HONOR_EN = [["", "英語の敬称：Mr./Ms.（自動）"], ["Mr.", "Mr."], ["Ms.", "Ms."], ["Mrs.", "Mrs."], ["Dr.", "Dr."], ["none", "英語の敬称：付けない"]];
   function _mdContactRowHtml(c) {
     c = c || {};
     return `<div class="md-contact-row">` +

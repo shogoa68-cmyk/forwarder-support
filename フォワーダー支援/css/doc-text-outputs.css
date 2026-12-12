@@ -10,7 +10,10 @@
 .qd-tp-h small { display: block; margin-top: 2px; font-size: var(--doc-fs-caption, 10px); font-weight: 400; color: var(--doc-text-faint, #667); }
 .qd-tp-body {
   margin: 0; white-space: pre-wrap; word-break: break-word;
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK JP", "MS Gothic", monospace;
+  /* 「MS Gothic」と総称の monospace（Windows の日本語では MS Gothic になる）は使わない。
+     MS Gothic は小さい文字を「点の絵（ビットマップ）」で描くため、Chrome で PDF にするとその部分が絵の字になり、
+     PDF からコピーすると文字化けする（2026-12 ユーザーの報告：保存した PDF を Chrome で開いてコピー→メモ帳で文字化け）。日本語は BIZ UDゴシック／游ゴシック／メイリオ（いずれも絵の字を持たない）へ。 */
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "BIZ UDGothic", "Hiragino Sans", "Noto Sans Mono CJK JP", "Noto Sans JP", "Yu Gothic", YuGothic, Meiryo, sans-serif;
   font-size: var(--doc-fs-small, 10px); line-height: 1.6; color: var(--doc-ink, #111);
 }
 @media print {
