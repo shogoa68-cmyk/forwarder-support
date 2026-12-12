@@ -147,8 +147,8 @@
   // ---- 辞書の読み込み・登録・削除（チーム共有。使えないときはこの端末） ----
   window.jeLoad = async function (force) {
     if (!_cloud()) return false;
+    if (_loading) return _loading;   // 読み込み中ならそれを待つ（読み込み済みでも、新しい内容を読み直している最中なら届くまで待つ）
     if (_loaded && !force) return true;
-    if (_loading) return _loading;
     _loading = (async () => {
       const { data, error } = await _c().from(TABLE).select('*').order('ja');
       _loading = null;
