@@ -48,7 +48,12 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  if(await p.evaluate(()=>typeof jsQR==='function')){
    const dec=await p.evaluate(async()=>{const svg=document.querySelector('#qdPreview .qd-qr svg').outerHTML;const img=new Image();img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await img.decode();
      const c=document.createElement('canvas');c.width=c.height=600;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,600,600);g.imageSmoothingEnabled=false;g.drawImage(img,0,0,600,600);const im=g.getImageData(0,0,600,600);const r=jsQR(im.data,600,600);return r?r.data:null;});
-   ok('QR コードを実際に読み取ると、要点の文字（日本語）が出る',dec===qd.qr,{dec,want:qd.qr});
+   const lk=await p.evaluate(t=>qdQrLink(t),qd.qr);
+   ok('QR コードを実際に読み取ると、表示ページ（qr.html）へのリンクで、# の後ろに要点が入っている',dec===lk.url&&/\/qr\.html#[A-Z2-7]+$/.test(dec),{dec,want:lk.url});
+   // 表示ページを開くと、要点の文字（日本語）がそのまま出る
+   const vp=await ctx.newPage();await vp.goto(URL.replace('index.html','qr.html')+'#'+dec.split('#')[1]);
+   const shown=await vp.evaluate(()=>document.getElementById('t').textContent);await vp.close();
+   ok('表示ページ（qr.html）を開くと、要点の文字が日本語のまま出る',shown===qd.qr,{shown,want:qd.qr});
  } else console.log('SKIP QR の読み取り（JSQR=jsQR.js を渡すと確かめる）');
  // 明細が多いと「ほか N 項目」で上限に収める
  await p.evaluate(()=>{for(let i=0;i<40;i++) addRow();});await p.waitForTimeout(400);
@@ -56,7 +61,7 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  for(let i=1;i<Math.min(n,41);i++) await setRow(i,{nm:'国内配送料 第'+i+'便',un:'台',pq:'1',pp:'25000',mk:'0'});
  await p.waitForTimeout(500);
  const big=await p.evaluate(()=>{const r=quoteDocText({single:true,textPage:true});return {qr:r.qr,cut:r.cut,bytes:new TextEncoder().encode(r.qr).length,full:r.full};});
- ok('明細が多いと QR は上限（約 600 バイト）に収め「ほか N 項目」',big.cut>0&&big.bytes<=620&&/…ほか \d+ 項目/.test(big.qr),{cut:big.cut,bytes:big.bytes});
+ ok('明細が多いと QR は上限（約 420 バイト）に収め「ほか N 項目」',big.cut>0&&big.bytes<=440&&/…ほか \d+ 項目/.test(big.qr),{cut:big.cut,bytes:big.bytes});
  ok('テキスト版には全部の明細が入る',big.full.includes('国内配送料 第40便'));
  ok('明細が多くても QR コードを作れる',await p.evaluate(()=>{const d=document.createElement('div');d.innerHTML=buildQuoteDocHTML();return !!d.querySelector('.qd-qr svg');}));
  // 合計を出さない見積書では、QR にも合計を入れない
@@ -67,6 +72,10 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  await p.evaluate(()=>{document.getElementById('qf-doc-en').value='1';});
  const en=await p.evaluate(()=>{const d=document.createElement('div');d.innerHTML=buildQuoteDocHTML();return {cap:(d.querySelector('.qd-qr-cap')||{}).textContent||'',h:(d.querySelector('.qd-tp-h')||{}).textContent||'',qr:quoteDocText({en:true,single:true,textPage:true}).qr};});
  ok('英語で出すとき：QR の文字・案内・テキスト版の見出しも英語',en.qr.startsWith('QUOTATION No. 99-261212-001')&&en.qr.includes('Ocean Freight')&&/Scan/.test(en.cap)&&/Text version/.test(en.h),en);
+ const enDoc=await p.evaluate(()=>{const d=document.createElement('div');d.innerHTML=buildQuoteDocHTML();return {units:[...d.querySelectorAll('.qd-items td.qd-ctr')].map(e=>e.textContent.trim()),fx:(d.querySelector('.qd-fxnote')||{}).textContent||'',tp:(d.querySelector('.qd-tp-body')||{}).textContent||''};});
+ ok('英語で出すとき：日本語の単位（台）は英語（Vehicle）・英字の単位はそのまま',enDoc.units.includes('Vehicle')&&!enDoc.units.includes('台')&&enDoc.units.includes("40'GP"),enDoc.units.slice(0,6));
+ ok('英語で出すとき：テキスト版の単位も英語',/Vehicle/.test(enDoc.tp)&&!/\| 台/.test(enDoc.tp),enDoc.tp.slice(0,300));
+ ok('英語で出すとき：為替の注記・作成日も英語',/^Exchange rates:/.test(enDoc.fx)&&/Created:/.test(enDoc.fx)&&!/為替|作成日/.test(enDoc.fx),enDoc.fx);
  await p.evaluate(()=>{document.getElementById('qf-doc-en').value='0';});
  // 一括出力（1 件分）にも付く
  ok('一括で出す 1 件分の用紙にも QR・テキスト版が付く',await p.evaluate(()=>{const r=qdBuildOneDoc(null,'','');return /qd-qr/.test(r.html)&&/qd-textpage/.test(r.html);}));
