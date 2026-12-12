@@ -59,7 +59,7 @@
     '|(?:(?<n5>' + _NUM.slice(1, -1) + ')\\s?(?<c5>円|元))';
   // 金額のすぐ後ろの「〜上限」（〜 ~ ～ - – to）。単位（20GP など）を範囲と取り違えないよう、直後に英数字が続くものは範囲にしない
   const _RANGE_RE = new RegExp('^\\s*(?:[〜~～]|[–—-]|\\bto\\b)\\s*(?:[¥￥$€£]|\\b(?:' + _CCY_ALL + ')\\b)?\\s?' + _NUM + '(?:\\s?(?:' + _CCY_ALL + '|円|元)\\b)?(?![A-Za-z0-9\'’])', 'i');
-  const _MIN_PRE_RE = /[（(]?\s*(?:minimum|min\.?|最低料金|最低|ミニマム)\s*[:：]?\s*$/i;
+  const _MIN_PRE_RE = /[（(]?\s*(?:minimum|min\.?|最低料金|最低|ミニマム)\s*[:：\/]?\s*$/i;
 
   // 文字列の中の金額を前から順にすべて返す：[{v, hi, ccy, start, end}]（hi＝範囲の上限・無ければ null）
   function _findMoneyAll(s) {
@@ -111,8 +111,15 @@
   const _TRAIL_X_RE    = new RegExp('(?:×|(?:^|[\\s)）])x)\\s*(\\d+(?:\\.\\d+)?)\\s*(' + _UNIT_SRC + ')?' + _UNIT_END + '\\s*$', 'i');
   // 金額の直前のサイズ（「GENOA 40’ USD 1,800」「20' USD 150」）。GP/HC が無くても「'」があれば単位
   const _PRE_SIZE_RE   = /(?:^|\s)((?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)?|(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)))\s*$/i;
+  // 金額の直前の「20ft DRY」「40ft DRY,HC」「20’DRY,HQ/DG」「20'dry & HC」（DRY→GP・HQ→HC にそろえて「20'GP/HC」にする）
+  const _PRE_SIZE2_RE = /(?:^|\s)((20|40|45)\s*(?:['’]|FT)\s*(DRY|DV|DC|GP|HC|HQ)(?:\s*(?:,|&|\/)\s*(DRY|DV|DC|GP|HC|HQ))?(?:\s*\/\s*(DG))?)\s*$/i;
+  const _sizeType = t => ({ DRY: 'GP', DV: 'GP', DC: 'GP', GP: 'GP', HQ: 'HC', HC: 'HC' })[String(t).toUpperCase()];
   const _PRE_WORD_UNIT_RE  = /(?:^|\s)(TEU|FEU)\s*$/i;
   const _POST_WORD_UNIT_RE = /^\s+(W\/M|R\/T|RT|CBM|M3|TEU|FEU)\s*\.?\s*$/i;
+  // 金額の直前に表の単位の列だけが残った「SEAL FEE Container JPY 3,000」「保管料 台 JPY 12,000」。
+  //  品名にもなりうる語（Container・Shipment・Truck）は、品名が 2 語以上残るときだけ単位にする
+  const _PRE_UNITCOL_RE  = /(?:^|\s)(CNTRS?|CTNRS?|VANS?|B\/L|BL|HAWB|MAWB|HBL|MBL|AWB|SHPT|HOURS?|HRS?|件|台|葉|枚|本|Containers?|Shipments?|Trucks?)\s*$/i;
+  const _UNITCOL_WEAK_RE = /^(?:containers?|shipments?|trucks?)$/i;
   const _CNTR_TAIL_RE  = /(?:^|\s)((?:20|40|45)\s*['’]?\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT))\s*$/i;
   const _fmtMoney = t => (t.ccy === 'JPY' ? '¥' : '') + t.v.toLocaleString('en-US') + (t.ccy === 'JPY' ? '' : ' ' + t.ccy);
 
@@ -124,39 +131,72 @@
     popts = popts || {};
     const toks = _findMoneyAll(body);
     if (!toks.length) return null;
-    let main = null, minNote = '';
+    let main = null, minNote = '', nMin = 0;
     const cut = [];
     toks.forEach(tk => {
       const mm = body.slice(0, tk.start).match(_MIN_PRE_RE);
-      if (mm) { if (!minNote) minNote = 'Min ' + _fmtMoney(tk); cut.push([tk.start - mm[0].length, tk.end]); }
+      if (mm) { nMin++; if (!minNote) minNote = 'Min ' + _fmtMoney(tk); cut.push([tk.start - mm[0].length, tk.end]); }
       else { if (!main) main = tk; cut.push([tk.start, tk.end]); }
     });
     if (!main) { main = toks[0]; minNote = ''; cut.length = 0; cut.push([main.start, main.end]); }
     // 表を 1 行に貼った「品名 数量 単位 通貨 単価 金額（＝数量×単価）[備考]」は、数量・単位・単価に分ける（金額が合うときだけ）
-    if (toks.length === 1 && !minNote && main.hi == null && main.v > 0) {
+    if (toks.length - (minNote ? nMin : 0) === 1 && main.hi == null && main.v > 0) {
+      // 最低料金（「MIN/¥50,000」）は同じ長さの空白にして、金額の後ろの備考に残さない
+      let bt = body; cut.forEach(c => { if (c[0] !== main.start) bt = bt.slice(0, c[0]) + ' '.repeat(c[1] - c[0]) + bt.slice(c[1]); });
       const tm = body.slice(0, main.start).match(/^(.*\S)\s+(\d+(?:\.\d+)?)\s+([^\s\d][^\s]{0,11}|\d{2}\s*['’]?[A-Za-z]{1,4})\s*$/);
-      const am = body.slice(main.end).match(/^\s+(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s+(.*))?$/);
+      const am = bt.slice(main.end).replace(/[\s:：\/／,、]+$/, '').match(/^\s+(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s+(.*))?$/);
       const q = tm && _num(tm[2]), a = am && _num(am[1]);
       if (q > 0 && a != null && Math.abs(q * main.v - a) < 0.005 && /[A-Za-z぀-ヿ一-鿿]/.test(tm[1])) {
         const nm = tm[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || tm[1].trim();
-        return { name: nm, qty: q, unit: tm[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote: '', parenNote: (am[2] || '').trim() };
+        return { name: nm, qty: q, unit: tm[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: (am[2] || '').replace(/\s+/g, ' ').trim() };
+      }
+    }
+    // 「品名 通貨 単価 金額」で単価と金額が同じ（数量 1 の表を 1 行に貼った）ときは、後ろの金額を品名に残さない
+    if (toks.length === 1 && main.hi == null && main.v > 0) {
+      const am1 = body.slice(main.end).match(/^\s+(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?=\s|$)/);
+      if (am1 && Math.abs(_num(am1[1]) - main.v) < 0.005 && !/\d\s*$/.test(body.slice(0, main.start)) && !/(?:^|\s)[\d.,]+\s+\S{1,12}\s*$/.test(body.slice(0, main.start))) {
+        const i0 = main.end + am1[0].indexOf(am1[1]);
+        body = body.slice(0, i0) + ' '.repeat(am1[1].length) + body.slice(i0 + am1[1].length);
       }
     }
     // 金額の直前にサイズ（40’・20'GP）があり、金額のあとに「/単位」「(単位)」が無いときは、そのサイズを単位にする
     //  （同じ長さの空白に置き換えるので、金額の位置はずれない）
-    let preUnit = '';
+    let preUnit = '', perNote = '';
     {
       const pre = body.slice(0, main.start), post = body.slice(main.end);
-      let sm = pre.match(_PRE_SIZE_RE);
-      if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
+      let sm = pre.match(_PRE_SIZE_RE), pm;
+      // 「THC 20DC JPY 45,000 Per Container / 注記」：金額の直前にサイズがあり、金額のあとが「Per ○○（英字の語）[/ 注記]」だけのときは、
+      //  サイズを単位にして、「Per ○○」（Container・Unit などサイズと同じ意味の語は捨てる）と「/」の後ろは品名に残さず備考へ
+      if (sm && pre.slice(0, sm.index).trim() && (pm = post.match(/^\s+per\s+([A-Za-z][A-Za-z.]{1,15})(?![A-Za-z0-9'’])\s*\.?\s*(?:\/\s*(.*\S))?\s*$/i))) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        perNote = [/^(?:containers?|cntrs?|ctrs?|units?|box(?:es)?|vans?)$/i.test(pm[1]) ? '' : 'Per ' + pm[1], (pm[2] || '').trim()].filter(Boolean).join(' / ');
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length, main.end) + ' '.repeat(post.length);
+      }
+      else if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+      else if (!sm && (sm = pre.match(_PRE_SIZE2_RE)) && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        const ty = [_sizeType(sm[3]), sm[4] && _sizeType(sm[4])].filter((v, i, a) => v && a.indexOf(v) === i);
+        preUnit = sm[2] + "'" + ty.join('/');
+        body = body.slice(0, i0) + (sm[5] ? '(DG)' + ' '.repeat(sm[1].length - 4) : ' '.repeat(sm[1].length)) + body.slice(i0 + sm[1].length);
       }
       // 金額の直前の「TEU」「FEU」（「EBS TEU USD 120」）も単位にする（品名が残るときだけ）
       else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(_PRE_WORD_UNIT_RE)) && pre.slice(0, sm.index).trim()) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[1].toUpperCase();
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+      }
+      // 金額の直前に単位の語だけがある（表の「単位」の列を貼った）行も、その語を単位にする（品名が残るときだけ）
+      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && !_POST_WORD_UNIT_RE.test(post) && (sm = pre.match(_PRE_UNITCOL_RE))
+        && /[A-Za-z぀-ヿ一-鿿]/.test(pre.slice(0, sm.index))
+        && !/(?:^|\s)(?:for|of|by|to|per|[\d.,]+)$/i.test(pre.slice(0, sm.index).trim())
+        && (!_UNITCOL_WEAK_RE.test(sm[1]) || pre.slice(0, sm.index).trim().split(/\s+/).length >= 2)) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1];
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
       }
       // 金額の直後に「/」なしで単位だけが続く行末（「O.FRT : USD 25 w/m」）も単位にする
@@ -202,6 +242,7 @@
     // 金額のあとに続いた括弧書き（「待機料 : ¥3,000/時間（FREE 1時間）」）は、品名に残さず備考へ
     let parenNote = '';
     { const pm2 = name.match(/^(.+?\S)\s*[:：]\s*[（(]([^（）()]+)[）)]$/); if (pm2) { name = pm2[1].trim(); parenNote = pm2[2].trim(); } }
+    if (perNote) parenNote = parenNote ? parenNote + ' / ' + perNote : perNote;
 
     // 「検品料1台あたり」のように「N台あたり」が品名に混ざるときは、単位（台など）として取り出す（品名が空になるときは残す）
     if (!unit && (m = name.match(/(\d+)\s*(台|個|本|枚)(?:あたり|当たり)(?=\s|$)/))) {
@@ -283,12 +324,14 @@
     const m = String(s || '').match(new RegExp('\\b(' + _CCY_ALL + ')\\b', 'i'));
     return m ? (m[1].toUpperCase() === 'RMB' ? 'CNY' : m[1].toUpperCase()) : '';
   }
+  // 表の単位のセルの「PER CNTR」「per BL」は「PER」を外す（「PERIOD」などの語は変えない）
+  const _tblUnit = c => String(c || '').replace(/^per\s+(?=\S)/i, '').trim();
   function _tableRow(cells, cols) {
     const plain = s => /^[\d,]+(?:\.\d+)?$/.test(s) ? _num(s) : null;
     let name = '', qty = null, unit = '', note = '', price = null, ccy = '', amt = null;
     if (cols) {
       const c = k => cols[k] != null ? (cells[cols[k]] || '') : '';
-      name = c('name'); unit = c('unit'); note = c('note'); qty = plain(c('qty'));
+      name = c('name'); unit = _tblUnit(c('unit')); note = c('note'); qty = plain(c('qty'));
       const pm = _findMoneyAll(c('price'))[0], am = _findMoneyAll(c('amount'))[0];
       ccy = (pm && pm.ccy) || (am && am.ccy) || c('ccy').toUpperCase() || _ccyInText(cols._hdr[cols.price]) || _ccyInText(cols._hdr[cols.amount]);
       price = pm ? pm.v : plain(c('price'));
@@ -303,7 +346,7 @@
         else if (plain(c) != null && !name) numCells.push(plain(c));
         else if (plain(c) != null) numCells.push(plain(c));
         else if (!name) name = c;
-        else if (!unit && c.length <= 8) unit = c;
+        else if (!unit && _tblUnit(c).length <= 8) unit = _tblUnit(c);
         else if (!note) note = c;
       });
       if (!moneyCells.length) return null;
@@ -380,12 +423,16 @@
     }
 
     let tableCols = null;   // 表（タブ／| 区切り）の見出しから決めた列の役割。空行で解除
+    let headLine = null;    // 直前の「金額の無い短い見出しの行」（次の行が「20' USD 150」のように品名の無い金額だけなら、その品名に使う）
+    // コンテナのサイズの書き方（20' / 40’HQ / 40HC / 20F）。サイズの数字しか無い行は「読み取れなかった行」に出さない
+    const _SIZE_ONLY_RE = /(?:^|[^\d])(?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|RF|RH|OT|FR|ST)?|(?:GP|HC|HQ|DC|DV|RF|RH|OT|FR|ST|F)(?![A-Za-z]))/gi;
     lines.forEach((raw, li) => {
       curLn = li;
       // メールの引用記号（「> 」）は外す（返信メールの引用部分に見積が入っていることが多い）
       const line = raw.replace(/^(?:[ \t]*>)+[ \t]?/, '').replace(/\s+$/, '');
       const t = line.trim();
       curSrc = t;
+      const prevHead = headLine; headLine = null;
       if (!t) { lastItemIdx = -1; tableCols = null; return; }   // 空行をはさんだ「※」は、直前の明細の注記にしない（全体リマーク）
       const prevItem = lastItemIdx; lastItemIdx = -1;   // 明細の直後だけ「※…」をその明細の注記として扱う
 
@@ -490,6 +537,14 @@
       let produced = 0;
       segs.forEach((seg, si) => {
         const r = _parseFreeSeg(seg, { qtyAsUnit: !!opts.qtyAsUnit });
+        // 「OW (OVER WEIGHT / for 20' only)」の次の行が「20' USD 150」のように品名の無い金額だけなら、直前の見出しの行を品名にする
+        if (r && r.price != null && segs.length === 1 && prevHead && !String(r.name || '').replace(_SIZE_ONLY_RE, '').trim()) {
+          // 品名の位置に残ったサイズ（「20'」）は単位にする
+          const sz = (r.name || '').replace(/\s+/g, '').replace(/’/g, "'");
+          if (sz && !r.unit) r.unit = sz;
+          r.name = prevHead.text;
+          if (prevHead.uIdx >= 0 && unread[prevHead.uIdx] === prevHead.raw) unread.splice(prevHead.uIdx, 1);
+        }
         if (!r || !r.name || r.price == null) return;
         if (!/[A-Za-z぀-ヿ一-鿿]/.test(r.name)) return;   // 数字・記号だけの名前（日付・番号など）は項目にしない
         if (/^(以上|宜しく|よろしく|お願い|下記|毎度|拝啓|敬具)/.test(r.name)) return;
@@ -502,8 +557,15 @@
         });
       });
       // 数字（2 桁以上）を含むのに読めなかった行を控える（日付・電話・住所らしい行は除く）
-      if (!produced && /\d{2,}/.test(body) && body.length <= 120
-          && !/\d{4}[\/\-.年]\s?\d{1,2}|\d{2,5}-\d{2,4}-\d{3,4}|\d{3}-\d{4}|〒|^(tel|fax|http)/i.test(body.trim())) unread.push(t);
+      let uIdx = -1;
+      if (!produced && /\d{2,}/.test(body.replace(_SIZE_ONLY_RE, ' ')) && body.length <= 120
+          && !/\d{4}[\/\-.年]\s?\d{1,2}|\d{2,5}-\d{2,4}-\d{3,4}|\d{3}-\d{4}|〒|^(tel|fax|http)/i.test(body.trim())) { uIdx = unread.length; unread.push(t); }
+      // 金額の無い短い見出しの行（文の終わりの句点・あいさつでない）は、次の行の品名の候補として控える
+      if (!produced && !_findMoneyAll(body).length && /[A-Za-z぀-ヿ一-鿿]/.test(body) && body.length <= 60
+          && !/[。．！？!?]$/.test(body) && !_CLOSING_RE.test(body)) {
+        const hn = body.replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim();
+        if (hn) headLine = { text: hn, raw: t, uIdx };
+      }
     });
 
     // 「品名：注記」の形のリマークは、その品名の明細へ付ける（品名は大文字小文字・空白の違いを無視して、含む・含まれるで照合）

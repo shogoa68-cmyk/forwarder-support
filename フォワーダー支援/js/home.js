@@ -58,7 +58,7 @@
     { id: 'share', name: '新着まとめ', desc: 'チームの新着', icon: 'chat', c: 'share', cat: 'share', tab: 'tab-share', kw: 'お知らせ 申し送り 情報共有 顧客カルテ 取引ルール' },
     { id: 'news', name: 'ニュースの投稿', desc: '社内のお知らせ', icon: 'news', c: 'share', cat: 'news', tab: 'tab-news', kw: '移転 担当変更 社名変更' },
     { id: 'bookmark', name: 'リンク集', desc: 'よく使うサイト', icon: 'bm', c: 'share', cat: 'bookmark', tab: 'tab-bookmark', kw: 'ブックマーク リンク 船会社 BOOKMARK' },
-    { id: 'ref', name: '知識・参考', desc: 'インコタームズほか', icon: 'book', c: 'share', cat: 'ref', tab: 'tab-incoterms', kw: '用語 インコタームズ 保険 ほけん 約款 コンテナ サイズ', subs: [['incoterms', 'インコタームズ'], ['sizes', '種類・サイズ'], ['insurance', '海上貨物保険'], ['blclause', 'BL約款']] },
+    { id: 'ref', name: '知識・参考', desc: 'インコタームズほか', icon: 'book', c: 'share', cat: 'ref', tab: 'tab-incoterms', kw: '用語 インコタームズ 保険 ほけん 約款 コンテナ サイズ 国別 規制 事前申告 ファイリング AMS ISF ICS2', subs: [['incoterms', 'インコタームズ'], ['sizes', '種類・サイズ'], ['insurance', '海上貨物保険'], ['blclause', 'BL約款'], ['countryrules', '国別の注意点']] },
     { id: 'calendar', name: 'カレンダー', desc: '締め切り・予定', icon: 'cal', c: 'share', cat: 'calendar', tab: 'tab-calendar', kw: '祝日 休業日 予定' },
     { id: 'industry', name: '業界ニュース分析', desc: '記事の要約', icon: 'search', c: 'share', cat: 'industry', tab: 'tab-industry', kw: '海事新聞 トレンド 業界紙' },
     { id: 'glossary', name: '用語集', desc: '業界の言葉の説明', icon: 'book', c: 'share', cat: 'glossary', tab: 'tab-glossary', kw: '用語 略語 意味 ようご TEU BAF' },
@@ -169,7 +169,7 @@
   function placeAll() {
     const pn = $('afPanel'); if (!pn || !_afOpen) return;
     const nav = document.querySelector('.cat-nav'); const r = nav ? nav.getBoundingClientRect() : null;
-    document.body.style.setProperty('--af-top', Math.max(8, r ? Math.round(r.bottom) + 6 : 64) + 'px');
+    { const v = Math.max(8, r ? Math.round(r.bottom) + 6 : 64) + 'px'; if (document.body.style.getPropertyValue('--af-top') !== v) document.body.style.setProperty('--af-top', v); }
   }
   function openAll() {
     const pn = afPanel(); _afBack = document.activeElement;

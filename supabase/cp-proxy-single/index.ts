@@ -1,16 +1,20 @@
 // ※ このファイルは scripts/cp-tests/build-cp-proxy-single.mjs が自動で作った「貼り付け用の 1 枚版」です。
 //    元は supabase/functions/cp-proxy/{index.ts, logic.ts, watch.ts}。手で直さず、元を直してから作り直してください。
 // ============================================================
-// 🧪 サイバーポート（Cyber Port Ver.2）用 Edge Function（Supabase / Deno）— 読み取り専用
+// 🧪 サイバーポート（Cyber Port Ver.2）用 Edge Function（Supabase / Deno）— 読み取り＋取引の作成（管理者だけ）
 //
 // 役目：メンバーのブラウザとサイバーポートの API の間に立つ窓口。
 //   ・接続情報（client_id / client_secret）とトークンはここだけが持つ（ブラウザには渡さない）
-//   ・通すのは「読み取りの GET」だけ（logic.ts の ALLOWED_GET）。送信・返信・編集・削除などは呼べない
+//   ・通すのは「読み取りの GET」（logic.ts の ALLOWED_GET）と、決まった書き込み 1 つ（取引の作成＝writeOpPath）だけ。
+//     送信・返信・編集・削除・帳票などは呼べない
 //   ・ログイン済みのチームメンバーだけが使える（workfolder と同じ確認）
 //
 // 呼び方（POST・JSON・Authorization: Bearer <ログイン中のアクセストークン>）
 //   {action:'ping'}                              → 接続情報でトークンが取れるかだけ確かめる（API は呼ばない）
 //   {action:'get', path:'/API/v2/…', query:{…}}  → 許可された読み取り API を 1 回呼ぶ
+//   {action:'write', op:'trade_create', tradeName, tradeType}
+//       → 取引を 1 件作る（書き込みの第 1 段。管理者だけ・同じ取引名があれば作らない・記録は cp_write_log）
+//         組織 ID は CP_ORGANIZATION_ID（画面からは指定できない）。利用者トークンは書き込み用（read＋write）を別に取る。
 //
 // 予約実行（毎朝・毎夕の動静確認）専用の入口：ヘッダー x-cp-watch-secret に合言葉（CP_WATCH_SECRET）を付けて呼ぶ。
 //   {action:'watch_run', n:5}  → 追跡中の案件を古い順・急ぐ順に n 件（最大 10）確認し、結果を表に保存する（Supabase の pg_cron から）
@@ -27,6 +31,8 @@
 //   CP_USER_EMAIL / CP_USER_PASSWORD … 橋渡し用「API接続用ユーザー」のメールアドレスとパスワード
 //   CP_ALLOWED_ORIGINS … 画面を公開している URL（カンマ区切り。例：https://example.github.io。余計な引用符・空白・末尾の / は無視する）
 //   CP_WATCH_SECRET … 予約実行の合言葉（24 文字以上のランダムな文字列。pg_cron 側の Vault にも同じ値を入れる）。未設定なら予約実行は無効
+//   CP_ORGANIZATION_ID … 取引を作る組織の ID（書き込みを使うときだけ。未設定なら取引の作成は断る）
+//   CP_OPENID_SCOPE_WRITE … 書き込み用のスコープ（通常は設定しない＝read と write）
 //   CP_ENV        … sandbox にすると検証環境（省略時は本番）。接続情報は同じ環境どうしの組を使う
 //   CP_BASE_URL / CP_TOKEN_URL / CP_OPENID_URL / CP_OPENID_SCOPE … 通常は設定しない（環境ごとの公式の既定値を使う）
 //   ※ SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY は Supabase が自動で渡す
@@ -62,7 +68,20 @@ const ALLOWED_GET: { name: string; re: RegExp }[] = [
   // シークレットトークンを含むため、意図して許可しない。
   { name: 'Master/NotifiableOperations/GetList', re: /^\/API\/v2\/Master\/NotifiableOperations\/GetList$/ },
   { name: 'Master/NotifiableOperations/Get', re: new RegExp('^/API/v2/Master/NotifiableOperations/Get/' + SEG + '$') },
+  // 取引の中の帳票（読み取りだけ）。帳票の作成・保存・提出（Reports/*/Create|Update|Submit）は含めない。
+  { name: 'Trades/Reports/GetList', re: new RegExp('^/API/v2/Trades/Reports/GetList/' + SEG + '$') },
+  { name: 'Trades/Reports/Get', re: new RegExp('^/API/v2/Trades/Reports/Get/' + SEG + '$') },
+  // 作れる帳票の種類。組織 ID は画面からは渡さず、サーバーが CP_ORGANIZATION_ID を後ろに付ける（withOrgPath）
+  { name: 'Trades/Reports/Creatable', re: new RegExp('^/API/v2/Trades/Reports/GetCreatable/' + SEG + '$') },
 ];
+
+// 組織 ID が要る読み取り API のパスに、サーバーの組織 ID を付ける（画面は組織 ID を知らない）。
+// 付ける必要が無い API はそのまま返す。組織 ID が無い・形が違うときは null（呼ばない）。
+function withOrgPath(name: string, path: string, organizationId: string): string | null {
+  if (name !== 'Trades/Reports/Creatable') return path;
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(organizationId || '')) return null;
+  return path + '/' + organizationId;
+}
 
 function matchAllowed(path: unknown): string | null {
   if (typeof path !== 'string' || path.length > 300) return null;
@@ -185,7 +204,7 @@ const ENV_PRESETS: Record<CpEnvName, { base: string; openidUrl: string; scopeBas
 };
 
 type CpConfig = {
-  env: CpEnvName; base: string; clientTokenUrl: string; openidUrl: string; openidScope: string;
+  env: CpEnvName; base: string; clientTokenUrl: string; openidUrl: string; openidScope: string; writeScope: string; organizationId: string;
   clientId: string; clientSecret: string; appId: string; userEmail: string; userPassword: string;
 };
 
@@ -207,6 +226,10 @@ function resolveConfig(get: (k: string) => string | undefined): CpConfig {
     clientTokenUrl: cleanVal(get('CP_TOKEN_URL')) || base + '/Token',
     openidUrl: cleanVal(get('CP_OPENID_URL')) || pre.openidUrl,
     openidScope: cleanVal(get('CP_OPENID_SCOPE')) || 'openid ' + pre.scopeBase + '/read',
+    // 書き込み（取引の作成）のときだけ使うスコープ。読み取り用のトークンとは別に取る（読み取りは read のまま）。
+    writeScope: cleanVal(get('CP_OPENID_SCOPE_WRITE')) || 'openid ' + pre.scopeBase + '/read ' + pre.scopeBase + '/write',
+    // 取引を作る組織の ID（サイバーポートの「会社を管理する」＞組織）。秘密ではないが、画面からは変えられないようサーバー側で持つ。
+    organizationId: cleanVal(get('CP_ORGANIZATION_ID')),
     clientId: cleanVal(get('CP_CLIENT_ID')),
     clientSecret: cleanVal(get('CP_CLIENT_SECRET')),
     appId: cleanVal(get('CP_APP_ID')),
@@ -239,6 +262,171 @@ function safeEqual(a: string, b: string): boolean {
   const n = Math.max(a.length, b.length);
   for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i % a.length) ^ b.charCodeAt(i % b.length));
   return diff === 0;
+}
+
+// ============================================================
+// 書き込み（第 1 段：取引の作成だけ）。通すのは決まった 1 つの操作だけで、任意のパスは呼べない。
+//   POST /API/v2/Trades/Create（organizationId・tradeType・tradeName）
+//   画面から来た値はここで形を確かめ、必要な項目だけで送る本文を作り直す（余計な項目は捨てる）。
+// ============================================================
+function writeOpPath(op: unknown): string | null {
+  return op === 'trade_create' ? '/API/v2/Trades/Create' : null;
+}
+const ORG_ID_RE = /^[A-Za-z0-9_-]{1,20}$/;
+
+function cleanTradeName(raw: unknown): string {
+  return String(raw == null ? '' : raw).normalize('NFKC').replace(/[\s\u3000]+/g, ' ').trim();
+}
+
+function validateTradeCreate(input: unknown, organizationId: string):
+  { ok: true; body: { organizationId: string; tradeType: 'Export' | 'Import'; tradeName: string } } | { ok: false; reason: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: '送る内容が正しくありません' };
+  const o = input as Record<string, unknown>;
+  if (!ORG_ID_RE.test(organizationId)) return { ok: false, reason: '取引を作る組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません' };
+  const tradeType = o.tradeType === 'Export' || o.tradeType === 'Import' ? o.tradeType : null;
+  if (!tradeType) return { ok: false, reason: '取引の種別は Export（輸出）か Import（輸入）です' };
+  const tradeName = cleanTradeName(o.tradeName);
+  if (!tradeName) return { ok: false, reason: '取引名（基幹 REF#）が空です' };
+  if (tradeName.length > 100) return { ok: false, reason: '取引名は 100 文字までです' };
+  if (/[\u0000-\u001f\u007f<>]/.test(tradeName)) return { ok: false, reason: '取引名に使えない文字が入っています' };
+  // 番号の頭（EXP／IMP）と種別が食い違うものは作らない（取り違えの防止）
+  const head = tradeName.slice(0, 3).toUpperCase();
+  if ((head === 'EXP' && tradeType !== 'Export') || (head === 'IMP' && tradeType !== 'Import')) {
+    return { ok: false, reason: '取引名の頭（' + head + '）と種別（' + tradeType + '）が合いません' };
+  }
+  return { ok: true, body: { organizationId, tradeType, tradeName } };
+}
+
+// 取引の一覧（Trades/Search の応答）から、同じ取引名・取引番号のものを探す（大文字小文字・空白は無視）。
+function findSameTrade(data: unknown, name: string): { tradeNo: string; tradeName: string } | null {
+  const list = Array.isArray(data) ? data : (data && typeof data === 'object' && Array.isArray((data as { items?: unknown }).items) ? (data as { items: unknown[] }).items : []);
+  const key = (v: unknown) => cleanTradeName(v).replace(/ /g, '').toUpperCase();
+  const k = key(name);
+  for (const x of list) {
+    if (!x || typeof x !== 'object') continue;
+    const t = x as Record<string, unknown>;
+    if (key(t.tradeName) === k || key(t.tradeNo) === k) return { tradeNo: String(t.tradeNo ?? ''), tradeName: String(t.tradeName ?? '') };
+  }
+  return null;
+}
+
+// ============================================================
+// 書き込み（第 2 段：帳票の提出で、取引の記録へ本船・ブッキング・B/L・コンテナ番号を入れる・管理者だけ）
+//   通すのは 2 種類の帳票（船積依頼書／ブッキング依頼書）の Create／Lock／Update／Submit／Unlock だけ。
+//   パスはここで決める（画面からは種類のキーと番号だけを受け取る）。
+// ============================================================
+const REPORT_TYPES: Record<string, { seg: string; key: string; name: string; ctn: boolean }> = {
+  si: { seg: 'ShippingInstructions', key: 'shippingInstruction', name: '船積依頼書（SI）', ctn: true },
+  bkr: { seg: 'BookingRequests', key: 'bookingRequest', name: 'ブッキング依頼書', ctn: false },
+};
+type ReportStep = 'create' | 'get' | 'lock' | 'update' | 'submit' | 'unlock';
+function reportOpPath(type: string, step: ReportStep, reportId = ''): string | null {
+  const t = REPORT_TYPES[type];
+  if (!t) return null;
+  const base = '/API/v2/Reports/' + t.seg + '/';
+  if (step === 'create') return base + 'Create';
+  if (!/^[A-Za-z0-9._-]{1,80}$/.test(reportId)) return null;
+  const word = { get: 'Get', lock: 'Lock', update: 'Update', submit: 'Submit', unlock: 'Unlock' }[step];
+  return base + word + '/' + reportId;
+}
+
+const REP_NO_RE = /^[A-Z0-9][A-Z0-9 ./_-]{0,39}$/;
+const REP_CTN_RE = /^[A-Z]{4}\d{7}$/;
+type ReportKeys = { vesselName: string; voyageNo: string; bookingNo: string; blNo: string; containers: string[] };
+function cleanNo(raw: unknown): string {
+  return String(raw == null ? '' : raw).normalize('NFKC').toUpperCase().replace(/[\s　]+/g, ' ').trim();
+}
+
+function validateReportKeys(input: unknown):
+  { ok: true; type: string; tradeNo: string; keys: ReportKeys } | { ok: false; reason: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: '送る内容が正しくありません' };
+  const o = input as Record<string, unknown>;
+  const type = typeof o.reportType === 'string' && REPORT_TYPES[o.reportType] ? o.reportType : '';
+  if (!type) return { ok: false, reason: '帳票の種類は 船積依頼書（si）か ブッキング依頼書（bkr）です' };
+  const tradeNo = cleanNo(o.tradeNo).replace(/ /g, '');
+  if (!/^[A-Z0-9_-]{4,40}$/.test(tradeNo)) return { ok: false, reason: '取引番号の形が正しくありません' };
+  const vesselName = cleanNo(o.vesselName), voyageNo = cleanNo(o.voyageNo).replace(/ /g, '');
+  const bookingNo = cleanNo(o.bookingNo).replace(/ /g, ''), blNo = cleanNo(o.blNo).replace(/ /g, '');
+  if (vesselName && (vesselName.length > 40 || !/^[A-Z0-9][A-Z0-9 .'&()/-]*$/.test(vesselName))) return { ok: false, reason: '本船名は英数字で 40 文字までです' };
+  for (const [v, label] of [[voyageNo, '航海番号'], [bookingNo, 'ブッキング番号'], [blNo, 'B/L 番号']] as const) {
+    if (v && !REP_NO_RE.test(v)) return { ok: false, reason: label + 'は英数字で 40 文字までです' };
+  }
+  const raw = Array.isArray(o.containers) ? o.containers : String(o.containers ?? '').split(/[\s,、;]+/);
+  const containers = [...new Set(raw.map((x) => cleanNo(x).replace(/ /g, '')).filter(Boolean))];
+  const bad = containers.filter((c) => !REP_CTN_RE.test(c));
+  if (bad.length) return { ok: false, reason: 'コンテナ番号の形が違います（英字4文字＋数字7桁）：' + bad.slice(0, 3).join('、') };
+  if (containers.length > 30) return { ok: false, reason: 'コンテナ番号は 30 本までです' };
+  if (!REPORT_TYPES[type].ctn && containers.length) return { ok: false, reason: 'ブッキング依頼書にはコンテナ番号を入れられません（船積依頼書を使ってください）' };
+  if (!REPORT_TYPES[type].ctn && blNo) return { ok: false, reason: 'ブッキング依頼書には B/L 番号を入れられません' };
+  if (!vesselName && !voyageNo && !bookingNo && !blNo && !containers.length) return { ok: false, reason: '書き込む番号が 1 つもありません' };
+  return { ok: true, type, tradeNo, keys: { vesselName, voyageNo, bookingNo, blNo, containers } };
+}
+
+const repArr = (x: unknown): unknown[] => Array.isArray(x) ? x : (x && typeof x === 'object' && Array.isArray((x as { items?: unknown }).items) ? (x as { items: unknown[] }).items : []);
+const repGv = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((a, k) => (a && typeof a === 'object' ? (a as Record<string, unknown>)[k] : undefined), o);
+
+// 取引のパートナーのうち、自社以外の組織（いれば提出は止める＝相手に届くため）
+function otherPartners(data: unknown, organizationId: string): { id: string; name: string }[] {
+  const out: { id: string; name: string }[] = [];
+  for (const p of repArr(data)) {
+    const id = String(repGv(p, 'organization.organizationId') ?? '');
+    if (!id || id === organizationId) continue;
+    out.push({ id, name: String(repGv(p, 'organization.organizationName') ?? repGv(p, 'organization.organizationNameEn') ?? id) });
+  }
+  return out;
+}
+
+// 取引の帳票の一覧から、その種類の帳票を探す（いちばん新しい 1 件）。他社が編集中なら editingByOther
+function findReport(data: unknown, type: string, organizationId: string):
+  { reportId: string; editingByOther: boolean; editingBySelf: boolean; applyType: string } | null {
+  const seg = REPORT_TYPES[type]?.seg;
+  if (!seg) return null;
+  let best: { reportId: string; editingByOther: boolean; editingBySelf: boolean; applyType: string; at: string } | null = null;
+  for (const r of repArr(data)) {
+    const path = String(repGv(r, 'inReport.reportType.apiPath') ?? '');
+    if (path.split('/').filter(Boolean).pop() !== seg) continue;
+    const reportId = String(repGv(r, 'inReport.reportId') ?? '');
+    if (!reportId) continue;
+    const editOrg = String(repGv(r, 'editing.byPartner.organization.organizationId') ?? '');
+    const at = String(repGv(r, 'updated.at') ?? repGv(r, 'created.at') ?? '');
+    const ed = !!repGv(r, 'isEditing');
+    const cand = { reportId, editingByOther: ed && !!editOrg && editOrg !== organizationId, editingBySelf: ed && editOrg === organizationId, applyType: String(repGv(r, 'applyType') ?? ''), at };
+    if (!best || cand.at > best.at) best = cand;
+  }
+  return best ? { reportId: best.reportId, editingByOther: best.editingByOther, editingBySelf: best.editingBySelf, applyType: best.applyType } : null;
+}
+
+// 帳票の中身へ番号を入れる（入れる値があるところだけ・ほかの項目はそのまま）。変えた項目の一覧も返す
+function applyKeysToReport(obj: unknown, type: string, k: ReportKeys): { body: Record<string, unknown>; changed: string[] } {
+  const body = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? JSON.parse(JSON.stringify(obj)) as Record<string, unknown> : {};
+  const changed: string[] = [];
+  const setIn = (o: Record<string, unknown>, field: string, v: string, label: string) => {
+    if (!v) return;
+    if (String(o[field] ?? '') !== v) { o[field] = v; changed.push(label + '：' + v); }
+  };
+  const vessel = (body.vessel && typeof body.vessel === 'object') ? body.vessel as Record<string, unknown> : (body.vessel = {}) as Record<string, unknown>;
+  setIn(vessel, 'vesselName', k.vesselName, '本船名');
+  setIn(vessel, 'voyageNo', k.voyageNo, '航海番号');
+  setIn(vessel, 'bookingNo', k.bookingNo, 'ブッキング番号');
+  if (REPORT_TYPES[type]?.ctn) {
+    if (k.blNo) {
+      const bl = (body.billOfLadingDetail && typeof body.billOfLadingDetail === 'object') ? body.billOfLadingDetail as Record<string, unknown> : (body.billOfLadingDetail = {}) as Record<string, unknown>;
+      setIn(bl, 'blNo', k.blNo, 'B/L 番号');
+    }
+    if (k.containers.length) {
+      const allKey = 'containerWithSpecificationStatusReeferAndVgmsAll', listKey = 'containerWithSpecificationStatusReeferAndVgms';
+      const all = (body[allKey] && typeof body[allKey] === 'object') ? body[allKey] as Record<string, unknown> : (body[allKey] = {}) as Record<string, unknown>;
+      const list = Array.isArray(all[listKey]) ? all[listKey] as Record<string, unknown>[] : [];
+      const have = new Set(list.map((x) => cleanNo(repGv(x, 'container.containerNo')).replace(/ /g, '')));
+      for (const c of k.containers) {
+        if (have.has(c)) continue;
+        list.push({ container: { containerNo: c } }); have.add(c); changed.push('コンテナ番号：' + c);
+      }
+      all[listKey] = list;
+      all.totalNumberOfContainers = list.length;
+    }
+  }
+  return { body, changed };
 }
 // ======== logic.ts ここまで ========
 
@@ -554,11 +742,24 @@ function errText(e: unknown): string {
 const asArray = (d: unknown): unknown[] => (Array.isArray(d) ? d : d && typeof d === 'object' && Array.isArray((d as { items?: unknown[] }).items) ? (d as { items: unknown[] }).items : []);
 
 // 取引の探し方：輸入＝B/L番号（まとめて 1 回）／輸出＝ブッキング番号（まとめて 1 回）。無ければコンテナ番号ごと（最大 10 本）。
+// 「(DIRECT)」「-」「TBA」のように数字を 1 つも含まない値は、番号ではなく空欄の代わりの文字なので手がかりにしない
+function keyNo(raw: unknown): string {
+  const v = normalizeNo(raw);
+  return /\d/.test(v) ? v : '';
+}
+function ctnQueries(t: WatchTarget): Record<string, unknown>[] {
+  return (t.container_nos || []).map((c) => normalizeNo(c)).filter((c) => /^[A-Z]{4}\d{7}$/.test(c)).slice(0, 10).map((c) => ({ containerNo: c }));
+}
 function containerQueries(t: WatchTarget): Record<string, unknown>[] {
-  const bl = normalizeNo(t.bl_no), bk = normalizeNo(t.booking_no);
+  const bl = keyNo(t.bl_no), bk = keyNo(t.booking_no);
   if (t.direction === 'import' && bl) return [{ blNoList: [bl] }];
   if (t.direction === 'export' && bk) return [{ bookingNoList: [bk] }];
-  return (t.container_nos || []).map((c) => normalizeNo(c)).filter((c) => /^[A-Z]{4}\d{7}$/.test(c)).slice(0, 10).map((c) => ({ containerNo: c }));
+  return ctnQueries(t);
+}
+// B/L・ブッキング番号で 0 件だったとき、コンテナ番号で探し直す（COLINS に B/L・ブッキングが載っていないことがあるため）
+function fallbackQueries(t: WatchTarget, used: Record<string, unknown>[]): Record<string, unknown>[] {
+  if (!used.length || 'containerNo' in used[0]) return [];
+  return ctnQueries(t);
 }
 
 // ---------- 手がかりの自動補完（取引番号 → B/L・ブッキング・コンテナ番号） ----------
@@ -572,10 +773,10 @@ function scanContainers(o: unknown, out: Set<string> = new Set(), depth = 0): Se
   else if (typeof o === 'object') Object.values(o as Record<string, unknown>).forEach((x) => scanContainers(x, out, depth + 1));
   return out;
 }
-const firstStr = (o: unknown, paths: string[]): string | null => { for (const p of paths) { const v = str(g(o, p)); if (v) return normalizeNo(v); } return null; };
+const firstStr = (o: unknown, paths: string[]): string | null => { for (const p of paths) { const v = keyNo(str(g(o, p))); if (v) return v; } return null; };
 function needsKeys(t: WatchTarget): boolean {
   if (t.source !== 'trade' || !normalizeNo(t.trade_no)) return false;
-  return t.direction === 'export' ? !normalizeNo(t.booking_no) : !normalizeNo(t.bl_no);
+  return t.direction === 'export' ? !keyNo(t.booking_no) : !keyNo(t.bl_no);
 }
 // 取引を探して手がかりを返す（見つからなければ null）。いまの手がかりは消さず、足りない分だけ足す
 async function keysFromTrade(deps: Pick<WatchDeps, 'get'>, t: WatchTarget, count: () => void): Promise<TargetKeys | null> {
@@ -589,8 +790,8 @@ async function keysFromTrade(deps: Pick<WatchDeps, 'get'>, t: WatchTarget, count
   const old = (t.container_nos || []).map((c) => normalizeNo(c)).filter((c) => CTN_RE.test(c));
   const merged = [...new Set([...old, ...ctns])].slice(0, 10);
   return {
-    bl_no: normalizeNo(t.bl_no) || firstStr(tr, ['blNo', 'billOfLadingNo', 'billOfLadingDetail.blNo']),
-    booking_no: normalizeNo(t.booking_no) || firstStr(tr, ['bookingNo', 'bookingNumber', 'booking.bookingNo']),
+    bl_no: keyNo(t.bl_no) || firstStr(tr, ['blNo', 'billOfLadingNo', 'billOfLadingDetail.blNo']),
+    booking_no: keyNo(t.booking_no) || firstStr(tr, ['bookingNo', 'bookingNumber', 'booking.bookingNo']),
     container_nos: merged,
   };
 }
@@ -627,6 +828,9 @@ async function runWatchBatch(deps: WatchDeps, n: number): Promise<BatchSummary> 
       const prefix = '/API/v2/ColinsViewers/Get' + (t.direction === 'export' ? 'Export' : 'Import');
       const recs: unknown[] = [];
       for (const q of qs) { r.calls++; sum.calls++; recs.push(...asArray(await deps.get(prefix + 'Containers', q))); }
+      if (!recs.length) {
+        for (const q of fallbackQueries(t, qs)) { r.calls++; sum.calls++; recs.push(...asArray(await deps.get(prefix + 'Containers', q))); }
+      }
       if (!recs.length) {
         r.ok = true; r.status = 'nodata'; r.state_note = 'COLINS に該当するコンテナがまだありません';
         sum.nodata++;
@@ -706,7 +910,7 @@ const fail = (req: Request, status: number, code: string, message: string, extra
   json(req, { ok: false, error: code, message, ...extra }, status);
 
 // ---------- 本人確認：ログイン中のチームメンバーか ----------
-async function authUser(req: Request): Promise<{ email: string } | null> {
+async function authUser(req: Request): Promise<{ email: string; admin: () => Promise<boolean> } | null> {
   const auth = req.headers.get('authorization') ?? '';
   if (!auth.toLowerCase().startsWith('bearer ')) return null;
   const userClient = createClient(SB_URL, SB_ANON, {
@@ -716,7 +920,11 @@ async function authUser(req: Request): Promise<{ email: string } | null> {
   if (error || !data?.user?.email) return null;
   const { data: isMember, error: e2 } = await userClient.rpc('is_team_member');
   if (e2 || isMember !== true) return null;
-  return { email: data.user.email.toLowerCase() };
+  return {
+    email: data.user.email.toLowerCase(),
+    // 管理者か（書き込みのときだけ確かめる）。画面の出し分けとは別に、ここでも必ず確かめる。
+    admin: async () => { const r = await userClient.rpc('get_my_role'); return !r.error && r.data === 'admin'; },
+  };
 }
 
 // ---------- 設定（鍵は呼び出しのたびに読む＝secrets を更新しても再デプロイ不要） ----------
@@ -784,8 +992,10 @@ async function getClientToken(force = false): Promise<string> {
 //   公式：POST <B2C の token>（grant_type=password・client_id＝アプリケーションID・scope）→ access_token。
 //   スコープは既定で読み取り（read）だけ（logic.ts resolveConfig）。
 let _userTok: { v: string; exp: number } | null = null;
-async function getUserToken(force = false): Promise<string> {
-  if (!force && _userTok && _userTok.exp > Date.now()) return _userTok.v;
+let _writeTok: { v: string; exp: number } | null = null;
+async function getUserToken(force = false, write = false): Promise<string> {
+  const cache = write ? _writeTok : _userTok;
+  if (!force && cache && cache.exp > Date.now()) return cache.v;
   const c = cfg();
   if (!c.appId || !c.userEmail || !c.userPassword) {
     throw new CpError('cp_user_not_configured', 503, 'API接続用ユーザーの情報が未設定です（CP_APP_ID / CP_USER_EMAIL / CP_USER_PASSWORD）');
@@ -795,7 +1005,7 @@ async function getUserToken(force = false): Promise<string> {
     r = await fetch(c.openidUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: formBody({ grant_type: 'password', client_id: c.appId, username: c.userEmail, password: c.userPassword, response_type: 'token id_token', scope: c.openidScope }),
+      body: formBody({ grant_type: 'password', client_id: c.appId, username: c.userEmail, password: c.userPassword, response_type: 'token id_token', scope: write ? c.writeScope : c.openidScope }),
       signal: AbortSignal.timeout(20_000),
     });
   } catch (_e) {
@@ -811,12 +1021,180 @@ async function getUserToken(force = false): Promise<string> {
     const err = typeof j.error === 'string' ? j.error : '';
     const desc = typeof j.error_description === 'string' ? truncate(j.error_description.split(/\r?\n/)[0], 200) : '';
     const detail = [err, desc].filter(Boolean).join(': ') || truncate(text, 120);
+    if (write) {
+      throw new CpError('write_token_failed', 502,
+        '書き込み用のトークンを取得できませんでした（' + r.status + '）。API接続用ユーザーに書き込み（write）の権限があるか、CP_OPENID_SCOPE_WRITE を確認してください',
+        { upstreamStatus: r.status, detail });
+    }
     throw new CpError('user_token_failed', 502,
       'API接続用ユーザーのトークンを取得できませんでした（' + r.status + '）。アプリケーションID・メールアドレス・パスワードと、そのユーザーがAPI用に登録されているかを確認してください',
       { upstreamStatus: r.status, detail });
   }
-  _userTok = { v: got.token, exp: got.exp };
+  if (write) _writeTok = { v: got.token, exp: got.exp }; else _userTok = { v: got.token, exp: got.exp };
   return got.token;
+}
+
+// ---------- 書き込み API を 1 回だけ呼ぶ ----------
+// 取引の作成は「やり直すと 2 件できる」おそれがあるため、通信エラー・5xx でも自動ではやり直さない。
+// 認証切れ（401＝相手は処理していない）のときだけ、トークンを取り直して 1 回やり直す。
+async function callWrite(path: string, payload: unknown, method: 'POST' | 'PATCH' = 'POST', what = '取引'): Promise<{ status: number; data: unknown }> {
+  const c = cfg();
+  for (let pass = 0; pass < 2; pass++) {
+    const clientToken = await getClientToken(pass > 0);
+    const userToken = await getUserToken(pass > 0, true);
+    let r: Response;
+    try {
+      r = await fetch(c.base + path, {
+        method,
+        headers: { 'X-Authorization': clientToken, Authorization: 'Bearer ' + userToken, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch (_e) {
+      throw new CpError('write_unknown', 502, 'サイバーポートからの返事が届きませんでした。' + what + 'が書き込まれているかもしれないので、もう一度「サイバーポートで確認」してから、やり直してください');
+    }
+    const text = await r.text().catch(() => '');
+    if (r.ok) {
+      let data: unknown = null;
+      if (text) { try { data = JSON.parse(text); } catch (_e) { data = text; } }
+      return { status: r.status, data };
+    }
+    if (r.status === 401 && pass === 0) { _clientTok = null; _writeTok = null; continue; }
+    const cls = classifyStatus(r.status);
+    const msg = r.status === 403 ? 'サイバーポートに書き込みを拒否されました（API接続用ユーザー・組織に' + what + 'を書き込む権限があるか確認してください）'
+      : r.status >= 500 ? 'サイバーポート側のエラーです。' + what + 'が書き込まれているかもしれないので、もう一度「サイバーポートで確認」してから、やり直してください'
+      : r.status === 400 ? 'サイバーポートが内容を受け付けませんでした（' + what + '）'
+      : cls.message;
+    throw new CpError(r.status >= 500 ? 'write_unknown' : cls.kind, 502, msg, { upstreamStatus: r.status, detail: truncate(text, 300) });
+  }
+  throw new CpError('upstream_auth', 502, 'サイバーポートに認証を拒否されました');
+}
+
+// ---------- 書き込みの記録（だれが・いつ・何を）。表が無くても書き込みそのものは止めない ----------
+// 戻り値：記録できたか（できなかったときは理由）。画面にも返して、記録の失敗に気づけるようにする
+async function writeLog(row: Record<string, unknown>): Promise<{ logged: boolean; logError?: string }> {
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!key) {
+    console.warn(JSON.stringify({ event: 'write_log_failed', error: 'no_service_key' }));
+    return { logged: false, logError: 'サーバーの鍵（SUPABASE_SERVICE_ROLE_KEY）が読めません' };
+  }
+  try {
+    const sb = createClient(SB_URL, key, { auth: { persistSession: false } });
+    const r = await sb.from('cp_write_log').insert(row);
+    if (r.error) {
+      const msg = truncate(String(r.error.message || r.error.code || 'insert_failed'), 200);
+      console.warn(JSON.stringify({ event: 'write_log_failed', error: msg, code: r.error.code ?? null }));
+      return { logged: false, logError: msg };
+    }
+    return { logged: true };
+  } catch (e) {
+    const msg = truncate(String((e as Error)?.message || e), 200);
+    console.warn(JSON.stringify({ event: 'write_log_failed', error: msg }));
+    return { logged: false, logError: msg };
+  }
+}
+
+const writeHits = new Map<string, number[]>();
+async function handleWrite(req: Request, user: { email: string; admin: () => Promise<boolean> }, body: Record<string, unknown>): Promise<Response> {
+  if (body.op === 'report_keys') return await handleReportKeys(req, user, body);
+  if (body.op !== 'trade_create' || !writeOpPath(body.op)) return fail(req, 400, 'bad_op', '不明な書き込みです');
+  if (!(await user.admin())) return fail(req, 403, 'not_admin', 'サイバーポートへの書き込みは管理者だけができます');
+  if (!allowRate(writeHits, user.email, Date.now(), 5, 10 * 60_000)) return fail(req, 429, 'rate_limited', '書き込みが続いています。10 分ほど待ってください');
+  const c = cfg();
+  const v = validateTradeCreate(body, c.organizationId);
+  if (!v.ok) return fail(req, 400, 'bad_input', v.reason);
+  const log = { who: user.email, op: 'trade_create', trade_name: v.body.tradeName, trade_type: v.body.tradeType, organization_id: v.body.organizationId };
+  // 先に同じ取引名・取引番号の取引が無いかを確かめる（二重に作らない）
+  const s = await callGet('/API/v2/Trades/Search' + (buildQuery({ keyword: v.body.tradeName }) as { qs: string }).qs);
+  const same = findSameTrade(s.data, v.body.tradeName);
+  if (same) {
+    const lg = await writeLog({ ...log, ok: false, trade_no: same.tradeNo, error: 'exists' });
+    return fail(req, 409, 'exists', 'サイバーポートに同じ取引がすでにあります（取引番号 ' + same.tradeNo + '）', { tradeNo: same.tradeNo, tradeName: same.tradeName, ...lg });
+  }
+  try {
+    const res = await callWrite(writeOpPath('trade_create') as string, v.body);
+    const d = (res.data && typeof res.data === 'object' ? res.data : {}) as Record<string, unknown>;
+    const tradeNo = String(d.tradeNo ?? '');
+    const lg = await writeLog({ ...log, ok: true, trade_no: tradeNo || null, status: res.status });
+    console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'write', op: 'trade_create', status: res.status, logged: lg.logged }));
+    return json(req, { ok: true, op: 'trade_create', status: res.status, data: res.data, tradeNo, ...lg });
+  } catch (e) {
+    if (e instanceof CpError) await writeLog({ ...log, ok: false, status: (e.extra.upstreamStatus as number) ?? null, error: e.code });
+    throw e;
+  }
+}
+
+// ---------- 帳票の提出で、取引の記録へ番号を入れる（管理者だけ）----------
+//   ①取引のパートナーに自社以外がいたら止める（提出すると相手に届くため）
+//   ②同じ種類の帳票があればそれをロックして使う／無ければ作る
+//   ③中身を取り、番号だけ差し替えて保存（Update）→ 提出（Submit）
+//   途中で止まったら、ロックを外す（Unlock）。dry:true は①②と変更の見込みだけ返す（書き込まない）
+async function handleReportKeys(req: Request, user: { email: string; admin: () => Promise<boolean> }, body: Record<string, unknown>): Promise<Response> {
+  if (!(await user.admin())) return fail(req, 403, 'not_admin', 'サイバーポートへの書き込みは管理者だけができます');
+  const dry = body.dry === true;
+  if (!dry && !allowRate(writeHits, user.email, Date.now(), 5, 10 * 60_000)) return fail(req, 429, 'rate_limited', '書き込みが続いています。10 分ほど待ってください');
+  const c = cfg();
+  if (!ORG_ID_RE.test(c.organizationId)) return fail(req, 503, 'cp_not_configured', '組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません');
+  const v = validateReportKeys(body);
+  if (!v.ok) return fail(req, 400, 'bad_input', v.reason);
+  const t = REPORT_TYPES[v.type], org = c.organizationId, tn = encodeURIComponent(v.tradeNo);
+  const pr = await callGet('/API/v2/Trades/Partners/GetList/' + tn);
+  const others = otherPartners(pr.data, org);
+  if (others.length) {
+    return fail(req, 409, 'has_partners', 'この取引には自社以外の組織（' + others.map((o) => o.name).slice(0, 3).join('、') + '）が加わっています。提出すると相手に届くため、いまは書き込めません', { partners: others });
+  }
+  const list = await callGet('/API/v2/Trades/Reports/GetList/' + tn);
+  const found = findReport(list.data, v.type, org);
+  if (found?.editingByOther) return fail(req, 409, 'editing_by_other', 'この帳票はほかの組織が編集中です');
+  if (found?.editingBySelf) return fail(req, 409, 'editing_by_self', 'この帳票は自社のだれかが編集中（ロック中）です。サイバーポートの画面で編集を終えてから、やり直してください');
+  let current: unknown = {};
+  if (found) {
+    const g = await callGet(reportOpPath(v.type, 'get', found.reportId) as string);
+    current = (g.data && typeof g.data === 'object') ? (g.data as Record<string, unknown>)[t.key] : {};
+  }
+  const plan = applyKeysToReport(current, v.type, v.keys);
+  if (dry) {
+    return json(req, { ok: true, dry: true, reportType: v.type, reportName: t.name, tradeNo: v.tradeNo, existing: found ? { reportId: found.reportId, applyType: found.applyType } : null, changed: plan.changed });
+  }
+  if (found && !plan.changed.length) return json(req, { ok: true, op: 'report_keys', noChange: true, reportId: found.reportId, changed: [] });
+  const log = { who: user.email, op: 'report_keys', trade_name: t.name, trade_type: v.type, organization_id: org, trade_no: v.tradeNo };
+  let reportId = found?.reportId || '', stage = 'create', locked = false;
+  try {
+    let obj: unknown = current;
+    if (found) {
+      stage = 'lock';
+      await callWrite(reportOpPath(v.type, 'lock', reportId) as string, { organizationId: org }, 'PATCH', '帳票');
+      locked = true;
+      // ロックしたあとに中身を取り直す（調べたあとに変わっていても上書きしないように）
+      stage = 'get';
+      const g2 = await callGet(reportOpPath(v.type, 'get', reportId) as string);
+      obj = (g2.data && typeof g2.data === 'object') ? (g2.data as Record<string, unknown>)[t.key] : {};
+    } else {
+      const cr = await callWrite(reportOpPath(v.type, 'create') as string, { organizationId: org, tradeNo: v.tradeNo, bookingNo: v.keys.bookingNo || undefined, blNo: t.ctn ? (v.keys.blNo || undefined) : undefined, message: 'フォワーダー支援から作成' }, 'POST', '帳票');
+      const d = (cr.data && typeof cr.data === 'object') ? cr.data as Record<string, unknown> : {};
+      reportId = String(d.reportId ?? '');
+      if (!reportId) throw new CpError('write_unknown', 502, '帳票は作られたかもしれませんが、帳票の番号が返ってきませんでした。サイバーポートの画面で確認してください');
+      locked = true;
+      obj = d[t.key] ?? {};
+    }
+    const next = applyKeysToReport(obj, v.type, v.keys);
+    stage = 'update';
+    await callWrite(reportOpPath(v.type, 'update', reportId) as string, { organizationId: org, [t.key]: next.body, message: 'フォワーダー支援から番号を更新' }, 'PATCH', '帳票');
+    stage = 'submit';
+    await callWrite(reportOpPath(v.type, 'submit', reportId) as string, { organizationId: org, message: 'フォワーダー支援から提出' }, 'PATCH', '帳票');
+    locked = false;
+    const lg = await writeLog({ ...log, ok: true, status: 204, error: null });
+    console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'write', op: 'report_keys', type: v.type, created: !found, logged: lg.logged }));
+    return json(req, { ok: true, op: 'report_keys', reportId, created: !found, reportName: t.name, changed: next.changed, ...lg });
+  } catch (e) {
+    let unlocked = false;
+    if (locked && reportId) {
+      try { await callWrite(reportOpPath(v.type, 'unlock', reportId) as string, { organizationId: org }, 'PATCH', '帳票'); unlocked = true; } catch (_e) { /* ロックの解除に失敗しても元のエラーを返す */ }
+    }
+    const lg = await writeLog({ ...log, ok: false, status: e instanceof CpError ? ((e.extra.upstreamStatus as number) ?? null) : null, error: (e instanceof CpError ? e.code : 'internal') + ':' + stage });
+    if (e instanceof CpError) return fail(req, e.status, e.code, e.message + '（段階：' + stage + (reportId ? '・帳票 ' + reportId : '') + (locked ? (unlocked ? '・ロックは外しました' : '・ロックが残っている可能性があります') : '') + '）', { ...e.extra, stage, reportId, ...lg });
+    throw e;
+  }
 }
 
 // ---------- 読み取り API を 1 回呼ぶ（認証切れ 1 回・通信/5xx は最大 3 回まで再試行） ----------
@@ -900,6 +1278,8 @@ async function handleWatchRun(req: Request): Promise<Response> {
       if (r.status === 'ok') {   // 該当なし・失敗のときは前回の写しを残す
         upd.snapshot = r.items; upd.urgent_at = r.urgent_at; upd.state = r.state; upd.state_note = r.state_note;
         if (r.state !== (tg?.state ?? 'active')) upd.state_at = r.checked_at;
+      } else if (r.status === 'nodata' && (tg?.state ?? 'active') === 'active') {
+        upd.state_note = r.state_note;   // 該当なしの理由（番号がまだ無い／COLINS にまだ無い）を残す
       }
       const u = await sb.from('cp_watch_targets').update(upd).eq('preset_id', r.preset_id);
       if (u.error) throw new Error(truncate(u.error.message, 200));
@@ -975,12 +1355,15 @@ Deno.serve(async (req: Request) => {
         env: c.env, apiHost: new URL(c.base).host, tokenHost: new URL(c.clientTokenUrl).host, openidHost: new URL(c.openidUrl).host,
       });
     }
+    if (body.action === 'write') return await handleWrite(req, user, body);
     if (body.action === 'get') {
       const name = matchAllowed(body.path);
       if (!name) return fail(req, 403, 'path_not_allowed', 'この API は許可されていません（読み取り用の一部だけ使えます）');
       const q = buildQuery(body.query);
       if (!q.ok) return fail(req, 400, 'bad_query', q.reason);
-      const res = await callGet((body.path as string) + q.qs);
+      const full = withOrgPath(name, body.path as string, cfg().organizationId);
+      if (!full) return fail(req, 503, 'cp_not_configured', '組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません');
+      const res = await callGet(full + q.qs);
       console.log(JSON.stringify({ at: new Date().toISOString(), who: user.email, action: 'get', api: name, status: res.status }));
       return json(req, { ok: true, api: name, status: res.status, data: res.data });
     }

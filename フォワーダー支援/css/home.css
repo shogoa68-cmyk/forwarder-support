@@ -56,7 +56,7 @@ html.home-on .hm-nav-btn:focus-visible, .hm-tabbar button:focus-visible { outlin
 }
 @media print { .hm-tabbar { display: none !important; } }
 /* ホーム・すべての機能では「← 見積もりに戻る」を出さない（上段の［見積］がある） */
-body:has(#tab-home.active) #backToQuoteFab, body:has(#tab-allfeat.active) #backToQuoteFab { display: none !important; }
+body.hf-t-home:not(#hfz) #backToQuoteFab, body.hf-t-allfeat:not(#hfz) #backToQuoteFab { display: none !important; }
 
 /* ---------- ホーム ---------- */
 #tab-home, #tab-allfeat { color: var(--hm-ink); }

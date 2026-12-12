@@ -71,7 +71,7 @@
       + (typeof window.rowPriceOpts === 'function' ? window.rowPriceOpts(r.tr).map(o => '<b class="mc2-tag mc2-opt ' + o.cls + '" title="' + esc(o.title) + '">' + esc(o.label) + '</b>').join('') : '');
     if (r.pending) list.push(['要調査', 'is-warn']);
     if (r.hidden) list.push(['見積書に出さない', 'is-mute']);
-    if (r.out) list.push([why === 'condition' ? '条件外' : why === 'incoterms' ? '貿易条件外' : '期間外', 'is-mute']);
+    if (r.out) list.push([why === 'condition' ? '条件外' : why === 'incoterms' ? '貿易条件外' : why === 'route' ? '航路未採用' : '期間外', 'is-mute']);
     if (!list.length) return tax + (r.done ? '<b class="mc2-ok" title="入力完了' + (r.doneText ? '（' + esc(r.doneText) + '）' : '') + '">✓</b>' : '');
     const t = list.map(x => x[0]).join('・');
     return tax + '<b class="mc2-tag ' + list[0][1] + '" title="' + esc(t) + '">' + esc(list[0][0]) + '</b>' + (list.length > 1 ? '<b class="mc2-tag is-more" title="' + esc(t) + '">+' + (list.length - 1) + '</b>' : '') + (r.done ? '<b class="mc2-ok" title="入力完了">✓</b>' : '');

@@ -67,7 +67,7 @@
     const chips = [f('qf-received') && '受信 ' + f('qf-received').slice(5), f('qf-date') && '発行 ' + f('qf-date').slice(5), f('qf-valid-until') && '有効 ' + f('qf-valid-until').slice(5)].filter(Boolean);
     const txt = 'その他の情報（受信日・発行日・有効期限・関連番号・タグ・参照資料）' + (chips.length ? '：' + chips.join(' ・ ') : '') + (open ? '  ▴ 畳む' : '  ▾ 入力欄を開く');
     if (b.textContent !== txt) b.textContent = txt;
-    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (b.getAttribute('aria-expanded') !== String(open)) b.setAttribute('aria-expanded', String(open));
   }
 
   // ②ルート・③貨物・物量：入力済みの条件を「チップの 1 行」で見せる（DOM は変えず、ステップの先頭に要約の帯を 1 つ足す）。
@@ -106,7 +106,7 @@
     });
     const vol = $('section-volume'), b = $('e2PackBtn'); if (!vol || !b) return;
     const open = vol.classList.contains('e2-pack-open'), t = '荷姿・換算・シミュレーターなどの詳細' + (open ? '  ▴ 畳む' : '  ▾ 開く');
-    if (b.textContent !== t) b.textContent = t; b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (b.textContent !== t) b.textContent = t; if (b.getAttribute('aria-expanded') !== String(open)) b.setAttribute('aria-expanded', String(open));
   }
   // 上部ツールバー：案件名・状態・緊急・保存状態
   function buildTitle() {
@@ -141,7 +141,7 @@
     }
     const br = document.createElement('span'); br.id = 'e2Br'; t.after(br);
     $('e2PatBtn').addEventListener('click', e => { e.stopPropagation(); $('e2PatMenu').hidden = !$('e2PatMenu').hidden; });
-    $('e2PatMenu').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; $('e2PatMenu').hidden = true; if (typeof window.switchPackingPattern === 'function') window.switchPackingPattern(+b.dataset.i); });
+    $('e2PatMenu').addEventListener('click', e => { if (e.target.closest('[data-cmb]')) { $('e2PatMenu').hidden = true; if (typeof window.caseComboOpen === 'function') window.caseComboOpen(); return; } const b = e.target.closest('[data-i]'); if (!b) return; $('e2PatMenu').hidden = true; if (typeof window.switchPackingPattern === 'function') window.switchPackingPattern(+b.dataset.i); });
     document.addEventListener('click', e => { const m = $('e2PatMenu'); if (m && !m.hidden && !$('e2Pat').contains(e.target)) m.hidden = true; });
   }
   // 関連の件数（ダッシュボードのカードと同じ数え方＝メイン・サブ・孫・ただの関連をまとめる）。案件が変わったとき・60 秒ごとに読み直す
@@ -190,7 +190,7 @@
   function refreshState(q) {
     const b = $('e2State'); if (!b) return;
     const view = /閲覧モード/.test(q || ''), edit = /編集中/.test(q || '');
-    const dirty = !!(window.quoteIsDirty && window.quoteIsDirty());
+    const dirty = !!(window.quoteIsDirtyLazy ? window.quoteIsDirtyLazy() : (window.quoteIsDirty && window.quoteIsDirty()));
     const lk = view && typeof window.quoteLockedByOther === 'function' ? window.quoteLockedByOther() : null;   // 他の人が編集中（一覧の情報＝目安）
     const ro = window._myRole === 'viewer';   // 閲覧のみ権限（チーム管理のロール）
     const t = ro ? '🔒 閲覧のみ（権限）' : lk ? '🔒 ' + lk.name + 'さんが編集中' : view ? '👁 閲覧中' : edit ? '✏️ 編集中' + (dirty ? '　● 未保存' : '') : '';
@@ -212,7 +212,7 @@
     const nm = c => (c.querySelector('.qpat-name') || c).textContent.trim();
     const act = chips.find(c => c.classList.contains('is-active')) || chips[0];
     const bt = '数量：' + nm(act) + ' ▾ ' + chips.length + '案'; const btn = $('e2PatBtn'); if (btn.textContent !== bt) btn.textContent = bt;
-    const html = chips.map((c, i) => '<button type="button" data-i="' + i + '"' + (c === act ? ' class="is-on"' : '') + '>' + nm(c).replace(/</g, '&lt;') + (c.querySelector('.qpat-mode') ? ' <small>' + c.querySelector('.qpat-mode').textContent + '</small>' : '') + '</button>').join('');
+    const html = chips.map((c, i) => '<button type="button" data-i="' + i + '"' + (c === act ? ' class="is-on"' : '') + '>' + nm(c).replace(/</g, '&lt;') + (c.querySelector('.qpat-mode') ? ' <small>' + c.querySelector('.qpat-mode').textContent + '</small>' : '') + '</button>').join('') + '<button type="button" data-cmb class="e2-pat-cmb">🧩 航路とサブコンの組み合わせ…</button>';
     const m = $('e2PatMenu'); if (m.dataset.h !== html) { m.dataset.h = html; m.innerHTML = html; }
   }
 
@@ -331,7 +331,7 @@
   window.addEventListener('resize', () => syncRailWidth());
   // 右レールの帯は、ツールバー（保存・PDF）の下に付いて動く（スクロール後も上に隙間ができない）
   let railTopRaf = 0;
-  const syncRailTop = () => { railTopRaf = 0; const tb = $('saveToolbar'), tab = $('tab-quote-make'); if (!tb || !tab) return; const r = tb.getBoundingClientRect(); tab.style.setProperty('--e2-rail-top', Math.max(0, Math.round(r.bottom + 8)) + 'px'); };
+  const syncRailTop = () => { railTopRaf = 0; const tb = $('saveToolbar'), rail = document.querySelector('#tab-quote-make .quote-right-col'); if (!tb || !rail) return; const r = tb.getBoundingClientRect(); const v = Math.max(0, Math.round(r.bottom + 8)) + 'px'; if (rail.style.getPropertyValue('--e2-rail-top') !== v) rail.style.setProperty('--e2-rail-top', v); };   // 右の帯だけに書く（見積タブに書くとタブ全体＝数万の要素のスタイルを計算し直すため）・同じ値なら書かない
   const kickRailTop = () => { if (!railTopRaf) railTopRaf = requestAnimationFrame(syncRailTop); };
   window.addEventListener('scroll', kickRailTop, { passive: true }); window.addEventListener('resize', kickRailTop);
   function go(n, quiet) {
@@ -399,7 +399,8 @@
       if (ow) H(ow, !dirty);
     }
   }
-  const dirtyNow = () => !!(window.quoteIsDirty && window.quoteIsDirty());
+  const dirtyNow = () => !!(window.quoteIsDirtyLazy ? window.quoteIsDirtyLazy() : (window.quoteIsDirty && window.quoteIsDirty()));
+  document.addEventListener('quote:dirtychange', () => { try { refreshState((document.getElementById('qmBanner') && document.getElementById('qmBanner').textContent || '').trim()); syncMode(); } catch (e) {} });
   function watchMode() {
     const mb = $('qadMode'); if (!mb || modeObs) return;
     modeObs = new MutationObserver(() => syncMode());

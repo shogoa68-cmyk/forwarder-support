@@ -285,5 +285,18 @@ ok(calls.some(([p]) => p === '/API/v2/ColinsViewers/GetImportVessels/JPTYO'), '�
   eq(saved[0].keys, undefined, '取り直しても同じなら書き換えない');
 }
 
+// 「(DIRECT)」のような数字の無い値は手がかりにしない／B/L・ブッキングで 0 件ならコンテナ番号で探し直す
+{
+  eq(W.keyNo(' (DIRECT) '), '', '「(DIRECT)」は番号として扱わない');
+  eq(W.containerQueries({ direction: 'import', bl_no: '(DIRECT)', booking_no: null, container_nos: ['MRKU9737538'] }), [{ containerNo: 'MRKU9737538' }], '輸入：B/L が「(DIRECT)」ならコンテナ番号で探す');
+  eq(W.fallbackQueries({ direction: 'export', container_nos: ['BEAU5411531'] }, [{ bookingNoList: ['4162965'] }]), [{ containerNo: 'BEAU5411531' }], '輸出：ブッキングで探したあとの代わりはコンテナ番号');
+  eq(W.fallbackQueries({ direction: 'import', container_nos: ['MRKU9737538'] }, [{ containerNo: 'MRKU9737538' }]), [], 'コンテナ番号で探したあとは代わりなし');
+  saved.length = 0;
+  const qsSeen = [];
+  const sm = await W.runWatchBatch(mkDeps([Object.assign({ preset_id: 'p-fb', source: 'trade', bl_no: null, snapshot: null, consecutive_errors: 0 }, { direction: 'export', trade_no: 'EXP2611303-00', booking_no: '4162965', container_nos: ['BEAU5411531'] })], (p, q) => { qsSeen.push(p + ' ' + JSON.stringify(q)); if (p.endsWith('ExportContainers') && q.containerNo === 'BEAU5411531') return [expC()]; return []; }), 5);
+  ok(qsSeen.some((x) => x.includes('bookingNoList')) && qsSeen.some((x) => x.includes('BEAU5411531')), 'ブッキングで 0 件 → コンテナ番号で探し直す');
+  eq([saved[0].status, sm.ok, sm.nodata], ['ok', 1, 0], 'コンテナ番号で見つかれば ok');
+}
+
 console.log(`\n動静の自動確認 試験：${pass} 件合格 / ${failN} 件失敗`);
 process.exit(failN ? 1 : 0);

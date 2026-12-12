@@ -10,6 +10,7 @@ on:
     paths:
       - 'フォワーダー支援/**'
       - '.github/workflows/deploy.yml'
+      - 'scripts/stamp-assets.js'
   workflow_dispatch:
 
 permissions:
@@ -35,16 +36,14 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      # キャッシュ無効化：公開フォルダ直下の HTML が読み込むローカル CSS/JS に
-      # コミットSHAの ?v= を付与。デプロイのたびにアセットURLが変わり、
-      # ブラウザ/CDN の旧キャッシュで古い見た目が残るのを防ぐ（CDNの https:// 参照は対象外）。
-      - name: Cache-bust local CSS/JS (?v=<sha>)
-        run: |
-          V="${GITHUB_SHA::8}"
-          for f in $(find フォワーダー支援 -maxdepth 1 -name '*.html'); do
-            sed -i -E "s#href=\"(css/[^\"?]+)\"#href=\"\1?v=${V}\"#g; s#src=\"((js|shared|data)/[^\"?]+)\"#src=\"\1?v=${V}\"#g" "$f"
-          done
-          echo "Stamped local assets with ?v=${V}"
+      # キャッシュ無効化：公開フォルダ直下の HTML が読み込むローカル CSS/JS に、
+      # そのファイルの中身のハッシュ（sha256 先頭 8 文字）を ?v= として付与（2026-12）。
+      # 中身が変わったファイルだけアドレスが変わるので、変わっていないファイルは
+      # ブラウザの控えをそのまま使える（以前はコミット SHA で全ファイルが毎回読み直しだった）。
+      # サイト全体の版（コミット SHA）は <meta name="app-version"> に入れ、
+      # 「新しいバージョンがあります」の判定（js/update-check.js）はこれを見る。
+      - name: Cache-bust local CSS/JS (?v=<content hash>)
+        run: node scripts/stamp-assets.js フォワーダー支援 "${GITHUB_SHA::8}"
 
       - name: Upload artifact (フォワーダー支援/)
         uses: actions/upload-pages-artifact@v3

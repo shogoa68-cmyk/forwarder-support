@@ -1,0 +1,1007 @@
+{
+ "countries": [
+  {
+   "cc": "VN",
+   "summary": "中古機械は製造年数の上限あり。マニフェストは入港前に電子申告",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "マニフェストの事前電子申告",
+     "body": "ベトナム向けの海上貨物は、船社・NVOCC がマニフェストとハウス B/L 情報を入港前に税関の電子システム（e-manifest）へ送る。航海日数 5 日未満は入港予定の 12 時間前、それ以外は 24 時間前までとされる。荷受人名・住所・品名の記載不足は修正手数料や遅延の元になる。",
+     "deadline": "入港予定の12時間前（航海5日未満）／24時間前（それ以外）",
+     "who": "船社・NVOCC（ハウスB/L発行者）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "ベトナム向け貨物は入港前の電子マニフェスト申告が必要なため、荷受人情報と品名をブッキング時に正確にご提示ください。",
+     "remark_en": "Vietnam requires electronic manifest filing before arrival; please provide accurate consignee details and cargo description at booking.",
+     "src": [
+      {
+       "t": "Decision 34/2016/QD-TTg（船舶の電子手続き）",
+       "u": "https://english.luatvietnam.vn/decision-no-34-2016-qd-ttg-dated-august-23-2016-of-the-prime-minister-on-regulations-on-e-procedures-for-boats-ships-entry-exit-from-seaports-in-107899-doc1.html"
+      },
+      {
+       "t": "Vietnam Customs news（e-manifest）",
+       "u": "https://english.haiquanonline.com.vn/automated-system-for-customs-management-and-supervision-shipping-lines-need-to-fully-and-accurately-declare-information-6557.html"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古機械の輸入制限",
+     "body": "中古の機械・設備は、原則として製造から 10 年以内のものしか輸入できない（Decision 18/2019、2022 年に Decision 28/2022 で改正。分野により上限が長い例外あり）。生産に直接使うことが条件で、製造年を示す書類や検査が必要になる。2026 年 1 月からはハイテク分野向けの基準（Circular 30/2025）も加わった。",
+     "deadline": "",
+     "who": "輸入者（荷受人）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "中古機械は製造年数などの輸入条件があるため、製造年・型式をご確認のうえ、輸入可否は荷受人様にてご確認ください。",
+     "remark_en": "Used machinery is subject to age limits and other import conditions in Vietnam; please have the consignee confirm eligibility in advance.",
+     "src": [
+      {
+       "t": "Decision 18/2019/QD-TTg",
+       "u": "https://english.luatvietnam.vn/decision-no-18-2019-qd-ttg-import-of-used-machinery-equipment-and-technological-lines-172212-doc1.html"
+      },
+      {
+       "t": "Government portal（中古機械の要件）",
+       "u": "https://news.chinhphu.vn/requirements-for-imports-of-second-hand-machines-11138142.htm"
+      },
+      {
+       "t": "PwC: Circular 30/2025/TT-BKHCN",
+       "u": "https://www.pwc.com/vn/en/publications/2025/251208-circular-30-2025-bkhcn.pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "スクラップは事前登録が必要",
+     "body": "金属・プラスチックなどのスクラップ（再生資源）は、荷受人が輸入許可を持ち、本船到着の 2 営業日前までにスクラップ用の電子システムで申告する必要がある（2018 年 12 月から）。B/L・マニフェストにも詳しい品名が求められる。",
+     "deadline": "本船到着の2営業日前まで",
+     "who": "輸入者（荷受人）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "スクラップ類は荷受人様の輸入許可と事前申告が必要です。許可のない貨物は引取り・返送の費用が発生する場合があります。",
+     "remark_en": "Scrap imports require the consignee's import licence and advance declaration; shipments without permission may incur return or disposal costs.",
+     "src": [
+      {
+       "t": "Maersk: Vietnam scrap B/L and manifest",
+       "u": "https://www.maersk.com/news/articles/2020/03/13/revised-bill-of-lading-and-manifest-of-import-shipments-of-scrap-waste-commodities-vietnam"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "packing",
+     "title": "木材梱包は ISPM15",
+     "body": "輸入される木製パレット・木箱などは ISPM15（国際基準の熱処理・燻蒸と表示）を満たす必要がある。表示のない木材梱包は植物検疫で処理・積み戻しになることがある。",
+     "deadline": "",
+     "who": "荷送人（梱包の手配者）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "木製梱包材はISPM15（熱処理等と表示）に適合したものをご使用ください。不適合の場合、現地で処理費用が発生することがあります。",
+     "remark_en": "Please use ISPM 15-compliant wood packaging; non-compliant materials may incur treatment costs at destination.",
+     "src": [
+      {
+       "t": "IPPC: Viet Nam phytosanitary requirements",
+       "u": "https://ippc.int/en/countries/viet-nam/reportingobligation/2012/12/principal-phytosanitary-requirements-and-prohibitions/"
+      },
+      {
+       "t": "Circular 33/2014/TT-BNNPTNT",
+       "u": "https://english.luatvietnam.vn/circular-no-33-2014-tt-bnnptnt-dated-october-20-2014-of-the-ministry-of-agriculture-and-rural-development-providing-the-order-and-procedures-for-pla-90624-doc1.html"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "税関の罰則規定が2026年に改正",
+     "body": "税関の行政罰の政令が 2026 年 7 月 1 日から Decree 169/2026 に変わり、旧 Decree 128/2020 は使われなくなった。書類の提出遅れや誤りの罰金の額は新しい政令で確認すること。",
+     "deadline": "2026年7月1日施行",
+     "who": "輸入者・通関業者・運送人",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "EY: Decree 169/2026/ND-CP",
+       "u": "https://www.ey.com/en_vn/technical/tax/tax-and-law-updates/key-updates-on-customs-administrative-penalties-under-decree-169-2026-nd-cp"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "テト（旧正月）の長期休み",
+     "body": "旧正月（テト）の前後は工場・税関・トラックが長く止まり、直前は船腹と通関が混む。2027 年の旧正月は 2 月 6 日。公的な休みの日程は毎年政府が決めるので確認すること。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "テト（旧正月）期間の前後は通関・配送が停止または遅延するため、日程に余裕をもってご手配ください。",
+     "remark_en": "Customs clearance and delivery may be suspended or delayed around Tet (Lunar New Year); please allow extra time.",
+     "src": [
+      {
+       "t": "Vietnam Government portal",
+       "u": "https://en.baochinhphu.vn/"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "export",
+     "title": "日本向けの特恵原産地証明",
+     "body": "ベトナムから日本へ出す貨物は、日越 EPA（Form VJ）・日 ASEAN EPA（Form AJ）・CPTPP・RCEP などで関税が下がることがある。第三者証明（ベトナム商工省の発給）か自己申告かは協定ごとに違うので、輸入者（日本側）がどの協定を使うか先に決めておく。",
+     "deadline": "輸入申告まで（原則）",
+     "who": "輸出者（原産地証明の取得）・日本の輸入者",
+     "level": "caution",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "EPA税率の適用には原産地証明書（Form VJ/AJ等）または原産品申告書が必要です。輸出者様に事前のご手配をお願いします。",
+     "remark_en": "To apply EPA preferential rates, a certificate of origin (e.g. Form VJ/AJ) or origin declaration is required; please arrange it with the exporter in advance.",
+     "src": [
+      {
+       "t": "税関 原産地規則ポータル",
+       "u": "https://www.customs.go.jp/roo/"
+      },
+      {
+       "t": "税関 RCEP 利用の手引き",
+       "u": "https://www.customs.go.jp/roo/procedure/riyou_rcep.pdf"
+      }
+     ],
+     "confidence": "high"
+    }
+   ]
+  },
+  {
+   "cc": "TH",
+   "summary": "電気製品等はTISI、食品・化粧品はタイFDAの許可が輸入者に必要",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "輸入マニフェストの事前申告",
+     "body": "タイ向けの海上貨物は、船社・代理店が e-Manifest を本船入港の 24 時間前までにタイ税関へ送る手順とされる。輸出（タイ発）の出港前マニフェストにも締め切りがあり、船社の SI カットが早まることがある。",
+     "deadline": "本船入港の24時間前（輸入）",
+     "who": "船社・船舶代理店・NVOCC",
+     "level": "must",
+     "dir": "both",
+     "mode": [
+      "sea"
+     ],
+     "remark": "タイ税関への事前マニフェスト申告のため、船積書類（SI）は船社指定の締切までにご提出ください。",
+     "remark_en": "Due to advance manifest filing with Thai Customs, please submit shipping instructions by the carrier's cut-off.",
+     "src": [
+      {
+       "t": "BOI OSOS: Customs Clearance for Import/Export",
+       "u": "https://osos.boi.go.th/EN/how-to/146/พิธีการศุลกากรขาเข้า--ขาออก"
+      },
+      {
+       "t": "Maersk: New Thailand customs manifest deadline",
+       "u": "https://eascpcd.maersk.com/~/media_sc9/maersk/local-information/files/asia-pacific/thailand/overview/new-thailand-customs-manifest-deadline.pdf"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "import",
+     "title": "TISI の強制規格品",
+     "body": "電気製品・ケーブル・プラグ・照明・玩具・食器・ヘルメットなど、TISI（タイ工業規格局）の強制規格の対象品は、輸入者が TISI の許可を取らないと輸入・販売できない。対象品目は増えているので、HS コードで最新の対象を確認する。",
+     "deadline": "輸入前",
+     "who": "輸入者（タイ法人）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "TISI強制規格の対象品は、荷受人様によるTISI許可の取得が必要です。許可がない場合は通関できません。",
+     "remark_en": "Products under TISI mandatory standards require a TISI licence held by the consignee; clearance is not possible without it.",
+     "src": [
+      {
+       "t": "US Commercial Service: Thailand import requirements",
+       "u": "https://www.trade.gov/country-commercial-guides/thailand-import-requirements-and-documentation"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "食品・化粧品はタイFDA",
+     "body": "販売用の食品は、タイの事業者がタイ FDA の輸入許可と製品の登録を持っている必要がある。化粧品も輸入者の登録と製品の届出が必要。日本の会社は直接持てないので、現地の輸入者（荷受人）が持っているか確認する。",
+     "deadline": "輸入前",
+     "who": "輸入者（タイ法人）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "食品・化粧品は荷受人様のタイFDA輸入許可・製品登録が必要です。事前にご確認ください。",
+     "remark_en": "Food and cosmetics require the consignee's Thai FDA import licence and product registration; please confirm in advance.",
+     "src": [
+      {
+       "t": "Thai FDA: Food Importation",
+       "u": "https://en.fda.moph.go.th/our-services-new/food-importation"
+      },
+      {
+       "t": "Thai FDA: Importation for Sale",
+       "u": "https://en.fda.moph.go.th/import-inspection-service"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "other",
+     "title": "ソンクラーン（タイ正月）",
+     "body": "毎年 4 月 13〜15 日はソンクラーン（タイの正月）で、前後を含めて工場・陸送・通関が止まりやすい。年末年始も同様。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "ソンクラーン（4月中旬）期間の前後は通関・配送が遅延するため、日程に余裕をもってご手配ください。",
+     "remark_en": "Customs clearance and delivery may be delayed around Songkran (mid-April); please allow extra time.",
+     "src": [
+      {
+       "t": "Thailand Government Public Relations Department",
+       "u": "https://thailand.go.th/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "export",
+     "title": "日本向けの特恵原産地証明",
+     "body": "タイから日本へ出す貨物は、日タイ EPA・日 ASEAN EPA（Form AJ）・RCEP で関税が下がることがある。タイ側の発給（商務省外国貿易局）か自己申告かは協定で違う。どの協定を使うかを日本の輸入者と先に決める。",
+     "deadline": "輸入申告まで（原則）",
+     "who": "輸出者・日本の輸入者",
+     "level": "caution",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "EPA税率の適用には原産地証明書または原産品申告書が必要です。輸出者様に事前のご手配をお願いします。",
+     "remark_en": "To apply EPA preferential rates, a certificate of origin or origin declaration is required; please arrange it with the exporter in advance.",
+     "src": [
+      {
+       "t": "税関 原産地規則ポータル",
+       "u": "https://www.customs.go.jp/roo/"
+      }
+     ],
+     "confidence": "high"
+    }
+   ]
+  },
+  {
+   "cc": "ID",
+   "summary": "輸入者は NIB（API）が必須。規制品は輸入承認・LS（事前検査）を確認",
+   "items": [
+    {
+     "cat": "import",
+     "title": "輸入者は NIB（API）が必須",
+     "body": "インドネシアで輸入できるのは、事業者番号 NIB を持ち、それが輸入者識別番号（API-U／API-P）として有効な会社だけ。荷受人が NIB を持っていない・品目が事業の範囲外だと通関できない。",
+     "deadline": "輸入前",
+     "who": "輸入者（荷受人）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "インドネシア向けは荷受人様が輸入者番号（NIB/API）をお持ちであることが必要です。事前にご確認ください。",
+     "remark_en": "Shipments to Indonesia require the consignee to hold a valid importer ID (NIB/API); please confirm in advance.",
+     "src": [
+      {
+       "t": "Baker McKenzie: Indonesia import framework",
+       "u": "https://www.bakermckenzie.com/en/insight/publications/alerts/2025/11/indonesia-new-import-framework-brings-greater-clarity-for-importers"
+      },
+      {
+       "t": "Permendag 16/2025（BPK）",
+       "u": "https://peraturan.bpk.go.id/Details/323106/permendag-no-16-tahun-2025"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "規制品（LARTAS）と輸入承認",
+     "body": "輸入の規則は 2025 年 8 月から Permendag 16/2025 に変わり（Permendag 8/2024 は廃止）、その後 37/2025・18/2026 で改正された。規制品（LARTAS）は輸入承認（PI）や技術的な検証の報告書（LS＝サーベイヤー報告）が要ることがあり、通関後に確認される品目（ポストボーダー）もある。品目ごとに最新の規則を確認する。",
+     "deadline": "船積み前（LS は原則として船積み前の検査）",
+     "who": "輸入者・サーベイヤー（検査会社）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "インドネシアの輸入規制品は輸入承認や船積前検査（LS）が必要な場合があります。HSコードでの事前確認をお願いします。",
+     "remark_en": "Restricted goods in Indonesia may require import approval and a surveyor report (pre-shipment verification); please check by HS code in advance.",
+     "src": [
+      {
+       "t": "DFDL: Permendag 16/2025 & 22/2025",
+       "u": "https://www.dfdl.com/insights/legal-and-tax-updates/indonesia-new-import-regulations-permendag-16-2025-22-2025/"
+      },
+      {
+       "t": "Permendag 37/2025（peraturan.go.id）",
+       "u": "https://www.peraturan.go.id/filespengundangan/permendag-no-37-tahun-2025.pdf"
+      },
+      {
+       "t": "Hukumonline: Permendag 18/2026",
+       "u": "https://www.hukumonline.com/berita/a/4-pokok-perubahan-permendag-18-2026-soal-kebijakan-dan-pengaturan-impor-lt6a2fbfb9cf695/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "中古品の輸入は別の規則",
+     "body": "中古品（新品でない機械・部品など）の輸入は Permendag 24/2025 で決められ、原則として制限が強い。許可・検査の要否は品目で違うので、中古品は必ず事前に荷受人と確認する。",
+     "deadline": "輸入前",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "中古品はインドネシアで輸入が制限されています。輸入可否と必要な許可を荷受人様にて事前にご確認ください。",
+     "remark_en": "Imports of used goods are restricted in Indonesia; please have the consignee confirm eligibility and required permits in advance.",
+     "src": [
+      {
+       "t": "TÜV: Ministerial Regulation No. 24/2025",
+       "u": "https://www.tuv.com/regulations-and-standards/en/indonesia-ministerial-regulation-no-24-year-2025-on-the-import-of-non-new-goods-and-non-hazardous-and-toxic-waste.html"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "import",
+     "title": "ハラール表示の義務化",
+     "body": "輸入される食品・飲料・化粧品などは、2026 年 10 月 17 日からハラール認証か、非ハラールの表示が必要になったと報じられている。一方で一部の品目は期限が延びたとの情報もあり、最新の BPJPH（ハラール製品保証実施機関）の発表を確認すること。",
+     "deadline": "2026年10月17日〜（品目により異なる可能性）",
+     "who": "輸入者・製造者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "食品・化粧品等はハラール認証または非ハラール表示が必要です。表示内容は荷受人様にてご確認ください。",
+     "remark_en": "Food, cosmetics and similar goods require halal certification or non-halal labelling in Indonesia; please have the consignee confirm labelling.",
+     "src": [
+      {
+       "t": "Antara: halal mandate from Oct 2026",
+       "u": "https://en.antaranews.com/news/431793/indonesia-assures-imports-continuity-ahead-of-octobers-halal-mandate"
+      },
+      {
+       "t": "DFAT: Complying with Indonesian halal requirements",
+       "u": "https://www.dfat.gov.au/geo/indonesia/complying-indonesian-halal-requirements"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "SNI 強制規格品",
+     "body": "鉄鋼・タイヤ・電気製品・玩具など SNI（インドネシア国家規格）の強制対象品は、製品の SNI 認証と表示がないと輸入できない。認証の取得には時間がかかるので、初めての品目は早めに確認する。",
+     "deadline": "輸入前",
+     "who": "輸入者・製造者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "SNI強制規格の対象品はSNI認証・表示が必要です。対象かどうか事前にご確認ください。",
+     "remark_en": "Products subject to mandatory SNI standards require SNI certification and marking; please confirm in advance.",
+     "src": [
+      {
+       "t": "US Commercial Service: Indonesia prohibited and restricted imports",
+       "u": "https://trade.gov/country-commercial-guides/indonesia-prohibited-and-restricted-imports"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "filing",
+     "title": "入港前のマニフェスト（BC 1.1）",
+     "body": "運送人はインドネシア税関へ入港前にマニフェスト（BC 1.1）を出す（PMK 158/2017、PMK 97/2020 で改正）。船社は「24 時間前」として運用している例があるが、正確な締め切りは最新の規則で確認すること。",
+     "deadline": "入港前（時間は要確認）",
+     "who": "船社・NVOCC",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "PMK 158/PMK.04/2017",
+       "u": "https://jdih.kemenkeu.go.id/download/3eb70ab4-84b5-40d8-8554-7db2a50bdcf8/158~PMK.04~2017Per.pdf"
+      },
+      {
+       "t": "PMK 97/PMK.04/2020",
+       "u": "https://jdih.kemenkeu.go.id/download/6612be38-3f4b-49a1-9a0d-a21238dbfc63/97~PMK.04~2020Per.pdf"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "other",
+     "title": "レバラン（断食明け）の長期休み",
+     "body": "断食月（ラマダン）明けのレバラン前後は、政府の共同休暇で通関・陸送・港が長く止まり、前後は混む。日付は毎年変わるので政府の告示を確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "レバラン（断食明け大祭）期間の前後は通関・配送が停止または遅延するため、日程に余裕をもってご手配ください。",
+     "remark_en": "Customs clearance and delivery may be suspended or delayed around Lebaran (Eid al-Fitr); please allow extra time.",
+     "src": [
+      {
+       "t": "Indonesia Cabinet Secretariat",
+       "u": "https://setkab.go.id/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "PH",
+   "summary": "入港前の電子マニフェストとB/Lの提出、輸入者のBOC登録が必須",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "入港前の電子マニフェスト",
+     "body": "フィリピン向けは、船社がマニフェスト・混載マニフェスト（NVOCC 分）などを入港前に税関（BOC）へ電子で出す（CMO 6-2018、CMO 48-2019 で見直し）。海上は航海 72 時間以上なら入港の 24 時間前、短い航海は 12 時間前とする解説がある。マスター・ハウス B/L の PDF も入港 24 時間前までに出すとされる。航空はアジア発で到着の 1 時間前。",
+     "deadline": "入港24時間前（短距離航海は12時間前）／航空はアジア発で到着1時間前",
+     "who": "船社・NVOCC・航空会社",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "フィリピン税関への入港前マニフェスト・B/L提出のため、船積書類は船社指定の締切までにご提出ください。",
+     "remark_en": "Due to advance manifest and B/L submission to Philippine Customs before arrival, please submit shipping documents by the carrier's cut-off.",
+     "src": [
+      {
+       "t": "BOC: CAO 01-2016 Advance Cargo Declaration",
+       "u": "https://customs.gov.ph/wp-content/uploads/2023/01/cao-01-2016-Advance-Cargo-Declaration-Inward-Foreign-Manifest-Consolidated-Cargo-Manifest-Rule.pdf"
+      },
+      {
+       "t": "CMO 6-2018 summary",
+       "u": "https://jur.ph/law/summary/submission-advance-cargo-manifest-bureau-system"
+      },
+      {
+       "t": "PortCalls: BOC earlier sea manifest",
+       "u": "https://portcalls.com/boc-requires-earlier-submission-sea-manifest/"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "filing",
+     "title": "ACOS（認定検査会社）の報告",
+     "body": "バルク・ブレークバルク貨物などは、BOC が認定した貨物検査会社（ACOS）の検査報告書を入港 24 時間前までに出すとされる。対象貨物かどうかは船社・現地代理店に確認する。",
+     "deadline": "入港24時間前",
+     "who": "ACOS（認定貨物検査会社）",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "CMO 6-2018 summary",
+       "u": "https://jur.ph/law/facts/submission-advance-cargo-manifest-bureau-system"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "import",
+     "title": "輸入者は BOC 登録が必要",
+     "body": "フィリピンで輸入申告するには、輸入者が税関の顧客登録（CPRS）を受けている必要がある。年 1 回だけの輸入なら非定期輸入者として登録できる。登録がないと通関できない。",
+     "deadline": "輸入前",
+     "who": "輸入者（荷受人）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "フィリピン向けは荷受人様の税関登録（輸入者登録）が必要です。事前にご確認ください。",
+     "remark_en": "Shipments to the Philippines require the consignee to be registered as an importer with the Bureau of Customs; please confirm in advance.",
+     "src": [
+      {
+       "t": "BOC FAQ",
+       "u": "https://client.customs.gov.ph/kb/faq.php?id=26"
+      },
+      {
+       "t": "CMO 46-2019 summary",
+       "u": "https://jur.ph/law/summary/cprs-registration-once-a-year-importer"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "ICC（輸入品の認証ステッカー）",
+     "body": "電気製品・建材・タイヤなど DTI-BPS（貿易産業省 製品規格局）の強制認証の対象品は、輸入ごとに ICC（輸入商品クリアランス）を取り、ステッカーを貼る必要がある。ICC がないと通関・販売できない。",
+     "deadline": "通関前",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "DTI-BPSの強制認証対象品は、荷受人様によるICC取得が必要です。対象かどうか事前にご確認ください。",
+     "remark_en": "Products under DTI-BPS mandatory certification require an Import Commodity Clearance (ICC) obtained by the consignee; please confirm in advance.",
+     "src": [
+      {
+       "t": "DTI-BPS: Product Certification Scheme (ICC)",
+       "u": "https://bps.dti.gov.ph/media/attachments/2019/03/19/cc-bps-product-certification-scheme-icc.pdf"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "規則が改正されやすい",
+     "body": "マニフェスト・輸入者登録の規則（CMO）は改正が多い。参照した規則（CMO 6-2018・48-2019・46-2019 など）が今も有効かを BOC のサイトで確認すること。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Bureau of Customs",
+       "u": "https://customs.gov.ph/"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "export",
+     "title": "日本向けの特恵原産地証明",
+     "body": "フィリピンから日本へは、日フィリピン EPA・日 ASEAN EPA（Form AJ）・RCEP が使える。証明の方法は協定で違うので、日本の輸入者とどの協定を使うか先に決める。",
+     "deadline": "輸入申告まで（原則）",
+     "who": "輸出者・日本の輸入者",
+     "level": "caution",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "EPA税率の適用には原産地証明書または原産品申告書が必要です。輸出者様に事前のご手配をお願いします。",
+     "remark_en": "To apply EPA preferential rates, a certificate of origin or origin declaration is required; please arrange it with the exporter in advance.",
+     "src": [
+      {
+       "t": "税関 原産地規則ポータル",
+       "u": "https://www.customs.go.jp/roo/"
+      }
+     ],
+     "confidence": "high"
+    }
+   ]
+  },
+  {
+   "cc": "MY",
+   "summary": "電気製品・通信機器は輸入前に認証（CoA）が必要",
+   "items": [
+    {
+     "cat": "import",
+     "title": "電気製品の CoA",
+     "body": "規制対象の電気製品は、エネルギー委員会（ST）の承認証明（CoA）を輸入者が取ってから輸入する。CoA の申請は ePermit（DagangNet）で行い、輸入時に SIRIM の検査（貨物ごとの試験）がある。登録（CoR）がないと CoA は申請できない。",
+     "deadline": "輸入前",
+     "who": "輸入者（マレーシア法人）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "規制対象の電気製品は、荷受人様によるエネルギー委員会の承認（CoA）取得が必要です。事前にご確認ください。",
+     "remark_en": "Regulated electrical equipment requires a Certificate of Approval (CoA) from the Energy Commission held by the consignee; please confirm in advance.",
+     "src": [
+      {
+       "t": "Energy Commission: Application Procedure for COA",
+       "u": "https://st.gov.my/node/53"
+      },
+      {
+       "t": "Guidelines for the Approval of Electrical Equipment (2024)",
+       "u": "https://www.st.gov.my/contents/files/download/158/Guidelines for the Approval of Electrical Equipment (2024 Edition).pdf"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "通信機器は SIRIM の承認",
+     "body": "無線・通信機器は、先に特別承認（製品の認証）を取り、そのうえで SIRIM の輸入許可（CoA）を取る 2 段階。Wi-Fi・Bluetooth を内蔵した機械も対象になりうる。",
+     "deadline": "輸入前",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "無線・通信機能を持つ機器はSIRIMの承認が必要な場合があります。事前にご確認ください。",
+     "remark_en": "Equipment with wireless or communication functions may require SIRIM approval; please confirm in advance.",
+     "src": [
+      {
+       "t": "WTO Import Licensing: telecommunication apparatus",
+       "u": "https://importlicensing.wto.org/content/telecommunication-apparatus"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "port",
+     "title": "通関システムの移行",
+     "body": "マレーシア税関は通関システムの移行（uCustoms から新システム）を進めている。手続きの変更で一時的に遅れることがあるので、現地代理店に最新の運用を確認する。",
+     "deadline": "",
+     "who": "",
+     "level": "info",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Royal Malaysian Customs Department",
+       "u": "https://www.customs.gov.my/"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "other",
+     "title": "ハリラヤ・旧正月の休み",
+     "body": "ハリラヤ（断食明け）と旧正月の前後は、通関・陸送が止まりやすい。日付は毎年変わる。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "ハリラヤ・旧正月期間の前後は通関・配送が遅延するため、日程に余裕をもってご手配ください。",
+     "remark_en": "Customs clearance and delivery may be delayed around Hari Raya and Chinese New Year; please allow extra time.",
+     "src": [
+      {
+       "t": "Malaysia public holidays (Prime Minister's Department)",
+       "u": "https://www.kabinet.gov.my/"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "export",
+     "title": "日本向けの特恵原産地証明",
+     "body": "マレーシアから日本へは、日マレーシア EPA・日 ASEAN EPA（Form AJ）・CPTPP・RCEP が使える。どの協定を使うか日本の輸入者と先に決める。",
+     "deadline": "輸入申告まで（原則）",
+     "who": "輸出者・日本の輸入者",
+     "level": "caution",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "EPA税率の適用には原産地証明書または原産品申告書が必要です。輸出者様に事前のご手配をお願いします。",
+     "remark_en": "To apply EPA preferential rates, a certificate of origin or origin declaration is required; please arrange it with the exporter in advance.",
+     "src": [
+      {
+       "t": "税関 原産地規則ポータル",
+       "u": "https://www.customs.go.jp/roo/"
+      }
+     ],
+     "confidence": "high"
+    }
+   ]
+  },
+  {
+   "cc": "SG",
+   "summary": "輸入・積み替えも TradeNet の許可が必要。戦略物資は XP 許可",
+   "items": [
+    {
+     "cat": "filing",
+     "title": "TradeNet の許可",
+     "body": "シンガポールへの輸入・輸出・積み替えは、原則として TradeNet（電子申請）で税関の許可（パーミット）を取る。輸入は貨物の荷受人側が、積み替えは積み替え代理人が取る。関税・GST の対象品は許可がないと引き取れない。",
+     "deadline": "輸入・積み替え前",
+     "who": "輸入者・申告代理人・積み替え代理人",
+     "level": "must",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "シンガポール向けは荷受人様側でTradeNetによる輸入許可の取得が必要です。",
+     "remark_en": "Shipments to Singapore require an import permit via TradeNet arranged by the consignee side.",
+     "src": [
+      {
+       "t": "Singapore Customs: National Single Window",
+       "u": "https://www.customs.gov.sg/businesses/national-single-window/overview"
+      },
+      {
+       "t": "Singapore Customs: Transhipment Procedures",
+       "u": "https://www.customs.gov.sg/businesses/transhipping-goods/transhipment-procedures"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "sanction",
+     "title": "戦略物資の積み替え",
+     "body": "戦略物資（デュアルユース品・暗号機器など）をシンガポールで積み替えるときは、貨物を船会社などに預ける前・持ち込む前に戦略物資の積み替え許可（XP）を TradeNet で取る。普通の積み替え許可（OT）で流すと違反になる。輸入は戦略物資法の対象外で、通常の輸入許可を取る。",
+     "deadline": "貨物を預ける前・持ち込む前",
+     "who": "積み替え代理人・荷主",
+     "level": "must",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "シンガポール経由の戦略物資（デュアルユース品）は積替許可が必要です。該当する場合は事前にお知らせください。",
+     "remark_en": "Strategic (dual-use) goods transhipped via Singapore require a strategic goods permit; please inform us in advance if applicable.",
+     "src": [
+      {
+       "t": "Singapore Customs: Strategic goods permit requirements",
+       "u": "https://www.customs.gov.sg/permits-and-licences/trade-controls-and-prohibitions/strategic-goods-control/permit-and-registration-requirements/permit-and-registration-requirements-overview/"
+      },
+      {
+       "t": "Individual Permit: Export, Transhipment and Transit",
+       "u": "https://www.customs.gov.sg/permits-and-licences/trade-controls-and-prohibitions/strategic-goods-control/permit-and-registration-requirements/individual-permit-export-transhipment-and-transit/"
+      }
+     ],
+     "confidence": "high"
+    },
+    {
+     "cat": "import",
+     "title": "規制品は所管機関の許可",
+     "body": "食品・医薬品・化学品・電気製品などは、税関とは別に所管機関（SFA・HSA・NEA など）の許可や登録が必要なことがある。HS コードと品目コードの検索（HS/CA Product Code Checker）で確認する。",
+     "deadline": "輸入前",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Singapore Customs: Permit and Registration Requirements",
+       "u": "https://www.customs.gov.sg/businesses/strategic-goods-control/permit-and-registration-requirements/"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  },
+  {
+   "cc": "MM",
+   "summary": "輸入ライセンス取得前の到着は不可。軍事政権への制裁にも注意",
+   "items": [
+    {
+     "cat": "import",
+     "title": "輸入ライセンスを先に取る",
+     "body": "ミャンマーでは多くの品目で輸入ライセンス（許可）が必要で、申請は Myanmar TradeNet 2.0 で行う。ライセンスが出る前に貨物が着いたり、期限切れ後に着いたりすると輸入できず、課税価格の 1〜3 倍の罰金になることがある。2026 年 1 月からは申請の有効期間が 180 日、同じ品目は月 1 回までの申請に制限された。",
+     "deadline": "貨物の到着前（ライセンスの発給後に船積み）",
+     "who": "輸入者（ミャンマー側）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "ミャンマー向けは輸入ライセンスの発給を確認してから船積みいたします。ライセンス番号・有効期限を事前にお知らせください。",
+     "remark_en": "For Myanmar, we will ship only after the import licence is issued; please provide the licence number and validity in advance.",
+     "src": [
+      {
+       "t": "The Star: Myanmar 180-day validity for import licences",
+       "u": "https://www.thestar.com.my/aseanplus/aseanplus-news/2026/01/10/myanmar-sets-180-day-validity-for-import-licences-limits-firms-to-one-application-per-month-per-product-from-jan-1-2026"
+      },
+      {
+       "t": "Allen & Gledhill: new import and export compliance procedures",
+       "u": "https://www.allenandgledhill.com/mm/perspectives/articles/33343/mmkh-myanmar-introduces-new-import-and-export-compliance-procedures"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "車両・機械の年式",
+     "body": "車両・機械は、商業省が認めた年式と合っている必要がある。中古車・中古機械は事前に条件を確認する。",
+     "deadline": "輸入前",
+     "who": "輸入者",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "車両・機械は年式などの輸入条件があるため、輸入可否を荷受人様にて事前にご確認ください。",
+     "remark_en": "Vehicles and machinery are subject to model-year and other import conditions in Myanmar; please have the consignee confirm eligibility.",
+     "src": [
+      {
+       "t": "Allen & Gledhill: new import and export compliance procedures",
+       "u": "https://www.allenandgledhill.com/mm/perspectives/articles/33343/mmkh-myanmar-introduces-new-import-and-export-compliance-procedures"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "sanction",
+     "title": "制裁対象者に注意",
+     "body": "2021 年のクーデター以降、米国・EU・英国などが軍や関係企業に制裁をかけている。荷受人・銀行・関係者が制裁リストに載っていないか、送金できるかを事前に確認する。",
+     "deadline": "",
+     "who": "荷主・フォワーダー",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "US Treasury OFAC: Burma-related sanctions",
+       "u": "https://ofac.treasury.gov/sanctions-programs-and-country-information/burma-related-sanctions"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "other",
+     "title": "送金・外貨の制限",
+     "body": "外貨の使用・送金に制限があり、支払いが遅れることがある。前払いなど支払い条件を事前に決めておく。",
+     "deadline": "",
+     "who": "",
+     "level": "caution",
+     "dir": "both",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "",
+     "remark_en": "",
+     "src": [
+      {
+       "t": "Central Bank of Myanmar",
+       "u": "https://www.cbm.gov.mm/"
+      }
+     ],
+     "confidence": "low"
+    }
+   ]
+  },
+  {
+   "cc": "KH",
+   "summary": "輸入者は税番号（TIN）が必須。ASYCUDA で電子申告",
+   "items": [
+    {
+     "cat": "import",
+     "title": "輸入者の登録と税番号",
+     "body": "商業用に輸入する会社は、商務省での会社登録と税務総局での VAT 登録が必要で、税番号（TIN）がないと ASYCUDA World（電子通関）で申告できない。規制品はさらに所管省庁の許可が要る。",
+     "deadline": "輸入前",
+     "who": "輸入者（荷受人）",
+     "level": "must",
+     "dir": "to",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "カンボジア向けは荷受人様の税番号（TIN）が必要です。B/L・インボイスへの記載をお願いします。",
+     "remark_en": "Shipments to Cambodia require the consignee's tax identification number (TIN); please show it on the B/L and invoice.",
+     "src": [
+      {
+       "t": "Cambodia Customs: Manual on Customs Procedures",
+       "u": "https://tools.customs.gov.kh/documents/reader/17709/17373560374410226/Manual%20on%20Customs%20Procedures%20in%20Cambodia%20%28English%29"
+      },
+      {
+       "t": "US Commercial Service: Cambodia import requirements",
+       "u": "https://www.trade.gov/country-commercial-guides/cambodia-import-requirements-documentation"
+      }
+     ],
+     "confidence": "medium"
+    },
+    {
+     "cat": "import",
+     "title": "車両は左ハンドルが原則",
+     "body": "カンボジアに輸入する自動車は左ハンドルが原則とされる（日本の右ハンドル車はそのままでは輸入できない可能性がある）。中古車の条件は資料で食い違いがあるため、現地で最新の規則を確認する。",
+     "deadline": "",
+     "who": "輸入者",
+     "level": "caution",
+     "dir": "to",
+     "mode": [
+      "sea"
+     ],
+     "remark": "車両の輸入は左ハンドル等の条件があるため、輸入可否を荷受人様にて事前にご確認ください。",
+     "remark_en": "Vehicle imports into Cambodia are subject to conditions such as left-hand drive; please have the consignee confirm eligibility.",
+     "src": [
+      {
+       "t": "DHL: car logistics in Cambodia",
+       "u": "https://www.dhl.com/discover/en-kh/e-commerce-advice/e-commerce-sector-guides/car-logistics-in-cambodia"
+      }
+     ],
+     "confidence": "low"
+    },
+    {
+     "cat": "export",
+     "title": "日本向けの特恵原産地証明",
+     "body": "カンボジアから日本へは、日 ASEAN EPA（Form AJ）・RCEP・一般特恵（GSP・後発開発途上国向け）が使える。原産地証明の種類が違うので、日本の輸入者とどれを使うか先に決める。",
+     "deadline": "輸入申告まで（原則）",
+     "who": "輸出者・日本の輸入者",
+     "level": "caution",
+     "dir": "from",
+     "mode": [
+      "sea",
+      "air"
+     ],
+     "remark": "特恵税率の適用には原産地証明書（Form AJ・GSP等）が必要です。輸出者様に事前のご手配をお願いします。",
+     "remark_en": "To apply preferential rates, a certificate of origin (e.g. Form AJ or GSP) is required; please arrange it with the exporter in advance.",
+     "src": [
+      {
+       "t": "税関 原産地規則ポータル",
+       "u": "https://www.customs.go.jp/roo/"
+      }
+     ],
+     "confidence": "medium"
+    }
+   ]
+  }
+ ],
+ "checked": "2026-12-06"
+}

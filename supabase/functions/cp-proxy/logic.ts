@@ -25,7 +25,20 @@ export const ALLOWED_GET: { name: string; re: RegExp }[] = [
   // シークレットトークンを含むため、意図して許可しない。
   { name: 'Master/NotifiableOperations/GetList', re: /^\/API\/v2\/Master\/NotifiableOperations\/GetList$/ },
   { name: 'Master/NotifiableOperations/Get', re: new RegExp('^/API/v2/Master/NotifiableOperations/Get/' + SEG + '$') },
+  // 取引の中の帳票（読み取りだけ）。帳票の作成・保存・提出（Reports/*/Create|Update|Submit）は含めない。
+  { name: 'Trades/Reports/GetList', re: new RegExp('^/API/v2/Trades/Reports/GetList/' + SEG + '$') },
+  { name: 'Trades/Reports/Get', re: new RegExp('^/API/v2/Trades/Reports/Get/' + SEG + '$') },
+  // 作れる帳票の種類。組織 ID は画面からは渡さず、サーバーが CP_ORGANIZATION_ID を後ろに付ける（withOrgPath）
+  { name: 'Trades/Reports/Creatable', re: new RegExp('^/API/v2/Trades/Reports/GetCreatable/' + SEG + '$') },
 ];
+
+// 組織 ID が要る読み取り API のパスに、サーバーの組織 ID を付ける（画面は組織 ID を知らない）。
+// 付ける必要が無い API はそのまま返す。組織 ID が無い・形が違うときは null（呼ばない）。
+export function withOrgPath(name: string, path: string, organizationId: string): string | null {
+  if (name !== 'Trades/Reports/Creatable') return path;
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(organizationId || '')) return null;
+  return path + '/' + organizationId;
+}
 
 export function matchAllowed(path: unknown): string | null {
   if (typeof path !== 'string' || path.length > 300) return null;
@@ -148,7 +161,7 @@ const ENV_PRESETS: Record<CpEnvName, { base: string; openidUrl: string; scopeBas
 };
 
 export type CpConfig = {
-  env: CpEnvName; base: string; clientTokenUrl: string; openidUrl: string; openidScope: string;
+  env: CpEnvName; base: string; clientTokenUrl: string; openidUrl: string; openidScope: string; writeScope: string; organizationId: string;
   clientId: string; clientSecret: string; appId: string; userEmail: string; userPassword: string;
 };
 
@@ -170,6 +183,10 @@ export function resolveConfig(get: (k: string) => string | undefined): CpConfig 
     clientTokenUrl: cleanVal(get('CP_TOKEN_URL')) || base + '/Token',
     openidUrl: cleanVal(get('CP_OPENID_URL')) || pre.openidUrl,
     openidScope: cleanVal(get('CP_OPENID_SCOPE')) || 'openid ' + pre.scopeBase + '/read',
+    // 書き込み（取引の作成）のときだけ使うスコープ。読み取り用のトークンとは別に取る（読み取りは read のまま）。
+    writeScope: cleanVal(get('CP_OPENID_SCOPE_WRITE')) || 'openid ' + pre.scopeBase + '/read ' + pre.scopeBase + '/write',
+    // 取引を作る組織の ID（サイバーポートの「会社を管理する」＞組織）。秘密ではないが、画面からは変えられないようサーバー側で持つ。
+    organizationId: cleanVal(get('CP_ORGANIZATION_ID')),
     clientId: cleanVal(get('CP_CLIENT_ID')),
     clientSecret: cleanVal(get('CP_CLIENT_SECRET')),
     appId: cleanVal(get('CP_APP_ID')),
@@ -202,4 +219,169 @@ export function safeEqual(a: string, b: string): boolean {
   const n = Math.max(a.length, b.length);
   for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i % a.length) ^ b.charCodeAt(i % b.length));
   return diff === 0;
+}
+
+// ============================================================
+// 書き込み（第 1 段：取引の作成だけ）。通すのは決まった 1 つの操作だけで、任意のパスは呼べない。
+//   POST /API/v2/Trades/Create（organizationId・tradeType・tradeName）
+//   画面から来た値はここで形を確かめ、必要な項目だけで送る本文を作り直す（余計な項目は捨てる）。
+// ============================================================
+export function writeOpPath(op: unknown): string | null {
+  return op === 'trade_create' ? '/API/v2/Trades/Create' : null;
+}
+export const ORG_ID_RE = /^[A-Za-z0-9_-]{1,20}$/;
+
+export function cleanTradeName(raw: unknown): string {
+  return String(raw == null ? '' : raw).normalize('NFKC').replace(/[\s\u3000]+/g, ' ').trim();
+}
+
+export function validateTradeCreate(input: unknown, organizationId: string):
+  { ok: true; body: { organizationId: string; tradeType: 'Export' | 'Import'; tradeName: string } } | { ok: false; reason: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: '送る内容が正しくありません' };
+  const o = input as Record<string, unknown>;
+  if (!ORG_ID_RE.test(organizationId)) return { ok: false, reason: '取引を作る組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません' };
+  const tradeType = o.tradeType === 'Export' || o.tradeType === 'Import' ? o.tradeType : null;
+  if (!tradeType) return { ok: false, reason: '取引の種別は Export（輸出）か Import（輸入）です' };
+  const tradeName = cleanTradeName(o.tradeName);
+  if (!tradeName) return { ok: false, reason: '取引名（基幹 REF#）が空です' };
+  if (tradeName.length > 100) return { ok: false, reason: '取引名は 100 文字までです' };
+  if (/[\u0000-\u001f\u007f<>]/.test(tradeName)) return { ok: false, reason: '取引名に使えない文字が入っています' };
+  // 番号の頭（EXP／IMP）と種別が食い違うものは作らない（取り違えの防止）
+  const head = tradeName.slice(0, 3).toUpperCase();
+  if ((head === 'EXP' && tradeType !== 'Export') || (head === 'IMP' && tradeType !== 'Import')) {
+    return { ok: false, reason: '取引名の頭（' + head + '）と種別（' + tradeType + '）が合いません' };
+  }
+  return { ok: true, body: { organizationId, tradeType, tradeName } };
+}
+
+// 取引の一覧（Trades/Search の応答）から、同じ取引名・取引番号のものを探す（大文字小文字・空白は無視）。
+export function findSameTrade(data: unknown, name: string): { tradeNo: string; tradeName: string } | null {
+  const list = Array.isArray(data) ? data : (data && typeof data === 'object' && Array.isArray((data as { items?: unknown }).items) ? (data as { items: unknown[] }).items : []);
+  const key = (v: unknown) => cleanTradeName(v).replace(/ /g, '').toUpperCase();
+  const k = key(name);
+  for (const x of list) {
+    if (!x || typeof x !== 'object') continue;
+    const t = x as Record<string, unknown>;
+    if (key(t.tradeName) === k || key(t.tradeNo) === k) return { tradeNo: String(t.tradeNo ?? ''), tradeName: String(t.tradeName ?? '') };
+  }
+  return null;
+}
+
+// ============================================================
+// 書き込み（第 2 段：帳票の提出で、取引の記録へ本船・ブッキング・B/L・コンテナ番号を入れる・管理者だけ）
+//   通すのは 2 種類の帳票（船積依頼書／ブッキング依頼書）の Create／Lock／Update／Submit／Unlock だけ。
+//   パスはここで決める（画面からは種類のキーと番号だけを受け取る）。
+// ============================================================
+export const REPORT_TYPES: Record<string, { seg: string; key: string; name: string; ctn: boolean }> = {
+  si: { seg: 'ShippingInstructions', key: 'shippingInstruction', name: '船積依頼書（SI）', ctn: true },
+  bkr: { seg: 'BookingRequests', key: 'bookingRequest', name: 'ブッキング依頼書', ctn: false },
+};
+export type ReportStep = 'create' | 'get' | 'lock' | 'update' | 'submit' | 'unlock';
+export function reportOpPath(type: string, step: ReportStep, reportId = ''): string | null {
+  const t = REPORT_TYPES[type];
+  if (!t) return null;
+  const base = '/API/v2/Reports/' + t.seg + '/';
+  if (step === 'create') return base + 'Create';
+  if (!/^[A-Za-z0-9._-]{1,80}$/.test(reportId)) return null;
+  const word = { get: 'Get', lock: 'Lock', update: 'Update', submit: 'Submit', unlock: 'Unlock' }[step];
+  return base + word + '/' + reportId;
+}
+
+const REP_NO_RE = /^[A-Z0-9][A-Z0-9 ./_-]{0,39}$/;
+const REP_CTN_RE = /^[A-Z]{4}\d{7}$/;
+export type ReportKeys = { vesselName: string; voyageNo: string; bookingNo: string; blNo: string; containers: string[] };
+export function cleanNo(raw: unknown): string {
+  return String(raw == null ? '' : raw).normalize('NFKC').toUpperCase().replace(/[\s　]+/g, ' ').trim();
+}
+
+export function validateReportKeys(input: unknown):
+  { ok: true; type: string; tradeNo: string; keys: ReportKeys } | { ok: false; reason: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: '送る内容が正しくありません' };
+  const o = input as Record<string, unknown>;
+  const type = typeof o.reportType === 'string' && REPORT_TYPES[o.reportType] ? o.reportType : '';
+  if (!type) return { ok: false, reason: '帳票の種類は 船積依頼書（si）か ブッキング依頼書（bkr）です' };
+  const tradeNo = cleanNo(o.tradeNo).replace(/ /g, '');
+  if (!/^[A-Z0-9_-]{4,40}$/.test(tradeNo)) return { ok: false, reason: '取引番号の形が正しくありません' };
+  const vesselName = cleanNo(o.vesselName), voyageNo = cleanNo(o.voyageNo).replace(/ /g, '');
+  const bookingNo = cleanNo(o.bookingNo).replace(/ /g, ''), blNo = cleanNo(o.blNo).replace(/ /g, '');
+  if (vesselName && (vesselName.length > 40 || !/^[A-Z0-9][A-Z0-9 .'&()/-]*$/.test(vesselName))) return { ok: false, reason: '本船名は英数字で 40 文字までです' };
+  for (const [v, label] of [[voyageNo, '航海番号'], [bookingNo, 'ブッキング番号'], [blNo, 'B/L 番号']] as const) {
+    if (v && !REP_NO_RE.test(v)) return { ok: false, reason: label + 'は英数字で 40 文字までです' };
+  }
+  const raw = Array.isArray(o.containers) ? o.containers : String(o.containers ?? '').split(/[\s,、;]+/);
+  const containers = [...new Set(raw.map((x) => cleanNo(x).replace(/ /g, '')).filter(Boolean))];
+  const bad = containers.filter((c) => !REP_CTN_RE.test(c));
+  if (bad.length) return { ok: false, reason: 'コンテナ番号の形が違います（英字4文字＋数字7桁）：' + bad.slice(0, 3).join('、') };
+  if (containers.length > 30) return { ok: false, reason: 'コンテナ番号は 30 本までです' };
+  if (!REPORT_TYPES[type].ctn && containers.length) return { ok: false, reason: 'ブッキング依頼書にはコンテナ番号を入れられません（船積依頼書を使ってください）' };
+  if (!REPORT_TYPES[type].ctn && blNo) return { ok: false, reason: 'ブッキング依頼書には B/L 番号を入れられません' };
+  if (!vesselName && !voyageNo && !bookingNo && !blNo && !containers.length) return { ok: false, reason: '書き込む番号が 1 つもありません' };
+  return { ok: true, type, tradeNo, keys: { vesselName, voyageNo, bookingNo, blNo, containers } };
+}
+
+const repArr = (x: unknown): unknown[] => Array.isArray(x) ? x : (x && typeof x === 'object' && Array.isArray((x as { items?: unknown }).items) ? (x as { items: unknown[] }).items : []);
+const repGv = (o: unknown, path: string): unknown => path.split('.').reduce<unknown>((a, k) => (a && typeof a === 'object' ? (a as Record<string, unknown>)[k] : undefined), o);
+
+// 取引のパートナーのうち、自社以外の組織（いれば提出は止める＝相手に届くため）
+export function otherPartners(data: unknown, organizationId: string): { id: string; name: string }[] {
+  const out: { id: string; name: string }[] = [];
+  for (const p of repArr(data)) {
+    const id = String(repGv(p, 'organization.organizationId') ?? '');
+    if (!id || id === organizationId) continue;
+    out.push({ id, name: String(repGv(p, 'organization.organizationName') ?? repGv(p, 'organization.organizationNameEn') ?? id) });
+  }
+  return out;
+}
+
+// 取引の帳票の一覧から、その種類の帳票を探す（いちばん新しい 1 件）。他社が編集中なら editingByOther
+export function findReport(data: unknown, type: string, organizationId: string):
+  { reportId: string; editingByOther: boolean; editingBySelf: boolean; applyType: string } | null {
+  const seg = REPORT_TYPES[type]?.seg;
+  if (!seg) return null;
+  let best: { reportId: string; editingByOther: boolean; editingBySelf: boolean; applyType: string; at: string } | null = null;
+  for (const r of repArr(data)) {
+    const path = String(repGv(r, 'inReport.reportType.apiPath') ?? '');
+    if (path.split('/').filter(Boolean).pop() !== seg) continue;
+    const reportId = String(repGv(r, 'inReport.reportId') ?? '');
+    if (!reportId) continue;
+    const editOrg = String(repGv(r, 'editing.byPartner.organization.organizationId') ?? '');
+    const at = String(repGv(r, 'updated.at') ?? repGv(r, 'created.at') ?? '');
+    const ed = !!repGv(r, 'isEditing');
+    const cand = { reportId, editingByOther: ed && !!editOrg && editOrg !== organizationId, editingBySelf: ed && editOrg === organizationId, applyType: String(repGv(r, 'applyType') ?? ''), at };
+    if (!best || cand.at > best.at) best = cand;
+  }
+  return best ? { reportId: best.reportId, editingByOther: best.editingByOther, editingBySelf: best.editingBySelf, applyType: best.applyType } : null;
+}
+
+// 帳票の中身へ番号を入れる（入れる値があるところだけ・ほかの項目はそのまま）。変えた項目の一覧も返す
+export function applyKeysToReport(obj: unknown, type: string, k: ReportKeys): { body: Record<string, unknown>; changed: string[] } {
+  const body = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? JSON.parse(JSON.stringify(obj)) as Record<string, unknown> : {};
+  const changed: string[] = [];
+  const setIn = (o: Record<string, unknown>, field: string, v: string, label: string) => {
+    if (!v) return;
+    if (String(o[field] ?? '') !== v) { o[field] = v; changed.push(label + '：' + v); }
+  };
+  const vessel = (body.vessel && typeof body.vessel === 'object') ? body.vessel as Record<string, unknown> : (body.vessel = {}) as Record<string, unknown>;
+  setIn(vessel, 'vesselName', k.vesselName, '本船名');
+  setIn(vessel, 'voyageNo', k.voyageNo, '航海番号');
+  setIn(vessel, 'bookingNo', k.bookingNo, 'ブッキング番号');
+  if (REPORT_TYPES[type]?.ctn) {
+    if (k.blNo) {
+      const bl = (body.billOfLadingDetail && typeof body.billOfLadingDetail === 'object') ? body.billOfLadingDetail as Record<string, unknown> : (body.billOfLadingDetail = {}) as Record<string, unknown>;
+      setIn(bl, 'blNo', k.blNo, 'B/L 番号');
+    }
+    if (k.containers.length) {
+      const allKey = 'containerWithSpecificationStatusReeferAndVgmsAll', listKey = 'containerWithSpecificationStatusReeferAndVgms';
+      const all = (body[allKey] && typeof body[allKey] === 'object') ? body[allKey] as Record<string, unknown> : (body[allKey] = {}) as Record<string, unknown>;
+      const list = Array.isArray(all[listKey]) ? all[listKey] as Record<string, unknown>[] : [];
+      const have = new Set(list.map((x) => cleanNo(repGv(x, 'container.containerNo')).replace(/ /g, '')));
+      for (const c of k.containers) {
+        if (have.has(c)) continue;
+        list.push({ container: { containerNo: c } }); have.add(c); changed.push('コンテナ番号：' + c);
+      }
+      all[listKey] = list;
+      all.totalNumberOfContainers = list.length;
+    }
+  }
+  return { body, changed };
 }

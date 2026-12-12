@@ -64,9 +64,30 @@
   function rowOutReason(tr) {
     if (rowIncotermsMismatch(tr)) return 'incoterms';
     if (rowCondMismatch(tr)) return 'condition';
+    if (rowRouteMismatch(tr)) return 'route';
     return _rowOutOfPeriod(tr) ? 'period' : '';
   }
   window.rowOutReason = rowOutReason;
+  // 明細のパターン（またはサブコン）を航路につないだとき（js/quote/pt-route-link.js）、つないだ航路を採用していなければ外す。
+  // つないだ航路が見つからない（消した）ときは外さない
+  function rowRouteMismatch(tr) {
+    if (typeof window.ptRouteLinkOf !== 'function' || typeof window.routeAdoptedByRid !== 'function') return false;
+    const pt = _rowPattern(tr);
+    // パターンのつなぎが優先（複数の航路につなげる＝どれかを採用していれば出す。つないだ航路が全部消されていたら、サブコンのつなぎを引き継ぐ）
+    if (pt && typeof window.ptRouteOut === 'function') {
+      const o = window.ptRouteOut(pt, _rowSubcon(tr) || '');
+      if (o !== null && o !== undefined) return o;
+    } else if (pt) {
+      const rid = window.ptRouteLinkOf(pt, _rowSubcon(tr) || '');
+      const ad = rid ? window.routeAdoptedByRid(rid) : null;
+      if (ad !== null && ad !== undefined) return ad === false;
+    }
+    // パターンにつなぎが無い（「パターンなし」を含む）ときは、サブコンのつなぎを引き継ぐ：
+    // サブコンを航路につないでいれば、つないだ航路をどれも採用していないとき外す
+    if (typeof window.svRouteOut !== 'function') return false;
+    const sv = _rowSubcon(tr);
+    return !!sv && window.svRouteOut(sv);
+  }
   function _rowOutOfPeriod(tr) {
     if (!tr || !tr.id || !tr.id.startsWith('row-')) return false;
     const id = tr.id.replace('row-', '');
@@ -1571,7 +1592,9 @@
   }
   // 📇 この行をマスター登録：品名（単位/備考/カテゴリ/代表単価）＋サブコンを upsert。
   // 既存マスターは非破壊マージ（行が空の項目は既存値を残す）。価格は明示クリックなので常に更新。
-  async function registerRowToMaster(id) {
+  // opts.nameOnly＝品名だけを登録（新画面の［＋ マスターに登録］の近道。サブコンの確認・登録はしない）
+  async function registerRowToMaster(id, opts) {
+    const nameOnly = !!(opts && opts.nameOnly);
     if (typeof window.mdSave !== 'function') {
       if (window.quoteShowToast) quoteShowToast('⚠️ マスター機能が利用できません', 'warn'); return;
     }
@@ -1583,7 +1606,7 @@
       return;
     }
     const un = g('un'), nt = g('nt'), cat = g('cat');
-    let sv = g('sv');
+    let sv = nameOnly ? '' : g('sv');
     const pp = g('pp'), bp = g('bp'), bc = g('bc') || 'JPY';
     // 別名として登録済みの名前は、代表名のマスターを更新する（別名がマスターとして増え、表記の揺れの元になるのを防ぐ）
     const canonNm = typeof window.nameCanon === 'function' ? window.nameCanon('nm', nm) : nm;
@@ -3941,12 +3964,22 @@
   }
   // 見出しチェックの状態を配下の行チェックから算出（全選択=ON／一部=中間／なし=OFF）
   function _syncGroupSelectChecks() {
+    // 軽量化（2026-12）：行を 1 回だけ数えて、見出しごとに使い回す（見出しの数 × 行数の探し直しをやめた）
+    const memo = {};
+    document.querySelectorAll('#tableBody tr:not([data-virtual])').forEach(tr => {
+      if (tr.dataset.type || !tr.id || !tr.id.startsWith('row-')) return;
+      const c = tr.querySelector('.row-select-chk'); if (!c) return;
+      const sk = subconNormKey(_rowSubcon(tr) ?? '') || _UNSET_KEY;
+      (memo[sk + '\u0001'] = memo[sk + '\u0001'] || []).push(c);
+      const pk = sk + '\u0001' + (_rowInnerKey(tr) || _PT_UNSET);
+      (memo[pk] = memo[pk] || []).push(c);
+    });
     document.querySelectorAll('#tableBody tr.subcon-group-header, #tableBody tr.subcon-subgroup-header.is-pattern').forEach(h => {
       const chk = h.querySelector('.subcon-group-chk');
       if (!chk) return;
       const svKey = h.dataset.svKey || _UNSET_KEY;
       const ptKey = h.classList.contains('subcon-subgroup-header') ? (h.dataset.ptKey || '') : '';
-      const boxes = _groupMemberRows(svKey, ptKey).map(tr => tr.querySelector('.row-select-chk')).filter(Boolean);
+      const boxes = (memo[svKey + '\u0001' + ptKey] || []);
       const n = boxes.filter(c => c.checked).length;
       chk.checked = boxes.length > 0 && n === boxes.length;
       chk.indeterminate = n > 0 && n < boxes.length;
@@ -3984,6 +4017,7 @@
     const oldComp = svKey + '\x00' + ptKey, newComp = svKey + '\x00' + trimmed;
     if (_collapsedPatterns.has(oldComp)) { _collapsedPatterns.delete(oldComp); _collapsedPatterns.add(newComp); }
     if (_excludedPatterns.has(oldComp))  { _excludedPatterns.delete(oldComp);  _excludedPatterns.add(newComp); }
+    if (typeof window.ptRouteRename === 'function') window.ptRouteRename(ptKey, trimmed, svKey);   // 航路のつなぎも新しい名前へ写す
     const oldNote = (typeof window.getSubconGroupNote === 'function') ? window.getSubconGroupNote(svKey, ptKey) : null;
     if (oldNote && typeof window.setSubconGroupNote === 'function') {
       window.setSubconGroupNote(svKey, trimmed, oldNote.text);
@@ -4114,6 +4148,8 @@
       const dst = newKey + m;
       if (!_subconRemark[dst]) _subconRemark[dst] = Object.assign({}, _subconRemark[k]);
     });
+    // パターンの航路のつなぎ（サブコン × パターンごと）も写す
+    if (typeof window.ptRouteCopySv === 'function') window.ptRouteCopySv(svKey, newKey);
 
     renderSubconGroups();
     window.scrollTo({ top: savedScrollY, behavior: 'instant' });

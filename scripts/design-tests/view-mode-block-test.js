@@ -26,6 +26,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const pats = () => p.evaluate(() => _packingPatterns.length);
   const hid = () => p.evaluate(() => [...document.querySelectorAll('#tableBody tr[id^="row-"]:not([data-type]):not([data-virtual])')].filter(t => t.dataset.hideQuote === '1').length);
   // 編集モードでは効く（比較の土台）
+  // 費用ツリーは右の引き出しが見えているときだけ作る（軽量化 2026-12）ので、人と同じく引き出しを開いてから押す
+  await p.evaluate(() => { const f = window.e2OpenDrawer || window.qrcOpen; f && f('digest'); }); await p.waitForTimeout(500);
   const r0 = await rows();
   await p.evaluate(s => document.querySelector(s).click(), '.qsp-dig-grp-add'); await p.waitForTimeout(300);
   ok('編集モード：費用ツリーの「行追加」で行が増える', (await rows()) === r0 + 1, await rows());

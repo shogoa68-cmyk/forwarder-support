@@ -117,6 +117,8 @@ html.editor-v2 #tbMenuMore [onclick^="openSubconRequestMail"] { order: 4; }
 html.editor-v2 #tbMenuMore [onclick^="quoteTableCopy"] { order: 4; }
 html.editor-v2 #tbMenuMore [onclick^="toggleMemoFloat"] { order: 5; }
 html.editor-v2 #tbMenuMore [onclick^="memoPipToggle"] { order: 5; }
+html.editor-v2 #tbMenuMore #tbCmbMi { order: 5; }
+html.editor-v2 #tbMenuMore #tbHelpMi { order: 13; }
 html.editor-v2 #tbMenuMore .tb-menu-group[data-e2mg="misc"] { order: 10; }
 html.editor-v2 #tbMenuMore #btnQuoteUndoMenu { order: 11; }
 html.editor-v2 #tbMenuMore #btnQuoteRedoMenu { order: 12; }

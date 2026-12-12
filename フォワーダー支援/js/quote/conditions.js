@@ -515,6 +515,7 @@
     document.getElementById('tableBody').innerHTML = '';
     rowCount = 0;
     const regularTrs = [];
+    let parentTr = null;   // 直前の明細行：続く子リマークを「この明細の子」としてつなぎ直す
     (data.rows || []).forEach(row => {
       const tbody = document.getElementById('tableBody');
       if (row && row._type === 'subtotal') {
@@ -522,13 +523,17 @@
         const tr = tbody.lastElementChild;
         const lbl = tr?.querySelector('.subtotal-label');
         if (lbl) lbl.value = row.label || '';
+        parentTr = null;
         return;
       }
       if (row && row._type === 'remark') {
-        insertRemarkRow(null, { internal: row.internal });
+        insertRemarkRow(null, { internal: row.internal, noFocus: true });
         const tr = tbody.lastElementChild;
         const inp = tr?.querySelector('.remark-row-input');
         if (inp) inp.value = row.text || '';
+        // 子リマーク（child=1）と、記録の無い古いデータで明細の直後に続くリマークは、その明細につなぎ直す。
+        // 以前はここでつながりが消え、開き直すと「見積書に出さない」明細のリマークだけが見積書に出ていた。
+        if (tr && parentTr && row.child !== 0) tr.dataset.parentId = parentTr.id.replace('row-', '');
         return;
       }
       if (row && row._type === 'internal') {
@@ -584,6 +589,7 @@
       // 旧データの港ペアはパターンへ統合（パターン未設定時のみ移行）
       if (row.portPair) { const ptEl = tr.querySelector('[data-field="pt"]'); if (ptEl && !ptEl.value) ptEl.value = row.portPair; }
       regularTrs.push(tr);
+      parentTr = tr;
     });
     _afterRestoreRows(regularTrs, data.fields);
     // renderSubconGroups / updatePendingCounter は _applyQuoteData 末尾でまとめて実行する
@@ -610,6 +616,8 @@
     const value = (inp.value || '').trim();
     const has = !!(value && typeof window.mdGet === 'function' && (window.mdGetCanon || window.mdGet)('customer', value));
     btn.hidden = !has;
+    const card = document.getElementById('qfCustomerCardBtn');   // 🪪 お客様カード（js/customer-card.js）：名前があればマスター未登録でも出す（案件の実績から作れる）
+    if (card) { const v = !value || typeof window.customerCardOpen !== 'function'; if (card.hidden !== v) card.hidden = v; }
     window.qfRefreshPersonSuggestions();
     if (typeof window.crRefreshBanner === 'function') window.crRefreshBanner();   // このお客様の取引ルール（customer-rules.js）
   };
@@ -638,6 +646,12 @@
     });
   };
 
+  // 詳細ポップアップから 🪪 お客様カードへ（ポップアップは閉じる）
+  window.qfOpenCardFromDetail = function () {
+    const v = _cdValue;
+    if (typeof window.qfCloseCustomerDetail === 'function') window.qfCloseCustomerDetail();
+    if (typeof window.customerCardOpen === 'function') window.customerCardOpen(v);
+  };
   window.mdShowDetailPopup = function (field, value) {
     value = (value || '').trim();
     const rec = value && typeof window.mdGet === 'function' ? (window.mdGetCanon || window.mdGet)(field, value) : null;
@@ -646,6 +660,8 @@
     const overlay = document.getElementById('customerDetailOverlay');
     if (!rec || !body || !title || !overlay) return;
     _cdField = field; _cdValue = value;
+    const cardBtn = document.getElementById('cdCardBtn');
+    if (cardBtn) cardBtn.hidden = !(field === 'customer' && typeof window.customerCardOpen === 'function');
     const schema = (window.MD_SCHEMA && window.MD_SCHEMA[field]) || [];
     const details = rec.details || {};
     const rows = schema
@@ -893,6 +909,7 @@
     if (typeof window.qmfSync === 'function') window.qmfSync();
     if (typeof window.ciSync === 'function') window.ciSync();
     if (typeof window.cfSync === 'function') window.cfSync();
+    if (typeof window.crqSync === 'function') window.crqSync();
     if (typeof window.htSync === 'function') window.htSync();
     if (typeof window.zpSync === 'function') window.zpSync();
     if (typeof window.icdRefresh === 'function') window.icdRefresh();
@@ -1325,7 +1342,8 @@
         return;
       }
       if (tr.dataset.type === 'remark') {
-        rows.push({ _type: 'remark', text: tr.querySelector('.remark-row-input')?.value || '', internal: tr.dataset.internal === '1' });
+        // child：明細の下に付けたリマーク（子リマーク）か。開き直したときに親の明細とつなぎ直す（親を見積書に出さないと一緒に隠れる）
+        rows.push({ _type: 'remark', text: tr.querySelector('.remark-row-input')?.value || '', internal: tr.dataset.internal === '1', child: tr.dataset.parentId ? 1 : 0 });
         return;
       }
       if (tr.dataset.type === 'internal') {
@@ -2343,8 +2361,9 @@
     const cands = _packingPatterns.map((pt, i) => ({ pt, i })).filter(({ pt }) => pt.showInQuote !== false);
     if (cands.length < 2) return null;
     // 自動：輸送モード（FCL／LCL／AIR）が異なる案が 2 つ以上あるときだけ併記する
-    if (flag !== '1' && new Set(cands.map(c => c.pt.mode).filter(Boolean)).size < 2) return null;
-    return cands.map(({ pt, i }) => ({ idx: i, name: pt.name || `パターン${i + 1}`, mode: pt.mode || '' }));
+    const effOf = i => _patternRouteMode(i) || _packingPatterns[i].mode || '';
+    if (flag !== '1' && new Set(cands.map(c => effOf(c.i)).filter(Boolean)).size < 2) return null;
+    return cands.map(({ pt, i }) => ({ idx: i, name: pt.name || `パターン${i + 1}`, mode: effOf(i) }));
   };
 
   // 指定パターンを「表示したとき」の状態で fn を同期実行し、必ず元の状態へ戻す（イベントは発火しない・保存もしない）。
@@ -2366,16 +2385,17 @@
     try {
       _packingActiveIdx = i;
       _packingEntries = pat.entries;
-      if (pat.mode === 'air' && _currentTransport !== 'domestic') {
+      const effMode = _patternRouteMode(i) || pat.mode;   // 採用される航路のモードを優先（2026-12）
+      if (effMode === 'air' && _currentTransport !== 'domestic') {
         _currentTransport = 'air';
         if (sel) sel.value = '航空（AIR）';
         _containerEntries = [];
-      } else if (pat.mode && _currentTransport !== 'domestic') {
+      } else if (effMode && _currentTransport !== 'domestic') {
         _currentTransport = 'sea';
-        _currentSeaSub = pat.mode;
-        const LABELS = { fcl: '海上（FCL）', lcl: '海上（LCL）' };
-        if (sel) sel.value = LABELS[pat.mode];
-        _containerEntries = pat.mode === 'lcl' ? [] : (Array.isArray(pat.containers) ? pat.containers : _containerEntries);
+        _currentSeaSub = effMode;
+        const LABELS = { fcl: '海上（FCL）', lcl: '海上（LCL）', roro: '海上（RORO）', conv: '海上（在来船）' };
+        if (sel) sel.value = LABELS[effMode];
+        _containerEntries = effMode === 'fcl' ? (Array.isArray(pat.containers) ? pat.containers : _containerEntries) : [];
       }
       // 案ごとの貿易条件：行の「適用する貿易条件」の判定も、その案の値で引き直す（イベントは出さず、行の判定だけ更新）
       if (incoSel && pat.incoterms !== undefined && pat.incoterms !== null && pat.incoterms !== incoSel.value) {
@@ -2390,6 +2410,9 @@
       });
       if (typeof window.routesNormalize === 'function') window.routesNormalize();   // 採用は 1 本だけ（Design 42-3）
       window._outputPatternView = i;
+      // この案の航路・輸送モード・コンテナ・物量で、行の「航路未採用」「表示条件外」「貿易条件外」を引き直す（2026-12：
+      // 以前は航路のつなぎがあるときだけ引き直し、表示条件（モード・コンテナ本数など）は開いている案の判定のまま出ていた）
+      if (typeof window.recomputeRowValidity === 'function') window.recomputeRowValidity();
       return fn();
     } finally {
       window._outputPatternView = saved.view;
@@ -2399,7 +2422,45 @@
       (_routeEntries || []).forEach((r, k) => { r.enabled = saved.routes[k]; });
       if (placesSwapped) _writePlaces(savedPlaces, false);
       if (incoSwapped && incoSel) { incoSel.value = savedInco; if (typeof window.rowRefreshIncoterms === 'function') window.rowRefreshIncoterms(); }
+      if (typeof window.recomputeRowValidity === 'function') window.recomputeRowValidity();   // 開いている案の判定へ戻す
     }
+  };
+
+  // 指定した航路（rid）を「採用した」ものとして fn を同期実行し、必ず元へ戻す（イベントは出さない・保存しない）。
+  // 御見積書の画面で、未採用の航路を選んで出すとき／一括で出すときに使う（2026-12）。
+  // 同じ組（片道・往路・復路）のほかの航路は外す。航路にモードがあれば、出力中だけ見積の輸送モードもそれにする。
+  window.withRouteView = function (rid, fn) {
+    const list = _routeEntries || [];
+    const r = rid ? list.find(x => x.rid === rid) : null;
+    if (!r || r.ng) return fn();
+    const sel = document.getElementById('cond-mode');
+    const saved = { routes: list.map(x => x.enabled), transport: _currentTransport, sub: _currentSeaSub, cont: _containerEntries, mode: sel ? sel.value : '' };
+    try {
+      const g = _rGroup(r);
+      list.forEach(x => { if (_rGroup(x) === g) x.enabled = (x === r); });
+      const m = ROUTE_MODES[r.mode] ? r.mode : '';
+      if (m && _currentTransport !== 'domestic' && m !== _curModeKey()) {
+        if (m === 'air') { _currentTransport = 'air'; if (sel) sel.value = '航空（AIR）'; _containerEntries = []; }
+        else {
+          _currentTransport = 'sea'; _currentSeaSub = m;
+          const LABELS = { fcl: '海上（FCL）', lcl: '海上（LCL）', roro: '海上（RORO）', conv: '海上（在来船）' };
+          if (sel) sel.value = LABELS[m];
+          if (m !== 'fcl') _containerEntries = [];
+        }
+      }
+      if (typeof window.recomputeRowValidity === 'function' && ((typeof window.ptRouteHasLinks === 'function' && window.ptRouteHasLinks()))) window.recomputeRowValidity();
+      return fn();
+    } finally {
+      list.forEach((x, k) => { x.enabled = saved.routes[k]; });
+      _currentTransport = saved.transport; _currentSeaSub = saved.sub; _containerEntries = saved.cont;
+      if (sel) sel.value = saved.mode;
+      if (typeof window.recomputeRowValidity === 'function' && ((typeof window.ptRouteHasLinks === 'function' && window.ptRouteHasLinks()))) window.recomputeRowValidity();
+    }
+  };
+  // 御見積書で選べる航路（使用不可も含めて返す・選べないものは ng）
+  window.routeChoicesForDoc = function () {
+    return (_routeEntries || []).map((r, i) => ({ rid: r.rid, idx: i, plan: String(r.plan || '').trim(), carrier: r.carrier || '', mode: ROUTE_MODES[r.mode] ? r.mode : '',
+      label: [r.pol, r.via, r.pod].map(x => String(x || '').trim()).filter(Boolean).join(' → '), adopted: _rAdopted(r), ng: !!r.ng, group: _rGroup(r) })).filter(x => x.rid);
   };
 
   window.setPackingPatternMode = function (mode) {
@@ -2468,6 +2529,7 @@
     _applyPatternQtyLinks(i);
     _applyPatternRouteLinks(i);
     _renderRouteEntries();
+    _applyRouteMode();                  // 採用した航路にモードがあれば、案のモードより航路のモードを使う
     renderQtyPatternBar();
     if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
     if (typeof scheduleSnapshot === 'function') scheduleSnapshot();
@@ -2560,7 +2622,7 @@
     bar.hidden = false;   // 1 つだけのときも常に出す（「＋」から案を足せる入口）
     const act = _packingPatterns[_packingActiveIdx] || {};
     const label = p => p.name || `パターン${_packingPatterns.indexOf(p) + 1}`;
-    const modeOf = p => (p && (p.mode === 'fcl' || p.mode === 'lcl' || p.mode === 'air')) ? p.mode : '';
+    const modeOf = p => { const k = p ? (_patternRouteMode(_packingPatterns.indexOf(p)) || p.mode) : ''; return (k === 'fcl' || k === 'lcl' || k === 'air') ? k : ''; };
     if (tab) tab.dataset.qpat = multi ? (modeOf(act) || 'other') : '';
     if (hd) { hd.hidden = !multi; hd.textContent = multi ? label(act) : ''; hd.title = multi ? '編集中のパターン：' + label(act) : ''; }
     // ブラウザのタブのように並べる（名前のダブルクリックで改名・ドラッグで並べ替え・× で削除・「＋」で追加）
@@ -2581,7 +2643,8 @@
     }).join('');
     const need = document.querySelectorAll('#tableBody .pq-pattern-needs-check').length;
     bar.innerHTML = `<div class="qpat-tabs" role="tablist" aria-label="案（パターン）">${tabs}` +
-      `<button type="button" class="qpat-add" onclick="qpatAddMenu(this)" aria-label="パターンを追加" title="パターンを追加（FCL案・LCL案・AIR案・現在の案のコピー・空の案）">＋</button></div>` +
+      `<button type="button" class="qpat-add" onclick="qpatAddMenu(this)" aria-label="パターンを追加" title="パターンを追加（FCL案・LCL案・AIR案・現在の案のコピー・空の案）">＋</button>` +
+      `<button type="button" class="qpat-cmb" onclick="caseComboOpen()" aria-label="航路とサブコンの組み合わせ" title="案ごとに、使う航路とサブコンの組み合わせを選ぶ">🧩</button></div>` +
       (multi && need ? `<button type="button" class="qpat-need" onclick="jumpToQtyNeedsCheck()" title="他の案では数量が設定されているのに、この案では未設定の行（値は自動では変わりません）。クリックで最初の行へ移動します">⚠ 要確認 ${need} 行</button>` : '') +
       (multi ? `<span class="qpat-legend"><i class="qpat-sw is-linked"></i>この案専用の数量<i class="qpat-sw is-check"></i>他の案だけに設定あり</span>` : '');
     // 編集中のタブが見切れないように、横スクロールを合わせる（ページ自体はスクロールさせない）
@@ -2682,6 +2745,7 @@
       `<div class="qpat-pop-sub">輸送モード</div>` +
       `<div class="qpat-pop-modes">${modeBtn('', '指定なし')}${modeBtn('fcl', 'FCL')}${modeBtn('lcl', 'LCL')}${modeBtn('air', 'AIR')}</div>` +
       `<button type="button" role="menuitem" class="qpat-pop-item" data-qpat-act="dup" onclick="qpatMenuAct('dup')"><b>⧉ 複製</b></button>` +
+      `<button type="button" role="menuitem" class="qpat-pop-item" data-qpat-act="cmb" onclick="qpatMenuAct('cmb')"><b>🧩 航路とサブコンの組み合わせ</b><small>案ごとに使う航路・サブコンを選ぶ</small></button>` +
       `<button type="button" role="menuitem" class="qpat-pop-item" data-qpat-act="vis" onclick="qpatMenuAct('vis')"><b>${shown ? '🔒 見積書に出さない' : '👁 見積書に出す'}</b><small>画面の案としては残ります</small></button>` +
       (only1 ? '' : `<div class="qpat-pop-sep"></div><button type="button" role="menuitem" class="qpat-pop-item is-danger" data-qpat-act="del" onclick="qpatMenuAct('del')"><b>🗑 この案を削除</b></button>`));
     window._qpatMenuIdx = i;
@@ -2691,8 +2755,125 @@
     if (act === 'rename') return setTimeout(() => window.qpatRename(i), 0);
     if (act === 'mode') return window.setPackingPatternMode(v);
     if (act === 'dup') return window.duplicatePackingPattern();
+    if (act === 'cmb') return setTimeout(() => window.caseComboOpen && window.caseComboOpen(), 0);
     if (act === 'vis') return window.togglePackingPatternVisibility(i);
     if (act === 'del') return window.removePackingPattern(i);
+  };
+  // ----- 案ごとの「航路 × サブコンの組み合わせ」（case-combo.js の画面が使う・2026-12） -----
+  // 読む：案・航路・サブコン（とサブコンの中のパターン）の一覧と、案ごとの採用航路・含む/除外。
+  // 紐付けの無い航路・サブコンは「いまの画面の状態」とみなす（patternRowStates／withPatternView と同じ考え方）
+  window.qcmbData = function () {
+    _ensureRouteIds();
+    const has = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+    const active = _packingActiveIdx;
+    const exNow = (key, isPt) => isPt ? (typeof _excludedPatterns !== 'undefined' && _excludedPatterns.has(key)) : (typeof _excludedGroups !== 'undefined' && _excludedGroups.has(key));
+    const groups = [];
+    let cur = null;
+    document.querySelectorAll('#tableBody tr.subcon-group-header, #tableBody tr.subcon-subgroup-header.is-pattern').forEach(h => {
+      if (h.classList.contains('subcon-group-header')) {
+        const key = h.dataset.svKey || '';
+        cur = { key, label: h.dataset.svLabel || '（サブコン未設定）', count: parseInt((h.querySelector('.subcon-group-count') || {}).textContent, 10) || 0, pts: [] };
+        groups.push(cur);
+      } else if (cur && h.dataset.svKey === cur.key) {
+        const pt = h.dataset.ptKey || '';
+        const unset = !pt || pt === '\uFFFE' || h.classList.contains('is-pt-unset');
+        cur.pts.push({ key: cur.key + '\x00' + pt, label: unset ? '（パターンなし）' : pt, unset });
+      }
+    });
+    // パターンが「パターンなし」だけのサブコンは、パターンの行を出さない（サブコンの行と同じ意味になるため）
+    groups.forEach(g => { if (g.pts.length === 1 && g.pts[0].unset) g.pts = []; });
+    const routes = (_routeEntries || []).map((r, k) => ({
+      k, rid: r.rid, ng: !!r.ng, leg: r.leg || '', group: _rGroup(r), mode: r.mode || '',
+      label: String(r.plan || '').trim() || [r.pol, r.via, r.pod].filter(Boolean).join(' → ') || r.carrier || ('航路' + (k + 1)),
+      sub: [r.carrier, r.service].filter(Boolean).join(' · '),
+    }));
+    const cases = _packingPatterns.map((pat, i) => {
+      const gl = pat.groupExcludeLinks || {}, rl = pat.routeLinks || {};
+      const ex = {};
+      groups.forEach(g => {
+        ex[g.key] = i === active ? exNow(g.key, false) : (has(gl, g.key) ? !!gl[g.key] : exNow(g.key, false));
+        g.pts.forEach(p => { ex[p.key] = i === active ? exNow(p.key, true) : (has(gl, p.key) ? !!gl[p.key] : exNow(p.key, true)); });
+      });
+      const on = {};
+      (_routeEntries || []).forEach(r => { on[r.rid] = i === active ? r.enabled !== false : (has(rl, r.rid) ? !!rl[r.rid] : r.enabled !== false); });
+      return { idx: i, name: pat.name || `パターン${i + 1}`, mode: _patternRouteMode(i) || pat.mode || '', active: i === active, shown: pat.showInQuote !== false, ex, on };   // 並べて出すときの対象（getOutputPatternViews と同じ）
+    });
+    return { cases, routes, groups, active };
+  };
+  function _qcmbChanged() {
+    _syncPackingPatternsData();
+    if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
+    if (typeof scheduleSnapshot === 'function') scheduleSnapshot();
+    if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
+  }
+  // 案 i で、サブコン（またはサブコン×パターン）を含める／外す。いま開いている案は画面の切替と同じ処理を通す
+  window.qcmbSetGroup = function (i, key, isPt, exclude) {
+    const pat = _packingPatterns[i]; if (!pat) return;
+    exclude = !!exclude;
+    if (i === _packingActiveIdx) {
+      const now = isPt ? _excludedPatterns.has(key) : _excludedGroups.has(key);
+      if (now !== exclude) { if (isPt) togglePatternExclude(key); else toggleSubconExclude(key); }
+      // 案が 1 つのときは画面の切替が記録しないので、ここで記録する（あとで案を足しても同じ状態から始まる）
+      if (!pat.groupExcludeLinks) pat.groupExcludeLinks = {};
+      pat.groupExcludeLinks[key] = exclude;
+    } else {
+      if (!pat.groupExcludeLinks) pat.groupExcludeLinks = {};
+      pat.groupExcludeLinks[key] = exclude;
+    }
+    _qcmbChanged();
+  };
+  // 案 i で、この航路を採用にする（同じ往路／復路のほかの航路は外す）。rid=null で、その組の採用を外す
+  window.qcmbSetRoute = function (i, rid, group) {
+    const pat = _packingPatterns[i]; if (!pat) return;
+    _ensureRouteIds();
+    const list = _routeEntries || [];
+    if (i === _packingActiveIdx) {
+      const k = list.findIndex(r => r.rid === rid);
+      if (k >= 0) window.adoptRoute(k);
+      else list.forEach((r, kk) => { if (_rGroup(r) === group && r.enabled !== false) window.unsetRoute(kk); });
+    }
+    if (!pat.routeLinks) pat.routeLinks = {};
+    const target = rid ? list.find(r => r.rid === rid) : null;
+    const g = target ? _rGroup(target) : group;
+    list.forEach(r => { if (_rGroup(r) === g) pat.routeLinks[r.rid] = !!rid && r.rid === rid; });
+    _qcmbChanged();
+  };
+  // 🧩 の画面から：名前の変更・輸送モードの変更（開いていない案は案の記録だけ直す）・重ならない名前
+  window.qcmbUniqueName = function (base) {
+    let nm = base, k = 2;
+    while (_packingPatterns.some(pt => pt.name === nm)) nm = base + k++;
+    return nm;
+  };
+  window.qcmbRename = function (i, name) {
+    const pt = _packingPatterns[i]; name = String(name || '').trim().slice(0, 40);
+    if (!pt || !name || pt.name === name) return false;
+    pt.name = name;
+    _renderPackingPatternTabs();
+    if (typeof window.udRefresh === 'function') window.udRefresh();
+    _qcmbChanged();
+    return true;
+  };
+  // 案を並べて出すときに、この案も出すか（🧩 の画面の 👁／🔒・qcmbData の shown と同じ判定で反転する）
+  window.qcmbSetShown = function (i, v) {
+    const pt = _packingPatterns[i]; if (!pt) return;
+    pt.showInQuote = !!v;
+    _renderPackingPatternTabs();
+    if (typeof window.renderQuoteCargoInfo === 'function') window.renderQuoteCargoInfo();
+    _qcmbChanged();
+  };
+  window.qcmbSetMode = function (i, mode) {
+    const pat = _packingPatterns[i]; if (!pat) return;
+    mode = (mode === 'fcl' || mode === 'lcl' || mode === 'air') ? mode : '';
+    if (i === _packingActiveIdx) return window.setPackingPatternMode(mode);
+    if ((pat.mode || '') === mode) return;
+    if (mode === 'fcl' && !Array.isArray(pat.containers)) {
+      const src = _packingPatterns[_packingActiveIdx];
+      pat.containers = (src && Array.isArray(src.containers) ? src.containers : (_containerEntries || [])).map(e => ({ ...e }));
+    }
+    pat.mode = mode || undefined;
+    if (!mode || mode === 'air') delete pat.containers;
+    _renderPackingPatternTabs();
+    _qcmbChanged();
   };
   // 名前をその場で変更（ダブルクリック／メニュー）：入力欄に置き換え、Enter か欄を離れると確定・Esc で取り消し
   window.qpatRename = function (i, ev) {
@@ -2888,8 +3069,9 @@
     if (typeof scheduleSnapshot === 'function') scheduleSnapshot();
   };
 
-  window.addPackingPattern = function () {
-    const name = prompt('新しいパターン名を入力してください（例：パレット梱包の場合）');
+  window.addPackingPattern = function (givenName) {
+    // 名前を渡されたとき（🧩 の画面から）は聞かない
+    const name = typeof givenName === 'string' ? givenName : prompt('新しいパターン名を入力してください（例：パレット梱包の場合）');
     if (name == null) return;   // キャンセル
     // 現パターンが無名・未入力のまま2件目を作ろうとした場合の事故防止に、既定名を補う
     _packingPatterns.forEach((pt, i) => { if (!pt.name) pt.name = `パターン${i + 1}`; });
@@ -2907,12 +3089,12 @@
   };
 
   // 表示中のパターンを複製して新しいパターンを作る（似た構成から差分だけ直したい場合向け）
-  window.duplicatePackingPattern = function () {
+  window.duplicatePackingPattern = function (givenName) {
     _syncActivePatternContainers();   // 複製の元になる、いまのコンテナ指定を確定してから読む
     const src = _packingPatterns[_packingActiveIdx];
     if (!src) return;
     const srcLabel = src.name || `パターン${_packingActiveIdx + 1}`;
-    const name = prompt('複製後のパターン名を入力してください', `${srcLabel}のコピー`);
+    const name = typeof givenName === 'string' ? givenName : prompt('複製後のパターン名を入力してください', `${srcLabel}のコピー`);
     if (name == null) return;   // キャンセル
     _packingPatterns.forEach((pt, i) => { if (!pt.name) pt.name = `パターン${i + 1}`; });
     // 複製元パターンの数量も確定させてから複製する（addPackingPattern と同じ理由）
@@ -2953,10 +3135,10 @@
     if (typeof scheduleSnapshot === 'function') scheduleSnapshot();
   };
 
-  window.removePackingPattern = function (i) {
+  window.removePackingPattern = function (i, opts) {
     if (_packingPatterns.length <= 1 || !_packingPatterns[i]) return;
     const label = _packingPatterns[i].name || `パターン${i + 1}`;
-    if (!confirm(`「${label}」を削除しますか？（このパターンの荷姿・貨物明細のみ削除されます）`)) return;
+    if (!(opts && opts.noConfirm) && !confirm(`「${label}」を削除しますか？（このパターンの荷姿・貨物明細のみ削除されます）`)) return;
     _packingPatterns.splice(i, 1);
     // 削除したものがアクティブだった／それより手前なら index を合わせ直す
     if (_packingActiveIdx >= _packingPatterns.length) _packingActiveIdx = _packingPatterns.length - 1;
@@ -3017,21 +3199,24 @@
     _updatePackingTotals();
   }
 
+  // 荷姿の数値は 0 より小さければ 0 として数える（マイナスを打つと合計が減っていた）
+  function _nn(v) { const n = parseFloat(v); return n > 0 ? n : 0; }
+  function _nq(v) { const n = parseInt(v, 10); return n > 0 ? n : 0; }
   function _rowCbm(e) {
-    const l = parseFloat(e.l) || 0, w = parseFloat(e.w) || 0, h = parseFloat(e.h) || 0;
-    const q = parseInt(e.qty, 10) || 0;
+    const l = _nn(e.l), w = _nn(e.w), h = _nn(e.h);
+    const q = _nq(e.qty);
     return (l * w * h / 1000000) * q; // cm³ → m³
   }
 
   function _updatePackingTotals() {
     let totQty = 0, totCbm = 0, totKg = 0, totVolWt = 0;
     _packingEntries.forEach(e => {
-      const q = parseInt(e.qty, 10) || 0;
+      const q = _nq(e.qty);
       totQty += q;
       totCbm += _rowCbm(e);
-      totKg  += (parseFloat(e.kg) || 0) * q;   // 重量は1個あたり × 個数
+      totKg  += _nn(e.kg) * q;   // 重量は1個あたり × 個数
       // 容積重量(kg) = 長さ×幅×高さ(cm) ÷ 6000 × 個数（航空 CW 用）
-      const l = parseFloat(e.l) || 0, w = parseFloat(e.w) || 0, h = parseFloat(e.h) || 0;
+      const l = _nn(e.l), w = _nn(e.w), h = _nn(e.h);
       totVolWt += (l * w * h / 6000) * q;
     });
     // R/T・CW は SharedCalc に一本化（docs/バグ台帳.md F）。
@@ -3152,10 +3337,10 @@
   function _patternWeightCbm(entries) {
     let kg = 0, cbm = 0, volWt = 0;
     (entries || []).forEach(e => {
-      const q = parseInt(e.qty, 10) || 0;
-      kg  += (parseFloat(e.kg) || 0) * q;
+      const q = _nq(e.qty);
+      kg  += _nn(e.kg) * q;
       cbm += _rowCbm(e);
-      const l = parseFloat(e.l) || 0, w = parseFloat(e.w) || 0, h = parseFloat(e.h) || 0;
+      const l = _nn(e.l), w = _nn(e.w), h = _nn(e.h);
       volWt += (l * w * h / 6000) * q;   // 容積重量(kg)＝L×W×H(cm)÷6000×個数（航空CW用）
     });
     const rt = SharedCalc.lclRt(cbm, kg);
@@ -3775,6 +3960,79 @@
   // 1 本ずつ。往復で往路／復路の指定が無い航路は、従来どおり 1 本目＝往路・2 本目＝復路として 2 本まで）。
   // r.adopt は表示用に同期（'adopt'＝採用・'reject'＝不採用・''＝未定）。物量パターンの航路の紐付け（routeLinks）は enabled のまま。
   function _rAdopted(r) { return !!r && !r.ng && r.enabled !== false; }
+  // ===== 航路ごとの輸送モード（2026-12） =====
+  // r.mode＝'fcl'|'lcl'|'roro'|'conv'|'air'（空＝見積のモードのまま）。採用した航路（往復は往路）のモードが見積の輸送モードになる。
+  // 優先：採用した航路のモード ＞ 物量パターン（案）のモード。② ルートのモードのボタンを押すと、採用中の航路のモードもそれに直す。
+  const ROUTE_MODES = { fcl: 'FCL', lcl: 'LCL', roro: 'RO/RO', conv: '在来船', air: 'AIR' };
+  window.ROUTE_MODES = ROUTE_MODES;
+  function _curModeKey() {
+    if (_currentTransport === 'air') return 'air';
+    if (_currentTransport === 'sea') return ROUTE_MODES[_currentSeaSub] ? _currentSeaSub : 'fcl';
+    return '';
+  }
+  // 見積のモードを決める航路（採用した航路のうち、往復なら往路を先に・無ければ上から 1 本目）
+  function _primaryAdopted(list) {
+    list = list || _routeEntries || [];
+    const ad = list.filter(_rAdopted);
+    if (!ad.length) return null;
+    if (dirIsRound(_currentDirection)) { const o = ad.find(r => r.leg === 'out'); if (o) return o; }
+    return ad[0];
+  }
+  let _routeModeApplying = false;
+  function _applyRouteMode() {
+    if (_currentTransport === 'domestic') return false;
+    const r = _primaryAdopted();
+    if (!r || !ROUTE_MODES[r.mode] || r.mode === _curModeKey()) return false;
+    _routeModeApplying = true;
+    try { setTransport(r.mode); } finally { _routeModeApplying = false; }
+    return true;
+  }
+  window.applyRouteMode = _applyRouteMode;
+  // 明細のパターン → 航路のつなぎ（js/quote/pt-route-link.js）が使う：rid の航路が採用中か（見つからなければ null）
+  window.routeAdoptedByRid = function (rid) { const r = (_routeEntries || []).find(x => x.rid === rid); return r ? _rAdopted(r) : null; };
+  window.routeListForLink = function () {
+    return (_routeEntries || []).map(r => ({ rid: r.rid, plan: String(r.plan || '').trim(), carrier: r.carrier || '', mode: ROUTE_MODES[r.mode] ? r.mode : '',
+      label: [r.pol, r.via, r.pod].map(x => String(x || '').trim()).filter(Boolean).join(' → '), adopted: _rAdopted(r), ng: !!r.ng, leg: r.leg || '' }));
+  };
+  // 航路の採用が変わったら、つないだパターンの明細の「航路未採用」を判定し直す（つなぎが無ければ何もしない）
+  function _ptRouteRefresh() {
+    if (typeof window.ptRouteHasLinks !== 'function' || !window.ptRouteHasLinks()) return;
+    if (typeof scheduleUpdateTotals === 'function') scheduleUpdateTotals();
+    if (typeof window.ptRouteSyncHeaders === 'function') setTimeout(window.ptRouteSyncHeaders, 0);
+  }
+  // 物量パターン i を表示したときに採用される航路のモード（画面は変えない）
+  function _patternRouteMode(i) {
+    const pat = _packingPatterns[i];
+    const links = (pat && pat.routeLinks) || {};
+    const list = (_routeEntries || []).map(r => {
+      const c = Object.assign({}, r);
+      if (r.rid && Object.prototype.hasOwnProperty.call(links, r.rid)) c.enabled = !!links[r.rid];
+      return c;
+    });
+    _routesNormalize(list);
+    const p = _primaryAdopted(list);
+    return p && ROUTE_MODES[p.mode] ? p.mode : '';
+  }
+  window.patternRouteMode = _patternRouteMode;
+  // ② ルートのモードのボタン（人が押したとき）：採用中の航路のモードもそれに合わせる
+  document.addEventListener('click', e => {
+    if (!e.isTrusted) return;
+    const b = e.target.closest && e.target.closest('#seaAirBtns .cond-prim-btn[data-transport]');
+    if (!b) return;
+    setTimeout(() => {
+      const k = b.dataset.transport;
+      if (!ROUTE_MODES[k]) return;
+      const r = _primaryAdopted();
+      if (!r || r.mode === k) return;
+      r.mode = k;
+      _renderRouteEntries(); _routeSaved();
+      if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
+      if (typeof quoteShowToast === 'function') {
+        const nm = String(r.plan || '').trim() || [r.pol, r.pod].filter(Boolean).join(' → ') || r.carrier || '採用中の航路';
+        quoteShowToast('採用中の航路「' + nm + '」の輸送モードも ' + ROUTE_MODES[k] + ' にしました', 'info', 2600);
+      }
+    }, 0);
+  });
   function _rGroup(r) {
     if (!dirIsRound(_currentDirection)) return 'one';
     return r.leg === 'out' || r.leg === 'ret' ? r.leg : 'auto';
@@ -3815,24 +4073,54 @@
       _recordPatternRouteState(k);
     }
     _recordPatternRouteState(i);
-    _routesNormalize(); _renderRouteEntries(); _routeSaved(); _triggerCarrierBmFetch();
+    _routesNormalize(); _renderRouteEntries(); _applyRouteMode(); _routeSaved(); _triggerCarrierBmFetch();
   };
   window.rejectRoute = function (i) {
     const r = _routeEntries[i]; if (!r) return;
     r.enabled = false; r.adopt = 'reject';
     _recordPatternRouteState(i);
-    _routesNormalize(); _renderRouteEntries(); _routeSaved(); _triggerCarrierBmFetch();
+    _routesNormalize(); _renderRouteEntries(); _applyRouteMode(); _routeSaved(); _triggerCarrierBmFetch();
   };
   window.unsetRoute = function (i) {
     const r = _routeEntries[i]; if (!r) return;
     r.enabled = false; r.adopt = '';
     _recordPatternRouteState(i);
-    _routesNormalize(); _renderRouteEntries(); _routeSaved(); _triggerCarrierBmFetch();
+    _routesNormalize(); _renderRouteEntries(); _applyRouteMode(); _routeSaved(); _triggerCarrierBmFetch();
   };
   // 互換：旧ボタン（✓）と同じ入口。採用 ⇔ 未定
   window.cycleRouteAdopt = function (i) {
     const r = _routeEntries[i]; if (!r) return;
     if (_rAdopted(r)) window.rejectRoute(i); else if (r.adopt === 'reject') window.unsetRoute(i); else window.adoptRoute(i);
+  };
+
+  // 航路の複製（2026-12）：中身（キャリア・サービス・POL／経由／POD・ICD・T/T・役割・実運送人・区間・往路／復路・
+  // 使用不可とその理由）をそのまま写した新しい航路を、元の直後に入れる。採用はしない（元の採用はそのまま）。
+  // 案の名前があれば「○○（コピー）」「○○（コピー2）」…。rid は新しく振る（物量パターンの紐付けは持たない＝未定）
+  function _dupPlanName(base) {
+    base = String(base || '').trim(); if (!base) return '';
+    const used = new Set(_routeEntries.map(r => String(r.plan || '').trim()));
+    let n = 1, nm = base + '（コピー）';
+    while (used.has(nm)) { n += 1; nm = base + '（コピー' + n + '）'; }
+    return nm;
+  }
+  window.duplicateRoute = function (i) {
+    const r = _routeEntries[i]; if (!r) return;
+    if (_rlEditIdx != null) window.routeAddCancel();
+    let c; try { c = JSON.parse(JSON.stringify(r)); } catch (e) { c = Object.assign({}, r); }
+    c.rid = _newRouteId();
+    c.enabled = false; c.adopt = '';
+    c.plan = _dupPlanName(r.plan);
+    _routeEntries.splice(i + 1, 0, c);
+    _renderRouteEntries(); _routeSaved(); _triggerCarrierBmFetch();
+    if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
+    const card = document.querySelector('#z2RouteList .z2-rcard[data-i="' + (i + 1) + '"]');
+    if (card) {
+      card.classList.add('is-dup-new');
+      try { card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+      setTimeout(() => card.classList.remove('is-dup-new'), 1600);
+    }
+    if (typeof quoteShowToast === 'function') quoteShowToast('航路を複製しました（採用はしていません。［✎ 直す］で中身を変えられます）', 'success');
+    return i + 1;
   };
 
   // ［⋯］のメニュー
@@ -3851,6 +4139,7 @@
       { t: r.ng ? '使用不可を解除' : '使用不可にする', f: () => toggleRouteNg(i) },
       r.ng ? { t: '理由を直す', f: () => editRouteNgReason(i) } : null,
       '-',
+      { t: '⧉ 複製する', f: () => window.duplicateRoute(i) },
       i > 0 ? { t: '上へ', f: () => moveRouteEntry(i, -1) } : null,
       i < n - 1 ? { t: '下へ', f: () => moveRouteEntry(i, 1) } : null,
       '-',
@@ -3897,12 +4186,22 @@
       const foot = document.createElement('div'); foot.className = 'z2-rl-boxfoot';
       foot.innerHTML = '<span class="z2-rl-boxttl"></span><span class="z2-rl-sp"></span><button type="button" class="z2-rl-cancel" onclick="routeAddCancel()">キャンセル</button>';
       box.insertBefore(foot, box.firstChild);
+      // 航路の名前（案の名前＝r.plan）。id を付けない（gatherAllData が案件の項目として保存しないように）
+      const nm = document.createElement('div'); nm.className = 'z2-rl-namerow';
+      nm.innerHTML = '<label class="z2-rl-nmwrap"><span class="z2-rl-namelbl">航路の名前<small>任意</small></span>'
+        + '<input type="text" class="z2-rl-name" maxlength="40" autocomplete="off" placeholder="例）案1・FCL直行案・ONE経由" title="カードの見出しに出る名前（画面の整理用・見積書には出ません）"></label>'
+        + '<label class="z2-rl-mdwrap"><span class="z2-rl-namelbl">輸送モード</span><select class="z2-rl-mode" title="この航路の輸送モード。採用した航路のモードが、見積の輸送モードになります">'
+        + '<option value="">（見積のモードのまま）</option>'
+        + Object.keys(ROUTE_MODES).map(k => '<option value="' + k + '">' + ROUTE_MODES[k] + '</option>').join('') + '</select></label>';
+      foot.after(nm);
+      nm.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addRouteEntry(); } });
     }
     return box;
   }
   window.routeAddOpen = function () {
     if (_rlEditIdx != null) window.routeAddCancel();
     _rlAdding = true; _renderRouteEntries(true);
+    { const m = _modeEl(); if (m) m.value = _curModeKey(); }   // 新しい航路の輸送モードは、いまの見積のモードから
     const pol = document.getElementById('z2Pol'); if (pol) { pol.focus(); }
   };
   window.routeAddCancel = function () {
@@ -3914,8 +4213,10 @@
     if (typeof onZ2CarrierChange === 'function') onZ2CarrierChange();
   };
   const _FORM_IDS = ['z2Carrier', 'z2Service', 'z2CarrierRole', 'z2ActualCarrier', 'z2Pol', 'z2Via', 'z2Pod', 'z2Icd', 'z2Tt'];
-  function _readForm() { const o = {}; _FORM_IDS.forEach(id => { const e = document.getElementById(id); o[id] = e ? e.value : ''; }); return o; }
-  function _restoreForm(o) { _FORM_IDS.forEach(id => { const e = document.getElementById(id); if (e && o && id in o) e.value = o[id]; }); }
+  function _nameEl() { return document.querySelector('#z2RlBox .z2-rl-name'); }
+  function _modeEl() { return document.querySelector('#z2RlBox .z2-rl-mode'); }
+  function _readForm() { const o = {}; _FORM_IDS.forEach(id => { const e = document.getElementById(id); o[id] = e ? e.value : ''; }); const n = _nameEl(); o.__name = n ? n.value : ''; const m = _modeEl(); o.__mode = m ? m.value : ''; return o; }
+  function _restoreForm(o) { _FORM_IDS.forEach(id => { const e = document.getElementById(id); if (e && o && id in o) e.value = o[id]; }); const n = _nameEl(); if (n && o && '__name' in o) n.value = o.__name; const m = _modeEl(); if (m && o && '__mode' in o) m.value = o.__mode; }
   function _placeRlBox() {
     const card = document.getElementById('zone2Card');
     const list = document.getElementById('z2RouteList');
@@ -3961,6 +4262,7 @@
     if (role) extra.push(_escMulti(role));
     if (r.actualCarrier) extra.push('実運送人 ' + _escMulti(r.actualCarrier));
     if (r.icd) extra.push('🚉 ' + _escMulti(r.icd));
+    const modeTag = ROUTE_MODES[r.mode] ? `<span class="z2-rc-mode is-${r.mode}" title="この航路の輸送モード（採用すると見積の輸送モードになります）">${ROUTE_MODES[r.mode]}</span>` : '';
     const badge = ad ? '<span class="z2-rc-badge is-adopt">✓ 採用</span>' : rej ? '<span class="z2-rc-badge is-reject">不採用</span>' : '';
     // Design 42r-4：使用不可＝赤い札＋2 行目の下に理由 1 行（空なら「理由：未入力」・押すと理由を直す）。採用にはできない
     const ngTag = ng ? '<span class="z2-rc-badge is-ng">🚫 使用不可</span>' : '';
@@ -3975,9 +4277,10 @@
     const canAdopt = !ad && !ng;
     const cls = 'z2-rcard' + (ad ? ' is-adopt' : '') + (rej ? ' is-reject' : '') + (ng ? ' is-ng' : '');
     return `<div class="${cls}" data-i="${i}">`
-      + `<div class="z2-rc-head"><span class="z2-route-drag z2-rc-drag" title="ドラッグして並び替え">⠿</span>${nameHtml}${badge}${_legBtn(r, i)}${ngTag}<span class="z2-rl-sp"></span>`
+      + `<div class="z2-rc-head"><span class="z2-route-drag z2-rc-drag" title="ドラッグして並び替え">⠿</span>${modeTag}${nameHtml}${badge}${_legBtn(r, i)}${ngTag}<span class="z2-rl-sp"></span>`
       + (canAdopt ? `<button type="button" class="z2-rc-link z2-rc-adopt" onclick="adoptRoute(${i})">採用にする</button>` : '')
       + `<button type="button" class="z2-rc-edit" onclick="editRouteEntry(${i})">✎ 直す</button>`
+      + `<button type="button" class="z2-rc-edit z2-rc-dup" onclick="duplicateRoute(${i})" title="この航路を複製する（採用はしない）">⧉ 複製</button>`
       + `<button type="button" class="z2-rc-more" onclick="openRouteMenu(${i}, this)" title="そのほかの操作" aria-haspopup="menu">⋯</button></div>`
       + `<div class="z2-rc-line">${line}</div>` + ngWhy
       + (extra.length ? `<div class="z2-rc-extra">${extra.join(' · ')}</div>` : '')
@@ -3999,6 +4302,7 @@
     _closeRcMenu();
     list.innerHTML = _routeEntries.map((r, i) => (_rlEditIdx === i ? '<div class="z2-rl-slot"></div>' : _routeCardHtml(r, i))).join('');
     _placeRlBox();
+    _ptRouteRefresh();
     if (typeof window.renderQuoteCarrierLinks === 'function') window.renderQuoteCarrierLinks();
     // パターン入力の候補（ptSuggestions）に航路（POL→via→POD）を供給：表記揺れ防止
     const dl = document.getElementById('ptSuggestions');
@@ -4072,6 +4376,10 @@
     const via = (document.getElementById('z2Via')?.value || '').trim();
     const pod = (document.getElementById('z2Pod')?.value || '').trim();
     const tt  = (document.getElementById('z2Tt')?.value || '').trim();
+    const plan = (_nameEl()?.value || '').trim().slice(0, 40);   // 航路の名前（案の名前）
+    // 航路の輸送モード：箱が開いていれば欄の値、航路がまだ無いとき（最初の入力欄）は、いまの見積のモード
+    const boxOpen = _routeEntries.length > 0;
+    const mode = boxOpen ? (ROUTE_MODES[_modeEl()?.value] ? _modeEl().value : '') : _curModeKey();
     const icd = (document.getElementById('z2Icd')?.value || '').trim();   // ICD（インランドデポ）：POD の国がインドのとき（js/icd.js）。POL/POD と同じく、次の航路追加のあとも残す
     if (!carrier && !pol && !pod) {
       if (typeof quoteShowToast==='function') quoteShowToast('⚠️ キャリアまたはPOL/PODを入力してください', 'warn', 1800);
@@ -4080,10 +4388,11 @@
     // carrier=契約先（ブッキング/支払先）、carrierRole=その役割、actualCarrier=実運送人（実際の船会社）
     if (_rlEditIdx != null && _routeEntries[_rlEditIdx]) {
       // ✎ 直す：その場で書き換える（採用・不採用・使用不可・案の名前・区間・往路／復路・rid はそのまま）
-      Object.assign(_routeEntries[_rlEditIdx], { carrier, service, carrierRole, actualCarrier, pol, via, pod, icd, tt });
+      Object.assign(_routeEntries[_rlEditIdx], { carrier, service, carrierRole, actualCarrier, pol, via, pod, icd, tt, plan, mode });
       _rlEditIdx = null; _rlEditBackup = null; _rlAdding = false;
       _renderRouteEntries();
       _clearCarrierFields();
+      _applyRouteMode();
       _routeSaved(); _triggerCarrierBmFetch();
       return;
     }
@@ -4091,7 +4400,7 @@
     _pendingRouteFlags = null;
     // 新しい航路は、同じグループにまだ採用が無ければ採用、あれば未定（採用は 1 本だけ）
     const _nr = { carrier, service, carrierRole, actualCarrier, pol, via, pod, icd, tt,
-                  enabled: flags.enabled, ng: flags.ng, ngReason: flags.ngReason, rid: flags.rid || _newRouteId(), leg: flags.leg || '', plan: flags.plan || '', adopt: flags.adopt || '', segs: Array.isArray(flags.segs) ? flags.segs : [] };
+                  enabled: flags.enabled, ng: flags.ng, ngReason: flags.ngReason, rid: flags.rid || _newRouteId(), leg: flags.leg || '', plan: plan || flags.plan || '', adopt: flags.adopt || '', segs: Array.isArray(flags.segs) ? flags.segs : [], mode: mode || flags.mode || '' };
     if (_nr.enabled && !_nr.ng) {
       const g = _rGroup(_nr);
       if (_routeEntries.filter(x => _rAdopted(x) && _rGroup(x) === g).length >= _rGroupMax(g)) { _nr.enabled = false; _nr.adopt = ''; }
@@ -4103,6 +4412,7 @@
     }
     _renderRouteEntries();
     _clearCarrierFields();
+    _applyRouteMode();
     document.getElementById('z2Pol')?.focus();   // 欄の並び（POL → POD → キャリア）の先頭へ
     _routeSaved();
     _triggerCarrierBmFetch();
@@ -4119,6 +4429,7 @@
     if (actualEl) { actualEl.value = ''; }
     const ttEl = document.getElementById('z2Tt');
     if (ttEl) { ttEl.value = ''; }
+    const nmEl = _nameEl(); if (nmEl) nmEl.value = '';
     if (typeof onZ2CarrierChange === 'function') onZ2CarrierChange();
   }
 
@@ -4197,6 +4508,7 @@
     set('z2Tt', r.tt);
     _rlEditIdx = i; _rlAdding = false;
     _renderRouteEntries(true);
+    { const n = _nameEl(); if (n) n.value = r.plan || ''; const m = _modeEl(); if (m) m.value = ROUTE_MODES[r.mode] ? r.mode : ''; }
     if (typeof onZ2CarrierChange === 'function') onZ2CarrierChange();
     if (typeof window.icdRefresh === 'function') window.icdRefresh();
     if (typeof window.rfOpenCarrier === 'function') window.rfOpenCarrier();
@@ -4221,6 +4533,7 @@
         carrier: src.carrier || '', service: src.service || '',
         carrierRole: src.carrierRole || '', actualCarrier: src.actualCarrier || '',
         pol: src.pol || '', via: src.via || '', pod: src.pod || '', icd: src.icd || '', tt: src.tt || '',
+        mode: ROUTE_MODES[src.mode] ? src.mode : '',
         enabled: src.ng ? false : src.enabled !== false, ng: !!src.ng, ngReason: src.ng ? (src.ngReason || '') : '',
         rid: _newRouteId(), leg: ''
       };
@@ -4771,7 +5084,7 @@ window.appendQuoteRows = function(rowObjects) {
       const tr = tbody.lastElementChild;
       const inp = tr?.querySelector('.remark-row-input');
       if (inp) inp.value = row.text || '';
-      if (tr && parentTr) tr.dataset.parentId = parentTr.id.replace('row-', '');
+      if (tr && parentTr && row.child !== 0) tr.dataset.parentId = parentTr.id.replace('row-', '');
       return;
     }
     if (row._type === 'internal') {

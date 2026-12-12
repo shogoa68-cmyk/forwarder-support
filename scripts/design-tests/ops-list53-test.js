@@ -132,7 +132,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await shot('checklist', '#opmModal .opm-box');
   await p.evaluate(() => document.querySelectorAll('#opmModal .opm-step [data-opm="menu"]')[2].click()); await p.waitForTimeout(200);
   const menu = await p.evaluate(() => { const m = document.querySelector('#opmModal .opm-menu:not([hidden])'); return m ? [...m.querySelectorAll('button')].map(b => b.textContent) : null; });
-  ok('［⋯］：詳細を開く／名前を変える／期限を変える／担当を変える／上へ／下へ／複製する／削除', !!menu && menu.join('|') === '詳細を開く|名前を変える|期限を変える|担当を変える|上へ|下へ|複製する|削除', menu);
+  ok('［⋯］：詳細を開く／名前を変える／期限を変える／担当を変える／コアポイント／上へ／下へ／複製する／削除', !!menu && menu.join('|') === '詳細を開く|名前を変える|期限を変える|担当を変える|🏐 コアポイントにする（ボールは相手側）|上へ|下へ|複製する|削除', menu);
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   ok('Esc はまず［⋯］だけ閉じる', await p.evaluate(() => !document.querySelector('#opmModal .opm-menu:not([hidden])') && !document.getElementById('opmModal').hidden));
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);

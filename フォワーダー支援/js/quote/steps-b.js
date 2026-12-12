@@ -21,8 +21,12 @@
   function put(el, parent, before) {
     if (!el || !parent) return;
     if (!marks.has(el) && el.parentNode && !el.dataset.sbNew) { const c = document.createComment('sb:' + (el.id || el.className || '')); el.parentNode.insertBefore(c, el); marks.set(el, c); }
+    if (before === el) return;   // 自分の前へ入れ直すと毎回 DOM が動く（画面全体の再計算になる）
     if (el.parentNode !== parent || (before !== undefined && el.nextSibling !== before)) parent.insertBefore(el, before || null);
   }
+  // 同じ値なら書かない（:has() の規則が多く、1 つの書き換えでも画面全体のスタイルの再計算になるため）
+  function hid(el, v) { if (el && el.hidden !== !!v) el.hidden = !!v; }
+  function att(el, k, v) { if (el && el.getAttribute(k) !== v) el.setAttribute(k, v); }
   function restoreAll() {
     marks.forEach((c, el) => { if (c.parentNode) { c.parentNode.insertBefore(el, c); c.remove(); } });
     marks.clear();
@@ -106,25 +110,25 @@
   function renderRows(n) {
     (DEFS[n] || []).forEach(d => {
       const r = rowEl(n, d), vis = !d.show || d.show();
-      r.hidden = !vis;
+      hid(r, !vis);
       const [v, muted] = d.val ? d.val() : ['', false];
       const l = r.querySelector('.sb-l'), b = r.querySelector('.sb-v'), op = r.querySelector('.sb-op'), rh = r.querySelector('.sb-rh'), body = r.querySelector('.sb-rb');
       if (l.textContent !== d.label) l.textContent = d.label;
       const vt = v || (d.op === 'sw' ? '使わない' : 'なし');
       if (b.textContent !== vt) b.textContent = vt;
       b.classList.toggle('is-muted', !v || !!muted);
-      b.title = vt;
+      if (b.title !== vt) b.title = vt;
       const isOpen = d.body && open[n] === d.k;
       let o = d.op;
       if (d.op === 'sw') o = '';
       else if (d.body && d.op !== '›') o = isOpen ? '▴' : d.op;
       if (op.textContent !== o) op.textContent = o;
       op.classList.toggle('sb-sw', d.op === 'sw'); op.classList.toggle('is-on', d.op === 'sw' && !!(d.swOn && d.swOn()));
-      rh.setAttribute('aria-expanded', d.body ? String(!!isOpen) : 'false');
-      if (d.op === 'sw') { rh.setAttribute('role', 'switch'); rh.setAttribute('aria-checked', String(!!(d.swOn && d.swOn()))); }
-      if (d.body) { d.body().forEach(el => el && put(el, body)); body.hidden = !isOpen; }
+      att(rh, 'aria-expanded', d.body ? String(!!isOpen) : 'false');
+      if (d.op === 'sw') { att(rh, 'role', 'switch'); att(rh, 'aria-checked', String(!!(d.swOn && d.swOn()))); }
+      if (d.body) { d.body().forEach(el => el && put(el, body)); hid(body, !isOpen); }
       r.classList.toggle('is-open', !!isOpen);
-      if (d.tone) r.dataset.tone = d.tone(); else delete r.dataset.tone;
+      if (d.tone) { const tn = d.tone(); if (r.dataset.tone !== tn) r.dataset.tone = tn; } else if ('tone' in r.dataset) delete r.dataset.tone;
     });
   }
 
@@ -161,6 +165,7 @@
     const perLab = document.querySelector('.ci-cell-person .quote-field > label');
     if (!onB) return;
     if (cust && custLab) put(cust, custLab);
+    const card = $('qfCustomerCardBtn'); if (card && custLab) put(card, custLab);
     if (refEdit && refLab) put(refEdit, refLab);
     if (perLab) setText(perLab, 'ご担当者 <span class="req-mark" aria-hidden="true">*</span><span class="sb-note">敬称は自動</span>');
     const memo = $('ciMemoBtn'); if (memo) memo.classList.toggle('sb-has-memo', !!val('qf-memo'));
@@ -273,7 +278,7 @@
       const tot = '個数 ' + (txt($('cdTotQty')) || '0') + ' ・ R/T ' + (txt($('cdTotRt')) || '0.000') + ' ・ CW ' + (txt($('cdTotCw')) || '0') + ' kg ・ CBM ' + (txt($('cdTotCbm')) || '0.000');
       const h = '<b>荷姿・貨物明細</b><span class="sb-note">' + (first ? '' : '任意（FCL）') + '</span>' + (first ? '' : '<span class="sb-pack-tog">' + (open ? '▾ 畳む' : '▸ 開く') + '</span>') + '<span class="sb-pack-tot">' + tot + '</span>';
       if (hd.innerHTML !== h) hd.innerHTML = h;
-      hd.setAttribute('aria-expanded', String(open)); hd.classList.toggle('is-static', first);
+      att(hd, 'aria-expanded', String(open)); hd.classList.toggle('is-static', first);
       // 合計の行：［→ 費用に数量を入れる ▾］［⋯］
       const td = pf.querySelector('.cargo-detail-derived td');
       if (td && !$('sbReflect')) {
@@ -327,7 +332,7 @@
     const act = btns ? [...btns.querySelectorAll('.preset-btn.active:not(.preset-btn-suggest)')] : [];
     const h = act.map((b, i) => '<span class="sb-chip">' + esc(txt(b).replace(/✕$/, '').trim()) + '<button type="button" data-i="' + i + '" aria-label="外す" title="この定型文を外す">✕</button></span>').join('');
     if (chips.dataset.h !== h) { chips.dataset.h = h; chips.innerHTML = h; }
-    chips.hidden = !act.length;
+    hid(chips, !act.length);
     const acts = body.querySelector('.remark-actions');
     if (acts) put(chips, body, acts.nextSibling); else put(chips, body);
     // 文章の欄：最初は 6 行、入力に合わせて伸びる（上限は画面の半分）
@@ -385,8 +390,8 @@
       const out = $('e2Out'), slot = aside.querySelector('.sb-out-slot');
       if (out && slot && n === 5) put(out, slot);
       leftBasic(n === 1); leftRoute(n === 2); leftCargo(n === 3); leftRemark(n === 5);
-      [1, 2, 3, 5].forEach(k => { const p = aside.querySelector('.sb-panel[data-sb="' + k + '"]'); if (p) p.hidden = k !== n; if (k === n) renderRows(k); });
-      aside.hidden = ![1, 2, 3, 5].includes(n);
+      [1, 2, 3, 5].forEach(k => { const p = aside.querySelector('.sb-panel[data-sb="' + k + '"]'); if (p) hid(p, k !== n); if (k === n) renderRows(k); });
+      hid(aside, ![1, 2, 3, 5].includes(n));
       if (tab) { const sub = SUBS[n] || ''; if (tab.dataset.sbSub !== sub) tab.dataset.sbSub = sub; }
       const hd = $('e2Head'); if (hd) { let s = $('sbSub'); if (!s) { s = document.createElement('span'); s.id = 'sbSub'; } if (s.parentNode !== hd) hd.appendChild(s); if (s.textContent !== (SUBS[n] || '')) s.textContent = SUBS[n] || ''; }
       if (n === 3) headMore(); else { const m = $('sbHeadMore'); if (m) m.remove(); }
@@ -409,7 +414,8 @@
     document.addEventListener('change', e => { if (isB() && e.target && e.target.closest && e.target.closest('#tab-quote-make')) kick(); }, true);
     document.addEventListener('click', e => { if (isB() && e.target && e.target.closest && e.target.closest('#tab-quote-make')) kick(); }, true);
     window.addEventListener('resize', () => { if (isB()) { fitHeight(); grow(); } });
-    setInterval(() => { if (on() && isB()) refresh(); }, 1200);
+    // 見えていないとき（別のタブ・御見積書の画面を開いている間）は見直さない（軽量化）
+    setInterval(() => { if (document.hidden || document.querySelector('#quoteDocOverlay.open, #previewOverlay.open')) return; if (on() && isB()) refresh(); }, 1200);
     refresh();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

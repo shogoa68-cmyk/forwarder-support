@@ -37,6 +37,7 @@
         '<button type="button" class="fh-main" data-act="merge">' + (m ? 'まとめるを申請' : 'この名前にまとめる') + '</button>';
     } else if (!isSyn && chips[0] && !chips[0].voted) {
       bar.innerHTML = '<button type="button" class="fh-main" data-act="reg">' + (m ? '登録を申請' : '☆ マスターに登録') + '</button>';
+      tr.classList.add('fh-single-new');   // 表記ゆれの無い未登録の行：下の表記の行（同じ名前・同じ登録ボタン）は出さず、［⋯ その他］の中だけ「→ 別名にする」を出す
     }
     bar.insertAdjacentHTML('beforeend', '<button type="button" class="fh-more" aria-expanded="false">⋯ その他 ▾</button>');
     cell.insertBefore(bar, cell.firstChild);
@@ -49,19 +50,20 @@
     tr.querySelectorAll('.stats-chip').forEach(c => {
       const v = c.querySelector('.stats-vote-btn'), sy = c.querySelector('.stats-syn-star');
       if (!v || !sy || c.querySelector('.fh-star1')) return;
-      const one = document.createElement('button'); one.type = 'button'; one.className = 'fh-star1';
+      const one = document.createElement('button'); one.type = 'button'; one.className = 'fh-star1'; one.title = 'マスターに登録／代表名にする';
       one.textContent = (v.classList.contains('stats-voted') || sy.classList.contains('on')) ? '⭐ 登録' : '☆ 登録';
       one.addEventListener('click', e => { e.stopPropagation(); starSheet(c, v, sy); });
       v.parentNode.insertBefore(one, v);
     });
   }
-  // Design 42r-3：1 つめは「自分の 1 票」、2 つめは「マスターに登録」（承認制のメンバーは押せない理由を 1 行）
+  // 2 つの登録の違いを言葉で分ける（2026-12）：1 つめ＝マスターに登録（master_votes・1 票で入力候補に出る）／
+  // 2 つめ＝代表名にする（synonym_groups の代表＝書き方違いの名前をこの名前にまとめるとき）。承認制のメンバーは 2 つめを押せない理由を 1 行
   function starOpts(voted, canon) {
     const restricted = typeof window.statsAliasNeedsApproval === 'function' && !!window.statsAliasNeedsApproval();
-    const o1 = '<button type="button" class="fh-star-opt" data-k="v"><b>' + (voted ? '★ 1票を入れています（取り消す）' : '☆ 自分の1票を入れる') + '</b><small>票が集まると、マスターに入れる候補になります</small></button>';
+    const o1 = '<button type="button" class="fh-star-opt" data-k="v"><b>' + (voted ? '⭐ マスターに登録済み（外す）' : '☆ マスターに登録') + '</b><small>' + (voted ? 'マスターから外すと、入力候補に出なくなります' : 'チームの入力候補に出るようになります（ふつうはこちら）') + '</small></button>';
     const o2 = restricted
-      ? '<button type="button" class="fh-star-opt" disabled><b>☆ マスターに登録（チームで使う）</b><small>マスターへの登録は管理者が行います（名前をまとめるときは「まとめるを申請」から）</small></button>'
-      : '<button type="button" class="fh-star-opt" data-k="s"><b>' + (canon ? '⭐ マスターの設定を外す' : '☆ マスターに登録（チームで使う）') + '</b><small>' + (canon ? 'チームの候補から外れます' : 'すぐにチームの候補に出ます') + '</small></button>';
+      ? '<button type="button" class="fh-star-opt" disabled><b>☆ 代表名にする（別名をまとめるとき）</b><small>代表名の設定は管理者が行います（名前をまとめるときは「まとめるを申請」から）</small></button>'
+      : '<button type="button" class="fh-star-opt" data-k="s"><b>' + (canon ? '⭐ 代表名の設定を外す' : '☆ 代表名にする（別名をまとめるとき）') + '</b><small>' + (canon ? 'この名前にまとめていた別名もすべて外れます' : '「ＣＭＡ ＣＧＭ」と「CMA CGM」のような書き方違いを、この名前にまとめる準備をします') + '</small></button>';
     return '<div class="fh-star-opts">' + o1 + o2 + '</div>';
   }
   function starSheet(chip, v, sy) {

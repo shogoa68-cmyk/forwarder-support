@@ -26,6 +26,7 @@ for (const p of [
   '/API/v2/ColinsViewers/GetImportVessels/JPTYO', '/API/v2/ColinsViewers/GetExportVessels/JPYOK',
   '/API/v2/Terminals/GetList', '/API/v2/Terminals/Get/TYOAJ00C',
   '/API/v2/Master/NotifiableOperations/GetList', '/API/v2/Master/NotifiableOperations/Get/OP-001',
+  '/API/v2/Trades/Reports/GetList/EXP_2026110100000001', '/API/v2/Trades/Reports/Get/R-123', '/API/v2/Trades/Reports/GetCreatable/EXP_1',
 ]) ok(L.matchAllowed(p) !== null, '許可される: ' + p);
 // 不許可：書き込み系・別の API・すり抜けの工夫
 for (const p of [
@@ -42,7 +43,15 @@ for (const p of [
   '/API/v2/Organizations/UsedWebhooks/NotifyOperations/GetList/U1', '/API/v2/Organizations/UsedWebhooks/NotifyOperations/Register',
   '/API/v2/Master/NotifiableOperations/Register', '/API/v2/Master/NotifiableOperations/GetList/x',
   '/API/v2/Trades/Histories/GetNotifyOperationByWebhooksAdmin/H1', '/API/v2/Trades/Histories/MarkAsRead',
+  // 帳票の書き込み（作成・保存・提出・ロック・削除）は GET の口から呼べない。組織 ID を画面から付けるのも不可
+  '/API/v2/Reports/BookingRequests/Create', '/API/v2/Reports/ShippingInstructions/Update/R1', '/API/v2/Reports/ShippingInstructions/Submit/R1',
+  '/API/v2/Reports/ShippingInstructions/Lock/R1', '/API/v2/Reports/ShippingInstructions/Delete/R1', '/API/v2/Reports/ShippingInstructions/Get/R1',
+  '/API/v2/Trades/Reports/GetCreatable/EXP_1/ORG1', '/API/v2/Trades/Reports/GetWarehouseConfirmationList/EXP_1',
 ]) ok(L.matchAllowed(p) === null, '不許可: ' + String(p));
+eq(L.withOrgPath('Trades/Reports/Creatable', '/API/v2/Trades/Reports/GetCreatable/EXP_1', 'ORG_01'), '/API/v2/Trades/Reports/GetCreatable/EXP_1/ORG_01', '作れる帳票：組織 ID はサーバーが付ける');
+eq(L.withOrgPath('Trades/Reports/Creatable', '/API/v2/Trades/Reports/GetCreatable/EXP_1', ''), null, '作れる帳票：組織 ID が無ければ呼ばない');
+eq(L.withOrgPath('Trades/Reports/Creatable', '/API/v2/Trades/Reports/GetCreatable/EXP_1', 'a/b'), null, '作れる帳票：組織 ID の形が違えば呼ばない');
+eq(L.withOrgPath('Trades/Search', '/API/v2/Trades/Search', 'ORG_01'), '/API/v2/Trades/Search', 'ほかの API はそのまま');
 ok(L.ALLOWED_GET.every((a) => !/Send|Reply|Edit|Delete|Create|Register|Update|Set|Submit|Lock/.test(a.name)), '許可リストに書き込み系の名前が無い');
 
 // クエリ
@@ -146,7 +155,7 @@ function makeEnv(extra = {}) {
   return env;
 }
 
-function load(env, fetchImpl, { member = true, user = 'taro@example.com', sb = null } = {}) {
+function load(env, fetchImpl, { member = true, user = 'taro@example.com', sb = null, role = 'member' } = {}) {
   // CP_TARGET=single … ダッシュボード貼り付け用の 1 枚版（supabase/cp-proxy-single/index.ts）を試験する
   const entry = process.env.CP_TARGET === 'single' ? path.join(dir, '../../cp-proxy-single/index.ts') : path.join(dir, 'index.ts');
   const src = readFileSync(entry, 'utf8').replace(/^import .*$/gm, '');
@@ -155,11 +164,16 @@ function load(env, fetchImpl, { member = true, user = 'taro@example.com', sb = n
   const DenoFake = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
   const createClient = (_url, key) => (key === 'SERVICE-KEY-123' && sb) ? sb : ({
     auth: { getUser: async () => (user ? { data: { user: { email: user } }, error: null } : { data: null, error: { message: 'x' } }) },
-    rpc: async () => ({ data: member, error: null }),
+    rpc: async (name) => ({ data: name === 'get_my_role' ? role : member, error: null }),
   });
-  const fn = new Function('Deno', 'createClient', 'safeEqual', 'runWatchBatch', 'allowRate', 'backoffMs', 'buildQuery', 'classifyStatus', 'matchAllowed', 'truncate', 'isOriginAllowed', 'parseOrigins', 'formBody', 'resolveConfig', 'tokenFromResponse', 'fetch', 'setTimeout', 'console', js);
+  // 1 枚版は logic.ts の中身を含むので、const の名前（ORG_ID_RE・REPORT_TYPES）は引数に渡さない（同じ名前の宣言がぶつかるため）
+  const single = process.env.CP_TARGET === 'single';
+  const deps = { safeEqual: L.safeEqual, runWatchBatch: WT.runWatchBatch, allowRate: L.allowRate, backoffMs: L.backoffMs, buildQuery: L.buildQuery, classifyStatus: L.classifyStatus, matchAllowed: L.matchAllowed, truncate: L.truncate, isOriginAllowed: L.isOriginAllowed, parseOrigins: L.parseOrigins, formBody: L.formBody, resolveConfig: L.resolveConfig, tokenFromResponse: L.tokenFromResponse, findSameTrade: L.findSameTrade, validateTradeCreate: L.validateTradeCreate, withOrgPath: L.withOrgPath, writeOpPath: L.writeOpPath, reportOpPath: L.reportOpPath, validateReportKeys: L.validateReportKeys, otherPartners: L.otherPartners, findReport: L.findReport, applyKeysToReport: L.applyKeysToReport };
+  if (!single) Object.assign(deps, { ORG_ID_RE: L.ORG_ID_RE, REPORT_TYPES: L.REPORT_TYPES });
+  const names = Object.keys(deps);
+  const fn = new Function('Deno', 'createClient', ...names, 'fetch', 'setTimeout', 'console', js);
   const noWait = (cb) => { cb(); return 0; };
-  fn(DenoFake, createClient, L.safeEqual, WT.runWatchBatch, L.allowRate, L.backoffMs, L.buildQuery, L.classifyStatus, L.matchAllowed, L.truncate, L.isOriginAllowed, L.parseOrigins, L.formBody, L.resolveConfig, L.tokenFromResponse, fetchImpl, noWait, { log() {}, error() {}, warn(m) { warnings.push(String(m)); } });
+  fn(DenoFake, createClient, ...names.map((k) => deps[k]), fetchImpl, noWait, { log() {}, error() {}, warn(m) { warnings.push(String(m)); } });
   return handler;
 }
 
@@ -365,6 +379,18 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
   await call(h, { action: 'get', path: '/API/v2/Trades/Histories/GetList' });
   eq([f.client().length, f.user().length], [1, 1], 'トークンは使い回す（どちらも取得は 1 回だけ）');
 }
+// 作れる帳票の種類：組織 ID はサーバーの設定から付ける（画面は知らない）
+{
+  const f = net({ api: () => R(200, [{ reportCode: 'SI', reportName: '船積依頼書' }]) });
+  const r = await call(load(makeEnv({ CP_ORGANIZATION_ID: 'ORG_01' }), f), { action: 'get', path: '/API/v2/Trades/Reports/GetCreatable/EXP_1' });
+  eq([r.status, r.j.api], [200, 'Trades/Reports/Creatable'], '作れる帳票：成功');
+  eq(f.api()[0].url, 'https://api.cyber-port.net/API/v2/Trades/Reports/GetCreatable/EXP_1/ORG_01', '作れる帳票：組織 ID を付けて呼ぶ');
+  const f2 = net();
+  const r2 = await call(load(makeEnv(), f2), { action: 'get', path: '/API/v2/Trades/Reports/GetCreatable/EXP_1' });
+  eq([r2.status, r2.j.error, f2.api().length], [503, 'cp_not_configured', 0], '作れる帳票：組織 ID が無ければ呼ばない');
+  const r3 = await call(load(makeEnv({ CP_ORGANIZATION_ID: 'ORG_01' }), net()), { action: 'get', path: '/API/v2/Trades/Reports/GetCreatable/EXP_1/ORG_X' });
+  eq(r3.j.error, 'path_not_allowed', '作れる帳票：画面から組織 ID を付けると拒否');
+}
 // 許可されない API は、相手先に届かない
 {
   const f = net();
@@ -517,6 +543,18 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
   const eu = st.updates.find((x) => x[0] === 'cp_watch_targets')[1];
   ok(eu.last_status === 'error' && eu.consecutive_errors === 2 && !('snapshot' in eu) && /upstream/.test(eu.last_error || ''), '失敗：連続失敗 1→2・写しは更新しない・理由を記録');
 
+  // 該当なし：理由を state_note に残す（写しは触らない）
+  st = st0();
+  h = load(makeEnv({ CP_WATCH_SECRET: WS, SUPABASE_SERVICE_ROLE_KEY: SK }), net({ api: () => R(200, []) }), { sb: mkSb(st) });
+  r = await runW(h, { action: 'watch_run' });
+  const nu = st.updates.find((x) => x[0] === 'cp_watch_targets')[1];
+  ok(nu.last_status === 'nodata' && /COLINS/.test(nu.state_note || '') && !('snapshot' in nu), '該当なし：理由を残し、写しは触らない');
+  st = st0(); st.targets = [{ preset_id: 'tr2', source: 'trade', trade_no: 'EXP2612001-00', direction: 'export', bl_no: null, booking_no: null, container_nos: [], snapshot: null, consecutive_errors: 0, state: 'active' }];
+  h = load(makeEnv({ CP_WATCH_SECRET: WS, SUPABASE_SERVICE_ROLE_KEY: SK }), net({ api: () => R(200, []) }), { sb: mkSb(st) });
+  await runW(h, { action: 'watch_run' });
+  const nu2 = st.updates.find((x) => x[0] === 'cp_watch_targets')[1];
+  ok(nu2.last_status === 'nodata' && /番号がまだ登録されていません/.test(nu2.state_note || ''), '番号の無い取引：まだ番号が無いことを残す');
+
   // 追跡の終わり：状態の変化が記録される
   st = st0();
   const retRec = JSON.parse(JSON.stringify(impRec)); retRec.emptyContainerReturn.actualAt = new Date(NOW - 3600000).toISOString();
@@ -547,6 +585,190 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
   h = load(makeEnv({ CP_WATCH_SECRET: WS, SUPABASE_SERVICE_ROLE_KEY: SK }), net({ api: (init, u) => (u.includes('ImportContainers') ? R(200, [impRec]) : R(200, [])) }), { sb: mkSb(st) });
   r = await runW(h, { action: 'watch_run' });
   eq([r.status, r.j.summary.saveErrors], [200, 1], '保存に失敗しても入口は落ちない・件数を返す');
+}
+
+// ============ ③ 書き込み（取引の作成・管理者だけ） ============
+{
+  // 形の確認
+  const V = (o, org = 'ORG_01') => L.validateTradeCreate(o, org);
+  eq(V({ tradeType: 'Export', tradeName: ' exp2611303-00 ' }), { ok: true, body: { organizationId: 'ORG_01', tradeType: 'Export', tradeName: 'exp2611303-00' } }, '書き込み：取引名は前後の空白を外す');
+  ok(V({ tradeType: 'Export', tradeName: 'EXP1' }, '').ok === false, '書き込み：組織 ID が無ければ断る');
+  ok(V({ tradeType: 'Export', tradeName: 'EXP1' }, 'a/b').ok === false, '書き込み：組織 ID の形が違えば断る');
+  ok(V({ tradeType: 'Both', tradeName: 'EXP1' }).ok === false, '書き込み：種別は Export／Import だけ');
+  ok(V({ tradeType: 'Export', tradeName: '' }).ok === false, '書き込み：取引名が空なら断る');
+  ok(V({ tradeType: 'Export', tradeName: 'x'.repeat(101) }).ok === false, '書き込み：取引名は 100 文字まで');
+  ok(V({ tradeType: 'Export', tradeName: 'EXP<script>' }).ok === false, '書き込み：記号 < > は断る');
+  ok(V({ tradeType: 'Import', tradeName: 'EXP2611303-00' }).ok === false, '書き込み：EXP の番号で輸入の取引は作らない');
+  ok(V({ tradeType: 'Export', tradeName: 'IMP2611303-00' }).ok === false, '書き込み：IMP の番号で輸出の取引は作らない');
+  eq(V({ tradeType: 'Export', tradeName: 'EXP1', organizationId: 'EVIL', message: 'x' }).body.organizationId, 'ORG_01', '書き込み：組織 ID は画面からは指定できない');
+  eq(L.findSameTrade([{ tradeNo: 'EXP_1', tradeName: 'exp 1' }], 'EXP1'), { tradeNo: 'EXP_1', tradeName: 'exp 1' }, '同じ取引：取引名（大小・空白は無視）');
+  eq(L.findSameTrade({ items: [{ tradeNo: 'EXP1', tradeName: 'z' }] }, 'exp1'), { tradeNo: 'EXP1', tradeName: 'z' }, '同じ取引：取引番号でも');
+  eq(L.findSameTrade([{ tradeNo: 'EXP_2', tradeName: 'EXP12' }], 'EXP1'), null, '同じ取引：部分一致は別物');
+  const c = L.resolveConfig((k) => ({ CP_ORGANIZATION_ID: ' ORG_01 ' })[k]);
+  ok(c.organizationId === 'ORG_01' && /\/read /.test(c.writeScope) && /\/write$/.test(c.writeScope) && !/write/.test(c.openidScope), '設定：書き込み用のスコープは別・読み取り用には write を足さない');
+  ok(L.matchAllowed('/API/v2/Trades/Create') === null, '書き込み：GET の口からは今も取引を作れない');
+
+  const ENVW = makeEnv({ CP_ORGANIZATION_ID: 'ORG_01', SUPABASE_SERVICE_ROLE_KEY: 'SERVICE-KEY-123' });
+  const mkLog = () => { const rows = []; return { rows, sb: { from: (t) => ({ insert: async (r) => { rows.push([t, r]); return { error: null }; } }) } }; };
+  const body = { action: 'write', op: 'trade_create', tradeType: 'Export', tradeName: 'EXP2611303-00' };
+
+  // 管理者でない → 403・何も通信しない
+  let f = net(); let lg = mkLog();
+  let h = load(ENVW, f, { role: 'member', sb: lg.sb });
+  let r = await call(h, body);
+  eq([r.status, r.j.error, f.calls.length], [403, 'not_admin', 0], '書き込み：管理者でなければ 403・通信しない');
+
+  // 作成できる：先に検索 → POST は 1 回・本文は決まった 3 項目・書き込み用スコープ
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : u.endsWith('/Trades/Create') ? R(201, { tradeNo: 'EXP_20261207000001', tradeName: 'EXP2611303-00' }) : R(500, 'x')) });
+  lg = mkLog(); h = load(ENVW, f, { role: 'admin', sb: lg.sb });
+  r = await call(h, body);
+  eq([r.status, r.j.ok, r.j.tradeNo], [200, true, 'EXP_20261207000001'], '書き込み：取引を作り、取引番号を返す');
+  const posts = f.api().filter((x) => x.init.method === 'POST');
+  eq(posts.length, 1, '書き込み：POST は 1 回だけ');
+  eq(JSON.parse(posts[0].init.body), { organizationId: 'ORG_01', tradeType: 'Export', tradeName: 'EXP2611303-00' }, '書き込み：送る本文は決まった 3 項目だけ');
+  ok(f.api()[0].url.includes('/Trades/Search?keyword=EXP2611303-00'), '書き込み：先に同じ取引が無いかを検索する');
+  ok(f.user().some((x) => /\/write/.test(form(x.init).scope)), '書き込み：利用者トークンは write のスコープで取る');
+  ok(f.user().some((x) => !/\/write/.test(form(x.init).scope)), '書き込み：検索（読み取り）は read のトークンのまま');
+  ok(lg.rows.some(([t, x]) => t === 'cp_write_log' && x.ok === true && x.trade_no === 'EXP_20261207000001' && x.who === 'taro@example.com'), '書き込み：だれが何を作ったかを記録する');
+  eq([r.j.logged, r.j.logError], [true, undefined], '書き込み：記録できたことを画面に返す');
+  {
+    const f2 = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : u.endsWith('/Trades/Create') ? R(201, { tradeNo: 'EXP_2' }) : R(500, 'x')) });
+    const bad = { from: () => ({ insert: async () => ({ error: { message: 'permission denied for table cp_write_log', code: '42501' } }) }) };
+    const r2 = await call(load(ENVW, f2, { role: 'admin', sb: bad }), body);
+    eq([r2.status, r2.j.ok, r2.j.logged, /permission denied/.test(r2.j.logError || '')], [200, true, false, true], '書き込み：記録に失敗しても作成は成功・理由を画面に返す');
+  }
+
+  // 同じ取引がある → 409・POST しない
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, [{ tradeNo: 'EXP_9', tradeName: 'EXP2611303-00' }]) : R(201, {})) });
+  lg = mkLog(); h = load(ENVW, f, { role: 'admin', sb: lg.sb });
+  r = await call(h, body);
+  eq([r.status, r.j.error, r.j.tradeNo], [409, 'exists', 'EXP_9'], '書き込み：同じ取引があれば作らない（409）');
+  eq(f.api().filter((x) => x.init.method === 'POST').length, 0, '書き込み：同じ取引があるときは POST しない');
+
+  // 5xx は自動でやり直さない（二重に作らないため）
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : R(503, 'down')) });
+  h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  r = await call(h, body);
+  eq([r.status, r.j.error, f.api().filter((x) => x.init.method === 'POST').length], [502, 'write_unknown', 1], '書き込み：5xx でもやり直さない（POST は 1 回）');
+  // 401 はトークンを取り直して 1 回だけやり直す
+  let n401 = 0;
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : (n401++ === 0 ? R(401, 'exp') : R(201, { tradeNo: 'EXP_X' }))) });
+  h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  r = await call(h, body);
+  eq([r.status, r.j.tradeNo, f.api().filter((x) => x.init.method === 'POST').length], [200, 'EXP_X', 2], '書き込み：401 のときだけ取り直して 1 回やり直す');
+  // 書き込みの権限が無い（write のトークンが取れない）
+  f = net({ user: (init) => (/\/write/.test(form(init).scope) ? R(400, { error: 'invalid_scope' }) : R(200, { access_token: UTOK, expires_in: 3600 })), api: (init, u) => (u.includes('/Trades/Search') ? R(200, []) : R(201, {})) });
+  h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  r = await call(h, body);
+  eq(r.j.error, 'write_token_failed', '書き込み：write のトークンが取れなければ分かる言葉で返す');
+  // 組織 ID が未設定 → 400・通信しない
+  f = net(); h = load(makeEnv(), f, { role: 'admin' });
+  r = await call(h, body);
+  eq([r.status, r.j.error, f.calls.length], [400, 'bad_input', 0], '書き込み：組織 ID が未設定なら断る・通信しない');
+  // 知らない操作
+  h = load(ENVW, net(), { role: 'admin' });
+  eq((await call(h, { action: 'write', op: 'trade_delete' })).j.error, 'bad_op', '書き込み：決まった操作以外は断る');
+  // 回数の制限（10 分に 5 回）
+  f = net({ api: (init, u) => (u.includes('/Trades/Search') ? R(200, [{ tradeNo: 'E', tradeName: 'EXP2611303-00' }]) : R(201, {})) });
+  h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  const sts = []; for (let i = 0; i < 6; i++) sts.push((await call(h, body)).status);
+  eq(sts, [409, 409, 409, 409, 409, 429], '書き込み：10 分に 5 回まで');
+}
+
+
+// ============ ③ 帳票の提出で番号を書き込む ============
+{
+  const VK = L.validateReportKeys;
+  eq(L.reportOpPath('si', 'create'), '/API/v2/Reports/ShippingInstructions/Create', '帳票：SI の作成の口');
+  eq(L.reportOpPath('bkr', 'submit', 'R-1'), '/API/v2/Reports/BookingRequests/Submit/R-1', '帳票：ブッキング依頼書の提出の口');
+  eq(L.reportOpPath('si', 'update', '../x'), null, '帳票：帳票番号に / は使えない');
+  eq(L.reportOpPath('xx', 'create'), null, '帳票：知らない種類は null');
+  ok(VK({ reportType: 'si', tradeNo: 'EXP_1' }).ok === false, '帳票：番号が 1 つも無ければ断る');
+  ok(VK({ reportType: 'zz', tradeNo: 'EXP_1', bookingNo: 'B1' }).ok === false, '帳票：種類は si／bkr だけ');
+  ok(VK({ reportType: 'si', tradeNo: 'EXP_1', containers: 'ABCD123' }).ok === false, '帳票：コンテナ番号の形を確かめる');
+  ok(VK({ reportType: 'bkr', tradeNo: 'EXP_1', containers: ['ABCU1234567'] }).ok === false, '帳票：ブッキング依頼書にコンテナは入れない');
+  ok(VK({ reportType: 'bkr', tradeNo: 'EXP_1', blNo: 'BL1' }).ok === false, '帳票：ブッキング依頼書に B/L は入れない');
+  const v1 = VK({ reportType: 'si', tradeNo: ' exp_1 ', vesselName: 'one  apus', voyageNo: '012 e', bookingNo: 'bk 1', containers: 'abcu1234567, ABCU1234567 xyzu7654321' });
+  eq([v1.ok, v1.tradeNo, v1.keys.vesselName, v1.keys.voyageNo, v1.keys.bookingNo, v1.keys.containers], [true, 'EXP_1', 'ONE APUS', '012E', 'BK1', ['ABCU1234567', 'XYZU7654321']], '帳票：大文字・空白をそろえ、同じコンテナは 1 つに');
+  eq(L.otherPartners([{ organization: { organizationId: 'ORG_01' } }, { organization: { organizationId: 'X9', organizationName: '相手' } }], 'ORG_01'), [{ id: 'X9', name: '相手' }], '帳票：自社以外のパートナーを見つける');
+  const list = [
+    { inReport: { reportId: 'OLD', reportType: { apiPath: '/API/v2/Reports/ShippingInstructions' } }, updated: { at: '2026-12-01' } },
+    { inReport: { reportId: 'NEW', reportType: { apiPath: '/API/v2/Reports/ShippingInstructions' } }, updated: { at: '2026-12-05' }, isEditing: true, editing: { byPartner: { organization: { organizationId: 'X9' } } } },
+    { inReport: { reportId: 'BK', reportType: { apiPath: '/API/v2/Reports/BookingRequests' } }, updated: { at: '2026-12-09' } },
+  ];
+  eq(L.findReport(list, 'si', 'ORG_01'), { reportId: 'NEW', editingByOther: true, editingBySelf: false, applyType: '' }, '帳票：同じ種類のいちばん新しい帳票・他社が編集中');
+  eq(L.findReport(list, 'bkr', 'ORG_01')?.reportId, 'BK', '帳票：種類ごとに探す');
+  eq(L.findReport([], 'si', 'ORG_01'), null, '帳票：無ければ null');
+  const cur = { vessel: { vesselName: 'OLD', voyageNo: '012E' }, remarks: 'そのまま', containerWithSpecificationStatusReeferAndVgmsAll: { containerWithSpecificationStatusReeferAndVgms: [{ container: { containerNo: 'ABCU1234567' }, seal: 'S1' }] } };
+  const a = L.applyKeysToReport(cur, 'si', v1.keys);
+  eq(a.changed, ['本船名：ONE APUS', 'ブッキング番号：BK1', 'コンテナ番号：XYZU7654321'], '帳票：変わる項目だけを数える');
+  eq([a.body.remarks, a.body.containerWithSpecificationStatusReeferAndVgmsAll.totalNumberOfContainers, a.body.containerWithSpecificationStatusReeferAndVgmsAll.containerWithSpecificationStatusReeferAndVgms[0].seal], ['そのまま', 2, 'S1'], '帳票：ほかの項目・すでにあるコンテナの情報は消さない');
+  eq(cur.vessel.vesselName, 'OLD', '帳票：元の中身は書き換えない（写しに入れる）');
+
+  const ENVW = makeEnv({ CP_ORGANIZATION_ID: 'ORG_01', SUPABASE_SERVICE_ROLE_KEY: 'SERVICE-KEY-123' });
+  const mkLog = () => { const rows = []; return { rows, sb: { from: (t) => ({ insert: async (r) => { rows.push([t, r]); return { error: null }; } }) } }; };
+  const B = { action: 'write', op: 'report_keys', reportType: 'si', tradeNo: 'EXP_1', vesselName: 'ONE APUS', bookingNo: 'BK1', containers: ['XYZU7654321'] };
+  const SI = { vessel: { vesselName: 'OLD' }, remarks: 'keep' };
+  const LISTSI = [{ inReport: { reportId: 'R1', reportType: { apiPath: '/API/v2/Reports/ShippingInstructions' } }, applyType: 'Initial' }];
+  const api = (o = {}) => (init, u) => {
+    if (u.includes('/Trades/Partners/GetList/')) return o.partners ? o.partners() : R(200, [{ organization: { organizationId: 'ORG_01' } }]);
+    if (u.includes('/Trades/Reports/GetList/')) return R(200, o.list ?? LISTSI);
+    if (u.includes('/ShippingInstructions/Get/')) return R(200, { shippingInstruction: SI });
+    if (u.endsWith('/ShippingInstructions/Create')) return R(201, { reportId: 'NEWR', shippingInstruction: { vessel: {} } });
+    if (o.fail && u.includes(o.fail)) return R(o.failStatus || 400, 'ng');
+    if (/\/(Lock|Update|Submit|Unlock)\//.test(u)) return new Response(null, { status: 204 });
+    return R(404, 'x');
+  };
+  // 管理者でない
+  let f = net({ api: api() }); let h = load(ENVW, f, { role: 'member', sb: mkLog().sb });
+  let r = await call(h, B);
+  eq([r.status, r.j.error, f.calls.length], [403, 'not_admin', 0], '帳票：管理者でなければ 403・通信しない');
+  // dry（確認だけ）は書き込まない
+  f = net({ api: api() }); h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  r = await call(h, { ...B, dry: true });
+  eq([r.status, r.j.dry, r.j.existing?.reportId, r.j.changed.length], [200, true, 'R1', 3], '帳票：確認だけのときは変更の見込みを返す');
+  eq(f.api().filter((x) => x.init.method !== 'GET' && x.init.method !== undefined).length, 0, '帳票：確認だけのときは書き込まない');
+  // 他社がパートナーにいる → 409・書き込まない
+  f = net({ api: api({ partners: () => R(200, [{ organization: { organizationId: 'ORG_01' } }, { organization: { organizationId: 'X9', organizationName: '相手社' } }]) }) });
+  h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  r = await call(h, B);
+  eq([r.status, r.j.error, f.api().filter((x) => x.init.method === 'PATCH' || x.init.method === 'POST').length], [409, 'has_partners', 0], '帳票：他社が加わる取引には書き込まない');
+  // 他社が編集中
+  f = net({ api: api({ list: [{ ...LISTSI[0], isEditing: true, editing: { byPartner: { organization: { organizationId: 'X9' } } } }] }) });
+  r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), B);
+  eq([r.status, r.j.error], [409, 'editing_by_other'], '帳票：他社が編集中なら止める');
+  // 自社で編集中
+  f = net({ api: api({ list: [{ ...LISTSI[0], isEditing: true, editing: { byPartner: { organization: { organizationId: 'ORG_01' } } } }] }) });
+  r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), B);
+  eq([r.status, r.j.error], [409, 'editing_by_self'], '帳票：自社で編集中（ロック中）も止める');
+  // すでにある帳票：Lock → Get → Update → Submit
+  f = net({ api: api() }); let lg = mkLog(); h = load(ENVW, f, { role: 'admin', sb: lg.sb });
+  r = await call(h, B);
+  eq([r.status, r.j.ok, r.j.reportId, r.j.created], [200, true, 'R1', false], '帳票：すでにある帳票に番号を入れて提出');
+  const w = f.api().filter((x) => x.init.method === 'PATCH');
+  eq(w.map((x) => x.url.split('/').slice(-2, -1)[0]), ['Lock', 'Update', 'Submit'], '帳票：Lock → Update → Submit の順');
+  const up = JSON.parse(w[1].init.body);
+  eq([up.organizationId, up.shippingInstruction.vessel.vesselName, up.shippingInstruction.remarks, up.shippingInstruction.vessel.bookingNo], ['ORG_01', 'ONE APUS', 'keep', 'BK1'], '帳票：Update は取り直した中身に番号だけ差し替える');
+  ok(f.user().some((x) => /\/write/.test(form(x.init).scope)), '帳票：書き込みは write のトークン');
+  ok(lg.rows.some(([t, x]) => t === 'cp_write_log' && x.op === 'report_keys' && x.ok === true && x.trade_no === 'EXP_1'), '帳票：書き込みを記録する');
+  // 帳票が無い：Create（POST）→ Update → Submit
+  f = net({ api: api({ list: [] }) }); h = load(ENVW, f, { role: 'admin', sb: mkLog().sb });
+  r = await call(h, B);
+  eq([r.status, r.j.reportId, r.j.created], [200, 'NEWR', true], '帳票：無ければ作ってから提出');
+  const cr = f.api().find((x) => x.init.method === 'POST');
+  eq(JSON.parse(cr.init.body).organizationId, 'ORG_01', '帳票：作成の組織 ID はサーバーの設定');
+  eq(f.api().filter((x) => x.init.method === 'PATCH').map((x) => x.url.split('/').slice(-2, -1)[0]), ['Update', 'Submit'], '帳票：作ったあとは Update → Submit（作成時にロック済み）');
+  // Update で失敗 → Unlock を試す・やり直さない
+  f = net({ api: api({ fail: '/Update/', failStatus: 503 }) }); lg = mkLog(); h = load(ENVW, f, { role: 'admin', sb: lg.sb });
+  r = await call(h, B);
+  const steps = f.api().filter((x) => x.init.method === 'PATCH').map((x) => x.url.split('/').slice(-2, -1)[0]);
+  eq([r.status, r.j.error, r.j.stage, steps], [502, 'write_unknown', 'update', ['Lock', 'Update', 'Unlock']], '帳票：途中で失敗したらロックを外し、やり直さない');
+  ok(/ロックは外しました/.test(r.j.message), '帳票：ロックを外したことを伝える');
+  ok(lg.rows.some(([, x]) => x.ok === false && /update/.test(x.error)), '帳票：失敗も記録する');
+  // 変える番号が無い
+  f = net({ api: (init, u) => (u.includes('/ShippingInstructions/Get/') ? R(200, { shippingInstruction: { vessel: { vesselName: 'ONE APUS', bookingNo: 'BK1' } } }) : api()(init, u)) });
+  r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), { ...B, containers: [] });
+  eq([r.j.ok, r.j.noChange, f.api().filter((x) => x.init.method === 'PATCH').length], [true, true, 0], '帳票：変わる番号が無ければ何もしない');
 }
 
 console.log(`\ncp-proxy 試験：${pass} 件合格 / ${failN} 件失敗`);

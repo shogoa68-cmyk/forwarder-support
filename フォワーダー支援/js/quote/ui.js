@@ -3493,9 +3493,13 @@
       const hotMark = o.popular ? '🔥' : '';
       const ckTitle = ck.total ? `\n👆 クリック ${ck.total}回／自分 ${ck.mine}回` : '';
       const ckAttr  = o.id ? ` data-bm-click="${escapeHtml(o.id)}"` : '';
+      const safeUrl = (window.SharedFmt && SharedFmt.httpUrl) ? SharedFmt.httpUrl(o.url) : '';
       const mainEl = o.filePath
         ? `<span class="${cls}"${ckAttr} onclick="bmOpenFilePath('${encodeURIComponent(o.filePath)}')" title="${escapeHtml((o.title || o.label) + ckTitle)}">${relMark}${hotMark}📎${escapeHtml(o.label)}</span>`
-        : `<a class="${cls}"${ckAttr} href="${escapeHtml(o.url)}" target="_blank" rel="noopener" title="${escapeHtml((o.title || o.label) + ckTitle)}">${relMark}${hotMark}${escapeHtml(o.label)}</a>`;
+        : (safeUrl
+          ? `<a class="${cls}"${ckAttr} href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener" title="${escapeHtml((o.title || o.label) + ckTitle)}">${relMark}${hotMark}${escapeHtml(o.label)}</a>`
+          // http/https 以外（過去に保存された javascript: など）は、リンクにしない
+          : `<span class="${cls}"${ckAttr} title="${escapeHtml((o.title || o.label) + ckTitle)}">${relMark}${hotMark}${escapeHtml(o.label)}</span>`);
       return `<span class="qsp-ms-cl-chip-wrap">`
         + mainEl
         + `<button class="qsp-chip-edit-btn" data-bm="${data}" onclick="openAddBmModal(JSON.parse(decodeURIComponent(this.dataset.bm)))" title="このブックマークを編集">✎</button>`
@@ -4135,7 +4139,11 @@
       tab.querySelectorAll(ROVING_SEL).forEach(g => { if (!g.contains(document.activeElement)) _rovingSync(g); });
     };
     let raf = 0;
-    new MutationObserver(() => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; apply(); }); })
+    // 軽量化（2026-12）：明細の表の中の変化（行の追加・描き直し）では探し直さない（対象の部品は表の中に無い）
+    const inTable = n => { const e = n && (n.nodeType === 1 ? n : n.parentElement); return !!(e && e.closest && e.closest('#tableBody, #mcList')); };
+    const SEL_ALL = TAB_SKIP_SEL + ',' + ROVING_SEL;
+    const relevant = m => !inTable(m.target) && [...m.addedNodes].some(n => n.nodeType === 1 && (n.matches(SEL_ALL) || n.querySelector(SEL_ALL) || !!n.closest(ROVING_SEL)));
+    new MutationObserver(muts => { if (!muts.some(relevant)) return; if (!raf) raf = requestAnimationFrame(() => { raf = 0; apply(); }); })
       .observe(tab, { childList: true, subtree: true });
     apply();
 
@@ -4244,6 +4252,16 @@
 
     const el = document.getElementById('qspSectionDigest');
     if (!el) return;
+    // 軽量化（2026-12）：右の引き出しを閉じていて見えない間は、費用のツリーを作らない。見えたら 1 回作る（ResizeObserver）
+    if (!el.getClientRects().length) {
+      el.dataset.stale = '1';
+      if (!el.__digRO && window.ResizeObserver) {
+        el.__digRO = new ResizeObserver(() => { if (el.dataset.stale === '1' && el.getClientRects().length) { el.dataset.stale = ''; window.renderQuoteSectionDigest(); } });
+        el.__digRO.observe(el);
+      }
+      return;
+    }
+    el.dataset.stale = '';
     const getSpan = id => (document.getElementById(id)?.textContent || '').replace(/^—\s*/, '').trim();
     // 物量情報：サイズ行＋メトリクス行（GW・CBM・R/T・CW）を改行で
     const vd = window._volDigest || {};

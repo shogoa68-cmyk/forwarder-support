@@ -25,12 +25,12 @@
   const dotOf = k => '<i class="in-dot" data-tc="' + tcOf(k) + '" aria-hidden="true"></i>';
   const topicChip = (k, extra) => '<span class="in-topic">' + dotOf(k) + esc(k) + (extra || '') + '</span>';
   const LOAD_DAYS = 180, CACHE_MS = 5 * 60 * 1000;
-  const COLS = 'id,pub_date,edition,section,title,summary,points,sales_angle,importance,topics,companies,ports,routes,regions,url,drive_url';
+  const COLS = 'id,source,pub_date,edition,section,title,summary,points,sales_angle,importance,topics,companies,ports,routes,regions,url,drive_url';
   const COLS_M = COLS + ',metrics';   // 運賃・指数の数字（industry-news.sql を流し直す前は列が無いので、無ければ COLS で読み直す）
   const DIMS = [{ k: 'topics', l: 'テーマ' }, { k: 'companies', l: '会社' }, { k: 'ports', l: '港' }, { k: 'routes', l: '航路' }, { k: 'regions', l: '地域' }];
   // 毎日見る 2 つ（タブ）と、調べる 5 つ（「調べる ▾」の中・開いたら下に丸いチップ）
   const DAILY = [{ k: 'today', l: '📅 今日のまとめ', s: '📅 今日' }, { k: 'search', l: '🔎 記事を探す', s: '🔎 探す' }];
-  const RESEARCH = [{ k: 'trend', l: '📈 トレンド', n: 'トレンド' }, { k: 'rates', l: '💹 運賃チャート', n: '運賃チャート' }, { k: 'interest', l: '❤️ チームの関心', n: 'チームの関心' }, { k: 'link', l: '🔗 つながり', n: 'つながり' }, { k: 'ask', l: '💬 質問する', n: '質問する' }];
+  const RESEARCH = [{ k: 'trend', l: '📈 トレンド', n: 'トレンド' }, { k: 'rates', l: '💹 運賃チャート', n: '運賃チャート' }, { k: 'interest', l: '❤️ チームの関心', n: 'チームの関心' }, { k: 'link', l: '🔗 つながり', n: 'つながり' }, { k: 'cp', l: '🚢 サイバーポート', n: 'サイバーポート' }, { k: 'ask', l: '💬 質問する', n: '質問する' }];
   const VIEWS = DAILY.concat(RESEARCH);
 
   const ST = {
@@ -80,7 +80,7 @@
         ST.noMetrics = false;
         if (a.error && /metrics/i.test(String(a.error.message || ''))) { ST.noMetrics = true; a = await qa(COLS); }
         if (a.error) { ST.state = Data.missing(a.error) ? 'missing' : 'error'; ST.err = a.error.message || String(a.error); return; }
-        ST.rows = (a.data || []).map(r => ({ ...r, topics: r.topics || [], companies: r.companies || [], ports: [...new Set((r.ports || []).map(x => S.portName ? S.portName(x) : x))], routes: r.routes || [], regions: r.regions || [], points: Array.isArray(r.points) ? r.points : [], metrics: Array.isArray(r.metrics) ? r.metrics : [] }));
+        ST.rows = (a.data || []).filter(r => r.source !== 'cp').map(r => ({ ...r, topics: r.topics || [], companies: r.companies || [], ports: [...new Set((r.ports || []).map(x => S.portName ? S.portName(x) : x))], routes: r.routes || [], regions: r.regions || [], points: Array.isArray(r.points) ? r.points : [], metrics: Array.isArray(r.metrics) ? r.metrics : [] }));
         ST.digests = d.error ? [] : (d.data || []);
         ST.state = ST.rows.length ? 'ok' : 'empty';
         ST.loadedAt = Date.now();
@@ -339,7 +339,7 @@
     const sub = o.sub != null ? o.sub : (sumLines(r)[0] || '');
     const un = rdOn() && !isRead(r.id);
     return '<button type="button" class="in-row' + (ST.openId === r.id ? ' is-cur' : '') + (un ? ' is-unread' : rdOn() ? ' is-read' : '') + '" data-in="open" data-id="' + esc(r.id) + '">' +
-      '<span class="in-row-main"><span class="in-row-t">' + unreadDot(r.id) + (o.dot && r.topics[0] ? dotOf(r.topics[0]) : '') + (o.hot && r.importance === 3 ? '<span class="in-row-hot">🔥 要注目</span>' : '') + esc(r.title) + '</span>' +
+      '<span class="in-row-main"><span class="in-row-t">' + unreadDot(r.id) + (o.dot && r.topics[0] ? dotOf(r.topics[0]) : '') + (o.hot && r.importance === 3 ? '<span class="in-row-hot">🔥 要注目</span>' : '') + esc(r.title) + effBadge(r) + '</span>' +
         (sub ? '<span class="in-row-s">' + esc(sub) + '</span>' : '') + (o.side == null ? '<span class="in-row-pm">' + [ '<span class="in-row-d">' + esc(shortDay(r.pub_date)) + (pageOf(r) ? ' · ' + esc(pageOf(r)) : '') + '</span>', viewsHtml(r.id)].filter(Boolean).join('<i class="in-sep" aria-hidden="true">・</i>') + '</span>' : '') + '</span>' +
       '<span class="in-row-side">' + (o.side != null ? o.side : metaLine(r, o.rx)) + '</span>' +
       '<span class="in-row-go" aria-hidden="true">›</span></button>';
@@ -351,7 +351,7 @@
     const foot = [viewsHtml(r.id), rxCounts(r, { long: true })].filter(Boolean).join('<i class="in-sep" aria-hidden="true">・</i>');
     return '<article class="in-card' + (r.importance === 3 ? ' is-hot' : '') + (ST.openId === r.id ? ' is-cur' : '') + (un ? ' is-unread' : rd ? ' is-read' : '') + '" data-id="' + esc(r.id) + '">' +
       '<div class="in-card-top">' + unreadDot(r.id) + r.topics.slice(0, 2).map(k => topicChip(k)).join('') + '<span class="in-meta">' + esc(r.edition || fmtDay(r.pub_date)) + '</span>' +
-        (r.importance === 3 ? '<span class="in-hot">🔥 要注目</span>' : '') + '</div>' +
+        (r.importance === 3 ? '<span class="in-hot">🔥 要注目</span>' : '') + effBadge(r) + caseBadge(r) + '</div>' +
       '<h3 class="in-title"><button type="button" class="in-title-btn" data-in="open" data-id="' + esc(r.id) + '">' + esc(r.title) + '</button></h3>' +
       (sum ? '<p class="in-card-sum">' + esc(sum) + '</p>' : '') +
       (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + esc(r.sales_angle) + '</span></div>' : '') +
@@ -361,12 +361,14 @@
   function emptyHtml() {
     const m = {
       login: ['🔒', 'ログインすると、業界ニュースの分析を見られます。', '記事は社内だけで見られる場所に保存しています。'],
-      missing: ['🛠', 'サーバー側の準備がまだです。', '管理者が docs/sql/industry-news.sql を Supabase で実行すると使えます（手順：docs/業界ニュース分析-セットアップ.md）。'],
+      missing: ['🛠', 'サーバー側の準備がまだです。', forAdmin('管理者が docs/sql/industry-news.sql を Supabase で実行すると使えます（手順：docs/業界ニュース分析-セットアップ.md）。')],
       empty: ['📭', 'まだ記事がありません。', '毎朝の自動取り込み（/ingest-news）が動くと、ここに記事が並びます。'],
       error: ['⚠️', '記事を読み込めませんでした。', '［↻］でもう一度お試しください。' + (ST.err ? '（' + ST.err.slice(0, 120) + '）' : '')],
     }[ST.state] || ['⏳', '読み込み中…', ''];
     return '<div class="in-empty"><div class="in-empty-ic">' + m[0] + '</div><p class="in-empty-h">' + esc(m[1]) + '</p><p class="in-empty-s">' + esc(m[2]) + '</p></div>';
   }
+  // 準備の手順（SQL のファイル名など）は管理者にだけ見せる。ほかの人には「準備中」の 1 行だけ
+  function forAdmin(t) { return window._myRole === 'admin' ? t : '管理者が準備を進めています。準備ができると使えるようになります。'; }
   function dates() { return [...new Set(ST.rows.map(r => r.pub_date))].sort().reverse(); }
   const dayCount = d => ST.rows.filter(r => r.pub_date === d).length;
   function dateSelect(ds, cls, short) {
@@ -381,7 +383,12 @@
     const dig = ST.digests.find(d => d.pub_date === ST.date);
     const byPage = (a, b) => (b.importance || 0) - (a.importance || 0) || pageNum(a) - pageNum(b);
     // 要注目のカードは［未読だけ］でも読んだものを含めて出す（絞るのはテーマごとの記事の行だけ）
-    const hot = rows.filter(r => r.importance === 3).sort(byPage);
+    // 進行中の案件とつながる記事（自分の案件が先）。要注目は「案件につながる → 日付が近い → 面の順」
+    const cmap = caseMapFor(rows);
+    const effD = r => { const e = effDate(r); return e ? e.days : 999; };
+    const hot = rows.filter(r => r.importance === 3).sort((a, b) => ((cmap.has(b.id) ? 1 : 0) - (cmap.has(a.id) ? 1 : 0)) || effD(a) - effD(b) || byPage(a, b));
+    const mineArts = rows.filter(r => cmap.has(r.id)).sort((a, b) => ((cmap.get(b.id)[0].c.mine ? 1 : 0) - (cmap.get(a.id)[0].c.mine ? 1 : 0)) || (b.importance || 0) - (a.importance || 0) || effD(a) - effD(b)).slice(0, 5);
+    ST._cmap = cmap;
     const rest = rows.filter(r => r.importance !== 3), vis = rest.filter(showByRead);
     // 要注目に出した記事は、テーマの段には出さない（重ならない）
     const byTopic = new Map();
@@ -415,6 +422,9 @@
         (counts.size ? '<div class="in-mix">' + [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => { const t = jumpTo(k);
           return '<button type="button" class="in-topic in-mix-chip" data-in="jump" data-v="' + t + '"' + (t ? ' title="「' + esc(k) + '」の記事へ"' : ' disabled') + '>' + dotOf(k) + esc(k) + ' <b>' + n + '</b></button>'; }).join('') + '</div>' : '') +
       '</section>' +
+      // ①' 自分の案件につながる記事（いちばん先に読むもの）
+      (mineArts.length ? '<section class="in-box in-box-pri in-mine" aria-label="あなたの案件に関係しそうな記事"><h2 class="in-box-h">📌 進行中の案件に関係しそうな記事<small>' + mineArts.length + ' 本 ・ 港・お客様が同じ</small></h2><div class="in-rows">' +
+          mineArts.map(r => { const k = cmap.get(r.id)[0]; return rowHtml(r, { sub: (k.c.mine ? 'あなたの案件 ' : '') + (k.c.ref ? k.c.ref + ' ' : '') + k.c.name + ' ・ ' + k.why }); }).join('') + '</div></section>' : '') +
       // ② 要注目
       (hot.length ? '<h2 class="in-h2 in-h2-hot" id="inHot">🔥 要注目<small>お客様の輸送にすぐ影響しそうなもの ・ ' + hot.length + ' 本</small></h2>' +
         '<div class="in-hotgrid' + (hot.length === 1 ? ' is-one' : '') + '">' + hot.map(r => cardHtml(r)).join('') + '</div>' : '') +
@@ -504,7 +514,7 @@
       '<h2 class="in-h2">' + esc(dimL) + 'ごと（8 週）<small>' + (f0.getMonth() + 1) + '/' + f0.getDate() + 'の週から・濃い棒＝直近 2 週・行を押すとその記事を探す</small></h2>' +
       (list.length ? '<table class="in-trend"><thead><tr><th scope="col">' + esc(dimL) + '</th><th scope="col">週ごとの本数</th><th scope="col" class="num">8 週の合計</th><th scope="col" class="num">増減</th></tr></thead><tbody>' +
         list.slice(0, 30).map(e => '<tr class="in-trow" data-in="facet" data-f="' + ST.dim + '" data-v="' + esc(e.name) + '"><td><button type="button" class="in-link" data-in="facet" data-f="' + ST.dim + '" data-v="' + esc(e.name) + '">' + nm(e) + '</button></td><td>' + spark(e, starts) + '</td><td class="num">' + e.total + ' 本</td><td class="num ' + (e.diff > 0 ? 'is-up' : e.diff < 0 ? 'is-down' : '') + '">' + (e.before === 0 && e.now > 0 ? '🆕 ' : '') + (e.diff > 0 ? '▲ +' + e.diff : e.diff < 0 ? '▼ ' + e.diff : '±0') + '</td></tr>').join('') + '</tbody></table>' +
-        '<p class="in-note">「増減」は直近 2 週と、その前の 2 週の本数の差。棒にマウスを乗せると週ごとの本数が出ます。</p>'
+        '<p class="in-note">「増減」は直近 2 週と、その前の 2 週の本数の差。週ごとの本数は、棒にマウスを乗せると出ます（パソコン）。</p>'
         : '<div class="in-empty"><p class="in-empty-h">この 8 週間には、比べられるだけの記事がありません。</p></div>');
   }
 
@@ -559,7 +569,7 @@
   const IPR = [['7', '1 週間'], ['30', '1 か月'], ['90', '3 か月'], ['180', '6 か月']];
   function viewInterest() {
     if (ST.rx.state !== 'ok') {
-      const m = ST.rx.state === 'missing' ? ['🛠', 'フィードバックの準備がまだです。', '管理者が docs/sql/news-reactions.sql を Supabase で実行すると、記事にボタンが付き、ここにチームの関心が出ます。']
+      const m = ST.rx.state === 'missing' ? ['🛠', 'フィードバックの準備がまだです。', forAdmin('管理者が docs/sql/news-reactions.sql を Supabase で実行すると、記事にボタンが付き、ここにチームの関心が出ます。')]
         : ST.rx.state === 'login' ? ['🔒', 'ログインすると使えます。', ''] : ['⚠️', 'フィードバックを読み込めませんでした。', '［↻］でもう一度お試しください。'];
       return '<div class="in-empty"><div class="in-empty-ic">' + m[0] + '</div><p class="in-empty-h">' + esc(m[1]) + '</p><p class="in-empty-s">' + esc(m[2]) + '</p></div>';
     }
@@ -631,21 +641,7 @@
     byMaster('sv', 'sv', 'companies', 'サブコン', '🤝', () => '記事に社名が出た');
     byMaster('port', 'port', 'ports', '港', '⚓', () => '記事に港が出た');
     // 進行中の案件の港・お客様（同じ港／お客様の社名が出た）
-    const cases = [];
-    active.slice(0, 300).forEach(r => {
-      const ports = String((r.pol || '') + ',' + (r.pod || '')).split(/[,、]/).map(s => s.trim()).filter(Boolean);
-      const pk = p => S.portName ? S.portName(p) : p;
-      const keys = new Set(ports.map(p => norm(canon('port', pk(p)))).concat(ports.map(p => norm(pk(p)))));
-      const cust = r.customer ? norm(canon('customer', r.customer)) : '';
-      const hits = [];
-      recent.forEach(a => {
-        const p = a.ports.find(x => keys.has(norm(canon('port', x))) || keys.has(norm(x)));
-        if (p) { hits.push({ a, why: '港「' + p + '」が同じ' }); return; }
-        const c = cust && a.companies.find(x => norm(canon('customer', x)) === cust);
-        if (c) hits.push({ a, why: 'お客様「' + c + '」が記事に出た' });
-      });
-      if (hits.length) cases.push({ name: r.name || r.ref || '（案件名なし）', ref: r.ref || '', id: r.id, route: ports.join(' → '), customer: r.customer || '', hits: hits.sort((x, y) => y.a.pub_date.localeCompare(x.a.pub_date)) });
-    });
+    const cases = casesFor(recent, active);
     cases.sort((a, b) => b.hits.length - a.hits.length);
     // 強調の箱：案件に関係しそうな記事（記事ごとに 1 つ・新しい順・5 本まで）
     const seen = new Set(), picks = [];
@@ -655,6 +651,64 @@
   }
   function miniList(arts) {
     return '<ul class="in-mini">' + arts.slice(0, 4).map(r => '<li><button type="button" class="in-link" data-in="open" data-id="' + esc(r.id) + '">' + esc(r.title) + '</button><span>' + esc(fmtDay(r.pub_date)) + '</span></li>').join('') + (arts.length > 4 ? '<li class="in-mini-more">ほか ' + (arts.length - 4) + ' 本</li>' : '') + '</ul>';
+  }
+  // 進行中の案件と記事のつながり（同じ港／お客様の社名が出た）。mine＝自分が作った・更新した案件
+  function casesFor(arts, active) {
+    if (!active) { const all = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : []; active = all.filter(r => ACTIVE(r.status)); }
+    const me = String((typeof window.cloudCurrentUser === 'function' && (window.cloudCurrentUser() || {}).email) || '').toLowerCase();
+    const isMine = r => !!me && [r.created_by, r.owner_email].concat((Array.isArray(r.editors) ? r.editors : []).map(e => e && e.email)).some(x => String(x || '').toLowerCase() === me);
+    const cases = [];
+    active.slice(0, 300).forEach(r => {
+      const ports = String((r.pol || '') + ',' + (r.pod || '')).split(/[,、]/).map(s => s.trim()).filter(Boolean);
+      const pk = p => S.portName ? S.portName(p) : p;
+      const keys = new Set(ports.map(p => norm(canon('port', pk(p)))).concat(ports.map(p => norm(pk(p)))));
+      const cust = r.customer ? norm(canon('customer', r.customer)) : '';
+      const hits = [];
+      arts.forEach(a => {
+        const p = a.ports.find(x => keys.has(norm(canon('port', x))) || keys.has(norm(x)));
+        if (p) { hits.push({ a, why: '港「' + p + '」が同じ' }); return; }
+        const c = cust && a.companies.find(x => norm(canon('customer', x)) === cust);
+        if (c) hits.push({ a, why: 'お客様「' + c + '」が記事に出た' });
+      });
+      if (hits.length) cases.push({ name: r.name || r.ref || '（案件名なし）', ref: r.ref || '', id: r.id, route: ports.join(' → '), customer: r.customer || '', mine: isMine(r), hits: hits.sort((x, y) => y.a.pub_date.localeCompare(x.a.pub_date)) });
+    });
+    return cases;
+  }
+  // 記事ごとに、つながる進行中の案件（自分の案件が先）
+  function caseMapFor(arts) {
+    const m = new Map();
+    casesFor(arts).forEach(c => c.hits.forEach(h => { if (!m.has(h.a.id)) m.set(h.a.id, []); m.get(h.a.id).push({ c, why: h.why }); }));
+    m.forEach(l => l.sort((x, y) => (y.c.mine - x.c.mine)));
+    return m;
+  }
+  // 記事に出てくる日付（実施日・締め切りなど）のうち、今日以降でいちばん近いもの（60 日先まで）
+  function effDate(r) {
+    const txt = [r.title, r.summary, (r.points || []).join(' '), r.sales_angle].join(' ');
+    const base = dayNum(r.pub_date), now = new Date(); now.setHours(0, 0, 0, 0);
+    const py = new Date(base).getFullYear();
+    let best = null;
+    const re = /(?:(\d{4})年)?(\d{1,2})月(?:(\d{1,2})日|(上旬|中旬|下旬|から|以降|末))/g; let m;
+    while ((m = re.exec(txt))) {
+      const mo = +m[2]; if (mo < 1 || mo > 12) continue;
+      // 「1月1日に開業した」のように済んだ出来事の日付は飛ばす（来年の日付と取り違えないように）
+      if (/^.{0,10}?(した|しました|だった|済み|済ん|された|開いた)/.test(txt.slice(re.lastIndex, re.lastIndex + 14))) continue;
+      const d = m[3] ? +m[3] : m[4] === '中旬' ? 11 : m[4] === '下旬' ? 21 : m[4] === '末' ? 28 : 1; if (d < 1 || d > 31) continue;
+      let y = m[1] ? +m[1] : py; let t = new Date(y, mo - 1, d).getTime();
+      if (!m[1] && t < base - 30 * DAY) t = new Date(y + 1, mo - 1, d).getTime();
+      const days = Math.round((t - now.getTime()) / DAY);
+      if (days < 0 || days > 60) continue;
+      if (!best || days < best.days) best = { t, days };
+    }
+    if (best) { const dt = new Date(best.t); best.label = (dt.getMonth() + 1) + '/' + dt.getDate(); }
+    return best;
+  }
+  function caseBadge(r) {
+    const l = ST._cmap && ST._cmap.get(r.id); if (!l || !l.length) return '';
+    return '<span class="in-casebadge" title="' + esc(l.map(k => (k.c.ref ? k.c.ref + ' ' : '') + k.c.name + '：' + k.why).join('\n')) + '">📋 ' + (l[0].c.mine ? 'あなたの案件' : '案件') + ' ' + l.length + '</span>';
+  }
+  function effBadge(r) {
+    const e = effDate(r); if (!e) return '';
+    return '<span class="in-eff' + (e.days <= 14 ? ' is-near' : '') + '" title="記事に出てくる日付（実施日・締め切りなど）のうち、いちばん近いもの">📅 ' + esc(e.label) + (e.days === 0 ? '（今日）' : '（あと ' + e.days + ' 日）') + '</span>';
   }
   function viewLink() {
     const L = linkData();
@@ -673,8 +727,14 @@
     let list = '';
     if (cur.k === 'case') list = L.cases.map(c => lrow('case:' + c.id, '📋', c.name, c.hits[0].a, c.hits[0].why, c.hits.length, c.hits, [c.customer, c.route].filter(Boolean).join(' ・ '))).join('');
     else { const g = L.groups.find(x => x.key === cur.k); list = g.items.slice(0, 40).map(it => lrow(g.key + ':' + it.name, g.icon, it.name, it.arts[0], it.why, it.arts.length, it.arts)).join(''); }
-    return (L.picks.length ? '<section class="in-box in-box-pri"><h2 class="in-box-h">⚡ 進行中の案件に関係しそうな記事<small>' + L.picks.length + ' 本</small></h2><div class="in-rows">' +
-        L.picks.map(p => rowHtml(p.a, { sub: p.why, side: '<span class="in-row-d">' + esc((p.c.ref ? p.c.ref + ' / ' : '') + p.c.name) + '</span>' })).join('') + '</div></section>' : '') +
+    // ⚡ 案件ごとにまとめる（見出し＝番号・案件名・お客様・区間、その下に記事。同じ案件が何行も続かないように）
+    const pc = L.cases.slice(0, 3);
+    return (pc.length ? '<section class="in-box in-box-pri"><h2 class="in-box-h">⚡ 進行中の案件に関係しそうな記事<small>' + pc.length + ' 件の案件</small></h2>' +
+        pc.map(c => '<div class="in-pcase"><div class="in-pcase-h"><b>' + esc((c.ref ? c.ref + ' ' : '') + c.name) + '</b>' +
+            '<span>' + esc([c.customer, c.route].filter(Boolean).join(' ・ ')) + '</span>' +
+            '<button type="button" class="in-link in-pcase-open" data-in="case" data-v="' + esc(c.id) + '">見積を開く ›</button></div>' +
+          '<div class="in-rows">' + c.hits.slice(0, 3).map(h => rowHtml(h.a, { sub: h.why })).join('') + '</div>' +
+          (c.hits.length > 3 ? '<button type="button" class="in-link in-pcase-more" data-in="lmore" data-v="case:' + esc(c.id) + '">ほか ' + (c.hits.length - 3) + ' 本 ›</button>' : '') + '</div>').join('') + '</section>' : '') +
       '<div class="in-chips in-ltabs">' + tabs.map(t => '<button type="button" class="in-chip' + (t.k === ST.ltab ? ' is-on' : '') + '" data-in="ltab" data-v="' + t.k + '"' + (t.n ? '' : ' disabled') + '>' + esc(t.l) + ' <b>' + t.n + '</b></button>').join('') +
         '<select class="in-select in-sort" data-in="lpr" aria-label="期間">' + [['30', '直近 30 日'], ['90', '直近 90 日'], ['180', '直近 180 日']].map(([v, l]) => '<option value="' + v + '"' + (String(L.days) === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>' +
       (cur.n ? '<section class="in-box"><h2 class="in-box-h">' + esc(cur.l) + 'ごと<small>記事が多い順 ・ 押すと関係する記事の一覧</small></h2>' + list + '</section>'
@@ -771,7 +831,7 @@
   function viewTeam() {
     const T = ST.team;
     if (T.state === 'login') return '<div class="in-empty"><p class="in-empty-h">ログインすると、チームの質問を見られます。</p></div>';
-    if (T.state === 'missing') return '<div class="in-empty"><p class="in-empty-h">チームの質問を残す準備がまだです。</p><p class="in-empty-s">管理者が docs/sql/news-questions.sql を Supabase で実行し、質問の機能（news-ask）を入れ直すと使えます。</p></div>';
+    if (T.state === 'missing') return '<div class="in-empty"><p class="in-empty-h">チームの質問を残す準備がまだです。</p><p class="in-empty-s">' + esc(forAdmin('管理者が docs/sql/news-questions.sql を Supabase で実行し、質問の機能（news-ask）を入れ直すと使えます。')) + '</p></div>';
     if (T.state === 'error') return '<div class="in-empty"><p class="in-empty-h">チームの質問を読み込めませんでした。</p><button type="button" class="in-btn" data-in="treload">もう一度</button></div>';
     if (T.state !== 'ok') return '<div class="in-empty"><p class="in-empty-h">読み込んでいます…</p></div>';
     const cur = T.open && T.rows.find(r => r.id === T.open);
@@ -1021,18 +1081,23 @@
       line('港', R.ports.map(n => mchip('port', '⚓', n)).join('') + R.portsOff.map(n => '<span class="in-rel-chip is-off" title="港のマスターに未登録">⚓ ' + esc(n) + '</span>').join('')) +
       line('お客様', R.cust.map(n => mchip('customer', '🏢', n)).join('')) +
       line('サブコン', R.sv.map(n => mchip('sv', '🤝', n)).join(''));
-    const MAXC = 6, open = ST.relAll === r.id;
-    const list = (open ? R.cases : R.cases.slice(0, MAXC)).map(k => {
+    const MAXC = 6, open = ST.relAll === r.id, doneOpen = ST.relDone === r.id;
+    // 進行中の案件だけを並べ、終わった案件（受注・失注・辞退・保留）は「終わった案件 N 件 ▸」に畳む
+    const act = R.cases.filter(k => k.act), done = R.cases.filter(k => !k.act);
+    const caseBtn = k => {
       const c = k.c;
       return '<button type="button" class="in-rel-case" data-in="case" data-v="' + esc(c.id) + '"><span class="in-rel-case-t">' + esc((c.ref ? c.ref + ' ' : '') + (c.name || '（案件名なし）')) + '</span>' +
         '<span class="in-rel-case-s">' + (c.status ? '<b class="in-rel-st' + (k.act ? '' : ' is-done') + '">' + esc(c.status) + '</b>' : '') + esc([c.customer, [c.pol, c.pod].filter(Boolean).join(' → ')].filter(Boolean).join(' ・ ')) + '</span>' +
         '<span class="in-why">' + esc(k.why.join('・')) + 'が同じ</span></button>';
-    }).join('');
-    const more = R.cases.length > MAXC ? '<button type="button" class="in-link" data-in="relall" data-v="' + esc(r.id) + '">' + (open ? '閉じる' : 'ほか ' + (R.cases.length - MAXC) + ' 件を見る') + '</button>' : '';
-    const casesBox = R.cases.length ? '<div class="in-rel-cases">' + list + '</div>' + more
+    };
+    const list = (open ? act : act.slice(0, MAXC)).map(caseBtn).join('');
+    const more = act.length > MAXC ? '<button type="button" class="in-link" data-in="relall" data-v="' + esc(r.id) + '">' + (open ? '閉じる' : 'ほか ' + (act.length - MAXC) + ' 件を見る') + '</button>' : '';
+    const doneBox = done.length ? '<button type="button" class="in-link in-rel-donebtn" data-in="reldone" data-v="' + esc(r.id) + '" aria-expanded="' + doneOpen + '">終わった案件 ' + done.length + ' 件 ' + (doneOpen ? '▾' : '▸') + '</button>' +
+      (doneOpen ? '<div class="in-rel-cases is-done">' + done.slice(0, 20).map(caseBtn).join('') + '</div>' : '') : '';
+    const casesBox = R.cases.length ? (act.length ? '<div class="in-rel-cases">' + list + '</div>' + more : '<p class="in-note">進行中の案件はありません。</p>') + doneBox
       : '<p class="in-note">' + (R.hasCases ? 'この記事につながる案件はありません。' : '案件は、見積の一覧を読み込むと出ます（ログインが必要です）。') + '</p>';
     return '<section class="in-rel" aria-label="この記事の関連">' + relTqHtml(r) +
-      '<h3 class="in-sub">🔗 関連する案件<small>' + R.cases.length + ' 件</small></h3>' + casesBox +
+      '<h3 class="in-sub">🔗 関連する進行中の案件<small>' + R.cases.filter(k => k.act).length + ' 件</small></h3>' + casesBox +
       '<h3 class="in-sub">📚 関連するマスター</h3>' + (masters || '<p class="in-note">' + (R.hasMasters ? 'マスターに登録された名前は出ていません。' : 'マスターはログインすると出ます。') + '</p>') +
       '</section>';
   }
@@ -1047,12 +1112,13 @@
         '<button type="button" class="in-x" data-in="close" aria-label="閉じる" title="閉じる（Esc）">✕</button></div>' +
       '<div class="in-drawer-body">' + readBand(r) +
         '<h2 id="inModalH" class="in-modal-h">' + esc(r.title) + '</h2>' +
+        ((url || drv) ? '<div class="in-links">' + (url ? '<a class="in-btn" href="' + esc(url) + '" target="_blank" rel="noopener">📄 記事を開く</a>' : '') + (drv ? '<a class="in-btn" href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF</a>' : '') + '</div>' : '') +
         '<ul class="in-sum">' + sumLines(r).map(l => '<li>' + gl(l) + '</li>').join('') + '</ul>' +
         (r.sales_angle ? '<div class="in-sales"><b>💼 営業では</b><span>' + gl(r.sales_angle) + '</span></div>' : '') +
-        (r.points.length ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + gl(p) + '</li>').join('') + '</ul>' : '') +
+        (r.points.length > 1 ? '<h3 class="in-sub">要点</h3><ul class="in-points">' + r.points.map(p => '<li>' + gl(p) + '</li>').join('') + '</ul>'
+          : r.points.length ? '<p class="in-point1">' + gl(r.points[0]) + '</p>' : '') +
         (tags ? '<div class="in-tags">' + tags + '</div>' : '') +
         relHtml(r) +
-        '<div class="in-links">' + (url ? '<a class="in-btn" href="' + esc(url) + '" target="_blank" rel="noopener">📄 記事を開く</a>' : '') + (drv ? '<a class="in-btn" href="' + esc(drv) + '" target="_blank" rel="noopener">元の PDF</a>' : '') + '</div>' +
         (window.Glossary ? '<p class="in-gl-hint">📖 分からない言葉は、<b>文字を選ぶ</b>と用語集に登録できます。<button type="button" class="in-link" data-in="gladd">＋ 用語を足す</button></p>' : '') +
         '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
       '</div>' +
@@ -1217,7 +1283,7 @@
     return '<nav class="in-tabs" aria-label="見方">' +
         DAILY.map(v => '<button type="button" class="in-tab' + (ST.view === v.k ? ' is-on' : '') + '" aria-current="' + (ST.view === v.k ? 'page' : 'false') + '" data-in="view" data-v="' + v.k + '"><span class="in-tab-l">' + v.l + '</span><span class="in-tab-s">' + v.s + '</span></button>').join('') +
         '<span class="in-tabs-sep" aria-hidden="true"></span>' +
-        '<div class="in-resw"><button type="button" class="in-tab in-tab-res' + (res ? ' is-on' : '') + '" data-in="resmenu" aria-haspopup="true" aria-expanded="' + !!ST.resOpen + '">' + (res ? '調べる<span class="in-tab-l">：' + esc(res.n) + '</span>' : '調べる') + ' ▾</button>' +
+        '<div class="in-resw"><button type="button" class="in-tab in-tab-res' + (res ? ' is-on' : '') + '" data-in="resmenu" aria-haspopup="true" aria-expanded="' + !!ST.resOpen + '">' + (res ? '調べる<span class="in-tab-rl">：' + esc(res.n) + '</span>' : '調べる') + ' ▾</button>' +
           (ST.resOpen ? '<div class="in-resmenu" role="menu">' + RESEARCH.map(v => '<button type="button" role="menuitem" class="in-resitem' + (ST.view === v.k ? ' is-on' : '') + '" data-in="view" data-v="' + v.k + '">' + v.l + '</button>').join('') + '</div>' : '') + '</div>' +
         (ds.length ? dateSelect(ds, 'in-tabs-date', true) : '') +
       '</nav>' +
@@ -1235,8 +1301,12 @@
         '<details class="in-help"><summary aria-label="この画面について" title="この画面について">?</summary><div class="in-help-b">業界紙（日本海事新聞）の記事を毎朝 AI が読み、1 本ずつ「まとめ・要点・営業での使い方・重要度・テーマ」に分けています。直近 180 日・' + ST.rows.length + ' 本。<br>「今日のまとめ」で朝の 2 分、「記事を探す」で言葉・テーマから探し、「調べる」でトレンド・運賃・チームの関心・つながり・AI への質問を見られます。記事の中身は社内だけで見られます。<br>題名を押すと、右に中身が開きます（スマホは下から）。開いた記事は既読になり、「未読」の札が消えます。<br>👁 は チームで読んだ人数。名前は出ません。</div></details></div>' +
         '<button type="button" class="in-btn in-btn-ic" data-in="reload" aria-label="更新（記事を読み直す）" title="更新（記事を読み直す）"' + (ST.loading ? ' disabled' : '') + '>↻</button></header>' +
       tabsHtml(ok) +
-      '<div class="in-body">' + (!ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';
+      '<div class="in-body">' + (ST.view === 'cp' ? '<div id="inCpNews"></div>' : !ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';
     if (ST.view === 'rates' && window.IndustryRateChart) window.IndustryRateChart.wire(root);
+    if (ST.view === 'cp' && window.CpNews) window.CpNews.mount($('inCpNews'), { compact: true });   // サイバーポートの最新情報（js/cp-news.js）
+    // 選んだ「調べる」のチップが画面の外に切れないよう、チップの行の中だけ横に動かす
+    const rc = root.querySelector('.in-reschips'), rcOn = rc && rc.querySelector('.in-rchip.is-on');
+    if (rc && rcOn && rc.scrollWidth > rc.clientWidth) rc.scrollLeft = Math.max(0, rcOn.offsetLeft - rc.offsetLeft - (rc.clientWidth - rcOn.offsetWidth) / 2);
     if (focus) { const q = root.querySelector('[data-in="q"]'); if (q) { q.focus(); try { q.setSelectionRange(focus.s, focus.s); } catch (e) { } } }
     const nq = $('inAskQ');
     if (nq && aqv && !nq.value && !ST.ask.busy) { nq.value = aqv; if (aqf != null) { nq.focus(); try { nq.setSelectionRange(aqf, aqf); } catch (e) { } } }
@@ -1270,6 +1340,7 @@
     else if (k === 'unreadtg') setUnread(!ST.unread);
     else if (k === 'ltab') { ST.ltab = v; ST.lopen = ''; render(); }
     else if (k === 'lopen') { ST.lopen = ST.lopen === v ? '' : v; render(); }
+    else if (k === 'lmore') { ST.ltab = 'case'; ST.lopen = v; render(); const el = document.querySelector('#inRoot .in-lrow.is-open'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }
     else if (k === 'ipr') { ST.ipr = v; render(); }
     else if (k === 'reload') { Data.load(true).then(render); render(); }
     else if (k === 'day') { if (b.dataset.d) { ST.date = b.dataset.d; ST.ptAll = false; ST.rd.keep.clear(); render(); } }
@@ -1279,6 +1350,7 @@
     else if (k === 'gladd') { if (window.Glossary) (window.Glossary.canWrite() ? window.Glossary.openAdd('') : window.Glossary.askAdd('')); }
     else if (k === 'reltqall') { ST.relTqAll = ST.relTqAll === v ? '' : v; refreshDrawer(ST.openId); }
     else if (k === 'askabout') { const r = ST.rows.find(x => x.id === b.dataset.id); closeArticle({ now: true }); ST.ask.tab = 'chat'; setView('ask'); const t = $('inAskQ'); if (t && r) { t.value = '「' + r.title + '」について、'; t.focus(); try { t.setSelectionRange(t.value.length, t.value.length); } catch (e) { } } }
+    else if (k === 'reldone') { ST.relDone = ST.relDone === v ? '' : v; const bd = document.querySelector('#inModal .in-drawer-body'), y = bd ? bd.scrollTop : 0; if (ST.openId) openArticle(ST.openId); const nb = document.querySelector('#inModal .in-drawer-body'); if (nb) nb.scrollTop = y; }
     else if (k === 'relall') { ST.relAll = ST.relAll === v ? '' : v; const bd = document.querySelector('#inModal .in-drawer-body'), y = bd ? bd.scrollTop : 0; if (ST.openId) openArticle(ST.openId); const nb = document.querySelector('#inModal .in-drawer-body'); if (nb) nb.scrollTop = y; }
     else if (k === 'master') { const f = b.dataset.f; closeArticle({ now: true }); if (typeof window.statsJumpToMaster === 'function') window.statsJumpToMaster(f, v); }
     else if (k === 'case') { closeArticle({ now: true }); const btn = document.querySelector('.cat-btn[aria-controls="tab-quote-make"]'); if (typeof window.switchCategory === 'function') window.switchCategory('quote', btn); setTimeout(() => { if (typeof window.cloudLoadPreset === 'function') window.cloudLoadPreset(encodeURIComponent(v)); }, 0); }
@@ -1366,5 +1438,48 @@
   }
   window.initIndustryNewsTab = function () { wire(); render(); Data.load(false).then(render); };
   window.industryNewsReload = function () { return Data.load(true).then(render); };
-  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, close: closeArticle, facet, setView };
+  // ---------- お客様ごとの「話せる話題」（見積入力・マスター詳細から使う） ----------
+  // 記事（直近 days 日）のうち、このお客様に話せそうなもの。理由＝①社名が記事に出た ②このお客様の案件でよく使う港 ③その港の国（日本は除く）
+  function topicsForCustomer(name, o) {
+    o = o || {};
+    const days = o.days || 30, since = Date.now() - days * DAY;
+    const cn = norm(canon('customer', name || '')); if (!cn) return [];
+    const all = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : [];
+    const mine = all.filter(r => r.customer && norm(canon('customer', r.customer)) === cn);
+    const pk = p => S.portName ? S.portName(p) : p;
+    const portCnt = new Map();
+    mine.forEach(r => String((r.pol || '') + ',' + (r.pod || '')).split(/[,、]/).map(x => x.trim()).filter(Boolean).forEach(p => {
+      const k = norm(canon('port', pk(p))); if (!portCnt.has(k)) portCnt.set(k, { name: pk(p), n: 0 }); portCnt.get(k).n++;
+    }));
+    const ccs = new Map();
+    portCnt.forEach(v => { const c = portCountry(v.name); if (c && c !== 'JP') ccs.set(c, (ccs.get(c) || 0) + v.n); });
+    const ccJa = [...ccs.keys()].map(c => { const f = typeof window.findCountry === 'function' && window.findCountry(c); return [c, (f && f.ja) || '']; }).filter(x => x[1]);
+    const out = [];
+    ST.rows.filter(r => dayNum(r.pub_date) >= since).forEach(r => {
+      const why = []; let sc = 0;
+      const c = r.companies.find(x => norm(canon('customer', x)) === cn); if (c) { why.push('社名「' + c + '」が記事に出た'); sc += 3; }
+      const ps = [...new Set(r.ports.filter(x => portCnt.has(norm(canon('port', x))) || portCnt.has(norm(x))))];
+      if (ps.length) { why.push('よく使う港「' + ps.join('・') + '」'); sc += 2; }
+      else {
+        const hit = ccJa.filter(([, ja]) => r.regions.concat(r.routes).some(x => String(x).includes(ja))).map(x => x[1]);
+        if (hit.length) { why.push('取引のある国「' + hit.join('・') + '」'); sc += 1; }
+      }
+      if (sc) out.push({ a: r, why: why.join('・'), sc: sc + (r.importance === 3 ? 1 : 0) });
+    });
+    out.sort((x, y) => y.sc - x.sc || y.a.pub_date.localeCompare(x.a.pub_date));
+    return out.slice(0, o.limit || 8);
+  }
+  // 記事を読み込んでから（5 分は使い回し）。返り値 { state: 'ok'|'login'|'missing'|'error'|'empty', items }
+  async function topicsFor(name, o) {
+    await Data.load(false);
+    if (ST.state !== 'ok') return { state: ST.state, items: [] };
+    return { state: 'ok', items: topicsForCustomer(name, o) };
+  }
+  // 業界ニュースの画面へ移り、記事を開く（見積入力・マスター詳細から）
+  function openFromOutside(id) {
+    const btn = document.querySelector('.cat-btn[aria-controls="tab-industry"]');
+    if (typeof window.switchCategory === 'function') window.switchCategory('industry', btn);
+    Data.load(false).then(() => { render(); openArticle(id); });
+  }
+  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, close: closeArticle, facet, setView, topicsFor, topicsForCustomer, openFromOutside, sumLines };
 })();

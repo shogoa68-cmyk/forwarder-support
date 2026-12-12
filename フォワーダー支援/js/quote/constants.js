@@ -553,7 +553,9 @@ const _MIN_CCY_SYM = { USD: '$', EUR: '€', GBP: '£', JPY: '¥' };
 function minAppliedKind(qty, price, min) {
   const m = parseFloat(min) || 0;
   if (!(m > 0)) return null;
-  return m > (Number(qty) || 0) * (Number(price) || 0) ? 'min' : 'rate';
+  // 小数の誤差（3 × 1.15 = 3.4499999…）で、同額なのに「最低料金を適用」と出ないよう 1e-9 で丸めて比べる
+  const amt = Math.round((Number(qty) || 0) * (Number(price) || 0) * 1e9) / 1e9;
+  return m > amt ? 'min' : 'rate';
 }
 window.minAppliedKind = minAppliedKind;
 // qty を渡すと、末尾にどちらが適用されたか（[MIN適用]／[従量適用]）を添える（Excel/CSV・メール本文用の文字列）
@@ -591,7 +593,7 @@ window.minPriceText = minPriceText;
 // （例：「海上（FCL）／航空（AIR）」）。どの案を開いて保存しても同じ値になる。
 // 検索・絞り込みは caseCondHas（どれかの案が当てはまれば当たり）・選択肢は caseCondList（1 つずつ）で読む。
 const CASE_COND_SEP = '／';
-const _PAT_MODE_LABEL = { fcl: '海上（FCL）', lcl: '海上（LCL）', air: '航空（AIR）' };
+const _PAT_MODE_LABEL = { fcl: '海上（FCL）', lcl: '海上（LCL）', roro: '海上（RORO）', conv: '海上（在来船）', air: '航空（AIR）' };
 function caseCondList(s) {
   return String(s || '').split(CASE_COND_SEP).map(x => x.trim()).filter(Boolean);
 }
@@ -621,6 +623,11 @@ function quoteCaseConds(fields) {
       add(incos, i === act ? baseInco : (typeof p.incoterms === 'string' ? p.incoterms : baseInco));
     });
   }
+  // 航路ごとの輸送モード（2026-12）：使用不可でない航路のモードも候補に足す（AIR の航路を検討した案件も「航空」で見つかるように）
+  try {
+    const rs = JSON.parse(f['z2-routes-data'] || '[]');
+    if (Array.isArray(rs)) rs.forEach(r => { if (r && !r.ng && _PAT_MODE_LABEL[r.mode]) add(modes, _PAT_MODE_LABEL[r.mode]); });
+  } catch (e) {}
   return { modes, incos, mode: modes.join(CASE_COND_SEP), incoterms: incos.join(CASE_COND_SEP) };
 }
 window.CASE_COND_SEP = CASE_COND_SEP;

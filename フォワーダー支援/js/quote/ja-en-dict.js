@@ -201,7 +201,7 @@
     try {
       const rows = typeof window.collectAllRows === 'function' ? window.collectAllRows() : [];
       rows.forEach(r => {
-        if (r._type === 'remark') { if (!r.internal) add(r.text, '表内リマーク'); return; }
+        if (r._type === 'remark') { if (!r.internal && !r._hideQuote) add(r.text, '表内リマーク'); return; }
         if (r.name && !hasMaster(nm(r.name))) add(nm(r.name), '品名');
       });
     } catch (e) {}
@@ -228,8 +228,13 @@
     const where = window.jeIsShared() ? '🌐 チームで共有' : (_cloud() && _missing ? 'この端末だけ（保存先 translation_dict が未作成です。docs/sql/translation-dict.sql を実行するとチームで共有できます）' : 'この端末だけ（ログインするとチームで共有できます）');
     body.innerHTML =
       `<div class="je-sec"><div class="je-h">いまの見積で訳せていない文${miss.length ? '（' + miss.length + '件）' : ''}</div>` +
-      (miss.length ? miss.map(x => `<div class="je-row"><div class="je-ja">${_esc(x.ja)}<small>${_esc(x.where.join('・'))}</small></div>` +
-        `<input type="text" class="je-en" data-ja="${_esc(x.ja)}" placeholder="英語（例：Ocean Freight）"><button type="button" data-je="add">登録</button></div>`).join('')
+      (miss.length ? `<div class="je-ai-bar"><button type="button" class="je-ai-btn" data-je="ai"${_aiBusy ? ' disabled' : ''}>${_aiBusy ? '🤖 下書きを作っています…' : '🤖 AI で英訳の下書きを作る'}</button>` +
+        `<span class="je-ai-hint">AI が下書きを入れます。確かめて直してから「登録」してください（見積書に AI の訳がそのまま出ることはありません）。</span>` +
+        (miss.some(x => _drafts[_key(x.ja)] && _drafts[_key(x.ja)].ai) ? `<button type="button" class="je-ai-all" data-je="addall">確かめた下書きをまとめて登録</button>` : '') + `</div>` : '') +
+      (miss.length ? miss.map(x => { const d = _drafts[_key(x.ja)] || {};
+        return `<div class="je-row${d.ai ? ' is-ai' : ''}"><div class="je-ja">${_esc(x.ja)}<small>${_esc(x.where.join('・'))}</small></div>` +
+        `<input type="text" class="je-en" data-ja="${_esc(x.ja)}" placeholder="英語（例：Ocean Freight）" value="${_esc(d.en || '')}"><button type="button" data-je="add">登録</button>` +
+        (d.ai ? `<div class="je-ai-note">🤖 AI の下書き${d.masked ? '（社名などを伏せて送りました。<…> の部分は英語に直してください）' : ''}${d.note ? '：' + _esc(d.note) : ''}${!d.en ? '（訳せませんでした。英語を入れてください）' : ''}</div>` : '') + `</div>`; }).join('')
         : '<div class="je-empty">訳せていない文はありません（いまの見積のすべてが英語になります）。</div>') + `</div>` +
       `<div class="je-sec"><div class="je-h">辞書に追加</div><div class="je-row"><input type="text" class="je-new-ja" placeholder="日本語の語句・文"><input type="text" class="je-new-en" placeholder="英語"><button type="button" data-je="addnew">追加</button></div></div>` +
       `<div class="je-sec"><div class="je-h">登録した辞書（${window.jeUserEntries().length}件）<small>${_esc(where)}　／　内蔵の辞書 ${window.jeBuiltinCount()}語</small></div>` +
@@ -237,22 +242,101 @@
       (list.length ? list.map(e => `<div class="je-row je-saved"><div class="je-ja">${_esc(e.ja)}</div><div class="je-en-v">${_esc(e.en)}</div><button type="button" data-je="del" data-ja="${_esc(e.ja)}">削除</button></div>`).join('')
         : '<div class="je-empty">まだ登録はありません。</div>') + `</div>`;
   }
+  // ---- 🤖 AI で英訳の下書き（ai-ocr の translateJe・2026-12）----
+  //  訳せなかった文を、社名・人名・連絡先を伏せてから送る。返ってきた英文は入力欄に入れるだけ（登録は人が確かめてから）
+  const _drafts = {};       // 正規化した ja → { en, ai, note, masked }（画面を描き直しても下書き・入力中の文を保つ）
+  let _aiBusy = false;
+  const AI_MAX = 30;
+  const _hasMask = t => /<[^<>]{1,20}>/.test(String(t || ''));
+  function _mask(t) {
+    if (typeof window.eiAiMask === 'function') return window.eiAiMask(t);
+    if (typeof window.routeAiMask === 'function') return window.routeAiMask(t);
+    return String(t || '').replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<mail>').replace(/https?:\/\/\S+/gi, '<url>');
+  }
+  // 確認の画面は英訳辞書の画面（z-index 100000）より手前に出す
+  function _confirm(opts) {
+    if (typeof window.uiConfirm !== 'function') return Promise.resolve(confirm(opts.title));
+    const p = window.uiConfirm(opts);
+    const ov = Array.from(document.querySelectorAll('.confirm-overlay')).pop(); if (ov) ov.style.zIndex = '100100';
+    return p;
+  }
+  async function _aiDraft() {
+    if (_aiBusy) return;
+    const m = _modalEl(); if (!m) return;
+    if (typeof window.aiOcrPost !== 'function') { _toast('⚠️ AI 読み取りの部品が読み込まれていません', 'warn'); return; }
+    const st = typeof window.aiOcrStatus === 'function' ? await window.aiOcrStatus(false) : null;
+    if (!st || !st.ready) { _toast('🤖 ' + ((typeof window.aiOcrStatusText === 'function' && window.aiOcrStatusText(st)) || 'AI はまだ使えません（準備中）'), 'warn', 7000); return; }
+    const all = window.jeScanCurrent().map(x => x.ja).filter(ja => { const d = _drafts[_key(ja)]; return !(d && d.en); });
+    if (!all.length) { _toast('下書きの要る文はありません（入力済みの欄はそのままです）', 'info'); return; }
+    const src = all.slice(0, AI_MAX), masked = src.map(t => _mask(t).slice(0, 300));
+    const box = document.createElement('div');
+    box.className = 'ei-ai-preview';
+    box.innerHTML = '<div class="ei-ai-pv-h">送る文（' + src.length + ' 件・社名・人名・連絡先は伏せてあります）</div><pre></pre>' +
+      (all.length > src.length ? '<div class="je-ai-more">ほかの ' + (all.length - src.length) + ' 件は、次にもう一度押すと送ります（一度に ' + AI_MAX + ' 件まで）。</div>' : '') +
+      '<label class="ei-ai-ok"><input type="checkbox" class="ei-ai-ck"> 社内の決まり・取引先との約束で、この文を送ってよいことを確認した</label>';
+    box.querySelector('pre').textContent = masked.map((t, i) => (i + 1) + '. ' + t).join('\n');
+    if (typeof window.aiUsageLoad === 'function') {
+      try { const sum = await window.aiUsageLoad(false); const h = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : ''; if (h) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + h + '</div>'); } catch (e) {}
+    }
+    const go = await _confirm({ title: '英訳の下書きを AI に作らせますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押してください。'], content: box, okLabel: 'AI に送る（外部に送る）' });
+    if (!go) return;
+    if (!box.querySelector('.ei-ai-ck').checked) { _toast('送る前の確認にチェックを入れてください（送っていません）', 'warn'); return; }
+    _aiBusy = true; _paint();
+    let r = null;
+    try { r = await window.aiOcrPost({ action: 'translateJe', items: masked }); }
+    catch (e) { r = { ok: false, message: '通信できませんでした' }; }
+    finally { _aiBusy = false; }
+    if (r && r.usage && typeof window.aiUsageDirty === 'function') window.aiUsageDirty();
+    const cost = (r && r.usage && typeof window.aiUsageText === 'function') ? '　' + window.aiUsageText(r.usage) : '';
+    if (!r || !r.ok) {
+      _toast('⚠️ ' + ((r && r.error === 'bad_action') ? 'サーバー側の AI の部品が古いため、英訳の下書きはまだ使えません（管理者が ai-ocr を入れ直す必要があります）' : ((r && r.message) || '英訳の下書きを作れませんでした')) + cost, 'warn', 8000);
+      _paint(); return;
+    }
+    let n = 0;
+    (r.items || []).forEach(x => {
+      const i = Number(x.i); if (!(i >= 0 && i < src.length)) return;
+      const k = _key(src[i]), cur = _drafts[k];
+      if (cur && cur.en && !cur.ai) return;   // 人が入れた文は上書きしない
+      _drafts[k] = { en: String(x.en || '').trim(), note: String(x.note || ''), ai: true, masked: masked[i] !== src[i] };
+      if (_drafts[k].en) n++;
+    });
+    _toast('🤖 ' + n + ' 件の英訳の下書きを入れました。確かめて直してから「登録」してください' + cost, 'success', 8000);
+    _paint();
+  }
+  async function _addAllDrafts() {
+    const m = _modalEl(); if (!m) return;
+    const rows = Array.from(m.querySelectorAll('.je-row.is-ai .je-en')).filter(i => String(i.value || '').trim());
+    const ok = rows.filter(i => !_hasMask(i.value)), skip = rows.length - ok.length;
+    if (!ok.length) { _toast(skip ? '「<…>」の伏せた部分を英語に直してから登録してください' : '登録できる下書きがありません', 'warn', 5000); return; }
+    const go = await _confirm({ title: ok.length + ' 件の英訳を辞書に登録しますか？', lines: ['下書きの英文を確かめましたか？ 登録すると、次から御見積書の英語出力にこの英文が使われます。' + (skip ? '（伏せた部分が残っている ' + skip + ' 件は登録しません）' : '')], okLabel: '登録する' });
+    if (!go) return;
+    let n = 0;
+    for (const i of ok) { if (await window.jeAdd(i.dataset.ja, i.value)) { delete _drafts[_key(i.dataset.ja)]; n++; } }
+    _toast('📖 ' + n + ' 件を英訳辞書に登録しました', 'success');
+    _paint();
+  }
+  window.jeAiDraft = _aiDraft;
+
   window.jeOpenDialog = function () {
     if (_modalEl()) return;
     const m = document.createElement('div'); m.id = 'jeModal'; m.className = 'md-modal-overlay'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
     m.style.zIndex = '100000';
     m.innerHTML = '<div class="md-modal je-modal"><div class="md-modal-head"><h3>📖 英訳辞書（英語出力用）</h3><button type="button" class="md-modal-close" title="閉じる（Esc）" aria-label="閉じる">✕</button></div>' +
-      '<div class="md-modal-body"><p class="je-note">御見積書を英語で出力するとき、品名・リマークを辞書で英語にします（AI・外部送信なし）。辞書にない文は日本語のまま出るので、ここで英語を登録してください。品名は、品名マスターの「英語品名」があればそちらが優先されます。</p><div id="jeBody"></div></div></div>';
+      '<div class="md-modal-body"><p class="je-note">御見積書を英語で出力するとき、品名・リマークを辞書で英語にします（出力のときは AI・外部送信なし）。辞書にない文は日本語のまま出るので、ここで英語を登録してください。英語が思いつかないときは「🤖 AI で英訳の下書きを作る」で下書きを入れられます。品名は、品名マスターの「英語品名」があればそちらが優先されます。</p><div id="jeBody"></div></div></div>';
     document.body.appendChild(m); document.body.classList.add('md-modal-open');
     m.addEventListener('click', async ev => {
       if (ev.target === m || ev.target.closest('.md-modal-close')) { _closeModal(); return; }
       const b = ev.target.closest('[data-je]'); if (!b) return;
       const act = b.dataset.je;
-      if (act === 'add') { const row = b.closest('.je-row'), inp = row.querySelector('.je-en'); if (await window.jeAdd(inp.dataset.ja, inp.value)) _paint(); }
+      if (act === 'add') { const row = b.closest('.je-row'), inp = row.querySelector('.je-en');
+        if (_hasMask(inp.value)) { _toast('「<…>」の伏せた部分を英語に直してから登録してください', 'warn', 5000); inp.focus(); return; }
+        if (await window.jeAdd(inp.dataset.ja, inp.value)) { delete _drafts[_key(inp.dataset.ja)]; _paint(); } }
+      else if (act === 'ai') _aiDraft();
+      else if (act === 'addall') _addAllDrafts();
       else if (act === 'addnew') { const row = b.closest('.je-row'); if (await window.jeAdd(row.querySelector('.je-new-ja').value, row.querySelector('.je-new-en').value)) _paint(); }
       else if (act === 'del') { if (await window.jeRemove(b.dataset.ja)) _paint(); }
     });
-    m.addEventListener('input', ev => { if (ev.target.id === 'jeSearch') { const pos = ev.target.selectionStart; _paint().then(() => { const s = m.querySelector('#jeSearch'); if (s) { s.focus(); try { s.setSelectionRange(pos, pos); } catch (e) {} } }); } });
+    m.addEventListener('input', ev => { if (ev.target.classList.contains('je-en')) { const k = _key(ev.target.dataset.ja); _drafts[k] = Object.assign({}, _drafts[k] || {}, { en: ev.target.value }); return; } if (ev.target.id === 'jeSearch') { const pos = ev.target.selectionStart; _paint().then(() => { const s = m.querySelector('#jeSearch'); if (s) { s.focus(); try { s.setSelectionRange(pos, pos); } catch (e) {} } }); } });
     m.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.classList.contains('je-en')) { ev.preventDefault(); ev.target.closest('.je-row').querySelector('[data-je="add"]').click(); } });
     _paint();
   };

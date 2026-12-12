@@ -10,7 +10,7 @@ html.editor-v2 #tab-quote-make :is(#qf-ref, #qf-received, #qf-recv-time, #qf-cus
   #z2Pol, #z2Via, #z2Pod, #z2PolCountry, #z2ViaCountry, #z2PodCountry, #z2Icd, #cond-cargo, #cond-hs, #remarkCargoSel, #cond-incoterms) {
   height: var(--ig-h) !important; min-height: var(--ig-h) !important; box-sizing: border-box !important; padding-top: 0 !important; padding-bottom: 0 !important;
 }
-html.editor-v2 #tab-quote-make :is(#qfRefAuto, #ciValidChange, #ciMemoBtn, #qfCustomerDetailBtn, #cargoKindBtn, #cargoTaxBtn, #cargoLawBtn, .hs-tariff-link) {
+html.editor-v2 #tab-quote-make :is(#qfRefAuto, #ciValidChange, #ciMemoBtn, #qfCustomerDetailBtn, #cargoKindBtn, #cargoTaxBtn, #cargoLawBtn, #hsAiBtn, .hs-tariff-link) {
   height: var(--ig-h) !important; min-height: var(--ig-h) !important; box-sizing: border-box !important; display: inline-flex !important; align-items: center; padding-top: 0 !important; padding-bottom: 0 !important;
 }
 

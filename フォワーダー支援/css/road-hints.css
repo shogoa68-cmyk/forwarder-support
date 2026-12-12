@@ -1,0 +1,38 @@
+/* 🚚 国内陸送の注意点の帯（js/quote/road-hints.js）。③ 貨物・物量の「物量情報」の先頭 */
+#tab-quote-make .rdh-bar { margin: 0 0 10px; border: 1px solid #d0d5dd; border-left: 4px solid #c26a12; border-radius: 8px; background: #fffaf3; font-size: var(--text-sm, 13px); color: #1d2939; }
+#tab-quote-make .rdh-bar[hidden] { display: none !important; }
+#tab-quote-make .rdh-tog { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; width: 100%; min-height: 40px; padding: 6px 12px; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: inherit; }
+#tab-quote-make .rdh-cs { color: #5a6475; font-size: var(--text-xs, 12px); }
+#tab-quote-make .rdh-n { font-size: var(--text-xs, 12px); font-weight: 700; border-radius: 999px; padding: 1px 8px; }
+#tab-quote-make .rdh-n.is-must { background: #fef3f2; color: #b42318; }
+#tab-quote-make .rdh-n.is-cau { background: #fdf3e6; color: #9a4a06; }
+#tab-quote-make .rdh-n.is-miss { background: #b42318; color: #fff; }
+#tab-quote-make .rdh-car { margin-left: auto; color: #5a6475; }
+#tab-quote-make .rdh-body-w { padding: 0 12px 10px; max-height: 60vh; overflow: auto; }
+#tab-quote-make .rdh-note { margin: 0 0 6px; color: #5a6475; font-size: var(--text-xs, 12px); line-height: 1.6; }
+#tab-quote-make .rdh-acts { margin: 6px 0; }
+#tab-quote-make .rdh-ul { list-style: none; margin: 0; padding: 0; }
+#tab-quote-make .rdh-it { padding: 8px 0 8px 10px; border-bottom: 1px solid #eef0f3; border-left: 3px solid #98a2b3; margin-top: 6px; }
+#tab-quote-make .rdh-it.lv-must { border-left-color: #b42318; }
+#tab-quote-make .rdh-it.lv-caution { border-left-color: #c26a12; }
+#tab-quote-make .rdh-it.is-off { border-left-color: #d0d5dd; opacity: .8; }
+#tab-quote-make .rdh-ih { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+#tab-quote-make .rdh-lv { font-size: var(--text-xs, 12px); font-weight: 700; border-radius: 4px; padding: 0 6px; background: #f2f4f7; color: #475467; }
+#tab-quote-make .lv-must:not(.is-off) .rdh-lv { background: #fef3f2; color: #b42318; }
+#tab-quote-make .lv-caution:not(.is-off) .rdh-lv { background: #fdf3e6; color: #9a4a06; }
+#tab-quote-make .rdh-law { font-size: var(--text-xs, 12px); color: #5a6475; }
+#tab-quote-make .rdh-low { font-size: var(--text-xs, 12px); color: #9a4a06; font-weight: 700; }
+#tab-quote-make .rdh-why { margin: 4px 0 0; font-size: var(--text-xs, 12px); color: #1e4f9a; font-weight: 700; }
+#tab-quote-make .rdh-body { margin: 4px 0 0; line-height: 1.7; overflow-wrap: anywhere; }
+#tab-quote-make .rdh-rm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #eef3fb; }
+#tab-quote-make .rdh-rm-t { flex: 1 1 280px; overflow-wrap: anywhere; }
+#tab-quote-make .rdh-in { font-size: var(--text-xs, 12px); color: #1e7a4a; font-weight: 700; }
+#tab-quote-make .rdh-btn { min-height: 30px; padding: 0 10px; border: 1px solid #2f5fb3; border-radius: 6px; background: #fff; color: #2f5fb3; font: inherit; font-size: var(--text-xs, 12px); font-weight: 700; cursor: pointer; white-space: nowrap; }
+#tab-quote-make .rdh-btn:hover { background: #2f5fb3; color: #fff; }
+#tab-quote-make .rdh-src { margin: 4px 0 0; font-size: var(--text-xs, 12px); color: #5a6475; }
+#tab-quote-make .rdh-src a { color: #2f5fb3; margin-right: 8px; }
+#tab-quote-make .rdh-rest-h { margin: 12px 0 0; font-size: var(--text-sm, 13px); color: #475467; }
+#tab-quote-make .rdh-foot { margin-top: 10px; font-size: var(--text-xs, 12px); color: #475467; }
+@media (max-width: 600px) { #tab-quote-make .rdh-btn, #tab-quote-make .rdh-tog { min-height: 44px; } }
+@media print { #tab-quote-make .rdh-bar { display: none !important; } }
+#tab-quote-make .rdh-src .rdh-old { margin-left: 6px; color: #9a4a06; font-weight: 700; }

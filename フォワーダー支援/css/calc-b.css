@@ -7,7 +7,7 @@
 /* ---------- 0. 中央寄せ（最大 1040px）：読む・入れる画面 ---------- */
 /* ヘッダー・上段ナビは幅いっぱいのまま。表が広い画面（見積・進行管理・マスター管理・実績・諸チャージ・
    本船・航路・Booking/SI・書類・通関・サイバーポート）は対象外。 */
-:is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause,
+:is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause, #tab-countryrules,
     #tab-manual, #tab-glossary, #tab-share, #tab-news, #tab-industry, #tab-calendar, #tab-workfolder, #tab-home, #tab-allfeat),
 :is(#sub-ref, #sub-bookmark, #sub-calendar) {
   max-width: 1040px;
@@ -15,7 +15,7 @@
   margin-right: auto !important;
 }
 @media (max-width: 1099px) {
-  :is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause,
+  :is(#tab-calc, #tab-rate, #tab-bookmark, #tab-incoterms, #tab-sizes, #tab-insurance, #tab-blclause, #tab-countryrules,
       #tab-manual, #tab-glossary, #tab-share, #tab-news, #tab-industry, #tab-calendar, #tab-workfolder, #tab-home, #tab-allfeat) {
     padding-left: 8px; padding-right: 8px; box-sizing: border-box;
   }
@@ -198,8 +198,8 @@ html #sub-calc { display: none !important; }
   .cb-dock .cb-icon { width: 48px; height: 44px; border: 1px solid var(--pol-sec-bd, #98a2b3); border-radius: 6px; background: var(--cb-surface); font-size: 18px; }
   html:not(.home-on) .cb-dock { --cb-dock-b: 0px; }
   #tab-calc.cb-on.active { padding-bottom: 140px; }
-  body:has(#tab-calc.cb-on.active) .fb-quick-fab { bottom: calc(var(--cb-dock-b-fab, 60px) + 72px) !important; }
-  html:not(.home-on) body:has(#tab-calc.cb-on.active) .fb-quick-fab { bottom: 72px !important; }
+  body.hf-cb:not(#hfz):not(.hfz) .fb-quick-fab { bottom: calc(var(--cb-dock-b-fab, 60px) + 72px) !important; }
+  html:not(.home-on) body.hf-cb:not(#hfz):not(.hfz) .fb-quick-fab { bottom: 72px !important; }
   body:not(:has(#tab-calc.cb-on.active)) .cb-dock { display: none; }
   .cb-money-grid { grid-template-columns: 1fr; }
   .cb-money-grid .lookup-form { display: grid !important; grid-template-columns: auto 1fr; gap: 10px; align-items: center; }
@@ -213,3 +213,6 @@ html #sub-calc { display: none !important; }
 .cb-root, .cb-card, .cb-stack-body > *, .cb-set, .cb-set .calc-field, .cb-fig, .cb-detail { min-width: 0; }
 .cb-fig .calc-result, .cb-detail .calc-result { max-width: 100%; overflow-x: auto; }
 .cb-fig canvas { max-width: 100%; }
+
+/* 計算に入れなかった行の知らせ（2026-12） */
+#tab-calc .cb-echo.cb-echo-warn{white-space:pre-line;color:#9a4a06}

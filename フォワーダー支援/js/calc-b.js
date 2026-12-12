@@ -232,7 +232,20 @@
     try { if (s.nLcl) window.calcLclRT(); } catch (e) { console.error(e); }
     try { window.calcCBMSai(); } catch (e) { console.error(e); }
     $('cbResGrid').innerHTML = ['air', 'lcl', 'cbm'].map(k => boxHtml(k, s)).join('');
-    $('cbEcho').textContent = echoText(rows, s);
+    // 入力はあるのに計算に入らなかった行・実重量の無い行を知らせる（合計が黙って少なくならないように）
+    const all = readRows();
+    const bad = [], noWt = [];
+    all.forEach((d, i) => {
+      const any = [d.l, d.w, d.h, d.weight].some(x => String(x ?? '').trim() !== '');
+      const okDims = [d.l, d.w, d.h].every(x => parseFloat(x) > 0);
+      if (any && !okDims) bad.push(i + 1);
+      else if (okDims && !(parseFloat(d.weight) >= 0)) noWt.push(i + 1);
+    });
+    const warn = [];
+    if (bad.length) warn.push('⚠ 行' + bad.join('・') + ' は長さ・幅・高さが足りない（または 0・マイナス）ため計算に入れていません');
+    if (noWt.length && (s.nAir || s.nLcl)) warn.push('⚠ 行' + noWt.join('・') + ' は実重量が無いため、航空 CW・LCL RT に入れていません');
+    $('cbEcho').textContent = echoText(rows, s) + (warn.length ? '\n' + warn.join('\n') : '');
+    $('cbEcho').classList.toggle('cb-echo-warn', warn.length > 0);
     $('cbResult').hidden = false;
     document.getElementById('tab-calc').classList.add('cb-has-res');
   }

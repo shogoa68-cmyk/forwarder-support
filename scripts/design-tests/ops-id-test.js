@@ -204,6 +204,39 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('確認の欄にはアプリに保存したブッキング番号が入る', bkv === 'NGOSJ04162965', bkv);
   const pane = await p.evaluate(() => { const x = document.querySelector('#opmModal .oid-pane'); return x ? { t: x.textContent, dir: (x.querySelector('[data-k="dir"]') || {}).value, ctn: (x.querySelector('[data-k="ctn"]') || {}).value } : null; });
   ok('基幹 ID は取引名で照合して見つかり、取引番号・向き（輸出）・コンテナ番号が入る', !!pane && /EXP_2026111602062021/.test(pane.t) && pane.dir === 'export' && pane.ctn === 'MSCU1234567', pane);
+  // ---- 📄 取引の帳票（読み取りだけ）----
+  ok('確認の欄に［帳票を調べる］', await p.evaluate(() => !!document.querySelector('#opmModal .oid-rep [data-oid="reports"]')));
+  await p.evaluate(() => {
+    const g0 = window.CyberPort.get;
+    window.CyberPort.get = async (path, q) => {
+      if (/Reports\/GetCreatable/.test(path)) { window.__cpCalls.push(['get', path]); return { data: [{ reportCode: 'BKR', reportName: 'ブッキング依頼書', apiPath: '/API/v2/Reports/BookingRequests', unit: 'Bl' }, { reportCode: 'PL', reportName: 'パッキングリスト', apiPath: '/API/v2/Reports/PackingLists', unit: 'Ul' }, { reportCode: 'SI', reportName: '船積依頼書', apiPath: '/API/v2/Reports/ShippingInstructions', unit: 'Bl' }] }; }
+      if (/Reports\/GetList/.test(path)) { window.__cpCalls.push(['get', path]); return { data: [{ inReport: { reportId: 'R1', reportNo: 1, reportType: { reportCode: 'BKR', reportName: 'ブッキング依頼書', apiPath: '/API/v2/Reports/BookingRequests' } }, applyType: 'NEW', isEditing: true, updated: { at: '2026-12-08T10:00:00' } }] }; }
+      return g0(path, q);
+    };
+  });
+  await click(p, '#opmModal .oid-rep [data-oid="reports"]'); await p.waitForTimeout(700);
+  const rep = await p.evaluate(() => { const x = document.querySelector('#opmModal .oid-rep'); return x ? { t: x.textContent, lis: [...x.querySelectorAll('li')].map(l => l.textContent), paths: window.__cpCalls.filter(c => /Reports/.test(c[1] || '')).map(c => c[1]) } : null; });
+  ok('帳票：作れる種類とすでにある帳票を読む（組織 ID は画面から付けない）', !!rep && rep.paths.includes('/API/v2/Trades/Reports/GetCreatable/EXP_2026111602062021') && rep.paths.includes('/API/v2/Trades/Reports/GetList/EXP_2026111602062021'), rep && rep.paths);
+  ok('帳票：すでにある帳票（名前・初回・編集中）', !!rep && /ブッキング依頼書/.test(rep.lis[0]) && /初回/.test(rep.lis[0]) && /編集中/.test(rep.lis[0]), rep && rep.lis);
+  ok('帳票：番号を書ける帳票が先に並び、書ける項目の札が付く', !!rep && /ブッキング依頼書/.test(rep.lis[1]) && /船積依頼書/.test(rep.lis[2]) && /パッキングリスト/.test(rep.lis[3]) && /コンテナ番号/.test(rep.lis[2]) && !/本船/.test(rep.lis[3]), rep && rep.lis);
+  // ---- 📝 帳票の提出で番号を書き込む（管理者だけ）----
+  const role0 = await p.evaluate(() => window._myRole);
+  await p.evaluate(() => { window._myRole = 'member'; });
+  await click(p, '#opmModal .oid-rep [data-oid="reports"]'); await p.waitForTimeout(500);
+  ok('書き込み：メンバーには［番号を書き込む］を出さない', await p.evaluate(() => !document.querySelector('#opmModal [data-oid="repw"]')));
+  await p.evaluate(() => {
+    window._myRole = 'admin'; window.__rk = []; window.__ucf = null;
+    window.CyberPort.reportKeys = async (o) => { window.__rk.push(o); return o.dry ? { ok: true, dry: true, existing: null, changed: ['本船名：X', 'ブッキング番号：NGOSJ04162965'] } : { ok: true, reportId: 'NEWR', created: true, changed: ['本船名：X', 'ブッキング番号：NGOSJ04162965'], logged: true }; };
+    window.__uc0 = window.uiConfirm; window.uiConfirm = async (o) => { window.__ucf = o; return true; };
+  });
+  await click(p, '#opmModal .oid-rep [data-oid="reports"]'); await p.waitForTimeout(500);
+  const rw = await p.evaluate(() => { const x = document.querySelector('#opmModal .oid-repw'); return x ? { t: x.textContent, opts: [...x.querySelectorAll('.oid-repw-type option')].map(o => o.value) } : null; });
+  ok('書き込み：管理者には［番号を書き込む］と、書き込める帳票（SI・ブッキング依頼書）', !!rw && rw.opts.join() === 'si,bkr' && /NGOSJ04162965/.test(rw.t), rw);
+  await click(p, '#opmModal [data-oid="repw"]'); await p.waitForTimeout(700);
+  const rk = await p.evaluate(() => ({ calls: window.__rk, cf: window.__ucf && window.__ucf.lines, done: (document.querySelector('#opmModal .oid-repw .oid-ok') || {}).textContent || '' }));
+  ok('書き込み：先に確認だけ（dry）→ 確認の画面に変わる項目 → 本番の書き込み', rk.calls.length === 2 && rk.calls[0].dry === true && !rk.calls[1].dry && rk.calls[1].tradeNo === 'EXP_2026111602062021' && rk.calls[1].bookingNo === 'NGOSJ04162965' && rk.cf.some(l => /ブッキング番号/.test(l)), rk);
+  ok('書き込み：終わったら「提出しました」', /提出しました/.test(rk.done), rk.done);
+  await p.evaluate((r) => { window._myRole = r; window.uiConfirm = window.__uc0; }, role0);
   await click(p, '#opmModal [data-oid="watch"]'); await p.waitForTimeout(900);
   const w = await p.evaluate(() => window.__db.cp_watch_targets.find(t => t.trade_no === 'EXP_2026111602062021'));
   ok('追いかけの名簿に取引として入る（source=trade・本当の取引番号・名前は基幹 ID・コンテナ）', !!w && w.source === 'trade' && w.title === 'EXP2611303-00' && w.direction === 'export' && w.container_nos[0] === 'MSCU1234567' && w.trace === true, w);
@@ -252,6 +285,27 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click(p, '#opmModal [data-oid="check"]'); await p.waitForTimeout(600);
   const err = await p.evaluate(() => (document.querySelector('#opmModal .oid-pane.is-err') || {}).textContent || '');
   ok('見つからない番号は案内を出す', /見つかりませんでした/.test(err), err);
+  // ---- 見つからない番号は、管理者がサイバーポートに取引を作れる（書き込み）----
+  ok('（管理者）見つからないときは［🛰 サイバーポートに取引を作る］', await p.evaluate(() => !!document.querySelector('#opmModal .oid-pane [data-oid="cpcreate"]')));
+  await p.evaluate(() => {
+    window.__confirms = []; window.uiConfirm = async o => { window.__confirms.push(o); return true; };
+    window.CyberPort.tradeCreate = async o => { window.__cpCalls.push(['create', o]); return { ok: true, tradeNo: 'IMP_20261207000009', data: { tradeNo: 'IMP_20261207000009' } }; };
+  });
+  await click(p, '#opmModal [data-oid="cpcreate"]'); await p.waitForTimeout(800);
+  const cr = await p.evaluate(() => ({ calls: window.__cpCalls.filter(c => c[0] === 'create'), conf: window.__confirms[0], pane: (document.querySelector('#opmModal .oid-pane') || {}).textContent || '', watch: !!document.querySelector('#opmModal .oid-pane [data-oid="watch"]') }));
+  ok('取引を作る前に確認（取引名・種別・消せないこと）', !!cr.conf && cr.conf.lines.join().includes('IMP2611999-00') && /輸入/.test(cr.conf.lines.join()) && /消せません/.test(cr.conf.irreversible || ''), cr.conf);
+  ok('取引名＝基幹 REF#・種別＝輸入（Import）で作る', cr.calls.length === 1 && cr.calls[0][1].tradeName === 'IMP2611999-00' && cr.calls[0][1].tradeType === 'Import', cr.calls);
+  ok('作ったあとは取引番号を出し、そのまま［この取引を追いかける］へ', /IMP_20261207000009/.test(cr.pane) && cr.watch, cr.pane);
+  // 同じ取引があった（409）→ 照合し直す
+  await setId('#opmModal .oid-in[data-oid-n="1"]', 'IMP2611888-00'); await p.waitForTimeout(700);
+  await p.evaluate(() => { window.CyberPort.tradeCreate = async () => { const e = new Error('ある'); e.code = 'exists'; e.tradeNo = 'IMP_X'; throw e; }; });
+  await click(p, '#opmModal [data-oid="cpcreate"]'); await p.waitForTimeout(800);
+  const again = await p.evaluate(() => window.__cpCalls.filter(c => c[0] === 'search' && c[1].keyword === 'IMP2611888-00').length);
+  ok('同じ取引がすでにあると言われたら、照合し直す', again >= 2, again);
+  // 確認でやめたら作らない
+  await p.evaluate(() => { window.uiConfirm = async () => false; window.__made = 0; window.CyberPort.tradeCreate = async () => { window.__made++; return {}; }; });
+  await click(p, '#opmModal [data-oid="cpcreate"]'); await p.waitForTimeout(400);
+  ok('確認で「やめる」なら取引を作らない', await p.evaluate(() => window.__made === 0));
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   // ---- 進行の画面の ID 欄 ----
   await p.evaluate(() => window.opsOpenJob('J2')); await p.waitForTimeout(500);
@@ -285,6 +339,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await r.p.evaluate(() => document.querySelector('#opmModal [data-oid="crreg"]').click()); await r.p.waitForTimeout(900);
     const rq = await r.p.evaluate(() => ({ req: window.__db.master_requests.find(x => x.field === 'sv' && x.value === 'NEW LINE'), vote: window.__db.master_votes.some(v => v.value === 'NEW LINE'), mark: (document.querySelector('#opmModal .oid-cr-mark') || {}).textContent || '' }));
     ok('（メンバー）申請が出る（直接は登録しない）・「申請中」の印', !!rq.req && rq.req.status === 'pending' && !rq.vote && /申請中/.test(rq.mark), rq);
+    await r.p.evaluate(() => { window.CyberPort = Object.assign({}, window.CyberPort, { tradesSearch: async () => ({ data: [] }), tradeCreate: async () => { window.__made = 1; return {}; } }); });
+    await r.p.evaluate(() => document.querySelector('#opmModal [data-oid="check"]').click()); await r.p.waitForTimeout(700);
+    const mp = await r.p.evaluate(() => ({ btn: !!document.querySelector('#opmModal [data-oid="cpcreate"]'), t: (document.querySelector('#opmModal .oid-pane') || {}).textContent || '' }));
+    ok('（メンバー）取引を作るボタンは出ず、管理者に頼む案内', !mp.btn && /管理者だけ/.test(mp.t), mp);
     ok('（メンバー）ページのエラーなし', r.errs.length === 0, r.errs);
     await r.ctx.close();
   }

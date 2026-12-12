@@ -1,8 +1,10 @@
 /* update-check.js — 古い版を開いたままの人に「更新してください」を自動で知らせる
  *
- *   ・仕組み：デプロイのたびに、公開 HTML が読み込む JS／CSS に版の印（?v=<コミットSHA 8 桁>）が付く
- *            （.github/workflows/deploy.yml）。この画面が読み込んだ版（js/app.js の ?v=）と、サーバーの最新の
+ *   ・仕組み：デプロイのたびに、公開 HTML の <head> にサイトの版の印 <meta name="app-version" content="<コミットSHA 8 桁>">
+ *            が入る（.github/workflows/deploy.yml → scripts/stamp-assets.js）。この画面の版と、サーバーの最新の
  *            index.html の版を比べ、違えば画面上部に「新しいバージョンがあります」のバナーを出す。
+ *            （JS／CSS の ?v= はファイルごとの中身のハッシュなので版の判定には使わない。印の無い古い HTML だけ
+ *            従来どおり js/app.js の ?v= を見る）
  *   ・自動で再読み込みはしない（入力中の見積が消えるため）。「更新する」を押したときだけ読み直し、
  *     未保存の変更があるときは、保存／破棄／中止の確認を挟む（cloud.js の cloudConfirmLeaveUnsaved）。
  *   ・「あとで」を押すと、その版のあいだ（このタブを開いている間）は出さない。さらに新しい版が出たら、また出す。
@@ -12,11 +14,14 @@
 (function () {
   'use strict';
 
+  const META_RE = /<meta name="app-version" content="([0-9a-zA-Z]{6,40})"/;
   const VER_RE = /js\/app\.js\?v=([0-9a-f]{6,40})/;
   const SKIP_KEY = 'updDismissed_v1';       // 「あとで」を押した版（sessionStorage）
   const FIRST_MS = 60 * 1000, EVERY_MS = 15 * 60 * 1000, FOCUS_MS = 10 * 60 * 1000;
 
   const cur = (function () {
+    const meta = document.querySelector('meta[name="app-version"]');
+    if (meta && meta.content && meta.content !== 'dev') return meta.content;
     const s = document.querySelector('script[src*="js/app.js"]');
     const m = s && (s.getAttribute('src') || '').match(/[?&]v=([0-9a-f]{6,40})/);
     return m ? m[1] : null;
@@ -33,7 +38,8 @@
     url.searchParams.set('_', String(Date.now()));
     const res = await fetch(url.toString(), { cache: 'no-store', credentials: 'omit' });
     if (!res.ok) return null;
-    const m = (await res.text()).match(VER_RE);
+    const txt = await res.text();
+    const m = txt.match(META_RE) || txt.match(VER_RE);
     return m ? m[1] : null;
   }
 

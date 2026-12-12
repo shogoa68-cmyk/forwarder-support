@@ -1,0 +1,285 @@
+<html><head><meta charset=utf-8><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet"><style>
+:root{--q-canvas:#f6f7f9;--q-line:#e2e6ec;--q-line-strong:#c8cfd9;--q-ink:#101828;--q-ink-2:#475467;--q-ink-3:#667085;--pri:#2f5fb3;--pri-50:#eef3fb;--ok:#067647;--ok-50:#ecfdf3;--warn:#b54708;--warn-50:#fffaeb;--navy:#1d2939;--hl:#fff3b0}
+body{margin:0;background:var(--q-canvas);font-family:'Inter','Noto Sans JP',sans-serif;color:var(--q-ink);font-size:14px;line-height:1.6}
+.o-tab{all:unset;box-sizing:border-box;cursor:pointer;height:40px;padding:0 14px;display:inline-flex;align-items:center;border-radius:8px;border:1px solid var(--q-line-strong);background:#fff;font:600 13px 'Noto Sans JP',sans-serif}
+.o-tab[aria-pressed="true"]{background:var(--q-ink);color:#fff;border-color:var(--q-ink)}
+.lbl{font:600 12px 'Noto Sans JP',sans-serif;color:var(--q-ink-3);align-self:center;margin-right:4px}
+.card{background:#fff;border:1px solid var(--q-line);border-radius:10px;padding:14px 16px}
+.card h2{margin:0 0 8px;font:700 16px 'Noto Sans JP',sans-serif}.card li{margin:4px 0}
+.pcw{width:1100px;overflow:hidden}
+.pc{width:1400px;height:900px;zoom:.7857;border:1px solid var(--q-line-strong);border-radius:10px;overflow:hidden;background:#5b6474;position:relative;transform:translateZ(0);display:flex;flex-direction:column}
+.top{height:60px;background:#fff;border-bottom:1px solid var(--q-line);display:flex;align-items:center;gap:8px;padding:0 18px;flex:none}
+.top .t{font:700 18px 'Noto Sans JP',sans-serif}
+.top .t small{display:block;font:400 12px 'Noto Sans JP',sans-serif;color:var(--q-ink-3);margin-top:-2px}
+.btn{height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--q-line-strong);background:#fff;display:inline-flex;align-items:center;gap:6px;font:600 14px 'Noto Sans JP',sans-serif;white-space:nowrap;box-sizing:border-box}
+.btn.p{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.s{height:36px;font-size:13px;padding:0 12px}
+.btn.g{border-color:transparent;background:transparent;color:var(--q-ink-2)}
+.vsep{width:1px;height:28px;background:var(--q-line);margin:0 4px}
+.in-tag{font:600 12px 'Noto Sans JP',sans-serif;color:var(--warn);background:var(--warn-50);border-radius:999px;padding:1px 8px}
+.body{flex:1;display:flex;min-height:0}
+.paperzone{flex:1;overflow:hidden;padding:24px 0;display:flex;justify-content:center;align-items:flex-start;position:relative}
+.panel{width:360px;flex:none;background:#fff;border-left:1px solid var(--q-line);overflow:hidden;padding:16px 18px;box-sizing:border-box;display:flex;flex-direction:column;gap:14px}
+.panel.l{border-left:none;border-right:1px solid var(--q-line)}
+.grp{border:1px solid var(--q-line);border-radius:12px;padding:4px 14px}
+.gh{display:flex;align-items:center;gap:8px;padding:10px 0 6px}
+.gh b{font:700 16px 'Noto Sans JP',sans-serif}
+.gh small{margin-left:auto;font-size:12px;color:var(--q-ink-3)}
+.sr{display:flex;align-items:center;gap:10px;min-height:48px;border-top:1px solid var(--q-line);padding:6px 0}
+.sr:first-of-type{border-top:none}
+.sr .tx{flex:1}
+.sr .tx b{display:block;font:600 14px 'Noto Sans JP',sans-serif}
+.sr .tx small{display:block;font-size:12px;color:var(--q-ink-3);line-height:1.4}
+.sr.off .tx b{color:#98a2b3}
+.sw{width:44px;height:26px;border-radius:13px;background:#d0d5dd;position:relative;flex:none}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.sw.on{background:var(--pri)}.sw.on::after{left:21px}
+.sw.dis{opacity:.4}
+.seg{display:flex;border:1px solid var(--q-line-strong);border-radius:8px;overflow:hidden;margin:4px 0 8px}
+.seg span{flex:1;height:36px;display:flex;align-items:center;justify-content:center;font:600 13px 'Noto Sans JP',sans-serif;border-left:1px solid var(--q-line-strong);color:var(--q-ink-2)}
+.seg span:first-child{border-left:none}
+.seg span.on{background:var(--pri-50);color:var(--pri)}
+.hid{background:var(--warn-50);border:1px solid #fedf89;border-radius:12px;padding:10px 14px}
+.hid .gh{padding:2px 0 6px}
+.hid .gh b{font-size:14px;color:var(--warn)}
+.hi{display:flex;align-items:center;gap:8px;min-height:40px;font-size:13px;border-top:1px solid #fde9b9}
+.hi .x{flex:1}
+.hi .x small{display:block;font-size:12px;color:var(--q-ink-3);line-height:1.3}
+.lk{font:600 13px 'Noto Sans JP',sans-serif;color:var(--pri);white-space:nowrap}
+.mine{display:flex;align-items:center;gap:8px;height:44px;border-top:1px solid var(--q-line);font:600 14px 'Noto Sans JP',sans-serif}
+.mine small{margin-left:auto;font:400 12px 'Noto Sans JP',sans-serif;color:var(--q-ink-3)}
+/* paper */
+.paper{width:620px;background:#fff;box-shadow:0 4px 20px rgba(0,0,0,.25);padding:34px 36px;box-sizing:border-box;font-size:10.5px;line-height:1.5;color:#111;position:relative;flex:none}
+.paper .hd{text-align:right;font-size:9.5px;color:#333}
+.paper h1{text-align:center;font:700 22px 'Noto Sans JP',sans-serif;letter-spacing:.5em;margin:4px 0 12px}
+.paper .two{display:flex;justify-content:space-between;gap:20px}
+.paper .cu b{font:700 14px 'Noto Sans JP',sans-serif;display:block;border-bottom:1.5px solid #111;padding-bottom:2px}
+.paper .gr{font-size:9.5px;color:#333;margin-top:6px}
+.paper .is{font-size:9.5px}.paper .is b{font-size:12px;display:block}
+.box{border:1.5px solid #111;margin:12px 0}
+.box .r1{background:#e9ebee;font-weight:700;padding:4px 8px;border-bottom:1px solid #111}
+.box .r2{padding:4px 8px;display:grid;grid-template-columns:110px 1fr;font-size:9.5px;color:#333}
+.box .r3{border-top:1px solid #111;padding:6px 8px;display:flex;align-items:baseline;gap:8px}
+.box .r3 .amt{margin-left:auto;font:700 17px Inter;color:#1d3c78}
+.tb{display:grid;grid-template-columns:1fr 44px 44px 92px 92px;border:1px solid #c8cfd9;font-size:9.5px}
+.tb>div{border-bottom:1px solid #e2e6ec;padding:3px 6px;min-height:15px}
+.tb .h{background:#1d2939;color:#fff;font-weight:700;text-align:center}
+.tb .n{text-align:right}
+.tb .sec{grid-column:1/-1;background:#dbe8fb;font-weight:700;border-left:3px solid #2f5fb3}
+.tb .pat{grid-column:1/-1;background:#f3f7fd;padding-left:22px;color:#2f5fb3;font-weight:600}
+.tb .it{padding-left:34px}
+.tb .st{grid-column:1/5;text-align:right;color:#2f5fb3;font-weight:600;background:#f7f9fc}
+.tb .stv{text-align:right;font-weight:700;background:#f7f9fc}
+.tb .gh2{opacity:.55;background:repeating-linear-gradient(135deg,#fff,#fff 6px,#f4f4f5 6px,#f4f4f5 12px);text-decoration:line-through;color:#667085}
+.tb .gtag{grid-column:1/-1;font:600 10px 'Noto Sans JP',sans-serif;color:var(--warn);background:var(--warn-50);text-decoration:none;opacity:1;display:flex;gap:8px;align-items:center;padding-left:34px}
+.sum{display:grid;grid-template-columns:1fr 120px 110px;margin-top:8px;font-size:10px}
+.sum .k{grid-column:2;border:1px solid #c8cfd9;border-top:none;padding:3px 6px;background:#f7f9fc}
+.sum .v{border:1px solid #c8cfd9;border-top:none;border-left:none;padding:3px 6px;text-align:right}
+.sum .k.f{border-top:1px solid #c8cfd9}.sum .v.f{border-top:1px solid #c8cfd9}
+.sum .k.t,.sum .v.t{font-weight:700;background:#eef3fb}
+.inco{margin-top:10px;border:1px solid #c8cfd9;padding:6px 8px;font-size:9.5px}
+.inco .bar{display:flex;height:16px;margin-top:4px;font-size:9px;color:#fff;font-weight:700}
+.inco .bar i{display:flex;align-items:center;justify-content:center;font-style:normal}
+.rmk{margin-top:10px;font-size:9.5px;color:#333;border-top:1px solid #e2e6ec;padding-top:6px}
+.hl{background:var(--hl)!important;box-shadow:0 0 0 2px #f5b800 inset}
+.chg{position:absolute;font:700 11px 'Noto Sans JP',sans-serif;background:#f5b800;color:#111;border-radius:999px;padding:1px 8px;white-space:nowrap}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cmp .c{border:1px solid #c8cfd9;padding:6px}
+.cmp .c b{display:block;color:#2f5fb3}
+.cmp .c .a{font:700 14px Inter;color:#1d3c78}
+/* option 2 */
+.bar2{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:6px;background:#fff;border-radius:999px;padding:6px 8px;box-shadow:0 4px 16px rgba(0,0,0,.25);z-index:2;align-items:center;white-space:nowrap}
+.chip{height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--q-line-strong);background:#fff;display:inline-flex;align-items:center;gap:6px;font:600 13px 'Noto Sans JP',sans-serif;white-space:nowrap;box-sizing:border-box}
+.chip.on{background:var(--pri-50);border-color:var(--pri);color:var(--pri)}
+.chip.w{background:var(--warn-50);border-color:#fedf89;color:var(--warn)}
+.hov{position:absolute;display:flex;gap:4px;z-index:3}
+.hov span{height:28px;padding:0 10px;border-radius:999px;background:#1d2939;color:#fff;display:inline-flex;align-items:center;font:600 12px 'Noto Sans JP',sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.hovbox{position:absolute;border:2px dashed var(--pri);border-radius:4px;z-index:2;pointer-events:none}
+/* option 3 */
+.sty{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sc{border:1.5px solid var(--q-line);border-radius:10px;padding:8px;background:#fff}
+.sc.on{border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-50)}
+.sc b{display:block;font:700 13px 'Noto Sans JP',sans-serif;margin-top:6px}
+.sc small{display:block;font-size:12px;color:var(--q-ink-3);line-height:1.35}
+.th{height:92px;background:#f2f4f7;border-radius:6px;padding:8px;box-sizing:border-box;display:flex;flex-direction:column;gap:3px}
+.th i{display:block;height:5px;background:#c8cfd9;border-radius:2px}
+.th i.b{background:#1d2939;height:6px}.th i.p{background:#9db7e3}.th i.s{background:#2f5fb3;width:40%;margin-left:auto}.th i.y{background:#e8590c}
+.mystyle{display:flex;align-items:center;gap:8px;background:var(--pri-50);border-radius:8px;padding:8px 10px;font-size:13px}
+/* option 4 */
+.toc{display:flex;flex-direction:column}
+.tr{display:flex;align-items:center;gap:8px;min-height:36px;font-size:14px;border-radius:6px;padding:0 6px}
+.tr.d1{padding-left:24px}.tr.d2{padding-left:44px;font-size:13px}
+.tr .ey{margin-left:auto;width:32px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px}
+.tr.off{color:#98a2b3}.tr.off .nm{text-decoration:line-through}
+.tr.off .ey{background:var(--warn-50)}
+.tr.cur{background:var(--pri-50)}
+.tr .src{font:600 11px 'Noto Sans JP',sans-serif;color:var(--q-ink-3);background:#f2f4f7;border-radius:4px;padding:0 5px}
+.toch{font:700 12px 'Noto Sans JP',sans-serif;color:var(--q-ink-3);margin:10px 0 2px}
+/* phone */
+.ph{width:390px;height:844px;border:1px solid var(--q-line-strong);border-radius:22px;overflow:hidden;background:#5b6474;flex:none;position:relative;transform:translateZ(0);display:flex;flex-direction:column}
+.ph .ptop{height:52px;background:#fff;display:flex;align-items:center;gap:8px;padding:0 12px;font:700 16px 'Noto Sans JP',sans-serif;flex:none}
+.ph .pz{flex:1;overflow:hidden;display:flex;justify-content:center;padding-top:12px;position:relative}
+.ph .pz .paper{zoom:.56}
+.ph .bb{background:#fff;border-top:1px solid var(--q-line);display:flex;gap:8px;padding:10px 12px 16px;flex:none}
+.ph .bb .btn{height:48px;font-size:15px}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:16px 16px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,.25);padding:8px 16px 14px;z-index:4}
+.sheet .grab{width:40px;height:4px;border-radius:2px;background:#d0d5dd;margin:0 auto 8px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}.tbl th,.tbl td{border-bottom:1px solid var(--q-line);padding:6px 8px;text-align:left;vertical-align:top}.tbl th{background:#f1f3f6;font-weight:600}
+
+.stage{width:1100px;background:#5b6474;border-radius:10px;padding:20px 0;display:flex;justify-content:center;align-items:flex-start;overflow:hidden}
+.md{width:880px;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);overflow:hidden}
+.mh{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--q-line)}
+.mh b{font:700 18px 'Noto Sans JP',sans-serif}
+.mh small{font-size:12px;color:var(--q-ink-3)}
+.mh .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.mb{padding:16px 20px 20px;display:flex;flex-direction:column;gap:14px}
+.now{background:#f8f9fb;border:1px solid var(--q-line);border-radius:12px;padding:12px 14px}
+.now .h{display:flex;align-items:center;gap:8px;font:700 13px 'Noto Sans JP',sans-serif;color:var(--q-ink-3);margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ch{height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--q-line-strong);background:#fff;display:inline-flex;align-items:center;gap:6px;font:600 13px 'Noto Sans JP',sans-serif;white-space:nowrap}
+.ch small{font-weight:400;color:var(--q-ink-3)}
+.ch.ok{border-color:#abefc6;background:var(--ok-50);color:var(--ok)}
+.ch.add{border-style:dashed;color:var(--q-ink-3)}
+.ch.pri{border-color:var(--pri);color:var(--pri);background:var(--pri-50)}
+.sec{border:1px solid var(--q-line);border-radius:12px;overflow:hidden}
+.sh2{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#fbfcfd;border-bottom:1px solid var(--q-line)}
+.sh2 b{font:700 15px 'Noto Sans JP',sans-serif}
+.sh2 small{font-size:12px;color:var(--q-ink-3)}
+.sh2 .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.how{background:#f6fbf8;border-color:#b7e4c7}
+.how .sh2{background:#ecf8f0;border-color:#b7e4c7}
+.blk{padding:10px 14px;border-top:1px solid var(--q-line)}
+.blk:first-of-type{border-top:none}
+.sc{display:inline-flex;align-items:center;gap:4px;font:700 12px 'Noto Sans JP',sans-serif;border-radius:4px;padding:0 8px;white-space:nowrap}
+.sc.all{background:var(--ok-50);color:var(--ok)}
+.sc.cu{background:var(--pri-50);color:var(--pri)}
+.sc.su{background:#fff4ed;color:#c4320a}
+.sc.me{background:#f2f4f7;color:var(--q-ink-2)}
+.bt{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.bt b{font:700 13px 'Noto Sans JP',sans-serif}
+.bt .lk{margin-left:auto;font-size:12px}
+.txt{font-size:14px;line-height:1.75}
+.txt ol{margin:0;padding-left:20px}
+.lnk{display:flex;flex-wrap:wrap;gap:6px}
+.lnk span{height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--q-line);background:#fff;display:inline-flex;align-items:center;gap:6px;font:600 13px 'Noto Sans JP',sans-serif;color:var(--pri)}
+.caut{background:var(--warn-50);border-radius:8px;padding:8px 10px;font-size:13px}
+.addl{display:flex;flex-wrap:wrap;gap:12px;white-space:nowrap;font:600 13px 'Noto Sans JP',sans-serif;color:var(--pri);padding:10px 14px;border-top:1px dashed #b7e4c7}
+.rec{display:flex;align-items:center;gap:10px;padding:0 14px;min-height:48px;border-top:1px solid var(--q-line);font-size:14px}
+.rec:first-child{border-top:none}
+.rec b{font-weight:600}
+.rec small{color:var(--q-ink-3);font-size:12px}
+.rec .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.prom{font:600 12px 'Noto Sans JP',sans-serif;color:var(--ok);border:1px solid #abefc6;border-radius:999px;padding:2px 10px;background:#fff;white-space:nowrap}
+.prom.done{background:var(--ok-50)}
+.tb2{display:flex;border-bottom:1px solid var(--q-line);gap:4px}
+.tb2 span{padding:10px 14px;font:600 14px 'Noto Sans JP',sans-serif;color:var(--q-ink-3)}
+.tb2 .on{color:var(--pri);box-shadow:inset 0 -3px 0 var(--pri)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+/* checklist */
+.ck{width:880px}
+.prog2{display:flex;align-items:center;gap:8px;font:700 14px Inter}
+.prog2 .bar{width:120px;height:8px;border-radius:4px;background:#eaecf0;overflow:hidden}.prog2 .bar i{display:block;height:100%;width:12%;background:var(--ok)}
+.msl{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--q-line);border-radius:10px;padding:8px 12px;font-size:13px}
+.msl .mini{flex:1;height:22px;position:relative}
+.msl .mini::before{content:'';position:absolute;left:0;right:0;top:10px;height:2px;background:#d0d5dd}
+.msl .mini i{position:absolute;top:5px;width:12px;height:12px;border-radius:50%;border:2px solid var(--pri);background:#fff;box-sizing:border-box}
+.msl .mini i.x{border-color:#d92d20;background:#d92d20}.msl .mini i.t{width:2px;height:22px;top:0;border:none;background:var(--pri);border-radius:0}
+.dl{display:flex;flex-wrap:wrap;gap:6px}
+.dl span{height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--q-line);background:#fff;display:inline-flex;align-items:center;gap:6px;font:600 13px 'Noto Sans JP',sans-serif}
+.dl span.late{border-color:#fda29b;background:#fef3f2;color:#b42318}
+.dl span.un{color:#98a2b3;border-style:dashed}
+.jr{display:grid;grid-template-columns:28px 1fr auto 90px 32px;gap:10px;align-items:center;min-height:52px;padding:0 14px;border-top:1px solid var(--q-line)}
+.jr:first-child{border-top:none}
+.jr .cb{width:20px;height:20px;border:2px solid var(--q-line-strong);border-radius:5px;box-sizing:border-box}
+.jr.dn .cb{background:var(--ok);border-color:var(--ok)}
+.jr.dn b{color:var(--q-ink-3);text-decoration:line-through}
+.jr b{font:600 15px 'Noto Sans JP',sans-serif}
+.jr small{display:block;font-size:12px;color:var(--q-ink-3)}
+.jr .tg{display:flex;gap:4px}
+.jr .tg span{font:600 12px 'Noto Sans JP',sans-serif;background:#f2f4f7;border-radius:4px;padding:0 6px;color:var(--q-ink-2)}
+.jr .dd{font:600 13px 'Noto Sans JP',sans-serif;text-align:right}
+.jr .dd.late{color:#b42318}
+/* manual */
+.man{width:1100px;background:#5b6474;border-radius:10px;padding:20px;box-sizing:border-box;display:flex;gap:16px;overflow:hidden}
+.mside{width:240px;flex:none;background:#fff;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;align-self:flex-start}
+.mside .k{font:700 12px 'Noto Sans JP',sans-serif;color:var(--q-ink-3)}
+.mpaper{flex:1;background:#fff;border-radius:4px;box-shadow:0 4px 20px rgba(0,0,0,.25);padding:30px 36px;font-size:13px;line-height:1.7}
+.mpaper h1{margin:0;font:700 24px 'Noto Sans JP',sans-serif}
+.mpaper .meta{font-size:12px;color:var(--q-ink-3);margin:4px 0 14px}
+.toc{border:1px solid var(--q-line);border-radius:8px;padding:10px 14px;margin-bottom:16px}
+.tl{display:grid;grid-template-columns:110px 28px 1fr 120px;gap:8px;align-items:center;font-size:13px;padding:3px 0}
+.tl .d{font:700 12px Inter;color:var(--pri);text-align:right}
+.tl .n{width:22px;height:22px;border-radius:50%;background:var(--navy);color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center}
+.tl .w{font-size:12px;color:var(--q-ink-3)}
+.step{border-top:2px solid var(--navy);padding-top:10px;margin-top:14px}
+.step .t{display:flex;align-items:center;gap:10px}
+.step .t b{font:700 17px 'Noto Sans JP',sans-serif}
+.step .t .n{width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font:700 13px Inter;display:flex;align-items:center;justify-content:center}
+.step .kv{display:grid;grid-template-columns:90px 1fr;gap:4px 10px;font-size:13px;margin:8px 0}
+.step .kv span:nth-child(odd){color:var(--q-ink-3);font-weight:600}
+.irr{background:#fef3f2;border-radius:8px;padding:8px 10px;font-size:13px;margin-top:6px}
+.ph.app{background:var(--q-canvas)}
+</style></head><body style="padding:10px"><div id="s-A-card" style="display:inline-block;margin:10px"><div class="stage"><div class="md"><div class="mh"><span class="ch" style="height:28px;padding:0 8px;border-color:transparent;background:#f2f4f7">☑</span><span><b>ブッキング依頼</b><br><small>R-B1 輸出FCL ・ X社 ・ 作業 2 / 8</small></span><span class="r"><span class="btn s g">📋 複製</span><span class="btn s">✕ 閉じる</span></span></div><div class="mb"><div class="now"><div class="h">🗂 この案件で<span class="sc me">この案件だけ</span></div><div class="chips"><span class="ch">🙋 外部（サブコン） ▾</span><span class="ch pri">● 返事待ち <small>○○運送</small> ▾</span><span class="ch">👤 山田 ▾</span><span class="ch">📅 期限 12/8 <small>CY カットの 2 日前</small></span><span class="ch">⛓ 前：見積の確定 ✓</span><span class="ch">🤝 相手：○○運送</span><span class="ch add">＋ 後続の作業</span></div></div><div class="sec how"><div class="sh2"><b>📖 この作業のやり方</b><small>手順書になる部分 ・ 次の案件にも出ます</small><span class="r"><span class="btn s">✎ 直す</span></span></div>
+<div class="blk"><div class="bt"><span class="sc all">チーム共通</span><b>手順</b><span class="lk">「ブッキング依頼」の全案件</span></div><div class="txt"><ol><li>見積で決めた船会社・本船を確認</li><li>船会社の Web で予約（本数・タイプ・カット日）</li><li>ブッキング番号を案件の手がかりへ</li></ol></div></div>
+<div class="blk"><div class="bt"><span class="sc cu">X社だけ</span><b>手順</b></div><div class="txt">X社は 40HC 指定。<b>VGM はお客様が出す</b>ので依頼は不要。</div></div>
+<div class="blk"><div class="bt"><span class="sc all">チーム共通</span><b>使うページ</b></div><div class="lnk"><span>🔗 ONE ブッキング</span><span>🔗 COLINS 本船スケジュール</span></div></div>
+<div class="blk"><div class="bt"><span class="sc su">○○運送だけ</span><b>注意点</b><span class="prom done" style="margin-left:6px">💬 やりとりから入れました</span></div><div class="caut">金曜の午後の依頼は月曜扱い。木曜までに送る。</div></div>
+<div class="addl"><span>＋ 手順</span><span>＋ 使うページ</span><span>＋ 書類の見本</span><span>＋ 注意点</span><span style="margin-left:auto;color:var(--q-ink-3);font-weight:400">「X社だけ」「○○運送だけ」は書くときに選ぶ</span></div></div><div class="sec"><div class="sh2"><b style="white-space:nowrap">▾ 🗂 この案件の記録</b><span class="sc me">この案件だけ</span><span class="r"><span class="btn s">💬 書く</span><span class="btn s g">📎</span><span class="btn s g">⚠ イレギュラー</span></span></div><div class="rec"><span>💬</span><span><b>山田</b> <small>12/6 ○○運送へ依頼。金曜午後なので月曜回答とのこと</small></span><span class="r"><span class=prom>✓ 手順に入れた</span></span></div><div class="rec"><span>💬</span><span><b>佐藤</b> <small>12/7 ブッキング番号 ONEU1234567 受領</small></span><span class="r"><span class=prom>📖 手順に入れる</span></span></div><div class="rec"><span>📎</span><span><b>booking_confirm.pdf</b> <small>この案件の書類 ・ 120KB</small></span><span class="r"><span class=prom>📖 手順に入れる</span></span></div><div class="rec"><span>🔗</span><span><b>ONE トラッキング（この本船）</b> <small>この案件だけ</small></span><span class="r"><span class=prom>📖 手順に入れる</span></span></div></div></div></div></div></div><br><div id="s-A-check" style="display:inline-block;margin:10px"><div class="stage"><div class="md ck"><div class="mh"><b>📦 受注後の業務</b><small>R-B1 輸出FCL ・ X社</small><span class="r"><span class="prog2"><span class="bar"><i></i></span>1/8</span><span class="btn s">📘 手順書</span><span class="btn s g">⋯</span><span class="btn s">✕</span></span></div><div class="mb" style="gap:10px">
+<div class="msl">🗺 <b>12/5〜12/27</b><span class="mini"><i class="x" style="left:4%"></i><i class="t" style="left:14%"></i><i style="left:26%"></i><i style="left:52%"></i><i style="left:94%"></i></span><span>次：<b>CY カット 12/10（あと 3 日）</b></span><span class="lk">⤢ 図</span></div>
+<div style="display:flex;align-items:center;gap:8px"><b style="font:700 13px 'Noto Sans JP',sans-serif;color:#667085;white-space:nowrap">📅 締め切り</b><div class="dl"><span class="late">SI カット 12/5 ・ 2日過ぎ</span><span>CY カット 12/10</span><span>ブッキング確定 12/15</span><span>CY オープン 12/27</span><span class="un">VGM カット 未定</span><span class="un">ETD 未定</span></div><span class="lk" style="margin-left:auto">編集 ▾</span></div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><b style="font:700 16px 'Noto Sans JP',sans-serif">☑ 作業</b><small style="color:#667085">押すとカード</small><span style="flex:1"></span><span class="btn s g">📥 メール・メモから</span><span class="btn s">＋ 作業を追加</span></div>
+<div class="sec"><div class="jr dn"><span class="cb"></span><span><b>見積の確定</b></span><span class="tg"><span>🙋 自分</span></span><span class="dd">12/3</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>ブッキング依頼</b><small>返事待ち ・ ○○運送</small></span><span class="tg"><span>👤 山田</span><span>💬 2</span></span><span class="dd">12/8</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>SI（船積指示）の提出</b><small>⛓ ブッキング依頼の後</small></span><span class="tg"><span>📖</span></span><span class="dd late">12/5 過ぎ</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>バンニング・CY 搬入の手配</b></span><span class="tg"><span>📖</span><span>🔗</span></span><span class="dd">12/9</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>B/L ドラフトの確認</b></span><span class="tg"><span>📖</span></span><span class="dd">12/11</span><span style="color:#98a2b3">⋯</span></div></div>
+<div style="font-size:12px;color:#667085">［⋯］の中：📦 分納に分ける ・ 🔁 レギュラーにする ・ ひな形から作り直す ・ 🆔 基幹 ID・手がかり（下に畳んで残す）</div>
+<div class="sec"><div class="sh2"><b>▸ 🆔 基幹 ID・手がかり</b><small>REF# R-B1 ・ B/K ONEU1234567 ・ 本船 ○○ MARU</small><span class="r"><span class="lk">🔎 追いかける</span></span></div></div>
+</div></div></div></div><br><div id="s-A-man" style="display:inline-block;margin:10px"><div class="man"><div class="mside"><div class="k">手順書の単位</div><span class="ch pri">ひな形：輸出 FCL</span><span class="ch pri">お客様：X社 ✕</span><span class="ch add">＋ サブコンで絞る</span><div class="k" style="margin-top:6px">載せるもの</div><span style="font-size:13px">☑ チーム共通 ☑ X社だけ<br>☑ よくあるイレギュラー<br>☐ この案件の記録</span><div class="k" style="margin-top:6px">元にした案件</div><span style="font-size:13px">X社の輸出 FCL 12 件<br><small style="color:#667085">2026/6〜12</small></span><span class="btn p" style="justify-content:center">🖨️ 印刷・PDF</span><span class="btn s" style="justify-content:center">📄 Markdown（あとで）</span></div><div class="mpaper"><div style="font:600 12px 'Noto Sans JP',sans-serif;color:#b54708">社内用 ・ お客様には出さない</div><h1>📘 作業手順書：輸出 FCL ・ X社</h1><div class="meta">2026/12/07 作成 ・ 作業 8 つ ・ X社の輸出 FCL 12 件の記録から</div>
+<div class="toc"><b style="font-size:13px">流れ（基準の締め切りからの日数）</b><div class="tl"><span class="d">受注した日</span><span class="n">1</span><span><b>見積の確定</b></span><span class="w">自分</span></div><div class="tl"><span class="d">CY カット −5日</span><span class="n">2</span><span><b>ブッキング依頼</b></span><span class="w">サブコン（○○運送）</span></div><div class="tl"><span class="d">SI カット −1日</span><span class="n">3</span><span><b>SI（船積指示）の提出</b></span><span class="w">自分</span></div><div class="tl"><span class="d">CY カット −1日</span><span class="n">4</span><span><b>バンニング・CY 搬入の手配</b></span><span class="w">サブコン</span></div><div class="tl"><span class="d">ETD +2日</span><span class="n">5</span><span><b>B/L ドラフトの確認</b></span><span class="w">お客様（X社）</span></div><div class="tl"><span class="d"></span><span></span><span class="w">… ほか 3 つ</span><span></span></div></div><div class="step"><div class="t"><span class="n">2</span><b>ブッキング依頼</b><span class="sc su">サブコン：○○運送</span></div>
+<div class="kv"><span>いつ</span><span><b>CY カットの 5 日前</b>（目安・12 件の平均。早い 7 日／遅い 3 日）</span><span>前の作業</span><span>1. 見積の確定</span><span>使うページ</span><span>ONE ブッキング ・ COLINS 本船スケジュール</span></div>
+<div class="txt"><span class="sc all">チーム共通</span><ol><li>見積で決めた船会社・本船を確認</li><li>船会社の Web で予約（本数・タイプ・カット日）</li><li>ブッキング番号を案件の手がかりへ</li></ol><div style="margin-top:6px"><span class="sc cu">X社だけ</span> X社は 40HC 指定。VGM はお客様が出すので依頼は不要。</div></div>
+<div class="caut" style="margin-top:6px"><span class="sc su">○○運送だけ</span> 金曜の午後の依頼は月曜扱い。木曜までに送る。</div>
+<div class="irr">⚠ <b>よくあるイレギュラー（12 件中 2 件）</b>：本船の満載で 1 週後ろへ → 代わりの本船をお客様に案内</div></div></div></div></div><br><div id="s-A-ph" style="display:inline-block;margin:10px"><div style="display:flex;gap:20px"><div class="ph app"><div class="ptop" style="background:var(--navy);color:#fff">🛠 フォワーダー支援</div><div style="padding:10px;display:flex;flex-direction:column;gap:10px;overflow:hidden;flex:1"><div style="display:flex;align-items:center;gap:8px"><b style="font:700 17px 'Noto Sans JP',sans-serif">ブッキング依頼</b><span style="flex:1"></span><span>✕</span></div>
+<div class="chips"><span class="ch pri">● 返事待ち</span><span class="ch">👤 山田</span><span class="ch">📅 12/8</span><span class="ch">⋯ ほか 3</span></div>
+<div class="tb2"><span class="on">📖 やり方</span><span>🗂 記録 4</span></div>
+<div class="sec how"><div class="blk"><div class="bt"><span class="sc all">チーム共通</span><b>手順</b></div><div class="txt" style="font-size:14px"><ol><li>見積で決めた船会社・本船を確認</li><li>船会社の Web で予約</li><li>ブッキング番号を手がかりへ</li></ol></div></div><div class="blk"><div class="bt"><span class="sc cu">X社だけ</span><b>手順</b></div><div class="txt">40HC 指定。VGM はお客様が出す。</div></div><div class="blk"><div class="bt"><span class="sc su">○○運送だけ</span><b>注意点</b></div><div class="caut">金曜の午後の依頼は月曜扱い。</div></div></div></div>
+<div style="padding:10px;background:#fff;border-top:1px solid var(--q-line);display:flex;gap:8px"><span class="btn" style="flex:1;height:48px;justify-content:center">💬 書く</span><span class="btn p" style="flex:1.4;height:48px;justify-content:center">✓ 済みにする</span></div></div><div class="ph app"><div class="ptop" style="background:var(--navy);color:#fff">🛠 フォワーダー支援</div><div style="padding:12px;overflow:hidden;flex:1;background:#fff"><div style="font:600 12px 'Noto Sans JP',sans-serif;color:#b54708">社内用</div><b style="font:700 18px 'Noto Sans JP',sans-serif">📘 輸出 FCL ・ X社</b><div style="font-size:12px;color:#667085;margin-bottom:10px">12 件の記録から ・ 作業 8 つ</div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">1</span><span><b>見積の確定</b><br><small>受注した日 ・ 自分</small></span><span class="r">▸</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">2</span><span><b>ブッキング依頼</b><br><small>CY カット −5日 ・ ○○運送</small></span><span class="r">▾</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">3</span><span><b>SI の提出</b><br><small>SI カット −1日 ・ 自分</small></span><span class="r">▸</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">4</span><span><b>バンニング・CY 搬入</b><br><small>CY カット −1日 ・ サブコン</small></span><span class="r">▸</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">5</span><span><b>B/L ドラフトの確認</b><br><small>ETD +2日 ・ X社</small></span><span class="r">▸</span></div></div></div></div></div><br><div id="s-B-card" style="display:inline-block;margin:10px"><div class="stage"><div class="md"><div class="mh"><span class="ch" style="height:28px;padding:0 8px;border-color:transparent;background:#f2f4f7">☑</span><span><b>ブッキング依頼</b><br><small>R-B1 輸出FCL ・ X社 ・ 作業 2 / 8</small></span><span class="r"><span class="btn s g">📋 複製</span><span class="btn s">✕ 閉じる</span></span></div><div class="mb"><div class="now"><div class="chips"><span class="ch">🙋 外部（サブコン） ▾</span><span class="ch pri">● 返事待ち <small>○○運送</small> ▾</span><span class="ch">👤 山田 ▾</span><span class="ch">📅 期限 12/8 <small>CY カットの 2 日前</small></span><span class="ch">⛓ 前：見積の確定 ✓</span><span class="ch">🤝 相手：○○運送</span><span class="ch add">＋ 後続の作業</span></div></div><div class="tb2"><span class="on">📖 やり方</span><span>🗂 この案件の記録 <small style="color:#667085">4</small></span></div><div class="sec how" style="margin-top:-6px"><div class="sh2"><b>📖 この作業のやり方</b><small>手順書になる部分 ・ 次の案件にも出ます</small><span class="r"><span class="btn s">✎ 直す</span></span></div>
+<div class="blk"><div class="bt"><span class="sc all">チーム共通</span><b>手順</b><span class="lk">「ブッキング依頼」の全案件</span></div><div class="txt"><ol><li>見積で決めた船会社・本船を確認</li><li>船会社の Web で予約（本数・タイプ・カット日）</li><li>ブッキング番号を案件の手がかりへ</li></ol></div></div>
+<div class="blk"><div class="bt"><span class="sc cu">X社だけ</span><b>手順</b></div><div class="txt">X社は 40HC 指定。<b>VGM はお客様が出す</b>ので依頼は不要。</div></div>
+<div class="blk"><div class="bt"><span class="sc all">チーム共通</span><b>使うページ</b></div><div class="lnk"><span>🔗 ONE ブッキング</span><span>🔗 COLINS 本船スケジュール</span></div></div>
+<div class="blk"><div class="bt"><span class="sc su">○○運送だけ</span><b>注意点</b></div><div class="caut">金曜の午後の依頼は月曜扱い。木曜までに送る。</div></div>
+<div class="addl"><span>＋ 手順</span><span>＋ 使うページ</span><span>＋ 書類の見本</span><span>＋ 注意点</span><span style="margin-left:auto;color:var(--q-ink-3);font-weight:400">「X社だけ」「○○運送だけ」は書くときに選ぶ</span></div></div></div></div></div></div><br><div id="s-B-check" style="display:inline-block;margin:10px"><div class="stage"><div class="md ck"><div class="mh"><b>📦 受注後の業務</b><small>R-B1 輸出FCL ・ X社</small><span class="r"><span class="prog2"><span class="bar"><i></i></span>1/8</span><span class="btn s">📘 手順書</span><span class="btn s g">⋯</span><span class="btn s">✕</span></span></div><div class="mb" style="gap:10px">
+<div class="msl">🗺 <b>12/5〜12/27</b><span class="mini"><i class="x" style="left:4%"></i><i class="t" style="left:14%"></i><i style="left:26%"></i><i style="left:52%"></i><i style="left:94%"></i></span><span>次：<b>CY カット 12/10（あと 3 日）</b></span><span class="lk">⤢ 図</span></div>
+<div style="display:flex;align-items:center;gap:8px"><b style="font:700 13px 'Noto Sans JP',sans-serif;color:#667085;white-space:nowrap">📅 締め切り</b><div class="dl"><span class="late">SI カット 12/5 ・ 2日過ぎ</span><span>CY カット 12/10</span><span>ブッキング確定 12/15</span><span>CY オープン 12/27</span><span class="un">VGM カット 未定</span><span class="un">ETD 未定</span></div><span class="lk" style="margin-left:auto">編集 ▾</span></div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><b style="font:700 16px 'Noto Sans JP',sans-serif">☑ 作業</b><small style="color:#667085">押すとカード</small><span style="flex:1"></span><span class="btn s g">📥 メール・メモから</span><span class="btn s">＋ 作業を追加</span></div>
+<div class="sec"><div class="jr dn"><span class="cb"></span><span><b>見積の確定</b></span><span class="tg"><span>🙋 自分</span></span><span class="dd">12/3</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>ブッキング依頼</b><small>返事待ち ・ ○○運送</small></span><span class="tg"><span>👤 山田</span><span>💬 2</span></span><span class="dd">12/8</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>SI（船積指示）の提出</b><small>⛓ ブッキング依頼の後</small></span><span class="tg"><span>📖</span></span><span class="dd late">12/5 過ぎ</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>バンニング・CY 搬入の手配</b></span><span class="tg"><span>📖</span><span>🔗</span></span><span class="dd">12/9</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>B/L ドラフトの確認</b></span><span class="tg"><span>📖</span></span><span class="dd">12/11</span><span style="color:#98a2b3">⋯</span></div></div>
+<div style="font-size:12px;color:#667085">［⋯］の中：📦 分納に分ける ・ 🔁 レギュラーにする ・ ひな形から作り直す ・ 🆔 基幹 ID・手がかり（下に畳んで残す）</div>
+<div class="sec"><div class="sh2"><b>▸ 🆔 基幹 ID・手がかり</b><small>REF# R-B1 ・ B/K ONEU1234567 ・ 本船 ○○ MARU</small><span class="r"><span class="lk">🔎 追いかける</span></span></div></div>
+</div></div></div></div><br><div id="s-B-man" style="display:inline-block;margin:10px"><div class="man"><div class="mside"><div class="k">手順書の単位</div><span class="ch pri">ひな形：輸出 FCL</span><span class="ch pri">お客様：X社 ✕</span><span class="ch add">＋ サブコンで絞る</span><div class="k" style="margin-top:6px">載せるもの</div><span style="font-size:13px">☑ チーム共通 ☑ X社だけ<br>☑ よくあるイレギュラー<br>☐ この案件の記録</span><div class="k" style="margin-top:6px">元にした案件</div><span style="font-size:13px">X社の輸出 FCL 12 件<br><small style="color:#667085">2026/6〜12</small></span><span class="btn p" style="justify-content:center">🖨️ 印刷・PDF</span><span class="btn s" style="justify-content:center">📄 Markdown（あとで）</span></div><div class="mpaper"><div style="font:600 12px 'Noto Sans JP',sans-serif;color:#b54708">社内用 ・ お客様には出さない</div><h1>📘 作業手順書：輸出 FCL ・ X社</h1><div class="meta">2026/12/07 作成 ・ 作業 8 つ ・ X社の輸出 FCL 12 件の記録から</div>
+<div class="toc"><b style="font-size:13px">流れ（基準の締め切りからの日数）</b><div class="tl"><span class="d">受注した日</span><span class="n">1</span><span><b>見積の確定</b></span><span class="w">自分</span></div><div class="tl"><span class="d">CY カット −5日</span><span class="n">2</span><span><b>ブッキング依頼</b></span><span class="w">サブコン（○○運送）</span></div><div class="tl"><span class="d">SI カット −1日</span><span class="n">3</span><span><b>SI（船積指示）の提出</b></span><span class="w">自分</span></div><div class="tl"><span class="d">CY カット −1日</span><span class="n">4</span><span><b>バンニング・CY 搬入の手配</b></span><span class="w">サブコン</span></div><div class="tl"><span class="d">ETD +2日</span><span class="n">5</span><span><b>B/L ドラフトの確認</b></span><span class="w">お客様（X社）</span></div><div class="tl"><span class="d"></span><span></span><span class="w">… ほか 3 つ</span><span></span></div></div><div class="step"><div class="t"><span class="n">2</span><b>ブッキング依頼</b><span class="sc su">サブコン：○○運送</span></div>
+<div class="kv"><span>いつ</span><span><b>CY カットの 5 日前</b>（目安・12 件の平均。早い 7 日／遅い 3 日）</span><span>前の作業</span><span>1. 見積の確定</span><span>使うページ</span><span>ONE ブッキング ・ COLINS 本船スケジュール</span></div>
+<div class="txt"><span class="sc all">チーム共通</span><ol><li>見積で決めた船会社・本船を確認</li><li>船会社の Web で予約（本数・タイプ・カット日）</li><li>ブッキング番号を案件の手がかりへ</li></ol><div style="margin-top:6px"><span class="sc cu">X社だけ</span> X社は 40HC 指定。VGM はお客様が出すので依頼は不要。</div></div>
+<div class="caut" style="margin-top:6px"><span class="sc su">○○運送だけ</span> 金曜の午後の依頼は月曜扱い。木曜までに送る。</div>
+<div class="irr">⚠ <b>よくあるイレギュラー（12 件中 2 件）</b>：本船の満載で 1 週後ろへ → 代わりの本船をお客様に案内</div></div></div></div></div><br><div id="s-B-ph" style="display:inline-block;margin:10px"><div style="display:flex;gap:20px"><div class="ph app"><div class="ptop" style="background:var(--navy);color:#fff">🛠 フォワーダー支援</div><div style="padding:10px;display:flex;flex-direction:column;gap:10px;overflow:hidden;flex:1"><div style="display:flex;align-items:center;gap:8px"><b style="font:700 17px 'Noto Sans JP',sans-serif">ブッキング依頼</b><span style="flex:1"></span><span>✕</span></div>
+<div class="chips"><span class="ch pri">● 返事待ち</span><span class="ch">👤 山田</span><span class="ch">📅 12/8</span><span class="ch">⋯ ほか 3</span></div>
+<div class="tb2"><span class="on">📖 やり方</span><span>🗂 記録 4</span></div>
+<div class="sec how"><div class="blk"><div class="bt"><span class="sc all">チーム共通</span><b>手順</b></div><div class="txt" style="font-size:14px"><ol><li>見積で決めた船会社・本船を確認</li><li>船会社の Web で予約</li><li>ブッキング番号を手がかりへ</li></ol></div></div><div class="blk"><div class="bt"><span class="sc cu">X社だけ</span><b>手順</b></div><div class="txt">40HC 指定。VGM はお客様が出す。</div></div><div class="blk"><div class="bt"><span class="sc su">○○運送だけ</span><b>注意点</b></div><div class="caut">金曜の午後の依頼は月曜扱い。</div></div></div></div>
+<div style="padding:10px;background:#fff;border-top:1px solid var(--q-line);display:flex;gap:8px"><span class="btn" style="flex:1;height:48px;justify-content:center">💬 書く</span><span class="btn p" style="flex:1.4;height:48px;justify-content:center">✓ 済みにする</span></div></div><div class="ph app"><div class="ptop" style="background:var(--navy);color:#fff">🛠 フォワーダー支援</div><div style="padding:12px;overflow:hidden;flex:1;background:#fff"><div style="font:600 12px 'Noto Sans JP',sans-serif;color:#b54708">社内用</div><b style="font:700 18px 'Noto Sans JP',sans-serif">📘 輸出 FCL ・ X社</b><div style="font-size:12px;color:#667085;margin-bottom:10px">12 件の記録から ・ 作業 8 つ</div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">1</span><span><b>見積の確定</b><br><small>受注した日 ・ 自分</small></span><span class="r">▸</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">2</span><span><b>ブッキング依頼</b><br><small>CY カット −5日 ・ ○○運送</small></span><span class="r">▾</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">3</span><span><b>SI の提出</b><br><small>SI カット −1日 ・ 自分</small></span><span class="r">▸</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">4</span><span><b>バンニング・CY 搬入</b><br><small>CY カット −1日 ・ サブコン</small></span><span class="r">▸</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">5</span><span><b>B/L ドラフトの確認</b><br><small>ETD +2日 ・ X社</small></span><span class="r">▸</span></div></div></div></div></div><br><div id="s-C-card" style="display:inline-block;margin:10px"><div class="stage"><div class="md" style="width:1060px"><div class="mh"><span class="ch" style="height:28px;padding:0 8px;border-color:transparent;background:#f2f4f7">☑</span><span><b>ブッキング依頼</b><br><small>R-B1 輸出FCL ・ X社 ・ 作業 2 / 8</small></span><span class="r"><span class="btn s g">📋 複製</span><span class="btn s">✕ 閉じる</span></span></div><div class="mb"><div class="cols" style="grid-template-columns:1fr 1.1fr"><div style="display:flex;flex-direction:column;gap:14px"><div class="now"><div class="h">🗂 この案件で<span class="sc me">この案件だけ</span></div><div class="chips"><span class="ch">🙋 外部（サブコン） ▾</span><span class="ch pri">● 返事待ち <small>○○運送</small> ▾</span><span class="ch">👤 山田 ▾</span><span class="ch">📅 期限 12/8 <small>CY カットの 2 日前</small></span><span class="ch">⛓ 前：見積の確定 ✓</span><span class="ch">🤝 相手：○○運送</span><span class="ch add">＋ 後続の作業</span></div></div><div class="sec"><div class="sh2"><b style="white-space:nowrap">▾ 🗂 この案件の記録</b><span class="sc me">この案件だけ</span><span class="r"><span class="btn s">💬 書く</span><span class="btn s g">📎</span><span class="btn s g">⚠ イレギュラー</span></span></div><div class="rec"><span>💬</span><span><b>山田</b> <small>12/6 ○○運送へ依頼。金曜午後なので月曜回答とのこと</small></span><span class="r"><span class=prom>✓ 手順に入れた</span></span></div><div class="rec"><span>💬</span><span><b>佐藤</b> <small>12/7 ブッキング番号 ONEU1234567 受領</small></span><span class="r"><span class=prom>📖 手順に入れる</span></span></div><div class="rec"><span>📎</span><span><b>booking_confirm.pdf</b> <small>この案件の書類 ・ 120KB</small></span><span class="r"><span class=prom>📖 手順に入れる</span></span></div><div class="rec"><span>🔗</span><span><b>ONE トラッキング（この本船）</b> <small>この案件だけ</small></span><span class="r"><span class=prom>📖 手順に入れる</span></span></div></div></div><div class="sec how"><div class="sh2"><b>📖 この作業のやり方</b><small>手順書になる部分 ・ 次の案件にも出ます</small><span class="r"><span class="btn s">✎ 直す</span></span></div>
+<div class="blk"><div class="bt"><span class="sc all">チーム共通</span><b>手順</b><span class="lk">「ブッキング依頼」の全案件</span></div><div class="txt"><ol><li>見積で決めた船会社・本船を確認</li><li>船会社の Web で予約（本数・タイプ・カット日）</li><li>ブッキング番号を案件の手がかりへ</li></ol></div></div>
+<div class="blk"><div class="bt"><span class="sc cu">X社だけ</span><b>手順</b></div><div class="txt">X社は 40HC 指定。<b>VGM はお客様が出す</b>ので依頼は不要。</div></div>
+<div class="blk"><div class="bt"><span class="sc all">チーム共通</span><b>使うページ</b></div><div class="lnk"><span>🔗 ONE ブッキング</span><span>🔗 COLINS 本船スケジュール</span></div></div>
+<div class="blk"><div class="bt"><span class="sc su">○○運送だけ</span><b>注意点</b><span class="prom done" style="margin-left:6px">💬 やりとりから入れました</span></div><div class="caut">金曜の午後の依頼は月曜扱い。木曜までに送る。</div></div>
+<div class="addl"><span>＋ 手順</span><span>＋ 使うページ</span><span>＋ 書類の見本</span><span>＋ 注意点</span></div></div></div></div></div></div></div><br><div id="s-C-check" style="display:inline-block;margin:10px"><div class="stage"><div class="md ck"><div class="mh"><b>📦 受注後の業務</b><small>R-B1 輸出FCL ・ X社</small><span class="r"><span class="prog2"><span class="bar"><i></i></span>1/8</span><span class="btn s">📘 手順書</span><span class="btn s g">⋯</span><span class="btn s">✕</span></span></div><div class="mb" style="gap:10px">
+<div class="msl">🗺 <b>12/5〜12/27</b><span class="mini"><i class="x" style="left:4%"></i><i class="t" style="left:14%"></i><i style="left:26%"></i><i style="left:52%"></i><i style="left:94%"></i></span><span>次：<b>CY カット 12/10（あと 3 日）</b></span><span class="lk">⤢ 図</span></div>
+<div style="display:flex;align-items:center;gap:8px"><b style="font:700 13px 'Noto Sans JP',sans-serif;color:#667085;white-space:nowrap">📅 締め切り</b><div class="dl"><span class="late">SI カット 12/5 ・ 2日過ぎ</span><span>CY カット 12/10</span><span>ブッキング確定 12/15</span><span>CY オープン 12/27</span><span class="un">VGM カット 未定</span><span class="un">ETD 未定</span></div><span class="lk" style="margin-left:auto">編集 ▾</span></div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:6px"><b style="font:700 16px 'Noto Sans JP',sans-serif">☑ 作業</b><small style="color:#667085">押すとカード</small><span style="flex:1"></span><span class="btn s g">📥 メール・メモから</span><span class="btn s">＋ 作業を追加</span></div>
+<div class="sec"><div class="jr dn"><span class="cb"></span><span><b>見積の確定</b></span><span class="tg"><span>🙋 自分</span></span><span class="dd">12/3</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>ブッキング依頼</b><small>返事待ち ・ ○○運送</small></span><span class="tg"><span>👤 山田</span><span>💬 2</span></span><span class="dd">12/8</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>SI（船積指示）の提出</b><small>⛓ ブッキング依頼の後</small></span><span class="tg"><span>📖</span></span><span class="dd late">12/5 過ぎ</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>バンニング・CY 搬入の手配</b></span><span class="tg"><span>📖</span><span>🔗</span></span><span class="dd">12/9</span><span style="color:#98a2b3">⋯</span></div><div class="jr "><span class="cb"></span><span><b>B/L ドラフトの確認</b></span><span class="tg"><span>📖</span></span><span class="dd">12/11</span><span style="color:#98a2b3">⋯</span></div></div>
+<div style="font-size:12px;color:#667085">［⋯］の中：📦 分納に分ける ・ 🔁 レギュラーにする ・ ひな形から作り直す ・ 🆔 基幹 ID・手がかり（下に畳んで残す）</div>
+<div class="sec"><div class="sh2"><b>▸ 🆔 基幹 ID・手がかり</b><small>REF# R-B1 ・ B/K ONEU1234567 ・ 本船 ○○ MARU</small><span class="r"><span class="lk">🔎 追いかける</span></span></div></div>
+</div></div></div></div><br><div id="s-C-man" style="display:inline-block;margin:10px"><div class="man"><div class="mside"><div class="k">手順書の単位</div><span class="ch pri">ひな形：輸出 FCL</span><span class="ch pri">お客様：X社 ✕</span><span class="ch add">＋ サブコンで絞る</span><div class="k" style="margin-top:6px">載せるもの</div><span style="font-size:13px">☑ チーム共通 ☑ X社だけ<br>☑ よくあるイレギュラー<br>☐ この案件の記録</span><div class="k" style="margin-top:6px">元にした案件</div><span style="font-size:13px">X社の輸出 FCL 12 件<br><small style="color:#667085">2026/6〜12</small></span><span class="btn p" style="justify-content:center">🖨️ 印刷・PDF</span><span class="btn s" style="justify-content:center">📄 Markdown（あとで）</span></div><div class="mpaper"><div style="font:600 12px 'Noto Sans JP',sans-serif;color:#b54708">社内用 ・ お客様には出さない</div><h1>📘 作業手順書：輸出 FCL ・ X社</h1><div class="meta">2026/12/07 作成 ・ 作業 8 つ ・ X社の輸出 FCL 12 件の記録から</div>
+<div class="toc"><b style="font-size:13px">流れ（基準の締め切りからの日数）</b><div class="tl"><span class="d">受注した日</span><span class="n">1</span><span><b>見積の確定</b></span><span class="w">自分</span></div><div class="tl"><span class="d">CY カット −5日</span><span class="n">2</span><span><b>ブッキング依頼</b></span><span class="w">サブコン（○○運送）</span></div><div class="tl"><span class="d">SI カット −1日</span><span class="n">3</span><span><b>SI（船積指示）の提出</b></span><span class="w">自分</span></div><div class="tl"><span class="d">CY カット −1日</span><span class="n">4</span><span><b>バンニング・CY 搬入の手配</b></span><span class="w">サブコン</span></div><div class="tl"><span class="d">ETD +2日</span><span class="n">5</span><span><b>B/L ドラフトの確認</b></span><span class="w">お客様（X社）</span></div><div class="tl"><span class="d"></span><span></span><span class="w">… ほか 3 つ</span><span></span></div></div><div class="step"><div class="t"><span class="n">2</span><b>ブッキング依頼</b><span class="sc su">サブコン：○○運送</span></div>
+<div class="kv"><span>いつ</span><span><b>CY カットの 5 日前</b>（目安・12 件の平均。早い 7 日／遅い 3 日）</span><span>前の作業</span><span>1. 見積の確定</span><span>使うページ</span><span>ONE ブッキング ・ COLINS 本船スケジュール</span></div>
+<div class="txt"><span class="sc all">チーム共通</span><ol><li>見積で決めた船会社・本船を確認</li><li>船会社の Web で予約（本数・タイプ・カット日）</li><li>ブッキング番号を案件の手がかりへ</li></ol><div style="margin-top:6px"><span class="sc cu">X社だけ</span> X社は 40HC 指定。VGM はお客様が出すので依頼は不要。</div></div>
+<div class="caut" style="margin-top:6px"><span class="sc su">○○運送だけ</span> 金曜の午後の依頼は月曜扱い。木曜までに送る。</div>
+<div class="irr">⚠ <b>よくあるイレギュラー（12 件中 2 件）</b>：本船の満載で 1 週後ろへ → 代わりの本船をお客様に案内</div></div></div></div></div><br><div id="s-C-ph" style="display:inline-block;margin:10px"><div style="display:flex;gap:20px"><div class="ph app"><div class="ptop" style="background:var(--navy);color:#fff">🛠 フォワーダー支援</div><div style="padding:10px;display:flex;flex-direction:column;gap:10px;overflow:hidden;flex:1"><div style="display:flex;align-items:center;gap:8px"><b style="font:700 17px 'Noto Sans JP',sans-serif">ブッキング依頼</b><span style="flex:1"></span><span>✕</span></div>
+<div class="chips"><span class="ch pri">● 返事待ち</span><span class="ch">👤 山田</span><span class="ch">📅 12/8</span><span class="ch">⋯ ほか 3</span></div>
+<div class="tb2"><span class="on">📖 やり方</span><span>🗂 記録 4</span></div>
+<div class="sec how"><div class="blk"><div class="bt"><span class="sc all">チーム共通</span><b>手順</b></div><div class="txt" style="font-size:14px"><ol><li>見積で決めた船会社・本船を確認</li><li>船会社の Web で予約</li><li>ブッキング番号を手がかりへ</li></ol></div></div><div class="blk"><div class="bt"><span class="sc cu">X社だけ</span><b>手順</b></div><div class="txt">40HC 指定。VGM はお客様が出す。</div></div><div class="blk"><div class="bt"><span class="sc su">○○運送だけ</span><b>注意点</b></div><div class="caut">金曜の午後の依頼は月曜扱い。</div></div></div></div>
+<div style="padding:10px;background:#fff;border-top:1px solid var(--q-line);display:flex;gap:8px"><span class="btn" style="flex:1;height:48px;justify-content:center">💬 書く</span><span class="btn p" style="flex:1.4;height:48px;justify-content:center">✓ 済みにする</span></div></div><div class="ph app"><div class="ptop" style="background:var(--navy);color:#fff">🛠 フォワーダー支援</div><div style="padding:12px;overflow:hidden;flex:1;background:#fff"><div style="font:600 12px 'Noto Sans JP',sans-serif;color:#b54708">社内用</div><b style="font:700 18px 'Noto Sans JP',sans-serif">📘 輸出 FCL ・ X社</b><div style="font-size:12px;color:#667085;margin-bottom:10px">12 件の記録から ・ 作業 8 つ</div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">1</span><span><b>見積の確定</b><br><small>受注した日 ・ 自分</small></span><span class="r">▸</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">2</span><span><b>ブッキング依頼</b><br><small>CY カット −5日 ・ ○○運送</small></span><span class="r">▾</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">3</span><span><b>SI の提出</b><br><small>SI カット −1日 ・ 自分</small></span><span class="r">▸</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">4</span><span><b>バンニング・CY 搬入</b><br><small>CY カット −1日 ・ サブコン</small></span><span class="r">▸</span></div><div class="rec" style="padding:0;align-items:flex-start;min-height:56px;padding-top:8px"><span class="n" style="width:24px;height:24px;border-radius:50%;background:#1d2939;color:#fff;font:700 12px Inter;display:flex;align-items:center;justify-content:center;flex:none">5</span><span><b>B/L ドラフトの確認</b><br><small>ETD +2日 ・ X社</small></span><span class="r">▸</span></div></div></div></div></div><br></body></html>

@@ -486,18 +486,32 @@
     p.innerHTML = key ? '<button type="button" data-gl-pick="see">📖 ' + esc(lbl) + 'の説明を見る</button>'
       : canWrite() ? '<button type="button" data-gl-pick="add">📖 ' + esc(lbl) + 'を用語集に登録</button>'
       : '<button type="button" data-gl-pick="ask">💡 ' + esc(lbl) + 'の追加をお願いする</button>';
+    const r = t.rect;
+    p.__rect = r;
+    // スマホ・タブレット：選んだ文字のすぐ上下には OS のメニュー（コピーなど）と選択のつまみが出て重なるため、
+    // 画面の下に固定の帯として出す（2026-12）
+    if (dockMode()) { p.classList.add('is-dock'); document.body.appendChild(p); return; }
     document.body.appendChild(p);
-    const w = p.offsetWidth, h = p.offsetHeight, r = t.rect;
+    const w = p.offsetWidth, h = p.offsetHeight;
     let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8), y = r.top - h - 8;
     if (y < 8) y = Math.min(window.innerHeight - h - 8, r.bottom + 8);
     p.style.left = x + 'px'; p.style.top = y + 'px';
-    p.__rect = r;
   }
-  let pickTm = 0;
-  function pickCheck() { const t = pickTarget(); if (t) showPick(t); else if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest('#glPick')) hidePick(); }
+  function dockMode() {
+    try { if (window.matchMedia('(pointer: coarse)').matches) return true; } catch (e) { }
+    return window.innerWidth <= 600;
+  }
+  let pickTm = 0, pickTouchAt = 0;
+  function pickCheck() {
+    const t = pickTarget(); if (t) { showPick(t); return; }
+    if (Date.now() - pickTouchAt < 800) return;   // 帯を押している最中（選択が外れても消さない）
+    if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest('#glPick')) hidePick();
+  }
+  document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('#glPick')) pickTouchAt = Date.now(); }, true);
+  document.addEventListener('touchstart', e => { if (e.target.closest && e.target.closest('#glPick')) pickTouchAt = Date.now(); }, { capture: true, passive: true });
   document.addEventListener('selectionchange', () => { clearTimeout(pickTm); pickTm = setTimeout(pickCheck, 250); });
   document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('#glPick')) e.preventDefault(); }, true);   // 押しても選択を外さない
-  window.addEventListener('scroll', e => { if ($('glPick') && !(e.target && e.target.closest && e.target.closest('#glPick'))) hidePick(); }, true);
+  window.addEventListener('scroll', e => { const p = $('glPick'); if (p && !p.classList.contains('is-dock') && !(e.target && e.target.closest && e.target.closest('#glPick'))) hidePick(); }, true);
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && $('glPick') && !$('glAdd')) { hidePick(); } }, true);
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('[data-gl-pick]'); if (!b) return;

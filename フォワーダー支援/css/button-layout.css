@@ -119,7 +119,7 @@ html.editor-v2 #quoteActionDock #qadMode.is-dirty::after { top: -5px; right: -5p
   html.editor-v2 #quoteActionDock #qadMode, html.editor-v2 #quoteActionDock .qad-edit-start, html.editor-v2 #quoteActionDock #e2SaveGhost { flex: 1.3 1 0; }
   html.editor-v2 #quoteActionDock .qad-edit-start:not([hidden]) ~ #e2SaveGhost { display: none; }
   /* ❓は入力中だけ隠す（入力欄に重なって見えにくくなるため） */
-  body:has(#tab-quote-make.active input:focus:not([type=checkbox]):not([type=radio]):not([type=button]), #tab-quote-make.active textarea:focus) #fbQuickFab { display: none; }
+  body.hf-tqfocus:not(#hfz):not(.hfz):not(.hfz):not(.hfz):not(.hfz):not(hfz) #fbQuickFab { display: none; }
 }
 
 /* ⑪ 見積入力（新画面）の配置の見直し
@@ -221,3 +221,6 @@ html.editor-v2 #tableWrap.sf-empty #e2CostBar [data-f="openAddSubconFrame"] { di
 /* ルートのサブコンの候補：採用していない航路（検討中）・使用不可の航路の札（2026-12） */
 .sf-rt-st, #tab-quote-make .sf-rt-st { flex: none; padding: 0 6px; border-radius: 4px; font-size: var(--text-xs, 12px); font-weight: 700; line-height: 18px; color: #475467; background: #eaecf0; }
 .sf-rt-st-ng, #tab-quote-make .sf-rt-st-ng { color: #b42318; background: #fde8e7; }
+
+/* 荷姿・貨物明細にマイナスを打ったとき、欄を赤く（計算では 0 として数える・2026-12） */
+#tab-quote-make :is(.cd-qty, .cd-dim, .cd-kg) input:invalid{border-color:#c0392b !important;background:#fdecea !important}

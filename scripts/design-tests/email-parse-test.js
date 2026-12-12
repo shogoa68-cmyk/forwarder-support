@@ -123,4 +123,43 @@ chk('「品名 数量 単位 通貨 単価 金額」（金額＝数量×単価�
 r = p("BAF TEU USD 250\nLSS (low sulphur) FEU USD 80\nLCL FRT : USD 35 w/m\nCFS CHARGE JPY 4,000 R/T");
 chk('金額の直前の「TEU」「FEU」・金額の直後の「w/m」「R/T」（「/」なし）を単位にし、品名に残さない',
   its(r).length === 4 && its(r)[0].name === 'BAF' && its(r)[0].unit === 'TEU' && its(r)[0].price === 250 && its(r)[1].name === 'LSS (low sulphur)' && its(r)[1].unit === 'FEU' && its(r)[2].name === 'LCL FRT' && its(r)[2].unit === 'W/M' && its(r)[2].price === 35 && its(r)[3].name === 'CFS CHARGE' && its(r)[3].unit === 'R/T', its(r));
+r = p("BAF 20GP USD 120 Per Container\nDOCS 40HC JPY 6,000 Per DOC\nSEAL 20DC JPY 800 Per Seal\nO/F 40HC USD 1,500 Per Container / subject to local charges");
+chk('「品名 サイズ 通貨 金額 Per ○○ [/ 注記]」は、金額の直前のサイズを単位にし、「Per ○○」と「/」の後ろは品名に残さず備考へ',
+  its(r).length === 4 && its(r)[0].name === 'BAF' && its(r)[0].unit === '20GP' && its(r)[0].price === 120 && !its(r)[0].note && its(r)[1].name === 'DOCS' && its(r)[1].unit === '40HC' && /Per DOC/.test(its(r)[1].note) && its(r)[2].name === 'SEAL' && its(r)[2].unit === '20DC' && /Per Seal/.test(its(r)[2].note) && its(r)[3].name === 'O/F' && its(r)[3].unit === '40HC' && /subject to local charges/.test(its(r)[3].note), its(r));
+r = p("THC USD 100 per container\nO/F USD 900 per 40HC");
+chk('サイズが金額の前に無い「per container」「per 40HC」は従来どおり単位', its(r)[0].unit.toLowerCase() === 'container' && its(r)[1].unit === '40HC', its(r));
+r = p("OVS (over size / 40' only)\n40' USD 300\nCleaning Fee\nUSD 50\nTYPE: 20’GP\nBAF TEU USD 120");
+chk('金額の無い見出しの行の次が「40\' USD 300」「USD 50」のように品名の無い金額だけなら、見出しを品名にする（サイズは単位へ）・見出しは読めなかった行に出さない',
+  its(r).length === 3 && its(r)[0].name === "OVS (over size / 40' only)" && its(r)[0].unit === "40'" && its(r)[0].price === 300 && its(r)[1].name === 'Cleaning Fee' && its(r)[1].price === 50 && its(r)[2].name === 'BAF' && (r.unread || []).length === 0, [its(r), r.unread]);
+r = p("下記の通りお見積りいたします。\nUSD 50\n\nHandling\n\nUSD 80");
+chk('句点で終わる文・空行をはさんだ行は品名にしない（品名の無い金額は従来どおり読めない）', its(r).length === 0, its(r));
+r = p("TYPE: 40’HQ\nContainer: 20GP x 2");
+chk('コンテナのサイズしか数字の無い行は、読めなかった行に出さない', (r.unread || []).length === 0, r.unread);
+r = p("THC 40HC 45,000");
+chk('サイズ以外の数字（通貨の無い金額）がある行は、従来どおり読めなかった行に出す', (r.unread || []).length === 1, r.unread);
+r = p("SEAL\tPER CNTR\tJPY 3,000\nDOC FEE\tper BL\tJPY 4,000\nCLEANING\tPER CNTR/RF\tJPY 2,500");
+chk('表の単位のセルの「PER CNTR」「per BL」は「PER」を外して単位にする（長くて備考に回っていた「PER CNTR/RF」も単位へ）',
+  its(r).length === 3 && its(r)[0].unit === 'CNTR' && its(r)[1].unit === 'BL' && its(r)[2].unit === 'CNTR/RF' && !its(r)[2].note, its(r));
+r = p("項目\t単位\t金額\nSEAL\tPER CNTR\tJPY 3,000");
+chk('見出しのある表の単位の列も「PER」を外す', its(r)[0].unit === 'CNTR', its(r));
+r = p("項目\t単位\t金額\n倉庫料\tPERIOD\tJPY 3,000");
+chk('「PER」で始まる別の語（PERIOD など）は変えない', its(r)[0].unit === 'PERIOD', its(r));
+r = p("THC/L (INCL) 40ft DRY JPY 52,000\nEBS 20ft DRY,HC USD 180\nO/F 40’DRY,HQ/DG USD 2,100\nDG SURCHARGE 20'dry & HC USD 400");
+chk('金額の直前の「40ft DRY」「20ft DRY,HC」「40’DRY,HQ/DG」「20\'dry & HC」はサイズの単位にする（DRY→GP・HQ→HC・/DG は品名に (DG)）',
+  its(r).length === 4 && its(r)[0].name === 'THC/L (INCL)' && its(r)[0].unit === "40'GP" && its(r)[0].price === 52000 && its(r)[1].name === 'EBS' && its(r)[1].unit === "20'GP/HC" && its(r)[2].name === 'O/F (DG)' && its(r)[2].unit === "40'GP/HC" && its(r)[2].price === 2100 && its(r)[3].name === 'DG SURCHARGE' && its(r)[3].unit === "20'GP/HC", its(r));
+r = p("BAF 20' USD 120\nTHC 40HC JPY 48,000");
+chk('従来のサイズ（20\'・40HC）の読み方は変わらない', its(r)[0].unit === "20'" && its(r)[1].unit === '40HC', its(r));
+r = p("バンニング作業料 8.00 RT JPY 3,500 28,000 課 / 40FT：MIN/¥30,000\n荷役料 2 RT JPY 1,000 2,000 MIN ¥5,000");
+chk('表を 1 行に貼った行の後ろに「MIN/¥」「MIN ¥」があっても、数量・単位・単価に分け、最低料金は備考の Min へ',
+  its(r).length === 2 && its(r)[0].name === 'バンニング作業料' && its(r)[0].qty === 8 && its(r)[0].unit === 'RT' && its(r)[0].price === 3500 && /Min ¥30,000/.test(its(r)[0].note) && !/¥30,000.*¥30,000/.test(its(r)[0].note) && its(r)[1].qty === 2 && its(r)[1].unit === 'RT' && its(r)[1].price === 1000 && /Min ¥5,000/.test(its(r)[1].note), its(r));
+r = p("作業料 2 RT JPY 1,000 2,000 USD 50");
+chk('最低料金でない金額が 2 つある行は、表の 1 行としては読まない（従来どおり）', !(its(r)[0].qty === 2 && its(r)[0].unit === 'RT' && its(r)[0].price === 1000), its(r));
+r = p("SEAL FEE Container JPY 3,000\nDOC FEE BL JPY 5,000\nImport declaration Shipment USD 40\n立会料 Hour JPY 4,000\n保管料 台 JPY 12,000\nDelivery Order HAWB USD 25");
+chk('金額の直前に単位の語（Container・BL・Shipment・Hour・台・HAWB）だけがある行は、その語を単位にして品名に残さない',
+  its(r).length === 6 && its(r)[0].name === 'SEAL FEE' && its(r)[0].unit === 'Container' && its(r)[0].price === 3000 && its(r)[1].name === 'DOC FEE' && its(r)[1].unit === 'BL' && its(r)[2].name === 'Import declaration' && its(r)[2].unit === 'Shipment' && its(r)[3].name === '立会料' && its(r)[3].unit === 'Hour' && its(r)[4].name === '保管料' && its(r)[4].unit === '台' && its(r)[5].name === 'Delivery Order' && its(r)[5].unit === 'HAWB', its(r));
+r = p("Empty Container USD 80\nContainer JPY 5,000\nESD for MBL USD 25\n陸送費 3 台 ¥30,000");
+chk('単位の語だけで品名が無くなる行・品名の一部になりうる語（Empty Container・品名が 1 語しか残らない）は、語を単位にしない', its(r)[0].name === 'Empty Container' && !its(r)[0].unit && its(r)[1].name === 'Container' && its(r)[2].name === 'ESD for MBL' && its(r)[3].name === '陸送費' && its(r)[3].qty === 3 && its(r)[3].price === 10000, its(r));
+r = p("倉庫料 JPY 3,000 3,000\n運送料 JPY 25,000 25,000 課\n手数料 JPY 3,000 6,000");
+chk('「品名 通貨 単価 金額」で単価と金額が同じ（数量 1）ときは、後ろの金額を品名に残さない（金額が違う行は従来どおり）',
+  its(r).length === 3 && its(r)[0].name === '倉庫料' && its(r)[0].price === 3000 && its(r)[0].qty === 1 && /^運送料/.test(its(r)[1].name) && !/25,000/.test(its(r)[1].name) && its(r)[1].price === 25000 && /6,000/.test(its(r)[2].name), its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

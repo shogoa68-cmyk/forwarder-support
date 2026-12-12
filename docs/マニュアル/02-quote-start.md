@@ -7,7 +7,7 @@ level: 初級
 open: tab-quote-make
 covers: tab-quote-make
 watch: js/quote/editor-v2.js, js/quote/steps-b.js, js/quote/new-quote-chooser.js, js/quote/case-info.js, js/quote/cond-flow.js, js/quote/route-flow.js, js/quote/cargo-flow.js
-updated: 2026-12-04
+updated: 2026-12-11
 ---
 見積の入力画面は、**5 つの手順（ステップ）** に分かれています。上から順に入れていけば、見積ができあがります。
 

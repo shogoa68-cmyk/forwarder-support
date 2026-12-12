@@ -1,0 +1,92 @@
+/* 🪪 お客様カード（js/customer-card.js）— body 直下の窓。全テーマ共通（色は変数で） */
+.ccd-overlay { --ccd-pri: #2f5fb3; --ccd-pri-50: #eef3fb; --ccd-line: #e4e7ec; --ccd-text: #1d2939; --ccd-sub: #5a6475; --ccd-warn: #b45309; --ccd-warn-50: #fff4e5; --ccd-ok: #1e7a4a; --ccd-ok-50: #e7f6ee; --ccd-bad: #b42318;
+  position: fixed; inset: 0; z-index: 1150; background: rgba(16, 24, 40, .45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.ccd-overlay[hidden] { display: none; }
+html.theme-quiet .ccd-overlay { --ccd-pri: var(--q-accent, #2f5fb3); }
+.ccd-box { width: min(920px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: #fff; color: var(--ccd-text); border-radius: 12px; box-shadow: 0 12px 40px rgba(16, 24, 40, .25); outline: none; font-size: var(--text-base, 14px); line-height: var(--lh-ui, 1.5); }
+.ccd-top { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--ccd-line); }
+.ccd-head { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ccd-title { font-size: var(--text-lg, 16px); min-width: 0; overflow-wrap: anywhere; }
+.ccd-title b { font-size: var(--text-xl, 18px); }
+.ccd-deal, .ccd-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: var(--text-xs, 12px); font-weight: 700; background: #eef0f3; color: #475467; }
+.ccd-deal[data-deal="ship"] { background: #2f5fb3; color: #fff; }
+.ccd-deal[data-deal="fwd"] { background: #d9822b; color: #fff; }
+.ccd-deal[data-deal="agent"] { background: #7c52d1; color: #fff; }
+.ccd-deal[data-deal="otsu"] { background: #2f8f83; color: #fff; }
+.ccd-badge { background: #fff4c2; color: #7a5a00; }
+.ccd-badge.is-pend { background: var(--ccd-pri-50); color: var(--ccd-pri); }
+.ccd-x { flex: 0 0 auto; width: 36px; height: 36px; border: 0; border-radius: 6px; background: transparent; font-size: 18px; color: var(--ccd-sub); cursor: pointer; }
+.ccd-x:hover { background: #f2f4f7; }
+.ccd-body { flex: 1 1 auto; overflow-y: auto; padding: 12px 16px 4px; }
+.ccd-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--ccd-line); }
+.ccd-btn { min-height: 36px; padding: 0 14px; border: 1px solid #98a2b3; border-radius: 6px; background: #fff; color: var(--ccd-text); font: inherit; font-size: var(--text-sm, 13px); font-weight: 700; cursor: pointer; }
+.ccd-btn:hover { background: #f8f9fb; }
+.ccd-btn.is-pri { background: var(--ccd-pri); border-color: var(--ccd-pri); color: #fff; }
+.ccd-sec { margin: 0 0 14px; }
+.ccd-sec h4 { margin: 0 0 8px; font-size: var(--text-base, 14px); font-weight: 700; color: var(--ccd-text); }
+.ccd-find ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ccd-find li { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 8px 10px; border-radius: 8px; border-left: 4px solid #98a2b3; background: #f8f9fb; }
+.ccd-find li b { font-size: var(--text-sm, 13px); }
+.ccd-find li span { font-size: var(--text-sm, 13px); color: var(--ccd-sub); }
+.ccd-find li.is-warn { border-left-color: var(--ccd-warn); background: var(--ccd-warn-50); }
+.ccd-find li.is-warn b { color: #9a4a06; }
+.ccd-find li.is-good { border-left-color: var(--ccd-ok); background: var(--ccd-ok-50); }
+.ccd-find li.is-good b { color: var(--ccd-ok); }
+.ccd-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.ccd-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--ccd-line); border-radius: 8px; background: #fff; }
+.ccd-tile.is-warn { border-color: #f0b46a; background: var(--ccd-warn-50); }
+.ccd-tl { font-size: var(--text-xs, 12px); color: var(--ccd-sub); }
+.ccd-tv { font-size: var(--text-xl, 18px); font-variant-numeric: tabular-nums; }
+.ccd-ts { font-size: var(--text-xs, 12px); color: var(--ccd-sub); }
+.ccd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.ccd-rl { flex: 0 0 auto; min-width: 110px; font-size: var(--text-xs, 12px); color: var(--ccd-sub); }
+.ccd-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 8px; border-radius: 12px; background: #f2f4f7; font-size: var(--text-xs, 12px); }
+.ccd-chip small { color: var(--ccd-sub); font-weight: 700; }
+.ccd-st { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: var(--text-xs, 12px); background: #eef0f3; color: #475467; white-space: nowrap; }
+.ccd-st[data-st="won"] { background: var(--ccd-ok-50); color: var(--ccd-ok); }
+.ccd-st[data-st="lost"] { background: #fdecea; color: var(--ccd-bad); }
+.ccd-st[data-st="sent"] { background: var(--ccd-pri-50); color: var(--ccd-pri); }
+.ccd-tbl { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: var(--text-sm, 13px); }
+.ccd-tbl th, .ccd-tbl td { padding: 6px 8px; border-bottom: 1px solid var(--ccd-line); text-align: right; font-variant-numeric: tabular-nums; }
+.ccd-tbl th:first-child, .ccd-tbl td:first-child { text-align: left; }
+.ccd-tbl th { font-size: var(--text-xs, 12px); color: var(--ccd-sub); font-weight: 700; }
+.ccd-dl { display: grid; grid-template-columns: 130px 1fr; gap: 6px 10px; margin: 0; font-size: var(--text-sm, 13px); }
+.ccd-dl dt { color: var(--ccd-sub); }
+.ccd-dl dd { margin: 0; }
+.ccd-dl small, .ccd-list small { color: var(--ccd-sub); }
+.ccd-sub { margin-bottom: 10px; }
+.ccd-sub > b { font-size: var(--text-sm, 13px); }
+.ccd-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; font-size: var(--text-sm, 13px); }
+.ccd-list li { display: flex; gap: 8px; align-items: baseline; }
+.ccd-lv { flex: 0 0 auto; font-size: var(--text-xs, 12px); color: var(--ccd-sub); min-width: 64px; }
+.ccd-list li.lv-strict .ccd-lv, .ccd-list li.is-open .ccd-lv { color: var(--ccd-bad); font-weight: 700; }
+.ccd-cases { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ccd-case { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--ccd-line); border-radius: 6px; background: #fff; font: inherit; font-size: var(--text-sm, 13px); text-align: left; color: inherit; }
+button.ccd-case { cursor: pointer; }
+button.ccd-case:hover { background: var(--ccd-pri-50); }
+.ccd-cn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.ccd-cm { flex: 0 0 auto; font-size: var(--text-xs, 12px); color: var(--ccd-sub); font-variant-numeric: tabular-nums; }
+.ccd-link { border: 0; background: none; padding: 0; color: var(--ccd-pri); text-decoration: underline; font: inherit; cursor: pointer; }
+.ccd-none, .ccd-empty { margin: 0; color: var(--ccd-sub); font-size: var(--text-sm, 13px); }
+.ccd-note { margin: 4px 0 8px; color: var(--ccd-sub); font-size: var(--text-xs, 12px); }
+.ccd-x:focus-visible, .ccd-btn:focus-visible, .ccd-case:focus-visible, .ccd-link:focus-visible { outline: 2px solid var(--ccd-pri); outline-offset: 2px; }
+
+/* 入口のボタン（見積入力のお客様欄・ダッシュボードのカード・受注分析・マスターの詳細） */
+.ccd-open-btn { display: inline-flex; align-items: center; gap: 2px; min-height: 22px; padding: 0 6px; border: 1px solid #c9d3e3; border-radius: 6px; background: #fff; color: #2f5fb3; font: inherit; font-size: var(--text-xs, 12px); font-weight: 700; cursor: pointer; white-space: nowrap; vertical-align: middle; }
+.ccd-open-btn:hover { background: #eef3fb; }
+.ccd-open-btn:focus-visible { outline: 2px solid #2f5fb3; outline-offset: 2px; }
+.ccd-open-btn.is-plain { border-color: transparent; background: transparent; padding: 0 2px; }
+@media (pointer: coarse) { .ccd-open-btn { min-height: 32px; padding: 0 10px; } }
+@media print { .ccd-overlay, .ccd-open-btn { display: none !important; } }
+
+@media (max-width: 600px) {
+  .ccd-overlay { padding: 0; align-items: flex-end; }
+  .ccd-box { width: 100%; max-height: 92vh; border-radius: 14px 14px 0 0; }
+  .ccd-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ccd-dl { grid-template-columns: 1fr; gap: 2px; }
+  .ccd-dl dd { margin-bottom: 6px; }
+  .ccd-rl { min-width: 100%; }
+  .ccd-btn, .ccd-x { min-height: 44px; }
+  .ccd-x { width: 44px; height: 44px; }
+  .ccd-case { min-height: 44px; }
+}

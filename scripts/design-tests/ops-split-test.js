@@ -147,7 +147,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('分納1・分納2 の 2 件ができる（見積に紐づく）', js.length === 2 && js.every(j => j.preset_id === 'B1' && j.kind === 'spot'), js.map(j => [j.title, j.preset_id]));
     const j1 = js.find(j => j.data.split === 1), j2 = js.find(j => j.data.split === 2);
     ok('名前は「機械部品（分納1）」「（分納2）」', j1 && j1.title === '機械部品（分納1）' && j2 && j2.title === '機械部品（分納2）', js.map(j => j.title));
-    ok('分納1 は済んだ作業と基幹 REF# を引き継ぐ', j1 && j1.data.st.s[0].d === true && j1.data.coreId === 'EXP2612001-00', j1 && { d: j1.data.st.s[0], c: j1.data.coreId });
+    ok('分納1 は済んだ作業と基幹 REF# を引き継ぐ', j1 && j1.data.st.s.filter(s => s.d).length === 1 && j1.data.coreId === 'EXP2612001-00', j1 && { d: j1.data.st.s.filter(s => s.d), c: j1.data.coreId });
     ok('分納2 はひな形から・REF# なし', j2 && !j2.data.st.s.some(s => s.d) && !j2.data.coreId && j2.data.st.s.length > 3, j2 && j2.data);
     ok('区間・輸出入・モードを写す', j2 && j2.data.route === 'TOKYO → BANGKOK' && j2.data.dir === 'export' && j2.data.mode === '海上（FCL）', j2 && j2.data);
     ok('申し送りに 1 行', await dom(p, () => window.__db.quote_comments.some(c => c.preset_id === 'B1' && /分納/.test(c.body))));

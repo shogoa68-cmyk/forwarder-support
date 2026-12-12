@@ -23,6 +23,13 @@
     catch (e) { return Object.assign({}, ISSUER_DEFAULT); }
   }
 
+  // 英語で出すか（御見積書の「英語で出す」と同じ設定）。出すときは quote-pdf.js の訳し方（window.qdEn）を使う。
+  //   品名＝マスターの英語品名 → 英訳辞書、リマーク＝定型の英文 → 英訳辞書（辞書に無い文は日本語のまま）
+  let _en = null;
+  const L = (ja, en) => (_en ? en : ja);
+  function _enMode() { return (typeof window.quoteDocLangEnOn === 'function' && window.quoteDocLangEnOn() && window.qdEn) ? window.qdEn : null; }
+  const _tx = t => (_en ? _en.text(t) : t);
+
   const yen   = n => '¥' + Math.round(n).toLocaleString('ja-JP');
   const toJPYx = (a, c) => (typeof toJPY === 'function' ? toJPY(a, c || 'JPY') : a);
   // 金額の数値部分のみ（通貨は別列に出すため付けない）。JPY は整数、外貨は小数2桁
@@ -54,11 +61,11 @@
   function buildModel() {
     // 見積書非表示・適用期間外（いずれも _hideQuote）の明細は客先向けメール本文・合計から除外
     const rows = ((typeof collectAllRows === 'function') ? collectAllRows() : [])
-      .filter(r => r._type !== 'data' || !r._hideQuote);
+      .filter(r => !r._hideQuote);   // 見積書に出さない明細に付いたリマークも除く
     const hdr  = (typeof getQuoteHeader === 'function') ? getQuoteHeader() : {};
     const cond = (typeof getConditions === 'function') ? getConditions() : {};
     const taxRate = (typeof getEffectiveTaxRate === 'function') ? getEffectiveTaxRate() : 0.10;
-    const issuer = loadIssuer();
+    const issuer = _en ? _en.issuer() : loadIssuer();
 
     let taxableSub = 0, exemptSub = 0, taxSum = 0, hasFx = false, costFxOnly = false;
     let taxableSubHi = 0, exemptSubHi = 0, taxSumHi = 0, hasRange = false;   // 幅（〜）のある行を上限で数えた合計（下限＝上記）
@@ -70,13 +77,13 @@
     const detailGroups = [];
     let curItems = [];
     const flushGroup = label => {
-      if (curItems.length) { detailGroups.push({ label: label || '小計', items: curItems }); curItems = []; }
+      if (curItems.length) { detailGroups.push({ label: label ? _tx(label) : L('小計', 'Subtotal'), items: curItems }); curItems = []; }
     };
 
     rows.forEach(r => {
       if (r._type === 'remark') { if (r.text && !r.internal) remarks.push(r.text); return; }
       if (r._type === 'subtotal') {
-        zones.push({ label: r.label || '小計', jpy: zoneSum, jpyHi: zoneSumHi });
+        zones.push({ label: r.label ? _tx(r.label) : L('小計', 'Subtotal'), jpy: zoneSum, jpyHi: zoneSumHi });
         zoneSum = 0; zoneSumHi = 0;
         flushGroup(r.label || '小計');
         return;
@@ -106,7 +113,7 @@
       if (r.name || sub || isActual || isCond || isRef) {
         curItems.push({
           name: r.name || '', qty, unit: r.un || '', ccy: r.bc || 'JPY',
-          price, minText: (() => { const rg = (typeof rowRange === 'function') ? rowRange(price, r.bphi) : null; return rg ? fmtNum(rg.lo, r.bc) + '〜' + fmtNum(rg.hi, r.bc) + ' ' + (r.bc || 'JPY') + (r.un ? '/' + r.un : '') : null; })() || ((minPriceText(price, r.bpmin, r.bc || 'JPY', r.un || '', qty) || '')) || null, amount: sub, note: ''   /* 行の備考は社内用（御見積書と同じく客先向けのメールには出さない） */, taxed: !!r.taxed && (r.bc || 'JPY') === 'JPY', cat: r.cat || '',
+          price, minText: (() => { const rg = (typeof rowRange === 'function') ? rowRange(price, r.bphi) : null; return rg ? fmtNum(rg.lo, r.bc) + '〜' + fmtNum(rg.hi, r.bc) + ' ' + (r.bc || 'JPY') + (r.un ? '/' + r.un : '') : null; })() || (_minEn(minPriceText(price, r.bpmin, r.bc || 'JPY', r.un || '', qty) || '')) || null, amount: sub, note: ''   /* 行の備考は社内用（御見積書と同じく客先向けのメールには出さない） */, taxed: !!r.taxed && (r.bc || 'JPY') === 'JPY', cat: r.cat || '',
           pt: (r.pt || '').trim(),   // パターン（スポット/年間契約 等）。小見出しに使う
           actual: isActual, cond: isCond, ref: isRef, estimate: !!r._estimate, insInv: r.insInv || null,
         });
@@ -116,7 +123,7 @@
     // 明細側のみ：小計グループが既にあれば「その他」、無ければカテゴリ別にグループ化（区間/カテゴリ切替）。
     if (curItems.length) {
       if (detailGroups.length) {
-        detailGroups.push({ label: 'その他', items: curItems });
+        detailGroups.push({ label: L('その他', 'Other'), items: curItems });
       } else {
         const byCat = {}, order = [];
         curItems.forEach(it => {
@@ -125,7 +132,7 @@
           byCat[key].push(it);
         });
         order.forEach(key => {
-          const label = ((typeof getCatLabel === 'function' && getCatLabel(key)) || key || 'その他');
+          const label = _en ? ((key && _en.cat(key)) || 'Other') : ((typeof getCatLabel === 'function' && getCatLabel(key)) || key || 'その他');
           detailGroups.push({ label, items: byCat[key] });
         });
       }
@@ -141,7 +148,7 @@
     // 注記の組み立て：先頭の「※」重複を除去。為替に言及するリマークがあれば自動FX注記は省く。
     const cleanRemarks = remarks
       .map(t => String(t || '').replace(/^[\s　]*※[\s　]*/, '').trim())
-      .filter(Boolean);
+      .filter(Boolean).map(_tx);
 
     // 条件・リマーク欄（下部テキストエリア）を行単位で追加
     const globalRemarkRaw = (typeof getRemarkTextForOutput === 'function') ? getRemarkTextForOutput()   // 常時付記を含む
@@ -150,7 +157,7 @@
     const globalRemarkLines = globalRemarkRaw
       .split('\n')
       .map(t => String(t).replace(/^[\s　]*※[\s　]*/, '').trim())
-      .filter(Boolean);
+      .filter(Boolean).map(_tx);
 
     const remarkMentionsFx = [...cleanRemarks, ...globalRemarkLines]
       .some(t => /為替|外貨|USD|EUR|GBP|CNY|サーチャージ/.test(t));
@@ -158,19 +165,21 @@
     // 為替の注記は、請求が外貨か（＝その通貨で請求）・仕入だけが外貨か（＝円で請求・為替で改定あり）で文を分ける。
     // 以前は請求が外貨のときに「外貨建て仕入・JPY建て請求」と出ていて、実際と逆のことを言っていた。
     if (!remarkMentionsFx) {
-      if (hasFx) notes.push('外貨建ての項目は記載の通貨でのご請求となります。円換算額は参考値です。');
-      if (costFxOnly) notes.push('一部の項目は外貨建ての原価を基に円で算出しているため、為替の変動により改定する場合があります。');
+      if (hasFx) notes.push(L('外貨建ての項目は記載の通貨でのご請求となります。円換算額は参考値です。', 'Items in foreign currencies will be invoiced in the stated currency. JPY amounts are for reference only.'));
+      if (costFxOnly) notes.push(L('一部の項目は外貨建ての原価を基に円で算出しているため、為替の変動により改定する場合があります。', 'Some JPY amounts are based on foreign-currency costs and may be revised due to exchange rate fluctuations.'));
     }
     cleanRemarks.forEach(t => notes.push(t));
     globalRemarkLines.forEach(t => notes.push(t));
 
     // 件名（方向 / 輸送モード / POL→POD）
-    const dir = dirLabel(cond.direction);
+    const dir = _en ? _en.dir(cond.direction) : dirLabel(cond.direction);
+    const port = x => (_en ? _en.master('port', x) : x);
     const route = (cond.routes && cond.routes.length > 1)
-      ? [cond.pol, cond.pod].filter(Boolean).join(' → ') + ` 他${cond.routes.length - 1}航路`
-      : [cond.pol, cond.pod].filter(Boolean).join(' → ');
+      ? [cond.pol, cond.pod].filter(Boolean).map(port).join(' → ') + L(` 他${cond.routes.length - 1}航路`, ` (+${cond.routes.length - 1} more route${cond.routes.length > 2 ? 's' : ''})`)
+      : [cond.pol, cond.pod].filter(Boolean).map(port).join(' → ');
     const subjectParts = [];
-    if (dir || cond.mode) subjectParts.push([dir, cond.mode].filter(Boolean).join(' '));
+    const modeTxt = _en && cond.mode ? _en.mode(cond.mode) : cond.mode;
+    if (dir || modeTxt) subjectParts.push([dir, modeTxt].filter(Boolean).join(' '));
     if (route) subjectParts.push(route);
     const subject = subjectParts.join('　');
 
@@ -181,10 +190,10 @@
     const revision = (typeof window.computeRevisionDiff === 'function') ? window.computeRevisionDiff() : null;
 
     return {
-      to: honorific(hdr.customer, hdr.person),
+      to: _en ? _en.recipient(hdr.customer, hdr.person) : honorific(hdr.customer, hdr.person),
       ref: hdr.ref, validUntil: hdr.validUntil,
       subject, zones, detailGroups, exemptSub, taxableSub, tax, total, exemptSubHi, taxableSubHi, taxHi, totalHi, hasRange, taxRate, hasFx, notes, issuer,
-      scope: (document.getElementById('qf-scope')?.value || '').trim(),
+      scope: _tx((document.getElementById('qf-scope')?.value || '').trim()),
       packing, billing, revision,
     };
   }
@@ -200,11 +209,11 @@
     const out = [];
     if (m.to) { out.push(m.to); out.push(''); }
     if (m.issuer.greeting) { out.push(m.issuer.greeting); out.push(''); }
-    if (m.subject)    out.push('【件名】' + m.subject);
-    if (m.ref)        out.push('【見積番号】' + m.ref);
-    if (m.validUntil) out.push('【有効期限】' + m.validUntil);
+    if (m.subject)    out.push(L('【件名】', 'Subject: ') + m.subject);
+    if (m.ref)        out.push(L('【見積番号】', 'Quote No.: ') + m.ref);
+    if (m.validUntil) out.push(L('【有効期限】', 'Valid Until: ') + m.validUntil);
     if (m.packing || m.billing) {
-      out.push('【物量情報】' + [m.packing, m.billing && (m.billing.label + ' ' + m.billing.value)].filter(Boolean).join('　'));
+      out.push(L('【物量情報】', 'Cargo Details: ') + [m.packing, m.billing && (m.billing.label + ' ' + m.billing.value)].filter(Boolean).join(L('　', ' / ')));
     }
     return out;
   }
@@ -212,14 +221,16 @@
   function _plainRevisionLines(m) {
     const d = m.revision;
     if (!d) return [];
-    const out = ['', '【前回提示分からの変更点】'];
-    d.added.forEach(r => out.push('　＋ 追加：' + (r.nm || '（品名未設定）')));
-    d.removed.forEach(r => out.push('　－ 削除：' + (r.nm || '（品名未設定）')));
+    const nm = n => (n ? (_en ? _en.name(n) : n) : L('（品名未設定）', '(No item name)'));
+    const FLD = { '数量': 'Qty', '単位': 'Unit', '単価': 'Unit Price', '通貨': 'Currency', '金額': 'Amount', '品名': 'Item', '最低料金': 'Minimum' };
+    const out = ['', L('【前回提示分からの変更点】', '[Changes from Previous Version]')];
+    d.added.forEach(r => out.push(L('　＋ 追加：', '  + New: ') + nm(r.nm)));
+    d.removed.forEach(r => out.push(L('　－ 削除：', '  - Removed: ') + nm(r.nm)));
     d.changed.forEach(c => {
-      const parts = c.fields.map(f => f.label + '：' + (f.from || '—') + ' → ' + (f.to || '—')).join('／');
-      out.push('　✎ 変更：' + (c.name || '（品名未設定）') + '（' + parts + '）');
+      const parts = c.fields.map(f => (_en ? (FLD[f.label] || f.label) : f.label) + L('：', ': ') + (f.from || '—') + ' → ' + (f.to || '—')).join(L('／', ' / '));
+      out.push(L('　✎ 変更：', '  * Changed: ') + nm(c.name) + L('（' + parts + '）', ' (' + parts + ')'));
     });
-    if (d.showTotal !== false && d.totalFrom !== d.totalTo) out.push('　合計金額：¥' + d.totalFrom + ' → ¥' + d.totalTo);
+    if (d.showTotal !== false && d.totalFrom !== d.totalTo) out.push(L('　合計金額：', '  Total: ') + '¥' + d.totalFrom + ' → ¥' + d.totalTo);
     return out;
   }
   function _plainSummaryLines(m) {
@@ -229,24 +240,25 @@
     const yenR = (lo, hi) => (m.hasRange && hi !== lo) ? yen(lo) + '〜' + yen(hi) : yen(lo);
     m.zones.forEach(z => out.push(_plainLine('　' + z.label, yenR(z.jpy, z.jpyHi))));
     if (m.zones.length) out.push(rule);
-    out.push(_plainLine('　小計（免税分）', yenR(m.exemptSub, m.exemptSubHi)));
-    out.push(_plainLine('　課税対象小計', yenR(m.taxableSub, m.taxableSubHi)));
-    out.push(_plainLine('　消費税（' + Math.round(m.taxRate * 100) + '%）', yenR(m.tax, m.taxHi)));
+    const ind = L('　', '  ');
+    out.push(_plainLine(ind + L('小計（免税分）', 'Subtotal (Tax-exempt)'), yenR(m.exemptSub, m.exemptSubHi)));
+    out.push(_plainLine(ind + L('課税対象小計', 'Taxable Subtotal'), yenR(m.taxableSub, m.taxableSubHi)));
+    out.push(_plainLine(ind + L('消費税（' + Math.round(m.taxRate * 100) + '%）', 'Consumption Tax (' + Math.round(m.taxRate * 100) + '%)'), yenR(m.tax, m.taxHi)));
     out.push(rule);
-    out.push(_plainLine('　御見積額', yenR(m.total, m.totalHi)));
-    if (m.hasRange) out.push('※ 「〜」で幅を示した項目を含むため、合計も下限〜上限の幅で表示しています。');
+    out.push(_plainLine(ind + L('御見積額', 'Total Quotation'), yenR(m.total, m.totalHi)));
+    if (m.hasRange) out.push(L('※ 「〜」で幅を示した項目を含むため、合計も下限〜上限の幅で表示しています。', 'Note: Some items are quoted as a range (〜), so the total is also shown as a range (minimum〜maximum).'));
     out.push('═'.repeat(PLAIN_W / 2));
     return out;
   }
   function _plainFooterLines(m) {
     const out = [];
-    if (m.scope) { out.push(''); out.push('【作業範囲】'); m.scope.split('\n').forEach(t => out.push('　' + t)); }
-    if (m.notes.length) { out.push(''); m.notes.forEach(t => out.push('※ ' + t)); }
+    if (m.scope) { out.push(''); out.push(L('【作業範囲】', '[Scope of Work]')); m.scope.split('\n').forEach(t => out.push(L('　', '  ') + t)); }
+    if (m.notes.length) { out.push(''); m.notes.forEach(t => out.push(L('※ ', '- ') + t)); }
     out.push('');
     out.push('――――――――――');
     out.push(m.issuer.company || '');
     [m.issuer.address1, m.issuer.address2].filter(Boolean).forEach(a => out.push(a));
-    const telfax = [m.issuer.tel && ('TEL: ' + m.issuer.tel), m.issuer.fax && ('FAX: ' + m.issuer.fax)].filter(Boolean).join('　/　');
+    const telfax = [m.issuer.tel && ('TEL: ' + m.issuer.tel), m.issuer.fax && ('FAX: ' + m.issuer.fax)].filter(Boolean).join(L('　/　', ' / '));
     if (telfax) out.push(telfax);
     return out;
   }
@@ -269,25 +281,26 @@
   // 明細行の表示名（課税マーク・発生時/参考の注記を付ける）
   function _itemLabel(it) {
     // 品名の先頭の「*」は画面の課税の印。メールでは課税の有無（it.taxed）で 1 つだけ付ける（「**」にしない）
-    return (it.taxed ? '*' : '') + String(it.name || '').replace(/^\*\s?/, '')
-      + (it.cond ? '（発生時のみ）' : '')
-      + (it.ref  ? '（参考）' : '')
-      + (it.insInv && typeof window.insInvoiceText === 'function' ? '（' + window.insInvoiceText(it.insInv, false) + '）' : '');
+    const nm = String(it.name || '').replace(/^\*\s?/, '');
+    return (it.taxed ? '*' : '') + (_en && nm ? _en.name(nm) : nm)
+      + (it.cond ? L('（発生時のみ）', ' (If applicable)') : '')
+      + (it.ref  ? L('（参考）', ' (For reference)') : '')
+      + (it.insInv && typeof window.insInvoiceText === 'function' ? L('（', ' (') + window.insInvoiceText(it.insInv, !!_en) + L('）', ')') : '');
   }
 
   // 明細行は「項目名 | 通貨 | 単価 | 単位」をパイプで区切って並べる。
   // 桁揃えにするとメールソフトがプロポーショナルフォントのとき崩れるため、
   // フォントに依存しない区切り文字を使う。数量・金額は出さず単価表として読ませる。
   function buildPlainDetailLines(m) {
-    const out = ['', '■ 明細'];
+    const out = ['', L('■ 明細', '■ Details')];
     m.detailGroups.forEach(g => {
       out.push('');
-      out.push('《' + g.label + '》');
+      out.push(L('《' + g.label + '》', '<< ' + g.label + ' >>'));
       _splitByPattern(g.items).forEach(run => {
-        if (run.pt) out.push(' 〔' + run.pt + '〕');
+        if (run.pt) out.push(L(' 〔' + run.pt + '〕', ' [' + run.pt + ']'));
         run.items.forEach(it => {
           const ccy   = it.actual ? '' : (it.ccy || 'JPY');
-          const price = it.actual ? '実費' : (it.estimate ? '約' : '') + (it.minText || fmtNum(it.price, it.ccy));
+          const price = it.actual ? L('実費', 'At Cost') : (it.estimate ? L('約', 'Approx. ') : '') + (it.minText || fmtNum(it.price, it.ccy));
           // ミニマムの行は単価の文字に通貨・単位が入っている（Min. $28.00 or $0.15/kg）ので重ねて出さない
           out.push('  ' + [_itemLabel(it), it.minText ? '' : ccy, price, it.minText ? '' : it.unit].filter(Boolean).join(' | '));
         });
@@ -295,7 +308,7 @@
     });
     if (m.detailGroups.some(g => g.items.some(it => it.taxed))) {
       out.push('');
-      out.push('  * は課税対象項目');
+      out.push(L('  * は課税対象項目', '  * Subject to consumption tax'));
     }
     return out;
   }
@@ -316,13 +329,13 @@
     const models = views.map(v => ({ v, m: window.withPatternView(v.idx, buildModel) }));
     const m0 = models[0].m;
     const out = [].concat(_plainHeaderLines(Object.assign({}, m0, { subject: '', packing: '', billing: null })));
-    out.push('', '【御見積案の比較】');
+    out.push('', L('【御見積案の比較】', '[Quotation Options]'));
     models.forEach(({ v, m }) => out.push(_plainLine('　' + v.name, yen(m.total))));
     models.forEach(({ v, m }) => {
       out.push('', '━━━━━━━━━━━━━━━━━━━━', '■ ' + v.name, '━━━━━━━━━━━━━━━━━━━━');
-      if (m.subject) out.push('【内容】' + m.subject);
+      if (m.subject) out.push(L('【内容】', 'Description: ') + m.subject);
       if (m.packing || m.billing) {
-        out.push('【物量情報】' + [m.packing, m.billing && (m.billing.label + ' ' + m.billing.value)].filter(Boolean).join('　'));
+        out.push(L('【物量情報】', 'Cargo Details: ') + [m.packing, m.billing && (m.billing.label + ' ' + m.billing.value)].filter(Boolean).join(L('　', ' / ')));
       }
       out.push.apply(out, buildPlainDetailLines(m));
       out.push('');
@@ -348,20 +361,44 @@
   }
 
   // ====== 公開 API（プレビューのボタンから呼ぶ） ======
+  // 最低料金の注記の札（[MIN適用]／[従量適用]）を英語に
+  function _minEn(txt) { return (_en && txt) ? String(txt).replace('[MIN適用]', '[MIN applied]').replace('[従量適用]', '[Rate applied]') : txt; }
+
   function copyQuoteEmail() {
-    const views = (typeof window.getOutputPatternViews === 'function') ? window.getOutputPatternViews() : null;
-    if (views && typeof window.withPatternView === 'function') {
-      copyPlainText(buildPlainMulti(views))
-        .then(() => toast('メール本文（' + views.map(v => v.name).join('／') + ' 併記）をコピーしました'))
-        .catch(() => toast('コピーに失敗しました。手動で選択してください。', 'error'));
-      return;
-    }
-    const m = buildModel();
-    if (!m.total && !m.detailGroups.length) { toast('費用項目がありません。', 'warn'); return; }
-    copyPlainText(buildPlainDetail(m))
-      .then(() => toast('メール本文をコピーしました'))
+    _en = _enMode();
+    const enTag = _en ? '（英語）' : '';
+    if (_en && typeof window.jeResetMissing === 'function') window.jeResetMissing();
+    let text = '', label = '';
+    try {
+      const views = (typeof window.getOutputPatternViews === 'function') ? window.getOutputPatternViews() : null;
+      if (views && typeof window.withPatternView === 'function') {
+        text = buildPlainMulti(views);
+        label = '（' + views.map(v => v.name).join('／') + ' 併記）';
+      } else {
+        const m = buildModel();
+        if (!m.total && !m.detailGroups.length) { toast('費用項目がありません。', 'warn'); return; }
+        text = buildPlainDetail(m);
+      }
+    } finally { var miss = _missNote(); _en = null; }
+    copyPlainText(text)
+      .then(() => toast('メール本文' + enTag + label + 'をコピーしました' + miss, miss ? 'warn' : 'success'))
       .catch(() => toast('コピーに失敗しました。手動で選択してください。', 'error'));
   }
 
+  // 英語で出したとき、辞書に無く日本語のまま残った文の数を知らせる
+  function _missNote() {
+    if (!_en || typeof window.jeMissing !== 'function') return '';
+    const n = window.jeMissing().length;
+    return n ? '。英語にできなかった文が ' + n + ' 件あり、日本語のまま入っています（📖 英訳辞書で登録できます）' : '';
+  }
+  // 試験用：コピーせずに本文の文字だけ返す（English＝true で英語）
+  window.quoteEmailText = function (en) {
+    _en = en === undefined ? _enMode() : (en ? (window.qdEn || null) : null);
+    try {
+      const views = (typeof window.getOutputPatternViews === 'function') ? window.getOutputPatternViews() : null;
+      if (views && typeof window.withPatternView === 'function') return buildPlainMulti(views);
+      return buildPlainDetail(buildModel());
+    } finally { _en = null; }
+  };
   window.copyQuoteEmail = copyQuoteEmail;
 })();

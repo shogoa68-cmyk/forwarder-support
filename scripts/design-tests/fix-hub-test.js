@@ -46,6 +46,20 @@ srv.listen(0, async () => {
   const si = await p.evaluate(() => [...document.querySelectorAll('#statsPane-sv .stats-nm-table tbody > tr')].findIndex(t => t.querySelector('.fh-st-new')));
   if (si >= 0) { await p.evaluate(i => { const t = document.querySelectorAll('#statsPane-sv .stats-nm-table tbody > tr')[i]; t.querySelector('.fh-tog').click(); t.querySelector('.fh-main').click(); }, si); await p.waitForTimeout(400);
     ok('未登録の行は［☆ マスターに登録］で登録される', (await p.evaluate(() => window.__calls)).some(c => c[0] === 'vote')); }
+  // 表記ゆれの無い未登録の行：下の表記の行（同じ登録ボタン）は出さない。［⋯ その他］では「→ 別名にする」だけ
+  if (si >= 0) {
+    const sg = await p.evaluate(i => { const t = document.querySelectorAll('#statsPane-sv .stats-nm-table tbody > tr')[i]; const vis = e => !!e && getComputedStyle(e).display !== 'none';
+      const a = { single: t.classList.contains('fh-single-new'), chip: [...t.querySelectorAll('.stats-chip')].some(vis) };
+      t.querySelector('.fh-more').click();
+      a.chipMore = [...t.querySelectorAll('.stats-chip')].some(vis); a.vote = [...t.querySelectorAll('.stats-vote-btn,.stats-syn-star,.fh-star1')].some(vis);
+      const mg = t.querySelector('.stats-syn-merge'); a.alias = !mg || vis(mg);   // マスターが 1 件以上あるときだけ「→ 別名にする」がある
+      t.querySelector('.fh-more').click(); return a; }, si);
+    ok('表記ゆれの無い未登録の行：開いても下の表記の行は出ない', sg.single && !sg.chip, sg);
+    ok('［⋯ その他］では「→ 別名にする」だけ出て、☆ の登録ボタンは出ない', sg.chipMore && !sg.vote && sg.alias, sg);
+  }
+  // ☆ の 2 択の言葉：マスターに登録／代表名にする（「1票」は使わない）
+  const sh = await p.evaluate(() => { const b = document.querySelector('#statsPane-sv .fh-star1'); if (!b) return null; b.click(); const w = document.getElementById('fhStarSheet'); const t = w ? w.textContent : ''; if (w) w.remove(); return t; });
+  ok('☆ の 2 択は「マスターに登録」と「代表名にする（別名をまとめるとき）」・「1票」の言葉は無い', sh && /☆ マスターに登録/.test(sh) && /代表名にする（別名をまとめるとき）/.test(sh) && !/票/.test(sh), sh);
   await p.evaluate(() => { document.querySelectorAll('#statsPane-sv .stats-nm-table tbody > tr')[0].querySelector('.fh-more').click(); });
   ok('［⋯ その他］で細かいボタンが出る', await p.evaluate(() => [...document.querySelectorAll('#statsPane-sv .stats-nm-table tbody > tr')[0].querySelectorAll('.stats-chip button')].some(b => getComputedStyle(b).display !== 'none')));
   ok('ページエラーなし', errs.length === 0, errs);

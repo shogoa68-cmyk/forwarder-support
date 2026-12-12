@@ -15,9 +15,14 @@
 //      → {ok, items:[{kind,name,start,end,country,lane,amount,dl,note}], unreadable}  お知らせの文・画像から日付を持つ出来事を書き出す（登録は画面で人が確かめてから）
 //   {action:'readRemarks', text:'…'} または {action:'readRemarks', image, mediaType}
 //      → {ok, items:[{ja,en,kind,audience}], unreadable}  見積・取引条件からリマーク（条件・免責）を書き出す
-//   {action:'readRoute', text:'…'}                      → {ok, route:{incoterms,direction,mode,pol,via,pod,…,pickups,deliveries,cargo,containers,packages,…}}
+//   {action:'readRoute', text:'…', today?}              → {ok, route:{incoterms,direction,mode,pol,via,pod,…,pickups,deliveries,cargo,containers,packages,requests,…}}
 //      依頼の文から見積のルート・貨物の項目を読む（社名・人名・連絡先は画面側で伏せてから送る）
 //   {action:'cardGate'}                                → {ok, gate:true|false|null}  名刺の利用開始の確認がそろっているか（null＝設定の表が無い）
+//   {action:'readTasks', text:'…', today:'YYYY-MM-DD'} → {ok, items:[{kind:'deadline'|'task', type, name, date, note}]}（進行管理：メール・メモから作業・締め切りを読む。伏せてから送る）
+//   {action:'guessHs', cargo:'…', detail:'…', dir:'export'|'import'|''} → {ok, candidates:[{hs,desc,reason,confidence}], questions, note}
+//      貨物名（と人が書いた補足）から HS コードの候補を挙げる（6 桁まで・目安。欄に入れるのは人が選んでから）
+//   {action:'translateJe', items:['…', …]}            → {ok, items:[{i, en, note}]}
+//      英訳辞書で訳せなかった品名・リマークの英訳の下書き（30 件・1 件 300 字まで。伏せてから送る。辞書に登録するのは人が確かめてから）
 //   {action:'readCard', image:'<base64>', mediaType}   → {ok, card:{name,furigana,company,dept,title,phone,mobile,fax,email,url,address,other}}
 //      名刺は個人情報。チームの設定 app_settings の ai_card_gate がすべてそろっているときだけ受け付ける（docs/sql/app-settings.sql）
 //
@@ -33,7 +38,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow } from './logic.ts';
+import { allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -96,8 +101,8 @@ const readText = (text: string, model: string) => callClaude(TEXT_PROMPT, [
   { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの文の見積の料金の明細を、決められた形の JSON で書き出してください。' },
 ], model);
 
-const readRouteText = (text: string, model: string) => callClaude(ROUTE_PROMPT, [
-  { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの依頼の文から、見積のルートと貨物の項目を、決められた形の JSON で書き出してください。' },
+const readRouteText = (text: string, model: string, today: string) => callClaude(ROUTE_PROMPT, [
+  { type: 'text', text: '<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\n今日は ' + today + ' です。この依頼の文から、見積のルートと貨物の項目と、依頼されていること（requests）を、決められた形の JSON で書き出してください。' },
 ], model, ROUTE_SCHEMA, cleanRoute);
 
 // 依頼の文からルート・貨物を読む
@@ -107,7 +112,8 @@ async function handleRoute(req: Request, body: Record<string, unknown>, email: s
   if (!chk.ok) return fail(req, 400, chk.code, chk.message);
   if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
   try {
-    const out = await readRouteText(body.text as string, st.model);
+    const td = String(body.today || '');
+    const out = await readRouteText(body.text as string, st.model, /^\d{4}-\d{2}-\d{2}$/.test(td) ? td : new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10));
     const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readRoute', code, 0, email)
       .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
     if ('refused' in out) return failU(422, 'refused', 'この文は読み取れませんでした（AI が読み取りを断りました）');
@@ -243,6 +249,97 @@ async function handleCard(req: Request, body: Record<string, unknown>, email: st
   }
 }
 
+const readTasksText = (text: string, today: string, model: string) => callClaude(TASKS_PROMPT, [
+  { type: 'text', text: 'today: ' + today + '\n<document>\n' + text.replace(/<\/?document>/gi, '') + '\n</document>\nこの文の締め切り・予定日と、やるべき作業を、決められた形の JSON で書き出してください。' },
+], model, TASKS_SCHEMA, cleanTasks);
+
+// メール・メモから作業・締め切りを読む（進行管理）
+async function handleTasks(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const chk = checkText(body.text);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(body.today || '')) ? String(body.today) : new Date().toISOString().slice(0, 10);
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await readTasksText(body.text as string, today, st.model);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readTasks', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この文は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '長すぎて読み切れませんでした。文を分けてください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const items = (out.result as { items: unknown[] }).items;
+    const logged = await logUsage(out.usage, 'readTasks', 'ok', items.length, email);
+    console.log(JSON.stringify({ event: 'ai_tasks_read', rows: items.length, size: chk.chars, tokens: out.usage.total, logged }));   // 件数と大きさだけ
+    return json(req, { ok: true, items, usage: out.usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
+const guessHsText = (cargo: string, detail: string, dir: string, model: string) => callClaude(HS_PROMPT, [
+  { type: 'text', text: '<cargo>' + cargo.replace(/<\/?(cargo|detail)>/gi, '') + '</cargo>\n<detail>' + detail.replace(/<\/?(cargo|detail)>/gi, '') + '</detail>\n' +
+    (dir === 'export' ? '（日本からの輸出の貨物）\n' : dir === 'import' ? '（日本への輸入の貨物）\n' : '') +
+    'この貨物の HS コードの候補を、決められた形の JSON で書き出してください。' },
+], model, HS_SCHEMA, cleanHs);
+
+// 貨物名から HS コードを推測する
+async function handleHs(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const chk = checkHsInput(body.cargo, body.detail);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  const dir = body.dir === 'export' || body.dir === 'import' ? body.dir : '';
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await guessHsText(chk.cargo, chk.detail, dir, st.model);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'guessHs', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この貨物名では推測できませんでした（AI が断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '答えが長すぎて受け取れませんでした。もう一度お試しください');
+    if ('badJson' in out) return failU(502, 'bad_output', '推測の結果の形が正しくありませんでした。もう一度お試しください');
+    const res = out.result as HsResult;
+    const logged = await logUsage(out.usage, 'guessHs', 'ok', res.candidates.length, email);
+    console.log(JSON.stringify({ event: 'ai_hs_guess', rows: res.candidates.length, size: chk.cargo.length + chk.detail.length, tokens: out.usage.total, logged }));   // 件数と大きさだけ（中身・人は書かない）
+    return json(req, { ok: true, ...res, usage: out.usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
+const draftJe = (items: string[], model: string) => callClaude(JE_PROMPT, [
+  { type: 'text', text: items.map((t, i) => '<item i="' + i + '">' + t.replace(/<\/?item[^>]*>/gi, '') + '</item>').join('\n') + '\nそれぞれの <item> を英語に訳し、決められた形の JSON で書き出してください。' },
+], model, JE_SCHEMA, (v) => cleanJe(v, items));
+
+// 英訳辞書：訳せなかった文の英訳の下書き
+async function handleJe(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const chk = checkJeItems(body.items);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await draftJe(chk.items, st.model);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'translateJe', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この文は英訳できませんでした（AI が断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '答えが長すぎて受け取れませんでした。件数を減らしてお試しください');
+    if ('badJson' in out) return failU(502, 'bad_output', '英訳の結果の形が正しくありませんでした。もう一度お試しください');
+    const items = (out.result as { items: unknown[] }).items;
+    const logged = await logUsage(out.usage, 'translateJe', 'ok', items.length, email);
+    console.log(JSON.stringify({ event: 'ai_je_draft', rows: items.length, tokens: out.usage.total, logged }));   // 件数と量だけ（中身・人は書かない）
+    return json(req, { ok: true, items, usage: out.usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
   if (req.method !== 'POST') return fail(req, 405, 'method', 'POST だけ受け付けます');
@@ -255,9 +352,12 @@ Deno.serve(async (req) => {
   if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
   if (body.action === 'cardGate') return json(req, { ok: true, gate: await cardGate() });
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
+  if (body.action === 'readTasks') return handleTasks(req, body, user.email, st);
   if (body.action === 'readDates') return handleDates(req, body, user.email, st);
   if (body.action === 'readRoute') return handleRoute(req, body, user.email, st);
   if (body.action === 'readRemarks') return handleRemarks(req, body, user.email, st);
+  if (body.action === 'guessHs') return handleHs(req, body, user.email, st);
+  if (body.action === 'translateJe') return handleJe(req, body, user.email, st);
   if (body.action !== 'read' && body.action !== 'readText') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
   const isText = body.action === 'readText';

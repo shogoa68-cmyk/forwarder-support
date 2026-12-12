@@ -80,3 +80,8 @@ body.ra-open { overflow: hidden; }
 
 /* 新画面の「⋯」：取り込みの区分の中に並べる */
 html.editor-v2 #tbMenuMore #raMenuItem { order: 2; }
+/* 🙋 依頼されていること（確認画面の行） */
+.ra-req { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ra-req .ra-req-k { max-width: 10em; }
+.ra-req .ra-req-t { flex: 1 1 14em; min-width: 0; }
+.ra-req .ra-req-d { width: 9.5em; }
