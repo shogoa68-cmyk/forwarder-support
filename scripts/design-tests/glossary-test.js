@@ -155,7 +155,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>window.Glossary.openAdd('取扱量'));await p.waitForTimeout(100);
  await p.fill('#glAdd [name="short"]','もう一度');
  await p.evaluate(()=>document.querySelector('#glAdd [type="submit"]').click());await p.waitForTimeout(300);
- ok('同じ名前はもう一度登録しない（案内）',await p.evaluate(()=>/もう用語集にあります/.test(document.querySelector('#glAdd .gl-add-msg').textContent)),null);
+ ok('同じ名前はもう一度登録しない（案内）',await p.evaluate(()=>/もう用語集にあります/.test(document.querySelector('#glAdd').textContent)&&!window.__writes.some(w=>w[2]&&w[2].short==='もう一度')),null);
  await p.evaluate(()=>{document.querySelector('#glAdd [name="term"]').value='新しい語';document.querySelector('#glAdd [name="short"]').value='途中まで';document.querySelector('#glAdd [data-gl-add="more"]').click();});await p.waitForTimeout(400);
  ok('［くわしく書く］で用語集のタブの追加の欄へ（入れた内容のまま）',await p.evaluate(()=>{const f=document.querySelector('#glRoot .gl-form');return document.getElementById('tab-glossary').classList.contains('active')&&!!f&&f.querySelector('[name="term"]').value==='新しい語'&&f.querySelector('[name="short"]').value==='途中まで';}),null);
  await p.evaluate(()=>document.querySelector('#glRoot [data-gl-act2="cancel"]').click());
@@ -165,7 +165,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('登録の窓に［AI に下書きを作らせる］',await p.evaluate(()=>!!document.querySelector('#glAdd [data-gl-add="ai"]')),null);
  await p.evaluate(()=>document.querySelector('#glAdd [data-gl-add="ai"]').click());await p.waitForTimeout(400);
  const fb=await p.evaluate(()=>window.__fn.slice(-1)[0]);
- ok('AI に送るのは用語・その文・分類の候補だけ',fb&&fb.action==='term'&&fb.term==='架空の指数'&&/先週から上がった/.test(fb.context)&&Array.isArray(fb.cats)&&Object.keys(fb).sort().join()==='action,cats,context,term',fb);
+ ok('AI に送るのは用語・その文・分類の候補・いまある用語の名前と別の書き方だけ',fb&&fb.action==='term'&&fb.term==='架空の指数'&&/先週から上がった/.test(fb.context)&&Array.isArray(fb.cats)&&Object.keys(fb).sort().join()==='action,cats,context,known,term'&&fb.known.length>=50&&fb.known.every(k=>Object.keys(k).sort().join()==='a,t')&&fb.known.some(k=>k.t==='THC'&&k.a.includes('ターミナル・ハンドリング・チャージ')),{keys:fb&&Object.keys(fb)});
  const fl=await p.evaluate(()=>{const f=document.querySelector('#glAdd form');return {s:f.short.value,b:f.body.value,r:f.reading.value,c:f.category.value,ai:f.ai.value,n:(f.querySelector('.gl-ai-note')||{}).textContent||''};});
  ok('下書きが欄に入り、「AI の下書き」の案内・自信がないときの注意・使った量が出る',fl.s==='AI が書いた架空の指数の説明'&&fl.b==='AI が書いたくわしい説明'&&fl.r==='かくうしすう'&&fl.c==='市況・指数'&&fl.ai==='claude-opus-5-5'&&/AI の下書きです/.test(fl.n)&&/自信がありません/.test(fl.n)&&/1,?234/.test(fl.n),fl);
  if(OUT) await p.screenshot({path:OUT+'/glossary-ai'+(W<600?'-phone':'')+'.png'});
@@ -216,6 +216,45 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('押すと 💡 アイデアの入力を開く（登録の窓は出ない）',await p.evaluate(()=>window.__idea===1&&!document.getElementById('glAdd')),null);
  await p.evaluate(()=>{window._myRole='member';});
  await p.keyboard.press('Escape');await p.waitForTimeout(200);
+
+ // 🔁 表記ゆれ・同じ意味の用語の確認
+ const dup=()=>p.evaluate(()=>{const d=document.querySelector('#glAdd .gl-dup');return d?{t:d.textContent,alias:!!d.querySelector('[data-gl-dup="alias"]'),sep:!!d.querySelector('[data-gl-dup="sep"]'),open:!!d.querySelector('[data-gl-dup="open"]')}:null;});
+ await p.evaluate(()=>window.Glossary.openAdd('ＢＬ'));await p.waitForTimeout(150);
+ let dd=await dup();
+ if(OUT) await p.screenshot({path:OUT+'/glossary-dup'+(W<600?'-phone':'')+'.png'});
+ ok('記号・全角半角だけ違う言葉（ＢＬ と B/L）は、開いたときに「同じ意味のようです」',dd&&/『B\/L』と同じ意味/.test(dd.t)&&dd.alias&&dd.sep,dd);
+ await p.fill('#glAdd [name="short"]','重ねて登録');
+ const nw=await p.evaluate(()=>window.__writes.length);
+ await p.evaluate(()=>document.querySelector('#glAdd [type="submit"]').click());await p.waitForTimeout(300);
+ ok('選ばずに［登録する］を押しても登録しない',await p.evaluate(n=>window.__writes.length===n&&!!document.getElementById('glAdd'),nw),null);
+ await p.evaluate(()=>document.querySelector('#glAdd [data-gl-dup="alias"]').click());await p.waitForTimeout(500);
+ const wb=await p.evaluate(()=>window.__writes.slice(-1)[0]);
+ ok('［B/L の別の書き方に足す］＝標準の用語をチームの説明として写し、別の書き方に足す（新しい用語は作らない）',wb&&wb[0]==='insert'&&wb[2].term==='B/L'&&wb[2].aliases.includes('船荷証券')&&wb[2].aliases.includes('ＢＬ')&&/船会社が荷物/.test(wb[2].short)&&!(await p.evaluate(()=>!!document.getElementById('glAdd'))),wb);
+ ok('足した言葉は、もう B/L の別の書き方',await p.evaluate(()=>{const t=window.Glossary.get('B/L');return t.src==='team'&&t.aliases.includes('ＢＬ')&&!window.Glossary.get('ＢＬ');}),null);
+ await p.evaluate(()=>window.Glossary.openAdd('ターミナルハンドリングチャージ'));await p.waitForTimeout(150);dd=await dup();
+ ok('もう別の書き方にある言葉は「見る」だけ（足すボタンは出ない）',dd&&/別の書き方として登録されています/.test(dd.t)&&!dd.alias&&dd.open,dd);
+ await p.evaluate(()=>document.querySelector('#glAdd [data-gl-dup="sep"]').click());await p.waitForTimeout(100);
+ ok('［別の用語として登録する］で確認が消え、そのまま登録できる',await p.evaluate(async()=>{const f=document.querySelector('#glAdd form');f.short.value='別の意味の説明';const n=window.__writes.length;f.querySelector('[type="submit"]').click();await new Promise(r=>setTimeout(r,400));return !document.querySelector('.gl-dup')&&window.__writes.length===n+1&&window.__writes.slice(-1)[0][2].term==='ターミナルハンドリングチャージ';}),null);
+ await p.evaluate(()=>window.Glossary.openAdd('Terminal-Handling  Charge'));await p.waitForTimeout(150);dd=await dup();
+ ok('読み・正式名と同じ言葉も見つける',dd&&/『THC』と同じ意味/.test(dd.t)&&/読み・正式名/.test(dd.t),dd);
+ await p.keyboard.press('Escape');await p.waitForTimeout(100);
+ await p.evaluate(()=>window.Glossary.openAdd('スエズウンガ'));await p.waitForTimeout(150);
+ await p.evaluate(()=>document.querySelector('#glAdd [data-gl-dup="alias"]').click());await p.waitForTimeout(500);
+ const wc=await p.evaluate(()=>window.__writes.slice(-1)[0]);
+ ok('チームの用語には、その行の別の書き方を書き足す（カタカナ⇔ひらがなの読みでも見つける）',wc&&wc[0]==='update'&&JSON.stringify(wc[2])===JSON.stringify({aliases:['スエズウンガ']}),wc);
+ await p.evaluate(()=>{window.__fnReply={ok:true,draft:{reading:'',short:'架空の荷役の料金',body:'',category:'運賃・料金',confidence:'mid',note:'',same_as:'THC',same_reason:'ターミナルでの荷役料金の言い換え'},usage:null};window.Glossary.openAdd('架空ターミナル料','架空ターミナル料が上がる（試験の文）');});await p.waitForTimeout(150);
+ ok('規則で見つからない言葉は、開いたときは何も出ない',!(await dup()),null);
+ await p.evaluate(()=>document.querySelector('#glAdd [data-gl-add="ai"]').click());await p.waitForTimeout(400);dd=await dup();
+ ok('AI が同じ意味の用語を答えたら、理由つきで確かめてもらう',dd&&/『THC』と同じ意味/.test(dd.t)&&/AI の判断/.test(dd.t)&&/言い換え/.test(dd.t)&&dd.alias,dd);
+ ok('AI の判断のときも、選ばずには登録しない',await p.evaluate(async()=>{const n=window.__writes.length;document.querySelector('#glAdd [type="submit"]').click();await new Promise(r=>setTimeout(r,300));return window.__writes.length===n;}),null);
+ await p.evaluate(()=>{window.__fnReply=null;});
+ await p.keyboard.press('Escape');await p.waitForTimeout(100);
+ await p.evaluate(()=>window.initGlossaryTab());await p.waitForTimeout(300);
+ await p.evaluate(()=>{document.querySelector('#glRoot [data-gl-act2="new"]').click();const i=document.querySelector('#glRoot .gl-form [name="term"]');i.value='baf';i.dispatchEvent(new Event('input',{bubbles:true}));});await p.waitForTimeout(150);
+ ok('用語集の画面の［＋ 用語を追加］でも、打つと確かめる',await p.evaluate(()=>/もう用語集にあります/.test((document.querySelector('#glRoot .gl-form .gl-dup')||{}).textContent||'')),null);
+ await p.evaluate(()=>{const i=document.querySelector('#glRoot .gl-form [name="term"]');i.value='T.H.C';i.dispatchEvent(new Event('input',{bubbles:true}));});await p.waitForTimeout(100);
+ ok('打ち直すと出し直す（T.H.C → THC と同じ）',await p.evaluate(()=>/『THC』と同じ意味/.test((document.querySelector('#glRoot .gl-form .gl-dup')||{}).textContent||'')),null);
+ await p.evaluate(()=>document.querySelector('#glRoot [data-gl-act2="cancel"]').click());
 
  // 閲覧のみ
  await p.evaluate(()=>{window._myRole='viewer';window.initGlossaryTab();});await p.waitForTimeout(150);

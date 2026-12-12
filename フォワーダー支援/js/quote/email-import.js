@@ -387,7 +387,8 @@
   function parseQuoteEmail(text, opts) {
     opts = opts || {};
     const defCcy = CCY_LIST.includes(String(opts.defaultCcy || '').toUpperCase()) ? String(opts.defaultCcy).toUpperCase() : '';
-    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    // PDF から取り出した文は、漢字が部首の文字（⾒ U+2F92・⼩・⽇ など）で届くことがある。普通の漢字にそろえる（部首の範囲の文字だけ・ほかは変えない）
+    const lines = String(text || '').replace(/[\u2F00-\u2FD5]/g, c => c.normalize('NFKC')).replace(/\r\n?/g, '\n').split('\n');
     const fields = {};
     const entries = [];
     let inScope = false;   // 【作業範囲】以降は明細抽出しない

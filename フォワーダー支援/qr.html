@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>見積の要点</title>
+<!--
+  御見積書の QR コードから開く、見積の要点を表示するだけのページ（2026-12・quote-pdf.js qdQrLink）。
+  要点の文字は URL の # の後ろ（Base32＝英大文字 A〜Z と数字 2〜7・UTF-8）にあり、サーバーには送られない。
+  このページは外部の読み込み・送信を一切しない（文字を画面に出すだけ）。
+-->
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif; background: #f3f5f8; color: #1c2430; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { font-size: 12px; color: #5b6472; margin: 0 0 14px; }
+  .card { background: #fff; border: 1px solid #d9dee6; border-radius: 10px; padding: 14px 16px; }
+  pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 15px; line-height: 1.7; }
+  .acts { display: flex; gap: 8px; margin-top: 12px; }
+  button { font: inherit; font-size: 15px; font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 0; background: #2f5ea8; color: #fff; cursor: pointer; }
+  .done { font-size: 13px; color: #1f7a3d; align-self: center; }
+  .note { font-size: 11px; color: #6b7380; margin-top: 16px; line-height: 1.6; }
+  .err { color: #8a2d1c; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="h">見積の要点</h1>
+  <p class="sub" id="sub">御見積書の QR コードの中身です。</p>
+  <div class="card"><pre id="t"></pre></div>
+  <div class="acts"><button type="button" id="copy">文字をコピー</button><span class="done" id="done" hidden>コピーしました</span></div>
+  <p class="note" id="note">この文字は QR コードの中だけにあり、どこにも送られていません。正式な内容は御見積書（PDF）をご確認ください。</p>
+</div>
+<script>
+(function () {
+  var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  function decode(s) {
+    s = String(s || '').replace(/^#/, '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+    var out = [], buf = 0, bits = 0;
+    for (var i = 0; i < s.length; i++) {
+      buf = (buf << 5) | A.indexOf(s[i]); bits += 5;
+      if (bits >= 8) { out.push((buf >>> (bits - 8)) & 255); bits -= 8; buf &= (1 << bits) - 1; }
+    }
+    return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(out));
+  }
+  var el = document.getElementById('t'), text = '';
+  try { text = decode(location.hash); } catch (e) { text = ''; }
+  var en = /^QUOTATION/.test(text);
+  if (en) {
+    document.documentElement.lang = 'en';
+    document.title = 'Quotation summary';
+    document.getElementById('h').textContent = 'Quotation summary';
+    document.getElementById('sub').textContent = 'The contents of the QR code on the quotation.';
+    document.getElementById('copy').textContent = 'Copy text';
+    document.getElementById('done').textContent = 'Copied';
+    document.getElementById('note').textContent = 'This text exists only inside the QR code and is not sent anywhere. Please refer to the quotation (PDF) for the official details.';
+  }
+  if (text) el.textContent = text;
+  else { el.textContent = '読み取れませんでした。QR コードをもう一度読み取ってください。'; el.className = 'err'; document.getElementById('copy').hidden = true; }
+  document.getElementById('copy').addEventListener('click', function () {
+    var ok = function () { document.getElementById('done').hidden = false; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, function () {});
+    else { var r = document.createRange(); r.selectNodeContents(el); var sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); try { document.execCommand('copy'); ok(); } catch (e) {} }
+  });
+})();
+</script>
+</body>
+</html>

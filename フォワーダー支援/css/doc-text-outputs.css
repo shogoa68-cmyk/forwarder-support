@@ -1,0 +1,19 @@
+/* 御見積書の QR コード（要点の文字）とテキスト版のページ（quote-pdf.js _addTextOutputs）。
+   テーマ（現行／Industry）の御見積書の CSS の後に読み込む。build-industry-theme.js の再実行は不要。 */
+.qd-foot .qd-qr { flex: 0 0 auto; width: 30mm; text-align: center; }
+.qd-foot .qd-qr svg { display: block; width: 26mm; height: 26mm; margin: 0 auto; }
+.qd-foot .qd-qr-cap { margin-top: 2px; font-size: var(--doc-fs-tiny, 8px); line-height: 1.35; color: var(--doc-text-faint, #667); }
+.qd-foot .qd-qr-none { font-size: var(--doc-fs-tiny, 8px); color: var(--doc-text-faint, #667); }
+
+.qd-page.qd-textpage { margin-top: 24px; }
+.qd-tp-h { font-size: var(--doc-fs-heading, 14px); font-weight: 700; padding-bottom: 6px; margin-bottom: 10px; border-bottom: 2px solid var(--doc-line, #999); }
+.qd-tp-h small { display: block; margin-top: 2px; font-size: var(--doc-fs-caption, 10px); font-weight: 400; color: var(--doc-text-faint, #667); }
+.qd-tp-body {
+  margin: 0; white-space: pre-wrap; word-break: break-word;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono CJK JP", "MS Gothic", monospace;
+  font-size: var(--doc-fs-small, 10px); line-height: 1.6; color: var(--doc-ink, #111);
+}
+@media print {
+  .qd-page.qd-textpage { break-before: page; page-break-before: always; margin-top: 0; }
+  .qd-foot .qd-qr { break-inside: avoid; page-break-inside: avoid; }
+}

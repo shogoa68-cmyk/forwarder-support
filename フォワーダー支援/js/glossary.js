@@ -254,7 +254,8 @@
     if (!term) { aiNote(form, '先に用語を入れてください。', 'is-err'); return; }
     btn.disabled = true; const label = btn.textContent; btn.textContent = '🤖 AI が下書きを作っています…';
     aiNote(form, '少し待ってください（10 秒ほど）。');
-    const j = await aiPost({ action: 'term', term, context: form.dataset.ctx || '', cats: CATS });
+    const isNew = !form.querySelector('[name="term"][readonly]');
+    const j = await aiPost({ action: 'term', term, context: form.dataset.ctx || '', cats: CATS, known: isNew ? knownList() : [] });
     btn.disabled = false;
     if (typeof window.aiUsageDirty === 'function') window.aiUsageDirty();
     if (!j || !j.ok || !j.draft) { btn.textContent = label; aiNote(form, esc((j && j.message) || '下書きを作れませんでした') + (j && j.usage ? '<small>' + esc(usageLine(j.usage)) + '</small>' : ''), 'is-err'); return; }
@@ -262,6 +263,11 @@
     const d = j.draft, set = (n, v, force) => { const el = form.querySelector('[name="' + n + '"]'); if (el && v && (force || !el.value.trim())) el.value = v; };
     set('reading', d.reading); set('short', d.short, true); set('body', d.body, true); set('category', d.category);
     const ai = form.querySelector('[name="ai"]'); if (ai) ai.value = (j.usage && j.usage.model) || 'ai';
+    // 同じ意味の用語がある（AI の判断）→ 登録の前に確かめてもらう（規則で見つかったものが先）
+    if (isNew && d.same_as && !ruleSame(term)) {
+      const t = ALL.find(x => keyOf(x.term) === keyOf(d.same_as));
+      if (t && keyOf(t.term) !== keyOf(term)) { form.dataset.dupSrc = 'ai'; form.dataset.dupTerm = keyOf(term); showDup(form, { t, why: d.same_reason || '', src: 'ai', already: (t.aliases || []).some(w => keyOf(w) === keyOf(term)) }); }
+    }
     aiNote(form, '<b>🤖 AI の下書きです。</b>間違いがないか確かめて、直してから保存してください。保存すると「AI が作成を支援」の印が付き、みんなで ⭕／❌ を付けられます。' +
       (d.confidence === 'low' ? '<span class="gl-ai-low">⚠ AI は自信がありません' + (d.note ? '：' + esc(d.note) : '') + '</span>' : d.note ? '<span>メモ：' + esc(d.note) + '</span>' : '') +
       (j.usage ? '<small>' + esc(usageLine(j.usage)) + '</small>' : ''), 'is-ok');
@@ -375,6 +381,8 @@
       '<p class="gl-count">' + list.length + ' 件' + (ST.q || ST.cat ? ' ・ <button type="button" class="gl-link" data-gl-act2="clear">条件をクリア</button>' : '') + '</p>' +
       (list.length ? '<ul class="gl-list">' + list.map(cardHtml).join('') + '</ul>'
         : '<div class="gl-empty"><p>「' + esc(ST.q) + '」は見つかりませんでした。</p>' + (canWrite() ? '<button type="button" class="gl-btn is-pri" data-gl-act2="newq">＋ 「' + esc(ST.q) + '」を用語集に追加</button>' : '') + '</div>');
+    const nf = ST.edit && ST.edit.key === '' && root.querySelector('.gl-form[data-gl-form]');
+    if (nf) { if (ST.edit.dupOk) nf.dataset.dupOk = ST.edit.dupOk; checkDupLive(nf); }
     if (keepQ != null) { const q = root.querySelector('[data-gl-q]'); if (q) { q.focus(); try { q.setSelectionRange(keepQ, keepQ); } catch (e) { } } }
   }
 
@@ -397,6 +405,7 @@
     const aiV = String(f.get('ai') || '');
     Object.assign(row, aiFields(aiV));
     if (ST.edit) ST.edit.draft = { term, reading: row.reading, aliases: row.aliases, category: row.category, short, body: row.body, no_link: row.no_link, ai: aiV };
+    if (ST.edit && ST.edit.key === '' && blockDup(form)) return;
     const cur = BYKEY.get(keyOf(term));
     if (ST.edit && ST.edit.key === '' && cur) { ST.msg = '「' + cur.term + '」はもう用語集にあります（直すときはその用語の［✎ 直す］から）'; render(); return; }
     ST.saving = true; ST.msg = ''; render();
@@ -534,6 +543,102 @@
     }, 90);
   }
 
+  // ---------- 🔁 表記ゆれ・同じ意味の用語の確認（登録の前） ----------
+  //   ①規則：名前・別の書き方・読み・正式名が、記号・空白・大小・全角半角・ひらがな／カタカナの違いを除いて同じ
+  //   ②AI：下書きを作るとき、いまある用語の名前と別の書き方だけを渡し、同じ意味の用語を 1 つ答えてもらう
+  //   見つけたら［『X』の別の書き方に足す］（新しい用語は作らない）か［別の用語として登録する］を選ぶ。自動ではまとめない。
+  const loose = v => norm(v).replace(/[\-‐－―ー_/／.．・･()（）［］[\]'’"“”,，、:：&＆]/g, '');
+  function ruleSame(term) {
+    const k = loose(term), kk = keyOf(term); if (!k) return null;
+    for (const t of ALL) {
+      if (keyOf(t.term) === kk) return { t, exact: true };
+      if (loose(t.term) === k) return { t, why: '書き方の違い（記号・空白・大文字小文字など）で同じ言葉です' };
+      const al = (t.aliases || []).find(w => loose(w) === k);
+      if (al) return { t, why: '「' + al + '」は、もう『' + t.term + '』の別の書き方として登録されています', already: true };
+      if (t.reading && [...String(t.reading)].length >= 2 && loose(t.reading) === k) return { t, why: '『' + t.term + '』の読み・正式名と同じです' };
+    }
+    return null;
+  }
+  const knownList = () => ALL.slice(0, 600).map(t => ({ t: t.term, a: (t.aliases || []).slice(0, 5) }));
+  function dupBox(form) {
+    let b = form.querySelector('.gl-dup');
+    if (!b) {
+      b = document.createElement('div'); b.className = 'gl-dup'; b.setAttribute('role', 'alert');
+      const lab = form.querySelector('[name="term"]'); const at = lab && lab.closest('label');
+      (at ? at.parentNode : form).insertBefore(b, at ? at.nextSibling : form.firstChild);
+    }
+    return b;
+  }
+  function clearDup(form) { const b = form.querySelector('.gl-dup'); if (b) b.remove(); delete form.dataset.dupKey; }
+  // hit = { t（いまある用語）, why, exact, already, src: 'rule'|'ai' }
+  function showDup(form, hit) {
+    if (!hit || !hit.t) { clearDup(form); return; }
+    const t = hit.t, term = String((form.querySelector('[name="term"]') || {}).value || '').trim();
+    if (!hit.exact && form.dataset.dupOk === keyOf(term) + '|' + t.key) { clearDup(form); return; }
+    const b = dupBox(form);
+    form.dataset.dupKey = t.key;
+    b.innerHTML = hit.exact
+      ? '<p><b>⚠ 『' + esc(t.term) + '』はもう用語集にあります。</b>直すときは用語集のその用語の［✎ 直す］から。</p><div class="gl-dup-f"><button type="button" class="gl-btn" data-gl-dup="open">📖 『' + esc(t.term) + '』を見る</button></div>'
+      : '<p><b>⚠ 『' + esc(t.term) + '』と同じ意味のようです' + (hit.src === 'ai' ? '（🤖 AI の判断）' : '') + '</b>' + (hit.why ? '<span>' + esc(hit.why) + '</span>' : '') +
+        '<span>同じ意味なら新しい用語は作らず、『' + esc(t.term) + '』の「別の書き方」に足すと、記事の中のこの言葉も同じ説明につながります。</span></p>' +
+        '<div class="gl-dup-f">' + (hit.already ? '<button type="button" class="gl-btn" data-gl-dup="open">📖 『' + esc(t.term) + '』を見る</button>'
+          : '<button type="button" class="gl-btn is-pri" data-gl-dup="alias">『' + esc(t.term) + '』の別の書き方に足す</button>') +
+        '<button type="button" class="gl-btn" data-gl-dup="sep">別の用語として登録する</button></div>';
+  }
+  // 『t』の別の書き方に word を足す（標準の用語は、チームの説明として写してから足す）
+  async function addAliasTo(t, word) {
+    word = String(word || '').trim(); if (!t || !word) return false;
+    const c = client(); if (!c || !canWrite()) throw new Error('ログインしてください');
+    const list = [...new Set((t.aliases || []).concat([word]).map(v => String(v).trim()).filter(Boolean))].slice(0, 20);
+    let r;
+    if (t.src === 'team' && t.id) r = await c.from('glossary_terms').update({ aliases: list }).eq('id', t.id).select('id');
+    else r = await c.from('glossary_terms').insert({ term: t.term, reading: t.reading || '', aliases: list, category: t.category || '', short: t.short || '', body: t.body || '', no_link: !!t.noLink }).select('id');
+    if (r.error || !(r.data || []).length) throw r.error || new Error('保存できませんでした');
+    await load(true);
+    return true;
+  }
+  function checkDupLive(form) {
+    if (!form || form.querySelector('[name="term"][readonly]')) return;
+    const term = String((form.querySelector('[name="term"]') || {}).value || '').trim();
+    const hit = term ? ruleSame(term) : null;
+    if (hit) showDup(form, Object.assign({ src: 'rule' }, hit));
+    else if (form.dataset.dupSrc !== 'ai' || form.dataset.dupTerm !== keyOf(term)) { clearDup(form); delete form.dataset.dupSrc; }
+  }
+  // 保存の前の最後の確認。止めたら true
+  function blockDup(form) {
+    const term = String((form.querySelector('[name="term"]') || {}).value || '').trim();
+    const hit = ruleSame(term);
+    if (hit && (hit.exact || form.dataset.dupOk !== keyOf(term) + '|' + hit.t.key)) { showDup(form, Object.assign({ src: 'rule' }, hit)); const b = form.querySelector('.gl-dup'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' }); return true; }
+    if (form.dataset.dupKey && form.dataset.dupSrc === 'ai' && form.dataset.dupOk !== keyOf(term) + '|' + form.dataset.dupKey) { const b = form.querySelector('.gl-dup'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' }); return true; }
+    return false;
+  }
+  document.addEventListener('input', e => {
+    const f = e.target.closest && e.target.matches('[name="term"]') && e.target.closest('[data-gl-addform], [data-gl-form]');
+    if (f) { delete f.dataset.dupOk; checkDupLive(f); }
+  });
+  document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('[data-gl-dup]'); if (!b) return;
+    const form = b.closest('form'); if (!form) return;
+    e.preventDefault(); e.stopPropagation();
+    const t = BYKEY.get(form.dataset.dupKey || ''), term = String((form.querySelector('[name="term"]') || {}).value || '').trim();
+    const a = b.dataset.glDup;
+    if (a === 'sep') { form.dataset.dupOk = keyOf(term) + '|' + (t ? t.key : ''); if (ST.edit && form.matches('[data-gl-form]')) ST.edit.dupOk = form.dataset.dupOk; clearDup(form); const s = form.querySelector('[name="short"]'); if (s) s.focus(); return; }
+    if (a === 'open' && t) { const m = $('glAdd'); if (m) closeAdd(); if (form.matches('[data-gl-form]')) { ST.edit = null; ST.q = ''; ST.cat = ''; render(); } openTerm(t.key); return; }
+    if (a === 'alias' && t) {
+      b.disabled = true; b.textContent = '足しています…';
+      try {
+        await addAliasTo(t, term);
+        if (typeof window.quoteShowToast === 'function') window.quoteShowToast('「' + term + '」を『' + t.term + '』の別の書き方に足しました', 'success');
+        if (form.matches('[data-gl-addform]')) { const m = $('glAdd'); closeAdd(m && m.__back); }
+        else { ST.edit = null; ST.open = t.key; ST.q = ''; ST.cat = ''; }
+        if ($('glRoot') && document.querySelector('#tab-glossary.active')) render();
+      } catch (x) {
+        b.disabled = false; b.textContent = '『' + t.term + '』の別の書き方に足す';
+        const p = form.querySelector('.gl-dup'); if (p) p.insertAdjacentHTML('beforeend', '<p class="gl-dup-err">足せませんでした（' + esc(errText(x)) + '）</p>');
+      }
+    }
+  }, true);
+
   // 書ける人：その場で登録する小さな窓（用語・読み・ひと言・分類だけ。くわしくは用語集で）
   function closeAdd(back) { const m = $('glAdd'); if (!m) return; m.remove(); window.removeEventListener('keydown', addKey, true); if (back && back.focus) try { back.focus({ preventScroll: true }); } catch (e) { } }
   function addKey(e) { if (e.key === 'Escape' && $('glAdd')) { e.stopPropagation(); e.preventDefault(); closeAdd(); } }
@@ -562,6 +667,7 @@
     m.querySelector('form').dataset.ctx = String(ctx || '').replace(/\s+/g, ' ').trim().slice(0, 600);
     window.addEventListener('keydown', addKey, true);
     const f = m.querySelector(word ? '[name="short"]' : '[name="term"]'); if (f) f.focus();
+    checkDupLive(m.querySelector('form'));
   }
   function addMsg(t) { const el = document.querySelector('#glAdd .gl-add-msg'); if (el) { el.textContent = t; el.hidden = !t; } }
   document.addEventListener('click', e => {
@@ -588,6 +694,7 @@
     e.preventDefault();
     const fd = new FormData(form), term = String(fd.get('term') || '').trim(), short = String(fd.get('short') || '').trim();
     if (!term || !short) { addMsg('用語とひと言の説明を入れてください'); return; }
+    if (blockDup(form)) return;
     const sub = form.querySelector('[type="submit"]'); sub.disabled = true; sub.textContent = '登録しています…'; addMsg('');
     try {
       await saveRow(Object.assign({ term, reading: String(fd.get('reading') || '').trim(), aliases: [], category: String(fd.get('category') || '').trim(), short, body: String(fd.get('body') || '').trim(), no_link: false }, aiFields(String(fd.get('ai') || ''))), { isNew: true });

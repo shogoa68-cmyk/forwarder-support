@@ -144,3 +144,13 @@ button.gl-term:focus-visible { outline: 2px solid var(--gl-pri); outline-offset:
 .gl-chip.gl-chip-ai { border-color: #d9ccf5; }
 @media (max-width: 600px) { .gl-fc-b { min-height: 44px; } }
 @media print { .gl-pick, .gl-add-bg, .in-gl-hint { display: none !important; } }
+
+/* 🔁 表記ゆれ・同じ意味の用語の確認（2026-12） */
+.gl-dup { margin: 4px 0 8px; padding: 10px 12px; border-radius: 8px; background: #fff7e6; border-left: 3px solid #d97706; color: var(--gl-ink); font-size: var(--text-sm, 13px); line-height: var(--lh-body, 1.7); }
+.gl-dup > p { margin: 0; }
+.gl-dup > p > b { display: block; color: #9a4a06; }
+.gl-dup > p > span { display: block; color: var(--gl-sub); }
+.gl-dup-f { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.gl-dup-f .gl-btn { min-height: 36px; }
+.gl-dup-err { color: var(--gl-danger); margin: 6px 0 0 !important; }
+@media (max-width: 600px) { .gl-dup-f .gl-btn { min-height: 44px; flex: 1 1 100%; } }

@@ -1,0 +1,9 @@
+/* 宛先の敬称・英語表記（2026-12）
+   ① 見積入力「ご担当者」の下の敬称の選択（#qf-person-honor／#qf-person-honor-en・案件に保存）
+   ② マスター管理の担当者の行：敬称・英語表記・英語の部署／役職（stats.js _mdContactRowHtml） */
+.qf-honor-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; font-size: 12px; color: var(--text-muted, #5b6472); }
+.qf-honor-row label { font-size: 12px; font-weight: 600; margin: 0; }
+.qf-honor-row .qf-honor-sel { font-size: 12px; padding: 2px 6px; min-height: 28px; max-width: 220px; border: 1px solid var(--border-md, #c9ced6); border-radius: 5px; background: #fff; }
+.md-contact-row .md-contact-en-h { flex: 1 1 100%; font-size: 11px; font-weight: 600; color: var(--text-muted, #6b6150); margin-top: 2px; }
+.md-contact-row select { font-size: var(--fs-12, 12px); padding: 3px 6px; border: 1px solid var(--c-d8c8a8, #d8c8a8); border-radius: var(--r-5, 5px); background: #fff; flex: 0 1 auto; min-width: 90px; }
+.md-contact-row .md-contact-nameen { flex-basis: 160px; }
