@@ -8,10 +8,10 @@
 
 | 状態 | 件数 | 意味 |
 |---|---|---|
-| 🔴 未渡し | 6 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
-| 🟠 変更あり | 0 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
-| 📦 過去分 | 51 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
-| 🟢 渡し済み | 29 | 実行・デプロイ済み（日付つき） |
+| 🔴 未渡し | 9 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
+| 🟠 変更あり | 3 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
+| 📦 過去分 | 50 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
+| 🟢 渡し済み | 27 | 実行・デプロイ済み（日付つき） |
 | ⛔ 実行しない | 1 | 機能を廃止した・使わないと決めたもの（メモに理由） |
 
 ## 使い方
@@ -26,22 +26,29 @@
 ※ まだ push していないブランチの SQL は、その作業ツリーでしか見えません。別セッションの SQL は、そのセッションが push した時点で拾えます。
 ※ 台帳ファイルを別ブランチと同時に編集して競合したら、どちらかを採用してから `node scripts/sql-ledger.js` を実行すれば作り直せます（印は json 側。json が競合したら両方の行を残す）。
 
-## 🔴 未渡し（6）
+## 🔴 未渡し（9）
 
 | ファイル | 何のための SQL か | どこにある | メモ |
 |---|---|---|---|
-| `docs/sql/allowed-emails.sql` | 許可リスト（allowed_emails）の鍵（RLS）— 記録用 | claude/security-hardening-1 |  |
+| `docs/sql/allowed-emails.sql` | 許可リスト（allowed_emails）の鍵（RLS）— 記録用 | main |  |
+| `docs/sql/case-priority.sql` | 案件の優先度（自分だけの優先度・2026-12・js/quote/case-priority.js） | main |  |
+| `docs/sql/cp-write-log.sql` | サイバーポートへの書き込みの記録（だれが・いつ・何を作ったか） | main, claude/cp-report-submit |  |
 | `docs/sql/email-import-mark.sql` | 📩 メール取込：記録の「対応状況」を、定期作業（AI）が合言葉つきで更新するための入口 | ccr-ed1a0439-kfqjd7 |  |
 | `docs/sql/mail-stats.sql` | 📨 メールの統計（グループメールの受信・送信の「要点」だけを記録する） | claude/gallant-carson-28a096 |  |
 | `docs/sql/master-history.sql` | マスターの変更履歴（追記のみ・書き換え不可）【案・まだ Supabase では実行していない】 | claude/wonderful-wright-e7b23p |  |
 | `docs/sql/saas-export-core-schema.sql` | SaaS 化 段階 1-0：核になる定義の書き出し（読み取り専用・SELECT だけ） | claude/peaceful-ptolemy-tkb2rk |  |
-| `docs/sql/trash-quote-presets.sql` | 削除の「ゴミ箱」化・段階 1（案件 quote_presets ＋ 連鎖で消える quote_preset_links） | claude/security-policy-ledger |  |
+| `docs/sql/trash-quote-presets.sql` | 削除の「ゴミ箱」化・段階 1（案件 quote_presets ＋ 連鎖で消える quote_preset_links） | main |  |
+| `docs/sql/ux-events.sql` | 📈 使われ方の記録（操作ログ・名前なし）— 2026-12 | main |  |
 
-## 🟠 変更あり（渡したあとに書き換えた）（0）
+## 🟠 変更あり（渡したあとに書き換えた）（3）
 
-（なし）
+| ファイル | 何のための SQL か | どこにある | メモ |
+|---|---|---|---|
+| `docs/sql/master-news.sql` | サブコン・お客様の「ニュース」（新着ニュース・事務所移転・担当変更などを時系列で記録／チーム共有） | main | （2026-12-03 に渡した版から変更） |
+| 🧩 関数 `cp-proxy` | 🧪 サイバーポート（Cyber Port Ver.2）用 Edge Function（Supabase / Deno）— 読み取り＋取引の | main, claude/cp-report-submit, claude/cp-watch-fallback, claude/cp-write-log, claude/eloquent-bell-1f3fb8 | （2026-11-12 に渡した版から変更） |
+| 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | main, claude/beautiful-cray-ng6uwm | （2026-12-03 に渡した版から変更） |
 
-## 🟢 渡し済み（29）
+## 🟢 渡し済み（27）
 
 | ファイル | 何のための SQL か | 渡した日 | メモ |
 |---|---|---|---|
@@ -54,7 +61,6 @@
 | `docs/sql/glossary-ai.sql` | 📖 用語集：AI の下書きの印と、ファクトチェック（⭕ 合っている／❌ 間違いがある） | 2026-12-03 |  |
 | `docs/sql/glossary.sql` | 📖 用語集（チームで育てる用語の説明） | 2026-12-03 |  |
 | `docs/sql/industry-news.sql` | 📰 業界ニュース分析（業界紙の記事の要約・分類・トレンド）の保存先 | 2026-11-30 |  |
-| `docs/sql/master-news.sql` | サブコン・お客様の「ニュース」（新着ニュース・事務所移転・担当変更などを時系列で記録／チーム共有） | 2026-12-03 |  |
 | `docs/sql/master-request-details.sql` | マスターの申請に「詳細」と「申請メモ」を持たせる（マスター管理の「マスターを申請」から、詳細ごと申請できるように） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/name-proposals.sql` | 🤖 名寄せ（表記ゆれ）を「AI が案を出し、人が採用する」ための仕組み | 2026-12-03 | 合言葉も設定済み |
 | `docs/sql/news-questions.sql` | 📰 業界ニュース分析：チームの質問と答えを残す（「💬 質問する」の履歴） | 2026-12-02 |  |
@@ -73,7 +79,6 @@
 | `docs/sql/write-guards.sql` | 書き込みの守り（2026-11・QA で見つかった 2 件） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | 2026-12-06 |  |
 | 🧩 関数 `ai-trainer` | 🎓 AI トレーナー（アプリの使い方の質問に答える）用 Edge Function（Supabase / Deno） | 2026-12-02 | 最新版に差し替え（2026-12-02） |
-| 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | 2026-12-03 |  |
 
 ## ⛔ 実行しない（不要）（1）
 
@@ -81,7 +86,7 @@
 |---|---|---|---|
 | `docs/sql/quote-preset-links-hierarchy.sql` | quote_preset_links に「メイン／サブ」の向きを足す（関連付けた案件を入れ子・ツリーで見せるため） | 2026-11-29 | メイン／サブの案は廃止の方針（未実行のまま） |
 
-<details><summary>📦 過去分（管理対象外・51 件）・基準日 2026-11-12</summary>
+<details><summary>📦 過去分（管理対象外・50 件）・基準日 2026-11-12</summary>
 
 基準日より前に作った SQL／関数です。渡したかどうかは管理していません。あとで「実行していなかった」と分かったら `node scripts/sql-ledger.js --unmark <名前>` で未渡しに戻せます。
 
@@ -135,7 +140,6 @@
 | `docs/supabase-row-patterns-direction-tags.sql` | 明細プリセット（row_patterns）: 大分類（輸出/輸入）とタグの追加 |
 | `docs/supabase-schema.sql` | フォワーダー支援 — Supabase スキーマ定義 |
 | `docs/supabase-synonym-groups-setup.sql` | 統計タブ: 同義グループテーブル（⭐代表 → 統合・非破壊・チーム共有） |
-| 🧩 関数 `cp-proxy` | 🧪 サイバーポート（Cyber Port Ver.2）用 Edge Function（Supabase / Deno）— 読み取り専用 |
 | 🧩 関数 `cp-webhook` | 📨 サイバーポート（Cyber Port Ver.2）Webhook の受け口 Edge Function（Supabase / Deno |
 | 🧩 関数 `workfolder` | 📁 作業フォルダ用 Edge Function（Supabase / Deno） |
 
