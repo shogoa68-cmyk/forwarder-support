@@ -142,7 +142,13 @@
     // 表を 1 行に貼った「品名 数量 単位 通貨 単価 金額（＝数量×単価）[備考]」は、数量・単位・単価に分ける（金額が合うときだけ）
     if (toks.length - (minNote ? nMin : 0) === 1 && main.hi == null && main.v > 0) {
       // 最低料金（「MIN/¥50,000」）は同じ長さの空白にして、金額の後ろの備考に残さない
-      let bt = body; cut.forEach(c => { if (c[0] !== main.start) bt = bt.slice(0, c[0]) + ' '.repeat(c[1] - c[0]) + bt.slice(c[1]); });
+      //   「(MIN USD 60)」のように括弧で始まる最低料金は、閉じ括弧まで空白にする（備考に「)」だけが残らないように）
+      let bt = body; cut.forEach(c => {
+        if (c[0] === main.start) return;
+        let e = c[1];
+        if (/^[（(]/.test(body.slice(c[0]))) { const cl = body.slice(e).match(/^\s*[)）]/); if (cl) e += cl[0].length; }
+        bt = bt.slice(0, c[0]) + ' '.repeat(e - c[0]) + bt.slice(e);
+      });
       const tm = body.slice(0, main.start).match(/^(.*\S)\s+(\d+(?:\.\d+)?)\s+([^\s\d][^\s]{0,11}|\d{2}\s*['’]?[A-Za-z]{1,4})\s*$/);
       const am = bt.slice(main.end).replace(/[\s:：\/／,、]+$/, '').match(/^\s+(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s+(.*))?$/);
       const q = tm && _num(tm[2]), a = am && _num(am[1]);

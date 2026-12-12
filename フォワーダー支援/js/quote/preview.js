@@ -285,7 +285,8 @@
   // 出力物（PDF/Excel/TSV）のフッターに刻む「為替の出典 / 取得日時」「作成日」メタ情報
   function getFxAuditMeta() {
     const last = localStorage.getItem(SharedStorage.KEYS.FX_LAST_FETCHED);
-    const fmt = t => new Date(t).toLocaleString('ja-JP', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+    // 記録が壊れていても見積書に「Invalid Date」と出さない（バグ台帳 DT-12）
+    const fmt = t => { const d = new Date(t); return isNaN(d.getTime()) ? '日時不明' : d.toLocaleString('ja-JP', {year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}); };
     const tail = '／参考値であり、実際の決済レート（TTS等）とは異なります。';
     // 手入力したレート（見積で使っている外貨のうち）。使っている外貨が分からないときは記録のある通貨すべて
     const manual = (typeof getFxManual === 'function') ? getFxManual() : {};
@@ -322,6 +323,7 @@
     const last = localStorage.getItem(SharedStorage.KEYS.FX_LAST_FETCHED);
     if (!last) return true;
     const ageMs = Date.now() - new Date(last).getTime();
+    if (!isFinite(ageMs)) return true;   // 記録が壊れて日時が読めないときは「古い」扱い（NaN だと警告が出なくなるため）
     return ageMs > 24 * 60 * 60 * 1000;
   }
 
@@ -2010,7 +2012,8 @@
       '<style>' +
       '@page{size:A4 portrait;margin:14mm;}' +
       'html,body{margin:0;padding:0;background:#fff;}' +
-      '.qd-doc-print-host{display:flex;justify-content:center;padding:16px;}' +
+      // 御見積書のあとに「テキスト版のページ」が続くときも縦に並べ、改ページ（break-before）が効くよう、横並びの flex にしない（中央寄せは .qd-page の margin:auto）
+      '.qd-doc-print-host{display:block;padding:16px;}' +
       '.qd-doc-print-host .qd-page{box-shadow:none!important;width:100%!important;max-width:794px;min-height:auto!important;margin:0 auto!important;}' +
       '@media print{.qd-doc-print-host{padding:0;}.qd-doc-print-host .qd-page{max-width:none;padding:0!important;}}' +
       '</style>';
