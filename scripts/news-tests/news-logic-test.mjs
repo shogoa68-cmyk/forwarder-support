@@ -121,6 +121,19 @@ async function logicChecks(M, tag) {
   ok(ar2.short === '' && ar2.confidence === 'low', tag + '用語の下書き：全部が記事の話なら自信を下げる', JSON.stringify(ar2));
   const ar3 = M.cleanTerm({ short: '貨物を船に積む港のこと。', body: '積み地とも言う。', confidence: 'high', note: '' }, { term: 't', context: 'x', cats: [] });
   ok(ar3.short === '貨物を船に積む港のこと。' && ar3.confidence === 'high' && ar3.note === '', tag + '用語の下書き：一般的な説明はそのまま');
+  // 🔁 同じ意味の用語（表記ゆれ）
+  ok(/<known>/.test(M.TERM_PROMPT) && /same_as/.test(M.TERM_PROMPT) && M.TERM_SCHEMA.required.includes('same_as'), tag + '同じ意味の用語：指示と決まった形に same_as がある');
+  const kc = M.checkTerm({ term: '船荷証券', known: [{ t: 'B/L', a: ['BL', 'x'.repeat(60)] }, { t: 'b/l', a: [] }, { t: '船荷証券', a: [] }, { t: '', a: [] }, 'bad'] });
+  ok(kc.ok && kc.ask.known.length === 1 && kc.ask.known[0].t === 'B/L' && kc.ask.known[0].a[1].length === 40, tag + '同じ意味の用語：一覧の重なり・自分自身・空を除く', JSON.stringify(kc.ask && kc.ask.known));
+  ok(M.checkTerm({ term: 'a', known: Array.from({ length: 900 }, (_, i) => ({ t: 'k' + i })) }).ask.known.length === M.MAX_KNOWN, tag + '同じ意味の用語：一覧は上限まで');
+  const km = M.buildTermMessages(kc.ask)[0].content;
+  ok(/<known>\nB\/L（別の書き方：BL、/.test(km), tag + '同じ意味の用語：一覧を送る（名前と別の書き方だけ）');
+  ok(/<known>\n（なし）/.test(M.buildTermMessages({ term: 'a', context: '', cats: [] })[0].content), tag + '同じ意味の用語：一覧が無いときも動く');
+  const sa = M.cleanTerm({ short: 's', confidence: 'high', same_as: 'b/l', same_reason: '日本語の正式名' }, kc.ask);
+  ok(sa.same_as === 'B/L' && sa.same_reason === '日本語の正式名', tag + '同じ意味の用語：一覧の名前にそろえて返す', JSON.stringify(sa));
+  const sb = M.cleanTerm({ short: 's', same_as: '架空の用語', same_reason: 'r' }, kc.ask);
+  ok(sb.same_as === '' && sb.same_reason === '', tag + '同じ意味の用語：一覧に無い名前は捨てる');
+  ok(M.cleanTerm({ short: 's', same_as: '船荷証券' }, { term: '船荷証券', context: '', cats: [], known: [{ t: '船荷証券', a: [] }] }).same_as === '', tag + '同じ意味の用語：自分自身は捨てる');
 }
 await logicChecks(L, '');
 if (process.env.TARGET === 'single') {
