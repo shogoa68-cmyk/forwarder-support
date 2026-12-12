@@ -1,4 +1,4 @@
-// 宛先の敬称・英語表記（2026-12・preview.js getRecipientHonor／quote-pdf.js _formatRecipient／quote-email.js honorific／stats.js 担当者の行）
+// 宛先の敬称・英語表記（英語の敬称は未設定なら Mr./Ms.・2026-12・preview.js getRecipientHonor／quote-pdf.js _formatRecipient／quote-email.js honorific／stats.js 担当者の行）
 //   node scripts/design-tests/recipient-honor-test.js / THEME=1
 const { chromium } = (()=>{try{return require('playwright-core')}catch(e){return require('playwright')}})();
 const http=require('http'),fs=require('fs'),path=require('path');
@@ -42,7 +42,11 @@ const run=async(p)=>{
  await set('幸崎','','none',true);t=await doc();
  ok('英語：付けない',/Attn: Taro Kozaki, Manager/.test(t)&&!/Mr\. Taro/.test(t),t.slice(0,300));
  await set('Smith','','',true);t=await doc();
- ok('英語：マスターに無い人は入力のまま・敬称なし',/Test Trading Co\., Ltd\.\s*Attn: Smith/.test(t),t.slice(0,300));
+ ok('英語：敬称が未設定なら Mr./Ms.（マスターに無い人は名前は入力のまま）',/Test Trading Co\., Ltd\.\s*Attn: Mr\.\/Ms\. Smith/.test(t),t.slice(0,300));
+ await set('Mr./Ms. Smith','','',true);t=await doc();
+ ok('英語：名前に Mr./Ms. を手で書いてあれば重ねない',/Attn: Mr\.\/Ms\. Smith/.test(t)&&!/Mr\.\/Ms\. Mr/.test(t),t.slice(0,300));
+ await set('Smith','','none',true);t=await doc();
+ ok('英語：「付けない」を選べば敬称なし',/Attn: Smith/.test(t),t.slice(0,300));
  // メール本文
  await set('幸崎','','',false);
  let m=await p.evaluate(()=>quoteEmailText(false));

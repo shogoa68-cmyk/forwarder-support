@@ -43,6 +43,13 @@
     return diff < 0 ? ' is-over' : diff <= 1 ? ' is-soon' : '';
   }
 
+  // 対応した日（doneAt は UTC の ISO 文字列）を日本時間の「月/日」で。朝 9 時前に済ませた項目が前の日にならないように
+  function jstMD(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const j = new Date(d.getTime() + 9 * 3600e3);
+    return (j.getUTCMonth() + 1) + '/' + j.getUTCDate();
+  }
   function render(force) {
     const root = $('crqRoot'); if (!root) return;
     const raw = ($('qf-requests') || {}).value || '';
@@ -56,7 +63,7 @@
     const blk = $('crqBlock'); if (blk) blk.classList.toggle('has-open', open > 0);
     const ro = viewMode();
     const rows = list.map((x, i) => {
-      const by = x.done && (x.doneAt || x.doneBy) ? '<span class="crq-by">' + esc([x.doneAt ? (+x.doneAt.slice(5, 7)) + '/' + (+x.doneAt.slice(8, 10)) : '', nameOf(x.doneBy)].filter(Boolean).join(' ')) + ' 対応済み</span>' : '';
+      const by = x.done && (x.doneAt || x.doneBy) ? '<span class="crq-by">' + esc([x.doneAt ? jstMD(x.doneAt) : '', nameOf(x.doneBy)].filter(Boolean).join(' ')) + ' 対応済み</span>' : '';
       return '<li class="crq-row' + (x.done ? ' is-done' : '') + '" data-i="' + i + '">' +
         '<label class="crq-ck" title="対応したらチェック"><input type="checkbox" data-crq="done"' + (x.done ? ' checked' : '') + (ro ? ' disabled' : '') + ' aria-label="対応済み"></label>' +
         '<select class="crq-kind" data-crq="kind"' + (ro ? ' disabled' : '') + ' aria-label="種類">' + Object.entries(KINDS).map(([k, v]) => '<option value="' + k + '"' + (k === (x.k || 'other') ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>' +

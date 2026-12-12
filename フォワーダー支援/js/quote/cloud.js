@@ -2200,6 +2200,7 @@
   ['click', 'dblclick', 'dragstart', 'keydown'].forEach(t => document.addEventListener(t, _viewBlock, true));
 
   function _applyShareMode(mode) {
+    const _prevMode = _shareMode;
     _shareMode = mode;
     if (typeof _renderFollowInfo === 'function') _renderFollowInfo();   // 🙋 編集画面の担当表示（閲覧中は操作できないので文字だけ）
     const main = document.querySelector('#tab-quote-make .quote-main');
@@ -2207,6 +2208,7 @@
     // 右の引き出し・上部の案バーは .quote-main の外にあるため、行や案を変えられるものは別に止める（閲覧・ジャンプ・案の切替は残す）
     ['scPanel', 'siPanel'].forEach(id => { const e = document.getElementById(id); if (e) e.inert = (mode === 'view'); });   // 数量の一括変更・サブコン別の行挿入
     if (typeof window.rmsApplyMode === 'function') window.rmsApplyMode(mode === 'view');   // 画面下の全体リマーク（引き出し）も閲覧中は読むだけ
+    if (_prevMode !== mode && typeof window.crqSync === 'function') window.crqSync();   // 依頼事項の一覧は描いたときのモードで読み取り専用が決まるので、モードが変わったら描き直す
     const tab = document.getElementById('tab-quote-make');
     if (tab) tab.classList.toggle('qmode-view', mode === 'view');
     const banner = document.getElementById('qmBanner');
@@ -3737,7 +3739,8 @@
     // 新しい画面では、ステータス・日付・REF# などを右の列（#sbAside）へ移すため、id でも守る
     ['qf-status','qf-date','qf-valid-until','qf-due','qf-received','qf-recv-time','qf-core-ref','qf-core-ref2',
      'qf-related-data','qf-tags-data','qf-first-presented','qf-lost-reason','qf-route','qf-ref','qf-customer','qf-person',
-     'qf-case-name','qf-memo','qf-refurl','qf-cp-keys','qf-ops','qf-follower','qf-follow-log','qf-free-entries']
+     'qf-case-name','qf-memo','qf-refurl','qf-cp-keys','qf-ops','qf-follower','qf-follow-log','qf-free-entries',
+     'qf-requests']   // 依頼事項（お客様から頼まれていること）はその案件だけのもの。引用で上書きしない
       .forEach(id => { const el = document.getElementById(id); if (el) _keep(el); });
     document.getElementById('cloudPreviewModal').style.display = 'none';
     _applyQuoteData(importData);

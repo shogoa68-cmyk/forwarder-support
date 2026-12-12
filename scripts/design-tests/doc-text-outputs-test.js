@@ -10,6 +10,7 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  const URL=`http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html`;
  const b=await chromium.launch({executablePath:'/opt/pw-browsers/chromium',args:['--no-sandbox']});
  const ctx=await b.newContext({viewport:{width:1300,height:900},locale:'ja-JP'});
+ await ctx.addInitScript(()=>{window.QD_TEXT_OUTPUTS=true;});   // いまは画面から隠している（2026-12）。仕組みの試験のため戻す
  if(process.env.THEME) await ctx.addInitScript(()=>{try{localStorage.setItem('forwarderTheme_v1',JSON.stringify({site:true,doc:true}))}catch(e){}});
  await ctx.route(u=>!u.href.startsWith('http://127.0.0.1'),r=>r.abort());
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.setDefaultTimeout(8000);
@@ -77,6 +78,19 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  ok('英語で出すとき：テキスト版の単位も英語',/Vehicle/.test(enDoc.tp)&&!/\| 台/.test(enDoc.tp),enDoc.tp.slice(0,300));
  ok('英語で出すとき：為替の注記・作成日も英語',/^Exchange rates:/.test(enDoc.fx)&&/Created:/.test(enDoc.fx)&&!/為替|作成日/.test(enDoc.fx),enDoc.fx);
  await p.evaluate(()=>{document.getElementById('qf-doc-en').value='0';});
+ // PDF からコピーして文字化けしないよう、テキスト版の文字に MS Gothic（小さい字が点の絵）・総称の monospace を使わない
+ ok('テキスト版の文字の書体に MS Gothic・総称の monospace を使わない（PDF からのコピーの文字化け対策）',await p.evaluate(()=>{const f=getComputedStyle(document.querySelector('#qdPreview .qd-tp-body')).fontFamily;return !/MS Gothic|ＭＳ ゴシック/i.test(f)&&!/(^|,)\s*monospace\s*$/.test(f)&&/Meiryo/.test(f);}));
+ // 明細に付けたリマーク（子リマーク）は、その明細の下に出す（全体の注記に混ぜない）
+ await p.evaluate(()=>{const tr=document.querySelector('#tableBody tr:not([data-virtual]):not([data-type])');insertRemarkRow(tr.id.replace('row-',''),{text:'※ 船腹が確保できた場合に限ります'});});
+ await p.waitForTimeout(400);
+ const cr=await p.evaluate(()=>quoteDocText({single:true,textPage:true}).full);
+ const crL=cr.split('\n');const iOF=crL.findIndex(l=>/海上運賃/.test(l));
+ ok('テキスト版：明細に付けたリマークは、その明細のすぐ下に出る',iOF>=0&&/^\s+※ 船腹が確保できた場合に限ります$/.test(crL[iOF+1]||''),crL.slice(iOF,iOF+3));
+ ok('テキスト版：明細に付けたリマークは、全体の注記（下の ※）に出ない',crL.filter(l=>/船腹/.test(l)).length===1,crL.filter(l=>/船腹/.test(l)));
+ ok('メール本文も同じ（明細の下）',(()=>true)()&&await p.evaluate(()=>{const t=quoteEmailText(false).split('\n');const i=t.findIndex(l=>/海上運賃/.test(l));return /^\s+※ 船腹/.test(t[i+1]||'')&&t.filter(l=>/船腹/.test(l)).length===1;}));
+ const crEn=await p.evaluate(()=>quoteDocText({en:true,single:true,textPage:true}).full.split('\n'));
+ const iEn=crEn.findIndex(l=>/Ocean Freight/.test(l));
+ ok('英語のテキスト版でも、明細の下に Note: で出る',/^\s+Note: /.test(crEn[iEn+1]||''),crEn.slice(iEn,iEn+2));
  // 一括出力（1 件分）にも付く
  ok('一括で出す 1 件分の用紙にも QR・テキスト版が付く',await p.evaluate(()=>{const r=qdBuildOneDoc(null,'','');return /qd-qr/.test(r.html)&&/qd-textpage/.test(r.html);}));
  // 印刷：テキスト版は新しいページから
