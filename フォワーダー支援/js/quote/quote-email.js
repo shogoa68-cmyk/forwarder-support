@@ -47,12 +47,19 @@
     }
     return w;
   }
-  // 敬称付与（簡易）
+  // 敬称付与：宛先の敬称（この案件の選択 ＞ マスターの担当者 ＞ 自動＝担当者は「様」・会社だけは「御中」）は preview.js getRecipientHonor
   function honorific(customer, person) {
     const c = (customer || '').trim();
     const p = (person || '').trim();
-    let base = [c, p].filter(Boolean).join('　');
-    if (!base) return '';
+    if (!c && !p) return '';
+    if (typeof window.getRecipientHonor === 'function') {
+      const h = window.getRecipientHonor(c, p);
+      if (!p) return (!h.ja || /(様|さま|御中|殿)\s*$/.test(c)) ? c : c + ' ' + h.ja;
+      if (h.pnHas || !h.ja) return [c, p].filter(Boolean).join('　');
+      if (h.ja === '御中') return [c ? c + ' 御中' : '', p].filter(Boolean).join('　');
+      return [c, p].filter(Boolean).join('　') + ' ' + h.ja;
+    }
+    const base = [c, p].filter(Boolean).join('　');
     if (/(様|さま|御中|殿|Mr\.|Ms\.|Mrs\.)\s*$/i.test(base)) return base;
     return base + ' 様';
   }
@@ -111,9 +118,10 @@
       }
       // 明細行（名前か金額があるもの、または実費・都度・参考行）
       if (r.name || sub || isActual || isCond || isRef) {
+        const _un = (_en && _en.unit) ? (_en.unit(r.un || '') || '') : (r.un || '');   // 英語出力では単位も英語（quote-pdf.js _unitEn）
         curItems.push({
-          name: r.name || '', qty, unit: r.un || '', ccy: r.bc || 'JPY',
-          price, minText: (() => { const rg = (typeof rowRange === 'function') ? rowRange(price, r.bphi) : null; return rg ? fmtNum(rg.lo, r.bc) + '〜' + fmtNum(rg.hi, r.bc) + ' ' + (r.bc || 'JPY') + (r.un ? '/' + r.un : '') : null; })() || (_minEn(minPriceText(price, r.bpmin, r.bc || 'JPY', r.un || '', qty) || '')) || null, amount: sub, note: ''   /* 行の備考は社内用（御見積書と同じく客先向けのメールには出さない） */, taxed: !!r.taxed && (r.bc || 'JPY') === 'JPY', cat: r.cat || '',
+          name: r.name || '', qty, unit: _un, ccy: r.bc || 'JPY',
+          price, minText: (() => { const rg = (typeof rowRange === 'function') ? rowRange(price, r.bphi) : null; return rg ? fmtNum(rg.lo, r.bc) + '〜' + fmtNum(rg.hi, r.bc) + ' ' + (r.bc || 'JPY') + (_un ? '/' + _un : '') : null; })() || (_minEn(minPriceText(price, r.bpmin, r.bc || 'JPY', _un, qty) || '')) || null, amount: sub, note: ''   /* 行の備考は社内用（御見積書と同じく客先向けのメールには出さない） */, taxed: !!r.taxed && (r.bc || 'JPY') === 'JPY', cat: r.cat || '',
           pt: (r.pt || '').trim(),   // パターン（スポット/年間契約 等）。小見出しに使う
           actual: isActual, cond: isCond, ref: isRef, estimate: !!r._estimate, insInv: r.insInv || null,
         });
@@ -132,7 +140,7 @@
           byCat[key].push(it);
         });
         order.forEach(key => {
-          const label = _en ? ((key && _en.cat(key)) || 'Other') : ((typeof getCatLabel === 'function' && getCatLabel(key)) || key || 'その他');
+          const label = _en ? ((key && _en.cat(key)) || 'Other') : ((key && typeof getCatLabel === 'function' && getCatLabel(key)) || key || 'その他')   /* カテゴリ未設定は「— カテゴリ —」ではなく「その他」 */;
           detailGroups.push({ label, items: byCat[key] });
         });
       }
@@ -325,10 +333,11 @@
 
   // ====== プレーンテキスト：物量パターン併記（FCL案／LCL案など） ======
   // 宛名・挨拶・見積番号・有効期限は1回、比較（案ごとの御見積額）→案ごとの明細・内訳→作業範囲・署名は1回。
-  function buildPlainMulti(views) {
-    const models = views.map(v => ({ v, m: window.withPatternView(v.idx, buildModel) }));
+  let _wrap = null;   // 御見積書の「出す航路」を当てる包み（quoteDocText から・案の併記のときだけ使う）
+  function buildPlainMulti(views, noGreet) {
+    const models = views.map(v => ({ v, m: window.withPatternView(v.idx, _wrap ? () => _wrap(buildModel) : buildModel) }));
     const m0 = models[0].m;
-    const out = [].concat(_plainHeaderLines(Object.assign({}, m0, { subject: '', packing: '', billing: null })));
+    const out = [].concat(_plainHeaderLines(Object.assign({}, noGreet ? _noGreet(m0) : m0, { subject: '', packing: '', billing: null })));
     out.push('', L('【御見積案の比較】', '[Quotation Options]'));
     models.forEach(({ v, m }) => out.push(_plainLine('　' + v.name, yen(m.total))));
     models.forEach(({ v, m }) => {
@@ -399,6 +408,64 @@
       if (views && typeof window.withPatternView === 'function') return buildPlainMulti(views);
       return buildPlainDetail(buildModel());
     } finally { _en = null; }
+  };
+
+  // ====== 御見積書の QR コード・テキスト版のページ（quote-pdf.js から呼ぶ） ======
+  // opts.en：英語か／opts.single：いま当てている案（パターン）だけで作る（案の併記を見ない）／
+  // opts.hideTotal：合計を出さない見積書／opts.wrap：案ごとのモデルに航路を当てる包み／opts.maxBytes：QR に入れる上限（UTF-8）
+  // 返り値：{ full：テキスト版のページの文字, qr：QR コードに入れる要点の文字, cut：QR で省いた明細の数 }
+  const _u8 = s => (typeof TextEncoder === 'function') ? new TextEncoder().encode(s).length : unescape(encodeURIComponent(s)).length;
+  function _noGreet(m) { return Object.assign({}, m, { to: '', issuer: Object.assign({}, m.issuer, { greeting: '' }) }); }
+  function _qrHead(m, hideTotal) {
+    const yenR = (lo, hi) => (m.hasRange && hi !== lo) ? yen(lo) + '〜' + yen(hi) : yen(lo);
+    const out = [L('御見積書', 'QUOTATION') + (m.ref ? ' ' + L('No.', 'No. ') + m.ref : '')];
+    if (m.issuer.company) out.push(L('発行元：', 'From: ') + m.issuer.company);
+    if (m.validUntil) out.push(L('有効期限：', 'Valid Until: ') + m.validUntil);
+    if (m.subject) out.push(L('件名：', 'Subject: ') + m.subject);
+    if (!hideTotal) out.push(L('御見積額：', 'Total: ') + yenR(m.total, m.totalHi) + L('（税込）', ' (incl. tax)'));
+    return out;
+  }
+  function _qrItems(m) {
+    const out = [];
+    m.detailGroups.forEach(g => g.items.forEach(it => {
+      const ccy = it.actual ? '' : (it.ccy || 'JPY');
+      const price = it.actual ? L('実費', 'At Cost') : (it.estimate ? L('約', 'Approx. ') : '') + (it.minText || fmtNum(it.price, it.ccy));
+      out.push('- ' + [_itemLabel(it), it.minText ? '' : ccy, price, it.minText ? '' : it.unit].filter(Boolean).join(' '));
+    }));
+    return out;
+  }
+  // 上限まで行を足す（入りきらない明細は「ほか N 項目」）
+  function _fitQr(head, items, tail, max) {
+    const lines = head.slice(); let used = _u8(head.concat(tail).join('\n')) + 24, cut = 0;
+    for (let i = 0; i < items.length; i++) {
+      const b = _u8(items[i]) + 1;
+      if (used + b > max) { cut = items.length - i; break; }
+      lines.push(items[i]); used += b;
+    }
+    if (cut) lines.push(L('…ほか ' + cut + ' 項目', '...and ' + cut + ' more item' + (cut > 1 ? 's' : '')));
+    return { text: lines.concat(tail).join('\n'), cut };
+  }
+  window.quoteDocText = function (opts) {
+    opts = opts || {};
+    _en = opts.en ? (window.qdEn || null) : null;
+    _wrap = opts.wrap || null;
+    const max = opts.maxBytes || 420;   // QR は表示ページへのリンク（Base32 で約 1.6 倍）になるため、要点は 420 バイトまで
+    const tail = opts.textPage ? [L('（全文は見積書の最後のページ「テキスト版」）', '(Full text: "Text version" on the last page)')] : [];
+    try {
+      const views = opts.single ? null : ((typeof window.getOutputPatternViews === 'function') ? window.getOutputPatternViews() : null);
+      if (views && typeof window.withPatternView === 'function') {
+        const models = views.map(v => ({ v, m: window.withPatternView(v.idx, _wrap ? () => _wrap(buildModel) : buildModel) }));
+        const m0 = models[0].m;
+        const head = _qrHead(Object.assign({}, m0, { subject: '' }), true);
+        const opt = opts.hideTotal ? models.map(({ v }) => '- ' + v.name) : models.map(({ v, m }) => '- ' + v.name + ' ' + yen(m.total));
+        const q = _fitQr(head.concat([L('【御見積案】', '[Options]')]), opt, tail, max);
+        const full = opts.textPage ? buildPlainMulti(views, true) : '';
+        return { full, qr: q.text, cut: q.cut };
+      }
+      const m = buildModel();
+      const q = _fitQr(_qrHead(m, opts.hideTotal), _qrItems(m), tail, max);
+      return { full: opts.textPage ? buildPlainDetail(_noGreet(m)) : '', qr: q.text, cut: q.cut };
+    } finally { _en = null; _wrap = null; }
   };
   window.copyQuoteEmail = copyQuoteEmail;
 })();

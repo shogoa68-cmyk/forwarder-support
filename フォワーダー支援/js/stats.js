@@ -3669,6 +3669,9 @@
 
   // マスター管理: 詳細情報フォームの開閉（customer/nm のみ）
   // 担当者1名分の入力行（氏名・電話番号・E-MAIL・その他連絡手段）
+  // 宛先の敬称の選択肢（preview.js getRecipientHonor と同じ値。空＝自動）
+  const _MD_HONOR_JA = [["", "様（自動）"], ["殿", "殿"], ["御中", "御中（会社あて）"], ["none", "付けない"]];
+  const _MD_HONOR_EN = [["", "英語の敬称：付けない"], ["Mr.", "Mr."], ["Ms.", "Ms."], ["Mrs.", "Mrs."], ["Dr.", "Dr."]];
   function _mdContactRowHtml(c) {
     c = c || {};
     return `<div class="md-contact-row">` +
@@ -3680,6 +3683,12 @@
       `<input type="text" class="ar-input md-contact-email" placeholder="E-MAIL" value="${_eav(c.email || '')}">` +
       `<input type="text" class="ar-input md-contact-other" placeholder="その他連絡手段" value="${_eav(c.other || '')}">` +
       `<input type="text" class="ar-input md-contact-location" placeholder="この担当者の所在地（支店・拠点・部署など）" title="担当者ごとの所在地：代表の所在地と違う拠点の担当者の場合に入力します" value="${_eav(c.location || '')}">` +
+      `<span class="md-contact-en-h">御見積書の宛先（敬称・英語で出すとき）</span>` +
+      `<select class="ar-input md-contact-honor" title="敬称：御見積書・メール本文の宛先で、氏名の後ろに付けます（見積ごとにも変えられます）">${_MD_HONOR_JA.map(([v, l]) => `<option value="${v}"${(c.honor || '') === v ? ' selected' : ''}>${_esc(l)}</option>`).join('')}</select>` +
+      `<select class="ar-input md-contact-honoren" title="英語の敬称：英語で出すとき、氏名の前に付けます">${_MD_HONOR_EN.map(([v, l]) => `<option value="${v}"${(c.honorEn || '') === v ? ' selected' : ''}>${_esc(l)}</option>`).join('')}</select>` +
+      `<input type="text" class="ar-input md-contact-nameen" placeholder="英語表記（例：Taro Yamada）" title="英語で出すとき、宛先にこの名前を出します" value="${_eav(c.nameEn || '')}">` +
+      `<input type="text" class="ar-input md-contact-depten" placeholder="英語の部署（例：Sales Dept.）" value="${_eav(c.deptEn || '')}">` +
+      `<input type="text" class="ar-input md-contact-titleen" placeholder="英語の役職（例：Manager）" value="${_eav(c.titleEn || '')}">` +
       `<button type="button" class="md-contact-del" title="この担当者を削除" onclick="this.closest('.md-contact-row').remove()">✕</button>` +
       `</div>`;
   }
@@ -4016,7 +4025,13 @@
           location: row.querySelector('.md-contact-location')?.value.trim() || '',
           dept: row.querySelector('.md-contact-dept')?.value.trim() || '',
           title: row.querySelector('.md-contact-title')?.value.trim() || '',
-        })).filter(c => c.name || c.furigana || c.phone || c.email || c.other || c.location || c.dept || c.title);
+          honor: row.querySelector('.md-contact-honor')?.value || '',
+          honorEn: row.querySelector('.md-contact-honoren')?.value || '',
+          nameEn: row.querySelector('.md-contact-nameen')?.value.trim() || '',
+          deptEn: row.querySelector('.md-contact-depten')?.value.trim() || '',
+          titleEn: row.querySelector('.md-contact-titleen')?.value.trim() || '',
+        })).map(c => { ['honor', 'honorEn', 'nameEn', 'deptEn', 'titleEn'].forEach(k => { if (!c[k]) delete c[k]; }); return c; })   // 空の新しい項目は保存しない（今までのデータと同じ形）
+          .filter(c => c.name || c.furigana || c.phone || c.email || c.other || c.location || c.dept || c.title || c.nameEn);
         if (rows.length) details[s.key] = rows;
         return;
       }
