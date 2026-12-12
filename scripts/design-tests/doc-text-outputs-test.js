@@ -77,6 +77,8 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  ok('英語で出すとき：テキスト版の単位も英語',/Vehicle/.test(enDoc.tp)&&!/\| 台/.test(enDoc.tp),enDoc.tp.slice(0,300));
  ok('英語で出すとき：為替の注記・作成日も英語',/^Exchange rates:/.test(enDoc.fx)&&/Created:/.test(enDoc.fx)&&!/為替|作成日/.test(enDoc.fx),enDoc.fx);
  await p.evaluate(()=>{document.getElementById('qf-doc-en').value='0';});
+ // PDF からコピーして文字化けしないよう、テキスト版の文字に MS Gothic（小さい字が点の絵）・総称の monospace を使わない
+ ok('テキスト版の文字の書体に MS Gothic・総称の monospace を使わない（PDF からのコピーの文字化け対策）',await p.evaluate(()=>{const f=getComputedStyle(document.querySelector('#qdPreview .qd-tp-body')).fontFamily;return !/MS Gothic|ＭＳ ゴシック/i.test(f)&&!/(^|,)\s*monospace\s*$/.test(f)&&/Meiryo/.test(f);}));
  // 明細に付けたリマーク（子リマーク）は、その明細の下に出す（全体の注記に混ぜない）
  await p.evaluate(()=>{const tr=document.querySelector('#tableBody tr:not([data-virtual]):not([data-type])');insertRemarkRow(tr.id.replace('row-',''),{text:'※ 船腹が確保できた場合に限ります'});});
  await p.waitForTimeout(400);
