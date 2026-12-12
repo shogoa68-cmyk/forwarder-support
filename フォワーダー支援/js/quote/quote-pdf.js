@@ -100,6 +100,56 @@
     _setCaseFlag('qf-doc-en', on);
   }
 
+  // QR コード（要点の文字）・テキスト版のページ（案件ごと＝隠し項目 #qf-doc-qr／#qf-doc-text・空なら この端末の値・既定は出さない）
+  const DOC_QR_KEY = 'quoteDocQr_v1', DOC_TEXT_KEY = 'quoteDocText_v1';
+  function _flagLoad(id, key) {
+    const c = _caseFlag(id);
+    if (c !== null) return c;
+    try { return localStorage.getItem(key) === '1'; } catch (e) { return false; }
+  }
+  function _flagSave(id, key, on) {
+    try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) {}
+    _setCaseFlag(id, on);
+  }
+  const loadDocQr = () => _flagLoad('qf-doc-qr', DOC_QR_KEY);
+  const loadDocText = () => _flagLoad('qf-doc-text', DOC_TEXT_KEY);
+  // QR コードの SVG（qrcode-generator・UTF-8・誤り訂正 M）。部品が読めていない・入りきらないときは ''
+  function _qrSvg(text) {
+    const Q = window.qrcode;
+    if (typeof Q !== 'function' || !text) return '';
+    try {
+      if (Q.stringToBytesFuncs && Q.stringToBytesFuncs['UTF-8']) Q.stringToBytes = Q.stringToBytesFuncs['UTF-8'];
+      const q = Q(0, 'M');
+      q.addData(text, 'Byte');
+      q.make();
+      return q.createSvgTag({ cellSize: 2, margin: 8, scalable: true });
+    } catch (e) { return ''; }
+  }
+  // 作った用紙に QR コード（最初の .qd-foot の先頭）とテキスト版のページ（最後）を足す。
+  // single：いま当てている案だけ（一括出力・案の併記なし）／wrap：案の併記のとき各案に航路を当てる包み
+  function _addTextOutputs(html, single, wrap) {
+    const qrOn = loadDocQr(), txOn = loadDocText();
+    if ((!qrOn && !txOn) || typeof window.quoteDocText !== 'function') return html;
+    let d;
+    try { d = window.quoteDocText({ en: _curLangEn, single, wrap, hideTotal: loadHideTotal(), textPage: txOn }); } catch (e) { return html; }
+    if (!d) return html;
+    let out = String(html);
+    if (qrOn) {
+      const svg = _qrSvg(d.qr);
+      const blk = svg
+        ? `<div class="qd-qr">${svg}<div class="qd-qr-cap">${_curLangEn ? 'Scan for a text summary of this quotation' : '読み取ると、見積の要点を文字で受け取れます'}</div></div>`
+        : `<div class="qd-qr qd-qr-none">${_curLangEn ? '(QR code unavailable)' : '（QR コードを作れませんでした）'}</div>`;
+      out = out.replace('<div class="qd-foot">', '<div class="qd-foot">' + blk);
+    }
+    if (txOn && d.full) {
+      out += `<div class="qd-page qd-textpage">
+        <div class="qd-tp-h">${_curLangEn ? 'Text version (for copying)' : 'テキスト版（コピー用）'}<small>${_curLangEn ? 'Select and copy the text below to paste it into your system or e-mail.' : '下の文字を選んでコピーすると、システムやメールにそのまま貼り付けられます。'}</small></div>
+        <pre class="qd-tp-body">${esc(d.full)}</pre>
+      </div>`;
+    }
+    return out;
+  }
+
   // 固定ラベル対訳表。t(key) は現在の出力言語（_curLangEn）に応じて日本語/英語を返す。
   const LABELS = {
     docTitle:       ['御 見 積 書', 'QUOTATION'],
@@ -542,8 +592,8 @@
     try {
       // 物量パターンの併記（FCL案／LCL案など）：比較表＋案ごとの明細を1つの文書にまとめる
       const views = (typeof window.getOutputPatternViews === 'function') ? window.getOutputPatternViews() : null;
-      if (views && typeof window.withPatternView === 'function') return _buildMultiPatternHTML(views);
-      return _viewRoute(_qdRouteRid, () => _buildQuoteDocHTMLInner());
+      if (views && typeof window.withPatternView === 'function') return _addTextOutputs(_buildMultiPatternHTML(views), false, fn => _viewRoute(_qdRouteRid, fn));
+      return _viewRoute(_qdRouteRid, () => _addTextOutputs(_buildQuoteDocHTMLInner(), true));
     }
     finally { window._outputLangEn = false; }
   }
@@ -1068,6 +1118,14 @@
                   <span class="qd-toggle-l">英語で出す<small><span id="qdJeCnt"></span><button type="button" class="qd-je-btn" id="qdJeBtn" title="英語で出力するとき、品名・リマークを英語にする辞書です。訳せていない文があれば、ここで英語を登録できます（AI・外部送信なし）">📖 英訳辞書</button></small></span>
                   <input type="checkbox" id="qdLangEn"><span class="qd-toggle-sw"></span>
                 </label>
+                <label class="qd-toggle" data-qd-k="qr" title="ONにすると、明細の下に QR コードを入れます。スマホで読み取ると、見積番号・有効期限・御見積額・明細の要点を文字で受け取れます（入りきらない明細は「ほか N 項目」）。">
+                  <span class="qd-toggle-l">QR コード<small>読み取ると見積の要点を文字で受け取れる</small></span>
+                  <input type="checkbox" id="qdDocQr"><span class="qd-toggle-sw"></span>
+                </label>
+                <label class="qd-toggle" data-qd-k="text" title="ONにすると、御見積書の最後に、メール本文と同じ形の文字だけのページを足します。受け取った人が文字を選んでコピーできます。">
+                  <span class="qd-toggle-l">テキスト版のページ<small>最後のページに、コピーできる文字の見積</small></span>
+                  <input type="checkbox" id="qdDocText"><span class="qd-toggle-sw"></span>
+                </label>
               </section>
               <section class="qd-hid" id="qdHid">
                 <div class="qd-hid-h">
@@ -1143,6 +1201,10 @@
       if (autoChk) autoChk.addEventListener('change', () => saveAutoStatus(autoChk.checked));
       const langChk = overlay.querySelector('#qdLangEn');
       if (langChk) langChk.addEventListener('change', () => { saveLangEn(langChk.checked); _chg(langChk.checked ? '英語で出すようにしました' : '日本語で出すようにしました'); });
+      const qrChk = overlay.querySelector('#qdDocQr');
+      if (qrChk) qrChk.addEventListener('change', () => { _flagSave('qf-doc-qr', DOC_QR_KEY, qrChk.checked); _chg('QR コードを「' + (qrChk.checked ? '出す' : '出さない') + '」にしました'); });
+      const txChk = overlay.querySelector('#qdDocText');
+      if (txChk) txChk.addEventListener('change', () => { _flagSave('qf-doc-text', DOC_TEXT_KEY, txChk.checked); _chg('テキスト版のページを「' + (txChk.checked ? '出す' : '出さない') + '」にしました'); });
       const jeBtn = overlay.querySelector('#qdJeBtn');
       if (jeBtn) jeBtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (typeof window.jeOpenDialog === 'function') { window.jeOnChange = refreshQuoteDoc; window.jeOpenDialog(); } });
       const multiChk = overlay.querySelector('#qdMultiOut');
@@ -1240,6 +1302,10 @@
     if (autoChk2) autoChk2.checked = loadAutoStatus();
     const langChk2 = overlay.querySelector('#qdLangEn');
     if (langChk2) langChk2.checked = loadLangEn();
+    const qrChk2 = overlay.querySelector('#qdDocQr');
+    if (qrChk2) qrChk2.checked = loadDocQr();
+    const txChk2 = overlay.querySelector('#qdDocText');
+    if (txChk2) txChk2.checked = loadDocText();
     const multiChk2 = overlay.querySelector('#qdMultiOut');
     if (multiChk2) {
       const nPat = (typeof window.getPackingPatternCount === 'function') ? window.getPackingPatternCount() : 1;
@@ -1366,7 +1432,7 @@
     _curLangEn = loadLangEn();
     window._outputLangEn = _curLangEn;
     try {
-      const run = () => _viewRoute(rid, () => ({ html: _buildQuoteDocHTMLInner(label ? { patternLabel: label } : {}), title: _defaultPdfTitle(true), base: _defaultPdfTitle(true, { base: true }) }));
+      const run = () => _viewRoute(rid, () => ({ html: _addTextOutputs(_buildQuoteDocHTMLInner(label ? { patternLabel: label } : {}), true), title: _defaultPdfTitle(true), base: _defaultPdfTitle(true, { base: true }) }));
       return (caseIdx != null && typeof window.withPatternView === 'function') ? window.withPatternView(caseIdx, run) : run();
     } finally { window._outputLangEn = false; }
   }
@@ -1451,6 +1517,7 @@
   window.qdSetRoute = rid => { const s = document.getElementById('qdRouteSel'); if (s) { s.value = rid || ''; s.dispatchEvent(new Event('change')); } };
   window.buildQuoteDocHTML = buildQuoteDocHTML;
   window.quoteDocLangEnOn = loadLangEn;
+  window.qdTextOutputs = () => ({ qr: loadDocQr(), text: loadDocText() });
   // メール本文（quote-email.js）の英語出力が、御見積書と同じ訳し方を使うための窓口（この呼び出しの間だけ英語にする）
   function _withEn(fn) { const prev = _curLangEn; _curLangEn = true; try { return fn(); } finally { _curLangEn = prev; } }
   window.qdEn = {
