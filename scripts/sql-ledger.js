@@ -69,11 +69,12 @@ function collect() {
     if (!cur) { found.set(p, entry); return; }
     cur.branches.add(source);
     // 作業ツリー > 新しいコミット > main
-    const rank = (e) => (e.kind === 'worktree' ? 3e12 : e.kind === 'main' ? 0 : e.ts);
+    const rank = (e) => (e.kind === 'worktree' ? 3e12 : e.ts);
     if (rank(entry) > rank(cur)) { entry.branches = cur.branches; found.set(p, entry); }
   }
   // main
-  for (const [p, b] of mainBlobs) consider(p, b, MAIN, 'main', 0);
+  // main も「最後に書き換えた時刻」で比べる（0 にすると、古いブランチの版が main の新しい版より優先されてしまう）
+  for (const [p, b] of mainBlobs) consider(p, b, MAIN, 'main', parseInt(gitTry(['log', '-1', '--format=%ct', MAIN, '--', p]).trim() || '0', 10));
   // 他のブランチ（main との分岐点以降に追加・変更されたもの）
   const refs = lines(gitTry(['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin'])).filter((r) => r !== 'origin' && r !== 'origin/HEAD' && r !== MAIN);
   const heads = lines(gitTry(['for-each-ref', '--format=%(refname:short)', 'refs/heads']));
@@ -134,10 +135,14 @@ function collectFn() {
     const cur = found.get(name);
     if (!cur) { found.set(name, entry); return; }
     cur.branches.add(source);
-    const rank = (e) => (e.kind === 'worktree' ? 3e12 : e.kind === 'main' ? 0 : e.ts);
+    const rank = (e) => (e.kind === 'worktree' ? 3e12 : e.ts);
     if (rank(entry) > rank(cur)) { entry.branches = cur.branches; found.set(name, entry); }
   }
-  for (const [n, f] of mainFns) { mainFp.set(n, fpOf(f)); consider(n, f, MAIN, 'main', 0); }
+  for (const [n, f] of mainFns) {
+    mainFp.set(n, fpOf(f));
+    const ts = parseInt(gitTry(['log', '-1', '--format=%ct', MAIN, '--', 'supabase/functions/' + n, 'supabase/' + n + '-single']).trim() || '0', 10);
+    consider(n, f, MAIN, 'main', ts);
+  }
   for (const ref of listRefs(mainOk)) {
     const touched = new Set(lines(mainOk ? gitTry(['diff', '--name-only', '--diff-filter=AM', MAIN + '...' + ref, '--', 'supabase']) : gitTry(['ls-tree', '-r', '--name-only', ref, '--', 'supabase'])).map(fnNameOf).filter(Boolean));
     if (!touched.size) continue;

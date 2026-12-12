@@ -9,13 +9,19 @@
   },
   "docs/sql/ai-usage.sql": {
     "status": "applied",
-    "date": "2026-12-06",
-    "hash": "2249b240d0a07c2717a15ef95a09191df3408045"
+    "date": "2026-12-12",
+    "hash": "5e1eb3cacce40341017f091026e40497ca15df0c"
   },
   "docs/sql/alias-rules-add-customer.sql": {
     "status": "legacy",
     "date": "2026-11-12",
     "hash": "995cdef31081baec6e30e70cda61deae5c58bac5"
+  },
+  "docs/sql/allowed-emails.sql": {
+    "status": "skip",
+    "date": "2026-12-12",
+    "hash": "000dd48752458656be4f6249d9b4374f77435d5e",
+    "note": "記録用。本番は 2026-11-18 時点で設定済み（ファイルの説明どおり流す必要なし）"
   },
   "docs/sql/announcements.sql": {
     "status": "legacy",
@@ -72,15 +78,25 @@
     "date": "2026-11-12",
     "hash": "a5003d86b81ebb9eee454c49b8d225e07f7695a2"
   },
+  "docs/sql/case-priority.sql": {
+    "status": "applied",
+    "date": "2026-12-12",
+    "hash": "19dfaf359d4664f6317c1f7afeb0dccb4c46cfc3"
+  },
   "docs/sql/cp-events.sql": {
     "status": "legacy",
     "date": "2026-11-12",
     "hash": "44ae0e3559c0f8112500740fa089038286d311b2"
   },
   "docs/sql/cp-watch.sql": {
-    "status": "legacy",
-    "date": "2026-11-12",
-    "hash": "38f122827a984f20f0359777d998afe6450198e5"
+    "status": "applied",
+    "date": "2026-12-12",
+    "hash": "b3396d2927160e77a5def98c9455a44c41445619"
+  },
+  "docs/sql/cp-write-log.sql": {
+    "status": "applied",
+    "date": "2026-12-12",
+    "hash": "2cc2a09ff885b4d4bd50d369ae7702e93e8e048f"
   },
   "docs/sql/customer-cases.sql": {
     "status": "legacy",
@@ -162,8 +178,8 @@
   },
   "docs/sql/master-news.sql": {
     "status": "applied",
-    "date": "2026-12-03",
-    "hash": "7ccb85bf4e7be1b81fe0847cbefe39d6e40a2b6c"
+    "date": "2026-12-12",
+    "hash": "22cdf0d8cb6f6b51da041e60f0c7b4a329237798"
   },
   "docs/sql/master-request-country.sql": {
     "status": "legacy",
@@ -293,10 +309,20 @@
     "date": "2026-11-12",
     "hash": "71acf9c2a320153f8fa3caf0025adbc14f9820e9"
   },
+  "docs/sql/trash-quote-presets.sql": {
+    "status": "applied",
+    "date": "2026-12-12",
+    "hash": "874ce8285757d3d96513bb7a88340b02428f484b"
+  },
   "docs/sql/user-home.sql": {
     "status": "applied",
     "date": "2026-11-30",
     "hash": "6f064600f9240e05c28f2924cb818456c5074844"
+  },
+  "docs/sql/ux-events.sql": {
+    "status": "applied",
+    "date": "2026-12-12",
+    "hash": "1a1cf4c6ee27df6a4e7d05f4e10dd3fb0da3f802"
   },
   "docs/sql/work-folders-storage.sql": {
     "status": "legacy",
@@ -391,8 +417,8 @@
   },
   "fn:ai-ocr": {
     "status": "applied",
-    "date": "2026-12-06",
-    "hash": "18cc87d151f476eb51619c1ff7a87446a25e4430"
+    "date": "2026-12-12",
+    "hash": "2d8b4588d263bf5424e6049097f59555e70845f3"
   },
   "fn:ai-trainer": {
     "status": "applied",
@@ -401,9 +427,9 @@
     "note": "最新版に差し替え（2026-12-02）"
   },
   "fn:cp-proxy": {
-    "status": "legacy",
-    "date": "2026-11-12",
-    "hash": "9d01a8be9dea22870a9f4702ae5863bc5935dcf6"
+    "status": "applied",
+    "date": "2026-12-12",
+    "hash": "366f17e485b86de9db18688ef22dc79b15e7ee18"
   },
   "fn:cp-webhook": {
     "status": "legacy",
@@ -412,8 +438,8 @@
   },
   "fn:news-ask": {
     "status": "applied",
-    "date": "2026-12-03",
-    "hash": "865676f931a10b3828f8dc406d34c6885881d792"
+    "date": "2026-12-12",
+    "hash": "35d9c5337f51c51261cf4dd727d6ab271a51550b"
   },
   "fn:workfolder": {
     "status": "legacy",
