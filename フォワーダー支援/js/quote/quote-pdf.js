@@ -1278,17 +1278,28 @@
     refreshQuoteDoc();
     _qdSyncSummaries(overlay);
     overlay.classList.add('open');
+    // チームの英訳辞書（クラウド）は、以前は英訳辞書の画面を開いたときにしか読み込まなかった。
+    // そのため英語の見積書を開いた直後は登録済みの英訳が使われず日本語が残り、辞書を開いて閉じると英語に直った（2026-12）。
+    // 開くたびに読み込みを始め、届いて辞書が変わったら用紙を描き直す（読み込み済みならすぐ終わる）。
+    const _jeV0 = typeof window.jeVersion === 'function' ? window.jeVersion() : 0;
+    const _jeP = (typeof window.jeLoad === 'function') ? Promise.resolve(window.jeLoad()).catch(() => false) : Promise.resolve(false);
+    if (!quickPrint) _jeP.then(() => {
+      if (overlay.classList.contains('open') && typeof window.jeVersion === 'function' && window.jeVersion() !== _jeV0) refreshQuoteDoc();
+    });
     document.body.classList.add('qd-printing-ready');
     if (typeof window.pvWarnGuidePlace === 'function') window.pvWarnGuidePlace();   // 確認ガイドは用紙の上の帯へ
     // 1クリック出力：レイアウト確定を 2 フレーム待ってから印刷ダイアログを開く。
     // （待たずに print すると、まだ描画中の内容が印刷対象になることがある）
     if (quickPrint) {
-      requestAnimationFrame(() => requestAnimationFrame(() => {
+      // 英語で出すときは、英訳辞書が届くのを待ってから（長くても 4 秒）描き直して印刷する
+      const _wait = loadLangEn() ? Promise.race([_jeP, new Promise(r => setTimeout(r, 4000))]) : Promise.resolve();
+      _wait.then(() => { if (typeof window.jeVersion === 'function' && window.jeVersion() !== _jeV0) refreshQuoteDoc(); })
+      .then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
         printQuoteDoc();
         // 1クリック導線では、印刷ダイアログを閉じたらそのまま編集画面へ戻る
         //（「閉じる」を押させないため）。printQuoteDoc の後片付け（300ms）より後に閉じる。
         setTimeout(closeQuoteDoc, 400);
-      }));
+      })));
     }
   }
 
