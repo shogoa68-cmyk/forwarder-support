@@ -8,10 +8,10 @@
 
 | 状態 | 件数 | 意味 |
 |---|---|---|
-| 🔴 未渡し | 4 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
-| 🟠 変更あり | 0 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
+| 🔴 未渡し | 3 | 新しい SQL／関数。まだ Supabase で実行（デプロイ）していない（main にも入っていない分を含む） |
+| 🟠 変更あり | 2 | 渡し済みの SQL／関数を、そのあと書き換えた。再実行（再デプロイ）が必要か確認する |
 | 📦 過去分 | 49 | 基準日より前に作った分。**管理対象外**（見つけ次第対応）。基準日のあとに書き換えると「変更あり」になる |
-| 🟢 渡し済み | 35 | 実行・デプロイ済み（日付つき） |
+| 🟢 渡し済み | 33 | 実行・デプロイ済み（日付つき） |
 | ⛔ 実行しない | 2 | 機能を廃止した・使わないと決めたもの（メモに理由） |
 
 ## 使い方
@@ -26,20 +26,22 @@
 ※ まだ push していないブランチの SQL は、その作業ツリーでしか見えません。別セッションの SQL は、そのセッションが push した時点で拾えます。
 ※ 台帳ファイルを別ブランチと同時に編集して競合したら、どちらかを採用してから `node scripts/sql-ledger.js` を実行すれば作り直せます（印は json 側。json が競合したら両方の行を残す）。
 
-## 🔴 未渡し（4）
+## 🔴 未渡し（3）
 
 | ファイル | 何のための SQL か | どこにある | メモ |
 |---|---|---|---|
 | `docs/sql/email-import-mark.sql` | 📩 メール取込：記録の「対応状況」を、定期作業（AI）が合言葉つきで更新するための入口 | ccr-ed1a0439-kfqjd7 |  |
-| `docs/sql/mail-stats.sql` | 📨 メールの統計（グループメールの受信・送信の「要点」だけを記録する） | claude/gallant-carson-28a096 |  |
 | `docs/sql/master-history.sql` | マスターの変更履歴（追記のみ・書き換え不可）【案・まだ Supabase では実行していない】 | claude/wonderful-wright-e7b23p |  |
 | `docs/sql/saas-export-core-schema.sql` | SaaS 化 段階 1-0：核になる定義の書き出し（読み取り専用・SELECT だけ） | claude/peaceful-ptolemy-tkb2rk |  |
 
-## 🟠 変更あり（渡したあとに書き換えた）（0）
+## 🟠 変更あり（渡したあとに書き換えた）（2）
 
-（なし）
+| ファイル | 何のための SQL か | どこにある | メモ |
+|---|---|---|---|
+| `docs/sql/cp-write-log.sql` | サイバーポートへの書き込みの記録（だれが・いつ・何を作ったか） | main, claude/cp-report-submit | （2026-12-12 に渡した版から変更） |
+| 🧩 関数 `cp-proxy` | 🧪 サイバーポート（Cyber Port Ver.2）用 Edge Function（Supabase / Deno）— 読み取り＋取引の | main, claude/cp-report-submit, claude/cp-watch-fallback, claude/cp-write-log, claude/eloquent-bell-1f3fb8, claude/hopeful-curie-ajzhcf, claude/modest-mayer-h549oh | （2026-12-12 に渡した版から変更） |
 
-## 🟢 渡し済み（35）
+## 🟢 渡し済み（33）
 
 | ファイル | 何のための SQL か | 渡した日 | メモ |
 |---|---|---|---|
@@ -47,7 +49,6 @@
 | `docs/sql/app-settings.sql` | ⚙️ チームの設定（app_settings）— いまは「📇 名刺を AI で読む」の利用開始の確認（ai_card_gate）だけに使う | 2026-12-03 |  |
 | `docs/sql/case-priority.sql` | 案件の優先度（自分だけの優先度・2026-12・js/quote/case-priority.js） | 2026-12-12 |  |
 | `docs/sql/cp-watch.sql` | 🚢 サイバーポート：動静の自動確認（cp-watch）の保存先と「次に確認する案件を選ぶ」仕組み | 2026-12-12 |  |
-| `docs/sql/cp-write-log.sql` | サイバーポートへの書き込みの記録（だれが・いつ・何を作ったか） | 2026-12-12 |  |
 | `docs/sql/email-import-feedback.sql` | 📩 メール取込：行の「評価」の蓄積と、AI が読むための読み取り口（解析パターンを増やすための材料） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/email-import-unread.sql` | 📩 メール取込：「読み取れなかった行」の蓄積（解析パターンを増やすための材料） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | `docs/sql/email-rule-proposals.sql` | 🤖 メール取込：サブコン別の読み取りルールを「AI が提案し、人が採用する」ための仕組み | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
@@ -76,8 +77,7 @@
 | `docs/sql/write-guards.sql` | 書き込みの守り（2026-11・QA で見つかった 2 件） | 2026-11-29 | ユーザーが Supabase で実行済みと連絡 |
 | 🧩 関数 `ai-ocr` | 📷 AI OCR（見積書の画像から料金の明細を読む）用 Edge Function（Supabase / Deno） | 2026-12-12 |  |
 | 🧩 関数 `ai-trainer` | 🎓 AI トレーナー（アプリの使い方の質問に答える）用 Edge Function（Supabase / Deno） | 2026-12-02 | 最新版に差し替え（2026-12-02） |
-| 🧩 関数 `cp-proxy` | 🧪 サイバーポート（Cyber Port Ver.2）用 Edge Function（Supabase / Deno）— 読み取り＋取引の | 2026-12-12 |  |
-| 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | 2026-12-12 |  |
+| 🧩 関数 `news-ask` | 📰 業界ニュース分析：集めた業界紙の記事に質問する Edge Function（Supabase / Deno） | 2026-12-12 | 用語集の同じ意味の確認（PR #986）を反映 |
 
 ## ⛔ 実行しない（不要）（2）
 

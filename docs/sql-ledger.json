@@ -439,7 +439,8 @@
   "fn:news-ask": {
     "status": "applied",
     "date": "2026-12-12",
-    "hash": "35d9c5337f51c51261cf4dd727d6ab271a51550b"
+    "hash": "36aaf904979d8687e7479892499a352a689fe512",
+    "note": "用語集の同じ意味の確認（PR #986）を反映"
   },
   "fn:workfolder": {
     "status": "legacy",
