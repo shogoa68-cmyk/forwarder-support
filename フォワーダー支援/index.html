@@ -70,6 +70,7 @@
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/ops-progress.css">
 <link rel="stylesheet" href="css/ops-mail.css">
+<link rel="stylesheet" href="css/ops-61.css">
 <link rel="stylesheet" href="css/help-req.css">
 <link rel="stylesheet" href="css/case-priority.css">
 <link rel="stylesheet" href="css/card-c3.css">
@@ -2355,6 +2356,9 @@
             <label class="qpd-sort">並び替え
               <select id="qpdSort" onchange="qpdSetSort(this.value)">
                 <option value="updated">更新日（新しい順）</option>
+                <option value="updated_asc">更新日（古い順）</option>
+                <option value="created">作成日（新しい順）</option>
+                <option value="created_asc">作成日（古い順）</option>
                 <option value="prio">優先度の高い順（自分の優先度）</option>
                 <option value="status">ステータス順</option>
                 <option value="who">作業者（最終更新者）</option>
@@ -3692,7 +3696,7 @@
                   <button type="button" class="hz-ai-btn hz-ai-go" onclick="hzAiImport()">⬇ 取り込む</button>
                   <span class="hz-ai-msg" id="hzAiMsg" role="status"></span>
                 </div>
-                <p class="hz-ai-warn">⚠️ AI の読み取りは誤りがあり得ます。取り込んだ内容には「🤖要確認」の印が付くので、SDS・IMDG と照合してから押して「照合済み」にしてください。</p>
+                <p class="hz-ai-warn">⚠️ AI の読み取りは誤りがあり得ます。取り込んだ内容には「🤖要確認」の印が付くので、SDS・IMDG と照合してから押して「照合済み」にしてください。外部の AI に資料を入れるときは、社外秘の資料・お客様の情報を入れてよいか確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>
               </details>
             </div>
 
@@ -4306,6 +4310,7 @@
         <!-- チャットタブ：チーム申し送りメモ -->
         <div class="qsp-pane" id="qspPane-chat">
           <div class="qsp-chat-wrap">
+            <div id="qspMailStrip" class="qsp-mail-strip"></div>
             <div id="qspChatList" class="cp-chat-list qsp-chat-list"></div>
             <div class="cp-chat-input-row qsp-chat-input-row">
               <textarea id="qspChatInput" class="cp-chat-input"
@@ -4527,6 +4532,7 @@
               <span class="ei-head-sp"></span>
               <button type="button" class="ei-store-btn" onclick="eiStoreRaw()" title="解析せず、貼り付けた原文のまま案件として保管します（あとで「📩 未取込」から表に取り込めます）">📝 原文のまま保管（あとで取り込む）</button>
             </div>
+            <p class="ai-safe-warn ei-ai-warn">⚠ AI の読み取りはまちがえることがあります。挿入する前に、金額・通貨・数量を元のメールと見比べてください。上の「🤖 AI 整形用プロンプト」は外部の AI に<b>自分で貼って</b>使うもので、アプリは伏せ字をしません。貼る前にお客様名・担当者・連絡先・署名を消してください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>
         <details class="ei-format-help">
           <summary>💡 高い精度で読める書き方</summary>
           <div class="ei-format-body">
@@ -4972,6 +4978,7 @@
           <button type="button" class="fbr-btn fbr-btn-primary" id="fbrBtnIdea" onclick="fbOpenIdea()" hidden>＋ アイデアを送る</button>
           <button type="button" class="fbr-btn" onclick="fbrReload()" title="最新の状態に更新">↺ 更新</button>
           <button type="button" class="fbr-btn" onclick="fbrCopyForAI()" title="いま表示している内容を Markdown にコピー（Claude に貼り付けて渡せます。メールアドレスは含みません）">📋 AI用にコピー</button>
+          <span class="ai-safe-note fbr-ai-note">AI に貼る前に、お客様名・金額などが報告文に入っていないか確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></span>
         </div>
       </div>
       <div class="fbr-banner" id="fbrBanner" hidden></div>
@@ -5319,6 +5326,8 @@
 <script src="js/quote/cloud-config.js"></script>
 <script src="js/quote/cloud.js"></script>
 <script src="js/quote/dash-top.js"></script>
+<script src="js/quote/ops-ai.js"></script>
+<script src="js/quote/ops-sender.js"></script>
 <script src="js/quote/ops-progress.js"></script>
 <script src="js/quote/ops-mail.js"></script>
 <script src="js/quote/help-req.js"></script>

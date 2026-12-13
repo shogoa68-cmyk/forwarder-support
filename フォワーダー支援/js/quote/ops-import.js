@@ -322,7 +322,7 @@
         '<div class="opi-acts"><button type="button" class="opi-btn opi-btn-pri" data-opi="rule">🔍 決まりで読む</button><small>このブラウザの中だけで読みます（外部に送りません）</small></div>' +
         '<div class="opi-acts"><button type="button" class="opi-btn" data-opi="ai">🤖 AI で読む</button><small>書き方がばらばらで決まりで読めないとき。社名・人名・連絡先を伏せた文を、確認してから外部の AI（Claude）に送ります</small></div>';
     } else {
-      h += '<p class="opi-note">' + (S.via === 'ai' ? '🤖 AI が読んだ結果です。' : '🔍 決まりで読んだ結果です。') + '中身を確かめて、取り込むものにチェックを入れてください。</p>';
+      h += '<p class="opi-note">' + (S.via === 'ai' ? '🤖 AI が読んだ結果です。まちがえていることがあるので、日付は元の文と見比べてください。' : '🔍 決まりで読んだ結果です。') + '中身を確かめて、取り込むものにチェックを入れてください。' + (S.via === 'ai' ? '<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a>' : '') + '</p>';
       if (S.items.length) h += '<h4 class="opi-sh">☑ 作業・締め切り <small>' + S.items.length + '件</small></h4>' +
         '<div class="opi-tools"><button type="button" class="opi-link" data-opi="all" data-v="1">すべて選ぶ</button><button type="button" class="opi-link" data-opi="all" data-v="0">すべて外す</button></div>' +
         '<ul class="opi-list">' + S.items.map((x, k) =>
@@ -387,6 +387,7 @@
       const hh = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : '';
       if (hh) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + hh + '</div>');
     }
+    box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。足す前に、日付と作業の中身を元の文と見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>');   // ⚠ AI を使うときの注意
     const go = typeof window.uiConfirm === 'function'
       ? await window.uiConfirm({ title: '文を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : confirm('外部の AI に送りますか？');

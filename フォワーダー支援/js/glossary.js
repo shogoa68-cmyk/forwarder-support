@@ -268,7 +268,7 @@
       const t = ALL.find(x => keyOf(x.term) === keyOf(d.same_as));
       if (t && keyOf(t.term) !== keyOf(term)) { form.dataset.dupSrc = 'ai'; form.dataset.dupTerm = keyOf(term); showDup(form, { t, why: d.same_reason || '', src: 'ai', already: (t.aliases || []).some(w => keyOf(w) === keyOf(term)) }); }
     }
-    aiNote(form, '<b>🤖 AI の下書きです。</b>間違いがないか確かめて、直してから保存してください。保存すると「AI が作成を支援」の印が付き、みんなで ⭕／❌ を付けられます。' +
+    aiNote(form, '<b>🤖 AI の下書きです。</b>間違いがないか確かめて、直してから保存してください。保存すると「AI が作成を支援」の印が付き、みんなで ⭕／❌ を付けられます。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a>' +
       (d.confidence === 'low' ? '<span class="gl-ai-low">⚠ AI は自信がありません' + (d.note ? '：' + esc(d.note) : '') + '</span>' : d.note ? '<span>メモ：' + esc(d.note) + '</span>' : '') +
       (j.usage ? '<small>' + esc(usageLine(j.usage)) + '</small>' : ''), 'is-ok');
   }

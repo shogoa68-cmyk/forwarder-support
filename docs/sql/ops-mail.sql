@@ -65,6 +65,10 @@ create table if not exists public.ops_chat (
   created_by  text,
   created_at  timestamptz not null default now()
 );
+-- 保存期間（7 日）を過ぎて、添付ファイルを保存領域から消したメール（名前・大きさの記録は残す）
+alter table public.ops_chat add column if not exists files_gone boolean not null default false;
+-- 🤖 第 2 段：AI がメールから読んだこと（受け口 ops-mail-in が書く。作業カードへ入れるのは画面）
+alter table public.ops_chat add column if not exists ai jsonb;
 create index if not exists idx_ops_chat_target on public.ops_chat (target, created_at);
 create unique index if not exists uq_ops_chat_mid on public.ops_chat (target, mid) where mid is not null;
 
@@ -105,7 +109,21 @@ begin
   end if;
 end $$;
 
--- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで） ----------
+-- 受け口の Edge Function（service_role）が読み書きできるように（このプロジェクトは service_role への既定の権限が外れているため、明示する）
+grant select, update on public.ops_mailboxes to service_role;
+grant select, insert, delete on public.ops_chat to service_role;
+grant update (files_gone) on public.ops_chat to service_role;   -- 古い添付を消したしるしだけ
+grant update (ai) on public.ops_chat to service_role;           -- AI が読んだことだけ
+-- AI に案件のまだ済んでいない作業の名前を見せるため、案件（見積・進行）を読むだけ
+do $$
+begin
+  if to_regclass('public.quote_presets') is not null then execute 'grant select on public.quote_presets to service_role'; end if;
+  if to_regclass('public.ops_jobs') is not null then execute 'grant select on public.ops_jobs to service_role'; end if;
+end $$;
+grant select on public.allowed_emails to service_role;
+
+-- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで・7 日で消す） ----------
+-- 消すのは Edge Function ops-mail-in（Storage の API で消す。このプロジェクトは SQL から storage.objects を消せないため、pg_cron は使わない）
 insert into storage.buckets (id, name, public, file_size_limit)
   values ('ops-mail', 'ops-mail', false, 10485760)
   on conflict (id) do nothing;

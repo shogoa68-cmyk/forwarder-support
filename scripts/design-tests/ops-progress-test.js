@@ -24,6 +24,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     opts = opts || {};
     const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
+    // Design 61：進行管理は開くと「📅 週」。この試験は一覧の表示で確かめる（その日のうちは覚える動きを使う）
+    await ctx.addInitScript(() => { try { const t = new Date(); localStorage.setItem('opsView_v1', JSON.stringify({ d: t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'), v: 'list' })); } catch (e) {} });
     await ctx.addInitScript(() => { window.__opsUndoMs = 300; });
     await ctx.addInitScript(() => {
       try { localStorage.setItem('fwd.uiMode', 'detail');  } catch (e) {}
@@ -139,6 +141,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   o = await ops(p, 'B1');
   ok('期限を保存', !!o.s[1].due, o.s[1]);
   // 追加・名前変更・並べ替え・削除
+  await click(p, '#opmHeadAdd [data-opm="addopen"]'); await p.waitForTimeout(300);
   await p.fill('#opmAddIn', '保険の手配'); await click(p, '#opmModal [data-opm="add"]'); await p.waitForTimeout(600);
   o = await ops(p, 'B1');
   ok('作業を追加（末尾）', o.s.length === 9 && o.s[8].l === '保険の手配', o.s.map(x => x.l));
@@ -251,10 +254,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p2.evaluate(() => { const b = document.querySelector('.cat-btn[aria-controls="tab-ops"]'); b.click(); }); await p2.waitForTimeout(2500);
     const n = await p2.evaluate(() => document.querySelectorAll('#opsRoot .opt-row').length);
     ok('いきなり「進行管理」を開いても受注の案件が並ぶ', n >= 3, n);
-    await p2.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B2')); r.querySelector('[data-opt="quote"]').click(); });
+    // Design 61：［💼］は行の［⋯］の中
+    await p2.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B2')); r.querySelector('[data-opt="rmore"]').click(); }); await p2.waitForTimeout(200);
+    await p2.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B2')); r.querySelector('.opt-rmenu [data-opt="quote"]').click(); });
     await p2.waitForTimeout(2000);
     const q = await p2.evaluate(() => ({ tab: document.getElementById('tab-quote-make').classList.contains('active'), ref: (document.getElementById('qf-ref') || {}).value }));
-    ok('「💼 見積」でその案件の見積を開く', q.tab && q.ref === 'R-B2', q);
+    ok('［⋯］→「💼 見積を開く」でその案件の見積を開く', q.tab && q.ref === 'R-B2', q);
     ok('（2 枚目）ページのエラーなし', e2.length === 0, e2);
     await p2.close();
   }

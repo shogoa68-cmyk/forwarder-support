@@ -229,7 +229,7 @@
     body.innerHTML =
       `<div class="je-sec"><div class="je-h">いまの見積で訳せていない文${miss.length ? '（' + miss.length + '件）' : ''}</div>` +
       (miss.length ? `<div class="je-ai-bar"><button type="button" class="je-ai-btn" data-je="ai"${_aiBusy ? ' disabled' : ''}>${_aiBusy ? '🤖 下書きを作っています…' : '🤖 AI で英訳の下書きを作る'}</button>` +
-        `<span class="je-ai-hint">AI が下書きを入れます。確かめて直してから「登録」してください（見積書に AI の訳がそのまま出ることはありません）。</span>` +
+        `<span class="je-ai-hint">AI が下書きを入れます。確かめて直してから「登録」してください（見積書に AI の訳がそのまま出ることはありません）。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></span>` +
         (miss.some(x => _drafts[_key(x.ja)] && _drafts[_key(x.ja)].ai) ? `<button type="button" class="je-ai-all" data-je="addall">確かめた下書きをまとめて登録</button>` : '') + `</div>` : '') +
       (miss.length ? miss.map(x => { const d = _drafts[_key(x.ja)] || {};
         return `<div class="je-row${d.ai ? ' is-ai' : ''}"><div class="je-ja">${_esc(x.ja)}<small>${_esc(x.where.join('・'))}</small></div>` +
@@ -278,6 +278,7 @@
     if (typeof window.aiUsageLoad === 'function') {
       try { const sum = await window.aiUsageLoad(false); const h = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : ''; if (h) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + h + '</div>'); } catch (e) {}
     }
+    box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI の訳はまちがえることがあります。登録する前に、意味が合っているか確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>');   // ⚠ AI を使うときの注意
     const go = await _confirm({ title: '英訳の下書きを AI に作らせますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押してください。'], content: box, okLabel: 'AI に送る（外部に送る）' });
     if (!go) return;
     if (!box.querySelector('.ei-ai-ck').checked) { _toast('送る前の確認にチェックを入れてください（送っていません）', 'warn'); return; }
