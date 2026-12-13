@@ -141,6 +141,7 @@
             '<label><input type="checkbox" class="ao-ck"> 表の中の会社名・人名・区間・本船名・番号は塗った</label>' +
             '<label><input type="checkbox" class="ao-ck"> 社内の決まり・お客様やサブコンとの約束で、料金の表を送ってよいことを確認した</label>' +
           '</fieldset>' +
+          '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。挿入する前に、金額・通貨・数量を元の資料と見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>' +
           '<div class="ao-foot"><button type="button" data-ao="pick">別の画像にする</button><button type="button" class="ao-primary" id="aoSend" data-ao="send" disabled>AI で読む（外部に送る）</button></div>' +
         '</div>' +
         '<input type="file" id="aoFile" accept="image/*,application/pdf,.pdf" hidden>' +

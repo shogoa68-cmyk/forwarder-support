@@ -114,7 +114,7 @@
         (src.length ? '<div class="cpn-dh">根拠にした記事・資料</div><ul class="cpn-list">' + src.map(itemHtml).join('') + '</ul>' : '') +
         ((res.followups || []).length ? '<div class="cpn-fu">' + res.followups.map(f => '<button type="button" class="cpn-mini" data-cpn="fu" data-q="' + esc(f) + '">' + esc(f) + '</button>').join('') + '</div>' : '') + '</div>';
     }
-    return '<div class="cpn-ask"><p class="cpn-note">サイバーポートの記事・年表・資料のうち、質問に関係しそうなもの（10 件まで）を AI に読ませて答えます。答えはチームの質問（業界ニュースの「📚 チームの質問」）にも残ります。</p>' +
+    return '<div class="cpn-ask"><p class="cpn-note">サイバーポートの記事・年表・資料のうち、質問に関係しそうなもの（10 件まで）を AI に読ませて答えます。答えはチームの質問（業界ニュースの「📚 チームの質問」）にも残ります。答えはまちがえることがあるので、大事な判断の前は元の記事・資料で確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>' +
       '<textarea id="cpnAskQ" class="cpn-input cpn-ta" rows="3" maxlength="400" placeholder="例）CONPAS の予約はどの港で必須になった？／サイバーポートの API で何が取れる？"' + (A.busy ? ' disabled' : '') + '>' + esc(A.q) + '</textarea>' +
       '<div class="cpn-askbar"><button type="button" class="cpn-btn is-pri" data-cpn="ask"' + (A.busy ? ' disabled' : '') + '>質問する</button></div>' + out + '</div>';
   }
