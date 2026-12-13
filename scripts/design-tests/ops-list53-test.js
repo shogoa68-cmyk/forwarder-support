@@ -122,15 +122,29 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(400);
   await p.evaluate(d => { const i = document.querySelector('#opmModal .opm-step .opm-due[data-i="1"]'); i.value = d; i.dispatchEvent(new Event('change', { bubbles: true })); }, await p.evaluate(() => window.__iso(0))); await p.waitForTimeout(500);
   // チェックリスト（Design 53 の 5・6）
-  ok('締め切りは作業の上の 1 行の帯（表はたたむ）', await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-dl-band'), st = document.querySelector('#opmModal .opm-steps'); return !!b && getComputedStyle(document.querySelector('#opmModal .opm-dl-body')).display === 'none' && (b.compareDocumentPosition(st) & Node.DOCUMENT_POSITION_FOLLOWING); }));
+  ok('左右 2 列：左に作業・右の列に「📅 予定」（締め切りの編集の表は隠す・Design 61）', await p.evaluate(() => { const st = document.querySelector('#opmModal .opm-main .opm-steps'), pl = document.querySelector('#opmModal .opm-side .opm-plan'); if (!st || !pl || document.querySelector('#opmModal .opm-dl-body')) return false; if (innerWidth <= 600) return !!document.querySelector('#opmModal .opm-ptabs [data-v="plan"]') && pl.getClientRects().length === 0; return pl.getBoundingClientRect().left >= st.getBoundingClientRect().right; }));
   ok('作業の行：☑・作業名・期限（未定）・担当なし・［⋯］', await p.evaluate(() => { const li = document.querySelectorAll('#opmModal .opm-step')[3]; return !!li && /未定/.test(li.querySelector('.opm-step-due').textContent) && /担当なし/.test(li.querySelector('.opm-step-who').textContent) && !!li.querySelector('[data-opm="menu"]') && !li.querySelector('.opm-tools'); }));
   ok('期限を入れた作業は「11/30 今日」の形', await p.evaluate(() => /今日/.test(document.querySelectorAll('#opmModal .opm-step')[1].querySelector('.opm-step-due').textContent)));
+  // Design 61 段階 2：見出しの右＝進み具合・［＋ 追加 ▾］・［📘 手順書］・［⋯］・［✕］（スマホは下に固定の［＋ 追加］［📘 手順書］［⋯］とタブ）
+  if (W > 600) {
+    ok('見出しの右に 進み具合→［＋ 追加 ▾］→［📘 手順書］→［⋯］→［✕］', await p.evaluate(() => { const q = s => document.querySelector('#opmModal .opm-head ' + s); const xs = ['.opm-head-prog', '#opmHeadAdd', '.opm-head-man', '.opm-head-more', '.opm-x'].map(q); return xs.every(Boolean) && xs.every((e, k) => !k || e.getBoundingClientRect().left >= xs[k - 1].getBoundingClientRect().right - 1); }));
+    await p.evaluate(() => document.querySelector('#opmHeadAdd [data-opm="menu"]').click()); await p.waitForTimeout(200);
+    ok('［＋ 追加 ▾］の中に 作業を追加・メール・メモから読み取る・締め切りを追加', await p.evaluate(() => { const m = document.querySelector('#opmHeadAdd .opm-menu'); return !m.hidden && ['addopen', 'import', 'dladdopen'].every(a => !!m.querySelector('[data-opm="' + a + '"]')); }));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(150);
+    ok('作業の表の上の文字リンク・下の追加欄は出さない', await p.evaluate(() => !document.querySelector('#opmModal .opm-imp-link, #opmModal .opm-add-link') && !document.getElementById('opmAddIn')));
+  } else {
+    ok('スマホ：見出しのボタンは隠し、下に固定の［＋ 追加］［📘 手順書］［⋯］（48px）', await p.evaluate(() => { const hb = document.getElementById('opmHeadAdd'); const bs = [...document.querySelectorAll('#opmPhBar > .opm-btn, #opmPhBar > .opm-ph-w > .opm-btn')]; return hb.getClientRects().length === 0 && bs.length === 3 && bs.every(b => b.getBoundingClientRect().height >= 48); }));
+    ok('スマホ：タブ［☑ 作業｜📅 予定｜✉️］・最初は作業', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-ptab')].map(b => b.dataset.v).join() === 'work,plan,mail' && document.querySelector('#opmModal .opm-ptab.is-on').dataset.v === 'work'));
+    await p.evaluate(() => document.querySelector('#opmModal .opm-ptab[data-v="plan"]').click()); await p.waitForTimeout(250);
+    ok('スマホ：［📅 予定］で予定の箱だけ（作業の表は隠す）', await p.evaluate(() => document.querySelector('#opmModal .opm-plan').getClientRects().length > 0 && document.querySelector('#opmModal .opm-steps').getClientRects().length === 0 && document.querySelector('#opmModal .opm-sbox-mail').getClientRects().length === 0));
+    await p.evaluate(() => document.querySelector('#opmModal .opm-ptab[data-v="work"]').click()); await p.waitForTimeout(250);
+  }
   ok('説明文は「?」の中（最初は出さない）', await p.evaluate(() => !document.querySelector('#opmModal .opm-note')));
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="help"]').click()); await p.waitForTimeout(200);
   ok('「?」で説明が出る', await p.evaluate(() => !!document.querySelector('#opmModal .opm-note')));
   ok('基幹 ID・手がかりは下に畳む', await p.evaluate(() => { const d = document.querySelector('#opmModal details.opm-more'); return !!d && !d.open && !!d.querySelector('.oid-sec'); }));
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="dltoggle"]').click()); await p.waitForTimeout(300);
-  ok('帯を押すと表が開き、空の日付は「未定」', await p.evaluate(() => getComputedStyle(document.querySelector('#opmModal .opm-dl-body')).display !== 'none' && [...document.querySelectorAll('#opmModal .opm-dl-row .opm-dw.is-empty .opm-dw-un')].some(e => getComputedStyle(e).display !== 'none')));
+  ok('［編集］で締め切りの表が開き、空の日付は「未定」', await p.evaluate(() => getComputedStyle(document.querySelector('#opmModal .opm-dl-body')).display !== 'none' && [...document.querySelectorAll('#opmModal .opm-dl-row .opm-dw.is-empty .opm-dw-un')].some(e => getComputedStyle(e).display !== 'none')));
   await shot('checklist', '#opmModal .opm-box');
   await p.evaluate(() => document.querySelectorAll('#opmModal .opm-step [data-opm="menu"]')[2].click()); await p.waitForTimeout(200);
   const menu = await p.evaluate(() => { const m = document.querySelector('#opmModal .opm-menu:not([hidden])'); return m ? [...m.querySelectorAll('button')].map(b => b.textContent) : null; });

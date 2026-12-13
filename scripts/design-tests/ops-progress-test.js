@@ -141,6 +141,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   o = await ops(p, 'B1');
   ok('期限を保存', !!o.s[1].due, o.s[1]);
   // 追加・名前変更・並べ替え・削除
+  await click(p, '#opmHeadAdd [data-opm="addopen"]'); await p.waitForTimeout(300);
   await p.fill('#opmAddIn', '保険の手配'); await click(p, '#opmModal [data-opm="add"]'); await p.waitForTimeout(600);
   o = await ops(p, 'B1');
   ok('作業を追加（末尾）', o.s.length === 9 && o.s[8].l === '保険の手配', o.s.map(x => x.l));

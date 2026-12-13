@@ -189,7 +189,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('Esc はこの画面だけ閉じる（チェックリストは開いたまま）', await dom(p, () => document.getElementById('opiModal').hidden && !document.getElementById('opmModal').hidden));
     // ---- 編集中の案件では出さない ----
     await p.evaluate(() => window.opsOpen('B4')); await p.waitForTimeout(400);
-    ok('他の人が編集中の案件には出さない', await dom(p, () => !document.querySelector('#opmModal [data-opm="import"]')));
+    ok('他の人が編集中の案件には出さない（［＋ 追加 ▾］ごと隠す）', await dom(p, () => document.getElementById('opmHeadAdd').hidden && !document.querySelector('#opmPhBar [data-opm="import"]') && !document.querySelector('#opmBody [data-opm="import"]')));
     ok('ページのエラーなし', !errs.length, errs);
     await ctx.close();
   }

@@ -110,8 +110,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
   ok('チェックリストに「✉️ メール・チャット」の帯', /メール・チャット/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
-  ok('帯は締め切り・作業より上（マイルストーンの上）', await p.evaluate(() => { const b = document.querySelector('#opmModal .omc-bar'), s = document.querySelector('#opmModal .opm-steps-h'); return !!b && !!s && !!(b.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); }));
-  ok('まだ何もない案件は「まだありません」', /まだありません/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('右の列の「✉️ メール・チャット」の箱に出る（Design 61）', await p.evaluate(() => !!document.querySelector('#opmModal .opm-side .opm-sbox-mail .omc-bar [data-omc="open"]')));
+  ok('まだ何もない案件は「まだありません。…CC に入れると届きます」', /まだありません/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
 
   await click('#opmModal .omc-bar [data-omc="open"]'); await p.waitForTimeout(400);
   ok('［開く］でチャットの画面が出る（チェックリストの上）', await p.evaluate(() => { const m = document.getElementById('omcModal'); return !!m && !m.hidden && +getComputedStyle(m).zIndex > +getComputedStyle(document.getElementById('opmModal')).zIndex; }));
@@ -198,6 +198,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   ok('Esc でチャットだけ閉じる', await p.evaluate(() => document.getElementById('omcModal').hidden && !document.getElementById('opmModal').hidden));
   ok('閉じると帯の件数が更新（4 件）', /4 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('箱に最新の 1 件（だれ・いつ・1 行）', await p.evaluate(() => { const l = document.querySelector('#opmModal .omc-bar .omc-bar-last'); return !!l && !!l.querySelector('.omc-bar-who').textContent.trim() && /\d+\/\d+ \d\d:\d\d/.test(l.querySelector('small').textContent); }), await txt('#opmModal .omc-bar'));
 
   // 止める → また受け取る
   await click('#opmModal .omc-bar [data-omc="open"]'); await p.waitForTimeout(400);

@@ -38,30 +38,43 @@
     return !!f && (tr.includes(f) || tr.includes('@' + (f.split('@')[1] || '')));
   };
   const dt = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
-  const countOf = (list, box) => ({ n: list.length, unk: list.filter(m => m.kind === 'mail' && !isKnown(m, box)).length });
+  // 帯（チェックリストの右の列の箱）に出す数と、最新の 1 件（だれ・いつ・1 行）
+  const countOf = (list, box) => {
+    const last = list[list.length - 1] || null, ml = (last && last.mail) || {};
+    const line = last ? String((last.kind === 'mail' && ml.subject) || last.body || '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    return { n: list.length, unk: list.filter(m => m.kind === 'mail' && !isKnown(m, box)).length,
+      last: last ? { mail: last.kind === 'mail', who: last.kind === 'mail' ? (ml.name || ml.from || '（差出人不明）') : nameOf(last.created_by), at: last.created_at || '', line } : null };
+  };
 
   // ---- チェックリストの帯 ----
+  // Design 61：右の列の箱＝見出し「✉️ メール・チャット」＋右上の［開く ›］、下に最新の 1 件（無ければ案内）
   function barInner(t) {
-    const c = CNT.get(t);
-    return '<span class="omc-bar-t">✉️ メール・チャット</span>' +
-      (c ? '<span class="omc-bar-n">' + (c.n ? c.n + ' 件' : 'まだありません') + '</span>' + (c.unk ? '<span class="omc-bar-unk">⚠ 未確認の差出人 ' + c.unk + '</span>' : '') : '') +
-      '<button type="button" class="opm-btn omc-bar-open" data-omc="open" data-t="' + esc(t) + '">開く</button>';
+    const c = CNT.get(t), L = c && c.last;
+    return '<div class="omc-bar-h"><span class="omc-bar-t">✉️ メール・チャット</span>' +
+      (c && c.n ? '<span class="omc-bar-n">' + c.n + ' 件</span>' : '') +
+      '<button type="button" class="opm-link omc-bar-open" data-omc="open" data-t="' + esc(t) + '">開く ›</button></div>' +
+      (c && c.unk ? '<span class="omc-bar-unk">⚠ 未確認の差出人 ' + c.unk + '</span>' : '') +
+      (L ? '<div class="omc-bar-last"><span class="omc-bar-who">' + (L.mail ? '✉ ' : '💬 ') + esc(L.who) + '</span><small>' + esc(dt(L.at)) + '</small><span class="omc-bar-line">' + esc(L.line || '（本文なし）') + '</span></div>'
+        : c ? '<p class="omc-bar-none">まだありません。案件のアドレスを CC に入れると届きます。</p>' : '');
   }
+  // スマホのタブ［✉️ N］の数（まだ数えていなければ 0）
+  window.opsMailCount = t => { const c = CNT.get(t); return c ? c.n : 0; };
   window.opsMailBarHtml = function (target, opt) {
     if (!target) return '';
     if (!CNT.has(target)) loadCount(target);
     return '<div class="omc-bar" data-t="' + esc(target) + '" data-title="' + esc((opt && opt.title) || '') + '">' + barInner(target) + '</div>';
   };
+  function paintTabs(t) { const c = CNT.get(t); document.querySelectorAll('#opmModal .opm-ptab[data-v="mail"]').forEach(b => { b.textContent = '✉️' + (c && c.n ? ' ' + c.n : ' メール'); }); }
   function paintBars(t) { document.querySelectorAll('.omc-bar').forEach(b => { if (b.dataset.t === t) b.innerHTML = barInner(t); }); }
   async function loadCount(t) {
     const c = client(); if (!c || LOADING.has(t)) return;
     LOADING.add(t);
     try {
       const [ch, bx] = await Promise.all([
-        c.from('ops_chat').select('id,kind,mail').eq('target', t).order('created_at', { ascending: true }).limit(500),
+        c.from('ops_chat').select('id,kind,body,mail,created_by,created_at').eq('target', t).order('created_at', { ascending: true }).limit(500),
         c.from('ops_mailboxes').select('token,target,active,trusted').eq('target', t).limit(1),
       ]);
-      if (!ch.error) { CNT.set(t, countOf(ch.data || [], (bx.data || [])[0] || null)); paintBars(t); }
+      if (!ch.error) { CNT.set(t, countOf(ch.data || [], (bx.data || [])[0] || null)); paintBars(t); paintTabs(t); }
     } catch (e) { /* 何もしない（帯は「開く」だけ） */ }
     LOADING.delete(t);
   }
@@ -105,7 +118,7 @@
     if (!$('omcModal')) return;
     $('omcModal').hidden = true;
     stopLive();
-    if (S.target) { CNT.set(S.target, countOf(S.list, S.box)); paintBars(S.target); }
+    if (S.target) { CNT.set(S.target, countOf(S.list, S.box)); paintBars(S.target); paintTabs(S.target); }
   }
   async function load() {
     const c = client(), t = S.target; if (!t) return;
