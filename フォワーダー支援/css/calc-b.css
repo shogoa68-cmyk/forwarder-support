@@ -195,7 +195,12 @@ html #sub-calc { display: none !important; }
   .cb-dock { display: flex; gap: 8px; position: fixed; left: 0; right: 0; bottom: var(--cb-dock-b, 60px); z-index: 900;
     padding: 8px 12px; background: var(--cb-surface); border-top: 1px solid var(--cb-bd); }
   .cb-dock .cb-primary { flex: 1 1 auto; height: 44px; }
-  .cb-dock .cb-icon { width: 48px; height: 44px; border: 1px solid var(--pol-sec-bd, #98a2b3); border-radius: 6px; background: var(--cb-surface); font-size: 18px; }
+  .cb-dock .cb-icon { min-width: 64px; height: 44px; padding: 0 8px; border: 1px solid var(--pol-sec-bd, #98a2b3); border-radius: 6px; background: var(--cb-surface); font-size: 18px;
+    display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; line-height: 1.1; }
+  .cb-dock .cb-icon .cb-icon-t { display: block; font-size: 11px; font-weight: 600; color: var(--cb-ink); }
+  .cb-dock .cb-icon.is-stale { opacity: .45; }
+  /* 箱を押すと、その結果が下の帯の対象になる（スマホは箱のボタンが無いため） */
+  .cb-box[tabindex] { cursor: pointer; }
   html:not(.home-on) .cb-dock { --cb-dock-b: 0px; }
   #tab-calc.cb-on.active { padding-bottom: 140px; }
   body.hf-cb:not(#hfz):not(.hfz) .fb-quick-fab { bottom: calc(var(--cb-dock-b-fab, 60px) + 72px) !important; }
@@ -216,3 +221,13 @@ html #sub-calc { display: none !important; }
 
 /* 計算に入れなかった行の知らせ（2026-12） */
 #tab-calc .cb-echo.cb-echo-warn{white-space:pre-line;color:#9a4a06}
+
+/* 結果を出したあとに入力が変わった（古い結果）：箱を薄くし、もう一度計算するよう知らせる（2026-12） */
+#tab-calc .cb-stale-note { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: #fff4e5; color: #9a4a06; font-size: 13px; font-weight: 600; }
+#tab-calc .cb-stale-note[hidden] { display: none; }
+#tab-calc #cbResult.cb-stale .cb-res-grid { opacity: .45; }
+#tab-calc .cb-pick-hint { display: none; margin: 0 0 8px; font-size: 12px; color: var(--cb-mute); }
+#tab-calc .cb-box[tabindex]:focus-visible { outline: 2px solid var(--cb-pri); outline-offset: 2px; }
+/* 個数が空・0・小数で、直して計算した欄 */
+#tab-calc .cb-root input.cb-bad { border-color: #c2410c !important; background: #fff4e5; }
+@media (max-width: 600px) { #tab-calc .cb-pick-hint { display: block; } }
