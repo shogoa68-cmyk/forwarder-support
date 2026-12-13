@@ -16,12 +16,13 @@
 //   ブラウザからは呼ばない。JWT の検証はオフで置き、代わりにヘッダー x-purge-secret の合言葉で確かめる。
 //
 // 必要な「秘密の設定」（Edge Functions → Secrets・リポジトリには絶対に書かない）
-//   STORAGE_PURGE_SECRET … 24 文字以上のランダムな文字列。Vault の storage_purge_secret と同じ値
+//   STORAGE_PURGE_SECRET … （任意）24 文字以上のランダムな文字列。Vault の storage_purge_secret と同じ値。
+//     置かなければ、Vault の storage_purge_secret と比べる（storage_purge_check・こちらが標準）
 //   ※ SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY は Supabase が自動で渡す
 // 手順は docs/古いファイルの自動削除.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { MAX_ROUNDS, PICK_LIMIT, REMOVE_CHUNK, checkSecret, chunk, groupByBucket } from './logic.ts';
+import { MAX_ROUNDS, PICK_LIMIT, REMOVE_CHUNK, checkSecret, chunk, cleanSecret, groupByBucket } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -33,7 +34,16 @@ const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ ok: false, error: 'method' }, 405);
-  const chk = checkSecret(Deno.env.get('STORAGE_PURGE_SECRET'), req.headers.get('x-purge-secret'));
+  // 合言葉の確かめ方は 2 通り：①Secrets の STORAGE_PURGE_SECRET（あればこちら）
+  //   ②無ければ、データベースの Vault（storage_purge_secret）と比べる（storage_purge_check）＝合言葉が人の手を通らない
+  const given = req.headers.get('x-purge-secret');
+  let chk: 'ok' | 'not_configured' | 'bad_secret';
+  if (cleanSecret(Deno.env.get('STORAGE_PURGE_SECRET'))) chk = checkSecret(Deno.env.get('STORAGE_PURGE_SECRET'), given);
+  else if (!cleanSecret(given)) chk = 'bad_secret';
+  else {
+    const { data, error } = await admin.rpc('storage_purge_check', { p_secret: cleanSecret(given) });
+    chk = error || data === null ? 'not_configured' : data === true ? 'ok' : 'bad_secret';
+  }
   if (chk === 'not_configured') { console.error(JSON.stringify({ event: 'purge_not_configured' })); return json({ ok: false, error: 'not_configured' }, 503); }
   if (chk !== 'ok') return json({ ok: false, error: 'unauthorized' }, 401);
 
