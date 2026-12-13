@@ -45,7 +45,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
         quote_comments: [], quote_preset_links: [], master_votes: [], synonym_groups: [], master_details: [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [],
       };
       Object.assign(db.quote_presets[0].data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
-      Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）' });
+      Object.assign(db.quote_presets[0].data.fields, { z2Pol: 'Tokyo', z2Pod: 'Shanghai' });
+      Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）', z2Pol: 'Los Angeles', z2Pod: 'Narita' });
+      db.quote_presets[1].data.fields['qf-ops'] = JSON.stringify({ v: 1, tpl: 'imp-air', s: [
+        { id: 'i1', l: '到着案内の確認', d: false, at: '', by: '', due: iso(1) },
+      ], dl: [] });
       db.quote_presets[0].data.fields['qf-ops'] = JSON.stringify({ v: 1, tpl: 'exp-fcl', s: [
         { id: 's1', l: 'ブッキング依頼', d: false, at: '', by: '', due: iso(2) },
         { id: 's2', l: '本船出港', d: false, at: '', by: '', due: '', dk: 'd2' },
@@ -127,6 +131,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('週のカード：明日の CY カットは締め切りのカード（📅）', (W[t1] || []).some(c => /is-dl/.test(c.c) && /📅 CY カット/.test(c.t)), W[t1]);
     ok('週のカード：作業の期限（ブッキング依頼）は作業のカード', (W[t2] || []).some(c => /is-step/.test(c.c) && /ブッキング依頼/.test(c.t)), W[t2]);
     ok('週のカード：済んだ SI カットは薄く（is-done）', (W[t0] || []).some(c => /is-done/.test(c.c) && /SI カット/.test(c.t)), W[t0]);
+    // 地名：揚げ地（着く港・空港）を大きく。輸入は日本側（2026-12 ユーザーの希望）
+    const PL = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .owk-card')].map(c => ({ t: c.textContent, b: (c.querySelector('.owk-pl-b') || {}).textContent || '', s: (c.querySelector('.owk-pl-s') || {}).textContent || '' })));
+    ok('週のカード：輸出は仕向地（SHANGHAI）を大きく', PL.some(c => /輸出 FCL/.test(c.t) && c.b === 'SHANGHAI' && c.s === 'TOKYO →'), PL);
+    ok('週のカード：輸入は日本側（NARITA）を大きく、積み地は小さく', PL.some(c => /輸入 AIR/.test(c.t) && c.b === 'NARITA' && c.s === 'LOS ANGELES →'), PL);
     ok('週のカード：REF# 未入力・輸送モードの札「🚢 輸出 FCL」', (W[t1] || []).some(c => /REF# 未入力/.test(c.t) && /輸出 FCL/.test(c.t)), W[t1]);
     ok('⚠ 過ぎたもの の帯（3 日前の ETD）', await p.evaluate(() => { const o = document.querySelector('#opsRoot .owk-over'); return !!o && /過ぎたもの/.test(o.textContent) && /ETD/.test(o.textContent); }));
     const ti0 = await p.evaluate(() => document.getElementById('owkTitle').textContent);

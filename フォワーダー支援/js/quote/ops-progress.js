@@ -2555,8 +2555,10 @@
     const p = placesOf(x), imp = ['imp', 'ie'].includes(dirKind(x));
     if (!p.pol && !p.pod) return '';
     const sm = t => '<span class="owk-pl-s">' + esc(t) + '</span>', bg = t => '<span class="owk-pl-b" title="' + esc(t) + '">' + esc(t) + '</span>';
-    if (imp) return '<span class="owk-pl">' + (p.pol ? bg(p.pol) : '') + (p.pod ? sm('→ ' + p.pod) : '') + '</span>';
-    return '<span class="owk-pl">' + (p.pol ? sm(p.pol + ' →') : '') + (p.pod ? bg(p.pod) : '') + '</span>';
+    // 揚げ地（着く港・空港）を大きく：輸入なら日本側、輸出なら相手の国（2026-12 ユーザーの希望で輸入も揚げ地に）
+    // 片方しか無いときは、その 1 つを大きく
+    if (!p.pod) return '<span class="owk-pl' + (imp ? ' is-imp' : '') + '">' + bg(p.pol) + '</span>';
+    return '<span class="owk-pl' + (imp ? ' is-imp' : '') + '">' + (p.pol ? sm(p.pol + ' →') : '') + bg(p.pod) + '</span>';
   }
   function wkRefHtml(x) {
     const id = idsOf(x)[0];
