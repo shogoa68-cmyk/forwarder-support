@@ -823,7 +823,7 @@
           '<button type="button" class="in-btn in-btn-s in-busy-stop" data-in="askstop">■ やめる</button></div></div>' : '') +
       '</div>' + '<div id="inQHintBox">' + hintHtml() + '</div>' +
       '<form class="in-askbar" data-in="askform"><textarea class="in-askq" id="inAskQ" rows="1" maxlength="600" placeholder="' + (ST.ask.busy ? '答えが出たら、次の質問を書けます' : '記事について質問する（Enter で送る・Shift+Enter で改行）') + '" aria-label="質問"' + (ST.ask.busy ? ' disabled' : '') + '></textarea><button type="submit" class="in-btn in-btn-pri"' + (ST.ask.busy ? ' disabled' : '') + '>送る</button></form>' +
-      '<p class="in-asknote">送るのは質問の文と記事の id だけ。お客様の名前などは書かないでください。' + (h.length ? ' <button type="button" class="in-link" data-in="askclear">最初から</button>' : '') + '</p>' +
+      '<p class="in-asknote">送るのは質問の文と記事の id だけ。お客様の名前などは書かないでください。答えはまちがえることがあるので、大事な判断の前は元の記事で確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a>' + (h.length ? ' <button type="button" class="in-link" data-in="askclear">最初から</button>' : '') + '</p>' +
       '</section>' + teamSide() + '</div>';
   }
   // 答えの 1 文目（読み込み済みの答えだけ。一覧では答えの本文を読まない＝通信量のため）
@@ -1120,7 +1120,7 @@
         (tags ? '<div class="in-tags">' + tags + '</div>' : '') +
         relHtml(r) +
         (window.Glossary ? '<p class="in-gl-hint">📖 分からない言葉は、<b>文字を選ぶ</b>と用語集に登録できます。<button type="button" class="in-link" data-in="gladd">＋ 用語を足す</button></p>' : '') +
-        '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。</p>' +
+        '<p class="in-note">要約・分類は Claude が記事から作ったものです。大事な判断の前は、元の記事で確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>' +
       '</div>' +
       '<div class="in-modal-rx">' + rxBox(r) + '</div>';
   }
@@ -1298,7 +1298,7 @@
     const aq = $('inAskQ'), aqv = aq ? aq.value : '', aqf = aq && document.activeElement === aq ? aq.selectionStart : null;
     root.innerHTML = '<header class="in-head"><div class="in-head-l"><h1 class="in-h1">📰 業界ニュース</h1>' +
         '<span class="in-lead">業界紙の記事を、営業の目線でまとめています' + (ok ? ' ・ 最新 ' + esc(fmtDay(latest)) + ' ' + dayCount(latest) + ' 本' : '') + '</span>' +
-        '<details class="in-help"><summary aria-label="この画面について" title="この画面について">?</summary><div class="in-help-b">業界紙（日本海事新聞）の記事を毎朝 AI が読み、1 本ずつ「まとめ・要点・営業での使い方・重要度・テーマ」に分けています。直近 180 日・' + ST.rows.length + ' 本。<br>「今日のまとめ」で朝の 2 分、「記事を探す」で言葉・テーマから探し、「調べる」でトレンド・運賃・チームの関心・つながり・AI への質問を見られます。記事の中身は社内だけで見られます。<br>題名を押すと、右に中身が開きます（スマホは下から）。開いた記事は既読になり、「未読」の札が消えます。<br>👁 は チームで読んだ人数。名前は出ません。</div></details></div>' +
+        '<details class="in-help"><summary aria-label="この画面について" title="この画面について">?</summary><div class="in-help-b">業界紙（日本海事新聞）の記事を毎朝 AI が読み、1 本ずつ「まとめ・要点・営業での使い方・重要度・テーマ」に分けています。直近 180 日・' + ST.rows.length + ' 本。<br>「今日のまとめ」で朝の 2 分、「記事を探す」で言葉・テーマから探し、「調べる」でトレンド・運賃・チームの関心・つながり・AI への質問を見られます。記事の中身は社内だけで見られます。<br>題名を押すと、右に中身が開きます（スマホは下から）。開いた記事は既読になり、「未読」の札が消えます。<br>👁 は チームで読んだ人数。名前は出ません。<br>要約・分類・答えは AI（Claude）が作ったもので、まちがえていることがあります。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></div></details></div>' +
         '<button type="button" class="in-btn in-btn-ic" data-in="reload" aria-label="更新（記事を読み直す）" title="更新（記事を読み直す）"' + (ST.loading ? ' disabled' : '') + '>↻</button></header>' +
       tabsHtml(ok) +
       '<div class="in-body">' + (ST.view === 'cp' ? '<div id="inCpNews"></div>' : !ok ? emptyHtml() : ST.view === 'search' ? viewSearch() : ST.view === 'trend' ? viewTrend() : ST.view === 'rates' ? viewRates() : ST.view === 'interest' ? viewInterest() : ST.view === 'link' ? viewLink() : ST.view === 'ask' ? viewAsk() : viewToday()) + '</div>';

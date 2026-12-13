@@ -133,7 +133,46 @@
   // 本文の中のリンク（[文字](#manual:id)）はトレーナーの答えなど、マニュアルの画面の外でも効かせる
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a.man-link'); if (!a || e.defaultPrevented) return;
-    if (a.closest('#manRoot')) return;
-    e.preventDefault(); manualOpen(a.dataset.man);
+    if (a.closest('#manRoot') || a.closest('#manPeek')) return;
+    e.preventDefault();
+    if (a.classList.contains('ai-safe-link')) { manualPeek(a.dataset.man); return; }   // 作業中の画面は閉じずに、上に小窓で出す
+    manualOpen(a.dataset.man);
   });
+
+  // ---------- 章を小窓で読む（AI を使うときの注意など・2026-12） ----------
+  //   取り込み・確認の画面を閉じると、切り抜いた画像や読み取った結果が消えてしまう。
+  //   そこで、いまの画面はそのままにして、いちばん上に章の本文だけを出す。［📘 マニュアルで開く］で画面ごと移る。
+  function peekKey(e) {
+    if (e.key !== 'Escape' || !$('manPeek')) return;
+    e.preventDefault(); e.stopImmediatePropagation(); closePeek();
+  }
+  function closePeek() {
+    const p = $('manPeek'); if (!p) return;
+    const back = p.__back; p.remove(); window.removeEventListener('keydown', peekKey, true);
+    try { back && back.focus && back.focus({ preventScroll: true }); } catch (e) {}
+  }
+  function manualPeek(id) {
+    const c = byId(id); if (!c) { manualOpen(id); return; }
+    closePeek();
+    const ov = document.createElement('div');
+    ov.id = 'manPeek'; ov.className = 'man-peek';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'manPeekH');
+    ov.innerHTML = '<div class="man-peek-box"><div class="man-peek-head"><h2 id="manPeekH">📘 ' + esc(c.title) + '</h2>' +
+      '<button type="button" class="man-peek-x" data-peek="close" aria-label="閉じる（Esc）" title="閉じる（Esc）">✕</button></div>' +
+      '<div class="man-peek-body man-body">' + c.html + '</div>' +
+      '<div class="man-peek-foot"><button type="button" class="man-btn" data-peek="full">📘 マニュアルで開く</button><button type="button" class="man-btn man-btn-pri" data-peek="close">閉じる</button></div></div>';
+    ov.__back = document.activeElement;
+    ov.addEventListener('click', (e) => {
+      if (e.target === ov) { closePeek(); return; }
+      const b = e.target.closest('[data-peek]');
+      if (b) { e.preventDefault(); if (b.dataset.peek === 'full') { closePeek(); manualOpen(id); } else closePeek(); return; }
+      const l = e.target.closest('a.man-link');   // 本文の中の別の章へのリンクは、小窓の中で切り替える
+      if (l) { e.preventDefault(); manualPeek(l.dataset.man); }
+    });
+    document.body.appendChild(ov);
+    window.addEventListener('keydown', peekKey, true);
+    const x = ov.querySelector('.man-peek-x'); if (x) x.focus({ preventScroll: true });
+  }
+  window.manualPeek = manualPeek;
+  window.manualPeekClose = closePeek;
 })();

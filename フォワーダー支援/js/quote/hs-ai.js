@@ -92,7 +92,7 @@
     });
     if (r.questions.length) h += '<div class="hsa-qs"><b>分類を決めるのに確かめたいこと</b><ul>' + r.questions.map(q => '<li>' + esc(q) + '</li>').join('') + '</ul></div>';
     if (r.note) h += '<div class="hsa-note">📌 ' + esc(r.note) + '</div>';
-    h += '<div class="hsa-disc">AI の推測は目安です。正式な分類は、WEBタリフ・税関の事前教示・通関業者で確かめてください。</div>';
+    h += '<div class="hsa-disc">AI の推測は目安です。正式な分類は、WEBタリフ・税関の事前教示・通関業者で確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></div>';
     const u = (typeof window.aiUsageText === 'function' && st.usage) ? window.aiUsageText(st.usage) : '';
     if (u) h += '<div class="hsa-usage">' + esc(u) + '</div>';
     return h + '</div>';

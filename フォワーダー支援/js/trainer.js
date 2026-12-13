@@ -73,7 +73,7 @@
         '<div class="trn-log" id="trnLog" aria-live="polite"></div>' +
         '<div class="trn-status" id="trnStatus" hidden></div>' +
         '<form class="trn-form" id="trnForm"><textarea id="trnQ" rows="2" placeholder="例）LCL の見積はどう作る？" aria-label="質問"></textarea><button type="submit" class="trn-send" id="trnSend">送る</button></form>' +
-        '<p class="trn-note">🔒 質問の文と、いま開いている画面の名前だけを送ります。お客様名・金額などは書かないでください。</p>' +
+        '<p class="trn-note">🔒 質問の文と、いま開いている画面の名前だけを送ります。お客様名・金額などは書かないでください。AI の答えはまちがえることがあります。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>' +
         '<div class="trn-fb"><span>アプリへのご意見・ご要望もここから送れます</span><div class="trn-fb-btns"><button type="button" class="trn-fb-btn" data-trn="idea">💡 ご意見・要望を送る</button><button type="button" class="trn-fb-btn" data-trn="bug">🐞 不具合を伝える</button></div></div>' +
       '</div>' +
       '<div class="trn-pane" id="trnLearn" hidden></div>' +
@@ -162,6 +162,7 @@
     if (t.dataset.trnTab) return setTab(t.dataset.trnTab);
     if (t.dataset.trnQ) return ask(t.dataset.trnQ);
     if (t.dataset.lesson) return startLesson(t.dataset.lesson);
+    if (t.classList.contains('ai-safe-link')) return;   // AI を使うときの注意は、パネルを閉じずに小窓で出す（manual.js manualPeek）
     if (t.dataset.man != null) { e.preventDefault(); close(); if (window.manualOpen) window.manualOpen(t.dataset.man); }
   }
 

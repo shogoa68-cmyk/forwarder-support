@@ -238,7 +238,7 @@
     if (r.incotermsPlace) info.push('指定地：' + r.incotermsPlace);
     const tot = r.totals || {};
     if (tot.pieces || tot.kg || tot.cbm) info.push('合計：' + [tot.pieces && tot.pieces + ' 個', tot.kg && tot.kg + ' kg', tot.cbm && tot.cbm + ' CBM'].filter(Boolean).join('・'));
-    body.innerHTML = '<p class="ra-desc">読み取った内容です（' + (st.by === 'ai' ? '🤖 AI' : '🔍 AI を使わずに読みました') + '）。<b>チェックした項目だけ</b>欄に入れます。値は直せます。' +
+    body.innerHTML = '<p class="ra-desc">読み取った内容です（' + (st.by === 'ai' ? '🤖 AI' : '🔍 AI を使わずに読みました') + '）。<b>チェックした項目だけ</b>欄に入れます。値は直せます。' + (st.by === 'ai' ? '<span class="ai-safe-note">AI の読み取りはまちがえることがあります。港・貿易条件・貨物は元の依頼と見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></span>' : '') +
       (cur.routes ? '<br>航路がすでに ' + cur.routes + ' 本あるため、積み港・揚げ港・キャリアは<b>新しい航路として追加</b>します（採用はあとで選んでください）。' : '') + '</p>' +
       (rows.length ? '<table class="ra-tbl"><thead><tr><th class="ra-ck"><span class="ra-sr">入れる</span></th><th>項目</th><th>読み取った値</th><th>いまの値</th></tr></thead>' +
         sec('🙋 依頼されていること（① 基本の一覧に入ります）', g('req')) + sec('🧭 ルート', g('route')) + sec('📍 集荷地・配送先', g('place')) + sec('📦 貨物', g('cargo')) + sec('📝 メモ', g('memo')) + '</table>'
@@ -366,6 +366,7 @@
       const h = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : '';
       if (h) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + h + '</div>');
     }
+    box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。欄に入れる前に、港・貿易条件・貨物を元の依頼と見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>');   // ⚠ AI を使うときの注意
     const go = typeof window.uiConfirm === 'function'
       ? await window.uiConfirm({ title: '依頼の文を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : confirm('外部の AI に送りますか？');

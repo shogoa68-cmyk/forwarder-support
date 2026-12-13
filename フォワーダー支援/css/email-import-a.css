@@ -140,6 +140,7 @@ body.ei-open { overflow: hidden; }
 /* 保管だけのとき：段・確認・下の帯を出さない（保管のボタンは主ボタンの見た目） */
 #tab-quote-make #emailImportBox.ei-store-only .ei-steps,
 #tab-quote-make #emailImportBox.ei-store-only .ei-ai-btn,
+#tab-quote-make #emailImportBox.ei-store-only .ei-ai-warn,
 #tab-quote-make #emailImportBox.ei-store-only .ei-help-btn,
 #tab-quote-make #emailImportBox.ei-store-only .ei-paste-h,
 #tab-quote-make #emailImportBox.ei-store-only .ei-paste-sub,

@@ -276,7 +276,7 @@
       <div class="mc-prev" id="mcPrev" hidden><canvas id="mcCanvas"></canvas><button type="button" class="mc-btn" data-mc="rot">↻ 回す</button></div>
       <label class="mc-agree"><input type="checkbox" id="mcAgree"> この名刺の画像を AI（Anthropic・米国）に送ります。名刺 1 枚だけが写っていて、関係のないものは写っていません</label>
       <div class="mc-sendrow"><button type="button" class="mc-btn mc-pri" id="mcSend" data-mc="send" disabled>AI で読む（外部に送る）</button><span class="mc-usage" id="mcUsage"></span></div>
-      <div class="mc-note">画像はアプリに保存しません。読み取った結果は下の欄に入るので、確かめてから「担当者に追加」を押してください。</div>
+      <div class="mc-note">画像はアプリに保存しません。読み取った結果は下の欄に入るので、確かめてから「担当者に追加」を押してください。AI の読み取りはまちがえることがあります（とくに電話番号・メールアドレス）。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></div>
     </div>`;
     $('mcFile').addEventListener('change', onFile);
     $('mcAgree').addEventListener('change', syncSend);
