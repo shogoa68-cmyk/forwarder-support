@@ -123,3 +123,6 @@
 .omc-imp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
 .omc-imp small { color: var(--text-muted, #667085); font-size: 12px; }
 .omc-imp.is-off { margin-top: 6px; }
+/* 一覧のカードの申し送り：アドレスの帯 */
+.ccc-mailstrip:empty { display: none; }
+.ccc-mailstrip .omc-qs { margin: 4px 0 6px; padding: 6px 8px; }
