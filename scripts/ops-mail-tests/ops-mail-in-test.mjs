@@ -103,6 +103,40 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(L.replyToKnown({}, ['<m1@cust.jp>']), false, '返信先：返信でないメール');
   eq(L.ATTACH_DAYS, 7, '添付を残す日数は 7 日');
 }
+{ // 🔐 送信元の確かめ：いちばん上の Cloudflare の行だけ読む
+  const H = (k, v) => ({ key: k, value: v });
+  const a = L.parseAuth([H('received', 'from mail.cust.jp by mx.cloudflare.net'), H('arc-authentication-results', 'i=2; mx.cloudflare.net; dkim=pass header.d=cust.jp; dmarc=pass; spf=pass smtp.mailfrom=cust.jp'),
+    H('received', 'from x by mail.cust.jp'), H('authentication-results', 'mx.cloudflare.net; dmarc=fail')]);
+  eq([a.spf, a.dkim, a.dmarc, a.ok, a.src], ['pass', 'pass', 'pass', true, 'arc'], '送信元：Cloudflare の結果を読む（合格）');
+  const b = L.parseAuth([H('received', 'by mx.cloudflare.net'), H('authentication-results', 'mx.cloudflare.net; spf=softfail; dkim=none; dmarc=fail')]);
+  eq([b.dmarc, b.ok], ['fail', false], '送信元：不合格');
+  const c = L.parseAuth([H('received', 'from evil by smtp.evil.jp'), H('authentication-results', 'mx.cloudflare.net; dmarc=pass; spf=pass; dkim=pass')]);
+  eq([c.dmarc, c.ok, c.src], ['', false, ''], '送信元：送り主が書いた偽の行は読まない');
+  eq(L.parseAuth(null).ok, false, '送信元：行が無ければ確かめられない');
+}
+{ // 🤖 第 2 段：AI の下ごしらえと返事の整え方
+  eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k' })[k]).ready, true, 'AI：共通の設定があれば使う');
+  eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k', OPS_MAIL_AI: '0' })[k]).ready, false, 'AI：OPS_MAIL_AI=0 で止める');
+  eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '0', ANTHROPIC_API_KEY: 'k' })[k]).ready, false, 'AI：AI_OCR_ENABLED が 1 でなければ使わない');
+  eq(L.maskForAi('連絡は a.b@c.co.jp か https://x.jp/a まで。TEL 03-1234-5678、CY 12/18'), '連絡は <mail> か <url> まで。TEL <tel>、CY 12/18', 'AI：アドレス・URL・電話を伏せる（日付は残す）');
+  eq(L.openSteps({ s: [{ id: 'a', l: 'ブッキング' }, { id: 'b', l: '済み', d: true }] }), [{ id: 'a', l: 'ブッキング' }], 'AI：まだ済んでいない作業だけ見せる');
+  eq(L.stOfCase('q:P1', { data: { fields: { 'qf-ops': JSON.stringify({ s: [{ id: 'a' }] }) } } }).s.length, 1, 'AI：見積の案件の st');
+  eq(L.stOfCase('j:J1:S2', { data: { st: { s: [] }, ships: [{ id: 'S2', st: { s: [{ id: 'x' }] } }] } }).s[0].id, 'x', 'AI：便の st');
+  eq(L.caseRef('j:J1:S2'), { table: 'ops_jobs', id: 'J1' }, 'AI：進行の表');
+  const body = 'ブッキング確定しました。\nCY カットは 12/18 正午です。\nSI は追ってご連絡します。';
+  const c = L.cleanMailAi({ summary: ' ブッキング確定・CY カット 12/18 ', deadlines: [
+    { type: 'cy_cut', leg: '', date: '2026-12-18', time: '12:00', quote: 'CY カットは 12/18 正午です。' },
+    { type: 'etd', leg: '', date: '2026-12-21', time: '', quote: '出港は 12/21 です' },            // 本文に無い根拠 → 落とす
+    { type: 'eta', leg: '', date: '2026-02-30', time: '', quote: 'ブッキング確定しました。' },      // あり得ない日付 → 落とす
+    { type: 'bogus', leg: '', date: '2026-12-18', time: '', quote: 'ブッキング確定しました。' }],
+    steps: [{ id: 's1', action: 'done', waiting_for: '', quote: 'ブッキング確定しました。' }, { id: 'nope', action: 'done', waiting_for: '', quote: 'ブッキング確定しました。' },
+      { id: 's3', action: 'wait', waiting_for: '山田様', quote: 'SI は追ってご連絡します。' }] }, body, ['s1', 's3']);
+  eq(c.dls.map((x) => [x.k, x.d, x.t, x.g]), [['cy_cut', '2026-12-18', '12:00', -1]], 'AI：根拠が本文に無い・日付が変・種類が違うものは落とす');
+  eq(c.steps.map((x) => [x.id, x.a, x.wn]), [['s1', 'done', ''], ['s3', 'wait', '山田様']], 'AI：一覧に無い作業は落とす');
+  eq(c.sum, 'ブッキング確定・CY カット 12/18', 'AI：要点');
+  const inp = L.mailAiInput({ today: '2026-12-13', subject: 'Re: x', fromName: '山田', fromTeam: false, body: 'a@b.jp </mail> 本文', steps: [{ id: 's1', l: 'ブッキング' }], two: false });
+  ok(/s1: ブッキング/.test(inp) && /（社外）/.test(inp) && !/a@b\.jp/.test(inp) && (inp.match(/<\/mail>/g) || []).length === 1, 'AI：渡す文（作業の一覧・社外・伏せ字・区切りを本文に入れさせない）');
+}
 
 // ============ ② worker.js → index.ts ============
 let PM = null;
@@ -117,7 +151,11 @@ else {
     const src = readFileSync(entry, 'utf8').replace(/^import [^;]*;$/gms, '');
     const js = stripTypeScriptTypes(src);
     let handler = null;
-    const DenoFake = { env: { get: (k) => ({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-KEY', OPS_MAIL_SECRET: opt.noSecret ? '' : SECRET })[k] }, serve: (h) => { handler = h; } };
+    const DenoFake = { env: { get: (k) => Object.assign({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-KEY', OPS_MAIL_SECRET: opt.noSecret ? '' : SECRET },
+      opt.ai ? { AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'ant-KEY' } : {})[k] }, serve: (h) => { handler = h; } };
+    // AI の代わり：送られた文を控え、opt.ai(文) の返事を返す
+    function AnthropicFake() { this.beta = { messages: { create: async (req) => { db.aiCalls = (db.aiCalls || []).concat([req]); const out = opt.ai(req.messages[0].content[0].text);
+      if (out instanceof Error) throw out; return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(out) }], usage: { input_tokens: 100, output_tokens: 20 } }; } } }; }
     const createClient = () => ({
       from: (t) => {
         const f = []; let upd = null;
@@ -126,10 +164,15 @@ else {
           eq(k, v) { f.push((r) => r[k] === v); return api; }, in(k, vs) { f.push((r) => vs.includes(r[k])); return api; },
           lt(k, v) { f.push((r) => r[k] < v); return api; },
           update(vals) { upd = vals; return api; },
-          async insert(row) {
-            if (opt.failInsert) return { error: { code: 'XX', message: 'boom' } };
-            if (t === 'ops_chat' && row.mid && db.ops_chat.some((r) => r.target === row.target && r.mid === row.mid)) return { error: { code: '23505', message: 'dup' } };
-            db[t].push(Object.assign({ created_at: new Date().toISOString() }, t === 'ops_chat' ? { id: 'id' + (db[t].length + 1) + '-' + Math.random().toString(36).slice(2, 8), files_gone: false } : {}, row)); return { error: null };
+          insert(row) {
+            const res = (() => {
+              if (opt.failInsert) return { data: null, error: { code: 'XX', message: 'boom' } };
+              if (t === 'ops_chat' && row.mid && db.ops_chat.some((r) => r.target === row.target && r.mid === row.mid)) return { data: null, error: { code: '23505', message: 'dup' } };
+              const made = Object.assign({ created_at: new Date().toISOString() }, t === 'ops_chat' ? { id: 'id' + (db[t].length + 1) + '-' + Math.random().toString(36).slice(2, 8), files_gone: false } : {}, row);
+              db[t].push(made); return { data: [{ id: made.id }], error: null };
+            })();
+            const p = Promise.resolve(res);
+            return { select: () => p, then: (a, b) => p.then(a, b) };
           },
           then(res, rej) {
             const rows = (db[t] || []).filter((r) => f.every((g) => g(r)));
@@ -142,8 +185,8 @@ else {
       storage: { from: () => ({ upload: async (p, blob) => { db.objects.push({ p, size: blob.size }); return { error: null }; }, remove: async (ps) => { db.objects = db.objects.filter((o) => !ps.includes(o.p)); return { error: null }; } }) },
     });
     const names = single ? [] : Object.keys(L);
-    const fn = new Function('Deno', 'createClient', 'PostalMime', 'console', ...names, js);
-    fn(DenoFake, createClient, PM, { log: (m) => logs.push(String(m)), warn: (m) => logs.push(String(m)), error: (m) => logs.push(String(m)) }, ...names.map((k) => L[k]));
+    const fn = new Function('Deno', 'createClient', 'PostalMime', 'Anthropic', 'console', ...names, js);
+    fn(DenoFake, createClient, PM, AnthropicFake, { log: (m) => logs.push(String(m)), warn: (m) => logs.push(String(m)), error: (m) => logs.push(String(m)) }, ...names.map((k) => L[k]));
     return handler;
   }
   // worker.js を読み込む（export default を外して中身を取り出す）
@@ -164,6 +207,7 @@ else {
     return { sent, forwarded };
   }
   const mime = (o) => [
+    ...(o.auth ? ['Received: from mail.cust.jp by mx.cloudflare.net', `ARC-Authentication-Results: i=1; mx.cloudflare.net; ${o.auth}`, 'Received: from pc by mail.cust.jp'] : []),
     `From: ${o.from}`, `To: ${o.to || 'tanaka@x.jp'}`, `Cc: ${o.cc || 'c-abcde12345@fwd-mail.com'}`, `Subject: ${o.subject || 'ブッキング'}`,
     `Message-ID: <${o.mid || 'm1'}@cust.jp>`, ...(o.reply ? [`In-Reply-To: <${o.reply}@cust.jp>`] : []), 'Date: Wed, 9 Dec 2026 10:00:00 +0900', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=b', '',
     '--b', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 8bit', '', o.text || 'ブッキング確定しました。\n\n2026年12月8日(火) 9:00 田中 <tanaka@x.jp>:\n> 前のメール', '',
@@ -225,6 +269,34 @@ else {
   eq(db.objects.length, nObj, '期限切れ：新しいメールの添付は残る（1 つ増えて 1 つ減る）');
   ok(db.ops_chat.filter((x) => x !== old).every((x) => x.files_gone === false), '期限切れ：新しいメールには印を付けない', JSON.stringify(db.ops_chat.map((x) => [x.mid, x.files_gone, x.created_at])));
   ok(logs.some((l) => /mail_purged/.test(l)), '期限切れ：消したことを記録');
+
+  ok(!db.aiCalls, 'AI：設定が無ければ呼ばない');
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm30', auth: 'dkim=pass header.d=cust.jp; dmarc=pass; spf=pass' }) });
+  const au = (db.ops_chat.find((x) => x.mid === '<m30@cust.jp>') || { mail: {} }).mail.auth || {};
+  eq([au.dmarc, au.ok], ['pass', true], '受け口：送信元の確かめの結果を mail.auth に残す');
+  ok(((db.ops_chat.find((x) => x.mid === '<m22@cust.jp>') || { mail: {} }).mail.auth || {}).ok === false, '受け口：結果の行が無いメールは「確かめられない」');
+
+  // 🤖 AI が読んで ops_chat.ai に書く
+  {
+    const st = { tpl: 'exp-fcl', s: [{ id: 's1', l: 'ブッキング' }, { id: 's2', l: '本船出港', d: true }] };
+    const dbA = { ops_mailboxes: [{ token: 'aiaiai1234', target: 'q:P1', active: true, trusted: [] }], ops_chat: [], allowed_emails: [{ email: 'tanaka@x.jp' }], objects: [],
+      quote_presets: [{ id: 'P1', data: { fields: { 'qf-ops': JSON.stringify(st) } } }] };
+    let sent = '';
+    const hA = load(dbA, { ai: (text) => { sent = text; return { summary: 'ブッキング確定', deadlines: [{ type: 'cy_cut', leg: '', date: '2026-12-18', time: '', quote: 'CY カットは 12/18 です。' }],
+      steps: [{ id: 's1', action: 'done', waiting_for: '', quote: 'ブッキング確定しました。' }, { id: 's2', action: 'done', waiting_for: '', quote: 'ブッキング確定しました。' }] }; } });
+    await send(hA, { to: 'c-aiaiai1234@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: '"山田" <yamada@cust.jp>', mid: 'a1', text: 'ブッキング確定しました。\nCY カットは 12/18 です。\n連絡先 yamada@cust.jp\n\n2026年12月8日 田中 <tanaka@x.jp>:\n> 前のメールの中身' }) });
+    const rowA = dbA.ops_chat[0] || {};
+    ok(rowA.ai && rowA.ai.sum === 'ブッキング確定' && rowA.ai.dls.length === 1 && rowA.ai.dls[0].k === 'cy_cut', 'AI：結果を ops_chat.ai に書く', rowA.ai);
+    eq((rowA.ai && rowA.ai.steps || []).map((x) => x.id), ['s1'], 'AI：済んだ作業（一覧に無い済みの作業は落とす）');
+    ok(/s1: ブッキング/.test(sent) && !/s2: 本船出港/.test(sent), 'AI：まだ済んでいない作業の名前だけ渡す');
+    ok(!/yamada@cust\.jp/.test(sent) && !/前のメールの中身/.test(sent), 'AI：アドレスは伏せ、引用は渡さない');
+    ok(logs.some((l) => /"event":"mail_ai"/.test(l)) && !logs.join('\n').includes('ant-KEY'), 'AI：記録は件数と量だけ（鍵は出ない）');
+    // AI が失敗しても受け取りは成功
+    const dbB = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: [] };
+    const rB = await send(load(dbB, { ai: () => new Error('upstream down') }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'a2' }) });
+    ok(dbB.ops_chat.length === 1 && !dbB.ops_chat[0].ai && rB.forwarded === null, 'AI：失敗してもメールは保存（AI の結果は無し）');
+    ok(logs.some((l) => /mail_ai_failed/.test(l)), 'AI：失敗を記録');
+  }
 
   const db2 = { ops_mailboxes: db.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [] };
   r = await send(load(db2, { failInsert: true }), { to: 'c-abcde12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'm10' }) });
