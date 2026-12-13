@@ -111,10 +111,13 @@
     const c = client(), t = S.target; if (!t) return;
     if (!c) { S.loading = false; S.err = 'login'; render(); return; }
     try {
-      const [bx, ch] = await Promise.all([
+      const chatQ = cols => c.from('ops_chat').select(cols).eq('target', t).order('created_at', { ascending: true }).limit(500);
+      let [bx, ch] = await Promise.all([
         c.from('ops_mailboxes').select('token,target,active,trusted').eq('target', t).limit(1),
-        c.from('ops_chat').select('id,kind,body,mail,created_by,created_at').eq('target', t).order('created_at', { ascending: true }).limit(500),
+        chatQ('id,kind,body,mail,ai,created_by,created_at'),
       ]);
+      // AI の列（第 2 段の SQL）がまだ無いときは、無しで読み直す
+      if (ch.error && (ch.error.code === '42703' || /column .*ai/i.test(ch.error.message || ''))) ch = await chatQ('id,kind,body,mail,created_by,created_at');
       if (S.target !== t) return;
       if (isMissing(bx.error) || isMissing(ch.error)) S.missing = true;
       else if (bx.error || ch.error) S.err = (bx.error || ch.error).message || 'error';
@@ -131,6 +134,15 @@
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ops_chat', filter: 'target=eq.' + t }, p => {
           const r = p && p.new; if (!r || r.target !== S.target || S.list.some(x => x.id === r.id)) return;
           S.list.push(r); render(true);
+        })
+        // 🤖 AI の読み取りが済んだ（受け口が ai を書いた）→ 表示を更新し、作業カードへ入れる
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ops_chat', filter: 'target=eq.' + t }, p => {
+          const r = p && p.new; if (!r || r.target !== S.target) return;
+          const m = S.list.find(x => x.id === r.id); if (!m) return;
+          if (r.ai && JSON.stringify(r.ai) !== JSON.stringify(m.ai || null)) {
+            m.ai = r.ai; render();
+            if (typeof window.opsAiSync === 'function') Promise.resolve(window.opsAiSync()).then(() => render(), () => {});
+          }
         })
         .subscribe();
       S.unsub = () => { try { c.removeChannel(ch); } catch (e) { /* 何もしない */ } };
@@ -175,10 +187,33 @@
       ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。元のメールで確かめてください</small></li>'
       : '<li><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small></li>').join('') +
       sk.map(f => '<li class="is-skip">📎 ' + esc(f.n) + '<small>' + (f.why === 'large' ? '大きすぎて保存していません（10MB まで）' : f.why === 'many' ? '数が多いため保存していません' : '保存できませんでした') + '</small></li>').join('') + '</ul>';
+    h += aiHtml(m);
     if (ml.quoted) h += '<button type="button" class="opm-link omc-q-tog" data-omc="quote" data-id="' + esc(m.id) + '" aria-expanded="' + op + '">' + (op ? '▾ 前のメールの引用を隠す' : '▸ 前のメールの引用を表示') + '</button>' +
       (op ? '<div class="omc-quoted">' + linkify(ml.quoted) + '</div>' : '');
     else if (ml.qdrop) h += '<div class="omc-qdrop">前のメールの引用は、このチャットに届いているメールと同じため保存していません</div>';
     return h + '</li>';
+  }
+  // 🤖 AI が読んだこと（受け口 ops-mail-in が書いた ai）：要点・入れた内容・根拠。入れるのは js/quote/ops-progress.js
+  function aiHtml(m) {
+    const a = m.ai; if (!a || typeof a !== 'object') return '';
+    const OA = window.OpsAi, ml = m.mail || {};
+    const items = [].concat((a.dls || []).map(x => ({ t: OA ? OA.changeText({ kind: 'dl', k: x.k, g: x.g, d: x.d }, x.g >= 0) : x.k + ' ' + x.d, q: x.q })),
+      (a.steps || []).map(x => ({ t: x.a === 'done' ? '作業を済みに' : '作業を返事待ちに' + (x.wn ? '（' + x.wn + '）' : ''), q: x.q, id: x.id })));
+    if (a.err) return '<div class="omc-ai is-err">🤖 AI はこのメールを読めませんでした</div>';
+    if (!items.length) return a.sum ? '<div class="omc-ai is-none"><span class="omc-ai-h">🤖 ' + esc(a.sum) + '</span><small>作業カードに入れることはありませんでした</small></div>' : '';
+    const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null;
+    const st = done ? '<em class="omc-ai-st is-done">作業カードに入れました（🤖 の札で確認できます）</em>'
+      : ml.known === false ? '<em class="omc-ai-st is-hold">未確認の差出人のため、自動では入れていません</em><button type="button" class="opm-btn" data-omc="aiapply" data-id="' + esc(m.id) + '">反映する</button>'
+      : '<em class="omc-ai-st">作業カードへ入れています…</em>';
+    return '<div class="omc-ai"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' +
+      '<ul class="omc-ai-l">' + items.map(x => '<li>' + esc(x.t) + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' + st + '</div>';
+  }
+  async function aiApplyNow(id) {
+    const m = S.list.find(x => x.id === id); if (!m || typeof window.opsAiApplyNow !== 'function') return;
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '未確認の差出人のメールです', lines: ['なりすましの可能性もあります。内容を確かめてから入れてください。', 'AI が読んだ内容を作業カードに入れますか？'], okLabel: '反映する' }) : true;
+    if (!ok) return;
+    await window.opsAiApplyNow({ id: m.id, target: S.target, ai: m.ai, mail: m.mail, created_at: m.created_at });
+    render();
   }
   function noteHtml(m) {
     const mine = m.created_by && m.created_by === me();
@@ -297,6 +332,7 @@
     else if (a === 'send') send();
     else if (a === 'del') del(b.dataset.id);
     else if (a === 'file') openFile(b.dataset.id, +b.dataset.i);
+    else if (a === 'aiapply') aiApplyNow(b.dataset.id);
     else if (a === 'quote') { S.open[b.dataset.id] = !S.open[b.dataset.id]; render(); }
   });
 

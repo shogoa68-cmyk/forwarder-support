@@ -225,6 +225,65 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('ページのエラーなし（SQL 未実行）', m2.errs.length === 0, m2.errs);
   await m2.ctx.close();
 
+  // ---------- 🤖 第 2 段：AI がメールから読んだことを作業カードへ（js/quote/ops-ai.js・ops-progress.js aiSync） ----------
+  {
+    const A = await open();
+    const P = A.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    const opsOf = id => P.evaluate(id => { const r = window.__db.quote_presets.find(x => x.id === id); const v = r && r.data.fields['qf-ops']; return v ? JSON.parse(v) : null; }, id);
+    const aiMail = (id, known, ai, extra) => Object.assign({ id, target: 'q:B1', kind: 'mail', body: 'ブッキング確定しました。CY カットは 12/18 です。', created_by: 'yamada@cust.jp', created_at: new Date().toISOString(),
+      mail: { from: 'yamada@cust.jp', name: '山田', subject: 'Re: ブッキング', date: '2026-12-13T01:00:00.000Z', known, files: [] }, ai }, extra || {});
+    await P.evaluate(m => { window.__db.ops_chat = [m]; }, aiMail('A1', true, { v: 1, sum: 'ブッキング確定・CY カット 12/18', dls: [{ k: 'cy_cut', g: -1, d: '2026-12-18', t: '', q: 'CY カットは 12/18 です。' }], steps: [] }));
+    await P.evaluate(() => window.opsAiSync()); await P.waitForTimeout(500);
+    let st = await opsOf('B1');
+    const cut = st && (st.dl || []).find(x => x.k === 'cy_cut');
+    ok('AI：届いた結果を自動で作業カードへ（締め切り・🤖 札・根拠）', !!cut && cut.d === '2026-12-18' && cut.ai && cut.ai.q === 'CY カットは 12/18 です。' && cut.ai.f === '山田' && st.mx.includes('A1'), st && st.dl);
+    ok('AI：保存の記録に「🤖 業務：メール（山田）から AI が…」', await P.evaluate(() => (window.__db.quote_comments || []).some(c => /🤖 業務：メール（山田）から AI が CY カットを 12\/18 に/.test(c.body))), await P.evaluate(() => (window.__db.quote_comments || []).map(c => c.body)));
+    // 済みにする作業（保存された st の作業 id で）
+    const sid = st.s[0].id, slabel = st.s[0].l;
+    await P.evaluate(m => { window.__db.ops_chat.push(m); }, aiMail('A2', true, { v: 1, sum: 'x', dls: [], steps: [{ id: sid, a: 'done', wn: '', q: 'ブッキング確定しました。' }] }));
+    await P.evaluate(() => window.opsAiSync()); await P.waitForTimeout(500);
+    st = await opsOf('B1');
+    const s0 = st.s.find(x => x.id === sid);
+    ok('AI：作業を済みに（AI の印）', s0 && s0.d && s0.by === 'auto:ai' && s0.ai && s0.ai.a === 'done', s0);
+    // 未確認の差出人は自動では入れない
+    await P.evaluate(m => { window.__db.ops_chat.push(m); }, aiMail('A3', false, { v: 1, sum: '振込先の変更', dls: [{ k: 'cy_open', g: -1, d: '2026-12-15', t: '', q: 'CY カットは 12/18 です。' }], steps: [] }));
+    await P.evaluate(() => window.opsAiSync()); await P.waitForTimeout(500);
+    st = await opsOf('B1');
+    ok('AI：未確認の差出人のメールは自動では入れない', !st.mx.includes('A3') && !(st.dl.find(x => x.k === 'cy_open') || {}).d);
+    // チェックリストに 🤖 札・根拠・元に戻す
+    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(600);
+    await C('#opmModal [data-opm="dltoggle"]'); await P.waitForTimeout(200);
+    ok('AI：締め切りの行に 🤖 札', !!(await P.$('#opmModal .opm-dl-row .opm-ai-tag')));
+    ok('AI：済みにした作業にも 🤖 札', !!(await P.$('#opmModal .opm-step .opm-ai-tag')));
+    await C('#opmModal .opm-dl-row .opm-ai-tag'); await P.waitForTimeout(200);
+    ok('AI：札を押すと根拠（メールの文・差出人）', /CY カットは 12\/18 です。/.test(await T('#opmModal .opm-ai-pop') || '') && /山田/.test(await T('#opmModal .opm-ai-pop') || ''), await T('#opmModal .opm-ai-pop'));
+    await C('#opmModal .opm-ai-pop [data-opm="aiundo"]'); await P.waitForTimeout(500);
+    st = await opsOf('B1');
+    ok('AI：［元に戻す］で日付が戻る（札も消える）', !(st.dl.find(x => x.k === 'cy_cut') || {}).d && !(st.dl.find(x => x.k === 'cy_cut') || {}).ai);
+    await C('#opmModal .opm-step .opm-ai-tag'); await P.waitForTimeout(200);
+    await C('#opmModal .opm-ai-pop [data-opm="aiok"]'); await P.waitForTimeout(500);
+    st = await opsOf('B1');
+    ok('AI：［✓ 確認した］で札だけ外す（済みのまま）', st.s.find(x => x.id === sid).d && !st.s.find(x => x.id === sid).ai);
+    // チャット：入れたもの・未確認の［反映する］
+    await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(500);
+    ok('AI：チャットに要点と「作業カードに入れました」', /ブッキング確定・CY カット 12\/18/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ai') || '') && /入れました/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="A1"] .omc-ai'));
+    ok('AI：未確認の差出人は「自動では入れていません」と［反映する］', /自動では入れていません/.test(await T('#omcList .omc-m[data-id="A3"] .omc-ai') || '') && !!(await P.$('#omcList .omc-m[data-id="A3"] [data-omc="aiapply"]')));
+    await C('#omcList .omc-m[data-id="A3"] [data-omc="aiapply"]'); await P.waitForTimeout(300);
+    await P.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /反映する/.test(x.textContent)); b && b.click(); }); await P.waitForTimeout(700);
+    ok('AI：［反映する］（確認のあと）で入る', await P.evaluate(() => !!document.querySelector('#opmModal .opm-dl-row .opm-ai-tag')) && /入れました/.test(await T('#omcList .omc-m[data-id="A3"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="A3"] .omc-ai'));
+    // AI の結果が後から届いた（Realtime の UPDATE）
+    await P.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: JSON.parse(JSON.stringify(m)) })); }, aiMail('A4', true, null));
+    await P.waitForTimeout(250);
+    await P.evaluate(() => { const m = window.__db.ops_chat.find(x => x.id === 'A4'); m.ai = { v: 1, sum: 'VGM の締め切り', dls: [{ k: 'vgm_cut', g: -1, d: '2026-12-17', t: '', q: 'CY カットは 12/18 です。' }], steps: [] }; (window.__rt || []).forEach(r => r.cb({ new: JSON.parse(JSON.stringify(m)) })); });
+    await P.waitForTimeout(900);
+    st = await opsOf('B1');
+    ok('AI：あとから届いた結果も表示し、作業カードへ入れる', /VGM の締め切り/.test(await T('#omcList .omc-m[data-id="A4"] .omc-ai') || '') && (st.dl.find(x => x.k === 'vgm_cut') || {}).d === '2026-12-17', st.dl);
+    ok('ページのエラーなし（AI）', A.errs.length === 0, A.errs);
+    await A.ctx.close();
+  }
+
   await b.close(); srv.close();
   console.log(fails ? '\n❌ NG ' + fails + ' 件' : '\n✅ すべて OK');
   process.exit(fails ? 1 : 0);

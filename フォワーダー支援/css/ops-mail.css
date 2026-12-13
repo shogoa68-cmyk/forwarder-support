@@ -73,3 +73,14 @@
   .omc-x, .omc-bar-open, .omc-send-r .opm-btn { min-height: 44px; }
   .omc-send-r small { display: none; }
 }
+
+/* 🤖 AI が読んだこと（メール連携 第 2 段・2026-12） */
+.omc-ai { margin-top: 8px; padding: 8px 10px; border: 1px solid #ddd6fe; border-radius: 8px; background: #f5f3ff; font-size: 13px; }
+.omc-ai.is-none, .omc-ai.is-err { border-style: dashed; background: transparent; color: var(--text-muted, #667085); }
+.omc-ai-h { display: block; font-weight: 600; color: #5b21b6; }
+.omc-ai.is-none .omc-ai-h { color: inherit; font-weight: 400; }
+.omc-ai-l { margin: 4px 0 4px 18px; padding: 0; }
+.omc-ai-l small { display: block; color: var(--text-muted, #667085); }
+.omc-ai-st { display: inline-block; margin-right: 8px; font-style: normal; font-size: 12px; color: var(--text-muted, #667085); }
+.omc-ai-st.is-done { color: #047857; }
+.omc-ai-st.is-hold { color: #9a3412; }

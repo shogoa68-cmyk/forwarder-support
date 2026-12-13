@@ -65,6 +65,8 @@ check "新しいメールは「添付を消した」印が無い" "f" "$(as serv
 check "受け口（service_role）は「添付を消した」印だけ付けられる" "1" "$(as service_role '' "with u as (update ops_chat set files_gone=true where mid='<m1>' returning 1) select count(*) from u;")"
 check "受け口（service_role）は本文を書き換えられない" "permission denied" "$(as service_role '' "update ops_chat set body='x';" | err)"
 check "メンバーは「添付を消した」印を付けられない" "permission denied" "$(as authenticated member@example.com "update ops_chat set files_gone=false;" | err)"
+check "受け口（service_role）は AI が読んだことを書ける" "1" "$(as service_role '' "with u as (update ops_chat set ai='{\"v\":1}' where mid='<m1>' returning 1) select count(*) from u;")"
+check "メンバーは AI の欄を書き換えられない" "permission denied" "$(as authenticated member@example.com "update ops_chat set ai=null;" | err)"
 check "直せない（追記だけ）" "permission denied" "$(as authenticated member@example.com "update ops_chat set body='y';" | err)"
 check "メンバーは読める" "3" "$(as authenticated member@example.com "select count(*) from ops_chat;")"
 check "チーム外は読めない" "0" "$(as authenticated stranger@example.com "select count(*) from ops_chat;")"
