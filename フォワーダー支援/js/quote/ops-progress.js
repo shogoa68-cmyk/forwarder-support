@@ -553,6 +553,8 @@
       '<button type="button" class="opm-btn" data-opm="card" data-id="' + esc(sm.core.id) + '">カードを開く</button></div>';
     if (!isJob) h += splitSecHtml(_cur.id, ro);
     $('opmHeadMenu').innerHTML = headMenuHtml(isJob, ro);
+    // ✉️ メール・チャット（案件ごとのアドレスと、メールの書き写し・js/quote/ops-mail.js）
+    if (typeof window.opsMailBarHtml === 'function') h += window.opsMailBarHtml(curTarget(), { title: $('opmSub').textContent || '' });
     h += msInlineHtml(st, today);
     h += dlSecHtml(st, ro, today);
     h += '<div class="opm-steps-h"><h4 class="opm-sec-h">☑ 作業<small>作業名を押すと、手順・担当・やりとりのカード</small></h4>' +
