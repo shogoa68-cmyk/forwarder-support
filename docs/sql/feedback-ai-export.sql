@@ -29,7 +29,8 @@ set search_path = public
 as $$
 declare ok boolean;
 begin
-  select (token = p_token) into ok from public.feedback_export_keys where id = 1;
+  -- ほかの合言葉つきの口（email／name／news）と同じく、短い合言葉・置き換え忘れの仮の値（<...>）は受け付けない（2026-12）
+  select (length(token) >= 32 and token not like '<%' and token = p_token) into ok from public.feedback_export_keys where id = 1;
   if not coalesce(ok, false) then return '[]'::jsonb; end if;
   return coalesce((
     select jsonb_agg(to_jsonb(t) order by t.created_at desc)
