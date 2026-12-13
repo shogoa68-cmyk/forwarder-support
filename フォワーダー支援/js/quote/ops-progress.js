@@ -389,7 +389,8 @@
       '<span class="opm-head-more"><button type="button" class="opm-more-b opm-head-mb" data-opm="headmore" aria-haspopup="menu" aria-expanded="false" aria-label="そのほかの操作" title="分納・レギュラー・ひな形から作り直す">⋯</button><div class="opm-menu opm-head-menu" id="opmHeadMenu" role="menu" hidden></div></span>' +
       '<button type="button" class="opm-x" data-opm="close" aria-label="閉じる">✕</button></div>' +
       '<div class="opm-body" id="opmBody"></div>' +
-      '<div class="opm-phbar" id="opmPhBar"></div></div>';
+      '<div class="opm-phbar" id="opmPhBar"></div>' +
+      '<aside class="opm-drawer" id="opmDrawer" role="dialog" aria-modal="false" aria-label="作業カード" hidden></aside></div>';
     document.body.appendChild(ov);
     ov.querySelector('.opm-box').classList.add('is-2col');
     ov.addEventListener('click', e => {
@@ -409,8 +410,9 @@
       else if (act === 'bmadd') { if (typeof window.openAddBmModal === 'function') window.openAddBmModal({ carrier: b.dataset.name }); }
       else if (act === 'bmfile') { if (typeof window.bmOpenFilePath === 'function') window.bmOpenFilePath(b.dataset.path); }
       else if (act === 'menu') toggleMenu(b);
-      else if (act === 'dltoggle') { _cur.dlOpen = !_cur.dlOpen; DLPREF = _cur.dlOpen; render(); }
-      else if (act === 'dladdopen') { _cur.dlOpen = true; _cur.dlAddOpen = true; render(); const t = $('opmDlType'); if (t) t.focus(); }
+      else if (act === 'dltoggle') { _cur.dlOpen = !_cur.dlOpen; DLPREF = _cur.dlOpen; if (_cur.dlOpen) _cur.open = ''; render(); }
+      else if (act === 'dladdopen') { _cur.dlOpen = true; _cur.dlAddOpen = true; _cur.open = ''; render(); const t = $('opmDlType'); if (t) t.focus(); }
+      else if (act === 'drclose') { drawerClose(); }
       else if (act === 'import') { if (typeof window.opsImportOpen === 'function') window.opsImportOpen(); }
       else if (act === 'addopen') { _cur.addOpen = true; render(); const t = $('opmAddIn'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }
       else if (act === 'addclose') { _cur.addOpen = false; render(); }
@@ -421,8 +423,8 @@
       else if (/^ai(ok|undo|take|drop)$/.test(act)) aiAct(act, b.dataset.kind, b.dataset.id);
       else if (act === 'dueclear') setDue(i, '');
       else if (act === 'dlclear') dlSetDate(i, '');
-      else if (act === 'duefocus') { const t = $('opmBody').querySelector('.opm-due[data-i="' + i + '"]'); if (t) { t.focus(); try { t.showPicker(); } catch (e) {} } }
-      else if (act === 'whofocus') { const x = _cur.st.s[i]; if (x) { _cur.open = x.id; onOpenCard(); render(); const w = $('opmBody').querySelector('.opc-who'); if (w) w.focus(); } }
+      else if (act === 'duefocus') { const t = $('opmModal').querySelector('.opm-due[data-i="' + i + '"]'); if (t) { t.focus(); try { t.showPicker(); } catch (e) {} } }
+      else if (act === 'whofocus') { const x = _cur.st.s[i]; if (x) { _cur.open = x.id; onOpenCard(); render(); const w = $('opmModal').querySelector('.opc-who'); if (w) w.focus(); } }
       else if (act === 'toggle') toggle(i);
       else if (act === 'up') move(i, -1);
       else if (act === 'down') move(i, 1);
@@ -445,16 +447,16 @@
       else if (act === 'lnadd') addLinks(i);
       else if (act === 'lndel') delLink(i, +b.dataset.k);
       else if (act === 'whome') setWho(i, me());
-      else if (act === 'gedit') { _cur.gedit = b.dataset.id + '|' + (b.dataset.s || 'all') + '|' + (b.dataset.k || ''); _cur.gnew = false; _cur.gpre = ''; _cur.gsrc = null; render(); const ta = $('opmBody').querySelector('.opc-g-in'); if (ta) ta.focus(); }
-      else if (act === 'gadd') { const x = _cur.st.s[i]; if (x) { _cur.gedit = x.id + '|all|' + (b.dataset.k || ''); _cur.gnew = true; _cur.gpre = ''; _cur.gsrc = null; render(); const ta = $('opmBody').querySelector('.opc-g-in'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } } }
-      else if (act === 'gscope') { const p0 = (_cur.gedit || '').split('|'); const ta = $('opmBody').querySelector('.opc-g-in'); if (ta && _cur.gpre === '') _cur.gpre = ''; _cur.gedit = p0[0] + '|' + (b.dataset.s || 'all') + '|' + (p0[2] || ''); render(); const t2 = $('opmBody').querySelector('.opc-g-in'); if (t2) t2.focus(); }
+      else if (act === 'gedit') { _cur.gedit = b.dataset.id + '|' + (b.dataset.s || 'all') + '|' + (b.dataset.k || ''); _cur.gnew = false; _cur.gpre = ''; _cur.gsrc = null; render(); const ta = $('opmModal').querySelector('.opc-g-in'); if (ta) ta.focus(); }
+      else if (act === 'gadd') { const x = _cur.st.s[i]; if (x) { _cur.gedit = x.id + '|all|' + (b.dataset.k || ''); _cur.gnew = true; _cur.gpre = ''; _cur.gsrc = null; render(); const ta = $('opmModal').querySelector('.opc-g-in'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } } }
+      else if (act === 'gscope') { const p0 = (_cur.gedit || '').split('|'); const ta = $('opmModal').querySelector('.opc-g-in'); if (ta && _cur.gpre === '') _cur.gpre = ''; _cur.gedit = p0[0] + '|' + (b.dataset.s || 'all') + '|' + (p0[2] || ''); render(); const t2 = $('opmModal').querySelector('.opc-g-in'); if (t2) t2.focus(); }
       else if (act === 'gcancel') { _cur.gedit = ''; _cur.gnew = false; _cur.gpre = ''; _cur.gsrc = null; render(); }
       else if (act === 'gsave') saveGuide(i, b.dataset.s || 'all', b.dataset.k || '');
       else if (act === 'gdel') delGuide(i, b.dataset.s || 'all', b.dataset.k || '');
       else if (act === 'chip') { const x = _cur.st.s[i]; if (x) { const c = b.dataset.c; _cur.chip = _cur.chip && _cur.chip.id === x.id && _cur.chip.c === c ? null : { id: x.id, c }; render(); } }
       else if (act === 'rec') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = !_cur.rec[id]; render(); }
       else if (act === 'ctab') { _cur.ctab = _cur.ctab || {}; _cur.ctab[b.dataset.id] = b.dataset.v; render(); }
-      else if (act === 'recwrite') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = true; _cur.ctab = _cur.ctab || {}; _cur.ctab[id] = 'rec'; render(); const ta = $('opmBody').querySelector('.opc-n-in[data-i="' + i + '"]'); if (ta) ta.focus(); }
+      else if (act === 'recwrite') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = true; _cur.ctab = _cur.ctab || {}; _cur.ctab[id] = 'rec'; render(); const ta = $('opmModal').querySelector('.opc-n-in[data-i="' + i + '"]'); if (ta) ta.focus(); }
       else if (act === 'promote') promote(i, b.dataset.t, b.dataset.id);
       else if (act === 'sadd') { const x = _cur.st.s[i]; if (x) { _cur.sampleAdd = { id: x.id, scope: 'all' }; render(); } }
       else if (act === 'sscope') { if (_cur.sampleAdd) { _cur.sampleAdd.scope = b.dataset.s || 'all'; render(); } }
@@ -478,7 +480,7 @@
       if (t.matches('.opc-due')) setDue(+t.dataset.i, t.value);
       if (t.matches('.opc-sample-in')) { const fl = Array.from(t.files || []); t.value = ''; sampleCommit(+t.dataset.i, fl); }
       else if (t.matches('.opc-who')) setWho(+t.dataset.i, t.value);
-      else if (t.matches('.opc-pre-add, .opc-suc-add') && t.value === '__new') { const x = _cur.st.s[+t.dataset.i]; if (x) { _cur.preNew = { id: x.id, suc: t.matches('.opc-suc-add') }; render(); const n = $('opmBody').querySelector('.opc-pre-new'); if (n) n.focus(); } }
+      else if (t.matches('.opc-pre-add, .opc-suc-add') && t.value === '__new') { const x = _cur.st.s[+t.dataset.i]; if (x) { _cur.preNew = { id: x.id, suc: t.matches('.opc-suc-add') }; render(); const n = $('opmModal').querySelector('.opc-pre-new'); if (n) n.focus(); } }
       else if (t.matches('.opc-pre-add') && t.value) setPre(+t.dataset.i, t.value, true);
       else if (t.matches('.opc-suc-add') && t.value) setPre(+t.dataset.i, t.value, true, true);
       else if (t.matches('.opc-sv')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 80); if ((x.sv || '') === v) return; if (v) x.sv = v; else delete x.sv; _cur.gedit = ''; commit(); }
@@ -516,6 +518,7 @@
         e.stopPropagation(); e.__opsHandled = true;
         if ($('opmHeadMenu') && !$('opmHeadMenu').hidden) { headMenu(false); return; }
         if (closeMenus()) return;   // 開いている［⋯］を先に閉じる
+        if (drawerOpen()) { drawerClose(); return; }   // 右の引き出しを先に閉じる（Design 61 段階 3）
         close();
       }
     }, true);
@@ -540,6 +543,24 @@
   }
   const dateIn = (cls, i, v, lbl, dis) => '<span class="opm-dw' + (v ? '' : ' is-empty') + '"><span class="opm-dw-un" aria-hidden="true">未定</span>' +
     '<input type="date" class="' + cls + '" data-i="' + i + '" value="' + esc(v || '') + '" aria-label="' + esc(lbl) + '"' + dis + '></span>';
+  // ---- Design 61 段階 3：右からの引き出し（作業カード／予定の編集）。左の作業の表は見えたまま ----
+  function drawerRender(st, ro, today) {
+    const d = $('opmDrawer'), box = $('opmModal') && $('opmModal').querySelector('.opm-box'); if (!d || !box) return;
+    const ox = _cur.open ? st.s.find(s => s.id === _cur.open) : null;
+    if (_cur.open && !ox) _cur.open = '';
+    const key = ox ? 'c:' + ox.id : _cur.dlOpen ? 'plan' : '';
+    const old = d.querySelector('.opm-dr-body'), keep = old && d.dataset.key === key ? old.scrollTop : 0;
+    if (!key) { d.hidden = true; d.innerHTML = ''; d.dataset.key = ''; box.classList.remove('has-drawer'); return; }
+    d.innerHTML = ox ? cardHtml(ox, st.s.indexOf(ox), st, ro)
+      : '<div class="opm-dr-head"><button type="button" class="opm-dr-back" data-opm="drclose" aria-label="チェックリストへ戻る">‹</button><div class="opc-head-t"><b>📅 予定の編集</b><small>締め切りの日付・メモ・追加</small></div>' +
+        '<button type="button" class="opm-btn opm-dr-ms" data-opm="ms" title="流れの図（マイルストーン）を見る">⤢ 図</button><button type="button" class="opm-x opm-dr-x" data-opm="drclose" aria-label="予定の編集を閉じる">✕</button></div>' +
+        '<div class="opm-dr-body">' + dlSecHtml(st, ro, today) + '</div>';
+    d.hidden = false; d.dataset.key = key; d.setAttribute('aria-label', ox ? '作業カード：' + ox.l : '予定の編集');
+    box.classList.add('has-drawer');
+    const nb = d.querySelector('.opm-dr-body'); if (nb && keep) nb.scrollTop = keep;
+  }
+  function drawerOpen() { return !!(_cur && (_cur.open || _cur.dlOpen)); }
+  function drawerClose() { if (!_cur) return; _cur.open = ''; _cur.dlOpen = false; DLPREF = false; _cur.chip = null; render(); }
   // ---- Design 61 段階 2：チェックリストの部品 ----
   // まとまり（止まっている作業・済んだ作業）を開いているか。済みは 4 件以上なら畳んで始める。開いた作業カードがあれば開く
   function grpOpen(g) {
@@ -615,7 +636,6 @@
             '<button type="button" role="menuitem" data-opm="dup" data-i="' + i + '">複製する</button>' +
             '<button type="button" role="menuitem" class="is-danger" data-opm="del" data-i="' + i + '">削除</button>') +
         '</div></div>' +
-      (open ? cardHtml(x, i, st, ro) : '') +
       '</li>';
   }
   // 並び：① 次の作業 → ② 止まっている作業のまとまり → ③ ほかの作業 → ④ 済んだ作業のまとまり（data-i は保存の並びの番号のまま）
@@ -677,9 +697,8 @@
     if (sm.core) main += '<button type="button" class="opm-ball-ph" data-opm="card" data-id="' + esc(sm.core.id) + '">🏐 ボールは相手側：<b>' + esc(ballOf(sm.core, curCustomer())) + '</b>' + (sm.blocked ? '<small>（あとの ' + sm.blocked + ' 件が待っています）</small>' : '') + '</button>';
     if (_cur.dlOpen === undefined) {   // COLINS の新しい日付があるとき・前に開いたときは、締め切りの編集を開いて始める
       const ctx = _cur.kind === 'job' ? ctxTargets('job', _cur.jobId, _cur.shipId) : ctxTargets('case', _cur.id);
-      _cur.dlOpen = allDls(st).some(x => !x.virt && (dlCandShow(x, dlCand(x, ctx.ts, ctx.dir)) || x.aic)) || DLPREF === true;
+      _cur.dlOpen = allDls(st).some(x => !x.virt && (dlCandShow(x, dlCand(x, ctx.ts, ctx.dir)) || x.aic));   // Design 61 段階 3：引き出しは自動では開かない（COLINS・AI の新しい日付があるときだけ）
     }
-    if (_cur.dlOpen) main += dlSecHtml(st, ro, today);
     main += '<div class="opm-steps-h"><h4 class="opm-sec-h">☑ 作業<small>作業名を押すと、手順・担当・やりとりのカード</small></h4></div>';
     main += '<ol class="opm-steps">' + stepsHtml(st, sm, ro, today) + '</ol>';
     if (!st.s.length) main += '<p class="opm-empty">作業がありません。' + (ro ? '' : '［＋ 追加 ▾］から足してください。') + '</p>';
@@ -693,9 +712,10 @@
     h += '<div class="opm-foot">' + (ro ? '' : '<button type="button" class="opm-link" data-opm="reset">ひな形から作り直す…</button>') +
       '<button type="button" class="opm-link" data-opm="list">📦 進行管理で一覧を見る</button>' +
       '<button type="button" class="opm-btn opm-btn-pri" data-opm="close">閉じる</button></div>';
-    const oldSc = $('opmBody').querySelector('.opm-msi .opm-ms-scroll');
+    const oldSc = $('opmModal').querySelector('.opm-msi .opm-ms-scroll');
     if (oldSc && _cur.msKey === msKeyOf()) _cur.msSL = oldSc.scrollLeft;
     $('opmBody').innerHTML = h;
+    drawerRender(st, ro, today);
     $('opmPhBar').innerHTML = ro ? '' : '<span class="opm-ph-w"><button type="button" class="opm-btn" data-opm="menu" aria-haspopup="menu" aria-expanded="false">＋ 追加</button><div class="opm-menu opm-ph-menu" role="menu" hidden>' + ADD_MENU + '</div></span>' +
       '<button type="button" class="opm-btn" data-opm="manual">📘 手順書</button>' +
       '<span class="opm-ph-w"><button type="button" class="opm-btn" data-opm="menu" aria-haspopup="menu" aria-expanded="false" aria-label="そのほかの操作">⋯</button><div class="opm-menu opm-ph-menu is-r" role="menu" hidden>' + headMenuHtml(isJob, ro) + '</div></span>';
@@ -825,7 +845,7 @@
   const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
   function addLinks(i) {
     if (readOnly()) return; const x = _cur.st.s[i]; if (!x) return;
-    const box = $('opmBody').querySelector('.opm-card[data-step="' + (window.CSS && CSS.escape ? CSS.escape(x.id) : x.id) + '"]') || $('opmBody');
+    const box = $('opmModal').querySelector('.opm-card[data-step="' + (window.CSS && CSS.escape ? CSS.escape(x.id) : x.id) + '"]') || $('opmBody');
     const ui = box.querySelector('.opc-ln-u'), ti = box.querySelector('.opc-ln-t');
     const raw = (ui && ui.value || '').trim(), title = (ti && ti.value || '').trim().slice(0, 60);
     const urls = (raw.match(/https?:\/\/[^\s<>"'、。）)]+/gi) || []).filter(u => !(window.isUnsafeUrl && window.isUnsafeUrl(u)));
@@ -884,7 +904,7 @@
   // 前の作業・後続の作業を、その場で新しく作ってつなぐ（前＝この作業の直前・後続＝直後に入れる）
   function addLinked(i, suc) {
     if (readOnly()) return;
-    const x = _cur.st.s[i], n = $('opmBody').querySelector('.opc-pre-new'); if (!x) return;
+    const x = _cur.st.s[i], n = $('opmModal').querySelector('.opc-pre-new'); if (!x) return;
     const v = (n && n.value || '').trim().slice(0, 60);
     if (!v) { if (n) n.focus(); return; }
     const y = { id: newId(), l: v, d: false, at: '', by: '', due: '' };
@@ -895,7 +915,7 @@
   }
   function rename(i) {
     if (readOnly()) return;
-    const li = $('opmBody').querySelectorAll('.opm-step')[i]; const x = _cur.st.s[i]; if (!li || !x) return;
+    const li = $('opmBody').querySelector('.opm-step[data-i="' + i + '"]'); const x = _cur.st.s[i]; if (!li || !x) return;
     const span = li.querySelector('.opm-step-l');
     const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'opm-rename'; inp.maxLength = 60; inp.value = x.l;
     span.replaceWith(inp); inp.focus(); inp.select();
@@ -1180,27 +1200,19 @@
     const k = kindOf(x), open = _cur.chip && _cur.chip.id === x.id ? _cur.chip.c : '';
     const ka = KINDS.find(a => a[0] === k) || KINDS[0];
     const cust = curCustomer(), svNm = guideScopeName(x, 's');
+    // Design 61 段階 3：右からの引き出し（560px）。見出し → いまの状態 → この案件での設定（表）→ やり方 → 記録 → 下に固定の［✓ この作業を済みにする］
     let h = '<div class="opm-card" data-step="' + esc(x.id) + '">';
-    // 見出し
-    h += '<div class="opc-head"><span class="opc-head-ic">☑</span><div class="opc-head-t"><b>' + esc(x.l) + '</b><small>作業 ' + (i + 1) + ' / ' + st.s.length + (cust ? ' ・ ' + esc(cust) : '') + '</small></div>' +
-      (ro ? '' : '<button type="button" class="opm-link opc-dup" data-opm="dup" data-i="' + i + '">📋 複製</button>') +
-      '<button type="button" class="opm-btn opc-close" data-opm="card" data-id="' + esc(x.id) + '">✕ 閉じる</button></div>';
-    // ① この案件で
+    h += '<div class="opc-head opm-dr-head"><button type="button" class="opm-dr-back" data-opm="card" data-id="' + esc(x.id) + '" aria-label="作業の一覧へ戻る">‹</button>' +
+      '<div class="opc-head-t"><b>' + esc(x.l) + '</b><small>作業 ' + (i + 1) + ' / ' + st.s.length + (cust ? ' ・ ' + esc(cust) : '') + '</small></div>' +
+      (ro ? '' : '<button type="button" class="opm-btn opc-dup" data-opm="dup" data-i="' + i + '">📋 複製</button>') +
+      '<button type="button" class="opm-x opc-close" data-opm="card" data-id="' + esc(x.id) + '" aria-label="作業カードを閉じる">✕</button></div>';
+    h += '<div class="opm-dr-body">';
     const ms = members(); if (x.who && ms.indexOf(x.who) < 0) ms.push(x.who);
     const dls = dlOf(st).filter(d => (d.g || 0) === (String(st.tpl || '').split('+').length > 1 ? legOf(x.l) : 0));
     const dlx = x.dk ? dlOf(st).find(d => d.id === x.dk) : null;
     const pre = preSteps(st, x), suc = sucSteps(st, x);
-    const ws = WSTATE.find(w => w[0] === (x.w || '')) || WSTATE[0];
-    let chips = chipHtml('kind', i, open, (ka[2] ? ka[2] + ' ' : '') + esc(ka[1]) + ' ▾', { tone: k === 'irr' ? 'irr' : '' });
-    chips += x.d ? '<span class="opc-chip is-done">✅ 済み' + (x.at ? ' <small>' + esc(whenText(x.at)) + (x.by ? ' ' + esc(nameOf(x.by)) : '') + '</small>' : '') + '</span>'
-      : chipHtml('state', i, open, '● ' + esc(ws[1]) + (x.w === 'wait' && x.wn ? ' <small>' + esc(x.wn) + '</small>' : '') + ' ▾', { tone: x.w === 'wait' ? 'wait' : '' });
-    chips += x.core ? chipHtml('core', i, open, '🏐 コアポイント' + (x.d ? '（済み）' : ' <small>ボールは ' + esc(ballOf(x, cust)) + ' 側</small>') + ' ▾', { tone: 'core' }) : chipHtml('core', i, open, '＋ コアポイント', { empty: true });
-    chips += x.who ? chipHtml('who', i, open, '👤 ' + esc(nameOf(x.who)) + ' ▾') : chipHtml('who', i, open, '＋ 担当', { empty: true });
-    chips += (x.due || dlx) ? chipHtml('due', i, open, '📅 ' + (x.due ? '期限 ' + md(x.due) : '期限 未定') + (dlx ? ' <small>' + esc(stripLeg(dlLabel(st, dlx))) + 'とつなぐ</small>' : '')) : chipHtml('due', i, open, '＋ 期限・締め切り', { empty: true });
-    chips += pre.length ? chipHtml('pre', i, open, '⛓ 前：' + pre.map(y => esc(y.l) + (y.d ? ' ✓' : '')).join('、')) : chipHtml('pre', i, open, '＋ 前の作業', { empty: true });
-    chips += suc.length ? chipHtml('suc', i, open, '⛓ 後：' + suc.map(y => esc(y.l)).join('、')) : chipHtml('suc', i, open, '＋ 後続の作業', { empty: true });
-    chips += x.sv ? chipHtml('sv', i, open, '🤝 相手：' + esc(x.sv)) : chipHtml('sv', i, open, '＋ 相手', { empty: true });
-    const pnl = (c, inner) => '<div class="opc-pnl" data-c="' + c + '"' + (open === c ? '' : ' hidden') + '>' + inner + '</div>';
+    const PN = {}, pn0 = c => PN[c] || '';
+    const pnl = (c, inner) => (PN[c] = '<div class="opc-pnl" data-c="' + c + '"' + (open === c ? '' : ' hidden') + '>' + inner + '</div>');
     let pn = '';
     pn += pnl('kind', '<div class="opc-row"><span class="opc-l">種類</span><span class="opc-seg opc-kind" role="group" aria-label="作業の種類">' + KINDS.map(a => '<button type="button" data-opm="kind" data-i="' + i + '" data-v="' + a[0] + '" aria-pressed="' + (k === a[0]) + '"' + dis + '>' + (a[2] ? a[2] + ' ' : '') + a[1] + '</button>').join('') + '</span>' +
       (k === 'extc' || k === 'exts' ? '<small class="opc-hint">' + (k === 'extc' ? 'お客様' : 'サブコン') + 'がする作業です。こちらは済んだかを確認してチェックします</small>' : '') + '</div>');
@@ -1225,11 +1237,33 @@
     pn += pnl('sv', '<div class="opc-row"><span class="opc-l">相手（サブコン）</span><input type="text" class="opc-sv" data-i="' + i + '" maxlength="80" list="opcSvList" value="' + esc(x.sv || '') + '" placeholder="例）○○運送（この作業でやりとりする会社）"' + dis + '>' +
       '<datalist id="opcSvList">' + svCandidates().map(v => '<option value="' + esc(v) + '"></option>').join('') + '</datalist>' +
       '<small class="opc-hint">入れると、そのサブコンだけのやり方を書けます</small></div>');
-    h += '<section class="opc-case"><div class="opc-sh"><span>🗂 この案件で</span>' + SCOPE_TAG('case') + '</div><div class="opc-chips">' + chips + '</div>' + pn;
+    // ① いまの状態：［未着手｜作業中｜返事待ち］（済みのときは済んだ日時）＋ボールの 1 行
+    h += '<section class="opc-case"><h5 class="opc-sub">いまの状態</h5>';
+    if (x.d) h += '<div class="opc-done-st">✅ 済み' + (x.at ? ' <small>' + esc(whenText(x.at)) + (x.by ? ' ' + esc(nameOf(x.by)) : '') + '</small>' : '') + '</div>';
+    else {
+      h += '<div class="opc-wseg" role="group" aria-label="いまの状態">' + WSTATE.map(w => '<button type="button" data-opm="wstate" data-i="' + i + '" data-v="' + w[0] + '" aria-pressed="' + ((x.w || '') === w[0]) + '"' + dis + '>' + w[1] + '</button>').join('') + '</div>';
+      if (x.w === 'wait') h += '<label class="opc-wait-r"><span>相手：</span><input type="text" class="opc-wn" data-i="' + i + '" maxlength="80" value="' + esc(x.wn || '') + '" placeholder="例）お客様（INV の確認）"' + dis + '></label>';
+    }
+    h += x.core ? '<div class="opc-ballr"><span>🏐 コアポイント ・ ' + (x.d ? '済み' : 'ボールは <b>' + esc(ballOf(x, cust)) + '</b> 側') + '</span>' + chipHtml('core', i, open, '変える', { tone: 'core' }) + '</div>'
+      : '<div class="opc-ballr is-none">' + chipHtml('core', i, open, '＋ コアポイントにする（ボールは相手側）', { empty: true }) + '</div>';
+    h += pn0('core');
+    // ② この案件での設定：左に名前・右に値の表（押すとその行だけ直せる）
+    const row = (c, lbl, val, empty, extra) => '<div class="opc-tr' + (open === c ? ' is-open' : '') + '"><span class="opc-tl">' + lbl + '</span>' +
+      chipHtml(c, i, open, '<span class="opc-tv-t">' + val + '</span><span class="opc-tv-ic" aria-hidden="true">' + (empty ? '＋' : open === c ? '▴' : '✎') + '</span>', { empty }) + (extra || '') + '</div>' + pn0(c);
+    let sync = '';
+    if (dlx && dlDiff(x, dlx)) sync = '<span class="opc-dlsync"><span class="opc-dlw" title="つないだ締め切りと、この作業の期限の日付が違います">⚠ ' + esc(stripLeg(dlLabel(st, dlx))) + 'は ' + (dlx.d ? md(dlx.d) : '未定') + '</span>' +
+      (ro ? '' : '<span class="opc-sync-w"><button type="button" class="opm-link" data-opm="menu" aria-haspopup="menu" aria-expanded="false">そろえる ▾</button><div class="opm-menu" role="menu" hidden>' +
+        '<button type="button" role="menuitem" data-opm="dlsync" data-i="' + i + '" data-v="dl">締め切りの日付（' + (dlx.d ? md(dlx.d) : 'なし') + '）にそろえる</button>' +
+        '<button type="button" role="menuitem" data-opm="dlsync" data-i="' + i + '" data-v="step">作業の期限（' + (x.due ? md(x.due) : 'なし') + '）にそろえる</button></div></span>') + '</span>';
+    h += '<h5 class="opc-sub">この案件での設定</h5><div class="opc-tbl">' +
+      row('who', '担当', x.who ? '👤 ' + esc(nameOf(x.who)) : '担当を決める', !x.who) +
+      row('due', '期限', x.d ? '—（済み）' : (x.due ? md(x.due) + '（' + relText(x.due, todayStr()) + '）' : '未定') + (dlx ? ' <small>' + esc(stripLeg(dlLabel(st, dlx))) + 'とつなぐ</small>' : ''), !x.due && !dlx, sync) +
+      row('pre', '前の作業', pre.length ? pre.map(y => esc(stripLeg(y.l)) + (y.d ? ' ✓' : '')).join('、') : 'なし', !pre.length) +
+      row('suc', '後の作業', suc.length > 2 ? suc.length + ' 件（' + esc(stripLeg(suc[0].l)) + ' ほか）' : suc.length ? suc.map(y => esc(stripLeg(y.l))).join('、') : 'なし', !suc.length) +
+      row('sv', '相手', x.sv ? '🤝 ' + esc(x.sv) : 'なし', !x.sv) +
+      row('kind', '種類', (ka[2] ? ka[2] + ' ' : '') + esc(ka[1]), false) + '</div>';
     if (k === 'irr') h += '<div class="opc-row opc-irr"><span class="opc-l">何が起きたか</span><textarea class="opc-ir" data-i="' + i + '" rows="2" maxlength="400" placeholder="例）本船の遅延で CY カットが変更になり、搬入をやり直した"' + dis + '>' + esc(x.ir || '') + '</textarea>' +
       (x.ia ? '<small class="opc-hint">追加：' + esc(whenText(x.ia)) + '</small>' : '') + '</div>';
-    if (dlx && dlDiff(x, dlx)) h += '<div class="opc-row opc-dlsync"><span class="opc-dlsync-m">⚠ 締め切り「' + esc(stripLeg(dlLabel(st, dlx))) + '」は ' + (dlx.d ? md(dlx.d) : '日付なし') + '、この作業の期限は ' + (x.due ? md(x.due) : '日付なし') + ' で、日付が違います。正しい日付のほうを選んでください。</span>' +
-      (ro ? '' : '<button type="button" class="opm-btn" data-opm="dlsync" data-i="' + i + '" data-v="dl">締め切りの日付（' + (dlx.d ? md(dlx.d) : 'なし') + '）にそろえる</button><button type="button" class="opm-btn" data-opm="dlsync" data-i="' + i + '" data-v="step">作業の期限（' + (x.due ? md(x.due) : 'なし') + '）にそろえる</button>') + '</div>';
     h += '</section>';
     // スマホだけ：［📖 やり方｜🗂 記録 N］のタブ（開いたときは「やり方」）
     const ctab = (_cur.ctab && _cur.ctab[x.id]) || 'how';
@@ -1328,9 +1362,10 @@
       if (logged) h += '<label class="opc-f-drop"><input type="file" class="opc-f-in" data-i="' + i + '" multiple hidden>＋ ファイルを選ぶ<small>またはここへドラッグ</small></label>';
     }
     h += '</div></div></section>';
-    // スマホだけ：下に固定の［💬 書く］［✓ 済みにする］
-    if (!ro) h += '<div class="opc-mbar">' + (logged && !NOTES.missing ? '<button type="button" class="opm-btn" data-opm="recwrite" data-i="' + i + '" data-id="' + esc(x.id) + '">💬 書く</button>' : '') +
-      '<button type="button" class="opm-btn opm-btn-pri" data-opm="toggle" data-i="' + i + '">' + (x.d ? '↩ 済みを取り消す' : '✓ 済みにする') + '</button></div>';
+    h += '</div>';   // .opm-dr-body
+    // いちばん下に固定：［✓ この作業を済みにする］（済みなら［↩ 済みを取り消す］）
+    if (!ro) h += '<div class="opc-foot">' + (logged && !NOTES.missing ? '<button type="button" class="opm-btn opc-foot-w" data-opm="recwrite" data-i="' + i + '" data-id="' + esc(x.id) + '">💬 書く</button>' : '') +
+      '<button type="button" class="opm-btn opc-done-b' + (x.d ? ' is-undo' : '') + '" data-opm="toggle" data-i="' + i + '">' + (x.d ? '↩ 済みを取り消す' : '✓ この作業を済みにする') + '</button></div>';
     return h + '</div>';
   }
   // ⛓ 前の作業・後続の作業の欄（作業カードの中）
@@ -1360,6 +1395,7 @@
   function toggleCard(id) {
     if (!_cur) return;
     _cur.open = _cur.open === id ? '' : id; _cur.gedit = '';
+    if (_cur.open) _cur.dlOpen = false;   // 右の引き出しは 1 つだけ（作業カードを開いたら予定の編集は閉じる）
     if (_cur.open) { loadGuides(); loadSamples(); if (NOTES.target !== curTarget() && !NOTES.loading) loadNotes(); if (FILES.target !== curTarget() && !FILES.loading) loadFiles(); }
     render();
   }
@@ -1387,16 +1423,16 @@
     if (t === 'note') { const n = (NOTES.list || []).find(n => n.id === id); text = n ? n.body : ''; }
     else if (t === 'link') { const l = linksOf(x)[+String(id).split(':')[0]]; if (l) { kind = 'p'; text = (l.t ? l.t + ' ' : '') + l.u; } }
     else if (t === 'irr') text = x.ir ? '起きたこと：' + x.ir : '';
-    else if (t === 'file') { _cur.sampleAdd = { id: x.id, scope: 'all', from: id }; render(); const b = $('opmBody').querySelector('.opc-sample-add'); if (b) b.scrollIntoView({ block: 'center' }); return; }
+    else if (t === 'file') { _cur.sampleAdd = { id: x.id, scope: 'all', from: id }; render(); const b = $('opmModal').querySelector('.opc-sample-add'); if (b) b.scrollIntoView({ block: 'center' }); return; }
     if (!text) return;
     _cur.gedit = x.id + '|all|' + kind; _cur.gnew = true; _cur.gpre = text; _cur.gsrc = { s: t + ':' + id, t };
     render();
-    const ta = $('opmBody').querySelector('.opc-g-in'); if (ta) { ta.focus(); ta.scrollIntoView({ block: 'center' }); }
+    const ta = $('opmModal').querySelector('.opc-g-in'); if (ta) { ta.focus(); ta.scrollIntoView({ block: 'center' }); }
   }
   async function saveGuide(i, scope, kind) {
     const x = _cur && _cur.st.s[i], c = client(); if (!x || !c) return;
     scope = scope || 'all'; kind = kind || '';
-    const ta = $('opmBody').querySelector('.opc-g-in'); const body = (ta ? ta.value : '').replace(/\s+$/, '');
+    const ta = $('opmModal').querySelector('.opc-g-in'); const body = (ta ? ta.value : '').replace(/\s+$/, '');
     const key = guideKeyFor(x, scope, kind); if (!key) return;
     const nm = guideScopeName(x, scope);
     const label = (stripLeg(x.l) + (kind === 'p' ? '・使うページ' : kind === 'n' ? '・注意点' : '') + (scope === 'all' ? '' : '（' + (scope === 'c' ? 'お客様' : 'サブコン') + '：' + nm + '）')).slice(0, 120);
@@ -1427,14 +1463,14 @@
   }
   async function addNote(i) {
     const x = _cur && _cur.st.s[i], c = client(); if (!x || !c) return;
-    const ta = $('opmBody').querySelector('.opc-n-in[data-i="' + i + '"]'); const body = (ta ? ta.value : '').trim();
+    const ta = $('opmModal').querySelector('.opc-n-in[data-i="' + i + '"]'); const body = (ta ? ta.value : '').trim();
     if (!body) { if (ta) ta.focus(); return; }
     const t = curTarget();
     const { data, error } = await c.from('ops_notes').insert({ target: t, step_id: x.id, body }).select('id,step_id,body,created_by,created_at');
     if (error) { if (isMissingRel(error)) NOTES.missing = true; toast('⚠️ 記録できませんでした：' + (error.message || error.code), 'warn', 5000); render(); return; }
     if (NOTES.target === t) NOTES.list.push((data && data[0]) || { id: 'tmp' + Date.now(), step_id: x.id, body, created_by: me(), created_at: new Date().toISOString() });
     render();
-    const n = $('opmBody').querySelector('.opc-n-in[data-i="' + i + '"]'); if (n) n.focus();
+    const n = $('opmModal').querySelector('.opc-n-in[data-i="' + i + '"]'); if (n) n.focus();
   }
   async function delNote(id) {
     const c = client(); if (!c) return;
@@ -1650,7 +1686,7 @@
     m.hidden = !on; if (b) b.setAttribute('aria-expanded', String(!!on));
   }
   function msInlinePlace() {
-    const sc = $('opmBody') && $('opmBody').querySelector('.opm-msi .opm-ms-scroll'); if (!sc) return;
+    const sc = $('opmBody') && $('opmModal').querySelector('.opm-msi .opm-ms-scroll'); if (!sc) return;
     const key = msKeyOf();
     if (_cur.msKey === key && typeof _cur.msSL === 'number') { sc.scrollLeft = _cur.msSL; return; }
     _cur.msKey = key;
@@ -1713,8 +1749,8 @@
       const li = Array.from($('opmBody').querySelectorAll('.opm-step')).find(l => l.querySelector('[data-opm="card"][data-id="' + CSS.escape(sid) + '"]'));
       if (li) { li.scrollIntoView({ block: 'center' }); li.classList.add('opm-flash'); setTimeout(() => li.classList.remove('opm-flash'), 1600); }
     } else if (dlid) {
-      _cur.dlOpen = true; render();
-      const row = $('opmBody').querySelector('.opm-dl-row[data-dl="' + CSS.escape(dlid) + '"]');
+      _cur.dlOpen = true; _cur.open = ''; render();
+      const row = $('opmModal').querySelector('.opm-dl-row[data-dl="' + CSS.escape(dlid) + '"]');
       if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('opm-flash'); setTimeout(() => row.classList.remove('opm-flash'), 1600); }
     }
   }
@@ -4177,7 +4213,7 @@
       st.s.forEach(s2 => { if (s2.dk === x.id) { s2.due = x.d; s2.dueAt = at; } });
       n++;
     });
-    if (n) { _cur.dlOpen = true; commit('🤖 業務：お知らせから締め切りを ' + n + ' 件入れました'); }
+    if (n) { _cur.dlOpen = true; _cur.open = ''; commit('🤖 業務：お知らせから締め切りを ' + n + ' 件入れました'); }
     return n;
   };
   // ================================================================

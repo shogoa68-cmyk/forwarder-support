@@ -159,6 +159,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 開いたまま日付を変えると描き直す
   await click(p, '#opmModal .opm-msi-big'); await p.waitForTimeout(300);
   await p.evaluate(() => window.__keep = document.querySelectorAll('#opmMs .opm-ms-node').length);
+  await p.evaluate(() => { if (!document.querySelector('#opmModal .opm-dl-d[data-i="0"]')) document.querySelector('#opmModal .opm-plan [data-opm="dltoggle"]').click(); }); await p.waitForTimeout(300);   // 段階 3：日付は右の「予定の編集」で
   await setv('#opmModal .opm-dl-d[data-i="0"]', await iso(20)); await p.waitForTimeout(500);
   ok('日付を足すと点が増える（開いたまま描き直す）', await p.evaluate(() => document.querySelectorAll('#opmMs .opm-ms-node').length > window.__keep));
   ok('予定の箱も描き直して日付のある行が増える', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-plan .opm-plan-d')].filter(e => e.textContent !== '未定').length > window.__n0));
@@ -178,7 +179,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => document.querySelector('#opmModal .opm-step-l').click()); await p.waitForTimeout(300);
     ok('スマホ：作業カードは［やり方｜記録］のタブ（やり方で始まる）', await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-card'); return getComputedStyle(c.querySelector('.opc-tabs')).display !== 'none' && getComputedStyle(c.querySelector('.opc-how')).display !== 'none' && getComputedStyle(c.querySelector('.opc-rec')).display === 'none'; }));
     await p.evaluate(() => document.querySelector('#opmModal .opc-tabs [data-v="rec"]').click()); await p.waitForTimeout(300);
-    ok('スマホ：記録のタブで記録が開く・下に［✓ 済みにする］', await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-card'); return getComputedStyle(c.querySelector('.opc-rec')).display !== 'none' && getComputedStyle(c.querySelector('.opc-how')).display === 'none' && getComputedStyle(c.querySelector('.opc-mbar')).display !== 'none' && /済み/.test(c.querySelector('.opc-mbar').textContent); }), await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-card'); return [getComputedStyle(c.querySelector('.opc-rec')).display, getComputedStyle(c.querySelector('.opc-how')).display, c.querySelector('.opc-mbar') && c.querySelector('.opc-mbar').outerHTML]; }));
+    ok('スマホ：記録のタブで記録が開く・下に［✓ この作業を済みにする］', await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-card'); return getComputedStyle(c.querySelector('.opc-rec')).display !== 'none' && getComputedStyle(c.querySelector('.opc-how')).display === 'none' && !!c.closest('.opm-drawer') && getComputedStyle(c.querySelector('.opc-foot')).display !== 'none' && /済み/.test(c.querySelector('.opc-done-b').textContent); }), await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-card'); return [getComputedStyle(c.querySelector('.opc-rec')).display, getComputedStyle(c.querySelector('.opc-how')).display, !!c.querySelector('.opc-foot')]; }));
   }
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="close"]').click()); await p.waitForTimeout(200);
   ok('チェックリストを閉じるとマイルストーンも閉じる', await p.evaluate(() => document.getElementById('opmMs').hidden));

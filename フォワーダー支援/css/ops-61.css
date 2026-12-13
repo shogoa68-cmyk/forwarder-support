@@ -243,3 +243,102 @@
 #opmModal .opm-2col .opm-step.is-blocked > .opm-step-main .opm-step-l { opacity: 1; }
 #opmModal .opm-2col .opm-step.is-blocked > .opm-step-due, #opmModal .opm-2col .opm-step.is-blocked > .opm-step-who { opacity: 1; }
 @media (max-width: 600px) { #opmModal .opm-due-dl { display: none; } }
+
+/* ===== Design 61 段階 3：右からの引き出し（560px・作業カード／予定の編集）＝左の作業の表は見えたまま ===== */
+#opmModal .opm-box.is-2col { position: relative; overflow: hidden; }
+#opmModal .opm-drawer { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; display: flex; flex-direction: column; width: min(560px, 100%); background: var(--surface, #fff); border-left: 1px solid var(--border, #e2e6ec); box-shadow: -12px 0 32px rgba(16, 24, 40, .16); animation: opmDrIn .18s ease-out; }
+#opmModal .opm-drawer[hidden] { display: none; }
+@keyframes opmDrIn { from { transform: translateX(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #opmModal .opm-drawer { animation: none; } }
+#opmModal .opm-drawer > .opm-card { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; }
+#opmModal .opm-dr-head { display: flex; align-items: center; gap: 8px; flex: none; min-height: 64px; padding: 10px 14px; border-bottom: 1px solid var(--border, #e2e6ec); }
+#opmModal .opm-dr-head .opc-head-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+#opmModal .opm-dr-head .opc-head-t b { font-size: 18px; font-weight: 800; line-height: 1.3; }
+#opmModal .opm-dr-head .opc-head-t small { color: var(--text-md, #667085); font-size: 12px; }
+#opmModal .opm-dr-back { display: none; }
+#opmModal .opm-dr-head .opm-x { flex: none; width: 44px; height: 44px; }
+#opmModal .opm-dr-head .opm-btn { flex: none; min-height: 40px; }
+#opmModal .opm-dr-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px 16px 18px; }
+#opmModal .opm-drawer .opm-dl { margin: 0; }
+#opmModal .opm-drawer .opm-dl-band { display: none; }
+#opmModal .opm-drawer .opm-dl .opm-dl-body { display: block; margin-top: 0; }
+#opmModal .opm-drawer .opm-dl-row { grid-template-columns: 24px minmax(0, 1fr) 150px 34px; grid-template-areas: "g l l x" "g d st st" ". note note note" ". link link link"; }
+#opmModal .opm-drawer .opm-dl-row > .opm-dl-link, #opmModal .opm-drawer .opm-dl-row > .opm-dl-note { grid-column: auto; }
+#opmModal .opm-drawer .opm-dl-row > .opm-dl-l { font-weight: 700; }
+/* 開いている作業の行（左の表）を目立たせる */
+#opmModal .opm-step.is-open { background: #eef3fb; box-shadow: inset 4px 0 0 #2f5fb3; }
+/* 作業カードの中身 */
+#opmModal .opc-sub { margin: 14px 0 6px; color: var(--text-md, #667085); font-size: 12px; font-weight: 700; }
+#opmModal .opc-case > .opc-sub:first-child { margin-top: 0; }
+#opmModal .opc-wseg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: 1px solid var(--border-md, #c8cfd9); border-radius: 10px; overflow: hidden; }
+#opmModal .opc-wseg > button { min-height: 44px; border: 0; border-left: 1px solid var(--border-md, #c8cfd9); background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+#opmModal .opc-wseg > button:first-child { border-left: 0; }
+#opmModal .opc-wseg > button[aria-pressed="true"] { background: #2f5fb3; color: #fff; }
+#opmModal .opc-wseg > button:disabled { cursor: default; opacity: .7; }
+#opmModal .opc-wait-r { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+#opmModal .opc-wait-r input { flex: 1 1 auto; min-height: 40px; }
+#opmModal .opc-done-st { min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 10px; background: #e8f6ee; color: #1e7a4a; font-weight: 800; }
+#opmModal .opc-done-st small { color: var(--text-md, #475467); font-weight: 400; }
+#opmModal .opc-ballr { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: 10px; background: #fff8e1; font-size: 13px; }
+#opmModal .opc-ballr > span { flex: 1 1 auto; min-width: 0; }
+#opmModal .opc-ballr.is-none { background: none; padding: 0; }
+#opmModal .opc-ballr .opc-chip { margin: 0; }
+#opmModal .opc-tbl { border: 1px solid var(--border, #e2e6ec); border-radius: 10px; overflow: hidden; }
+#opmModal .opc-tr { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; align-items: stretch; border-top: 1px solid var(--border, #e2e6ec); }
+#opmModal .opc-tbl > .opc-tr:first-child { border-top: 0; }
+#opmModal .opc-tl { display: flex; align-items: center; padding: 0 12px; background: var(--bg, #f6f7f9); color: var(--text-md, #475467); font-size: 13px; font-weight: 700; }
+#opmModal .opc-tr > .opc-chip { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; margin: 0; padding: 0 12px; border: 0; border-radius: 0; background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+#opmModal .opc-tr > .opc-chip:hover { background: #f5f8fd; }
+#opmModal .opc-tr > .opc-chip.is-empty .opc-tv-t { color: var(--text-sub, #98a2b3); }
+#opmModal .opc-tv-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#opmModal .opc-tv-t small { color: var(--text-md, #667085); font-size: 12px; }
+#opmModal .opc-tv-ic { flex: none; color: #2f5fb3; font-weight: 700; }
+#opmModal .opc-tr > .opc-chip { grid-column: 2 / -1; }
+#opmModal .opc-tr > .opc-chip:not(:last-child) { grid-column: 2; }
+#opmModal .opc-tr > .opc-dlsync { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 0; background: var(--surface, #fff); }
+#opmModal .opc-dlw { padding: 1px 8px; border-radius: 999px; background: #fff1e6; color: #b54708; font-size: 12px; font-weight: 700; }
+#opmModal .opc-sync-w { position: relative; }
+#opmModal .opc-sync-w > .opm-link { font-size: 13px; font-weight: 700; color: #2f5fb3; min-height: 32px; }
+#opmModal .opc-tbl > .opc-pnl { padding: 10px 12px; border-top: 1px dashed var(--border, #e2e6ec); background: #fafbfd; }
+/* いちばん下に固定のボタン */
+#opmModal .opc-foot { flex: none; display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); }
+#opmModal .opc-foot .opm-btn { min-height: 48px; }
+#opmModal .opc-done-b { flex: 1 1 auto; border: 2px solid #1e7a4a; background: #fff; color: #1e7a4a; font-weight: 800; }
+#opmModal .opc-done-b:hover { background: #e8f6ee; }
+#opmModal .opc-done-b.is-undo { border-color: var(--border-md, #c8cfd9); color: var(--text, #1d2939); }
+#opmModal .opc-foot-w { flex: none; }
+#opmModal .opm-drawer .opc-mbar { display: none !important; }
+/* スマホ：引き出しは全画面（上に ‹ と題） */
+@media (max-width: 600px) {
+  #opmModal .opm-drawer { position: fixed; inset: 0; width: 100%; z-index: 1450; border-left: 0; box-shadow: none; }
+  #opmModal .opm-dr-back { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border: 0; background: none; color: #2f5fb3; font: inherit; font-size: 28px; cursor: pointer; }
+  #opmModal .opm-dr-head .opm-x { display: none; }
+  #opmModal .opc-tr { grid-template-columns: 80px minmax(0, 1fr) auto; }
+  #opmModal .opc-tr > .opc-dlsync { grid-column: 2 / -1; grid-row: 2; padding: 0 12px 8px; justify-content: space-between; }
+  #opmModal .opc-tr > .opc-chip:not(:last-child) { grid-column: 2 / -1; }
+  #opmModal .opc-tr:has(.opc-dlsync) > .opc-tl { grid-row: span 2; }
+}
+
+/* ===== そのほかの画面（流れの図・チャット・読み取り・手順書）も、チェックリストから開いたときは右からの引き出しに ===== */
+body.opm-open .opm-ms-overlay:not([hidden]), body.opm-open .omc-overlay:not([hidden]), body.opm-open .opi-overlay:not([hidden]), body.opm-open .omn-overlay:not([hidden]) { justify-content: flex-end; align-items: stretch; padding: 0; background: rgba(16, 24, 40, .18); }
+body.opm-open .opm-ms-box, body.opm-open .omc-box, body.opm-open .opi-box { width: min(560px, 100%); height: 100vh; max-height: none; border-radius: 0; box-shadow: -12px 0 32px rgba(16, 24, 40, .2); animation: opmDrIn .18s ease-out; }
+body.opm-open .omn-box { width: min(560px, 100%); max-height: none; height: 100vh; flex-direction: column; gap: 0; overflow: auto; background: var(--surface, #fff); box-shadow: -12px 0 32px rgba(16, 24, 40, .2); }
+body.opm-open .opm-ms-overlay .opm-ms-line { flex-direction: column; align-items: stretch; min-width: 0; }
+body.opm-open .opm-ms-overlay .opm-ms-node { width: auto; flex-direction: row; align-items: flex-start; text-align: left; gap: 10px; padding-bottom: 14px; }
+body.opm-open .opm-ms-overlay .opm-ms-node::before { display: none; }
+body.opm-open .opm-ms-overlay .opm-ms-node:not(:last-child)::after { content: ""; position: absolute; top: 11px; left: 82px; width: 3px; height: 100%; background: #c8d1df; }
+body.opm-open .opm-ms-overlay .opm-ms-gap { position: absolute; top: -12px; right: auto; left: 100px; width: auto; text-align: left; }
+body.opm-open .opm-ms-overlay .opm-ms-date { width: 62px; height: auto; flex: 0 0 auto; text-align: right; justify-content: flex-start; }
+body.opm-open .opm-ms-overlay .opm-ms-dot { margin: 0; flex: 0 0 auto; }
+body.opm-open .opm-ms-overlay .opm-ms-items { width: auto; flex: 1 1 auto; }
+@media (prefers-reduced-motion: reduce) { body.opm-open .opm-ms-box, body.opm-open .omc-box, body.opm-open .opi-box { animation: none; } }
+#opmModal .opm-drawer .opc-case { margin: 0 0 14px; padding: 0; border: 0; background: none; box-shadow: none; }
+#opmModal .opc-ballr:not(.is-none) .opc-chip { border: 0; background: none; color: #2f5fb3; font-weight: 700; min-height: 40px; }
+#opmModal .opm-drawer .opm-dl-row > .opm-grip, #opmModal .opm-drawer .opm-dl-row > .opm-grip-sp { grid-area: g; }
+#opmModal .opm-drawer .opm-dl-row > .opm-dl-l { grid-area: l; }
+#opmModal .opm-drawer .opm-dl-row > .opm-dw, #opmModal .opm-drawer .opm-dl-row > .opm-dl-sd { grid-area: d; }
+#opmModal .opm-drawer .opm-dl-row > .opm-dl-st { grid-area: st; }
+#opmModal .opm-drawer .opm-dl-row > .opm-dl-note { grid-area: note; }
+#opmModal .opm-drawer .opm-dl-row > .opm-dl-link { grid-area: link; }
+#opmModal .opm-drawer .opm-dl-row > .opm-step-more { grid-area: x; }
+#opmModal .opm-drawer .opm-dl-row > .opm-dl-cand, #opmModal .opm-drawer .opm-dl-row > .opm-ai-pop { grid-column: 2 / -1; }
