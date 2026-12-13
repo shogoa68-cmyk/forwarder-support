@@ -24,7 +24,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
-  aiReadiness, caseRef, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
+  aiReadiness, aiSkipQuote, caseRef, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
@@ -61,6 +61,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     let st: any = null;
     const ref = caseRef(job.target);
     if (ref) { const { data } = await admin.from(ref.table).select('data').eq('id', ref.id).limit(1); st = stOfCase(job.target, (data || [])[0]); }
+    if (aiSkipQuote(job.target, st)) { log({ event: 'mail_ai_skip', why: 'quote' }); return; }
     const steps = openSteps(st);
     const body = maskForAi(job.row.body || '');
     if (!body.trim()) return;

@@ -4082,6 +4082,13 @@
     const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return {};
     const cust = [], sv = [];
     const addRows = r => { const rows = (r && r.data && r.data.rows) || []; rows.forEach(x => { const v = x && x._type === 'data' && Array.isArray(x.cells) ? String(x.cells[2] || '').trim() : ''; if (v && !sv.includes(v)) sv.push(v); }); };
+    if (m[1] === 'q' && !rowById(m[2]) && typeof window.cloudLoadedId === 'function' && String(window.cloudLoadedId() || '') === m[2]) {
+      // 見積画面で開いている見積（進行管理の一覧にまだ無い）：画面のお客様と明細のサブコンから
+      const c = (document.getElementById('qf-customer') || {}).value;
+      if (c && String(c).trim()) cust.push(String(c).trim());
+      document.querySelectorAll('#tab-quote-make [data-field="sv"]').forEach(el => { const v = String(el.value || '').trim(); if (v && !sv.includes(v)) sv.push(v); });
+      return { cust, sv: sv.length ? sv : null };
+    }
     if (m[1] === 'q') { const r = rowById(m[2]); if (!r) return {}; const c = r.customer || (r.data && r.data.fields && r.data.fields['qf-customer']); if (c) cust.push(c); addRows(r); }
     else { const j = jobById(m[2]); if (!j) return {}; if (j.customer) cust.push(j.customer); const q = j.preset_id ? rowById(j.preset_id) : null; if (q) { if (q.customer && !cust.includes(q.customer)) cust.push(q.customer); addRows(q); } }
     // 明細を読み込んでいない（一覧だけの）案件は、サブコンが分からない → 空の配列は「分からない」として扱う

@@ -127,6 +127,8 @@
     $('omcModal').hidden = true;
     stopLive();
     if (S.target) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
+    // 見積の案件なら、見積画面の「申し送り」も新しくする（発行・止める・届いたメールを反映）
+    if (/^q:/.test(S.target) && typeof window.qspLoadChat === 'function' && document.getElementById('qspPane-chat')?.classList.contains('is-active')) window.qspLoadChat();
   }
   async function load() {
     const c = client(), t = S.target; if (!t) return;
@@ -214,10 +216,29 @@
       : '<li><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small></li>').join('') +
       sk.map(f => '<li class="is-skip">📎 ' + esc(f.n) + '<small>' + (f.why === 'large' ? '大きすぎて保存していません（10MB まで）' : f.why === 'many' ? '数が多いため保存していません' : '保存できませんでした') + '</small></li>').join('') + '</ul>';
     h += aiHtml(m);
+    h += importHtml(m, w);
     if (ml.quoted) h += '<button type="button" class="opm-link omc-q-tog" data-omc="quote" data-id="' + esc(m.id) + '" aria-expanded="' + op + '">' + (op ? '▾ 前のメールの引用を隠す' : '▸ 前のメールの引用を表示') + '</button>' +
       (op ? '<div class="omc-quoted">' + linkify(ml.quoted) + '</div>' : '');
     else if (ml.qdrop) h += '<div class="omc-qdrop">前のメールの引用は、このチャットに届いているメールと同じため保存していません</div>';
     return h + '</li>';
+  }
+  // 📥 見積に取り込む（見積の案件 q:<id> のメールだけ）：いつものメール取込の確認画面を、本文を入れた状態で開く。入れるのは人が確かめてから
+  const quoteIdOf = t => { const m = /^q:([^:]+)$/.exec(String(t || '')); return m ? m[1] : ''; };
+  const openQuoteId = () => (typeof window.cloudLoadedId === 'function' ? String(window.cloudLoadedId() || '') : '');
+  function importHtml(m, w) {
+    const qid = quoteIdOf(S.target);
+    if (!qid || !String(m.body || '').trim() || typeof window.eiOpenWithText !== 'function') return '';
+    if (qid !== openQuoteId()) return '<div class="omc-imp is-off"><small>この見積を開くと、メールの中身を見積に取り込めます。</small></div>';
+    const sv = w && w.field === 'sv' && w.company ? w.company : '';
+    return '<div class="omc-imp"><button type="button" class="opm-btn" data-omc="eimp" data-id="' + esc(m.id) + '">📥 見積に取り込む</button>' +
+      '<small>' + (sv ? '「' + esc(sv) + '」の明細として、' : '') + 'メール取込の確認画面で、確かめてから入れます。</small></div>';
+  }
+  function importMail(id) {
+    const m = S.list.find(x => x.id === id); if (!m || typeof window.eiOpenWithText !== 'function') return;
+    const w = whoOf(m, S.box, S.target), ml = m.mail || {};
+    const text = (ml.subject ? '件名：' + ml.subject + '\n\n' : '') + String(m.body || '');
+    close();
+    window.eiOpenWithText(text, { sv: w.field === 'sv' && w.company ? w.company : '' });
   }
   // 🤖 AI が読んだこと（受け口 ops-mail-in が書いた ai）：要点・入れた内容・根拠。入れるのは js/quote/ops-progress.js
   function aiHtml(m) {
@@ -394,7 +415,9 @@
   document.addEventListener('click', e => {
     const b = e.target && e.target.closest ? e.target.closest('[data-omc]') : null; if (!b || b.disabled) return;
     const a = b.dataset.omc;
-    if (a === 'open') { const bar = b.closest('.omc-bar'); open(b.dataset.t, bar ? bar.dataset.title : ''); }
+    if (a === 'open') { const bar = b.closest('.omc-bar'); open(b.dataset.t, bar ? bar.dataset.title : (b.dataset.title || '')); }
+    else if (a === 'qissue') qIssue(b.dataset.t);
+    else if (a === 'qcopy') qCopy(b.dataset.t, b);
     else if (a === 'close') close();
     else if (a === 'issue') issue();
     else if (a === 'active') setActive(b.dataset.v === '1');
@@ -404,11 +427,75 @@
     else if (a === 'del') del(b.dataset.id);
     else if (a === 'file') openFile(b.dataset.id, +b.dataset.i);
     else if (a === 'aiapply') aiApplyNow(b.dataset.id);
+    else if (a === 'eimp') importMail(b.dataset.id);
     else if (a === 'reg') { S.reg = S.reg === b.dataset.id ? '' : b.dataset.id; S.regField = ''; render(); }
     else if (a === 'regx') { S.reg = ''; render(); }
     else if (a === 'regsave') regSave(b.dataset.id);
     else if (a === 'quote') { S.open[b.dataset.id] = !S.open[b.dataset.id]; render(); }
   });
 
+  // ---- 見積画面の「申し送り」（右の欄）：この見積のアドレスの帯と、届いたメール（cloud.js の一覧に混ぜる）----
+  // 見積の案件も進行管理と同じ「q:<見積の案件 id>」で見分ける＝受注したあとも、同じアドレス・同じチャットが続く
+  const QB = new Map();   // target → { box, mails, missing }
+  window.opsMailQuoteLoad = async function (target) {
+    const c = client(); if (!c || !target) return { box: null, mails: [], missing: false };
+    try {
+      const [bx, ch] = await Promise.all([
+        c.from('ops_mailboxes').select('token,target,active,trusted').eq('target', target).limit(1),
+        c.from('ops_chat').select('id,kind,body,mail,created_at').eq('target', target).eq('kind', 'mail').order('created_at', { ascending: true }).limit(200),
+      ]);
+      if (isMissing(bx.error) || isMissing(ch.error)) { const r = { box: null, mails: [], missing: true }; QB.set(target, r); return r; }
+      const r = { box: bx.error ? null : ((bx.data || [])[0] || null), mails: ch.error ? [] : (ch.data || []).map(m => Object.assign({ target }, m)), missing: false, err: !!(bx.error || ch.error) };
+      QB.set(target, r);
+      return r;
+    } catch (e) { return { box: null, mails: [], missing: false, err: true }; }
+  };
+  window.opsMailQuoteStripHtml = function (target, title) {
+    const r = QB.get(target); if (!r || r.missing || r.err) return '';
+    const b = r.box, d = domain(), at = ' data-t="' + esc(target) + '" data-title="' + esc(title || '') + '"';
+    const n = r.mails.length, open1 = '<button type="button" class="opm-link omc-qs-open" data-omc="open"' + at + '>' + (n ? '✉ メール ' + n + ' 件 ・ ' : '') + '開く ›</button>';
+    let h;
+    if (!b) h = '<div class="omc-qs-t"><b>✉️ この見積のメールアドレス</b><small>発行して、お客様・サブコンとのメールの CC に入れると、届いたメールがここに並びます。受注したあとも同じアドレスが使えます。</small></div>' +
+      '<button type="button" class="opm-btn opm-btn-pri" data-omc="qissue"' + at + (QB_BUSY.has(target) ? ' disabled' : '') + '>✉️ アドレスを発行</button>';
+    else if (!b.active) h = '<div class="omc-qs-t"><b>✉️ この見積のアドレスは止めています</b></div>' + open1;
+    else if (!d) h = '<div class="omc-qs-t"><b>✉️ アドレスの準備中です</b><small>受け取り用のドメインがまだ設定されていません（管理者の作業）。</small></div>';
+    else h = '<div class="omc-qs-t"><small>この見積のアドレス（メールの CC に入れてください）</small><code class="omc-qs-v">' + esc(addrOf(b)) + '</code></div>' +
+      '<span class="omc-qs-acts"><button type="button" class="opm-btn" data-omc="qcopy"' + at + '>📋 コピー</button>' + open1 + '</span>';
+    return '<div class="omc-qs" data-t="' + esc(target) + '">' + h + '</div>';
+  };
+  // 申し送りの一覧に混ぜる 1 通（押すとチャットの画面が開く）
+  window.opsMailQuoteItemHtml = function (m, title) {
+    const ml = m.mail || {}, r = QB.get(m.target) || {}, w = whoOf(m, r.box, m.target), care = !w.role || w.warn.length > 0 || w.auth === 'ng';
+    const lb = window.OpsSender ? window.OpsSender.label(w) : null;
+    const who = (lb && w.role ? lb.t : '') || ml.name || ml.from || '（差出人不明）';
+    const line = String(m.body || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    return '<div class="cp-chat-item cp-chat-item--mail' + (care ? ' is-care' : '') + '">' +
+      '<div class="cp-chat-meta"><span class="cp-chat-av cp-chat-av--mail" aria-hidden="true">✉</span><span class="cp-chat-metatext">' + esc(who) + ' · ' + esc(dt(ml.date || m.created_at)) + (care ? ' <b class="cp-chat-care">⚠ 差出人を確認</b>' : '') + '</span></div>' +
+      '<button type="button" class="cp-chat-mailbtn" data-omc="open" data-t="' + esc(m.target) + '" data-title="' + esc(title || '') + '">' +
+      (ml.subject ? '<b>' + esc(ml.subject) + '</b>' : '') + '<span>' + esc(line || '（本文なし）') + '</span></button></div>';
+  };
+  const QB_BUSY = new Set();
+  function qRepaint(t) {
+    document.querySelectorAll('.omc-qs').forEach(el => { if (el.dataset.t === t) { const tt = (el.querySelector('[data-title]') || {}).dataset; el.outerHTML = window.opsMailQuoteStripHtml(t, tt ? tt.title : '') || ''; } });
+  }
+  async function qIssue(t) {
+    const c = client(); if (!c || !t || QB_BUSY.has(t)) return;
+    QB_BUSY.add(t); qRepaint(t);
+    try {
+      const { data, error } = await c.from('ops_mailboxes').insert({ target: t }).select('token,target,active,trusted');
+      if (error && error.code !== '23505') toast('発行できませんでした：' + (error.message || error.code), 'error');
+      else if (error) await window.opsMailQuoteLoad(t);
+      else { const r = QB.get(t) || { mails: [] }; r.box = (data || [])[0] || null; QB.set(t, r); toast('アドレスを発行しました。［📋 コピー］でメールの CC に入れてください', 'success'); }
+    } catch (e) { toast('発行できませんでした', 'error'); }
+    QB_BUSY.delete(t); qRepaint(t);
+  }
+  async function qCopy(t, btn) {
+    const r = QB.get(t), a = r && addrOf(r.box); if (!a) return;
+    try { await navigator.clipboard.writeText(a); } catch (e) {
+      try { const x = document.createElement('textarea'); x.value = a; document.body.appendChild(x); x.select(); document.execCommand('copy'); x.remove(); } catch (e2) { /* 何もしない */ }
+    }
+    toast('コピーしました：' + a, 'success');
+    if (btn) { btn.textContent = '✓ コピーしました'; setTimeout(() => { btn.textContent = '📋 コピー'; }, 1500); }
+  }
   window.opsMailOpen = open;
 })();

@@ -324,6 +324,11 @@ function stOfCase(target: string, row: any): any {
   if (ship) { const sh = (row.data.ships || []).find((x: any) => x && x.id === ship); return sh && sh.st ? sh.st : null; }
   return row.data.st || null;
 }
+// 見積の段階（q:<見積 id> で、まだ進行管理の作業の並び＝qf-ops が無い）は AI で読まない（作業カードが無い・料金の節約）
+// 受注して進行管理が始まると st ができるので、そこからは今までどおり読む。金額は見積画面の［📥 見積に取り込む］で人が入れる
+function aiSkipQuote(target: string, st: any): boolean {
+  return String(target || '').startsWith('q:') && !st;
+}
 function caseRef(target: string): { table: string; id: string } | null {
   const m = /^(q|j):([^:]+)/.exec(String(target || ''));
   if (!m) return null;
@@ -451,6 +456,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     let st: any = null;
     const ref = caseRef(job.target);
     if (ref) { const { data } = await admin.from(ref.table).select('data').eq('id', ref.id).limit(1); st = stOfCase(job.target, (data || [])[0]); }
+    if (aiSkipQuote(job.target, st)) { log({ event: 'mail_ai_skip', why: 'quote' }); return; }
     const steps = openSteps(st);
     const body = maskForAi(job.row.body || '');
     if (!body.trim()) return;
