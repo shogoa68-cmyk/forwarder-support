@@ -68,7 +68,8 @@
   let _followEditId       = null;  // 料金フォローのインライン編集中の案件ID
   let _cloudAdvOpen       = false;
   // ダッシュボード：並び替え・表示形式
-  let _cloudSort = 'updated';   // updated|prio|status|who|person|customer|tags
+  let _cloudSort = 'updated';   // updated|updated_asc|created|created_asc|prio|status|who|person|customer|tags
+  let _noCreatedCol = false;    // created_at 列がまだ無い環境（SQL 未適用）。作成日の並びは更新日で代用
   let _cloudView = 'card';      // card|list
   // ダッシュボード段階表示（重さ対策：上位から N 件ずつ描画し「さらに読み込む」で追加）
   const DASH_PAGE = 10;         // 1 ページ＝10 件
@@ -286,7 +287,7 @@
   function _whoTitle(r) {
     const editors = _editorsOf(r);
     const lines = [
-      '作成：' + _nameFor(r.created_by),
+      '作成：' + _nameFor(r.created_by) + (_createdAt(r) ? '・' + _fmtWhen(_createdAt(r)) + (r.created_at ? '' : '（だいたい）') : ''),
       '最終更新：' + _nameFor(r.owner_email) + (r.updated_at ? '・' + _fmtWhen(r.updated_at) : ''),
     ];
     if (editors.length) {
@@ -381,11 +382,22 @@
       '',
     ];
     let data, error, usedExtra = '';
-    for (const ex of EXTRA_COLS) {
+    for (const ex0 of EXTRA_COLS) {
+      // 作成日時（created_at）は docs/sql/quote-preset-created-at.sql で足す列。無い環境では外して取り直す
+      const ex = (_noCreatedCol ? '' : ',created_at') + ex0;
       ({ data, error } = await c
         .from(_table())
         .select(META_COLS + ex)
         .order('updated_at', { ascending: false }));
+      if (error && !_noCreatedCol && /created_at/.test(String(error.message || ''))) {
+        _noCreatedCol = true;
+        ({ data, error } = await c
+          .from(_table())
+          .select(META_COLS + ex0)
+          .order('updated_at', { ascending: false }));
+        if (!error) { usedExtra = ex0; break; }
+        continue;
+      }
       if (!error) { usedExtra = ex; break; }
     }
     if (error) {
@@ -693,12 +705,34 @@
   function _isUrgent(r) {
     return !!(r && Array.isArray(r.tags) && r.tags.some(_isUrgentTag));
   }
+  // 作成日時（ISO 文字列）。列が無い・空の案件は、更新の記録のいちばん古い日時→更新日時で代用
+  function _createdAt(r) {
+    if (!r) return '';
+    const iso = v => { const d = v ? new Date(v) : null; return (d && !isNaN(d.getTime())) ? d.toISOString() : ''; };
+    if (r.created_at) return iso(r.created_at);
+    let min = iso(r.updated_at);
+    (Array.isArray(r.editors) ? r.editors : []).forEach(e => {
+      const at = iso(e && e.at);
+      if (at && (!min || at < min)) min = at;
+    });
+    return min;
+  }
+  // カード・行に出す日時：作成日で並べているときは「作成 MM/DD HH:MM」、ふだんは更新日時
+  function _sortIsCreated() { return _cloudSort === 'created' || _cloudSort === 'created_asc'; }
+  function _tsLabel(r) {
+    if (_sortIsCreated()) { const c = _createdAt(r); return c ? '作成 ' + _fmtWhen(c) : ''; }
+    return null;
+  }
   function _sortCloudRows(rows) {
     const s = _cloudSort || 'updated';
     const upd = e => e.updated_at || '';
+    const crt = e => _createdAt(e);
     const who = e => _nameFor(e.owner_email) || '';
     const r = rows.slice();
-    if (s === 'due') {
+    if (s === 'updated_asc')      r.sort((a, b) => upd(a).localeCompare(upd(b)));   // 更新日の古い順
+    else if (s === 'created')     r.sort((a, b) => crt(b).localeCompare(crt(a)) || upd(b).localeCompare(upd(a)));   // 作成日の新しい順
+    else if (s === 'created_asc') r.sort((a, b) => crt(a).localeCompare(crt(b)) || upd(a).localeCompare(upd(b)));   // 作成日の古い順
+    else if (s === 'due') {
       const dueOf = e => { const mm = (window.quotePresetMeta && e.data) ? window.quotePresetMeta({ data: e.data }) : null; return (mm && mm.due) || '9999-12-31'; };
       r.forEach(e => { e.__due = dueOf(e); });
       r.sort((a, b) => a.__due.localeCompare(b.__due) || upd(b).localeCompare(upd(a)));   // 期限が近い順（未設定は最後）
@@ -1236,10 +1270,10 @@
     // simpleDash: ダッシュボード（#qpdListWrap）の「かんたん表示」用。チーム共有モーダルは常に従来の見た目。
     function _cloudCardHtml(r, simpleDash) {
       const sd = simpleDash === true && window.uiIsSimple && window.uiIsSimple();
-      const ts = r.updated_at
+      const ts = _tsLabel(r) ?? (r.updated_at
         ? new Date(r.updated_at).toLocaleString('ja-JP',
             { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' })
-        : '';
+        : '');
       const status = r.status || CLOUD_STATUS_DEFAULT;
       const updWho = _nameFor(r.owner_email);
       const crtWho = _nameFor(r.created_by);
@@ -1601,7 +1635,7 @@
     const person = (m ? m.person : r.person) || '';
     const who    = _nameFor(r.owner_email) || '—';
     const others = _editorsOf(r).filter(e => e.email !== r.owner_email).length;
-    const ts     = _fmtWhen(r.updated_at);
+    const ts     = _tsLabel(r) ?? _fmtWhen(r.updated_at);
     const idAttr = encodeURIComponent(r.id);
     const lockedBy = _lockedByOther(r);
     const rowClick = _cloudLinkMode
