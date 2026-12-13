@@ -22,6 +22,7 @@
   const isMissing = e => !!e && (e.code === '42P01' || e.code === 'PGRST205' || /(does not exist|Could not find the table)/i.test(e.message || ''));
   const fmtSize = n => n >= 1048576 ? (Math.round(n / 104857.6) / 10) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : (n || 0) + ' B';
   const BUCKET = 'ops-mail';
+  const FILE_DAYS = 7;   // 添付を残す日数（ops-mail-in の ATTACH_DAYS と同じ）
   const NOTE_MAX = 2000;
 
   // ---- 状態 ----
@@ -151,6 +152,11 @@
       '<button type="button" class="opm-link omc-stop" data-omc="active" data-v="0"' + (S.busy ? ' disabled' : '') + ' title="このアドレスに届いたメールを書き写すのをやめます">止める</button></div>' +
       (S.flash ? '<p class="omc-flash" role="status">' + esc(S.flash) + '</p>' : '');
   }
+  // 添付はメールが届いてから FILE_DAYS 日で消える（消すのは受け口の Edge Function）
+  function filesExpired(m) {
+    const t = Date.parse(m.created_at || '');
+    return !!(m.files_gone || (t && Date.now() - t > FILE_DAYS * 864e5));
+  }
   function mailHtml(m) {
     const ml = m.mail || {}, known = isKnown(m, S.box), op = !!S.open[m.id];
     const who = ml.name ? esc(ml.name) + ' <span class="omc-addr-s">&lt;' + esc(ml.from) + '&gt;</span>' : esc(ml.from || '（差出人不明）');
@@ -164,10 +170,14 @@
     h += '<div class="omc-body">' + linkify(m.body || '') + '</div>';
     if (ml.trunc) h += '<div class="omc-warn">※ 長い・大きいメールのため、途中までです。全文は元のメールで確かめてください。</div>';
     const fs = ml.files || [], sk = ml.skipped || [];
-    if (fs.length || sk.length) h += '<ul class="omc-files">' + fs.map((f, i) => '<li><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small></li>').join('') +
+    const gone = fs.length && filesExpired(m);
+    if (fs.length || sk.length) h += '<ul class="omc-files">' + fs.map((f, i) => gone
+      ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。元のメールで確かめてください</small></li>'
+      : '<li><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small></li>').join('') +
       sk.map(f => '<li class="is-skip">📎 ' + esc(f.n) + '<small>' + (f.why === 'large' ? '大きすぎて保存していません（10MB まで）' : f.why === 'many' ? '数が多いため保存していません' : '保存できませんでした') + '</small></li>').join('') + '</ul>';
     if (ml.quoted) h += '<button type="button" class="opm-link omc-q-tog" data-omc="quote" data-id="' + esc(m.id) + '" aria-expanded="' + op + '">' + (op ? '▾ 前のメールの引用を隠す' : '▸ 前のメールの引用を表示') + '</button>' +
       (op ? '<div class="omc-quoted">' + linkify(ml.quoted) + '</div>' : '');
+    else if (ml.qdrop) h += '<div class="omc-qdrop">前のメールの引用は、このチャットに届いているメールと同じため保存していません</div>';
     return h + '</li>';
   }
   function noteHtml(m) {

@@ -21,7 +21,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
 import {
-  MAX_RAW_BYTES, buildMailRow, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
+  ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
@@ -32,6 +32,22 @@ const BUCKET = 'ops-mail';
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
+
+// 保存期間（ATTACH_DAYS 日）を過ぎた添付ファイルを、保存領域から消す（Storage の API で消す＝SQL からは消せないため）。
+// メールが届くたびに少しずつ行う。表の行（名前・大きさ）は残し、files_gone=true にする。失敗しても受け取りは止めない
+async function purgeOldFiles() {
+  try {
+    const before = new Date(Date.now() - ATTACH_DAYS * 86400000).toISOString();
+    const { data, error } = await admin.from('ops_chat').select('id,mail').eq('kind', 'mail').eq('files_gone', false).lt('created_at', before)
+      .order('created_at', { ascending: true }).limit(PURGE_BATCH);
+    if (error || !data || !data.length) return;
+    const rows = data.filter((r: any) => r.mail && Array.isArray(r.mail.files));
+    const paths = rows.flatMap((r: any) => r.mail.files.map((f: any) => f && f.p).filter(Boolean));
+    if (paths.length) { const { error: re } = await admin.storage.from(BUCKET).remove(paths); if (re) { log({ event: 'mail_purge_failed', message: String(re.message).slice(0, 200) }); return; } }
+    await admin.from('ops_chat').update({ files_gone: true }).in('id', data.map((r: any) => r.id));
+    log({ event: 'mail_purged', rows: data.length, files: paths.length });
+  } catch (e) { log({ event: 'mail_purge_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ ok: false, error: 'method' }, 405);
@@ -73,7 +89,7 @@ Deno.serve(async (req: Request) => {
   const results: unknown[] = [];
 
   for (const box of live) {
-    const { data: prior } = await admin.from('ops_chat').select('mail').eq('target', box.target).eq('kind', 'mail').order('created_at', { ascending: false }).limit(100);
+    const { data: prior } = await admin.from('ops_chat').select('mail,mid').eq('target', box.target).eq('kind', 'mail').order('created_at', { ascending: false }).limit(100);
     const known = isKnownSender(fromAddr, teamEmails, box.trusted || [], (prior || []).map((r: any) => r.mail));
     // 添付ファイルを先に置く（表に入れられなかったら消す）
     const files: any[] = [], put: string[] = [], sk = skipped.slice();
@@ -88,7 +104,8 @@ Deno.serve(async (req: Request) => {
       put.push(p);
       files.push({ n: String(a.filename || '(名前なし)').slice(0, 200), s: a.content.byteLength ?? 0, t: type.slice(0, 100), p });
     }
-    const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso });
+    const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso,
+      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)) });
     const { error } = await admin.from('ops_chat').insert(row);
     if (error) {
       if (put.length) await admin.storage.from(BUCKET).remove(put);
@@ -99,5 +116,6 @@ Deno.serve(async (req: Request) => {
     results.push({ target: box.target, files: files.length, known });
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
+  await purgeOldFiles();
   return json({ ok: true, results });
 });
