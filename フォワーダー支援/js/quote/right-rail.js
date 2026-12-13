@@ -59,17 +59,20 @@
     pattern:  _I('<rect x="4" y="4" width="16" height="5" rx="1"/><rect x="4" y="11" width="16" height="5" rx="1"/><path d="M6 19h12"/>'),
     more:     _I('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
   };
+  // 並び（2026-12・操作記録 ux_events の 12/8〜12/13 の回数をもとに整理）：
+  // 上段＝よく開かれた 4 つ（類似 12・サブコン 4・費用 4・申し送り 1）、残りは［その他］へ（回数の多い順）。
+  // どれも消していない（入口が変わるだけ・id／panel／関数は不変）。
   const MODS = [
-    { id: 'digest',   label: '費用', title: '費用テーブル（縮小表示）', panel: 'quoteSummaryPanel', tab: 'digest' },
-    { id: 'fin',      label: '金額',    title: '金額',         panel: 'quoteSummaryPanel', tab: 'fin'    },
-    { id: 'chat',     label: '申し送り', title: '申し送り',     panel: 'quoteSummaryPanel', tab: 'chat'   },
+    { id: 'similar',  label: '類似',    desc: '過去の案件', title: '類似見積（似ている過去の案件を探す）', panel: 'sqPanel' },
     { id: 'subcon',   label: 'サブコン', title: 'サブコン別',   panel: 'siPanel' },
-    { id: 'charges',  label: 'チャージ', title: '諸チャージ',   panel: 'lcRailPanel' },
+    { id: 'digest',   label: '費用', title: '費用テーブル（縮小表示）', panel: 'quoteSummaryPanel', tab: 'digest' },
+    { id: 'chat',     label: '申し送り', title: '申し送り',     panel: 'quoteSummaryPanel', tab: 'chat'   },
+    { id: 'charges',  label: 'チャージ', more: 1, desc: '諸チャージ', title: '諸チャージ',   panel: 'lcRailPanel' },
+    { id: 'bookmark', label: 'リンク',  more: 1, desc: 'ブックマーク', title: 'ブックマーク',  panel: 'bmRailPanel' },
+    { id: 'fin',      label: '金額',    more: 1, desc: '通貨別・消費税', title: '金額',         panel: 'quoteSummaryPanel', tab: 'fin'    },
+    { id: 'scenario', label: '数量', more: 1, desc: 'まとめて変更', title: '単位で数量を一括変更', panel: 'scPanel' },
     { id: 'compare',  label: '単価比較', more: 1, desc: '同じ品目の仕入', title: '同一項目の最安値比較', panel: 'cmpRailPanel' },
     { id: 'fcllcl',   label: 'FCL/LCL', more: 1, desc: '損益分岐', title: 'FCL/LCL 損益分岐', panel: 'flPanel' },
-    { id: 'bookmark', label: 'リンク',  more: 1, desc: 'ブックマーク', title: 'ブックマーク',  panel: 'bmRailPanel' },
-    { id: 'similar',  label: '類似',    more: 1, desc: '過去の案件', title: '類似見積',     panel: 'sqPanel' },
-    { id: 'scenario', label: '数量', more: 1, desc: 'まとめて変更', title: '単位で数量を一括変更', panel: 'scPanel' },
     { id: 'pattern',  label: '行セット', more: 1, desc: '行パターン', title: '行パターン',   panel: 'rpRailPanel' },
   ];
 
