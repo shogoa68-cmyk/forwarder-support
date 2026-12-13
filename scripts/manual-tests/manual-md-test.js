@@ -21,6 +21,15 @@ const st = c.lessons[0].steps;
 ok(st[0].sel === '' && !st[0].wait && st[1].sel === '.btn' && st[1].wait && st[1].alt && st[1].alt.sel === '.alt' && st[1].alt.text === '代わり', '練習：- は場所なし・click は押すと進む・else の中身', st);
 ok(JSON.stringify(st[2].pre) === '["step:2","tab:tab-ops"]' && !st[0].pre && !st[1].pre, '練習：do: は次の手順の前の切り替え（決まった操作だけ・ほかは捨てる）', st[2]);
 ok(/data-lesson="les"/.test(c.html), '本文：練習の置き場所');
+// 表・図・写して使う文（2026-12）
+const c3 = M.parseChapter(['---', 'id: d3', 'title: 表', 'updated: 2026-12-01', '---',
+  '| 機能 | 送るもの |', '|---|---|', '| `読む` | **文** だけ |', '| <b>x</b> | y |', '',
+  '![流れの図](fig:ai-flow)', '![悪い](fig:../x)', '',
+  '```sample 社内規則', '第1条 <目的>', '```'].join('\n'), 'd3.md');
+ok(/<table><thead><tr><th>機能<\/th><th>送るもの<\/th><\/tr><\/thead><tbody><tr><td><code>読む<\/code><\/td><td><b>文<\/b> だけ<\/td><\/tr>/.test(c3.html), '本文：表（1 行目が見出し・中の書式も効く）', c3.html);
+ok(/&lt;b&gt;x&lt;\/b&gt;/.test(c3.html), '本文：表の中の HTML も文字として出す');
+ok(/<figure class="man-fig"><img src="img\/manual\/ai-flow\.svg" alt="流れの図"/.test(c3.html) && !/\.\.\/x/.test(c3.html.replace(/<p>.*?<\/p>/g, '')), '本文：図は fig:名前（英小文字・数字・- だけ）', c3.html);
+ok(/<div class="man-sample">.*<b>社内規則<\/b>.*data-man-copy.*<pre>第1条 &lt;目的&gt;<\/pre>/.test(c3.html) && /第1条/.test(c3.text), '本文：写して使う文（見出し・コピー・中は文字のまま・検索にも入る）', c3.html);
 ok(!/\*\*|`/.test(c.text) && /別の章/.test(c.text), '検索用の文字：書式の記号は外す');
 
 const inv = M.featureInventory('<button class="cat-btn" aria-controls="tab-x" data-desc="説明X">✨ X</button><button class="cat-btn cat-more-btn" aria-controls="panel">p</button><button class="cat-btn foo" role="tab" aria-controls="tab-z" title="Z の説明">Z <span>▾</span></button><button class="cat-btn" aria-controls="tab-x">重複</button>');
