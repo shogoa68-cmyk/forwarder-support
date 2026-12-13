@@ -18,5 +18,5 @@ window.CLOUD_CONFIG = {
   masterAttachmentBucket: 'master-attachments',
   // ✉️ 進行管理のメール連携：案件のアドレス（c-<合言葉>@この名前）の受け取り用ドメイン。空のあいだは「準備中」と出る
   //    （設定のしかたは docs/メール連携-案件チャット.md）
-  opsMailDomain: '',
+  opsMailDomain: 'fsupport-jct-ops.com',
 };
