@@ -83,6 +83,8 @@
       + '</section>'
       + '<section class="cb-card" id="cbResult" hidden>'
       +   '<div class="cb-card-h"><h3>② 結果</h3><span class="cb-sp"></span><button type="button" class="cb-link" id="cbDetailBtn" aria-expanded="false">▸ 行ごとの内訳</button></div>'
+      +   '<p class="cb-stale-note" id="cbStaleNote" role="status" hidden>⚠ 入力が変わりました。もう一度［計算する］を押してください（それまでコピー・見積もりへは押せません）</p>'
+      +   '<p class="cb-pick-hint">結果を押すと、下の［コピー］［見積へ］の対象になります</p>'
       +   '<div class="cb-res-grid" id="cbResGrid"></div>'
       +   '<p class="cb-echo" id="cbEcho"></p>'
       +   '<div class="cb-detail" id="cbDetail" hidden></div>'
@@ -99,8 +101,8 @@
       +   '</div>'
       + '</section>'
       + '<div class="cb-dock" id="cbDock"><button type="button" class="cb-primary" data-cb-dock="calc">計算する</button>'
-      +   '<button type="button" class="cb-icon" data-cb-dock="copy" title="主の結果をコピー" aria-label="主の結果をコピー">📋</button>'
-      +   '<button type="button" class="cb-icon" data-cb-dock="quote" title="主の結果を見積もりへ" aria-label="主の結果を見積もりへ">📝</button></div>';
+      +   '<button type="button" class="cb-icon" data-cb-dock="copy" title="選んでいる結果をコピー" aria-label="選んでいる結果をコピー">📋<span class="cb-icon-t">コピー</span></button>'
+      +   '<button type="button" class="cb-icon" data-cb-dock="quote" title="選んでいる結果を、開いている見積の社内メモへ" aria-label="選んでいる結果を見積へ">📝<span class="cb-icon-t">見積へ</span></button></div>';
   }
 
   function readRows() {
@@ -178,7 +180,8 @@
   }
 
   const BOXES = {
-    air: { name: k => '航空 CW（IATA ' + nf(k.div, 0) + '）' },
+    // 割る数の名前は選んだものに合わせる（6,000＝IATA の標準、5,000＝Express、4,000＝Courier。5,000 を「IATA」と書かない）
+    air: { name: k => '航空 CW（' + ({ 6000: 'IATA', 5000: 'Express', 4000: 'Courier' }[k.div] || '割る数') + ' ' + nf(k.div, 0) + '）' },
     lcl: { name: () => 'LCL RT（W/M）' },
     cbm: { name: () => '容積・才数' }
   };
@@ -195,6 +198,8 @@
       if (s.rt != null) {
         big = nf(Number(s.rt.toFixed(4)), 4); unit = 'RT';
         why = '容積 ' + nf(Number(s.cbmL.toFixed(4)), 4) + ' m³ ／ 重量 ' + nf(Number(s.wTonL.toFixed(4)), 4) + ' t → ' + (s.wTonL >= s.cbmL ? '重量' : '容積');
+        // 1 RT 未満でも、多くの LCL 運賃は最低 1 RT（ミニマム）で請求される。そのまま掛けて安く出さないように知らせる
+        if (s.rt < 1) why += ' ・ 多くの運賃は最低 1 RT（ミニマム）で請求されます';
       } else why = '実重量を入れると出ます';
     } else {
       big = nf(Number(s.cbm.toFixed(4)), 4); unit = 'm³';
@@ -205,7 +210,7 @@
     }
     const ok = big !== '—';
     const tip = kind === 'cbm' ? ' title="見積もり表の数量欄へ反映したいときは、見積の「③ 貨物」の計算から反映できます"' : '';
-    return '<div class="cb-box' + (kind === primaryKind() ? ' is-primary' : '') + '" data-cb-box="' + kind + '">'
+    return '<div class="cb-box' + (kind === primaryKind() ? ' is-primary' : '') + '" data-cb-box="' + kind + '"' + (ok ? ' tabindex="0" title="押すと、この結果が下の［コピー］［見積へ］の対象になります"' : '') + '>'
       + '<div class="cb-box-name">' + esc(BOXES[kind].name(s)) + '</div>'
       + '<div class="cb-box-val"><b>' + esc(big) + '</b>' + (unit ? '<span>' + unit + '</span>' : '') + '</div>'
       + '<div class="cb-box-why">' + esc(why) + '</div>'
@@ -214,9 +219,16 @@
       + '</div>';
   }
 
+  // 個数の読み取り（計算と同じ：空・0・マイナスは 1 個、小数は切り捨て）。直したときは知らせる
+  function qtyOf(v) { const n = parseInt(v, 10); return n > 0 ? n : 1; }
+  function qtyFixed(v) {
+    const t = String(v == null ? '' : v).trim();
+    const f = parseFloat(t);
+    return !(t !== '' && f > 0 && Number.isInteger(f));
+  }
   function echoText(rows, s) {
     const parts = rows.filter(d => [d.l, d.w, d.h].every(x => parseFloat(x) > 0)).map(d => {
-      const q = parseInt(d.qty, 10) > 0 ? parseInt(d.qty, 10) : 1;
+      const q = qtyOf(d.qty);
       return d.l + '×' + d.w + '×' + d.h + ' ' + (s.unit === 'in' ? 'inch' : s.unit) + (d.weight !== '' ? ' ' + d.weight + 'kg' : '') + ' ×' + q;
     });
     return '入力：' + parts.length + ' 行・' + nf(s.qtySum, 0) + ' 個 ・ ' + parts.join('、') + (s.nAir ? ' ・ 実重量 計 ' + nf(s.totW, 1) + ' kg' : '');
@@ -234,35 +246,69 @@
     $('cbResGrid').innerHTML = ['air', 'lcl', 'cbm'].map(k => boxHtml(k, s)).join('');
     // 入力はあるのに計算に入らなかった行・実重量の無い行を知らせる（合計が黙って少なくならないように）
     const all = readRows();
-    const bad = [], noWt = [];
+    const bad = [], noWt = [], qfix = [];
     all.forEach((d, i) => {
       const any = [d.l, d.w, d.h, d.weight].some(x => String(x ?? '').trim() !== '');
       const okDims = [d.l, d.w, d.h].every(x => parseFloat(x) > 0);
       if (any && !okDims) bad.push(i + 1);
       else if (okDims && !(parseFloat(d.weight) >= 0)) noWt.push(i + 1);
+      if (okDims && qtyFixed(d.qty)) qfix.push('行' + (i + 1) + '（' + qtyOf(d.qty) + ' 個で計算）');
+    });
+    // 個数が空・0・小数の行は、欄を赤くして知らせる（黙って 1 個・切り捨てで計算しない）
+    document.querySelectorAll('#cbRows [data-cb-row]').forEach((r, i) => {
+      const d = all[i], okDims = d && [d.l, d.w, d.h].every(x => parseFloat(x) > 0);
+      const q = r.querySelector('[data-cb="qty"]'); if (q) q.classList.toggle('cb-bad', !!(okDims && qtyFixed(d.qty)));
     });
     const warn = [];
     if (bad.length) warn.push('⚠ 行' + bad.join('・') + ' は長さ・幅・高さが足りない（または 0・マイナス）ため計算に入れていません');
     if (noWt.length && (s.nAir || s.nLcl)) warn.push('⚠ 行' + noWt.join('・') + ' は実重量が無いため、航空 CW・LCL RT に入れていません');
+    if (qfix.length) warn.push('⚠ 個数が空・0・小数のため直して計算しました：' + qfix.join('、'));
     $('cbEcho').textContent = echoText(rows, s) + (warn.length ? '\n' + warn.join('\n') : '');
     $('cbEcho').classList.toggle('cb-echo-warn', warn.length > 0);
     $('cbResult').hidden = false;
+    setStale(false);
     document.getElementById('tab-calc').classList.add('cb-has-res');
   }
+
+  // ① の入力・単位・割る数が、② の結果を出したあとに変わったか。変わっていたら古い結果を送れないようにする
+  // （個数を直して［計算する］を押し忘れたまま、前の数字をコピー・見積もりへ入れてしまわないように）
+  let stale = false;
+  function setStale(on) {
+    stale = !!on;
+    const res = $('cbResult'); if (!res) return;
+    res.classList.toggle('cb-stale', stale);
+    const note = $('cbStaleNote'); if (note) note.hidden = !stale;
+    res.querySelectorAll('[data-cb-act]').forEach(b => {
+      if (stale) { if (!b.disabled) { b.disabled = true; b.dataset.cbStaleOff = '1'; } }
+      else if (b.dataset.cbStaleOff) { b.disabled = false; delete b.dataset.cbStaleOff; }
+    });
+    // 下の帯は押せるまま薄くする（押したら「もう一度計算して」と知らせる。黙って何も起きないのを防ぐ）
+    document.querySelectorAll('#cbDock [data-cb-dock="copy"], #cbDock [data-cb-dock="quote"]').forEach(b => { b.classList.toggle('is-stale', stale); b.setAttribute('aria-disabled', stale ? 'true' : 'false'); });
+  }
+  function markStale() { if (!$('cbResult').hidden) setStale(true); }
 
   function entryBtn(kind, sel) {
     const c = $(kind + '-result');
     return c && c.querySelector('.calc-history-entry ' + sel);
   }
+  function setPrimary(kind) {
+    if (!BOXES[kind]) return;
+    lsSet(LS_PRIMARY, kind);
+    document.querySelectorAll('#cbResGrid [data-cb-box]').forEach(x => x.classList.toggle('is-primary', x.dataset.cbBox === kind));
+  }
+  // 下の帯（スマホ）の［コピー］［見積へ］の対象：選んでいる箱。その結果が無い（実重量なしで航空 CW が出ない等）ときは、結果のある箱
+  function dockKind() {
+    const p = primaryKind();
+    if (entryBtn(p, '.btn-copy-result')) return p;
+    return ['air', 'lcl', 'cbm'].find(k => entryBtn(k, '.btn-copy-result')) || p;
+  }
   function act(kind, what) {
+    if (stale) { toast('⚠️ 入力が変わりました。もう一度［計算する］を押してから使ってください', 'warning', 4000); return; }
     const b = entryBtn(kind, what === 'copy' ? '.btn-copy-result' : '.btn-send-to-quote');
     if (!b) { toast('先に［計算する］を押してください', 'warning'); return; }
-    if (what === 'quote') {
-      lsSet(LS_PRIMARY, kind);
-      document.querySelectorAll('#cbResGrid [data-cb-box]').forEach(x => x.classList.toggle('is-primary', x.dataset.cbBox === kind));
-    }
+    if (what === 'quote') setPrimary(kind);
     b.click();
-    if (what === 'copy') toast('📋 コピーしました', 'success', 1800);
+    if (what === 'copy') toast('📋 ' + BOXES[kind].name(summarize(validRows())) + ' をコピーしました', 'success', 2200);
   }
 
   function clearSize() {
@@ -271,6 +317,7 @@
     renderRows([{}]);
     ['air-result', 'lcl-result', 'cbm-result'].forEach(id => { if ($(id)) window.clearCalcResult(id); });
     $('cbResult').hidden = true;
+    setStale(false);
     toast('貨物の入力をクリアしました', 'info', 6000, { label: '元に戻す', fn: () => { renderRows(snap); $('cbUnit').value = unit; if (wasRes) runCalc(); } });
   }
 
@@ -328,16 +375,28 @@
 
     // 操作
     root.addEventListener('click', e => {
+      // 結果の箱そのもの（ボタン以外）を押したら、その箱を下の帯の対象にする（スマホは箱のボタンが隠れるため）
+      const box = e.target.closest('#cbResGrid [data-cb-box]');
+      if (box && !e.target.closest('button') && box.hasAttribute('tabindex')) { setPrimary(box.dataset.cbBox); return; }
       const t = e.target.closest('button'); if (!t || !root.contains(t)) return;
       if (t.id === 'cbCalc' || t.dataset.cbDock === 'calc') runCalc();
       else if (t.id === 'cbAdd') { const l = readRows(); l.push({}); renderRows(l); const last = [...document.querySelectorAll('#cbRows [data-cb-row]')].pop(); const f = last && last.querySelector('input'); if (f) f.focus(); }
-      else if (t.hasAttribute('data-cb-del')) { const l = readRows(); const rows = [...document.querySelectorAll('#cbRows [data-cb-row]')]; l.splice(rows.indexOf(t.closest('[data-cb-row]')), 1); renderRows(l); }
+      else if (t.hasAttribute('data-cb-del')) { const l = readRows(); const rows = [...document.querySelectorAll('#cbRows [data-cb-row]')]; l.splice(rows.indexOf(t.closest('[data-cb-row]')), 1); renderRows(l); markStale(); }
       else if (t.id === 'cbClear') clearSize();
       else if (t.id === 'cbDetailBtn') { const open = $('cbDetail').hidden; $('cbDetail').hidden = !open; t.setAttribute('aria-expanded', open); t.textContent = (open ? '▾' : '▸') + ' 行ごとの内訳'; }
       else if (t.dataset.cbAct) act(t.dataset.kind, t.dataset.cbAct);
-      else if (t.dataset.cbDock === 'copy' || t.dataset.cbDock === 'quote') act(primaryKind(), t.dataset.cbDock);
+      else if (t.dataset.cbDock === 'copy' || t.dataset.cbDock === 'quote') act(dockKind(), t.dataset.cbDock);
       else if (t.dataset.cbStack) setStack(t.dataset.cbStack);
       else if (t.id === 'cbStackRun') runStack();
+    });
+    // ① の欄・単位・割る数が変わったら、② の結果を「古い」にする
+    const cargo = $('cbCargo');
+    const onEdit = e => { const el = e.target; if (el && el.matches && el.matches('#cbRows input, #cbRows select, #cbUnit, #cbDiv')) markStale(); };
+    cargo.addEventListener('input', onEdit);
+    cargo.addEventListener('change', onEdit);
+    root.addEventListener('keydown', e => {
+      const box = e.target.closest && e.target.closest('#cbResGrid [data-cb-box]');
+      if (box && e.target === box && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPrimary(box.dataset.cbBox); }
     });
     root.addEventListener('change', e => {
       const s = e.target;
@@ -362,7 +421,7 @@
             const g = k => (el.querySelector('[data-key="' + k + '"]') || {}).value || '';
             return { l: g('l'), w: g('w'), h: g('h'), weight: g('weight'), qty: g('total') || '1', packing: g('packing'), packingOther: g('packing-other'), stack: g('stack') || 'ok' };
           }).filter(d => d.l || d.w || d.h);
-          if (rows.length) { renderRows(rows); $('cbUnit').value = $('pal-unit').value || 'mm'; }
+          if (rows.length) { renderRows(rows); $('cbUnit').value = $('pal-unit').value || 'mm'; markStale(); }
           setStack('pal');
           requestAnimationFrame(() => { const st = $('cbStack'); if (st) st.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
         } catch (e) {}

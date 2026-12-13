@@ -100,8 +100,15 @@ function getRowMeta(row, unit) {
   if (packingSel === 'その他') {
     packing = otherTxt ? `その他：${otherTxt}` : 'その他';
   }
+  // 荷姿は結果の HTML（入力の控え・行の見出し）にそのまま入るので、< や & を文字として扱う（「木箱<大>」が消えないように）
+  packing = _escCalc(packing);
   const stack = row.querySelector('[data-key="stack"]')?.value || 'ok';
   return { packing, stack, stackLabel: stack === 'ng' ? '段積み不可' : '段積み可' };
+}
+
+// 文字を HTML にそのまま入れるときの記号の置き換え（< > & " '）
+function _escCalc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
 // 単位変換係数を取得（選択された unit から target unit への倍率）
@@ -157,7 +164,7 @@ function appendCalcResult(id, html, summary, opts) {
       <span class="calc-history-num">#${n}</span>
       <span class="calc-history-summary">${summary||''}</span>
       <button class="btn-copy-result" onclick="copyCalcResult(this)" title="整形テキストをコピー">📋 コピー</button>
-      <button class="btn-send-to-quote" onclick="sendCalcResultToQuote(this)" title="見積もりタブの「全体リマーク（条件・免責事項）」へ追記">📝 見積もりへ</button>
+      <button class="btn-send-to-quote" onclick="sendCalcResultToQuote(this)" title="いま開いている見積の「社内メモ」へ追記（お客様向けの見積書・メールには出ません）">📝 見積もりへ</button>
       ${pdfBtn}
       <button class="calc-history-close" onclick="const e=this.closest('.calc-history-entry'),c=e.parentElement;if(e._van3dCleanup)e._van3dCleanup();e.remove();if(!c.querySelector('.calc-history-entry'))c.style.display='none'">×</button>
     </div>${html}`;
@@ -241,44 +248,67 @@ function copyCalcResult(btn) {
   });
 }
 
-// 計算結果を見積もりタブの「全体リマーク（条件・免責事項）」へ追記し、タブ切替してスクロール
-function sendCalcResultToQuote(btn) {
+// 計算結果を、いま開いている見積の「社内メモ」へ追記する（お客様向けの見積書・メールには出ない）。
+// 以前は「全体リマーク（条件・免責事項）」へ入れていたが、そこは御見積書・メール本文に出るため社内向けの計算メモが混ざっていた。
+// また見積を開いていない（ダッシュボード表示中）と、どの見積に入ったか見えず、あとで別の見積を開くと消えていた。
+// いまは：見積を開いていなければ入れずに知らせる／開いていれば、入れる先（見積番号・お客様名）を確かめてから入れる。
+function _calcOpenQuoteLabel() {
+  const v = id => (document.getElementById(id)?.value || '').trim();
+  const parts = [v('qf-ref'), v('qf-customer')].filter(Boolean);
+  if (v('qf-case-name')) parts.push(v('qf-case-name'));
+  return parts.join(' ・ ');
+}
+function _calcQuoteIsOpen() {
+  const tab = document.getElementById('tab-quote-make');
+  return !!(window.__quoteInitialized && tab && !tab.classList.contains('qp-dash') && document.getElementById('qf-memo'));
+}
+async function sendCalcResultToQuote(btn) {
   const entry = btn.closest('.calc-history-entry');
   const text  = formatCalcResultAsText(entry);
+  const toast = (m, t, d) => { if (typeof quoteShowToast === 'function') quoteShowToast(m, t, d); };
 
-  // 見積もりタブを表示状態にする（switchCategory が初回 sub-tab を click して initQuoteTab を呼ぶ）
+  if (!_calcQuoteIsOpen()) {
+    toast('⚠️ 開いている見積がありません。見積もりタブで見積を開くか新しく作ってから、もう一度［見積もりへ］を押してください', 'warning', 7000);
+    return false;
+  }
+  if (typeof window.quoteIsViewMode === 'function' && window.quoteIsViewMode()) {
+    toast('⚠️ 開いている見積は閲覧中のため入れられません。見積もりタブで「編集を始める」を押してから使ってください', 'warning', 6000);
+    return false;
+  }
+  const memo  = document.getElementById('qf-memo');
+  const label = _calcOpenQuoteLabel() || '番号・お客様名がまだ無い見積';
+  if (typeof window.uiConfirm === 'function') {
+    const lines = ['入れる先：' + label, '社内メモはお客様向けの見積書・メールには出ません。'];
+    if (!memo.value.trim() && !(document.getElementById('qf-case-name')?.value || '').trim()) {
+      lines.push('案件名が空のため、社内メモの 1 行目「' + text.split('\n')[0] + '」が一覧の案件名になります。');
+    }
+    const ok = await window.uiConfirm({ title: '計算結果をこの見積の社内メモに入れますか？', lines, okLabel: '社内メモに入れる' });
+    if (!ok) return false;
+  }
+
+  // 社内メモの末尾へ追記（既存の内容を残し、空行区切り）
+  const cur = memo.value.replace(/\s+$/, '');
+  memo.value = cur + (cur ? '\n\n' : '') + text;
+  memo.dispatchEvent(new Event('input', { bubbles: true }));
+  memo.dispatchEvent(new Event('change', { bubbles: true }));
+  if (typeof window.qmfSync === 'function') { try { window.qmfSync(); } catch (e) {} }
+  if (typeof window.cloudMarkDirty === 'function') { try { window.cloudMarkDirty(); } catch (e) {} }
+
+  // 見積もりタブへ移り、社内メモの付箋を開いて光らせる（ダッシュボードには戻さない）
   const quoteCatBtn = document.querySelector('.cat-btn[aria-controls="tab-quote-make"]');
-  if (quoteCatBtn && typeof switchCategory === 'function') {
-    switchCategory('quote', quoteCatBtn);
-  }
+  if (quoteCatBtn && typeof switchCategory === 'function') switchCategory('quote', quoteCatBtn);
+  const fl = document.getElementById('qfMemoFloat');
+  if (fl && fl.hasAttribute('hidden') && typeof window.toggleMemoFloat === 'function') { try { window.toggleMemoFloat(); } catch (e) {} }
+  const shown = (fl && !fl.hasAttribute('hidden')) ? fl : memo;
+  shown.classList.add('flash-reflect');
+  setTimeout(() => shown.classList.remove('flash-reflect'), 1200);
 
-  // textarea へ追記（既存内容を残し、空行区切りで末尾追加）
-  const ta = document.getElementById('remarkTextarea');
-  if (!ta) {
-    // フォールバック：見積もりタブが描画されていない極稀ケース
-    quoteShowToast('⚠️ 全体リマーク欄が見つかりません', 'warning');
-    return;
-  }
-  const sep = ta.value.trim() ? '\n\n' : '';
-  ta.value = ta.value + sep + text;
-  // 自動保存・文字数カウントなどの監視に通知
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
-  ta.dispatchEvent(new Event('change', { bubbles: true }));
-
-  // リマーク欄へスクロール＋ハイライト
-  if (typeof window.rmsOpen === 'function') window.rmsOpen();   // 全体リマークは画面下の引き出し
-  else (document.getElementById('section-remark') || ta).scrollIntoView({ behavior: 'smooth', block: 'start' });
-  ta.classList.add('flash-reflect');
-  setTimeout(() => ta.classList.remove('flash-reflect'), 1200);
-
-  // フィードバック表示
   const orig = btn.textContent;
-  btn.textContent = '✅ 追記しました';
+  btn.textContent = '✅ 入れました';
   btn.style.cssText += 'border-color:#5a8a52;color:#3a5c36;';
   setTimeout(() => { btn.textContent = orig; btn.style.borderColor = ''; btn.style.color = ''; }, 1800);
-  if (typeof quoteShowToast === 'function') {
-    quoteShowToast('📝 全体リマーク欄へ計算結果を追記しました', 'success');
-  }
+  toast('📝 「' + label + '」の社内メモに計算結果を入れました（お客様向けには出ません）', 'success', 5000);
+  return true;
 }
 
 // ================================================================
@@ -1303,6 +1333,26 @@ function calcVanning() {
     '20fr':{l:589,w:228,h:200,maxPay:30000,label:'20ft Flat Rack',openAxes:['l','w','h']},
     '40fr':{l:1203,w:228,h:200,maxPay:40000,label:'40ft Flat Rack',openAxes:['l','w','h']},
   };
+  // 国内の陸送を含むときの重量の目安（shared/calc.js の containerSpecs と同じ値。道路法・軸重を考えた実務の上限）。
+  // 上の maxPay は海上だけ（ISO）の値なので、ドア・ツー・ドアの案件では 20ft が 21,500 kg/本 を超えると陸送で積めないことがある。
+  // 見積のコンテナ目安（21,500 kg）と食い違って見えないよう、結果に両方を並べる（docs/バグ台帳.md J の持ち越し分）。
+  const _roadKg = (() => {
+    const specs = (window.SharedCalc && SharedCalc.containerSpecs) || [];
+    const get = k => (specs.find(x => x.key === k) || {}).maxKg || 0;
+    const g20 = get('20gp') || 21500, g40 = get('40gp') || 26500;
+    return { '20ft': g20, '20ot': g20, '40ft': g40, '40hc': get('40hc') || g40, '40ot': g40 };
+  })();
+  // 本数 n 本で積む総重量 kg が、国内陸送の目安を超えるか（海上の上限より低い種類だけ）
+  const roadInfo = (c, key, kg, n) => {
+    const r = _roadKg[key];
+    if (!r || r >= c.maxPay || !(kg > 0)) return { line: '', warn: '' };
+    const lim = r * (n || 1);
+    return {
+      line: `／国内陸送あり ${lim.toLocaleString()} kg`,
+      warn: kg > lim ? ' <span style="color:#b45309;font-size:12px;">🚚 陸送の目安超え</span>' : ''
+    };
+  };
+  const roadFoot = '<p style="font-size:12px;color:#718096;margin-top:4px;">※ 重量の「上限」は海上だけ（ISO）の値です。国内の陸送があるときは 20ft で 21,500 kg/本 が目安です（見積のコンテナ目安と同じ値）。</p>';
   const globalNoStack = document.getElementById('van-no-stack').checked;
   const PERMS   = [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
 
@@ -1360,8 +1410,9 @@ function calcVanning() {
       const badge = isRec ? '<span style="background:#d4edda;color:#155724;font-size:12px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px;">✅ 推奨</span>' : '';
       const noFit = r.maxPer <= 0;
       const main  = noFit ? '積載不可（箱がコンテナより大きい）' : r.need ? `${r.need} 本必要` : `最大 ${r.maxPer.toLocaleString()} 個/本`;
-      const kgLine= (r.totalKg && !noFit) ? `概算 ${r.totalKg.toLocaleString()} kg／上限 ${(r.c.maxPay*(r.need||1)).toLocaleString()} kg` : '';
-      const warn  = r.overW ? ' <span style="color:#e53e3e;font-size:12px;">⚠️ 重量超過</span>' : '';
+      const road  = (r.totalKg && !noFit) ? roadInfo(r.c, r.key, r.totalKg, r.need) : { line: '', warn: '' };
+      const kgLine= (r.totalKg && !noFit) ? `概算 ${r.totalKg.toLocaleString()} kg／上限 ${(r.c.maxPay*(r.need||1)).toLocaleString()} kg${road.line}` : '';
+      const warn  = (r.overW ? ' <span style="color:#e53e3e;font-size:12px;">⚠️ 重量超過</span>' : '') + (r.overW ? '' : road.warn);
       return `<div class="calc-item ${isRec?'hl':''}">
         <div class="calc-item-label">${r.c.label}${badge}</div>
         <div class="calc-item-value" style="font-size:14px;">${main}${warn}</div>
@@ -1381,6 +1432,7 @@ function calcVanning() {
       renderInputEcho(inputLine) +
       `<div class="calc-row">${cardsHtml}</div>
       <p style="font-size:12px;color:#718096;margin-top:10px;">※ ダンネージなしの理論値。実際の積み付けは現場でご確認ください。</p>
+      ${bkg > 0 ? roadFoot : ''}
       <div style="margin-top:12px;font-size:12px;font-weight:700;color:var(--text-md);">🧊 3D積み付けプレビュー</div>
       <div id="${van3dId}"></div>`,
       inputLine, { pdfTitle: 'バンニング計算結果' });
@@ -1490,8 +1542,9 @@ function calcVanning() {
     const isRec = r.key===rec.key;
     const badge = isRec ? '<span style="background:#d4edda;color:#155724;font-size:12px;font-weight:700;padding:2px 6px;border-radius:4px;margin-left:6px;">✅ 推奨</span>' : '';
     const showN = (r.need3d !== undefined && r.need3d !== null) ? r.need3d : r.need;   // 3D で検証した本数があればそれを表示
-    const kgLine= totalKg>0 ? `概算 ${totalKg.toLocaleString()} kg／上限 ${(r.c.maxPay*showN).toLocaleString()} kg` : '';
-    const warn  = r.overW ? ' <span style="color:#e53e3e;font-size:12px;">⚠️ 重量超過</span>' : '';
+    const road  = totalKg>0 ? roadInfo(r.c, r.key, totalKg, showN) : { line: '', warn: '' };
+    const kgLine= totalKg>0 ? `概算 ${totalKg.toLocaleString()} kg／上限 ${(r.c.maxPay*showN).toLocaleString()} kg${road.line}` : '';
+    const warn  = (r.overW ? ' <span style="color:#e53e3e;font-size:12px;">⚠️ 重量超過</span>' : '') + (r.overW ? '' : road.warn);
     const diff  = (r.need3d !== undefined && r.need3d !== null && r.need3d !== r.need)
       ? `<div style="font-size:12px;color:#b45309;margin-top:2px;">🧊 3D積み付け ${r.need3d} 本（CBM上の目安は ${r.need} 本）</div>`
       : (r.need3d === null ? '<div style="font-size:12px;color:#b45309;margin-top:2px;">🧊 3D積み付け：入りきらない箱があります</div>' : '');
@@ -1517,6 +1570,7 @@ function calcVanning() {
     ${recNote}
     ${stackNote}
     <p style="font-size:12px;color:#718096;margin-top:10px;">※ 本数は CBM ベースの理論値を 3D 積み付けで検証したものです（箱型コンテナのみ）。混載バンニングは積み合わせ次第で変わります。実際の積み付けは現場でご確認ください。</p>
+    ${totalKg > 0 ? roadFoot : ''}
     <div style="margin-top:12px;font-size:12px;font-weight:700;color:var(--text-md);">🧊 3D積み付けプレビュー（推奨コンテナ：${rec.c.label}）</div>
     <div id="${van3dId}"></div>`,
     `${cargo.length}品種 / 合計${totalCBM.toFixed(3)}CBM${globalNoStack?' / 全行段積み不可':noStackCount>0?' / 一部段積み不可':''}`,
