@@ -292,10 +292,17 @@ else {
     ok(!/yamada@cust\.jp/.test(sent) && !/前のメールの中身/.test(sent), 'AI：アドレスは伏せ、引用は渡さない');
     ok(logs.some((l) => /"event":"mail_ai"/.test(l)) && !logs.join('\n').includes('ant-KEY'), 'AI：記録は件数と量だけ（鍵は出ない）');
     // AI が失敗しても受け取りは成功
-    const dbB = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: [] };
+    const dbB = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets };
     const rB = await send(load(dbB, { ai: () => new Error('upstream down') }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'a2' }) });
     ok(dbB.ops_chat.length === 1 && !dbB.ops_chat[0].ai && rB.forwarded === null, 'AI：失敗してもメールは保存（AI の結果は無し）');
     ok(logs.some((l) => /mail_ai_failed/.test(l)), 'AI：失敗を記録');
+    // 見積の段階（qf-ops が無い）は AI で読まない（料金の節約・金額は見積画面で人が入れる）
+    let calledQ = false;
+    const dbQ = { ops_mailboxes: [{ token: 'quote12345', target: 'q:P9', active: true, trusted: [] }], ops_chat: [], allowed_emails: [], objects: [],
+      quote_presets: [{ id: 'P9', data: { fields: { 'qf-customer': 'A社' } } }] };
+    await send(load(dbQ, { ai: () => { calledQ = true; return { summary: 'x', deadlines: [], steps: [] }; } }), { to: 'c-quote12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'q1', text: '20ft 1本 USD 300 です。' }) });
+    ok(dbQ.ops_chat.length === 1 && !calledQ && !dbQ.ops_chat[0].ai, '見積の段階：メールは保存し、AI では読まない');
+    ok(logs.some((l) => /"event":"mail_ai_skip"/.test(l)), '見積の段階：読まなかったことを記録');
   }
 
   const db2 = { ops_mailboxes: db.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [] };

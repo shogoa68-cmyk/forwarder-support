@@ -1367,7 +1367,7 @@
         '<div class="cloud-card-chat' + (_chatC && _chatC.count ? ' ccc-has' : '') + '" data-cid="' + escHtml(r.id) + '"' + (_chatLoaded ? ' data-loaded="1"' : '') + '>' +
           '<button type="button" class="ccc-toggle" onclick="dashToggleCardChat(this)">' +
             '<span class="ccc-ico">💬</span>' +
-            '<span class="ccc-count">' + (_chatC && _chatC.count ? '申し送り ' + _chatC.count : '申し送り') + '</span>' +
+            '<span class="ccc-count">' + (_chatC && _chatC.count ? '申し送り ' + (_chatC.count - (_chatC.mails || 0)) + (_chatC.mails ? ' ・ ✉ ' + _chatC.mails : '') : '申し送り') + '</span>' +
             '<span class="ccc-preview">' + (_chatC ? escHtml(_chatC.count ? _truncateChat(_chatC.body, 28) : '（まだありません）') : '') + '</span>' +
             '<span class="ccc-caret">▾</span>' +
           '</button>' +
@@ -5024,24 +5024,37 @@
       return;
     }
     wrap.innerHTML = '<span class="cp-chat-loading">読み込み中…</span>';
-    const { data, error } = await c
+    const id = _loadedCloudId, target = 'q:' + id;
+    // ✉️ この見積に届いたメール（進行管理と同じ ops_chat・js/quote/ops-mail.js）も一緒に読む
+    const mailP = typeof window.opsMailQuoteLoad === 'function' ? window.opsMailQuoteLoad(target) : Promise.resolve(null);
+    const [{ data, error }, mr] = await Promise.all([c
       .from('quote_comments')
       .select('id,body,created_by,created_at')
-      .eq('preset_id', _loadedCloudId)
-      .order('created_at', { ascending: true });
+      .eq('preset_id', id)
+      .order('created_at', { ascending: true }), mailP]);
+    if (_loadedCloudId !== id) return;   // 読んでいる間に別の案件へ切り替わった
+    _renderQspMailStrip(target);
     if (error) {
       console.error('[cloud] quote_comments fetch error:', error);
       wrap.innerHTML = '<span class="cp-chat-err">⚠️ 取得失敗：' + escHtml(error.message || String(error)) + '</span>';
       return;
     }
-    _renderQspComments(data || []);
+    const mails = (mr && mr.mails) || [];
+    _renderQspComments((data || []).concat(mails.map(m => Object.assign({ _mail: true }, m)))
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))));
     wrap.scrollTop = 0;   // 新しい順なので先頭（最新）へ
   }
 
   // 案件が切り替わった（新規・クリア・別の案件を開く・新規保存）とき、申し送りの表示を空にして作り直す。
   // 一覧は案件ごとに取得して描画するため、そのままだと前の案件の申し送りと書きかけのメモが残る。
   // 申し送りのタブが開いていれば、いまの案件のものを取得し直す（案件が無ければ案内文）。閉じていれば開いたときに取得される。
+  function _qspTitle() { return String((document.getElementById('qf-customer') || {}).value || '').trim(); }
+  function _renderQspMailStrip(target) {
+    const el = document.getElementById('qspMailStrip'); if (!el) return;
+    el.innerHTML = target && typeof window.opsMailQuoteStripHtml === 'function' ? window.opsMailQuoteStripHtml(target, _qspTitle()) : '';
+  }
   function _resetQspChat() {
+    const strip = document.getElementById('qspMailStrip'); if (strip) strip.innerHTML = '';
     const input = document.getElementById('qspChatInput');
     if (input) input.value = '';
     const wrap = document.getElementById('qspChatList');
@@ -5055,6 +5068,7 @@
     if (!rows.length) { wrap.innerHTML = '<span class="cp-chat-empty">まだコメントはありません</span>'; return; }
     // 編集画面の右レールは「新しい投稿が上」（取得は古い順のまま、表示のときだけ反転）
     wrap.innerHTML = rows.slice().reverse().map(r => {
+      if (r._mail) return typeof window.opsMailQuoteItemHtml === 'function' ? window.opsMailQuoteItemHtml(r, _qspTitle()) : '';
       const isMine = _cloudUser && r.created_by === _cloudUser.email;
       const rawName = _nameFor(r.created_by);
       const name = escHtml(rawName);
@@ -5109,16 +5123,25 @@
     const uncached = ids.filter(id => !(id in _dashChatCache));
     ids.forEach(id => { if (id in _dashChatCache) _applyDashChatSummary(id); });
     if (!uncached.length) return;
-    const { data, error } = await c
+    // ✉️ この見積に届いたメール（ops_chat・target='q:<id>'）も数える。本文は読まない（件名・差出人だけ＝転送量を抑える）
+    const mailQ = c.from('ops_chat')
+      .select('id,target,created_at,subject:mail->>subject,mname:mail->>name,mfrom:mail->>from')
+      .eq('kind', 'mail').in('target', uncached.map(id => 'q:' + id))
+      .order('created_at', { ascending: true }).limit(1000);
+    const [{ data, error }, mres] = await Promise.all([c
       .from('quote_comments')
       .select('id,preset_id,body,created_by,created_at')
       .in('preset_id', uncached)
-      .order('created_at', { ascending: true });
+      .order('created_at', { ascending: true }), mailQ.then(r => r, () => ({ data: null }))]);
     if (error) { console.error('[cloud] dash chat summary error:', error); return; }
     const map = {};
-    (data || []).forEach(r => {
-      const e = map[r.preset_id] || (map[r.preset_id] = { count: 0, body: '', rows: [] });
-      e.count++; e.body = r.body;          // 昇順なので最後に残るのが最新
+    const all = (data || []).concat(((mres && !mres.error && mres.data) || []).map(m => ({
+      _mail: true, id: m.id, target: m.target, preset_id: String(m.target).slice(2), created_at: m.created_at,
+      body: '✉ ' + (m.subject || '（件名なし）'), mail: { subject: m.subject || '', name: m.mname || '', from: m.mfrom || '' },
+    }))).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    all.forEach(r => {
+      const e = map[r.preset_id] || (map[r.preset_id] = { count: 0, mails: 0, body: '', rows: [] });
+      e.count++; if (r._mail) e.mails++; e.body = r.body;   // 昇順なので最後に残るのが最新
       e.rows.push(r);                       // 常時展開でスレッド全文を描画するため全行を保持
     });
     uncached.forEach(id => { _dashChatCache[id] = map[id] || { count: 0, body: '', rows: [] }; _applyDashChatSummary(id); });
@@ -5133,7 +5156,7 @@
     const s = _dashChatCache[presetId] || { count: 0, body: '', rows: [] };
     const cnt  = box.querySelector('.ccc-count');
     const prev = box.querySelector('.ccc-preview');
-    if (cnt)  cnt.textContent  = s.count ? ('申し送り ' + s.count) : '申し送り';
+    if (cnt)  cnt.textContent  = s.count ? ('申し送り ' + (s.count - (s.mails || 0)) + (s.mails ? ' ・ ✉ ' + s.mails : '')) : '申し送り';
     if (prev) prev.textContent = s.count ? _truncateChat(s.body, 28) : '（まだありません）';
     box.classList.toggle('ccc-has', !!s.count);
     // 常時展開：スレッド本文をキャッシュから描画（追加クエリなし）。折り畳み状態（hidden）は変えない
@@ -5180,10 +5203,16 @@
     if (!rows || !rows.length) return '<span class="cp-chat-empty">まだ申し送りはありません</span>';
     // ダッシュボードのカードは「新しい投稿が上」（取得・キャッシュは古い順のまま、表示のときだけ反転）
     return rows.slice().reverse().map(r => {
+      const dt   = new Date(r.created_at).toLocaleString('ja-JP', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
+      if (r._mail) {   // ✉️ 届いたメール（件名だけ）。押すとチャットの画面が開く（js/quote/ops-mail.js）
+        const ml = r.mail || {};
+        return '<div class="cp-chat-item cp-chat-item--mail"><div class="cp-chat-meta"><span class="cp-chat-av cp-chat-av--mail" aria-hidden="true">✉</span><span class="cp-chat-metatext">' +
+          escHtml(ml.name || ml.from || '（差出人不明）') + ' · ' + dt + '</span></div>' +
+          '<button type="button" class="cp-chat-mailbtn" data-omc="open" data-t="' + escHtml(r.target) + '"><b>' + escHtml(ml.subject || '（件名なし）') + '</b></button></div>';
+      }
       const isMine = _cloudUser && r.created_by === _cloudUser.email;
       const rawName = _nameFor(r.created_by);
       const name = escHtml(rawName);
-      const dt   = new Date(r.created_at).toLocaleString('ja-JP', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
       return '<div class="cp-chat-item' + (isMine ? ' cp-chat-item--mine' : '') + '">' +
         '<div class="cp-chat-meta">' + _chatAvatarHtml(r.created_by, rawName) + '<span class="cp-chat-metatext">' + name + ' · ' + dt + '</span></div>' +
         '<div class="cp-chat-body">' + escHtml(r.body) + '</div></div>';

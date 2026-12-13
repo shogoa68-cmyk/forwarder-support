@@ -1680,6 +1680,17 @@
   }
 
   // ====== サブコン見出しから開く（そのサブコン専用の取込）======
+  // 📥 案件チャットに届いたメールから開く（js/quote/ops-mail.js の［見積に取り込む］）：本文を貼った状態の「① 貼る」から始める
+  //   opt.sv＝差出人がマスターのサブコンと分かったときの会社名（サブコン専用の入口で開く）。読み取るのは人が［読み取る］を押してから
+  function eiOpenWithText(text, opt) {
+    opt = opt || {};
+    if (_isViewMode()) { if (window.quoteShowToast) quoteShowToast('🔒 閲覧モードです。「✏️ 編集」を押してから取り込んでください', 'warn'); return; }
+    _resetImportBody();
+    if (opt.sv) eiOpenForSubcon(opt.sv); else openEmailImport();
+    _parsed = null; eiGoStep('paste');
+    const t = document.getElementById('eiText');
+    if (t) { t.value = String(text || ''); t.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => t.focus(), 60); }
+  }
   function eiOpenForSubcon(canon) {
     canon = String(canon || '').trim();
     if (!canon) return;
@@ -2502,7 +2513,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     openImportChooser, closeImportChooser, icChoose, icPdfSelected, openEmailImport, closeEmailImport, eiParse, eiDraftSave, eiDraftRestore, eiDraftDiscard, eiToggleAll, eiToggleAllTax, eiInsertRows, eiApplyAsNew,
     eiSaveGroupAsPattern, eiApplyBulkSv, eiCopyAiPrompt,
     eiGoStep, eiToggleRow, eiFilter, eiToggleBulk, eiToggleMore, eiToggleHelp, eiToggleRules, eiToggleSrc, eiSetMode,
-    eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
+    eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiOpenWithText, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
     eiApplyRules: _applyRules,   // テスト用
     parseQuoteEmail,   // テスト・将来の AI パーサー差し替え用に公開
   });

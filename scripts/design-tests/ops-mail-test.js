@@ -44,6 +44,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
         user_profiles: [{ email: 'me@x.com', display_name: '自分' }, { email: 'tanaka@x.com', display_name: '田中' }, { email: 'suzuki@x.com', display_name: '鈴木' }],
         quote_comments: [], quote_preset_links: [], master_votes: [], synonym_groups: [], master_details: arg.md || [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [],
       };
+      if (arg.oc) db.ops_chat = arg.oc;
+      if (arg.qc) db.quote_comments = arg.qc;
       Object.assign(db.quote_presets[0].data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
       Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）' });
       window.__iso = iso;
@@ -92,7 +94,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
         storage: { from: bk => ({ upload: async (path, f) => { (window.__obj = window.__obj || []).push({ bk, path, size: f && f.size }); return { error: null }; }, remove: async ps => { window.__obj = (window.__obj || []).filter(o => !ps.includes(o.path)); return { error: null }; }, createSignedUrls: async () => ({ data: [], error: null }), download: async path => ({ data: new Blob(['x'], { type: 'application/pdf' }), error: null }), createSignedUrl: async (path, sec, o) => { (window.__signed = window.__signed || []).push({ path, dl: !!(o && o.download) }); return { data: { signedUrl: 'http://127.0.0.1:1/' + path }, error: null }; } }) },
       };
       window.supabase = { createClient: () => client };
-    }, { missing: opts.missing || [], md: opts.md || [] });
+    }, { missing: opts.missing || [], md: opts.md || [], oc: opts.oc || null, qc: opts.qc || null });
     await ctx.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
     const p = await ctx.newPage();
     const errs = [];
@@ -329,6 +331,42 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('AI：担当者で送信元を確認済みのメールは自動で入れる', (st.mx || []).includes('X3') && (st.dl.find(x => x.k === 'cy_cut') || {}).d === '2026-12-18', st.mx);
     ok('ページのエラーなし（差出人）', A.errs.length === 0, A.errs);
     await A.ctx.close();
+  }
+
+  // ✉️ 見積画面の「申し送り」にもメール（見積の段階・2026-12）
+  {
+    const Q = await open({ md: [{ field: 'sv', value: 'Y運送', details: { contacts: [{ name: '佐藤', email: 'sato@y-unso.jp' }] } }],
+      oc: [{ id: 'QM1', target: 'q:B3', kind: 'mail', body: '20ft 1本 USD 300 です。', created_by: 'sato@y-unso.jp', created_at: '2026-12-10T01:00:00Z',
+        mail: { from: 'sato@y-unso.jp', name: '佐藤', subject: '見積回答', auth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', ok: true } } }],
+      qc: [{ id: 'C1', preset_id: 'B3', body: '先に AIR も聞く', created_by: 'tanaka@x.com', created_at: '2026-12-09T00:00:00Z' },
+        { id: 'C2', preset_id: 'B3', body: '回答そろった', created_by: 'tanaka@x.com', created_at: '2026-12-11T00:00:00Z' }] });
+    const P = Q.p, T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    await P.evaluate(() => { window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com'; });
+    await P.evaluate(() => window.cloudLoadPreset('B3')); await P.waitForTimeout(2500);
+    await P.evaluate(() => window.qspSetTab('chat')); await P.waitForTimeout(800);
+    ok('見積：申し送りに［✉️ アドレスを発行］の帯', !!(await P.$('#qspMailStrip [data-omc="qissue"]')), await T('#qspMailStrip'));
+    const order = await P.evaluate(() => [...document.querySelectorAll('#qspChatList .cp-chat-item')].map(e => e.classList.contains('cp-chat-item--mail') ? 'M' : e.querySelector('.cp-chat-body').textContent));
+    ok('見積：届いたメールを申し送りと時間の順に並べる（新しい順）', JSON.stringify(order) === JSON.stringify(['回答そろった', 'M', '先に AIR も聞く']), order);
+    ok('見積：メールは差出人（マスターの担当者）と件名', /サブコン：Y運送/.test(await T('#qspChatList .cp-chat-item--mail') || '') && /見積回答/.test(await T('#qspChatList .cp-chat-item--mail') || ''), await T('#qspChatList .cp-chat-item--mail'));
+    await C('#qspMailStrip [data-omc="qissue"]'); await P.waitForTimeout(500);
+    const mb = await P.evaluate(() => window.__db.ops_mailboxes || []);
+    ok('見積：発行すると q:<見積の id> のアドレス（受注後も同じ）', mb.length === 1 && mb[0].target === 'q:B3', mb);
+    ok('見積：帯にアドレスと［📋 コピー］［開く］', (await T('#qspMailStrip .omc-qs-v')) === 'c-k7f3q9x2ab@fwd-mail.com' && !!(await P.$('#qspMailStrip [data-omc="qcopy"]')) && /メール 1 件/.test(await T('#qspMailStrip [data-omc="open"]') || ''), await T('#qspMailStrip'));
+    await P.evaluate(() => window.quoteModeEdit()); await P.waitForTimeout(800);
+    await C('#qspChatList .cp-chat-mailbtn'); await P.waitForTimeout(600);
+    ok('見積：メールを押すとチャットの画面', await P.evaluate(() => !document.getElementById('omcModal').hidden));
+    ok('見積：開いている見積のメールに［📥 見積に取り込む］（サブコンの明細として）', !!(await P.$('#omcList [data-omc="eimp"]')) && /Y運送/.test(await T('#omcList .omc-imp') || ''), await T('#omcList .omc-imp'));
+    await C('#omcList [data-omc="eimp"]'); await P.waitForTimeout(600);
+    const ei = await P.evaluate(() => ({ chat: !document.getElementById('omcModal').hidden, open: document.getElementById('emailImportModal').classList.contains('open'), text: document.getElementById('eiText').value, sv: document.getElementById('emailImportBox').classList.contains('ei-sv-ctx'), step: document.getElementById('emailImportBox').dataset.eiStep }));
+    ok('見積：取り込むとメール取込の「① 貼る」に本文が入る（読み取りは人が押す）', !ei.chat && ei.open && /件名：見積回答/.test(ei.text) && /USD 300/.test(ei.text) && ei.step === 'paste', ei);
+    ok('見積：サブコンと分かればサブコン専用の入口', ei.sv, ei);
+    await P.evaluate(() => window.closeEmailImport()); await P.waitForTimeout(200);
+    await P.evaluate(() => window.qpShowDashboard && window.qpShowDashboard()); await P.waitForTimeout(1500);
+    const cc = await P.evaluate(() => { const b = document.querySelector('#qpdListWrap .cloud-card-chat[data-cid="B3"] .ccc-count'); return b ? b.textContent : null; });
+    ok('見積：一覧のカードの申し送りにメールの数', /申し送り 2 ・ ✉ 1/.test(cc || ''), cc);
+    ok('ページのエラーなし（見積のメール）', Q.errs.length === 0, Q.errs);
+    await Q.ctx.close();
   }
 
   await b.close(); srv.close();
