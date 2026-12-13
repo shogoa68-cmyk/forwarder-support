@@ -161,3 +161,16 @@ body.trn-touring #fbFabHint, body.trn-touring .fb-help-card { display: none !imp
 .man-peek-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--man-line, #d8dee8); }
 @media (max-width: 600px) { .man-peek { padding: 0; align-items: stretch; } .man-peek-box { max-height: none; border-radius: 0; } .man-peek-foot .man-btn { min-height: 44px; flex: 1; } }
 @media print { .ai-safe-link, .ai-safe-warn, .man-peek { display: none !important; } }
+
+/* マニュアルの表・図・写して使う文（2026-12・scripts/lib/manual-md.js） */
+:is(#tab-manual, .man-peek) .man-tbl { overflow-x: auto; margin: 0 0 16px; }
+:is(#tab-manual, .man-peek) .man-tbl table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 14px; line-height: 1.6; }
+:is(#tab-manual, .man-peek) .man-tbl th, :is(#tab-manual, .man-peek) .man-tbl td { border: 1px solid var(--man-line); padding: 6px 10px; text-align: left; vertical-align: top; }
+:is(#tab-manual, .man-peek) .man-tbl th { background: var(--man-pri-50); font-weight: 700; white-space: nowrap; }
+:is(#tab-manual, .man-peek) .man-fig { margin: 4px 0 18px; text-align: center; }
+:is(#tab-manual, .man-peek) .man-fig img { max-width: 100%; height: auto; border: 1px solid var(--man-line); border-radius: 10px; background: #fff; }
+:is(#tab-manual, .man-peek) .man-fig figcaption { margin-top: 6px; font-size: 13px; color: var(--man-sub); }
+:is(#tab-manual, .man-peek) .man-sample { margin: 0 0 18px; border: 1px solid var(--man-line); border-radius: 10px; overflow: hidden; }
+:is(#tab-manual, .man-peek) .man-sample-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px 6px 14px; background: var(--man-pri-50); border-bottom: 1px solid var(--man-line); }
+:is(#tab-manual, .man-peek) .man-sample pre { margin: 0; padding: 12px 14px; max-height: 480px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 14px; line-height: 1.75; background: var(--man-bg); color: var(--man-ink); }
+@media print { :is(#tab-manual, .man-peek) .man-sample pre { max-height: none; overflow: visible; } .man-sample-copy { display: none !important; } }
