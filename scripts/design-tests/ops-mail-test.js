@@ -1,0 +1,218 @@
+// ✉️ 進行管理：案件のメールアドレスと「💬 案件のチャット」（ops-mail.js・メール連携 第 1 段）
+//   node scripts/design-tests/ops-mail-test.js   （CLASSIC=1 で現行／W=390 でスマホ幅）
+const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
+const http = require('http'), fs = require('fs'), path = require('path');
+
+(async () => {
+  const root = path.resolve(__dirname, '..', '..');
+  const srv = http.createServer((q, r) => {
+    const f = path.join(root, decodeURIComponent(q.url.split('?')[0]));
+    if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); r.end(); return; }
+    r.writeHead(200, { 'Content-Type': f.endsWith('.css') ? 'text/css' : f.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8' });
+    fs.createReadStream(f).pipe(r);
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html`;
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
+  let fails = 0;
+  const ok = (n, c, d) => { if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' → ' + JSON.stringify(d))); };
+  const W = parseInt(process.env.W || '1400', 10);
+
+  async function open(opts) {
+    opts = opts || {};
+    const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
+    if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
+    await ctx.addInitScript(missing => {
+      window.__missing = missing || [];
+      try { localStorage.setItem('fwd.uiMode', 'detail');  } catch (e) {}
+      const iso = d => { const t = new Date(); t.setDate(t.getDate() + d); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+      const mk = (id, ct, status, follower, extra) => Object.assign({
+        id, name: '案件' + id, status, customer: 'X社', created_by: 'tanaka@x.com', owner_email: 'tanaka@x.com',
+        updated_at: '2026-11-' + ct + 'T00:00:00Z', ref: 'R-' + id,
+        data: { fields: Object.assign({ 'qf-ref': 'R-' + id, 'qf-status': status }, follower ? { 'qf-follower': follower } : {}), rows: [] },
+      }, extra || {});
+      const fresh = new Date().toISOString();
+      const db = {
+        quote_presets: [
+          mk('B1', '10', '受注', '', { name: '輸出FCL案件' }),
+          mk('B2', '11', '受注', '', { name: '輸入AIR案件' }),
+          mk('B3', '12', '下書き中', '', { name: '下書き案件' }),
+          mk('B4', '13', '受注', '', { name: '編集中の受注', locked_by: 'tanaka@x.com', locked_at: fresh }),
+        ],
+        allowed_emails: [{ email: 'me@x.com', role: 'admin', member_no: 1 }, { email: 'tanaka@x.com', role: 'member', member_no: 2 }, { email: 'suzuki@x.com', role: 'member', member_no: 3 }],
+        user_profiles: [{ email: 'me@x.com', display_name: '自分' }, { email: 'tanaka@x.com', display_name: '田中' }, { email: 'suzuki@x.com', display_name: '鈴木' }],
+        quote_comments: [], quote_preset_links: [], master_votes: [], synonym_groups: [], master_details: [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [],
+      };
+      Object.assign(db.quote_presets[0].data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
+      Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）' });
+      window.__iso = iso;
+      window.__db = db; window.__writes = [];
+      const isLocked = r => r.locked_by && r.locked_by !== 'me@x.com' && (Date.now() - new Date(r.locked_at).getTime()) < 90000;
+      const qb = t => {
+        const st = { op: 'select', filters: [], payload: null };
+        const api = {
+          select() { return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, is() { return api; }, ilike() { return api; }, like(k, pat) { const pre = String(pat).replace(/%$/, ''); st.filters.push(r => String(r[k] || '').startsWith(pre)); return api; },
+          gte() { return api; }, lte() { return api; }, neq() { return api; }, contains() { return api; }, range() { return api; }, or() { return api; },
+          eq(k, v) { st.filters.push(r => r[k] === v); return api; },
+          in(k, vs) { st.filters.push(r => vs.includes(r[k])); return api; },
+          upsert(o) { st.op = 'insert'; st.payload = o; return api; }, insert(o) { st.op = 'insert'; st.payload = o; return api; },
+          update(o) { st.op = 'update'; st.payload = o; return api; }, delete() { st.op = 'delete'; return api; },
+          single() { st.single = true; return api; }, maybeSingle() { st.single = true; return api; },
+          then(res, rej) {
+            if (window.__missing.includes(t)) return Promise.resolve({ data: null, error: { code: '42P01', message: 'relation "public.' + t + '" does not exist' } }).then(res, rej);
+            const rows = (db[t] = db[t] || []);
+            let data = null;
+            if (st.op === 'insert') {
+              const made = [].concat(st.payload).map(o => Object.assign({ id: 'id' + Math.random().toString(36).slice(2), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), created_by: 'me@x.com', updated_by: 'me@x.com', uploaded_by: 'me@x.com' }, JSON.parse(JSON.stringify(o))));
+              if (t === 'ops_mailboxes') made.forEach(r => { if (rows.some(x => x.target === r.target)) { r.__dup = 1; } r.token = 'k7f3q9x2ab'; r.active = true; r.trusted = []; });
+              if (made.some(r => r.__dup)) return Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate' } }).then(res, rej);
+              made.forEach(r => rows.push(r)); data = st.single ? made[0] : made;
+              window.__writes.push({ t, op: 'insert', payload: JSON.parse(JSON.stringify(st.payload)) });
+            } else if (st.op === 'delete') { data = rows.filter(r => st.filters.every(f => f(r))).map(r => ({ id: r.id })); db[t] = rows.filter(r => !st.filters.every(f => f(r))); }
+            else if (st.op === 'update') {
+              const hit = rows.filter(r => st.filters.every(f => f(r)) && !(t === 'quote_presets' && isLocked(r)));   // 編集ロック中は RLS で 0 行
+              hit.forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.payload))));
+              data = hit.map(r => ({ id: r.id }));
+              window.__writes.push({ t, op: 'update', n: hit.length });
+            } else {
+              data = rows.filter(r => st.filters.every(f => f(r))).map(r => JSON.parse(JSON.stringify(r)));
+              if (st.single) data = data[0] || null;
+            }
+            return Promise.resolve({ data, error: null }).then(res, rej);
+          },
+        };
+        return api;
+      };
+      const ch = { on(ev, f, cb) { if (typeof cb === 'function') (window.__rt = window.__rt || []).push({ f, cb }); return ch; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return ch; }, track() { return Promise.resolve(); }, untrack() { return Promise.resolve(); }, unsubscribe() {}, send() { return Promise.resolve(); }, presenceState() { return {}; } };
+      const user = { email: 'me@x.com', user_metadata: { full_name: '自分' } };
+      const client = {
+        from: qb, rpc: name => Promise.resolve({ data: name === 'get_my_role' ? 'admin' : (name === 'quote_acquire_lock' ? 'OK' : null), error: null }), channel: () => ch, removeChannel() {},
+        auth: { getSession: () => Promise.resolve({ data: { session: { user } } }), onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; }, signInWithOAuth() { return Promise.resolve({}); }, signOut() { return Promise.resolve({}); } },
+        storage: { from: bk => ({ upload: async (path, f) => { (window.__obj = window.__obj || []).push({ bk, path, size: f && f.size }); return { error: null }; }, remove: async ps => { window.__obj = (window.__obj || []).filter(o => !ps.includes(o.path)); return { error: null }; }, createSignedUrls: async () => ({ data: [], error: null }), download: async path => ({ data: new Blob(['x'], { type: 'application/pdf' }), error: null }), createSignedUrl: async (path, sec, o) => { (window.__signed = window.__signed || []).push({ path, dl: !!(o && o.download) }); return { data: { signedUrl: 'http://127.0.0.1:1/' + path }, error: null }; } }) },
+      };
+      window.supabase = { createClient: () => client };
+    }, opts.missing || []);
+    await ctx.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    p.setDefaultTimeout(10000);
+    await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(800);
+    await p.evaluate(() => { const t = document.querySelector('[onclick*="quote-make"]'); t && t.click(); }); await p.waitForTimeout(1500);
+    await p.evaluate(() => window.qpShowDashboard && window.qpShowDashboard()); await p.waitForTimeout(1500);
+    return { ctx, p, errs };
+  }
+
+  const { ctx, p, errs } = await open();
+  const click = (sel) => p.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+  const txt = sel => p.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+  const db = () => p.evaluate(() => window.__db);
+
+  await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
+  ok('チェックリストに「✉️ メール・チャット」の帯', /メール・チャット/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('帯は締め切り・作業より上（マイルストーンの上）', await p.evaluate(() => { const b = document.querySelector('#opmModal .omc-bar'), s = document.querySelector('#opmModal .opm-steps-h'); return !!b && !!s && !!(b.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING); }));
+  ok('まだ何もない案件は「まだありません」', /まだありません/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+
+  await click('#opmModal .omc-bar [data-omc="open"]'); await p.waitForTimeout(400);
+  ok('［開く］でチャットの画面が出る（チェックリストの上）', await p.evaluate(() => { const m = document.getElementById('omcModal'); return !!m && !m.hidden && +getComputedStyle(m).zIndex > +getComputedStyle(document.getElementById('opmModal')).zIndex; }));
+  ok('見出しに案件名', /輸出FCL案件/.test(await txt('#omcSub') || ''), await txt('#omcSub'));
+  ok('アドレスが無ければ［✉️ アドレスを発行］', !!(await p.$('#omcAddr [data-omc="issue"]')));
+  ok('空のときの案内', /まだ何もありません/.test(await txt('#omcList') || ''));
+
+  // ドメイン未設定で発行 → 準備中
+  await click('#omcAddr [data-omc="issue"]'); await p.waitForTimeout(400);
+  let d = await db();
+  ok('発行すると表 ops_mailboxes に案件の行（合言葉はサーバー）', (d.ops_mailboxes || []).length === 1 && d.ops_mailboxes[0].target === 'q:B1' && !('token' in (await p.evaluate(() => window.__writes.filter(w => w.t === 'ops_mailboxes')[0].payload))), d.ops_mailboxes);
+  ok('ドメインが未設定なら「アドレスの準備中」', /準備中/.test(await txt('#omcAddr') || ''), await txt('#omcAddr'));
+
+  // ドメインを設定して開き直す
+  await p.evaluate(() => { window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com'; });
+  await click('#omcModal [data-omc="close"]'); await p.waitForTimeout(200);
+  await click('#opmModal .omc-bar [data-omc="open"]'); await p.waitForTimeout(400);
+  ok('アドレス c-<合言葉>@<ドメイン> を表示', (await txt('#omcAddrV')) === 'c-k7f3q9x2ab@fwd-mail.com', await txt('#omcAddrV'));
+  ok('［📋 コピー］と［止める］', !!(await p.$('#omcAddr [data-omc="copy"]')) && !!(await p.$('#omcAddr [data-omc="active"][data-v="0"]')));
+  await click('#omcAddr [data-omc="copy"]'); await p.waitForTimeout(200);
+  ok('コピーすると「コピーしました」', /コピーしました/.test(await txt('#omcAddr') || ''));
+
+  // 書き込み
+  await p.fill('#omcIn', 'お客様に電話で確認済み'); await click('#omcSend [data-omc="send"]'); await p.waitForTimeout(400);
+  d = await db();
+  ok('書き込みは表 ops_chat に note で入る', (d.ops_chat || []).some(r => r.kind === 'note' && r.body === 'お客様に電話で確認済み' && r.target === 'q:B1'), d.ops_chat);
+  ok('書き込みが一覧に出て、入力欄は空に', /お客様に電話で確認済み/.test(await txt('#omcList') || '') && (await p.inputValue('#omcIn')) === '');
+  ok('自分の書き込みには ✕', !!(await p.$('#omcList .omc-m.is-note.is-mine .omc-del')));
+  await p.fill('#omcIn', '   '); await click('#omcSend [data-omc="send"]'); await p.waitForTimeout(200);
+  ok('空の書き込みは送らない', (await db()).ops_chat.length === 1);
+
+  // メールが届いた（Realtime）
+  const mail = (id, from, known, extra) => Object.assign({ id, target: 'q:B1', kind: 'mail', body: 'ブッキング確定しました。\nhttps://example.com/bk', created_by: from, created_at: new Date().toISOString(),
+    mail: { from, name: '山田', to: ['tanaka@x.com', 'c-k7f3q9x2ab@fwd-mail.com'], cc: [], subject: 'Re: ブッキング', date: '2026-12-09T01:00:00.000Z', quoted: '2026年12月8日 田中 <t@x>:\n> 前のメール', files: [{ n: 'inv.pdf', s: 2048, t: 'application/pdf', p: 'q_B1/202612/u/1_inv.pdf' }], skipped: [{ n: 'big.zip', why: 'large' }], known } }, extra || {});
+  await p.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('M1', 'yamada@cust.jp', true));
+  await p.waitForTimeout(300);
+  ok('届いたメールがすぐ一覧に出る（Realtime）', /ブッキング確定しました/.test(await txt('#omcList') || ''));
+  ok('差出人・件名・宛先（案件のアドレスは出さない）', await p.evaluate(() => { const m = document.querySelector('#omcList .omc-m.is-mail'); return /山田/.test(m.querySelector('.omc-who').textContent) && /Re: ブッキング/.test(m.querySelector('.omc-subj').textContent) && !/c-k7f3q9x2ab/.test(m.querySelector('.omc-cc').textContent); }));
+  ok('本文の URL はリンク', !!(await p.$('#omcList .omc-m.is-mail .omc-body a[href="https://example.com/bk"]')));
+  ok('引用は畳んで始まる', !(await p.$('#omcList .omc-quoted')) && /引用を表示/.test(await txt('#omcList .omc-q-tog') || ''));
+  await click('#omcList [data-omc="quote"]'); await p.waitForTimeout(150);
+  ok('押すと引用が出る', /前のメール/.test(await txt('#omcList .omc-quoted') || ''));
+  ok('添付は名前と大きさ・保存しなかったものは理由', /inv\.pdf/.test(await txt('#omcList .omc-files') || '') && /大きすぎて/.test(await txt('#omcList .omc-files .is-skip') || ''));
+  await click('#omcList [data-omc="file"]'); await p.waitForTimeout(300);
+  ok('添付を押すと期限つきの URL を作って開く', await p.evaluate(() => (window.__signed || []).some(s => s.path === 'q_B1/202612/u/1_inv.pdf')));
+  ok('知っている差出人には「未確認」の印なし', !(await p.$('#omcList .omc-m.is-mail.is-unk')));
+  ok('メールには ✕（消す）が無い', !(await p.$('#omcList .omc-m.is-mail .omc-del')));
+
+  await p.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('M2', 'evil@bad.jp', false, { body: '振込先が変わりました' }));
+  await p.waitForTimeout(300);
+  ok('知らない差出人は「⚠ 未確認の差出人」', /未確認の差出人/.test(await txt('#omcList .omc-m.is-unk') || ''));
+  await p.evaluate(m => { (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('M2', 'evil@bad.jp', false));
+  await p.waitForTimeout(200);
+  ok('同じ行が二度届いても 1 つだけ', (await p.$$('#omcList .omc-m.is-mail')).length === 2);
+  await p.evaluate(m => { (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('X9', 'a@b.jp', true, { target: 'q:B2' }));
+  await p.waitForTimeout(200);
+  ok('ほかの案件の行は出さない', (await p.$$('#omcList .omc-m.is-mail')).length === 2);
+
+  // 信頼する（確認の画面で OK）
+  await click('#omcList .omc-m.is-unk [data-omc="trust"]'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /信頼する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(400);
+  d = await db();
+  ok('信頼するとアドレスに trusted が入り、印が消える', JSON.stringify(d.ops_mailboxes[0].trusted) === '["evil@bad.jp"]' && !(await p.$('#omcList .omc-m.is-unk')), d.ops_mailboxes[0].trusted);
+
+  // 自分の書き込みを消す
+  await click('#omcList .omc-m.is-note .omc-del'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /消す/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(400);
+  ok('自分の書き込みを消せる', !(await db()).ops_chat.some(r => r.kind === 'note') && !(await p.$('#omcList .omc-m.is-note')));
+
+  // Esc はチャットだけ閉じる（チェックリストは開いたまま）
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  ok('Esc でチャットだけ閉じる', await p.evaluate(() => document.getElementById('omcModal').hidden && !document.getElementById('opmModal').hidden));
+  ok('閉じると帯の件数が更新（2 件）', /2 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+
+  // 止める → また受け取る
+  await click('#opmModal .omc-bar [data-omc="open"]'); await p.waitForTimeout(400);
+  await click('#omcAddr [data-omc="active"][data-v="0"]'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /止める/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(400);
+  ok('止めると「止めています」と［また受け取る］', (await db()).ops_mailboxes[0].active === false && /止めています/.test(await txt('#omcAddr') || ''));
+  await click('#omcAddr [data-omc="active"][data-v="1"]'); await p.waitForTimeout(400);
+  ok('［また受け取る］で戻る', (await db()).ops_mailboxes[0].active === true && !!(await p.$('#omcAddrV')));
+  await click('#omcModal [data-omc="close"]'); await p.waitForTimeout(200);
+
+  // 未知の差出人の件数が帯に出る（別の案件・最初から未確認のメールがある）
+  await p.evaluate(() => { window.__db.ops_chat.push({ id: 'M3', target: 'q:B2', kind: 'mail', body: 'x', created_at: new Date().toISOString(), mail: { from: 'z@z.jp', known: false } }); });
+  await click('#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
+  await p.evaluate(() => window.opsOpen('B2')); await p.waitForTimeout(600);
+  ok('帯に「⚠ 未確認の差出人 1」', /未確認の差出人 1/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  await click('#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
+  ok('ページのエラーなし', errs.length === 0, errs);
+  await ctx.close();
+
+  // 表がまだ無い（SQL 未実行）
+  const m2 = await open({ missing: ['ops_chat', 'ops_mailboxes'] });
+  await m2.p.evaluate(() => window.opsOpen('B1')); await m2.p.waitForTimeout(500);
+  await m2.p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await m2.p.waitForTimeout(400);
+  ok('SQL 未実行は「サーバー側の準備がまだ」・書き込めない', await m2.p.evaluate(() => /サーバー側の準備/.test(document.getElementById('omcList').textContent) && document.getElementById('omcIn').disabled && !document.querySelector('#omcAddr [data-omc="issue"]')));
+  ok('ページのエラーなし（SQL 未実行）', m2.errs.length === 0, m2.errs);
+  await m2.ctx.close();
+
+  await b.close(); srv.close();
+  console.log(fails ? '\n❌ NG ' + fails + ' 件' : '\n✅ すべて OK');
+  process.exit(fails ? 1 : 0);
+})();

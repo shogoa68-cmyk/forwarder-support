@@ -1,0 +1,115 @@
+-- ✉️ 進行管理：案件ごとのメールアドレスと「💬 案件のチャット」（メール連携・第 1 段）
+-- 実行方法: Supabase ダッシュボード → SQL Editor に貼り付けて Run（何度実行しても同じ結果になる）
+-- 前提: is_team_member()（チームメンバー判定・allowed_emails を見る）が作成済みであること
+--
+-- しくみ（docs/メール連携-案件チャット.md）
+--   ① ops_mailboxes：案件（target＝'q:<見積の案件 id>'／'j:<進行 id>'）ごとに 1 つ、推測されにくい合言葉（token）を発行する。
+--      アドレスは c-<token>@<受け取り用ドメイン>。どの案件のアドレスかは、この表で引く。
+--   ② ops_chat：案件のチャット。メール（kind='mail'）は受け取り口の Edge Function（ops-mail-in・service_role）だけが書く。
+--      チームのメンバーは書き込み（kind='note'）だけできる。直せない（追記だけ）。消せるのは自分の書き込みだけ。
+--   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
+
+create extension if not exists pgcrypto;
+
+-- ---------- ① 案件ごとのアドレス ----------
+create table if not exists public.ops_mailboxes (
+  token       text        primary key check (token ~ '^[a-z0-9]{10}$'),
+  target      text        not null unique check (length(target) between 3 and 200),
+  active      boolean     not null default true,
+  trusted     text[]      not null default '{}',     -- 「この差出人を信頼する」にしたアドレス（小文字）
+  created_by  text,
+  created_at  timestamptz not null default now()
+);
+
+-- 合言葉と作った人・日時はサーバーが決める（画面からは選べない）
+create or replace function public.ops_mailboxes_touch() returns trigger language plpgsql as $$
+declare t text;
+begin
+  if tg_op = 'INSERT' then
+    loop
+      t := lower(substr(regexp_replace(encode(gen_random_bytes(16), 'base64'), '[^A-Za-z0-9]', '', 'g'), 1, 10));
+      exit when length(t) = 10 and not exists (select 1 from public.ops_mailboxes where token = t);
+    end loop;
+    new.token := t;
+    new.created_by := auth.jwt() ->> 'email';
+    new.created_at := now();
+  else
+    new.token := old.token; new.target := old.target; new.created_by := old.created_by; new.created_at := old.created_at;
+  end if;
+  new.trusted := coalesce((select array_agg(distinct lower(btrim(x))) from unnest(new.trusted) x where btrim(x) <> ''), '{}');
+  if cardinality(new.trusted) > 200 then raise exception 'trusted: too many'; end if;
+  return new;
+end $$;
+drop trigger if exists trg_ops_mailboxes_touch on public.ops_mailboxes;
+create trigger trg_ops_mailboxes_touch before insert or update on public.ops_mailboxes
+  for each row execute function public.ops_mailboxes_touch();
+
+alter table public.ops_mailboxes enable row level security;
+revoke all on public.ops_mailboxes from anon;
+grant select, insert, update on public.ops_mailboxes to authenticated;
+drop policy if exists "omb select" on public.ops_mailboxes;
+create policy "omb select" on public.ops_mailboxes for select to authenticated using (public.is_team_member());
+drop policy if exists "omb insert" on public.ops_mailboxes;
+create policy "omb insert" on public.ops_mailboxes for insert to authenticated with check (public.is_team_member());
+drop policy if exists "omb update" on public.ops_mailboxes;
+create policy "omb update" on public.ops_mailboxes for update to authenticated using (public.is_team_member()) with check (public.is_team_member());
+
+-- ---------- ② 案件のチャット ----------
+create table if not exists public.ops_chat (
+  id          uuid        primary key default gen_random_uuid(),
+  target      text        not null check (length(target) between 3 and 200),
+  kind        text        not null check (kind in ('mail', 'note')),
+  body        text        not null default '' check (length(body) <= 20000),
+  mail        jsonb,       -- メールのとき：{from, name, to[], cc[], subject, date, quoted, files[{n,s,t,p}], known, trunc}
+  mid         text        check (mid is null or length(mid) <= 300),   -- メールの Message-ID（同じメールは 1 件だけ）
+  created_by  text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists idx_ops_chat_target on public.ops_chat (target, created_at);
+create unique index if not exists uq_ops_chat_mid on public.ops_chat (target, mid) where mid is not null;
+
+-- 画面（authenticated）からの書き込みは「書き込み（note）」だけ。書いた人と日時はサーバーが決める
+create or replace function public.ops_chat_touch() returns trigger language plpgsql as $$
+begin
+  if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
+    if new.kind <> 'note' then raise exception 'ops_chat: only notes can be written from the app'; end if;
+    if length(btrim(new.body)) = 0 or length(new.body) > 2000 then raise exception 'ops_chat: note must be 1-2000 chars'; end if;
+    new.mail := null; new.mid := null;
+    new.created_by := auth.jwt() ->> 'email';
+    new.created_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_ops_chat_touch on public.ops_chat;
+create trigger trg_ops_chat_touch before insert on public.ops_chat
+  for each row execute function public.ops_chat_touch();
+
+alter table public.ops_chat enable row level security;
+revoke all on public.ops_chat from anon;
+revoke update on public.ops_chat from authenticated;     -- 直さない（追記だけ）
+grant select, insert, delete on public.ops_chat to authenticated;
+drop policy if exists "ocv select" on public.ops_chat;
+create policy "ocv select" on public.ops_chat for select to authenticated using (public.is_team_member());
+drop policy if exists "ocv insert" on public.ops_chat;
+create policy "ocv insert" on public.ops_chat for insert to authenticated with check (public.is_team_member() and kind = 'note');
+drop policy if exists "ocv delete" on public.ops_chat;
+create policy "ocv delete" on public.ops_chat for delete to authenticated
+  using (public.is_team_member() and kind = 'note' and created_by = (auth.jwt() ->> 'email'));
+
+-- 新しいメール・書き込みを、開いている画面へすぐ届ける（Realtime）
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'ops_chat') then
+    alter publication supabase_realtime add table public.ops_chat;
+  end if;
+end $$;
+
+-- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで） ----------
+insert into storage.buckets (id, name, public, file_size_limit)
+  values ('ops-mail', 'ops-mail', false, 10485760)
+  on conflict (id) do nothing;
+-- 置くのは Edge Function（service_role）だけ。チームのメンバーは読むだけ
+drop policy if exists "omail obj select" on storage.objects;
+create policy "omail obj select" on storage.objects for select to authenticated
+  using (bucket_id = 'ops-mail' and public.is_team_member());
