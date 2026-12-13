@@ -14,6 +14,10 @@ export const MAX_FILES = 20;
 // 本文・引用の長さの上限（文字）
 export const MAX_BODY_CHARS = 20000;
 export const MAX_QUOTED_CHARS = 30000;
+// 添付ファイルを残す日数（過ぎたら、次にメールが届いたときに保存領域から消す。名前と記録は残す）
+export const ATTACH_DAYS = 7;
+// 1 回の呼び出しで消す（古い添付を持つ）メールの数の上限
+export const PURGE_BATCH = 50;
 
 // 貼り付けで混ざりがちな前後の空白・引用符を取り除く（秘密の文字用）
 export function cleanSecret(v: unknown): string {
@@ -190,6 +194,19 @@ export function targetDir(target: string): string {
   return String(target || '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 120) || 'x';
 }
 
+// ---------- 既に届いているメールへの返信か ----------
+// 返信先（In-Reply-To）のメールが、この案件のチャットにすでにあれば true。そのときは引用を保存しない（同じ文を二重に持たない）
+export function normMid(v: unknown): string {
+  const s = String(v == null ? '' : v).trim();
+  const m = s.match(/<[^<>\s]+>/);
+  return (m ? m[0] : s).toLowerCase();
+}
+export function replyToKnown(parsed: any, priorMids: unknown[]): boolean {
+  const r = normMid(parsed && parsed.inReplyTo);
+  if (!r) return false;
+  return (priorMids || []).some((m) => normMid(m) === r);
+}
+
 // ---------- 表に入れる行 ----------
 export function addrList(v: any): string[] {
   const a = Array.isArray(v) ? v : v ? [v] : [];
@@ -202,14 +219,14 @@ export function addrList(v: any): string[] {
   return out.slice(0, 50);
 }
 export function buildMailRow(p: {
-  target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string;
+  target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean;
 }): any {
   const e = p.parsed || {};
   const fromAddr = normAddr(e.from && e.from.address) || normAddr(p.envFrom);
   const fromName = String((e.from && e.from.name) || '').trim().slice(0, 120);
   const text = String(e.text || '').trim() || htmlToText(e.html);
   const sp = splitQuoted(text);
-  const b = clip(sp.body, MAX_BODY_CHARS), q = clip(sp.quoted, MAX_QUOTED_CHARS);
+  const b = clip(sp.body, MAX_BODY_CHARS), q = clip(p.dropQuoted ? '' : sp.quoted, MAX_QUOTED_CHARS);
   let date = p.nowIso;
   if (e.date) { const d = new Date(e.date); if (!isNaN(d.getTime())) date = d.toISOString(); }
   const mid = String(e.messageId || '').trim().slice(0, 300) || null;
@@ -228,6 +245,7 @@ export function buildMailRow(p: {
       files: p.files || [],
       skipped: p.skipped || [],
       known: !!p.known,
+      qdrop: !!(p.dropQuoted && sp.quoted),   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
     },
   };

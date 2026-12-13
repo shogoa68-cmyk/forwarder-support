@@ -91,6 +91,17 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq([r2.body, r2.mail.from, r2.mail.date, r2.mid, r2.mail.trunc], ['本文', 'env@x.jp', '2026-12-13T00:00:00.000Z', null, true], '表の行：HTML だけ・差出人は封筒から・読めない日付は受け取った時刻');
   const r3 = L.buildMailRow({ target: 'q:1', parsed: { text: 'あ'.repeat(L.MAX_BODY_CHARS + 5) }, envFrom: '', known: true, files: [], skipped: [], trunc: false, nowIso: 'x' });
   ok(r3.body.length < L.MAX_BODY_CHARS + 30 && r3.mail.trunc, '表の行：長い本文は切って印');
+  const r4 = L.buildMailRow({ target: 'q:1', parsed: { text: 'ok\n\n> q' }, envFrom: 'a@b', known: true, files: [], skipped: [], trunc: false, nowIso: 'x', dropQuoted: true });
+  eq([r4.body, r4.mail.quoted, r4.mail.qdrop], ['ok', '', true], '表の行：既出の引用は保存しない（qdrop の印）');
+  const r5 = L.buildMailRow({ target: 'q:1', parsed: { text: 'ok' }, envFrom: 'a@b', known: true, files: [], skipped: [], trunc: false, nowIso: 'x', dropQuoted: true });
+  eq(r5.mail.qdrop, false, '表の行：引用が無ければ qdrop の印は付けない');
+}
+{
+  eq(L.normMid(' <AbC@x.JP> '), '<abc@x.jp>', '返信先：Message-ID をそろえる');
+  eq(L.replyToKnown({ inReplyTo: '<m1@cust.jp>' }, ['<M1@cust.jp>', null]), true, '返信先：チャットにあるメールへの返信');
+  eq(L.replyToKnown({ inReplyTo: '<zz@cust.jp>' }, ['<m1@cust.jp>']), false, '返信先：チャットに無いメールへの返信');
+  eq(L.replyToKnown({}, ['<m1@cust.jp>']), false, '返信先：返信でないメール');
+  eq(L.ATTACH_DAYS, 7, '添付を残す日数は 7 日');
 }
 
 // ============ ② worker.js → index.ts ============
@@ -109,16 +120,22 @@ else {
     const DenoFake = { env: { get: (k) => ({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-KEY', OPS_MAIL_SECRET: opt.noSecret ? '' : SECRET })[k] }, serve: (h) => { handler = h; } };
     const createClient = () => ({
       from: (t) => {
-        const f = [];
+        const f = []; let upd = null;
         const api = {
           select() { return api; }, order() { return api; }, limit() { return api; },
           eq(k, v) { f.push((r) => r[k] === v); return api; }, in(k, vs) { f.push((r) => vs.includes(r[k])); return api; },
+          lt(k, v) { f.push((r) => r[k] < v); return api; },
+          update(vals) { upd = vals; return api; },
           async insert(row) {
             if (opt.failInsert) return { error: { code: 'XX', message: 'boom' } };
             if (t === 'ops_chat' && row.mid && db.ops_chat.some((r) => r.target === row.target && r.mid === row.mid)) return { error: { code: '23505', message: 'dup' } };
-            db[t].push(Object.assign({ created_at: new Date().toISOString() }, row)); return { error: null };
+            db[t].push(Object.assign({ created_at: new Date().toISOString() }, t === 'ops_chat' ? { id: 'id' + (db[t].length + 1) + '-' + Math.random().toString(36).slice(2, 8), files_gone: false } : {}, row)); return { error: null };
           },
-          then(res, rej) { return Promise.resolve({ data: (db[t] || []).filter((r) => f.every((g) => g(r))), error: null }).then(res, rej); },
+          then(res, rej) {
+            const rows = (db[t] || []).filter((r) => f.every((g) => g(r)));
+            if (upd) { rows.forEach((r) => Object.assign(r, upd)); return Promise.resolve({ data: null, error: null }).then(res, rej); }
+            return Promise.resolve({ data: rows, error: null }).then(res, rej);
+          },
         };
         return api;
       },
@@ -148,7 +165,7 @@ else {
   }
   const mime = (o) => [
     `From: ${o.from}`, `To: ${o.to || 'tanaka@x.jp'}`, `Cc: ${o.cc || 'c-abcde12345@fwd-mail.com'}`, `Subject: ${o.subject || 'ブッキング'}`,
-    `Message-ID: <${o.mid || 'm1'}@cust.jp>`, 'Date: Wed, 9 Dec 2026 10:00:00 +0900', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=b', '',
+    `Message-ID: <${o.mid || 'm1'}@cust.jp>`, ...(o.reply ? [`In-Reply-To: <${o.reply}@cust.jp>`] : []), 'Date: Wed, 9 Dec 2026 10:00:00 +0900', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=b', '',
     '--b', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 8bit', '', o.text || 'ブッキング確定しました。\n\n2026年12月8日(火) 9:00 田中 <tanaka@x.jp>:\n> 前のメール', '',
     '--b', 'Content-Type: application/pdf; name="inv.pdf"', 'Content-Disposition: attachment; filename="inv.pdf"', 'Content-Transfer-Encoding: base64', '', 'JVBERi0xLjQK', '--b--', ''].join('\r\n');
 
@@ -188,6 +205,26 @@ else {
   ok(db.ops_chat.length === n0 && r.forwarded === 'box@x.jp', '署名が違うと保存しない（Worker は控えのアドレスへ転送）');
   r = await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'm9' }), tamper: true });
   ok(db.ops_chat.length === n0 && r.sent.length === 1, '途中で中身が変わると保存しない（4xx はやり直さない）');
+
+  // 既出の引用：チャットにあるメール（m1）への返信なら、引用を保存しない
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm20', reply: 'm1', text: '追記です。\n\n2026年12月9日 田中 <tanaka@x.jp>:\n> ブッキング確定しました。' }) });
+  const q1 = db.ops_chat.find((x) => x.mid === '<m20@cust.jp>') || { mail: {} };
+  eq([q1.body, q1.mail.quoted, q1.mail.qdrop], ['追記です。', '', true], '受け口：チャットにあるメールへの返信は引用を保存しない');
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm21', reply: 'outside', text: '追記です。\n\n2026年12月1日 田中 <tanaka@x.jp>:\n> チャットに無いメール' }) });
+  const q2 = db.ops_chat.find((x) => x.mid === '<m21@cust.jp>') || { mail: {} };
+  ok(/チャットに無いメール/.test(q2.mail.quoted) && !q2.mail.qdrop, '受け口：チャットに無いメールへの返信は引用を残す');
+
+  // 7 日を過ぎた添付は、次にメールが届いたときに消す（行と名前は残す）
+  const old = db.ops_chat[0];
+  old.created_at = new Date(Date.now() - 8 * 86400000).toISOString();
+  const oldPath = old.mail.files[0].p;
+  const nObj = db.objects.length;
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm22', text: '新しいメール' }) });
+  ok(!db.objects.some((o) => o.p === oldPath), '期限切れ：古い添付を保存領域から消す');
+  ok(old.files_gone === true && old.mail.files.length === 1, '期限切れ：行には消した印（名前は残す）');
+  eq(db.objects.length, nObj, '期限切れ：新しいメールの添付は残る（1 つ増えて 1 つ減る）');
+  ok(db.ops_chat.filter((x) => x !== old).every((x) => x.files_gone === false), '期限切れ：新しいメールには印を付けない', JSON.stringify(db.ops_chat.map((x) => [x.mid, x.files_gone, x.created_at])));
+  ok(logs.some((l) => /mail_purged/.test(l)), '期限切れ：消したことを記録');
 
   const db2 = { ops_mailboxes: db.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [] };
   r = await send(load(db2, { failInsert: true }), { to: 'c-abcde12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'm10' }) });

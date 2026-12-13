@@ -33,7 +33,7 @@ grant select on storage.objects to authenticated;
 grant execute on function auth.jwt() to anon, authenticated, service_role;
 grant execute on function public.is_team_member() to anon, authenticated, service_role;
 insert into public.allowed_emails values ('admin@example.com','admin'), ('member@example.com','member');
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on tables to anon, authenticated;
 create publication supabase_realtime;
 SQL
 
@@ -59,7 +59,12 @@ check "空の書き込みは不可" "ops_chat: note must be " "$(as authenticate
 check "画面からの書き込みに mail・mid は付けられない" "|" "$(as authenticated member@example.com "insert into ops_chat(target,kind,body,mail,mid) values ('q:1','note','x','{\"known\":true}','<m>') returning coalesce(mail::text,'')||'|'||coalesce(mid,'');")"
 check "チーム外は書けない" "new row violates row-level security policy" "$(as authenticated stranger@example.com "insert into ops_chat(target,kind,body) values ('q:1','note','x');" | err)"
 check "受け口（service_role）はメールを書ける" "yamada@cust.jp|mail" "$(as service_role '' "insert into ops_chat(target,kind,body,mail,mid,created_by) values ('q:1','mail','確定しました','{\"from\":\"yamada@cust.jp\"}','<m1>','yamada@cust.jp') returning created_by||'|'||kind;")"
+check "受け口（service_role）は案件のアドレスとチームの名簿を読める" "1|2" "$(as service_role "" "select (select count(*) from ops_mailboxes)||'|'||(select count(*) from allowed_emails);")"
 check "同じメール（Message-ID）は 2 件目を入れない" "duplicate key value" "$(as service_role '' "insert into ops_chat(target,kind,body,mid) values ('q:1','mail','x','<m1>');" | err)"
+check "新しいメールは「添付を消した」印が無い" "f" "$(as service_role '' "select files_gone from ops_chat where mid='<m1>';")"
+check "受け口（service_role）は「添付を消した」印だけ付けられる" "1" "$(as service_role '' "with u as (update ops_chat set files_gone=true where mid='<m1>' returning 1) select count(*) from u;")"
+check "受け口（service_role）は本文を書き換えられない" "permission denied" "$(as service_role '' "update ops_chat set body='x';" | err)"
+check "メンバーは「添付を消した」印を付けられない" "permission denied" "$(as authenticated member@example.com "update ops_chat set files_gone=false;" | err)"
 check "直せない（追記だけ）" "permission denied" "$(as authenticated member@example.com "update ops_chat set body='y';" | err)"
 check "メンバーは読める" "3" "$(as authenticated member@example.com "select count(*) from ops_chat;")"
 check "チーム外は読めない" "0" "$(as authenticated stranger@example.com "select count(*) from ops_chat;")"
