@@ -94,7 +94,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.waitForTimeout(1200);
   const vis = sel => p.evaluate(s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }, sel);
 
-  ok('入口カードが出る（以前の自動候補は出ない）', await vis('#sqPanel .sq-intro') && !(await q('#sqPanel .sq-card')), null);
+  // 2026-12：開いたらすぐ、いまの見積の条件で探す（入口カード→探す の 2 回押しをなくした）。入口カードは［‹ 戻る］で出る
+  ok('開くとすぐ検索画面で、いまの条件の結果まで出る', await vis('#sqSearchText') && (await p.inputValue('#sqSearchText')) === '株式会社サンプル商事' && (await p.evaluate(() => document.querySelectorAll('#sqPanel .sq-card').length)) >= 1, await txt('#sqResults'));
+  await p.click('#sqPanel .sq-back-btn'); await p.waitForTimeout(200);
+  ok('［‹ 戻る］で入口カードが出る', await vis('#sqPanel .sq-intro') && !(await q('#sqPanel .sq-card')), null);
   ok('近道：いまの条件の札と［この見積の条件で探す］', await vis('#sqPanel .sq-quick-btn') && /サンプル商事/.test(await txt('#sqPanel .sq-cond')) && /TOKYO/.test(await txt('#sqPanel .sq-cond')), await txt('#sqPanel .sq-short'));
   ok('2 つの箱が 8px の帯で区切られる', await vis('#sqPanel .sq-divider') && (await p.evaluate(() => document.querySelector('#sqPanel .sq-divider').getBoundingClientRect().height)) === 8, null);
   ok('関連付けた案件の見出しに「手で結んだ案件」', /手で結んだ案件/.test(await txt('#sqPanel .sq-links-title')), null);
