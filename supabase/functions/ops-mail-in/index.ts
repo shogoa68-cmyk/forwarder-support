@@ -7,7 +7,9 @@
 //   ・ブラウザではなく Cloudflare のサーバーから呼ばれる（ログイン情報は付かない）＝ JWT の検証はオフで置く
 //   ・代わりに、共通の秘密の文字での署名（HMAC-SHA256）と時刻が、入口の確認になる（合わないものは 401 で捨てる）
 //   ・知らないアドレス・止めたアドレス宛ては、何もせず 200 で終える（相手にエラーメールを返さない）
-//   ・AI はまだ使わない（第 2 段で、作業カードへの「候補」を出す）
+//   ・第 2 段（2026-12）：書き写したあと、AI がメールを読んで締め切り・作業の状態を書き出し、ops_chat.ai に入れる
+//     （作業カードへ入れるのは画面＝js/quote/ops-ai.js。AI の設定は ai-ocr と共通：AI_OCR_ENABLED=1・ANTHROPIC_API_KEY・AI_OCR_MODEL。
+//      止めるときは OPS_MAIL_AI=0）
 //
 // 受けるもの：POST・本文＝メールの元の形（message/rfc822）
 //   ヘッダー x-fwd-ts（送った時刻・秒）／x-fwd-to（封筒の宛先）／x-fwd-from（封筒の差出人）／x-fwd-trunc（大きすぎて頭だけ＝1）
@@ -20,7 +22,9 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
+import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
+  aiReadiness, caseRef, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
@@ -47,6 +51,38 @@ async function purgeOldFiles() {
     await admin.from('ops_chat').update({ files_gone: true }).in('id', data.map((r: any) => r.id));
     log({ event: 'mail_purged', rows: data.length, files: paths.length });
   } catch (e) { log({ event: 'mail_purge_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
+}
+
+// 🤖 AI でメールを読み、結果を ops_chat.ai に書く（失敗しても受け取りは止めない）
+async function aiRead(job: { id: string; target: string; row: any; fromTeam: boolean }) {
+  const st0 = aiReadiness((k) => Deno.env.get(k));
+  if (!st0.ready || !job.id) return;
+  try {
+    let st: any = null;
+    const ref = caseRef(job.target);
+    if (ref) { const { data } = await admin.from(ref.table).select('data').eq('id', ref.id).limit(1); st = stOfCase(job.target, (data || [])[0]); }
+    const steps = openSteps(st);
+    const body = maskForAi(job.row.body || '');
+    if (!body.trim()) return;
+    const two = String((st && st.tpl) || '').includes('+');
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    const text = mailAiInput({ today, subject: job.row.mail.subject || '', fromName: job.row.mail.name || '', fromTeam: job.fromTeam, body, steps, two });
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+    // 呼び方は ai-ocr と同じ（混み合ったときは別のモデルへ回す・形の決まった JSON で返させる）
+    const r: any = await client.beta.messages.create({
+      model: st0.model, max_tokens: 4000,
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: MAIL_AI_SCHEMA } },
+      system: MAIL_AI_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text }] }],
+    } as never);
+    const out = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+    let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
+    const res = parsed ? cleanMailAi(parsed, body, steps.map((x) => x.id)) : null;
+    const ai = res ? { v: 1, at: new Date().toISOString(), ...res } : { v: 1, at: new Date().toISOString(), err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
+    const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
+    const u = r.usage || {};
+    log({ event: 'mail_ai', dls: ai.dls.length, steps: ai.steps.length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
+  } catch (e) { log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
 }
 
 Deno.serve(async (req: Request) => {
@@ -87,6 +123,7 @@ Deno.serve(async (req: Request) => {
   const { keep, skipped } = pickAttachments(parsed.attachments || []);
   const nowIso = new Date().toISOString();
   const results: unknown[] = [];
+  const aiJobs: { id: string; target: string; row: any; fromTeam: boolean }[] = [];
 
   for (const box of live) {
     const { data: prior } = await admin.from('ops_chat').select('mail,mid').eq('target', box.target).eq('kind', 'mail').order('created_at', { ascending: false }).limit(100);
@@ -106,7 +143,7 @@ Deno.serve(async (req: Request) => {
     }
     const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso,
       dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)) });
-    const { error } = await admin.from('ops_chat').insert(row);
+    const { data: ins, error } = await admin.from('ops_chat').insert(row).select('id');
     if (error) {
       if (put.length) await admin.storage.from(BUCKET).remove(put);
       if ((error as any).code === '23505') { results.push({ target: box.target, dup: true }); continue; }   // 同じメール（再送）
@@ -114,8 +151,13 @@ Deno.serve(async (req: Request) => {
       return json({ ok: false, error: 'store_failed' }, 500);
     }
     results.push({ target: box.target, files: files.length, known });
+    const insId = ins && (ins as any[])[0] && (ins as any[])[0].id;
+    if (insId) aiJobs.push({ id: insId, target: box.target, row, fromTeam: teamEmails.includes(fromAddr) });
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
-  await purgeOldFiles();
+  // AI と古い添付の削除は、返事を返したあとに続ける（Cloudflare を待たせない）
+  const after = (async () => { for (const j of aiJobs) await aiRead(j); await purgeOldFiles(); })();
+  const er = (globalThis as any).EdgeRuntime;
+  if (er && typeof er.waitUntil === 'function') er.waitUntil(after); else await after;
   return json({ ok: true, results });
 });
