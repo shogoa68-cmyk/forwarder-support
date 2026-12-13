@@ -170,4 +170,12 @@ chk('部首の「⽇」をそろえると「20日締」は金額にしない', i
 r = p("LCL O/F 3 RT USD 30 90 (MIN USD 60)\nTHC 2 20GP JPY 48,000 96,000 （最低 ¥50,000）");
 chk('表を 1 行に貼った行の後ろの「(MIN USD 60)」「（最低 ¥50,000）」は、閉じ括弧だけが備考に残らない',
   its(r).length === 2 && its(r)[0].qty === 3 && its(r)[0].price === 30 && /Min 60 USD/.test(its(r)[0].note) && !/[)）]/.test(its(r)[0].note) && its(r)[1].qty === 2 && its(r)[1].price === 48000 && /Min ¥50,000/.test(its(r)[1].note) && !/[)）]/.test(its(r)[1].note), its(r));
+r = p("床養生 VAN JPY 12,000 課 / 段ボール込み、必要時\nInspection fee (if any) Container 20'GP/HQ USD 150 if any\nTrucking to plant area Truck USD 400 FOT, escort if any\nSEAL FEE Container JPY 3,000");
+chk('単位の語・サイズのあと金額に続く文（「課 / 注記」「if any」）は品名に残さず備考へ（後ろに何も無い行は従来どおり）',
+  its(r).length === 4 && its(r)[0].name === '床養生' && its(r)[0].unit === 'VAN' && its(r)[0].price === 12000 && /課 \/ 段ボール込み、必要時/.test(its(r)[0].note)
+  && its(r)[1].name === 'Inspection fee (if any) Container' && its(r)[1].unit === "20'GP/HC" && /if any/.test(its(r)[1].note)
+  && its(r)[2].name === 'Trucking to plant area' && its(r)[2].unit === 'Truck' && /FOT, escort if any/.test(its(r)[2].note)
+  && its(r)[3].name === 'SEAL FEE' && !its(r)[3].note, its(r));
+r = p("保管料 RT/日 JPY 300 課 / 5日間フリー 発生時\n倉庫料 CBM/月 JPY 2,000");
+chk('金額の直前の「RT/日」「CBM/月」（期間つきの単位の列）は 1 つの単位にする', its(r).length === 2 && its(r)[0].name === '保管料' && its(r)[0].unit === 'RT/日' && its(r)[0].price === 300 && /5日間フリー/.test(its(r)[0].note) && its(r)[1].name === '倉庫料' && its(r)[1].unit === 'CBM/月', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
