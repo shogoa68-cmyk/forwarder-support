@@ -105,6 +105,11 @@ begin
   end if;
 end $$;
 
+-- 受け口の Edge Function（service_role）が読み書きできるように（このプロジェクトは service_role への既定の権限が外れているため、明示する）
+grant select, update on public.ops_mailboxes to service_role;
+grant select, insert, delete on public.ops_chat to service_role;
+grant select on public.allowed_emails to service_role;
+
 -- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで） ----------
 insert into storage.buckets (id, name, public, file_size_limit)
   values ('ops-mail', 'ops-mail', false, 10485760)
