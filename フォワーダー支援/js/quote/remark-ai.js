@@ -134,6 +134,7 @@
     const n = st.items.filter(x => x.on).length;
     const withEn = st.items.some(x => x.en && x.en !== x.ja);
     body.innerHTML = '<p class="ra-desc">読み取ったリマークです（' + (st.by === 'rule' ? '✂️ AI を使わずに分けました' : st.by === 'ai-image' ? '📷 画像から AI で読みました' : '🤖 AI で読みました') + '）。<b>チェックした文だけ</b>リマーク欄の最後に足します。文は直せます。' +
+      (st.by !== 'rule' ? '<span class="ai-safe-note">AI が書き出した条件はまちがえることがあります。入れる前に、元の文と見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></span>' : '') +
       '<br><span class="rma-legend"><span class="rma-tag is-int">社内向け</span>は見積書に載せない方がよさそうな条件（最初はチェックなし）、<span class="rma-tag is-dup">入力済み</span>はリマーク欄に同じ文があるものです。</span></p>' +
       (st.items.length ? '<div class="rma-tools"><button type="button" class="ra-btn rma-mini" data-rma="all">すべて選ぶ</button><button type="button" class="ra-btn rma-mini" data-rma="none">すべて外す</button></div>' +
         '<ol class="rma-list">' + st.items.map(itemHtml).join('') + '</ol>'
@@ -205,6 +206,7 @@
       const h = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : '';
       if (h) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + h + '</div>');
     }
+    box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI が書き出した条件はまちがえることがあります。リマークに入れる前に、元の文と見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>');   // ⚠ AI を使うときの注意
     const go = typeof window.uiConfirm === 'function'
       ? await window.uiConfirm({ title: '条件の文を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : confirm('外部の AI に送りますか？');

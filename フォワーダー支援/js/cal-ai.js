@@ -106,7 +106,7 @@
       (S.ctx === 'cal' ? '<label class="cai-lbl" for="caiFrom">だれからのお知らせ？（任意）</label>' +
         '<input type="text" id="caiFrom" class="cai-in" list="svSuggestions" maxlength="80" value="' + esc(S.from) + '" placeholder="例）〇〇運送（協力会社の休業日・サーチャージの船会社に入ります）">' +
         '<p class="cai-hint">会社名は AI に送りません（文の中の社名は伏せます）。ここで選んだ名前を、読み取った結果に入れます。</p>' : '') +
-      '<p class="cai-hint">AI は登録しません。読み取った結果を次の画面で確かめ、直してから登録します。</p>';
+      '<p class="cai-hint">AI は登録しません。読み取った結果を次の画面で確かめ、直してから登録します。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>';
   }
   function inputFoot() {
     return '<button type="button" class="cai-btn" data-cai="close">やめる</button>' +
@@ -133,7 +133,7 @@
   }
   function reviewHtml() {
     const n = S.items.length;
-    let h = '<p class="cai-sum">' + (n ? '<b>' + n + ' 件</b>読み取りました。種類・名前・日付を確かめ、登録しないものはチェックを外してください。' : '日付を持つ出来事を読み取れませんでした。') + '</p>';
+    let h = '<p class="cai-sum">' + (n ? '<b>' + n + ' 件</b>読み取りました。種類・名前・日付を確かめ、登録しないものはチェックを外してください。AI の読み取りはまちがえることがあるので、日付は元のお知らせと見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a>' : '日付を持つ出来事を読み取れませんでした。') + '</p>';
     if (S.ctx === 'cal' && n) {
       h += '<div class="cai-bulk"><label>だれからのお知らせ？<input type="text" id="caiFrom2" class="cai-in" list="svSuggestions" maxlength="80" value="' + esc(S.from) + '" placeholder="会社名（任意）"></label>' +
         '<button type="button" class="cai-btn" data-cai="applyfrom">空の行に入れる</button></div>';
@@ -305,6 +305,7 @@
       const hh = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : '';
       if (hh) box.insertAdjacentHTML('beforeend', '<div class="cai-pv-cost">' + hh + '</div>');
     }
+    box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。登録する前に、日付・種類・名前を元のお知らせと見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>');   // ⚠ AI を使うときの注意
     const go = typeof window.uiConfirm === 'function'
       ? await window.uiConfirm({ title: 'AI で日付を読み取りますか？', lines: ['次の内容を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : confirm('外部の AI に送りますか？');

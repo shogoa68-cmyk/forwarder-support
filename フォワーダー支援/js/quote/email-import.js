@@ -1478,6 +1478,7 @@
         `</td></tr>`;
     });
     if (items.length) html += '</tbody></table>';
+    if (items.some(e => e && e.ai)) html += '<p class="ai-safe-note ei-ai-rows-note">🤖 の札の行は AI が読んだ結果です。まちがえていることがあるので、金額・通貨・数量・単位を元のメールと見比べてから挿入してください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>';
     html += unreadHtml(items.length);
     if (_parsed.ignored && _parsed.ignored.length) html += '<details class="ei-ignored"><summary>🚫 ルールで除外した行（' + _parsed.ignored.length + ' 件）</summary><ul>' + _parsed.ignored.slice(0, 12).map(x => '<li data-ln="' + _findSrcLine(x.src, lines) + '">' + _esc(x.src) + '</li>').join('') + '</ul><p>このサブコンの「取り込まない行」のルールに当たった行です。元に戻すときは、マスター管理のサブコン詳細「メール取込ルール」から外してください。</p></details>';
     html += _remarksHtml(items, rems);
@@ -1758,6 +1759,7 @@
     if (!list.length) { el.innerHTML = ''; el.hidden = true; return; }
     el.hidden = false;
     el.innerHTML = '<div class="ei-props-h">🤖 AI からのルールの案（' + list.length + ' 件）<span>採用するとこのサブコンのルールに入ります。合っていなければ却下してください。</span></div>' +
+      '<p class="ai-safe-note">AI が過去の評価から作った案です。まちがえていることがあるので、内容を確かめてから採用してください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>' +
       list.map(p => '<div class="ei-prop" data-id="' + _esc(String(p.id)) + '"><span class="ei-prop-k">' + _esc(_PROP_KIND[p.kind] || p.kind) + '</span>' +
         '<span class="ei-prop-v">' + _propText(p) + '</span>' + (p.reason ? '<span class="ei-prop-r">' + _esc(p.reason) + '</span>' : '') +
         '<button type="button" class="ei-prop-ok">採用</button><button type="button" class="ei-prop-ng">却下</button></div>').join('');
@@ -2134,6 +2136,7 @@
       const h = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : '';
       if (h) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + h + '</div>');
     }
+    box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。挿入する前に、金額・通貨・数量を元のメールと見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>');   // ⚠ AI を使うときの注意
     const go = typeof window.uiConfirm === 'function'
       ? await window.uiConfirm({ title: mode === 'unread' ? '読めなかった行を AI で読みますか？' : '文全体を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : confirm('外部の AI に送りますか？');
@@ -2245,7 +2248,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
 `;
 
   function eiCopyAiPrompt() {
-    const done = () => { if (window.quoteShowToast) quoteShowToast('🤖 AI整形用プロンプトをコピーしました。Gemini/Copilot/Claude/ChatGPT等に見積本文と一緒に貼り付けてください', 'success', 4500); };
+    const done = () => { if (window.quoteShowToast) quoteShowToast('🤖 AI整形用プロンプトをコピーしました。見積本文と一緒に外部の AI に貼り付けてください。貼る前にお客様名・担当者・連絡先・署名を消してください', 'success', 7000); };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(AI_IMPORT_PROMPT).then(done).catch(() => _eiCopyFallback(done));
     } else {
