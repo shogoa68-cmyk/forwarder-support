@@ -2636,7 +2636,7 @@
   // ========== 添付ファイル：管理番号入力セクションの📎フィールド ==========
   // 既存の添付テーブル(quote_attachments: storage_path/file_name/file_size/mime_type)と
   // バケット(_ATTACH_BUCKET)・画像圧縮(_compressImage)を共用する。
-  var ATT_TTL_DAYS = 14;      // 14日で自動削除（実削除は pg_cron）。UIは残日数を表示
+  var ATT_TTL_DAYS = 14;      // 14日で自動削除（実削除は Edge Function storage-purge）。UIは残日数を表示
   var ATT_QUOTA_MB = 1024;    // ストレージ目安（無料枠1GB。プランに応じて調整）
   async function qfAttachUpload(files) {
     files = Array.prototype.slice.call(files || []);

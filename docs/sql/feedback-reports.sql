@@ -73,4 +73,5 @@ end; $$;
 do $$ begin
   perform cron.unschedule(jobid) from cron.job where jobname = 'purge-feedback-attachments';
 exception when others then null; end $$;
-select cron.schedule('purge-feedback-attachments', '10 18 * * *', $$select public.purge_expired_feedback_attachments();$$);
+-- ※ このプロジェクトでは SQL から storage.objects を消せないため、予約（pg_cron）はやめた。
+--    実際に消すのは Edge Function storage-purge（docs/sql/storage-purge.sql・docs/古いファイルの自動削除.md）。
