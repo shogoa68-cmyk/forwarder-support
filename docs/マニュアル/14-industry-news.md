@@ -7,7 +7,7 @@ level: 初級
 open: tab-industry
 covers: tab-industry
 watch: js/industry-news.js, js/cp-news.js, js/glossary.js, js/industry-news-schema.js, js/industry-rate-chart.js, js/news-topics.js, css/industry-news.css
-updated: 2026-12-07
+updated: 2026-12-14
 ---
 業界紙の記事を、営業の目線で **まとめ・テーマで分け・話題の増減** まで見られる画面です（画面の題は「📰 業界ニュース」）。`📂 その他` → `📰 業界ニュース分析` で開きます。
 
