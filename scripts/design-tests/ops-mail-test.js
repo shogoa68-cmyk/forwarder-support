@@ -365,6 +365,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await P.evaluate(() => window.qpShowDashboard && window.qpShowDashboard()); await P.waitForTimeout(1500);
     const cc = await P.evaluate(() => { const b = document.querySelector('#qpdListWrap .cloud-card-chat[data-cid="B3"] .ccc-count'); return b ? b.textContent : null; });
     ok('見積：一覧のカードの申し送りにメールの数', /申し送り 2 ・ ✉ 1/.test(cc || ''), cc);
+    await P.evaluate(() => document.querySelector('#qpdListWrap .cloud-card-chat[data-cid="B3"] .ccc-toggle').click()); await P.waitForTimeout(600);
+    ok('一覧のカード：申し送りを開くとアドレスの帯', (await T('#qpdListWrap .cloud-card-chat[data-cid="B3"] .ccc-mailstrip .omc-qs-v')) === 'c-k7f3q9x2ab@fwd-mail.com', await T('#qpdListWrap .cloud-card-chat[data-cid="B3"] .ccc-mailstrip'));
+    ok('一覧のカード：届いたメールが並ぶ', !!(await P.$('#qpdListWrap .cloud-card-chat[data-cid="B3"] .ccc-list .cp-chat-mailbtn')));
+    await P.evaluate(() => document.querySelector('#qpdListWrap .cloud-card-chat[data-cid="B1"] .ccc-toggle').click()); await P.waitForTimeout(600);
+    ok('一覧のカード：アドレスがまだ無い見積は［✉️ アドレスを発行］', !!(await P.$('#qpdListWrap .cloud-card-chat[data-cid="B1"] .ccc-mailstrip [data-omc="qissue"]')), await T('#qpdListWrap .cloud-card-chat[data-cid="B1"] .ccc-mailstrip'));
+    await P.evaluate(() => document.querySelector('#qpdListWrap .cloud-card-chat[data-cid="B3"] .ccc-expand').click()); await P.waitForTimeout(600);
+    ok('一覧のカード：拡大表示にもアドレスの帯', !!(await P.$('#cccModal .ccc-mailstrip .omc-qs-v')));
+    await P.evaluate(() => document.querySelector('#cccModal .cp-chat-mailbtn').click()); await P.waitForTimeout(600);
+    ok('一覧のカード：メールを押すと拡大表示を閉じてチャットの画面', await P.evaluate(() => !document.getElementById('cccModal') && !document.getElementById('omcModal').hidden));
+    await P.keyboard.press('Escape'); await P.waitForTimeout(200);
+    ok('一覧のカード：Esc でチャットの画面を閉じられる', await P.evaluate(() => document.getElementById('omcModal').hidden));
     ok('ページのエラーなし（見積のメール）', Q.errs.length === 0, Q.errs);
     await Q.ctx.close();
   }

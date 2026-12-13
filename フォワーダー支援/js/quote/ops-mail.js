@@ -112,6 +112,7 @@
   }, true);
 
   async function open(target, title) {
+    const big = document.getElementById('cccModal'); if (big) { const x = big.querySelector('.ccc-modal-close'); if (x) x.click(); else big.remove(); }   // 申し送りの拡大表示から開いたときは、それを閉じる（重なって隠れないように）
     ensureModal();
     stopLive();
     Object.assign(S, { target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '' });

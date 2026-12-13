@@ -1373,6 +1373,7 @@
           '</button>' +
           '<div class="ccc-panel" hidden>' +
             '<div class="ccc-panelbar"><button type="button" class="ccc-expand" onclick="event.stopPropagation();dashExpandCardChat(this)" title="申し送りを大きく表示">⤢ 拡大</button></div>' +
+            '<div class="ccc-mailstrip"></div>' +
             '<div class="ccc-list">' + _chatListHtml + '</div>' +
             '<div class="ccc-compose">' +
               '<input type="text" class="ccc-input" placeholder="申し送りを入力…" onkeydown="dashCardChatKey(event,this)">' +
@@ -5176,6 +5177,7 @@
       panel.removeAttribute('hidden');
       box.classList.add('ccc-open');
       if (!box.dataset.loaded) _loadCardThread(box);
+      _loadCardMailStrip(box);
     } else {
       panel.setAttribute('hidden', '');
       box.classList.remove('ccc-open');
@@ -5236,6 +5238,7 @@
         '<div class="ccc-modal-head"><span>💬 申し送り <small>' + escHtml(title) + '（新しい順）</small></span>' +
           '<button type="button" class="ccc-modal-close" title="閉じる（Esc）">✕</button></div>' +
         '<div class="cloud-card-chat ccc-open" data-cid="' + escHtml(id) + '">' +
+          '<div class="ccc-mailstrip"></div>' +
           '<div class="ccc-list ccc-list--big">' + _cardThreadHtml(s.rows) + '</div>' +
           '<div class="ccc-compose"><input type="text" class="ccc-input" placeholder="申し送りを入力…" onkeydown="dashCardChatKey(event,this)">' +
             '<button type="button" class="ccc-send" onclick="dashPostCardComment(this)">送信</button></div>' +
@@ -5248,7 +5251,18 @@
     w.addEventListener('click', e => { if (e.target === w) close(); });
     w.querySelector('.ccc-modal-close').onclick = close;
     w.querySelector('.ccc-input').focus();
+    _loadCardMailStrip(w.querySelector('.cloud-card-chat'), title);
   };
+  // ✉️ カードの申し送りにも、この見積のアドレスの帯（発行・コピー・開く）を出す（開いたときだけ読む＝一覧の全部は読まない・js/quote/ops-mail.js）
+  async function _loadCardMailStrip(box, title) {
+    const el = box && box.querySelector('.ccc-mailstrip');
+    if (!el || typeof window.opsMailQuoteLoad !== 'function' || !_cloudUser) return;
+    const id = box.dataset.cid, t = 'q:' + id;
+    if (title == null) title = (box.closest('.cloud-card') && box.closest('.cloud-card').querySelector('.cloud-card-name')?.textContent) || '';
+    await window.opsMailQuoteLoad(t);
+    if (!el.isConnected) return;
+    el.innerHTML = window.opsMailQuoteStripHtml(t, title) || '';
+  }
 
   window.dashCardChatKey = function (ev, input) {
     if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); window.dashPostCardComment(input); }
