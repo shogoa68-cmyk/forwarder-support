@@ -137,7 +137,15 @@
     const cut = [];
     toks.forEach(tk => {
       const mm = body.slice(0, tk.start).match(_MIN_PRE_RE);
-      if (mm) { nMin++; if (!minNote) minNote = 'Min ' + _fmtMoney(tk); cut.push([tk.start - mm[0].length, tk.end]); }
+      if (mm) {
+        nMin++; if (!minNote) minNote = 'Min ' + _fmtMoney(tk);
+        // 「(MIN USD 2,000)」のように括弧で始まる最低料金は、閉じ括弧まで取り除く
+        //  （「)」だけが残ると、その前の「x 2」「× 3台」を数量として読めず、品名に残って単価も数量で割られていた）
+        const s0 = tk.start - mm[0].length;
+        let e0 = tk.end;
+        if (/^[（(]/.test(body.slice(s0))) { const cl = body.slice(e0).match(/^\s*[)）]/); if (cl) e0 += cl[0].length; }
+        cut.push([s0, e0]);
+      }
       else { if (!main) main = tk; cut.push([tk.start, tk.end]); }
     });
     if (!main) { main = toks[0]; minNote = ''; cut.length = 0; cut.push([main.start, main.end]); }
