@@ -245,6 +245,7 @@ export function buildMailRow(p: {
       files: p.files || [],
       skipped: p.skipped || [],
       known: !!p.known,
+      auth: parseAuth(e.headers),   // 送信元の確かめ（SPF・DKIM・DMARC）
       qdrop: !!(p.dropQuoted && sp.quoted),   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
     },
@@ -360,4 +361,29 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): 
     wn: x && x.action === 'wait' ? squash(x.waiting_for).slice(0, 40) : '', q: qOk(x && x.quote),
   })).filter((x: any) => { if (!x.a || !ids.has(x.id) || !x.q || sseen.has(x.id)) return false; sseen.add(x.id); return true; });
   return { sum: squash(o.summary).slice(0, 80), dls, steps };
+}
+
+// ============================================================
+// 🔐 送信元の確かめ（SPF・DKIM・DMARC）・2026-12
+//   受け取った Cloudflare が、メールの上に「確かめた結果」の行（Authentication-Results／ARC-Authentication-Results）を足している。
+//   送り主が自分で同じ行を書いて偽ることもできるため、**いちばん上の、Cloudflare が足した部分だけ**を読む
+//   （上から順に見て、Cloudflare 以外が書いた Received の行が出てきたら、そこから下は送り主側なので読まない）。
+// ============================================================
+export type MailAuth = { spf: string; dkim: string; dmarc: string; ok: boolean; src: string };
+export function parseAuth(headers: unknown): MailAuth {
+  const out: MailAuth = { spf: '', dkim: '', dmarc: '', ok: false, src: '' };
+  const hs = Array.isArray(headers) ? headers : [];
+  for (const h of hs) {
+    const k = String((h && (h as any).key) || '').toLowerCase(), v = String((h && (h as any).value) || '');
+    if (k === 'received' && !/cloudflare/i.test(v)) break;
+    if ((k === 'authentication-results' || k === 'arc-authentication-results') && /cloudflare/i.test(v)) {
+      const pick = (name: string) => { const m = new RegExp('\\b' + name + '=([a-z]+)', 'i').exec(v); return m ? m[1].toLowerCase() : ''; };
+      if (!out.spf) out.spf = pick('spf');
+      if (!out.dkim) out.dkim = pick('dkim');
+      if (!out.dmarc) out.dmarc = pick('dmarc');
+      if (!out.src) out.src = k === 'arc-authentication-results' ? 'arc' : 'ar';
+    }
+  }
+  out.ok = out.dmarc === 'pass' || (out.dkim === 'pass' && out.spf === 'pass');
+  return out;
 }

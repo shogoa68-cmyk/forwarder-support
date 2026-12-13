@@ -103,6 +103,17 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(L.replyToKnown({}, ['<m1@cust.jp>']), false, '返信先：返信でないメール');
   eq(L.ATTACH_DAYS, 7, '添付を残す日数は 7 日');
 }
+{ // 🔐 送信元の確かめ：いちばん上の Cloudflare の行だけ読む
+  const H = (k, v) => ({ key: k, value: v });
+  const a = L.parseAuth([H('received', 'from mail.cust.jp by mx.cloudflare.net'), H('arc-authentication-results', 'i=2; mx.cloudflare.net; dkim=pass header.d=cust.jp; dmarc=pass; spf=pass smtp.mailfrom=cust.jp'),
+    H('received', 'from x by mail.cust.jp'), H('authentication-results', 'mx.cloudflare.net; dmarc=fail')]);
+  eq([a.spf, a.dkim, a.dmarc, a.ok, a.src], ['pass', 'pass', 'pass', true, 'arc'], '送信元：Cloudflare の結果を読む（合格）');
+  const b = L.parseAuth([H('received', 'by mx.cloudflare.net'), H('authentication-results', 'mx.cloudflare.net; spf=softfail; dkim=none; dmarc=fail')]);
+  eq([b.dmarc, b.ok], ['fail', false], '送信元：不合格');
+  const c = L.parseAuth([H('received', 'from evil by smtp.evil.jp'), H('authentication-results', 'mx.cloudflare.net; dmarc=pass; spf=pass; dkim=pass')]);
+  eq([c.dmarc, c.ok, c.src], ['', false, ''], '送信元：送り主が書いた偽の行は読まない');
+  eq(L.parseAuth(null).ok, false, '送信元：行が無ければ確かめられない');
+}
 { // 🤖 第 2 段：AI の下ごしらえと返事の整え方
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k' })[k]).ready, true, 'AI：共通の設定があれば使う');
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k', OPS_MAIL_AI: '0' })[k]).ready, false, 'AI：OPS_MAIL_AI=0 で止める');
@@ -196,6 +207,7 @@ else {
     return { sent, forwarded };
   }
   const mime = (o) => [
+    ...(o.auth ? ['Received: from mail.cust.jp by mx.cloudflare.net', `ARC-Authentication-Results: i=1; mx.cloudflare.net; ${o.auth}`, 'Received: from pc by mail.cust.jp'] : []),
     `From: ${o.from}`, `To: ${o.to || 'tanaka@x.jp'}`, `Cc: ${o.cc || 'c-abcde12345@fwd-mail.com'}`, `Subject: ${o.subject || 'ブッキング'}`,
     `Message-ID: <${o.mid || 'm1'}@cust.jp>`, ...(o.reply ? [`In-Reply-To: <${o.reply}@cust.jp>`] : []), 'Date: Wed, 9 Dec 2026 10:00:00 +0900', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=b', '',
     '--b', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 8bit', '', o.text || 'ブッキング確定しました。\n\n2026年12月8日(火) 9:00 田中 <tanaka@x.jp>:\n> 前のメール', '',
@@ -259,6 +271,10 @@ else {
   ok(logs.some((l) => /mail_purged/.test(l)), '期限切れ：消したことを記録');
 
   ok(!db.aiCalls, 'AI：設定が無ければ呼ばない');
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm30', auth: 'dkim=pass header.d=cust.jp; dmarc=pass; spf=pass' }) });
+  const au = (db.ops_chat.find((x) => x.mid === '<m30@cust.jp>') || { mail: {} }).mail.auth || {};
+  eq([au.dmarc, au.ok], ['pass', true], '受け口：送信元の確かめの結果を mail.auth に残す');
+  ok(((db.ops_chat.find((x) => x.mid === '<m22@cust.jp>') || { mail: {} }).mail.auth || {}).ok === false, '受け口：結果の行が無いメールは「確かめられない」');
 
   // 🤖 AI が読んで ops_chat.ai に書く
   {

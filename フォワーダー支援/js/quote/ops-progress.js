@@ -3799,7 +3799,19 @@
     return { kind: 'j', id: m[2], shipId: m[3] || '', j };
   }
   const isOpenTarget = t => !!_cur && (t.kind === 'q' ? _cur.kind !== 'job' && _cur.id === t.id : _cur.kind === 'job' && _cur.jobId === t.id && (_cur.shipId || '') === t.shipId);
-  const aiRowOf = r => ({ id: r.id, created_at: r.created_at, ai: r.ai, from: (r.mail || {}).from || '', name: (r.mail || {}).name || '', subject: (r.mail || {}).subject || '', known: (r.mail || {}).known !== false, mailAt: (r.mail || {}).date || r.created_at });
+  // 自動で入れてよいメールか：差出人がだれか分かり、送信元を確認済み（js/quote/ops-sender.js）。判定の部品が無いときは受け口の「知っている」
+  const aiAutoOk = r => { const ml = r.mail || {}; return window.OpsSender ? window.OpsSender.whoIn(ml, r.target).auto : ml.known !== false; };
+  const aiRowOf = r => ({ id: r.id, created_at: r.created_at, ai: r.ai, from: (r.mail || {}).from || '', name: (r.mail || {}).name || '', subject: (r.mail || {}).subject || '', known: aiAutoOk(r), mailAt: (r.mail || {}).date || r.created_at });
+  // 案件の関係者（お客様・サブコンの名前）：差出人がこの案件の関係者かを見るため
+  window.opsCaseParties = function (target) {
+    const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return {};
+    const cust = [], sv = [];
+    const addRows = r => { const rows = (r && r.data && r.data.rows) || []; rows.forEach(x => { const v = x && x._type === 'data' && Array.isArray(x.cells) ? String(x.cells[2] || '').trim() : ''; if (v && !sv.includes(v)) sv.push(v); }); };
+    if (m[1] === 'q') { const r = rowById(m[2]); if (!r) return {}; const c = r.customer || (r.data && r.data.fields && r.data.fields['qf-customer']); if (c) cust.push(c); addRows(r); }
+    else { const j = jobById(m[2]); if (!j) return {}; if (j.customer) cust.push(j.customer); const q = j.preset_id ? rowById(j.preset_id) : null; if (q) { if (q.customer && !cust.includes(q.customer)) cust.push(q.customer); addRows(q); } }
+    // 明細を読み込んでいない（一覧だけの）案件は、サブコンが分からない → 空の配列は「分からない」として扱う
+    return { cust, sv: sv.length ? sv : null };
+  };
   function aiNote(res, row, two) {
     const t = res.changes.map(c => OA().changeText(c, two)).filter(Boolean);
     return t.length ? '🤖 業務：メール' + (row.name || row.from ? '（' + (row.name || row.from) + '）' : '') + 'から AI が ' + t.join('・') : '';
@@ -3851,7 +3863,7 @@
       AIM.rows = rows;
       for (const row of rows) {
         const a = row.ai || {}; if (!(a.dls && a.dls.length) && !(a.steps && a.steps.length)) continue;
-        if (row.mail && row.mail.known === false) continue;
+        if (!aiAutoOk(row)) continue;   // だれか分からない・送信元を確かめられないメールは、チャットの［反映する］で
         const t = aiTargetOf(row.target); if (!t) continue;
         const st = isOpenTarget(t) ? _cur.st : t.kind === 'q' ? stateOf(t.r) : (t.shipId ? ((t.j.data.ships || []).find(x => x.id === t.shipId) || {}).st : t.j.data.st);
         if (st && Array.isArray(st.mx) && st.mx.includes(row.id)) continue;

@@ -84,3 +84,22 @@
 .omc-ai-st { display: inline-block; margin-right: 8px; font-style: normal; font-size: 12px; color: var(--text-muted, #667085); }
 .omc-ai-st.is-done { color: #047857; }
 .omc-ai-st.is-hold { color: #9a3412; }
+
+/* 👤 差出人の判定（2026-12・js/quote/ops-sender.js） */
+.omc-wl { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.omc-wc, .omc-auth { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border, #e2e6ec); background: var(--surface-2, #f8fafc); }
+.omc-wc.is-team { background: #eef3fb; border-color: #c7d7ef; color: #1d4f91; }
+.omc-wc.is-cust { background: #ecfdf3; border-color: #b7e4c7; color: #05603a; }
+.omc-wc.is-sv { background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
+.omc-wc.is-thread { color: var(--text-md, #475467); }
+.omc-wc.is-none { background: #fef3f2; border-color: #fecdca; color: #b42318; }
+.omc-auth.is-ok { color: #047857; border-color: #b7e4c7; background: #f0fdf4; }
+.omc-auth.is-unk { color: #9a3412; border-style: dashed; }
+.omc-auth.is-ng { color: #b42318; border-color: #fecdca; background: #fef3f2; font-weight: 600; }
+.omc-unk.is-spoof { border-color: #fda29b; background: #fef3f2; color: #b42318; }
+.omc-unk-acts { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: 6px; }
+.omc-reg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--border, #e2e6ec); border-radius: 8px; background: var(--surface-2, #f8fafc); font-size: 13px; }
+.omc-reg b { flex-basis: 100%; }
+.omc-reg select, .omc-reg input { min-height: 32px; font: inherit; }
+.omc-reg small { flex-basis: 100%; color: var(--text-muted, #667085); font-size: 12px; }
+.omc-reg-acts { display: inline-flex; gap: 8px; align-items: center; }
