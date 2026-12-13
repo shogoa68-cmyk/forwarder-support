@@ -120,6 +120,8 @@
   //  品名にもなりうる語（Container・Shipment・Truck）は、品名が 2 語以上残るときだけ単位にする
   const _PRE_UNITCOL_RE  = /(?:^|\s)(CNTRS?|CTNRS?|VANS?|B\/L|BL|HAWB|MAWB|HBL|MBL|AWB|SHPT|HOURS?|HRS?|件|台|葉|枚|本|Containers?|Shipments?|Trucks?)\s*$/i;
   const _UNITCOL_WEAK_RE = /^(?:containers?|shipments?|trucks?)$/i;
+  // 単位の列が「RT/日」「CBM/月」のように期間つきのとき（「保管料 RT/日 JPY 300」）は 1 つの単位にする
+  const _PRE_UNITCOL2_RE = /(?:^|\s)((?:R\/T|RT|CBM|M3|KGS?|台|件|個|PLT)\s*\/\s*(?:日|DAY|週|WEEK|月|MONTH|期|年))\s*$/i;
   const _CNTR_TAIL_RE  = /(?:^|\s)((?:20|40|45)\s*['’]?\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT))\s*$/i;
   const _fmtMoney = t => (t.ccy === 'JPY' ? '¥' : '') + t.v.toLocaleString('en-US') + (t.ccy === 'JPY' ? '' : ' ' + t.ccy);
 
@@ -178,6 +180,17 @@
     let preUnit = '', perNote = '';
     {
       const pre = body.slice(0, main.start), post = body.slice(main.end);
+      // 単位を金額の前（単位の列・「20ft DRY」型のサイズ）から取れた行で、金額のあとに文が続く（「課 / 段ボール込み」「if any」）ときは、
+      //  品名に残さず備考へ（金額が 1 つだけ・後ろが数字や括弧で始まらないときだけ）
+      const takePost = () => {
+        if (toks.length !== 1) return;
+        const pt = post.replace(/^[-－ー—]+(?=\s|$)/, '');
+        if (!/[A-Za-z\u3040-\u30ff\u4e00-\u9fff]/.test(pt) || /^\s*[\d(（]/.test(pt)) return;
+        const n = pt.replace(/^[\s\/／:：,，、]+|[\s\/／:：,，、]+$/g, '').replace(/\s+/g, ' ').trim();
+        if (!n) return;
+        perNote = perNote ? perNote + ' / ' + n : n;
+        body = body.slice(0, main.end) + ' '.repeat(body.length - main.end);
+      };
       let sm = pre.match(_PRE_SIZE_RE), pm;
       // 「THC 20DC JPY 45,000 Per Container / 注記」：金額の直前にサイズがあり、金額のあとが「Per ○○（英字の語）[/ 注記]」だけのときは、
       //  サイズを単位にして、「Per ○○」（Container・Unit などサイズと同じ意味の語は捨てる）と「/」の後ろは品名に残さず備考へ
@@ -197,6 +210,7 @@
         const ty = [_sizeType(sm[3]), sm[4] && _sizeType(sm[4])].filter((v, i, a) => v && a.indexOf(v) === i);
         preUnit = sm[2] + "'" + ty.join('/');
         body = body.slice(0, i0) + (sm[5] ? '(DG)' + ' '.repeat(sm[1].length - 4) : ' '.repeat(sm[1].length)) + body.slice(i0 + sm[1].length);
+        takePost();
       }
       // 金額の直前の「TEU」「FEU」（「EBS TEU USD 120」）も単位にする（品名が残るときだけ）
       else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(_PRE_WORD_UNIT_RE)) && pre.slice(0, sm.index).trim()) {
@@ -205,13 +219,14 @@
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
       }
       // 金額の直前に単位の語だけがある（表の「単位」の列を貼った）行も、その語を単位にする（品名が残るときだけ）
-      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && !_POST_WORD_UNIT_RE.test(post) && (sm = pre.match(_PRE_UNITCOL_RE))
+      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && !_POST_WORD_UNIT_RE.test(post) && (sm = pre.match(_PRE_UNITCOL2_RE) || pre.match(_PRE_UNITCOL_RE))
         && /[A-Za-z぀-ヿ一-鿿]/.test(pre.slice(0, sm.index))
         && !/(?:^|\s)(?:for|of|by|to|per|[\d.,]+)$/i.test(pre.slice(0, sm.index).trim())
         && (!_UNITCOL_WEAK_RE.test(sm[1]) || pre.slice(0, sm.index).trim().split(/\s+/).length >= 2)) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
-        preUnit = sm[1];
+        preUnit = sm[1].replace(/\s+/g, '');
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+        takePost();
       }
       // 金額の直後に「/」なしで単位だけが続く行末（「O.FRT : USD 25 w/m」）も単位にする
       else if ((sm = post.match(_POST_WORD_UNIT_RE)) && pre.trim()) {
