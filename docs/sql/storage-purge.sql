@@ -7,11 +7,11 @@
 -- どうする：SQL は「消す候補を探す」だけにして、実際に消すのは Edge Function storage-purge（Storage の API）。
 --       pg_cron ＋ pg_net で、その関数を 1 時間に 1 回呼ぶ。
 --
--- 実行の前に（docs/古いファイルの自動削除.md の手順 1〜3）：
---   ・Edge Function storage-purge を置き（Verify JWT はオフ）、Secrets に STORAGE_PURGE_SECRET を入れる
+-- 実行の前に（docs/古いファイルの自動削除.md の手順）：
+--   ・Edge Function storage-purge を置く（Verify JWT はオフ）
 --   ・Database → Extensions で pg_cron と pg_net をオン
---   ・同じ合言葉と、プロジェクトの URL を Vault に入れる（値は自分で置き換えて 1 回だけ。このファイルには書かない）：
---       select vault.create_secret('<STORAGE_PURGE_SECRET と同じ文字列>', 'storage_purge_secret');
+--   ・合言葉（データベースの中で作る＝人の目に触れない）と、プロジェクトの URL を Vault に入れる（1 回だけ。このファイルには書かない）：
+--       select vault.create_secret(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 'storage_purge_secret');
 --       select vault.create_secret('https://<project-ref>.supabase.co', 'storage_purge_url');
 -- 何度流しても安全（同じ名前の関数・予約は入れ直す）。
 -- ============================================================
@@ -54,6 +54,19 @@ begin
   return n1 + n2;
 end $$;
 
+-- 2.5) 合言葉の確かめ（お掃除係の関数が、Secrets に合言葉を置いていないときに使う）
+--      Vault の storage_purge_secret と同じなら true・違えば false・Vault に無い（24 文字未満）なら null
+create or replace function public.storage_purge_check(p_secret text)
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare v text;
+begin
+  select decrypted_secret into v from vault.decrypted_secrets where name = 'storage_purge_secret';
+  if v is null or length(v) < 24 then return null; end if;
+  return coalesce(p_secret, '') = v;
+end $$;
+
+revoke all on function public.storage_purge_check(text) from public, anon, authenticated;
+grant execute on function public.storage_purge_check(text) to service_role;
 revoke all on function public.storage_purge_pick(integer) from public, anon, authenticated;
 revoke all on function public.storage_purge_rows() from public, anon, authenticated;
 -- このプロジェクトは service_role への既定の権限が外れているため、明示する

@@ -106,8 +106,10 @@ do $$ begin
     and (select schedule from cron.job where jobname = 'storage-purge') = '23 * * * *');
   perform public.storage_purge_call();
   perform t.ok('呼び出し：Vault が空なら何もしない', not exists (select 1 from net.calls));
+  perform t.ok('合言葉の確かめ：Vault が空なら null', public.storage_purge_check('anything') is null);
   insert into vault.decrypted_secrets values ('storage_purge_url', 'https://abc.supabase.co/'), ('storage_purge_secret', 'S3cret-0123456789abcdefghij');
   perform public.storage_purge_call();
+  perform t.ok('合言葉の確かめ：同じなら true・違えば false', public.storage_purge_check('S3cret-0123456789abcdefghij') and not public.storage_purge_check('x'));
   perform t.ok('呼び出し：関数の URL へ合言葉つきで送る',
     (select count(*) from net.calls) = 1
     and (select url from net.calls) = 'https://abc.supabase.co/functions/v1/storage-purge'
@@ -117,6 +119,7 @@ end $$;
 do $$ begin
   perform t.err('画面（authenticated）からは候補探しを呼べない', 'set local role authenticated; select * from public.storage_purge_pick(1)', 'permission denied for function');
   perform t.err('画面（authenticated）からは行の掃除を呼べない', 'set local role authenticated; select public.storage_purge_rows()', 'permission denied for function');
+  perform t.err('画面（authenticated）からは合言葉の確かめを呼べない', 'set local role authenticated; select public.storage_purge_check(''x'')', 'permission denied for function');
   perform t.err('画面（anon）からは呼び出しを呼べない', 'set local role anon; select public.storage_purge_call()', 'permission denied for function');
 end $$;
 do $$ begin

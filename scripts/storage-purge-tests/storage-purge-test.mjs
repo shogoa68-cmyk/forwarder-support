@@ -37,7 +37,7 @@ function load(db, opt = {}) {
   const js = stripTypeScriptTypes(src);
   let handler = null;
   const logs = [];
-  const DenoFake = { env: { get: (k) => ({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-KEY', STORAGE_PURGE_SECRET: opt.noSecret ? '' : SECRET })[k] }, serve: (h) => { handler = h; } };
+  const DenoFake = { env: { get: (k) => ({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-KEY', STORAGE_PURGE_SECRET: opt.noSecret || opt.vault !== undefined ? '' : SECRET })[k] }, serve: (h) => { handler = h; } };
   const createClient = () => ({
     rpc: async (name, args) => {
       db.calls.push(name);
@@ -45,6 +45,7 @@ function load(db, opt = {}) {
         if (opt.failPick) return { data: null, error: { message: 'boom' } };
         return { data: db.objects.filter((o) => o.old).slice(0, args.p_limit).map((o) => ({ bucket_id: o.b, name: o.n })), error: null };
       }
+      if (name === 'storage_purge_check') { const v = opt.vault; return { data: !v || v.length < 24 ? null : args.p_secret === v, error: null }; }
       if (name === 'storage_purge_rows') { const n = db.rows; db.rows = 0; return { data: n, error: null }; }
       return { data: null, error: { message: 'unknown rpc' } };
     },
@@ -100,7 +101,22 @@ const post = (h, secret = SECRET, method = 'POST') => h(new Request('https://x.s
 {
   const db = mkdb(); const { handler } = load(db, { noSecret: true });
   const r = await post(handler);
-  ok(r.status === 503 && db.calls.length === 0, '設定なし：関数に合言葉が無ければ 503 で何もしない');
+  ok(r.status === 503 && !db.calls.includes('storage_purge_pick'), '設定なし：関数にも Vault にも合言葉が無ければ 503 で何もしない');
+}
+
+{
+  // Secrets に合言葉を置かず、Vault（storage_purge_check）で確かめる
+  const db = mkdb(); const { handler } = load(db, { vault: SECRET });
+  let r = await post(handler, 'wrong');
+  ok(r.status === 401 && !db.calls.includes('storage_purge_pick'), 'Vault：合言葉が違えば 401 で何もしない');
+  const nCalls = db.calls.length;
+  r = await post(handler, null);
+  ok(r.status === 401 && db.calls.length === nCalls, 'Vault：合言葉が無ければ確かめずに 401');
+  r = await post(handler);
+  ok(r.status === 200 && db.objects.length === 2, 'Vault：合っていれば消す');
+  const db2 = mkdb(); const { handler: h2 } = load(db2, { vault: '' });
+  r = await post(h2);
+  ok(r.status === 503 && !db2.calls.includes('storage_purge_pick'), 'Vault：Vault にも無ければ 503');
 }
 
 console.log(`storage-purge${single ? '（1 枚版）' : ''}: ${pass} 件 OK / ${failN} 件 NG`);
