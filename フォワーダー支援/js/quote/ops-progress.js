@@ -3424,6 +3424,40 @@
     } catch (e) { return {}; }
   }
   function idKeys(kind, id, n) { const a = idKeysAll(kind, id)[n] || {}; return { bl: a.bl || '', bk: a.bk || '', ctn: a.ctn || '', vs: a.vs || '', cr: a.cr || '' }; }
+  // 🚢 AI で読んだ SI の内容（案件＝fields の qf-ship-docs／進行＝data.shipDocs・往路 1／復路 2 ごとに {si, at, by}）。js/ship-doc-ai.js が読む・直す
+  function shipDocsAll(kind, id) {
+    try {
+      if (kind === 'case') { const r = rowById(id), raw = r && r.data && r.data.fields && r.data.fields['qf-ship-docs']; return raw ? JSON.parse(raw) || {} : {}; }
+      const j = jobById(id); return (j && j.data.shipDocs) ? JSON.parse(JSON.stringify(j.data.shipDocs)) : {};
+    } catch (e) { return {}; }
+  }
+  async function shipDocSave(kind, id, n, doc) {
+    const all = shipDocsAll(kind, id);
+    all[n] = { si: doc, at: new Date().toISOString(), by: me() || '' };
+    let ok;
+    if (kind === 'case') ok = await saveFields(id, { 'qf-ship-docs': JSON.stringify(all) }, '📄 SI の内容を保存しました' + (doc.bookingNo ? '（ブッキング ' + doc.bookingNo + '）' : ''));
+    else { const j = jobById(id), d = jobData(j); d.shipDocs = all; ok = await saveJob(id, { data: d }); }
+    if (!ok) return false;
+    // 空いている手がかりに、SI の番号を入れる（入っている値は変えない）
+    const k = idKeys(kind, id, n), add = {};
+    if (!k.bk && doc.bookingNo) add.bk = doc.bookingNo;
+    if (!k.bl && doc.blNo) add.bl = doc.blNo;
+    const vs = [doc.vessel, doc.voyage].filter(Boolean).join(' ');
+    if (!k.vs && vs) add.vs = vs;
+    const ctns = (doc.containers || []).map(c => normId(c.no)).filter(c => /^[A-Z]{4}\d{7}$/.test(c)).slice(0, 10);
+    if (!k.ctn && ctns.length) add.ctn = ctns.join(' ');
+    if (Object.keys(add).length) await idKeysSave(kind, id, n, Object.assign({}, k, add), true);
+    idRerender();
+    return true;
+  }
+  function shipDocRowHtml(kind, id, L, ro) {
+    const x = shipDocsAll(kind, id)[L.n], d = x && x.si;
+    if (!d && ro) return '';
+    const sum = d ? [d.shipper && d.shipper.name, [d.vessel, d.voyage].filter(Boolean).join(' '), d.bookingNo && 'BKG ' + d.bookingNo, (d.containers || []).length ? 'コンテナ ' + d.containers.length + ' 本' : ''].filter(Boolean).join(' ・ ') : '';
+    return '<div class="oid-sd" data-oid-n="' + L.n + '"><span class="oid-keys-l">SI<small>AI で読む</small></span>' +
+      (d ? '<span class="oid-sd-sum">📄 ' + esc(sum || '読み取り済み') + ' <small>（' + esc(String(x.at || '').slice(0, 16).replace('T', ' ')) + '）</small></span>' : '<span class="oid-sd-sum is-empty">SI の PDF・写真から、荷主・本船・貨物・コンテナを読み取ります</span>') +
+      (ro ? '' : '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">' + (d ? '📄 開く・直す' : '📄 SI を AI で読む') + '</button>') + '</div>';
+  }
   const vsNorm = s => String(s || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase().slice(0, 60);
   const ctnList = s => String(s || '').split(/[\s,、;]+/).map(normId).filter(Boolean);
   function keysError(k) {
@@ -3592,7 +3626,7 @@
           '<label class="oid-k-wide"><span>コンテナ番号（空白区切り・10 本まで）</span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="ctn" maxlength="200" value="' + esc(k.ctn) + '"' + dis + '></label>' +
           '<label><span>本船名・航海番号</span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="vs" maxlength="60" value="' + esc(k.vs) + '" placeholder="例）ONE HARMONY 012E"' + dis + '></label>' +
           '<label><span>船会社<small>（マスターから選ぶ・無ければ入力）</small></span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="cr" maxlength="60" list="oidCrList" autocomplete="off" value="' + esc(k.cr) + '" placeholder="空＝番号から自動で推測"' + dis + '>' + crMarkHtml(L.n, k.cr, ro) + '</label></div>' +
-          trkHtml(kind, id, L.n, k);
+          trkHtml(kind, id, L.n, k) + shipDocRowHtml(kind, id, L, ro);
       }
       if (_idp && _idp.kind === kind && _idp.id === id && _idp.n === L.n) h += idPanelHtml(L, t);
     });
@@ -3877,6 +3911,12 @@
     else if (a === 'cpcreate') idCreate(kind, id, _idp ? _idp.n : 0);
     else if (a === 'reports') repLoad(kind, id, _idp ? _idp.n : 0);
     else if (a === 'repw') repWrite(sec);
+    else if (a === 'sdread') {
+      const n = +b.dataset.n, L = idLegs(kind, id).find(x => x.n === n);
+      if (typeof window.sdaOpen !== 'function') { toast('⚠️ SI の読み取りの部品が読み込まれていません', 'warn'); return; }
+      window.sdaOpen({ label: L ? (L.label ? L.label + ' ' : '') + L.val : '', title: kind === 'case' ? caseTitle(rowById(id)) : ((jobById(id) || {}).title || ''), doc: shipDocsAll(kind, id)[n] || null,
+        onSave: doc => shipDocSave(kind, id, n, doc) });
+    }
     else if (a === 'crreg') crRegister(kind, id, +b.dataset.n);
     else if (a === 'crbm') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
   });
