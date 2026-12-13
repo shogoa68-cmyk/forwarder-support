@@ -39,6 +39,10 @@ const MAX_FILES = 20;
 // 本文・引用の長さの上限（文字）
 const MAX_BODY_CHARS = 20000;
 const MAX_QUOTED_CHARS = 30000;
+// 添付ファイルを残す日数（過ぎたら、次にメールが届いたときに保存領域から消す。名前と記録は残す）
+const ATTACH_DAYS = 7;
+// 1 回の呼び出しで消す（古い添付を持つ）メールの数の上限
+const PURGE_BATCH = 50;
 
 // 貼り付けで混ざりがちな前後の空白・引用符を取り除く（秘密の文字用）
 function cleanSecret(v: unknown): string {
@@ -215,6 +219,19 @@ function targetDir(target: string): string {
   return String(target || '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 120) || 'x';
 }
 
+// ---------- 既に届いているメールへの返信か ----------
+// 返信先（In-Reply-To）のメールが、この案件のチャットにすでにあれば true。そのときは引用を保存しない（同じ文を二重に持たない）
+function normMid(v: unknown): string {
+  const s = String(v == null ? '' : v).trim();
+  const m = s.match(/<[^<>\s]+>/);
+  return (m ? m[0] : s).toLowerCase();
+}
+function replyToKnown(parsed: any, priorMids: unknown[]): boolean {
+  const r = normMid(parsed && parsed.inReplyTo);
+  if (!r) return false;
+  return (priorMids || []).some((m) => normMid(m) === r);
+}
+
 // ---------- 表に入れる行 ----------
 function addrList(v: any): string[] {
   const a = Array.isArray(v) ? v : v ? [v] : [];
@@ -227,14 +244,14 @@ function addrList(v: any): string[] {
   return out.slice(0, 50);
 }
 function buildMailRow(p: {
-  target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string;
+  target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean;
 }): any {
   const e = p.parsed || {};
   const fromAddr = normAddr(e.from && e.from.address) || normAddr(p.envFrom);
   const fromName = String((e.from && e.from.name) || '').trim().slice(0, 120);
   const text = String(e.text || '').trim() || htmlToText(e.html);
   const sp = splitQuoted(text);
-  const b = clip(sp.body, MAX_BODY_CHARS), q = clip(sp.quoted, MAX_QUOTED_CHARS);
+  const b = clip(sp.body, MAX_BODY_CHARS), q = clip(p.dropQuoted ? '' : sp.quoted, MAX_QUOTED_CHARS);
   let date = p.nowIso;
   if (e.date) { const d = new Date(e.date); if (!isNaN(d.getTime())) date = d.toISOString(); }
   const mid = String(e.messageId || '').trim().slice(0, 300) || null;
@@ -253,6 +270,7 @@ function buildMailRow(p: {
       files: p.files || [],
       skipped: p.skipped || [],
       known: !!p.known,
+      qdrop: !!(p.dropQuoted && sp.quoted),   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
     },
   };
@@ -268,6 +286,22 @@ const BUCKET = 'ops-mail';
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
+
+// 保存期間（ATTACH_DAYS 日）を過ぎた添付ファイルを、保存領域から消す（Storage の API で消す＝SQL からは消せないため）。
+// メールが届くたびに少しずつ行う。表の行（名前・大きさ）は残し、files_gone=true にする。失敗しても受け取りは止めない
+async function purgeOldFiles() {
+  try {
+    const before = new Date(Date.now() - ATTACH_DAYS * 86400000).toISOString();
+    const { data, error } = await admin.from('ops_chat').select('id,mail').eq('kind', 'mail').eq('files_gone', false).lt('created_at', before)
+      .order('created_at', { ascending: true }).limit(PURGE_BATCH);
+    if (error || !data || !data.length) return;
+    const rows = data.filter((r: any) => r.mail && Array.isArray(r.mail.files));
+    const paths = rows.flatMap((r: any) => r.mail.files.map((f: any) => f && f.p).filter(Boolean));
+    if (paths.length) { const { error: re } = await admin.storage.from(BUCKET).remove(paths); if (re) { log({ event: 'mail_purge_failed', message: String(re.message).slice(0, 200) }); return; } }
+    await admin.from('ops_chat').update({ files_gone: true }).in('id', data.map((r: any) => r.id));
+    log({ event: 'mail_purged', rows: data.length, files: paths.length });
+  } catch (e) { log({ event: 'mail_purge_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ ok: false, error: 'method' }, 405);
@@ -309,7 +343,7 @@ Deno.serve(async (req: Request) => {
   const results: unknown[] = [];
 
   for (const box of live) {
-    const { data: prior } = await admin.from('ops_chat').select('mail').eq('target', box.target).eq('kind', 'mail').order('created_at', { ascending: false }).limit(100);
+    const { data: prior } = await admin.from('ops_chat').select('mail,mid').eq('target', box.target).eq('kind', 'mail').order('created_at', { ascending: false }).limit(100);
     const known = isKnownSender(fromAddr, teamEmails, box.trusted || [], (prior || []).map((r: any) => r.mail));
     // 添付ファイルを先に置く（表に入れられなかったら消す）
     const files: any[] = [], put: string[] = [], sk = skipped.slice();
@@ -324,7 +358,8 @@ Deno.serve(async (req: Request) => {
       put.push(p);
       files.push({ n: String(a.filename || '(名前なし)').slice(0, 200), s: a.content.byteLength ?? 0, t: type.slice(0, 100), p });
     }
-    const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso });
+    const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso,
+      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)) });
     const { error } = await admin.from('ops_chat').insert(row);
     if (error) {
       if (put.length) await admin.storage.from(BUCKET).remove(put);
@@ -335,5 +370,6 @@ Deno.serve(async (req: Request) => {
     results.push({ target: box.target, files: files.length, known });
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
+  await purgeOldFiles();
   return json({ ok: true, results });
 });

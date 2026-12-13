@@ -119,7 +119,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('アドレスが無ければ［✉️ アドレスを発行］', !!(await p.$('#omcAddr [data-omc="issue"]')));
   ok('空のときの案内', /まだ何もありません/.test(await txt('#omcList') || ''));
 
-  // ドメイン未設定で発行 → 準備中
+  // ドメイン未設定で発行 → 準備中（本番の設定はドメイン入りなので、試験では空にする）
+  await p.evaluate(() => { window.CLOUD_CONFIG.opsMailDomain = ''; });
   await click('#omcAddr [data-omc="issue"]'); await p.waitForTimeout(400);
   let d = await db();
   ok('発行すると表 ops_mailboxes に案件の行（合言葉はサーバー）', (d.ops_mailboxes || []).length === 1 && d.ops_mailboxes[0].target === 'q:B1' && !('token' in (await p.evaluate(() => window.__writes.filter(w => w.t === 'ops_mailboxes')[0].payload))), d.ops_mailboxes);
@@ -170,6 +171,18 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.waitForTimeout(200);
   ok('ほかの案件の行は出さない', (await p.$$('#omcList .omc-m.is-mail')).length === 2);
 
+  // 7 日を過ぎた添付は押せない・既出の引用は保存していない旨
+  await p.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: m })); },
+    mail('M5', 'yamada@cust.jp', true, { created_at: new Date(Date.now() - 8 * 864e5).toISOString() }));
+  await p.waitForTimeout(250);
+  ok('7 日を過ぎた添付は「保存期間が過ぎた」・押せない', await p.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="M5"] .omc-files li.is-gone'); return !!li && /保存期間（7 日）/.test(li.textContent) && !li.querySelector('[data-omc="file"]'); }));
+  await p.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: m })); },
+    (() => { const m = mail('M6', 'yamada@cust.jp', true, { files_gone: true }); m.mail.quoted = ''; m.mail.qdrop = true; return m; })());
+  await p.waitForTimeout(250);
+  ok('消した印（files_gone）があれば、新しくても押せない', await p.evaluate(() => !!document.querySelector('#omcList .omc-m[data-id="M6"] .omc-files li.is-gone')));
+  ok('既出の引用は「保存していません」と出す（引用のボタンなし）', await p.evaluate(() => { const m = document.querySelector('#omcList .omc-m[data-id="M6"]'); return /保存していません/.test(m.querySelector('.omc-qdrop').textContent) && !m.querySelector('[data-omc="quote"]'); }));
+  ok('新しいメールの添付は押せるまま', !!(await p.$('#omcList .omc-m[data-id="M1"] [data-omc="file"]')));
+
   // 信頼する（確認の画面で OK）
   await click('#omcList .omc-m.is-unk [data-omc="trust"]'); await p.waitForTimeout(300);
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /信頼する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(400);
@@ -184,7 +197,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // Esc はチャットだけ閉じる（チェックリストは開いたまま）
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   ok('Esc でチャットだけ閉じる', await p.evaluate(() => document.getElementById('omcModal').hidden && !document.getElementById('opmModal').hidden));
-  ok('閉じると帯の件数が更新（2 件）', /2 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('閉じると帯の件数が更新（4 件）', /4 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
 
   // 止める → また受け取る
   await click('#opmModal .omc-bar [data-omc="open"]'); await p.waitForTimeout(400);

@@ -54,6 +54,8 @@
 .omc-files li { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--border, #e2e6ec); border-radius: 999px; background: var(--surface-2, #f8fafc); font-size: 13px; }
 .omc-files li small { color: var(--text-muted, #667085); font-size: 11px; }
 .omc-files li.is-skip { color: var(--text-muted, #667085); border-style: dashed; }
+.omc-files li.is-gone { color: var(--text-muted, #667085); border-style: dashed; }
+.omc-qdrop { margin-top: 6px; color: var(--text-muted, #667085); font-size: 12px; }
 .omc-f { border: 0; background: transparent; color: #1d4ed8; cursor: pointer; padding: 2px 0; font: inherit; text-decoration: underline; }
 .omc-q-tog { margin-top: 6px; font-size: 12px; }
 .omc-quoted { margin-top: 4px; padding: 6px 10px; border-left: 3px solid var(--border, #d0d5dd); color: var(--text-muted, #475467); font-size: 12px; line-height: 1.5; max-height: 320px; overflow: auto; word-break: break-word; }
