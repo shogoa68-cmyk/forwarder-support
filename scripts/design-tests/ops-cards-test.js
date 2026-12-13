@@ -112,7 +112,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const { ctx, p, errs } = await open();
   const setv = (sel, v) => p.evaluate(([sel, v]) => { const i = document.querySelector(sel); if (!i) return false; i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [sel, v]);
   const iso = n => p.evaluate(n => window.__iso(n), n);
-  const dlRows = () => p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-dl-row')].map(r => ({ l: r.querySelector('.opm-dl-l').textContent, cls: r.className, st: r.querySelector('.opm-dl-st').textContent, link: (r.querySelector('.opm-dl-link') || {}).textContent || '' })));
+  // Design 61 段階 3：締め切りの表は右の引き出し（作業カードを開くと閉じる）。無ければ「📅 予定」の［編集］で開いてから読む
+  const dlRows = () => p.evaluate(() => { if (!document.querySelector('#opmModal .opm-dl-row')) { const b = document.querySelector('#opmModal .opm-plan [data-opm="dltoggle"]'); b && b.click(); } return [...document.querySelectorAll('#opmModal .opm-dl-row')].map(r => ({ l: r.querySelector('.opm-dl-l').textContent, cls: r.className, st: r.querySelector('.opm-dl-st').textContent, link: (r.querySelector('.opm-dl-link') || {}).textContent || '' })); });
   const by = (rows, re) => rows.find(r => re.test(r.l)) || {};
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(400);
   // ---- 📅 日程・締め切り（Design 53：作業の上に 1 行の帯にたたむ） ----
@@ -274,7 +275,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="gcancel"]').click()); await p.waitForTimeout(200);
   await gwrite('p', 'all', 'ONE ブッキング https://example.com/one');
   // ① チップ
-  ok('① 担当のチップに名前、相手のチップ', await p.evaluate(() => { const t = document.querySelector('#opmModal .opm-card .opc-chips').textContent; return /👤 自分/.test(t) && /相手：山田運送/.test(t); }));
+  ok('① 設定の表に担当・相手', await p.evaluate(() => { const t = document.querySelector('#opmModal .opm-card .opc-tbl').textContent; return /👤 自分/.test(t) && /山田運送/.test(t); }));
   ok('チップを押すと、その欄だけ開く', await p.evaluate(() => { document.querySelector('#opmModal .opm-card .opc-chip[data-c="who"]').click(); return true; }) && await p.evaluate(() => !document.querySelector('#opmModal .opc-pnl[data-c="who"]').hidden && document.querySelector('#opmModal .opc-pnl[data-c="kind"]').hidden));
   // ③ 記録（畳んで始まる）
   ok('③ 記録は畳んで始まる（件数の要約）', await p.evaluate(() => document.querySelector('#opmModal .opc-rec-b').hidden && /やりとり 0/.test(document.querySelector('#opmModal .opc-rec-sum').textContent)));
@@ -323,7 +324,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => window.cloudListPresets && window.cloudListPresets(true)); await p.waitForTimeout(800);
   // 🤖 お知らせから読み取った締め切りを入れる（cal-ai.js → opsApplyDeadlines）
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
-  ok('🤖 締め切りの欄に「お知らせの文・画像から読み取る」', await p.evaluate(() => !!document.querySelector('#opmModal [data-opm="dlai"]')));
+  await p.evaluate(() => { if (!document.querySelector('#opmModal .opm-drawer [data-opm="dlai"]')) { const b = document.querySelector('#opmModal .opm-plan [data-opm="dltoggle"]'); b && b.click(); } }); await p.waitForTimeout(300);
+  ok('🤖 締め切りの欄（右の「予定の編集」）に「お知らせの文・画像から読み取る」', await p.evaluate(() => !!document.querySelector('#opmModal [data-opm="dlai"]')));
   ok('🤖 opsDlContext：開いているチェックリストの情報', await p.evaluate(() => { const c = window.opsDlContext(); return !!c && c.two === false && c.types.some(t => t[0] === 'cy_cut'); }));
   const d9 = await iso(9);
   await p.evaluate(d => window.opsApplyDeadlines([{ dl: 'vgm_cut', name: 'VGM', date: d, note: '17:00', g: 0 }, { dl: 'free', name: '書類の締め切り', date: d, note: '', g: 0 }]), d9); await p.waitForTimeout(700);
@@ -459,7 +461,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     o = await ops(p, 'B1'); const y = o.s[n0];
     ok('⋯ の「複製する」で作業が 1 つ増える（直後に入る）', o.s.length === n0 + 1 && !!y && y.id !== src.id, o.s.map(s => s.l));
     ok('名前は「（コピー）」つき・種類は引き継ぐ・完了と期限は空', y && y.l === src.l + '（コピー）' && (y.k || '') === (src.k || '') && !y.d && !y.due, y);
-    ok('複製した作業のカードが開く', await p.evaluate(id => { const c = document.querySelector('#opmModal .opm-card'); return !!c && !!c.closest('.opm-step') && c.closest('.opm-step').querySelector('[data-opm="card"][data-id="' + id + '"]') !== null; }, y && y.id));
+    ok('複製した作業のカードが開く', await p.evaluate(id => { const c = document.querySelector('#opmModal .opm-drawer .opm-card'); const st = document.querySelector('#opmModal .opm-step.is-open'); return !!c && !!st && st.querySelector('[data-opm="card"][data-id="' + id + '"]') !== null; }, y && y.id));
     await p.evaluate(() => document.querySelector('#opmModal .opc-head [data-opm="dup"]').click()); await p.waitForTimeout(700);
     o = await ops(p, 'B1');
     ok('カードの見出しの［📋 複製］でも複製・名前は（コピー2）', o.s.length === n0 + 2 && o.s[n0 + 1].l === src.l + '（コピー2）', o.s.map(s => s.l));

@@ -144,7 +144,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // ボールを持っている相手を入れる
   await p.evaluate(i => { const b = document.querySelector('#opmModal .opm-step-l[data-id]'); const b2 = document.querySelector('#opmModal .opm-step[data-i="' + i + '"] .opm-step-l'); b2 && b2.click(); }, await idx(/ブッキング確定/)); await p.waitForTimeout(400);
   await p.evaluate(i => { const c = document.querySelector('#opmModal .opc-chip[data-c="core"][data-i="' + i + '"]'); c && c.click(); }, await idx(/ブッキング確定/)); await p.waitForTimeout(300);
-  ok('カードのチップ「🏐 コアポイント」', await p.evaluate(() => /コアポイント/.test((document.querySelector('#opmModal .opc-chip.is-core') || {}).textContent || '')));
+  ok('カードの「いまの状態」に「🏐 コアポイント ・ ボールは…側」と［変える］', await p.evaluate(() => { const r = document.querySelector('#opmModal .opm-drawer .opc-ballr'); return !!r && /コアポイント/.test(r.textContent) && !!r.querySelector('.opc-chip.is-core'); }));
   await setv('#opmModal .opc-bn', 'ONE（ブッキングの返事）'); await p.waitForTimeout(500);
   ok('相手の名前が帯に出る', await p.evaluate(() => /ONE（ブッキングの返事）/.test(document.querySelector('#opmModal .opm-ball').textContent)));
   ok('保存に bn', (await saved()).s.find(s => /ブッキング確定/.test(s.l)).bn === 'ONE（ブッキングの返事）');
