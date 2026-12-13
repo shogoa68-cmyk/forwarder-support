@@ -22,6 +22,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     opts = opts || {};
     const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
+    // Design 61：進行管理は開くと「📅 週」。この試験は一覧の表示で確かめる（その日のうちは覚える動きを使う）
+    await ctx.addInitScript(() => { try { const t = new Date(); localStorage.setItem('opsView_v1', JSON.stringify({ d: t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'), v: 'list' })); } catch (e) {} });
     await ctx.addInitScript(missing => {
       window.__missing = missing || [];
       try { localStorage.setItem('fwd.uiMode', 'detail');  } catch (e) {}
@@ -157,9 +159,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 進行管理タブの絞り込み「ボールが相手側」
   await menuAct(/ブッキング確定/, 'core');
   await p.evaluate(() => { const b = document.querySelector('#opmModal [data-opm="close"]') || document.querySelector('#opmModal .opm-x'); window.opsGoTab && window.opsGoTab('active'); }); await p.waitForTimeout(800);
-  ok('進行管理の一覧に「🏐 ボールは相手側」', await p.evaluate(() => /ボールは相手側/.test((document.getElementById('opsRoot') || {}).textContent || '')));
+  ok('進行管理の一覧に「🏐 ボールは相手側」', await p.evaluate(() => !!document.querySelector('#opsRoot .opt-row .ops-ball') && /^🏐 \S/.test(document.querySelector('#opsRoot .opt-row .ops-ball').textContent)), await p.evaluate(() => [...document.querySelectorAll('#opsRoot .ops-ball')].map(e => e.textContent)));
   await setv('#optWho', 'ball'); await p.waitForTimeout(500);
-  ok('「ボールが相手側」で絞り込める', await p.evaluate(() => { const rows = [...document.querySelectorAll('#opsRoot .opt-row')]; return rows.length >= 1 && rows.every(r => /ボールは相手側/.test(r.textContent)); }));
+  ok('「ボールが相手側」で絞り込める', await p.evaluate(() => { const rows = [...document.querySelectorAll('#opsRoot .opt-row')]; return rows.length >= 1 && rows.every(r => !!r.querySelector('.ops-ball')); }));
   ok('ページのエラーなし', !errs.length, errs);
   await ctx.close(); await b.close(); srv.close();
   console.log(fails ? '\n' + fails + ' 件失敗' : '\nすべて合格'); process.exit(fails ? 1 : 0);
