@@ -13,11 +13,13 @@
   const JPEG_Q = 0.85;
   let _canon = '', _status = null, _statusAt = 0;
   let _target = null;   // null＝料金の明細（いつもの確認画面へ）／{kind:'remarks', onResult}＝リマーク（remark-ai.js の確認画面へ）
-  let _work = null;             // いまの画像（canvas）
-  let _hist = [];               // 戻すための控え（canvas）
+  let _work = null;             // いまの画像（canvas・_raw に黒塗りと切り抜きを当てたもの＝送る画像）
+  let _raw = null;              // 加工前の画像（canvas）
+  let _ed = null;               // 加工：{crop:{x,y,w,h}|null, blacks:[手で塗った四角], auto:[自動で塗る所], text:文字の有無}（座標はすべて _raw の上）
+  let _hist = [];               // 戻すための控え（_ed の写し）
   let _tool = 'crop';           // 'crop'＝表だけ切り抜く／'black'＝黒く塗る
   let _pdf = null, _page = 1;   // PDF のとき
-  let _pages = {};              // PDF のページごとの加工中の画像と「戻す」の控え（ページを移っても黒塗り・切り抜きを消さない）
+  let _pages = {};              // PDF のページごとの { raw, ed, hist, work }（ページを移っても黒塗り・切り抜きを消さない）
   let _drag = null;
   let _send = {};               // PDF のページごとの「このページを送る」（開いたページだけ・既定は送る）
   let _zoom = 1;                // 表示の拡大（1＝画面に合わせる）
@@ -133,8 +135,9 @@
               '<label class="ao-pgsend"><input type="checkbox" id="aoPageSend" checked> このページを送る</label></span>' +
           '</div>' +
           '<p class="ao-hint" id="aoHint"></p>' +
+          '<div class="ao-auto" id="aoAuto" hidden></div>' +
           '<p class="ao-pages" id="aoPages" hidden></p>' +
-          '<div class="ao-scroll" id="aoScroll"><div class="ao-stage" id="aoStage"><canvas id="aoCanvas"></canvas><div class="ao-sel" id="aoSel" hidden></div></div></div>' +
+          '<div class="ao-scroll" id="aoScroll"><div class="ao-stage" id="aoStage"><canvas id="aoCanvas"></canvas><div class="ao-sel" id="aoSel" hidden></div><div class="ao-hi" id="aoHi" hidden></div></div></div>' +
           '<p class="ao-size" id="aoSize"></p>' +
           '<fieldset class="ao-check"><legend>送る前に確かめてください（外部の AI に画像を送ります）</legend>' +
             '<label><input type="checkbox" class="ao-ck"> 宛先・差出人・署名・ロゴは写っていない（切り抜いた・塗った）</label>' +
@@ -150,6 +153,7 @@
     m.addEventListener('click', onClick);
     m.addEventListener('change', (e) => {
       if (e.target.classList.contains('ao-ck')) syncSend();
+      else if (e.target.classList.contains('ao-auto-ck')) toggleAuto([+e.target.dataset.i], e.target.checked);
       else if (e.target.id === 'aoPageSend') { _send[_page] = e.target.checked; syncPages(); syncSend(); }
     });
     // Ctrl（Mac は ⌘）＋ホイールで拡大・縮小
@@ -161,6 +165,10 @@
     cv.addEventListener('pointermove', dragMove);
     cv.addEventListener('pointerup', dragEnd);
     cv.addEventListener('pointercancel', () => { _drag = null; $('aoSel').hidden = true; });
+    const au = $('aoAuto');
+    au.addEventListener('mouseover', (e) => { const li = e.target.closest('[data-i]'); showHi(li ? +li.dataset.i : -1); });
+    au.addEventListener('mouseleave', () => showHi(-1));
+    au.addEventListener('focusin', (e) => { const li = e.target.closest('[data-i]'); showHi(li ? +li.dataset.i : -1); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('aoModal')?.classList.contains('open')) { e.stopPropagation(); close(); } }, true);
   }
 
@@ -181,7 +189,7 @@
   }
   function close() { $('aoModal')?.classList.remove('open'); resetAll(); }
   function resetAll() {
-    _work = null; _hist = []; _pdf = null; _page = 1; _pages = {}; _send = {}; _zoom = 1; _tool = 'crop';
+    _work = null; _raw = null; _ed = null; _hist = []; _pdf = null; _page = 1; _pages = {}; _send = {}; _zoom = 1; _tool = 'crop';
     if ($('aoEdit')) { $('aoEdit').hidden = true; $('aoPick').hidden = false; $('aoSend').disabled = true; }
     document.querySelectorAll('#aoModal .ao-ck').forEach((c) => { c.checked = false; });
     syncTools();
@@ -253,8 +261,9 @@
     if (a === 'close') close();
     else if (a === 'pick') $('aoFile').click();
     else if (a === 'tool') { _tool = b.dataset.t; syncTools(); }
-    else if (a === 'undo') { if (_hist.length) { _work = _hist.pop(); draw(); } }
-    else if (a === 'reset') { if (_hist.length) { _work = _hist[0]; _hist = []; draw(); } }
+    else if (a === 'undo') { if (_hist.length) { _ed = _hist.pop(); compose(); } }
+    else if (a === 'reset') { if (_hist.length) { _ed = _hist[0]; _hist = []; compose(); } }
+    else if (a === 'autoAll' || a === 'autoNone') { if (_ed) toggleAuto(_ed.auto.map((_, i) => i), a === 'autoAll'); }
     else if (a === 'prev' && _pdf && _page > 1) goPage(_page - 1);
     else if (a === 'next' && _pdf && _page < _pdf.numPages) goPage(_page + 1);
     else if (a === 'zoomIn') stepZoom(1);
@@ -281,7 +290,7 @@
       } else if (/^image\//.test(f.type)) {
         _pdf = null; _pages = {};
         const img = await loadImg(f);
-        setWork(fit(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
+        setWork(fit(img, img.naturalWidth || img.width, img.naturalHeight || img.height), { image: true });
       } else { toast('画像（JPEG・PNG など）か PDF を選んでください', 'warn'); }
     } catch (err) { toast('⚠️ ファイルを開けませんでした', 'warn'); }
   }
@@ -292,10 +301,10 @@
   async function goPage(n) {
     keepPage();
     const saved = _pages[n];
-    if (saved) { _page = n; setWork(saved.work, saved.hist); return; }
+    if (saved) { _page = n; setWork(saved.raw, saved.ed, saved.hist); return; }
     await renderPdfPage(n);
   }
-  function keepPage() { if (_pdf && _work) _pages[_page] = { work: _work, hist: _hist }; }
+  function keepPage() { if (_pdf && _work) _pages[_page] = { raw: _raw, ed: _ed, hist: _hist, work: _work }; }
   async function renderPdfPage(n) {
     const page = await _pdf.getPage(n);
     const v1 = page.getViewport({ scale: 1 });
@@ -304,8 +313,18 @@
     const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    // 文字の入った PDF なら、文字とその場所から隠す所を探して自動で塗る（このパソコンの中だけで探す・外へは送らない）
+    let auto = [], text = false;
+    try {
+      if (typeof page.getTextContent === 'function') {
+        const tc = await page.getTextContent();
+        const items = (tc && tc.items || []).filter((it) => it && typeof it.str === 'string');
+        text = items.some((it) => it.str.trim());
+        if (text) auto = findSensitive(items, vp);
+      }
+    } catch (_) { /* 文字が読めなくても手で塗れる */ }
     _page = n;
-    setWork(c);
+    setWork(c, { auto, text });
   }
   // 長辺を MAX_SIDE 以下にして描き直す（ここで元のファイルの中の隠れた情報も落ちる）
   function fit(src, w, h) {
@@ -314,14 +333,32 @@
     const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(src, 0, 0, c.width, c.height);
     return c;
   }
-  function setWork(c, hist) {
-    _work = c; _hist = hist || [];
+  // c＝加工前の画像。ed＝加工（無ければ新しく・{auto, text, image} を渡すと自動で塗る所つき）
+  function setWork(c, ed, hist) {
+    _raw = c;
+    _ed = ed && ed.blacks ? ed : { crop: null, blacks: [], auto: (ed && ed.auto) || [], text: ed ? (ed.image ? null : !!ed.text) : null };
+    _hist = hist || [];
     $('aoPick').hidden = true; $('aoEdit').hidden = false;
     const pg = $('aoPager'); pg.hidden = !_pdf;
     if (_pdf) { $('aoPageNo').textContent = _page + ' / ' + _pdf.numPages + ' ページ'; if (!(_page in _send)) _send[_page] = true; }
     syncPages();
-    draw();
+    compose();
   }
+  // _raw に黒塗り（自動で塗る所のうち ON のもの・手で塗った所）を当て、切り抜いて _work を作る
+  function compose() {
+    if (!_raw || !_ed) return;
+    const b = document.createElement('canvas'); b.width = _raw.width; b.height = _raw.height;
+    const x = b.getContext('2d'); x.drawImage(_raw, 0, 0); x.fillStyle = '#000';
+    _ed.auto.forEach((r) => { if (r.on) x.fillRect(r.x, r.y, r.w, r.h); });
+    _ed.blacks.forEach((r) => x.fillRect(r.x, r.y, r.w, r.h));
+    const cr = _ed.crop;
+    if (cr) { const c = document.createElement('canvas'); c.width = cr.w; c.height = cr.h; c.getContext('2d').drawImage(b, cr.x, cr.y, cr.w, cr.h, 0, 0, cr.w, cr.h); _work = c; }
+    else _work = b;
+    draw();
+    syncAuto();
+    showHi(-1);
+  }
+  const cloneEd = (e) => ({ crop: e.crop ? { ...e.crop } : null, blacks: e.blacks.map((r) => ({ ...r })), auto: e.auto.map((r) => ({ ...r })), text: e.text });
   function draw() {
     const cv = $('aoCanvas'); if (!cv || !_work) return;
     cv.width = _work.width; cv.height = _work.height;
@@ -364,17 +401,152 @@
   function applyRect(x, y, w, h) {
     if (!_work || w < 8 || h < 8) return false;
     x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
-    _hist.push(_work);
-    const c = document.createElement('canvas');
-    if (_tool === 'crop') {
-      c.width = w; c.height = h; c.getContext('2d').drawImage(_work, x, y, w, h, 0, 0, w, h);
-    } else {
-      c.width = _work.width; c.height = _work.height;
-      const ctx = c.getContext('2d'); ctx.drawImage(_work, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(x, y, w, h);
-    }
-    _work = c;
-    draw();
+    x = Math.max(0, x); y = Math.max(0, y); w = Math.min(w, _work.width - x); h = Math.min(h, _work.height - y);
+    if (w < 8 || h < 8) return false;
+    _hist.push(cloneEd(_ed));
+    const ox = _ed.crop ? _ed.crop.x : 0, oy = _ed.crop ? _ed.crop.y : 0;   // 画面の座標 → 加工前の画像の座標
+    if (_tool === 'crop') _ed.crop = { x: ox + x, y: oy + y, w, h };
+    else _ed.blacks.push({ x: ox + x, y: oy + y, w, h });
+    compose();
     return true;
+  }
+
+  // ---------- 🤖 自動で塗る（文字の入った PDF）----------
+  // PDF の中の文字と場所（pdf.js の getTextContent）から、社名・人名・連絡先・住所・番号などを探して黒く塗る。
+  //   探すのはこのパソコンの中だけ。見落としもあるので、塗った所は一覧で見せ、人が確かめて足したり外したりする
+  const KIND = { co: '社名', pp: '人名', hon: '宛名', att: '担当・宛先', tel: '電話・FAX', mail: 'メール', url: 'URL', zip: '郵便番号', addr: '住所', no: '番号' };
+  // 伏せる名前（画面にある候補から作る・アプリが知っている社名と人名）。短すぎる名前は普通の語を壊すので使わない
+  function knownNames() {
+    const co = new Set(), pp = new Set();
+    const list = (id, set) => { const dl = $(id); if (dl && dl.children) Array.from(dl.children).forEach((o) => o && o.value && set.add(String(o.value).trim())); };
+    const val = (id) => { const el = $(id); return el ? String(el.value || '').trim().replace(/\s*(様|殿|さん)$/, '') : ''; };
+    list('svSuggestions', co); list('custSuggestions', co);
+    const c = val('qf-customer'); if (c) co.add(c);
+    if (_canon) co.add(_canon);
+    const addP = (n) => { n = String(n || '').trim(); if (!n) return; pp.add(n); n.split(/[\s　]+/).forEach((t) => pp.add(t)); };
+    addP(val('qf-person'));
+    try { (typeof window.cloudKnownPeople === 'function' ? window.cloudKnownPeople() : []).forEach(addP); } catch (_) {}
+    const ok = (n) => n && (/[^\x00-\x7F]/.test(n) ? n.length >= 2 : n.length >= 3);
+    return { co: [...co].filter(ok), pp: [...pp].filter(ok) };
+  }
+  const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function nameRe(list) {
+    if (!list.length) return null;
+    return new RegExp(list.slice().sort((a, b) => b.length - a.length).map((n) => /^[\x00-\x7F]+$/.test(n) ? '(?<![A-Za-z0-9])' + reEsc(n) + '(?![A-Za-z0-9])' : reEsc(n)).join('|'), 'gi');
+  }
+  const NOT_HON = /(仕様|同様|模様|多様|異様|有様|左様|態様|各様|客様|皆様|殿堂|殿下)$/;
+  // 1 行の文字から、隠す範囲 [{s, e, kind}] を探す（文字の位置で返す）
+  function scanLine(t, kn) {
+    const out = [];
+    const add = (re, kind, grp, check) => {
+      re.lastIndex = 0; let m;
+      while ((m = re.exec(t))) {
+        if (!m[0]) { re.lastIndex++; continue; }
+        if (check && !check(m)) continue;
+        let s = m.index, e = m.index + m[0].length;
+        if (grp && m[grp] != null) { s = m.index + m[0].lastIndexOf(m[grp]); e = s + m[grp].length; }
+        if (e > s) out.push({ s, e, kind });
+      }
+    };
+    add(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, 'mail');
+    add(/https?:\/\/\S+|www\.[\w-]+\.\S+/gi, 'url');
+    add(/〒\s*\d{3}\s*-?\s*\d{4}/g, 'zip');
+    add(/((?:TEL|FAX|Tel|Fax|tel|fax|Phone|PHONE|Mobile|電話|携帯|直通)\s*(?:番号)?\s*[.:：]?\s*)([+\d()\-‐ ]{6,}\d)/g, 'tel', 2);
+    add(/(?:\+\d{1,3}[- ]?)?\(?0\d{1,4}\)?[-‐ ]\d{1,4}[-‐ ]\d{3,4}(?!\d)/g, 'tel');
+    add(/(?:北海道|東京都|大阪府|京都府|[一-龥]{2,3}県)[^\s,、]*?[市区町村郡][^\s,、]*/g, 'addr');
+    add(/\S*(?:株式会社|有限会社|合同会社|合資会社|㈱|㈲|\(株\)|\(有\))\S*/g, 'co');
+    add(/\b[A-Za-z][\w&.,'-]*(?:\s+[A-Za-z][\w&.,'-]*){0,4}\s+(?:Co\.?,?\s*Ltd\.?|Ltd\.?|Inc\.?|Corp\.?|Corporation|LLC|GmbH|Pte\.?(?:\s*Ltd\.?)?|Limited)(?![A-Za-z])/g, 'co');
+    add(/(\S{1,20}?(?:[ 　]\S{1,10}?)?)\s*(様|殿|御中)(?![一-龥ぁ-ん])/g, 'hon', 0, (m) => !NOT_HON.test(m[1] + m[2]) && m[1].length + m[2].length >= 2);
+    add(/((?:Attn|ATTN|Attention|担当者?|ご担当|宛先|差出人|発行者|作成者)\s*[.:：]\s*)(\S+(?:\s\S+)?)/g, 'att', 2);
+    add(/((?:見積番号|見積書番号|お見積番号|見積No|案件番号|管理番号|お問い?合わ?せ番号|Quotation\s*No|Quote\s*No|Ref(?:erence)?\.?\s*No|REF#|Booking\s*No|B\/L\s*No|BL\s*No)\s*[.:：#]?\s*)([A-Za-z0-9][A-Za-z0-9\-\/_]{2,})/gi, 'no', 2);
+    const rc = nameRe(kn.co), rp = nameRe(kn.pp);
+    if (rc) add(rc, 'co');
+    if (rp) add(rp, 'pp');
+    // 重なった範囲はまとめる（先に見つけた種類を残す）
+    out.sort((a, b) => a.s - b.s || b.e - a.e);
+    const m2 = [];
+    out.forEach((r) => { const l = m2[m2.length - 1]; if (l && r.s <= l.e) l.e = Math.max(l.e, r.e); else m2.push({ ...r }); });
+    return m2;
+  }
+  // pdf.js の文字（items）と表示の大きさ（vp）から、画像の上の四角 [{x,y,w,h,kind,text,on}] を作る
+  function findSensitive(items, vp) {
+    const U = window.pdfjsLib && window.pdfjsLib.Util;
+    const mul = (m1, m2) => (U && U.transform) ? U.transform(m1, m2) : [m1[0] * m2[0] + m1[2] * m2[1], m1[1] * m2[0] + m1[3] * m2[1], m1[0] * m2[2] + m1[2] * m2[3], m1[1] * m2[2] + m1[3] * m2[3], m1[0] * m2[4] + m1[2] * m2[5] + m1[4], m1[1] * m2[4] + m1[3] * m2[5] + m1[5]];
+    const sc = vp.scale || 1;
+    const runs = [];
+    items.forEach((it) => {
+      if (!it.str || !it.transform) return;
+      const t = mul(vp.transform || [sc, 0, 0, -sc, 0, vp.height], it.transform);
+      const h = Math.hypot(t[2], t[3]) || (it.height || 0) * sc;
+      const w = (it.width || 0) * sc;
+      if (!h || !w || Math.abs(t[1]) > Math.abs(t[0]) + 0.01) return;   // 縦書き・回った文字は扱わない（手で塗る）
+      runs.push({ str: it.str, x: t[4], base: t[5], w, h });
+    });
+    // 同じ高さの文字を 1 行にまとめる（電話番号などが細切れになっていても続けて読めるように）
+    runs.sort((a, b) => a.base - b.base || a.x - b.x);
+    const lines = [];
+    runs.forEach((r) => { const l = lines[lines.length - 1]; if (l && Math.abs(l.base - r.base) < Math.min(l.h, r.h) * 0.5) { l.runs.push(r); l.h = Math.max(l.h, r.h); } else lines.push({ base: r.base, h: r.h, runs: [r] }); });
+    const kn = knownNames();
+    const boxes = [];
+    lines.forEach((l) => {
+      l.runs.sort((a, b) => a.x - b.x);
+      let text = ''; const pos = [];   // pos[i]＝i 文字目の {x0, x1, base, h}（間の空白は null）
+      l.runs.forEach((r, i) => {
+        if (i) { const p = l.runs[i - 1]; if (r.x - (p.x + p.w) > Math.min(p.h, r.h) * 0.25) { text += ' '; pos.push(null); } }
+        const chars = Array.from(r.str), n = chars.length || 1;
+        chars.forEach((ch, k) => {
+          let c = ch; try { const z = ch.normalize('NFKC'); if (z.length === 1) c = z; } catch (_) {}
+          text += c.length === 1 ? c : ch.slice(0, 1);
+          pos.push({ x0: r.x + r.w * k / n, x1: r.x + r.w * (k + 1) / n, base: r.base, h: r.h });
+        });
+      });
+      scanLine(text, kn).forEach((m) => {
+        const ps = pos.slice(m.s, m.e).filter(Boolean); if (!ps.length) return;
+        const h = Math.max(...ps.map((p) => p.h)), base = Math.max(...ps.map((p) => p.base));
+        const x0 = Math.min(...ps.map((p) => p.x0)), x1 = Math.max(...ps.map((p) => p.x1));
+        const pad = Math.max(2, h * 0.15);
+        const x = Math.max(0, Math.floor(x0 - pad)), y = Math.max(0, Math.floor(base - h * 1.05 - pad));
+        boxes.push({ x, y, w: Math.min(Math.ceil(x1 - x0 + pad * 2), Math.round(vp.width) - x), h: Math.min(Math.ceil(h * 1.35 + pad * 2), Math.round(vp.height) - y), kind: m.kind, text: text.slice(m.s, m.e).trim(), on: true });
+      });
+    });
+    return boxes.filter((b) => b.w > 0 && b.h > 0);
+  }
+  function toggleAuto(idx, on) {
+    if (!_ed || !idx.length) return;
+    _hist.push(cloneEd(_ed));
+    idx.forEach((i) => { if (_ed.auto[i]) _ed.auto[i].on = on; });
+    compose();
+  }
+  // 自動で塗った所の一覧（1 か所ずつ外せる）
+  function syncAuto() {
+    const el = $('aoAuto'); if (!el) return;
+    if (!_ed) { el.hidden = true; return; }
+    el.hidden = false;
+    if (_ed.text === null) { el.className = 'ao-auto is-none'; el.innerHTML = '🤖 写真・画像は自動では塗れません。隠したい所を「⬛ 黒く塗る」で囲んでください。'; return; }
+    if (!_ed.text) { el.className = 'ao-auto is-none'; el.innerHTML = '🤖 この' + (_pdf ? 'ページ' : '画像') + 'には文字が入っていない（スキャンした PDF など）ため、自動では塗れません。隠したい所を「⬛ 黒く塗る」で囲んでください。'; return; }
+    const a = _ed.auto;
+    if (!a.length) { el.className = 'ao-auto is-none'; el.innerHTML = '🤖 自動で塗る所（社名・人名・連絡先・住所・番号）は見つかりませんでした。表の中も目で確かめてください。'; return; }
+    const on = a.filter((r) => r.on).length;
+    const cnt = {}; a.forEach((r) => { if (r.on) cnt[r.kind] = (cnt[r.kind] || 0) + 1; });
+    const sum = Object.keys(cnt).map((k) => KIND[k] + ' ' + cnt[k]).join('・');
+    const cr = _ed.crop;
+    const outside = (r) => cr && (r.x + r.w <= cr.x || r.y + r.h <= cr.y || r.x >= cr.x + cr.w || r.y >= cr.y + cr.h);
+    const wasOpen = el.querySelector('details')?.open;
+    el.className = 'ao-auto';
+    el.innerHTML = '<details' + (wasOpen ? ' open' : '') + '><summary>🤖 自動で <b>' + on + ' か所</b>を黒く塗りました' + (sum ? '（' + esc(sum) + '）' : '') + (on < a.length ? '・外した所 ' + (a.length - on) : '') + '　<span class="ao-auto-more">一覧を見る</span></summary>' +
+      '<p class="ao-auto-note">文字の入った PDF から、社名・人名・連絡先・住所・番号の形を探して塗りました。見落としもあるので、画像を見て足りない所は手で塗ってください。読み取りに要る所まで塗っていたら、チェックを外すと元に戻ります。</p>' +
+      '<div class="ao-auto-acts"><button type="button" data-ao="autoAll">すべて塗る</button><button type="button" data-ao="autoNone">すべて外す</button></div>' +
+      '<ul class="ao-auto-list">' + a.map((r, i) => '<li data-i="' + i + '"' + (outside(r) ? ' class="is-out"' : '') + '><label><input type="checkbox" class="ao-auto-ck" data-i="' + i + '"' + (r.on ? ' checked' : '') + '> <span class="ao-auto-kind">' + esc(KIND[r.kind] || r.kind) + '</span> <span class="ao-auto-txt">' + esc(r.text.length > 40 ? r.text.slice(0, 40) + '…' : r.text) + '</span>' + (outside(r) ? ' <span class="ao-auto-o">切り抜きの外</span>' : '') + '</label></li>').join('') + '</ul></details>';
+  }
+  // 一覧の上にマウスを置くと、画像のその場所を枠で示す
+  function showHi(i) {
+    const hi = $('aoHi'), cv = $('aoCanvas'); if (!hi || !cv) return;
+    const r = _ed && _ed.auto[i];
+    if (!r || !_work) { hi.hidden = true; return; }
+    const k = cv.clientWidth / _work.width, ox = _ed.crop ? _ed.crop.x : 0, oy = _ed.crop ? _ed.crop.y : 0;
+    hi.hidden = false;
+    hi.style.left = (cv.offsetLeft + (r.x - ox) * k) + 'px'; hi.style.top = (cv.offsetTop + (r.y - oy) * k) + 'px';
+    hi.style.width = (r.w * k) + 'px'; hi.style.height = (r.h * k) + 'px';
   }
 
   // ---------- 送る ----------
@@ -501,5 +673,5 @@
   window.aiUsageHtml = usageHtml;                       // 合計の表示（details）
   window.aiUsageDirty = () => { _sumAt = 0; };   // メール取込の「🤖 AI で読む」（文）も同じ窓口を使う
   window.aiOcrStatusText = (st) => (st && STATUS_TEXT[st.reason]) ? STATUS_TEXT[st.reason].replace(/切り抜き・黒塗りまでは試せます。?/, '').trim() : ((st && st.message) || '');
-  window.aiOcrDebug = { applyRect: (t, x, y, w, h) => { _tool = t; return applyRect(x, y, w, h); }, setTool: (t) => { _tool = t; syncTools(); }, size: () => _work ? [_work.width, _work.height] : null, rowsToText, pixel: (x, y) => _work ? [..._work.getContext('2d').getImageData(x, y, 1, 1).data] : null, setCanvas: (c) => setWork(c), zoom: () => _zoom, pages: () => sendPages() };
+  window.aiOcrDebug = { applyRect: (t, x, y, w, h) => { _tool = t; return applyRect(x, y, w, h); }, setTool: (t) => { _tool = t; syncTools(); }, size: () => _work ? [_work.width, _work.height] : null, rowsToText, pixel: (x, y) => _work ? [..._work.getContext('2d').getImageData(x, y, 1, 1).data] : null, setCanvas: (c) => setWork(c), zoom: () => _zoom, pages: () => sendPages(), auto: () => _ed ? _ed.auto.map((r) => ({ ...r })) : null, scanLine: (t) => scanLine(t, knownNames()) };
 })();
