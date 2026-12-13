@@ -271,7 +271,8 @@
     if (!n) return '';
     return '<button type="button" class="rp-sc-src-btn" ' +
       'onclick="siItemSrcPop(\'' + mode + '\',' + si + ',' + ii + ', event)" ' +
-      'title="この明細を使用した過去案件（' + n + '件）を表示">📂' + n + '</button>';
+      'title="この明細を使用した過去案件（' + n + '件）を表示" aria-label="この明細を使った案件 ' + n + '件">' +
+      (mode === 'panel' ? '📂 使った案件 ' + n + '件' : '📂' + n) + '</button>';
   }
 
   // 使用元案件ポップアップ（クリックで案件プレビューを開く）

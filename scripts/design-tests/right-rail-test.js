@@ -105,11 +105,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   }
   // レール
   const labels = await p.evaluate(() => [...document.querySelectorAll('#qrcRail > .qrc-rail-btn')].map(b => b.querySelector('em').textContent));
-  ok('レールはよく使う 5 つ＋その他（絵文字でなく SVG）', labels.join('|') === '費用|金額|申し送り|サブコン|チャージ|その他' && await p.evaluate(() => [...document.querySelectorAll('#qrcRail > .qrc-rail-btn')].every(b => b.querySelector('.qrc-rail-ico svg'))), labels);
+  ok('レールはよく使う 4 つ＋その他（絵文字でなく SVG・2026-12 操作記録で並べ替え）', labels.join('|') === '類似|サブコン|費用|申し送り|その他' && await p.evaluate(() => [...document.querySelectorAll('#qrcRail > .qrc-rail-btn')].every(b => b.querySelector('.qrc-rail-ico svg'))), labels);
   ok('区切り線がある', await q('#qrcRail .qrc-rail-sep'), null);
   await openMore();
   const more = await p.evaluate(() => [...document.querySelectorAll('#qrcRailMore .qrc-more-item')].map(b => b.querySelector('em').textContent + ':' + b.querySelector('small').textContent));
-  ok('［その他］は左のメニュー（言い換えた名前＋説明）', more.join('|') === '単価比較:同じ品目の仕入|FCL/LCL:損益分岐|リンク:ブックマーク|類似:過去の案件|数量:まとめて変更|行セット:行パターン', more);
+  ok('［その他］は左のメニュー（言い換えた名前＋説明）', more.join('|') === 'チャージ:諸チャージ|リンク:ブックマーク|金額:通貨別・消費税|数量:まとめて変更|単価比較:同じ品目の仕入|FCL/LCL:損益分岐|行セット:行パターン', more);
   ok('メニューが切れずに見える（親の overflow で隠れない・項目の中心が最前面）', await p.evaluate(() => { const it = document.querySelector('#qrcRailMore .qrc-more-item'); if (!it) return false; const r = it.getBoundingClientRect(); if (r.width < 10 || r.left < 0 || r.top < 0) return false; const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && !!e.closest('#qrcRailMore'); }), await p.evaluate(() => { const it = document.querySelector('#qrcRailMore .qrc-more-item'), r = it.getBoundingClientRect(), b = document.getElementById('qrcMore2').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ item: [r.left, r.top, r.width, r.height], btn: [b.left, b.top, b.width, b.height], hit: e && (e.id || e.className) }); }));
   if (W >= 700) ok('メニューの幅 190px 前後・レールの左に出る', await p.evaluate(() => { const m = document.getElementById('qrcRailMore').getBoundingClientRect(), r = document.getElementById('qrcRail').getBoundingClientRect(); return Math.abs(m.width - 190) < 4 && m.right <= r.left + 1; }), null);
   if (process.env.OUT) await p.screenshot({ path: process.env.OUT + '/rr-more.png' });
