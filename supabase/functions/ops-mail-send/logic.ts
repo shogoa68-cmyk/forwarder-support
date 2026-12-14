@@ -92,20 +92,95 @@ export function dayLeft(rows: any[], me: string, n: number, limTeam = DAY_TEAM, 
 export function newMessageId(uuid: string, domain: string): string {
   return '<' + String(uuid).replace(/[^A-Za-z0-9-]/g, '') + '@' + domain + '>';
 }
-// 送信サービス（Resend）に渡す形
-export function resendPayload(p: { from: string; to: string[]; cc: string[]; replyTo: string; subject: string; text: string; messageId: string; inReplyTo?: string }): any {
+// ---------- 📎 添付ファイル（2026-12） ----------
+// 画面が保存領域 ops-mail の out/<案件>/<送るたびの id>/ に置いたファイル（k='up'）か、
+// このチャットに届いたメールの添付（k='mail'・id＝チャットの行・i＝何番目）を付ける。
+// 1 つ 10MB（保存領域の上限）・1 通の合計 20MB（相手のメールサーバーが断ることが多い大きさより下）・10 個まで
+export const MAX_ATT = 10;
+export const MAX_ATT_FILE = 10 * 1024 * 1024;
+export const MAX_ATT_TOTAL = 20 * 1024 * 1024;
+export const ATT_DAYS = 7;   // 届いた添付を残す日数（ops-mail-in の ATTACH_DAYS と同じ）
+// 送ると相手のメールソフト・会社で止められる・危ない種類のファイル
+export const BLOCK_EXT = ['exe', 'bat', 'cmd', 'com', 'scr', 'pif', 'msi', 'msp', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'ps1', 'psm1', 'jar', 'lnk', 'reg', 'hta', 'cpl', 'dll', 'sys', 'iso', 'img', 'vhd', 'apk', 'app', 'scf', 'inf'];
+export function extOf(n: unknown): string {
+  const s = String(n == null ? '' : n).trim().toLowerCase(), i = s.lastIndexOf('.');
+  return i > 0 ? s.slice(i + 1) : '';
+}
+export function attExtOk(n: unknown): boolean { return !BLOCK_EXT.includes(extOf(n)); }
+// 案件の印（q:… / j:…）を、保存領域のフォルダー名に使える形へ（ops-mail-in と同じ）
+export function targetDir(target: string): string {
+  return String(target || '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 120) || 'x';
+}
+// 保存領域の名前に使える形（ASCII だけ。元の名前は表に残す・ops-mail-in と同じ）
+export function safeName(n: unknown): string {
+  const s = String(n == null ? '' : n).normalize('NFKC').split(/[\\/]/).pop() || '';
+  const dot = s.lastIndexOf('.');
+  const ext = dot > 0 ? s.slice(dot + 1).replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase() : '';
+  const base = (dot > 0 ? s.slice(0, dot) : s).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 50) || 'file';
+  return ext ? base + '.' + ext : base;
+}
+// 画面から届いた添付の指定を確かめる。dir＝画面が置いたフォルダー（1 通に 1 つ）
+export function checkAtts(v: unknown, target: string): { err: string; dir: string; up: { p: string; n: string }[]; mail: { id: string; i: number }[] } {
+  const out = { err: '', dir: '', up: [] as { p: string; n: string }[], mail: [] as { id: string; i: number }[] };
+  if (v == null) return out;
+  if (!Array.isArray(v)) return { ...out, err: 'att_bad' };
+  if (v.length > MAX_ATT) return { ...out, err: 'att_many' };
+  const pre = 'out/' + targetDir(target) + '/';
+  for (const x of v) {
+    const k = x && (x as any).k;
+    if (k === 'up') {
+      const p = String((x as any).p || '');
+      const m = p.startsWith(pre) ? /^([A-Za-z0-9-]{8,40})\/([^/]{1,120})$/.exec(p.slice(pre.length)) : null;
+      if (!m) return { ...out, err: 'att_bad' };
+      const dir = pre + m[1];
+      if (out.dir && out.dir !== dir) return { ...out, err: 'att_bad' };
+      out.dir = dir;
+      const n = String((x as any).n || '').replace(/[\r\n"\\/]+/g, ' ').trim().slice(0, 200) || m[2];
+      if (!attExtOk(n) || !attExtOk(m[2])) return { ...out, err: 'att_type' };
+      if (out.up.some((u) => u.p === p)) continue;
+      out.up.push({ p, n });
+    } else if (k === 'mail') {
+      const id = String((x as any).id || ''), i = Number((x as any).i);
+      if (!/^[A-Za-z0-9-]{8,60}$/.test(id) || !Number.isInteger(i) || i < 0 || i > 50) return { ...out, err: 'att_bad' };
+      if (out.mail.some((r) => r.id === id && r.i === i)) continue;
+      out.mail.push({ id, i });
+    } else return { ...out, err: 'att_bad' };
+  }
+  return out;
+}
+// 集めた添付（名前・大きさ）が送れるか
+export function attTotalErr(files: { n: string; s: number }[]): string {
+  let t = 0;
+  for (const f of files || []) {
+    if (!attExtOk(f.n)) return 'att_type';
+    const s = Number(f.s) || 0;
+    if (s > MAX_ATT_FILE) return 'att_large';
+    t += s;
+  }
+  if ((files || []).length > MAX_ATT) return 'att_many';
+  return t > MAX_ATT_TOTAL ? 'att_total' : '';
+}
+// 届いた添付がまだ残っているか（ATT_DAYS 日で消える）
+export function mailFileAlive(row: any, nowMs: number): boolean {
+  if (!row || row.files_gone) return false;
+  const t = Date.parse(String(row.created_at || ''));
+  return !t || nowMs - t <= ATT_DAYS * 86400000;
+}
+
+// 送信サービス（Resend）に渡す形。attachments＝{ filename, path（期限つきのリンク） }
+export function resendPayload(p: { from: string; to: string[]; cc: string[]; replyTo: string; subject: string; text: string; messageId: string; inReplyTo?: string; attachments?: { filename: string; path: string }[] }): any {
   const headers: Record<string, string> = { 'Message-ID': p.messageId };
   if (p.inReplyTo) { headers['In-Reply-To'] = p.inReplyTo; headers['References'] = p.inReplyTo; }
   const o: any = { from: p.from, to: p.to, reply_to: p.replyTo, subject: p.subject, text: p.text, headers };
   if (p.cc.length) o.cc = p.cc;
+  if (p.attachments && p.attachments.length) o.attachments = p.attachments.map((a) => ({ filename: a.filename, path: a.path }));
   return o;
 }
-// チャットに残す 1 行（kind='sent'）
-export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string }): any {
-  return {
-    target: p.target, kind: 'sent', body: p.body, mid: p.mid, created_by: p.by,
-    mail: { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length, known: true },
-  };
+// チャットに残す 1 行（kind='sent'）。files＝付けたファイル（受け取ったメールと同じ形 {n,s,t,p}）
+export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[] }): any {
+  const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length, known: true };
+  if (p.files && p.files.length) mail.files = p.files;
+  return { target: p.target, kind: 'sent', body: p.body, mid: p.mid, created_by: p.by, mail };
 }
 // 送信サービスの返事のエラーを、画面に出す記号へ
 export function providerErr(status: number, j: any): string {

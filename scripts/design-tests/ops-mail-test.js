@@ -211,7 +211,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       if (!String(u).includes('/functions/v1/ops-mail-send')) return of(u, init);
       const b = JSON.parse(init.body); window.__sendReq.push(b);
       if (window.__sendReply) return new Response(JSON.stringify(window.__sendReply.body), { status: window.__sendReply.status });
-      const row = { id: 'S' + window.__sendReq.length, target: b.target, kind: 'sent', body: b.body, created_by: 'me@x.com', created_at: new Date().toISOString(), mail: { from: 'jibun@fwd-mail.com', name: '自分（JCT）', to: b.to, cc: b.cc, subject: b.subject, n: b.to.length + b.cc.length } };
+      const row = { id: 'S' + window.__sendReq.length, target: b.target, kind: 'sent', body: b.body, created_by: 'me@x.com', created_at: new Date().toISOString(), mail: Object.assign({ from: 'jibun@fwd-mail.com', name: '自分（JCT）', to: b.to, cc: b.cc, subject: b.subject, n: b.to.length + b.cc.length }, b.files ? { files: b.files.map((f, i) => ({ n: f.n || 'inv.pdf', s: 10, t: 'application/pdf', p: f.p || 'out/q_B1/x/' + i })) } : {}) };
       return new Response(JSON.stringify({ ok: true, row, left: { mine: 39, team: 89 } }), { status: 200 });
     };
   });
@@ -244,6 +244,37 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150);
   ok('送信：［やめる］で閉じる', await p.evaluate(() => document.getElementById('omcComp').hidden));
 
+  // 📎 送るメールにファイルを付ける（2026-12）
+  await p.evaluate(() => { window.__sendReply = null; window.__obj = []; });
+  await click('#omcSend [data-omc="compose"]'); await p.waitForTimeout(250);
+  ok('添付：［📎 ファイルを付ける］と［届いた添付から選ぶ（2）］', !!(await p.$('#omcComp [data-omc="attpc"]')) && /届いた添付から選ぶ（2）/.test(await txt('#omcComp [data-omc="attpick"]') || ''), await txt('#omcComp .omc-att'));
+  await p.setInputFiles('#omcAttIn', [{ name: '見積書.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1') }, { name: 'tool.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') }]);
+  await p.waitForTimeout(400);
+  const ob = await p.evaluate(() => window.__obj || []);
+  ok('添付：パソコンのファイルを保存領域 ops-mail の out/<案件>/ に置く（危ない種類は置かない）', ob.length === 1 && ob[0].bk === 'ops-mail' && /^out\/q_B1\/[^/]+\/1_\.pdf$|^out\/q_B1\/[^/]+\/1_file\.pdf$/.test(ob[0].path), ob);
+  ok('添付：一覧に名前・大きさ・合計（.exe は付かない）', /見積書\.pdf/.test(await txt('#omcComp .omc-att-list') || '') && /合計 6 B ／ 20 MB/.test(await txt('#omcComp .omc-att-list') || '') && !/tool\.exe/.test(await txt('#omcComp .omc-att-list') || ''), await txt('#omcComp .omc-att-list'));
+  await p.setInputFiles('#omcAttIn', [{ name: 'big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(10 * 1048576 + 10) }]); await p.waitForTimeout(300);
+  ok('添付：10MB を超えるファイルは付けない', (await p.evaluate(() => window.__obj.length)) === 1 && !/big\.pdf/.test(await txt('#omcComp .omc-att-list') || ''));
+  await click('#omcComp [data-omc="attpick"]'); await p.waitForTimeout(150);
+  ok('添付：届いた添付の一覧（名前・差出人）', /inv\.pdf/.test(await txt('#omcComp .omc-att-pick') || '') && /山田/.test(await txt('#omcComp .omc-att-pick') || ''), await txt('#omcComp .omc-att-pick'));
+  await click('#omcComp [data-omc="attmail"]'); await p.waitForTimeout(150);
+  ok('添付：届いた添付を選ぶと一覧に入る', /inv\.pdf/.test(await txt('#omcComp .omc-att-list') || '') && /届いた添付/.test(await txt('#omcComp .omc-att-list') || '') && (await p.evaluate(() => document.querySelector('#omcComp [data-omc="attmail"]').getAttribute('aria-pressed'))) === 'true');
+  await p.fill('#omcComp [data-cf="to"]', 'sato@cust2.jp'); await p.fill('#omcComp [data-cf="subject"]', '書類'); await p.fill('#omcComp [data-cf="body"]', '書類をお送りします。');
+  await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(250);
+  ok('添付：送る前の確認に付けたファイル', /添付：見積書\.pdf、inv\.pdf（2 個/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /送信する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
+  { const r = await p.evaluate(() => window.__sendReq[window.__sendReq.length - 1]);
+    ok('添付：関数へ置いた場所と届いた添付の指定を渡す', r && JSON.stringify(r.files) === JSON.stringify([{ k: 'up', p: ob[0].path, n: '見積書.pdf' }, { k: 'mail', id: 'M2', i: 0 }]), r && r.files); }
+  ok('添付：送ったメールに付けたファイルが並ぶ（押すと開ける）', /見積書\.pdf/.test(await txt('#omcList .omc-m.is-sent .omc-files') || '') && !!(await p.$('#omcList .omc-m.is-sent .omc-files [data-omc="file"]')), await txt('#omcList .omc-m.is-sent'));
+  ok('添付：送ったあとは置いたファイルを消さない', (await p.evaluate(() => window.__obj.length)) === 1);
+  await click('#omcSend [data-omc="compose"]'); await p.waitForTimeout(250);
+  await p.setInputFiles('#omcAttIn', [{ name: 'a.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('x') }, { name: 'b.pdf', mimeType: 'application/pdf', buffer: Buffer.from('y') }]); await p.waitForTimeout(400);
+  ok('添付：書き直すと新しい場所に置く', (await p.evaluate(() => window.__obj.length)) === 3 && (await p.evaluate(() => window.__obj[1].path.split('/')[2] !== window.__obj[0].path.split('/')[2])));
+  await click('#omcComp .omc-att-list li:first-child [data-omc="attx"]'); await p.waitForTimeout(200);
+  ok('添付：✕ で外すと置いたファイルも消す', (await p.evaluate(() => window.__obj.length)) === 2 && !/a\.xlsx/.test(await txt('#omcComp .omc-att-list') || ''));
+  await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(200);
+  ok('添付：［やめる］で置いたファイルを消す', (await p.evaluate(() => window.__obj.length)) === 1);
+
   // 自分の書き込みを消す
   await click('#omcList .omc-m.is-note .omc-del'); await p.waitForTimeout(300);
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /消す/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(400);
@@ -252,7 +283,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // Esc はチャットだけ閉じる（チェックリストは開いたまま）
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   ok('Esc でチャットだけ閉じる', await p.evaluate(() => document.getElementById('omcModal').hidden && !document.getElementById('opmModal').hidden));
-  ok('閉じると帯の件数が更新（5 件＝送ったメールも数える）', /5 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('閉じると帯の件数が更新（6 件＝送ったメールも数える）', /6 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
   ok('箱に最新の 1 件（だれ・いつ・1 行）', await p.evaluate(() => { const l = document.querySelector('#opmModal .omc-bar .omc-bar-last'); return !!l && !!l.querySelector('.omc-bar-who').textContent.trim() && /\d+\/\d+ \d\d:\d\d/.test(l.querySelector('small').textContent); }), await txt('#opmModal .omc-bar'));
 
   // 止める → また受け取る

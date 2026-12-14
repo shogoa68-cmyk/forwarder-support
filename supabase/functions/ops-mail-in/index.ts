@@ -41,10 +41,11 @@ const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
 
 // 保存期間（ATTACH_DAYS 日）を過ぎた添付ファイルを、保存領域から消す（Storage の API で消す＝SQL からは消せないため）。
 // メールが届くたびに少しずつ行う。表の行（名前・大きさ）は残し、files_gone=true にする。失敗しても受け取りは止めない
+// チャットから送ったメール（kind='sent'）に付けたファイルも同じく消す（2026-12）
 async function purgeOldFiles() {
   try {
     const before = new Date(Date.now() - ATTACH_DAYS * 86400000).toISOString();
-    const { data, error } = await admin.from('ops_chat').select('id,mail').eq('kind', 'mail').eq('files_gone', false).lt('created_at', before)
+    const { data, error } = await admin.from('ops_chat').select('id,mail').in('kind', ['mail', 'sent']).eq('files_gone', false).lt('created_at', before)
       .order('created_at', { ascending: true }).limit(PURGE_BATCH);
     if (error || !data || !data.length) return;
     const rows = data.filter((r: any) => r.mail && Array.isArray(r.mail.files));

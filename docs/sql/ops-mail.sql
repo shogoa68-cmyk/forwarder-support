@@ -10,6 +10,7 @@
 --   ⑤ まとめ（ops_mailboxes.summary）と変更履歴（ops_change_log）：2026-12 追加。
 --   ⑦ 新着メールの読んだ記録（ops_mail_reads）：2026-12 追加。
 --   ⑧ 「対応した」の記録（ops_chat.handled）：2026-12 追加。⑥ のあとに実行する。
+--   ⑨ チャットから送るメールの添付（保存領域の out/ に置く・消す許可）：2026-12 追加。③ のあとに実行する。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -277,3 +278,13 @@ insert into storage.buckets (id, name, public, file_size_limit)
 drop policy if exists "omail obj select" on storage.objects;
 create policy "omail obj select" on storage.objects for select to authenticated
   using (bucket_id = 'ops-mail' and public.is_team_member());
+
+-- ---------- ⑨ チャットから送るメールの添付（2026-12） ----------
+-- メンバーは、送るメールに付けるファイルを out/ の下にだけ置ける（受け取ったメールの添付の場所には置けない）。
+-- 外したファイルは、置いた本人だけが消せる。送ったあとは、ほかの添付と同じく 7 日で ops-mail-in が消す
+drop policy if exists "omail obj out insert" on storage.objects;
+create policy "omail obj out insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'ops-mail' and name like 'out/%' and public.is_team_member());
+drop policy if exists "omail obj out delete" on storage.objects;
+create policy "omail obj out delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'ops-mail' and name like 'out/%' and owner_id = (auth.uid())::text and public.is_team_member());
