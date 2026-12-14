@@ -364,8 +364,14 @@ else {
   const old = db.ops_chat[0];
   old.created_at = new Date(Date.now() - 8 * 86400000).toISOString();
   const oldPath = old.mail.files[0].p;
-  const nObj = db.objects.length;
+  // チャットから送ったメールに付けたファイル（kind='sent'）も同じく消す（2026-12）
+  db.objects.push({ p: 'out/q_B1/u1/1_quote.pdf' });
+  const oldSent = { id: 'sent-old', target: 'q:B1', kind: 'sent', body: 'x', created_at: new Date(Date.now() - 8 * 86400000).toISOString(), files_gone: false, mail: { files: [{ n: 'quote.pdf', s: 1, p: 'out/q_B1/u1/1_quote.pdf' }] } };
+  db.ops_chat.push(oldSent);
+  const nObj = db.objects.length - 1;
   await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm22', text: '新しいメール' }) });
+  ok(!db.objects.some((o) => o.p === 'out/q_B1/u1/1_quote.pdf') && oldSent.files_gone === true, '期限切れ：送ったメールの添付も消す');
+  db.ops_chat.splice(db.ops_chat.indexOf(oldSent), 1);
   ok(!db.objects.some((o) => o.p === oldPath), '期限切れ：古い添付を保存領域から消す');
   ok(old.files_gone === true && old.mail.files.length === 1, '期限切れ：行には消した印（名前は残す）');
   eq(db.objects.length, nObj, '期限切れ：新しいメールの添付は残る（1 つ増えて 1 つ減る）');

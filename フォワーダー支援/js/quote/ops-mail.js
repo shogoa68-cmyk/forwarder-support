@@ -129,7 +129,15 @@
       '<div class="omc-list" id="omcList" aria-live="polite"></div></div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', e => { if (e.target === ov) close(); });
-    ov.addEventListener('change', e => { if (e.target && e.target.id === 'omcRegF') { S.regField = e.target.value; render(); } });
+    ov.addEventListener('change', e => {
+      if (e.target && e.target.id === 'omcRegF') { S.regField = e.target.value; render(); }
+      if (e.target && e.target.id === 'omcAttIn') { const fs = Array.from(e.target.files || []); e.target.value = ''; attAdd(fs); }
+    });
+    // 📎 メールを書く欄へファイルを落とすと付ける
+    const inComp = e => S.comp && canSend() && e.target && e.target.closest && e.target.closest('#omcComp') && e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+    ov.addEventListener('dragover', e => { if (!inComp(e)) return; e.preventDefault(); $('omcComp').classList.add('is-drop'); });
+    ov.addEventListener('dragleave', e => { if (e.target && e.target.id === 'omcComp') $('omcComp').classList.remove('is-drop'); });
+    ov.addEventListener('drop', e => { if (!inComp(e)) return; e.preventDefault(); $('omcComp').classList.remove('is-drop'); attAdd(e.dataTransfer.files); });
     // 📤 送る欄の入力は S.comp に控える（描き直しても消えないように）
     ov.addEventListener('input', e => { const k = e.target && e.target.dataset ? e.target.dataset.cf : ''; if (k && S.comp) S.comp[k] = e.target.value; });
     ov.addEventListener('keydown', e => {
@@ -148,6 +156,7 @@
     ensureModal();
     stopLive();
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
+    if (S.comp) attDiscard(S.comp);
     Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
@@ -165,6 +174,7 @@
     if (!$('omcModal')) return;
     $('omcModal').hidden = true;
     document.documentElement.classList.remove('omc-lock');
+    if (S.comp) { attDiscard(S.comp); S.comp = null; }   // 送らずに閉じたら、置いたファイルを消す
     stopLive();
     if (S.target && !S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(S.target);   // 開いている間に届いた分も読んだことに
     if (S.target) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
@@ -299,12 +309,7 @@
     h += '<div class="omc-body">' + linkify(m.body || '') + '</div>';
     if (ml.sigcut > 0) h += '<div class="omc-sigcut">✂ 前と同じ署名（' + (+ml.sigcut) + ' 行）を省きました</div>';
     if (ml.trunc) h += '<div class="omc-warn">※ 長い・大きいメールのため、途中までです。全文は元のメールで確かめてください。</div>';
-    const fs = ml.files || [], sk = ml.skipped || [];
-    const gone = fs.length && filesExpired(m);
-    if (fs.length || sk.length) h += '<ul class="omc-files">' + fs.map((f, i) => gone
-      ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。元のメールで確かめてください</small></li>'
-      : '<li><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small></li>').join('') +
-      sk.map(f => '<li class="is-skip">📎 ' + esc(f.n) + '<small>' + (f.why === 'large' ? '大きすぎて保存していません（10MB まで）' : f.why === 'many' ? '数が多いため保存していません' : '保存できませんでした') + '</small></li>').join('') + '</ul>';
+    h += filesHtml(m);
     h += aiHtml(m);
     h += importHtml(m, w);
     if (!ug && !teamMail(m)) h += doneHtml(m);   // ✓ 対応した（急ぎのメールは上の帯で）
@@ -527,6 +532,8 @@
     day_member: '今日（24 時間）あなたが送れる数を超えます。明日また送ってください。', day_team: 'チームで今日（24 時間）送れる数を超えます。明日また送ってください。',
     not_configured: 'メールを送る準備（管理者の設定：Resend の鍵）がまだです。', off: 'メールの送信は、いま止めています（管理者の設定）。',
     domain_unverified: '送信用ドメインの確認（Resend の設定）がまだ済んでいません。', provider_auth: '送信サービスの鍵が正しくありません（管理者の設定）。',
+    att_bad: '添付の指定が正しくありません。付け直してください。', att_many: '添付は ' + 10 + ' 個までです。', att_type: 'この種類のファイル（.exe など）は送れません。',
+    att_large: '添付は 1 つ 10MB までです。', att_total: '添付は合計 20MB までです。', att_missing: '付けたファイルが見つかりません（届いた添付は 7 日で消えます）。付け直してください', att_url: '添付の準備でエラーが起きました。しばらくしてから送ってください。',
     provider_limit: '送信サービスの上限に達しました。しばらくしてから送ってください。', provider_failed: '送信サービスで送れませんでした。しばらくしてから送ってください。', db: 'サーバーでエラーが起きました。',
   };
   // 宛先の候補：このチャットに出てくる社外のアドレス（チームのメンバー・自分たちのドメインは除く）
@@ -542,6 +549,16 @@
       S.sender = isMissing(error) ? 'missing' : error ? null : ((data || [])[0] || null);
     } catch (x) { S.sender = null; }
   }
+  // 📎 メールの添付の一覧（届いたメール・チャットから送ったメール共通）
+  function filesHtml(m) {
+    const ml = m.mail || {}, fs = ml.files || [], sk = ml.skipped || [];
+    if (!fs.length && !sk.length) return '';
+    const gone = fs.length && filesExpired(m);
+    return '<ul class="omc-files">' + fs.map((f, i) => gone
+      ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。' + (m.kind === 'sent' ? '' : '元のメールで確かめてください') + '</small></li>'
+      : '<li><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small></li>').join('') +
+      sk.map(f => '<li class="is-skip">📎 ' + esc(f.n) + '<small>' + (f.why === 'large' ? '大きすぎて保存していません（10MB まで）' : f.why === 'many' ? '数が多いため保存していません' : '保存できませんでした') + '</small></li>').join('') + '</ul>';
+  }
   function sentHtml(m) {
     const ml = m.mail || {}, rc = (ml.to || []).concat((ml.cc || []).map(x => 'CC ' + x));
     return '<li class="omc-m is-sent" data-id="' + esc(m.id) + '"><div class="omc-m-h"><span class="omc-ic" aria-hidden="true">📤</span>' +
@@ -550,7 +567,7 @@
       (window.OpsSender ? '<div class="omc-wl">' + flowHtml({ ic: '👤', cls: 'team', t: '自社：' + nameOf(m.created_by), a: ml.from || '', ext: false }, ml, S.target) + '</div>'
         : '<div class="omc-cc">宛先：' + esc(rc.join(', ')) + '</div>') +
       (ml.subject ? '<div class="omc-subj">件名：' + esc(ml.subject) + '</div>' : '') +
-      '<div class="omc-body">' + linkify(m.body || '') + '</div></li>';
+      '<div class="omc-body">' + linkify(m.body || '') + '</div>' + filesHtml(m) + '</li>';
   }
   function senderFormHtml() {
     const s = S.sender && S.sender !== 'missing' ? S.sender : null, d = domain();
@@ -561,6 +578,95 @@
       '<small>アドレスは半角の英小文字・数字・「.」「-」「_」で 2〜31 文字（c- で始まる名前は使えません）。</small>' +
       '<div class="omc-comp-acts">' + (s ? '<button type="button" class="opm-link" data-omc="sedit" data-v="0">やめる</button>' : '') +
       '<button type="button" class="opm-btn opm-btn-pri" data-omc="ssave"' + (S.busy ? ' disabled' : '') + '>この名前にする</button></div></div>';
+  }
+  // ---- 📎 送るメールの添付（2026-12） ----
+  // パソコンのファイルは、保存領域 ops-mail の out/<案件>/<書くたびの id>/ に置く（送る前に置く・✕ で消す）。
+  // 届いたメールの添付（7 日以内）は選ぶだけ（サーバーが送る場所へ写す）。上限は関数 ops-mail-send と同じ
+  const ATT_MAX = 10, ATT_FILE = 10 * 1048576, ATT_TOTAL = 20 * 1048576;
+  const ATT_BLOCK = ['exe', 'bat', 'cmd', 'com', 'scr', 'pif', 'msi', 'msp', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'ps1', 'psm1', 'jar', 'lnk', 'reg', 'hta', 'cpl', 'dll', 'sys', 'iso', 'img', 'vhd', 'apk', 'app', 'scf', 'inf'];
+  const extOf = n => { const t = String(n || '').trim().toLowerCase(), i = t.lastIndexOf('.'); return i > 0 ? t.slice(i + 1) : ''; };
+  const tdir = t => String(t || '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 120) || 'x';
+  function safeName(n) {
+    const t = String(n == null ? '' : n).normalize('NFKC').replace(/[\\/]/g, '_');
+    const dot = t.lastIndexOf('.');
+    const ext = dot > 0 ? t.slice(dot + 1).replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toLowerCase() : '';
+    const base = (dot > 0 ? t.slice(0, dot) : t).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 50) || 'file';
+    return ext ? base + '.' + ext : base;
+  }
+  const newDirId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12));
+  let ATT_SEQ = 0;
+  const attLive = C => (C.atts || []).filter(a => a.st !== 'err');
+  const attSum = C => attLive(C).reduce((t, a) => t + (+a.s || 0), 0);
+  // 届いたメールの添付（まだ消えていないもの・新しい順）
+  function receivedFiles() {
+    const out = [];
+    S.list.slice().reverse().forEach(m => {
+      if (m.kind !== 'mail' || filesExpired(m)) return;
+      const ml = m.mail || {};
+      (ml.files || []).forEach((f, i) => { if (f && f.p) out.push({ id: m.id, i, n: String(f.n || 'file'), s: +f.s || 0, who: ml.name || ml.from || '', at: ml.date || m.created_at }); });
+    });
+    return out.slice(0, 40);
+  }
+  function attErr(C, n, size) {
+    if (ATT_BLOCK.includes(extOf(n))) return 'この種類のファイル（.' + extOf(n) + '）は送れません：' + n;
+    if (size > ATT_FILE) return '1 つ 10MB までです：' + n + '（' + fmtSize(size) + '）';
+    if (attLive(C).length >= ATT_MAX) return '添付は ' + ATT_MAX + ' 個までです';
+    if (attSum(C) + size > ATT_TOTAL) return '添付は合計 20MB までです（' + n + ' を足すと ' + fmtSize(attSum(C) + size) + '）';
+    return '';
+  }
+  async function attAdd(list) {
+    const c = client(), C = S.comp; if (!c || !C) return;
+    for (const f of Array.from(list || [])) {
+      const e = attErr(C, f.name, f.size || 0); if (e) { toast(e, 'error'); continue; }
+      const a = { key: 'a' + (++ATT_SEQ), k: 'up', n: String(f.name || 'file').slice(0, 200), s: f.size || 0, st: 'up', p: C.dir + '/' + (++C.seq) + '_' + safeName(f.name) };
+      C.atts.push(a); renderComp(true);
+      let error = null;
+      try { ({ error } = await c.storage.from(BUCKET).upload(a.p, f, { contentType: f.type || 'application/octet-stream', upsert: false })); } catch (x) { error = x; }
+      if (S.comp !== C || !C.atts.includes(a)) { if (!error) c.storage.from(BUCKET).remove([a.p]).catch(() => {}); continue; }   // 待つ間に外した・閉じた
+      a.st = error ? 'err' : 'ok';
+      if (error) a.msg = /row-level|policy|403|unauthorized/i.test(String(error.message || error.statusCode || error)) ? 'ファイルを置く準備（管理者の作業：docs/sql/ops-mail.sql の ⑨）がまだです' : 'うまく置けませんでした。✕ で外して付け直してください';
+      renderComp(true);
+    }
+  }
+  function attRemove(key) {
+    const c = client(), C = S.comp; if (!C) return;
+    const a = C.atts.find(x => x.key === key); if (!a) return;
+    C.atts = C.atts.filter(x => x !== a);
+    if (a.k === 'up' && a.st === 'ok' && c) c.storage.from(BUCKET).remove([a.p]).catch(() => {});
+    renderComp(true);
+  }
+  function attToggleMail(id, i) {
+    const C = S.comp; if (!C) return;
+    const cur = C.atts.find(a => a.k === 'mail' && a.id === id && a.i === i);
+    if (cur) { C.atts = C.atts.filter(a => a !== cur); renderComp(true); return; }
+    const f = receivedFiles().find(x => x.id === id && x.i === i); if (!f) return;
+    const e = attErr(C, f.n, f.s); if (e) { toast(e, 'error'); return; }
+    C.atts.push({ key: 'a' + (++ATT_SEQ), k: 'mail', id, i, n: f.n, s: f.s, st: 'ok' });
+    renderComp(true);
+  }
+  // 書くのをやめたとき：置いたファイルを消す（送ったあとは消さない＝送ったメールに付いている）
+  function attDiscard(C) {
+    const c = client(); if (!c || !C) return;
+    const ps = (C.atts || []).filter(a => a.k === 'up' && a.st === 'ok').map(a => a.p);
+    if (ps.length) c.storage.from(BUCKET).remove(ps).catch(() => {});
+  }
+  function attHtml(C) {
+    const rf = receivedFiles(), at = C.atts || [];
+    let h = '<div class="omc-att"><div class="omc-att-acts">' +
+      '<button type="button" class="opm-btn" data-omc="attpc">📎 ファイルを付ける</button>' +
+      (rf.length ? '<button type="button" class="opm-btn" data-omc="attpick" aria-expanded="' + !!C.pick + '">📨 届いた添付から選ぶ（' + rf.length + '）</button>' : '') +
+      '<input type="file" id="omcAttIn" multiple hidden>' +
+      '<small>1 つ 10MB・合計 20MB・' + ATT_MAX + ' 個まで。ファイルをこの欄へ落としても付けられます。</small></div>';
+    if (C.pick && rf.length) h += '<ul class="omc-att-pick">' + rf.map(f => {
+      const on = at.some(a => a.k === 'mail' && a.id === f.id && a.i === f.i);
+      return '<li><button type="button" class="omc-att-pi' + (on ? ' is-on' : '') + '" data-omc="attmail" data-id="' + esc(f.id) + '" data-i="' + f.i + '" aria-pressed="' + on + '">' +
+        (on ? '☑' : '☐') + ' 📎 ' + esc(f.n) + '<small>' + fmtSize(f.s) + ' ・ ' + esc(dt(f.at)) + ' ' + esc(f.who) + '</small></button></li>';
+    }).join('') + '</ul>';
+    if (at.length) h += '<ul class="omc-att-list">' + at.map(a => '<li class="' + (a.st === 'err' ? 'is-err' : a.st === 'up' ? 'is-up' : '') + '">' +
+      '<span class="omc-att-n">' + (a.k === 'mail' ? '📨 ' : '📎 ') + esc(a.n) + '</span><small>' + (a.st === 'up' ? '置いています…' : a.st === 'err' ? esc(a.msg || 'うまく付けられませんでした') : fmtSize(+a.s || 0) + (a.k === 'mail' ? ' ・ 届いた添付' : '')) + '</small>' +
+      '<button type="button" class="omc-x omc-att-x" data-omc="attx" data-k="' + a.key + '" aria-label="' + esc(a.n) + ' を外す">✕</button></li>').join('') +
+      '<li class="omc-att-sum">合計 ' + fmtSize(attSum(C)) + ' ／ 20 MB</li></ul>';
+    return h + '</div>';
   }
   function compHtml() {
     const C = S.comp, s = S.sender, d = domain();
@@ -575,8 +681,9 @@
       '<label class="omc-cf">CC<input type="text" data-cf="cc" list="omcAddrList" value="' + esc(C.cc) + '" placeholder="（なくても可）" autocapitalize="off" spellcheck="false"></label>' +
       '<label class="omc-cf">件名<input type="text" data-cf="subject" maxlength="200" value="' + esc(C.subject) + '"></label>' +
       '<label class="omc-cf">本文<textarea data-cf="body" rows="6" maxlength="20000">' + esc(C.body) + '</textarea></label>';
+    h += attHtml(C);
     if (S.compErr) h += '<p class="omc-comp-err" role="alert">' + esc(S.compErr) + '</p>';
-    h += '<div class="omc-comp-acts"><small>宛先と CC は合わせて ' + SEND_MAX_RCPT + ' 件まで。添付ファイルはまだ送れません。社外の人に届きます。</small>' +
+    h += '<div class="omc-comp-acts"><small>宛先と CC は合わせて ' + SEND_MAX_RCPT + ' 件まで。社外の人に届きます。</small>' +
       '<button type="button" class="opm-link" data-omc="ccancel">やめる</button>' +
       '<button type="button" class="opm-btn opm-btn-pri" data-omc="csend"' + (S.busy ? ' disabled' : '') + '>📤 送信</button></div>';
     return h;
@@ -585,13 +692,15 @@
   function renderComp(force) {
     const box = $('omcComp'); if (!box) return;
     if (!S.comp || !canSend()) { box.hidden = true; box.innerHTML = ''; compKey = ''; return; }
-    const k = [S.comp.re || '', S.comp.n || 0, S.sender === undefined ? 'u' : S.sender === null ? 'n' : S.sender === 'missing' ? 'm' : S.sender.local + S.sender.name, S.senderEdit, S.compErr, S.busy].join('|');
+    const k = [S.comp.re || '', S.comp.n || 0, (S.comp.atts || []).map(a => a.key + a.st).join(','), S.comp.pick ? 1 : 0, S.sender === undefined ? 'u' : S.sender === null ? 'n' : S.sender === 'missing' ? 'm' : S.sender.local + S.sender.name, S.senderEdit, S.compErr, S.busy].join('|');
     if (!force && k === compKey) return;
     compKey = k; box.hidden = false; box.innerHTML = compHtml();
   }
   function startComp(reId) {
     const m = reId ? S.list.find(x => x.id === reId) : null, ml = (m && m.mail) || {};
-    S.comp = { to: m ? String(ml.from || '') : '', cc: '', subject: m ? replySubj(ml.subject) : '', body: '', re: m ? m.id : '', n: (S.comp && S.comp.n || 0) + 1 };
+    if (S.comp) attDiscard(S.comp);
+    S.comp = { to: m ? String(ml.from || '') : '', cc: '', subject: m ? replySubj(ml.subject) : '', body: '', re: m ? m.id : '', n: (S.comp && S.comp.n || 0) + 1,
+      atts: [], seq: 0, pick: false, dir: 'out/' + tdir(S.target) + '/' + newDirId() };
     S.compErr = ''; S.senderEdit = false;
     render();
     setTimeout(() => { const f = $('omcComp') && $('omcComp').querySelector(m ? '[data-cf="body"]' : '[data-cf="to"]'); if (f) f.focus(); }, 0);
@@ -613,8 +722,12 @@
     const split = v => String(v || '').split(/[,;、，\s]+/).map(x => x.trim()).filter(Boolean);
     const to = split(C.to), cc = split(C.cc);
     S.compErr = !to.length ? SEND_ERR.no_to : to.length + cc.length > SEND_MAX_RCPT ? SEND_ERR.too_many : !String(C.subject || '').trim() ? SEND_ERR.no_subject : !String(C.body || '').trim() ? SEND_ERR.no_body : '';
+    const atts = C.atts || [];
+    if (!S.compErr && atts.some(a => a.st === 'up')) S.compErr = 'ファイルを置いています。少し待ってから送ってください。';
+    if (!S.compErr && atts.some(a => a.st === 'err')) S.compErr = 'うまく付けられなかったファイルがあります。✕ で外してから送ってください。';
     if (S.compErr) { renderComp(); return; }
-    const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'このメールを送りますか？', lines: ['宛先：' + to.join(', ') + (cc.length ? '（CC：' + cc.join(', ') + '）' : ''), '件名：' + C.subject, '送信元：' + S.sender.name + ' <' + S.sender.local + '@' + domain() + '>'], irreversible: '送ったメールは取り消せません。', okLabel: '送信する' }) : window.confirm('このメールを送りますか？');
+    const attLine = atts.length ? ['添付：' + atts.map(a => a.n).join('、') + '（' + atts.length + ' 個・' + fmtSize(attSum(C)) + '）'] : [];
+    const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'このメールを送りますか？', lines: ['宛先：' + to.join(', ') + (cc.length ? '（CC：' + cc.join(', ') + '）' : ''), '件名：' + C.subject, '送信元：' + S.sender.name + ' <' + S.sender.local + '@' + domain() + '>'].concat(attLine), irreversible: '送ったメールは取り消せません。', okLabel: '送信する' }) : window.confirm('このメールを送りますか？');
     if (!okk) return;
     S.busy = true; S.compErr = ''; renderComp(true);
     let ses = null; try { ses = (await c.auth.getSession()).data.session; } catch (x) { ses = null; }
@@ -622,7 +735,8 @@
     if (ses) {
       try {
         res = await fetch(fnSendUrl(), { method: 'POST', headers: { Authorization: 'Bearer ' + ses.access_token, apikey: (window.CLOUD_CONFIG || {}).publishableKey, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ target: S.target, to, cc, subject: C.subject, body: C.body, re: C.re || undefined }) });
+          body: JSON.stringify({ target: S.target, to, cc, subject: C.subject, body: C.body, re: C.re || undefined,
+            files: atts.length ? atts.map(a => a.k === 'up' ? { k: 'up', p: a.p, n: a.n } : { k: 'mail', id: a.id, i: a.i }) : undefined }) });
         j = await res.json().catch(() => ({}));
       } catch (x) { res = null; }
     }
@@ -630,7 +744,7 @@
     if (!ses) S.compErr = SEND_ERR.auth;
     else if (!res) S.compErr = '送信の窓口につながりませんでした。ネットワークを確かめてください。';
     else if (res.status === 404 && !j.error) S.compErr = 'メールを送る仕組み（関数 ops-mail-send）がまだ入っていません（管理者の作業）。';
-    else if (!res.ok || j.ok === false) S.compErr = (SEND_ERR[j.error] || ('送れませんでした（' + (j.error || res.status) + '）')) + (j.bad ? '：' + j.bad.join(', ') : '');
+    else if (!res.ok || j.ok === false) S.compErr = (SEND_ERR[j.error] || ('送れませんでした（' + (j.error || res.status) + '）')) + (j.bad ? '：' + j.bad.join(', ') : '') + (j.name ? '：' + j.name : '');
     else {
       if (j.row && !S.list.some(x => x.id === j.row.id)) S.list.push(j.row);
       S.comp = null;
@@ -895,7 +1009,11 @@
     else if (a === 'quote') { S.open[b.dataset.id] = !S.open[b.dataset.id]; render(); }
     else if (a === 'compose') startComp('');
     else if (a === 'reply') startComp(b.dataset.id);
-    else if (a === 'ccancel') { S.comp = null; S.compErr = ''; render(); }
+    else if (a === 'ccancel') { attDiscard(S.comp); S.comp = null; S.compErr = ''; render(); }
+    else if (a === 'attpc') { const f = $('omcAttIn'); if (f) f.click(); }
+    else if (a === 'attpick') { if (S.comp) { S.comp.pick = !S.comp.pick; renderComp(true); } }
+    else if (a === 'attmail') attToggleMail(b.dataset.id, +b.dataset.i);
+    else if (a === 'attx') attRemove(b.dataset.k);
     else if (a === 'csend') sendMail();
     else if (a === 'sedit') { S.senderEdit = b.dataset.v === '1'; renderComp(true); }
     else if (a === 'ssave') saveSender();

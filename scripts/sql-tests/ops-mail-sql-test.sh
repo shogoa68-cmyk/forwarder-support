@@ -28,10 +28,13 @@ create function public.get_my_role() returns text language sql security definer 
   $f$ select role from public.allowed_emails where email = lower(coalesce(auth.jwt() ->> 'email','')) $f$;
 create schema storage;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
-create table storage.objects (id serial primary key, bucket_id text, name text, metadata jsonb);
+create table storage.objects (id serial primary key, bucket_id text, name text, metadata jsonb, owner_id text default (auth.jwt() ->> 'sub'));
 alter table storage.objects enable row level security;
 grant usage on schema auth, public, storage to anon, authenticated, service_role;
-grant select on storage.objects to authenticated;
+grant select, insert, delete on storage.objects to authenticated;
+grant usage, select on sequence storage.objects_id_seq to authenticated;
+create function auth.uid() returns uuid language sql stable as $f$ select nullif(auth.jwt() ->> 'sub','')::uuid $f$;
+grant execute on function auth.uid() to anon, authenticated, service_role;
 grant execute on function auth.jwt() to anon, authenticated, service_role;
 grant execute on function public.is_team_member(), public.get_my_role() to anon, authenticated, service_role;
 insert into public.allowed_emails values ('admin@example.com','admin'), ('member@example.com','member');
@@ -140,6 +143,17 @@ check "保存領域 ops-mail は非公開・10MB" "false|10485760" "$($PSQL -At 
 $PSQL -c "insert into storage.objects(bucket_id,name) values ('ops-mail','q_1/a.pdf'), ('other','b.pdf');"
 check "メンバーは ops-mail の添付を読める（ほかの保存領域は対象外）" "1" "$(as authenticated member@example.com "select count(*) from storage.objects;")"
 check "チーム外は読めない" "0" "$(as authenticated stranger@example.com "select count(*) from storage.objects;")"
+
+# ⑨ 送るメールの添付（out/ の下だけ置ける・置いた本人だけ消せる）
+U1=11111111-1111-1111-1111-111111111111; U2=22222222-2222-2222-2222-222222222222
+asu() { $PSQL -At -c "set role authenticated; select set_config('request.jwt.claims', '{\"email\":\"$1\",\"sub\":\"$2\",\"role\":\"authenticated\"}', false); $3" 2>&1 | { o=$(cat); if printf '%s\n' "$o" | grep -q '^ERROR'; then printf '%s\n' "$o" | grep -m1 '^ERROR'; else printf '%s\n' "$o" | tail -1; fi; }; }
+check "メンバーは out/ に置ける" "1" "$(asu member@example.com $U1 "with i as (insert into storage.objects(bucket_id,name) values ('ops-mail','out/q_1/u1/1_a.pdf') returning 1) select count(*) from i;")"
+check "受け取ったメールの添付の場所には置けない" "new row violates row-level security policy" "$(asu member@example.com $U1 "insert into storage.objects(bucket_id,name) values ('ops-mail','q_1/x.pdf');" | err)"
+check "ほかの保存領域には置けない" "new row violates row-level security policy" "$(asu member@example.com $U1 "insert into storage.objects(bucket_id,name) values ('other','out/x.pdf');" | err)"
+check "チーム外は置けない" "new row violates row-level security policy" "$(asu stranger@example.com $U2 "insert into storage.objects(bucket_id,name) values ('ops-mail','out/q_1/u9/1_a.pdf');" | err)"
+check "ほかの人が置いたものは消せない" "0" "$(asu admin@example.com $U2 "with d as (delete from storage.objects where name='out/q_1/u1/1_a.pdf' returning 1) select count(*) from d;")"
+check "受け取ったメールの添付は消せない" "0" "$(asu member@example.com $U1 "with d as (delete from storage.objects where name='q_1/a.pdf' returning 1) select count(*) from d;")"
+check "置いた本人は消せる" "1" "$(asu member@example.com $U1 "with d as (delete from storage.objects where name='out/q_1/u1/1_a.pdf' returning 1) select count(*) from d;")"
 
 echo "ops-mail SQL：$PASS 件 OK / $FAIL 件 NG"
 [ "$FAIL" = 0 ]

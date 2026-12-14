@@ -42,6 +42,28 @@ eq(L.checkSend({ ...base, to: 'a@x.jp', cc: 'a@x.jp, b@x.jp' }, 'd.com').cc, ['b
   const p = L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'c-1@d', subject: 's', text: 't', messageId: '<m@d>', inReplyTo: '<o@x>' });
   eq([p.reply_to, p.headers['Message-ID'], p.headers['In-Reply-To'], 'cc' in p], ['c-1@d', '<m@d>', '<o@x>', false], '送信の形：返信先は案件のアドレス・返信の見出し・CC なしは送らない');
 }
+{
+  const T = 'j:J1', d = 'out/j_J1/0f1e2d3c-aaaa/';
+  eq(L.checkAtts(undefined, T), { err: '', dir: '', up: [], mail: [] }, '添付：無しでよい');
+  const a = L.checkAtts([{ k: 'up', p: d + '1_a.pdf', n: '見積.pdf' }, { k: 'mail', id: 'orig-1234', i: 0 }], T);
+  eq([a.err, a.dir, a.up, a.mail], ['', 'out/j_J1/0f1e2d3c-aaaa', [{ p: d + '1_a.pdf', n: '見積.pdf' }], [{ id: 'orig-1234', i: 0 }]], '添付：置いたファイルと届いた添付');
+  eq(L.checkAtts([{ k: 'up', p: 'out/j_J2/0f1e2d3c-aaaa/1_a.pdf' }], T).err, 'att_bad', '添付：ほかの案件の場所は不可');
+  eq(L.checkAtts([{ k: 'up', p: 'j_J1/1_a.pdf' }], T).err, 'att_bad', '添付：受け取った添付の場所は直接指定できない');
+  eq(L.checkAtts([{ k: 'up', p: d + '../x/1_a.pdf' }], T).err, 'att_bad', '添付：../ で外へ出られない');
+  eq(L.checkAtts([{ k: 'up', p: d + '1_a.pdf' }, { k: 'up', p: 'out/j_J1/99999999-bbbb/1_b.pdf' }], T).err, 'att_bad', '添付：1 通に 1 つのフォルダー');
+  eq(L.checkAtts([{ k: 'up', p: d + '1_a.exe', n: 'a.exe' }], T).err, 'att_type', '添付：実行ファイルは不可');
+  eq(L.checkAtts([{ k: 'up', p: d + '1_a.pdf', n: 'tool.js' }], T).err, 'att_type', '添付：元の名前でも危ない種類を見る');
+  eq(L.checkAtts(Array.from({ length: 11 }, (_, i) => ({ k: 'mail', id: 'orig-1234', i })), T).err, 'att_many', '添付：11 個は不可');
+  eq(L.checkAtts([{ k: 'mail', id: 'x', i: 0 }], T).err, 'att_bad', '添付：届いた添付の指定の形');
+  eq(L.attTotalErr([{ n: 'a.pdf', s: 10 * 1048576 + 1 }]), 'att_large', '添付：1 つ 10MB まで');
+  eq(L.attTotalErr([{ n: 'a.pdf', s: 9e6 }, { n: 'b.pdf', s: 9e6 }, { n: 'c.pdf', s: 4e6 }]), 'att_total', '添付：合計 20MB まで');
+  eq(L.attTotalErr([{ n: 'a.pdf', s: 9e6 }, { n: 'b.xlsx', s: 9e6 }]), '', '添付：合計 18MB は送れる');
+  ok(L.mailFileAlive({ created_at: new Date().toISOString() }, Date.now()) && !L.mailFileAlive({ created_at: new Date(Date.now() - 8 * 864e5).toISOString() }, Date.now()) && !L.mailFileAlive({ files_gone: true }, Date.now()), '添付：届いた添付は 7 日まで');
+  const p = L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'r', subject: 's', text: 't', messageId: '<m@d>', attachments: [{ filename: '見積.pdf', path: 'https://s/sign?token=1' }] });
+  eq(p.attachments, [{ filename: '見積.pdf', path: 'https://s/sign?token=1' }], '添付：送信サービスへはリンクで渡す');
+  eq('attachments' in L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'r', subject: 's', text: 't', messageId: '<m@d>' }), false, '添付：無いときは送らない');
+  eq(L.targetDir('q:ab/c'), 'q_ab_c', '添付：案件のフォルダー名');
+}
 eq(L.providerErr(403, { name: 'validation_error', message: 'The domain is not verified' }), 'domain_unverified', 'サービスのエラー：ドメイン未確認');
 eq(L.providerErr(429, {}), 'provider_limit', 'サービスのエラー：上限');
 
@@ -58,11 +80,17 @@ function load(db, env = {}) {
   const createClient = (_u, key, opt) => ({
     auth: { getUser: async (tok) => db.users[tok] ? { data: { user: { email: db.users[tok] } }, error: null } : { data: null, error: { message: 'bad' } } },
     rpc: async () => { const tok = String(opt && opt.global && opt.global.headers.Authorization || '').slice(7); return { data: db.team.includes(db.users[tok]), error: null }; },
+    storage: { from: () => ({
+      list: async (dir) => ({ data: (db.objects || []).filter((o) => o.p.startsWith(dir + '/') && !o.p.slice(dir.length + 1).includes('/')).map((o) => ({ name: o.p.slice(dir.length + 1), metadata: { size: o.s, mimetype: o.t } })), error: null }),
+      copy: async (a, b) => { const o = (db.objects || []).find((x) => x.p === a); if (!o) return { error: { message: 'not found' } }; db.objects.push({ ...o, p: b }); return { error: null }; },
+      createSignedUrls: async (ps) => ({ data: ps.map((x) => ({ path: x, signedUrl: 'https://x.supabase.co/storage/v1/object/sign/ops-mail/' + x + '?token=t' })), error: null }),
+    }) },
     from: (t) => {
       const f = [];
       const api = {
         select() { return api; }, order() { return api; }, limit() { return api; },
         eq(k, v) { f.push((r) => r[k] === v); return api; }, gte(k, v) { f.push((r) => r[k] >= v); return api; },
+        in(k, v) { f.push((r) => v.includes(r[k])); return api; },
         insert(row) { const made = Object.assign({ id: 'n' + (db[t].length + 1), created_at: new Date().toISOString() }, row); db[t].push(made); const p = Promise.resolve({ data: [made], error: null }); return { select: () => p }; },
         is(k, v) { f.push((r) => (r[k] == null) === (v == null)); return api; },
         update(o) { api.__upd = o; return api; },
@@ -116,6 +144,31 @@ db.ops_chat.pop();
 resendReply = { status: 403, body: { name: 'validation_error', message: 'The fsupport-jct-ops.com domain is not verified.' } };
 r = await call(h, req); eq([r.status, (await r.json()).error], [502, 'domain_unverified'], '送信サービスのエラー（ドメイン未確認）を伝える');
 resendReply = { status: 200, body: { id: 'rs_2' } };
+// 📎 添付
+db.objects = [{ p: 'out/j_J1/0f1e2d3c-aaaa/1_quote.pdf', s: 300000, t: 'application/pdf' }, { p: 'j_J1/202612/u/1_bl.pdf', s: 500000, t: 'application/pdf' }];
+db.ops_chat.push({ id: 'mail-with-file', target: 'j:J1', kind: 'mail', mid: '<o2@cust.jp>', files_gone: false, created_at: new Date().toISOString(), mail: { files: [{ n: 'B/L 下書き.pdf', s: 500000, t: 'application/pdf', p: 'j_J1/202612/u/1_bl.pdf' }] } });
+db.ops_chat.push({ id: 'mail-old-file', target: 'j:J1', kind: 'mail', mid: '<o3@cust.jp>', files_gone: false, created_at: new Date(Date.now() - 9 * 864e5).toISOString(), mail: { files: [{ n: 'old.pdf', s: 1, t: 'application/pdf', p: 'j_J1/old.pdf' }] } });
+db.ops_chat.push({ id: 'mail-other-case', target: 'j:J5', kind: 'mail', files_gone: false, created_at: new Date().toISOString(), mail: { files: [{ n: 'x.pdf', s: 1, t: 'application/pdf', p: 'j_J5/x.pdf' }] } });
+{
+  const n1 = sentOut.length;
+  const files = [{ k: 'up', p: 'out/j_J1/0f1e2d3c-aaaa/1_quote.pdf', n: 'お見積書.pdf' }, { k: 'mail', id: 'mail-with-file', i: 0 }];
+  r = await call(h, { ...req, re: undefined, files }); j = await r.json();
+  ok(r.status === 200 && j.ok, '添付：送れる', JSON.stringify(j));
+  const b = (sentOut[n1] || {}).body || {};
+  eq((b.attachments || []).map((a) => a.filename), ['お見積書.pdf', 'B/L 下書き.pdf'], '添付：元の名前で付ける');
+  ok((b.attachments || []).every((a) => /^https:\/\/x\.supabase\.co\/storage\/v1\/object\/sign\/ops-mail\/out\/j_J1\//.test(a.path)), '添付：期限つきのリンクで渡す（届いた添付も送る場所へ写してから）', JSON.stringify(b.attachments));
+  const s = db.ops_chat.filter((x) => x.kind === 'sent').pop();
+  eq((s.mail.files || []).map((f) => [f.n, f.s, f.p.startsWith('out/j_J1/')]), [['お見積書.pdf', 300000, true], ['B/L 下書き.pdf', 500000, true]], '添付：チャットの送信メールに付けたファイルを残す（大きさは保存領域で確かめた値）');
+  ok(db.objects.some((o) => o.p.startsWith('out/j_J1/') && o.p.endsWith('_B_L.pdf')), '添付：届いた添付は送る場所へ写す', JSON.stringify(db.objects.map((o) => o.p)));
+  const n2 = sentOut.length;
+  r = await call(h, { ...req, files: [{ k: 'up', p: 'out/j_J1/0f1e2d3c-aaaa/9_nai.pdf', n: 'nai.pdf' }] }); eq([r.status, (await r.json()).error], [400, 'att_missing'], '添付：置いていないファイルは送らない');
+  r = await call(h, { ...req, files: [{ k: 'mail', id: 'mail-old-file', i: 0 }] }); eq((await r.json()).error, 'att_missing', '添付：7 日を過ぎた届いた添付は付けられない');
+  r = await call(h, { ...req, files: [{ k: 'mail', id: 'mail-other-case', i: 0 }] }); eq((await r.json()).error, 'att_missing', '添付：ほかの案件の添付は付けられない');
+  r = await call(h, { ...req, files: [{ k: 'up', p: 'out/j_J1/0f1e2d3c-aaaa/1_a.exe', n: 'a.exe' }] }); eq((await r.json()).error, 'att_type', '添付：危ない種類は送らない');
+  db.objects.push({ p: 'out/j_J1/0f1e2d3c-aaaa/2_big.pdf', s: 11 * 1048576, t: 'application/pdf' });
+  r = await call(h, { ...req, files: [{ k: 'up', p: 'out/j_J1/0f1e2d3c-aaaa/2_big.pdf', n: 'big.pdf' }] }); eq((await r.json()).error, 'att_large', '添付：保存領域で確かめた大きさで断る');
+  eq(sentOut.length, n2, '添付：断ったときは送信サービスを呼ばない');
+}
 h = load(db, { RESEND_API_KEY: '' }); r = await call(h, req); eq((await r.json()).error, 'not_configured', '鍵が無いとき');
 h = load(db, { OPS_MAIL_SEND: '0' }); r = await call(h, req); eq((await r.json()).error, 'off', 'OPS_MAIL_SEND=0 で止まる');
 ok(!logs.join('\n').includes('re_SECRET') && !logs.join('\n').includes('service-KEY') && !logs.join('\n').includes('sato@cust.jp'), '記録に鍵・宛先が出ない');
