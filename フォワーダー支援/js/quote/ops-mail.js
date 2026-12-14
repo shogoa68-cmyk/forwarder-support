@@ -45,6 +45,14 @@
     if (r && r.error && boxCols === BOX_COLS1 && noAiCol(r.error)) { boxCols = BOX_COLS0; r = await make(boxCols); }
     return r;
   }
+  // チャットの行の列：AI（第 2 段）・急ぎの［対応した］（⑥）の列がまだ無いときは、無しで読み直す
+  let chatColSet = 'id,kind,body,mail,ai,urgent_ack,created_by,created_at';
+  async function chatCols(make) {
+    let r = await make(chatColSet);
+    if (r && r.error && /urgent_ack/.test(chatColSet) && (r.error.code === '42703' || /urgent_ack/.test(r.error.message || ''))) { chatColSet = 'id,kind,body,mail,ai,created_by,created_at'; r = await make(chatColSet); }
+    if (r && r.error && /,ai,/.test(chatColSet) && (r.error.code === '42703' || /column .*ai/i.test(r.error.message || ''))) { chatColSet = 'id,kind,body,mail,created_by,created_at'; r = await make(chatColSet); }
+    return r;
+  }
   const isKnown = (m, box) => {
     const ml = m.mail || {};
     if (ml.known) return true;
@@ -64,6 +72,7 @@
     const last = list[list.length - 1] || null, ml = (last && last.mail) || {};
     const line = last ? String((last.kind === 'mail' && ml.subject) || last.body || '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
     return { n: list.length, unk: list.filter(m => m.kind === 'mail' && needsCare(m, box, target)).length,
+      urg: typeof window.opsUrgentOf === 'function' ? list.filter(m => window.opsUrgentOf(Object.assign({ target }, m))).length : 0,
       last: last ? { mail: last.kind === 'mail', who: last.kind === 'mail' ? (ml.name || ml.from || '（差出人不明）') : nameOf(last.created_by), at: last.created_at || '', line } : null };
   };
 
@@ -74,6 +83,7 @@
     return '<div class="omc-bar-h"><span class="omc-bar-t">✉️ メール・チャット</span>' +
       (c && c.n ? '<span class="omc-bar-n">' + c.n + ' 件</span>' : '') +
       '<button type="button" class="opm-link omc-bar-open" data-omc="open" data-t="' + esc(t) + '">開く ›</button></div>' +
+      (c && c.urg ? '<span class="omc-bar-unk omc-bar-urg">🔥 急ぎ ' + c.urg + '</span>' : '') +
       (c && c.unk ? '<span class="omc-bar-unk">⚠ 未確認の差出人 ' + c.unk + '</span>' : '') +
       (L ? '<div class="omc-bar-last"><span class="omc-bar-who">' + (L.mail ? '✉ ' : '💬 ') + esc(L.who) + '</span><small>' + esc(dt(L.at)) + '</small><span class="omc-bar-line">' + esc(L.line || '（本文なし）') + '</span></div>'
         : c ? '<p class="omc-bar-none">まだありません。案件のアドレスを CC に入れると届きます。</p>' : '');
@@ -92,7 +102,7 @@
     LOADING.add(t);
     try {
       const [ch, bx] = await Promise.all([
-        c.from('ops_chat').select('id,kind,body,mail,created_by,created_at').eq('target', t).order('created_at', { ascending: true }).limit(500),
+        chatCols(cols => c.from('ops_chat').select(cols).eq('target', t).order('created_at', { ascending: true }).limit(500)),
         boxQ(cols => c.from('ops_mailboxes').select(cols).eq('target', t).limit(1)),
       ]);
       if (!ch.error) { CNT.set(t, countOf(ch.data || [], (bx.data || [])[0] || null, t)); paintBars(t); paintTabs(t); }
@@ -161,12 +171,10 @@
     if (!c) { S.loading = false; S.err = 'login'; render(); return; }
     try {
       const chatQ = cols => c.from('ops_chat').select(cols).eq('target', t).order('created_at', { ascending: true }).limit(500);
-      let [bx, ch] = await Promise.all([
+      const [bx, ch] = await Promise.all([
         boxQ(cols => c.from('ops_mailboxes').select(cols).eq('target', t).limit(1)),
-        chatQ('id,kind,body,mail,ai,created_by,created_at'),
+        chatCols(chatQ),
       ]);
-      // AI の列（第 2 段の SQL）がまだ無いときは、無しで読み直す
-      if (ch.error && (ch.error.code === '42703' || /column .*ai/i.test(ch.error.message || ''))) ch = await chatQ('id,kind,body,mail,created_by,created_at');
       if (S.target !== t) return;
       if (isMissing(bx.error) || isMissing(ch.error)) S.missing = true;
       else if (bx.error || ch.error) S.err = (bx.error || ch.error).message || 'error';
@@ -243,13 +251,19 @@
   }
   function mailHtml(m) {
     const ml = m.mail || {}, w = whoOf(m, S.box, S.target), known = !!w.role, care = !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false, op = !!S.open[m.id];
+    const ug = typeof window.opsUrgentOf === 'function' ? window.opsUrgentOf(Object.assign({ target: S.target }, m), { withAck: true }) : null;
     const who = ml.name ? esc(ml.name) + ' <span class="omc-addr-s">&lt;' + esc(ml.from) + '&gt;</span>' : esc(ml.from || '（差出人不明）');
     const cc = (ml.to || []).concat(ml.cc || []).filter(x => !/^c-[a-z0-9]{10}@/i.test(x));
-    let h = '<li class="omc-m is-mail' + (care ? ' is-unk' : '') + '" data-id="' + esc(m.id) + '"><div class="omc-m-h"><span class="omc-ic" aria-hidden="true">📧</span><span class="omc-who">' + who + '</span>' +
+    let h = '<li class="omc-m is-mail' + (care ? ' is-unk' : '') + (ug && !ug.ack ? ' is-urg' : '') + '" data-id="' + esc(m.id) + '"><div class="omc-m-h"><span class="omc-ic" aria-hidden="true">📧</span><span class="omc-who">' + who + '</span>' +
       '<time class="omc-time">' + esc(dt(ml.date || m.created_at)) + '</time></div>';
     h += whoLineHtml(w, ml);
     // 💴 振込先・口座の変更（だれからでも・いちばん多い詐欺の手口）
     if (w.pay) h += '<div class="omc-unk is-spoof is-pay" role="alert">💴 振込先・口座の変更についてのメールです。お支払いの前に、<b>前から知っている電話番号</b>で相手に確かめてください（このメールに書かれた番号・返信では確かめないでください）。AI もこの内容は作業カードに自動では入れません。</div>';
+    // 🔥 急ぎの対応を求めるメール（js/quote/ops-urgent.js）
+    if (ug) h += ug.ack
+      ? '<div class="omc-urg is-ack" role="note">✓ 急ぎのメール：' + esc(nameOf(ug.ack.by) || '') + ' が対応済み（' + esc(dt(ug.ack.at)) + '）<button type="button" class="opm-link" data-omc="urgundo" data-id="' + esc(m.id) + '">戻す</button></div>'
+      : '<div class="omc-urg" role="alert">🔥 <b>急ぎ</b>：' + esc(window.opsUrgentText(ug)) + (ug.q ? '<small>「' + esc(ug.q) + '」</small>' : '') +
+        '<button type="button" class="opm-btn" data-omc="urgack" data-id="' + esc(m.id) + '">✓ 対応した</button></div>';
     const trustedFail = !known && isKnown(m, S.box) && !!(ml.auth && ml.auth.src) && w.auth !== 'ok';
     if (trustedFail) h += '<div class="omc-unk" role="note">⚠ 信頼した差出人（またはこれまでのやりとりにいた人）のアドレスですが、送り主のサーバーの確認に通っていないため「だれか分からない」として扱っています。アドレスだけを名乗ったなりすましの可能性があります。</div>';
     else if (!known) h += '<div class="omc-unk" role="note">⚠ だれから届いたか分かりません。なりすましの可能性もあります（振込先の変更などは、電話で確かめてください）。' +
@@ -836,6 +850,7 @@
     if (a === 'open') { const bar = b.closest('.omc-bar'); open(b.dataset.t, bar ? bar.dataset.title : (b.dataset.title || '')); }
     else if (a === 'qissue') qIssue(b.dataset.t);
     else if (a === 'qcopy') qCopy(b.dataset.t, b);
+    else if (a === 'urgack' || a === 'urgundo') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'urgundo').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'close') close();
     else if (a === 'issue') issue();
     else if (a === 'active') setActive(b.dataset.v === '1');
@@ -901,8 +916,9 @@
     const who = window.OpsSender ? window.opsMailFlowShort(ml, m.target, sent ? nameOf(m.created_by) : '')
       : sent ? '📤 ' + nameOf(m.created_by) + ' が送信 → ' + (ml.to || []).join(', ') : (lb && w.role ? lb.t : '') || ml.name || ml.from || '（差出人不明）';
     const line = String(m.body || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    const urg = !sent && typeof window.opsUrgentOf === 'function' && !!window.opsUrgentOf(m);
     return '<div class="cp-chat-item cp-chat-item--mail' + (care ? ' is-care' : '') + '">' +
-      '<div class="cp-chat-meta"><span class="cp-chat-av cp-chat-av--mail" aria-hidden="true">✉</span><span class="cp-chat-metatext">' + esc(who) + ' · ' + esc(dt(ml.date || m.created_at)) + (care ? ' <b class="cp-chat-care">⚠ 差出人を確認</b>' : '') + '</span></div>' +
+      '<div class="cp-chat-meta"><span class="cp-chat-av cp-chat-av--mail" aria-hidden="true">✉</span><span class="cp-chat-metatext">' + esc(who) + ' · ' + esc(dt(ml.date || m.created_at)) + (care ? ' <b class="cp-chat-care">⚠ 差出人を確認</b>' : '') + (urg ? ' <b class="cp-chat-care cp-chat-urg">🔥 急ぎ</b>' : '') + '</span></div>' +
       '<button type="button" class="cp-chat-mailbtn" data-omc="open" data-t="' + esc(m.target) + '" data-title="' + esc(title || '') + '">' +
       (ml.subject ? '<b>' + esc(ml.subject) + '</b>' : '') + '<span>' + esc(line || '（本文なし）') + '</span></button></div>';
   };
@@ -929,5 +945,11 @@
     toast('コピーしました：' + a, 'success');
     if (btn) { btn.textContent = '✓ コピーしました'; setTimeout(() => { btn.textContent = '📋 コピー'; }, 1500); }
   }
+  // ［対応した］／［戻す］のあと、開いているチャットと帯を描き直す
+  document.addEventListener('ops:urgent-ack', e => {
+    const d = e.detail || {}, m = S.list.find(x => x.id === d.id);
+    if (m) { m.urgent_ack = d.ack; render(); }
+    if (S.target && m) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); }
+  });
   window.opsMailOpen = open;
 })();

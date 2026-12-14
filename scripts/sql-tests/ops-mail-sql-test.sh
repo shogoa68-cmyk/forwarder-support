@@ -104,6 +104,16 @@ check "チーム外は変更履歴を書けない" "new row violates row-level s
 check "チーム外は変更履歴を読めない" "0" "$(as authenticated stranger@example.com "select count(*) from ops_change_log;")"
 check "anon は変更履歴を読めない" "permission denied" "$(as anon x@x "select count(*) from ops_change_log;" | err)"
 
+# ⑥ 急ぎのメールの「対応した」
+MID=$(as service_role '' "insert into ops_chat(target,kind,body,mail) values ('q:9','mail','至急お願いします','{\"urg\":{\"w\":\"至急\"}}') returning id;" | head -1)
+check "メンバーは［対応した］を押せる（押した人はサーバーが決める）" "member@example.com" "$(as authenticated member@example.com "select ops_chat_urgent_ack('$MID')->>'by';")"
+check "押した記録が残る" "member@example.com" "$($PSQL -At -c "select urgent_ack->>'by' from ops_chat where id='$MID';")"
+check "戻せる" "t" "$(as authenticated member@example.com "select ops_chat_urgent_ack('$MID', true) is null;")"
+check "戻すと記録が消える" "t" "$($PSQL -At -c "select urgent_ack is null from ops_chat where id='$MID';")"
+check "チーム外は押せない" "ops_chat_urgent_ack: not a team member" "$(as authenticated stranger@example.com "select ops_chat_urgent_ack('$MID');" | sed -E 's/^ERROR:  //')"
+check "anon は押せない" "permission denied" "$(as anon x@x "select ops_chat_urgent_ack('$MID');" | err)"
+check "画面からは urgent_ack を直接直せない" "permission denied" "$(as authenticated member@example.com "update ops_chat set urgent_ack='{}' where id='$MID';" | err)"
+
 # ③ 添付の保存領域
 check "保存領域 ops-mail は非公開・10MB" "false|10485760" "$($PSQL -At -c "select public||'|'||file_size_limit from storage.buckets where id='ops-mail';")"
 $PSQL -c "insert into storage.objects(bucket_id,name) values ('ops-mail','q_1/a.pdf'), ('other','b.pdf');"

@@ -209,6 +209,22 @@ create policy "ocl select" on public.ops_change_log for select to authenticated 
 drop policy if exists "ocl insert" on public.ops_change_log;
 create policy "ocl insert" on public.ops_change_log for insert to authenticated with check (public.is_team_member());
 
+-- ---------- ⑥ 急ぎのメールの「対応した」（2026-12） ----------
+-- 急ぎの印（受け口が mail.urg／ai.urg に書く）を見たメンバーが［対応した］を押すと、urgent_ack に {by, at} を残す（戻すと null）。
+-- ops_chat は画面から直せない表なので、この列だけを直す関数を通す（だれが押したかはサーバーが決める）
+alter table public.ops_chat add column if not exists urgent_ack jsonb;
+create or replace function public.ops_chat_urgent_ack(p_id uuid, p_undo boolean default false) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v jsonb;
+begin
+  if not public.is_team_member() then raise exception 'ops_chat_urgent_ack: not a team member' using errcode = '42501'; end if;
+  v := case when p_undo then null else jsonb_build_object('by', lower(coalesce(auth.jwt() ->> 'email', '')), 'at', now()) end;
+  update public.ops_chat set urgent_ack = v where id = p_id and kind = 'mail';
+  return v;
+end $$;
+revoke all on function public.ops_chat_urgent_ack(uuid, boolean) from public, anon;
+grant execute on function public.ops_chat_urgent_ack(uuid, boolean) to authenticated;
+
 -- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで・7 日で消す） ----------
 -- 消すのは Edge Function ops-mail-in（Storage の API で消す。このプロジェクトは SQL から storage.objects を消せないため、pg_cron は使わない）
 insert into storage.buckets (id, name, public, file_size_limit)
