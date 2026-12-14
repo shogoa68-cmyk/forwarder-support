@@ -127,6 +127,19 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq([c.dmarc, c.ok, c.src], ['', false, ''], '送信元：送り主が書いた偽の行は読まない');
   eq(L.parseAuth(null).ok, false, '送信元：行が無ければ確かめられない');
 }
+{ // 🛡 なりすまし対策（2026-12）：返信先・振込先の変更・確認に通らない「知っている」差出人
+  const H = (k, v) => ({ key: k, value: v });
+  const ARC = (r) => [H('received', 'by mx.cloudflare.net'), H('arc-authentication-results', 'i=1; mx.cloudflare.net; ' + r)];
+  const base = { target: 'j:1', envFrom: '', files: [], skipped: [], trunc: false, nowIso: '2026-12-14T00:00:00.000Z' };
+  let row = L.buildMailRow({ ...base, known: true, parsed: { from: { address: 'a@x.jp' }, replyTo: [{ address: 'Pay@Evil.example' }], subject: 'お知らせ', text: '弊社の振込先が変更になりました。', headers: ARC('dkim=pass; dmarc=pass; spf=pass') } });
+  eq([row.mail.replyTo, row.mail.pay, row.mail.known], [['pay@evil.example'], true, true], '受け口：返信先・振込先の変更の印');
+  row = L.buildMailRow({ ...base, known: true, parsed: { from: { address: 'a@x.jp' }, text: 'ETD 変更です', headers: ARC('dkim=none; dmarc=fail; spf=softfail') } });
+  eq([row.mail.known, row.mail.pay], [false, false], '受け口：知っている差出人でも送信元の確認に不合格なら知らない');
+  row = L.buildMailRow({ ...base, known: true, teamFrom: true, parsed: { from: { address: 'me@gmail.com' }, text: 'x', headers: ARC('dkim=none; dmarc=fail; spf=none') } });
+  eq(row.mail.known, true, '受け口：チームのメンバーは今までどおり（画面で送信元の警告）');
+  eq(L.payChange('Change of bank details', ''), true, '受け口：英語の振込先の変更');
+  eq(L.payChange('', 'ブッキングを変更しました'), false, '受け口：振込先の変更でない');
+}
 { // 🤖 第 2 段：AI の下ごしらえと返事の整え方
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k' })[k]).ready, true, 'AI：共通の設定があれば使う');
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k', OPS_MAIL_AI: '0' })[k]).ready, false, 'AI：OPS_MAIL_AI=0 で止める');

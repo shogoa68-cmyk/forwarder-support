@@ -269,8 +269,22 @@ function cutRepeatedSig(body: string, priorBodies: unknown[]): { body: string; c
   return { body: keep.join('\n'), cut: bestNon };
 }
 
+// ---------- 振込先・口座の変更の話（2026-12・なりすまし対策） ----------
+// js/quote/ops-sender.js の payAlert と同じ決まり（言葉だけで見る・AI は使わない）
+const PAY_RES = [
+  /(振込|振り込み|振込み|お振込|送金|支払|お支払い?|入金|受取)\s*(先|口座)[^\n。]{0,15}(変更|変わ|新し|切り?替|移行)/,
+  /(口座|銀行|取引銀行|振込口座)[^\n。]{0,12}(を|が|の)?\s*(変更|変わり|変わります|新しく|新設|切り?替|移行|閉鎖)/,
+  /(新しい|新)\s*(口座|振込先|お振込先|銀行口座)/,
+  /\b(new|updated?|changed?|change\s+(?:of|in|to)|update\s+(?:of|to))\b[^\n.]{0,30}\b(bank|banking|beneficiary|remittance|bank\s+account|account\s+(?:details|information|info|number)|payment\s+(?:details|information|instructions?)|wire\s+instructions?)\b/i,
+  /\b(bank|banking|beneficiary|remittance)\b[^\n.]{0,30}\b(has|have|had|was|were|will\s+be|is|are)?\s*(changed|updated|replaced|closed)\b/i,
+];
+function payChange(subject: unknown, body: unknown): boolean {
+  const t = String(subject == null ? '' : subject) + '\n' + String(body == null ? '' : body);
+  return PAY_RES.some((re) => re.test(t));
+}
+
 function buildMailRow(p: {
-  target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean; priorBodies?: unknown[];
+  target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean; priorBodies?: unknown[]; teamFrom?: boolean;
 }): any {
   const e = p.parsed || {};
   const fromAddr = normAddr(e.from && e.from.address) || normAddr(p.envFrom);
@@ -282,6 +296,7 @@ function buildMailRow(p: {
   let date = p.nowIso;
   if (e.date) { const d = new Date(e.date); if (!isNaN(d.getTime())) date = d.toISOString(); }
   const mid = String(e.messageId || '').trim().slice(0, 300) || null;
+  const auth = parseAuth(e.headers);
   return {
     target: p.target,
     kind: 'mail',
@@ -296,8 +311,11 @@ function buildMailRow(p: {
       quoted: q.s,
       files: p.files || [],
       skipped: p.skipped || [],
-      known: !!p.known,
-      auth: parseAuth(e.headers),   // 送信元の確かめ（SPF・DKIM・DMARC）
+      // 知っている差出人（信頼・前のやりとり）でも、送信元の確認に通らなければ「知らない」にする（2026-12・なりすまし対策）
+      known: !!p.known && (p.teamFrom || auth.ok || !auth.src),   // 確かめた結果そのものが無いときは今までどおり
+      auth,   // 送信元の確かめ（SPF・DKIM・DMARC）
+      replyTo: addrList(e.replyTo).slice(0, 5),   // ［返信］の行き先（差出人と違う会社ならすり替えの警告）
+      pay: payChange(e.subject, sg.body),          // 振込先・口座の変更の話（警告・AI の自動反映をしない）
       qdrop: !!(p.dropQuoted && sp.quoted),
       sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
@@ -483,7 +501,7 @@ function summaryInput(rows: any[], p: { today: string }): { text: string; n: num
     if (r.kind === 'note') return '[' + when + '] 社内の書き込み：' + maskForAi(r.body).replace(/\s+/g, ' ').slice(0, 200);
     const m = r.mail || {}, a = r.ai || {};
     const who = maskForAi(m.name || '').slice(0, 40) || '（名前なし）';
-    const head = '[' + when + '] ' + (r.kind === 'sent' ? '自社から送ったメール' : 'メール（' + who + (m.known === false ? '・未確認の差出人' : '') + '）') + '「' + maskForAi(m.subject || '').slice(0, 80) + '」';
+    const head = '[' + when + '] ' + (r.kind === 'sent' ? '自社から送ったメール' : 'メール（' + who + (m.known === false ? '・未確認の差出人' : '') + (m.pay ? '・振込先の変更の話＝電話で確認が必要' : '') + '）') + '「' + maskForAi(m.subject || '').slice(0, 80) + '」';
     let t = a.sum ? '要点：' + squash(a.sum) : '本文の頭：' + maskForAi(r.body || '').replace(/\s+/g, ' ').slice(0, 300);
     const chg = Array.isArray(a.chg) ? a.chg : [];
     if (chg.length) t += ' ／変更：' + chg.map((c: any) => squash(c.i) + (c.f ? ' ' + squash(c.f) + '→' : ' →') + squash(c.t)).join('、');
@@ -725,7 +743,8 @@ Deno.serve(async (req: Request) => {
     const { data: same } = fromAddr ? await admin.from('ops_chat').select('body').eq('target', box.target).eq('kind', 'mail').eq('created_by', fromAddr)
       .order('created_at', { ascending: false }).limit(10) : { data: [] };
     const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso,
-      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)), priorBodies: (same || []).map((r: any) => r.body) });
+      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)), priorBodies: (same || []).map((r: any) => r.body),
+      teamFrom: teamEmails.includes(fromAddr) });
     const { data: ins, error } = await admin.from('ops_chat').insert(row).select('id');
     if (error) {
       if (put.length) await admin.storage.from(BUCKET).remove(put);
