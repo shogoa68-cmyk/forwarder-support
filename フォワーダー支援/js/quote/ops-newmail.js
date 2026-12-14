@@ -12,6 +12,9 @@
  *     ・チャットの中に「ここから上が新しいメール」の線（js/quote/ops-mail.js が window.opsNewReadAt を使う）
  *     ・パソコンへの通知：「急ぎだけ」（既定・js/quote/ops-urgent.js）／「新着ぜんぶ」を一覧で選ぶ（この端末）
  *   読み込みは 1 分に 1 回（画面に戻ったときも）。本文・引用は読まない
+ *   📖 最近読んだ（2026-12・ユーザーの選択「見返す一覧＋［未読に戻す］」）：一覧の切り替え［新着 N｜最近読んだ］。
+ *     直近 7 日に届いて既読になったメール（自社の人のメールは除く・対応済みは印つき）を新しい順に。［未読に戻す］は
+ *     ops_mail_reads に target='!<メールの id>'（その時刻）を書く＝その案件を次に開くまで、そのメールを新着に数える（SQL 不要）
  * ============================================================ */
 (function () {
   'use strict';
@@ -23,7 +26,8 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const dt = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
   const ms = v => { const t = Date.parse(v || ''); return isNaN(t) ? 0 : t; };
-  const S = { doneCols: ',urgent_ack,handled', reads: null, local: false, list: [], busy: false, timer: null, open: false, first: true, readsAt: 0 };
+  const S = { doneCols: ',urgent_ack,handled', reads: null, local: false, list: [], old: [], tab: 'new', busy: false, timer: null, open: false, first: true, readsAt: 0 };
+  const OLD_MAX = 40;
 
   // ---- 読んだ記録 ----
   function lsGet() { try { return JSON.parse(localStorage.getItem(LS_READ) || '{}') || {}; } catch (e) { return {}; } }
@@ -83,9 +87,14 @@
       if (!S.reads || Date.now() - S.readsAt > 5 * 60e3) await loadReads();   // ほかの端末で読んだ分も 5 分ごとに取り込む
       const rows = await loadMails(); if (!rows) { paint(); return; }
       // チームのだれかが対応した（handled／急ぎの urgent_ack）メールは、ほかの人の新着からも外す（2026-12 ユーザーの判断・印はチャットに残る）
-      const list = rows.filter(r => (!r.kind || r.kind === 'mail') && r.target && ms(r.created_at) > readAt(r.target) && !r.handled && !r.urgent_ack && !isTeam(r));
+      // ［未読に戻す］を押したメール（'!<id>' の時刻がその案件を読んだ時刻より新しい）も新着に数える
+      const R = S.reads || {}, unr = r => (R['!' + r.id] || 0) > readAt(r.target);
+      const mine = rows.filter(r => (!r.kind || r.kind === 'mail') && r.target && !isTeam(r));
+      const isNew = r => unr(r) || (ms(r.created_at) > readAt(r.target) && !r.handled && !r.urgent_ack);
+      const list = mine.filter(isNew);
       notifyNew(list);
       S.list = list;
+      S.old = mine.filter(r => !isNew(r)).slice(0, OLD_MAX);   // 📖 最近読んだ（新しい順）
       paint();
     } catch (e) { /* 次の回にまた読む */ }
     finally { S.busy = false; }
@@ -149,9 +158,10 @@
     const b = ensureBtn();
     if (b) {
       const n = S.list.length;
-      b.hidden = !n || !loggedIn();
-      b.textContent = '✉ 新着 ' + n;
-      b.title = n ? '新しく届いたメールが ' + n + ' 通あります' : '';
+      b.hidden = (!n && !S.old.length) || !loggedIn();   // 新着が無くても、最近読んだメールがあれば［✉］を残す（見返せるように）
+      b.classList.toggle('is-zero', !n);
+      b.textContent = n ? '✉ 新着 ' + n : '✉';
+      b.title = n ? '新しく届いたメールが ' + n + ' 通あります' : '新着はありません（最近読んだメールを見返せます）';
     }
     paintChips();
     if (S.open) renderPop();
@@ -165,9 +175,13 @@
       '<button type="button" data-onew-a="mode" data-v="all" aria-pressed="' + (m === 'all') + '">✉ 新着ぜんぶ</button></span>' +
       (perm === 'default' ? '<button type="button" class="opm-btn" data-onew-a="perm">🔔 通知を許可する</button>' : perm === 'denied' ? '<small class="onew-off">🔕 このブラウザでは通知が止められています</small>' : '') + '</div>';
     const where = S.local ? '<p class="onew-note">読んだ記録はこの端末だけに残しています（サーバーの準備がまだのため）。</p>' : '';
+    const tab = S.tab === 'old' ? 'old' : 'new';
+    const tabs = '<div class="onew-tabs" role="tablist"><button type="button" role="tab" data-onew-a="tab" data-v="new" aria-selected="' + (tab === 'new') + '">新着 ' + S.list.length + '</button>' +
+      '<button type="button" role="tab" data-onew-a="tab" data-v="old" aria-selected="' + (tab === 'old') + '">📖 最近読んだ</button></div>';
+    if (tab === 'old') return head + tabs + oldHtml() + where;
     const G = groups();
-    if (!G.length) return head + opt + '<p class="ourg-none">新しいメールはありません。</p>' + where;
-    return head + opt + '<ul class="ourg-l">' + G.map(g => {
+    if (!G.length) return head + tabs + opt + '<p class="ourg-none">新しいメールはありません。</p>' + where;
+    return head + tabs + opt + '<ul class="ourg-l">' + G.map(g => {
       const ml = rowMail(g.last), t = titleOf(g.t) || '（案件名なし）';
       return '<li class="ourg-i onew-i" data-t="' + esc(g.t) + '">' +
         '<div class="ourg-t"><b>' + esc(t) + '</b><span class="onew-n">' + g.n + ' 通</span></div>' +
@@ -176,6 +190,32 @@
         '<div class="ourg-a"><button type="button" class="opm-link" data-onew-a="open" data-t="' + esc(g.t) + '">チャットで開く ›</button>' +
         '<button type="button" class="opm-link" data-onew-a="read" data-t="' + esc(g.t) + '">読んだことにする</button></div></li>';
     }).join('') + '</ul><div class="onew-foot"><button type="button" class="opm-btn" data-onew-a="readall">✓ 全部読んだことにする</button></div>' + where;
+  }
+  // 📖 最近読んだメール（1 通ずつ・新しい順）
+  const HOW = { reply: '返信', mail: 'メール', button: 'ボタン' };
+  const nm = e => (e && typeof window.cloudNameFor === 'function') ? (window.cloudNameFor(e) || e) : (e || '');
+  function oldHtml() {
+    if (!S.old.length) return '<p class="ourg-none">直近 ' + DAYS + ' 日に読んだメールはありません。</p>';
+    return '<ul class="ourg-l onew-old">' + S.old.map(r => {
+      const ml = rowMail(r), t = titleOf(r.target) || '（案件名なし）', R = S.reads || {}, rd = R[r.target] || 0;
+      const h = r.handled || r.urgent_ack;
+      return '<li class="ourg-i onew-o" data-id="' + esc(r.id) + '" data-t="' + esc(r.target) + '">' +
+        '<div class="ourg-t"><b>' + esc(t) + '</b>' + (h ? '<span class="onew-done">✓ 対応済み（' + esc(nm(h.by)) + (HOW[h.how] ? '・' + HOW[h.how] : '') + '）</span>' : '') + '</div>' +
+        '<div class="ourg-m">' + esc(ml.subject || '（件名なし）') + '</div>' +
+        '<div class="ourg-m"><small>' + esc(ml.name || ml.from || '') + ' ・ 届いた ' + esc(dt(r.created_at)) + (rd >= ms(r.created_at) ? ' ・ 読んだ ' + esc(dt(new Date(rd).toISOString())) : '') + '</small></div>' +
+        '<div class="ourg-a"><button type="button" class="opm-link" data-onew-a="open" data-t="' + esc(r.target) + '">チャットで開く ›</button>' +
+        '<button type="button" class="opm-link" data-onew-a="unread" data-id="' + esc(r.id) + '">未読に戻す</button></div></li>';
+    }).join('') + '</ul>';
+  }
+  // 未読に戻す：そのメールだけ、案件を次に開くまで新着に数える
+  async function markUnread(id) {
+    const r = S.old.find(x => x.id === id); if (!r) return;
+    if (!S.reads) { try { await loadReads(); } catch (e) { return; } }
+    await put(['!' + id], Math.max(Date.now(), readAt(r.target) + 1));
+    S.old = S.old.filter(x => x.id !== id);
+    S.list = [r].concat(S.list).sort((a, b) => ms(b.created_at) - ms(a.created_at));
+    paint();
+    if (typeof window.showToast === 'function') window.showToast('未読に戻しました：' + (rowMail(r).subject || '（件名なし）'), 'success');
   }
   function renderPop() { const p = document.getElementById('onewPop'); if (p) p.innerHTML = popHtml(); }
   function openPop() {
@@ -196,13 +236,16 @@
     if (!t) return;
     if (!S.reads) { try { await loadReads(); } catch (e) { return; } }
     await put([t], Date.now());
+    const gone = S.list.filter(r => r.target === t);
     S.list = S.list.filter(r => r.target !== t);
+    S.old = gone.concat(S.old).sort((a, b) => ms(b.created_at) - ms(a.created_at)).slice(0, OLD_MAX);
     paint();
   }
   async function markAll() {
     if (!S.reads) { try { await loadReads(); } catch (e) { return; } }
     const now = Date.now();
     await put([BASE].concat(groups().map(g => g.t)), now);
+    S.old = S.list.concat(S.old).sort((a, b) => ms(b.created_at) - ms(a.created_at)).slice(0, OLD_MAX);
     S.list = []; paint();
   }
 
@@ -214,6 +257,8 @@
       else if (a === 'open') openChat(b.dataset.t);
       else if (a === 'read') markRead(b.dataset.t);
       else if (a === 'readall') markAll();
+      else if (a === 'tab') { S.tab = b.dataset.v === 'old' ? 'old' : 'new'; renderPop(); }
+      else if (a === 'unread') markUnread(b.dataset.id);
       else if (a === 'mode') { try { localStorage.setItem(LS_MODE, b.dataset.v === 'all' ? 'all' : 'urgent'); } catch (er) { /* 同上 */ } renderPop(); }
       else if (a === 'perm' && canNotify()) Promise.resolve(Notification.requestPermission()).catch(() => {}).then(renderPop);
       return;
