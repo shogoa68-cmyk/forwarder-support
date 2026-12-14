@@ -60,7 +60,8 @@
     reportKeys: function (o) {
       o = o || {};
       return post({ action: 'write', op: 'report_keys', dry: o.dry === true, reportType: o.reportType === 'bkr' ? 'bkr' : 'si', tradeNo: String(o.tradeNo || ''),
-        vesselName: String(o.vesselName || ''), voyageNo: String(o.voyageNo || ''), bookingNo: String(o.bookingNo || ''), blNo: String(o.blNo || ''), containers: Array.isArray(o.containers) ? o.containers : [] });
+        vesselName: String(o.vesselName || ''), voyageNo: String(o.voyageNo || ''), bookingNo: String(o.bookingNo || ''), blNo: String(o.blNo || ''), containers: Array.isArray(o.containers) ? o.containers : [],
+        si: o.si && typeof o.si === 'object' && o.reportType !== 'bkr' ? o.si : undefined });   // si＝AI で読んで確かめた SI の内容（js/ship-doc-ai.js・船積依頼書だけ）
     },
     // ---- 画面向けの入口（名前と取り方をここに集める） ----
     tradesSearch: function (query) { return this.get('/API/v2/Trades/Search', query); },

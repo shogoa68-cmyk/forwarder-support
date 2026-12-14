@@ -1400,3 +1400,7 @@ body.omn-on #fbQuickFab, body.omn-on #fbFabHint, body.omn-on #fbHelpCard { displ
 .oid-sd-sum { flex: 1 1 260px; font-size: var(--text-sm, 13px); color: var(--text, #1d2939); }
 .oid-sd-sum.is-empty { color: var(--text-muted, #667085); font-size: var(--text-xs, 12px); }
 .oid-sd-sum small { color: var(--text-muted, #667085); }
+/* SI の中身も書き込む（AI で読んで確かめた SI があるときだけ） */
+.oid-repw-si { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0 4px; padding: 8px 10px; border: 1px solid #b7d3c4; border-radius: 6px; background: #f2faf5; font-size: var(--text-sm, 13px); cursor: pointer; flex-wrap: wrap; }
+.oid-repw-si input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; }
+.oid-repw-si small { color: #475467; flex-basis: 100%; padding-left: 26px; }

@@ -3776,10 +3776,21 @@
       '<div class="oid-repw-r"><label><span>帳票</span><select class="oid-repw-type">' + types.map(t => '<option value="' + t + '"' + (t === sel ? ' selected' : '') + '>' + esc(REP_W[t].name) + '</option>').join('') + '</select></label></div>';
     h += items.length ? '<ul class="oid-repw-ul">' + items.map(x => '<li><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></li>').join('') + '</ul>'
       : '<p class="oid-ferr">書き込む番号がありません。上の「手がかり」に本船名・ブッキング番号などを入れてください。</p>';
+    // AI で読んで確かめた SI（js/ship-doc-ai.js で保存したもの）があれば、その中身も書ける（船積依頼書だけ）
+    const sd = sel === 'si' ? repShipDoc(p) : null;
+    if (sd) {
+      const on = w.si !== false;
+      h += '<label class="oid-repw-si"><input type="checkbox" class="oid-repw-sick"' + (on ? ' checked' : '') + '> 📄 AI で読んだ SI の内容も書き込む<small>（荷送人・荷受人・着荷通知先・港・貨物の行 ' + sd.si.goods.length + '・コンテナ ' + sd.si.containers.length + (sd.at ? '・' + esc(String(sd.at).slice(0, 10)) + ' に保存' : '') + '）</small></label>';
+    }
     if (w.busy) h += '<p class="oj-hint">' + esc(w.busy) + '</p>';
     if (w.err) h += '<p class="oid-ferr">' + esc(w.err) + '</p>';
     if (w.done) h += '<p class="oid-ok">' + esc(w.done) + '</p>';
-    return h + '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oid="repw"' + (!items.length || w.busy ? ' disabled' : '') + '>📝 番号を書き込む（帳票を提出）</button></div></div>';
+    const can = items.length || (sd && w.si !== false);
+    return h + '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oid="repw"' + (!can || w.busy ? ' disabled' : '') + '>📝 ' + (sd && w.si !== false ? '番号と SI の内容を書き込む' : '番号を書き込む') + '（帳票を提出）</button></div></div>';
+  }
+  function repShipDoc(p) {
+    const x = shipDocsAll(p.kind, p.id)[p.n];
+    return x && x.si && typeof x.si === 'object' ? { si: Object.assign({ goods: [], containers: [] }, x.si), at: x.at || '' } : null;
   }
   async function repWrite(sec) {
     const p = _idp; if (!p || !p.trade || !p.trade.no || !isCpAdmin() || !window.CyberPort || (p.repw && p.repw.busy)) return;
@@ -3787,28 +3798,32 @@
     const type = selEl && REP_W[selEl.value] ? selEl.value : 'si';
     const set = q => { if (_idp === p) { p.repw = Object.assign({ type }, q); idRerender(); } };
     const k = repWriteKeys(p, type);
-    set({ busy: 'サイバーポートで、帳票と取引の相手先を確かめています…' });
+    const sdEl = sec.querySelector('.oid-repw-sick'), sd = type === 'si' ? repShipDoc(p) : null;
+    const withSi = !!(sd && (!sdEl || sdEl.checked));
+    if (withSi) k.si = sd.si;
+    set({ busy: 'サイバーポートで、帳票と取引の相手先を確かめています…', si: sd ? withSi : undefined });
     let plan;
     try { plan = await window.CyberPort.reportKeys(Object.assign({ dry: true }, k)); }
-    catch (e) { return set({ err: repErrText(e) }); }
-    if (!plan.changed || !plan.changed.length) return set({ done: '書き込む番号は、すでに' + REP_W[type].name + 'に入っています（変更なし）。' });
-    set({});
+    catch (e) { return set({ si: sd ? withSi : undefined, err: repErrText(e) }); }
+    if (!plan.changed || !plan.changed.length) return set({ si: sd ? withSi : undefined, done: (withSi ? '番号も SI の内容も' : '書き込む番号は') + '、すでに' + REP_W[type].name + 'に入っています（変更なし）。' });
+    set({ si: sd ? withSi : undefined });
+    const MAXL = 40, ch = plan.changed.length > MAXL ? plan.changed.slice(0, MAXL).concat(['…ほか ' + (plan.changed.length - MAXL) + ' 項目']) : plan.changed;
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({
-      title: 'サイバーポートに番号を書き込みますか？',
+      title: withSi ? 'サイバーポートに SI を書き込んで提出しますか？' : 'サイバーポートに番号を書き込みますか？',
       lines: ['取引：' + p.trade.no, '帳票：' + REP_W[type].name + (plan.existing ? '（いまある帳票を直して提出）' : '（新しく作って提出）')]
-        .concat(plan.changed.map(c => '・' + c))
+        .concat(['変わる所（' + plan.changed.length + ' 項目・前 → 後）：']).concat(ch.map(c => '・' + c))
         .concat(['いまこの取引には自社の組織だけが加わっているため、相手先には届きません。']),
       irreversible: '提出した帳票は、このアプリからは消せません（直すときはもう一度提出し直します）。',
       okLabel: '書き込む' }) : false;
     if (!ok) return;
-    set({ busy: 'サイバーポートに書き込んでいます（帳票を' + (plan.existing ? 'ロック → 更新 → 提出' : '作成 → 更新 → 提出') + '）…' });
+    set({ si: sd ? withSi : undefined, busy: 'サイバーポートに書き込んでいます（帳票を' + (plan.existing ? 'ロック → 更新 → 提出' : '作成 → 更新 → 提出') + '）…' });
     try {
       const r = await window.CyberPort.reportKeys(k);
-      set({ done: r.noChange ? '変更はありませんでした。' : '✓ ' + REP_W[type].name + 'を提出しました（' + (r.changed || []).length + ' 項目）。' });
-      toast('🛰 サイバーポートに番号を書き込みました', 'success', 4500);
+      set({ si: sd ? withSi : undefined, done: r.noChange ? '変更はありませんでした。' : '✓ ' + REP_W[type].name + 'を提出しました（' + (r.changed || []).length + ' 項目）。' });
+      toast(withSi ? '🛰 サイバーポートに SI を書き込んで提出しました' : '🛰 サイバーポートに番号を書き込みました', 'success', 4500);
       if (r.logged === false) toast('⚠️ 書き込めましたが、記録（cp_write_log）を残せませんでした：' + (r.logError || '理由不明'), 'warn', 9000);
       repLoad(p.kind, p.id, p.n);
-    } catch (e) { set({ err: repErrText(e) }); }
+    } catch (e) { set({ si: sd ? withSi : undefined, err: repErrText(e) }); }
   }
   function repErrText(e) {
     const c = e && e.code;
@@ -3948,6 +3963,13 @@
   document.addEventListener('change', e => {
     const t = e.target; if (!t.classList) return;
     const sec = t.closest && t.closest('.oid-sec'); if (!sec) return;
+    if (t.classList.contains('oid-repw-type') || t.classList.contains('oid-repw-sick')) {   // 帳票の種類・SI の中身も書くか → ボタンの文字を合わせる
+      if (!_idp || _idp.kind !== sec.dataset.oidKind || _idp.id !== sec.dataset.oidId) return;
+      const ty = sec.querySelector('.oid-repw-type'), ck = sec.querySelector('.oid-repw-sick');
+      const w = _idp.repw || {};
+      _idp.repw = Object.assign({}, w, { type: ty ? ty.value : w.type, si: ck ? ck.checked : w.si, err: '', done: '' });
+      idRerender(); return;
+    }
     if (t.classList.contains('oid-in')) idSave(sec.dataset.oidKind, sec.dataset.oidId, +t.dataset.oidN, t.value);
     else if (t.classList.contains('oid-k')) {
       const n = +t.dataset.oidN, box = sec.querySelector('.oid-keys[data-oid-n="' + n + '"]'), k = {};
