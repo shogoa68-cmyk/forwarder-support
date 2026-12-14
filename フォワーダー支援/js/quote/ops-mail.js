@@ -120,7 +120,8 @@
     $('omcModal').hidden = false;
     render();
     const inp = $('omcIn'); if (inp) setTimeout(() => inp.focus(), 0);
-    await load();
+    await Promise.all([load(), ownLoad()]);
+    render();
     startLive();
   }
   function close() {
@@ -278,11 +279,22 @@
   function regFormHtml(m, w) {
     const ml = m.mail || {}, parties = typeof window.opsCaseParties === 'function' ? (window.opsCaseParties(S.target) || {}) : {};
     const f = S.regField || ((parties.cust || []).length ? 'customer' : 'sv');
+    const kindSel = '<label>種類 <select id="omcRegF"><option value="customer"' + (f === 'customer' ? ' selected' : '') + '>お客様</option><option value="sv"' + (f === 'sv' ? ' selected' : '') + '>サブコン</option><option value="own"' + (f === 'own' ? ' selected' : '') + '>自社</option></select></label>';
+    if (f === 'own') {   // 自社：会社のドメインごと（フリーメールはアドレスだけ）。チームの設定なので管理者だけが登録できる
+      const em = String(ml.from || '').toLowerCase(), d = window.OpsSender ? window.OpsSender.domOf(em) : '', free = !d || (window.OpsSender && window.OpsSender.FREE.has(d));
+      return '<div class="omc-reg" role="group" aria-label="自社として登録"><b>' + esc(ml.from || '') + ' を自社として登録</b>' + kindSel +
+        (free ? '<p class="omc-reg-note">フリーメールのため、このアドレスだけを自社にします。</p>'
+          : '<span class="omc-reg-r"><label><input type="radio" name="omcRegOwn" value="dom" checked> @' + esc(d) + ' の人はみんな自社</label>' +
+            '<label><input type="radio" name="omcRegOwn" value="addr"> このアドレスだけ</label></span>') +
+        '<span class="omc-reg-acts"><button type="button" class="opm-btn opm-btn-pri" data-omc="regsave" data-id="' + esc(m.id) + '">登録する</button>' +
+        '<button type="button" class="opm-link" data-omc="regx">やめる</button></span>' +
+        '<small>チーム全体の設定です（管理者だけが登録できます）。次から、このメールは「自社」と分かり、なりすましの注意も出なくなります。</small></div>';
+    }
     const list = (typeof window.mdGetAll === 'function' ? window.mdGetAll(f) : []).map(x => x.value).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ja'));
     const pre = f === 'customer' ? (parties.cust || [])[0] : (parties.sv || [])[0];
     const opts = list.map(v => '<option value="' + esc(v) + '"' + (v === pre ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
     return '<div class="omc-reg" role="group" aria-label="担当者として登録"><b>' + esc(ml.from || '') + ' を担当者として登録</b>' +
-      '<label>種類 <select id="omcRegF"><option value="customer"' + (f === 'customer' ? ' selected' : '') + '>お客様</option><option value="sv"' + (f === 'sv' ? ' selected' : '') + '>サブコン</option></select></label>' +
+      kindSel +
       '<label>会社 <select id="omcRegC">' + (opts || '<option value="">（マスターに会社がありません）</option>') + '</select></label>' +
       '<label>名前 <input type="text" id="omcRegN" maxlength="60" value="' + esc(ml.name || '') + '"></label>' +
       '<span class="omc-reg-acts"><button type="button" class="opm-btn opm-btn-pri" data-omc="regsave" data-id="' + esc(m.id) + '"' + (list.length ? '' : ' disabled') + '>登録する</button>' +
@@ -291,6 +303,7 @@
   }
   async function regSave(id) {
     const m = S.list.find(x => x.id === id); if (!m) return;
+    if (($('omcRegF') || {}).value === 'own') return ownSave(m);
     const f = ($('omcRegF') || {}).value || 'customer', co = ($('omcRegC') || {}).value || '', nm = (($('omcRegN') || {}).value || '').trim();
     const em = String((m.mail || {}).from || '').trim().toLowerCase();
     if (!co || !em) return;
@@ -308,6 +321,44 @@
     render();
     if (typeof window.opsAiSync === 'function') Promise.resolve(window.opsAiSync()).then(() => render(), () => {});
   }
+  // ---- 自社のドメイン・アドレス（チームの設定 app_settings・key='own_mail'・value={domains:[], addrs:[]}）----
+  // 読むのはチームのメンバー、書けるのは管理者だけ（docs/sql/app-settings.sql の決まり）。OpsSender が window.__opsOwnMail を見る
+  let ownAt = 0;
+  async function ownLoad(force) {
+    const c = client(); if (!c || (!force && Date.now() - ownAt < 60000)) return;
+    ownAt = Date.now();
+    try {
+      const { data, error } = await c.from('app_settings').select('value').eq('key', 'own_mail').limit(1);
+      if (error) return;
+      const v = (data && data[0] && data[0].value) || {};
+      window.__opsOwnMail = { domains: Array.isArray(v.domains) ? v.domains : [], addrs: Array.isArray(v.addrs) ? v.addrs : [] };
+      if (window.OpsSender) window.OpsSender.reset();
+    } catch (e) { /* 何もしない（自社の登録が無いだけ） */ }
+  }
+  window.opsOwnMailLoad = ownLoad;
+  async function ownSave(m) {
+    const c = client(); if (!c) return;
+    const em = String((m.mail || {}).from || '').trim().toLowerCase(); if (!em) return;
+    const d = window.OpsSender ? window.OpsSender.domOf(em) : '', free = !d || (window.OpsSender && window.OpsSender.FREE.has(d));
+    const pick = document.querySelector('input[name="omcRegOwn"]:checked');
+    const byDom = !free && (!pick || pick.value === 'dom');
+    await ownLoad(true);
+    const cur = window.__opsOwnMail || { domains: [], addrs: [] };
+    const v = { domains: cur.domains.slice(), addrs: cur.addrs.slice() };
+    if (byDom) { if (!v.domains.includes(d)) v.domains.push(d); } else if (!v.addrs.includes(em)) v.addrs.push(em);
+    const { data, error } = await c.from('app_settings').upsert({ key: 'own_mail', value: v }, { onConflict: 'key' }).select('key');
+    if (error || (Array.isArray(data) && !data.length)) {
+      const denied = !!error && (error.code === '42501' || /row-level security|permission/i.test(error.message || ''));
+      toast(denied ? '自社の登録は管理者だけができます。管理者に頼んでください' : '登録できませんでした：' + ((error && (error.message || error.code)) || ''), 'error');
+      return;
+    }
+    window.__opsOwnMail = v;
+    if (window.OpsSender) window.OpsSender.reset();
+    S.reg = ''; toast('自社として登録しました：' + (byDom ? '@' + d : em), 'success');
+    render();
+    if (typeof window.opsAiSync === 'function') Promise.resolve(window.opsAiSync()).then(() => render(), () => {});
+  }
+
   function noteHtml(m) {
     const mine = m.created_by && m.created_by === me();
     return '<li class="omc-m is-note' + (mine ? ' is-mine' : '') + '" data-id="' + esc(m.id) + '"><div class="omc-m-h"><span class="omc-ic" aria-hidden="true">💬</span><span class="omc-who">' + esc(nameOf(m.created_by)) + '</span>' +
@@ -440,6 +491,7 @@
   const QB = new Map();   // target → { box, mails, missing }
   window.opsMailQuoteLoad = async function (target) {
     const c = client(); if (!c || !target) return { box: null, mails: [], missing: false };
+    ownLoad();
     try {
       const [bx, ch] = await Promise.all([
         c.from('ops_mailboxes').select('token,target,active,trusted').eq('target', target).limit(1),

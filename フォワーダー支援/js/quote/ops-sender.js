@@ -28,11 +28,16 @@
   const ROLE_FIELD = { customer: 'cust', sv: 'sv' };
 
   // 照らし合わせの表を作る
-  //   team＝[メール]、nameOf(email)→名前、masters＝{ customer:[{value, details}], sv:[...] }、ownDomains＝自社のドメイン（名簿から自動）
+  //   team＝[メール]、nameOf(email)→名前、masters＝{ customer:[{value, details}], sv:[...] }、ownDomains＝自社のドメイン（名簿から自動）、own＝{domains, addrs}（自社として登録したもの）
   function build(o) {
     o = o || {};
     const team = new Map(), byMail = new Map(), byDom = new Map(), byName = new Map(), ownDom = new Set();
     (o.team || []).forEach(e => { const k = norm(e); if (!k) return; team.set(k, (o.nameOf && o.nameOf(e)) || ''); const d = domOf(k); if (!isFree(d)) ownDom.add(d); });
+    // 「自社」として登録したドメイン・アドレス（チームの設定 app_settings の own_mail・管理者が［担当者として登録する → 自社］で足す）
+    const ownAddr = new Set();
+    const own = o.own || {};
+    (own.domains || []).forEach(d => { d = String(d || '').trim().toLowerCase().replace(/^@/, ''); if (d && !isFree(d)) ownDom.add(d); });
+    (own.addrs || []).forEach(a => { const k = norm(a); if (k) ownAddr.add(k); });
     Object.keys(o.masters || {}).forEach(field => {
       (o.masters[field] || []).forEach(m => {
         if (!m || !m.value) return;
@@ -49,7 +54,7 @@
         });
       });
     });
-    return { team, byMail, byDom, byName, ownDom };
+    return { team, byMail, byDom, byName, ownDom, ownAddr };
   }
 
   // ml＝メール（ops_chat.mail＝{from, name, known, auth}）、ctx＝{ cust:[案件のお客様名], sv:[案件のサブコン名], canon(field, 名前)→代表名 }
@@ -60,7 +65,7 @@
     const r = { role: '', field: '', company: '', person: '', honor: '', inCase: null, warn: [], auth: '', auto: false, from, name: disp };
     if (idx.team.has(from)) { r.role = 'team'; r.person = idx.team.get(from) || disp; }
     else if (idx.byMail.has(from)) { const h = idx.byMail.get(from); Object.assign(r, { role: 'contact', field: h.field, company: h.company, person: h.person || disp, honor: h.honor }); }
-    else if (!isFree(dom) && idx.ownDom.has(dom)) { r.role = 'teamdom'; r.person = disp; }
+    else if ((idx.ownAddr && idx.ownAddr.has(from)) || (!isFree(dom) && idx.ownDom.has(dom))) { r.role = 'teamdom'; r.person = disp; }
     else if (!isFree(dom) && idx.byDom.has(dom)) {
       const l = idx.byDom.get(dom);
       // 同じドメインの会社が複数あるときは、この案件の関係者を先に
@@ -91,7 +96,7 @@
   function label(r) {
     const per = r.person ? r.person + (r.honor === 'none' ? '' : r.role === 'team' || r.role === 'teamdom' ? '' : ' 様') : '';
     if (r.role === 'team') return { ic: '👤', cls: 'team', t: '自社：' + (r.person || r.from) };
-    if (r.role === 'teamdom') return { ic: '👤', cls: 'team', t: '自社のアドレス（名簿に無い人）' + (per ? '：' + per : '') };
+    if (r.role === 'teamdom') return { ic: '👤', cls: 'team', t: '自社' + (per ? '：' + per : '（名簿に無い人）') };
     const kind = r.field === 'sv' ? 'サブコン' : 'お客様';
     if (r.role === 'contact') return { ic: r.field === 'sv' ? '🤝' : '🙋', cls: r.field === 'sv' ? 'sv' : 'cust', t: kind + '：' + r.company + (per ? ' ' + per : '') };
     if (r.role === 'domain') return { ic: r.field === 'sv' ? '🤝' : '🙋', cls: r.field === 'sv' ? 'sv' : 'cust', t: kind + '：' + r.company + 'の方' + (r.person ? '（' + r.person + '・担当者は未登録）' : '（担当者は未登録）') };
@@ -107,7 +112,7 @@
     const get = f => { try { return typeof w.mdGetAll === 'function' ? w.mdGetAll(f) : []; } catch (e) { return []; } };
     let team = [];
     try { team = typeof w.cloudTeamMembers === 'function' ? w.cloudTeamMembers() : []; } catch (e) { team = []; }
-    _cache = build({ team, nameOf: e => { try { return typeof w.cloudNameFor === 'function' ? w.cloudNameFor(e) : ''; } catch (x) { return ''; } }, masters: { customer: get('customer'), sv: get('sv') } });
+    _cache = build({ team, nameOf: e => { try { return typeof w.cloudNameFor === 'function' ? w.cloudNameFor(e) : ''; } catch (x) { return ''; } }, masters: { customer: get('customer'), sv: get('sv') }, own: w.__opsOwnMail || null });
     _at = Date.now();
     return _cache;
   }

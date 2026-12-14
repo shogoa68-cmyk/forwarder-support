@@ -299,7 +299,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       mail: { from, name, subject: '件名', date: '2026-12-13T01:00:00.000Z', known: false, files: [], auth } }, extra || {});
     await P.evaluate(rows => { window.__db.ops_chat = rows; }, [
       ml('W1', 'yamada@cust.jp', '山田', OK), ml('W2', 'kato@cust.jp', '加藤', OK), ml('W3', 'tanaka@x.com', '田中', OK), ml('W4', 'yamada@cust.jp', '山田', NG),
-      ml('W5', 'yamada@evil.jp', '山田 太郎', OK), ml('W6', 'who@free.example', '誰か', UNK), ml('W7', 'sato@y-unso.jp', '佐藤', UNK)]);
+      ml('W5', 'yamada@evil.jp', '山田 太郎', OK), ml('W6', 'who@free.example', '誰か', UNK), ml('W7', 'sato@y-unso.jp', '佐藤', UNK), ml('W8', 's-aoki@jctyo.co.jp', '青木', OK)]);
     await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(600);
     await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(600);
     const wc = id => T('#omcList .omc-m[data-id="' + id + '"] .omc-wl');
@@ -317,6 +317,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const md = await P.evaluate(() => window.__db.master_details.filter(x => x.field === 'customer' && x.value === 'X社').pop());   // 試験の偽物は upsert を足すだけなので、最後の行
     ok('登録：マスターの担当者にメールを足す', !!md && md.details.contacts.some(c => c.email === 'who@free.example' && c.name === '誰かさん'), md);
     ok('登録：その場で「お客様：X社 誰かさん」と分かる', /お客様：X社 誰かさん/.test(await wc('W6') || ''), await wc('W6'));
+    // 自社として登録（会社のドメインごと・チームの設定 app_settings）
+    ok('自社：登録の前は「だれか分かりません」', /だれか分かりません/.test(await wc('W8') || ''), await wc('W8'));
+    await C('#omcList .omc-m[data-id="W8"] [data-omc="reg"]'); await P.waitForTimeout(200);
+    ok('自社：種類に「自社」がある', !!(await P.$('#omcRegF option[value="own"]')));
+    await P.evaluate(() => { const f = document.getElementById('omcRegF'); f.value = 'own'; f.dispatchEvent(new Event('change', { bubbles: true })); }); await P.waitForTimeout(200);
+    ok('自社：［@jctyo.co.jp の人はみんな自社］［このアドレスだけ］', /@jctyo\.co\.jp の人はみんな自社/.test(await T('#omcList .omc-reg') || '') && !!(await P.$('#omcList input[name="omcRegOwn"][value="addr"]')), await T('#omcList .omc-reg'));
+    await C('#omcList [data-omc="regsave"]'); await P.waitForTimeout(700);
+    const own = await P.evaluate(() => (window.__db.app_settings || []).filter(x => x.key === 'own_mail').pop());
+    ok('自社：チームの設定に会社のドメインを入れる', !!own && JSON.stringify(own.value.domains) === '["jctyo.co.jp"]', own);
+    ok('自社：その場で「👤 自社：青木」と分かり、注意が消える', /👤 自社：青木/.test(await wc('W8') || '') && !(await P.$('#omcList .omc-m[data-id="W8"].is-unk')), await T('#omcList .omc-m[data-id="W8"]'));
     // AI の自動反映：だれか分かる＋送信元を確認済みだけ
     const aiOf = q => ({ v: 1, sum: 's', dls: [{ k: 'cy_cut', g: -1, d: '2026-12-18', t: '', q }], steps: [] });
     await P.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); document.querySelector('#opmModal [data-opm="close"]').click(); });

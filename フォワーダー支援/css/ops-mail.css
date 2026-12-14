@@ -126,3 +126,8 @@
 /* 一覧のカードの申し送り：アドレスの帯 */
 .ccc-mailstrip:empty { display: none; }
 .ccc-mailstrip .omc-qs { margin: 4px 0 6px; padding: 6px 8px; }
+/* 担当者として登録 → 自社 */
+.omc-reg-r { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
+.omc-reg-r label { display: inline-flex; align-items: center; gap: 4px; }
+.omc-reg-r input { min-height: auto; }
+.omc-reg-note { flex-basis: 100%; margin: 0; color: var(--text-muted, #667085); font-size: 12px; }
