@@ -481,6 +481,71 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await Q.ctx.close();
   }
 
+  // 📝 まとめ・🕘 変更履歴（2026-12）
+  {
+    const Q = await open(); const P = Q.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    const logs = () => P.evaluate(() => (window.__db.ops_change_log || []).map(r => ({ kind: r.kind, item: r.item, from: r.v_from, to: r.v_to, chat: r.chat_id, q: r.q, src: r.src, target: r.target })));
+    await P.evaluate(() => {
+      window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com';
+      window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [], ai_off: false,
+        summary: { v: 1, at: '2026-12-14T09:00:00Z', n: 1, by: 'auto', headline: 'CY カット 12/18・SI 待ち', done: ['ブッキング確定'], wait: ['山田様からの SI'], next: ['12/18 までに搬入'] } }];
+      window.__db.ops_chat = [{ id: 'H1', target: 'q:B1', kind: 'mail', body: 'ブッキング確定しました。CY カットは 12/18 です。ETD は 12/20 に変わりました。', created_by: 'yamada@cust.jp', created_at: new Date().toISOString(),
+        mail: { from: 'yamada@cust.jp', name: '山田', subject: 'Re: ブッキング', date: '2026-12-13T01:00:00.000Z', known: true, files: [] },
+        ai: { v: 1, sum: 'ブッキング確定・ETD 変更', dls: [{ k: 'cy_cut', g: -1, d: '2026-12-18', t: '', q: 'CY カットは 12/18 です。' }], steps: [], chg: [{ i: 'ETD', f: '12/18', t: '12/20', q: 'ETD は 12/20 に変わりました。' }] } }];
+    });
+    await P.evaluate(() => window.opsAiSync()); await P.waitForTimeout(600);
+    let L = await logs();
+    ok('変更履歴：AI が作業カードへ入れたら記録（🤖・根拠のメール・根拠の文・差出人）', L.some(r => r.kind === 'ai' && /CY/.test(r.item) && r.from === '' && r.to === '12/18' && r.chat === 'H1' && r.q === 'CY カットは 12/18 です。' && r.src === '山田' && r.target === 'q:B1'), L);
+    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(500);
+    await C('#opmModal .opm-chk[data-opm="toggle"][data-i="0"]'); await P.waitForTimeout(600);
+    L = await logs();
+    ok('変更履歴：人が作業を済みにしたら記録（✏・未着手→済み）', L.some(r => r.kind === 'edit' && /^☑ /.test(r.item) && r.from === '未着手' && r.to === '済み'), L);
+    await C('#opmModal [data-opm="close"]'); await P.waitForTimeout(300);
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+    ok('まとめ：チャットの上に「📝 まとめ」（一言・決まったこと・待っていること・次にやること）', /📝 まとめ/.test(await T('#omcSum') || '') && /CY カット 12\/18・SI 待ち/.test(await T('#omcSum')) && /決まったこと\s*ブッキング確定/.test(await T('#omcSum')) && /待っていること\s*山田様からの SI/.test(await T('#omcSum')) && /次にやること\s*12\/18 までに搬入/.test(await T('#omcSum')), await T('#omcSum'));
+    ok('まとめ：AI のまとめと分かる注意・［↻ 作り直す］', /AI のまとめです/.test(await T('#omcSum')) && !!(await P.$('#omcSum [data-omc="summake"]')));
+    ok('メール：AI が読んだ変更を出す（✏ ETD：12/18 → 12/20）', /✏ ETD：12\/18 → 12\/20/.test(await T('#omcList .omc-m.is-mail .omc-ai') || ''), await T('#omcList .omc-m.is-mail .omc-ai'));
+    ok('タブ：［💬 やりとり］［🕘 変更履歴 N］', /💬 やりとり/.test(await T('#omcTabs') || '') && /🕘 変更履歴\s*3/.test(await T('#omcTabs') || ''), await T('#omcTabs'));
+    await C('#omcTabs [data-omc="tab"][data-v="hist"]'); await P.waitForTimeout(400);
+    const H = await T('#omcList');
+    ok('変更履歴：AI・人・メールに書いてあった変更が並ぶ', /🤖 AI/.test(H) && /✏ 人/.test(H) && /✉ メール/.test(H) && /ETD：12\/18 → 12\/20/.test(H) && /作業カードには入れていません/.test(H), H);
+    ok('変更履歴：見ているあいだは書く欄を隠す', await P.evaluate(() => getComputedStyle(document.getElementById('omcSend')).display === 'none'));
+    await C('#omcList [data-omc="histgo"][data-id="H1"]'); await P.waitForTimeout(300);
+    ok('変更履歴：［元のメールを見る］でやりとりへ戻り、そのメールを光らせる', await P.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="H1"]'); return !!li && li.classList.contains('is-flash') && document.querySelector('#omcTabs .omc-tab.is-on').dataset.v === 'chat'; }));
+    // ［📝 まとめを作る］（まだまとめが無い）
+    await P.evaluate(() => {
+      window.__db.ops_mailboxes[0].summary = null; window.__sumReq = [];
+      const of = window.fetch;
+      window.fetch = async (u, init) => {
+        if (!String(u).includes('/functions/v1/ops-mail-in')) return of(u, init);
+        window.__sumReq.push(JSON.parse(init.body));
+        const summary = { v: 1, at: new Date().toISOString(), n: 1, by: 'me@x.com', headline: '作り直したまとめ', done: [], wait: [], next: ['お客様へ連絡'] };
+        window.__db.ops_mailboxes[0].summary = summary;
+        return new Response(JSON.stringify({ ok: true, result: 'ok', summary }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+    });
+    await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+    ok('まとめ：まだ無ければ［📝 まとめを作る］', /まだまとめはありません/.test(await T('#omcSum') || '') && !!(await P.$('#omcSum [data-omc="summake"]')), await T('#omcSum'));
+    await C('#omcSum [data-omc="summake"]'); await P.waitForTimeout(600);
+    ok('まとめ：押すと関数に頼んで（op=summary・この案件）、できたまとめを出す（作った人つき）', (await P.evaluate(() => JSON.stringify(window.__sumReq))) === JSON.stringify([{ op: 'summary', target: 'q:B1' }]) && /作り直したまとめ/.test(await T('#omcSum') || '') && /自分が作成/.test(await T('#omcSum') || ''), await T('#omcSum'));
+    // AI に読ませない案件
+    await P.evaluate(() => { window.__db.ops_mailboxes[0].ai_off = true; });
+    await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+    ok('まとめ：「AI に読ませない」案件は作らない（その旨を出す）', /AI に読ませない」設定のため、まとめは作りません/.test(await T('#omcSum') || ''), await T('#omcSum'));
+    // 変更履歴の表がまだ無い
+    await P.evaluate(() => { window.__missing.push('ops_change_log'); });
+    await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+    await P.evaluate(() => { window.__db.ops_chat[0].ai.chg = []; window.opsMailOpen('q:B1', '輸出FCL案件'); }); await P.waitForTimeout(900);
+    await C('#omcTabs [data-omc="tab"][data-v="hist"]'); await P.waitForTimeout(400);
+    ok('変更履歴：表がまだ無いときは案内（SQL ⑤）', /⑤ を実行すると記録が始まります/.test(await T('#omcList') || ''), await T('#omcList'));
+    ok('ページのエラーなし（まとめ・変更履歴）', Q.errs.length === 0, Q.errs);
+    await Q.ctx.close();
+  }
+
   // スマホ（指）でメールを送れる（2026-12・「スマホでメールのメッセージがスクロールできない」）
   {
     const longBody = Array.from({ length: 60 }, (_, i) => 'メール本文の ' + (i + 1) + ' 行目です。').join('\n');

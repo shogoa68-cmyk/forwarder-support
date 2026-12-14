@@ -358,10 +358,30 @@
 
   // ---------- 書き込み（同じ案件への書き込みは順番に） ----------
   let _queue = Promise.resolve();
+  // 🕘 変更履歴（2026-12）：保存の前と後を比べて、表 ops_change_log に書く（js/quote/ops-hist.js）。
+  //   表がまだ無い（SQL 未実行）ときは黙ってやめる。書けなくても保存は止めない
+  const HIST = { missing: false };
+  function histLog(target, before, after) {
+    try {
+      if (HIST.missing || !window.OpsHist || !target) return;
+      const rows = window.OpsHist.diff(before, after, { dlLabel });
+      if (!rows.length) return;
+      const c = client(); if (!c) return;
+      const body = rows.map(r => ({ target, kind: r.kind, item: r.item, v_from: r.from, v_to: r.to, chat_id: r.c || null, q: r.q || '', src: r.f || '' }));
+      Promise.resolve(c.from('ops_change_log').insert(body)).then(res => {
+        const e = res && res.error;
+        if (e && (e.code === '42P01' || e.code === 'PGRST205' || /ops_change_log/.test(e.message || ''))) HIST.missing = true;
+        if (!e) { try { document.dispatchEvent(new CustomEvent('ops:hist', { detail: { target } })); } catch (er) { /* 何もしない */ } }
+      }, () => {});
+    } catch (e) { /* 何もしない */ }
+  }
   function save(id, st, comment) {
     const run = async () => {
       if (typeof window.cloudWriteCaseFields !== 'function') return false;
-      return window.cloudWriteCaseFields(encodeURIComponent(id), { [FIELD]: JSON.stringify(st) }, { comment: comment || '' });
+      const r0 = rowById(id), sv0 = r0 ? savedOf(r0) : null, before = sv0 ? JSON.parse(JSON.stringify(sv0)) : null;   // まだ保存していない（ひな形のまま）なら作業の差は数えない
+      const ok = await window.cloudWriteCaseFields(encodeURIComponent(id), { [FIELD]: JSON.stringify(st) }, { comment: comment || '' });
+      if (ok) histLog('q:' + id, before, st);
+      return ok;
     };
     const p = _queue.then(run, run);
     _queue = p.catch(() => {});
@@ -1819,6 +1839,11 @@
         refreshAll(); return false;
       }
       const k = JOBS.list.findIndex(x => x.id === id); if (k >= 0) JOBS.list[k] = normJob(data[0]);
+      if (patch.data) {   // 🕘 変更履歴：進行そのもの（j:<id>）と、便ごと（j:<id>:<便 id>）
+        const bd = before.data || {}, ad = patch.data;
+        if (ad.st) histLog('j:' + id, bd.st, ad.st);
+        (ad.ships || []).forEach(sh => { if (sh && sh.id && sh.st) histLog('j:' + id + ':' + sh.id, ((bd.ships || []).find(x => x && x.id === sh.id) || {}).st, sh.st); });
+      }
       refreshAll(); return true;
     };
     const p = _queue.then(run, run);
