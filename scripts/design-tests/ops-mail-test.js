@@ -89,7 +89,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const ch = { on(ev, f, cb) { if (typeof cb === 'function') (window.__rt = window.__rt || []).push({ f, cb }); return ch; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return ch; }, track() { return Promise.resolve(); }, untrack() { return Promise.resolve(); }, unsubscribe() {}, send() { return Promise.resolve(); }, presenceState() { return {}; } };
       const user = { email: 'me@x.com', user_metadata: { full_name: '自分' } };
       const client = {
-        from: qb, rpc: name => Promise.resolve({ data: name === 'get_my_role' ? 'admin' : (name === 'quote_acquire_lock' ? 'OK' : null), error: null }), channel: () => ch, removeChannel() {},
+        from: qb, rpc: (name, a) => { (window.__rpc = window.__rpc || []).push({ name, a }); if (name === 'ops_chat_handled') { const v = a && a.p_undo ? null : { by: 'me@x.com', at: new Date().toISOString(), how: 'button' }; const r = (db.ops_chat || []).find(x => x.id === (a && a.p_id)); if (r) { r.handled = v; r.urgent_ack = v; } return Promise.resolve({ data: v, error: null }); } return Promise.resolve({ data: name === 'get_my_role' ? 'admin' : (name === 'quote_acquire_lock' ? 'OK' : null), error: null }); }, channel: () => ch, removeChannel() {},
         auth: { getSession: () => Promise.resolve({ data: { session: { user } } }), onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; }, signInWithOAuth() { return Promise.resolve({}); }, signOut() { return Promise.resolve({}); } },
         storage: { from: bk => ({ upload: async (path, f) => { (window.__obj = window.__obj || []).push({ bk, path, size: f && f.size }); return { error: null }; }, remove: async ps => { window.__obj = (window.__obj || []).filter(o => !ps.includes(o.path)); return { error: null }; }, createSignedUrls: async () => ({ data: [], error: null }), download: async path => ({ data: new Blob(['x'], { type: 'application/pdf' }), error: null }), createSignedUrl: async (path, sec, o) => { (window.__signed = window.__signed || []).push({ path, dl: !!(o && o.download) }); return { data: { signedUrl: 'http://127.0.0.1:1/' + path }, error: null }; } }) },
       };
@@ -623,7 +623,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // チャット：メールに 🔥 の札・［対応した］・対応済みの表示、帯の数
     await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(1200);
     ok('急ぎ：チャットのメールに 🔥 の札（理由・根拠・［対応した］）', /🔥 急ぎ：VGM を送る（期限 12\/15）/.test(await T('#omcList .omc-m[data-id="U2"] .omc-urg') || '') && !!(await P.$('#omcList .omc-m[data-id="U2"].is-urg [data-omc="urgack"]')), await T('#omcList .omc-m[data-id="U2"]'));
-    ok('急ぎ：対応済みのメールは「○○が対応済み」と［戻す］', /田中 が対応済み/.test(await T('#omcList .omc-m[data-id="U4"] .omc-urg.is-ack') || '') && !!(await P.$('#omcList .omc-m[data-id="U4"] [data-omc="urgundo"]')), await T('#omcList .omc-m[data-id="U4"] .omc-urg'));
+    ok('急ぎ：対応済みのメールは「○○が対応済み」と［戻す］', /田中 が対応/.test(await T('#omcList .omc-m[data-id="U4"] .omc-urg.is-ack') || '') && !!(await P.$('#omcList .omc-m[data-id="U4"] [data-omc="urgundo"]')), await T('#omcList .omc-m[data-id="U4"] .omc-urg'));
     ok('急ぎ：自社の人のメール・急ぎでないメールには札なし', !(await P.$('#omcList .omc-m[data-id="U3"] .omc-urg')) && !(await P.$('#omcList .omc-m[data-id="U5"] .omc-urg')));
     await C('#omcList .omc-m[data-id="U2"] [data-omc="urgack"]'); await P.waitForTimeout(400);
     ok('急ぎ：チャットで［対応した］を押すと「対応済み」に', !!(await P.$('#omcList .omc-m[data-id="U2"] .omc-urg.is-ack')) && !(await P.$('#omcList .omc-m[data-id="U2"].is-urg')));
@@ -642,13 +642,14 @@ const http = require('http'), fs = require('fs'), path = require('path');
       N('N3', 'q:B2', 'sato@cust.jp', ago(45)),
       N('N4', 'q:B1', 'tanaka@x.com', ago(40)),
       N('N2', 'q:B1', 'ito@cust.jp', ago(30)),
+      N('N8', 'q:B1', 'kimura@cust.jp', ago(20), { handled: { by: 'tanaka@x.com', at: ago(10), how: 'reply' } }),
     ];
     const A = await open({ oc });
     const P = A.p;
     const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
     const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
     await P.evaluate(() => window.opsNewRefresh()); await P.waitForTimeout(500);
-    ok('新着：ヘッダーに［✉ 新着 3］（自社の人・2 日より前のメールは数えない）', (await T('#hdrNewMailBtn')) === '✉ 新着 3' && await P.evaluate(() => !document.getElementById('hdrNewMailBtn').hidden), await T('#hdrNewMailBtn'));
+    ok('新着：ヘッダーに［✉ 新着 3］（自社の人・対応済み・2 日より前のメールは数えない）', (await T('#hdrNewMailBtn')) === '✉ 新着 3' && await P.evaluate(() => !document.getElementById('hdrNewMailBtn').hidden), await T('#hdrNewMailBtn'));
     ok('新着：はじめて使ったときの基準の時刻をサーバーに残す', await P.evaluate(() => (window.__db.ops_mail_reads || []).some(r => r.target === '*base' && r.email === 'me@x.com')));
     await P.waitForTimeout(300);
     ok('新着：ダッシュボードのカードに札「✉ 新着 2」', (await T('.cloud-card-chat[data-cid="B1"] .onew-chip')) === '✉ 新着 2' && (await T('.cloud-card-chat[data-cid="B2"] .onew-chip')) === '✉ 新着 1', [await T('.cloud-card-chat[data-cid="B1"] .onew-chip'), await T('.cloud-card-chat[data-cid="B2"] .onew-chip')]);
@@ -662,6 +663,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await P.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await P.waitForTimeout(300);
     await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(1200);
     ok('新着：読んだあとに開き直すと線は出ない', !(await P.$('#omcList .omc-newline')));
+    ok('対応：チームが返信したメールに「✓ 田中 が対応（…・返信）」と［取り消す］', /✓ 田中 が対応（.*・返信）/.test(await T('#omcList .omc-m[data-id="N8"] .omc-done') || '') && !!(await P.$('#omcList .omc-m[data-id="N8"] [data-omc="undone"]')), await T('#omcList .omc-m[data-id="N8"] .omc-done'));
+    ok('対応：まだのメールには［✓ 対応した］（自社の人のメールには出さない）', !!(await P.$('#omcList .omc-m[data-id="N2"] [data-omc="done"]')) && !(await P.$('#omcList .omc-m[data-id="N4"] .omc-done')));
+    await C('#omcList .omc-m[data-id="N2"] [data-omc="done"]'); await P.waitForTimeout(400);
+    ok('対応：［✓ 対応した］で関数を呼び「自分 が対応」に', await P.evaluate(() => (window.__rpc || []).some(r => r.name === 'ops_chat_handled' && r.a.p_id === 'N2' && !r.a.p_undo)) && /✓ 自分 が対応/.test(await T('#omcList .omc-m[data-id="N2"] .omc-done') || ''), await T('#omcList .omc-m[data-id="N2"] .omc-done'));
     await P.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await P.waitForTimeout(300);
     // 「新着ぜんぶ」のときだけ、急ぎでない新着もブラウザ通知
     await P.evaluate(() => {

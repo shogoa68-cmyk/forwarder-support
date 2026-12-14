@@ -125,6 +125,16 @@ check "消せない" "permission denied" "$(as authenticated member@example.com 
 check "チーム外は書けない" "new row violates row-level security policy" "$(as authenticated stranger@example.com "insert into ops_mail_reads(email,target) values ('stranger@example.com','q:9');" | err)"
 check "anon は読めない" "permission denied" "$(as anon x@x "select count(*) from ops_mail_reads;" | err)"
 
+# ⑧ 「対応した」の記録
+HID=$(as service_role '' "insert into ops_chat(target,kind,body,mail) values ('q:8','mail','見積をお願いします','{}') returning id;" | head -1)
+check "メンバーは［対応した］を押せる（だれ・どうやってはサーバーが決める）" "member@example.com|button" "$(as authenticated member@example.com "select (r->>'by')||'|'||(r->>'how') from (select ops_chat_handled('$HID') r) x;")"
+check "急ぎの記録（urgent_ack）にもそろえる" "member@example.com|member@example.com" "$($PSQL -At -c "select (handled->>'by')||'|'||(urgent_ack->>'by') from ops_chat where id='$HID';")"
+check "取り消せる（両方消える）" "t" "$(as authenticated member@example.com "select ops_chat_handled('$HID', true) is null;")$($PSQL -At -c "select '' from ops_chat where id='$HID' and (handled is not null or urgent_ack is not null);")"
+check "チーム外は押せない" "ops_chat_handled: not a team member" "$(as authenticated stranger@example.com "select ops_chat_handled('$HID');" | sed -E 's/^ERROR:  //')"
+check "anon は押せない" "permission denied" "$(as anon x@x "select ops_chat_handled('$HID');" | err)"
+check "画面からは handled を直接直せない" "permission denied" "$(as authenticated member@example.com "update ops_chat set handled='{}' where id='$HID';" | err)"
+check "受け口（service_role）は返信で記録できる" "1" "$(as service_role '' "with u as (update ops_chat set handled='{\"by\":\"tanaka@x.com\",\"how\":\"mail\"}' where id='$HID' and handled is null returning 1) select count(*) from u;")"
+
 # ③ 添付の保存領域
 check "保存領域 ops-mail は非公開・10MB" "false|10485760" "$($PSQL -At -c "select public||'|'||file_size_limit from storage.buckets where id='ops-mail';")"
 $PSQL -c "insert into storage.objects(bucket_id,name) values ('ops-mail','q_1/a.pdf'), ('other','b.pdf');"

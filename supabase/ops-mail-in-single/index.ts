@@ -228,6 +228,17 @@ function normMid(v: unknown): string {
   const m = s.match(/<[^<>\s]+>/);
   return (m ? m[0] : s).toLowerCase();
 }
+// チームの人が（自分のメールソフトから案件のアドレスを CC に入れて）返信したとき、返信先のメール（社外から届いたもの）の id。
+// そのメールに「対応した（how='mail'）」を記録する（2026-12）。返信先が分からない・チャットに無い・チームの人が送ったメールなら ''
+function repliedMailId(parsed: any, prior: { id?: string; kind?: string; mid?: unknown; mail?: any }[], teamEmails: string[]): string {
+  const r = normMid(parsed && parsed.inReplyTo);
+  if (!r) return '';
+  const T = (teamEmails || []).map(normAddr);
+  const hit = (prior || []).find((p) => p && p.kind === 'mail' && p.id && normMid(p.mid) === r);
+  if (!hit) return '';
+  if (hit.mail && T.includes(normAddr(hit.mail.from))) return '';
+  return String(hit.id);
+}
 function replyToKnown(parsed: any, priorMids: unknown[]): boolean {
   const r = normMid(parsed && parsed.inReplyTo);
   if (!r) return false;
@@ -760,7 +771,7 @@ Deno.serve(async (req: Request) => {
 
   for (const box of live) {
     // 前のやりとり（届いたメール＋チャットから送ったメール。送った相手からの返事は「知っている差出人」になる）
-    const { data: prior } = await admin.from('ops_chat').select('mail,mid').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
+    const { data: prior } = await admin.from('ops_chat').select('id,kind,mail,mid').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
     const known = isKnownSender(fromAddr, teamEmails, box.trusted || [], (prior || []).map((r: any) => r.mail));
     // 添付ファイルを先に置く（表に入れられなかったら消す）
     const files: any[] = [], put: string[] = [], sk = skipped.slice();
@@ -794,6 +805,15 @@ Deno.serve(async (req: Request) => {
       await admin.from('ops_chat').update({ ai: { v: 1, at: nowIso, skip: 'off', sum: '', dls: [], steps: [] } }).eq('id', insId);
       log({ event: 'mail_ai_skip', why: 'off' });
     } else if (insId) aiJobs.push({ id: insId, target: box.target, row, fromTeam: teamEmails.includes(fromAddr) });
+    // ✓ チームの人が返信した → 返信先のメールに「対応した」を記録（まだ記録が無いときだけ・列が無い間は何もしない）
+    if (insId && teamEmails.includes(fromAddr)) {
+      const rid = repliedMailId(parsed, (prior || []) as any[], teamEmails);
+      if (rid) {
+        const h = { by: fromAddr, at: nowIso, how: 'mail' };
+        const { error: he } = await admin.from('ops_chat').update({ handled: h, urgent_ack: h }).eq('id', rid).is('handled', null);
+        log({ event: 'mail_handled', how: 'mail', ok: !he });
+      }
+    }
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
   // AI と古い添付の削除は、返事を返したあとに続ける（Cloudflare を待たせない）

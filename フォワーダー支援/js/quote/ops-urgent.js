@@ -153,7 +153,9 @@
   // ［対応した］／［戻す］。戻り値＝成功したか
   async function ack(id, undo) {
     const c = client(); if (!c || !id) return false;
-    const { data, error } = await c.rpc('ops_chat_urgent_ack', { p_id: id, p_undo: !!undo });
+    // ⑧ の SQL（ops_chat_handled＝どのメールにも使える・急ぎの記録もそろえる）が無ければ、急ぎ用の関数で
+    let { data, error } = await c.rpc('ops_chat_handled', { p_id: id, p_undo: !!undo });
+    if (error && /ops_chat_handled|42883|PGRST202/.test((error.code || '') + (error.message || ''))) ({ data, error } = await c.rpc('ops_chat_urgent_ack', { p_id: id, p_undo: !!undo }));
     if (error) {
       if (typeof window.showToast === 'function') window.showToast(/ops_chat_urgent_ack|42883|PGRST202/.test((error.code || '') + (error.message || '')) ? '［対応した］は、サーバーの準備（SQL）が終わると使えます' : '記録できませんでした：' + (error.message || error.code), 'error');
       return false;
