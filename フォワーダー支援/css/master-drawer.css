@@ -71,7 +71,10 @@ body.hf-mback:not(#hfz):not(#hfz):not(.hfz) #backToQuoteFab { display: none !imp
 @media (max-width: 600px) { #mdDetailModal .md-back-btn { min-height: 44px; } }
 
 /* 🔁 お客様とサブコンを兼ねる会社（2026-12・js/master-twin.js）：詳細の「同じ会社（…としての登録）」 */
-.master-detail-twin { display: flex; flex-direction: column; gap: 6px; }
+/* 横に折り返す並び（登録画面 .master-detail-form）では 1 行をまるごと使う。中の欄は縦に伸ばさない（.master-detail-label の flex: 1 1 160px が縦向きの並びでは高さになるため・2026-12 崩れの修正） */
+.master-detail-twin { display: flex; flex-direction: column; gap: 6px; flex: 1 1 100%; width: 100%; min-width: 0; }
+.master-detail-twin > .master-detail-label { flex: 0 0 auto; max-width: 480px; }
+.md-modal .mt-basic .master-detail-twin { grid-column: 1 / -1; }
 .master-detail-twin .mtw-info { border: 1px solid #e3c766; background: #fffbea; border-radius: 6px; padding: 8px 10px; font-size: 12.5px; line-height: 1.6; }
 .master-detail-twin .mtw-head { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .master-detail-twin .mtw-open, .master-detail-twin .mtw-create { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid #c9a227; background: #fff; border-radius: 4px; cursor: pointer; }

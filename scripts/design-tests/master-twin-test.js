@@ -150,6 +150,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1000);
     await p.evaluate(() => statsMasterSetFilter('customer')); await p.waitForTimeout(300);
     const chip = n => p.evaluate(v => { const c = document.querySelector('#statsPane-master tr[data-mvalue="' + v + '"] .stats-md-both'); return c ? c.textContent.trim() : ''; }, n);
+    const geo = () => p.evaluate(() => { const m = document.querySelector('#masterNewModal, #mdDetailModal'); const i = m.querySelector('#md_twin'), w = i.closest('.master-detail-twin'), f = m.querySelector('#md_furigana'); const r = i.getBoundingClientRect(), wr = w.getBoundingClientRect(), fr = f.getBoundingClientRect(); return { h: r.height, ww: wr.width, fw: w.parentElement.getBoundingClientRect().width, furiH: fr.height }; });
     const det = (f, v) => p.evaluate(([f, v]) => ((window.__db.master_details.find(r => r.field === f && r.value === v) || {}).details) || null, [f, v]);
     ok(L + 'つなぐ前：名前が違う会社には印が出ない／同じ名前なら「サブコンにも登録」', (await chip('ABC物流株式会社')) === '' && (await chip('同名運輸')).includes('サブコンにも登録'));
     // 詳細の欄
@@ -170,6 +171,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => statsMasterSetFilter('sv')); await p.waitForTimeout(300);
     ok(L + 'サブコン側の印「お客様としても：ABC物流株式会社」', (await chip('ABC物流')).includes('お客様としても：ABC物流株式会社'));
     await p.evaluate(() => statsToggleMasterDetail('sv', 'ABC物流')); await p.waitForTimeout(400);
+    { const g = await geo(); ok(L + '詳細：同じ会社の欄は 1 行の高さで、幅いっぱいの段', g.h < 48 && g.ww > g.fw * 0.9, g); }
+    if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'detail-sv.png') });
     ok(L + 'サブコンの詳細：欄にお客様の名前・お客様側の担当者が見える', await p.evaluate(() => document.querySelector('#md_twin').value === 'ABC物流株式会社' && /山田 様/.test(document.querySelector('#mdDetailModal .mtw-info').textContent) && /yamada@abc\.co\.jp/.test(document.querySelector('#mdDetailModal .mtw-info').textContent)));
     await p.evaluate(() => document.querySelector('#mdDetailModal .mtw-open').click()); await p.waitForTimeout(1200);
     ok(L + '［開く ›］でお客様の登録の詳細へ移る', await p.evaluate(() => /お客様/.test((document.querySelector('#mdDetailModal h3') || {}).textContent || '') && /ABC物流株式会社/.test(document.querySelector('#mdDetailModal h3').textContent)));
@@ -185,6 +188,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const m = document.getElementById('masterNewModal'); if (!m || document.getElementById('mdDetailModal')) return false;
       return m.querySelector('#masterNewField').value === 'sv' && m.querySelector('#masterNewValue').value === 'DEF商事' && m.querySelector('.md-contact-name').value === '山本' && m.querySelector('.md-contact-dept').value === '物流部' && m.querySelector('#md_location').value === '大阪市北区' && m.querySelector('#md_twin').value === 'DEF商事';
     }));
+    // 崩れの再発防止（2026-12）：欄が縦に伸びず、1 行をまるごと使う（ふりがな・英語名称の並びを押し下げない）
+    { const g = await geo(); ok(L + '登録画面：同じ会社の欄は 1 行の高さで、幅いっぱいの段', g.h < 48 && g.ww > g.fw * 0.9 && g.furiH < 48, g); }
+    if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'register-sv.png') });
     await p.evaluate(() => statsMasterAddCanonical()); await p.waitForTimeout(900);
     const ns = await det('sv', 'DEF商事'), nc = await det('customer', 'DEF商事');
     ok(L + '登録すると、サブコンができて担当者が写り、お客様の側にもつなぎが入る', await p.evaluate(() => window.__db.master_votes.some(v => v.field === 'sv' && v.value === 'DEF商事') || (window.__db.synonym_groups || []).some(g => g.field === 'sv' && g.canonical === 'DEF商事')) && ns && ns.twin === 'DEF商事' && (ns.contacts || [])[0] && ns.contacts[0].email === 'yamamoto@def.jp' && nc.twin === 'DEF商事' && nc.furigana, { ns, nc });
