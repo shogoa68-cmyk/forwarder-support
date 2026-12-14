@@ -41,5 +41,14 @@ r = S.who({ from: 'z@q.jp', name: 'z', known: false }, idx, ctx);
 ok(!r.auto, '知らない差出人（確かめの付く前）', r);
 r = S.who({ from: 'new@fwd.co.jp', name: '新人', auth: OK }, idx, ctx);
 ok(r.role === 'teamdom' && r.auto, '自社のドメイン（名簿に無い人）', r);
+{
+  const idx2 = S.build({ team: ['me@gmail.com'], own: { domains: ['@JCTyo.co.jp', 'gmail.com'], addrs: ['boss@yahoo.co.jp'] } });
+  let q = S.who({ from: 's-aoki@jctyo.co.jp', name: '青木', auth: OK }, idx2, {});
+  ok(q.role === 'teamdom' && q.auto && S.label(q).t === '自社：青木', '自社として登録したドメイン', [q, S.label(q)]);
+  q = S.who({ from: 'boss@yahoo.co.jp', name: '社長', auth: OK }, idx2, {});
+  ok(q.role === 'teamdom', '自社として登録したアドレス（フリーメール）', q);
+  q = S.who({ from: 'x@gmail.com', name: 'x', auth: OK }, idx2, {});
+  ok(q.role !== 'teamdom', 'フリーメールのドメインは自社にしない', q);
+}
 console.log(`\n${fail ? '❌' : '✅'} ops-sender：${pass} 件 OK / ${fail} 件 NG`);
 process.exit(fail ? 1 : 0);
