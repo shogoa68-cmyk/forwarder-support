@@ -67,6 +67,26 @@ eq(L.checkSend({ ...base, to: 'a@x.jp', cc: 'a@x.jp, b@x.jp' }, 'd.com').cc, ['b
 eq(L.providerErr(403, { name: 'validation_error', message: 'The domain is not verified' }), 'domain_unverified', 'サービスのエラー：ドメイン未確認');
 eq(L.providerErr(429, {}), 'provider_limit', 'サービスのエラー：上限');
 
+// 🏢 不審に思われないように（会社名・署名と案内文・本人の会社アドレスを CC）
+eq([L.brandName('山田 太郎', '株式会社JCT'), L.brandName('山田（株式会社 JCT）', '株式会社JCT'), L.brandName('山田', '')], ['山田 太郎（株式会社JCT）', '山田（株式会社 JCT）', '山田'], '会社名：表示名に足す（もう入っていれば足さない）');
+ok(L.ccAddrOk('Yamada@jctyo.co.jp', 'd.com') && !L.ccAddrOk('yamada@d.com', 'd.com') && !L.ccAddrOk('x@sub.d.com', 'd.com') && !L.ccAddrOk('あ', 'd.com') && !L.ccAddrOk('', 'd.com'), '会社アドレス：受け取り用ドメインは使えない');
+eq(L.renderFooter('{会社名}\n{名前}\nTEL 03\n{会社アドレス}\n※{送信元}', { company: 'JCT', name: '山田', ccAddr: '', from: 'y@d.com' }), 'JCT\n山田\nTEL 03\n※y@d.com', '署名：空の差し込みの行は省く');
+{
+  const a = L.applyBrand({ brand: { company: '株式会社JCT' }, name: '山田', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'yamada@d.com', to: ['sato@c.jp'], cc: [], ownDomain: 'd.com' });
+  eq([a.name, a.cc, a.addCc], ['山田（株式会社JCT）', ['yamada@jctyo.co.jp'], 'yamada@jctyo.co.jp'], 'まとめ：名前に会社名・本人の会社アドレスを CC');
+  ok(/株式会社JCT/.test(a.foot) && /yamada@d\.com/.test(a.foot) && /写し（CC）/.test(a.foot), 'まとめ：既定の署名と案内文', a.foot);
+  const b2 = L.applyBrand({ brand: { company: 'JCT', cc: false, sig: false }, name: '山田', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: [], ownDomain: 'd.com' });
+  eq([b2.cc, b2.foot, b2.name], [[], '', '山田（JCT）'], 'まとめ：CC・署名を切れる');
+  const b3 = L.applyBrand({ brand: { company: 'JCT', cc: false }, name: '山田', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: [], ownDomain: 'd.com' });
+  ok(!/jctyo/.test(b3.foot), 'まとめ：CC しないときは署名の「写し」の行も出さない', b3.foot);
+  const b4 = L.applyBrand({ brand: null, name: '山田（JCT）', ccAddr: '', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: ['t@c.jp'], ownDomain: 'd.com' });
+  eq([b4.name, b4.cc, b4.foot], ['山田（JCT）', ['t@c.jp'], ''], 'まとめ：設定が無ければ今までどおり');
+  const b5 = L.applyBrand({ brand: { company: 'JCT' }, name: '山田', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'y@d.com', to: ['yamada@jctyo.co.jp'], cc: [], ownDomain: 'd.com' });
+  eq(b5.cc, [], 'まとめ：宛先にもう入っていれば CC に重ねない');
+  eq(L.withFooter('本文\n\n', 'F'), '本文\n\nF', '本文の後ろに署名');
+  eq(L.sentRow({ target: 'j:1', by: 'a', fromAddr: 'f', fromName: 'n', to: [], cc: [], subject: 's', body: 'b', mid: 'm', re: '', pid: '', nowIso: 'x', foot: 'F', addCc: 'c@x' }).mail.foot, 'F', 'チャットに署名を残す');
+}
+
 // ============ ② index.ts を通しで動かす ============
 const single = process.env.TARGET === 'single';
 const entry = single ? path.join(root, 'supabase/ops-mail-send-single/index.ts') : path.join(fnDir, 'index.ts');
@@ -168,6 +188,25 @@ db.ops_chat.push({ id: 'mail-other-case', target: 'j:J5', kind: 'mail', files_go
   db.objects.push({ p: 'out/j_J1/0f1e2d3c-aaaa/2_big.pdf', s: 11 * 1048576, t: 'application/pdf' });
   r = await call(h, { ...req, files: [{ k: 'up', p: 'out/j_J1/0f1e2d3c-aaaa/2_big.pdf', n: 'big.pdf' }] }); eq((await r.json()).error, 'att_large', '添付：保存領域で確かめた大きさで断る');
   eq(sentOut.length, n2, '添付：断ったときは送信サービスを呼ばない');
+}
+// 🏢 会社名・署名・本人の会社アドレスを CC（チームの設定 mail_brand）
+{
+  db.ops_mail_senders[0].cc_addr = 'yamada@jctyo.co.jp';
+  db.ops_mail_senders[0].name = '山田 太郎';
+  db.app_settings = [{ key: 'mail_brand', value: { company: '株式会社JCT' } }];
+  const n1 = sentOut.length;
+  r = await call(h, { ...req, re: undefined }); j = await r.json();
+  const b = (sentOut[n1] || {}).body || {};
+  eq([b.from, b.cc], ['"山田 太郎（株式会社JCT）" <yamada@fsupport-jct-ops.com>', ['yamada@jctyo.co.jp']], '会社名：送信元の名前に会社名・本人の会社アドレスを CC');
+  ok(b.text && b.text.startsWith('ご連絡ありがとうございます。\n\n――') && /案件連絡用アドレス（yamada@fsupport-jct-ops\.com）/.test(b.text), '会社名：本文の後ろに署名と案内文', b.text);
+  const s = db.ops_chat.filter((x) => x.kind === 'sent').pop();
+  ok(s.body === 'ご連絡ありがとうございます。' && /株式会社JCT/.test(s.mail.foot) && s.mail.autoCc === 'yamada@jctyo.co.jp' && s.mail.name === '山田 太郎（株式会社JCT）' && s.mail.n === 2, '会社名：チャットには本文と署名を分けて残す', JSON.stringify(s.mail));
+  db.app_settings = [];
+  const n2 = sentOut.length;
+  r = await call(h, { ...req, re: undefined });
+  const b2 = (sentOut[n2] || {}).body || {};
+  eq([b2.from, b2.cc, b2.text], ['"山田 太郎" <yamada@fsupport-jct-ops.com>', ['yamada@jctyo.co.jp'], 'ご連絡ありがとうございます。'], '会社名：設定が無ければ名前・本文はそのまま（会社アドレスの CC だけ）');
+  delete db.ops_mail_senders[0].cc_addr; db.ops_mail_senders[0].name = '山田（JCT）';
 }
 h = load(db, { RESEND_API_KEY: '' }); r = await call(h, req); eq((await r.json()).error, 'not_configured', '鍵が無いとき');
 h = load(db, { OPS_MAIL_SEND: '0' }); r = await call(h, req); eq((await r.json()).error, 'off', 'OPS_MAIL_SEND=0 で止まる');

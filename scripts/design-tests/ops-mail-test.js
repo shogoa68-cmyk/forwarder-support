@@ -211,7 +211,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       if (!String(u).includes('/functions/v1/ops-mail-send')) return of(u, init);
       const b = JSON.parse(init.body); window.__sendReq.push(b);
       if (window.__sendReply) return new Response(JSON.stringify(window.__sendReply.body), { status: window.__sendReply.status });
-      const row = { id: 'S' + window.__sendReq.length, target: b.target, kind: 'sent', body: b.body, created_by: 'me@x.com', created_at: new Date().toISOString(), mail: Object.assign({ from: 'jibun@fwd-mail.com', name: '自分（JCT）', to: b.to, cc: b.cc, subject: b.subject, n: b.to.length + b.cc.length }, b.files ? { files: b.files.map((f, i) => ({ n: f.n || 'inv.pdf', s: 10, t: 'application/pdf', p: f.p || 'out/q_B1/x/' + i })) } : {}) };
+      const row = { id: 'S' + window.__sendReq.length, target: b.target, kind: 'sent', body: b.body, created_by: 'me@x.com', created_at: new Date().toISOString(), mail: Object.assign({ from: 'jibun@fwd-mail.com', name: '自分（JCT）', to: b.to, cc: b.cc, subject: b.subject, n: b.to.length + b.cc.length, foot: '――\n署名テスト' }, b.files ? { files: b.files.map((f, i) => ({ n: f.n || 'inv.pdf', s: 10, t: 'application/pdf', p: f.p || 'out/q_B1/x/' + i })) } : {}) };
       return new Response(JSON.stringify({ ok: true, row, left: { mine: 39, team: 89 } }), { status: 200 });
     };
   });
@@ -244,6 +244,24 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150);
   ok('送信：［やめる］で閉じる', await p.evaluate(() => document.getElementById('omcComp').hidden));
 
+  // 🏢 受け取った人が不審に思わないように（会社名・署名と案内文・本人の会社アドレスを CC・2026-12）
+  ok('会社名：送ったメールの署名・案内文は畳んで出す', /署名・案内文/.test(await txt('#omcList .omc-m.is-sent .omc-foot-pv summary') || '') && !(await p.evaluate(() => document.querySelector('#omcList .omc-m.is-sent .omc-foot-pv').open)));
+  await click('#omcSend [data-omc="compose"]'); await p.waitForTimeout(250);
+  ok('会社名：まだ決まっていないと案内（会社名・会社のアドレス）', /会社名がまだ決まっていません/.test(await txt('#omcComp .omc-from') || '') && /会社のメールアドレス/.test(await txt('#omcComp .omc-from') || ''), await txt('#omcComp .omc-from'));
+  await click('#omcComp [data-omc="bedit"]'); await p.waitForTimeout(200);
+  ok('会社名：［🏢 会社名・署名］で設定の欄（既定の文が見本に出る）', !!(await p.$('#omcBCo')) && /案件連絡用アドレス/.test(await p.getAttribute('#omcBFoot', 'placeholder') || ''));
+  await p.fill('#omcBCo', '株式会社テスト'); await click('#omcComp [data-omc="bsave"]'); await p.waitForTimeout(400);
+  { const br = await p.evaluate(() => (window.__db.app_settings || []).filter(x => x.key === 'mail_brand').pop());
+    ok('会社名：チームの設定 mail_brand に保存（署名・CC は既定でオン）', br && br.value.company === '株式会社テスト' && br.value.sig === true && br.value.cc === true && br.value.footer === '', br); }
+  ok('会社名：送信元の名前に会社名・署名の見本', /自分（JCT）（株式会社テスト）/.test(await txt('#omcComp .omc-from b') || '') && /株式会社テスト/.test(await p.evaluate(() => document.querySelector('#omcComp .omc-foot-pv pre').textContent)), await txt('#omcComp .omc-from'));
+  await click('#omcComp [data-omc="sedit"][data-v="1"]'); await p.waitForTimeout(200);
+  await p.fill('#omcSCc', 'fwd@fwd-mail.com'); await click('#omcComp [data-omc="ssave"]'); await p.waitForTimeout(300);
+  ok('会社のアドレス：受け取り用のドメインは使えない', !((await db()).ops_mail_senders || []).some(r => r.cc_addr));
+  await p.fill('#omcSCc', ' Jibun@JCTYO.co.jp '); await click('#omcComp [data-omc="ssave"]'); await p.waitForTimeout(400);
+  ok('会社のアドレス：送信用の名前と一緒に保存', ((await db()).ops_mail_senders || []).some(r => r.email === 'me@x.com' && r.cc_addr === 'jibun@jctyo.co.jp'), (await db()).ops_mail_senders);
+  ok('会社のアドレス：自動で CC に入ると出る・署名に会社のアドレス', /＋ CC：jibun@jctyo\.co\.jp（自動）/.test(await txt('#omcComp .omc-from') || '') && /jibun@jctyo\.co\.jp/.test(await p.evaluate(() => document.querySelector('#omcComp .omc-foot-pv pre').textContent)) && !/会社名がまだ/.test(await txt('#omcComp .omc-from') || ''), await txt('#omcComp .omc-from'));
+  await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150);
+
   // 📎 送るメールにファイルを付ける（2026-12）
   await p.evaluate(() => { window.__sendReply = null; window.__obj = []; });
   await click('#omcSend [data-omc="compose"]'); await p.waitForTimeout(250);
@@ -262,6 +280,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.fill('#omcComp [data-cf="to"]', 'sato@cust2.jp'); await p.fill('#omcComp [data-cf="subject"]', '書類'); await p.fill('#omcComp [data-cf="body"]', '書類をお送りします。');
   await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(250);
   ok('添付：送る前の確認に付けたファイル', /添付：見積書\.pdf、inv\.pdf（2 個/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
+  ok('会社名：送る前の確認に会社名つきの送信元・自動の CC・署名', /送信元：自分（JCT）（株式会社テスト）/.test(await txt('.confirm-overlay') || '') && /自動で CC：jibun@jctyo\.co\.jp/.test(await txt('.confirm-overlay') || '') && /署名と案内文を付けます/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /送信する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
   { const r = await p.evaluate(() => window.__sendReq[window.__sendReq.length - 1]);
     ok('添付：関数へ置いた場所と届いた添付の指定を渡す', r && JSON.stringify(r.files) === JSON.stringify([{ k: 'up', p: ob[0].path, n: '見積書.pdf' }, { k: 'mail', id: 'M2', i: 0 }]), r && r.files); }

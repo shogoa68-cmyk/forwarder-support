@@ -7,6 +7,8 @@
 //   ・送信元はメンバーごとの名前（表 ops_mail_senders）＝ "山田（JCT）" <yamada@<受け取り用ドメイン>>
 //   ・返信先（Reply-To）は、その案件のアドレス c-<合言葉>@<ドメイン>＝相手の返事はそのままチャットに入る（ops-mail-in）
 //   ・送ったメールはチャットに kind='sent' で残す（直せない・消せない）
+//   ・🏢 チームの設定 app_settings 'mail_brand'（会社名・署名と案内文・本人の会社アドレスを CC）があれば、名前に会社名を足し、
+//     本文の後ろに署名と案内文を付け、本人の会社アドレス（ops_mail_senders.cc_addr）を CC に入れる（受け取った人が不審に思わないように・2026-12）
 //   ・送信サービスは Resend（https://resend.com）。鍵は秘密の設定 RESEND_API_KEY（リポジトリには絶対に書かない）
 //   ・1 日（24 時間）に送れる数に上限（宛先の数で数える・既定はチーム 90・1 人 40＝OPS_SEND_DAY_TEAM／OPS_SEND_DAY_MEMBER）
 //   ・止めるときは OPS_MAIL_SEND=0
@@ -191,6 +193,65 @@ function mailFileAlive(row: any, nowMs: number): boolean {
   return !t || nowMs - t <= ATT_DAYS * 86400000;
 }
 
+// ---- 🏢 受け取った人が不審に思わないように（2026-12）----
+// チームの設定 app_settings key='mail_brand'＝{ company:会社名, sig:署名と案内文を付けるか（既定 付ける）, footer:ひな形（空なら既定）, cc:本人の会社アドレスを CC に入れるか（既定 入れる） }
+// 設定が無い（会社名が空）ときは、今までどおり何も足さない
+const FOOT_DEFAULT = [
+  '――――――――――',
+  '{会社名}',
+  '{名前}',
+  '{会社アドレス}',
+  '',
+  '※このメールは{会社名}の案件連絡用アドレス（{送信元}）からお送りしています。ご返信は、このメールにそのまま返信してください。',
+  '※担当者の会社のアドレス（{会社アドレス}）にも写し（CC）をお送りしています。',
+].join('\n');
+const FOOT_MAX = 1500;
+function brandOf(v: any): { company: string; sig: boolean; footer: string; cc: boolean } {
+  const o = v && typeof v === 'object' ? v : {};
+  return { company: cleanName(o.company).slice(0, 40), sig: o.sig !== false, footer: String(o.footer == null ? '' : o.footer).replace(/\r\n?/g, '\n').slice(0, FOOT_MAX), cc: o.cc !== false };
+}
+// 相手に見える名前：会社名がまだ入っていなければ「山田 太郎（株式会社JCT）」
+function brandName(name: unknown, company: unknown): string {
+  const n = cleanName(name), c = cleanName(company);
+  if (!c) return n;
+  if (!n) return c;
+  const sq = (t: string) => t.replace(/\s+/g, '').toLowerCase();
+  return sq(n).includes(sq(c)) ? n : cleanName(n + '（' + c + '）');
+}
+// 本人の会社アドレス（CC に入れる先）として使えるか。受け取り用ドメインのアドレスは使えない
+function ccAddrOk(a: unknown, ownDomain: string): boolean {
+  const s = String(a == null ? '' : a).trim().toLowerCase();
+  const own = String(ownDomain || '').toLowerCase();
+  return !!s && isEmail(s) && !(own && (s.endsWith('@' + own) || s.endsWith('.' + own)));
+}
+// 署名・案内文：{会社名}{名前}{会社アドレス}{送信元} を埋める。値が空の差し込みがある行は、行ごと省く
+function renderFooter(tpl: string, vars: { company: string; name: string; ccAddr: string; from: string }): string {
+  const map: Record<string, string> = { '会社名': vars.company || '', '名前': vars.name || '', '会社アドレス': vars.ccAddr || '', '送信元': vars.from || '' };
+  const out: string[] = [];
+  for (const line of String(tpl || '').replace(/\r\n?/g, '\n').split('\n')) {
+    let empty = false;
+    const t = line.replace(/\{(会社名|名前|会社アドレス|送信元)\}/g, (_m, k) => { const v = map[k]; if (!v) empty = true; return v; });
+    if (!empty) out.push(t);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, FOOT_MAX);
+}
+// 送る前にまとめて決める：相手に見える名前・足す CC・本文の後ろに付ける文
+function applyBrand(p: { brand: any; name: string; ccAddr?: string | null; fromAddr: string; to: string[]; cc: string[]; ownDomain: string }): { name: string; cc: string[]; addCc: string; foot: string } {
+  const b = brandOf(p.brand);
+  const ca = ccAddrOk(p.ccAddr, p.ownDomain) ? String(p.ccAddr).trim().toLowerCase() : '';
+  const cc = p.cc.slice();
+  let addCc = '';
+  if (b.cc && ca && !p.to.includes(ca) && !cc.includes(ca)) { cc.push(ca); addCc = ca; }
+  if (!b.company) return { name: cleanName(p.name), cc, addCc, foot: '' };
+  const name = brandName(p.name, b.company);
+  const foot = b.sig ? renderFooter(b.footer.trim() ? b.footer : FOOT_DEFAULT, { company: b.company, name: cleanName(p.name), ccAddr: (b.cc && ca) ? ca : '', from: p.fromAddr }) : '';
+  return { name, cc, addCc, foot };
+}
+// 本文に署名・案内文をつなぐ（本文の最後の空行はそろえる）
+function withFooter(body: string, foot: string): string {
+  return foot ? String(body || '').replace(/\s+$/, '') + '\n\n' + foot : String(body || '');
+}
+
 // 送信サービス（Resend）に渡す形。attachments＝{ filename, path（期限つきのリンク） }
 function resendPayload(p: { from: string; to: string[]; cc: string[]; replyTo: string; subject: string; text: string; messageId: string; inReplyTo?: string; attachments?: { filename: string; path: string }[] }): any {
   const headers: Record<string, string> = { 'Message-ID': p.messageId };
@@ -201,9 +262,11 @@ function resendPayload(p: { from: string; to: string[]; cc: string[]; replyTo: s
   return o;
 }
 // チャットに残す 1 行（kind='sent'）。files＝付けたファイル（受け取ったメールと同じ形 {n,s,t,p}）
-function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[] }): any {
+function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string }): any {
   const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length, known: true };
   if (p.files && p.files.length) mail.files = p.files;
+  if (p.foot) mail.foot = p.foot;          // 本文の後ろに付けた署名・案内文（チャットでは畳んで見せる）
+  if (p.addCc) mail.autoCc = p.addCc;      // 自動で CC に入れた本人の会社アドレス
   return { target: p.target, kind: 'sent', body: p.body, mid: p.mid, created_by: p.by, mail };
 }
 // 送信サービスの返事のエラーを、画面に出す記号へ
@@ -263,14 +326,21 @@ Deno.serve(async (req: Request) => {
   if (chk.err) return fail(req, 400, chk.err, chk.bad ? { bad: chk.bad } : {});
 
   // 送信元の名前（メンバーごと）・案件のアドレス
-  const [{ data: snd, error: se }, { data: box, error: be }] = await Promise.all([
-    admin.from('ops_mail_senders').select('local,name').eq('email', me).limit(1),
+  // （cc_addr＝本人の会社アドレス・2026-12。列がまだ無い間は名前とアドレスだけで送る）
+  let [{ data: snd, error: se }, { data: box, error: be }, { data: brs }] = await Promise.all([
+    admin.from('ops_mail_senders').select('local,name,cc_addr').eq('email', me).limit(1),
     admin.from('ops_mailboxes').select('token,active').eq('target', target).limit(1),
+    admin.from('app_settings').select('value').eq('key', 'mail_brand').limit(1),   // 読めなければ（権限がまだ）今までどおり
   ]);
+  if (se && /cc_addr/.test(String(se.message || ''))) ({ data: snd, error: se } = await admin.from('ops_mail_senders').select('local,name').eq('email', me).limit(1));
   if (se || be) { log({ event: 'send_lookup_failed', message: String((se || be)!.message).slice(0, 200) }); return fail(req, 500, 'db'); }
-  const s = (snd || [])[0], b = (box || [])[0];
+  const s: any = (snd || [])[0], b = (box || [])[0];
   if (!s) return fail(req, 400, 'no_sender');
   if (!b || !b.active) return fail(req, 400, 'no_box');
+  // 🏢 相手に見える名前に会社名・本人の会社アドレスを CC・本文の後ろに署名と案内文
+  const fromAddr = s.local + '@' + domain;
+  const br = applyBrand({ brand: (brs || [])[0] && (brs as any[])[0].value, name: s.name, ccAddr: s.cc_addr, fromAddr, to: chk.to, cc: chk.cc, ownDomain: domain });
+  chk.cc = br.cc;
 
   // 返信のとき：元のメールの Message-ID と件名
   let inReplyTo = '', re = '';
@@ -316,7 +386,6 @@ Deno.serve(async (req: Request) => {
   const te = attTotalErr(files);
   if (te) return fail(req, 400, te);
 
-  const fromAddr = s.local + '@' + domain;
   const uuid = crypto.randomUUID();
   const mid = newMessageId(uuid, domain);
   const subject = chk.subject;
@@ -332,7 +401,7 @@ Deno.serve(async (req: Request) => {
     if (ue || !su || su.length !== files.length || su.some((x: any) => !x || !x.signedUrl)) { log({ event: 'send_att_url_failed', message: String(ue && ue.message || '').slice(0, 200) }); return fail(req, 500, 'att_url'); }
     attachments = files.map((f, k) => ({ filename: f.n, path: (su as any[])[k].signedUrl }));
   }
-  const payload = resendPayload({ from: fromHeader(s.name, s.local, domain), to: chk.to, cc: chk.cc, replyTo: 'c-' + b.token + '@' + domain, subject, text: chk.body, messageId: mid, inReplyTo, attachments });
+  const payload = resendPayload({ from: fromHeader(br.name, s.local, domain), to: chk.to, cc: chk.cc, replyTo: 'c-' + b.token + '@' + domain, subject, text: withFooter(chk.body, br.foot), messageId: mid, inReplyTo, attachments });
   let pid = '';
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': mid.slice(1, -1) }, body: JSON.stringify(payload) });
@@ -341,10 +410,10 @@ Deno.serve(async (req: Request) => {
     pid = String(j && j.id || '');
   } catch (e) { log({ event: 'send_provider_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return fail(req, 502, 'provider_failed'); }
 
-  const row = sentRow({ target, by: me, fromAddr, fromName: s.name, to: chk.to, cc: chk.cc, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files });
+  const row = sentRow({ target, by: me, fromAddr, fromName: br.name, to: chk.to, cc: chk.cc, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files, foot: br.foot, addCc: br.addCc });
   const { data: ins, error: ie } = await admin.from('ops_chat').insert(row).select('id,kind,body,mail,created_by,created_at');
   if (ie) { log({ event: 'send_store_failed', message: String(ie.message).slice(0, 200) }); return json(req, { ok: true, stored: false }); }   // 送れてはいる
-  log({ event: 'mail_sent', n, team: lim.team + n, files: files.length });
+  log({ event: 'mail_sent', n, team: lim.team + n, files: files.length, brand: !!br.foot, autoCc: !!br.addCc });
   // ✓ 返信した → 元のメールに「対応した」を記録（まだ記録が無いときだけ・列が無い間は何もしない）
   if (re) {
     const h = { by: me, at: new Date().toISOString(), how: 'reply' };

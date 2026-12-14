@@ -11,6 +11,8 @@
 //  ・📤 チャットからメールを送る（2026-12）：［✉ メールを送る］／届いたメールの［↩ 返信］→ Edge Function ops-mail-send（Resend）。
 //    送信元はメンバーごとの名前（表 ops_mail_senders・本人か管理者が決める）＝ "山田（JCT）" <yamada@<ドメイン>>、
 //    返信先は案件のアドレス＝相手の返事はこのチャットに入る。送ったメールは kind='sent'（直せない・消せない）
+//  ・🏢 受け取った人が不審に思わないように（2026-12）：チームの設定 app_settings 'mail_brand'（会社名・署名と案内文・CC・管理者が決める）と
+//    本人の会社アドレス（ops_mail_senders.cc_addr）で、名前に会社名・本文の後ろに署名と案内文・本人の会社アドレスを CC（関数 ops-mail-send と同じ決まり）
 //  表と権限は docs/sql/ops-mail.sql（未実行のあいだは「サーバー側の準備がまだ」と出る）。手順は docs/メール連携-案件チャット.md
 // ============================================================
 (function () {
@@ -157,7 +159,7 @@
     stopLive();
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) attDiscard(S.comp);
-    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false });
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
     document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
@@ -486,6 +488,62 @@
       window.__opsOwnMail = { domains: Array.isArray(v.domains) ? v.domains : [], addrs: Array.isArray(v.addrs) ? v.addrs : [] };
       if (window.OpsSender) window.OpsSender.reset();
     } catch (e) { /* 何もしない（自社の登録が無いだけ） */ }
+    brandLoad();
+  }
+  // ---- 🏢 送るメールの会社名・署名と案内文・CC（チームの設定 app_settings key='mail_brand'・書けるのは管理者だけ）----
+  // 決まりは関数 ops-mail-send の logic.ts（brandName／renderFooter／applyBrand）と同じ。画面は「どう見えるか」を先に見せるだけ
+  const FOOT_DEFAULT = ['――――――――――', '{会社名}', '{名前}', '{会社アドレス}', '',
+    '※このメールは{会社名}の案件連絡用アドレス（{送信元}）からお送りしています。ご返信は、このメールにそのまま返信してください。',
+    '※担当者の会社のアドレス（{会社アドレス}）にも写し（CC）をお送りしています。'].join('\n');
+  const cleanNm = n => String(n == null ? '' : n).replace(/[\r\n"<>\\]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const isAddr = a => /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(String(a || '')) && !/\.\./.test(String(a || '')) && String(a).length <= 254;
+  function brandOf(v) { const o = v && typeof v === 'object' ? v : {}; return { company: cleanNm(o.company).slice(0, 40), sig: o.sig !== false, footer: String(o.footer == null ? '' : o.footer).slice(0, 1500), cc: o.cc !== false }; }
+  function brandName(n, c) { n = cleanNm(n); c = cleanNm(c); if (!c) return n; if (!n) return c; const sq = t => t.replace(/\s+/g, '').toLowerCase(); return sq(n).includes(sq(c)) ? n : cleanNm(n + '（' + c + '）'); }
+  function renderFoot(tpl, v) {
+    const map = { '会社名': v.company || '', '名前': v.name || '', '会社アドレス': v.ccAddr || '', '送信元': v.from || '' }, out = [];
+    String(tpl || '').replace(/\r\n?/g, '\n').split('\n').forEach(line => { let empty = false; const t = line.replace(/\{(会社名|名前|会社アドレス|送信元)\}/g, (_m, k) => { if (!map[k]) empty = true; return map[k]; }); if (!empty) out.push(t); });
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1500);
+  }
+  // 送る前に：相手に見える名前・自動で足す CC・本文の後ろの文
+  function brandApply(snd, to, cc) {
+    const b = brandOf(window.__opsMailBrand), d = domain(), from = snd.local + '@' + d;
+    const ca = String(snd.cc_addr || '').trim().toLowerCase(), caOk = isAddr(ca) && !(d && (ca.endsWith('@' + d) || ca.endsWith('.' + d)));
+    const addCc = b.cc && caOk && !to.includes(ca) && !cc.includes(ca) ? ca : '';
+    if (!b.company) return { name: cleanNm(snd.name), addCc, foot: '' };
+    return { name: brandName(snd.name, b.company), addCc, foot: b.sig ? renderFoot(b.footer.trim() ? b.footer : FOOT_DEFAULT, { company: b.company, name: cleanNm(snd.name), ccAddr: b.cc && caOk ? ca : '', from }) : '' };
+  }
+  window.opsMailBrandPreview = brandApply;
+  async function brandLoad() {
+    const c = client(); if (!c) return;
+    try {
+      const { data, error } = await c.from('app_settings').select('value').eq('key', 'mail_brand').limit(1);
+      if (error) return;
+      window.__opsMailBrand = (data && data[0] && data[0].value) || null;
+      if (S.comp) renderComp(true);
+    } catch (e) { /* 何もしない（設定が無いだけ） */ }
+  }
+  function brandFormHtml() {
+    const b = brandOf(window.__opsMailBrand);
+    return '<div class="omc-sform omc-bform"><b>🏢 送るメールの会社名・署名（チーム共通）</b><small>受け取った人が「知らないアドレスからのメールだ」と不審に思わないように、会社名と案内を添えます。決められるのは管理者だけです。</small>' +
+      '<label>会社名（相手に見える名前の後ろに付けます）<input type="text" id="omcBCo" maxlength="40" value="' + esc(b.company) + '" placeholder="例：株式会社JCT"></label>' +
+      '<label class="omc-bchk"><input type="checkbox" id="omcBSig"' + (b.sig ? ' checked' : '') + '> 本文の後ろに署名と案内文を付ける</label>' +
+      '<label>署名と案内文のひな形（空なら下の既定の文）<textarea id="omcBFoot" rows="7" maxlength="1500" placeholder="' + esc(FOOT_DEFAULT) + '">' + esc(b.footer) + '</textarea></label>' +
+      '<small>差し込み：{会社名} {名前} {会社アドレス} {送信元}。値が空の差し込みがある行は、行ごと省きます。</small>' +
+      '<label class="omc-bchk"><input type="checkbox" id="omcBCc"' + (b.cc ? ' checked' : '') + '> 送った人の会社のアドレスを CC に入れる（各自が「送信用の名前」で決めたアドレス）</label>' +
+      '<div class="omc-comp-acts"><button type="button" class="opm-link" data-omc="bedit" data-v="0">やめる</button>' +
+      '<button type="button" class="opm-btn opm-btn-pri" data-omc="bsave"' + (S.busy ? ' disabled' : '') + '>保存する</button></div></div>';
+  }
+  async function saveBrand() {
+    const c = client(); if (!c || S.busy) return;
+    const v = { company: cleanNm(($('omcBCo') || {}).value).slice(0, 40), sig: !!($('omcBSig') || {}).checked, footer: String(($('omcBFoot') || {}).value || '').slice(0, 1500), cc: !!($('omcBCc') || {}).checked };
+    S.busy = true; renderComp(true);
+    const { data, error } = await c.from('app_settings').upsert({ key: 'mail_brand', value: v }, { onConflict: 'key' }).select('key');
+    S.busy = false;
+    if (error || (Array.isArray(data) && !data.length)) {
+      const denied = !!error && (error.code === '42501' || /row-level security|permission/i.test(error.message || '')) || (Array.isArray(data) && !data.length);
+      toast(denied ? '会社名・署名は管理者だけが決められます。管理者に頼んでください' : '保存できませんでした：' + ((error && (error.message || error.code)) || ''), 'error');
+    } else { window.__opsMailBrand = v; S.brandEdit = false; toast('送るメールの会社名・署名を保存しました', 'success'); }
+    renderComp(true);
   }
   window.opsOwnMailLoad = ownLoad;
   async function ownSave(m) {
@@ -545,7 +603,8 @@
   async function loadSender() {
     const c = client(), e = me(); S.sender = undefined; if (!c || !e) { S.sender = null; return; }
     try {
-      const { data, error } = await c.from('ops_mail_senders').select('email,local,name').eq('email', e.toLowerCase()).limit(1);
+      let { data, error } = await c.from('ops_mail_senders').select('email,local,name,cc_addr').eq('email', e.toLowerCase()).limit(1);
+      if (error && /cc_addr/.test(error.message || '')) { S.noCcCol = true; ({ data, error } = await c.from('ops_mail_senders').select('email,local,name').eq('email', e.toLowerCase()).limit(1)); }
       S.sender = isMissing(error) ? 'missing' : error ? null : ((data || [])[0] || null);
     } catch (x) { S.sender = null; }
   }
@@ -567,7 +626,8 @@
       (window.OpsSender ? '<div class="omc-wl">' + flowHtml({ ic: '👤', cls: 'team', t: '自社：' + nameOf(m.created_by), a: ml.from || '', ext: false }, ml, S.target) + '</div>'
         : '<div class="omc-cc">宛先：' + esc(rc.join(', ')) + '</div>') +
       (ml.subject ? '<div class="omc-subj">件名：' + esc(ml.subject) + '</div>' : '') +
-      '<div class="omc-body">' + linkify(m.body || '') + '</div>' + filesHtml(m) + '</li>';
+      '<div class="omc-body">' + linkify(m.body || '') + '</div>' +
+      (ml.foot ? '<details class="omc-foot-pv"><summary>署名・案内文' + (ml.autoCc ? '（' + esc(ml.autoCc) + ' を自動で CC）' : '') + '</summary><pre>' + esc(ml.foot) + '</pre></details>' : '') + filesHtml(m) + '</li>';
   }
   function senderFormHtml() {
     const s = S.sender && S.sender !== 'missing' ? S.sender : null, d = domain();
@@ -576,6 +636,8 @@
       '<label>相手に見える名前<input type="text" id="omcSName" maxlength="60" value="' + esc(s ? s.name : '') + '" placeholder="例：山田（JCT）"></label>' +
       '<label>アドレス<span class="omc-sloc"><input type="text" id="omcSLocal" maxlength="31" value="' + esc(s ? s.local : guess) + '" placeholder="例：yamada" autocapitalize="off" spellcheck="false"><span>@' + esc(d) + '</span></span></label>' +
       '<small>アドレスは半角の英小文字・数字・「.」「-」「_」で 2〜31 文字（c- で始まる名前は使えません）。</small>' +
+      (S.noCcCol ? '' : '<label>あなたの会社のメールアドレス（なくても可）<input type="email" id="omcSCc" maxlength="254" value="' + esc(s && s.cc_addr || '') + '" placeholder="例：yamada@jctyo.co.jp" autocapitalize="off" spellcheck="false"></label>' +
+        '<small>送るメールの署名に書き、CC（写し）にも入れます。相手が「いつもの担当者からだ」と分かり、安心して受け取れます。</small>') +
       '<div class="omc-comp-acts">' + (s ? '<button type="button" class="opm-link" data-omc="sedit" data-v="0">やめる</button>' : '') +
       '<button type="button" class="opm-btn opm-btn-pri" data-omc="ssave"' + (S.busy ? ' disabled' : '') + '>この名前にする</button></div></div>';
   }
@@ -674,8 +736,16 @@
     if (s === undefined) return h + '<p class="omc-empty">読み込み中…</p>';
     if (s === 'missing') return h + '<p class="omc-empty">サーバー側の準備（docs/sql/ops-mail.sql の ④）がまだです。管理者が実行すると送れます。</p>';
     if (!s || S.senderEdit) return h + senderFormHtml();
-    h += '<div class="omc-from">送信元：<b>' + esc(s.name) + '</b> &lt;' + esc(s.local + '@' + d) + '&gt; <button type="button" class="opm-link" data-omc="sedit" data-v="1">変更</button>' +
-      '<small>相手の返事は、この案件のアドレスに届いて、このチャットに並びます。</small></div>';
+    if (S.brandEdit) return h + brandFormHtml();
+    const split = v => String(v || '').split(/[,;、，\s]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+    const bp = brandApply(s, split(C.to), split(C.cc)), co = brandOf(window.__opsMailBrand).company;
+    h += '<div class="omc-from">送信元：<b>' + esc(bp.name) + '</b> &lt;' + esc(s.local + '@' + d) + '&gt; <button type="button" class="opm-link" data-omc="sedit" data-v="1">変更</button>' +
+      '<button type="button" class="opm-link" data-omc="bedit" data-v="1" title="相手に見える会社名・署名と案内文・CC（管理者が決める）">🏢 会社名・署名</button>' +
+      (bp.addCc ? '<span class="omc-autocc">＋ CC：' + esc(bp.addCc) + '（自動）</span>' : '') +
+      '<small>相手の返事は、この案件のアドレスに届いて、このチャットに並びます。</small>' +
+      (!co ? '<small class="omc-brand-warn">⚠ 会社名がまだ決まっていません。受け取った人が不審に思わないように［🏢 会社名・署名］で決めてください（管理者）。</small>' : '') +
+      (!s.cc_addr && !S.noCcCol ? '<small class="omc-brand-warn">💡 ［変更］で「あなたの会社のメールアドレス」を入れると、署名に書き、CC にも入れます。</small>' : '') +
+      (bp.foot ? '<details class="omc-foot-pv"><summary>本文の後ろに付く署名・案内文を見る</summary><pre>' + esc(bp.foot) + '</pre></details>' : '') + '</div>';
     h += '<datalist id="omcAddrList">' + addrCands().map(a => '<option value="' + esc(a) + '">').join('') + '</datalist>';
     h += '<label class="omc-cf">宛先<input type="text" data-cf="to" list="omcAddrList" value="' + esc(C.to) + '" placeholder="例：sato@customer.co.jp（複数は , で区切る）" autocapitalize="off" spellcheck="false"></label>' +
       '<label class="omc-cf">CC<input type="text" data-cf="cc" list="omcAddrList" value="' + esc(C.cc) + '" placeholder="（なくても可）" autocapitalize="off" spellcheck="false"></label>' +
@@ -692,7 +762,7 @@
   function renderComp(force) {
     const box = $('omcComp'); if (!box) return;
     if (!S.comp || !canSend()) { box.hidden = true; box.innerHTML = ''; compKey = ''; return; }
-    const k = [S.comp.re || '', S.comp.n || 0, (S.comp.atts || []).map(a => a.key + a.st).join(','), S.comp.pick ? 1 : 0, S.sender === undefined ? 'u' : S.sender === null ? 'n' : S.sender === 'missing' ? 'm' : S.sender.local + S.sender.name, S.senderEdit, S.compErr, S.busy].join('|');
+    const k = [S.comp.re || '', S.comp.n || 0, (S.comp.atts || []).map(a => a.key + a.st).join(','), S.comp.pick ? 1 : 0, S.sender === undefined ? 'u' : S.sender === null ? 'n' : S.sender === 'missing' ? 'm' : S.sender.local + S.sender.name + (S.sender.cc_addr || ''), S.senderEdit, S.brandEdit, JSON.stringify(window.__opsMailBrand || null), S.compErr, S.busy].join('|');
     if (!force && k === compKey) return;
     compKey = k; box.hidden = false; box.innerHTML = compHtml();
   }
@@ -710,11 +780,16 @@
     const name = String(($('omcSName') || {}).value || '').trim(), local = String(($('omcSLocal') || {}).value || '').trim().toLowerCase();
     if (!name) { toast('相手に見える名前を入れてください', 'error'); return; }
     if (!/^[a-z0-9][a-z0-9._-]{1,30}$/.test(local) || /^c-/.test(local) || /[._-]$/.test(local) || /\.\./.test(local)) { toast('アドレスの形が使えません（半角の英小文字・数字・. - _ で 2〜31 文字）', 'error'); return; }
+    const ccIn = $('omcSCc'), cc_addr = ccIn ? String(ccIn.value || '').trim().toLowerCase() : null;
+    const d = domain();
+    if (cc_addr && (!isAddr(cc_addr) || (d && (cc_addr.endsWith('@' + d) || cc_addr.endsWith('.' + d))))) { toast(isAddr(cc_addr) ? '会社のアドレスには、このアプリの受け取り用のアドレスは使えません' : '会社のメールアドレスの形が正しくありません', 'error'); return; }
     S.busy = true; renderComp(true);
-    const { data, error } = await c.from('ops_mail_senders').upsert({ email: me().toLowerCase(), local, name }, { onConflict: 'email' }).select('email,local,name');
+    const row = { email: me().toLowerCase(), local, name };
+    if (ccIn) row.cc_addr = cc_addr || null;
+    const { data, error } = await c.from('ops_mail_senders').upsert(row, { onConflict: 'email' }).select(ccIn ? 'email,local,name,cc_addr' : 'email,local,name');
     S.busy = false;
     if (error) toast(error.code === '23505' ? 'そのアドレスはほかのメンバーが使っています。別の名前にしてください' : /bad local/.test(error.message || '') ? 'そのアドレスは使えません（予約されている名前です）' : '保存できませんでした：' + (error.message || error.code), 'error');
-    else { S.sender = (data || [])[0] || { email: me(), local, name }; S.senderEdit = false; toast('送信用の名前を決めました：' + name, 'success'); }
+    else { S.sender = (data || [])[0] || row; S.senderEdit = false; toast('送信用の名前を決めました：' + name, 'success'); }
     renderComp(true);
   }
   async function sendMail() {
@@ -726,8 +801,9 @@
     if (!S.compErr && atts.some(a => a.st === 'up')) S.compErr = 'ファイルを置いています。少し待ってから送ってください。';
     if (!S.compErr && atts.some(a => a.st === 'err')) S.compErr = 'うまく付けられなかったファイルがあります。✕ で外してから送ってください。';
     if (S.compErr) { renderComp(); return; }
+    const bp = brandApply(S.sender, to.map(x => x.toLowerCase()), cc.map(x => x.toLowerCase()));
     const attLine = atts.length ? ['添付：' + atts.map(a => a.n).join('、') + '（' + atts.length + ' 個・' + fmtSize(attSum(C)) + '）'] : [];
-    const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'このメールを送りますか？', lines: ['宛先：' + to.join(', ') + (cc.length ? '（CC：' + cc.join(', ') + '）' : ''), '件名：' + C.subject, '送信元：' + S.sender.name + ' <' + S.sender.local + '@' + domain() + '>'].concat(attLine), irreversible: '送ったメールは取り消せません。', okLabel: '送信する' }) : window.confirm('このメールを送りますか？');
+    const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'このメールを送りますか？', lines: ['宛先：' + to.join(', ') + (cc.length ? '（CC：' + cc.join(', ') + '）' : ''), '件名：' + C.subject, '送信元：' + bp.name + ' <' + S.sender.local + '@' + domain() + '>'].concat(bp.addCc ? ['自動で CC：' + bp.addCc + '（あなたの会社のアドレス）'] : [], bp.foot ? ['本文の後ろに署名と案内文を付けます'] : [], attLine), irreversible: '送ったメールは取り消せません。', okLabel: '送信する' }) : window.confirm('このメールを送りますか？');
     if (!okk) return;
     S.busy = true; S.compErr = ''; renderComp(true);
     let ses = null; try { ses = (await c.auth.getSession()).data.session; } catch (x) { ses = null; }
@@ -1017,6 +1093,8 @@
     else if (a === 'csend') sendMail();
     else if (a === 'sedit') { S.senderEdit = b.dataset.v === '1'; renderComp(true); }
     else if (a === 'ssave') saveSender();
+    else if (a === 'bedit') { S.brandEdit = b.dataset.v === '1'; if (S.brandEdit) brandLoad(); renderComp(true); }
+    else if (a === 'bsave') saveBrand();
     else if (a === 'summake') sumMake();
     else if (a === 'tab') { S.tab = b.dataset.v === 'hist' ? 'hist' : 'chat'; render(true); if (S.tab === 'hist') loadHist().then(() => render(), () => {}); }
     else if (a === 'histgo') histGo(b.dataset.id);
