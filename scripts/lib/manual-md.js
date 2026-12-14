@@ -69,8 +69,40 @@ function renderBody(body) {
       if (L.id && L.steps.length) { lessons.push(L); out.push('<div class="man-lesson-slot" data-lesson="' + esc(L.id) + '"></div>'); }
       continue;
     }
+    // 写して使う文（社内規則・相談のひな形など）：```sample 見出し … ``` → 枠＋［📋 コピー］（中身は文字のまま）
+    let sm;
+    if ((sm = /^```sample(?:\s+(.*))?$/.exec(line.trim()))) {
+      flushPara(); flushList();
+      const buf = [];
+      for (i++; i < lines.length && !/^```\s*$/.test(lines[i].trim()); i++) buf.push(lines[i]);
+      const title = (sm[1] || '').trim();
+      out.push('<div class="man-sample"><div class="man-sample-h"><b>' + esc(title || 'ひな形') + '</b><button type="button" class="man-btn man-sample-copy" data-man-copy="1">📋 コピー</button></div><pre>' + esc(buf.join('\n')) + '</pre></div>');
+      if (title) text.push(title);
+      text.push(buf.join('\n'));
+      continue;
+    }
     let m;
     if (!line.trim()) { flushPara(); flushList(); continue; }
+    // 図：![説明](fig:名前) → フォワーダー支援/img/manual/名前.svg（名前は英小文字・数字・- だけ）
+    if ((m = /^!\[([^\]]*)\]\(fig:([a-z0-9-]+)\)\s*$/.exec(line.trim()))) {
+      flushPara(); flushList();
+      out.push('<figure class="man-fig"><img src="img/manual/' + m[2] + '.svg" alt="' + esc(m[1]) + '" loading="lazy">' + (m[1] ? '<figcaption>' + esc(m[1]) + '</figcaption>' : '') + '</figure>');
+      if (m[1]) text.push(m[1]);
+      continue;
+    }
+    // 表：| a | b | の行が続くところ（2 行目の |---| は区切り＝1 行目を見出しにする）
+    if (/^\|.*\|\s*$/.test(line.trim())) {
+      flushPara(); flushList();
+      const rows = [];
+      for (; i < lines.length && /^\|.*\|\s*$/.test(lines[i].trim()); i++) rows.push(lines[i].trim().slice(1, -1).split('|').map(c => c.trim()));
+      i--;
+      const sep = rows.length > 1 && rows[1].every(c => /^:?-{2,}:?$/.test(c));
+      const head = sep ? rows[0] : null, body2 = sep ? rows.slice(2) : rows;
+      out.push('<div class="man-tbl"><table>' + (head ? '<thead><tr>' + head.map(c => '<th>' + inline(c) + '</th>').join('') + '</tr></thead>' : '') +
+        '<tbody>' + body2.map(r => '<tr>' + r.map(c => '<td>' + inline(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
+      (head ? [head].concat(body2) : body2).forEach(r => text.push(r.join('　')));
+      continue;
+    }
     if ((m = /^(#{2,3})\s+(.*)$/.exec(line))) { flushPara(); flushList(); const h = m[1].length === 2 ? 'h3' : 'h4'; out.push('<' + h + '>' + inline(m[2]) + '</' + h + '>'); text.push(m[2]); continue; }
     if ((m = /^>\s?(.*)$/.exec(line))) { flushPara(); flushList(); out.push('<div class="man-note">' + inline(m[1]) + '</div>'); text.push(m[1]); continue; }
     if ((m = /^\s*[-*]\s+(.*)$/.exec(line))) { flushPara(); if (!list || list.tag !== 'ul') { flushList(); list = { tag: 'ul', items: [] }; } list.items.push(m[1]); continue; }

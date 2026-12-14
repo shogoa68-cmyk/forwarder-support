@@ -109,7 +109,7 @@
     // ■ 貨物情報
     const cg = [];
     add(cg, '貨物名', cond.cargo);
-    add(cg, 'HSコード', cond.hsCode);
+    add(cg, 'HSコード', cond.hsCode && cond.hsAi ? cond.hsCode + '（AI推定）' : cond.hsCode);
     const packing = (typeof window.getPackingDetailText === 'function') ? window.getPackingDetailText() : (cond.packing || '');
     if (packing) {
       const lines = String(packing).split('\n').filter(Boolean);

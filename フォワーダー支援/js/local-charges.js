@@ -19,7 +19,7 @@
     { value: 'overseas',       label: '🌏 海外作業' },
     { value: 'other',          label: '📋 その他' },
   ];
-  const LC_CURRENCIES = ['JPY', 'USD', 'EUR', 'CNY', 'SGD', 'HKD', 'GBP', 'AUD'];
+  const LC_CURRENCIES = ['JPY', 'USD', 'EUR', 'CNY', 'SGD', 'HKD', 'GBP', 'AUD', 'PLN'];
   const LC_UNITS      = ['', '式', 'B/L', 'CNTR', '20ft', '40ft', 'R/T', 'CBM', 'kg', 'TON', 'pcs', 'shipment', 'DAY'];
 
   // 積み港/揚げ港のエリアプリセット（ワンタップでチップ追加）

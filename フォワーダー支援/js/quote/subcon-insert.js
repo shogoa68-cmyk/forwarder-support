@@ -271,7 +271,8 @@
     if (!n) return '';
     return '<button type="button" class="rp-sc-src-btn" ' +
       'onclick="siItemSrcPop(\'' + mode + '\',' + si + ',' + ii + ', event)" ' +
-      'title="この明細を使用した過去案件（' + n + '件）を表示">📂' + n + '</button>';
+      'title="この明細を使用した過去案件（' + n + '件）を表示" aria-label="この明細を使った案件 ' + n + '件">' +
+      (mode === 'panel' ? '📂 使った案件 ' + n + '件' : '📂' + n) + '</button>';
   }
 
   // 使用元案件ポップアップ（クリックで案件プレビューを開く）
@@ -1191,5 +1192,11 @@
     getSubconData: () => _subcons,
     loadSubconData: async () => { if (!_subcons.length) await loadSubconModules(); return _subcons; },
     buildSubconData: (presets) => _aggregate(presets),
+    // 仕向地からサブコンを提案する（dest-subcon.js）が、同じ取得（5 分間使い回し）を使う。未ログインは null
+    siFetchAllPresets: async () => {
+      const db = _db(); if (!db || !_user()) return null;
+      const r = await _fetchAllPresets(db);
+      return r && !r.error ? (r.data || []) : null;
+    },
   });
 })();

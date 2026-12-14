@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" width="960" height="330" role="img" aria-labelledby="t d">
+  <title id="t">AI を使い始めるおすすめの順番</title>
+  <desc id="d">1 ルールを決める、2 上限と鍵を用意、3 少人数で試す、4 広げる、5 名刺は最後。そのあと毎月、料金と使い方を見直す。</desc>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#475467"/></marker></defs>
+  <style>text{font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif;fill:#1d2939}.h{font-size:16px;font-weight:700}.s{font-size:12.5px;fill:#475467}.n{font-size:20px;font-weight:700;fill:#fff}.t{font-size:12px;font-weight:700;fill:#2f5fb3}</style>
+  <rect width="960" height="330" fill="#fff"/>
+  <text x="20" y="40" class="h">AI を使い始めるおすすめの順番</text>
+  <rect x="20" y="70" width="172" height="190" rx="12" fill="#f5f8fd" stroke="#c7d6f0"/>
+  <circle cx="46" cy="98" r="16" fill="#2f5fb3"/><text x="46" y="105" text-anchor="middle" class="n">1</text>
+  <text x="70" y="104" class="h">ルールを決める</text>
+  <text x="34" y="140" class="s">社内規則（使ってよい</text>
+  <text x="34" y="161" class="s">AI・送らない情報）を</text>
+  <text x="34" y="182" class="s">作り、税理士・顧問</text>
+  <text x="34" y="203" class="s">弁護士に相談する</text>
+  <text x="34" y="246" class="t">だれが：経営者・管理者</text>
+  <path d="M192 165 H205" stroke="#475467" stroke-width="2" marker-end="url(#a)"/>
+  <rect x="206" y="70" width="172" height="190" rx="12" fill="#f5f8fd" stroke="#c7d6f0"/>
+  <circle cx="232" cy="98" r="16" fill="#2f5fb3"/><text x="232" y="105" text-anchor="middle" class="n">2</text>
+  <text x="256" y="104" class="h">上限と鍵を用意</text>
+  <text x="220" y="140" class="s">Claude の管理画面で</text>
+  <text x="220" y="161" class="s">月の上限額を決め、</text>
+  <text x="220" y="182" class="s">鍵を作って窓口に</text>
+  <text x="220" y="203" class="s">入れる</text>
+  <text x="220" y="246" class="t">だれが：管理者</text>
+  <path d="M378 165 H391" stroke="#475467" stroke-width="2" marker-end="url(#a)"/>
+  <rect x="392" y="70" width="172" height="190" rx="12" fill="#f5f8fd" stroke="#c7d6f0"/>
+  <circle cx="418" cy="98" r="16" fill="#2f5fb3"/><text x="418" y="105" text-anchor="middle" class="n">3</text>
+  <text x="442" y="104" class="h">少人数で試す</text>
+  <text x="406" y="140" class="s">「文・画像を AI で</text>
+  <text x="406" y="161" class="s">読む」だけ使う設定</text>
+  <text x="406" y="182" class="s">にして、数人で</text>
+  <text x="406" y="203" class="s">2〜4 週試す</text>
+  <text x="406" y="246" class="t">だれが：数人のメンバー</text>
+  <path d="M564 165 H577" stroke="#475467" stroke-width="2" marker-end="url(#a)"/>
+  <rect x="578" y="70" width="172" height="190" rx="12" fill="#f5f8fd" stroke="#c7d6f0"/>
+  <circle cx="604" cy="98" r="16" fill="#2f5fb3"/><text x="604" y="105" text-anchor="middle" class="n">4</text>
+  <text x="628" y="104" class="h">広げる</text>
+  <text x="592" y="140" class="s">AI トレーナー・業界</text>
+  <text x="592" y="161" class="s">ニュースの質問を足し、</text>
+  <text x="592" y="182" class="s">全員に「AI を使う</text>
+  <text x="592" y="203" class="s">ときの注意」を案内</text>
+  <text x="592" y="246" class="t">だれが：全員</text>
+  <path d="M750 165 H763" stroke="#475467" stroke-width="2" marker-end="url(#a)"/>
+  <rect x="764" y="70" width="172" height="190" rx="12" fill="#f5f8fd" stroke="#c7d6f0"/>
+  <circle cx="790" cy="98" r="16" fill="#b54708"/><text x="790" y="105" text-anchor="middle" class="n">5</text>
+  <text x="814" y="104" class="h">名刺は最後</text>
+  <text x="778" y="140" class="s">名刺の読み取りは、</text>
+  <text x="778" y="161" class="s">個人情報の 6 つの</text>
+  <text x="778" y="182" class="s">確認が済んでから</text>
+  <text x="778" y="246" class="t">だれが：管理者の確認</text>
+  <rect x="20" y="280" width="920" height="38" rx="10" fill="#ecfdf3" stroke="#75e0a7"/>
+  <text x="36" y="305" class="s" style="fill:#1d2939">🔁 そのあと毎月：料金（使った量）・まちがいの報告・新しい AI 機能を見直し、規則と設定を直す</text>
+</svg>

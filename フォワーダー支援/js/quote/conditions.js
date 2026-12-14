@@ -10,7 +10,7 @@
 
   function clearConditions() {
     if (!confirm('貨物情報・引き合い条件をクリアしますか？')) return;
-    ['z2Carrier','z2Service','z2CarrierRole','z2ActualCarrier','z2Pol','z2Via','z2Pod','z2Icd','z2PolCountry','z2ViaCountry','z2PodCountry','z2Tt','cond-origin','cond-dest','cond-cargo','cond-hs','cond-hs-basic','cond-hs-pref','cond-hs-pref-note',
+    ['z2Carrier','z2Service','z2CarrierRole','z2ActualCarrier','z2Pol','z2Via','z2Pod','z2Icd','z2PolCountry','z2ViaCountry','z2PodCountry','z2Tt','cond-origin','cond-dest','cond-cargo','cond-hs','cond-hs-ai','cond-hs-basic','cond-hs-pref','cond-hs-pref-note',
      'cond-packing','cond-packing-preset','condFreeText','cond-cargo-unknown-note',
      'cond-origin-country','cond-dest-country','z1Place','z1Country','z3Place','z3Country','z1PlacesMore','z3PlacesMore',
      'cond-container-count']
@@ -93,6 +93,8 @@
       // ICD（インランドデポ）：有効な航路の ICD（複数あれば重複を除いて ' / ' でつなぐ）。航路に無いときは入力欄の値
       icd: (() => { const a = _activeRoutes.map(r => r.icd).filter(Boolean); return a.length ? [...new Set(a)].join(' / ') : g('z2Icd'); })(),
       cargo: g('cond-cargo'), hsCode: g('cond-hs'),
+      // HS コードを AI で推測して入れ、人がまだ確かめていない（書き直していない）とき true（hs-ai.js）。見積書に「AIによる推定」と書く
+      hsAi: (typeof window.hsAiFlag === 'function') ? window.hsAiFlag() : false,
       hsBasic: g('cond-hs-basic'), hsPref: g('cond-hs-pref'), hsPrefNote: g('cond-hs-pref-note'),
       weight: (typeof window.getCargoWeightText === 'function')
         ? window.getCargoWeightText()
@@ -908,6 +910,7 @@
     if (typeof window.qfRenderRelChips === 'function') window.qfRenderRelChips();
     if (typeof window.qmfSync === 'function') window.qmfSync();
     if (typeof window.ciSync === 'function') window.ciSync();
+    if (typeof window.hsAiSync === 'function') window.hsAiSync();
     if (typeof window.cfSync === 'function') window.cfSync();
     if (typeof window.crqSync === 'function') window.crqSync();
     if (typeof window.htSync === 'function') window.htSync();
@@ -5025,9 +5028,36 @@ window.rowImpInfo = function (tr) {
   const label = _IMP_LABEL[im.k] || '取込';
   const f = (im.at && typeof window.rowDoneFormat === 'function') ? window.rowDoneFormat(im.at, im.by || '') : null;
   const when = f ? f.text : '';
-  const title = '📥 ' + label + 'で取り込んだ行' + (im.from ? '（案件「' + im.from + '」）' : '') + (when ? '：' + when : '') + '。中身を確かめたら、押すと目印を外せます';
-  return { k: im.k, label, at: im.at || '', by: im.by || '', from: im.from || '', when, title };
+  const basis = im.k === 'case' ? _impCaseBasis(tr, im) : '';
+  const title = '📥 ' + label + 'で取り込んだ行' + (im.from ? '（案件「' + im.from + '」）' : '') + (when ? '：' + when : '') + (basis ? '\n' + basis : '') + '。中身を確かめたら、押すと目印を外せます';
+  return { k: im.k, label, at: im.at || '', by: im.by || '', from: im.from || '', when, basis, title };
 };
+// 類似案件から取り込んだ行の「いつの情報か」（2026-12）：
+//   ① 引用元で「✓ 入力完了」が押されていた日時（imp.done。古いデータは行の引用元の入力完了 data-src-done-at）
+//   ② 無ければ、引用元の見積の提示日（初めて「提示済み」にした日＝qf-first-presented）
+//   ③ それも無ければ、引用元の見積書の発行日（qf-date）
+function _impYmd(v) {
+  if (!v) return '';
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(v);
+  if (isNaN(d.getTime())) return '';
+  return d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate();
+}
+function _impCaseBasis(tr, im) {
+  const doneAt = im.done || (tr && tr.dataset.srcDoneAt) || '';
+  if (doneAt) {
+    const by = im.done ? (im.doneBy || '') : ((tr && tr.dataset.srcDoneBy) || '');
+    const fd = typeof window.rowDoneFormat === 'function' ? window.rowDoneFormat(doneAt, by) : null;
+    const ymd = _impYmd(doneAt);
+    if (ymd) return '✓ 引用元で入力完了にした日：' + ymd + (fd && fd.name ? '（' + fd.name + '）' : '');
+  }
+  const pres = _impYmd(im.pres);
+  if (pres) return '📤 引用元の見積を提示した日：' + pres + '（入力完了の記録はありません）';
+  const issued = _impYmd(im.issued);
+  if (issued) return '📄 引用元の見積書の発行日：' + issued + '（入力完了・提示日の記録はありません）';
+  if ('pres' in im || 'issued' in im || 'done' in im) return '引用元に入力完了・提示日の記録はありません';
+  return '日付の記録はありません（この機能より前に取り込んだ行です）';
+}
 // 目印の札（旧い画面＝品名の欄の下。新しい画面は cost-a.js が項目名の後ろに出す）
 window.rowSyncImpTag = function (tr) {
   if (!tr) return;
@@ -5056,7 +5086,11 @@ window.rowAskClearImp = async function (tr) {
   const nm = (tr.querySelector('[data-field="nm"]') || {}).value || '（項目名なし）';
   let yes;
   if (typeof window.uiConfirm === 'function') {
-    yes = await window.uiConfirm({ title: '「' + nm + '」の取り込みの目印を外しますか？', lines: [info.title.replace(/。中身を確かめたら.*$/, ''), '行の中身は変わりません。'], okLabel: '目印を外す' });
+    const head = '📥 ' + info.label + 'で取り込んだ行' + (info.from ? '（案件「' + info.from + '」）' : '') + (info.when ? '：' + info.when : '');
+    const lines = info.basis ? [info.basis, head, '目印を外しても、行の中身は変わりません。'] : [head, '行の中身は変わりません。'];
+    yes = await window.uiConfirm(info.basis
+      ? { title: '「' + nm + '」はいつの情報？', lines, okLabel: '目印を外す', cancelLabel: '閉じる' }
+      : { title: '「' + nm + '」の取り込みの目印を外しますか？', lines, okLabel: '目印を外す' });
   } else yes = confirm('取り込みの目印を外しますか？');
   if (yes) window.rowClearImp(tr);
 };

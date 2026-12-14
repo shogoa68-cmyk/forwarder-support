@@ -10,7 +10,7 @@
 window.QuoteApp = window.QuoteApp || { state: {}, data: {}, fx: {} };
 
   // ========== 定数 ==========
-  const CURRENCIES = ['JPY','USD','EUR','CNY','KRW','SGD','HKD','GBP','AUD','TWD','THB','VND','MYR','IDR','PHP','INR'];
+  const CURRENCIES = ['JPY','USD','EUR','CNY','KRW','SGD','HKD','GBP','AUD','TWD','THB','VND','MYR','IDR','PHP','INR','PLN'];
   const UNITS = ['', 'B/L', 'CNTR', 'CBM', 'R/T', 'CW', 'kg', 'TON', 'pcs', '件', '式', 'set', 'shipment', 'CTN', 'PLT', '時間', '日', 'HOUR', 'DAY'];
 
   // 単位の表記ゆれの吸収（物量の「→見積」「反映」で、R/T・C/W・W/M などの書き方の違いを同じ単位として扱う・2026-11）
@@ -345,12 +345,12 @@ const DEFAULT_FX_RATES_ASOF = '2026-05-27'; // フォールバック値の最終
 const DEFAULT_FX_RATES = {
   USD: 150, EUR: 165, CNY: 21, KRW: 0.11, SGD: 112,
   HKD: 19, GBP: 192, AUD: 99, TWD: 4.7, THB: 4.2,
-  VND: 0.006, MYR: 32, IDR: 0.0096, PHP: 2.6, INR: 1.8
+  VND: 0.006, MYR: 32, IDR: 0.0096, PHP: 2.6, INR: 1.8, PLN: 39   // PLN（ポーランド・ズウォティ）は 2026-12 追加・目安
 };
 
 // 為替レートパネルで表示・編集する通貨を絞り込む
 // （行ごとの通貨セレクタや fetchAutoFxRates の対象には影響しない）
-const FX_DISPLAY_CURRENCIES = ['USD', 'EUR', 'GBP', 'CNY', 'SGD', 'KRW', 'HKD', 'AUD', 'TWD', 'THB', 'MYR', 'IDR', 'PHP', 'INR'];
+const FX_DISPLAY_CURRENCIES = ['USD', 'EUR', 'GBP', 'CNY', 'SGD', 'KRW', 'HKD', 'AUD', 'TWD', 'THB', 'MYR', 'IDR', 'PHP', 'INR', 'PLN'];
 
 // ユーザーが上書きしたレート（localStorageから復元）
 let _fxRates = { ...DEFAULT_FX_RATES };

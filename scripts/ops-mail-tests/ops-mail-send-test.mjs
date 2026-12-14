@@ -1,0 +1,117 @@
+// 📤 チャットからメールを送る Edge Function（ops-mail-send）の試験。Supabase・Resend へは接続しない（偽物に差し替える）。
+// 使い方：node scripts/ops-mail-tests/ops-mail-send-test.mjs   （Node 22.13 以上）
+//        TARGET=single …  で貼り付け用の 1 枚版（supabase/ops-mail-send-single/index.ts）を試験
+import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, '../..');
+const fnDir = path.join(root, 'supabase/functions/ops-mail-send');
+const L = await import(path.join(fnDir, 'logic.ts'));
+let pass = 0, failN = 0;
+function ok(cond, name, extra = '') { if (cond) pass++; else { failN++; console.log('✗ NG:', name, extra); } }
+function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, ' 実際=' + JSON.stringify(a) + ' 期待=' + JSON.stringify(b)); }
+
+// ============ ① logic.ts ============
+eq(L.parseAddrs('a@x.jp, 山田 <B@Y.JP>; a@x.jp、c@z.co'), { ok: ['a@x.jp', 'b@y.jp', 'c@z.co'], bad: [] }, '宛先：区切り・名前つき・重なり・大文字');
+eq(L.parseAddrs(['a@x.jp', 'あいう', 'b@']).bad, ['あいう', 'b@'], '宛先：形のおかしいもの');
+ok(L.localOk('yamada') && L.localOk('s.aoki') && !L.localOk('c-abc') && !L.localOk('postmaster') && !L.localOk('a') && !L.localOk('Yamada') && !L.localOk('ya..m') && !L.localOk('yam.'), '送信用の名前の決まり');
+eq(L.fromHeader('山田"<x>\r\nBcc: z', 'yamada', 'd.com'), '"山田 x Bcc: z" <yamada@d.com>', '表示名：見出しを壊す文字・改行を除く');
+eq(L.fromHeader('', 'yamada', 'd.com'), 'yamada@d.com', '表示名が無いとき');
+eq([L.replySubject('ブッキング'), L.replySubject('Re: x'), L.replySubject('RE：x')], ['Re: ブッキング', 'Re: x', 'RE：x'], '返信の件名');
+const base = { to: 'a@x.jp', cc: '', subject: '件名', body: '本文' };
+eq(L.checkSend(base, 'd.com').err, '', '確認：ふつうに送れる');
+eq(L.checkSend({ ...base, to: '' }, 'd.com').err, 'no_to', '確認：宛先なし');
+eq(L.checkSend({ ...base, to: 'x' }, 'd.com').err, 'bad_addr', '確認：形のおかしい宛先');
+eq(L.checkSend({ ...base, cc: Array.from({ length: 10 }, (_, i) => 'u' + i + '@x.jp') }, 'd.com').err, 'too_many', '確認：宛先は合わせて 10 件まで');
+eq(L.checkSend({ ...base, cc: 'c-abcde12345@d.com' }, 'd.com').err, 'own_domain', '確認：自分たちのドメインへは送らない');
+eq(L.checkSend({ ...base, subject: ' ' }, 'd.com').err, 'no_subject', '確認：件名なし');
+eq(L.checkSend({ ...base, body: '\n ' }, 'd.com').err, 'no_body', '確認：本文なし');
+eq(L.checkSend({ ...base, body: 'x'.repeat(20001) }, 'd.com').err, 'body_long', '確認：本文が長すぎる');
+eq(L.checkSend({ ...base, subject: 'a\r\nBcc: z@z.jp' }, 'd.com').subject, 'a Bcc: z@z.jp', '確認：件名の改行は空白に（見出しを足せない）');
+eq(L.checkSend({ ...base, to: 'a@x.jp', cc: 'a@x.jp, b@x.jp' }, 'd.com').cc, ['b@x.jp'], '確認：To にある人は CC から外す');
+{
+  const rows = [{ created_by: 'me@x', mail: { n: 30 } }, { created_by: 'o@x', mail: { n: 50 } }];
+  eq(L.dayLeft(rows, 'me@x', 5).ok, true, '1 日の数：まだ送れる');
+  eq(L.dayLeft(rows, 'me@x', 11).why, 'day_member', '1 日の数：1 人の上限（40）');
+  eq(L.dayLeft(rows, 'x@x', 11).why, 'day_team', '1 日の数：チームの上限（90）');
+}
+{
+  const p = L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'c-1@d', subject: 's', text: 't', messageId: '<m@d>', inReplyTo: '<o@x>' });
+  eq([p.reply_to, p.headers['Message-ID'], p.headers['In-Reply-To'], 'cc' in p], ['c-1@d', '<m@d>', '<o@x>', false], '送信の形：返信先は案件のアドレス・返信の見出し・CC なしは送らない');
+}
+eq(L.providerErr(403, { name: 'validation_error', message: 'The domain is not verified' }), 'domain_unverified', 'サービスのエラー：ドメイン未確認');
+eq(L.providerErr(429, {}), 'provider_limit', 'サービスのエラー：上限');
+
+// ============ ② index.ts を通しで動かす ============
+const single = process.env.TARGET === 'single';
+const entry = single ? path.join(root, 'supabase/ops-mail-send-single/index.ts') : path.join(fnDir, 'index.ts');
+const logs = [];
+function load(db, env = {}) {
+  const src = readFileSync(entry, 'utf8').replace(/^import [^;]*;$/gms, '');
+  const js = stripTypeScriptTypes(src);
+  let handler = null;
+  const E = Object.assign({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', SUPABASE_SERVICE_ROLE_KEY: 'service-KEY', RESEND_API_KEY: 're_SECRET', AI_OCR_ALLOWED_ORIGINS: 'https://app.example' }, env);
+  const DenoFake = { env: { get: (k) => E[k] }, serve: (h) => { handler = h; } };
+  const createClient = (_u, key, opt) => ({
+    auth: { getUser: async (tok) => db.users[tok] ? { data: { user: { email: db.users[tok] } }, error: null } : { data: null, error: { message: 'bad' } } },
+    rpc: async () => { const tok = String(opt && opt.global && opt.global.headers.Authorization || '').slice(7); return { data: db.team.includes(db.users[tok]), error: null }; },
+    from: (t) => {
+      const f = [];
+      const api = {
+        select() { return api; }, order() { return api; }, limit() { return api; },
+        eq(k, v) { f.push((r) => r[k] === v); return api; }, gte(k, v) { f.push((r) => r[k] >= v); return api; },
+        insert(row) { const made = Object.assign({ id: 'n' + (db[t].length + 1), created_at: new Date().toISOString() }, row); db[t].push(made); const p = Promise.resolve({ data: [made], error: null }); return { select: () => p }; },
+        then(res, rej) { return Promise.resolve({ data: (db[t] || []).filter((r) => f.every((g) => g(r))), error: null }).then(res, rej); },
+      };
+      return api;
+    },
+  });
+  const names = single ? [] : Object.keys(L);
+  const fn = new Function('Deno', 'createClient', 'console', ...names, js);
+  fn(DenoFake, createClient, { log: (m) => logs.push(String(m)), warn: (m) => logs.push(String(m)), error: (m) => logs.push(String(m)) }, ...names.map((k) => L[k]));
+  return handler;
+}
+const sentOut = [];
+let resendReply = { status: 200, body: { id: 'rs_1' } };
+globalThis.fetch = async (url, init) => { sentOut.push({ url, init, body: JSON.parse(init.body) }); return new Response(JSON.stringify(resendReply.body), { status: resendReply.status }); };
+const call = (h, body, tok = 'T1', origin = 'https://app.example') => h(new Request('https://x.supabase.co/functions/v1/ops-mail-send', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+const db = {
+  users: { T1: 'yamada@gmail.com', T2: 'stranger@gmail.com', T3: 'noname@gmail.com' }, team: ['yamada@gmail.com', 'noname@gmail.com'],
+  ops_mail_senders: [{ email: 'yamada@gmail.com', local: 'yamada', name: '山田（JCT）' }],
+  ops_mailboxes: [{ token: 'abcde12345', target: 'j:J1', active: true }, { token: 'stopped123', target: 'j:J2', active: false }],
+  ops_chat: [{ id: 'orig', target: 'j:J1', kind: 'mail', mid: '<o1@cust.jp>', mail: { subject: 'ブッキング' }, created_at: new Date().toISOString() }],
+};
+let h = load(db);
+const req = { target: 'j:J1', to: 'sato@cust.jp', cc: '', subject: 'Re: ブッキング', body: 'ご連絡ありがとうございます。', re: 'orig' };
+let r = await call(h, req), j = await r.json();
+ok(r.status === 200 && j.ok, '送信：送れる', JSON.stringify(j));
+const out = sentOut[0] || { body: {}, init: { headers: {} } };
+eq([out.url, out.body.from, out.body.to, out.body.reply_to, out.body.headers['In-Reply-To']], ['https://api.resend.com/emails', '"山田（JCT）" <yamada@fsupport-jct-ops.com>', ['sato@cust.jp'], 'c-abcde12345@fsupport-jct-ops.com', '<o1@cust.jp>'], '送信：送信元はメンバーの名前・返信先は案件のアドレス・返信の見出し');
+ok(out.init.headers.Authorization === 'Bearer re_SECRET', '送信：鍵は送信サービスへだけ');
+{ const s = db.ops_chat.find((x) => x.kind === 'sent'); ok(s && s.created_by === 'yamada@gmail.com' && s.mail.re === 'orig' && s.mail.n === 1 && s.mail.pid === 'rs_1' && /^<[0-9a-f-]+@fsupport-jct-ops\.com>$/.test(s.mid) && s.mail.from === 'yamada@fsupport-jct-ops.com', '送信：チャットに kind=sent で残す', JSON.stringify(s)); }
+ok(j.row && j.row.kind === 'sent' && j.left && j.left.mine === 39, '送信：画面に行と残りの数を返す', JSON.stringify(j.left));
+ok(r.headers.get('access-control-allow-origin') === 'https://app.example', 'CORS：許した場所から');
+r = await call(h, req, 'T1', 'https://evil.example'); ok(r.headers.get('access-control-allow-origin') === 'null', 'CORS：ほかの場所は許さない');
+const n0 = sentOut.length;
+r = await call(h, req, 'T2'); eq([r.status, (await r.json()).error], [401, 'auth'], 'チーム外は送れない');
+r = await call(h, req, 'BAD'); eq(r.status, 401, 'ログインしていないと送れない');
+r = await call(h, req, 'T3'); eq((await r.json()).error, 'no_sender', '送信用の名前が無いと送れない');
+r = await call(h, { ...req, target: 'j:J2' }); eq((await r.json()).error, 'no_box', '止めたアドレスの案件からは送れない');
+r = await call(h, { ...req, target: 'x' }); eq((await r.json()).error, 'bad_target', '案件の形がおかしい');
+r = await call(h, { ...req, to: 'evil@x.jp\r\nBcc: a@b.jp' }); eq((await r.json()).error, 'bad_addr', '宛先に改行を混ぜても送れない');
+eq(sentOut.length, n0, '断ったときは送信サービスを呼ばない');
+db.ops_chat.push({ id: 'old', target: 'j:J9', kind: 'sent', created_by: 'yamada@gmail.com', created_at: new Date().toISOString(), mail: { n: 39 } });
+r = await call(h, req); eq([r.status, (await r.json()).error], [429, 'day_member'], '1 日の上限を超えると送らない');
+db.ops_chat.pop();
+resendReply = { status: 403, body: { name: 'validation_error', message: 'The fsupport-jct-ops.com domain is not verified.' } };
+r = await call(h, req); eq([r.status, (await r.json()).error], [502, 'domain_unverified'], '送信サービスのエラー（ドメイン未確認）を伝える');
+resendReply = { status: 200, body: { id: 'rs_2' } };
+h = load(db, { RESEND_API_KEY: '' }); r = await call(h, req); eq((await r.json()).error, 'not_configured', '鍵が無いとき');
+h = load(db, { OPS_MAIL_SEND: '0' }); r = await call(h, req); eq((await r.json()).error, 'off', 'OPS_MAIL_SEND=0 で止まる');
+ok(!logs.join('\n').includes('re_SECRET') && !logs.join('\n').includes('service-KEY') && !logs.join('\n').includes('sato@cust.jp'), '記録に鍵・宛先が出ない');
+
+console.log((failN ? '❌' : '✅') + ' ops-mail-send' + (single ? '（1 枚版）' : '') + '：' + pass + ' 件 OK / ' + failN + ' 件 NG');
+process.exit(failN ? 1 : 0);

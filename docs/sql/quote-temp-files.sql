@@ -122,9 +122,9 @@ do $$ begin
 exception when others then
   raise notice 'pg_cron を有効にできませんでした（Database → Extensions でオンにしてから、もう一度この節を流してください）';
 end $$;
+-- ※ このプロジェクトでは SQL から storage.objects を消せないため、予約（pg_cron）はやめた。
+--    実際に消すのは Edge Function storage-purge（docs/sql/storage-purge.sql・docs/古いファイルの自動削除.md）。
 do $$ begin
   perform cron.unschedule(jobid) from cron.job where jobname = 'purge-quote-temp-files';
-  perform cron.schedule('purge-quote-temp-files', '*/10 * * * *', $c$select public.quote_temp_files_purge();$c$);
-exception when others then
-  raise notice '掃除の予約は未設定です（pg_cron が無い）：%', sqlerrm;
+exception when others then null;
 end $$;

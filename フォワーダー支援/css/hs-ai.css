@@ -51,3 +51,13 @@
   .hsa-box { width: 100%; max-height: 88vh; border-radius: 12px 12px 0 0; }
   .hsa-in, .hsa-go, .hsa-apply { min-height: 44px; }
 }
+/* 🤖 AI推定の札（HS コードの欄の横・2026-12） */
+#tab-quote-make .hsa-tag { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; padding: 2px 4px 2px 8px; border-radius: 999px; background: #f1ebfb; border: 1px solid #cdb8ef; font-size: var(--text-xs, 12px); color: #5b3a99; white-space: nowrap; vertical-align: middle; }
+#tab-quote-make .hsa-tag[hidden] { display: none; }
+#tab-quote-make .hsa-tag-lbl { font-weight: 700; }
+#tab-quote-make .hsa-tag-ok { border: 1px solid #cdb8ef; background: #fff; color: #5b3a99; border-radius: 999px; padding: 1px 8px; font-size: inherit; cursor: pointer; }
+#tab-quote-make .hsa-tag-ok:hover:not(:disabled) { background: #e6dcf7; }
+#tab-quote-make .hsa-tag-ok:disabled { opacity: .5; cursor: default; }
+@media print { #tab-quote-make .hsa-tag { display: none !important; } }
+/* 御見積書：AI で推測した HS コードの注記（番号の横・quote-pdf.js） */
+.qd-hs-ai { margin-left: .8em; font-size: .88em; color: #555; }

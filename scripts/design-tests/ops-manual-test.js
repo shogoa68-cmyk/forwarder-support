@@ -168,7 +168,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="close"]').click()); await p.waitForTimeout(300);
   // 進行管理のタブからも開ける
   await p.evaluate(() => window.switchCategory && window.switchCategory('ops')); await p.waitForTimeout(800);
-  ok('進行管理のタブに［📘 手順書］', await p.evaluate(() => !!document.querySelector('#tab-ops [data-opt="manual"]')));
+  await p.evaluate(() => document.querySelector('#tab-ops [data-opt="hmore"]').click()); await p.waitForTimeout(300);
+  ok('進行管理のタブの［⋯］に［📘 作業手順書］（Design 61）', await p.evaluate(() => !!document.querySelector('#tab-ops .opt-hmenu [data-opt="manual"]')));
   await p.evaluate(() => document.querySelector('#tab-ops [data-opt="manual"]').click()); await p.waitForTimeout(600);
   ok('タブから開くと全お客様で開く', await p.evaluate(() => !document.getElementById('opsManual').hidden && !document.getElementById('omnCust').value));
   ok('ページのエラーなし', errs.length === 0, errs);

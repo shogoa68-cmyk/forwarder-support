@@ -45,7 +45,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
         quote_comments: [], quote_preset_links: [], master_votes: [], synonym_groups: [], master_details: [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [],
       };
       Object.assign(db.quote_presets[0].data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
-      Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）' });
+      Object.assign(db.quote_presets[0].data.fields, { z2Pol: 'Tokyo', z2Pod: 'Shanghai' });
+      Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）', z2Pol: 'Los Angeles', z2Pod: 'Narita' });
+      db.quote_presets[1].data.fields['qf-ops'] = JSON.stringify({ v: 1, tpl: 'imp-air', s: [
+        { id: 'i1', l: '到着案内の確認', d: false, at: '', by: '', due: iso(1) },
+      ], dl: [] });
       db.quote_presets[0].data.fields['qf-ops'] = JSON.stringify({ v: 1, tpl: 'exp-fcl', s: [
         { id: 's1', l: 'ブッキング依頼', d: false, at: '', by: '', due: iso(2) },
         { id: 's2', l: '本船出港', d: false, at: '', by: '', due: '', dk: 'd2' },
@@ -118,14 +122,37 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const { ctx, p, errs } = await open();
   const iso = n => p.evaluate(n => window.__iso(n), n);
   await p.evaluate(() => window.opsGoTab('active')); await p.waitForTimeout(800);
-  ok('進行管理に［☰ 一覧｜📅 カレンダー｜🌳 系譜］の切り替え', await p.evaluate(() => document.querySelectorAll('#opsRoot .opt-view [data-opt="view"]').length === 3));
+  ok('進行管理に［📅 週｜🗓 月｜☰ 一覧｜🌳 系譜］の切り替え', await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-view [data-opt="view"]')].map(b => b.dataset.v).join() === 'week,cal,list,tree'));
+  // Design 61：開いたら必ず「週」（今日から 7 日）
+  ok('開いたら「📅 週」・今日から 7 日（今日がいちばん左）', await p.evaluate(t0 => { const d = [...document.querySelectorAll('#opsRoot .owk-day')]; return document.querySelector('#opsRoot [data-opt="view"][data-v="week"]').classList.contains('is-on') && d.length === 7 && d[0].dataset.day === t0 && d[0].classList.contains('is-today'); }, await p.evaluate(() => window.__iso(0))));
+  {
+    const t0 = await iso(0), t1 = await iso(1), t2 = await iso(2);
+    const W = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#opsRoot .owk-day')].map(d => [d.dataset.day, [...d.querySelectorAll('.owk-card')].map(c => ({ c: c.className, t: c.textContent }))])));
+    ok('週のカード：明日の CY カットは締め切りのカード（📅）', (W[t1] || []).some(c => /is-dl/.test(c.c) && /📅 CY カット/.test(c.t)), W[t1]);
+    ok('週のカード：作業の期限（ブッキング依頼）は作業のカード', (W[t2] || []).some(c => /is-step/.test(c.c) && /ブッキング依頼/.test(c.t)), W[t2]);
+    ok('週のカード：済んだ SI カットは薄く（is-done）', (W[t0] || []).some(c => /is-done/.test(c.c) && /SI カット/.test(c.t)), W[t0]);
+    // 地名：揚げ地（着く港・空港）を大きく。輸入は日本側（2026-12 ユーザーの希望）
+    const PL = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .owk-card')].map(c => ({ t: c.textContent, b: (c.querySelector('.owk-pl-b') || {}).textContent || '', s: (c.querySelector('.owk-pl-s') || {}).textContent || '' })));
+    ok('週のカード：輸出は仕向地（SHANGHAI）を大きく', PL.some(c => /輸出 FCL/.test(c.t) && c.b === 'SHANGHAI' && c.s === 'TOKYO →'), PL);
+    ok('週のカード：輸入は日本側（NARITA）を大きく、積み地は小さく', PL.some(c => /輸入 AIR/.test(c.t) && c.b === 'NARITA' && c.s === 'LOS ANGELES →'), PL);
+    ok('週のカード：REF# 未入力・輸送モードの札「🚢 輸出 FCL」', (W[t1] || []).some(c => /REF# 未入力/.test(c.t) && /輸出 FCL/.test(c.t)), W[t1]);
+    ok('⚠ 過ぎたもの の帯（3 日前の ETD）', await p.evaluate(() => { const o = document.querySelector('#opsRoot .owk-over'); return !!o && /過ぎたもの/.test(o.textContent) && /ETD/.test(o.textContent); }));
+    const ti0 = await p.evaluate(() => document.getElementById('owkTitle').textContent);
+    await p.evaluate(() => document.querySelector('#opsRoot [data-opt="wknav"][data-d="1"]').click()); await p.waitForTimeout(300);
+    const ti1 = await p.evaluate(() => document.getElementById('owkTitle').textContent);
+    await p.evaluate(() => document.querySelector('#opsRoot [data-opt="wktoday"]').click()); await p.waitForTimeout(300);
+    ok('［›］で次の 7 日・［今週］で戻る', ti0 !== ti1 && await p.evaluate(() => document.getElementById('owkTitle').textContent) === ti0, [ti0, ti1]);
+    await p.evaluate(t1 => document.querySelector('#opsRoot .owk-day[data-day="' + t1 + '"] .owk-card').click(), t1); await p.waitForTimeout(600);
+    ok('週のカードを押すとチェックリストが開く', await p.evaluate(() => !document.getElementById('opmModal').hidden));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  }
   await p.evaluate(() => document.querySelector('#opsRoot [data-opt="view"][data-v="cal"]').click()); await p.waitForTimeout(400);
+  ok('ほかの表示に変えたら、その日のうちは覚える', await p.evaluate(() => { const v = JSON.parse(localStorage.getItem('opsView_v1') || 'null'); return !!v && v.v === 'cal'; }));
   const ev = () => p.evaluate(() => [...document.querySelectorAll('#opsRoot .opc-day')].map(d => ({ d: d.dataset.day, ev: [...d.querySelectorAll('.opc-ev')].map(e => ({ t: e.querySelector('.opc-ev-k').textContent, c: e.className })) })).filter(x => x.ev.length));
   let m = await ev();
   const t1 = await iso(1), t0 = await iso(0), tm3 = await iso(-3), t2 = await iso(2);
   const on = (d, re) => { const x = m.find(y => y.d === d); return x ? x.ev.find(e => re.test(e.t)) : null; };
-  ok('月の表示（既定）・今日のマスに印', await p.evaluate(() => !!document.querySelector('#opsRoot .opc-cal.is-month .opc-day.is-today')));
-  // 月をまたぐ日付は、その月のときだけ確かめる
+  ok('月の表示・今日のマスに印', await p.evaluate(() => !!document.querySelector('#opsRoot .opc-cal.is-month .opc-day.is-today')));
   const sameMonth = d => d.slice(0, 7) === t0.slice(0, 7) || m.some(y => y.d === d);
   if (sameMonth(t1)) ok('明日の CY カットは黄（今日・明日）', !!on(t1, /CY カット/) && /is-soon/.test(on(t1, /CY カット/).c), m);
   if (sameMonth(tm3)) ok('過ぎた ETD は赤', !!on(tm3, /ETD/) && /is-over/.test(on(tm3, /ETD/).c), m);
@@ -133,32 +160,21 @@ const http = require('http'), fs = require('fs'), path = require('path');
   if (sameMonth(t2)) ok('期限を入れた作業も並ぶ（作業の期限）', !!on(t2, /ブッキング依頼/) && /is-step/.test(on(t2, /ブッキング依頼/).c), m);
   ok('日付のない締め切りは出さない', !m.some(x => x.ev.some(e => /日付なし/.test(e.t))), m);
   ok('凡例と件数の要約', await p.evaluate(() => /まだ/.test(document.querySelector('#opsRoot .opc-cal-sum').textContent) && document.querySelectorAll('#opsRoot .opc-lg').length === 4));
-  // 押すとチェックリスト
   await p.evaluate(d => document.querySelector('#opsRoot .opc-day[data-day="' + d + '"] .opc-ev').click(), t0); await p.waitForTimeout(500);
   ok('札を押すとチェックリストが開く', await p.evaluate(() => !document.getElementById('opmModal').hidden));
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-  // 週
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="calmode"][data-v="week"]').click()); await p.waitForTimeout(400);
-  ok('週の表示：7 日・今日を含む', await p.evaluate(t0 => document.querySelectorAll('#opsRoot .opc-cal.is-week .opc-day').length === 7 && !!document.querySelector('#opsRoot .opc-day[data-day="' + t0 + '"].is-today'), t0));
-  ok('週の表示はお客様名まで出す', await p.evaluate(() => [...document.querySelectorAll('#opsRoot .is-week .opc-ev-s')].some(e => /X社/.test(e.textContent))));
-  const title0 = await p.evaluate(() => document.getElementById('opcCalTitle').textContent);
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="calnav"][data-d="1"]').click()); await p.waitForTimeout(300);
-  const title1 = await p.evaluate(() => document.getElementById('opcCalTitle').textContent);
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="caltoday"]').click()); await p.waitForTimeout(300);
-  ok('［›］で次の週・［今日］で戻る', title0 !== title1 && await p.evaluate(() => document.getElementById('opcCalTitle').textContent) === title0, [title0, title1]);
-  // 月の日付を押すとその週へ
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="calmode"][data-v="month"]').click()); await p.waitForTimeout(300);
+  // 月の日付を押すと、その日からの「週」へ
   await p.evaluate(t0 => document.querySelector('#opsRoot .opc-day[data-day="' + t0 + '"] .opc-day-n').click(), t0); await p.waitForTimeout(300);
-  ok('月の日付を押すと、その週の表示へ', await p.evaluate(() => !!document.querySelector('#opsRoot .opc-cal.is-week')));
+  ok('月の日付を押すと、その日からの週の表示へ', await p.evaluate(t0 => { const d = document.querySelector('#opsRoot .owk-day'); return !!d && d.dataset.day === t0; }, t0));
+  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="view"][data-v="cal"]').click()); await p.waitForTimeout(300);
   // 検索
   await p.evaluate(() => { const q = document.getElementById('optQ'); q.value = 'CY カット'; q.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(300);
   ok('検索で絞り込める', await p.evaluate(() => { const ks = [...document.querySelectorAll('#opsRoot .opc-ev-k')].map(e => e.textContent); return ks.length >= 1 && ks.every(k => /CY カット/.test(k)); }));
   await p.evaluate(() => { const q = document.getElementById('optQ'); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(200);
   if (process.env.OUT) await p.locator('#opsRoot').screenshot({ path: process.env.OUT });
   // 祝日・休業日の重ね表示
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="calhol"]') && document.querySelector('#opsRoot [data-opt="calmode"][data-v="week"]').click()); await p.waitForTimeout(400);
   const hd1 = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#opsRoot .opc-day')].map(d => [d.dataset.day, { cls: d.className, hol: [...d.querySelectorAll('.opc-hol')].map(h => h.className.replace('opc-hol ', '') + ':' + h.textContent) }])));
-  // 今日の週と次の週の両方を読む（曜日によって、明日〜3 日後が次の週になるため）
+  // 今月と来月の両方を読む（月末は、明日〜3 日後が来月になるため）
   const hd = async () => {
     const A = await hd1();
     await p.evaluate(() => document.querySelector('#opsRoot [data-opt="calnav"][data-d="1"]').click()); await p.waitForTimeout(200);

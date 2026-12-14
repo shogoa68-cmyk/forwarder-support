@@ -30,6 +30,24 @@
 #aoModal .ao-sel { position: absolute; pointer-events: none; }
 #aoModal .ao-sel.is-crop { border: 2px dashed #2f5fb3; background: rgba(47, 95, 179, .08); }
 #aoModal .ao-sel.is-black { background: rgba(0, 0, 0, .7); }
+/* 🤖 自動で塗った所（文字の入った PDF・2026-12） */
+#aoModal .ao-auto { margin: 0 0 8px; padding: 6px 10px; border: 1px solid #b9cbe8; border-radius: 8px; background: #f3f7fd; font-size: var(--text-sm, 13px); }
+#aoModal .ao-auto[hidden] { display: none; }
+#aoModal .ao-auto.is-none { border-color: var(--border, #d0d7de); background: #fafbfc; color: var(--text-muted, #57606a); }
+#aoModal .ao-auto summary { cursor: pointer; }
+#aoModal .ao-auto-more { color: #2f5fb3; text-decoration: underline; font-size: var(--text-xs, 12px); }
+#aoModal .ao-auto details[open] .ao-auto-more { display: none; }
+#aoModal .ao-auto-note { margin: 6px 0; font-size: var(--text-xs, 12px); color: var(--text-muted, #57606a); }
+#aoModal .ao-auto-acts { display: flex; gap: 6px; margin: 0 0 6px; }
+#aoModal .ao-auto-list { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow: auto; }
+#aoModal .ao-auto-list li label { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
+#aoModal .ao-auto-list li:hover label { background: #e3ecf9; }
+#aoModal .ao-auto-list li.is-out { opacity: .6; }
+#aoModal .ao-auto-list input { width: 16px; height: 16px; flex: none; }
+#aoModal .ao-auto-kind { flex: none; padding: 0 6px; border-radius: 10px; background: #dfe7f3; color: #1d3f7a; font-size: var(--text-xs, 12px); }
+#aoModal .ao-auto-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#aoModal .ao-auto-o { flex: none; font-size: var(--text-xs, 12px); color: #9a4a06; }
+#aoModal .ao-hi { position: absolute; pointer-events: none; outline: 3px solid #f5b800; outline-offset: 1px; background: rgba(245, 184, 0, .25); }
 #aoModal .ao-size { margin: 4px 0 8px; font-size: var(--text-xs, 12px); color: var(--text-muted, #57606a); }
 #aoModal .ao-check { border: 1px solid var(--border, #d0d7de); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; }
 #aoModal .ao-check legend { font-size: var(--text-sm, 13px); font-weight: 600; padding: 0 4px; }

@@ -11,7 +11,7 @@
     const actions = $(form, '.master-detail-actions'), attach = $(modal, '.master-attach-box'), cr = $(modal, '.cr-section'), mn = $(modal, '.mn-section'), cc = $(modal, '.cc-section'), ir = $(modal, '.ir-section'), nt = $(modal, '.nt-section');
     const L = (id) => holder(form, id, '.master-detail-label');
     const isSv = modal.dataset.mtField === 'sv';
-    const basic = [L('md_furigana'), L('md_enName'), L('md_dealType'), L('md_contractType'), L('md_via'), L('md_referrer'), L('md_referralNote'), holder(form, 'md_viaChildren', '.master-detail-via')].filter(Boolean);
+    const basic = [L('md_furigana'), L('md_enName'), L('md_dealType'), L('md_contractType'), L('md_via'), L('md_referrer'), L('md_referralNote'), holder(form, 'md_viaChildren', '.master-detail-via'), holder(form, 'md_twin', '.master-detail-twin')].filter(Boolean);
     const people = [holder(form, 'md_contacts', '.master-detail-contacts')].filter(Boolean);
     const company = isSv
       ? [L('md_location'), L('md_website'), holder(form, 'md_svTypes', '.master-detail-tags'), holder(form, 'md_areas', '.master-detail-areas'), L('md_group')].filter(Boolean)
@@ -105,7 +105,7 @@
     const mark = (e) => {
       const t = e.target; if (!t || !/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.type === 'file' || !t.closest('.master-detail-form, .mt-basic, .mt-panel')) return;
       if (t.closest('#crPanel, #ccPanel, #mnPanel')) return;   // ルール・カルテ・ニュースは、それぞれの画面で保存するため対象外
-      const lb = t.closest('.master-detail-label, .master-detail-contacts, .master-detail-tags, .master-detail-areas, .master-detail-via'); const nm = lb ? (lb.textContent || '').trim().split(/[\n：:]/)[0].slice(0, 12) : '';
+      const lb = t.closest('.master-detail-label, .master-detail-contacts, .master-detail-tags, .master-detail-areas, .master-detail-via, .master-detail-twin'); const nm = lb ? (lb.textContent || '').trim().split(/[\n：:]/)[0].slice(0, 12) : '';
       if (nm) names.add(nm); m.dataset.mtDirty = [...names].join('・') || '入力あり';
       const d = m.querySelector('.mt-dirty'); if (d) { d.hidden = false; d.title = '変更：' + m.dataset.mtDirty; }
     };
