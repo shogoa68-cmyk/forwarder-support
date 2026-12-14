@@ -67,7 +67,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
             let data = null;
             if (st.op === 'insert') {
               const made = [].concat(st.payload).map(o => Object.assign({ id: 'id' + Math.random().toString(36).slice(2), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), created_by: 'me@x.com', updated_by: 'me@x.com', uploaded_by: 'me@x.com' }, JSON.parse(JSON.stringify(o))));
-              if (t === 'ops_mailboxes') made.forEach(r => { if (rows.some(x => x.target === r.target)) { r.__dup = 1; } r.token = 'k7f3q9x2ab'; r.active = true; r.trusted = []; });
+              if (t === 'ops_mailboxes') made.forEach(r => { if (rows.some(x => x.target === r.target)) { r.__dup = 1; } r.token = 'k7f3q9x2ab'; r.active = true; r.trusted = []; r.ai_off = false; });
               if (made.some(r => r.__dup)) return Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate' } }).then(res, rej);
               made.forEach(r => rows.push(r)); data = st.single ? made[0] : made;
               window.__writes.push({ t, op: 'insert', payload: JSON.parse(JSON.stringify(st.payload)) });
@@ -137,6 +137,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('［📋 コピー］と［止める］', !!(await p.$('#omcAddr [data-omc="copy"]')) && !!(await p.$('#omcAddr [data-omc="active"][data-v="0"]')));
   await click('#omcAddr [data-omc="copy"]'); await p.waitForTimeout(200);
   ok('コピーすると「コピーしました」', /コピーしました/.test(await txt('#omcAddr') || ''));
+  ok('AI：案件ごとの［この案件は AI に読ませない］', /AI が読みます/.test(await txt('#omcAddr .omc-aioff') || '') && !!(await p.$('#omcAddr [data-omc="aioff"][data-v="1"]')), await txt('#omcAddr .omc-aioff'));
+  await click('#omcAddr [data-omc="aioff"]'); await p.waitForTimeout(400);
+  ok('AI：押すと ai_off を保存し「🔒 AI に読ませていません」', (await db()).ops_mailboxes[0].ai_off === true && /AI に読ませていません/.test(await txt('#omcAddr .omc-aioff') || ''), await txt('#omcAddr .omc-aioff'));
+  await click('#omcAddr [data-omc="aioff"]'); await p.waitForTimeout(400);
+  ok('AI：［AI に読ませる］で元に戻る', (await db()).ops_mailboxes[0].ai_off === false);
 
   // 書き込み
   await p.fill('#omcIn', 'お客様に電話で確認済み'); await click('#omcSend [data-omc="send"]'); await p.waitForTimeout(400);
@@ -299,7 +304,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       mail: { from, name, subject: '件名', date: '2026-12-13T01:00:00.000Z', known: false, files: [], auth } }, extra || {});
     await P.evaluate(rows => { window.__db.ops_chat = rows; }, [
       ml('W1', 'yamada@cust.jp', '山田', OK), ml('W2', 'kato@cust.jp', '加藤', OK), ml('W3', 'tanaka@x.com', '田中', OK), ml('W4', 'yamada@cust.jp', '山田', NG),
-      ml('W5', 'yamada@evil.jp', '山田 太郎', OK), ml('W6', 'who@free.example', '誰か', UNK), ml('W7', 'sato@y-unso.jp', '佐藤', UNK), ml('W8', 's-aoki@jctyo.co.jp', '青木', OK)]);
+      ml('W5', 'yamada@evil.jp', '山田 太郎', OK), ml('W6', 'who@free.example', '誰か', UNK), ml('W7', 'sato@y-unso.jp', '佐藤', UNK), ml('W8', 's-aoki@jctyo.co.jp', '青木', OK), ml('W9', 'yamada@cust.jp', '山田', OK, { ai: { v: 1, skip: 'confidential', sum: '', dls: [], steps: [] } })]);
     await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(600);
     await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(600);
     const wc = id => T('#omcList .omc-m[data-id="' + id + '"] .omc-wl');
@@ -310,6 +315,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('差出人：名前は担当者なのにアドレスが違う → なりすましの注意', /なりすましの可能性/.test(await T('#omcList .omc-m[data-id="W5"] .omc-unk.is-spoof') || ''), await T('#omcList .omc-m[data-id="W5"]'));
     ok('差出人：だれか分からない・送信元を確かめられない', /だれか分かりません/.test(await wc('W6') || '') && /送信元を確かめられません/.test(await wc('W6') || ''));
     ok('差出人：問題の無いメールには注意を出さない', !(await P.$('#omcList .omc-m[data-id="W1"].is-unk')) && !(await P.$('#omcList .omc-m[data-id="W3"].is-unk')));
+    ok('AI：機密の印で渡さなかったメールは「🔒 … AI には渡していません」', /機密の印.*渡していません/.test(await T('#omcList .omc-m[data-id="W9"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="W9"]'));
     // 担当者として登録
     await C('#omcList .omc-m[data-id="W6"] [data-omc="reg"]'); await P.waitForTimeout(200);
     ok('登録：会社の選択肢と名前（メールの名前）', !!(await P.$('#omcRegC option[value="X社"]')) && (await P.evaluate(() => document.getElementById('omcRegN').value)) === '誰か');

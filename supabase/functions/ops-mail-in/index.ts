@@ -24,7 +24,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
-  aiReadiness, aiSkipQuote, caseRef, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
+  aiConfidential, aiReadiness, aiSkipQuote, caseRef, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
@@ -62,6 +62,11 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     const ref = caseRef(job.target);
     if (ref) { const { data } = await admin.from(ref.table).select('data').eq('id', ref.id).limit(1); st = stOfCase(job.target, (data || [])[0]); }
     if (aiSkipQuote(job.target, st)) { log({ event: 'mail_ai_skip', why: 'quote' }); return; }
+    // 🔒 機密の印があるメールは渡さない（画面に「渡していません」と出すため、印だけ書く）
+    if (aiConfidential(job.row.mail.subject, job.row.body)) {
+      await admin.from('ops_chat').update({ ai: { v: 1, at: new Date().toISOString(), skip: 'confidential', sum: '', dls: [], steps: [] } }).eq('id', job.id);
+      log({ event: 'mail_ai_skip', why: 'confidential' }); return;
+    }
     const steps = openSteps(st);
     const body = maskForAi(job.row.body || '');
     if (!body.trim()) return;
@@ -113,7 +118,9 @@ Deno.serve(async (req: Request) => {
   if (!tokens.length) tokens = tokensFrom([].concat(parsed.to || [], parsed.cc || []).map((x: any) => x && x.address));
   if (!tokens.length) { log({ event: 'mail_no_token' }); return json({ ok: true, ignored: 'no_address' }); }
 
-  const { data: boxes, error: be } = await admin.from('ops_mailboxes').select('token,target,active,trusted').in('token', tokens);
+  // ai_off（案件ごとに AI に読ませない・2026-12）の列がまだ無いときは、無しで読み直す
+  let { data: boxes, error: be } = await admin.from('ops_mailboxes').select('token,target,active,trusted,ai_off').in('token', tokens);
+  if (be && ((be as any).code === '42703' || /ai_off/.test(String(be.message || '')))) ({ data: boxes, error: be } = await admin.from('ops_mailboxes').select('token,target,active,trusted').in('token', tokens));
   if (be) { console.error(JSON.stringify({ event: 'mail_box_lookup_failed', message: String(be.message).slice(0, 200) })); return json({ ok: false, error: 'db' }, 500); }
   const live = (boxes || []).filter((b: any) => b.active);
   if (!live.length) { log({ event: 'mail_unknown_address', n: tokens.length }); return json({ ok: true, ignored: 'unknown_address' }); }
@@ -153,7 +160,10 @@ Deno.serve(async (req: Request) => {
     }
     results.push({ target: box.target, files: files.length, known });
     const insId = ins && (ins as any[])[0] && (ins as any[])[0].id;
-    if (insId) aiJobs.push({ id: insId, target: box.target, row, fromTeam: teamEmails.includes(fromAddr) });
+    if (insId && box.ai_off) {   // 🔒 この案件は AI に読ませない（印だけ書く）
+      await admin.from('ops_chat').update({ ai: { v: 1, at: nowIso, skip: 'off', sum: '', dls: [], steps: [] } }).eq('id', insId);
+      log({ event: 'mail_ai_skip', why: 'off' });
+    } else if (insId) aiJobs.push({ id: insId, target: box.target, row, fromTeam: teamEmails.includes(fromAddr) });
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
   // AI と古い添付の削除は、返事を返したあとに続ける（Cloudflare を待たせない）

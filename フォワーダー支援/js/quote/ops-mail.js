@@ -31,6 +31,15 @@
   const LOADING = new Set();
 
   const addrOf = box => box && domain() ? 'c-' + box.token + '@' + domain() : '';
+  // アドレスの行を読む（ai_off＝案件ごとに AI に読ませない・2026-12 の列がまだ無いときは、無しで読み直す）
+  const BOX_COLS = 'token,target,active,trusted,ai_off', BOX_COLS0 = 'token,target,active,trusted';
+  let boxCols = BOX_COLS;
+  const noAiCol = e => !!e && (e.code === '42703' || /ai_off/.test(e.message || ''));
+  async function boxQ(make) {
+    let r = await make(boxCols);
+    if (r && r.error && boxCols === BOX_COLS && noAiCol(r.error)) { boxCols = BOX_COLS0; r = await make(boxCols); }
+    return r;
+  }
   const isKnown = (m, box) => {
     const ml = m.mail || {};
     if (ml.known) return true;
@@ -79,7 +88,7 @@
     try {
       const [ch, bx] = await Promise.all([
         c.from('ops_chat').select('id,kind,body,mail,created_by,created_at').eq('target', t).order('created_at', { ascending: true }).limit(500),
-        c.from('ops_mailboxes').select('token,target,active,trusted').eq('target', t).limit(1),
+        boxQ(cols => c.from('ops_mailboxes').select(cols).eq('target', t).limit(1)),
       ]);
       if (!ch.error) { CNT.set(t, countOf(ch.data || [], (bx.data || [])[0] || null, t)); paintBars(t); paintTabs(t); }
     } catch (e) { /* 何もしない（帯は「開く」だけ） */ }
@@ -138,7 +147,7 @@
     try {
       const chatQ = cols => c.from('ops_chat').select(cols).eq('target', t).order('created_at', { ascending: true }).limit(500);
       let [bx, ch] = await Promise.all([
-        c.from('ops_mailboxes').select('token,target,active,trusted').eq('target', t).limit(1),
+        boxQ(cols => c.from('ops_mailboxes').select(cols).eq('target', t).limit(1)),
         chatQ('id,kind,body,mail,ai,created_by,created_at'),
       ]);
       // AI の列（第 2 段の SQL）がまだ無いときは、無しで読み直す
@@ -187,7 +196,23 @@
     return '<div class="omc-addr-in"><div class="omc-addr-txt"><small>この案件のアドレス（メールの CC に入れてください）</small><code class="omc-addr-v" id="omcAddrV">' + esc(a) + '</code></div>' +
       '<button type="button" class="opm-btn opm-btn-pri" data-omc="copy">📋 コピー</button>' +
       '<button type="button" class="opm-link omc-stop" data-omc="active" data-v="0"' + (S.busy ? ' disabled' : '') + ' title="このアドレスに届いたメールを書き写すのをやめます">止める</button></div>' +
+      aiOffHtml(b) +
       (S.flash ? '<p class="omc-flash" role="status">' + esc(S.flash) + '</p>' : '');
+  }
+  // 🔒 この案件は AI に読ませない（ops_mailboxes.ai_off・列がまだ無いときは出さない）
+  function aiOffHtml(b) {
+    if (!b || !('ai_off' in b)) return '';
+    return '<div class="omc-aioff' + (b.ai_off ? ' is-off' : '') + '"><span>' + (b.ai_off ? '🔒 この案件のメールは AI に読ませていません' : '🤖 届いたメールは AI が読みます（機密の印があるメールは渡しません）') + '</span>' +
+      '<button type="button" class="opm-link" data-omc="aioff" data-v="' + (b.ai_off ? '0' : '1') + '"' + (S.busy ? ' disabled' : '') + '>' + (b.ai_off ? 'AI に読ませる' : 'この案件は AI に読ませない') + '</button></div>';
+  }
+  async function setAiOff(v) {
+    const c = client(); if (!c || !S.box || S.busy) return;
+    S.busy = true; render();
+    const { data, error } = await c.from('ops_mailboxes').update({ ai_off: !!v }).eq('token', S.box.token).select(boxCols);
+    if (error) toast('変更できませんでした：' + (error.message || error.code), 'error');
+    else if (Array.isArray(data) && !data.length) toast('変更できませんでした（権限がありません）', 'error');
+    else { S.box = Object.assign({}, S.box, { ai_off: !!v }); toast(v ? 'この案件のメールは、これから AI に読ませません' : 'この案件のメールを、これから AI が読みます', 'success'); }
+    S.busy = false; render();
   }
   // 添付はメールが届いてから FILE_DAYS 日で消える（消すのは受け口の Edge Function）
   function filesExpired(m) {
@@ -248,6 +273,8 @@
     const OA = window.OpsAi, ml = m.mail || {};
     const items = [].concat((a.dls || []).map(x => ({ t: OA ? OA.changeText({ kind: 'dl', k: x.k, g: x.g, d: x.d }, x.g >= 0) : x.k + ' ' + x.d, q: x.q })),
       (a.steps || []).map(x => ({ t: x.a === 'done' ? '作業を済みに' : '作業を返事待ちに' + (x.wn ? '（' + x.wn + '）' : ''), q: x.q, id: x.id })));
+    if (a.skip === 'confidential') return '<div class="omc-ai is-none is-lock">🔒 機密の印（件名・本文の【機密】【社外秘】など）があるため、AI には渡していません</div>';
+    if (a.skip === 'off') return '<div class="omc-ai is-none is-lock">🔒 この案件は「AI に読ませない」設定のため、AI には渡していません</div>';
     if (a.err) return '<div class="omc-ai is-err">🤖 AI はこのメールを読めませんでした</div>';
     if (!items.length) return a.sum ? '<div class="omc-ai is-none"><span class="omc-ai-h">🤖 ' + esc(a.sum) + '</span><small>作業カードに入れることはありませんでした</small></div>' : '';
     const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null, auto = whoOf(m, S.box, S.target).auto;
@@ -390,7 +417,7 @@
     const c = client(); if (!c || S.busy) return;
     S.busy = true; render();
     try {
-      const { data, error } = await c.from('ops_mailboxes').insert({ target: S.target }).select('token,target,active,trusted');
+      const { data, error } = await boxQ(cols => c.from('ops_mailboxes').insert({ target: S.target }).select(cols));
       if (error && error.code === '23505') { await load(); }
       else if (error) toast('発行できませんでした：' + (error.message || error.code), 'error');
       else { S.box = (data || [])[0] || null; S.flash = domain() ? 'アドレスを発行しました。［📋 コピー］でメールの CC に入れてください。' : ''; }
@@ -404,7 +431,7 @@
       if (!okk) return;
     }
     S.busy = true; render();
-    const { data, error } = await c.from('ops_mailboxes').update({ active: !!v }).eq('token', S.box.token).select('token,target,active,trusted');
+    const { data, error } = await boxQ(cols => c.from('ops_mailboxes').update({ active: !!v }).eq('token', S.box.token).select(cols));
     if (error) toast('変更できませんでした：' + (error.message || error.code), 'error');
     else if (Array.isArray(data) && !data.length) toast('変更できませんでした（権限がありません）', 'error');
     else S.box = Object.assign({}, S.box, { active: !!v });
@@ -416,7 +443,7 @@
     const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'この差出人を信頼しますか？', lines: [addr + ' からのメールに「未確認の差出人」の印を付けなくなります（この案件だけ）。'], okLabel: '信頼する' }) : window.confirm(addr + ' を信頼しますか？');
     if (!okk) return;
     const tr = (S.box.trusted || []).concat(addr);
-    const { data, error } = await c.from('ops_mailboxes').update({ trusted: tr }).eq('token', S.box.token).select('token,target,active,trusted');
+    const { data, error } = await boxQ(cols => c.from('ops_mailboxes').update({ trusted: tr }).eq('token', S.box.token).select(cols));
     if (error) { toast('変更できませんでした：' + (error.message || error.code), 'error'); return; }
     if (Array.isArray(data) && !data.length) { toast('変更できませんでした（権限がありません）', 'error'); return; }
     S.box = Object.assign({}, S.box, { trusted: tr });
@@ -480,6 +507,7 @@
     else if (a === 'file') openFile(b.dataset.id, +b.dataset.i);
     else if (a === 'aiapply') aiApplyNow(b.dataset.id);
     else if (a === 'eimp') importMail(b.dataset.id);
+    else if (a === 'aioff') setAiOff(b.dataset.v === '1');
     else if (a === 'reg') { S.reg = S.reg === b.dataset.id ? '' : b.dataset.id; S.regField = ''; render(); }
     else if (a === 'regx') { S.reg = ''; render(); }
     else if (a === 'regsave') regSave(b.dataset.id);
@@ -494,7 +522,7 @@
     ownLoad();
     try {
       const [bx, ch] = await Promise.all([
-        c.from('ops_mailboxes').select('token,target,active,trusted').eq('target', target).limit(1),
+        boxQ(cols => c.from('ops_mailboxes').select(cols).eq('target', target).limit(1)),
         c.from('ops_chat').select('id,kind,body,mail,created_at').eq('target', target).eq('kind', 'mail').order('created_at', { ascending: true }).limit(200),
       ]);
       if (isMissing(bx.error) || isMissing(ch.error)) { const r = { box: null, mails: [], missing: true }; QB.set(target, r); return r; }
@@ -535,7 +563,7 @@
     const c = client(); if (!c || !t || QB_BUSY.has(t)) return;
     QB_BUSY.add(t); qRepaint(t);
     try {
-      const { data, error } = await c.from('ops_mailboxes').insert({ target: t }).select('token,target,active,trusted');
+      const { data, error } = await boxQ(cols => c.from('ops_mailboxes').insert({ target: t }).select(cols));
       if (error && error.code !== '23505') toast('発行できませんでした：' + (error.message || error.code), 'error');
       else if (error) await window.opsMailQuoteLoad(t);
       else { const r = QB.get(t) || { mails: [] }; r.box = (data || [])[0] || null; QB.set(t, r); toast('アドレスを発行しました。［📋 コピー］でメールの CC に入れてください', 'success'); }
