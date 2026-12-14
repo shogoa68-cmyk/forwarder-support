@@ -333,6 +333,34 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await P.waitForTimeout(900);
     st = await opsOf('B1');
     ok('AI：あとから届いた結果も表示し、作業カードへ入れる', /VGM の締め切り/.test(await T('#omcList .omc-m[data-id="A4"] .omc-ai') || '') && (st.dl.find(x => x.k === 'vgm_cut') || {}).d === '2026-12-17', st.dl);
+    // 続けて 2 通の結果が届いた（1 通目の取り込み中に 2 通目）→ 2 通とも入り、表示も「入れました」になる（2026-12：以前は 2 通目が「入れています…」のまま残った）
+    await P.evaluate(() => {
+      const mk = (id, k, d) => ({ id, target: 'q:B1', kind: 'mail', body: 'x', created_by: 'yamada@cust.jp', created_at: new Date().toISOString(), mail: { from: 'yamada@cust.jp', name: '山田', subject: 'Re', date: '2026-12-13T01:00:00.000Z', known: true, files: [] }, ai: null });
+      const a = mk('A5'), b = mk('A6');
+      window.__db.ops_chat.push(a, b);
+      (window.__rt || []).forEach(r => { r.cb({ new: JSON.parse(JSON.stringify(a)) }); r.cb({ new: JSON.parse(JSON.stringify(b)) }); });
+    });
+    await P.waitForTimeout(250);
+    await P.evaluate(() => {
+      const set = (id, k, d) => { const m = window.__db.ops_chat.find(x => x.id === id); m.ai = { v: 1, sum: k, dls: [{ k, g: -1, d, t: '', q: 'x' }], steps: [] }; (window.__rt || []).forEach(r => r.cb({ new: JSON.parse(JSON.stringify(m)) })); };
+      set('A5', 'cfs_cut', '2026-12-16'); set('A6', 'cy_open', '2026-12-14');
+    });
+    await P.waitForTimeout(1500);
+    st = await opsOf('B1');
+    ok('AI：続けて届いた 2 通とも作業カードへ入る', st.mx.includes('A5') && st.mx.includes('A6'), st.mx);
+    ok('AI：続けて届いても、どちらも「入れました」の表示になる（入れています…が残らない）', /入れました/.test(await T('#omcList .omc-m[data-id="A5"] .omc-ai') || '') && /入れました/.test(await T('#omcList .omc-m[data-id="A6"] .omc-ai') || ''), [await T('#omcList .omc-m[data-id="A5"] .omc-ai'), await T('#omcList .omc-m[data-id="A6"] .omc-ai')]);
+    // チャットを閉じている間に結果が届いた → 開いたときにすぐ入れる
+    await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+    await P.evaluate(() => { window.__db.ops_chat.push({ id: 'A7', target: 'q:B1', kind: 'mail', body: 'x', created_by: 'yamada@cust.jp', created_at: new Date().toISOString(), mail: { from: 'yamada@cust.jp', name: '山田', subject: 'Re', date: '2026-12-13T01:00:00.000Z', known: true, files: [] }, ai: { v: 1, sum: 'ドア', dls: [{ k: 'door', g: -1, d: '2026-12-19', t: '', q: 'x' }], steps: [] } }); });
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(1200);
+    st = await opsOf('B1');
+    ok('AI：チャットを開いたとき、まだ入れていない結果をすぐ入れて「入れました」', st.mx.includes('A7') && /入れました/.test(await T('#omcList .omc-m[data-id="A7"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="A7"] .omc-ai'));
+    // 作業カードの無い案件（受注前の見積）は「入れています…」と出さない
+    await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+    await P.evaluate(() => { window.__db.ops_chat.push({ id: 'A8', target: 'q:B3', kind: 'mail', body: 'x', created_by: 'yamada@cust.jp', created_at: new Date().toISOString(), mail: { from: 'yamada@cust.jp', name: '山田', subject: 'Re', date: '2026-12-13T01:00:00.000Z', known: true, files: [] }, ai: { v: 1, sum: '見積', dls: [{ k: 'cy_cut', g: -1, d: '2026-12-19', t: '', q: 'x' }], steps: [] } }); });
+    await P.evaluate(() => window.opsMailOpen('q:B3', '下書き案件')); await P.waitForTimeout(1200);
+    ok('AI：作業カードの無い案件は「まだ作業カードが無い」と出す', /作業カード（受注後の業務）が無い/.test(await T('#omcList .omc-m[data-id="A8"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="A8"] .omc-ai'));
+    await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
     ok('ページのエラーなし（AI）', A.errs.length === 0, A.errs);
     await A.ctx.close();
   }
