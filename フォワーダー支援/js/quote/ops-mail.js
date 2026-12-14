@@ -107,9 +107,10 @@
       '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><small id="omcSub"></small></div>' +
       '<button type="button" class="omc-x" data-omc="close" aria-label="閉じる">✕</button></div>' +
       '<div class="omc-addr" id="omcAddr"></div>' +
-      '<div class="omc-list" id="omcList" aria-live="polite"></div>' +
+      // 新しい順（最新が上・2026-12 ユーザーの要望）なので、書く欄・メールを書く欄は一覧の上（最新のすぐそば）に置く
+      '<div class="omc-send" id="omcSend"></div>' +
       '<div class="omc-comp" id="omcComp" hidden></div>' +
-      '<div class="omc-send" id="omcSend"></div></div>';
+      '<div class="omc-list" id="omcList" aria-live="polite"></div></div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', e => { if (e.target === ov) close(); });
     ov.addEventListener('change', e => { if (e.target && e.target.id === 'omcRegF') { S.regField = e.target.value; render(); } });
@@ -536,10 +537,14 @@
     else if (S.missing) h = '<p class="omc-empty">サーバー側の準備（表の作成）がまだです。管理者が docs/sql/ops-mail.sql を Supabase で実行すると使えます。</p>';
     else if (S.err) h = '<p class="omc-empty is-err">読み込めませんでした：' + esc(S.err) + '</p>';
     else if (!S.list.length) h = '<p class="omc-empty">まだ何もありません。' + (S.box ? 'アドレスを CC に入れたメールが届くと、ここに並びます。' : '') + '</p>';
-    else h = '<ol class="omc-ul">' + S.list.map(m => m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)).join('') + '</ol>';
-    const L = $('omcList'), atEnd = L.scrollHeight - L.scrollTop - L.clientHeight < 40;
+    // 並びは新しい順（最新が上）。S.list は古い順のまま持ち、描くときだけ逆にする
+    else h = '<ol class="omc-ul">' + S.list.slice().reverse().map(m => m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)).join('') + '</ol>';
+    const L = $('omcList'), top0 = L.scrollTop, sh0 = L.scrollHeight;
     L.innerHTML = h;
-    if (scroll || atEnd) L.scrollTop = L.scrollHeight;
+    // 開いた・書いた・送ったとき、いちばん上を見ていたときは先頭（最新）へ。
+    // 下の古いものを読んでいる途中に新しいものが届いたら、上に増えたぶんだけずらして、読んでいる場所を動かさない
+    if (scroll || top0 < 40) L.scrollTop = 0;
+    else L.scrollTop = top0 + Math.max(0, L.scrollHeight - sh0);
     const sendOk = !S.loading && !S.missing && !S.err;
     if (!$('omcIn')) $('omcSend').innerHTML = '<textarea id="omcIn" rows="2" maxlength="' + NOTE_MAX + '" placeholder="チームへの書き込み（例：お客様に電話で確認済み）" aria-label="チャットに書く"></textarea>' +
       '<div class="omc-send-r"><small>ここに書いた内容は社内だけです（メールでは送られません）。Ctrl＋Enter で送信</small>' +
