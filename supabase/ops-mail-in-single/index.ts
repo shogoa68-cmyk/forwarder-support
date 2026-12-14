@@ -299,12 +299,24 @@ function aiReadiness(get: (k: string) => string | undefined): { ready: boolean; 
   const on = (get('AI_OCR_ENABLED') || '').trim() === '1' && !!(get('ANTHROPIC_API_KEY') || '').trim() && (get('OPS_MAIL_AI') || '').trim() !== '0';
   return { ready: on, model: (get('AI_OCR_MODEL') || '').trim() || 'claude-opus-5-5' };
 }
-// メールアドレス・URL・電話番号を伏せる
+// メールアドレス・URL・電話番号・口座番号・カード番号・パスワードを伏せる（2026-12：口座・パスワードを追加）
 function maskForAi(t: unknown): string {
   return String(t == null ? '' : t)
     .replace(/https?:\/\/\S+/gi, '<url>')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<mail>')
+    // パスワード・暗証番号・PIN・ログイン ID の値（行の終わりまで）
+    .replace(/(パスワード|暗証番号|password|passcode|passwd|pass\s*word|PIN|ログイン\s*ID|user\s*id)(\s*[:：=は]\s*)[^\n]+/gi, '$1$2<secret>')
+    // 口座番号（「口座」「普通」「当座」「A/C」「Account No」「IBAN」「SWIFT」のあとの番号）
+    .replace(/(口座番号|口座|普通預金|当座預金|普通|当座|A\/C(?:\s*No\.?)?|Account\s*(?:No\.?|Number)?|IBAN|SWIFT(?:\s*code)?|BIC)(\s*[:：#]?\s*)[A-Z0-9][A-Z0-9\- ]{4,}[A-Z0-9]/gi, '$1$2<acct>')
+    // カード番号（13〜19 桁）・電話番号（9 桁以上）
     .replace(/(?:\+?\d[\d\-() ]{8,}\d)/g, (m) => (m.replace(/\D/g, '').length >= 9 ? '<tel>' : m));
+}
+// 機密の印があるメールは AI に渡さない：件名に「機密」「社外秘」「極秘」「Confidential」など、
+// または本文の【機密】【社外秘】【極秘】［Confidential］のような括弧つきの印（署名の定型の注意書きでは止めない）
+function aiConfidential(subject: unknown, body: unknown): boolean {
+  const sj = String(subject == null ? '' : subject);
+  if (/(機密|社外秘|極秘|部外秘|取扱注意|confidential|strictly\s+private)/i.test(sj)) return true;
+  return /[【\[［(（<〈]\s*(機密|社外秘|極秘|部外秘|取扱注意|confidential)\s*(情報)?\s*[】\]］)）>〉]/i.test(String(body == null ? '' : body));
 }
 // 文の比べ方（根拠が本文にあるかを確かめる）：空白をそろえる
 const squash = (s: unknown) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
@@ -457,6 +469,11 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     const ref = caseRef(job.target);
     if (ref) { const { data } = await admin.from(ref.table).select('data').eq('id', ref.id).limit(1); st = stOfCase(job.target, (data || [])[0]); }
     if (aiSkipQuote(job.target, st)) { log({ event: 'mail_ai_skip', why: 'quote' }); return; }
+    // 🔒 機密の印があるメールは渡さない（画面に「渡していません」と出すため、印だけ書く）
+    if (aiConfidential(job.row.mail.subject, job.row.body)) {
+      await admin.from('ops_chat').update({ ai: { v: 1, at: new Date().toISOString(), skip: 'confidential', sum: '', dls: [], steps: [] } }).eq('id', job.id);
+      log({ event: 'mail_ai_skip', why: 'confidential' }); return;
+    }
     const steps = openSteps(st);
     const body = maskForAi(job.row.body || '');
     if (!body.trim()) return;
@@ -508,7 +525,9 @@ Deno.serve(async (req: Request) => {
   if (!tokens.length) tokens = tokensFrom([].concat(parsed.to || [], parsed.cc || []).map((x: any) => x && x.address));
   if (!tokens.length) { log({ event: 'mail_no_token' }); return json({ ok: true, ignored: 'no_address' }); }
 
-  const { data: boxes, error: be } = await admin.from('ops_mailboxes').select('token,target,active,trusted').in('token', tokens);
+  // ai_off（案件ごとに AI に読ませない・2026-12）の列がまだ無いときは、無しで読み直す
+  let { data: boxes, error: be } = await admin.from('ops_mailboxes').select('token,target,active,trusted,ai_off').in('token', tokens);
+  if (be && ((be as any).code === '42703' || /ai_off/.test(String(be.message || '')))) ({ data: boxes, error: be } = await admin.from('ops_mailboxes').select('token,target,active,trusted').in('token', tokens));
   if (be) { console.error(JSON.stringify({ event: 'mail_box_lookup_failed', message: String(be.message).slice(0, 200) })); return json({ ok: false, error: 'db' }, 500); }
   const live = (boxes || []).filter((b: any) => b.active);
   if (!live.length) { log({ event: 'mail_unknown_address', n: tokens.length }); return json({ ok: true, ignored: 'unknown_address' }); }
@@ -548,7 +567,10 @@ Deno.serve(async (req: Request) => {
     }
     results.push({ target: box.target, files: files.length, known });
     const insId = ins && (ins as any[])[0] && (ins as any[])[0].id;
-    if (insId) aiJobs.push({ id: insId, target: box.target, row, fromTeam: teamEmails.includes(fromAddr) });
+    if (insId && box.ai_off) {   // 🔒 この案件は AI に読ませない（印だけ書く）
+      await admin.from('ops_chat').update({ ai: { v: 1, at: nowIso, skip: 'off', sum: '', dls: [], steps: [] } }).eq('id', insId);
+      log({ event: 'mail_ai_skip', why: 'off' });
+    } else if (insId) aiJobs.push({ id: insId, target: box.target, row, fromTeam: teamEmails.includes(fromAddr) });
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
   // AI と古い添付の削除は、返事を返したあとに続ける（Cloudflare を待たせない）

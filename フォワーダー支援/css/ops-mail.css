@@ -131,3 +131,7 @@
 .omc-reg-r label { display: inline-flex; align-items: center; gap: 4px; }
 .omc-reg-r input { min-height: auto; }
 .omc-reg-note { flex-basis: 100%; margin: 0; color: var(--text-muted, #667085); font-size: 12px; }
+/* 🔒 案件ごとに AI に読ませない */
+.omc-aioff { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; font-size: 12px; color: var(--text-muted, #667085); }
+.omc-aioff.is-off { color: #9a3412; font-weight: 700; }
+.omc-ai.is-lock { color: #475467; }

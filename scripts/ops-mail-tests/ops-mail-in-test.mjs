@@ -119,6 +119,11 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k', OPS_MAIL_AI: '0' })[k]).ready, false, 'AI：OPS_MAIL_AI=0 で止める');
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '0', ANTHROPIC_API_KEY: 'k' })[k]).ready, false, 'AI：AI_OCR_ENABLED が 1 でなければ使わない');
   eq(L.maskForAi('連絡は a.b@c.co.jp か https://x.jp/a まで。TEL 03-1234-5678、CY 12/18'), '連絡は <mail> か <url> まで。TEL <tel>、CY 12/18', 'AI：アドレス・URL・電話を伏せる（日付は残す）');
+  eq(L.maskForAi('振込先 三井銀行 普通 1234567\nA/C No. 0012-345678\nIBAN: GB33BUKB20201555555555'), '振込先 三井銀行 普通 <acct>\nA/C No. <acct>\nIBAN: <acct>', 'AI：口座番号を伏せる');
+  eq(L.maskForAi('パスワード：Abc!2345 です\nPIN: 9876\nCY カット 12/18 17:00'), 'パスワード：<secret>\nPIN: <secret>\nCY カット 12/18 17:00', 'AI：パスワード・PIN を伏せる（締め切りは残す）');
+  eq(L.maskForAi('カード 4111 1111 1111 1111'), 'カード <tel>', 'AI：カード番号を伏せる');
+  ok(L.aiConfidential('【社外秘】価格改定のご案内', '') && L.aiConfidential('Confidential: rates', '') && L.aiConfidential('Re: ブッキング', '本日の件\n【機密情報】\n…'), 'AI：機密の印（件名・本文の括弧つき）を見つける');
+  ok(!L.aiConfidential('Re: ブッキング', 'This e-mail is confidential and intended solely for the addressee.'), 'AI：署名の定型の注意書きでは止めない');
   eq(L.openSteps({ s: [{ id: 'a', l: 'ブッキング' }, { id: 'b', l: '済み', d: true }] }), [{ id: 'a', l: 'ブッキング' }], 'AI：まだ済んでいない作業だけ見せる');
   eq(L.stOfCase('q:P1', { data: { fields: { 'qf-ops': JSON.stringify({ s: [{ id: 'a' }] }) } } }).s.length, 1, 'AI：見積の案件の st');
   eq(L.stOfCase('j:J1:S2', { data: { st: { s: [] }, ships: [{ id: 'S2', st: { s: [{ id: 'x' }] } }] } }).s[0].id, 'x', 'AI：便の st');
@@ -303,6 +308,16 @@ else {
     await send(load(dbQ, { ai: () => { calledQ = true; return { summary: 'x', deadlines: [], steps: [] }; } }), { to: 'c-quote12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'q1', text: '20ft 1本 USD 300 です。' }) });
     ok(dbQ.ops_chat.length === 1 && !calledQ && !dbQ.ops_chat[0].ai, '見積の段階：メールは保存し、AI では読まない');
     ok(logs.some((l) => /"event":"mail_ai_skip"/.test(l)), '見積の段階：読まなかったことを記録');
+    // 🔒 機密の印があるメールは AI に渡さず、印だけ書く
+    let calledC = false;
+    const dbC = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets };
+    await send(load(dbC, { ai: () => { calledC = true; return { summary: 'x', deadlines: [], steps: [] }; } }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'c1', subject: '【社外秘】価格改定', text: '本文です。' }) });
+    ok(dbC.ops_chat.length === 1 && !calledC && dbC.ops_chat[0].ai && dbC.ops_chat[0].ai.skip === 'confidential', '機密の印：AI に渡さず skip=confidential を書く', dbC.ops_chat[0] && dbC.ops_chat[0].ai);
+    // 🔒 案件ごとに AI に読ませない（ai_off）
+    let calledO = false;
+    const dbO = { ops_mailboxes: [{ token: 'aioff12345', target: 'q:P1', active: true, trusted: [], ai_off: true }], ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets };
+    await send(load(dbO, { ai: () => { calledO = true; return { summary: 'x', deadlines: [], steps: [] }; } }), { to: 'c-aioff12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'o1', text: 'CY カットは 12/18 です。' }) });
+    ok(dbO.ops_chat.length === 1 && !calledO && dbO.ops_chat[0].ai && dbO.ops_chat[0].ai.skip === 'off', 'AI に読ませない案件：渡さず skip=off を書く', dbO.ops_chat[0] && dbO.ops_chat[0].ai);
   }
 
   const db2 = { ops_mailboxes: db.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [] };

@@ -69,6 +69,8 @@ create table if not exists public.ops_chat (
 alter table public.ops_chat add column if not exists files_gone boolean not null default false;
 -- 🤖 第 2 段：AI がメールから読んだこと（受け口 ops-mail-in が書く。作業カードへ入れるのは画面）
 alter table public.ops_chat add column if not exists ai jsonb;
+-- 🔒 案件ごとに「AI に読ませない」（2026-12）。true のアドレスに届いたメールは、受け口が AI に渡さない
+alter table public.ops_mailboxes add column if not exists ai_off boolean not null default false;
 create index if not exists idx_ops_chat_target on public.ops_chat (target, created_at);
 create unique index if not exists uq_ops_chat_mid on public.ops_chat (target, mid) where mid is not null;
 
