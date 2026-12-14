@@ -5166,7 +5166,7 @@
     if (!uncached.length) return;
     // ✉️ この見積に届いたメール（ops_chat・target='q:<id>'）も数える。本文は読まない（件名・差出人だけ＝転送量を抑える）
     const mailQ = c.from('ops_chat')
-      .select('id,target,created_at,subject:mail->>subject,mname:mail->>name,mfrom:mail->>from')
+      .select('id,target,created_at,subject:mail->>subject,mname:mail->>name,mfrom:mail->>from,mto:mail->to,mcc:mail->cc')   // 宛先は「誰から → 誰宛」の 1 行用
       .eq('kind', 'mail').in('target', uncached.map(id => 'q:' + id))
       .order('created_at', { ascending: true }).limit(1000);
     const [{ data, error }, mres] = await Promise.all([c
@@ -5178,7 +5178,7 @@
     const map = {};
     const all = (data || []).concat(((mres && !mres.error && mres.data) || []).map(m => ({
       _mail: true, id: m.id, target: m.target, preset_id: String(m.target).slice(2), created_at: m.created_at,
-      body: '✉ ' + (m.subject || '（件名なし）'), mail: { subject: m.subject || '', name: m.mname || '', from: m.mfrom || '' },
+      body: '✉ ' + (m.subject || '（件名なし）'), mail: { subject: m.subject || '', name: m.mname || '', from: m.mfrom || '', to: Array.isArray(m.mto) ? m.mto : [], cc: Array.isArray(m.mcc) ? m.mcc : [] },
     }))).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
     all.forEach(r => {
       const e = map[r.preset_id] || (map[r.preset_id] = { count: 0, mails: 0, body: '', rows: [] });
@@ -5248,8 +5248,9 @@
       const dt   = new Date(r.created_at).toLocaleString('ja-JP', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
       if (r._mail) {   // ✉️ 届いたメール（件名だけ）。押すとチャットの画面が開く（js/quote/ops-mail.js）
         const ml = r.mail || {};
+        const flow = typeof window.opsMailFlowShort === 'function' && window.OpsSender ? window.opsMailFlowShort(ml, r.target) : '';   // 誰から → 誰宛
         return '<div class="cp-chat-item cp-chat-item--mail"><div class="cp-chat-meta"><span class="cp-chat-av cp-chat-av--mail" aria-hidden="true">✉</span><span class="cp-chat-metatext">' +
-          escHtml(ml.name || ml.from || '（差出人不明）') + ' · ' + dt + '</span></div>' +
+          escHtml(flow || ml.name || ml.from || '（差出人不明）') + ' · ' + dt + '</span></div>' +
           '<button type="button" class="cp-chat-mailbtn" data-omc="open" data-t="' + escHtml(r.target) + '"><b>' + escHtml(ml.subject || '（件名なし）') + '</b></button></div>';
       }
       const isMine = _cloudUser && r.created_by === _cloudUser.email;
