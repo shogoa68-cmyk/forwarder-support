@@ -3449,6 +3449,40 @@
     } catch (e) { return {}; }
   }
   function idKeys(kind, id, n) { const a = idKeysAll(kind, id)[n] || {}; return { bl: a.bl || '', bk: a.bk || '', ctn: a.ctn || '', vs: a.vs || '', cr: a.cr || '' }; }
+  // 🚢 AI で読んだ SI の内容（案件＝fields の qf-ship-docs／進行＝data.shipDocs・往路 1／復路 2 ごとに {si, at, by}）。js/ship-doc-ai.js が読む・直す
+  function shipDocsAll(kind, id) {
+    try {
+      if (kind === 'case') { const r = rowById(id), raw = r && r.data && r.data.fields && r.data.fields['qf-ship-docs']; return raw ? JSON.parse(raw) || {} : {}; }
+      const j = jobById(id); return (j && j.data.shipDocs) ? JSON.parse(JSON.stringify(j.data.shipDocs)) : {};
+    } catch (e) { return {}; }
+  }
+  async function shipDocSave(kind, id, n, doc) {
+    const all = shipDocsAll(kind, id);
+    all[n] = { si: doc, at: new Date().toISOString(), by: me() || '' };
+    let ok;
+    if (kind === 'case') ok = await saveFields(id, { 'qf-ship-docs': JSON.stringify(all) }, '📄 SI の内容を保存しました' + (doc.bookingNo ? '（ブッキング ' + doc.bookingNo + '）' : ''));
+    else { const j = jobById(id), d = jobData(j); d.shipDocs = all; ok = await saveJob(id, { data: d }); }
+    if (!ok) return false;
+    // 空いている手がかりに、SI の番号を入れる（入っている値は変えない）
+    const k = idKeys(kind, id, n), add = {};
+    if (!k.bk && doc.bookingNo) add.bk = doc.bookingNo;
+    if (!k.bl && doc.blNo) add.bl = doc.blNo;
+    const vs = [doc.vessel, doc.voyage].filter(Boolean).join(' ');
+    if (!k.vs && vs) add.vs = vs;
+    const ctns = (doc.containers || []).map(c => normId(c.no)).filter(c => /^[A-Z]{4}\d{7}$/.test(c)).slice(0, 10);
+    if (!k.ctn && ctns.length) add.ctn = ctns.join(' ');
+    if (Object.keys(add).length) await idKeysSave(kind, id, n, Object.assign({}, k, add), true);
+    idRerender();
+    return true;
+  }
+  function shipDocRowHtml(kind, id, L, ro) {
+    const x = shipDocsAll(kind, id)[L.n], d = x && x.si;
+    if (!d && ro) return '';
+    const sum = d ? [d.shipper && d.shipper.name, [d.vessel, d.voyage].filter(Boolean).join(' '), d.bookingNo && 'BKG ' + d.bookingNo, (d.containers || []).length ? 'コンテナ ' + d.containers.length + ' 本' : ''].filter(Boolean).join(' ・ ') : '';
+    return '<div class="oid-sd" data-oid-n="' + L.n + '"><span class="oid-keys-l">SI<small>AI で読む</small></span>' +
+      (d ? '<span class="oid-sd-sum">📄 ' + esc(sum || '読み取り済み') + ' <small>（' + esc(String(x.at || '').slice(0, 16).replace('T', ' ')) + '）</small></span>' : '<span class="oid-sd-sum is-empty">SI の PDF・写真から、荷主・本船・貨物・コンテナを読み取ります</span>') +
+      (ro ? '' : '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">' + (d ? '📄 開く・直す' : '📄 SI を AI で読む') + '</button>') + '</div>';
+  }
   const vsNorm = s => String(s || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase().slice(0, 60);
   const ctnList = s => String(s || '').split(/[\s,、;]+/).map(normId).filter(Boolean);
   function keysError(k) {
@@ -3617,7 +3651,7 @@
           '<label class="oid-k-wide"><span>コンテナ番号（空白区切り・10 本まで）</span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="ctn" maxlength="200" value="' + esc(k.ctn) + '"' + dis + '></label>' +
           '<label><span>本船名・航海番号</span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="vs" maxlength="60" value="' + esc(k.vs) + '" placeholder="例）ONE HARMONY 012E"' + dis + '></label>' +
           '<label><span>船会社<small>（マスターから選ぶ・無ければ入力）</small></span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="cr" maxlength="60" list="oidCrList" autocomplete="off" value="' + esc(k.cr) + '" placeholder="空＝番号から自動で推測"' + dis + '>' + crMarkHtml(L.n, k.cr, ro) + '</label></div>' +
-          trkHtml(kind, id, L.n, k);
+          trkHtml(kind, id, L.n, k) + shipDocRowHtml(kind, id, L, ro);
       }
       if (_idp && _idp.kind === kind && _idp.id === id && _idp.n === L.n) h += idPanelHtml(L, t);
     });
@@ -3742,10 +3776,21 @@
       '<div class="oid-repw-r"><label><span>帳票</span><select class="oid-repw-type">' + types.map(t => '<option value="' + t + '"' + (t === sel ? ' selected' : '') + '>' + esc(REP_W[t].name) + '</option>').join('') + '</select></label></div>';
     h += items.length ? '<ul class="oid-repw-ul">' + items.map(x => '<li><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></li>').join('') + '</ul>'
       : '<p class="oid-ferr">書き込む番号がありません。上の「手がかり」に本船名・ブッキング番号などを入れてください。</p>';
+    // AI で読んで確かめた SI（js/ship-doc-ai.js で保存したもの）があれば、その中身も書ける（船積依頼書だけ）
+    const sd = sel === 'si' ? repShipDoc(p) : null;
+    if (sd) {
+      const on = w.si !== false;
+      h += '<label class="oid-repw-si"><input type="checkbox" class="oid-repw-sick"' + (on ? ' checked' : '') + '> 📄 AI で読んだ SI の内容も書き込む<small>（荷送人・荷受人・着荷通知先・港・貨物の行 ' + sd.si.goods.length + '・コンテナ ' + sd.si.containers.length + (sd.at ? '・' + esc(String(sd.at).slice(0, 10)) + ' に保存' : '') + '）</small></label>';
+    }
     if (w.busy) h += '<p class="oj-hint">' + esc(w.busy) + '</p>';
     if (w.err) h += '<p class="oid-ferr">' + esc(w.err) + '</p>';
     if (w.done) h += '<p class="oid-ok">' + esc(w.done) + '</p>';
-    return h + '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oid="repw"' + (!items.length || w.busy ? ' disabled' : '') + '>📝 番号を書き込む（帳票を提出）</button></div></div>';
+    const can = items.length || (sd && w.si !== false);
+    return h + '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oid="repw"' + (!can || w.busy ? ' disabled' : '') + '>📝 ' + (sd && w.si !== false ? '番号と SI の内容を書き込む' : '番号を書き込む') + '（帳票を提出）</button></div></div>';
+  }
+  function repShipDoc(p) {
+    const x = shipDocsAll(p.kind, p.id)[p.n];
+    return x && x.si && typeof x.si === 'object' ? { si: Object.assign({ goods: [], containers: [] }, x.si), at: x.at || '' } : null;
   }
   async function repWrite(sec) {
     const p = _idp; if (!p || !p.trade || !p.trade.no || !isCpAdmin() || !window.CyberPort || (p.repw && p.repw.busy)) return;
@@ -3753,28 +3798,32 @@
     const type = selEl && REP_W[selEl.value] ? selEl.value : 'si';
     const set = q => { if (_idp === p) { p.repw = Object.assign({ type }, q); idRerender(); } };
     const k = repWriteKeys(p, type);
-    set({ busy: 'サイバーポートで、帳票と取引の相手先を確かめています…' });
+    const sdEl = sec.querySelector('.oid-repw-sick'), sd = type === 'si' ? repShipDoc(p) : null;
+    const withSi = !!(sd && (!sdEl || sdEl.checked));
+    if (withSi) k.si = sd.si;
+    set({ busy: 'サイバーポートで、帳票と取引の相手先を確かめています…', si: sd ? withSi : undefined });
     let plan;
     try { plan = await window.CyberPort.reportKeys(Object.assign({ dry: true }, k)); }
-    catch (e) { return set({ err: repErrText(e) }); }
-    if (!plan.changed || !plan.changed.length) return set({ done: '書き込む番号は、すでに' + REP_W[type].name + 'に入っています（変更なし）。' });
-    set({});
+    catch (e) { return set({ si: sd ? withSi : undefined, err: repErrText(e) }); }
+    if (!plan.changed || !plan.changed.length) return set({ si: sd ? withSi : undefined, done: (withSi ? '番号も SI の内容も' : '書き込む番号は') + '、すでに' + REP_W[type].name + 'に入っています（変更なし）。' });
+    set({ si: sd ? withSi : undefined });
+    const MAXL = 40, ch = plan.changed.length > MAXL ? plan.changed.slice(0, MAXL).concat(['…ほか ' + (plan.changed.length - MAXL) + ' 項目']) : plan.changed;
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({
-      title: 'サイバーポートに番号を書き込みますか？',
+      title: withSi ? 'サイバーポートに SI を書き込んで提出しますか？' : 'サイバーポートに番号を書き込みますか？',
       lines: ['取引：' + p.trade.no, '帳票：' + REP_W[type].name + (plan.existing ? '（いまある帳票を直して提出）' : '（新しく作って提出）')]
-        .concat(plan.changed.map(c => '・' + c))
+        .concat(['変わる所（' + plan.changed.length + ' 項目・前 → 後）：']).concat(ch.map(c => '・' + c))
         .concat(['いまこの取引には自社の組織だけが加わっているため、相手先には届きません。']),
       irreversible: '提出した帳票は、このアプリからは消せません（直すときはもう一度提出し直します）。',
       okLabel: '書き込む' }) : false;
     if (!ok) return;
-    set({ busy: 'サイバーポートに書き込んでいます（帳票を' + (plan.existing ? 'ロック → 更新 → 提出' : '作成 → 更新 → 提出') + '）…' });
+    set({ si: sd ? withSi : undefined, busy: 'サイバーポートに書き込んでいます（帳票を' + (plan.existing ? 'ロック → 更新 → 提出' : '作成 → 更新 → 提出') + '）…' });
     try {
       const r = await window.CyberPort.reportKeys(k);
-      set({ done: r.noChange ? '変更はありませんでした。' : '✓ ' + REP_W[type].name + 'を提出しました（' + (r.changed || []).length + ' 項目）。' });
-      toast('🛰 サイバーポートに番号を書き込みました', 'success', 4500);
+      set({ si: sd ? withSi : undefined, done: r.noChange ? '変更はありませんでした。' : '✓ ' + REP_W[type].name + 'を提出しました（' + (r.changed || []).length + ' 項目）。' });
+      toast(withSi ? '🛰 サイバーポートに SI を書き込んで提出しました' : '🛰 サイバーポートに番号を書き込みました', 'success', 4500);
       if (r.logged === false) toast('⚠️ 書き込めましたが、記録（cp_write_log）を残せませんでした：' + (r.logError || '理由不明'), 'warn', 9000);
       repLoad(p.kind, p.id, p.n);
-    } catch (e) { set({ err: repErrText(e) }); }
+    } catch (e) { set({ si: sd ? withSi : undefined, err: repErrText(e) }); }
   }
   function repErrText(e) {
     const c = e && e.code;
@@ -3902,12 +3951,25 @@
     else if (a === 'cpcreate') idCreate(kind, id, _idp ? _idp.n : 0);
     else if (a === 'reports') repLoad(kind, id, _idp ? _idp.n : 0);
     else if (a === 'repw') repWrite(sec);
+    else if (a === 'sdread') {
+      const n = +b.dataset.n, L = idLegs(kind, id).find(x => x.n === n);
+      if (typeof window.sdaOpen !== 'function') { toast('⚠️ SI の読み取りの部品が読み込まれていません', 'warn'); return; }
+      window.sdaOpen({ label: L ? (L.label ? L.label + ' ' : '') + L.val : '', title: kind === 'case' ? caseTitle(rowById(id)) : ((jobById(id) || {}).title || ''), doc: shipDocsAll(kind, id)[n] || null,
+        onSave: doc => shipDocSave(kind, id, n, doc) });
+    }
     else if (a === 'crreg') crRegister(kind, id, +b.dataset.n);
     else if (a === 'crbm') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
   });
   document.addEventListener('change', e => {
     const t = e.target; if (!t.classList) return;
     const sec = t.closest && t.closest('.oid-sec'); if (!sec) return;
+    if (t.classList.contains('oid-repw-type') || t.classList.contains('oid-repw-sick')) {   // 帳票の種類・SI の中身も書くか → ボタンの文字を合わせる
+      if (!_idp || _idp.kind !== sec.dataset.oidKind || _idp.id !== sec.dataset.oidId) return;
+      const ty = sec.querySelector('.oid-repw-type'), ck = sec.querySelector('.oid-repw-sick');
+      const w = _idp.repw || {};
+      _idp.repw = Object.assign({}, w, { type: ty ? ty.value : w.type, si: ck ? ck.checked : w.si, err: '', done: '' });
+      idRerender(); return;
+    }
     if (t.classList.contains('oid-in')) idSave(sec.dataset.oidKind, sec.dataset.oidId, +t.dataset.oidN, t.value);
     else if (t.classList.contains('oid-k')) {
       const n = +t.dataset.oidN, box = sec.querySelector('.oid-keys[data-oid-n="' + n + '"]'), k = {};

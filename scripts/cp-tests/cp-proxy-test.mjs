@@ -168,7 +168,7 @@ function load(env, fetchImpl, { member = true, user = 'taro@example.com', sb = n
   });
   // 1 枚版は logic.ts の中身を含むので、const の名前（ORG_ID_RE・REPORT_TYPES）は引数に渡さない（同じ名前の宣言がぶつかるため）
   const single = process.env.CP_TARGET === 'single';
-  const deps = { safeEqual: L.safeEqual, runWatchBatch: WT.runWatchBatch, allowRate: L.allowRate, backoffMs: L.backoffMs, buildQuery: L.buildQuery, classifyStatus: L.classifyStatus, matchAllowed: L.matchAllowed, truncate: L.truncate, isOriginAllowed: L.isOriginAllowed, parseOrigins: L.parseOrigins, formBody: L.formBody, resolveConfig: L.resolveConfig, tokenFromResponse: L.tokenFromResponse, findSameTrade: L.findSameTrade, validateTradeCreate: L.validateTradeCreate, withOrgPath: L.withOrgPath, writeOpPath: L.writeOpPath, reportOpPath: L.reportOpPath, validateReportKeys: L.validateReportKeys, otherPartners: L.otherPartners, findReport: L.findReport, applyKeysToReport: L.applyKeysToReport };
+  const deps = { safeEqual: L.safeEqual, runWatchBatch: WT.runWatchBatch, allowRate: L.allowRate, backoffMs: L.backoffMs, buildQuery: L.buildQuery, classifyStatus: L.classifyStatus, matchAllowed: L.matchAllowed, truncate: L.truncate, isOriginAllowed: L.isOriginAllowed, parseOrigins: L.parseOrigins, formBody: L.formBody, resolveConfig: L.resolveConfig, tokenFromResponse: L.tokenFromResponse, findSameTrade: L.findSameTrade, validateTradeCreate: L.validateTradeCreate, withOrgPath: L.withOrgPath, writeOpPath: L.writeOpPath, reportOpPath: L.reportOpPath, validateReportKeys: L.validateReportKeys, otherPartners: L.otherPartners, findReport: L.findReport, applyKeysToReport: L.applyKeysToReport, validateSiDoc: L.validateSiDoc, applySiDocToReport: L.applySiDocToReport };
   if (!single) Object.assign(deps, { ORG_ID_RE: L.ORG_ID_RE, REPORT_TYPES: L.REPORT_TYPES });
   const names = Object.keys(deps);
   const fn = new Function('Deno', 'createClient', ...names, 'fetch', 'setTimeout', 'console', js);
@@ -769,6 +769,64 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
   f = net({ api: (init, u) => (u.includes('/ShippingInstructions/Get/') ? R(200, { shippingInstruction: { vessel: { vesselName: 'ONE APUS', bookingNo: 'BK1' } } }) : api()(init, u)) });
   r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), { ...B, containers: [] });
   eq([r.j.ok, r.j.noChange, f.api().filter((x) => x.init.method === 'PATCH').length], [true, true, 0], '帳票：変わる番号が無ければ何もしない');
+}
+
+// ===== SI の中身を船積依頼書へ（applySiDocToReport・report_keys の si） =====
+{
+  const DOC = {
+    shipper: { name: 'ABC TRADING CO., LTD.', address: '1-2-3 MINATO\nTOKYO' }, consignee: { name: 'XYZ INC.', address: 'LOS ANGELES' }, notify: { name: 'SAME AS CONSIGNEE', address: '' },
+    carrier: 'ONE', vessel: 'one apus', voyage: '012 E', bookingNo: 'bk1', blNo: '', placeOfReceipt: 'TOKYO CY', pol: 'TOKYO', pod: 'LOS ANGELES', placeOfDelivery: '', finalDestination: '', freightTerm: 'prepaid',
+    goods: [{ marks: 'XYZ\nLA', description: 'MACHINE PARTS', packages: '10', packageType: 'cases', grossKg: '1,200.5', cbm: '8.2', hs: '8483.40' }, { marks: '', description: '', packages: '', grossKg: '', cbm: '' }],
+    containers: [{ no: 'abcu1234567', seal: 'sl9', size: '40hc' }, { no: 'NEWU7654321', seal: '', size: '' }],
+    total: { packages: '10', packageType: 'CASES', grossKg: '1200.5', cbm: '8.2' }, checks: [{ field: 'x', reason: 'y' }],
+  };
+  const vd = L.validateSiDoc(DOC);
+  ok(vd.ok, 'SI：形を確かめて通す');
+  eq([vd.doc.vessel, vd.doc.voyage, vd.doc.bookingNo, vd.doc.goods.length, vd.doc.goods[0].grossKg, vd.doc.containers[0].no], ['ONE APUS', '012E', 'BK1', 1, '1200.5', 'ABCU1234567'], 'SI：大文字・空白・カンマをそろえ、空の行を落とす');
+  ok(L.validateSiDoc({ containers: [{ no: 'BAD1' }], shipper: { name: 'A' } }).ok === false, 'SI：形の違うコンテナ番号は断る');
+  ok(L.validateSiDoc({}).ok === false, 'SI：書ける項目が無ければ断る');
+  ok(L.validateSiDoc(null).ok === false, 'SI：中身が無ければ断る');
+  const cur = { shipper: { companyName: '旧社名', code: 'C1' }, remarks: 'keep', vessel: { vesselName: 'ONE APUS' },
+    descriptionOfGoods: [{ goodsProfile: { name: 'OLD' } }],
+    containerWithSpecificationStatusReeferAndVgmsAll: { containerWithSpecificationStatusReeferAndVgms: [{ container: { containerNo: 'ABCU1234567' }, containerStatus: { sealNo: ['S1'] } }] } };
+  const a = L.applySiDocToReport(cur, vd.doc);
+  const b = a.body;
+  eq([b.shipper.companyNameEn, b.shipper.companyName, b.shipper.code, b.shipper.address.addressLineEn], ['ABC TRADING CO., LTD.', '旧社名', 'C1', '1-2-3 MINATO\nTOKYO'], 'SI：英字の会社名・住所は英語の欄へ・ほかの項目は残す');
+  eq([b.consignee.companyNameEn, b.notifyParties[0].companyNameEn, b.oceanCarrier.companyNameEn], ['XYZ INC.', 'SAME AS CONSIGNEE', 'ONE'], 'SI：荷受人・着荷通知先・船社');
+  eq([b.vessel.voyageNo, b.vessel.bookingNo, b.vessel.portOfLoading.portName, b.vessel.portOfDischarge.portName, b.cargoTransfer.placeOfReceipt.portName, b.contract.seaFreightPaymentTerms], ['012E', 'BK1', 'TOKYO', 'LOS ANGELES', 'TOKYO CY', 'PREPAID'], 'SI：本船・港・荷受地・運賃の支払い');
+  eq(b.descriptionOfGoods, [{ goodsProfile: { descriptionOfGoodsNo: '1', markAndNumber: 'XYZ\nLA', name: 'MACHINE PARTS', grossWeight: { weight: 1200.5, unit: 'KGM' }, volume: { volume: 8.2, unit: 'MTQ' } }, hsCode: '8483.40', package: { type: 'CASES', quantity: 10 } }], 'SI：貨物の行は置き換える（数字は数・単位は KGM／MTQ）');
+  eq([b.summaryOfGoods.totalPackage, b.summaryOfGoods.totalGrossWeight, b.summaryOfGoods.totalVolume, b.summaryOfGoods.hsCodeRepresentative], [{ type: 'CASES', quantity: 10 }, { weight: 1200.5, unit: 'KGM' }, { volume: 8.2, unit: 'MTQ' }, '8483.40'], 'SI：合計（商品サマリ）');
+  const cl = b.containerWithSpecificationStatusReeferAndVgmsAll;
+  eq([cl.totalNumberOfContainers, cl.containerWithSpecificationStatusReeferAndVgms[0].containerStatus.sealNo, cl.containerWithSpecificationStatusReeferAndVgms[1].container.containerNo], [2, ['S1', 'SL9'], 'NEWU7654321'], 'SI：コンテナは番号ごと（シールを足す・無い番号は足す）');
+  eq(b.remarks, 'keep', 'SI：触らない項目はそのまま');
+  ok(!a.changed.some((c) => /^本船名/.test(c)), 'SI：同じ値は変更に数えない');
+  ok(a.changed.some((c) => c === '荷送人・会社名：（空） → ABC TRADING CO., LTD.'), 'SI：変更は「前 → 後」');
+  ok(a.changed.some((c) => /^貨物の行：1 行 → 1 行（MACHINE PARTS）/.test(c)), 'SI：貨物の行の変わり方');
+  eq(cur.descriptionOfGoods[0].goodsProfile.name, 'OLD', 'SI：元の中身は書き換えない');
+  eq(L.applySiDocToReport(b, vd.doc).changed, [], 'SI：2 回目は変更なし');
+  eq(L.applySiDocToReport({}, { ...vd.doc, shipper: { name: '山田商事', address: '東京都港区' } }).body.shipper, { companyName: '山田商事', address: { addressLine: '東京都港区' } }, 'SI：日本語は日本語の欄へ');
+
+  // 入口（report_keys に si を付ける）
+  const ENVW = makeEnv({ CP_ORGANIZATION_ID: 'ORG_01', SUPABASE_SERVICE_ROLE_KEY: 'SERVICE-KEY-123' });
+  const mkLog = () => ({ sb: { from: () => ({ insert: async () => ({ error: null }) }) } });
+  const api = (init, u) => {
+    if (u.includes('/Trades/Partners/GetList/')) return R(200, [{ organization: { organizationId: 'ORG_01' } }]);
+    if (u.includes('/Trades/Reports/GetList/')) return R(200, [{ inReport: { reportId: 'R1', reportType: { apiPath: '/API/v2/Reports/ShippingInstructions' } } }]);
+    if (u.includes('/ShippingInstructions/Get/')) return R(200, { shippingInstruction: { remarks: 'keep' } });
+    if (/\/(Lock|Update|Submit|Unlock)\//.test(u)) return new Response(null, { status: 204 });
+    return R(404, 'x');
+  };
+  const B = { action: 'write', op: 'report_keys', reportType: 'si', tradeNo: 'EXP_1', si: DOC };
+  let f = net({ api }); let r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), { ...B, dry: true });
+  eq([r.status, r.j.dry, r.j.changed.some((c) => /荷送人/.test(c)), f.api().filter((x) => x.init.method === 'PATCH').length], [200, true, true, 0], 'SI 入口：番号が無くても SI の内容だけで確認できる・書き込まない');
+  f = net({ api }); r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), B);
+  const w = f.api().filter((x) => x.init.method === 'PATCH');
+  const up = JSON.parse(w[1].init.body);
+  eq([r.status, w.map((x) => x.url.split('/').slice(-2, -1)[0]), up.shippingInstruction.shipper.companyNameEn, up.shippingInstruction.remarks, /SI の内容/.test(up.message)], [200, ['Lock', 'Update', 'Submit'], 'ABC TRADING CO., LTD.', 'keep', true], 'SI 入口：Lock → Update（SI の中身）→ Submit');
+  f = net({ api }); r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), { ...B, reportType: 'bkr' });
+  eq([r.status, r.j.error], [400, 'bad_input'], 'SI 入口：ブッキング依頼書には SI の内容を書かない');
+  f = net({ api }); r = await call(load(ENVW, f, { role: 'member', sb: mkLog().sb }), B);
+  eq([r.status, r.j.error], [403, 'not_admin'], 'SI 入口：管理者だけ');
 }
 
 console.log(`\ncp-proxy 試験：${pass} 件合格 / ${failN} 件失敗`);

@@ -236,6 +236,34 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const rk = await p.evaluate(() => ({ calls: window.__rk, cf: window.__ucf && window.__ucf.lines, done: (document.querySelector('#opmModal .oid-repw .oid-ok') || {}).textContent || '' }));
   ok('書き込み：先に確認だけ（dry）→ 確認の画面に変わる項目 → 本番の書き込み', rk.calls.length === 2 && rk.calls[0].dry === true && !rk.calls[1].dry && rk.calls[1].tradeNo === 'EXP_2026111602062021' && rk.calls[1].bookingNo === 'NGOSJ04162965' && rk.cf.some(l => /ブッキング番号/.test(l)), rk);
   ok('書き込み：終わったら「提出しました」', /提出しました/.test(rk.done), rk.done);
+  // ---- 📄 AI で読んだ SI の中身も一緒に書き込む（船積依頼書だけ）----
+  ok('書き込み：AI で読んだ SI が無いときは「SI の内容も」の欄を出さない', await p.evaluate(() => !document.querySelector('#opmModal .oid-repw-si')));
+  await p.evaluate(() => {
+    const si = { shipper: { name: 'ACME TRADING CO., LTD.', address: '1-1 MINATO TOKYO' }, consignee: { name: 'XYZ INC.', address: '' }, notify: { name: '', address: '' },
+      vessel: 'ONE HARMONY', voyage: '012E', pol: 'TOKYO', pod: 'LOS ANGELES', goods: [{ marks: 'N/M', desc: 'MACHINE PARTS', pkgs: 10, pkgType: 'CT', kg: 1000, cbm: 2.5 }], containers: [{ no: 'MSCU1234566', seal: 'S1', size: '40HC' }] };
+    const f = JSON.stringify({ 1: { si, at: '2026-12-14T01:00:00Z', by: 'x' } });
+    window.__db.quote_presets.find(r => r.id === 'B9').data.fields['qf-ship-docs'] = f;
+    if (typeof window.cloudGetAllRows === 'function') { const r = window.cloudGetAllRows().find(x => x.id === 'B9'); if (r) r.data.fields['qf-ship-docs'] = f; }
+    window.__rk = []; window.__ucf = null; window.__uc1 = window.uiConfirm; window.uiConfirm = async (o) => { window.__ucf = o; return true; };
+    window._myRole = 'admin';
+  });
+  await click(p, '#opmModal .oid-rep [data-oid="reports"]'); await p.waitForTimeout(500);
+  const sib = await p.evaluate(() => { const x = document.querySelector('#opmModal .oid-repw-si'); const b = document.querySelector('#opmModal [data-oid="repw"]'); return x ? { t: x.textContent, on: x.querySelector('input').checked, btn: b && b.textContent } : null; });
+  ok('書き込み：AI で読んだ SI があれば「SI の内容も書き込む」（最初からチェック・貨物とコンテナの数）', !!sib && sib.on && /貨物の行 1/.test(sib.t) && /コンテナ 1/.test(sib.t) && /SI の内容/.test(sib.btn), sib);
+  await click(p, '#opmModal [data-oid="repw"]'); await p.waitForTimeout(700);
+  const rs = await p.evaluate(() => ({ calls: window.__rk, title: window.__ucf && window.__ucf.title }));
+  ok('書き込み：SI の中身（si）を dry と本番の両方に付けて送り、確認の題も SI 用', rs.calls.length === 2 && rs.calls.every(c => c.si && c.si.shipper.name === 'ACME TRADING CO., LTD.' && c.si.containers[0].no === 'MSCU1234566') && /SI/.test(rs.title || ''), rs);
+  await p.evaluate(() => { window.__rk = []; const c = document.querySelector('#opmModal .oid-repw-sick'); c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); });
+  await p.waitForTimeout(300);
+  const sib2 = await p.evaluate(() => { const x = document.querySelector('#opmModal .oid-repw-sick'); const b = document.querySelector('#opmModal [data-oid="repw"]'); return { on: x && x.checked, btn: b && b.textContent }; });
+  ok('書き込み：チェックを外すとボタンは「番号を書き込む」に戻る', sib2.on === false && !/SI の内容/.test(sib2.btn || ''), sib2);
+  await click(p, '#opmModal [data-oid="repw"]'); await p.waitForTimeout(700);
+  const rs2 = await p.evaluate(() => window.__rk);
+  ok('書き込み：チェックを外すと si は送らない', rs2.length >= 1 && rs2.every(c => !c.si), rs2);
+  await p.evaluate(() => { const s = document.querySelector('#opmModal .oid-repw-type'); s.value = 'bkr'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await p.waitForTimeout(300);
+  ok('書き込み：ブッキング依頼書を選ぶと「SI の内容」の欄は消える', await p.evaluate(() => !document.querySelector('#opmModal .oid-repw-si') && document.querySelector('#opmModal .oid-repw-type').value === 'bkr'));
+  await p.evaluate(() => { window.uiConfirm = window.__uc1; });
   await p.evaluate((r) => { window._myRole = r; window.uiConfirm = window.__uc0; }, role0);
   await click(p, '#opmModal [data-oid="watch"]'); await p.waitForTimeout(900);
   const w = await p.evaluate(() => window.__db.cp_watch_targets.find(t => t.trade_no === 'EXP_2026111602062021'));
