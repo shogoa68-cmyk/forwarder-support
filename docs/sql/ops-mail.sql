@@ -8,6 +8,9 @@
 --   ② ops_chat：案件のチャット。メール（kind='mail'）は受け取り口の Edge Function（ops-mail-in・service_role）だけが書く。
 --      チームのメンバーは書き込み（kind='note'）だけできる。直せない（追記だけ）。消せるのは自分の書き込みだけ。
 --   ⑤ まとめ（ops_mailboxes.summary）と変更履歴（ops_change_log）：2026-12 追加。
+--   ⑦ 新着メールの読んだ記録（ops_mail_reads）：2026-12 追加。
+--   ⑧ 「対応した」の記録（ops_chat.handled）：2026-12 追加。⑥ のあとに実行する。
+--   ⑨ チャットから送るメールの添付（保存領域の out/ に置く・消す許可）：2026-12 追加。③ のあとに実行する。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -209,6 +212,63 @@ create policy "ocl select" on public.ops_change_log for select to authenticated 
 drop policy if exists "ocl insert" on public.ops_change_log;
 create policy "ocl insert" on public.ops_change_log for insert to authenticated with check (public.is_team_member());
 
+-- ---------- ⑥ 急ぎのメールの「対応した」（2026-12） ----------
+-- 急ぎの印（受け口が mail.urg／ai.urg に書く）を見たメンバーが［対応した］を押すと、urgent_ack に {by, at} を残す（戻すと null）。
+-- ops_chat は画面から直せない表なので、この列だけを直す関数を通す（だれが押したかはサーバーが決める）
+alter table public.ops_chat add column if not exists urgent_ack jsonb;
+create or replace function public.ops_chat_urgent_ack(p_id uuid, p_undo boolean default false) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v jsonb;
+begin
+  if not public.is_team_member() then raise exception 'ops_chat_urgent_ack: not a team member' using errcode = '42501'; end if;
+  v := case when p_undo then null else jsonb_build_object('by', lower(coalesce(auth.jwt() ->> 'email', '')), 'at', now()) end;
+  update public.ops_chat set urgent_ack = v where id = p_id and kind = 'mail';
+  return v;
+end $$;
+revoke all on function public.ops_chat_urgent_ack(uuid, boolean) from public, anon;
+grant execute on function public.ops_chat_urgent_ack(uuid, boolean) to authenticated;
+
+-- ---------- ⑦ 新着メールの「読んだ」記録（人ごと・2026-12） ----------
+-- 案件のチャットを開いた時刻を、メンバーごと・案件ごとに 1 行で残す。これより新しいメールが「新着」。
+-- パソコンとスマホのどちらで読んでも既読になる。見られる・書けるのは自分の行だけ
+create table if not exists public.ops_mail_reads (
+  email   text not null,
+  target  text not null check (char_length(target) between 3 and 200),
+  seen_at timestamptz not null default now(),
+  primary key (email, target)
+);
+alter table public.ops_mail_reads enable row level security;
+drop policy if exists "omr select" on public.ops_mail_reads;
+create policy "omr select" on public.ops_mail_reads for select to authenticated
+  using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "omr insert" on public.ops_mail_reads;
+create policy "omr insert" on public.ops_mail_reads for insert to authenticated
+  with check (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "omr update" on public.ops_mail_reads;
+create policy "omr update" on public.ops_mail_reads for update to authenticated
+  using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'))
+  with check (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+revoke all on public.ops_mail_reads from anon, authenticated;
+grant select, insert, update on public.ops_mail_reads to authenticated;
+
+-- ---------- ⑧ 「対応した」の記録（だれが・いつ・どうやって・2026-12） ----------
+-- handled＝{by, at, how}。how＝'reply'（チャットから返信）／'mail'（自分のメールソフトから案件のアドレスを CC に入れて返信）／'button'（［✓ 対応した］）。
+-- 返信の 2 つは関数（ops-mail-send・ops-mail-in）が書く。ボタンはこの関数を通す（だれが押したかはサーバーが決める）。
+-- 急ぎの［対応した］（urgent_ack）も同じ値にそろえる＝急ぎの一覧からも外れる
+alter table public.ops_chat add column if not exists handled jsonb;
+create or replace function public.ops_chat_handled(p_id uuid, p_undo boolean default false) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v jsonb;
+begin
+  if not public.is_team_member() then raise exception 'ops_chat_handled: not a team member' using errcode = '42501'; end if;
+  v := case when p_undo then null else jsonb_build_object('by', lower(coalesce(auth.jwt() ->> 'email', '')), 'at', now(), 'how', 'button') end;
+  update public.ops_chat set handled = v, urgent_ack = v where id = p_id and kind = 'mail';
+  return v;
+end $$;
+revoke all on function public.ops_chat_handled(uuid, boolean) from public, anon;
+grant execute on function public.ops_chat_handled(uuid, boolean) to authenticated;
+grant update (handled, urgent_ack) on public.ops_chat to service_role;   -- 返信したことの記録だけ（ops-mail-send・ops-mail-in）
+
 -- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで・7 日で消す） ----------
 -- 消すのは Edge Function ops-mail-in（Storage の API で消す。このプロジェクトは SQL から storage.objects を消せないため、pg_cron は使わない）
 insert into storage.buckets (id, name, public, file_size_limit)
@@ -218,3 +278,13 @@ insert into storage.buckets (id, name, public, file_size_limit)
 drop policy if exists "omail obj select" on storage.objects;
 create policy "omail obj select" on storage.objects for select to authenticated
   using (bucket_id = 'ops-mail' and public.is_team_member());
+
+-- ---------- ⑨ チャットから送るメールの添付（2026-12） ----------
+-- メンバーは、送るメールに付けるファイルを out/ の下にだけ置ける（受け取ったメールの添付の場所には置けない）。
+-- 外したファイルは、置いた本人だけが消せる。送ったあとは、ほかの添付と同じく 7 日で ops-mail-in が消す
+drop policy if exists "omail obj out insert" on storage.objects;
+create policy "omail obj out insert" on storage.objects for insert to authenticated
+  with check (bucket_id = 'ops-mail' and name like 'out/%' and public.is_team_member());
+drop policy if exists "omail obj out delete" on storage.objects;
+create policy "omail obj out delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'ops-mail' and name like 'out/%' and owner_id = (auth.uid())::text and public.is_team_member());

@@ -26,7 +26,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
   aiConfidential, aiReadiness, aiSkipQuote, caseRef, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
   cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
-  ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
+  ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
@@ -41,10 +41,11 @@ const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
 
 // 保存期間（ATTACH_DAYS 日）を過ぎた添付ファイルを、保存領域から消す（Storage の API で消す＝SQL からは消せないため）。
 // メールが届くたびに少しずつ行う。表の行（名前・大きさ）は残し、files_gone=true にする。失敗しても受け取りは止めない
+// チャットから送ったメール（kind='sent'）に付けたファイルも同じく消す（2026-12）
 async function purgeOldFiles() {
   try {
     const before = new Date(Date.now() - ATTACH_DAYS * 86400000).toISOString();
-    const { data, error } = await admin.from('ops_chat').select('id,mail').eq('kind', 'mail').eq('files_gone', false).lt('created_at', before)
+    const { data, error } = await admin.from('ops_chat').select('id,mail').in('kind', ['mail', 'sent']).eq('files_gone', false).lt('created_at', before)
       .order('created_at', { ascending: true }).limit(PURGE_BATCH);
     if (error || !data || !data.length) return;
     const rows = data.filter((r: any) => r.mail && Array.isArray(r.mail.files));
@@ -208,7 +209,7 @@ Deno.serve(async (req: Request) => {
 
   for (const box of live) {
     // 前のやりとり（届いたメール＋チャットから送ったメール。送った相手からの返事は「知っている差出人」になる）
-    const { data: prior } = await admin.from('ops_chat').select('mail,mid').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
+    const { data: prior } = await admin.from('ops_chat').select('id,kind,mail,mid').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
     const known = isKnownSender(fromAddr, teamEmails, box.trusted || [], (prior || []).map((r: any) => r.mail));
     // 添付ファイルを先に置く（表に入れられなかったら消す）
     const files: any[] = [], put: string[] = [], sk = skipped.slice();
@@ -242,6 +243,15 @@ Deno.serve(async (req: Request) => {
       await admin.from('ops_chat').update({ ai: { v: 1, at: nowIso, skip: 'off', sum: '', dls: [], steps: [] } }).eq('id', insId);
       log({ event: 'mail_ai_skip', why: 'off' });
     } else if (insId) aiJobs.push({ id: insId, target: box.target, row, fromTeam: teamEmails.includes(fromAddr) });
+    // ✓ チームの人が返信した → 返信先のメールに「対応した」を記録（まだ記録が無いときだけ・列が無い間は何もしない）
+    if (insId && teamEmails.includes(fromAddr)) {
+      const rid = repliedMailId(parsed, (prior || []) as any[], teamEmails);
+      if (rid) {
+        const h = { by: fromAddr, at: nowIso, how: 'mail' };
+        const { error: he } = await admin.from('ops_chat').update({ handled: h, urgent_ack: h }).eq('id', rid).is('handled', null);
+        log({ event: 'mail_handled', how: 'mail', ok: !he });
+      }
+    }
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
   // AI と古い添付の削除は、返事を返したあとに続ける（Cloudflare を待たせない）

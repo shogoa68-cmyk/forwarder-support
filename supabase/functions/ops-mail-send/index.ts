@@ -9,19 +9,22 @@
 //   ・1 日（24 時間）に送れる数に上限（宛先の数で数える・既定はチーム 90・1 人 40＝OPS_SEND_DAY_TEAM／OPS_SEND_DAY_MEMBER）
 //   ・止めるときは OPS_MAIL_SEND=0
 //
-// 受けるもの：POST JSON { target, to, cc, subject, body, re?（返信するメールのチャットの id） }
+// 受けるもの：POST JSON { target, to, cc, subject, body, re?（返信するメールのチャットの id）,
+//   files?（📎 添付・2026-12）：[{ k:'up', p:'out/<案件>/<id>/<名前>', n:元の名前 } | { k:'mail', id:届いたメールの行, i:何番目 }] }
+//   添付は保存領域 ops-mail から期限つきのリンクを作って Resend に渡す（Resend がそこから取り出す）。7 日で ops-mail-in が消す
 //   ブラウザから呼ぶ（JWT の確認はオン）。呼べる画面の場所は OPS_MAIL_SEND_ORIGINS（無ければ AI_OCR_ALLOWED_ORIGINS と同じ）
 // 必要な設定：RESEND_API_KEY／（任意）OPS_MAIL_DOMAIN（既定 fsupport-jct-ops.com）
 //   ※ SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY は Supabase が自動で渡す
 // 表の作成は docs/sql/ops-mail.sql（④）。手順は docs/メール連携-案件チャット.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { checkSend, dayLeft, DAY_MEMBER, DAY_TEAM, fromHeader, newMessageId, providerErr, resendPayload, sentRow } from './logic.ts';
+import { attTotalErr, checkAtts, checkSend, dayLeft, DAY_MEMBER, DAY_TEAM, fromHeader, mailFileAlive, newMessageId, providerErr, resendPayload, safeName, sentRow, targetDir } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+const BUCKET = 'ops-mail';
 const env = (k: string) => (Deno.env.get(k) || '').trim();
 
 function corsFor(req: Request): Record<string, string> {
@@ -88,10 +91,52 @@ Deno.serve(async (req: Request) => {
   const lim = dayLeft(recent || [], me, n, Number(env('OPS_SEND_DAY_TEAM')) || DAY_TEAM, Number(env('OPS_SEND_DAY_MEMBER')) || DAY_MEMBER);
   if (!lim.ok) return fail(req, 429, lim.why);
 
+  // 📎 添付：画面が置いたファイルは、本当にそこにあるか・大きさを保存領域で確かめる。届いた添付は、まだ残っているものだけ
+  const ac = checkAtts(input.files, target);
+  if (ac.err) return fail(req, 400, ac.err);
+  const files: { n: string; s: number; t: string; p: string }[] = [];
+  if (ac.up.length) {
+    const { data: objs, error: le } = await admin.storage.from(BUCKET).list(ac.dir, { limit: 100 });
+    if (le) { log({ event: 'send_att_lookup_failed', message: String(le.message).slice(0, 200) }); return fail(req, 500, 'db'); }
+    for (const u of ac.up) {
+      const o: any = (objs || []).find((x: any) => x && x.name === u.p.slice(ac.dir.length + 1));
+      if (!o) return fail(req, 400, 'att_missing', { name: u.n });
+      files.push({ n: u.n, s: Number(o.metadata && o.metadata.size) || 0, t: String((o.metadata && o.metadata.mimetype) || 'application/octet-stream').slice(0, 100), p: u.p });
+    }
+  }
+  const fwd: number[] = [];   // 届いた添付（写す）の files の位置
+  if (ac.mail.length) {
+    const ids = [...new Set(ac.mail.map((x) => x.id))];
+    const { data: ms, error: me2 } = await admin.from('ops_chat').select('id,mail,files_gone,created_at').eq('target', target).eq('kind', 'mail').in('id', ids);
+    if (me2) { log({ event: 'send_att_lookup_failed', message: String(me2.message).slice(0, 200) }); return fail(req, 500, 'db'); }
+    for (const r of ac.mail) {
+      const row: any = (ms || []).find((x: any) => x.id === r.id);
+      const f = row && mailFileAlive(row, Date.now()) && row.mail && Array.isArray(row.mail.files) ? row.mail.files[r.i] : null;
+      if (!f || !f.p) return fail(req, 400, 'att_missing', f && f.n ? { name: String(f.n) } : {});
+      fwd.push(files.length);
+      files.push({ n: String(f.n || 'file').slice(0, 200), s: Number(f.s) || 0, t: String(f.t || 'application/octet-stream').slice(0, 100), p: String(f.p) });
+    }
+  }
+  const te = attTotalErr(files);
+  if (te) return fail(req, 400, te);
+
   const fromAddr = s.local + '@' + domain;
-  const mid = newMessageId(crypto.randomUUID(), domain);
+  const uuid = crypto.randomUUID();
+  const mid = newMessageId(uuid, domain);
   const subject = chk.subject;
-  const payload = resendPayload({ from: fromHeader(s.name, s.local, domain), to: chk.to, cc: chk.cc, replyTo: 'c-' + b.token + '@' + domain, subject, text: chk.body, messageId: mid, inReplyTo });
+  let attachments: { filename: string; path: string }[] = [];
+  if (files.length) {
+    // 届いた添付は、送るメールの場所へ写す（送った日から 7 日残す）。写せなければ元の場所のまま
+    for (const k of fwd) {
+      const to = 'out/' + targetDir(target) + '/' + uuid + '/' + (k + 1) + '_' + safeName(files[k].n.replace(/[\\/]/g, '_'));
+      const { error: ce } = await admin.storage.from(BUCKET).copy(files[k].p, to);
+      if (!ce) files[k].p = to; else log({ event: 'send_att_copy_failed', message: String(ce.message).slice(0, 200) });
+    }
+    const { data: su, error: ue } = await admin.storage.from(BUCKET).createSignedUrls(files.map((f) => f.p), 900);
+    if (ue || !su || su.length !== files.length || su.some((x: any) => !x || !x.signedUrl)) { log({ event: 'send_att_url_failed', message: String(ue && ue.message || '').slice(0, 200) }); return fail(req, 500, 'att_url'); }
+    attachments = files.map((f, k) => ({ filename: f.n, path: (su as any[])[k].signedUrl }));
+  }
+  const payload = resendPayload({ from: fromHeader(s.name, s.local, domain), to: chk.to, cc: chk.cc, replyTo: 'c-' + b.token + '@' + domain, subject, text: chk.body, messageId: mid, inReplyTo, attachments });
   let pid = '';
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': mid.slice(1, -1) }, body: JSON.stringify(payload) });
@@ -100,9 +145,15 @@ Deno.serve(async (req: Request) => {
     pid = String(j && j.id || '');
   } catch (e) { log({ event: 'send_provider_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return fail(req, 502, 'provider_failed'); }
 
-  const row = sentRow({ target, by: me, fromAddr, fromName: s.name, to: chk.to, cc: chk.cc, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString() });
+  const row = sentRow({ target, by: me, fromAddr, fromName: s.name, to: chk.to, cc: chk.cc, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files });
   const { data: ins, error: ie } = await admin.from('ops_chat').insert(row).select('id,kind,body,mail,created_by,created_at');
   if (ie) { log({ event: 'send_store_failed', message: String(ie.message).slice(0, 200) }); return json(req, { ok: true, stored: false }); }   // 送れてはいる
-  log({ event: 'mail_sent', n, team: lim.team + n });
+  log({ event: 'mail_sent', n, team: lim.team + n, files: files.length });
+  // ✓ 返信した → 元のメールに「対応した」を記録（まだ記録が無いときだけ・列が無い間は何もしない）
+  if (re) {
+    const h = { by: me, at: new Date().toISOString(), how: 'reply' };
+    const { error: he } = await admin.from('ops_chat').update({ handled: h, urgent_ack: h }).eq('id', re).eq('kind', 'mail').is('handled', null);
+    if (he) log({ event: 'send_handled_failed', message: String(he.message).slice(0, 200) });
+  }
   return json(req, { ok: true, row: (ins || [])[0] || null, left: { team: (Number(env('OPS_SEND_DAY_TEAM')) || DAY_TEAM) - lim.team - n, mine: (Number(env('OPS_SEND_DAY_MEMBER')) || DAY_MEMBER) - lim.mine - n } });
 });

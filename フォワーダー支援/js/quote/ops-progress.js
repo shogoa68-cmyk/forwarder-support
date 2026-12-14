@@ -2950,7 +2950,7 @@
       const lockedBy = typeof window.cloudIsLockedByOther === 'function' ? window.cloudIsLockedByOther(x.id) : null;
       const meta = [dirLbl(x), x.mode].filter(Boolean);
       return '<li class="' + cls + '" data-src="quote">' + dueCell(x, today) +
-        '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（案件名なし）') + '</b>' + refBtn(refOf(x.r)) + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + (lockedBy ? '<span class="opt-lock"> · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中</span>' : '') + '</small></div>' +
+        '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（案件名なし）') + '</b>' + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + refBtn(refOf(x.r)) + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + (lockedBy ? '<span class="opt-lock"> · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中</span>' : '') + '</small></div>' +
         progCell(x) + nextCell(x, today) +
         '<div class="opt-acts"><span class="opt-a1">' + nextBtn('next', lockedBy) + '</span>' +
           '<button type="button" class="opt-btn opt-a2" data-opt="list" data-id="' + id + '" title="チェックリストを開く">開く</button>' +
@@ -2961,7 +2961,7 @@
     const linkQ = j.preset_id ? rowById(j.preset_id) : null;
     const meta = [dirLbl(x), x.mode, j.data.route, tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : ''].filter(Boolean);
     return '<li class="' + cls + '" data-src="' + x.src + '">' + dueCell(x, today) +
-      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納の ' + j.data.split + ' 件目">📦 分納' + j.data.split + '/' + splitsOf(j.preset_id).length + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
+      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納の ' + j.data.split + ' 件目">📦 分納' + j.data.split + '/' + splitsOf(j.preset_id).length + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
       progCell(x) + nextCell(x, today) +
       '<div class="opt-acts"><span class="opt-a1">' + (j.kind === 'regular' ? (j.status !== 'done' ? '<button type="button" class="opt-btn opt-btn-ok opt-ship" data-opt="ship" data-id="' + id + '" title="次の便を足す">＋ 便</button>' : '') : nextBtn('jnext', false)) + '</span>' +
         '<button type="button" class="opt-btn opt-a2" data-opt="job" data-id="' + id + '" title="開く">開く</button>' +
@@ -4164,6 +4164,14 @@
   // 自動で入れてよいメールか：差出人がだれか分かり、送信元を確認済み（js/quote/ops-sender.js）。判定の部品が無いときは受け口の「知っている」
   const aiAutoOk = r => { const ml = r.mail || {}; return window.OpsSender ? window.OpsSender.whoIn(ml, r.target).auto : ml.known !== false; };
   const aiRowOf = r => ({ id: r.id, created_at: r.created_at, ai: r.ai, from: (r.mail || {}).from || '', name: (r.mail || {}).name || '', subject: (r.mail || {}).subject || '', known: aiAutoOk(r), mailAt: (r.mail || {}).date || r.created_at });
+  // 案件の名前（🔥 急ぎのメールの一覧・通知に出す）：q:<見積 id>＝管理番号 / メモ、j:<進行 id>[:<便 id>]＝進行の名前
+  window.opsTargetTitle = function (target) {
+    const m = /^(q|j):([^:]+)(?::(.+))?$/.exec(String(target || '')); if (!m) return '';
+    if (m[1] === 'q') { const r = rowById(m[2]); return r ? caseTitle(r) : ''; }
+    const j = jobById(m[2]); if (!j) return '';
+    const sh = m[3] ? ((j.data && j.data.ships) || []).find(x => x.id === m[3]) : null;
+    return (j.title || '') + (sh && sh.label ? ' ' + sh.label : '') + (j.customer ? ' ・ ' + j.customer : '');
+  };
   // 案件の関係者（お客様・サブコンの名前）：差出人がこの案件の関係者かを見るため
   window.opsCaseParties = function (target) {
     const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return {};

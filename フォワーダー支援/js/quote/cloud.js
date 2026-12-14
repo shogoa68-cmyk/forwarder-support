@@ -1402,6 +1402,7 @@
         '<div class="cloud-card-chat' + (_chatC && _chatC.count ? ' ccc-has' : '') + '" data-cid="' + escHtml(r.id) + '"' + (_chatLoaded ? ' data-loaded="1"' : '') + '>' +
           '<button type="button" class="ccc-toggle" onclick="dashToggleCardChat(this)">' +
             '<span class="ccc-ico">💬</span>' +
+            '<span class="onew-chip" data-onew="q:' + escHtml(r.id) + '" hidden></span>' +
             '<span class="ccc-count">' + (_chatC && _chatC.count ? '申し送り ' + (_chatC.count - (_chatC.mails || 0)) + (_chatC.mails ? ' ・ ✉ ' + _chatC.mails : '') : '申し送り') + '</span>' +
             '<span class="ccc-preview">' + (_chatC ? escHtml(_chatC.count ? _truncateChat(_chatC.body, 28) : '（まだありません）') : '') + '</span>' +
             '<span class="ccc-caret">▾</span>' +

@@ -228,6 +228,17 @@ function normMid(v: unknown): string {
   const m = s.match(/<[^<>\s]+>/);
   return (m ? m[0] : s).toLowerCase();
 }
+// チームの人が（自分のメールソフトから案件のアドレスを CC に入れて）返信したとき、返信先のメール（社外から届いたもの）の id。
+// そのメールに「対応した（how='mail'）」を記録する（2026-12）。返信先が分からない・チャットに無い・チームの人が送ったメールなら ''
+function repliedMailId(parsed: any, prior: { id?: string; kind?: string; mid?: unknown; mail?: any }[], teamEmails: string[]): string {
+  const r = normMid(parsed && parsed.inReplyTo);
+  if (!r) return '';
+  const T = (teamEmails || []).map(normAddr);
+  const hit = (prior || []).find((p) => p && p.kind === 'mail' && p.id && normMid(p.mid) === r);
+  if (!hit) return '';
+  if (hit.mail && T.includes(normAddr(hit.mail.from))) return '';
+  return String(hit.id);
+}
 function replyToKnown(parsed: any, priorMids: unknown[]): boolean {
   const r = normMid(parsed && parsed.inReplyTo);
   if (!r) return false;
@@ -283,6 +294,31 @@ function payChange(subject: unknown, body: unknown): boolean {
   return PAY_RES.some((re) => re.test(t));
 }
 
+// ---------- 急ぎの対応を求めるメール（2026-12） ----------
+// 言葉だけで見る（AI なし＝見積の段階・機密の印のメールにも効く）。打ち消し（急ぎではありません 等）と、結びの「取り急ぎ」は除く。
+// js/quote/ops-urgent.js の URG_RES と同じ決まり
+const URG_NEG = /(至急|急ぎ|急ぐ|お急ぎ)(では|じゃ)?(ない|なく|ありません|ございません|ません)|お急ぎでなければ|お急ぎでない|急ぎませんので|取り急ぎ|\bnot\s+(?:urgent|in\s+a\s+(?:rush|hurry))\b|\bno\s+(?:rush|hurry)\b|\bnon[-\s]?urgent\b/gi;
+const URG_RES: [RegExp, string][] = [
+  [/大至急|至急/, '至急'],
+  [/緊急/, '緊急'],
+  [/(お)?急ぎ(で|の|ます|ください|下さい|願|いただ|頂)/, '急ぎ'],
+  [/早急に/, '早急に'],
+  [/(本日|今日)(中|じゅう)/, '本日中'],
+  [/(本日|今日)の?\s*\d{1,2}\s*(時|:|：)\d{0,2}\s*(まで|迄)/, '本日の締め切り'],
+  [/(明朝|明日の?(朝|午前|午前中|昼|正午|中)?)\s*(\d{1,2}\s*(時|:|：)\d{0,2})?\s*(まで|迄)に?/, '明日まで'],
+  [/今すぐ|ただちに|直ちに/, '今すぐ'],
+  [/\burgent(ly)?\b|\burgency\b/i, 'URGENT'],
+  [/\basap\b|\bas\s+soon\s+as\s+possible\b/i, 'ASAP'],
+  [/\bimmediate(ly)?\b/i, 'immediately'],
+  [/\b(by|before)\s+(today|tonight|eod|cob|end\s+of\s+(the\s+)?(day|business))\b/i, 'by today'],
+  [/\b(by|before)\s+tomorrow(\s+(morning|noon|am))?\b/i, 'by tomorrow'],
+];
+function urgentWord(subject: unknown, body: unknown): string {
+  const t = (String(subject == null ? '' : subject) + '\n' + String(body == null ? '' : body)).replace(URG_NEG, ' ');
+  for (const [re, w] of URG_RES) if (re.test(t)) return w;
+  return '';
+}
+
 function buildMailRow(p: {
   target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean; priorBodies?: unknown[]; teamFrom?: boolean;
 }): any {
@@ -316,6 +352,7 @@ function buildMailRow(p: {
       auth,   // 送信元の確かめ（SPF・DKIM・DMARC）
       replyTo: addrList(e.replyTo).slice(0, 5),   // ［返信］の行き先（差出人と違う会社ならすり替えの警告）
       pay: payChange(e.subject, sg.body),          // 振込先・口座の変更の話（警告・AI の自動反映をしない）
+      urg: (() => { const w = p.teamFrom ? '' : urgentWord(e.subject, sg.body); return w ? { w } : undefined; })(),   // 急ぎの言葉（自社の人のメールは除く）
       qdrop: !!(p.dropQuoted && sp.quoted),
       sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
@@ -404,6 +441,9 @@ const MAIL_AI_PROMPT = [
   '・changes：このメールで、前の予定・条件から変わったこと（ETD・ETA・船名・カット日・本数・重さ・料金・届け先など）。',
   '  item は短い名前（例「ETD」「20ft の本数」「海上運賃」）、from は前の値（メールに書いてなければ空）、to は新しい値。決まっていない話・質問は書かない。',
   '・summary は、このメールの要点を日本語で 1 文（60 文字まで）。',
+  '・urgent：このメールで相手が「こちらに急いだ対応・返事」を求めているか。level は high（今日中・明日の朝まで・至急・締め切りがおよそ 2 日以内 など）か normal。',
+  '  high のときだけ、reason にこちらがすること（日本語 30 文字まで）、by にその期限（YYYY-MM-DD・無ければ空）、quote に根拠の文（本文のまま・80 文字まで）。normal のときは reason・by・quote を空にする。',
+  '  あいさつの「取り急ぎ」や、急がないと書いてあるものは normal。',
 ].join('\n');
 const MAIL_AI_SCHEMA = {
   type: 'object',
@@ -418,8 +458,11 @@ const MAIL_AI_SCHEMA = {
     changes: { type: 'array', items: { type: 'object', properties: {
       item: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, quote: { type: 'string' },
     }, required: ['item', 'from', 'to', 'quote'], additionalProperties: false } },
+    urgent: { type: 'object', properties: {
+      level: { type: 'string', enum: ['high', 'normal'] }, reason: { type: 'string' }, by: { type: 'string' }, quote: { type: 'string' },
+    }, required: ['level', 'reason', 'by', 'quote'], additionalProperties: false },
   },
-  required: ['summary', 'deadlines', 'steps', 'changes'],
+  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent'],
   additionalProperties: false,
 };
 // AI に渡す文
@@ -436,7 +479,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[] } {
+function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -458,7 +501,11 @@ function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: 
   const chg = (Array.isArray(o.changes) ? o.changes : []).slice(0, 12).map((x: any) => ({
     i: squash(x && x.item).slice(0, 30), f: squash(x && x.from).slice(0, 60), t: squash(x && x.to).slice(0, 60), q: qOk(x && x.quote),
   })).filter((x: any) => { const key = x.i + '|' + x.t; if (!x.i || !x.t || !x.q || x.f === x.t || cseen.has(key)) return false; cseen.add(key); return true; });
-  return { sum: squash(o.summary).slice(0, 80), dls, steps, chg };
+  // 🔥 急ぎ（根拠が本文に無いものは捨てる）
+  const u = o.urgent && typeof o.urgent === 'object' ? o.urgent : null;
+  const uq = u && u.level === 'high' ? qOk(u.quote) : '';
+  const urg = uq ? { why: squash(u.reason).slice(0, 40), by: isYmdStr(u.by) ? String(u.by) : '', q: uq } : null;
+  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {});
 }
 
 // ============================================================
@@ -557,10 +604,11 @@ const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
 
 // 保存期間（ATTACH_DAYS 日）を過ぎた添付ファイルを、保存領域から消す（Storage の API で消す＝SQL からは消せないため）。
 // メールが届くたびに少しずつ行う。表の行（名前・大きさ）は残し、files_gone=true にする。失敗しても受け取りは止めない
+// チャットから送ったメール（kind='sent'）に付けたファイルも同じく消す（2026-12）
 async function purgeOldFiles() {
   try {
     const before = new Date(Date.now() - ATTACH_DAYS * 86400000).toISOString();
-    const { data, error } = await admin.from('ops_chat').select('id,mail').eq('kind', 'mail').eq('files_gone', false).lt('created_at', before)
+    const { data, error } = await admin.from('ops_chat').select('id,mail').in('kind', ['mail', 'sent']).eq('files_gone', false).lt('created_at', before)
       .order('created_at', { ascending: true }).limit(PURGE_BATCH);
     if (error || !data || !data.length) return;
     const rows = data.filter((r: any) => r.mail && Array.isArray(r.mail.files));
@@ -724,7 +772,7 @@ Deno.serve(async (req: Request) => {
 
   for (const box of live) {
     // 前のやりとり（届いたメール＋チャットから送ったメール。送った相手からの返事は「知っている差出人」になる）
-    const { data: prior } = await admin.from('ops_chat').select('mail,mid').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
+    const { data: prior } = await admin.from('ops_chat').select('id,kind,mail,mid').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
     const known = isKnownSender(fromAddr, teamEmails, box.trusted || [], (prior || []).map((r: any) => r.mail));
     // 添付ファイルを先に置く（表に入れられなかったら消す）
     const files: any[] = [], put: string[] = [], sk = skipped.slice();
@@ -758,6 +806,15 @@ Deno.serve(async (req: Request) => {
       await admin.from('ops_chat').update({ ai: { v: 1, at: nowIso, skip: 'off', sum: '', dls: [], steps: [] } }).eq('id', insId);
       log({ event: 'mail_ai_skip', why: 'off' });
     } else if (insId) aiJobs.push({ id: insId, target: box.target, row, fromTeam: teamEmails.includes(fromAddr) });
+    // ✓ チームの人が返信した → 返信先のメールに「対応した」を記録（まだ記録が無いときだけ・列が無い間は何もしない）
+    if (insId && teamEmails.includes(fromAddr)) {
+      const rid = repliedMailId(parsed, (prior || []) as any[], teamEmails);
+      if (rid) {
+        const h = { by: fromAddr, at: nowIso, how: 'mail' };
+        const { error: he } = await admin.from('ops_chat').update({ handled: h, urgent_ack: h }).eq('id', rid).is('handled', null);
+        log({ event: 'mail_handled', how: 'mail', ok: !he });
+      }
+    }
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
   // AI と古い添付の削除は、返事を返したあとに続ける（Cloudflare を待たせない）

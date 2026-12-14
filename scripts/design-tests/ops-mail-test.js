@@ -89,7 +89,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const ch = { on(ev, f, cb) { if (typeof cb === 'function') (window.__rt = window.__rt || []).push({ f, cb }); return ch; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return ch; }, track() { return Promise.resolve(); }, untrack() { return Promise.resolve(); }, unsubscribe() {}, send() { return Promise.resolve(); }, presenceState() { return {}; } };
       const user = { email: 'me@x.com', user_metadata: { full_name: '自分' } };
       const client = {
-        from: qb, rpc: name => Promise.resolve({ data: name === 'get_my_role' ? 'admin' : (name === 'quote_acquire_lock' ? 'OK' : null), error: null }), channel: () => ch, removeChannel() {},
+        from: qb, rpc: (name, a) => { (window.__rpc = window.__rpc || []).push({ name, a }); if (name === 'ops_chat_handled') { const v = a && a.p_undo ? null : { by: 'me@x.com', at: new Date().toISOString(), how: 'button' }; const r = (db.ops_chat || []).find(x => x.id === (a && a.p_id)); if (r) { r.handled = v; r.urgent_ack = v; } return Promise.resolve({ data: v, error: null }); } return Promise.resolve({ data: name === 'get_my_role' ? 'admin' : (name === 'quote_acquire_lock' ? 'OK' : null), error: null }); }, channel: () => ch, removeChannel() {},
         auth: { getSession: () => Promise.resolve({ data: { session: { user } } }), onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; }, signInWithOAuth() { return Promise.resolve({}); }, signOut() { return Promise.resolve({}); } },
         storage: { from: bk => ({ upload: async (path, f) => { (window.__obj = window.__obj || []).push({ bk, path, size: f && f.size }); return { error: null }; }, remove: async ps => { window.__obj = (window.__obj || []).filter(o => !ps.includes(o.path)); return { error: null }; }, createSignedUrls: async () => ({ data: [], error: null }), download: async path => ({ data: new Blob(['x'], { type: 'application/pdf' }), error: null }), createSignedUrl: async (path, sec, o) => { (window.__signed = window.__signed || []).push({ path, dl: !!(o && o.download) }); return { data: { signedUrl: 'http://127.0.0.1:1/' + path }, error: null }; } }) },
       };
@@ -211,7 +211,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       if (!String(u).includes('/functions/v1/ops-mail-send')) return of(u, init);
       const b = JSON.parse(init.body); window.__sendReq.push(b);
       if (window.__sendReply) return new Response(JSON.stringify(window.__sendReply.body), { status: window.__sendReply.status });
-      const row = { id: 'S' + window.__sendReq.length, target: b.target, kind: 'sent', body: b.body, created_by: 'me@x.com', created_at: new Date().toISOString(), mail: { from: 'jibun@fwd-mail.com', name: '自分（JCT）', to: b.to, cc: b.cc, subject: b.subject, n: b.to.length + b.cc.length } };
+      const row = { id: 'S' + window.__sendReq.length, target: b.target, kind: 'sent', body: b.body, created_by: 'me@x.com', created_at: new Date().toISOString(), mail: Object.assign({ from: 'jibun@fwd-mail.com', name: '自分（JCT）', to: b.to, cc: b.cc, subject: b.subject, n: b.to.length + b.cc.length }, b.files ? { files: b.files.map((f, i) => ({ n: f.n || 'inv.pdf', s: 10, t: 'application/pdf', p: f.p || 'out/q_B1/x/' + i })) } : {}) };
       return new Response(JSON.stringify({ ok: true, row, left: { mine: 39, team: 89 } }), { status: 200 });
     };
   });
@@ -244,6 +244,37 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150);
   ok('送信：［やめる］で閉じる', await p.evaluate(() => document.getElementById('omcComp').hidden));
 
+  // 📎 送るメールにファイルを付ける（2026-12）
+  await p.evaluate(() => { window.__sendReply = null; window.__obj = []; });
+  await click('#omcSend [data-omc="compose"]'); await p.waitForTimeout(250);
+  ok('添付：［📎 ファイルを付ける］と［届いた添付から選ぶ（2）］', !!(await p.$('#omcComp [data-omc="attpc"]')) && /届いた添付から選ぶ（2）/.test(await txt('#omcComp [data-omc="attpick"]') || ''), await txt('#omcComp .omc-att'));
+  await p.setInputFiles('#omcAttIn', [{ name: '見積書.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1') }, { name: 'tool.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ') }]);
+  await p.waitForTimeout(400);
+  const ob = await p.evaluate(() => window.__obj || []);
+  ok('添付：パソコンのファイルを保存領域 ops-mail の out/<案件>/ に置く（危ない種類は置かない）', ob.length === 1 && ob[0].bk === 'ops-mail' && /^out\/q_B1\/[^/]+\/1_\.pdf$|^out\/q_B1\/[^/]+\/1_file\.pdf$/.test(ob[0].path), ob);
+  ok('添付：一覧に名前・大きさ・合計（.exe は付かない）', /見積書\.pdf/.test(await txt('#omcComp .omc-att-list') || '') && /合計 6 B ／ 20 MB/.test(await txt('#omcComp .omc-att-list') || '') && !/tool\.exe/.test(await txt('#omcComp .omc-att-list') || ''), await txt('#omcComp .omc-att-list'));
+  await p.setInputFiles('#omcAttIn', [{ name: 'big.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(10 * 1048576 + 10) }]); await p.waitForTimeout(300);
+  ok('添付：10MB を超えるファイルは付けない', (await p.evaluate(() => window.__obj.length)) === 1 && !/big\.pdf/.test(await txt('#omcComp .omc-att-list') || ''));
+  await click('#omcComp [data-omc="attpick"]'); await p.waitForTimeout(150);
+  ok('添付：届いた添付の一覧（名前・差出人）', /inv\.pdf/.test(await txt('#omcComp .omc-att-pick') || '') && /山田/.test(await txt('#omcComp .omc-att-pick') || ''), await txt('#omcComp .omc-att-pick'));
+  await click('#omcComp [data-omc="attmail"]'); await p.waitForTimeout(150);
+  ok('添付：届いた添付を選ぶと一覧に入る', /inv\.pdf/.test(await txt('#omcComp .omc-att-list') || '') && /届いた添付/.test(await txt('#omcComp .omc-att-list') || '') && (await p.evaluate(() => document.querySelector('#omcComp [data-omc="attmail"]').getAttribute('aria-pressed'))) === 'true');
+  await p.fill('#omcComp [data-cf="to"]', 'sato@cust2.jp'); await p.fill('#omcComp [data-cf="subject"]', '書類'); await p.fill('#omcComp [data-cf="body"]', '書類をお送りします。');
+  await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(250);
+  ok('添付：送る前の確認に付けたファイル', /添付：見積書\.pdf、inv\.pdf（2 個/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /送信する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
+  { const r = await p.evaluate(() => window.__sendReq[window.__sendReq.length - 1]);
+    ok('添付：関数へ置いた場所と届いた添付の指定を渡す', r && JSON.stringify(r.files) === JSON.stringify([{ k: 'up', p: ob[0].path, n: '見積書.pdf' }, { k: 'mail', id: 'M2', i: 0 }]), r && r.files); }
+  ok('添付：送ったメールに付けたファイルが並ぶ（押すと開ける）', /見積書\.pdf/.test(await txt('#omcList .omc-m.is-sent .omc-files') || '') && !!(await p.$('#omcList .omc-m.is-sent .omc-files [data-omc="file"]')), await txt('#omcList .omc-m.is-sent'));
+  ok('添付：送ったあとは置いたファイルを消さない', (await p.evaluate(() => window.__obj.length)) === 1);
+  await click('#omcSend [data-omc="compose"]'); await p.waitForTimeout(250);
+  await p.setInputFiles('#omcAttIn', [{ name: 'a.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('x') }, { name: 'b.pdf', mimeType: 'application/pdf', buffer: Buffer.from('y') }]); await p.waitForTimeout(400);
+  ok('添付：書き直すと新しい場所に置く', (await p.evaluate(() => window.__obj.length)) === 3 && (await p.evaluate(() => window.__obj[1].path.split('/')[2] !== window.__obj[0].path.split('/')[2])));
+  await click('#omcComp .omc-att-list li:first-child [data-omc="attx"]'); await p.waitForTimeout(200);
+  ok('添付：✕ で外すと置いたファイルも消す', (await p.evaluate(() => window.__obj.length)) === 2 && !/a\.xlsx/.test(await txt('#omcComp .omc-att-list') || ''));
+  await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(200);
+  ok('添付：［やめる］で置いたファイルを消す', (await p.evaluate(() => window.__obj.length)) === 1);
+
   // 自分の書き込みを消す
   await click('#omcList .omc-m.is-note .omc-del'); await p.waitForTimeout(300);
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /消す/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(400);
@@ -252,7 +283,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // Esc はチャットだけ閉じる（チェックリストは開いたまま）
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   ok('Esc でチャットだけ閉じる', await p.evaluate(() => document.getElementById('omcModal').hidden && !document.getElementById('opmModal').hidden));
-  ok('閉じると帯の件数が更新（5 件＝送ったメールも数える）', /5 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('閉じると帯の件数が更新（6 件＝送ったメールも数える）', /6 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
   ok('箱に最新の 1 件（だれ・いつ・1 行）', await p.evaluate(() => { const l = document.querySelector('#opmModal .omc-bar .omc-bar-last'); return !!l && !!l.querySelector('.omc-bar-who').textContent.trim() && /\d+\/\d+ \d\d:\d\d/.test(l.querySelector('small').textContent); }), await txt('#opmModal .omc-bar'));
 
   // 止める → また受け取る
@@ -581,6 +612,122 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('スマホ：閉じると後ろのページの止めを外す', await P.evaluate(() => !document.documentElement.classList.contains('omc-lock')));
     ok('ページのエラーなし（スマホの指）', Q.errs.length === 0, Q.errs);
     await Q.ctx.close();
+  }
+
+
+  // ---------- 🔥 急ぎの対応を求めるメール（js/quote/ops-urgent.js） ----------
+  {
+    const now = new Date().toISOString();
+    const U = (id, from, extra) => Object.assign({ id, target: 'q:B1', kind: 'mail', body: '本文 ' + id, created_by: from, created_at: now,
+      mail: { from, name: '差出人' + id, subject: '件名' + id, date: now, known: true, files: [] } }, extra || {});
+    const A = await open({ oc: [
+      U('U1', 'yamada@cust.jp', { mail: { from: 'yamada@cust.jp', name: '山田', subject: 'SI の件', date: now, known: true, files: [], urg: { w: '本日中' } } }),
+      U('U2', 'sato@cust.jp', { ai: { v: 1, sum: 'VGM', dls: [], steps: [], urg: { why: 'VGM を送る', by: '2026-12-15', q: '本日中に VGM をお送りください' } } }),
+      U('U3', 'tanaka@x.com', { mail: { from: 'tanaka@x.com', name: '田中', subject: '社内', date: now, known: true, files: [], urg: { w: '至急' } } }),
+      U('U4', 'kato@cust.jp', { mail: { from: 'kato@cust.jp', name: '加藤', subject: '済み', date: now, known: true, files: [], urg: { w: '至急' } }, urgent_ack: { by: 'tanaka@x.com', at: now } }),
+      U('U5', 'ito@cust.jp'),
+    ] });
+    const P = A.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    await P.evaluate(() => window.opsUrgentRefresh()); await P.waitForTimeout(400);
+    ok('急ぎ：ヘッダーに［🔥 急ぎ 2］（自社の人・対応済み・急ぎでないメールは数えない）', (await T('#hdrUrgentBtn')) === '🔥 急ぎ 2' && await P.evaluate(() => !document.getElementById('hdrUrgentBtn').hidden), await T('#hdrUrgentBtn'));
+    await C('#hdrUrgentBtn'); await P.waitForTimeout(400);
+    const pop = await T('#ourgPop');
+    ok('急ぎ：一覧に件名・差出人・理由（言葉／🤖 AI の理由と期限・根拠）', /SI の件/.test(pop || '') && /「本日中」と書かれています/.test(pop || '') && /🤖 VGM を送る（期限 12\/15）/.test(pop || '') && /本日中に VGM をお送りください/.test(pop || '') && !/社内|済み/.test(pop || ''), pop);
+    ok('急ぎ：通知の許可がまだなら［🔔 パソコンに通知する］', /パソコンに通知する/.test(pop || '') || await P.evaluate(() => typeof Notification !== 'function' || Notification.permission !== 'default'), pop);
+    await C('#ourgPop .ourg-i[data-id="U1"] [data-ourg="ack"]'); await P.waitForTimeout(400);
+    ok('急ぎ：［対応した］で関数を呼び、一覧と数から外す', (await T('#hdrUrgentBtn')) === '🔥 急ぎ 1' && !(await P.$('#ourgPop .ourg-i[data-id="U1"]')), await T('#hdrUrgentBtn'));
+    await P.keyboard.press('Escape'); await P.waitForTimeout(150);
+    ok('急ぎ：Esc で一覧を閉じる', await P.evaluate(() => document.getElementById('ourgPop').hidden));
+    // 新しく届いた急ぎはブラウザ通知（許可済みのとき・同じメールは 1 回）
+    await P.evaluate(n => {
+      window.__notes = [];
+      window.Notification = function (t, o) { window.__notes.push({ t, b: o && o.body }); this.close = () => {}; };
+      window.Notification.permission = 'granted';
+      window.__db.ops_chat.push({ id: 'U6', target: 'q:B1', kind: 'mail', body: 'x', created_by: 'z@cust.jp', created_at: new Date().toISOString(), mail: { from: 'z@cust.jp', name: '鈴木', subject: 'カット変更', date: n, known: true, files: [], urg: { w: 'ASAP' } } });
+    }, now);
+    await P.evaluate(() => window.opsUrgentRefresh()); await P.waitForTimeout(300);
+    await P.evaluate(() => window.opsUrgentRefresh()); await P.waitForTimeout(300);
+    const notes = await P.evaluate(() => window.__notes);
+    ok('急ぎ：新しく届いた急ぎのメールでブラウザ通知（1 回だけ・案件名つき）', notes.length === 1 && /カット変更/.test(notes[0].t) && /鈴木/.test(notes[0].b) && /ASAP/.test(notes[0].b), notes);
+    // チャット：メールに 🔥 の札・［対応した］・対応済みの表示、帯の数
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(1200);
+    ok('急ぎ：チャットのメールに 🔥 の札（理由・根拠・［対応した］）', /🔥 急ぎ：VGM を送る（期限 12\/15）/.test(await T('#omcList .omc-m[data-id="U2"] .omc-urg') || '') && !!(await P.$('#omcList .omc-m[data-id="U2"].is-urg [data-omc="urgack"]')), await T('#omcList .omc-m[data-id="U2"]'));
+    ok('急ぎ：対応済みのメールは「○○が対応済み」と［戻す］', /田中 が対応/.test(await T('#omcList .omc-m[data-id="U4"] .omc-urg.is-ack') || '') && !!(await P.$('#omcList .omc-m[data-id="U4"] [data-omc="urgundo"]')), await T('#omcList .omc-m[data-id="U4"] .omc-urg'));
+    ok('急ぎ：自社の人のメール・急ぎでないメールには札なし', !(await P.$('#omcList .omc-m[data-id="U3"] .omc-urg')) && !(await P.$('#omcList .omc-m[data-id="U5"] .omc-urg')));
+    await C('#omcList .omc-m[data-id="U2"] [data-omc="urgack"]'); await P.waitForTimeout(400);
+    ok('急ぎ：チャットで［対応した］を押すと「対応済み」に', !!(await P.$('#omcList .omc-m[data-id="U2"] .omc-urg.is-ack')) && !(await P.$('#omcList .omc-m[data-id="U2"].is-urg')));
+    ok('ページのエラーなし（急ぎ）', A.errs.length === 0, A.errs);
+    await A.ctx.close();
+  }
+
+  // ---------- ✉ 新着メール（js/quote/ops-newmail.js） ----------
+  {
+    const ago = m => new Date(Date.now() - m * 60e3).toISOString();
+    const N = (id, target, from, at, extra) => Object.assign({ id, target, kind: 'mail', body: '本文 ' + id, created_by: from, created_at: at,
+      mail: { from, name: '差出人' + id, subject: '件名' + id, date: at, known: true, files: [] } }, extra || {});
+    const oc = [
+      N('N5', 'q:B2', 'old@cust.jp', ago(3 * 24 * 60)),
+      N('N1', 'q:B1', 'yamada@cust.jp', ago(60)),
+      N('N3', 'q:B2', 'sato@cust.jp', ago(45)),
+      N('N4', 'q:B1', 'tanaka@x.com', ago(40)),
+      N('N2', 'q:B1', 'ito@cust.jp', ago(30)),
+      N('N8', 'q:B1', 'kimura@cust.jp', ago(20), { handled: { by: 'tanaka@x.com', at: ago(10), how: 'reply' } }),
+    ];
+    const A = await open({ oc });
+    const P = A.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    await P.evaluate(() => window.opsNewRefresh()); await P.waitForTimeout(500);
+    ok('新着：ヘッダーに［✉ 新着 3］（自社の人・対応済み・2 日より前のメールは数えない）', (await T('#hdrNewMailBtn')) === '✉ 新着 3' && await P.evaluate(() => !document.getElementById('hdrNewMailBtn').hidden), await T('#hdrNewMailBtn'));
+    ok('新着：はじめて使ったときの基準の時刻をサーバーに残す', await P.evaluate(() => (window.__db.ops_mail_reads || []).some(r => r.target === '*base' && r.email === 'me@x.com')));
+    await P.waitForTimeout(300);
+    ok('新着：ダッシュボードのカードに札「✉ 新着 2」', (await T('.cloud-card-chat[data-cid="B1"] .onew-chip')) === '✉ 新着 2' && (await T('.cloud-card-chat[data-cid="B2"] .onew-chip')) === '✉ 新着 1', [await T('.cloud-card-chat[data-cid="B1"] .onew-chip'), await T('.cloud-card-chat[data-cid="B2"] .onew-chip')]);
+    await C('#hdrNewMailBtn'); await P.waitForTimeout(400);
+    const pop = await T('#onewPop');
+    ok('新着：一覧は案件ごと（通数・最新の件名と差出人・［チャットで開く］）', /2 通/.test(pop || '') && /件名N2/.test(pop || '') && /差出人N2/.test(pop || '') && /1 通/.test(pop || '') && /件名N3/.test(pop || '') && !/件名N4|件名N5/.test(pop || '') && (await P.$$('#onewPop .onew-i')).length === 2, pop);
+    ok('新着：通知は［急ぎだけ］が既定', await P.evaluate(() => document.querySelector('#onewPop [data-onew-a="mode"][data-v="urgent"]').getAttribute('aria-pressed') === 'true'));
+    await C('#onewPop .onew-i[data-t="q:B1"] [data-onew-a="open"]'); await P.waitForTimeout(1500);
+    ok('新着：チャットに「ここから上が新しいメール（2 通）」の線（いちばん古い新着の下）', await P.evaluate(() => { const l = document.querySelector('#omcList .omc-newline'); return !!l && /2 通/.test(l.textContent) && l.previousElementSibling && l.previousElementSibling.dataset.id === 'N1'; }), await T('#omcList .omc-newline'));
+    ok('新着：開くと読んだことになり、数から外れる', (await T('#hdrNewMailBtn')) === '✉ 新着 1' && await P.evaluate(() => (window.__db.ops_mail_reads || []).some(r => r.target === 'q:B1' && r.email === 'me@x.com')), await T('#hdrNewMailBtn'));
+    await P.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await P.waitForTimeout(300);
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(1200);
+    ok('新着：読んだあとに開き直すと線は出ない', !(await P.$('#omcList .omc-newline')));
+    ok('対応：チームが返信したメールに「✓ 田中 が対応（…・返信）」と［取り消す］', /✓ 田中 が対応（.*・返信）/.test(await T('#omcList .omc-m[data-id="N8"] .omc-done') || '') && !!(await P.$('#omcList .omc-m[data-id="N8"] [data-omc="undone"]')), await T('#omcList .omc-m[data-id="N8"] .omc-done'));
+    ok('対応：まだのメールには［✓ 対応した］（自社の人のメールには出さない）', !!(await P.$('#omcList .omc-m[data-id="N2"] [data-omc="done"]')) && !(await P.$('#omcList .omc-m[data-id="N4"] .omc-done')));
+    await C('#omcList .omc-m[data-id="N2"] [data-omc="done"]'); await P.waitForTimeout(400);
+    ok('対応：［✓ 対応した］で関数を呼び「自分 が対応」に', await P.evaluate(() => (window.__rpc || []).some(r => r.name === 'ops_chat_handled' && r.a.p_id === 'N2' && !r.a.p_undo)) && /✓ 自分 が対応/.test(await T('#omcList .omc-m[data-id="N2"] .omc-done') || ''), await T('#omcList .omc-m[data-id="N2"] .omc-done'));
+    await P.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await P.waitForTimeout(300);
+    // 「新着ぜんぶ」のときだけ、急ぎでない新着もブラウザ通知
+    await P.evaluate(() => {
+      window.__notes = [];
+      window.Notification = function (t, o) { window.__notes.push({ t, b: o && o.body }); this.close = () => {}; };
+      window.Notification.permission = 'granted';
+    });
+    await C('#hdrNewMailBtn'); await P.waitForTimeout(300);
+    await C('#onewPop [data-onew-a="mode"][data-v="all"]'); await P.waitForTimeout(100);
+    await P.evaluate(() => {
+      const n = new Date().toISOString();
+      window.__db.ops_chat.push({ id: 'N6', target: 'q:B2', kind: 'mail', body: 'x', created_by: 'k@cust.jp', created_at: n, mail: { from: 'k@cust.jp', name: '木村', subject: '書類の件', date: n, known: true, files: [] } });
+      window.__db.ops_chat.push({ id: 'N7', target: 'q:B2', kind: 'mail', body: 'x', created_by: 'k@cust.jp', created_at: n, mail: { from: 'k@cust.jp', name: '木村', subject: '至急の件', date: n, known: true, files: [], urg: { w: '至急' } } });
+    });
+    await P.evaluate(() => window.opsNewRefresh()); await P.waitForTimeout(300);
+    await P.evaluate(() => window.opsNewRefresh()); await P.waitForTimeout(300);
+    const notes = await P.evaluate(() => window.__notes);
+    ok('新着：［新着ぜんぶ］なら新着メールも通知（1 回だけ・急ぎは急ぎの通知に任せる）', notes.filter(x => /新着メール/.test(x.t)).length === 1 && /書類の件/.test(notes.find(x => /新着メール/.test(x.t)).t) && !notes.some(x => /新着メール：至急の件/.test(x.t)), notes);
+    await C('#onewPop [data-onew-a="readall"]'); await P.waitForTimeout(400);
+    ok('新着：［全部読んだことにする］でヘッダーの札が消える', await P.evaluate(() => document.getElementById('hdrNewMailBtn').hidden) && (await T('.cloud-card-chat[data-cid="B2"] .onew-chip')) === '');
+    ok('ページのエラーなし（新着）', A.errs.length === 0, A.errs);
+    await A.ctx.close();
+    // 表がまだ無いとき：この端末に残す
+    const B = await open({ oc, missing: ['ops_mail_reads'] });
+    await B.p.evaluate(() => window.opsNewRefresh()); await B.p.waitForTimeout(500);
+    ok('新着（表なし）：数えられる', (await B.p.evaluate(() => document.getElementById('hdrNewMailBtn').textContent)) === '✉ 新着 3');
+    await B.p.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await B.p.waitForTimeout(1500);
+    ok('新着（表なし）：読んだ記録はこの端末に残す', await B.p.evaluate(() => { const o = JSON.parse(localStorage.getItem('opsMailRead_v1') || '{}'); return !!o['q:B1'] && !!o['*base']; }) && (await B.p.evaluate(() => document.getElementById('hdrNewMailBtn').textContent)) === '✉ 新着 1');
+    ok('ページのエラーなし（新着・表なし）', B.errs.length === 0, B.errs);
+    await B.ctx.close();
   }
 
   await b.close(); srv.close();
