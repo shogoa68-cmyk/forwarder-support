@@ -631,6 +631,69 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await A.ctx.close();
   }
 
+  // ---------- ✉ 新着メール（js/quote/ops-newmail.js） ----------
+  {
+    const ago = m => new Date(Date.now() - m * 60e3).toISOString();
+    const N = (id, target, from, at, extra) => Object.assign({ id, target, kind: 'mail', body: '本文 ' + id, created_by: from, created_at: at,
+      mail: { from, name: '差出人' + id, subject: '件名' + id, date: at, known: true, files: [] } }, extra || {});
+    const oc = [
+      N('N5', 'q:B2', 'old@cust.jp', ago(3 * 24 * 60)),
+      N('N1', 'q:B1', 'yamada@cust.jp', ago(60)),
+      N('N3', 'q:B2', 'sato@cust.jp', ago(45)),
+      N('N4', 'q:B1', 'tanaka@x.com', ago(40)),
+      N('N2', 'q:B1', 'ito@cust.jp', ago(30)),
+    ];
+    const A = await open({ oc });
+    const P = A.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    await P.evaluate(() => window.opsNewRefresh()); await P.waitForTimeout(500);
+    ok('新着：ヘッダーに［✉ 新着 3］（自社の人・2 日より前のメールは数えない）', (await T('#hdrNewMailBtn')) === '✉ 新着 3' && await P.evaluate(() => !document.getElementById('hdrNewMailBtn').hidden), await T('#hdrNewMailBtn'));
+    ok('新着：はじめて使ったときの基準の時刻をサーバーに残す', await P.evaluate(() => (window.__db.ops_mail_reads || []).some(r => r.target === '*base' && r.email === 'me@x.com')));
+    await P.waitForTimeout(300);
+    ok('新着：ダッシュボードのカードに札「✉ 新着 2」', (await T('.cloud-card-chat[data-cid="B1"] .onew-chip')) === '✉ 新着 2' && (await T('.cloud-card-chat[data-cid="B2"] .onew-chip')) === '✉ 新着 1', [await T('.cloud-card-chat[data-cid="B1"] .onew-chip'), await T('.cloud-card-chat[data-cid="B2"] .onew-chip')]);
+    await C('#hdrNewMailBtn'); await P.waitForTimeout(400);
+    const pop = await T('#onewPop');
+    ok('新着：一覧は案件ごと（通数・最新の件名と差出人・［チャットで開く］）', /2 通/.test(pop || '') && /件名N2/.test(pop || '') && /差出人N2/.test(pop || '') && /1 通/.test(pop || '') && /件名N3/.test(pop || '') && !/件名N4|件名N5/.test(pop || '') && (await P.$$('#onewPop .onew-i')).length === 2, pop);
+    ok('新着：通知は［急ぎだけ］が既定', await P.evaluate(() => document.querySelector('#onewPop [data-onew-a="mode"][data-v="urgent"]').getAttribute('aria-pressed') === 'true'));
+    await C('#onewPop .onew-i[data-t="q:B1"] [data-onew-a="open"]'); await P.waitForTimeout(1500);
+    ok('新着：チャットに「ここから上が新しいメール（2 通）」の線（いちばん古い新着の下）', await P.evaluate(() => { const l = document.querySelector('#omcList .omc-newline'); return !!l && /2 通/.test(l.textContent) && l.previousElementSibling && l.previousElementSibling.dataset.id === 'N1'; }), await T('#omcList .omc-newline'));
+    ok('新着：開くと読んだことになり、数から外れる', (await T('#hdrNewMailBtn')) === '✉ 新着 1' && await P.evaluate(() => (window.__db.ops_mail_reads || []).some(r => r.target === 'q:B1' && r.email === 'me@x.com')), await T('#hdrNewMailBtn'));
+    await P.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await P.waitForTimeout(300);
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(1200);
+    ok('新着：読んだあとに開き直すと線は出ない', !(await P.$('#omcList .omc-newline')));
+    await P.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await P.waitForTimeout(300);
+    // 「新着ぜんぶ」のときだけ、急ぎでない新着もブラウザ通知
+    await P.evaluate(() => {
+      window.__notes = [];
+      window.Notification = function (t, o) { window.__notes.push({ t, b: o && o.body }); this.close = () => {}; };
+      window.Notification.permission = 'granted';
+    });
+    await C('#hdrNewMailBtn'); await P.waitForTimeout(300);
+    await C('#onewPop [data-onew-a="mode"][data-v="all"]'); await P.waitForTimeout(100);
+    await P.evaluate(() => {
+      const n = new Date().toISOString();
+      window.__db.ops_chat.push({ id: 'N6', target: 'q:B2', kind: 'mail', body: 'x', created_by: 'k@cust.jp', created_at: n, mail: { from: 'k@cust.jp', name: '木村', subject: '書類の件', date: n, known: true, files: [] } });
+      window.__db.ops_chat.push({ id: 'N7', target: 'q:B2', kind: 'mail', body: 'x', created_by: 'k@cust.jp', created_at: n, mail: { from: 'k@cust.jp', name: '木村', subject: '至急の件', date: n, known: true, files: [], urg: { w: '至急' } } });
+    });
+    await P.evaluate(() => window.opsNewRefresh()); await P.waitForTimeout(300);
+    await P.evaluate(() => window.opsNewRefresh()); await P.waitForTimeout(300);
+    const notes = await P.evaluate(() => window.__notes);
+    ok('新着：［新着ぜんぶ］なら新着メールも通知（1 回だけ・急ぎは急ぎの通知に任せる）', notes.filter(x => /新着メール/.test(x.t)).length === 1 && /書類の件/.test(notes.find(x => /新着メール/.test(x.t)).t) && !notes.some(x => /新着メール：至急の件/.test(x.t)), notes);
+    await C('#onewPop [data-onew-a="readall"]'); await P.waitForTimeout(400);
+    ok('新着：［全部読んだことにする］でヘッダーの札が消える', await P.evaluate(() => document.getElementById('hdrNewMailBtn').hidden) && (await T('.cloud-card-chat[data-cid="B2"] .onew-chip')) === '');
+    ok('ページのエラーなし（新着）', A.errs.length === 0, A.errs);
+    await A.ctx.close();
+    // 表がまだ無いとき：この端末に残す
+    const B = await open({ oc, missing: ['ops_mail_reads'] });
+    await B.p.evaluate(() => window.opsNewRefresh()); await B.p.waitForTimeout(500);
+    ok('新着（表なし）：数えられる', (await B.p.evaluate(() => document.getElementById('hdrNewMailBtn').textContent)) === '✉ 新着 3');
+    await B.p.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await B.p.waitForTimeout(1500);
+    ok('新着（表なし）：読んだ記録はこの端末に残す', await B.p.evaluate(() => { const o = JSON.parse(localStorage.getItem('opsMailRead_v1') || '{}'); return !!o['q:B1'] && !!o['*base']; }) && (await B.p.evaluate(() => document.getElementById('hdrNewMailBtn').textContent)) === '✉ 新着 1');
+    ok('ページのエラーなし（新着・表なし）', B.errs.length === 0, B.errs);
+    await B.ctx.close();
+  }
+
   await b.close(); srv.close();
   console.log(fails ? '\n❌ NG ' + fails + ' 件' : '\n✅ すべて OK');
   process.exit(fails ? 1 : 0);

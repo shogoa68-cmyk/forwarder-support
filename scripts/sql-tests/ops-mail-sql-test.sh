@@ -114,6 +114,17 @@ check "チーム外は押せない" "ops_chat_urgent_ack: not a team member" "$(
 check "anon は押せない" "permission denied" "$(as anon x@x "select ops_chat_urgent_ack('$MID');" | err)"
 check "画面からは urgent_ack を直接直せない" "permission denied" "$(as authenticated member@example.com "update ops_chat set urgent_ack='{}' where id='$MID';" | err)"
 
+# ⑦ 新着メールの「読んだ」記録
+check "メンバーは自分の読んだ記録を書ける" "1" "$(as authenticated member@example.com "insert into ops_mail_reads(email,target,seen_at) values ('member@example.com','q:9',now()) on conflict (email,target) do update set seen_at=excluded.seen_at returning 1;")"
+check "同じ案件は 1 行（上書き）" "1" "$(as authenticated member@example.com "insert into ops_mail_reads(email,target,seen_at) values ('member@example.com','q:9',now()) on conflict (email,target) do update set seen_at=excluded.seen_at returning 1;")"
+check "ほかの人の名前では書けない" "new row violates row-level security policy" "$(as authenticated member@example.com "insert into ops_mail_reads(email,target) values ('admin@example.com','q:9');" | err)"
+$PSQL -c "insert into ops_mail_reads(email,target) values ('admin@example.com','q:9');" >/dev/null
+check "見えるのは自分の行だけ" "1" "$(as authenticated member@example.com "select count(*) from ops_mail_reads;")"
+check "ほかの人の行は直せない" "0" "$(as authenticated member@example.com "with u as (update ops_mail_reads set seen_at=now() where email='admin@example.com' returning 1) select count(*) from u;")"
+check "消せない" "permission denied" "$(as authenticated member@example.com "delete from ops_mail_reads;" | err)"
+check "チーム外は書けない" "new row violates row-level security policy" "$(as authenticated stranger@example.com "insert into ops_mail_reads(email,target) values ('stranger@example.com','q:9');" | err)"
+check "anon は読めない" "permission denied" "$(as anon x@x "select count(*) from ops_mail_reads;" | err)"
+
 # ③ 添付の保存領域
 check "保存領域 ops-mail は非公開・10MB" "false|10485760" "$($PSQL -At -c "select public||'|'||file_size_limit from storage.buckets where id='ops-mail';")"
 $PSQL -c "insert into storage.objects(bucket_id,name) values ('ops-mail','q_1/a.pdf'), ('other','b.pdf');"

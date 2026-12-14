@@ -263,3 +263,20 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .ourg-why small { display: block; color: #8a5a2b; }
 .ourg-a { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 4px; }
 @media (max-width: 600px) { .ourg-pop { position: fixed; left: 8px; right: 8px !important; top: 60px !important; width: auto; } }
+
+/* ---------- ✉ 新着メール（2026-12・js/quote/ops-newmail.js） ---------- */
+.hdr-newmail{background:#e8f1fb;color:#1d4f8c;border:1px solid #9cc0e8;font-weight:700}
+.hdr-newmail:hover{background:#d6e7f9}
+.onew-chip{display:inline-flex;align-items:center;margin:0 4px;padding:1px 7px;border-radius:999px;background:#1d6fd1;color:#fff;font-size:11px;font-weight:700;line-height:1.6;white-space:nowrap;vertical-align:middle}
+.onew-chip[hidden]{display:none}
+.onew-opt{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#475569}
+.onew-seg{display:inline-flex;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden}
+.onew-seg button{border:0;background:#fff;padding:4px 10px;font-size:12px;cursor:pointer;min-height:28px}
+.onew-seg button[aria-pressed="true"]{background:#1d6fd1;color:#fff;font-weight:700}
+.onew-off{color:#94a3b8}
+.onew-n{margin-left:auto;font-size:11px;font-weight:700;color:#1d6fd1;white-space:nowrap}
+.onew-i .ourg-a{gap:12px}
+.onew-foot{padding:8px 12px;border-top:1px solid #e5e7eb;text-align:right}
+.onew-note{margin:0;padding:6px 12px 10px;font-size:11px;color:#94a3b8}
+.omc-newline{list-style:none;display:flex;align-items:center;gap:8px;margin:6px 0;color:#1d6fd1;font-size:12px;font-weight:700}
+.omc-newline::before,.omc-newline::after{content:"";flex:1;height:2px;background:#1d6fd1;opacity:.5}

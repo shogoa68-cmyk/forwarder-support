@@ -8,6 +8,7 @@
 --   ② ops_chat：案件のチャット。メール（kind='mail'）は受け取り口の Edge Function（ops-mail-in・service_role）だけが書く。
 --      チームのメンバーは書き込み（kind='note'）だけできる。直せない（追記だけ）。消せるのは自分の書き込みだけ。
 --   ⑤ まとめ（ops_mailboxes.summary）と変更履歴（ops_change_log）：2026-12 追加。
+--   ⑦ 新着メールの読んだ記録（ops_mail_reads）：2026-12 追加。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -224,6 +225,29 @@ begin
 end $$;
 revoke all on function public.ops_chat_urgent_ack(uuid, boolean) from public, anon;
 grant execute on function public.ops_chat_urgent_ack(uuid, boolean) to authenticated;
+
+-- ---------- ⑦ 新着メールの「読んだ」記録（人ごと・2026-12） ----------
+-- 案件のチャットを開いた時刻を、メンバーごと・案件ごとに 1 行で残す。これより新しいメールが「新着」。
+-- パソコンとスマホのどちらで読んでも既読になる。見られる・書けるのは自分の行だけ
+create table if not exists public.ops_mail_reads (
+  email   text not null,
+  target  text not null check (char_length(target) between 3 and 200),
+  seen_at timestamptz not null default now(),
+  primary key (email, target)
+);
+alter table public.ops_mail_reads enable row level security;
+drop policy if exists "omr select" on public.ops_mail_reads;
+create policy "omr select" on public.ops_mail_reads for select to authenticated
+  using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "omr insert" on public.ops_mail_reads;
+create policy "omr insert" on public.ops_mail_reads for insert to authenticated
+  with check (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "omr update" on public.ops_mail_reads;
+create policy "omr update" on public.ops_mail_reads for update to authenticated
+  using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'))
+  with check (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+revoke all on public.ops_mail_reads from anon, authenticated;
+grant select, insert, update on public.ops_mail_reads to authenticated;
 
 -- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで・7 日で消す） ----------
 -- 消すのは Edge Function ops-mail-in（Storage の API で消す。このプロジェクトは SQL から storage.objects を消せないため、pg_cron は使わない）

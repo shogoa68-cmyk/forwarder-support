@@ -83,6 +83,7 @@
     return '<div class="omc-bar-h"><span class="omc-bar-t">✉️ メール・チャット</span>' +
       (c && c.n ? '<span class="omc-bar-n">' + c.n + ' 件</span>' : '') +
       '<button type="button" class="opm-link omc-bar-open" data-omc="open" data-t="' + esc(t) + '">開く ›</button></div>' +
+      '<span class="onew-chip" data-onew="' + esc(t) + '"' + (window.opsNewCount && window.opsNewCount(t) ? '>✉ 新着 ' + window.opsNewCount(t) : ' hidden>') + '</span>' +
       (c && c.urg ? '<span class="omc-bar-unk omc-bar-urg">🔥 急ぎ ' + c.urg + '</span>' : '') +
       (c && c.unk ? '<span class="omc-bar-unk">⚠ 未確認の差出人 ' + c.unk + '</span>' : '') +
       (L ? '<div class="omc-bar-last"><span class="omc-bar-who">' + (L.mail ? '✉ ' : '💬 ') + esc(L.who) + '</span><small>' + esc(dt(L.at)) + '</small><span class="omc-bar-line">' + esc(L.line || '（本文なし）') + '</span></div>'
@@ -145,7 +146,8 @@
     const big = document.getElementById('cccModal'); if (big) { const x = big.querySelector('.ccc-modal-close'); if (x) x.click(); else big.remove(); }   // 申し送りの拡大表示から開いたときは、それを閉じる（重なって隠れないように）
     ensureModal();
     stopLive();
-    Object.assign(S, { target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false });
+    const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
     document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
@@ -156,12 +158,14 @@
     await Promise.all([load(), ownLoad(), loadSender(), loadHist()]);
     render();
     startLive();
+    if (!S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(target);   // 開いた＝読んだ
   }
   function close() {
     if (!$('omcModal')) return;
     $('omcModal').hidden = true;
     document.documentElement.classList.remove('omc-lock');
     stopLive();
+    if (S.target && !S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(S.target);   // 開いている間に届いた分も読んだことに
     if (S.target) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
     // 見積の案件なら、見積画面の「申し送り」も新しくする（発行・止める・届いたメールを反映）
     if (/^q:/.test(S.target) && typeof window.qspLoadChat === 'function' && document.getElementById('qspPane-chat')?.classList.contains('is-active')) window.qspLoadChat();
@@ -248,6 +252,10 @@
   function filesExpired(m) {
     const t = Date.parse(m.created_at || '');
     return !!(m.files_gone || (t && Date.now() - t > FILE_DAYS * 864e5));
+  }
+  function teamMail(m) {
+    if (!window.OpsSender) return false;
+    try { const w = window.OpsSender.whoIn(m.mail || {}, S.target); return w.role === 'team' || w.role === 'teamdom'; } catch (e) { return false; }
   }
   function mailHtml(m) {
     const ml = m.mail || {}, w = whoOf(m, S.box, S.target), known = !!w.role, care = !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false, op = !!S.open[m.id];
@@ -746,7 +754,14 @@
     else if (isHist) h = histHtml();
     else if (!S.list.length) h = '<p class="omc-empty">まだ何もありません。' + (S.box ? 'アドレスを CC に入れたメールが届くと、ここに並びます。' : '') + '</p>';
     // 並びは新しい順（最新が上）。S.list は古い順のまま持ち、描くときだけ逆にする
-    else h = '<ol class="omc-ul">' + S.list.slice().reverse().map(m => m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)).join('') + '</ol>';
+    else {
+      // ✉ 新着の線：開く前に読んだ時刻より新しい社外のメールの、いちばん古いものの下に引く
+      const rb = S.readBefore || 0, isNew = m => rb && m.kind === 'mail' && Date.parse(m.created_at || '') > rb && !teamMail(m);
+      const L2 = S.list.slice().reverse(), nNew = L2.filter(isNew).length;
+      let last = -1; if (nNew) L2.forEach((m, i) => { if (isNew(m)) last = i; });
+      h = '<ol class="omc-ul">' + L2.map((m, i) => (m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)) +
+        (i === last ? '<li class="omc-newline" role="separator"><span>▲ ここから上が新しいメール（' + nNew + ' 通）</span></li>' : '')).join('') + '</ol>';
+    }
     // スクロールするのは、ふだんは一覧（#omcList）、スマホでは画面全体（.omc-box）
     const L = $('omcList'), SC = getComputedStyle(L).overflowY === 'visible' ? (L.closest('.omc-box') || L) : L;
     const top0 = SC.scrollTop, sh0 = SC.scrollHeight;
