@@ -164,3 +164,21 @@
 /* 申し送り・チャットは新しい順（最新が上・2026-12）：書く欄を一覧の上に置いたので、すき間を下側へ。
    （quote.css／theme-industry.css の margin-top を、ここで上書きする＝テーマの生成に影響しない） */
 #tab-quote-make #qpdListWrap .cloud-card-chat .ccc-compose { margin-top: 0; margin-bottom: var(--sp-6, 6px); }
+
+/* 誰から → 誰宛（2026-12）：差出人・宛先・CC を札で並べる。色は差出人の札と同じ（自社＝青・お客様＝緑・サブコン＝橙・分からない＝赤） */
+.omc-flow { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2, #f6f8fb); border: 1px solid var(--border, #e2e6ec); }
+.omc-dir { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: #eef2f6; color: #475467; white-space: nowrap; }
+.omc-dir.is-in { background: #e8f1ff; color: #1d4f91; }
+.omc-dir.is-out { background: #fff4e5; color: #9a3412; }
+.omc-dir.is-between { background: #f4ebff; color: #6941c6; }
+.omc-fc { font-size: 13px; padding: 2px 10px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omc-fc.is-from { font-size: 14px; font-weight: 700; }
+.omc-fc.is-none:not(.is-from) { font-weight: 400; color: var(--text-md, #475467); background: var(--surface, #fff); border-color: var(--border, #d0d5dd); }
+.omc-arrow { font-size: 18px; font-weight: 700; color: #667085; line-height: 1; }
+.omc-flow-cc { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.omc-flow-cc > small { font-size: 11px; font-weight: 700; color: #667085; margin-left: 4px; }
+.omc-fmore { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
+.omc-fmore > summary { cursor: pointer; font-size: 12px; color: #1d4ed8; text-decoration: underline; list-style: none; }
+.omc-fmore > summary::-webkit-details-marker { display: none; }
+.omc-fmore[open] > summary { display: none; }
+@media (max-width: 600px) { .omc-fc { font-size: 12px; } .omc-fc.is-from { font-size: 13px; } }

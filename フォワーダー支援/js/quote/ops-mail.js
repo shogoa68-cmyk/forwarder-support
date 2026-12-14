@@ -247,7 +247,7 @@
     if (w.auth === 'ng') h += '<div class="omc-unk is-spoof" role="note">⛔ 送り主のサーバーの確認（SPF・DKIM・DMARC）に失敗しました。差出人を偽ったメールの可能性があります。</div>';
     if (S.reg === m.id) h += regFormHtml(m, w);
     if (ml.subject) h += '<div class="omc-subj">件名：' + esc(ml.subject) + '</div>';
-    if (cc.length) h += '<div class="omc-cc">宛先：' + esc(cc.slice(0, 8).join(', ')) + (cc.length > 8 ? ' ほか ' + (cc.length - 8) + ' 件' : '') + '</div>';
+    if (cc.length && !window.OpsSender) h += '<div class="omc-cc">宛先：' + esc(cc.slice(0, 8).join(', ')) + (cc.length > 8 ? ' ほか ' + (cc.length - 8) + ' 件' : '') + '</div>';   // 札（誰から → 誰宛）が出せないときだけ
     h += '<div class="omc-body">' + linkify(m.body || '') + '</div>';
     if (ml.sigcut > 0) h += '<div class="omc-sigcut">✂ 前と同じ署名（' + (+ml.sigcut) + ' 行）を省きました</div>';
     if (ml.trunc) h += '<div class="omc-warn">※ 長い・大きいメールのため、途中までです。全文は元のメールで確かめてください。</div>';
@@ -313,10 +313,57 @@
     render();
   }
   // 差出人の札：だれか・送信元の確かめ・案件の関係者か
-  function whoLineHtml(w, ml) {
+  // ---- 誰から → 誰宛（2026-12 ユーザーの要望）：差出人と宛先・CC の一人ひとりを、差出人と同じ判定（js/quote/ops-sender.js）で札にする ----
+  const isCaseAddr = a => /^c-[a-z0-9]{10}@/i.test(String(a || ''));
+  // 宛先 1 人ぶん（アドレスだけ分かる）→ { ic, cls, t（札の文字）, s（短い文字）, ext（社外か）}
+  function partyOf(addr, target, name) {
+    const a = String(addr || '').trim();
+    const r = window.OpsSender ? window.OpsSender.whoIn({ from: a, name: name || '', known: false }, target) : { role: '' };
+    const kind = r.field === 'sv' ? 'サブコン' : 'お客様', per = r.person ? r.person + (r.honor === 'none' ? '' : ' 様') : '';
+    if (r.role === 'team' || r.role === 'teamdom') return { ic: '👤', cls: 'team', t: '自社：' + (r.person || a), s: r.person || a, ext: false, a };
+    if (r.role === 'contact') return { ic: r.field === 'sv' ? '🤝' : '🙋', cls: r.field === 'sv' ? 'sv' : 'cust', t: kind + '：' + r.company + (per ? ' ' + per : ''), s: r.company + (per ? ' ' + per : ''), ext: true, a };
+    if (r.role === 'domain') return { ic: r.field === 'sv' ? '🤝' : '🙋', cls: r.field === 'sv' ? 'sv' : 'cust', t: kind + '：' + r.company + 'の方', s: r.company + 'の方', ext: true, a };
+    return { ic: '❓', cls: 'none', t: a, s: a, ext: true, a };
+  }
+  const chipHtml = (p, cls) => '<span class="omc-wc omc-fc is-' + p.cls + (cls ? ' ' + cls : '') + '" title="' + esc(p.a || '') + '">' + p.ic + ' ' + esc(p.t) + '</span>';
+  const FLOW_MAX = 4;
+  function chipsHtml(list, key) {
+    if (!list.length) return '';
+    const head = list.slice(0, FLOW_MAX).map(p => chipHtml(p)).join(''), rest = list.slice(FLOW_MAX);
+    return head + (rest.length ? '<details class="omc-fmore"><summary>ほか ' + rest.length + ' 人</summary>' + rest.map(p => chipHtml(p)).join('') + '</details>' : '');
+  }
+  // fromP＝差出人の札、ml.to／ml.cc＝宛先（案件のアドレスは除く）
+  function flowParts(ml, target) {
+    const to = (ml.to || []).filter(x => x && !isCaseAddr(x)).map(x => partyOf(x, target));
+    const cc = (ml.cc || []).filter(x => x && !isCaseAddr(x)).map(x => partyOf(x, target));
+    return { to, cc };
+  }
+  function dirOf(fromExt, to, cc) {
+    const all = to.concat(cc), anyTeam = all.some(p => !p.ext), anyExt = all.some(p => p.ext);
+    if (!fromExt) return anyExt ? { ic: '📤', t: '自社から', cls: 'out' } : { ic: '🏠', t: '社内', cls: 'in-house' };
+    return anyTeam ? { ic: '📥', t: '社外から', cls: 'in' } : { ic: '🔁', t: '社外どうし', cls: 'between' };
+  }
+  function flowHtml(fromP, ml, target) {
+    const { to, cc } = flowParts(ml, target), d = dirOf(fromP.ext, to, cc);
+    return '<div class="omc-flow"><span class="omc-dir is-' + d.cls + '">' + d.ic + ' ' + d.t + '</span>' + chipHtml(fromP, 'is-from') +
+      (to.length || cc.length ? '<span class="omc-arrow" aria-label="から">→</span>' + (to.length ? chipsHtml(to) : '') : '') +
+      (cc.length ? '<span class="omc-flow-cc"><small>CC</small>' + chipsHtml(cc) + '</span>' : '') + '</div>';
+  }
+  // 短い 1 行（見積の申し送り・ダッシュボードのカード）：「🙋 X社 山田様 → 👤 田中 ほか 2 人」
+  window.opsMailFlowShort = function (ml, target, fromText) {
+    ml = ml || {};
+    let fp;
+    if (fromText) fp = { ic: '📤', t: '自社：' + fromText, ext: false };
+    else { const r = partyOf(ml.from, target, ml.name); fp = r.cls === 'none' && ml.name ? Object.assign(r, { t: ml.name }) : r; }
+    const all = (ml.to || []).concat(ml.cc || []).filter(x => x && !isCaseAddr(x)).map(x => partyOf(x, target));
+    const first = all.find(p => p.ext !== fp.ext) || all[0];
+    return fp.ic + ' ' + (fp.t || fp.s) + (first ? ' → ' + first.ic + ' ' + first.s + (all.length > 1 ? ' ほか ' + (all.length - 1) + ' 人' : '') : '');
+  };
+  function whoLineHtml(w, ml, target) {
     if (!window.OpsSender) return '';
     const lb = window.OpsSender.label(w);
-    let h = '<div class="omc-wl"><span class="omc-wc is-' + lb.cls + '">' + lb.ic + ' ' + esc(lb.t) + '</span>';
+    const fromP = { ic: lb.ic, cls: lb.cls, t: lb.t, a: ml.from || '', ext: !(w.role === 'team' || w.role === 'teamdom') };
+    let h = '<div class="omc-wl">' + flowHtml(fromP, ml, target || S.target);
     if (ml.auth && typeof ml.auth === 'object') h += w.auth === 'ok' ? '<span class="omc-auth is-ok" title="送り主のサーバーの確認（SPF・DKIM・DMARC）に合格">✔ 送信元を確認済み</span>'
       : w.auth === 'ng' ? '<span class="omc-auth is-ng" title="送り主のサーバーの確認（SPF・DKIM・DMARC）に失敗">⛔ 送信元の確認に失敗</span>'
       : '<span class="omc-auth is-unk" title="送り主のサーバーの確認の結果がありません">⚠ 送信元を確かめられません</span>';
@@ -448,7 +495,8 @@
     return '<li class="omc-m is-sent" data-id="' + esc(m.id) + '"><div class="omc-m-h"><span class="omc-ic" aria-hidden="true">📤</span>' +
       '<span class="omc-who">' + esc(nameOf(m.created_by)) + ' <span class="omc-addr-s">が送信（' + esc(ml.name ? ml.name + ' <' + ml.from + '>' : (ml.from || '')) + '）</span></span>' +
       '<time class="omc-time">' + esc(dt(ml.date || m.created_at)) + '</time></div>' +
-      '<div class="omc-cc">宛先：' + esc(rc.join(', ')) + '</div>' +
+      (window.OpsSender ? '<div class="omc-wl">' + flowHtml({ ic: '👤', cls: 'team', t: '自社：' + nameOf(m.created_by), a: ml.from || '', ext: false }, ml, S.target) + '</div>'
+        : '<div class="omc-cc">宛先：' + esc(rc.join(', ')) + '</div>') +
       (ml.subject ? '<div class="omc-subj">件名：' + esc(ml.subject) + '</div>' : '') +
       '<div class="omc-body">' + linkify(m.body || '') + '</div></li>';
   }
@@ -709,7 +757,9 @@
   window.opsMailQuoteItemHtml = function (m, title) {
     const ml = m.mail || {}, r = QB.get(m.target) || {}, sent = m.kind === 'sent', w = sent ? { role: 'team', warn: [] } : whoOf(m, r.box, m.target), care = !sent && (!w.role || w.warn.length > 0 || w.auth === 'ng');
     const lb = !sent && window.OpsSender ? window.OpsSender.label(w) : null;
-    const who = sent ? '📤 ' + nameOf(m.created_by) + ' が送信 → ' + (ml.to || []).join(', ') : (lb && w.role ? lb.t : '') || ml.name || ml.from || '（差出人不明）';
+    // 誰から → 誰宛（短い 1 行）。札の判定が無いときは従来の書き方
+    const who = window.OpsSender ? window.opsMailFlowShort(ml, m.target, sent ? nameOf(m.created_by) : '')
+      : sent ? '📤 ' + nameOf(m.created_by) + ' が送信 → ' + (ml.to || []).join(', ') : (lb && w.role ? lb.t : '') || ml.name || ml.from || '（差出人不明）';
     const line = String(m.body || '').replace(/\s+/g, ' ').trim().slice(0, 90);
     return '<div class="cp-chat-item cp-chat-item--mail' + (care ? ' is-care' : '') + '">' +
       '<div class="cp-chat-meta"><span class="cp-chat-av cp-chat-av--mail" aria-hidden="true">✉</span><span class="cp-chat-metatext">' + esc(who) + ' · ' + esc(dt(ml.date || m.created_at)) + (care ? ' <b class="cp-chat-care">⚠ 差出人を確認</b>' : '') + '</span></div>' +
