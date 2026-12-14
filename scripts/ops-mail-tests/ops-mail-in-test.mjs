@@ -140,6 +140,19 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(L.payChange('Change of bank details', ''), true, '受け口：英語の振込先の変更');
   eq(L.payChange('', 'ブッキングを変更しました'), false, '受け口：振込先の変更でない');
 }
+{ // ✓ チームの人の返信で「対応した」を記録（2026-12）
+  const prior = [
+    { id: 'A', kind: 'mail', mid: '<a@cust.jp>', mail: { from: 'yamada@cust.jp' } },
+    { id: 'B', kind: 'sent', mid: '<b@ops.com>', mail: { from: 'tanaka@ops.com' } },
+    { id: 'C', kind: 'mail', mid: '<c@x.com>', mail: { from: 'Tanaka@X.com' } },
+  ];
+  const team = ['tanaka@x.com'];
+  ok(L.repliedMailId({ inReplyTo: '<A@cust.jp>' }, prior, team) === 'A', '返信先：社外から届いたメール（大文字小文字は無視）');
+  ok(L.repliedMailId({ inReplyTo: '<b@ops.com>' }, prior, team) === '', '返信先：チャットから送ったメールは対象外');
+  ok(L.repliedMailId({ inReplyTo: '<c@x.com>' }, prior, team) === '', '返信先：チームの人が送ったメールは対象外');
+  ok(L.repliedMailId({ inReplyTo: '<z@cust.jp>' }, prior, team) === '', '返信先：チャットに無いメールは対象外');
+  ok(L.repliedMailId({}, prior, team) === '', '返信先：返信でないメールは対象外');
+}
 { // 🔥 急ぎの対応を求めるメール（2026-12）
   const yes = [['', '至急ご確認ください'], ['【大至急】ブッキング', ''], ['', '本日中にご回答をお願いします'], ['', '本日17時までにSIをお送りください'], ['', '明日の朝までにご返信ください'], ['', 'お急ぎでお願いします'],
     ['URGENT: booking', ''], ['', 'Please reply ASAP.'], ['', 'Kindly confirm by EOD'], ['', 'need this by tomorrow morning'], ['', '緊急のご連絡です'], ['', '早急にご対応ください']];
@@ -239,6 +252,7 @@ else {
           select() { return api; }, order() { return api; }, limit() { return api; },
           eq(k, v) { f.push((r) => r[k] === v); return api; }, in(k, vs) { f.push((r) => vs.includes(r[k])); return api; },
           lt(k, v) { f.push((r) => r[k] < v); return api; },
+          is(k, v) { f.push((r) => (r[k] == null) === (v == null)); return api; },
           update(vals) { upd = vals; return api; },
           insert(row) {
             const res = (() => {
@@ -341,6 +355,11 @@ else {
   const q2 = db.ops_chat.find((x) => x.mid === '<m21@cust.jp>') || { mail: {} };
   ok(/チャットに無いメール/.test(q2.mail.quoted) && !q2.mail.qdrop, '受け口：チャットに無いメールへの返信は引用を残す');
 
+  // ✓ チームの人が自分のメールソフトから返信（案件のアドレスを CC）→ 返信先のメールに「対応した」
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'tanaka@x.jp', raw: mime({ from: '"田中" <tanaka@x.jp>', mid: 'h40', reply: 'm20', text: '承知しました。' }) });
+  { const t0 = db.ops_chat.find((x) => x.mid === '<m20@cust.jp>') || {}; ok(t0.handled && t0.handled.by === 'tanaka@x.jp' && t0.handled.how === 'mail' && t0.urgent_ack && t0.urgent_ack.by === 'tanaka@x.jp', '受け口：チームの人の返信で、返信先のメールに「対応した（メール）」', JSON.stringify(t0.handled)); }
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'h41', reply: 'm21', text: 'ふたたび。' }) });
+  { const t1 = db.ops_chat.find((x) => x.mid === '<m21@cust.jp>') || {}; ok(!t1.handled, '受け口：社外の人の返信では「対応した」にしない'); }
   // 7 日を過ぎた添付は、次にメールが届いたときに消す（行と名前は残す）
   const old = db.ops_chat[0];
   old.created_at = new Date(Date.now() - 8 * 86400000).toISOString();

@@ -64,7 +64,13 @@ function load(db, env = {}) {
         select() { return api; }, order() { return api; }, limit() { return api; },
         eq(k, v) { f.push((r) => r[k] === v); return api; }, gte(k, v) { f.push((r) => r[k] >= v); return api; },
         insert(row) { const made = Object.assign({ id: 'n' + (db[t].length + 1), created_at: new Date().toISOString() }, row); db[t].push(made); const p = Promise.resolve({ data: [made], error: null }); return { select: () => p }; },
-        then(res, rej) { return Promise.resolve({ data: (db[t] || []).filter((r) => f.every((g) => g(r))), error: null }).then(res, rej); },
+        is(k, v) { f.push((r) => (r[k] == null) === (v == null)); return api; },
+        update(o) { api.__upd = o; return api; },
+        then(res, rej) {
+          const hit = (db[t] || []).filter((r) => f.every((g) => g(r)));
+          if (api.__upd) { hit.forEach((r) => Object.assign(r, JSON.parse(JSON.stringify(api.__upd)))); return Promise.resolve({ data: null, error: null }).then(res, rej); }
+          return Promise.resolve({ data: hit, error: null }).then(res, rej);
+        },
       };
       return api;
     },
@@ -92,6 +98,7 @@ const out = sentOut[0] || { body: {}, init: { headers: {} } };
 eq([out.url, out.body.from, out.body.to, out.body.reply_to, out.body.headers['In-Reply-To']], ['https://api.resend.com/emails', '"山田（JCT）" <yamada@fsupport-jct-ops.com>', ['sato@cust.jp'], 'c-abcde12345@fsupport-jct-ops.com', '<o1@cust.jp>'], '送信：送信元はメンバーの名前・返信先は案件のアドレス・返信の見出し');
 ok(out.init.headers.Authorization === 'Bearer re_SECRET', '送信：鍵は送信サービスへだけ');
 { const s = db.ops_chat.find((x) => x.kind === 'sent'); ok(s && s.created_by === 'yamada@gmail.com' && s.mail.re === 'orig' && s.mail.n === 1 && s.mail.pid === 'rs_1' && /^<[0-9a-f-]+@fsupport-jct-ops\.com>$/.test(s.mid) && s.mail.from === 'yamada@fsupport-jct-ops.com', '送信：チャットに kind=sent で残す', JSON.stringify(s)); }
+{ const o = db.ops_chat.find((x) => x.id === 'orig'); ok(o && o.handled && o.handled.by === 'yamada@gmail.com' && o.handled.how === 'reply' && o.urgent_ack && o.urgent_ack.by === 'yamada@gmail.com', '送信：返信したメールに「対応した（返信）」を記録', JSON.stringify(o && o.handled)); }
 ok(j.row && j.row.kind === 'sent' && j.left && j.left.mine === 39, '送信：画面に行と残りの数を返す', JSON.stringify(j.left));
 ok(r.headers.get('access-control-allow-origin') === 'https://app.example', 'CORS：許した場所から');
 r = await call(h, req, 'T1', 'https://evil.example'); ok(r.headers.get('access-control-allow-origin') === 'null', 'CORS：ほかの場所は許さない');

@@ -46,10 +46,11 @@
     return r;
   }
   // チャットの行の列：AI（第 2 段）・急ぎの［対応した］（⑥）の列がまだ無いときは、無しで読み直す
-  let chatColSet = 'id,kind,body,mail,ai,urgent_ack,created_by,created_at';
+  let chatColSet = 'id,kind,body,mail,ai,urgent_ack,handled,created_by,created_at';
   async function chatCols(make) {
     let r = await make(chatColSet);
-    if (r && r.error && /urgent_ack/.test(chatColSet) && (r.error.code === '42703' || /urgent_ack/.test(r.error.message || ''))) { chatColSet = 'id,kind,body,mail,ai,created_by,created_at'; r = await make(chatColSet); }
+    if (r && r.error && /handled/.test(chatColSet) && (r.error.code === '42703' || /handled/.test(r.error.message || ''))) { chatColSet = chatColSet.replace(',handled', ''); r = await make(chatColSet); }   // ⑧ の SQL がまだ
+    if (r && r.error && /urgent_ack/.test(chatColSet) && (r.error.code === '42703' || /urgent_ack/.test(r.error.message || ''))) { chatColSet = chatColSet.replace(',urgent_ack', ''); r = await make(chatColSet); }
     if (r && r.error && /,ai,/.test(chatColSet) && (r.error.code === '42703' || /column .*ai/i.test(r.error.message || ''))) { chatColSet = 'id,kind,body,mail,created_by,created_at'; r = await make(chatColSet); }
     return r;
   }
@@ -257,6 +258,15 @@
     if (!window.OpsSender) return false;
     try { const w = window.OpsSender.whoIn(m.mail || {}, S.target); return w.role === 'team' || w.role === 'teamdom'; } catch (e) { return false; }
   }
+  // ✓ 対応した の記録（handled＝{by,at,how}・急ぎの urgent_ack も同じ扱い）
+  const HOW = { reply: '返信', mail: 'メールで返信', button: '' };
+  const doneOf = m => (m && (m.handled || m.urgent_ack)) || null;
+  const doneText = d => esc(nameOf(d.by) || d.by || '') + ' が対応（' + esc(dt(d.at)) + (HOW[d.how] ? '・' + HOW[d.how] : '') + '）';
+  function doneHtml(m) {
+    const d = doneOf(m);
+    if (d) return '<div class="omc-done" role="note">✓ ' + doneText(d) + '<button type="button" class="opm-link" data-omc="undone" data-id="' + esc(m.id) + '">取り消す</button></div>';
+    return '<div class="omc-done is-todo"><button type="button" class="opm-link" data-omc="done" data-id="' + esc(m.id) + '" title="電話などで済ませたときに押します。ほかの人の新着から外れます">✓ 対応した</button></div>';
+  }
   function mailHtml(m) {
     const ml = m.mail || {}, w = whoOf(m, S.box, S.target), known = !!w.role, care = !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false, op = !!S.open[m.id];
     const ug = typeof window.opsUrgentOf === 'function' ? window.opsUrgentOf(Object.assign({ target: S.target }, m), { withAck: true }) : null;
@@ -269,7 +279,7 @@
     if (w.pay) h += '<div class="omc-unk is-spoof is-pay" role="alert">💴 振込先・口座の変更についてのメールです。お支払いの前に、<b>前から知っている電話番号</b>で相手に確かめてください（このメールに書かれた番号・返信では確かめないでください）。AI もこの内容は作業カードに自動では入れません。</div>';
     // 🔥 急ぎの対応を求めるメール（js/quote/ops-urgent.js）
     if (ug) h += ug.ack
-      ? '<div class="omc-urg is-ack" role="note">✓ 急ぎのメール：' + esc(nameOf(ug.ack.by) || '') + ' が対応済み（' + esc(dt(ug.ack.at)) + '）<button type="button" class="opm-link" data-omc="urgundo" data-id="' + esc(m.id) + '">戻す</button></div>'
+      ? '<div class="omc-urg is-ack" role="note">✓ 急ぎのメール：' + doneText(doneOf(m) || ug.ack) + '<button type="button" class="opm-link" data-omc="urgundo" data-id="' + esc(m.id) + '">戻す</button></div>'
       : '<div class="omc-urg" role="alert">🔥 <b>急ぎ</b>：' + esc(window.opsUrgentText(ug)) + (ug.q ? '<small>「' + esc(ug.q) + '」</small>' : '') +
         '<button type="button" class="opm-btn" data-omc="urgack" data-id="' + esc(m.id) + '">✓ 対応した</button></div>';
     const trustedFail = !known && isKnown(m, S.box) && !!(ml.auth && ml.auth.src) && w.auth !== 'ok';
@@ -297,6 +307,7 @@
       sk.map(f => '<li class="is-skip">📎 ' + esc(f.n) + '<small>' + (f.why === 'large' ? '大きすぎて保存していません（10MB まで）' : f.why === 'many' ? '数が多いため保存していません' : '保存できませんでした') + '</small></li>').join('') + '</ul>';
     h += aiHtml(m);
     h += importHtml(m, w);
+    if (!ug && !teamMail(m)) h += doneHtml(m);   // ✓ 対応した（急ぎのメールは上の帯で）
     if (canSend()) h += '<div class="omc-reply"><button type="button" class="opm-link" data-omc="reply" data-id="' + esc(m.id) + '">↩ このメールに返信</button></div>';
     if (ml.quoted) h += '<button type="button" class="opm-link omc-q-tog" data-omc="quote" data-id="' + esc(m.id) + '" aria-expanded="' + op + '">' + (op ? '▾ 前のメールの引用を隠す' : '▸ 前のメールの引用を表示') + '</button>' +
       (op ? '<div class="omc-quoted">' + linkify(ml.quoted) + '</div>' : '');
@@ -756,7 +767,7 @@
     // 並びは新しい順（最新が上）。S.list は古い順のまま持ち、描くときだけ逆にする
     else {
       // ✉ 新着の線：開く前に読んだ時刻より新しい社外のメールの、いちばん古いものの下に引く
-      const rb = S.readBefore || 0, isNew = m => rb && m.kind === 'mail' && Date.parse(m.created_at || '') > rb && !teamMail(m);
+      const rb = S.readBefore || 0, isNew = m => rb && m.kind === 'mail' && Date.parse(m.created_at || '') > rb && !teamMail(m) && !doneOf(m);
       const L2 = S.list.slice().reverse(), nNew = L2.filter(isNew).length;
       let last = -1; if (nNew) L2.forEach((m, i) => { if (isNew(m)) last = i; });
       h = '<ol class="omc-ul">' + L2.map((m, i) => (m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)) +
@@ -865,6 +876,7 @@
     if (a === 'open') { const bar = b.closest('.omc-bar'); open(b.dataset.t, bar ? bar.dataset.title : (b.dataset.title || '')); }
     else if (a === 'qissue') qIssue(b.dataset.t);
     else if (a === 'qcopy') qCopy(b.dataset.t, b);
+    else if (a === 'done' || a === 'undone') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'undone').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'urgack' || a === 'urgundo') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'urgundo').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'close') close();
     else if (a === 'issue') issue();
@@ -963,7 +975,7 @@
   // ［対応した］／［戻す］のあと、開いているチャットと帯を描き直す
   document.addEventListener('ops:urgent-ack', e => {
     const d = e.detail || {}, m = S.list.find(x => x.id === d.id);
-    if (m) { m.urgent_ack = d.ack; render(); }
+    if (m) { m.urgent_ack = d.ack; m.handled = d.ack; render(); }
     if (S.target && m) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); }
   });
   window.opsMailOpen = open;

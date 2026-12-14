@@ -5,7 +5,7 @@
  *     ・読んだ記録は人ごと・案件ごとにサーバーの表 ops_mail_reads（docs/sql/ops-mail.sql ⑦）＝パソコンとスマホのどちらで読んでも既読。
  *       表がまだ無いときは、この端末（localStorage）に残す。
  *     ・一度も開いていない案件は「基準の時刻」（target='*base'・初めて使ったときは 2 日前）より後のメールを新着とする。
- *     ・チームの人が送ったメール（自社）は数えない。直近 7 日だけ見る。
+ *     ・チームの人が送ったメール（自社）・チームのだれかが対応したメール（ops_chat.handled／urgent_ack）は数えない。直近 7 日だけ見る。
  *   知らせ方
  *     ・ヘッダーの［✉ 新着 N］と一覧（案件ごと・［チャットで開く ›］・［全部読んだことにする］）
  *     ・進行管理の一覧・見積のダッシュボードのカードに札「✉ 新着 N」（<span data-onew="q:…"> を描いておくと、ここが埋める）
@@ -23,7 +23,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const dt = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
   const ms = v => { const t = Date.parse(v || ''); return isNaN(t) ? 0 : t; };
-  const S = { reads: null, local: false, list: [], busy: false, timer: null, open: false, first: true, readsAt: 0 };
+  const S = { doneCols: ',urgent_ack,handled', reads: null, local: false, list: [], busy: false, timer: null, open: false, first: true, readsAt: 0 };
 
   // ---- 読んだ記録 ----
   function lsGet() { try { return JSON.parse(localStorage.getItem(LS_READ) || '{}') || {}; } catch (e) { return {}; } }
@@ -67,8 +67,12 @@
   async function loadMails() {
     const c = client(); if (!c) return null;
     const since = new Date(Date.now() - DAYS * 864e5).toISOString();
-    const r = await c.from('ops_chat').select('id,target,kind,created_at,msubj:mail->>subject,mname:mail->>name,mfrom:mail->>from,mto:mail->to,mcc:mail->cc,murg:mail->urg,aurg:ai->urg')
-      .eq('kind', 'mail').gte('created_at', since).order('created_at', { ascending: false }).limit(300);
+    const q = cols => c.from('ops_chat').select(cols).eq('kind', 'mail').gte('created_at', since).order('created_at', { ascending: false }).limit(300);
+    const COLS = 'id,target,kind,created_at,msubj:mail->>subject,mname:mail->>name,mfrom:mail->>from,mto:mail->to,mcc:mail->cc,murg:mail->urg,aurg:ai->urg';
+    let r = await q(COLS + S.doneCols);
+    // 対応の記録の列（⑥ urgent_ack・⑧ handled）がまだ無ければ、無しで読み直す
+    if (r.error && S.doneCols && (r.error.code === '42703' || /handled|urgent_ack/.test(r.error.message || ''))) { S.doneCols = /handled/.test(r.error.message || '') ? ',urgent_ack' : ''; r = await q(COLS + S.doneCols); }
+    if (r.error && S.doneCols && (r.error.code === '42703' || /urgent_ack/.test(r.error.message || ''))) { S.doneCols = ''; r = await q(COLS); }
     if (r.error) return null;
     return r.data || [];
   }
@@ -78,7 +82,8 @@
     try {
       if (!S.reads || Date.now() - S.readsAt > 5 * 60e3) await loadReads();   // ほかの端末で読んだ分も 5 分ごとに取り込む
       const rows = await loadMails(); if (!rows) { paint(); return; }
-      const list = rows.filter(r => (!r.kind || r.kind === 'mail') && r.target && ms(r.created_at) > readAt(r.target) && !isTeam(r));
+      // チームのだれかが対応した（handled／急ぎの urgent_ack）メールは、ほかの人の新着からも外す（2026-12 ユーザーの判断・印はチャットに残る）
+      const list = rows.filter(r => (!r.kind || r.kind === 'mail') && r.target && ms(r.created_at) > readAt(r.target) && !r.handled && !r.urgent_ack && !isTeam(r));
       notifyNew(list);
       S.list = list;
       paint();
@@ -216,6 +221,8 @@
     if (S.open && !(e.target.closest && (e.target.closest('#onewPop') || e.target.closest('#hdrNewMailBtn')))) closePop();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) closePop(); });
+  // ［✓ 対応した］を押したら、そのメールを新着から外す（取り消したら読み直す）
+  document.addEventListener('ops:urgent-ack', e => { const d = e.detail || {}; if (d.ack) { S.list = S.list.filter(r => r.id !== d.id); paint(); } else refresh(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
   // 一覧・カードを描き直したら、札を埋め直す
   let chipT = 0;

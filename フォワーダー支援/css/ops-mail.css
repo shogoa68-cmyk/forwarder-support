@@ -280,3 +280,8 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .onew-note{margin:0;padding:6px 12px 10px;font-size:11px;color:#94a3b8}
 .omc-newline{list-style:none;display:flex;align-items:center;gap:8px;margin:6px 0;color:#1d6fd1;font-size:12px;font-weight:700}
 .omc-newline::before,.omc-newline::after{content:"";flex:1;height:2px;background:#1d6fd1;opacity:.5}
+
+/* ---------- ✓ 対応した の記録（2026-12） ---------- */
+.omc-done{display:flex;align-items:center;gap:8px;margin:6px 0 0;padding:4px 10px;border-radius:8px;background:#ecfdf3;color:#166534;font-size:12px;font-weight:700}
+.omc-done.is-todo{background:none;padding:0;justify-content:flex-end}
+.omc-done .opm-link{font-weight:400}

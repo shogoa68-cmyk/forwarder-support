@@ -201,6 +201,17 @@ export function normMid(v: unknown): string {
   const m = s.match(/<[^<>\s]+>/);
   return (m ? m[0] : s).toLowerCase();
 }
+// チームの人が（自分のメールソフトから案件のアドレスを CC に入れて）返信したとき、返信先のメール（社外から届いたもの）の id。
+// そのメールに「対応した（how='mail'）」を記録する（2026-12）。返信先が分からない・チャットに無い・チームの人が送ったメールなら ''
+export function repliedMailId(parsed: any, prior: { id?: string; kind?: string; mid?: unknown; mail?: any }[], teamEmails: string[]): string {
+  const r = normMid(parsed && parsed.inReplyTo);
+  if (!r) return '';
+  const T = (teamEmails || []).map(normAddr);
+  const hit = (prior || []).find((p) => p && p.kind === 'mail' && p.id && normMid(p.mid) === r);
+  if (!hit) return '';
+  if (hit.mail && T.includes(normAddr(hit.mail.from))) return '';
+  return String(hit.id);
+}
 export function replyToKnown(parsed: any, priorMids: unknown[]): boolean {
   const r = normMid(parsed && parsed.inReplyTo);
   if (!r) return false;

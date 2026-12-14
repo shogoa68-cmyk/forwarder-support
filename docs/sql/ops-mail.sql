@@ -9,6 +9,7 @@
 --      チームのメンバーは書き込み（kind='note'）だけできる。直せない（追記だけ）。消せるのは自分の書き込みだけ。
 --   ⑤ まとめ（ops_mailboxes.summary）と変更履歴（ops_change_log）：2026-12 追加。
 --   ⑦ 新着メールの読んだ記録（ops_mail_reads）：2026-12 追加。
+--   ⑧ 「対応した」の記録（ops_chat.handled）：2026-12 追加。⑥ のあとに実行する。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -248,6 +249,24 @@ create policy "omr update" on public.ops_mail_reads for update to authenticated
   with check (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
 revoke all on public.ops_mail_reads from anon, authenticated;
 grant select, insert, update on public.ops_mail_reads to authenticated;
+
+-- ---------- ⑧ 「対応した」の記録（だれが・いつ・どうやって・2026-12） ----------
+-- handled＝{by, at, how}。how＝'reply'（チャットから返信）／'mail'（自分のメールソフトから案件のアドレスを CC に入れて返信）／'button'（［✓ 対応した］）。
+-- 返信の 2 つは関数（ops-mail-send・ops-mail-in）が書く。ボタンはこの関数を通す（だれが押したかはサーバーが決める）。
+-- 急ぎの［対応した］（urgent_ack）も同じ値にそろえる＝急ぎの一覧からも外れる
+alter table public.ops_chat add column if not exists handled jsonb;
+create or replace function public.ops_chat_handled(p_id uuid, p_undo boolean default false) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v jsonb;
+begin
+  if not public.is_team_member() then raise exception 'ops_chat_handled: not a team member' using errcode = '42501'; end if;
+  v := case when p_undo then null else jsonb_build_object('by', lower(coalesce(auth.jwt() ->> 'email', '')), 'at', now(), 'how', 'button') end;
+  update public.ops_chat set handled = v, urgent_ack = v where id = p_id and kind = 'mail';
+  return v;
+end $$;
+revoke all on function public.ops_chat_handled(uuid, boolean) from public, anon;
+grant execute on function public.ops_chat_handled(uuid, boolean) to authenticated;
+grant update (handled, urgent_ack) on public.ops_chat to service_role;   -- 返信したことの記録だけ（ops-mail-send・ops-mail-in）
 
 -- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで・7 日で消す） ----------
 -- 消すのは Edge Function ops-mail-in（Storage の API で消す。このプロジェクトは SQL から storage.objects を消せないため、pg_cron は使わない）
