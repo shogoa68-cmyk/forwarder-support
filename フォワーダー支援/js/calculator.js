@@ -1591,6 +1591,7 @@ const RATE_CURRENCIES = {
   SGD:{name:'シンガポールドル',flag:'🇸🇬', dec:2},
   KRW:{name:'韓国ウォン',      flag:'🇰🇷', dec:0},
   THB:{name:'タイバーツ',      flag:'🇹🇭', dec:2},
+  PLN:{name:'ポーランドズウォティ',flag:'🇵🇱', dec:2},
 };
 // fetchRates: SharedFX に委譲（見積支援と共通）
 async function fetchRates(base) {
