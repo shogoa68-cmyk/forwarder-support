@@ -51,6 +51,9 @@
       nameCell.insertBefore(nm, nameCell.firstChild);
     }
     put(q('input[data-field="nm"]'), nm, nm.firstChild);
+    // 統合の印（row.js refreshMergeBadges・品名の欄の後ろ）が先に作られていたら、品名の欄と一緒に箱へ入れる。
+    // 元に戻す／やり直し・案件を開くで表を組み直すとこの順になり、印が箱の外に残って隠れ、［統合解除］が押せなかった（2026-12）
+    { const ni = q('input[data-field="nm"]'), mb = q('td.name-cell > .row-merge-badge'); if (ni && mb && ni.parentNode === nm) ni.insertAdjacentElement('afterend', mb); }
     // 行の詳細の開閉ボタン（項目名の左・いつも見える）
     if (!nm.querySelector('.ca-tog')) {
       const tg = document.createElement('button'); tg.type = 'button'; tg.className = 'ca-tog'; tg.dataset.caNew = '1'; tg.dataset.ca = 'tog';
@@ -600,6 +603,7 @@
     const t = tab(); if (t) t.classList.remove('ca-on');
     document.querySelectorAll('#tableBody tr.ca-row').forEach(tr => { tr.classList.remove('ca-row', 'ca-open', 'ca-mute', 'ca-picked', 'ca-ccy-diff', 'ca-zero-margin'); tr.__caDone = false; });
     closeMenu(); restoreAll(); restoreTexts();
+    document.querySelectorAll('#tableBody .ca-name .row-merge-badge').forEach(b => { const ni = b.closest('tr')?.querySelector('input[data-field="nm"]'); if (ni && !ni.closest('.ca-name')) ni.insertAdjacentElement('afterend', b); });   // 統合の印は品名の欄と一緒に元の場所へ
     document.querySelectorAll('[data-ca-new]').forEach(e => e.remove());
     document.querySelectorAll('#tableBody input[data-ca-list]').forEach(e => { e.removeAttribute('list'); delete e.dataset.caList; });
     document.querySelectorAll('#tableBody select.w-cat option[data-ca-orig]').forEach(o => { o.textContent = o.dataset.caOrig; delete o.dataset.caOrig; });
