@@ -165,7 +165,13 @@
     } catch (e) { S.err = String(e && e.message || e); }
     S.loading = false;
     render(true);
+    // まだ作業カードへ入れていない AI の結果があれば、すぐ入れる（以前は一覧を描き直すまで「入れています…」のままだった・2026-12）
+    if (!S.err && !S.missing && S.list.some(m => m.ai && ((m.ai.dls || []).length || (m.ai.steps || []).length)) && typeof window.opsAiSync === 'function') {
+      Promise.resolve(window.opsAiSync()).then(() => render(), () => {});
+    }
   }
+  // 自動の取り込みが終わったら（どこから走ったものでも）、開いているチャットの表示を更新する
+  document.addEventListener('ops:ai-synced', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });
   function startLive() {
     const c = client(), t = S.target;
     if (!c || typeof c.channel !== 'function' || S.missing) return;
@@ -174,6 +180,7 @@
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ops_chat', filter: 'target=eq.' + t }, p => {
           const r = p && p.new; if (!r || r.target !== S.target || S.list.some(x => x.id === r.id)) return;
           S.list.push(r); render(true);
+          if (r.ai && typeof window.opsAiSync === 'function') Promise.resolve(window.opsAiSync()).then(() => render(), () => {});
         })
         // 🤖 AI の読み取りが済んだ（受け口が ai を書いた）→ 表示を更新し、作業カードへ入れる
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ops_chat', filter: 'target=eq.' + t }, p => {
@@ -286,15 +293,20 @@
     if (a.err) return '<div class="omc-ai is-err">🤖 AI はこのメールを読めませんでした</div>';
     if (!items.length) return a.sum ? '<div class="omc-ai is-none"><span class="omc-ai-h">🤖 ' + esc(a.sum) + '</span><small>作業カードに入れることはありませんでした</small></div>' : '';
     const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null, auto = whoOf(m, S.box, S.target).auto;
-    const st = done ? '<em class="omc-ai-st is-done">作業カードに入れました（🤖 の札で確認できます）</em>'
-      : !auto ? '<em class="omc-ai-st is-hold">差出人・送信元を確かめられないため、自動では入れていません</em><button type="button" class="opm-btn" data-omc="aiapply" data-id="' + esc(m.id) + '">反映する</button>'
+    const btn = lbl => '<button type="button" class="opm-btn" data-omc="aiapply" data-id="' + esc(m.id) + '">' + lbl + '</button>';
+    const st = done === true ? '<em class="omc-ai-st is-done">作業カードに入れました（🤖 の札で確認できます）</em>'
+      : !auto ? '<em class="omc-ai-st is-hold">差出人・送信元を確かめられないため、自動では入れていません</em>' + btn('反映する')
+      : done === 'none' ? '<em class="omc-ai-st is-hold">この案件にはまだ作業カード（受注後の業務）が無いため、入れていません</em>'
+      : done === 'lock' ? '<em class="omc-ai-st is-hold">ほかの人がこの案件を編集中のため、まだ入れられません（終わったら入ります）</em>'
+      : done === 'err' ? '<em class="omc-ai-st is-hold">作業カードへ入れられませんでした</em>' + btn('もう一度入れる')
       : '<em class="omc-ai-st">作業カードへ入れています…</em>';
     return '<div class="omc-ai"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' +
       '<ul class="omc-ai-l">' + items.map(x => '<li>' + esc(x.t) + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' + st + '</div>';
   }
   async function aiApplyNow(id) {
     const m = S.list.find(x => x.id === id); if (!m || typeof window.opsAiApplyNow !== 'function') return;
-    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '差出人・送信元を確かめられないメールです', lines: ['なりすましの可能性もあります。内容を確かめてから入れてください。', 'AI が読んだ内容を作業カードに入れますか？'], okLabel: '反映する' }) : true;
+    const auto = whoOf(m, S.box, S.target).auto;   // 確かめられた差出人（入れられなかったときの［もう一度入れる］）は確認なし
+    const ok = auto ? true : typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '差出人・送信元を確かめられないメールです', lines: ['なりすましの可能性もあります。内容を確かめてから入れてください。', 'AI が読んだ内容を作業カードに入れますか？'], okLabel: '反映する' }) : true;
     if (!ok) return;
     await window.opsAiApplyNow({ id: m.id, target: S.target, ai: m.ai, mail: m.mail, created_at: m.created_at });
     render();

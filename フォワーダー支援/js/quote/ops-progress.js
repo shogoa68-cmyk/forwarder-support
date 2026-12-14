@@ -4032,7 +4032,7 @@
 
   // ---------- 🤖 メールから AI が読んだことを入れる（メール連携 第 2 段・js/quote/ops-ai.js） ----------
   // 受け口 ops-mail-in が ops_chat.ai に書いた結果を、案件の st に当てはめて保存する（自動・人の値は上書きしない）
-  const AIM = { at: 0, busy: false, missing: false, rows: [] };
+  const AIM = { at: 0, busy: null, again: false, missing: false, rows: [], fail: {} };   // busy＝走っている同期の Promise、fail＝入れられなかったメール（id→理由）
   const OA = () => window.OpsAi;
   const aiWhen = iso => { const t = whenText(iso); return t ? t : ''; };
   function aiTagHtml(kind, x) {
@@ -4132,13 +4132,23 @@
     if (error) { if (error.code === '42703' || error.code === '42P01' || error.code === 'PGRST205' || /ai|ops_chat/.test(error.message || '')) AIM.missing = true; return null; }
     return data || [];
   }
-  // 自動で当てはめる（一覧を描き直すたび・メールの AI の結果が届いたとき）。未確認の差出人のメールは入れない
-  async function aiSync(force) {
-    if (AIM.busy || AIM.missing || !OA()) return;
-    if (!force && Date.now() - AIM.at < 60 * 1000) return;
-    if (!(typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn())) return;
-    if (!rowsAll().length && !JOBS.list.length) return;
-    AIM.busy = true; AIM.at = Date.now();
+  // 自動で当てはめる（一覧を描き直すたび・メールの AI の結果が届いたとき・チャットを開いたとき）。未確認の差出人のメールは入れない
+  // 走っている途中にもう一度呼ばれたら（メールが続けて届いた など）、終わったあとにもう 1 回走らせ、呼んだ側はそれが終わるまで待てる
+  //   （以前は走っている途中の呼び出しをそのまま捨てていたため、チャットの「作業カードへ入れています…」が、次に一覧を描き直すまで残っていた・2026-12）
+  function aiSync(force) {
+    if (AIM.busy) { if (force) AIM.again = true; return AIM.busy; }
+    if (AIM.missing || !OA()) return Promise.resolve();
+    if (!force && Date.now() - AIM.at < 60 * 1000) return Promise.resolve();
+    if (!(typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn())) return Promise.resolve();
+    if (!rowsAll().length && !JOBS.list.length) return Promise.resolve();
+    AIM.at = Date.now();
+    AIM.busy = aiSyncRun().finally(() => {
+      AIM.busy = null;
+      if (AIM.again) { AIM.again = false; return aiSync(true); }
+    });
+    return AIM.busy;
+  }
+  async function aiSyncRun() {
     let n = 0;
     try {
       const rows = await aiLoad(); if (!rows) return;
@@ -4148,21 +4158,33 @@
         if (!aiAutoOk(row)) continue;   // だれか分からない・送信元を確かめられないメールは、チャットの［反映する］で
         const t = aiTargetOf(row.target); if (!t) continue;
         const st = isOpenTarget(t) ? _cur.st : t.kind === 'q' ? stateOf(t.r) : (t.shipId ? ((t.j.data.ships || []).find(x => x.id === t.shipId) || {}).st : t.j.data.st);
-        if (st && Array.isArray(st.mx) && st.mx.includes(row.id)) continue;
-        n += await aiApplyRow(row, false);
+        if (st && Array.isArray(st.mx) && st.mx.includes(row.id)) { delete AIM.fail[row.id]; continue; }
+        if (!st || !Array.isArray(st.s)) { AIM.fail[row.id] = 'none'; continue; }   // 作業カード（チェックリスト）がまだ無い
+        if (t.kind === 'q' && !isOpenTarget(t) && typeof window.cloudIsLockedByOther === 'function' && window.cloudIsLockedByOther(t.id)) { AIM.fail[row.id] = 'lock'; continue; }
+        let k = 0;
+        try { k = await aiApplyRow(row, false); } catch (e) { k = 0; }
+        if (k) { delete AIM.fail[row.id]; n += k; } else AIM.fail[row.id] = 'err';
       }
     } catch (e) { /* 読み取りに失敗しても、画面は止めない */ }
-    finally { AIM.busy = false; }
     if (n >= 1) { toast('🤖 メールから AI が、作業カードに ' + Math.floor(n) + ' か所入れました（🤖 の札＝確認待ち）', 'success', 4500); renderBand(); renderTab(); }
+    try { document.dispatchEvent(new CustomEvent('ops:ai-synced')); } catch (e) { /* 何もしない */ }   // チャットの表示（入れています…）を更新
   }
   window.opsAiSync = () => aiSync(true);
   // チャットの［反映する］（未確認の差出人のメールも入れる）
-  window.opsAiApplyNow = async function (row) { const n = await aiApplyRow(row, true); if (n) toast('🤖 作業カードに入れました', 'success', 3000); return n; };
+  window.opsAiApplyNow = async function (row) {
+    let n = 0; try { n = await aiApplyRow(row, true); } catch (e) { n = 0; }
+    if (n) { delete AIM.fail[row.id]; toast('🤖 作業カードに入れました', 'success', 3000); renderBand(); renderTab(); }
+    else if (!(window.opsAiApplied && window.opsAiApplied(row.target, row.id) === true)) { AIM.fail[row.id] = 'err'; toast('作業カードへ入れられませんでした。少し待ってからもう一度お試しください', 'error', 5000); }
+    return n;
+  };
   // そのメールを、もう案件に入れたか（チャットの表示用）
+  // 返り値：true＝入れた／false＝まだ（入れている途中）／'lock'＝ほかの人が編集中で入れられない／'err'＝入れられなかった／
+  //   'none'＝入れる先が無い（受注前の見積・作業カードが無い・一覧をまだ読んでいない）
   window.opsAiApplied = function (target, chatId) {
-    const t = aiTargetOf(target); if (!t) return null;
+    const t = aiTargetOf(target); if (!t) return (rowsAll().length || JOBS.list.length) ? 'none' : false;
     const st = isOpenTarget(t) ? _cur.st : t.kind === 'q' ? savedOf(t.r) : (t.shipId ? ((t.j.data.ships || []).find(x => x.id === t.shipId) || {}).st : t.j.data.st);
-    return !!(st && Array.isArray(st.mx) && st.mx.includes(chatId));
+    if (st && Array.isArray(st.mx) && st.mx.includes(chatId)) return true;
+    return AIM.busy ? false : (AIM.fail[chatId] || false);
   };
 
   // 一覧が描き直されるたび（cloud.js → dtRefresh）に、帯とタブを更新する
