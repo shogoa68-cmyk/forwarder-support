@@ -197,6 +197,46 @@ const http = require('http'), fs = require('fs'), path = require('path');
   d = await db();
   ok('信頼するとアドレスに trusted が入り、印が消える', JSON.stringify(d.ops_mailboxes[0].trusted) === '["evil@bad.jp"]' && !(await p.$('#omcList .omc-m.is-unk')), d.ops_mailboxes[0].trusted);
 
+  // ---------- 📤 チャットからメールを送る（ops-mail-send・2026-12） ----------
+  await p.evaluate(() => {
+    window.__sendReq = []; window.__sendReply = null; const of = window.fetch;
+    window.fetch = async (u, init) => {
+      if (!String(u).includes('/functions/v1/ops-mail-send')) return of(u, init);
+      const b = JSON.parse(init.body); window.__sendReq.push(b);
+      if (window.__sendReply) return new Response(JSON.stringify(window.__sendReply.body), { status: window.__sendReply.status });
+      const row = { id: 'S' + window.__sendReq.length, target: b.target, kind: 'sent', body: b.body, created_by: 'me@x.com', created_at: new Date().toISOString(), mail: { from: 'jibun@fwd-mail.com', name: '自分（JCT）', to: b.to, cc: b.cc, subject: b.subject, n: b.to.length + b.cc.length } };
+      return new Response(JSON.stringify({ ok: true, row, left: { mine: 39, team: 89 } }), { status: 200 });
+    };
+  });
+  ok('送信：［✉ メールを送る］が出る（アドレスあり・受け取り中）', await p.evaluate(() => { const b = document.querySelector('#omcSend [data-omc="compose"]'); return !!b && !b.hidden; }));
+  ok('送信：届いたメールに［↩ このメールに返信］', !!(await p.$('#omcList .omc-m[data-id="M1"] [data-omc="reply"]')));
+  await click('#omcSend [data-omc="compose"]'); await p.waitForTimeout(300);
+  ok('送信：送信用の名前が無いと、先に名前を決める欄', !!(await p.$('#omcComp #omcSName')) && /@fwd-mail\.com/.test(await txt('#omcComp .omc-sloc') || ''), await txt('#omcComp'));
+  await p.fill('#omcSName', '自分（JCT）'); await p.fill('#omcSLocal', 'jibun'); await click('#omcComp [data-omc="ssave"]'); await p.waitForTimeout(400);
+  d = await db();
+  ok('送信：名前は ops_mail_senders に保存（自分のログインのメール）', (d.ops_mail_senders || []).some(r => r.email === 'me@x.com' && r.local === 'jibun' && r.name === '自分（JCT）'), d.ops_mail_senders);
+  ok('送信：送信元と「返事はこのチャットに」が出る', /自分（JCT）/.test(await txt('#omcComp .omc-from') || '') && /jibun@fwd-mail\.com/.test(await txt('#omcComp .omc-from') || '') && /このチャットに並びます/.test(await txt('#omcComp .omc-from') || ''));
+  await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(200);
+  ok('送信：宛先が空なら送らずに案内', /宛先を入れてください/.test(await txt('#omcComp .omc-comp-err') || '') && (await p.evaluate(() => window.__sendReq.length)) === 0);
+  await click('#omcList .omc-m[data-id="M1"] [data-omc="reply"]'); await p.waitForTimeout(300);
+  ok('送信：返信は宛先・件名が入る', (await p.inputValue('#omcComp [data-cf="to"]')) === 'yamada@cust.jp' && (await p.inputValue('#omcComp [data-cf="subject"]')) === 'Re: ブッキング');
+  ok('送信：宛先の候補にチャットの社外のアドレス（自分たちのドメインは出さない）', await p.evaluate(() => { const v = [...document.querySelectorAll('#omcAddrList option')].map(o => o.value); return v.includes('yamada@cust.jp') && !v.some(x => /fwd-mail\.com$/.test(x)); }));
+  await p.fill('#omcComp [data-cf="body"]', 'ご連絡ありがとうございます。'); await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(300);
+  ok('送信：送る前に確認（取り消せない旨）', /このメールを送りますか/.test(await txt('.confirm-overlay') || '') && /取り消せません/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /送信する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
+  const sr = await p.evaluate(() => window.__sendReq[0]);
+  ok('送信：関数に案件・宛先・件名・本文・返信元を渡す', sr && sr.target === 'q:B1' && JSON.stringify(sr.to) === '["yamada@cust.jp"]' && sr.re === 'M1' && sr.body === 'ご連絡ありがとうございます。', sr);
+  ok('送信：送ったメールが「📤 送信」で並び、欄は閉じる', /が送信/.test(await txt('#omcList .omc-m.is-sent') || '') && /yamada@cust\.jp/.test(await txt('#omcList .omc-m.is-sent .omc-cc') || '') && (await p.evaluate(() => document.getElementById('omcComp').hidden)), await txt('#omcList .omc-m.is-sent'));
+  ok('送信：送ったメールには ✕（消す）が無い', !(await p.$('#omcList .omc-m.is-sent .omc-del')));
+  await p.evaluate(() => { window.__sendReply = { status: 502, body: { ok: false, error: 'domain_unverified' } }; });
+  await click('#omcSend [data-omc="compose"]'); await p.waitForTimeout(250);
+  await p.fill('#omcComp [data-cf="to"]', 'sato@cust2.jp'); await p.fill('#omcComp [data-cf="subject"]', 'お見積'); await p.fill('#omcComp [data-cf="body"]', '本文');
+  await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(250);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /送信する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
+  ok('送信：失敗したら理由を日本語で（入力は残す）', /送信用ドメインの確認/.test(await txt('#omcComp .omc-comp-err') || '') && (await p.inputValue('#omcComp [data-cf="to"]')) === 'sato@cust2.jp', await txt('#omcComp .omc-comp-err'));
+  await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150);
+  ok('送信：［やめる］で閉じる', await p.evaluate(() => document.getElementById('omcComp').hidden));
+
   // 自分の書き込みを消す
   await click('#omcList .omc-m.is-note .omc-del'); await p.waitForTimeout(300);
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /消す/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(400);
@@ -205,7 +245,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // Esc はチャットだけ閉じる（チェックリストは開いたまま）
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   ok('Esc でチャットだけ閉じる', await p.evaluate(() => document.getElementById('omcModal').hidden && !document.getElementById('opmModal').hidden));
-  ok('閉じると帯の件数が更新（4 件）', /4 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('閉じると帯の件数が更新（5 件＝送ったメールも数える）', /5 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
   ok('箱に最新の 1 件（だれ・いつ・1 行）', await p.evaluate(() => { const l = document.querySelector('#opmModal .omc-bar .omc-bar-last'); return !!l && !!l.querySelector('.omc-bar-who').textContent.trim() && /\d+\/\d+ \d\d:\d\d/.test(l.querySelector('small').textContent); }), await txt('#opmModal .omc-bar'));
 
   // 止める → また受け取る

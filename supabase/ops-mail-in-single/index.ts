@@ -567,7 +567,8 @@ Deno.serve(async (req: Request) => {
   const aiJobs: { id: string; target: string; row: any; fromTeam: boolean }[] = [];
 
   for (const box of live) {
-    const { data: prior } = await admin.from('ops_chat').select('mail,mid').eq('target', box.target).eq('kind', 'mail').order('created_at', { ascending: false }).limit(100);
+    // 前のやりとり（届いたメール＋チャットから送ったメール。送った相手からの返事は「知っている差出人」になる）
+    const { data: prior } = await admin.from('ops_chat').select('mail,mid').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
     const known = isKnownSender(fromAddr, teamEmails, box.trusted || [], (prior || []).map((r: any) => r.mail));
     // 添付ファイルを先に置く（表に入れられなかったら消す）
     const files: any[] = [], put: string[] = [], sk = skipped.slice();
