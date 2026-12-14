@@ -363,6 +363,12 @@
         if (ok) window.clearAllDoneMarks();
       }]);
     }
+    // サーチャージの行があれば「有効期間をまとめて変える」（行を選んでいなくても、サーチャージの行ぜんぶが対象）
+    const surN = typeof window.bulkValidCount === 'function' ? window.bulkValidCount() : 0;
+    if (surN && typeof window.openBulkValid === 'function') {
+      items.push('-');
+      items.push(['📅 サーチャージの有効期間をまとめて変える（' + surN + '行）', () => window.openBulkValid(anchor, { all: true })]);
+    }
     items.push('-');
     items.push(['📋 明細をテキストでコピー', () => window.quoteTableCopy && window.quoteTableCopy({ format: 'text' })]);
     items.push(['📊 明細を表の形でコピー（Excel に貼れる）', () => window.quoteTableCopy && window.quoteTableCopy({ format: 'tsv' })]);
@@ -510,6 +516,7 @@
       ['通貨をまとめて変える', b => pickFromSelect(anchor, 'bulkCurrencySet', '選んだ ' + rows.length + ' 行の通貨', 'applyBulkCurrencySet')],
       ['単位をまとめて変える', () => askBulk(anchor, 'bulkUnitSet', 'applyBulkUnitSet', { title: '選んだ ' + rows.length + ' 行の単位', list: 'unit-list', placeholder: '例）R/T', ok: '変える', required: true })],
       ['乗せ幅をまとめて変える', () => askBulk(anchor, 'bulkMarkupSet', 'applyBulkMarkupSet', { title: '選んだ ' + rows.length + ' 行の乗せ幅（仕入単価に足す額）', placeholder: '例）500', ok: '変える', required: true })],
+      ['📅 有効期間（サーチャージ）をまとめて変える', () => window.openBulkValid && window.openBulkValid(anchor, { rows })],
     ]);
   }
   // 別のサブコンへ移す＝サブコン欄の書き換え（既存の一括設定 applyBulkSubcon と同じ処理）。パターン名はそのまま
