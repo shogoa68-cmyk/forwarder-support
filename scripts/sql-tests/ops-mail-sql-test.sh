@@ -93,6 +93,17 @@ check "チーム外は読めない" "0" "$(as authenticated stranger@example.com
 check "送信の関数（service_role）は読める" "2" "$(as service_role '' "select count(*) from ops_mail_senders;")"
 check "anon は読めない" "permission denied" "$(as anon x@x "select count(*) from ops_mail_senders;" | err)"
 
+# ⑤ まとめ・変更履歴
+check "受け口（service_role）はまとめを書ける" "1" "$(as service_role '' "with u as (update ops_mailboxes set summary='{\"v\":1}' where target=(select min(target) from ops_mailboxes) returning 1) select count(*) from u;")"
+check "メンバーは変更履歴を書ける（書いた人は自分・時刻は今）" "member@example.com|ai" "$(as authenticated member@example.com "insert into ops_change_log(target,kind,item,v_from,v_to,created_by,created_at) values ('q:1','ai','📅 ETD','12/18','12/20','admin@example.com','2000-01-01') returning created_by||'|'||kind;")"
+check "書いた時刻はサーバーが決める" "t" "$(as authenticated member@example.com "select created_at > now() - interval '1 minute' from ops_change_log limit 1;")"
+check "kind は ai・undo・edit だけ" "violates check constraint" "$(as authenticated member@example.com "insert into ops_change_log(target,kind,item) values ('q:1','x','y');" | err | grep -o 'violates check constraint')"
+check "変更履歴は直せない" "permission denied" "$(as authenticated member@example.com "update ops_change_log set v_to='x';" | err)"
+check "変更履歴は消せない" "permission denied" "$(as authenticated admin@example.com "delete from ops_change_log;" | err)"
+check "チーム外は変更履歴を書けない" "new row violates row-level security policy" "$(as authenticated stranger@example.com "insert into ops_change_log(target,kind,item) values ('q:1','edit','y');" | err)"
+check "チーム外は変更履歴を読めない" "0" "$(as authenticated stranger@example.com "select count(*) from ops_change_log;")"
+check "anon は変更履歴を読めない" "permission denied" "$(as anon x@x "select count(*) from ops_change_log;" | err)"
+
 # ③ 添付の保存領域
 check "保存領域 ops-mail は非公開・10MB" "false|10485760" "$($PSQL -At -c "select public||'|'||file_size_limit from storage.buckets where id='ops-mail';")"
 $PSQL -c "insert into storage.objects(bucket_id,name) values ('ops-mail','q_1/a.pdf'), ('other','b.pdf');"

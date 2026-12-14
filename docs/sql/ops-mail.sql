@@ -7,6 +7,7 @@
 --      アドレスは c-<token>@<受け取り用ドメイン>。どの案件のアドレスかは、この表で引く。
 --   ② ops_chat：案件のチャット。メール（kind='mail'）は受け取り口の Edge Function（ops-mail-in・service_role）だけが書く。
 --      チームのメンバーは書き込み（kind='note'）だけできる。直せない（追記だけ）。消せるのは自分の書き込みだけ。
+--   ⑤ まとめ（ops_mailboxes.summary）と変更履歴（ops_change_log）：2026-12 追加。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -170,6 +171,43 @@ drop policy if exists "oms delete" on public.ops_mail_senders;
 create policy "oms delete" on public.ops_mail_senders for delete to authenticated
   using (public.is_team_member() and (email = lower(auth.jwt() ->> 'email') or coalesce(public.get_my_role(), 'member') = 'admin'));
 grant select on public.ops_mail_senders to service_role;
+
+-- ---------- ⑤ 📝 まとめ（サマリー）と 🕘 変更履歴（2026-12） ----------
+-- まとめ：案件のメールのやりとり全体を AI が短くまとめたもの。受け口の Edge Function（ops-mail-in）が、メールが届くたびに書き直す
+--   ＝ {v, at, done[], wait[], next[], n(使ったメールの数), by('auto'|メール)}。見積の段階は［まとめを作る］を押したときだけ
+alter table public.ops_mailboxes add column if not exists summary jsonb;
+-- 変更履歴：作業カード（締め切り・作業）が、いつ・だれ（AI／人）に・何から何へ変えられたか。追記だけ（直さない・消さない）
+create table if not exists public.ops_change_log (
+  id          uuid        primary key default gen_random_uuid(),
+  target      text        not null check (length(target) between 3 and 200),
+  kind        text        not null check (kind in ('ai', 'undo', 'edit')),   -- ai＝AI がメールから／undo＝元に戻した／edit＝人が直した
+  item        text        not null check (length(item) between 1 and 80),     -- 例「📅 出港予定日」「☑ ブッキング」
+  v_from      text        not null default '' check (length(v_from) <= 120),
+  v_to        text        not null default '' check (length(v_to) <= 120),
+  chat_id     uuid,        -- 根拠のメール（ops_chat の id・AI のとき）
+  q           text        not null default '' check (length(q) <= 200),       -- 根拠の文
+  src         text        not null default '' check (length(src) <= 80),      -- 差出人の名前
+  created_by  text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists idx_ops_change_log_target on public.ops_change_log (target, created_at);
+create or replace function public.ops_change_log_touch() returns trigger language plpgsql as $$
+begin
+  new.created_by := lower(coalesce(auth.jwt() ->> 'email', ''));
+  new.created_at := now();
+  return new;
+end $$;
+drop trigger if exists trg_ops_change_log_touch on public.ops_change_log;
+create trigger trg_ops_change_log_touch before insert on public.ops_change_log
+  for each row execute function public.ops_change_log_touch();
+alter table public.ops_change_log enable row level security;
+revoke all on public.ops_change_log from anon;
+revoke update, delete, truncate on public.ops_change_log from authenticated;   -- 追記だけ（直さない・消さない）
+grant select, insert on public.ops_change_log to authenticated;
+drop policy if exists "ocl select" on public.ops_change_log;
+create policy "ocl select" on public.ops_change_log for select to authenticated using (public.is_team_member());
+drop policy if exists "ocl insert" on public.ops_change_log;
+create policy "ocl insert" on public.ops_change_log for insert to authenticated with check (public.is_team_member());
 
 -- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで・7 日で消す） ----------
 -- 消すのは Edge Function ops-mail-in（Storage の API で消す。このプロジェクトは SQL から storage.objects を消せないため、pg_cron は使わない）

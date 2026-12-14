@@ -35,12 +35,14 @@
 
   const addrOf = box => box && domain() ? 'c-' + box.token + '@' + domain() : '';
   // アドレスの行を読む（ai_off＝案件ごとに AI に読ませない・2026-12 の列がまだ無いときは、無しで読み直す）
-  const BOX_COLS = 'token,target,active,trusted,ai_off', BOX_COLS0 = 'token,target,active,trusted';
+  // （summary＝📝 まとめ・2026-12 の列がまだ無いときも、無しで読み直す）
+  const BOX_COLS = 'token,target,active,trusted,ai_off,summary', BOX_COLS1 = 'token,target,active,trusted,ai_off', BOX_COLS0 = 'token,target,active,trusted';
   let boxCols = BOX_COLS;
-  const noAiCol = e => !!e && (e.code === '42703' || /ai_off/.test(e.message || ''));
+  const noAiCol = e => !!e && (e.code === '42703' || /ai_off|summary/.test(e.message || ''));
   async function boxQ(make) {
     let r = await make(boxCols);
-    if (r && r.error && boxCols === BOX_COLS && noAiCol(r.error)) { boxCols = BOX_COLS0; r = await make(boxCols); }
+    if (r && r.error && boxCols === BOX_COLS && noAiCol(r.error)) { boxCols = BOX_COLS1; r = await make(boxCols); }
+    if (r && r.error && boxCols === BOX_COLS1 && noAiCol(r.error)) { boxCols = BOX_COLS0; r = await make(boxCols); }
     return r;
   }
   const isKnown = (m, box) => {
@@ -107,6 +109,8 @@
       '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><small id="omcSub"></small></div>' +
       '<button type="button" class="omc-x" data-omc="close" aria-label="閉じる">✕</button></div>' +
       '<div class="omc-addr" id="omcAddr"></div>' +
+      '<div class="omc-sum" id="omcSum" hidden></div>' +   // 📝 まとめ（2026-12）
+      '<div class="omc-tabs" id="omcTabs" role="tablist" hidden></div>' +   // 💬 やりとり ／ 🕘 変更履歴
       // 新しい順（最新が上・2026-12 ユーザーの要望）なので、書く欄・メールを書く欄は一覧の上（最新のすぐそば）に置く
       '<div class="omc-send" id="omcSend"></div>' +
       '<div class="omc-comp" id="omcComp" hidden></div>' +
@@ -131,7 +135,7 @@
     const big = document.getElementById('cccModal'); if (big) { const x = big.querySelector('.ccc-modal-close'); if (x) x.click(); else big.remove(); }   // 申し送りの拡大表示から開いたときは、それを閉じる（重なって隠れないように）
     ensureModal();
     stopLive();
-    Object.assign(S, { target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false });
+    Object.assign(S, { target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
     document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
@@ -139,7 +143,7 @@
     // 書く欄にすぐ入れる。ただし指で使う端末（スマホ）では、キーボードが出てメールが見えなくなるので入れない
     const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
     const inp = $('omcIn'); if (inp && !coarse) setTimeout(() => inp.focus(), 0);
-    await Promise.all([load(), ownLoad(), loadSender()]);
+    await Promise.all([load(), ownLoad(), loadSender(), loadHist()]);
     render();
     startLive();
   }
@@ -192,7 +196,7 @@
           const r = p && p.new; if (!r || r.target !== S.target) return;
           const m = S.list.find(x => x.id === r.id); if (!m) return;
           if (r.ai && JSON.stringify(r.ai) !== JSON.stringify(m.ai || null)) {
-            m.ai = r.ai; render();
+            m.ai = r.ai; render(); sumRefreshSoon();
             if (typeof window.opsAiSync === 'function') Promise.resolve(window.opsAiSync()).then(() => render(), () => {});
           }
         })
@@ -296,7 +300,9 @@
     if (a.skip === 'confidential') return '<div class="omc-ai is-none is-lock">🔒 機密の印（件名・本文の【機密】【社外秘】など）があるため、AI には渡していません</div>';
     if (a.skip === 'off') return '<div class="omc-ai is-none is-lock">🔒 この案件は「AI に読ませない」設定のため、AI には渡していません</div>';
     if (a.err) return '<div class="omc-ai is-err">🤖 AI はこのメールを読めませんでした</div>';
-    if (!items.length) return a.sum ? '<div class="omc-ai is-none"><span class="omc-ai-h">🤖 ' + esc(a.sum) + '</span><small>作業カードに入れることはありませんでした</small></div>' : '';
+    // ✏ メールに書いてあった変更（作業カードへは入れない・🕘 変更履歴にも並ぶ）
+    const chg = Array.isArray(a.chg) && a.chg.length ? '<ul class="omc-ai-chg">' + a.chg.map(x => '<li>✏ ' + esc(x.i) + '：' + (x.f ? '<s>' + esc(x.f) + '</s> → ' : '') + '<b>' + esc(x.t) + '</b>' + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' : '';
+    if (!items.length) return a.sum || chg ? '<div class="omc-ai is-none"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' + chg + '<small>作業カードに入れることはありませんでした</small></div>' : '';
     const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null, auto = whoOf(m, S.box, S.target).auto;
     const btn = lbl => '<button type="button" class="opm-btn" data-omc="aiapply" data-id="' + esc(m.id) + '">' + lbl + '</button>';
     const st = done === true ? '<em class="omc-ai-st is-done">作業カードに入れました（🤖 の札で確認できます）</em>'
@@ -306,7 +312,7 @@
       : done === 'err' ? '<em class="omc-ai-st is-hold">作業カードへ入れられませんでした</em>' + btn('もう一度入れる')
       : '<em class="omc-ai-st">作業カードへ入れています…</em>';
     return '<div class="omc-ai"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' +
-      '<ul class="omc-ai-l">' + items.map(x => '<li>' + esc(x.t) + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' + st + '</div>';
+      '<ul class="omc-ai-l">' + items.map(x => '<li>' + esc(x.t) + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' + chg + st + '</div>';
   }
   async function aiApplyNow(id) {
     const m = S.list.find(x => x.id === id); if (!m || typeof window.opsAiApplyNow !== 'function') return;
@@ -592,14 +598,129 @@
     renderComp(true);
   }
 
+
+  // ---- 📝 まとめ（2026-12）：受け口 ops-mail-in が、メールが届くたびに AI で作り直す（ops_mailboxes.summary）。
+  //      見積の段階（AI を止めている）は［📝 まとめを作る］を押したときだけ（同じ関数を画面から呼ぶ）
+  const fnInUrl = () => String((window.CLOUD_CONFIG || {}).url || '').replace(/\/$/, '') + '/functions/v1/ops-mail-in';
+  const mailCount = () => S.list.filter(m => m.kind === 'mail' || m.kind === 'sent').length;
+  function sumHtml() {
+    const b = S.box; if (!b || S.loading || S.missing || S.err || !('summary' in b)) return '';
+    if (b.ai_off) return '<div class="omc-sum-in is-off">📝 <span>この案件は「AI に読ませない」設定のため、まとめは作りません</span></div>';
+    const sm = b.summary, n = mailCount();
+    if (!sm || typeof sm !== 'object') {
+      if (!n) return '';
+      return '<div class="omc-sum-in is-empty">📝 <span>まだまとめはありません。メールのやりとりを AI が短くまとめます。</span>' +
+        '<button type="button" class="opm-btn" data-omc="summake"' + (S.sumBusy ? ' disabled' : '') + '>' + (S.sumBusy ? 'まとめています…' : '📝 まとめを作る') + '</button></div>';
+    }
+    const sec = (ic, t, xs) => xs && xs.length ? '<div class="omc-sum-sec"><b>' + ic + ' ' + t + '</b><ul>' + xs.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '';
+    const old = sm.n != null && n > (+sm.n || 0) && !S.sumBusy;   // まとめたあとに届いたものがある
+    return '<details class="omc-sum-in"' + (S.sumOpen === false ? '' : ' open') + '><summary><span class="omc-sum-t">📝 まとめ</span>' +
+      '<small class="omc-sum-m">' + esc(dt(sm.at)) + ' 時点' + (sm.n ? '・' + sm.n + ' 件から' : '') + '・🤖 AI' + (sm.by && sm.by !== 'auto' ? '（' + esc(nameOf(sm.by)) + 'が作成）' : '') + '</small>' +
+      (sm.headline ? '<span class="omc-sum-hl">' + esc(sm.headline) + '</span>' : '') + '</summary>' +
+      '<div class="omc-sum-b">' + sec('✅', '決まったこと', sm.done) + sec('⏳', '待っていること', sm.wait) + sec('▶', '次にやること', sm.next) +
+      '<div class="omc-sum-f"><small>AI のまとめです。大事なことは元のメールで確かめてください。' + (old ? ' まとめたあとに新しいやりとりがあります。' : '') + '</small>' +
+      '<button type="button" class="opm-link" data-omc="summake"' + (S.sumBusy ? ' disabled' : '') + '>' + (S.sumBusy ? 'まとめています…' : '↻ 作り直す') + '</button></div></div></details>';
+  }
+  async function sumMake() {
+    const c = client(); if (!c || S.sumBusy) return;
+    S.sumBusy = true; render();
+    let ses = null; try { ses = (await c.auth.getSession()).data.session; } catch (x) { ses = null; }
+    let res = null, j = {};
+    if (ses) {
+      try {
+        res = await fetch(fnInUrl(), { method: 'POST', headers: { Authorization: 'Bearer ' + ses.access_token, apikey: (window.CLOUD_CONFIG || {}).publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'summary', target: S.target }) });
+        j = await res.json().catch(() => ({}));
+      } catch (x) { res = null; }
+    }
+    S.sumBusy = false;
+    if (j && j.summary && S.box) { S.box.summary = j.summary; S.sumOpen = true; }
+    else if (!ses) toast('ログインすると、まとめを作れます', 'warn');
+    else if (!res) toast('まとめを作れませんでした（つながりませんでした）', 'error');
+    else toast(j.result === 'off' ? 'AI の設定が無い・この案件は AI に読ませない設定のため、まとめを作れません' : j.result === 'empty' ? 'まとめる材料（メール・書き込み）がありません' : 'まとめを作れませんでした（' + (j.error || j.result || res.status) + '）', 'error');
+    render();
+  }
+  // 受け口がまとめを書き直すのは、AI がメールを読んだ少しあと。チャットを開いている間に届いたら、少し待って読み直す
+  let sumTimer = null;
+  function sumRefreshSoon() {
+    clearTimeout(sumTimer);
+    const t = S.target, c = client(); if (!c) return;
+    let k = 0;
+    const tick = async () => {
+      if (S.target !== t || !$('omcModal') || $('omcModal').hidden) return;
+      try {
+        const { data } = await boxQ(cols => c.from('ops_mailboxes').select(cols).eq('target', t).limit(1));
+        const nb = (data || [])[0];
+        if (nb && S.box && JSON.stringify(nb.summary || null) !== JSON.stringify(S.box.summary || null)) { S.box.summary = nb.summary; render(); return; }
+      } catch (e) { /* 何もしない */ }
+      if (++k < 3) sumTimer = setTimeout(tick, 8000);
+    };
+    sumTimer = setTimeout(tick, 6000);
+  }
+
+  // ---- 🕘 変更履歴（2026-12）：作業カードの変更（表 ops_change_log・書くのは js/quote/ops-progress.js）と、
+  //      メールに書いてあった変更（AI が読んだ ai.chg・作業カードへは入れない）を、新しい順に並べる
+  async function loadHist() {
+    const c = client(), t = S.target; if (!c || !t) return;
+    try {
+      const { data, error } = await c.from('ops_change_log').select('id,kind,item,v_from,v_to,chat_id,q,src,created_by,created_at').eq('target', t).order('created_at', { ascending: false }).limit(300);
+      if (S.target !== t) return;
+      if (error) { S.histMissing = isMissing(error); S.hist = []; return; }
+      S.hist = data || []; S.histMissing = false;
+    } catch (e) { S.hist = []; }
+  }
+  document.addEventListener('ops:hist', e => {
+    const t = e && e.detail && e.detail.target;
+    if (t && t === S.target && $('omcModal') && !$('omcModal').hidden) loadHist().then(() => render(), () => {});
+  });
+  function histItems() {
+    const out = S.hist.map(r => ({ at: r.created_at, kind: r.kind, item: r.item, from: r.v_from, to: r.v_to, q: r.q, src: r.src, chat: r.chat_id || '', by: r.created_by }));
+    S.list.forEach(m => {
+      const chg = m.kind === 'mail' && m.ai && Array.isArray(m.ai.chg) ? m.ai.chg : [];
+      const ml = m.mail || {};
+      chg.forEach(x => out.push({ at: m.created_at, kind: 'mail', item: x.i, from: x.f, to: x.t, q: x.q, src: ml.name || ml.from || '', chat: m.id, by: '' }));
+    });
+    return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  }
+  const HK = { ai: ['🤖 AI', 'is-ai'], undo: ['↩ 元に戻した', 'is-undo'], edit: ['✏ 人', 'is-edit'], mail: ['✉ メール', 'is-mail'] };
+  function histHtml() {
+    const xs = histItems();
+    if (!xs.length) return '<p class="omc-empty">' + (S.histMissing ? '変更履歴の表がまだありません（管理者が docs/sql/ops-mail.sql の ⑤ を実行すると記録が始まります）。メールに書いてあった変更だけは、AI が読めば並びます。'
+      : 'まだ変更はありません。作業カードの締め切り・作業を AI や人が変えると、ここに残ります。') + '</p>';
+    return '<ol class="omc-hl">' + xs.map(x => {
+      const k = HK[x.kind] || HK.edit;
+      const who = x.kind === 'edit' || x.kind === 'undo' ? esc(nameOf(x.by)) : x.src ? esc(x.src) : '';
+      const vals = x.from ? '<s>' + esc(x.from) + '</s> → <b>' + esc(x.to) + '</b>' : '<b>' + esc(x.to) + '</b>';
+      return '<li class="omc-h ' + k[1] + '"><div class="omc-h-h"><time>' + esc(dt(x.at)) + '</time><span class="omc-h-k">' + k[0] + '</span>' + (who ? '<span class="omc-h-who">' + who + '</span>' : '') + '</div>' +
+        '<div class="omc-h-v"><span class="omc-h-i">' + esc(x.item) + '</span>：' + vals + (x.kind === 'mail' ? '<em class="omc-h-note">（作業カードには入れていません）</em>' : '') + '</div>' +
+        (x.q ? '<small class="omc-h-q">「' + esc(x.q) + '」</small>' : '') +
+        (x.chat && S.list.some(m => m.id === x.chat) ? '<button type="button" class="opm-link omc-h-go" data-omc="histgo" data-id="' + esc(x.chat) + '">元のメールを見る ›</button>' : '') + '</li>';
+    }).join('') + '</ol>';
+  }
+  function tabsHtml() {
+    if (S.loading || S.missing || S.err === 'login') return '';
+    const n = histItems().length, nc = S.list.length;
+    const t = (v, lbl) => '<button type="button" role="tab" class="omc-tab' + (S.tab === v ? ' is-on' : '') + '" aria-selected="' + (S.tab === v) + '" data-omc="tab" data-v="' + v + '">' + lbl + '</button>';
+    return t('chat', '💬 やりとり' + (nc ? ' <small>' + nc + '</small>' : '')) + t('hist', '🕘 変更履歴' + (n ? ' <small>' + n + '</small>' : ''));
+  }
+  function histGo(id) {
+    S.tab = 'chat'; render();
+    const li = $('omcList').querySelector('.omc-m[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+    if (li) { li.scrollIntoView({ block: 'start' }); li.classList.add('is-flash'); setTimeout(() => li.classList.remove('is-flash'), 1600); }
+  }
+
   function render(scroll) {
     if (!$('omcModal') || $('omcModal').hidden) return;
     $('omcAddr').innerHTML = addrHtml();
+    { const sh = sumHtml(), se = $('omcSum'); se.innerHTML = sh; se.hidden = !sh; }
+    { const th = tabsHtml(), te = $('omcTabs'); te.innerHTML = th; te.hidden = !th; }
+    const isHist = S.tab === 'hist' && !S.loading && !S.missing && !S.err;
+    $('omcModal').querySelector('.omc-box').classList.toggle('is-hist', isHist);
     let h = '';
     if (S.loading) h = '<p class="omc-empty">読み込み中…</p>';
     else if (S.err === 'login') h = '<p class="omc-empty">ログインすると、チャットを見られます。</p>';
     else if (S.missing) h = '<p class="omc-empty">サーバー側の準備（表の作成）がまだです。管理者が docs/sql/ops-mail.sql を Supabase で実行すると使えます。</p>';
     else if (S.err) h = '<p class="omc-empty is-err">読み込めませんでした：' + esc(S.err) + '</p>';
+    else if (isHist) h = histHtml();
     else if (!S.list.length) h = '<p class="omc-empty">まだ何もありません。' + (S.box ? 'アドレスを CC に入れたメールが届くと、ここに並びます。' : '') + '</p>';
     // 並びは新しい順（最新が上）。S.list は古い順のまま持ち、描くときだけ逆にする
     else h = '<ol class="omc-ul">' + S.list.slice().reverse().map(m => m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)).join('') + '</ol>';
@@ -727,7 +848,11 @@
     else if (a === 'csend') sendMail();
     else if (a === 'sedit') { S.senderEdit = b.dataset.v === '1'; renderComp(true); }
     else if (a === 'ssave') saveSender();
+    else if (a === 'summake') sumMake();
+    else if (a === 'tab') { S.tab = b.dataset.v === 'hist' ? 'hist' : 'chat'; render(true); if (S.tab === 'hist') loadHist().then(() => render(), () => {}); }
+    else if (a === 'histgo') histGo(b.dataset.id);
   });
+  document.addEventListener('toggle', e => { if (e.target && e.target.matches && e.target.matches('#omcSum details.omc-sum-in')) S.sumOpen = e.target.open; }, true);
 
   // ---- 見積画面の「申し送り」（右の欄）：この見積のアドレスの帯と、届いたメール（cloud.js の一覧に混ぜる）----
   // 見積の案件も進行管理と同じ「q:<見積の案件 id>」で見分ける＝受注したあとも、同じアドレス・同じチャットが続く
