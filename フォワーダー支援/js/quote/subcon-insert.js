@@ -1192,5 +1192,11 @@
     getSubconData: () => _subcons,
     loadSubconData: async () => { if (!_subcons.length) await loadSubconModules(); return _subcons; },
     buildSubconData: (presets) => _aggregate(presets),
+    // 仕向地からサブコンを提案する（dest-subcon.js）が、同じ取得（5 分間使い回し）を使う。未ログインは null
+    siFetchAllPresets: async () => {
+      const db = _db(); if (!db || !_user()) return null;
+      const r = await _fetchAllPresets(db);
+      return r && !r.error ? (r.data || []) : null;
+    },
   });
 })();
