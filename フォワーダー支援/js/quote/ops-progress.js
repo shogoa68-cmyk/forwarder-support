@@ -508,7 +508,7 @@
       else if (t.matches('.opc-ir')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 400); if ((x.ir || '') === v) return; if (v) x.ir = v; else delete x.ir; commit(v ? '⚠ 業務：イレギュラー「' + x.l + '」：' + v : ''); }
       else if (t.matches('.opc-bn')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { const v = t.value.trim().slice(0, 80); if (v) x.bn = v; else delete x.bn; commit(); } }
       else if (t.matches('.opc-wn')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.wn = t.value.trim().slice(0, 80); commit(); } }
-      else if (t.matches('.opc-dk')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.dk = t.value; const dl = dlOf(_cur.st).find(d => d.id === x.dk), nw = new Date().toISOString(); if (dl && dl.d) { x.due = dl.d; x.dueAt = nw; } else if (dl && x.due) { dl.d = x.due; dl.dAt = nw; } commit(); } }
+      else if (t.matches('.opc-dk')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.dk = t.value; delete x.aid; const dl = dlOf(_cur.st).find(d => d.id === x.dk), nw = new Date().toISOString(); if (dl && dl.d) { x.due = dl.d; x.dueAt = nw; } else if (dl && x.due) { dl.d = x.due; dl.dAt = nw; } commit(); } }
       else if (t.matches('.opm-dl-d')) dlSetDate(+t.dataset.i, t.value);
       else if (t.matches('.opm-dl-note')) { if (readOnly()) return; const x = dlOf(_cur.st)[+t.dataset.i]; if (x) { x.note = t.value.trim().slice(0, 80); commit(); } }
       else if (t.matches('.opm-dl-ok')) { if (readOnly()) return; const x = dlOf(_cur.st)[+t.dataset.i]; if (x) { x.ok = t.checked; commit(); } }
@@ -613,6 +613,7 @@
     else if (k === 'exts') b.push('<span class="opm-mt is-ext" title="サブコンがする作業（こちらは確認するだけ）">🤝 サブコンの作業' + (x.sv ? '：' + esc(x.sv) : '') + '</span>');
     else if (k === 'irr') b.push('<span class="opm-mt is-irr" title="' + esc('予定外に発生した作業' + (x.ir ? '：' + x.ir : '')) + '">⚠ イレギュラー</span>');
     if (x.ai) b.push(aiTagHtml('s', x));
+    if (x.aid && !x.d) b.push(aiTagHtml('due', x));
     if (x.core && !x.d) b.push('<span class="opm-mt is-core" title="コアポイント：済むまで、それより後の作業はすべて止まります">🏐 ' + esc(ballOf(x, curCustomer())) + '</span>');
     else if (x.core) b.push('<span class="opm-mt" title="コアポイント（済み）">🏐 コアポイント</span>');
     { const w = waitingOn(st, x); if (w.length && !blockedBy(st, x)) b.push('<span class="opm-mt is-pre" title="' + esc('前の作業が済んでから：' + w.map(p => p.l).join('、')) + '">⛓ 待ち：' + esc(w.map(p => stripLeg(p.l)).join('・')) + '</span>'); }
@@ -636,7 +637,7 @@
       (ro || st.s.length < 2 ? '<span class="opm-grip-sp" aria-hidden="true"></span>' : x.d ? '<span class="opm-grip is-auto" title="済んだ作業は一番下にまとめて並びます" aria-label="済んだ作業は下にまとめて並びます">✓</span>' : isAutoStep(x) ? '<span class="opm-grip is-auto" title="期限のある作業は、期限の早い順に自動で並びます" aria-label="期限の順に自動で並びます">📅</span>' : '<span class="opm-grip" data-i="' + i + '" title="ドラッグで並べ替え" aria-hidden="true">⠿</span>') +
       '<button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + x.d + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '">' + (x.d ? '✓' : '') + '</button>' +
       '<div class="opm-step-main"><button type="button" class="opm-step-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="' + (open ? '作業カードを閉じる' : '作業カード（手順・担当・やりとり・リンク・添付）を開く') + '">' + (isNext ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' +
-        stepMeta(x, st) + (x.ai && _cur.aiOpen === 's:' + x.id ? aiPopHtml('s', x, ro) : '') + '</div>' +
+        stepMeta(x, st) + (x.ai && _cur.aiOpen === 's:' + x.id ? aiPopHtml('s', x, ro) : '') + (x.aid && _cur.aiOpen === 'due:' + x.id ? aiPopHtml('due', x, ro) : '') + '</div>' +
       '<div class="opm-step-due' + dueCls(x.d ? '' : x.due, today) + (x.due && !x.d && x.due === addDays(today, 1) ? ' is-tmr' : '') + '">' +
         (x.d ? '<span class="opm-dash">—</span>' : '<label class="opm-due-w' + (x.due ? '' : ' is-empty') + '"><span class="opm-due-t">' + (dueTxt ? esc(dueTxt) : '未定') + '</span>' +
           '<input type="date" class="opm-due" data-i="' + i + '" value="' + esc(x.due || '') + '" aria-label="' + esc(x.l) + 'の期限"' + (ro ? ' disabled' : '') + '></label>') +
@@ -950,6 +951,7 @@
   }
   // 作業の期限を入れる（締め切りとつないだ作業は、締め切りの日付と、同じ締め切りにつないだほかの作業の期限も同じにする＝同期・2026-11）。変えた締め切りを返す
   function applyDue(x, v) {
+    delete x.aid;   // 人が期限を直したら 🤖 の札は外す
     x.due = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; x.dueAt = new Date().toISOString();
     const dl = x.dk ? dlOf(_cur.st).find(d => d.id === x.dk) : null;
     if (dl && (dl.d || '') !== x.due) {
@@ -4123,12 +4125,16 @@
   const OA = () => window.OpsAi;
   const aiWhen = iso => { const t = whenText(iso); return t ? t : ''; };
   function aiTagHtml(kind, x) {
-    const t = x.ai || {};
-    return '<button type="button" class="opm-ai-tag" data-opm="aiinfo" data-kind="' + kind + '" data-id="' + esc(x.id) + '" title="' + esc('AI がメールから入れました' + (t.f ? '（' + t.f + '）' : '') + '：押すと根拠') + '">🤖 AI</button>';
+    const t = (kind === 'due' ? x.aid : x.ai) || {};
+    const lb = kind === 'due' ? (t.how === 'link' ? '🤖 ⛓ 締め切りとつないだ' : '🤖 期限') : '🤖 AI';
+    return '<button type="button" class="opm-ai-tag' + (kind === 'due' ? ' is-due' : '') + '" data-opm="aiinfo" data-kind="' + kind + '" data-id="' + esc(x.id) + '" title="' + esc('AI がメールから入れました' + (t.f ? '（' + t.f + '）' : '') + '：押すと根拠') + '">' + lb + '</button>';
   }
   function aiPopHtml(kind, x, ro) {
-    const t = x.ai || {};
-    const what = kind === 'dl' ? (t.add ? 'この締め切りを足して ' + md(x.d) + ' にしました' : md(x.d) + ' にしました' + (t.prev && t.prev.d ? '（前は ' + md(t.prev.d) + '）' : ''))
+    const t = (kind === 'due' ? x.aid : x.ai) || {};
+    const dlx = kind === 'due' && x.dk ? dlOf(_cur.st).find(d => d.id === x.dk) : null;
+    const what = kind === 'due' ? (t.how === 'link' ? (dlx ? dlLabel(_cur.st, dlx) : '締め切り') + 'とつなぎ、期限を ' + md(x.due) + ' にしました'
+        : '期限を ' + md(x.due) + ' にしました' + (t.prev && t.prev.due ? '（前は ' + md(t.prev.due) + '）' : ''))
+      : kind === 'dl' ? (t.add ? 'この締め切りを足して ' + md(x.d) + ' にしました' : md(x.d) + ' にしました' + (t.prev && t.prev.d ? '（前は ' + md(t.prev.d) + '）' : ''))
       : t.a === 'done' ? '済みにしました' : '返事待ち' + (x.wn ? '（' + x.wn + '）' : '') + 'にしました';
     return '<div class="opm-ai-pop" role="note"><b>🤖 AI がメールから ' + esc(what) + '</b>' +
       (t.q ? '<blockquote class="opm-ai-q">「' + esc(t.q) + '」</blockquote>' : '') +
@@ -4143,7 +4149,7 @@
   }
   function aiAct(act, kind, id) {
     if (readOnly() || !OA()) return;
-    const st = ensureDl(_cur.st), lbl = () => { const x = kind === 'dl' ? dlOf(st).find(e => e.id === id) : st.s.find(e => e.id === id); return x ? (kind === 'dl' ? dlLabel(st, x) : x.l) : ''; };
+    const st = ensureDl(_cur.st), lbl = () => { const x = kind === 'dl' ? dlOf(st).find(e => e.id === id) : st.s.find(e => e.id === id); return x ? (kind === 'dl' ? dlLabel(st, x) : x.l + (kind === 'due' ? 'の期限' : '')) : ''; };
     const name = lbl();
     let ok = false, msg = '';
     if (act === 'aiok') { ok = OA().confirm(st, kind, id); msg = ''; }

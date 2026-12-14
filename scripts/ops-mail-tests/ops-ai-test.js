@@ -53,5 +53,35 @@ const row = (ai, o) => Object.assign({ id: 'c1', created_at: NOW, from: 'yamada@
   ok(e.skipped === 'empty', '入れることが無いメール');
   ok(A.changeText({ kind: 'dl', k: 'cy_cut', g: 1, d: '2026-12-18' }, true) === '【復路】CY カットを 12/18 に' && A.changeText({ kind: 'wait', l: 'SI', wn: '山田' }) === '「SI」を返事待ち（山田）に', '変えた内容の文');
 }
+{ // ⛓ 締め切りとつなぐ・📅 作業の期限（2026-12）
+  const st = { tpl: 'exp-fcl', s: [{ id: 'a', l: 'SI（船積指示）の提出' }, { id: 'b', l: 'バンニング', due: '2026-12-10' }, { id: 'c', l: 'インボイスの受け取り' }, { id: 'd', l: 'パッキングリストの受け取り', due: '2026-12-11' }, { id: 'e', l: '本船出港', d: true }],
+    dl: [{ id: 'd1', k: 'cy_cut', d: '' }] };
+  const r = A.apply(st, row({ dls: [{ k: 'si_cut', g: -1, d: '2026-12-16', q: 'SI カット 12/16' }, { k: 'cy_cut', g: -1, d: '2026-12-18', q: 'CY カット 12/18' }, { k: 'etd', g: -1, d: '2026-12-21', q: 'ETD 12/21' }],
+    steps: [{ id: 'c', a: 'due', due: '2026-12-15', q: 'INV は 12/15 までに' }, { id: 'd', a: 'due', due: '2026-12-14', q: 'P/L は 12/14 までに' }, { id: 'a', a: 'due', due: '2026-12-12', q: 'SI は 12/12 までに' }] }), { now: NOW, mkDlId: (() => { let n = 0; return () => 'n' + (++n); })() });
+  const a = st.s.find(x => x.id === 'a'), b = st.s.find(x => x.id === 'b'), c = st.s.find(x => x.id === 'c'), d = st.s.find(x => x.id === 'd'), e = st.s.find(x => x.id === 'e');
+  const si = st.dl.find(x => x.k === 'si_cut');
+  ok(a.dk === si.id && a.due === '2026-12-16' && a.aid && a.aid.how === 'link' && a.aid.q === 'SI カット 12/16', '⛓ 足した締め切りと名前の合う作業をつなぎ、期限をそろえる（🤖 札）', a);
+  ok(!b.dk && b.due === '2026-12-10' && !b.aid, '⛓ 人が入れた期限が違う作業はつながない', b);
+  ok(!e.dk, '⛓ 済みの作業はつながない');
+  ok(c.due === '2026-12-15' && c.aid && c.aid.how === 'due' && c.aid.prev.due === '', '📅 作業の期限を入れる（🤖 札・前の値）', c);
+  ok(d.due === '2026-12-11' && !d.aid, '📅 人が入れた期限は変えない', d);
+  ok(a.due === '2026-12-16', '📅 締め切りとつないだ作業の期限は締め切りに従う');
+  ok(r.changes.filter(x => x.kind === 'link').length === 1 && r.changes.some(x => x.kind === 'due') && r.changes.some(x => x.kind === 'duecand'), '変えた内容に link・due・duecand', r.changes);
+  ok(A.changeText({ kind: 'link', l: 'SI', k: 'si_cut', g: 0, d: '2026-12-16' }) === '「SI」をSI カットとつなぎ、期限を 12/16 に' && /期限はメールでは 12\/14/.test(A.changeText({ kind: 'duecand', l: 'P/L', d: '2026-12-14' })), '変えた内容の文（つなぐ・期限）');
+  // AI が入れたままの期限は新しいメールで入れ替え
+  A.apply(st, row({ steps: [{ id: 'c', a: 'due', due: '2026-12-17', q: 'INV は 12/17 に延びます' }] }, { id: 'c2' }), { now: NOW });
+  ok(c.due === '2026-12-17' && c.aid.c === 'c2' && c.aid.prev.due === '', '📅 AI が入れたままの期限は新しいメールで入れ替え');
+  ok(A.undo(st, 'due', 'c', NOW) && c.due === '' && !c.aid, '📅 元に戻す（期限を前の値へ）');
+  ok(A.undo(st, 'due', 'a', NOW) && !a.dk && a.due === '' && !a.aid, '⛓ 元に戻す（つなぎを外し期限も前へ）');
+  ok(A.confirm(st, 'due', 'a') === false, '札が無いものは確認できない');
+  // 足した締め切りを元に戻すと、つないだ作業も戻る
+  const st2 = { tpl: 'exp-fcl', s: [{ id: 'x', l: 'SI（船積指示）の提出' }], dl: [] };
+  A.apply(st2, row({ dls: [{ k: 'si_cut', g: -1, d: '2026-12-16', q: 'SI カット 12/16' }] }), { now: NOW, mkDlId: () => 'z1' });
+  ok(st2.s[0].dk === 'z1' && A.undo(st2, 'dl', 'z1', NOW) && !st2.s[0].dk && st2.s[0].due === '' && !st2.s[0].aid, '⛓ 足した締め切りを元に戻すと、つないだ作業も戻る', st2.s[0]);
+  // 往復：復路の締め切りは復路の作業とだけつなぐ
+  const two = { tpl: 'exp-fcl+imp-fcl', s: [{ id: 'o', l: '【往路】本船の入港' }, { id: 'p', l: '【復路】本船の入港' }], dl: [{ id: 'e0', k: 'eta', g: 0, d: '' }, { id: 'e1', k: 'eta', g: 1, d: '' }] };
+  A.apply(two, row({ dls: [{ k: 'eta', g: 1, d: '2027-01-05', q: '復路 ETA 1/5' }] }), { now: NOW });
+  ok(!two.s[0].dk && two.s[1].dk === 'e1' && two.s[1].due === '2027-01-05', '⛓ 往復の案件は同じ側の作業とだけつなぐ', two.s);
+}
 console.log(`\n${fail ? '❌' : '✅'} ops-ai：${pass} 件 OK / ${fail} 件 NG`);
 process.exit(fail ? 1 : 0);

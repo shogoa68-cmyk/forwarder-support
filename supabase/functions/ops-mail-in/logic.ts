@@ -410,6 +410,8 @@ export const MAIL_AI_PROMPT = [
   '  leg は往復の案件で往路なら out、復路なら back、分からない・往復でないなら空。',
   '・steps：作業の一覧（id: 名前）のうち、このメールで「済んだ」と分かる作業は action=done、相手の返事・対応を待つ状態になった作業は action=wait。',
   '  wait のときは waiting_for に待っている相手（会社名か人の名前を短く。メールに書いてある書き方で）。一覧に無い作業は書かない。',
+  '  作業ごとの期限（例「12/18 までに INV をお送りください」「SI は 20 日までに」）が書いてあれば、その作業の due に YYYY-MM-DD（年の決め方は deadlines と同じ）。',
+  '  済み・返事待ちではなく期限だけ分かったときは action=due。期限が書いていなければ due は空。締め切り（deadlines）と同じ日付でも、作業の期限としてはっきり書いてあれば入れてよい。',
   '・quote（根拠）は、そう判断したメール本文の文を、1 文字も変えずにそのまま写す（80 文字まで）。写せないものは書き出さない。',
   '・changes：このメールで、前の予定・条件から変わったこと（ETD・ETA・船名・カット日・本数・重さ・料金・届け先など）。',
   '  item は短い名前（例「ETD」「20ft の本数」「海上運賃」）、from は前の値（メールに書いてなければ空）、to は新しい値。決まっていない話・質問は書かない。',
@@ -426,8 +428,8 @@ export const MAIL_AI_SCHEMA = {
       type: { type: 'string', enum: [...AI_DL] }, leg: { type: 'string', enum: ['out', 'back', ''] }, date: { type: 'string' }, time: { type: 'string' }, quote: { type: 'string' },
     }, required: ['type', 'leg', 'date', 'time', 'quote'], additionalProperties: false } },
     steps: { type: 'array', items: { type: 'object', properties: {
-      id: { type: 'string' }, action: { type: 'string', enum: ['done', 'wait'] }, waiting_for: { type: 'string' }, quote: { type: 'string' },
-    }, required: ['id', 'action', 'waiting_for', 'quote'], additionalProperties: false } },
+      id: { type: 'string' }, action: { type: 'string', enum: ['done', 'wait', 'due'] }, waiting_for: { type: 'string' }, due: { type: 'string' }, quote: { type: 'string' },
+    }, required: ['id', 'action', 'waiting_for', 'due', 'quote'], additionalProperties: false } },
     changes: { type: 'array', items: { type: 'object', properties: {
       item: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, quote: { type: 'string' },
     }, required: ['item', 'from', 'to', 'quote'], additionalProperties: false } },
@@ -465,10 +467,12 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): 
   }).filter((x: any) => { const key = x.k + '|' + x.g; if (!x.k || !x.d || !x.q || seen.has(key)) return false; seen.add(key); return true; });
   const ids = new Set(stepIds);
   const sseen = new Set<string>();
-  const steps = (Array.isArray(o.steps) ? o.steps : []).slice(0, 30).map((x: any) => ({
-    id: String(x && x.id || ''), a: x && x.action === 'done' ? 'done' : x && x.action === 'wait' ? 'wait' : '',
-    wn: x && x.action === 'wait' ? squash(x.waiting_for).slice(0, 40) : '', q: qOk(x && x.quote),
-  })).filter((x: any) => { if (!x.a || !ids.has(x.id) || !x.q || sseen.has(x.id)) return false; sseen.add(x.id); return true; });
+  // 📅 due＝作業の期限（2026-12）。期限だけ分かったときは a='due'（日付が無ければ捨てる）
+  const steps = (Array.isArray(o.steps) ? o.steps : []).slice(0, 30).map((x: any) => {
+    const due = isYmdStr(x && x.due) ? String(x.due) : '';
+    const a = x && x.action === 'done' ? 'done' : x && x.action === 'wait' ? 'wait' : x && x.action === 'due' && due ? 'due' : '';
+    return Object.assign({ id: String(x && x.id || ''), a, wn: x && x.action === 'wait' ? squash(x.waiting_for).slice(0, 40) : '', q: qOk(x && x.quote) }, due ? { due } : {});
+  }).filter((x: any) => { if (!x.a || !ids.has(x.id) || !x.q || sseen.has(x.id)) return false; sseen.add(x.id); return true; });
   // ✏ メールに書いてあった変更（前→後）。根拠が本文に無いもの・新しい値が無いものは捨てる（作業カードへは入れない＝履歴に並べるだけ）
   const cseen = new Set<string>();
   const chg = (Array.isArray(o.changes) ? o.changes : []).slice(0, 12).map((x: any) => ({

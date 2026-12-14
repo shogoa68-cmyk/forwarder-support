@@ -372,6 +372,21 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await C('#opmModal .opm-ai-pop [data-opm="aiok"]'); await P.waitForTimeout(500);
     st = await opsOf('B1');
     ok('AI：［✓ 確認した］で札だけ外す（済みのまま）', st.s.find(x => x.id === sid).d && !st.s.find(x => x.id === sid).ai);
+    // 📅 作業の期限（2026-12）：札「🤖 期限」・根拠・元に戻す
+    { const tgt = st.s.find(x => !x.dk && !x.d && !x.due);
+      await P.evaluate(m => { window.__db.ops_chat.push(m); }, aiMail('A2d', true, { v: 1, sum: 'x', dls: [], steps: [{ id: tgt.id, a: 'due', wn: '', due: '2026-12-19', q: 'ブッキング確定しました。' }] }));
+      await P.evaluate(() => window.opsAiSync(true)); await P.waitForTimeout(700);
+      st = await opsOf('B1');
+      ok('AI 期限：作業の期限に入れる（札 aid）', st.s.find(x => x.id === tgt.id).due === '2026-12-19' && st.s.find(x => x.id === tgt.id).aid.how === 'due', st.s.find(x => x.id === tgt.id));
+      await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(600);
+      const tagSel = '#opmModal .opm-step .opm-ai-tag.is-due';
+      ok('AI 期限：作業に「🤖 期限」の札', /🤖 期限/.test(await T(tagSel) || ''), await T(tagSel));
+      await C(tagSel); await P.waitForTimeout(200);
+      ok('AI 期限：押すと「期限を 12/19 にしました」と根拠', /期限を 12\/19 にしました/.test(await T('#opmModal .opm-ai-pop') || '') && /ブッキング確定しました/.test(await T('#opmModal .opm-ai-pop') || ''), await T('#opmModal .opm-ai-pop'));
+      await C('#opmModal .opm-ai-pop [data-opm="aiundo"]'); await P.waitForTimeout(500);
+      st = await opsOf('B1');
+      ok('AI 期限：［元に戻す］で期限が空に戻る', !st.s.find(x => x.id === tgt.id).due && !st.s.find(x => x.id === tgt.id).aid);
+      if (!(await P.$('#opmModal .opm-dl-row'))) { await C('#opmModal [data-opm="dltoggle"]'); await P.waitForTimeout(200); } }
     // チャット：入れたもの・未確認の［反映する］
     await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(500);
     ok('AI：チャットに要点と「作業カードに入れました」', /ブッキング確定・CY カット 12\/18/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ai') || '') && /入れました/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="A1"] .omc-ai'));
