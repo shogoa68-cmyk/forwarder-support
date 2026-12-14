@@ -73,6 +73,48 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => document.querySelector('#hsaOut .hsa-apply[data-hs="8544.49"]').click()); await p.waitForTimeout(150);
   ok('置き換えもできる', await p.evaluate(() => document.getElementById('cond-hs').value === '8544.49'));
 
+  // 🤖 AI推定の札と見積書の注記（2026-12）
+  await p.evaluate(() => window.hsAiClose()); await p.waitForTimeout(100);
+  const tg = await p.evaluate(() => { const t = document.getElementById('hsAiTag'); return { ai: document.getElementById('cond-hs-ai').value, vis: !!(t && !t.hidden && t.getClientRects().length), flag: window.hsAiFlag(), cond: window.getConditions().hsAi }; });
+  ok('AI で入れると欄の横に「🤖 AI推定」の札・控え・hsAi=true', tg.ai === '8544.49' && tg.vis && tg.flag && tg.cond === true, tg);
+  await p.evaluate(() => { document.getElementById('qf-doc-en').value = '0'; window.openQuoteDoc(); }); await p.waitForTimeout(900);
+  const jp = await p.evaluate(() => { const n = document.querySelector('#qdPreview .qd-hs-ai'); return n && n.parentElement.textContent; });
+  ok('御見積書（日本語）：番号の横に「※AIによる推定（正式な分類は通関時に確定します）」', /8544\.49/.test(jp || '') && /※AIによる推定（正式な分類は通関時に確定します）/.test(jp || ''), jp);
+  await p.evaluate(() => { window.closeQuoteDoc && window.closeQuoteDoc(); document.getElementById('qf-doc-en').value = '1'; window.openQuoteDoc(); }); await p.waitForTimeout(900);
+  const en = await p.evaluate(() => (document.querySelector('#qdPreview .qd-hs-ai') || {}).textContent || '');
+  ok('御見積書（英語）：「* Estimated by AI (…customs clearance)」', /\* Estimated by AI \(final classification to be confirmed at customs clearance\)/.test(en), en);
+  await p.evaluate(() => { window.closeQuoteDoc && window.closeQuoteDoc(); document.getElementById('qf-doc-en').value = ''; }); await p.waitForTimeout(300);
+  await p.evaluate(() => window.openPreviewDirect()); await p.waitForTimeout(700);
+  const pv = await p.evaluate(() => { const m = document.getElementById('previewModal') || document.body; return /8544\.49　※AIによる推定（正式な分類は通関時に確定します）/.test(m.textContent); });
+  ok('画面のプレビュー：HSコードの横に「※AIによる推定」', pv);
+  await p.evaluate(() => { if (typeof window.closePreview === 'function') window.closePreview(); else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); }); await p.waitForTimeout(300);
+  if (process.env.OUT) {
+    await p.evaluate(() => window.openQuoteDoc()); await p.waitForTimeout(900);
+    const el = await p.$('#qdPreview .qd-hs-ai'); if (el) { await el.scrollIntoViewIfNeeded(); await p.screenshot({ path: process.env.OUT + '/hs-ai-note-' + W + '.png' }); }
+    await p.evaluate(() => window.closeQuoteDoc && window.closeQuoteDoc()); await p.waitForTimeout(300);
+    await p.evaluate(() => document.getElementById('cond-hs').scrollIntoView({ block: 'center' })); await p.waitForTimeout(200);
+    await p.screenshot({ path: process.env.OUT + '/hs-ai-tag-' + W + '.png' });
+  }
+  // 保存と開き直し
+  const saved = await p.evaluate(() => { const d = window.gatherAllData ? window.gatherAllData() : null; return d && d.fields && d.fields['cond-hs-ai']; });
+  ok('案件の保存データに控え（cond-hs-ai）が入る', saved === '8544.49', saved);
+  await p.evaluate(() => { const d = window.gatherAllData(); document.getElementById('cond-hs-ai').value = ''; window.hsAiSync(); window._applyQuoteData(d); }); await p.waitForTimeout(400);
+  ok('開き直しても札が出る', await p.evaluate(() => { const t = document.getElementById('hsAiTag'); return window.hsAiFlag() && t && !t.hidden; }));
+  // ✓ 確かめた
+  await p.evaluate(() => document.querySelector('#hsAiTag .hsa-tag-ok').click()); await p.waitForTimeout(150);
+  ok('［✓ 確かめた］で札と注記が消える（番号はそのまま）', await p.evaluate(() => document.getElementById('hsAiTag').hidden && !window.getConditions().hsAi && document.getElementById('cond-hs').value === '8544.49' && document.getElementById('cond-hs-ai').value === ''));
+  await p.evaluate(() => window.openQuoteDoc()); await p.waitForTimeout(900);
+  ok('確かめたあとの御見積書には注記を出さない', await p.evaluate(() => !document.querySelector('#qdPreview .qd-hs-ai') && /8544\.49/.test(document.getElementById('qdPreview').textContent)));
+  await p.evaluate(() => window.closeQuoteDoc && window.closeQuoteDoc()); await p.waitForTimeout(300);
+  // 人が書き直したら消える
+  await p.evaluate(() => window.hsAiApply('8544.42')); await p.waitForTimeout(100);
+  ok('もう一度 AI で入れると札が戻る', await p.evaluate(() => window.hsAiFlag() && !document.getElementById('hsAiTag').hidden));
+  await p.evaluate(() => { const e = document.getElementById('cond-hs'); e.value = '8544.42.000'; e.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(100);
+  ok('人が番号を書き直すと札が消え、控えも消える', await p.evaluate(() => !window.hsAiFlag() && document.getElementById('hsAiTag').hidden && document.getElementById('cond-hs-ai').value === ''));
+  await p.evaluate(() => { const e = document.getElementById('cond-hs'); e.value = '8544.42'; e.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(100);
+  ok('同じ番号に戻しても AI の推定には戻さない', await p.evaluate(() => !window.hsAiFlag()));
+  await p.evaluate(() => window.hsAiApply('8544.49')); await p.waitForTimeout(100);
+
   // 閲覧中
   await p.evaluate(() => { window.__vm = window.quoteIsViewMode; window.quoteIsViewMode = () => true; window.hsAiOpen(); });
   await p.waitForTimeout(200);

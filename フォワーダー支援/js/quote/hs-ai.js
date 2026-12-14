@@ -7,7 +7,8 @@
 //   ・送るのは窓の 2 つの欄の文だけ（お客様名・案件の中身は送らない）
 //   ・結果は目安。正式な分類は税関の事前教示・通関業者で確かめる旨を必ず出す
 //   ・AI が使えない（準備中・未ログイン）ときは理由を出し、WEBタリフへの近道だけ使える
-// 窓口：window.hsAiOpen()／hsAiClose()／hsAiApply(hs)（試験用）
+// 窓口：window.hsAiOpen()／hsAiClose()／hsAiApply(hs)（試験用）／hsAiFlag()／hsAiSync()／hsAiConfirm()
+//   AI で入れた番号は #cond-hs-ai に控え、欄の値と同じ間は見積書（PDF・プレビュー）に「AIによる推定」と書く（2026-12）
 // ============================================================
 (function () {
   'use strict';
@@ -151,6 +152,7 @@
     if (viewMode()) { toast('閲覧中は入れられません（編集を始めてください）', 'warn'); return false; }
     const el = $('cond-hs'); if (!el) return false;
     const prev = el.value;
+    const ai = $('cond-hs-ai'); if (ai) ai.value = hs;   // 「AI が入れた番号」として控える（見積書に「AIによる推定」と書く）
     el.value = hs;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -159,11 +161,58 @@
     return true;
   }
 
+  // ── 🤖 AI推定の札（2026-12）──────────────────────────────
+  //   #cond-hs-ai＝AI で入れた番号。欄（#cond-hs）の値と同じ間だけ「AI推定」。
+  //   人が番号を書き直すと控えを消す（印も消える）。番号はそのままで確かめたときは［✓ 確かめた］で消す。
+  const norm = v => String(v || '').replace(/\s+/g, '').toUpperCase();
+  function flag() {
+    const ai = $('cond-hs-ai'), hs = $('cond-hs');
+    return !!(ai && hs && norm(ai.value) && norm(ai.value) === norm(hs.value));
+  }
+  function sync() {
+    const hs = $('cond-hs'); if (!hs) return;
+    let tag = $('hsAiTag');
+    if (!flag()) { if (tag) tag.hidden = true; return; }
+    if (!tag) {
+      tag = document.createElement('span');
+      tag.id = 'hsAiTag'; tag.className = 'hsa-tag';
+      tag.innerHTML = '<span class="hsa-tag-lbl" title="AI で推測した番号です。見積書に「AIによる推定」と書きます">🤖 AI推定</span>' +
+        '<button type="button" class="hsa-tag-ok" title="WEBタリフなどで確かめたら押してください。見積書の「AIによる推定」の注記が消えます">✓ 確かめた</button>';
+      tag.querySelector('.hsa-tag-ok').addEventListener('click', confirmHs);
+    }
+    const anchor = $('hsAiBtn') || hs;
+    if (anchor.nextElementSibling !== tag) anchor.after(tag);
+    tag.hidden = false;
+    const ok = tag.querySelector('.hsa-tag-ok');
+    if (ok) { ok.disabled = viewMode(); }
+  }
+  function confirmHs() {
+    if (viewMode()) { toast('閲覧中は変えられません（編集を始めてください）', 'warn'); return false; }
+    const ai = $('cond-hs-ai'); if (!ai || !ai.value) return false;
+    ai.value = '';
+    ai.dispatchEvent(new Event('input', { bubbles: true }));
+    ai.dispatchEvent(new Event('change', { bubbles: true }));
+    sync();
+    toast('✓ HS コードを確かめた番号にしました（見積書の「AIによる推定」の注記を外しました）', 'success', 4000);
+    const hs = $('cond-hs'); if (hs) hs.focus();
+    return true;
+  }
+  // 人が番号を書き直したら、AI の控えを消す（同じ番号に戻しても、AI の推定には戻さない）
+  document.addEventListener('input', e => {
+    if (!e.target || e.target.id !== 'cond-hs') return;
+    const ai = $('cond-hs-ai');
+    if (ai && ai.value && !flag()) ai.value = '';
+    sync();
+  }, true);
+  window.hsAiFlag = flag;
+  window.hsAiSync = sync;
+  window.hsAiConfirm = confirmHs;
+
   window.hsAiOpen = open;
   window.hsAiClose = close;
   window.hsAiApply = apply;
 
-  function init() { if (!mountBtn()) return; }
+  function init() { if (!mountBtn()) return; sync(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(init, 0)); else setTimeout(init, 0);
   window.addEventListener('load', init);
 })();
