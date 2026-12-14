@@ -118,8 +118,8 @@ html.editor-v2 #tab-quote-make .qrc-drawer { height: auto; min-height: 0; }
 /* ---- 申し送り：入力欄は下に固定（2 行・主ボタン［送る］）---- */
 #tab-quote-make #qspPane-chat.is-active { flex-direction: column; flex: 1 1 auto; min-height: 0; }
 #tab-quote-make .qsp-chat-wrap { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; height: 100%; }
-#tab-quote-make .qsp-chat-list { flex: 1 1 auto; overflow: auto; padding: 12px 16px; }
-#tab-quote-make .qsp-chat-input-row { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--rr-line); background: var(--surface, #fff); }
+#tab-quote-make .qsp-chat-list { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 16px; }
+#tab-quote-make .qsp-chat-input-row { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px; border-top: 0; border-bottom: 1px solid var(--rr-line); background: var(--surface, #fff); }
 #tab-quote-make .qsp-chat-input-row textarea { flex: 1 1 auto; min-height: 60px; font-size: var(--text-sm, 13px); border: 1px solid var(--rr-line); border-radius: 8px; padding: 8px 10px; font-family: inherit; resize: none; }
 #tab-quote-make .qsp-chat-input-row .cp-chat-send { height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--rr-pri); color: #fff; font-family: inherit; font-size: var(--text-base, 14px); font-weight: 700; cursor: pointer; }
 #tab-quote-make .qsp-chat-list .cp-chat-item { font-size: var(--text-sm, 13px); }
