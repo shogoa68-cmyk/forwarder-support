@@ -158,6 +158,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('M1', 'yamada@cust.jp', true));
   await p.waitForTimeout(300);
   ok('届いたメールがすぐ一覧に出る（Realtime）', /ブッキング確定しました/.test(await txt('#omcList') || ''));
+  // 新しい順（最新が上・2026-12 ユーザーの要望）。書く欄は一覧の上
+  ok('並び：新しい順（届いたメールが先頭・前の書き込みはその下）', await p.evaluate(() => { const a = [...document.querySelectorAll('#omcList .omc-m')]; return a.length === 2 && a[0].classList.contains('is-mail') && a[1].classList.contains('is-note'); }));
+  ok('並び：書く欄は一覧の上', await p.evaluate(() => !!(document.getElementById('omcSend').compareDocumentPosition(document.getElementById('omcList')) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  ok('一覧は外へスクロールを逃がさない（overscroll-behavior: contain）', await p.evaluate(() => getComputedStyle(document.getElementById('omcList')).overscrollBehaviorY === 'contain'));
   ok('差出人・件名・宛先（案件のアドレスは出さない）', await p.evaluate(() => { const m = document.querySelector('#omcList .omc-m.is-mail'); return /山田/.test(m.querySelector('.omc-who').textContent) && /Re: ブッキング/.test(m.querySelector('.omc-subj').textContent) && !/c-k7f3q9x2ab/.test(m.querySelector('.omc-cc').textContent); }));
   ok('本文の URL はリンク', !!(await p.$('#omcList .omc-m.is-mail .omc-body a[href="https://example.com/bk"]')));
   ok('引用は畳んで始まる', !(await p.$('#omcList .omc-quoted')) && /引用を表示/.test(await txt('#omcList .omc-q-tog') || ''));
@@ -404,6 +408,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('見積：申し送りに［✉️ アドレスを発行］の帯', !!(await P.$('#qspMailStrip [data-omc="qissue"]')), await T('#qspMailStrip'));
     const order = await P.evaluate(() => [...document.querySelectorAll('#qspChatList .cp-chat-item')].map(e => e.classList.contains('cp-chat-item--mail') ? 'M' : e.querySelector('.cp-chat-body').textContent));
     ok('見積：届いたメールを申し送りと時間の順に並べる（新しい順）', JSON.stringify(order) === JSON.stringify(['回答そろった', 'M', '先に AIR も聞く']), order);
+    ok('見積：書く欄は一覧の上（新しい順なので最新のすぐそば）', await P.evaluate(() => { const i = document.querySelector('#qspPane-chat .qsp-chat-input-row'), l = document.getElementById('qspChatList'); return !!i && !!(i.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING) && getComputedStyle(l).overscrollBehaviorY === 'contain'; }));
+    // 案件プレビュー（一覧から開く）の「💬 チャット」も新しい順
+    await P.evaluate(() => window.cloudPreviewPreset('B3')); await P.waitForTimeout(1200);
+    await P.evaluate(() => window.cpSwitchRightPane('chat')); await P.waitForTimeout(600);
+    const cpOrder = await P.evaluate(() => [...document.querySelectorAll('#cpChatList .cp-chat-item .cp-chat-body')].map(e => e.textContent));
+    ok('プレビュー：申し送りは新しい順・書く欄は上', JSON.stringify(cpOrder) === JSON.stringify(['回答そろった', '先に AIR も聞く']) && await P.evaluate(() => !!(document.querySelector('#cpPane_chat .cp-chat-input-row').compareDocumentPosition(document.getElementById('cpChatList')) & Node.DOCUMENT_POSITION_FOLLOWING)), cpOrder);
+    await P.evaluate(() => window.closeCloudPreview()); await P.waitForTimeout(300);
     ok('見積：メールは差出人（マスターの担当者）と件名', /サブコン：Y運送/.test(await T('#qspChatList .cp-chat-item--mail') || '') && /見積回答/.test(await T('#qspChatList .cp-chat-item--mail') || ''), await T('#qspChatList .cp-chat-item--mail'));
     await C('#qspMailStrip [data-omc="qissue"]'); await P.waitForTimeout(500);
     const mb = await P.evaluate(() => window.__db.ops_mailboxes || []);

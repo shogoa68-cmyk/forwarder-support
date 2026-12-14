@@ -1408,11 +1408,11 @@
           '<div class="ccc-panel" hidden>' +
             '<div class="ccc-panelbar"><button type="button" class="ccc-expand" onclick="event.stopPropagation();dashExpandCardChat(this)" title="申し送りを大きく表示">⤢ 拡大</button></div>' +
             '<div class="ccc-mailstrip"></div>' +
-            '<div class="ccc-list">' + _chatListHtml + '</div>' +
-            '<div class="ccc-compose">' +
+            '<div class="ccc-compose">' +   // 新しい順（最新が上）なので、書く欄は一覧の上
               '<input type="text" class="ccc-input" placeholder="申し送りを入力…" onkeydown="dashCardChatKey(event,this)">' +
               '<button type="button" class="ccc-send" onclick="dashPostCardComment(this)">送信</button>' +
             '</div>' +
+            '<div class="ccc-list">' + _chatListHtml + '</div>' +
           '</div>' +
         '</div>';
 
@@ -5273,9 +5273,9 @@
           '<button type="button" class="ccc-modal-close" title="閉じる（Esc）">✕</button></div>' +
         '<div class="cloud-card-chat ccc-open" data-cid="' + escHtml(id) + '">' +
           '<div class="ccc-mailstrip"></div>' +
-          '<div class="ccc-list ccc-list--big">' + _cardThreadHtml(s.rows) + '</div>' +
           '<div class="ccc-compose"><input type="text" class="ccc-input" placeholder="申し送りを入力…" onkeydown="dashCardChatKey(event,this)">' +
             '<button type="button" class="ccc-send" onclick="dashPostCardComment(this)">送信</button></div>' +
+          '<div class="ccc-list ccc-list--big">' + _cardThreadHtml(s.rows) + '</div>' +
         '</div>' +
       '</div>';
     (document.getElementById('tab-quote-make') || document.body).appendChild(w);   // 見積タブ内のスタイル（チャットの見た目）を使うためタブ内に置く
@@ -5536,7 +5536,7 @@
       return;
     }
     _renderComments(data || []);
-    wrap.scrollTop = wrap.scrollHeight;
+    wrap.scrollTop = 0;   // 新しい順なので先頭（最新）へ
   }
 
   function _renderComments(rows) {
@@ -5546,7 +5546,8 @@
       wrap.innerHTML = '<span class="cp-chat-empty">まだコメントはありません</span>';
       return;
     }
-    wrap.innerHTML = rows.map(r => {
+    // 新しい投稿が上（取得は古い順のまま、表示のときだけ反転・2026-12）
+    wrap.innerHTML = rows.slice().reverse().map(r => {
       const isMine = _cloudUser && r.created_by === _cloudUser.email;
       const rawName = _nameFor(r.created_by);
       const name = escHtml(rawName);

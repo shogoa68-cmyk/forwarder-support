@@ -6802,7 +6802,7 @@ body.qp-dash-active #quoteActionDock { display: none !important; }
 #tab-quote-make #qpdListWrap .cloud-card-chat.ccc-open .ccc-toggle .ccc-preview { display: none; }
 #tab-quote-make #qpdListWrap .ccc-panel { margin-top: var(--sp-6); }
 #tab-quote-make #qpdListWrap .ccc-list {
-  max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-6);
+  max-height: 160px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--sp-6);
   padding: var(--sp-6); background: var(--card-bg); border-radius: var(--r-6);
 }
 #tab-quote-make #qpdListWrap .ccc-list .cp-chat-item { font-size: var(--fs-12); }
@@ -9513,6 +9513,8 @@ body.qp-dash-active #quoteActionDock { display: none !important; }
   background: var(--card-bg);
   align-items: flex-end;
 }
+#tab-quote-make .cp-chat-input-row--top { border-top: 0; border-bottom: 1px solid var(--c-e8d8c0); }   /* 新しい順で一覧の上に置いたとき */
+#tab-quote-make .cp-chat-list { overscroll-behavior: contain; }
 #tab-quote-make .cp-chat-input {
   flex: 1;
   font-size: .82rem;
@@ -10738,7 +10740,10 @@ button.um-memberno--empty:hover { background: var(--accent-lt); border-color: #c
 }
 #tab-quote-make .qsp-chat-input-row {
   flex-shrink: 0;
+  border-top: 0;   /* 新しい順なので一覧の上（2026-12） */
+  border-bottom: 1px solid var(--c-e8d8c0);
 }
+#tab-quote-make .qsp-chat-list { overscroll-behavior: contain; }
 
 /* ========== シナリオ比較 ========== */
 
@@ -11832,12 +11837,12 @@ body.is-row-dragging { cursor: grabbing; user-select: none; }
 #tab-quote-make #cccModal .ccc-modal-head small { font-weight: 400; color: #777; margin-left: 4px; word-break: break-all; }
 #tab-quote-make #cccModal .ccc-modal-close { margin-left: auto; border: none; background: none; cursor: pointer; font-size: 16px; color: inherit; }
 #tab-quote-make #cccModal .cloud-card-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 16px 14px; margin: 0; border: none; }
-#tab-quote-make #cccModal .ccc-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-8); padding: var(--sp-8); background: var(--card-bg); border-radius: var(--r-6); font-size: 14px; }
+#tab-quote-make #cccModal .ccc-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--sp-8); padding: var(--sp-8); background: var(--card-bg); border-radius: var(--r-6); font-size: 14px; }
 #tab-quote-make #cccModal .ccc-list .cp-chat-item { font-size: var(--fs-13, 13px); }
 #tab-quote-make #cccModal .ccc-list .cp-chat-meta { font-size: var(--fs-11); color: var(--c-8a7a64); margin-bottom: 2px; }
 #tab-quote-make #cccModal .ccc-list .cp-chat-body { color: var(--text); white-space: pre-wrap; word-break: break-word; }
 #tab-quote-make #cccModal .ccc-list .cp-chat-item--mine .cp-chat-body { background: var(--amber-94); border-radius: var(--r-5); padding: var(--sp-3) var(--sp-6); }
-#tab-quote-make #cccModal .ccc-compose { display: flex; gap: var(--sp-6); margin-top: var(--sp-8); }
+#tab-quote-make #cccModal .ccc-compose { display: flex; gap: var(--sp-6); margin-bottom: var(--sp-8); flex: none; }
 #tab-quote-make #cccModal .ccc-input { flex: 1; min-width: 0; padding: var(--sp-6) var(--sp-8); border: 1px solid var(--c-d5c8b0); border-radius: var(--r-6); font-size: var(--fs-13, 13px); }
 #tab-quote-make #cccModal .ccc-send { padding: var(--sp-6) var(--sp-12); border: none; border-radius: var(--r-6); background: var(--text-muted); color: var(--surface); font-size: var(--fs-13, 13px); cursor: pointer; white-space: nowrap; }
 #tab-quote-make #cccModal .ccc-send:hover { background: var(--accent); }

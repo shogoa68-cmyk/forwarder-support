@@ -30,7 +30,7 @@
 .omc-flash { margin: 6px 0 0; color: #166534; font-size: 13px; }
 
 /* 一覧 */
-.omc-list { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; background: var(--surface-2, #f8fafc); }
+.omc-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 12px 16px; background: var(--surface-2, #f8fafc); }
 .omc-empty { margin: 24px 0; text-align: center; color: var(--text-muted, #667085); }
 .omc-empty.is-err { color: #b42318; }
 .omc-ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -60,8 +60,8 @@
 .omc-q-tog { margin-top: 6px; font-size: 12px; }
 .omc-quoted { margin-top: 4px; padding: 6px 10px; border-left: 3px solid var(--border, #d0d5dd); color: var(--text-muted, #475467); font-size: 12px; line-height: 1.5; max-height: 320px; overflow: auto; word-break: break-word; }
 
-/* 書き込み */
-.omc-send { padding: 10px 16px 14px; border-top: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); }
+/* 書き込み（新しい順なので一覧の上・2026-12） */
+.omc-send { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); }
 .omc-send textarea { width: 100%; box-sizing: border-box; min-height: 52px; resize: vertical; padding: 8px 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; font: inherit; }
 .omc-send-r { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .omc-send-r small { flex: 1; color: var(--text-muted, #667085); font-size: 12px; }
@@ -141,7 +141,7 @@
 /* 📤 チャットからメールを送る（2026-12） */
 .omc-m.is-sent { border-left: 3px solid var(--accent, #2f6fb2); background: var(--surface-2, #f5f8fc); }
 .omc-reply { margin-top: 6px; }
-.omc-comp { padding: 10px 16px; border-top: 1px solid var(--border, #e2e6ec); background: var(--surface-2, #f7f9fc); max-height: 60vh; overflow: auto; }
+.omc-comp { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--border, #e2e6ec); background: var(--surface-2, #f7f9fc); max-height: 50vh; overflow: auto; overscroll-behavior: contain; }
 .omc-comp[hidden] { display: none; }
 .omc-comp-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .omc-from { font-size: 13px; margin-bottom: 8px; }
@@ -160,3 +160,7 @@
   .omc-comp-acts .opm-btn, .omc-mail-btn { min-height: 44px; }
   .omc-cf input, .omc-sform input { min-height: 40px; }
 }
+
+/* 申し送り・チャットは新しい順（最新が上・2026-12）：書く欄を一覧の上に置いたので、すき間を下側へ。
+   （quote.css／theme-industry.css の margin-top を、ここで上書きする＝テーマの生成に影響しない） */
+#tab-quote-make #qpdListWrap .cloud-card-chat .ccc-compose { margin-top: 0; margin-bottom: var(--sp-6, 6px); }
