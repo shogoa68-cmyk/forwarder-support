@@ -899,7 +899,7 @@ function calcPalletize() {
 
   const wrap = document.getElementById('pal-rows-wrap');
   const rowEls = wrap.querySelectorAll('.calc-multi-row');
-  const cargo = [];
+  const cargo = [], skipped = [];
   for (const row of rowEls) {
     const blInput = parseFloat(row.querySelector('[data-key="l"]').value);
     const bwInput = parseFloat(row.querySelector('[data-key="w"]').value);
@@ -907,13 +907,15 @@ function calcPalletize() {
     const weight  = parseFloat(row.querySelector('[data-key="weight"]').value) || 0;
     const totInput = parseInt(row.querySelector('[data-key="total"]').value, 10);
     const tot = isNaN(totInput) ? 0 : totInput;
-    if (_badDims(blInput,bwInput,bhInput)) continue;
+    // 寸法が足りない（0・マイナス）行は外す。入力のある行を外したときは知らせる（以前は黙って外していた）
+    if (_badDims(blInput,bwInput,bhInput)) { if (_rowHasInput(row)) skipped.push([...rowEls].indexOf(row) + 1); continue; }
     const meta = getRowMeta(row);
     // mm 換算で計算式に投入
     const bl = blInput * factor, bw = bwInput * factor, bh = bhInput * factor;
     cargo.push({ bl, bw, bh, blInput, bwInput, bhInput, weight, qty: tot > 0 ? tot : 1, rowNoStack: meta.stack === 'ng', ...meta });
   }
   if (cargo.length === 0) { quoteShowToast('⚠️ 箱の寸法を入力してください', 'warning'); return; }
+  _warnSkipped(skipped);
   if (!window.Vanning3D) { quoteShowToast('⚠️ 3D計算モジュールを読み込めませんでした', 'error'); return; }
 
   const { bins, leftoverByOrig } = _packPalletsLayered(cargo, pw, pd, maxH, undefined, { maxWeight });
@@ -1370,20 +1372,22 @@ function calcVanning() {
   // 行データを収集（段積み可否は per-row）。cm 換算で計算式に投入
   const wrap    = document.getElementById('van-rows-wrap');
   const rowEls  = wrap.querySelectorAll('.calc-multi-row');
-  const cargo   = [];
+  const cargo   = [], skipped = [];
   for (const row of rowEls) {
     const blInput = parseFloat(row.querySelector('[data-key="l"]').value);
     const bwInput = parseFloat(row.querySelector('[data-key="w"]').value);
     const bhInput = parseFloat(row.querySelector('[data-key="h"]').value);
     const bkg     = parseFloat(row.querySelector('[data-key="weight"]').value) || 0;
     const qty     = Math.max(0, parseInt(row.querySelector('[data-key="qty"]').value) || 0);
-    if (_badDims(blInput,bwInput,bhInput)) continue;
+    // 寸法が足りない（0・マイナス）行は外す。入力のある行を外したときは知らせる（以前は黙って外していた）
+    if (_badDims(blInput,bwInput,bhInput)) { if (_rowHasInput(row)) skipped.push([...rowEls].indexOf(row) + 1); continue; }
     const meta = getRowMeta(row);
     const rowNoStack = globalNoStack || meta.stack === 'ng';
     const bl = blInput * factor, bw = bwInput * factor, bh = bhInput * factor;
     cargo.push({ bl, bw, bh, blInput, bwInput, bhInput, bkg, qty, rowNoStack, ...meta });
   }
   if (cargo.length === 0) { quoteShowToast('⚠️ 貨物の寸法を入力してください', 'warning'); return; }
+  _warnSkipped(skipped);
 
   // ── 単品モード（従来動作 + SVG）──────────────────────────
   if (cargo.length === 1) {
@@ -1483,7 +1487,7 @@ function calcVanning() {
       r.bkg>0?`${r.bkg}kg`:'',
       r.packing,
       r.rowNoStack?'段積み不可':'',
-      `× ${r.qty}個`
+      `× ${r.qty || 1}個`   // 個数が空の行は 1 個として計算している（小計と同じ数を出す。以前は「× 0個」と出ていた）
     ]);
     return `
     <div style="margin-bottom:6px;">

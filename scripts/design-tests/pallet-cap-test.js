@@ -43,5 +43,8 @@ chk('大きすぎる箱の積み残しは従来どおりの知らせ', /寸法�
 // 自分で入れたパレットの大きさが 0・マイナスのときは「パレットサイズを入力してください」（以前は「箱が大きすぎます」と出ていた）
 run([{ l: 300, w: 200, h: 150, weight: 5, total: 10, stack: 'ok' }], { 'pal-size': val('custom'), 'pal-pw': val('0'), 'pal-pd': val('-1100') });
 chk('パレットの大きさが 0・マイナスなら、大きさを入れるよう知らせる', toasts.some(t => /パレットサイズを入力/.test(t)) && !toasts.some(t => /大きすぎ/.test(t)), toasts);
+// 寸法がマイナスの箱の行を外したときは知らせる（以前は黙って外していた）
+run([{ l: -300, w: 200, h: 150, weight: 5, total: 10, stack: 'ok' }, { l: 300, w: 200, h: 150, weight: 5, total: 10, stack: 'ok' }]);
+chk('寸法がマイナスの行を外したときは「行1 は…合計に入れていません」と知らせる', toasts.some(m => /行1 は/.test(m)), toasts);
 console.log(ng ? `\n${ng} 件 NG` : '\nすべて OK');
 process.exit(ng ? 1 : 0);
