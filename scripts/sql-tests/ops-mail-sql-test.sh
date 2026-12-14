@@ -40,6 +40,9 @@ grant execute on function public.is_team_member(), public.get_my_role() to anon,
 insert into public.allowed_emails values ('admin@example.com','admin'), ('member@example.com','member');
 alter default privileges in schema public grant all on tables to anon, authenticated;
 create publication supabase_realtime;
+create table public.app_settings (key text primary key, value jsonb not null default '{}'::jsonb);
+revoke all on public.app_settings from anon, authenticated;
+insert into public.app_settings values ('mail_brand', '{"company":"JCT"}');
 SQL
 
 for i in 1 2; do $PSQL -f "$ROOT/docs/sql/ops-mail.sql" >/dev/null; done
@@ -154,6 +157,14 @@ check "チーム外は置けない" "new row violates row-level security policy"
 check "ほかの人が置いたものは消せない" "0" "$(asu admin@example.com $U2 "with d as (delete from storage.objects where name='out/q_1/u1/1_a.pdf' returning 1) select count(*) from d;")"
 check "受け取ったメールの添付は消せない" "0" "$(asu member@example.com $U1 "with d as (delete from storage.objects where name='q_1/a.pdf' returning 1) select count(*) from d;")"
 check "置いた本人は消せる" "1" "$(asu member@example.com $U1 "with d as (delete from storage.objects where name='out/q_1/u1/1_a.pdf' returning 1) select count(*) from d;")"
+
+# ⑩ 本人の会社アドレス（cc_addr）・チームの設定を関数が読める
+check "本人の会社アドレスを決められる（小文字・空白を除く）" "yamada@jctyo.co.jp" "$(as authenticated member@example.com "update ops_mail_senders set cc_addr=' Yamada@JCTYO.co.jp ' where email='member@example.com' returning cc_addr;")"
+check "空にすると無し（null）" "t" "$(as authenticated member@example.com "update ops_mail_senders set cc_addr='' where email='member@example.com' returning cc_addr is null;")"
+check "形のおかしいアドレスは入れられない" "ops_mail_senders: bad cc_addr" "$(as authenticated member@example.com "update ops_mail_senders set cc_addr='yamada@' where email='member@example.com';" | sed -E 's/^ERROR:  //')"
+check "改行を混ぜたアドレスは入れられない" "ops_mail_senders: bad cc_addr" "$(as authenticated member@example.com "update ops_mail_senders set cc_addr=E'a@x.jp\\nBcc: b@y.jp' where email='member@example.com';" | sed -E 's/^ERROR:  //')"
+check "送信の関数（service_role）はチームの設定を読める" "1" "$(as service_role '' "select count(*) from app_settings where key='mail_brand';")"
+check "送信の関数（service_role）はチームの設定を書けない" "permission denied" "$(as service_role '' "update app_settings set value='{}';" | err)"
 
 echo "ops-mail SQL：$PASS 件 OK / $FAIL 件 NG"
 [ "$FAIL" = 0 ]

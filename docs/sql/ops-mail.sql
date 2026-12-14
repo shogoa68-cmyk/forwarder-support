@@ -11,6 +11,7 @@
 --   ⑦ 新着メールの読んだ記録（ops_mail_reads）：2026-12 追加。
 --   ⑧ 「対応した」の記録（ops_chat.handled）：2026-12 追加。⑥ のあとに実行する。
 --   ⑨ チャットから送るメールの添付（保存領域の out/ に置く・消す許可）：2026-12 追加。③ のあとに実行する。
+--   ⑩ 送ったメールを受け取った人が不審に思わないように（本人の会社アドレス cc_addr・チームの設定 mail_brand を関数が読む）：2026-12 追加。④ のあとに実行する。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -288,3 +289,23 @@ create policy "omail obj out insert" on storage.objects for insert to authentica
 drop policy if exists "omail obj out delete" on storage.objects;
 create policy "omail obj out delete" on storage.objects for delete to authenticated
   using (bucket_id = 'ops-mail' and name like 'out/%' and owner_id = (auth.uid())::text and public.is_team_member());
+
+-- ---------- ⑩ 送ったメールを受け取った人が不審に思わないように（2026-12） ----------
+-- ・メンバーごとに「本人の会社のアドレス」（例 yamada@jctyo.co.jp）を持つ＝送るメールの CC に入れ、署名に書く
+-- ・チームの設定 app_settings の key='mail_brand'＝{company:会社名, sig:署名と案内文を付けるか, footer:ひな形, cc:本人の会社アドレスを CC に入れるか}
+--   （書けるのは管理者だけ＝docs/sql/app-settings.sql の決まり）を、送信の関数（service_role）が読めるようにする
+alter table public.ops_mail_senders add column if not exists cc_addr text;
+create or replace function public.ops_mail_senders_cc() returns trigger language plpgsql as $$
+begin
+  new.cc_addr := nullif(lower(btrim(coalesce(new.cc_addr, ''))), '');
+  if new.cc_addr is not null and (length(new.cc_addr) > 254 or new.cc_addr !~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$' or new.cc_addr ~ '\.\.') then
+    raise exception 'ops_mail_senders: bad cc_addr';
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_ops_mail_senders_cc on public.ops_mail_senders;
+create trigger trg_ops_mail_senders_cc before insert or update on public.ops_mail_senders
+  for each row execute function public.ops_mail_senders_cc();
+do $$ begin
+  if to_regclass('public.app_settings') is not null then grant select on public.app_settings to service_role; end if;
+end $$;

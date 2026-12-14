@@ -167,6 +167,65 @@ export function mailFileAlive(row: any, nowMs: number): boolean {
   return !t || nowMs - t <= ATT_DAYS * 86400000;
 }
 
+// ---- 🏢 受け取った人が不審に思わないように（2026-12）----
+// チームの設定 app_settings key='mail_brand'＝{ company:会社名, sig:署名と案内文を付けるか（既定 付ける）, footer:ひな形（空なら既定）, cc:本人の会社アドレスを CC に入れるか（既定 入れる） }
+// 設定が無い（会社名が空）ときは、今までどおり何も足さない
+export const FOOT_DEFAULT = [
+  '――――――――――',
+  '{会社名}',
+  '{名前}',
+  '{会社アドレス}',
+  '',
+  '※このメールは{会社名}の案件連絡用アドレス（{送信元}）からお送りしています。ご返信は、このメールにそのまま返信してください。',
+  '※担当者の会社のアドレス（{会社アドレス}）にも写し（CC）をお送りしています。',
+].join('\n');
+export const FOOT_MAX = 1500;
+export function brandOf(v: any): { company: string; sig: boolean; footer: string; cc: boolean } {
+  const o = v && typeof v === 'object' ? v : {};
+  return { company: cleanName(o.company).slice(0, 40), sig: o.sig !== false, footer: String(o.footer == null ? '' : o.footer).replace(/\r\n?/g, '\n').slice(0, FOOT_MAX), cc: o.cc !== false };
+}
+// 相手に見える名前：会社名がまだ入っていなければ「山田 太郎（株式会社JCT）」
+export function brandName(name: unknown, company: unknown): string {
+  const n = cleanName(name), c = cleanName(company);
+  if (!c) return n;
+  if (!n) return c;
+  const sq = (t: string) => t.replace(/\s+/g, '').toLowerCase();
+  return sq(n).includes(sq(c)) ? n : cleanName(n + '（' + c + '）');
+}
+// 本人の会社アドレス（CC に入れる先）として使えるか。受け取り用ドメインのアドレスは使えない
+export function ccAddrOk(a: unknown, ownDomain: string): boolean {
+  const s = String(a == null ? '' : a).trim().toLowerCase();
+  const own = String(ownDomain || '').toLowerCase();
+  return !!s && isEmail(s) && !(own && (s.endsWith('@' + own) || s.endsWith('.' + own)));
+}
+// 署名・案内文：{会社名}{名前}{会社アドレス}{送信元} を埋める。値が空の差し込みがある行は、行ごと省く
+export function renderFooter(tpl: string, vars: { company: string; name: string; ccAddr: string; from: string }): string {
+  const map: Record<string, string> = { '会社名': vars.company || '', '名前': vars.name || '', '会社アドレス': vars.ccAddr || '', '送信元': vars.from || '' };
+  const out: string[] = [];
+  for (const line of String(tpl || '').replace(/\r\n?/g, '\n').split('\n')) {
+    let empty = false;
+    const t = line.replace(/\{(会社名|名前|会社アドレス|送信元)\}/g, (_m, k) => { const v = map[k]; if (!v) empty = true; return v; });
+    if (!empty) out.push(t);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, FOOT_MAX);
+}
+// 送る前にまとめて決める：相手に見える名前・足す CC・本文の後ろに付ける文
+export function applyBrand(p: { brand: any; name: string; ccAddr?: string | null; fromAddr: string; to: string[]; cc: string[]; ownDomain: string }): { name: string; cc: string[]; addCc: string; foot: string } {
+  const b = brandOf(p.brand);
+  const ca = ccAddrOk(p.ccAddr, p.ownDomain) ? String(p.ccAddr).trim().toLowerCase() : '';
+  const cc = p.cc.slice();
+  let addCc = '';
+  if (b.cc && ca && !p.to.includes(ca) && !cc.includes(ca)) { cc.push(ca); addCc = ca; }
+  if (!b.company) return { name: cleanName(p.name), cc, addCc, foot: '' };
+  const name = brandName(p.name, b.company);
+  const foot = b.sig ? renderFooter(b.footer.trim() ? b.footer : FOOT_DEFAULT, { company: b.company, name: cleanName(p.name), ccAddr: (b.cc && ca) ? ca : '', from: p.fromAddr }) : '';
+  return { name, cc, addCc, foot };
+}
+// 本文に署名・案内文をつなぐ（本文の最後の空行はそろえる）
+export function withFooter(body: string, foot: string): string {
+  return foot ? String(body || '').replace(/\s+$/, '') + '\n\n' + foot : String(body || '');
+}
+
 // 送信サービス（Resend）に渡す形。attachments＝{ filename, path（期限つきのリンク） }
 export function resendPayload(p: { from: string; to: string[]; cc: string[]; replyTo: string; subject: string; text: string; messageId: string; inReplyTo?: string; attachments?: { filename: string; path: string }[] }): any {
   const headers: Record<string, string> = { 'Message-ID': p.messageId };
@@ -177,9 +236,11 @@ export function resendPayload(p: { from: string; to: string[]; cc: string[]; rep
   return o;
 }
 // チャットに残す 1 行（kind='sent'）。files＝付けたファイル（受け取ったメールと同じ形 {n,s,t,p}）
-export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[] }): any {
+export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string }): any {
   const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length, known: true };
   if (p.files && p.files.length) mail.files = p.files;
+  if (p.foot) mail.foot = p.foot;          // 本文の後ろに付けた署名・案内文（チャットでは畳んで見せる）
+  if (p.addCc) mail.autoCc = p.addCc;      // 自動で CC に入れた本人の会社アドレス
   return { target: p.target, kind: 'sent', body: p.body, mid: p.mid, created_by: p.by, mail };
 }
 // 送信サービスの返事のエラーを、画面に出す記号へ
