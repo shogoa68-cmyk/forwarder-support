@@ -1720,6 +1720,9 @@
     { value: '', label: '（未設定）' }, { value: '通常取引', label: '通常取引' }, { value: '業務委託', label: '業務委託契約' },
   ] };
   const _VIA_FIELD = { key: 'via', label: '経由する同業者', via: true };
+  // お客様とサブコンを兼ねる会社（2026-12・master-twin.js）：もう一方の種別の登録と「同じ会社」としてつなぐ（名前が違ってもよい）
+  const _TWIN_CUST = { key: 'twin', label: '同じ会社（サブコンとしての登録）', twin: true, placeholder: 'この会社がサブコンとしても動くとき、サブコンのマスター名を選ぶ' };
+  const _TWIN_SV = { key: 'twin', label: '同じ会社（お客様としての登録）', twin: true, placeholder: 'この会社がお客様としても動くとき、お客様のマスター名を選ぶ' };
   const _CHILDREN_FIELD = { key: 'viaChildren', label: '先のお客様（この同業者のお客様）', children: true };
   // 先のお客様（直下）の名前一覧
   // 経由する同業者の名前は、保存した時点の名前のまま持つ。同業者のマスター名を変えたり別名にしたりしても先のお客様が外れないよう、代表名にそろえて読む
@@ -1773,6 +1776,7 @@
       _CONTRACT_FIELD,
       _VIA_FIELD,
       _CHILDREN_FIELD,
+      _TWIN_CUST,
       // 紹介元（誰かから紹介されたお客様）。お客様・サブコンのマスター名が候補に出る（人の名前・マスターに無い会社名もそのまま入力できる）
       { key: 'referrer',     label: '紹介元（誰から紹介されたか）', refer: true, placeholder: '例）○○商事の山田さん／株式会社○○（お客様・サブコンの名前が候補に出ます）' },
       { key: 'referralNote', label: '紹介の経緯・時期', placeholder: '例）2026-10 展示会で山田氏から紹介' },
@@ -1804,6 +1808,7 @@
     sv:      [
       _FURIGANA_FIELD,
       _EN_FIELD,
+      _TWIN_SV,
       { key: 'location', label: '住所（所在地）', placeholder: '例）東京都港区○○1-2-3 ○○ビル 5F（本社・主な拠点の住所）' },
       { key: 'website', label: 'ウェブサイト（URL）', link: true, placeholder: '例）https://example.com' },
       // 種別（複数選べる。ひな形のほか、自由に追加した種別はチーム内で候補に出る）

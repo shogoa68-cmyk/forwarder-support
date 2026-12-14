@@ -569,11 +569,18 @@
   const _nameToggle = (name, badge, key) => _cardMode && badge.indexOf('md-fold-chip') >= 0
     ? `<span class="master-name-toggle" role="button" tabindex="0" aria-expanded="${_openCards.has(key) ? 'true' : 'false'}" title="クリックで詳細情報を表示／非表示" onclick="statsToggleMasterCard(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();statsToggleMasterCard(this)}">${_esc(name)}</span>`
     : _esc(name);
-  // サブコンとお客様の両方に登録されている会社（互恵関係）：もう一方の登録へ移れる印（常に表示）
+  // サブコンとお客様の両方に登録されている会社（互恵関係・兼ねる会社）：もう一方の登録へ移れる印（常に表示）。
+  //   同じ名前の登録のほか、詳細の「同じ会社」でつないだ登録（名前が違ってもよい・master-twin.js mdTwinOf）も
   function _bothChip(field, value) {
     const other = field === 'sv' ? 'customer' : field === 'customer' ? 'sv' : '';
-    const has = other && typeof window.statsGetMasters === 'function' && (window.statsGetMasters().some(m => m.field === other && m.value === value) || (typeof window.synGetGroups === 'function' && window.synGetGroups(other).some(g => g.canonical === value)));
-    return has ? `<button type="button" class="stats-md-chip stats-md-deal stats-md-both" title="この会社は「${other === 'sv' ? 'サブコン' : 'お客様'}」にも登録されています（クリックで開く）" onclick="statsJumpToMaster('${other}','${_ea(value)}')">🔁 ${other === 'sv' ? 'サブコン' : 'お客様'}にも登録</button>` : '';
+    if (!other) return '';
+    let tw = '';
+    if (typeof window.mdTwinOf === 'function') tw = window.mdTwinOf(field, value);
+    else if (typeof window.statsGetMasters === 'function' && (window.statsGetMasters().some(m => m.field === other && m.value === value) || (typeof window.synGetGroups === 'function' && window.synGetGroups(other).some(g => g.canonical === value)))) tw = value;
+    if (!tw) return '';
+    const L = other === 'sv' ? 'サブコン' : 'お客様';
+    const txt = tw === value ? `🔁 ${L}にも登録` : `🔁 ${L}としても：${_esc(tw)}`;
+    return `<button type="button" class="stats-md-chip stats-md-deal stats-md-both" title="${_eav('この会社は「' + L + '」にも登録されています' + (tw === value ? '' : '（' + L + 'の名前：' + tw + '）') + '（クリックで開く）')}" onclick="statsJumpToMaster('${other}','${_ea(tw)}')">${txt}</button>`;
   }
   // 「紹介したお客様 N社」の印（紹介元になっているお客様・サブコンのとき。詳細が未登録でも出る）
   function _refChip(field, value) {
@@ -2955,9 +2962,10 @@
     if (typeof window.cloudRefreshDashList === 'function') window.cloudRefreshDashList();   // ダッシュボードの「マスター登録」ボタン／詳細リンクを最新に（登録・申請したあと）
   };
   // 種別・名前を入れた状態で登録モーダルを開く（ダッシュボードの未登録のお客様の「マスター登録」から）。画面は切り替えない
-  window.statsOpenRegister = function (field, value) {
+  //   details を渡すと、詳細の欄にその値を入れた状態で開く（［＋ サブコンにも登録］で担当者・住所を写す・master-twin.js）
+  window.statsOpenRegister = function (field, value, details) {
     if (_regModalEl()) window.statsMasterCloseRegister();
-    window.statsMasterToggleRegister({ field: field, value: value });
+    window.statsMasterToggleRegister({ field: field, value: value, details: details || null });
   };
   window.statsMasterToggleRegister = function (preset) {
     if (_regModalEl()) { window.statsMasterCloseRegister(); return; }
@@ -2987,7 +2995,7 @@
       const f = _REG_FIELDS.find(x => x[0] === sel.value);
       inp.placeholder = f ? f[2] : '';
       _mdEditField = sel.value;
-      box.innerHTML = _mdFieldsHtml(sel.value, '', {});
+      box.innerHTML = _mdFieldsHtml(sel.value, '', (pf && sel.value === pf && preset.details) || {});
       box.hidden = !box.innerHTML.trim();
     };
     sel.addEventListener('change', paint); paint();
@@ -3870,6 +3878,7 @@
       if (s.areas) return _mdAreasEditorHtml(id, s, Array.isArray(details[s.key]) ? details[s.key] : []);
       if (s.via) return _mdViaSelectHtml(id, s, value, (typeof window.mdViaOf === 'function' ? window.mdViaOf(value) : '') || details[s.key] || '');
       if (s.children) return _mdViaChildrenHtml(id, s, value);
+      if (s.twin) return typeof window.mtTwinFieldHtml === 'function' ? window.mtTwinFieldHtml(id, s, field, value, details) : '';   // お客様とサブコンを兼ねる会社（master-twin.js）
       if (s.tags) {
         const list = Array.isArray(details[s.key]) ? details[s.key] : [];
         const chips = list.map(t => `<span class="stats-md-tag-chip">${_esc(t)}<button type="button" onclick="this.parentElement.remove()">✕</button></span>`).join('');
@@ -4076,6 +4085,12 @@
   }
   window.statsSaveMasterDetail = async function (field, value) {
     const details = _mdCollectDetails(field);
+    // お客様とサブコンを兼ねる会社（master-twin.js）：つなぎ先を確かめ、保存のあとで相手の側にも書く
+    const twinOld = (((typeof window.mdGet === 'function' && window.mdGet(field, value)) || {}).details || {}).twin || '';
+    if (typeof window.mtValidate === 'function') {
+      const err = window.mtValidate(field, value, details);
+      if (err) { if (typeof window.quoteShowToast === 'function') window.quoteShowToast('⚠ ' + err, 'warn', 7000); return; }
+    }
     // 詳細の入力欄に無い項目（例：サブコンの「メール取込のルール」importRules）は、保存で消さずに引き継ぐ
     //（mdSave は詳細を丸ごと置き換えるため、引き継がないと別の画面で覚えさせたルールが消える）
     {
@@ -4096,6 +4111,7 @@
     // 保存できなかったときは（理由は mdSave が画面に出す）入力中のフォームを残し、「保存しました」とは出さない
     const saved = typeof window.mdSave === 'function' ? await window.mdSave(field, value, details) : false;
     if (!saved) return;
+    if ((twinOld || details.twin) && typeof window.mtAfterSave === 'function') await window.mtAfterSave(field, value, twinOld, details.twin || '');
     if (viaAdd.length || viaDel.length) {
       const chain = window.mdViaChain(value);
       const items = [], skipped = [];

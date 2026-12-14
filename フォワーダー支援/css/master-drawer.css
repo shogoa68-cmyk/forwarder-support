@@ -69,3 +69,15 @@ body.hf-mback:not(#hfz):not(#hfz):not(.hfz) #backToQuoteFab { display: none !imp
 #mdDetailModal .md-back-btn { flex: 0 0 auto; margin-right: 8px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--border-md, #98a2b3); border-radius: 6px; background: var(--card-bg, #fff); color: var(--accent, #2f5fb3); font: inherit; font-size: var(--text-sm, 13px); font-weight: 700; cursor: pointer; white-space: nowrap; }
 #mdDetailModal .md-back-btn:hover { background: var(--hover-bg, #f2f4f7); }
 @media (max-width: 600px) { #mdDetailModal .md-back-btn { min-height: 44px; } }
+
+/* 🔁 お客様とサブコンを兼ねる会社（2026-12・js/master-twin.js）：詳細の「同じ会社（…としての登録）」 */
+.master-detail-twin { display: flex; flex-direction: column; gap: 6px; }
+.master-detail-twin .mtw-info { border: 1px solid #e3c766; background: #fffbea; border-radius: 6px; padding: 8px 10px; font-size: 12.5px; line-height: 1.6; }
+.master-detail-twin .mtw-head { font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.master-detail-twin .mtw-open, .master-detail-twin .mtw-create { font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid #c9a227; background: #fff; border-radius: 4px; cursor: pointer; }
+.master-detail-twin .mtw-open:hover, .master-detail-twin .mtw-create:hover { background: #fff3c4; }
+.master-detail-twin .mtw-row { display: flex; gap: 8px; }
+.master-detail-twin .mtw-row b { flex: 0 0 4em; color: #7a5d00; font-weight: 600; }
+.master-detail-twin .mtw-mail { color: #666; font-size: 11.5px; }
+.master-detail-twin .mtw-empty, .master-detail-twin .mtw-note { color: #6b6b6b; font-size: 11.5px; }
+.master-detail-twin .mtw-none { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
