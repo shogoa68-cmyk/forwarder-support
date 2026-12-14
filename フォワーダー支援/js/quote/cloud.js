@@ -89,6 +89,7 @@
   let _cpRows      = [];     // プレビュー中の行データ（v3形式）
   let _cpRemarksByIdx = {};  // 明細行（_cpRenderTable の dataRows の添字）→ 直下に紐づくリマーク行（💬／🔒）の配列
   let _cpFullName  = '';     // プレビュー中のプリセット名
+  let _cpFields    = {};     // プレビュー中の案件の項目（類似案件から取り込んだ行に、見積の提示日・発行日を持たせるため）
   // #cloudPreviewModal は #tab-quote-make の子要素（display:none の祖先を持つと中身は
   // 見た目上どうやっても表示できない）。統計タブ等、見積タブ以外から開いた場合は
   // 表示直前に見積タブへ一時的に切り替え、「閉じる」で元のタブへ戻す。
@@ -3680,6 +3681,7 @@
     _cpId = id;
     _cpFullName = data.name || '（無題）';
     const rawData = data.data;
+    _cpFields = (rawData && rawData.fields) || {};
     // マイグレーション（グローバル関数として公開されていないため簡易版を行う）
     const rows = (rawData?.rows || []).map(r => {
       if (!r) return null;
@@ -4002,6 +4004,10 @@
       // （入力完了マーク自体は付けない＝この案件では未確認。引用元の行がさらに引用だったときも、その記録を引き継ぐ）
       const at = r.doneAt || r.srcDoneAt;
       const imp = { k: 'case', at: new Date().toISOString(), by: (window.cloudCurrentUser && window.cloudCurrentUser()?.email) || '', from: _cpFullName || '' };
+      // 目印を押したときに出す日付の元（2026-12）：引用元の「✓ 入力完了」の日時（無ければ空）と、引用元の見積の提示日・発行日
+      if (at) { imp.done = at; imp.doneBy = r.doneAt ? (r.doneBy || '') : (r.srcDoneBy || ''); }
+      if (_cpFields['qf-first-presented']) imp.pres = _cpFields['qf-first-presented'];
+      if (_cpFields['qf-date']) imp.issued = _cpFields['qf-date'];
       selected.push(Object.assign({}, r, { imp }, at ? { srcDoneAt: at, srcDoneBy: r.doneAt ? (r.doneBy || '') : (r.srcDoneBy || ''), srcFrom: r.doneAt ? (_cpFullName || '') : (r.srcFrom || '') } : {}));
       // 明細に紐づくリマーク行（💬 見積書に表示／🔒 社内メモ）も、明細の直後へ一緒に追加する
       if (withRemarks) (_cpRemarksByIdx[i] || []).forEach(m => { selected.push(m); remarkN++; });
