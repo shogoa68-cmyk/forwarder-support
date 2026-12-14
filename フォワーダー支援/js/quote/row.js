@@ -960,6 +960,10 @@
       const nmEl = document.getElementById('nm-' + id);
       if (!nmEl) return;
       let badge = tr.querySelector('.row-merge-badge');
+      // 印は品名の欄のすぐ後ろに置く。元に戻す／やり直し・案件を開くで表を組み直すと、印を作ったあとで
+      // 新しい画面（cost-a.js）が品名の欄だけを別の箱（.ca-name）へ移し、印が取り残されて CSS で隠れていた
+      // （［統合解除］が見えず押せない・2026-12）。ずれていたら品名の欄の後ろへ戻す。
+      if (badge && badge.previousElementSibling !== nmEl) nmEl.insertAdjacentElement('afterend', badge);
       if (tr.dataset.mergedInto) {
         const parentLabel = nameByUid[tr.dataset.mergedInto] || '';
         if (!badge) {
@@ -5672,6 +5676,7 @@
       '<div class="sf-pop-row"><input type="text" class="sf-pop-in" list="svSuggestions" autocomplete="off" maxlength="40" placeholder="サブコン名（例：○○運輸）">' +
       '<button type="button" class="sf-pop-ok">追加</button></div>' +
       _routeSvHtml() +
+      (typeof window.dsPopHtml === 'function' ? window.dsPopHtml() : '') +   // 仕向地でよく使ったサブコン（dest-subcon.js）
       '<button type="button" class="sf-pop-none">サブコンを決めずに明細を追加</button>';
     document.body.appendChild(pop);
     const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 24, bottom: 120 };
@@ -5690,6 +5695,7 @@
     pop.querySelector('.sf-pop-ok').addEventListener('click', ok);
     pop.querySelector('.sf-pop-none').addEventListener('click', () => { close(); addRowWithoutSubcon(); });
     _wireRouteSv(pop, close);
+    if (typeof window.dsWirePop === 'function') window.dsWirePop(pop, close);
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); } });
     setTimeout(() => { document.addEventListener('pointerdown', onOut, true); document.addEventListener('keydown', onKey, true); }, 0);
     inp.focus();

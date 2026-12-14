@@ -10,6 +10,8 @@
 /* 画面（チェックリストの上に重ねる） */
 .omc-overlay { position: fixed; inset: 0; z-index: 1460; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(16, 24, 40, .45); }
 .omc-overlay[hidden] { display: none; }
+.omc-overlay { overscroll-behavior: contain; }
+html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開いているあいだ、後ろのページを動かさない */
 .omc-box { width: min(720px, 100%); height: min(820px, calc(100vh - 32px)); display: flex; flex-direction: column; background: var(--surface, #fff); color: var(--text, #1d2939); border-radius: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, .28); font-size: var(--text-base, 14px); overflow: hidden; }
 .omc-head { display: flex; align-items: flex-start; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border, #e2e6ec); }
 .omc-head-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -30,7 +32,7 @@
 .omc-flash { margin: 6px 0 0; color: #166534; font-size: 13px; }
 
 /* 一覧 */
-.omc-list { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; background: var(--surface-2, #f8fafc); }
+.omc-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 12px 16px; background: var(--surface-2, #f8fafc); }
 .omc-empty { margin: 24px 0; text-align: center; color: var(--text-muted, #667085); }
 .omc-empty.is-err { color: #b42318; }
 .omc-ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -60,15 +62,22 @@
 .omc-q-tog { margin-top: 6px; font-size: 12px; }
 .omc-quoted { margin-top: 4px; padding: 6px 10px; border-left: 3px solid var(--border, #d0d5dd); color: var(--text-muted, #475467); font-size: 12px; line-height: 1.5; max-height: 320px; overflow: auto; word-break: break-word; }
 
-/* 書き込み */
-.omc-send { padding: 10px 16px 14px; border-top: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); }
+/* 書き込み（新しい順なので一覧の上・2026-12） */
+.omc-send { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); }
 .omc-send textarea { width: 100%; box-sizing: border-box; min-height: 52px; resize: vertical; padding: 8px 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; font: inherit; }
 .omc-send-r { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .omc-send-r small { flex: 1; color: var(--text-muted, #667085); font-size: 12px; }
 
 @media (max-width: 600px) {
   .omc-overlay { padding: 0; align-items: flex-end; }
-  .omc-box { width: 100%; height: 92vh; border-radius: 14px 14px 0 0; }
+  .omc-box { width: 100%; height: 92vh; height: 92dvh; border-radius: 14px 14px 0 0; }
+  /* スマホ（2026-12）：一覧だけが狭い窓の中で動くと、指で動かせる場所が小さく、アドレスの帯や書く欄で指を動かすと後ろのページが動いた。
+     スマホでは画面（.omc-box）全体を 1 つのスクロールにして、どこを指で動かしてもメールが流れるようにする（見出しは上に残す） */
+  .omc-box { display: block; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .omc-head { position: sticky; top: 0; z-index: 2; background: var(--surface, #fff); }
+  .omc-list { overflow: visible; min-height: 50vh; }
+  .omc-quoted { max-height: none; overflow: visible; }   /* 中にもう 1 つスクロールを作らない（指が引用で止まらない） */
+  .omc-comp { max-height: none; overflow: visible; }
   .omc-m.is-note { margin-left: 12px; }
   .omc-x, .omc-bar-open, .omc-send-r .opm-btn { min-height: 44px; }
   .omc-send-r small { display: none; }
@@ -126,3 +135,103 @@
 /* 一覧のカードの申し送り：アドレスの帯 */
 .ccc-mailstrip:empty { display: none; }
 .ccc-mailstrip .omc-qs { margin: 4px 0 6px; padding: 6px 8px; }
+/* 担当者として登録 → 自社 */
+.omc-reg-r { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
+.omc-reg-r label { display: inline-flex; align-items: center; gap: 4px; }
+.omc-reg-r input { min-height: auto; }
+.omc-reg-note { flex-basis: 100%; margin: 0; color: var(--text-muted, #667085); font-size: 12px; }
+/* 🔒 案件ごとに AI に読ませない */
+.omc-aioff { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; font-size: 12px; color: var(--text-muted, #667085); }
+.omc-aioff.is-off { color: #9a3412; font-weight: 700; }
+.omc-ai.is-lock { color: #475467; }
+/* ✂ 前と同じ署名を省いた */
+.omc-sigcut { margin-top: 4px; color: var(--text-muted, #667085); font-size: 12px; }
+
+/* 📤 チャットからメールを送る（2026-12） */
+.omc-m.is-sent { border-left: 3px solid var(--accent, #2f6fb2); background: var(--surface-2, #f5f8fc); }
+.omc-reply { margin-top: 6px; }
+.omc-comp { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--border, #e2e6ec); background: var(--surface-2, #f7f9fc); max-height: 50vh; overflow: auto; overscroll-behavior: contain; }
+.omc-comp[hidden] { display: none; }
+.omc-comp-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.omc-from { font-size: 13px; margin-bottom: 8px; }
+.omc-from small, .omc-sform small { display: block; color: var(--text-muted, #667085); font-size: 12px; margin-top: 2px; }
+.omc-cf, .omc-sform label { display: block; font-size: 12px; color: var(--text-muted, #475467); margin-bottom: 6px; }
+.omc-cf input, .omc-cf textarea, .omc-sform input { display: block; width: 100%; box-sizing: border-box; margin-top: 2px; padding: 6px 8px; border: 1px solid var(--border, #d0d5dd); border-radius: 6px; font: inherit; color: var(--text, #101828); background: var(--surface, #fff); }
+.omc-cf textarea { resize: vertical; min-height: 96px; }
+.omc-sloc { display: flex; align-items: center; gap: 4px; }
+.omc-sloc input { flex: 1; }
+.omc-sloc span { white-space: nowrap; color: var(--text, #101828); }
+.omc-sform > b { display: block; }
+.omc-comp-acts { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.omc-comp-acts small { flex: 1; color: var(--text-muted, #667085); font-size: 12px; }
+.omc-comp-err { color: var(--danger, #b42318); font-size: 13px; margin: 4px 0; }
+@media (max-width: 600px) {
+  .omc-comp-acts .opm-btn, .omc-mail-btn { min-height: 44px; }
+  .omc-cf input, .omc-sform input { min-height: 40px; }
+}
+
+/* 申し送り・チャットは新しい順（最新が上・2026-12）：書く欄を一覧の上に置いたので、すき間を下側へ。
+   （quote.css／theme-industry.css の margin-top を、ここで上書きする＝テーマの生成に影響しない） */
+#tab-quote-make #qpdListWrap .cloud-card-chat .ccc-compose { margin-top: 0; margin-bottom: var(--sp-6, 6px); }
+
+/* 誰から → 誰宛（2026-12）：差出人・宛先・CC を札で並べる。色は差出人の札と同じ（自社＝青・お客様＝緑・サブコン＝橙・分からない＝赤） */
+.omc-flow { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2, #f6f8fb); border: 1px solid var(--border, #e2e6ec); }
+.omc-dir { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: #eef2f6; color: #475467; white-space: nowrap; }
+.omc-dir.is-in { background: #e8f1ff; color: #1d4f91; }
+.omc-dir.is-out { background: #fff4e5; color: #9a3412; }
+.omc-dir.is-between { background: #f4ebff; color: #6941c6; }
+.omc-fc { font-size: 13px; padding: 2px 10px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omc-fc.is-from { font-size: 14px; font-weight: 700; }
+.omc-fc.is-none:not(.is-from) { font-weight: 400; color: var(--text-md, #475467); background: var(--surface, #fff); border-color: var(--border, #d0d5dd); }
+.omc-arrow { font-size: 18px; font-weight: 700; color: #667085; line-height: 1; }
+.omc-flow-cc { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.omc-flow-cc > small { font-size: 11px; font-weight: 700; color: #667085; margin-left: 4px; }
+.omc-fmore { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; }
+.omc-fmore > summary { cursor: pointer; font-size: 12px; color: #1d4ed8; text-decoration: underline; list-style: none; }
+.omc-fmore > summary::-webkit-details-marker { display: none; }
+.omc-fmore[open] > summary { display: none; }
+@media (max-width: 600px) { .omc-fc { font-size: 12px; } .omc-fc.is-from { font-size: 13px; } }
+
+/* 📝 まとめ・🕘 変更履歴（2026-12・ユーザーの要望） */
+.omc-sum { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--border, #e2e6ec); background: #fffdf5; max-height: 34vh; overflow: auto; overscroll-behavior: contain; }
+.omc-sum[hidden] { display: none; }
+.omc-sum-in { font-size: 13px; }
+.omc-sum-in.is-empty, .omc-sum-in.is-off { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--text-muted, #475467); }
+.omc-sum-in.is-empty span, .omc-sum-in.is-off span { flex: 1; min-width: 200px; }
+.omc-sum-in > summary { cursor: pointer; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; list-style: revert; }
+.omc-sum-t { font-weight: 700; color: #854d0e; }
+.omc-sum-m { color: var(--text-muted, #667085); font-size: 12px; }
+.omc-sum-hl { flex-basis: 100%; font-weight: 600; color: var(--text, #1d2939); }
+.omc-sum-b { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 14px; margin-top: 6px; }
+.omc-sum-sec b { font-size: 12px; color: #713f12; }
+.omc-sum-sec ul { margin: 2px 0 0; padding-left: 18px; }
+.omc-sum-f { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.omc-sum-f small { flex: 1; color: var(--text-muted, #667085); font-size: 11px; }
+.omc-tabs { flex: none; display: flex; gap: 4px; padding: 6px 16px 0; border-bottom: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); }
+.omc-tabs[hidden] { display: none; }
+.omc-tab { border: 1px solid transparent; border-bottom: 0; background: none; padding: 6px 12px; border-radius: 8px 8px 0 0; cursor: pointer; font: inherit; font-size: 13px; color: var(--text-muted, #475467); min-height: 36px; }
+.omc-tab.is-on { background: var(--surface-2, #f8fafc); border-color: var(--border, #e2e6ec); color: var(--text, #1d2939); font-weight: 700; margin-bottom: -1px; }
+.omc-tab small { color: var(--text-muted, #667085); font-weight: 400; margin-left: 2px; }
+.omc-box.is-hist .omc-send, .omc-box.is-hist .omc-comp { display: none; }
+.omc-hl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.omc-h { padding: 8px 10px; border: 1px solid var(--border, #e2e6ec); border-left: 4px solid #98a2b3; border-radius: 8px; background: var(--surface, #fff); font-size: 13px; }
+.omc-h.is-ai { border-left-color: #7c3aed; }
+.omc-h.is-undo { border-left-color: #f79009; }
+.omc-h.is-edit { border-left-color: #2f5fb3; }
+.omc-h.is-mail { border-left-color: #12b76a; }
+.omc-h-h { display: flex; align-items: center; gap: 8px; color: var(--text-muted, #667085); font-size: 12px; }
+.omc-h-k { padding: 0 8px; border-radius: 999px; background: var(--surface-2, #f2f4f7); color: var(--text, #344054); font-weight: 600; }
+.omc-h-v { margin-top: 2px; }
+.omc-h-v s { color: var(--text-muted, #98a2b3); }
+.omc-h-i { font-weight: 600; }
+.omc-h-note { color: var(--text-muted, #667085); font-style: normal; font-size: 12px; margin-left: 4px; }
+.omc-h-q { display: block; color: var(--text-muted, #475467); margin-top: 2px; }
+.omc-h-go { margin-top: 2px; }
+.omc-ai-chg { list-style: none; margin: 4px 0 0; padding: 0; }
+.omc-ai-chg s { color: var(--text-muted, #98a2b3); }
+.omc-ai-chg small { display: block; color: var(--text-muted, #667085); }
+.omc-m.is-flash { outline: 3px solid #f5b800; outline-offset: 2px; transition: outline-color .3s; }
+@media (max-width: 600px) {
+  .omc-sum { max-height: none; overflow: visible; }   /* スマホは画面全体が 1 つのスクロール */
+  .omc-tab { min-height: 44px; }
+}

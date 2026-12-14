@@ -41,5 +41,61 @@ r = S.who({ from: 'z@q.jp', name: 'z', known: false }, idx, ctx);
 ok(!r.auto, '知らない差出人（確かめの付く前）', r);
 r = S.who({ from: 'new@fwd.co.jp', name: '新人', auth: OK }, idx, ctx);
 ok(r.role === 'teamdom' && r.auto, '自社のドメイン（名簿に無い人）', r);
+{
+  const idx2 = S.build({ team: ['me@gmail.com'], own: { domains: ['@JCTyo.co.jp', 'gmail.com'], addrs: ['boss@yahoo.co.jp'] } });
+  let q = S.who({ from: 's-aoki@jctyo.co.jp', name: '青木', auth: OK }, idx2, {});
+  ok(q.role === 'teamdom' && q.auto && S.label(q).t === '自社：青木', '自社として登録したドメイン', [q, S.label(q)]);
+  q = S.who({ from: 'boss@yahoo.co.jp', name: '社長', auth: OK }, idx2, {});
+  ok(q.role === 'teamdom', '自社として登録したアドレス（フリーメール）', q);
+  q = S.who({ from: 'x@gmail.com', name: 'x', auth: OK }, idx2, {});
+  ok(q.role !== 'teamdom', 'フリーメールのドメインは自社にしない', q);
+}
+{ // 🛡 なりすまし対策（2026-12）
+  const BAD = { spf: 'softfail', dkim: 'none', dmarc: 'fail', ok: false, src: 'arc' };
+  const NOAUTH = { spf: 'none', dkim: 'none', dmarc: 'none', ok: false, src: 'arc' };
+  // ① 似せたドメイン
+  let q = S.who({ from: 'yamada@abc-co.jp', name: '山田', auth: OK }, idx, ctx);
+  ok(q.warn.some(w => w.k === 'look' && w.dom === 'abc.co.jp' && w.company === 'ABC 商事') && !q.auto, '似たドメイン（ハイフン）', q);
+  q = S.who({ from: 'sato@xx-unso.com', name: '佐藤', auth: OK }, idx, ctx);
+  ok(q.warn.some(w => w.k === 'look'), '似たドメイン（.jp → .com）', q);
+  q = S.who({ from: 'sato@xx-uns0.jp', name: '佐藤', auth: OK }, idx, ctx);
+  ok(q.warn.some(w => w.k === 'look'), '似たドメイン（o → 0）', q);
+  q = S.who({ from: 'x@fwd.co.jp.mailer.biz', name: 'x', auth: OK }, idx, ctx);
+  ok(q.warn.some(w => w.k === 'look' && w.company === '自社'), '自社のドメインを頭に付けたドメイン', q);
+  q = S.who({ from: 'x@xn--abc-co-xyz.jp', name: 'x', auth: OK }, idx, ctx);
+  ok(q.warn.some(w => w.k === 'look'), '国際化ドメイン（xn--）', q);
+  q = S.who({ from: 'kato@abc.co.jp', name: '加藤', auth: OK }, idx, ctx);
+  ok(!q.warn.length && q.auto, '本物のドメインには出さない', q);
+  q = S.who({ from: 'a@sub.abc.co.jp', name: 'a', auth: OK }, idx, ctx);
+  ok(!q.warn.some(w => w.k === 'look'), 'その会社のサブドメインには出さない', q);
+  q = S.who({ from: 'a@totally-other.jp', name: 'a', auth: OK }, idx, ctx);
+  ok(!q.warn.length, '関係の無いドメインには出さない', q);
+  q = S.who({ from: 'a@gmai1.com', name: 'a', auth: OK }, idx, ctx);
+  ok(q.warn.some(w => w.k === 'look' && w.dom === 'gmail.com'), 'フリーメールに似せたドメイン', q);
+  ok(S.lookalike('jctyo.com', 'jctyo.co.jp') && S.lookalike('jctyoo.co.jp', 'jctyo.co.jp') && !S.lookalike('mail.jctyo.co.jp', 'jctyo.co.jp'), 'lookalike の単体');
+  // ② 返信先のすり替え
+  q = S.who({ from: 'yamada@abc.co.jp', name: 'Yamada', auth: OK, replyTo: ['pay@evil.example'] }, idx, ctx);
+  ok(q.role === 'contact' && q.warn.some(w => w.k === 'reply' && w.to === 'pay@evil.example') && !q.auto, '返信先が別の会社', q);
+  q = S.who({ from: 'yamada@abc.co.jp', name: 'Yamada', auth: OK, replyTo: ['info@abc.co.jp', 'c-abcde12345@fsupport-jct-ops.com', 'tanaka@fwd.co.jp'] }, idx, ctx);
+  ok(!q.warn.length && q.auto, '同じ会社・案件のアドレス・自社への返信先は出さない', q);
+  // ③ 振込先の変更
+  const pays = ['お振込先が変更になりました', '弊社の銀行口座を変更いたしました。', '新しい口座は下記です', 'Please note our bank account details have changed', 'Kindly update to our new beneficiary details', 'Our banking information was updated'];
+  pays.forEach(t => ok(S.payAlert('', t), '振込先の変更：' + t));
+  const notPay = ['ブッキングを変更しました', 'ETD が 12/20 に変わりました', 'Please find the bank charges attached', '請求書を送ります。お振込みをお願いします', 'Account manager has changed to Mr. Lee'];
+  notPay.forEach(t => ok(!S.payAlert('', t), '振込先の変更でない：' + t));
+  q = S.who({ from: 'yamada@abc.co.jp', name: 'Yamada', auth: OK, subject: '振込先変更のお知らせ' }, idx, ctx);
+  ok(q.pay && !q.auto && !q.warn.length, '振込先の変更は本物の担当者でも自動にしない', q);
+  q = S.who({ from: 'yamada@abc.co.jp', name: 'Yamada', auth: OK, pay: true }, idx, ctx);
+  ok(q.pay && !q.auto, '受け口の印 pay', q);
+  // ④ 信頼・前のやりとりの人でも、送信元の確認に通らなければ「だれか分からない」
+  q = S.who({ from: 'z@other.jp', name: 'z', known: true, auth: OK }, idx, ctx);
+  ok(q.role === 'thread' && q.auto, '信頼した差出人（確認に合格）', q);
+  q = S.who({ from: 'z@other.jp', name: 'z', known: true, auth: BAD }, idx, ctx);
+  ok(q.role === '' && !q.auto, '信頼した差出人でも確認に不合格なら分からない', q);
+  q = S.who({ from: 'z@other.jp', name: 'z', known: true, auth: NOAUTH }, idx, ctx);
+  ok(q.role === '' && !q.auto, '信頼した差出人でも確認が none なら分からない', q);
+  q = S.who({ from: 'z@other.jp', name: 'z', known: true, auth: { spf: '', dkim: '', dmarc: '', ok: false, src: '' } }, idx, ctx);
+  ok(q.role === 'thread', '確かめた結果そのものが無いメール（古い・試験）は今までどおり', q);
+}
 console.log(`\n${fail ? '❌' : '✅'} ops-sender：${pass} 件 OK / ${fail} 件 NG`);
 process.exit(fail ? 1 : 0);

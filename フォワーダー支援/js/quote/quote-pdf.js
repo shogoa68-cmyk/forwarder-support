@@ -576,7 +576,11 @@
     let hs = cond.hsCode || '';
     if (cond.hsBasic)  hs += (hs ? ' / ' : '') + (_curLangEn ? 'Standard ' : '基本') + cond.hsBasic;
     if (cond.hsPref)   hs += (hs ? ' / ' : '') + (_curLangEn ? 'Preferential ' : '特恵') + cond.hsPref;
-    push(t('hsCode'), hs);
+    // AI で推測した HS コード（人がまだ確かめていない）には、その旨を番号の横に書く（hs-ai.js）
+    if (hs && cond.hsAi) {
+      const aiNote = _curLangEn ? '* Estimated by AI (final classification to be confirmed at customs clearance)' : '※AIによる推定（正式な分類は通関時に確定します）';
+      meta.push([t('hsCode'), { html: esc(hs) + '<span class="qd-hs-ai">' + esc(aiNote) + '</span>' }]);
+    } else push(t('hsCode'), hs);
     if (cond.hsPrefNote) push(t('hsPrefNote'), cond.hsPrefNote);
     // 危険品・特殊貨物：「危険品あり」は複数件登録できるため、航路と同様に1件ずつ行を分けて出力する
     if (cond.hazmat === '危険品あり（クラス要確認）') {

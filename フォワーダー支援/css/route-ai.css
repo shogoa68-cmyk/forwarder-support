@@ -56,6 +56,24 @@ textarea.ra-in { width: 100%; resize: vertical; }
 .ra-repl { display: block; font-size: var(--text-xs, 12px); color: #9a4a06; }
 .ra-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 body.ra-open { overflow: hidden; }
+/* ❓ 足りない情報（お客様に聞くこと・2026-12） */
+.ra-miss { margin: 4px 0 14px; padding: 10px 12px; border: 1px solid #f5d08a; border-radius: 8px; background: #fffaf0; }
+.ra-miss.is-ok { border-color: #a6d9b8; background: #f1faf4; }
+.ra-miss-h { font-weight: 700; font-size: var(--text-sm, 13px); color: #7a4a00; }
+.ra-miss.is-ok .ra-miss-h { color: #1e7a4a; }
+.ra-miss-n { display: inline-block; margin-left: 4px; padding: 0 8px; border-radius: 10px; background: #f5b800; color: #3d2a00; font-size: var(--text-xs, 12px); }
+.ra-miss-list { list-style: none; margin: 6px 0 8px; padding: 0; display: grid; gap: 4px; }
+.ra-miss-it { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 4px 6px; border-radius: 6px; background: #fff; font-size: var(--text-sm, 13px); }
+.ra-miss-it:not(.is-on) { opacity: .55; }
+.ra-miss-it label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; min-height: 28px; }
+.ra-miss-it input { width: 18px; height: 18px; cursor: pointer; }
+.ra-miss-why { color: #5a6475; font-size: var(--text-xs, 12px); }
+.ra-miss-sub { color: #9a4a06; font-size: var(--text-xs, 12px); }
+.ra-miss-draft { margin-top: 6px; }
+.ra-miss-tabs { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; flex-wrap: wrap; }
+.ra-miss-tab { border: 1px solid #d0d5dd; background: #fff; color: #344054; border-radius: 16px; padding: 4px 12px; font-size: var(--text-xs, 12px); cursor: pointer; min-height: 30px; font-weight: 600; }
+.ra-miss-tab[aria-selected="true"] { background: var(--pol-pri, #2f5fb3); border-color: var(--pol-pri, #2f5fb3); color: #fff; }
+.ra-miss-text { font-size: var(--text-sm, 13px); line-height: 1.6; }
 @media (max-width: 600px) {
   .ra-overlay { padding: 0; align-items: flex-end; }
   .ra-box { max-height: 92vh; border-radius: 12px 12px 0 0; }

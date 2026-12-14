@@ -76,6 +76,7 @@
 <link rel="stylesheet" href="css/case-priority.css">
 <link rel="stylesheet" href="css/card-c3.css">
 <link rel="stylesheet" href="css/button-layout.css">
+<link rel="stylesheet" href="css/dest-subcon.css">
 <link rel="stylesheet" href="css/case-files.css">
 <link rel="stylesheet" href="css/preview-roles.css">
 <link rel="stylesheet" href="css/quote-doc-58.css">
@@ -2217,6 +2218,7 @@
             <option value="SGD">🇸🇬 SGD　シンガポールドル</option>
             <option value="KRW">🇰🇷 KRW　韓国ウォン</option>
             <option value="THB">🇹🇭 THB　タイバーツ</option>
+            <option value="PLN">🇵🇱 PLN　ポーランドズウォティ</option>
           </select>
         </div>
         <div class="calc-field"><span class="calc-label">金額</span>
@@ -2751,14 +2753,15 @@
               </div>
               <!-- チャットペイン -->
               <div id="cpPane_chat" class="cp-right-pane" style="display:none">
-                <div id="cpChatList" class="cp-chat-list"></div>
-                <div class="cp-chat-input-row">
+                <!-- 新しい順（最新が上）なので、書く欄は一覧の上に置く（2026-12） -->
+                <div class="cp-chat-input-row cp-chat-input-row--top">
                   <textarea id="cpChatInput" class="cp-chat-input"
                             placeholder="申し送りメモを入力… (Ctrl+Enter で送信)"
                             rows="2"
                             onkeydown="if(event.ctrlKey&&event.key==='Enter'){cpPostComment();event.preventDefault();}"></textarea>
                   <button class="cp-chat-send" onclick="cpPostComment()">送信</button>
                 </div>
+                <div id="cpChatList" class="cp-chat-list"></div>
               </div>
             </div>
           </div>
@@ -3543,6 +3546,8 @@
                 <a class="hs-tariff-link" href="https://www.kanzei.or.jp/statistical/tariff/top/index/j/" target="_blank" rel="noopener" title="WEBタリフで検索（関税協会）">WEBタリフ ↗</a>
               </label>
               <input type="text" id="cond-hs" placeholder="例）8544.42" maxlength="20" />
+              <!-- 🤖 AI で推測して入れた HS コード（hs-ai.js）。欄の値と同じ間だけ「AIによる推定」と見積書に書く。案件と一緒に保存 -->
+              <input type="hidden" id="cond-hs-ai" value="">
             </div>
           </div>
           <div class="cond-rate-card">
@@ -4207,6 +4212,7 @@
               <button class="btn-bulk-subcon" onclick="applyBulkPattern()" title="チェックした行のパターンに左の値を一括設定">設定</button></div></div>
                   <div class="ctx-bs-row"><label>乗せ幅</label><div class="ctx-bs-ctl"><input type="number" id="bulkMarkupSet" class="bulk-subcon-input bulk-markup-input" placeholder="＋ 乗せ幅一括…" min="0" step="any" onkeydown="if(event.key==='Enter'&&!event.isComposing){applyBulkMarkupSet();}" title="チェックした行の乗せ幅（仕入単価に加算）を一括設定" />
               <button class="btn-bulk-subcon" onclick="applyBulkMarkupSet()" title="チェックした行の乗せ幅に左の値を一括設定">設定</button></div></div>
+                  <div class="ctx-bs-row"><label>有効期間</label><div class="ctx-bs-ctl"><button type="button" class="btn-bulk-subcon" id="bulkValidBtn" data-bulk-valid onclick="openBulkValid(this)" title="チェックした行のうちサーチャージの行に、同じ有効期間（開始日〜終了日）をまとめて入れる">📅 期間をまとめて入れる…</button></div></div>
                 </div>
               </div>
               <span class="ctx-sep" aria-hidden="true">|</span>
@@ -4313,7 +4319,7 @@
         <div class="qsp-pane" id="qspPane-chat">
           <div class="qsp-chat-wrap">
             <div id="qspMailStrip" class="qsp-mail-strip"></div>
-            <div id="qspChatList" class="cp-chat-list qsp-chat-list"></div>
+            <!-- 新しい順（最新が上）なので、書く欄は一覧の上（最新のすぐそば）に置く（2026-12） -->
             <div class="cp-chat-input-row qsp-chat-input-row">
               <textarea id="qspChatInput" class="cp-chat-input"
                         placeholder="申し送りメモ… (Ctrl+Enter で送信)"
@@ -4321,6 +4327,7 @@
                         onkeydown="if(event.ctrlKey&&event.key==='Enter'){qspPostComment();event.preventDefault();}"></textarea>
               <button class="cp-chat-send" onclick="qspPostComment()">送信</button>
             </div>
+            <div id="qspChatList" class="cp-chat-list qsp-chat-list"></div>
           </div>
         </div>
       </aside>
@@ -4350,7 +4357,7 @@
         </div>
         <details class="fl-edit" id="flEdit" open><summary>単価を直す（LCL 運賃・FCL 運賃）</summary>
         <div class="fl-sec">
-          <div class="fl-sec-title">🚢 LCL（混載） <span class="fl-sub">通貨</span> <select id="fl-lcl-cur" class="fl-cur" onchange="renderFclLcl()"><option value="JPY">JPY</option><option value="USD" selected>USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option><option value="KRW">KRW</option><option value="SGD">SGD</option><option value="HKD">HKD</option><option value="GBP">GBP</option><option value="AUD">AUD</option><option value="TWD">TWD</option><option value="THB">THB</option><option value="VND">VND</option><option value="MYR">MYR</option><option value="IDR">IDR</option><option value="PHP">PHP</option><option value="INR">INR</option></select></div>
+          <div class="fl-sec-title">🚢 LCL（混載） <span class="fl-sub">通貨</span> <select id="fl-lcl-cur" class="fl-cur" onchange="renderFclLcl()"><option value="JPY">JPY</option><option value="USD" selected>USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option><option value="KRW">KRW</option><option value="SGD">SGD</option><option value="HKD">HKD</option><option value="GBP">GBP</option><option value="AUD">AUD</option><option value="TWD">TWD</option><option value="THB">THB</option><option value="VND">VND</option><option value="MYR">MYR</option><option value="IDR">IDR</option><option value="PHP">PHP</option><option value="INR">INR</option><option value="PLN">PLN</option></select></div>
           <div class="fl-grid">
             <label>運賃 /RT</label><input type="number" id="fl-lcl-rate" class="fl-in" min="0" step="any" placeholder="例 60" title="" oninput="renderFclLcl()">
             <label>諸チャージ /RT</label><input type="number" id="fl-lcl-perrt" class="fl-in" min="0" step="any" placeholder="CFS等 例 15" title="CFS charge など R/T 単位で掛かる費用" oninput="renderFclLcl()">
@@ -4359,7 +4366,7 @@
           </div>
         </div>
         <div class="fl-sec">
-          <div class="fl-sec-title">🚛 FCL（貸切） <span class="fl-sub">通貨</span> <select id="fl-fcl-cur" class="fl-cur" onchange="renderFclLcl()"><option value="JPY">JPY</option><option value="USD" selected>USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option><option value="KRW">KRW</option><option value="SGD">SGD</option><option value="HKD">HKD</option><option value="GBP">GBP</option><option value="AUD">AUD</option><option value="TWD">TWD</option><option value="THB">THB</option><option value="VND">VND</option><option value="MYR">MYR</option><option value="IDR">IDR</option><option value="PHP">PHP</option><option value="INR">INR</option></select></div>
+          <div class="fl-sec-title">🚛 FCL（貸切） <span class="fl-sub">通貨</span> <select id="fl-fcl-cur" class="fl-cur" onchange="renderFclLcl()"><option value="JPY">JPY</option><option value="USD" selected>USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option><option value="KRW">KRW</option><option value="SGD">SGD</option><option value="HKD">HKD</option><option value="GBP">GBP</option><option value="AUD">AUD</option><option value="TWD">TWD</option><option value="THB">THB</option><option value="VND">VND</option><option value="MYR">MYR</option><option value="IDR">IDR</option><option value="PHP">PHP</option><option value="INR">INR</option><option value="PLN">PLN</option></select></div>
           <div class="fl-grid">
             <label>20'GP /本</label><input type="number" id="fl-f20" class="fl-in" min="0" step="any" placeholder="運賃+諸費用" title="1本あたり（運賃＋THC等）" oninput="renderFclLcl()">
             <label>40'GP /本</label><input type="number" id="fl-f40" class="fl-in" min="0" step="any" placeholder="運賃+諸費用" title="" oninput="renderFclLcl()">
@@ -5329,6 +5336,7 @@
 <script src="js/quote/cloud.js"></script>
 <script src="js/quote/dash-top.js"></script>
 <script src="js/quote/ops-ai.js"></script>
+<script src="js/quote/ops-hist.js"></script>
 <script src="js/quote/ops-sender.js"></script>
 <script src="js/quote/ops-progress.js"></script>
 <script src="js/quote/ops-mail.js"></script>
@@ -5341,6 +5349,7 @@
 <script src="js/quote/quote-versions.js"></script>
 <script src="js/quote/admin-creator-edit.js"></script>   <!-- 【一時機能】管理者が作成者を変更（やめるときは docs/sql/admin-edit-creator.sql 参照） -->
 <script src="js/quote/subcon-insert.js"></script>
+<script src="js/quote/dest-subcon.js"></script>
 <script src="js/quote/email-import.js"></script>
 <script src="js/quote/ai-ocr.js"></script>
 <script src="js/quote/ops-import.js"></script>
@@ -5377,6 +5386,7 @@
 <script src="js/quote/input-grid.js"></script>
 <script src="js/quote/group-header-b.js"></script>
 <script src="js/quote/pt-route-link.js"></script>
+<script src="js/quote/bulk-valid.js"></script>
 <script src="js/quote/cost-a.js"></script>
 <script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>
@@ -5455,6 +5465,7 @@
 <script src="js/customer-cases.js"></script>
 <script src="js/customer-card.js"></script>
 <script src="js/master-tabs.js"></script>
+<script src="js/master-twin.js"></script>
 <script src="js/master-card.js"></script>
 <script src="js/fix-hub.js"></script>
 <script src="js/master-marks.js"></script>

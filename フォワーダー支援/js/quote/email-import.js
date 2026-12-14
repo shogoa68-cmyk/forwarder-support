@@ -16,7 +16,7 @@
   // conditions.js の ROW_CELL_FIELDS と同順（cells[0]=選択チェック）。変更時は要同期
   const CELL_FIELDS = ['cat','sv','tx','nm','pq','un','bq','pc','bc','pp','bp','cd','mk','nt','zc','vf','vt','ac','pt','ps','co','lu','ppmode','pprate','ppbase','uid','ppref','ri','es','ppmin','bpmin','ic','cn','bphi'];
 
-  const CCY_LIST = ['USD','EUR','CNY','KRW','THB','SGD','GBP','AUD','HKD','TWD','VND','IDR','MYR','PHP','INR','JPY'];
+  const CCY_LIST = ['USD','EUR','CNY','KRW','THB','SGD','GBP','AUD','HKD','TWD','VND','IDR','MYR','PHP','INR','PLN','JPY'];
   const CCY_RE = CCY_LIST.join('|');
 
   // 品名キーワード → カテゴリ推定辞書（前方一致ではなく包含・大文字小文字無視）
@@ -166,6 +166,15 @@
         const nm = tm[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || tm[1].trim();
         return { name: nm, qty: q, unit: tm[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: (am[2] || '').replace(/\s+/g, ' ').trim() };
       }
+      // 金額の列が無い「品名 数量 単位/単位 通貨 単価 [注記]」（「待機料 1.5 時間/VAN JPY 4,000 発生時」）は、
+      //  単位が「時間/VAN」「RT/日」のように / でつながるときだけ（＝単価と分かるとき）数量・単位に分け、後ろの文は備考へ
+      const cu = tm && tm[3].replace(/’/g, "'");
+      const pt = bt.slice(main.end).replace(/^[-－ー—]+(?=\s|$)/, '');
+      if (q > 0 && !am && cu && new RegExp('^' + _UNIT_SRC + '\\/' + _UNIT_SRC + '$', 'i').test(cu)
+        && !/^\s*[\d(（]/.test(pt) && /[A-Za-z぀-ヿ一-鿿]/.test(tm[1])) {
+        const nm = tm[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || tm[1].trim();
+        return { name: nm, qty: q, unit: cu, ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: pt.replace(/^[\s\/／:：,，、]+|[\s\/／:：,，、]+$/g, '').replace(/\s+/g, ' ').trim() };
+      }
     }
     // 「品名 通貨 単価 金額」で単価と金額が同じ（数量 1 の表を 1 行に貼った）ときは、後ろの金額を品名に残さない
     if (toks.length === 1 && main.hi == null && main.v > 0) {
@@ -228,6 +237,8 @@
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
         takePost();
       }
+      // 「検品料1台あたり 7,000- 写真撮影のみ」：金額の直前が「N台あたり」で、後ろに文が続くときは備考へ
+      else if (/\d\s*(?:台|個|本|枚)(?:あたり|当たり)\s*$/.test(pre)) takePost();
       // 金額の直後に「/」なしで単位だけが続く行末（「O.FRT : USD 25 w/m」）も単位にする
       else if ((sm = post.match(_POST_WORD_UNIT_RE)) && pre.trim()) {
         const i0 = main.end + sm[0].indexOf(sm[1]);
