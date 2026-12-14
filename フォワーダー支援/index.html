@@ -2217,6 +2217,7 @@
             <option value="SGD">🇸🇬 SGD　シンガポールドル</option>
             <option value="KRW">🇰🇷 KRW　韓国ウォン</option>
             <option value="THB">🇹🇭 THB　タイバーツ</option>
+            <option value="PLN">🇵🇱 PLN　ポーランドズウォティ</option>
           </select>
         </div>
         <div class="calc-field"><span class="calc-label">金額</span>
@@ -4352,7 +4353,7 @@
         </div>
         <details class="fl-edit" id="flEdit" open><summary>単価を直す（LCL 運賃・FCL 運賃）</summary>
         <div class="fl-sec">
-          <div class="fl-sec-title">🚢 LCL（混載） <span class="fl-sub">通貨</span> <select id="fl-lcl-cur" class="fl-cur" onchange="renderFclLcl()"><option value="JPY">JPY</option><option value="USD" selected>USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option><option value="KRW">KRW</option><option value="SGD">SGD</option><option value="HKD">HKD</option><option value="GBP">GBP</option><option value="AUD">AUD</option><option value="TWD">TWD</option><option value="THB">THB</option><option value="VND">VND</option><option value="MYR">MYR</option><option value="IDR">IDR</option><option value="PHP">PHP</option><option value="INR">INR</option></select></div>
+          <div class="fl-sec-title">🚢 LCL（混載） <span class="fl-sub">通貨</span> <select id="fl-lcl-cur" class="fl-cur" onchange="renderFclLcl()"><option value="JPY">JPY</option><option value="USD" selected>USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option><option value="KRW">KRW</option><option value="SGD">SGD</option><option value="HKD">HKD</option><option value="GBP">GBP</option><option value="AUD">AUD</option><option value="TWD">TWD</option><option value="THB">THB</option><option value="VND">VND</option><option value="MYR">MYR</option><option value="IDR">IDR</option><option value="PHP">PHP</option><option value="INR">INR</option><option value="PLN">PLN</option></select></div>
           <div class="fl-grid">
             <label>運賃 /RT</label><input type="number" id="fl-lcl-rate" class="fl-in" min="0" step="any" placeholder="例 60" title="" oninput="renderFclLcl()">
             <label>諸チャージ /RT</label><input type="number" id="fl-lcl-perrt" class="fl-in" min="0" step="any" placeholder="CFS等 例 15" title="CFS charge など R/T 単位で掛かる費用" oninput="renderFclLcl()">
@@ -4361,7 +4362,7 @@
           </div>
         </div>
         <div class="fl-sec">
-          <div class="fl-sec-title">🚛 FCL（貸切） <span class="fl-sub">通貨</span> <select id="fl-fcl-cur" class="fl-cur" onchange="renderFclLcl()"><option value="JPY">JPY</option><option value="USD" selected>USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option><option value="KRW">KRW</option><option value="SGD">SGD</option><option value="HKD">HKD</option><option value="GBP">GBP</option><option value="AUD">AUD</option><option value="TWD">TWD</option><option value="THB">THB</option><option value="VND">VND</option><option value="MYR">MYR</option><option value="IDR">IDR</option><option value="PHP">PHP</option><option value="INR">INR</option></select></div>
+          <div class="fl-sec-title">🚛 FCL（貸切） <span class="fl-sub">通貨</span> <select id="fl-fcl-cur" class="fl-cur" onchange="renderFclLcl()"><option value="JPY">JPY</option><option value="USD" selected>USD</option><option value="EUR">EUR</option><option value="CNY">CNY</option><option value="KRW">KRW</option><option value="SGD">SGD</option><option value="HKD">HKD</option><option value="GBP">GBP</option><option value="AUD">AUD</option><option value="TWD">TWD</option><option value="THB">THB</option><option value="VND">VND</option><option value="MYR">MYR</option><option value="IDR">IDR</option><option value="PHP">PHP</option><option value="INR">INR</option><option value="PLN">PLN</option></select></div>
           <div class="fl-grid">
             <label>20'GP /本</label><input type="number" id="fl-f20" class="fl-in" min="0" step="any" placeholder="運賃+諸費用" title="1本あたり（運賃＋THC等）" oninput="renderFclLcl()">
             <label>40'GP /本</label><input type="number" id="fl-f40" class="fl-in" min="0" step="any" placeholder="運賃+諸費用" title="" oninput="renderFclLcl()">

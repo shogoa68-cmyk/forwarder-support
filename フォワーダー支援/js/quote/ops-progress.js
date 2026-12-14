@@ -1776,7 +1776,7 @@
   const KIND_LBL = { quote: '💼 見積から', spot: '⚡ スポット', regular: '🔁 レギュラー' };
   const DIRS = [['', '（未設定）'], ['export', '輸出'], ['import', '輸入'], ['export_import', '往復（輸出→輸入）'], ['import_export', '往復（輸入→輸出）']];
   const MODES = ['', '海上（FCL）', '海上（LCL）', '海上（RORO）', '海上（在来船）', '航空（AIR）', '海上＋陸上', '航空＋陸上', '陸上のみ', '国内手配のみ'];
-  const CCYS = ['JPY', 'USD', 'EUR', 'CNY', 'HKD', 'SGD', 'THB', 'KRW', 'TWD', 'GBP', 'AUD'];
+  const CCYS = ['JPY', 'USD', 'EUR', 'CNY', 'HKD', 'SGD', 'THB', 'KRW', 'TWD', 'GBP', 'AUD', 'PLN'];
   const JOBS = { list: [], loaded: false, loading: false, missing: false, err: '' };
   const me = () => (typeof window.cloudCurrentEmail === 'function' ? window.cloudCurrentEmail() : '');
   const client = () => (typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null);

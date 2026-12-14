@@ -180,7 +180,7 @@
       .filter(Boolean).map(_tx);
 
     const remarkMentionsFx = [...cleanRemarks, ...globalRemarkLines]
-      .some(t => /為替|外貨|USD|EUR|GBP|CNY|サーチャージ/.test(t) || /exchange rate|foreign currenc|surcharge/i.test(t));   // 英語で出すときはリマークが英訳済みなので英語でも見る（自動の為替注記と二重にしない）
+      .some(t => /為替|外貨|USD|EUR|GBP|CNY|PLN|サーチャージ/.test(t) || /exchange rate|foreign currenc|surcharge/i.test(t));   // 英語で出すときはリマークが英訳済みなので英語でも見る（自動の為替注記と二重にしない）
     const notes = [];
     // 為替の注記は、請求が外貨か（＝その通貨で請求）・仕入だけが外貨か（＝円で請求・為替で改定あり）で文を分ける。
     // 以前は請求が外貨のときに「外貨建て仕入・JPY建て請求」と出ていて、実際と逆のことを言っていた。
