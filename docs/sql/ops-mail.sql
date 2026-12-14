@@ -58,7 +58,7 @@ create policy "omb update" on public.ops_mailboxes for update to authenticated u
 create table if not exists public.ops_chat (
   id          uuid        primary key default gen_random_uuid(),
   target      text        not null check (length(target) between 3 and 200),
-  kind        text        not null check (kind in ('mail', 'note')),
+  kind        text        not null check (kind in ('mail', 'note', 'sent')),   -- sent＝チャットから送ったメール（2026-12）
   body        text        not null default '' check (length(body) <= 20000),
   mail        jsonb,       -- メールのとき：{from, name, to[], cc[], subject, date, quoted, files[{n,s,t,p}], known, trunc}
   mid         text        check (mid is null or length(mid) <= 300),   -- メールの Message-ID（同じメールは 1 件だけ）
@@ -123,6 +123,53 @@ begin
   if to_regclass('public.ops_jobs') is not null then execute 'grant select on public.ops_jobs to service_role'; end if;
 end $$;
 grant select on public.allowed_emails to service_role;
+
+-- ---------- ④ チャットからメールを送る（2026-12） ----------
+-- 送るのは Edge Function ops-mail-send（service_role）だけ。送ったメールは ops_chat に kind='sent' で残す（直せない・消せない）
+alter table public.ops_chat drop constraint if exists ops_chat_kind_check;
+alter table public.ops_chat add constraint ops_chat_kind_check check (kind in ('mail', 'note', 'sent'));
+-- メンバーごとの「送信用の名前」：送信元は "name" <local@受け取り用ドメイン>
+create table if not exists public.ops_mail_senders (
+  email       text        primary key,           -- ログインのメール（小文字）
+  local       text        not null unique,       -- アドレスの @ の前（例 yamada）
+  name        text        not null,              -- 相手に見える名前（例 山田（JCT））
+  updated_by  text,
+  updated_at  timestamptz not null default now()
+);
+create or replace function public.ops_mail_senders_touch() returns trigger language plpgsql as $$
+begin
+  new.email := lower(btrim(new.email));
+  new.local := lower(btrim(new.local));
+  new.name := btrim(regexp_replace(new.name, '[\r\n"<>\\]+', ' ', 'g'));
+  if new.local !~ '^[a-z0-9][a-z0-9._-]{1,30}$' or new.local ~ '^c-' or new.local ~ '[._-]$' or new.local ~ '\.\.'
+     or new.local in ('postmaster','abuse','admin','root','noreply','no-reply','mailer-daemon','info','support','hostmaster','webmaster','security') then
+    raise exception 'ops_mail_senders: bad local';
+  end if;
+  if length(new.name) not between 1 and 60 then raise exception 'ops_mail_senders: bad name'; end if;
+  new.updated_by := lower(coalesce(auth.jwt() ->> 'email', ''));
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists trg_ops_mail_senders_touch on public.ops_mail_senders;
+create trigger trg_ops_mail_senders_touch before insert or update on public.ops_mail_senders
+  for each row execute function public.ops_mail_senders_touch();
+alter table public.ops_mail_senders enable row level security;
+revoke all on public.ops_mail_senders from anon;
+grant select, insert, update, delete on public.ops_mail_senders to authenticated;
+-- 読むのはチーム全員。決める・直す・消すのは本人か管理者
+drop policy if exists "oms select" on public.ops_mail_senders;
+create policy "oms select" on public.ops_mail_senders for select to authenticated using (public.is_team_member());
+drop policy if exists "oms insert" on public.ops_mail_senders;
+create policy "oms insert" on public.ops_mail_senders for insert to authenticated with check (public.is_team_member()
+  and (lower(email) = lower(auth.jwt() ->> 'email') or coalesce(public.get_my_role(), 'member') = 'admin'));
+drop policy if exists "oms update" on public.ops_mail_senders;
+create policy "oms update" on public.ops_mail_senders for update to authenticated
+  using (public.is_team_member() and (email = lower(auth.jwt() ->> 'email') or coalesce(public.get_my_role(), 'member') = 'admin'))
+  with check (public.is_team_member() and (lower(email) = lower(auth.jwt() ->> 'email') or coalesce(public.get_my_role(), 'member') = 'admin'));
+drop policy if exists "oms delete" on public.ops_mail_senders;
+create policy "oms delete" on public.ops_mail_senders for delete to authenticated
+  using (public.is_team_member() and (email = lower(auth.jwt() ->> 'email') or coalesce(public.get_my_role(), 'member') = 'admin'));
+grant select on public.ops_mail_senders to service_role;
 
 -- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで・7 日で消す） ----------
 -- 消すのは Edge Function ops-mail-in（Storage の API で消す。このプロジェクトは SQL から storage.objects を消せないため、pg_cron は使わない）

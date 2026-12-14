@@ -255,6 +255,11 @@ else {
   await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'evil@bad.jp', raw: mime({ from: 'evil@bad.jp', mid: 'm4', text: '請求先が変わりました' }) });
   ok(db.ops_chat[3] && db.ops_chat[3].mail.known === false, '受け口：知らない人は「未確認」');
 
+  // 📤 チャットから送ったメール（kind='sent'）の宛先からの返事も「知っている差出人」（2026-12）
+  db.ops_chat.push({ id: 'sent1', target: 'q:B1', kind: 'sent', body: '見積を送ります', mid: '<s1@fwd-mail.com>', created_by: 'tanaka@x.jp', created_at: new Date().toISOString(), files_gone: false,
+    mail: { from: 'tanaka@fwd-mail.com', to: ['sato@cust2.jp'], cc: [], subject: 'お見積', known: true, n: 1 } });
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'sato@cust2.jp', raw: mime({ from: 'sato@cust2.jp', mid: 'm4b', text: '受け取りました' }) });
+  { const x = db.ops_chat.find((q) => q.mid === '<m4b@cust.jp>'); ok(x && x.mail.known === true, '受け口：チャットから送った相手の返事は知っている差出人', JSON.stringify(x && x.mail)); }
   const n0 = db.ops_chat.length;
   r = await send(h, { to: 'c-zzzzz99999@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'm5' }) });
   ok(db.ops_chat.length === n0 && r.forwarded === null, '受け口：知らないアドレスは何もしない（エラーも返さない）');

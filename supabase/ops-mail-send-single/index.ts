@@ -1,0 +1,229 @@
+// ※ このファイルは scripts/cp-tests/build-edge-single.mjs が自動で作った「貼り付け用の 1 枚版」です。
+//    元は supabase/functions/ops-mail-send/{index.ts, logic.ts}。手で直さず、元を直してから作り直してください。
+// ============================================================
+// 📤 案件のチャットからメールを送る Edge Function（Supabase / Deno）＝メール連携・送信（2026-12）
+//
+// 役目：ログイン中のチームメンバーが、案件のチャット（💬）から社外へメールを送る。
+//   ・送信元はメンバーごとの名前（表 ops_mail_senders）＝ "山田（JCT）" <yamada@<受け取り用ドメイン>>
+//   ・返信先（Reply-To）は、その案件のアドレス c-<合言葉>@<ドメイン>＝相手の返事はそのままチャットに入る（ops-mail-in）
+//   ・送ったメールはチャットに kind='sent' で残す（直せない・消せない）
+//   ・送信サービスは Resend（https://resend.com）。鍵は秘密の設定 RESEND_API_KEY（リポジトリには絶対に書かない）
+//   ・1 日（24 時間）に送れる数に上限（宛先の数で数える・既定はチーム 90・1 人 40＝OPS_SEND_DAY_TEAM／OPS_SEND_DAY_MEMBER）
+//   ・止めるときは OPS_MAIL_SEND=0
+//
+// 受けるもの：POST JSON { target, to, cc, subject, body, re?（返信するメールのチャットの id） }
+//   ブラウザから呼ぶ（JWT の確認はオン）。呼べる画面の場所は OPS_MAIL_SEND_ORIGINS（無ければ AI_OCR_ALLOWED_ORIGINS と同じ）
+// 必要な設定：RESEND_API_KEY／（任意）OPS_MAIL_DOMAIN（既定 fsupport-jct-ops.com）
+//   ※ SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY は Supabase が自動で渡す
+// 表の作成は docs/sql/ops-mail.sql（④）。手順は docs/メール連携-案件チャット.md
+// ============================================================
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+// ======== logic.ts（判断の部分）ここから ========
+// ============================================================
+// ops-mail-send の「判断」部分（外に出ない純粋な関数だけ）。
+// Deno（Edge Function）と Node（scripts/ops-mail-tests/ops-mail-send-test.mjs）の両方で動かして試験する。
+// ※ 型の注釈だけを使い、enum など Node で動かせない書き方はしない。
+// ============================================================
+
+// 宛先（To と CC の合計）の上限
+const MAX_RCPT = 10;
+const MAX_SUBJECT = 200;
+const MAX_BODY = 20000;
+// 1 日（24 時間）に送れる数（宛先の数で数える＝送信サービスも宛先ごとに 1 通と数えるため）。
+// Resend の無料プランは 1 日 100 通・月 3,000 通。余裕を残して既定はチーム 90・1 人 40（秘密の設定で変えられる）
+const DAY_TEAM = 90;
+const DAY_MEMBER = 40;
+// 送信用の名前（アドレスの @ の前）として使えないもの（案件のアドレス c-… と、よくある管理用の名前）
+const RESERVED_LOCAL = ['postmaster', 'abuse', 'admin', 'root', 'noreply', 'no-reply', 'mailer-daemon', 'info', 'support', 'hostmaster', 'webmaster', 'security'];
+
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+function isEmail(s: unknown): boolean {
+  const t = String(s == null ? '' : s);
+  return t.length <= 254 && EMAIL_RE.test(t) && !/\.\./.test(t);
+}
+function normAddr(a: unknown): string {
+  const s = String(a == null ? '' : a).trim();
+  const m = s.match(/<([^<>\s]+@[^<>\s]+)>/);
+  return (m ? m[1] : s).replace(/^mailto:/i, '').trim().toLowerCase();
+}
+// 「a@x.jp, 山田 <b@y.jp>; c@z」や配列から、アドレスの並びへ（重なりは 1 つ）。形のおかしいものは bad に
+function parseAddrs(v: unknown): { ok: string[]; bad: string[] } {
+  const raw: string[] = Array.isArray(v) ? v.map((x) => String(x == null ? '' : x)) : String(v == null ? '' : v).split(/[,;、，\n]+/);
+  const ok: string[] = [], bad: string[] = [];
+  for (const r of raw) {
+    if (!r.trim()) continue;
+    const a = normAddr(r);
+    if (!isEmail(a)) { bad.push(r.trim().slice(0, 80)); continue; }
+    if (!ok.includes(a)) ok.push(a);
+  }
+  return { ok, bad };
+}
+// 送信用の名前（@ の前）が使えるか
+function localOk(local: unknown): boolean {
+  const s = String(local == null ? '' : local);
+  return /^[a-z0-9][a-z0-9._-]{1,30}$/.test(s) && !/^c-/.test(s) && !/[._-]$/.test(s) && !/\.\./.test(s) && !RESERVED_LOCAL.includes(s);
+}
+// 表示名（相手に見える名前）から、メールの見出しを壊す文字を除く
+function cleanName(n: unknown): string {
+  return String(n == null ? '' : n).replace(/[\r\n"<>\\]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+function fromHeader(name: string, local: string, domain: string): string {
+  const n = cleanName(name), a = local + '@' + domain;
+  return n ? '"' + n + '" <' + a + '>' : a;
+}
+// 返信の件名（Re: が無ければ足す）
+function replySubject(s: unknown): string {
+  const t = String(s == null ? '' : s).trim();
+  if (!t) return '';
+  return /^(re|ｒｅ)\s*[:：]/i.test(t) ? t : 'Re: ' + t;
+}
+// 送る内容を確かめる。err は画面で日本語に直すための記号
+function checkSend(input: any, ownDomain: string): { err: string; bad?: string[]; to: string[]; cc: string[]; subject: string; body: string } {
+  const o = input && typeof input === 'object' ? input : {};
+  const T = parseAddrs(o.to), C = parseAddrs(o.cc);
+  const to = T.ok, cc = C.ok.filter((x) => !to.includes(x));
+  const subject = String(o.subject == null ? '' : o.subject).replace(/[\r\n]+/g, ' ').trim();
+  const body = String(o.body == null ? '' : o.body).replace(/\r\n?/g, '\n');
+  const res = { err: '', to, cc, subject, body };
+  const bad = T.bad.concat(C.bad);
+  if (bad.length) return { ...res, err: 'bad_addr', bad };
+  if (!to.length) return { ...res, err: 'no_to' };
+  if (to.length + cc.length > MAX_RCPT) return { ...res, err: 'too_many' };
+  const own = String(ownDomain || '').toLowerCase();
+  // 自分たちの受け取り用ドメインへは送らない（チャットへの書き写しと、送り合いの繰り返しを防ぐ）
+  if (own && to.concat(cc).some((a) => a.endsWith('@' + own))) return { ...res, err: 'own_domain' };
+  if (!subject) return { ...res, err: 'no_subject' };
+  if (subject.length > MAX_SUBJECT) return { ...res, err: 'subject_long' };
+  if (!body.trim()) return { ...res, err: 'no_body' };
+  if (body.length > MAX_BODY) return { ...res, err: 'body_long' };
+  return res;
+}
+// 過去 24 時間に送った数（宛先の数）を数えて、まだ送れるか
+function dayLeft(rows: any[], me: string, n: number, limTeam = DAY_TEAM, limMember = DAY_MEMBER): { ok: boolean; team: number; mine: number; why: string } {
+  let team = 0, mine = 0;
+  for (const r of rows || []) {
+    const k = Math.max(1, Number(r && r.mail && r.mail.n) || 1);
+    team += k;
+    if (String(r && r.created_by || '').toLowerCase() === me) mine += k;
+  }
+  if (mine + n > limMember) return { ok: false, team, mine, why: 'day_member' };
+  if (team + n > limTeam) return { ok: false, team, mine, why: 'day_team' };
+  return { ok: true, team, mine, why: '' };
+}
+function newMessageId(uuid: string, domain: string): string {
+  return '<' + String(uuid).replace(/[^A-Za-z0-9-]/g, '') + '@' + domain + '>';
+}
+// 送信サービス（Resend）に渡す形
+function resendPayload(p: { from: string; to: string[]; cc: string[]; replyTo: string; subject: string; text: string; messageId: string; inReplyTo?: string }): any {
+  const headers: Record<string, string> = { 'Message-ID': p.messageId };
+  if (p.inReplyTo) { headers['In-Reply-To'] = p.inReplyTo; headers['References'] = p.inReplyTo; }
+  const o: any = { from: p.from, to: p.to, reply_to: p.replyTo, subject: p.subject, text: p.text, headers };
+  if (p.cc.length) o.cc = p.cc;
+  return o;
+}
+// チャットに残す 1 行（kind='sent'）
+function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string }): any {
+  return {
+    target: p.target, kind: 'sent', body: p.body, mid: p.mid, created_by: p.by,
+    mail: { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length, known: true },
+  };
+}
+// 送信サービスの返事のエラーを、画面に出す記号へ
+function providerErr(status: number, j: any): string {
+  const name = String(j && (j.name || j.error) || '').toLowerCase();
+  if (status === 401 || status === 403) return /domain|verif/.test(name + JSON.stringify(j || {}).toLowerCase()) ? 'domain_unverified' : 'provider_auth';
+  if (status === 429) return 'provider_limit';
+  if (status === 422 && /domain|verif/.test(JSON.stringify(j || {}).toLowerCase())) return 'domain_unverified';
+  return 'provider_failed';
+}
+// ======== logic.ts ここまで ========
+
+const SB_URL = Deno.env.get('SUPABASE_URL')!;
+const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SB_SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+const env = (k: string) => (Deno.env.get(k) || '').trim();
+
+function corsFor(req: Request): Record<string, string> {
+  const origin = req.headers.get('origin') ?? '';
+  const list = (env('OPS_MAIL_SEND_ORIGINS') || env('AI_OCR_ALLOWED_ORIGINS')).split(',').map((x) => x.trim().replace(/^["'“”]+|["'“”]+$/g, '').replace(/\/+$/, '')).filter(Boolean);
+  const ok = !!origin && (list.length ? list.includes(origin) : /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
+  return { 'Access-Control-Allow-Origin': ok ? origin : 'null', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Vary': 'Origin' };
+}
+const json = (req: Request, body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsFor(req), 'Content-Type': 'application/json' } });
+const fail = (req: Request, status: number, code: string, extra: Record<string, unknown> = {}) => json(req, { ok: false, error: code, ...extra }, status);
+const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
+
+// 本人確認：ログイン中のチームメンバーか
+async function authUser(req: Request): Promise<string> {
+  const auth = req.headers.get('authorization') ?? '';
+  if (!auth.toLowerCase().startsWith('bearer ')) return '';
+  const uc = createClient(SB_URL, SB_ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+  const { data, error } = await uc.auth.getUser(auth.slice(7));
+  if (error || !data?.user?.email) return '';
+  const { data: isMember, error: e2 } = await uc.rpc('is_team_member');
+  if (e2 || isMember !== true) return '';
+  return data.user.email.toLowerCase();
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
+  if (req.method !== 'POST') return fail(req, 405, 'method');
+  if (env('OPS_MAIL_SEND') === '0') return fail(req, 503, 'off');
+  const key = env('RESEND_API_KEY');
+  if (!key) return fail(req, 503, 'not_configured');
+  const domain = (env('OPS_MAIL_DOMAIN') || 'fsupport-jct-ops.com').toLowerCase();
+
+  const me = await authUser(req);
+  if (!me) return fail(req, 401, 'auth');
+  let input: any;
+  try { input = await req.json(); } catch (_e) { return fail(req, 400, 'bad_json'); }
+  const target = String(input && input.target || '');
+  if (!/^(q|j):[^\s]{1,190}$/.test(target)) return fail(req, 400, 'bad_target');
+  const chk = checkSend(input, domain);
+  if (chk.err) return fail(req, 400, chk.err, chk.bad ? { bad: chk.bad } : {});
+
+  // 送信元の名前（メンバーごと）・案件のアドレス
+  const [{ data: snd, error: se }, { data: box, error: be }] = await Promise.all([
+    admin.from('ops_mail_senders').select('local,name').eq('email', me).limit(1),
+    admin.from('ops_mailboxes').select('token,active').eq('target', target).limit(1),
+  ]);
+  if (se || be) { log({ event: 'send_lookup_failed', message: String((se || be)!.message).slice(0, 200) }); return fail(req, 500, 'db'); }
+  const s = (snd || [])[0], b = (box || [])[0];
+  if (!s) return fail(req, 400, 'no_sender');
+  if (!b || !b.active) return fail(req, 400, 'no_box');
+
+  // 返信のとき：元のメールの Message-ID と件名
+  let inReplyTo = '', re = '';
+  if (input.re) {
+    const { data: orig } = await admin.from('ops_chat').select('id,mid,mail').eq('id', String(input.re)).eq('target', target).limit(1);
+    const o = (orig || [])[0];
+    if (o) { re = o.id; inReplyTo = String(o.mid || ''); }
+  }
+
+  // 1 日に送れる数
+  const n = chk.to.length + chk.cc.length;
+  const since = new Date(Date.now() - 86400000).toISOString();
+  const { data: recent } = await admin.from('ops_chat').select('created_by,mail').eq('kind', 'sent').gte('created_at', since).limit(1000);
+  const lim = dayLeft(recent || [], me, n, Number(env('OPS_SEND_DAY_TEAM')) || DAY_TEAM, Number(env('OPS_SEND_DAY_MEMBER')) || DAY_MEMBER);
+  if (!lim.ok) return fail(req, 429, lim.why);
+
+  const fromAddr = s.local + '@' + domain;
+  const mid = newMessageId(crypto.randomUUID(), domain);
+  const subject = chk.subject;
+  const payload = resendPayload({ from: fromHeader(s.name, s.local, domain), to: chk.to, cc: chk.cc, replyTo: 'c-' + b.token + '@' + domain, subject, text: chk.body, messageId: mid, inReplyTo });
+  let pid = '';
+  try {
+    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': mid.slice(1, -1) }, body: JSON.stringify(payload) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const code = providerErr(r.status, j); log({ event: 'send_provider_failed', status: r.status, code, name: String(j && j.name || '').slice(0, 60) }); return fail(req, 502, code); }
+    pid = String(j && j.id || '');
+  } catch (e) { log({ event: 'send_provider_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return fail(req, 502, 'provider_failed'); }
+
+  const row = sentRow({ target, by: me, fromAddr, fromName: s.name, to: chk.to, cc: chk.cc, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString() });
+  const { data: ins, error: ie } = await admin.from('ops_chat').insert(row).select('id,kind,body,mail,created_by,created_at');
+  if (ie) { log({ event: 'send_store_failed', message: String(ie.message).slice(0, 200) }); return json(req, { ok: true, stored: false }); }   // 送れてはいる
+  log({ event: 'mail_sent', n, team: lim.team + n });
+  return json(req, { ok: true, row: (ins || [])[0] || null, left: { team: (Number(env('OPS_SEND_DAY_TEAM')) || DAY_TEAM) - lim.team - n, mine: (Number(env('OPS_SEND_DAY_MEMBER')) || DAY_MEMBER) - lim.mine - n } });
+});
