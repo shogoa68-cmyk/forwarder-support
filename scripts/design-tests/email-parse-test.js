@@ -184,4 +184,12 @@ chk('単位の語・サイズのあと金額に続く文（「課 / 注記」「
   && its(r)[3].name === 'SEAL FEE' && !its(r)[3].note, its(r));
 r = p("保管料 RT/日 JPY 300 課 / 5日間フリー 発生時\n倉庫料 CBM/月 JPY 2,000");
 chk('金額の直前の「RT/日」「CBM/月」（期間つきの単位の列）は 1 つの単位にする', its(r).length === 2 && its(r)[0].name === '保管料' && its(r)[0].unit === 'RT/日' && its(r)[0].price === 300 && /5日間フリー/.test(its(r)[0].note) && its(r)[1].name === '倉庫料' && its(r)[1].unit === 'CBM/月', its(r));
+r = p("待機料（2時間Free） 1.5 時間/VAN JPY 4,000 発生時／2時間Free／課税\n保管料 2 RT/日 JPY 300\n陸送費 2 台 ¥30,000");
+chk('「品名 数量 単位/単位 通貨 単価 [注記]」（金額の列なし・単位が「時間/VAN」のように / でつながる）は数量・単位に分け、後ろの文は備考へ（単純な単位の行は従来どおり合計を数量で割る）',
+  its(r).length === 3 && its(r)[0].name === '待機料（2時間Free）' && its(r)[0].qty === 1.5 && its(r)[0].unit === '時間/VAN' && its(r)[0].price === 4000 && /発生時/.test(its(r)[0].note)
+  && its(r)[1].name === '保管料' && its(r)[1].qty === 2 && its(r)[1].unit === 'RT/日' && its(r)[1].price === 300
+  && its(r)[2].name === '陸送費' && its(r)[2].qty === 2 && its(r)[2].price === 15000, its(r));
+r = p("検品料1台あたり 7,000- 写真撮影のみ\n作業料1個あたり 500-", { defaultCcy: 'JPY' });
+chk('「N台あたり 金額-」のあとに続く文は品名に残さず備考へ（後ろに何も無い行は従来どおり）',
+  its(r).length === 2 && its(r)[0].name === '検品料' && its(r)[0].unit === '台' && its(r)[0].price === 7000 && /写真撮影のみ/.test(its(r)[0].note) && its(r)[1].name === '作業料' && its(r)[1].unit === '個' && !its(r)[1].note, its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
