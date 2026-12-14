@@ -176,7 +176,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('知っている差出人には「未確認」の印なし', !(await p.$('#omcList .omc-m.is-mail.is-unk')));
   ok('メールには ✕（消す）が無い', !(await p.$('#omcList .omc-m.is-mail .omc-del')));
 
-  await p.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('M2', 'evil@bad.jp', false, { body: '振込先が変わりました' }));
+  await p.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('M2', 'evil@bad.jp', false, { body: '至急ご確認ください' }));
   await p.waitForTimeout(300);
   ok('知らない差出人は「❓ だれか分かりません」と注意', /だれか分かりません/.test(await txt('#omcList .omc-m.is-unk .omc-wc') || '') && /だれから届いたか分かりません/.test(await txt('#omcList .omc-m.is-unk .omc-unk') || ''));
   await p.evaluate(m => { (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('M2', 'evil@bad.jp', false));
@@ -379,7 +379,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
       mail: { from, name, subject: '件名', date: '2026-12-13T01:00:00.000Z', known: false, files: [], auth } }, extra || {});
     await P.evaluate(rows => { window.__db.ops_chat = rows; }, [
       ml('W1', 'yamada@cust.jp', '山田', OK), ml('W2', 'kato@cust.jp', '加藤', OK), ml('W3', 'tanaka@x.com', '田中', OK), ml('W4', 'yamada@cust.jp', '山田', NG),
-      ml('W5', 'yamada@evil.jp', '山田 太郎', OK), ml('W6', 'who@free.example', '誰か', UNK), ml('W7', 'sato@y-unso.jp', '佐藤', UNK), ml('W8', 's-aoki@jctyo.co.jp', '青木', OK), ml('W9', 'yamada@cust.jp', '山田', OK, { ai: { v: 1, skip: 'confidential', sum: '', dls: [], steps: [] } })]);
+      ml('W5', 'yamada@evil.jp', '山田 太郎', OK), ml('W6', 'who@free.example', '誰か', UNK), ml('W7', 'sato@y-unso.jp', '佐藤', UNK), ml('W8', 's-aoki@jctyo.co.jp', '青木', OK), ml('W9', 'yamada@cust.jp', '山田', OK, { ai: { v: 1, skip: 'confidential', sum: '', dls: [], steps: [] } }),
+      ml('W10', 'yamada@cust-jp.com', '山田', OK), ml('W11', 'yamada@cust.jp', '山田', OK), ml('W12', 'yamada@cust.jp', '山田', OK, { body: '弊社の振込先が変更になりました。' }),
+      ml('W13', 'friend@other.jp', '友', Object.assign({}, NG, { src: 'arc' }))]);
+    await P.evaluate(() => { window.__db.ops_chat.find(x => x.id === 'W13').mail.known = true; });
+    await P.evaluate(() => { const r = window.__db.ops_chat.find(x => x.id === 'W11'); r.mail.replyTo = ['pay@evil.example']; const b = (window.__db.ops_mailboxes || [])[0]; if (b) b.trusted = ['friend@other.jp']; });
     await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(600);
     await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(600);
     const wc = id => T('#omcList .omc-m[data-id="' + id + '"] .omc-wl');
@@ -390,6 +394,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('差出人：名前は担当者なのにアドレスが違う → なりすましの注意', /なりすましの可能性/.test(await T('#omcList .omc-m[data-id="W5"] .omc-unk.is-spoof') || ''), await T('#omcList .omc-m[data-id="W5"]'));
     ok('差出人：だれか分からない・送信元を確かめられない', /だれか分かりません/.test(await wc('W6') || '') && /送信元を確かめられません/.test(await wc('W6') || ''));
     ok('差出人：問題の無いメールには注意を出さない', !(await P.$('#omcList .omc-m[data-id="W1"].is-unk')) && !(await P.$('#omcList .omc-m[data-id="W3"].is-unk')));
+    const unk = id => T('#omcList .omc-m[data-id="' + id + '"]');
+    ok('なりすまし①：似たドメインに注意', /cust\.jp」とよく似ています/.test(await unk('W10') || '') && !!(await P.$('#omcList .omc-m[data-id="W10"].is-unk')), await unk('W10'));
+    ok('なりすまし②：返信先が別の会社なら注意', /pay@evil\.example」に届く/.test(await unk('W11') || ''), await unk('W11'));
+    ok('なりすまし③：振込先の変更は本物の担当者でも赤い注意', /振込先・口座の変更/.test(await T('#omcList .omc-m[data-id="W12"] .omc-unk.is-pay') || '') && !!(await P.$('#omcList .omc-m[data-id="W12"].is-unk')));
+    ok('なりすまし④：信頼したアドレスでも送信元の確認に不合格なら「分からない」', /確認に通っていない/.test(await unk('W13') || '') && /だれか分かりません/.test(await wc('W13') || ''), await unk('W13'));
     ok('AI：機密の印で渡さなかったメールは「🔒 … AI には渡していません」', /機密の印.*渡していません/.test(await T('#omcList .omc-m[data-id="W9"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="W9"]'));
     // 担当者として登録
     await C('#omcList .omc-m[data-id="W6"] [data-omc="reg"]'); await P.waitForTimeout(200);

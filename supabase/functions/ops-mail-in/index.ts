@@ -227,7 +227,8 @@ Deno.serve(async (req: Request) => {
     const { data: same } = fromAddr ? await admin.from('ops_chat').select('body').eq('target', box.target).eq('kind', 'mail').eq('created_by', fromAddr)
       .order('created_at', { ascending: false }).limit(10) : { data: [] };
     const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso,
-      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)), priorBodies: (same || []).map((r: any) => r.body) });
+      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)), priorBodies: (same || []).map((r: any) => r.body),
+      teamFrom: teamEmails.includes(fromAddr) });
     const { data: ins, error } = await admin.from('ops_chat').insert(row).select('id');
     if (error) {
       if (put.length) await admin.storage.from(BUCKET).remove(put);

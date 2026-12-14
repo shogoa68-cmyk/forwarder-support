@@ -13,6 +13,11 @@
  *     ・なりすましの疑い（名前は登録の担当者なのに、アドレスが違う）           → warn に 'name'
  *     ・送信元の確かめ（受け口の mail.auth＝SPF・DKIM・DMARC）               → auth 'ok'／'ng'／''（確かめられない）
  *     ・AI の自動反映をしてよいか（だれか分かる＋送信元を確認済み＋疑いなし）  → auto
+ *   なりすまし対策（2026-12 追加）
+ *     ・登録済みの会社と 1〜2 文字だけ違う・よく似たドメイン（xn-- の国際化ドメインも）  → warn に 'look'
+ *     ・［返信］の行き先（Reply-To）が差出人と別の会社のアドレス                           → warn に 'reply'
+ *     ・振込先・口座の変更の話（件名・本文の言葉から。だれからでも）                      → pay（auto にしない）
+ *     ・「信頼した」「前のやりとりにいた」人でも、送信元の確認に通らないメールは「だれか分からない」に戻す
  *   純粋な関数（画面の表示は ops-mail.js、自動反映の判断は ops-progress.js）
  * ============================================================ */
 (function (root) {
@@ -26,6 +31,46 @@
   const isFree = d => !d || FREE.has(d);
   const nameKey = s => String(s || '').normalize('NFKC').replace(/\s+/g, '').replace(/(様|さま|殿|御中|さん)$/, '').toLowerCase();
   const ROLE_FIELD = { customer: 'cust', sv: 'sv' };
+
+  // ---- 振込先・口座の変更の話（いちばん多い詐欺の手口）。言葉だけで見る（AI は使わない） ----
+  const PAY_RES = [
+    /(振込|振り込み|振込み|お振込|送金|支払|お支払い?|入金|受取)\s*(先|口座)[^\n。]{0,15}(変更|変わ|新し|切り?替|移行)/,
+    /(口座|銀行|取引銀行|振込口座)[^\n。]{0,12}(を|が|の)?\s*(変更|変わり|変わります|新しく|新設|切り?替|移行|閉鎖)/,
+    /(新しい|新)\s*(口座|振込先|お振込先|銀行口座)/,
+    /\b(new|updated?|changed?|change\s+(?:of|in|to)|update\s+(?:of|to))\b[^\n.]{0,30}\b(bank|banking|beneficiary|remittance|bank\s+account|account\s+(?:details|information|info|number)|payment\s+(?:details|information|instructions?)|wire\s+instructions?)\b/i,
+    /\b(bank|banking|beneficiary|remittance)\b[^\n.]{0,30}\b(has|have|had|was|were|will\s+be|is|are)?\s*(changed|updated|replaced|closed)\b/i,
+  ];
+  function payAlert(subject, body) {
+    const t = String(subject || '') + '\n' + String(body || '');
+    return PAY_RES.some(re => re.test(t));
+  }
+
+  // ---- よく似たドメイン（登録済みの会社のドメインを 1〜2 文字だけ変えたもの・見た目の似た文字） ----
+  const skel = d => String(d || '').replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/[0]/g, 'o').replace(/[1il|]/g, 'l').replace(/5/g, 's').replace(/[-_.]/g, '');
+  const baseOf = d => String(d || '').split('.')[0];
+  function lev(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 3;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  // a（届いたドメイン）が b（登録のドメイン）に似せたものか
+  function lookalike(a, b) {
+    a = String(a || '').toLowerCase(); b = String(b || '').toLowerCase();
+    if (!a || !b || a === b || a.endsWith('.' + b) || b.endsWith('.' + a)) return false;   // 同じ・その会社のサブドメイン
+    if (skel(a) === skel(b)) return true;
+    if (a.startsWith(b + '.') || a.includes('.' + b + '.')) return true;
+    if (skel(baseOf(a)) === skel(b)) return true;                                        // cust-jp.com（本物 cust.jp を 1 つの名前に）                     // fwd.co.jp.mailer.biz のように本物を頭・途中に入れたもの                                                // 0 と o、rn と m など
+    const bb = baseOf(b), ba = baseOf(a);
+    if (bb.length >= 4 && ba === bb) return true;                                        // jctyo.co.jp と jctyo.com
+    if (bb.length >= 4 && a.startsWith(bb + '-') || bb.length >= 5 && (a.startsWith(bb + '.') && a.length > b.length || ba.includes(bb) && ba.length <= bb.length + 4)) return true;   // jctyo-jp.com・jctyo.co.jp.xyz.com・jctyoo
+    const n = Math.min(a.length, b.length);
+    return n >= 6 && lev(a, b) <= (n >= 10 ? 2 : 1);                                     // 1〜2 文字だけ違う
+  }
 
   // 照らし合わせの表を作る
   //   team＝[メール]、nameOf(email)→名前、masters＝{ customer:[{value, details}], sv:[...] }、ownDomains＝自社のドメイン（名簿から自動）、own＝{domains, addrs}（自社として登録したもの）
@@ -73,7 +118,12 @@
     });
     // 同じ役の本当の登録を先に（もう一方の役として足したものは後ろ）
     byMailAll.forEach(l => l.sort((a, b) => (a.twin ? 1 : 0) - (b.twin ? 1 : 0)));
-    return { team, byMail, byMailAll, byDom, byName, ownDom, ownAddr };
+    // 似せたドメインの見張りに使う「本物」のドメイン（チーム・自社・マスターの担当者）
+    const realDom = new Map();
+    ownDom.forEach(d => realDom.set(d, { company: '自社' }));
+    byDom.forEach((l, d) => { if (!realDom.has(d)) realDom.set(d, { company: l[0].company }); });
+    byMail.forEach((h, em) => { const d = domOf(em); if (!isFree(d) && !realDom.has(d)) realDom.set(d, { company: h.company }); });
+    return { team, byMail, byMailAll, byDom, byName, ownDom, ownAddr, realDom };
   }
 
   // ml＝メール（ops_chat.mail＝{from, name, known, auth}）、ctx＝{ cust:[案件のお客様名], sv:[案件のサブコン名], canon(field, 名前)→代表名 }
@@ -81,7 +131,9 @@
     ml = ml || {}; ctx = ctx || {}; idx = idx || build({});
     const from = norm(ml.from), dom = domOf(from), disp = String(ml.name || '').trim();
     const canon = (f, v) => { try { return (ctx.canon && ctx.canon(f, v)) || v; } catch (e) { return v; } };
-    const r = { role: '', field: '', company: '', person: '', honor: '', inCase: null, warn: [], auth: '', auto: false, from, name: disp };
+    const r = { role: '', field: '', company: '', person: '', honor: '', inCase: null, warn: [], auth: '', auto: false, pay: false, from, name: disp };
+    const a = ml.auth, hasAuth = !!a && typeof a === 'object';
+    if (hasAuth) r.auth = a.ok ? 'ok' : (a.dmarc === 'fail' || (/fail/.test(a.spf || '') && /fail|none/.test(a.dkim || '')) ? 'ng' : '');
     if (idx.team.has(from)) { r.role = 'team'; r.person = idx.team.get(from) || disp; }
     else if (idx.byMail.has(from)) {
       // 同じアドレスがお客様・サブコンの両方にある（兼ねる会社）ときは、この案件に入っている方の役で
@@ -95,7 +147,7 @@
       // 同じドメインの会社が複数あるときは、この案件の関係者を先に
       const inC = l.find(x => inCaseOf(x.field, x.company, ctx, canon) === true) || l[0];
       Object.assign(r, { role: 'domain', field: inC.field, company: inC.company, person: disp });
-    } else if (ml.known) { r.role = 'thread'; r.person = disp; }
+    } else if (ml.known && (!hasAuth || !a.src || r.auth === 'ok')) { r.role = 'thread'; r.person = disp; }   // 信頼・前のやりとり：送信元の確認に通ったときだけ
     if (r.company) r.inCase = inCaseOf(r.field, r.company, ctx, canon);
     // 名前は登録の担当者なのに、アドレスが違う（なりすましでよくある形）
     const nk = nameKey(disp);
@@ -103,11 +155,23 @@
       const hs = idx.byName.get(nk);
       if (!hs.some(h => h.email === from) && !(r.role === 'contact')) r.warn.push({ k: 'name', company: hs[0].company, person: hs[0].person });
     }
-    const a = ml.auth;
-    if (a && typeof a === 'object') r.auth = a.ok ? 'ok' : (a.dmarc === 'fail' || (/fail/.test(a.spf || '') && /fail|none/.test(a.dkim || '')) ? 'ng' : '');
+    // 似せたドメイン（本物の会社・自社と 1〜2 文字違い、または国際化ドメイン xn--）
+    if (dom && r.role !== 'team' && r.role !== 'contact' && r.role !== 'teamdom' && r.role !== 'domain') {
+      let hit = null;
+      if (idx.realDom) idx.realDom.forEach((v, d) => { if (!hit && lookalike(dom, d)) hit = { k: 'look', dom: d, company: v.company }; });
+      if (!hit && !isFree(dom)) FREE.forEach(d => { if (!hit && d.length >= 8 && lookalike(dom, d) && baseOf(dom) !== baseOf(d)) hit = { k: 'look', dom: d, company: '' }; });
+      if (!hit && /(^|\.)xn--/.test(dom)) hit = { k: 'look', dom: '', company: '' };
+      if (hit) r.warn.push(hit);
+    }
+    // ［返信］の行き先のすり替え（Reply-To が差出人と別の会社。案件のアドレス・自社・登録済みの人は除く）
+    const rts = (Array.isArray(ml.replyTo) ? ml.replyTo : []).map(norm).filter(x => x && x !== from && !/^c-[a-z0-9]{10}(\+[^@]*)?@/.test(x));
+    const odd = rts.find(x => { const d = domOf(x); return d !== dom && !idx.team.has(x) && !idx.byMail.has(x) && !(idx.ownAddr && idx.ownAddr.has(x)) && !(!isFree(d) && idx.ownDom.has(d)); });
+    if (odd) r.warn.push({ k: 'reply', to: odd });
+    // 振込先・口座の変更（受け口の印 mail.pay、無ければ件名・本文から）
+    r.pay = !!ml.pay || payAlert(ml.subject, ml.body);
     const named = r.role === 'team' || r.role === 'contact' || r.role === 'domain' || r.role === 'thread' || r.role === 'teamdom';
     // 送信元の確かめが付く前のメール（auth が無い）は、受け口の「知っている」で決める
-    r.auto = !r.warn.length && r.inCase !== false && (a && typeof a === 'object' ? named && r.auth === 'ok' : !!ml.known);
+    r.auto = !r.warn.length && !r.pay && r.inCase !== false && (hasAuth ? named && r.auth === 'ok' : !!ml.known);
     return r;
   }
   function inCaseOf(field, company, ctx, canon) {
@@ -148,7 +212,7 @@
     return who(ml, current(), { cust: parties.cust, sv: parties.sv, canon: (f, v) => (typeof w.nameCanon === 'function' && w.nameCanon(f, v)) || v });
   }
 
-  const api = { FREE, build, who, label, domOf, nameKey, current, reset, whoIn };
+  const api = { FREE, build, who, label, domOf, nameKey, current, reset, whoIn, payAlert, lookalike };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OpsSender = api;
 })(typeof window !== 'undefined' ? window : this);

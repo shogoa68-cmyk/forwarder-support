@@ -54,11 +54,11 @@
   const dt = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
   // 👤 差出人はだれか（js/quote/ops-sender.js）。信頼した差出人は「知っている」として渡す
   const whoOf = (m, box, target) => {
-    const ml = Object.assign({}, m.mail || {}, { known: isKnown(m, box) });
+    const ml = Object.assign({}, m.mail || {}, { known: isKnown(m, box), body: m.kind === 'mail' ? m.body : '' });
     return window.OpsSender ? window.OpsSender.whoIn(ml, target || m.target) : { role: ml.known ? 'thread' : '', warn: [], auth: '', auto: ml.known, inCase: null };
   };
   // 注意が要るメール：だれか分からない・なりすましの疑い・送信元の確認に失敗・案件の関係者でない
-  const needsCare = (m, box, target) => { const w = whoOf(m, box, target); return !w.role || w.warn.length > 0 || w.auth === 'ng' || w.inCase === false; };
+  const needsCare = (m, box, target) => { const w = whoOf(m, box, target); return !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false; };
   // 帯（チェックリストの右の列の箱）に出す数と、最新の 1 件（だれ・いつ・1 行・Design 61）
   const countOf = (list, box, target) => {
     const last = list[list.length - 1] || null, ml = (last && last.mail) || {};
@@ -242,15 +242,23 @@
     return !!(m.files_gone || (t && Date.now() - t > FILE_DAYS * 864e5));
   }
   function mailHtml(m) {
-    const ml = m.mail || {}, w = whoOf(m, S.box, S.target), known = !!w.role, care = !w.role || w.warn.length > 0 || w.auth === 'ng' || w.inCase === false, op = !!S.open[m.id];
+    const ml = m.mail || {}, w = whoOf(m, S.box, S.target), known = !!w.role, care = !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false, op = !!S.open[m.id];
     const who = ml.name ? esc(ml.name) + ' <span class="omc-addr-s">&lt;' + esc(ml.from) + '&gt;</span>' : esc(ml.from || '（差出人不明）');
     const cc = (ml.to || []).concat(ml.cc || []).filter(x => !/^c-[a-z0-9]{10}@/i.test(x));
     let h = '<li class="omc-m is-mail' + (care ? ' is-unk' : '') + '" data-id="' + esc(m.id) + '"><div class="omc-m-h"><span class="omc-ic" aria-hidden="true">📧</span><span class="omc-who">' + who + '</span>' +
       '<time class="omc-time">' + esc(dt(ml.date || m.created_at)) + '</time></div>';
     h += whoLineHtml(w, ml);
-    if (!known) h += '<div class="omc-unk" role="note">⚠ だれから届いたか分かりません。なりすましの可能性もあります（振込先の変更などは、電話で確かめてください）。' +
+    // 💴 振込先・口座の変更（だれからでも・いちばん多い詐欺の手口）
+    if (w.pay) h += '<div class="omc-unk is-spoof is-pay" role="alert">💴 振込先・口座の変更についてのメールです。お支払いの前に、<b>前から知っている電話番号</b>で相手に確かめてください（このメールに書かれた番号・返信では確かめないでください）。AI もこの内容は作業カードに自動では入れません。</div>';
+    const trustedFail = !known && isKnown(m, S.box) && !!(ml.auth && ml.auth.src) && w.auth !== 'ok';
+    if (trustedFail) h += '<div class="omc-unk" role="note">⚠ 信頼した差出人（またはこれまでのやりとりにいた人）のアドレスですが、送り主のサーバーの確認に通っていないため「だれか分からない」として扱っています。アドレスだけを名乗ったなりすましの可能性があります。</div>';
+    else if (!known) h += '<div class="omc-unk" role="note">⚠ だれから届いたか分かりません。なりすましの可能性もあります（振込先の変更などは、電話で確かめてください）。' +
       '<span class="omc-unk-acts">' + (window.OpsSender && typeof window.mdSave === 'function' ? '<button type="button" class="opm-link" data-omc="reg" data-id="' + esc(m.id) + '">担当者として登録する</button>' : '') +
       '<button type="button" class="opm-link" data-omc="trust" data-v="' + esc(ml.from || '') + '">この差出人を信頼する</button></span></div>';
+    w.warn.forEach(x => {
+      if (x.k === 'look') h += '<div class="omc-unk is-spoof" role="note">⚠ ' + (x.dom ? '差出人のドメイン「' + esc(OS_dom(ml.from)) + '」は、' + (x.company ? esc(x.company) + ' の' : '') + '「' + esc(x.dom) + '」とよく似ていますが、別のものです' : '差出人のドメインに、見た目の似た外国の文字が使われています') + '。似せたアドレスによるなりすましの可能性があります。</div>';
+      if (x.k === 'reply') h += '<div class="omc-unk is-spoof" role="note">⚠ ［返信］すると、差出人とは別のアドレス「' + esc(x.to) + '」に届くようになっています。返事を送る前に宛先を確かめてください。</div>';
+    });
     w.warn.forEach(x => { if (x.k === 'name') h += '<div class="omc-unk is-spoof" role="note">⚠ 名前は「' + esc(x.company + ' ' + x.person) + '」さんと同じですが、登録のアドレスと違います。なりすましの可能性があります。</div>'; });
     if (w.auth === 'ng') h += '<div class="omc-unk is-spoof" role="note">⛔ 送り主のサーバーの確認（SPF・DKIM・DMARC）に失敗しました。差出人を偽ったメールの可能性があります。</div>';
     if (S.reg === m.id) h += regFormHtml(m, w);
@@ -324,6 +332,7 @@
   }
   // 差出人の札：だれか・送信元の確かめ・案件の関係者か
   // ---- 誰から → 誰宛（2026-12 ユーザーの要望）：差出人と宛先・CC の一人ひとりを、差出人と同じ判定（js/quote/ops-sender.js）で札にする ----
+  const OS_dom = a => (window.OpsSender ? window.OpsSender.domOf(a) : String(a || '').split('@')[1] || '');
   const isCaseAddr = a => /^c-[a-z0-9]{10}@/i.test(String(a || ''));
   // 宛先 1 人ぶん（アドレスだけ分かる）→ { ic, cls, t（札の文字）, s（短い文字）, ext（社外か）}
   function partyOf(addr, target, name) {
@@ -770,7 +779,7 @@
   async function trust(addr) {
     const c = client(); addr = String(addr || '').trim().toLowerCase();
     if (!c || !S.box || !addr) return;
-    const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'この差出人を信頼しますか？', lines: [addr + ' からのメールに「未確認の差出人」の印を付けなくなります（この案件だけ）。'], okLabel: '信頼する' }) : window.confirm(addr + ' を信頼しますか？');
+    const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'この差出人を信頼しますか？', lines: [addr + ' からのメールに「未確認の差出人」の印を付けなくなります（この案件だけ）。', '送り主のサーバーの確認（SPF・DKIM・DMARC）に通らないメールは、信頼していても「未確認」のままです。'], okLabel: '信頼する' }) : window.confirm(addr + ' を信頼しますか？');
     if (!okk) return;
     const tr = (S.box.trusted || []).concat(addr);
     const { data, error } = await boxQ(cols => c.from('ops_mailboxes').update({ trusted: tr }).eq('token', S.box.token).select(cols));
