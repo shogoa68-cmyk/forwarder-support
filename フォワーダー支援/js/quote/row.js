@@ -5676,6 +5676,7 @@
       '<div class="sf-pop-row"><input type="text" class="sf-pop-in" list="svSuggestions" autocomplete="off" maxlength="40" placeholder="サブコン名（例：○○運輸）">' +
       '<button type="button" class="sf-pop-ok">追加</button></div>' +
       _routeSvHtml() +
+      (typeof window.dsPopHtml === 'function' ? window.dsPopHtml() : '') +   // 仕向地でよく使ったサブコン（dest-subcon.js）
       '<button type="button" class="sf-pop-none">サブコンを決めずに明細を追加</button>';
     document.body.appendChild(pop);
     const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 24, bottom: 120 };
@@ -5694,6 +5695,7 @@
     pop.querySelector('.sf-pop-ok').addEventListener('click', ok);
     pop.querySelector('.sf-pop-none').addEventListener('click', () => { close(); addRowWithoutSubcon(); });
     _wireRouteSv(pop, close);
+    if (typeof window.dsWirePop === 'function') window.dsWirePop(pop, close);
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok(); } });
     setTimeout(() => { document.addEventListener('pointerdown', onOut, true); document.addEventListener('keydown', onKey, true); }, 0);
     inp.focus();
