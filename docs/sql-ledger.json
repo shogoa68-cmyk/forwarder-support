@@ -147,9 +147,10 @@
     "hash": "957860f56b3ef47538a8d07e4f9122a5c4c086f2"
   },
   "docs/sql/feedback-reports.sql": {
-    "status": "legacy",
-    "date": "2026-11-12",
-    "hash": "3067825a24f1546a7378228db83001192bb89ecd"
+    "status": "applied",
+    "date": "2026-12-14",
+    "hash": "803699744d256e3aee19d30adc2fd737789fabae",
+    "note": "予約（pg_cron）を外すだけの変更。本番は storage-purge.sql で反映済み（再実行は不要）"
   },
   "docs/sql/feedback-votes.sql": {
     "status": "legacy",
@@ -226,9 +227,9 @@
   },
   "docs/sql/ops-files.sql": {
     "status": "applied",
-    "date": "2026-11-29",
-    "hash": "e32f7207c390751fb4e5e88f95bb20a79ca12582",
-    "note": "ユーザーが Supabase で実行済みと連絡"
+    "date": "2026-12-14",
+    "hash": "5c9377eb4e28fc0905c7b248099f31fbac5ab2d0",
+    "note": "予約（pg_cron）を外すだけの変更。本番は storage-purge.sql で反映済み（再実行は不要）"
   },
   "docs/sql/ops-jobs-split.sql": {
     "status": "applied",
@@ -280,9 +281,9 @@
   },
   "docs/sql/quote-temp-files.sql": {
     "status": "applied",
-    "date": "2026-11-29",
-    "hash": "d564e87ab64b893888317da71f53750ca42e5cf5",
-    "note": "ユーザーが Supabase で実行済みと連絡"
+    "date": "2026-12-14",
+    "hash": "e3b99e0dd26b946c5242c92351a81fdfaefbb591",
+    "note": "予約（pg_cron）を外すだけの変更。本番は storage-purge.sql で反映済み（再実行は不要）"
   },
   "docs/sql/remark-presets-cargo-verify.sql": {
     "status": "legacy",
@@ -298,6 +299,12 @@
     "status": "legacy",
     "date": "2026-11-12",
     "hash": "71180b6b0fcf88f10e4eba45ab1b8fb6561b5de4"
+  },
+  "docs/sql/storage-purge.sql": {
+    "status": "applied",
+    "date": "2026-12-14",
+    "hash": "9344ef366437abe5dcd580c792f6194bb2909430",
+    "note": "Claude が Supabase の接続から適用。関数は Verify JWT オフ・合言葉は Vault の storage_purge_secret（DB 内で生成）と storage_purge_url。予約 storage-purge（毎時23分）・古い 4 つの予約は削除"
   },
   "docs/sql/synonym-groups-approval.sql": {
     "status": "legacy",
@@ -406,9 +413,10 @@
     "hash": "b1497302d34a48d28c6ce7a0f47d812493c7467e"
   },
   "docs/supabase-schema.sql": {
-    "status": "legacy",
-    "date": "2026-11-12",
-    "hash": "84d659e66b47673d244192c97a470c194d7011bb"
+    "status": "applied",
+    "date": "2026-12-14",
+    "hash": "856c3e7017f81b38c8870cafae688f18f1feb01a",
+    "note": "予約（pg_cron）を外すだけの変更。本番は storage-purge.sql で反映済み（再実行は不要）"
   },
   "docs/supabase-synonym-groups-setup.sql": {
     "status": "legacy",
@@ -441,6 +449,12 @@
     "date": "2026-12-12",
     "hash": "36aaf904979d8687e7479892499a352a689fe512",
     "note": "用語集の同じ意味の確認（PR #986）を反映"
+  },
+  "fn:storage-purge": {
+    "status": "applied",
+    "date": "2026-12-14",
+    "hash": "0c42e41a81285fb79a32b5d6d341ca5534db3484",
+    "note": "Claude が Supabase の接続から適用。関数は Verify JWT オフ・合言葉は Vault の storage_purge_secret（DB 内で生成）と storage_purge_url。予約 storage-purge（毎時23分）・古い 4 つの予約は削除"
   },
   "fn:workfolder": {
     "status": "legacy",
