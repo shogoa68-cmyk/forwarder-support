@@ -10,7 +10,7 @@
 
   function clearConditions() {
     if (!confirm('貨物情報・引き合い条件をクリアしますか？')) return;
-    ['z2Carrier','z2Service','z2CarrierRole','z2ActualCarrier','z2Pol','z2Via','z2Pod','z2Icd','z2PolCountry','z2ViaCountry','z2PodCountry','z2Tt','cond-origin','cond-dest','cond-cargo','cond-hs','cond-hs-basic','cond-hs-pref','cond-hs-pref-note',
+    ['z2Carrier','z2Service','z2CarrierRole','z2ActualCarrier','z2Pol','z2Via','z2Pod','z2Icd','z2PolCountry','z2ViaCountry','z2PodCountry','z2Tt','cond-origin','cond-dest','cond-cargo','cond-hs','cond-hs-ai','cond-hs-basic','cond-hs-pref','cond-hs-pref-note',
      'cond-packing','cond-packing-preset','condFreeText','cond-cargo-unknown-note',
      'cond-origin-country','cond-dest-country','z1Place','z1Country','z3Place','z3Country','z1PlacesMore','z3PlacesMore',
      'cond-container-count']
@@ -93,6 +93,8 @@
       // ICD（インランドデポ）：有効な航路の ICD（複数あれば重複を除いて ' / ' でつなぐ）。航路に無いときは入力欄の値
       icd: (() => { const a = _activeRoutes.map(r => r.icd).filter(Boolean); return a.length ? [...new Set(a)].join(' / ') : g('z2Icd'); })(),
       cargo: g('cond-cargo'), hsCode: g('cond-hs'),
+      // HS コードを AI で推測して入れ、人がまだ確かめていない（書き直していない）とき true（hs-ai.js）。見積書に「AIによる推定」と書く
+      hsAi: (typeof window.hsAiFlag === 'function') ? window.hsAiFlag() : false,
       hsBasic: g('cond-hs-basic'), hsPref: g('cond-hs-pref'), hsPrefNote: g('cond-hs-pref-note'),
       weight: (typeof window.getCargoWeightText === 'function')
         ? window.getCargoWeightText()
@@ -908,6 +910,7 @@
     if (typeof window.qfRenderRelChips === 'function') window.qfRenderRelChips();
     if (typeof window.qmfSync === 'function') window.qmfSync();
     if (typeof window.ciSync === 'function') window.ciSync();
+    if (typeof window.hsAiSync === 'function') window.hsAiSync();
     if (typeof window.cfSync === 'function') window.cfSync();
     if (typeof window.crqSync === 'function') window.crqSync();
     if (typeof window.htSync === 'function') window.htSync();

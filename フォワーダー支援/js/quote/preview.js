@@ -1175,7 +1175,7 @@
       { lbl: '輸送モード',      val: cond.mode },
       { lbl: 'コンテナ',        val: cond.container },
       { lbl: '貨物名',          val: cond.cargo },
-      { lbl: 'HSコード',        val: cond.hsCode },
+      { lbl: 'HSコード',        val: cond.hsCode && cond.hsAi ? cond.hsCode + '　※AIによる推定（正式な分類は通関時に確定します）' : cond.hsCode },
       { lbl: '関税率（基本）',   val: cond.hsBasic },
       { lbl: '協定税率',        val: cond.hsPref },
       { lbl: '協定税率 備考',   val: cond.hsPrefNote },
