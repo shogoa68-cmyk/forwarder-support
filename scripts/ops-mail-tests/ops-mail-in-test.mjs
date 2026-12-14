@@ -200,6 +200,13 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(c.dls.map((x) => [x.k, x.d, x.t, x.g]), [['cy_cut', '2026-12-18', '12:00', -1]], 'AI：根拠が本文に無い・日付が変・種類が違うものは落とす');
   eq(c.steps.map((x) => [x.id, x.a, x.wn]), [['s1', 'done', ''], ['s3', 'wait', '山田様']], 'AI：一覧に無い作業は落とす');
   eq(c.sum, 'ブッキング確定・CY カット 12/18', 'AI：要点');
+  { // 📅 作業の期限（due）
+    const d = L.cleanMailAi({ summary: 'x', deadlines: [], changes: [], urgent: { level: 'normal', reason: '', by: '', quote: '' },
+      steps: [{ id: 's1', action: 'due', waiting_for: '', due: '2026-12-15', quote: 'ブッキング確定しました。' }, { id: 's3', action: 'due', waiting_for: '', due: '', quote: 'SI は追ってご連絡します。' },
+        { id: 's4', action: 'wait', waiting_for: '山田様', due: '2026-12-16', quote: 'SI は追ってご連絡します。' }] }, body, ['s1', 's3', 's4']);
+    eq(d.steps.map((x) => [x.id, x.a, x.due || '']), [['s1', 'due', '2026-12-15'], ['s4', 'wait', '2026-12-16']], 'AI：作業の期限（日付の無い due は落とす・待ちにも期限）');
+    ok(L.MAIL_AI_SCHEMA.properties.steps.items.required.includes('due') && /作業ごとの期限/.test(L.MAIL_AI_PROMPT), 'AI：作業の期限を読むように頼む');
+  }
   // ✏ メールに書いてあった変更
   const c2 = L.cleanMailAi({ summary: 'x', deadlines: [], steps: [], changes: [
     { item: 'ETD', from: '12/18', to: '12/20', quote: 'CY カットは 12/18 正午です。' },
