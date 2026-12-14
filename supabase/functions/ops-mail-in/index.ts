@@ -149,8 +149,11 @@ Deno.serve(async (req: Request) => {
       put.push(p);
       files.push({ n: String(a.filename || '(名前なし)').slice(0, 200), s: a.content.byteLength ?? 0, t: type.slice(0, 100), p });
     }
+    // 同じ差出人から、この案件に前に届いたメール（新しい 10 通）の本文＝繰り返しの署名を見つけるため
+    const { data: same } = fromAddr ? await admin.from('ops_chat').select('body').eq('target', box.target).eq('kind', 'mail').eq('created_by', fromAddr)
+      .order('created_at', { ascending: false }).limit(10) : { data: [] };
     const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso,
-      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)) });
+      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)), priorBodies: (same || []).map((r: any) => r.body) });
     const { data: ins, error } = await admin.from('ops_chat').insert(row).select('id');
     if (error) {
       if (put.length) await admin.storage.from(BUCKET).remove(put);

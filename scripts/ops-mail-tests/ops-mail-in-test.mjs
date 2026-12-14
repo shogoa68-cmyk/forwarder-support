@@ -23,6 +23,19 @@ function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, ' �
 eq(L.tokensFrom(['C-AbCdE12345@fwd-mail.com', '"x" <c-abcde12345@fwd-mail.com>', 'tanaka@x.jp', 'c-short@x.com']), ['abcde12345'], '合言葉：大文字小文字・名前つき・重なり・形の違うものは除く');
 eq(L.tokensFrom(['c-abcde12345+memo@x.com']), ['abcde12345'], '合言葉：+ の付いたアドレスも');
 eq(L.normAddr('"山田" <Yamada@Cust.CO.JP>'), 'yamada@cust.co.jp', 'アドレスをそろえる');
+{
+  const SIG = '\n--\n株式会社シーブリッジ  営業部\n山田 太郎\nTEL 03-1111-2222\n';
+  let c = L.cutRepeatedSig('ブッキング確定しました。' + SIG, []);
+  ok(c.cut === 0 && /山田 太郎/.test(c.body), '署名：1 通目（前のメールが無い）は切らない');
+  c = L.cutRepeatedSig('CY カットは 12/18 です。\n' + SIG, ['ブッキング確定しました。' + SIG.replace('株式会社シーブリッジ  営業部', '株式会社シーブリッジ 営業部')]);
+  ok(c.body === 'CY カットは 12/18 です。' && c.cut === 4, '署名：2 通目から同じ署名を切る（空白の数は無視・4 行）', c);
+  c = L.cutRepeatedSig('了解です。\n--\n株式会社シーブリッジ 営業部\n佐藤 花子\nTEL 03-1111-2222', ['確定。\n--\n株式会社シーブリッジ 営業部\n山田 太郎\nTEL 03-1111-2222']);
+  ok(c.cut === 0, '署名：同じ部分が下から 3 行に満たないときは切らない', c);
+  c = L.cutRepeatedSig('よろしくお願いします。\n山田', ['確定です。\nよろしくお願いします。\n山田']);
+  ok(c.cut === 0, '署名：短い結び（2 行）は切らない', c);
+  c = L.cutRepeatedSig(SIG.trim(), ['前' + SIG]);
+  ok(c.cut === 0 && /山田 太郎/.test(c.body), '署名：本文が空になるときは切らない', c);
+}
 
 {
   const t = 'お世話になります。\nブッキング確定しました。\n\n2026年12月8日(火) 9:00 田中 <tanaka@fwd.jp>:\n> 前のメール\n> 2行目';
@@ -308,6 +321,19 @@ else {
     await send(load(dbQ, { ai: () => { calledQ = true; return { summary: 'x', deadlines: [], steps: [] }; } }), { to: 'c-quote12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'q1', text: '20ft 1本 USD 300 です。' }) });
     ok(dbQ.ops_chat.length === 1 && !calledQ && !dbQ.ops_chat[0].ai, '見積の段階：メールは保存し、AI では読まない');
     ok(logs.some((l) => /"event":"mail_ai_skip"/.test(l)), '見積の段階：読まなかったことを記録');
+    // ✂ 同じ差出人の 2 通目からは、前と同じ署名を保存しない（AI にも渡さない）
+    {
+      const SIG = '\n--\n株式会社シーブリッジ 営業部\n山田 太郎\nTEL 03-1111-2222';
+      let sentS = '';
+      const dbS = { ops_mailboxes: [{ token: 'sigsig1234', target: 'q:P1', active: true, trusted: [] }], ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets };
+      const hS = load(dbS, { ai: (text) => { sentS = text; return { summary: 's', deadlines: [], steps: [] }; } });
+      await send(hS, { to: 'c-sigsig1234@fwd-mail.com', from: 'yamada@sea.jp', raw: mime({ from: '"山田" <yamada@sea.jp>', mid: 's1', text: 'ブッキング確定しました。' + SIG }) });
+      await send(hS, { to: 'c-sigsig1234@fwd-mail.com', from: 'yamada@sea.jp', raw: mime({ from: '"山田" <yamada@sea.jp>', mid: 's2', text: 'CY カットは 12/18 です。' + SIG }) });
+      const [s1, s2] = dbS.ops_chat;
+      ok(s1 && /山田 太郎/.test(s1.body) && !s1.mail.sigcut, '署名：1 通目は署名を残す', s1 && s1.body);
+      ok(s2 && s2.body === 'CY カットは 12/18 です。' && s2.mail.sigcut === 4, '署名：2 通目は同じ署名を保存しない（sigcut=4）', s2 && [s2.body, s2.mail.sigcut]);
+      ok(!/03-1111-2222|<tel>/.test(sentS.split('本文：')[1] || ''), '署名：省いた署名は AI にも渡さない', sentS);
+    }
     // 🔒 機密の印があるメールは AI に渡さず、印だけ書く
     let calledC = false;
     const dbC = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets };

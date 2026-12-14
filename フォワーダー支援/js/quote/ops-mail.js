@@ -235,6 +235,7 @@
     if (ml.subject) h += '<div class="omc-subj">件名：' + esc(ml.subject) + '</div>';
     if (cc.length) h += '<div class="omc-cc">宛先：' + esc(cc.slice(0, 8).join(', ')) + (cc.length > 8 ? ' ほか ' + (cc.length - 8) + ' 件' : '') + '</div>';
     h += '<div class="omc-body">' + linkify(m.body || '') + '</div>';
+    if (ml.sigcut > 0) h += '<div class="omc-sigcut">✂ 前と同じ署名（' + (+ml.sigcut) + ' 行）を省きました</div>';
     if (ml.trunc) h += '<div class="omc-warn">※ 長い・大きいメールのため、途中までです。全文は元のメールで確かめてください。</div>';
     const fs = ml.files || [], sk = ml.skipped || [];
     const gone = fs.length && filesExpired(m);
