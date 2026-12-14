@@ -10,6 +10,8 @@
 /* 画面（チェックリストの上に重ねる） */
 .omc-overlay { position: fixed; inset: 0; z-index: 1460; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(16, 24, 40, .45); }
 .omc-overlay[hidden] { display: none; }
+.omc-overlay { overscroll-behavior: contain; }
+html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開いているあいだ、後ろのページを動かさない */
 .omc-box { width: min(720px, 100%); height: min(820px, calc(100vh - 32px)); display: flex; flex-direction: column; background: var(--surface, #fff); color: var(--text, #1d2939); border-radius: 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, .28); font-size: var(--text-base, 14px); overflow: hidden; }
 .omc-head { display: flex; align-items: flex-start; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border, #e2e6ec); }
 .omc-head-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -68,7 +70,14 @@
 
 @media (max-width: 600px) {
   .omc-overlay { padding: 0; align-items: flex-end; }
-  .omc-box { width: 100%; height: 92vh; border-radius: 14px 14px 0 0; }
+  .omc-box { width: 100%; height: 92vh; height: 92dvh; border-radius: 14px 14px 0 0; }
+  /* スマホ（2026-12）：一覧だけが狭い窓の中で動くと、指で動かせる場所が小さく、アドレスの帯や書く欄で指を動かすと後ろのページが動いた。
+     スマホでは画面（.omc-box）全体を 1 つのスクロールにして、どこを指で動かしてもメールが流れるようにする（見出しは上に残す） */
+  .omc-box { display: block; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .omc-head { position: sticky; top: 0; z-index: 2; background: var(--surface, #fff); }
+  .omc-list { overflow: visible; min-height: 50vh; }
+  .omc-quoted { max-height: none; overflow: visible; }   /* 中にもう 1 つスクロールを作らない（指が引用で止まらない） */
+  .omc-comp { max-height: none; overflow: visible; }
   .omc-m.is-note { margin-left: 12px; }
   .omc-x, .omc-bar-open, .omc-send-r .opm-btn { min-height: 44px; }
   .omc-send-r small { display: none; }

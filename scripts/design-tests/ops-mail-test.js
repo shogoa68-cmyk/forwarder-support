@@ -20,7 +20,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   async function open(opts) {
     opts = opts || {};
-    const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
+    const ctx = await b.newContext(opts && opts.phone ? { viewport: { width: 390, height: 664 }, isMobile: true, hasTouch: true, locale: 'ja-JP', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' } : { viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
     await ctx.addInitScript(arg => {
       const missing = arg.missing;
@@ -478,6 +478,34 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await P.keyboard.press('Escape'); await P.waitForTimeout(200);
     ok('一覧のカード：Esc でチャットの画面を閉じられる', await P.evaluate(() => document.getElementById('omcModal').hidden));
     ok('ページのエラーなし（見積のメール）', Q.errs.length === 0, Q.errs);
+    await Q.ctx.close();
+  }
+
+  // スマホ（指）でメールを送れる（2026-12・「スマホでメールのメッセージがスクロールできない」）
+  {
+    const longBody = Array.from({ length: 60 }, (_, i) => 'メール本文の ' + (i + 1) + ' 行目です。').join('\n');
+    const oc = Array.from({ length: 4 }, (_, i) => ({ id: 'TM' + i, target: 'q:B3', kind: 'mail', body: longBody, created_by: 'a@b.jp', created_at: new Date(Date.UTC(2026, 11, 2, i)).toISOString(), mail: { from: 'a@b.jp', name: 'A', subject: '件名' + i, to: ['tanaka@x.com'], quoted: '> 引用\n'.repeat(40) } }));
+    const Q = await open({ oc, phone: true }); const P = Q.p;
+    const cdp = await P.context().newCDPSession(P);
+    const st = () => P.evaluate(() => ({ box: document.querySelector('#omcModal .omc-box').scrollTop, doc: document.scrollingElement.scrollTop }));
+    const swipe = async sel => {
+      const r = await P.evaluate(sel => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: Math.max(Math.min(b.top + b.height / 2, innerHeight - 60), 140) }; }, sel);
+      const t = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: r.x, y }] });
+      await t('touchStart', r.y); for (let i = 1; i <= 10; i++) { await t('touchMove', r.y - i * 12); await P.waitForTimeout(16); } await t('touchEnd', 0);
+      await P.waitForTimeout(400);
+    };
+    await P.evaluate(() => window.opsMailOpen('q:B3', '見積')); await P.waitForTimeout(1500);
+    ok('スマホ：開いても書く欄にカーソルを入れない（キーボードでメールが隠れない）', await P.evaluate(() => document.activeElement && document.activeElement.id !== 'omcIn'));
+    ok('スマホ：開いているあいだ後ろのページを止める（html.omc-lock）', await P.evaluate(() => document.documentElement.classList.contains('omc-lock')));
+    let s0 = await st(); await swipe('#omcModal .omc-addr'); let s1 = await st();
+    ok('スマホ：アドレスの帯の上で指を動かしても画面ごとメールが流れる（後ろは動かない）', s1.box > s0.box && s1.doc === s0.doc, { s0, s1 });
+    s0 = s1; await swipe('#omcList .omc-m.is-mail .omc-body'); s1 = await st();
+    ok('スマホ：メールの本文の上で指を動かすと流れる', s1.box > s0.box && s1.doc === s0.doc, { s0, s1 });
+    ok('スマホ：引用の中にもう 1 つのスクロールを作らない', await P.evaluate(() => { const q = document.querySelector('#omcList .omc-quoted'); return !q || getComputedStyle(q).overflowY === 'visible'; }));
+    ok('スマホ：見出し（✕）は上に残る', await P.evaluate(() => { const h = document.querySelector('#omcModal .omc-head'), bx = document.querySelector('#omcModal .omc-box'); return Math.abs(h.getBoundingClientRect().top - bx.getBoundingClientRect().top) < 2; }));
+    await P.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await P.waitForTimeout(300);
+    ok('スマホ：閉じると後ろのページの止めを外す', await P.evaluate(() => !document.documentElement.classList.contains('omc-lock')));
+    ok('ページのエラーなし（スマホの指）', Q.errs.length === 0, Q.errs);
     await Q.ctx.close();
   }
 

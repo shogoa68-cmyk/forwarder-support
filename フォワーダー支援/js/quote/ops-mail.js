@@ -134,8 +134,11 @@
     Object.assign(S, { target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
+    document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
     render();
-    const inp = $('omcIn'); if (inp) setTimeout(() => inp.focus(), 0);
+    // 書く欄にすぐ入れる。ただし指で使う端末（スマホ）では、キーボードが出てメールが見えなくなるので入れない
+    const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    const inp = $('omcIn'); if (inp && !coarse) setTimeout(() => inp.focus(), 0);
     await Promise.all([load(), ownLoad(), loadSender()]);
     render();
     startLive();
@@ -143,6 +146,7 @@
   function close() {
     if (!$('omcModal')) return;
     $('omcModal').hidden = true;
+    document.documentElement.classList.remove('omc-lock');
     stopLive();
     if (S.target) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
     // 見積の案件なら、見積画面の「申し送り」も新しくする（発行・止める・届いたメールを反映）
@@ -599,12 +603,14 @@
     else if (!S.list.length) h = '<p class="omc-empty">まだ何もありません。' + (S.box ? 'アドレスを CC に入れたメールが届くと、ここに並びます。' : '') + '</p>';
     // 並びは新しい順（最新が上）。S.list は古い順のまま持ち、描くときだけ逆にする
     else h = '<ol class="omc-ul">' + S.list.slice().reverse().map(m => m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)).join('') + '</ol>';
-    const L = $('omcList'), top0 = L.scrollTop, sh0 = L.scrollHeight;
+    // スクロールするのは、ふだんは一覧（#omcList）、スマホでは画面全体（.omc-box）
+    const L = $('omcList'), SC = getComputedStyle(L).overflowY === 'visible' ? (L.closest('.omc-box') || L) : L;
+    const top0 = SC.scrollTop, sh0 = SC.scrollHeight;
     L.innerHTML = h;
     // 開いた・書いた・送ったとき、いちばん上を見ていたときは先頭（最新）へ。
     // 下の古いものを読んでいる途中に新しいものが届いたら、上に増えたぶんだけずらして、読んでいる場所を動かさない
-    if (scroll || top0 < 40) L.scrollTop = 0;
-    else L.scrollTop = top0 + Math.max(0, L.scrollHeight - sh0);
+    if (scroll || top0 < 40) SC.scrollTop = 0;
+    else SC.scrollTop = top0 + Math.max(0, SC.scrollHeight - sh0);
     const sendOk = !S.loading && !S.missing && !S.err;
     if (!$('omcIn')) $('omcSend').innerHTML = '<textarea id="omcIn" rows="2" maxlength="' + NOTE_MAX + '" placeholder="チームへの書き込み（例：お客様に電話で確認済み）" aria-label="チャットに書く"></textarea>' +
       '<div class="omc-send-r"><small>ここに書いた内容は社内だけです（メールでは送られません）。Ctrl＋Enter で送信</small>' +
