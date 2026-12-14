@@ -140,6 +140,28 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(L.payChange('Change of bank details', ''), true, '受け口：英語の振込先の変更');
   eq(L.payChange('', 'ブッキングを変更しました'), false, '受け口：振込先の変更でない');
 }
+{ // 🔥 急ぎの対応を求めるメール（2026-12）
+  const yes = [['', '至急ご確認ください'], ['【大至急】ブッキング', ''], ['', '本日中にご回答をお願いします'], ['', '本日17時までにSIをお送りください'], ['', '明日の朝までにご返信ください'], ['', 'お急ぎでお願いします'],
+    ['URGENT: booking', ''], ['', 'Please reply ASAP.'], ['', 'Kindly confirm by EOD'], ['', 'need this by tomorrow morning'], ['', '緊急のご連絡です'], ['', '早急にご対応ください']];
+  yes.forEach(([sj, b]) => ok(!!L.urgentWord(sj, b), '急ぎ：' + (sj || b)));
+  const no = [['', '取り急ぎご連絡まで。'], ['', '急ぎではありませんので、ご都合のよいときに。'], ['', 'お急ぎでなければ来週で結構です'], ['', 'Not urgent, no rush.'], ['', 'ETD 12/20 で確定しました'], ['', '明日、お電話します']];
+  no.forEach(([sj, b]) => ok(!L.urgentWord(sj, b), '急ぎでない：' + (sj || b)));
+  const base = { target: 'j:1', envFrom: '', files: [], skipped: [], trunc: false, nowIso: '2026-12-14T00:00:00.000Z', known: true };
+  let row = L.buildMailRow({ ...base, parsed: { from: { address: 'a@x.jp' }, subject: 'SI', text: '本日中にSIをお願いします。\n\n> 至急（前のメール）' } });
+  eq(row.mail.urg, { w: '本日中' }, '受け口：急ぎの言葉を mail.urg に');
+  row = L.buildMailRow({ ...base, parsed: { from: { address: 'a@x.jp' }, subject: 'Re: x', text: 'ok\n\n> 至急お願いします' } });
+  eq(row.mail.urg, undefined, '受け口：引用の中の言葉は見ない');
+  row = L.buildMailRow({ ...base, teamFrom: true, parsed: { from: { address: 'me@x.jp' }, subject: '至急', text: 'x' } });
+  eq(row.mail.urg, undefined, '受け口：自社の人のメールは急ぎにしない');
+  const body = 'CY カットが明日のため、本日中に VGM をお送りください。';
+  let a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'VGM を送る', by: '2026-12-14', quote: '本日中に VGM をお送りください。' } }, body, []);
+  eq(a.urg, { why: 'VGM を送る', by: '2026-12-14', q: '本日中に VGM をお送りください。' }, 'AI：急ぎ（根拠つき）');
+  a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'x', by: 'あした', quote: '本文に無い文' } }, body, []);
+  eq(a.urg, undefined, 'AI：根拠が本文に無い急ぎは捨てる');
+  a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'normal', reason: '', by: '', quote: '' } }, body, []);
+  eq(a.urg, undefined, 'AI：normal は急ぎにしない');
+  eq(L.MAIL_AI_SCHEMA.required.includes('urgent'), true, 'AI：返事の形に urgent');
+}
 { // 🤖 第 2 段：AI の下ごしらえと返事の整え方
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k' })[k]).ready, true, 'AI：共通の設定があれば使う');
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k', OPS_MAIL_AI: '0' })[k]).ready, false, 'AI：OPS_MAIL_AI=0 で止める');

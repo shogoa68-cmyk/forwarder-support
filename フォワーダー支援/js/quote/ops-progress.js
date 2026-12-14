@@ -4102,6 +4102,14 @@
   // 自動で入れてよいメールか：差出人がだれか分かり、送信元を確認済み（js/quote/ops-sender.js）。判定の部品が無いときは受け口の「知っている」
   const aiAutoOk = r => { const ml = r.mail || {}; return window.OpsSender ? window.OpsSender.whoIn(ml, r.target).auto : ml.known !== false; };
   const aiRowOf = r => ({ id: r.id, created_at: r.created_at, ai: r.ai, from: (r.mail || {}).from || '', name: (r.mail || {}).name || '', subject: (r.mail || {}).subject || '', known: aiAutoOk(r), mailAt: (r.mail || {}).date || r.created_at });
+  // 案件の名前（🔥 急ぎのメールの一覧・通知に出す）：q:<見積 id>＝管理番号 / メモ、j:<進行 id>[:<便 id>]＝進行の名前
+  window.opsTargetTitle = function (target) {
+    const m = /^(q|j):([^:]+)(?::(.+))?$/.exec(String(target || '')); if (!m) return '';
+    if (m[1] === 'q') { const r = rowById(m[2]); return r ? caseTitle(r) : ''; }
+    const j = jobById(m[2]); if (!j) return '';
+    const sh = m[3] ? ((j.data && j.data.ships) || []).find(x => x.id === m[3]) : null;
+    return (j.title || '') + (sh && sh.label ? ' ' + sh.label : '') + (j.customer ? ' ・ ' + j.customer : '');
+  };
   // 案件の関係者（お客様・サブコンの名前）：差出人がこの案件の関係者かを見るため
   window.opsCaseParties = function (target) {
     const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return {};

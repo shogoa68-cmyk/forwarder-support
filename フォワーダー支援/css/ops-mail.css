@@ -235,3 +235,31 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
   .omc-sum { max-height: none; overflow: visible; }   /* スマホは画面全体が 1 つのスクロール */
   .omc-tab { min-height: 44px; }
 }
+
+/* ---- 🔥 急ぎの対応を求めるメール（2026-12・js/quote/ops-urgent.js） ---- */
+.omc-m.is-urg { border-left: 4px solid #e8590c; }
+.omc-urg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0; padding: 8px 10px; border-radius: 8px;
+  background: #fff4e6; border: 1px solid #ffa94d; color: #7a2e00; font-size: 13px; line-height: 1.5; }
+.omc-urg small { flex-basis: 100%; color: #8a5a2b; }
+.omc-urg .opm-btn { margin-left: auto; }
+.omc-urg.is-ack { background: #f1f3f5; border-color: #dee2e6; color: #495057; }
+.omc-bar-urg { background: #fff4e6; color: #c2410c; border-color: #ffa94d; }
+.cp-chat-urg { color: #c2410c; }
+.hdr-urgent { background: #fff4e6 !important; color: #c2410c !important; border: 1px solid #ffa94d !important; font-weight: 700; cursor: pointer; }
+.hdr-urgent[hidden] { display: none !important; }
+.ourg-pop { position: absolute; z-index: 9500; width: min(420px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto; overscroll-behavior: contain;
+  background: #fff; border: 1px solid #dee2e6; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 10px 12px; font-size: 13px; color: #212529; }
+.ourg-pop[hidden] { display: none; }
+.ourg-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.ourg-x { border: 0; background: none; font-size: 16px; cursor: pointer; min-width: 32px; min-height: 32px; }
+.ourg-perm { margin: 4px 0 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ourg-perm small, .ourg-perm.is-off { color: #6c757d; font-size: 12px; }
+.ourg-none { color: #6c757d; margin: 8px 0; }
+.ourg-l { list-style: none; margin: 0; padding: 0; }
+.ourg-i { border-top: 1px solid #f1f3f5; padding: 8px 0; }
+.ourg-t { display: flex; justify-content: space-between; gap: 8px; }
+.ourg-t small, .ourg-m { color: #6c757d; }
+.ourg-why { margin-top: 2px; color: #7a2e00; }
+.ourg-why small { display: block; color: #8a5a2b; }
+.ourg-a { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 4px; }
+@media (max-width: 600px) { .ourg-pop { position: fixed; left: 8px; right: 8px !important; top: 60px !important; width: auto; } }

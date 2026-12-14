@@ -256,6 +256,31 @@ export function payChange(subject: unknown, body: unknown): boolean {
   return PAY_RES.some((re) => re.test(t));
 }
 
+// ---------- 急ぎの対応を求めるメール（2026-12） ----------
+// 言葉だけで見る（AI なし＝見積の段階・機密の印のメールにも効く）。打ち消し（急ぎではありません 等）と、結びの「取り急ぎ」は除く。
+// js/quote/ops-urgent.js の URG_RES と同じ決まり
+const URG_NEG = /(至急|急ぎ|急ぐ|お急ぎ)(では|じゃ)?(ない|なく|ありません|ございません|ません)|お急ぎでなければ|お急ぎでない|急ぎませんので|取り急ぎ|\bnot\s+(?:urgent|in\s+a\s+(?:rush|hurry))\b|\bno\s+(?:rush|hurry)\b|\bnon[-\s]?urgent\b/gi;
+const URG_RES: [RegExp, string][] = [
+  [/大至急|至急/, '至急'],
+  [/緊急/, '緊急'],
+  [/(お)?急ぎ(で|の|ます|ください|下さい|願|いただ|頂)/, '急ぎ'],
+  [/早急に/, '早急に'],
+  [/(本日|今日)(中|じゅう)/, '本日中'],
+  [/(本日|今日)の?\s*\d{1,2}\s*(時|:|：)\d{0,2}\s*(まで|迄)/, '本日の締め切り'],
+  [/(明朝|明日の?(朝|午前|午前中|昼|正午|中)?)\s*(\d{1,2}\s*(時|:|：)\d{0,2})?\s*(まで|迄)に?/, '明日まで'],
+  [/今すぐ|ただちに|直ちに/, '今すぐ'],
+  [/\burgent(ly)?\b|\burgency\b/i, 'URGENT'],
+  [/\basap\b|\bas\s+soon\s+as\s+possible\b/i, 'ASAP'],
+  [/\bimmediate(ly)?\b/i, 'immediately'],
+  [/\b(by|before)\s+(today|tonight|eod|cob|end\s+of\s+(the\s+)?(day|business))\b/i, 'by today'],
+  [/\b(by|before)\s+tomorrow(\s+(morning|noon|am))?\b/i, 'by tomorrow'],
+];
+export function urgentWord(subject: unknown, body: unknown): string {
+  const t = (String(subject == null ? '' : subject) + '\n' + String(body == null ? '' : body)).replace(URG_NEG, ' ');
+  for (const [re, w] of URG_RES) if (re.test(t)) return w;
+  return '';
+}
+
 export function buildMailRow(p: {
   target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean; priorBodies?: unknown[]; teamFrom?: boolean;
 }): any {
@@ -289,6 +314,7 @@ export function buildMailRow(p: {
       auth,   // 送信元の確かめ（SPF・DKIM・DMARC）
       replyTo: addrList(e.replyTo).slice(0, 5),   // ［返信］の行き先（差出人と違う会社ならすり替えの警告）
       pay: payChange(e.subject, sg.body),          // 振込先・口座の変更の話（警告・AI の自動反映をしない）
+      urg: (() => { const w = p.teamFrom ? '' : urgentWord(e.subject, sg.body); return w ? { w } : undefined; })(),   // 急ぎの言葉（自社の人のメールは除く）
       qdrop: !!(p.dropQuoted && sp.quoted),
       sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
@@ -377,6 +403,9 @@ export const MAIL_AI_PROMPT = [
   '・changes：このメールで、前の予定・条件から変わったこと（ETD・ETA・船名・カット日・本数・重さ・料金・届け先など）。',
   '  item は短い名前（例「ETD」「20ft の本数」「海上運賃」）、from は前の値（メールに書いてなければ空）、to は新しい値。決まっていない話・質問は書かない。',
   '・summary は、このメールの要点を日本語で 1 文（60 文字まで）。',
+  '・urgent：このメールで相手が「こちらに急いだ対応・返事」を求めているか。level は high（今日中・明日の朝まで・至急・締め切りがおよそ 2 日以内 など）か normal。',
+  '  high のときだけ、reason にこちらがすること（日本語 30 文字まで）、by にその期限（YYYY-MM-DD・無ければ空）、quote に根拠の文（本文のまま・80 文字まで）。normal のときは reason・by・quote を空にする。',
+  '  あいさつの「取り急ぎ」や、急がないと書いてあるものは normal。',
 ].join('\n');
 export const MAIL_AI_SCHEMA = {
   type: 'object',
@@ -391,8 +420,11 @@ export const MAIL_AI_SCHEMA = {
     changes: { type: 'array', items: { type: 'object', properties: {
       item: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, quote: { type: 'string' },
     }, required: ['item', 'from', 'to', 'quote'], additionalProperties: false } },
+    urgent: { type: 'object', properties: {
+      level: { type: 'string', enum: ['high', 'normal'] }, reason: { type: 'string' }, by: { type: 'string' }, quote: { type: 'string' },
+    }, required: ['level', 'reason', 'by', 'quote'], additionalProperties: false },
   },
-  required: ['summary', 'deadlines', 'steps', 'changes'],
+  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent'],
   additionalProperties: false,
 };
 // AI に渡す文
@@ -409,7 +441,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[] } {
+export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -431,7 +463,11 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): 
   const chg = (Array.isArray(o.changes) ? o.changes : []).slice(0, 12).map((x: any) => ({
     i: squash(x && x.item).slice(0, 30), f: squash(x && x.from).slice(0, 60), t: squash(x && x.to).slice(0, 60), q: qOk(x && x.quote),
   })).filter((x: any) => { const key = x.i + '|' + x.t; if (!x.i || !x.t || !x.q || x.f === x.t || cseen.has(key)) return false; cseen.add(key); return true; });
-  return { sum: squash(o.summary).slice(0, 80), dls, steps, chg };
+  // 🔥 急ぎ（根拠が本文に無いものは捨てる）
+  const u = o.urgent && typeof o.urgent === 'object' ? o.urgent : null;
+  const uq = u && u.level === 'high' ? qOk(u.quote) : '';
+  const urg = uq ? { why: squash(u.reason).slice(0, 40), by: isYmdStr(u.by) ? String(u.by) : '', q: uq } : null;
+  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {});
 }
 
 // ============================================================

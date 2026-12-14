@@ -583,6 +583,54 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await Q.ctx.close();
   }
 
+
+  // ---------- 🔥 急ぎの対応を求めるメール（js/quote/ops-urgent.js） ----------
+  {
+    const now = new Date().toISOString();
+    const U = (id, from, extra) => Object.assign({ id, target: 'q:B1', kind: 'mail', body: '本文 ' + id, created_by: from, created_at: now,
+      mail: { from, name: '差出人' + id, subject: '件名' + id, date: now, known: true, files: [] } }, extra || {});
+    const A = await open({ oc: [
+      U('U1', 'yamada@cust.jp', { mail: { from: 'yamada@cust.jp', name: '山田', subject: 'SI の件', date: now, known: true, files: [], urg: { w: '本日中' } } }),
+      U('U2', 'sato@cust.jp', { ai: { v: 1, sum: 'VGM', dls: [], steps: [], urg: { why: 'VGM を送る', by: '2026-12-15', q: '本日中に VGM をお送りください' } } }),
+      U('U3', 'tanaka@x.com', { mail: { from: 'tanaka@x.com', name: '田中', subject: '社内', date: now, known: true, files: [], urg: { w: '至急' } } }),
+      U('U4', 'kato@cust.jp', { mail: { from: 'kato@cust.jp', name: '加藤', subject: '済み', date: now, known: true, files: [], urg: { w: '至急' } }, urgent_ack: { by: 'tanaka@x.com', at: now } }),
+      U('U5', 'ito@cust.jp'),
+    ] });
+    const P = A.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    await P.evaluate(() => window.opsUrgentRefresh()); await P.waitForTimeout(400);
+    ok('急ぎ：ヘッダーに［🔥 急ぎ 2］（自社の人・対応済み・急ぎでないメールは数えない）', (await T('#hdrUrgentBtn')) === '🔥 急ぎ 2' && await P.evaluate(() => !document.getElementById('hdrUrgentBtn').hidden), await T('#hdrUrgentBtn'));
+    await C('#hdrUrgentBtn'); await P.waitForTimeout(400);
+    const pop = await T('#ourgPop');
+    ok('急ぎ：一覧に件名・差出人・理由（言葉／🤖 AI の理由と期限・根拠）', /SI の件/.test(pop || '') && /「本日中」と書かれています/.test(pop || '') && /🤖 VGM を送る（期限 12\/15）/.test(pop || '') && /本日中に VGM をお送りください/.test(pop || '') && !/社内|済み/.test(pop || ''), pop);
+    ok('急ぎ：通知の許可がまだなら［🔔 パソコンに通知する］', /パソコンに通知する/.test(pop || '') || await P.evaluate(() => typeof Notification !== 'function' || Notification.permission !== 'default'), pop);
+    await C('#ourgPop .ourg-i[data-id="U1"] [data-ourg="ack"]'); await P.waitForTimeout(400);
+    ok('急ぎ：［対応した］で関数を呼び、一覧と数から外す', (await T('#hdrUrgentBtn')) === '🔥 急ぎ 1' && !(await P.$('#ourgPop .ourg-i[data-id="U1"]')), await T('#hdrUrgentBtn'));
+    await P.keyboard.press('Escape'); await P.waitForTimeout(150);
+    ok('急ぎ：Esc で一覧を閉じる', await P.evaluate(() => document.getElementById('ourgPop').hidden));
+    // 新しく届いた急ぎはブラウザ通知（許可済みのとき・同じメールは 1 回）
+    await P.evaluate(n => {
+      window.__notes = [];
+      window.Notification = function (t, o) { window.__notes.push({ t, b: o && o.body }); this.close = () => {}; };
+      window.Notification.permission = 'granted';
+      window.__db.ops_chat.push({ id: 'U6', target: 'q:B1', kind: 'mail', body: 'x', created_by: 'z@cust.jp', created_at: new Date().toISOString(), mail: { from: 'z@cust.jp', name: '鈴木', subject: 'カット変更', date: n, known: true, files: [], urg: { w: 'ASAP' } } });
+    }, now);
+    await P.evaluate(() => window.opsUrgentRefresh()); await P.waitForTimeout(300);
+    await P.evaluate(() => window.opsUrgentRefresh()); await P.waitForTimeout(300);
+    const notes = await P.evaluate(() => window.__notes);
+    ok('急ぎ：新しく届いた急ぎのメールでブラウザ通知（1 回だけ・案件名つき）', notes.length === 1 && /カット変更/.test(notes[0].t) && /鈴木/.test(notes[0].b) && /ASAP/.test(notes[0].b), notes);
+    // チャット：メールに 🔥 の札・［対応した］・対応済みの表示、帯の数
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(1200);
+    ok('急ぎ：チャットのメールに 🔥 の札（理由・根拠・［対応した］）', /🔥 急ぎ：VGM を送る（期限 12\/15）/.test(await T('#omcList .omc-m[data-id="U2"] .omc-urg') || '') && !!(await P.$('#omcList .omc-m[data-id="U2"].is-urg [data-omc="urgack"]')), await T('#omcList .omc-m[data-id="U2"]'));
+    ok('急ぎ：対応済みのメールは「○○が対応済み」と［戻す］', /田中 が対応済み/.test(await T('#omcList .omc-m[data-id="U4"] .omc-urg.is-ack') || '') && !!(await P.$('#omcList .omc-m[data-id="U4"] [data-omc="urgundo"]')), await T('#omcList .omc-m[data-id="U4"] .omc-urg'));
+    ok('急ぎ：自社の人のメール・急ぎでないメールには札なし', !(await P.$('#omcList .omc-m[data-id="U3"] .omc-urg')) && !(await P.$('#omcList .omc-m[data-id="U5"] .omc-urg')));
+    await C('#omcList .omc-m[data-id="U2"] [data-omc="urgack"]'); await P.waitForTimeout(400);
+    ok('急ぎ：チャットで［対応した］を押すと「対応済み」に', !!(await P.$('#omcList .omc-m[data-id="U2"] .omc-urg.is-ack')) && !(await P.$('#omcList .omc-m[data-id="U2"].is-urg')));
+    ok('ページのエラーなし（急ぎ）', A.errs.length === 0, A.errs);
+    await A.ctx.close();
+  }
+
   await b.close(); srv.close();
   console.log(fails ? '\n❌ NG ' + fails + ' 件' : '\n✅ すべて OK');
   process.exit(fails ? 1 : 0);
