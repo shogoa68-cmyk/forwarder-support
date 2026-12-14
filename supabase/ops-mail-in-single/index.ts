@@ -245,15 +245,40 @@ function addrList(v: any): string[] {
   }
   return out.slice(0, 50);
 }
+// ---------- 繰り返し届く同じ署名を省く（2026-12） ----------
+// 同じ差出人から、この案件に前に届いたメールの本文（priorBodies）と、いちばん下から比べる。
+// 下から「空でない行が 3 行以上」まったく同じ（前後の空白・空白の数は無視）なら、そこを署名とみなして切る。
+// 1 通目は前のメールが無いので切らない（だれの署名か残る）。本文が空になるときは切らない。
+const SIG_MIN_LINES = 3;
+function cutRepeatedSig(body: string, priorBodies: unknown[]): { body: string; cut: number } {
+  const norm = (l: string) => l.replace(/[\s\u3000]+/g, ' ').trim();
+  const L = String(body || '').replace(/\r\n?/g, '\n').split('\n');
+  let end = L.length; while (end > 0 && !norm(L[end - 1])) end--;
+  let best = 0, bestNon = 0;
+  for (const pb of priorBodies || []) {
+    const P = String(pb == null ? '' : pb).replace(/\r\n?/g, '\n').split('\n');
+    let pe = P.length; while (pe > 0 && !norm(P[pe - 1])) pe--;
+    let k = 0, non = 0;
+    while (k < end && k < pe && norm(L[end - 1 - k]) === norm(P[pe - 1 - k])) { if (norm(L[end - 1 - k])) non++; k++; }
+    if (non > bestNon) { bestNon = non; best = k; }
+  }
+  if (bestNon < SIG_MIN_LINES) return { body: String(body || ''), cut: 0 };
+  const keep = L.slice(0, end - best);
+  if (!keep.some((l) => norm(l))) return { body: String(body || ''), cut: 0 };
+  while (keep.length && !norm(keep[keep.length - 1])) keep.pop();
+  return { body: keep.join('\n'), cut: bestNon };
+}
+
 function buildMailRow(p: {
-  target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean;
+  target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean; priorBodies?: unknown[];
 }): any {
   const e = p.parsed || {};
   const fromAddr = normAddr(e.from && e.from.address) || normAddr(p.envFrom);
   const fromName = String((e.from && e.from.name) || '').trim().slice(0, 120);
   const text = String(e.text || '').trim() || htmlToText(e.html);
   const sp = splitQuoted(text);
-  const b = clip(sp.body, MAX_BODY_CHARS), q = clip(p.dropQuoted ? '' : sp.quoted, MAX_QUOTED_CHARS);
+  const sg = cutRepeatedSig(sp.body, p.priorBodies || []);   // 前と同じ署名は保存しない
+  const b = clip(sg.body, MAX_BODY_CHARS), q = clip(p.dropQuoted ? '' : sp.quoted, MAX_QUOTED_CHARS);
   let date = p.nowIso;
   if (e.date) { const d = new Date(e.date); if (!isNaN(d.getTime())) date = d.toISOString(); }
   const mid = String(e.messageId || '').trim().slice(0, 300) || null;
@@ -273,7 +298,8 @@ function buildMailRow(p: {
       skipped: p.skipped || [],
       known: !!p.known,
       auth: parseAuth(e.headers),   // 送信元の確かめ（SPF・DKIM・DMARC）
-      qdrop: !!(p.dropQuoted && sp.quoted),   // 返信先がチャットにあるため、引用は保存していない
+      qdrop: !!(p.dropQuoted && sp.quoted),
+      sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
     },
   };
@@ -556,8 +582,11 @@ Deno.serve(async (req: Request) => {
       put.push(p);
       files.push({ n: String(a.filename || '(名前なし)').slice(0, 200), s: a.content.byteLength ?? 0, t: type.slice(0, 100), p });
     }
+    // 同じ差出人から、この案件に前に届いたメール（新しい 10 通）の本文＝繰り返しの署名を見つけるため
+    const { data: same } = fromAddr ? await admin.from('ops_chat').select('body').eq('target', box.target).eq('kind', 'mail').eq('created_by', fromAddr)
+      .order('created_at', { ascending: false }).limit(10) : { data: [] };
     const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso,
-      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)) });
+      dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)), priorBodies: (same || []).map((r: any) => r.body) });
     const { data: ins, error } = await admin.from('ops_chat').insert(row).select('id');
     if (error) {
       if (put.length) await admin.storage.from(BUCKET).remove(put);
