@@ -68,7 +68,8 @@
   let _followEditId       = null;  // 料金フォローのインライン編集中の案件ID
   let _cloudAdvOpen       = false;
   // ダッシュボード：並び替え・表示形式
-  let _cloudSort = 'updated';   // updated|prio|status|who|person|customer|tags
+  let _cloudSort = 'updated';   // updated|updated_asc|created|created_asc|prio|status|who|person|customer|tags
+  let _noCreatedCol = false;    // created_at 列がまだ無い環境（SQL 未適用）。作成日の並びは更新日で代用
   let _cloudView = 'card';      // card|list
   // ダッシュボード段階表示（重さ対策：上位から N 件ずつ描画し「さらに読み込む」で追加）
   const DASH_PAGE = 10;         // 1 ページ＝10 件
@@ -286,7 +287,7 @@
   function _whoTitle(r) {
     const editors = _editorsOf(r);
     const lines = [
-      '作成：' + _nameFor(r.created_by),
+      '作成：' + _nameFor(r.created_by) + (_createdAt(r) ? '・' + _fmtWhen(_createdAt(r)) + (r.created_at ? '' : '（だいたい）') : ''),
       '最終更新：' + _nameFor(r.owner_email) + (r.updated_at ? '・' + _fmtWhen(r.updated_at) : ''),
     ];
     if (editors.length) {
@@ -381,11 +382,22 @@
       '',
     ];
     let data, error, usedExtra = '';
-    for (const ex of EXTRA_COLS) {
+    for (const ex0 of EXTRA_COLS) {
+      // 作成日時（created_at）は docs/sql/quote-preset-created-at.sql で足す列。無い環境では外して取り直す
+      const ex = (_noCreatedCol ? '' : ',created_at') + ex0;
       ({ data, error } = await c
         .from(_table())
         .select(META_COLS + ex)
         .order('updated_at', { ascending: false }));
+      if (error && !_noCreatedCol && /created_at/.test(String(error.message || ''))) {
+        _noCreatedCol = true;
+        ({ data, error } = await c
+          .from(_table())
+          .select(META_COLS + ex0)
+          .order('updated_at', { ascending: false }));
+        if (!error) { usedExtra = ex0; break; }
+        continue;
+      }
       if (!error) { usedExtra = ex; break; }
     }
     if (error) {
@@ -693,12 +705,34 @@
   function _isUrgent(r) {
     return !!(r && Array.isArray(r.tags) && r.tags.some(_isUrgentTag));
   }
+  // 作成日時（ISO 文字列）。列が無い・空の案件は、更新の記録のいちばん古い日時→更新日時で代用
+  function _createdAt(r) {
+    if (!r) return '';
+    const iso = v => { const d = v ? new Date(v) : null; return (d && !isNaN(d.getTime())) ? d.toISOString() : ''; };
+    if (r.created_at) return iso(r.created_at);
+    let min = iso(r.updated_at);
+    (Array.isArray(r.editors) ? r.editors : []).forEach(e => {
+      const at = iso(e && e.at);
+      if (at && (!min || at < min)) min = at;
+    });
+    return min;
+  }
+  // カード・行に出す日時：作成日で並べているときは「作成 MM/DD HH:MM」、ふだんは更新日時
+  function _sortIsCreated() { return _cloudSort === 'created' || _cloudSort === 'created_asc'; }
+  function _tsLabel(r) {
+    if (_sortIsCreated()) { const c = _createdAt(r); return c ? '作成 ' + _fmtWhen(c) : ''; }
+    return null;
+  }
   function _sortCloudRows(rows) {
     const s = _cloudSort || 'updated';
     const upd = e => e.updated_at || '';
+    const crt = e => _createdAt(e);
     const who = e => _nameFor(e.owner_email) || '';
     const r = rows.slice();
-    if (s === 'due') {
+    if (s === 'updated_asc')      r.sort((a, b) => upd(a).localeCompare(upd(b)));   // 更新日の古い順
+    else if (s === 'created')     r.sort((a, b) => crt(b).localeCompare(crt(a)) || upd(b).localeCompare(upd(a)));   // 作成日の新しい順
+    else if (s === 'created_asc') r.sort((a, b) => crt(a).localeCompare(crt(b)) || upd(a).localeCompare(upd(b)));   // 作成日の古い順
+    else if (s === 'due') {
       const dueOf = e => { const mm = (window.quotePresetMeta && e.data) ? window.quotePresetMeta({ data: e.data }) : null; return (mm && mm.due) || '9999-12-31'; };
       r.forEach(e => { e.__due = dueOf(e); });
       r.sort((a, b) => a.__due.localeCompare(b.__due) || upd(b).localeCompare(upd(a)));   // 期限が近い順（未設定は最後）
@@ -1236,10 +1270,10 @@
     // simpleDash: ダッシュボード（#qpdListWrap）の「かんたん表示」用。チーム共有モーダルは常に従来の見た目。
     function _cloudCardHtml(r, simpleDash) {
       const sd = simpleDash === true && window.uiIsSimple && window.uiIsSimple();
-      const ts = r.updated_at
+      const ts = _tsLabel(r) ?? (r.updated_at
         ? new Date(r.updated_at).toLocaleString('ja-JP',
             { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' })
-        : '';
+        : '');
       const status = r.status || CLOUD_STATUS_DEFAULT;
       const updWho = _nameFor(r.owner_email);
       const crtWho = _nameFor(r.created_by);
@@ -1367,17 +1401,18 @@
         '<div class="cloud-card-chat' + (_chatC && _chatC.count ? ' ccc-has' : '') + '" data-cid="' + escHtml(r.id) + '"' + (_chatLoaded ? ' data-loaded="1"' : '') + '>' +
           '<button type="button" class="ccc-toggle" onclick="dashToggleCardChat(this)">' +
             '<span class="ccc-ico">💬</span>' +
-            '<span class="ccc-count">' + (_chatC && _chatC.count ? '申し送り ' + _chatC.count : '申し送り') + '</span>' +
+            '<span class="ccc-count">' + (_chatC && _chatC.count ? '申し送り ' + (_chatC.count - (_chatC.mails || 0)) + (_chatC.mails ? ' ・ ✉ ' + _chatC.mails : '') : '申し送り') + '</span>' +
             '<span class="ccc-preview">' + (_chatC ? escHtml(_chatC.count ? _truncateChat(_chatC.body, 28) : '（まだありません）') : '') + '</span>' +
             '<span class="ccc-caret">▾</span>' +
           '</button>' +
           '<div class="ccc-panel" hidden>' +
             '<div class="ccc-panelbar"><button type="button" class="ccc-expand" onclick="event.stopPropagation();dashExpandCardChat(this)" title="申し送りを大きく表示">⤢ 拡大</button></div>' +
-            '<div class="ccc-list">' + _chatListHtml + '</div>' +
-            '<div class="ccc-compose">' +
+            '<div class="ccc-mailstrip"></div>' +
+            '<div class="ccc-compose">' +   // 新しい順（最新が上）なので、書く欄は一覧の上
               '<input type="text" class="ccc-input" placeholder="申し送りを入力…" onkeydown="dashCardChatKey(event,this)">' +
               '<button type="button" class="ccc-send" onclick="dashPostCardComment(this)">送信</button>' +
             '</div>' +
+            '<div class="ccc-list">' + _chatListHtml + '</div>' +
           '</div>' +
         '</div>';
 
@@ -1600,7 +1635,7 @@
     const person = (m ? m.person : r.person) || '';
     const who    = _nameFor(r.owner_email) || '—';
     const others = _editorsOf(r).filter(e => e.email !== r.owner_email).length;
-    const ts     = _fmtWhen(r.updated_at);
+    const ts     = _tsLabel(r) ?? _fmtWhen(r.updated_at);
     const idAttr = encodeURIComponent(r.id);
     const lockedBy = _lockedByOther(r);
     const rowClick = _cloudLinkMode
@@ -2636,7 +2671,7 @@
   // ========== 添付ファイル：管理番号入力セクションの📎フィールド ==========
   // 既存の添付テーブル(quote_attachments: storage_path/file_name/file_size/mime_type)と
   // バケット(_ATTACH_BUCKET)・画像圧縮(_compressImage)を共用する。
-  var ATT_TTL_DAYS = 14;      // 14日で自動削除（実削除は pg_cron）。UIは残日数を表示
+  var ATT_TTL_DAYS = 14;      // 14日で自動削除（実削除は Edge Function storage-purge）。UIは残日数を表示
   var ATT_QUOTA_MB = 1024;    // ストレージ目安（無料枠1GB。プランに応じて調整）
   async function qfAttachUpload(files) {
     files = Array.prototype.slice.call(files || []);
@@ -5024,24 +5059,37 @@
       return;
     }
     wrap.innerHTML = '<span class="cp-chat-loading">読み込み中…</span>';
-    const { data, error } = await c
+    const id = _loadedCloudId, target = 'q:' + id;
+    // ✉️ この見積に届いたメール（進行管理と同じ ops_chat・js/quote/ops-mail.js）も一緒に読む
+    const mailP = typeof window.opsMailQuoteLoad === 'function' ? window.opsMailQuoteLoad(target) : Promise.resolve(null);
+    const [{ data, error }, mr] = await Promise.all([c
       .from('quote_comments')
       .select('id,body,created_by,created_at')
-      .eq('preset_id', _loadedCloudId)
-      .order('created_at', { ascending: true });
+      .eq('preset_id', id)
+      .order('created_at', { ascending: true }), mailP]);
+    if (_loadedCloudId !== id) return;   // 読んでいる間に別の案件へ切り替わった
+    _renderQspMailStrip(target);
     if (error) {
       console.error('[cloud] quote_comments fetch error:', error);
       wrap.innerHTML = '<span class="cp-chat-err">⚠️ 取得失敗：' + escHtml(error.message || String(error)) + '</span>';
       return;
     }
-    _renderQspComments(data || []);
+    const mails = (mr && mr.mails) || [];
+    _renderQspComments((data || []).concat(mails.map(m => Object.assign({ _mail: true }, m)))
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))));
     wrap.scrollTop = 0;   // 新しい順なので先頭（最新）へ
   }
 
   // 案件が切り替わった（新規・クリア・別の案件を開く・新規保存）とき、申し送りの表示を空にして作り直す。
   // 一覧は案件ごとに取得して描画するため、そのままだと前の案件の申し送りと書きかけのメモが残る。
   // 申し送りのタブが開いていれば、いまの案件のものを取得し直す（案件が無ければ案内文）。閉じていれば開いたときに取得される。
+  function _qspTitle() { return String((document.getElementById('qf-customer') || {}).value || '').trim(); }
+  function _renderQspMailStrip(target) {
+    const el = document.getElementById('qspMailStrip'); if (!el) return;
+    el.innerHTML = target && typeof window.opsMailQuoteStripHtml === 'function' ? window.opsMailQuoteStripHtml(target, _qspTitle()) : '';
+  }
   function _resetQspChat() {
+    const strip = document.getElementById('qspMailStrip'); if (strip) strip.innerHTML = '';
     const input = document.getElementById('qspChatInput');
     if (input) input.value = '';
     const wrap = document.getElementById('qspChatList');
@@ -5055,6 +5103,7 @@
     if (!rows.length) { wrap.innerHTML = '<span class="cp-chat-empty">まだコメントはありません</span>'; return; }
     // 編集画面の右レールは「新しい投稿が上」（取得は古い順のまま、表示のときだけ反転）
     wrap.innerHTML = rows.slice().reverse().map(r => {
+      if (r._mail) return typeof window.opsMailQuoteItemHtml === 'function' ? window.opsMailQuoteItemHtml(r, _qspTitle()) : '';
       const isMine = _cloudUser && r.created_by === _cloudUser.email;
       const rawName = _nameFor(r.created_by);
       const name = escHtml(rawName);
@@ -5109,16 +5158,25 @@
     const uncached = ids.filter(id => !(id in _dashChatCache));
     ids.forEach(id => { if (id in _dashChatCache) _applyDashChatSummary(id); });
     if (!uncached.length) return;
-    const { data, error } = await c
+    // ✉️ この見積に届いたメール（ops_chat・target='q:<id>'）も数える。本文は読まない（件名・差出人だけ＝転送量を抑える）
+    const mailQ = c.from('ops_chat')
+      .select('id,target,created_at,subject:mail->>subject,mname:mail->>name,mfrom:mail->>from')
+      .eq('kind', 'mail').in('target', uncached.map(id => 'q:' + id))
+      .order('created_at', { ascending: true }).limit(1000);
+    const [{ data, error }, mres] = await Promise.all([c
       .from('quote_comments')
       .select('id,preset_id,body,created_by,created_at')
       .in('preset_id', uncached)
-      .order('created_at', { ascending: true });
+      .order('created_at', { ascending: true }), mailQ.then(r => r, () => ({ data: null }))]);
     if (error) { console.error('[cloud] dash chat summary error:', error); return; }
     const map = {};
-    (data || []).forEach(r => {
-      const e = map[r.preset_id] || (map[r.preset_id] = { count: 0, body: '', rows: [] });
-      e.count++; e.body = r.body;          // 昇順なので最後に残るのが最新
+    const all = (data || []).concat(((mres && !mres.error && mres.data) || []).map(m => ({
+      _mail: true, id: m.id, target: m.target, preset_id: String(m.target).slice(2), created_at: m.created_at,
+      body: '✉ ' + (m.subject || '（件名なし）'), mail: { subject: m.subject || '', name: m.mname || '', from: m.mfrom || '' },
+    }))).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    all.forEach(r => {
+      const e = map[r.preset_id] || (map[r.preset_id] = { count: 0, mails: 0, body: '', rows: [] });
+      e.count++; if (r._mail) e.mails++; e.body = r.body;   // 昇順なので最後に残るのが最新
       e.rows.push(r);                       // 常時展開でスレッド全文を描画するため全行を保持
     });
     uncached.forEach(id => { _dashChatCache[id] = map[id] || { count: 0, body: '', rows: [] }; _applyDashChatSummary(id); });
@@ -5133,7 +5191,7 @@
     const s = _dashChatCache[presetId] || { count: 0, body: '', rows: [] };
     const cnt  = box.querySelector('.ccc-count');
     const prev = box.querySelector('.ccc-preview');
-    if (cnt)  cnt.textContent  = s.count ? ('申し送り ' + s.count) : '申し送り';
+    if (cnt)  cnt.textContent  = s.count ? ('申し送り ' + (s.count - (s.mails || 0)) + (s.mails ? ' ・ ✉ ' + s.mails : '')) : '申し送り';
     if (prev) prev.textContent = s.count ? _truncateChat(s.body, 28) : '（まだありません）';
     box.classList.toggle('ccc-has', !!s.count);
     // 常時展開：スレッド本文をキャッシュから描画（追加クエリなし）。折り畳み状態（hidden）は変えない
@@ -5153,6 +5211,7 @@
       panel.removeAttribute('hidden');
       box.classList.add('ccc-open');
       if (!box.dataset.loaded) _loadCardThread(box);
+      _loadCardMailStrip(box);
     } else {
       panel.setAttribute('hidden', '');
       box.classList.remove('ccc-open');
@@ -5180,10 +5239,16 @@
     if (!rows || !rows.length) return '<span class="cp-chat-empty">まだ申し送りはありません</span>';
     // ダッシュボードのカードは「新しい投稿が上」（取得・キャッシュは古い順のまま、表示のときだけ反転）
     return rows.slice().reverse().map(r => {
+      const dt   = new Date(r.created_at).toLocaleString('ja-JP', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
+      if (r._mail) {   // ✉️ 届いたメール（件名だけ）。押すとチャットの画面が開く（js/quote/ops-mail.js）
+        const ml = r.mail || {};
+        return '<div class="cp-chat-item cp-chat-item--mail"><div class="cp-chat-meta"><span class="cp-chat-av cp-chat-av--mail" aria-hidden="true">✉</span><span class="cp-chat-metatext">' +
+          escHtml(ml.name || ml.from || '（差出人不明）') + ' · ' + dt + '</span></div>' +
+          '<button type="button" class="cp-chat-mailbtn" data-omc="open" data-t="' + escHtml(r.target) + '"><b>' + escHtml(ml.subject || '（件名なし）') + '</b></button></div>';
+      }
       const isMine = _cloudUser && r.created_by === _cloudUser.email;
       const rawName = _nameFor(r.created_by);
       const name = escHtml(rawName);
-      const dt   = new Date(r.created_at).toLocaleString('ja-JP', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
       return '<div class="cp-chat-item' + (isMine ? ' cp-chat-item--mine' : '') + '">' +
         '<div class="cp-chat-meta">' + _chatAvatarHtml(r.created_by, rawName) + '<span class="cp-chat-metatext">' + name + ' · ' + dt + '</span></div>' +
         '<div class="cp-chat-body">' + escHtml(r.body) + '</div></div>';
@@ -5207,9 +5272,10 @@
         '<div class="ccc-modal-head"><span>💬 申し送り <small>' + escHtml(title) + '（新しい順）</small></span>' +
           '<button type="button" class="ccc-modal-close" title="閉じる（Esc）">✕</button></div>' +
         '<div class="cloud-card-chat ccc-open" data-cid="' + escHtml(id) + '">' +
-          '<div class="ccc-list ccc-list--big">' + _cardThreadHtml(s.rows) + '</div>' +
+          '<div class="ccc-mailstrip"></div>' +
           '<div class="ccc-compose"><input type="text" class="ccc-input" placeholder="申し送りを入力…" onkeydown="dashCardChatKey(event,this)">' +
             '<button type="button" class="ccc-send" onclick="dashPostCardComment(this)">送信</button></div>' +
+          '<div class="ccc-list ccc-list--big">' + _cardThreadHtml(s.rows) + '</div>' +
         '</div>' +
       '</div>';
     (document.getElementById('tab-quote-make') || document.body).appendChild(w);   // 見積タブ内のスタイル（チャットの見た目）を使うためタブ内に置く
@@ -5219,7 +5285,18 @@
     w.addEventListener('click', e => { if (e.target === w) close(); });
     w.querySelector('.ccc-modal-close').onclick = close;
     w.querySelector('.ccc-input').focus();
+    _loadCardMailStrip(w.querySelector('.cloud-card-chat'), title);
   };
+  // ✉️ カードの申し送りにも、この見積のアドレスの帯（発行・コピー・開く）を出す（開いたときだけ読む＝一覧の全部は読まない・js/quote/ops-mail.js）
+  async function _loadCardMailStrip(box, title) {
+    const el = box && box.querySelector('.ccc-mailstrip');
+    if (!el || typeof window.opsMailQuoteLoad !== 'function' || !_cloudUser) return;
+    const id = box.dataset.cid, t = 'q:' + id;
+    if (title == null) title = (box.closest('.cloud-card') && box.closest('.cloud-card').querySelector('.cloud-card-name')?.textContent) || '';
+    await window.opsMailQuoteLoad(t);
+    if (!el.isConnected) return;
+    el.innerHTML = window.opsMailQuoteStripHtml(t, title) || '';
+  }
 
   window.dashCardChatKey = function (ev, input) {
     if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); window.dashPostCardComment(input); }
@@ -5459,7 +5536,7 @@
       return;
     }
     _renderComments(data || []);
-    wrap.scrollTop = wrap.scrollHeight;
+    wrap.scrollTop = 0;   // 新しい順なので先頭（最新）へ
   }
 
   function _renderComments(rows) {
@@ -5469,7 +5546,8 @@
       wrap.innerHTML = '<span class="cp-chat-empty">まだコメントはありません</span>';
       return;
     }
-    wrap.innerHTML = rows.map(r => {
+    // 新しい投稿が上（取得は古い順のまま、表示のときだけ反転・2026-12）
+    wrap.innerHTML = rows.slice().reverse().map(r => {
       const isMine = _cloudUser && r.created_by === _cloudUser.email;
       const rawName = _nameFor(r.created_by);
       const name = escHtml(rawName);

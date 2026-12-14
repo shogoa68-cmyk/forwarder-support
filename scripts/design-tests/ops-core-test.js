@@ -22,6 +22,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     opts = opts || {};
     const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
+    // Design 61：進行管理は開くと「📅 週」。この試験は一覧の表示で確かめる（その日のうちは覚える動きを使う）
+    await ctx.addInitScript(() => { try { const t = new Date(); localStorage.setItem('opsView_v1', JSON.stringify({ d: t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'), v: 'list' })); } catch (e) {} });
     await ctx.addInitScript(missing => {
       window.__missing = missing || [];
       try { localStorage.setItem('fwd.uiMode', 'detail');  } catch (e) {}
@@ -108,7 +110,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const { ctx, p, errs } = await open();
   const setv = (sel, v) => p.evaluate(([sel, v]) => { const i = document.querySelector(sel); if (!i) return false; i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [sel, v]);
   const names = () => p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].map(b => b.textContent.replace(/^次/, '')));
-  const idx = re => p.evaluate(src => [...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].findIndex(b => new RegExp(src).test(b.textContent)), re.source);
+  const idx = re => p.evaluate(src => (b => b ? +b.closest('.opm-step').dataset.i : -1)([...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].find(b => new RegExp(src).test(b.textContent))), re.source);
   const li = (re, sel) => p.evaluate(([src, sel]) => { const l = [...document.querySelectorAll('#opmModal .opm-step')].find(li => new RegExp(src).test(li.querySelector('.opm-step-l').textContent)); if (!l) return null; if (!sel) return { cls: l.className, t: l.textContent }; const e = l.querySelector(sel); return e ? e.textContent : ''; }, [re.source, sel || '']);
   const saved = () => p.evaluate(() => JSON.parse(window.__db.quote_presets.find(x => x.id === 'B1').data.fields['qf-ops']));
   const menuAct = async (re, act) => { const i = await idx(re); await p.evaluate(([i, act]) => { const b = document.querySelector('#opmModal [data-opm="' + act + '"][data-i="' + i + '"]'); b && b.click(); }, [i, act]); await p.waitForTimeout(500); };
@@ -120,9 +122,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await menuAct(/ブッキング確定/, 'core');
   ok('［⋯］からコアポイントにすると帯「ボールは相手側」が出る', await p.evaluate(() => /ボールは相手側/.test((document.querySelector('#opmModal .opm-ball') || {}).textContent || '')));
   ok('保存に core が入る', (await saved()).s.find(s => /ブッキング確定/.test(s.l)).core === 1);
-  ok('コアポイントの行に札「🏐 ボールは相手側」', /ボールは相手側/.test(await li(/ブッキング確定/, '.opm-b-core')));
-  ok('後ろの作業に「⛔ 止まっています」', /止まっています/.test(await li(/SI/, '.opm-b-blk')) && /is-blocked/.test((await li(/SI/)).cls));
-  ok('前の作業（ブッキング依頼）は止まらない', !(await li(/ブッキング依頼/, '.opm-b-blk')));
+  // Design 61：行の札はやめ、作業名の下の小さな字「🏐 相手」・止まっている作業は見出し「⛓ この N 件は…止まっています」の下にまとめる
+  ok('コアポイントの行の下に小さな字「🏐 相手」', /^🏐 \S/.test(await li(/ブッキング確定/, '.opm-mt.is-core') || ''), await li(/ブッキング確定/, '.opm-meta'));
+  ok('後ろの作業は「止まっています」のまとまりの下（is-blocked）', /is-blocked/.test((await li(/SI/)).cls) && await p.evaluate(() => /この \d+ 件は「ブッキング確定（B\/K 番号の受領）」が済むまで止まっています/.test((document.querySelector('#opmModal .opm-grp.is-blk') || {}).textContent || '')));
+  ok('前の作業（ブッキング依頼）は止まらない', !/is-blocked/.test((await li(/ブッキング依頼/)).cls));
+  ok('行ごとの「⛔ 止まっています」の札は出さない', await p.evaluate(() => !document.querySelector('#opmModal .opm-b-blk')));
+  await p.evaluate(() => document.querySelector('#opmModal .opm-grp.is-blk [data-opm="grp"]').click()); await p.waitForTimeout(300);
+  ok('「⛓ この N 件は…」を押すと止まっている作業を畳む', await p.evaluate(() => { const rows = [...document.querySelectorAll('#opmModal .opm-step.is-blocked')]; return rows.length > 0 && rows.every(r => r.getClientRects().length === 0) && document.querySelector('#opmModal .opm-grp.is-blk [data-opm="grp"]').getAttribute('aria-expanded') === 'false'; }));
+  await p.evaluate(() => document.querySelector('#opmModal .opm-grp.is-blk [data-opm="grp"]').click()); await p.waitForTimeout(300);
+  ok('もう一度押すと開く', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-step.is-blocked')].every(r => r.getClientRects().length > 0)));
+  ok('右の列の「🏐 ボールは相手側」の箱に、あとの件数', await p.evaluate(() => /あとの \d+ 件が待っています/.test((document.querySelector('#opmModal .opm-side .opm-ball') || {}).textContent || '')));
   ok('帯に止まっている件数', await p.evaluate(n => new RegExp((n - 2) + ' 件').test(document.querySelector('#opmModal .opm-ball').textContent), before.length));
   // 後ろの作業に期限を入れても、コアポイントより前には来ない
   await setv('#opmModal .opm-due[data-i="' + (await idx(/本船出港/)) + '"]', '2026-01-02'); await p.waitForTimeout(500);
@@ -133,9 +142,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(b => /キャンセル|やめる/.test(b.textContent)); b && b.click(); }); await p.waitForTimeout(400);
   ok('やめると完了にならない', !/is-done/.test((await li(/SI/)).cls));
   // ボールを持っている相手を入れる
-  await p.evaluate(i => { const b = document.querySelector('#opmModal .opm-step-l[data-id]'); const all = [...document.querySelectorAll('#opmModal .opm-step-l')]; all[i].click(); }, await idx(/ブッキング確定/)); await p.waitForTimeout(400);
+  await p.evaluate(i => { const b = document.querySelector('#opmModal .opm-step-l[data-id]'); const b2 = document.querySelector('#opmModal .opm-step[data-i="' + i + '"] .opm-step-l'); b2 && b2.click(); }, await idx(/ブッキング確定/)); await p.waitForTimeout(400);
   await p.evaluate(i => { const c = document.querySelector('#opmModal .opc-chip[data-c="core"][data-i="' + i + '"]'); c && c.click(); }, await idx(/ブッキング確定/)); await p.waitForTimeout(300);
-  ok('カードのチップ「🏐 コアポイント」', await p.evaluate(() => /コアポイント/.test((document.querySelector('#opmModal .opc-chip.is-core') || {}).textContent || '')));
+  ok('カードの「いまの状態」に「🏐 コアポイント ・ ボールは…側」と［変える］', await p.evaluate(() => { const r = document.querySelector('#opmModal .opm-drawer .opc-ballr'); return !!r && /コアポイント/.test(r.textContent) && !!r.querySelector('.opc-chip.is-core'); }));
   await setv('#opmModal .opc-bn', 'ONE（ブッキングの返事）'); await p.waitForTimeout(500);
   ok('相手の名前が帯に出る', await p.evaluate(() => /ONE（ブッキングの返事）/.test(document.querySelector('#opmModal .opm-ball').textContent)));
   ok('保存に bn', (await saved()).s.find(s => /ブッキング確定/.test(s.l)).bn === 'ONE（ブッキングの返事）');
@@ -157,9 +166,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 進行管理タブの絞り込み「ボールが相手側」
   await menuAct(/ブッキング確定/, 'core');
   await p.evaluate(() => { const b = document.querySelector('#opmModal [data-opm="close"]') || document.querySelector('#opmModal .opm-x'); window.opsGoTab && window.opsGoTab('active'); }); await p.waitForTimeout(800);
-  ok('進行管理の一覧に「🏐 ボールは相手側」', await p.evaluate(() => /ボールは相手側/.test((document.getElementById('opsRoot') || {}).textContent || '')));
+  ok('進行管理の一覧に「🏐 ボールは相手側」', await p.evaluate(() => !!document.querySelector('#opsRoot .opt-row .ops-ball') && /^🏐 \S/.test(document.querySelector('#opsRoot .opt-row .ops-ball').textContent)), await p.evaluate(() => [...document.querySelectorAll('#opsRoot .ops-ball')].map(e => e.textContent)));
   await setv('#optWho', 'ball'); await p.waitForTimeout(500);
-  ok('「ボールが相手側」で絞り込める', await p.evaluate(() => { const rows = [...document.querySelectorAll('#opsRoot .opt-row')]; return rows.length >= 1 && rows.every(r => /ボールは相手側/.test(r.textContent)); }));
+  ok('「ボールが相手側」で絞り込める', await p.evaluate(() => { const rows = [...document.querySelectorAll('#opsRoot .opt-row')]; return rows.length >= 1 && rows.every(r => !!r.querySelector('.ops-ball')); }));
   ok('ページのエラーなし', !errs.length, errs);
   await ctx.close(); await b.close(); srv.close();
   console.log(fails ? '\n' + fails + ' 件失敗' : '\nすべて合格'); process.exit(fails ? 1 : 0);

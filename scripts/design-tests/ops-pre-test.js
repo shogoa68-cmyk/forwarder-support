@@ -112,9 +112,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const { ctx, p, errs } = await open();
   const setv = (sel, v) => p.evaluate(([sel, v]) => { const i = document.querySelector(sel); if (!i) return false; i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [sel, v]);
   const names = () => p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].map(b => b.textContent.replace(/^次/, '')));
-  const idx = re => p.evaluate(src => [...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].findIndex(b => new RegExp(src).test(b.textContent)), re.source);
+  const idx = re => p.evaluate(src => (b => b ? +b.closest('.opm-step').dataset.i : -1)([...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].find(b => new RegExp(src).test(b.textContent))), re.source);
   const idOf = re => p.evaluate(src => { const b = [...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].find(b => new RegExp(src).test(b.textContent)); return b ? b.dataset.id : ''; }, re.source);
-  const badge = re => p.evaluate(src => { const b = [...document.querySelectorAll('#opmModal .opm-step')].find(li => new RegExp(src).test(li.querySelector('.opm-step-l').textContent)); const e = b && b.querySelector('.opm-b-pre'); return e ? e.textContent : ''; }, re.source);
+  const badge = re => p.evaluate(src => { const b = [...document.querySelectorAll('#opmModal .opm-step')].find(li => new RegExp(src).test(li.querySelector('.opm-step-l').textContent)); const e = b && b.querySelector('.opm-mt.is-pre'); return e ? e.textContent : ''; }, re.source);
   const openCard = async re => { const id = await idOf(re); await p.evaluate(id => { const b = document.querySelector('#opmModal .opm-step-l[data-id="' + id + '"]'); if (!document.querySelector('#opmModal .opm-card[data-step="' + id + '"]')) b.click(); }, id); await p.waitForTimeout(300); };
 
   // 輸入 FCL のひな形：D/O は A/N・本船入港のあと

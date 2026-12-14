@@ -8,14 +8,22 @@
    ・ログイン中だけ。記録は止められない（最初にお知らせで、何に使うか・名前なしであることを伝える。
      ☰ →「使い方の記録について」でいつでも読み直せる）。
    ・送り先は docs/sql/ux-events.sql の ux_record()。SQL が未実行なら記録をやめる。
-   ・自動テスト（navigator.webdriver）では localStorage fwd.uxTrackTest='1' のときだけ動く。
+   ・自動テスト（navigator.webdriver）では localStorage fwd.uxTrackTest='1' のときか、
+     URL の ?by=agent / ?by=test で名乗ったときだけ動く。
+   ・だれの操作か（actor）を 1 つ付けて送る（2026-12・人と AI の記録を分けて分析するため）：
+       agent … URL に ?by=agent を付けて開いた（AI が名乗る）か、ブラウザが自動操作中（navigator.webdriver）
+       test  … URL に ?by=test を付けて開いた（自動テスト・毎晩の試験など）
+       human … それ以外
+     名乗りはそのタブの間だけ（sessionStorage fwd.uxActor）。?by= は読んだらすぐ URL から消す
+     （人がそのリンクを共有して、人の操作が AI と記録されないように）。?by=human で名乗りを消す。
+     だれの操作か（名前・メール）は今までどおり記録しない。
    窓口：window.uxTrack = { state, flush, showInfo, keyOf, labelOf, queue }
    ============================================================ */
 (function () {
   'use strict';
   if (window.uxTrack) return;
 
-  var OFF_KEY = 'fwd.uxTrack', SEEN_KEY = 'fwd.uxNotice_v1', Q_KEY = 'fwd.uxQueue_v1', SID_KEY = 'fwd.uxSid', MISS_KEY = 'fwd.uxMissing';
+  var OFF_KEY = 'fwd.uxTrack', SEEN_KEY = 'fwd.uxNotice_v1', Q_KEY = 'fwd.uxQueue_v1', SID_KEY = 'fwd.uxSid', MISS_KEY = 'fwd.uxMissing', ACTOR_KEY = 'fwd.uxActor';
   var MAX_Q = 600, SEND_AT = 40, EVERY_MS = 30000;
   var ls = function (k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
   var ss = function (k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) { return null; } };
@@ -28,15 +36,33 @@
   var t0 = performance.now();
   var visit = 0, curScreen = '', curStep = '', lastSig = '', lastAt = 0;
   var sending = false, missing = ss(MISS_KEY) === '1';
+  // サーバーの ux_record がまだ古い（だれの操作か＝p_actor を受け取れない）と分かったタブは、p_actor を付けずに送る
+  var OLD_RPC_KEY = 'fwd.uxOldRpc', oldRpc = ss(OLD_RPC_KEY) === '1';
 
   function testMode() { return !!navigator.webdriver; }
+
+  // ---------------- だれの操作か（人／AI／テスト） ----------------
+  // URL の ?by=agent|test|human を読み、タブの間だけ覚えて、URL からは消す
+  (function readActorParam() {
+    try {
+      var u = new URL(location.href);
+      if (!u.searchParams.has('by')) return;
+      var v = String(u.searchParams.get('by') || '').toLowerCase();
+      if (v === 'agent' || v === 'test') sessionStorage.setItem(ACTOR_KEY, v);
+      else if (v === 'human') sessionStorage.removeItem(ACTOR_KEY);
+      u.searchParams.delete('by');
+      history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    } catch (e) {}
+  })();
+  function declaredActor() { var a = ss(ACTOR_KEY); return a === 'agent' || a === 'test' ? a : ''; }
+  function actor() { return declaredActor() || (testMode() ? 'agent' : 'human'); }
   // 記録は止められない（以前の「止める」の保存値は消す）
   ls(OFF_KEY, null);
   function userOn() { return true; }
   function loggedIn() { try { return !!(window.cloudCurrentUser && window.cloudCurrentUser()); } catch (e) { return false; } }
   function enabled() {
     if (missing || !userOn() || !loggedIn()) return false;
-    if (testMode() && ls('fwd.uxTrackTest') !== '1') return false;
+    if (testMode() && ls('fwd.uxTrackTest') !== '1' && !declaredActor()) return false;
     return true;
   }
   function dev() { var w = window.innerWidth || 1200; return w <= 600 ? 'phone' : (w <= 1024 ? 'tab' : 'pc'); }
@@ -147,8 +173,8 @@
     var sig = ev.k + '|' + ev.s + '|' + (ev.x || '');
     if (sig === lastSig && ev.t - lastAt < 400) return;            // 二度押し
     lastSig = sig; lastAt = ev.t;
-    var q = readQ(), d = dev(), last = q[q.length - 1];
-    if (!last || last.s !== sid || last.d !== d) { last = { s: sid, d: d, e: [] }; q.push(last); }
+    var q = readQ(), d = dev(), a = actor(), last = q[q.length - 1];
+    if (!last || last.s !== sid || last.d !== d || last.a !== a) { last = { s: sid, d: d, a: a, e: [] }; q.push(last); }
     last.e.push(ev);
     writeQ(q);
     if (qCount() >= SEND_AT) flush();
@@ -164,14 +190,19 @@
     var q = readQ(); if (!q.length) return Promise.resolve(true);
     sending = true;
     var b = q[0], part = b.e.slice(0, 200);
-    return Promise.resolve(client.rpc('ux_record', { p_sid: b.s, p_dev: b.d, p_events: part })).then(function (res) {
+    // 名乗りの無い古いまとまり（この版より前にためた分）は「分からない」で送る
+    var args = { p_sid: b.s, p_dev: b.d, p_events: part };
+    if (!oldRpc) args.p_actor = b.a || 'unknown';
+    return Promise.resolve(client.rpc('ux_record', args)).then(function (res) {
       sending = false;
       if (res && res.error) {
+        // SQL を流す前に画面だけ新しくなった場合：p_actor 無しの古い形でもう一度送る（記録を止めない）
+        if (isMissingErr(res.error) && !oldRpc) { oldRpc = true; ss(OLD_RPC_KEY, '1'); return flush(); }
         if (isMissingErr(res.error)) { missing = true; ss(MISS_KEY, '1'); ls(Q_KEY, null); syncMenu(); }
         return false;
       }
       var q2 = readQ();
-      if (q2.length && q2[0].s === b.s) { q2[0].e.splice(0, part.length); if (!q2[0].e.length) q2.shift(); writeQ(q2); }
+      if (q2.length && q2[0].s === b.s && q2[0].a === b.a) { q2[0].e.splice(0, part.length); if (!q2[0].e.length) q2.shift(); writeQ(q2); }
       if (readQ().length) return flush();
       return true;
     }, function () { sending = false; return false; });
@@ -280,7 +311,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
   window.uxTrack = {
-    state: function () { return { enabled: enabled(), userOn: userOn(), missing: missing, sid: sid, screen: curScreen, visit: visit, queued: qCount() }; },
+    state: function () { return { enabled: enabled(), userOn: userOn(), missing: missing, sid: sid, actor: actor(), screen: curScreen, visit: visit, queued: qCount() }; },
     flush: flush, showInfo: showInfo, keyOf: keyOf, labelOf: labelOf, areaOf: areaOf, screenNow: screenNow,
     queue: function () { return readQ(); },
     _tick: tick,

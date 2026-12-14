@@ -177,6 +177,93 @@
     };
   }
 
+  // ---------- ❓ 足りない情報（お客様に聞くこと・2026-12） ----------
+  //   読み取った結果にも、いまの画面の欄にも無い「見積に要る項目」を並べ、聞き返しの文（日本語・英語）を作る。
+  //   判定はこの画面の中だけ（外部へは送らない・サーバーの入れ直し不要）。貿易条件・モードによって要る項目を足す
+  const MISS_DATE_RE = /\d{1,2}\s*[\/月]\s*\d{0,2}|上旬|中旬|下旬|月末|月初|来週|今週|来月|今月|年内|年明け|\bETD\b|\bETA\b|出荷|積み?出し|搬入|納期|cargo\s*ready|ready\s*date|shipment\s*(?:date|schedule)|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*\d/i;
+  const MISS_HAZ_RE = /危険|非危険|一般貨物|\bDG\b|\bUN\s*\d{4}|\bIMO\b|\bIMDG\b|\b(?:M)?SDS\b|hazard|dangerous|general\s*cargo/i;
+  function missingInfo(r, cur, text, by) {
+    r = r || emptyResult(); cur = cur || {};
+    let t = String(text || ''); try { t = t.normalize('NFKC'); } catch (_) {}
+    const all = t + '\n' + (r.notes || []).join('\n');
+    const m = (typeof window.getCargoMetrics === 'function' ? (function () { try { return window.getCargoMetrics() || {}; } catch (_) { return {}; } })() : {});
+    const inco = r.incoterms || cur.incoterms || '';
+    const mode = r.mode || cur.mode || '';
+    const packs = r.packages || [], tot = r.totals || {};
+    const has = v => v != null && String(v).trim() !== '' && String(v).trim() !== '0';
+    const out = [];
+    const rule = by === 'rule';
+    const ruleNote = 'AI なしでは読まない項目';
+    const add = (k, label, why, ja, en, opt) => out.push(Object.assign({ k, label, why, ja, en, on: true }, opt || {}));
+    if (!inco) add('inco', '貿易条件', '費用をどこまで持つか（どこからどこまで見積もるか）が決まります', '貿易条件（インコタームズ：FOB・CIF・DAP など）と、その場所', 'Incoterms (e.g. FOB / CIF / DAP) and the named place');
+    if (!mode) add('mode', '輸送の方法', 'FCL・LCL・航空で料金の出し方がちがいます', '輸送の方法（海上のコンテナ貸切（FCL）／混載（LCL）／航空 のどれか）', 'Mode of transport (sea FCL / sea LCL / air)');
+    const origin = r.pol || cur.pol || (r.pickups || []).length || (cur.pickups || []).length;
+    const dest = r.pod || cur.pod || (r.deliveries || []).length || (cur.deliveries || []).length;
+    if (!origin) add('from', '出発地', '積み港か集荷地が分からないと、運賃が決まりません', '出発地（積み港、または集荷先の住所）', 'Origin (port of loading or pick-up address)', rule ? { sub: ruleNote } : null);
+    if (!dest) add('to', '到着地', '揚げ港か配送先が分からないと、運賃が決まりません', '到着地（揚げ港、または配送先の住所）', 'Destination (port of discharge or delivery address)', rule ? { sub: ruleNote } : null);
+    if (!(r.cargo || cur.cargo)) add('cargo', '品名', '貨物によって運べる船・費用・通関がちがいます', '品名（何を運ぶか）と、わかれば HS コード', 'Commodity (and HS code if available)', rule ? { sub: ruleNote } : null);
+    const hazKnown = (r.hazmat && r.hazmat !== '') || cur.hazmat || MISS_HAZ_RE.test(all);
+    if (!hazKnown) add('haz', '危険品かどうか', '危険品だと運べる船や費用が変わります', '危険品（DG）にあたるかどうか', 'Whether the cargo is dangerous goods (DG) or not');
+    if (!MISS_DATE_RE.test(all)) add('date', '出荷の時期', '時期によって本船・運賃が変わります', '出荷の予定（貨物の準備ができる日、または希望の出港日）', 'Cargo ready date or preferred shipping date (ETD)');
+    if (mode === 'fcl' && !(r.containers || []).length && !(cur.containers || []).length)
+      add('cont', 'コンテナの種類と本数', 'FCL はコンテナ 1 本ごとの料金です', 'コンテナの種類と本数（例：40HC×2）', 'Container type and quantity (e.g. 40HC x 2)');
+    if (mode === 'lcl' || mode === 'air') {
+      const pcs = packs.some(p => has(p.qty)) || has(tot.pieces) || has(m.qty);
+      const kg = packs.some(p => has(p.kgEach) || has(p.kgTotal)) || has(tot.kg) || has(m.kg);
+      const size = packs.some(p => has(p.l) && has(p.w) && has(p.h)) || has(tot.cbm) || has(m.cbm);
+      const pkNote = rule ? { sub: ruleNote } : null;
+      if (!pcs) add('pcs', '個数と荷姿', mode === 'air' ? '航空は個数・荷姿で扱いが変わります' : 'LCL は荷姿・個数で扱いが変わります', '個数と荷姿（パレット・カートンなど）', 'Number of packages and packing type (pallet / carton, etc.)', pkNote);
+      if (!kg) add('kg', '重さ', mode === 'air' ? '航空は重さ（と容積重量）で料金が決まります' : 'LCL は重さか容積の大きい方で料金が決まります', '総重量（kg）', 'Gross weight (kg)', pkNote);
+      if (!size) add('size', '大きさ', mode === 'air' ? '航空は寸法から容積重量を計算します' : 'LCL は容積（CBM）で料金が決まります', '大きさ（1 個ごとの縦×横×高さ cm、または合計の容積 CBM）', 'Dimensions of each package (L x W x H cm) or total volume (CBM)', pkNote);
+    }
+    if (inco === 'EXW' && !(r.pickups || []).length && !(cur.pickups || []).length)
+      add('pickup', '集荷先の住所', 'EXW は売り手の所で引き取るため、集荷の費用が要ります', '集荷先の住所（工場・倉庫など）', 'Pick-up address (factory / warehouse)', rule ? { sub: ruleNote } : null);
+    if (/^(DAP|DPU|DDP)$/.test(inco) && !(r.deliveries || []).length && !(cur.deliveries || []).length)
+      add('deliv', '配送先の住所', inco + ' は届け先まで運ぶため、配送の費用が要ります', '配送先の住所（お届け先）', 'Delivery address', rule ? { sub: ruleNote } : null);
+    if (inco === 'DDP' && !/関税|消費税|輸入税|\bduty\b|\bduties\b|\bVAT\b|\bGST\b|\btax/i.test(all))
+      add('duty', '関税・消費税の扱い', 'DDP は輸入国の関税・消費税もこちらで払います', '輸入国の関税・消費税の扱い（こちらで立て替えてよいか、インボイスの金額）', 'How import duties / taxes should be handled (and the invoice value)');
+    if ((r.hazmat === 'dg' || /^危険品/.test(cur.hazmat || '')) && !/\b(?:M)?SDS\b|\bUN\s*\d{4}/i.test(all))
+      add('sds', 'SDS と UN 番号', '危険品は SDS（安全データシート）で運べるかを確かめます', 'SDS（安全データシート）と UN 番号・クラス', 'SDS (Safety Data Sheet) and UN number / class');
+    if (/^(CIF|CIP)$/.test(inco) && !/インボイス|invoice|保険金額|insured|貨物の?価格|\bvalue\b/i.test(all))
+      add('ins', '保険をかける金額', inco + ' は保険もこちらでかけます', '保険をかける金額（インボイスの金額）', 'Invoice value for cargo insurance');
+    return out;
+  }
+  function missDraft(list, lang) {
+    const on = (list || []).filter(x => x.on);
+    if (!on.length) return '';
+    if (lang === 'en') return 'Thank you for your inquiry.\nTo prepare our quotation, could you please let us know the following:\n\n' +
+      on.map((x, i) => (i + 1) + '. ' + x.en).join('\n') + '\n\nWe look forward to hearing from you.\nBest regards,';
+    return 'お世話になっております。\nお見積りのご依頼をいただき、ありがとうございます。\nお見積りを作成するにあたり、以下の点を教えていただけますでしょうか。\n\n' +
+      on.map((x, i) => (i + 1) + '. ' + x.ja).join('\n') + '\n\nお手数をおかけしますが、よろしくお願いいたします。';
+  }
+  function missHtml() {
+    const list = st.miss || [];
+    if (!list.length) return '<section class="ra-miss is-ok" id="raMiss"><div class="ra-miss-h">✓ 見積に要るおもな情報はそろっています</div><div class="ra-sub">貿易条件・輸送の方法・出発地・到着地・品名・危険品かどうか・出荷の時期など</div></section>';
+    const n = list.filter(x => x.on).length;
+    const lang = st.missLang === 'en' ? 'en' : 'ja';
+    return '<section class="ra-miss" id="raMiss"><div class="ra-miss-h">❓ 足りない情報（お客様に聞くこと） <span class="ra-miss-n">' + list.length + ' 件</span></div>' +
+      '<p class="ra-sub">依頼の文にも、いまの画面にも無い項目です。聞かなくてよいものはチェックを外してください。' +
+        (list.some(x => x.sub) ? '<br>※ の項目は「AI を使わずに読む」では読みません。文に書いてあれば、チェックを外してください。' : '') + '</p>' +
+      '<ul class="ra-miss-list">' + list.map((x, i) => '<li class="ra-miss-it' + (x.on ? ' is-on' : '') + '" data-mk="' + x.k + '"><label><input type="checkbox" class="ra-miss-ck" data-mi="' + i + '"' + (x.on ? ' checked' : '') + '> <b>' + esc(x.label) + '</b></label>' +
+        '<span class="ra-miss-why">' + esc(x.why) + '</span>' + (x.sub ? '<span class="ra-miss-sub">※ ' + esc(x.sub) + '</span>' : '') + '</li>').join('') + '</ul>' +
+      '<div class="ra-miss-draft"><div class="ra-miss-tabs" role="tablist" aria-label="聞き返しの文の言葉">' +
+        '<button type="button" role="tab" class="ra-miss-tab" data-ra="mlang" data-lang="ja" aria-selected="' + (lang === 'ja') + '">日本語</button>' +
+        '<button type="button" role="tab" class="ra-miss-tab" data-ra="mlang" data-lang="en" aria-selected="' + (lang === 'en') + '">English</button>' +
+        '<span class="ra-sp"></span><button type="button" class="ra-btn" data-ra="mcopy" id="raMissCopy"' + (n ? '' : ' disabled') + '>📋 聞き返しの文をコピー</button></div>' +
+        '<textarea id="raMissText" class="ra-in ra-miss-text" rows="8" aria-label="聞き返しの文（直せます）">' + esc(missDraft(list, lang)) + '</textarea>' +
+        '<div class="ra-sub">文は直せます。チェックや言葉を変えると作り直します。</div></div></section>';
+  }
+  function missRefresh() {
+    const ta = $('raMissText'); if (ta) ta.value = missDraft(st.miss, st.missLang === 'en' ? 'en' : 'ja');
+    const b = $('raMissCopy'); if (b) b.disabled = !(st.miss || []).some(x => x.on);
+  }
+  function missCopy() {
+    const t = val('raMissText'); if (!t) return;
+    const okMsg = () => toast('📋 聞き返しの文をコピーしました。メールに貼り付けて使ってください', 'success', 4000);
+    const fb = () => { const ta = $('raMissText'); if (ta) { ta.select(); try { document.execCommand('copy'); okMsg(); } catch (_) { toast('⚠️ コピーできませんでした。文を選んでコピーしてください', 'warn'); } } };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(okMsg).catch(fb); else fb();
+  }
+
   // ---------- 画面 ----------
   function ensureModal() {
     if ($('raModal')) return;
@@ -219,7 +306,7 @@
   function render() {
     const body = $('raBody'), foot = $('raFoot'); if (!body || !foot) return;
     if (st.step === 'paste') {
-      body.innerHTML = '<p class="ra-desc">お客様からの依頼のメールなどを貼り付けてください。貿易条件・輸出入・輸送モード・積み港／揚げ港・キャリア・集荷地／配送先と、貨物名・コンテナ・荷姿、<b>依頼されていること</b>（回答の期限・通関も含める など）を読み取り、<b>確かめてから</b>欄に入れます（勝手には入りません）。</p>' +
+      body.innerHTML = '<p class="ra-desc">お客様からの依頼のメールなどを貼り付けてください。貿易条件・輸出入・輸送モード・積み港／揚げ港・キャリア・集荷地／配送先と、貨物名・コンテナ・荷姿、<b>依頼されていること</b>（回答の期限・通関も含める など）を読み取り、<b>確かめてから</b>欄に入れます（勝手には入りません）。見積に要るのに書かれていない情報は「❓ 足りない情報」に並べ、お客様への聞き返しの文も作ります。</p>' +
         '<div id="raStatus"></div>' +
         '<textarea id="raText" class="ra-text" rows="12" placeholder="例）\n川崎の工場と横浜の倉庫で集荷し、東京港から海防港まで 40HC×2 でお願いします。\nDAP Bac Ninh、品名は自動車部品（HS 8708.99）。12月上旬の出荷予定です。">' + esc(st.text || '') + '</textarea>';
       foot.innerHTML = '<button type="button" class="ra-btn" data-ra="close">やめる</button><span class="ra-sp"></span>' +
@@ -231,6 +318,7 @@
     const r = st.result, cur = current();
     const rows = items(r, cur);
     st.items = rows;
+    if (!st.miss) st.miss = missingInfo(r, cur, st.text, st.by);
     const n = rows.filter(x => x.on).length;
     const sec = (title, list) => list.length ? '<tbody><tr class="ra-sec"><th colspan="4">' + title + '</th></tr>' + list.map(rowHtml).join('') + '</tbody>' : '';
     const g = k => rows.filter(x => x.g === k);
@@ -238,8 +326,9 @@
     if (r.incotermsPlace) info.push('指定地：' + r.incotermsPlace);
     const tot = r.totals || {};
     if (tot.pieces || tot.kg || tot.cbm) info.push('合計：' + [tot.pieces && tot.pieces + ' 個', tot.kg && tot.kg + ' kg', tot.cbm && tot.cbm + ' CBM'].filter(Boolean).join('・'));
-    body.innerHTML = '<p class="ra-desc">読み取った内容です（' + (st.by === 'ai' ? '🤖 AI' : '🔍 AI を使わずに読みました') + '）。<b>チェックした項目だけ</b>欄に入れます。値は直せます。' +
+    body.innerHTML = '<p class="ra-desc">読み取った内容です（' + (st.by === 'ai' ? '🤖 AI' : '🔍 AI を使わずに読みました') + '）。<b>チェックした項目だけ</b>欄に入れます。値は直せます。' + (st.by === 'ai' ? '<span class="ai-safe-note">AI の読み取りはまちがえることがあります。港・貿易条件・貨物は元の依頼と見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></span>' : '') +
       (cur.routes ? '<br>航路がすでに ' + cur.routes + ' 本あるため、積み港・揚げ港・キャリアは<b>新しい航路として追加</b>します（採用はあとで選んでください）。' : '') + '</p>' +
+      missHtml() +
       (rows.length ? '<table class="ra-tbl"><thead><tr><th class="ra-ck"><span class="ra-sr">入れる</span></th><th>項目</th><th>読み取った値</th><th>いまの値</th></tr></thead>' +
         sec('🙋 依頼されていること（① 基本の一覧に入ります）', g('req')) + sec('🧭 ルート', g('route')) + sec('📍 集荷地・配送先', g('place')) + sec('📦 貨物', g('cargo')) + sec('📝 メモ', g('memo')) + '</table>'
         : '<div class="ra-note is-warn">入れられる項目が見つかりませんでした。文を見直すか、「戻る」で別の文を貼り付けてください。</div>') +
@@ -323,6 +412,12 @@
   function onChange(e) {
     const t = e.target;
     if (t.id === 'raText') { st.text = t.value; return; }
+    if (t.classList && t.classList.contains('ra-miss-ck')) {
+      const it = (st.miss || [])[+t.getAttribute('data-mi')]; if (!it) return;
+      it.on = t.checked; const li = t.closest('li'); if (li) li.classList.toggle('is-on', it.on);
+      missRefresh(); return;
+    }
+    if (t.id === 'raMissText') return;
     const i = t.getAttribute && t.getAttribute('data-i'); if (i == null || !st.items) return;
     const x = st.items[+i]; if (!x) return;
     if (t.classList.contains('ra-on')) {
@@ -342,10 +437,12 @@
     const b = e.target.closest && e.target.closest('[data-ra]'); if (!b || b.disabled) return;
     const a = b.getAttribute('data-ra');
     if (a === 'close') close();
+    else if (a === 'mlang') { st.missLang = b.getAttribute('data-lang') === 'en' ? 'en' : 'ja'; document.querySelectorAll('#raMiss .ra-miss-tab').forEach(x => x.setAttribute('aria-selected', String(x === b))); missRefresh(); }
+    else if (a === 'mcopy') missCopy();
     else if (a === 'back') { st.step = 'paste'; render(); renderStatus(); }
     else if (a === 'rule') {
       const text = val('raText'); if (!text) { toast('⚠️ 依頼の文を貼り付けてください', 'warn'); return; }
-      st.text = text; st.result = ruleParse(text); st.by = 'rule'; st.usage = null; st.step = 'review'; render();
+      st.text = text; st.result = ruleParse(text); st.by = 'rule'; st.usage = null; st.miss = null; st.step = 'review'; render();
     } else if (a === 'ai') readAi(b);
     else if (a === 'apply') { const n = apply(st.items); if (n) { close(); done(n, st.reqAdded || 0); } }
   }
@@ -366,6 +463,7 @@
       const h = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : '';
       if (h) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + h + '</div>');
     }
+    box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。欄に入れる前に、港・貿易条件・貨物を元の依頼と見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>');   // ⚠ AI を使うときの注意
     const go = typeof window.uiConfirm === 'function'
       ? await window.uiConfirm({ title: '依頼の文を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : confirm('外部の AI に送りますか？');
@@ -381,7 +479,7 @@
       toast('⚠️ ' + (old ? 'サーバー側の AI の部品が古いため、ルートを読めません（管理者が ai-ocr を入れ直す必要があります）' : ((r && r.message) || 'AI で読み取れませんでした')) + costTxt, 'warn', 8000);
       return;
     }
-    st.result = Object.assign(emptyResult(), r.route); st.by = 'ai'; st.usage = r.usage || null; st.step = 'review';
+    st.result = Object.assign(emptyResult(), r.route); st.by = 'ai'; st.usage = r.usage || null; st.miss = null; st.step = 'review';
     render();
   }
 
@@ -508,6 +606,8 @@
   window.routeAiClose = close;
   window.routeAiRuleParse = ruleParse;
   window.routeAiMask = mask;
+  window.routeAiMissing = function (result, text, by) { return missingInfo(Object.assign(emptyResult(), result || {}), current(), text, by); };   // 試験用：足りない情報の一覧
+  window.routeAiMissDraft = missDraft;
   window.routeAiApply = function (result, opts) {   // 試験・ほかの入口用：結果をそのまま（全項目チェックして）入れる
     const its = items(Object.assign(emptyResult(), result || {}), current());
     its.forEach(x => { if (!(opts && opts.keepCurrent && x.cur)) x.on = !x.same; });

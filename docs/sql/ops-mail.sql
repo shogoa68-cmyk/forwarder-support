@@ -1,0 +1,182 @@
+-- ✉️ 進行管理：案件ごとのメールアドレスと「💬 案件のチャット」（メール連携・第 1 段）
+-- 実行方法: Supabase ダッシュボード → SQL Editor に貼り付けて Run（何度実行しても同じ結果になる）
+-- 前提: is_team_member()（チームメンバー判定・allowed_emails を見る）が作成済みであること
+--
+-- しくみ（docs/メール連携-案件チャット.md）
+--   ① ops_mailboxes：案件（target＝'q:<見積の案件 id>'／'j:<進行 id>'）ごとに 1 つ、推測されにくい合言葉（token）を発行する。
+--      アドレスは c-<token>@<受け取り用ドメイン>。どの案件のアドレスかは、この表で引く。
+--   ② ops_chat：案件のチャット。メール（kind='mail'）は受け取り口の Edge Function（ops-mail-in・service_role）だけが書く。
+--      チームのメンバーは書き込み（kind='note'）だけできる。直せない（追記だけ）。消せるのは自分の書き込みだけ。
+--   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
+
+create extension if not exists pgcrypto;
+
+-- ---------- ① 案件ごとのアドレス ----------
+create table if not exists public.ops_mailboxes (
+  token       text        primary key check (token ~ '^[a-z0-9]{10}$'),
+  target      text        not null unique check (length(target) between 3 and 200),
+  active      boolean     not null default true,
+  trusted     text[]      not null default '{}',     -- 「この差出人を信頼する」にしたアドレス（小文字）
+  created_by  text,
+  created_at  timestamptz not null default now()
+);
+
+-- 合言葉と作った人・日時はサーバーが決める（画面からは選べない）
+create or replace function public.ops_mailboxes_touch() returns trigger language plpgsql as $$
+declare t text;
+begin
+  if tg_op = 'INSERT' then
+    loop
+      t := lower(substr(regexp_replace(encode(gen_random_bytes(16), 'base64'), '[^A-Za-z0-9]', '', 'g'), 1, 10));
+      exit when length(t) = 10 and not exists (select 1 from public.ops_mailboxes where token = t);
+    end loop;
+    new.token := t;
+    new.created_by := auth.jwt() ->> 'email';
+    new.created_at := now();
+  else
+    new.token := old.token; new.target := old.target; new.created_by := old.created_by; new.created_at := old.created_at;
+  end if;
+  new.trusted := coalesce((select array_agg(distinct lower(btrim(x))) from unnest(new.trusted) x where btrim(x) <> ''), '{}');
+  if cardinality(new.trusted) > 200 then raise exception 'trusted: too many'; end if;
+  return new;
+end $$;
+drop trigger if exists trg_ops_mailboxes_touch on public.ops_mailboxes;
+create trigger trg_ops_mailboxes_touch before insert or update on public.ops_mailboxes
+  for each row execute function public.ops_mailboxes_touch();
+
+alter table public.ops_mailboxes enable row level security;
+revoke all on public.ops_mailboxes from anon;
+grant select, insert, update on public.ops_mailboxes to authenticated;
+drop policy if exists "omb select" on public.ops_mailboxes;
+create policy "omb select" on public.ops_mailboxes for select to authenticated using (public.is_team_member());
+drop policy if exists "omb insert" on public.ops_mailboxes;
+create policy "omb insert" on public.ops_mailboxes for insert to authenticated with check (public.is_team_member());
+drop policy if exists "omb update" on public.ops_mailboxes;
+create policy "omb update" on public.ops_mailboxes for update to authenticated using (public.is_team_member()) with check (public.is_team_member());
+
+-- ---------- ② 案件のチャット ----------
+create table if not exists public.ops_chat (
+  id          uuid        primary key default gen_random_uuid(),
+  target      text        not null check (length(target) between 3 and 200),
+  kind        text        not null check (kind in ('mail', 'note', 'sent')),   -- sent＝チャットから送ったメール（2026-12）
+  body        text        not null default '' check (length(body) <= 20000),
+  mail        jsonb,       -- メールのとき：{from, name, to[], cc[], subject, date, quoted, files[{n,s,t,p}], known, trunc}
+  mid         text        check (mid is null or length(mid) <= 300),   -- メールの Message-ID（同じメールは 1 件だけ）
+  created_by  text,
+  created_at  timestamptz not null default now()
+);
+-- 保存期間（7 日）を過ぎて、添付ファイルを保存領域から消したメール（名前・大きさの記録は残す）
+alter table public.ops_chat add column if not exists files_gone boolean not null default false;
+-- 🤖 第 2 段：AI がメールから読んだこと（受け口 ops-mail-in が書く。作業カードへ入れるのは画面）
+alter table public.ops_chat add column if not exists ai jsonb;
+-- 🔒 案件ごとに「AI に読ませない」（2026-12）。true のアドレスに届いたメールは、受け口が AI に渡さない
+alter table public.ops_mailboxes add column if not exists ai_off boolean not null default false;
+create index if not exists idx_ops_chat_target on public.ops_chat (target, created_at);
+create unique index if not exists uq_ops_chat_mid on public.ops_chat (target, mid) where mid is not null;
+
+-- 画面（authenticated）からの書き込みは「書き込み（note）」だけ。書いた人と日時はサーバーが決める
+create or replace function public.ops_chat_touch() returns trigger language plpgsql as $$
+begin
+  if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
+    if new.kind <> 'note' then raise exception 'ops_chat: only notes can be written from the app'; end if;
+    if length(btrim(new.body)) = 0 or length(new.body) > 2000 then raise exception 'ops_chat: note must be 1-2000 chars'; end if;
+    new.mail := null; new.mid := null;
+    new.created_by := auth.jwt() ->> 'email';
+    new.created_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_ops_chat_touch on public.ops_chat;
+create trigger trg_ops_chat_touch before insert on public.ops_chat
+  for each row execute function public.ops_chat_touch();
+
+alter table public.ops_chat enable row level security;
+revoke all on public.ops_chat from anon;
+revoke update on public.ops_chat from authenticated;     -- 直さない（追記だけ）
+grant select, insert, delete on public.ops_chat to authenticated;
+drop policy if exists "ocv select" on public.ops_chat;
+create policy "ocv select" on public.ops_chat for select to authenticated using (public.is_team_member());
+drop policy if exists "ocv insert" on public.ops_chat;
+create policy "ocv insert" on public.ops_chat for insert to authenticated with check (public.is_team_member() and kind = 'note');
+drop policy if exists "ocv delete" on public.ops_chat;
+create policy "ocv delete" on public.ops_chat for delete to authenticated
+  using (public.is_team_member() and kind = 'note' and created_by = (auth.jwt() ->> 'email'));
+
+-- 新しいメール・書き込みを、開いている画面へすぐ届ける（Realtime）
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'ops_chat') then
+    alter publication supabase_realtime add table public.ops_chat;
+  end if;
+end $$;
+
+-- 受け口の Edge Function（service_role）が読み書きできるように（このプロジェクトは service_role への既定の権限が外れているため、明示する）
+grant select, update on public.ops_mailboxes to service_role;
+grant select, insert, delete on public.ops_chat to service_role;
+grant update (files_gone) on public.ops_chat to service_role;   -- 古い添付を消したしるしだけ
+grant update (ai) on public.ops_chat to service_role;           -- AI が読んだことだけ
+-- AI に案件のまだ済んでいない作業の名前を見せるため、案件（見積・進行）を読むだけ
+do $$
+begin
+  if to_regclass('public.quote_presets') is not null then execute 'grant select on public.quote_presets to service_role'; end if;
+  if to_regclass('public.ops_jobs') is not null then execute 'grant select on public.ops_jobs to service_role'; end if;
+end $$;
+grant select on public.allowed_emails to service_role;
+
+-- ---------- ④ チャットからメールを送る（2026-12） ----------
+-- 送るのは Edge Function ops-mail-send（service_role）だけ。送ったメールは ops_chat に kind='sent' で残す（直せない・消せない）
+alter table public.ops_chat drop constraint if exists ops_chat_kind_check;
+alter table public.ops_chat add constraint ops_chat_kind_check check (kind in ('mail', 'note', 'sent'));
+-- メンバーごとの「送信用の名前」：送信元は "name" <local@受け取り用ドメイン>
+create table if not exists public.ops_mail_senders (
+  email       text        primary key,           -- ログインのメール（小文字）
+  local       text        not null unique,       -- アドレスの @ の前（例 yamada）
+  name        text        not null,              -- 相手に見える名前（例 山田（JCT））
+  updated_by  text,
+  updated_at  timestamptz not null default now()
+);
+create or replace function public.ops_mail_senders_touch() returns trigger language plpgsql as $$
+begin
+  new.email := lower(btrim(new.email));
+  new.local := lower(btrim(new.local));
+  new.name := btrim(regexp_replace(new.name, '[\r\n"<>\\]+', ' ', 'g'));
+  if new.local !~ '^[a-z0-9][a-z0-9._-]{1,30}$' or new.local ~ '^c-' or new.local ~ '[._-]$' or new.local ~ '\.\.'
+     or new.local in ('postmaster','abuse','admin','root','noreply','no-reply','mailer-daemon','info','support','hostmaster','webmaster','security') then
+    raise exception 'ops_mail_senders: bad local';
+  end if;
+  if length(new.name) not between 1 and 60 then raise exception 'ops_mail_senders: bad name'; end if;
+  new.updated_by := lower(coalesce(auth.jwt() ->> 'email', ''));
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists trg_ops_mail_senders_touch on public.ops_mail_senders;
+create trigger trg_ops_mail_senders_touch before insert or update on public.ops_mail_senders
+  for each row execute function public.ops_mail_senders_touch();
+alter table public.ops_mail_senders enable row level security;
+revoke all on public.ops_mail_senders from anon;
+grant select, insert, update, delete on public.ops_mail_senders to authenticated;
+-- 読むのはチーム全員。決める・直す・消すのは本人か管理者
+drop policy if exists "oms select" on public.ops_mail_senders;
+create policy "oms select" on public.ops_mail_senders for select to authenticated using (public.is_team_member());
+drop policy if exists "oms insert" on public.ops_mail_senders;
+create policy "oms insert" on public.ops_mail_senders for insert to authenticated with check (public.is_team_member()
+  and (lower(email) = lower(auth.jwt() ->> 'email') or coalesce(public.get_my_role(), 'member') = 'admin'));
+drop policy if exists "oms update" on public.ops_mail_senders;
+create policy "oms update" on public.ops_mail_senders for update to authenticated
+  using (public.is_team_member() and (email = lower(auth.jwt() ->> 'email') or coalesce(public.get_my_role(), 'member') = 'admin'))
+  with check (public.is_team_member() and (lower(email) = lower(auth.jwt() ->> 'email') or coalesce(public.get_my_role(), 'member') = 'admin'));
+drop policy if exists "oms delete" on public.ops_mail_senders;
+create policy "oms delete" on public.ops_mail_senders for delete to authenticated
+  using (public.is_team_member() and (email = lower(auth.jwt() ->> 'email') or coalesce(public.get_my_role(), 'member') = 'admin'));
+grant select on public.ops_mail_senders to service_role;
+
+-- ---------- ③ 添付ファイルの保存領域（非公開・1 つ 10MB まで・7 日で消す） ----------
+-- 消すのは Edge Function ops-mail-in（Storage の API で消す。このプロジェクトは SQL から storage.objects を消せないため、pg_cron は使わない）
+insert into storage.buckets (id, name, public, file_size_limit)
+  values ('ops-mail', 'ops-mail', false, 10485760)
+  on conflict (id) do nothing;
+-- 置くのは Edge Function（service_role）だけ。チームのメンバーは読むだけ
+drop policy if exists "omail obj select" on storage.objects;
+create policy "omail obj select" on storage.objects for select to authenticated
+  using (bucket_id = 'ops-mail' and public.is_team_member());

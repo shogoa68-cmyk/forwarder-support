@@ -7,7 +7,7 @@ level: 初級
 open: tab-industry
 covers: tab-industry
 watch: js/industry-news.js, js/cp-news.js, js/glossary.js, js/industry-news-schema.js, js/industry-rate-chart.js, js/news-topics.js, css/industry-news.css
-updated: 2026-12-07
+updated: 2026-12-14
 ---
 業界紙の記事を、営業の目線で **まとめ・テーマで分け・話題の増減** まで見られる画面です（画面の題は「📰 業界ニュース」）。`📂 その他` → `📰 業界ニュース分析` で開きます。
 
@@ -80,7 +80,7 @@ updated: 2026-12-07
 
 ## 気をつけること
 
-- 要約・分類は AI（Claude）が作ったものです。お客様に伝える前や大事な判断の前は、元の記事で確かめてください。
+- 要約・分類は AI（Claude）が作ったものです。お客様に伝える前や大事な判断の前は、元の記事で確かめてください。くわしくは [AI を使うときの注意](#manual:ai-safety)。
 - 記事は業界紙の有料記事です。社外（お客様など）にそのまま転送しないでください。
 - 質問するときに送るのは、質問の文と記事の番号だけです。案件・お客様の情報は送りません。
 

@@ -41,7 +41,18 @@ async function _sqFetch() {
   const loadedId = typeof window.quoteCloudLoadedId === 'function' ? window.quoteCloudLoadedId() : null;
   panel.hidden = false;
   if (!loadedId && !_sqLinks.length && !_sqSearching) { /* 新規案件でも探せるよう入口は常に出す */ }
+  // 開いたらすぐ探す（2026-12・操作記録で「入口カード→探す」の 2 回押しが多かったため）：
+  // まだ検索画面でなければ、いまの見積の条件で検索画面を開き、条件があってログイン中なら結果まで出す。
+  // 条件が無い・ログインしていないときは検索画面（空の欄）だけ。入口カードは［‹ 戻る］で見られる。
+  if (!_sqSearching) { await _sqAutoOpen(); return; }
   _sqRenderPanel();
+}
+async function _sqAutoOpen() {
+  const p = _sqGetParams();
+  const has = !!(p.customer || p.pol || p.pod || p.mode);
+  let signedIn = false;
+  try { const db = window.SupabaseClient; if (db) { const { data } = await db.auth.getSession(); signedIn = !!data?.session?.user; } } catch (e) {}
+  if (has && signedIn) sqQuickSearch(); else sqStartSearch();
 }
 
 // 状態：入口カード（_sqSearching=false）／検索画面（true）

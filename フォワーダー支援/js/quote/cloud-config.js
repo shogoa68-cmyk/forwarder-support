@@ -14,6 +14,9 @@ window.CLOUD_CONFIG = {
   table:          'quote_presets',
   attachmentBucket: 'quote-attachments',
   // マスター管理（お客様マスター等）の添付ファイル用バケット。quote-attachments とは別の
-  // 専用バケット（14日自動削除の pg_cron 対象外・保管期限なし）。
+  // 専用バケット（14日自動削除（storage-purge）の対象外・保管期限なし）。
   masterAttachmentBucket: 'master-attachments',
+  // ✉️ 進行管理のメール連携：案件のアドレス（c-<合言葉>@この名前）の受け取り用ドメイン。空のあいだは「準備中」と出る
+  //    （設定のしかたは docs/メール連携-案件チャット.md）
+  opsMailDomain: 'fsupport-jct-ops.com',
 };

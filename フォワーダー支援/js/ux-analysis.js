@@ -5,6 +5,8 @@
    入口：アカウント（▾）→「📊 使われ方の分析」＝ window.uxAnalysisOpen()
    中身：画面ごとの来た回数・滞在／最初に押したもの／よく押すもの／入れ直しの多い欄／
          画面の移り方／見積のステップの到達／いまの画面の中で押されていないボタン
+   だれの操作か（2026-12）：既定は「人＋印なし」（AI・テストの操作を混ぜない）。
+         切りかえで 人だけ／AI だけ／テスト／ぜんぶ を見られる（ux_summary の p_actors）。
    ============================================================ */
 (function () {
   'use strict';
@@ -12,7 +14,16 @@
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 
-  var ST = { days: 30, screen: '', data: null, all: null, loading: false, err: '' };
+  var ST = { days: 30, screen: '', who: 'people', data: null, all: null, loading: false, err: '', oldSql: false };
+  // だれの操作を見るか（ux_events.actor）。people＝人と、印の無い記録（印を付ける前の記録・古い画面から）
+  var WHO = [
+    { id: 'people', name: '人（印なしを含む）', actors: ['human', 'unknown'], tip: '人の操作と、まだ印が無い記録（印を付ける前の記録など）。AI とテストの操作は入れない' },
+    { id: 'human', name: '人だけ', actors: ['human'], tip: '人の操作と分かっている記録だけ' },
+    { id: 'agent', name: 'AI だけ', actors: ['agent'], tip: 'AI が操作した記録だけ（URL の ?by=agent・自動操作のブラウザ）' },
+    { id: 'test', name: 'テスト', actors: ['test'], tip: '自動テストの記録だけ（URL の ?by=test）' },
+    { id: 'all', name: 'ぜんぶ', actors: [], tip: '人・AI・テスト・印なしをすべて' },
+  ];
+  function whoOf(id) { for (var i = 0; i < WHO.length; i++) if (WHO[i].id === id) return WHO[i]; return WHO[0]; }
   var STEP_NAMES = { 1: '① 基本', 2: '② ルート', 3: '③ 貨物', 4: '④ 費用', 5: '⑤ リマーク・出力' };
 
   // 画面の id → 読める名前（上段ナビのボタンの文字から）
@@ -40,11 +51,14 @@
     var c = client(); if (!c) { ST.err = 'ログインしていません'; render(); return; }
     ST.loading = true; ST.err = ''; render();
     var since = new Date(Date.now() - ST.days * 86400000).toISOString();
-    var p1 = c.rpc('ux_summary', { p_since: since, p_screen: ST.screen });
-    var p2 = ST.screen ? c.rpc('ux_summary', { p_since: since, p_screen: '' }) : null;
+    var args = function (scr) { var a = { p_since: since, p_screen: scr }; if (!ST.oldSql) a.p_actors = whoOf(ST.who).actors; return a; };
+    var p1 = c.rpc('ux_summary', args(ST.screen));
+    var p2 = ST.screen ? c.rpc('ux_summary', args('')) : null;
     Promise.all([p1, p2]).then(function (rs) {
       ST.loading = false;
       var r = rs[0];
+      // サーバーの SQL がまだ古い（だれの操作かを受け取れない）ときは、p_actors 無しで読み直す
+      if (r && r.error && !ST.oldSql && /PGRST202|Could not find the function|does not exist/i.test(String(r.error.message || r.error.code || ''))) { ST.oldSql = true; load(); return; }
       if (r && r.error) {
         var m = String(r.error.message || r.error.code || '');
         ST.err = /PGRST202|Could not find the function|does not exist/i.test(m) ? 'サーバー側の準備がまだです（docs/sql/ux-events.sql を Supabase で実行してください）'
@@ -98,6 +112,13 @@
     var d = ST.data; if (!d) { box.innerHTML = ''; return; }
     var all = ST.all || d;
     if (head) head.textContent = '記録 ' + (d.events || 0) + ' 件・ページ ' + (d.sessions || 0) + ' 回分（名前なし）';
+    var cnt = all.actorCounts || d.actorCounts || {};
+    var who = ST.oldSql
+      ? '<span class="uxa-note">人と AI の記録を分けるには、docs/sql/ux-events.sql をもう一度 Supabase で流してください（いまはぜんぶを見ています）。</span>'
+      : WHO.map(function (w) {
+          var n = w.actors.length ? w.actors.reduce(function (m, a) { return m + (+cnt[a] || 0); }, 0) : Object.keys(cnt).reduce(function (m, a) { return m + (+cnt[a] || 0); }, 0);
+          return '<button type="button" class="uxa-chip' + (ST.who === w.id ? ' is-on' : '') + '" data-uxw="' + w.id + '" title="' + esc(w.tip) + '">' + esc(w.name) + '（' + n + '）</button>';
+        }).join('');
 
     var screens = (all.screens || []).slice();
     var sel = '<select id="uxScreen" class="uxa-sel"><option value="">（すべての画面）</option>' +
@@ -151,6 +172,7 @@
 
     box.innerHTML =
       '<div class="uxa-filters"><span class="uxa-lbl">期間</span>' + days + '<span class="uxa-lbl">画面</span>' + sel + '<button type="button" class="uxa-chip" data-uxr="1">↻ 読み直す</button></div>' +
+      '<div class="uxa-filters" id="uxWho"><span class="uxa-lbl">だれの操作</span>' + who + '</div>' +
       (ST.screen ? '' : '<section class="uxa-sec"><h3>画面ごとの使われ方</h3>' + scrTbl + '</section>') +
       '<div class="uxa-grid">' +
       '<section class="uxa-sec"><h3>👆 最初に押したもの' + (ST.screen ? '（' + esc(screenName(ST.screen)) + '）' : '') + '</h3>' + first + '</section>' +
@@ -167,6 +189,7 @@
     if (t.closest('[data-uxclose]') || t === $('uxModal')) { close(); return; }
     var d = t.closest('[data-uxd]'); if (d) { ST.days = +d.getAttribute('data-uxd'); load(); return; }
     var s = t.closest('[data-uxs]'); if (s) { ST.screen = s.getAttribute('data-uxs'); load(); return; }
+    var w = t.closest('[data-uxw]'); if (w) { ST.who = whoOf(w.getAttribute('data-uxw')).id; load(); return; }
     if (t.closest('[data-uxr]')) { load(); return; }
   }
   function onChange(e) { if (e.target.id === 'uxScreen') { ST.screen = e.target.value; load(); } }

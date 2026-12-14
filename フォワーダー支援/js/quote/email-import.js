@@ -120,6 +120,8 @@
   //  品名にもなりうる語（Container・Shipment・Truck）は、品名が 2 語以上残るときだけ単位にする
   const _PRE_UNITCOL_RE  = /(?:^|\s)(CNTRS?|CTNRS?|VANS?|B\/L|BL|HAWB|MAWB|HBL|MBL|AWB|SHPT|HOURS?|HRS?|件|台|葉|枚|本|Containers?|Shipments?|Trucks?)\s*$/i;
   const _UNITCOL_WEAK_RE = /^(?:containers?|shipments?|trucks?)$/i;
+  // 単位の列が「RT/日」「CBM/月」のように期間つきのとき（「保管料 RT/日 JPY 300」）は 1 つの単位にする
+  const _PRE_UNITCOL2_RE = /(?:^|\s)((?:R\/T|RT|CBM|M3|KGS?|台|件|個|PLT)\s*\/\s*(?:日|DAY|週|WEEK|月|MONTH|期|年))\s*$/i;
   const _CNTR_TAIL_RE  = /(?:^|\s)((?:20|40|45)\s*['’]?\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT))\s*$/i;
   const _fmtMoney = t => (t.ccy === 'JPY' ? '¥' : '') + t.v.toLocaleString('en-US') + (t.ccy === 'JPY' ? '' : ' ' + t.ccy);
 
@@ -135,7 +137,15 @@
     const cut = [];
     toks.forEach(tk => {
       const mm = body.slice(0, tk.start).match(_MIN_PRE_RE);
-      if (mm) { nMin++; if (!minNote) minNote = 'Min ' + _fmtMoney(tk); cut.push([tk.start - mm[0].length, tk.end]); }
+      if (mm) {
+        nMin++; if (!minNote) minNote = 'Min ' + _fmtMoney(tk);
+        // 「(MIN USD 2,000)」のように括弧で始まる最低料金は、閉じ括弧まで取り除く
+        //  （「)」だけが残ると、その前の「x 2」「× 3台」を数量として読めず、品名に残って単価も数量で割られていた）
+        const s0 = tk.start - mm[0].length;
+        let e0 = tk.end;
+        if (/^[（(]/.test(body.slice(s0))) { const cl = body.slice(e0).match(/^\s*[)）]/); if (cl) e0 += cl[0].length; }
+        cut.push([s0, e0]);
+      }
       else { if (!main) main = tk; cut.push([tk.start, tk.end]); }
     });
     if (!main) { main = toks[0]; minNote = ''; cut.length = 0; cut.push([main.start, main.end]); }
@@ -156,6 +166,15 @@
         const nm = tm[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || tm[1].trim();
         return { name: nm, qty: q, unit: tm[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: (am[2] || '').replace(/\s+/g, ' ').trim() };
       }
+      // 金額の列が無い「品名 数量 単位/単位 通貨 単価 [注記]」（「待機料 1.5 時間/VAN JPY 4,000 発生時」）は、
+      //  単位が「時間/VAN」「RT/日」のように / でつながるときだけ（＝単価と分かるとき）数量・単位に分け、後ろの文は備考へ
+      const cu = tm && tm[3].replace(/’/g, "'");
+      const pt = bt.slice(main.end).replace(/^[-－ー—]+(?=\s|$)/, '');
+      if (q > 0 && !am && cu && new RegExp('^' + _UNIT_SRC + '\\/' + _UNIT_SRC + '$', 'i').test(cu)
+        && !/^\s*[\d(（]/.test(pt) && /[A-Za-z぀-ヿ一-鿿]/.test(tm[1])) {
+        const nm = tm[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || tm[1].trim();
+        return { name: nm, qty: q, unit: cu, ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: pt.replace(/^[\s\/／:：,，、]+|[\s\/／:：,，、]+$/g, '').replace(/\s+/g, ' ').trim() };
+      }
     }
     // 「品名 通貨 単価 金額」で単価と金額が同じ（数量 1 の表を 1 行に貼った）ときは、後ろの金額を品名に残さない
     if (toks.length === 1 && main.hi == null && main.v > 0) {
@@ -170,6 +189,17 @@
     let preUnit = '', perNote = '';
     {
       const pre = body.slice(0, main.start), post = body.slice(main.end);
+      // 単位を金額の前（単位の列・「20ft DRY」型のサイズ）から取れた行で、金額のあとに文が続く（「課 / 段ボール込み」「if any」）ときは、
+      //  品名に残さず備考へ（金額が 1 つだけ・後ろが数字や括弧で始まらないときだけ）
+      const takePost = () => {
+        if (toks.length !== 1) return;
+        const pt = post.replace(/^[-－ー—]+(?=\s|$)/, '');
+        if (!/[A-Za-z\u3040-\u30ff\u4e00-\u9fff]/.test(pt) || /^\s*[\d(（]/.test(pt)) return;
+        const n = pt.replace(/^[\s\/／:：,，、]+|[\s\/／:：,，、]+$/g, '').replace(/\s+/g, ' ').trim();
+        if (!n) return;
+        perNote = perNote ? perNote + ' / ' + n : n;
+        body = body.slice(0, main.end) + ' '.repeat(body.length - main.end);
+      };
       let sm = pre.match(_PRE_SIZE_RE), pm;
       // 「THC 20DC JPY 45,000 Per Container / 注記」：金額の直前にサイズがあり、金額のあとが「Per ○○（英字の語）[/ 注記]」だけのときは、
       //  サイズを単位にして、「Per ○○」（Container・Unit などサイズと同じ意味の語は捨てる）と「/」の後ろは品名に残さず備考へ
@@ -189,6 +219,7 @@
         const ty = [_sizeType(sm[3]), sm[4] && _sizeType(sm[4])].filter((v, i, a) => v && a.indexOf(v) === i);
         preUnit = sm[2] + "'" + ty.join('/');
         body = body.slice(0, i0) + (sm[5] ? '(DG)' + ' '.repeat(sm[1].length - 4) : ' '.repeat(sm[1].length)) + body.slice(i0 + sm[1].length);
+        takePost();
       }
       // 金額の直前の「TEU」「FEU」（「EBS TEU USD 120」）も単位にする（品名が残るときだけ）
       else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(_PRE_WORD_UNIT_RE)) && pre.slice(0, sm.index).trim()) {
@@ -197,14 +228,17 @@
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
       }
       // 金額の直前に単位の語だけがある（表の「単位」の列を貼った）行も、その語を単位にする（品名が残るときだけ）
-      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && !_POST_WORD_UNIT_RE.test(post) && (sm = pre.match(_PRE_UNITCOL_RE))
+      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && !_POST_WORD_UNIT_RE.test(post) && (sm = pre.match(_PRE_UNITCOL2_RE) || pre.match(_PRE_UNITCOL_RE))
         && /[A-Za-z぀-ヿ一-鿿]/.test(pre.slice(0, sm.index))
         && !/(?:^|\s)(?:for|of|by|to|per|[\d.,]+)$/i.test(pre.slice(0, sm.index).trim())
         && (!_UNITCOL_WEAK_RE.test(sm[1]) || pre.slice(0, sm.index).trim().split(/\s+/).length >= 2)) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
-        preUnit = sm[1];
+        preUnit = sm[1].replace(/\s+/g, '');
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+        takePost();
       }
+      // 「検品料1台あたり 7,000- 写真撮影のみ」：金額の直前が「N台あたり」で、後ろに文が続くときは備考へ
+      else if (/\d\s*(?:台|個|本|枚)(?:あたり|当たり)\s*$/.test(pre)) takePost();
       // 金額の直後に「/」なしで単位だけが続く行末（「O.FRT : USD 25 w/m」）も単位にする
       else if ((sm = post.match(_POST_WORD_UNIT_RE)) && pre.trim()) {
         const i0 = main.end + sm[0].indexOf(sm[1]);
@@ -1455,6 +1489,7 @@
         `</td></tr>`;
     });
     if (items.length) html += '</tbody></table>';
+    if (items.some(e => e && e.ai)) html += '<p class="ai-safe-note ei-ai-rows-note">🤖 の札の行は AI が読んだ結果です。まちがえていることがあるので、金額・通貨・数量・単位を元のメールと見比べてから挿入してください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>';
     html += unreadHtml(items.length);
     if (_parsed.ignored && _parsed.ignored.length) html += '<details class="ei-ignored"><summary>🚫 ルールで除外した行（' + _parsed.ignored.length + ' 件）</summary><ul>' + _parsed.ignored.slice(0, 12).map(x => '<li data-ln="' + _findSrcLine(x.src, lines) + '">' + _esc(x.src) + '</li>').join('') + '</ul><p>このサブコンの「取り込まない行」のルールに当たった行です。元に戻すときは、マスター管理のサブコン詳細「メール取込ルール」から外してください。</p></details>';
     html += _remarksHtml(items, rems);
@@ -1656,6 +1691,17 @@
   }
 
   // ====== サブコン見出しから開く（そのサブコン専用の取込）======
+  // 📥 案件チャットに届いたメールから開く（js/quote/ops-mail.js の［見積に取り込む］）：本文を貼った状態の「① 貼る」から始める
+  //   opt.sv＝差出人がマスターのサブコンと分かったときの会社名（サブコン専用の入口で開く）。読み取るのは人が［読み取る］を押してから
+  function eiOpenWithText(text, opt) {
+    opt = opt || {};
+    if (_isViewMode()) { if (window.quoteShowToast) quoteShowToast('🔒 閲覧モードです。「✏️ 編集」を押してから取り込んでください', 'warn'); return; }
+    _resetImportBody();
+    if (opt.sv) eiOpenForSubcon(opt.sv); else openEmailImport();
+    _parsed = null; eiGoStep('paste');
+    const t = document.getElementById('eiText');
+    if (t) { t.value = String(text || ''); t.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => t.focus(), 60); }
+  }
   function eiOpenForSubcon(canon) {
     canon = String(canon || '').trim();
     if (!canon) return;
@@ -1735,6 +1781,7 @@
     if (!list.length) { el.innerHTML = ''; el.hidden = true; return; }
     el.hidden = false;
     el.innerHTML = '<div class="ei-props-h">🤖 AI からのルールの案（' + list.length + ' 件）<span>採用するとこのサブコンのルールに入ります。合っていなければ却下してください。</span></div>' +
+      '<p class="ai-safe-note">AI が過去の評価から作った案です。まちがえていることがあるので、内容を確かめてから採用してください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>' +
       list.map(p => '<div class="ei-prop" data-id="' + _esc(String(p.id)) + '"><span class="ei-prop-k">' + _esc(_PROP_KIND[p.kind] || p.kind) + '</span>' +
         '<span class="ei-prop-v">' + _propText(p) + '</span>' + (p.reason ? '<span class="ei-prop-r">' + _esc(p.reason) + '</span>' : '') +
         '<button type="button" class="ei-prop-ok">採用</button><button type="button" class="ei-prop-ng">却下</button></div>').join('');
@@ -2111,6 +2158,7 @@
       const h = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : '';
       if (h) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + h + '</div>');
     }
+    box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。挿入する前に、金額・通貨・数量を元のメールと見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>');   // ⚠ AI を使うときの注意
     const go = typeof window.uiConfirm === 'function'
       ? await window.uiConfirm({ title: mode === 'unread' ? '読めなかった行を AI で読みますか？' : '文全体を AI で読みますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押し、貼り付けた文を直してください。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : confirm('外部の AI に送りますか？');
@@ -2222,7 +2270,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
 `;
 
   function eiCopyAiPrompt() {
-    const done = () => { if (window.quoteShowToast) quoteShowToast('🤖 AI整形用プロンプトをコピーしました。Gemini/Copilot/Claude/ChatGPT等に見積本文と一緒に貼り付けてください', 'success', 4500); };
+    const done = () => { if (window.quoteShowToast) quoteShowToast('🤖 AI整形用プロンプトをコピーしました。見積本文と一緒に外部の AI に貼り付けてください。貼る前にお客様名・担当者・連絡先・署名を消してください', 'success', 7000); };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(AI_IMPORT_PROMPT).then(done).catch(() => _eiCopyFallback(done));
     } else {
@@ -2476,7 +2524,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     openImportChooser, closeImportChooser, icChoose, icPdfSelected, openEmailImport, closeEmailImport, eiParse, eiDraftSave, eiDraftRestore, eiDraftDiscard, eiToggleAll, eiToggleAllTax, eiInsertRows, eiApplyAsNew,
     eiSaveGroupAsPattern, eiApplyBulkSv, eiCopyAiPrompt,
     eiGoStep, eiToggleRow, eiFilter, eiToggleBulk, eiToggleMore, eiToggleHelp, eiToggleRules, eiToggleSrc, eiSetMode,
-    eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
+    eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiOpenWithText, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
     eiApplyRules: _applyRules,   // テスト用
     parseQuoteEmail,   // テスト・将来の AI パーサー差し替え用に公開
   });
