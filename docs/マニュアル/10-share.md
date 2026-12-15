@@ -7,7 +7,7 @@ level: 初級
 open: tab-share
 covers: tab-share, tab-news, tab-bookmark, tab-calendar, tab-incoterms
 watch: js/share-feed.js, js/news-feed.js, js/bookmarks.js, js/calendar.js, js/cal-ai.js
-updated: 2026-12-14
+updated: 2026-12-16
 ---
 チームで共有する情報は、上の `すべての機能` から開きます（よく使うものは `＋ ホームに追加` でホームに置けます）。
 

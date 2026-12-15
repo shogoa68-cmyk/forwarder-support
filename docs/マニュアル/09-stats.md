@@ -7,7 +7,7 @@ level: 中級
 open: tab-stats
 covers: tab-stats
 watch: js/stats.js, js/stats-analysis.js, js/stats-mobile.js, js/customer-card.js
-updated: 2026-12-14
+updated: 2026-12-16
 ---
 過去の見積から、受注率や粗利の傾向を見ます。
 
