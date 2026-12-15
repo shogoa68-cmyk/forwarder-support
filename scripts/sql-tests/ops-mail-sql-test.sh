@@ -41,6 +41,8 @@ insert into public.allowed_emails values ('admin@example.com','admin'), ('member
 alter default privileges in schema public grant all on tables to anon, authenticated;
 create publication supabase_realtime;
 create table public.app_settings (key text primary key, value jsonb not null default '{}'::jsonb);
+create table public.quote_presets (id uuid primary key, name text, ref text, status text, data jsonb);
+create table public.ops_jobs (id uuid primary key, title text, status text, preset_id uuid, data jsonb);
 revoke all on public.app_settings from anon, authenticated;
 insert into public.app_settings values ('mail_brand', '{"company":"JCT"}');
 SQL
@@ -165,6 +167,18 @@ check "形のおかしいアドレスは入れられない" "ops_mail_senders: b
 check "改行を混ぜたアドレスは入れられない" "ops_mail_senders: bad cc_addr" "$(as authenticated member@example.com "update ops_mail_senders set cc_addr=E'a@x.jp\\nBcc: b@y.jp' where email='member@example.com';" | sed -E 's/^ERROR:  //')"
 check "送信の関数（service_role）はチームの設定を読める" "1" "$(as service_role '' "select count(*) from app_settings where key='mail_brand';")"
 check "送信の関数（service_role）はチームの設定を書けない" "permission denied" "$(as service_role '' "update app_settings set value='{}';" | err)"
+
+# ⑪ 🔀 別の案件のメールかもしれない（番号の照らし合わせ・service_role だけ）
+P1=aaaaaaaa-0000-4000-8000-000000000001; P2=aaaaaaaa-0000-4000-8000-000000000002; J1=bbbbbbbb-0000-4000-8000-000000000001
+$PSQL -c "insert into quote_presets values ('$P1','上海 FCL','10-261022-008','受注','{\"fields\":{\"qf-core-ref\":\"EXP2611303-00\"}}'), ('$P2','釜山','99-261125-006','失注','{}'); insert into ops_jobs values ('$J1','GIQ263926 輸入','active','$P1','{\"coreId\":\"IMP2608139-00\"}');;" >/dev/null
+as service_role '' "insert into ops_chat(target,kind,body,mail,created_by) values ('j:$J1:s1','mail','BK ONEY12345678 確定','{\"subject\":\"x\"}','a@b.jp');" >/dev/null
+check "番号：見積番号・基幹 REF で見積が見つかる" "10-261022-008|q:$P1,EXP2611303-00|q:$P1" "$(as service_role '' "select string_agg(no||'|'||t, ',' order by no) from ops_mail_ref_hits(array['10-261022-008','exp2611303-00']);")"
+check "番号：進行の件名・REF（元の見積も返す）" "GIQ263926|j:$J1|q:$P1,IMP2608139-00|j:$J1|q:$P1" "$(as service_role '' "select string_agg(no||'|'||t||'|'||coalesce(alt,''), ',' order by no) from ops_mail_ref_hits(array['GIQ263926','IMP2608139-00']);")"
+check "番号：チャットの本文（便は案件にまとめる・元の見積も）" "ONEY12345678|j:$J1|q:$P1" "$(as service_role '' "select string_agg(no||'|'||t||'|'||coalesce(alt,''), ',') from ops_mail_ref_hits(array['ONEY12345678']);")"
+check "番号：形の違う文字（%・短い）は使わない" "0" "$(as service_role '' "select count(*) from ops_mail_ref_hits(array['%','AB1','10-26%']);")"
+check "番号：メンバーは直接呼べない" "permission denied" "$(as authenticated member@example.com "select * from ops_mail_ref_hits(array['GIQ263926']);" | err)"
+check "移す：関数（service_role）は target・mail を書ける" "1" "$(as service_role '' "with u as (update ops_chat set target='q:$P2', mail=mail||'{\"moved\":{}}' where target='j:$J1:s1' returning 1) select count(*) from u;")"
+check "移す：メンバーは target を直接書けない" "permission denied" "$(as authenticated member@example.com "update ops_chat set target='q:x';" | err)"
 
 echo "ops-mail SQL：$PASS 件 OK / $FAIL 件 NG"
 [ "$FAIL" = 0 ]

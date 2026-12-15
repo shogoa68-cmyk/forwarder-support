@@ -309,3 +309,37 @@ create trigger trg_ops_mail_senders_cc before insert or update on public.ops_mai
 do $$ begin
   if to_regclass('public.app_settings') is not null then grant select on public.app_settings to service_role; end if;
 end $$;
+
+-- ---------- ⑪ 別の案件のメールかもしれない（🔀・2026-12） ----------
+-- 社外の人が、前の案件のメールに返信する形で別の話（新しい依頼・別の船積み）を送ってくることがある。
+-- 受け口（ops-mail-in）が本文・件名の番号（見積番号・REF・B/L など）を、ほかの案件の番号・ほかの案件のチャットと照らし合わせる。
+-- ・ops_mail_ref_hits：番号が見つかった案件を返す（中身は返さない・service_role だけ）
+-- ・［○○へ移す］［この案件で合っている］は画面から ops-mail-in（ログイン中のチームのメンバーだけ）へ頼み、関数が target・mail を書き直す
+create or replace function public.ops_mail_ref_hits(p_tokens text[]) returns table(no text, t text, alt text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return query
+  with tk as (
+    select distinct upper(x) as x from unnest(coalesce(p_tokens, '{}'::text[])) as x
+    where upper(x) ~ '^[A-Z0-9][A-Z0-9/-]{4,24}$' limit 8
+  ), hits as (
+    select tk.x as no, 'q:' || q.id::text as t, null::text as alt
+      from tk join public.quote_presets q
+        on upper(coalesce(q.ref, '') || ' ' || coalesce(q.data -> 'fields' ->> 'qf-core-ref', '') || ' ' || coalesce(q.name, '')) like '%' || tk.x || '%'
+    union
+    select tk.x, 'j:' || j.id::text, case when j.preset_id is not null then 'q:' || j.preset_id::text end
+      from tk join public.ops_jobs j
+        on upper(coalesce(j.title, '') || ' ' || coalesce(j.data ->> 'coreId', '')) like '%' || tk.x || '%'
+    union
+    select tk.x, split_part(c.target, ':', 1) || ':' || split_part(c.target, ':', 2), null::text
+      from tk join public.ops_chat c
+        on c.kind in ('mail', 'sent') and c.created_at > now() - interval '365 days'
+       and (upper(coalesce(c.mail ->> 'subject', '')) like '%' || tk.x || '%' or upper(coalesce(c.body, '')) like '%' || tk.x || '%')
+  )
+  select h.no, h.t, coalesce(h.alt, (select 'q:' || j2.preset_id::text from public.ops_jobs j2
+           where h.t like 'j:%' and j2.id::text = split_part(h.t, ':', 2) and j2.preset_id is not null limit 1))
+    from hits h limit 60;
+end $$;
+revoke all on function public.ops_mail_ref_hits(text[]) from public, anon, authenticated;
+grant execute on function public.ops_mail_ref_hits(text[]) to service_role;
+grant update (target, mail) on public.ops_chat to service_role;   -- 🔀 別の案件へ移す・この案件で合っている（ops-mail-in だけ）
