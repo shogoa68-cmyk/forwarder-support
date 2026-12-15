@@ -51,7 +51,7 @@
     const K = KIND[kind] || KIND.news;
     const all = listOf(kind, field, name);
     const items = all;   // 件数は絞らず、窓の中をスクロールして全部読める
-    const fl = field === 'sv' ? '🤝 サブコン' : '🏢 お客様';
+    const fl = field === 'sv' ? '🤝 サブコン' : field === 'agent' ? '🌏 代理店' : '🏢 お客様';
     const rows = items.map(x => `<li class="mpk-item${x.warn ? ' is-warn' : ''}"><div class="mpk-meta"><span>${_esc(x.tag)}</span><span>${_esc(_ymd(x.date))}</span></div>
       <div class="mpk-title">${_esc(x.title)}</div>${x.body ? `<div class="mpk-body">${_esc(x.body)}</div>` : ''}${x.url && /^https?:\/\//i.test(x.url) ? `<a class="mpk-link" href="${_esc(x.url)}" target="_blank" rel="noopener">参考リンク ↗</a>` : ''}</li>`).join('');
     pop = document.createElement('div');

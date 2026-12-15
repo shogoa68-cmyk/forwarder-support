@@ -375,11 +375,11 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 @media (max-width: 600px) { .omc-qopt label { min-height: 44px; } }
 
 /* 📖 一覧と読む欄に分ける（2026-12・ユーザーの選択「案B」＝Outlook と同じ形）＋ 仕上げ（Claude Design 62・docs/design-handoff/requests/62-…（Design → Code）.md）
-   色の決まり：赤＝⚠ 注意／橙＝🔥 急ぎ だけ／緑＝🙋 お客様・✓ 送信元 OK・✓ 対応した／紫（--agent）＝🤝 代理店（サブコン）／灰＝送信・社内メモ・未分類／主色（青）＝新着・選んだ行・主ボタン。
+   色の決まり：赤＝⚠ 注意／橙＝🔥 急ぎ だけ／緑＝🙋 お客様・✓ 送信元 OK・✓ 対応した／紫（--agent）＝🌏 代理店／青＝🚚 サブコン／灰＝送信・社内メモ・未分類／主色（青）＝新着・選んだ行・主ボタン。
    左＝絞り込みと［✉ 新規］・一覧 .omc-idx（1 通 3 行の .omc-ix）・チームへのメモ .omc-send、右＝選んだ 1 通（#omcList の .omc-m.is-sel だけ見せる）と書く欄 .omc-comp。
    狭い画面（.is-one＝759px まで）は 1 列：一覧 → 押すと全文（.is-det・［‹ 一覧］［∧］［∨］） */
 .omc-box { --omc-pri: #2f5fb3; --omc-pri-50: #eef3fb; --omc-line: #e2e6ec; --omc-line-2: #c8cfd9; --omc-ink: #101828; --omc-ink-2: #475467; --omc-ink-3: #667085;
-  --omc-ok: #067647; --omc-ok-50: #ecfdf3; --omc-hot: #b54708; --omc-hot-50: #fffaeb; --omc-bad: #b42318; --omc-bad-50: #fef3f2; --omc-ag: var(--agent, #6941c6); --omc-ag-50: var(--agent-50, #f4f3ff);
+  --omc-ok: #067647; --omc-ok-50: #ecfdf3; --omc-hot: #b54708; --omc-hot-50: #fffaeb; --omc-bad: #b42318; --omc-bad-50: #fef3f2; --omc-sv: #175cd3; --omc-sv-50: #eff8ff; --omc-ag: var(--agent, #6941c6); --omc-ag-50: var(--agent-50, #f4f3ff);
   width: min(1200px, 100%); height: min(900px, calc(100vh - 32px)); border-radius: 14px; }
 
 /* ---- 1. 見出しの 1 段（題・アドレス・📝 まとめ・［やりとり｜🕘 履歴］・⚙・✕） ---- */
@@ -482,7 +482,8 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-ix-tag.is-stray, .omc-ix-tag.is-moved { color: var(--omc-ink-3); padding: 0; }
 .omc-ix-pv .omc-ix-tag { font-size: 11px; border-radius: 3px; line-height: 17px; }
 .omc-ix-tag.is-cust { color: var(--omc-ok); background: var(--omc-ok-50); }
-.omc-ix-tag.is-sv { color: var(--omc-ag); background: var(--omc-ag-50); }
+.omc-ix-tag.is-agent { color: var(--omc-ag); background: var(--omc-ag-50); }
+.omc-ix-tag.is-sv { color: var(--omc-sv); background: var(--omc-sv-50); }
 .omc-ix-tag.is-team, .omc-ix-tag.is-sent, .omc-ix-tag.is-note { color: var(--omc-ink-2); background: #f2f4f7; }
 .omc-ix-tag.is-none { color: var(--omc-ink-3); background: #f2f4f7; }
 /* 新着の線：左右に細い線、真ん中に文字 */
@@ -550,7 +551,8 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-fc { padding: 0 6px; border: 0; border-radius: 4px; font-size: 12px; font-weight: 400; max-width: 100%; color: var(--omc-ink-3); background: none; }
 .omc-fc.is-from { font-size: 12px; font-weight: 700; padding: 1px 6px; }
 .omc-fc.is-from.is-cust, .omc-wc.is-cust { color: var(--omc-ok); background: var(--omc-ok-50); }
-.omc-fc.is-from.is-sv, .omc-wc.is-sv { color: var(--omc-ag); background: var(--omc-ag-50); border-color: #d9d6fe; }
+.omc-fc.is-from.is-agent, .omc-wc.is-agent { color: var(--omc-ag); background: var(--omc-ag-50); border-color: #d9d6fe; }
+.omc-fc.is-from.is-sv, .omc-wc.is-sv { color: var(--omc-sv); background: var(--omc-sv-50); border-color: #b2ddff; }
 .omc-fc.is-from.is-team, .omc-wc.is-team { color: var(--omc-ink-2); background: #f2f4f7; }
 .omc-fc.is-from.is-none, .omc-wc.is-none { color: var(--omc-ink-3); background: #f2f4f7; }
 .omc-fc.is-from.is-thread { color: var(--omc-ink-2); background: #f2f4f7; }
@@ -601,7 +603,8 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-box.is-read .omc-files li .omc-f { color: var(--omc-ink); font-weight: 600; text-decoration: none; }
 .omc-box.is-read .omc-files li .omc-f:hover { text-decoration: underline; }
 .omc-box.is-read .omc-files li small { font-size: 11px; font-weight: 600; }
-.omc-rcpt-l li.is-sv { background: var(--omc-ag-50); }
+.omc-rcpt-l li.is-agent { background: var(--omc-ag-50); }
+.omc-rcpt-l li.is-sv { background: var(--omc-sv-50); }
 
 /* ---- 4. 返信を書く欄：読む欄の上の部分が書く欄に変わり、返信するメールは下に 1 行（点線の枠）に畳む ---- */
 .omc-rpane .omc-comp { padding: 14px 22px; background: #fbfcfe; border-bottom: 1px solid var(--omc-line); max-height: 62%; }
@@ -619,7 +622,8 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-comp-h > b { font-size: 15px; }
 .omc-comp-side { padding: 0 6px; border-radius: 4px; font-size: 12px; font-weight: 700; }
 .omc-comp-side.is-cust { color: var(--omc-ok); background: var(--omc-ok-50); }
-.omc-comp-side.is-sv { color: var(--omc-ag); background: var(--omc-ag-50); }
+.omc-comp-side.is-agent { color: var(--omc-ag); background: var(--omc-ag-50); }
+.omc-comp-side.is-sv { color: var(--omc-sv); background: var(--omc-sv-50); }
 .omc-comp-keep { margin-left: auto; font-size: 13px; color: var(--omc-ink-2); text-decoration: none; }
 .omc-comp-h .omc-x { border: 1px solid var(--omc-line-2); }
 .omc-from { font-size: 12px; color: var(--omc-ink-2); margin-bottom: 10px; }

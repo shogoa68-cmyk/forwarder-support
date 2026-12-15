@@ -132,7 +132,7 @@
       // 📖 一覧と読む欄（2026-12・ユーザーの選択「案B 一覧と読む欄に分ける」＝Outlook と同じ形）：
       // 左に絞り込みと［✉ 新規］・一覧（#omcIdx）・チームへのメモ（#omcSend）、右に選んだ 1 通（#omcList は全部を描き、選んでいない行は CSS で隠す）とメールを書く欄（#omcComp）。
       // 狭い画面（759px まで）は 1 列：一覧 → 押すと全文（［‹ 一覧］・［∧］［∨］で前後へ）
-      '<div class="omc-main" id="omcMain"><div class="omc-lpane"><div class="omc-lhead"><div class="omc-sides" id="omcSides" role="group" aria-label="お客様と代理店で分けて見る" hidden></div>' +
+      '<div class="omc-main" id="omcMain"><div class="omc-lpane"><div class="omc-lhead"><div class="omc-sides" id="omcSides" role="group" aria-label="お客様・代理店・サブコンで分けて見る" hidden></div>' +
       '<button type="button" class="opm-btn omc-new-btn" id="omcNewBtn" data-omc="compose" hidden title="社外へ新しいメールを書きます">✉ 新規</button></div>' +
       '<div class="omc-idx" id="omcIdx" role="list" aria-label="メールとチャットの一覧"></div>' +
       '<div class="omc-send" id="omcSend"></div></div>' +
@@ -383,7 +383,7 @@
     const qid = quoteIdOf(S.target);
     if (!qid || !String(m.body || '').trim() || typeof window.eiOpenWithText !== 'function') return '';
     if (qid !== openQuoteId()) return '';   // 開いていない見積は何も出さない（2026-12・案B：毎回の注記で 1 通が長くなっていた）
-    const sv = w && w.field === 'sv' && w.company ? w.company : '';
+    const sv = w && (w.field === 'sv' || w.field === 'agent') && w.company ? w.company : '';   // 代理店も明細のサブコン欄に入る
     return '<div class="omc-imp"><button type="button" class="opm-btn" data-omc="eimp" data-id="' + esc(m.id) + '">📥 見積に取り込む</button>' +
       '<small>' + (sv ? '「' + esc(sv) + '」の明細として、' : '') + 'メール取込の確認画面で、確かめてから入れます。</small></div>';
   }
@@ -392,7 +392,7 @@
     const w = whoOf(m, S.box, S.target), ml = m.mail || {};
     const text = (ml.subject ? '件名：' + ml.subject + '\n\n' : '') + String(m.body || '');
     close();
-    window.eiOpenWithText(text, { sv: w.field === 'sv' && w.company ? w.company : '' });
+    window.eiOpenWithText(text, { sv: (w.field === 'sv' || w.field === 'agent') && w.company ? w.company : '' });
   }
   // ---- 🔀 別の案件のメールかもしれない（2026-12・受け口 ops-mail-in が mail.stray、AI が ai.other を書く）----
   //   社外の人が前の案件のメールに返信する形で、別の話を送ってくることがある。印のあいだは AI の自動反映を止め、
@@ -540,14 +540,17 @@
   // ---- 誰から → 誰宛（2026-12 ユーザーの要望）：差出人と宛先・CC の一人ひとりを、差出人と同じ判定（js/quote/ops-sender.js）で札にする ----
   const OS_dom = a => (window.OpsSender ? window.OpsSender.domOf(a) : String(a || '').split('@')[1] || '');
   const isCaseAddr = a => /^c-[a-z0-9]{10}@/i.test(String(a || ''));
+  // マスターの種類 → 札（2026-12・代理店を新設）：🙋 お客様（緑）／🌏 代理店（紫）／🚚 サブコン（青）
+  const K3 = f => f === 'agent' ? { ic: '🌏', cls: 'agent', kind: '代理店' } : f === 'sv' ? { ic: '🚚', cls: 'sv', kind: 'サブコン' } : { ic: '🙋', cls: 'cust', kind: 'お客様' };
+  const SIDES = ['cust', 'agent', 'sv'];
   // 宛先 1 人ぶん（アドレスだけ分かる）→ { ic, cls, t（札の文字）, s（短い文字）, ext（社外か）}
   function partyOf(addr, target, name) {
     const a = String(addr || '').trim();
     const r = window.OpsSender ? window.OpsSender.whoIn({ from: a, name: name || '', known: false }, target) : { role: '' };
-    const kind = r.field === 'sv' ? 'サブコン' : 'お客様', per = r.person ? r.person + (r.honor === 'none' ? '' : ' 様') : '';
+    const k3 = K3(r.field), kind = k3.kind, per = r.person ? r.person + (r.honor === 'none' ? '' : ' 様') : '';
     if (r.role === 'team' || r.role === 'teamdom') return { ic: '👤', cls: 'team', t: '自社：' + (r.person || a), s: r.person || a, ext: false, a };
-    if (r.role === 'contact') return { ic: r.field === 'sv' ? '🤝' : '🙋', cls: r.field === 'sv' ? 'sv' : 'cust', t: kind + '：' + r.company + (per ? ' ' + per : ''), s: r.company + (per ? ' ' + per : ''), ext: true, a };
-    if (r.role === 'domain') return { ic: r.field === 'sv' ? '🤝' : '🙋', cls: r.field === 'sv' ? 'sv' : 'cust', t: kind + '：' + r.company + 'の方', s: r.company + 'の方', ext: true, a };
+    if (r.role === 'contact') return { ic: k3.ic, cls: k3.cls, t: kind + '：' + r.company + (per ? ' ' + per : ''), s: r.company + (per ? ' ' + per : ''), ext: true, a };
+    if (r.role === 'domain') return { ic: k3.ic, cls: k3.cls, t: kind + '：' + r.company + 'の方', s: r.company + 'の方', ext: true, a };
     return { ic: '❓', cls: 'none', t: a, s: a, ext: true, a };
   }
   const chipHtml = (p, cls) => '<span class="omc-wc omc-fc is-' + p.cls + (cls ? ' ' + cls : '') + '" title="' + esc(p.a || '') + '">' + p.ic + ' ' + esc(p.t) + '</span>';
@@ -574,23 +577,23 @@
   }
   function sidesOf0(m) {
     const ml = m.mail || {}, d = domain(), set = [];
-    const add = f => { if ((f === 'cust' || f === 'sv') && !set.includes(f)) set.push(f); };
+    const add = f => { if (SIDES.includes(f) && !set.includes(f)) set.push(f); };
     const ours = a => { a = String(a || '').toLowerCase(); return !a || isCaseAddr(a) || (!!d && (a.endsWith('@' + d) || a.endsWith('.' + d))); };
     if (m.kind === 'mail' && !ours(ml.from)) {
       const w = whoOf(m, S.box, S.target);
-      if (w.role === 'contact' || w.role === 'domain') add(w.field === 'sv' ? 'sv' : 'cust');
+      if (w.role === 'contact' || w.role === 'domain') add(K3(w.field).cls);
     }
-    (ml.to || []).concat(ml.cc || []).forEach(a => { if (ours(a)) return; const p = partyOf(a, S.target); if (p.ext && (p.cls === 'cust' || p.cls === 'sv')) add(p.cls); });
-    return set.sort();   // ['cust'] ／ ['sv'] ／ ['cust','sv']（混在）／ []（未分類）
+    (ml.to || []).concat(ml.cc || []).forEach(a => { if (ours(a)) return; const p = partyOf(a, S.target); if (p.ext && SIDES.includes(p.cls)) add(p.cls); });
+    return set.sort();   // ['cust'] ／ ['agent'] ／ ['sv'] ／ ['agent','cust']（混在）… ／ []（未分類）
   }
   window.opsMailSidesOf = (m, target) => { const t0 = S.target; if (target) S.target = target; try { return sidesOf0(m); } finally { S.target = t0; } };
-  const SIDE_LBL = { cust: '🙋 お客様', sv: '🤝 代理店（サブコン）', none: '❓ 未分類' };
+  const SIDE_LBL = { cust: '🙋 お客様', agent: '🌏 代理店', sv: '🚚 サブコン', none: '❓ 未分類' };
   const VIEW_KEY = 'omcView_v1';
   // 1 列（一覧 → 全文）にする狭い画面か
   function onePane() { return !!(window.matchMedia && matchMedia('(max-width: 759px)').matches); }
   function viewNow() {
     let v = S.view; if (!v) { try { v = localStorage.getItem(VIEW_KEY) || ''; } catch (e) { v = ''; } }
-    if (!['all', 'cust', 'sv', 'none'].includes(v)) v = 'all';   // 「左右に並べる」（split）は一覧と読む欄の形に置き換えた（2026-12・案B）
+    if (!['all', 'cust', 'agent', 'sv', 'none'].includes(v)) v = 'all';   // 「左右に並べる」（split）は一覧と読む欄の形に置き換えた（2026-12・案B）
     return v;
   }
   function setView(v) { S.view = v; S.det = false; try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* 何もしない */ } render(true); }
@@ -598,7 +601,7 @@
   const inSide = (m, side) => { const sd = sidesOf(m); return sd[0] === 'note' || (side === 'none' ? !sd.length : sd.includes(side)); };
   function sidesBarHtml(newOf) {
     const mails = S.list.filter(m => m.kind === 'mail' || m.kind === 'sent');
-    if (!hasSide('cust') && !hasSide('sv')) return '';   // マスターでだれか分かるメールが 1 通も無いうちは出さない
+    if (!SIDES.some(hasSide)) return '';   // マスターでだれか分かるメールが 1 通も無いうちは出さない
     const cnt = side => mails.filter(m => side === 'all' || (side === 'none' ? !sidesOf(m).length : sidesOf(m).includes(side)));
     const v = viewNow();
     const b = (val, lbl, list) => { const nn = list ? list.filter(newOf).length : 0;
@@ -606,7 +609,8 @@
       return '<button type="button" class="omc-side' + (v === val ? ' is-on' : '') + '" aria-pressed="' + (v === val) + '" data-omc="view" data-v="' + val + '" title="' + (SIDE_LBL[val] || 'すべて') + '">' + lbl +
         (list ? ' <small>' + list.length + '</small>' : '') + (nn ? '<span class="omc-side-new" title="新着 ' + nn + ' 通" aria-label="新着 ' + nn + ' 通">' + nn + '</span>' : '') + '</button>'; };
     const un = cnt('none');
-    return b('all', 'すべて', cnt('all')) + b('cust', SIDE_LBL.cust, cnt('cust')) + b('sv', '🤝 代理店', cnt('sv')) + (un.length ? b('none', '❓', un) : '');
+    // お客様はいつも、代理店・サブコンはそのメールがあるときだけ
+    return b('all', 'すべて', cnt('all')) + b('cust', SIDE_LBL.cust, cnt('cust')) + SIDES.slice(1).filter(hasSide).map(sd => b(sd, SIDE_LBL[sd], cnt(sd))).join('') + (un.length ? b('none', '❓', un) : '');
   }
   function dirOf(fromExt, to, cc) {
     const all = to.concat(cc), anyTeam = all.some(p => !p.ext), anyExt = all.some(p => p.ext);
@@ -649,7 +653,7 @@
   function regFormHtml(m, w) {
     const ml = m.mail || {}, parties = typeof window.opsCaseParties === 'function' ? (window.opsCaseParties(S.target) || {}) : {};
     const f = S.regField || ((parties.cust || []).length ? 'customer' : 'sv');
-    const kindSel = '<label>種類 <select id="omcRegF"><option value="customer"' + (f === 'customer' ? ' selected' : '') + '>お客様</option><option value="sv"' + (f === 'sv' ? ' selected' : '') + '>サブコン</option><option value="own"' + (f === 'own' ? ' selected' : '') + '>自社</option></select></label>';
+    const kindSel = '<label>種類 <select id="omcRegF"><option value="customer"' + (f === 'customer' ? ' selected' : '') + '>お客様</option><option value="agent"' + (f === 'agent' ? ' selected' : '') + '>代理店</option><option value="sv"' + (f === 'sv' ? ' selected' : '') + '>サブコン</option><option value="own"' + (f === 'own' ? ' selected' : '') + '>自社</option></select></label>';
     if (f === 'own') {   // 自社：会社のドメインごと（フリーメールはアドレスだけ）。チームの設定なので管理者だけが登録できる
       const em = String(ml.from || '').toLowerCase(), d = window.OpsSender ? window.OpsSender.domOf(em) : '', free = !d || (window.OpsSender && window.OpsSender.FREE.has(d));
       return '<div class="omc-reg" role="group" aria-label="自社として登録"><b>' + esc(ml.from || '') + ' を自社として登録</b>' + kindSel +
@@ -661,7 +665,7 @@
         '<small>チーム全体の設定です（管理者だけが登録できます）。次から、このメールは「自社」と分かり、なりすましの注意も出なくなります。</small></div>';
     }
     const list = (typeof window.mdGetAll === 'function' ? window.mdGetAll(f) : []).map(x => x.value).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ja'));
-    const pre = f === 'customer' ? (parties.cust || [])[0] : (parties.sv || [])[0];
+    const pre = f === 'customer' ? (parties.cust || [])[0] : (parties.sv || []).find(v => (f === 'agent') === !!(typeof window.statsIsAgent === 'function' && window.statsIsAgent(v))) || (parties.sv || [])[0];
     const opts = list.map(v => '<option value="' + esc(v) + '"' + (v === pre ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
     return '<div class="omc-reg" role="group" aria-label="担当者として登録"><b>' + esc(ml.from || '') + ' を担当者として登録</b>' +
       kindSel +
@@ -669,7 +673,7 @@
       '<label>名前 <input type="text" id="omcRegN" maxlength="60" value="' + esc(ml.name || '') + '"></label>' +
       '<span class="omc-reg-acts"><button type="button" class="opm-btn opm-btn-pri" data-omc="regsave" data-id="' + esc(m.id) + '"' + (list.length ? '' : ' disabled') + '>登録する</button>' +
       '<button type="button" class="opm-link" data-omc="regx">やめる</button></span>' +
-      '<small>次から、このアドレスのメールは「' + (f === 'sv' ? 'サブコン' : 'お客様') + '：会社名 名前」と分かるようになります（マスターの担当者に入ります）。</small></div>';
+      '<small>次から、このアドレスのメールは「' + K3(f).kind + '：会社名 名前」と分かるようになります（マスターの担当者に入ります）。</small></div>';
   }
   async function regSave(id) {
     const m = S.list.find(x => x.id === id); if (!m) return;
@@ -830,22 +834,25 @@
       let r = { role: '' };
       try { if (window.OpsSender) r = window.OpsSender.whoIn({ from: a, name: '', known: false }, S.target); } catch (e) { r = { role: '' }; }
       const named = r.role === 'contact' || r.role === 'domain';
-      const k = r.role === 'team' || r.role === 'teamdom' ? 'team' : named ? (r.field === 'sv' ? 'sv' : 'cust') : '';
-      const t = k === 'team' ? '自社' : k === 'sv' ? 'サブコン：' + r.company : k === 'cust' ? 'お客様：' + r.company : '';
+      const k = r.role === 'team' || r.role === 'teamdom' ? 'team' : named ? K3(r.field).cls : '';
+      const t = k === 'team' ? '自社' : k ? K3(r.field).kind + '：' + r.company : '';
       return { a, k, t, company: r.company || '' };
     });
-    const co = k => list.filter(y => y.k === k).map(y => y.company).filter((c, i, l) => c && l.indexOf(c) === i);
-    return { list, cust: co('cust'), sv: co('sv'), mix: co('cust').length > 0 && co('sv').length > 0 };
+    const co = (...ks) => list.filter(y => ks.includes(y.k)).map(y => y.company).filter((c, i, l) => c && l.indexOf(c) === i);
+    // vend＝相手側の業者（代理店＋サブコン）。お客様と業者が混ざると mix（代理店とサブコンが一緒なのは注意しない）
+    const vend = co('agent', 'sv');
+    return { list, cust: co('cust'), agent: co('agent'), sv: co('sv'), vend, mix: co('cust').length > 0 && vend.length > 0 };
   }
-  const mixText = rk => 'お客様（' + rk.cust.join('・') + '）とサブコン（' + rk.sv.join('・') + '）が同じメールの宛先・CC に入っています';
+  const vendWord = rk => rk.agent.length && rk.sv.length ? '代理店・サブコン' : rk.agent.length ? '代理店' : 'サブコン';
+  const mixText = rk => 'お客様（' + rk.cust.join('・') + '）と' + vendWord(rk) + '（' + rk.vend.join('・') + '）が同じメールの宛先・CC に入っています';
   function rcptHtml(C) {
     const sp = v => String(v || '').split(/[,;、，\s]+/).map(x => x.trim()).filter(Boolean);
     const rk = rcptKinds(sp(C.to), sp(C.cc));
     if (!rk.list.length) return '';
     let h = rk.mix ? '<div class="omc-mix" role="alert">⚠ ' + esc(mixText(rk)) + '。原価や相手の名前が見えてしまわないか、宛先と CC を確かめてください。</div>' : '';
-    const other = C.side === 'cust' ? 'sv' : C.side === 'sv' ? 'cust' : '';
-    if (C.re && C.quote && (rk.mix || (other && rk[other].length))) h += '<div class="omc-mix is-quote" role="alert">⚠ 引用にも返信元のメール（' + (C.side === 'sv' ? '代理店' : C.side === 'cust' ? 'お客様' : '相手') + 'とのやりとり）が入ります。別の側の人に見せてよいか確かめてください。<button type="button" class="opm-link" data-omc="qoff">引用を外す</button></div>';
-    if (!rk.mix && other && rk[other].length) h += '<div class="omc-mix is-side" role="alert">⚠ ' + (C.side === 'cust' ? 'お客様' : '代理店（サブコン）') + '側の' + (C.re ? 'メールへの返信' : '画面から書くメール') + 'ですが、宛先・CC に' + (other === 'sv' ? 'サブコン' : 'お客様') + '（' + esc(rk[other].join('・')) + '）が入っています。送り先を確かめてください。</div>';
+    const other = C.side === 'cust' ? 'vend' : C.side === 'sv' || C.side === 'agent' ? 'cust' : '';
+    if (C.re && C.quote && (rk.mix || (other && rk[other].length))) h += '<div class="omc-mix is-quote" role="alert">⚠ 引用にも返信元のメール（' + (C.side === 'sv' || C.side === 'agent' ? K3(C.side).kind : C.side === 'cust' ? 'お客様' : '相手') + 'とのやりとり）が入ります。別の側の人に見せてよいか確かめてください。<button type="button" class="opm-link" data-omc="qoff">引用を外す</button></div>';
+    if (!rk.mix && other && rk[other].length) h += '<div class="omc-mix is-side" role="alert">⚠ ' + (C.side === 'cust' ? 'お客様' : K3(C.side).kind) + '側の' + (C.re ? 'メールへの返信' : '画面から書くメール') + 'ですが、宛先・CC に' + (other === 'vend' ? vendWord(rk) : 'お客様') + '（' + esc(rk[other].join('・')) + '）が入っています。送り先を確かめてください。</div>';
     h += '<ul class="omc-rcpt-l">' + rk.list.map(y => '<li class="is-' + (y.k || 'none') + '"><span>' + esc(y.a) + '</span>' + (y.t ? '<small>' + esc(y.t) + '</small>' : '') + '</li>').join('') + '</ul>';
     return h;
   }
@@ -1006,7 +1013,7 @@
       (S.noCcCol ? '' : '<label>あなたの会社のメールアドレス（なくても可）<input type="email" id="omcSCc" maxlength="254" placeholder="例：yamada@jctyo.co.jp" autocapitalize="off" spellcheck="false"></label><small>送るメールの署名に書き、CC（写し）にも入れます。相手が「いつもの担当者からだ」と分かり、安心して受け取れます。</small>') +
       '</div></details></div>';
   }
-  const SIDE_COMP = { cust: '🙋 お客様側', sv: '🤝 代理店側' };
+  const SIDE_COMP = { cust: '🙋 お客様側', agent: '🌏 代理店側', sv: '🚚 サブコン側' };
   function compHtml() {
     const C = S.comp, s = S.sender, d = domain();
     let h = '<div class="omc-comp-h"><b>' + (C.re ? (C.all ? '↩↩ 全員に返信を書く' : '↩ 返信を書く') : '✉ 新しいメールを書く') + '</b>' +
@@ -1069,7 +1076,7 @@
     }
     const ra = m && all ? replyAllOf(ml, raCtx()) : null;
     if (ra && ra.cut) toast('宛先と CC は合わせて ' + SEND_MAX_RCPT + ' 件までのため、' + ra.cut + ' 人を外しました。必要なら入れ替えてください', 'info');
-    const v0 = viewNow(), sd = m ? sidesOf(m) : (v0 === 'cust' || v0 === 'sv' ? [v0] : []);
+    const v0 = viewNow(), sd = m ? sidesOf(m) : (SIDES.includes(v0) ? [v0] : []);
     S.comp = { to: ra ? ra.to.join(', ') : m ? String(ml.from || '') : '', cc: ra ? ra.cc.join(', ') : '', all: !!ra, quote: !!m, side: sd.length === 1 && sd[0] !== 'note' ? sd[0] : '', subject: m ? replySubj(ml.subject) : '', body: '', re: m ? m.id : '', n: (S.comp && S.comp.n || 0) + 1,
       atts: [], seq: 0, pick: false, dir: 'out/' + tdir(S.target) + '/' + newDirId() };
     S.compErr = ''; S.senderEdit = false; S.origOpen = false;
@@ -1253,7 +1260,7 @@
   const tShort = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const n = new Date(), p = x => String(x).padStart(2, '0');
     return d.toDateString() === n.toDateString() ? p(d.getHours()) + ':' + p(d.getMinutes()) : (d.getMonth() + 1) + '/' + d.getDate(); };
   const firstLine = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 90);
-  const SIDE_TAG = { cust: ['🙋', 'お客様'], sv: ['🤝', '代理店'], team: ['👤', '自社'] };
+  const SIDE_TAG = { cust: ['🙋', 'お客様'], agent: ['🌏', '代理店'], sv: ['🚚', 'サブコン'], team: ['👤', '自社'] };
   // 1 通の行（2026-12・Design 62）：1 行目＝新着の点・差出人・状態の札（1 つだけ）・時刻／2 行目＝件名（📎）／3 行目＝相手の札・本文の出だし
   // 状態の札は ⚠ 注意 → 🔥 急ぎ → ✓ 対応した → 🔀 移した の順で、いちばん上の 1 つ
   function ixHtml(m, isNew) {

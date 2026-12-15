@@ -12,7 +12,7 @@
 (function () {
   'use strict';
 
-  const FIELDS = [['customer', 'お客様'], ['sv', 'サブコン'], ['port', '港'], ['nm', '品名'], ['un', '単位']];
+  const FIELDS = [['customer', 'お客様'], ['sv', 'サブコン'], ['agent', '代理店'], ['port', '港'], ['nm', '品名'], ['un', '単位']];
   const LBL = Object.fromEntries(FIELDS);
   const LEGACY_LOG = 'driftLog_v1', LEGACY_RUN = 'driftLastRun_v1', LEGACY_DISMISS = 'driftDismissed_v1';   // 共有化の前の保存（取り込んだら消す）
   const LOCAL_KEY = 'driftLog_v2', TABLE = 'drift_log';

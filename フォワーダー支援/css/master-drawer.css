@@ -84,3 +84,7 @@ body.hf-mback:not(#hfz):not(#hfz):not(.hfz) #backToQuoteFab { display: none !imp
 .master-detail-twin .mtw-mail { color: #666; font-size: 11.5px; }
 .master-detail-twin .mtw-empty, .master-detail-twin .mtw-note { color: #6b6b6b; font-size: 11.5px; }
 .master-detail-twin .mtw-none { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+
+/* 🌏 代理店へ移す（2026-12・サブコンの詳細・管理者だけ・js/master-agent.js） */
+.master-detail-agent { padding: 5px 12px; font-size: 12px; background: #f4f3ff; border: 1px solid #d9d6fe; color: #5925dc; border-radius: 8px; cursor: pointer; }
+.master-detail-agent:hover { background: #ebe9fe; }
