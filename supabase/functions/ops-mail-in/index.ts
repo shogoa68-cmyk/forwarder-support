@@ -24,9 +24,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
-  aiConfidential, aiReadiness, aiSkipQuote, caseRef, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
+  aiConfidential, aiReadiness, aiSkipQuote, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
   cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
-  ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
+  ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
@@ -41,10 +41,11 @@ const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
 
 // 保存期間（ATTACH_DAYS 日）を過ぎた添付ファイルを、保存領域から消す（Storage の API で消す＝SQL からは消せないため）。
 // メールが届くたびに少しずつ行う。表の行（名前・大きさ）は残し、files_gone=true にする。失敗しても受け取りは止めない
+// チャットから送ったメール（kind='sent'）に付けたファイルも同じく消す（2026-12）
 async function purgeOldFiles() {
   try {
     const before = new Date(Date.now() - ATTACH_DAYS * 86400000).toISOString();
-    const { data, error } = await admin.from('ops_chat').select('id,mail').eq('kind', 'mail').eq('files_gone', false).lt('created_at', before)
+    const { data, error } = await admin.from('ops_chat').select('id,mail').in('kind', ['mail', 'sent']).eq('files_gone', false).lt('created_at', before)
       .order('created_at', { ascending: true }).limit(PURGE_BATCH);
     if (error || !data || !data.length) return;
     const rows = data.filter((r: any) => r.mail && Array.isArray(r.mail.files));
@@ -55,6 +56,62 @@ async function purgeOldFiles() {
   } catch (e) { log({ event: 'mail_purge_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
 }
 
+// 🔀 別の案件のメールかもしれないかを確かめる（番号の照らし合わせ＋終わった・長く動いていない案件に新しい件名）
+async function strayCheck(target: string, row: any, prior: any[]): Promise<any> {
+  const ref = caseRef(target);
+  let status = '', allDone = false; const curAlt: string[] = [];
+  if (ref) {
+    const cols = ref.table === 'quote_presets' ? 'status,data' : 'status,data,preset_id';
+    const { data } = await admin.from(ref.table).select(cols).eq('id', ref.id).limit(1);
+    const c: any = (data || [])[0];
+    if (c) { status = String(c.status || ''); allDone = stAllDone(stOfCase(target, c)); if (c.preset_id) curAlt.push('q:' + c.preset_id); }
+  }
+  const tokens = refTokens(row.mail && row.mail.subject, row.body);
+  let hits: any[] = [];
+  if (tokens.length) {
+    const { data, error } = await admin.rpc('ops_mail_ref_hits', { p_tokens: tokens });
+    if (error) log({ event: 'mail_stray_refs_failed', message: String(error.message).slice(0, 200) }); else hits = Array.isArray(data) ? data : [];
+  }
+  const pri = prior.filter((r) => r && (r.kind === 'mail' || r.kind === 'sent')).map((r) => ({ subject: r.mail && r.mail.subject, at: r.created_at }));
+  return strayOf({ cur: target, curAlt, hits, subject: row.mail && row.mail.subject, prior: pri, status, allDone, nowMs: Date.now() });
+}
+
+// 🔀 画面からの［○○へ移す］［この案件で合っている］（ログイン中のチームのメンバーだけ）
+//   移すと target を変え、mail.moved＝{from, by, at} を残し、AI の読み取りは消して移した先で読み直す
+async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number) => Response): Promise<Response> {
+  const id = String(input.id || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return cj({ ok: false, error: 'bad_input' }, 400);
+  const { data: rs } = await admin.from('ops_chat').select('id,target,kind,mail,body').eq('id', id).limit(1);
+  const r: any = (rs || [])[0];
+  if (!r || r.kind !== 'mail') return cj({ ok: false, error: 'not_found' }, 404);
+  const now = new Date().toISOString();
+  if (input.op === 'strayok') {
+    const mail = Object.assign({}, r.mail || {}, { strayOk: input.undo ? undefined : { by: me, at: now } });
+    if (input.undo) delete (mail as any).strayOk;
+    const { error } = await admin.from('ops_chat').update({ mail }).eq('id', id);
+    log({ event: 'mail_stray_ok', undo: !!input.undo, ok: !error });
+    return error ? cj({ ok: false, error: 'db' }, 500) : cj({ ok: true, mail });
+  }
+  const to = caseKey(input.to);
+  if (!/^(q|j):[0-9a-f-]{36}$/i.test(to) || to === caseKey(r.target)) return cj({ ok: false, error: 'bad_target' }, 400);
+  const ref = caseRef(to);
+  const { data: ex } = ref ? await admin.from(ref.table).select('id').eq('id', ref.id).limit(1) : { data: [] };
+  if (!(ex || []).length) return cj({ ok: false, error: 'no_case' }, 404);
+  const mail = Object.assign({}, r.mail || {}, { moved: { from: r.target, by: me, at: now } });
+  delete (mail as any).stray; delete (mail as any).strayOk;
+  const { error } = await admin.from('ops_chat').update({ target: to, mail, ai: null }).eq('id', id);
+  log({ event: 'mail_moved', ok: !error });
+  if (error) return cj({ ok: false, error: 'db' }, 500);
+  // 移した先で AI を読み直す（返事は先に返す）
+  const after = (async () => {
+    const { data: bx } = await admin.from('ops_mailboxes').select('ai_off').eq('target', to).limit(1);
+    if ((bx || [])[0] && (bx as any[])[0].ai_off) { await admin.from('ops_chat').update({ ai: { v: 1, at: now, skip: 'off', sum: '', dls: [], steps: [] } }).eq('id', id); return; }
+    const res = await aiRead({ id, target: to, row: { body: r.body, mail }, fromTeam: false }); if (res === 'ok') await caseSummary(to, 'auto'); })();
+  const er = (globalThis as any).EdgeRuntime;
+  if (er && typeof er.waitUntil === 'function') er.waitUntil(after); else await after;
+  return cj({ ok: true, target: to, mail });
+}
+
 // 🤖 AI でメールを読み、結果を ops_chat.ai に書く（失敗しても受け取りは止めない）
 async function aiRead(job: { id: string; target: string; row: any; fromTeam: boolean }): Promise<string> {
   const st0 = aiReadiness((k) => Deno.env.get(k));
@@ -62,7 +119,12 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
   try {
     let st: any = null;
     const ref = caseRef(job.target);
-    if (ref) { const { data } = await admin.from(ref.table).select('data').eq('id', ref.id).limit(1); st = stOfCase(job.target, (data || [])[0]); }
+    let info = '';
+    if (ref) {
+      const cols = ref.table === 'quote_presets' ? 'data,name,customer,pol,pod,transport_mode' : 'data,title,customer';
+      const { data } = await admin.from(ref.table).select(cols).eq('id', ref.id).limit(1);
+      st = stOfCase(job.target, (data || [])[0]); info = caseInfoOf(job.target, (data || [])[0]);
+    }
     if (aiSkipQuote(job.target, st)) { log({ event: 'mail_ai_skip', why: 'quote' }); return 'quote'; }
     // 🔒 機密の印があるメールは渡さない（画面に「渡していません」と出すため、印だけ書く）
     if (aiConfidential(job.row.mail.subject, job.row.body)) {
@@ -74,7 +136,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     if (!body.trim()) return 'ok';
     const two = String((st && st.tpl) || '').includes('+');
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-    const text = mailAiInput({ today, subject: job.row.mail.subject || '', fromName: job.row.mail.name || '', fromTeam: job.fromTeam, body, steps, two });
+    const text = mailAiInput({ today, subject: job.row.mail.subject || '', fromName: job.row.mail.name || '', fromTeam: job.fromTeam, body, steps, two, caseInfo: info });
     const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
     // 呼び方は ai-ocr と同じ（混み合ったときは別のモデルへ回す・形の決まった JSON で返させる）
     const r: any = await client.beta.messages.create({
@@ -152,6 +214,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   if (!me) return cj({ ok: false, error: 'auth' }, 401);
   let input: any; try { input = await req.json(); } catch (_e) { return cj({ ok: false, error: 'bad_json' }, 400); }
   const target = String((input && input.target) || '');
+  if (input && (input.op === 'move' || input.op === 'strayok')) return strayRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);
@@ -208,7 +271,7 @@ Deno.serve(async (req: Request) => {
 
   for (const box of live) {
     // 前のやりとり（届いたメール＋チャットから送ったメール。送った相手からの返事は「知っている差出人」になる）
-    const { data: prior } = await admin.from('ops_chat').select('mail,mid').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
+    const { data: prior } = await admin.from('ops_chat').select('id,kind,mail,mid,created_at').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
     const known = isKnownSender(fromAddr, teamEmails, box.trusted || [], (prior || []).map((r: any) => r.mail));
     // 添付ファイルを先に置く（表に入れられなかったら消す）
     const files: any[] = [], put: string[] = [], sk = skipped.slice();
@@ -229,6 +292,13 @@ Deno.serve(async (req: Request) => {
     const row = buildMailRow({ target: box.target, parsed, envFrom: h.from || '', known, files, skipped: sk, trunc: h.trunc === '1', nowIso,
       dropQuoted: replyToKnown(parsed, (prior || []).map((r: any) => r.mid)), priorBodies: (same || []).map((r: any) => r.body),
       teamFrom: teamEmails.includes(fromAddr) });
+    // 🔀 別の案件のメールかもしれない（チームの人のメールは見ない・失敗しても受け取りは止めない）
+    if (!teamEmails.includes(fromAddr)) {
+      try {
+        const stray = await strayCheck(box.target, row, (prior || []) as any[]);
+        if (stray) { (row as any).mail.stray = stray; log({ event: 'mail_stray', why: stray.why.join(','), refs: stray.refs.length }); }
+      } catch (e) { log({ event: 'mail_stray_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
+    }
     const { data: ins, error } = await admin.from('ops_chat').insert(row).select('id');
     if (error) {
       if (put.length) await admin.storage.from(BUCKET).remove(put);
@@ -242,6 +312,15 @@ Deno.serve(async (req: Request) => {
       await admin.from('ops_chat').update({ ai: { v: 1, at: nowIso, skip: 'off', sum: '', dls: [], steps: [] } }).eq('id', insId);
       log({ event: 'mail_ai_skip', why: 'off' });
     } else if (insId) aiJobs.push({ id: insId, target: box.target, row, fromTeam: teamEmails.includes(fromAddr) });
+    // ✓ チームの人が返信した → 返信先のメールに「対応した」を記録（まだ記録が無いときだけ・列が無い間は何もしない）
+    if (insId && teamEmails.includes(fromAddr)) {
+      const rid = repliedMailId(parsed, (prior || []) as any[], teamEmails);
+      if (rid) {
+        const h = { by: fromAddr, at: nowIso, how: 'mail' };
+        const { error: he } = await admin.from('ops_chat').update({ handled: h, urgent_ack: h }).eq('id', rid).is('handled', null);
+        log({ event: 'mail_handled', how: 'mail', ok: !he });
+      }
+    }
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
   // AI と古い添付の削除は、返事を返したあとに続ける（Cloudflare を待たせない）

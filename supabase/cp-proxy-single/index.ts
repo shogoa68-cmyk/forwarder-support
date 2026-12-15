@@ -337,7 +337,7 @@ function cleanNo(raw: unknown): string {
   return String(raw == null ? '' : raw).normalize('NFKC').toUpperCase().replace(/[\s　]+/g, ' ').trim();
 }
 
-function validateReportKeys(input: unknown):
+function validateReportKeys(input: unknown, allowEmpty = false):
   { ok: true; type: string; tradeNo: string; keys: ReportKeys } | { ok: false; reason: string } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: '送る内容が正しくありません' };
   const o = input as Record<string, unknown>;
@@ -358,7 +358,7 @@ function validateReportKeys(input: unknown):
   if (containers.length > 30) return { ok: false, reason: 'コンテナ番号は 30 本までです' };
   if (!REPORT_TYPES[type].ctn && containers.length) return { ok: false, reason: 'ブッキング依頼書にはコンテナ番号を入れられません（船積依頼書を使ってください）' };
   if (!REPORT_TYPES[type].ctn && blNo) return { ok: false, reason: 'ブッキング依頼書には B/L 番号を入れられません' };
-  if (!vesselName && !voyageNo && !bookingNo && !blNo && !containers.length) return { ok: false, reason: '書き込む番号が 1 つもありません' };
+  if (!allowEmpty && !vesselName && !voyageNo && !bookingNo && !blNo && !containers.length) return { ok: false, reason: '書き込む番号が 1 つもありません' };
   return { ok: true, type, tradeNo, keys: { vesselName, voyageNo, bookingNo, blNo, containers } };
 }
 
@@ -425,6 +425,146 @@ function applyKeysToReport(obj: unknown, type: string, k: ReportKeys): { body: R
       all[listKey] = list;
       all.totalNumberOfContainers = list.length;
     }
+  }
+  return { body, changed };
+}
+
+// ============================================================
+// 船積依頼書（SI）の中身を書く（2026-12・第 2 段の続き）
+//   画面（js/ship-doc-ai.js）で AI が読み、人が確かめて保存した SI の内容を、サイバーポートの船積依頼書へ入れる。
+//   入れる値があるところだけ書き換える（空の項目はいまの値をそのまま残す）。貨物の行は丸ごと置き換え、
+//   コンテナはコンテナ番号ごとに合わせる（いまの帳票にしか無いコンテナは残す）。変わる所は「前 → 後」で返す。
+// ============================================================
+type SiParty = { name: string; address: string };
+type SiDoc = {
+  shipper: SiParty; consignee: SiParty; notify: SiParty;
+  carrier: string; vessel: string; voyage: string; bookingNo: string; blNo: string;
+  placeOfReceipt: string; pol: string; pod: string; placeOfDelivery: string; finalDestination: string; freightTerm: string;
+  goods: { marks: string; description: string; packages: string; packageType: string; grossKg: string; cbm: string; hs: string }[];
+  containers: { no: string; seal: string; size: string }[];
+  total: { packages: string; packageType: string; grossKg: string; cbm: string };
+};
+const siStr = (v: unknown, n: number) => String(v == null ? '' : v).replace(/\r\n?/g, '\n').replace(/\t/g, ' ').trim().slice(0, n);
+const siOne = (v: unknown, n: number) => siStr(v, n).replace(/\s*\n\s*/g, ' ');
+const siNum = (v: unknown) => { const t = siOne(v, 30).replace(/[,\s]/g, ''); return /^\d+(\.\d+)?$/.test(t) ? t : ''; };
+// 画面から来た SI（形を確かめる。足りない所は空にする）
+function cleanSiDoc(raw: unknown): SiDoc | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const party = (v: unknown): SiParty => { const p = (v && typeof v === 'object') ? v as Record<string, unknown> : {}; return { name: siOne(p.name, 160), address: siStr(p.address, 400) }; };
+  const arr = (v: unknown) => Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') as Record<string, unknown>[] : [];
+  const t = (o.total && typeof o.total === 'object') ? o.total as Record<string, unknown> : {};
+  const ft = siOne(o.freightTerm, 20).toLowerCase();
+  return {
+    shipper: party(o.shipper), consignee: party(o.consignee), notify: party(o.notify),
+    carrier: siOne(o.carrier, 120), vessel: cleanNo(o.vessel).slice(0, 40), voyage: cleanNo(o.voyage).replace(/ /g, '').slice(0, 20),
+    bookingNo: cleanNo(o.bookingNo).replace(/ /g, '').slice(0, 40), blNo: cleanNo(o.blNo).replace(/ /g, '').slice(0, 40),
+    placeOfReceipt: siOne(o.placeOfReceipt, 80), pol: siOne(o.pol, 80), pod: siOne(o.pod, 80), placeOfDelivery: siOne(o.placeOfDelivery, 80), finalDestination: siOne(o.finalDestination, 80),
+    freightTerm: ft === 'prepaid' || ft === 'collect' ? ft : '',
+    goods: arr(o.goods).slice(0, 60).map((g) => ({ marks: siStr(g.marks, 600), description: siStr(g.description, 600), packages: siNum(g.packages), packageType: siOne(g.packageType, 20).toUpperCase(), grossKg: siNum(g.grossKg), cbm: siNum(g.cbm), hs: siOne(g.hs, 20).replace(/[^\d.]/g, '') }))
+      .filter((g) => g.marks || g.description || g.packages || g.grossKg || g.cbm),
+    containers: arr(o.containers).slice(0, 60).map((c) => ({ no: cleanNo(c.no).replace(/ /g, ''), seal: cleanNo(c.seal).replace(/ /g, '').slice(0, 30), size: cleanNo(c.size).replace(/ /g, '').slice(0, 8) }))
+      .filter((c) => REP_CTN_RE.test(c.no)),
+    total: { packages: siNum(t.packages), packageType: siOne(t.packageType, 20).toUpperCase(), grossKg: siNum(t.grossKg), cbm: siNum(t.cbm) },
+  };
+}
+// 送られた SI の検査（書くものが 1 つも無い・形の違うコンテナ番号は断る）
+function validateSiDoc(raw: unknown): { ok: true; doc: SiDoc } | { ok: false; reason: string } {
+  const d = cleanSiDoc(raw);
+  if (!d) return { ok: false, reason: 'SI の内容がありません' };
+  const bad = (Array.isArray((raw as Record<string, unknown>).containers) ? (raw as Record<string, unknown>).containers as Record<string, unknown>[] : [])
+    .map((c) => cleanNo(c && c.no).replace(/ /g, '')).filter((n) => n && !REP_CTN_RE.test(n));
+  if (bad.length) return { ok: false, reason: 'コンテナ番号の形が違います（英字4文字＋数字7桁）：' + bad.slice(0, 3).join('、') };
+  const any = d.shipper.name || d.consignee.name || d.notify.name || d.vessel || d.pol || d.pod || d.goods.length || d.containers.length;
+  if (!any) return { ok: false, reason: 'SI に書き込める項目がありません' };
+  return { ok: true, doc: d };
+}
+// 英字だけの文字は英語の欄（…En）へ、日本語を含む文字は日本語の欄へ
+const siIsAscii = (v: string) => /^[\x20-\x7E\n]*$/.test(v);
+const siShort = (v: unknown) => { const t = String(v ?? '').replace(/\s*\n\s*/g, ' / '); return t.length > 60 ? t.slice(0, 59) + '…' : t; };
+function applySiDocToReport(obj: unknown, d: SiDoc): { body: Record<string, unknown>; changed: string[] } {
+  const body = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? JSON.parse(JSON.stringify(obj)) as Record<string, unknown> : {};
+  const changed: string[] = [];
+  const sub = (o: Record<string, unknown>, k: string) => (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k])) ? o[k] as Record<string, unknown> : (o[k] = {}) as Record<string, unknown>;
+  const setIn = (o: Record<string, unknown>, field: string, v: unknown, label: string) => {
+    if (v === '' || v == null) return;
+    const before = o[field];
+    if (JSON.stringify(before ?? '') === JSON.stringify(v)) return;
+    o[field] = v;
+    changed.push(label + '：' + (before === undefined || before === null || before === '' ? '（空）' : siShort(before)) + ' → ' + siShort(v));
+  };
+  // 会社（名前と住所）。住所は 1 つの文のまま「番地、建物など」の欄へ（都道府県などに分けない）
+  const party = (o: Record<string, unknown>, p: SiParty, label: string) => {
+    if (p.name) setIn(o, siIsAscii(p.name) ? 'companyNameEn' : 'companyName', p.name, label + '・会社名');
+    if (p.address) setIn(sub(o, 'address'), siIsAscii(p.address) ? 'addressLineEn' : 'addressLine', p.address, label + '・住所');
+  };
+  if (d.shipper.name || d.shipper.address) party(sub(body, 'shipper'), d.shipper, '荷送人');
+  if (d.consignee.name || d.consignee.address) party(sub(body, 'consignee'), d.consignee, '荷受人');
+  if (d.notify.name || d.notify.address) {
+    const list = Array.isArray(body.notifyParties) ? body.notifyParties as Record<string, unknown>[] : (body.notifyParties = []) as Record<string, unknown>[];
+    if (!list[0] || typeof list[0] !== 'object') list[0] = {};
+    party(list[0], d.notify, '着荷通知先');
+  }
+  if (d.carrier) setIn(sub(body, 'oceanCarrier'), siIsAscii(d.carrier) ? 'companyNameEn' : 'companyName', d.carrier, '船社');
+  const vs = sub(body, 'vessel');
+  setIn(vs, 'vesselName', d.vessel, '本船名');
+  setIn(vs, 'voyageNo', d.voyage, '航海番号');
+  setIn(vs, 'bookingNo', d.bookingNo, 'ブッキング番号');
+  if (d.pol) setIn(sub(vs, 'portOfLoading'), 'portName', d.pol, '積港');
+  if (d.pod) setIn(sub(vs, 'portOfDischarge'), 'portName', d.pod, '揚港');
+  if (d.placeOfReceipt || d.placeOfDelivery || d.finalDestination) {
+    const ct = sub(body, 'cargoTransfer');
+    if (d.placeOfReceipt) setIn(sub(ct, 'placeOfReceipt'), 'portName', d.placeOfReceipt, '荷受地');
+    if (d.placeOfDelivery) setIn(sub(ct, 'placeOfDelivery'), 'portName', d.placeOfDelivery, '荷渡地');
+    if (d.finalDestination) setIn(sub(ct, 'finalDestination'), 'portName', d.finalDestination, '最終仕向地');
+  }
+  if (d.freightTerm) setIn(sub(body, 'contract'), 'seaFreightPaymentTerms', d.freightTerm.toUpperCase(), '海上運賃の支払い');
+  if (d.blNo) setIn(sub(body, 'billOfLadingDetail'), 'blNo', d.blNo, 'B/L 番号');
+  // 貨物の合計
+  const t = d.total;
+  if (t.packages || t.grossKg || t.cbm || d.goods.length) {
+    const sg = sub(body, 'summaryOfGoods');
+    if (d.goods[0] && d.goods[0].description) setIn(sg, 'name', d.goods[0].description.split('\n')[0].slice(0, 120), '商品サマリ・品名');
+    const hs0 = d.goods.map((g) => g.hs).find(Boolean); if (hs0) setIn(sg, 'hsCodeRepresentative', hs0, '商品サマリ・HS コード');
+    if (t.packages) setIn(sg, 'totalPackage', { type: t.packageType || (sg.totalPackage as Record<string, unknown> | undefined)?.type || '', quantity: Math.round(Number(t.packages)) }, '合計の個数');
+    if (t.grossKg) setIn(sg, 'totalGrossWeight', { weight: Number(t.grossKg), unit: 'KGM' }, '合計の総重量（kg）');
+    if (t.cbm) setIn(sg, 'totalVolume', { volume: Number(t.cbm), unit: 'MTQ' }, '合計の容積（m3）');
+  }
+  // 貨物の行は丸ごと置き換える（行の数がちがうと合わせ方が決められないため）
+  if (d.goods.length) {
+    const next = d.goods.map((g, i) => {
+      const gp: Record<string, unknown> = { descriptionOfGoodsNo: String(i + 1) };
+      if (g.marks) gp.markAndNumber = g.marks;
+      if (g.description) gp.name = g.description;
+      if (g.grossKg) gp.grossWeight = { weight: Number(g.grossKg), unit: 'KGM' };
+      if (g.cbm) gp.volume = { volume: Number(g.cbm), unit: 'MTQ' };
+      const row: Record<string, unknown> = { goodsProfile: gp };
+      if (g.hs) row.hsCode = g.hs;
+      if (g.packages) row.package = { type: g.packageType, quantity: Math.round(Number(g.packages)) };
+      return row;
+    });
+    const before = Array.isArray(body.descriptionOfGoods) ? body.descriptionOfGoods as unknown[] : [];
+    if (JSON.stringify(before) !== JSON.stringify(next)) {
+      body.descriptionOfGoods = next;
+      changed.push('貨物の行：' + (before.length ? before.length + ' 行' : '（空）') + ' → ' + next.length + ' 行（' + next.map((r) => String(((r.goodsProfile as Record<string, unknown>).name ?? '')).split('\n')[0]).filter(Boolean).slice(0, 3).join('、') + '）');
+    }
+  }
+  // コンテナはコンテナ番号ごと（シール番号を入れる。サイズの書き方はサイバーポートのコードが分からないため入れない）
+  if (d.containers.length) {
+    const allKey = 'containerWithSpecificationStatusReeferAndVgmsAll', listKey = 'containerWithSpecificationStatusReeferAndVgms';
+    const all = sub(body, allKey);
+    const list = Array.isArray(all[listKey]) ? all[listKey] as Record<string, unknown>[] : [];
+    for (const c of d.containers) {
+      let row = list.find((x) => cleanNo(repGv(x, 'container.containerNo')).replace(/ /g, '') === c.no);
+      if (!row) { row = { container: { containerNo: c.no } }; list.push(row); changed.push('コンテナ番号：（なし） → ' + c.no); }
+      if (c.seal) {
+        const st = sub(row, 'containerStatus');
+        const cur = Array.isArray(st.sealNo) ? (st.sealNo as unknown[]).map(String) : [];
+        if (!cur.includes(c.seal)) { const before = cur.join(' '); st.sealNo = cur.concat([c.seal]); changed.push('シール番号（' + c.no + '）：' + (before || '（空）') + ' → ' + (st.sealNo as string[]).join(' ')); }
+      }
+    }
+    all[listKey] = list;
+    all.totalNumberOfContainers = list.length;
   }
   return { body, changed };
 }
@@ -1135,8 +1275,20 @@ async function handleReportKeys(req: Request, user: { email: string; admin: () =
   if (!dry && !allowRate(writeHits, user.email, Date.now(), 5, 10 * 60_000)) return fail(req, 429, 'rate_limited', '書き込みが続いています。10 分ほど待ってください');
   const c = cfg();
   if (!ORG_ID_RE.test(c.organizationId)) return fail(req, 503, 'cp_not_configured', '組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません');
-  const v = validateReportKeys(body);
+  // SI の中身（js/ship-doc-ai.js で読んで確かめたもの）も書くとき：body.si（船積依頼書だけ）
+  const hasSi = body.si != null;
+  if (hasSi && body.reportType !== 'si') return fail(req, 400, 'bad_input', 'SI の内容は船積依頼書にだけ書けます');
+  const sv = hasSi ? validateSiDoc(body.si) : null;
+  if (sv && !sv.ok) return fail(req, 400, 'bad_input', sv.reason);
+  const siDoc = sv && sv.ok ? sv.doc : null;
+  const v = validateReportKeys(body, !!siDoc);
   if (!v.ok) return fail(req, 400, 'bad_input', v.reason);
+  const planOf = (obj: unknown) => {
+    const a = applyKeysToReport(obj, v.type, v.keys);
+    if (!siDoc) return a;
+    const b = applySiDocToReport(a.body, siDoc);
+    return { body: b.body, changed: a.changed.concat(b.changed) };
+  };
   const t = REPORT_TYPES[v.type], org = c.organizationId, tn = encodeURIComponent(v.tradeNo);
   const pr = await callGet('/API/v2/Trades/Partners/GetList/' + tn);
   const others = otherPartners(pr.data, org);
@@ -1152,7 +1304,7 @@ async function handleReportKeys(req: Request, user: { email: string; admin: () =
     const g = await callGet(reportOpPath(v.type, 'get', found.reportId) as string);
     current = (g.data && typeof g.data === 'object') ? (g.data as Record<string, unknown>)[t.key] : {};
   }
-  const plan = applyKeysToReport(current, v.type, v.keys);
+  const plan = planOf(current);
   if (dry) {
     return json(req, { ok: true, dry: true, reportType: v.type, reportName: t.name, tradeNo: v.tradeNo, existing: found ? { reportId: found.reportId, applyType: found.applyType } : null, changed: plan.changed });
   }
@@ -1177,9 +1329,9 @@ async function handleReportKeys(req: Request, user: { email: string; admin: () =
       locked = true;
       obj = d[t.key] ?? {};
     }
-    const next = applyKeysToReport(obj, v.type, v.keys);
+    const next = planOf(obj);
     stage = 'update';
-    await callWrite(reportOpPath(v.type, 'update', reportId) as string, { organizationId: org, [t.key]: next.body, message: 'フォワーダー支援から番号を更新' }, 'PATCH', '帳票');
+    await callWrite(reportOpPath(v.type, 'update', reportId) as string, { organizationId: org, [t.key]: next.body, message: siDoc ? 'フォワーダー支援から SI の内容を更新' : 'フォワーダー支援から番号を更新' }, 'PATCH', '帳票');
     stage = 'submit';
     await callWrite(reportOpPath(v.type, 'submit', reportId) as string, { organizationId: org, message: 'フォワーダー支援から提出' }, 'PATCH', '帳票');
     locked = false;

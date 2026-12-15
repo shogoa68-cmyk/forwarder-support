@@ -10,7 +10,8 @@
     if (!form || !body || !box || modal.dataset.mtDone) return; modal.dataset.mtDone = '1';
     const actions = $(form, '.master-detail-actions'), attach = $(modal, '.master-attach-box'), cr = $(modal, '.cr-section'), mn = $(modal, '.mn-section'), cc = $(modal, '.cc-section'), ir = $(modal, '.ir-section'), nt = $(modal, '.nt-section');
     const L = (id) => holder(form, id, '.master-detail-label');
-    const isSv = modal.dataset.mtField === 'sv';
+    const isAg = modal.dataset.mtField === 'agent';   // 代理店（2026-12）：サブコンと同じ並び（メール取込ルールは無い）
+    const isSv = modal.dataset.mtField === 'sv' || isAg;
     const basic = [L('md_furigana'), L('md_enName'), L('md_dealType'), L('md_contractType'), L('md_via'), L('md_referrer'), L('md_referralNote'), holder(form, 'md_viaChildren', '.master-detail-via'), holder(form, 'md_twin', '.master-detail-twin')].filter(Boolean);
     const people = [holder(form, 'md_contacts', '.master-detail-contacts')].filter(Boolean);
     const company = isSv
@@ -25,7 +26,7 @@
     const bar = document.createElement('div'); bar.className = 'mt-tabs'; bar.setAttribute('role', 'tablist');
     const panels = {};
     const defs = isSv
-      ? [['people', '担当者'], ['company', '会社の詳細・種別・エリア'], ['mail', 'メール取込ルール'], ['news', 'ニュース'], ['memo', 'メモ・添付']]
+      ? (isAg ? [['people', '担当者'], ['company', '会社の詳細・エリア'], ['news', 'ニュース'], ['memo', 'メモ・添付']] : [['people', '担当者'], ['company', '会社の詳細・種別・エリア'], ['mail', 'メール取込ルール'], ['news', 'ニュース'], ['memo', 'メモ・添付']])
       : [['people', '担当者'], ['sites', '倉庫・配送先'], ['company', '会社の詳細・タグ'], ['cases', '顧客カルテ'], ['rules', '取引ルール'], ['news', 'ニュース'], ['memo', 'メモ・添付']];
     defs.forEach(([k, label]) => {
       const p = document.createElement('div'); p.className = 'mt-panel'; p.dataset.mt = k; p.setAttribute('role', 'tabpanel'); panels[k] = p;
@@ -134,7 +135,7 @@
     const w = function (field, value, btn) {
       const r = orig.apply(this, arguments);
       dirtyHook(); setupDrawer(document.getElementById('mdDetailModal'));
-      if (field === 'customer' || field === 'sv') { const m = document.getElementById('mdDetailModal'); if (m) { m.dataset.mtField = field; organize(m); } }
+      if (field === 'customer' || field === 'sv' || field === 'agent') { const m = document.getElementById('mdDetailModal'); if (m) { m.dataset.mtField = field; organize(m); } }
       window.__mtWantTab = '';
       backBtn(document.getElementById('mdDetailModal'));
       return r;

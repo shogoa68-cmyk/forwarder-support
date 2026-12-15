@@ -42,8 +42,75 @@ eq(L.checkSend({ ...base, to: 'a@x.jp', cc: 'a@x.jp, b@x.jp' }, 'd.com').cc, ['b
   const p = L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'c-1@d', subject: 's', text: 't', messageId: '<m@d>', inReplyTo: '<o@x>' });
   eq([p.reply_to, p.headers['Message-ID'], p.headers['In-Reply-To'], 'cc' in p], ['c-1@d', '<m@d>', '<o@x>', false], '送信の形：返信先は案件のアドレス・返信の見出し・CC なしは送らない');
 }
+{
+  const T = 'j:J1', d = 'out/j_J1/0f1e2d3c-aaaa/';
+  eq(L.checkAtts(undefined, T), { err: '', dir: '', up: [], mail: [] }, '添付：無しでよい');
+  const a = L.checkAtts([{ k: 'up', p: d + '1_a.pdf', n: '見積.pdf' }, { k: 'mail', id: 'orig-1234', i: 0 }], T);
+  eq([a.err, a.dir, a.up, a.mail], ['', 'out/j_J1/0f1e2d3c-aaaa', [{ p: d + '1_a.pdf', n: '見積.pdf' }], [{ id: 'orig-1234', i: 0 }]], '添付：置いたファイルと届いた添付');
+  eq(L.checkAtts([{ k: 'up', p: 'out/j_J2/0f1e2d3c-aaaa/1_a.pdf' }], T).err, 'att_bad', '添付：ほかの案件の場所は不可');
+  eq(L.checkAtts([{ k: 'up', p: 'j_J1/1_a.pdf' }], T).err, 'att_bad', '添付：受け取った添付の場所は直接指定できない');
+  eq(L.checkAtts([{ k: 'up', p: d + '../x/1_a.pdf' }], T).err, 'att_bad', '添付：../ で外へ出られない');
+  eq(L.checkAtts([{ k: 'up', p: d + '1_a.pdf' }, { k: 'up', p: 'out/j_J1/99999999-bbbb/1_b.pdf' }], T).err, 'att_bad', '添付：1 通に 1 つのフォルダー');
+  eq(L.checkAtts([{ k: 'up', p: d + '1_a.exe', n: 'a.exe' }], T).err, 'att_type', '添付：実行ファイルは不可');
+  eq(L.checkAtts([{ k: 'up', p: d + '1_a.pdf', n: 'tool.js' }], T).err, 'att_type', '添付：元の名前でも危ない種類を見る');
+  eq(L.checkAtts(Array.from({ length: 11 }, (_, i) => ({ k: 'mail', id: 'orig-1234', i })), T).err, 'att_many', '添付：11 個は不可');
+  eq(L.checkAtts([{ k: 'mail', id: 'x', i: 0 }], T).err, 'att_bad', '添付：届いた添付の指定の形');
+  eq(L.attTotalErr([{ n: 'a.pdf', s: 10 * 1048576 + 1 }]), 'att_large', '添付：1 つ 10MB まで');
+  eq(L.attTotalErr([{ n: 'a.pdf', s: 9e6 }, { n: 'b.pdf', s: 9e6 }, { n: 'c.pdf', s: 4e6 }]), 'att_total', '添付：合計 20MB まで');
+  eq(L.attTotalErr([{ n: 'a.pdf', s: 9e6 }, { n: 'b.xlsx', s: 9e6 }]), '', '添付：合計 18MB は送れる');
+  ok(L.mailFileAlive({ created_at: new Date().toISOString() }, Date.now()) && !L.mailFileAlive({ created_at: new Date(Date.now() - 8 * 864e5).toISOString() }, Date.now()) && !L.mailFileAlive({ files_gone: true }, Date.now()), '添付：届いた添付は 7 日まで');
+  const p = L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'r', subject: 's', text: 't', messageId: '<m@d>', attachments: [{ filename: '見積.pdf', path: 'https://s/sign?token=1' }] });
+  eq(p.attachments, [{ filename: '見積.pdf', path: 'https://s/sign?token=1' }], '添付：送信サービスへはリンクで渡す');
+  eq('attachments' in L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'r', subject: 's', text: 't', messageId: '<m@d>' }), false, '添付：無いときは送らない');
+  eq(L.targetDir('q:ab/c'), 'q_ab_c', '添付：案件のフォルダー名');
+}
 eq(L.providerErr(403, { name: 'validation_error', message: 'The domain is not verified' }), 'domain_unverified', 'サービスのエラー：ドメイン未確認');
 eq(L.providerErr(429, {}), 'provider_limit', 'サービスのエラー：上限');
+
+// 🏢 不審に思われないように（会社名・署名と案内文・本人の会社アドレスを CC）
+eq([L.brandName('山田 太郎', '株式会社JCT'), L.brandName('山田（株式会社 JCT）', '株式会社JCT'), L.brandName('山田', '')], ['山田 太郎（株式会社JCT）', '山田（株式会社 JCT）', '山田'], '会社名：表示名に足す（もう入っていれば足さない）');
+ok(L.ccAddrOk('Yamada@jctyo.co.jp', 'd.com') && !L.ccAddrOk('yamada@d.com', 'd.com') && !L.ccAddrOk('x@sub.d.com', 'd.com') && !L.ccAddrOk('あ', 'd.com') && !L.ccAddrOk('', 'd.com'), '会社アドレス：受け取り用ドメインは使えない');
+eq(L.renderFooter('{会社名}\n{名前}\nTEL 03\n{会社アドレス}\n※{送信元}', { company: 'JCT', name: '山田', ccAddr: '', from: 'y@d.com' }), 'JCT\n山田\nTEL 03\n※y@d.com', '署名：空の差し込みの行は省く');
+{
+  const a = L.applyBrand({ brand: { company: '株式会社JCT' }, name: '山田', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'yamada@d.com', to: ['sato@c.jp'], cc: [], ownDomain: 'd.com' });
+  eq([a.name, a.cc, a.addCc], ['山田（株式会社JCT）', ['yamada@jctyo.co.jp'], 'yamada@jctyo.co.jp'], 'まとめ：名前に会社名・本人の会社アドレスを CC');
+  ok(/株式会社JCT/.test(a.foot) && /yamada@d\.com/.test(a.foot) && /写し（CC）/.test(a.foot), 'まとめ：既定の署名と案内文', a.foot);
+  const b2 = L.applyBrand({ brand: { company: 'JCT', cc: false, sig: false }, name: '山田', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: [], ownDomain: 'd.com' });
+  eq([b2.cc, b2.foot, b2.name], [[], '', '山田（JCT）'], 'まとめ：CC・署名を切れる');
+  const b3 = L.applyBrand({ brand: { company: 'JCT', cc: false }, name: '山田', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: [], ownDomain: 'd.com' });
+  ok(!/jctyo/.test(b3.foot), 'まとめ：CC しないときは署名の「写し」の行も出さない', b3.foot);
+  const b4 = L.applyBrand({ brand: null, name: '山田（JCT）', ccAddr: '', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: ['t@c.jp'], ownDomain: 'd.com' });
+  eq([b4.name, b4.cc, b4.foot], ['山田（JCT）', ['t@c.jp'], ''], 'まとめ：設定が無ければ今までどおり');
+  const b5 = L.applyBrand({ brand: { company: 'JCT' }, name: '山田', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'y@d.com', to: ['yamada@jctyo.co.jp'], cc: [], ownDomain: 'd.com' });
+  eq(b5.cc, [], 'まとめ：宛先にもう入っていれば CC に重ねない');
+  eq(L.withFooter('本文\n\n', 'F'), '本文\n\nF', '本文の後ろに署名');
+  eq(L.sentRow({ target: 'j:1', by: 'a', fromAddr: 'f', fromName: 'n', to: [], cc: [], subject: 's', body: 'b', mid: 'm', re: '', pid: '', nowIso: 'x', foot: 'F', addCc: 'c@x' }).mail.foot, 'F', 'チャットに署名を残す');
+}
+// ↩ 前のメールの引用（Outlook と同じ）
+{
+  const o = { id: 'o', kind: 'mail', body: 'ブッキング確定しました。\n\nよろしくお願いします。', created_at: '2026-12-15T05:00:00.000Z',
+    mail: { from: 'Yamada@Cust.jp', name: '山田', date: '2026-12-15T05:00:00.000Z', quoted: '2026年12月8日 田中 <t@x.com>:\n> 前のメール', to: ['c-abcde12345@d.com'], cc: [] } };
+  eq(L.quoteHead(o), '2026年12月15日(火) 14:00 山田 <yamada@cust.jp>:', '引用：見出しは日本時間・曜日・名前 <アドレス>:');
+  const q = L.buildQuote(o, [], 'd.com');
+  eq(q.split('\n'), ['> 2026年12月15日(火) 14:00 山田 <yamada@cust.jp>:', '> ブッキング確定しました。', '>', '> よろしくお願いします。', '>', '> 2026年12月8日 田中 <t@x.com>:', '> > 前のメール'], '引用：返信元の本文と、その下の前のやりとり（行頭「> 」・入れ子）');
+  eq(L.withQuote('本文\n\n――\n署名\n', '> x'), '本文\n\n――\n署名\n\n> x', '引用：署名の下に付ける');
+  // 返信元に引用が無い（チャットに同じものがあるため保存していない）→ チャットから、同じ社外の人がかかわる前のやりとりを足す
+  const t = m => new Date(Date.parse('2026-12-15T05:00:00.000Z') - m * 60000).toISOString();
+  const o2 = Object.assign({}, o, { mail: Object.assign({}, o.mail, { quoted: '', qdrop: true }) });
+  const older = [
+    { id: 's1', kind: 'sent', body: '送った返事', created_at: t(10), mail: { from: 'me@d.com', name: '自分', to: ['yamada@cust.jp'], cc: [], foot: '――\n署名' } },
+    { id: 'v1', kind: 'mail', body: '代理店のメール', created_at: t(20), mail: { from: 'sato@sv.jp', name: '佐藤', to: ['c-abcde12345@d.com'], cc: [] } },
+    { id: 'm0', kind: 'mail', body: '最初の依頼', created_at: t(30), mail: { from: 'kato@cust.jp', name: '加藤', to: ['c-abcde12345@d.com'], cc: ['yamada@cust.jp'] } },
+    { id: 'late', kind: 'mail', body: 'あとのメール', created_at: t(-5), mail: { from: 'yamada@cust.jp', to: [], cc: [] } },
+    { id: 'n1', kind: 'note', body: '社内メモ', created_at: t(15), mail: null },
+  ];
+  eq(L.pickHistory(o2, older, 'd.com').map(r => r.id), ['s1', 'm0'], '引用：同じ社外の人がかかわる前のやりとりだけ（代理店・あと・社内メモは入れない）');
+  const q2 = L.buildQuote(o2, older, 'd.com');
+  ok(/> 送った返事\n>\n> ――\n> 署名/.test(q2) && /> 最初の依頼/.test(q2) && !/代理店のメール|社内メモ|あとのメール/.test(q2), '引用：前のやりとりを見出しつきで（送ったメールは署名も）', q2);
+  eq(L.pickHistory(o, older, 'd.com'), [], '引用：返信元に引用が残っていればチャットからは足さない');
+  ok(/…（長いため、ここまで）$/.test(L.buildQuote(Object.assign({}, o, { body: 'あ'.repeat(30000) }), [], 'd.com', 1000)), '引用：長すぎるときは途中まで');
+  ok(L.sentRow({ target: 'j:1', by: 'a', fromAddr: 'f', fromName: 'n', to: [], cc: [], subject: 's', body: 'b', mid: 'm', re: 'o', pid: '', nowIso: 'x', quoted: '> q' }).mail.quoted === '> q', '引用：チャットには本文と分けて残す');
+}
 
 // ============ ② index.ts を通しで動かす ============
 const single = process.env.TARGET === 'single';
@@ -58,13 +125,25 @@ function load(db, env = {}) {
   const createClient = (_u, key, opt) => ({
     auth: { getUser: async (tok) => db.users[tok] ? { data: { user: { email: db.users[tok] } }, error: null } : { data: null, error: { message: 'bad' } } },
     rpc: async () => { const tok = String(opt && opt.global && opt.global.headers.Authorization || '').slice(7); return { data: db.team.includes(db.users[tok]), error: null }; },
+    storage: { from: () => ({
+      list: async (dir) => ({ data: (db.objects || []).filter((o) => o.p.startsWith(dir + '/') && !o.p.slice(dir.length + 1).includes('/')).map((o) => ({ name: o.p.slice(dir.length + 1), metadata: { size: o.s, mimetype: o.t } })), error: null }),
+      copy: async (a, b) => { const o = (db.objects || []).find((x) => x.p === a); if (!o) return { error: { message: 'not found' } }; db.objects.push({ ...o, p: b }); return { error: null }; },
+      createSignedUrls: async (ps) => ({ data: ps.map((x) => ({ path: x, signedUrl: 'https://x.supabase.co/storage/v1/object/sign/ops-mail/' + x + '?token=t' })), error: null }),
+    }) },
     from: (t) => {
       const f = [];
       const api = {
         select() { return api; }, order() { return api; }, limit() { return api; },
-        eq(k, v) { f.push((r) => r[k] === v); return api; }, gte(k, v) { f.push((r) => r[k] >= v); return api; },
+        eq(k, v) { f.push((r) => r[k] === v); return api; }, gte(k, v) { f.push((r) => r[k] >= v); return api; }, lt(k, v) { f.push((r) => r[k] < v); return api; },
+        in(k, v) { f.push((r) => v.includes(r[k])); return api; },
         insert(row) { const made = Object.assign({ id: 'n' + (db[t].length + 1), created_at: new Date().toISOString() }, row); db[t].push(made); const p = Promise.resolve({ data: [made], error: null }); return { select: () => p }; },
-        then(res, rej) { return Promise.resolve({ data: (db[t] || []).filter((r) => f.every((g) => g(r))), error: null }).then(res, rej); },
+        is(k, v) { f.push((r) => (r[k] == null) === (v == null)); return api; },
+        update(o) { api.__upd = o; return api; },
+        then(res, rej) {
+          const hit = (db[t] || []).filter((r) => f.every((g) => g(r)));
+          if (api.__upd) { hit.forEach((r) => Object.assign(r, JSON.parse(JSON.stringify(api.__upd)))); return Promise.resolve({ data: null, error: null }).then(res, rej); }
+          return Promise.resolve({ data: hit, error: null }).then(res, rej);
+        },
       };
       return api;
     },
@@ -92,7 +171,19 @@ const out = sentOut[0] || { body: {}, init: { headers: {} } };
 eq([out.url, out.body.from, out.body.to, out.body.reply_to, out.body.headers['In-Reply-To']], ['https://api.resend.com/emails', '"山田（JCT）" <yamada@fsupport-jct-ops.com>', ['sato@cust.jp'], 'c-abcde12345@fsupport-jct-ops.com', '<o1@cust.jp>'], '送信：送信元はメンバーの名前・返信先は案件のアドレス・返信の見出し');
 ok(out.init.headers.Authorization === 'Bearer re_SECRET', '送信：鍵は送信サービスへだけ');
 { const s = db.ops_chat.find((x) => x.kind === 'sent'); ok(s && s.created_by === 'yamada@gmail.com' && s.mail.re === 'orig' && s.mail.n === 1 && s.mail.pid === 'rs_1' && /^<[0-9a-f-]+@fsupport-jct-ops\.com>$/.test(s.mid) && s.mail.from === 'yamada@fsupport-jct-ops.com', '送信：チャットに kind=sent で残す', JSON.stringify(s)); }
+{ const o = db.ops_chat.find((x) => x.id === 'orig'); ok(o && o.handled && o.handled.by === 'yamada@gmail.com' && o.handled.how === 'reply' && o.urgent_ack && o.urgent_ack.by === 'yamada@gmail.com', '送信：返信したメールに「対応した（返信）」を記録', JSON.stringify(o && o.handled)); }
 ok(j.row && j.row.kind === 'sent' && j.left && j.left.mine === 39, '送信：画面に行と残りの数を返す', JSON.stringify(j.left));
+ok(!/^>/m.test(out.body.text) && !(db.ops_chat.find((x) => x.kind === 'sent').mail.quoted), '引用：quote を付けなければ引用しない（今までどおり）');
+{ // ↩ quote:true で返信元のメールと前のやりとりを引用
+  db.ops_chat.push({ id: 'orig-q', target: 'j:J1', kind: 'mail', mid: '<oq@cust.jp>', body: '本船が決まりました。', created_at: new Date(Date.now() - 1000).toISOString(), mail: { from: 'sato@cust.jp', name: '佐藤', subject: 'ブッキング', date: '2026-12-15T05:00:00.000Z', quoted: '2026年12月8日 田中 <t@x.com>:\n> 前のメール', to: ['c-abcde12345@fsupport-jct-ops.com'], cc: [] } });
+  const n0 = sentOut.length;
+  const rq = await call(h, { ...req, re: 'orig-q', quote: true });
+  const tq = ((sentOut[n0] || {}).body || {}).text || '';
+  ok(rq.status === 200 && /^ご連絡ありがとうございます。\n\n> 2026年12月15日\(火\) 14:00 佐藤 <sato@cust\.jp>:\n> 本船が決まりました。\n>\n> 2026年12月8日 田中 <t@x\.com>:\n> > 前のメール$/.test(tq), '引用：送るメールの本文の下に引用', tq);
+  const sq = db.ops_chat.filter((x) => x.kind === 'sent').pop();
+  ok(sq.body === 'ご連絡ありがとうございます。' && /> 本船が決まりました。/.test(sq.mail.quoted || ''), '引用：チャットの本文には入れず、mail.quoted に残す', JSON.stringify(sq.mail));
+  ok(logs.some((l) => /"quote":\d{2,}/.test(l)), '引用：記録には長さだけ');
+}
 ok(r.headers.get('access-control-allow-origin') === 'https://app.example', 'CORS：許した場所から');
 r = await call(h, req, 'T1', 'https://evil.example'); ok(r.headers.get('access-control-allow-origin') === 'null', 'CORS：ほかの場所は許さない');
 const n0 = sentOut.length;
@@ -109,6 +200,50 @@ db.ops_chat.pop();
 resendReply = { status: 403, body: { name: 'validation_error', message: 'The fsupport-jct-ops.com domain is not verified.' } };
 r = await call(h, req); eq([r.status, (await r.json()).error], [502, 'domain_unverified'], '送信サービスのエラー（ドメイン未確認）を伝える');
 resendReply = { status: 200, body: { id: 'rs_2' } };
+// 📎 添付
+db.objects = [{ p: 'out/j_J1/0f1e2d3c-aaaa/1_quote.pdf', s: 300000, t: 'application/pdf' }, { p: 'j_J1/202612/u/1_bl.pdf', s: 500000, t: 'application/pdf' }];
+db.ops_chat.push({ id: 'mail-with-file', target: 'j:J1', kind: 'mail', mid: '<o2@cust.jp>', files_gone: false, created_at: new Date().toISOString(), mail: { files: [{ n: 'B/L 下書き.pdf', s: 500000, t: 'application/pdf', p: 'j_J1/202612/u/1_bl.pdf' }] } });
+db.ops_chat.push({ id: 'mail-old-file', target: 'j:J1', kind: 'mail', mid: '<o3@cust.jp>', files_gone: false, created_at: new Date(Date.now() - 9 * 864e5).toISOString(), mail: { files: [{ n: 'old.pdf', s: 1, t: 'application/pdf', p: 'j_J1/old.pdf' }] } });
+db.ops_chat.push({ id: 'mail-other-case', target: 'j:J5', kind: 'mail', files_gone: false, created_at: new Date().toISOString(), mail: { files: [{ n: 'x.pdf', s: 1, t: 'application/pdf', p: 'j_J5/x.pdf' }] } });
+{
+  const n1 = sentOut.length;
+  const files = [{ k: 'up', p: 'out/j_J1/0f1e2d3c-aaaa/1_quote.pdf', n: 'お見積書.pdf' }, { k: 'mail', id: 'mail-with-file', i: 0 }];
+  r = await call(h, { ...req, re: undefined, files }); j = await r.json();
+  ok(r.status === 200 && j.ok, '添付：送れる', JSON.stringify(j));
+  const b = (sentOut[n1] || {}).body || {};
+  eq((b.attachments || []).map((a) => a.filename), ['お見積書.pdf', 'B/L 下書き.pdf'], '添付：元の名前で付ける');
+  ok((b.attachments || []).every((a) => /^https:\/\/x\.supabase\.co\/storage\/v1\/object\/sign\/ops-mail\/out\/j_J1\//.test(a.path)), '添付：期限つきのリンクで渡す（届いた添付も送る場所へ写してから）', JSON.stringify(b.attachments));
+  const s = db.ops_chat.filter((x) => x.kind === 'sent').pop();
+  eq((s.mail.files || []).map((f) => [f.n, f.s, f.p.startsWith('out/j_J1/')]), [['お見積書.pdf', 300000, true], ['B/L 下書き.pdf', 500000, true]], '添付：チャットの送信メールに付けたファイルを残す（大きさは保存領域で確かめた値）');
+  ok(db.objects.some((o) => o.p.startsWith('out/j_J1/') && o.p.endsWith('_B_L.pdf')), '添付：届いた添付は送る場所へ写す', JSON.stringify(db.objects.map((o) => o.p)));
+  const n2 = sentOut.length;
+  r = await call(h, { ...req, files: [{ k: 'up', p: 'out/j_J1/0f1e2d3c-aaaa/9_nai.pdf', n: 'nai.pdf' }] }); eq([r.status, (await r.json()).error], [400, 'att_missing'], '添付：置いていないファイルは送らない');
+  r = await call(h, { ...req, files: [{ k: 'mail', id: 'mail-old-file', i: 0 }] }); eq((await r.json()).error, 'att_missing', '添付：7 日を過ぎた届いた添付は付けられない');
+  r = await call(h, { ...req, files: [{ k: 'mail', id: 'mail-other-case', i: 0 }] }); eq((await r.json()).error, 'att_missing', '添付：ほかの案件の添付は付けられない');
+  r = await call(h, { ...req, files: [{ k: 'up', p: 'out/j_J1/0f1e2d3c-aaaa/1_a.exe', n: 'a.exe' }] }); eq((await r.json()).error, 'att_type', '添付：危ない種類は送らない');
+  db.objects.push({ p: 'out/j_J1/0f1e2d3c-aaaa/2_big.pdf', s: 11 * 1048576, t: 'application/pdf' });
+  r = await call(h, { ...req, files: [{ k: 'up', p: 'out/j_J1/0f1e2d3c-aaaa/2_big.pdf', n: 'big.pdf' }] }); eq((await r.json()).error, 'att_large', '添付：保存領域で確かめた大きさで断る');
+  eq(sentOut.length, n2, '添付：断ったときは送信サービスを呼ばない');
+}
+// 🏢 会社名・署名・本人の会社アドレスを CC（チームの設定 mail_brand）
+{
+  db.ops_mail_senders[0].cc_addr = 'yamada@jctyo.co.jp';
+  db.ops_mail_senders[0].name = '山田 太郎';
+  db.app_settings = [{ key: 'mail_brand', value: { company: '株式会社JCT' } }];
+  const n1 = sentOut.length;
+  r = await call(h, { ...req, re: undefined }); j = await r.json();
+  const b = (sentOut[n1] || {}).body || {};
+  eq([b.from, b.cc], ['"山田 太郎（株式会社JCT）" <yamada@fsupport-jct-ops.com>', ['yamada@jctyo.co.jp']], '会社名：送信元の名前に会社名・本人の会社アドレスを CC');
+  ok(b.text && b.text.startsWith('ご連絡ありがとうございます。\n\n――') && /案件連絡用アドレス（yamada@fsupport-jct-ops\.com）/.test(b.text), '会社名：本文の後ろに署名と案内文', b.text);
+  const s = db.ops_chat.filter((x) => x.kind === 'sent').pop();
+  ok(s.body === 'ご連絡ありがとうございます。' && /株式会社JCT/.test(s.mail.foot) && s.mail.autoCc === 'yamada@jctyo.co.jp' && s.mail.name === '山田 太郎（株式会社JCT）' && s.mail.n === 2, '会社名：チャットには本文と署名を分けて残す', JSON.stringify(s.mail));
+  db.app_settings = [];
+  const n2 = sentOut.length;
+  r = await call(h, { ...req, re: undefined });
+  const b2 = (sentOut[n2] || {}).body || {};
+  eq([b2.from, b2.cc, b2.text], ['"山田 太郎" <yamada@fsupport-jct-ops.com>', ['yamada@jctyo.co.jp'], 'ご連絡ありがとうございます。'], '会社名：設定が無ければ名前・本文はそのまま（会社アドレスの CC だけ）');
+  delete db.ops_mail_senders[0].cc_addr; db.ops_mail_senders[0].name = '山田（JCT）';
+}
 h = load(db, { RESEND_API_KEY: '' }); r = await call(h, req); eq((await r.json()).error, 'not_configured', '鍵が無いとき');
 h = load(db, { OPS_MAIL_SEND: '0' }); r = await call(h, req); eq((await r.json()).error, 'off', 'OPS_MAIL_SEND=0 で止まる');
 ok(!logs.join('\n').includes('re_SECRET') && !logs.join('\n').includes('service-KEY') && !logs.join('\n').includes('sato@cust.jp'), '記録に鍵・宛先が出ない');

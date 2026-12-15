@@ -129,6 +129,19 @@ AI を 1 回使うたびに、使った量（トークン）と料金の目安�
 
 **管理者の作業**：①**Edge Function「ai-ocr」を入れ直す**（`supabase/ai-ocr-single/index.ts` を貼り直す。新しい操作 `readDates`）②**`docs/sql/ai-usage.sql` を流し直す**（記録の種類に `readDates` を足しました。何度流しても安全）。Secrets は今までのまま。
 
+## 📄 SI（船積依頼書）を AI で読む（進行管理・2026-12）
+
+輸出の SI（PDF・画像・貼り付けた文）を AI で読み取り、**人が確かめて直してから**案件に保存します。サイバーポートへの書き込みは次の段で（いまは書きません）。
+
+- 入口：📦 進行管理の「🆔 基幹 ID・サイバーポート」の各便の［📄 SI を AI で読む］（保存済みなら［📄 開く・直す］）。
+- 送るもの：PDF は先頭 4 ページまでを長辺 2000px の JPEG に、画像はそのまま JPEG に、文は 2 万字まで。**社名・住所は伏せずに送ります**（SI は荷送人・荷受人を読むのが目的のため・2026-12 ユーザーの判断）。名刺のような管理者の「利用開始」の確認は付けず、**送るたびに「この SI を AI に送ってよい」などの確認 2 つに印を付けてから**送ります。
+- 読む項目：荷送人・荷受人・着荷通知先（会社名・住所）、船会社・本船・航海番号・ブッキング番号・B/L 番号・荷受地・積港・揚港・荷渡地・最終仕向地・運賃の支払い（PREPAID／COLLECT）、貨物の行（荷印・品名・個数・荷姿・総重量・容積・HS）、コンテナの行（番号・シール・サイズ・個数・重量・容積）、合計。読みにくい所は「要確認」の印と理由、読めなかった部分は一覧で出します。
+- 画面で確かめること：コンテナ番号の検査数字（ISO 6346）が合わない番号・行の合計と合計欄のずれは印で知らせます。
+- 保存先：案件は隠し項目 `qf-ship-docs`（JSON・便ごと）、作業カードは `data.shipDocs`。保存すると、空いている手がかり（ブッキング・B/L・本船・コンテナ番号）にも入れます（入っている値は上書きしません）。SQL の追加はありません。
+- 元の書類（画像・PDF）はアプリにもサーバーにも保存しません。使った量は `ai_usage_log` に `readShipDoc` として残ります（中身は残しません）。
+
+**管理者の作業**：①**Edge Function「ai-ocr」を入れ直す**（`supabase/ai-ocr-single/index.ts` を貼り直す。新しい操作 `readShipDoc`。古いままだと画面に「ai-ocr を入れ直してください」と出ます）②**`docs/sql/ai-usage.sql` を流し直す**（記録の種類に `readShipDoc` を足しました。何度流しても安全）。Secrets は今までのまま。
+
 ## 制限・未実施
 - 1 人 1 分に 6 回まで（目安）。画像は 4.5MB まで（画面で長辺 2000px に縮めるので普段は 1MB 以下）。
 - PDF は 1 ページずつ（ページを切り替えて、それぞれ送る）。
@@ -138,6 +151,6 @@ AI を 1 回使うたびに、使った量（トークン）と料金の目安�
 
 ## 試験
 - `node scripts/ai-ocr-tests/ai-ocr-test.mjs`（Edge Function の判断と入口・偽の Claude API。`TARGET=single` で 1 枚版）
-- `node scripts/design-tests/ai-ocr-test.js`・`ai-text-test.js`・`cal-ai-test.js`（画面。`THEME=1`／`THEME=classic`／`W=390` も）
+- `node scripts/design-tests/ai-ocr-test.js`・`ai-text-test.js`・`cal-ai-test.js`・`ship-doc-ai-test.js`（画面。`THEME=1`／`THEME=classic`／`W=390` も）
 - `bash scripts/sql-tests/ai-usage-sql-test.sh`（料金の記録の表・使い捨ての PostgreSQL）
 - `node scripts/design-tests/master-card-test.js`（署名・名刺の画面。`THEME=1`／`W=390` も）・`bash scripts/sql-tests/app-settings-sql-test.sh`（名刺の確認の表）

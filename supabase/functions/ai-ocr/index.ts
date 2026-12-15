@@ -23,7 +23,12 @@
 //      貨物名（と人が書いた補足）から HS コードの候補を挙げる（6 桁まで・目安。欄に入れるのは人が選んでから）
 //   {action:'translateJe', items:['…', …]}            → {ok, items:[{i, en, note}]}
 //      英訳辞書で訳せなかった品名・リマークの英訳の下書き（30 件・1 件 300 字まで。伏せてから送る。辞書に登録するのは人が確かめてから）
+//   {action:'readShipDoc', docType:'si', images:[{image:'<base64>', mediaType}]（4 ページまで）} または {action:'readShipDoc', docType:'si', text:'…'}
+//      → {ok, doc:{shipper,consignee,notify,carrier,vessel,voyage,bookingNo,blNo,pol,pod,…,goods,containers,total,checks,unreadable}}
+//      船積の書類（第 1 段は輸出 SI だけ）を読む。社名・住所が中身なので伏せずに送る（画面で送るたびに確認する）
 //   {action:'readCard', image:'<base64>', mediaType}   → {ok, card:{name,furigana,company,dept,title,phone,mobile,fax,email,url,address,other}}
+//   {action:'readCancel', text:'…'} または {action:'readCancel', images:[{image, mediaType}]（4 ページまで）}
+//      → {ok, summary, scope, effective, rows:[{when,fee,note}], notes, basis, unreadable}  船会社のキャンセル規定を表にまとめる（保存は画面で人が確かめてから）
 //      名刺は個人情報。チームの設定 app_settings の ai_card_gate がすべてそろっているときだけ受け付ける（docs/sql/app-settings.sql）
 //
 // 必要な「秘密の設定」（supabase secrets set …・リポジトリには絶対に書かない）
@@ -38,7 +43,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe } from './logic.ts';
+import { allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -340,6 +345,77 @@ async function handleJe(req: Request, body: Record<string, unknown>, email: stri
   }
 }
 
+// 🚢 船積の書類（輸出 SI など）を読む。複数ページは 1 回でまとめて送る（ページをまたぐ表を 1 つの書類として読むため）
+const SHIPDOC_MAX_PAGES = 4;
+const readShipDoc = (body: Record<string, unknown>, imgs: { image: string; mediaType: string }[], model: string) => {
+  const ask = 'この輸出の船積依頼書（SI）' + (imgs.length ? '（画像 ' + imgs.length + ' 枚＝同じ書類のページ）' : 'の文') + 'から、項目を決められた形の JSON で書き出してください。';
+  const content = imgs.length
+    ? [...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.image } })), { type: 'text', text: ask }]
+    : [{ type: 'text', text: '<document>\n' + String(body.text).replace(/<\/?document>/gi, '') + '\n</document>\n' + ask }];
+  return callClaude(SHIPDOC_PROMPT, content, model, SHIPDOC_SCHEMA, cleanShipDoc);
+};
+async function handleShipDoc(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  if (!(SHIPDOC_TYPES as readonly string[]).includes(String(body.docType || 'si'))) return fail(req, 400, 'bad_doc_type', 'この書類の種類はまだ読めません');
+  const imgs = Array.isArray(body.images) ? (body.images as Record<string, unknown>[]).map((x) => ({ image: x && x.image as string, mediaType: x && x.mediaType as string })) : [];
+  if (imgs.length > SHIPDOC_MAX_PAGES) return fail(req, 400, 'too_many_pages', '一度に送れるのは ' + SHIPDOC_MAX_PAGES + ' ページまでです');
+  if (imgs.length) { for (const im of imgs) { const c = checkImage(im.image, im.mediaType); if (!c.ok) return fail(req, 400, c.code, c.message); } }
+  else { const c = checkText(body.text); if (!c.ok) return fail(req, 400, c.code, c.message); }
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await readShipDoc(body, imgs, st.model);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readShipDoc', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この書類は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '書類が長すぎて読み切れませんでした。ページを分けて送ってください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const doc = out.result as ShipDoc;
+    const n = shipDocFieldCount(doc);
+    const logged = await logUsage(out.usage, 'readShipDoc', 'ok', n, email);
+    console.log(JSON.stringify({ event: 'ai_shipdoc_read', pages: imgs.length, fields: n, tokens: out.usage.total, logged }));   // 数と量だけ（中身・人は書かない）
+    return json(req, { ok: true, doc, usage: out.usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
+// 船会社のキャンセル規定を表にまとめる（文か画像）
+const readCancel = (body: Record<string, unknown>, imgs: { image: string; mediaType: string }[], model: string) => {
+  const ask = 'この船会社のキャンセル規定' + (imgs.length ? '（画像 ' + imgs.length + ' 枚＝同じ規定のページ）' : 'の文') + 'を、決められた形の JSON にまとめてください。';
+  const content = imgs.length
+    ? [...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.image } })), { type: 'text', text: ask }]
+    : [{ type: 'text', text: '<document>\n' + String(body.text).replace(/<\/?document>/gi, '') + '\n</document>\n' + ask }];
+  return callClaude(CANCEL_PROMPT, content, model, CANCEL_SCHEMA, cleanCancel);
+};
+async function handleCancel(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const imgs = Array.isArray(body.images) ? (body.images as Record<string, unknown>[]).map((x) => ({ image: x && x.image as string, mediaType: x && x.mediaType as string })) : [];
+  if (imgs.length > CANCEL_MAX_PAGES) return fail(req, 400, 'too_many_pages', '一度に送れるのは ' + CANCEL_MAX_PAGES + ' ページまでです');
+  if (imgs.length) { for (const im of imgs) { const c = checkImage(im.image, im.mediaType); if (!c.ok) return fail(req, 400, c.code, c.message); } }
+  else { const c = checkText(body.text); if (!c.ok) return fail(req, 400, c.code, c.message); }
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await readCancel(body, imgs, st.model);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readCancel', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この規定は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '長すぎて読み切れませんでした。キャンセル規定の部分だけを貼り付けてください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const res = out.result as CancelResult;
+    const logged = await logUsage(out.usage, 'readCancel', 'ok', res.rows.length, email);
+    console.log(JSON.stringify({ event: 'ai_cancel_read', pages: imgs.length, rows: res.rows.length, tokens: out.usage.total, logged }));   // 数と量だけ（中身・人は書かない）
+    return json(req, { ok: true, ...res, usage: out.usage, logged });
+  } catch (e) {
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
   if (req.method !== 'POST') return fail(req, 405, 'method', 'POST だけ受け付けます');
@@ -352,6 +428,8 @@ Deno.serve(async (req) => {
   if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
   if (body.action === 'cardGate') return json(req, { ok: true, gate: await cardGate() });
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
+  if (body.action === 'readShipDoc') return handleShipDoc(req, body, user.email, st);
+  if (body.action === 'readCancel') return handleCancel(req, body, user.email, st);
   if (body.action === 'readTasks') return handleTasks(req, body, user.email, st);
   if (body.action === 'readDates') return handleDates(req, body, user.email, st);
   if (body.action === 'readRoute') return handleRoute(req, body, user.email, st);

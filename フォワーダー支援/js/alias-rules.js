@@ -498,7 +498,9 @@
 
     // masterOnly=true：候補をマスター登録済みの代表名だけにする（別名・略称・統合ルールは候補に出さない）。
     // 表記の揺らぎを入力時点で増やさないため（現在はサブコン欄で使用）
-    const _fill = (dlId, field, masterOnly) => {
+    // opt.append：前の候補を消さずに足す／opt.tag：候補の説明の頭に付ける（サブコン欄に代理店を足すとき＝2026-12）
+    const _fill = (dlId, field, masterOnly, opt) => {
+      opt = opt || {};
       const dl = document.getElementById(dlId);
       if (!dl) return;
       const fromRules  = rules.filter(r => r.field === field).map(r => r.to_value);
@@ -534,7 +536,7 @@
       });
       const aliasLabel = v => (aliasesOf[v] && aliasesOf[v].size ? '別名: ' + [...aliasesOf[v]].slice(0, 6).join('・') : '');
       // datalist 内の動的 option（data-master）だけを入れ替える
-      dl.querySelectorAll('option[data-master]').forEach(o => o.remove());
+      if (!opt.append) dl.querySelectorAll('option[data-master]').forEach(o => o.remove());
       // 静的／別処理で作られた同名 option（内蔵DBのキャリア等）があれば重複追加せず、読み・英語名だけ付与する
       const existing = new Map();
       Array.from(dl.children).forEach(o => { if (o.tagName === 'OPTION') existing.set(o.value, o); });
@@ -550,8 +552,9 @@
         }
         const o = document.createElement('option');
         o.value = v;
-        const lab = [furi[v], eng[v], aliasLabel(v)].filter(Boolean).join(' / ');
+        const lab = [opt.tag, furi[v], eng[v], aliasLabel(v)].filter(Boolean).join(' / ');
         if (lab) o.label = lab;
+        if (opt.tag) o.dataset.kind = field;
         if (furi[v]) o.dataset.furi = furi[v];
         if (eng[v])  o.dataset.en   = eng[v];
         if (aliasesOf[v]) o.dataset.alias = [...aliasesOf[v]].join('|');
@@ -561,6 +564,7 @@
     };
 
     _fill('svSuggestions', 'sv', true);   // サブコンはマスターからの引用のみ
+    _fill('svSuggestions', 'agent', true, { append: true, tag: '🌏 代理店' });   // 代理店（2026-12）も見積の明細のサブコン欄で選べる
     _fill('nmSuggestions', 'nm');
     _fill('unit-list',     'un');
     _fill('custSuggestions', 'customer');
@@ -640,7 +644,7 @@
 
     const rules = await window.arGetRules();
     const fields = ['sv', 'carrier', 'customer', 'nm', 'un', 'port'];
-    const fieldLabel = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', port: '港', customer: 'お客様', icd: 'ICD' };
+    const fieldLabel = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', port: '港', customer: 'お客様', agent: '代理店', icd: 'ICD' };
     const grouped = {};
     fields.forEach(f => { grouped[f] = rules.filter(r => r.field === f); });
 
@@ -737,7 +741,7 @@
 
     // 略称辞書セクション
     const abbrevPairs = _loadAbbrevPairs();
-    const abbrevFieldLabel = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', customer: 'お客様', port: '港', icd: 'ICD' };
+    const abbrevFieldLabel = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', customer: 'お客様', agent: '代理店', port: '港', icd: 'ICD' };
     h += `<div class="ar-abbrev-section">
   <h4 class="ar-section-title">📖 略称・別名の登録${abbrevPairs.length ? `（${abbrevPairs.length}件）` : ''}</h4>
   <p class="ar-abbrev-desc">略称・英語表記を、正式名称（マスター）の「別名」として登録します。マスター管理の「＋ 別名」と同じ登録で、チームで共有されます（例：NTL ＝ NAIGAI TRANS LINES）。</p>${_abbrevShareHtml(abbrevPairs)}
@@ -761,7 +765,7 @@
     // 除外リスト
     const excl = _exclAll();
     if (excl.length > 0) {
-      const fl = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', port: '港', customer: 'お客様', icd: 'ICD' };
+      const fl = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', port: '港', customer: 'お客様', agent: '代理店', icd: 'ICD' };
       h += `<div class="ar-excl-section">
   <h4 class="ar-section-title">🚫 表記ゆれ判定 除外リスト（${excl.length}件）</h4>
   <p class="ar-excl-desc">以下の表記は表記ゆれ判定から外れています（別物として扱います）。</p>
@@ -814,7 +818,7 @@
       if (typeof window.quoteShowToast === 'function') window.quoteShowToast('置換の対象になる案件はありませんでした', 'info');
       return;
     }
-    const fl = { sv: 'サブコン', carrier: 'キャリア', customer: 'お客様', nm: '品名', un: '単位', port: '港', icd: 'ICD' };
+    const fl = { sv: 'サブコン', carrier: 'キャリア', customer: 'お客様', agent: '代理店', nm: '品名', un: '単位', port: '港', icd: 'ICD' };
     const ruleLines = rules.slice(0, 6).map(r => `・${fl[r.field] || r.field}：「${r.from_value}」→「${r.to_value}」`);
     if (rules.length > 6) ruleLines.push(`　ほか ${rules.length - 6} 件のルール`);
     const counts = [doLocal ? `ブラウザ ${nLocal} 件` : '', doCloud ? `クラウド ${nCloud} 件` : ''].filter(Boolean).join('／');
@@ -1819,6 +1823,16 @@
       _CONTACTS_FIELD,
     ],
     carrier: [_FURIGANA_FIELD, _EN_FIELD, _AREAS_FIELD, _GROUP_FIELD, _CONTACTS_FIELD],
+    // 代理店（2026-12・お客様・サブコンと並ぶ 3 つ目の種類）：海外の代理店（パートナー）。サブコンと同じ欄（住所・ウェブ・得意エリア・グループ・担当者）
+    agent:   [
+      _FURIGANA_FIELD,
+      _EN_FIELD,
+      { key: 'location', label: '住所（所在地）', placeholder: '例）Singapore 123456 ○○ Road（本社・主な拠点の住所）' },
+      { key: 'website', label: 'ウェブサイト（URL）', link: true, placeholder: '例）https://example.com' },
+      _AREAS_FIELD,
+      _GROUP_FIELD,
+      _CONTACTS_FIELD,
+    ],
     // 港の「国」（国コードで保存・表示は日本語名。POL/POD の国ごとの情報の土台。data/countries.js の候補から選ぶ）
     // ICD（インランドデポ）：インドの内陸通関拠点など。国で絞って、幹線輸送のPODがその国のときに候補に出す（js/icd.js）
     icd:     [_FURIGANA_FIELD, _EN_FIELD, { key: 'country', label: '国', country: true, placeholder: '例）インド（国名・国コード IN のどちらでも。候補から選べます）' }],

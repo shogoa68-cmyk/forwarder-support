@@ -192,4 +192,11 @@ chk('「品名 数量 単位/単位 通貨 単価 [注記]」（金額の列な�
 r = p("検品料1台あたり 7,000- 写真撮影のみ\n作業料1個あたり 500-", { defaultCcy: 'JPY' });
 chk('「N台あたり 金額-」のあとに続く文は品名に残さず備考へ（後ろに何も無い行は従来どおり）',
   its(r).length === 2 && its(r)[0].name === '検品料' && its(r)[0].unit === '台' && its(r)[0].price === 7000 && /写真撮影のみ/.test(its(r)[0].note) && its(r)[1].name === '作業料' && its(r)[1].unit === '個' && !its(r)[1].note, its(r));
+r = p("ドレージ\t40\u2018\tJPY\t45000\nショート20\u2018 20\u2018 30000", { defaultCcy: 'JPY' });
+chk("サイズの後ろの「‘」（U+2018・40‘）も「'」と同じくサイズの単位として読む",
+  its(r).length === 2 && its(r)[0].name === 'ドレージ' && its(r)[0].unit === "40'" && its(r)[0].price === 45000 && its(r)[1].unit === "20'" && its(r)[1].price === 30000, its(r));
+r = p("SAMPLE - TESTPORT\t40'DC(HQ)\tUSD\t3500\tRoute X1 / CY-CY\n海上運賃 20'DC(HQ) USD 1,800\n海上運賃 USD 1,800 / 40'DC(HQ)");
+chk("金額の直前の「40'DC(HQ)」は「40'GP/HC」の単位にする（金額の後ろの書き方は従来どおり）",
+  its(r).length === 3 && its(r)[0].name === 'SAMPLE - TESTPORT' && its(r)[0].unit === "40'GP/HC" && its(r)[0].price === 3500 && /Route X1/.test(its(r)[0].note)
+  && its(r)[1].name === '海上運賃' && its(r)[1].unit === "20'GP/HC" && its(r)[2].unit === "40'DC", its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

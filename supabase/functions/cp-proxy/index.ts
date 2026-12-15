@@ -37,7 +37,7 @@
 // 手順は docs/サイバーポート連携-セットアップ.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { allowRate, backoffMs, buildQuery, classifyStatus, findSameTrade, formBody, isOriginAllowed, matchAllowed, parseOrigins, resolveConfig, safeEqual, tokenFromResponse, truncate, validateTradeCreate, withOrgPath, writeOpPath, ORG_ID_RE, REPORT_TYPES, reportOpPath, validateReportKeys, otherPartners, findReport, applyKeysToReport } from './logic.ts';
+import { allowRate, backoffMs, buildQuery, classifyStatus, findSameTrade, formBody, isOriginAllowed, matchAllowed, parseOrigins, resolveConfig, safeEqual, tokenFromResponse, truncate, validateTradeCreate, withOrgPath, writeOpPath, ORG_ID_RE, REPORT_TYPES, reportOpPath, validateReportKeys, otherPartners, findReport, applyKeysToReport, validateSiDoc, applySiDocToReport } from './logic.ts';
 import { runWatchBatch } from './watch.ts';
 import type { TargetResult, WatchTarget } from './watch.ts';
 
@@ -294,8 +294,20 @@ async function handleReportKeys(req: Request, user: { email: string; admin: () =
   if (!dry && !allowRate(writeHits, user.email, Date.now(), 5, 10 * 60_000)) return fail(req, 429, 'rate_limited', '書き込みが続いています。10 分ほど待ってください');
   const c = cfg();
   if (!ORG_ID_RE.test(c.organizationId)) return fail(req, 503, 'cp_not_configured', '組織 ID（CP_ORGANIZATION_ID）が未設定か、形が正しくありません');
-  const v = validateReportKeys(body);
+  // SI の中身（js/ship-doc-ai.js で読んで確かめたもの）も書くとき：body.si（船積依頼書だけ）
+  const hasSi = body.si != null;
+  if (hasSi && body.reportType !== 'si') return fail(req, 400, 'bad_input', 'SI の内容は船積依頼書にだけ書けます');
+  const sv = hasSi ? validateSiDoc(body.si) : null;
+  if (sv && !sv.ok) return fail(req, 400, 'bad_input', sv.reason);
+  const siDoc = sv && sv.ok ? sv.doc : null;
+  const v = validateReportKeys(body, !!siDoc);
   if (!v.ok) return fail(req, 400, 'bad_input', v.reason);
+  const planOf = (obj: unknown) => {
+    const a = applyKeysToReport(obj, v.type, v.keys);
+    if (!siDoc) return a;
+    const b = applySiDocToReport(a.body, siDoc);
+    return { body: b.body, changed: a.changed.concat(b.changed) };
+  };
   const t = REPORT_TYPES[v.type], org = c.organizationId, tn = encodeURIComponent(v.tradeNo);
   const pr = await callGet('/API/v2/Trades/Partners/GetList/' + tn);
   const others = otherPartners(pr.data, org);
@@ -311,7 +323,7 @@ async function handleReportKeys(req: Request, user: { email: string; admin: () =
     const g = await callGet(reportOpPath(v.type, 'get', found.reportId) as string);
     current = (g.data && typeof g.data === 'object') ? (g.data as Record<string, unknown>)[t.key] : {};
   }
-  const plan = applyKeysToReport(current, v.type, v.keys);
+  const plan = planOf(current);
   if (dry) {
     return json(req, { ok: true, dry: true, reportType: v.type, reportName: t.name, tradeNo: v.tradeNo, existing: found ? { reportId: found.reportId, applyType: found.applyType } : null, changed: plan.changed });
   }
@@ -336,9 +348,9 @@ async function handleReportKeys(req: Request, user: { email: string; admin: () =
       locked = true;
       obj = d[t.key] ?? {};
     }
-    const next = applyKeysToReport(obj, v.type, v.keys);
+    const next = planOf(obj);
     stage = 'update';
-    await callWrite(reportOpPath(v.type, 'update', reportId) as string, { organizationId: org, [t.key]: next.body, message: 'フォワーダー支援から番号を更新' }, 'PATCH', '帳票');
+    await callWrite(reportOpPath(v.type, 'update', reportId) as string, { organizationId: org, [t.key]: next.body, message: siDoc ? 'フォワーダー支援から SI の内容を更新' : 'フォワーダー支援から番号を更新' }, 'PATCH', '帳票');
     stage = 'submit';
     await callWrite(reportOpPath(v.type, 'submit', reportId) as string, { organizationId: org, message: 'フォワーダー支援から提出' }, 'PATCH', '帳票');
     locked = false;

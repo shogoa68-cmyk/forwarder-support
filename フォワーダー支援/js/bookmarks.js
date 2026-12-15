@@ -278,6 +278,7 @@ async function _bmLoad() {
   await bmEnsureRelLoaded(true);
   await bmEnsureContactsLoaded(true);
   await bmEnsureClickCounts(true);
+  if (typeof window.cpolLoad === 'function') { try { await window.cpolLoad(true); } catch (e) { /* キャンセル規定は無くても表示できる */ } }
 
   _bmRenderTypeChips();
   _bmApply();
@@ -548,6 +549,7 @@ function _bmRenderList(rows) {
         <span class="bm-pill bm-pill-add" data-bm-add="${name === '汎用' ? '' : escHtml(name)}" data-bm-type="${escHtml(type)}">＋ 追加</span>
       </div>
       ${contactRow}
+      ${(name !== '汎用' && typeof window.cpolTileHtml === 'function') ? window.cpolTileHtml(name) : ''}
       ${relRow}
     </div>`;
   }).join('');
@@ -1755,6 +1757,9 @@ window.bmShowForCarrier = async function (name, ev) {
     .in('carrier', [...new Set([name, ...variants])])
     .or('url.not.is.null,file_path.not.is.null');
   if (error) { done('<span class="sv-bm-pop-note">⚠️ ブックマークを読み込めませんでした：' + escHtml(error.message || '') + '</span>'); return; }
+  // 📜 キャンセル規定の要点（js/cancel-policy.js・表が無ければ空）
+  let cpolHtml = '';
+  if (typeof window.cpolLoad === 'function') { try { await window.cpolLoad(false); cpolHtml = window.cpolPopHtml([name, ...variants]); } catch (e) { cpolHtml = ''; } }
   const rank = b => (window.bmFnRank ? window.bmFnRank(b.function) : 0);
   const clicks = b => (window.bmClickTotal ? window.bmClickTotal(b.id) : 0);
   const rows = (data || []).slice().sort((a, b) => rank(a) - rank(b) || clicks(b) - clicks(a) || String(a.label || '').localeCompare(String(b.label || ''), 'ja'));
@@ -1767,6 +1772,7 @@ window.bmShowForCarrier = async function (name, ev) {
         : `<span class="sv-bm-chip" data-bm-click="${escHtml(b.id)}" title="${tip}">${escHtml(b.label || '')}</span>`);
   }).join('');
   done((chips ? `<div class="sv-bm-pop-chips">${chips}</div>` : '<span class="sv-bm-pop-note">まだブックマークがありません。</span>') +
+    cpolHtml +
     `<div class="sv-bm-pop-foot"><button type="button" class="sv-bm-pop-add" data-bm-name="${escHtml(name)}" ` +
     `onclick="var n=this.dataset.bmName;bmHideForCarrier();openAddBmModal({carrier:n})">＋ ブックマークを追加</button></div>`);
 };

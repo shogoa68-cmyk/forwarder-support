@@ -1,0 +1,77 @@
+/* 📜 船会社のキャンセル規定（js/cancel-policy.js・2026-12） */
+.cpol-row { padding: 8px 12px; border-top: 1px dashed var(--border, #ddd); background: #fffaf0; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.cpol-row.cpol-empty { background: var(--card-bg, #fafafa); align-items: flex-start; }
+.bm-tile.collapsed .cpol-row { display: none; }
+.cpol-title { font-weight: 700; font-size: 13px; color: #6b4a00; }
+.cpol-item { border: 1px solid #f0c36d; border-radius: 8px; background: #fff; padding: 8px 10px; font-size: 12px; }
+.cpol-item.is-ai { border-style: dashed; border-color: #b9a2e6; }
+.cpol-ihead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; }
+.cpol-meta { color: #677; font-size: 11px; }
+.cpol-tag { display: inline-block; font-size: 11px; border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+.cpol-ok { background: #e3f6e8; color: #1f7a3a; }
+.cpol-ai { background: #efe6ff; color: #5b3aa8; }
+.cpol-summary { font-weight: 600; margin: 2px 0 4px; line-height: 1.5; }
+.cpol-table { border-collapse: collapse; width: 100%; margin: 4px 0; font-size: 12px; }
+.cpol-table th, .cpol-table td { border: 1px solid #ecdcb8; padding: 3px 6px; text-align: left; vertical-align: top; }
+.cpol-table th { background: #fbefd5; font-weight: 600; }
+.cpol-table td:last-child { white-space: nowrap; }
+.cpol-rnote { color: #7a5a12; font-size: 11px; }
+.cpol-notes { margin: 4px 0 0; padding-left: 0; list-style: none; color: #7a5a12; line-height: 1.5; }
+.cpol-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.cpol-btns button, .cpol-add, .cpol-addrow { border: 1px solid #c9d3dc; background: #fff; border-radius: 6px; padding: 3px 9px; font-size: 12px; cursor: pointer; min-height: 28px; }
+.cpol-btns button:hover, .cpol-add:hover, .cpol-addrow:hover { background: #f3f6f9; }
+.cpol-btns .cpol-del { margin-left: auto; color: #b3261e; }
+.cpol-add { align-self: flex-start; }
+.cpol-src { margin-top: 6px; border-top: 1px dashed #e6d7b5; padding-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.cpol-src a { word-break: break-all; }
+.cpol-srctext { white-space: pre-wrap; max-height: 220px; overflow: auto; background: #fafafa; border: 1px solid #eee; padding: 6px; margin: 0; font-size: 11px; font-family: inherit; }
+.cpol-basis { color: #556; font-size: 11px; }
+.cpol-basis b, .cpol-basis summary { color: #334; cursor: pointer; }
+.cpol-muted { color: #778; font-size: 11px; }
+.cpol-warn { color: #8a4b00; background: #fff4e0; border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+
+/* 見積の「🔖 BOOKMARK」小窓の中 */
+.cpol-pop { margin-top: 8px; border-top: 1px dashed #e6d7b5; padding-top: 6px; max-width: 460px; }
+.cpol-pop-h { font-weight: 700; font-size: 12px; color: #6b4a00; margin-bottom: 4px; }
+.cpol-pop-item { font-size: 12px; margin-bottom: 6px; }
+
+/* 登録・直す画面 */
+.cpol-modal { position: fixed; inset: 0; background: rgba(20, 30, 40, .45); display: none; align-items: center; justify-content: center; z-index: 9000; padding: 16px; }
+.cpol-modal.open { display: flex; }
+.cpol-box { background: #fff; border-radius: 12px; width: min(1100px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+.cpol-mhead { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid #e5e9ee; }
+.cpol-mhead h3 { margin: 0; font-size: 16px; }
+.cpol-close { border: none; background: none; font-size: 18px; cursor: pointer; min-width: 36px; min-height: 36px; }
+.cpol-mbody { display: grid; grid-template-columns: 1fr 1.3fr; gap: 16px; padding: 12px 16px; overflow: auto; }
+.cpol-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cpol-step { font-weight: 700; color: #2a4a63; display: flex; gap: 6px; align-items: center; }
+.cpol-text { width: 100%; min-height: 220px; box-sizing: border-box; font-size: 12px; padding: 8px; border: 1px solid #c9d3dc; border-radius: 6px; resize: vertical; }
+.cpol-filebar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cpol-file { border: 1px solid #c9d3dc; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; background: #fff; }
+.cpol-lbl { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #456; }
+.cpol-in { box-sizing: border-box; width: 100%; padding: 5px 7px; border: 1px solid #c9d3dc; border-radius: 6px; font-size: 13px; min-height: 32px; }
+.cpol-grid2 { display: grid; grid-template-columns: 1.5fr 1fr; gap: 8px; }
+.cpol-ai-btn { align-self: flex-start; background: #5b3aa8; color: #fff; border: none; border-radius: 8px; padding: 8px 16px; font-size: 14px; cursor: pointer; min-height: 40px; }
+.cpol-ai-btn[disabled] { opacity: .6; cursor: wait; }
+.cpol-etable { border-collapse: collapse; width: 100%; font-size: 12px; }
+.cpol-etable th { text-align: left; font-weight: 600; color: #456; padding: 2px 4px; }
+.cpol-etable td { padding: 2px 3px; }
+.cpol-etable td:last-child { width: 30px; }
+.cpol-x { border: none; background: none; color: #a33; cursor: pointer; min-width: 28px; min-height: 28px; }
+.cpol-addrow { align-self: flex-start; }
+.cpol-notes-in { min-height: 70px; box-sizing: border-box; width: 100%; padding: 6px; border: 1px solid #c9d3dc; border-radius: 6px; font-size: 12px; resize: vertical; }
+.cpol-mfoot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid #e5e9ee; flex-wrap: wrap; }
+.cpol-mfoot button { border: 1px solid #c9d3dc; background: #fff; border-radius: 8px; padding: 7px 14px; font-size: 13px; cursor: pointer; min-height: 40px; }
+.cpol-mfoot .cpol-primary { background: #1f7a3a; color: #fff; border-color: #1f7a3a; font-weight: 700; }
+.cpol-pv pre { white-space: pre-wrap; max-height: 220px; overflow: auto; background: #f6f6f6; padding: 6px; font-size: 11px; }
+.cpol-ok { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0; }
+.cpol-hist ul { margin: 0; padding-left: 18px; line-height: 1.7; font-size: 13px; }
+
+@media (max-width: 760px) {
+  .cpol-mbody { grid-template-columns: 1fr; }
+  .cpol-modal { padding: 0; }
+  .cpol-box { max-height: 100vh; height: 100%; border-radius: 0; }
+  .cpol-etable thead { display: none; }
+  .cpol-etable tr { display: grid; grid-template-columns: 1fr 1fr 30px; gap: 2px; margin-bottom: 6px; }
+  .cpol-etable td:nth-child(3) { grid-column: 1 / 3; grid-row: 2; }
+}

@@ -1,0 +1,341 @@
+// ============================================================
+// 🚢 船積の書類（輸出 SI）を AI で読み、確かめて案件に保存する（2026-12・第 1 段）
+//
+//  入口：📦 進行管理の「🆔 基幹 ID・サイバーポート」の各番号の行［📄 SI を AI で読む］→ sdaOpen({kind,id,n,label,doc,onSave})
+//  流れ：① PDF・画像を選ぶ（または文を貼る）→ ② 送る前の確認（社名・住所は伏せずに送る＝毎回、画面で確認の印を付ける）
+//        → Edge Function「ai-ocr」の {action:'readShipDoc', docType:'si'} → ③ 左に元の書類・右に読んだ内容を並べて直す → ［案件に保存］
+//  保存：呼び出し側の onSave(doc)（進行管理が案件／進行に保存し、空の手がかり＝ブッキング・B/L・本船・コンテナ番号に入れる）。
+//  決まり：AI は保存しない（人が確かめてから）。サイバーポートへ書くのは次の段（いまは書かない）。
+//          元の書類（画像・PDF）はどこにも保存しない（画面で見せるだけ）。
+// ============================================================
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const toast = (m, t, ms) => { if (window.quoteShowToast) window.quoteShowToast(m, t || 'info', ms); };
+  const MAX_PAGES = 4, LONG = 2000, JPEG_Q = 0.85;
+
+  // 画面の項目（表示名と保存のキー）。会社は名前と住所
+  const PARTIES = [['shipper', '荷送人（Shipper）'], ['consignee', '荷受人（Consignee）'], ['notify', '着荷通知先（Notify）']];
+  const HEAD = [['carrier', '船会社'], ['vessel', '本船名'], ['voyage', '航海番号'], ['bookingNo', 'ブッキング番号'], ['blNo', 'B/L 番号'],
+    ['placeOfReceipt', '荷受地'], ['pol', '積港'], ['pod', '揚港'], ['placeOfDelivery', '荷渡地'], ['finalDestination', '最終仕向地']];
+  const GOODS = [['marks', '荷印', 'ta'], ['description', '品名', 'ta'], ['packages', '個数'], ['packageType', '単位'], ['grossKg', '総重量 kg'], ['cbm', '容積 m3'], ['hs', 'HS']];
+  const CTNS = [['no', 'コンテナ番号'], ['seal', 'シール番号'], ['size', 'サイズ'], ['packages', '個数'], ['grossKg', '総重量 kg'], ['cbm', '容積 m3']];
+  const TOTAL = [['packages', '個数'], ['packageType', '単位'], ['grossKg', '総重量 kg'], ['cbm', '容積 m3']];
+
+  let S = null;   // { o, step:'input'|'review', text, file, pages:[{b64,type,url}], doc, busy, usageTxt, dirty }
+
+  function blankDoc() {
+    const p = () => ({ name: '', address: '' });
+    const d = { shipper: p(), consignee: p(), notify: p(), freightTerm: '', goods: [], containers: [], total: { packages: '', packageType: '', grossKg: '', cbm: '' }, checks: [], unreadable: [] };
+    HEAD.forEach(([k]) => { d[k] = ''; });
+    return d;
+  }
+  function normDoc(x) {
+    const d = blankDoc(), o = x && typeof x === 'object' ? x : {};
+    PARTIES.forEach(([k]) => { const p = o[k] || {}; d[k] = { name: String(p.name || ''), address: String(p.address || '') }; });
+    HEAD.forEach(([k]) => { d[k] = String(o[k] || ''); });
+    d.freightTerm = o.freightTerm === 'prepaid' || o.freightTerm === 'collect' ? o.freightTerm : '';
+    const rows = (a, keys) => (Array.isArray(a) ? a : []).map(r => Object.fromEntries(keys.map(([k]) => [k, String((r && r[k]) || '')])));
+    d.goods = rows(o.goods, GOODS); d.containers = rows(o.containers, CTNS);
+    const t = o.total || {}; TOTAL.forEach(([k]) => { d.total[k] = String(t[k] || ''); });
+    d.checks = (Array.isArray(o.checks) ? o.checks : []).filter(c => c && c.reason).map(c => ({ field: String(c.field || ''), reason: String(c.reason) }));
+    d.unreadable = (Array.isArray(o.unreadable) ? o.unreadable : []).map(String);
+    return d;
+  }
+
+  // ---------- 画面の枠 ----------
+  function ensureModal() {
+    if ($('sdaModal')) return;
+    const ov = document.createElement('div');
+    ov.id = 'sdaModal'; ov.className = 'sda-ov'; ov.hidden = true;
+    ov.innerHTML = '<div class="sda-box" role="dialog" aria-modal="true" aria-labelledby="sdaTitle">' +
+      '<div class="sda-head"><b id="sdaTitle">📄 SI（船積依頼書）を AI で読む</b><small id="sdaSub"></small>' +
+      '<ol class="sda-steps" id="sdaSteps"></ol>' +
+      '<button type="button" class="sda-x" data-sda="close" aria-label="閉じる" title="閉じる（Esc）">✕</button></div>' +
+      '<div class="sda-body" id="sdaBody"></div>' +
+      '<div class="sda-foot" id="sdaFoot"></div></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', onClick);
+    ov.addEventListener('input', onInput);
+    ov.addEventListener('change', onInput);
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !$('sdaModal') || $('sdaModal').hidden) return;
+    if (document.querySelector('.confirm-overlay')) return;   // 確認の窓が先
+    e.preventDefault(); e.stopPropagation(); close();
+  }, true);
+
+  function open(opts) {
+    ensureModal();
+    const o = opts || {};
+    const saved = o.doc && o.doc.si ? o.doc.si : null;
+    S = { o, step: saved ? 'review' : 'input', text: '', file: null, pages: [], doc: saved ? normDoc(saved) : null, busy: false, usageTxt: '', dirty: false, savedAt: o.doc && o.doc.at };
+    $('sdaSub').textContent = (o.label ? o.label + ' ・ ' : '') + (o.title || '');
+    render();
+    $('sdaModal').hidden = false;
+    document.body.classList.add('sda-open');
+    statusBand();
+  }
+  async function close(force) {
+    if (!$('sdaModal') || !S) return;
+    if (!force && S.dirty && S.step === 'review' && typeof window.uiConfirm === 'function') {
+      const ok = await window.uiConfirm({ title: '保存せずに閉じますか？', lines: ['読み取った内容・直した内容は消えます。'], okLabel: '保存せずに閉じる', danger: true });
+      if (!ok) return;
+    }
+    (S.pages || []).forEach(p => { if (p.url) URL.revokeObjectURL(p.url); });
+    $('sdaModal').hidden = true;
+    document.body.classList.remove('sda-open');
+    S = null;
+  }
+  async function statusBand() {
+    const el = $('sdaStatus'); if (!el) return;
+    const st = typeof window.aiOcrStatus === 'function' ? await window.aiOcrStatus(false) : null;
+    if (!S) return;
+    if (st && st.ready) { el.hidden = true; return; }
+    el.hidden = false;
+    el.textContent = '🤖 ' + ((typeof window.aiOcrStatusText === 'function' && window.aiOcrStatusText(st)) || 'AI 読み取りはまだ使えません（準備中）');
+  }
+
+  // ---------- 描画 ----------
+  function render() {
+    if (!S) return;
+    const steps = [['input', '① 書類を選ぶ'], ['review', '② 確かめる'], ['cp', '③ サイバーポートへ（次の段）']];
+    $('sdaSteps').innerHTML = steps.map(([k, t]) => '<li class="' + (k === S.step ? 'is-on' : k === 'cp' ? 'is-later' : '') + '">' + t + '</li>').join('');
+    if (S.step === 'input') { $('sdaBody').innerHTML = inputHtml(); $('sdaFoot').innerHTML = inputFoot(); }
+    else { $('sdaBody').innerHTML = reviewHtml(); $('sdaFoot').innerHTML = reviewFoot(); }
+  }
+  function inputHtml() {
+    const pv = S.pages.length ? '<div class="sda-thumbs">' + S.pages.map((p, i) => '<img src="' + p.url + '" alt="' + (i + 1) + ' ページ目">').join('') + '</div>' : '';
+    return '<p class="sda-status" id="sdaStatus" hidden></p>' +
+      '<div class="sda-drop" id="sdaDrop">' +
+        '<p><b>SI の PDF・写真を選ぶ</b>（' + MAX_PAGES + ' ページまで）</p>' +
+        '<label class="sda-btn sda-pri">📄 PDF・画像を選ぶ<input type="file" id="sdaFile" accept="application/pdf,image/png,image/jpeg,image/webp" hidden></label>' +
+        '<p class="sda-hint">ここにファイルを落としても選べます。</p>' +
+        (S.file ? '<p class="sda-file">' + esc(S.file.name) + '（' + S.pages.length + ' ページを送ります） <button type="button" class="sda-link" data-sda="unfile">外す</button></p>' : '') + pv +
+      '</div>' +
+      '<details class="sda-alt"' + (S.text ? ' open' : '') + '><summary>文で貼り付ける（メール本文の SI など）</summary>' +
+        '<textarea id="sdaText" class="sda-text" rows="8" placeholder="SHIPPER: …&#10;CONSIGNEE: …&#10;VESSEL: …">' + esc(S.text) + '</textarea></details>' +
+      '<p class="sda-hint">SI は社名・住所が中身なので、<b>伏せずに</b>外部の AI（Claude）へ送ります。送る前に毎回確認します。読んだ内容は次の画面で人が確かめ、直してから保存します。元の書類はどこにも保存しません。' +
+      '<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>';
+  }
+  function inputFoot() {
+    return (S.doc ? '<button type="button" class="sda-btn" data-sda="toreview">← 読んだ内容に戻る</button>' : '<button type="button" class="sda-btn" data-sda="close">やめる</button>') +
+      '<button type="button" class="sda-btn sda-pri" data-sda="read"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? '🤖 読み取っています…' : '🤖 AI で読み取る') + '</button>';
+  }
+
+  // 「確かめる」の印が付く項目か
+  function checkOf(field) { return (S.doc.checks || []).find(c => c.field === field || c.field.indexOf(field + '.') === 0); }
+  function fld(label, path, val, opt) {
+    const o = opt || {}, ck = checkOf(path);
+    const input = o.ta ? '<textarea class="sda-in" data-p="' + path + '" rows="' + (o.rows || 2) + '">' + esc(val) + '</textarea>'
+      : '<input type="text" class="sda-in" data-p="' + path + '" value="' + esc(val) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + '>';
+    return '<label class="sda-f' + (o.wide ? ' is-wide' : '') + (ck ? ' is-check' : '') + '"><span>' + esc(label) + (ck ? '<em>要確認：' + esc(ck.reason) + '</em>' : '') + '</span>' + input + '</label>';
+  }
+  function srcHtml() {
+    if (S.pages.length) return S.pages.map((p, i) => '<figure class="sda-page"><img src="' + p.url + '" alt="' + (i + 1) + ' ページ目"><figcaption>' + (i + 1) + ' / ' + S.pages.length + '</figcaption></figure>').join('');
+    if (S.text) return '<pre class="sda-srctext">' + esc(S.text) + '</pre>';
+    return '<p class="sda-hint">元の書類は保存していません。もう一度見比べるときは［書類を読み直す］から選んでください。</p>';
+  }
+  function reviewHtml() {
+    const d = S.doc, nCk = (d.checks || []).length;
+    let h = '<div class="sda-review"><div class="sda-src"><div class="sda-src-h">元の書類' + (S.file ? '　<small>' + esc(S.file.name) + '</small>' : '') + '</div><div class="sda-src-b">' + srcHtml() + '</div></div>';
+    h += '<div class="sda-form"><div class="sda-form-h"><b>AI が読んだ内容</b>' +
+      (nCk ? '<span class="sda-badge is-warn">確かめる ' + nCk + ' か所</span>' : '<span class="sda-badge">確かめる所はありません</span>') +
+      (S.savedAt && !S.usageTxt ? '<small>保存済み（' + esc(String(S.savedAt).slice(0, 16).replace('T', ' ')) + '）</small>' : '') +
+      (S.usageTxt ? '<small>' + esc(S.usageTxt) + '</small>' : '') + '</div>';
+    h += '<section><h4>関係する会社</h4><div class="sda-grid">' + PARTIES.map(([k, t]) => fld(t + '・会社名', k + '.name', d[k].name) + fld(t + '・住所', k + '.address', d[k].address, { ta: true })).join('') + '</div></section>';
+    h += '<section><h4>本船・港</h4><div class="sda-grid sda-g4">' + HEAD.map(([k, t]) => fld(t, k, d[k])).join('') +
+      '<label class="sda-f"><span>運賃の支払い</span><select class="sda-in" data-p="freightTerm"><option value=""' + (!d.freightTerm ? ' selected' : '') + '>（書いていない）</option><option value="prepaid"' + (d.freightTerm === 'prepaid' ? ' selected' : '') + '>PREPAID（元払い）</option><option value="collect"' + (d.freightTerm === 'collect' ? ' selected' : '') + '>COLLECT（着払い）</option></select></label></div></section>';
+    h += '<section><h4>貨物<button type="button" class="sda-link" data-sda="addgoods">＋ 行を足す</button></h4>' + tableHtml('goods', GOODS, d.goods) +
+      '<div class="sda-total"><span>合計</span>' + TOTAL.map(([k, t]) => fld(t, 'total.' + k, d.total[k])).join('') + sumNote() + '</div></section>';
+    h += '<section><h4>コンテナ<button type="button" class="sda-link" data-sda="addctn">＋ 行を足す</button></h4>' + tableHtml('containers', CTNS, d.containers) + '</section>';
+    if ((d.unreadable || []).length) h += '<section><h4>読めなかった部分</h4><ul class="sda-unread">' + d.unreadable.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>';
+    return h + '</div></div>';
+  }
+  function tableHtml(key, cols, rows) {
+    if (!rows.length) return '<p class="sda-hint">（読み取った行はありません）</p>';
+    return '<div class="sda-tbl-wrap"><table class="sda-tbl"><thead><tr>' + cols.map(c => '<th>' + esc(c[1]) + '</th>').join('') + '<th></th></tr></thead><tbody>' +
+      rows.map((r, i) => '<tr>' + cols.map(([k, , ta]) => {
+        const p = key + '[' + i + '].' + k, ck = checkOf(p);
+        const ok = key === 'containers' && k === 'no' && r.no ? ctnOk(r.no) : true;
+        return '<td class="' + (ck || !ok ? 'is-check' : '') + '"' + (ck ? ' title="要確認：' + esc(ck.reason) + '"' : !ok ? ' title="コンテナ番号の検査数字が合いません"' : '') + '>' +
+          (ta ? '<textarea class="sda-in" data-p="' + p + '" rows="2">' + esc(r[k]) + '</textarea>' : '<input type="text" class="sda-in" data-p="' + p + '" value="' + esc(r[k]) + '">') + '</td>';
+      }).join('') + '<td><button type="button" class="sda-link" data-sda="delrow" data-k="' + key + '" data-i="' + i + '" aria-label="この行を消す">✕</button></td></tr>').join('') + '</tbody></table></div>';
+  }
+  // 行の合計と合計欄が合うか
+  function sumNote() {
+    const d = S.doc, sum = (k) => d.goods.reduce((a, g) => a + (parseFloat(g[k]) || 0), 0);
+    const bad = [['packages', '個数'], ['grossKg', '総重量'], ['cbm', '容積']].filter(([k]) => d.total[k] && d.goods.some(g => g[k]) && Math.abs(sum(k) - parseFloat(d.total[k])) > 0.0005);
+    return bad.length ? '<p class="sda-warn">⚠ 行の合計と合計欄が合いません：' + bad.map(b => b[1]).join('・') + '</p>' : '';
+  }
+  // コンテナ番号の検査数字（ISO 6346）
+  function ctnOk(no) {
+    const v = String(no || '').toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z]{4}\d{7}$/.test(v)) return false;
+    let sum = 0;
+    for (let i = 0; i < 10; i++) {
+      let x; const c = v[i];
+      if (/\d/.test(c)) x = +c; else { x = c.charCodeAt(0) - 55; x += Math.floor((x - 1) / 10); }
+      sum += x * Math.pow(2, i);
+    }
+    return (sum % 11) % 10 === +v[10];
+  }
+  function reviewFoot() {
+    return '<button type="button" class="sda-btn" data-sda="reread">📄 書類を読み直す</button>' +
+      '<span class="sda-foot-note">保存すると、空いている手がかり（ブッキング・B/L・本船・コンテナ番号）にも入れます。サイバーポートにはまだ書きません。</span>' +
+      '<button type="button" class="sda-btn" data-sda="close">閉じる</button>' +
+      '<button type="button" class="sda-btn sda-pri" data-sda="save"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? '保存しています…' : '💾 案件に保存') + '</button>';
+  }
+
+  // ---------- 操作 ----------
+  function onClick(e) {
+    const b = e.target.closest('[data-sda]'); if (!b || !S) return;
+    const a = b.dataset.sda;
+    if (a === 'close') close();
+    else if (a === 'read') read();
+    else if (a === 'unfile') { S.pages.forEach(p => p.url && URL.revokeObjectURL(p.url)); S.file = null; S.pages = []; render(); }
+    else if (a === 'reread') { S.step = 'input'; render(); statusBand(); }
+    else if (a === 'toreview') { S.step = 'review'; render(); }
+    else if (a === 'save') save();
+    else if (a === 'addgoods') { S.doc.goods.push(Object.fromEntries(GOODS.map(([k]) => [k, '']))); S.dirty = true; render(); }
+    else if (a === 'addctn') { S.doc.containers.push(Object.fromEntries(CTNS.map(([k]) => [k, '']))); S.dirty = true; render(); }
+    else if (a === 'delrow') { S.doc[b.dataset.k].splice(+b.dataset.i, 1); S.dirty = true; render(); }
+  }
+  function setPath(path, v) {
+    const m = path.match(/^(\w+)\[(\d+)\]\.(\w+)$/);
+    if (m) { const r = S.doc[m[1]][+m[2]]; if (r) r[m[3]] = v; return; }
+    const [a, b] = path.split('.');
+    if (b) S.doc[a][b] = v; else S.doc[a] = v;
+  }
+  function onInput(e) {
+    if (!S) return;
+    const t = e.target;
+    if (t.id === 'sdaText') { S.text = t.value; return; }
+    if (t.id === 'sdaFile' && e.type === 'change') { pickFile(t.files && t.files[0]); return; }
+    if (!t.dataset || !t.dataset.p || !S.doc) return;
+    setPath(t.dataset.p, t.value);
+    S.dirty = true;
+    if (e.type === 'change' && /^(goods|total|containers)/.test(t.dataset.p)) {   // 確定したら合計の確認・コンテナ番号の検査を描き直す（焦点は保つ）
+      const p = t.dataset.p; render();
+      const el = document.querySelector('#sdaModal [data-p="' + p + '"]'); if (el && document.activeElement === document.body) el.focus();
+    }
+  }
+  // ファイルを落として選ぶ
+  document.addEventListener('dragover', (e) => { if (S && S.step === 'input' && e.target.closest && e.target.closest('#sdaDrop')) { e.preventDefault(); e.target.closest('#sdaDrop').classList.add('is-drag'); } });
+  document.addEventListener('dragleave', (e) => { const d = e.target.closest && e.target.closest('#sdaDrop'); if (d) d.classList.remove('is-drag'); });
+  document.addEventListener('drop', (e) => {
+    const d = e.target.closest && e.target.closest('#sdaDrop'); if (!d || !S) return;
+    e.preventDefault(); d.classList.remove('is-drag');
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) pickFile(f);
+  });
+
+  // ---------- ファイル ----------
+  async function pickFile(f) {
+    if (!f || !S) return;
+    if (f.size > 25 * 1024 * 1024) { toast('⚠️ 25MB までのファイルにしてください', 'warn'); return; }
+    S.pages.forEach(p => p.url && URL.revokeObjectURL(p.url));
+    S.file = f; S.pages = [];
+    try {
+      if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
+        const r = await pdfToImages(f);
+        S.pages = r.pages;
+        if (!S.pages.length) { toast('⚠️ この PDF を読み込めませんでした', 'warn'); S.file = null; }
+        else if (r.total > MAX_PAGES) toast('ℹ️ ' + r.total + ' ページのうち、先頭の ' + MAX_PAGES + ' ページを送ります', 'info', 5000);
+      } else if (/^image\//.test(f.type)) {
+        const img = await loadImage(f);
+        S.pages = [toJpeg(img, img.naturalWidth, img.naturalHeight)];
+      } else { toast('⚠️ PDF か画像（PNG・JPEG・WebP）を選んでください', 'warn'); S.file = null; }
+    } catch (e) { toast('⚠️ ファイルを読み込めませんでした', 'warn'); S.file = null; S.pages = []; }
+    render(); statusBand();
+  }
+  function loadImage(f) {
+    return new Promise((res, rej) => { const u = URL.createObjectURL(f), img = new Image(); img.onload = () => { URL.revokeObjectURL(u); res(img); }; img.onerror = (e) => { URL.revokeObjectURL(u); rej(e); }; img.src = u; });
+  }
+  // 長辺 2000px の JPEG に作り直す（元のファイルの隠れた情報は落ちる）。画面で見せる url も作る
+  function toJpeg(src, w, h) {
+    const k = Math.min(1, LONG / Math.max(w, h || 1));
+    const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(h * k));
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(src, 0, 0, cv.width, cv.height);
+    const data = cv.toDataURL('image/jpeg', JPEG_Q);
+    return { b64: data.split(',')[1], type: 'image/jpeg', url: data };
+  }
+  async function pdfToImages(f) {
+    if (typeof window.pdfjsLib === 'undefined') return { pages: [], total: 0 };
+    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/' + pdfjsLib.version + '/pdf.worker.min.js';
+    const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+    const pages = [];
+    for (let p = 1; p <= Math.min(pdf.numPages, MAX_PAGES); p++) {
+      const page = await pdf.getPage(p), vp0 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(3, LONG / Math.max(vp0.width, vp0.height)) });
+      const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      const data = cv.toDataURL('image/jpeg', JPEG_Q);
+      pages.push({ b64: data.split(',')[1], type: 'image/jpeg', url: data });
+    }
+    return { pages, total: pdf.numPages };
+  }
+
+  // ---------- AI で読む ----------
+  async function read() {
+    if (!S || S.busy) return;
+    const text = String(S.text || '').trim();
+    const useImg = S.pages.length > 0;
+    if (!useImg && !text) { toast('SI の PDF・画像を選ぶか、文を貼り付けてください', 'warn'); return; }
+    if (typeof window.aiOcrPost !== 'function') { toast('⚠️ AI 読み取りの部品が読み込まれていません', 'warn'); return; }
+    const st = typeof window.aiOcrStatus === 'function' ? await window.aiOcrStatus(false) : null;
+    if (!st || !st.ready) { toast('🤖 ' + ((typeof window.aiOcrStatusText === 'function' && window.aiOcrStatusText(st)) || 'AI 読み取りはまだ使えません（準備中）'), 'warn', 7000); return; }
+    // 送る前の確認（毎回・伏せずに送るため）
+    const box = document.createElement('div'); box.className = 'sda-pv';
+    box.innerHTML = '<p>' + (useImg ? '画像 ' + S.pages.length + ' ページ' : '貼り付けた文（' + text.length + ' 字）') + 'を、<b>社名・住所を伏せずに</b>外部の AI（Claude）へ送ります。</p>' +
+      ['この SI を AI に送ってよいことを、社内の決まり・お客様との約束で確かめた', '送るのはこの案件の SI だけで、関係のない書類・ページが混ざっていない']
+        .map((t) => '<label class="sda-ok"><input type="checkbox" class="sda-ck"> ' + esc(t) + '</label>').join('');
+    if (typeof window.aiUsageLoad === 'function') {
+      const sum = await window.aiUsageLoad(false);
+      const hh = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : '';
+      if (hh) box.insertAdjacentHTML('beforeend', '<div class="sda-pv-cost">' + hh + '</div>');
+    }
+    box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。保存する前に、元の書類と見比べてください。</p>');
+    const go = typeof window.uiConfirm === 'function'
+      ? await window.uiConfirm({ title: 'SI を AI で読み取りますか？', lines: ['外部の AI（Claude）に送ります。送った書類・結果は AI 側で学習に使われない契約です（Claude API・法人向けの規約）。'], content: box, okLabel: 'AI で読む（外部に送る）' })
+      : false;
+    if (!go || !S) return;
+    if (Array.from(box.querySelectorAll('.sda-ck')).some(c => !c.checked)) { toast('送る前の確認にチェックを入れてください（送っていません）', 'warn'); return; }
+    S.busy = true; render();
+    const body = useImg
+      ? { action: 'readShipDoc', docType: 'si', images: S.pages.map(p => ({ image: p.b64, mediaType: p.type })) }
+      : { action: 'readShipDoc', docType: 'si', text: text.slice(0, 20000) };
+    const r = await window.aiOcrPost(body);
+    if (r && r.usage && typeof window.aiUsageDirty === 'function') window.aiUsageDirty();
+    if (!S) return;
+    S.busy = false;
+    const costTxt = r && r.usage && typeof window.aiUsageText === 'function' ? window.aiUsageText(r.usage) : '';
+    if (!r || !r.ok) {
+      render();
+      const old = r && r.error === 'bad_action';
+      toast('⚠️ ' + (old ? 'サーバー側（ai-ocr）が古いため SI を読めません。管理者が ai-ocr を入れ直してください' : ((r && r.message) || 'AI で読み取れませんでした')) + (costTxt ? '　' + costTxt : ''), 'warn', 8000);
+      return;
+    }
+    S.doc = normDoc(r.doc);
+    S.usageTxt = costTxt; S.dirty = true; S.step = 'review';
+    render();
+  }
+
+  // ---------- 保存 ----------
+  async function save() {
+    if (!S || S.busy || !S.doc) return;
+    if (typeof S.o.onSave !== 'function') { toast('⚠️ 保存先がありません', 'warn'); return; }
+    S.busy = true; render();
+    let ok = false;
+    try { ok = await S.o.onSave(JSON.parse(JSON.stringify(S.doc))); } catch (e) { ok = false; }
+    if (!S) return;
+    S.busy = false;
+    if (ok) { S.dirty = false; toast('💾 SI の内容を保存しました', 'success', 3000); close(true); }
+    else { render(); toast('⚠️ 保存できませんでした', 'warn', 5000); }
+  }
+
+  window.sdaOpen = open;
+  window.sdaClose = close;
+  window.sdaCtnOk = ctnOk;
+  window.sdaState = () => S;   // 試験用
+})();

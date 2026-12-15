@@ -508,7 +508,7 @@
       else if (t.matches('.opc-ir')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 400); if ((x.ir || '') === v) return; if (v) x.ir = v; else delete x.ir; commit(v ? '⚠ 業務：イレギュラー「' + x.l + '」：' + v : ''); }
       else if (t.matches('.opc-bn')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { const v = t.value.trim().slice(0, 80); if (v) x.bn = v; else delete x.bn; commit(); } }
       else if (t.matches('.opc-wn')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.wn = t.value.trim().slice(0, 80); commit(); } }
-      else if (t.matches('.opc-dk')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.dk = t.value; const dl = dlOf(_cur.st).find(d => d.id === x.dk), nw = new Date().toISOString(); if (dl && dl.d) { x.due = dl.d; x.dueAt = nw; } else if (dl && x.due) { dl.d = x.due; dl.dAt = nw; } commit(); } }
+      else if (t.matches('.opc-dk')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.dk = t.value; delete x.aid; const dl = dlOf(_cur.st).find(d => d.id === x.dk), nw = new Date().toISOString(); if (dl && dl.d) { x.due = dl.d; x.dueAt = nw; } else if (dl && x.due) { dl.d = x.due; dl.dAt = nw; } commit(); } }
       else if (t.matches('.opm-dl-d')) dlSetDate(+t.dataset.i, t.value);
       else if (t.matches('.opm-dl-note')) { if (readOnly()) return; const x = dlOf(_cur.st)[+t.dataset.i]; if (x) { x.note = t.value.trim().slice(0, 80); commit(); } }
       else if (t.matches('.opm-dl-ok')) { if (readOnly()) return; const x = dlOf(_cur.st)[+t.dataset.i]; if (x) { x.ok = t.checked; commit(); } }
@@ -613,6 +613,7 @@
     else if (k === 'exts') b.push('<span class="opm-mt is-ext" title="サブコンがする作業（こちらは確認するだけ）">🤝 サブコンの作業' + (x.sv ? '：' + esc(x.sv) : '') + '</span>');
     else if (k === 'irr') b.push('<span class="opm-mt is-irr" title="' + esc('予定外に発生した作業' + (x.ir ? '：' + x.ir : '')) + '">⚠ イレギュラー</span>');
     if (x.ai) b.push(aiTagHtml('s', x));
+    if (x.aid && !x.d) b.push(aiTagHtml('due', x));
     if (x.core && !x.d) b.push('<span class="opm-mt is-core" title="コアポイント：済むまで、それより後の作業はすべて止まります">🏐 ' + esc(ballOf(x, curCustomer())) + '</span>');
     else if (x.core) b.push('<span class="opm-mt" title="コアポイント（済み）">🏐 コアポイント</span>');
     { const w = waitingOn(st, x); if (w.length && !blockedBy(st, x)) b.push('<span class="opm-mt is-pre" title="' + esc('前の作業が済んでから：' + w.map(p => p.l).join('、')) + '">⛓ 待ち：' + esc(w.map(p => stripLeg(p.l)).join('・')) + '</span>'); }
@@ -636,7 +637,7 @@
       (ro || st.s.length < 2 ? '<span class="opm-grip-sp" aria-hidden="true"></span>' : x.d ? '<span class="opm-grip is-auto" title="済んだ作業は一番下にまとめて並びます" aria-label="済んだ作業は下にまとめて並びます">✓</span>' : isAutoStep(x) ? '<span class="opm-grip is-auto" title="期限のある作業は、期限の早い順に自動で並びます" aria-label="期限の順に自動で並びます">📅</span>' : '<span class="opm-grip" data-i="' + i + '" title="ドラッグで並べ替え" aria-hidden="true">⠿</span>') +
       '<button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + x.d + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '">' + (x.d ? '✓' : '') + '</button>' +
       '<div class="opm-step-main"><button type="button" class="opm-step-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="' + (open ? '作業カードを閉じる' : '作業カード（手順・担当・やりとり・リンク・添付）を開く') + '">' + (isNext ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' +
-        stepMeta(x, st) + (x.ai && _cur.aiOpen === 's:' + x.id ? aiPopHtml('s', x, ro) : '') + '</div>' +
+        stepMeta(x, st) + (x.ai && _cur.aiOpen === 's:' + x.id ? aiPopHtml('s', x, ro) : '') + (x.aid && _cur.aiOpen === 'due:' + x.id ? aiPopHtml('due', x, ro) : '') + '</div>' +
       '<div class="opm-step-due' + dueCls(x.d ? '' : x.due, today) + (x.due && !x.d && x.due === addDays(today, 1) ? ' is-tmr' : '') + '">' +
         (x.d ? '<span class="opm-dash">—</span>' : '<label class="opm-due-w' + (x.due ? '' : ' is-empty') + '"><span class="opm-due-t">' + (dueTxt ? esc(dueTxt) : '未定') + '</span>' +
           '<input type="date" class="opm-due" data-i="' + i + '" value="' + esc(x.due || '') + '" aria-label="' + esc(x.l) + 'の期限"' + (ro ? ' disabled' : '') + '></label>') +
@@ -950,6 +951,7 @@
   }
   // 作業の期限を入れる（締め切りとつないだ作業は、締め切りの日付と、同じ締め切りにつないだほかの作業の期限も同じにする＝同期・2026-11）。変えた締め切りを返す
   function applyDue(x, v) {
+    delete x.aid;   // 人が期限を直したら 🤖 の札は外す
     x.due = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; x.dueAt = new Date().toISOString();
     const dl = x.dk ? dlOf(_cur.st).find(d => d.id === x.dk) : null;
     if (dl && (dl.d || '') !== x.due) {
@@ -2950,7 +2952,7 @@
       const lockedBy = typeof window.cloudIsLockedByOther === 'function' ? window.cloudIsLockedByOther(x.id) : null;
       const meta = [dirLbl(x), x.mode].filter(Boolean);
       return '<li class="' + cls + '" data-src="quote">' + dueCell(x, today) +
-        '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（案件名なし）') + '</b>' + refBtn(refOf(x.r)) + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + (lockedBy ? '<span class="opt-lock"> · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中</span>' : '') + '</small></div>' +
+        '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（案件名なし）') + '</b>' + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + refBtn(refOf(x.r)) + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + (lockedBy ? '<span class="opt-lock"> · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中</span>' : '') + '</small></div>' +
         progCell(x) + nextCell(x, today) +
         '<div class="opt-acts"><span class="opt-a1">' + nextBtn('next', lockedBy) + '</span>' +
           '<button type="button" class="opt-btn opt-a2" data-opt="list" data-id="' + id + '" title="チェックリストを開く">開く</button>' +
@@ -2961,7 +2963,7 @@
     const linkQ = j.preset_id ? rowById(j.preset_id) : null;
     const meta = [dirLbl(x), x.mode, j.data.route, tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : ''].filter(Boolean);
     return '<li class="' + cls + '" data-src="' + x.src + '">' + dueCell(x, today) +
-      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納の ' + j.data.split + ' 件目">📦 分納' + j.data.split + '/' + splitsOf(j.preset_id).length + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
+      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納の ' + j.data.split + ' 件目">📦 分納' + j.data.split + '/' + splitsOf(j.preset_id).length + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
       progCell(x) + nextCell(x, today) +
       '<div class="opt-acts"><span class="opt-a1">' + (j.kind === 'regular' ? (j.status !== 'done' ? '<button type="button" class="opt-btn opt-btn-ok opt-ship" data-opt="ship" data-id="' + id + '" title="次の便を足す">＋ 便</button>' : '') : nextBtn('jnext', false)) + '</span>' +
         '<button type="button" class="opt-btn opt-a2" data-opt="job" data-id="' + id + '" title="開く">開く</button>' +
@@ -3449,6 +3451,40 @@
     } catch (e) { return {}; }
   }
   function idKeys(kind, id, n) { const a = idKeysAll(kind, id)[n] || {}; return { bl: a.bl || '', bk: a.bk || '', ctn: a.ctn || '', vs: a.vs || '', cr: a.cr || '' }; }
+  // 🚢 AI で読んだ SI の内容（案件＝fields の qf-ship-docs／進行＝data.shipDocs・往路 1／復路 2 ごとに {si, at, by}）。js/ship-doc-ai.js が読む・直す
+  function shipDocsAll(kind, id) {
+    try {
+      if (kind === 'case') { const r = rowById(id), raw = r && r.data && r.data.fields && r.data.fields['qf-ship-docs']; return raw ? JSON.parse(raw) || {} : {}; }
+      const j = jobById(id); return (j && j.data.shipDocs) ? JSON.parse(JSON.stringify(j.data.shipDocs)) : {};
+    } catch (e) { return {}; }
+  }
+  async function shipDocSave(kind, id, n, doc) {
+    const all = shipDocsAll(kind, id);
+    all[n] = { si: doc, at: new Date().toISOString(), by: me() || '' };
+    let ok;
+    if (kind === 'case') ok = await saveFields(id, { 'qf-ship-docs': JSON.stringify(all) }, '📄 SI の内容を保存しました' + (doc.bookingNo ? '（ブッキング ' + doc.bookingNo + '）' : ''));
+    else { const j = jobById(id), d = jobData(j); d.shipDocs = all; ok = await saveJob(id, { data: d }); }
+    if (!ok) return false;
+    // 空いている手がかりに、SI の番号を入れる（入っている値は変えない）
+    const k = idKeys(kind, id, n), add = {};
+    if (!k.bk && doc.bookingNo) add.bk = doc.bookingNo;
+    if (!k.bl && doc.blNo) add.bl = doc.blNo;
+    const vs = [doc.vessel, doc.voyage].filter(Boolean).join(' ');
+    if (!k.vs && vs) add.vs = vs;
+    const ctns = (doc.containers || []).map(c => normId(c.no)).filter(c => /^[A-Z]{4}\d{7}$/.test(c)).slice(0, 10);
+    if (!k.ctn && ctns.length) add.ctn = ctns.join(' ');
+    if (Object.keys(add).length) await idKeysSave(kind, id, n, Object.assign({}, k, add), true);
+    idRerender();
+    return true;
+  }
+  function shipDocRowHtml(kind, id, L, ro) {
+    const x = shipDocsAll(kind, id)[L.n], d = x && x.si;
+    if (!d && ro) return '';
+    const sum = d ? [d.shipper && d.shipper.name, [d.vessel, d.voyage].filter(Boolean).join(' '), d.bookingNo && 'BKG ' + d.bookingNo, (d.containers || []).length ? 'コンテナ ' + d.containers.length + ' 本' : ''].filter(Boolean).join(' ・ ') : '';
+    return '<div class="oid-sd" data-oid-n="' + L.n + '"><span class="oid-keys-l">SI<small>AI で読む</small></span>' +
+      (d ? '<span class="oid-sd-sum">📄 ' + esc(sum || '読み取り済み') + ' <small>（' + esc(String(x.at || '').slice(0, 16).replace('T', ' ')) + '）</small></span>' : '<span class="oid-sd-sum is-empty">SI の PDF・写真から、荷主・本船・貨物・コンテナを読み取ります</span>') +
+      (ro ? '' : '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">' + (d ? '📄 開く・直す' : '📄 SI を AI で読む') + '</button>') + '</div>';
+  }
   const vsNorm = s => String(s || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase().slice(0, 60);
   const ctnList = s => String(s || '').split(/[\s,、;]+/).map(normId).filter(Boolean);
   function keysError(k) {
@@ -3617,7 +3653,7 @@
           '<label class="oid-k-wide"><span>コンテナ番号（空白区切り・10 本まで）</span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="ctn" maxlength="200" value="' + esc(k.ctn) + '"' + dis + '></label>' +
           '<label><span>本船名・航海番号</span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="vs" maxlength="60" value="' + esc(k.vs) + '" placeholder="例）ONE HARMONY 012E"' + dis + '></label>' +
           '<label><span>船会社<small>（マスターから選ぶ・無ければ入力）</small></span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="cr" maxlength="60" list="oidCrList" autocomplete="off" value="' + esc(k.cr) + '" placeholder="空＝番号から自動で推測"' + dis + '>' + crMarkHtml(L.n, k.cr, ro) + '</label></div>' +
-          trkHtml(kind, id, L.n, k);
+          trkHtml(kind, id, L.n, k) + shipDocRowHtml(kind, id, L, ro);
       }
       if (_idp && _idp.kind === kind && _idp.id === id && _idp.n === L.n) h += idPanelHtml(L, t);
     });
@@ -3742,10 +3778,21 @@
       '<div class="oid-repw-r"><label><span>帳票</span><select class="oid-repw-type">' + types.map(t => '<option value="' + t + '"' + (t === sel ? ' selected' : '') + '>' + esc(REP_W[t].name) + '</option>').join('') + '</select></label></div>';
     h += items.length ? '<ul class="oid-repw-ul">' + items.map(x => '<li><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></li>').join('') + '</ul>'
       : '<p class="oid-ferr">書き込む番号がありません。上の「手がかり」に本船名・ブッキング番号などを入れてください。</p>';
+    // AI で読んで確かめた SI（js/ship-doc-ai.js で保存したもの）があれば、その中身も書ける（船積依頼書だけ）
+    const sd = sel === 'si' ? repShipDoc(p) : null;
+    if (sd) {
+      const on = w.si !== false;
+      h += '<label class="oid-repw-si"><input type="checkbox" class="oid-repw-sick"' + (on ? ' checked' : '') + '> 📄 AI で読んだ SI の内容も書き込む<small>（荷送人・荷受人・着荷通知先・港・貨物の行 ' + sd.si.goods.length + '・コンテナ ' + sd.si.containers.length + (sd.at ? '・' + esc(String(sd.at).slice(0, 10)) + ' に保存' : '') + '）</small></label>';
+    }
     if (w.busy) h += '<p class="oj-hint">' + esc(w.busy) + '</p>';
     if (w.err) h += '<p class="oid-ferr">' + esc(w.err) + '</p>';
     if (w.done) h += '<p class="oid-ok">' + esc(w.done) + '</p>';
-    return h + '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oid="repw"' + (!items.length || w.busy ? ' disabled' : '') + '>📝 番号を書き込む（帳票を提出）</button></div></div>';
+    const can = items.length || (sd && w.si !== false);
+    return h + '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oid="repw"' + (!can || w.busy ? ' disabled' : '') + '>📝 ' + (sd && w.si !== false ? '番号と SI の内容を書き込む' : '番号を書き込む') + '（帳票を提出）</button></div></div>';
+  }
+  function repShipDoc(p) {
+    const x = shipDocsAll(p.kind, p.id)[p.n];
+    return x && x.si && typeof x.si === 'object' ? { si: Object.assign({ goods: [], containers: [] }, x.si), at: x.at || '' } : null;
   }
   async function repWrite(sec) {
     const p = _idp; if (!p || !p.trade || !p.trade.no || !isCpAdmin() || !window.CyberPort || (p.repw && p.repw.busy)) return;
@@ -3753,28 +3800,32 @@
     const type = selEl && REP_W[selEl.value] ? selEl.value : 'si';
     const set = q => { if (_idp === p) { p.repw = Object.assign({ type }, q); idRerender(); } };
     const k = repWriteKeys(p, type);
-    set({ busy: 'サイバーポートで、帳票と取引の相手先を確かめています…' });
+    const sdEl = sec.querySelector('.oid-repw-sick'), sd = type === 'si' ? repShipDoc(p) : null;
+    const withSi = !!(sd && (!sdEl || sdEl.checked));
+    if (withSi) k.si = sd.si;
+    set({ busy: 'サイバーポートで、帳票と取引の相手先を確かめています…', si: sd ? withSi : undefined });
     let plan;
     try { plan = await window.CyberPort.reportKeys(Object.assign({ dry: true }, k)); }
-    catch (e) { return set({ err: repErrText(e) }); }
-    if (!plan.changed || !plan.changed.length) return set({ done: '書き込む番号は、すでに' + REP_W[type].name + 'に入っています（変更なし）。' });
-    set({});
+    catch (e) { return set({ si: sd ? withSi : undefined, err: repErrText(e) }); }
+    if (!plan.changed || !plan.changed.length) return set({ si: sd ? withSi : undefined, done: (withSi ? '番号も SI の内容も' : '書き込む番号は') + '、すでに' + REP_W[type].name + 'に入っています（変更なし）。' });
+    set({ si: sd ? withSi : undefined });
+    const MAXL = 40, ch = plan.changed.length > MAXL ? plan.changed.slice(0, MAXL).concat(['…ほか ' + (plan.changed.length - MAXL) + ' 項目']) : plan.changed;
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({
-      title: 'サイバーポートに番号を書き込みますか？',
+      title: withSi ? 'サイバーポートに SI を書き込んで提出しますか？' : 'サイバーポートに番号を書き込みますか？',
       lines: ['取引：' + p.trade.no, '帳票：' + REP_W[type].name + (plan.existing ? '（いまある帳票を直して提出）' : '（新しく作って提出）')]
-        .concat(plan.changed.map(c => '・' + c))
+        .concat(['変わる所（' + plan.changed.length + ' 項目・前 → 後）：']).concat(ch.map(c => '・' + c))
         .concat(['いまこの取引には自社の組織だけが加わっているため、相手先には届きません。']),
       irreversible: '提出した帳票は、このアプリからは消せません（直すときはもう一度提出し直します）。',
       okLabel: '書き込む' }) : false;
     if (!ok) return;
-    set({ busy: 'サイバーポートに書き込んでいます（帳票を' + (plan.existing ? 'ロック → 更新 → 提出' : '作成 → 更新 → 提出') + '）…' });
+    set({ si: sd ? withSi : undefined, busy: 'サイバーポートに書き込んでいます（帳票を' + (plan.existing ? 'ロック → 更新 → 提出' : '作成 → 更新 → 提出') + '）…' });
     try {
       const r = await window.CyberPort.reportKeys(k);
-      set({ done: r.noChange ? '変更はありませんでした。' : '✓ ' + REP_W[type].name + 'を提出しました（' + (r.changed || []).length + ' 項目）。' });
-      toast('🛰 サイバーポートに番号を書き込みました', 'success', 4500);
+      set({ si: sd ? withSi : undefined, done: r.noChange ? '変更はありませんでした。' : '✓ ' + REP_W[type].name + 'を提出しました（' + (r.changed || []).length + ' 項目）。' });
+      toast(withSi ? '🛰 サイバーポートに SI を書き込んで提出しました' : '🛰 サイバーポートに番号を書き込みました', 'success', 4500);
       if (r.logged === false) toast('⚠️ 書き込めましたが、記録（cp_write_log）を残せませんでした：' + (r.logError || '理由不明'), 'warn', 9000);
       repLoad(p.kind, p.id, p.n);
-    } catch (e) { set({ err: repErrText(e) }); }
+    } catch (e) { set({ si: sd ? withSi : undefined, err: repErrText(e) }); }
   }
   function repErrText(e) {
     const c = e && e.code;
@@ -3902,12 +3953,25 @@
     else if (a === 'cpcreate') idCreate(kind, id, _idp ? _idp.n : 0);
     else if (a === 'reports') repLoad(kind, id, _idp ? _idp.n : 0);
     else if (a === 'repw') repWrite(sec);
+    else if (a === 'sdread') {
+      const n = +b.dataset.n, L = idLegs(kind, id).find(x => x.n === n);
+      if (typeof window.sdaOpen !== 'function') { toast('⚠️ SI の読み取りの部品が読み込まれていません', 'warn'); return; }
+      window.sdaOpen({ label: L ? (L.label ? L.label + ' ' : '') + L.val : '', title: kind === 'case' ? caseTitle(rowById(id)) : ((jobById(id) || {}).title || ''), doc: shipDocsAll(kind, id)[n] || null,
+        onSave: doc => shipDocSave(kind, id, n, doc) });
+    }
     else if (a === 'crreg') crRegister(kind, id, +b.dataset.n);
     else if (a === 'crbm') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
   });
   document.addEventListener('change', e => {
     const t = e.target; if (!t.classList) return;
     const sec = t.closest && t.closest('.oid-sec'); if (!sec) return;
+    if (t.classList.contains('oid-repw-type') || t.classList.contains('oid-repw-sick')) {   // 帳票の種類・SI の中身も書くか → ボタンの文字を合わせる
+      if (!_idp || _idp.kind !== sec.dataset.oidKind || _idp.id !== sec.dataset.oidId) return;
+      const ty = sec.querySelector('.oid-repw-type'), ck = sec.querySelector('.oid-repw-sick');
+      const w = _idp.repw || {};
+      _idp.repw = Object.assign({}, w, { type: ty ? ty.value : w.type, si: ck ? ck.checked : w.si, err: '', done: '' });
+      idRerender(); return;
+    }
     if (t.classList.contains('oid-in')) idSave(sec.dataset.oidKind, sec.dataset.oidId, +t.dataset.oidN, t.value);
     else if (t.classList.contains('oid-k')) {
       const n = +t.dataset.oidN, box = sec.querySelector('.oid-keys[data-oid-n="' + n + '"]'), k = {};
@@ -4061,12 +4125,16 @@
   const OA = () => window.OpsAi;
   const aiWhen = iso => { const t = whenText(iso); return t ? t : ''; };
   function aiTagHtml(kind, x) {
-    const t = x.ai || {};
-    return '<button type="button" class="opm-ai-tag" data-opm="aiinfo" data-kind="' + kind + '" data-id="' + esc(x.id) + '" title="' + esc('AI がメールから入れました' + (t.f ? '（' + t.f + '）' : '') + '：押すと根拠') + '">🤖 AI</button>';
+    const t = (kind === 'due' ? x.aid : x.ai) || {};
+    const lb = kind === 'due' ? (t.how === 'link' ? '🤖 ⛓ 締め切りとつないだ' : '🤖 期限') : '🤖 AI';
+    return '<button type="button" class="opm-ai-tag' + (kind === 'due' ? ' is-due' : '') + '" data-opm="aiinfo" data-kind="' + kind + '" data-id="' + esc(x.id) + '" title="' + esc('AI がメールから入れました' + (t.f ? '（' + t.f + '）' : '') + '：押すと根拠') + '">' + lb + '</button>';
   }
   function aiPopHtml(kind, x, ro) {
-    const t = x.ai || {};
-    const what = kind === 'dl' ? (t.add ? 'この締め切りを足して ' + md(x.d) + ' にしました' : md(x.d) + ' にしました' + (t.prev && t.prev.d ? '（前は ' + md(t.prev.d) + '）' : ''))
+    const t = (kind === 'due' ? x.aid : x.ai) || {};
+    const dlx = kind === 'due' && x.dk ? dlOf(_cur.st).find(d => d.id === x.dk) : null;
+    const what = kind === 'due' ? (t.how === 'link' ? (dlx ? dlLabel(_cur.st, dlx) : '締め切り') + 'とつなぎ、期限を ' + md(x.due) + ' にしました'
+        : '期限を ' + md(x.due) + ' にしました' + (t.prev && t.prev.due ? '（前は ' + md(t.prev.due) + '）' : ''))
+      : kind === 'dl' ? (t.add ? 'この締め切りを足して ' + md(x.d) + ' にしました' : md(x.d) + ' にしました' + (t.prev && t.prev.d ? '（前は ' + md(t.prev.d) + '）' : ''))
       : t.a === 'done' ? '済みにしました' : '返事待ち' + (x.wn ? '（' + x.wn + '）' : '') + 'にしました';
     return '<div class="opm-ai-pop" role="note"><b>🤖 AI がメールから ' + esc(what) + '</b>' +
       (t.q ? '<blockquote class="opm-ai-q">「' + esc(t.q) + '」</blockquote>' : '') +
@@ -4081,7 +4149,7 @@
   }
   function aiAct(act, kind, id) {
     if (readOnly() || !OA()) return;
-    const st = ensureDl(_cur.st), lbl = () => { const x = kind === 'dl' ? dlOf(st).find(e => e.id === id) : st.s.find(e => e.id === id); return x ? (kind === 'dl' ? dlLabel(st, x) : x.l) : ''; };
+    const st = ensureDl(_cur.st), lbl = () => { const x = kind === 'dl' ? dlOf(st).find(e => e.id === id) : st.s.find(e => e.id === id); return x ? (kind === 'dl' ? dlLabel(st, x) : x.l + (kind === 'due' ? 'の期限' : '')) : ''; };
     const name = lbl();
     let ok = false, msg = '';
     if (act === 'aiok') { ok = OA().confirm(st, kind, id); msg = ''; }
@@ -4100,8 +4168,17 @@
   }
   const isOpenTarget = t => !!_cur && (t.kind === 'q' ? _cur.kind !== 'job' && _cur.id === t.id : _cur.kind === 'job' && _cur.jobId === t.id && (_cur.shipId || '') === t.shipId);
   // 自動で入れてよいメールか：差出人がだれか分かり、送信元を確認済み（js/quote/ops-sender.js）。判定の部品が無いときは受け口の「知っている」
-  const aiAutoOk = r => { const ml = r.mail || {}; return window.OpsSender ? window.OpsSender.whoIn(ml, r.target).auto : ml.known !== false; };
+  const aiAutoOk = r => { const ml = r.mail || {}; if (window.OpsSender && window.OpsSender.strayHold && window.OpsSender.strayHold(r)) return false;   // 🔀 別の案件かもしれない
+    return window.OpsSender ? window.OpsSender.whoIn(ml, r.target).auto : ml.known !== false; };
   const aiRowOf = r => ({ id: r.id, created_at: r.created_at, ai: r.ai, from: (r.mail || {}).from || '', name: (r.mail || {}).name || '', subject: (r.mail || {}).subject || '', known: aiAutoOk(r), mailAt: (r.mail || {}).date || r.created_at });
+  // 案件の名前（🔥 急ぎのメールの一覧・通知に出す）：q:<見積 id>＝管理番号 / メモ、j:<進行 id>[:<便 id>]＝進行の名前
+  window.opsTargetTitle = function (target) {
+    const m = /^(q|j):([^:]+)(?::(.+))?$/.exec(String(target || '')); if (!m) return '';
+    if (m[1] === 'q') { const r = rowById(m[2]); return r ? caseTitle(r) : ''; }
+    const j = jobById(m[2]); if (!j) return '';
+    const sh = m[3] ? ((j.data && j.data.ships) || []).find(x => x.id === m[3]) : null;
+    return (j.title || '') + (sh && sh.label ? ' ' + sh.label : '') + (j.customer ? ' ・ ' + j.customer : '');
+  };
   // 案件の関係者（お客様・サブコンの名前）：差出人がこの案件の関係者かを見るため
   window.opsCaseParties = function (target) {
     const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return {};
@@ -4474,6 +4551,18 @@
     guide: key => GUIDE.map.get(key) || null, guideMissing: () => GUIDE.missing, canonName,
   };
   window.opsGoTab = opsGoTab;
+  // 案件の画面を開く（✉ 新着の一覧の［📂 案件を開く］から）：q:<見積 id>＝見積の入力画面、j:<進行 id>[:<便 id>]＝進行管理タブの進行カード
+  window.opsOpenTarget = async function (target) {
+    const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
+    if (m[1] === 'q') { openQuote(encodeURIComponent(m[2])); return true; }
+    if (!jobById(m[2])) { try { await loadJobs(true); } catch (e) { /* 下で知らせる */ } }
+    if (!jobById(m[2])) { toast('⚠️ 進行が見つかりません（消されたか、見る権限がありません）', 'warn'); return false; }
+    if (_cur) close();
+    const btn = document.querySelector('.cat-btn[aria-controls="tab-ops"]');
+    if (typeof window.switchCategory === 'function') window.switchCategory('ops', btn);
+    openJob(encodeURIComponent(m[2]));
+    return true;
+  };
   window.opsOpenList = opsGoTab;   // 互換（以前の一覧モーダルの入口）
   window.opsRenderBand = renderBand;
   window.opsRenderTab = renderTab;

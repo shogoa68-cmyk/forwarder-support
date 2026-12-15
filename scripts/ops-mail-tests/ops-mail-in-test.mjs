@@ -140,6 +140,41 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(L.payChange('Change of bank details', ''), true, '受け口：英語の振込先の変更');
   eq(L.payChange('', 'ブッキングを変更しました'), false, '受け口：振込先の変更でない');
 }
+{ // ✓ チームの人の返信で「対応した」を記録（2026-12）
+  const prior = [
+    { id: 'A', kind: 'mail', mid: '<a@cust.jp>', mail: { from: 'yamada@cust.jp' } },
+    { id: 'B', kind: 'sent', mid: '<b@ops.com>', mail: { from: 'tanaka@ops.com' } },
+    { id: 'C', kind: 'mail', mid: '<c@x.com>', mail: { from: 'Tanaka@X.com' } },
+  ];
+  const team = ['tanaka@x.com'];
+  ok(L.repliedMailId({ inReplyTo: '<A@cust.jp>' }, prior, team) === 'A', '返信先：社外から届いたメール（大文字小文字は無視）');
+  ok(L.repliedMailId({ inReplyTo: '<b@ops.com>' }, prior, team) === '', '返信先：チャットから送ったメールは対象外');
+  ok(L.repliedMailId({ inReplyTo: '<c@x.com>' }, prior, team) === '', '返信先：チームの人が送ったメールは対象外');
+  ok(L.repliedMailId({ inReplyTo: '<z@cust.jp>' }, prior, team) === '', '返信先：チャットに無いメールは対象外');
+  ok(L.repliedMailId({}, prior, team) === '', '返信先：返信でないメールは対象外');
+}
+{ // 🔥 急ぎの対応を求めるメール（2026-12）
+  const yes = [['', '至急ご確認ください'], ['【大至急】ブッキング', ''], ['', '本日中にご回答をお願いします'], ['', '本日17時までにSIをお送りください'], ['', '明日の朝までにご返信ください'], ['', 'お急ぎでお願いします'],
+    ['URGENT: booking', ''], ['', 'Please reply ASAP.'], ['', 'Kindly confirm by EOD'], ['', 'need this by tomorrow morning'], ['', '緊急のご連絡です'], ['', '早急にご対応ください']];
+  yes.forEach(([sj, b]) => ok(!!L.urgentWord(sj, b), '急ぎ：' + (sj || b)));
+  const no = [['', '取り急ぎご連絡まで。'], ['', '急ぎではありませんので、ご都合のよいときに。'], ['', 'お急ぎでなければ来週で結構です'], ['', 'Not urgent, no rush.'], ['', 'ETD 12/20 で確定しました'], ['', '明日、お電話します']];
+  no.forEach(([sj, b]) => ok(!L.urgentWord(sj, b), '急ぎでない：' + (sj || b)));
+  const base = { target: 'j:1', envFrom: '', files: [], skipped: [], trunc: false, nowIso: '2026-12-14T00:00:00.000Z', known: true };
+  let row = L.buildMailRow({ ...base, parsed: { from: { address: 'a@x.jp' }, subject: 'SI', text: '本日中にSIをお願いします。\n\n> 至急（前のメール）' } });
+  eq(row.mail.urg, { w: '本日中' }, '受け口：急ぎの言葉を mail.urg に');
+  row = L.buildMailRow({ ...base, parsed: { from: { address: 'a@x.jp' }, subject: 'Re: x', text: 'ok\n\n> 至急お願いします' } });
+  eq(row.mail.urg, undefined, '受け口：引用の中の言葉は見ない');
+  row = L.buildMailRow({ ...base, teamFrom: true, parsed: { from: { address: 'me@x.jp' }, subject: '至急', text: 'x' } });
+  eq(row.mail.urg, undefined, '受け口：自社の人のメールは急ぎにしない');
+  const body = 'CY カットが明日のため、本日中に VGM をお送りください。';
+  let a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'VGM を送る', by: '2026-12-14', quote: '本日中に VGM をお送りください。' } }, body, []);
+  eq(a.urg, { why: 'VGM を送る', by: '2026-12-14', q: '本日中に VGM をお送りください。' }, 'AI：急ぎ（根拠つき）');
+  a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'x', by: 'あした', quote: '本文に無い文' } }, body, []);
+  eq(a.urg, undefined, 'AI：根拠が本文に無い急ぎは捨てる');
+  a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'normal', reason: '', by: '', quote: '' } }, body, []);
+  eq(a.urg, undefined, 'AI：normal は急ぎにしない');
+  eq(L.MAIL_AI_SCHEMA.required.includes('urgent'), true, 'AI：返事の形に urgent');
+}
 { // 🤖 第 2 段：AI の下ごしらえと返事の整え方
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k' })[k]).ready, true, 'AI：共通の設定があれば使う');
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k', OPS_MAIL_AI: '0' })[k]).ready, false, 'AI：OPS_MAIL_AI=0 で止める');
@@ -165,6 +200,13 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(c.dls.map((x) => [x.k, x.d, x.t, x.g]), [['cy_cut', '2026-12-18', '12:00', -1]], 'AI：根拠が本文に無い・日付が変・種類が違うものは落とす');
   eq(c.steps.map((x) => [x.id, x.a, x.wn]), [['s1', 'done', ''], ['s3', 'wait', '山田様']], 'AI：一覧に無い作業は落とす');
   eq(c.sum, 'ブッキング確定・CY カット 12/18', 'AI：要点');
+  { // 📅 作業の期限（due）
+    const d = L.cleanMailAi({ summary: 'x', deadlines: [], changes: [], urgent: { level: 'normal', reason: '', by: '', quote: '' },
+      steps: [{ id: 's1', action: 'due', waiting_for: '', due: '2026-12-15', quote: 'ブッキング確定しました。' }, { id: 's3', action: 'due', waiting_for: '', due: '', quote: 'SI は追ってご連絡します。' },
+        { id: 's4', action: 'wait', waiting_for: '山田様', due: '2026-12-16', quote: 'SI は追ってご連絡します。' }] }, body, ['s1', 's3', 's4']);
+    eq(d.steps.map((x) => [x.id, x.a, x.due || '']), [['s1', 'due', '2026-12-15'], ['s4', 'wait', '2026-12-16']], 'AI：作業の期限（日付の無い due は落とす・待ちにも期限）');
+    ok(L.MAIL_AI_SCHEMA.properties.steps.items.required.includes('due') && /作業ごとの期限/.test(L.MAIL_AI_PROMPT), 'AI：作業の期限を読むように頼む');
+  }
   // ✏ メールに書いてあった変更
   const c2 = L.cleanMailAi({ summary: 'x', deadlines: [], steps: [], changes: [
     { item: 'ETD', from: '12/18', to: '12/20', quote: 'CY カットは 12/18 正午です。' },
@@ -192,6 +234,39 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   ok(/s1: ブッキング/.test(inp) && /（社外）/.test(inp) && !/a@b\.jp/.test(inp) && (inp.match(/<\/mail>/g) || []).length === 1, 'AI：渡す文（作業の一覧・社外・伏せ字・区切りを本文に入れさせない）');
 }
 
+// 🔀 別の案件のメールかもしれない（2026-12）
+{
+  eq(L.refTokens('Re: お見積の件 見積番号 10-261022-008', 'BK No: oney12345678 の件です。\nEXP2611303-00 と GIQ263926。\nTEL 03-1234-5678 〒100-0001 2026-12-15\nhttps://x.jp/ABC12345 a12345@x.jp ISO9001'),
+    ['10-261022-008', 'ONEY12345678', 'EXP2611303-00', 'GIQ263926'], '番号：ラベルつき・見積番号・英字＋数字を拾い、電話・郵便番号・日付・URL・アドレス・ISO は拾わない');
+  eq(L.refTokens('', 'PORT 12345 / PO 4500012345 / ＢＫ：ＡＢＣ１２３４５'), ['4500012345', 'ABC12345'], '番号：PORT は PO と見ない・全角もそろえる');
+  eq(L.subjKey('RE: Fwd: 【至急】 [EXT] ブッキング 依頼'), 'ブッキング依頼', '件名：Re・Fwd・【】・[] を外す');
+  const now = Date.parse('2026-12-15T00:00:00Z');
+  let s = L.strayOf({ cur: 'q:A', hits: [{ no: 'EXP1', t: 'q:B' }], nowMs: now });
+  eq(s, { why: ['ref'], refs: [{ no: 'EXP1', t: 'q:B' }] }, '別の案件：番号がほかの案件にだけある → ref');
+  eq(L.strayOf({ cur: 'q:A', hits: [{ no: 'EXP1', t: 'q:B' }, { no: 'EXP1', t: 'q:A' }], nowMs: now }), null, '別の案件：この案件にも同じ番号があれば印を付けない');
+  eq(L.strayOf({ cur: 'j:J1:S1', hits: [{ no: 'X1', t: 'j:J1' }, { no: 'Y1', t: 'q:P1' }], curAlt: ['q:P1'], nowMs: now }), null, '別の案件：便・同じ見積から作った進行は同じ案件');
+  eq(L.strayOf({ cur: 'q:A', hits: [{ no: 'S1', t: 'q:B' }, { no: 'S1', t: 'q:C' }, { no: 'S1', t: 'j:D' }], nowMs: now }), null, '別の案件：3 つ以上の案件に出る番号（署名など）は使わない');
+  const prior = [{ subject: 'Re: 12月 東京→上海 FCL', at: '2026-12-10T00:00:00Z' }];
+  eq(L.strayOf({ cur: 'q:A', subject: 'RE: 12月 東京→上海 FCL', prior, status: '失注', nowMs: now }), null, '別の案件：件名が同じなら終わった案件でも印を付けない');
+  s = L.strayOf({ cur: 'q:A', subject: '新規お見積依頼（大阪→釜山）', prior, status: '失注', nowMs: now });
+  ok(s && s.why.join() === 'old' && s.st === '失注' && s.days === 5, '別の案件：失注の案件に新しい件名 → old', s);
+  eq(L.strayOf({ cur: 'q:A', subject: '新規お見積依頼', prior, status: '受注', nowMs: now }), null, '別の案件：動いている案件の新しい件名だけでは付けない');
+  s = L.strayOf({ cur: 'q:A', subject: '新規お見積依頼', prior: [{ subject: 'x', at: '2026-10-01T00:00:00Z' }], status: '受注', nowMs: now });
+  ok(s && s.why.join() === 'old' && s.days >= 45, '別の案件：45 日以上動いていない案件に新しい件名 → old', s);
+  s = L.strayOf({ cur: 'q:A', subject: '新規', prior, status: '受注', allDone: true, nowMs: now });
+  ok(s && s.done === true, '別の案件：作業がすべて済んだ案件に新しい件名 → old', s);
+  eq(L.strayOf({ cur: 'q:A', subject: '新規', prior: [], status: '失注', nowMs: now }), null, '別の案件：前のやりとりが無ければ old は付けない');
+  ok(L.stAllDone({ s: [{ id: 'a', d: true }, { id: 'b', d: 1 }] }) && !L.stAllDone({ s: [{ id: 'a', d: true }, { id: 'b' }] }) && !L.stAllDone({ s: [] }), '作業がすべて済んだか');
+  ok(/お客様：A社/.test(L.caseInfoOf('q:1', { name: '上海 FCL', customer: 'A社', pol: '東京', pod: '上海' })) && /区間：東京 → 上海/.test(L.caseInfoOf('j:1', { title: 'x', data: { route: '東京 → 上海' } })), 'AI に渡す案件の手がかり');
+  const body = '新しく大阪から釜山へ LCL を出したいので見積をください。';
+  let a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'normal', reason: '', by: '', quote: '' }, other_case: { likely: true, reason: '別区間の新しい見積依頼', quote: '新しく大阪から釜山へ LCL を出したいので見積をください。' } }, body, []);
+  eq(a.other, { why: '別区間の新しい見積依頼', q: '新しく大阪から釜山へ LCL を出したいので見積をください。' }, 'AI：別の案件らしい（根拠が本文にある）');
+  a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], other_case: { likely: true, reason: 'x', quote: '本文に無い' } }, body, []);
+  ok(!a.other, 'AI：根拠が本文に無ければ捨てる');
+  ok(L.mailAiInput({ today: '2026-12-15', subject: 's', fromName: 'n', fromTeam: false, body: 'b', steps: [], two: false, caseInfo: 'お客様：A社' }).includes('<case>\nお客様：A社\n</case>'), 'AI：案件の手がかりを <case> で渡す');
+  ok(L.MAIL_AI_SCHEMA.required.includes('other_case'), 'AI：返事の形に other_case');
+}
+
 // ============ ② worker.js → index.ts ============
 let PM = null;
 try { PM = (await import(process.env.POSTAL_MIME ? pathToFileURL(path.join(process.env.POSTAL_MIME, 'src/postal-mime.js')).href : 'postal-mime')).default; } catch (e) { /* 無い */ }
@@ -217,6 +292,7 @@ else {
           select() { return api; }, order() { return api; }, limit() { return api; },
           eq(k, v) { f.push((r) => r[k] === v); return api; }, in(k, vs) { f.push((r) => vs.includes(r[k])); return api; },
           lt(k, v) { f.push((r) => r[k] < v); return api; },
+          is(k, v) { f.push((r) => (r[k] == null) === (v == null)); return api; },
           update(vals) { upd = vals; return api; },
           insert(row) {
             const res = (() => {
@@ -237,7 +313,7 @@ else {
         return api;
       },
       auth: { getUser: async (tok) => (tok === 'member-JWT' ? { data: { user: { email: 'Tanaka@x.jp' } }, error: null } : tok === 'stranger-JWT' ? { data: { user: { email: 'z@z.jp' } }, error: null } : { data: null, error: { message: 'bad' } }) },
-      rpc: async () => ({ data: !!opt.member, error: null }),
+      rpc: async (name, args) => (name === 'ops_mail_ref_hits' ? { data: opt.refHits ? opt.refHits(args.p_tokens) : [], error: null } : { data: !!opt.member, error: null }),
       storage: { from: () => ({ upload: async (p, blob) => { db.objects.push({ p, size: blob.size }); return { error: null }; }, remove: async (ps) => { db.objects = db.objects.filter((o) => !ps.includes(o.p)); return { error: null }; } }) },
     });
     const names = single ? [] : Object.keys(L);
@@ -319,12 +395,23 @@ else {
   const q2 = db.ops_chat.find((x) => x.mid === '<m21@cust.jp>') || { mail: {} };
   ok(/チャットに無いメール/.test(q2.mail.quoted) && !q2.mail.qdrop, '受け口：チャットに無いメールへの返信は引用を残す');
 
+  // ✓ チームの人が自分のメールソフトから返信（案件のアドレスを CC）→ 返信先のメールに「対応した」
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'tanaka@x.jp', raw: mime({ from: '"田中" <tanaka@x.jp>', mid: 'h40', reply: 'm20', text: '承知しました。' }) });
+  { const t0 = db.ops_chat.find((x) => x.mid === '<m20@cust.jp>') || {}; ok(t0.handled && t0.handled.by === 'tanaka@x.jp' && t0.handled.how === 'mail' && t0.urgent_ack && t0.urgent_ack.by === 'tanaka@x.jp', '受け口：チームの人の返信で、返信先のメールに「対応した（メール）」', JSON.stringify(t0.handled)); }
+  await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'h41', reply: 'm21', text: 'ふたたび。' }) });
+  { const t1 = db.ops_chat.find((x) => x.mid === '<m21@cust.jp>') || {}; ok(!t1.handled, '受け口：社外の人の返信では「対応した」にしない'); }
   // 7 日を過ぎた添付は、次にメールが届いたときに消す（行と名前は残す）
   const old = db.ops_chat[0];
   old.created_at = new Date(Date.now() - 8 * 86400000).toISOString();
   const oldPath = old.mail.files[0].p;
-  const nObj = db.objects.length;
+  // チャットから送ったメールに付けたファイル（kind='sent'）も同じく消す（2026-12）
+  db.objects.push({ p: 'out/q_B1/u1/1_quote.pdf' });
+  const oldSent = { id: 'sent-old', target: 'q:B1', kind: 'sent', body: 'x', created_at: new Date(Date.now() - 8 * 86400000).toISOString(), files_gone: false, mail: { files: [{ n: 'quote.pdf', s: 1, p: 'out/q_B1/u1/1_quote.pdf' }] } };
+  db.ops_chat.push(oldSent);
+  const nObj = db.objects.length - 1;
   await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm22', text: '新しいメール' }) });
+  ok(!db.objects.some((o) => o.p === 'out/q_B1/u1/1_quote.pdf') && oldSent.files_gone === true, '期限切れ：送ったメールの添付も消す');
+  db.ops_chat.splice(db.ops_chat.indexOf(oldSent), 1);
   ok(!db.objects.some((o) => o.p === oldPath), '期限切れ：古い添付を保存領域から消す');
   ok(old.files_gone === true && old.mail.files.length === 1, '期限切れ：行には消した印（名前は残す）');
   eq(db.objects.length, nObj, '期限切れ：新しいメールの添付は残る（1 つ増えて 1 つ減る）');
@@ -413,6 +500,52 @@ else {
     const dbO = { ops_mailboxes: [{ token: 'aioff12345', target: 'q:P1', active: true, trusted: [], ai_off: true }], ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets };
     await send(load(dbO, { ai: () => { calledO = true; return { summary: 'x', deadlines: [], steps: [] }; } }), { to: 'c-aioff12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'o1', text: 'CY カットは 12/18 です。' }) });
     ok(dbO.ops_chat.length === 1 && !calledO && dbO.ops_chat[0].ai && dbO.ops_chat[0].ai.skip === 'off', 'AI に読ませない案件：渡さず skip=off を書く', dbO.ops_chat[0] && dbO.ops_chat[0].ai);
+    // 🔀 別の案件のメールかもしれない（2026-12）
+    {
+      const QA = '11111111-1111-4111-8111-111111111111', QB = '22222222-2222-4222-8222-222222222222';
+      const dbR = { ops_mailboxes: [{ token: 'stray12345', target: 'q:' + QA, active: true, trusted: [] }, { token: 'strayb1234', target: 'q:' + QB, active: true, trusted: [], ai_off: false }],
+        ops_chat: [{ id: 'old1', target: 'q:' + QA, kind: 'mail', body: '前の件', mail: { from: 'yamada@cust.jp', subject: '12月 東京→上海 FCL' }, mid: 'p1', created_by: 'yamada@cust.jp', created_at: '2026-12-10T00:00:00Z' }],
+        allowed_emails: [{ email: 'tanaka@x.jp' }], objects: [],
+        quote_presets: [{ id: QA, status: '失注', name: '上海 FCL', customer: 'A社', data: { fields: {} } }, { id: QB, status: '受注', name: '釜山 LCL', customer: 'A社', data: { fields: { 'qf-ops': JSON.stringify({ tpl: 'exp-lcl', s: [{ id: 'b1', l: 'ブッキング' }] }) } } }] };
+      let askedTokens = null, sentR = '';
+      const refHits = (tk) => { askedTokens = tk; return tk.includes('EXP2612999-00') ? [{ no: 'EXP2612999-00', t: 'q:' + QB, alt: null }] : []; };
+      const hR = load(dbR, { refHits, ai: (t) => { if (/<log>/.test(t)) return { headline: 'h', done: [], wait: [], next: [] }; sentR = t; return { summary: '釜山の件', deadlines: [], steps: [], changes: [], urgent: { level: 'normal', reason: '', by: '', quote: '' }, other_case: { likely: false, reason: '', quote: '' } }; } });
+      await send(hR, { to: 'c-stray12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: '"山田" <yamada@cust.jp>', mid: 'r1', subject: 'Re: 12月 東京→上海 FCL', text: 'EXP2612999-00 の件、搬入日を教えてください。' }) });
+      let m = dbR.ops_chat.find((r) => String(r.mid).includes('r1@'));
+      ok(askedTokens && askedTokens.includes('EXP2612999-00'), '別の案件：本文の番号で照らし合わせる', askedTokens);
+      ok(m && m.mail.stray && m.mail.stray.why.join() === 'ref' && m.mail.stray.refs[0].t === 'q:' + QB, '別の案件：ほかの案件の番号 → mail.stray（ref・移す先の候補）', m && m.mail.stray);
+      await send(hR, { to: 'c-stray12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: '"山田" <yamada@cust.jp>', mid: 'r2', subject: '新規お見積依頼（大阪→釜山）', text: 'よろしくお願いします。' }) });
+      m = dbR.ops_chat.find((r) => String(r.mid).includes('r2@'));
+      ok(m && m.mail.stray && m.mail.stray.why.join() === 'old' && m.mail.stray.st === '失注', '別の案件：失注の案件に新しい件名 → old', m && m.mail.stray);
+      await send(hR, { to: 'c-stray12345@fwd-mail.com', from: 'tanaka@x.jp', raw: mime({ from: 'tanaka@x.jp', mid: 'r3', subject: '社内メモ', text: 'EXP2612999-00 を確認' }) });
+      m = dbR.ops_chat.find((r) => String(r.mid).includes('r3@'));
+      ok(m && !m.mail.stray, '別の案件：チームの人のメールには付けない');
+      ok(logs.some((l) => /"event":"mail_stray"/.test(l)), '別の案件：記録に残す（番号は出さない）');
+      ok(!logs.filter((l) => /mail_stray/.test(l)).join().includes('EXP2612999'), '別の案件：記録に番号を出さない');
+      const post = (hh, body, tok) => hh(new Request('https://x.supabase.co/functions/v1/ops-mail-in', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json', origin: 'http://localhost:8080' }, tok ? { authorization: 'Bearer ' + tok } : {}), body: JSON.stringify(body) }));
+      const r1 = dbR.ops_chat.find((r) => String(r.mid).includes('r1@'));
+      r1.id = '33333333-3333-4333-8333-333333333333'; r1.ai = { sum: 'x', dls: [], steps: [] };
+      let rs = await post(hR, { op: 'move', id: r1.id, to: 'q:' + QB }, '');
+      eq(rs.status, 401, '移す：ログインしていなければ断る');
+      const hM = load(dbR, { member: true, refHits, ai: (t) => { if (/<log>/.test(t)) return { headline: 'h', done: [], wait: [], next: [] }; sentR = t; return { summary: '釜山の件', deadlines: [], steps: [], changes: [], urgent: { level: 'normal', reason: '', by: '', quote: '' }, other_case: { likely: false, reason: '', quote: '' } }; } });
+      rs = await post(hM, { op: 'move', id: r1.id, to: 'q:99999999-9999-4999-8999-999999999999' }, 'member-JWT');
+      eq(rs.status, 404, '移す：無い案件へは移さない');
+      rs = await post(hM, { op: 'move', id: r1.id, to: 'q:' + QA }, 'member-JWT');
+      eq(rs.status, 400, '移す：同じ案件へは移さない');
+      sentR = '';
+      rs = await post(hM, { op: 'move', id: r1.id, to: 'q:' + QB }, 'member-JWT');
+      let js = await rs.json();
+      ok(rs.status === 200 && r1.target === 'q:' + QB && r1.mail.moved && r1.mail.moved.from === 'q:' + QA && r1.mail.moved.by === 'tanaka@x.jp' && !r1.mail.stray, '移す：target を変え、どこから・だれが移したかを残す', [r1.target, r1.mail]);
+      ok(r1.ai && r1.ai.sum === '釜山の件' && /b1: ブッキング/.test(sentR) && /件名：釜山 LCL/.test(sentR), '移す：移した先の作業と案件の手がかりで AI が読み直す', [r1.ai, sentR.slice(0, 300)]);
+      const r2 = dbR.ops_chat.find((r) => String(r.mid).includes('r2@'));
+      r2.id = '44444444-4444-4444-8444-444444444444';
+      rs = await post(hM, { op: 'strayok', id: r2.id }, 'member-JWT');
+      ok(rs.status === 200 && r2.mail.strayOk && r2.mail.strayOk.by === 'tanaka@x.jp' && r2.mail.stray, '合っている：mail.strayOk を残す（印の理由は残す）', r2.mail);
+      rs = await post(hM, { op: 'strayok', id: r2.id, undo: true }, 'member-JWT');
+      ok(rs.status === 200 && !r2.mail.strayOk, '合っている：取り消せる');
+      rs = await post(hM, { op: 'move', id: 'abc', to: 'q:' + QB }, 'member-JWT');
+      eq(rs.status, 400, '移す：形の違う頼みは断る');
+    }
   }
 
   const db2 = { ops_mailboxes: db.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [] };

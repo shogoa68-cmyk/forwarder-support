@@ -201,6 +201,17 @@ export function normMid(v: unknown): string {
   const m = s.match(/<[^<>\s]+>/);
   return (m ? m[0] : s).toLowerCase();
 }
+// チームの人が（自分のメールソフトから案件のアドレスを CC に入れて）返信したとき、返信先のメール（社外から届いたもの）の id。
+// そのメールに「対応した（how='mail'）」を記録する（2026-12）。返信先が分からない・チャットに無い・チームの人が送ったメールなら ''
+export function repliedMailId(parsed: any, prior: { id?: string; kind?: string; mid?: unknown; mail?: any }[], teamEmails: string[]): string {
+  const r = normMid(parsed && parsed.inReplyTo);
+  if (!r) return '';
+  const T = (teamEmails || []).map(normAddr);
+  const hit = (prior || []).find((p) => p && p.kind === 'mail' && p.id && normMid(p.mid) === r);
+  if (!hit) return '';
+  if (hit.mail && T.includes(normAddr(hit.mail.from))) return '';
+  return String(hit.id);
+}
 export function replyToKnown(parsed: any, priorMids: unknown[]): boolean {
   const r = normMid(parsed && parsed.inReplyTo);
   if (!r) return false;
@@ -256,6 +267,31 @@ export function payChange(subject: unknown, body: unknown): boolean {
   return PAY_RES.some((re) => re.test(t));
 }
 
+// ---------- 急ぎの対応を求めるメール（2026-12） ----------
+// 言葉だけで見る（AI なし＝見積の段階・機密の印のメールにも効く）。打ち消し（急ぎではありません 等）と、結びの「取り急ぎ」は除く。
+// js/quote/ops-urgent.js の URG_RES と同じ決まり
+const URG_NEG = /(至急|急ぎ|急ぐ|お急ぎ)(では|じゃ)?(ない|なく|ありません|ございません|ません)|お急ぎでなければ|お急ぎでない|急ぎませんので|取り急ぎ|\bnot\s+(?:urgent|in\s+a\s+(?:rush|hurry))\b|\bno\s+(?:rush|hurry)\b|\bnon[-\s]?urgent\b/gi;
+const URG_RES: [RegExp, string][] = [
+  [/大至急|至急/, '至急'],
+  [/緊急/, '緊急'],
+  [/(お)?急ぎ(で|の|ます|ください|下さい|願|いただ|頂)/, '急ぎ'],
+  [/早急に/, '早急に'],
+  [/(本日|今日)(中|じゅう)/, '本日中'],
+  [/(本日|今日)の?\s*\d{1,2}\s*(時|:|：)\d{0,2}\s*(まで|迄)/, '本日の締め切り'],
+  [/(明朝|明日の?(朝|午前|午前中|昼|正午|中)?)\s*(\d{1,2}\s*(時|:|：)\d{0,2})?\s*(まで|迄)に?/, '明日まで'],
+  [/今すぐ|ただちに|直ちに/, '今すぐ'],
+  [/\burgent(ly)?\b|\burgency\b/i, 'URGENT'],
+  [/\basap\b|\bas\s+soon\s+as\s+possible\b/i, 'ASAP'],
+  [/\bimmediate(ly)?\b/i, 'immediately'],
+  [/\b(by|before)\s+(today|tonight|eod|cob|end\s+of\s+(the\s+)?(day|business))\b/i, 'by today'],
+  [/\b(by|before)\s+tomorrow(\s+(morning|noon|am))?\b/i, 'by tomorrow'],
+];
+export function urgentWord(subject: unknown, body: unknown): string {
+  const t = (String(subject == null ? '' : subject) + '\n' + String(body == null ? '' : body)).replace(URG_NEG, ' ');
+  for (const [re, w] of URG_RES) if (re.test(t)) return w;
+  return '';
+}
+
 export function buildMailRow(p: {
   target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean; priorBodies?: unknown[]; teamFrom?: boolean;
 }): any {
@@ -289,6 +325,7 @@ export function buildMailRow(p: {
       auth,   // 送信元の確かめ（SPF・DKIM・DMARC）
       replyTo: addrList(e.replyTo).slice(0, 5),   // ［返信］の行き先（差出人と違う会社ならすり替えの警告）
       pay: payChange(e.subject, sg.body),          // 振込先・口座の変更の話（警告・AI の自動反映をしない）
+      urg: (() => { const w = p.teamFrom ? '' : urgentWord(e.subject, sg.body); return w ? { w } : undefined; })(),   // 急ぎの言葉（自社の人のメールは除く）
       qdrop: !!(p.dropQuoted && sp.quoted),
       sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
@@ -358,10 +395,96 @@ export function stOfCase(target: string, row: any): any {
 export function aiSkipQuote(target: string, st: any): boolean {
   return String(target || '').startsWith('q:') && !st;
 }
+// AI に渡す案件の手がかり（お客様・区間・輸送・件名）。中身の金額などは渡さない
+export function caseInfoOf(target: string, row: any): string {
+  if (!row) return '';
+  const a: string[] = [];
+  const put = (k: string, v: unknown) => { const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); if (t) a.push(k + '：' + t.slice(0, 80)); };
+  if (String(target).startsWith('q:')) { put('件名', row.name); put('お客様', row.customer); put('積み地', row.pol); put('揚げ地', row.pod); put('輸送', row.transport_mode); }
+  else { put('件名', row.title); put('お客様', row.customer); put('区間', row.data && typeof row.data.route === 'string' ? row.data.route : ''); put('輸送', row.data && row.data.mode); }
+  return a.join('\n');
+}
 export function caseRef(target: string): { table: string; id: string } | null {
   const m = /^(q|j):([^:]+)/.exec(String(target || ''));
   if (!m) return null;
   return m[1] === 'q' ? { table: 'quote_presets', id: m[2] } : { table: 'ops_jobs', id: m[2] };
+}
+
+// ============================================================
+// 🔀 別の案件のメールかもしれない（2026-12）
+//   社外の人が、前の案件のメールに返信する形で別の話を送ってくることがある。次のどちらかなら mail.stray に印を付ける
+//   （AI の自動反映を止め、画面で［○○へ移す］［この案件で合っている］を出す）。
+//   ① ref：本文・件名の番号（見積番号・REF・B/L・ブッキングなど）が、ほかの案件の番号・ほかの案件のチャットにあり、この案件には無い
+//   ② old：件名がこれまでのやりとりと違い、この案件が終わっている（失注・辞退・作業がすべて済み）か、最後のやりとりから STRAY_OLD_DAYS 日以上
+//   ③ ai（AI が読めた案件だけ）：AI が「この案件とは別の貨物・別の依頼」と判断（ai.other・根拠が本文にあるときだけ）＝ cleanMailAi
+// ============================================================
+export const STRAY_OLD_DAYS = 45;
+export const STRAY_CLOSED = ['失注', '辞退', 'done', 'closed', 'archived', '完了'];
+const REF_LABEL = /(?:\bBKG|\bBK|BOOKING|\bH?B\/L|\bM?B\/L|\bHBL|\bMBL|\bBL|\bH?AWB|\bMAWB|\bREF|\bINV(?:OICE)?|\bP\/?O|見積|ブッキング|案件|注文|インボイス)(?:\s*(?:NO\.?|NUMBER|#|番号)|(?![A-Z]))\s*[:：#.]?\s*([A-Z0-9][A-Z0-9\-\/]{4,24})/gi;
+const REF_MIX = /\b[A-Z]{2,}[A-Z0-9]*\d[A-Z0-9]*(?:-[A-Z0-9]+)*\b/g;   // 英字＋数字（EXP2611303-00・GIQ263926・ONEYTYOD12345 など）
+const REF_QNO = /\b\d{2}-\d{6}-\d{3}\b/g;                                  // このアプリの見積番号（10-261022-008）
+const digits = (t: string) => (t.match(/\d/g) || []).length;
+function refOk(t: string): boolean {
+  if (t.length < 5 || t.length > 25 || digits(t) < 4) return false;
+  if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(t) || /^\d{3}-\d{4}$/.test(t) || /^0\d{1,4}-\d{1,4}-\d{3,4}$/.test(t)) return false;   // 日付・郵便番号・電話
+  if (/^(ISO|JIS|UTF|RFC|COVID|TEL|FAX)/.test(t)) return false;
+  return true;
+}
+// 本文・件名から、案件の番号らしい文字を拾う（8 つまで・大文字）
+export function refTokens(subject: unknown, body: unknown): string[] {
+  const text = (String(subject == null ? '' : subject) + '\n' + String(body == null ? '' : body))
+    .replace(/https?:\/\/\S+/gi, ' ').replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, ' ')
+    .replace(/[Ａ-Ｚａ-ｚ０-９－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).toUpperCase();
+  const out: string[] = [];
+  const add = (t: string) => { const v = t.replace(/[-/.]+$/, ''); if (refOk(v) && !out.includes(v)) out.push(v); };
+  for (const m of text.matchAll(REF_LABEL)) add(m[1]);
+  for (const m of text.matchAll(REF_QNO)) add(m[0]);
+  for (const m of text.matchAll(REF_MIX)) add(m[0]);
+  return out.slice(0, 8);
+}
+// 件名をくらべる形（Re:・Fwd:・【…】・[…] を外す・空白をつめる・小文字）
+export function subjKey(s: unknown): string {
+  let t = String(s == null ? '' : s).normalize('NFKC');
+  for (let i = 0; i < 6; i++) { const n = t.replace(/^\s*(?:(?:re|fw|fwd|aw|wg|sv|返信|転送)\s*(?:\[\d+\])?\s*[:：]\s*|\[[^\]]*\]\s*|【[^】]*】\s*)/i, ''); if (n === t) break; t = n; }
+  return t.replace(/\s+/g, '').toLowerCase();
+}
+export const caseKey = (t: unknown) => String(t || '').split(':').slice(0, 2).join(':');
+// 作業がすべて済んでいる（作業が 1 つ以上ある）
+export function stAllDone(st: any): boolean {
+  const s = st && Array.isArray(st.s) ? st.s.filter((x: any) => x && x.id) : [];
+  return s.length > 0 && s.every((x: any) => !!x.d);
+}
+export function strayOf(p: { cur: string; curAlt?: string[]; hits?: { no: string; t: string; alt?: string | null }[]; subject?: string;
+  prior?: { subject?: string; at?: string }[]; status?: string; allDone?: boolean; nowMs: number }): any {
+  const own = new Set([caseKey(p.cur), ...(p.curAlt || []).filter(Boolean)]);
+  const hits = (p.hits || []).filter((h) => h && h.no && h.t);
+  const isOwn = (h: any) => own.has(caseKey(h.t)) || (!!h.alt && own.has(h.alt));
+  const ownNo = new Set(hits.filter(isOwn).map((h) => h.no));
+  // 3 つ以上の案件に出てくる番号は、署名・会社の決まった番号などとみなして使わない
+  const spread = new Map<string, Set<string>>();
+  for (const h of hits) { const v = spread.get(h.no) || new Set<string>(); v.add(caseKey(h.t)); spread.set(h.no, v); }
+  const refs: { no: string; t: string }[] = [];
+  for (const h of hits) {
+    if (isOwn(h) || ownNo.has(h.no) || (spread.get(h.no) as Set<string>).size > 2) continue;
+    const t = caseKey(h.t);
+    if (!/^(q|j):[^\s:]{1,190}$/.test(t) || refs.some((r) => r.t === t)) continue;
+    refs.push({ no: h.no, t });
+    if (refs.length >= 3) break;
+  }
+  const why: string[] = [];
+  if (refs.length) why.push('ref');
+  const prior = (p.prior || []).filter((x) => x);
+  const k = subjKey(p.subject);
+  let days = 0;
+  if (prior.length && k) {
+    const same = prior.some((x) => { const pk = subjKey(x.subject); return !!pk && (pk === k || (pk.length >= 6 && k.includes(pk)) || (k.length >= 6 && pk.includes(k))); });
+    const last = Math.max(...prior.map((x) => new Date(String(x.at || '')).getTime()).filter((n) => !isNaN(n)), 0);
+    days = last ? Math.floor((p.nowMs - last) / 86400000) : 0;
+    const closed = STRAY_CLOSED.includes(String(p.status || '')) || !!p.allDone;
+    if (!same && (closed || days >= STRAY_OLD_DAYS)) why.push('old');
+  }
+  if (!why.length) return null;
+  return Object.assign({ why, refs }, why.includes('old') ? { st: String(p.status || '').slice(0, 20), done: !!p.allDone, days } : {});
 }
 
 export const MAIL_AI_PROMPT = [
@@ -373,10 +496,18 @@ export const MAIL_AI_PROMPT = [
   '  leg は往復の案件で往路なら out、復路なら back、分からない・往復でないなら空。',
   '・steps：作業の一覧（id: 名前）のうち、このメールで「済んだ」と分かる作業は action=done、相手の返事・対応を待つ状態になった作業は action=wait。',
   '  wait のときは waiting_for に待っている相手（会社名か人の名前を短く。メールに書いてある書き方で）。一覧に無い作業は書かない。',
+  '  作業ごとの期限（例「12/18 までに INV をお送りください」「SI は 20 日までに」）が書いてあれば、その作業の due に YYYY-MM-DD（年の決め方は deadlines と同じ）。',
+  '  済み・返事待ちではなく期限だけ分かったときは action=due。期限が書いていなければ due は空。締め切り（deadlines）と同じ日付でも、作業の期限としてはっきり書いてあれば入れてよい。',
   '・quote（根拠）は、そう判断したメール本文の文を、1 文字も変えずにそのまま写す（80 文字まで）。写せないものは書き出さない。',
   '・changes：このメールで、前の予定・条件から変わったこと（ETD・ETA・船名・カット日・本数・重さ・料金・届け先など）。',
   '  item は短い名前（例「ETD」「20ft の本数」「海上運賃」）、from は前の値（メールに書いてなければ空）、to は新しい値。決まっていない話・質問は書かない。',
   '・summary は、このメールの要点を日本語で 1 文（60 文字まで）。',
+  '・urgent：このメールで相手が「こちらに急いだ対応・返事」を求めているか。level は high（今日中・明日の朝まで・至急・締め切りがおよそ 2 日以内 など）か normal。',
+  '  high のときだけ、reason にこちらがすること（日本語 30 文字まで）、by にその期限（YYYY-MM-DD・無ければ空）、quote に根拠の文（本文のまま・80 文字まで）。normal のときは reason・by・quote を空にする。',
+  '  あいさつの「取り急ぎ」や、急がないと書いてあるものは normal。',
+  '・other_case：このメールが、<case> の案件とは別の貨物・別の船積み・新しい見積依頼など、別の案件の話に見えるか。',
+  '  はっきり別の話だと分かるときだけ likely=true にし、reason にそう思う理由（日本語 40 文字まで）、quote に根拠の文（本文のまま・80 文字まで）。',
+  '  同じ案件の続き・分からないときは likely=false（reason・quote は空）。<case> が無いときは likely=false。',
 ].join('\n');
 export const MAIL_AI_SCHEMA = {
   type: 'object',
@@ -386,21 +517,28 @@ export const MAIL_AI_SCHEMA = {
       type: { type: 'string', enum: [...AI_DL] }, leg: { type: 'string', enum: ['out', 'back', ''] }, date: { type: 'string' }, time: { type: 'string' }, quote: { type: 'string' },
     }, required: ['type', 'leg', 'date', 'time', 'quote'], additionalProperties: false } },
     steps: { type: 'array', items: { type: 'object', properties: {
-      id: { type: 'string' }, action: { type: 'string', enum: ['done', 'wait'] }, waiting_for: { type: 'string' }, quote: { type: 'string' },
-    }, required: ['id', 'action', 'waiting_for', 'quote'], additionalProperties: false } },
+      id: { type: 'string' }, action: { type: 'string', enum: ['done', 'wait', 'due'] }, waiting_for: { type: 'string' }, due: { type: 'string' }, quote: { type: 'string' },
+    }, required: ['id', 'action', 'waiting_for', 'due', 'quote'], additionalProperties: false } },
     changes: { type: 'array', items: { type: 'object', properties: {
       item: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, quote: { type: 'string' },
     }, required: ['item', 'from', 'to', 'quote'], additionalProperties: false } },
+    urgent: { type: 'object', properties: {
+      level: { type: 'string', enum: ['high', 'normal'] }, reason: { type: 'string' }, by: { type: 'string' }, quote: { type: 'string' },
+    }, required: ['level', 'reason', 'by', 'quote'], additionalProperties: false },
+    other_case: { type: 'object', properties: {
+      likely: { type: 'boolean' }, reason: { type: 'string' }, quote: { type: 'string' },
+    }, required: ['likely', 'reason', 'quote'], additionalProperties: false },
   },
-  required: ['summary', 'deadlines', 'steps', 'changes'],
+  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case'],
   additionalProperties: false,
 };
 // AI に渡す文
-export function mailAiInput(p: { today: string; subject: string; fromName: string; fromTeam: boolean; body: string; steps: { id: string; l: string }[]; two: boolean }): string {
+export function mailAiInput(p: { today: string; subject: string; fromName: string; fromTeam: boolean; body: string; steps: { id: string; l: string }[]; two: boolean; caseInfo?: string }): string {
   const list = p.steps.length ? p.steps.map((x) => x.id + ': ' + x.l).join('\n') : '（なし）';
   const types = AI_DL.map((k) => k + '＝' + AI_DL_NAMES[k]).join('／');
   return 'today（今日の日付）：' + p.today + '\n往復の案件：' + (p.two ? 'はい' : 'いいえ') + '\n締め切りの type：' + types +
     '\n作業の一覧（まだ済んでいないもの）：\n' + list +
+    (p.caseInfo ? '\n\n<case>\n' + maskForAi(p.caseInfo).replace(/<\/?(case|mail)>/gi, '').slice(0, 400) + '\n</case>' : '') +
     '\n\n<mail>\n件名：' + maskForAi(p.subject).slice(0, 200) + '\n差出人：' + maskForAi(p.fromName).slice(0, 80) + (p.fromTeam ? '（自社のメンバー）' : '（社外）') +
     '\n本文：\n' + maskForAi(p.body).replace(/<\/?mail>/gi, '').slice(0, AI_MAX_TEXT) + '\n</mail>';
 }
@@ -409,7 +547,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[] } {
+export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -422,16 +560,26 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): 
   }).filter((x: any) => { const key = x.k + '|' + x.g; if (!x.k || !x.d || !x.q || seen.has(key)) return false; seen.add(key); return true; });
   const ids = new Set(stepIds);
   const sseen = new Set<string>();
-  const steps = (Array.isArray(o.steps) ? o.steps : []).slice(0, 30).map((x: any) => ({
-    id: String(x && x.id || ''), a: x && x.action === 'done' ? 'done' : x && x.action === 'wait' ? 'wait' : '',
-    wn: x && x.action === 'wait' ? squash(x.waiting_for).slice(0, 40) : '', q: qOk(x && x.quote),
-  })).filter((x: any) => { if (!x.a || !ids.has(x.id) || !x.q || sseen.has(x.id)) return false; sseen.add(x.id); return true; });
+  // 📅 due＝作業の期限（2026-12）。期限だけ分かったときは a='due'（日付が無ければ捨てる）
+  const steps = (Array.isArray(o.steps) ? o.steps : []).slice(0, 30).map((x: any) => {
+    const due = isYmdStr(x && x.due) ? String(x.due) : '';
+    const a = x && x.action === 'done' ? 'done' : x && x.action === 'wait' ? 'wait' : x && x.action === 'due' && due ? 'due' : '';
+    return Object.assign({ id: String(x && x.id || ''), a, wn: x && x.action === 'wait' ? squash(x.waiting_for).slice(0, 40) : '', q: qOk(x && x.quote) }, due ? { due } : {});
+  }).filter((x: any) => { if (!x.a || !ids.has(x.id) || !x.q || sseen.has(x.id)) return false; sseen.add(x.id); return true; });
   // ✏ メールに書いてあった変更（前→後）。根拠が本文に無いもの・新しい値が無いものは捨てる（作業カードへは入れない＝履歴に並べるだけ）
   const cseen = new Set<string>();
   const chg = (Array.isArray(o.changes) ? o.changes : []).slice(0, 12).map((x: any) => ({
     i: squash(x && x.item).slice(0, 30), f: squash(x && x.from).slice(0, 60), t: squash(x && x.to).slice(0, 60), q: qOk(x && x.quote),
   })).filter((x: any) => { const key = x.i + '|' + x.t; if (!x.i || !x.t || !x.q || x.f === x.t || cseen.has(key)) return false; cseen.add(key); return true; });
-  return { sum: squash(o.summary).slice(0, 80), dls, steps, chg };
+  // 🔥 急ぎ（根拠が本文に無いものは捨てる）
+  const u = o.urgent && typeof o.urgent === 'object' ? o.urgent : null;
+  const uq = u && u.level === 'high' ? qOk(u.quote) : '';
+  const urg = uq ? { why: squash(u.reason).slice(0, 40), by: isYmdStr(u.by) ? String(u.by) : '', q: uq } : null;
+  // 🔀 別の案件の話に見える（根拠が本文に無いものは捨てる）
+  const oc = o.other_case && typeof o.other_case === 'object' ? o.other_case : null;
+  const oq = oc && oc.likely === true ? qOk(oc.quote) : '';
+  const other = oq ? { why: squash(oc.reason).slice(0, 50), q: oq } : null;
+  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {});
 }
 
 // ============================================================

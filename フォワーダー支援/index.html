@@ -40,6 +40,7 @@
 <link rel="stylesheet" href="css/road-hints.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/cal-ai.css">
+<link rel="stylesheet" href="css/ship-doc-ai.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
 <link rel="stylesheet" href="css/org-teams.css">
@@ -93,6 +94,7 @@
 <link rel="stylesheet" href="css/email-import-a.css">
 <link rel="stylesheet" href="css/return-nav.css">
 <link rel="stylesheet" href="css/ux.css">
+<link rel="stylesheet" href="css/cancel-policy.css">
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
    ?theme=industry / ?theme=classic のURLパラメータでも一時的に切替可（localStorage に保存される）。 */
@@ -2983,6 +2985,7 @@
             <input type="hidden" id="qf-ops" value="" />
             <input type="hidden" id="qf-core-ref2" value="" />
             <input type="hidden" id="qf-cp-keys" value="" />
+            <input type="hidden" id="qf-ship-docs" value="" />
             <div class="qv-panel" id="qvPanel" hidden></div>
             <input type="hidden" id="qf-revision-baseline" />
           </div>
@@ -4115,6 +4118,7 @@
                             onchange="if(this.value){sortBy(this.value);this.value=''}">
                       <option value="">🔀 並び替え…</option>
                       <option value="category">🗂️ カテゴリー順</option>
+                      <option value="name">🔤 品名順</option>
                       <option value="currency">💱 通貨毎</option>
                       <option value="unit">📦 単位毎</option>
                       <option value="tax">✱ 課税順（課税→非課税）</option>
@@ -5338,6 +5342,8 @@
 <script src="js/quote/ops-sender.js"></script>
 <script src="js/quote/ops-progress.js"></script>
 <script src="js/quote/ops-mail.js"></script>
+<script src="js/quote/ops-urgent.js"></script>
+<script src="js/quote/ops-newmail.js"></script>
 <script src="js/quote/help-req.js"></script>
 <script src="js/quote/case-priority.js"></script>
 <script src="js/quote/users.js"></script>
@@ -5392,9 +5398,13 @@
 <script src="js/tweaks.js"></script>
 <script src="js/ui-mode.js"></script>
 <script src="js/bookmarks.js"></script>
+<!-- 📜 船会社のキャンセル規定（リンク集の会社カード・AI で表に要約）。js/cancel-policy.js・SQL は docs/sql/carrier-cancel-policies.sql -->
+<script src="js/cancel-policy.js"></script>
 <script src="js/calendar.js"></script>
 <!-- 🤖 お知らせの文・画像から日付を読み取って、カレンダー・進行管理の締め切りへ登録する（js/cal-ai.js） -->
 <script src="js/cal-ai.js"></script>
+<!-- 🚢 SI（船積依頼書）を AI で読み、確かめて案件に保存する（js/ship-doc-ai.js） -->
+<script src="js/ship-doc-ai.js"></script>
 <script src="js/similar-quotes.js"></script>
 <script src="js/quote/scenario.js"></script>
 <script src="js/quote/compare.js"></script>
@@ -5462,6 +5472,7 @@
 <script src="js/customer-card.js"></script>
 <script src="js/master-tabs.js"></script>
 <script src="js/master-twin.js"></script>
+<script src="js/master-agent.js"></script>
 <script src="js/master-card.js"></script>
 <script src="js/fix-hub.js"></script>
 <script src="js/master-marks.js"></script>

@@ -28,15 +28,23 @@ create function public.get_my_role() returns text language sql security definer 
   $f$ select role from public.allowed_emails where email = lower(coalesce(auth.jwt() ->> 'email','')) $f$;
 create schema storage;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
-create table storage.objects (id serial primary key, bucket_id text, name text, metadata jsonb);
+create table storage.objects (id serial primary key, bucket_id text, name text, metadata jsonb, owner_id text default (auth.jwt() ->> 'sub'));
 alter table storage.objects enable row level security;
 grant usage on schema auth, public, storage to anon, authenticated, service_role;
-grant select on storage.objects to authenticated;
+grant select, insert, delete on storage.objects to authenticated;
+grant usage, select on sequence storage.objects_id_seq to authenticated;
+create function auth.uid() returns uuid language sql stable as $f$ select nullif(auth.jwt() ->> 'sub','')::uuid $f$;
+grant execute on function auth.uid() to anon, authenticated, service_role;
 grant execute on function auth.jwt() to anon, authenticated, service_role;
 grant execute on function public.is_team_member(), public.get_my_role() to anon, authenticated, service_role;
 insert into public.allowed_emails values ('admin@example.com','admin'), ('member@example.com','member');
 alter default privileges in schema public grant all on tables to anon, authenticated;
 create publication supabase_realtime;
+create table public.app_settings (key text primary key, value jsonb not null default '{}'::jsonb);
+create table public.quote_presets (id uuid primary key, name text, ref text, status text, data jsonb);
+create table public.ops_jobs (id uuid primary key, title text, status text, preset_id uuid, data jsonb);
+revoke all on public.app_settings from anon, authenticated;
+insert into public.app_settings values ('mail_brand', '{"company":"JCT"}');
 SQL
 
 for i in 1 2; do $PSQL -f "$ROOT/docs/sql/ops-mail.sql" >/dev/null; done
@@ -104,11 +112,73 @@ check "チーム外は変更履歴を書けない" "new row violates row-level s
 check "チーム外は変更履歴を読めない" "0" "$(as authenticated stranger@example.com "select count(*) from ops_change_log;")"
 check "anon は変更履歴を読めない" "permission denied" "$(as anon x@x "select count(*) from ops_change_log;" | err)"
 
+# ⑥ 急ぎのメールの「対応した」
+MID=$(as service_role '' "insert into ops_chat(target,kind,body,mail) values ('q:9','mail','至急お願いします','{\"urg\":{\"w\":\"至急\"}}') returning id;" | head -1)
+check "メンバーは［対応した］を押せる（押した人はサーバーが決める）" "member@example.com" "$(as authenticated member@example.com "select ops_chat_urgent_ack('$MID')->>'by';")"
+check "押した記録が残る" "member@example.com" "$($PSQL -At -c "select urgent_ack->>'by' from ops_chat where id='$MID';")"
+check "戻せる" "t" "$(as authenticated member@example.com "select ops_chat_urgent_ack('$MID', true) is null;")"
+check "戻すと記録が消える" "t" "$($PSQL -At -c "select urgent_ack is null from ops_chat where id='$MID';")"
+check "チーム外は押せない" "ops_chat_urgent_ack: not a team member" "$(as authenticated stranger@example.com "select ops_chat_urgent_ack('$MID');" | sed -E 's/^ERROR:  //')"
+check "anon は押せない" "permission denied" "$(as anon x@x "select ops_chat_urgent_ack('$MID');" | err)"
+check "画面からは urgent_ack を直接直せない" "permission denied" "$(as authenticated member@example.com "update ops_chat set urgent_ack='{}' where id='$MID';" | err)"
+
+# ⑦ 新着メールの「読んだ」記録
+check "メンバーは自分の読んだ記録を書ける" "1" "$(as authenticated member@example.com "insert into ops_mail_reads(email,target,seen_at) values ('member@example.com','q:9',now()) on conflict (email,target) do update set seen_at=excluded.seen_at returning 1;")"
+check "同じ案件は 1 行（上書き）" "1" "$(as authenticated member@example.com "insert into ops_mail_reads(email,target,seen_at) values ('member@example.com','q:9',now()) on conflict (email,target) do update set seen_at=excluded.seen_at returning 1;")"
+check "ほかの人の名前では書けない" "new row violates row-level security policy" "$(as authenticated member@example.com "insert into ops_mail_reads(email,target) values ('admin@example.com','q:9');" | err)"
+$PSQL -c "insert into ops_mail_reads(email,target) values ('admin@example.com','q:9');" >/dev/null
+check "見えるのは自分の行だけ" "1" "$(as authenticated member@example.com "select count(*) from ops_mail_reads;")"
+check "ほかの人の行は直せない" "0" "$(as authenticated member@example.com "with u as (update ops_mail_reads set seen_at=now() where email='admin@example.com' returning 1) select count(*) from u;")"
+check "消せない" "permission denied" "$(as authenticated member@example.com "delete from ops_mail_reads;" | err)"
+check "チーム外は書けない" "new row violates row-level security policy" "$(as authenticated stranger@example.com "insert into ops_mail_reads(email,target) values ('stranger@example.com','q:9');" | err)"
+check "anon は読めない" "permission denied" "$(as anon x@x "select count(*) from ops_mail_reads;" | err)"
+
+# ⑧ 「対応した」の記録
+HID=$(as service_role '' "insert into ops_chat(target,kind,body,mail) values ('q:8','mail','見積をお願いします','{}') returning id;" | head -1)
+check "メンバーは［対応した］を押せる（だれ・どうやってはサーバーが決める）" "member@example.com|button" "$(as authenticated member@example.com "select (r->>'by')||'|'||(r->>'how') from (select ops_chat_handled('$HID') r) x;")"
+check "急ぎの記録（urgent_ack）にもそろえる" "member@example.com|member@example.com" "$($PSQL -At -c "select (handled->>'by')||'|'||(urgent_ack->>'by') from ops_chat where id='$HID';")"
+check "取り消せる（両方消える）" "t" "$(as authenticated member@example.com "select ops_chat_handled('$HID', true) is null;")$($PSQL -At -c "select '' from ops_chat where id='$HID' and (handled is not null or urgent_ack is not null);")"
+check "チーム外は押せない" "ops_chat_handled: not a team member" "$(as authenticated stranger@example.com "select ops_chat_handled('$HID');" | sed -E 's/^ERROR:  //')"
+check "anon は押せない" "permission denied" "$(as anon x@x "select ops_chat_handled('$HID');" | err)"
+check "画面からは handled を直接直せない" "permission denied" "$(as authenticated member@example.com "update ops_chat set handled='{}' where id='$HID';" | err)"
+check "受け口（service_role）は返信で記録できる" "1" "$(as service_role '' "with u as (update ops_chat set handled='{\"by\":\"tanaka@x.com\",\"how\":\"mail\"}' where id='$HID' and handled is null returning 1) select count(*) from u;")"
+
 # ③ 添付の保存領域
 check "保存領域 ops-mail は非公開・10MB" "false|10485760" "$($PSQL -At -c "select public||'|'||file_size_limit from storage.buckets where id='ops-mail';")"
 $PSQL -c "insert into storage.objects(bucket_id,name) values ('ops-mail','q_1/a.pdf'), ('other','b.pdf');"
 check "メンバーは ops-mail の添付を読める（ほかの保存領域は対象外）" "1" "$(as authenticated member@example.com "select count(*) from storage.objects;")"
 check "チーム外は読めない" "0" "$(as authenticated stranger@example.com "select count(*) from storage.objects;")"
+
+# ⑨ 送るメールの添付（out/ の下だけ置ける・置いた本人だけ消せる）
+U1=11111111-1111-1111-1111-111111111111; U2=22222222-2222-2222-2222-222222222222
+asu() { $PSQL -At -c "set role authenticated; select set_config('request.jwt.claims', '{\"email\":\"$1\",\"sub\":\"$2\",\"role\":\"authenticated\"}', false); $3" 2>&1 | { o=$(cat); if printf '%s\n' "$o" | grep -q '^ERROR'; then printf '%s\n' "$o" | grep -m1 '^ERROR'; else printf '%s\n' "$o" | tail -1; fi; }; }
+check "メンバーは out/ に置ける" "1" "$(asu member@example.com $U1 "with i as (insert into storage.objects(bucket_id,name) values ('ops-mail','out/q_1/u1/1_a.pdf') returning 1) select count(*) from i;")"
+check "受け取ったメールの添付の場所には置けない" "new row violates row-level security policy" "$(asu member@example.com $U1 "insert into storage.objects(bucket_id,name) values ('ops-mail','q_1/x.pdf');" | err)"
+check "ほかの保存領域には置けない" "new row violates row-level security policy" "$(asu member@example.com $U1 "insert into storage.objects(bucket_id,name) values ('other','out/x.pdf');" | err)"
+check "チーム外は置けない" "new row violates row-level security policy" "$(asu stranger@example.com $U2 "insert into storage.objects(bucket_id,name) values ('ops-mail','out/q_1/u9/1_a.pdf');" | err)"
+check "ほかの人が置いたものは消せない" "0" "$(asu admin@example.com $U2 "with d as (delete from storage.objects where name='out/q_1/u1/1_a.pdf' returning 1) select count(*) from d;")"
+check "受け取ったメールの添付は消せない" "0" "$(asu member@example.com $U1 "with d as (delete from storage.objects where name='q_1/a.pdf' returning 1) select count(*) from d;")"
+check "置いた本人は消せる" "1" "$(asu member@example.com $U1 "with d as (delete from storage.objects where name='out/q_1/u1/1_a.pdf' returning 1) select count(*) from d;")"
+
+# ⑩ 本人の会社アドレス（cc_addr）・チームの設定を関数が読める
+check "本人の会社アドレスを決められる（小文字・空白を除く）" "yamada@jctyo.co.jp" "$(as authenticated member@example.com "update ops_mail_senders set cc_addr=' Yamada@JCTYO.co.jp ' where email='member@example.com' returning cc_addr;")"
+check "空にすると無し（null）" "t" "$(as authenticated member@example.com "update ops_mail_senders set cc_addr='' where email='member@example.com' returning cc_addr is null;")"
+check "形のおかしいアドレスは入れられない" "ops_mail_senders: bad cc_addr" "$(as authenticated member@example.com "update ops_mail_senders set cc_addr='yamada@' where email='member@example.com';" | sed -E 's/^ERROR:  //')"
+check "改行を混ぜたアドレスは入れられない" "ops_mail_senders: bad cc_addr" "$(as authenticated member@example.com "update ops_mail_senders set cc_addr=E'a@x.jp\\nBcc: b@y.jp' where email='member@example.com';" | sed -E 's/^ERROR:  //')"
+check "送信の関数（service_role）はチームの設定を読める" "1" "$(as service_role '' "select count(*) from app_settings where key='mail_brand';")"
+check "送信の関数（service_role）はチームの設定を書けない" "permission denied" "$(as service_role '' "update app_settings set value='{}';" | err)"
+
+# ⑪ 🔀 別の案件のメールかもしれない（番号の照らし合わせ・service_role だけ）
+P1=aaaaaaaa-0000-4000-8000-000000000001; P2=aaaaaaaa-0000-4000-8000-000000000002; J1=bbbbbbbb-0000-4000-8000-000000000001
+$PSQL -c "insert into quote_presets values ('$P1','上海 FCL','10-261022-008','受注','{\"fields\":{\"qf-core-ref\":\"EXP2611303-00\"}}'), ('$P2','釜山','99-261125-006','失注','{}'); insert into ops_jobs values ('$J1','GIQ263926 輸入','active','$P1','{\"coreId\":\"IMP2608139-00\"}');;" >/dev/null
+as service_role '' "insert into ops_chat(target,kind,body,mail,created_by) values ('j:$J1:s1','mail','BK ONEY12345678 確定','{\"subject\":\"x\"}','a@b.jp');" >/dev/null
+check "番号：見積番号・基幹 REF で見積が見つかる" "10-261022-008|q:$P1,EXP2611303-00|q:$P1" "$(as service_role '' "select string_agg(no||'|'||t, ',' order by no) from ops_mail_ref_hits(array['10-261022-008','exp2611303-00']);")"
+check "番号：進行の件名・REF（元の見積も返す）" "GIQ263926|j:$J1|q:$P1,IMP2608139-00|j:$J1|q:$P1" "$(as service_role '' "select string_agg(no||'|'||t||'|'||coalesce(alt,''), ',' order by no) from ops_mail_ref_hits(array['GIQ263926','IMP2608139-00']);")"
+check "番号：チャットの本文（便は案件にまとめる・元の見積も）" "ONEY12345678|j:$J1|q:$P1" "$(as service_role '' "select string_agg(no||'|'||t||'|'||coalesce(alt,''), ',') from ops_mail_ref_hits(array['ONEY12345678']);")"
+check "番号：形の違う文字（%・短い）は使わない" "0" "$(as service_role '' "select count(*) from ops_mail_ref_hits(array['%','AB1','10-26%']);")"
+check "番号：メンバーは直接呼べない" "permission denied" "$(as authenticated member@example.com "select * from ops_mail_ref_hits(array['GIQ263926']);" | err)"
+check "移す：関数（service_role）は target・mail を書ける" "1" "$(as service_role '' "with u as (update ops_chat set target='q:$P2', mail=mail||'{\"moved\":{}}' where target='j:$J1:s1' returning 1) select count(*) from u;")"
+check "移す：メンバーは target を直接書けない" "permission denied" "$(as authenticated member@example.com "update ops_chat set target='q:x';" | err)"
 
 echo "ops-mail SQL：$PASS 件 OK / $FAIL 件 NG"
 [ "$FAIL" = 0 ]

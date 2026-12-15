@@ -428,7 +428,11 @@
     opts = opts || {};
     const defCcy = CCY_LIST.includes(String(opts.defaultCcy || '').toUpperCase()) ? String(opts.defaultCcy).toUpperCase() : '';
     // PDF から取り出した文は、漢字が部首の文字（⾒ U+2F92・⼩・⽇ など）で届くことがある。普通の漢字にそろえる（部首の範囲の文字だけ・ほかは変えない）
-    const lines = String(text || '').replace(/[\u2F00-\u2FD5]/g, c => c.normalize('NFKC')).replace(/\r\n?/g, '\n').split('\n');
+    const lines = String(text || '').replace(/[\u2F00-\u2FD5]/g, c => c.normalize('NFKC'))
+      // コンテナのサイズの後ろの「‘」（U+2018・20‘）は「’」として読む／金額の直前の「40'DC(HQ)」は DC と HQ の両方＝「40'DC,HQ」（→ 40'GP/HC）
+      .replace(/(^|[^\d])(20|40|45)\s?\u2018/g, '$1$2\u2019')
+      .replace(/(^|[^\d])(20|40|45)\s*(['\u2019])\s*(DC|DV|DRY|GP)\s*\(\s*(HQ|HC)\s*\)(?=\s+(?:[¥￥$€£\d]|[A-Za-z]{3}\s?[\d,]))/gi, '$1$2$3DC,HQ')
+      .replace(/\r\n?/g, '\n').split('\n');
     const fields = {};
     const entries = [];
     let inScope = false;   // 【作業範囲】以降は明細抽出しない

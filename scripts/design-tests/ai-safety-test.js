@@ -1,6 +1,6 @@
 // ⚠ AI を使うときの注意：マニュアルの章・各 AI 機能の画面の 1 行の注意・章を読む小窓（2026-12）
 //   node scripts/design-tests/ai-safety-test.js   （THEME=1 で Industry・W=390 でスマホ幅）
-//   ・章（id ai-safety）がある／AI を使う場所の表に 18 の機能が並ぶ
+//   ・章（id ai-safety）がある／AI を使う場所の表に 19 の機能（2026-12 キャンセル規定の要約を追加）が並ぶ
 //   ・各 AI 機能のプログラムに「📘 AI を使うときの注意」のリンクがある（AI 機能を足したら、ここの表にも足す）
 //   ・リンクを押すと、作業中の画面を閉じずに、いちばん上に章の小窓が出る（Esc・✕ で小窓だけ閉じる・［マニュアルで開く］で画面ごと移る）
 const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
@@ -56,7 +56,7 @@ const PLACES = [
   const chap = await p.evaluate(() => (window.manualChapters ? window.manualChapters() : []).find(c => c.id === 'ai-safety'));
   ok('マニュアルに「AI を使うときの注意」の章がある', !!chap && /AI を使うときの注意/.test(chap.title), chap && chap.title);
   ok('章に 6 つの約束と「アプリは伏せ字をしません」', !!chap && /自分の目で確かめる/.test(chap.html) && /送ってはいけない/.test(chap.html) && /伏せ字をしません/.test(chap.html), null);
-  ok('章の「AI を使う場所」の表に 18 の機能（HS コード・名刺・英訳・用語集・お知らせも）', !!chap && (chap.html.slice(chap.html.indexOf('使う場所'), chap.html.indexOf('守ってほしい')).match(/<li>/g) || []).length === 18 && /HS コード/.test(chap.html) && /名刺/.test(chap.html) && /英訳辞書/.test(chap.html) && /用語集/.test(chap.html) && /お知らせ/.test(chap.html), chap && (chap.html.slice(chap.html.indexOf('使う場所'), chap.html.indexOf('守ってほしい')).match(/<li>/g) || []).length);
+  ok('章の「AI を使う場所」の表に 19 の機能（HS コード・名刺・英訳・用語集・お知らせ・キャンセル規定も）', !!chap && (chap.html.slice(chap.html.indexOf('使う場所'), chap.html.indexOf('守ってほしい')).match(/<li>/g) || []).length === 19 && /キャンセル規定/.test(chap.html) && /HS コード/.test(chap.html) && /名刺/.test(chap.html) && /英訳辞書/.test(chap.html) && /用語集/.test(chap.html) && /お知らせ/.test(chap.html), chap && (chap.html.slice(chap.html.indexOf('使う場所'), chap.html.indexOf('守ってほしい')).match(/<li>/g) || []).length);
   ok('06・12・14 章から章へのリンク', await p.evaluate(() => ['import', 'help', 'industry-news'].every(id => /data-man="ai-safety"/.test((window.manualChapters().find(c => c.id === id) || {}).html || ''))), null);
 
   const peekOpen = () => p.evaluate(() => { const m = document.getElementById('manPeek'); return !!m && m.getClientRects().length > 0 && /AI を使うときの注意/.test(m.textContent); });
