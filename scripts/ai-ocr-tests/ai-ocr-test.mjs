@@ -133,6 +133,22 @@ const good = { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input
 { const h = load(env(), { reply: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'not json' }] } }); eq((await call(h, req(IMG))).j.error, 'bad_output', '形の違う結果'); }
 { const h = load(env(), { throwErr: (A) => new A.RateLimitError(429, 'x') }); eq((await call(h, req(IMG))).j.error, 'upstream_rate', 'API が混雑'); }
 { const h = load(env(), { throwErr: (A) => new A.AuthenticationError(401, 'x') }); eq((await call(h, req(IMG))).j.error, 'bad_key', '鍵の誤り'); }
+// 🛑 支出上限・残高不足（実際の返事：400 invalid_request_error）。やり直さず、理由と再開の予定を返す
+const SPEND = '400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC. (request_id: req_x, path: /v1/messages, type: invalid_request_error)';
+{ const sl = L.spendLimitOf({ status: 400, message: SPEND });
+  eq([sl.code, sl.until], ['spend_limit', '2027-01-01T00:00:00.000Z'], '支出上限：見分けて再開の時刻を読む');
+  ok(/管理者に連絡/.test(sl.message) && /2027\/1\/1 9:00/.test(sl.message), '支出上限：「管理者に連絡」と日本時間の再開予定', sl.message); }
+eq(L.spendLimitOf({ status: 400, message: 'Your credit balance is too low to access the Anthropic API.' }).code, 'no_credit', '残高不足：見分ける');
+eq(L.spendLimitOf({ status: 429, message: 'usage limits' }), null, '支出上限：429（混み合い）は別物');
+eq(L.spendLimitOf({ status: 400, message: 'max_tokens: too large' }), null, '支出上限：ほかの 400 は別物');
+eq(L.spendLimitOf(null), null, '支出上限：エラーでないもの');
+{ const h = load(env(), { throwErr: (A) => new A.APIError(400, SPEND) }); const r = await call(h, req(IMG));
+  eq([r.status, r.j.error, r.j.until], [503, 'spend_limit', '2027-01-01T00:00:00.000Z'], '支出上限：503・spend_limit で返す');
+  ok(/管理者に連絡/.test(r.j.message), '支出上限：画面に出す言葉'); ok(h.logs.some((l) => /ai_spend_limit/.test(l)), '支出上限：ログに残す'); }
+{ const h = load(env(), { throwErr: (A) => new A.APIError(400, SPEND) }); await call(h, req({ action: 'readText', text: 'THC 1 CNTR JPY 34900' }));
+  ok(h.calls.length === 1 && h.calls[0].opts.maxRetries === 2, 'やり直し：SDK のやり直しは 2 回まで（最大 3 回）と明記'); }
+eq([L.maxTokensFor(L.CARD_SCHEMA), L.maxTokensFor(L.HS_SCHEMA), L.maxTokensFor(L.ROUTE_SCHEMA), L.maxTokensFor(L.DATES_SCHEMA), L.maxTokensFor(L.OUTPUT_SCHEMA), L.maxTokensFor(L.SHIPDOC_SCHEMA)], [4000, 4000, 8000, 8000, 16000, 16000], '長さの上限：読むものごとに');
+{ const h = load(env(), { reply: good }); await call(h, req(IMG)); eq(h.calls[0].p.max_tokens, 16000, '長さの上限：表の画像は 16000 のまま'); }
 { const h = load(env(), { throwErr: (A) => new A.APIConnectionError(0, 'x') }); eq((await call(h, req(IMG))).j.error, 'network', '接続できない'); }
 
 

@@ -662,3 +662,60 @@ export function parseAuth(headers: unknown): MailAuth {
   out.ok = out.dmarc === 'pass' || (out.dkim === 'pass' && out.spf === 'pass');
   return out;
 }
+
+// ---------- 🛑 Claude API の「支出上限」「残高不足」を見分ける ----------
+// どちらも待っても直らない（月が変わるか、管理者が Claude Console で上限を上げる・入金するまで止まる）＝やり直さない。
+// 実際の返事（2026-12-15・関数ログ）：HTTP 400・invalid_request_error
+//   "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+// 残高不足は "Your credit balance is too low to access the Anthropic API. …"（400）。混み合い（レート制限）は 429 で別物。
+export type SpendLimit = { code: 'spend_limit' | 'no_credit'; until: string; message: string };
+export function spendLimitOf(e: unknown): SpendLimit | null {
+  if (!e || typeof e !== 'object') return null;
+  const x = e as { status?: unknown; message?: unknown };
+  const st = Number(x.status);
+  if (st !== 400 && st !== 402 && st !== 403) return null;
+  const msg = String(x.message == null ? '' : x.message);
+  if (/credit balance is too low/i.test(msg)) {
+    return { code: 'no_credit', until: '', message: 'AI のクレジット残高が足りないため、いまは使えません。管理者に連絡してください' };
+  }
+  if (!/usage limits?|spend(ing)? limit/i.test(msg)) return null;
+  let until = '', when = '';
+  const m = msg.match(/regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}):(\d{2}) UTC/i);
+  if (m) {
+    const d = new Date(m[1] + 'T' + m[2] + ':' + m[3] + ':00Z');
+    if (!isNaN(d.getTime())) {
+      until = d.toISOString();
+      const j = new Date(d.getTime() + 9 * 3600e3);   // 日本時間で見せる
+      when = '（再開の予定：' + j.getUTCFullYear() + '/' + (j.getUTCMonth() + 1) + '/' + j.getUTCDate() + ' ' + j.getUTCHours() + ':' + String(j.getUTCMinutes()).padStart(2, '0') + '）';
+    }
+  }
+  return { code: 'spend_limit', until, message: 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' + when };
+}
+
+// ---------- 使った量の記録（ai_usage_log・📊 使った量）に入れる 1 行 ----------
+// 中身（メール・まとめ）は入れない＝量と料金の目安だけ。料金は ai-ocr の PRICES と同じ（100 万トークンあたりの米ドル）。
+const MAIL_PRICES: Record<string, { in: number; out: number; cr: number; cw: number }> = {
+  'claude-opus-5-5': { in: 4, out: 20, cr: 0.20, cw: 5 },
+  'claude-opus-5': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.10, cw: 2.5 },
+  'claude-sonnet-5': { in: 2, out: 10, cr: 0.20, cw: 2.5 },
+  'claude-haiku-5-5': { in: 0.10, out: 0.50, cr: 0.01, cw: 0.125 },
+};
+export function mailUsageRow(r: any, fallbackModel: string, action: 'mailAi' | 'mailSummary', result: string, by: string) {
+  const n0 = (v: unknown) => { const x = Number(v); return isFinite(x) && x > 0 ? Math.round(x) : 0; };
+  const model = String((r && r.model) || fallbackModel || '').slice(0, 60);
+  const u = (r && r.usage && typeof r.usage === 'object') ? r.usage : {};
+  const its = Array.isArray(u.iterations) && u.iterations.length ? u.iterations : [u];   // 別のモデルへ回ったときは試した分を全部足す
+  let input = 0, output = 0, cr = 0, cw = 0, usd = 0, known = true;
+  for (const it of its) {
+    const i = n0(it.input_tokens), o = n0(it.output_tokens), c1 = n0(it.cache_read_input_tokens), c2 = n0(it.cache_creation_input_tokens);
+    input += i; output += o; cr += c1; cw += c2;
+    const p = MAIL_PRICES[String(it.model || model).replace(/-\d{8}$/, '')];
+    if (!p) known = false; else usd += (i * p.in + o * p.out + c1 * p.cr + c2 * p.cw) / 1e6;
+  }
+  return {
+    fn: 'ops-mail-in', action, result: String(result || 'ok').slice(0, 20), used_by: String(by || 'auto').toLowerCase().slice(0, 200), model,
+    input_tokens: input, output_tokens: output, cache_read: cr, cache_write: cw,
+    cost_usd: known ? Math.round(usd * 1e6) / 1e6 : null, rows: 0,
+  };
+}

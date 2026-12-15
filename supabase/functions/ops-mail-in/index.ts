@@ -25,7 +25,7 @@ import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
   aiConfidential, aiReadiness, aiSkipQuote, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
-  cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
+  spendLimitOf, mailUsageRow, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
@@ -112,10 +112,28 @@ async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number)
   return cj({ ok: true, target: to, mail });
 }
 
+// 🛑 支出上限・残高不足のときは、しばらく AI を休ませる（メールが届くたびに断られに行かない）。
+//   この関数が動いている間だけ覚えておく（作り直されたら 1 回だけ試して、また休む）。メールの受け取りは止めない。
+let _aiPauseUntil = 0, _aiPauseMsg = '';
+const AI_PAUSE_MS = 60 * 60 * 1000;
+function aiPaused(): boolean { return Date.now() < _aiPauseUntil; }
+function aiHitLimit(e: unknown, where: string): boolean {
+  const sl = spendLimitOf(e);
+  if (!sl) return false;
+  _aiPauseUntil = Date.now() + AI_PAUSE_MS; _aiPauseMsg = sl.message;
+  log({ event: 'mail_ai_spend_limit', where, code: sl.code, until: sl.until, pauseMin: AI_PAUSE_MS / 60000 });
+  return true;
+}
+// 使った量を表 ai_usage_log に 1 行（失敗しても止めない）
+async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSummary', result: string, by: string) {
+  try { const { error } = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, action, result, by)); return !error; } catch (_e) { return false; }
+}
+
 // 🤖 AI でメールを読み、結果を ops_chat.ai に書く（失敗しても受け取りは止めない）
 async function aiRead(job: { id: string; target: string; row: any; fromTeam: boolean }): Promise<string> {
   const st0 = aiReadiness((k) => Deno.env.get(k));
   if (!st0.ready || !job.id) return 'off';
+  if (aiPaused()) return 'limit';
   try {
     let st: any = null;
     const ref = caseRef(job.target);
@@ -137,7 +155,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     const two = String((st && st.tpl) || '').includes('+');
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     const text = mailAiInput({ today, subject: job.row.mail.subject || '', fromName: job.row.mail.name || '', fromTeam: job.fromTeam, body, steps, two, caseInfo: info });
-    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     // 呼び方は ai-ocr と同じ（混み合ったときは別のモデルへ回す・形の決まった JSON で返させる）
     const r: any = await client.beta.messages.create({
       model: st0.model, max_tokens: 4000,
@@ -151,9 +169,10 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     const ai = res ? { v: 1, at: new Date().toISOString(), ...res } : { v: 1, at: new Date().toISOString(), err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
     const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
     const u = r.usage || {};
-    log({ event: 'mail_ai', dls: ai.dls.length, steps: ai.steps.length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
+    const logged = await logMailUsage(r, st0.model, 'mailAi', (ai as any).err || 'ok', 'auto');
+    log({ event: 'mail_ai', logged, dls: ai.dls.length, steps: ai.steps.length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
     return 'ok';
-  } catch (e) { log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
+  } catch (e) { if (aiHitLimit(e, 'mail_ai')) return 'limit'; log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
 }
 
 // 📝 案件のまとめを作り直して ops_mailboxes.summary に書く（by＝'auto' か、［まとめを作る］を押した人のメール）
@@ -161,6 +180,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
 async function caseSummary(target: string, by: string): Promise<{ r: string; summary?: unknown }> {
   const st0 = aiReadiness((k) => Deno.env.get(k));
   if (!st0.ready || Deno.env.get('OPS_MAIL_SUMMARY') === '0') return { r: 'off' };
+  if (aiPaused()) return { r: 'limit' };
   try {
     const { data: bx } = await admin.from('ops_mailboxes').select('target,ai_off').eq('target', target).limit(1);
     const box = (bx || [])[0];
@@ -171,7 +191,7 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     const inp = summaryInput((rows || []).slice().reverse(), { today });
     if (!inp.n) return { r: 'empty' };
-    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     const r: any = await client.beta.messages.create({
       model: st0.model, max_tokens: 2000,
       betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
@@ -182,13 +202,14 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
     const res = cleanSummary(parsed);
     const u = r.usage || {};
-    log({ event: 'mail_summary', ok: !!res, n: inp.n, by: by === 'auto' ? 'auto' : 'button', tin: u.input_tokens || 0, tout: u.output_tokens || 0 });
+    const logged = await logMailUsage(r, st0.model, 'mailSummary', res ? 'ok' : 'bad_output', by);
+    log({ event: 'mail_summary', logged, ok: !!res, n: inp.n, by: by === 'auto' ? 'auto' : 'button', tin: u.input_tokens || 0, tout: u.output_tokens || 0 });
     if (!res) return { r: 'err' };
     const summary = { v: 1, at: new Date().toISOString(), n: inp.n, by, ...res };
     const { error } = await admin.from('ops_mailboxes').update({ summary }).eq('target', target);
     if (error) { log({ event: 'mail_summary_save_failed', message: String(error.message).slice(0, 200) }); return { r: 'err' }; }
     return { r: 'ok', summary };
-  } catch (e) { log({ event: 'mail_summary_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return { r: 'err' }; }
+  } catch (e) { if (aiHitLimit(e, 'mail_summary')) return { r: 'limit' }; log({ event: 'mail_summary_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return { r: 'err' }; }
 }
 
 // ［📝 まとめを作る］（画面から・ログイン中のチームのメンバーだけ）
@@ -221,6 +242,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   const cur = (bx || [])[0] && (bx as any[])[0].summary;
   if (cur && cur.at && Date.now() - new Date(cur.at).getTime() < 20000) return cj({ ok: true, summary: cur, cached: true });
   const res = await caseSummary(target, me);
+  if (res.r === 'limit') return cj({ ok: false, result: 'limit', error: 'spend_limit', message: _aiPauseMsg || 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' }, 503);
   return cj({ ok: res.r === 'ok', result: res.r, summary: res.summary || null }, res.r === 'err' ? 502 : 200);
 }
 
