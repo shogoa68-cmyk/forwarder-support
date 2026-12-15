@@ -452,6 +452,7 @@
     menu = document.createElement('div'); menu.className = 'ca-menu ca-move ca-valid-pop'; menu.setAttribute('role', 'dialog'); menu.__validTr = tr;
     const nm = ((src('nm') || {}).value || '').trim() || '（項目名なし）';
     menu.innerHTML = '<b></b><div class="ca-vp-row"><label><span>開始</span><input type="date" class="ca-move-in ca-vp-f"></label><span class="ca-vp-sep">〜</span><label><span>終了</span><input type="date" class="ca-move-in ca-vp-t"></label></div>'
+      + '<div class="ca-move-row bv-quick bv-months">' + (typeof window.validMonthBtns === 'function' ? window.validMonthBtns() : '') + '</div>'
       + '<small class="ca-ask-note">終了日は空でもかまいません。期間外の日付の見積では、この行は見積書・合計から外れます。</small>'
       + '<div class="ca-move-row"><button type="button" class="ca-mi" data-clear>期間を消す</button><span class="ca-sp"></span><button type="button" class="ca-mi is-primary" data-x>完了</button></div>';
     menu.querySelector('b').textContent = '📅 ' + nm + ' の有効期間';
@@ -461,6 +462,10 @@
     const check = () => { const bad = f.value && t.value && t.value < f.value; t.classList.toggle('is-err', !!bad); note.textContent = bad ? '⚠ 終了日が開始日より前です。' : base; note.classList.toggle('is-warn', !!bad); };
     f.addEventListener('change', () => { put(vf, f.value); check(); if (f.value && !t.value) { try { t.focus(); } catch (e) {} } setTimeout(() => syncRow(tr), 30); });
     t.addEventListener('change', () => { put(vt, t.value); check(); setTimeout(() => syncRow(tr), 30); });
+    menu.querySelectorAll('[data-vm]').forEach(b => b.addEventListener('click', () => {
+      const r = window.validAddMonths(f.value, +b.dataset.vm); if (!r.from) return;
+      f.value = r.from; t.value = r.to; put(vt, r.to); put(vf, r.from); check(); setTimeout(() => syncRow(tr), 30);
+    }));
     menu.querySelector('[data-clear]').addEventListener('click', () => { f.value = ''; t.value = ''; put(vf, ''); put(vt, ''); check(); setTimeout(() => syncRow(tr), 30); });
     menu.querySelector('[data-x]').addEventListener('click', closeMenu);
     menu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); closeMenu(); } });

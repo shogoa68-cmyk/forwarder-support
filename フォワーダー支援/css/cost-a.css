@@ -454,6 +454,9 @@ html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .row-imp-tag { displ
 @media (max-width: 600px) { .ca-valid-pop { min-width: 0; left: 8px !important; right: 8px; } .ca-valid-pop .ca-move-in { height: 44px; } }
 /* 有効期間（サーチャージ）をまとめて変える（js/quote/bulk-valid.js・新旧どちらの画面でも使う） */
 .bulk-valid-pop { min-width: 380px; }
+.ca-valid-pop .bv-quick { justify-content: flex-start; flex-wrap: wrap; }
+.ca-valid-pop .bv-quick .ca-mi { border: 1px solid #d0d5dd; min-height: 30px; font-size: 12px; text-align: center; }
+.ca-valid-pop .bv-months .ca-mi { min-width: 64px; font-weight: 700; }
 .bulk-valid-pop .bv-quick { justify-content: flex-start; flex-wrap: wrap; }
 .bulk-valid-pop .bv-quick .ca-mi { border: 1px solid #d0d5dd; min-height: 30px; font-size: 12px; text-align: center; }
 @media (max-width: 600px) { .bulk-valid-pop { min-width: 0; } }

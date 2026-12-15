@@ -12,6 +12,19 @@
   const z = n => String(n).padStart(2, '0');
   const ymd = d => d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
   const ISO = /^\d{4}-\d{2}-\d{2}$/;
+  // ［1ヶ月］［2ヶ月］［3ヶ月］：開始日から N ヶ月（開始日が空なら今月 1 日から）。終了＝N ヶ月後の前の日
+  //   （1 日始まりなら月末＝12/1 の 1ヶ月→12/31、3ヶ月→2/28。12/15 の 1ヶ月→1/14。月の日数が足りないときは月末にそろえる）
+  function addMonths(start, n) {
+    const now = new Date();
+    const s = ISO.test(start || '') ? start : ymd(new Date(now.getFullYear(), now.getMonth(), 1));
+    const d = new Date(s + 'T00:00:00'); if (isNaN(d)) return { from: '', to: '' };
+    const y = d.getFullYear(), m = d.getMonth() + n, day = d.getDate();
+    const dim = new Date(y, m + 1, 0).getDate();
+    const end = new Date(y, m, Math.min(day, dim) - 1);   // day=1 なら前の月の月末
+    return { from: s, to: ymd(end) };
+  }
+  window.validAddMonths = addMonths;
+  window.validMonthBtns = cls => [1, 2, 3].map(n => '<button type="button" class="ca-mi ' + (cls || '') + '" data-vm="' + n + '" title="開始日から ' + n + 'ヶ月（開始日が空なら今月 1 日から）">' + n + 'ヶ月</button>').join('');
   function monthEnd(s) { const d = new Date(s + 'T00:00:00'); return isNaN(d) ? '' : ymd(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
   function allRows() { return [...document.querySelectorAll('#tableBody > tr')].filter(isData); }
   function checkedRows() { return [...document.querySelectorAll('#tableBody .row-select-chk:checked')].map(c => c.closest('tr')).filter(isData); }
@@ -61,6 +74,7 @@
     pop.innerHTML = '<b></b>'
       + '<div class="ca-vp-row"><label><span>開始</span><input type="date" class="ca-move-in ca-vp-f"></label><span class="ca-vp-sep">〜</span><label><span>終了</span><input type="date" class="ca-move-in ca-vp-t"></label></div>'
       + '<small class="ca-ask-note"></small>'
+      + '<div class="ca-move-row bv-quick bv-months">' + window.validMonthBtns() + '</div>'
       + '<div class="ca-move-row bv-quick"><button type="button" class="ca-mi" data-bv="month">今月</button><button type="button" class="ca-mi" data-bv="next">来月</button><button type="button" class="ca-mi" data-bv="quote">見積の有効期限に合わせる</button></div>'
       + '<div class="ca-move-row"><button type="button" class="ca-mi is-danger" data-bv="clear">期間を消す</button><span class="ca-sp"></span><button type="button" class="ca-mi" data-bv="cancel">やめる</button><button type="button" class="ca-mi is-primary" data-bv="ok">まとめて入れる</button></div>';
     pop.querySelector('b').textContent = '📅 サーチャージ ' + t.rows.length + ' 行の有効期間をまとめて変える';
@@ -77,6 +91,8 @@
       toast(msg.replace('{n}', n) + (t.skipped ? '（サーチャージ以外の ' + t.skipped + ' 行は飛ばしました）' : '') + (n ? ' ・ Ctrl+Z で元に戻せます' : ''), 'success', 3600);
     };
     pop.addEventListener('click', e => {
+      const mb = e.target.closest('[data-vm]');
+      if (mb) { const r = addMonths(f.value, +mb.dataset.vm); set(r.from, r.to); return; }
       const b = e.target.closest('[data-bv]'); if (!b) return;
       const k = b.dataset.bv, now = new Date();
       if (k === 'month') set(ymd(new Date(now.getFullYear(), now.getMonth(), 1)), ymd(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
