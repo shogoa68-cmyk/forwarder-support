@@ -459,6 +459,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       ml('W13', 'friend@other.jp', '友', Object.assign({}, NG, { src: 'arc' }))]);
     await P.evaluate(() => { window.__db.ops_chat.find(x => x.id === 'W13').mail.known = true; });
     await P.evaluate(() => { const r = window.__db.ops_chat.find(x => x.id === 'W11'); r.mail.replyTo = ['pay@evil.example']; const b = (window.__db.ops_mailboxes || [])[0]; if (b) b.trusted = ['friend@other.jp']; });
+    await P.evaluate(() => { try { localStorage.setItem('omcView_v1', 'all'); } catch (e) {} });   // この組は「すべて」で見る（左右に分ける試験は後ろで）
     await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(600);
     await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(600);
     const wc = id => T('#omcList .omc-m[data-id="' + id + '"] .omc-wl');
@@ -500,6 +501,46 @@ const http = require('http'), fs = require('fs'), path = require('path');
         ok('全員に返信：送る前の確認にも混ざっている警告と札', /お客様（X社）とサブコン（Y運送）/.test(cf || '') && /sato@y-unso\.jp（サブコン：Y運送）/.test(cf || ''), cf);
         await P.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => !/送信する/.test(x.textContent)); b && b.click(); }); await P.waitForTimeout(200);
         await C('#omcComp [data-omc="ccancel"]'); await P.waitForTimeout(150);
+      }
+    }
+    // 🙋｜🤝 お客様と代理店で分けて見る（PC は左右 2 列）
+    {
+      const sides = await P.evaluate(() => ['W1', 'W7', 'W14', 'W6', 'W3'].map(id => window.opsMailSidesOf(window.__db.ops_chat.find(x => x.id === id), 'q:B1').join('+')));
+      ok('分ける：お客様／サブコン／両方（混在）／未分類（自社だけ・分からない）', JSON.stringify(sides) === JSON.stringify(['cust', 'sv', 'cust+sv', '', '']), sides);
+      if (W < 1000) {   // 狭い画面（W=390 など）：左右に並べるは出さず、タブで分ける
+        ok('狭い画面：［左右に並べる］は出さず［すべて］［お客様］［代理店］［未分類］', !(await P.$('#omcSides [data-v="split"]')) && /お客様/.test(await T('#omcSides [data-v="cust"]') || '') && !!(await P.$('#omcSides [data-v="none"]')), await T('#omcSides'));
+        await C('#omcSides [data-v="sv"]'); await P.waitForTimeout(300);
+        const only = await P.evaluate(() => [...document.querySelectorAll('#omcList .omc-m')].map(x => x.dataset.id));
+        ok('狭い画面：タブで代理店だけ', only.includes('W7') && !only.includes('W1'), only);
+        await C('#omcSides [data-v="all"]'); await P.waitForTimeout(200);
+      } else {
+      ok('分ける：上に［⇆ 左右に並べる］［すべて］［お客様］［代理店］［未分類］', !!(await P.$('#omcSides [data-v="split"]')) && /お客様/.test(await T('#omcSides [data-v="cust"]') || '') && /代理店/.test(await T('#omcSides [data-v="sv"]') || '') && !!(await P.$('#omcSides [data-v="none"]')), await T('#omcSides'));
+      await C('#omcSides [data-v="split"]'); await P.waitForTimeout(300);
+      const colIds = side => P.evaluate(sd => [...document.querySelectorAll('#omcList .omc-col.is-' + sd + ' .omc-m')].map(x => x.dataset.id), side);
+      const cu = await colIds('cust'), sv = await colIds('sv');
+      ok('左右：左がお客様・右が代理店（混在のメールは両方）', cu.includes('W1') && !cu.includes('W7') && sv.includes('W7') && !sv.includes('W1') && cu.includes('W14') && sv.includes('W14'), { cu, sv });
+      ok('左右：画面が広がり 2 列', await P.evaluate(() => document.querySelector('#omcModal .omc-box').classList.contains('is-split') && getComputedStyle(document.querySelector('#omcList .omc-cols')).gridTemplateColumns.split(' ').length === 2));
+      ok('左右：未分類は上の畳める欄に', /未分類のメール/.test(await T('#omcList .omc-unsorted summary') || '') && !!(await P.$('#omcList .omc-unsorted .omc-m[data-id="W6"]')) && !cu.includes('W6') && !sv.includes('W6'));
+      ok('左右：選んだ見方は覚える', (await P.evaluate(() => localStorage.getItem('omcView_v1'))) === 'split');
+      await C('#omcSides [data-v="sv"]'); await P.waitForTimeout(300);
+      const only = await P.evaluate(() => [...document.querySelectorAll('#omcList .omc-m')].map(x => x.dataset.id));
+      ok('タブ：代理店だけ（お客様だけのメールは出さない）', only.includes('W7') && only.includes('W14') && !only.includes('W1') && !(await P.$('#omcList .omc-cols')), only);
+      await C('#omcList .omc-m[data-id="W7"] [data-omc="reply"]'); await P.waitForTimeout(300);
+      await P.fill('#omcComp [data-cf="to"]', 'yamada@cust.jp'); await P.waitForTimeout(150);
+      ok('送る欄：代理店側のメールへの返信にお客様だけを入れると警告', /代理店（サブコン）側のメールへの返信ですが.*お客様（X社）/.test(await T('#omcComp .omc-mix.is-side') || ''), await T('#omcComp #omcRcpt'));
+      await C('#omcComp [data-omc="ccancel"]'); await P.waitForTimeout(150);
+      await P.setViewportSize({ width: 800, height: 800 }); await P.waitForTimeout(300);
+      await C('#omcSides [data-v="all"]'); await P.waitForTimeout(200);
+      ok('狭い画面：［左右に並べる］は出さずタブだけ', !(await P.$('#omcSides [data-v="split"]')) && !!(await P.$('#omcSides [data-v="cust"]')) && !(await P.$('#omcList .omc-cols')));
+      await P.evaluate(() => localStorage.setItem('omcView_v1', 'split'));
+      await P.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await P.waitForTimeout(200);
+      await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(500);
+      ok('狭い画面：左右を覚えていても「すべて」で見せる', !(await P.$('#omcList .omc-cols')) && !!(await P.$('#omcList .omc-m[data-id="W1"]')));
+      await P.setViewportSize({ width: W, height: 800 }); await P.waitForTimeout(300);
+      ok('広げると左右に戻る', !!(await P.$('#omcList .omc-cols')));
+      await P.evaluate(() => localStorage.setItem('omcView_v1', 'all'));
+      await P.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await P.waitForTimeout(200);
+      await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(500);
       }
     }
     ok('AI：機密の印で渡さなかったメールは「🔒 … AI には渡していません」', /機密の印.*渡していません/.test(await T('#omcList .omc-m[data-id="W9"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="W9"]'));

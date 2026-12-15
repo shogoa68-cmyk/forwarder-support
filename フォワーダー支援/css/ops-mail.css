@@ -333,3 +333,23 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-rcpt-l li.is-cust { background: #e7f6ec; }
 .omc-rcpt-l li.is-sv { background: #fff1e0; }
 .omc-mix { margin: 4px 0 6px; padding: 6px 10px; border-radius: 6px; background: #fdecec; border-left: 4px solid #d92d20; color: #7a1a12; font-size: 13px; }
+
+/* 🙋｜🤝 お客様と代理店で分けて見る（PC は左右 2 列・狭い画面はタブ） */
+.omc-sides { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); }
+.omc-sides[hidden] { display: none; }
+.omc-side { border: 1px solid var(--border, #d0d5dd); background: var(--surface, #fff); border-radius: 999px; padding: 4px 12px; min-height: 32px; font: inherit; font-size: 13px; cursor: pointer; color: var(--text, #1d2939); }
+.omc-side.is-on { background: var(--accent-soft, #e8f0fb); border-color: var(--accent, #2f6fd0); font-weight: 700; }
+.omc-side small { color: var(--text-muted, #667085); font-weight: 400; }
+.omc-side-new { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #d92d20; color: #fff; font-size: 11px; font-weight: 700; }
+.omc-box.is-hist .omc-sides { display: none; }
+.omc-box.is-split { width: min(1400px, 100%); }
+.omc-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.omc-col { min-width: 0; }
+.omc-col-h { position: sticky; top: -12px; z-index: 1; margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; font-size: 14px; background: #e7f6ec; }
+.omc-col.is-sv .omc-col-h { background: #fff1e0; }
+.omc-col-h small { font-weight: 400; color: var(--text-muted, #475467); }
+.omc-unsorted { margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; background: var(--surface, #fff); border: 1px dashed var(--border, #d0d5dd); }
+.omc-unsorted > summary { cursor: pointer; font-size: 13px; }
+.omc-unsorted[open] > summary { margin-bottom: 8px; }
+.omc-mix.is-side { background: #fff4e5; border-left-color: #f79009; color: #7a3e00; }
+@media (max-width: 600px) { .omc-side { min-height: 44px; } .omc-sides { padding: 8px 12px; } }
