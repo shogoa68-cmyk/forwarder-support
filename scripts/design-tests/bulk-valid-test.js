@@ -84,7 +84,34 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.click('#bulkValidPop [data-bv="clear"]'); await p.waitForTimeout(600);
   v = await vals();
   ok('［期間を消す］で全部消え、期間外も外れる', v.every(x => x === '~') && await p.evaluate(() => ![...document.querySelectorAll('#tableBody tr:not([data-virtual]):not([data-type])')].some(tr => tr.dataset.outRange === '1')), v);
-  // 5) 保存データにも入る
+  // 5) ［1ヶ月］［2ヶ月］［3ヶ月］（開始日から N ヶ月・開始日が空なら今月 1 日から）
+  ok('月数の計算（12/1→1ヶ月 12/31・3ヶ月 2/28・12/15→1/14・1/31→1ヶ月 2/27）', await p.evaluate(() => {
+    const a = window.validAddMonths;
+    return a('2026-12-01', 1).to === '2026-12-31' && a('2026-12-01', 2).to === '2027-01-31' && a('2026-12-01', 3).to === '2027-02-28'
+      && a('2026-12-15', 1).to === '2027-01-14' && a('2027-01-31', 1).to === '2027-02-27' && /-01$/.test(a('', 1).from);
+  }));
+  await p.evaluate(() => window.openBulkValid(document.body, { all: true })); await p.waitForTimeout(100);
+  ok('まとめての窓に［1ヶ月］［2ヶ月］［3ヶ月］', await p.evaluate(() => [...document.querySelectorAll('#bulkValidPop [data-vm]')].map(x => x.textContent).join(',') === '1ヶ月,2ヶ月,3ヶ月'));
+  await p.fill('#bulkValidPop .ca-vp-f', '2026-12-01');
+  await p.click('#bulkValidPop [data-vm="3"]');
+  ok('［3ヶ月］で終了が 2027-02-28', await p.evaluate(() => document.querySelector('#bulkValidPop .ca-vp-t').value === '2027-02-28'));
+  await p.click('#bulkValidPop [data-vm="2"]');
+  ok('続けて［2ヶ月］で終了が 2027-01-31（開始は同じ）', await p.evaluate(() => document.querySelector('#bulkValidPop .ca-vp-f').value === '2026-12-01' && document.querySelector('#bulkValidPop .ca-vp-t').value === '2027-01-31'));
+  if (OUT) await p.screenshot({ path: OUT + '/bulk-valid-months' + (v1 ? '-v1' : '') + '.png' });
+  await p.click('#bulkValidPop [data-bv="ok"]'); await p.waitForTimeout(600);
+  v = await vals();
+  ok('まとめて入る（2026-12-01〜2027-01-31）', v.slice(1).every(x => x === '2026-12-01~2027-01-31'), v);
+  if (!v1) {
+    // 1 行の窓（行の［📅］）
+    await p.evaluate(() => { const tr = [...document.querySelectorAll('#tableBody tr.ca-row')][1]; window.caAskValid(tr); }); await p.waitForTimeout(150);
+    ok('1 行の窓にも［1ヶ月］［2ヶ月］［3ヶ月］', await p.evaluate(() => document.querySelectorAll('.ca-valid-pop:not(.bulk-valid-pop) [data-vm]').length === 3));
+    await p.click('.ca-valid-pop [data-vm="1"]'); await p.waitForTimeout(400);
+    if (OUT) await p.screenshot({ path: OUT + '/row-valid-months.png' });
+    v = await vals();
+    ok('1 行の［1ヶ月］で、その行だけ 2026-12-01〜2026-12-31', v[1] === '2026-12-01~2026-12-31' && v[2] === '2026-12-01~2027-01-31', v);
+    await p.keyboard.press('Escape');
+  }
+  // 6) 保存データにも入る
   await p.evaluate(() => window.bulkApplyValid('2026-12-01', '2026-12-31', { all: true }));
   ok('保存データ（gatherAllData）にも入る', await p.evaluate(() => JSON.stringify(gatherAllData()).includes('2026-12-31')));
   ok('ページのエラーなし', errs.length === 0, errs);
