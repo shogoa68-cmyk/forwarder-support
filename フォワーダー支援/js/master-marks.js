@@ -33,7 +33,7 @@
   }
   // 表記ゆれのあるマスターには［表記ゆれ ▸ 直す］（押すと「名前の整理」の該当種別へ）。サブコン・お客様のカードだけ
   function drift(td) {
-    var f = window.statsMasterFieldFilter && window.statsMasterFieldFilter(); if (f !== 'sv' && f !== 'customer') return;
+    var f = window.statsMasterFieldFilter && window.statsMasterFieldFilter(); if (f !== 'sv' && f !== 'customer' && f !== 'agent') return;
     if (td.querySelector('.mm-fix') || td.closest('.master-nest')) return;
     var nm = td.querySelector('.master-name-toggle') || td; var name = (nm.firstChild && nm.firstChild.nodeType === 3 ? nm.firstChild.textContent : nm.textContent || '').trim();
     var tg = td.querySelector('.master-name-toggle'); if (tg) name = tg.textContent.trim();

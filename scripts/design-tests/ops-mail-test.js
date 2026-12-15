@@ -532,18 +532,18 @@ const http = require('http'), fs = require('fs'), path = require('path');
         await C('#omcSides [data-v="all"]'); await P.waitForTimeout(200);
       } else {
       // 📖 一覧と読む欄（2026-12・案B。「左右に並べる」を置き換え）
-      ok('分ける：上に［すべて］［お客様］［代理店］［未分類］（［左右に並べる］は無くした）', !(await P.$('#omcSides [data-v="split"]')) && /お客様/.test(await T('#omcSides [data-v="cust"]') || '') && /代理店/.test(await T('#omcSides [data-v="sv"]') || '') && !!(await P.$('#omcSides [data-v="none"]')), await T('#omcSides'));
+      ok('分ける：上に［すべて］［お客様］［サブコン］［未分類］（代理店のメールが無いときは［代理店］を出さない・［左右に並べる］は無くした）', !(await P.$('#omcSides [data-v="split"]')) && !(await P.$('#omcSides [data-v="agent"]')) && /お客様/.test(await T('#omcSides [data-v="cust"]') || '') && /🚚 サブコン/.test(await T('#omcSides [data-v="sv"]') || '') && !!(await P.$('#omcSides [data-v="none"]')), await T('#omcSides'));
       ok('読む欄：左に一覧（1 通 1 行・新しい順）、右に選んだ 1 通だけ', await P.evaluate(() => { const ix = [...document.querySelectorAll('#omcIdx .omc-ix')], li = [...document.querySelectorAll('#omcList .omc-ul > li.omc-m')]; const vis = li.filter(x => getComputedStyle(x).display !== 'none'); return document.querySelector('#omcModal .omc-box').classList.contains('is-read') && ix.length === li.length && vis.length === 1 && vis[0].dataset.id === ix.find(x => x.classList.contains('is-sel')).dataset.id; }));
       await C('#omcIdx .omc-ix[data-id="W7"]'); await P.waitForTimeout(250);
       ok('読む欄：一覧の行を押すと、そのメールが右に出る', await P.evaluate(() => { const v = [...document.querySelectorAll('#omcList .omc-ul > li.omc-m')].filter(x => getComputedStyle(x).display !== 'none'); return v.length === 1 && v[0].dataset.id === 'W7' && document.querySelector('#omcIdx .omc-ix[data-id="W7"]').getAttribute('aria-current') === 'true'; }));
-      ok('読む欄：一覧の行に差出人・件名・出だしと、お客様／代理店の札', /代理店/.test(await T('#omcIdx .omc-ix[data-id="W7"] .omc-ix-tag.is-sv') || '') && /お客様/.test(await T('#omcIdx .omc-ix[data-id="W1"] .omc-ix-tag.is-cust') || '') && !!(await P.$('#omcIdx .omc-ix[data-id="W7"] .omc-ix-pv')), await T('#omcIdx .omc-ix[data-id="W7"]'));
+      ok('読む欄：一覧の行に差出人・件名・出だしと、お客様／サブコンの札', /サブコン/.test(await T('#omcIdx .omc-ix[data-id="W7"] .omc-ix-tag.is-sv') || '') && /お客様/.test(await T('#omcIdx .omc-ix[data-id="W1"] .omc-ix-tag.is-cust') || '') && !!(await P.$('#omcIdx .omc-ix[data-id="W7"] .omc-ix-pv')), await T('#omcIdx .omc-ix[data-id="W7"]'));
       ok('読む欄：操作（↩ 返信など）は見出しの下に 1 列', await P.evaluate(() => { const a = document.querySelector('#omcList .omc-m[data-id="W7"] .omc-acts'); return !!a && !!a.querySelector('[data-omc="reply"]') && a.compareDocumentPosition(document.querySelector('#omcList .omc-m[data-id="W7"] .omc-body')) & Node.DOCUMENT_POSITION_FOLLOWING; }));
       await C('#omcSides [data-v="sv"]'); await P.waitForTimeout(300);
       const only = await P.evaluate(() => [...document.querySelectorAll('#omcList .omc-m')].map(x => x.dataset.id));
       ok('タブ：代理店だけ（お客様だけのメールは出さない）', only.includes('W7') && only.includes('W14') && !only.includes('W1') && !(await P.$('#omcList .omc-cols')), only);
       await C('#omcList .omc-m[data-id="W7"] [data-omc="reply"]'); await P.waitForTimeout(300);
       await P.fill('#omcComp [data-cf="to"]', 'yamada@cust.jp'); await P.waitForTimeout(150);
-      ok('送る欄：代理店側のメールへの返信にお客様だけを入れると警告', /代理店（サブコン）側のメールへの返信ですが.*お客様（X社）/.test(await T('#omcComp .omc-mix.is-side') || ''), await T('#omcComp #omcRcpt'));
+      ok('送る欄：代理店側のメールへの返信にお客様だけを入れると警告', /サブコン側のメールへの返信ですが.*お客様（X社）/.test(await T('#omcComp .omc-mix.is-side') || ''), await T('#omcComp #omcRcpt'));
       // Design 62：返信を書くと元のメールは 1 行に畳む・下書きを残して閉じる
       ok('Design 62：返信を書くあいだ、返信するメールは点線の 1 行（［開く ▾］）', await P.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="W7"]'); const o = li && li.querySelector('.omc-orig1'); return !!o && getComputedStyle(o).display !== 'none' && getComputedStyle(li.querySelector('.omc-body')).display === 'none'; }));
       await C('#omcList .omc-m[data-id="W7"] [data-omc="origtog"]'); await P.waitForTimeout(200);
@@ -555,7 +555,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       ok('Design 62：もう一度［↩ 返信］で下書きの続きから', (await P.evaluate(() => document.querySelector('#omcComp [data-cf="body"]').value)) === '下書きのテスト' && (await P.evaluate(() => document.querySelector('#omcComp [data-cf="to"]').value)) === 'yamada@cust.jp');
       ok('Design 62：一覧の上に［✉ 新規］・見出しに ⚙', await P.evaluate(() => !!document.querySelector('#omcModal .omc-lhead #omcNewBtn') && !!document.querySelector('#omcModal .omc-head #omcCfg [data-omc="cfg"]')));
       ok('Design 62：新着は数字だけの赤い丸（「新着」の文字なし）', await P.evaluate(() => [...document.querySelectorAll('#omcSides .omc-side-new')].every(x => /^\d+$/.test(x.textContent))));
-      ok('Design 62：代理店の札は紫', await P.evaluate(() => getComputedStyle(document.querySelector('#omcIdx .omc-ix[data-id="W7"] .omc-ix-tag.is-sv')).color === 'rgb(105, 65, 198)'));
+      ok('サブコンの札は青（紫は代理店）', await P.evaluate(() => getComputedStyle(document.querySelector('#omcIdx .omc-ix[data-id="W7"] .omc-ix-tag.is-sv')).color === 'rgb(23, 92, 211)'));
       ok('Design 62：一覧の状態の札は 1 行に 1 つまで', await P.evaluate(() => [...document.querySelectorAll('#omcIdx .omc-ix')].every(x => x.querySelectorAll('.omc-ix-r1 .omc-ix-tag').length <= 1)));
       await C('#omcComp [data-omc="ccancel"]'); await P.waitForTimeout(150);
       await P.setViewportSize({ width: 700, height: 800 }); await P.waitForTimeout(300);

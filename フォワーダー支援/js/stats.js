@@ -84,7 +84,7 @@
   const _pendingReq = (field, value) => _reqs.find(r => r.status === 'pending' && !r.alias_of && r.field === field && r.value === value);
   // メンバーの別名追加・マスター名変更などは、承認制のとき管理者が行う（別名の追加だけは申請になる）
   window.statsAliasNeedsApproval = () => _approvalOn() && !_isAdmin() && _aliasReqOn;
-  const _FIELD_LABEL = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', customer: 'お客様', port: '港', icd: 'ICD' };
+  const _FIELD_LABEL = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', customer: 'お客様', agent: '代理店', port: '港', icd: 'ICD' };
   function _toast(msg, type, ms) { if (typeof window.quoteShowToast === 'function') window.quoteShowToast(msg, type || 'success', ms || 3200); }
 
   async function _request(field, value, country, extra) {
@@ -2953,7 +2953,7 @@
 
   let _regOpen = false;   // 「代表を新規登録」の開閉（Industry。再描画しても保つ）
   // マスターの新規登録は、詳細ポップアップと同じ見た目のモーダルで行う（種別・マスター名・続けて登録）
-  const _REG_FIELDS = [['sv', 'サブコン', '例）ABC Logistics Co., Ltd.'], ['customer', 'お客様', '例）ABC Corporation Ltd.'], ['nm', '品名', '例）海上運賃'], ['port', '港', '例）Yokohama'], ['icd', 'ICD（インランドデポ）', '例）ICD Tughlakabad'], ['un', '単位', '例）CONTAINER']];
+  const _REG_FIELDS = [['sv', 'サブコン', '例）ABC Logistics Co., Ltd.'], ['customer', 'お客様', '例）ABC Corporation Ltd.'], ['agent', '代理店（海外の代理店）', '例）ABC Shipping Agency Pte. Ltd.'], ['nm', '品名', '例）海上運賃'], ['port', '港', '例）Yokohama'], ['icd', 'ICD（インランドデポ）', '例）ICD Tughlakabad'], ['un', '単位', '例）CONTAINER']];
   function _regModalEl() { return document.getElementById('masterNewModal'); }
   window.statsMasterCloseRegister = function () {
     const m = _regModalEl(); if (!m) return;
@@ -3255,10 +3255,10 @@
         entries.push({ field, value, votes: total, isMine, promoted: true });
       });
     }
-    const labels = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', customer: 'お客様', port: '港', icd: 'ICD' };
+    const labels = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', customer: 'お客様', agent: '代理店', port: '港', icd: 'ICD' };
 
     // --- マスターを新規登録するフォーム（実データに無い名称も登録可）---
-    const fieldOpts = [['sv', 'サブコン'], ['nm', '品名'], ['customer', 'お客様'], ['port', '港'], ['icd', 'ICD'], ['un', '単位']]
+    const fieldOpts = [['sv', 'サブコン'], ['nm', '品名'], ['customer', 'お客様'], ['agent', '代理店'], ['port', '港'], ['icd', 'ICD'], ['un', '単位']]
       .map(([v, l]) => `<option value="${v}"${v === _masterFieldFilter ? ' selected' : ''}>${l}</option>`).join('');
     const formH = '<div class="master-register-bar"><button type="button" class="master-register-toggle" onclick="statsMasterToggleRegister()">' + (_approvalOn() && !_isAdmin() ? '📨 マスターを申請' : '＋ マスターを新規登録') + '</button>' + (_approvalOn() && !_isAdmin() ? '<span class="master-register-note">申請すると、管理者の承認後にマスターになります</span>' : '') + '</div>';
 
@@ -3275,20 +3275,20 @@
     entries = entries.filter(m => !synCanonSet.has(m.field + '\x00' + m.value));
 
     // --- 種別絞り込みチップ（件数＝個別マスター＋同義グループの合算）---
-    const fieldOrder = ['sv', 'customer', 'port', 'icd', 'nm', 'un'];   // すべて｜サブコン｜お客様｜港｜品名｜単位
+    const fieldOrder = ['sv', 'customer', 'agent', 'port', 'icd', 'nm', 'un'];   // すべて｜サブコン｜お客様｜代理店｜港｜品名｜単位
     const counts = {};
     fieldOrder.forEach(f => { counts[f] = 0; });
     entries.forEach(m => { counts[m.field] = (counts[m.field] || 0) + 1; });
     allSyn.forEach(g => { counts[g.field] = (counts[g.field] || 0) + 1; });
     const totalCount = Object.values(counts).reduce((s, n) => s + n, 0);
     // 現在の絞り込み種別が0件になったら「すべて」に戻す（削除・解除で空になった場合）
-    if (_masterFieldFilter !== 'all' && !counts[_masterFieldFilter] && _masterFieldFilter !== 'port' && _masterFieldFilter !== 'icd') _masterFieldFilter = 'all';   // 港は、マスターが 0 件でも選べる（一括登録の入口があるため）
+    if (_masterFieldFilter !== 'all' && !counts[_masterFieldFilter] && _masterFieldFilter !== 'port' && _masterFieldFilter !== 'icd' && _masterFieldFilter !== 'agent') _masterFieldFilter = 'all';   // 港は、マスターが 0 件でも選べる（一括登録の入口があるため）
     const chip = (f, label, n) =>
       `<button class="master-filter-chip${_masterFieldFilter === f ? ' is-active' : ''}" ` +
       `onclick="statsMasterSetFilter('${f}')">${label}<span class="master-filter-count">${n}</span></button>`;
     let chipsH = _masterSearchHtml() + _condHtml() + '<div class="master-filter-chips">' +
       chip('all', 'すべて', totalCount) +
-      fieldOrder.filter(f => counts[f] > 0 || f === 'port' || f === 'icd').map(f => chip(f, labels[f], counts[f])).join('') +
+      fieldOrder.filter(f => counts[f] > 0 || f === 'port' || f === 'icd' || f === 'agent').map(f => chip(f, labels[f], counts[f])).join('') +
       '</div>';
 
     // 絞り込みを適用
@@ -3369,7 +3369,7 @@
     }
 
     // サブコン・キャリア：得意エリア（国内＝日本の地方／海外＝UN M.49 の小地域・国）での絞り込み
-    if ((_masterFieldFilter === 'sv' || _masterFieldFilter === 'carrier') && typeof window.areaLabel === 'function') {
+    if ((_masterFieldFilter === 'sv' || _masterFieldFilter === 'carrier' || _masterFieldFilter === 'agent') && typeof window.areaLabel === 'function') {
       const anames = [...entries.map(m => m.value), ...synFiltered.map(g => g.canonical)];
       const amap = new Map(anames.map(n => [n, _areasOf(_masterFieldFilter, n)]));
       const nDom = anames.filter(n => amap.get(n).some(k => window.areaKind(k) === 'DOM')).length;
@@ -3397,7 +3397,7 @@
     if (_masterFieldFilter === 'port') chipsH += '<div class="cm-entry"><span>🌐 過去の案件で使った港を、国つきで一括登録できます。登録済みの港には、国を自動で付けられます（将来は国ごとのルールを見積で参照できるようにします）。</span><button type="button" class="cm-entry-btn" onclick="statsShowPortCountryAssist()">港を一括登録・国を自動で付ける（候補を確認）</button></div>' +
       '<div class="cm-entry"><span>📦 主要な港（日本・アジア・欧米など約 430 件）を、国ごとに選んでまとめて登録できます（英語名＋日本語の別名＋国）。</span><button type="button" class="cm-entry-btn" onclick="statsShowPortPreset()">港名のプリセットを登録</button></div>';
     // 並び順（名前順／種別・タグごと／所属グループごと）。サブコン・キャリアは「所属グループごと」も選べる
-    const _hasGroup = _masterFieldFilter === 'sv' || _masterFieldFilter === 'carrier';
+    const _hasGroup = _masterFieldFilter === 'sv' || _masterFieldFilter === 'carrier' || _masterFieldFilter === 'agent';
     if (_SUB_FILTER[_masterFieldFilter] || _hasGroup) {
       if (_masterSort === 'tag' && !_SUB_FILTER[_masterFieldFilter]) _masterSort = 'name';
       if ((_masterSort === 'group' || _masterSort === 'area') && !_hasGroup) _masterSort = 'name';
@@ -3411,7 +3411,7 @@
 
     // 個別マスターと同義グループを 1 つの表にまとめる。別名を足しても行が別の表へ移らず、
     // 代表の行の「別名・略称」にそのまま付く（種別→名前の順なので、行の位置も変わらない）
-    _cardMode = _masterFieldFilter === 'sv' || _masterFieldFilter === 'customer';
+    _cardMode = _masterFieldFilter === 'sv' || _masterFieldFilter === 'customer' || _masterFieldFilter === 'agent';
     let rowsAll = [
       ...entries.map(m => ({ kind: 'ind', field: m.field, name: m.value, m })),
       ...synFiltered.map(g => ({ kind: 'grp', field: g.field, name: g.canonical, g })),
@@ -3909,7 +3909,7 @@
         // 紹介元：お客様・サブコンのマスター名を候補に出す（人の名前など、マスターに無いものも自由に入力できる）
         const names = new Set();
         ['customer', 'sv'].forEach(f => (typeof window.mdGetAll === 'function' ? window.mdGetAll(f) : []).forEach(m => names.add(m.value)));
-        (typeof window.statsGetMasters === 'function' ? window.statsGetMasters() : []).filter(m => m.field === 'customer' || m.field === 'sv').forEach(m => names.add(m.value));
+        (typeof window.statsGetMasters === 'function' ? window.statsGetMasters() : []).filter(m => m.field === 'customer' || m.field === 'sv' || m.field === 'agent').forEach(m => names.add(m.value));
         names.delete(value);
         return `<label class="master-detail-label">${s.label}<input id="${id}" class="ar-input" type="text" list="${id}_list" value="${_eav(details[s.key] || '')}"${s.placeholder ? ` placeholder="${_eav(s.placeholder)}"` : ''} autocomplete="off" />` +
           `<datalist id="${id}_list">${[...names].sort((a, b) => a.localeCompare(b, 'ja')).map(v => `<option value="${_eav(v)}">`).join('')}</datalist></label>`;
@@ -3945,6 +3945,8 @@
       `<div class="master-detail-actions">` +
       `<button class="master-detail-save" onclick="statsSaveMasterDetail('${_ea(field)}','${_ea(value)}')">💾 保存</button>` +
       (existing ? `<button class="master-detail-del" onclick="statsDeleteMasterDetail('${_ea(field)}','${_ea(value)}')">削除</button>` : '') +
+      // サブコンとして登録してあった代理店を、1 社ずつ代理店のマスターへ移す（2026-12・管理者だけ・js/master-agent.js）
+      (field === 'sv' && _isAdmin() && typeof window.maMoveToAgent === 'function' ? `<button type="button" class="master-detail-agent" onclick="maMoveToAgent('${_ea(value)}')" title="この会社を「代理店」のマスターへ移します（詳細・別名・添付・ニュースも一緒に）">🌏 代理店へ移す</button>` : '') +
       `</div></div>` +
       `<div class="master-attach-box" data-field="${_esc(field)}" data-value="${_esc(value)}">` +
         `<div class="master-attach-hdr"><span>📎 添付ファイル（保管期限なし）</span>` +
@@ -3955,7 +3957,7 @@
         `<div class="master-attach-drop" aria-hidden="true">📥 ここにファイルをドラッグ＆ドロップして追加（複数可・25MBまで）</div>` +
       `</div>` +
       // お客様：取引ルール（お客様・担当者ごとの決まりごと。customer-rules.js）
-      (field === 'sv' || field === 'customer' ? `<div class="mn-section"><div class="master-attach-hdr"><span>📰 ニュース（新着・事務所移転・担当変更など／時系列・チーム共有）</span></div><div class="mn-panel" id="mnPanel"></div></div>` : '') +
+      (field === 'sv' || field === 'customer' || field === 'agent' ? `<div class="mn-section"><div class="master-attach-hdr"><span>📰 ニュース（新着・事務所移転・担当変更など／時系列・チーム共有）</span></div><div class="mn-panel" id="mnPanel"></div></div>` : '') +
       (field === 'customer' ? `<div class="nt-section"><div class="master-attach-hdr"><span>💬 話せる話題（業界ニュースの記事から・直近 30 日）</span></div><div class="nt-panel" id="ntPanel"></div></div>` : '') +
       (field === 'sv' ? `<div class="ir-section"><div class="master-attach-hdr"><span>📩 メール取込の読み取りルール（このサブコンのメールを取り込むときに自動で効く／チーム共有）</span></div><div class="ir-panel" id="irPanel"></div></div>` : '') +
       (field === 'customer' ? `<div class="cc-section"><div class="master-attach-hdr"><span>🗂 顧客カルテ（案件ごとのイレギュラー・解決策・改善案／チーム共有）</span></div><div class="cc-panel" id="ccPanel"></div></div>` : '') +
@@ -3978,7 +3980,7 @@
     })();
     const firstInput = row.querySelector('input,textarea,select'); if (firstInput) firstInput.focus();
     window.statsRefreshMasterAttachments(field, value);
-    if ((field === 'sv' || field === 'customer') && typeof window.mnMountPanel === 'function') window.mnMountPanel(document.getElementById('mnPanel'), field, value);
+    if ((field === 'sv' || field === 'customer' || field === 'agent') && typeof window.mnMountPanel === 'function') window.mnMountPanel(document.getElementById('mnPanel'), field, value);
     if (field === 'customer' && typeof window.ntMountPanel === 'function') window.ntMountPanel(document.getElementById('ntPanel'), value);
     if (field === 'sv' && typeof window.eiMountRulesPanel === 'function') window.eiMountRulesPanel(document.getElementById('irPanel'), value);
     if (field === 'customer' && typeof window.ccMountPanel === 'function') window.ccMountPanel(document.getElementById('ccPanel'), value);
@@ -4948,9 +4950,19 @@
   // 入力欄の横の印用：この名称のマスター状態。'master'（登録済み）／'pending'（申請中・承認待ち）／'none'（未登録）／
   // 'unknown'（ログインしていない・読込前・その項目のマスターが 1 件も無い＝判定しない）
   window.statsMasterState = function (field, value) {
+    // サブコン欄に入れた代理店（2026-12）は登録済みとみなす（「⚠ サブコン未登録」を出さない）
+    if (field === 'sv' && _cloud() && _cvMap !== null && (_cvMap.get('agent\x00' + value) || { total: 0 }).total >= 1) return 'master';
     if (!_cloud() || _cvMap === null || !(_cvFieldCount[field] > 0)) return 'unknown';
     if ((_cvMap.get(field + '\x00' + value) || { total: 0 }).total >= 1) return 'master';
     return _pendingReq(field, value) ? 'pending' : 'none';
+  };
+  // 代理店（2026-12）のマスターに入っている名前か（別名で入力しても代表名で見る）。見積の明細のサブコン欄に入れた代理店の見分けに使う
+  window.statsIsAgent = function (value) {
+    const v = String(value || '').trim(); if (!v || !_cloud() || _cvMap === null) return false;
+    const has = x => (_cvMap.get('agent\x00' + x) || { total: 0 }).total >= 1;
+    if (has(v)) return true;
+    const c = typeof window.nameCanon === 'function' ? window.nameCanon('agent', v) : '';
+    return !!(c && c !== v && has(c));
   };
   window.statsIsApprovalOn = () => _approvalOn() && !_isAdmin();   // メンバーの登録が「申請」になるか（確認画面の文言用）
   window.statsToggleVote = async function (field, value) {
@@ -4998,7 +5010,7 @@
   };
 
   window.statsMasterAddAbbrev = function (field, value) {
-    const labels = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', customer: 'お客様', port: '港', icd: 'ICD' };
+    const labels = { sv: 'サブコン', carrier: 'キャリア', nm: '品名', un: '単位', customer: 'お客様', agent: '代理店', port: '港', icd: 'ICD' };
     const safeId = 'abbrev-inline-' + Math.random().toString(36).slice(2, 7);
     const tr = Array.from(document.querySelectorAll('#statsPane-master tr[data-mfield]'))
       .find(r => r.dataset.mfield === field && r.dataset.mvalue === value);

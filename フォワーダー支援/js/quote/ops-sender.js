@@ -30,7 +30,7 @@
   const domOf = a => { const m = /@([^@\s>]+)$/.exec(norm(a)); return m ? m[1] : ''; };
   const isFree = d => !d || FREE.has(d);
   const nameKey = s => String(s || '').normalize('NFKC').replace(/\s+/g, '').replace(/(様|さま|殿|御中|さん)$/, '').toLowerCase();
-  const ROLE_FIELD = { customer: 'cust', sv: 'sv' };
+  const ROLE_FIELD = { customer: 'cust', sv: 'sv', agent: 'sv' };   // 代理店（2026-12）は見積の明細のサブコン欄に入る＝案件の sv の名前で見る
 
   // ---- 振込先・口座の変更の話（いちばん多い詐欺の手口）。言葉だけで見る（AI は使わない） ----
   const PAY_RES = [
@@ -192,9 +192,11 @@
     const per = r.person ? r.person + (r.honor === 'none' ? '' : r.role === 'team' || r.role === 'teamdom' ? '' : ' 様') : '';
     if (r.role === 'team') return { ic: '👤', cls: 'team', t: '自社：' + (r.person || r.from) };
     if (r.role === 'teamdom') return { ic: '👤', cls: 'team', t: '自社' + (per ? '：' + per : '（名簿に無い人）') };
-    const kind = r.field === 'sv' ? 'サブコン' : 'お客様';
-    if (r.role === 'contact') return { ic: r.field === 'sv' ? '🤝' : '🙋', cls: r.field === 'sv' ? 'sv' : 'cust', t: kind + '：' + r.company + (per ? ' ' + per : '') };
-    if (r.role === 'domain') return { ic: r.field === 'sv' ? '🤝' : '🙋', cls: r.field === 'sv' ? 'sv' : 'cust', t: kind + '：' + r.company + 'の方' + (r.person ? '（' + r.person + '・担当者は未登録）' : '（担当者は未登録）') };
+    // 差出人の札（2026-12）：🙋 お客様（緑）／🌏 代理店（紫）／🚚 サブコン（青）
+    const K3 = r.field === 'agent' ? { kind: '代理店', ic: '🌏', cls: 'agent' } : r.field === 'sv' ? { kind: 'サブコン', ic: '🚚', cls: 'sv' } : { kind: 'お客様', ic: '🙋', cls: 'cust' };
+    const kind = K3.kind;
+    if (r.role === 'contact') return { ic: K3.ic, cls: K3.cls, t: kind + '：' + r.company + (per ? ' ' + per : '') };
+    if (r.role === 'domain') return { ic: K3.ic, cls: K3.cls, t: kind + '：' + r.company + 'の方' + (r.person ? '（' + r.person + '・担当者は未登録）' : '（担当者は未登録）') };
     if (r.role === 'thread') return { ic: '🔁', cls: 'thread', t: 'これまでのやりとりにいた人' + (r.person ? '：' + r.person : '') };
     return { ic: '❓', cls: 'none', t: 'だれか分かりません' };
   }
@@ -207,7 +209,7 @@
     const get = f => { try { return typeof w.mdGetAll === 'function' ? w.mdGetAll(f) : []; } catch (e) { return []; } };
     let team = [];
     try { team = typeof w.cloudTeamMembers === 'function' ? w.cloudTeamMembers() : []; } catch (e) { team = []; }
-    _cache = build({ team, nameOf: e => { try { return typeof w.cloudNameFor === 'function' ? w.cloudNameFor(e) : ''; } catch (x) { return ''; } }, masters: { customer: get('customer'), sv: get('sv') }, twinOf: typeof w.mdTwinOf === 'function' ? (f, c) => w.mdTwinOf(f, c) : null, own: w.__opsOwnMail || null });
+    _cache = build({ team, nameOf: e => { try { return typeof w.cloudNameFor === 'function' ? w.cloudNameFor(e) : ''; } catch (x) { return ''; } }, masters: { customer: get('customer'), sv: get('sv'), agent: get('agent') }, twinOf: typeof w.mdTwinOf === 'function' ? (f, c) => w.mdTwinOf(f, c) : null, own: w.__opsOwnMail || null });
     _at = Date.now();
     return _cache;
   }
