@@ -263,6 +263,9 @@ Deno.serve(async (req: Request) => {
 
   const { data: team } = await admin.from('allowed_emails').select('email').limit(1000);
   const teamEmails = (team || []).map((r: any) => normAddr(r.email));
+  // チーム全体で「信頼」にしたアドレス・@ドメイン（マスター管理の ✉ メールアドレス・表 ops_mail_addr_rules・2026-12。表がまだ無ければ空）
+  const { data: rules } = await admin.from('ops_mail_addr_rules').select('addr').eq('kind', 'trust').limit(2000);
+  const teamTrust = (rules || []).map((r: any) => String(r.addr || '').trim().toLowerCase()).filter(Boolean);
   const fromAddr = normAddr(parsed.from && parsed.from.address) || normAddr(h.from);
   const { keep, skipped } = pickAttachments(parsed.attachments || []);
   const nowIso = new Date().toISOString();
@@ -272,7 +275,7 @@ Deno.serve(async (req: Request) => {
   for (const box of live) {
     // 前のやりとり（届いたメール＋チャットから送ったメール。送った相手からの返事は「知っている差出人」になる）
     const { data: prior } = await admin.from('ops_chat').select('id,kind,mail,mid,created_at').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
-    const known = isKnownSender(fromAddr, teamEmails, box.trusted || [], (prior || []).map((r: any) => r.mail));
+    const known = isKnownSender(fromAddr, teamEmails, (box.trusted || []).concat(teamTrust), (prior || []).map((r: any) => r.mail));
     // 添付ファイルを先に置く（表に入れられなかったら消す）
     const files: any[] = [], put: string[] = [], sk = skipped.slice();
     const ym = nowIso.slice(0, 7).replace('-', '');
