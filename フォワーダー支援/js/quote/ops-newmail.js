@@ -133,6 +133,13 @@
 
   // ---- 画面 ----
   const titleOf = t => (typeof window.opsTargetTitle === 'function' ? (window.opsTargetTitle(t) || '') : '');
+  // ［📂 案件を開く］：見積は見積の入力画面、進行は進行カード（開いただけでは読んだことにしない）
+  function caseBtn(t) {
+    if (typeof window.opsOpenTarget !== 'function' || !/^(q|j):/.test(String(t || ''))) return '';
+    const q = String(t).indexOf('q:') === 0;
+    return '<button type="button" class="opm-link onew-case" data-onew-a="case" data-t="' + esc(t) + '" title="' + (q ? '見積の入力画面を開きます' : '進行カードを開きます') + '">📂 案件を開く ›</button>';
+  }
+  function openCase(t) { closePop(); if (typeof window.opsOpenTarget === 'function') window.opsOpenTarget(t); }
   function openChat(t) { closePop(); if (typeof window.opsMailOpen === 'function') window.opsMailOpen(t, titleOf(t)); }
   function ensureBtn() {
     let b = document.getElementById('hdrNewMailBtn'); if (b) return b;
@@ -187,7 +194,7 @@
         '<div class="ourg-t"><b>' + esc(t) + '</b><span class="onew-n">' + g.n + ' 通</span></div>' +
         '<div class="ourg-m">' + esc(ml.subject || '（件名なし）') + '</div>' +
         '<div class="ourg-m"><small>' + esc(ml.name || ml.from || '') + ' ・ ' + esc(dt(g.last.created_at)) + '</small></div>' +
-        '<div class="ourg-a"><button type="button" class="opm-link" data-onew-a="open" data-t="' + esc(g.t) + '">チャットで開く ›</button>' +
+        '<div class="ourg-a"><button type="button" class="opm-link" data-onew-a="open" data-t="' + esc(g.t) + '">チャットで開く ›</button>' + caseBtn(g.t) +
         '<button type="button" class="opm-link" data-onew-a="read" data-t="' + esc(g.t) + '">読んだことにする</button></div></li>';
     }).join('') + '</ul><div class="onew-foot"><button type="button" class="opm-btn" data-onew-a="readall">✓ 全部読んだことにする</button></div>' + where;
   }
@@ -203,7 +210,7 @@
         '<div class="ourg-t"><b>' + esc(t) + '</b>' + (h ? '<span class="onew-done">✓ 対応済み（' + esc(nm(h.by)) + (HOW[h.how] ? '・' + HOW[h.how] : '') + '）</span>' : '') + '</div>' +
         '<div class="ourg-m">' + esc(ml.subject || '（件名なし）') + '</div>' +
         '<div class="ourg-m"><small>' + esc(ml.name || ml.from || '') + ' ・ 届いた ' + esc(dt(r.created_at)) + (rd >= ms(r.created_at) ? ' ・ 読んだ ' + esc(dt(new Date(rd).toISOString())) : '') + '</small></div>' +
-        '<div class="ourg-a"><button type="button" class="opm-link" data-onew-a="open" data-t="' + esc(r.target) + '">チャットで開く ›</button>' +
+        '<div class="ourg-a"><button type="button" class="opm-link" data-onew-a="open" data-t="' + esc(r.target) + '">チャットで開く ›</button>' + caseBtn(r.target) +
         '<button type="button" class="opm-link" data-onew-a="unread" data-id="' + esc(r.id) + '">未読に戻す</button></div></li>';
     }).join('') + '</ul>';
   }
@@ -255,6 +262,7 @@
       const a = b.dataset.onewA;
       if (a === 'close') closePop();
       else if (a === 'open') openChat(b.dataset.t);
+      else if (a === 'case') openCase(b.dataset.t);
       else if (a === 'read') markRead(b.dataset.t);
       else if (a === 'readall') markAll();
       else if (a === 'tab') { S.tab = b.dataset.v === 'old' ? 'old' : 'new'; renderPop(); }
