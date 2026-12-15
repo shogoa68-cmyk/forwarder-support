@@ -124,7 +124,8 @@
       '<button type="button" class="omc-x" data-omc="close" aria-label="閉じる">✕</button></div>' +
       '<div class="omc-addr" id="omcAddr"></div>' +
       '<div class="omc-sum" id="omcSum" hidden></div>' +   // 📝 まとめ（2026-12）
-      '<div class="omc-tabs" id="omcTabs" role="tablist" hidden></div>' +   // 💬 やりとり ／ 🕘 変更履歴
+      '<div class="omc-tabs" id="omcTabs" role="tablist" hidden></div>' +
+      '<div class="omc-sides" id="omcSides" role="group" aria-label="お客様と代理店で分けて見る" hidden></div>' +   // 💬 やりとり ／ 🕘 変更履歴
       // 新しい順（最新が上・2026-12 ユーザーの要望）なので、書く欄・メールを書く欄は一覧の上（最新のすぐそば）に置く
       '<div class="omc-send" id="omcSend"></div>' +
       '<div class="omc-comp" id="omcComp" hidden></div>' +
@@ -147,6 +148,8 @@
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.id === 'omcIn') { e.preventDefault(); send(); }
     });
   }
+  // 画面の幅が変わって「左右に並べる」が使える／使えなくなったら描き直す
+  { let w0 = wideOk(); window.addEventListener('resize', () => { const w = wideOk(); if (w !== w0 && $('omcModal') && !$('omcModal').hidden) render(); w0 = w; }); }
   // 閉じる（Esc）はチェックリストより先に（window の捕捉の段で受けて、下へ流さない）
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !$('omcModal') || $('omcModal').hidden || document.querySelector('.confirm-overlay')) return;
@@ -159,7 +162,7 @@
     stopLive();
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) attDiscard(S.comp);
-    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false });
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, view: '' });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
     document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
@@ -401,6 +404,51 @@
     const cc = (ml.cc || []).filter(x => x && !isCaseAddr(x)).map(x => partyOf(x, target));
     return { to, cc };
   }
+  // 🙋｜🤝 チャットを「お客様｜代理店（サブコン）」に分ける（2026-12・ユーザーの選択「PC は左右 2 列」）
+  // メール 1 通の側：差出人・宛先・CC のうち社外の人（自社・受け取り用ドメインは除く）を、マスターでお客様／サブコンに分ける。
+  // 両方いれば両方の側（混在）、だれも分からなければ未分類（[]）。社内の書き込みはどの側にも出す（'note'）
+  let SIDE_C = new Map();   // 描くたびに作り直す（マスター・信頼の変更を拾う）
+  function sidesOf(m) {
+    if (!m || (m.kind !== 'mail' && m.kind !== 'sent')) return ['note'];
+    if (m.id && SIDE_C.has(m.id)) return SIDE_C.get(m.id);
+    const r = sidesOf0(m); if (m.id) SIDE_C.set(m.id, r); return r;
+  }
+  function sidesOf0(m) {
+    const ml = m.mail || {}, d = domain(), set = [];
+    const add = f => { if ((f === 'cust' || f === 'sv') && !set.includes(f)) set.push(f); };
+    const ours = a => { a = String(a || '').toLowerCase(); return !a || isCaseAddr(a) || (!!d && (a.endsWith('@' + d) || a.endsWith('.' + d))); };
+    if (m.kind === 'mail' && !ours(ml.from)) {
+      const w = whoOf(m, S.box, S.target);
+      if (w.role === 'contact' || w.role === 'domain') add(w.field === 'sv' ? 'sv' : 'cust');
+    }
+    (ml.to || []).concat(ml.cc || []).forEach(a => { if (ours(a)) return; const p = partyOf(a, S.target); if (p.ext && (p.cls === 'cust' || p.cls === 'sv')) add(p.cls); });
+    return set.sort();   // ['cust'] ／ ['sv'] ／ ['cust','sv']（混在）／ []（未分類）
+  }
+  window.opsMailSidesOf = (m, target) => { const t0 = S.target; if (target) S.target = target; try { return sidesOf0(m); } finally { S.target = t0; } };
+  const SIDE_LBL = { cust: '🙋 お客様', sv: '🤝 代理店（サブコン）', none: '❓ 未分類' };
+  const VIEW_KEY = 'omcView_v1';
+  function wideOk() { return !(window.matchMedia && matchMedia('(max-width: 999px)').matches); }
+  function viewNow() {
+    let v = S.view; if (!v) { try { v = localStorage.getItem(VIEW_KEY) || ''; } catch (e) { v = ''; } }
+    if (!['split', 'all', 'cust', 'sv', 'none'].includes(v)) v = 'split';
+    // 左右に並べるのは、広い画面で、お客様と代理店の両方のメールがあるときだけ（片方だけなら「すべて」）
+    if (v === 'split' && !(wideOk() && hasSide('cust') && hasSide('sv'))) v = 'all';
+    return v;
+  }
+  function setView(v) { S.view = v; try { localStorage.setItem(VIEW_KEY, v); } catch (e) { /* 何もしない */ } render(true); }
+  const hasSide = side => S.list.some(m => (m.kind === 'mail' || m.kind === 'sent') && sidesOf(m).includes(side));
+  const inSide = (m, side) => { const sd = sidesOf(m); return sd[0] === 'note' || (side === 'none' ? !sd.length : sd.includes(side)); };
+  function sidesBarHtml(newOf) {
+    const mails = S.list.filter(m => m.kind === 'mail' || m.kind === 'sent');
+    if (!hasSide('cust') && !hasSide('sv')) return '';   // マスターでだれか分かるメールが 1 通も無いうちは出さない
+    const cnt = side => mails.filter(m => side === 'all' || (side === 'none' ? !sidesOf(m).length : sidesOf(m).includes(side)));
+    const v = viewNow();
+    const b = (val, lbl, list) => { const nn = list ? list.filter(newOf).length : 0;
+      return '<button type="button" class="omc-side' + (v === val ? ' is-on' : '') + '" aria-pressed="' + (v === val) + '" data-omc="view" data-v="' + val + '">' + lbl +
+        (list ? ' <small>' + list.length + '</small>' : '') + (nn ? '<span class="omc-side-new">新着 ' + nn + '</span>' : '') + '</button>'; };
+    const un = cnt('none');
+    return (wideOk() && hasSide('cust') && hasSide('sv') ? b('split', '⇆ 左右に並べる') : '') + b('all', 'すべて', cnt('all')) + b('cust', SIDE_LBL.cust, cnt('cust')) + b('sv', SIDE_LBL.sv, cnt('sv')) + (un.length ? b('none', SIDE_LBL.none, un) : '');
+  }
   function dirOf(fromExt, to, cc) {
     const all = to.concat(cc), anyTeam = all.some(p => !p.ext), anyExt = all.some(p => p.ext);
     if (!fromExt) return anyExt ? { ic: '📤', t: '自社から', cls: 'out' } : { ic: '🏠', t: '社内', cls: 'in-house' };
@@ -631,6 +679,8 @@
     const rk = rcptKinds(sp(C.to), sp(C.cc));
     if (!rk.list.length) return '';
     let h = rk.mix ? '<div class="omc-mix" role="alert">⚠ ' + esc(mixText(rk)) + '。原価や相手の名前が見えてしまわないか、宛先と CC を確かめてください。</div>' : '';
+    const other = C.side === 'cust' ? 'sv' : C.side === 'sv' ? 'cust' : '';
+    if (!rk.mix && other && rk[other].length) h += '<div class="omc-mix is-side" role="alert">⚠ ' + (C.side === 'cust' ? 'お客様' : '代理店（サブコン）') + '側の' + (C.re ? 'メールへの返信' : '画面から書くメール') + 'ですが、宛先・CC に' + (other === 'sv' ? 'サブコン' : 'お客様') + '（' + esc(rk[other].join('・')) + '）が入っています。送り先を確かめてください。</div>';
     h += '<ul class="omc-rcpt-l">' + rk.list.map(y => '<li class="is-' + (y.k || 'none') + '"><span>' + esc(y.a) + '</span>' + (y.t ? '<small>' + esc(y.t) + '</small>' : '') + '</li>').join('') + '</ul>';
     return h;
   }
@@ -812,7 +862,8 @@
     if (S.comp) attDiscard(S.comp);
     const ra = m && all ? replyAllOf(ml, raCtx()) : null;
     if (ra && ra.cut) toast('宛先と CC は合わせて ' + SEND_MAX_RCPT + ' 件までのため、' + ra.cut + ' 人を外しました。必要なら入れ替えてください', 'info');
-    S.comp = { to: ra ? ra.to.join(', ') : m ? String(ml.from || '') : '', cc: ra ? ra.cc.join(', ') : '', all: !!ra, subject: m ? replySubj(ml.subject) : '', body: '', re: m ? m.id : '', n: (S.comp && S.comp.n || 0) + 1,
+    const v0 = viewNow(), sd = m ? sidesOf(m) : (v0 === 'cust' || v0 === 'sv' ? [v0] : []);
+    S.comp = { to: ra ? ra.to.join(', ') : m ? String(ml.from || '') : '', cc: ra ? ra.cc.join(', ') : '', all: !!ra, side: sd.length === 1 && sd[0] !== 'note' ? sd[0] : '', subject: m ? replySubj(ml.subject) : '', body: '', re: m ? m.id : '', n: (S.comp && S.comp.n || 0) + 1,
       atts: [], seq: 0, pick: false, dir: 'out/' + tdir(S.target) + '/' + newDirId() };
     S.compErr = ''; S.senderEdit = false;
     render();
@@ -992,7 +1043,8 @@
     { const th = tabsHtml(), te = $('omcTabs'); te.innerHTML = th; te.hidden = !th; }
     const isHist = S.tab === 'hist' && !S.loading && !S.missing && !S.err;
     $('omcModal').querySelector('.omc-box').classList.toggle('is-hist', isHist);
-    let h = '';
+    SIDE_C = new Map();
+    let h = '', sideBar = '', split = false;
     if (S.loading) h = '<p class="omc-empty">読み込み中…</p>';
     else if (S.err === 'login') h = '<p class="omc-empty">ログインすると、チャットを見られます。</p>';
     else if (S.missing) h = '<p class="omc-empty">サーバー側の準備（表の作成）がまだです。管理者が docs/sql/ops-mail.sql を Supabase で実行すると使えます。</p>';
@@ -1003,11 +1055,28 @@
     else {
       // ✉ 新着の線：開く前に読んだ時刻より新しい社外のメールの、いちばん古いものの下に引く
       const rb = S.readBefore || 0, isNew = m => rb && m.kind === 'mail' && Date.parse(m.created_at || '') > rb && !teamMail(m) && !doneOf(m);
-      const L2 = S.list.slice().reverse(), nNew = L2.filter(isNew).length;
-      let last = -1; if (nNew) L2.forEach((m, i) => { if (isNew(m)) last = i; });
-      h = '<ol class="omc-ul">' + L2.map((m, i) => (m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)) +
-        (i === last ? '<li class="omc-newline" role="separator"><span>▲ ここから上が新しいメール（' + nNew + ' 通）</span></li>' : '')).join('') + '</ol>';
+      const listHtml = (L2, empty) => {
+        if (!L2.length) return '<p class="omc-empty">' + empty + '</p>';
+        const nNew = L2.filter(isNew).length;
+        let last = -1; if (nNew) L2.forEach((m, i) => { if (isNew(m)) last = i; });
+        return '<ol class="omc-ul">' + L2.map((m, i) => (m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)) +
+          (i === last ? '<li class="omc-newline" role="separator"><span>▲ ここから上が新しいメール（' + nNew + ' 通）</span></li>' : '')).join('') + '</ol>';
+      };
+      const all = S.list.slice().reverse(), v = viewNow();
+      sideBar = sidesBarHtml(isNew);
+      if (!sideBar || v === 'all') h = listHtml(all, '');
+      else if (v === 'split') {
+        const un = all.filter(m => (m.kind === 'mail' || m.kind === 'sent') && !sidesOf(m).length);
+        const col = side => { const L3 = all.filter(m => inSide(m, side)), n = L3.filter(m => m.kind !== 'note').length;
+          return '<section class="omc-col is-' + side + '" aria-label="' + SIDE_LBL[side] + '"><h3 class="omc-col-h">' + SIDE_LBL[side] + ' <small>' + n + ' 通</small></h3>' +
+            listHtml(L3.some(m => m.kind !== 'note') ? L3 : [], 'この側のメールはまだありません。') + '</section>'; };
+        split = true;
+        h = (un.length ? '<details class="omc-unsorted"' + (un.some(isNew) ? ' open' : '') + '><summary>' + SIDE_LBL.none + 'のメール ' + un.length + ' 通（だれか分からない差出人・宛先。［担当者として登録］すると左右に分かれます）</summary>' + listHtml(un, '') + '</details>' : '') +
+          '<div class="omc-cols">' + col('cust') + col('sv') + '</div>';
+      } else h = listHtml(all.filter(m => inSide(m, v)), v === 'none' ? '未分類のメールはありません。' : 'この側のメールはまだありません。');
     }
+    { const se = $('omcSides'); if (se) { se.innerHTML = isHist ? '' : sideBar; se.hidden = isHist || !sideBar; } }
+    $('omcModal').querySelector('.omc-box').classList.toggle('is-split', split);
     // スクロールするのは、ふだんは一覧（#omcList）、スマホでは画面全体（.omc-box）
     const L = $('omcList'), SC = getComputedStyle(L).overflowY === 'visible' ? (L.closest('.omc-box') || L) : L;
     const top0 = SC.scrollTop, sh0 = SC.scrollHeight;
@@ -1131,6 +1200,7 @@
     else if (a === 'compose') startComp('');
     else if (a === 'reply') startComp(b.dataset.id);
     else if (a === 'replyall') startComp(b.dataset.id, true);
+    else if (a === 'view') setView(b.dataset.v);
     else if (a === 'ccancel') { attDiscard(S.comp); S.comp = null; S.compErr = ''; render(); }
     else if (a === 'attpc') { const f = $('omcAttIn'); if (f) f.click(); }
     else if (a === 'attpick') { if (S.comp) { S.comp.pick = !S.comp.pick; renderComp(true); } }
