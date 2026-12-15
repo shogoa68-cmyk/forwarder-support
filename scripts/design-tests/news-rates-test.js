@@ -55,7 +55,10 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  const A=await p.evaluate(()=>{const a=window.IndustryRateChart.appData();return {sell:a.sell.filter(v=>v!=null),cost:a.cost.filter(v=>v!=null),total:a.total,units:a.units.map(x=>x[0])};});
  ok('日本→ベトナム・40\'HC：提示・受注の 2 か月分（下書き中・韓国向け・20\'GP は除く・40HQ も同じ単位）',A.total===3&&A.sell.length===2,A);
  ok('今月の売単価は平均（1200 と 1400 → 1300）・仕入は 1050',A.sell[1]===1300&&A.cost[1]===1050,A);
- ok('単位の選択肢に 40HC と 20GP（そろえて数える）',A.units.includes('40HC')&&A.units.includes('20GP')&&!A.units.includes('40HQ'),A.units);
+ ok('単位の選択肢はコンテナの種類にまとめる（40\'HC・40HQ→40\' ドライ、20\'GP→20\' ドライ・以前の 40HC は 40DRY へ）',A.units.join()==='20DRY,40DRY',A.units);
+ const G=await p.evaluate(()=>{const g=window.IndustryRateChart.unitGroup;return ["20'GP","20'","20FT","20’DRY","40'GP/HC","40'","40’DRY","40ST","20'RF","40'RF/RFH","40'RF(HQ)","40'FR（フラットラック）","45HC","R/T","W/M","CBM or KT","B/L","CNTR","SHPT",""].map(g).join();});
+ ok('単位の書き方 約 40 種類を 7 つにまとめる（B/L・CNTR・空欄は数えない）',G==='20DRY,20DRY,20DRY,20DRY,40DRY,40DRY,40DRY,40DRY,20RF,40RF,40RF,SPECIAL,SPECIAL,LCL,LCL,LCL,,,,',G);
+ ok('まとめて数えた書き方を下に出す',await p.evaluate(()=>/まとめた単位の書き方（全部の案件）：.*40HQ/.test(document.querySelector('.in-body').textContent)),null);
  const v=await p.evaluate(()=>({app:!!document.querySelector('#rcApp'),mkt:!!document.querySelector('#rcMkt'),lines:document.querySelectorAll('#rcApp .rc-line:not(.rc-gap)').length,mline:document.querySelectorAll('#rcMkt .rc-line:not(.rc-gap)').length,leg:document.querySelectorAll('.rc-legend').length,ser:[...document.querySelectorAll('[data-rc=series] option')].map(o=>o.textContent)}));
  ok('上下 2 段：アプリ（売・仕入の 2 本）と市況（1 本）・凡例つき',v.app&&v.mkt&&v.lines===2&&v.mline===1&&v.leg>=2,v);
  ok('市況の線は東南アジアの SCFI が先（WCI も選べる）',/SCFI/.test(v.ser[0])&&v.ser.some(s=>/WCI/.test(s)),v.ser);
@@ -97,7 +100,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  // 別の国
  await p.selectOption('[data-rc=pod]','KR');await p.waitForTimeout(80);
  ok('揚げ地を韓国にすると、その 1 行',await p.evaluate(()=>window.IndustryRateChart.appData().total===1),null);
- await p.selectOption('[data-rc=unit]','20GP');await p.waitForTimeout(80);
+ await p.selectOption('[data-rc=unit]','20DRY');await p.waitForTimeout(80);
  ok('合う明細が無いときは案内（グラフは出さない）',await p.evaluate(()=>!document.querySelector('#rcApp')&&/明細が、この期間にありません/.test(document.querySelector('.in-body').textContent)),null);
  ok('関係しそうな運賃・市況の記事',await p.evaluate(()=>/関係しそうな運賃・市況の記事/.test(document.querySelector('.in-body').textContent)),null);
  // 記事に数字が無い
