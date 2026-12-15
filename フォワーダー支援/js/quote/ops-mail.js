@@ -1186,6 +1186,7 @@
     if (j && j.summary && S.box) { S.box.summary = j.summary; S.sumOpen = true; }
     else if (!ses) toast('ログインすると、まとめを作れます', 'warn');
     else if (!res) toast('まとめを作れませんでした（つながりませんでした）', 'error');
+    else if (j.result === 'limit' || j.error === 'spend_limit' || j.error === 'no_credit') toast(j.message || 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください', 'error');
     else toast(j.result === 'off' ? 'AI の設定が無い・この案件は AI に読ませない設定のため、まとめを作れません' : j.result === 'empty' ? 'まとめる材料（メール・書き込み）がありません' : 'まとめを作れませんでした（' + (j.error || j.result || res.status) + '）', 'error');
     render();
   }

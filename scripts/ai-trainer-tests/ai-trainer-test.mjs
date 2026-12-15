@@ -70,5 +70,10 @@ ok(single.includes('function buildMessages') && single.includes("action !== 'ask
 const src = readFileSync(path.join(root, 'supabase/functions/ai-trainer/logic.ts'), 'utf8');
 ok(single.includes(src.split('\n').find((l) => l.includes('先生役の指示'))), '1 枚版：元の logic.ts と食い違っていない（作り直し済み）');
 
+// 🛑 支出上限・残高不足を見分ける（実際の返事：400 invalid_request_error）
+{ const sl = L.spendLimitOf({ status: 400, message: '400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.' });
+  eq([sl && sl.code, sl && sl.until], ['spend_limit', '2027-01-01T00:00:00.000Z'], '支出上限：見分ける');
+  eq(L.spendLimitOf({ status: 429, message: 'rate limit' }), null, '支出上限：混み合い（429）は別物'); }
+
 console.log(`ai-trainer: PASS=${pass} FAIL=${failN}`);
 process.exit(failN ? 1 : 0);

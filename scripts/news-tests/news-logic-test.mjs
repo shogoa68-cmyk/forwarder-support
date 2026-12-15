@@ -142,5 +142,10 @@ if (process.env.TARGET === 'single') {
   const want = readFileSync(path.join(root, 'supabase/functions/news-ask/logic.ts'), 'utf8').split('\n').filter(l => /^export const PER_MINUTE/.test(l))[0].replace('export ', '');
   ok(src.includes(want), '1 枚版：元のファイルと同じ内容（作り直し忘れがない）');
 }
+// 🛑 支出上限・残高不足を見分ける（実際の返事：400 invalid_request_error）
+{ const sl = L.spendLimitOf({ status: 400, message: '400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.' });
+  eq([sl && sl.code, sl && sl.until], ['spend_limit', '2027-01-01T00:00:00.000Z'], '支出上限：見分ける');
+  eq(L.spendLimitOf({ status: 429, message: 'rate limit' }), null, '支出上限：混み合い（429）は別物'); }
+
 console.log(pass + ' 項目 OK / ' + failN + ' 件 NG');
 process.exit(failN ? 1 : 0);

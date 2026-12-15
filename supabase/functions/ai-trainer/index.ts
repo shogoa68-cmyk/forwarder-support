@@ -23,7 +23,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { allowRate, buildMessages, checkAsk, cleanAnswer, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT, usageOf, usageRow, type Usage } from './logic.ts';
+import { spendLimitOf, allowRate, buildMessages, checkAsk, cleanAnswer, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, SYSTEM_PROMPT, usageOf, usageRow, type Usage } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -83,7 +83,7 @@ Deno.serve(async (req) => {
   if (!allowRate(rateLog, user.email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて質問されました。1 分ほど待ってからもう一度どうぞ');
 
   try {
-    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     const response = await client.beta.messages.create({
       model: st.model,
       max_tokens: 8000,
@@ -109,6 +109,7 @@ Deno.serve(async (req) => {
     console.log(JSON.stringify({ event: 'ai_trainer_ask', qlen: chk.ask.question.length, excerpts: chk.ask.excerpts.length, tokens: usage.total, logged }));   // 件数と長さだけ（中身・人は書かない）
     return json(req, { ok: true, ...out, usage, logged });
   } catch (e) {
+    { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }   // 支出上限・残高不足はやり直さない
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI が混み合っています。少し待ってからもう一度どうぞ');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI の鍵が正しくありません（管理者が確認してください）');
     if (e instanceof Anthropic.APIConnectionError) return fail(req, 502, 'network', 'AI に接続できませんでした');

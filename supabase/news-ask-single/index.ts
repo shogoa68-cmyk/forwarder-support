@@ -252,6 +252,35 @@ function cleanTerm(raw: unknown, a: TermAsk) {
 function termUsageRow(u: Usage, email: string) {
   return { fn: 'news-ask', action: 'term', result: 'ok', used_by: String(email || '').toLowerCase(), model: u.model, input_tokens: u.input, output_tokens: u.output, cache_read: u.cacheRead, cache_write: u.cacheWrite, cost_usd: u.usd, rows: 0 };
 }
+
+// ---------- 🛑 Claude API の「支出上限」「残高不足」を見分ける ----------
+// どちらも待っても直らない（月が変わるか、管理者が Claude Console で上限を上げる・入金するまで止まる）＝やり直さない。
+// 実際の返事（2026-12-15・関数ログ）：HTTP 400・invalid_request_error
+//   "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+// 残高不足は "Your credit balance is too low to access the Anthropic API. …"（400）。混み合い（レート制限）は 429 で別物。
+type SpendLimit = { code: 'spend_limit' | 'no_credit'; until: string; message: string };
+function spendLimitOf(e: unknown): SpendLimit | null {
+  if (!e || typeof e !== 'object') return null;
+  const x = e as { status?: unknown; message?: unknown };
+  const st = Number(x.status);
+  if (st !== 400 && st !== 402 && st !== 403) return null;
+  const msg = String(x.message == null ? '' : x.message);
+  if (/credit balance is too low/i.test(msg)) {
+    return { code: 'no_credit', until: '', message: 'AI のクレジット残高が足りないため、いまは使えません。管理者に連絡してください' };
+  }
+  if (!/usage limits?|spend(ing)? limit/i.test(msg)) return null;
+  let until = '', when = '';
+  const m = msg.match(/regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}):(\d{2}) UTC/i);
+  if (m) {
+    const d = new Date(m[1] + 'T' + m[2] + ':' + m[3] + ':00Z');
+    if (!isNaN(d.getTime())) {
+      until = d.toISOString();
+      const j = new Date(d.getTime() + 9 * 3600e3);   // 日本時間で見せる
+      when = '（再開の予定：' + j.getUTCFullYear() + '/' + (j.getUTCMonth() + 1) + '/' + j.getUTCDate() + ' ' + j.getUTCHours() + ':' + String(j.getUTCMinutes()).padStart(2, '0') + '）';
+    }
+  }
+  return { code: 'spend_limit', until, message: 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' + when };
+}
 // ======== logic.ts ここまで ========
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
@@ -293,7 +322,7 @@ async function termDraft(req: Request, body: Record<string, unknown>, email: str
   if (!chk.ok) return fail(req, 400, chk.code, chk.message);
   if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて頼まれました。1 分ほど待ってからもう一度どうぞ');
   try {
-    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     const response = await client.beta.messages.create({
       model,
       max_tokens: 3000,
@@ -324,6 +353,7 @@ async function termDraft(req: Request, body: Record<string, unknown>, email: str
     console.log(JSON.stringify({ event: 'news_term', tlen: chk.ask.term.length, clen: chk.ask.context.length, tokens: usage.total, logged }));   // 長さと量だけ
     return json(req, { ok: true, draft: cleanTerm(parsed, chk.ask), usage, logged });
   } catch (e) {
+    { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }   // 支出上限・残高不足はやり直さない
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI が混み合っています。少し待ってからもう一度どうぞ');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI の鍵が正しくありません（管理者が確認してください）');
     if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI でエラーが起きました（' + (e as { status?: number }).status + '）');
@@ -355,7 +385,7 @@ Deno.serve(async (req) => {
   if (!articles.length) return fail(req, 404, 'no_articles', '根拠にする記事が見つかりませんでした');
 
   try {
-    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     const response = await client.beta.messages.create({
       model: st.model,
       max_tokens: 8000,
@@ -388,6 +418,7 @@ Deno.serve(async (req) => {
     console.log(JSON.stringify({ event: 'news_ask', qlen: chk.ask.question.length, articles: articles.length, tokens: usage.total, saved, saveError }));   // 件数と長さだけ
     return json(req, { ok: true, ...out, usage, saved, qid, saveError });
   } catch (e) {
+    { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }   // 支出上限・残高不足はやり直さない
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI が混み合っています。少し待ってからもう一度どうぞ');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI の鍵が正しくありません（管理者が確認してください）');
     if (e instanceof Anthropic.APIConnectionError) return fail(req, 502, 'network', 'AI に接続できませんでした');

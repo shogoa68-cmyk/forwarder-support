@@ -92,7 +92,7 @@
     const users = (sum.byUser || []).slice(0, 8).map((u) => '<li>' + esc(nm(u.who)) + '：' + _sumLine(u) + '</li>').join('');
     return '<details class="ao-cost"><summary>🔢 AI の料金（目安）　<b>今月 ' + _sumLine(sum.month) + '</b>　今日 ' + _sumLine(sum.today) + '</summary>' +
       '<ul><li>あなた（今月）：' + _sumLine(sum.mine) + '</li>' +
-      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '／リマーク ' + _sumLine(ba.readRemarks) + (ba.readTasks ? '／進行管理の読み取り ' + _sumLine(ba.readTasks) : '') + (ba.guessHs ? '／HS コードの推測 ' + _sumLine(ba.guessHs) : '') + (ba.translateJe ? '／英訳の下書き ' + _sumLine(ba.translateJe) : '') + (ba.readShipDoc ? '／船積の書類 ' + _sumLine(ba.readShipDoc) : '') + '</li>' +
+      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '／リマーク ' + _sumLine(ba.readRemarks) + (ba.readTasks ? '／進行管理の読み取り ' + _sumLine(ba.readTasks) : '') + (ba.guessHs ? '／HS コードの推測 ' + _sumLine(ba.guessHs) : '') + (ba.translateJe ? '／英訳の下書き ' + _sumLine(ba.translateJe) : '') + (ba.readShipDoc ? '／船積の書類 ' + _sumLine(ba.readShipDoc) : '') + (ba.readCancel ? '／キャンセル規定 ' + _sumLine(ba.readCancel) : '') + (ba.mailAi ? '／届いたメールを読む ' + _sumLine(ba.mailAi) : '') + (ba.mailSummary ? '／案件のまとめ ' + _sumLine(ba.mailSummary) : '') + '</li>' +
       '<li>これまでの合計：' + _sumLine(sum.all) + '（読めた行 ' + fmtN(sum.all && sum.all.rows) + '）</li></ul>' +
       (users ? '<div class="ao-cost-sub">今月の人ごと</div><ul>' + users + '</ul>' : '') +
       '<p class="ao-cost-note">料金は Anthropic の公開価格から計算した目安です（失敗した回も含みます）。実際の請求は Claude Console で確認してください。</p></details>';
@@ -574,7 +574,7 @@
         btn.textContent = pages.length > 1 ? '読み取り中… ' + (i + 1) + ' / ' + pages.length + ' ページ' : '読み取り中…';
         const data = cv.toDataURL('image/jpeg', JPEG_Q).split(',')[1];
         let r = await post({ action: 'readRemarks', image: data, mediaType: 'image/jpeg' });
-        for (let k = 0; k < 4 && !r.ok && (r.error === 'rate_limited' || r.error === 'upstream_rate'); k++) {
+        for (let k = 0; k < 4 && !r.ok && r.error === 'rate_limited'; k++) {
           const ms = window.__aoRetryMs != null ? window.__aoRetryMs : 20000;
           btn.textContent = '混み合っているため待っています…（' + (i + 1) + ' / ' + pages.length + ' ページ）';
           await new Promise((res) => setTimeout(res, ms));
@@ -583,7 +583,7 @@
         usage = addUsage(usage, r.usage);
         if (!r.ok) {
           failed.push({ n, msg: r.error === 'bad_action' ? 'サーバー側の AI の部品が古いため、リマークを読めません（管理者が ai-ocr を入れ直す必要があります）' : (r.message || '読み取れませんでした') });
-          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate', 'bad_action'].includes(r.error)) { stop = r; break; }
+          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'spend_limit', 'no_credit', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate', 'bad_action'].includes(r.error)) { stop = r; break; }
           continue;
         }
         (r.items || []).forEach((x) => { const k = String(x.ja || '').replace(/[\s　。、,.]/g, ''); if (k && !seen.has(k)) { seen.add(k); items.push(x); } });
@@ -622,8 +622,9 @@
         btn.textContent = pages.length > 1 ? '読み取り中… ' + (i + 1) + ' / ' + pages.length + ' ページ' : '読み取り中…';
         const data = cv.toDataURL('image/jpeg', JPEG_Q).split(',')[1];
         let r = await post({ action: 'read', image: data, mediaType: 'image/jpeg' });
-        // 1 人 1 分 6 回までの決まりがあるので、ページが多くて断られたら少し待ってやり直す
-        for (let k = 0; k < 4 && !r.ok && (r.error === 'rate_limited' || r.error === 'upstream_rate'); k++) {
+        // 1 人 1 分 6 回までの決まり（このアプリの決まり）で断られたら少し待ってやり直す。
+        // Claude API 側の混み合い（upstream_rate）はサーバーが 2 回までやり直し済みなので、ここでは重ねない（最大 3 回にそろえる）
+        for (let k = 0; k < 4 && !r.ok && r.error === 'rate_limited'; k++) {
           const ms = window.__aoRetryMs != null ? window.__aoRetryMs : 20000;
           btn.textContent = '混み合っているため待っています…（' + (i + 1) + ' / ' + pages.length + ' ページ）';
           await new Promise((res) => setTimeout(res, ms));
@@ -632,7 +633,7 @@
         usage = addUsage(usage, r.usage);
         if (!r.ok) {
           failed.push({ n, msg: r.message || '読み取れませんでした' });
-          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate'].includes(r.error)) { stop = r; break; }
+          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'spend_limit', 'no_credit', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate'].includes(r.error)) { stop = r; break; }
           continue;
         }
         (r.rows || []).forEach((x) => rows.push(x));

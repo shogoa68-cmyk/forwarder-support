@@ -789,3 +789,41 @@ export function cleanCancel(raw: unknown): CancelResult {
     rows, notes: list(o.notes, 300, 20), basis: list(o.basis, 120, 20), unreadable: list(o.unreadable, 200, 20),
   };
 }
+
+// ---------- 🛑 Claude API の「支出上限」「残高不足」を見分ける ----------
+// どちらも待っても直らない（月が変わるか、管理者が Claude Console で上限を上げる・入金するまで止まる）＝やり直さない。
+// 実際の返事（2026-12-15・関数ログ）：HTTP 400・invalid_request_error
+//   "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+// 残高不足は "Your credit balance is too low to access the Anthropic API. …"（400）。混み合い（レート制限）は 429 で別物。
+export type SpendLimit = { code: 'spend_limit' | 'no_credit'; until: string; message: string };
+export function spendLimitOf(e: unknown): SpendLimit | null {
+  if (!e || typeof e !== 'object') return null;
+  const x = e as { status?: unknown; message?: unknown };
+  const st = Number(x.status);
+  if (st !== 400 && st !== 402 && st !== 403) return null;
+  const msg = String(x.message == null ? '' : x.message);
+  if (/credit balance is too low/i.test(msg)) {
+    return { code: 'no_credit', until: '', message: 'AI のクレジット残高が足りないため、いまは使えません。管理者に連絡してください' };
+  }
+  if (!/usage limits?|spend(ing)? limit/i.test(msg)) return null;
+  let until = '', when = '';
+  const m = msg.match(/regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}):(\d{2}) UTC/i);
+  if (m) {
+    const d = new Date(m[1] + 'T' + m[2] + ':' + m[3] + ':00Z');
+    if (!isNaN(d.getTime())) {
+      until = d.toISOString();
+      const j = new Date(d.getTime() + 9 * 3600e3);   // 日本時間で見せる
+      when = '（再開の予定：' + j.getUTCFullYear() + '/' + (j.getUTCMonth() + 1) + '/' + j.getUTCDate() + ' ' + j.getUTCHours() + ':' + String(j.getUTCMinutes()).padStart(2, '0') + '）';
+    }
+  }
+  return { code: 'spend_limit', until, message: 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' + when };
+}
+
+// ---------- 答えの長さの上限（max_tokens）を、読むものごとに ----------
+// 名刺・HS コードは答えが短いので小さく、表の読み取り（画像・文・船積書類・キャンセル規定・英訳）は行が多いので大きいまま。
+// ※ Opus 5.5 などは考える分（thinking）もこの上限に入るので、小さくしすぎない（届くと too_long で失敗し、使った分はかかる）。
+export function maxTokensFor(schema: unknown): number {
+  if (schema === CARD_SCHEMA || schema === HS_SCHEMA) return 4000;
+  if (schema === ROUTE_SCHEMA || schema === REMARKS_SCHEMA || schema === DATES_SCHEMA || schema === TASKS_SCHEMA) return 8000;
+  return 16000;
+}

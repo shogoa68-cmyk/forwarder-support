@@ -466,6 +466,24 @@ else {
     const rB = await send(load(dbB, { ai: () => new Error('upstream down') }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'a2' }) });
     ok(dbB.ops_chat.length === 1 && !dbB.ops_chat[0].ai && rB.forwarded === null, 'AI：失敗してもメールは保存（AI の結果は無し）');
     ok(logs.some((l) => /mail_ai_failed/.test(l)), 'AI：失敗を記録');
+    // 🛑 支出上限（実際の返事：400）：メールは保存し、AI はしばらく休む（次のメールでは呼ばない）・ボタンは 503 で理由を返す
+    const SPEND = Object.assign(new Error('400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.'), { status: 400 });
+    const dbL = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets, ai_usage_log: [] };
+    const hL = load(dbL, { ai: () => SPEND, member: true });
+    await send(hL, { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'l1' }) });
+    const nL = (dbL.aiCalls || []).length;
+    await send(hL, { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'l2' }) });
+    ok(dbL.ops_chat.length === 2 && nL === 1 && (dbL.aiCalls || []).length === 1, '支出上限：メールは保存・2 通目は AI を呼ばない（休む）', { n: dbL.ops_chat.length, nL, n2: (dbL.aiCalls || []).length });
+    ok(logs.some((l) => /mail_ai_spend_limit/.test(l)), '支出上限：ログに残す');
+    const rsL = await hL(new Request('https://x.supabase.co/functions/v1/ops-mail-in', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:8080', authorization: 'Bearer member-JWT' }, body: JSON.stringify({ op: 'summary', target: 'q:P1x' }) }));
+    const jL = await rsL.json();
+    ok(rsL.status === 503 && jL.error === 'spend_limit' && /管理者に連絡/.test(jL.message) && (dbL.aiCalls || []).length === 1, '支出上限：［まとめを作る］は AI を呼ばず 503 で理由', jL);
+    // 📊 使った量：メールを読んだ分を ai_usage_log に残す
+    const dbU = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets, ai_usage_log: [] };
+    await send(load(dbU, { ai: (t) => /<log>/.test(t) ? { headline: 'h', done: [], wait: [], next: [] } : { summary: 's', deadlines: [], steps: [] } }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'u1' }) });
+    const uA = dbU.ai_usage_log.find((r) => r.action === 'mailAi');
+    ok(!!uA && uA.fn === 'ops-mail-in' && uA.input_tokens === 100 && uA.output_tokens === 20 && uA.used_by === 'auto' && !/a@b\.jp/.test(JSON.stringify(dbU.ai_usage_log)), '使った量：メールを読んだ分を記録（中身・差出人は入れない）', dbU.ai_usage_log);
+    eq(L.mailUsageRow({ model: 'claude-opus-5-5', usage: { input_tokens: 1000000, output_tokens: 0 } }, 'x', 'mailSummary', 'ok', 'Me@X.jp').cost_usd, 4, '使った量：料金の目安（Opus 5.5 の入力 100 万＝$4）');
     // 見積の段階（qf-ops が無い）は AI で読まない（料金の節約・金額は見積画面で人が入れる）
     let calledQ = false;
     const dbQ = { ops_mailboxes: [{ token: 'quote12345', target: 'q:P9', active: true, trusted: [] }], ops_chat: [], allowed_emails: [], objects: [],
