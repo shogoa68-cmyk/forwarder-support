@@ -4580,6 +4580,7 @@
     if      (paneId === 'master') _renderMaster();
     else if (paneId === 'alias')  _renderAlias();
     else if (paneId === 'fix')    fixSetKind(_fixKind);
+    else if (paneId === 'mailaddr' && typeof window.maddrRender === 'function') window.maddrRender();   // ✉ メールアドレス（js/mail-addr.js）
   }
   window.masterSetPane = masterSetPane;
 

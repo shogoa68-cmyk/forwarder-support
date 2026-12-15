@@ -59,7 +59,8 @@
   const isKnown = (m, box) => {
     const ml = m.mail || {};
     if (ml.known) return true;
-    const f = String(ml.from || '').toLowerCase(), tr = (box && box.trusted) || [];
+    // 案件ごとの信頼（ops_mailboxes.trusted）＋チーム全体の信頼（マスター管理の ✉ メールアドレス・js/mail-addr.js が window.__opsTeamTrust に置く）
+    const f = String(ml.from || '').toLowerCase(), tr = ((box && box.trusted) || []).concat(window.__opsTeamTrust || []);
     return !!f && (tr.includes(f) || tr.includes('@' + (f.split('@')[1] || '')));
   };
   const dt = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
@@ -708,6 +709,7 @@
       window.__opsOwnMail = { domains: Array.isArray(v.domains) ? v.domains : [], addrs: Array.isArray(v.addrs) ? v.addrs : [] };
       if (window.OpsSender) window.OpsSender.reset();
     } catch (e) { /* 何もしない（自社の登録が無いだけ） */ }
+    if (typeof window.maddrLoadTrust === 'function') await window.maddrLoadTrust();   // チーム全体の信頼（表が無ければ空）
     brandLoad();
   }
   // ---- 🏢 送るメールの会社名・署名と案内文・CC（チームの設定 app_settings key='mail_brand'・書けるのは管理者だけ）----

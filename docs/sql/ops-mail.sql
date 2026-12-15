@@ -12,6 +12,7 @@
 --   ⑧ 「対応した」の記録（ops_chat.handled）：2026-12 追加。⑥ のあとに実行する。
 --   ⑨ チャットから送るメールの添付（保存領域の out/ に置く・消す許可）：2026-12 追加。③ のあとに実行する。
 --   ⑩ 送ったメールを受け取った人が不審に思わないように（本人の会社アドレス cc_addr・チームの設定 mail_brand を関数が読む）：2026-12 追加。④ のあとに実行する。
+--   ⑫ 届いたメールアドレスの管理（チーム全体の信頼・無視の表 ops_mail_addr_rules と、アドレスを数える ops_mail_addr_stats）：2026-12 追加。② のあとに実行する。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -343,3 +344,62 @@ end $$;
 revoke all on function public.ops_mail_ref_hits(text[]) from public, anon, authenticated;
 grant execute on function public.ops_mail_ref_hits(text[]) to service_role;
 grant update (target, mail) on public.ops_chat to service_role;   -- 🔀 別の案件へ移す・この案件で合っている（ops-mail-in だけ）
+
+-- ---------- ⑫ 届いたメールアドレスの管理（マスター管理の「✉ メールアドレス」・2026-12） ----------
+-- ・ops_mail_addr_rules：チーム全体の決まり。addr はアドレス（小文字）か '@ドメイン'
+--     kind='trust'  … 信頼（どの案件に届いても「知っている人」。関数 ops-mail-in も読む）
+--     kind='ignore' … 無視（「未登録」の一覧から外すだけ。メールはこれまでどおり届く）
+--   読む・足す・外すのはチームのメンバー（見るだけの人は書けない）
+create table if not exists public.ops_mail_addr_rules (
+  addr        text        primary key check (addr = lower(addr) and char_length(addr) between 3 and 254 and addr like '%@%'),
+  kind        text        not null check (kind in ('trust', 'ignore')),
+  note        text        check (note is null or char_length(note) <= 200),
+  created_by  text        default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now()
+);
+alter table public.ops_mail_addr_rules enable row level security;
+drop policy if exists "omar select" on public.ops_mail_addr_rules;
+create policy "omar select" on public.ops_mail_addr_rules for select to authenticated using (public.is_team_member());
+drop policy if exists "omar insert" on public.ops_mail_addr_rules;
+create policy "omar insert" on public.ops_mail_addr_rules for insert to authenticated
+  with check (public.is_team_member() and public.can_write_team_data());
+drop policy if exists "omar update" on public.ops_mail_addr_rules;
+create policy "omar update" on public.ops_mail_addr_rules for update to authenticated
+  using (public.is_team_member() and public.can_write_team_data())
+  with check (public.is_team_member() and public.can_write_team_data());
+drop policy if exists "omar delete" on public.ops_mail_addr_rules;
+create policy "omar delete" on public.ops_mail_addr_rules for delete to authenticated
+  using (public.is_team_member() and public.can_write_team_data());
+revoke all on public.ops_mail_addr_rules from anon, authenticated;
+grant select, insert, update, delete on public.ops_mail_addr_rules to authenticated;
+grant select on public.ops_mail_addr_rules to service_role;
+
+-- ・ops_mail_addr_stats：全部の案件のチャットに出てきたアドレスを数える（差出人＝届いたメール、宛先・CC＝届いた／送ったメール）
+--   呼んだ人の権限で読む（security invoker＝チームのメンバーだけ ops_chat が見える）。案件のアドレス（c-…@）は数えない
+create or replace function public.ops_mail_addr_stats()
+returns table(addr text, name text, n_from int, n_to int, last_at timestamptz, targets text[])
+language sql stable security invoker set search_path = public as $$
+  with x as (
+    select lower(trim(c.mail ->> 'from')) as a, nullif(trim(c.mail ->> 'name'), '') as nm, 1 as f, 0 as t, c.created_at as at, c.target as tg
+      from public.ops_chat c
+     where c.kind = 'mail' and coalesce(c.mail ->> 'from', '') <> ''
+    union all
+    select lower(trim(r.v)), null, 0, 1, c.created_at, c.target
+      from public.ops_chat c
+      cross join lateral (
+        select jsonb_array_elements_text(case when jsonb_typeof(c.mail -> 'to') = 'array' then c.mail -> 'to' else '[]'::jsonb end) as v
+        union all
+        select jsonb_array_elements_text(case when jsonb_typeof(c.mail -> 'cc') = 'array' then c.mail -> 'cc' else '[]'::jsonb end)
+      ) r
+     where c.kind in ('mail', 'sent')
+  )
+  select x.a,
+         (array_agg(x.nm order by x.at desc) filter (where x.nm is not null))[1],
+         sum(x.f)::int, sum(x.t)::int, max(x.at),
+         array_agg(distinct x.tg)
+    from x
+   where x.a ~ '^[^@\s]+@[^@\s]+$' and x.a !~ '^c-[a-z0-9]{10}(\+[^@]*)?@'
+   group by x.a
+$$;
+revoke all on function public.ops_mail_addr_stats() from public, anon;
+grant execute on function public.ops_mail_addr_stats() to authenticated;

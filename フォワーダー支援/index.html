@@ -53,6 +53,7 @@
 <link rel="stylesheet" href="css/stats-analysis.css">
 <link rel="stylesheet" href="css/master-mobile.css">
 <link rel="stylesheet" href="css/master-drawer.css">
+<link rel="stylesheet" href="css/mail-addr.css">
 <link rel="stylesheet" href="css/customer-card.css">
 <link rel="stylesheet" href="css/master-card.css">
 <link rel="stylesheet" href="css/fix-hub.css">
@@ -5149,6 +5150,7 @@
       <button class="stats-tab-btn" role="tab" aria-selected="false" aria-controls="statsPane-fix" id="masterTabBtn-fix" onclick="masterSetPane('fix')">🔧 名前の整理</button>
       <button class="stats-tab-btn is-active" role="tab" aria-selected="true"  aria-controls="statsPane-master" id="masterTabBtn-master" onclick="masterSetPane('master')">⭐ マスター管理</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-alias"  id="masterTabBtn-alias"  onclick="masterSetPane('alias')">🔀 エイリアス是正</button>
+      <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-mailaddr" id="masterTabBtn-mailaddr" onclick="masterSetPane('mailaddr')">✉ メールアドレス</button>
     </div>
     <div id="statsPane-fix" class="stats-pane" role="tabpanel" aria-labelledby="masterTabBtn-fix">
       <div class="fix-head"><b>🔧 名前の整理</b><span class="fix-sub">同じ会社・同じものなのに書き方が違う名前（例：「ＣＭＡ ＣＧＭ」と「CMA CGM」＝<b>表記ゆれ</b>）を、正しい名前（<b>マスター</b>）にまとめます。まだ登録されていない名前は、ここでマスターに登録できます。過去の案件の入力は書き換わりません。</span></div>
@@ -5172,6 +5174,7 @@
     </div>
     <div id="statsPane-master"   class="stats-pane is-active" role="tabpanel" aria-labelledby="masterTabBtn-master"></div>
     <div id="statsPane-alias"    class="stats-pane" role="tabpanel" aria-labelledby="masterTabBtn-alias"></div>
+    <div id="statsPane-mailaddr" class="stats-pane maddr-pane" role="tabpanel" aria-labelledby="masterTabBtn-mailaddr"></div>
   </div>
 
   <!-- ===================== Tab: BOOKMARK ===================== -->
@@ -5473,6 +5476,7 @@
 <script src="js/master-tabs.js"></script>
 <script src="js/master-twin.js"></script>
 <script src="js/master-agent.js"></script>
+<script src="js/mail-addr.js"></script>
 <script src="js/master-card.js"></script>
 <script src="js/fix-hub.js"></script>
 <script src="js/master-marks.js"></script>
