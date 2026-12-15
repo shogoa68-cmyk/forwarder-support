@@ -902,6 +902,40 @@ function modelFor(action: string, hasImage: boolean, get: (k: string) => string 
 }
 // Haiku には「断られたら別のモデルへ回す」（server-side fallback）が無いので付けない
 const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
+
+// ---------- 💰 人ごと・チームの月の上限（app_settings の ai_limits） ----------
+// 形：{"team": 25, "user": 4, "users": {"メール": 6}}（米ドルの目安・0 や空は「上限なし」）。書けるのは管理者だけ。
+// 今月の使った額は関数 ai_usage_budget（docs/sql/ai-usage.sql）が {team, mine} で返す。
+type AiLimits = { team: number; user: number; users: Record<string, number> };
+function limitsOf(v: unknown): AiLimits | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const num = (x: unknown) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const users: Record<string, number> = {};
+  if (o.users && typeof o.users === 'object' && !Array.isArray(o.users)) {
+    for (const [k, x] of Object.entries(o.users as Record<string, unknown>)) { const n = num(x); if (n) users[k.trim().toLowerCase()] = n; }
+  }
+  const lim = { team: num(o.team), user: num(o.user), users };
+  return lim.team || lim.user || Object.keys(users).length ? lim : null;
+}
+type OverBudget = { code: 'team_limit' | 'user_limit'; message: string; limit: number; used: number };
+const _usd = (n: number) => '$' + (Math.round(n * 100) / 100).toString();
+// 上限に届いていれば理由を返す（届いていなければ null）。email が 'auto'（自動の読み取り）はチームの上限だけ見る
+function overBudget(lim: AiLimits | null, b: unknown, email: string, opt: { user?: boolean } = {}): OverBudget | null {
+  if (!lim) return null;
+  const bb = (b && typeof b === 'object' ? b : {}) as { team?: unknown; mine?: unknown };
+  const team = Number(bb.team) || 0, mine = Number(bb.mine) || 0;
+  if (lim.team && team >= lim.team) {
+    return { code: 'team_limit', limit: lim.team, used: team, message: 'チームの今月の AI の上限（' + _usd(lim.team) + '）に達したため、来月 1 日まで使えません。管理者に連絡してください' };
+  }
+  const who = String(email || '').toLowerCase();
+  if (opt.user === false || !who || who === 'auto') return null;
+  const my = lim.users[who] || lim.user;
+  if (my && mine >= my) {
+    return { code: 'user_limit', limit: my, used: mine, message: 'あなたの今月の AI の上限（' + _usd(my) + '）に達したため、来月 1 日まで使えません。続けて使うときは管理者に上限を上げてもらってください' };
+  }
+  return null;
+}
 // ======== logic.ts ここまで ========
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
@@ -1068,6 +1102,25 @@ async function handleDates(req: Request, body: Record<string, unknown>, email: s
     return fail(req, 502, 'network', 'AI に接続できませんでした');
   }
 }
+
+// 💰 人ごと・チームの月の上限を確かめる（app_settings の ai_limits・設定が無い／読めないときは通す）
+async function budgetBlock(email: string, opt: { user?: boolean } = {}): Promise<OverBudget | null> {
+  if (!SB_SERVICE) return null;
+  try {
+    const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+    const { data, error } = await admin.from('app_settings').select('value').eq('key', 'ai_limits').maybeSingle();
+    if (error || !data) return null;
+    const lim = limitsOf((data as { value: unknown }).value);
+    if (!lim) return null;
+    const r = await admin.rpc('ai_usage_budget', { p_email: email === 'auto' ? '' : email });
+    if (r.error) return null;
+    return overBudget(lim, r.data, email, opt);
+  } catch (_e) { return null; }
+}
+const budgetFail = (req: Request, ob: OverBudget) => {
+  console.log(JSON.stringify({ event: 'ai_budget_block', code: ob.code, limit: ob.limit }));   // 人は書かない
+  return json(req, { ok: false, error: ob.code, message: ob.message, limit: ob.limit, used: Math.round(ob.used * 100) / 100 }, 403);
+};
 
 // 名刺の利用開始の確認（app_settings の ai_card_gate）。表が無い・読めないときは null
 async function cardGate(): Promise<boolean | null> {
@@ -1284,6 +1337,8 @@ async function handleCancel(req: Request, body: Record<string, unknown>, email: 
   }
 }
 
+const AI_ACTIONS = new Set(['read', 'readText', 'readCard', 'readShipDoc', 'readCancel', 'readTasks', 'readDates', 'readRoute', 'readRemarks', 'guessHs', 'translateJe']);
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
   if (req.method !== 'POST') return fail(req, 405, 'method', 'POST だけ受け付けます');
@@ -1298,6 +1353,8 @@ Deno.serve(async (req) => {
   // 🧮 読むものごとにモデルを決める（画像・PDF は Opus・文は Sonnet・作業の読み取りは Haiku。logic.ts modelFor）
   const hasImage = !!(body.image || body.images || body.pdf || body.file);
   const st = { ...st0, model: modelFor(String(body.action || ''), hasImage, (k) => Deno.env.get(k)) };
+  // 💰 AI を呼ぶ操作の前に、人ごと・チームの月の上限を確かめる（使える設定のときだけ）
+  if (st0.ready && AI_ACTIONS.has(String(body.action || ''))) { const ob = await budgetBlock(user.email); if (ob) return budgetFail(req, ob); }
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
   if (body.action === 'readShipDoc') return handleShipDoc(req, body, user.email, st);
   if (body.action === 'readCancel') return handleCancel(req, body, user.email, st);

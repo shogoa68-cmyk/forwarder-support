@@ -43,7 +43,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -208,6 +208,25 @@ async function handleDates(req: Request, body: Record<string, unknown>, email: s
     return fail(req, 502, 'network', 'AI に接続できませんでした');
   }
 }
+
+// 💰 人ごと・チームの月の上限を確かめる（app_settings の ai_limits・設定が無い／読めないときは通す）
+async function budgetBlock(email: string, opt: { user?: boolean } = {}): Promise<OverBudget | null> {
+  if (!SB_SERVICE) return null;
+  try {
+    const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+    const { data, error } = await admin.from('app_settings').select('value').eq('key', 'ai_limits').maybeSingle();
+    if (error || !data) return null;
+    const lim = limitsOf((data as { value: unknown }).value);
+    if (!lim) return null;
+    const r = await admin.rpc('ai_usage_budget', { p_email: email === 'auto' ? '' : email });
+    if (r.error) return null;
+    return overBudget(lim, r.data, email, opt);
+  } catch (_e) { return null; }
+}
+const budgetFail = (req: Request, ob: OverBudget) => {
+  console.log(JSON.stringify({ event: 'ai_budget_block', code: ob.code, limit: ob.limit }));   // 人は書かない
+  return json(req, { ok: false, error: ob.code, message: ob.message, limit: ob.limit, used: Math.round(ob.used * 100) / 100 }, 403);
+};
 
 // 名刺の利用開始の確認（app_settings の ai_card_gate）。表が無い・読めないときは null
 async function cardGate(): Promise<boolean | null> {
@@ -424,6 +443,8 @@ async function handleCancel(req: Request, body: Record<string, unknown>, email: 
   }
 }
 
+const AI_ACTIONS = new Set(['read', 'readText', 'readCard', 'readShipDoc', 'readCancel', 'readTasks', 'readDates', 'readRoute', 'readRemarks', 'guessHs', 'translateJe']);
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
   if (req.method !== 'POST') return fail(req, 405, 'method', 'POST だけ受け付けます');
@@ -438,6 +459,8 @@ Deno.serve(async (req) => {
   // 🧮 読むものごとにモデルを決める（画像・PDF は Opus・文は Sonnet・作業の読み取りは Haiku。logic.ts modelFor）
   const hasImage = !!(body.image || body.images || body.pdf || body.file);
   const st = { ...st0, model: modelFor(String(body.action || ''), hasImage, (k) => Deno.env.get(k)) };
+  // 💰 AI を呼ぶ操作の前に、人ごと・チームの月の上限を確かめる（使える設定のときだけ）
+  if (st0.ready && AI_ACTIONS.has(String(body.action || ''))) { const ob = await budgetBlock(user.email); if (ob) return budgetFail(req, ob); }
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
   if (body.action === 'readShipDoc') return handleShipDoc(req, body, user.email, st);
   if (body.action === 'readCancel') return handleCancel(req, body, user.email, st);

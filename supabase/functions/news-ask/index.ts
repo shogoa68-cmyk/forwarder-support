@@ -24,7 +24,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { spendLimitOf, termModel, canFallback, allowRate, buildMessages, buildTermMessages, checkAsk, checkTerm, cleanAnswer, cleanTerm, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, questionRow, readiness, SYSTEM_PROMPT, TERM_PROMPT, TERM_SCHEMA, termUsageRow, usageOf } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, askUsageRow, spendLimitOf, termModel, canFallback, allowRate, buildMessages, buildTermMessages, checkAsk, checkTerm, cleanAnswer, cleanTerm, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, questionRow, readiness, SYSTEM_PROMPT, TERM_PROMPT, TERM_SCHEMA, termUsageRow, usageOf } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -57,6 +57,25 @@ async function authUser(req: Request): Promise<{ email: string; client: any } | 
   if (e2 || isMember !== true) return null;
   return { email: data.user.email.toLowerCase(), client: userClient };
 }
+
+// 💰 人ごと・チームの月の上限を確かめる（app_settings の ai_limits・設定が無い／読めないときは通す）
+async function budgetBlock(email: string, opt: { user?: boolean } = {}): Promise<OverBudget | null> {
+  if (!SB_SERVICE) return null;
+  try {
+    const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+    const { data, error } = await admin.from('app_settings').select('value').eq('key', 'ai_limits').maybeSingle();
+    if (error || !data) return null;
+    const lim = limitsOf((data as { value: unknown }).value);
+    if (!lim) return null;
+    const r = await admin.rpc('ai_usage_budget', { p_email: email === 'auto' ? '' : email });
+    if (r.error) return null;
+    return overBudget(lim, r.data, email, opt);
+  } catch (_e) { return null; }
+}
+const budgetFail = (req: Request, ob: OverBudget) => {
+  console.log(JSON.stringify({ event: 'ai_budget_block', code: ob.code, limit: ob.limit }));   // 人は書かない
+  return json(req, { ok: false, error: ob.code, message: ob.message, limit: ob.limit, used: Math.round(ob.used * 100) / 100 }, 403);
+};
 
 // 📖 用語集の説明の下書き
 async function termDraft(req: Request, body: Record<string, unknown>, email: string, model: string): Promise<Response> {
@@ -114,6 +133,7 @@ Deno.serve(async (req) => {
   if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
   if (body.action !== 'ask' && body.action !== 'term') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', '記事への質問はまだ使えない設定です（管理者の設定が必要です）');
+  { const ob = await budgetBlock(user.email); if (ob) return budgetFail(req, ob); }   // 💰 月の上限（質問・下書きとも）
   if (body.action === 'term') return termDraft(req, body, user.email, termModel((k) => Deno.env.get(k), st.model));
   const chk = checkAsk(body);
   if (!chk.ok) return fail(req, 400, chk.code, chk.message);
@@ -138,13 +158,20 @@ Deno.serve(async (req) => {
     } as never);
     // deno-lint-ignore no-explicit-any
     const r = response as any;
+    // 使った量を表 ai_usage_log に残す（失敗しても料金はかかる・記録できなくても答えは返す）
+    const usage = usageOf(r, st.model);
+    if (SB_SERVICE) {
+      try {
+        const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+        await admin.from('ai_usage_log').insert(askUsageRow(usage, user.email, r.stop_reason && r.stop_reason !== 'end_turn' ? String(r.stop_reason) : 'ok'));
+      } catch (_e) { /* 記録できなくても答えは返す */ }
+    }
     if (r.stop_reason === 'refusal') return fail(req, 422, 'refused', 'この質問には答えられませんでした。言葉を変えて聞いてみてください');
     if (r.stop_reason === 'max_tokens') return fail(req, 422, 'too_long', '答えが長くなりすぎました。質問を短くしてみてください');
     const text = (r.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
     let parsed: unknown = null;
     try { parsed = JSON.parse(text); } catch (_e) { return fail(req, 502, 'bad_output', '答えの形が正しくありませんでした。もう一度どうぞ'); }
     const out = cleanAnswer(parsed, articles);
-    const usage = usageOf(r, st.model);
     // チームの質問として残す（失敗しても答えは返す）
     let saved = false, qid: string | null = null, saveError = '';
     if (!SB_SERVICE) saveError = 'no_service_key';

@@ -146,6 +146,10 @@ if (process.env.TARGET === 'single') {
 { const sl = L.spendLimitOf({ status: 400, message: '400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.' });
   eq([sl && sl.code, sl && sl.until], ['spend_limit', '2027-01-01T00:00:00.000Z'], '支出上限：見分ける');
   eq(L.spendLimitOf({ status: 429, message: 'rate limit' }), null, '支出上限：混み合い（429）は別物'); }
+{ const lim = L.limitsOf({ team: 25, user: 4, users: { 'A@X': 6 } });
+  eq([L.overBudget(lim, { team: 1, mine: 3 }, 'b@x'), L.overBudget(lim, { team: 1, mine: 4 }, 'b@x').code, L.overBudget(lim, { team: 1, mine: 5 }, 'a@x'), L.overBudget(lim, { team: 25, mine: 0 }, 'a@x').code, L.limitsOf({ team: 0 })], [null, 'user_limit', null, 'team_limit', null], '月の上限：本人・人ごと・チーム・上限なし'); }
+{ const u = L.usageOf({ model: 'claude-opus-5-5', usage: { input_tokens: 1000, output_tokens: 100 } }, 'claude-opus-5-5'); const r = L.askUsageRow(u, 'Me@X.jp', 'refusal');
+  eq([r.fn, r.action, r.result, r.used_by, r.input_tokens], ['news-ask', 'newsAsk', 'refusal', 'me@x.jp', 1000], '使った量：記事への質問も記録する（action=newsAsk）'); }
 
 eq([L.termModel(() => undefined, 'claude-opus-5-5'), L.termModel((k) => ({ AI_MODEL_TIERS: '0' })[k], 'claude-opus-5-5'), L.termModel((k) => ({ NEWS_TERM_MODEL: 'claude-sonnet-5-5' })[k], 'x')], ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'], 'モデル：用語の下書きは Haiku・設定で戻せる');
 
