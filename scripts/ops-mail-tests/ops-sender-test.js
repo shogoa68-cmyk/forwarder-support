@@ -97,5 +97,31 @@ ok(r.role === 'teamdom' && r.auto, '自社のドメイン（名簿に無い人�
   q = S.who({ from: 'z@other.jp', name: 'z', known: true, auth: { spf: '', dkim: '', dmarc: '', ok: false, src: '' } }, idx, ctx);
   ok(q.role === 'thread', '確かめた結果そのものが無いメール（古い・試験）は今までどおり', q);
 }
+// 🎭 案件ごとに役が変わる会社（2026-12）
+{
+  const nc = { canon: (f, v) => v.replace(/\s+/g, '') };
+  let q = S.who({ from: 'yamada@abc.co.jp', name: 'Yamada', auth: OK }, idx, Object.assign({ cust: ['別の会社'], sv: ['ABC 商事'] }, nc));
+  ok(q.field === 'sv' && q.roleBy === 'case' && q.inCase === true && q.both && q.auto, '① お客様だけに登録でも、案件のサブコン欄にあればサブコン', q);
+  ok(S.label(q).t.startsWith('サブコン：ABC 商事'), '① 札もサブコン', S.label(q));
+  q = S.who({ from: 'yamada@abc.co.jp', name: 'Yamada', auth: OK }, idx, Object.assign({ cust: ['別の会社'], sv: ['ABC 商事'], isAgent: v => v === 'ABC 商事' }, nc));
+  ok(q.field === 'agent', '① 代理店として入っていれば代理店', q);
+  q = S.who({ from: 'yamada@abc.co.jp', name: 'Yamada', auth: OK }, idx, Object.assign({ cust: ['ABC商事'], sv: ['XX 運送'] }, nc));
+  ok(q.field === 'customer' && !q.roleBy && !q.both, '① お客様の欄にあればお客様のまま（兼ねる印なし）', q);
+  q = S.who({ from: 'sato@xx-unso.jp', auth: OK }, idx, Object.assign({ cust: ['XX 運送'], sv: ['別'] }, nc));
+  ok(q.field === 'customer' && q.roleBy === 'case', '① サブコンだけに登録でも、案件のお客様欄にあればお客様', q);
+  q = S.who({ from: 'yamada@abc.co.jp', name: 'Yamada', auth: OK }, idx, Object.assign({ cust: ['ABC商事'], roles: { 'yamada@abc.co.jp': 'sv' } }, nc));
+  ok(q.field === 'sv' && q.roleBy === 'manual' && q.roleKey === 'yamada@abc.co.jp' && q.inCase !== false, '② 手で決めた役（アドレス）がいちばん強い', q);
+  ok(/（この案件で指定）$/.test(S.label(q).t), '② 札に「この案件で指定」', S.label(q));
+  q = S.who({ from: 'other@abc.co.jp', auth: OK }, idx, Object.assign({ cust: ['ABC商事'], roles: { '@abc.co.jp': 'customer:consignee' } }, nc));
+  ok(q.field === 'customer' && q.stance === 'consignee' && S.label(q).t.startsWith('お客様・コンサイニー：'), '② ドメインごと・お客様の立場', S.label(q));
+  q = S.who({ from: 'z@other.jp', name: 'Z', known: true, auth: OK }, idx, Object.assign({ roles: { 'z@other.jp': 'agent' } }, nc));
+  ok(q.role === 'thread' && q.field === 'agent' && S.label(q).t === '代理店：Z（この案件で指定）', '② 前のやりとりの人にも役を付けられる', S.label(q));
+  q = S.who({ from: 'tanaka@fwd.co.jp', auth: OK }, idx, Object.assign({ roles: { 'tanaka@fwd.co.jp': 'sv' } }, nc));
+  ok(q.role === 'team' && !q.roleBy, '② 自社の人には付けない', q);
+  q = S.who({ from: 'nobody@zzz.jp', auth: OK }, idx, Object.assign({ roles: { 'nobody@zzz.jp': 'sv' } }, nc));
+  ok(q.role === '' && !q.roleBy, '② だれか分からない人は役を付けても分からないまま', q);
+  S.setRoles('q:T1', { 'yamada@abc.co.jp': 'sv' });
+  ok(typeof S.whoIn === 'function' && typeof S.setRoles === 'function', '控えの窓口');
+}
 console.log(`\n${fail ? '❌' : '✅'} ops-sender：${pass} 件 OK / ${fail} 件 NG`);
 process.exit(fail ? 1 : 0);
