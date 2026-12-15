@@ -141,7 +141,7 @@
     ov.addEventListener('dragleave', e => { if (e.target && e.target.id === 'omcComp') $('omcComp').classList.remove('is-drop'); });
     ov.addEventListener('drop', e => { if (!inComp(e)) return; e.preventDefault(); $('omcComp').classList.remove('is-drop'); attAdd(e.dataTransfer.files); });
     // 📤 送る欄の入力は S.comp に控える（描き直しても消えないように）
-    ov.addEventListener('input', e => { const k = e.target && e.target.dataset ? e.target.dataset.cf : ''; if (k && S.comp) S.comp[k] = e.target.value; });
+    ov.addEventListener('input', e => { const k = e.target && e.target.dataset ? e.target.dataset.cf : ''; if (k && S.comp) { S.comp[k] = e.target.value; if (k === 'to' || k === 'cc') { const r = $('omcRcpt'); if (r) r.innerHTML = rcptHtml(S.comp); } } });
     ov.addEventListener('keydown', e => {
       if (e.isComposing) return;
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.id === 'omcIn') { e.preventDefault(); send(); }
@@ -315,7 +315,11 @@
     h += aiHtml(m);
     h += importHtml(m, w);
     if (!ug && !teamMail(m)) h += doneHtml(m);   // ✓ 対応した（急ぎのメールは上の帯で）
-    if (canSend()) h += '<div class="omc-reply"><button type="button" class="opm-link" data-omc="reply" data-id="' + esc(m.id) + '">↩ このメールに返信</button></div>';
+    if (canSend()) {
+      const ra = replyAllOf(ml, raCtx());
+      h += '<div class="omc-reply"><button type="button" class="opm-link" data-omc="reply" data-id="' + esc(m.id) + '">↩ このメールに返信</button>' +
+        (ra.cc.length ? '<button type="button" class="opm-link omc-reply-all" data-omc="replyall" data-id="' + esc(m.id) + '" title="差出人を宛先に、ほかの宛先・CC の人を CC に入れます（' + ra.cc.length + ' 人）">↩↩ 全員に返信</button>' : '') + '</div>';
+    }
     if (ml.quoted) h += '<button type="button" class="opm-link omc-q-tog" data-omc="quote" data-id="' + esc(m.id) + '" aria-expanded="' + op + '">' + (op ? '▾ 前のメールの引用を隠す' : '▸ 前のメールの引用を表示') + '</button>' +
       (op ? '<div class="omc-quoted">' + linkify(ml.quoted) + '</div>' : '');
     else if (ml.qdrop) h += '<div class="omc-qdrop">前のメールの引用は、このチャットに届いているメールと同じため保存していません</div>';
@@ -594,6 +598,42 @@
     att_large: '添付は 1 つ 10MB までです。', att_total: '添付は合計 20MB までです。', att_missing: '付けたファイルが見つかりません（届いた添付は 7 日で消えます）。付け直してください', att_url: '添付の準備でエラーが起きました。しばらくしてから送ってください。',
     provider_limit: '送信サービスの上限に達しました。しばらくしてから送ってください。', provider_failed: '送信サービスで送れませんでした。しばらくしてから送ってください。', db: 'サーバーでエラーが起きました。',
   };
+  // ↩↩ 全員に返信（Outlook と同じ）：差出人を宛先に、元の宛先・CC を CC に。案件のアドレス・自分たちの送信用アドレス（受け取り用ドメイン）・自分・
+  // 自動で CC に入る自分の会社アドレスは外す。社内のほかの人は残す。宛先＋CC が上限を超えたら後ろを外す（cut＝外した人数）
+  function replyAllOf(ml, x) {
+    ml = ml || {}; x = x || {};
+    const n = a => String(a || '').trim().toLowerCase(), d = n(x.domain), skip = new Set((x.self || []).map(n).filter(Boolean));
+    const ours = a => !!d && (a.endsWith('@' + d) || a.endsWith('.' + d));
+    const from = n(ml.from), to = from ? [from] : [], cc = [];
+    [].concat(ml.to || [], ml.cc || []).map(n).forEach(a => { if (a && /@/.test(a) && a !== from && !ours(a) && !skip.has(a) && !cc.includes(a)) cc.push(a); });
+    const room = Math.max(0, (x.max || SEND_MAX_RCPT) - to.length);
+    return { to, cc: cc.slice(0, room), cut: Math.max(0, cc.length - room) };
+  }
+  function raCtx() { return { domain: domain(), self: [me(), S.sender && typeof S.sender === 'object' ? S.sender.cc_addr : ''], max: SEND_MAX_RCPT }; }
+  window.opsReplyAll = replyAllOf;
+  // 宛先・CC のひとりひとりが、お客様／サブコン／自社のだれか（js/quote/ops-sender.js）。お客様とサブコンが混ざると mix
+  function rcptKinds(to, cc) {
+    const all = [].concat(to || [], cc || []).map(a => String(a || '').trim().toLowerCase()).filter((a, i, l) => a && l.indexOf(a) === i);
+    const list = all.map(a => {
+      let r = { role: '' };
+      try { if (window.OpsSender) r = window.OpsSender.whoIn({ from: a, name: '', known: false }, S.target); } catch (e) { r = { role: '' }; }
+      const named = r.role === 'contact' || r.role === 'domain';
+      const k = r.role === 'team' || r.role === 'teamdom' ? 'team' : named ? (r.field === 'sv' ? 'sv' : 'cust') : '';
+      const t = k === 'team' ? '自社' : k === 'sv' ? 'サブコン：' + r.company : k === 'cust' ? 'お客様：' + r.company : '';
+      return { a, k, t, company: r.company || '' };
+    });
+    const co = k => list.filter(y => y.k === k).map(y => y.company).filter((c, i, l) => c && l.indexOf(c) === i);
+    return { list, cust: co('cust'), sv: co('sv'), mix: co('cust').length > 0 && co('sv').length > 0 };
+  }
+  const mixText = rk => 'お客様（' + rk.cust.join('・') + '）とサブコン（' + rk.sv.join('・') + '）が同じメールの宛先・CC に入っています';
+  function rcptHtml(C) {
+    const sp = v => String(v || '').split(/[,;、，\s]+/).map(x => x.trim()).filter(Boolean);
+    const rk = rcptKinds(sp(C.to), sp(C.cc));
+    if (!rk.list.length) return '';
+    let h = rk.mix ? '<div class="omc-mix" role="alert">⚠ ' + esc(mixText(rk)) + '。原価や相手の名前が見えてしまわないか、宛先と CC を確かめてください。</div>' : '';
+    h += '<ul class="omc-rcpt-l">' + rk.list.map(y => '<li class="is-' + (y.k || 'none') + '"><span>' + esc(y.a) + '</span>' + (y.t ? '<small>' + esc(y.t) + '</small>' : '') + '</li>').join('') + '</ul>';
+    return h;
+  }
   // 宛先の候補：このチャットに出てくる社外のアドレス（チームのメンバー・自分たちのドメインは除く）
   function addrCands() {
     const d = domain(), set = [];
@@ -732,7 +772,7 @@
   }
   function compHtml() {
     const C = S.comp, s = S.sender, d = domain();
-    let h = '<div class="omc-comp-h"><b>' + (C.re ? '↩ 返信を書く' : '✉ メールを送る') + '</b><button type="button" class="omc-x" data-omc="ccancel" aria-label="閉じる">✕</button></div>';
+    let h = '<div class="omc-comp-h"><b>' + (C.re ? (C.all ? '↩↩ 全員に返信を書く' : '↩ 返信を書く') : '✉ メールを送る') + '</b><button type="button" class="omc-x" data-omc="ccancel" aria-label="閉じる">✕</button></div>';
     if (s === undefined) return h + '<p class="omc-empty">読み込み中…</p>';
     if (s === 'missing') return h + '<p class="omc-empty">サーバー側の準備（docs/sql/ops-mail.sql の ④）がまだです。管理者が実行すると送れます。</p>';
     if (!s || S.senderEdit) return h + senderFormHtml();
@@ -749,6 +789,7 @@
     h += '<datalist id="omcAddrList">' + addrCands().map(a => '<option value="' + esc(a) + '">').join('') + '</datalist>';
     h += '<label class="omc-cf">宛先<input type="text" data-cf="to" list="omcAddrList" value="' + esc(C.to) + '" placeholder="例：sato@customer.co.jp（複数は , で区切る）" autocapitalize="off" spellcheck="false"></label>' +
       '<label class="omc-cf">CC<input type="text" data-cf="cc" list="omcAddrList" value="' + esc(C.cc) + '" placeholder="（なくても可）" autocapitalize="off" spellcheck="false"></label>' +
+      '<div id="omcRcpt" class="omc-rcpt" aria-live="polite">' + rcptHtml(C) + '</div>' +
       '<label class="omc-cf">件名<input type="text" data-cf="subject" maxlength="200" value="' + esc(C.subject) + '"></label>' +
       '<label class="omc-cf">本文<textarea data-cf="body" rows="6" maxlength="20000">' + esc(C.body) + '</textarea></label>';
     h += attHtml(C);
@@ -766,10 +807,12 @@
     if (!force && k === compKey) return;
     compKey = k; box.hidden = false; box.innerHTML = compHtml();
   }
-  function startComp(reId) {
+  function startComp(reId, all) {
     const m = reId ? S.list.find(x => x.id === reId) : null, ml = (m && m.mail) || {};
     if (S.comp) attDiscard(S.comp);
-    S.comp = { to: m ? String(ml.from || '') : '', cc: '', subject: m ? replySubj(ml.subject) : '', body: '', re: m ? m.id : '', n: (S.comp && S.comp.n || 0) + 1,
+    const ra = m && all ? replyAllOf(ml, raCtx()) : null;
+    if (ra && ra.cut) toast('宛先と CC は合わせて ' + SEND_MAX_RCPT + ' 件までのため、' + ra.cut + ' 人を外しました。必要なら入れ替えてください', 'info');
+    S.comp = { to: ra ? ra.to.join(', ') : m ? String(ml.from || '') : '', cc: ra ? ra.cc.join(', ') : '', all: !!ra, subject: m ? replySubj(ml.subject) : '', body: '', re: m ? m.id : '', n: (S.comp && S.comp.n || 0) + 1,
       atts: [], seq: 0, pick: false, dir: 'out/' + tdir(S.target) + '/' + newDirId() };
     S.compErr = ''; S.senderEdit = false;
     render();
@@ -803,7 +846,9 @@
     if (S.compErr) { renderComp(); return; }
     const bp = brandApply(S.sender, to.map(x => x.toLowerCase()), cc.map(x => x.toLowerCase()));
     const attLine = atts.length ? ['添付：' + atts.map(a => a.n).join('、') + '（' + atts.length + ' 個・' + fmtSize(attSum(C)) + '）'] : [];
-    const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'このメールを送りますか？', lines: ['宛先：' + to.join(', ') + (cc.length ? '（CC：' + cc.join(', ') + '）' : ''), '件名：' + C.subject, '送信元：' + bp.name + ' <' + S.sender.local + '@' + domain() + '>'].concat(bp.addCc ? ['自動で CC：' + bp.addCc + '（あなたの会社のアドレス）'] : [], bp.foot ? ['本文の後ろに署名と案内文を付けます'] : [], attLine), irreversible: '送ったメールは取り消せません。', okLabel: '送信する' }) : window.confirm('このメールを送りますか？');
+    const rk = rcptKinds(to, cc), lab = x => { const r = rk.list.find(y => y.a === x.toLowerCase()); return x + (r && r.t ? '（' + r.t + '）' : ''); };
+    const mixLine = rk.mix ? ['⚠ ' + mixText(rk) + '。このまま送ってよいか確かめてください。'] : [];
+    const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'このメールを送りますか？', lines: mixLine.concat(['宛先：' + to.map(lab).join(', ')], cc.length ? ['CC：' + cc.map(lab).join(', ')] : []).concat([ '件名：' + C.subject, '送信元：' + bp.name + ' <' + S.sender.local + '@' + domain() + '>']).concat(bp.addCc ? ['自動で CC：' + bp.addCc + '（あなたの会社のアドレス）'] : [], bp.foot ? ['本文の後ろに署名と案内文を付けます'] : [], attLine), irreversible: '送ったメールは取り消せません。', okLabel: '送信する' }) : window.confirm('このメールを送りますか？');
     if (!okk) return;
     S.busy = true; S.compErr = ''; renderComp(true);
     let ses = null; try { ses = (await c.auth.getSession()).data.session; } catch (x) { ses = null; }
@@ -1085,6 +1130,7 @@
     else if (a === 'quote') { S.open[b.dataset.id] = !S.open[b.dataset.id]; render(); }
     else if (a === 'compose') startComp('');
     else if (a === 'reply') startComp(b.dataset.id);
+    else if (a === 'replyall') startComp(b.dataset.id, true);
     else if (a === 'ccancel') { attDiscard(S.comp); S.comp = null; S.compErr = ''; render(); }
     else if (a === 'attpc') { const f = $('omcAttIn'); if (f) f.click(); }
     else if (a === 'attpick') { if (S.comp) { S.comp.pick = !S.comp.pick; renderComp(true); } }
