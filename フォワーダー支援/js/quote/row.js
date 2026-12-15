@@ -2046,6 +2046,7 @@
           const tB = document.getElementById(`tx-${idB}`)?.checked ? 0 : 1;
           return tA - tB;
         }
+        case 'name': return _nameCmp(idA, idB);
         case 'subcon': {
           const sA = document.getElementById(`sv-${idA}`)?.value.trim() || '';
           const sB = document.getElementById(`sv-${idB}`)?.value.trim() || '';
@@ -2065,8 +2066,22 @@
 
   function sortByCategory() { sortBy('category'); }
 
-  // サブコン別 / サブコン×パターン別グループ内のみカテゴリ順ソート
-  function sortGroupByCategory(svKey, ptKey) {
+  // 品名の順（英語は A→Z・日本語は あいうえお順・大文字小文字は区別しない・数字は数の大きさで・品名が空の行は最後）
+  const _nameCollator = (typeof Intl !== 'undefined' && Intl.Collator)
+    ? new Intl.Collator('ja', { sensitivity: 'base', numeric: true }) : null;
+  function _nameCmp(idA, idB) {
+    const a = (document.getElementById(`nm-${idA}`)?.value || '').trim();
+    const b = (document.getElementById(`nm-${idB}`)?.value || '').trim();
+    if (!a && !b) return 0;
+    if (!a) return 1;
+    if (!b) return -1;
+    return _nameCollator ? _nameCollator.compare(a, b) : a.localeCompare(b, 'ja');
+  }
+
+  // サブコン別 / サブコン×パターン別グループ内のみ並べ替え（type: 'category'＝カテゴリ順／'name'＝品名順）
+  function sortGroupByCategory(svKey, ptKey) { sortGroupBy(svKey, ptKey, 'category'); }
+  function sortGroupByName(svKey, ptKey) { sortGroupBy(svKey, ptKey, 'name'); }
+  function sortGroupBy(svKey, ptKey, type) {
     const tbody = document.getElementById('tableBody');
     const members = _groupMemberRows(svKey, ptKey);
     if (members.length < 2) return;
@@ -2076,6 +2091,7 @@
     const blocks = members.map(tr => ({ row: tr, rows: [tr, ...getChildRemarks(tr.id.replace('row-', ''))] }));
     const sorted = [...blocks].sort((a, b) => {
       const idA = a.row.id.replace('row-', ''), idB = b.row.id.replace('row-', '');
+      if (type === 'name') return _nameCmp(idA, idB);
       return catOrder(document.getElementById(`cat-${idA}`)?.value || '') -
              catOrder(document.getElementById(`cat-${idB}`)?.value || '');
     });
@@ -2096,6 +2112,7 @@
     if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
   }
   window.sortGroupByCategory = sortGroupByCategory;
+  window.sortGroupByName = sortGroupByName;
 
   function buildRowHTML(id, initCat = '', initCur = 'JPY', initSv = '') {
     const tpl  = document.getElementById('row-tpl');
@@ -4804,6 +4821,7 @@
               `data-sv="${_escAttr(key === _UNSET_KEY ? '' : label)}" ` +
               `title="${_escAttr(label)} に明細（費用の行）を追加">＋ 明細を追加</button>` +
             `<button type="button" class="subcon-group-sort-btn" title="このグループ内をカテゴリ順に並び替え">⇅カテゴリ</button>` +
+            `<button type="button" class="subcon-group-sort-btn subcon-group-sort-name" title="このグループ内を品名の順（A→Z・あいうえお順）に並び替え">⇅品名</button>` +
             `</div>` +
           `</td>`;
         hdr.querySelector('.subcon-group-toggle').addEventListener('click', () => toggleSubconGroup(key));
@@ -4848,6 +4866,10 @@
         hdr.querySelector('.subcon-group-sort-btn').addEventListener('click', e => {
           e.stopPropagation();
           sortGroupByCategory(key, '');
+        });
+        hdr.querySelector('.subcon-group-sort-name').addEventListener('click', e => {
+          e.stopPropagation();
+          sortGroupByName(key, '');
         });
         // 客先表示名・サブコン別リマーク（見出しの行内の入力欄）
         { const aliasInp = hdr.querySelector('.subcon-alias-input');
@@ -5074,6 +5096,7 @@
                   (_isUnsetPt ? '' : `<button type="button" class="subcon-subgroup-dup" title="このパターンの明細行をすべて複製（新しいパターンとして「（2）」等が付きます）">📋</button>`) +
                   `<button type="button" class="subcon-subgroup-excl${_ptExcluded ? ' is-excluded' : ''}" title="見積もりへの含める/除外を切り替え">${_ptExcluded ? '含む' : '除外'}</button>` +
                   `<button type="button" class="subcon-group-sort-btn" title="このパターン内をカテゴリ順に並び替え">⇅カテゴリ</button>` +
+                  `<button type="button" class="subcon-group-sort-btn subcon-group-sort-name" title="このパターン内を品名の順（A→Z・あいうえお順）に並び替え">⇅品名</button>` +
                   _ptNotesHtml +
                   `</div>` +
                 `</td>`;
@@ -5124,6 +5147,10 @@
               sh.querySelector('.subcon-group-sort-btn').addEventListener('click', e => {
                 e.stopPropagation();
                 sortGroupByCategory(_svK, key);
+              });
+              sh.querySelector('.subcon-group-sort-name').addEventListener('click', e => {
+                e.stopPropagation();
+                sortGroupByName(_svK, key);
               });
               initPatternHeaderDrag(sh, _svK, key);
               tbody.insertBefore(sh, tr);
