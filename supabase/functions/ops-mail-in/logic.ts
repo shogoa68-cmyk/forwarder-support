@@ -351,8 +351,18 @@ export const AI_MAX_STEPS = 60;
 // AI を使うか：AI 読み取りの共通設定（AI_OCR_ENABLED=1 と鍵）があり、OPS_MAIL_AI が 0 でないとき
 export function aiReadiness(get: (k: string) => string | undefined): { ready: boolean; model: string } {
   const on = (get('AI_OCR_ENABLED') || '').trim() === '1' && !!(get('ANTHROPIC_API_KEY') || '').trim() && (get('OPS_MAIL_AI') || '').trim() !== '0';
-  return { ready: on, model: (get('AI_OCR_MODEL') || '').trim() || 'claude-opus-5-5' };
+  return { ready: on, model: mailModel(get) };
 }
+// メールを読む・まとめは形の決まった短い答えなので Haiku 5.5（Opus の約 40 分の 1）。
+// 秘密の設定：AI_MAIL_MODEL＝メールだけ変える／AI_MODEL_LIGHT＝軽い読み取り全体（ai-ocr と共通）／AI_MODEL_TIERS=0＝使い分けをやめて AI_OCR_MODEL（元に戻す）
+export function mailModel(get: (k: string) => string | undefined): string {
+  const v = (k: string) => (get(k) || '').trim();
+  if (v('AI_MAIL_MODEL')) return v('AI_MAIL_MODEL');
+  if (v('AI_MODEL_TIERS') === '0') return v('AI_OCR_MODEL') || 'claude-opus-5-5';
+  return v('AI_MODEL_LIGHT') || 'claude-haiku-5-5';
+}
+// Haiku には「断られたら別のモデルへ回す」（server-side fallback）が無いので付けない
+export const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
 // メールアドレス・URL・電話番号・口座番号・カード番号・パスワードを伏せる（2026-12：口座・パスワードを追加）
 export function maskForAi(t: unknown): string {
   return String(t == null ? '' : t)

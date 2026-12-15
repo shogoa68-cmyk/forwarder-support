@@ -281,6 +281,16 @@ function spendLimitOf(e: unknown): SpendLimit | null {
   }
   return { code: 'spend_limit', until, message: 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' + when };
 }
+
+// 📖 用語集の説明の下書きは短い答えなので Haiku 5.5（Opus の約 40 分の 1）。
+// 秘密の設定：NEWS_TERM_MODEL＝これだけ変える／AI_MODEL_LIGHT＝軽い読み取り全体／AI_MODEL_TIERS=0＝使い分けをやめて NEWS_ASK_MODEL（元に戻す）
+function termModel(get: (k: string) => string | undefined, askModel: string): string {
+  const v = (k: string) => (get(k) || '').trim();
+  if (v('NEWS_TERM_MODEL')) return v('NEWS_TERM_MODEL');
+  if (v('AI_MODEL_TIERS') === '0') return askModel;
+  return v('AI_MODEL_LIGHT') || 'claude-haiku-5-5';
+}
+const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
 // ======== logic.ts ここまで ========
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
@@ -326,8 +336,7 @@ async function termDraft(req: Request, body: Record<string, unknown>, email: str
     const response = await client.beta.messages.create({
       model,
       max_tokens: 3000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // Haiku には無い
       output_config: { effort: 'low', format: { type: 'json_schema', schema: TERM_SCHEMA } },
       system: TERM_PROMPT,
       messages: buildTermMessages(chk.ask),
@@ -373,7 +382,7 @@ Deno.serve(async (req) => {
   if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
   if (body.action !== 'ask' && body.action !== 'term') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', '記事への質問はまだ使えない設定です（管理者の設定が必要です）');
-  if (body.action === 'term') return termDraft(req, body, user.email, st.model);
+  if (body.action === 'term') return termDraft(req, body, user.email, termModel((k) => Deno.env.get(k), st.model));
   const chk = checkAsk(body);
   if (!chk.ok) return fail(req, 400, chk.code, chk.message);
   if (!allowRate(rateLog, user.email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて質問されました。1 分ほど待ってからもう一度どうぞ');

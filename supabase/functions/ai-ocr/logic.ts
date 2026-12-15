@@ -827,3 +827,30 @@ export function maxTokensFor(schema: unknown): number {
   if (schema === ROUTE_SCHEMA || schema === REMARKS_SCHEMA || schema === DATES_SCHEMA || schema === TASKS_SCHEMA) return 8000;
   return 16000;
 }
+
+// ---------- モデルの使い分け（2026-12） ----------
+// 重さ（tier）ごとにモデルを決める。値段（100 万トークンあたり・入力/出力）：Opus 5.5 $4/$20・Sonnet 5.5 $2/$10・Haiku 5.5 $0.10/$0.50
+//   heavy＝画像・PDF・船積書類・キャンセル規定（読み違えが困るもの）→ AI_OCR_MODEL（省略時 Opus 5.5）
+//   mid  ＝文の読み取り・ルート・HS コード・英訳・リマーク・日付（文だけ）→ AI_MODEL_MID（省略時 Sonnet 5.5）
+//   light＝作業・締め切りの読み取り（形が決まった短い答え）→ AI_MODEL_LIGHT（省略時 Haiku 5.5）
+// 秘密の設定（Secrets）で変えられる：AI_MODEL_<action>（例 AI_MODEL_readRoute）＝その読み取りだけ／AI_MODEL_TIERS=0＝使い分けをやめて全部 AI_OCR_MODEL（元に戻す）
+export const ACTION_TIER: Record<string, 'heavy' | 'mid' | 'light'> = {
+  read: 'heavy', readCard: 'heavy', readShipDoc: 'heavy', readCancel: 'heavy',
+  readText: 'mid', readRoute: 'mid', guessHs: 'mid', translateJe: 'mid', readRemarks: 'mid', readDates: 'mid',
+  readTasks: 'light',
+};
+export const MID_MODEL = 'claude-sonnet-5-5';
+export const LIGHT_MODEL = 'claude-haiku-5-5';
+export function modelFor(action: string, hasImage: boolean, get: (k: string) => string | undefined): string {
+  const v = (k: string) => (get(k) || '').trim();
+  const base = v('AI_OCR_MODEL') || DEFAULT_MODEL;
+  if (v('AI_MODEL_TIERS') === '0') return base;
+  const own = /^[A-Za-z]{2,30}$/.test(action) ? v('AI_MODEL_' + action) : '';
+  if (own) return own;
+  const tier = hasImage ? 'heavy' : (ACTION_TIER[action] || 'heavy');   // 画像・PDF を読むときはいつも heavy
+  if (tier === 'mid') return v('AI_MODEL_MID') || MID_MODEL;
+  if (tier === 'light') return v('AI_MODEL_LIGHT') || LIGHT_MODEL;
+  return base;
+}
+// Haiku には「断られたら別のモデルへ回す」（server-side fallback）が無いので付けない
+export const canFallback = (model: string) => !/haiku/i.test(String(model || ''));

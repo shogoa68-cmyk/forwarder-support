@@ -147,5 +147,7 @@ if (process.env.TARGET === 'single') {
   eq([sl && sl.code, sl && sl.until], ['spend_limit', '2027-01-01T00:00:00.000Z'], '支出上限：見分ける');
   eq(L.spendLimitOf({ status: 429, message: 'rate limit' }), null, '支出上限：混み合い（429）は別物'); }
 
+eq([L.termModel(() => undefined, 'claude-opus-5-5'), L.termModel((k) => ({ AI_MODEL_TIERS: '0' })[k], 'claude-opus-5-5'), L.termModel((k) => ({ NEWS_TERM_MODEL: 'claude-sonnet-5-5' })[k], 'x')], ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'], 'モデル：用語の下書きは Haiku・設定で戻せる');
+
 console.log(pass + ' 項目 OK / ' + failN + ' 件 NG');
 process.exit(failN ? 1 : 0);

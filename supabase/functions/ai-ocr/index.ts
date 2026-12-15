@@ -43,7 +43,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { spendLimitOf, maxTokensFor, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult } from './logic.ts';
+import { spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -82,8 +82,7 @@ async function callClaude(system: string, content: unknown[], model: string, sch
   const response = await client.beta.messages.create({
     model,
     max_tokens: maxTokensFor(schema),
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+    ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // 断られたら別のモデルへ（Haiku には無い）
     output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
     system,
     messages: [{ role: 'user', content }],
@@ -433,9 +432,12 @@ Deno.serve(async (req) => {
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch (_e) { return fail(req, 400, 'bad_request', '送られた内容を読めませんでした'); }
 
-  const st = readiness((k) => Deno.env.get(k));
-  if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
+  const st0 = readiness((k) => Deno.env.get(k));
+  if (body.action === 'status') return json(req, { ok: true, ready: st0.ready, reason: st0.reason, model: st0.model });
   if (body.action === 'cardGate') return json(req, { ok: true, gate: await cardGate() });
+  // 🧮 読むものごとにモデルを決める（画像・PDF は Opus・文は Sonnet・作業の読み取りは Haiku。logic.ts modelFor）
+  const hasImage = !!(body.image || body.images || body.pdf || body.file);
+  const st = { ...st0, model: modelFor(String(body.action || ''), hasImage, (k) => Deno.env.get(k)) };
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
   if (body.action === 'readShipDoc') return handleShipDoc(req, body, user.email, st);
   if (body.action === 'readCancel') return handleCancel(req, body, user.email, st);

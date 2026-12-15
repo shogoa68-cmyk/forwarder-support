@@ -147,6 +147,18 @@ eq(L.spendLimitOf(null), null, '支出上限：エラーでないもの');
   ok(/管理者に連絡/.test(r.j.message), '支出上限：画面に出す言葉'); ok(h.logs.some((l) => /ai_spend_limit/.test(l)), '支出上限：ログに残す'); }
 { const h = load(env(), { throwErr: (A) => new A.APIError(400, SPEND) }); await call(h, req({ action: 'readText', text: 'THC 1 CNTR JPY 34900' }));
   ok(h.calls.length === 1 && h.calls[0].opts.maxRetries === 2, 'やり直し：SDK のやり直しは 2 回まで（最大 3 回）と明記'); }
+// 🧮 モデルの使い分け（画像・PDF は Opus・文は Sonnet・作業の読み取りは Haiku・設定で戻せる）
+{ const g = (o) => (k) => o[k];
+  eq([L.modelFor('read', true, g({})), L.modelFor('readText', false, g({})), L.modelFor('readRoute', false, g({})), L.modelFor('readTasks', false, g({})), L.modelFor('readDates', true, g({})), L.modelFor('readDates', false, g({})), L.modelFor('readShipDoc', false, g({})), L.modelFor('readCancel', false, g({}))],
+    ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5-5'], 'モデル：読むものごとの既定');
+  eq(L.modelFor('readText', false, g({ AI_MODEL_TIERS: '0', AI_OCR_MODEL: 'claude-opus-5' })), 'claude-opus-5', 'モデル：AI_MODEL_TIERS=0 で使い分けをやめる');
+  eq([L.modelFor('readText', false, g({ AI_MODEL_MID: 'claude-opus-5-5' })), L.modelFor('readTasks', false, g({ AI_MODEL_LIGHT: 'claude-sonnet-5-5' })), L.modelFor('guessHs', false, g({ AI_MODEL_guessHs: 'claude-opus-5-5' }))], ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'], 'モデル：段ごと・読み取りごとに設定で変えられる');
+  eq(L.modelFor('evil', false, g({})), 'claude-opus-5-5', 'モデル：知らない読み取りは heavy');
+  eq([L.canFallback('claude-haiku-5-5'), L.canFallback('claude-sonnet-5-5')], [false, true], 'モデル：Haiku には別モデルへの回し（fallback）を付けない'); }
+{ const h = load(env(), { reply: good }); await call(h, req({ action: 'readText', text: 'THC 1 CNTR JPY 34900' }));
+  ok(h.calls[0].p.model === 'claude-sonnet-5-5' && h.calls[0].p.fallbacks === 'default', 'モデル：文の読み取りは Sonnet で呼ぶ（fallback つき）', h.calls[0].p.model); }
+{ const h = load(env(), { reply: good }); await call(h, req(IMG)); ok(h.calls[0].p.model === 'claude-opus-5-5', 'モデル：画像は Opus で呼ぶ'); }
+{ const h = load(env(), { reply: good }); const r = await call(h, req({ action: 'status' })); eq(r.j.model, 'claude-opus-5-5', 'モデル：状態の確認は基本のモデルを返す'); }
 eq([L.maxTokensFor(L.CARD_SCHEMA), L.maxTokensFor(L.HS_SCHEMA), L.maxTokensFor(L.ROUTE_SCHEMA), L.maxTokensFor(L.DATES_SCHEMA), L.maxTokensFor(L.OUTPUT_SCHEMA), L.maxTokensFor(L.SHIPDOC_SCHEMA)], [4000, 4000, 8000, 8000, 16000, 16000], '長さの上限：読むものごとに');
 { const h = load(env(), { reply: good }); await call(h, req(IMG)); eq(h.calls[0].p.max_tokens, 16000, '長さの上限：表の画像は 16000 のまま'); }
 { const h = load(env(), { throwErr: (A) => new A.APIConnectionError(0, 'x') }); eq((await call(h, req(IMG))).j.error, 'network', '接続できない'); }
