@@ -236,11 +236,12 @@ export function resendPayload(p: { from: string; to: string[]; cc: string[]; rep
   return o;
 }
 // チャットに残す 1 行（kind='sent'）。files＝付けたファイル（受け取ったメールと同じ形 {n,s,t,p}）
-export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string }): any {
+export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string; quoted?: string }): any {
   const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length, known: true };
   if (p.files && p.files.length) mail.files = p.files;
   if (p.foot) mail.foot = p.foot;          // 本文の後ろに付けた署名・案内文（チャットでは畳んで見せる）
   if (p.addCc) mail.autoCc = p.addCc;      // 自動で CC に入れた本人の会社アドレス
+  if (p.quoted) mail.quoted = p.quoted;    // 付けた引用（チャットでは畳んで見せる・本文には入れない）
   return { target: p.target, kind: 'sent', body: p.body, mid: p.mid, created_by: p.by, mail };
 }
 // 送信サービスの返事のエラーを、画面に出す記号へ
@@ -250,4 +251,53 @@ export function providerErr(status: number, j: any): string {
   if (status === 429) return 'provider_limit';
   if (status === 422 && /domain|verif/.test(JSON.stringify(j || {}).toLowerCase())) return 'domain_unverified';
   return 'provider_failed';
+}
+
+// ↩ 返信に付ける前のメールの引用（Outlook と同じ＝返信元のメールと、それより前のやりとり・2026-12）
+// 形は Gmail（日本語）と同じ「2026年12月15日(火) 14:00 山田 <yamada@cust.jp>:」の見出し＋行頭「> 」。
+// ops-mail-in の splitQuoted がこの見出しで引用を切り分けるので、相手の返事が戻ってきたときも本文と引用が分かれる。
+export const QUOTE_MAX = 20000;      // 引用の長さの上限（文字）
+export const QUOTE_HIST_MAX = 5;     // 返信元に引用が無い（チャットに同じものがあるため保存していない）ときに、チャットから足す前のやりとりの数
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+export function quoteHead(r: any): string {
+  const ml = (r && r.mail) || {};
+  const iso = String(ml.date || r.created_at || '');
+  const t = new Date(iso);
+  const j = isNaN(t.getTime()) ? null : new Date(t.getTime() + 9 * 3600e3);
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const when = j ? j.getUTCFullYear() + '年' + (j.getUTCMonth() + 1) + '月' + j.getUTCDate() + '日(' + WD[j.getUTCDay()] + ') ' + p2(j.getUTCHours()) + ':' + p2(j.getUTCMinutes()) : '';
+  const name = String(ml.name || '').replace(/[\r\n<>]+/g, ' ').trim(), from = normAddr(ml.from);
+  return (when ? when + ' ' : '') + (name ? name + ' ' : '') + '<' + from + '>:';
+}
+// 社外の関係者（自分たちのドメイン・案件のアドレスは除く）
+function partiesOf(r: any, ourDomain: string): string[] {
+  const ml = (r && r.mail) || {}, d = String(ourDomain || '').toLowerCase();
+  const all = (r && r.kind === 'mail' ? [ml.from] : []).concat(ml.to || [], ml.cc || []).map(normAddr);
+  return all.filter((a: string) => a && !/^c-[a-z0-9]{10}(\+[^@]*)?@/.test(a) && !(d && (a.endsWith('@' + d) || a.endsWith('.' + d))));
+}
+// 返信元に引用（mail.quoted）が残っていれば、それが前のやりとり。
+// 無ければ（チャットに同じものがあるため保存していない＝qdrop）、チャットの前のメール・送ったメールのうち、
+// 返信元と同じ社外の人がかかわるもの（お客様のメールに代理店のやりとりが混ざらないように）を新しい順に QUOTE_HIST_MAX 通まで
+export function pickHistory(orig: any, older: any[], ourDomain: string): any[] {
+  const ml = (orig && orig.mail) || {};
+  if (String(ml.quoted || '').trim() || !ml.qdrop) return [];
+  const mine = new Set(partiesOf(orig, ourDomain));
+  if (!mine.size) return [];
+  const t0 = Date.parse(orig.created_at || '') || Infinity;
+  return (older || []).filter((r: any) => r && r.id !== orig.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0 && partiesOf(r, ourDomain).some((a) => mine.has(a)))
+    .sort((a: any, b: any) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)).slice(0, QUOTE_HIST_MAX);
+}
+export function buildQuote(orig: any, older: any[], ourDomain: string, max = QUOTE_MAX): string {
+  if (!orig) return '';
+  const ml = orig.mail || {};
+  const parts: string[] = [quoteHead(orig), String(orig.body || '').replace(/\s+$/, '')];
+  const q = String(ml.quoted || '').trim();
+  if (q) parts.push('', q);
+  else pickHistory(orig, older, ourDomain).forEach((r: any) => { parts.push('', quoteHead(r), String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '')); });
+  let text = parts.join('\n').replace(/\r\n?/g, '\n');
+  if (text.length > max) text = text.slice(0, max) + '\n…（長いため、ここまで）';
+  return text.split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
+}
+export function withQuote(text: string, quote: string): string {
+  return quote ? String(text || '').replace(/\s+$/, '') + '\n\n' + quote : String(text || '');
 }
