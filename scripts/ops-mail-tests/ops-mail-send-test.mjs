@@ -86,6 +86,31 @@ eq(L.renderFooter('{会社名}\n{名前}\nTEL 03\n{会社アドレス}\n※{送�
   eq(L.withFooter('本文\n\n', 'F'), '本文\n\nF', '本文の後ろに署名');
   eq(L.sentRow({ target: 'j:1', by: 'a', fromAddr: 'f', fromName: 'n', to: [], cc: [], subject: 's', body: 'b', mid: 'm', re: '', pid: '', nowIso: 'x', foot: 'F', addCc: 'c@x' }).mail.foot, 'F', 'チャットに署名を残す');
 }
+// ↩ 前のメールの引用（Outlook と同じ）
+{
+  const o = { id: 'o', kind: 'mail', body: 'ブッキング確定しました。\n\nよろしくお願いします。', created_at: '2026-12-15T05:00:00.000Z',
+    mail: { from: 'Yamada@Cust.jp', name: '山田', date: '2026-12-15T05:00:00.000Z', quoted: '2026年12月8日 田中 <t@x.com>:\n> 前のメール', to: ['c-abcde12345@d.com'], cc: [] } };
+  eq(L.quoteHead(o), '2026年12月15日(火) 14:00 山田 <yamada@cust.jp>:', '引用：見出しは日本時間・曜日・名前 <アドレス>:');
+  const q = L.buildQuote(o, [], 'd.com');
+  eq(q.split('\n'), ['> 2026年12月15日(火) 14:00 山田 <yamada@cust.jp>:', '> ブッキング確定しました。', '>', '> よろしくお願いします。', '>', '> 2026年12月8日 田中 <t@x.com>:', '> > 前のメール'], '引用：返信元の本文と、その下の前のやりとり（行頭「> 」・入れ子）');
+  eq(L.withQuote('本文\n\n――\n署名\n', '> x'), '本文\n\n――\n署名\n\n> x', '引用：署名の下に付ける');
+  // 返信元に引用が無い（チャットに同じものがあるため保存していない）→ チャットから、同じ社外の人がかかわる前のやりとりを足す
+  const t = m => new Date(Date.parse('2026-12-15T05:00:00.000Z') - m * 60000).toISOString();
+  const o2 = Object.assign({}, o, { mail: Object.assign({}, o.mail, { quoted: '', qdrop: true }) });
+  const older = [
+    { id: 's1', kind: 'sent', body: '送った返事', created_at: t(10), mail: { from: 'me@d.com', name: '自分', to: ['yamada@cust.jp'], cc: [], foot: '――\n署名' } },
+    { id: 'v1', kind: 'mail', body: '代理店のメール', created_at: t(20), mail: { from: 'sato@sv.jp', name: '佐藤', to: ['c-abcde12345@d.com'], cc: [] } },
+    { id: 'm0', kind: 'mail', body: '最初の依頼', created_at: t(30), mail: { from: 'kato@cust.jp', name: '加藤', to: ['c-abcde12345@d.com'], cc: ['yamada@cust.jp'] } },
+    { id: 'late', kind: 'mail', body: 'あとのメール', created_at: t(-5), mail: { from: 'yamada@cust.jp', to: [], cc: [] } },
+    { id: 'n1', kind: 'note', body: '社内メモ', created_at: t(15), mail: null },
+  ];
+  eq(L.pickHistory(o2, older, 'd.com').map(r => r.id), ['s1', 'm0'], '引用：同じ社外の人がかかわる前のやりとりだけ（代理店・あと・社内メモは入れない）');
+  const q2 = L.buildQuote(o2, older, 'd.com');
+  ok(/> 送った返事\n>\n> ――\n> 署名/.test(q2) && /> 最初の依頼/.test(q2) && !/代理店のメール|社内メモ|あとのメール/.test(q2), '引用：前のやりとりを見出しつきで（送ったメールは署名も）', q2);
+  eq(L.pickHistory(o, older, 'd.com'), [], '引用：返信元に引用が残っていればチャットからは足さない');
+  ok(/…（長いため、ここまで）$/.test(L.buildQuote(Object.assign({}, o, { body: 'あ'.repeat(30000) }), [], 'd.com', 1000)), '引用：長すぎるときは途中まで');
+  ok(L.sentRow({ target: 'j:1', by: 'a', fromAddr: 'f', fromName: 'n', to: [], cc: [], subject: 's', body: 'b', mid: 'm', re: 'o', pid: '', nowIso: 'x', quoted: '> q' }).mail.quoted === '> q', '引用：チャットには本文と分けて残す');
+}
 
 // ============ ② index.ts を通しで動かす ============
 const single = process.env.TARGET === 'single';
@@ -109,7 +134,7 @@ function load(db, env = {}) {
       const f = [];
       const api = {
         select() { return api; }, order() { return api; }, limit() { return api; },
-        eq(k, v) { f.push((r) => r[k] === v); return api; }, gte(k, v) { f.push((r) => r[k] >= v); return api; },
+        eq(k, v) { f.push((r) => r[k] === v); return api; }, gte(k, v) { f.push((r) => r[k] >= v); return api; }, lt(k, v) { f.push((r) => r[k] < v); return api; },
         in(k, v) { f.push((r) => v.includes(r[k])); return api; },
         insert(row) { const made = Object.assign({ id: 'n' + (db[t].length + 1), created_at: new Date().toISOString() }, row); db[t].push(made); const p = Promise.resolve({ data: [made], error: null }); return { select: () => p }; },
         is(k, v) { f.push((r) => (r[k] == null) === (v == null)); return api; },
@@ -148,6 +173,17 @@ ok(out.init.headers.Authorization === 'Bearer re_SECRET', '送信：鍵は送信
 { const s = db.ops_chat.find((x) => x.kind === 'sent'); ok(s && s.created_by === 'yamada@gmail.com' && s.mail.re === 'orig' && s.mail.n === 1 && s.mail.pid === 'rs_1' && /^<[0-9a-f-]+@fsupport-jct-ops\.com>$/.test(s.mid) && s.mail.from === 'yamada@fsupport-jct-ops.com', '送信：チャットに kind=sent で残す', JSON.stringify(s)); }
 { const o = db.ops_chat.find((x) => x.id === 'orig'); ok(o && o.handled && o.handled.by === 'yamada@gmail.com' && o.handled.how === 'reply' && o.urgent_ack && o.urgent_ack.by === 'yamada@gmail.com', '送信：返信したメールに「対応した（返信）」を記録', JSON.stringify(o && o.handled)); }
 ok(j.row && j.row.kind === 'sent' && j.left && j.left.mine === 39, '送信：画面に行と残りの数を返す', JSON.stringify(j.left));
+ok(!/^>/m.test(out.body.text) && !(db.ops_chat.find((x) => x.kind === 'sent').mail.quoted), '引用：quote を付けなければ引用しない（今までどおり）');
+{ // ↩ quote:true で返信元のメールと前のやりとりを引用
+  db.ops_chat.push({ id: 'orig-q', target: 'j:J1', kind: 'mail', mid: '<oq@cust.jp>', body: '本船が決まりました。', created_at: new Date(Date.now() - 1000).toISOString(), mail: { from: 'sato@cust.jp', name: '佐藤', subject: 'ブッキング', date: '2026-12-15T05:00:00.000Z', quoted: '2026年12月8日 田中 <t@x.com>:\n> 前のメール', to: ['c-abcde12345@fsupport-jct-ops.com'], cc: [] } });
+  const n0 = sentOut.length;
+  const rq = await call(h, { ...req, re: 'orig-q', quote: true });
+  const tq = ((sentOut[n0] || {}).body || {}).text || '';
+  ok(rq.status === 200 && /^ご連絡ありがとうございます。\n\n> 2026年12月15日\(火\) 14:00 佐藤 <sato@cust\.jp>:\n> 本船が決まりました。\n>\n> 2026年12月8日 田中 <t@x\.com>:\n> > 前のメール$/.test(tq), '引用：送るメールの本文の下に引用', tq);
+  const sq = db.ops_chat.filter((x) => x.kind === 'sent').pop();
+  ok(sq.body === 'ご連絡ありがとうございます。' && /> 本船が決まりました。/.test(sq.mail.quoted || ''), '引用：チャットの本文には入れず、mail.quoted に残す', JSON.stringify(sq.mail));
+  ok(logs.some((l) => /"quote":\d{2,}/.test(l)), '引用：記録には長さだけ');
+}
 ok(r.headers.get('access-control-allow-origin') === 'https://app.example', 'CORS：許した場所から');
 r = await call(h, req, 'T1', 'https://evil.example'); ok(r.headers.get('access-control-allow-origin') === 'null', 'CORS：ほかの場所は許さない');
 const n0 = sentOut.length;

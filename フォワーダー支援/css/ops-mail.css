@@ -353,3 +353,11 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-unsorted[open] > summary { margin-bottom: 8px; }
 .omc-mix.is-side { background: #fff4e5; border-left-color: #f79009; color: #7a3e00; }
 @media (max-width: 600px) { .omc-side { min-height: 44px; } .omc-sides { padding: 8px 12px; } }
+
+/* ↩ 前のメールの引用（送る欄） */
+.omc-qopt { margin: 4px 0 8px; font-size: 13px; }
+.omc-qopt label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+.omc-qopt small { display: block; color: var(--text-muted, #475467); }
+.omc-q-pv pre { max-height: 160px; overflow: auto; white-space: pre-wrap; font: inherit; font-size: 12px; background: var(--surface-2, #f8fafc); padding: 6px 8px; border-radius: 6px; }
+.omc-mix.is-quote { background: #fff4e5; border-left-color: #f79009; color: #7a3e00; }
+@media (max-width: 600px) { .omc-qopt label { min-height: 44px; } }
