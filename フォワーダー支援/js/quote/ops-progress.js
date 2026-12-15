@@ -4551,6 +4551,18 @@
     guide: key => GUIDE.map.get(key) || null, guideMissing: () => GUIDE.missing, canonName,
   };
   window.opsGoTab = opsGoTab;
+  // 案件の画面を開く（✉ 新着の一覧の［📂 案件を開く］から）：q:<見積 id>＝見積の入力画面、j:<進行 id>[:<便 id>]＝進行管理タブの進行カード
+  window.opsOpenTarget = async function (target) {
+    const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
+    if (m[1] === 'q') { openQuote(encodeURIComponent(m[2])); return true; }
+    if (!jobById(m[2])) { try { await loadJobs(true); } catch (e) { /* 下で知らせる */ } }
+    if (!jobById(m[2])) { toast('⚠️ 進行が見つかりません（消されたか、見る権限がありません）', 'warn'); return false; }
+    if (_cur) close();
+    const btn = document.querySelector('.cat-btn[aria-controls="tab-ops"]');
+    if (typeof window.switchCategory === 'function') window.switchCategory('ops', btn);
+    openJob(encodeURIComponent(m[2]));
+    return true;
+  };
   window.opsOpenList = opsGoTab;   // 互換（以前の一覧モーダルの入口）
   window.opsRenderBand = renderBand;
   window.opsRenderTab = renderTab;
