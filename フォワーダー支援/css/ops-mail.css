@@ -322,3 +322,14 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .onew-tabs button[aria-selected="true"]{border-bottom-color:#1d6fd1;color:#1d6fd1;font-weight:700}
 .onew-done{margin-left:auto;font-size:11px;color:#067647;white-space:nowrap}
 .hdr-newmail.is-zero{opacity:.7}
+
+/* ↩↩ 全員に返信・宛先の札・お客様とサブコンが混ざったときの警告 */
+.omc-reply .omc-reply-all { margin-left: 12px; }
+.omc-rcpt:empty { display: none; }
+.omc-rcpt-l { list-style: none; margin: 2px 0 6px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.omc-rcpt-l li { display: inline-flex; align-items: baseline; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2, #f2f4f7); font-size: 12px; max-width: 100%; }
+.omc-rcpt-l li span { overflow-wrap: anywhere; }
+.omc-rcpt-l li small { color: var(--text-muted, #475467); }
+.omc-rcpt-l li.is-cust { background: #e7f6ec; }
+.omc-rcpt-l li.is-sv { background: #fff1e0; }
+.omc-mix { margin: 4px 0 6px; padding: 6px 10px; border-radius: 6px; background: #fdecec; border-left: 4px solid #d92d20; color: #7a1a12; font-size: 13px; }
