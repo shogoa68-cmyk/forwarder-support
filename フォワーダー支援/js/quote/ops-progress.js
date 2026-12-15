@@ -4168,7 +4168,8 @@
   }
   const isOpenTarget = t => !!_cur && (t.kind === 'q' ? _cur.kind !== 'job' && _cur.id === t.id : _cur.kind === 'job' && _cur.jobId === t.id && (_cur.shipId || '') === t.shipId);
   // 自動で入れてよいメールか：差出人がだれか分かり、送信元を確認済み（js/quote/ops-sender.js）。判定の部品が無いときは受け口の「知っている」
-  const aiAutoOk = r => { const ml = r.mail || {}; return window.OpsSender ? window.OpsSender.whoIn(ml, r.target).auto : ml.known !== false; };
+  const aiAutoOk = r => { const ml = r.mail || {}; if (window.OpsSender && window.OpsSender.strayHold && window.OpsSender.strayHold(r)) return false;   // 🔀 別の案件かもしれない
+    return window.OpsSender ? window.OpsSender.whoIn(ml, r.target).auto : ml.known !== false; };
   const aiRowOf = r => ({ id: r.id, created_at: r.created_at, ai: r.ai, from: (r.mail || {}).from || '', name: (r.mail || {}).name || '', subject: (r.mail || {}).subject || '', known: aiAutoOk(r), mailAt: (r.mail || {}).date || r.created_at });
   // 案件の名前（🔥 急ぎのメールの一覧・通知に出す）：q:<見積 id>＝管理番号 / メモ、j:<進行 id>[:<便 id>]＝進行の名前
   window.opsTargetTitle = function (target) {

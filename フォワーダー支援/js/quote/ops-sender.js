@@ -172,7 +172,14 @@
     const named = r.role === 'team' || r.role === 'contact' || r.role === 'domain' || r.role === 'thread' || r.role === 'teamdom';
     // 送信元の確かめが付く前のメール（auth が無い）は、受け口の「知っている」で決める
     r.auto = !r.warn.length && !r.pay && r.inCase !== false && (hasAuth ? named && r.auth === 'ok' : !!ml.known);
+    // 🔀 別の案件のメールかもしれない（受け口の印 mail.stray）うちは、自動では入れない（［この案件で合っている］で戻る）
+    if (strayHold({ mail: ml })) { r.auto = false; r.stray = true; }
     return r;
+  }
+  // 🔀 別の案件のメールかもしれず、まだだれも確かめていない（受け口の mail.stray か、AI の ai.other）
+  function strayHold(row) {
+    const ml = (row && row.mail) || {}, a = (row && row.ai) || {};
+    return !!((ml.stray || a.other) && !ml.strayOk && !ml.moved);
   }
   function inCaseOf(field, company, ctx, canon) {
     const list = ctx[ROLE_FIELD[field] || field];
@@ -212,7 +219,7 @@
     return who(ml, current(), { cust: parties.cust, sv: parties.sv, canon: (f, v) => (typeof w.nameCanon === 'function' && w.nameCanon(f, v)) || v });
   }
 
-  const api = { FREE, build, who, label, domOf, nameKey, current, reset, whoIn, payAlert, lookalike };
+  const api = { FREE, build, who, label, domOf, nameKey, current, reset, whoIn, payAlert, lookalike, strayHold };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OpsSender = api;
 })(typeof window !== 'undefined' ? window : this);

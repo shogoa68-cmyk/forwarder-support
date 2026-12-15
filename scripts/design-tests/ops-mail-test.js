@@ -716,6 +716,71 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await Q.ctx.close();
   }
 
+  // 🔀 別の案件のメールかもしれない（2026-12）
+  {
+    const Q = await open(); const P = Q.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    const okBtn = () => P.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /^(移す|OK)$/.test(x.textContent.trim())); b && b.click(); return !!b; });
+    await P.evaluate(() => {
+      window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com';
+      window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [], ai_off: false }];
+      const now = new Date().toISOString();
+      const ai = { v: 1, sum: '搬入日の問い合わせ', dls: [{ k: 'cy_cut', g: -1, d: '2026-12-18', t: '', q: 'EXP2612999-00 の件、搬入日を教えてください。' }], steps: [] };
+      window.__db.ops_chat = [
+        { id: 'X1', target: 'q:B1', kind: 'mail', body: 'EXP2612999-00 の件、搬入日を教えてください。', created_by: 'yamada@cust.jp', created_at: now,
+          mail: { from: 'yamada@cust.jp', name: '山田', subject: 'Re: ブッキング', known: true, files: [], stray: { why: ['ref'], refs: [{ no: 'EXP2612999-00', t: 'q:B2' }] } }, ai },
+        { id: 'X2', target: 'q:B1', kind: 'mail', body: '新しく大阪から釜山へ出したいです。', created_by: 'yamada@cust.jp', created_at: now,
+          mail: { from: 'yamada@cust.jp', name: '山田', subject: '新規お見積依頼', known: true, files: [], stray: { why: ['old'], refs: [], st: '失注', days: 3 } } },
+        { id: 'X3', target: 'q:B1', kind: 'mail', body: 'ふつうのメール', created_by: 'yamada@cust.jp', created_at: now,
+          mail: { from: 'yamada@cust.jp', name: '山田', subject: 'Re: ブッキング', known: true, files: [] }, ai: { v: 1, sum: 'x', dls: [], steps: [], other: { why: '別区間の新しい依頼', q: 'ふつうのメール' } } },
+        { id: 'X4', target: 'q:B1', kind: 'mail', body: '移してきたメール', created_by: 'sato@cust.jp', created_at: now,
+          mail: { from: 'sato@cust.jp', name: '佐藤', subject: 'x', known: true, files: [], moved: { from: 'q:B2', by: 'tanaka@x.com', at: now } } },
+      ];
+      window.__inReq = [];
+      const of = window.fetch;
+      window.fetch = async (u, init) => {
+        if (!String(u).includes('/functions/v1/ops-mail-in')) return of(u, init);
+        const b = JSON.parse(init.body); window.__inReq.push(b);
+        const r = window.__db.ops_chat.find(x => x.id === b.id);
+        if (b.op === 'strayok') { r.mail = Object.assign({}, r.mail, b.undo ? {} : { strayOk: { by: 'me@x.com', at: new Date().toISOString() } }); if (b.undo) delete r.mail.strayOk;
+          return new Response(JSON.stringify({ ok: true, mail: r.mail }), { status: 200 }); }
+        r.target = b.to; r.mail = Object.assign({}, r.mail, { moved: { from: 'q:B1', by: 'me@x.com', at: new Date().toISOString() } }); delete r.mail.stray;
+        return new Response(JSON.stringify({ ok: true, target: b.to, mail: r.mail }), { status: 200 });
+      };
+    });
+    await P.evaluate(() => window.opsAiSync()); await P.waitForTimeout(600);
+    ok('別の案件：印のあるメールは AI の自動反映を止める', await P.evaluate(() => window.opsAiApplied('q:B1', 'X1') !== true && window.opsAiApplied('q:B1', 'X3') !== true));
+    ok('別の案件：OpsSender.strayHold（印あり・AI の判断・確かめた・移した）', await P.evaluate(() => { const H = window.OpsSender.strayHold; return H({ mail: { stray: { why: ['ref'] } } }) && H({ mail: {}, ai: { other: { why: 'x' } } }) && !H({ mail: { stray: {}, strayOk: {} } }) && !H({ mail: { stray: {}, moved: {} } }) && !H({ mail: {} }); }));
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+    const S1 = await T('#omcList .omc-m[data-id="X1"] .omc-stray');
+    ok('別の案件：番号の理由と移す先の案件名（［「輸入AIR案件」へ移す］）', /別の案件のメールかもしれません/.test(S1 || '') && /EXP2612999-00/.test(S1) && /輸入AIR案件/.test(S1) && !!(await P.$('#omcList .omc-m[data-id="X1"] [data-omc="smove"][data-to="q:B2"]')), S1);
+    ok('別の案件：AI の欄は「自動では入れていません」と［反映する］', /別の案件のメールかもしれないため、自動では入れていません/.test(await T('#omcList .omc-m[data-id="X1"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="X1"] .omc-ai'));
+    ok('別の案件：終わった案件に新しい件名（失注）', /この案件は「失注」です/.test(await T('#omcList .omc-m[data-id="X2"] .omc-stray') || ''), await T('#omcList .omc-m[data-id="X2"] .omc-stray'));
+    ok('別の案件：AI の判断（理由と根拠）', /AI：別区間の新しい依頼/.test(await T('#omcList .omc-m[data-id="X3"] .omc-stray') || '') && /「ふつうのメール」/.test(await T('#omcList .omc-m[data-id="X3"] .omc-stray') || ''));
+    ok('別の案件：移してきたメールに「どこから・だれが」', /「[^」]*輸入AIR案件」のチャットから移しました（田中/.test(await T('#omcList .omc-m[data-id="X4"] .omc-moved') || ''), await T('#omcList .omc-m[data-id="X4"] .omc-moved'));
+    ok('別の案件：印の無いメールにも［🔀 別の案件へ移す］', !!(await P.$('#omcList .omc-m[data-id="X4"] .omc-mv [data-omc="spick"]')) && !(await P.$('#omcList .omc-m[data-id="X1"] .omc-mv')));
+    // ✓ この案件で合っている
+    await C('#omcList .omc-m[data-id="X2"] [data-omc="sok"]'); await P.waitForTimeout(500);
+    ok('合っている：関数に op=strayok を頼み、印が「確かめました」に変わる', (await P.evaluate(() => JSON.stringify(window.__inReq[0]))) === JSON.stringify({ op: 'strayok', id: 'X2' }) && /自分 が「この案件で合っている」と確かめました/.test(await T('#omcList .omc-m[data-id="X2"] .omc-moved.is-ok') || '') && !(await P.$('#omcList .omc-m[data-id="X2"] .omc-stray')), await T('#omcList .omc-m[data-id="X2"]'));
+    await C('#omcList .omc-m[data-id="X2"] [data-omc="sokundo"]'); await P.waitForTimeout(500);
+    ok('合っている：取り消すと印が戻る', !!(await P.$('#omcList .omc-m[data-id="X2"] .omc-stray')));
+    // 🔀 移す（候補から）
+    await C('#omcList .omc-m[data-id="X1"] [data-omc="smove"][data-to="q:B2"]'); await P.waitForTimeout(300);
+    ok('移す：確かめる（移した先で AI が読み直す）', /このメールを「[^」]*輸入AIR案件」へ移しますか/.test(await T('.confirm-overlay') || '') && /AI がもう一度読みます/.test(await T('.confirm-overlay') || ''), await T('.confirm-overlay'));
+    await okBtn(); await P.waitForTimeout(600);
+    ok('移す：関数に op=move・移す先を頼み、このチャットから消える', (await P.evaluate(() => JSON.stringify(window.__inReq[window.__inReq.length - 1]))) === JSON.stringify({ op: 'move', id: 'X1', to: 'q:B2' }) && !(await P.$('#omcList .omc-m[data-id="X1"]')));
+    // ほかの案件を選んで移す
+    await C('#omcList .omc-m[data-id="X4"] [data-omc="spick"]'); await P.waitForTimeout(600);
+    const pk = await T('#omcList .omc-m[data-id="X4"] .omc-pick');
+    ok('選んで移す：案件の一覧（いまの案件は出さない）', /輸入AIR案件/.test(pk || '') && /下書き案件/.test(pk) && !/輸出FCL案件/.test(pk), pk);
+    await C('#omcList .omc-m[data-id="X4"] .omc-pick [data-omc="smove"][data-to="q:B3"]'); await P.waitForTimeout(300);
+    await okBtn(); await P.waitForTimeout(600);
+    ok('選んで移す：選んだ案件へ移す', (await P.evaluate(() => JSON.stringify(window.__inReq[window.__inReq.length - 1]))) === JSON.stringify({ op: 'move', id: 'X4', to: 'q:B3' }) && !(await P.$('#omcList .omc-m[data-id="X4"]')));
+    ok('ページのエラーなし（別の案件）', Q.errs.length === 0, Q.errs);
+    await Q.ctx.close();
+  }
+
   // スマホ（指）でメールを送れる（2026-12・「スマホでメールのメッセージがスクロールできない」）
   {
     const longBody = Array.from({ length: 60 }, (_, i) => 'メール本文の ' + (i + 1) + ' 行目です。').join('\n');

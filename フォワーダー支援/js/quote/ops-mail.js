@@ -143,7 +143,7 @@
     ov.addEventListener('dragleave', e => { if (e.target && e.target.id === 'omcComp') $('omcComp').classList.remove('is-drop'); });
     ov.addEventListener('drop', e => { if (!inComp(e)) return; e.preventDefault(); $('omcComp').classList.remove('is-drop'); attAdd(e.dataTransfer.files); });
     // 📤 送る欄の入力は S.comp に控える（描き直しても消えないように）
-    ov.addEventListener('input', e => { const k = e.target && e.target.dataset ? e.target.dataset.cf : ''; if (k && S.comp) { S.comp[k] = e.target.value; if (k === 'to' || k === 'cc') { const r = $('omcRcpt'); if (r) r.innerHTML = rcptHtml(S.comp); } } });
+    ov.addEventListener('input', e => { if (e.target && e.target.id === 'omcPickQ') { const q = e.target.value; clearTimeout(pickTimer); pickTimer = setTimeout(() => pickSearch(q), 300); return; } const k = e.target && e.target.dataset ? e.target.dataset.cf : ''; if (k && S.comp) { S.comp[k] = e.target.value; if (k === 'to' || k === 'cc') { const r = $('omcRcpt'); if (r) r.innerHTML = rcptHtml(S.comp); } } });
     ov.addEventListener('keydown', e => {
       if (e.isComposing) return;
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.id === 'omcIn') { e.preventDefault(); send(); }
@@ -163,7 +163,7 @@
     stopLive();
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) attDiscard(S.comp);
-    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, view: '' });
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, view: '', pick: '', pickRes: null });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
     document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
@@ -291,6 +291,7 @@
     let h = '<li class="omc-m is-mail' + (care ? ' is-unk' : '') + (ug && !ug.ack ? ' is-urg' : '') + '" data-id="' + esc(m.id) + '"><div class="omc-m-h"><span class="omc-ic" aria-hidden="true">📧</span><span class="omc-who">' + who + '</span>' +
       '<time class="omc-time">' + esc(dt(ml.date || m.created_at)) + '</time></div>';
     h += whoLineHtml(w, ml);
+    h += strayHtml(m);   // 🔀 別の案件のメールかもしれない・移したメール
     // 💴 振込先・口座の変更（だれからでも・いちばん多い詐欺の手口）
     if (w.pay) h += '<div class="omc-unk is-spoof is-pay" role="alert">💴 振込先・口座の変更についてのメールです。お支払いの前に、<b>前から知っている電話番号</b>で相手に確かめてください（このメールに書かれた番号・返信では確かめないでください）。AI もこの内容は作業カードに自動では入れません。</div>';
     // 🔥 急ぎの対応を求めるメール（js/quote/ops-urgent.js）
@@ -319,6 +320,7 @@
     h += aiHtml(m);
     h += importHtml(m, w);
     if (!ug && !teamMail(m)) h += doneHtml(m);   // ✓ 対応した（急ぎのメールは上の帯で）
+    if (!teamMail(m) && client() && !strayNow(m) && S.pick !== m.id) h += '<div class="omc-mv"><button type="button" class="opm-link" data-omc="spick" data-id="' + esc(m.id) + '" title="ほかの案件の話だったときに、そのチャットへ移します">🔀 別の案件へ移す</button></div>';
     if (canSend()) {
       const ra = replyAllOf(ml, raCtx());
       h += '<div class="omc-reply"><button type="button" class="opm-link" data-omc="reply" data-id="' + esc(m.id) + '">↩ このメールに返信</button>' +
@@ -347,6 +349,116 @@
     close();
     window.eiOpenWithText(text, { sv: w.field === 'sv' && w.company ? w.company : '' });
   }
+  // ---- 🔀 別の案件のメールかもしれない（2026-12・受け口 ops-mail-in が mail.stray、AI が ai.other を書く）----
+  //   社外の人が前の案件のメールに返信する形で、別の話を送ってくることがある。印のあいだは AI の自動反映を止め、
+  //   ［○○へ移す］（受け口が target を変えて、移した先で AI が読み直す）か［この案件で合っている］（mail.strayOk）で片づける
+  function strayNow(m) {
+    const ml = (m && m.mail) || {}, a = (m && m.ai) || {};
+    if (ml.strayOk || ml.moved || (!ml.stray && !a.other)) return null;
+    const s = ml.stray || {};
+    return { why: (s.why || []).concat(a.other ? ['ai'] : []), refs: Array.isArray(s.refs) ? s.refs : [], st: s.st || '', done: !!s.done, days: +s.days || 0, ai: a.other || null };
+  }
+  const TT = new Map();   // target → 案件の名前（一覧に無い案件は読みに行く）
+  function tTitle(t) {
+    const k = String(t || '').split(':').slice(0, 2).join(':');
+    const v = typeof window.opsTargetTitle === 'function' ? window.opsTargetTitle(k) : '';
+    if (v) return v;
+    if (TT.has(k)) return TT.get(k) || '（名前の分からない案件）';
+    TT.set(k, ''); ttLoad(k);
+    return '…';
+  }
+  async function ttLoad(k) {
+    const c = client(), m = /^(q|j):([0-9a-f-]{36})$/i.exec(k); if (!c || !m) return;
+    try {
+      const r = m[1] === 'q' ? await c.from('quote_presets').select('name,customer,ref').eq('id', m[2]).limit(1) : await c.from('ops_jobs').select('title,customer').eq('id', m[2]).limit(1);
+      const x = (r.data || [])[0];
+      if (x) { TT.set(k, [x.name || x.title || x.ref || '', x.customer].filter(Boolean).join(' ・ ')); render(true); }
+    } catch (e) { /* 読めなくても名前なしで出す */ }
+  }
+  function strayHtml(m) {
+    const ml = m.mail || {};
+    const pick = S.pick === m.id ? pickHtml(m) : '';
+    if (ml.moved) return pick + '<div class="omc-moved" role="note">🔀 「' + esc(tTitle(ml.moved.from)) + '」のチャットから移しました（' + esc(nameOf(ml.moved.by) || ml.moved.by || '') + '・' + esc(dt(ml.moved.at)) + '）</div>';
+    if (ml.strayOk && (ml.stray || (m.ai && m.ai.other))) return pick + '<div class="omc-moved is-ok" role="note">✓ ' + esc(nameOf(ml.strayOk.by) || ml.strayOk.by || '') + ' が「この案件で合っている」と確かめました（' + esc(dt(ml.strayOk.at)) + '）<button type="button" class="opm-link" data-omc="sokundo" data-id="' + esc(m.id) + '">取り消す</button></div>';
+    const s = strayNow(m);
+    let h = '';
+    if (s) {
+      const li = [];
+      s.refs.forEach(r => li.push('本文・件名の番号「' + esc(r.no) + '」は、別の案件「' + esc(tTitle(r.t)) + '」で使われています'));
+      if (s.why.includes('old')) li.push('件名がこれまでのやりとりと違い、この案件は' + (s.st === '失注' || s.st === '辞退' ? '「' + esc(s.st) + '」です' : s.done ? '作業がすべて済んでいます' : '最後のやりとりから ' + s.days + ' 日たっています'));
+      if (s.ai) li.push('🤖 AI：' + esc(s.ai.why || '別の案件の話に見えます') + (s.ai.q ? '<small>「' + esc(s.ai.q) + '」</small>' : ''));
+      h += '<div class="omc-stray" role="alert"><b>🔀 別の案件のメールかもしれません</b><ul>' + li.map(x => '<li>' + x + '</li>').join('') + '</ul>' +
+        '<small>前の案件のメールに返信する形で、別の話が届くことがあります。AI はこのメールを作業カードへ自動では入れていません。</small>' +
+        '<div class="omc-stray-acts">' + s.refs.map(r => '<button type="button" class="opm-btn" data-omc="smove" data-id="' + esc(m.id) + '" data-to="' + esc(r.t) + '">🔀 「' + esc(tTitle(r.t)) + '」へ移す</button>').join('') +
+        (S.pick === m.id ? '' : '<button type="button" class="opm-link" data-omc="spick" data-id="' + esc(m.id) + '">ほかの案件を選んで移す…</button>') +
+        '<button type="button" class="opm-link" data-omc="sok" data-id="' + esc(m.id) + '">✓ この案件で合っている</button></div></div>';
+    }
+    return h + pick;
+  }
+  // 移す先を探す（見積・進行の名前・お客様・番号で）
+  function pickHtml(m) {
+    const P = S.pickRes || { q: '', list: null };
+    const cur = String(S.target || '').split(':').slice(0, 2).join(':');
+    const list = (P.list || []).filter(x => x.t !== cur);
+    return '<div class="omc-pick"><label>移す先の案件<input type="search" id="omcPickQ" placeholder="件名・お客様・見積番号で探す" value="' + esc(P.q) + '" autocomplete="off"></label>' +
+      '<ul class="omc-pick-l">' + (P.list == null ? '<li class="is-none">探しています…</li>' : list.length ? list.map(x => '<li><button type="button" class="opm-link" data-omc="smove" data-id="' + esc(m.id) + '" data-to="' + esc(x.t) + '"><b>' + esc(x.name) + '</b><small>' + esc(x.sub) + '</small></button></li>').join('') : '<li class="is-none">見つかりません</li>') + '</ul>' +
+      '<button type="button" class="opm-link" data-omc="spickx">やめる</button></div>';
+  }
+  let pickTimer = null;
+  async function pickSearch(q) {
+    const c = client(); if (!c) return;
+    const n = (S.pickN = (S.pickN || 0) + 1);
+    S.pickRes = { q, list: (S.pickRes && S.pickRes.q === q) ? S.pickRes.list : null };
+    const w = String(q || '').replace(/[%,()*\\"']/g, ' ').trim().slice(0, 40);
+    try {
+      let qa = c.from('quote_presets').select('id,name,customer,ref,status,updated_at'), ja = c.from('ops_jobs').select('id,title,customer,updated_at');
+      if (w) { qa = qa.or('name.ilike.%' + w + '%,customer.ilike.%' + w + '%,ref.ilike.%' + w + '%'); ja = ja.or('title.ilike.%' + w + '%,customer.ilike.%' + w + '%'); }
+      const [r1, r2] = await Promise.all([qa.order('updated_at', { ascending: false }).limit(12), ja.order('updated_at', { ascending: false }).limit(6)]);
+      if (n !== S.pickN) return;
+      const list = [].concat((r2.data || []).map(x => ({ t: 'j:' + x.id, name: x.title || '（名前なし）', sub: ['進行', x.customer].filter(Boolean).join(' ・ '), at: x.updated_at })),
+        (r1.data || []).map(x => ({ t: 'q:' + x.id, name: x.name || x.ref || '（名前なし）', sub: ['見積', x.ref, x.customer, x.status].filter(Boolean).join(' ・ '), at: x.updated_at })))
+        .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+      S.pickRes = { q, list };
+    } catch (e) { S.pickRes = { q, list: [] }; }
+    const box = document.querySelector('#omcList .omc-pick-l'); if (!box) return;
+    const m = S.list.find(x => x.id === S.pick); if (!m) return;
+    const tmp = document.createElement('div'); tmp.innerHTML = pickHtml(m);
+    box.replaceWith(tmp.querySelector('.omc-pick-l'));
+  }
+  async function callIn(body) {
+    const c = client(); if (!c) return { res: null, j: {}, ses: null };
+    let ses = null; try { ses = (await c.auth.getSession()).data.session; } catch (x) { ses = null; }
+    if (!ses) return { res: null, j: {}, ses: null };
+    try {
+      const res = await fetch(fnInUrl(), { method: 'POST', headers: { Authorization: 'Bearer ' + ses.access_token, apikey: (window.CLOUD_CONFIG || {}).publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      return { res, j: await res.json().catch(() => ({})), ses };
+    } catch (x) { return { res: null, j: {}, ses }; }
+  }
+  async function strayMove(id, to) {
+    const m = S.list.find(x => x.id === id); if (!m || !to) return;
+    const name = tTitle(to);
+    const applied = typeof window.opsAiApplied === 'function' && window.opsAiApplied(S.target, m.id) === true;
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'このメールを「' + name + '」へ移しますか？',
+      lines: ['このチャットからは消え、「' + name + '」のチャットに並びます（添付・対応の記録もいっしょに移ります）。', '移した先で、AI がもう一度読みます。'].concat(applied ? ['⚠ このメールから、この案件の作業カードに 🤖 で入った内容があります。作業カードの［元に戻す］で消してください。'] : []), okLabel: '移す' }) : true;
+    if (!ok) return;
+    S.busy = true; render(true);
+    const { res, j, ses } = await callIn({ op: 'move', id, to });
+    S.busy = false;
+    if (res && res.ok && j.ok) {
+      S.list = S.list.filter(x => x.id !== id); S.pick = '';
+      toast('「' + name + '」へ移しました', 'success');
+    } else toast(!ses ? 'ログインすると移せます' : !res ? '移せませんでした（つながりませんでした）' : '移せませんでした（' + (j.error === 'no_case' ? '移す先の案件が見つかりません' : j.error || res.status) + '）', 'error');
+    render(true);
+  }
+  async function strayOk(id, undo) {
+    const m = S.list.find(x => x.id === id); if (!m) return;
+    const { res, j, ses } = await callIn({ op: 'strayok', id, undo: undo || undefined });
+    if (res && res.ok && j.ok && j.mail) { m.mail = j.mail; if (!undo) toast('この案件のメールとして扱います' + (m.ai && (m.ai.dls || []).length + (m.ai.steps || []).length ? '（AI の読み取りは作業カードへ入ります）' : ''), 'success'); }
+    else toast(!ses ? 'ログインすると記録できます' : '記録できませんでした（' + ((j && j.error) || (res && res.status) || 'つながりませんでした') + '）', 'error');
+    render(true);
+    if (!undo && typeof window.opsAiSync === 'function') { try { window.opsAiSync(); } catch (e) { /* 次の読み込みで入る */ } }
+  }
+
   // 🤖 AI が読んだこと（受け口 ops-mail-in が書いた ai）：要点・入れた内容・根拠。入れるのは js/quote/ops-progress.js
   function aiHtml(m) {
     const a = m.ai; if (!a || typeof a !== 'object') return '';
@@ -359,9 +471,10 @@
     // ✏ メールに書いてあった変更（作業カードへは入れない・🕘 変更履歴にも並ぶ）
     const chg = Array.isArray(a.chg) && a.chg.length ? '<ul class="omc-ai-chg">' + a.chg.map(x => '<li>✏ ' + esc(x.i) + '：' + (x.f ? '<s>' + esc(x.f) + '</s> → ' : '') + '<b>' + esc(x.t) + '</b>' + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' : '';
     if (!items.length) return a.sum || chg ? '<div class="omc-ai is-none"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' + chg + '<small>作業カードに入れることはありませんでした</small></div>' : '';
-    const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null, auto = whoOf(m, S.box, S.target).auto;
+    const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null, hold = !!strayNow(m), auto = whoOf(m, S.box, S.target).auto && !hold;
     const btn = lbl => '<button type="button" class="opm-btn" data-omc="aiapply" data-id="' + esc(m.id) + '">' + lbl + '</button>';
     const st = done === true ? '<em class="omc-ai-st is-done">作業カードに入れました（🤖 の札で確認できます）</em>'
+      : hold ? '<em class="omc-ai-st is-hold">別の案件のメールかもしれないため、自動では入れていません（上の［この案件で合っている］で入ります）</em>' + btn('反映する')
       : !auto ? '<em class="omc-ai-st is-hold">差出人・送信元を確かめられないため、自動では入れていません</em>' + btn('反映する')
       : done === 'none' ? '<em class="omc-ai-st is-hold">この案件にはまだ作業カード（受注後の業務）が無いため、入れていません</em>'
       : done === 'lock' ? '<em class="omc-ai-st is-hold">ほかの人がこの案件を編集中のため、まだ入れられません（終わったら入ります）</em>'
@@ -372,8 +485,8 @@
   }
   async function aiApplyNow(id) {
     const m = S.list.find(x => x.id === id); if (!m || typeof window.opsAiApplyNow !== 'function') return;
-    const auto = whoOf(m, S.box, S.target).auto;   // 確かめられた差出人（入れられなかったときの［もう一度入れる］）は確認なし
-    const ok = auto ? true : typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '差出人・送信元を確かめられないメールです', lines: ['なりすましの可能性もあります。内容を確かめてから入れてください。', 'AI が読んだ内容を作業カードに入れますか？'], okLabel: '反映する' }) : true;
+    const hold = !!strayNow(m), auto = whoOf(m, S.box, S.target).auto && !hold;   // 確かめられた差出人（入れられなかったときの［もう一度入れる］）は確認なし
+    const ok = auto ? true : typeof window.uiConfirm === 'function' ? await window.uiConfirm(hold ? { title: '別の案件のメールかもしれません', lines: ['この案件の作業カードに入れてよいか、内容を確かめてください。', 'AI が読んだ内容を作業カードに入れますか？'], okLabel: '反映する' } : { title: '差出人・送信元を確かめられないメールです', lines: ['なりすましの可能性もあります。内容を確かめてから入れてください。', 'AI が読んだ内容を作業カードに入れますか？'], okLabel: '反映する' }) : true;
     if (!ok) return;
     await window.opsAiApplyNow({ id: m.id, target: S.target, ai: m.ai, mail: m.mail, created_at: m.created_at });
     render();
@@ -1225,6 +1338,11 @@
     else if (a === 'bedit') { S.brandEdit = b.dataset.v === '1'; if (S.brandEdit) brandLoad(); renderComp(true); }
     else if (a === 'bsave') saveBrand();
     else if (a === 'summake') sumMake();
+    else if (a === 'smove') strayMove(b.dataset.id, b.dataset.to);
+    else if (a === 'sok') strayOk(b.dataset.id);
+    else if (a === 'sokundo') strayOk(b.dataset.id, true);
+    else if (a === 'spick') { S.pick = b.dataset.id; S.pickRes = { q: '', list: null }; render(true); pickSearch(''); setTimeout(() => { const i = $('omcPickQ'); if (i) i.focus(); }, 0); }
+    else if (a === 'spickx') { S.pick = ''; render(true); }
     else if (a === 'tab') { S.tab = b.dataset.v === 'hist' ? 'hist' : 'chat'; render(true); if (S.tab === 'hist') loadHist().then(() => render(), () => {}); }
     else if (a === 'histgo') histGo(b.dataset.id);
   });
