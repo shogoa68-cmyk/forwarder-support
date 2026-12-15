@@ -483,6 +483,8 @@ else {
     await send(load(dbU, { ai: (t) => /<log>/.test(t) ? { headline: 'h', done: [], wait: [], next: [] } : { summary: 's', deadlines: [], steps: [] } }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'u1' }) });
     const uA = dbU.ai_usage_log.find((r) => r.action === 'mailAi');
     ok(!!uA && uA.fn === 'ops-mail-in' && uA.input_tokens === 100 && uA.output_tokens === 20 && uA.used_by === 'auto' && !/a@b\.jp/.test(JSON.stringify(dbU.ai_usage_log)), '使った量：メールを読んだ分を記録（中身・差出人は入れない）', dbU.ai_usage_log);
+    eq([L.mailModel(() => undefined), L.mailModel((k) => ({ AI_MODEL_TIERS: '0', AI_OCR_MODEL: 'claude-opus-5-5' })[k]), L.mailModel((k) => ({ AI_MAIL_MODEL: 'claude-sonnet-5-5' })[k])], ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'], 'モデル：メールは Haiku・設定で戻せる');
+    { const c = (dbU.aiCalls || [])[0]; ok(!!c && c.model === 'claude-haiku-5-5' && !c.fallbacks && !c.betas, 'モデル：メールは Haiku で呼ぶ（fallback は付けない）', c && c.model); }
     eq(L.mailUsageRow({ model: 'claude-opus-5-5', usage: { input_tokens: 1000000, output_tokens: 0 } }, 'x', 'mailSummary', 'ok', 'Me@X.jp').cost_usd, 4, '使った量：料金の目安（Opus 5.5 の入力 100 万＝$4）');
     // 見積の段階（qf-ops が無い）は AI で読まない（料金の節約・金額は見積画面で人が入れる）
     let calledQ = false;

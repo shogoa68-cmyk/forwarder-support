@@ -875,6 +875,33 @@ function maxTokensFor(schema: unknown): number {
   if (schema === ROUTE_SCHEMA || schema === REMARKS_SCHEMA || schema === DATES_SCHEMA || schema === TASKS_SCHEMA) return 8000;
   return 16000;
 }
+
+// ---------- モデルの使い分け（2026-12） ----------
+// 重さ（tier）ごとにモデルを決める。値段（100 万トークンあたり・入力/出力）：Opus 5.5 $4/$20・Sonnet 5.5 $2/$10・Haiku 5.5 $0.10/$0.50
+//   heavy＝画像・PDF・船積書類・キャンセル規定（読み違えが困るもの）→ AI_OCR_MODEL（省略時 Opus 5.5）
+//   mid  ＝文の読み取り・ルート・HS コード・英訳・リマーク・日付（文だけ）→ AI_MODEL_MID（省略時 Sonnet 5.5）
+//   light＝作業・締め切りの読み取り（形が決まった短い答え）→ AI_MODEL_LIGHT（省略時 Haiku 5.5）
+// 秘密の設定（Secrets）で変えられる：AI_MODEL_<action>（例 AI_MODEL_readRoute）＝その読み取りだけ／AI_MODEL_TIERS=0＝使い分けをやめて全部 AI_OCR_MODEL（元に戻す）
+const ACTION_TIER: Record<string, 'heavy' | 'mid' | 'light'> = {
+  read: 'heavy', readCard: 'heavy', readShipDoc: 'heavy', readCancel: 'heavy',
+  readText: 'mid', readRoute: 'mid', guessHs: 'mid', translateJe: 'mid', readRemarks: 'mid', readDates: 'mid',
+  readTasks: 'light',
+};
+const MID_MODEL = 'claude-sonnet-5-5';
+const LIGHT_MODEL = 'claude-haiku-5-5';
+function modelFor(action: string, hasImage: boolean, get: (k: string) => string | undefined): string {
+  const v = (k: string) => (get(k) || '').trim();
+  const base = v('AI_OCR_MODEL') || DEFAULT_MODEL;
+  if (v('AI_MODEL_TIERS') === '0') return base;
+  const own = /^[A-Za-z]{2,30}$/.test(action) ? v('AI_MODEL_' + action) : '';
+  if (own) return own;
+  const tier = hasImage ? 'heavy' : (ACTION_TIER[action] || 'heavy');   // 画像・PDF を読むときはいつも heavy
+  if (tier === 'mid') return v('AI_MODEL_MID') || MID_MODEL;
+  if (tier === 'light') return v('AI_MODEL_LIGHT') || LIGHT_MODEL;
+  return base;
+}
+// Haiku には「断られたら別のモデルへ回す」（server-side fallback）が無いので付けない
+const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
 // ======== logic.ts ここまで ========
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
@@ -915,8 +942,7 @@ async function callClaude(system: string, content: unknown[], model: string, sch
   const response = await client.beta.messages.create({
     model,
     max_tokens: maxTokensFor(schema),
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+    ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // 断られたら別のモデルへ（Haiku には無い）
     output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
     system,
     messages: [{ role: 'user', content }],
@@ -1266,9 +1292,12 @@ Deno.serve(async (req) => {
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch (_e) { return fail(req, 400, 'bad_request', '送られた内容を読めませんでした'); }
 
-  const st = readiness((k) => Deno.env.get(k));
-  if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
+  const st0 = readiness((k) => Deno.env.get(k));
+  if (body.action === 'status') return json(req, { ok: true, ready: st0.ready, reason: st0.reason, model: st0.model });
   if (body.action === 'cardGate') return json(req, { ok: true, gate: await cardGate() });
+  // 🧮 読むものごとにモデルを決める（画像・PDF は Opus・文は Sonnet・作業の読み取りは Haiku。logic.ts modelFor）
+  const hasImage = !!(body.image || body.images || body.pdf || body.file);
+  const st = { ...st0, model: modelFor(String(body.action || ''), hasImage, (k) => Deno.env.get(k)) };
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
   if (body.action === 'readShipDoc') return handleShipDoc(req, body, user.email, st);
   if (body.action === 'readCancel') return handleCancel(req, body, user.email, st);

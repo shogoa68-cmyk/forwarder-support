@@ -24,7 +24,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { spendLimitOf, allowRate, buildMessages, buildTermMessages, checkAsk, checkTerm, cleanAnswer, cleanTerm, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, questionRow, readiness, SYSTEM_PROMPT, TERM_PROMPT, TERM_SCHEMA, termUsageRow, usageOf } from './logic.ts';
+import { spendLimitOf, termModel, canFallback, allowRate, buildMessages, buildTermMessages, checkAsk, checkTerm, cleanAnswer, cleanTerm, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, questionRow, readiness, SYSTEM_PROMPT, TERM_PROMPT, TERM_SCHEMA, termUsageRow, usageOf } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -68,8 +68,7 @@ async function termDraft(req: Request, body: Record<string, unknown>, email: str
     const response = await client.beta.messages.create({
       model,
       max_tokens: 3000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // Haiku には無い
       output_config: { effort: 'low', format: { type: 'json_schema', schema: TERM_SCHEMA } },
       system: TERM_PROMPT,
       messages: buildTermMessages(chk.ask),
@@ -115,7 +114,7 @@ Deno.serve(async (req) => {
   if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
   if (body.action !== 'ask' && body.action !== 'term') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', '記事への質問はまだ使えない設定です（管理者の設定が必要です）');
-  if (body.action === 'term') return termDraft(req, body, user.email, st.model);
+  if (body.action === 'term') return termDraft(req, body, user.email, termModel((k) => Deno.env.get(k), st.model));
   const chk = checkAsk(body);
   if (!chk.ok) return fail(req, 400, chk.code, chk.message);
   if (!allowRate(rateLog, user.email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて質問されました。1 分ほど待ってからもう一度どうぞ');

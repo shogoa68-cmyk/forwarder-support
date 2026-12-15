@@ -252,3 +252,13 @@ export function spendLimitOf(e: unknown): SpendLimit | null {
   }
   return { code: 'spend_limit', until, message: 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' + when };
 }
+
+// 📖 用語集の説明の下書きは短い答えなので Haiku 5.5（Opus の約 40 分の 1）。
+// 秘密の設定：NEWS_TERM_MODEL＝これだけ変える／AI_MODEL_LIGHT＝軽い読み取り全体／AI_MODEL_TIERS=0＝使い分けをやめて NEWS_ASK_MODEL（元に戻す）
+export function termModel(get: (k: string) => string | undefined, askModel: string): string {
+  const v = (k: string) => (get(k) || '').trim();
+  if (v('NEWS_TERM_MODEL')) return v('NEWS_TERM_MODEL');
+  if (v('AI_MODEL_TIERS') === '0') return askModel;
+  return v('AI_MODEL_LIGHT') || 'claude-haiku-5-5';
+}
+export const canFallback = (model: string) => !/haiku/i.test(String(model || ''));

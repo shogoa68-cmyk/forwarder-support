@@ -25,7 +25,7 @@ import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
   aiConfidential, aiReadiness, aiSkipQuote, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
-  spendLimitOf, mailUsageRow, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
+  spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
@@ -159,7 +159,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     // 呼び方は ai-ocr と同じ（混み合ったときは別のモデルへ回す・形の決まった JSON で返させる）
     const r: any = await client.beta.messages.create({
       model: st0.model, max_tokens: 4000,
-      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      ...(canFallback(st0.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // Haiku には無い
       output_config: { effort: 'low', format: { type: 'json_schema', schema: MAIL_AI_SCHEMA } },
       system: MAIL_AI_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text }] }],
     } as never);
@@ -194,7 +194,7 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     const r: any = await client.beta.messages.create({
       model: st0.model, max_tokens: 2000,
-      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      ...(canFallback(st0.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // Haiku には無い
       output_config: { effort: 'low', format: { type: 'json_schema', schema: SUM_SCHEMA } },
       system: SUM_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text: inp.text }] }],
     } as never);

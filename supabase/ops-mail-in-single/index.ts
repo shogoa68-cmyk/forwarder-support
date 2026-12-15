@@ -378,8 +378,18 @@ const AI_MAX_STEPS = 60;
 // AI を使うか：AI 読み取りの共通設定（AI_OCR_ENABLED=1 と鍵）があり、OPS_MAIL_AI が 0 でないとき
 function aiReadiness(get: (k: string) => string | undefined): { ready: boolean; model: string } {
   const on = (get('AI_OCR_ENABLED') || '').trim() === '1' && !!(get('ANTHROPIC_API_KEY') || '').trim() && (get('OPS_MAIL_AI') || '').trim() !== '0';
-  return { ready: on, model: (get('AI_OCR_MODEL') || '').trim() || 'claude-opus-5-5' };
+  return { ready: on, model: mailModel(get) };
 }
+// メールを読む・まとめは形の決まった短い答えなので Haiku 5.5（Opus の約 40 分の 1）。
+// 秘密の設定：AI_MAIL_MODEL＝メールだけ変える／AI_MODEL_LIGHT＝軽い読み取り全体（ai-ocr と共通）／AI_MODEL_TIERS=0＝使い分けをやめて AI_OCR_MODEL（元に戻す）
+function mailModel(get: (k: string) => string | undefined): string {
+  const v = (k: string) => (get(k) || '').trim();
+  if (v('AI_MAIL_MODEL')) return v('AI_MAIL_MODEL');
+  if (v('AI_MODEL_TIERS') === '0') return v('AI_OCR_MODEL') || 'claude-opus-5-5';
+  return v('AI_MODEL_LIGHT') || 'claude-haiku-5-5';
+}
+// Haiku には「断られたら別のモデルへ回す」（server-side fallback）が無いので付けない
+const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
 // メールアドレス・URL・電話番号・口座番号・カード番号・パスワードを伏せる（2026-12：口座・パスワードを追加）
 function maskForAi(t: unknown): string {
   return String(t == null ? '' : t)
@@ -880,7 +890,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     // 呼び方は ai-ocr と同じ（混み合ったときは別のモデルへ回す・形の決まった JSON で返させる）
     const r: any = await client.beta.messages.create({
       model: st0.model, max_tokens: 4000,
-      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      ...(canFallback(st0.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // Haiku には無い
       output_config: { effort: 'low', format: { type: 'json_schema', schema: MAIL_AI_SCHEMA } },
       system: MAIL_AI_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text }] }],
     } as never);
@@ -915,7 +925,7 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     const r: any = await client.beta.messages.create({
       model: st0.model, max_tokens: 2000,
-      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      ...(canFallback(st0.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // Haiku には無い
       output_config: { effort: 'low', format: { type: 'json_schema', schema: SUM_SCHEMA } },
       system: SUM_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text: inp.text }] }],
     } as never);
