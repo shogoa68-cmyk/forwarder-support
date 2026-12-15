@@ -924,6 +924,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('未読に戻す：新着に戻り、サーバーに印（!<id>）を残す', (await T('#hdrNewMailBtn')) === '✉ 新着 1' && await P.evaluate(() => (window.__db.ops_mail_reads || []).some(r => r.target === '!N1' && r.email === 'me@x.com')) && !(await P.$('#onewPop .onew-o[data-id="N1"]')), await T('#hdrNewMailBtn'));
     await P.evaluate(() => window.opsNewRefresh()); await P.waitForTimeout(400);
     ok('未読に戻す：読み直しても新着のまま', (await T('#hdrNewMailBtn')) === '✉ 新着 1' && (await T('.cloud-card-chat[data-cid="B1"] .onew-chip')) === '✉ 新着 1');
+    // 📂 案件を開く（2026-12・ユーザーの選択「案件の画面だけ開く」）
+    await P.evaluate(() => { window.__loaded = []; window.cloudLoadPreset = id => { window.__loaded.push(decodeURIComponent(id)); }; });
+    if (!(await P.evaluate(() => !document.getElementById('onewPop').hidden))) await C('#hdrNewMailBtn');
+    await P.waitForTimeout(200);
+    ok('案件を開く：最近読んだの行にも［📂 案件を開く ›］', !!(await P.$('#onewPop .onew-o [data-onew-a="case"]')));
+    await C('#onewPop [data-onew-a="tab"][data-v="new"]'); await P.waitForTimeout(200);
+    ok('案件を開く：新着の行に［📂 案件を開く ›］（見積は「見積の入力画面を開きます」）', /見積の入力画面/.test(await P.evaluate(() => { const b = document.querySelector('#onewPop .onew-i[data-t="q:B1"] [data-onew-a="case"]'); return b ? b.title + b.textContent : ''; })));
+    await C('#onewPop .onew-i[data-t="q:B1"] [data-onew-a="case"]'); await P.waitForTimeout(400);
+    ok('案件を開く：見積を開き、一覧を閉じ、読んだことにはしない', await P.evaluate(() => window.__loaded.join() === 'B1' && document.getElementById('onewPop').hidden) && (await T('#hdrNewMailBtn')) === '✉ 新着 1', [await P.evaluate(() => window.__loaded), await T('#hdrNewMailBtn')]);
+    ok('案件を開く：見つからない進行は知らせるだけ', (await P.evaluate(() => window.opsOpenTarget('j:nope'))) === false);
     await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(1200);
     ok('未読に戻す：その案件を開くと、また読んだことになる', (await T('#hdrNewMailBtn')) === '✉');
     await P.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await P.waitForTimeout(300);
