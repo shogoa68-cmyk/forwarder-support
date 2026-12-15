@@ -58,7 +58,7 @@
     const cargoText = String(f['cond-cargo'] || '');
     const cargo = new Set(); if (f.remarkCargoSel) cargo.add(f.remarkCargoSel);
     const types = typeof window.rsCargoTypes === 'function' ? window.rsCargoTypes() : [];
-    if (cargoText) types.forEach(d => { if ((d.keywords || []).some(k => k && cargoText.includes(k))) cargo.add(d.key); });
+    types.forEach(d => { if (typeof window.cargoTypeHit === 'function' ? window.cargoTypeHit(d, cargoText, f['cond-hs']) : (cargoText && (d.keywords || []).some(k => k && cargoText.includes(k)))) cargo.add(d.key); });
     const inco = (/^([A-Z]{3})/.exec(String(f['cond-incoterms'] || '')) || [])[1] || '';
     return { mode: MODE_OF(f['cond-mode']), dir: String(f['cond-direction'] || ''), inco, haz: HAZ_OF(f['cond-hazmat']), cc: [...cc], port: [...new Set(ports)], cargo: [...cargo], cargoText };
   }
@@ -72,6 +72,14 @@
     '📦 重量・容積': { mode: ['lcl', 'air'] },
     '🌀 遅延の免責': { mode: ['sea'] },
     '💊 薬機法（輸入時の注意）': { cargo: ['医療機器・健康効果'], dir: ['import'] },
+    // 🚗 自動車の輸出（品物別リマーク「自動車」の標準・ui.js CARGO_TYPE_DEFS）
+    '🚗 中古車の輸出通関（輸出抹消）': { cargo: ['自動車'], dir: ['export'] },
+    '🚢 RoRo 船積みの条件（車両）': { cargo: ['自動車'], dir: ['export'], mode: ['roro'] },
+    '📦 自動車のコンテナ積み': { cargo: ['自動車'], dir: ['export'], mode: ['fcl', 'lcl'] },
+    '🌏 仕向国の輸入規制・船積前検査': { cargo: ['自動車'], dir: ['export'] },
+    '🐛 豪州・NZ 向け（BMSB 対策）': { cargo: ['自動車'], dir: ['export'], cc: ['AU', 'NZ'] },
+    '🇷🇺 ロシア向け（輸出禁止の車両）': { cargo: ['自動車'], dir: ['export'], cc: ['RU'] },
+    '🚗 車両の状態（免責）': { cargo: ['自動車'], dir: ['export'] },
   };
   const DIMS = ['mode', 'dir', 'cc', 'port', 'cargo', 'kw', 'inco', 'haz'];
   function cleanCond(c) {

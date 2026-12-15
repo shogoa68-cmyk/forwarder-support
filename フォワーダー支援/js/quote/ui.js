@@ -86,7 +86,39 @@
   //  ・各区分のリマークは、チーム共有（Supabase remark_presets.cargo_type）／個人（localStorage）／標準 の3種
   //  ・選択中の区分は案件ごとに保存（#remarkCargoSel）。未選択のとき、品名が keywords に一致すれば自動で選ぶ
   const CARGO_TYPE_DEFS = [
-    { key: '自動車', label: '🚗 自動車', keywords: ['自動車'] },
+    // 🚗 自動車：品名の言い方（CAR／USED CAR／VEHICLE／中古車…）・HS コード（87.02〜87.04）で自動で選ぶ。部品・タイヤ・模型は当てない。
+    // 標準の文は「輸出」のときのもの（remark-suggest.js BUILTIN_COND で輸出・モード・国の条件を付け、合う見積では 🎯 おすすめに出る）。
+    // 根拠：JETRO「中古車輸出の際の必要書類と手続き」・各運輸支局（輸出抹消仮登録）・NYK RoRo 受入基準・IMDG コード 42-24（UN3166／UN3556）・
+    //       経済産業省（対ロシア輸出禁止 2022-04 ぜいたく品／2023-08-09 1,900cc 超・HV・EV）・豪 DAFF／NZ MPI（BMSB 季節措置）
+    { key: '自動車', label: '🚗 自動車',
+      keywords: ['自動車', '中古車', '新車', '乗用車', '車両', '軽自動車', '普通車', '完成車', 'トラック', 'ミニバン', 'ワゴン車', 'ピックアップ', 'ユーズドカー', 'ハイブリッド車', '電気自動車'],
+      words: ['CAR', 'CARS', 'VEHICLE', 'VEHICLES', 'AUTOMOBILE', 'AUTOMOBILES', 'SEDAN', 'SUV', 'TRUCK', 'TRUCKS', 'PICKUP', 'PICK UP', 'MINIVAN', 'HATCHBACK', 'MOTORCAR', 'MOTOR CAR'],
+      exclude: ['部品', 'パーツ', '用品', 'タイヤ', 'ホイール', '模型', 'ミニカー', '玩具', 'おもちゃ', 'カーナビ', 'チャイルドシート',
+                'PARTS', 'PART', 'SPARE PARTS', 'SPARES', 'TIRE', 'TIRES', 'TYRE', 'TYRES', 'WHEEL', 'WHEELS', 'ACCESSORY', 'ACCESSORIES', 'TOY', 'TOYS', 'MINIATURE', 'CAR SEAT', 'CAR SEATS'],
+      hs: ['8702', '8703', '8704'],
+      builtin: [
+        { label: '🚗 中古車の輸出通関（輸出抹消）',
+          text: '【中古車の輸出通関について】\n・登録済みの自動車を輸出する場合、輸出通関には「輸出抹消仮登録証明書」（軽自動車・一時抹消済みの車両は「輸出予定届出証明書」）が必要です。運輸支局（軽自動車は軽自動車検査協会）で、輸出予定日の6ヶ月前から手続きできます。\n・証明書に記載の輸出予定日を過ぎた場合、証明書の返納・再手続きが必要となります。船積みの延期・変更が見込まれる場合は、お早めにご連絡ください。\n・インボイス・証明書の車台番号・年式等が一致しない場合、通関・船積みが遅れることがあります。\n・輸出後に必要となる手続き（自動車リサイクル料金の預託金の取戻し等）は、所有者様・輸出者様にてお願いいたします（当社での代行をご希望の場合は別途お見積りいたします）。',
+          en: '[Export customs clearance of used vehicles]\n- For the export of a registered vehicle, an "Export Certificate (Provisional Export Deregistration Certificate)" is required for export customs clearance (for kei cars and vehicles already temporarily deregistered, an "Export Notification Certificate"). It can be obtained at the District Transport Bureau (Light Motor Vehicle Inspection Organization for kei cars) up to 6 months before the scheduled export date.\n- If the scheduled export date stated on the certificate has passed, the certificate must be returned and the procedure redone. Please inform us as early as possible if the shipment may be postponed or changed.\n- If the chassis number, model year, etc. on the invoice and the certificate do not match, customs clearance and loading may be delayed.\n- Procedures required after export (such as refund of the automobile recycling deposit) shall be handled by the owner/exporter (if you would like us to handle them, we will quote separately).' },
+        { label: '🚢 RoRo 船積みの条件（車両）',
+          text: '【RoRo（自動車専用船）での船積み条件】\n・車両は自走できる状態でご搬入ください。自走できない車両は、別途費用（フォークリフト・レッカー等）がかかる場合や、船会社にお引受けいただけない場合があります。\n・車内・荷台への私物・家財・積荷の積載はできません。見つかった場合、搬入・船積みをお断りされることがあります。\n・燃料は必要最小限（目安：4分の1以下）としてください。燃料・オイル漏れのある車両はお引受けできません。\n・鍵（スペアキー、荷台・工具箱等の鍵を含む）は車両とともにお預けください。\n・搬入時の車両の状態は、ターミナルでの検査記録（ダメージチェック）を基準とします。\n・受入れの条件は、船会社・ターミナルにより異なります。',
+          en: '[Loading conditions for RoRo (car carrier) shipment]\n- Vehicles must be delivered in a self-propelled (drivable) condition. Non-runners may incur additional charges (forklift, towing, etc.) or may not be accepted by the carrier.\n- Personal effects, household goods or cargo must not be loaded inside the vehicle or on its cargo bed. If found, receiving or loading may be refused.\n- Fuel must be kept to a minimum (approx. 1/4 tank or less). Vehicles with fuel or oil leaks cannot be accepted.\n- All keys (including spare keys and keys for cargo beds, tool boxes, etc.) must be handed over with the vehicle.\n- The condition of the vehicle on receipt shall be as recorded in the terminal inspection (damage check).\n- Acceptance conditions vary by carrier and terminal.' },
+        { label: '📦 自動車のコンテナ積み',
+          text: '【自動車のコンテナ積みについて】\n・コンテナに積む自動車は、国際海上危険物規程（IMDG コード）により危険物（クラス9・UN3166 等）として扱われ、危険品の申告・船会社の事前承認・追加費用が必要となる場合があります。燃料タンクを空にし、バッテリーの短絡を防ぐ等の条件を満たす場合は、危険物の扱いから外れることがあります（判断は船会社の基準によります）。\n・リチウムイオン電池で走る電気自動車は、2026年1月から UN3556 として扱われます。ハイブリッド車・電気自動車は、事前にご相談ください。\n・車両はコンテナ内で固縛（ラッシング）して積み付けます。固縛の作業・資材の費用は、お見積りに含まれていない場合は別途申し受けます。\n・部品・付属品を一緒に積む場合は、すべてインボイス・パッキングリストにご記載ください。',
+          en: '[Shipping vehicles in containers]\n- Under the IMDG Code, vehicles loaded in containers may be classified as dangerous goods (Class 9, UN3166, etc.), requiring a dangerous goods declaration, the carrier\'s prior approval and additional charges. If conditions such as an empty fuel tank and batteries protected against short circuit are met, the vehicle may be excepted (subject to the carrier\'s rules).\n- Electric vehicles powered by lithium-ion batteries are classified as UN3556 from January 2026. Please consult us in advance for hybrid and electric vehicles.\n- Vehicles will be lashed and secured inside the container. Lashing labour and materials will be charged separately if not included in this quotation.\n- If parts or accessories are loaded together, please list all of them on the invoice and packing list.' },
+        { label: '🌏 仕向国の輸入規制・船積前検査',
+          text: '【仕向国の輸入規制について】\n・中古車は、仕向国により年式（初度登録からの年数）・ハンドル位置・排出ガス基準等の輸入規制があり、船積前検査（例：JEVIC 等の検査機関による検査）や証明書を求められる場合があります。\n・規制・検査の要否は、事前に荷受人様・現地の通関業者様へご確認ください。検査・証明書の費用は、お見積りに含まれていない場合は別途となります。\n・規制に合わない車両は仕向地で輸入できず、積み戻し・保管料等の費用が発生することがあります。これらの費用は荷主様のご負担となります。\n・当社は、仕向国の輸入規制への適合を判断・保証するものではありません。',
+          en: '[Import regulations of the destination country]\n- Used vehicles may be subject to import restrictions in the destination country, such as age limits (years since first registration), steering position and emission standards, and a pre-shipment inspection (e.g. by an inspection body such as JEVIC) or certificates may be required.\n- Please confirm the applicable regulations and inspection requirements with the consignee or a local customs broker in advance. Inspection and certificate costs will be charged separately if not included in this quotation.\n- Vehicles that do not meet the regulations may be refused import at destination, and return shipment, storage and other costs may arise. Such costs shall be borne by the shipper.\n- We do not determine or guarantee compliance with the import regulations of the destination country.' },
+        { label: '🐛 豪州・NZ 向け（BMSB 対策）',
+          text: '【オーストラリア・ニュージーランド向けの BMSB（クサギカメムシ）対策について】\n・毎年9月から翌年4月ごろの対象期間に船積み・到着する自動車は、出発前または到着時に燻蒸・熱処理等の処理が必要となる場合があります（日本の扱い・対象期間は年により変わります）。\n・処理・証明書の費用、到着時の検査・処理・保管に伴う費用は、お見積りに含まれていない場合は別途となります。\n・車両は、土・泥・植物片等が付着していないよう洗浄してからご搬入ください。付着がある場合、到着地で洗浄・検査の費用がかかることがあります。',
+          en: '[BMSB (brown marmorated stink bug) measures for Australia and New Zealand]\n- Vehicles shipped or arriving during the risk season (approx. September to April) may require fumigation, heat treatment or other treatment before departure or on arrival (the treatment of Japan and the season period may change each year).\n- Treatment and certificate costs, and costs for inspection, treatment and storage on arrival, will be charged separately if not included in this quotation.\n- Please clean the vehicle so that it is free of soil, mud and plant material before delivery. Contamination may result in cleaning and inspection charges at destination.' },
+        { label: '🇷🇺 ロシア向け（輸出禁止の車両）',
+          text: '【ロシア向けの自動車の輸出について】\n・外為法（輸出貿易管理令）により、ロシア向けには、排気量1,900cc を超える自動車、ハイブリッド車・プラグインハイブリッド車・電気自動車、1台あたりの価格が600万円を超える乗用車等の輸出が禁止されています。\n・第三国を経由して最終的にロシアへ向かう場合も対象です。対象となるかのご確認は、荷主様にてお願いいたします。\n・規制の対象となる車両の船積みは、お引受けできません。',
+          en: '[Export of vehicles to Russia]\n- Under the Foreign Exchange and Foreign Trade Act (Export Trade Control Order), the export to Russia of vehicles with an engine displacement exceeding 1,900cc, hybrid, plug-in hybrid and electric vehicles, and passenger cars priced over JPY 6 million per unit, among others, is prohibited.\n- This also applies where the final destination is Russia via a third country. The shipper is responsible for confirming whether the vehicle is subject to the restrictions.\n- We cannot accept the shipment of vehicles subject to these restrictions.' },
+        { label: '🚗 車両の状態（免責）',
+          text: '【車両の状態について】\n・中古車の既存の傷・へこみ・故障、および輸送中の自然な消耗（バッテリー上がり・汚れ等）について、当社は責任を負いかねます。\n・輸送中の事故に備え、貨物海上保険のご付保をおすすめいたします。',
+          en: '[Condition of the vehicle]\n- We shall not be liable for pre-existing scratches, dents or mechanical defects of used vehicles, or for natural wear during transit (such as battery discharge or dirt).\n- We recommend arranging marine cargo insurance to cover accidents during transit.' },
+      ] },
     { key: '医療機器・健康効果', label: '💊 医療機器・健康効果',
       keywords: ['医療機器', '健康器具', '治療器', 'マッサージ', 'サプリ', '化粧品', '医薬', '美容機器', '低周波'],
       builtin: [
@@ -106,10 +138,22 @@
     return [...CARGO_TYPE_DEFS, ...user];
   }
   function _allBuiltinCargoRemarks() { return CARGO_TYPE_DEFS.flatMap(d => d.builtin || []); }
+  // 品名（と HS コード）が区分に当たるか。keywords＝日本語の部分一致／words＝英語の単語（CAR は CARGO・CARTON に当てない）／
+  // exclude＝含まれていたら当てない（自動車部品・CAR PARTS など）／hs＝HS コードの頭（8703 など）
+  function _wordRe(w) { return new RegExp('(^|[^A-Z0-9])' + String(w).toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s\\-_]*') + '($|[^A-Z0-9])'); }
+  function cargoTypeHit(def, text, hs) {
+    if (!def) return false;
+    const t = String(text || '').normalize('NFKC').trim(), up = t.toUpperCase();
+    const h = String(hs || '').normalize('NFKC').replace(/[^0-9]/g, '');
+    if (t && (def.exclude || []).some(x => /^[A-Za-z]/.test(x) ? _wordRe(x).test(up) : t.includes(x))) return false;
+    if (t && (def.keywords || []).some(kw => kw && t.includes(kw))) return true;
+    if (t && (def.words || []).some(w => w && _wordRe(w).test(up))) return true;
+    if (h && (def.hs || []).some(x => h.startsWith(x))) return true;
+    return false;
+  }
+  window.cargoTypeHit = cargoTypeHit;
   function _cargoTypeMatches(def) {
-    const cargoText = (document.getElementById('cond-cargo')?.value || '').trim();
-    if (!cargoText) return false;
-    return (def.keywords || []).some(kw => cargoText.includes(kw));
+    return cargoTypeHit(def, document.getElementById('cond-cargo')?.value || '', document.getElementById('cond-hs')?.value || '');
   }
   function _selectedCargoType() { return document.getElementById('remarkCargoSel')?.value || ''; }
   // 区分に属するリマーク（標準＋チーム共有＋個人）
@@ -493,14 +537,17 @@
     // 品名（貨物種別の判定材料）が変わるたびに、貨物種別プリセットタブの
     // 表示・非表示を切り替える
     const cargoEl = document.getElementById('cond-cargo');
-    if (cargoEl) cargoEl.addEventListener('input', () => {
-      // 区分が未選択のときだけ、品名に合う区分を自動で選ぶ（選び直した区分は上書きしない）
+    // 区分が未選択のときだけ、品名（HS コード）に合う区分を自動で選ぶ（選び直した区分は上書きしない）
+    const autoPick = () => {
       const sel = document.getElementById('remarkCargoSel');
       if (sel && !sel.value) {
         const hit = getAllCargoTypes().find(d => _cargoTypeMatches(d));
         if (hit) { sel.value = hit.key; const del = document.getElementById('remarkCargoDel'); if (del) del.hidden = !hit._user; renderRemarkPresets(); }
       }
-    });
+    };
+    if (cargoEl) { cargoEl.addEventListener('input', autoPick); cargoEl.addEventListener('change', autoPick); }
+    const hsEl = document.getElementById('cond-hs');
+    if (hsEl) { hsEl.addEventListener('input', autoPick); hsEl.addEventListener('change', autoPick); }
   }
 
   // 🎯 おすすめに出す候補（描画した時点の並びを保つ＝ボタンの番号と getAllRemarkPresets() の番号をそろえる）
@@ -516,7 +563,7 @@
     return out;
   }
   window.rsPresetPool = _rsPool;
-  window.rsCargoTypes = () => getAllCargoTypes().map(d => ({ key: d.key, label: d.label, keywords: d.keywords || [] }));
+  window.rsCargoTypes = () => getAllCargoTypes().map(d => ({ key: d.key, label: d.label, keywords: d.keywords || [], words: d.words || [], exclude: d.exclude || [], hs: d.hs || [] }));
   window.rsCargoNow = () => {   // いまの見積の品物の区分（選択中＋品名に合うもの）
     const keys = new Set(); const sel = _selectedCargoType(); if (sel) keys.add(sel);
     getAllCargoTypes().forEach(d => { if (_cargoTypeMatches(d)) keys.add(d.key); });
