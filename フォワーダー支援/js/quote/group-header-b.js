@@ -215,6 +215,7 @@
     add('📊', '表の形でコピー（Excel に貼れる）', () => copyGroup(tr, isPt, 'tsv'));
     sep();
     const so = q(tr, '.subcon-group-sort-btn'); if (so) add('⇅', 'カテゴリ順に並べる', () => so.click());
+    const sn = q(tr, '.subcon-group-sort-name'); if (sn) add('🔤', '品名の順に並べる', () => sn.click());
     sep();
     add(ex ? '↩' : '🚫', ex ? '見積書に戻す' : '見積書から外す', () => clickExcl(tr), ex ? '' : 'is-danger');
     while (A.length && A[A.length - 1] === '-') A.pop();
