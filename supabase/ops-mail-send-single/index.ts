@@ -303,25 +303,91 @@ function partiesOf(r: any, ourDomain: string): string[] {
 }
 // 返信元に引用（mail.quoted）が残っていれば、それが前のやりとり。
 // 無ければ（チャットに同じものがあるため保存していない＝qdrop）、チャットの前のメール・送ったメールのうち、
-// 返信元と同じ社外の人がかかわるもの（お客様のメールに代理店のやりとりが混ざらないように）を新しい順に QUOTE_HIST_MAX 通まで
-function pickHistory(orig: any, older: any[], ourDomain: string): any[] {
+// 返信元と同じ社外の人がかかわるもの（お客様のメールに代理店のやりとりが混ざらないように）を新しい順にぜんぶ
+function historyAll(orig: any, older: any[], ourDomain: string): any[] {
   const ml = (orig && orig.mail) || {};
   if (String(ml.quoted || '').trim() || !ml.qdrop) return [];
   const mine = new Set(partiesOf(orig, ourDomain));
   if (!mine.size) return [];
   const t0 = Date.parse(orig.created_at || '') || Infinity;
   return (older || []).filter((r: any) => r && r.id !== orig.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0 && partiesOf(r, ourDomain).some((a) => mine.has(a)))
-    .sort((a: any, b: any) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)).slice(0, QUOTE_HIST_MAX);
+    .sort((a: any, b: any) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
+}
+// 全文で引用するのは新しい順に QUOTE_HIST_MAX 通まで
+function pickHistory(orig: any, older: any[], ourDomain: string): any[] {
+  return historyAll(orig, older, ourDomain).slice(0, QUOTE_HIST_MAX);
+}
+
+// 📜 引用から外れた古いやりとりは、1 通 1 行の要点にして引用の最後に並べる（2026-12）
+//   要点＝届いたときに AI が作った 1 行（ai.sum）。無ければ本文のはじめの意味のある 1 行（あいさつ・宛名は飛ばす）。
+//   機密の印のあるメール・AI に読ませない設定のメールは並べない（件名・中身を外に出さない）。
+// 一覧のすぐ上に出す一言（受け取った人に、古いやりとりを要点にしている理由を伝える）
+const DIGEST_NOTE = '※ メールが長くなりすぎないよう、ここから前のやりとりは 1 通 1 行の要点にしています。全文が必要なときはお知らせください。';
+const DIGEST_MAX = 40;         // 要点を並べる数の上限（これより古いものは「…ほか N 通」）
+const DIGEST_FETCH = QUOTE_HIST_MAX + DIGEST_MAX + 15; // チャットから読む数
+function mailConfidential(subject: unknown, body: unknown): boolean {
+  const sj = String(subject == null ? '' : subject);
+  if (/(機密|社外秘|極秘|部外秘|取扱注意|confidential|strictly\s+private)/i.test(sj)) return true;
+  return /[【\[［(（<〈]\s*(機密|社外秘|極秘|部外秘|取扱注意|confidential)\s*(情報)?\s*[】\]］)）>〉]/i.test(String(body == null ? '' : body));
+}
+function digestHidden(r: any): boolean {
+  const a = (r && r.ai) || {}, ml = (r && r.mail) || {};
+  if (a.skip === 'confidential' || a.skip === 'off') return true;
+  return mailConfidential(ml.subject, r && r.body);
+}
+const GREET_RE = /(様|さま|御中|各位|殿)\s*[、,:：]?$|^(お世話に|いつも|お疲れ|おつかれ|ご連絡ありがとう|ありがとうございます|失礼いたします|dear\b|hi\b|hello\b|good (morning|afternoon|evening))/i;
+function digestPoint(r: any): string {
+  const a = (r && r.ai) || {};
+  let t = String(a.sum || '').trim();
+  if (!t) {
+    const lines = String((r && r.body) || '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l && !/^>/.test(l) && !/^[-―─=＿_]{2,}/.test(l));
+    t = lines.find((l) => !GREET_RE.test(l)) || lines[0] || '';
+  }
+  t = t.replace(/\s+/g, ' ');
+  return t.length > 60 ? t.slice(0, 59) + '…' : t;
+}
+function digestWho(r: any): string {
+  const ml = (r && r.mail) || {};
+  const name = String(ml.name || '').replace(/[\r\n<>]+/g, ' ').trim();
+  const who = name || normAddr(ml.from).split('@')[0] || '';
+  return r && r.kind === 'sent' ? '自社 ' + who : who;
+}
+function digestDate(r: any): string {
+  const ml = (r && r.mail) || {};
+  const t = new Date(String(ml.date || (r && r.created_at) || ''));
+  if (isNaN(t.getTime())) return '';
+  const j = new Date(t.getTime() + 9 * 3600e3);
+  return String(j.getUTCMonth() + 1).padStart(2, '0') + '/' + String(j.getUTCDate()).padStart(2, '0');
+}
+// rows は新しい順（historyAll の QUOTE_HIST_MAX 通目より後ろ）。返すのは古い順の行
+function buildDigest(rows: any[], max = DIGEST_MAX): string {
+  const vis = (rows || []).filter((r: any) => !digestHidden(r));
+  if (!vis.length) return '';
+  const take = vis.slice(0, max), more = vis.length - take.length;
+  const lines = take.slice().reverse().map((r: any) => {
+    const p = digestPoint(r), d = digestDate(r), w = digestWho(r);
+    return (d ? d + ' ' : '') + w + '：' + (p || '（本文なし）');
+  });
+  const head = '──── これより前のやりとり（要点・古い順）────';
+  return [head, DIGEST_NOTE].concat(more > 0 ? ['…ほか ' + more + ' 通（さらに前）'] : [], lines).join('\n');
 }
 function buildQuote(orig: any, older: any[], ourDomain: string, max = QUOTE_MAX): string {
   if (!orig) return '';
   const ml = orig.mail || {};
   const parts: string[] = [quoteHead(orig), String(orig.body || '').replace(/\s+$/, '')];
   const q = String(ml.quoted || '').trim();
+  let dg = '';
   if (q) parts.push('', q);
-  else pickHistory(orig, older, ourDomain).forEach((r: any) => { parts.push('', quoteHead(r), String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '')); });
+  else {
+    const all = historyAll(orig, older, ourDomain);
+    all.slice(0, QUOTE_HIST_MAX).forEach((r: any) => { parts.push('', quoteHead(r), String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '')); });
+    dg = buildDigest(all.slice(QUOTE_HIST_MAX));
+  }
   let text = parts.join('\n').replace(/\r\n?/g, '\n');
-  if (text.length > max) text = text.slice(0, max) + '\n…（長いため、ここまで）';
+  // 要点の一覧は必ず残す（長いときは全文の引用の方を切る）
+  const room = Math.max(0, max - (dg ? dg.length + 2 : 0));
+  if (text.length > room) text = text.slice(0, room) + '\n…（長いため、ここまで）';
+  if (dg) text += '\n\n' + dg;
   return text.split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
 }
 function withQuote(text: string, quote: string): string {
@@ -403,7 +469,7 @@ Deno.serve(async (req: Request) => {
       if (input.quote === true && o.kind === 'mail') {
         let older: any[] = [];
         if (o.mail && !String(o.mail.quoted || '').trim() && o.mail.qdrop) {
-          const { data: ol } = await admin.from('ops_chat').select('id,kind,mail,body,created_at').eq('target', target).in('kind', ['mail', 'sent']).lt('created_at', o.created_at).order('created_at', { ascending: false }).limit(30);
+          const { data: ol } = await admin.from('ops_chat').select('id,kind,mail,body,ai,created_at').eq('target', target).in('kind', ['mail', 'sent']).lt('created_at', o.created_at).order('created_at', { ascending: false }).limit(DIGEST_FETCH);
           older = ol || [];
         }
         quote = buildQuote(o, older, domain);
