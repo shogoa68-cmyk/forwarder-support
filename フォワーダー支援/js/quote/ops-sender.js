@@ -263,7 +263,17 @@
     return who(ml, current(), { cust: parties.cust, sv: parties.sv, dir: parties.dir || '', ship: parties.ship || null, roles: roles || null, isAgent: typeof w.statsIsAgent === 'function' ? v => w.statsIsAgent(v) : null, canon: (f, v) => (typeof w.nameCanon === 'function' && w.nameCanon(f, v)) || v });
   }
 
-  const api = { FREE, STANCE, build, who, label, domOf, nameKey, current, reset, whoIn, setRoles, payAlert, lookalike, strayHold };
+  // 🙏 お礼・了解だけのメール（2026-12・畳んで 1 行に・新着／通知に数えない）。受け口の言葉の判定（mail.ack）か AI（ai.ack）。
+  //   人が決めたもの（mail.ackSet.v＝'yes'|'no'）が先。添付・急ぎ・振込先の話・別の案件の印があるものは畳まない
+  function isAck(ml, ai) {
+    ml = ml || {}; ai = ai || {};
+    const set = ml.ackSet && ml.ackSet.v;
+    if (set === 'yes') return true;
+    if (set === 'no') return false;
+    if (!(ml.ack || ai.ack)) return false;
+    return !(ml.files && ml.files.length) && !ml.urg && !ai.urg && !ml.pay && !strayHold({ mail: ml, ai });
+  }
+  const api = { FREE, STANCE, build, who, label, domOf, nameKey, current, reset, whoIn, setRoles, payAlert, lookalike, strayHold, isAck };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OpsSender = api;
 })(typeof window !== 'undefined' ? window : this);

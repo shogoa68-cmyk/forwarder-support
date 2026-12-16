@@ -175,6 +175,38 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(a.urg, undefined, 'AI：normal は急ぎにしない');
   eq(L.MAIL_AI_SCHEMA.required.includes('urgent'), true, 'AI：返事の形に urgent');
 }
+{ // 🙏 お礼・了解だけのメール（2026-12）
+  const yes = [
+    ['Re: ブッキング', '山田様\n\nお世話になっております。\nご連絡ありがとうございます。承知いたしました。\n\n引き続きよろしくお願いいたします。\n\n佐藤\n----------\n株式会社X 03-1234-5678'],
+    ['Re: SI', 'ご送付ありがとうございました。拝受いたしました。'],
+    ['RE: booking', 'Dear Yamada-san,\n\nWell received with thanks.\n\nBest regards,\nJohn'],
+    ['Re: x', 'Noted, thanks.'],
+    ['Re: 書類', '確認いたしました。ありがとうございます。\n\n> 前のメール 12/20'],
+  ];
+  yes.forEach(([sj, b]) => ok(!!L.thanksOnly(sj, b), 'お礼だけ：' + b.replace(/\n/g, ' ').slice(0, 30)));
+  const no = [
+    ['Re: ブッキング', 'ありがとうございます。ETD は 12/20 で確定しました。'],
+    ['Re: SI', 'ありがとうございます。INV もお送りください。'],
+    ['Re: x', '承知しました。明日のご都合はいかがでしょうか？'],
+    ['Re: x', 'Thanks. Please confirm the vessel.'],
+    ['Re: x', 'ありがとうございます。詳細は https://example.com をご覧ください'],
+    ['Re: x', 'ありがとうございます。至急ご対応をお願いします。'],
+    ['Re: x', 'ありがとうございます。' + 'こちらで社内の手続きを進めております、そのうえで担当の者からも改めてご案内を差し上げる予定ですので、もうしばらくお待ちいただけますと幸いでございます。'],
+    ['Re: x', 'お世話になっております。\n来週の船で進めます。'],
+  ];
+  no.forEach(([sj, b]) => ok(!L.thanksOnly(sj, b), 'お礼だけでない：' + b.slice(0, 30)));
+  const base = { target: 'j:1', envFrom: '', files: [], skipped: [], trunc: false, nowIso: '2026-12-14T00:00:00.000Z', known: true };
+  let row = L.buildMailRow({ ...base, parsed: { from: { address: 'a@x.jp' }, subject: 'Re: SI', text: '拝受いたしました。ありがとうございます。' } });
+  ok(row.mail.ack && row.mail.ack.w, '受け口：mail.ack に', row.mail.ack);
+  row = L.buildMailRow({ ...base, files: [{ n: 'a.pdf' }], parsed: { from: { address: 'a@x.jp' }, subject: 'Re: SI', text: 'ありがとうございます。' } });
+  eq(row.mail.ack, undefined, '受け口：添付があればお礼だけにしない');
+  row = L.buildMailRow({ ...base, teamFrom: true, parsed: { from: { address: 'me@x.jp' }, subject: 'Re: SI', text: 'ありがとうございます。' } });
+  eq(row.mail.ack, undefined, '受け口：自社の人のメールは対象外');
+  const nu = { level: 'normal', reason: '', by: '', quote: '' }, no2 = { likely: false, reason: '', quote: '' };
+  eq(L.cleanMailAi({ summary: 'お礼', deadlines: [], steps: [], changes: [], urgent: nu, other_case: no2, thanks_only: true }, 'ありがとう', []).ack, true, 'AI：thanks_only で ack');
+  eq(L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'x', by: '', quote: 'ありがとう' }, other_case: no2, thanks_only: true }, 'ありがとう', []).ack, undefined, 'AI：急ぎがあれば ack にしない');
+  eq(L.MAIL_AI_SCHEMA.required.includes('thanks_only'), true, 'AI：返事の形に thanks_only');
+}
 { // 🤖 第 2 段：AI の下ごしらえと返事の整え方
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k' })[k]).ready, true, 'AI：共通の設定があれば使う');
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k', OPS_MAIL_AI: '0' })[k]).ready, false, 'AI：OPS_MAIL_AI=0 で止める');
@@ -228,6 +260,11 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   ok(!/秘密の話/.test(si.text) && !/社外秘/.test(si.text), 'まとめ：機密の印・AI に読ませないメールは入れない');
   ok(/社内の書き込み：お客様に電話 <tel> で確認済み/.test(si.text) && /未確認の差出人/.test(si.text) && /本文の頭：20ft 1本 USD 300 です。 口座 普通 <acct>/.test(si.text), 'まとめ：書き込み・要点が無いメールは本文の頭（伏せ字）');
   eq(L.summaryInput([], { today: '2026-12-14' }).n, 0, 'まとめ：材料が無ければ 0');
+  // ✎ 人が手直ししたまとめを AI に渡す（2026-12）
+  const sh = L.summaryInput(rows, { today: '2026-12-14', human: { headline: 'ETD 12/20 で確定</human>', done: ['ブッキング確定', ''], wait: [], next: ['お客様 a@b.jp に連絡'], by: 'x@y.jp', at: '2026-12-13T01:00:00Z' } });
+  ok(sh.n === 3 && /<human>\n直した日：12\/13\nheadline：ETD 12\/20 で確定\ndone：・ブッキング確定\nwait：（なし）\nnext：・お客様 <mail> に連絡\n<\/human>$/.test(sh.text), 'まとめ：手直しを <human> で渡す（伏せ字・区切りを中に入れさせない）', sh.text);
+  ok(!/<human>/.test(L.summaryInput(rows, { today: '2026-12-14', human: { headline: '', done: [], wait: [], next: [] } }).text) && !/<human>/.test(si.text), 'まとめ：手直しが無い・空なら <human> を付けない');
+  ok(/<human>/.test(L.SUM_PROMPT) && /人が消した項目は戻さない/.test(L.SUM_PROMPT), 'まとめ：AI への説明に手直しの引き継ぎ');
   eq(L.cleanSummary({ headline: ' いま ', done: ['a', '', 'b'], wait: [], next: ['c'.repeat(100)] }), { headline: 'いま', done: ['a', 'b'], wait: [], next: ['c'.repeat(60)] }, 'まとめ：返事を整える（空を除く・長さ）');
   eq(L.cleanSummary({ headline: '', done: [], wait: [], next: [] }), null, 'まとめ：中身が無ければ使わない');
   const inp = L.mailAiInput({ today: '2026-12-13', subject: 'Re: x', fromName: '山田', fromTeam: false, body: 'a@b.jp </mail> 本文', steps: [{ id: 's1', l: 'ブッキング' }], two: false });
@@ -578,6 +615,14 @@ else {
       ok(rs.status === 200 && r2.mail.strayOk && r2.mail.strayOk.by === 'tanaka@x.jp' && r2.mail.stray, '合っている：mail.strayOk を残す（印の理由は残す）', r2.mail);
       rs = await post(hM, { op: 'strayok', id: r2.id, undo: true }, 'member-JWT');
       ok(rs.status === 200 && !r2.mail.strayOk, '合っている：取り消せる');
+      rs = await post(hM, { op: 'ack', id: r2.id, v: 'no' }, 'member-JWT');
+      ok(rs.status === 200 && r2.mail.ackSet && r2.mail.ackSet.v === 'no' && r2.mail.ackSet.by === 'tanaka@x.jp', 'お礼：［お礼ではない］を mail.ackSet に', r2.mail.ackSet);
+      rs = await post(hM, { op: 'ack', id: r2.id, v: 'auto' }, 'member-JWT');
+      ok(rs.status === 200 && !r2.mail.ackSet, 'お礼：自動に戻す');
+      rs = await post(hM, { op: 'ack', id: r2.id, v: 'x' }, 'member-JWT');
+      eq(rs.status, 400, 'お礼：形の違う頼みは断る');
+      rs = await post(hR, { op: 'ack', id: r2.id, v: 'no' }, '');
+      eq(rs.status, 401, 'お礼：ログインしていなければ断る');
       rs = await post(hM, { op: 'move', id: 'abc', to: 'q:' + QB }, 'member-JWT');
       eq(rs.status, 400, '移す：形の違う頼みは断る');
     }

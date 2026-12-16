@@ -85,6 +85,16 @@ async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number)
   const r: any = (rs || [])[0];
   if (!r || r.kind !== 'mail') return cj({ ok: false, error: 'not_found' }, 404);
   const now = new Date().toISOString();
+  // 🙏 ［お礼ではない］［お礼・了解だけにする］［自動に戻す］（mail.ackSet＝{v:'no'|'yes', by, at}）
+  if (input.op === 'ack') {
+    const v = String(input.v || '');
+    if (!['no', 'yes', 'auto'].includes(v)) return cj({ ok: false, error: 'bad_input' }, 400);
+    const mail = Object.assign({}, r.mail || {});
+    if (v === 'auto') delete (mail as any).ackSet; else (mail as any).ackSet = { v, by: me, at: now };
+    const { error } = await admin.from('ops_chat').update({ mail }).eq('id', id);
+    log({ event: 'mail_ack_set', v, ok: !error });
+    return error ? cj({ ok: false, error: 'db' }, 500) : cj({ ok: true, mail });
+  }
   if (input.op === 'strayok') {
     const mail = Object.assign({}, r.mail || {}, { strayOk: input.undo ? undefined : { by: me, at: now } });
     if (input.undo) delete (mail as any).strayOk;
@@ -203,14 +213,16 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
   if (aiPaused()) return { r: 'limit' };
   { const ob = await mailBudget(by); if (ob) return { r: 'budget', ob }; }
   try {
-    const { data: bx } = await admin.from('ops_mailboxes').select('target,ai_off').eq('target', target).limit(1);
+    const { data: bx } = await admin.from('ops_mailboxes').select('target,ai_off,summary').eq('target', target).limit(1);
     const box = (bx || [])[0];
     if (!box) return { r: 'empty' };
     if (box.ai_off) return { r: 'off' };
     const { data: rows } = await admin.from('ops_chat').select('kind,body,mail,ai,created_at').eq('target', target)
       .order('created_at', { ascending: false }).limit(SUM_MAX_ROWS + 20);
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-    const inp = summaryInput((rows || []).slice().reverse(), { today });
+    // ✎ 人が手直ししたまとめ（summary.human）があれば AI に渡して引き継がせる（2026-12）
+    const human = box.summary && typeof box.summary === 'object' && box.summary.human && typeof box.summary.human === 'object' ? box.summary.human : null;
+    const inp = summaryInput((rows || []).slice().reverse(), { today, human });
     if (!inp.n) return { r: 'empty' };
     const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     const r: any = await client.beta.messages.create({
@@ -226,7 +238,8 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     const logged = await logMailUsage(r, st0.model, 'mailSummary', res ? 'ok' : 'bad_output', by);
     log({ event: 'mail_summary', logged, ok: !!res, n: inp.n, by: by === 'auto' ? 'auto' : 'button', tin: u.input_tokens || 0, tout: u.output_tokens || 0 });
     if (!res) return { r: 'err' };
-    const summary = { v: 1, at: new Date().toISOString(), n: inp.n, by, ...res };
+    const summary: Record<string, unknown> = { v: 1, at: new Date().toISOString(), n: inp.n, by, ...res };
+    if (human) { summary.human = human; summary.keep = true; }   // 手直しは残す（次も引き継ぐ）。ai0（直す前の AI の版）は古くなるので捨てる
     const { error } = await admin.from('ops_mailboxes').update({ summary }).eq('target', target);
     if (error) { log({ event: 'mail_summary_save_failed', message: String(error.message).slice(0, 200) }); return { r: 'err' }; }
     return { r: 'ok', summary };
@@ -256,7 +269,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   if (!me) return cj({ ok: false, error: 'auth' }, 401);
   let input: any; try { input = await req.json(); } catch (_e) { return cj({ ok: false, error: 'bad_json' }, 400); }
   const target = String((input && input.target) || '');
-  if (input && (input.op === 'move' || input.op === 'strayok')) return strayRequest(input, me, cj);
+  if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack')) return strayRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);

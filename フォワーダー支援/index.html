@@ -71,9 +71,13 @@
   <link rel="stylesheet" href="css/route-ai.css">
   <link rel="stylesheet" href="css/hs-ai.css">
 <link rel="stylesheet" href="css/dash-top.css">
+<link rel="stylesheet" href="css/quote-week.css">
 <link rel="stylesheet" href="css/ops-progress.css">
 <link rel="stylesheet" href="css/ops-mail.css">
+<link rel="stylesheet" href="css/ops-mail-editor.css">
+<link rel="stylesheet" href="css/ops-labels.css">
 <link rel="stylesheet" href="css/ops-61.css">
+<link rel="stylesheet" href="css/ops-workspace.css">
 <link rel="stylesheet" href="css/help-req.css">
 <link rel="stylesheet" href="css/case-priority.css">
 <link rel="stylesheet" href="css/card-c3.css">
@@ -2380,6 +2384,7 @@
             <div class="qpd-view-seg" role="group" aria-label="表示形式">
               <button type="button" id="qpdViewCard" class="is-active" onclick="qpdSetView('card')">▦ カード</button>
               <button type="button" id="qpdViewList" onclick="qpdSetView('list')">≣ リスト</button>
+              <button type="button" id="qpdViewWeek" onclick="qpdSetView('week')">📅 週</button>
             </div>
             <button type="button" id="qpdLinkModeBtn" class="qpd-linkmode-btn" onclick="cloudToggleLinkMode()" title="チェックボックスで複数の案件を選び、まとめて関連付けます">🔗 関連付けモード</button>
           </div>
@@ -5344,11 +5349,14 @@
 <script src="js/quote/select-mode.js"></script>
 <script src="js/quote/cloud-config.js"></script>
 <script src="js/quote/cloud.js"></script>
+<script src="js/quote/quote-week.js"></script>
 <script src="js/quote/dash-top.js"></script>
 <script src="js/quote/ops-ai.js"></script>
 <script src="js/quote/ops-hist.js"></script>
 <script src="js/quote/ops-sender.js"></script>
+<script src="js/quote/ops-labels.js"></script>
 <script src="js/quote/ops-progress.js"></script>
+<script src="js/quote/ops-mail-editor.js"></script>
 <script src="js/quote/ops-mail.js"></script>
 <script src="js/quote/ops-urgent.js"></script>
 <script src="js/quote/ops-newmail.js"></script>

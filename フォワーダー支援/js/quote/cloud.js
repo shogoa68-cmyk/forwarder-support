@@ -1407,6 +1407,8 @@
             '<span class="ccc-preview">' + (_chatC ? escHtml(_chatC.count ? _truncateChat(_chatC.body, 28) : '（まだありません）') : '') + '</span>' +
             '<span class="ccc-caret">▾</span>' +
           '</button>' +
+          // 💬 メールが届いている見積は、カードからすぐチャットの画面を開ける（2026-12・入り口を分かりやすく）
+          '<button type="button" class="ccc-chat-open" data-omc="open" data-t="q:' + escHtml(r.id) + '" data-title="' + escHtml(r.name || '') + '" title="この見積のメールとチャットを開く"' + (_chatC && _chatC.mails ? '' : ' hidden') + '>💬 チャット ' + (_chatC && _chatC.mails ? _chatC.count : '') + ' ›</button>' +
           '<div class="ccc-panel" hidden>' +
             '<div class="ccc-panelbar"><button type="button" class="ccc-expand" onclick="event.stopPropagation();dashExpandCardChat(this)" title="申し送りを大きく表示">⤢ 拡大</button></div>' +
             '<div class="ccc-mailstrip"></div>' +
@@ -1528,6 +1530,13 @@
     if (modalWrap && modalOpen) modalWrap.innerHTML = rows.map(r => _cloudCardHtml(r)).join('');
     if (dashWrap) {
       _dashFilteredRows = rows;                       // 追加読み込み用に保持（絞り込み済み・ソート済み全件）
+      const weekMode = _cloudView === 'week' && typeof window.qwkRender === 'function';
+      dashWrap.classList.toggle('qpd-list--week', weekMode);
+      if (weekMode) {                                 // 📅 週：絞り込み済みの全件から、日付のある見積を 7 日に並べる（js/quote/quote-week.js）
+        dashWrap.classList.remove('qpd-list--rows', 'qpd-list--simple');
+        dashWrap.innerHTML = window.qwkRender(rows, { followerOf: _followerOf, nameFor: _nameFor });
+        return;
+      }
       const listMode = _cloudView === 'list';
       let nShown = _dashLimit;                        // 上位 _dashLimit 件だけ描画（ただし家族は途中で切らない＝サブはメインの続きまで出す）
       while (nShown < rows.length && (_dashDepth.get(rows[nShown].id) || 0) > 0) nShown++;
@@ -2662,13 +2671,20 @@
     _applyCloudFilter();
   }
   function qpdSetSort(v) { _cloudSort = v || 'updated'; _applyCloudFilter(); }
+  // 表示：card（既定）／list／week（📅 週＝js/quote/quote-week.js）。週から戻るときのために、最後のカード／リストを覚える
+  let _cloudViewPrev = 'card';
   function qpdSetView(v) {
-    _cloudView = (v === 'list') ? 'list' : 'card';
-    const c = document.getElementById('qpdViewCard'), l = document.getElementById('qpdViewList');
+    _cloudView = (v === 'list' || v === 'week') ? v : 'card';
+    if (_cloudView !== 'week') _cloudViewPrev = _cloudView;
+    const c = document.getElementById('qpdViewCard'), l = document.getElementById('qpdViewList'), w = document.getElementById('qpdViewWeek');
     if (c) c.classList.toggle('is-active', _cloudView === 'card');
     if (l) l.classList.toggle('is-active', _cloudView === 'list');
+    if (w) w.classList.toggle('is-active', _cloudView === 'week');
+    const wb = document.getElementById('dtWeekBtn'); if (wb) wb.setAttribute('aria-pressed', String(_cloudView === 'week'));
     _applyCloudFilter();
   }
+  // 道具の行の［📅 週］：押すたびに 週 ⇔ 前のカード／リスト
+  function qpdToggleWeek() { qpdSetView(_cloudView === 'week' ? _cloudViewPrev : 'week'); }
 
   // ========== 添付ファイル：管理番号入力セクションの📎フィールド ==========
   // 既存の添付テーブル(quote_attachments: storage_path/file_name/file_size/mime_type)と
@@ -5202,6 +5218,8 @@
     if (cnt)  cnt.textContent  = s.count ? ('申し送り ' + (s.count - (s.mails || 0)) + (s.mails ? ' ・ ✉ ' + s.mails : '')) : '申し送り';
     if (prev) prev.textContent = s.count ? _truncateChat(s.body, 28) : '（まだありません）';
     box.classList.toggle('ccc-has', !!s.count);
+    const co = box.querySelector('.ccc-chat-open');
+    if (co) { co.hidden = !s.mails; co.textContent = '💬 チャット ' + (s.count || '') + ' ›'; }
     // 常時展開：スレッド本文をキャッシュから描画（追加クエリなし）。折り畳み状態（hidden）は変えない
     const listEl = box.querySelector('.ccc-list');
     if (listEl && Array.isArray(s.rows)) { _renderCardThread(listEl, s.rows); box.dataset.loaded = '1'; }
@@ -5821,6 +5839,8 @@
   window.qpdClearSearch = qpdClearSearch;
   window.qpdSetSort     = qpdSetSort;
   window.qpdSetView     = qpdSetView;
+  window.qpdToggleWeek  = qpdToggleWeek;
+  window.qpdGetView     = () => _cloudView;
   window.qpdLoadMore    = qpdLoadMore;
   // 添付ファイル
   window.qfAttachUpload     = qfAttachUpload;

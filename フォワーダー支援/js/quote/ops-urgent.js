@@ -115,7 +115,8 @@
     const b = ensureBtn(); if (!b) return;
     const n = S.list.length;
     b.hidden = !n || !loggedIn();
-    b.textContent = '🔥 急ぎ ' + n;
+    b.innerHTML = '🔥<span class="hdr-w"> 急ぎ</span> ' + n;   // 狭い画面は「🔥 2」
+    b.setAttribute('aria-label', '急ぎのメール ' + n + ' 通');
     b.title = n ? '急ぎの対応を求めるメールが ' + n + ' 件あります' : '';
     if (S.open) renderPop();
     document.dispatchEvent(new CustomEvent('ops:urgent', { detail: { n } }));

@@ -1,0 +1,61 @@
+/* 🏷 差出人のラベル（2026-12・js/quote/ops-labels.js）
+   役の札（お客様・代理店・サブコン）と見分けるため、白地＋色の枠＋左の小さな丸にする。 */
+.oml-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; margin-left: 4px; }
+.oml-chip {
+  --c: #475467; --b: #d0d5dd;
+  display: inline-flex; align-items: center; gap: 4px; max-width: 14em;
+  padding: 1px 8px 1px 6px; border: 1px solid var(--b); border-radius: 999px; background: #fff;
+  color: var(--c); font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.oml-chip::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.oml-chip.is-red    { --c: #b42318; --b: #fecdca; }
+.oml-chip.is-orange { --c: #b54708; --b: #fedf89; }
+.oml-chip.is-green  { --c: #067647; --b: #abefc6; }
+.oml-chip.is-blue   { --c: #175cd3; --b: #b2ddff; }
+.oml-chip.is-purple { --c: #6941c6; --b: #d9d6fe; }
+.oml-chip.is-more { --c: #667085; }
+.oml-chip.is-more::before { display: none; }
+button.oml-chip { cursor: pointer; font: inherit; font-size: 11px; font-weight: 600; }
+button.oml-chip:hover { background: #f9fafb; }
+
+.oml-add {
+  display: inline-flex; align-items: center; min-height: 22px; padding: 0 6px; margin-left: 4px;
+  border: 1px dashed #d0d5dd; border-radius: 999px; background: transparent; color: #667085; font-size: 11px; cursor: pointer; vertical-align: middle;
+}
+.oml-add:hover, .oml-add:focus-visible { border-color: #98a2b3; color: #344054; background: #f9fafb; }
+
+.oml-pop {
+  position: fixed; z-index: 10050; width: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto;
+  padding: 12px; border: 1px solid #d0d5dd; border-radius: 10px; background: #fff; color: #101828;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, .18); font-size: 13px;
+}
+.oml-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.oml-h code { font-size: 11px; color: #667085; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oml-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.oml-list li { display: flex; align-items: center; gap: 6px; }
+.oml-list small { color: #667085; font-size: 11px; }
+.oml-list .oml-by { margin-left: auto; }
+.oml-x { min-width: 28px; min-height: 28px; border: 0; background: none; color: #98a2b3; cursor: pointer; border-radius: 6px; }
+.oml-x:hover { color: #b42318; background: #fef3f2; }
+.oml-none { margin: 0 0 8px; color: #667085; font-size: 12px; }
+.oml-form { display: grid; gap: 8px; }
+#omlIn { width: 100%; box-sizing: border-box; min-height: 34px; padding: 6px 8px; border: 1px solid #d0d5dd; border-radius: 6px; font-size: 13px; }
+.oml-sug { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.oml-sug small { color: #667085; font-size: 11px; }
+.oml-cols { display: flex; gap: 6px; }
+.oml-col { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #d0d5dd; cursor: pointer; padding: 0; background: #475467; }
+.oml-col.is-red { background: #b42318; } .oml-col.is-orange { background: #b54708; } .oml-col.is-green { background: #067647; }
+.oml-col.is-blue { background: #175cd3; } .oml-col.is-purple { background: #6941c6; }
+.oml-col.is-on { box-shadow: 0 0 0 2px #101828; }
+.oml-sc { display: grid; gap: 2px; font-size: 12px; color: #344054; }
+.oml-acts { display: flex; gap: 8px; align-items: center; }
+.oml-ok { min-height: 32px; padding: 0 14px; border: 0; border-radius: 6px; background: #175cd3; color: #fff; font-weight: 600; cursor: pointer; }
+.oml-ok:disabled { opacity: .5; cursor: default; }
+.oml-link { border: 0; background: none; color: #475467; text-decoration: underline; cursor: pointer; }
+.oml-note { margin: 10px 0 0; color: #667085; font-size: 11px; }
+.oml-warn { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: #fffaeb; color: #93370d; font-size: 11px; line-height: 1.5; }
+
+/* ✉ メールアドレス（マスター）の絞り込みのラベル */
+.ma-lbl-filter { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0; }
+.ma-lbl-filter small { color: #667085; font-size: 11px; }
+.ma-lbl-filter .oml-chip.is-on { box-shadow: 0 0 0 2px var(--c); }

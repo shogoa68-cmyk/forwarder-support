@@ -1,0 +1,93 @@
+/* ✉ メールを書く欄を Outlook に近づける（2026-12・js/quote/ops-mail-editor.js と ops-mail.js compHtml）
+   道具の帯 .omc-tb／本文 .omc-ed（contenteditable）／宛先の札 .omc-chip／引用の見本 .omc-qv／署名の見本 .omc-sig-pv／広げる .omc-comp.is-max */
+
+/* ---- 宛先・CC・BCC の札 ---- */
+.omc-cf-chips { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; align-items: center; gap: 10px; margin: 0; font-size: 12px; font-weight: 600; color: var(--omc-ink-3, #475467); }
+.omc-chipbox { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 34px; padding: 3px 6px; border: 1px solid var(--omc-line-2, #d0d5dd); border-radius: 8px; background: var(--surface, #fff); box-sizing: border-box; cursor: text; }
+.omc-chipbox:focus-within { border-color: var(--omc-pri, #2563eb); box-shadow: 0 0 0 3px var(--omc-pri-50, #eef4ff); }
+.omc-chiplist { display: contents; }
+.omc-chip { display: inline-flex; align-items: center; max-width: 100%; border-radius: 14px; background: #eef2f6; border: 1px solid transparent; font-size: 12px; font-weight: 500; color: var(--omc-ink, #101828); }
+.omc-chip.is-cust { background: var(--omc-ok-50, #ecfdf3); border-color: #abefc6; }
+.omc-chip.is-agent { background: var(--omc-ag-50, #f4f3ff); border-color: #d9d6fe; }
+.omc-chip.is-sv { background: var(--omc-sv-50, #eff8ff); border-color: #b2ddff; }
+.omc-chip.is-team { background: #f2f4f7; border-color: #d0d5dd; }
+.omc-chip.is-bad { background: #fef3f2; border-color: #fda29b; color: #b42318; text-decoration: underline wavy #f04438; }
+.omc-chip-t { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 4px 2px 10px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.omc-chip-k { font-size: 11px; color: var(--omc-ink-2, #475467); font-weight: 600; }
+.omc-chip-x { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 11px; color: var(--omc-ink-3, #667085); cursor: pointer; }
+.omc-chip-x:hover { background: rgba(16, 24, 40, .08); color: #b42318; }
+.omc-chip-in { flex: 1 1 160px; min-width: 120px; height: 26px !important; margin: 0 !important; padding: 0 4px !important; border: 0 !important; outline: none; box-shadow: none !important; background: transparent !important; font-size: 13px; }
+.omc-chip-in:focus, .omc-chip-in:focus-visible { outline: none !important; box-shadow: none !important; border: 0 !important; }
+.omc-chip-in::-webkit-calendar-picker-indicator { display: none !important; opacity: 0; }
+.omc-bcc-b { font-size: 12px; font-weight: 600; padding: 0 6px; }
+.omc-cfs .omc-rcpt:empty { display: none; }
+
+/* ---- 道具の帯（Outlook の「書式」） ---- */
+.omc-cf.is-body { position: relative; border: 1px solid var(--omc-pri, #2563eb); border-radius: 8px; box-shadow: 0 0 0 3px var(--omc-pri-50, #eef4ff); background: #fff; overflow: visible; }
+.omc-tb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--omc-line, #eaecf0); background: #f9fafb; border-radius: 8px 8px 0 0; }
+.omc-tb-b { min-width: 30px; height: 30px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: none; font: inherit; font-size: 14px; line-height: 1; color: var(--omc-ink, #101828); cursor: pointer; }
+.omc-tb-b:hover { background: #eef2f6; }
+.omc-tb-b.is-on { background: #dbe7fb; border-color: #9fbdf2; }
+.omc-tb-b:focus-visible { outline: 2px solid var(--omc-pri, #2563eb); outline-offset: 1px; }
+.omc-tb-size { height: 30px; padding: 0 4px; border: 1px solid var(--omc-line-2, #d0d5dd); border-radius: 6px; background: #fff; font: inherit; font-size: 12px; }
+.omc-tb-sep { width: 1px; height: 20px; margin: 0 4px; background: var(--omc-line-2, #d0d5dd); }
+.omc-tb-pop { position: relative; display: inline-flex; }
+.omc-tb-color { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+.omc-tb-color > span { font-weight: 700; font-size: 13px; }
+.omc-tb-bar { display: block; width: 16px; height: 3px; border-radius: 1px; }
+.omc-tb-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 8; display: grid; grid-template-columns: repeat(4, 24px); gap: 6px; padding: 8px; border: 1px solid var(--omc-line-2, #d0d5dd); border-radius: 8px; background: #fff; box-shadow: 0 8px 24px rgba(16, 24, 40, .16); }
+.omc-tb-menu[hidden] { display: none; }
+.omc-tb-sw { width: 24px; height: 24px; padding: 0; border: 1px solid rgba(16, 24, 40, .2); border-radius: 4px; cursor: pointer; }
+.omc-tb-sw.is-none { background: linear-gradient(135deg, #fff 45%, #f04438 46%, #f04438 54%, #fff 55%) !important; }
+.omc-tb-link { display: flex; gap: 6px; align-items: center; padding: 6px; border-bottom: 1px solid var(--omc-line, #eaecf0); background: #f9fafb; }
+.omc-tb-link[hidden] { display: none; }
+.omc-tb-link input { flex: 1; height: 30px; padding: 0 8px; border: 1px solid var(--omc-line-2, #d0d5dd); border-radius: 6px; font: inherit; font-size: 13px; }
+.omc-tb-link.is-bad input { border-color: #f04438; box-shadow: 0 0 0 3px #fee4e2; }
+
+/* ---- 本文（Outlook の既定に近い 游ゴシック 10.5pt 相当） ---- */
+.omc-ed { font-weight: normal; min-height: 160px; max-height: 50vh; overflow: auto; padding: 10px 12px; font-family: 'Yu Gothic', '游ゴシック', 'Meiryo', 'メイリオ', sans-serif; font-size: 14px; line-height: 1.7; color: #000; outline: none; overscroll-behavior: contain; word-break: break-word; }
+.omc-ed:empty::before { content: '本文'; color: #98a2b3; }
+.omc-ed blockquote { margin: 0 0 0 4px; padding-left: 8px; border-left: 2px solid #c8c8c8; color: #555; }
+.omc-ed table { border-collapse: collapse; }
+.omc-ed ul, .omc-ed ol { margin: 0; padding-left: 28px; }
+.omc-ed a { color: #0563c1; text-decoration: underline; }
+.omc-ed p { margin: 0; }
+
+/* ---- 署名・引用の見本（送るときに付くもの・灰色） ---- */
+.omc-sig-pv { margin: 8px 0 0; padding: 6px 12px; border-left: 3px solid #eaecf0; color: #667085; }
+.omc-sig-pv small { display: block; font-size: 11px; }
+.omc-sig-pv pre { margin: 2px 0 0; white-space: pre-wrap; font: inherit; font-size: 12px; line-height: 1.6; }
+.omc-qv { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid #d0d5dd; background: #f9fafb; color: #475467; font-size: 13px; line-height: 1.6; }
+.omc-qv-h { display: flex; align-items: center; gap: 8px; color: #667085; font-size: 12px; }
+.omc-qv-h .opm-link { margin-left: auto; font-size: 12px; }
+.omc-qv-m { margin: 4px 0; font-size: 12px; }
+.omc-qv-m b { font-weight: 600; }
+.omc-qv-b { max-height: 220px; overflow: auto; word-break: break-word; }
+.omc-qv-old { margin-top: 6px; padding-left: 8px; border-left: 2px solid #d0d5dd; color: #667085; }
+.omc-qv-n { display: block; margin-top: 4px; color: #667085; font-size: 11px; }
+.omc-qopt-n { font-size: 11px; color: var(--omc-ink-3, #667085); }
+.omc-keys { display: block; margin-top: 2px; font-size: 11px; color: #98a2b3; }
+
+/* ---- 送ったメール（書式つき）のチャットでの表示 ---- */
+.omc-body.is-html { white-space: normal; }
+.omc-body.is-html p { margin: 0; }
+.omc-body.is-html table { border-collapse: collapse; }
+.omc-body.is-html blockquote { margin: 0 0 0 4px; padding-left: 8px; border-left: 2px solid #c8c8c8; color: #555; }
+
+/* ---- ⤢ 広げる（Outlook の「別のウィンドウで開く」の代わり：画面いっぱいに） ---- */
+.omc-comp-max { font-size: 13px; text-decoration: none; }
+.omc-comp-h .omc-comp-max + .omc-comp-keep { margin-left: 8px; }
+.omc-comp-h .omc-comp-max { margin-left: auto; }
+.omc-comp.is-max { position: fixed !important; inset: 2vh 2vw; z-index: 1470; max-height: none !important; overflow: auto !important; padding: 16px 24px !important; border-radius: 12px; background: #fff !important; box-shadow: 0 0 0 100vmax rgba(16, 24, 40, .35), 0 20px 50px rgba(16, 24, 40, .3); }
+.omc-comp.is-max .omc-ed { min-height: 46vh; max-height: none; }
+
+@media (max-width: 759px) {
+  .omc-cf-chips { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 6px; }
+  .omc-tb { flex-wrap: nowrap; overflow-x: auto; }
+  .omc-tb-b { min-width: 36px; height: 36px; flex: none; }
+  .omc-chip-t { max-width: 220px; }
+  .omc-chip-in { min-height: 30px !important; flex-basis: 100px; min-width: 80px; }
+  .omc-keys { display: none; }
+  .omc-comp.is-max { inset: 0; border-radius: 0; }
+}
+@media print { .omc-tb { display: none; } }
