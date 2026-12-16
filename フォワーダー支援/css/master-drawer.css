@@ -88,3 +88,12 @@ body.hf-mback:not(#hfz):not(#hfz):not(.hfz) #backToQuoteFab { display: none !imp
 /* 🌏 代理店へ移す（2026-12・サブコンの詳細・管理者だけ・js/master-agent.js） */
 .master-detail-agent { padding: 5px 12px; font-size: 12px; background: #f4f3ff; border: 1px solid #d9d6fe; color: #5925dc; border-radius: 8px; cursor: pointer; }
 .master-detail-agent:hover { background: #ebe9fe; }
+/* 🔀 種類を変える（2026-12・お客様／サブコン／代理店・管理者だけ・js/master-agent.js） */
+.master-detail-kind { position: relative; display: inline-block; }
+.master-detail-kind > summary { list-style: none; padding: 5px 12px; font-size: 12px; background: #f4f3ff; border: 1px solid #d9d6fe; color: #5925dc; border-radius: 8px; cursor: pointer; }
+.master-detail-kind > summary::-webkit-details-marker { display: none; }
+.master-detail-kind > summary::after { content: ' ▾'; }
+.master-detail-kind[open] > summary::after { content: ' ▴'; }
+.master-detail-kind .md-kind-menu { position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 5; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: #fff; border: 1px solid #d0d5dd; border-radius: 8px; box-shadow: 0 6px 20px rgba(16,24,40,.12); white-space: nowrap; }
+.master-detail-kind-to { padding: 6px 12px; font-size: 12.5px; background: #fff; border: 1px solid #e4e7ec; border-radius: 6px; cursor: pointer; text-align: left; }
+.master-detail-kind-to:hover { background: #f4f3ff; }
