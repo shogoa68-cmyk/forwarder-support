@@ -14,7 +14,7 @@
   'use strict';
 
   // conditions.js の ROW_CELL_FIELDS と同順（cells[0]=選択チェック）。変更時は要同期
-  const CELL_FIELDS = ['cat','sv','tx','nm','pq','un','bq','pc','bc','pp','bp','cd','mk','nt','zc','vf','vt','ac','pt','ps','co','lu','ppmode','pprate','ppbase','uid','ppref','ri','es','ppmin','bpmin','ic','cn','bphi'];
+  const CELL_FIELDS = ['cat','sv','tx','nm','pq','un','bq','pc','bc','pp','bp','cd','mk','nt','zc','vf','vt','ac','pt','ps','co','lu','ppmode','pprate','ppbase','uid','ppref','ri','es','ppmin','bpmin','ic','cn','bphi','ins'];
 
   const CCY_LIST = ['USD','EUR','CNY','KRW','THB','SGD','GBP','AUD','HKD','TWD','VND','IDR','MYR','PHP','INR','PLN','JPY'];
   const CCY_RE = CCY_LIST.join('|');
@@ -369,14 +369,27 @@
   function _tableRow(cells, cols) {
     const plain = s => /^[\d,]+(?:\.\d+)?$/.test(s) ? _num(s) : null;
     let name = '', qty = null, unit = '', note = '', price = null, ccy = '', amt = null;
+    let actual = false, cond = false, pct = null, pctOf = '';
     if (cols) {
       const c = k => cols[k] != null ? (cells[cols[k]] || '') : '';
       name = c('name'); unit = _tblUnit(c('unit')); note = c('note'); qty = plain(c('qty'));
-      const pm = _findMoneyAll(c('price'))[0], am = _findMoneyAll(c('amount'))[0];
+      const pc = _pctOf(c('price')) || _pctOf(c('amount'));   // 「5%」「0.3% of CIF value」＝率で決まる行（金額より先に見る）
+      const pm = pc ? null : _findMoneyAll(c('price'))[0], am = pc ? null : _findMoneyAll(c('amount'))[0];
       ccy = (pm && pm.ccy) || (am && am.ccy) || c('ccy').toUpperCase() || _ccyInText(cols._hdr[cols.price]) || _ccyInText(cols._hdr[cols.amount]);
-      price = pm ? pm.v : plain(c('price'));
-      amt = am ? am.v : plain(c('amount'));
-      if (price == null && amt != null) price = amt / (qty || 1);
+      if (pc) { pct = pc.pct; pctOf = pc.of; }
+      else {
+        price = pm ? pm.v : plain(c('price'));
+        amt = am ? am.v : plain(c('amount'));
+        if (price == null && amt != null) price = amt / (qty || 1);
+      }
+      cond = _COND_RE.test(name) || _COND_RE.test(c('price')) || _COND_RE.test(c('amount')) || _COND_RE.test(note);
+      if (price == null && pct == null) actual = _ATCOST_RE.test(c('price')) || _ATCOST_RE.test(c('amount')) || _ATCOST_RE.test(note) || cond;   // 金額も率も無い「必要時」の行は実費として残す
+      if (cond) name = name.replace(_COND_RE, ' ').replace(/[（(]\s*[)）]/g, ' ').replace(/\s+/g, ' ').trim() || name;
+      if (actual && price == null) {
+        name = name.replace(_ATCOST_RE, ' ').replace(/\s+/g, ' ').trim() || name;
+        note = note.replace(_ATCOST_RE, ' ').replace(/\s+/g, ' ').trim();
+      }
+      if (cond) note = note.replace(_COND_RE, ' ').replace(/^[\s・,、/]+|[\s・,、/]+$/g, '').replace(/\s+/g, ' ').trim();
     } else {
       const moneyCells = [], numCells = [];
       cells.forEach(c => {
@@ -394,8 +407,19 @@
       if (numCells.length) qty = numCells[0];
     }
     name = String(name || '').trim();
-    if (!name || price == null) return null;
-    return { name, qty: qty ?? 1, unit, ccy: ccy || 'JPY', price, note, _noCcy: !ccy };
+    if (!name || (price == null && !actual && pct == null)) return null;
+    return { name, qty: qty ?? 1, unit, ccy: ccy || 'JPY', price, note, _noCcy: !ccy && price != null, actual, cond, pct, pctOf };
+  }
+  // 金額の代わりに言葉・率が書いてある表の行（2026-12）：実費／必要時（都度）／％
+  const _ATCOST_RE = /(?:^|[\s:：(（])(?:実費|at\s*cost|as\s+(?:actual|per\s+actual)|at\s+actual(?:\s+cost)?)(?=$|[\s.。)）,、])/i;
+  const _COND_RE = /[（(]?\s*(?:発生時\/?必要時のみ|必要時のみ|発生時のみ|必要時|発生時|都度|if\s+(?:required|any|necessary|applicable|needed)|as\s+(?:required|needed|necessary)|when\s+(?:required|applicable|necessary)|where\s+applicable)\s*[)）]?/i;
+  function _pctOf(s) {
+    const t = _fw(String(s || '')).trim();
+    const m = t.match(/^(?:[A-Za-z]{3}\s*)?(\d+(?:\.\d+)?)\s*[%％](?:\s*(?:of|on|×|x)\s*(.+))?$/i);
+    if (!m) return null;
+    const pct = Number(m[1]);
+    if (!(pct > 0 && pct <= 100)) return null;
+    return { pct, of: (m[2] || '').trim() };
   }
 
   // 課税・非課税の判定（本文の語から）。戻り値 'on'＝課税／'off'＝非課税／null＝判定できない。
@@ -519,7 +543,8 @@
             const tx = _taxOf(row.name + ' ' + row.note);
             const nm = _stripTaxMarks(row.name).replace(/\s+/g, ' ').trim();
             pushItem({ _kind: 'item', conf: row._noCcy ? 'low' : 'mid', name: nm, qty: row.qty, unit: row.unit, ccy: row.ccy, price: row.price,
-              taxed: tx === 'on', taxSrc: tx, cond: false, ref: false, note: row.note });
+              taxed: tx === 'on', taxSrc: tx, cond: !!row.cond, ref: false, note: row.note,
+              actual: !!row.actual, pct: row.pct, pctOf: row.pctOf || '' });
             return;
           }
         }
@@ -1264,6 +1289,7 @@
   }
   // 確かめる札（3 種類だけ）：通貨なし（赤）／🤖 AI（紫）／要確認（橙・何を確かめるかを言葉で）。問題の無い行は何も出さない
   function _checkWord(e) {
+    if (e.pct != null) return '％を確認';   // 率の行：何の％か・計算の元を挿入後に確かめる
     if (e.ai || e.noCcy || e.okHit || e.conf === 'high') return '';
     if (e.conf !== 'low') return '';
     if (e.ccyAssumed) return '通貨を確認';
@@ -1471,7 +1497,7 @@
       if (e._kind === 'group') { curGroup = e.label; return; }
       gi++;
       const cat = e.ruleCat || inferCat(e.name);
-      const flags = (e.cond ? '都度 ' : '') + (e.ref ? '参考 ' : '') + (e.actual ? '実費 ' : '') + (e.priceHi != null ? '幅〜' + Math.round(e.priceHi * 100) / 100 : '') + (e.ccyAssumed ? ' 通貨は既定' : '') + (e.ai ? ' 🤖AI' : '') + (e.noCcy ? ' ⚠通貨なし（確認）' : '') + (e.ruleHit ? ' 🧠置換' : '') + (e.okHit ? ' ✅確認済みの形' : '') + (e.masterHit ? ' 📚マスター名' : '') + (e.unitMaster ? ' 📚単位' : '') + (e.unitFilled ? ' 単位は既定' : '');
+      const flags = (e.cond ? '都度 ' : '') + (e.ref ? '参考 ' : '') + (e.actual ? '実費 ' : '') + (e.pct != null ? '％ ' + e.pct + '%' + (e.pctOf ? '（' + e.pctOf + ' の）' : '') + (_isInsPct(e) ? '→保険料の計算 ' : ' ') : '') + (e.priceHi != null ? '幅〜' + Math.round(e.priceHi * 100) / 100 : '') + (e.ccyAssumed ? ' 通貨は既定' : '') + (e.ai ? ' 🤖AI' : '') + (e.noCcy ? ' ⚠通貨なし（確認）' : '') + (e.ruleHit ? ' 🧠置換' : '') + (e.okHit ? ' ✅確認済みの形' : '') + (e.masterHit ? ' 📚マスター名' : '') + (e.unitMaster ? ' 📚単位' : '') + (e.unitFilled ? ' 単位は既定' : '');
       const ln = e.ln != null && e.ln >= 0 ? e.ln : _findSrcLine(e.src || e.name, lines, true);
       html += `<tr data-gi="${gi}" data-ln="${ln >= 0 ? ln : ''}" data-ai="${e.ai ? '1' : ''}" data-chk="${_esc(_checkWord(e))}" data-src="${_esc(e.src || '')}" data-un-auto="${e.unitFilled ? '1' : ''}" data-orig-name="${_esc(e.origName || e.name)}" data-orig-cat="${_esc(cat)}" data-orig-unit="${_esc(e.unit || '')}" data-base-name="${_esc(e.name || '')}" data-base-cat="${_esc(cat)}" data-base-unit="${_esc(e.unit || '')}" class="ei-row ei-${e.conf}">` +
         `<td class="ei-c-chk"><input type="checkbox" class="ei-chk" checked aria-label="この行を挿入する"></td>` +
@@ -1479,7 +1505,7 @@
         `<td class="ei-c-qty"><input type="number" class="ei-in ei-qty" value="${e.qty ?? ''}" step="any" aria-label="数量"></td>` +
         `<td class="ei-c-unit"><input type="text" class="ei-in ei-unit" value="${_esc(e.unit || '')}" list="unit-list" aria-label="単位"></td>` +
         `<td class="ei-c-ccy"><input type="text" class="ei-in ei-ccy" value="${_esc(e.noCcy ? '' : (e.ccy || 'JPY'))}" list="eiCcyList" placeholder="通貨" aria-label="通貨"></td>` +
-        `<td class="ei-c-price"><input type="number" class="ei-in ei-price" value="${e.price != null ? Math.round(e.price * 10000) / 10000 : ''}" step="any" aria-label="単価"></td>` +
+        `<td class="ei-c-price"><input type="number" class="ei-in ei-price" value="${e.price != null ? Math.round(e.price * 10000) / 10000 : ''}" step="any" aria-label="単価"${e.pct != null ? ` placeholder="${_esc(e.pct + '%')}" title="${_esc(e.pct + '%' + (e.pctOf ? '（' + e.pctOf + ' の）' : '') + '：空のまま挿入すると「％の計算」の行になります（数字を入れるとその金額の行）')}"` : e.actual ? ' placeholder="実費" title="実費：空のまま挿入すると実費の行になります"' : ''}></td>` +
         `<td class="ei-c-note"><textarea class="ei-in ei-note" rows="1" placeholder="備考（任意）" aria-label="備考">${_esc(e.note || '')}</textarea></td>` +
         `<td class="ei-c-st"><div class="ei-st-box"><span class="ei-conf ei-conf-${e.conf}" hidden>${confTxt(e.conf)}</span></div></td>` +
         (_svCtx ? `<td class="ei-c-rate ei-rate-cell"><button type="button" class="ei-rate-btn" data-k="ok" onclick="eiRate(this,'ok')" title="この行の読み取りは合っている（覚えると、同じ形の行は次回から確かめる札なしになります）" aria-label="合っている">✅</button><button type="button" class="ei-rate-btn" data-k="ng" onclick="eiRate(this,'ng')" title="明細ではない行（覚えると、同じ形の行は次回から自動で除外されます）" aria-label="明細ではない">❌</button><span class="ei-edited-tag" hidden title="品名・カテゴリ・単位を直した行です。直した内容が「直した例」として記録されるので、✅は不要です">✏️ 修正済み</span></td>` : '') +
@@ -2088,16 +2114,20 @@
   function _aiEntries(rows, rules) {
     return (rows || []).map(r => {
       const qty = _aiNum(r.qty), amt = _aiNum(r.amount);
-      let price = _aiNum(r.price);
-      if (price == null && amt != null) price = qty ? Math.round(amt / qty * 10000) / 10000 : amt;
+      const basis = r.basis || 'amount';
+      const pct = basis === 'percent' ? _aiNum(r.pct) : null;
+      let price = pct != null ? null : _aiNum(r.price);
+      if (price == null && amt != null && pct == null) price = qty ? Math.round(amt / qty * 10000) / 10000 : amt;
+      const actual = price == null && pct == null && (basis === 'at_cost' || !!r.ifRequired);
       let ccy = String(r.ccy || '').toUpperCase(), noCcy = false, assumed = false;
       if (!ccy && rules && rules.ccy) { ccy = rules.ccy; assumed = true; }
       if (!ccy) noCcy = true;
       const tx = _taxOf(String(r.name || '') + ' ' + String(r.note || ''));
       return { _kind: 'item', conf: 'low', ai: true, name: String(r.name || '').trim(), origName: String(r.name || '').trim(), qty: qty == null ? '' : qty, unit: String(r.unit || '').trim(),
-        ccy: ccy || 'JPY', noCcy, ccyAssumed: assumed, price, taxed: tx === 'on', taxSrc: tx, cond: false, ref: false, note: String(r.note || '').trim(),
+        ccy: ccy || 'JPY', noCcy: noCcy && price != null, ccyAssumed: assumed, price, taxed: tx === 'on', taxSrc: tx, cond: !!r.ifRequired, ref: false, note: String(r.note || '').trim(),
+        actual, pct, pctOf: pct != null ? String(r.pctOf || '').trim() : '',
         amount: amt, src: [r.name, r.qty, r.unit, r.ccy, r.price, r.amount].filter(x => x != null && x !== '').join(' ') };
-    }).filter(e => e.name && e.price != null);
+    }).filter(e => e.name && (e.price != null || e.actual || e.pct != null));
   }
   // AI が読んだ行には「元のメールの何行目か」が無い。品名・金額（数字）を手がかりに、元のメールの行を探す。
   //   同じ品名が何度も出るときは、まだ使っていない行を先に使う（上から順に対応させる）
@@ -2321,7 +2351,10 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
       const group = v('ei-group').trim();
       const cells = [false];
       const price = v('ei-price');
-      const useSell = sellMode && !src.actual;
+      // ％の行（単価を空のまま）：保険料率なら「保険料の計算」、ほかは「％の計算」の行にする
+      const usePct = src.pct != null && String(price).trim() === '' && !src.actual;
+      const useIns = usePct && _isInsPct({ name: v('ei-name'), pctOf: src.pctOf });
+      const useSell = sellMode && !src.actual && !usePct;
       const f = {
         cat: v('ei-cat'), sv: v('ei-sv').trim(), tx: !!tr.querySelector('.ei-tax')?.checked, nm: v('ei-name').trim(),
         pq: v('ei-qty'), un: v('ei-unit').trim(), bq: v('ei-qty'),
@@ -2329,17 +2362,70 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
         pp: src.actual ? '' : (useSell ? '' : price), bp: src.actual ? '' : price,
         cd: '', mk: '', nt: [v('ei-note').trim()].concat(rem.perItem[gi] || []).filter(Boolean).join(' / '),
         zc: '', vf: '', vt: '', ac: src.actual ? '1' : '', pt: group,
-        ps: '', co: src.cond ? '1' : '', lu: '', ppmode: useSell ? 'sell' : '', pprate: '', ppbase: '', uid: '', ppref: '',
+        ps: '', co: src.cond ? '1' : '', lu: '', ppmode: useSell ? 'sell' : (usePct && !useIns ? 'pct' : ''), pprate: (usePct && !useIns) ? String(src.pct) : '', ppbase: '', uid: '', ppref: '',
         ri: src.ref ? '1' : '',
-        bphi: (!src.actual && src.priceHi != null) ? String(Math.round(src.priceHi * 10000) / 10000) : '',   // 「1,000〜1,200」の上限（売単価〜上限の「幅」）
+        bphi: (!src.actual && !usePct && src.priceHi != null) ? String(Math.round(src.priceHi * 10000) / 10000) : '',   // 「1,000〜1,200」の上限（売単価〜上限の「幅」）
+        ins: useIns ? JSON.stringify({ v: '', c: (v('ei-ccy').trim().toUpperCase() || 'JPY'), k: 110, r: String(src.pct), m: '', iv: 1 }) : '',
       };
+      if (useIns && !f.cat) f.cat = 'insurance';
       CELL_FIELDS.forEach(k => cells.push(f[k]));
       if (!f.nm) return;
       const imp = { k: src.ai ? 'ai' : _srcKind, at: impAt };
       if (impBy) imp.by = impBy;
-      out.push({ _type: 'data', cells, imp });   // 取り込んだ行の目印（conditions.js _applyImp）
+      const row = { _type: 'data', cells, imp };   // 取り込んだ行の目印（conditions.js _applyImp）
+      if (usePct && !useIns) row._pct = { of: String(src.pctOf || '').trim(), rate: src.pct };
+      out.push(row);
     });
+    _linkPctRows(out);
+    out.forEach(r => { delete r._pct; });
     return out;
+  }
+  // 保険料率の行か（品名・「何の％か」に保険の語）。「関税 5% of CIF」のような行は保険にしない
+  function _isInsPct(e) {
+    const t = String((e && e.name) || '') + ' ' + String((e && e.pctOf) || '');
+    return /保険|insurance|\bins\.?\b|\bICC\b/i.test(t);
+  }
+  // 「何の％か」の名前をそろえる（O/F＝OCEAN FREIGHT・A/F＝AIR FREIGHT・空白・記号・大文字小文字を無視）
+  function _pctKey(t) {
+    let x = String(t || '');
+    try { x = x.normalize('NFKC'); } catch (e) {}
+    x = x.toUpperCase().replace(/\b(?:THE|TOTAL|AMOUNT|CHARGES?|RATE|VALUE)\b/g, ' ');
+    x = x.replace(/\bO\s*\/\s*F\b|\bOCEAN\s*FREIGHT\b|\bSEA\s*FREIGHT\b|海上運賃/g, 'OF')
+      .replace(/\bA\s*\/\s*F\b|\bAIR\s*FREIGHT\b|航空運賃/g, 'AF');
+    return x.replace(/[^0-9A-Z\u3040-\u30ff\u4e00-\u9fff]+/g, '');
+  }
+  // ％の行を、元になる行（いっしょに入れる行 → 今の見積の行）へつなぐ。見つからなければ備考に「要確認」
+  function _linkPctRows(out) {
+    const iNm = CELL_FIELDS.indexOf('nm') + 1, iUid = CELL_FIELDS.indexOf('uid') + 1, iRef = CELL_FIELDS.indexOf('ppref') + 1;
+    const iNt = CELL_FIELDS.indexOf('nt') + 1, iPc = CELL_FIELDS.indexOf('pc') + 1, iBc = CELL_FIELDS.indexOf('bc') + 1;
+    const newUid = () => 'r' + Math.random().toString(36).slice(2, 8);
+    const find = (key) => {
+      if (!key) return null;
+      const hit = (nm) => { const k = _pctKey(nm); return k && (k === key || (key.length >= 2 && k.length >= 2 && (k.includes(key) || key.includes(k)))); };
+      for (const r of out) {
+        if (r._pct) continue;
+        if (hit(r.cells[iNm])) { if (!r.cells[iUid]) r.cells[iUid] = newUid(); return { uid: r.cells[iUid], ccy: r.cells[iBc] || r.cells[iPc] }; }
+      }
+      const trs = document.querySelectorAll('#tableBody tr[id^="row-"]:not([data-virtual])');
+      for (const tr of trs) {
+        const nm = tr.querySelector('[data-field="nm"]')?.value, uidEl = tr.querySelector('[data-field="uid"]');
+        if (!uidEl || !hit(nm)) continue;
+        if (!uidEl.value) uidEl.value = newUid();
+        return { uid: uidEl.value, ccy: tr.querySelector('[data-field="bc"]')?.value || '' };
+      }
+      return null;
+    };
+    out.forEach(r => {
+      if (!r._pct) return;
+      const base = find(_pctKey(r._pct.of));
+      if (base) {
+        r.cells[iRef] = base.uid;
+        if (base.ccy) { r.cells[iPc] = base.ccy; r.cells[iBc] = base.ccy; }
+      } else {
+        const msg = '要確認：' + r._pct.rate + '%' + (r._pct.of ? '（' + r._pct.of + ' の）' : '') + '・何の％かを「％の計算」で選んでください';
+        r.cells[iNt] = [r.cells[iNt], msg].filter(Boolean).join(' / ');
+      }
+    });
   }
 
   // レビュー表の1行 → 「行パターン」保存用のフラット形式（row_patterns.rows の要素）へ変換
