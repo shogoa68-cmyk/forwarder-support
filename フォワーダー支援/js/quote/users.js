@@ -49,6 +49,7 @@
       if (btn) btn.hidden = true;
       if (typeof window.annOnAuth === 'function') window.annOnAuth(null);   // 📢 お知らせバーを消す
       if (typeof window.auOnAuth === 'function') window.auOnAuth(null);     // 🤖 AI の使用量のタブを隠す
+      if (typeof window.ffcOnAuth === 'function') window.ffcOnAuth(null);   // 🔎 ファクトチェックのボタン（管理者だけ）
       if (typeof window.otOnAuth === 'function') window.otOnAuth(null);     // 🏢 組織・チームの情報を空に
       return;
     }
@@ -83,6 +84,7 @@
     // 📢 管理者からのお知らせを読み込む（管理者には「お知らせ」タブも出す）。ロールが分かったこの時点で呼ぶ
     if (typeof window.annOnAuth === 'function') window.annOnAuth(user);
     if (typeof window.auOnAuth === 'function') window.auOnAuth(user);     // 🤖 AI の使用量（管理者だけタブを出す・js/ai-usage-admin.js）
+    if (typeof window.ffcOnAuth === 'function') window.ffcOnAuth(user);   // 🔎 ファイリングルールのファクトチェック（js/filing-factcheck.js）
     // 🏢 組織・チームの所属を読み込む（ダッシュボードの「全体／組織／チーム／自分」で使う）
     if (typeof window.otOnAuth === 'function') window.otOnAuth(user);
   }
