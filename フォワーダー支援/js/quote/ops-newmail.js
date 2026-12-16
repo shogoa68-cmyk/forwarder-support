@@ -64,6 +64,11 @@
 
   // ---- 新着メールの読み込み ----
   function rowMail(r) { return r.mail || { subject: r.msubj || '', name: r.mname || '', from: r.mfrom || '', to: r.mto || [], cc: r.mcc || [], urg: r.murg || null }; }
+  function isAck(r) {
+    if (!window.OpsSender || !window.OpsSender.isAck) return false;
+    const ml = r.mail || { ack: r.mack, ackSet: r.mackset, files: r.mfiles, urg: r.murg, pay: r.mpay, stray: r.mstray, strayOk: r.mstrayok, moved: r.mmoved };
+    return window.OpsSender.isAck(ml, r.ai || { ack: r.aack, urg: r.aurg, other: r.aother });
+  }
   function isTeam(r) {
     if (!window.OpsSender || !r.target) return false;
     try { const w = window.OpsSender.whoIn(rowMail(r), r.target); return w.role === 'team' || w.role === 'teamdom'; } catch (e) { return false; }
@@ -72,7 +77,7 @@
     const c = client(); if (!c) return null;
     const since = new Date(Date.now() - DAYS * 864e5).toISOString();
     const q = cols => c.from('ops_chat').select(cols).eq('kind', 'mail').gte('created_at', since).order('created_at', { ascending: false }).limit(300);
-    const COLS = 'id,target,kind,created_at,msubj:mail->>subject,mname:mail->>name,mfrom:mail->>from,mto:mail->to,mcc:mail->cc,murg:mail->urg,aurg:ai->urg';
+    const COLS = 'id,target,kind,created_at,msubj:mail->>subject,mname:mail->>name,mfrom:mail->>from,mto:mail->to,mcc:mail->cc,murg:mail->urg,aurg:ai->urg,mack:mail->ack,mackset:mail->ackSet,aack:ai->ack,mfiles:mail->files,mpay:mail->pay,mstray:mail->stray,mstrayok:mail->strayOk,mmoved:mail->moved,aother:ai->other';
     let r = await q(COLS + S.doneCols);
     // 対応の記録の列（⑥ urgent_ack・⑧ handled）がまだ無ければ、無しで読み直す
     if (r.error && S.doneCols && (r.error.code === '42703' || /handled|urgent_ack/.test(r.error.message || ''))) { S.doneCols = /handled/.test(r.error.message || '') ? ',urgent_ack' : ''; r = await q(COLS + S.doneCols); }
@@ -89,7 +94,8 @@
       // チームのだれかが対応した（handled／急ぎの urgent_ack）メールは、ほかの人の新着からも外す（2026-12 ユーザーの判断・印はチャットに残る）
       // ［未読に戻す］を押したメール（'!<id>' の時刻がその案件を読んだ時刻より新しい）も新着に数える
       const R = S.reads || {}, unr = r => (R['!' + r.id] || 0) > readAt(r.target);
-      const mine = rows.filter(r => (!r.kind || r.kind === 'mail') && r.target && !isTeam(r));
+      // 🙏 お礼・了解だけのメールは新着・通知に数えない（2026-12・チャットでは畳んで 1 行に）
+      const mine = rows.filter(r => (!r.kind || r.kind === 'mail') && r.target && !isTeam(r) && !isAck(r));
       const isNew = r => unr(r) || (ms(r.created_at) > readAt(r.target) && !r.handled && !r.urgent_ack);
       const list = mine.filter(isNew);
       notifyNew(list);

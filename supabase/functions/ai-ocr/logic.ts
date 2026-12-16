@@ -46,6 +46,11 @@ export const SYSTEM_PROMPT = [
   '・単位は画像の書き方のまま（20GP、R/T、BL など）。最低料金（Min）や条件は備考へ。',
   '・合計・小計の行は書き出さない。料金と無関係の文は remarks に短く（同じく社名・人名は省く）。',
   '・読み取りに自信がない行は unreadable に、その行の文字をそのまま書く。',
+  '・金額の代わりに言葉や率が書いてある行も、捨てずに rows に入れる（basis・ifRequired・pct・pctOf で種類を表す）：',
+  '  - 「at cost」「実費」「as actual」など金額が後で決まる行 → basis は at_cost（price・amount は空）。',
+  '  - 「5%」「0.3% of CIF value」「10% of O/F」のように率で決まる行 → basis は percent、pct は率の数字だけ（5・0.3）、pctOf は何に対する率かを書き方のまま（O/F・CIF value・Ocean Freight など。書いていなければ空）。',
+  '  - 「if required」「if any」「as required」「when applicable」「必要時」「発生時のみ」「都度」の行 → ifRequired を true（金額・率があればそれも入れる。金額も率も無ければ basis は at_cost）。',
+  '  - ふつうの金額の行 → basis は amount、ifRequired は false、pct・pctOf は空。',
 ].join('\n');
 
 // 文を読むときの指示（画像と同じ決まり＋伏せ字の扱い）
@@ -62,8 +67,10 @@ export const OUTPUT_SCHEMA = {
         properties: {
           name: { type: 'string' }, qty: { type: 'string' }, unit: { type: 'string' },
           ccy: { type: 'string' }, price: { type: 'string' }, amount: { type: 'string' }, note: { type: 'string' },
+          basis: { type: 'string', enum: ['amount', 'at_cost', 'percent'] }, ifRequired: { type: 'boolean' },
+          pct: { type: 'string' }, pctOf: { type: 'string' },
         },
-        required: ['name', 'qty', 'unit', 'ccy', 'price', 'amount', 'note'],
+        required: ['name', 'qty', 'unit', 'ccy', 'price', 'amount', 'note', 'basis', 'ifRequired', 'pct', 'pctOf'],
         additionalProperties: false,
       },
     },
@@ -74,7 +81,8 @@ export const OUTPUT_SCHEMA = {
   additionalProperties: false,
 };
 
-type Row = { name: string; qty: string; unit: string; ccy: string; price: string; amount: string; note: string };
+// basis：amount＝金額／at_cost＝実費（金額は後で決まる）／percent＝率（pct％・pctOf＝何に対する率か）。ifRequired＝必要時・発生時だけ（都度）
+type Row = { name: string; qty: string; unit: string; ccy: string; price: string; amount: string; note: string; basis: 'amount' | 'at_cost' | 'percent'; ifRequired: boolean; pct: string; pctOf: string };
 const s = (v: unknown, n = 200) => String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' ').trim().slice(0, n);
 const num = (v: unknown) => { const t = s(v, 40).replace(/[,，\s]/g, ''); return /^-?\d+(\.\d+)?$/.test(t) ? t : ''; };
 
@@ -84,8 +92,16 @@ export function cleanResult(raw: unknown): { rows: Row[]; remarks: string[]; unr
   const rows = (Array.isArray(o.rows) ? o.rows : []).slice(0, 200).map((r) => {
     const x = (r && typeof r === 'object') ? r as Record<string, unknown> : {};
     const ccy = s(x.ccy, 10).toUpperCase();
-    return { name: s(x.name, 120), qty: num(x.qty), unit: s(x.unit, 20), ccy: /^[A-Z]{3}$/.test(ccy) ? ccy : '', price: num(x.price), amount: num(x.amount), note: s(x.note, 160) };
-  }).filter((r) => r.name && (r.price || r.amount));
+    const pct = num(String(x.pct == null ? '' : x.pct).replace(/[%％]/g, ''));
+    const price = num(x.price), amount = num(x.amount), ifRequired = x.ifRequired === true;
+    // 率は 0 より大きく 100 以下だけ。率の行で率が読めなければ、金額があれば金額の行・無ければ実費の行
+    const pctOk = pct !== '' && Number(pct) > 0 && Number(pct) <= 100 ? pct : '';
+    let basis: Row['basis'] = x.basis === 'at_cost' ? 'at_cost' : x.basis === 'percent' ? 'percent' : 'amount';
+    if (basis === 'percent' && !pctOk) basis = (price || amount) ? 'amount' : 'at_cost';
+    if (basis === 'amount' && !price && !amount && ifRequired) basis = 'at_cost';   // 「必要時」だけで金額が無い＝金額は後で決まる
+    return { name: s(x.name, 120), qty: num(x.qty), unit: s(x.unit, 20), ccy: /^[A-Z]{3}$/.test(ccy) ? ccy : '', price: basis === 'at_cost' ? '' : price, amount: basis === 'at_cost' ? '' : amount, note: s(x.note, 160),
+      basis, ifRequired, pct: basis === 'percent' ? pctOk : '', pctOf: basis === 'percent' ? s(x.pctOf, 60) : '' };
+  }).filter((r) => r.name && (r.price || r.amount || r.basis !== 'amount'));
   const list = (v: unknown) => (Array.isArray(v) ? v : []).map((t) => s(t, 200)).filter(Boolean).slice(0, 50);
   return { rows, remarks: list(o.remarks), unreadable: list(o.unreadable) };
 }
@@ -788,4 +804,103 @@ export function cleanCancel(raw: unknown): CancelResult {
     summary: s(o.summary, 300), scope: s(o.scope, 120), effective: /^\d{4}-\d{2}-\d{2}$/.test(eff) ? eff : '',
     rows, notes: list(o.notes, 300, 20), basis: list(o.basis, 120, 20), unreadable: list(o.unreadable, 200, 20),
   };
+}
+
+// ---------- 🛑 Claude API の「支出上限」「残高不足」を見分ける ----------
+// どちらも待っても直らない（月が変わるか、管理者が Claude Console で上限を上げる・入金するまで止まる）＝やり直さない。
+// 実際の返事（2026-12-15・関数ログ）：HTTP 400・invalid_request_error
+//   "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+// 残高不足は "Your credit balance is too low to access the Anthropic API. …"（400）。混み合い（レート制限）は 429 で別物。
+export type SpendLimit = { code: 'spend_limit' | 'no_credit'; until: string; message: string };
+export function spendLimitOf(e: unknown): SpendLimit | null {
+  if (!e || typeof e !== 'object') return null;
+  const x = e as { status?: unknown; message?: unknown };
+  const st = Number(x.status);
+  if (st !== 400 && st !== 402 && st !== 403) return null;
+  const msg = String(x.message == null ? '' : x.message);
+  if (/credit balance is too low/i.test(msg)) {
+    return { code: 'no_credit', until: '', message: 'AI のクレジット残高が足りないため、いまは使えません。管理者に連絡してください' };
+  }
+  if (!/usage limits?|spend(ing)? limit/i.test(msg)) return null;
+  let until = '', when = '';
+  const m = msg.match(/regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}):(\d{2}) UTC/i);
+  if (m) {
+    const d = new Date(m[1] + 'T' + m[2] + ':' + m[3] + ':00Z');
+    if (!isNaN(d.getTime())) {
+      until = d.toISOString();
+      const j = new Date(d.getTime() + 9 * 3600e3);   // 日本時間で見せる
+      when = '（再開の予定：' + j.getUTCFullYear() + '/' + (j.getUTCMonth() + 1) + '/' + j.getUTCDate() + ' ' + j.getUTCHours() + ':' + String(j.getUTCMinutes()).padStart(2, '0') + '）';
+    }
+  }
+  return { code: 'spend_limit', until, message: 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' + when };
+}
+
+// ---------- 答えの長さの上限（max_tokens）を、読むものごとに ----------
+// 名刺・HS コードは答えが短いので小さく、表の読み取り（画像・文・船積書類・キャンセル規定・英訳）は行が多いので大きいまま。
+// ※ Opus 5.5 などは考える分（thinking）もこの上限に入るので、小さくしすぎない（届くと too_long で失敗し、使った分はかかる）。
+export function maxTokensFor(schema: unknown): number {
+  if (schema === CARD_SCHEMA || schema === HS_SCHEMA) return 4000;
+  if (schema === ROUTE_SCHEMA || schema === REMARKS_SCHEMA || schema === DATES_SCHEMA || schema === TASKS_SCHEMA) return 8000;
+  return 16000;
+}
+
+// ---------- モデルの使い分け（2026-12） ----------
+// 重さ（tier）ごとにモデルを決める。値段（100 万トークンあたり・入力/出力）：Opus 5.5 $4/$20・Sonnet 5.5 $2/$10・Haiku 5.5 $0.10/$0.50
+//   heavy＝画像・PDF・船積書類・キャンセル規定（読み違えが困るもの）→ AI_OCR_MODEL（省略時 Opus 5.5）
+//   mid  ＝文の読み取り・ルート・HS コード・英訳・リマーク・日付（文だけ）→ AI_MODEL_MID（省略時 Sonnet 5.5）
+//   light＝作業・締め切りの読み取り（形が決まった短い答え）→ AI_MODEL_LIGHT（省略時 Haiku 5.5）
+// 秘密の設定（Secrets）で変えられる：AI_MODEL_<action>（例 AI_MODEL_readRoute）＝その読み取りだけ／AI_MODEL_TIERS=0＝使い分けをやめて全部 AI_OCR_MODEL（元に戻す）
+export const ACTION_TIER: Record<string, 'heavy' | 'mid' | 'light'> = {
+  read: 'heavy', readCard: 'heavy', readShipDoc: 'heavy', readCancel: 'heavy',
+  readText: 'mid', readRoute: 'mid', guessHs: 'mid', translateJe: 'mid', readRemarks: 'mid', readDates: 'mid',
+  readTasks: 'light',
+};
+export const MID_MODEL = 'claude-sonnet-5-5';
+export const LIGHT_MODEL = 'claude-haiku-5-5';
+export function modelFor(action: string, hasImage: boolean, get: (k: string) => string | undefined): string {
+  const v = (k: string) => (get(k) || '').trim();
+  const base = v('AI_OCR_MODEL') || DEFAULT_MODEL;
+  if (v('AI_MODEL_TIERS') === '0') return base;
+  const own = /^[A-Za-z]{2,30}$/.test(action) ? v('AI_MODEL_' + action) : '';
+  if (own) return own;
+  const tier = hasImage ? 'heavy' : (ACTION_TIER[action] || 'heavy');   // 画像・PDF を読むときはいつも heavy
+  if (tier === 'mid') return v('AI_MODEL_MID') || MID_MODEL;
+  if (tier === 'light') return v('AI_MODEL_LIGHT') || LIGHT_MODEL;
+  return base;
+}
+// Haiku には「断られたら別のモデルへ回す」（server-side fallback）が無いので付けない
+export const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
+
+// ---------- 💰 人ごと・チームの月の上限（app_settings の ai_limits） ----------
+// 形：{"team": 25, "user": 4, "users": {"メール": 6}}（米ドルの目安・0 や空は「上限なし」）。書けるのは管理者だけ。
+// 今月の使った額は関数 ai_usage_budget（docs/sql/ai-usage.sql）が {team, mine} で返す。
+export type AiLimits = { team: number; user: number; users: Record<string, number> };
+export function limitsOf(v: unknown): AiLimits | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const num = (x: unknown) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const users: Record<string, number> = {};
+  if (o.users && typeof o.users === 'object' && !Array.isArray(o.users)) {
+    for (const [k, x] of Object.entries(o.users as Record<string, unknown>)) { const n = num(x); if (n) users[k.trim().toLowerCase()] = n; }
+  }
+  const lim = { team: num(o.team), user: num(o.user), users };
+  return lim.team || lim.user || Object.keys(users).length ? lim : null;
+}
+export type OverBudget = { code: 'team_limit' | 'user_limit'; message: string; limit: number; used: number };
+const _usd = (n: number) => '$' + (Math.round(n * 100) / 100).toString();
+// 上限に届いていれば理由を返す（届いていなければ null）。email が 'auto'（自動の読み取り）はチームの上限だけ見る
+export function overBudget(lim: AiLimits | null, b: unknown, email: string, opt: { user?: boolean } = {}): OverBudget | null {
+  if (!lim) return null;
+  const bb = (b && typeof b === 'object' ? b : {}) as { team?: unknown; mine?: unknown };
+  const team = Number(bb.team) || 0, mine = Number(bb.mine) || 0;
+  if (lim.team && team >= lim.team) {
+    return { code: 'team_limit', limit: lim.team, used: team, message: 'チームの今月の AI の上限（' + _usd(lim.team) + '）に達したため、来月 1 日まで使えません。管理者に連絡してください' };
+  }
+  const who = String(email || '').toLowerCase();
+  if (opt.user === false || !who || who === 'auto') return null;
+  const my = lim.users[who] || lim.user;
+  if (my && mine >= my) {
+    return { code: 'user_limit', limit: my, used: mine, message: 'あなたの今月の AI の上限（' + _usd(my) + '）に達したため、来月 1 日まで使えません。続けて使うときは管理者に上限を上げてもらってください' };
+  }
+  return null;
 }

@@ -223,3 +223,81 @@ export function cleanTerm(raw: unknown, a: TermAsk) {
 export function termUsageRow(u: Usage, email: string) {
   return { fn: 'news-ask', action: 'term', result: 'ok', used_by: String(email || '').toLowerCase(), model: u.model, input_tokens: u.input, output_tokens: u.output, cache_read: u.cacheRead, cache_write: u.cacheWrite, cost_usd: u.usd, rows: 0 };
 }
+
+// ---------- 🛑 Claude API の「支出上限」「残高不足」を見分ける ----------
+// どちらも待っても直らない（月が変わるか、管理者が Claude Console で上限を上げる・入金するまで止まる）＝やり直さない。
+// 実際の返事（2026-12-15・関数ログ）：HTTP 400・invalid_request_error
+//   "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+// 残高不足は "Your credit balance is too low to access the Anthropic API. …"（400）。混み合い（レート制限）は 429 で別物。
+export type SpendLimit = { code: 'spend_limit' | 'no_credit'; until: string; message: string };
+export function spendLimitOf(e: unknown): SpendLimit | null {
+  if (!e || typeof e !== 'object') return null;
+  const x = e as { status?: unknown; message?: unknown };
+  const st = Number(x.status);
+  if (st !== 400 && st !== 402 && st !== 403) return null;
+  const msg = String(x.message == null ? '' : x.message);
+  if (/credit balance is too low/i.test(msg)) {
+    return { code: 'no_credit', until: '', message: 'AI のクレジット残高が足りないため、いまは使えません。管理者に連絡してください' };
+  }
+  if (!/usage limits?|spend(ing)? limit/i.test(msg)) return null;
+  let until = '', when = '';
+  const m = msg.match(/regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}):(\d{2}) UTC/i);
+  if (m) {
+    const d = new Date(m[1] + 'T' + m[2] + ':' + m[3] + ':00Z');
+    if (!isNaN(d.getTime())) {
+      until = d.toISOString();
+      const j = new Date(d.getTime() + 9 * 3600e3);   // 日本時間で見せる
+      when = '（再開の予定：' + j.getUTCFullYear() + '/' + (j.getUTCMonth() + 1) + '/' + j.getUTCDate() + ' ' + j.getUTCHours() + ':' + String(j.getUTCMinutes()).padStart(2, '0') + '）';
+    }
+  }
+  return { code: 'spend_limit', until, message: 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' + when };
+}
+
+// 📖 用語集の説明の下書きは短い答えなので Haiku 5.5（Opus の約 40 分の 1）。
+// 秘密の設定：NEWS_TERM_MODEL＝これだけ変える／AI_MODEL_LIGHT＝軽い読み取り全体／AI_MODEL_TIERS=0＝使い分けをやめて NEWS_ASK_MODEL（元に戻す）
+export function termModel(get: (k: string) => string | undefined, askModel: string): string {
+  const v = (k: string) => (get(k) || '').trim();
+  if (v('NEWS_TERM_MODEL')) return v('NEWS_TERM_MODEL');
+  if (v('AI_MODEL_TIERS') === '0') return askModel;
+  return v('AI_MODEL_LIGHT') || 'claude-haiku-5-5';
+}
+export const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
+
+// ---------- 💰 人ごと・チームの月の上限（app_settings の ai_limits） ----------
+// 形：{"team": 25, "user": 4, "users": {"メール": 6}}（米ドルの目安・0 や空は「上限なし」）。書けるのは管理者だけ。
+// 今月の使った額は関数 ai_usage_budget（docs/sql/ai-usage.sql）が {team, mine} で返す。
+export type AiLimits = { team: number; user: number; users: Record<string, number> };
+export function limitsOf(v: unknown): AiLimits | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const num = (x: unknown) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const users: Record<string, number> = {};
+  if (o.users && typeof o.users === 'object' && !Array.isArray(o.users)) {
+    for (const [k, x] of Object.entries(o.users as Record<string, unknown>)) { const n = num(x); if (n) users[k.trim().toLowerCase()] = n; }
+  }
+  const lim = { team: num(o.team), user: num(o.user), users };
+  return lim.team || lim.user || Object.keys(users).length ? lim : null;
+}
+export type OverBudget = { code: 'team_limit' | 'user_limit'; message: string; limit: number; used: number };
+const _usd = (n: number) => '$' + (Math.round(n * 100) / 100).toString();
+// 上限に届いていれば理由を返す（届いていなければ null）。email が 'auto'（自動の読み取り）はチームの上限だけ見る
+export function overBudget(lim: AiLimits | null, b: unknown, email: string, opt: { user?: boolean } = {}): OverBudget | null {
+  if (!lim) return null;
+  const bb = (b && typeof b === 'object' ? b : {}) as { team?: unknown; mine?: unknown };
+  const team = Number(bb.team) || 0, mine = Number(bb.mine) || 0;
+  if (lim.team && team >= lim.team) {
+    return { code: 'team_limit', limit: lim.team, used: team, message: 'チームの今月の AI の上限（' + _usd(lim.team) + '）に達したため、来月 1 日まで使えません。管理者に連絡してください' };
+  }
+  const who = String(email || '').toLowerCase();
+  if (opt.user === false || !who || who === 'auto') return null;
+  const my = lim.users[who] || lim.user;
+  if (my && mine >= my) {
+    return { code: 'user_limit', limit: my, used: mine, message: 'あなたの今月の AI の上限（' + _usd(my) + '）に達したため、来月 1 日まで使えません。続けて使うときは管理者に上限を上げてもらってください' };
+  }
+  return null;
+}
+
+// 記事への質問（ask）の使った量の 1 行（表 ai_usage_log・action は newsAsk）
+export function askUsageRow(u: Usage, email: string, result = 'ok') {
+  return { fn: 'news-ask', action: 'newsAsk', result: String(result || 'ok').slice(0, 20), used_by: String(email || '').toLowerCase(), model: u.model, input_tokens: u.input, output_tokens: u.output, cache_read: u.cacheRead, cache_write: u.cacheWrite, cost_usd: u.usd, rows: 0 };
+}

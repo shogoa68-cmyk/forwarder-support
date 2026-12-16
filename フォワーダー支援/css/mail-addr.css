@@ -1,0 +1,82 @@
+/* ✉ 届いたメールアドレスの管理（マスター管理のタブ・js/mail-addr.js・2026-12） */
+.maddr-pane { padding: 12px 4px 24px; }
+.maddr-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
+.maddr-head b { font-size: 16px; display: block; margin-bottom: 2px; }
+.maddr-lead { font-size: 12.5px; color: #555; line-height: 1.6; }
+.maddr-note { background: #fff8e6; border: 1px solid #f5c56b; border-radius: 6px; padding: 6px 10px; font-size: 12.5px; margin: 0 0 8px; }
+.maddr-err { color: #b42318; }
+.maddr-empty { color: #667085; font-size: 13px; margin: 6px 0; }
+.maddr-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; }
+.maddr-chip { border: 1px solid #d0d5dd; background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; min-height: 30px; }
+.maddr-chip span { color: #667085; margin-left: 2px; }
+.maddr-chip.is-on { background: #1d2939; color: #fff; border-color: #1d2939; }
+.maddr-chip.is-on span { color: #d0d5dd; }
+.maddr-chip.is-warn:not(.is-on) { border-color: #f79009; color: #b54708; }
+.maddr-q { flex: 1 1 200px; min-width: 160px; max-width: 320px; border: 1px solid #d0d5dd; border-radius: 6px; padding: 5px 8px; font-size: 13px; min-height: 30px; }
+.maddr-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+@media (max-width: 960px) { .maddr-body { grid-template-columns: 1fr; } }
+.maddr-grp { border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; margin-bottom: 10px; overflow: hidden; }
+.maddr-gh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; background: #f8f9fb; border-bottom: 1px solid #eaecf0; }
+.maddr-gh > b { font-family: ui-monospace, Consolas, monospace; font-size: 13.5px; }
+.maddr-gh > small { color: #667085; }
+.maddr-gco { font-size: 12.5px; color: #344054; }
+.maddr-gacts { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; align-items: center; }
+.maddr-free { font-size: 12px; color: #667085; }
+.maddr-rows { list-style: none; margin: 0; padding: 0; }
+.maddr-row { padding: 8px 10px; border-top: 1px solid #f2f4f7; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+.maddr-row:first-child { border-top: 0; }
+.maddr-row.is-none:not(.has-ignore):not(.has-trust) { box-shadow: inset 3px 0 0 #f79009; }
+.maddr-row.has-ignore { opacity: .7; }
+.maddr-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.maddr-name { font-size: 13.5px; }
+.maddr-addr { font-size: 12.5px; color: #475467; word-break: break-all; }
+.maddr-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: #667085; align-items: center; grid-column: 1; }
+.maddr-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; max-width: 420px; }
+@media (max-width: 700px) { .maddr-row { grid-template-columns: 1fr; } .maddr-acts { grid-column: 1; grid-row: auto; justify-content: flex-start; max-width: none; } }
+.maddr-tag { display: inline-block; font-size: 11.5px; border-radius: 4px; padding: 1px 6px; border: 1px solid transparent; white-space: nowrap; }
+.maddr-tag.is-cust { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+.maddr-tag.is-agent { background: #f4f3ff; color: #5925dc; border-color: #d9d6fe; }
+.maddr-tag.is-sv { background: #eff8ff; color: #175cd3; border-color: #b2ddff; }
+.maddr-tag.is-own { background: #f2f4f7; color: #344054; border-color: #d0d5dd; }
+.maddr-tag.is-none { background: #fffaeb; color: #b54708; border-color: #fedf89; }
+.maddr-tag.is-trust { background: #ecfdf3; color: #067647; border-color: #75e0a7; }
+.maddr-tag.is-ignore { background: #f2f4f7; color: #667085; border-color: #d0d5dd; }
+.maddr-tag.is-req { background: #eff8ff; color: #175cd3; border-color: #84caff; }
+.maddr-tag.is-look { background: #fef3f2; color: #b42318; border-color: #fecdca; }
+.maddr-sub { font-size: 11.5px; color: #b54708; }
+.maddr-btn { border: 1px solid #d0d5dd; background: #fff; border-radius: 6px; padding: 4px 9px; font-size: 12.5px; cursor: pointer; min-height: 30px; white-space: nowrap; }
+.maddr-btn:hover { background: #f9fafb; }
+.maddr-btn.is-pri { background: #1570ef; border-color: #1570ef; color: #fff; }
+.maddr-btn.is-pri:hover { background: #175cd3; }
+.maddr-btn.is-link { border-color: transparent; background: transparent; color: #175cd3; padding: 2px 4px; }
+.maddr-btn[disabled] { opacity: .5; cursor: default; }
+.maddr-cases { grid-column: 1 / -1; list-style: none; margin: 4px 0 0; padding: 6px 8px; background: #f8f9fb; border-radius: 6px; font-size: 12.5px; }
+.maddr-cases li { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
+.maddr-cases li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.maddr-more { color: #667085; }
+.maddr-form { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px; margin: 6px 0 2px; border: 1px solid #b2ddff; background: #f5faff; border-radius: 8px; font-size: 13px; }
+.maddr-grp > .maddr-form { margin: 8px 10px; }
+.maddr-form > b { flex-basis: 100%; }
+.maddr-form label { display: inline-flex; gap: 6px; align-items: center; }
+.maddr-form select, .maddr-form input[type="text"] { border: 1px solid #d0d5dd; border-radius: 6px; padding: 4px 6px; font-size: 13px; min-height: 30px; max-width: 280px; }
+.maddr-form small { flex-basis: 100%; color: #475467; }
+.maddr-form .maddr-draft { color: #667085; }
+.maddr-form .maddr-warn { color: #b54708; }
+.maddr-form-ppl { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; }
+.maddr-form-ppl code { font-size: 12px; color: #475467; }
+.maddr-form-ppl .maddr-fn { width: 140px; }
+.maddr-form-acts { display: inline-flex; gap: 6px; }
+.maddr-side { border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; padding: 10px 12px; position: sticky; top: 8px; }
+.maddr-side h3 { font-size: 14px; margin: 0 0 6px; }
+.maddr-sec h4 { font-size: 12.5px; margin: 10px 0 4px; color: #344054; }
+.maddr-sec h4 small { font-weight: normal; color: #667085; }
+.maddr-sec ul { list-style: none; margin: 0; padding: 0; }
+.maddr-sec li { display: flex; gap: 6px; align-items: center; font-size: 12.5px; padding: 2px 0; }
+.maddr-sec li code { word-break: break-all; }
+.maddr-sec li small { color: #667085; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.maddr-sec .maddr-empty { font-size: 12px; }
+.maddr-x { margin-left: auto; border: 0; background: transparent; color: #98a2b3; cursor: pointer; font-size: 13px; min-width: 28px; min-height: 28px; border-radius: 4px; }
+.maddr-x:hover { color: #b42318; background: #fef3f2; }
+/* 🔁 案件ごとに役が変わる会社（2026-12） */
+.maddr-tag.is-both { background: #fdf4ff; color: #9f1ab1; border-color: #f6d0fe; }
+.maddr-cases .maddr-tag.is-case { flex: none; font-size: 11px; }

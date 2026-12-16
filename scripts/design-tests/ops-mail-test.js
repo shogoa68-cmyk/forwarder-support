@@ -17,6 +17,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
   let fails = 0;
   const ok = (n, c, d) => { if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' → ' + JSON.stringify(d))); };
   const W = parseInt(process.env.W || '1400', 10);
+  // ✍ 宛先の札（2026-12）：札のアドレスを「, 」でつないで読む／札を外して入れ直す
+  const chipVal = (pg, k) => pg.evaluate(k => [...document.querySelectorAll('#omcComp [data-chips="' + k + '"] .omc-chip-t')].map(b => b.childNodes[0].textContent).join(', '), k);
+  const setAddr = async (pg, k, v) => {
+    await pg.evaluate(k => { let x; while ((x = document.querySelector('#omcComp [data-chips="' + k + '"] [data-omc="chipx"]'))) x.click(); }, k);
+    await pg.fill('#omcComp [data-cfq="' + k + '"]', v); await pg.press('#omcComp [data-cfq="' + k + '"]', 'Enter');
+  };
 
   async function open(opts) {
     opts = opts || {};
@@ -118,6 +124,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   await click('#opmModal .omc-bar [data-omc="open"]'); await p.waitForTimeout(400);
   ok('［開く］でチャットの画面が出る（チェックリストの上）', await p.evaluate(() => { const m = document.getElementById('omcModal'); return !!m && !m.hidden && +getComputedStyle(m).zIndex > +getComputedStyle(document.getElementById('opmModal')).zIndex; }));
+  ok('チェックリストから開いても、新着から開いたときと同じ広い窓（右の細い引き出しにしない）', await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return innerWidth < 760 || (b.width > 600 && Math.abs((b.left + b.right) / 2 - innerWidth / 2) < 4); }),
+    await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return [b.left, b.width, innerWidth]; }));
   ok('見出しに案件名', /輸出FCL案件/.test(await txt('#omcSub') || ''), await txt('#omcSub'));
   ok('アドレスが無ければ［✉️ アドレスを発行］', !!(await p.$('#omcAddr [data-omc="issue"]')));
   ok('空のときの案内（📭 まだメールはありません）', /まだメールはありません/.test(await txt('#omcList') || ''), await txt('#omcList'));
@@ -211,7 +219,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       if (!String(u).includes('/functions/v1/ops-mail-send')) return of(u, init);
       const b = JSON.parse(init.body); window.__sendReq.push(b);
       if (window.__sendReply) return new Response(JSON.stringify(window.__sendReply.body), { status: window.__sendReply.status });
-      const row = { id: 'S' + window.__sendReq.length, target: b.target, kind: 'sent', body: b.body, created_by: 'me@x.com', created_at: new Date().toISOString(), mail: Object.assign({ from: 'jibun@fwd-mail.com', name: '自分（JCT）', to: b.to, cc: b.cc, subject: b.subject, n: b.to.length + b.cc.length, foot: '――\n署名テスト' }, b.files ? { files: b.files.map((f, i) => ({ n: f.n || 'inv.pdf', s: 10, t: 'application/pdf', p: f.p || 'out/q_B1/x/' + i })) } : {}, b.quote ? { quoted: '2026年12月13日(日) 10:00 山田 <yamada@cust.jp>:\n> 元の本文' } : {}) };
+      const row = { id: 'S' + window.__sendReq.length, target: b.target, kind: 'sent', body: b.body, created_by: 'me@x.com', created_at: new Date().toISOString(), mail: Object.assign({ from: 'jibun@fwd-mail.com', name: '自分（JCT）', to: b.to, cc: b.cc, subject: b.subject, n: b.to.length + b.cc.length, foot: '――\n署名テスト' }, b.files ? { files: b.files.map((f, i) => ({ n: f.n || 'inv.pdf', s: 10, t: 'application/pdf', p: f.p || 'out/q_B1/x/' + i })) } : {}, b.quote ? { quoted: '2026年12月13日(日) 10:00 山田 <yamada@cust.jp>:\n> 元の本文' } : {}, b.html ? { html: b.html } : {}, b.bcc ? { bcc: b.bcc } : {}) };
       return new Response(JSON.stringify({ ok: true, row, left: { mine: 39, team: 89 } }), { status: 200 });
     };
   });
@@ -226,10 +234,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(200);
   ok('送信：宛先が空なら送らずに案内', /宛先を入れてください/.test(await txt('#omcComp .omc-comp-err') || '') && (await p.evaluate(() => window.__sendReq.length)) === 0);
   await click('#omcList .omc-m[data-id="M1"] [data-omc="reply"]'); await p.waitForTimeout(300);
-  ok('送信：返信は宛先・件名が入る', (await p.inputValue('#omcComp [data-cf="to"]')) === 'yamada@cust.jp' && (await p.inputValue('#omcComp [data-cf="subject"]')) === 'Re: ブッキング');
+  ok('送信：返信は宛先・件名が入る', (await chipVal(p, 'to')) === 'yamada@cust.jp' && (await p.inputValue('#omcComp [data-cf="subject"]')) === 'Re: ブッキング');
   ok('送信：宛先の候補にチャットの社外のアドレス（自分たちのドメインは出さない）', await p.evaluate(() => { const v = [...document.querySelectorAll('#omcAddrList option')].map(o => o.value); return v.includes('yamada@cust.jp') && !v.some(x => /fwd-mail\.com$/.test(x)); }));
   ok('引用：返信では「前のメールを引用する」が最初からオン', await p.evaluate(() => { const c = document.getElementById('omcQuote'); return !!c && c.checked; }) && /「&gt;」付き|「>」付き/.test(await txt('#omcComp .omc-qopt') || ''), await txt('#omcComp .omc-qopt'));
-  ok('引用：返信元のメールの中身を見られる（畳んで始まる）', !!(await p.$('#omcComp .omc-q-pv')) && !(await p.evaluate(() => document.querySelector('#omcComp .omc-q-pv').open)));
+  ok('引用：書く欄の下に元のメッセージ（差出人・件名・本文）を灰色で見せる', /元のメッセージ/.test(await txt('#omcComp .omc-qv') || '') && /差出人: 山田 <yamada@cust\.jp>/.test(await txt('#omcComp .omc-qv') || '') && /件名: (Re: )?ブッキング/.test(await txt('#omcComp .omc-qv') || ''), await txt('#omcComp .omc-qv'));
   await p.fill('#omcComp [data-cf="body"]', 'ご連絡ありがとうございます。'); await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(300);
   ok('送信：送る前に確認（取り消せない旨）', /このメールを送りますか/.test(await txt('.confirm-overlay') || '') && /取り消せません/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
   ok('引用：送る前の確認に「前のメールの引用を付けます」', /前のメールの引用を付けます/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
@@ -247,21 +255,66 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('引用：外したら確認にも出さない', !/前のメールの引用/.test(await txt('.confirm-overlay') || ''));
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /送信する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
   { const r = await p.evaluate(() => window.__sendReq[window.__sendReq.length - 1]); ok('引用：外したら quote を渡さない', r && r.body === '引用なし' && r.quote === undefined, r); }
+  // ✍ 書く欄を Outlook に近づける（2026-12）：書式の帯・札・BCC・転送・ショートカット・自動の下書き
+  {
+    await click('#omcList .omc-m[data-id="M1"] [data-omc="reply"]'); await p.waitForTimeout(300);
+    ok('書式：道具の帯（太字・文字の色・箇条書き・リンク）と本文の欄', !!(await p.$('#omcComp .omc-tb [data-c="bold"]')) && !!(await p.$('#omcComp .omc-tb [data-p="color"]')) && !!(await p.$('#omcComp .omc-tb [data-c="insertUnorderedList"]')) && !!(await p.$('#omcComp .omc-tb [data-c="link"]')) && await p.evaluate(() => document.querySelector('#omcComp .omc-ed').isContentEditable));
+    await p.click('#omcComp .omc-ed'); await p.keyboard.type('よろしく'); await p.keyboard.press('Shift+Home');
+    await p.click('#omcComp .omc-tb [data-c="bold"]'); await p.waitForTimeout(100);
+    ok('書式：選んで［B］で太字・ボタンが押された見た目', /<b>よろしく<\/b>|font-weight: ?bold/.test(await p.evaluate(() => document.querySelector('#omcComp .omc-ed').innerHTML)) && await p.evaluate(() => document.querySelector('#omcComp .omc-tb [data-c="bold"]').classList.contains('is-on')), await p.evaluate(() => document.querySelector('#omcComp .omc-ed').innerHTML));
+    await p.keyboard.press('End');
+    await p.evaluate(() => { const ed = document.querySelector('#omcComp .omc-ed'); const dt = new DataTransfer(); dt.setData('text/html', '<table><tr><td onclick="x()">A</td><td>B</td></tr></table><img src="x" onerror="alert(1)"><script>alert(2)</script>'); ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
+    await p.waitForTimeout(150);
+    { const h = await p.evaluate(() => document.querySelector('#omcComp .omc-ed').innerHTML);
+      ok('貼り付け：表はそのまま・画像・スクリプト・onclick は外す', /<table/.test(h) && />A<\/td>/.test(h) && !/onclick|onerror|<img|<script/.test(h), h); }
+    await click('#omcComp [data-omc="bcctog"]'); await p.waitForTimeout(150);
+    await p.fill('#omcComp [data-cfq="bcc"]', 'boss@x.com;'); await p.waitForTimeout(100);
+    if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'editor-reply' + (W < 760 ? '-phone' : '') + '.png') });   // 画面の写真（SHOT=フォルダ）
+    ok('BCC：［BCC］で欄が出て、「;」で札になる', (await chipVal(p, 'bcc')) === 'boss@x.com' && (await p.inputValue('#omcComp [data-cfq="bcc"]')) === '');
+    await p.fill('#omcComp [data-cfq="cc"]', 'Tanaka <TANAKA@x.com>'); await p.press('#omcComp [data-cfq="cc"]', 'Enter');
+    ok('札：Enter で札にする', /TANAKA@x\.com|tanaka@x\.com/i.test(await chipVal(p, 'cc')), await chipVal(p, 'cc'));
+    await p.fill('#omcComp [data-cfq="cc"]', 'わるい'); await p.press('#omcComp [data-cfq="cc"]', 'Enter');
+    ok('札：形のおかしいアドレスは赤い札', !!(await p.$('#omcComp [data-chips="cc"] .omc-chip.is-bad')));
+    await p.focus('#omcComp [data-cfq="cc"]'); await p.keyboard.press('Backspace'); await p.waitForTimeout(80);
+    ok('札：空の欄で Backspace を押すと最後の札を直せる', (await p.inputValue('#omcComp [data-cfq="cc"]')) === 'わるい' && !(await p.$('#omcComp [data-chips="cc"] .omc-chip.is-bad')), [await p.inputValue('#omcComp [data-cfq="cc"]'), await chipVal(p, 'cc')]);
+    await p.fill('#omcComp [data-cfq="cc"]', '');
+    await p.focus('#omcComp .omc-ed'); await p.keyboard.press('Control+Enter'); await p.waitForTimeout(300);
+    ok('ショートカット：Ctrl＋Enter で送る前の確認（BCC も出る）', /BCC：boss@x\.com/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
+    await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /送信する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
+    { const r = await p.evaluate(() => window.__sendReq[window.__sendReq.length - 1]);
+      ok('書式：送ったメールはチャットでも書式のまま・BCC も出す', await p.evaluate(() => [...document.querySelectorAll('#omcList .omc-m.is-sent')].some(li => li.querySelector('.omc-body.is-html table') && /BCC：boss@x\.com/.test(li.textContent))));
+      ok('書式：関数に bcc・html（きれいにしたもの）・文字だけの本文を渡す', r && JSON.stringify(r.bcc) === '["boss@x.com"]' && /<b>よろしく<\/b>|font-weight/.test(r.html || '') && /<table/.test(r.html || '') && /^よろしく/.test(r.body) && /A\tB/.test(r.body), r); }
+    // ➡ 転送
+    ok('転送：届いたメールに［➡ 転送］', !!(await p.$('#omcList .omc-m[data-id="M2"] [data-omc="fwd"]')));
+    await click('#omcList .omc-m[data-id="M2"] [data-omc="fwd"]'); await p.waitForTimeout(300);
+    if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'editor-forward' + (W < 760 ? '-phone' : '') + '.png') });
+    ok('転送：宛先は空・件名は FW:・本文に元のメール・届いた添付を最初から付ける', (await chipVal(p, 'to')) === '' && /^FW: /.test(await p.inputValue('#omcComp [data-cf="subject"]')) && /Original Message/.test(await txt('#omcComp .omc-ed') || '') && /差出人:/.test(await txt('#omcComp .omc-ed') || '') && /inv\.pdf/.test(await txt('#omcComp .omc-att-list') || '') && /転送を書く/.test(await txt('#omcComp .omc-comp-h') || ''), [await p.inputValue('#omcComp [data-cf="subject"]'), await txt('#omcComp .omc-att-list')]);
+    // ⤢ 広げる・Esc で下書きを残して閉じる・自動の下書き
+    await click('#omcComp [data-omc="cmax"]'); await p.waitForTimeout(100);
+    ok('広げる：［⤢ 広げる］で書く欄が画面いっぱい', await p.evaluate(() => { const c = document.getElementById('omcComp'); return c.classList.contains('is-max') && getComputedStyle(c).position === 'fixed'; }));
+    await p.focus('#omcComp [data-cf="subject"]'); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    ok('Esc：書く欄だけ閉じる（チャットは開いたまま・下書きを残す）', await p.evaluate(() => document.getElementById('omcComp').hidden && !document.getElementById('omcModal').hidden));
+    ok('自動の下書き：この端末に残す', await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('omcDrafts_v1') || '{}')['q:B1']; return !!d && d.k === 'f:M2'; }));
+    await click('#omcList .omc-m[data-id="M2"] [data-omc="fwd"]'); await p.waitForTimeout(250);
+    ok('自動の下書き：もう一度［➡ 転送］で続きから', /^FW: /.test(await p.inputValue('#omcComp [data-cf="subject"]')) && /Original Message/.test(await txt('#omcComp .omc-ed') || ''));
+    await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150);
+    ok('自動の下書き：✕（捨てる）で消える', await p.evaluate(() => !JSON.parse(localStorage.getItem('omcDrafts_v1') || '{}')['q:B1']));
+  }
   { const n = await p.evaluate(() => window.__sendReq.length); await click('#omcNewBtn'); await p.waitForTimeout(250);
     ok('引用：新しく書くメールには引用の欄が無い', !(await p.$('#omcComp #omcQuote'))); await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150); void n; }
   await p.evaluate(() => { window.__sendReply = { status: 502, body: { ok: false, error: 'domain_unverified' } }; });
   await click('#omcNewBtn'); await p.waitForTimeout(250);
-  await p.fill('#omcComp [data-cf="to"]', 'sato@cust2.jp'); await p.fill('#omcComp [data-cf="subject"]', 'お見積'); await p.fill('#omcComp [data-cf="body"]', '本文');
+  await setAddr(p, 'to', 'sato@cust2.jp'); await p.fill('#omcComp [data-cf="subject"]', 'お見積'); await p.fill('#omcComp [data-cf="body"]', '本文');
   await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(250);
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /送信する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
-  ok('送信：失敗したら理由を日本語で（入力は残す）', /送信用ドメインの確認/.test(await txt('#omcComp .omc-comp-err') || '') && (await p.inputValue('#omcComp [data-cf="to"]')) === 'sato@cust2.jp', await txt('#omcComp .omc-comp-err'));
+  ok('送信：失敗したら理由を日本語で（入力は残す）', /送信用ドメインの確認/.test(await txt('#omcComp .omc-comp-err') || '') && (await chipVal(p, 'to')) === 'sato@cust2.jp', await txt('#omcComp .omc-comp-err'));
   await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150);
   ok('送信：［やめる］で閉じる', await p.evaluate(() => document.getElementById('omcComp').hidden));
   // ↩↩ 全員に返信（Outlook と同じ）
   ok('全員に返信：ほかの宛先がいるメールに［↩↩ 全員に返信］', !!(await p.$('#omcList .omc-m[data-id="M1"] [data-omc="replyall"]')));
   await click('#omcList .omc-m[data-id="M1"] [data-omc="replyall"]'); await p.waitForTimeout(300);
-  ok('全員に返信：差出人は宛先、ほかの人は CC（案件のアドレスは外す）', (await p.inputValue('#omcComp [data-cf="to"]')) === 'yamada@cust.jp' && (await p.inputValue('#omcComp [data-cf="cc"]')) === 'tanaka@x.com' && /全員に返信を書く/.test(await txt('#omcComp .omc-comp-h') || ''), await p.inputValue('#omcComp [data-cf="cc"]'));
-  ok('全員に返信：宛先・CC の一覧を出す', /yamada@cust\.jp/.test(await txt('#omcComp #omcRcpt') || '') && /tanaka@x\.com/.test(await txt('#omcComp #omcRcpt') || ''), await txt('#omcComp #omcRcpt'));
+  ok('全員に返信：差出人は宛先、ほかの人は CC（案件のアドレスは外す）', (await chipVal(p, 'to')) === 'yamada@cust.jp' && (await chipVal(p, 'cc')) === 'tanaka@x.com' && /全員に返信を書く/.test(await txt('#omcComp .omc-comp-h') || ''), await chipVal(p, 'cc'));
+  ok('全員に返信：宛先・CC を札で出す', /yamada@cust\.jp/.test(await txt('#omcComp [data-chips="to"]') || '') && /tanaka@x\.com/.test(await txt('#omcComp [data-chips="cc"]') || ''), await txt('#omcComp .omc-cfs'));
   await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150);
   { const r = await p.evaluate(() => window.opsReplyAll({ from: 'A@cust.jp', to: ['c-k7f3q9x2ab@fwd-mail.com', 'me@x.com', 'b@cust.jp', 'jibun@fwd-mail.com'], cc: ['B@cust.jp', 'c@sv.jp', 'boss@jctyo.co.jp', 'd@sv.jp'] }, { domain: 'fwd-mail.com', self: ['me@x.com', 'boss@jctyo.co.jp'], max: 3 }));
     ok('全員に返信：自分・自分の会社アドレス・受け取り用ドメイン・重なりを外し、上限を超えたら外した数', JSON.stringify(r) === JSON.stringify({ to: ['a@cust.jp'], cc: ['b@cust.jp', 'c@sv.jp'], cut: 1 }), r); }
@@ -301,7 +354,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('添付：届いた添付の一覧（名前・差出人）', /inv\.pdf/.test(await txt('#omcComp .omc-att-pick') || '') && /山田/.test(await txt('#omcComp .omc-att-pick') || ''), await txt('#omcComp .omc-att-pick'));
   await click('#omcComp [data-omc="attmail"]'); await p.waitForTimeout(150);
   ok('添付：届いた添付を選ぶと一覧に入る', /inv\.pdf/.test(await txt('#omcComp .omc-att-list') || '') && /届いた添付/.test(await txt('#omcComp .omc-att-list') || '') && (await p.evaluate(() => document.querySelector('#omcComp [data-omc="attmail"]').getAttribute('aria-pressed'))) === 'true');
-  await p.fill('#omcComp [data-cf="to"]', 'sato@cust2.jp'); await p.fill('#omcComp [data-cf="subject"]', '書類'); await p.fill('#omcComp [data-cf="body"]', '書類をお送りします。');
+  await setAddr(p, 'to', 'sato@cust2.jp'); await p.fill('#omcComp [data-cf="subject"]', '書類'); await p.fill('#omcComp [data-cf="body"]', '書類をお送りします。');
   await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(250);
   ok('添付：送る前の確認に付けたファイル', /添付：見積書\.pdf、inv\.pdf（2 個/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
   ok('会社名：送る前の確認に会社名つきの送信元・自動の CC・署名', /送信元：自分（JCT）（株式会社テスト）/.test(await txt('.confirm-overlay') || '') && /自動で CC：jibun@jctyo\.co\.jp/.test(await txt('.confirm-overlay') || '') && /署名と案内文を付けます/.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
@@ -326,7 +379,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // Esc はチャットだけ閉じる（チェックリストは開いたまま）
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   ok('Esc でチャットだけ閉じる', await p.evaluate(() => document.getElementById('omcModal').hidden && !document.getElementById('opmModal').hidden));
-  ok('閉じると帯の件数が更新（7 件＝送ったメールも数える）', /7 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('閉じると帯の件数が更新（8 件＝送ったメールも数える）', /8 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
   ok('箱に最新の 1 件（だれ・いつ・1 行）', await p.evaluate(() => { const l = document.querySelector('#opmModal .omc-bar .omc-bar-last'); return !!l && !!l.querySelector('.omc-bar-who').textContent.trim() && /\d+\/\d+ \d\d:\d\d/.test(l.querySelector('small').textContent); }), await txt('#opmModal .omc-bar'));
 
   // 止める → また受け取る
@@ -477,7 +530,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(600);
     await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(600);
     const wc = id => T('#omcList .omc-m[data-id="' + id + '"] .omc-wl');
-    ok('差出人：マスターの担当者（お客様）', /🙋 お客様：X社 山田 太郎 様/.test(await wc('W1') || '') && /送信元 OK/.test(await wc('W1') || ''), await wc('W1'));
+    ok('差出人：マスターの担当者（お客様・輸出の案件はシッパーの目安）', /🙋 お客様・シッパー：X社 山田 太郎 様/.test(await wc('W1') || '') && /送信元 OK/.test(await wc('W1') || ''), await wc('W1'));
     ok('差出人：同じドメインの会社（担当者は未登録）', /X社の方（加藤・担当者は未登録）/.test(await wc('W2') || ''), await wc('W2'));
     ok('差出人：自社のメンバー', /👤 自社：/.test(await wc('W3') || ''), await wc('W3'));
     ok('差出人：送信元の確認に失敗は ⛔ と注意', /送信元の確認に失敗/.test(await wc('W4') || '') && !!(await P.$('#omcList .omc-m[data-id="W4"] .omc-unk.is-spoof')));
@@ -503,16 +556,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
       ok('全員に返信：（差出人の試験）ボタンがある', canRA, await T('#omcList .omc-m[data-id="W14"] .omc-reply'));
       if (canRA) {
         await C('#omcList .omc-m[data-id="W14"] [data-omc="replyall"]'); await P.waitForTimeout(400);
-        const cv = await P.evaluate(() => document.querySelector('#omcComp [data-cf="cc"]').value);
+        const cv = await chipVal(P, 'cc');
         ok('全員に返信：CC に元の宛先・CC（自分は外す）', cv === 'kato@cust.jp, sato@y-unso.jp', cv);
         ok('全員に返信：お客様とサブコンが混ざると赤い警告', /お客様（X社）とサブコン（Y運送）/.test(await T('#omcComp .omc-mix') || ''), await T('#omcComp #omcRcpt'));
-        ok('全員に返信：ひとりずつ「お客様：X社」「サブコン：Y運送」の札', /サブコン：Y運送/.test(await T('#omcComp .omc-rcpt-l li.is-sv') || '') && /お客様：X社/.test(await T('#omcComp .omc-rcpt-l li.is-cust') || ''), await T('#omcComp #omcRcpt'));
+        ok('全員に返信：ひとりずつ「お客様：X社」「サブコン：Y運送」の札', /サブコン：Y運送/.test(await T('#omcComp .omc-chip.is-sv') || '') && /お客様：X社/.test(await T('#omcComp .omc-chip.is-cust') || ''), await T('#omcComp .omc-cfs'));
         ok('引用：混ざっていると「引用にも返信元のメールが入ります」と［引用を外す］', /引用にも返信元のメール/.test(await T('#omcComp .omc-mix.is-quote') || '') && !!(await P.$('#omcComp .omc-mix.is-quote [data-omc="qoff"]')), await T('#omcComp #omcRcpt'));
         await C('#omcComp .omc-mix.is-quote [data-omc="qoff"]'); await P.waitForTimeout(200);
         ok('引用：［引用を外す］でチェックが外れ、引用の警告が消える', await P.evaluate(() => !document.getElementById('omcQuote').checked) && !(await P.$('#omcComp .omc-mix.is-quote')) && !!(await P.$('#omcComp .omc-mix')));
-        await P.fill('#omcComp [data-cf="cc"]', 'kato@cust.jp'); await P.waitForTimeout(150);
-        ok('全員に返信：サブコンを外すと警告が消える（入力のたびに更新）', !(await P.$('#omcComp .omc-mix')) && /kato@cust\.jp/.test(await T('#omcComp #omcRcpt') || ''));
-        await P.fill('#omcComp [data-cf="cc"]', 'kato@cust.jp, sato@y-unso.jp'); await P.fill('#omcComp [data-cf="body"]', '本文');
+        await setAddr(P, 'cc', 'kato@cust.jp'); await P.waitForTimeout(150);
+        ok('全員に返信：サブコンを外すと警告が消える（入力のたびに更新）', !(await P.$('#omcComp .omc-mix')) && /kato@cust\.jp/.test(await T('#omcComp [data-chips="cc"]') || ''));
+        await setAddr(P, 'cc', 'kato@cust.jp, sato@y-unso.jp'); await P.fill('#omcComp [data-cf="body"]', '本文');
         await C('#omcComp [data-omc="csend"]'); await P.waitForTimeout(300);
         const cf = await T('.confirm-overlay');
         ok('全員に返信：送る前の確認にも混ざっている警告と札', /お客様（X社）とサブコン（Y運送）/.test(cf || '') && /sato@y-unso\.jp（サブコン：Y運送）/.test(cf || ''), cf);
@@ -542,7 +595,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const only = await P.evaluate(() => [...document.querySelectorAll('#omcList .omc-m')].map(x => x.dataset.id));
       ok('タブ：代理店だけ（お客様だけのメールは出さない）', only.includes('W7') && only.includes('W14') && !only.includes('W1') && !(await P.$('#omcList .omc-cols')), only);
       await C('#omcList .omc-m[data-id="W7"] [data-omc="reply"]'); await P.waitForTimeout(300);
-      await P.fill('#omcComp [data-cf="to"]', 'yamada@cust.jp'); await P.waitForTimeout(150);
+      await setAddr(P, 'to', 'yamada@cust.jp'); await P.waitForTimeout(150);
       ok('送る欄：代理店側のメールへの返信にお客様だけを入れると警告', /サブコン側のメールへの返信ですが.*お客様（X社）/.test(await T('#omcComp .omc-mix.is-side') || ''), await T('#omcComp #omcRcpt'));
       // Design 62：返信を書くと元のメールは 1 行に畳む・下書きを残して閉じる
       ok('Design 62：返信を書くあいだ、返信するメールは点線の 1 行（［開く ▾］）', await P.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="W7"]'); const o = li && li.querySelector('.omc-orig1'); return !!o && getComputedStyle(o).display !== 'none' && getComputedStyle(li.querySelector('.omc-body')).display === 'none'; }));
@@ -552,7 +605,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       await C('#omcComp .omc-comp-acts [data-omc="cdraft"]'); await P.waitForTimeout(200);
       ok('Design 62：［下書き］で書く欄を閉じる', await P.evaluate(() => document.getElementById('omcComp').hidden));
       await C('#omcList .omc-m[data-id="W7"] [data-omc="reply"]'); await P.waitForTimeout(250);
-      ok('Design 62：もう一度［↩ 返信］で下書きの続きから', (await P.evaluate(() => document.querySelector('#omcComp [data-cf="body"]').value)) === '下書きのテスト' && (await P.evaluate(() => document.querySelector('#omcComp [data-cf="to"]').value)) === 'yamada@cust.jp');
+      ok('Design 62：もう一度［↩ 返信］で下書きの続きから', (await P.evaluate(() => document.querySelector('#omcComp .omc-ed').innerText.trim())) === '下書きのテスト' && (await chipVal(P, 'to')) === 'yamada@cust.jp');
       ok('Design 62：一覧の上に［✉ 新規］・見出しに ⚙', await P.evaluate(() => !!document.querySelector('#omcModal .omc-lhead #omcNewBtn') && !!document.querySelector('#omcModal .omc-head #omcCfg [data-omc="cfg"]')));
       ok('Design 62：新着は数字だけの赤い丸（「新着」の文字なし）', await P.evaluate(() => [...document.querySelectorAll('#omcSides .omc-side-new')].every(x => /^\d+$/.test(x.textContent))));
       ok('サブコンの札は青（紫は代理店）', await P.evaluate(() => getComputedStyle(document.querySelector('#omcIdx .omc-ix[data-id="W7"] .omc-ix-tag.is-sv')).color === 'rgb(23, 92, 211)'));
@@ -585,7 +638,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await P.evaluate(() => { const n = document.getElementById('omcRegN'); n.value = '誰かさん'; }); await C('#omcList [data-omc="regsave"]'); await P.waitForTimeout(700);
     const md = await P.evaluate(() => window.__db.master_details.filter(x => x.field === 'customer' && x.value === 'X社').pop());   // 試験の偽物は upsert を足すだけなので、最後の行
     ok('登録：マスターの担当者にメールを足す', !!md && md.details.contacts.some(c => c.email === 'who@free.example' && c.name === '誰かさん'), md);
-    ok('登録：その場で「お客様：X社 誰かさん」と分かる', /お客様：X社 誰かさん/.test(await wc('W6') || ''), await wc('W6'));
+    ok('登録：その場で「お客様：X社 誰かさん」と分かる', /お客様(・シッパー)?：X社 誰かさん/.test(await wc('W6') || ''), await wc('W6'));
     // 自社として登録（会社のドメインごと・チームの設定 app_settings）
     ok('自社：登録の前は「だれか分かりません」', /だれか分かりません/.test(await wc('W8') || ''), await wc('W8'));
     await C('#omcList .omc-m[data-id="W8"] [data-omc="reg"]'); await P.waitForTimeout(200);
@@ -778,7 +831,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('別の案件：終わった案件に新しい件名（失注）', /この案件は「失注」です/.test(await T('#omcList .omc-m[data-id="X2"] .omc-stray') || ''), await T('#omcList .omc-m[data-id="X2"] .omc-stray'));
     ok('別の案件：AI の判断（理由と根拠）', /AI：別区間の新しい依頼/.test(await T('#omcList .omc-m[data-id="X3"] .omc-stray') || '') && /「ふつうのメール」/.test(await T('#omcList .omc-m[data-id="X3"] .omc-stray') || ''));
     ok('別の案件：移してきたメールに「どこから・だれが」', /「[^」]*輸入AIR案件」のチャットから移しました（田中/.test(await T('#omcList .omc-m[data-id="X4"] .omc-moved') || ''), await T('#omcList .omc-m[data-id="X4"] .omc-moved'));
-    ok('別の案件：印の無いメールにも［🔀 別の案件へ移す］', !!(await P.$('#omcList .omc-m[data-id="X4"] .omc-mv [data-omc="spick"]')) && !(await P.$('#omcList .omc-m[data-id="X1"] .omc-mv')));
+    ok('別の案件：印の無いメールにも［🔀 別の案件へ移す］', !!(await P.$('#omcList .omc-m[data-id="X4"] .omc-mv [data-omc="spick"]')) && !(await P.$('#omcList .omc-m[data-id="X1"] .omc-mv [data-omc="spick"]')));
     // ✓ この案件で合っている
     await C('#omcList .omc-m[data-id="X2"] [data-omc="sok"]'); await P.waitForTimeout(500);
     ok('合っている：関数に op=strayok を頼み、印が「確かめました」に変わる', (await P.evaluate(() => JSON.stringify(window.__inReq[0]))) === JSON.stringify({ op: 'strayok', id: 'X2' }) && /自分 が「この案件で合っている」と確かめました/.test(await T('#omcList .omc-m[data-id="X2"] .omc-moved.is-ok') || '') && !(await P.$('#omcList .omc-m[data-id="X2"] .omc-stray')), await T('#omcList .omc-m[data-id="X2"]'));
@@ -797,6 +850,50 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await okBtn(); await P.waitForTimeout(600);
     ok('選んで移す：選んだ案件へ移す', (await P.evaluate(() => JSON.stringify(window.__inReq[window.__inReq.length - 1]))) === JSON.stringify({ op: 'move', id: 'X4', to: 'q:B3' }) && !(await P.$('#omcList .omc-m[data-id="X4"]')));
     ok('ページのエラーなし（別の案件）', Q.errs.length === 0, Q.errs);
+    await Q.ctx.close();
+  }
+
+  // 🙏 お礼・了解だけのメールは畳んで 1 行に・新着／通知に数えない（2026-12）
+  {
+    const Q = await open(); const P = Q.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    await P.evaluate(() => {
+      window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com';
+      window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [], ai_off: false }];
+      const t = m => new Date(Date.now() - m * 60e3).toISOString();
+      const M = (id, body, mins, mail, ai) => ({ id, target: 'q:B1', kind: 'mail', body, created_by: 'yamada@cust.jp', created_at: t(mins), mail: Object.assign({ from: 'yamada@cust.jp', name: '山田', subject: 'Re: ブッキング', known: true, files: [] }, mail || {}), ai: ai || null });
+      window.__db.ops_chat = [
+        M('A0', 'ブッキングをお願いします。ETD 12/20 です。', 50),
+        M('A1', 'ありがとうございます。承知しました。', 40, { ack: { w: 'ありがと' } }),
+        M('A2', 'Well received with thanks.', 30, {}, { v: 1, sum: 'お礼', dls: [], steps: [], ack: true }),
+        M('A3', 'ありがとうございます。', 20, { ack: { w: 'ありがと' }, files: [{ n: 'inv.pdf', s: 10, p: 'x' }] }),
+        M('A4', '本船が決まりました。', 10),
+      ];
+      window.__inReq = [];
+      const of = window.fetch;
+      window.fetch = async (u, init) => {
+        if (!String(u).includes('/functions/v1/ops-mail-in')) return of(u, init);
+        const b = JSON.parse(init.body); window.__inReq.push(b);
+        const r = window.__db.ops_chat.find(x => x.id === b.id);
+        r.mail = Object.assign({}, r.mail); if (b.v === 'auto') delete r.mail.ackSet; else r.mail.ackSet = { v: b.v, by: 'me@x.com', at: new Date().toISOString() };
+        return new Response(JSON.stringify({ ok: true, mail: r.mail }), { status: 200 });
+      };
+    });
+    ok('お礼：OpsSender.isAck（言葉・AI・添付／急ぎ／手で決めたもの）', await P.evaluate(() => { const I = window.OpsSender.isAck; return I({ ack: { w: 'x' } }) && I({}, { ack: true }) && !I({ ack: { w: 'x' }, files: [{}] }) && !I({ ack: { w: 'x' }, urg: { w: '至急' } }) && !I({ ack: { w: 'x' }, ackSet: { v: 'no' } }) && I({ ackSet: { v: 'yes' } }) && !I({}); }));
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+    const ids = await P.evaluate(() => [...document.querySelectorAll('#omcIdx .omc-ix[data-id]')].map(x => x.dataset.id));
+    ok('お礼：一覧では畳んで 1 行（添付のあるものは畳まない）', JSON.stringify(ids) === JSON.stringify(['A4', 'A3', 'A0']) && /お礼・了解だけのメール 2 通/.test(await T('#omcIdx .omc-ix-ack') || ''), [ids, await T('#omcIdx .omc-ix-ack')]);
+    ok('お礼：いちばん新しいふつうのメールを選ぶ', await P.evaluate(() => document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id === 'A4'));
+    await C('#omcIdx .omc-ix-ack'); await P.waitForTimeout(250);
+    ok('お礼：押すと開き、札「🙏 お礼」', (await P.evaluate(() => document.querySelectorAll('#omcIdx .omc-ix[data-id]').length)) === 5 && /🙏 お礼/.test(await T('#omcIdx .omc-ix[data-id="A1"]') || ''));
+    await C('#omcIdx .omc-ix[data-id="A1"]'); await P.waitForTimeout(250);
+    ok('お礼：読む欄に「畳んでいます」と［お礼ではない］', /お礼・了解だけのメールとして畳んでいます/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ack') || '') && /「ありがと」/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ack') || ''), await T('#omcList .omc-m[data-id="A1"] .omc-ack'));
+    await C('#omcList .omc-m[data-id="A1"] [data-omc="ackset"]'); await P.waitForTimeout(400);
+    ok('お礼：［お礼ではない］で関数に op=ack・v=no を頼み、ふつうのメールに戻る', (await P.evaluate(() => JSON.stringify(window.__inReq[0]))) === JSON.stringify({ op: 'ack', id: 'A1', v: 'no' }) && !(await P.$('#omcList .omc-m[data-id="A1"] .omc-ack')) && /お礼・了解だけのメール 1 通/.test(await T('#omcIdx .omc-ix-ack') || ''));
+    await C('#omcList .omc-m[data-id="A1"] [data-omc="ackset"][data-v="yes"]'); await P.waitForTimeout(400);
+    ok('お礼：ふつうのメールの［⋯］から「お礼・了解だけにする」', (await P.evaluate(() => JSON.stringify(window.__inReq[1]))) === JSON.stringify({ op: 'ack', id: 'A1', v: 'yes' }) && /自分 が「お礼・了解だけ」にしました/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ack') || ''), await T('#omcList .omc-m[data-id="A1"] .omc-ack'));
+    ok('ページのエラーなし（お礼）', Q.errs.length === 0, Q.errs);
     await Q.ctx.close();
   }
 
@@ -971,6 +1068,37 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await B.ctx.close();
   }
 
+  // 🎭 この案件での役（2026-12・ops_mailboxes.roles）
+  {
+    const Q = await open({ md: [{ field: 'customer', value: 'A社', details: { contacts: [{ name: '青木', email: 'aoki@a-sha.co.jp' }] } }] }); const P = Q.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    await P.evaluate(() => {
+      window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com';
+      window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [], ai_off: false, roles: {} }];
+      window.__db.ops_chat = [{ id: 'R1', target: 'q:B1', kind: 'mail', body: '空きはありますか', created_by: 'aoki@a-sha.co.jp', created_at: new Date().toISOString(),
+        mail: { from: 'aoki@a-sha.co.jp', name: '青木', subject: '船の空き', known: true, files: [], auth: { spf: 'pass', dkim: 'pass', dmarc: 'pass', ok: true } } }];
+    });
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+    ok('役：関係者でないときの注意に［🎭 この案件での役を決める］', /この案件のお客様・サブコンに、この会社が入っていません/.test(await T('#omcList .omc-m[data-id="R1"] .omc-warns') || '') && !!(await P.$('#omcList .omc-m[data-id="R1"] .omc-warns [data-omc="role"]')));
+    ok('役：⋯ の中にも［🎭 この案件での役を変える］', !!(await P.$('#omcList .omc-m[data-id="R1"] .omc-more [data-omc="role"]')));
+    await C('#omcList .omc-m[data-id="R1"] .omc-more [data-omc="role"]'); await P.waitForTimeout(300);
+    ok('役：お客様・代理店・サブコンを選ぶ欄（このアドレスだけ／@ドメインの人みんな）', await P.evaluate(() => { const f = document.querySelector('#omcList .omc-m[data-id="R1"] .omc-role'); return !!f && f.querySelectorAll('.omc-role-b [data-omc="roleset"]').length === 3 && f.querySelectorAll('.omc-role-st [data-omc="roleset"]').length === 5 && /@a-sha\.co\.jp の人みんな/.test(f.textContent); }));
+    await P.evaluate(() => { document.querySelector('#omcModal input[name="omcRoleSc"][value="dom"]').checked = true; });
+    await C('#omcList .omc-m[data-id="R1"] .omc-role [data-omc="roleset"][data-f="sv"]'); await P.waitForTimeout(500);
+    ok('役：ドメインごとに保存（ops_mailboxes.roles）', await P.evaluate(() => JSON.stringify(window.__db.ops_mailboxes[0].roles)) === JSON.stringify({ '@a-sha.co.jp': 'sv' }), await P.evaluate(() => window.__db.ops_mailboxes[0].roles));
+    const tx = await T('#omcList .omc-m[data-id="R1"] .omc-flow');
+    ok('役：札が「サブコン：A社…（この案件で指定）」、関係者の注意は消える', /🚚 ?サブコン：A社 青木/.test(tx || '') && /この案件で指定/.test(tx) && !/この会社が入っていません/.test(await T('#omcList .omc-m[data-id="R1"]') || ''), tx);
+    await C('#omcList .omc-m[data-id="R1"] .omc-more [data-omc="role"]'); await P.waitForTimeout(300);
+    await P.evaluate(() => { document.querySelector('#omcModal input[name="omcRoleSc"][value="addr"]').checked = true; });
+    await C('#omcList .omc-m[data-id="R1"] .omc-role [data-omc="roleset"][data-f="customer:consignee"]'); await P.waitForTimeout(500);
+    ok('役：お客様の立場（このアドレスだけ・前のドメインの決まりは外す）', await P.evaluate(() => JSON.stringify(window.__db.ops_mailboxes[0].roles)) === JSON.stringify({ 'aoki@a-sha.co.jp': 'customer:consignee' }) && /🙋 ?お客様・コンサイニー：A社 青木/.test(await T('#omcList .omc-m[data-id="R1"] .omc-flow') || ''), await T('#omcList .omc-m[data-id="R1"] .omc-flow'));
+    await C('#omcList .omc-m[data-id="R1"] .omc-more [data-omc="role"]'); await P.waitForTimeout(300);
+    await C('#omcList .omc-m[data-id="R1"] .omc-role [data-omc="roleset"][data-f=""]'); await P.waitForTimeout(500);
+    ok('役：［自動に戻す］で消える', await P.evaluate(() => JSON.stringify(window.__db.ops_mailboxes[0].roles)) === '{}' && /お客様(・[^：]+)?：A社/.test(await T('#omcList .omc-m[data-id="R1"] .omc-flow') || ''), [await P.evaluate(() => window.__db.ops_mailboxes[0].roles), await T('#omcList .omc-m[data-id="R1"] .omc-flow')]);
+    ok('ページのエラーなし（役）', Q.errs.length === 0, Q.errs);
+    await Q.ctx.close();
+  }
   await b.close(); srv.close();
   console.log(fails ? '\n❌ NG ' + fails + ' 件' : '\n✅ すべて OK');
   process.exit(fails ? 1 : 0);

@@ -292,6 +292,31 @@ export function urgentWord(subject: unknown, body: unknown): string {
   return '';
 }
 
+// 🙏 お礼・了解だけのメール（2026-12・ユーザーの選択「畳んで 1 行に・知らせない」）
+//   あいさつ・結び・署名を除いた中身が短く、お礼／了解／受け取りの言葉があり、頼みごと・質問・数字（日付・金額・本数）・URL・急ぎの言葉が無いもの。
+//   添付があるメール・自社の人のメールは対象外（呼ぶ側で）。返すのは見つけた言葉（無ければ ''）
+const ACK_WORD = /(ありがと|有難|有り難|感謝|承知|了解|かしこまりました|拝受|受領(いた)?しました|受け取りました|確認(いた)?しました|\bthanks?\b|\bthank you\b|\bnoted\b|well received|\backnowledged?\b|\breceived with thanks\b)/i;
+const ACK_SKIP_LINE = /^(.{0,40}(様|さま|御中|各位|殿|さん)[\s、,。:：]*$|(株式会社|有限会社|\(株\)|（株）).{0,30}$|お世話に|いつも|お疲れ|おつかれ|ご連絡(いただき|頂き)?ありがとう.{0,12}$|(引き続き|今後とも|何卒|なにとぞ)?.{0,16}(よろしく|宜しく)お願い.{0,12}$|以上.{0,6}$|取り急ぎ.{0,24}$|dear\b|hi\b|hello\b|(best|kind|warm)?\s*regards\b|sincerely\b|br,?$|thanks? (and|&) (best )?regards)/i;
+const ACK_NG = /[?？]|https?:\/\/|[0-9０-９]|ください|下さい|願います|頂けますか|いただけますか|頂けますでしょうか|いただけますでしょうか|ご確認|ご連絡ください|ご手配|ご教示|ご回答|お知らせください|教えて|でしょうか|\bplease\b|\bkindly\b|could you|can you|would you|\bneed\b|\brequire|\bconfirm\b|\badvise\b/i;
+export const ACK_MAX = 60;
+export function thanksOnly(subject: unknown, body: unknown): string {
+  const lines: string[] = [];
+  for (const raw of String(body == null ? '' : body).replace(/\r\n?/g, '\n').split('\n')) {
+    const l = raw.replace(/\s+/g, ' ').trim();
+    if (!l) continue;
+    if (/^([-―─━=＝_＿*＊~〜・]{3,}|--)\s*$/.test(l) || /^(tel|fax|mobile|mail|e-?mail|〒|phone|t:|m:)/i.test(l)) break;   // 署名はここから
+    if (/^>/.test(l)) continue;
+    if (ACK_SKIP_LINE.test(l)) continue;
+    lines.push(l);
+  }
+  const core = lines.join(' ');
+  if (!core || core.length > ACK_MAX) return '';
+  if (ACK_NG.test(core) || ACK_NG.test(String(subject == null ? '' : subject).replace(/^((re|fw|fwd)\s*[:：]\s*)+/i, '').replace(/[0-9０-９]/g, ''))) return '';
+  if (urgentWord(subject, core)) return '';
+  const m = core.match(ACK_WORD);
+  return m ? m[0].slice(0, 20) : '';
+}
+
 export function buildMailRow(p: {
   target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean; priorBodies?: unknown[]; teamFrom?: boolean;
 }): any {
@@ -326,6 +351,7 @@ export function buildMailRow(p: {
       replyTo: addrList(e.replyTo).slice(0, 5),   // ［返信］の行き先（差出人と違う会社ならすり替えの警告）
       pay: payChange(e.subject, sg.body),          // 振込先・口座の変更の話（警告・AI の自動反映をしない）
       urg: (() => { const w = p.teamFrom ? '' : urgentWord(e.subject, sg.body); return w ? { w } : undefined; })(),   // 急ぎの言葉（自社の人のメールは除く）
+      ack: (() => { const w = p.teamFrom || (p.files || []).length ? '' : thanksOnly(e.subject, sg.body); return w ? { w } : undefined; })(),   // 🙏 お礼・了解だけ（畳んで知らせない）
       qdrop: !!(p.dropQuoted && sp.quoted),
       sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
@@ -351,8 +377,18 @@ export const AI_MAX_STEPS = 60;
 // AI を使うか：AI 読み取りの共通設定（AI_OCR_ENABLED=1 と鍵）があり、OPS_MAIL_AI が 0 でないとき
 export function aiReadiness(get: (k: string) => string | undefined): { ready: boolean; model: string } {
   const on = (get('AI_OCR_ENABLED') || '').trim() === '1' && !!(get('ANTHROPIC_API_KEY') || '').trim() && (get('OPS_MAIL_AI') || '').trim() !== '0';
-  return { ready: on, model: (get('AI_OCR_MODEL') || '').trim() || 'claude-opus-5-5' };
+  return { ready: on, model: mailModel(get) };
 }
+// メールを読む・まとめは形の決まった短い答えなので Haiku 5.5（Opus の約 40 分の 1）。
+// 秘密の設定：AI_MAIL_MODEL＝メールだけ変える／AI_MODEL_LIGHT＝軽い読み取り全体（ai-ocr と共通）／AI_MODEL_TIERS=0＝使い分けをやめて AI_OCR_MODEL（元に戻す）
+export function mailModel(get: (k: string) => string | undefined): string {
+  const v = (k: string) => (get(k) || '').trim();
+  if (v('AI_MAIL_MODEL')) return v('AI_MAIL_MODEL');
+  if (v('AI_MODEL_TIERS') === '0') return v('AI_OCR_MODEL') || 'claude-opus-5-5';
+  return v('AI_MODEL_LIGHT') || 'claude-haiku-5-5';
+}
+// Haiku には「断られたら別のモデルへ回す」（server-side fallback）が無いので付けない
+export const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
 // メールアドレス・URL・電話番号・口座番号・カード番号・パスワードを伏せる（2026-12：口座・パスワードを追加）
 export function maskForAi(t: unknown): string {
   return String(t == null ? '' : t)
@@ -508,6 +544,7 @@ export const MAIL_AI_PROMPT = [
   '・other_case：このメールが、<case> の案件とは別の貨物・別の船積み・新しい見積依頼など、別の案件の話に見えるか。',
   '  はっきり別の話だと分かるときだけ likely=true にし、reason にそう思う理由（日本語 40 文字まで）、quote に根拠の文（本文のまま・80 文字まで）。',
   '  同じ案件の続き・分からないときは likely=false（reason・quote は空）。<case> が無いときは likely=false。',
+  '・thanks_only：お礼・了解・受け取りの連絡だけで、新しい情報（日付・数・条件）も、こちらへの頼みごと・質問も無いメールなら true。少しでも情報や頼みごとがあれば false。',
 ].join('\n');
 export const MAIL_AI_SCHEMA = {
   type: 'object',
@@ -528,8 +565,9 @@ export const MAIL_AI_SCHEMA = {
     other_case: { type: 'object', properties: {
       likely: { type: 'boolean' }, reason: { type: 'string' }, quote: { type: 'string' },
     }, required: ['likely', 'reason', 'quote'], additionalProperties: false },
+    thanks_only: { type: 'boolean' },
   },
-  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case'],
+  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only'],
   additionalProperties: false,
 };
 // AI に渡す文
@@ -547,7 +585,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any } {
+export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -579,7 +617,9 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): 
   const oc = o.other_case && typeof o.other_case === 'object' ? o.other_case : null;
   const oq = oc && oc.likely === true ? qOk(oc.quote) : '';
   const other = oq ? { why: squash(oc.reason).slice(0, 50), q: oq } : null;
-  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {});
+  // 🙏 お礼・了解だけ（書き出すものが何も無いときだけ）
+  const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other;
+  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, ack ? { ack: true } : {});
 }
 
 // ============================================================
@@ -661,4 +701,95 @@ export function parseAuth(headers: unknown): MailAuth {
   }
   out.ok = out.dmarc === 'pass' || (out.dkim === 'pass' && out.spf === 'pass');
   return out;
+}
+
+// ---------- 🛑 Claude API の「支出上限」「残高不足」を見分ける ----------
+// どちらも待っても直らない（月が変わるか、管理者が Claude Console で上限を上げる・入金するまで止まる）＝やり直さない。
+// 実際の返事（2026-12-15・関数ログ）：HTTP 400・invalid_request_error
+//   "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+// 残高不足は "Your credit balance is too low to access the Anthropic API. …"（400）。混み合い（レート制限）は 429 で別物。
+export type SpendLimit = { code: 'spend_limit' | 'no_credit'; until: string; message: string };
+export function spendLimitOf(e: unknown): SpendLimit | null {
+  if (!e || typeof e !== 'object') return null;
+  const x = e as { status?: unknown; message?: unknown };
+  const st = Number(x.status);
+  if (st !== 400 && st !== 402 && st !== 403) return null;
+  const msg = String(x.message == null ? '' : x.message);
+  if (/credit balance is too low/i.test(msg)) {
+    return { code: 'no_credit', until: '', message: 'AI のクレジット残高が足りないため、いまは使えません。管理者に連絡してください' };
+  }
+  if (!/usage limits?|spend(ing)? limit/i.test(msg)) return null;
+  let until = '', when = '';
+  const m = msg.match(/regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}):(\d{2}) UTC/i);
+  if (m) {
+    const d = new Date(m[1] + 'T' + m[2] + ':' + m[3] + ':00Z');
+    if (!isNaN(d.getTime())) {
+      until = d.toISOString();
+      const j = new Date(d.getTime() + 9 * 3600e3);   // 日本時間で見せる
+      when = '（再開の予定：' + j.getUTCFullYear() + '/' + (j.getUTCMonth() + 1) + '/' + j.getUTCDate() + ' ' + j.getUTCHours() + ':' + String(j.getUTCMinutes()).padStart(2, '0') + '）';
+    }
+  }
+  return { code: 'spend_limit', until, message: 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' + when };
+}
+
+// ---------- 使った量の記録（ai_usage_log・📊 使った量）に入れる 1 行 ----------
+// 中身（メール・まとめ）は入れない＝量と料金の目安だけ。料金は ai-ocr の PRICES と同じ（100 万トークンあたりの米ドル）。
+const MAIL_PRICES: Record<string, { in: number; out: number; cr: number; cw: number }> = {
+  'claude-opus-5-5': { in: 4, out: 20, cr: 0.20, cw: 5 },
+  'claude-opus-5': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.10, cw: 2.5 },
+  'claude-sonnet-5': { in: 2, out: 10, cr: 0.20, cw: 2.5 },
+  'claude-haiku-5-5': { in: 0.10, out: 0.50, cr: 0.01, cw: 0.125 },
+};
+export function mailUsageRow(r: any, fallbackModel: string, action: 'mailAi' | 'mailSummary', result: string, by: string) {
+  const n0 = (v: unknown) => { const x = Number(v); return isFinite(x) && x > 0 ? Math.round(x) : 0; };
+  const model = String((r && r.model) || fallbackModel || '').slice(0, 60);
+  const u = (r && r.usage && typeof r.usage === 'object') ? r.usage : {};
+  const its = Array.isArray(u.iterations) && u.iterations.length ? u.iterations : [u];   // 別のモデルへ回ったときは試した分を全部足す
+  let input = 0, output = 0, cr = 0, cw = 0, usd = 0, known = true;
+  for (const it of its) {
+    const i = n0(it.input_tokens), o = n0(it.output_tokens), c1 = n0(it.cache_read_input_tokens), c2 = n0(it.cache_creation_input_tokens);
+    input += i; output += o; cr += c1; cw += c2;
+    const p = MAIL_PRICES[String(it.model || model).replace(/-\d{8}$/, '')];
+    if (!p) known = false; else usd += (i * p.in + o * p.out + c1 * p.cr + c2 * p.cw) / 1e6;
+  }
+  return {
+    fn: 'ops-mail-in', action, result: String(result || 'ok').slice(0, 20), used_by: String(by || 'auto').toLowerCase().slice(0, 200), model,
+    input_tokens: input, output_tokens: output, cache_read: cr, cache_write: cw,
+    cost_usd: known ? Math.round(usd * 1e6) / 1e6 : null, rows: 0,
+  };
+}
+
+// ---------- 💰 人ごと・チームの月の上限（app_settings の ai_limits） ----------
+// 形：{"team": 25, "user": 4, "users": {"メール": 6}}（米ドルの目安・0 や空は「上限なし」）。書けるのは管理者だけ。
+// 今月の使った額は関数 ai_usage_budget（docs/sql/ai-usage.sql）が {team, mine} で返す。
+export type AiLimits = { team: number; user: number; users: Record<string, number> };
+export function limitsOf(v: unknown): AiLimits | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const num = (x: unknown) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const users: Record<string, number> = {};
+  if (o.users && typeof o.users === 'object' && !Array.isArray(o.users)) {
+    for (const [k, x] of Object.entries(o.users as Record<string, unknown>)) { const n = num(x); if (n) users[k.trim().toLowerCase()] = n; }
+  }
+  const lim = { team: num(o.team), user: num(o.user), users };
+  return lim.team || lim.user || Object.keys(users).length ? lim : null;
+}
+export type OverBudget = { code: 'team_limit' | 'user_limit'; message: string; limit: number; used: number };
+const _usd = (n: number) => '$' + (Math.round(n * 100) / 100).toString();
+// 上限に届いていれば理由を返す（届いていなければ null）。email が 'auto'（自動の読み取り）はチームの上限だけ見る
+export function overBudget(lim: AiLimits | null, b: unknown, email: string, opt: { user?: boolean } = {}): OverBudget | null {
+  if (!lim) return null;
+  const bb = (b && typeof b === 'object' ? b : {}) as { team?: unknown; mine?: unknown };
+  const team = Number(bb.team) || 0, mine = Number(bb.mine) || 0;
+  if (lim.team && team >= lim.team) {
+    return { code: 'team_limit', limit: lim.team, used: team, message: 'チームの今月の AI の上限（' + _usd(lim.team) + '）に達したため、来月 1 日まで使えません。管理者に連絡してください' };
+  }
+  const who = String(email || '').toLowerCase();
+  if (opt.user === false || !who || who === 'auto') return null;
+  const my = lim.users[who] || lim.user;
+  if (my && mine >= my) {
+    return { code: 'user_limit', limit: my, used: mine, message: 'あなたの今月の AI の上限（' + _usd(my) + '）に達したため、来月 1 日まで使えません。続けて使うときは管理者に上限を上げてもらってください' };
+  }
+  return null;
 }

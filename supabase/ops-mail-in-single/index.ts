@@ -319,6 +319,31 @@ function urgentWord(subject: unknown, body: unknown): string {
   return '';
 }
 
+// 🙏 お礼・了解だけのメール（2026-12・ユーザーの選択「畳んで 1 行に・知らせない」）
+//   あいさつ・結び・署名を除いた中身が短く、お礼／了解／受け取りの言葉があり、頼みごと・質問・数字（日付・金額・本数）・URL・急ぎの言葉が無いもの。
+//   添付があるメール・自社の人のメールは対象外（呼ぶ側で）。返すのは見つけた言葉（無ければ ''）
+const ACK_WORD = /(ありがと|有難|有り難|感謝|承知|了解|かしこまりました|拝受|受領(いた)?しました|受け取りました|確認(いた)?しました|\bthanks?\b|\bthank you\b|\bnoted\b|well received|\backnowledged?\b|\breceived with thanks\b)/i;
+const ACK_SKIP_LINE = /^(.{0,40}(様|さま|御中|各位|殿|さん)[\s、,。:：]*$|(株式会社|有限会社|\(株\)|（株）).{0,30}$|お世話に|いつも|お疲れ|おつかれ|ご連絡(いただき|頂き)?ありがとう.{0,12}$|(引き続き|今後とも|何卒|なにとぞ)?.{0,16}(よろしく|宜しく)お願い.{0,12}$|以上.{0,6}$|取り急ぎ.{0,24}$|dear\b|hi\b|hello\b|(best|kind|warm)?\s*regards\b|sincerely\b|br,?$|thanks? (and|&) (best )?regards)/i;
+const ACK_NG = /[?？]|https?:\/\/|[0-9０-９]|ください|下さい|願います|頂けますか|いただけますか|頂けますでしょうか|いただけますでしょうか|ご確認|ご連絡ください|ご手配|ご教示|ご回答|お知らせください|教えて|でしょうか|\bplease\b|\bkindly\b|could you|can you|would you|\bneed\b|\brequire|\bconfirm\b|\badvise\b/i;
+const ACK_MAX = 60;
+function thanksOnly(subject: unknown, body: unknown): string {
+  const lines: string[] = [];
+  for (const raw of String(body == null ? '' : body).replace(/\r\n?/g, '\n').split('\n')) {
+    const l = raw.replace(/\s+/g, ' ').trim();
+    if (!l) continue;
+    if (/^([-―─━=＝_＿*＊~〜・]{3,}|--)\s*$/.test(l) || /^(tel|fax|mobile|mail|e-?mail|〒|phone|t:|m:)/i.test(l)) break;   // 署名はここから
+    if (/^>/.test(l)) continue;
+    if (ACK_SKIP_LINE.test(l)) continue;
+    lines.push(l);
+  }
+  const core = lines.join(' ');
+  if (!core || core.length > ACK_MAX) return '';
+  if (ACK_NG.test(core) || ACK_NG.test(String(subject == null ? '' : subject).replace(/^((re|fw|fwd)\s*[:：]\s*)+/i, '').replace(/[0-9０-９]/g, ''))) return '';
+  if (urgentWord(subject, core)) return '';
+  const m = core.match(ACK_WORD);
+  return m ? m[0].slice(0, 20) : '';
+}
+
 function buildMailRow(p: {
   target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean; priorBodies?: unknown[]; teamFrom?: boolean;
 }): any {
@@ -353,6 +378,7 @@ function buildMailRow(p: {
       replyTo: addrList(e.replyTo).slice(0, 5),   // ［返信］の行き先（差出人と違う会社ならすり替えの警告）
       pay: payChange(e.subject, sg.body),          // 振込先・口座の変更の話（警告・AI の自動反映をしない）
       urg: (() => { const w = p.teamFrom ? '' : urgentWord(e.subject, sg.body); return w ? { w } : undefined; })(),   // 急ぎの言葉（自社の人のメールは除く）
+      ack: (() => { const w = p.teamFrom || (p.files || []).length ? '' : thanksOnly(e.subject, sg.body); return w ? { w } : undefined; })(),   // 🙏 お礼・了解だけ（畳んで知らせない）
       qdrop: !!(p.dropQuoted && sp.quoted),
       sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
@@ -378,8 +404,18 @@ const AI_MAX_STEPS = 60;
 // AI を使うか：AI 読み取りの共通設定（AI_OCR_ENABLED=1 と鍵）があり、OPS_MAIL_AI が 0 でないとき
 function aiReadiness(get: (k: string) => string | undefined): { ready: boolean; model: string } {
   const on = (get('AI_OCR_ENABLED') || '').trim() === '1' && !!(get('ANTHROPIC_API_KEY') || '').trim() && (get('OPS_MAIL_AI') || '').trim() !== '0';
-  return { ready: on, model: (get('AI_OCR_MODEL') || '').trim() || 'claude-opus-5-5' };
+  return { ready: on, model: mailModel(get) };
 }
+// メールを読む・まとめは形の決まった短い答えなので Haiku 5.5（Opus の約 40 分の 1）。
+// 秘密の設定：AI_MAIL_MODEL＝メールだけ変える／AI_MODEL_LIGHT＝軽い読み取り全体（ai-ocr と共通）／AI_MODEL_TIERS=0＝使い分けをやめて AI_OCR_MODEL（元に戻す）
+function mailModel(get: (k: string) => string | undefined): string {
+  const v = (k: string) => (get(k) || '').trim();
+  if (v('AI_MAIL_MODEL')) return v('AI_MAIL_MODEL');
+  if (v('AI_MODEL_TIERS') === '0') return v('AI_OCR_MODEL') || 'claude-opus-5-5';
+  return v('AI_MODEL_LIGHT') || 'claude-haiku-5-5';
+}
+// Haiku には「断られたら別のモデルへ回す」（server-side fallback）が無いので付けない
+const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
 // メールアドレス・URL・電話番号・口座番号・カード番号・パスワードを伏せる（2026-12：口座・パスワードを追加）
 function maskForAi(t: unknown): string {
   return String(t == null ? '' : t)
@@ -535,6 +571,7 @@ const MAIL_AI_PROMPT = [
   '・other_case：このメールが、<case> の案件とは別の貨物・別の船積み・新しい見積依頼など、別の案件の話に見えるか。',
   '  はっきり別の話だと分かるときだけ likely=true にし、reason にそう思う理由（日本語 40 文字まで）、quote に根拠の文（本文のまま・80 文字まで）。',
   '  同じ案件の続き・分からないときは likely=false（reason・quote は空）。<case> が無いときは likely=false。',
+  '・thanks_only：お礼・了解・受け取りの連絡だけで、新しい情報（日付・数・条件）も、こちらへの頼みごと・質問も無いメールなら true。少しでも情報や頼みごとがあれば false。',
 ].join('\n');
 const MAIL_AI_SCHEMA = {
   type: 'object',
@@ -555,8 +592,9 @@ const MAIL_AI_SCHEMA = {
     other_case: { type: 'object', properties: {
       likely: { type: 'boolean' }, reason: { type: 'string' }, quote: { type: 'string' },
     }, required: ['likely', 'reason', 'quote'], additionalProperties: false },
+    thanks_only: { type: 'boolean' },
   },
-  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case'],
+  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only'],
   additionalProperties: false,
 };
 // AI に渡す文
@@ -574,7 +612,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any } {
+function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -606,7 +644,9 @@ function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: 
   const oc = o.other_case && typeof o.other_case === 'object' ? o.other_case : null;
   const oq = oc && oc.likely === true ? qOk(oc.quote) : '';
   const other = oq ? { why: squash(oc.reason).slice(0, 50), q: oq } : null;
-  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {});
+  // 🙏 お礼・了解だけ（書き出すものが何も無いときだけ）
+  const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other;
+  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, ack ? { ack: true } : {});
 }
 
 // ============================================================
@@ -689,6 +729,97 @@ function parseAuth(headers: unknown): MailAuth {
   out.ok = out.dmarc === 'pass' || (out.dkim === 'pass' && out.spf === 'pass');
   return out;
 }
+
+// ---------- 🛑 Claude API の「支出上限」「残高不足」を見分ける ----------
+// どちらも待っても直らない（月が変わるか、管理者が Claude Console で上限を上げる・入金するまで止まる）＝やり直さない。
+// 実際の返事（2026-12-15・関数ログ）：HTTP 400・invalid_request_error
+//   "You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."
+// 残高不足は "Your credit balance is too low to access the Anthropic API. …"（400）。混み合い（レート制限）は 429 で別物。
+type SpendLimit = { code: 'spend_limit' | 'no_credit'; until: string; message: string };
+function spendLimitOf(e: unknown): SpendLimit | null {
+  if (!e || typeof e !== 'object') return null;
+  const x = e as { status?: unknown; message?: unknown };
+  const st = Number(x.status);
+  if (st !== 400 && st !== 402 && st !== 403) return null;
+  const msg = String(x.message == null ? '' : x.message);
+  if (/credit balance is too low/i.test(msg)) {
+    return { code: 'no_credit', until: '', message: 'AI のクレジット残高が足りないため、いまは使えません。管理者に連絡してください' };
+  }
+  if (!/usage limits?|spend(ing)? limit/i.test(msg)) return null;
+  let until = '', when = '';
+  const m = msg.match(/regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}):(\d{2}) UTC/i);
+  if (m) {
+    const d = new Date(m[1] + 'T' + m[2] + ':' + m[3] + ':00Z');
+    if (!isNaN(d.getTime())) {
+      until = d.toISOString();
+      const j = new Date(d.getTime() + 9 * 3600e3);   // 日本時間で見せる
+      when = '（再開の予定：' + j.getUTCFullYear() + '/' + (j.getUTCMonth() + 1) + '/' + j.getUTCDate() + ' ' + j.getUTCHours() + ':' + String(j.getUTCMinutes()).padStart(2, '0') + '）';
+    }
+  }
+  return { code: 'spend_limit', until, message: 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' + when };
+}
+
+// ---------- 使った量の記録（ai_usage_log・📊 使った量）に入れる 1 行 ----------
+// 中身（メール・まとめ）は入れない＝量と料金の目安だけ。料金は ai-ocr の PRICES と同じ（100 万トークンあたりの米ドル）。
+const MAIL_PRICES: Record<string, { in: number; out: number; cr: number; cw: number }> = {
+  'claude-opus-5-5': { in: 4, out: 20, cr: 0.20, cw: 5 },
+  'claude-opus-5': { in: 5, out: 25, cr: 0.50, cw: 6.25 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cr: 0.10, cw: 2.5 },
+  'claude-sonnet-5': { in: 2, out: 10, cr: 0.20, cw: 2.5 },
+  'claude-haiku-5-5': { in: 0.10, out: 0.50, cr: 0.01, cw: 0.125 },
+};
+function mailUsageRow(r: any, fallbackModel: string, action: 'mailAi' | 'mailSummary', result: string, by: string) {
+  const n0 = (v: unknown) => { const x = Number(v); return isFinite(x) && x > 0 ? Math.round(x) : 0; };
+  const model = String((r && r.model) || fallbackModel || '').slice(0, 60);
+  const u = (r && r.usage && typeof r.usage === 'object') ? r.usage : {};
+  const its = Array.isArray(u.iterations) && u.iterations.length ? u.iterations : [u];   // 別のモデルへ回ったときは試した分を全部足す
+  let input = 0, output = 0, cr = 0, cw = 0, usd = 0, known = true;
+  for (const it of its) {
+    const i = n0(it.input_tokens), o = n0(it.output_tokens), c1 = n0(it.cache_read_input_tokens), c2 = n0(it.cache_creation_input_tokens);
+    input += i; output += o; cr += c1; cw += c2;
+    const p = MAIL_PRICES[String(it.model || model).replace(/-\d{8}$/, '')];
+    if (!p) known = false; else usd += (i * p.in + o * p.out + c1 * p.cr + c2 * p.cw) / 1e6;
+  }
+  return {
+    fn: 'ops-mail-in', action, result: String(result || 'ok').slice(0, 20), used_by: String(by || 'auto').toLowerCase().slice(0, 200), model,
+    input_tokens: input, output_tokens: output, cache_read: cr, cache_write: cw,
+    cost_usd: known ? Math.round(usd * 1e6) / 1e6 : null, rows: 0,
+  };
+}
+
+// ---------- 💰 人ごと・チームの月の上限（app_settings の ai_limits） ----------
+// 形：{"team": 25, "user": 4, "users": {"メール": 6}}（米ドルの目安・0 や空は「上限なし」）。書けるのは管理者だけ。
+// 今月の使った額は関数 ai_usage_budget（docs/sql/ai-usage.sql）が {team, mine} で返す。
+type AiLimits = { team: number; user: number; users: Record<string, number> };
+function limitsOf(v: unknown): AiLimits | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const num = (x: unknown) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const users: Record<string, number> = {};
+  if (o.users && typeof o.users === 'object' && !Array.isArray(o.users)) {
+    for (const [k, x] of Object.entries(o.users as Record<string, unknown>)) { const n = num(x); if (n) users[k.trim().toLowerCase()] = n; }
+  }
+  const lim = { team: num(o.team), user: num(o.user), users };
+  return lim.team || lim.user || Object.keys(users).length ? lim : null;
+}
+type OverBudget = { code: 'team_limit' | 'user_limit'; message: string; limit: number; used: number };
+const _usd = (n: number) => '$' + (Math.round(n * 100) / 100).toString();
+// 上限に届いていれば理由を返す（届いていなければ null）。email が 'auto'（自動の読み取り）はチームの上限だけ見る
+function overBudget(lim: AiLimits | null, b: unknown, email: string, opt: { user?: boolean } = {}): OverBudget | null {
+  if (!lim) return null;
+  const bb = (b && typeof b === 'object' ? b : {}) as { team?: unknown; mine?: unknown };
+  const team = Number(bb.team) || 0, mine = Number(bb.mine) || 0;
+  if (lim.team && team >= lim.team) {
+    return { code: 'team_limit', limit: lim.team, used: team, message: 'チームの今月の AI の上限（' + _usd(lim.team) + '）に達したため、来月 1 日まで使えません。管理者に連絡してください' };
+  }
+  const who = String(email || '').toLowerCase();
+  if (opt.user === false || !who || who === 'auto') return null;
+  const my = lim.users[who] || lim.user;
+  if (my && mine >= my) {
+    return { code: 'user_limit', limit: my, used: mine, message: 'あなたの今月の AI の上限（' + _usd(my) + '）に達したため、来月 1 日まで使えません。続けて使うときは管理者に上限を上げてもらってください' };
+  }
+  return null;
+}
 // ======== logic.ts ここまで ========
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
@@ -749,6 +880,16 @@ async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number)
   const r: any = (rs || [])[0];
   if (!r || r.kind !== 'mail') return cj({ ok: false, error: 'not_found' }, 404);
   const now = new Date().toISOString();
+  // 🙏 ［お礼ではない］［お礼・了解だけにする］［自動に戻す］（mail.ackSet＝{v:'no'|'yes', by, at}）
+  if (input.op === 'ack') {
+    const v = String(input.v || '');
+    if (!['no', 'yes', 'auto'].includes(v)) return cj({ ok: false, error: 'bad_input' }, 400);
+    const mail = Object.assign({}, r.mail || {});
+    if (v === 'auto') delete (mail as any).ackSet; else (mail as any).ackSet = { v, by: me, at: now };
+    const { error } = await admin.from('ops_chat').update({ mail }).eq('id', id);
+    log({ event: 'mail_ack_set', v, ok: !error });
+    return error ? cj({ ok: false, error: 'db' }, 500) : cj({ ok: true, mail });
+  }
   if (input.op === 'strayok') {
     const mail = Object.assign({}, r.mail || {}, { strayOk: input.undo ? undefined : { by: me, at: now } });
     if (input.undo) delete (mail as any).strayOk;
@@ -776,10 +917,48 @@ async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number)
   return cj({ ok: true, target: to, mail });
 }
 
+// 🛑 支出上限・残高不足のときは、しばらく AI を休ませる（メールが届くたびに断られに行かない）。
+//   この関数が動いている間だけ覚えておく（作り直されたら 1 回だけ試して、また休む）。メールの受け取りは止めない。
+let _aiPauseUntil = 0, _aiPauseMsg = '';
+const AI_PAUSE_MS = 60 * 60 * 1000;
+function aiPaused(): boolean { return Date.now() < _aiPauseUntil; }
+function aiHitLimit(e: unknown, where: string): boolean {
+  const sl = spendLimitOf(e);
+  if (!sl) return false;
+  _aiPauseUntil = Date.now() + AI_PAUSE_MS; _aiPauseMsg = sl.message;
+  log({ event: 'mail_ai_spend_limit', where, code: sl.code, until: sl.until, pauseMin: AI_PAUSE_MS / 60000 });
+  return true;
+}
+// 💰 人ごと・チームの月の上限（app_settings の ai_limits）。自動の読み取り（by='auto'）はチームの上限だけ見る。
+//   メールが続けて届いても表を読みに行きすぎないよう、自動の分は 2 分だけ覚えておく。設定が無い・読めないときは通す。
+let _budgetAt = 0, _budgetAuto: OverBudget | null = null;
+async function mailBudget(by: string): Promise<OverBudget | null> {
+  const auto = !by || by === 'auto';
+  if (auto && Date.now() - _budgetAt < 120000) return _budgetAuto;
+  let ob: OverBudget | null = null;
+  try {
+    const { data, error } = await admin.from('app_settings').select('value').eq('key', 'ai_limits').maybeSingle();
+    const lim = !error && data ? limitsOf((data as any).value) : null;
+    if (lim) {
+      const r = await admin.rpc('ai_usage_budget', { p_email: auto ? '' : by });
+      if (!r.error) ob = overBudget(lim, r.data, auto ? 'auto' : by);
+    }
+  } catch (_e) { ob = null; }
+  if (auto) { _budgetAt = Date.now(); _budgetAuto = ob; }
+  if (ob) log({ event: 'mail_ai_budget', code: ob.code, where: auto ? 'auto' : 'button' });
+  return ob;
+}
+// 使った量を表 ai_usage_log に 1 行（失敗しても止めない）
+async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSummary', result: string, by: string) {
+  try { const { error } = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, action, result, by)); return !error; } catch (_e) { return false; }
+}
+
 // 🤖 AI でメールを読み、結果を ops_chat.ai に書く（失敗しても受け取りは止めない）
 async function aiRead(job: { id: string; target: string; row: any; fromTeam: boolean }): Promise<string> {
   const st0 = aiReadiness((k) => Deno.env.get(k));
   if (!st0.ready || !job.id) return 'off';
+  if (aiPaused()) return 'limit';
+  if (await mailBudget('auto')) return 'budget';
   try {
     let st: any = null;
     const ref = caseRef(job.target);
@@ -801,11 +980,11 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     const two = String((st && st.tpl) || '').includes('+');
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     const text = mailAiInput({ today, subject: job.row.mail.subject || '', fromName: job.row.mail.name || '', fromTeam: job.fromTeam, body, steps, two, caseInfo: info });
-    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     // 呼び方は ai-ocr と同じ（混み合ったときは別のモデルへ回す・形の決まった JSON で返させる）
     const r: any = await client.beta.messages.create({
       model: st0.model, max_tokens: 4000,
-      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      ...(canFallback(st0.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // Haiku には無い
       output_config: { effort: 'low', format: { type: 'json_schema', schema: MAIL_AI_SCHEMA } },
       system: MAIL_AI_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text }] }],
     } as never);
@@ -815,16 +994,19 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     const ai = res ? { v: 1, at: new Date().toISOString(), ...res } : { v: 1, at: new Date().toISOString(), err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
     const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
     const u = r.usage || {};
-    log({ event: 'mail_ai', dls: ai.dls.length, steps: ai.steps.length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
+    const logged = await logMailUsage(r, st0.model, 'mailAi', (ai as any).err || 'ok', 'auto');
+    log({ event: 'mail_ai', logged, dls: ai.dls.length, steps: ai.steps.length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
     return 'ok';
-  } catch (e) { log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
+  } catch (e) { if (aiHitLimit(e, 'mail_ai')) return 'limit'; log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
 }
 
 // 📝 案件のまとめを作り直して ops_mailboxes.summary に書く（by＝'auto' か、［まとめを作る］を押した人のメール）
 //   返り値：'ok'／'off'（AI の設定が無い・この案件は AI に読ませない）／'empty'（材料が無い）／'err'
-async function caseSummary(target: string, by: string): Promise<{ r: string; summary?: unknown }> {
+async function caseSummary(target: string, by: string): Promise<{ r: string; summary?: unknown; ob?: OverBudget }> {
   const st0 = aiReadiness((k) => Deno.env.get(k));
   if (!st0.ready || Deno.env.get('OPS_MAIL_SUMMARY') === '0') return { r: 'off' };
+  if (aiPaused()) return { r: 'limit' };
+  { const ob = await mailBudget(by); if (ob) return { r: 'budget', ob }; }
   try {
     const { data: bx } = await admin.from('ops_mailboxes').select('target,ai_off').eq('target', target).limit(1);
     const box = (bx || [])[0];
@@ -835,10 +1017,10 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     const inp = summaryInput((rows || []).slice().reverse(), { today });
     if (!inp.n) return { r: 'empty' };
-    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY') });
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     const r: any = await client.beta.messages.create({
       model: st0.model, max_tokens: 2000,
-      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+      ...(canFallback(st0.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // Haiku には無い
       output_config: { effort: 'low', format: { type: 'json_schema', schema: SUM_SCHEMA } },
       system: SUM_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text: inp.text }] }],
     } as never);
@@ -846,13 +1028,14 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
     const res = cleanSummary(parsed);
     const u = r.usage || {};
-    log({ event: 'mail_summary', ok: !!res, n: inp.n, by: by === 'auto' ? 'auto' : 'button', tin: u.input_tokens || 0, tout: u.output_tokens || 0 });
+    const logged = await logMailUsage(r, st0.model, 'mailSummary', res ? 'ok' : 'bad_output', by);
+    log({ event: 'mail_summary', logged, ok: !!res, n: inp.n, by: by === 'auto' ? 'auto' : 'button', tin: u.input_tokens || 0, tout: u.output_tokens || 0 });
     if (!res) return { r: 'err' };
     const summary = { v: 1, at: new Date().toISOString(), n: inp.n, by, ...res };
     const { error } = await admin.from('ops_mailboxes').update({ summary }).eq('target', target);
     if (error) { log({ event: 'mail_summary_save_failed', message: String(error.message).slice(0, 200) }); return { r: 'err' }; }
     return { r: 'ok', summary };
-  } catch (e) { log({ event: 'mail_summary_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return { r: 'err' }; }
+  } catch (e) { if (aiHitLimit(e, 'mail_summary')) return { r: 'limit' }; log({ event: 'mail_summary_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return { r: 'err' }; }
 }
 
 // ［📝 まとめを作る］（画面から・ログイン中のチームのメンバーだけ）
@@ -878,13 +1061,15 @@ async function summaryRequest(req: Request): Promise<Response> {
   if (!me) return cj({ ok: false, error: 'auth' }, 401);
   let input: any; try { input = await req.json(); } catch (_e) { return cj({ ok: false, error: 'bad_json' }, 400); }
   const target = String((input && input.target) || '');
-  if (input && (input.op === 'move' || input.op === 'strayok')) return strayRequest(input, me, cj);
+  if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack')) return strayRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);
   const cur = (bx || [])[0] && (bx as any[])[0].summary;
   if (cur && cur.at && Date.now() - new Date(cur.at).getTime() < 20000) return cj({ ok: true, summary: cur, cached: true });
   const res = await caseSummary(target, me);
+  if (res.r === 'budget' && res.ob) return cj({ ok: false, result: 'budget', error: res.ob.code, message: res.ob.message, limit: res.ob.limit }, 403);
+  if (res.r === 'limit') return cj({ ok: false, result: 'limit', error: 'spend_limit', message: _aiPauseMsg || 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' }, 503);
   return cj({ ok: res.r === 'ok', result: res.r, summary: res.summary || null }, res.r === 'err' ? 502 : 200);
 }
 
@@ -927,6 +1112,9 @@ Deno.serve(async (req: Request) => {
 
   const { data: team } = await admin.from('allowed_emails').select('email').limit(1000);
   const teamEmails = (team || []).map((r: any) => normAddr(r.email));
+  // チーム全体で「信頼」にしたアドレス・@ドメイン（マスター管理の ✉ メールアドレス・表 ops_mail_addr_rules・2026-12。表がまだ無ければ空）
+  const { data: rules } = await admin.from('ops_mail_addr_rules').select('addr').eq('kind', 'trust').limit(2000);
+  const teamTrust = (rules || []).map((r: any) => String(r.addr || '').trim().toLowerCase()).filter(Boolean);
   const fromAddr = normAddr(parsed.from && parsed.from.address) || normAddr(h.from);
   const { keep, skipped } = pickAttachments(parsed.attachments || []);
   const nowIso = new Date().toISOString();
@@ -936,7 +1124,7 @@ Deno.serve(async (req: Request) => {
   for (const box of live) {
     // 前のやりとり（届いたメール＋チャットから送ったメール。送った相手からの返事は「知っている差出人」になる）
     const { data: prior } = await admin.from('ops_chat').select('id,kind,mail,mid,created_at').eq('target', box.target).in('kind', ['mail', 'sent']).order('created_at', { ascending: false }).limit(100);
-    const known = isKnownSender(fromAddr, teamEmails, box.trusted || [], (prior || []).map((r: any) => r.mail));
+    const known = isKnownSender(fromAddr, teamEmails, (box.trusted || []).concat(teamTrust), (prior || []).map((r: any) => r.mail));
     // 添付ファイルを先に置く（表に入れられなかったら消す）
     const files: any[] = [], put: string[] = [], sk = skipped.slice();
     const ym = nowIso.slice(0, 7).replace('-', '');

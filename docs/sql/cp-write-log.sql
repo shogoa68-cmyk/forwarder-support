@@ -22,6 +22,8 @@ create index if not exists cp_write_log_at_idx on public.cp_write_log (at desc);
 alter table public.cp_write_log enable row level security;
 revoke all on public.cp_write_log from anon, authenticated;
 grant select on public.cp_write_log to authenticated;
+-- 書き込むのは Edge Function cp-proxy（service_role）。権限を明示する（2026-12 まで無く permission denied で記録が残っていなかった）
+grant select, insert on public.cp_write_log to service_role;
 
 drop policy if exists cp_write_log_admin_read on public.cp_write_log;
 create policy cp_write_log_admin_read on public.cp_write_log for select to authenticated

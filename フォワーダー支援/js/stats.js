@@ -3945,8 +3945,8 @@
       `<div class="master-detail-actions">` +
       `<button class="master-detail-save" onclick="statsSaveMasterDetail('${_ea(field)}','${_ea(value)}')">💾 保存</button>` +
       (existing ? `<button class="master-detail-del" onclick="statsDeleteMasterDetail('${_ea(field)}','${_ea(value)}')">削除</button>` : '') +
-      // サブコンとして登録してあった代理店を、1 社ずつ代理店のマスターへ移す（2026-12・管理者だけ・js/master-agent.js）
-      (field === 'sv' && _isAdmin() && typeof window.maMoveToAgent === 'function' ? `<button type="button" class="master-detail-agent" onclick="maMoveToAgent('${_ea(value)}')" title="この会社を「代理店」のマスターへ移します（詳細・別名・添付・ニュースも一緒に）">🌏 代理店へ移す</button>` : '') +
+      // 🔀 種類を変える（お客様・サブコン・代理店のどの向きにも・2026-12・管理者だけ・js/master-agent.js）
+      (typeof window.maKindBtnHtml === 'function' ? window.maKindBtnHtml(field, value) : '') +
       `</div></div>` +
       `<div class="master-attach-box" data-field="${_esc(field)}" data-value="${_esc(value)}">` +
         `<div class="master-attach-hdr"><span>📎 添付ファイル（保管期限なし）</span>` +
@@ -4580,6 +4580,7 @@
     if      (paneId === 'master') _renderMaster();
     else if (paneId === 'alias')  _renderAlias();
     else if (paneId === 'fix')    fixSetKind(_fixKind);
+    else if (paneId === 'mailaddr' && typeof window.maddrRender === 'function') window.maddrRender();   // ✉ メールアドレス（js/mail-addr.js）
   }
   window.masterSetPane = masterSetPane;
 

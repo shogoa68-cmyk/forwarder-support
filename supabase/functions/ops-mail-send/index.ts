@@ -11,7 +11,7 @@
 //   ・1 日（24 時間）に送れる数に上限（宛先の数で数える・既定はチーム 90・1 人 40＝OPS_SEND_DAY_TEAM／OPS_SEND_DAY_MEMBER）
 //   ・止めるときは OPS_MAIL_SEND=0
 //
-// 受けるもの：POST JSON { target, to, cc, subject, body, re?（返信するメールのチャットの id）,
+// 受けるもの：POST JSON { target, to, cc, bcc?（2026-12）, subject, body（文字だけの版）, html?（書式つきの本文・2026-12＝サーバーでもう一度きれいにする）, re?（返信するメールのチャットの id）,
 //   quote?（true＝返信元のメールと前のやりとりを引用して付ける・2026-12）, files?（📎 添付・2026-12）：[{ k:'up', p:'out/<案件>/<id>/<名前>', n:元の名前 } | { k:'mail', id:届いたメールの行, i:何番目 }] }
 //   添付は保存領域 ops-mail から期限つきのリンクを作って Resend に渡す（Resend がそこから取り出す）。7 日で ops-mail-in が消す
 //   ブラウザから呼ぶ（JWT の確認はオン）。呼べる画面の場所は OPS_MAIL_SEND_ORIGINS（無ければ AI_OCR_ALLOWED_ORIGINS と同じ）
@@ -20,7 +20,7 @@
 // 表の作成は docs/sql/ops-mail.sql（④）。手順は docs/メール連携-案件チャット.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { applyBrand, attTotalErr, buildQuote, withQuote, checkAtts, checkSend, dayLeft, DAY_MEMBER, DAY_TEAM, fromHeader, mailFileAlive, newMessageId, providerErr, resendPayload, safeName, sentRow, targetDir, withFooter } from './logic.ts';
+import { applyBrand, attTotalErr, buildHtmlMail, buildQuote, DIGEST_FETCH, withQuote, checkAtts, checkSend, dayLeft, DAY_MEMBER, DAY_TEAM, fromHeader, mailFileAlive, newMessageId, providerErr, resendPayload, safeName, sentRow, targetDir, withFooter } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -84,6 +84,7 @@ Deno.serve(async (req: Request) => {
   const fromAddr = s.local + '@' + domain;
   const br = applyBrand({ brand: (brs || [])[0] && (brs as any[])[0].value, name: s.name, ccAddr: s.cc_addr, fromAddr, to: chk.to, cc: chk.cc, ownDomain: domain });
   chk.cc = br.cc;
+  chk.bcc = chk.bcc.filter((x) => !chk.cc.includes(x));   // 自動で CC に入った本人の会社アドレスは BCC から外す
 
   // 返信のとき：元のメールの Message-ID と件名
   // ↩ 前のメールの引用（quote が true のとき・2026-12）：返信元のメールと、それより前のやりとり（行頭「> 」）。チャットには本文だけ残す
@@ -96,7 +97,7 @@ Deno.serve(async (req: Request) => {
       if (input.quote === true && o.kind === 'mail') {
         let older: any[] = [];
         if (o.mail && !String(o.mail.quoted || '').trim() && o.mail.qdrop) {
-          const { data: ol } = await admin.from('ops_chat').select('id,kind,mail,body,created_at').eq('target', target).in('kind', ['mail', 'sent']).lt('created_at', o.created_at).order('created_at', { ascending: false }).limit(30);
+          const { data: ol } = await admin.from('ops_chat').select('id,kind,mail,body,ai,created_at').eq('target', target).in('kind', ['mail', 'sent']).lt('created_at', o.created_at).order('created_at', { ascending: false }).limit(DIGEST_FETCH);
           older = ol || [];
         }
         quote = buildQuote(o, older, domain);
@@ -105,7 +106,7 @@ Deno.serve(async (req: Request) => {
   }
 
   // 1 日に送れる数
-  const n = chk.to.length + chk.cc.length;
+  const n = chk.to.length + chk.cc.length + chk.bcc.length;
   const since = new Date(Date.now() - 86400000).toISOString();
   const { data: recent } = await admin.from('ops_chat').select('created_by,mail').eq('kind', 'sent').gte('created_at', since).limit(1000);
   const lim = dayLeft(recent || [], me, n, Number(env('OPS_SEND_DAY_TEAM')) || DAY_TEAM, Number(env('OPS_SEND_DAY_MEMBER')) || DAY_MEMBER);
@@ -155,7 +156,8 @@ Deno.serve(async (req: Request) => {
     if (ue || !su || su.length !== files.length || su.some((x: any) => !x || !x.signedUrl)) { log({ event: 'send_att_url_failed', message: String(ue && ue.message || '').slice(0, 200) }); return fail(req, 500, 'att_url'); }
     attachments = files.map((f, k) => ({ filename: f.n, path: (su as any[])[k].signedUrl }));
   }
-  const payload = resendPayload({ from: fromHeader(br.name, s.local, domain), to: chk.to, cc: chk.cc, replyTo: 'c-' + b.token + '@' + domain, subject, text: withQuote(withFooter(chk.body, br.foot), quote), messageId: mid, inReplyTo, attachments });
+  const html = chk.html ? buildHtmlMail({ html: chk.html, foot: br.foot, quote }) : '';
+  const payload = resendPayload({ from: fromHeader(br.name, s.local, domain), to: chk.to, cc: chk.cc, bcc: chk.bcc, html, replyTo: 'c-' + b.token + '@' + domain, subject, text: withQuote(withFooter(chk.body, br.foot), quote), messageId: mid, inReplyTo, attachments });
   let pid = '';
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': mid.slice(1, -1) }, body: JSON.stringify(payload) });
@@ -164,10 +166,10 @@ Deno.serve(async (req: Request) => {
     pid = String(j && j.id || '');
   } catch (e) { log({ event: 'send_provider_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return fail(req, 502, 'provider_failed'); }
 
-  const row = sentRow({ target, by: me, fromAddr, fromName: br.name, to: chk.to, cc: chk.cc, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files, foot: br.foot, addCc: br.addCc, quoted: quote });
+  const row = sentRow({ target, by: me, fromAddr, fromName: br.name, to: chk.to, cc: chk.cc, bcc: chk.bcc, html: chk.html, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files, foot: br.foot, addCc: br.addCc, quoted: quote });
   const { data: ins, error: ie } = await admin.from('ops_chat').insert(row).select('id,kind,body,mail,created_by,created_at');
   if (ie) { log({ event: 'send_store_failed', message: String(ie.message).slice(0, 200) }); return json(req, { ok: true, stored: false }); }   // 送れてはいる
-  log({ event: 'mail_sent', n, team: lim.team + n, files: files.length, brand: !!br.foot, autoCc: !!br.addCc, quote: quote.length });
+  log({ event: 'mail_sent', n, bcc: chk.bcc.length, html: !!html, team: lim.team + n, files: files.length, brand: !!br.foot, autoCc: !!br.addCc, quote: quote.length });
   // ✓ 返信した → 元のメールに「対応した」を記録（まだ記録が無いときだけ・列が無い間は何もしない）
   if (re) {
     const h = { by: me, at: new Date().toISOString(), how: 'reply' };

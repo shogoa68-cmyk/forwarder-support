@@ -8,6 +8,7 @@
 export const MAX_RCPT = 10;
 export const MAX_SUBJECT = 200;
 export const MAX_BODY = 20000;
+export const MAX_HTML = 200000;   // 書式つきの本文（HTML）の長さの上限（文字）
 // 1 日（24 時間）に送れる数（宛先の数で数える＝送信サービスも宛先ごとに 1 通と数えるため）。
 // Resend の無料プランは 1 日 100 通・月 3,000 通。余裕を残して既定はチーム 90・1 人 40（秘密の設定で変えられる）
 export const DAY_TEAM = 90;
@@ -57,25 +58,29 @@ export function replySubject(s: unknown): string {
   return /^(re|ｒｅ)\s*[:：]/i.test(t) ? t : 'Re: ' + t;
 }
 // 送る内容を確かめる。err は画面で日本語に直すための記号
-export function checkSend(input: any, ownDomain: string): { err: string; bad?: string[]; to: string[]; cc: string[]; subject: string; body: string } {
+// bcc（2026-12）：相手どうしには見えない写し。宛先・CC・BCC を合わせて MAX_RCPT まで
+// html（2026-12・書く欄の書式）：sanitizeHtml できれいにしたものを返す（無ければ ''）。文字だけの版（body）も必ず要る
+export function checkSend(input: any, ownDomain: string): { err: string; bad?: string[]; to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; html: string } {
   const o = input && typeof input === 'object' ? input : {};
-  const T = parseAddrs(o.to), C = parseAddrs(o.cc);
-  const to = T.ok, cc = C.ok.filter((x) => !to.includes(x));
+  const T = parseAddrs(o.to), C = parseAddrs(o.cc), B = parseAddrs(o.bcc);
+  const to = T.ok, cc = C.ok.filter((x) => !to.includes(x)), bcc = B.ok.filter((x) => !to.includes(x) && !cc.includes(x));
   const subject = String(o.subject == null ? '' : o.subject).replace(/[\r\n]+/g, ' ').trim();
   const body = String(o.body == null ? '' : o.body).replace(/\r\n?/g, '\n');
-  const res = { err: '', to, cc, subject, body };
-  const bad = T.bad.concat(C.bad);
+  const rawHtml = typeof o.html === 'string' ? o.html : '';
+  const res = { err: '', to, cc, bcc, subject, body, html: '' };
+  const bad = T.bad.concat(C.bad, B.bad);
   if (bad.length) return { ...res, err: 'bad_addr', bad };
   if (!to.length) return { ...res, err: 'no_to' };
-  if (to.length + cc.length > MAX_RCPT) return { ...res, err: 'too_many' };
+  if (to.length + cc.length + bcc.length > MAX_RCPT) return { ...res, err: 'too_many' };
   const own = String(ownDomain || '').toLowerCase();
   // 自分たちの受け取り用ドメインへは送らない（チャットへの書き写しと、送り合いの繰り返しを防ぐ）
-  if (own && to.concat(cc).some((a) => a.endsWith('@' + own))) return { ...res, err: 'own_domain' };
+  if (own && to.concat(cc, bcc).some((a) => a.endsWith('@' + own))) return { ...res, err: 'own_domain' };
   if (!subject) return { ...res, err: 'no_subject' };
   if (subject.length > MAX_SUBJECT) return { ...res, err: 'subject_long' };
   if (!body.trim()) return { ...res, err: 'no_body' };
   if (body.length > MAX_BODY) return { ...res, err: 'body_long' };
-  return res;
+  if (rawHtml.length > MAX_HTML) return { ...res, err: 'body_long' };
+  return { ...res, html: rawHtml.trim() ? sanitizeHtml(rawHtml) : '' };
 }
 // 過去 24 時間に送った数（宛先の数）を数えて、まだ送れるか
 export function dayLeft(rows: any[], me: string, n: number, limTeam = DAY_TEAM, limMember = DAY_MEMBER): { ok: boolean; team: number; mine: number; why: string } {
@@ -227,17 +232,21 @@ export function withFooter(body: string, foot: string): string {
 }
 
 // 送信サービス（Resend）に渡す形。attachments＝{ filename, path（期限つきのリンク） }
-export function resendPayload(p: { from: string; to: string[]; cc: string[]; replyTo: string; subject: string; text: string; messageId: string; inReplyTo?: string; attachments?: { filename: string; path: string }[] }): any {
+export function resendPayload(p: { from: string; to: string[]; cc: string[]; bcc?: string[]; replyTo: string; subject: string; text: string; html?: string; messageId: string; inReplyTo?: string; attachments?: { filename: string; path: string }[] }): any {
   const headers: Record<string, string> = { 'Message-ID': p.messageId };
   if (p.inReplyTo) { headers['In-Reply-To'] = p.inReplyTo; headers['References'] = p.inReplyTo; }
   const o: any = { from: p.from, to: p.to, reply_to: p.replyTo, subject: p.subject, text: p.text, headers };
   if (p.cc.length) o.cc = p.cc;
+  if (p.bcc && p.bcc.length) o.bcc = p.bcc;
+  if (p.html) o.html = p.html;
   if (p.attachments && p.attachments.length) o.attachments = p.attachments.map((a) => ({ filename: a.filename, path: a.path }));
   return o;
 }
 // チャットに残す 1 行（kind='sent'）。files＝付けたファイル（受け取ったメールと同じ形 {n,s,t,p}）
-export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string; quoted?: string }): any {
-  const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length, known: true };
+export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; bcc?: string[]; html?: string; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string; quoted?: string }): any {
+  const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length + (p.bcc ? p.bcc.length : 0), known: true };
+  if (p.bcc && p.bcc.length) mail.bcc = p.bcc;   // BCC（チームの中だけで見える）
+  if (p.html && p.html.length <= MAX_HTML) mail.html = p.html;   // 書式つきの本文（チャットで書式のまま見せる・きれいにしたもの）
   if (p.files && p.files.length) mail.files = p.files;
   if (p.foot) mail.foot = p.foot;          // 本文の後ろに付けた署名・案内文（チャットでは畳んで見せる）
   if (p.addCc) mail.autoCc = p.addCc;      // 自動で CC に入れた本人の会社アドレス
@@ -277,27 +286,175 @@ function partiesOf(r: any, ourDomain: string): string[] {
 }
 // 返信元に引用（mail.quoted）が残っていれば、それが前のやりとり。
 // 無ければ（チャットに同じものがあるため保存していない＝qdrop）、チャットの前のメール・送ったメールのうち、
-// 返信元と同じ社外の人がかかわるもの（お客様のメールに代理店のやりとりが混ざらないように）を新しい順に QUOTE_HIST_MAX 通まで
-export function pickHistory(orig: any, older: any[], ourDomain: string): any[] {
+// 返信元と同じ社外の人がかかわるもの（お客様のメールに代理店のやりとりが混ざらないように）を新しい順にぜんぶ
+export function historyAll(orig: any, older: any[], ourDomain: string): any[] {
   const ml = (orig && orig.mail) || {};
   if (String(ml.quoted || '').trim() || !ml.qdrop) return [];
   const mine = new Set(partiesOf(orig, ourDomain));
   if (!mine.size) return [];
   const t0 = Date.parse(orig.created_at || '') || Infinity;
   return (older || []).filter((r: any) => r && r.id !== orig.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0 && partiesOf(r, ourDomain).some((a) => mine.has(a)))
-    .sort((a: any, b: any) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)).slice(0, QUOTE_HIST_MAX);
+    .sort((a: any, b: any) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
+}
+// 全文で引用するのは新しい順に QUOTE_HIST_MAX 通まで
+export function pickHistory(orig: any, older: any[], ourDomain: string): any[] {
+  return historyAll(orig, older, ourDomain).slice(0, QUOTE_HIST_MAX);
+}
+
+// 📜 引用から外れた古いやりとりは、1 通 1 行の要点にして引用の最後に並べる（2026-12）
+//   要点＝届いたときに AI が作った 1 行（ai.sum）。無ければ本文のはじめの意味のある 1 行（あいさつ・宛名は飛ばす）。
+//   機密の印のあるメール・AI に読ませない設定のメールは並べない（件名・中身を外に出さない）。
+// 一覧のすぐ上に出す一言（受け取った人に、古いやりとりを要点にしている理由を伝える）
+export const DIGEST_NOTE = '※ メールが長くなりすぎないよう、ここから前のやりとりは 1 通 1 行の要点にしています。全文が必要なときはお知らせください。';
+export const DIGEST_MAX = 40;         // 要点を並べる数の上限（これより古いものは「…ほか N 通」）
+export const DIGEST_FETCH = QUOTE_HIST_MAX + DIGEST_MAX + 15; // チャットから読む数
+export function mailConfidential(subject: unknown, body: unknown): boolean {
+  const sj = String(subject == null ? '' : subject);
+  if (/(機密|社外秘|極秘|部外秘|取扱注意|confidential|strictly\s+private)/i.test(sj)) return true;
+  return /[【\[［(（<〈]\s*(機密|社外秘|極秘|部外秘|取扱注意|confidential)\s*(情報)?\s*[】\]］)）>〉]/i.test(String(body == null ? '' : body));
+}
+function digestHidden(r: any): boolean {
+  const a = (r && r.ai) || {}, ml = (r && r.mail) || {};
+  if (a.skip === 'confidential' || a.skip === 'off') return true;
+  return mailConfidential(ml.subject, r && r.body);
+}
+const GREET_RE = /(様|さま|御中|各位|殿)\s*[、,:：]?$|^(お世話に|いつも|お疲れ|おつかれ|ご連絡ありがとう|ありがとうございます|失礼いたします|dear\b|hi\b|hello\b|good (morning|afternoon|evening))/i;
+export function digestPoint(r: any): string {
+  const a = (r && r.ai) || {};
+  let t = String(a.sum || '').trim();
+  if (!t) {
+    const lines = String((r && r.body) || '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l && !/^>/.test(l) && !/^[-―─=＿_]{2,}/.test(l));
+    t = lines.find((l) => !GREET_RE.test(l)) || lines[0] || '';
+  }
+  t = t.replace(/\s+/g, ' ');
+  return t.length > 60 ? t.slice(0, 59) + '…' : t;
+}
+function digestWho(r: any): string {
+  const ml = (r && r.mail) || {};
+  const name = String(ml.name || '').replace(/[\r\n<>]+/g, ' ').trim();
+  const who = name || normAddr(ml.from).split('@')[0] || '';
+  return r && r.kind === 'sent' ? '自社 ' + who : who;
+}
+function digestDate(r: any): string {
+  const ml = (r && r.mail) || {};
+  const t = new Date(String(ml.date || (r && r.created_at) || ''));
+  if (isNaN(t.getTime())) return '';
+  const j = new Date(t.getTime() + 9 * 3600e3);
+  return String(j.getUTCMonth() + 1).padStart(2, '0') + '/' + String(j.getUTCDate()).padStart(2, '0');
+}
+// rows は新しい順（historyAll の QUOTE_HIST_MAX 通目より後ろ）。返すのは古い順の行
+export function buildDigest(rows: any[], max = DIGEST_MAX): string {
+  const vis = (rows || []).filter((r: any) => !digestHidden(r));
+  if (!vis.length) return '';
+  const take = vis.slice(0, max), more = vis.length - take.length;
+  const lines = take.slice().reverse().map((r: any) => {
+    const p = digestPoint(r), d = digestDate(r), w = digestWho(r);
+    return (d ? d + ' ' : '') + w + '：' + (p || '（本文なし）');
+  });
+  const head = '──── これより前のやりとり（要点・古い順）────';
+  return [head, DIGEST_NOTE].concat(more > 0 ? ['…ほか ' + more + ' 通（さらに前）'] : [], lines).join('\n');
 }
 export function buildQuote(orig: any, older: any[], ourDomain: string, max = QUOTE_MAX): string {
   if (!orig) return '';
   const ml = orig.mail || {};
   const parts: string[] = [quoteHead(orig), String(orig.body || '').replace(/\s+$/, '')];
   const q = String(ml.quoted || '').trim();
+  let dg = '';
   if (q) parts.push('', q);
-  else pickHistory(orig, older, ourDomain).forEach((r: any) => { parts.push('', quoteHead(r), String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '')); });
+  else {
+    const all = historyAll(orig, older, ourDomain);
+    all.slice(0, QUOTE_HIST_MAX).forEach((r: any) => { parts.push('', quoteHead(r), String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '')); });
+    dg = buildDigest(all.slice(QUOTE_HIST_MAX));
+  }
   let text = parts.join('\n').replace(/\r\n?/g, '\n');
-  if (text.length > max) text = text.slice(0, max) + '\n…（長いため、ここまで）';
+  // 要点の一覧は必ず残す（長いときは全文の引用の方を切る）
+  const room = Math.max(0, max - (dg ? dg.length + 2 : 0));
+  if (text.length > room) text = text.slice(0, room) + '\n…（長いため、ここまで）';
+  if (dg) text += '\n\n' + dg;
   return text.split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
 }
 export function withQuote(text: string, quote: string): string {
   return quote ? String(text || '').replace(/\s+$/, '') + '\n\n' + quote : String(text || '');
+}
+
+// ---------- ✍ 書式つきの本文（HTML・2026-12・書く欄を Outlook に近づける） ----------
+// 画面（js/quote/ops-mail-editor.js の sanitize）と同じ決まりで、危ない書き込みを取り除く（サーバーでもう一度）。
+// Deno には DOM が無いので、タグを 1 つずつ読んで、許したタグ・属性・スタイルだけを書き直す。閉じ忘れは最後に閉じる
+const H_TAGS = ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'sub', 'sup', 'br', 'p', 'div', 'span', 'font', 'ul', 'ol', 'li', 'a', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'hr', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'colgroup', 'col', 'pre', 'code'];
+const H_VOID = ['br', 'hr', 'col'];
+const H_DROP_BLOCK = ['script', 'style', 'head', 'title', 'iframe', 'object', 'noscript', 'template', 'svg', 'math', 'textarea', 'select', 'xml', 'frameset', 'video', 'audio', 'canvas', 'button'];
+const H_CSS = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'font-family', 'text-decoration', 'text-align', 'vertical-align', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-collapse', 'padding', 'padding-left', 'margin-left', 'width', 'white-space'];
+const cssValOk = (v: string) => /^[#a-z0-9 .,%()'"\-_\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]*$/i.test(v) && !/url\s*\(|expression|javascript|@import|\\/i.test(v);
+export function cleanCss(s: unknown): string {
+  return String(s == null ? '' : s).split(';').map((d) => {
+    const i = d.indexOf(':'); if (i < 0) return '';
+    const k = d.slice(0, i).trim().toLowerCase(), v = d.slice(i + 1).trim().replace(/\s*!important$/i, '');
+    return H_CSS.includes(k) && v && v.length <= 120 && cssValOk(v) ? k + ':' + v : '';
+  }).filter(Boolean).join(';');
+}
+export const hrefSafe = (h: unknown) => /^(https?:\/\/|mailto:)[^\s"'<>]+$/i.test(String(h == null ? '' : h).trim());
+const attrEsc = (v: string) => v.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function attrsOf(s: string): Record<string, string> {
+  const o: Record<string, string> = {};
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) { const k = m[1].toLowerCase(); if (!(k in o)) o[k] = m[2] ?? m[3] ?? m[4] ?? ''; }
+  return o;
+}
+function tagOut(t: string, a: Record<string, string>): string {
+  const out: string[] = [];
+  let st = cleanCss(a.style);
+  if (t === 'a' && hrefSafe(a.href)) out.push('href="' + attrEsc(a.href.trim()) + '"', 'target="_blank"', 'rel="noopener"');
+  if (t === 'font') { if (/^[1-7]$/.test(a.size || '')) out.push('size="' + a.size + '"'); if (/^#?[a-z0-9]{3,20}$/i.test(a.color || '')) out.push('color="' + a.color + '"'); }
+  if (t === 'td' || t === 'th') ['colspan', 'rowspan'].forEach((k) => { if (/^\d{1,2}$/.test(a[k] || '')) out.push(k + '="' + a[k] + '"'); });
+  if (['td', 'th', 'p', 'div', 'h1', 'h2', 'h3', 'h4'].includes(t) && ['left', 'center', 'right'].includes((a.align || '').toLowerCase())) out.push('align="' + a.align.toLowerCase() + '"');
+  if (t === 'table' && !/border-collapse/.test(st)) st = (st ? st + ';' : '') + 'border-collapse:collapse';
+  if ((t === 'td' || t === 'th') && !/border/.test(st)) st = (st ? st + ';' : '') + 'border:1px solid #98a2b3;padding:2px 6px';
+  if (st) out.unshift('style="' + attrEsc(st) + '"');
+  return '<' + t + (out.length ? ' ' + out.join(' ') : '') + '>';
+}
+export function sanitizeHtml(html: unknown): string {
+  let s = String(html == null ? '' : html).slice(0, MAX_HTML);
+  s = s.replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+  const out: string[] = [], stack: string[] = [];
+  const re = /<\/?([a-zA-Z][a-zA-Z0-9:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|<[!?][^>]*>/g;
+  let last = 0, m: RegExpExecArray | null;
+  const text = (x: string) => x.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  while ((m = re.exec(s))) {
+    out.push(text(s.slice(last, m.index)));
+    last = re.lastIndex;
+    if (!m[1]) continue;   // <!DOCTYPE> など
+    const t = m[1].toLowerCase(), close = m[0][1] === '/';
+    if (H_DROP_BLOCK.includes(t)) {   // 中身ごと外す（閉じタグまで。無ければ最後まで）
+      if (close) continue;
+      const end = new RegExp('<\\/' + t + '\\s*>', 'ig'); end.lastIndex = re.lastIndex;
+      const e = end.exec(s); last = re.lastIndex = e ? end.lastIndex : s.length;
+      continue;
+    }
+    if (!H_TAGS.includes(t)) continue;   // 知らないタグは外す（中の文字は残す）
+    if (close) {
+      if (H_VOID.includes(t)) continue;
+      const i = stack.lastIndexOf(t); if (i < 0) continue;
+      while (stack.length > i) out.push('</' + stack.pop() + '>');
+      continue;
+    }
+    out.push(tagOut(t, attrsOf(m[2] || '')));
+    if (!H_VOID.includes(t)) { if (stack.length >= 60) { out.pop(); continue; } stack.push(t); }
+  }
+  out.push(text(s.slice(last)));
+  while (stack.length) out.push('</' + stack.pop() + '>');
+  return out.join('');
+}
+const htmlEsc = (v: unknown) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const nl2br = (v: string) => htmlEsc(v).replace(/\r\n?/g, '\n').split('\n').join('<br>');
+export const HTML_FONT = "font-family:'Yu Gothic','游ゴシック','Meiryo','メイリオ',sans-serif;font-size:10.5pt;color:#000000";
+// 送るメールの HTML 版：本文（書式つき）＋署名・案内文＋前のメールの引用（Outlook と同じく灰色の線の下）
+export function buildHtmlMail(p: { html: string; foot?: string; quote?: string }): string {
+  let b = '<div style="' + HTML_FONT + '">' + (p.html || '');
+  if (p.foot) b += '<br><div style="color:#333333">' + nl2br(p.foot) + '</div>';
+  if (p.quote) {
+    const q = String(p.quote).split('\n').map((l) => l.replace(/^> ?/, '')).join('\n');
+    b += '<br><div style="border-top:1px solid #e1e1e1;margin-top:6px;padding-top:6px"></div><blockquote style="margin:0 0 0 4px;border-left:2px solid #c8c8c8;padding-left:8px;color:#555555">' + nl2br(q) + '</blockquote>';
+  }
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' + b + '</div></body></html>';
 }

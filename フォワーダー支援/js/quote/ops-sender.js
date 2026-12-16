@@ -29,8 +29,13 @@
   const norm = a => String(a || '').trim().toLowerCase();
   const domOf = a => { const m = /@([^@\s>]+)$/.exec(norm(a)); return m ? m[1] : ''; };
   const isFree = d => !d || FREE.has(d);
+  // 会社名をくらべる形（株式会社・Co., Ltd. などを外す）
+  const coKey = s => String(s || '').normalize('NFKC').toLowerCase().replace(/株式会社|有限会社|合同会社|\(株\)|㈱|co\.?,?\s*ltd\.?|corporation|corp\.?|inc\.?|limited|ltd\.?|llc|gmbh|[\s.,()・]/g, '');
   const nameKey = s => String(s || '').normalize('NFKC').replace(/\s+/g, '').replace(/(様|さま|殿|御中|さん)$/, '').toLowerCase();
-  const ROLE_FIELD = { customer: 'cust', sv: 'sv', agent: 'sv' };   // 代理店（2026-12）は見積の明細のサブコン欄に入る＝案件の sv の名前で見る
+  const ROLE_FIELD = { customer: 'cust', sv: 'sv', agent: 'sv' };
+  const GRP = { customer: 'cust', sv: 'sv', agent: 'sv' };
+  // お客様の中の立場（案件ごとに手で決める・'customer:shipper' の形で持つ）
+  const STANCE = { shipper: 'シッパー', consignee: 'コンサイニー', notify: 'ノーティファイ', billto: '請求先', client: '依頼主' };   // 役の組：お客様／業者（サブコン・代理店）   // 代理店（2026-12）は見積の明細のサブコン欄に入る＝案件の sv の名前で見る
 
   // ---- 振込先・口座の変更の話（いちばん多い詐欺の手口）。言葉だけで見る（AI は使わない） ----
   const PAY_RES = [
@@ -140,6 +145,7 @@
       const hs = (idx.byMailAll && idx.byMailAll.get(from)) || [idx.byMail.get(from)];
       const h = hs.find(x => inCaseOf(x.field, x.company, ctx, canon) === true) || hs[0];
       Object.assign(r, { role: 'contact', field: h.field, company: h.company, person: h.person || disp, honor: h.honor });
+      r.alts = hs.map(x => x.field);
     }
     else if ((idx.ownAddr && idx.ownAddr.has(from)) || (!isFree(dom) && idx.ownDom.has(dom))) { r.role = 'teamdom'; r.person = disp; }
     else if (!isFree(dom) && idx.byDom.has(dom)) {
@@ -147,8 +153,38 @@
       // 同じドメインの会社が複数あるときは、この案件の関係者を先に
       const inC = l.find(x => inCaseOf(x.field, x.company, ctx, canon) === true) || l[0];
       Object.assign(r, { role: 'domain', field: inC.field, company: inC.company, person: disp });
+      r.alts = l.map(x => x.field);
     } else if (ml.known && (!hasAuth || !a.src || r.auth === 'ok')) { r.role = 'thread'; r.person = disp; }   // 信頼・前のやりとり：送信元の確認に通ったときだけ
     if (r.company) r.inCase = inCaseOf(r.field, r.company, ctx, canon);
+    // 案件ごとに役が変わる会社（2026-12）
+    //   ① 片方の役にしか登録していなくても、この案件のもう一方の欄（お客様欄／明細のサブコン欄）に会社の名前があれば、その役で見る
+    if (r.company && r.inCase === false) {
+      const grp = GRP[r.field] || 'cust';
+      const oth = grp === 'cust' ? 'sv' : 'customer';
+      if (inCaseOf(oth, r.company, ctx, canon) === true) {
+        r.field = oth === 'sv' && typeof ctx.isAgent === 'function' && ctx.isAgent(r.company) ? 'agent' : oth;
+        r.inCase = true; r.roleBy = 'case';
+        (r.alts = r.alts || []).push(r.field);
+      }
+    }
+    //   ② 案件ごとに手で決めた役（ops_mailboxes.roles＝{ アドレス か '@ドメイン': 'customer'|'sv'|'agent' }）がいちばん強い
+    const rl = ctx.roles && typeof ctx.roles === 'object' ? ctx.roles : null;
+    const ovv = String(rl ? (rl[from] || (dom ? rl['@' + dom] : '')) : ''), ov = ovv.split(':')[0];   // 'customer:shipper' のように立場を添えてもよい
+    if (ov && GRP[ov] && (r.role === 'contact' || r.role === 'domain' || r.role === 'thread')) {
+      r.field = ov; r.roleBy = 'manual'; r.roleKey = rl[from] ? from : '@' + dom; r.stance = ov === 'customer' ? (ovv.split(':')[1] || '') : '';
+      if (r.company) { const ic = inCaseOf(ov, r.company, ctx, canon); r.inCase = ic === false ? null : ic; }
+    }
+    //   ④ お客様の中の立場の目安（手で決めていないとき）：AI で読んだ SI の荷送人・荷受人・通知先に会社の名前があればそれ、無ければ輸出＝シッパー・輸入＝コンサイニー
+    if (r.field === 'customer' && r.company && !r.stance) {
+      const ck = coKey(r.company), sh = ctx.ship || null;
+      const hit = sh && ['shipper', 'consignee', 'notify'].find(k => (sh[k] || []).some(v => { const vk = coKey(v); return ck.length >= 2 && vk.length >= 2 && (vk.includes(ck) || ck.includes(vk)); }));
+      if (hit) { r.stance = hit; r.stanceBy = 'si'; }
+      else if (/^export/.test(ctx.dir || '')) { r.stance = 'shipper'; r.stanceBy = 'dir'; }
+      else if (/^import/.test(ctx.dir || '')) { r.stance = 'consignee'; r.stanceBy = 'dir'; }
+    }
+    //   ③ お客様と業者（サブコン・代理店）の両方になりうる会社
+    const gs = new Set((r.alts || []).map(f => GRP[f]).filter(Boolean));
+    r.both = gs.size > 1;
     // 名前は登録の担当者なのに、アドレスが違う（なりすましでよくある形）
     const nk = nameKey(disp);
     if (nk && idx.byName.has(nk) && r.role !== 'team') {
@@ -194,9 +230,11 @@
     if (r.role === 'teamdom') return { ic: '👤', cls: 'team', t: '自社' + (per ? '：' + per : '（名簿に無い人）') };
     // 差出人の札（2026-12）：🙋 お客様（緑）／🌏 代理店（紫）／🚚 サブコン（青）
     const K3 = r.field === 'agent' ? { kind: '代理店', ic: '🌏', cls: 'agent' } : r.field === 'sv' ? { kind: 'サブコン', ic: '🚚', cls: 'sv' } : { kind: 'お客様', ic: '🙋', cls: 'cust' };
-    const kind = K3.kind;
-    if (r.role === 'contact') return { ic: K3.ic, cls: K3.cls, t: kind + '：' + r.company + (per ? ' ' + per : '') };
-    if (r.role === 'domain') return { ic: K3.ic, cls: K3.cls, t: kind + '：' + r.company + 'の方' + (r.person ? '（' + r.person + '・担当者は未登録）' : '（担当者は未登録）') };
+    const kind = K3.kind + (r.field === 'customer' && r.stance && STANCE[r.stance] ? '・' + STANCE[r.stance] : '');
+    const by = r.roleBy === 'manual' ? '（この案件で指定）' : '';
+    if (r.role === 'contact') return { ic: K3.ic, cls: K3.cls, t: kind + '：' + r.company + (per ? ' ' + per : '') + by };
+    if (r.role === 'domain') return { ic: K3.ic, cls: K3.cls, t: kind + '：' + r.company + 'の方' + (r.person ? '（' + r.person + '・担当者は未登録）' : '（担当者は未登録）') + by };
+    if (r.role === 'thread' && r.roleBy === 'manual') return { ic: K3.ic, cls: K3.cls, t: kind + (r.person ? '：' + r.person : '') + by };
     if (r.role === 'thread') return { ic: '🔁', cls: 'thread', t: 'これまでのやりとりにいた人' + (r.person ? '：' + r.person : '') };
     return { ic: '❓', cls: 'none', t: 'だれか分かりません' };
   }
@@ -215,13 +253,27 @@
   }
   function reset() { _cache = null; }
   // 案件（target）の関係者・名前の正規化つきで判定する
-  function whoIn(ml, target) {
+  //   roles＝この案件で手で決めた役（ops_mailboxes.roles）。渡さないときは、チャットを開いたときに控えたもの（setRoles）
+  const _roles = new Map();
+  function setRoles(target, roles) { if (target) { if (roles && typeof roles === 'object') _roles.set(target, roles); else _roles.delete(target); } }
+  function whoIn(ml, target, roles) {
     const w = root;
+    roles = roles || _roles.get(target) || null;
     const parties = typeof w.opsCaseParties === 'function' ? (w.opsCaseParties(target) || {}) : {};
-    return who(ml, current(), { cust: parties.cust, sv: parties.sv, canon: (f, v) => (typeof w.nameCanon === 'function' && w.nameCanon(f, v)) || v });
+    return who(ml, current(), { cust: parties.cust, sv: parties.sv, dir: parties.dir || '', ship: parties.ship || null, roles: roles || null, isAgent: typeof w.statsIsAgent === 'function' ? v => w.statsIsAgent(v) : null, canon: (f, v) => (typeof w.nameCanon === 'function' && w.nameCanon(f, v)) || v });
   }
 
-  const api = { FREE, build, who, label, domOf, nameKey, current, reset, whoIn, payAlert, lookalike, strayHold };
+  // 🙏 お礼・了解だけのメール（2026-12・畳んで 1 行に・新着／通知に数えない）。受け口の言葉の判定（mail.ack）か AI（ai.ack）。
+  //   人が決めたもの（mail.ackSet.v＝'yes'|'no'）が先。添付・急ぎ・振込先の話・別の案件の印があるものは畳まない
+  function isAck(ml, ai) {
+    ml = ml || {}; ai = ai || {};
+    const set = ml.ackSet && ml.ackSet.v;
+    if (set === 'yes') return true;
+    if (set === 'no') return false;
+    if (!(ml.ack || ai.ack)) return false;
+    return !(ml.files && ml.files.length) && !ml.urg && !ai.urg && !ml.pay && !strayHold({ mail: ml, ai });
+  }
+  const api = { FREE, STANCE, build, who, label, domOf, nameKey, current, reset, whoIn, setRoles, payAlert, lookalike, strayHold, isAck };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OpsSender = api;
 })(typeof window !== 'undefined' ? window : this);

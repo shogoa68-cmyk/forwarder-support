@@ -43,6 +43,7 @@
 <link rel="stylesheet" href="css/ship-doc-ai.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
+<link rel="stylesheet" href="css/ai-usage-admin.css">
 <link rel="stylesheet" href="css/org-teams.css">
 <link rel="stylesheet" href="css/temp-files.css">
 <link rel="stylesheet" href="css/workfolder.css">
@@ -53,6 +54,7 @@
 <link rel="stylesheet" href="css/stats-analysis.css">
 <link rel="stylesheet" href="css/master-mobile.css">
 <link rel="stylesheet" href="css/master-drawer.css">
+<link rel="stylesheet" href="css/mail-addr.css">
 <link rel="stylesheet" href="css/customer-card.css">
 <link rel="stylesheet" href="css/master-card.css">
 <link rel="stylesheet" href="css/fix-hub.css">
@@ -69,9 +71,13 @@
   <link rel="stylesheet" href="css/route-ai.css">
   <link rel="stylesheet" href="css/hs-ai.css">
 <link rel="stylesheet" href="css/dash-top.css">
+<link rel="stylesheet" href="css/quote-week.css">
 <link rel="stylesheet" href="css/ops-progress.css">
 <link rel="stylesheet" href="css/ops-mail.css">
+<link rel="stylesheet" href="css/ops-mail-editor.css">
+<link rel="stylesheet" href="css/ops-labels.css">
 <link rel="stylesheet" href="css/ops-61.css">
+<link rel="stylesheet" href="css/ops-workspace.css">
 <link rel="stylesheet" href="css/help-req.css">
 <link rel="stylesheet" href="css/case-priority.css">
 <link rel="stylesheet" href="css/card-c3.css">
@@ -2374,6 +2380,7 @@
             <div class="qpd-view-seg" role="group" aria-label="表示形式">
               <button type="button" id="qpdViewCard" class="is-active" onclick="qpdSetView('card')">▦ カード</button>
               <button type="button" id="qpdViewList" onclick="qpdSetView('list')">≣ リスト</button>
+              <button type="button" id="qpdViewWeek" onclick="qpdSetView('week')">📅 週</button>
             </div>
             <button type="button" id="qpdLinkModeBtn" class="qpd-linkmode-btn" onclick="cloudToggleLinkMode()" title="チェックボックスで複数の案件を選び、まとめて関連付けます">🔗 関連付けモード</button>
           </div>
@@ -5149,6 +5156,7 @@
       <button class="stats-tab-btn" role="tab" aria-selected="false" aria-controls="statsPane-fix" id="masterTabBtn-fix" onclick="masterSetPane('fix')">🔧 名前の整理</button>
       <button class="stats-tab-btn is-active" role="tab" aria-selected="true"  aria-controls="statsPane-master" id="masterTabBtn-master" onclick="masterSetPane('master')">⭐ マスター管理</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-alias"  id="masterTabBtn-alias"  onclick="masterSetPane('alias')">🔀 エイリアス是正</button>
+      <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-mailaddr" id="masterTabBtn-mailaddr" onclick="masterSetPane('mailaddr')">✉ メールアドレス</button>
     </div>
     <div id="statsPane-fix" class="stats-pane" role="tabpanel" aria-labelledby="masterTabBtn-fix">
       <div class="fix-head"><b>🔧 名前の整理</b><span class="fix-sub">同じ会社・同じものなのに書き方が違う名前（例：「ＣＭＡ ＣＧＭ」と「CMA CGM」＝<b>表記ゆれ</b>）を、正しい名前（<b>マスター</b>）にまとめます。まだ登録されていない名前は、ここでマスターに登録できます。過去の案件の入力は書き換わりません。</span></div>
@@ -5172,6 +5180,7 @@
     </div>
     <div id="statsPane-master"   class="stats-pane is-active" role="tabpanel" aria-labelledby="masterTabBtn-master"></div>
     <div id="statsPane-alias"    class="stats-pane" role="tabpanel" aria-labelledby="masterTabBtn-alias"></div>
+    <div id="statsPane-mailaddr" class="stats-pane maddr-pane" role="tabpanel" aria-labelledby="masterTabBtn-mailaddr"></div>
   </div>
 
   <!-- ===================== Tab: BOOKMARK ===================== -->
@@ -5336,11 +5345,14 @@
 <script src="js/quote/select-mode.js"></script>
 <script src="js/quote/cloud-config.js"></script>
 <script src="js/quote/cloud.js"></script>
+<script src="js/quote/quote-week.js"></script>
 <script src="js/quote/dash-top.js"></script>
 <script src="js/quote/ops-ai.js"></script>
 <script src="js/quote/ops-hist.js"></script>
 <script src="js/quote/ops-sender.js"></script>
+<script src="js/quote/ops-labels.js"></script>
 <script src="js/quote/ops-progress.js"></script>
+<script src="js/quote/ops-mail-editor.js"></script>
 <script src="js/quote/ops-mail.js"></script>
 <script src="js/quote/ops-urgent.js"></script>
 <script src="js/quote/ops-newmail.js"></script>
@@ -5413,6 +5425,7 @@
 <script src="js/quote/right-rail.js"></script>
 <script src="js/ui-confirm.js"></script>
 <script src="js/announcements.js"></script>
+<script src="js/ai-usage-admin.js"></script>
 <!-- 組織とチーム（名簿の整理・ダッシュボードの絞り込み。js/org-teams.js） -->
 <script src="js/org-teams.js"></script>
 <!-- 古い版を開いたままの人に「更新してください」を知らせる（js/update-check.js） -->
@@ -5473,6 +5486,7 @@
 <script src="js/master-tabs.js"></script>
 <script src="js/master-twin.js"></script>
 <script src="js/master-agent.js"></script>
+<script src="js/mail-addr.js"></script>
 <script src="js/master-card.js"></script>
 <script src="js/fix-hub.js"></script>
 <script src="js/master-marks.js"></script>
@@ -5596,6 +5610,7 @@
       <button class="um-tab" id="umTabPerms" onclick="switchUmTab('perms')">ロールと権限</button>
       <button class="um-tab" id="umTabOrg" onclick="switchUmTab('org')">🏢 組織・チーム</button>
       <button class="um-tab" id="umTabAnn" onclick="switchUmTab('ann')" hidden>📢 お知らせ</button>
+      <button class="um-tab" id="umTabAi" onclick="switchUmTab('ai')" hidden>🤖 AI の使用量</button>
     </div>
 
     <div id="umMembersPane" class="um-pane">
@@ -5630,6 +5645,7 @@
 
     <div id="umOrgPane" class="um-pane" hidden></div>
     <div id="umAnnPane" class="um-pane" hidden></div>
+    <div id="umAiPane" class="um-pane" hidden></div>
 
     <div id="umPermsPane" class="um-pane" hidden>
       <div class="um-perm-wrap">

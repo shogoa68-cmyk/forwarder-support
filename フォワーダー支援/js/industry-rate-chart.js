@@ -9,7 +9,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const DAY = 86400000;
-  const RC = { kind: 'sea', pol: 'JP', pod: 'VN', unit: '40HC', status: 'presented', gran: 'month', span: 12, ccy: 'USD', series: '', mode: 'split' };
+  const RC = { kind: 'sea', pol: 'JP', pod: 'VN', unit: '40DRY', status: 'presented', gran: 'month', span: 12, ccy: 'USD', series: '', mode: 'split' };
   let _ctx = null, _last = null, _loading = false, _wiredRoot = null;
 
   // 状態：提示した見積すべて（下書き・保留・辞退・情報待ちなどは除く）／受注だけ
@@ -27,7 +27,25 @@
     t = t.replace(/HQ$/, 'HC').replace(/^(20|40|45)(GP|DV|DC|DRY|ST)$/, '$1GP');
     return t;
   }
-  const unitLabel = u => ({ '20GP': "20'GP", '40GP': "40'GP", '40HC': "40'HC", '45HC': "45'HC", '20RF': "20'RF", '40RF': "40'RF", '40RH': "40'RH" }[u] || u);
+  // 単位を「コンテナの種類」7 つにまとめる（2026-12）。明細の単位欄は書き方がばらばら（20'GP・20'・20FT・20’DRY・40'GP/HC・40'HQ…約 40 種類）なので、
+  //   20' ドライ／40' ドライ（GP・HC をまとめる）／20' リーファー／40' リーファー／特殊（FR・OT・45' ほか）／LCL（1RT あたり）にそろえる。
+  //   B/L・SHPT・CNTR・空欄などコンテナの大きさが分からないものは ''（数えない）。
+  const GROUPS = ['20DRY', '40DRY', '20RF', '40RF', 'SPECIAL', 'LCL'];
+  const GROUP_LABEL = { '20DRY': "📦 20' ドライ", '40DRY': "📦 40' ドライ（GP・HC）", '20RF': "❄️ 20' リーファー", '40RF': "❄️ 40' リーファー", 'SPECIAL': "🧱 特殊（FR・OT・45' ほか）", 'LCL': '📐 LCL（1RT あたり）' };
+  function unitGroup(u) {
+    if (GROUP_LABEL[u]) return u;
+    let t = String(u || '').normalize('NFKC').toUpperCase().replace(/[(（][^)）]*[)）]?/g, ' ').replace(/[\s'’"`]/g, '');
+    if (!t) return '';
+    if (/^(R\/?T|W\/?M|F\/T|M3|CBM|FRT|REVENUETON)/.test(t) || /CBM|W\/M|R\/T/.test(t)) return 'LCL';
+    t = t.replace(/FT|FEET|フィート/g, '');
+    const m = t.match(/(?:^|X)(20|40|45)(.*)$/); if (!m) return '';
+    const size = m[1], rest = m[2];
+    if (/RF|RH|REEF|リーファー|冷凍/.test(rest)) return size === '20' ? '20RF' : '40RF';
+    if (size === '45' || /FR|OT|FLAT|OPEN|TK|TANK|PF|フラット|オープン|タンク/.test(rest)) return 'SPECIAL';
+    return size === '20' ? '20DRY' : '40DRY';
+  }
+  const unitLabel = u => GROUP_LABEL[u] || u;
+  const perTxt = () => RC.kind === 'air' ? '1kg' : RC.unit === 'LCL' ? '1RT' : '1 本';
   const isOcean = r => r.cat === 'ocean' || /海上運賃|OCEAN\s*FREIGHT|^O\s*\/\s*F\b/i.test(r.nm || '');
   // 航空運賃（1kg あたりの単価だけを比べる＝単位が KG・C/W のもの）
   const isAir = r => r.cat === 'air' || /航空運賃|AIR\s*FREIGHT|^A\s*\/\s*F\b/i.test(r.nm || '');
@@ -85,14 +103,15 @@
   function appRows() { return typeof window.statsRateRows === 'function' ? (window.statsRateRows() || []) : []; }
   function appData(bs) {
     const rows = appRows().filter(isKind);
-    const units = new Map(), pols = new Map(), pods = new Map();
+    const units = new Map(), pols = new Map(), pods = new Map(), raw = new Map();
     rows.forEach(r => {
-      const u = normUnit(r.un); if (u) units.set(u, (units.get(u) || 0) + 1);
+      const u = unitGroup(r.un); if (u) units.set(u, (units.get(u) || 0) + 1);
+      if (u && u === RC.unit) { const w = String(r.un || '').trim(); raw.set(w, (raw.get(w) || 0) + 1); }
       countriesOf(r.pol).forEach(c => pols.set(c, (pols.get(c) || 0) + 1));
       countriesOf(r.pod).forEach(c => pods.set(c, (pods.get(c) || 0) + 1));
     });
     const okSt = s => RC.status === 'won' ? s === '受注' : PRESENTED.includes(s);
-    const unitOk = r => RC.kind === 'air' ? isKgUnit(r.un) : normUnit(r.un) === RC.unit;
+    const unitOk = r => RC.kind === 'air' ? isKgUnit(r.un) : unitGroup(r.un) === RC.unit;
     const hit = rows.filter(r => okSt(r.status) && unitOk(r) && countriesOf(r.pol).includes(RC.pol) && countriesOf(r.pod).includes(RC.pod));
     const pts = bs.map(() => ({ s: [], c: [], cases: new Set() }));
     let fxMiss = 0;
@@ -108,7 +127,7 @@
     return {
       sell: pts.map(p => avg(p.s)), cost: pts.map(p => avg(p.c)), n: pts.map(p => Math.max(p.s.length, p.c.length)), cases: pts.map(p => p.cases.size),
       total: pts.reduce((x, p) => x + Math.max(p.s.length, p.c.length), 0), matched: hit.length, ocean: rows.length, fxMiss,
-      units: [...units.entries()].sort((a, b) => b[1] - a[1]), pols: [...pols.entries()].sort((a, b) => b[1] - a[1]), pods: [...pods.entries()].sort((a, b) => b[1] - a[1]),
+      units: GROUPS.filter(g => units.has(g)).map(g => [g, units.get(g)]), raw: [...raw.entries()].sort((a, b) => b[1] - a[1]), pols: [...pols.entries()].sort((a, b) => b[1] - a[1]), pods: [...pods.entries()].sort((a, b) => b[1] - a[1]),
     };
   }
 
@@ -222,6 +241,7 @@
   }
   function html(ctx) {
     _ctx = ctx;
+    if (!GROUP_LABEL[RC.unit]) RC.unit = unitGroup(RC.unit) || '40DRY';   // 以前の値（40HC など）はまとめた種類へ
     const rowsNow = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : [];
     if (!rowsNow.length && !_loading && typeof window.cloudListPresets === 'function') {
       _loading = true;
@@ -266,7 +286,7 @@
     const fewBadge = A.total && A.total < 5 ? '<span class="rc-few" title="明細の数が少ないので目安です">件数 ' + A.total + '・目安</span>' : '';
     const mktSel = series.length ? '<label class="rc-mkt-sel">市況の線 <select class="in-select" data-rc="series">' + series.map(e => '<option value="' + esc(e.key) + '"' + (cur && e.key === cur.key ? ' selected' : '') + '>' + esc(seriesLabel(e)) + '（' + e.pts.length + '）</option>').join('') + '</select></label>' : '';
     const appEmpty = '<div class="rc-empty"><b>' + esc(routeTxt) + ' の' + kindJa + 'の明細が、この期間にありません。</b>' +
-      (A.ocean ? '<span>' + kindJa + 'の明細は全部で ' + A.ocean + ' 行あります。積み地・揚げ地' + (RC.kind === 'air' ? '' : '・単位') + 'を変えると見つかるかもしれません' + (RC.kind === 'air' ? '（単位が KG・C/W の行だけを数えます）。' : '（単位は「40\'HC」「40HQ」なども同じものとして数えます）。') + '</span>'
+      (A.ocean ? '<span>' + kindJa + 'の明細は全部で ' + A.ocean + ' 行あります。積み地・揚げ地' + (RC.kind === 'air' ? '' : '・単位') + 'を変えると見つかるかもしれません' + (RC.kind === 'air' ? '（単位が KG・C/W の行だけを数えます）。' : '（単位は「40\'GP/HC」「40\'HQ」「40\'」などの書き方の違いをまとめて数えます。B/L・CNTR・空欄など大きさの分からない単位は数えません）。') + '</span>'
                : '<span>' + (rowsNow.length ? 'カテゴリが「' + (RC.kind === 'air' ? '✈️ 航空運賃' : '🚢 海上運賃') + '」の明細がまだありません。' : '案件を読み込んでいます…（ログインしていないと読み込めません）') + '</span>') + '</div>';
     const mktEmpty = '<div class="rc-empty"><b>記事から取り出した運賃・指数の数字が' + (series.length ? 'この期間にありません。' : 'まだありません。') + '</b><span>' +
       (ctx.noMetrics ? (window._myRole === 'admin' ? '管理者が docs/sql/industry-news.sql をもう一度 Supabase で実行すると、数字を保存できるようになります（合言葉は消えません）。' : '管理者が準備を進めています。準備ができると、記事の数字がここに貯まります。')
@@ -287,9 +307,10 @@
       const appLines = [{ v: A.sell, color: C.sell, short: '売', fmt: v => fmt(v, ccy) }, { v: A.cost, color: C.cost, short: '仕入', fmt: v => fmt(v, ccy) }];
       const mktLines = hasMkt ? [{ v: M, color: C.mkt, short: cur.name, fmt: v => v == null ? '—' : v.toLocaleString('ja-JP', { maximumFractionDigits: 1 }) + (cur.unit ? ' ' + cur.unit : '') }] : [];
       _last.lines = appLines.concat(mktLines);
-      body = '<section class="rc-panel"><div class="rc-ph"><h3 class="in-sub">🧾 アプリの見積：' + esc(routeTxt) + '<small>' + (RC.kind === 'air' ? '1kg' : '1 本') + 'あたりの平均・' + esc(ccy === 'JPY' ? '円' : ccy) + '</small></h3>' + fewBadge + '</div>' +
+      body = '<section class="rc-panel"><div class="rc-ph"><h3 class="in-sub">🧾 アプリの見積：' + esc(routeTxt) + '<small>' + perTxt() + 'あたりの平均・' + esc(ccy === 'JPY' ? '円' : ccy) + '</small></h3>' + fewBadge + '</div>' +
           (hasApp ? legend([{ color: C.sell, label: '売単価の平均' }, { color: C.cost, label: '仕入単価の平均' }]) + '<div class="rc-plot">' + chart('rcApp', bs, appLines.filter(l => l.v.some(v => v != null)), { tick, aria: routeTxt + 'の売単価と仕入単価の平均' }) + '<div class="rc-tip" hidden></div></div>' +
-            '<p class="in-note">対象 ' + A.total + ' 行（' + (RC.status === 'won' ? '受注した見積' : '提示した見積') + '・発行日で区切る・外貨は今の為替レートで換算）。' + (A.fxMiss ? '為替レートが無く換算できない行 ' + A.fxMiss + ' 行は除きました。' : '') + '</p>'
+            '<p class="in-note">対象 ' + A.total + ' 行（' + (RC.status === 'won' ? '受注した見積' : '提示した見積') + '・発行日で区切る・外貨は今の為替レートで換算）。' + (A.fxMiss ? '為替レートが無く換算できない行 ' + A.fxMiss + ' 行は除きました。' : '') +
+            (RC.kind !== 'air' && A.raw.length > 1 ? '<br>この種類にまとめた単位の書き方（全部の案件）：' + A.raw.slice(0, 8).map(([k, n]) => esc(k || '（空欄）') + '（' + n + '）').join('・') + (A.raw.length > 8 ? ' ほか' : '') : '') + '</p>'
             : appEmpty) +
         '</section>' +
         '<section class="rc-panel"><div class="rc-ph"><h3 class="in-sub">📰 業界紙の運賃・指数<small>記事の日付で区切って平均</small></h3>' + mktSel + '</div>' +
@@ -355,5 +376,5 @@
     root.addEventListener('pointermove', e => { const s = e.target.closest && e.target.closest('.rc-svg'); if (s) showTip(s, e.clientX); });
     root.addEventListener('pointerout', e => { const s = e.target.closest && e.target.closest('.rc-svg'); if (s && !s.contains(e.relatedTarget)) hideTip(s); });
   }
-  window.IndustryRateChart = { html, wire, state: RC, normUnit, appData: () => _last && _last.A, last: () => _last, marketSeries };
+  window.IndustryRateChart = { html, wire, state: RC, normUnit, unitGroup, appData: () => _last && _last.A, last: () => _last, marketSeries };
 })();

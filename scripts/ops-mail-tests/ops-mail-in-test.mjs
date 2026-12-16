@@ -175,6 +175,38 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(a.urg, undefined, 'AI：normal は急ぎにしない');
   eq(L.MAIL_AI_SCHEMA.required.includes('urgent'), true, 'AI：返事の形に urgent');
 }
+{ // 🙏 お礼・了解だけのメール（2026-12）
+  const yes = [
+    ['Re: ブッキング', '山田様\n\nお世話になっております。\nご連絡ありがとうございます。承知いたしました。\n\n引き続きよろしくお願いいたします。\n\n佐藤\n----------\n株式会社X 03-1234-5678'],
+    ['Re: SI', 'ご送付ありがとうございました。拝受いたしました。'],
+    ['RE: booking', 'Dear Yamada-san,\n\nWell received with thanks.\n\nBest regards,\nJohn'],
+    ['Re: x', 'Noted, thanks.'],
+    ['Re: 書類', '確認いたしました。ありがとうございます。\n\n> 前のメール 12/20'],
+  ];
+  yes.forEach(([sj, b]) => ok(!!L.thanksOnly(sj, b), 'お礼だけ：' + b.replace(/\n/g, ' ').slice(0, 30)));
+  const no = [
+    ['Re: ブッキング', 'ありがとうございます。ETD は 12/20 で確定しました。'],
+    ['Re: SI', 'ありがとうございます。INV もお送りください。'],
+    ['Re: x', '承知しました。明日のご都合はいかがでしょうか？'],
+    ['Re: x', 'Thanks. Please confirm the vessel.'],
+    ['Re: x', 'ありがとうございます。詳細は https://example.com をご覧ください'],
+    ['Re: x', 'ありがとうございます。至急ご対応をお願いします。'],
+    ['Re: x', 'ありがとうございます。' + 'こちらで社内の手続きを進めております、そのうえで担当の者からも改めてご案内を差し上げる予定ですので、もうしばらくお待ちいただけますと幸いでございます。'],
+    ['Re: x', 'お世話になっております。\n来週の船で進めます。'],
+  ];
+  no.forEach(([sj, b]) => ok(!L.thanksOnly(sj, b), 'お礼だけでない：' + b.slice(0, 30)));
+  const base = { target: 'j:1', envFrom: '', files: [], skipped: [], trunc: false, nowIso: '2026-12-14T00:00:00.000Z', known: true };
+  let row = L.buildMailRow({ ...base, parsed: { from: { address: 'a@x.jp' }, subject: 'Re: SI', text: '拝受いたしました。ありがとうございます。' } });
+  ok(row.mail.ack && row.mail.ack.w, '受け口：mail.ack に', row.mail.ack);
+  row = L.buildMailRow({ ...base, files: [{ n: 'a.pdf' }], parsed: { from: { address: 'a@x.jp' }, subject: 'Re: SI', text: 'ありがとうございます。' } });
+  eq(row.mail.ack, undefined, '受け口：添付があればお礼だけにしない');
+  row = L.buildMailRow({ ...base, teamFrom: true, parsed: { from: { address: 'me@x.jp' }, subject: 'Re: SI', text: 'ありがとうございます。' } });
+  eq(row.mail.ack, undefined, '受け口：自社の人のメールは対象外');
+  const nu = { level: 'normal', reason: '', by: '', quote: '' }, no2 = { likely: false, reason: '', quote: '' };
+  eq(L.cleanMailAi({ summary: 'お礼', deadlines: [], steps: [], changes: [], urgent: nu, other_case: no2, thanks_only: true }, 'ありがとう', []).ack, true, 'AI：thanks_only で ack');
+  eq(L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'x', by: '', quote: 'ありがとう' }, other_case: no2, thanks_only: true }, 'ありがとう', []).ack, undefined, 'AI：急ぎがあれば ack にしない');
+  eq(L.MAIL_AI_SCHEMA.required.includes('thanks_only'), true, 'AI：返事の形に thanks_only');
+}
 { // 🤖 第 2 段：AI の下ごしらえと返事の整え方
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k' })[k]).ready, true, 'AI：共通の設定があれば使う');
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k', OPS_MAIL_AI: '0' })[k]).ready, false, 'AI：OPS_MAIL_AI=0 で止める');
@@ -290,6 +322,7 @@ else {
         const f = []; let upd = null;
         const api = {
           select() { return api; }, order() { return api; }, limit() { return api; },
+          maybeSingle: async () => ({ data: (db[t] || []).filter((r) => f.every((g) => g(r)))[0] || null, error: null }),
           eq(k, v) { f.push((r) => r[k] === v); return api; }, in(k, vs) { f.push((r) => vs.includes(r[k])); return api; },
           lt(k, v) { f.push((r) => r[k] < v); return api; },
           is(k, v) { f.push((r) => (r[k] == null) === (v == null)); return api; },
@@ -313,7 +346,7 @@ else {
         return api;
       },
       auth: { getUser: async (tok) => (tok === 'member-JWT' ? { data: { user: { email: 'Tanaka@x.jp' } }, error: null } : tok === 'stranger-JWT' ? { data: { user: { email: 'z@z.jp' } }, error: null } : { data: null, error: { message: 'bad' } }) },
-      rpc: async (name, args) => (name === 'ops_mail_ref_hits' ? { data: opt.refHits ? opt.refHits(args.p_tokens) : [], error: null } : { data: !!opt.member, error: null }),
+      rpc: async (name, args) => (name === 'ai_usage_budget' ? (db.budgetCalls = (db.budgetCalls || []).concat([args]), { data: opt.budget || { team: 0, mine: 0 }, error: null }) : name === 'ops_mail_ref_hits' ? { data: opt.refHits ? opt.refHits(args.p_tokens) : [], error: null } : { data: !!opt.member, error: null }),
       storage: { from: () => ({ upload: async (p, blob) => { db.objects.push({ p, size: blob.size }); return { error: null }; }, remove: async (ps) => { db.objects = db.objects.filter((o) => !ps.includes(o.p)); return { error: null }; } }) },
     });
     const names = single ? [] : Object.keys(L);
@@ -466,6 +499,40 @@ else {
     const rB = await send(load(dbB, { ai: () => new Error('upstream down') }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'a2' }) });
     ok(dbB.ops_chat.length === 1 && !dbB.ops_chat[0].ai && rB.forwarded === null, 'AI：失敗してもメールは保存（AI の結果は無し）');
     ok(logs.some((l) => /mail_ai_failed/.test(l)), 'AI：失敗を記録');
+    // 🛑 支出上限（実際の返事：400）：メールは保存し、AI はしばらく休む（次のメールでは呼ばない）・ボタンは 503 で理由を返す
+    const SPEND = Object.assign(new Error('400 You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.'), { status: 400 });
+    const dbL = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets, ai_usage_log: [] };
+    const hL = load(dbL, { ai: () => SPEND, member: true });
+    await send(hL, { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'l1' }) });
+    const nL = (dbL.aiCalls || []).length;
+    await send(hL, { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'l2' }) });
+    ok(dbL.ops_chat.length === 2 && nL === 1 && (dbL.aiCalls || []).length === 1, '支出上限：メールは保存・2 通目は AI を呼ばない（休む）', { n: dbL.ops_chat.length, nL, n2: (dbL.aiCalls || []).length });
+    ok(logs.some((l) => /mail_ai_spend_limit/.test(l)), '支出上限：ログに残す');
+    const rsL = await hL(new Request('https://x.supabase.co/functions/v1/ops-mail-in', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:8080', authorization: 'Bearer member-JWT' }, body: JSON.stringify({ op: 'summary', target: 'q:P1x' }) }));
+    const jL = await rsL.json();
+    ok(rsL.status === 503 && jL.error === 'spend_limit' && /管理者に連絡/.test(jL.message) && (dbL.aiCalls || []).length === 1, '支出上限：［まとめを作る］は AI を呼ばず 503 で理由', jL);
+    // 📊 使った量：メールを読んだ分を ai_usage_log に残す
+    const dbU = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets, ai_usage_log: [] };
+    await send(load(dbU, { ai: (t) => /<log>/.test(t) ? { headline: 'h', done: [], wait: [], next: [] } : { summary: 's', deadlines: [], steps: [] } }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'u1' }) });
+    const uA = dbU.ai_usage_log.find((r) => r.action === 'mailAi');
+    ok(!!uA && uA.fn === 'ops-mail-in' && uA.input_tokens === 100 && uA.output_tokens === 20 && uA.used_by === 'auto' && !/a@b\.jp/.test(JSON.stringify(dbU.ai_usage_log)), '使った量：メールを読んだ分を記録（中身・差出人は入れない）', dbU.ai_usage_log);
+    eq([L.mailModel(() => undefined), L.mailModel((k) => ({ AI_MODEL_TIERS: '0', AI_OCR_MODEL: 'claude-opus-5-5' })[k]), L.mailModel((k) => ({ AI_MAIL_MODEL: 'claude-sonnet-5-5' })[k])], ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'], 'モデル：メールは Haiku・設定で戻せる');
+    { const c = (dbU.aiCalls || [])[0]; ok(!!c && c.model === 'claude-haiku-5-5' && !c.fallbacks && !c.betas, 'モデル：メールは Haiku で呼ぶ（fallback は付けない）', c && c.model); }
+    eq(L.mailUsageRow({ model: 'claude-opus-5-5', usage: { input_tokens: 1000000, output_tokens: 0 } }, 'x', 'mailSummary', 'ok', 'Me@X.jp').cost_usd, 4, '使った量：料金の目安（Opus 5.5 の入力 100 万＝$4）');
+    // 💰 チームの月の上限：自動の読み取りは止める（メールは保存）・［まとめを作る］は本人の上限も見て 403
+    { const dbM = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets, ai_usage_log: [], app_settings: [{ key: 'ai_limits', value: { team: 25, user: 4 } }] };
+      const hM = load(dbM, { ai: () => ({ summary: 's', deadlines: [], steps: [] }), member: true, budget: { team: 25.5, mine: 0 } });
+      await send(hM, { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'm1' }) });
+      ok(dbM.ops_chat.length === 1 && !(dbM.aiCalls || []).length && logs.some((l) => /mail_ai_budget/.test(l)), 'チームの上限：メールは保存し、AI では読まない', dbM.aiCalls);
+      eq(dbM.budgetCalls[0], { p_email: '' }, 'チームの上限：自動の分は人を渡さない');
+      const dbN = { ...dbM, ops_mailboxes: dbM.ops_mailboxes.map((x) => ({ ...x, summary: null })), ops_chat: [], aiCalls: [], budgetCalls: [] };
+      const hN = load(dbN, { ai: () => ({ headline: 'h', done: [], wait: [], next: [] }), member: true, budget: { team: 3, mine: 4.5 } });
+      const rN = await hN(new Request('https://x.supabase.co/functions/v1/ops-mail-in', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:8080', authorization: 'Bearer member-JWT' }, body: JSON.stringify({ op: 'summary', target: 'q:P1' }) }));
+      const jN = await rN.json();
+      ok(rN.status === 403 && jN.error === 'user_limit' && /\$4/.test(jN.message) && !dbN.aiCalls.length && dbN.budgetCalls[0].p_email === 'tanaka@x.jp', '本人の上限：［まとめを作る］は AI を呼ばず 403', jN);
+      const dbO = { ...dbM, ops_chat: [], aiCalls: [], app_settings: [] };
+      await send(load(dbO, { ai: () => ({ summary: 's', deadlines: [], steps: [] }), budget: { team: 99, mine: 99 } }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'o1' }) });
+      ok(dbO.aiCalls.length >= 1, '上限の設定が無ければいつもどおり読む'); }
     // 見積の段階（qf-ops が無い）は AI で読まない（料金の節約・金額は見積画面で人が入れる）
     let calledQ = false;
     const dbQ = { ops_mailboxes: [{ token: 'quote12345', target: 'q:P9', active: true, trusted: [] }], ops_chat: [], allowed_emails: [], objects: [],
@@ -543,6 +610,14 @@ else {
       ok(rs.status === 200 && r2.mail.strayOk && r2.mail.strayOk.by === 'tanaka@x.jp' && r2.mail.stray, '合っている：mail.strayOk を残す（印の理由は残す）', r2.mail);
       rs = await post(hM, { op: 'strayok', id: r2.id, undo: true }, 'member-JWT');
       ok(rs.status === 200 && !r2.mail.strayOk, '合っている：取り消せる');
+      rs = await post(hM, { op: 'ack', id: r2.id, v: 'no' }, 'member-JWT');
+      ok(rs.status === 200 && r2.mail.ackSet && r2.mail.ackSet.v === 'no' && r2.mail.ackSet.by === 'tanaka@x.jp', 'お礼：［お礼ではない］を mail.ackSet に', r2.mail.ackSet);
+      rs = await post(hM, { op: 'ack', id: r2.id, v: 'auto' }, 'member-JWT');
+      ok(rs.status === 200 && !r2.mail.ackSet, 'お礼：自動に戻す');
+      rs = await post(hM, { op: 'ack', id: r2.id, v: 'x' }, 'member-JWT');
+      eq(rs.status, 400, 'お礼：形の違う頼みは断る');
+      rs = await post(hR, { op: 'ack', id: r2.id, v: 'no' }, '');
+      eq(rs.status, 401, 'お礼：ログインしていなければ断る');
       rs = await post(hM, { op: 'move', id: 'abc', to: 'q:' + QB }, 'member-JWT');
       eq(rs.status, 400, '移す：形の違う頼みは断る');
     }
