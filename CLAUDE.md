@@ -734,6 +734,10 @@ Free プランの転送量（月 5GB）を 2026-11 に超過した（7.48GB・3 
 - 確認：`scripts/design-tests/egress-sync-test.js`（偽の Supabase がリクエストを記録・現行／`THEME=1` の Industry とも）。**修正前のコードに当てると 8 件失敗する**（同じ人の通知で全件を読む・一覧が本体を毎回取る・サブコンの全件取得の繰り返しなど）。本番での効果は Supabase の Usage → Egress per day で見る（目標：1 日 0.18GB 以下）。
 - **未実施（必要なら）**：ページを開くたびの最初の 1 回は全案件の本体を取る（本体を IndexedDB に保存して次回は差分だけにする案）／統計・マスターの全件読み込み（`statsLoadMasterCache`）の使い回し／ダッシュボードの一覧を本体なしで描く案。
 
+## 📅 見積ダッシュボードの週表示（2026-12・`js/quote/quote-week.js`／`css/quote-week.css`）
+
+進行管理の週（Design 61・`ops-progress.js weekHtml`）と同じ形で、見積を今日から 7 日の 7 列に並べる。**既定はカードのまま**（2026-12 ユーザーの判断）で、道具の行の［📅 週］（`#dtWeekBtn`・押すたびに週 ⇔ 前のカード／リスト＝`qpdToggleWeek`）か「表示 ▾」の［📅 週］（`#qpdViewWeek`・`qpdSetView('week')`）で切り替える。保存はしない。`cloud.js _renderCloudList` は週のとき `window.qwkRender(rows, {followerOf, nameFor})` に任せる（絞り込み・検索・範囲は済んだ行をそのまま使う・ページ送りなし）。見積には船の日付が無いため、置くもの：📮 提出期限（`qf-due`・下書き中／改定中／情報待ち・橙）／⏳ 有効期限（`qf-valid-until`・提出済み／ヨコヨコ提示・紫・「受注か確認」）／🔔 料金更新の期限（`data.priceFollow.due`・受注・失注・辞退は除く・黄・メモつき）／📞 返事の確認（`qf-first-presented`＋`CHK_DAYS`＝7 日・提出済みのまま・点線・保存しない目安）。上の赤い帯「過ぎたもの」＝提出期限・料金更新の期限切れと、切れて 30 日以内の有効期限（`VAL_OVER_DAYS`・返事の確認は出さない・8 件まで＋ほか N 件）。下の段「期限なし」＝提出期限の無いまだ出していない見積。種類のチップで絞れる。カードを押すと `cloudLoadPreset`。CSS は見積タブの共通の余白の決まりに負けないよう全部 `#qpDashboard .qwk-*`。SQL 不要。テストは `scripts/design-tests/quote-week-test.js`（23 項目・`THEME=classic`／`W=390`）。
+
 ## 🧭 ダッシュボード上部の整理（Design 20「案D＋タグ T2」・2026-11・`js/quote/dash-top.js`／`css/dash-top.css`）
 
 見積ダッシュボード（`#qpDashboard`）の上部を、**既存の DOM を残したまま表示だけ組み替える**薄い層（`#qpDashboard.dt-on`）。統計タイル（`#qpdStats`）・範囲チップ・検索・並び替え・カード／リスト・詳細検索（`#qpdAdv`）・旧タグ欄は残し、隠す／新しい場所へ「要素ごと」移す（id・onclick・状態は不変）。`cloud.js` の `_renderQpdStats`／`_renderScopeBar`／`_applyCloudFilter`／`qpShowDashboard` が `window.dtRefresh()` を呼んで追従。
