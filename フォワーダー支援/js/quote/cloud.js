@@ -1407,6 +1407,8 @@
             '<span class="ccc-preview">' + (_chatC ? escHtml(_chatC.count ? _truncateChat(_chatC.body, 28) : '（まだありません）') : '') + '</span>' +
             '<span class="ccc-caret">▾</span>' +
           '</button>' +
+          // 💬 メールが届いている見積は、カードからすぐチャットの画面を開ける（2026-12・入り口を分かりやすく）
+          '<button type="button" class="ccc-chat-open" data-omc="open" data-t="q:' + escHtml(r.id) + '" data-title="' + escHtml(r.name || '') + '" title="この見積のメールとチャットを開く"' + (_chatC && _chatC.mails ? '' : ' hidden') + '>💬 チャット ' + (_chatC && _chatC.mails ? _chatC.count : '') + ' ›</button>' +
           '<div class="ccc-panel" hidden>' +
             '<div class="ccc-panelbar"><button type="button" class="ccc-expand" onclick="event.stopPropagation();dashExpandCardChat(this)" title="申し送りを大きく表示">⤢ 拡大</button></div>' +
             '<div class="ccc-mailstrip"></div>' +
@@ -5216,6 +5218,8 @@
     if (cnt)  cnt.textContent  = s.count ? ('申し送り ' + (s.count - (s.mails || 0)) + (s.mails ? ' ・ ✉ ' + s.mails : '')) : '申し送り';
     if (prev) prev.textContent = s.count ? _truncateChat(s.body, 28) : '（まだありません）';
     box.classList.toggle('ccc-has', !!s.count);
+    const co = box.querySelector('.ccc-chat-open');
+    if (co) { co.hidden = !s.mails; co.textContent = '💬 チャット ' + (s.count || '') + ' ›'; }
     // 常時展開：スレッド本文をキャッシュから描画（追加クエリなし）。折り畳み状態（hidden）は変えない
     const listEl = box.querySelector('.ccc-list');
     if (listEl && Array.isArray(s.rows)) { _renderCardThread(listEl, s.rows); box.dataset.loaded = '1'; }

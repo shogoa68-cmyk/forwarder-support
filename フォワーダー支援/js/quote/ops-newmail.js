@@ -173,8 +173,10 @@
       const n = S.list.length;
       b.hidden = (!n && !S.old.length) || !loggedIn();   // 新着が無くても、最近読んだメールがあれば［✉］を残す（見返せるように）
       b.classList.toggle('is-zero', !n);
-      b.textContent = n ? '✉ 新着 ' + n : '✉';
+      // 狭い画面（400px 以下）は「新着」の言葉だけ隠して「✉ 2」（2026-12・以前は📣の絵になり件数も消えていた）
+      b.innerHTML = n ? '✉<span class="hdr-w"> 新着</span> ' + n : '✉';
       b.title = n ? '新しく届いたメールが ' + n + ' 通あります' : '新着はありません（最近読んだメールを見返せます）';
+      b.setAttribute('aria-label', n ? '新着メール ' + n + ' 通' : '新着メール（最近読んだメール）');
     }
     paintChips();
     if (S.open) renderPop();
