@@ -471,6 +471,7 @@
       else if (act === 'wsfdel') wsDelFile(b.dataset.id, true);
       else if (act === 'wsfdel1') wsDelFile(b.dataset.id, false);
       else if (act === 'wsver') { _cur.wsVer = _cur.wsVer === b.dataset.id ? '' : b.dataset.id; render(); }
+      else if (act === 'wscp') wsCpGo(b.dataset.a, +b.dataset.n || 1);
       else if (act === 'wsgomore') { _cur.wsOpen = false; _cur.moreOpen = true; render(); const m = $('opmBody').querySelector('.opm-more'); if (m) { m.open = true; m.scrollIntoView({ block: 'start' }); const k = m.querySelector('.oid-in'); if (k) k.focus(); } }
       else if (act === 'list') { close(); opsGoTab('active'); }
       else if (act === 'card') toggleCard(b.dataset.id);
@@ -1396,12 +1397,107 @@
     const nf = WSF.target === wsTarget() ? wsGroups().length : (WSC.map.get(wsTarget()) || 0);
     return wsLinks().length + nf;
   }
+  // ---------- 🛰 ワークスペースの「サイバーポート」の欄（状態と入口だけ・2026-12） ----------
+  // 仕組みは今の「基幹 ID・サイバーポート」（idSecHtml）のまま。ここでは状態を読んで見せ、ボタンで今の画面の操作を呼ぶ。
+  //  状態＝基幹 ID・追跡の札（WST）・取引番号・最後の自動確認／出港・入港・空コン返却（実績＝autoEvents、無ければ予定＝candOf）
+  //  帳票＝AI で読んだ SI（shipDocsAll）・船積依頼書などの提出（cpSubAll＝提出したときにアプリ側へ控えたもの）
+  function cpSubAll(kind, id) {
+    try {
+      if (kind === 'case') { const r = rowById(id), raw = r && r.data && r.data.fields && r.data.fields['qf-cp-sub']; return raw ? JSON.parse(raw) || {} : {}; }
+      const j = jobById(id); return (j && j.data.cpSub) ? JSON.parse(JSON.stringify(j.data.cpSub)) : {};
+    } catch (e) { return {}; }
+  }
+  // 帳票を提出したら、だれが・いつ・どの帳票を出したかを案件（fields の qf-cp-sub）／進行（data.cpSub）に控える（往路 1／復路 2 ・帳票の種類ごと）
+  async function cpSubSave(kind, id, n, type, rec) {
+    const all = cpSubAll(kind, id);
+    all[n] = Object.assign({}, all[n] || {}, { [type]: rec });
+    try {
+      if (kind === 'case') return await saveFields(id, { 'qf-cp-sub': JSON.stringify(all) }, '🛰 ' + (REP_W[type] ? REP_W[type].name : '帳票') + 'をサイバーポートに提出しました');
+      const j = jobById(id); if (!j) return false; const d = jobData(j); d.cpSub = all; return await saveJob(id, { data: d });
+    } catch (e) { return false; }
+  }
+  function wsCpMs(t) {
+    const ev = t ? autoEvents(t) : {}, box = (lbl, act, plan, planLbl) => {
+      if (act) return '<div class="opw-ms is-done"><span>' + lbl + '</span><b>' + (act.getMonth() + 1) + '/' + act.getDate() + ' ✓</b><small>実績</small></div>';
+      if (plan) return '<div class="opw-ms is-plan"><span>' + lbl + '</span><b>' + esc(md(plan.ymd)) + '</b><small>' + planLbl + '</small></div>';
+      return '<div class="opw-ms is-none"><span>' + lbl + '</span><b>—</b><small>' + (t ? 'まだ' : '追跡なし') + '</small></div>';
+    };
+    return '<div class="opw-mss">' + box('出港', ev.dep, t && candOf(t, 'etd'), '予定') + box('入港', ev.arr, t && candOf(t, 'eta'), '予定') + box('空コン返却', ev.ret, t && candOf(t, 'ret'), '返却期限') + '</div>';
+  }
+  function wsCpHtml(ro) {
+    const kind = _cur.kind === 'job' ? 'job' : 'case', id = kind === 'job' ? _cur.jobId : _cur.id;
+    let legs = [];
+    try { legs = idLegs(kind, id); } catch (e) { legs = []; }
+    if (!AUTO.loaded && !AUTO.busy && !AUTO.missing) autoRefreshTargets();
+    const admin = isCpAdmin(), sds = shipDocsAll(kind, id), subs = cpSubAll(kind, id);
+    let h = '<section class="opw-sec opw-cp oid-sec" data-oid-kind="' + kind + '" data-oid-id="' + esc(id) + '" aria-label="サイバーポート"><div class="opw-h"><h4>🛰 サイバーポート<small>状態と入口（入力・登録はチェックリストの「基幹 ID・手がかり」のまま）</small></h4></div>';
+    if (!legs.length || !legs.some(L => L.val)) {
+      return h + '<p class="opw-none">基幹 ID がまだありません。入れると、サイバーポートの取引とつながり、出港・入港などがここに出ます。' +
+        (ro ? '' : ' <button type="button" class="opm-link" data-opm="wscp" data-a="ids" data-n="1">基幹 ID を入れる ›</button>') + '</p></section>';
+    }
+    legs.forEach(L => {
+      if (legs.length > 1) h += '<div class="opw-leg">' + esc(L.label) + (L.dir ? '（' + DIR_LBL[L.dir] + '）' : '') + '</div>';
+      if (!L.val) { h += '<p class="opw-none">基幹 ID がまだありません。' + (ro ? '' : ' <button type="button" class="opm-link" data-opm="wscp" data-a="ids" data-n="' + L.n + '">入れる ›</button>') + '</p>'; return; }
+      const v = normId(L.val), t = AUTO.trades ? AUTO.trades.get(v) : null, ws = WST(t);
+      h += '<div class="opw-cp-st"><span class="opw-cp-id">基幹 ID <b>' + esc(v) + '</b></span>' +
+        (ws ? '<span class="oid-st ' + ws[1] + '">' + ws[0] + '</span>' : (cpMarkHtml(v) || '<span class="oid-st is-none">追いかけていません</span>')) + '</div>';
+      const meta = [t && t.trade_no ? '取引番号 ' + esc(t.trade_no) : '', t && t.last_checked_at ? '最後の自動確認 ' + esc(wsAgo(t.last_checked_at)) : ''].filter(Boolean);
+      if (meta.length) h += '<p class="opw-cp-meta">' + meta.join(' ・ ') + '</p>';
+      else if (!t) h += '<p class="opw-cp-meta">' + (AUTO.missing ? '追いかけの名簿（サーバー側の準備）がまだのため、自動確認は動きません。' : '［サイバーポートで確認］から取引を追いかけると、朝夕に自動で確かめて、ここに出港・入港が出ます。') + '</p>';
+      h += wsCpMs(t);
+      // 帳票
+      const sd = sds[L.n], d = sd && sd.si, sub = subs[L.n] || {};
+      const sum = d ? [d.shipper && d.shipper.name ? '荷主 ' + d.shipper.name : '', (d.containers || []).length ? 'コンテナ ' + d.containers.length + ' 本' : '', sd.at ? wsAgo(sd.at) + ' 保存' : ''].filter(Boolean).join(' ・ ') : '';
+      h += '<ul class="opw-docs"><li><span class="opw-doc-i" aria-hidden="true">📄</span><span class="opw-doc-t"><b>SI（AI で読んだもの）</b><small>' + (d ? esc(sum || '読み取り済み') : 'まだ読んでいません') + '</small></span>' +
+        (d ? '<span class="opw-doc-b is-ok">読み取り済み</span>' : '<span class="opw-doc-b">未</span>') + '</li>';
+      ['si', 'bkr'].forEach(ty => {
+        const s = sub[ty]; if (!s && ty === 'bkr') return;
+        h += '<li><span class="opw-doc-i" aria-hidden="true">📝</span><span class="opw-doc-t"><b>' + esc(REP_W[ty].name.replace('（SI）', '')) + '（サイバーポート）</b><small>' +
+          (s ? esc(wsAgo(s.at)) + ' ' + esc(nameOf(s.by)) + ' が提出' + (s.si ? '（SI の内容も）' : '') : 'このアプリからはまだ提出していません') + '</small></span>' +
+          (s ? '<span class="opw-doc-b is-ok">提出済み</span>' : '<span class="opw-doc-b">未</span>') + '</li>';
+      });
+      h += '</ul>';
+      if (!ro) h += '<div class="opw-cp-acts"><button type="button" class="opm-btn" data-opm="wscp" data-a="check" data-n="' + L.n + '">🛰 サイバーポートで確認</button>' +
+        '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">📄 ' + (d ? 'SI を開く・直す' : 'SI を AI で読む') + '</button>' +
+        (admin ? '<button type="button" class="opm-btn opm-btn-pri" data-opm="wscp" data-a="write" data-n="' + L.n + '" title="サイバーポートの帳票を提出して、番号・SI の内容を書き込む（管理者だけ）">📝 SI を書き込む<small>管理者</small></button>' : '') +
+        '<button type="button" class="opm-btn" data-opm="wscp" data-a="ids" data-n="' + L.n + '">✎ 基幹 ID・手がかりを直す</button></div>';
+    });
+    return h + '</section>';
+  }
+  // 入口ボタン：ワークスペースを閉じて、今の「基幹 ID・サイバーポート」の欄で操作する（案件＝チェックリストのいちばん下／進行＝進行の画面）
+  async function wsCpGo(a, n) {
+    if (!_cur) return;
+    const kind = _cur.kind === 'job' ? 'job' : 'case', id = kind === 'job' ? _cur.jobId : _cur.id;
+    let sec;
+    if (kind === 'case') {
+      _cur.wsOpen = false; _cur.moreOpen = true; render();
+      const m = $('opmBody') && $('opmBody').querySelector('.opm-more'); if (m) m.open = true;
+      sec = m && m.querySelector('.oid-sec');
+    } else {
+      close(); openJob(encodeURIComponent(id));
+      sec = $('ojModal') && $('ojModal').querySelector('.oid-sec');
+    }
+    const focusRow = () => {
+      const root = kind === 'case' ? $('opmBody') : $('ojModal'); if (!root) return;
+      const el = root.querySelector('.oid-pane') || root.querySelector('.oid-in[data-oid-n="' + n + '"]') || root.querySelector('.oid-sec');
+      if (el) { try { el.scrollIntoView({ block: 'center' }); } catch (e) {} }
+      return root;
+    };
+    if (sec) { try { sec.scrollIntoView({ block: 'start' }); } catch (e) {} }
+    if (a === 'ids') { const root = focusRow(); const k = root && root.querySelector('.oid-in[data-oid-n="' + n + '"]'); if (k && !k.disabled) k.focus(); return; }
+    await idCheck(kind, id, n);
+    if (a === 'write' && _idp && _idp.trade && !_idp.rep) await repLoad(kind, id, n);
+    focusRow();
+    if (a === 'write') { const root = kind === 'case' ? $('opmBody') : $('ojModal'), w = root && root.querySelector('.oid-repw'); if (w) { try { w.scrollIntoView({ block: 'center' }); } catch (e) {} } }
+  }
   function wsHtml(ro) {
     const fro = readOnlyFiles(), gs = wsGroups(), ln = wsLinks();
     const isJob = _cur.kind === 'job', j = isJob ? jobById(_cur.jobId) : null;
     let h = '<div class="opm-dr-head"><button type="button" class="opm-dr-back" data-opm="drclose" aria-label="チェックリストへ戻る">‹</button>' +
       '<div class="opc-head-t"><b>🧰 ワークスペース</b><small>' + (j && j.kind === 'regular' ? 'この取引（全部の便）で使うもの' : 'この案件で使うもの') + 'をまとめて置く場所 ・ チームで共有</small></div>' +
       '<button type="button" class="opm-x opm-dr-x" data-opm="drclose" aria-label="ワークスペースを閉じる">✕</button></div><div class="opm-dr-body opw">';
+    // 🛰 サイバーポート（状態と入口だけ）
+    h += wsCpHtml(ro);
     // ① ファイル
     h += '<section class="opw-sec opw-files' + (fro ? '' : ' is-drop') + '" aria-label="ファイル"><div class="opw-h"><h4>📄 ファイル<small>エクセル・PDF など（1 つ 10MB まで）</small></h4>' +
       (fro || WSF.missing ? '' : '<label class="opm-btn opw-add-f"><input type="file" class="opw-f-in" multiple hidden>＋ ファイルを置く</label>') + '</div>';
@@ -4182,6 +4278,7 @@
       const r = await window.CyberPort.reportKeys(k);
       set({ si: sd ? withSi : undefined, done: r.noChange ? '変更はありませんでした。' : '✓ ' + REP_W[type].name + 'を提出しました（' + (r.changed || []).length + ' 項目）。' });
       toast(withSi ? '🛰 サイバーポートに SI を書き込んで提出しました' : '🛰 サイバーポートに番号を書き込みました', 'success', 4500);
+      if (!r.noChange) cpSubSave(p.kind, p.id, p.n, type, { at: new Date().toISOString(), by: me() || '', si: withSi || undefined, items: (r.changed || []).length });
       if (r.logged === false) toast('⚠️ 書き込めましたが、記録（cp_write_log）を残せませんでした：' + (r.logError || '理由不明'), 'warn', 9000);
       repLoad(p.kind, p.id, p.n);
     } catch (e) { set({ si: sd ? withSi : undefined, err: repErrText(e) }); }
@@ -4421,7 +4518,7 @@
   const autoTargetOfJob = (j, shipId) => targetsForJob(j, shipId).length > 0;
   async function autoLoad() {
     const c = client(); if (!c) return null;
-    let res = await c.from('cp_watch_targets').select('preset_id,direction,snapshot,source,trade_no,title,trace,state');
+    let res = await c.from('cp_watch_targets').select('preset_id,direction,snapshot,source,trade_no,title,trace,state,last_checked_at');
     if (res.error && (res.error.code === '42703' || /source|trade_no/.test(res.error.message || ''))) res = await c.from('cp_watch_targets').select('preset_id,direction,snapshot,trace');
     if (res.error) {
       if (res.error.code === '42P01' || res.error.code === 'PGRST205' || /cp_watch_targets/.test(res.error.message || '')) AUTO.missing = true;
