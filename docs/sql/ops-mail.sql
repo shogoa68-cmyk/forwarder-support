@@ -14,6 +14,7 @@
 --   ⑩ 送ったメールを受け取った人が不審に思わないように（本人の会社アドレス cc_addr・チームの設定 mail_brand を関数が読む）：2026-12 追加。④ のあとに実行する。
 --   ⑫ 届いたメールアドレスの管理（チーム全体の信頼・無視の表 ops_mail_addr_rules と、アドレスを数える ops_mail_addr_stats）：2026-12 追加。② のあとに実行する。
 --   ⑬ 案件ごとの差出人の役（ops_mailboxes.roles）：2026-12 追加。① のあとに実行する。
+--   ⑭ 差出人のラベル（チームで共有する自由な札・ops_mail_labels）：2026-12 追加。いつ実行してもよい。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -417,3 +418,34 @@ do $$ begin
     alter table public.ops_mailboxes add constraint ops_mailboxes_roles_obj check (jsonb_typeof(roles) = 'object');
   end if;
 end $$;
+
+-- ================================================================
+-- ⑭ 差出人のラベル（2026-12・チームで共有）
+--   マスターとは別に、アドレスか @ドメインに自由な言葉の札（「決裁者」「経理」「通関担当」など。相手を評価・否定する言葉は付けない）を付ける。
+--   チャットの一覧・読む欄の差出人の横と、マスター管理の「✉ メールアドレス」に出る。画面の表示だけで、AI・受け口の関数は読まない。
+--   読む＝チームのメンバー、付ける・外す・色を変える＝書けるメンバー（見るだけの人は書けない）
+-- ================================================================
+create table if not exists public.ops_mail_labels (
+  id          uuid        primary key default gen_random_uuid(),
+  addr        text        not null check (addr = lower(addr) and char_length(addr) between 3 and 254 and addr like '%@%'),
+  label       text        not null check (char_length(btrim(label)) between 1 and 20 and label = btrim(label)),
+  color       text        not null default 'gray' check (color in ('gray', 'red', 'orange', 'green', 'blue', 'purple')),
+  created_by  text        default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now(),
+  unique (addr, label)
+);
+alter table public.ops_mail_labels enable row level security;
+drop policy if exists "oml select" on public.ops_mail_labels;
+create policy "oml select" on public.ops_mail_labels for select to authenticated using (public.is_team_member());
+drop policy if exists "oml insert" on public.ops_mail_labels;
+create policy "oml insert" on public.ops_mail_labels for insert to authenticated
+  with check (public.is_team_member() and public.can_write_team_data());
+drop policy if exists "oml update" on public.ops_mail_labels;
+create policy "oml update" on public.ops_mail_labels for update to authenticated
+  using (public.is_team_member() and public.can_write_team_data())
+  with check (public.is_team_member() and public.can_write_team_data());
+drop policy if exists "oml delete" on public.ops_mail_labels;
+create policy "oml delete" on public.ops_mail_labels for delete to authenticated
+  using (public.is_team_member() and public.can_write_team_data());
+revoke all on public.ops_mail_labels from anon, authenticated;
+grant select, insert, update, delete on public.ops_mail_labels to authenticated;

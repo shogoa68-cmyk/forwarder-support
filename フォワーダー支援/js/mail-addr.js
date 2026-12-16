@@ -37,7 +37,7 @@
   const FILTERS = [['all', 'すべて'], ['none', '⚠ 未登録'], ['customer', '🙋 お客様'], ['agent', '🌏 代理店'], ['sv', '🚚 サブコン'], ['both', '🔁 兼ねる'], ['own', '👤 自社'], ['trust', '✓ 信頼'], ['ignore', '🙈 無視']];
 
   const st = { rows: [], rules: new Map(), boxes: [], roles: new Map(), loading: false, loaded: false, err: '', noRpc: false, noRules: false,
-    filter: 'all', q: '', form: null, cases: new Set(), titles: new Map(), requested: new Set(), at: 0 };
+    filter: 'all', lbl: '', q: '', form: null, cases: new Set(), titles: new Map(), requested: new Set(), at: 0 };
 
   // ---- 読み込み ----
   async function aggregateHere(c) {
@@ -275,21 +275,25 @@
     const all = st.rows.map(classify);
     const cnt = {}; FILTERS.forEach(([k]) => { cnt[k] = all.filter(x => passes(x, k)).length; });
     const q = st.q.trim().toLowerCase();
-    const vis = all.filter(x => passes(x, st.filter) && (!q || (x.addr + ' ' + x.name + ' ' + x.company + ' ' + x.person).toLowerCase().includes(q)));
+    // 🏷 チームで付けたラベル（ops-labels.js）で絞る・探す
+    const L = window.OpsLabels, lblOf = x => (L ? L.of(x.addr).map(r => r.label) : []);
+    if (st.lbl && !(L && L.names().some(n => n.label === st.lbl))) st.lbl = '';
+    const vis = all.filter(x => passes(x, st.filter) && (!st.lbl || lblOf(x).includes(st.lbl)) && (!q || (x.addr + ' ' + x.name + ' ' + x.company + ' ' + x.person + ' ' + lblOf(x).join(' ')).toLowerCase().includes(q)));
     const G = new Map();
     vis.forEach(x => { const d = domOf(x.addr); if (!G.has(d)) G.set(d, []); G.get(d).push(x); });
     const groups = [...G.entries()].map(([d, l]) => ({ d, l: l.sort((a, b) => String(b.last).localeCompare(String(a.last))), last: l.reduce((m, x) => x.last > m ? x.last : m, ''), unreg: l.some(x => !x.kind && !x.rule) }))
       .sort((a, b) => (b.unreg - a.unreg) || String(b.last).localeCompare(String(a.last)));
     const notice = (st.noRpc || st.noRules) ? '<p class="maddr-note">サーバー側の準備（SQL ⑫）がまだのため、' + (st.noRules ? '［信頼］［無視］は保存できません。' : '') + (st.noRpc ? '数えるのに少し時間がかかります。' : '') + '</p>' : '';
     const bar = '<div class="maddr-bar" role="toolbar" aria-label="絞り込み">' + FILTERS.map(([k, t]) => '<button type="button" class="maddr-chip' + (st.filter === k ? ' is-on' : '') + (k === 'none' && cnt[k] ? ' is-warn' : '') + '" data-ma="filter" data-f="' + k + '" aria-pressed="' + (st.filter === k) + '">' + t + ' <span>' + cnt[k] + '</span></button>').join('') +
-      '<input type="search" id="maddrQ" class="maddr-q" placeholder="アドレス・名前・会社で探す" value="' + esc(st.q) + '"></div>';
+      '<input type="search" id="maddrQ" class="maddr-q" placeholder="アドレス・名前・会社・ラベルで探す" value="' + esc(st.q) + '"></div>' +
+      (L && L.names().length ? '<div class="ma-lbl-filter" role="toolbar" aria-label="ラベルで絞る"><small>🏷 ラベル：</small>' + L.names().map(n => '<button type="button" class="oml-chip is-' + esc(n.color || 'gray') + (st.lbl === n.label ? ' is-on' : '') + '" data-ma="lbl" data-l="' + esc(n.label) + '" aria-pressed="' + (st.lbl === n.label) + '">' + esc(n.label) + '</button>').join('') + '</div>' : '');
     const F = st.form;
     const list = groups.length ? groups.map(g => {
       const company = (g.l.find(x => x.company) || {}).company;
       return '<section class="maddr-grp" data-d="' + esc(g.d) + '"><div class="maddr-gh"><b>@' + esc(g.d) + '</b><small>' + g.l.length + ' 人</small>' + (company ? '<span class="maddr-gco">' + esc(company) + '</span>' : '') + '<span class="maddr-gacts">' + groupActs(g.d, g.l) + '</span></div>' +
         (F && F.key === 'd:' + g.d ? formHtml(F) : '') +
         '<ul class="maddr-rows">' + g.l.map(x => '<li class="maddr-row is-' + (KIND[x.kind] || KIND['']).cls + (x.rule ? ' has-' + x.rule : '') + '" data-a="' + esc(x.addr) + '">' +
-          '<div class="maddr-main">' + tagHtml(x) + '<b class="maddr-name">' + esc(x.person || x.name || '（名前なし）') + '</b><code class="maddr-addr">' + esc(x.addr) + '</code></div>' +
+          '<div class="maddr-main">' + tagHtml(x) + '<b class="maddr-name">' + esc(x.person || x.name || '（名前なし）') + '</b><code class="maddr-addr">' + esc(x.addr) + '</code>' + (L ? L.chipsHtml(x.addr) + L.btnHtml(x.addr) : '') + '</div>' +
           '<div class="maddr-meta"><span>届いた ' + x.nf + '</span><span>宛先・CC ' + x.nt + '</span><span>最後 ' + esc(dt(x.last)) + '</span>' +
           '<button type="button" class="maddr-btn is-link" data-ma="cases" data-a="' + esc(x.addr) + '" aria-expanded="' + st.cases.has(x.addr) + '">案件 ' + x.targets.length + (st.cases.has(x.addr) ? ' ▴' : ' ▾') + '</button></div>' +
           '<div class="maddr-acts">' + rowActs(x) + '</div>' + casesHtml(x) + (F && F.key === 'a:' + x.addr ? formHtml(F) : '') + '</li>').join('') + '</ul></section>';
@@ -414,6 +418,7 @@
     switch (a) {
       case 'reload': load(true); break;
       case 'filter': st.filter = b.dataset.f; render(); break;
+      case 'lbl': st.lbl = st.lbl === b.dataset.l ? '' : b.dataset.l; render(); break;
       case 'cases': st.cases.has(addr) ? st.cases.delete(addr) : st.cases.add(addr); render(); break;
       case 'chat': if (typeof window.opsMailOpen === 'function') window.opsMailOpen(b.dataset.t, titleOf(b.dataset.t)); break;
       case 'case': if (typeof window.opsOpenTarget === 'function') window.opsOpenTarget(b.dataset.t); break;
@@ -452,7 +457,8 @@
   document.addEventListener('change', onChange);
   document.addEventListener('input', onInput);
 
-  window.maddrRender = function () { render(); load(false); };
+  document.addEventListener('opslabels', () => { const P = pane(); if (P && P.classList.contains('is-active')) render(); });
+  window.maddrRender = function () { render(); load(false); if (window.OpsLabels) window.OpsLabels.load(); };
   window.maddrClassify = classify;   // 試験用
   window.maddrPickCompanyLine = pickCompanyLine;
   window.maddrGuessFromDomain = guessFromDomain;
