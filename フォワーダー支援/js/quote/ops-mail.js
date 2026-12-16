@@ -224,6 +224,7 @@
   }
   // 自動の取り込みが終わったら（どこから走ったものでも）、開いているチャットの表示を更新する
   document.addEventListener('ops:ai-synced', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });
+  document.addEventListener('opslabels', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });
   function startLive() {
     const c = client(), t = S.target;
     if (!c || typeof c.channel !== 'function' || S.missing) return;
@@ -648,7 +649,9 @@
       : w.auth === 'ok' ? '<span class="omc-auth is-ok" title="送り主のサーバーの確認（SPF・DKIM・DMARC）に合格">✓ 送信元 OK</span>'
       : w.auth === 'ng' ? '<span class="omc-auth is-ng" title="送り主のサーバーの確認（SPF・DKIM・DMARC）に失敗">⛔ 送信元の確認に失敗</span>'
       : '<span class="omc-auth is-unk" title="送り主のサーバーの確認の結果がありません">⚠ 送信元を確かめられません</span>';
-    let h = '<div class="omc-wl"><div class="omc-m-h"><span class="omc-who">' + who + '</span>' + auth + '<time class="omc-time">' + esc(dt(ml.date || (m && m.created_at))) + '</time></div>';
+    // 🏷 チームで付けたラベル（ops-labels.js・マスターとは別・画面の表示だけ）
+    const lbl = window.OpsLabels && ml.from ? window.OpsLabels.chipsHtml(ml.from) + window.OpsLabels.btnHtml(ml.from) : '';
+    let h = '<div class="omc-wl"><div class="omc-m-h"><span class="omc-who">' + who + '</span>' + lbl + auth + '<time class="omc-time">' + esc(dt(ml.date || (m && m.created_at))) + '</time></div>';
     if (!window.OpsSender) return h + '</div>';
     const lb = window.OpsSender.label(w);
     const fromP = { ic: lb.ic, cls: lb.cls, t: lb.t, a: ml.from || '', ext: !(w.role === 'team' || w.role === 'teamdom') };
@@ -751,6 +754,7 @@
       if (window.OpsSender) window.OpsSender.reset();
     } catch (e) { /* 何もしない（自社の登録が無いだけ） */ }
     if (typeof window.maddrLoadTrust === 'function') await window.maddrLoadTrust();   // チーム全体の信頼（表が無ければ空）
+    if (window.OpsLabels) window.OpsLabels.load();   // 🏷 差出人のラベル（待たない・読めたら 'opslabels' で描き直す）
     brandLoad();
   }
   // ---- 🏢 送るメールの会社名・署名と案内文・CC（チームの設定 app_settings key='mail_brand'・書けるのは管理者だけ）----
@@ -1325,6 +1329,7 @@
       if (w.role === 'team' || w.role === 'teamdom') party = tag('team', '自社');
       else if (sd.length) party = sd.map(x => tag(x, SIDE_TAG[x][1])).join('');
       else party = tag('none', '未分類');
+      if (window.OpsLabels && ml.from) party += window.OpsLabels.chipsHtml(ml.from, { max: 2 });   // 🏷 ラベル（2 つまで）
       const ug = typeof window.opsUrgentOf === 'function' ? window.opsUrgentOf(Object.assign({ target: S.target }, m), { withAck: true }) : null;
       if (ug && !ug.ack) cls += ' is-urg';
       if (care) cls += ' is-care';
