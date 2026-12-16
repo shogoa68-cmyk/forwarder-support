@@ -425,8 +425,9 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-tab.is-on { background: #1d2939; color: #fff; border-color: #1d2939; margin: 0; }
 .omc-tab.is-on small { color: #d0d5dd; }
 .omc-cfgw:empty { display: none; }
-.omc-cfg { position: relative; display: flex; align-items: center; gap: 6px; margin: 0; }
-.omc-cfg-p { display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 7; width: min(340px, 80vw); padding: 10px 12px; border: 1px solid var(--omc-line-2); border-radius: 10px; background: var(--surface, #fff); box-shadow: 0 8px 24px rgba(16, 24, 40, .14); flex-direction: column; align-items: flex-start; gap: 6px; }
+/* ⚙ の小窓は見出し（.omc-head・position: relative）の右端にそろえる：見出しが折り返して ⚙ が左に来ても、窓の外へはみ出して切れないように（2026-12） */
+.omc-cfg { position: static; display: flex; align-items: center; gap: 6px; margin: 0; }
+.omc-cfg-p { display: none; position: absolute; right: 12px; top: calc(100% - 6px); z-index: 7; width: 340px; max-width: calc(100% - 24px); padding: 10px 12px; border: 1px solid var(--omc-line-2); border-radius: 10px; background: var(--surface, #fff); box-shadow: 0 8px 24px rgba(16, 24, 40, .14); flex-direction: column; align-items: flex-start; gap: 6px; }
 .omc-cfg.is-open .omc-cfg-p { display: flex; }
 .omc-cfg.is-open .omc-cfg-b { background: #1d2939; color: #fff; border-color: #1d2939; }
 .omc-cfg-p .omc-aioff { margin-top: 0; }
