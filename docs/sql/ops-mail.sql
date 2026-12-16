@@ -13,6 +13,7 @@
 --   ⑨ チャットから送るメールの添付（保存領域の out/ に置く・消す許可）：2026-12 追加。③ のあとに実行する。
 --   ⑩ 送ったメールを受け取った人が不審に思わないように（本人の会社アドレス cc_addr・チームの設定 mail_brand を関数が読む）：2026-12 追加。④ のあとに実行する。
 --   ⑫ 届いたメールアドレスの管理（チーム全体の信頼・無視の表 ops_mail_addr_rules と、アドレスを数える ops_mail_addr_stats）：2026-12 追加。② のあとに実行する。
+--   ⑬ 案件ごとの差出人の役（ops_mailboxes.roles）：2026-12 追加。① のあとに実行する。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -403,3 +404,16 @@ language sql stable security invoker set search_path = public as $$
 $$;
 revoke all on function public.ops_mail_addr_stats() from public, anon;
 grant execute on function public.ops_mail_addr_stats() to authenticated;
+
+-- ================================================================
+-- ⑬ 案件ごとの差出人の役（2026-12）
+--   案件によってお客様になったりサブコン・代理店になったりする会社のため、チャットで「この案件では○○」と決めた役を控える。
+--   roles＝{ 'アドレス' または '@ドメイン': 'customer' | 'agent' | 'sv' }（お客様は 'customer:shipper' のように立場を添えてもよい）
+--   書き込みは画面（authenticated・既存の update の権限と RLS「omb update」）。受け口の関数は読まない。
+-- ================================================================
+alter table public.ops_mailboxes add column if not exists roles jsonb not null default '{}'::jsonb;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'ops_mailboxes_roles_obj') then
+    alter table public.ops_mailboxes add constraint ops_mailboxes_roles_obj check (jsonb_typeof(roles) = 'object');
+  end if;
+end $$;

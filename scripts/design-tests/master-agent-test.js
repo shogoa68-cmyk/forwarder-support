@@ -138,7 +138,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const L = '[代理店] ';
   const seedAgent = async p => p.evaluate(async () => {
     const V = (f, v) => window.__db.master_votes.push({ field: f, value: v, voter_email: 's@example.com' });
-    V('agent', 'Global Agency Pte'); V('sv', '海外代理店A'); V('sv', '国内運送');
+    V('agent', 'Global Agency Pte'); V('sv', '海外代理店A'); V('sv', '国内運送'); V('customer', 'ミス登録 Trading');
+    window.__db.master_details.push({ field: 'customer', value: 'ミス登録 Trading', details: { docForm: 'simple', location: 'Hamburg', contacts: [{ name: 'Hans', email: 'hans@miss-tr.de' }] } });
     window.__db.master_details.push({ field: 'agent', value: 'Global Agency Pte', details: { location: 'Singapore', contacts: [{ name: 'Tan', email: 'tan@ga.sg' }] } });
     window.__db.master_details.push({ field: 'sv', value: '海外代理店A', details: { svTypes: ['海外代理店'], location: 'Bangkok', contacts: [{ name: 'Somchai', email: 'som@agent-a.co.th' }] } });
     window.__db.master_details.push({ field: 'sv', value: '国内運送', details: { svTypes: ['運送業者'], contacts: [{ name: '鈴木', email: 'suzuki@kokunai.jp' }] } });
@@ -161,7 +162,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok(L + '代理店の詳細：タブは 担当者｜会社の詳細・エリア｜ニュース｜メモ・添付', await p.evaluate(() => [...document.querySelectorAll('#mdDetailModal .mt-tab')].map(b => b.firstChild.textContent.trim()).join('|') === '担当者|会社の詳細・エリア|ニュース|メモ・添付'),
       await p.evaluate(() => [...document.querySelectorAll('#mdDetailModal .mt-tab')].map(b => b.firstChild.textContent.trim())));
     ok(L + '代理店の詳細：住所・得意エリア・担当者の欄（サブコン種別は無い）', await p.evaluate(() => !!document.querySelector('#mdDetailModal #md_location') && !!document.querySelector('#mdDetailModal #md_areas') && !!document.querySelector('#mdDetailModal #md_contacts') && !document.querySelector('#mdDetailModal #md_svTypes') && document.querySelector('#md_location').value === 'Singapore'));
-    ok(L + '代理店の詳細に［代理店へ移す］は出ない', await p.evaluate(() => !document.querySelector('#mdDetailModal .master-detail-agent')));
+    ok(L + '代理店の詳細の［🔀 種類を変える］はお客様・サブコンへ（代理店へは出ない）', await p.evaluate(() => [...document.querySelectorAll('#mdDetailModal .master-detail-kind-to')].map(b => b.dataset.to).join(',') === 'customer,sv'));
     await p.fill('#md_location', 'Singapore 049315'); await p.evaluate(() => statsSaveMasterDetail('agent', 'Global Agency Pte')); await p.waitForTimeout(500);
     ok(L + '代理店の詳細を保存できる（field=agent）', await p.evaluate(() => (window.__db.master_details.find(r => r.field === 'agent' && r.value === 'Global Agency Pte') || {}).details.location === 'Singapore 049315'));
     await p.evaluate(() => statsCloseMasterDetail({ force: true }));
@@ -182,8 +183,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // ［🌏 代理店へ移す］
     await p.evaluate(() => statsMasterSetFilter('sv')); await p.waitForTimeout(300);
     await p.evaluate(() => statsToggleMasterDetail('sv', '海外代理店A')); await p.waitForTimeout(500);
-    ok(L + 'サブコンの詳細に［🌏 代理店へ移す］（管理者）', await p.evaluate(() => /代理店へ移す/.test((document.querySelector('#mdDetailModal .master-detail-agent') || {}).textContent || '')));
-    await p.evaluate(() => document.querySelector('#mdDetailModal .master-detail-agent').click()); await p.waitForTimeout(400);
+    ok(L + 'サブコンの詳細に［🔀 種類を変える］→［🌏 代理店へ移す］（管理者）', await p.evaluate(() => /代理店へ移す/.test((document.querySelector('#mdDetailModal .master-detail-kind-to[data-to="agent"]') || {}).textContent || '')));
+    await p.evaluate(() => { document.querySelector('#mdDetailModal .master-detail-kind').open = true; document.querySelector('#mdDetailModal .master-detail-kind-to[data-to="agent"]').click(); }); await p.waitForTimeout(400);
     ok(L + '押すと確認が出る（移すもの・外すサブコン種別の説明）', await p.evaluate(() => { const d = document.querySelector('.confirm-dialog'); return !!d && /代理店へ移しますか/.test(d.textContent) && /別名 1 件/.test(d.textContent) && /サブコン種別（海外代理店）/.test(d.textContent); }));
     if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'agent-move-confirm.png') });
     await p.evaluate(() => document.querySelector('.confirm-dialog .btn-primary').click()); await p.waitForTimeout(1500);
@@ -195,6 +196,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok(L + '添付ファイル・ニュースも代理店へ', db.master_attachments[0].field === 'agent' && db.master_news[0].field === 'agent');
     ok(L + '移したあとは代理店の一覧を開く・お知らせ', await p.evaluate(() => statsMasterFieldFilter && statsMasterFieldFilter() === 'agent' && window.__toasts.some(t => /代理店へ移しました/.test(t))));
     ok(L + '移した会社のメールも 🌏 代理店', await p.evaluate(() => { OpsSender.reset(); const w = OpsSender.who({ from: 'som@agent-a.co.th' }, OpsSender.current(), {}); return w.field === 'agent' && OpsSender.label(w).ic === '🌏'; }));
+    // お客様で間違えて登録した会社を代理店へ（2026-12）
+    await p.waitForTimeout(400);
+    await p.evaluate(() => { statsMasterSetFilter('customer'); }); await p.waitForTimeout(300);
+    await p.evaluate(() => statsToggleMasterDetail('customer', 'ミス登録 Trading')); await p.waitForTimeout(500);
+    ok(L + 'お客様の詳細の［🔀 種類を変える］は代理店・サブコンへ', await p.evaluate(() => [...document.querySelectorAll('#mdDetailModal .master-detail-kind-to')].map(b => b.dataset.to).join(',') === 'sv,agent'));
+    await p.evaluate(() => { document.querySelector('#mdDetailModal .master-detail-kind').open = true; document.querySelector('#mdDetailModal .master-detail-kind-to[data-to="agent"]').click(); }); await p.waitForTimeout(400);
+    ok(L + 'お客様→代理店：確認（御見積書の形は移さない）', await p.evaluate(() => { const d = document.querySelector('.confirm-dialog'); return !!d && /お客様のマスターから外し、代理店のマスターとして登録/.test(d.textContent) && /御見積書の形/.test(d.textContent); }), await p.evaluate(() => (document.querySelector('.confirm-dialog') || {}).textContent));
+    await p.evaluate(() => document.querySelector('.confirm-dialog .btn-primary').click()); await p.waitForTimeout(1500);
+    const db2 = await p.evaluate(() => window.__db);
+    const cd = (db2.master_details.find(r => r.field === 'agent' && r.value === 'ミス登録 Trading') || {}).details || {};
+    ok(L + 'お客様→代理店：登録・詳細（担当者）が移り、お客様からは外れる・関数は customer→agent', db2.master_votes.some(v => v.field === 'agent' && v.value === 'ミス登録 Trading') && !db2.master_votes.some(v => v.field === 'customer' && v.value === 'ミス登録 Trading') && cd.location === 'Hamburg' && !cd.docForm && (cd.contacts || [])[0].email === 'hans@miss-tr.de' && !db2.master_details.some(r => r.field === 'customer' && r.value === 'ミス登録 Trading'), [cd, db2.master_votes.filter(v => v.value === 'ミス登録 Trading')]);
     ok(L + 'JS エラーなし', errs.length === 0, errs);
     await ctx.close();
   }
@@ -204,7 +216,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await seedAgent(p);
     await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1000);
     await p.evaluate(() => statsToggleMasterDetail('sv', '海外代理店A')); await p.waitForTimeout(500);
-    ok(L + 'メンバーには［代理店へ移す］を出さない', await p.evaluate(() => !!document.getElementById('mdDetailModal') && !document.querySelector('#mdDetailModal .master-detail-agent')));
+    ok(L + 'メンバーには［🔀 種類を変える］を出さない', await p.evaluate(() => !!document.getElementById('mdDetailModal') && !document.querySelector('#mdDetailModal .master-detail-kind')));
     ok(L + 'JS エラーなし（メンバー）', errs.length === 0, errs);
     await ctx.close();
   }

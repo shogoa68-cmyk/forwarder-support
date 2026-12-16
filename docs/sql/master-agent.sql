@@ -31,7 +31,7 @@ alter table public.master_news drop constraint if exists master_news_field_check
 alter table public.master_news add constraint master_news_field_check
   check (field = any (array['sv','customer','other','agent']));
 
--- サブコン ⇔ 代理店 の付け替え（添付ファイル・ニュース）。管理者だけ。動かした件数を返す
+-- マスターの種類の付け替え（添付ファイル・ニュース）。お客様・サブコン・代理店のどの向きにも（2026-12 にお客様も足した）。管理者だけ。動かした件数を返す
 create or replace function public.master_move_kind(p_from text, p_to text, p_value text)
 returns jsonb
 language plpgsql
@@ -43,7 +43,7 @@ begin
   if not (public.is_team_member() and public.get_my_role() = 'admin') then
     raise exception 'admin only';
   end if;
-  if p_from not in ('sv','agent') or p_to not in ('sv','agent') or p_from = p_to or coalesce(trim(p_value), '') = '' then
+  if p_from not in ('sv','agent','customer') or p_to not in ('sv','agent','customer') or p_from = p_to or coalesce(trim(p_value), '') = '' then
     raise exception 'bad args';
   end if;
   update public.master_attachments set field = p_to where field = p_from and value = p_value;
