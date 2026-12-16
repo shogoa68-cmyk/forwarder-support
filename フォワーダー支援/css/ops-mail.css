@@ -762,3 +762,13 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-role small { flex-basis: 100%; color: var(--text-sub, #5b6573); }
 .omc-role-st { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex-basis: 100%; }
 .omc-role-st .opm-link.is-on { font-weight: 700; text-decoration: underline; }
+
+/* ---- 🙏 お礼・了解だけのメール（2026-12・畳んで 1 行に・新着・通知に数えない） ---- */
+.omc-ix.omc-ix-ack { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 14px; border: 0; border-bottom: 1px dashed var(--omc-line-2, #d0d5dd); background: #f9fafb; color: var(--omc-ink-2, #475467); text-align: left; cursor: pointer; width: 100%; font: inherit; }
+.omc-ix.omc-ix-ack:hover { background: #f2f4f7; }
+.omc-ix-ack-t { font-size: 13px; font-weight: 600; }
+.omc-ix.omc-ix-ack small { font-size: 11px; color: var(--omc-ink-3, #667085); }
+.omc-ix-tag.is-ack { color: var(--omc-ink-3, #667085); padding: 0; }
+.omc-ack { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 22px 0; padding: 6px 10px; border-radius: 8px; background: #f2f4f7; color: var(--omc-ink-2, #475467); font-size: 12px; }
+.omc-ack span { flex: 1 1 200px; }
+.omc-ack .opm-link { font-size: 12px; }

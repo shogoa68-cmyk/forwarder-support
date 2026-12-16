@@ -217,7 +217,7 @@
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) attDiscard(S.comp);
     if (S.draft) attDiscard(S.draft);
-    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, compMax: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '' });
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '' });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
     document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
@@ -367,6 +367,7 @@
     let h = '<li class="omc-m is-mail' + (care ? ' is-unk' : '') + (ug && !ug.ack ? ' is-urg' : '') + '" data-id="' + esc(m.id) + '">' + origLineHtml(m) +
       '<div class="omc-subj' + (ml.subject ? '' : ' is-none') + '">' + (ml.subject ? esc(ml.subject) : '（件名なし）') + '</div>';
     h += whoLineHtml(w, ml, S.target, m);
+    h += ackHtml(m);
     {
       let acts = '';
       if (canSend()) {
@@ -377,6 +378,7 @@
       }
       const more = [];
       if (!ug && !teamMail(m) && !doneOf(m)) more.push(doneHtml(m));   // ✓ 対応した（急ぎのメールは急ぎの帯で）
+      if (!ackM(m) && !teamMail(m) && client()) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="ackset" data-id="' + esc(m.id) + '" data-v="yes" title="お礼・了解だけのメールとして一覧で畳み、新着・通知に数えないようにします">🙏 お礼・了解だけにする</button></div>');
       if (canRole(w, m)) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="role" data-id="' + esc(m.id) + '" title="この会社が案件ごとにお客様・サブコンなど役が変わるときに、この案件での役を決めます">🎭 この案件での役を変える</button></div>');
       if (!teamMail(m) && client() && !strayNow(m) && S.pick !== m.id) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="spick" data-id="' + esc(m.id) + '" title="ほかの案件の話だったときに、そのチャットへ移します">🔀 別の案件へ移す</button></div>');
       acts += moreHtml(more);
@@ -542,6 +544,22 @@
       S.list = S.list.filter(x => x.id !== id); S.pick = '';
       toast('「' + name + '」へ移しました', 'success');
     } else toast(!ses ? 'ログインすると移せます' : !res ? '移せませんでした（つながりませんでした）' : '移せませんでした（' + (j.error === 'no_case' ? '移す先の案件が見つかりません' : j.error || res.status) + '）', 'error');
+    render(true);
+  }
+  // 🙏 お礼・了解だけのメール（2026-12・ユーザーの選択「畳んで 1 行に・知らせない」）
+  const ackM = m => !!(m && m.kind === 'mail' && window.OpsSender && window.OpsSender.isAck && window.OpsSender.isAck(m.mail, m.ai));
+  function ackHtml(m) {
+    if (!ackM(m)) return '';
+    const ml = m.mail || {}, set = ml.ackSet && ml.ackSet.v === 'yes';
+    const why = set ? esc(nameOf(ml.ackSet.by)) + ' が「お礼・了解だけ」にしました' : ml.ack && ml.ack.w ? '「' + esc(ml.ack.w) + '」だけのメールと判定' : 'AI が「お礼・了解だけ」と判定';
+    return '<div class="omc-ack">🙏 <span>お礼・了解だけのメールとして畳んでいます（' + why + '）。新着・通知には数えません。</span>' +
+      '<button type="button" class="opm-link" data-omc="ackset" data-id="' + esc(m.id) + '" data-v="' + (set ? 'auto' : 'no') + '">' + (set ? '元に戻す' : 'お礼ではない') + '</button></div>';
+  }
+  async function ackSet(id, v) {
+    const m = S.list.find(x => x.id === id); if (!m) return;
+    const { res, j, ses } = await callIn({ op: 'ack', id, v });
+    if (res && res.ok && j.ok && j.mail) { m.mail = j.mail; toast(v === 'yes' ? 'お礼・了解だけのメールとして畳みました' : v === 'no' ? 'ふつうのメールとして出します' : '自動の判定に戻しました', 'success'); }
+    else toast(!ses ? 'ログインすると記録できます' : res && res.status === 400 ? '受け口の仕組み（関数 ops-mail-in）の入れ直しがまだです（管理者の作業）' : '記録できませんでした（' + ((j && j.error) || (res && res.status) || 'つながりませんでした') + '）', 'error');
     render(true);
   }
   async function strayOk(id, undo) {
@@ -1517,6 +1535,7 @@
       else if (ug && !ug.ack) st = tag('urg', '🔥 急ぎ', '急ぎ');
       else if (doneOf(m)) st = tag('done', '✓ 対応した', '対応済み');
       else if (strayNow(m)) st = tag('stray', '🔀 別の案件？', '別の案件のメールかもしれません');
+      else if (ackM(m)) st = tag('ack', '🙏 お礼', 'お礼・了解だけのメール');
       else if (ml.moved) st = tag('moved', '🔀 移した', '別の案件のチャットから移しました');
     }
     const clip = (ml.files || []).length ? ' <span class="omc-ix-clip" title="添付あり" aria-label="添付あり">📎</span>' : '';
@@ -1559,7 +1578,7 @@
     box.classList.toggle('is-hist', isHist);
     SIDE_C = new Map();
     // 形（mode）：load＝読み込み中／err＝ログインなし・準備前・失敗／hist＝変更履歴／zero＝0 通／none＝絞り込みで 0 通／read＝1 通を読む
-    let mode, h = '', sideBar = '', ix = '', shown = [];
+    let mode, h = '', sideBar = '', ix = '', shown = [], vis = null;
     if (S.loading) { mode = 'load'; ix = SKEL; }
     else if (S.err === 'login') { mode = 'err'; h = '<p class="omc-empty">ログインすると、チャットを見られます。</p>'; }
     else if (S.missing) { mode = 'err'; h = '<p class="omc-empty">サーバー側の準備（表の作成）がまだです。管理者が docs/sql/ops-mail.sql を Supabase で実行すると使えます。</p>'; }
@@ -1569,7 +1588,7 @@
     // 並びは新しい順（最新が上）。S.list は古い順のまま持ち、描くときだけ逆にする
     else {
       // ✉ 新着の線：開く前に読んだ時刻より新しい社外のメールの、いちばん古いものの下に引く
-      const rb = S.readBefore || 0, isNew = m => rb && m.kind === 'mail' && Date.parse(m.created_at || '') > rb && !teamMail(m) && !doneOf(m);
+      const rb = S.readBefore || 0, isNew = m => rb && m.kind === 'mail' && Date.parse(m.created_at || '') > rb && !teamMail(m) && !doneOf(m) && !ackM(m);
       const all = S.list.slice().reverse(), v = viewNow();
       sideBar = sidesBarHtml(isNew);
       shown = (!sideBar || v === 'all') ? all : all.filter(m => inSide(m, v));
@@ -1579,13 +1598,17 @@
         const nNew = shown.filter(isNew).length;
         let last = -1; if (nNew) shown.forEach((m, i) => { if (isNew(m)) last = i; });
         // 選んでいる 1 通：無い・絞り込みで消えたときは、いちばん新しいメール（無ければ書き込み）
-        if (!shown.some(m => m.id === S.sel)) { const f = shown.find(m => m.kind !== 'note') || shown[0]; S.sel = f ? f.id : ''; }
+        if (!shown.some(m => m.id === S.sel)) { const f = shown.find(m => m.kind !== 'note' && !ackM(m)) || shown.find(m => m.kind !== 'note') || shown[0]; S.sel = f ? f.id : ''; }   // お礼・了解だけのものは後回し
         h = '<ol class="omc-ul">' + shown.map((m, i) => (m.kind === 'mail' ? mailHtml(m) : m.kind === 'sent' ? sentHtml(m) : noteHtml(m)) +
           (i === last ? '<li class="omc-newline" role="separator"><span>ここから上が新しいメール（' + nNew + ' 通）</span></li>' : '')).join('') + '</ol>';
-        ix = shown.map((m, i) => ixHtml(m, isNew(m)) + (i === last ? '<div class="omc-ix-new" role="separator"><span>ここから上が新しいメール（' + nNew + ' 通）</span></div>' : '')).join('');
+        // 🙏 お礼・了解だけのメールは、いちばん新しいものの場所に 1 行（押すと開く）。選んでいるものは畳んでも出す
+        const acks = shown.filter(ackM), ackAt = acks.length ? shown.indexOf(acks[0]) : -1;
+        const fold = acks.length ? '<button type="button" class="omc-ix omc-ix-ack' + (S.ackOpen ? ' is-open' : '') + '" data-omc="acktog" aria-expanded="' + !!S.ackOpen + '"><span class="omc-ix-ack-t">🙏 お礼・了解だけのメール ' + acks.length + ' 通 ' + (S.ackOpen ? '▾' : '▸') + '</span><small>新着・通知には数えません ・ 押すと' + (S.ackOpen ? '畳む' : '開く') + '</small></button>' : '';
+        vis = shown.filter(m => S.ackOpen || !ackM(m) || m.id === S.sel);
+        ix = shown.map((m, i) => (i === ackAt ? fold : '') + (vis.includes(m) ? ixHtml(m, isNew(m)) : '') + (i === last ? '<div class="omc-ix-new" role="separator"><span>ここから上が新しいメール（' + nNew + ' 通）</span></div>' : '')).join('');
       }
     }
-    S.order = shown.map(m => m.id);
+    S.order = (vis || shown).map(m => m.id);
     { const se = $('omcSides'); if (se) { se.innerHTML = isHist ? '' : sideBar; se.hidden = isHist || !sideBar; } }
     { const nb = $('omcNewBtn'); if (nb) nb.hidden = !canSend() || mode === 'err' || mode === 'load' || isHist; }
     const read = mode === 'read', two = mode !== 'err' && mode !== 'hist';
@@ -1769,6 +1792,8 @@
     else if (a === 'reply') startComp(b.dataset.id);
     else if (a === 'replyall') startComp(b.dataset.id, true);
     else if (a === 'fwd') startComp(b.dataset.id, 'fwd');
+    else if (a === 'acktog') { S.ackOpen = !S.ackOpen; render(true); }
+    else if (a === 'ackset') ackSet(b.dataset.id, b.dataset.v);
     else if (a === 'cmax') { S.compMax = !S.compMax; const cp = $('omcComp'); if (cp) { cp.classList.toggle('is-max', S.compMax); b.textContent = S.compMax ? '⤡ 戻す' : '⤢ 広げる'; } }
     else if (a === 'bcctog') { if (S.comp) { S.comp.showBcc = true; renderComp(true); compFocus('[data-cfq="bcc"]'); } }
     else if (a === 'chipfocus') { const i = b.querySelector('.omc-chip-in'); if (i && (e.target === b || e.target.classList.contains('omc-chiplist'))) i.focus(); }
