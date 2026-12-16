@@ -567,7 +567,14 @@
   // 返ってきた料金の行を、メール取込の表として読める文にする（列は Tab・見出しつき）
   function rowsToText(r) {
     const lines = ['項目\t数量\t単位\t通貨\t単価\t金額\t備考'];
-    (r.rows || []).forEach((x) => lines.push([x.name, x.qty, x.unit, x.ccy, x.price, x.amount, x.note].map((v) => String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' ')).join('\t')));
+    (r.rows || []).forEach((x) => {
+      // 金額の代わりに言葉・率の行（AI が basis で見分けた）：実費は「実費」、％は「5% of O/F」を単価の欄へ。必要時は備考の頭に「必要時」
+      let price = x.price, amount = x.amount, note = x.note;
+      if (x.basis === 'at_cost' && !price && !amount) price = '実費';
+      else if (x.basis === 'percent' && x.pct) { price = x.pct + '%' + (x.pctOf ? ' of ' + x.pctOf : ''); amount = ''; }
+      if (x.ifRequired && !/必要時|発生時|都度|if\s+(?:required|any|necessary|applicable)|as\s+required|when\s+(?:required|applicable)/i.test(String(x.name || '') + ' ' + String(note || ''))) note = '必要時' + (note ? ' ' + note : '');
+      lines.push([x.name, x.qty, x.unit, x.ccy, price, amount, note].map((v) => String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' ')).join('\t'));
+    });
     if (r.remarks && r.remarks.length) { lines.push('', '【リマーク】'); r.remarks.forEach((t) => lines.push(t)); }
     return lines.join('\n');
   }

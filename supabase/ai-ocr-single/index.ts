@@ -94,6 +94,11 @@ const SYSTEM_PROMPT = [
   '・単位は画像の書き方のまま（20GP、R/T、BL など）。最低料金（Min）や条件は備考へ。',
   '・合計・小計の行は書き出さない。料金と無関係の文は remarks に短く（同じく社名・人名は省く）。',
   '・読み取りに自信がない行は unreadable に、その行の文字をそのまま書く。',
+  '・金額の代わりに言葉や率が書いてある行も、捨てずに rows に入れる（basis・ifRequired・pct・pctOf で種類を表す）：',
+  '  - 「at cost」「実費」「as actual」など金額が後で決まる行 → basis は at_cost（price・amount は空）。',
+  '  - 「5%」「0.3% of CIF value」「10% of O/F」のように率で決まる行 → basis は percent、pct は率の数字だけ（5・0.3）、pctOf は何に対する率かを書き方のまま（O/F・CIF value・Ocean Freight など。書いていなければ空）。',
+  '  - 「if required」「if any」「as required」「when applicable」「必要時」「発生時のみ」「都度」の行 → ifRequired を true（金額・率があればそれも入れる。金額も率も無ければ basis は at_cost）。',
+  '  - ふつうの金額の行 → basis は amount、ifRequired は false、pct・pctOf は空。',
 ].join('\n');
 
 // 文を読むときの指示（画像と同じ決まり＋伏せ字の扱い）
@@ -110,8 +115,10 @@ const OUTPUT_SCHEMA = {
         properties: {
           name: { type: 'string' }, qty: { type: 'string' }, unit: { type: 'string' },
           ccy: { type: 'string' }, price: { type: 'string' }, amount: { type: 'string' }, note: { type: 'string' },
+          basis: { type: 'string', enum: ['amount', 'at_cost', 'percent'] }, ifRequired: { type: 'boolean' },
+          pct: { type: 'string' }, pctOf: { type: 'string' },
         },
-        required: ['name', 'qty', 'unit', 'ccy', 'price', 'amount', 'note'],
+        required: ['name', 'qty', 'unit', 'ccy', 'price', 'amount', 'note', 'basis', 'ifRequired', 'pct', 'pctOf'],
         additionalProperties: false,
       },
     },
@@ -122,7 +129,8 @@ const OUTPUT_SCHEMA = {
   additionalProperties: false,
 };
 
-type Row = { name: string; qty: string; unit: string; ccy: string; price: string; amount: string; note: string };
+// basis：amount＝金額／at_cost＝実費（金額は後で決まる）／percent＝率（pct％・pctOf＝何に対する率か）。ifRequired＝必要時・発生時だけ（都度）
+type Row = { name: string; qty: string; unit: string; ccy: string; price: string; amount: string; note: string; basis: 'amount' | 'at_cost' | 'percent'; ifRequired: boolean; pct: string; pctOf: string };
 const s = (v: unknown, n = 200) => String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' ').trim().slice(0, n);
 const num = (v: unknown) => { const t = s(v, 40).replace(/[,，\s]/g, ''); return /^-?\d+(\.\d+)?$/.test(t) ? t : ''; };
 
@@ -132,8 +140,16 @@ function cleanResult(raw: unknown): { rows: Row[]; remarks: string[]; unreadable
   const rows = (Array.isArray(o.rows) ? o.rows : []).slice(0, 200).map((r) => {
     const x = (r && typeof r === 'object') ? r as Record<string, unknown> : {};
     const ccy = s(x.ccy, 10).toUpperCase();
-    return { name: s(x.name, 120), qty: num(x.qty), unit: s(x.unit, 20), ccy: /^[A-Z]{3}$/.test(ccy) ? ccy : '', price: num(x.price), amount: num(x.amount), note: s(x.note, 160) };
-  }).filter((r) => r.name && (r.price || r.amount));
+    const pct = num(String(x.pct == null ? '' : x.pct).replace(/[%％]/g, ''));
+    const price = num(x.price), amount = num(x.amount), ifRequired = x.ifRequired === true;
+    // 率は 0 より大きく 100 以下だけ。率の行で率が読めなければ、金額があれば金額の行・無ければ実費の行
+    const pctOk = pct !== '' && Number(pct) > 0 && Number(pct) <= 100 ? pct : '';
+    let basis: Row['basis'] = x.basis === 'at_cost' ? 'at_cost' : x.basis === 'percent' ? 'percent' : 'amount';
+    if (basis === 'percent' && !pctOk) basis = (price || amount) ? 'amount' : 'at_cost';
+    if (basis === 'amount' && !price && !amount && ifRequired) basis = 'at_cost';   // 「必要時」だけで金額が無い＝金額は後で決まる
+    return { name: s(x.name, 120), qty: num(x.qty), unit: s(x.unit, 20), ccy: /^[A-Z]{3}$/.test(ccy) ? ccy : '', price: basis === 'at_cost' ? '' : price, amount: basis === 'at_cost' ? '' : amount, note: s(x.note, 160),
+      basis, ifRequired, pct: basis === 'percent' ? pctOk : '', pctOf: basis === 'percent' ? s(x.pctOf, 60) : '' };
+  }).filter((r) => r.name && (r.price || r.amount || r.basis !== 'amount'));
   const list = (v: unknown) => (Array.isArray(v) ? v : []).map((t) => s(t, 200)).filter(Boolean).slice(0, 50);
   return { rows, remarks: list(o.remarks), unreadable: list(o.unreadable) };
 }
