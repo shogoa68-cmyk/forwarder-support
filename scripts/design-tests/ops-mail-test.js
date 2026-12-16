@@ -118,6 +118,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   await click('#opmModal .omc-bar [data-omc="open"]'); await p.waitForTimeout(400);
   ok('［開く］でチャットの画面が出る（チェックリストの上）', await p.evaluate(() => { const m = document.getElementById('omcModal'); return !!m && !m.hidden && +getComputedStyle(m).zIndex > +getComputedStyle(document.getElementById('opmModal')).zIndex; }));
+  ok('チェックリストから開いても、新着から開いたときと同じ広い窓（右の細い引き出しにしない）', await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return innerWidth < 760 || (b.width > 600 && Math.abs((b.left + b.right) / 2 - innerWidth / 2) < 4); }),
+    await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return [b.left, b.width, innerWidth]; }));
   ok('見出しに案件名', /輸出FCL案件/.test(await txt('#omcSub') || ''), await txt('#omcSub'));
   ok('アドレスが無ければ［✉️ アドレスを発行］', !!(await p.$('#omcAddr [data-omc="issue"]')));
   ok('空のときの案内（📭 まだメールはありません）', /まだメールはありません/.test(await txt('#omcList') || ''), await txt('#omcList'));
