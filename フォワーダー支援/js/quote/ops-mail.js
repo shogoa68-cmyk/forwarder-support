@@ -162,6 +162,7 @@
     ov.addEventListener('drop', e => { if (!inComp(e)) return; e.preventDefault(); $('omcComp').classList.remove('is-drop'); attAdd(e.dataTransfer.files); });
     // 📤 送る欄の入力は S.comp に控える（描き直しても消えないように）
     ov.addEventListener('input', e => {
+      if (e.target && e.target.dataset && e.target.dataset.sumf) { sumEditInput(e.target); return; }
       if (e.target && e.target.id === 'omcPickQ') { const q = e.target.value; clearTimeout(pickTimer); pickTimer = setTimeout(() => pickSearch(q), 300); return; }
       const t = e.target, ds = t && t.dataset ? t.dataset : {};
       if (!S.comp) return;
@@ -223,7 +224,7 @@
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) attDiscard(S.comp);
     if (S.draft) attDiscard(S.draft);
-    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '' });
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '' });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
     document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
@@ -1412,13 +1413,81 @@
     }
     const sec = (ic, t, xs) => xs && xs.length ? '<div class="omc-sum-sec"><b>' + ic + ' ' + t + '</b><ul>' + xs.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '';
     const old = sm.n != null && n > (+sm.n || 0) && !S.sumBusy;   // まとめたあとに届いたものがある
-    return '<details class="omc-sum-in"' + (sumOpenNow() ? ' open' : '') + '><summary><span class="omc-sum-t">📝 まとめ</span>' +
+    const hu = sm.human && typeof sm.human === 'object' ? sm.human : null;
+    // ✎ 手直し（2026-12・ユーザー「AI のまとめは手直しできると良い」）：人が直した版は summary.human に残し、
+    //   受け口が作り直すときは AI に渡して引き継がせる（ユーザーの選択「AI が手直しを引き継いで更新」）
+    const meta = hu
+      ? (sm.keep ? '🤖 AI（' + esc(nameOf(hu.by)) + 'の手直しを引き継いで更新）' : '✎ ' + esc(nameOf(hu.by)) + 'が手直し（' + esc(dt(hu.at)) + '）')
+      : '🤖 AI' + (sm.by && sm.by !== 'auto' ? '（' + esc(nameOf(sm.by)) + 'が作成）' : '');
+    const ed = S.sumEdit;
+    const body = ed ? sumEditHtml(ed)
+      : sec('✅', '決まったこと', sm.done) + sec('⏳', '待っていること', sm.wait) + sec('▶', '次にやること', sm.next) +
+        '<div class="omc-sum-f"><small>' + (hu ? '手直しした内容は、新しいメールが届いて AI が作り直すときも引き継ぎます。' : 'AI のまとめです。大事なことは元のメールで確かめてください。') + (old ? ' まとめたあとに新しいやりとりがあります。' : '') + '</small>' +
+        '<button type="button" class="opm-link" data-omc="sumedit">✎ 直す</button>' +
+        (hu ? '<button type="button" class="opm-link" data-omc="sumunedit" title="手直しをやめて、次からは AI だけでまとめます">手直しをやめる</button>' : '') +
+        '<button type="button" class="opm-link" data-omc="summake"' + (S.sumBusy ? ' disabled' : '') + '>' + (S.sumBusy ? 'まとめています…' : '↻ 作り直す') + '</button></div>';
+    return '<details class="omc-sum-in' + (hu ? ' is-human' : '') + (ed ? ' is-editing' : '') + '"' + (ed || sumOpenNow() ? ' open' : '') + '><summary><span class="omc-sum-t">📝 まとめ' + (hu ? ' <span class="omc-sum-hm" title="人が手直ししたまとめ">✎</span>' : '') + '</span>' +
       (sm.headline ? '<span class="omc-sum-hl">' + esc(sm.headline) + '</span>' : '<span class="omc-sum-hl"></span>') +
       '<small class="omc-sum-tm">' + esc(dt(sm.at)) + ' ・ <span class="omc-sum-car" aria-hidden="true">▾</span></small></summary>' +
-      '<div class="omc-sum-b"><small class="omc-sum-m">' + esc(dt(sm.at)) + ' 時点' + (sm.n ? '・' + sm.n + ' 件から' : '') + '・🤖 AI' + (sm.by && sm.by !== 'auto' ? '（' + esc(nameOf(sm.by)) + 'が作成）' : '') + '</small>' +
-      sec('✅', '決まったこと', sm.done) + sec('⏳', '待っていること', sm.wait) + sec('▶', '次にやること', sm.next) +
-      '<div class="omc-sum-f"><small>AI のまとめです。大事なことは元のメールで確かめてください。' + (old ? ' まとめたあとに新しいやりとりがあります。' : '') + '</small>' +
-      '<button type="button" class="opm-link" data-omc="summake"' + (S.sumBusy ? ' disabled' : '') + '>' + (S.sumBusy ? 'まとめています…' : '↻ 作り直す') + '</button></div></div></details>';
+      '<div class="omc-sum-b"><small class="omc-sum-m">' + esc(dt(sm.at)) + ' 時点' + (sm.n ? '・' + sm.n + ' 件から' : '') + '・' + meta + '</small>' +
+      body + '</div></details>';
+  }
+  // ✎ 直す欄：一言は 1 行、3 つの項目は 1 行に 1 件（空の行は消す）
+  const SUM_LIM = { hl: 80, item: 60, n: 6 };
+  function sumEditHtml(ed) {
+    const ta = (k, ic, t) => '<label class="omc-sum-el"><b>' + ic + ' ' + t + '</b><textarea rows="3" data-sumf="' + k + '" placeholder="1 行に 1 つ（' + SUM_LIM.n + ' つまで）">' + esc((ed[k] || []).join('\n')) + '</textarea></label>';
+    return '<div class="omc-sum-ed">' +
+      '<label class="omc-sum-el is-hl"><b>📝 ひとこと</b><input type="text" maxlength="' + SUM_LIM.hl + '" data-sumf="headline" value="' + esc(ed.headline || '') + '" placeholder="案件のいまを 1 文で"></label>' +
+      ta('done', '✅', '決まったこと') + ta('wait', '⏳', '待っていること') + ta('next', '▶', '次にやること') +
+      '<div class="omc-sum-f"><small>直した内容は、新しいメールが届いて AI が作り直すときも引き継ぎます（メールで変わったところだけ AI が直します）。</small>' +
+      '<button type="button" class="opm-link" data-omc="sumcancel">やめる</button>' +
+      '<button type="button" class="opm-btn opm-btn-pri" data-omc="sumsave"' + (S.sumSaving ? ' disabled' : '') + '>' + (S.sumSaving ? '保存しています…' : '保存') + '</button></div></div>';
+  }
+  const sumLines = v => String(v || '').split(/\r?\n/).map(x => x.replace(/^\s*[・\-*•]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, SUM_LIM.item)).filter(Boolean).slice(0, SUM_LIM.n);
+  function sumEditStart() {
+    const sm = S.box && S.box.summary; if (!sm || typeof sm !== 'object') return;
+    S.sumEdit = { headline: sm.headline || '', done: (sm.done || []).slice(), wait: (sm.wait || []).slice(), next: (sm.next || []).slice() };
+    S.sumOpen = true; render();
+    setTimeout(() => { const i = document.querySelector('#omcSum [data-sumf="headline"]'); if (i) i.focus(); }, 0);
+  }
+  function sumEditInput(t) {
+    const k = t.dataset.sumf; if (!S.sumEdit || !k) return;
+    if (k === 'headline') S.sumEdit.headline = t.value; else S.sumEdit[k] = String(t.value || '').split(/\r?\n/);
+  }
+  async function sumSaveBox(summary, hist) {
+    const c = client(), t = S.target; if (!c || !S.box) return false;
+    S.sumSaving = true; { const b = document.querySelector('#omcSum [data-omc="sumsave"]'); if (b) { b.disabled = true; b.textContent = '保存しています…'; } }
+    let err = null;
+    try { const r = await c.from('ops_mailboxes').update({ summary }).eq('target', t); err = r && r.error; } catch (e) { err = e; }
+    S.sumSaving = false;
+    if (err) { toast('まとめを保存できませんでした（' + (err.message || err) + '）', 'error'); render(); return false; }
+    if (S.target === t && S.box) S.box.summary = summary;
+    if (hist) {   // 🕘 履歴にも残す（表が無ければ何もしない）
+      Promise.resolve(c.from('ops_change_log').insert({ target: t, kind: 'edit', item: '📝 まとめ', v_from: String(hist.from || '').slice(0, 120), v_to: String(hist.to || '').slice(0, 120) }))
+        .then(r => { if (r && !r.error) { try { document.dispatchEvent(new CustomEvent('ops:hist', { detail: { target: t } })); } catch (e) { /* 何もしない */ } } }, () => {});
+    }
+    return true;
+  }
+  async function sumSave() {
+    const sm = S.box && S.box.summary, ed = S.sumEdit; if (!sm || !ed || S.sumSaving) return;
+    const v = { headline: String(ed.headline || '').replace(/\s+/g, ' ').trim().slice(0, SUM_LIM.hl), done: sumLines((ed.done || []).join('\n')), wait: sumLines((ed.wait || []).join('\n')), next: sumLines((ed.next || []).join('\n')) };
+    if (!v.headline && !v.done.length && !v.wait.length && !v.next.length) { toast('空のまとめは保存できません。やめるときは［やめる］を押してください', 'warn'); return; }
+    const same = JSON.stringify(v) === JSON.stringify({ headline: sm.headline || '', done: sm.done || [], wait: sm.wait || [], next: sm.next || [] });
+    if (same) { S.sumEdit = null; render(); return; }
+    const at = new Date().toISOString();
+    // AI の版（最初に直す前の版）は ai0 に控えて、［手直しをやめる］で戻せるようにする
+    const ai0 = sm.ai0 || (sm.human ? null : { headline: sm.headline || '', done: sm.done || [], wait: sm.wait || [], next: sm.next || [], at: sm.at || '' });
+    const next = Object.assign({}, sm, v, { human: Object.assign({}, v, { by: me(), at }), keep: false });
+    if (ai0) next.ai0 = ai0; else delete next.ai0;
+    if (await sumSaveBox(next, { from: sm.headline, to: v.headline || '（ひとことなし）' })) { S.sumEdit = null; render(); toast('まとめを直しました。次に AI が作り直すときも引き継ぎます', 'info'); }
+  }
+  async function sumUnedit() {
+    const sm = S.box && S.box.summary; if (!sm || !sm.human) return;
+    if (typeof window.uiConfirm === 'function' && !(await window.uiConfirm({ title: '手直しをやめますか？', lines: ['次からは AI だけでまとめます。'].concat(sm.ai0 ? ['いまの表示は、直す前の AI の版に戻します。'] : []), okLabel: '手直しをやめる' }))) return;
+    const next = Object.assign({}, sm);
+    if (sm.ai0) Object.assign(next, { headline: sm.ai0.headline || '', done: sm.ai0.done || [], wait: sm.ai0.wait || [], next: sm.ai0.next || [] });
+    delete next.human; delete next.ai0; delete next.keep;
+    if (await sumSaveBox(next, { from: sm.headline, to: '（手直しをやめた）' + (next.headline || '') })) render();
   }
   async function sumMake() {
     const c = client(); if (!c || S.sumBusy) return;
@@ -1578,7 +1647,7 @@
     const box = $('omcModal').querySelector('.omc-box'), one = onePane();
     $('omcAddr').innerHTML = addrHtml();
     $('omcCfg').innerHTML = cfgHtml();
-    { const sh = sumHtml(), se = $('omcSum'); se.innerHTML = sh; se.hidden = !sh; }
+    { const se = $('omcSum'); if (!(S.sumEdit && se.querySelector('.omc-sum-ed'))) { const sh = sumHtml(); se.innerHTML = sh; se.hidden = !sh; } }   // 直している間は欄を作り直さない（打った文・カーソルを消さない）
     { const th = tabsHtml(), te = $('omcTabs'); te.innerHTML = th; te.hidden = !th; }
     const isHist = S.tab === 'hist' && !S.loading && !S.missing && !S.err;
     box.classList.toggle('is-hist', isHist);
@@ -1840,6 +1909,10 @@
     else if (a === 'bedit') { S.brandEdit = b.dataset.v === '1'; if (S.brandEdit) brandLoad(); renderComp(true); }
     else if (a === 'bsave') saveBrand();
     else if (a === 'summake') sumMake();
+    else if (a === 'sumedit') sumEditStart();
+    else if (a === 'sumcancel') { S.sumEdit = null; render(); }
+    else if (a === 'sumsave') sumSave();
+    else if (a === 'sumunedit') sumUnedit();
     else if (a === 'smove') strayMove(b.dataset.id, b.dataset.to);
     else if (a === 'sok') strayOk(b.dataset.id);
     else if (a === 'sokundo') strayOk(b.dataset.id, true);
@@ -1860,7 +1933,7 @@
     if (!ed || !sl || !sl.rangeCount || !ed.contains(sl.anchorNode)) return;
     window.OpsMailEditor.saveSel(); tbState();
   });
-  document.addEventListener('toggle', e => { if (e.target && e.target.matches && e.target.matches('#omcSum details.omc-sum-in')) S.sumOpen = e.target.open; try { localStorage.setItem(SUM_KEY, e.target.open ? '1' : '0'); } catch (er) { /* 何もしない */ } }, true);
+  document.addEventListener('toggle', e => { if (e.target && e.target.matches && e.target.matches('#omcSum details.omc-sum-in')) { S.sumOpen = e.target.open; try { localStorage.setItem(SUM_KEY, e.target.open ? '1' : '0'); } catch (er) { /* 何もしない */ } } }, true);
 
   // ---- 見積画面の「申し送り」（右の欄）：この見積のアドレスの帯と、届いたメール（cloud.js の一覧に混ぜる）----
   // 見積の案件も進行管理と同じ「q:<見積の案件 id>」で見分ける＝受注したあとも、同じアドレス・同じチャットが続く

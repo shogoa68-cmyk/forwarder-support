@@ -799,3 +799,17 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
   #opmModal .opm-head-t .opm-help { flex: none; }
   #opmModal .opm-head-prog .opm-bar { width: 80px; }
 }
+
+/* ✎ 📝まとめの手直し（2026-12） */
+.omc-sum-hm { font-weight: 400; color: #b54708; }
+.omc-sum-in.is-human > summary { background: #fff7e6; }
+.omc-sum-f .opm-link + .opm-link, .omc-sum-f .opm-link + .opm-btn { margin-left: 2px; }
+.omc-sum-ed { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 12px; }
+.omc-sum-el { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.omc-sum-el b { color: #713f12; }
+.omc-sum-el.is-hl { grid-column: 1 / -1; }
+.omc-sum-el input, .omc-sum-el textarea { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--border, #d0d5dd); border-radius: 6px; background: #fff; color: var(--text, #1d2939); box-sizing: border-box; width: 100%; min-height: 36px; }
+.omc-sum-el textarea { resize: vertical; min-height: 72px; line-height: 1.5; }
+.omc-sum-ed .omc-sum-f { grid-column: 1 / -1; }
+.omc-sum-in.is-editing .omc-sum-b { max-height: 70vh; overflow: auto; }
+@media (max-width: 600px) { .omc-sum-el input, .omc-sum-el textarea { font-size: 16px; } }   /* iPhone で拡大しない */
