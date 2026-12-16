@@ -38,11 +38,13 @@
   const addrOf = box => box && domain() ? 'c-' + box.token + '@' + domain() : '';
   // アドレスの行を読む（ai_off＝案件ごとに AI に読ませない・2026-12 の列がまだ無いときは、無しで読み直す）
   // （summary＝📝 まとめ・2026-12 の列がまだ無いときも、無しで読み直す）
-  const BOX_COLS = 'token,target,active,trusted,ai_off,summary', BOX_COLS1 = 'token,target,active,trusted,ai_off', BOX_COLS0 = 'token,target,active,trusted';
-  let boxCols = BOX_COLS;
-  const noAiCol = e => !!e && (e.code === '42703' || /ai_off|summary/.test(e.message || ''));
+  // （roles＝この案件での差出人の役・2026-12 ⑬ の列がまだ無いときも、無しで読み直す）
+  const BOX_COLS2 = 'token,target,active,trusted,ai_off,summary,roles', BOX_COLS = 'token,target,active,trusted,ai_off,summary', BOX_COLS1 = 'token,target,active,trusted,ai_off', BOX_COLS0 = 'token,target,active,trusted';
+  let boxCols = BOX_COLS2;
+  const noAiCol = e => !!e && (e.code === '42703' || /ai_off|summary|roles/.test(e.message || ''));
   async function boxQ(make) {
     let r = await make(boxCols);
+    if (r && r.error && boxCols === BOX_COLS2 && noAiCol(r.error)) { boxCols = BOX_COLS; r = await make(boxCols); }
     if (r && r.error && boxCols === BOX_COLS && noAiCol(r.error)) { boxCols = BOX_COLS1; r = await make(boxCols); }
     if (r && r.error && boxCols === BOX_COLS1 && noAiCol(r.error)) { boxCols = BOX_COLS0; r = await make(boxCols); }
     return r;
@@ -67,7 +69,7 @@
   // 👤 差出人はだれか（js/quote/ops-sender.js）。信頼した差出人は「知っている」として渡す
   const whoOf = (m, box, target) => {
     const ml = Object.assign({}, m.mail || {}, { known: isKnown(m, box), body: m.kind === 'mail' ? m.body : '' });
-    return window.OpsSender ? window.OpsSender.whoIn(ml, target || m.target) : { role: ml.known ? 'thread' : '', warn: [], auth: '', auto: ml.known, inCase: null };
+    return window.OpsSender ? window.OpsSender.whoIn(ml, target || m.target, box && box.roles) : { role: ml.known ? 'thread' : '', warn: [], auth: '', auto: ml.known, inCase: null };
   };
   // 注意が要るメール：だれか分からない・なりすましの疑い・送信元の確認に失敗・案件の関係者でない
   const needsCare = (m, box, target) => { const w = whoOf(m, box, target); return !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false; };
@@ -331,6 +333,7 @@
       }
       const more = [];
       if (!ug && !teamMail(m) && !doneOf(m)) more.push(doneHtml(m));   // ✓ 対応した（急ぎのメールは急ぎの帯で）
+      if (canRole(w, m)) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="role" data-id="' + esc(m.id) + '" title="この会社が案件ごとにお客様・サブコンなど役が変わるときに、この案件での役を決めます">🎭 この案件での役を変える</button></div>');
       if (!teamMail(m) && client() && !strayNow(m) && S.pick !== m.id) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="spick" data-id="' + esc(m.id) + '" title="ほかの案件の話だったときに、そのチャットへ移します">🔀 別の案件へ移す</button></div>');
       acts += moreHtml(more);
       if (acts) h += '<div class="omc-acts">' + acts + '</div>';
@@ -352,7 +355,7 @@
       '<button type="button" class="opm-link" data-omc="trust" data-v="' + esc(ml.from || '') + '">この差出人を信頼する</button></span>';
     if (trustedFail) wn('unk', 'だれから届いたか分かりません', '<div class="omc-unk" role="note">⚠ 信頼した差出人（またはこれまでのやりとりにいた人）のアドレスですが、送り主のサーバーの確認に通っていないため「だれか分からない」として扱っています。アドレスだけを名乗ったなりすましの可能性があります。</div>');
     else if (!known) wn('unk', 'だれから届いたか分かりません', '<div class="omc-unk" role="note">⚠ だれから届いたか分かりません。なりすましの可能性もあります（振込先の変更などは、電話で確かめてください）。' + unkActs + '</div>');
-    if (w.inCase === false) wn('case', 'この案件の関係者ではありません', '<div class="omc-unk" role="note">⚠ この案件のお客様・サブコンに、この会社が入っていません。</div>');
+    if (w.inCase === false) wn('case', 'この案件の関係者ではありません', '<div class="omc-unk" role="note">⚠ この案件のお客様・サブコンに、この会社が入っていません。' + (canRole(w, m) ? '<span class="omc-unk-acts"><button type="button" class="opm-link" data-omc="role" data-id="' + esc(m.id) + '">🎭 この案件での役を決める</button></span>' : '') + '</div>');
     if (WN.length) {
       const rest = WN.slice(1);
       h += '<div class="omc-warns' + (WN[0].k === 'pay' || WN[0].k === 'look' || WN[0].k === 'name' || WN[0].k === 'ng' || WN[0].k === 'reply' ? ' is-bad' : '') + '">' + WN[0].html +
@@ -365,6 +368,7 @@
         '<button type="button" class="opm-btn" data-omc="urgack" data-id="' + esc(m.id) + '">✓ 対応した</button></div>';
     h += strayHtml(m);   // 🔀 別の案件のメールかもしれない・移したメール
     if (S.reg === m.id) h += regFormHtml(m, w);
+    if (S.role === m.id) h += roleFormHtml(m, w);
     if (cc.length && !window.OpsSender) h += '<div class="omc-cc">宛先：' + esc(cc.slice(0, 8).join(', ')) + (cc.length > 8 ? ' ほか ' + (cc.length - 8) + ' 件' : '') + '</div>';   // 札（誰から → 誰宛）が出せないときだけ
     h += '<div class="omc-body">' + linkify(m.body || '') + '</div>';
     if (ml.sigcut > 0) h += '<div class="omc-sigcut">✂ 前と同じ署名（' + (+ml.sigcut) + ' 行）を省きました</div>';
@@ -649,6 +653,43 @@
     const lb = window.OpsSender.label(w);
     const fromP = { ic: lb.ic, cls: lb.cls, t: lb.t, a: ml.from || '', ext: !(w.role === 'team' || w.role === 'teamdom') };
     return h + flowHtml(fromP, ml, target || S.target) + '</div>';
+  }
+  // 🎭 この案件での役（2026-12・ops_mailboxes.roles＝{ アドレス か '@ドメイン': 'customer'|'agent'|'sv'（お客様は 'customer:shipper' のように立場も） }）
+  //   案件ごとにお客様・サブコンと役が変わる会社のため。札・AI の自動書き込み・「お客様と業者が混ざる」警告がこの役を使う
+  const ROLE_T = { customer: '🙋 お客様', agent: '🌏 代理店', sv: '🚚 サブコン' };
+  function canRole(w, m) { return !!(window.OpsSender && S.box && S.box.roles !== undefined && !teamMail(m) && (w.role === 'contact' || w.role === 'domain' || w.role === 'thread')); }
+  function roleFormHtml(m, w) {
+    const ml = m.mail || {}, em = String(ml.from || '').toLowerCase(), d = window.OpsSender.domOf(em), free = !d || window.OpsSender.FREE.has(d);
+    const cur = w.roleBy === 'manual' ? String((S.box.roles || {})[w.roleKey] || '') : '', curF = cur.split(':')[0];
+    const sc = S.roleScope || (w.roleKey && w.roleKey.charAt(0) === '@' ? 'dom' : 'addr');
+    const btn = (f) => '<button type="button" class="opm-btn' + (f === curF ? ' is-on' : '') + '" data-omc="roleset" data-id="' + esc(m.id) + '" data-f="' + f + '"' + (f === curF ? ' aria-pressed="true"' : '') + '>' + ROLE_T[f] + '</button>';
+    return '<div class="omc-reg omc-role" role="group" aria-label="この案件での役"><b>🎭 ' + esc(w.company || ml.name || ml.from || '') + ' は、この案件では…</b>' +
+      '<span class="omc-role-b">' + btn('customer') + btn('agent') + btn('sv') + '</span>' +
+      // お客様の中の立場（シッパー・コンサイニーなど）。選ぶとお客様として保存
+      '<span class="omc-role-st"><small>お客様のときの立場：</small>' + Object.keys(window.OpsSender.STANCE).map(k => { const on = cur === 'customer:' + k; return '<button type="button" class="opm-link' + (on ? ' is-on' : '') + '" data-omc="roleset" data-id="' + esc(m.id) + '" data-f="customer:' + k + '"' + (on ? ' aria-pressed="true"' : '') + '>' + esc(window.OpsSender.STANCE[k]) + '</button>'; }).join('') + '</span>' +
+      (free ? '' : '<span class="omc-reg-r"><label><input type="radio" name="omcRoleSc" value="addr"' + (sc === 'addr' ? ' checked' : '') + '> このアドレスだけ</label>' +
+        '<label><input type="radio" name="omcRoleSc" value="dom"' + (sc === 'dom' ? ' checked' : '') + '> @' + esc(d) + ' の人みんな</label></span>') +
+      '<span class="omc-reg-acts">' + (cur ? '<button type="button" class="opm-link" data-omc="roleset" data-id="' + esc(m.id) + '" data-f="">自動に戻す</button>' : '') +
+      '<button type="button" class="opm-link" data-omc="rolex">閉じる</button></span>' +
+      '<small>この案件だけの設定です（ほかの案件・マスターは変わりません）。札・AI の自動書き込み・「お客様と業者が混ざる」警告がこの役を使います。' +
+      (w.roleBy === 'case' ? '<br>いまは、案件の明細の名前から「' + esc(ROLE_T[w.field] || '') + '」と自動で決めています。' : '') +
+      (w.stanceBy === 'si' ? '<br>立場は、AI で読んだ SI の名前から「' + esc(window.OpsSender.STANCE[w.stance] || '') + '」と目安を付けています。' : w.stanceBy === 'dir' ? '<br>立場は、輸出入の向きから「' + esc(window.OpsSender.STANCE[w.stance] || '') + '」と目安を付けています。' : '') + '</small></div>';
+  }
+  async function roleSet(id, f) {
+    const c = client(), m = S.list.find(x => x.id === id); if (!c || !S.box || !m) return;
+    const ml = m.mail || {}, em = String(ml.from || '').toLowerCase(), d = window.OpsSender ? window.OpsSender.domOf(em) : '';
+    const free = !d || (window.OpsSender && window.OpsSender.FREE.has(d));
+    const r = document.querySelector('#omcModal input[name="omcRoleSc"]:checked'), sc = !free && r && r.value === 'dom' ? 'dom' : 'addr';
+    const roles = Object.assign({}, S.box.roles || {});
+    delete roles[em]; if (d) delete roles['@' + d];
+    if (f) roles[sc === 'dom' ? '@' + d : em] = f;
+    const { data, error } = await boxQ(cols => c.from('ops_mailboxes').update({ roles }).eq('token', S.box.token).select(cols));
+    if (error) { toast('変更できませんでした：' + (error.message || error.code), 'error'); return; }
+    if (Array.isArray(data) && !data.length) { toast('変更できませんでした（権限がありません）', 'error'); return; }
+    S.box = Object.assign({}, S.box, { roles }); S.role = '';
+    const stn = f && f.split(':')[1] && window.OpsSender ? window.OpsSender.STANCE[f.split(':')[1]] : '';
+    toast(f ? 'この案件では「' + (ROLE_T[f.split(':')[0]] || f) + (stn ? '・' + stn : '') + '」にしました' : '役を自動に戻しました', 'success');
+    render();
   }
   // 担当者として登録する（お客様・サブコンのマスターの「担当者」にメールを足す）
   function regFormHtml(m, w) {
@@ -1322,6 +1363,7 @@
   }
   const SKEL = '<div class="omc-skel" aria-hidden="true">' + '<div class="omc-skel-r"><i></i><i></i><i></i></div>'.repeat(3) + '</div><p class="omc-empty omc-skel-t" role="status">読み込み中…</p>';
   function render(scroll) {
+    if (window.OpsSender && window.OpsSender.setRoles && S.target) window.OpsSender.setRoles(S.target, S.box && S.box.roles);   // 🎭 この案件での役（宛先の札・混ざる警告・AI の自動書き込みにも）
     if (!$('omcModal') || $('omcModal').hidden) return;
     const box = $('omcModal').querySelector('.omc-box'), one = onePane();
     $('omcAddr').innerHTML = addrHtml();
@@ -1524,6 +1566,9 @@
     else if (a === 'aioff') setAiOff(b.dataset.v === '1');
     else if (a === 'reg') { S.reg = S.reg === b.dataset.id ? '' : b.dataset.id; S.regField = ''; render(); }
     else if (a === 'regx') { S.reg = ''; render(); }
+    else if (a === 'role') { S.role = S.role === b.dataset.id ? '' : b.dataset.id; S.roleScope = ''; render(); }
+    else if (a === 'rolex') { S.role = ''; render(); }
+    else if (a === 'roleset') roleSet(b.dataset.id, b.dataset.f);
     else if (a === 'regsave') regSave(b.dataset.id);
     else if (a === 'quote') { S.open[b.dataset.id] = !S.open[b.dataset.id]; render(); }
     else if (a === 'compose') startComp('');

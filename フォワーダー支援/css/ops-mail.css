@@ -755,3 +755,9 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-ix-r1 > .omc-ix-tag + .omc-ix-t { margin-left: 0; }
 .omc-sline .omc-sloc input { min-width: 0; flex: 1 1 auto; }
 @media (max-width: 600px) { .omc-sline .omc-sloc { flex: 1 1 100%; min-width: 0; } .omc-sline > input { flex: 1 1 100%; } }
+/* 🎭 この案件での役（2026-12・ops_mailboxes.roles） */
+.omc-role-b { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.omc-role .opm-btn.is-on { background: var(--accent, #2c455d); border-color: var(--accent, #2c455d); color: #fff; }
+.omc-role small { flex-basis: 100%; color: var(--text-sub, #5b6573); }
+.omc-role-st { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; flex-basis: 100%; }
+.omc-role-st .opm-link.is-on { font-weight: 700; text-decoration: underline; }
