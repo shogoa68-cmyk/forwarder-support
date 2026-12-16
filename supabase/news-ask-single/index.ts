@@ -291,6 +291,45 @@ function termModel(get: (k: string) => string | undefined, askModel: string): st
   return v('AI_MODEL_LIGHT') || 'claude-haiku-5-5';
 }
 const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
+
+// ---------- 💰 人ごと・チームの月の上限（app_settings の ai_limits） ----------
+// 形：{"team": 25, "user": 4, "users": {"メール": 6}}（米ドルの目安・0 や空は「上限なし」）。書けるのは管理者だけ。
+// 今月の使った額は関数 ai_usage_budget（docs/sql/ai-usage.sql）が {team, mine} で返す。
+type AiLimits = { team: number; user: number; users: Record<string, number> };
+function limitsOf(v: unknown): AiLimits | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const num = (x: unknown) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const users: Record<string, number> = {};
+  if (o.users && typeof o.users === 'object' && !Array.isArray(o.users)) {
+    for (const [k, x] of Object.entries(o.users as Record<string, unknown>)) { const n = num(x); if (n) users[k.trim().toLowerCase()] = n; }
+  }
+  const lim = { team: num(o.team), user: num(o.user), users };
+  return lim.team || lim.user || Object.keys(users).length ? lim : null;
+}
+type OverBudget = { code: 'team_limit' | 'user_limit'; message: string; limit: number; used: number };
+const _usd = (n: number) => '$' + (Math.round(n * 100) / 100).toString();
+// 上限に届いていれば理由を返す（届いていなければ null）。email が 'auto'（自動の読み取り）はチームの上限だけ見る
+function overBudget(lim: AiLimits | null, b: unknown, email: string, opt: { user?: boolean } = {}): OverBudget | null {
+  if (!lim) return null;
+  const bb = (b && typeof b === 'object' ? b : {}) as { team?: unknown; mine?: unknown };
+  const team = Number(bb.team) || 0, mine = Number(bb.mine) || 0;
+  if (lim.team && team >= lim.team) {
+    return { code: 'team_limit', limit: lim.team, used: team, message: 'チームの今月の AI の上限（' + _usd(lim.team) + '）に達したため、来月 1 日まで使えません。管理者に連絡してください' };
+  }
+  const who = String(email || '').toLowerCase();
+  if (opt.user === false || !who || who === 'auto') return null;
+  const my = lim.users[who] || lim.user;
+  if (my && mine >= my) {
+    return { code: 'user_limit', limit: my, used: mine, message: 'あなたの今月の AI の上限（' + _usd(my) + '）に達したため、来月 1 日まで使えません。続けて使うときは管理者に上限を上げてもらってください' };
+  }
+  return null;
+}
+
+// 記事への質問（ask）の使った量の 1 行（表 ai_usage_log・action は newsAsk）
+function askUsageRow(u: Usage, email: string, result = 'ok') {
+  return { fn: 'news-ask', action: 'newsAsk', result: String(result || 'ok').slice(0, 20), used_by: String(email || '').toLowerCase(), model: u.model, input_tokens: u.input, output_tokens: u.output, cache_read: u.cacheRead, cache_write: u.cacheWrite, cost_usd: u.usd, rows: 0 };
+}
 // ======== logic.ts ここまで ========
 import Anthropic from 'npm:@anthropic-ai/sdk';
 
@@ -325,6 +364,25 @@ async function authUser(req: Request): Promise<{ email: string; client: any } | 
   if (e2 || isMember !== true) return null;
   return { email: data.user.email.toLowerCase(), client: userClient };
 }
+
+// 💰 人ごと・チームの月の上限を確かめる（app_settings の ai_limits・設定が無い／読めないときは通す）
+async function budgetBlock(email: string, opt: { user?: boolean } = {}): Promise<OverBudget | null> {
+  if (!SB_SERVICE) return null;
+  try {
+    const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+    const { data, error } = await admin.from('app_settings').select('value').eq('key', 'ai_limits').maybeSingle();
+    if (error || !data) return null;
+    const lim = limitsOf((data as { value: unknown }).value);
+    if (!lim) return null;
+    const r = await admin.rpc('ai_usage_budget', { p_email: email === 'auto' ? '' : email });
+    if (r.error) return null;
+    return overBudget(lim, r.data, email, opt);
+  } catch (_e) { return null; }
+}
+const budgetFail = (req: Request, ob: OverBudget) => {
+  console.log(JSON.stringify({ event: 'ai_budget_block', code: ob.code, limit: ob.limit }));   // 人は書かない
+  return json(req, { ok: false, error: ob.code, message: ob.message, limit: ob.limit, used: Math.round(ob.used * 100) / 100 }, 403);
+};
 
 // 📖 用語集の説明の下書き
 async function termDraft(req: Request, body: Record<string, unknown>, email: string, model: string): Promise<Response> {
@@ -382,6 +440,7 @@ Deno.serve(async (req) => {
   if (body.action === 'status') return json(req, { ok: true, ready: st.ready, reason: st.reason, model: st.model });
   if (body.action !== 'ask' && body.action !== 'term') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', '記事への質問はまだ使えない設定です（管理者の設定が必要です）');
+  { const ob = await budgetBlock(user.email); if (ob) return budgetFail(req, ob); }   // 💰 月の上限（質問・下書きとも）
   if (body.action === 'term') return termDraft(req, body, user.email, termModel((k) => Deno.env.get(k), st.model));
   const chk = checkAsk(body);
   if (!chk.ok) return fail(req, 400, chk.code, chk.message);
@@ -406,13 +465,20 @@ Deno.serve(async (req) => {
     } as never);
     // deno-lint-ignore no-explicit-any
     const r = response as any;
+    // 使った量を表 ai_usage_log に残す（失敗しても料金はかかる・記録できなくても答えは返す）
+    const usage = usageOf(r, st.model);
+    if (SB_SERVICE) {
+      try {
+        const admin = createClient(SB_URL, SB_SERVICE, { auth: { persistSession: false } });
+        await admin.from('ai_usage_log').insert(askUsageRow(usage, user.email, r.stop_reason && r.stop_reason !== 'end_turn' ? String(r.stop_reason) : 'ok'));
+      } catch (_e) { /* 記録できなくても答えは返す */ }
+    }
     if (r.stop_reason === 'refusal') return fail(req, 422, 'refused', 'この質問には答えられませんでした。言葉を変えて聞いてみてください');
     if (r.stop_reason === 'max_tokens') return fail(req, 422, 'too_long', '答えが長くなりすぎました。質問を短くしてみてください');
     const text = (r.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
     let parsed: unknown = null;
     try { parsed = JSON.parse(text); } catch (_e) { return fail(req, 502, 'bad_output', '答えの形が正しくありませんでした。もう一度どうぞ'); }
     const out = cleanAnswer(parsed, articles);
-    const usage = usageOf(r, st.model);
     // チームの質問として残す（失敗しても答えは返す）
     let saved = false, qid: string | null = null, saveError = '';
     if (!SB_SERVICE) saveError = 'no_service_key';

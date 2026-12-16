@@ -80,5 +80,7 @@
 .ao-cost li { margin: 2px 0; }
 .ao-cost-sub { margin-top: 6px; font-weight: 600; }
 .ao-cost-note { margin: 6px 0 0; color: var(--text-muted, #57606a); font-size: var(--text-xs, 12px); }
+.ao-cost-limit { margin: 0 0 6px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border, #d0d7de); font-size: var(--text-sm, 13px); }
+.ao-cost-limit.is-warn { background: #fdf4e3; border-color: #d99a1c; color: #5a4210; font-weight: 600; }
 .ao-cost.is-missing { color: var(--text-muted, #57606a); }
 .ei-ai-cost { margin-top: 10px; }

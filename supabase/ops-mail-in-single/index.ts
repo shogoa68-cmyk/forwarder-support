@@ -756,6 +756,40 @@ function mailUsageRow(r: any, fallbackModel: string, action: 'mailAi' | 'mailSum
     cost_usd: known ? Math.round(usd * 1e6) / 1e6 : null, rows: 0,
   };
 }
+
+// ---------- 💰 人ごと・チームの月の上限（app_settings の ai_limits） ----------
+// 形：{"team": 25, "user": 4, "users": {"メール": 6}}（米ドルの目安・0 や空は「上限なし」）。書けるのは管理者だけ。
+// 今月の使った額は関数 ai_usage_budget（docs/sql/ai-usage.sql）が {team, mine} で返す。
+type AiLimits = { team: number; user: number; users: Record<string, number> };
+function limitsOf(v: unknown): AiLimits | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const num = (x: unknown) => { const n = Number(x); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const users: Record<string, number> = {};
+  if (o.users && typeof o.users === 'object' && !Array.isArray(o.users)) {
+    for (const [k, x] of Object.entries(o.users as Record<string, unknown>)) { const n = num(x); if (n) users[k.trim().toLowerCase()] = n; }
+  }
+  const lim = { team: num(o.team), user: num(o.user), users };
+  return lim.team || lim.user || Object.keys(users).length ? lim : null;
+}
+type OverBudget = { code: 'team_limit' | 'user_limit'; message: string; limit: number; used: number };
+const _usd = (n: number) => '$' + (Math.round(n * 100) / 100).toString();
+// 上限に届いていれば理由を返す（届いていなければ null）。email が 'auto'（自動の読み取り）はチームの上限だけ見る
+function overBudget(lim: AiLimits | null, b: unknown, email: string, opt: { user?: boolean } = {}): OverBudget | null {
+  if (!lim) return null;
+  const bb = (b && typeof b === 'object' ? b : {}) as { team?: unknown; mine?: unknown };
+  const team = Number(bb.team) || 0, mine = Number(bb.mine) || 0;
+  if (lim.team && team >= lim.team) {
+    return { code: 'team_limit', limit: lim.team, used: team, message: 'チームの今月の AI の上限（' + _usd(lim.team) + '）に達したため、来月 1 日まで使えません。管理者に連絡してください' };
+  }
+  const who = String(email || '').toLowerCase();
+  if (opt.user === false || !who || who === 'auto') return null;
+  const my = lim.users[who] || lim.user;
+  if (my && mine >= my) {
+    return { code: 'user_limit', limit: my, used: mine, message: 'あなたの今月の AI の上限（' + _usd(my) + '）に達したため、来月 1 日まで使えません。続けて使うときは管理者に上限を上げてもらってください' };
+  }
+  return null;
+}
 // ======== logic.ts ここまで ========
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
@@ -855,6 +889,25 @@ function aiHitLimit(e: unknown, where: string): boolean {
   log({ event: 'mail_ai_spend_limit', where, code: sl.code, until: sl.until, pauseMin: AI_PAUSE_MS / 60000 });
   return true;
 }
+// 💰 人ごと・チームの月の上限（app_settings の ai_limits）。自動の読み取り（by='auto'）はチームの上限だけ見る。
+//   メールが続けて届いても表を読みに行きすぎないよう、自動の分は 2 分だけ覚えておく。設定が無い・読めないときは通す。
+let _budgetAt = 0, _budgetAuto: OverBudget | null = null;
+async function mailBudget(by: string): Promise<OverBudget | null> {
+  const auto = !by || by === 'auto';
+  if (auto && Date.now() - _budgetAt < 120000) return _budgetAuto;
+  let ob: OverBudget | null = null;
+  try {
+    const { data, error } = await admin.from('app_settings').select('value').eq('key', 'ai_limits').maybeSingle();
+    const lim = !error && data ? limitsOf((data as any).value) : null;
+    if (lim) {
+      const r = await admin.rpc('ai_usage_budget', { p_email: auto ? '' : by });
+      if (!r.error) ob = overBudget(lim, r.data, auto ? 'auto' : by);
+    }
+  } catch (_e) { ob = null; }
+  if (auto) { _budgetAt = Date.now(); _budgetAuto = ob; }
+  if (ob) log({ event: 'mail_ai_budget', code: ob.code, where: auto ? 'auto' : 'button' });
+  return ob;
+}
 // 使った量を表 ai_usage_log に 1 行（失敗しても止めない）
 async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSummary', result: string, by: string) {
   try { const { error } = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, action, result, by)); return !error; } catch (_e) { return false; }
@@ -865,6 +918,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
   const st0 = aiReadiness((k) => Deno.env.get(k));
   if (!st0.ready || !job.id) return 'off';
   if (aiPaused()) return 'limit';
+  if (await mailBudget('auto')) return 'budget';
   try {
     let st: any = null;
     const ref = caseRef(job.target);
@@ -908,10 +962,11 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
 
 // 📝 案件のまとめを作り直して ops_mailboxes.summary に書く（by＝'auto' か、［まとめを作る］を押した人のメール）
 //   返り値：'ok'／'off'（AI の設定が無い・この案件は AI に読ませない）／'empty'（材料が無い）／'err'
-async function caseSummary(target: string, by: string): Promise<{ r: string; summary?: unknown }> {
+async function caseSummary(target: string, by: string): Promise<{ r: string; summary?: unknown; ob?: OverBudget }> {
   const st0 = aiReadiness((k) => Deno.env.get(k));
   if (!st0.ready || Deno.env.get('OPS_MAIL_SUMMARY') === '0') return { r: 'off' };
   if (aiPaused()) return { r: 'limit' };
+  { const ob = await mailBudget(by); if (ob) return { r: 'budget', ob }; }
   try {
     const { data: bx } = await admin.from('ops_mailboxes').select('target,ai_off').eq('target', target).limit(1);
     const box = (bx || [])[0];
@@ -973,6 +1028,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   const cur = (bx || [])[0] && (bx as any[])[0].summary;
   if (cur && cur.at && Date.now() - new Date(cur.at).getTime() < 20000) return cj({ ok: true, summary: cur, cached: true });
   const res = await caseSummary(target, me);
+  if (res.r === 'budget' && res.ob) return cj({ ok: false, result: 'budget', error: res.ob.code, message: res.ob.message, limit: res.ob.limit }, 403);
   if (res.r === 'limit') return cj({ ok: false, result: 'limit', error: 'spend_limit', message: _aiPauseMsg || 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください' }, 503);
   return cj({ ok: res.r === 'ok', result: res.r, summary: res.summary || null }, res.r === 'err' ? 502 : 200);
 }

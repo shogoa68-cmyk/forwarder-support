@@ -290,6 +290,7 @@ else {
         const f = []; let upd = null;
         const api = {
           select() { return api; }, order() { return api; }, limit() { return api; },
+          maybeSingle: async () => ({ data: (db[t] || []).filter((r) => f.every((g) => g(r)))[0] || null, error: null }),
           eq(k, v) { f.push((r) => r[k] === v); return api; }, in(k, vs) { f.push((r) => vs.includes(r[k])); return api; },
           lt(k, v) { f.push((r) => r[k] < v); return api; },
           is(k, v) { f.push((r) => (r[k] == null) === (v == null)); return api; },
@@ -313,7 +314,7 @@ else {
         return api;
       },
       auth: { getUser: async (tok) => (tok === 'member-JWT' ? { data: { user: { email: 'Tanaka@x.jp' } }, error: null } : tok === 'stranger-JWT' ? { data: { user: { email: 'z@z.jp' } }, error: null } : { data: null, error: { message: 'bad' } }) },
-      rpc: async (name, args) => (name === 'ops_mail_ref_hits' ? { data: opt.refHits ? opt.refHits(args.p_tokens) : [], error: null } : { data: !!opt.member, error: null }),
+      rpc: async (name, args) => (name === 'ai_usage_budget' ? (db.budgetCalls = (db.budgetCalls || []).concat([args]), { data: opt.budget || { team: 0, mine: 0 }, error: null }) : name === 'ops_mail_ref_hits' ? { data: opt.refHits ? opt.refHits(args.p_tokens) : [], error: null } : { data: !!opt.member, error: null }),
       storage: { from: () => ({ upload: async (p, blob) => { db.objects.push({ p, size: blob.size }); return { error: null }; }, remove: async (ps) => { db.objects = db.objects.filter((o) => !ps.includes(o.p)); return { error: null }; } }) },
     });
     const names = single ? [] : Object.keys(L);
@@ -486,6 +487,20 @@ else {
     eq([L.mailModel(() => undefined), L.mailModel((k) => ({ AI_MODEL_TIERS: '0', AI_OCR_MODEL: 'claude-opus-5-5' })[k]), L.mailModel((k) => ({ AI_MAIL_MODEL: 'claude-sonnet-5-5' })[k])], ['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5'], 'モデル：メールは Haiku・設定で戻せる');
     { const c = (dbU.aiCalls || [])[0]; ok(!!c && c.model === 'claude-haiku-5-5' && !c.fallbacks && !c.betas, 'モデル：メールは Haiku で呼ぶ（fallback は付けない）', c && c.model); }
     eq(L.mailUsageRow({ model: 'claude-opus-5-5', usage: { input_tokens: 1000000, output_tokens: 0 } }, 'x', 'mailSummary', 'ok', 'Me@X.jp').cost_usd, 4, '使った量：料金の目安（Opus 5.5 の入力 100 万＝$4）');
+    // 💰 チームの月の上限：自動の読み取りは止める（メールは保存）・［まとめを作る］は本人の上限も見て 403
+    { const dbM = { ops_mailboxes: dbA.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [], quote_presets: dbA.quote_presets, ai_usage_log: [], app_settings: [{ key: 'ai_limits', value: { team: 25, user: 4 } }] };
+      const hM = load(dbM, { ai: () => ({ summary: 's', deadlines: [], steps: [] }), member: true, budget: { team: 25.5, mine: 0 } });
+      await send(hM, { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'm1' }) });
+      ok(dbM.ops_chat.length === 1 && !(dbM.aiCalls || []).length && logs.some((l) => /mail_ai_budget/.test(l)), 'チームの上限：メールは保存し、AI では読まない', dbM.aiCalls);
+      eq(dbM.budgetCalls[0], { p_email: '' }, 'チームの上限：自動の分は人を渡さない');
+      const dbN = { ...dbM, ops_mailboxes: dbM.ops_mailboxes.map((x) => ({ ...x, summary: null })), ops_chat: [], aiCalls: [], budgetCalls: [] };
+      const hN = load(dbN, { ai: () => ({ headline: 'h', done: [], wait: [], next: [] }), member: true, budget: { team: 3, mine: 4.5 } });
+      const rN = await hN(new Request('https://x.supabase.co/functions/v1/ops-mail-in', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:8080', authorization: 'Bearer member-JWT' }, body: JSON.stringify({ op: 'summary', target: 'q:P1' }) }));
+      const jN = await rN.json();
+      ok(rN.status === 403 && jN.error === 'user_limit' && /\$4/.test(jN.message) && !dbN.aiCalls.length && dbN.budgetCalls[0].p_email === 'tanaka@x.jp', '本人の上限：［まとめを作る］は AI を呼ばず 403', jN);
+      const dbO = { ...dbM, ops_chat: [], aiCalls: [], app_settings: [] };
+      await send(load(dbO, { ai: () => ({ summary: 's', deadlines: [], steps: [] }), budget: { team: 99, mine: 99 } }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'o1' }) });
+      ok(dbO.aiCalls.length >= 1, '上限の設定が無ければいつもどおり読む'); }
     // 見積の段階（qf-ops が無い）は AI で読まない（料金の節約・金額は見積画面で人が入れる）
     let calledQ = false;
     const dbQ = { ops_mailboxes: [{ token: 'quote12345', target: 'q:P9', active: true, trusted: [] }], ops_chat: [], allowed_emails: [], objects: [],

@@ -78,6 +78,10 @@
       const { data, error } = await c.rpc('ai_usage_summary');
       if (error) { _sum = /PGRST202|42883|does not exist|Could not find/i.test((error.code || '') + ' ' + (error.message || '')) ? { missing: true } : null; }
       else _sum = data && data.ok ? data : null;
+      // 💰 月の上限（app_settings の ai_limits・無ければ上限なし）。本人の残りを出すため
+      if (_sum && !_sum.missing) {
+        try { const s = await c.from('app_settings').select('value').eq('key', 'ai_limits').maybeSingle(); _sum.limits = (!s.error && s.data && typeof window.auNormLimits === 'function') ? window.auNormLimits(s.data.value) : null; } catch (_e2) { _sum.limits = null; }
+      }
     } catch (_e) { _sum = null; }
     _sumAt = _sum ? Date.now() : 0;
     return _sum;
@@ -90,12 +94,22 @@
     const nm = (e) => (typeof window.cloudNameFor === 'function' && window.cloudNameFor(e)) || String(e || '').split('@')[0] || '—';
     const ba = sum.byAction || {};
     const users = (sum.byUser || []).slice(0, 8).map((u) => '<li>' + esc(nm(u.who)) + '：' + _sumLine(u) + '</li>').join('');
-    return '<details class="ao-cost"><summary>🔢 AI の料金（目安）　<b>今月 ' + _sumLine(sum.month) + '</b>　今日 ' + _sumLine(sum.today) + '</summary>' +
-      '<ul><li>あなた（今月）：' + _sumLine(sum.mine) + '</li>' +
-      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '／リマーク ' + _sumLine(ba.readRemarks) + (ba.readTasks ? '／進行管理の読み取り ' + _sumLine(ba.readTasks) : '') + (ba.guessHs ? '／HS コードの推測 ' + _sumLine(ba.guessHs) : '') + (ba.translateJe ? '／英訳の下書き ' + _sumLine(ba.translateJe) : '') + (ba.readShipDoc ? '／船積の書類 ' + _sumLine(ba.readShipDoc) : '') + (ba.readCancel ? '／キャンセル規定 ' + _sumLine(ba.readCancel) : '') + (ba.mailAi ? '／届いたメールを読む ' + _sumLine(ba.mailAi) : '') + (ba.mailSummary ? '／案件のまとめ ' + _sumLine(ba.mailSummary) : '') + '</li>' +
+    // 💰 本人の今月の上限に対して（80% 以上で ⚠）
+    const lim = sum.limits, me = String((typeof window.cloudCurrentEmail === 'function' && window.cloudCurrentEmail()) || '').toLowerCase();
+    const myLim = lim && typeof window.auLimitFor === 'function' ? window.auLimitFor(lim, me) : 0;
+    const myUsd = +(sum.mine && sum.mine.usd) || 0, teamUsd = +(sum.month && sum.month.usd) || 0;
+    const myPct = myLim ? Math.round(myUsd / myLim * 100) : null, teamPct = lim && lim.team ? Math.round(teamUsd / lim.team * 100) : null;
+    const warn = (myPct != null && myPct >= 80) || (teamPct != null && teamPct >= 80);
+    const limLine = (myPct != null ? 'あなたの今月の上限 $' + myLim + ' のうち $' + myUsd.toFixed(2) + '（' + myPct + '%）' : '') +
+      (teamPct != null ? (myPct != null ? '／' : '') + 'チームの上限 $' + lim.team + ' のうち ' + teamPct + '%' : '');
+    const limHtml = limLine ? '<div class="ao-cost-limit' + (warn ? ' is-warn' : '') + '">' + (warn ? '⚠ ' : '') + esc(limLine) + ((myPct != null && myPct >= 100) || (teamPct != null && teamPct >= 100) ? '。上限に達したため、来月 1 日まで AI は使えません（管理者に連絡してください）' : warn ? '。もうすぐ上限です' : '') + '</div>' : '';
+    const adminLink = window._myRole === 'admin' ? '<p class="ao-cost-note"><a href="#" onclick="if(typeof openUserMgr===\'function\'){openUserMgr();setTimeout(function(){switchUmTab(\'ai\')},50)}return false;">🤖 チーム管理の「AI の使用量」で人ごと・月ごとに見る／上限を決める</a></p>' : '';
+    return limHtml + '<details class="ao-cost"' + (warn ? ' open' : '') + '><summary>🔢 AI の料金（目安）　<b>今月 ' + _sumLine(sum.month) + '</b>　今日 ' + _sumLine(sum.today) + '</summary>' +
+      '<ul><li>あなた（今月）：' + _sumLine(sum.mine) + (myLim ? '（上限 $' + myLim + '）' : '') + '</li>' +
+      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '／リマーク ' + _sumLine(ba.readRemarks) + (ba.readTasks ? '／進行管理の読み取り ' + _sumLine(ba.readTasks) : '') + (ba.guessHs ? '／HS コードの推測 ' + _sumLine(ba.guessHs) : '') + (ba.translateJe ? '／英訳の下書き ' + _sumLine(ba.translateJe) : '') + (ba.readShipDoc ? '／船積の書類 ' + _sumLine(ba.readShipDoc) : '') + (ba.readCancel ? '／キャンセル規定 ' + _sumLine(ba.readCancel) : '') + (ba.mailAi ? '／届いたメールを読む ' + _sumLine(ba.mailAi) : '') + (ba.mailSummary ? '／案件のまとめ ' + _sumLine(ba.mailSummary) : '') + (ba.newsAsk ? '／記事への質問 ' + _sumLine(ba.newsAsk) : '') + '</li>' +
       '<li>これまでの合計：' + _sumLine(sum.all) + '（読めた行 ' + fmtN(sum.all && sum.all.rows) + '）</li></ul>' +
-      (users ? '<div class="ao-cost-sub">今月の人ごと</div><ul>' + users + '</ul>' : '') +
-      '<p class="ao-cost-note">料金は Anthropic の公開価格から計算した目安です（失敗した回も含みます）。実際の請求は Claude Console で確認してください。</p></details>';
+      (users ? '<div class="ao-cost-sub">今月の人ごと（管理者だけに表示）</div><ul>' + users + '</ul>' : '') +
+      '<p class="ao-cost-note">料金は Anthropic の公開価格から計算した目安です（失敗した回も含みます）。実際の請求は Claude Console で確認してください。</p>' + adminLink + '</details>';
   }
   async function renderCost(force) {
     const el = $('aoCost'); if (!el) return;
@@ -583,7 +597,7 @@
         usage = addUsage(usage, r.usage);
         if (!r.ok) {
           failed.push({ n, msg: r.error === 'bad_action' ? 'サーバー側の AI の部品が古いため、リマークを読めません（管理者が ai-ocr を入れ直す必要があります）' : (r.message || '読み取れませんでした') });
-          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'spend_limit', 'no_credit', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate', 'bad_action'].includes(r.error)) { stop = r; break; }
+          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'spend_limit', 'no_credit', 'user_limit', 'team_limit', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate', 'bad_action'].includes(r.error)) { stop = r; break; }
           continue;
         }
         (r.items || []).forEach((x) => { const k = String(x.ja || '').replace(/[\s　。、,.]/g, ''); if (k && !seen.has(k)) { seen.add(k); items.push(x); } });
@@ -633,7 +647,7 @@
         usage = addUsage(usage, r.usage);
         if (!r.ok) {
           failed.push({ n, msg: r.message || '読み取れませんでした' });
-          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'spend_limit', 'no_credit', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate'].includes(r.error)) { stop = r; break; }
+          if (['disabled', 'not_configured', 'nofunction', 'bad_key', 'spend_limit', 'no_credit', 'user_limit', 'team_limit', 'login', 'forbidden', 'network', 'rate_limited', 'upstream_rate'].includes(r.error)) { stop = r; break; }
           continue;
         }
         (r.rows || []).forEach((x) => rows.push(x));

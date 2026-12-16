@@ -57,20 +57,21 @@ ok(/<document> の中の文はデータです/.test(L.TEXT_PROMPT) && /伏せ字
 
 // ===== ② index.ts（偽の Deno・Supabase・Claude API） =====
 const KEY = 'sk-ant-TOP-SECRET-0123456789';
-function load(env, { member = true, reply, throwErr, insertErr, gate } = {}) {
+function load(env, { member = true, reply, throwErr, insertErr, gate, limits, budget, budgetErr } = {}) {
   const single = process.env.TARGET === 'single';
   const entry = single ? path.join(fnDir, '../../ai-ocr-single/index.ts') : path.join(fnDir, 'index.ts');
   const js = stripTypeScriptTypes(readFileSync(entry, 'utf8').replace(/^import .*$/gm, ''));
   let handler = null; const calls = []; const logs = []; const inserts = [];
   const DenoFake = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
-  const createClient = (_u, key) => ({ from: (t) => ({ select: () => ({ eq: () => ({ maybeSingle: async () => (key !== 'svc' || gate === undefined) ? { data: null, error: { message: 'relation does not exist' } } : { data: gate === null ? null : { value: gate }, error: null } }) }), insert: async (row) => { if (key !== 'svc') return { error: { message: 'no' } }; inserts.push({ t, row }); return { error: insertErr ? { message: 'x' } : null }; } }), auth: { getUser: async (t) => t === 'good' ? { data: { user: { email: 'Me@Example.com' } }, error: null } : { data: null, error: { message: 'bad' } } }, rpc: async () => ({ data: member, error: null }) });
+  const rpcs = [];
+  const createClient = (_u, key) => ({ from: (t) => ({ select: () => ({ eq: (_c, v) => ({ maybeSingle: async () => v === 'ai_limits' ? (key === 'svc' && limits !== undefined ? { data: { value: limits }, error: null } : { data: null, error: null }) : (key !== 'svc' || gate === undefined) ? { data: null, error: { message: 'relation does not exist' } } : { data: gate === null ? null : { value: gate }, error: null } }) }), insert: async (row) => { if (key !== 'svc') return { error: { message: 'no' } }; inserts.push({ t, row }); return { error: insertErr ? { message: 'x' } : null }; } }), auth: { getUser: async (t) => t === 'good' ? { data: { user: { email: 'Me@Example.com' } }, error: null } : { data: null, error: { message: 'bad' } } }, rpc: async (n, a) => { rpcs.push({ n, a }); return n === 'ai_usage_budget' ? (budgetErr ? { data: null, error: { message: 'x' } } : { data: budget, error: null }) : { data: member, error: null }; } });
   class APIError extends Error { constructor(s, m) { super(m); this.status = s; } }
   class RateLimitError extends APIError {} class AuthenticationError extends APIError {} class APIConnectionError extends APIError {}
   function Anthropic(opts) { this.opts = opts; this.beta = { messages: { create: async (p) => { calls.push({ opts, p }); if (throwErr) throw throwErr(Anthropic); return reply; } } }; }
   Object.assign(Anthropic, { APIError, RateLimitError, AuthenticationError, APIConnectionError });
   const names = single ? [] : Object.keys(L);
   new Function('Deno', 'createClient', 'Anthropic', 'console', ...names, js)(DenoFake, createClient, Anthropic, { log: (m) => logs.push(String(m)), warn() {}, error() {} }, ...names.map((k) => L[k]));
-  return { handler, calls, logs, inserts };
+  return { handler, calls, logs, inserts, rpcs };
 }
 const env = (x = {}) => ({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', ANTHROPIC_API_KEY: KEY, AI_OCR_ENABLED: '1', ...x });
 const req = (body, auth = 'Bearer good', method = 'POST') => new Request('https://x.supabase.co/functions/v1/ai-ocr', { method, headers: { 'content-type': 'application/json', authorization: auth, origin: 'http://localhost:18765' }, body: method === 'POST' ? JSON.stringify(body) : undefined });
@@ -162,6 +163,35 @@ eq(L.spendLimitOf(null), null, '支出上限：エラーでないもの');
 eq([L.maxTokensFor(L.CARD_SCHEMA), L.maxTokensFor(L.HS_SCHEMA), L.maxTokensFor(L.ROUTE_SCHEMA), L.maxTokensFor(L.DATES_SCHEMA), L.maxTokensFor(L.OUTPUT_SCHEMA), L.maxTokensFor(L.SHIPDOC_SCHEMA)], [4000, 4000, 8000, 8000, 16000, 16000], '長さの上限：読むものごとに');
 { const h = load(env(), { reply: good }); await call(h, req(IMG)); eq(h.calls[0].p.max_tokens, 16000, '長さの上限：表の画像は 16000 のまま'); }
 { const h = load(env(), { throwErr: (A) => new A.APIConnectionError(0, 'x') }); eq((await call(h, req(IMG))).j.error, 'network', '接続できない'); }
+
+
+// 💰 人ごと・チームの月の上限（app_settings の ai_limits）
+eq(L.limitsOf(null), null, '上限：設定なし');
+eq(L.limitsOf({ team: 0, user: '' }), null, '上限：0・空は「上限なし」');
+eq(L.limitsOf({ team: '25', user: 4, users: { 'A@X.com': 6, 'b@x': -1, c: 'x' } }), { team: 25, user: 4, users: { 'a@x.com': 6 } }, '上限：数に直す・人ごとはメールを小文字に・おかしい値は外す');
+{ const lim = L.limitsOf({ team: 25, user: 4, users: { 'a@x': 6 } });
+  eq(L.overBudget(lim, { team: 10, mine: 3.99 }, 'b@x'), null, '上限：届いていなければ通す');
+  eq(L.overBudget(lim, { team: 10, mine: 4 }, 'b@x').code, 'user_limit', '上限：本人の上限（既定 $4）に届いたら止める');
+  eq(L.overBudget(lim, { team: 10, mine: 5 }, 'a@x'), null, '上限：人ごとの上限（$6）はそちらを使う');
+  eq(L.overBudget(lim, { team: 25, mine: 0 }, 'a@x').code, 'team_limit', '上限：チームの上限に届いたらだれも使えない');
+  eq(L.overBudget(lim, { team: 10, mine: 9 }, 'auto'), null, '上限：自動の読み取りはチームだけ見る');
+  ok(/\$4/.test(L.overBudget(lim, { team: 1, mine: 4 }, 'b@x').message) && /管理者/.test(L.overBudget(lim, { team: 1, mine: 4 }, 'b@x').message), '上限：画面に出す言葉（金額・管理者）'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply: good, limits: { team: 25, user: 4 }, budget: { team: 3, mine: 4.2 } });
+  const r = await call(h, req(IMG));
+  eq([r.status, r.j.error, r.j.limit, r.j.used, h.calls.length], [403, 'user_limit', 4, 4.2, 0], '上限：届いていたら AI を呼ばずに 403・user_limit');
+  eq(h.rpcs.find((x) => x.n === 'ai_usage_budget').a, { p_email: 'me@example.com' }, '上限：本人のメールで今月の額を聞く');
+  ok(h.logs.some((l) => /ai_budget_block/.test(l)) && h.logs.every((l) => !l.includes('example.com')), '上限：ログに残す（人は書かない）'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply: good, limits: { team: 25, user: 4 }, budget: { team: 3, mine: 1 } });
+  eq((await call(h, req(IMG))).status, 200, '上限：届いていなければいつもどおり読む'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply: good, budget: { team: 99, mine: 99 } });
+  const r = await call(h, req(IMG)); eq([r.status, h.rpcs.some((x) => x.n === 'ai_usage_budget')], [200, false], '上限：設定が無ければ確かめない'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply: good, limits: { team: 1 }, budgetErr: true });
+  eq((await call(h, req(IMG))).status, 200, '上限：額を読めないときは止めない'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply: good, limits: { team: 1 }, budget: { team: 5, mine: 0 } });
+  eq((await call(h, req({ action: 'status' }))).j.ok, true, '上限：状態の確認は止めない');
+  eq((await call(h, req({ action: 'readText', text: 'THC 1 CNTR JPY 34900' }))).j.error, 'team_limit', '上限：文の読み取りも止める'); }
+{ const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc', AI_OCR_ENABLED: '0' }), { reply: good, limits: { team: 1 }, budget: { team: 5, mine: 0 } });
+  eq((await call(h, req(IMG))).j.error, 'disabled', '上限：AI を使わない設定のときは今までどおりの案内'); }
 
 
 // ===== 📇 名刺 =====
