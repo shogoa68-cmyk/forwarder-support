@@ -772,3 +772,30 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-ack { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 22px 0; padding: 6px 10px; border-radius: 8px; background: #f2f4f7; color: var(--omc-ink-2, #475467); font-size: 12px; }
 .omc-ack span { flex: 1 1 200px; }
 .omc-ack .opm-link { font-size: 12px; }
+/* 狭い画面（400px 以下）：style.css が .hdr-roadmap を📣の絵にするため、✉ 新着・🔥 急ぎは件数つきの短い形で出す（2026-12・入り口が分かりにくい対策） */
+@media (max-width: 400px) {
+  .hdr-roadmap.hdr-newmail, .hdr-roadmap.hdr-urgent { font-size: var(--fs-13, 13px) !important; padding: var(--sp-5, 5px) var(--sp-7, 7px) !important; white-space: nowrap; }
+  .hdr-roadmap.hdr-newmail::before, .hdr-roadmap.hdr-urgent::before { content: none !important; }
+  .hdr-newmail .hdr-w, .hdr-urgent .hdr-w { display: none; }
+}
+/* 💬 案件チャットの入り口（2026-12）：作業カードの上の帯・スマホのタブ・進行管理の一覧／週の札・見積ダッシュボードのカード */
+#opmModal .opm-head-chat { white-space: nowrap; min-height: 36px; background: var(--primary, #2b5d8a); color: #fff; border-color: var(--primary, #2b5d8a); font-weight: 700; }
+#opmModal .opm-head-chat:hover { filter: brightness(1.08); }
+#opmModal .opm-head-chat[hidden] { display: none; }
+@media (max-width: 600px) { #opmModal .opm-head-chat { display: none; } }
+#opmModal .opm-ptab.opm-ptab-chat { color: var(--primary, #2b5d8a); font-weight: 700; }
+.opt-chat { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding: 2px 10px; min-height: 28px; border: 1px solid #9cc0e8; border-radius: 999px; background: #e8f1fb; color: #1d4f8c; font-size: var(--fs-12, 12px); font-weight: 700; cursor: pointer; white-space: nowrap; vertical-align: middle; }
+.opt-chat:hover { background: #d6e7f9; }
+.owk-chat { display: inline-block; padding: 0 6px; border-radius: 999px; background: #e8f1fb; color: #1d4f8c; font-size: var(--fs-11, 11px); font-weight: 700; white-space: nowrap; }
+.ccc-chat-open { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; margin: 4px 0; padding: 4px 14px; border: 1px solid #9cc0e8; border-radius: 999px; background: #e8f1fb; color: #1d4f8c; font-size: var(--fs-13, 13px); font-weight: 700; cursor: pointer; white-space: nowrap; }
+.ccc-chat-open:hover { background: #d6e7f9; }
+.ccc-chat-open[hidden] { display: none !important; }
+html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-chat .ccc-chat-open { grid-column: 1 / -1; grid-row: 22; justify-self: end; margin: 4px 24px 10px; }
+/* ［💬 チャット］を足したぶん見出しが混むので、パソコンでは題の行を折り返さず、案件名を「…」で縮める・進み具合の棒を短く */
+@media (min-width: 601px) {
+  #opmModal .opm-head-t { flex-wrap: nowrap; min-width: 0; }
+  #opmModal .opm-head-t b { flex: none; }
+  #opmModal .opm-head-t small { min-width: 0; }
+  #opmModal .opm-head-t .opm-help { flex: none; }
+  #opmModal .opm-head-prog .opm-bar { width: 80px; }
+}

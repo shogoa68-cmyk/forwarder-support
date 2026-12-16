@@ -102,7 +102,13 @@
     if (!CNT.has(target)) loadCount(target);
     return '<div class="omc-bar" data-t="' + esc(target) + '" data-title="' + esc((opt && opt.title) || '') + '">' + barInner(target) + '</div>';
   };
-  function paintTabs(t) { const c = CNT.get(t); document.querySelectorAll('#opmModal .opm-ptab[data-v="mail"]').forEach(b => { b.textContent = '✉️' + (c && c.n ? ' ' + c.n : ' メール'); }); }
+  // 作業カードのスマホのタブ［💬 チャット N］と、上の帯の［💬 チャット N］（2026-12・入り口を分かりやすく）
+  function paintTabs(t) {
+    const c = CNT.get(t), n = c && c.n ? c.n : 0;
+    document.querySelectorAll('#opmModal .opm-ptab[data-v="mail"]').forEach(b => { if (!b.dataset.t || b.dataset.t === t) b.textContent = '💬 チャット' + (n ? ' ' + n : ''); });
+    const hc = document.getElementById('opmHeadChat'), hn = document.getElementById('opmChatN');
+    if (hc && hn && hc.dataset.t === t) hn.textContent = n ? ' ' + n : '';
+  }
   function paintBars(t) { document.querySelectorAll('.omc-bar').forEach(b => { if (b.dataset.t === t) b.innerHTML = barInner(t); }); }
   async function loadCount(t) {
     const c = client(); if (!c || LOADING.has(t)) return;
