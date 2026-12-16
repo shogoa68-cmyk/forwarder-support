@@ -831,7 +831,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('別の案件：終わった案件に新しい件名（失注）', /この案件は「失注」です/.test(await T('#omcList .omc-m[data-id="X2"] .omc-stray') || ''), await T('#omcList .omc-m[data-id="X2"] .omc-stray'));
     ok('別の案件：AI の判断（理由と根拠）', /AI：別区間の新しい依頼/.test(await T('#omcList .omc-m[data-id="X3"] .omc-stray') || '') && /「ふつうのメール」/.test(await T('#omcList .omc-m[data-id="X3"] .omc-stray') || ''));
     ok('別の案件：移してきたメールに「どこから・だれが」', /「[^」]*輸入AIR案件」のチャットから移しました（田中/.test(await T('#omcList .omc-m[data-id="X4"] .omc-moved') || ''), await T('#omcList .omc-m[data-id="X4"] .omc-moved'));
-    ok('別の案件：印の無いメールにも［🔀 別の案件へ移す］', !!(await P.$('#omcList .omc-m[data-id="X4"] .omc-mv [data-omc="spick"]')) && !(await P.$('#omcList .omc-m[data-id="X1"] .omc-mv')));
+    ok('別の案件：印の無いメールにも［🔀 別の案件へ移す］', !!(await P.$('#omcList .omc-m[data-id="X4"] .omc-mv [data-omc="spick"]')) && !(await P.$('#omcList .omc-m[data-id="X1"] .omc-mv [data-omc="spick"]')));
     // ✓ この案件で合っている
     await C('#omcList .omc-m[data-id="X2"] [data-omc="sok"]'); await P.waitForTimeout(500);
     ok('合っている：関数に op=strayok を頼み、印が「確かめました」に変わる', (await P.evaluate(() => JSON.stringify(window.__inReq[0]))) === JSON.stringify({ op: 'strayok', id: 'X2' }) && /自分 が「この案件で合っている」と確かめました/.test(await T('#omcList .omc-m[data-id="X2"] .omc-moved.is-ok') || '') && !(await P.$('#omcList .omc-m[data-id="X2"] .omc-stray')), await T('#omcList .omc-m[data-id="X2"]'));
@@ -850,6 +850,50 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await okBtn(); await P.waitForTimeout(600);
     ok('選んで移す：選んだ案件へ移す', (await P.evaluate(() => JSON.stringify(window.__inReq[window.__inReq.length - 1]))) === JSON.stringify({ op: 'move', id: 'X4', to: 'q:B3' }) && !(await P.$('#omcList .omc-m[data-id="X4"]')));
     ok('ページのエラーなし（別の案件）', Q.errs.length === 0, Q.errs);
+    await Q.ctx.close();
+  }
+
+  // 🙏 お礼・了解だけのメールは畳んで 1 行に・新着／通知に数えない（2026-12）
+  {
+    const Q = await open(); const P = Q.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    await P.evaluate(() => {
+      window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com';
+      window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [], ai_off: false }];
+      const t = m => new Date(Date.now() - m * 60e3).toISOString();
+      const M = (id, body, mins, mail, ai) => ({ id, target: 'q:B1', kind: 'mail', body, created_by: 'yamada@cust.jp', created_at: t(mins), mail: Object.assign({ from: 'yamada@cust.jp', name: '山田', subject: 'Re: ブッキング', known: true, files: [] }, mail || {}), ai: ai || null });
+      window.__db.ops_chat = [
+        M('A0', 'ブッキングをお願いします。ETD 12/20 です。', 50),
+        M('A1', 'ありがとうございます。承知しました。', 40, { ack: { w: 'ありがと' } }),
+        M('A2', 'Well received with thanks.', 30, {}, { v: 1, sum: 'お礼', dls: [], steps: [], ack: true }),
+        M('A3', 'ありがとうございます。', 20, { ack: { w: 'ありがと' }, files: [{ n: 'inv.pdf', s: 10, p: 'x' }] }),
+        M('A4', '本船が決まりました。', 10),
+      ];
+      window.__inReq = [];
+      const of = window.fetch;
+      window.fetch = async (u, init) => {
+        if (!String(u).includes('/functions/v1/ops-mail-in')) return of(u, init);
+        const b = JSON.parse(init.body); window.__inReq.push(b);
+        const r = window.__db.ops_chat.find(x => x.id === b.id);
+        r.mail = Object.assign({}, r.mail); if (b.v === 'auto') delete r.mail.ackSet; else r.mail.ackSet = { v: b.v, by: 'me@x.com', at: new Date().toISOString() };
+        return new Response(JSON.stringify({ ok: true, mail: r.mail }), { status: 200 });
+      };
+    });
+    ok('お礼：OpsSender.isAck（言葉・AI・添付／急ぎ／手で決めたもの）', await P.evaluate(() => { const I = window.OpsSender.isAck; return I({ ack: { w: 'x' } }) && I({}, { ack: true }) && !I({ ack: { w: 'x' }, files: [{}] }) && !I({ ack: { w: 'x' }, urg: { w: '至急' } }) && !I({ ack: { w: 'x' }, ackSet: { v: 'no' } }) && I({ ackSet: { v: 'yes' } }) && !I({}); }));
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+    const ids = await P.evaluate(() => [...document.querySelectorAll('#omcIdx .omc-ix[data-id]')].map(x => x.dataset.id));
+    ok('お礼：一覧では畳んで 1 行（添付のあるものは畳まない）', JSON.stringify(ids) === JSON.stringify(['A4', 'A3', 'A0']) && /お礼・了解だけのメール 2 通/.test(await T('#omcIdx .omc-ix-ack') || ''), [ids, await T('#omcIdx .omc-ix-ack')]);
+    ok('お礼：いちばん新しいふつうのメールを選ぶ', await P.evaluate(() => document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id === 'A4'));
+    await C('#omcIdx .omc-ix-ack'); await P.waitForTimeout(250);
+    ok('お礼：押すと開き、札「🙏 お礼」', (await P.evaluate(() => document.querySelectorAll('#omcIdx .omc-ix[data-id]').length)) === 5 && /🙏 お礼/.test(await T('#omcIdx .omc-ix[data-id="A1"]') || ''));
+    await C('#omcIdx .omc-ix[data-id="A1"]'); await P.waitForTimeout(250);
+    ok('お礼：読む欄に「畳んでいます」と［お礼ではない］', /お礼・了解だけのメールとして畳んでいます/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ack') || '') && /「ありがと」/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ack') || ''), await T('#omcList .omc-m[data-id="A1"] .omc-ack'));
+    await C('#omcList .omc-m[data-id="A1"] [data-omc="ackset"]'); await P.waitForTimeout(400);
+    ok('お礼：［お礼ではない］で関数に op=ack・v=no を頼み、ふつうのメールに戻る', (await P.evaluate(() => JSON.stringify(window.__inReq[0]))) === JSON.stringify({ op: 'ack', id: 'A1', v: 'no' }) && !(await P.$('#omcList .omc-m[data-id="A1"] .omc-ack')) && /お礼・了解だけのメール 1 通/.test(await T('#omcIdx .omc-ix-ack') || ''));
+    await C('#omcList .omc-m[data-id="A1"] [data-omc="ackset"][data-v="yes"]'); await P.waitForTimeout(400);
+    ok('お礼：ふつうのメールの［⋯］から「お礼・了解だけにする」', (await P.evaluate(() => JSON.stringify(window.__inReq[1]))) === JSON.stringify({ op: 'ack', id: 'A1', v: 'yes' }) && /自分 が「お礼・了解だけ」にしました/.test(await T('#omcList .omc-m[data-id="A1"] .omc-ack') || ''), await T('#omcList .omc-m[data-id="A1"] .omc-ack'));
+    ok('ページのエラーなし（お礼）', Q.errs.length === 0, Q.errs);
     await Q.ctx.close();
   }
 

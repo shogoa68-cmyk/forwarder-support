@@ -85,6 +85,16 @@ async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number)
   const r: any = (rs || [])[0];
   if (!r || r.kind !== 'mail') return cj({ ok: false, error: 'not_found' }, 404);
   const now = new Date().toISOString();
+  // 🙏 ［お礼ではない］［お礼・了解だけにする］［自動に戻す］（mail.ackSet＝{v:'no'|'yes', by, at}）
+  if (input.op === 'ack') {
+    const v = String(input.v || '');
+    if (!['no', 'yes', 'auto'].includes(v)) return cj({ ok: false, error: 'bad_input' }, 400);
+    const mail = Object.assign({}, r.mail || {});
+    if (v === 'auto') delete (mail as any).ackSet; else (mail as any).ackSet = { v, by: me, at: now };
+    const { error } = await admin.from('ops_chat').update({ mail }).eq('id', id);
+    log({ event: 'mail_ack_set', v, ok: !error });
+    return error ? cj({ ok: false, error: 'db' }, 500) : cj({ ok: true, mail });
+  }
   if (input.op === 'strayok') {
     const mail = Object.assign({}, r.mail || {}, { strayOk: input.undo ? undefined : { by: me, at: now } });
     if (input.undo) delete (mail as any).strayOk;
@@ -256,7 +266,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   if (!me) return cj({ ok: false, error: 'auth' }, 401);
   let input: any; try { input = await req.json(); } catch (_e) { return cj({ ok: false, error: 'bad_json' }, 400); }
   const target = String((input && input.target) || '');
-  if (input && (input.op === 'move' || input.op === 'strayok')) return strayRequest(input, me, cj);
+  if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack')) return strayRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);

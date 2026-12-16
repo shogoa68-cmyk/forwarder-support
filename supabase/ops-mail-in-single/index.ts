@@ -319,6 +319,31 @@ function urgentWord(subject: unknown, body: unknown): string {
   return '';
 }
 
+// 🙏 お礼・了解だけのメール（2026-12・ユーザーの選択「畳んで 1 行に・知らせない」）
+//   あいさつ・結び・署名を除いた中身が短く、お礼／了解／受け取りの言葉があり、頼みごと・質問・数字（日付・金額・本数）・URL・急ぎの言葉が無いもの。
+//   添付があるメール・自社の人のメールは対象外（呼ぶ側で）。返すのは見つけた言葉（無ければ ''）
+const ACK_WORD = /(ありがと|有難|有り難|感謝|承知|了解|かしこまりました|拝受|受領(いた)?しました|受け取りました|確認(いた)?しました|\bthanks?\b|\bthank you\b|\bnoted\b|well received|\backnowledged?\b|\breceived with thanks\b)/i;
+const ACK_SKIP_LINE = /^(.{0,40}(様|さま|御中|各位|殿|さん)[\s、,。:：]*$|(株式会社|有限会社|\(株\)|（株）).{0,30}$|お世話に|いつも|お疲れ|おつかれ|ご連絡(いただき|頂き)?ありがとう.{0,12}$|(引き続き|今後とも|何卒|なにとぞ)?.{0,16}(よろしく|宜しく)お願い.{0,12}$|以上.{0,6}$|取り急ぎ.{0,24}$|dear\b|hi\b|hello\b|(best|kind|warm)?\s*regards\b|sincerely\b|br,?$|thanks? (and|&) (best )?regards)/i;
+const ACK_NG = /[?？]|https?:\/\/|[0-9０-９]|ください|下さい|願います|頂けますか|いただけますか|頂けますでしょうか|いただけますでしょうか|ご確認|ご連絡ください|ご手配|ご教示|ご回答|お知らせください|教えて|でしょうか|\bplease\b|\bkindly\b|could you|can you|would you|\bneed\b|\brequire|\bconfirm\b|\badvise\b/i;
+const ACK_MAX = 60;
+function thanksOnly(subject: unknown, body: unknown): string {
+  const lines: string[] = [];
+  for (const raw of String(body == null ? '' : body).replace(/\r\n?/g, '\n').split('\n')) {
+    const l = raw.replace(/\s+/g, ' ').trim();
+    if (!l) continue;
+    if (/^([-―─━=＝_＿*＊~〜・]{3,}|--)\s*$/.test(l) || /^(tel|fax|mobile|mail|e-?mail|〒|phone|t:|m:)/i.test(l)) break;   // 署名はここから
+    if (/^>/.test(l)) continue;
+    if (ACK_SKIP_LINE.test(l)) continue;
+    lines.push(l);
+  }
+  const core = lines.join(' ');
+  if (!core || core.length > ACK_MAX) return '';
+  if (ACK_NG.test(core) || ACK_NG.test(String(subject == null ? '' : subject).replace(/^((re|fw|fwd)\s*[:：]\s*)+/i, '').replace(/[0-9０-９]/g, ''))) return '';
+  if (urgentWord(subject, core)) return '';
+  const m = core.match(ACK_WORD);
+  return m ? m[0].slice(0, 20) : '';
+}
+
 function buildMailRow(p: {
   target: string; parsed: any; envFrom: string; known: boolean; files: any[]; skipped: any[]; trunc: boolean; nowIso: string; dropQuoted?: boolean; priorBodies?: unknown[]; teamFrom?: boolean;
 }): any {
@@ -353,6 +378,7 @@ function buildMailRow(p: {
       replyTo: addrList(e.replyTo).slice(0, 5),   // ［返信］の行き先（差出人と違う会社ならすり替えの警告）
       pay: payChange(e.subject, sg.body),          // 振込先・口座の変更の話（警告・AI の自動反映をしない）
       urg: (() => { const w = p.teamFrom ? '' : urgentWord(e.subject, sg.body); return w ? { w } : undefined; })(),   // 急ぎの言葉（自社の人のメールは除く）
+      ack: (() => { const w = p.teamFrom || (p.files || []).length ? '' : thanksOnly(e.subject, sg.body); return w ? { w } : undefined; })(),   // 🙏 お礼・了解だけ（畳んで知らせない）
       qdrop: !!(p.dropQuoted && sp.quoted),
       sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
@@ -545,6 +571,7 @@ const MAIL_AI_PROMPT = [
   '・other_case：このメールが、<case> の案件とは別の貨物・別の船積み・新しい見積依頼など、別の案件の話に見えるか。',
   '  はっきり別の話だと分かるときだけ likely=true にし、reason にそう思う理由（日本語 40 文字まで）、quote に根拠の文（本文のまま・80 文字まで）。',
   '  同じ案件の続き・分からないときは likely=false（reason・quote は空）。<case> が無いときは likely=false。',
+  '・thanks_only：お礼・了解・受け取りの連絡だけで、新しい情報（日付・数・条件）も、こちらへの頼みごと・質問も無いメールなら true。少しでも情報や頼みごとがあれば false。',
 ].join('\n');
 const MAIL_AI_SCHEMA = {
   type: 'object',
@@ -565,8 +592,9 @@ const MAIL_AI_SCHEMA = {
     other_case: { type: 'object', properties: {
       likely: { type: 'boolean' }, reason: { type: 'string' }, quote: { type: 'string' },
     }, required: ['likely', 'reason', 'quote'], additionalProperties: false },
+    thanks_only: { type: 'boolean' },
   },
-  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case'],
+  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only'],
   additionalProperties: false,
 };
 // AI に渡す文
@@ -584,7 +612,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any } {
+function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -616,7 +644,9 @@ function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: 
   const oc = o.other_case && typeof o.other_case === 'object' ? o.other_case : null;
   const oq = oc && oc.likely === true ? qOk(oc.quote) : '';
   const other = oq ? { why: squash(oc.reason).slice(0, 50), q: oq } : null;
-  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {});
+  // 🙏 お礼・了解だけ（書き出すものが何も無いときだけ）
+  const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other;
+  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, ack ? { ack: true } : {});
 }
 
 // ============================================================
@@ -850,6 +880,16 @@ async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number)
   const r: any = (rs || [])[0];
   if (!r || r.kind !== 'mail') return cj({ ok: false, error: 'not_found' }, 404);
   const now = new Date().toISOString();
+  // 🙏 ［お礼ではない］［お礼・了解だけにする］［自動に戻す］（mail.ackSet＝{v:'no'|'yes', by, at}）
+  if (input.op === 'ack') {
+    const v = String(input.v || '');
+    if (!['no', 'yes', 'auto'].includes(v)) return cj({ ok: false, error: 'bad_input' }, 400);
+    const mail = Object.assign({}, r.mail || {});
+    if (v === 'auto') delete (mail as any).ackSet; else (mail as any).ackSet = { v, by: me, at: now };
+    const { error } = await admin.from('ops_chat').update({ mail }).eq('id', id);
+    log({ event: 'mail_ack_set', v, ok: !error });
+    return error ? cj({ ok: false, error: 'db' }, 500) : cj({ ok: true, mail });
+  }
   if (input.op === 'strayok') {
     const mail = Object.assign({}, r.mail || {}, { strayOk: input.undo ? undefined : { by: me, at: now } });
     if (input.undo) delete (mail as any).strayOk;
@@ -1021,7 +1061,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   if (!me) return cj({ ok: false, error: 'auth' }, 401);
   let input: any; try { input = await req.json(); } catch (_e) { return cj({ ok: false, error: 'bad_json' }, 400); }
   const target = String((input && input.target) || '');
-  if (input && (input.op === 'move' || input.op === 'strayok')) return strayRequest(input, me, cj);
+  if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack')) return strayRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);
