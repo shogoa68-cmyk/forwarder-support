@@ -46,6 +46,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
       Object.assign(db.quote_presets[0].data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
       Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）' });
       db.quote_presets[0].data.fields['qf-cp-keys'] = JSON.stringify({ '1': { bk: 'ONEYTYOD1234500', vs: 'ONE HARMONY 025E', cr: 'ONE' } });
+      // 🛰 サイバーポートの欄：基幹 ID・AI で読んだ SI・追いかけの名簿（取引番号で追う）
+      db.quote_presets[0].data.fields['qf-core-ref'] = 'EXP2612015-00';
+      db.quote_presets[0].data.fields['qf-ship-docs'] = JSON.stringify({ '1': { si: { shipper: { name: 'ABC商事' }, containers: [{ no: 'ONEU1234567' }], goods: [] }, at: '2026-12-14T03:00:00Z', by: 'me@x.com' } });
+      db.cp_watch_targets = [{ id: 'w1', source: 'trade', trade_no: 'EXP_20261201_0042', title: 'EXP2612015-00', direction: 'export', trace: true, state: 'active', last_checked_at: '2026-12-16T22:05:00Z',
+        snapshot: [{ k: 'v:ONE HARMONY:pol:atd', val: '2026-12-16 10:00', scope: '本船' }, { k: 'v:ONE HARMONY:pod:eta', val: '2027-01-02', scope: '本船' }] }];
       db.ops_jobs = [
         { id: 'J1', kind: 'spot', title: 'スポット輸出', customer: 'Y社', status: 'active', preset_id: null, updated_at: '2026-11-15T00:00:00Z', data: { dir: 'export', mode: '海上（FCL）', charges: [], ships: [] } },
         { id: 'J2', kind: 'regular', title: '毎月の定期便', customer: 'Z社', status: 'active', preset_id: null, updated_at: '2026-11-16T00:00:00Z', data: { dir: 'export', mode: '海上（FCL）', charges: [], ships: [{ id: 'S1', label: '11月便', date: '2026-11-01', billed: false, note: '', st: { v: 1, tpl: 'gen', s: [{ id: 'a1', l: '手配', d: false }] } }] } },
@@ -119,7 +124,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('チェックリストに［🧰 ワークスペース］（スマホは下の帯の［🧰］）', await p.evaluate(ph => !!document.querySelector(ph ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'), isPh));
   await click(p, isPh ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'); await p.waitForTimeout(500);
   ok('押すと右の引き出しにワークスペースが開く', await p.evaluate(() => { const d = document.getElementById('opmDrawer'); return !d.hidden && d.dataset.key === 'ws' && /ワークスペース/.test(d.querySelector('.opm-dr-head').textContent); }));
-  ok('4 つの区画（ファイル・リンク・船会社のページ・作業カードのもの）', await p.evaluate(() => [...document.querySelectorAll('#opmDrawer .opw-sec h4')].map(h => h.firstChild.textContent.trim()).join('|')) === '📄 ファイル|🔗 リンク|🚢 船会社のページ|🗂 作業カードに付けたもの');
+  ok('5 つの区画（サイバーポート・ファイル・リンク・船会社のページ・作業カードのもの）', await p.evaluate(() => [...document.querySelectorAll('#opmDrawer .opw-sec h4')].map(h => h.firstChild.textContent.trim()).join('|')) === '🛰 サイバーポート|📄 ファイル|🔗 リンク|🚢 船会社のページ|🗂 作業カードに付けたもの');
   // ---- リンク ----
   await click(p, '#opmDrawer [data-opm="wsaddopen"]'); await p.waitForTimeout(200);
   await p.fill('#opmDrawer .opw-ln-u', 'https://ecomm.one-line.com/one-ecom/booking'); await p.fill('#opmDrawer .opw-ln-t', 'ONE のブッキング画面');
@@ -228,6 +233,47 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const j2 = await p.evaluate(() => window.__db.ops_jobs.find(j => j.id === 'J2').data);
     ok('レギュラーのリンクは data.ws（便の st ではない）', j2.ws && j2.ws.ln.length === 1 && !(j2.ships[0].st.ws), j2.ws);
   } else ok('試験用の入口 window.__opsTest.openJobSteps がある', false);
+  // ---- 🛰 サイバーポートの欄（状態と入口だけ） ----
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+  await p.evaluate(() => { const m = document.getElementById('opmModal'); if (m && !m.hidden) { const c = m.querySelector('[data-opm="close"]'); c && c.click(); } });
+  await p.evaluate(() => {
+    window.uiConfirm = async () => true; window.__cpCalls = [];
+    window.CyberPort = {
+      tradesSearch: async q => { window.__cpCalls.push('search'); return { data: [{ tradeNo: 'EXP_20261201_0042', tradeName: 'EXP2612015-00', tradeType: 'Export' }] }; },
+      get: async path => { window.__cpCalls.push(path); if (/GetCreatable/.test(path)) return { data: [{ reportCode: 'SI', reportName: '船積依頼書', apiPath: '/API/v2/ShippingInstructions' }] }; return { data: [] }; },
+      reportKeys: async k => { window.__cpCalls.push(k.dry ? 'dry' : 'write'); return k.dry ? { changed: ['本船名： → ONE HARMONY'], existing: false } : { changed: ['本船名'], logged: true }; },
+    };
+  });
+  await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
+  await click(p, isPh ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'); await p.waitForTimeout(800);
+  const cpTx = await p.evaluate(() => { const s = document.querySelector('#opmDrawer .opw-cp'); return s ? s.textContent.replace(/\s+/g, ' ') : ''; });
+  ok('🛰 欄：基幹 ID・追跡中・取引番号・最後の自動確認', /EXP2612015-00/.test(cpTx) && /追跡中/.test(cpTx) && /取引番号 EXP_20261201_0042/.test(cpTx) && /最後の自動確認/.test(cpTx), cpTx.slice(0, 300));
+  const ms = await p.evaluate(() => [...document.querySelectorAll('#opmDrawer .opw-ms')].map(e => e.className.replace('opw-ms ', '') + ':' + e.textContent.replace(/\s+/g, '')));
+  ok('出港＝実績（12/16 ✓）・入港＝予定（1/2）・空コン返却＝まだ', ms.length === 3 && /is-done:出港12\/16✓実績/.test(ms[0]) && /is-plan:入港1\/2予定/.test(ms[1]) && /is-none:空コン返却—/.test(ms[2]), ms);
+  ok('帳票：SI は読み取り済み（荷主）・船積依頼書はまだ', /SI（AI で読んだもの） ?荷主 ABC商事/.test(cpTx) && /読み取り済み/.test(cpTx) && /まだ提出していません/.test(cpTx), cpTx);
+  ok('管理者には［📝 SI を書き込む］', await p.evaluate(() => !!document.querySelector('#opmDrawer .opw-cp [data-opm="wscp"][data-a="write"]')));
+  ok('［SI を開く・直す］は今の SI の読み取り（sdread）を呼ぶ', await p.evaluate(() => { const b = document.querySelector('#opmDrawer .opw-cp [data-oid="sdread"]'); return !!b && !!b.closest('.oid-sec[data-oid-kind="case"][data-oid-id="B1"]'); }));
+  await click(p, '#opmDrawer .opw-cp [data-a="check"]'); await p.waitForTimeout(800);
+  ok('［サイバーポートで確認］でワークスペースを閉じ、チェックリスト下の欄で取引を確認', await p.evaluate(() => document.getElementById('opmDrawer').hidden && document.querySelector('#opmBody .opm-more').open && /EXP_20261201_0042/.test((document.querySelector('#opmBody .oid-pane') || {}).textContent || '')));
+  await click(p, isPh ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'); await p.waitForTimeout(500);
+  await click(p, '#opmDrawer .opw-cp [data-a="write"]'); await p.waitForTimeout(1000);
+  ok('［SI を書き込む］で帳票を調べ、書き込みの欄（管理者）を開く', await p.evaluate(() => !!document.querySelector('#opmBody .oid-repw [data-oid="repw"]') && window.__cpCalls.some(c => /GetCreatable/.test(c))));
+  await click(p, '#opmBody .oid-repw [data-oid="repw"]'); await p.waitForTimeout(1200);
+  const sub = await p.evaluate(() => { const v = window.__db.quote_presets[0].data.fields['qf-cp-sub']; return v ? JSON.parse(v) : null; });
+  ok('提出したら、だれ・いつを案件データ（qf-cp-sub）に控える', sub && sub['1'] && sub['1'].si && sub['1'].si.by === 'me@x.com' && !!sub['1'].si.at, sub);
+  await click(p, isPh ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'); await p.waitForTimeout(500);
+  ok('ワークスペースに「提出済み」と提出した人', await p.evaluate(() => { const t = document.querySelector('#opmDrawer .opw-cp').textContent; return /提出済み/.test(t) && /自分 が提出/.test(t); }));
+  await p.evaluate(() => { const s = document.querySelector('#opmDrawer .opw-cp'); s && s.scrollIntoView({ block: 'start' }); });
+  await shot('ws-cp-' + (isPh ? 'phone' : 'pc'));
+  await p.evaluate(() => { window._myRole = 'member'; }); await click(p, '#opmDrawer [data-opm="wscp"][data-a="check"]'); await p.waitForTimeout(400);
+  await click(p, isPh ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'); await p.waitForTimeout(400);
+  ok('管理者でなければ［SI を書き込む］は出ない', await p.evaluate(() => !!document.querySelector('#opmDrawer .opw-cp') && !document.querySelector('#opmDrawer .opw-cp [data-a="write"]')));
+  await click(p, '#opmDrawer .opw-cp [data-a="ids"]'); await p.waitForTimeout(400);
+  ok('［基幹 ID・手がかりを直す］でチェックリスト下の基幹 ID の欄へ', await p.evaluate(() => document.getElementById('opmDrawer').hidden && document.activeElement && document.activeElement.classList.contains('oid-in')));
+  await p.evaluate(() => { window._myRole = 'admin'; const c = document.querySelector('#opmModal [data-opm="close"]'); c && c.click(); }); await p.waitForTimeout(300);
+  await p.evaluate(() => window.opsOpen('B2')); await p.waitForTimeout(500);
+  await click(p, isPh ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'); await p.waitForTimeout(500);
+  ok('基幹 ID の無い案件は「基幹 ID がまだありません」＋［基幹 ID を入れる ›］', await p.evaluate(() => { const s = document.querySelector('#opmDrawer .opw-cp'); return !!s && /基幹 ID がまだありません/.test(s.textContent) && !!s.querySelector('[data-a="ids"]') && !s.querySelector('.opw-mss'); }));
   ok('画面のエラーなし', !errs.length, errs);
   await ctx.close(); await b.close(); srv.close();
   console.log(fails ? '\n' + fails + ' 件失敗' : '\nすべて成功');

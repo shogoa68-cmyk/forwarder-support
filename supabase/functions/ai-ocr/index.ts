@@ -30,6 +30,9 @@
 //   {action:'readCancel', text:'…'} または {action:'readCancel', images:[{image, mediaType}]（4 ページまで）}
 //      → {ok, summary, scope, effective, rows:[{when,fee,note}], notes, basis, unreadable}  船会社のキャンセル規定を表にまとめる（保存は画面で人が確かめてから）
 //      名刺は個人情報。チームの設定 app_settings の ai_card_gate がすべてそろっているときだけ受け付ける（docs/sql/app-settings.sql）
+//   {action:'factCheck', topic:'AFR（日本）', text:'…', today:'YYYY-MM-DD'}
+//      → {ok, summary, items:[{regime,field,page,verdict:'ok'|'changed'|'unclear',finding,fix,sources:[{title,url}]}], usage}
+//      ファイリングルールのページを AI がウェブ検索で確かめる（管理者だけ・モデルはいつも Opus・使った量はチームの分＝used_by 空で記録）
 //
 // 必要な「秘密の設定」（supabase secrets set …・リポジトリには絶対に書かない）
 //   ANTHROPIC_API_KEY  … Claude API の鍵（Claude Console で作る。API は法人向けの規約＝既定で学習に使われない）
@@ -43,7 +46,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -443,6 +446,72 @@ async function handleCancel(req: Request, body: Record<string, unknown>, email: 
   }
 }
 
+// 🔎 ファイリングルールのファクトチェック（管理者だけ・ウェブ検索つき・使った量はチームの分）
+async function isAdmin(req: Request): Promise<boolean> {
+  try {
+    const auth = req.headers.get('authorization') ?? '';
+    const c = createClient(SB_URL, SB_ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+    const { data, error } = await c.rpc('get_my_role');
+    return !error && data === 'admin';
+  } catch (_e) { return false; }
+}
+const factLog = new Map<string, number[]>();
+async function handleFactCheck(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  if (!(await isAdmin(req))) return fail(req, 403, 'admin_only', 'ファクトチェックは管理者だけが実行できます');
+  const chk = checkFactInput(body.topic, body.text);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  // 何度も続けて押されたときの歯止め（1 時間に 30 回＝ページ全体 3 回分まで）
+  const now = Date.now(), list = (factLog.get(email) || []).filter((t) => now - t < 3600_000);
+  if (list.length >= 30) return fail(req, 429, 'rate_limited', '短い時間に何度もチェックされました。1 時間ほど待ってからもう一度お試しください');
+  list.push(now); factLog.set(email, list);
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(body.today || '')) ? String(body.today) : new Date().toISOString().slice(0, 10);
+  const topic = String(body.topic).trim();
+  try {
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
+    // deno-lint-ignore no-explicit-any
+    const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: '今日は ' + today + ' です。\n<topic>' + topic.replace(/<\/?topic>/gi, '') + '</topic>\n<page>\n' + String(body.text).replace(/<\/?page>/gi, '') + '\n</page>\nこの制度の記載が今も正しいか、ウェブで調べて確かめ、決められた形の JSON で答えてください。' }] }];
+    let usage: Usage | null = null;
+    // deno-lint-ignore no-explicit-any
+    let r: any = null; const content: unknown[] = [];
+    for (let turn = 0; turn < 3; turn++) {   // 検索が長いと pause_turn で止まるので、続きを頼む（3 回まで）
+      const response = await client.beta.messages.create({
+        model: st.model,
+        max_tokens: 16000,
+        ...(canFallback(st.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+        output_config: { effort: 'high' },
+        tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: FACT_MAX_SEARCHES }],
+        system: FACT_PROMPT,
+        messages,
+      } as never);
+      r = response;
+      usage = addUsage(usage, usageOf(r, st.model));
+      content.push(...(r.content || []));
+      if (r.stop_reason !== 'pause_turn') break;
+      messages.push({ role: 'assistant', content: r.content });
+    }
+    const u = usage as Usage;
+    const failU = (status: number, code: string, msg: string) => logUsage(u, 'factCheck', code, 0, '')
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: u, logged }, status));
+    if (r.stop_reason === 'refusal') return failU(422, 'refused', 'この制度は確かめられませんでした（AI が断りました）');
+    if (r.stop_reason === 'max_tokens') return failU(422, 'too_long', '答えが長すぎて書き切れませんでした。もう一度お試しください');
+    // 最後の検索の結果より後ろの文に JSON がある
+    const blocks = (r.content || []) as { type: string; text?: string }[];
+    const text = blocks.filter((b) => b.type === 'text').map((b) => b.text || '').join('');
+    const res = cleanFactCheck(parseFactJson(text), citedPages(content));
+    if (!res) return failU(502, 'bad_output', '確かめた結果の形が正しくありませんでした。もう一度お試しください');
+    const logged = await logUsage(u, 'factCheck', 'ok', res.items.length, '');   // チームの分（人は書かない）
+    console.log(JSON.stringify({ event: 'ai_fact_check', items: res.items.length, searches: u.searches || 0, tokens: u.total, logged }));   // 数と量だけ
+    return json(req, { ok: true, topic, ...res, cited: citedPages(content), usage: u, logged });
+  } catch (e) {
+    { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI のチェックでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
 const AI_ACTIONS = new Set(['read', 'readText', 'readCard', 'readShipDoc', 'readCancel', 'readTasks', 'readDates', 'readRoute', 'readRemarks', 'guessHs', 'translateJe']);
 
 Deno.serve(async (req) => {
@@ -461,6 +530,11 @@ Deno.serve(async (req) => {
   const st = { ...st0, model: modelFor(String(body.action || ''), hasImage, (k) => Deno.env.get(k)) };
   // 💰 AI を呼ぶ操作の前に、人ごと・チームの月の上限を確かめる（使える設定のときだけ）
   if (st0.ready && AI_ACTIONS.has(String(body.action || ''))) { const ob = await budgetBlock(user.email); if (ob) return budgetFail(req, ob); }
+  // 🔎 ファクトチェックはチームの使用量から使う＝チームの上限だけ確かめる（個人の上限には数えない）
+  if (body.action === 'factCheck') {
+    if (st0.ready) { const ob = await budgetBlock('auto'); if (ob) return budgetFail(req, ob); }
+    return handleFactCheck(req, body, user.email, st);
+  }
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
   if (body.action === 'readShipDoc') return handleShipDoc(req, body, user.email, st);
   if (body.action === 'readCancel') return handleCancel(req, body, user.email, st);
