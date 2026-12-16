@@ -3452,6 +3452,12 @@
   }
   function idKeys(kind, id, n) { const a = idKeysAll(kind, id)[n] || {}; return { bl: a.bl || '', bk: a.bk || '', ctn: a.ctn || '', vs: a.vs || '', cr: a.cr || '' }; }
   // 🚢 AI で読んだ SI の内容（案件＝fields の qf-ship-docs／進行＝data.shipDocs・往路 1／復路 2 ごとに {si, at, by}）。js/ship-doc-ai.js が読む・直す
+  // SI の荷送人・荷受人・通知先の名前（往路・復路のどちらか。お客様の立場の目安に使う）
+  function shipNames(kind, id) {
+    const all = shipDocsAll(kind, id), o = { shipper: [], consignee: [], notify: [] };
+    Object.keys(all || {}).forEach(n => { const si = all[n] && all[n].si; if (si) ['shipper', 'consignee', 'notify'].forEach(k => { const v = si[k] && String(si[k].name || '').trim(); if (v) o[k].push(v); }); });
+    return o.shipper.length || o.consignee.length || o.notify.length ? o : null;
+  }
   function shipDocsAll(kind, id) {
     try {
       if (kind === 'case') { const r = rowById(id), raw = r && r.data && r.data.fields && r.data.fields['qf-ship-docs']; return raw ? JSON.parse(raw) || {} : {}; }
@@ -4189,12 +4195,16 @@
       const c = (document.getElementById('qf-customer') || {}).value;
       if (c && String(c).trim()) cust.push(String(c).trim());
       document.querySelectorAll('#tab-quote-make [data-field="sv"]').forEach(el => { const v = String(el.value || '').trim(); if (v && !sv.includes(v)) sv.push(v); });
-      return { cust, sv: sv.length ? sv : null };
+      const r0 = (document.getElementById('cond-direction') || {}).value || '';
+      return { cust, sv: sv.length ? sv : null, dir: r0, ship: shipNames('case', m[2]) };
     }
-    if (m[1] === 'q') { const r = rowById(m[2]); if (!r) return {}; const c = r.customer || (r.data && r.data.fields && r.data.fields['qf-customer']); if (c) cust.push(c); addRows(r); }
-    else { const j = jobById(m[2]); if (!j) return {}; if (j.customer) cust.push(j.customer); const q = j.preset_id ? rowById(j.preset_id) : null; if (q) { if (q.customer && !cust.includes(q.customer)) cust.push(q.customer); addRows(q); } }
+    let dir = '', ship = null;
+    const fdir = r => String((r && r.data && r.data.fields && r.data.fields['cond-direction']) || '');
+    if (m[1] === 'q') { const r = rowById(m[2]); if (!r) return {}; const c = r.customer || (r.data && r.data.fields && r.data.fields['qf-customer']); if (c) cust.push(c); addRows(r); dir = fdir(r); ship = shipNames('case', m[2]); }
+    else { const j = jobById(m[2]); if (!j) return {}; if (j.customer) cust.push(j.customer); const q = j.preset_id ? rowById(j.preset_id) : null; if (q) { if (q.customer && !cust.includes(q.customer)) cust.push(q.customer); addRows(q); dir = fdir(q); } ship = shipNames('job', m[2]); if (!ship && q) ship = shipNames('case', q.id); }
     // 明細を読み込んでいない（一覧だけの）案件は、サブコンが分からない → 空の配列は「分からない」として扱う
-    return { cust, sv: sv.length ? sv : null };
+    //   dir＝輸出入の向き（cond-direction）、ship＝AI で読んだ SI の荷送人・荷受人・通知先の名前（お客様の立場の目安・2026-12）
+    return { cust, sv: sv.length ? sv : null, dir, ship };
   };
   function aiNote(res, row, two) {
     const t = res.changes.map(c => OA().changeText(c, two)).filter(Boolean);

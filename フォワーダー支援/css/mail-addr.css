@@ -77,3 +77,6 @@
 .maddr-sec .maddr-empty { font-size: 12px; }
 .maddr-x { margin-left: auto; border: 0; background: transparent; color: #98a2b3; cursor: pointer; font-size: 13px; min-width: 28px; min-height: 28px; border-radius: 4px; }
 .maddr-x:hover { color: #b42318; background: #fef3f2; }
+/* 🔁 案件ごとに役が変わる会社（2026-12） */
+.maddr-tag.is-both { background: #fdf4ff; color: #9f1ab1; border-color: #f6d0fe; }
+.maddr-cases .maddr-tag.is-case { flex: none; font-size: 11px; }

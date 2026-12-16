@@ -34,9 +34,9 @@
     customer: { ic: '🙋', t: 'お客様', cls: 'cust' }, agent: { ic: '🌏', t: '代理店', cls: 'agent' }, sv: { ic: '🚚', t: 'サブコン', cls: 'sv' },
     own: { ic: '👤', t: '自社', cls: 'own' }, '': { ic: '⚠', t: '未登録', cls: 'none' },
   };
-  const FILTERS = [['all', 'すべて'], ['none', '⚠ 未登録'], ['customer', '🙋 お客様'], ['agent', '🌏 代理店'], ['sv', '🚚 サブコン'], ['own', '👤 自社'], ['trust', '✓ 信頼'], ['ignore', '🙈 無視']];
+  const FILTERS = [['all', 'すべて'], ['none', '⚠ 未登録'], ['customer', '🙋 お客様'], ['agent', '🌏 代理店'], ['sv', '🚚 サブコン'], ['both', '🔁 兼ねる'], ['own', '👤 自社'], ['trust', '✓ 信頼'], ['ignore', '🙈 無視']];
 
-  const st = { rows: [], rules: new Map(), boxes: [], loading: false, loaded: false, err: '', noRpc: false, noRules: false,
+  const st = { rows: [], rules: new Map(), boxes: [], roles: new Map(), loading: false, loaded: false, err: '', noRpc: false, noRules: false,
     filter: 'all', q: '', form: null, cases: new Set(), titles: new Map(), requested: new Set(), at: 0 };
 
   // ---- 読み込み ----
@@ -74,7 +74,9 @@
       if (!r.error && Array.isArray(r.data)) { rows = r.data; st.noRpc = false; }
       else { st.noRpc = true; rows = await aggregateHere(c); }
       await loadRules(c);
-      const bx = await c.from('ops_mailboxes').select('target,trusted').limit(3000);
+      let bx = await c.from('ops_mailboxes').select('target,trusted,roles').limit(3000);
+      if (bx.error) bx = await c.from('ops_mailboxes').select('target,trusted').limit(3000);   // ⑬（roles）の SQL がまだ
+      st.roles = new Map((bx.error ? [] : bx.data || []).filter(b => b.roles && typeof b.roles === 'object' && Object.keys(b.roles).length).map(b => [b.target, b.roles]));
       st.boxes = bx.error ? [] : (bx.data || []).filter(b => Array.isArray(b.trusted) && b.trusted.length);
       const od = opsDom();
       st.rows = (rows || []).map(x => ({ addr: norm(x.addr), name: String(x.name || '').trim(), nf: +x.n_from || 0, nt: +x.n_to || 0, last: x.last_at || '', targets: Array.isArray(x.targets) ? x.targets.filter(Boolean) : [] }))
@@ -101,17 +103,27 @@
   const ruleOf = a => st.rules.get(a) || st.rules.get('@' + domOf(a)) || null;
   function classify(x) {
     const rule = ruleOf(x.addr);
-    let kind = '', company = '', person = '', look = null, role = '';
+    let kind = '', company = '', person = '', look = null, role = '', both = false, per = [];
     if (window.OpsSender) {
       const w = window.OpsSender.who({ from: x.addr, name: x.name }, window.OpsSender.current(), {});
       role = w.role;
       if (w.role === 'team' || w.role === 'teamdom') { kind = 'own'; person = w.person; }
       else if (w.role === 'contact' || w.role === 'domain') { kind = w.field || 'customer'; company = w.company; person = w.role === 'contact' ? w.person : ''; }
       look = (w.warn || []).find(v => v.k === 'look') || null;
+      // 🔁 案件ごとに役が変わる会社（2026-12）：両方に登録してある・案件によってお客様の欄／明細のサブコン欄に入る・手で役を決めた案件がある
+      if (kind && kind !== 'own') {
+        const G = { customer: 'cust', sv: 'sv', agent: 'sv' }, gs = new Set((w.alts || []).map(f => G[f]).filter(Boolean));
+        per = (x.targets || []).slice(0, 30).map(t => {
+          let v = null; try { v = window.OpsSender.whoIn({ from: x.addr, name: x.name }, t, st.roles.get(t) || null); } catch (e) { v = null; }
+          if (v && G[v.field]) gs.add(G[v.field]);
+          return { t, field: v && v.field || '', by: v && v.roleBy || '', stance: v && v.stance || '' };
+        });
+        both = gs.size > 1;
+      }
     }
-    return Object.assign({}, x, { kind, role, company, person, look, rule: rule ? rule.kind : '', ruleKey: rule ? norm(rule.addr) : '', req: st.requested.has(x.addr) });
+    return Object.assign({}, x, { kind, role, company, person, look, both, per, rule: rule ? rule.kind : '', ruleKey: rule ? norm(rule.addr) : '', req: st.requested.has(x.addr) });
   }
-  const passes = (x, f) => f === 'all' ? true : f === 'none' ? !x.kind && !x.rule : f === 'trust' || f === 'ignore' ? x.rule === f : x.kind === f;
+  const passes = (x, f) => f === 'all' ? true : f === 'both' ? !!x.both : f === 'none' ? !x.kind && !x.rule : f === 'trust' || f === 'ignore' ? x.rule === f : x.kind === f;
 
   // ---- 会社の一覧（マスター） ----
   function companies(field) {
@@ -169,6 +181,7 @@
     const k = KIND[x.kind] || KIND[''];
     let h = '<span class="maddr-tag is-' + k.cls + '">' + k.ic + ' ' + esc(x.kind ? k.t + (x.company ? '：' + x.company : '') : '未登録') + '</span>';
     if (x.role === 'domain') h += '<span class="maddr-sub">担当者は未登録</span>';
+    if (x.both) h += '<span class="maddr-tag is-both" title="案件によって、お客様になったりサブコン・代理店になったりする会社です。チャットの札は案件ごとの役で出ます（［案件 ▾］で案件ごとの役が見られます）">🔁 お客様・業者を兼ねる</span>';
     if (x.rule === 'trust') h += '<span class="maddr-tag is-trust" title="' + esc(x.ruleKey.charAt(0) === '@' ? x.ruleKey + ' の人はみんな信頼' : 'このアドレスを信頼') + '">✓ 信頼' + (x.ruleKey.charAt(0) === '@' ? '（' + esc(x.ruleKey) + '）' : '') + '</span>';
     if (x.rule === 'ignore') h += '<span class="maddr-tag is-ignore">🙈 無視' + (x.ruleKey.charAt(0) === '@' ? '（' + esc(x.ruleKey) + '）' : '') + '</span>';
     if (x.req) h += '<span class="maddr-tag is-req">📨 申請中</span>';
@@ -193,7 +206,9 @@
   }
   function casesHtml(x) {
     if (!st.cases.has(x.addr)) return '';
-    return '<ul class="maddr-cases">' + x.targets.slice(0, 30).map(t => '<li><span>' + esc(titleOf(t)) + '</span>' +
+    const pr = t => { const p = (x.per || []).find(y => y.t === t); if (!p || !KIND[p.field] || !p.field) return ''; const k = KIND[p.field], st2 = p.stance && window.OpsSender && window.OpsSender.STANCE ? window.OpsSender.STANCE[p.stance] : '';
+      return '<span class="maddr-tag is-' + k.cls + ' is-case" title="この案件での役' + (p.by === 'manual' ? '（チャットで手で決めた）' : p.by === 'case' ? '（案件の明細の名前から）' : '') + '">' + k.ic + ' ' + k.t + (st2 ? '・' + esc(st2) : '') + (p.by === 'manual' ? '（指定）' : '') + '</span>'; };
+    return '<ul class="maddr-cases">' + x.targets.slice(0, 30).map(t => '<li>' + pr(t) + '<span>' + esc(titleOf(t)) + '</span>' +
       (typeof window.opsMailOpen === 'function' ? '<button type="button" class="maddr-btn is-link" data-ma="chat" data-t="' + esc(t) + '">💬 チャット</button>' : '') +
       (typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(t) ? '<button type="button" class="maddr-btn is-link" data-ma="case" data-t="' + esc(t) + '">📂 案件を見る ›</button>' : '') + '</li>').join('') +
       (x.targets.length > 30 ? '<li class="maddr-more">ほか ' + (x.targets.length - 30) + ' 件</li>' : '') + '</ul>';
