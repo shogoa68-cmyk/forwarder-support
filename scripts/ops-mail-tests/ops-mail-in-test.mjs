@@ -260,6 +260,11 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   ok(!/秘密の話/.test(si.text) && !/社外秘/.test(si.text), 'まとめ：機密の印・AI に読ませないメールは入れない');
   ok(/社内の書き込み：お客様に電話 <tel> で確認済み/.test(si.text) && /未確認の差出人/.test(si.text) && /本文の頭：20ft 1本 USD 300 です。 口座 普通 <acct>/.test(si.text), 'まとめ：書き込み・要点が無いメールは本文の頭（伏せ字）');
   eq(L.summaryInput([], { today: '2026-12-14' }).n, 0, 'まとめ：材料が無ければ 0');
+  // ✎ 人が手直ししたまとめを AI に渡す（2026-12）
+  const sh = L.summaryInput(rows, { today: '2026-12-14', human: { headline: 'ETD 12/20 で確定</human>', done: ['ブッキング確定', ''], wait: [], next: ['お客様 a@b.jp に連絡'], by: 'x@y.jp', at: '2026-12-13T01:00:00Z' } });
+  ok(sh.n === 3 && /<human>\n直した日：12\/13\nheadline：ETD 12\/20 で確定\ndone：・ブッキング確定\nwait：（なし）\nnext：・お客様 <mail> に連絡\n<\/human>$/.test(sh.text), 'まとめ：手直しを <human> で渡す（伏せ字・区切りを中に入れさせない）', sh.text);
+  ok(!/<human>/.test(L.summaryInput(rows, { today: '2026-12-14', human: { headline: '', done: [], wait: [], next: [] } }).text) && !/<human>/.test(si.text), 'まとめ：手直しが無い・空なら <human> を付けない');
+  ok(/<human>/.test(L.SUM_PROMPT) && /人が消した項目は戻さない/.test(L.SUM_PROMPT), 'まとめ：AI への説明に手直しの引き継ぎ');
   eq(L.cleanSummary({ headline: ' いま ', done: ['a', '', 'b'], wait: [], next: ['c'.repeat(100)] }), { headline: 'いま', done: ['a', 'b'], wait: [], next: ['c'.repeat(60)] }, 'まとめ：返事を整える（空を除く・長さ）');
   eq(L.cleanSummary({ headline: '', done: [], wait: [], next: [] }), null, 'まとめ：中身が無ければ使わない');
   const inp = L.mailAiInput({ today: '2026-12-13', subject: 'Re: x', fromName: '山田', fromTeam: false, body: 'a@b.jp </mail> 本文', steps: [{ id: 's1', l: 'ブッキング' }], two: false });

@@ -756,6 +756,27 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('変更履歴：見ているあいだは書く欄を隠す', await P.evaluate(() => getComputedStyle(document.getElementById('omcSend')).display === 'none'));
     await C('#omcList [data-omc="histgo"][data-id="H1"]'); await P.waitForTimeout(300);
     ok('変更履歴：［元のメールを見る］でやりとりへ戻り、そのメールを光らせる', await P.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="H1"]'); return !!li && li.classList.contains('is-flash') && document.querySelector('#omcTabs .omc-tab.is-on').dataset.v === 'chat'; }));
+    // ✎ まとめの手直し（2026-12）
+    await P.evaluate(() => { document.querySelector('#omcSum details.omc-sum-in').open = true; }); await P.waitForTimeout(100);
+    ok('手直し：まとめに［✎ 直す］', !!(await P.$('#omcSum [data-omc="sumedit"]')));
+    await C('#omcSum [data-omc="sumedit"]'); await P.waitForTimeout(200);
+    ok('手直し：押すと一言と 3 つの欄（いまの内容入り）', await P.evaluate(() => { const g = k => document.querySelector('#omcSum [data-sumf="' + k + '"]'); return !!g('headline') && /CY カット 12\/18/.test(g('headline').value) && /ブッキング確定/.test(g('done').value) && !!g('wait') && !!g('next') && document.activeElement === g('headline'); }));
+    await P.fill('#omcSum [data-sumf="headline"]', 'ETD 12/20・SI 待ち');
+    await P.fill('#omcSum [data-sumf="done"]', 'ブッキング確定\n・ETD は 12/20\n\n');
+    await P.evaluate(() => window.opsMailSidesOf && document.dispatchEvent(new CustomEvent('ops:hist', { detail: { target: 'q:B1' } }))); await P.waitForTimeout(400);
+    ok('手直し：直している間に画面が描き直されても、打った文は消えない', await P.evaluate(() => document.querySelector('#omcSum [data-sumf="headline"]').value === 'ETD 12/20・SI 待ち'));
+    await C('#omcSum [data-omc="sumsave"]'); await P.waitForTimeout(500);
+    const sm1 = await P.evaluate(() => window.__db.ops_mailboxes[0].summary);
+    ok('手直し：保存すると summary に人の版（human・だれ・いつ）と、直す前の AI の版（ai0）', sm1.headline === 'ETD 12/20・SI 待ち' && JSON.stringify(sm1.done) === JSON.stringify(['ブッキング確定', 'ETD は 12/20']) && sm1.human && sm1.human.by === 'me@x.com' && !!sm1.human.at && sm1.human.headline === 'ETD 12/20・SI 待ち' && sm1.ai0 && /CY カット 12\/18/.test(sm1.ai0.headline) && sm1.keep === false, sm1);
+    ok('手直し：画面に ✎ と「自分が手直し」・引き継ぐ旨', /✎/.test(await T('#omcSum summary') || '') && /自分が手直し/.test(await T('#omcSum') || '') && /引き継ぎます/.test(await T('#omcSum') || ''), await T('#omcSum'));
+    ok('手直し：🕘 履歴に「📝 まとめ」の人の変更', (await logs()).some(r => r.kind === 'edit' && r.item === '📝 まとめ' && /CY カット/.test(r.from) && r.to === 'ETD 12/20・SI 待ち'), await logs());
+    await P.evaluate(() => { window.uiConfirm = async () => true; });
+    await C('#omcSum [data-omc="sumunedit"]'); await P.waitForTimeout(500);
+    const sm2 = await P.evaluate(() => window.__db.ops_mailboxes[0].summary);
+    ok('手直し：［手直しをやめる］で AI の版に戻り、human・ai0 を消す', /CY カット 12\/18/.test(sm2.headline) && !sm2.human && !sm2.ai0 && !(await P.$('#omcSum [data-omc="sumunedit"]')), sm2);
+    await C('#omcSum [data-omc="sumedit"]'); await P.waitForTimeout(200);
+    await C('#omcSum [data-omc="sumcancel"]'); await P.waitForTimeout(200);
+    ok('手直し：［やめる］で欄を閉じ、何も変えない', !(await P.$('#omcSum .omc-sum-ed')) && JSON.stringify(await P.evaluate(() => window.__db.ops_mailboxes[0].summary)) === JSON.stringify(sm2));
     // ［📝 まとめを作る］（まだまとめが無い）
     await P.evaluate(() => {
       window.__db.ops_mailboxes[0].summary = null; window.__sumReq = [];
