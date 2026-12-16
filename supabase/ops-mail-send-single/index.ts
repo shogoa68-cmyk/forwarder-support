@@ -13,7 +13,7 @@
 //   ・1 日（24 時間）に送れる数に上限（宛先の数で数える・既定はチーム 90・1 人 40＝OPS_SEND_DAY_TEAM／OPS_SEND_DAY_MEMBER）
 //   ・止めるときは OPS_MAIL_SEND=0
 //
-// 受けるもの：POST JSON { target, to, cc, subject, body, re?（返信するメールのチャットの id）,
+// 受けるもの：POST JSON { target, to, cc, bcc?（2026-12）, subject, body（文字だけの版）, html?（書式つきの本文・2026-12＝サーバーでもう一度きれいにする）, re?（返信するメールのチャットの id）,
 //   quote?（true＝返信元のメールと前のやりとりを引用して付ける・2026-12）, files?（📎 添付・2026-12）：[{ k:'up', p:'out/<案件>/<id>/<名前>', n:元の名前 } | { k:'mail', id:届いたメールの行, i:何番目 }] }
 //   添付は保存領域 ops-mail から期限つきのリンクを作って Resend に渡す（Resend がそこから取り出す）。7 日で ops-mail-in が消す
 //   ブラウザから呼ぶ（JWT の確認はオン）。呼べる画面の場所は OPS_MAIL_SEND_ORIGINS（無ければ AI_OCR_ALLOWED_ORIGINS と同じ）
@@ -34,6 +34,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const MAX_RCPT = 10;
 const MAX_SUBJECT = 200;
 const MAX_BODY = 20000;
+const MAX_HTML = 200000;   // 書式つきの本文（HTML）の長さの上限（文字）
 // 1 日（24 時間）に送れる数（宛先の数で数える＝送信サービスも宛先ごとに 1 通と数えるため）。
 // Resend の無料プランは 1 日 100 通・月 3,000 通。余裕を残して既定はチーム 90・1 人 40（秘密の設定で変えられる）
 const DAY_TEAM = 90;
@@ -83,25 +84,29 @@ function replySubject(s: unknown): string {
   return /^(re|ｒｅ)\s*[:：]/i.test(t) ? t : 'Re: ' + t;
 }
 // 送る内容を確かめる。err は画面で日本語に直すための記号
-function checkSend(input: any, ownDomain: string): { err: string; bad?: string[]; to: string[]; cc: string[]; subject: string; body: string } {
+// bcc（2026-12）：相手どうしには見えない写し。宛先・CC・BCC を合わせて MAX_RCPT まで
+// html（2026-12・書く欄の書式）：sanitizeHtml できれいにしたものを返す（無ければ ''）。文字だけの版（body）も必ず要る
+function checkSend(input: any, ownDomain: string): { err: string; bad?: string[]; to: string[]; cc: string[]; bcc: string[]; subject: string; body: string; html: string } {
   const o = input && typeof input === 'object' ? input : {};
-  const T = parseAddrs(o.to), C = parseAddrs(o.cc);
-  const to = T.ok, cc = C.ok.filter((x) => !to.includes(x));
+  const T = parseAddrs(o.to), C = parseAddrs(o.cc), B = parseAddrs(o.bcc);
+  const to = T.ok, cc = C.ok.filter((x) => !to.includes(x)), bcc = B.ok.filter((x) => !to.includes(x) && !cc.includes(x));
   const subject = String(o.subject == null ? '' : o.subject).replace(/[\r\n]+/g, ' ').trim();
   const body = String(o.body == null ? '' : o.body).replace(/\r\n?/g, '\n');
-  const res = { err: '', to, cc, subject, body };
-  const bad = T.bad.concat(C.bad);
+  const rawHtml = typeof o.html === 'string' ? o.html : '';
+  const res = { err: '', to, cc, bcc, subject, body, html: '' };
+  const bad = T.bad.concat(C.bad, B.bad);
   if (bad.length) return { ...res, err: 'bad_addr', bad };
   if (!to.length) return { ...res, err: 'no_to' };
-  if (to.length + cc.length > MAX_RCPT) return { ...res, err: 'too_many' };
+  if (to.length + cc.length + bcc.length > MAX_RCPT) return { ...res, err: 'too_many' };
   const own = String(ownDomain || '').toLowerCase();
   // 自分たちの受け取り用ドメインへは送らない（チャットへの書き写しと、送り合いの繰り返しを防ぐ）
-  if (own && to.concat(cc).some((a) => a.endsWith('@' + own))) return { ...res, err: 'own_domain' };
+  if (own && to.concat(cc, bcc).some((a) => a.endsWith('@' + own))) return { ...res, err: 'own_domain' };
   if (!subject) return { ...res, err: 'no_subject' };
   if (subject.length > MAX_SUBJECT) return { ...res, err: 'subject_long' };
   if (!body.trim()) return { ...res, err: 'no_body' };
   if (body.length > MAX_BODY) return { ...res, err: 'body_long' };
-  return res;
+  if (rawHtml.length > MAX_HTML) return { ...res, err: 'body_long' };
+  return { ...res, html: rawHtml.trim() ? sanitizeHtml(rawHtml) : '' };
 }
 // 過去 24 時間に送った数（宛先の数）を数えて、まだ送れるか
 function dayLeft(rows: any[], me: string, n: number, limTeam = DAY_TEAM, limMember = DAY_MEMBER): { ok: boolean; team: number; mine: number; why: string } {
@@ -253,17 +258,21 @@ function withFooter(body: string, foot: string): string {
 }
 
 // 送信サービス（Resend）に渡す形。attachments＝{ filename, path（期限つきのリンク） }
-function resendPayload(p: { from: string; to: string[]; cc: string[]; replyTo: string; subject: string; text: string; messageId: string; inReplyTo?: string; attachments?: { filename: string; path: string }[] }): any {
+function resendPayload(p: { from: string; to: string[]; cc: string[]; bcc?: string[]; replyTo: string; subject: string; text: string; html?: string; messageId: string; inReplyTo?: string; attachments?: { filename: string; path: string }[] }): any {
   const headers: Record<string, string> = { 'Message-ID': p.messageId };
   if (p.inReplyTo) { headers['In-Reply-To'] = p.inReplyTo; headers['References'] = p.inReplyTo; }
   const o: any = { from: p.from, to: p.to, reply_to: p.replyTo, subject: p.subject, text: p.text, headers };
   if (p.cc.length) o.cc = p.cc;
+  if (p.bcc && p.bcc.length) o.bcc = p.bcc;
+  if (p.html) o.html = p.html;
   if (p.attachments && p.attachments.length) o.attachments = p.attachments.map((a) => ({ filename: a.filename, path: a.path }));
   return o;
 }
 // チャットに残す 1 行（kind='sent'）。files＝付けたファイル（受け取ったメールと同じ形 {n,s,t,p}）
-function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string; quoted?: string }): any {
-  const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length, known: true };
+function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; bcc?: string[]; html?: string; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string; quoted?: string }): any {
+  const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length + (p.bcc ? p.bcc.length : 0), known: true };
+  if (p.bcc && p.bcc.length) mail.bcc = p.bcc;   // BCC（チームの中だけで見える）
+  if (p.html && p.html.length <= MAX_HTML) mail.html = p.html;   // 書式つきの本文（チャットで書式のまま見せる・きれいにしたもの）
   if (p.files && p.files.length) mail.files = p.files;
   if (p.foot) mail.foot = p.foot;          // 本文の後ろに付けた署名・案内文（チャットでは畳んで見せる）
   if (p.addCc) mail.autoCc = p.addCc;      // 自動で CC に入れた本人の会社アドレス
@@ -393,6 +402,88 @@ function buildQuote(orig: any, older: any[], ourDomain: string, max = QUOTE_MAX)
 function withQuote(text: string, quote: string): string {
   return quote ? String(text || '').replace(/\s+$/, '') + '\n\n' + quote : String(text || '');
 }
+
+// ---------- ✍ 書式つきの本文（HTML・2026-12・書く欄を Outlook に近づける） ----------
+// 画面（js/quote/ops-mail-editor.js の sanitize）と同じ決まりで、危ない書き込みを取り除く（サーバーでもう一度）。
+// Deno には DOM が無いので、タグを 1 つずつ読んで、許したタグ・属性・スタイルだけを書き直す。閉じ忘れは最後に閉じる
+const H_TAGS = ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'sub', 'sup', 'br', 'p', 'div', 'span', 'font', 'ul', 'ol', 'li', 'a', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'hr', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'colgroup', 'col', 'pre', 'code'];
+const H_VOID = ['br', 'hr', 'col'];
+const H_DROP_BLOCK = ['script', 'style', 'head', 'title', 'iframe', 'object', 'noscript', 'template', 'svg', 'math', 'textarea', 'select', 'xml', 'frameset', 'video', 'audio', 'canvas', 'button'];
+const H_CSS = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'font-family', 'text-decoration', 'text-align', 'vertical-align', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-collapse', 'padding', 'padding-left', 'margin-left', 'width', 'white-space'];
+const cssValOk = (v: string) => /^[#a-z0-9 .,%()'"\-_\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]*$/i.test(v) && !/url\s*\(|expression|javascript|@import|\\/i.test(v);
+function cleanCss(s: unknown): string {
+  return String(s == null ? '' : s).split(';').map((d) => {
+    const i = d.indexOf(':'); if (i < 0) return '';
+    const k = d.slice(0, i).trim().toLowerCase(), v = d.slice(i + 1).trim().replace(/\s*!important$/i, '');
+    return H_CSS.includes(k) && v && v.length <= 120 && cssValOk(v) ? k + ':' + v : '';
+  }).filter(Boolean).join(';');
+}
+const hrefSafe = (h: unknown) => /^(https?:\/\/|mailto:)[^\s"'<>]+$/i.test(String(h == null ? '' : h).trim());
+const attrEsc = (v: string) => v.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function attrsOf(s: string): Record<string, string> {
+  const o: Record<string, string> = {};
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) { const k = m[1].toLowerCase(); if (!(k in o)) o[k] = m[2] ?? m[3] ?? m[4] ?? ''; }
+  return o;
+}
+function tagOut(t: string, a: Record<string, string>): string {
+  const out: string[] = [];
+  let st = cleanCss(a.style);
+  if (t === 'a' && hrefSafe(a.href)) out.push('href="' + attrEsc(a.href.trim()) + '"', 'target="_blank"', 'rel="noopener"');
+  if (t === 'font') { if (/^[1-7]$/.test(a.size || '')) out.push('size="' + a.size + '"'); if (/^#?[a-z0-9]{3,20}$/i.test(a.color || '')) out.push('color="' + a.color + '"'); }
+  if (t === 'td' || t === 'th') ['colspan', 'rowspan'].forEach((k) => { if (/^\d{1,2}$/.test(a[k] || '')) out.push(k + '="' + a[k] + '"'); });
+  if (['td', 'th', 'p', 'div', 'h1', 'h2', 'h3', 'h4'].includes(t) && ['left', 'center', 'right'].includes((a.align || '').toLowerCase())) out.push('align="' + a.align.toLowerCase() + '"');
+  if (t === 'table' && !/border-collapse/.test(st)) st = (st ? st + ';' : '') + 'border-collapse:collapse';
+  if ((t === 'td' || t === 'th') && !/border/.test(st)) st = (st ? st + ';' : '') + 'border:1px solid #98a2b3;padding:2px 6px';
+  if (st) out.unshift('style="' + attrEsc(st) + '"');
+  return '<' + t + (out.length ? ' ' + out.join(' ') : '') + '>';
+}
+function sanitizeHtml(html: unknown): string {
+  let s = String(html == null ? '' : html).slice(0, MAX_HTML);
+  s = s.replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+  const out: string[] = [], stack: string[] = [];
+  const re = /<\/?([a-zA-Z][a-zA-Z0-9:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|<[!?][^>]*>/g;
+  let last = 0, m: RegExpExecArray | null;
+  const text = (x: string) => x.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  while ((m = re.exec(s))) {
+    out.push(text(s.slice(last, m.index)));
+    last = re.lastIndex;
+    if (!m[1]) continue;   // <!DOCTYPE> など
+    const t = m[1].toLowerCase(), close = m[0][1] === '/';
+    if (H_DROP_BLOCK.includes(t)) {   // 中身ごと外す（閉じタグまで。無ければ最後まで）
+      if (close) continue;
+      const end = new RegExp('<\\/' + t + '\\s*>', 'ig'); end.lastIndex = re.lastIndex;
+      const e = end.exec(s); last = re.lastIndex = e ? end.lastIndex : s.length;
+      continue;
+    }
+    if (!H_TAGS.includes(t)) continue;   // 知らないタグは外す（中の文字は残す）
+    if (close) {
+      if (H_VOID.includes(t)) continue;
+      const i = stack.lastIndexOf(t); if (i < 0) continue;
+      while (stack.length > i) out.push('</' + stack.pop() + '>');
+      continue;
+    }
+    out.push(tagOut(t, attrsOf(m[2] || '')));
+    if (!H_VOID.includes(t)) { if (stack.length >= 60) { out.pop(); continue; } stack.push(t); }
+  }
+  out.push(text(s.slice(last)));
+  while (stack.length) out.push('</' + stack.pop() + '>');
+  return out.join('');
+}
+const htmlEsc = (v: unknown) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const nl2br = (v: string) => htmlEsc(v).replace(/\r\n?/g, '\n').split('\n').join('<br>');
+const HTML_FONT = "font-family:'Yu Gothic','游ゴシック','Meiryo','メイリオ',sans-serif;font-size:10.5pt;color:#000000";
+// 送るメールの HTML 版：本文（書式つき）＋署名・案内文＋前のメールの引用（Outlook と同じく灰色の線の下）
+function buildHtmlMail(p: { html: string; foot?: string; quote?: string }): string {
+  let b = '<div style="' + HTML_FONT + '">' + (p.html || '');
+  if (p.foot) b += '<br><div style="color:#333333">' + nl2br(p.foot) + '</div>';
+  if (p.quote) {
+    const q = String(p.quote).split('\n').map((l) => l.replace(/^> ?/, '')).join('\n');
+    b += '<br><div style="border-top:1px solid #e1e1e1;margin-top:6px;padding-top:6px"></div><blockquote style="margin:0 0 0 4px;border-left:2px solid #c8c8c8;padding-left:8px;color:#555555">' + nl2br(q) + '</blockquote>';
+  }
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' + b + '</div></body></html>';
+}
 // ======== logic.ts ここまで ========
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
@@ -457,6 +548,7 @@ Deno.serve(async (req: Request) => {
   const fromAddr = s.local + '@' + domain;
   const br = applyBrand({ brand: (brs || [])[0] && (brs as any[])[0].value, name: s.name, ccAddr: s.cc_addr, fromAddr, to: chk.to, cc: chk.cc, ownDomain: domain });
   chk.cc = br.cc;
+  chk.bcc = chk.bcc.filter((x) => !chk.cc.includes(x));   // 自動で CC に入った本人の会社アドレスは BCC から外す
 
   // 返信のとき：元のメールの Message-ID と件名
   // ↩ 前のメールの引用（quote が true のとき・2026-12）：返信元のメールと、それより前のやりとり（行頭「> 」）。チャットには本文だけ残す
@@ -478,7 +570,7 @@ Deno.serve(async (req: Request) => {
   }
 
   // 1 日に送れる数
-  const n = chk.to.length + chk.cc.length;
+  const n = chk.to.length + chk.cc.length + chk.bcc.length;
   const since = new Date(Date.now() - 86400000).toISOString();
   const { data: recent } = await admin.from('ops_chat').select('created_by,mail').eq('kind', 'sent').gte('created_at', since).limit(1000);
   const lim = dayLeft(recent || [], me, n, Number(env('OPS_SEND_DAY_TEAM')) || DAY_TEAM, Number(env('OPS_SEND_DAY_MEMBER')) || DAY_MEMBER);
@@ -528,7 +620,8 @@ Deno.serve(async (req: Request) => {
     if (ue || !su || su.length !== files.length || su.some((x: any) => !x || !x.signedUrl)) { log({ event: 'send_att_url_failed', message: String(ue && ue.message || '').slice(0, 200) }); return fail(req, 500, 'att_url'); }
     attachments = files.map((f, k) => ({ filename: f.n, path: (su as any[])[k].signedUrl }));
   }
-  const payload = resendPayload({ from: fromHeader(br.name, s.local, domain), to: chk.to, cc: chk.cc, replyTo: 'c-' + b.token + '@' + domain, subject, text: withQuote(withFooter(chk.body, br.foot), quote), messageId: mid, inReplyTo, attachments });
+  const html = chk.html ? buildHtmlMail({ html: chk.html, foot: br.foot, quote }) : '';
+  const payload = resendPayload({ from: fromHeader(br.name, s.local, domain), to: chk.to, cc: chk.cc, bcc: chk.bcc, html, replyTo: 'c-' + b.token + '@' + domain, subject, text: withQuote(withFooter(chk.body, br.foot), quote), messageId: mid, inReplyTo, attachments });
   let pid = '';
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': mid.slice(1, -1) }, body: JSON.stringify(payload) });
@@ -537,10 +630,10 @@ Deno.serve(async (req: Request) => {
     pid = String(j && j.id || '');
   } catch (e) { log({ event: 'send_provider_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return fail(req, 502, 'provider_failed'); }
 
-  const row = sentRow({ target, by: me, fromAddr, fromName: br.name, to: chk.to, cc: chk.cc, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files, foot: br.foot, addCc: br.addCc, quoted: quote });
+  const row = sentRow({ target, by: me, fromAddr, fromName: br.name, to: chk.to, cc: chk.cc, bcc: chk.bcc, html: chk.html, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files, foot: br.foot, addCc: br.addCc, quoted: quote });
   const { data: ins, error: ie } = await admin.from('ops_chat').insert(row).select('id,kind,body,mail,created_by,created_at');
   if (ie) { log({ event: 'send_store_failed', message: String(ie.message).slice(0, 200) }); return json(req, { ok: true, stored: false }); }   // 送れてはいる
-  log({ event: 'mail_sent', n, team: lim.team + n, files: files.length, brand: !!br.foot, autoCc: !!br.addCc, quote: quote.length });
+  log({ event: 'mail_sent', n, bcc: chk.bcc.length, html: !!html, team: lim.team + n, files: files.length, brand: !!br.foot, autoCc: !!br.addCc, quote: quote.length });
   // ✓ 返信した → 元のメールに「対応した」を記録（まだ記録が無いときだけ・列が無い間は何もしない）
   if (re) {
     const h = { by: me, at: new Date().toISOString(), how: 'reply' };
