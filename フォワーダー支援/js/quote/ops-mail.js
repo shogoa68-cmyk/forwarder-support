@@ -1040,7 +1040,7 @@
   // ↩ 前のメールの引用（Outlook と同じ・2026-12）：中身はサーバー（ops-mail-send）がチャットの元のメールから作る。ここでは何が付くかを見せる
   function quoteOptHtml(C) {
     const m = S.list.find(x => x.id === C.re), ml = (m && m.mail) || {};
-    const more = String(ml.quoted || '').trim() ? 'と、その下の前のやりとり' : ml.qdrop ? 'と、このチャットにある同じ相手との前のやりとり（5 通まで）' : '';
+    const more = String(ml.quoted || '').trim() ? 'と、その下の前のやりとり' : ml.qdrop ? 'と、このチャットにある同じ相手との前のやりとり（5 通までは全文・それより前は 1 通 1 行の要点）' : '';
     return '<div class="omc-qopt"><label><input type="checkbox" id="omcQuote"' + (C.quote ? ' checked' : '') + '> 前のメールを引用する</label>' +
       (C.quote ? '<details class="omc-q-pv"><summary title="何が付くか">?</summary><small>' + esc((ml.name || ml.from || '') + '・' + dt(ml.date || (m && m.created_at))) + ' のメール' + more + 'を、本文と署名の下に「&gt;」付きで付けます（Outlook と同じ）。チャットには本文だけ並びます。</small>' +
         '<pre>' + esc(String((m && m.body) || '').slice(0, 2000)) + '</pre></details>' : '') + '</div>';

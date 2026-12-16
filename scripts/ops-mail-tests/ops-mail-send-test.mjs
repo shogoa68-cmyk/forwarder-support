@@ -110,6 +110,23 @@ eq(L.renderFooter('{会社名}\n{名前}\nTEL 03\n{会社アドレス}\n※{送�
   eq(L.pickHistory(o, older, 'd.com'), [], '引用：返信元に引用が残っていればチャットからは足さない');
   ok(/…（長いため、ここまで）$/.test(L.buildQuote(Object.assign({}, o, { body: 'あ'.repeat(30000) }), [], 'd.com', 1000)), '引用：長すぎるときは途中まで');
   ok(L.sentRow({ target: 'j:1', by: 'a', fromAddr: 'f', fromName: 'n', to: [], cc: [], subject: 's', body: 'b', mid: 'm', re: 'o', pid: '', nowIso: 'x', quoted: '> q' }).mail.quoted === '> q', '引用：チャットには本文と分けて残す');
+  // 📜 引用から外れた古いやりとりは 1 通 1 行の要点に
+  const many = [];
+  for (let i = 1; i <= 9; i++) many.push({ id: 'h' + i, kind: i % 3 ? 'mail' : 'sent', body: (i % 2 ? '山田様\n\nいつもお世話になっております。\n' : '') + '本文' + i + 'の中身です', created_at: t(i * 10), ai: i === 2 ? { sum: 'ETD を 12/27 に変更したい' } : null,
+    mail: { from: i % 3 ? 'yamada@cust.jp' : 'me@d.com', name: i % 3 ? '山田' : '佐藤', subject: i === 7 ? '【機密】価格' : 'Re: 見積', to: ['yamada@cust.jp', 'c-abcde12345@d.com'], cc: [] } });
+  many.push({ id: 'cf', kind: 'mail', body: '秘密', created_at: t(200), ai: { skip: 'off' }, mail: { from: 'yamada@cust.jp', to: [], cc: [] } });
+  const q3 = L.buildQuote(o2, many, 'd.com');
+  const tail = q3.slice(q3.indexOf('これより前のやりとり'));
+  ok(/^> ※ メールが長くなりすぎないよう/m.test(q3) && q3.indexOf('これより前のやりとり') > q3.indexOf('> 本文5の中身'), '要点：全文 5 通の後ろに見出しと一言', q3);
+  eq((tail.match(/^> \d\d\/\d\d /gm) || []).length, 3, '要点：6 通目より古い 4 通のうち機密の 1 通を除いた 3 行（AI に読ませない設定のメールも除く）', tail);
+  ok(/本文9の中身です/.test(tail) && !/本文7|秘密|山田様|お世話/.test(tail), '要点：あいさつ・宛名は飛ばし、機密は出さない', tail);
+  ok(tail.indexOf('本文9') < tail.indexOf('本文6'), '要点：古い順', tail);
+  ok(/自社 佐藤：本文6/.test(tail), '要点：送ったメールは「自社 名前」', tail);
+  eq(L.digestPoint({ ai: { sum: 'ETD を 12/27 に変更したい' }, body: 'x' }), 'ETD を 12/27 に変更したい', '要点：AI の 1 行があればそれ');
+  ok(/…ほか 5 通（さらに前）/.test(L.buildDigest(Array.from({ length: 8 }, (_, i) => ({ kind: 'mail', body: 'b' + i, created_at: t(i), mail: { from: 'a@x.jp' } })), 3)), '要点：多いときは「…ほか N 通」');
+  const q4 = L.buildQuote(Object.assign({}, o2, { body: 'あ'.repeat(30000) }), many, 'd.com', 2000);
+  ok(/これより前のやりとり/.test(q4) && /…（長いため、ここまで）/.test(q4), '要点：長くて切るときも一覧は残す');
+  eq(L.buildQuote(o2, many.slice(0, 5), 'd.com').indexOf('これより前'), -1, '要点：5 通以内なら一覧は出さない');
 }
 
 // ============ ② index.ts を通しで動かす ============
