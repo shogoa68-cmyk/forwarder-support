@@ -54,6 +54,7 @@
       '<div class="dt-pop-wrap"><button type="button" class="dt-btn" id="dtFilterBtn" aria-haspopup="true" aria-expanded="false">🔎 絞り込み <span class="dt-n" id="dtFilterN" hidden></span></button>' +
         '<div class="dt-pop dt-sheet" id="dtFilterPop" role="dialog" aria-label="絞り込み" hidden><div class="dt-sheet-head"><b>🔎 絞り込み</b><button type="button" class="dt-x" data-dt-close aria-label="閉じる">✕</button></div><div id="dtFilterSlot"></div></div></div>' +
  '<button type="button" class="dt-btn" id="dtRankBtn" aria-expanded="false" aria-controls="qpdSide">🏆 ランキング</button>' +
+      '<button type="button" class="dt-btn" id="dtWeekBtn" aria-pressed="false" title="提出期限・有効期限などを、今日から 7 日の予定表で見る" onclick="qpdToggleWeek()">📅 週</button>' +
       '<div class="dt-pop-wrap"><button type="button" class="dt-btn" id="dtViewBtn" aria-haspopup="true" aria-expanded="false">表示 ▾</button>' +
         '<div class="dt-pop dt-sheet" id="dtViewPop" role="dialog" aria-label="表示" hidden><div class="dt-sheet-head"><b>表示</b><button type="button" class="dt-x" data-dt-close aria-label="閉じる">✕</button></div><div id="dtViewSlot"></div></div></div>';
     tools.prepend(bar);

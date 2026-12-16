@@ -1528,6 +1528,13 @@
     if (modalWrap && modalOpen) modalWrap.innerHTML = rows.map(r => _cloudCardHtml(r)).join('');
     if (dashWrap) {
       _dashFilteredRows = rows;                       // 追加読み込み用に保持（絞り込み済み・ソート済み全件）
+      const weekMode = _cloudView === 'week' && typeof window.qwkRender === 'function';
+      dashWrap.classList.toggle('qpd-list--week', weekMode);
+      if (weekMode) {                                 // 📅 週：絞り込み済みの全件から、日付のある見積を 7 日に並べる（js/quote/quote-week.js）
+        dashWrap.classList.remove('qpd-list--rows', 'qpd-list--simple');
+        dashWrap.innerHTML = window.qwkRender(rows, { followerOf: _followerOf, nameFor: _nameFor });
+        return;
+      }
       const listMode = _cloudView === 'list';
       let nShown = _dashLimit;                        // 上位 _dashLimit 件だけ描画（ただし家族は途中で切らない＝サブはメインの続きまで出す）
       while (nShown < rows.length && (_dashDepth.get(rows[nShown].id) || 0) > 0) nShown++;
@@ -2662,13 +2669,20 @@
     _applyCloudFilter();
   }
   function qpdSetSort(v) { _cloudSort = v || 'updated'; _applyCloudFilter(); }
+  // 表示：card（既定）／list／week（📅 週＝js/quote/quote-week.js）。週から戻るときのために、最後のカード／リストを覚える
+  let _cloudViewPrev = 'card';
   function qpdSetView(v) {
-    _cloudView = (v === 'list') ? 'list' : 'card';
-    const c = document.getElementById('qpdViewCard'), l = document.getElementById('qpdViewList');
+    _cloudView = (v === 'list' || v === 'week') ? v : 'card';
+    if (_cloudView !== 'week') _cloudViewPrev = _cloudView;
+    const c = document.getElementById('qpdViewCard'), l = document.getElementById('qpdViewList'), w = document.getElementById('qpdViewWeek');
     if (c) c.classList.toggle('is-active', _cloudView === 'card');
     if (l) l.classList.toggle('is-active', _cloudView === 'list');
+    if (w) w.classList.toggle('is-active', _cloudView === 'week');
+    const wb = document.getElementById('dtWeekBtn'); if (wb) wb.setAttribute('aria-pressed', String(_cloudView === 'week'));
     _applyCloudFilter();
   }
+  // 道具の行の［📅 週］：押すたびに 週 ⇔ 前のカード／リスト
+  function qpdToggleWeek() { qpdSetView(_cloudView === 'week' ? _cloudViewPrev : 'week'); }
 
   // ========== 添付ファイル：管理番号入力セクションの📎フィールド ==========
   // 既存の添付テーブル(quote_attachments: storage_path/file_name/file_size/mime_type)と
@@ -5821,6 +5835,8 @@
   window.qpdClearSearch = qpdClearSearch;
   window.qpdSetSort     = qpdSetSort;
   window.qpdSetView     = qpdSetView;
+  window.qpdToggleWeek  = qpdToggleWeek;
+  window.qpdGetView     = () => _cloudView;
   window.qpdLoadMore    = qpdLoadMore;
   // 添付ファイル
   window.qfAttachUpload     = qfAttachUpload;
