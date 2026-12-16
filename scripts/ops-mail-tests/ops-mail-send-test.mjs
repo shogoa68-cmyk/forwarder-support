@@ -129,6 +129,35 @@ eq(L.renderFooter('{会社名}\n{名前}\nTEL 03\n{会社アドレス}\n※{送�
   eq(L.buildQuote(o2, many.slice(0, 5), 'd.com').indexOf('これより前'), -1, '要点：5 通以内なら一覧は出さない');
 }
 
+// ✍ BCC・書式つきの本文（2026-12）
+{
+  const base2 = { to: 'a@x.jp', subject: 's', body: 'b' };
+  eq(L.checkSend({ ...base2, cc: 'b@x.jp', bcc: 'a@x.jp, b@x.jp, c@x.jp' }, 'd.com').bcc, ['c@x.jp'], 'BCC：宛先・CC にいる人は外す');
+  eq(L.checkSend({ ...base2, bcc: Array.from({ length: 10 }, (_, i) => 'u' + i + '@x.jp') }, 'd.com').err, 'too_many', 'BCC：宛先・CC・BCC を合わせて 10 件まで');
+  eq(L.checkSend({ ...base2, bcc: 'c-abcde12345@d.com' }, 'd.com').err, 'own_domain', 'BCC：自分たちのドメインへは送らない');
+  eq(L.checkSend({ ...base2, bcc: 'x' }, 'd.com').err, 'bad_addr', 'BCC：形のおかしいアドレス');
+  eq(L.checkSend({ ...base2, html: 'x'.repeat(L.MAX_HTML + 1) }, 'd.com').err, 'body_long', '書式：長すぎる HTML');
+  eq(L.checkSend({ ...base2, html: '<b>太字</b><script>alert(1)</script>' }, 'd.com').html, '<b>太字</b>', '書式：checkSend がきれいにする');
+  eq(L.checkSend({ ...base2, html: '  ' }, 'd.com').html, '', '書式：空なら html なし');
+  const S = L.sanitizeHtml;
+  eq(S('<p onclick="x()" style="color:red;position:fixed">a</p>'), '<p style="color:red">a</p>', '書式：イベントの属性・許さないスタイルを外す');
+  eq(S('<a href="javascript:alert(1)">x</a><a href="https://e.jp/?a=1&amp;b=2" onmouseover="y">y</a>'), '<a>x</a><a href="https://e.jp/?a=1&amp;b=2" target="_blank" rel="noopener">y</a>', '書式：リンクは http(s)・mailto だけ');
+  eq(S('<img src=x onerror=alert(1)><iframe src="//e"></iframe><style>p{}</style>ok'), 'ok', '書式：画像・iframe・style は外す');
+  eq(S('<span style="background:url(javascript:x)">a</span><span style="color:expression(alert(1))">b</span>'), '<span>a</span><span>b</span>', '書式：url()・expression のスタイルは外す');
+  eq(S('<table><tr><td colspan="2">a</td></tr></table>'), '<table style="border-collapse:collapse"><tr><td style="border:1px solid #98a2b3;padding:2px 6px" colspan="2">a</td></tr></table>', '書式：表は線を足す（Excel から貼ったとき）');
+  eq(S('<b><i>a</b>c'), '<b><i>a</i></b>c', '書式：閉じ忘れを閉じる');
+  eq(S('<div>1 < 2 &amp; <o:p></o:p>x</div>'), '<div>1 &lt; 2 &amp; x</div>', '書式：知らないタグ（Office の o:p）は外し、文字の < は文字に');
+  eq(S('<font size="5" color="#ff0000" face="x">a</font><td align="center">'), '<font size="5" color="#ff0000">a</font><td style="border:1px solid #98a2b3;padding:2px 6px" align="center"></td>', '書式：font の大きさ・色・揃え');
+  eq(S('<a href="https://e.jp" title=\'"><script>\'>z</a>'), '<a href="https://e.jp" target="_blank" rel="noopener">z</a>', '書式：属性の中の > でだまされない');
+  const hm = L.buildHtmlMail({ html: '<b>本文</b>', foot: '――\n株式会社<JCT>', quote: '> 2026年 佐藤:\n> 前の\n>' });
+  ok(/^<!DOCTYPE html>/.test(hm) && /<b>本文<\/b><br><div style="color:#333333">――<br>株式会社&lt;JCT&gt;<\/div>/.test(hm) && /<blockquote[^>]*>2026年 佐藤:<br>前の<br><\/blockquote>/.test(hm) && /font-size:10\.5pt/.test(hm), '書式：HTML 版は本文・署名・引用（灰色の線の下・「> 」は外す）', hm);
+  const pb = L.resendPayload({ from: 'f', to: ['a@x'], cc: [], bcc: ['z@x'], replyTo: 'r', subject: 's', text: 't', html: '<b>h</b>', messageId: '<m@d>' });
+  eq([pb.bcc, pb.html, pb.text], [['z@x'], '<b>h</b>', 't'], 'BCC・書式：送信サービスに bcc・html・文字だけの版');
+  const pn = L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'r', subject: 's', text: 't', messageId: '<m@d>' });
+  ok(!('bcc' in pn) && !('html' in pn), 'BCC・書式：無ければ渡さない');
+  const sr = L.sentRow({ target: 'j:1', by: 'a', fromAddr: 'f', fromName: 'n', to: ['a@x'], cc: ['b@x'], bcc: ['c@x'], html: '<b>h</b>', subject: 's', body: 'b', mid: 'm', re: '', pid: '', nowIso: 'x' });
+  eq([sr.mail.bcc, sr.mail.n, sr.mail.html], [['c@x'], 3, '<b>h</b>'], 'BCC・書式：チャットに BCC・数・書式つきの本文を残す');
+}
 // ============ ② index.ts を通しで動かす ============
 const single = process.env.TARGET === 'single';
 const entry = single ? path.join(root, 'supabase/ops-mail-send-single/index.ts') : path.join(fnDir, 'index.ts');
@@ -260,6 +289,15 @@ db.ops_chat.push({ id: 'mail-other-case', target: 'j:J5', kind: 'mail', files_go
   const b2 = (sentOut[n2] || {}).body || {};
   eq([b2.from, b2.cc, b2.text], ['"山田 太郎" <yamada@fsupport-jct-ops.com>', ['yamada@jctyo.co.jp'], 'ご連絡ありがとうございます。'], '会社名：設定が無ければ名前・本文はそのまま（会社アドレスの CC だけ）');
   delete db.ops_mail_senders[0].cc_addr; db.ops_mail_senders[0].name = '山田（JCT）';
+}
+// ✍ BCC・書式つき（2026-12）
+{
+  const n1 = sentOut.length;
+  r = await call(h, { ...req, re: undefined, bcc: 'boss@cust.jp', html: '<p>ご連絡<b>ありがとう</b>ございます。</p><img src=x onerror=alert(1)>' }); j = await r.json();
+  const b = (sentOut[n1] || {}).body || {};
+  ok(r.status === 200 && JSON.stringify(b.bcc) === '["boss@cust.jp"]' && /<p>ご連絡<b>ありがとう<\/b>ございます。<\/p>/.test(b.html || '') && !/img|onerror/.test(b.html || '') && b.text === 'ご連絡ありがとうございます。', 'BCC・書式：BCC と HTML 版（きれいにしたもの）を送る', JSON.stringify(b));
+  const s = db.ops_chat.filter((x) => x.kind === 'sent').pop();
+  ok(s.mail.n === 2 && JSON.stringify(s.mail.bcc) === '["boss@cust.jp"]' && /<b>ありがとう<\/b>/.test(s.mail.html || ''), 'BCC・書式：チャットに残す', JSON.stringify(s.mail));
 }
 h = load(db, { RESEND_API_KEY: '' }); r = await call(h, req); eq((await r.json()).error, 'not_configured', '鍵が無いとき');
 h = load(db, { OPS_MAIL_SEND: '0' }); r = await call(h, req); eq((await r.json()).error, 'off', 'OPS_MAIL_SEND=0 で止まる');
