@@ -1475,11 +1475,40 @@
     if (ST.state !== 'ok') return { state: ST.state, items: [] };
     return { state: 'ok', items: topicsForCustomer(name, o) };
   }
+  // ---------- 会社の「ニュース」タブの候補（js/master-news.js） ----------
+  // 記事の会社名の札（companies）が、この会社（お客様・サブコン・代理店）の名前と同じ記事。別名は代表名にそろえて比べる。
+  // 読み込んである直近 180 日の記事が対象。返り値 { state, items:[{ a, why }] }（新しい順）
+  async function articlesForCompany(field, name, o) {
+    o = o || {};
+    await Data.load(false);
+    if (ST.state !== 'ok') return { state: ST.state, items: [] };
+    const f = field;
+    const key = norm(canon(f, name || '')), raw = norm(name || '');
+    if (!key) return { state: 'ok', items: [] };
+    const items = [];
+    ST.rows.forEach(r => {
+      const c = r.companies.find(x => { const n = norm(x); return n === raw || n === key || norm(canon(f, x)) === key; });
+      if (c) items.push({ a: r, why: '記事に社名「' + c + '」' });
+    });
+    items.sort((x, y) => y.a.pub_date.localeCompare(x.a.pub_date) || (y.a.importance || 0) - (x.a.importance || 0));
+    return { state: 'ok', items: o.limit ? items.slice(0, o.limit) : items };
+  }
   // 業界ニュースの画面へ移り、記事を開く（見積入力・マスター詳細から）
   function openFromOutside(id) {
     const btn = document.querySelector('.cat-btn[aria-controls="tab-industry"]');
     if (typeof window.switchCategory === 'function') window.switchCategory('industry', btn);
-    Data.load(false).then(() => { render(); openArticle(id); });
+    Data.load(false).then(async () => {
+      // 180 日より古い記事（会社のニュースに残した記事など）は 1 本だけ読む
+      if (!ST.rows.some(x => x.id === id)) {
+        const c = Data.client();
+        if (c && Data.user()) {
+          const { data } = await c.from('news_articles').select(COLS).eq('id', id).limit(1);
+          const r = data && data[0];
+          if (r) ST.rows.push({ ...r, topics: r.topics || [], companies: r.companies || [], ports: r.ports || [], routes: r.routes || [], regions: r.regions || [], points: Array.isArray(r.points) ? r.points : [], metrics: [] });
+        }
+      }
+      render(); openArticle(id);
+    });
   }
-  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, close: closeArticle, facet, setView, topicsFor, topicsForCustomer, openFromOutside, sumLines };
+  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, close: closeArticle, facet, setView, topicsFor, topicsForCustomer, articlesForCompany, openFromOutside, sumLines };
 })();

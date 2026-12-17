@@ -28,14 +28,21 @@
   const _safeUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
 
   let _items = [], _loaded = false, _missing = false, _loading = null;
+  // 業界ニュースの記事を「関係ない」にした記録（master_news_dismiss）。表が無いときは _disMissing
+  let _dis = [], _disMissing = false;
+  const DIS = 'master_news_dismiss';
 
   window.mnLoad = async function (force) {
     if (!_cloud()) return false;
     if (_loaded && !force) return true;
     if (_loading) return _loading;
     _loading = (async () => {
-      const { data, error } = await _c().from(TABLE).select('*').order('news_date', { ascending: false }).order('created_at', { ascending: false });
+      const [{ data, error }, dis] = await Promise.all([
+        _c().from(TABLE).select('*').order('news_date', { ascending: false }).order('created_at', { ascending: false }),
+        (() => { try { return Promise.resolve(_c().from(DIS).select('field,name,article_id').limit(5000)).catch(e => ({ error: e })); } catch (e) { return { error: e }; } })(),
+      ]);
       _loading = null;
+      if (dis && dis.error) { _disMissing = true; _dis = []; } else { _disMissing = false; _dis = (dis && dis.data) || []; }
       if (error) {
         if (/relation|does not exist|schema cache|not find|permission denied/i.test(error.message || '')) _missing = true;
         _items = []; return false;
@@ -66,6 +73,8 @@
     if (_missing) { _toast('⚠️ ニュースの保存先（master_news）が未作成です。docs/sql/master-news.sql を実行してください', 'warn', 7000); return false; }
     const { error } = await fn(_c().from(TABLE));
     if (error) {
+      if (/article_id/i.test(error.message || '')) { _toast(_SQL_MSG, 'warn', 7000); return false; }
+      if (/duplicate key|uq_master_news_article/i.test(error.message || '')) { await window.mnLoad(true); return true; }
       if (/relation|does not exist|schema cache|not find/i.test(error.message || '')) _missing = true;
       _toast('⚠️ ニュースを保存できませんでした：' + (error.message || error), 'warn', 7000);
       return false;
@@ -82,12 +91,47 @@
     const row = { kind: KINDS[r.kind] ? r.kind : 'news', news_date: /^\d{4}-\d{2}-\d{2}$/.test(r.news_date || '') ? r.news_date : _today(), title,
       body: String(r.body || '').trim() || null, url: url || null, updated_by: _me(), updated_at: new Date().toISOString() };
     if (r.id) return _write(t => t.update(row).eq('id', r.id), '✅ ニュースを更新しました');
-    return _write(t => t.insert(Object.assign(row, { field: r.field, name: _canon(r.field, r.name || ''), created_by: _me() })), '✅ ニュースを登録しました');
+    const ins = Object.assign(row, { field: r.field, name: _canon(r.field, r.name || ''), created_by: _me() });
+    if (r.article_id) ins.article_id = r.article_id;
+    return _write(t => t.insert(ins), r.okMsg || '✅ ニュースを登録しました');
   };
+
+  // ---- 業界ニュースの記事を会社のニュースに残す／関係ないにする（2026-12・docs/sql/master-news-articles.sql） ----
+  const _SQL_MSG = '⚠️ 記事を残すための準備（docs/sql/master-news-articles.sql）がまだです。管理者に実行を頼んでください';
+  window.mnPinnedIds = (field, name) => new Set(window.mnFor(field, name).map(n => n.article_id).filter(Boolean));
+  window.mnDismissedIds = (field, name) => { const co = _canon(field, name); return new Set(_dis.filter(d => d.field === field && _canon(field, d.name) === co).map(d => d.article_id)); };
+  // a＝業界ニュースの記事（id・pub_date・title）。残すのは見出し・日付・記事の id だけ（有料記事の本文・要約は写さない）
+  window.mnPinArticle = async function (field, name, a) {
+    if (!a || !a.id) return false;
+    if (window.mnPinnedIds(field, name).has(a.id)) return true;
+    return window.mnSave({ field, name, kind: 'news', news_date: a.pub_date, title: a.title, article_id: a.id, okMsg: '📌 ニュースに残しました' });
+  };
+  async function _disWrite(fn, okMsg) {
+    if (!_cloud()) { _toast('🔒 ログインが必要です', 'warn'); return false; }
+    if (_disMissing) { _toast(_SQL_MSG, 'warn', 7000); return false; }
+    const { error } = await fn(_c().from(DIS));
+    if (error) {
+      if (/relation|does not exist|schema cache|not find/i.test(error.message || '')) { _disMissing = true; _toast(_SQL_MSG, 'warn', 7000); }
+      else _toast('⚠️ 保存できませんでした：' + (error.message || error), 'warn', 7000);
+      return false;
+    }
+    await window.mnLoad(true);
+    if (okMsg) _toast(okMsg);
+    return true;
+  }
+  window.mnDismissArticle = (field, name, id) => _disWrite(t => t.insert({ field, name: _canon(field, name), article_id: id, dismissed_by: _me() }), '候補から外しました（チームの全員に出なくなります）');
+  window.mnUndismissArticle = (field, name, id) => _disWrite(t => t.delete().eq('field', field).eq('name', _canon(field, name)).eq('article_id', id), '候補に戻しました');
   window.mnDelete = id => _write(t => t.delete().eq('id', id), 'ニュースを削除しました');
 
   // ---- 表示 ----
   function _itemHtml(n) {
+    if (n.article_id) {
+      return `<div class="mn-item mn-k-paper"><div class="mn-date">${_esc(_ymd(n.news_date))}</div>` +
+        `<div class="mn-main"><div class="mn-head"><span class="mn-badge mn-badge-paper">📰 業界紙から</span><span class="mn-title">${_esc(n.title)}</span></div>` +
+        (n.body ? `<div class="mn-body">${_esc(n.body)}</div>` : '') +
+        `<div class="mn-meta">残した人：${_esc(_who(n.created_by))}</div></div>` +
+        `<div class="mn-btns"><button type="button" data-mn="read" data-id="${_esc(n.article_id)}">記事を読む</button><button type="button" data-mn="unpin" data-id="${_esc(n.id)}">外す</button></div></div>`;
+    }
     const k = KINDS[n.kind] || KINDS.other;
     const url = _safeUrl(n.url);
     const meta = ['登録：' + _esc(_who(n.created_by))].concat(n.updated_by && n.updated_by !== n.created_by ? ['更新：' + _esc(_who(n.updated_by))] : []).join(' ／ ');
@@ -119,14 +163,75 @@
       h += list.length ? '<div class="mn-timeline">' + list.map(_itemHtml).join('') + '</div>'
         : '<div class="mn-empty">まだニュースはありません。新着情報・事務所の移転・担当の変更などを、日付とともに残しておけます。</div>';
       h += _formHtml(ctx);
+      h = '<div class="mn-cands-slot"></div>' + h;
     }
     el.innerHTML = h;
+    _fillCands(el);
   }
+  // ---- 業界紙の候補（記事に社名が出たもの）。📌 残す／✕ 関係ない／記事を読む ----
+  const _CAND_N = 5;
+  const _api = () => window.industryNews;
+  async function _fillCands(el) {
+    const ctx = el._mn, slot = el.querySelector('.mn-cands-slot');
+    if (!slot || !_api() || typeof _api().articlesForCompany !== 'function' || !['sv', 'customer', 'agent'].includes(ctx.field)) return;
+    if (!ctx.cands) {
+      if (!ctx.candsP) ctx.candsP = _api().articlesForCompany(ctx.field, ctx.name).then(r => { ctx.cands = r.state === 'ok' ? r.items : []; }).catch(() => { ctx.cands = []; });
+      await ctx.candsP;
+    }
+    const s2 = el.querySelector('.mn-cands-slot'); if (!s2) return;
+    s2.innerHTML = _candsHtml(ctx);
+  }
+  function _candsHtml(ctx) {
+    const pinned = window.mnPinnedIds(ctx.field, ctx.name), dis = window.mnDismissedIds(ctx.field, ctx.name);
+    const open = (ctx.cands || []).filter(it => !pinned.has(it.a.id) && !dis.has(it.a.id));
+    const gone = (ctx.cands || []).filter(it => dis.has(it.a.id) && !pinned.has(it.a.id));
+    if (!open.length && !gone.length) return '';
+    const shown = ctx.candAll ? open : open.slice(0, _CAND_N);
+    const li = it => {
+      const a = it.a;
+      return `<li class="mn-cand"><div class="mn-cand-d">${_esc(_ymd(a.pub_date))}${a.importance === 3 ? ' ・ <b class="mn-cand-hot">🔥 要注目</b>' : ''}</div>` +
+        `<div class="mn-cand-t">${_esc(a.title)}</div><span class="mn-cand-why">${_esc(it.why)}</span>` +
+        `<div class="mn-cand-btns"><button type="button" class="mn-pin" data-mn="pin" data-id="${_esc(a.id)}">📌 ニュースに残す</button>` +
+        `<button type="button" data-mn="dismiss" data-id="${_esc(a.id)}">✕ 関係ない</button>` +
+        `<button type="button" data-mn="read" data-id="${_esc(a.id)}">記事を読む</button></div></li>`;
+    };
+    return '<section class="mn-cands" aria-label="業界紙の候補">' +
+      (open.length ? `<div class="mn-cands-h">🔎 業界紙の候補 <b>${open.length}</b> 本<small>業界ニュースの記事に社名が出たもの（直近 180 日）。残すか、関係ないかを決めてください</small></div>` +
+        `<ul class="mn-cand-list">${shown.map(li).join('')}</ul>` +
+        (open.length > shown.length ? `<button type="button" class="mn-cand-more" data-mn="cmore">ほか ${open.length - shown.length} 本を見る</button>` : '')
+        : '<div class="mn-cands-h">🔎 業界紙の候補<small>いまは決めていない候補はありません</small></div>') +
+      (gone.length ? `<details class="mn-dis"><summary>✕ 関係ないにした記事 ${gone.length} 本</summary><ul>` +
+        gone.map(it => `<li><span>${_esc(_ymd(it.a.pub_date))} ${_esc(it.a.title)}</span><button type="button" data-mn="undis" data-id="${_esc(it.a.id)}">候補に戻す</button></li>`).join('') + '</ul></details>' : '') +
+      '</section>';
+  }
+  function _repaintCands(el) { const slot = el.querySelector('.mn-cands-slot'); if (slot && el._mn.cands) slot.innerHTML = _candsHtml(el._mn); }
   function _handle(el, ev) {
     const b = ev.target.closest('[data-mn]');
     if (!b || !el.contains(b)) return;
     const act = b.dataset.mn, id = b.dataset.id, ctx = el._mn;
     const done = ok => { if (ok) ctx.editId = null; _paint(el); if (ctx.onChange) ctx.onChange(); };
+    const art = () => (ctx.cands || []).map(it => it.a).find(a => a.id === id);
+    if (act === 'pin' || act === 'dismiss' || act === 'undis') {
+      if (b.disabled) return; b.disabled = true;
+      const p = act === 'pin' ? window.mnPinArticle(ctx.field, ctx.name, art())
+        : act === 'dismiss' ? window.mnDismissArticle(ctx.field, ctx.name, id) : window.mnUndismissArticle(ctx.field, ctx.name, id);
+      p.then(ok => { if (!ok) { b.disabled = false; return; } if (act === 'pin') done(true); else _repaintCands(el); });
+      return;
+    }
+    if (act === 'cmore') { ctx.candAll = true; _repaintCands(el); return; }
+    if (act === 'read') {
+      if (!window.industryNews) return;
+      const go = () => { if (typeof window.statsCloseMasterDetail === 'function') window.statsCloseMasterDetail(); window.industryNews.openFromOutside(id); };
+      go(); return;
+    }
+    if (act === 'unpin') {
+      const n = _items.find(x => x.id === id);
+      const run = () => window.mnDelete(id).then(done);
+      const lines = ['「' + (n ? n.title.slice(0, 40) : '') + '」をこの会社のニュースから外します。', '記事そのものは業界ニュースに残り、候補にもう一度出ます。'];
+      if (typeof window.uiConfirm === 'function') window.uiConfirm({ title: 'この記事をニュースから外しますか？', lines, okLabel: '外す' }).then(ok => { if (ok) run(); });
+      else if (confirm(lines.join('\n'))) run();
+      return;
+    }
     if (act === 'save') {
       window.mnSave({ id: ctx.editId, field: ctx.field, name: ctx.name, kind: el.querySelector('.mn-f-kind').value, news_date: el.querySelector('.mn-f-date').value,
         title: el.querySelector('.mn-f-title').value, body: el.querySelector('.mn-f-body').value, url: el.querySelector('.mn-f-url').value }).then(done);
