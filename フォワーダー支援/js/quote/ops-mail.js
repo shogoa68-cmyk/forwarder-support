@@ -626,8 +626,8 @@
   function aiHtml(m) {
     const a = m.ai; if (!a || typeof a !== 'object') return '';
     const OA = window.OpsAi, ml = m.mail || {};
-    const items = [].concat((a.dls || []).map(x => ({ t: OA ? OA.changeText({ kind: 'dl', k: x.k, g: x.g, d: x.d }, x.g >= 0) : x.k + ' ' + x.d, q: x.q })),
-      (a.steps || []).map(x => ({ t: x.a === 'done' ? '作業を済みに' : '作業を返事待ちに' + (x.wn ? '（' + x.wn + '）' : ''), q: x.q, id: x.id })));
+    const items = [].concat((a.dls || []).map((x, i) => ({ t: OA ? OA.changeText({ kind: 'dl', k: x.k, g: x.g, d: x.d }, x.g >= 0) : x.k + ' ' + x.d, q: x.q, sp: x.sp, key: 'd' + i })),
+      (a.steps || []).map((x, i) => ({ t: (x.l ? '「' + x.l + '」を' : '作業を') + (x.a === 'done' ? '済みに' : x.a === 'due' ? '期限 ' + (x.due || '') + ' に' : '返事待ちに' + (x.wn ? '（' + x.wn + '）' : '')), q: x.q, id: x.id, sp: x.sp, key: 's' + i })));
     if (a.skip === 'confidential') return '<div class="omc-ai is-none is-lock">🔒 機密の印（件名・本文の【機密】【社外秘】など）があるため、AI には渡していません</div>';
     if (a.skip === 'off') return '<div class="omc-ai is-none is-lock">🔒 この案件は「AI に読ませない」設定のため、AI には渡していません</div>';
     if (a.err) return '<div class="omc-ai is-err">🤖 AI はこのメールを読めませんでした</div>';
@@ -635,8 +635,25 @@
     const chg = Array.isArray(a.chg) && a.chg.length ? '<ul class="omc-ai-chg">' + a.chg.map(x => '<li>✏ ' + esc(x.i) + '：' + (x.f ? '<s>' + esc(x.f) + '</s> → ' : '') + '<b>' + esc(x.t) + '</b>' + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' : '';
     if (!items.length) return a.sum || chg ? '<div class="omc-ai is-none"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' + chg + '<small>作業カードに入れることはありませんでした</small></div>' : '';
     const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null, hold = !!strayNow(m), auto = whoOf(m, S.box, S.target).auto && !hold;
+    // 📦 分納の読み分け（2026-12）：1 つずつに「どの分納の話か」の札。分からないもの（?）は人が［分納N に入れる］で決める（mail.famSet）
+    const fam = a.fam && Array.isArray(a.fam.ns) ? a.fam : null, fs = ml.famSet || {};
+    const famTag = x => {
+      if (!fam) return '';
+      const sp = String(x.sp || '?');
+      if (sp !== '?') return '<b class="omc-fam' + (sp === 'all' ? ' is-all' : '') + '">📦 ' + (sp === 'all' ? '全部の分納' : '分納' + esc(sp)) + '</b>';
+      const f = fs[x.key];
+      if (f) return '<b class="omc-fam is-set">📦 ' + (f.to === 'none' ? '入れない' : f.to === 'all' ? '全部の分納' : '分納' + esc(f.to)) + '</b><small class="omc-fam-by">（' + esc(nameOf(f.by) || f.by || '') + 'が選択）</small> <button type="button" class="opm-link" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="auto">選び直す</button>';
+      return '<b class="omc-fam is-q">❓ どの分納か分かりません</b>';
+    };
+    const famPick = x => {
+      if (!fam || String(x.sp || '?') !== '?' || fs[x.key]) return '';
+      return '<span class="omc-fam-pick">' + fam.ns.map(n => '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="' + n + '">分納' + n + ' に入れる</button>').join('') +
+        '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="all">全部に入れる</button><button type="button" class="opm-link" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="none">入れない</button></span>';
+    };
+    const famWait = fam && !items.some(x => String(x.sp || '?') !== '?' || (fs[x.key] && fs[x.key].to !== 'none'));
     const btn = lbl => '<button type="button" class="opm-btn" data-omc="aiapply" data-id="' + esc(m.id) + '">' + lbl + '</button>';
     const st = done === true ? '<em class="omc-ai-st is-done">作業カードに入れました（🤖 の札で確認できます）</em>'
+      : famWait ? '<em class="omc-ai-st is-hold">どの分納の話か選ぶと、その分納の作業カードに入れます</em>'
       : hold ? '<em class="omc-ai-st is-hold">別の案件のメールかもしれないため、自動では入れていません（上の［この案件で合っている］で入ります）</em>' + btn('反映する')
       : !auto ? '<em class="omc-ai-st is-hold">差出人・送信元を確かめられないため、自動では入れていません</em>' + btn('反映する')
       : done === 'none' ? '<em class="omc-ai-st is-hold">この案件にはまだ作業カード（受注後の業務）が無いため、入れていません</em>'
@@ -644,7 +661,20 @@
       : done === 'err' ? '<em class="omc-ai-st is-hold">作業カードへ入れられませんでした</em>' + btn('もう一度入れる')
       : '<em class="omc-ai-st">作業カードへ入れています…</em>';
     return '<div class="omc-ai"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' +
-      '<ul class="omc-ai-l">' + items.map(x => '<li>' + esc(x.t) + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' + chg + st + '</div>';
+      (fam ? '<small class="omc-fam-note">📦 分納の案件です。AI が、どの分納の話かを分けて、それぞれの作業カードに入れます</small>' : '') +
+      '<ul class="omc-ai-l">' + items.map(x => '<li>' + famTag(x) + esc(x.t) + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + famPick(x) + '</li>').join('') + '</ul>' + chg + st + '</div>';
+  }
+  async function famSet(id, key, to, btn) {
+    const m = S.list.find(x => x.id === id); if (!m || !key || !to) return;
+    if (btn) btn.disabled = true;
+    const { res, j, ses } = await callIn({ op: 'famset', id, key, to });
+    if (res && res.ok && j.ok && j.mail) {
+      m.mail = j.mail;
+      if (to !== 'auto' && to !== 'none') toast('📦 ' + (to === 'all' ? '全部の分納' : '分納' + to) + 'の作業カードに入れます', 'success', 3000);
+      // 入れるのは自動の取り込みに任せる（差出人を確かめられないメールは今までどおり［反映する］で）
+      if (to !== 'auto' && to !== 'none' && typeof window.opsAiSync === 'function') { try { await window.opsAiSync(); } catch (e) { /* 次の読み込みで入る */ } }
+    } else toast(!ses ? 'ログインすると選べます' : '選べませんでした（' + ((j && j.error) || (res && res.status) || 'つながりませんでした') + '）', 'error');
+    render();
   }
   async function aiApplyNow(id) {
     const m = S.list.find(x => x.id === id); if (!m || typeof window.opsAiApplyNow !== 'function') return;
@@ -1883,6 +1913,7 @@
     else if (a === 'urgack' || a === 'urgundo') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'urgundo').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'close') close();
     else if (a === 'issue') issue();
+    else if (a === 'famset') famSet(b.dataset.id, b.dataset.key, b.dataset.to, b);
     else if (a === 's1open') { if (S.split1) open('j:' + S.split1.id, S.split1.title); }
     else if (a === 's1move') s1Move();
     else if (a === 'qs1open') { const r = QB.get(b.dataset.t); if (r && r.split1) open('j:' + r.split1.id, r.split1.title); }

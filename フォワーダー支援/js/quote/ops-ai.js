@@ -178,7 +178,46 @@
     return '';
   }
 
-  const api = { AI_BY, apply, undo, confirm, takeCand, dropCand, clearTag, clearDueTag, changeText, DL_NAMES, LINK_RULES };
+  // 📦 分納の読み分け（2026-12）：受け口が付けた sp（分納の番号／all／?）で、AI の結果を分納ごとに分ける。
+  //   ai.fam＝{self, ns}。famSet＝mail.famSet（人が決めた「? の行き先」＝{ 'd0'|'s1': {to:'2'|'all'|'none'} }）。
+  //   members＝[{ n:分納の番号, st }]。返り値＝[{ n, id（st.mx に覚える id）, dls, steps }]（中身のあるものだけ）
+  //   ・番号・all のものは、そのメールの id で 1 回だけ入れる。? を人が決めたものは「id~d0」の別の id で入れる（あとから決めても入る）。
+  //   ・作業は届いた分納の作業の id で来るので、ほかの分納では同じ名前（往路・復路の印を除いて）の作業に置き換える（無ければ入れない）。
+  function famPlan(row, members, famSet) {
+    const ai = (row && row.ai) || {}, fam = ai.fam || null;
+    if (!fam || !row.id) return [];
+    famSet = famSet || {};
+    const out = [];
+    (members || []).forEach(m => {
+      if (!m || !m.n) return;
+      const me = String(m.n), self = m.n === fam.self;
+      const stepFor = it => {
+        if (self) return it.id;
+        const lb = stripLeg(it.l || ''); if (!lb) return '';
+        const x = ((m.st && m.st.s) || []).find(s => s && s.id && stripLeg(s.l) === lb);
+        return x ? x.id : '';
+      };
+      const take = (it, key) => { const sp = String(it && it.sp || '?'); if (sp !== '?') return sp === me || sp === 'all' ? row.id : null;
+        const f = famSet[key]; return f && (f.to === me || f.to === 'all') ? row.id + '~' + key : null; };
+      const by = new Map();
+      const put = (id, kind, v) => { if (!by.has(id)) by.set(id, { n: m.n, id, dls: [], steps: [] }); by.get(id)[kind].push(v); };
+      (Array.isArray(ai.dls) ? ai.dls : []).forEach((it, i) => { const id = take(it, 'd' + i); if (id) put(id, 'dls', it); });
+      (Array.isArray(ai.steps) ? ai.steps : []).forEach((it, i) => { const id = take(it, 's' + i); if (!id) return; const sid = stepFor(it); if (sid) put(id, 'steps', Object.assign({}, it, { id: sid })); });
+      by.forEach(v => out.push(v));
+    });
+    return out;
+  }
+  // まだだれも決めていない「どの分納か分からない」もの（チャットに［分納N に入れる］を出す）
+  function famOpen(ai, famSet) {
+    if (!ai || !ai.fam) return [];
+    famSet = famSet || {};
+    const o = [];
+    (ai.dls || []).forEach((it, i) => { if (String(it.sp || '?') === '?' && !famSet['d' + i]) o.push('d' + i); });
+    (ai.steps || []).forEach((it, i) => { if (String(it.sp || '?') === '?' && !famSet['s' + i]) o.push('s' + i); });
+    return o;
+  }
+
+  const api = { AI_BY, apply, famPlan, famOpen, undo, confirm, takeCand, dropCand, clearTag, clearDueTag, changeText, DL_NAMES, LINK_RULES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OpsAi = api;
 })(typeof window !== 'undefined' ? window : this);

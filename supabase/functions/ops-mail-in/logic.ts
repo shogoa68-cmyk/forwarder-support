@@ -584,13 +584,65 @@ export const MAIL_AI_SCHEMA = {
   required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only'],
   additionalProperties: false,
 };
+// 📦 分納の読み分け（2026-12・ユーザーの選択「この案で作る」）
+//   同じ見積から作った分納（ops_jobs の preset_id が同じ・data.split＝番号）が 2 つ以上あるとき、分納ごとの手がかり
+//   （基幹 REF#・ブッキング番号・コンテナ・本船・ETD）を AI に渡し、書き出す 1 つずつに「どの分納の話か」（split）を付けさせる。
+//   分かる＝その分納の番号／全部の分納に当てはまる＝all／分からない＝?（人が選ぶ）。メールは 1 回だけ読む（料金は今までどおり）
+export type FamMember = { n: number; title: string; clue: string };
+const famStr = (v: unknown) => squash(v).replace(/[<>]/g, '').slice(0, 60);
+export function famClue(job: any): FamMember | null {
+  const d = (job && job.data) || {}, n = +d.split || 0;
+  if (!n) return null;
+  const parts: string[] = [];
+  const add = (k: string, v: unknown) => { const t = famStr(v); if (t) parts.push(k + ' ' + t); };
+  add('基幹REF#', d.coreId); add('基幹REF#(復路)', d.coreId2);
+  const k = d.cpKeys && typeof d.cpKeys === 'object' ? d.cpKeys : {};
+  add('BK', k.bk); add('B/L', k.bl);
+  const sd = d.shipDocs && typeof d.shipDocs === 'object' ? d.shipDocs : {};
+  for (const g of Object.keys(sd).slice(0, 2)) {
+    const si = sd[g] && sd[g].si ? sd[g].si : null; if (!si) continue;
+    if (si.bookingNo && famStr(si.bookingNo) !== famStr(k.bk)) add('BK', si.bookingNo);
+    add('本船', [si.vessel, si.voyage].filter(Boolean).join(' '));
+    const cs = (Array.isArray(si.containers) ? si.containers : []).map((c: any) => typeof c === 'string' ? c : c && (c.no || c.number || c.containerNo) || '').filter(Boolean).slice(0, 6);
+    if (cs.length) add('コンテナ', cs.join(' '));
+  }
+  const dl = d.st && Array.isArray(d.st.dl) ? d.st.dl : [];
+  for (const x of dl) if (x && x.d && (x.k === 'etd' || x.k === 'cy_cut' || x.k === 'eta')) add(x.k === 'etd' ? 'ETD' : x.k === 'eta' ? 'ETA' : 'CYカット', x.d);
+  return { n, title: famStr(job.title), clue: parts.slice(0, 10).join(' ／ ') };
+}
+export function famBlock(self: number, members: FamMember[]): string {
+  return '\n\n<splits>\nこの案件は分納（同じ見積の貨物を何回かに分けて出す）です。このメールが届いたのは「分納' + self + '」のアドレスです。\n' +
+    members.map((m) => '分納' + m.n + '：' + (m.title || '') + (m.clue ? '（' + maskForAi(m.clue) + '）' : '（手がかりなし）')).join('\n') + '\n</splits>';
+}
+export const MAIL_AI_FAM_PROMPT = [
+  '・<splits> があるときは、deadlines・steps・changes の 1 つずつに split（どの分納の話か）を付ける。',
+  '  メールの番号（基幹 REF#・ブッキング番号・B/L・コンテナ・本船）や「2 回目」「残りの分」「第 2 便」などの言い方で、どの分納か分かるときはその番号（"1"・"2" など）。',
+  '  全部の分納に共通の話（同じ船にまとめて積む・全体の条件など）は "all"。どれか分からないときは "?"（推測で番号を付けない）。',
+  '  作業の一覧（steps の id）は届いた分納のものですが、ほかの分納の同じ名前の作業の話でも、その id で書き出してよい（split で分納を分ける）。',
+].join('\n');
+export function mailAiSchema(fam: boolean): any {
+  if (!fam) return MAIL_AI_SCHEMA;
+  const o = JSON.parse(JSON.stringify(MAIL_AI_SCHEMA));
+  for (const k of ['deadlines', 'steps', 'changes']) {
+    const it = o.properties[k].items; it.properties.split = { type: 'string' }; it.required.push('split');
+  }
+  return o;
+}
+// AI の split を整える：分納の番号・all・? のどれか（それ以外は ?）
+export function famSplitOf(v: unknown, ns: number[]): string {
+  const t = String(v == null ? '' : v).trim().replace(/^分納\s*/, '');
+  if (t === 'all') return 'all';
+  if (/^\d+$/.test(t) && ns.includes(+t)) return t;
+  return '?';
+}
 // AI に渡す文
-export function mailAiInput(p: { today: string; subject: string; fromName: string; fromTeam: boolean; body: string; steps: { id: string; l: string }[]; two: boolean; caseInfo?: string }): string {
+export function mailAiInput(p: { today: string; subject: string; fromName: string; fromTeam: boolean; body: string; steps: { id: string; l: string }[]; two: boolean; caseInfo?: string; fam?: string }): string {
   const list = p.steps.length ? p.steps.map((x) => x.id + ': ' + x.l).join('\n') : '（なし）';
   const types = AI_DL.map((k) => k + '＝' + AI_DL_NAMES[k]).join('／');
   return 'today（今日の日付）：' + p.today + '\n往復の案件：' + (p.two ? 'はい' : 'いいえ') + '\n締め切りの type：' + types +
     '\n作業の一覧（まだ済んでいないもの）：\n' + list +
     (p.caseInfo ? '\n\n<case>\n' + maskForAi(p.caseInfo).replace(/<\/?(case|mail)>/gi, '').slice(0, 400) + '\n</case>' : '') +
+    (p.fam ? p.fam.replace(/<\/?(mail|case)>/gi, '').slice(0, 1600) : '') +
     '\n\n<mail>\n件名：' + maskForAi(p.subject).slice(0, 200) + '\n差出人：' + maskForAi(p.fromName).slice(0, 80) + (p.fromTeam ? '（自社のメンバー）' : '（社外）') +
     '\n本文：\n' + maskForAi(p.body).replace(/<\/?mail>/gi, '').slice(0, AI_MAX_TEXT) + '\n</mail>';
 }
@@ -599,7 +651,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean } {
+export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { self: number; ns: number[]; labels: Record<string, string> }): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean; fam?: any } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -608,20 +660,21 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): 
     const k = (AI_DL as readonly string[]).includes(String(x && x.type)) ? String(x.type) : '';
     const g = x && x.leg === 'back' ? 1 : x && x.leg === 'out' ? 0 : -1;
     const t = /^\d{1,2}:\d{2}$/.test(String(x && x.time || '')) ? String(x.time) : '';
-    return { k, g, d: isYmdStr(x && x.date) ? String(x.date) : '', t, q: qOk(x && x.quote) };
-  }).filter((x: any) => { const key = x.k + '|' + x.g; if (!x.k || !x.d || !x.q || seen.has(key)) return false; seen.add(key); return true; });
+    return Object.assign({ k, g, d: isYmdStr(x && x.date) ? String(x.date) : '', t, q: qOk(x && x.quote) }, fam ? { sp: famSplitOf(x && x.split, fam.ns) } : {});
+  }).filter((x: any) => { const key = x.k + '|' + x.g + (fam ? '|' + x.sp : ''); if (!x.k || !x.d || !x.q || seen.has(key)) return false; seen.add(key); return true; });
   const ids = new Set(stepIds);
   const sseen = new Set<string>();
   // 📅 due＝作業の期限（2026-12）。期限だけ分かったときは a='due'（日付が無ければ捨てる）
   const steps = (Array.isArray(o.steps) ? o.steps : []).slice(0, 30).map((x: any) => {
     const due = isYmdStr(x && x.due) ? String(x.due) : '';
     const a = x && x.action === 'done' ? 'done' : x && x.action === 'wait' ? 'wait' : x && x.action === 'due' && due ? 'due' : '';
-    return Object.assign({ id: String(x && x.id || ''), a, wn: x && x.action === 'wait' ? squash(x.waiting_for).slice(0, 40) : '', q: qOk(x && x.quote) }, due ? { due } : {});
-  }).filter((x: any) => { if (!x.a || !ids.has(x.id) || !x.q || sseen.has(x.id)) return false; sseen.add(x.id); return true; });
+    const id = String(x && x.id || '');
+    return Object.assign({ id, a, wn: x && x.action === 'wait' ? squash(x.waiting_for).slice(0, 40) : '', q: qOk(x && x.quote) }, due ? { due } : {}, fam ? { sp: famSplitOf(x && x.split, fam.ns), l: String(fam.labels[id] || '').slice(0, 60) } : {});
+  }).filter((x: any) => { const key = x.id + (fam ? '|' + x.sp : ''); if (!x.a || !ids.has(x.id) || !x.q || sseen.has(key)) return false; sseen.add(key); return true; });
   // ✏ メールに書いてあった変更（前→後）。根拠が本文に無いもの・新しい値が無いものは捨てる（作業カードへは入れない＝履歴に並べるだけ）
   const cseen = new Set<string>();
   const chg = (Array.isArray(o.changes) ? o.changes : []).slice(0, 12).map((x: any) => ({
-    i: squash(x && x.item).slice(0, 30), f: squash(x && x.from).slice(0, 60), t: squash(x && x.to).slice(0, 60), q: qOk(x && x.quote),
+    i: squash(x && x.item).slice(0, 30), f: squash(x && x.from).slice(0, 60), t: squash(x && x.to).slice(0, 60), q: qOk(x && x.quote), ...(fam ? { sp: famSplitOf(x && x.split, fam.ns) } : {}),
   })).filter((x: any) => { const key = x.i + '|' + x.t; if (!x.i || !x.t || !x.q || x.f === x.t || cseen.has(key)) return false; cseen.add(key); return true; });
   // 🔥 急ぎ（根拠が本文に無いものは捨てる）
   const u = o.urgent && typeof o.urgent === 'object' ? o.urgent : null;
@@ -633,7 +686,7 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[]): 
   const other = oq ? { why: squash(oc.reason).slice(0, 50), q: oq } : null;
   // 🙏 お礼・了解だけ（書き出すものが何も無いときだけ）
   const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other;
-  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, ack ? { ack: true } : {});
+  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, ack ? { ack: true } : {}, fam ? { fam: { self: fam.self, ns: fam.ns.slice() } } : {});
 }
 
 // ============================================================
