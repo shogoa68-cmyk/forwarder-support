@@ -2437,7 +2437,7 @@
       }
       if (!made.length) return;
       // 📦 見積のアドレスとチャットは「分納1」へくっつける（2026-12・ユーザー「見積ありで分納したら、チャットは分納1へ」）
-      { const j1 = splitsOf(pid).find(j => j.data && j.data.split === 1); if (j1 && typeof window.opsMailSplitMove === 'function') window.opsMailSplitMove('q:' + pid, 'j:' + j1.id, { title: j1.title }); }
+      moveQuoteMail(pid);
       try { const c = client(); if (c) c.from('quote_comments').insert({ preset_id: pid, body: '📦 業務：分納の進行を作りました（' + made.map(j => j.title).join('・') + '）', created_by: me() }).then(() => {}, () => {}); } catch (e) {}
       toast('📦 ' + made.map(j => '「' + j.title + '」').join('') + 'を作りました', 'success', 3500);
       if (_cur && !_cur.kind && _cur.id === pid) close();
@@ -2466,6 +2466,7 @@
       if (f['qf-core-ref']) d.coreId = f['qf-core-ref'];
       const j = await insertJob({ kind: 'regular', title: baseTitle(r), customer: r.customer || '', preset_id: pid, data: d }); if (!j) return;
       toast('🔁 レギュラーの進行「' + j.title + '」を作りました', 'success', 3000);
+      moveQuoteMail(pid);   // 🔁 見積のアドレスとチャットもレギュラーの進行へ（2026-12）
       if (_cur) close();
       refreshAll(); openJob(encodeURIComponent(j.id));
     } finally { _splitBusy = false; }
@@ -3734,7 +3735,7 @@
   function linkQuote(pid) {
     const j = jobById(_job); if (!j || !pid) return;
     const others = splitsOf(pid).filter(x => x.id !== j.id);
-    if (!others.length) { saveJob(j.id, { preset_id: pid }).then(ok => { if (ok) toast('🔗 見積と紐づけました', 'success', 2500); }); return; }
+    if (!others.length) { saveJob(j.id, { preset_id: pid }).then(ok => { if (ok) { toast('🔗 見積と紐づけました', 'success', 2500); moveQuoteMail(pid); } }); return; }
     if (others.some(x => x.kind === 'regular') || j.kind === 'regular') { toast('⚠️ レギュラーの進行とは、同じ見積に並べられません', 'warn', 4000); return; }
     (async () => {
       const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '分納として紐づけますか？', okLabel: '分納として紐づける', lines: ['この見積には、すでに進行が ' + others.length + ' 件あります（' + others.map(x => x.title).join('・') + '）。', 'この進行を同じ見積の「分納」として並べます。基幹 REF# は分納ごとに別の番号を入れてください。'] }) : true;
@@ -3743,7 +3744,7 @@
       for (const x of others) { n = Math.max(n, (x.data && x.data.split) || 0); }
       for (const x of others) { if (!(x.data && x.data.split)) { const dx = jobData(x); dx.split = ++n; if (!(await saveJob(x.id, { data: dx }))) return; } }
       const d = jobData(j); d.split = n + 1;
-      if (await saveJob(j.id, { preset_id: pid, data: d })) toast('🔗 分納' + d.split + ' として見積と紐づけました', 'success', 3000);
+      if (await saveJob(j.id, { preset_id: pid, data: d })) { toast('🔗 分納' + d.split + ' として見積と紐づけました', 'success', 3000); moveQuoteMail(pid); }
     })();
   }
   async function unlinkQuote() {
@@ -3788,7 +3789,7 @@
       const after = typeof window.cloudLoadedId === 'function' ? window.cloudLoadedId() : null;
       if (_pendingLink && !before && after) {
         const pl = _pendingLink; _pendingLink = null;
-        if (jobById(pl.jobId) && await saveJob(pl.jobId, { preset_id: after })) toast('🔗 見積を進行「' + (jobById(pl.jobId).title || '') + '」に紐づけました', 'success', 3500);
+        if (jobById(pl.jobId) && await saveJob(pl.jobId, { preset_id: after })) { toast('🔗 見積を進行「' + (jobById(pl.jobId).title || '') + '」に紐づけました', 'success', 3500); moveQuoteMail(after); }
       }
       return r;
     };
@@ -5069,11 +5070,24 @@
     return true;
   };
   // 📦 分納にした見積の「分納1」の進行（無ければ null）。見積のチャット・申し送りから「分納1 で扱います」と案内する
+  //   🔁 レギュラー・🔗 見積なしの進行に後からつないだ見積も同じ（2026-12・ユーザーの選択 A＝最初に作った進行へ）。kind＝split／regular／link
+  function mailJobOf(pid) {
+    const sibs = splitsOf(pid); if (!sibs.length) return null;
+    const s1 = sibs.find(x => x.data && x.data.split === 1);
+    if (s1) return { id: s1.id, title: s1.title || '', kind: 'split' };
+    const reg = sibs.find(x => x.kind === 'regular');
+    const j = reg || sibs.slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))[0];
+    return { id: j.id, title: j.title || '', kind: j.kind === 'regular' ? 'regular' : 'link' };
+  }
+  // 見積のアドレスとチャットを、見積の進行（分納1／レギュラー／つないだ進行）へ移す。自動のとき（ask なし）は黙って試す
+  function moveQuoteMail(pid, opt) {
+    const m = mailJobOf(pid);
+    if (m && typeof window.opsMailSplitMove === 'function') window.opsMailSplitMove('q:' + pid, 'j:' + m.id, Object.assign({ title: m.title, kind: m.kind }, opt || {}));
+  }
   window.opsSplit1Of = async function (pid) {
     if (!pid) return null;
     if (!JOBS.loaded) { try { await loadJobs(); } catch (e) { return null; } }
-    const j = splitsOf(pid).find(x => x.data && x.data.split === 1);
-    return j ? { id: j.id, title: j.title || '' } : null;
+    return mailJobOf(pid);
   };
   window.opsOpenList = opsGoTab;   // 互換（以前の一覧モーダルの入口）
   window.opsRenderBand = renderBand;

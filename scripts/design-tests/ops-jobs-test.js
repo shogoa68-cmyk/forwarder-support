@@ -197,9 +197,14 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('Y社 毎月便')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300); await openBasic(p);
     await p.evaluate(() => { document.querySelector('#ojModal .oj-link-pick').open = true; });
     await setVal(p, '#ojLinkQ', 'R-B2'); await p.waitForTimeout(200);
+    await dom(p, () => { window.__sm = []; window.opsMailSplitMove = (f, t, o) => { window.__sm.push([f, t, o && o.kind]); return Promise.resolve({ ok: true }); }; });
     await clickSel(p, '#ojLinkList [data-oj="linkq"]'); await p.waitForTimeout(600);
     reg = (await J(p)).find(j => j.kind === 'regular');
     ok('既存の見積に紐づけられる', reg.preset_id === 'B2', reg.preset_id);
+    {   // 🔗 見積なしの進行に後から見積をつないだら、見積のアドレスとチャットもその進行へ（2026-12）
+      const sm = await dom(p, () => window.__sm);
+      ok('🔗 見積をつなぐと、見積のアドレスとチャットを進行へ移す（q:B2 → j:進行）', sm.length === 1 && sm[0][0] === 'q:B2' && sm[0][1] === 'j:' + reg.id && sm[0][2] === 'regular', sm);
+    }
     await clickSel(p, '#ojModal [data-oj="close"]'); await p.waitForTimeout(300);
     r = await rowOf(p, 'Y社 毎月便');
     ok('紐づけた進行に 💼 R-B2 の印', !!r && r.includes('R-B2'), r);
