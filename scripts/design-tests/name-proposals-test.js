@@ -89,7 +89,7 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ok  ' + n); } else { f
   if (process.env.SHOT) await p.locator('#driftCard').screenshot({ path: process.env.SHOT });
 
   // 採用
-  await p.locator('#driftCard .drift-ai-item[data-ai-id="1"] .drift-btn', { hasText: '採用' }).click(); await p.waitForTimeout(500);
+  await p.locator('#driftCard .drift-ai-item[data-ai-id="1"] .drift-ai-accept').click(); await p.waitForTimeout(500);
   const c1 = await p.evaluate(() => ({ calls: window.__calls, dec: window.__decided, st: window.__props[0].status, n: document.querySelectorAll('#driftCard .drift-ai-item').length, log: window.__driftStore.filter(e => e.kind === 'alias').length }));
   ok('採用すると、別名を 1 件ずつ登録する（NYK・NYK LINE → 日本郵船）', c1.calls.length === 2 && c1.calls.every(c => c[0] === 'customer' && c[2] === '日本郵船'), JSON.stringify(c1.calls));
   ok('採用すると、案が「採用」になりカードから消える', c1.st === 'accepted' && c1.n === 3, JSON.stringify(c1));
@@ -102,7 +102,7 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ok  ' + n); } else { f
 
   // 登録に失敗したら案を残す
   await p.evaluate(() => { window.__failAlias = true; });
-  await p.locator('#driftCard .drift-ai-item[data-ai-id="3"] .drift-btn', { hasText: '採用' }).click(); await p.waitForTimeout(500);
+  await p.locator('#driftCard .drift-ai-item[data-ai-id="3"] .drift-ai-accept').click(); await p.waitForTimeout(500);
   const c3 = await p.evaluate(() => ({ st: window.__props[2].status, n: document.querySelectorAll('#driftCard .drift-ai-item').length }));
   ok('別名を登録できなかったときは、案を「採用」にせず残す', c3.st === 'pending' && c3.n === 2, JSON.stringify(c3));
 
@@ -110,10 +110,13 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('  ok  ' + n); } else { f
   await p.evaluate(() => { window.__failAlias = false; window.__calls = []; });
   const opts = await p.evaluate(() => [...document.querySelectorAll('#driftCard .drift-ai-item[data-ai-id="4"] .drift-ai-canon option')].map(o => [o.value, o.selected]));
   ok('まとめる先の選択欄に案の名前が全部出て、AI の案が選ばれている', opts.length === 3 && opts[0][0] === 'PORT EVERGLADES' && opts[0][1], JSON.stringify(opts));
+  const lbl = () => p.evaluate(() => document.querySelector('#driftCard .drift-ai-item[data-ai-id="4"] .drift-ai-accept').textContent);
+  ok('採用ボタンは、まとめる先の名前入り（「PORT EVERGLADES」にまとめる）', (await lbl()) === '「PORT EVERGLADES」にまとめる', await lbl());
   await p.selectOption('#driftCard .drift-ai-item[data-ai-id="4"] .drift-ai-canon', 'EVERGLADES');
+  ok('まとめる先を選び直すと、ボタンの文字も変わる（「EVERGLADES」にまとめる）', (await lbl()) === '「EVERGLADES」にまとめる', await lbl());
   await p.evaluate(() => window.driftRenderCard());   // 描き直しても選択を保つ
   ok('描き直しても選んだまとめる先が残る', await p.evaluate(() => document.querySelector('#driftCard .drift-ai-item[data-ai-id="4"] .drift-ai-canon').value === 'EVERGLADES'));
-  await p.locator('#driftCard .drift-ai-item[data-ai-id="4"] .drift-btn', { hasText: '採用' }).click(); await p.waitForTimeout(500);
+  await p.locator('#driftCard .drift-ai-item[data-ai-id="4"] .drift-ai-accept').click(); await p.waitForTimeout(500);
   const c4 = await p.evaluate(() => ({ calls: window.__calls, st: window.__props[3].status }));
   ok('選んだ名前（EVERGLADES）を軸に、ほかの 2 つを別名にする', c4.calls.length === 2 && c4.calls.every(c => c[2] === 'EVERGLADES') && c4.calls.some(c => c[1] === 'PORT EVERGLADES') && c4.calls.some(c => c[1] === 'EVERGLADES, USA') && c4.st === 'accepted', JSON.stringify(c4));
 
