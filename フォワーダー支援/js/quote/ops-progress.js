@@ -5068,6 +5068,15 @@
     openJobFromList(encodeURIComponent(m[2]));   // 基本情報は作ったときだけ。あとは作業の進み具合から（⚙ で基本情報）
     return true;
   };
+  // その案件の画面がもう開いているか（案件のチャットの［📂 案件を開く］：開いていれば、チャットを閉じて戻るだけ・2026-12）
+  window.opsTargetIsOpen = function (target) {
+    const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
+    const opm = $('opmModal'), opmOn = !!(opm && !opm.hidden && _cur);
+    if (m[1] === 'j') { const oj = $('ojModal'); return (opmOn && _cur.kind === 'job' && _cur.jobId === m[2]) || (!!(oj && !oj.hidden) && _job === m[2]); }
+    if (opmOn && _cur.kind !== 'job' && _cur.id === m[2]) return true;
+    const tab = document.getElementById('tab-quote-make');   // 見積の入力画面（ダッシュボードではない）でこの見積を開いている
+    return !!(tab && tab.offsetParent !== null && !tab.classList.contains('qp-dash') && !opmOn && typeof window.cloudLoadedId === 'function' && window.cloudLoadedId() === m[2]);
+  };
   // 📦 分納にした見積の「分納1」の進行（無ければ null）。見積のチャット・申し送りから「分納1 で扱います」と案内する
   window.opsSplit1Of = async function (pid) {
     if (!pid) return null;
