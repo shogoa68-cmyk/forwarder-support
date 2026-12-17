@@ -25,6 +25,7 @@
   var NAV_SEL = '.cat-nav, .cat-more-panel, #homeTabbar, #afPanel, #homeRoot, #allfeatRoot, .sub-nav, ' +
     '#retNavBtn, #backToQuoteFab, .master-back-btn, #tabCtxMenu, #ptBar';
   function markNav(e) {
+    if (e && e.__navClose) return;   // 画面を移るときにメニューを閉じるための合図（app.js closeTransientPopups）は数えない
     var t = e.target;
     // 最後に押した場所で決める（ナビ以外を押したら、ナビの印は消す）
     navAt = (t && t.closest && t.closest(NAV_SEL)) ? Date.now() : 0;
