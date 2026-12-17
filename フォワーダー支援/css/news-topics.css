@@ -24,3 +24,27 @@
 #tab-quote-make .nt-badge { margin: 6px 0 0; }
 #tab-quote-make .nt-badge-btn { padding: 0 12px; gap: 6px; }
 #tab-quote-make .nt-badge-hot { padding: 0 6px; }
+
+/* 📰 業界紙の候補・残した記事（マスター詳細の「ニュース」タブ・js/master-news.js・2026-12） */
+.mn-cands { margin: 0 0 12px; padding: 10px 12px; border: 1px dashed #9db6dc; border-radius: 10px; background: #f4f8fd; }
+.mn-cands-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-weight: 700; font-size: var(--text-sm, 13px); color: #1f3f7a; }
+.mn-cands-h small { font-weight: 400; color: #5a6475; font-size: var(--text-xs, 12px); }
+.mn-cand-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mn-cand { padding: 8px 10px; border: 1px solid #d6e1f1; border-radius: 8px; background: #fff; }
+.mn-cand-d { color: #5a6475; font-size: var(--text-xs, 12px); }
+.mn-cand-hot { color: #b42318; }
+.mn-cand-t { font-weight: 700; font-size: var(--text-sm, 13px); line-height: 1.5; }
+.mn-cand-why { display: inline-block; margin-top: 2px; padding: 0 8px; border-radius: 999px; background: #e6eef9; color: #2f5fb3; font-size: var(--text-xs, 12px); }
+.mn-cand-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.mn-cand-btns button, .mn-cand-more, .mn-dis button { min-height: 30px; padding: 0 10px; border: 1px solid #c8d0da; border-radius: 6px; background: #fff; color: inherit; font: inherit; font-size: var(--text-xs, 12px); cursor: pointer; }
+.mn-cand-btns .mn-pin { border-color: #2f5fb3; background: #2f5fb3; color: #fff; font-weight: 700; }
+.mn-cand-btns button:disabled { opacity: .5; cursor: wait; }
+.mn-cand-more { margin-top: 6px; }
+.mn-dis { margin-top: 8px; font-size: var(--text-xs, 12px); color: #5a6475; }
+.mn-dis summary { cursor: pointer; }
+.mn-dis ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mn-dis li { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.mn-badge-paper { background: #dbe7fb; color: #0b4f8a; }
+.mn-item.mn-k-paper { border-left: 4px solid #0b4f8a; }
+.mn-item.mn-k-paper::before { background: #0b4f8a; }
+@media (pointer: coarse) { .mn-cand-btns button, .mn-cand-more, .mn-dis button { min-height: 44px; } }
