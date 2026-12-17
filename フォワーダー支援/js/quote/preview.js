@@ -626,6 +626,8 @@
       const outs = [...document.querySelectorAll('#tableBody tr[data-out-reason="condition"]')].map(nm);
       const unk  = [...document.querySelectorAll('#tableBody tr[data-cn-unknown="1"]')].map(nm);
       if (outs.length) infoItems.push({ msg: `表示条件に合わず、客先向けの出力と合計から外れる行が ${outs.length} 件あります：${list(outs)}`, focusEl: null });
+      const cz = [...document.querySelectorAll('#tableBody tr[data-out-reason="container"]')].map(nm);
+      if (cz.length) infoItems.push({ msg: `コンテナが 0 本の種類のため、客先向けの出力と合計から外れる行が ${cz.length} 件あります（本数と連動）：${list(cz)}`, focusEl: null });
       if (unk.length)  infoItems.push({ msg: `表示条件を判定できない行が ${unk.length} 件あります（値が未入力のため表示のまま）：${list(unk)}`, focusEl: null });
     }
 
@@ -1035,6 +1037,8 @@
         ? '<span class="pv-hq-badge pv-oor-badge" title="いまの貿易条件には適用されない行のため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🏷️ 貿易条件外</span> '
         : d._outRange && d._outReason === 'route'
         ? '<span class="pv-hq-badge pv-oor-badge" title="つないだ航路を採用していないため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🔗 航路を採用していない</span> '
+        : d._outRange && d._outReason === 'container'
+        ? '<span class="pv-hq-badge pv-oor-badge" title="本数と連動中で、この種類のコンテナが 0 本のため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🔗 コンテナ 0 本</span> '
         : d._outRange && d._outReason === 'condition'
         ? '<span class="pv-hq-badge pv-oor-badge" title="表示条件に合わない行のため、合計・PDF・CSV・Excel から除外されています（プレビューには打ち消し線で表示）">🔀 表示条件外</span> '
         : d._outRange

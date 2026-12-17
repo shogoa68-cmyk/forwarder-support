@@ -64,6 +64,7 @@
   function rowOutReason(tr) {
     if (rowIncotermsMismatch(tr)) return 'incoterms';
     if (rowCondMismatch(tr)) return 'condition';
+    if (typeof window.ctnLinkOut === 'function' && window.ctnLinkOut(tr)) return 'container';   // 本数と連動（ctn-link.js）でその種類が 0 本
     if (rowRouteMismatch(tr)) return 'route';
     return _rowOutOfPeriod(tr) ? 'period' : '';
   }

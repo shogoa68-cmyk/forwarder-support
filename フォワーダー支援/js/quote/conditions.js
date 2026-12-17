@@ -557,6 +557,7 @@
         const btn = tr.querySelector('.cnt-link-btn');
         if (btn) { btn.classList.add('is-linked'); btn.title = '連動中（クリックで解除）'; }
       }
+      if (row.ctnOff) tr.dataset.ctnOff = '1';   // 本数との連動を外した行（ctn-link.js）
       // 見積書非表示フラグを復元
       if (row.hideQuote) {
         tr.dataset.hideQuote = '1';
@@ -1361,6 +1362,7 @@
       });
       const rowObj = { _type: 'data', cells };
       if (tr.dataset.cntLink === '1') rowObj.cntLink = true;
+      if (tr.dataset.ctnOff === '1') rowObj.ctnOff = true;           // 本数との連動を外した行（ctn-link.js）
       if (tr.dataset.hideQuote === '1') rowObj.hideQuote = true;
       if (tr.dataset.mergedInto) rowObj.mergedInto = tr.dataset.mergedInto;   // 統合先行の uid
       if (tr.dataset.pending === '1') rowObj.pending = true;          // 要調査（後で記入）
