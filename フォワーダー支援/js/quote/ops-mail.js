@@ -131,7 +131,8 @@
     // 見出しは 1 段（2026-12・Design 62）：題／アドレス（#omcAddr）／📝 まとめ（#omcSum）／［やりとり｜🕘 履歴］（#omcTabs）／⚙（#omcCfg）／✕。
     // 狭い画面（759px まで）は ［✉］（アドレスの小窓）・［⋯］（履歴・⚙）にしまい、まとめは 2 段目の 1 行
     ov.innerHTML = '<div class="omc-box" role="dialog" aria-modal="true" aria-labelledby="omcTitle">' +
-      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><small id="omcSub"></small></div>' +
+      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small>' +
+      '<button type="button" class="opm-link omc-case" id="omcCase" data-omc="case" hidden>📂 案件を開く ›</button></span></div>' +   // 📂 案件の画面へ（2026-12）
       '<div class="omc-hpop"><div class="omc-addr" id="omcAddr"></div></div>' +
       '<div class="omc-sum" id="omcSum" hidden></div>' +   // 📝 まとめ（2026-12）
       '<div class="omc-hmenu"><div class="omc-tabs" id="omcTabs" role="tablist" hidden></div><div class="omc-cfgw" id="omcCfg"></div></div>' +
@@ -226,6 +227,8 @@
     if (S.draft) attDiscard(S.draft);
     Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
     $('omcSub').textContent = title || '';
+    { const cb = $('omcCase'), q = /^q:/.test(String(target || '')), ok = typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(String(target || ''));
+      cb.hidden = !ok; cb.title = q ? 'この見積の入力画面を開きます（チャットは閉じます）' : 'この進行の作業の進み具合を開きます（チャットは閉じます）'; }
     $('omcModal').hidden = false;
     document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
     render();
@@ -598,6 +601,13 @@
       : '移せませんでした（' + (j.error === 'to_has_box' ? '「' + name + '」にはもう別のアドレスがあります' : j.error === 'not_split' ? 'この見積の進行ではありません' : j.error || res.status) + '）', 'error', 5000);
     return null;
   };
+  // 📂 案件を開く：その案件の画面がもう後ろに開いていれば、チャットを閉じて戻るだけ。違えばチャットを閉じて案件を開く
+  function openCase() {
+    const t = S.target; if (!t) return;
+    const here = typeof window.opsTargetIsOpen === 'function' && window.opsTargetIsOpen(t);
+    close();
+    if (!here && typeof window.opsOpenTarget === 'function') window.opsOpenTarget(t);
+  }
   async function s1Move() {
     if (!S.split1 || S.busy) return;
     S.busy = true; render();
@@ -1922,6 +1932,7 @@
     else if (a === 'close') close();
     else if (a === 'issue') issue();
     else if (a === 'famset') famSet(b.dataset.id, b.dataset.key, b.dataset.to, b);
+    else if (a === 'case') openCase();
     else if (a === 's1open') { if (S.split1) open('j:' + S.split1.id, S.split1.title); }
     else if (a === 's1move') s1Move();
     else if (a === 'qs1open') { const r = QB.get(b.dataset.t); if (r && r.split1) open('j:' + r.split1.id, r.split1.title); }

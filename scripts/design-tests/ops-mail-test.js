@@ -831,6 +831,21 @@ const http = require('http'), fs = require('fs'), path = require('path');
       await P.evaluate(() => { window.opsSplit1Of = window.__s1; window.fetch = window.__of2; });
       await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
     }
+    // 📂 案件を開く（2026-12・ユーザー「チャットから案件に飛べるように」）：見出しの案件名の横
+    {
+      await P.evaluate(() => { window.__ot = []; window.__oot = window.opsOpenTarget; window.__oio = window.opsTargetIsOpen; window.opsOpenTarget = t => { window.__ot.push(t); return Promise.resolve(true); }; window.opsTargetIsOpen = () => false; });
+      await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(700);
+      const cb = await P.evaluate(() => { const b = document.getElementById('omcCase'), r = b.getBoundingClientRect(); return { on: !b.hidden && r.width > 0, t: b.textContent, inHead: !!b.closest('.omc-head-t') }; });
+      ok('案件を開く：見出しの案件名の横に［📂 案件を開く ›］', cb.on && cb.inHead && /案件を開く/.test(cb.t), cb);
+      if (process.env.CJSHOT) { await P.screenshot({ path: process.env.CJSHOT }); process.exit(0); }
+      await C('#omcCase'); await P.waitForTimeout(300);
+      ok('案件を開く：押すとチャットを閉じて、その案件を開く（q:B1）', (await P.evaluate(() => document.getElementById('omcModal').hidden && window.__ot.join() === 'q:B1')), await P.evaluate(() => window.__ot));
+      await P.evaluate(() => { window.__ot = []; window.opsTargetIsOpen = () => true; });
+      await P.evaluate(() => window.opsMailOpen('j:J1', '進行')); await P.waitForTimeout(700);
+      await C('#omcCase'); await P.waitForTimeout(300);
+      ok('案件を開く：その案件の画面から開いたチャットなら、閉じて戻るだけ（開き直さない）', (await P.evaluate(() => document.getElementById('omcModal').hidden && window.__ot.length === 0)));
+      await P.evaluate(() => { window.opsOpenTarget = window.__oot; window.opsTargetIsOpen = window.__oio; });
+    }
     // AI に読ませない案件
     await P.evaluate(() => { window.__db.ops_mailboxes[0].ai_off = true; });
     await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
