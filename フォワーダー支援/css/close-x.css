@@ -1,0 +1,27 @@
+/* close-x.css — 窓の右上の角にそろえた ✕（js/close-x.js・2026-12）
+ *   .wx-x   ＝窓が元から持っていた ✕／［閉じる］を右上の角へ動かしたもの（場所・大きさは js が inline で入れる）
+ *   .wx-btn ＝下に［閉じる］［キャンセル］しか無い窓に足した ✕ */
+.wx-btn, .wx-x {
+  position: absolute; z-index: 2147482000;
+  width: 36px; height: 36px; padding: 0; margin: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: 8px;
+  background: rgba(255, 255, 255, .92); color: #475569;
+  font: 600 18px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  cursor: pointer; box-shadow: none;
+  transition: background-color .12s, color .12s, border-color .12s;
+}
+.wx-x { position: absolute; z-index: 50 !important; min-width: 0 !important; max-width: none !important; line-height: 1 !important; text-indent: 0 !important; }
+.wx-btn, .wx-x { box-sizing: border-box !important; }
+/* 文字の［閉じる］も、見た目は ✕ にそろえる（文字は読み上げ・検索のため残す） */
+html body .wx-x.wx-x { font-size: 0 !important; padding: 0 !important; margin: 0 !important; border: 1px solid transparent !important; border-radius: 8px !important; background: rgba(255, 255, 255, .92) !important; color: #475569 !important; box-shadow: none !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; overflow: hidden !important; }
+html body .wx-x.wx-x::before { content: "✕"; font: 600 18px/1 system-ui, -apple-system, "Segoe UI", sans-serif; color: inherit; }
+.wx-x > * { display: none !important; }
+html body .wx-x.wx-x:hover { background: #eef2f7 !important; color: #0f172a !important; border-color: #cbd5e1 !important; }
+.wx-x:focus-visible { outline: 2px solid #2563eb !important; outline-offset: 2px; }
+@media (max-width: 600px) { html body .wx-x.wx-x::before { font-size: 20px; } }
+.wx-btn:hover { background: #eef2f7; color: #0f172a; border-color: #cbd5e1; }
+.wx-btn:active { background: #e2e8f0; }
+.wx-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+@media (max-width: 600px) { .wx-btn { width: 44px; height: 44px; font-size: 20px; } }
+@media print { .wx-btn, .wx-x { display: none !important; } }
