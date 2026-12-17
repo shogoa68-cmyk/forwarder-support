@@ -830,7 +830,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(700);
       const cb = await P.evaluate(() => { const b = document.getElementById('omcCase'), r = b.getBoundingClientRect(); return { on: !b.hidden && r.width > 0, t: b.textContent, inHead: !!b.closest('.omc-head-t') }; });
       ok('案件を開く：見出しの案件名の横に［📂 案件を開く ›］', cb.on && cb.inHead && /案件を開く/.test(cb.t), cb);
-      if (process.env.SHOT) await P.screenshot({ path: process.env.SHOT });
+      if (process.env.CJSHOT) { await P.screenshot({ path: process.env.CJSHOT }); process.exit(0); }
       await C('#omcCase'); await P.waitForTimeout(300);
       ok('案件を開く：押すとチャットを閉じて、その案件を開く（q:B1）', (await P.evaluate(() => document.getElementById('omcModal').hidden && window.__ot.join() === 'q:B1')), await P.evaluate(() => window.__ot));
       await P.evaluate(() => { window.__ot = []; window.opsTargetIsOpen = () => true; });
