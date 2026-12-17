@@ -143,9 +143,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('ブックマークの無い会社は「まだブックマークがありません」', bm && bm.t.includes('まだブックマークがありません'), bm);
     // 先に 1 つ作業を済ませておく（分納1 に引き継がれるか）
     await clickSel(p, '#opmModal .opm-chk'); await p.waitForTimeout(600);
+    await dom(p, () => { window.__sm = []; window.opsMailSplitMove = (f, t, o) => { window.__sm.push([f, t, o && o.title]); return Promise.resolve({ ok: true }); }; });
     await clickSel(p, '#opmModal [data-opm="split"]');
     await confirmOk(p, '分納に分ける');
     let js = await J(p);
+    {
+      const sm = await dom(p, () => window.__sm), j1x = js.find(j => j.data && j.data.split === 1);
+      ok('📦 分納にすると、見積のアドレスとチャットを分納1 へ移す（q:見積 → j:分納1）', j1x && sm.length === 1 && sm[0][0] === 'q:B1' && sm[0][1] === 'j:' + j1x.id && /分納1/.test(sm[0][2]), sm);
+      const s1 = await dom(p, () => window.opsSplit1Of('B1'));
+      ok('opsSplit1Of：分納にした見積の分納1 を返す', j1x && s1 && s1.id === j1x.id, s1);
+      ok('opsSplit1Of：分納でない見積は null', (await dom(p, () => window.opsSplit1Of('B2'))) === null);
+    }
     ok('分納1・分納2 の 2 件ができる（見積に紐づく）', js.length === 2 && js.every(j => j.preset_id === 'B1' && j.kind === 'spot'), js.map(j => [j.title, j.preset_id]));
     const j1 = js.find(j => j.data.split === 1), j2 = js.find(j => j.data.split === 2);
     ok('名前は「機械部品（分納1）」「（分納2）」', j1 && j1.title === '機械部品（分納1）' && j2 && j2.title === '機械部品（分納2）', js.map(j => j.title));
@@ -162,6 +170,35 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await clickSel(p, '#ojModal [data-oj="split"]'); await p.waitForTimeout(800);
     js = await J(p);
     ok('［＋ 同じ見積から分納を追加］で分納3（確認なし）', js.length === 3 && js.some(j => j.data.split === 3 && j.title === '機械部品（分納3）'), js.map(j => j.title));
+    // 📦 分納の読み分け（2026-12）：分納1 に届いたメールの AI の結果を、分納ごとに入れる
+    {
+      const js3 = await J(p), a1 = js3.find(j => j.data.split === 1), a2 = js3.find(j => j.data.split === 2), a3 = js3.find(j => j.data.split === 3);
+      const s2 = a2.data.st.s.find(x => !x.d && a1.data.st.s.some(y => y.l === x.l && !y.d)), lbl = s2 && s2.l, s1 = a1.data.st.s.find(x => x.l === lbl);
+      const row = { id: 'fam-c1', target: 'j:' + a1.id, kind: 'mail', created_at: new Date().toISOString(), body: 'x', mail: { from: 'yamada@cust.jp', name: '山田', subject: '分納の件' },
+        ai: { v: 1, sum: '分納2 の CY カット', fam: { self: 1, ns: [1, 2, 3] }, chg: [],
+          dls: [{ k: 'cy_cut', g: -1, d: '2026-12-22', t: '', q: '分納2 は 12/22', sp: '2' }, { k: 'eta', g: -1, d: '2027-01-05', t: '', q: '全部 1/5', sp: 'all' }, { k: 'etd', g: -1, d: '2026-12-26', t: '', q: 'ETD 12/26', sp: '?' }],
+          steps: s1 ? [{ id: s1.id, l: s1.l, a: 'done', q: '分納2 の分は済み', sp: '2' }] : [] } };
+      await dom(p, r => { window.__db.ops_chat = [r]; }, row);
+      const n = await dom(p, r => window.opsAiApplyNow(r), row); await p.waitForTimeout(600);
+      const js4 = await J(p), b1 = js4.find(j => j.id === a1.id), b2 = js4.find(j => j.id === a2.id), b3 = js4.find(j => j.id === a3.id);
+      const dlOf = (j, k) => ((j.data.st.dl || []).find(x => x.k === k) || {}).d || '';
+      ok('📦 分納の読み分け：分納2 の話は分納2 だけ・全部の話は全部へ', n > 0 && dlOf(b2, 'cy_cut') === '2026-12-22' && dlOf(b1, 'cy_cut') !== '2026-12-22' && dlOf(b3, 'cy_cut') !== '2026-12-22' && [b1, b2, b3].every(j => dlOf(j, 'eta') === '2027-01-05'), { n, b1: dlOf(b1, 'cy_cut'), b2: dlOf(b2, 'cy_cut'), eta: [b1, b2, b3].map(j => dlOf(j, 'eta')) });
+      ok('📦 分納の読み分け：作業は同じ名前の作業へ（分納2 の「' + lbl + '」が済み・分納1 は変えない）', !s1 || (b2.data.st.s.find(x => x.l === lbl) || {}).d === true && !(b1.data.st.s.find(x => x.id === s1.id) || {}).d, lbl);
+      ok('📦 分納の読み分け：分からない ETD はどこにも入れない', [b1, b2, b3].every(j => dlOf(j, 'etd') !== '2026-12-26'));
+      ok('📦 分納の読み分け：入れた印（mx）は入れた分納にだけ', (b2.data.st.mx || []).includes('fam-c1') && (b1.data.st.mx || []).includes('fam-c1') && (b3.data.st.mx || []).includes('fam-c1'));
+      // あとから人が「分納3」と決める → 分納3 だけに入る
+      await dom(p, () => { window.__db.ops_chat[0].mail.famSet = { d2: { to: '3', by: 'me@x.com', at: new Date().toISOString() } }; });
+      await dom(p, () => window.opsAiApplyNow(window.__db.ops_chat[0])); await p.waitForTimeout(600);
+      const js5 = await J(p), c1 = js5.find(j => j.id === a1.id), c3 = js5.find(j => j.id === a3.id);
+      ok('📦 分納の読み分け：人が選んだ ? は、その分納にだけ入る', dlOf(c3, 'etd') === '2026-12-26' && dlOf(c1, 'etd') !== '2026-12-26' && (c3.data.st.mx || []).includes('fam-c1~d2'));
+      // チャットの表示：札と［分納N に入れる］
+      await dom(p, () => { window.__db.ops_chat[0].mail.famSet = {}; });
+      await dom(p, id => window.opsMailOpen('j:' + id, '分納1'), a1.id); await p.waitForTimeout(1200);
+      const ch = await dom(p, () => { const b = document.querySelector('#omcModal .omc-ai'); return b ? { t: b.textContent, pick: b.querySelectorAll('[data-omc="famset"]').length } : null; });
+      ok('📦 チャット：分納の札（分納2・全部の分納・どの分納か分かりません）と［分納N に入れる］', ch && /📦 分納2/.test(ch.t) && /全部の分納/.test(ch.t) && /どの分納か分かりません/.test(ch.t) && ch.pick === 5, ch);
+      if (process.env.SHOT) { await dom(p, () => { const s = document.createElement('style'); s.textContent = '.toast,#toast,.toast-wrap{display:none!important}'; document.head.appendChild(s); }); await p.screenshot({ path: process.env.SHOT }); }
+      await dom(p, () => { const x = document.querySelector('#omcModal [data-omc="close"]'); x && x.click(); window.__db.ops_chat = []; }); await p.waitForTimeout(300);
+    }
     ok('進行の画面にも見積の管理番号のコピー（見出しの下・紐付けの欄）', await dom(p, () => [...document.querySelectorAll('#ojModal .ref-copy-mini')].filter(b => b.dataset.ref === 'R-B1').length >= 1));
     await clickSel(p, '#ojModal [data-oj="close"]'); await p.waitForTimeout(300);
     // ---- 一覧：見積の見出しの下にまとまる ----

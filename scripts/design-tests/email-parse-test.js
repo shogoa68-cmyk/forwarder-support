@@ -199,4 +199,8 @@ r = p("SAMPLE - TESTPORT\t40'DC(HQ)\tUSD\t3500\tRoute X1 / CY-CY\n海上運賃 2
 chk("金額の直前の「40'DC(HQ)」は「40'GP/HC」の単位にする（金額の後ろの書き方は従来どおり）",
   its(r).length === 3 && its(r)[0].name === 'SAMPLE - TESTPORT' && its(r)[0].unit === "40'GP/HC" && its(r)[0].price === 3500 && /Route X1/.test(its(r)[0].note)
   && its(r)[1].name === '海上運賃' && its(r)[1].unit === "20'GP/HC" && its(r)[2].unit === "40'DC", its(r));
+r = p("Item\tUnit\tCurrency\tAmount\tRemarks\nSample Charge A\t40' DC\tUSD\t30\tPer Container\nSample Charge B\t20 FT DRY/HQ\tJPY\t45000\nSample Charge C\t20' DC/TK\tUSD\t30\nSample Charge D\tPer Pieces\tJPY\t2000");
+chk("表の単位のセルの「40' DC」「20 FT DRY/HQ」（空白入りのサイズ＋種類）は「40'GP」「20'GP/HC」にそろえる（ほかの単位は従来どおり）",
+  its(r).length === 4 && its(r)[0].name === 'Sample Charge A' && its(r)[0].unit === "40'GP" && its(r)[0].price === 30
+  && its(r)[1].unit === "20'GP/HC" && its(r)[1].price === 45000 && its(r)[2].unit === "20' DC/TK" && its(r)[3].unit === 'Pieces', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

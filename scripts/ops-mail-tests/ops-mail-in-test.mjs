@@ -22,6 +22,31 @@ function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, ' �
 // ============ ① logic.ts ============
 eq(L.tokensFrom(['C-AbCdE12345@fwd-mail.com', '"x" <c-abcde12345@fwd-mail.com>', 'tanaka@x.jp', 'c-short@x.com']), ['abcde12345'], '合言葉：大文字小文字・名前つき・重なり・形の違うものは除く');
 eq(L.tokensFrom(['c-abcde12345+memo@x.com']), ['abcde12345'], '合言葉：+ の付いたアドレスも');
+eq(L.splitMoveCheck('q:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', { preset_id: '11111111-1111-4111-8111-111111111111' }), '', '分納へ移す：その見積の分納なら通す');
+eq(L.splitMoveCheck('j:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', {}), 'bad_input', '分納へ移す：見積→進行の形だけ');
+eq(L.splitMoveCheck('q:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', null), 'no_case', '分納へ移す：進行が無い');
+eq(L.splitMoveMail({ from: 'a@b.jp' }, 'q:x', 'me@x.jp', 'T').splitMove, { from: 'q:x', by: 'me@x.jp', at: 'T' }, '分納へ移す：メールの印');
+{
+  const m1 = L.famClue({ title: '機械部品（分納1）', data: { split: 1, coreId: 'EXP2612001-00', cpKeys: { bk: 'BK111' }, shipDocs: { 1: { si: { bookingNo: 'BK111', vessel: 'ONE APUS', voyage: '012W', containers: [{ no: 'TCLU1234567' }, 'TCLU7654321'] } } }, st: { dl: [{ k: 'etd', d: '2026-12-20' }, { k: 'cy_open', d: '2026-12-15' }] } } });
+  ok(m1 && m1.n === 1 && /基幹REF# EXP2612001-00/.test(m1.clue) && /BK BK111/.test(m1.clue) && (m1.clue.match(/BK111/g) || []).length === 1 && /本船 ONE APUS 012W/.test(m1.clue) && /コンテナ TCLU1234567 TCLU7654321/.test(m1.clue) && /ETD 2026-12-20/.test(m1.clue) && !/12-15/.test(m1.clue), '分納の読み分け：手がかり（REF#・BK（重ねない）・本船・コンテナ・ETD）', m1);
+  eq(L.famClue({ data: {} }), null, '分納の読み分け：分納でない進行は null');
+  const fb = L.famBlock(1, [m1, { n: 2, title: '機械部品（分納2）', clue: '' }]);
+  ok(/<splits>/.test(fb) && /「分納1」のアドレス/.test(fb) && /分納2：機械部品（分納2）（手がかりなし）/.test(fb), '分納の読み分け：<splits> の文', fb);
+  eq([L.famSplitOf('2', [1, 2]), L.famSplitOf('分納1', [1, 2]), L.famSplitOf('3', [1, 2]), L.famSplitOf('all', [1, 2]), L.famSplitOf('', [1, 2])], ['2', '1', '?', 'all', '?'], '分納の読み分け：split を整える');
+  const sc = L.mailAiSchema(true);
+  ok(sc.properties.deadlines.items.required.includes('split') && sc.properties.steps.items.required.includes('split') && sc.properties.changes.items.required.includes('split') && !L.MAIL_AI_SCHEMA.properties.deadlines.items.properties.split && L.mailAiSchema(false) === L.MAIL_AI_SCHEMA, '分納の読み分け：分納のときだけ返事の形に split');
+  const bd = '分納2 の CY カットは 12/22 です。分納1 の SI は受け取りました。全体の ETA は 1/5 です。';
+  const nu = { level: 'normal', reason: '', by: '', quote: '' }, no2 = { likely: false, reason: '', quote: '' };
+  const fa = L.cleanMailAi({ summary: 's', deadlines: [
+    { type: 'cy_cut', leg: '', date: '2026-12-22', time: '', quote: '分納2 の CY カットは 12/22 です。', split: '2' },
+    { type: 'eta', leg: '', date: '2027-01-05', time: '', quote: '全体の ETA は 1/5 です。', split: 'all' },
+    { type: 'etd', leg: '', date: '2026-12-25', time: '', quote: '分納2 の CY カットは 12/22 です。', split: 'x' }],
+    steps: [{ id: 'si', action: 'done', waiting_for: '', due: '', quote: '分納1 の SI は受け取りました。', split: '1' }, { id: 'si', action: 'done', waiting_for: '', due: '', quote: '分納1 の SI は受け取りました。', split: '2' }],
+    changes: [], urgent: nu, other_case: no2, thanks_only: false }, bd, ['si'], { self: 1, ns: [1, 2], labels: { si: 'SI 受領' } });
+  ok(fa.dls.map(x => x.sp).join() === '2,all,?' && fa.steps.length === 2 && fa.steps[0].sp === '1' && fa.steps[0].l === 'SI 受領' && JSON.stringify(fa.fam) === JSON.stringify({ self: 1, ns: [1, 2] }), '分納の読み分け：1 つずつに sp・作業の名前・ai.fam', fa);
+  ok(!('sp' in L.cleanMailAi({ summary: 's', deadlines: [{ type: 'eta', leg: '', date: '2027-01-05', time: '', quote: '全体の ETA は 1/5 です。' }], steps: [], changes: [] }, bd, []).dls[0]), '分納の読み分け：分納でなければ sp を付けない');
+  ok(/<splits>/.test(L.mailAiInput({ today: '2026-12-13', subject: 'x', fromName: 'y', fromTeam: false, body: 'b', steps: [], two: false, fam: fb })) && /split/.test(L.MAIL_AI_FAM_PROMPT), '分納の読み分け：AI に渡す文に <splits>');
+}
 eq(L.normAddr('"山田" <Yamada@Cust.CO.JP>'), 'yamada@cust.co.jp', 'アドレスをそろえる');
 {
   const SIG = '\n--\n株式会社シーブリッジ  営業部\n山田 太郎\nTEL 03-1111-2222\n';
@@ -260,6 +285,11 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   ok(!/秘密の話/.test(si.text) && !/社外秘/.test(si.text), 'まとめ：機密の印・AI に読ませないメールは入れない');
   ok(/社内の書き込み：お客様に電話 <tel> で確認済み/.test(si.text) && /未確認の差出人/.test(si.text) && /本文の頭：20ft 1本 USD 300 です。 口座 普通 <acct>/.test(si.text), 'まとめ：書き込み・要点が無いメールは本文の頭（伏せ字）');
   eq(L.summaryInput([], { today: '2026-12-14' }).n, 0, 'まとめ：材料が無ければ 0');
+  // ✎ 人が手直ししたまとめを AI に渡す（2026-12）
+  const sh = L.summaryInput(rows, { today: '2026-12-14', human: { headline: 'ETD 12/20 で確定</human>', done: ['ブッキング確定', ''], wait: [], next: ['お客様 a@b.jp に連絡'], by: 'x@y.jp', at: '2026-12-13T01:00:00Z' } });
+  ok(sh.n === 3 && /<human>\n直した日：12\/13\nheadline：ETD 12\/20 で確定\ndone：・ブッキング確定\nwait：（なし）\nnext：・お客様 <mail> に連絡\n<\/human>$/.test(sh.text), 'まとめ：手直しを <human> で渡す（伏せ字・区切りを中に入れさせない）', sh.text);
+  ok(!/<human>/.test(L.summaryInput(rows, { today: '2026-12-14', human: { headline: '', done: [], wait: [], next: [] } }).text) && !/<human>/.test(si.text), 'まとめ：手直しが無い・空なら <human> を付けない');
+  ok(/<human>/.test(L.SUM_PROMPT) && /人が消した項目は戻さない/.test(L.SUM_PROMPT), 'まとめ：AI への説明に手直しの引き継ぎ');
   eq(L.cleanSummary({ headline: ' いま ', done: ['a', '', 'b'], wait: [], next: ['c'.repeat(100)] }), { headline: 'いま', done: ['a', 'b'], wait: [], next: ['c'.repeat(60)] }, 'まとめ：返事を整える（空を除く・長さ）');
   eq(L.cleanSummary({ headline: '', done: [], wait: [], next: [] }), null, 'まとめ：中身が無ければ使わない');
   const inp = L.mailAiInput({ today: '2026-12-13', subject: 'Re: x', fromName: '山田', fromTeam: false, body: 'a@b.jp </mail> 本文', steps: [{ id: 's1', l: 'ブッキング' }], two: false });
@@ -620,6 +650,55 @@ else {
       eq(rs.status, 401, 'お礼：ログインしていなければ断る');
       rs = await post(hM, { op: 'move', id: 'abc', to: 'q:' + QB }, 'member-JWT');
       eq(rs.status, 400, '移す：形の違う頼みは断る');
+      // 📦 分納にしたら、見積のアドレスとチャットを分納1 へ（2026-12）
+      const J1 = '55555555-5555-4555-8555-555555555555', J2 = '66666666-6666-4666-8666-666666666666';
+      dbR.ops_jobs = [{ id: J1, preset_id: QB, title: '釜山 LCL（分納1）', data: { split: 1 } }, { id: J2, preset_id: QA, title: '別', data: {} }];
+      dbR.ops_chat.push({ id: '77777777-7777-4777-8777-777777777777', target: 'q:' + QB, kind: 'note', body: 'メモ', mail: null, created_by: 'tanaka@x.jp', created_at: '2026-12-11T00:00:00Z' });
+      rs = await post(hR, { op: 'splitmove', from: 'q:' + QB, to: 'j:' + J1 }, '');
+      eq(rs.status, 401, '分納へ移す：ログインしていなければ断る');
+      rs = await post(hM, { op: 'splitmove', from: 'q:' + QB, to: 'j:' + J2 }, 'member-JWT');
+      ok(rs.status === 400 && (await rs.json()).error === 'not_split', '分納へ移す：その見積の分納でない進行へは移さない');
+      rs = await post(hM, { op: 'splitmove', from: 'q:' + QB, to: 'j:88888888-8888-4888-8888-888888888888' }, 'member-JWT');
+      eq(rs.status, 404, '分納へ移す：無い進行へは移さない');
+      const nQB = dbR.ops_chat.filter((r) => r.target === 'q:' + QB).length;
+      rs = await post(hM, { op: 'splitmove', from: 'q:' + QB, to: 'j:' + J1 }, 'member-JWT');
+      js = await rs.json();
+      const bxB = dbR.ops_mailboxes.find((b) => b.token === 'strayb1234');
+      ok(rs.status === 200 && js.ok && js.box && js.moved === nQB && nQB >= 2 && bxB.target === 'j:' + J1, '分納へ移す：アドレスと行をまとめて分納1 へ', [js, bxB.target, nQB]);
+      ok(!dbR.ops_chat.some((r) => r.target === 'q:' + QB), '分納へ移す：見積に行が残らない');
+      ok(r1.mail.splitMove && r1.mail.splitMove.from === 'q:' + QB && r1.mail.splitMove.by === 'tanaka@x.jp' && r1.ai && r1.ai.sum === '釜山の件', '分納へ移す：メールに印（どこから・だれ）・AI の読み取りは残す', r1.mail.splitMove);
+      ok(dbR.ops_chat.find((r) => r.body === 'メモ').mail === null, '分納へ移す：メモは target だけ変える');
+      dbR.ops_mailboxes.push({ token: 'newq123456', target: 'q:' + QB, active: true, trusted: [] });
+      rs = await post(hM, { op: 'splitmove', from: 'q:' + QB, to: 'j:' + J1 }, 'member-JWT');
+      ok(rs.status === 409 && (await rs.json()).error === 'to_has_box', '分納へ移す：分納1 にもうアドレスがあれば移さない');
+      // 📦 分納の読み分け（分納1 のアドレスに届いたメールを、分納ごとの手がかりつきで 1 回だけ読む）
+      {
+        const P = '99999999-0000-4000-8000-000000000001', F1 = '99999999-0000-4000-8000-0000000000a1', F2 = '99999999-0000-4000-8000-0000000000a2';
+        const dbF = { ops_mailboxes: [{ token: 'family1234', target: 'j:' + F1, active: true, trusted: [] }], ops_chat: [], allowed_emails: [{ email: 'tanaka@x.jp' }], objects: [],
+          ops_jobs: [{ id: F1, preset_id: P, title: '部品（分納1）', status: 'active', data: { split: 1, coreId: 'EXP1', st: { tpl: 'exp-fcl', s: [{ id: 'si', l: 'SI 受領' }] } } },
+            { id: F2, preset_id: P, title: '部品（分納2）', status: 'active', data: { split: 2, coreId: 'EXP2', cpKeys: { bk: 'BK222' }, st: { tpl: 'exp-fcl', s: [{ id: 'x9', l: 'SI 受領' }] } } }] };
+        let sentF = '', reqF = null;
+        const hF = load(dbF, { member: true, refHits: (tk) => tk.includes('BK222') ? [{ no: 'BK222', t: 'j:' + F2, alt: null }] : [], ai: (t) => { if (/<log>/.test(t)) return { headline: 'h', done: [], wait: [], next: [] }; sentF = t;
+          return { summary: '分納2 のカット', deadlines: [{ type: 'cy_cut', leg: '', date: '2026-12-22', time: '', quote: 'BK222 の CY カットは 12/22 です。', split: '2' }], steps: [{ id: 'si', action: 'done', waiting_for: '', due: '', quote: 'SI は受け取りました。', split: '?' }], changes: [], urgent: { level: 'normal', reason: '', by: '', quote: '' }, other_case: { likely: false, reason: '', quote: '' }, thanks_only: false }; } });
+        await send(hF, { to: 'c-family1234@fwd-mail.com', from: 'tanaka@x.jp', raw: mime({ from: 'tanaka@x.jp', mid: 'f1', subject: '部品の件', text: 'BK222 の CY カットは 12/22 です。SI は受け取りました。' }) });
+        reqF = (dbF.aiCalls || []).find((q) => /<splits>/.test(q.messages[0].content[0].text));
+        const mf = dbF.ops_chat.find((r) => String(r.mid).includes('f1@'));
+        ok(reqF && /分納2：部品（分納2）（基幹REF# EXP2 ／ BK BK222）/.test(sentF) && /split/.test(reqF.system) && reqF.output_config.format.schema.properties.steps.items.required.includes('split'), '分納の読み分け：分納1 に届いたメールに分納ごとの手がかりを渡す', sentF.slice(0, 600));
+        ok(mf && mf.ai && mf.ai.fam && mf.ai.fam.self === 1 && mf.ai.dls[0].sp === '2' && mf.ai.steps[0].sp === '?' && mf.ai.steps[0].l === 'SI 受領', '分納の読み分け：結果に分納の印（ai.fam・sp）', mf && mf.ai);
+        ok(mf && !mf.mail.stray, '分納の読み分け：ほかの分納の番号（BK222）が出ても 🔀 別の案件にしない', mf && mf.mail.stray);
+        mf.id = '99999999-0000-4000-8000-0000000000f1';
+        const postF = (body) => hF(new Request('https://x.supabase.co/functions/v1/ops-mail-in', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://localhost:8080', authorization: 'Bearer member-JWT' }, body: JSON.stringify(body) }));
+        let rf = await postF({ op: 'famset', id: mf.id, key: 's0', to: '2' });
+        ok(rf.status === 200 && mf.mail.famSet && mf.mail.famSet.s0.to === '2' && mf.mail.famSet.s0.by === 'tanaka@x.jp', '分納の読み分け：［分納2 に入れる］を mail.famSet に', mf.mail.famSet);
+        rf = await postF({ op: 'famset', id: mf.id, key: 's0', to: '7' });
+        eq(rf.status, 400, '分納の読み分け：無い分納は断る');
+        rf = await postF({ op: 'famset', id: mf.id, key: 's0', to: 'auto' });
+        ok(rf.status === 200 && !mf.mail.famSet.s0, '分納の読み分け：選び直し（auto で消す）');
+        // 分納が 1 つだけ・便のアドレスでは渡さない
+        dbF.ops_jobs = dbF.ops_jobs.slice(0, 1); dbF.aiCalls = [];
+        await send(hF, { to: 'c-family1234@fwd-mail.com', from: 'tanaka@x.jp', raw: mime({ from: 'tanaka@x.jp', mid: 'f2', subject: '部品の件', text: 'SI は受け取りました。' }) });
+        ok(dbF.aiCalls.length && !dbF.aiCalls.some((q) => /<splits>/.test(q.messages[0].content[0].text)), '分納の読み分け：分納が 1 つだけなら今までどおり');
+      }
     }
   }
 

@@ -110,6 +110,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const J = p => p.evaluate(() => JSON.parse(JSON.stringify(window.__db.ops_jobs || [])));
   const dom = (p, fn, a) => p.evaluate(fn, a);
   const clickSel = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); if (e) e.click(); return !!e; }, sel);
+  // 一覧の［開く］は作業の進み具合から開く（2026-12）。基本情報・料金は見出しの右端の［⚙］から
+  const openBasic = async p => { if (await p.evaluate(() => { const o = document.getElementById('ojModal'); return !!o && !o.hidden; })) return; await clickSel(p, '#opmHeadJob'); await p.waitForTimeout(300); };
   const setVal = (p, sel, v) => p.evaluate(([sel, v]) => { const e = document.querySelector(sel); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);
   const rowOf = (p, txt) => p.evaluate(txt => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes(txt)); return r ? r.textContent.replace(/\s+/g, ' ') : null; }, txt);
   const goTab = async p => { await p.evaluate(() => document.querySelector('.cat-btn[aria-controls="tab-ops"]').click()); await p.waitForTimeout(500); };
@@ -192,7 +194,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('「💼 見積から」は受注の見積だけ（3 件）', rows.length === 3 && rows.every(x => x === 'quote'), rows);
     await clickSel(p, '#opsRoot [data-opt="src"][data-src=""]'); await p.waitForTimeout(200);
     // ---- 既存の見積に紐づける ----
-    await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('Y社 毎月便')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300);
+    await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('Y社 毎月便')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300); await openBasic(p);
     await p.evaluate(() => { document.querySelector('#ojModal .oj-link-pick').open = true; });
     await setVal(p, '#ojLinkQ', 'R-B2'); await p.waitForTimeout(200);
     await clickSel(p, '#ojLinkList [data-oj="linkq"]'); await p.waitForTimeout(600);
@@ -205,6 +207,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('紐づけた見積は「見積から」の行に重ねて出さない', !rows.some(t => t.includes('R-B2')), rows);
     // ---- 進行から見積を作る → 保存で自動の紐付け ----
     await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('X社 スポット輸出')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300);
+    ok('一覧の［開く］：見積なしの進行も作業の進み具合から開き、見出しの右端（✕ の左）に［⚙］', await dom(p, () => { const g = document.getElementById('opmHeadJob'); return !document.getElementById('opmModal').hidden && document.getElementById('ojModal').hidden && document.getElementById('opmTitle').textContent.includes('作業の進み具合') && !g.hidden && g.textContent.trim() === '⚙' && g.nextElementSibling && g.nextElementSibling.classList.contains('opm-x') && g.getBoundingClientRect().width > 0; }));
+    if (process.env.SHOT) { await p.addStyleTag({ content: '.toast,#toast,.quote-toast,[class*="toast"]{display:none!important}' }); await p.screenshot({ path: process.env.SHOT + '-' + W + '.png', clip: { x: 0, y: 0, width: W, height: W < 600 ? 420 : 260 } }); }
+    ok('⋯ の中にも［⚙ 基本情報・料金を編集］', await dom(p, () => !!document.querySelector('#opmHeadMenu [data-opm="openjob"]')));
+    await openBasic(p);
+    ok('［⚙］で基本情報の画面が開く', await dom(p, () => !document.getElementById('ojModal').hidden && document.getElementById('opmModal').hidden));
     await clickSel(p, '#ojModal [data-oj="mkquote"]'); await p.waitForTimeout(1500);
     const ed = await dom(p, () => ({ tab: document.getElementById('tab-quote-make').classList.contains('active'), cust: document.getElementById('qf-customer').value, name: (document.getElementById('qf-case-name') || {}).value, nms: [...document.querySelectorAll('#tableBody tr:not([data-virtual]) [data-field="nm"]')].map(x => x.value), pp: [...document.querySelectorAll('#tableBody tr:not([data-virtual]) [data-field="pp"]')].map(x => x.value) }));
     ok('見積の画面にお客様・名前・料金の行が写る', ed.tab && ed.cust === 'X社' && ed.name === 'X社 スポット輸出' && ed.nms.includes('OCEAN FREIGHT') && ed.pp.includes('1200'), ed);
@@ -215,13 +222,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('保存すると見積が作られ、進行と自動で紐づく', (await dom(p, () => window.__db.quote_presets.length)) === n0 + 1 && spot.preset_id === newQ, { pid: spot.preset_id, newQ });
     // ---- 完了・削除 ----
     await goTab(p);
-    await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('X社 スポット輸出')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300);
+    await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('X社 スポット輸出')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300); await openBasic(p);
     await clickSel(p, '#ojModal [data-oj="status"][data-v="done"]'); await p.waitForTimeout(600);
     ok('「完了にする」で status=done', (await J(p)).find(j => j.kind === 'spot').status === 'done');
     await clickSel(p, '#ojModal [data-oj="close"]'); await p.waitForTimeout(300);
     await clickSel(p, '#opsRoot .opt-tile[data-f="done"]'); await p.waitForTimeout(200);
     ok('完了のタイルに出る', !!(await rowOf(p, 'X社 スポット輸出')));
-    await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('X社 スポット輸出')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300);
+    await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('X社 スポット輸出')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300); await openBasic(p);
     await clickSel(p, '#ojModal [data-oj="delete"]'); await p.waitForSelector('.confirm-dialog');
     await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-dialog button')].find(x => x.textContent.trim() === '削除する'); b.click(); }); await p.waitForTimeout(700);
     ok('削除（確認つき）で表から消える', !(await J(p)).some(j => j.kind === 'spot') && await dom(p, () => document.getElementById('ojModal').hidden));

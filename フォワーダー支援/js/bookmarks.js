@@ -549,6 +549,7 @@ function _bmRenderList(rows) {
         <span class="bm-pill bm-pill-add" data-bm-add="${name === '汎用' ? '' : escHtml(name)}" data-bm-type="${escHtml(type)}">＋ 追加</span>
       </div>
       ${contactRow}
+      ${(name !== '汎用' && typeof window.maBmTileHtml === 'function') ? window.maBmTileHtml(name) : ''}
       ${(name !== '汎用' && typeof window.cpolTileHtml === 'function') ? window.cpolTileHtml(name) : ''}
       ${relRow}
     </div>`;
@@ -1771,8 +1772,10 @@ window.bmShowForCarrier = async function (name, ev) {
         ? `<a class="sv-bm-chip" data-bm-click="${escHtml(b.id)}" href="${escHtml(SharedFmt.httpUrl(b.url))}" target="_blank" rel="noopener" title="${tip}">${escHtml(b.label || b.url)}</a>`
         : `<span class="sv-bm-chip" data-bm-click="${escHtml(b.id)}" title="${tip}">${escHtml(b.label || '')}</span>`);
   }).join('');
+  // 🚢 船会社の代理店（js/master-agency.js）：代理している船会社／日本の代理店
+  const maHtml = typeof window.maBmPopHtml === 'function' ? window.maBmPopHtml(name) : '';
   done((chips ? `<div class="sv-bm-pop-chips">${chips}</div>` : '<span class="sv-bm-pop-note">まだブックマークがありません。</span>') +
-    cpolHtml +
+    maHtml + cpolHtml +
     `<div class="sv-bm-pop-foot"><button type="button" class="sv-bm-pop-add" data-bm-name="${escHtml(name)}" ` +
     `onclick="var n=this.dataset.bmName;bmHideForCarrier();openAddBmModal({carrier:n})">＋ ブックマークを追加</button></div>`);
 };
@@ -1803,6 +1806,9 @@ window.closeBmRename   = closeBmRename;
 window.bmDoRename      = bmDoRename;
 window.bmEnsureRelLoaded = bmEnsureRelLoaded;
 window.bmGetRelated      = bmGetRelated;
+window.bmEnsureRelLoaded = bmEnsureRelLoaded;
+window.bmRelAll          = () => _bmRelAll.slice();
+window.bmRerender        = () => { if (document.getElementById('bmListWrap')) _bmApply(); };
 window.openBmRelation    = openBmRelation;
 window.closeBmRelation   = closeBmRelation;
 window.bmDoAddRelation   = bmDoAddRelation;

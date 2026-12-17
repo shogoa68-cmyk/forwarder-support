@@ -1817,7 +1817,11 @@
       { key: 'website', label: 'ウェブサイト（URL）', link: true, placeholder: '例）https://example.com' },
       // 種別（複数選べる。ひな形のほか、自由に追加した種別はチーム内で候補に出る）
       { key: 'svTypes', label: 'サブコン種別', tags: true, addPlaceholder: '種別を追加（例：トラック手配）',
-        presets: ['通関業者', '倉庫業者', '運送業者', 'FCL CARRIER', 'LCL CARRIER', 'AIR CARRIER', 'RORO CARRIER', '在来船 CARRIER', '海外代理店', '保険会社', 'サーベイヤー'] },
+        presets: ['通関業者', '倉庫業者', '運送業者', 'FCL CARRIER', 'LCL CARRIER', 'AIR CARRIER', 'RORO CARRIER', '在来船 CARRIER', '船会社代理店', '海外代理店', '保険会社', 'サーベイヤー'] },
+      // 船会社の代理店（2026-12・js/master-agency.js）：船会社の本社の国／この会社が代理している船会社／（船会社なら）日本の代理店
+      { key: 'hqCountry', label: '本社の国（船会社・航空会社のとき）', country: true, placeholder: '例）中国（「中国船会社 ○○ の日本総代理店」の肩書きに使います）' },
+      { key: 'agencyOf', label: '🚢 代理している船会社', agency: true },
+      { key: '_agents', label: '🇯🇵 日本での代理店', agentsView: true },
       _AREAS_FIELD,
       _GROUP_FIELD,
       _CONTACTS_FIELD,
@@ -1832,6 +1836,28 @@
       _AREAS_FIELD,
       _GROUP_FIELD,
       _CONTACTS_FIELD,
+    ],
+    // 単位（2026-12）：コンテナの種類＝見積の［🔗 本数と連動］で、この単位の明細の数量をどのコンテナの本数にそろえるか（js/quote/ctn-link.js）
+    un: [
+      { key: 'ctnType', label: 'コンテナの種類（本数と連動）', options: [
+        { value: '',       label: '（自動：書き方から読む。20\'GP・40\'・CNTR など）' },
+        { value: 'none',   label: '連動しない' },
+        { value: 'all',    label: 'コンテナ全部の本数' },
+        { value: 'TEU',    label: 'TEU（20\'＝1・40\'/45\'＝2）' },
+        { value: "20'",    label: "20' 全部（GP・RF・OT・FR）" },
+        { value: "40'",    label: "40' 全部（GP・HQ・RF・OT・FR）" },
+        { value: "45'",    label: "45' 全部" },
+        { value: "20'GP",  label: "20'GP" },
+        { value: "40'GP",  label: "40'GP" },
+        { value: "40'HQ",  label: "40'HQ" },
+        { value: "45'HC",  label: "45'HC" },
+        { value: "20'RF",  label: "20'RF" },
+        { value: "40'RF",  label: "40'RF" },
+        { value: "20'OT",  label: "20'OT" },
+        { value: "40'OT",  label: "40'OT" },
+        { value: "20'FR",  label: "20'FR" },
+        { value: "40'FR",  label: "40'FR" },
+      ] },
     ],
     // 港の「国」（国コードで保存・表示は日本語名。POL/POD の国ごとの情報の土台。data/countries.js の候補から選ぶ）
     // ICD（インランドデポ）：インドの内陸通関拠点など。国で絞って、幹線輸送のPODがその国のときに候補に出す（js/icd.js）

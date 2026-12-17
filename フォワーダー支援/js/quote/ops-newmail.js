@@ -77,7 +77,7 @@
     const c = client(); if (!c) return null;
     const since = new Date(Date.now() - DAYS * 864e5).toISOString();
     const q = cols => c.from('ops_chat').select(cols).eq('kind', 'mail').gte('created_at', since).order('created_at', { ascending: false }).limit(300);
-    const COLS = 'id,target,kind,created_at,msubj:mail->>subject,mname:mail->>name,mfrom:mail->>from,mto:mail->to,mcc:mail->cc,murg:mail->urg,aurg:ai->urg,mack:mail->ack,mackset:mail->ackSet,aack:ai->ack,mfiles:mail->files,mpay:mail->pay,mstray:mail->stray,mstrayok:mail->strayOk,mmoved:mail->moved,aother:ai->other';
+    const COLS = 'id,target,kind,created_at,msubj:mail->>subject,mname:mail->>name,mfrom:mail->>from,mto:mail->to,mcc:mail->cc,murg:mail->urg,aurg:ai->urg,mack:mail->ack,mackset:mail->ackSet,aack:ai->ack,mfiles:mail->files,mpay:mail->pay,mstray:mail->stray,mstrayok:mail->strayOk,mmoved:mail->moved,msplit:mail->splitMove->>from,aother:ai->other';
     let r = await q(COLS + S.doneCols);
     // 対応の記録の列（⑥ urgent_ack・⑧ handled）がまだ無ければ、無しで読み直す
     if (r.error && S.doneCols && (r.error.code === '42703' || /handled|urgent_ack/.test(r.error.message || ''))) { S.doneCols = /handled/.test(r.error.message || '') ? ',urgent_ack' : ''; r = await q(COLS + S.doneCols); }
@@ -96,7 +96,9 @@
       const R = S.reads || {}, unr = r => (R['!' + r.id] || 0) > readAt(r.target);
       // 🙏 お礼・了解だけのメールは新着・通知に数えない（2026-12・チャットでは畳んで 1 行に）
       const mine = rows.filter(r => (!r.kind || r.kind === 'mail') && r.target && !isTeam(r) && !isAck(r));
-      const isNew = r => unr(r) || (ms(r.created_at) > readAt(r.target) && !r.handled && !r.urgent_ack);
+      // 📦 分納にしたとき見積から分納1 へ移したメールは、見積のほうで読んだ時刻も既読として引き継ぐ
+      const rAt = r => { const sp = r.msplit || (r.mail && r.mail.splitMove && r.mail.splitMove.from); return Math.max(readAt(r.target), sp ? readAt(sp) : 0); };
+      const isNew = r => unr(r) || (ms(r.created_at) > rAt(r) && !r.handled && !r.urgent_ack);
       const list = mine.filter(isNew);
       notifyNew(list);
       S.list = list;
@@ -173,8 +175,10 @@
       const n = S.list.length;
       b.hidden = (!n && !S.old.length) || !loggedIn();   // 新着が無くても、最近読んだメールがあれば［✉］を残す（見返せるように）
       b.classList.toggle('is-zero', !n);
-      b.textContent = n ? '✉ 新着 ' + n : '✉';
+      // 狭い画面（400px 以下）は「新着」の言葉だけ隠して「✉ 2」（2026-12・以前は📣の絵になり件数も消えていた）
+      b.innerHTML = n ? '✉<span class="hdr-w"> 新着</span> ' + n : '✉';
       b.title = n ? '新しく届いたメールが ' + n + ' 通あります' : '新着はありません（最近読んだメールを見返せます）';
+      b.setAttribute('aria-label', n ? '新着メール ' + n + ' 通' : '新着メール（最近読んだメール）');
     }
     paintChips();
     if (S.open) renderPop();

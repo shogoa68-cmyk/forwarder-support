@@ -83,5 +83,23 @@ const row = (ai, o) => Object.assign({ id: 'c1', created_at: NOW, from: 'yamada@
   A.apply(two, row({ dls: [{ k: 'eta', g: 1, d: '2027-01-05', q: '復路 ETA 1/5' }] }), { now: NOW });
   ok(!two.s[0].dk && two.s[1].dk === 'e1' && two.s[1].due === '2027-01-05', '⛓ 往復の案件は同じ側の作業とだけつなぐ', two.s);
 }
+{ // 📦 分納の読み分け：famPlan／famOpen
+  const ai = { fam: { self: 1, ns: [1, 2] }, dls: [{ k: 'cy_cut', g: -1, d: '2026-12-22', q: 'a', sp: '2' }, { k: 'eta', g: -1, d: '2027-01-05', q: 'b', sp: 'all' }, { k: 'etd', g: -1, d: '2026-12-25', q: 'c', sp: '?' }],
+    steps: [{ id: 's1', l: '【往路】SI 受領', a: 'done', q: 'd', sp: '1' }, { id: 's1', l: '【往路】SI 受領', a: 'done', q: 'e', sp: '2' }, { id: 's2', l: '通関', a: 'done', q: 'f', sp: '2' }] };
+  const m1 = { n: 1, st: { s: [{ id: 's1', l: '【往路】SI 受領' }] } }, m2 = { n: 2, st: { s: [{ id: 'x9', l: 'SI 受領' }] } };
+  let p = A.famPlan({ id: 'c9', ai }, [m1, m2], {});
+  const p1 = p.find(x => x.n === 1), p2 = p.find(x => x.n === 2);
+  ok(p.length === 2 && p1.id === 'c9' && p1.dls.map(x => x.k).join() === 'eta' && p1.steps.map(x => x.id + x.q).join() === 's1d', '分納：分納1 には 1 と all だけ', p1);
+  ok(p2.id === 'c9' && p2.dls.map(x => x.k).join() === 'cy_cut,eta' && p2.steps.map(x => x.id + x.q).join() === 'x9e', '分納：分納2 は作業を同じ名前（往路の印を除く）の x9 に置き換え・名前の無い作業は入れない', p2);
+  ok(A.famOpen(ai, {}).join() === 'd2', '分納：だれも決めていない ? は d2');
+  p = A.famPlan({ id: 'c9', ai }, [m1, m2], { d2: { to: '2' } });
+  const r2 = p.find(x => x.n === 2 && x.id === 'c9~d2');
+  ok(r2 && r2.dls.length === 1 && r2.dls[0].k === 'etd' && !p.some(x => x.n === 1 && x.id === 'c9~d2') && A.famOpen(ai, { d2: { to: '2' } }).length === 0, '分納：人が決めた ? は「id~d2」で分納2 へ', p);
+  ok(!A.famPlan({ id: 'c9', ai }, [m1, m2], { d2: { to: 'none' } }).some(x => /~/.test(x.id)), '分納：［入れない］はどこにも入れない');
+  ok(A.famPlan({ id: 'c9', ai: { dls: [], steps: [] } }, [m1], {}).length === 0, '分納：fam が無ければ何もしない');
+  const st2 = JSON.parse(JSON.stringify(m2.st)); st2.tpl = 'exp-fcl'; st2.dl = [{ id: 'q1', k: 'cy_cut', d: '' }];
+  A.apply(st2, row({ dls: p2.dls, steps: p2.steps }, { id: p2.id }), { now: NOW, mkDlId: () => 'qn' });
+  ok(st2.dl.find(x => x.id === 'q1').d === '2026-12-22' && st2.s[0].d === true && st2.mx.includes('c9'), '分納：分けた結果を apply で分納2 に入れられる', st2);
+}
 console.log(`\n${fail ? '❌' : '✅'} ops-ai：${pass} 件 OK / ${fail} 件 NG`);
 process.exit(fail ? 1 : 0);

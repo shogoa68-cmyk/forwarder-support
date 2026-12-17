@@ -64,6 +64,7 @@
   function rowOutReason(tr) {
     if (rowIncotermsMismatch(tr)) return 'incoterms';
     if (rowCondMismatch(tr)) return 'condition';
+    if (typeof window.ctnLinkOut === 'function' && window.ctnLinkOut(tr)) return 'container';   // 本数と連動（ctn-link.js）でその種類が 0 本
     if (rowRouteMismatch(tr)) return 'route';
     return _rowOutOfPeriod(tr) ? 'period' : '';
   }
@@ -1460,6 +1461,13 @@
           rEl.textContent = types.slice(0, 2).join('・') + (types.length > 2 ? ' ほか' + (types.length - 2) : '');
           rEl.title = isAg ? '代理店のマスターに登録されている会社です' : 'サブコンの役割（マスターの種別）：' + types.join('・'); rEl.hidden = false;
         } else if (rEl) rEl.hidden = true;
+        // 🚢 船会社の代理店（js/master-agency.js）：「SITC 日本総代理店」／船会社なら「日本の代理店：○○」
+        const ag = reg && !isAg && typeof window.maHeaderChip === 'function' ? window.maHeaderChip(r.canon) : null;
+        let aEl = hdr.querySelector('.sv-hdr-agency');
+        if (ag) {
+          if (!aEl) { aEl = document.createElement('span'); aEl.className = 'sv-hdr-agency'; (hdr.querySelector('.sv-hdr-role') || hdr.querySelector('.sv-hdr-group') || detBtn).after(aEl); }
+          aEl.textContent = ag.text; aEl.title = ag.title; aEl.hidden = false;
+        } else if (aEl) aEl.hidden = true;
       }
       if (bmBtn) {
         const rec = reg && typeof window.mdGetCanon === 'function' ? window.mdGetCanon('sv', v) : null;

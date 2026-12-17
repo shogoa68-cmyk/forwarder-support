@@ -74,6 +74,7 @@
 <link rel="stylesheet" href="css/quote-week.css">
 <link rel="stylesheet" href="css/ops-progress.css">
 <link rel="stylesheet" href="css/ops-mail.css">
+<link rel="stylesheet" href="css/bm-quick.css">
 <link rel="stylesheet" href="css/ops-mail-editor.css">
 <link rel="stylesheet" href="css/ops-labels.css">
 <link rel="stylesheet" href="css/ops-61.css">
@@ -91,6 +92,7 @@
   <link rel="stylesheet" href="css/route-cards.css">
 <link rel="stylesheet" href="css/group-header-b.css">
 <link rel="stylesheet" href="css/cost-a.css">
+<link rel="stylesheet" href="css/ctn-link.css">
 <link rel="stylesheet" href="css/cat-colors.css">
 <link rel="stylesheet" href="css/tax-mark.css">
 <link rel="stylesheet" href="css/design-polish.css">
@@ -101,6 +103,8 @@
 <link rel="stylesheet" href="css/return-nav.css">
 <link rel="stylesheet" href="css/ux.css">
 <link rel="stylesheet" href="css/cancel-policy.css">
+<link rel="stylesheet" href="css/master-agency.css">
+<link rel="stylesheet" href="css/filing-factcheck.css">
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
    ?theme=industry / ?theme=classic のURLパラメータでも一時的に切替可（localStorage に保存される）。 */
@@ -1623,6 +1627,9 @@
         <div class="help-tip">⚠️ 提出遅延・不備はリリース拒否・罰則の対象。実務では複数制度（AMS＋ISF など）が同時に課されるケースが多いため、案件ごとに必要制度のチェックリストを作成してください。</div>
       </div>
     </details>
+
+    <!-- 🔎 AI ファクトチェック（js/filing-factcheck.js・結果は表 fact_checks＝docs/sql/filing-fact-check.sql） -->
+    <div class="card ffc-card" id="ffcCard" aria-live="polite"></div>
 
     <!-- 制度概要一覧 -->
     <div class="card">
@@ -4042,6 +4049,7 @@
         <p class="section-desc">この見積もりで当社が担当する作業範囲（業務の範囲）を記述します。当面は自由入力です。お客様への出力反映は今後対応予定。</p>
         <input type="hidden" id="qf-multi-out" value="">
         <input type="hidden" id="qf-subtotal-mode" value="">
+        <input type="hidden" id="qf-ctn-link" value=""><!-- 明細の数量をコンテナ本数に連動（''＝単価見積／'1'＝本数と連動・js/quote/ctn-link.js） -->
         <input type="hidden" id="qf-pattern-names" value="">
         <input type="hidden" id="qf-doc-total" value="">
         <input type="hidden" id="qf-doc-inco" value="">
@@ -5312,6 +5320,7 @@
 <script src="shared/format.js"></script>
 <script src="shared/storage.js"></script>
 <script src="shared/ui-utils.js"></script>
+<script src="js/modal-guard.js"></script>
 <script src="shared/calc.js"></script>
 <script src="data/carriers.js"></script>
 <script src="data/countries.js"></script>
@@ -5404,14 +5413,18 @@
 <script src="js/quote/pt-route-link.js"></script>
 <script src="js/quote/bulk-valid.js"></script>
 <script src="js/quote/cost-a.js"></script>
+<script src="js/quote/ctn-link.js"></script>
 <script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>
 <script src="js/quote/packing-import.js"></script>
 <script src="js/tweaks.js"></script>
 <script src="js/ui-mode.js"></script>
 <script src="js/bookmarks.js"></script>
+<script src="js/bm-quick.js"></script>
 <!-- 📜 船会社のキャンセル規定（リンク集の会社カード・AI で表に要約）。js/cancel-policy.js・SQL は docs/sql/carrier-cancel-policies.sql -->
 <script src="js/cancel-policy.js"></script>
+<!-- 🔎 ファイリングルールの AI ファクトチェック（管理者だけ実行・結果と実行日はチームで共有）。SQL は docs/sql/filing-fact-check.sql -->
+<script src="js/filing-factcheck.js"></script>
 <script src="js/calendar.js"></script>
 <!-- 🤖 お知らせの文・画像から日付を読み取って、カレンダー・進行管理の締め切りへ登録する（js/cal-ai.js） -->
 <script src="js/cal-ai.js"></script>
@@ -5485,6 +5498,8 @@
 <script src="js/customer-card.js"></script>
 <script src="js/master-tabs.js"></script>
 <script src="js/master-twin.js"></script>
+<!-- 🚢 船会社の代理店（日本総代理店など）をサブコンのマスターで表す・SQL 不要 -->
+<script src="js/master-agency.js"></script>
 <script src="js/master-agent.js"></script>
 <script src="js/mail-addr.js"></script>
 <script src="js/master-card.js"></script>

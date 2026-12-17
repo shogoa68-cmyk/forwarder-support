@@ -1,0 +1,52 @@
+/* ⭐ よく使うリンク（クイックアクセス・2026-12・js/bm-quick.js） */
+.hdr-bmq { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 5px 12px; border-radius: 999px;
+  border: 1px solid #f0c64a; background: #fff8dc; color: #7a5200; font: inherit; font-size: var(--fs-13, 13px); font-weight: 700; white-space: nowrap; cursor: pointer; }
+.hdr-bmq:hover { background: #ffefb0; }
+.hdr-bmq:focus-visible { outline: 2px solid #f5b800; outline-offset: 2px; }
+.hdr-bmq[hidden] { display: none !important; }
+:where(html.theme-industry) .hdr-bmq { border-radius: 0; }
+@media (max-width: 400px) { .hdr-bmq { padding: 5px 9px; } .hdr-bmq .hdr-w { display: none; } }
+
+.bmq-pop { position: absolute; z-index: 9500; width: min(460px, calc(100vw - 16px)); max-height: min(75vh, 620px); display: flex; flex-direction: column;
+  background: #fff; color: #17212b; border: 1px solid #c5d0dc; border-radius: 12px; box-shadow: 0 12px 32px rgba(10,30,60,.22); font-size: 14px; overflow: hidden; }
+.bmq-pop[hidden] { display: none; }
+.bmq-grab { display: none; }
+.bmq-h { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px 14px; }
+.bmq-x { border: 0; background: none; font-size: 16px; cursor: pointer; min-width: 36px; min-height: 36px; color: #5a6878; }
+.bmq-s { padding: 0 12px 8px; }
+.bmq-q { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; border: 1px solid #c5d0dc; border-radius: 8px; padding: 6px 10px; min-height: 38px; }
+.bmq-q:focus { outline: 2px solid #2f5d86; outline-offset: 0; }
+.bmq-chips { display: flex; gap: 6px; padding: 0 12px 8px; overflow-x: auto; border-bottom: 1px solid #e3e8ee; }
+.bmq-chip { flex: none; font: inherit; font-size: 12px; border: 1px solid #c5d0dc; border-radius: 999px; padding: 3px 10px; min-height: 30px; background: #fff; color: #17212b; cursor: pointer; }
+.bmq-chip[aria-pressed="true"] { background: #2f5d86; border-color: #2f5d86; color: #fff; }
+.bmq-list { overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px 8px; flex: 1 1 auto; }
+.bmq-sec h4 { margin: 8px 6px 4px; font-size: 12px; color: #5a6878; font-weight: 700; }
+.bmq-sec-case h4 { color: #2f5d86; }
+.bmq-l { list-style: none; margin: 0; padding: 0; }
+.bmq-i { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 4px; border-radius: 8px; }
+.bmq-i:hover { background: #f0f5fa; }
+.bmq-pin { border: 0; background: none; cursor: pointer; font-size: 17px; line-height: 1; color: #b9c2cc; min-width: 32px; min-height: 36px; }
+.bmq-pin.is-on { color: #f5b800; }
+.bmq-pin:hover { color: #f5b800; }
+.bmq-a { display: block; padding: 7px 4px; min-height: 36px; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 6px; }
+.bmq-a:focus-visible { outline: 2px solid #2f5d86; outline-offset: -2px; background: #eaf1f8; }
+.bmq-a:hover .bmq-lb { text-decoration: underline; }
+.bmq-fn { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; background: #e6eef6; color: #2f5d86; margin-right: 6px; vertical-align: 1px; }
+.bmq-car { font-weight: 700; }
+.bmq-lb { color: #3a4756; }
+.bmq-cnt { font-size: 12px; color: #7a8898; white-space: nowrap; padding-right: 6px; font-variant-numeric: tabular-nums; }
+.bmq-none, .bmq-more { color: #5a6878; margin: 10px 8px; font-size: 13px; }
+.bmq-f { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 10px; padding: 8px 14px; border-top: 1px solid #e3e8ee; font-size: 12px; color: #5a6878; }
+.bmq-f a { color: #2f5d86; font-weight: 700; text-decoration: none; }
+.bmq-f kbd { font: inherit; font-size: 11px; border: 1px solid #c5d0dc; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #f7f9fb; }
+
+/* スマホ：下から出るシート */
+@media (max-width: 600px) {
+  .bmq-pop { position: fixed; left: 0; right: 0 !important; bottom: 0; top: auto !important; width: auto; max-height: 75vh; border-radius: 14px 14px 0 0; border-bottom: 0;
+    box-shadow: 0 -8px 24px rgba(0,0,0,.18); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .bmq-grab { display: block; width: 40px; height: 4px; background: #ccd3dc; border-radius: 3px; margin: 8px auto 0; }
+  .bmq-a { min-height: 44px; padding: 11px 4px; }
+  .bmq-pin { min-height: 44px; min-width: 40px; }
+  .bmq-i { grid-template-columns: 40px minmax(0, 1fr) auto; }
+  .bmq-f span { display: none; }
+}

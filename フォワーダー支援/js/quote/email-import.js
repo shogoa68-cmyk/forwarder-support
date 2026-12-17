@@ -365,7 +365,13 @@
     return m ? (m[1].toUpperCase() === 'RMB' ? 'CNY' : m[1].toUpperCase()) : '';
   }
   // 表の単位のセルの「PER CNTR」「per BL」は「PER」を外す（「PERIOD」などの語は変えない）
-  const _tblUnit = c => String(c || '').replace(/^per\s+(?=\S)/i, '').trim();
+  //  セルがサイズ＋種類だけ（「40' DC」「20 FT DRY/HQ」）なら「40'GP」「20'GP/HC」にそろえる（金額の直前のサイズと同じ読み方）
+  const _TBL_SIZE_RE = /^(20|40|45)\s*(?:['’‘]|FT)\s*(DRY|DV|DC|GP|HC|HQ)(?:\s*(?:,|&|\/)\s*(DRY|DV|DC|GP|HC|HQ))?$/i;
+  const _tblUnit = c => {
+    const u = String(c || '').replace(/^per\s+(?=\S)/i, '').trim(), m = u.match(_TBL_SIZE_RE);
+    if (!m) return u;
+    return m[1] + "'" + [_sizeType(m[2]), m[3] && _sizeType(m[3])].filter((v, i, a) => v && a.indexOf(v) === i).join('/');
+  };
   function _tableRow(cells, cols) {
     const plain = s => /^[\d,]+(?:\.\d+)?$/.test(s) ? _num(s) : null;
     let name = '', qty = null, unit = '', note = '', price = null, ccy = '', amt = null;

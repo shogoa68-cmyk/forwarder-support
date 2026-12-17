@@ -772,3 +772,54 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-ack { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 22px 0; padding: 6px 10px; border-radius: 8px; background: #f2f4f7; color: var(--omc-ink-2, #475467); font-size: 12px; }
 .omc-ack span { flex: 1 1 200px; }
 .omc-ack .opm-link { font-size: 12px; }
+/* 狭い画面（400px 以下）：style.css が .hdr-roadmap を📣の絵にするため、✉ 新着・🔥 急ぎは件数つきの短い形で出す（2026-12・入り口が分かりにくい対策） */
+@media (max-width: 400px) {
+  .hdr-roadmap.hdr-newmail, .hdr-roadmap.hdr-urgent { font-size: var(--fs-13, 13px) !important; padding: var(--sp-5, 5px) var(--sp-7, 7px) !important; white-space: nowrap; }
+  .hdr-roadmap.hdr-newmail::before, .hdr-roadmap.hdr-urgent::before { content: none !important; }
+  .hdr-newmail .hdr-w, .hdr-urgent .hdr-w { display: none; }
+}
+/* 💬 案件チャットの入り口（2026-12）：作業カードの上の帯・スマホのタブ・進行管理の一覧／週の札・見積ダッシュボードのカード */
+#opmModal .opm-head-chat { white-space: nowrap; min-height: 36px; background: var(--primary, #2b5d8a); color: #fff; border-color: var(--primary, #2b5d8a); font-weight: 700; }
+#opmModal .opm-head-chat:hover { filter: brightness(1.08); }
+#opmModal .opm-head-chat[hidden] { display: none; }
+@media (max-width: 600px) { #opmModal .opm-head-chat { display: none; } }
+#opmModal .opm-ptab.opm-ptab-chat { color: var(--primary, #2b5d8a); font-weight: 700; }
+.opt-chat { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding: 2px 10px; min-height: 28px; border: 1px solid #9cc0e8; border-radius: 999px; background: #e8f1fb; color: #1d4f8c; font-size: var(--fs-12, 12px); font-weight: 700; cursor: pointer; white-space: nowrap; vertical-align: middle; }
+.opt-chat:hover { background: #d6e7f9; }
+.owk-chat { display: inline-block; padding: 0 6px; border-radius: 999px; background: #e8f1fb; color: #1d4f8c; font-size: var(--fs-11, 11px); font-weight: 700; white-space: nowrap; }
+.ccc-chat-open { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; margin: 4px 0; padding: 4px 14px; border: 1px solid #9cc0e8; border-radius: 999px; background: #e8f1fb; color: #1d4f8c; font-size: var(--fs-13, 13px); font-weight: 700; cursor: pointer; white-space: nowrap; }
+.ccc-chat-open:hover { background: #d6e7f9; }
+.ccc-chat-open[hidden] { display: none !important; }
+html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-chat .ccc-chat-open { grid-column: 1 / -1; grid-row: 22; justify-self: end; margin: 4px 24px 10px; }
+/* ［💬 チャット］を足したぶん見出しが混むので、パソコンでは題の行を折り返さず、案件名を「…」で縮める・進み具合の棒を短く */
+@media (min-width: 601px) {
+  #opmModal .opm-head-t { flex-wrap: nowrap; min-width: 0; }
+  #opmModal .opm-head-t b { flex: none; }
+  #opmModal .opm-head-t small { min-width: 0; }
+  #opmModal .opm-head-t .opm-help { flex: none; }
+  #opmModal .opm-head-prog .opm-bar { width: 80px; }
+}
+
+/* ✎ 📝まとめの手直し（2026-12） */
+.omc-sum-hm { font-weight: 400; color: #b54708; }
+.omc-sum-in.is-human > summary { background: #fff7e6; }
+.omc-sum-f .opm-link + .opm-link, .omc-sum-f .opm-link + .opm-btn { margin-left: 2px; }
+.omc-sum-ed { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 12px; }
+.omc-sum-el { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.omc-sum-el b { color: #713f12; }
+.omc-sum-el.is-hl { grid-column: 1 / -1; }
+.omc-sum-el input, .omc-sum-el textarea { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--border, #d0d5dd); border-radius: 6px; background: #fff; color: var(--text, #1d2939); box-sizing: border-box; width: 100%; min-height: 36px; }
+.omc-sum-el textarea { resize: vertical; min-height: 72px; line-height: 1.5; }
+.omc-sum-ed .omc-sum-f { grid-column: 1 / -1; }
+.omc-sum-in.is-editing .omc-sum-b { max-height: 70vh; overflow: auto; }
+@media (max-width: 600px) { .omc-sum-el input, .omc-sum-el textarea { font-size: 16px; } }   /* iPhone で拡大しない */
+
+/* 📦 分納の読み分け（2026-12）：AI が読んだ 1 つずつに「どの分納の話か」の札・分からないものは［分納N に入れる］ */
+.omc-fam { display: inline-block; margin-right: 6px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 20px; background: #eef4ff; color: #1d4ed8; border: 1px solid #c7d7fe; vertical-align: 1px; }
+.omc-fam.is-all { background: #f2f4f7; color: #344054; border-color: #d0d5dd; }
+.omc-fam.is-set { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+.omc-fam.is-q { background: #fffaeb; color: #b54708; border-color: #fedf89; }
+.omc-fam-by { display: inline !important; color: var(--text-muted, #667085); }
+.omc-fam-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.omc-fam-pick .opm-btn { min-height: 32px; font-size: 12.5px; }
+.omc-fam-note { display: block; margin: 2px 0 4px; font-size: 12px; color: var(--text-muted, #667085); }

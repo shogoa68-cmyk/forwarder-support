@@ -83,6 +83,7 @@
     { label: '貿易条件外', cls: 'is-warn', tip: 'いまの貿易条件では適用されない行（客先向けの出力と合計から外れます）', on: tr => tr.dataset.outReason === 'incoterms' },
     { label: '航路未採用', cls: 'is-warn', tip: 'つないだ航路を採用していない行（客先向けの出力と合計から外れます）', on: tr => tr.dataset.outReason === 'route' },
     { label: '表示条件外', cls: 'is-warn', tip: '表示条件に合わない行（客先向けの出力と合計から外れます）', on: tr => tr.dataset.outReason === 'condition' },
+    { label: '0本（外れる）', cls: 'is-warn', tip: '本数と連動中で、この種類のコンテナが 0 本の行（客先向けの出力と合計から外れます）', on: tr => tr.dataset.outReason === 'container' },
     { label: '条件を判定できません', cls: 'is-warn', tip: '表示条件に使う値が未入力のため判定できません（表示のままです）', on: tr => tr.dataset.cnUnknown === '1' },
     { label: '幅あり', cls: '', tip: '売単価〜上限の幅で示す行（客先向けの単価・金額は「〜」で表示。合計は売単価で計算）', on: tr => tr.dataset.range === '1' },
     { label: 'MIN 適用', cls: 'is-warn', tip: '最低料金（ミニマム）が「数量 × 単価」を上回るため、最低料金で計算している行', on: tr => tr.dataset.minApplied === '1' },

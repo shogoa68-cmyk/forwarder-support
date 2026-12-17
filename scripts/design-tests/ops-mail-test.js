@@ -756,6 +756,27 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('変更履歴：見ているあいだは書く欄を隠す', await P.evaluate(() => getComputedStyle(document.getElementById('omcSend')).display === 'none'));
     await C('#omcList [data-omc="histgo"][data-id="H1"]'); await P.waitForTimeout(300);
     ok('変更履歴：［元のメールを見る］でやりとりへ戻り、そのメールを光らせる', await P.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="H1"]'); return !!li && li.classList.contains('is-flash') && document.querySelector('#omcTabs .omc-tab.is-on').dataset.v === 'chat'; }));
+    // ✎ まとめの手直し（2026-12）
+    await P.evaluate(() => { document.querySelector('#omcSum details.omc-sum-in').open = true; }); await P.waitForTimeout(100);
+    ok('手直し：まとめに［✎ 直す］', !!(await P.$('#omcSum [data-omc="sumedit"]')));
+    await C('#omcSum [data-omc="sumedit"]'); await P.waitForTimeout(200);
+    ok('手直し：押すと一言と 3 つの欄（いまの内容入り）', await P.evaluate(() => { const g = k => document.querySelector('#omcSum [data-sumf="' + k + '"]'); return !!g('headline') && /CY カット 12\/18/.test(g('headline').value) && /ブッキング確定/.test(g('done').value) && !!g('wait') && !!g('next') && document.activeElement === g('headline'); }));
+    await P.fill('#omcSum [data-sumf="headline"]', 'ETD 12/20・SI 待ち');
+    await P.fill('#omcSum [data-sumf="done"]', 'ブッキング確定\n・ETD は 12/20\n\n');
+    await P.evaluate(() => window.opsMailSidesOf && document.dispatchEvent(new CustomEvent('ops:hist', { detail: { target: 'q:B1' } }))); await P.waitForTimeout(400);
+    ok('手直し：直している間に画面が描き直されても、打った文は消えない', await P.evaluate(() => document.querySelector('#omcSum [data-sumf="headline"]').value === 'ETD 12/20・SI 待ち'));
+    await C('#omcSum [data-omc="sumsave"]'); await P.waitForTimeout(500);
+    const sm1 = await P.evaluate(() => window.__db.ops_mailboxes[0].summary);
+    ok('手直し：保存すると summary に人の版（human・だれ・いつ）と、直す前の AI の版（ai0）', sm1.headline === 'ETD 12/20・SI 待ち' && JSON.stringify(sm1.done) === JSON.stringify(['ブッキング確定', 'ETD は 12/20']) && sm1.human && sm1.human.by === 'me@x.com' && !!sm1.human.at && sm1.human.headline === 'ETD 12/20・SI 待ち' && sm1.ai0 && /CY カット 12\/18/.test(sm1.ai0.headline) && sm1.keep === false, sm1);
+    ok('手直し：画面に ✎ と「自分が手直し」・引き継ぐ旨', /✎/.test(await T('#omcSum summary') || '') && /自分が手直し/.test(await T('#omcSum') || '') && /引き継ぎます/.test(await T('#omcSum') || ''), await T('#omcSum'));
+    ok('手直し：🕘 履歴に「📝 まとめ」の人の変更', (await logs()).some(r => r.kind === 'edit' && r.item === '📝 まとめ' && /CY カット/.test(r.from) && r.to === 'ETD 12/20・SI 待ち'), await logs());
+    await P.evaluate(() => { window.uiConfirm = async () => true; });
+    await C('#omcSum [data-omc="sumunedit"]'); await P.waitForTimeout(500);
+    const sm2 = await P.evaluate(() => window.__db.ops_mailboxes[0].summary);
+    ok('手直し：［手直しをやめる］で AI の版に戻り、human・ai0 を消す', /CY カット 12\/18/.test(sm2.headline) && !sm2.human && !sm2.ai0 && !(await P.$('#omcSum [data-omc="sumunedit"]')), sm2);
+    await C('#omcSum [data-omc="sumedit"]'); await P.waitForTimeout(200);
+    await C('#omcSum [data-omc="sumcancel"]'); await P.waitForTimeout(200);
+    ok('手直し：［やめる］で欄を閉じ、何も変えない', !(await P.$('#omcSum .omc-sum-ed')) && JSON.stringify(await P.evaluate(() => window.__db.ops_mailboxes[0].summary)) === JSON.stringify(sm2));
     // ［📝 まとめを作る］（まだまとめが無い）
     await P.evaluate(() => {
       window.__db.ops_mailboxes[0].summary = null; window.__sumReq = [];
@@ -773,6 +794,35 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('まとめ：まだ無ければ灰の 1 行と［📝 まとめを作る］', /(まだまとめはありません|メールが 2 通以上届くと、AI がまとめます)/.test(await T('#omcSum') || '') && !!(await P.$('#omcSum [data-omc="summake"]')), await T('#omcSum'));
     await C('#omcSum [data-omc="summake"]'); await P.waitForTimeout(600);
     ok('まとめ：押すと関数に頼んで（op=summary・この案件）、できたまとめを出す（作った人つき）', (await P.evaluate(() => JSON.stringify(window.__sumReq))) === JSON.stringify([{ op: 'summary', target: 'q:B1' }]) && /作り直したまとめ/.test(await T('#omcSum') || '') && /自分が作成/.test(await T('#omcSum') || ''), await T('#omcSum'));
+    // 📦 分納にした見積（2026-12）：アドレスが見積に残っていれば［分納1 へ移す］、移したあとは「分納1 で扱います」
+    {
+      await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+      await P.evaluate(() => {
+        window.__s1 = window.opsSplit1Of; window.opsSplit1Of = async pid => pid === 'B1' ? { id: 'J-S1', title: '輸出FCL案件（分納1）' } : null;
+        window.__spReq = []; const of2 = window.fetch; window.__of2 = of2;
+        window.fetch = async (u, init) => {
+          if (!String(u).includes('/functions/v1/ops-mail-in')) return of2(u, init);
+          const bd = JSON.parse(init.body); window.__spReq.push(bd);
+          return new Response(JSON.stringify({ ok: true, box: true, moved: 3, fail: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        window.uiConfirm = async () => true;
+      });
+      await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+      const ad = await T('#omcAddr');
+      ok('分納：見積のチャットに「📦 分納になりました」と［アドレスとチャットを分納1 へ移す］', /分納になりました/.test(ad || '') && !!(await P.$('#omcAddr [data-omc="s1move"]')), ad);
+      await C('#omcAddr [data-omc="s1move"]'); await P.waitForTimeout(900);
+      ok('分納：押すと関数に頼む（op=splitmove・見積→分納1）', (await P.evaluate(() => JSON.stringify(window.__spReq))) === JSON.stringify([{ op: 'splitmove', from: 'q:B1', to: 'j:J-S1' }]), await P.evaluate(() => window.__spReq));
+      ok('分納：移したあとは分納1 のチャットが開く', /分納1/.test(await T('#omcSub') || ''), await T('#omcSub'));
+      // 移したあと（見積にアドレスが無い）は発行ボタンを出さず、分納1 へ案内
+      await P.evaluate(() => { window.__bxKeep = window.__db.ops_mailboxes.splice(0); });
+      await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+      ok('分納：見積にアドレスが無ければ［アドレスを発行］ではなく［分納1 のチャットを開く］', !(await P.$('#omcAddr [data-omc="issue"]')) && !!(await P.$('#omcAddr [data-omc="s1open"]')) && /分納1/.test(await T('#omcAddr') || ''), await T('#omcAddr'));
+      const qs = await P.evaluate(async () => { await window.opsMailQuoteLoad('q:B1'); return window.opsMailQuoteStripHtml('q:B1', 'x'); });
+      ok('分納：見積の申し送りの帯も「分納1 で扱います」（発行ボタンなし）', /分納1/.test(qs) && /qs1open/.test(qs) && !/qissue/.test(qs), qs);
+      await P.evaluate(() => { window.__db.ops_mailboxes.push(...(window.__bxKeep || [])); });
+      await P.evaluate(() => { window.opsSplit1Of = window.__s1; window.fetch = window.__of2; });
+      await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+    }
     // AI に読ませない案件
     await P.evaluate(() => { window.__db.ops_mailboxes[0].ai_off = true; });
     await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
