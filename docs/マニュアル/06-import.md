@@ -7,7 +7,7 @@ level: 中級
 open: tab-quote-make
 covers: 
 watch: js/quote/email-import.js, js/quote/ai-ocr.js, js/quote/packing-import.js, js/quote/conditions.js, js/quote/route-ai.js, js/quote/remark-ai.js
-updated: 2026-12-16
+updated: 2026-12-18
 ---
 協力会社から届いた見積（メール・PDF・画像）を、手で打ち直さずに明細へ入れられます。
 
