@@ -329,6 +329,49 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   ok(L.MAIL_AI_SCHEMA.required.includes('other_case'), 'AI：返事の形に other_case');
 }
 
+// ---- 🙈 名前を札にしてから AI に渡す（2026-12） ----
+{
+  const nm = L.buildNameMask({
+    team: [{ email: 'me@fwd.co.jp', name: '佐藤 花子' }], teamNames: ['鈴木 一郎（フォワード）'],
+    ownDomains: ['fwd-group.jp'],
+    masters: [
+      { field: 'customer', value: '株式会社ABC商事', details: { enName: 'ABC Trading Co., Ltd.', contacts: [{ name: '田中 太郎', nameEn: 'Taro Tanaka', email: 'tanaka@abc.co.jp' }] } },
+      { field: 'agent', value: 'Euro Freight GmbH', details: { contacts: [{ name: 'Hans Müller', email: 'hans@eurofreight.de' }] } },
+      { field: 'sv', value: 'ONE', details: { contacts: [{ name: '品川 次郎', email: 'x@one-line.com' }] } },
+    ],
+    people: [{ addr: 'tanaka@abc.co.jp', name: 'Tanaka Taro / ABC' }, { addr: 'john@gmail.com', name: 'John Smith' }, { addr: 'yamada@abc.co.jp', name: '山田 花子' }],
+    customers: ['株式会社ABC商事'],
+  });
+  eq(['tanaka@abc.co.jp', 'yamada@abc.co.jp', 'hans@eurofreight.de', 'x@one-line.com', 'me@fwd.co.jp', 'boss@fwd-group.jp', 'john@gmail.com', '', 'a@zzz.com'].map(nm.labelOf),
+    ['お客様（abc.co.jp）', 'お客様（abc.co.jp）', '代理店（eurofreight.de）', 'サブコン（one-line.com）', '自社', '自社', '社外（gmail.com）', '社外', '社外（zzz.com）'], '札：アドレスから（担当者・同じドメイン・自社・だれでも作れるドメイン）');
+  const m = nm.mask('田中様\nABC商事の田中です。山田さんにも共有します。\nONE の本船 ONE APUS で神戸港から。品川様、佐藤さん、鈴木さん、ご確認ください。\nお客様各位・ご担当者様・皆様\nDear John,\nDear All,\nMr. Brown said ok. Smith-san also. Hans Müller will book.\nabc.co.jp の画面で。PHONE\nABC Trading Co., Ltd. will pay.');
+  ok(!/田中|山田|佐藤|鈴木|John|Brown|Smith|Hans|品川|ABC商事|ABC Trading/.test(m), '札：知っている名前・知らない名前の形・お客様の社名を伏せる', m);
+  ok(/ONE の本船 ONE APUS で神戸港/.test(m), '札：サブコン（船会社）・本船・港の名前は残す', m);
+  ok(/お客様各位・ご担当者様・皆様/.test(m) && /Dear All,/.test(m), '札：呼びかけ・役目の「様」は残す', m);
+  ok(/abc\.co\.jp の画面で。PHONE/.test(m), '札：ドメイン・英単語の中では当てない', m);
+  ok(/^〈人名〉様$|^お客様（abc\.co\.jp）$/m.test(m) && /お客様（abc\.co\.jp）の(お客様（abc\.co\.jp）|〈人名〉)です/.test(m), '札：名前の後ろの「様」は札に重ねない', m);
+  ok(/Mr\. 〈人名〉 said/.test(m) && /社外（gmail\.com） also/.test(m) && /〈人名〉-san/.test(nm.mask("Kato-san")) && /代理店（eurofreight\.de） will book/.test(m) && /お客様（abc\.co\.jp） will pay/.test(m), '札：英語の名前・代理店の担当者・英語の社名', m);
+  eq(nm.mask(m), m, '札：もう一度かけても同じ');
+  const fw = nm.mask('ＡＢＣ商事の田中です');
+  ok(!/田中|ＡＢＣ商事/.test(fw), '札：全角の書き方でも伏せる', fw);
+  ok(!/佐藤/.test(nm.mask('佐藤から連絡します')) && /神戸港/.test(L.buildNameMask({ masters: [{ field: 'customer', value: 'X社', details: { contacts: [{ name: '神戸 太郎', email: 'k@x.jp' }] } }] }).mask('神戸港で積みます')), '札：チームの名字は伏せ、他社の担当者の名字だけ（地名と同じ）は当てない');
+  const sg = L.cutSignature('お世話になります。\nブッキングをお願いします。\n\nよろしくお願いいたします。\n\n株式会社ABC商事 営業部\n田中 太郎\nTEL 03-1234-5678\n〒100-0001 東京都');
+  ok(sg.cut >= 4 && /ブッキングをお願いします/.test(sg.body) && !/TEL|〒|田中/.test(sg.body) && /署名は省きました/.test(sg.body), '署名：連絡先の行とすぐ上の名前の行を外す', sg.body);
+  const se = L.cutSignature('Please book 2x40HQ.\n\nBest regards,\nJohn Smith\nABC Logistics');
+  ok(/Best regards,/.test(se.body) && !/John|ABC/.test(se.body), '署名：英語の結びの下を外す', se.body);
+  eq(L.cutSignature('TEL 03-1234-5678').cut, 0, '署名：本文が空になるときは外さない');
+  eq(L.cutSignature('短い本文です。').cut, 0, '署名：署名が無ければそのまま');
+  const rows2 = [
+    { kind: 'mail', created_at: '2026-12-10T01:00:00Z', body: 'ETD を 12/20 に変更します。\n\nよろしくお願いします。\n田中 太郎\nTEL 03-1111-2222', mail: { from: 'tanaka@abc.co.jp', name: '田中 太郎', subject: 'ABC商事 ブッキングの件' }, ai: {} },
+    { kind: 'mail', created_at: '2026-12-11T01:00:00Z', body: 'x', mail: { from: 'john@gmail.com', name: 'John Smith', subject: 'Re: booking' }, ai: { sum: '田中様が書類を送付', chg: [{ i: '担当', f: '山田', t: '田中' }] } },
+    { kind: 'note', created_at: '2026-12-12T01:00:00Z', body: '佐藤さんが田中様に電話した' },
+  ];
+  const s2 = L.summaryInput(rows2, { today: '2026-12-14', nm, human: { headline: '田中様の返事待ち', done: [], wait: ['山田さん'], next: [], at: '2026-12-13T01:00:00Z' } });
+  ok(!/田中|山田|佐藤|John|ABC商事|TEL/.test(s2.text) && /メール（お客様（abc\.co\.jp））/.test(s2.text) && /メール（社外（gmail\.com））/.test(s2.text), 'まとめ：差出人は札・本文・要点・変更・社内の書き込み・手直しも伏せる', s2.text);
+  ok(/田中 太郎/.test(L.summaryInput(rows2, { today: '2026-12-14' }).text), 'まとめ：札の道具が無い（止めた）ときは今までどおり');
+  ok(L.MAIL_AI_PROMPT.includes('札') && L.SUM_PROMPT.includes('札'), 'プロンプト：札のことを AI に伝える');
+}
+
 // ============ ② worker.js → index.ts ============
 let PM = null;
 try { PM = (await import(process.env.POSTAL_MIME ? pathToFileURL(path.join(process.env.POSTAL_MIME, 'src/postal-mime.js')).href : 'postal-mime')).default; } catch (e) { /* 無い */ }
@@ -501,12 +544,14 @@ else {
     eq((rowA.ai && rowA.ai.steps || []).map((x) => x.id), ['s1'], 'AI：済んだ作業（一覧に無い済みの作業は落とす）');
     ok(/s1: ブッキング/.test(sent) && !/s2: 本船出港/.test(sent), 'AI：まだ済んでいない作業の名前だけ渡す');
     ok(!/yamada@cust\.jp/.test(sent) && !/前のメールの中身/.test(sent), 'AI：アドレスは伏せ、引用は渡さない');
+    ok(/差出人：社外（cust\.jp）/.test(sent) && !/山田/.test(sent), 'AI：差出人の名前は札にして渡す（2026-12）', sent);
     ok(logs.some((l) => /"event":"mail_ai"/.test(l)) && !logs.join('\n').includes('ant-KEY'), 'AI：記録は件数と量だけ（鍵は出ない）');
     // 📝 まとめ：AI で読んだあと、案件のまとめを作り直して ops_mailboxes.summary へ
     const smA = dbA.ops_mailboxes[0].summary || {};
     ok(smA.headline === 'ブッキング確定・CY カット待ち' && smA.done[0] === 'ブッキング確定' && smA.next.length === 1 && smA.by === 'auto' && smA.n === 1, 'まとめ：メールが届くと作り直す（自動）', smA);
     const sumCall = (dbA.aiCalls || []).find((r) => /<log>/.test(r.messages[0].content[0].text));
     ok(!!sumCall && /要点：ブッキング確定/.test(sumCall.messages[0].content[0].text) && !/yamada@cust\.jp/.test(sumCall.messages[0].content[0].text), 'まとめ：材料は 1 通ごとの要点（アドレスは渡さない）');
+    ok(!!sumCall && /メール（社外（cust\.jp）[）・]/.test(sumCall.messages[0].content[0].text) && !/山田/.test(sumCall.messages[0].content[0].text), 'まとめ：差出人は札で渡す（2026-12）', sumCall && sumCall.messages[0].content[0].text);
     ok(logs.some((l) => /"event":"mail_summary"/.test(l)), 'まとめ：記録は件数と量だけ');
     // ［まとめを作る］（画面から・JSON）：ログイン中のチームのメンバーだけ
     const post = (hh, body, tok) => hh(new Request('https://x.supabase.co/functions/v1/ops-mail-in', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json', origin: 'http://localhost:8080' }, tok ? { authorization: 'Bearer ' + tok } : {}), body: JSON.stringify(body) }));
