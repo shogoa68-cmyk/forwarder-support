@@ -883,6 +883,13 @@ export function modelFor(action: string, hasImage: boolean, get: (k: string) => 
   return base;
 }
 // Haiku には「断られたら別のモデルへ回す」（server-side fallback）が無いので付けない
+// 🔎 ファクトチェックの 2 段がまえ（2026-12）：1 段目（stage:'first'）は Sonnet で全部の国を調べ、
+//   ⚠／❓ が出た国だけ 2 段目（stage なし）を Opus で確かめ直す。1 段目のモデルは AI_MODEL_factCheckFirst で変えられる。
+export function factModelFor(stage: unknown, get: (k: string) => string | undefined): string {
+  if (String(stage || '') !== 'first') return modelFor('factCheck', false, get);
+  const v = (get('AI_MODEL_factCheckFirst') || '').trim();
+  return /^[A-Za-z0-9.-]{3,60}$/.test(v) ? v : MID_MODEL;
+}
 export const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
 
 // ---------- 💰 人ごと・チームの月の上限（app_settings の ai_limits） ----------

@@ -30,7 +30,7 @@
 //   {action:'readCancel', text:'…'} または {action:'readCancel', images:[{image, mediaType}]（4 ページまで）}
 //      → {ok, summary, scope, effective, rows:[{when,fee,note}], notes, basis, unreadable}  船会社のキャンセル規定を表にまとめる（保存は画面で人が確かめてから）
 //      名刺は個人情報。チームの設定 app_settings の ai_card_gate がすべてそろっているときだけ受け付ける（docs/sql/app-settings.sql）
-//   {action:'factCheck', topic:'AFR（日本）', text:'…', today:'YYYY-MM-DD'}
+//   {action:'factCheck', key:'JP', topic:'日本', text:'…', today:'YYYY-MM-DD', stage:'first'|なし}（first＝Sonnet・なし＝Opus）
 //      → {ok, summary, items:[{regime,field,page,verdict:'ok'|'changed'|'unclear',finding,fix,sources:[{title,url}]}], usage}
 //      ファイリングルールのページを AI がウェブ検索で確かめる（管理者だけ・モデルはいつも Opus・使った量はチームの分＝used_by 空で記録）
 //
@@ -46,7 +46,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -457,13 +457,13 @@ async function isAdmin(req: Request): Promise<boolean> {
 }
 const factLog = new Map<string, number[]>();
 // 1 つの国の結果を表 fact_checks に 1 行で残す（本人の権限で書く＝表の決まり「管理者が自分の名前で」がそのまま効く）
-async function saveFact(req: Request, key: string, name: string, res: { summary: string; items: unknown[] }, u: Usage): Promise<number | null> {
+async function saveFact(req: Request, key: string, name: string, res: { summary: string; items: unknown[] }, u: Usage, stage: string): Promise<number | null> {
   try {
     const auth = req.headers.get('authorization') ?? '';
     const c = createClient(SB_URL, SB_ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
     const { data, error } = await c.from('fact_checks').insert({
       page: 'filing', model: u.model || null, cost_usd: u.usd == null ? null : Math.round(u.usd * 10000) / 10000,
-      result: { v: 2, topics: [{ key, name: name.slice(0, 80), summary: res.summary, items: res.items }] },
+      result: { v: 2, topics: [{ key, name: name.slice(0, 80), stage, summary: res.summary, items: res.items }] },
     }).select('id').single();
     if (error) { console.log(JSON.stringify({ event: 'ai_fact_save_failed', code: error.code || '' })); return null; }
     return (data as { id: number }).id;
@@ -482,6 +482,9 @@ async function handleFactCheck(req: Request, body: Record<string, unknown>, emai
   const topic = String(body.topic).trim();
   const key = factKey(body.key);   // 国コード（JP・US …）か VGM。あれば結果をサーバーで保存する（画面に届かなくても消えない）
   const started = Date.now();
+  // 2 段がまえ：stage:'first'＝Sonnet で下調べ、無し＝Opus（⚠／❓ の国の確かめ直し）
+  const stage = String(body.stage || '') === 'first' ? 'first' : 'confirm';
+  const model = factModelFor(stage === 'first' ? 'first' : '', (k) => Deno.env.get(k));
   try {
     const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     // deno-lint-ignore no-explicit-any
@@ -491,16 +494,16 @@ async function handleFactCheck(req: Request, body: Record<string, unknown>, emai
     let r: any = null; const content: unknown[] = [];
     for (let turn = 0; turn < 3; turn++) {   // 検索が長いと pause_turn で止まるので、続きを頼む（3 回まで）
       const response = await client.beta.messages.create({
-        model: st.model,
+        model,
         max_tokens: 16000,
-        ...(canFallback(st.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+        ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
         output_config: { effort: 'high' },
         tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: FACT_MAX_SEARCHES }],
         system: FACT_PROMPT,
         messages,
       } as never);
       r = response;
-      usage = addUsage(usage, usageOf(r, st.model));
+      usage = addUsage(usage, usageOf(r, model));
       content.push(...(r.content || []));
       if (r.stop_reason !== 'pause_turn') break;
       if (Date.now() - started > FACT_TIME_BUDGET_MS) break;   // 続きを頼むと 150 秒の上限で止まりそう＝ここまでで答えを読む
@@ -517,9 +520,9 @@ async function handleFactCheck(req: Request, body: Record<string, unknown>, emai
     const res = cleanFactCheck(parseFactJson(text), citedPages(content));
     if (!res) return failU(502, 'bad_output', '確かめた結果の形が正しくありませんでした。もう一度お試しください');
     const logged = await logUsage(u, 'factCheck', 'ok', res.items.length, '');   // チームの分（人は書かない）
-    const saved = key ? await saveFact(req, key, topic, res, u) : null;
-    console.log(JSON.stringify({ event: 'ai_fact_check', items: res.items.length, searches: u.searches || 0, tokens: u.total, ms: Date.now() - started, logged, saved: !!saved }));   // 数と量だけ
-    return json(req, { ok: true, topic, key, ...res, cited: citedPages(content), usage: u, logged, saved: !!saved, id: saved });
+    const saved = key ? await saveFact(req, key, topic, res, u, stage) : null;
+    console.log(JSON.stringify({ event: 'ai_fact_check', stage, items: res.items.length, searches: u.searches || 0, tokens: u.total, ms: Date.now() - started, logged, saved: !!saved }));   // 数と量だけ
+    return json(req, { ok: true, topic, key, stage, ...res, cited: citedPages(content), usage: u, logged, saved: !!saved, id: saved });
   } catch (e) {
     { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');

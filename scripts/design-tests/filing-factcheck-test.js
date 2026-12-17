@@ -31,9 +31,9 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
     const items=[{regime:body.topic,field:'締め切り',page:'24 時間前',verdict:'ok',finding:'公式と同じ',fix:'',sources:[{title:'公式',url:'https://www.example.gov/a'}]}];
     if(body.key==='US')items.push({regime:'ISF',field:'罰則',page:'$5,000',verdict:'changed',finding:'額が違う',fix:'「1 件 $5,000」と書く',sources:[{title:'CBP',url:'https://www.cbp.gov/x'}]});
     if(body.key==='VGM')items.push({regime:'VGM',field:'提出先',page:'船社へ',verdict:'unclear',finding:'確かめられない',fix:'',sources:[]});
-    window.__rows.unshift({id:Date.now()+Math.random(),page:'filing',checked_at:new Date().toISOString(),checked_by:'boss@x.co',cost_usd:0.7,model:'claude-opus-5-5',result:{v:2,topics:[{key:body.key,name:body.topic,summary:body.topic+' のまとめ',items}]}});
+    const first=body.stage==='first';window.__rows.unshift({id:Date.now()+Math.random(),page:'filing',checked_at:new Date().toISOString(),checked_by:'boss@x.co',cost_usd:first?0.35:0.7,model:first?'claude-sonnet-5-5':'claude-opus-5-5',result:{v:2,topics:[{key:body.key,name:body.topic,stage:first?'first':'confirm',summary:body.topic+' のまとめ',items}]}});
     if(window.__lose===body.key)return {ok:false,error:'network',message:'通信できませんでした'};   // サーバーは保存したが画面は通信を失った
-    return {ok:true,key:body.key,saved:true,id:7,summary:'',items,usage:{model:'claude-opus-5-5',usd:0.7}};};
+    return {ok:true,key:body.key,stage:first?'first':'confirm',saved:true,id:7,summary:'',items,usage:{model:first?'claude-sonnet-5-5':'claude-opus-5-5',usd:first?0.35:0.7}};};
   window.uiConfirm=async(o)=>{window.__confirm=o;return true;};
   window._myRole='member';
  });
@@ -74,19 +74,20 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  // 管理者
  await p.evaluate(()=>{window._myRole='admin';window.ffcOnAuth({email:'boss@x.co'});filingOpen('US');});
  await p.waitForTimeout(400);
- ok('管理者：範囲の選択（選んでいる国・まだ/古い国・全部）と［🔎 チェックする］',await p.evaluate(()=>{const s=document.getElementById('ffcScope');return !!document.getElementById('ffcRun')&&s&&s.value==='sel'&&/米国/.test(s.options[0].text)&&s.options.length===3&&/\$0\.70/.test(s.options[0].text);}));
+ ok('管理者：範囲の選択（選んでいる国・まだ/古い国・全部）と［🔎 チェックする］',await p.evaluate(()=>{const s=document.getElementById('ffcScope');return !!document.getElementById('ffcRun')&&s&&s.value==='sel'&&/米国/.test(s.options[0].text)&&s.options.length===3&&/\$0\.50/.test(s.options[0].text);}));
  ok('国のカードに「まだチェックしていません」と［🔎 この国をチェック］',/まだチェックしていません/.test(await det())&&!!(await p.$('#filDetail [data-ffc="one"][data-key="US"]')));
  // 1 か国
  await p.click('#ffcRun');
  await p.waitForTimeout(20);
  const conf=await p.evaluate(()=>window.__confirm);
- ok('確認の窓：チームの使用量・Opus・目安の料金・送るのはページの文だけ',/チームの AI 使用量/.test(conf.lines.join())&&/Opus/.test(conf.lines.join())&&/\$0\.70/.test(conf.lines.join())&&/ページに書いてある文だけ/.test(conf.lines.join()),conf);
+ ok('確認の窓：チームの使用量・2 段がまえ（Sonnet→Opus）・目安の料金・送るのはページの文だけ',/チームの AI 使用量/.test(conf.lines.join())&&/Sonnet/.test(conf.lines.join())&&/Opus で確かめ直し/.test(conf.lines.join())&&/\$0\.50/.test(conf.lines.join())&&/ページに書いてある文だけ/.test(conf.lines.join()),conf);
  await p.waitForFunction(()=>!document.getElementById('ffcProg'),null,{timeout:8000});await p.waitForTimeout(200);
  let ai=await p.evaluate(()=>window.__ai);
- ok('選んでいる国（米国）だけを key つきで送る（action factCheck・今日の日付）',ai.length===1&&ai[0].action==='factCheck'&&ai[0].key==='US'&&/米国/.test(ai[0].topic)&&/^\d{4}-\d{2}-\d{2}$/.test(ai[0].today)&&ai[0].text.length>60,ai);
+ ok('選んでいる国（米国）だけを key つきで、まず Sonnet（stage first）・⚠ が出たので Opus で確かめ直し',ai.length===2&&ai[0].stage==='first'&&!ai[1].stage&&ai[1].key==='US'&&ai[0].action==='factCheck'&&ai[0].key==='US'&&/米国/.test(ai[0].topic)&&/^\d{4}-\d{2}-\d{2}$/.test(ai[0].today)&&ai[0].text.length>60,ai);
  ok('画面は表に書かない（保存はサーバー）',(await p.evaluate(()=>window.__writes.length))===0);
  d=await det();
  ok('国のカードに今日の結果（⚠ 1・✓）と直し方の案・根拠のリンク',/今日/.test(d)&&/直し方の案/.test(d)&&await p.evaluate(()=>{const c=document.querySelector('[data-ffc-country="US"]');return c&&c.open&&c.classList.contains('is-changed')&&!!c.querySelector('a[href="https://www.cbp.gov/x"][rel~="noopener"]');}),d.slice(0,300));
+ ok('国のカードに「Opus で確かめ直し」',/Opus で確かめ直し/.test(d),d.slice(0,200));
  ok('一覧の米国に ⚠ の印',await p.evaluate(()=>!!document.querySelector('.fil-lc[data-cc="US"] .fil-mk.is-changed')));
  t=await txt();
  ok('箱：最終チェックの日付・だれ・チェック済み 1 / N・数の札',/最終チェック：\d{4}\/\d{2}\/\d{2}/.test(t)&&/boss/.test(t)&&/チェック済み 1 \//.test(t)&&/変わっているかも 1/.test(t),t.slice(0,300));
@@ -98,8 +99,10 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  const prog=await p.evaluate(()=>document.getElementById('ffcProg')?.innerText||'');
  ok('実行中は「調べています… n / N」',/調べています/.test(prog),prog);
  await p.waitForFunction(()=>!document.getElementById('ffcProg'),null,{timeout:15000});await p.waitForTimeout(200);
- ai=await p.evaluate(()=>window.__ai.map(x=>x.key));
+ const aiAll=await p.evaluate(()=>window.__ai.map(x=>x.key+(x.stage?':1':':2')));ai=[...new Set(aiAll.map(x=>x.split(':')[0]))];
  ok('「まだ・古い国」は米国を除いた全部を送る（2 つずつ）',!ai.includes('US')&&ai.length===list.length-1&&ai.includes('VGM'),ai);
+ ok('確かめ直し（Opus）は ❓ の VGM と、通信が切れたカナダだけ',aiAll.filter(x=>x.endsWith(':2')).sort().join()==='CA:2,VGM:2',aiAll.filter(x=>x.endsWith(':2')));
+ ok('合っていた国は「Sonnet で下調べ」のまま',await p.evaluate(()=>{filingOpen('JP');return /Sonnet で下調べ/.test(document.getElementById('filDetail').innerText);}));
  ok('通信が切れた国（カナダ）も、サーバーが保存した結果を読み直して出す',await p.evaluate(()=>!!ffcStatus('CA')&&!!document.querySelector('.fil-lc[data-cc="CA"] .fil-mk')));
  ok('VGM は ❓、ほかは ✓ の印',await p.evaluate(()=>!!document.querySelector('.fil-lc[data-cc="VGM"] .fil-mk.is-unclear')&&!!document.querySelector('.fil-lc[data-cc="JP"] .fil-mk.is-ok')));
  if(SHOT){fs.mkdirSync(SHOT,{recursive:true});await p.evaluate(()=>{filingOpen('US');});await p.waitForTimeout(400);await p.waitForTimeout(8500);await p.evaluate(()=>{document.getElementById('ffcCard').scrollIntoView();window.scrollBy(0,-120);});await p.waitForTimeout(300);await p.screenshot({path:path.join(SHOT,`ファイリング-${W<600?'スマホ':'PC'}.png`),fullPage:false});

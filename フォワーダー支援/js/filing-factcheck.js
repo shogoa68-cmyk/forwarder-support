@@ -2,7 +2,7 @@
 // 「📡 ファイリングルール」タブ（#tab-filing）の記載が今も正しいかを、AI（Claude Opus・ウェブ検索つき）に確かめさせる。
 //   ・実行できるのは管理者だけ（画面のボタンも、サーバー ai-ocr の action:'factCheck' も、保存の表の決まりも）。
 //   ・使った量はチームの分として記録される（個人の上限には数えない。チームの月の上限に届いていれば動かない）。
-//   ・国ごと（＋全世界の VGM）に 1 回ずつ AI に送る。調べる文はページ（js/filing-page.js の window.filingTopics()）から。
+//   ・国ごと（＋全世界の VGM）に AI に送る。2 段がまえ＝まず stage:'first'（Sonnet）、⚠／❓・失敗なら stage なし（Opus）で確かめ直す。調べる文はページ（js/filing-page.js の window.filingTopics()）から。
 //   ・第 2 版：結果は **サーバーが国ごとに** 表 fact_checks に保存する（result = {v:2, topics:[{key,name,summary,items}]}）。
 //     画面が途中で通信を失っても、サーバーで終わった国の結果は残る。画面は終わったあと表を読み直すだけ。
 //   ・表示は「国ごとのいちばん新しい結果」。第 1 版（ページ全体を 1 行に保存）の結果は「前のページの記載へのチェック」として畳んで残す。
@@ -15,7 +15,9 @@
   const RECENT_DAYS = 30;       // これより新しいチェックがあれば、もう一度押すときに一言そえる
   const OLD_DAYS = 180;         // これより古い結果は「古い」として、まとめてチェックの対象にする
   const PARALLEL = 2;
-  const EST_PER_TOPIC = 0.7;    // 1 か国の料金の目安（米ドル・2026-12 の本番の実績から）
+  // 2 段がまえ（2026-12）：まず Sonnet（約 $0.35）で全部の国を下調べ → ⚠／❓ が出た国だけ Opus（約 $0.7）で確かめ直す
+  const EST_PER_TOPIC = 0.5;    // 1 か国の料金の目安（米ドル・Sonnet＋確かめ直しが 3 分の 1 ほど出るとして）
+  const needsConfirm = items => (items || []).some(x => x.verdict === 'changed' || x.verdict === 'unclear');
   const VERDICT = {
     ok: { icon: '✓', label: '合っている', cls: 'ffc-ok' },
     changed: { icon: '⚠', label: '変わっているかも', cls: 'ffc-changed' },
@@ -108,6 +110,13 @@
       ${itemsHtml(t)}
     </details>`;
   }
+  // どのモデルで調べた結果か（2 段がまえの 1 段目＝Sonnet で下調べ／2 段目＝Opus で確かめ直し）
+  function modelTag(b) {
+    const m = String(b.row.model || '');
+    const name = /opus/i.test(m) ? 'Opus' : /sonnet/i.test(m) ? 'Sonnet' : /haiku/i.test(m) ? 'Haiku' : '';
+    if (!name) return '';
+    return ` <span class="ffc-model" title="${esc(m)}">${b.topic.stage === 'first' ? name + ' で下調べ' : b.topic.stage === 'confirm' ? name + ' で確かめ直し' : name}</span>`;
+  }
   // 国のカードの上に出す、その国の結果（ページ js/filing-page.js から呼ぶ）
   function countryHtml(key, name) {
     if (!key) return '';
@@ -120,7 +129,7 @@
     const n = countsOfItems(b.topic.items), d = daysAgo(b.row.checked_at);
     const cls = b.topic.error ? 'is-err' : n.changed ? 'is-changed' : n.unclear ? 'is-unclear' : 'is-ok';
     return `<details class="ffc-cbox ${cls}" data-ffc-country="${esc(key)}"${n.changed ? ' open' : ''}>
-      <summary><span class="ffc-cl">🤖 AI ファクトチェック：<b>${esc(fmtDate(b.row.checked_at))}</b>${b.row.checked_by ? '（' + esc(who(b.row.checked_by)) + '）' : ''}${d != null ? ` ・ <span class="ffc-days${d >= OLD_DAYS ? ' is-old' : ''}">${d === 0 ? '今日' : d + ' 日前'}</span>` : ''}</span>${chipsHtml(n, b.topic.error)}${btn}</summary>
+      <summary><span class="ffc-cl">🤖 AI ファクトチェック：<b>${esc(fmtDate(b.row.checked_at))}</b>${modelTag(b)}${b.row.checked_by ? '（' + esc(who(b.row.checked_by)) + '）' : ''}${d != null ? ` ・ <span class="ffc-days${d >= OLD_DAYS ? ' is-old' : ''}">${d === 0 ? '今日' : d + ' 日前'}</span>` : ''}</span>${chipsHtml(n, b.topic.error)}${btn}</summary>
       <div class="ffc-cbody">${itemsHtml(b.topic)}<p class="ffc-cnote">AI もまちがえます。直す前に根拠のページで確かめてください${key !== 'VGM' && name ? '（' + esc(name) + '）' : ''}。</p></div>
     </details>`;
   }
@@ -165,7 +174,7 @@
         <div class="section-title ffc-title">🤖 AI ファクトチェック</div>
         <div class="ffc-meta">${last}${ctl}</div>
       </div>
-      <p class="ffc-desc">AI（Claude Opus）が各国の税関などの今の情報をウェブで調べて、このページの記載と比べます。国ごとに調べて、終わった国から結果が残ります。結果は「直すべき所の候補」です。AI もまちがえるので、直す前に根拠のページで確かめてください。使った量はチームの分から引かれます（1 か国 約 ${usd(EST_PER_TOPIC)}）。</p>
+      <p class="ffc-desc">AI が各国の税関などの今の情報をウェブで調べて、このページの記載と比べます。まず Claude Sonnet で調べ、「⚠」「❓」が出た国だけ Claude Opus で確かめ直します。国ごとに、終わった国から結果が残ります。結果は「直すべき所の候補」です。AI もまちがえるので、直す前に根拠のページで確かめてください。使った量はチームの分から引かれます（1 か国 約 ${usd(EST_PER_TOPIC)}〜）。</p>
       ${chips ? `<div class="ffc-chips" id="ffcChips">${chips}<span class="ffc-cost">チェック済み ${done.length} / ${keys.length}</span></div>` : ''}
       ${list ? `<details class="ffc-all" id="ffcAll"><summary>国ごとの結果をくわしく見る（${done.length}）</summary>${list}</details>` : ''}
       ${legacy}`;
@@ -187,8 +196,9 @@
     const recent = topics.map(t => status(t.key)).filter(s => s && !s.error && daysAgo(s.date) < RECENT_DAYS);
     const names = topics.map(t => t.name);
     const lines = [
-      `${topics.length === 1 ? names[0] : names.slice(0, 4).join('・') + (names.length > 4 ? ' ほか（' + names.length + '）' : '')}の事前申告を、AI（Claude Opus）がウェブで調べて確かめます。1 か国 1〜2 分かかります。`,
-      `チームの AI 使用量から使います（目安 約 ${usd(topics.length * EST_PER_TOPIC)}）。`,
+      `${topics.length === 1 ? names[0] : names.slice(0, 4).join('・') + (names.length > 4 ? ' ほか（' + names.length + '）' : '')}の事前申告を、AI がウェブで調べて確かめます。1 か国 1〜3 分かかります。`,
+      'まず Claude Sonnet で調べ、「⚠ 変わっているかも」「❓ 確かめられない」が出た国だけ Claude Opus で確かめ直します（2 段がまえ）。',
+      `チームの AI 使用量から使います（目安 約 ${usd(topics.length * EST_PER_TOPIC)}・確かめ直しが多いともう少しかかります）。`,
       'ページに書いてある文だけを送ります（お客様・案件の情報は送りません）。',
     ];
     if (recent.length) lines.unshift(`⚠️ このうち ${recent.length} つは ${RECENT_DAYS} 日以内にチェック済みです。制度はそれほど早く変わらないので、急がなければ次の機会でも大丈夫です。`);
@@ -197,7 +207,7 @@
       : window.confirm(lines.join('\n'));
     if (!go) return;
 
-    let cost = 0, ok = 0, fail = 0, lost = 0, stop = null;
+    let cost = 0, ok = 0, fail = 0, lost = 0, confirmed = 0, stop = null;
     _running = { done: 0, total: topics.length, now: [] };
     render(); changed();
     let next = 0;
@@ -205,9 +215,19 @@
       while (next < topics.length && !stop) {
         const t = topics[next++];
         _running.now.push(t.name); render();
-        const r = await window.aiOcrPost({ action: 'factCheck', key: t.key, topic: t.name, text: t.text, today: todayIso() });
-        _running.now = _running.now.filter(x => x !== t.name);
+        const ask = stage => window.aiOcrPost(Object.assign({ action: 'factCheck', key: t.key, topic: t.name, text: t.text, today: todayIso() }, stage ? { stage } : {}));
+        let r = await ask('first');   // 1 段目：Sonnet
         if (r && r.usage && r.usage.usd != null) cost += r.usage.usd;
+        const hardStop = x => x && /admin_only|team_limit|user_limit|spend_limit|credit|not_configured|disabled|bad_key|nofunction|login|bad_action/.test(x.error || '');
+        // 2 段目：⚠／❓ が出た国・1 段目が失敗した国は Opus で確かめ直す
+        if (!hardStop(r) && !stop && (!r || !r.ok || needsConfirm(r.items))) {
+          _running.now = _running.now.map(x => (x === t.name ? t.name + '（確かめ直し）' : x)); render();
+          const r2 = await ask('');
+          if (r2 && r2.usage && r2.usage.usd != null) cost += r2.usage.usd;
+          if (r2 && (r2.ok || !r || !r.ok)) r = r2;
+          confirmed++;
+        }
+        _running.now = _running.now.filter(x => x !== t.name && x !== t.name + '（確かめ直し）');
         if (r && r.ok) { ok++; if (!r.saved) fail++; }
         else {
           // 画面が通信を失っても、サーバーで終わっていれば結果は残る（あとで読み直す）
@@ -225,7 +245,7 @@
       return;
     }
     const after = topics.filter(t => { const s = status(t.key); return s && daysAgo(s.date) === 0; }).length;
-    const msg = `${after} / ${topics.length} の国の結果を保存しました` + (cost ? `（${usd(cost)}）` : '')
+    const msg = `${after} / ${topics.length} の国の結果を保存しました` + (cost ? `（${usd(cost)}）` : '') + (confirmed ? `。うち ${confirmed} つは Opus で確かめ直しました` : '')
       + (lost ? `。${lost} つは途中で通信が切れました${after > ok ? '（サーバー側で終わった分は保存済み）' : ''}` : '')
       + (fail ? `。${fail} つはチェックできませんでした` : '');
     toast((after === topics.length ? '✅ ' : '⚠️ ') + msg, after === topics.length ? 'success' : 'warn', 8000);

@@ -556,6 +556,15 @@ ok(L.ctnCheckOk('CSQU3054383') && !L.ctnCheckOk('CSQU3054384') && !L.ctnCheckOk(
   { const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { replies, role: 'admin' });
     const r = await call(h, req(Object.assign({ key: 'japan' }, body)));
     eq([r.j.ok, r.j.saved, h.inserts.some((x) => x.t === 'fact_checks')], [true, false, false], 'ファクトチェック：国の印がおかしいときは保存しない（結果は返す）'); }
+  { const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { replies, role: 'admin' });
+    const r = await call(h, req(Object.assign({ key: 'us', stage: 'first' }, body)));
+    const fc = h.inserts.find((x) => x.t === 'fact_checks');
+    eq([h.calls[0].p.model, r.j.stage, fc && fc.row.result.topics[0].stage], ['claude-sonnet-5-5', 'first', 'first'], 'ファクトチェック 2 段がまえ：1 段目（stage first）は Sonnet で調べ、保存に段を書く');
+    ok(h.calls[0].p.fallbacks === 'default' && h.calls[0].p.tools[0].type === 'web_search_20260318', 'ファクトチェック 2 段がまえ：1 段目もウェブ検索・断られたら別のモデルへ'); }
+  { const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { replies, role: 'admin' });
+    const r = await call(h, req(Object.assign({ key: 'us' }, body)));
+    eq([h.calls[0].p.model, r.j.stage], ['claude-opus-5-5', 'confirm'], 'ファクトチェック 2 段がまえ：段の指定が無ければ Opus（確かめ直し）'); }
+  eq([L.factModelFor('first', () => undefined), L.factModelFor('first', (k) => ({ AI_MODEL_factCheckFirst: 'claude-haiku-5-5' })[k]), L.factModelFor('', () => undefined)], ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'], 'ファクトチェック 2 段がまえ：1 段目のモデルは AI_MODEL_factCheckFirst で変えられる');
   eq([L.factKey('us'), L.factKey('VGM'), L.factKey('USA'), L.factKey('')], ['US', 'VGM', '', ''], 'ファクトチェック：国の印は国コード 2 文字か VGM');
   ok(L.FACT_MAX_SEARCHES <= 3 && L.FACT_TIME_BUDGET_MS <= 100000, 'ファクトチェック：1 国の検索は 3 回まで・90 秒を過ぎたら続きを頼まない（150 秒の上限対策）');
   { const many = Array.from({ length: 3 }, () => replies[0]);
