@@ -64,6 +64,9 @@
   .opw-add input, .opw-add select { min-height: 44px; font-size: 16px; }
 }
 .opw-l > .opw-kd { justify-self: start; }
+/* ⚙ 基本情報・料金（見積なしの進行・2026-12）：見出しの右端・✕ の左。スマホでも出す */
+#opmModal .opm-head-job { flex: none; min-width: 36px; min-height: 36px; padding: 0 8px; font-size: 17px; line-height: 1; }
+#opmModal .opm-head-job[hidden] { display: none; }
 /* 🛰 サイバーポートの欄（状態と入口だけ・2026-12・wsCpHtml） */
 .opw-sec.opw-cp { margin-top: 0; border: 2px solid var(--primary, #2b5d8a); }
 .opw-cp-st { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }

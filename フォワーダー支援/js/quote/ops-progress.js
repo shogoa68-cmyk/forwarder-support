@@ -390,7 +390,6 @@
 
   // ---------- ③チェックリストの画面 ----------
   let _cur = null;   // 見積の進行＝{ id, st }／見積なしの進行＝{ kind:'job', jobId, shipId, st }
-  let DLPREF = null;   // 締め切りの表を開いた／閉じた（このページを開いている間は覚える）
   // Design 61：［＋ 追加 ▾］の中身（作業の表の上の文字リンク・表の下の追加欄をまとめた）
   const ADD_MENU = '<button type="button" role="menuitem" data-opm="addopen">☑ 作業を追加</button>' +
     '<button type="button" role="menuitem" data-opm="import" title="メールやメモを貼り付けて、締め切り・作業を読み取って足す">📥 メール・メモから読み取る</button>' +
@@ -409,6 +408,7 @@
       '<button type="button" class="opm-btn opm-head-ws" data-opm="ws" aria-expanded="false" title="この案件で使うファイル（エクセルなど）・リンク（ブッキング・動静の画面など）をまとめて置く場所">🧰 ワークスペース<span class="opm-ws-n" id="opmWsN"></span></button>' +
       '<button type="button" class="opm-btn opm-head-man" data-opm="manual" title="同じひな形（＋お客様）の記録とチーム共有のやり方から、作業手順書を作る（社内用）">📘 手順書</button>' +
       '<span class="opm-head-more"><button type="button" class="opm-more-b opm-head-mb" data-opm="headmore" aria-haspopup="menu" aria-expanded="false" aria-label="そのほかの操作" title="分納・レギュラー・ひな形から作り直す">⋯</button><div class="opm-menu opm-head-menu" id="opmHeadMenu" role="menu" hidden></div></span>' +
+      '<button type="button" class="opm-btn opm-head-job" id="opmHeadJob" data-opm="openjob" hidden aria-label="基本情報・料金を編集" title="基本情報（名前・お客様・区間・メモ）・請求料金の控え・便・基幹 ID・見積との紐付けを編集">⚙</button>' +   // 見積なしの進行だけ・見出しの右端（2026-12・ユーザー「案件の端に歯車」）
       '<button type="button" class="opm-x" data-opm="close" aria-label="閉じる">✕</button></div>' +
       '<div class="opm-body" id="opmBody"></div>' +
       '<div class="opm-phbar" id="opmPhBar"></div>' +
@@ -432,7 +432,7 @@
       else if (act === 'bmadd') { if (typeof window.openAddBmModal === 'function') window.openAddBmModal({ carrier: b.dataset.name }); }
       else if (act === 'bmfile') { if (typeof window.bmOpenFilePath === 'function') window.bmOpenFilePath(b.dataset.path); }
       else if (act === 'menu') toggleMenu(b);
-      else if (act === 'dltoggle') { _cur.dlOpen = !_cur.dlOpen; DLPREF = _cur.dlOpen; if (_cur.dlOpen) _cur.open = ''; render(); }
+      else if (act === 'dltoggle') { _cur.dlOpen = !_cur.dlOpen; if (_cur.dlOpen) _cur.open = ''; render(); }
       else if (act === 'dladdopen') { _cur.dlOpen = true; _cur.dlAddOpen = true; _cur.open = ''; render(); const t = $('opmDlType'); if (t) t.focus(); }
       else if (act === 'drclose') { drawerClose(); }
       else if (act === 'import') { if (typeof window.opsImportOpen === 'function') window.opsImportOpen(); }
@@ -607,7 +607,7 @@
     const nb = d.querySelector('.opm-dr-body'); if (nb && keep) nb.scrollTop = keep;
   }
   function drawerOpen() { return !!(_cur && (_cur.open || _cur.dlOpen || _cur.wsOpen)); }
-  function drawerClose() { if (!_cur) return; _cur.open = ''; _cur.dlOpen = false; DLPREF = false; _cur.chip = null; _cur.wsOpen = false; _cur.wsAdd = false; _cur.wsEdit = null; _cur.wsVer = ''; render(); }
+  function drawerClose() { if (!_cur) return; _cur.open = ''; _cur.dlOpen = false; _cur.chip = null; _cur.wsOpen = false; _cur.wsAdd = false; _cur.wsEdit = null; _cur.wsVer = ''; render(); }
   // ---- Design 61 段階 2：チェックリストの部品 ----
   // まとまり（止まっている作業・済んだ作業）を開いているか。済みは 4 件以上なら畳んで始める。開いた作業カードがあれば開く
   function grpOpen(g) {
@@ -732,6 +732,7 @@
     else if (ro) h += '<p class="opm-lock">ログインすると記録できます。</p>';
     if (!isJob) h += splitSecHtml(_cur.id, ro);
     $('opmHeadMenu').innerHTML = headMenuHtml(isJob, ro);
+    { const hj = $('opmHeadJob'); if (hj) { hj.hidden = !isJob; if (isJob) hj.dataset.jid = _cur.jobId; } }
     { const ha = $('opmHeadAdd'); if (ha) ha.hidden = ro; }
     // ---- Design 61 段階 2：左＝☑ 作業／右＝状況の列（🏐 ボール・📅 予定・✉️ メール・チャット）----
     const ptab = _cur.ptab || 'work';
@@ -1967,7 +1968,8 @@
     const live = ord0.map(i => ({ x: all[i], state: dlState(st, all[i], today) })).filter(o => o.state !== 'met' && o.state !== 'past');
     const top = live.find(o => o.x.d);
     const nCand = all.filter(x => !x.virt && dlCandShow(x, dlCand(x, ctx.ts, ctx.dir))).length;
-    if (_cur.dlOpen === undefined) _cur.dlOpen = nCand > 0 || DLPREF === true;   // COLINS の新しい日付があるとき・前に開いたときは開いて始める
+    // 締め切りの表は開いた状態で始めない（2026-12・ユーザー「案件ごとに最初の画面が違う」）。COLINS の新しい日付は帯と予定の札で知らせる
+    if (_cur.dlOpen === undefined) _cur.dlOpen = false;
     const others = all.filter(x => !top || x !== top.x);
     const otherNames = others.slice(0, 5).map(x => stripLeg(x.virt ? x.l : dlLabel(st, x))).join('・') + (others.length > 5 ? ' ほか' : '');
     const bandTxt = !all.length ? '日程・締め切り（まだありません）'
@@ -2136,6 +2138,7 @@
       const pidA = esc(encodeURIComponent(_cur.id));
       h += it('split', '📦 分納に分ける', ' data-pid="' + pidA + '" title="同じ見積の貨物を何回かに分けて出すとき"') + it('regular', '🔁 レギュラーにする（料金固定）', ' data-pid="' + pidA + '" title="料金が固定で繰り返す取引のとき"');
     }
+    if (isJob) h += it('openjob', '⚙ 基本情報・料金を編集', ' data-jid="' + esc(_cur.jobId) + '"');
     if (!ro) h += it('reset', 'ひな形から作り直す…');
     h += it('list', '📦 進行管理で一覧を見る');
     return h;
@@ -2447,7 +2450,7 @@
     if (!JOBS.loaded) await loadJobs();
     const sibs = splitsOf(pid);
     const reg = sibs.find(j => j.kind === 'regular');
-    if (reg) { if (_cur) close(); openJob(encodeURIComponent(reg.id)); return; }
+    if (reg) { if (_cur) close(); openJobFromList(encodeURIComponent(reg.id)); return; }   // もうあるレギュラー＝2 回目からは作業の進み具合
     if (sibs.length) { toast('ℹ️ この見積はすでに分納（スポット）の進行で管理しています', 'info', 4500); return; }
     const f = fieldsOf(r), charges = quoteCharges(r);
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '料金固定のレギュラーにしますか？', okLabel: 'レギュラーにする', lines: [
@@ -2727,7 +2730,7 @@
       }
       else if (a === 'quote') { pendFlush(); openQuote(id); }
       else if (a === 'next') quickDone(id, b);
-      else if (a === 'job') afterFlush(() => openJob(id));
+      else if (a === 'job') afterFlush(() => openJobFromList(id));
       else if (a === 'jnext') quickDoneJob(id, b);
       else if (a === 'undo') pendUndo();
       else if (a === 'refedit') {
@@ -2926,7 +2929,7 @@
     const st = it.status, cls = st === '完了' ? 'is-done' : (st === '進行中' || st === '受注') ? 'is-prog' : (st === '失注' || st === '辞退') ? 'is-lost' : '';
     let btn = '';
     if (x && x.src === 'quote') btn = '<button type="button" class="opt-btn" data-opt="list" data-id="' + id + '">☑ 開く</button>';
-    else if (x) btn = '<button type="button" class="opt-btn" data-opt="job" data-id="' + id + '">📂 開く</button>';
+    else if (x) btn = '<button type="button" class="opt-btn" data-opt="job" data-id="' + id + '">☑ 開く</button>';
     if (r) btn += '<button type="button" class="opt-btn opt-btn-ico" data-opt="quote" data-id="' + esc(encodeURIComponent(r.id)) + '" title="見積を開く" aria-label="見積を開く">💼</button>';
     const kind = x && x.src === 'spot' ? '<span class="oln-k">スポット</span>' : x && x.src === 'regular' ? '<span class="oln-k">レギュラー</span>' : '';
     return '<li class="oln-case"><span class="oln-st ' + cls + '">' + esc(st) + '</span>' + kind +
@@ -3415,7 +3418,7 @@
       '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + chatChipHtml(x) + wsChipHtml(x) + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納の ' + j.data.split + ' 件目">📦 分納' + j.data.split + '/' + splitsOf(j.preset_id).length + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
       progCell(x) + nextCell(x, today) +
       '<div class="opt-acts"><span class="opt-a1">' + (j.kind === 'regular' ? (j.status !== 'done' ? '<button type="button" class="opt-btn opt-btn-ok opt-ship" data-opt="ship" data-id="' + id + '" title="次の便を足す">＋ 便</button>' : '') : nextBtn('jnext', false)) + '</span>' +
-        '<button type="button" class="opt-btn opt-a2" data-opt="job" data-id="' + id + '" title="開く">開く</button>' +
+        '<button type="button" class="opt-btn opt-a2" data-opt="job" data-id="' + id + '" title="作業の進み具合（チェックリスト）を開く">開く</button>' +
         rowMenu(x, [j.kind === 'regular' && !sm.all && sm.next ? '<button type="button" role="menuitem" data-opt="jnext" data-id="' + id + '">✓ 次を完了（' + esc(sm.next.l) + '）</button>' : '',
           j.preset_id && linkQ ? '<button type="button" role="menuitem" data-opt="quote" data-id="' + esc(encodeURIComponent(j.preset_id)) + '">💼 見積を開く</button>' : '', refMenuItem(x)]) +
       '</div></li>' + undoHtml(x);
@@ -3584,6 +3587,13 @@
       if ((($('opmModal') && !$('opmModal').hidden)) || document.querySelector('.confirm-overlay')) return;
       e.stopPropagation(); closeJob();
     }, true);
+  }
+  // 一覧の［開く］（2026-12・ユーザー「案件ごとに最初の画面が違う」）：見積なしの進行も、見積の案件と同じく作業の進み具合から開く。
+  //   レギュラーはいまの便（無ければ最後の便）。便がまだ 1 つも無いときだけ基本情報の画面。基本情報・料金は進み具合の見出しの右端の［⚙］から（作ったときだけは基本情報の画面から始まる）
+  function openJobFromList(idAttr) {
+    const j = jobById(decodeURIComponent(idAttr)); if (!j) { openJob(idAttr); return; }
+    if (j.kind === 'regular') { const ri = regularInfo(j), sh = ri.cur || ri.ships[ri.ships.length - 1]; if (!sh) { openJob(idAttr); return; } openJobSteps(j.id, sh.id); return; }
+    openJobSteps(j.id);
   }
   function openJob(idAttr) {
     const id = decodeURIComponent(idAttr); if (!jobById(id)) { toast('⚠️ 進行が見つかりません', 'warn'); return; }
@@ -5021,7 +5031,7 @@
     if (_cur) close();
     const btn = document.querySelector('.cat-btn[aria-controls="tab-ops"]');
     if (typeof window.switchCategory === 'function') window.switchCategory('ops', btn);
-    openJob(encodeURIComponent(m[2]));
+    openJobFromList(encodeURIComponent(m[2]));   // 基本情報は作ったときだけ。あとは作業の進み具合から（⚙ で基本情報）
     return true;
   };
   window.opsOpenList = opsGoTab;   // 互換（以前の一覧モーダルの入口）
