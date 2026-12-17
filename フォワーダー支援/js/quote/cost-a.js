@@ -153,7 +153,7 @@
     const st = [];
     if (tr.classList.contains('row-pending')) st.push(['要調査', 'is-warn']);
     if (tr.classList.contains('row-hidden-quote')) st.push(['見積書に出さない', 'is-mute']);
-    const why = tr.dataset.outRange === '1' || tr.classList.contains('row-out-range') ? (tr.dataset.outReason === 'condition' ? '条件外' : tr.dataset.outReason === 'incoterms' ? '条件外' : tr.dataset.outReason === 'route' ? '航路未採用' : '期間外') : '';
+    const why = tr.dataset.outRange === '1' || tr.classList.contains('row-out-range') ? (tr.dataset.outReason === 'condition' ? '条件外' : tr.dataset.outReason === 'container' ? '0本' : tr.dataset.outReason === 'incoterms' ? '条件外' : tr.dataset.outReason === 'route' ? '航路未採用' : '期間外') : '';
     if (why) st.push([why, 'is-mute']);
     const done = tr.classList.contains('row-input-done');
     const b = q('.ca-badges');
@@ -162,6 +162,7 @@
       const html = (done ? '<span class="ca-done" title="入力完了">✓</span>' : '')
         + (taxed ? '<span class="ca-tax" title="課税の行（消費税 10% を計算します）。外すときは［▸ 詳細］の「課税」のチェックを外します。">課税</span>' : '')
         + (() => { const im = window.rowImpInfo && window.rowImpInfo(tr); return im ? `<button type="button" class="ca-imp" data-ca="imp" title="${esc(im.title)}" aria-label="${esc(im.title)}">📥 ${esc(im.label)}</button>` : ''; })()
+        + (tr.classList.contains('row-ctn-linked') ? '<span class="ca-opt ca-ctn" title="数量はコンテナ本数に連動しています（外すときは行の［⋯］→「本数との連動を外す」）">🔗 本数</span>' : '')
         + priceOpts(tr).map(o => `<span class="ca-opt ${o[2]}" title="${esc(o[3] + '（外すときは［▸ 詳細］→「さらに ▾」の「単価の扱い」）')}">${esc(o[1])}</span>`).join('')
         + (st.length ? `<span class="ca-badge ${st[0][1]}">${esc(st[0][0])}</span>` : '')
         + (st.length > 1 ? `<span class="ca-badge is-more" title="${esc(st.map(x => x[0]).join('・'))}">+${st.length - 1}</span>` : '');
@@ -277,6 +278,7 @@
       [tr.classList.contains('row-pending') ? '要調査を外す' : '🔍 要調査にする', () => tr.querySelector('.row-pending-btn')?.click()],
       [tr.classList.contains('row-hidden-quote') ? '見積書に出す' : '見積書に出さない', () => tr.querySelector('.row-hidequote-btn')?.click()],
       ['＋ 直下に行を追加', () => tr.querySelector('.row-add-btn')?.click()],
+      ...((window.ctnRowLink && window.ctnRowLink(tr, { ignoreOff: true })) ? [[tr.dataset.ctnOff === '1' ? '🔗 本数と連動する' : '🔗 本数との連動を外す', () => window.ctnLinkToggleRow(tr)]] : []),
       ['削除', () => tr.querySelector('.row-del-btn')?.click(), 'danger'],
     ];
     { const rs = regState(tr);   // 品名がマスターに無い行だけ「マスターに登録／登録を申請」
