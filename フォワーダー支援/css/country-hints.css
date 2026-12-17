@@ -48,3 +48,8 @@ html.editor-v2 #tab-quote-make #section-remark #remarkBody > #cyhBar { order: 3 
 #tab-quote-make .cyh-r-more { font-size: var(--text-xs, 12px); color: #5a6475; }
 @media (max-width: 600px) { #tab-quote-make .cyh-r-h .cyh-btn { margin-left: 0; width: 100%; } }
 @media print { #tab-quote-make .cyh-route { display: none !important; } }
+/* 📡 事前申告のページへ（2026-12） */
+#tab-quote-make .cyh-fil { font-weight: 700; }
+#tab-quote-make .cyh-fil + .cyh-link { margin-left: 10px; }
+#tab-quote-make .cyh-fil.is-warn { color: #9a3d00; }
+#tab-quote-make .cyh-r-vgm .cyh-r-more { flex: 1; }
