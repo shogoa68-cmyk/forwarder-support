@@ -93,6 +93,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const en = await p.evaluate(() => { window.quoteIsViewMode = () => false; const items = window.cyhTargets()[0].items; const i = items.findIndex(x => x.remark_en); window.cyhInsert(0, i); return items[i].remark_en; });
   ok('英文の例がリマークに入る', await p.evaluate(e => document.getElementById('remarkTextarea').value.trim() === e.trim(), en));
   ok('英文で入れた項目も「入っています」と数える（確認の警告から外れる）', await p.evaluate(e => /リマークに入っています/.test(document.getElementById('cyhBar').textContent), en));
+  // 📡 事前申告のページへ（2026-12）
+  await p.evaluate(() => { window.quoteDocLangEnOn = () => false; });
+  await set('export', '日本', '米国', '海上（FCL）');
+  await p.evaluate(() => window.cyhRefresh());
+  ok('② 要約の米国に［📡 事前申告 ›］と、輸出の海上なので VGM の一行', await p.evaluate(() => { const r = document.getElementById('cyhRoute'); return !!r.querySelector('[data-cyh="filing"][data-cc="US"]') && !!r.querySelector('.cyh-r-vgm [data-cyh="filing"][data-cc="VGM"]'); }));
+  await p.evaluate(() => { document.getElementById('cond-mode').value = '航空（AIR）'; window.cyhRefresh(); });
+  ok('航空なら VGM の一行は出さない', await p.evaluate(() => !document.querySelector('#cyhRoute .cyh-r-vgm')));
+  await p.evaluate(() => { document.getElementById('cond-mode').value = '海上（FCL）'; window.ffcStatus = k => (k === 'US' ? { n: { changed: 1, unclear: 0, ok: 2 } } : null); document.dispatchEvent(new CustomEvent('ffc:changed')); }); await p.waitForTimeout(100);
+  ok('ファクトチェックで変わっているかもの国は ⚠', await p.evaluate(() => { window.cyhRefresh(); const b = document.querySelector('#cyhRoute [data-cyh="filing"][data-cc="US"]'); return b.classList.contains('is-warn') && /⚠/.test(b.textContent); }));
+  await p.evaluate(() => document.querySelector('#cyhRoute [data-cyh="filing"][data-cc="US"]').click()); await p.waitForTimeout(400);
+  ok('押すと「📡 ファイリングルール」の米国が開く', await p.evaluate(() => document.getElementById('tab-filing').classList.contains('active') && /米国/.test(document.querySelector('#filDetail h3')?.textContent || '')));
   ok('JS エラーなし', errs.length === 0, errs);
   console.log(FAIL ? 'FAIL ' + FAIL : 'ALL PASS');
   await b.close(); srv.close(); process.exit(FAIL ? 1 : 0);
