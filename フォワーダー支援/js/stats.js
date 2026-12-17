@@ -3897,6 +3897,8 @@
       if (s.via) return _mdViaSelectHtml(id, s, value, (typeof window.mdViaOf === 'function' ? window.mdViaOf(value) : '') || details[s.key] || '');
       if (s.children) return _mdViaChildrenHtml(id, s, value);
       if (s.twin) return typeof window.mtTwinFieldHtml === 'function' ? window.mtTwinFieldHtml(id, s, field, value, details) : '';   // お客様とサブコンを兼ねる会社（master-twin.js）
+      if (s.agency) return typeof window.maAgencyFieldHtml === 'function' ? window.maAgencyFieldHtml(id, s, field, value, details) : '';   // 代理している船会社（master-agency.js）
+      if (s.agentsView) return typeof window.maAgentsViewHtml === 'function' ? window.maAgentsViewHtml(id, s, field, value) : '';     // 日本での代理店（読むだけ）
       if (s.tags) {
         const list = Array.isArray(details[s.key]) ? details[s.key] : [];
         const chips = list.map(t => `<span class="stats-md-tag-chip">${_esc(t)}<button type="button" onclick="this.parentElement.remove()">✕</button></span>`).join('');
@@ -4077,6 +4079,12 @@
         return;
       }
       if (s.children) return;   // 先のお客様は、先のお客様の側（via）に保存する（下で反映）
+      if (s.agentsView) return; // 日本での代理店は、代理店の側（agencyOf）から集める（読むだけ）
+      if (s.agency) {           // 代理している船会社（master-agency.js）
+        const list = typeof window.maAgencyCollect === 'function' ? window.maAgencyCollect(id) : null;
+        if (list && list.length) details[s.key] = list;
+        return;
+      }
       if (s.areas) {
         const keys = Array.from(document.querySelectorAll('#' + id + ' .stats-md-area-chip')).map(c => c.dataset.area).filter(Boolean);
         if (keys.length) details[s.key] = keys;
