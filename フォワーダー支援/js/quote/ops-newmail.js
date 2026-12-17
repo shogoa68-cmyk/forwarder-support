@@ -33,31 +33,61 @@
   function lsGet() { try { return JSON.parse(localStorage.getItem(LS_READ) || '{}') || {}; } catch (e) { return {}; } }
   function lsSet(o) { try { localStorage.setItem(LS_READ, JSON.stringify(o)); } catch (e) { /* 保存できなくても続ける */ } }
   const missing = err => !!err && (err.code === '42P01' || err.code === 'PGRST205' || /ops_mail_reads/.test(err.message || '') && /does not exist|not find/.test(err.message || ''));
+  // 読んだ記録の控え（この端末・人ごと）。サーバーの読み込みが失敗した・遅れたときに「読んだ」を忘れないように（2026-12）
+  const LS_CACHE = 'opsMailReadCache_v1';
+  function cacheGet() { try { const o = JSON.parse(localStorage.getItem(LS_CACHE) || '{}') || {}; const m = o[myEmail()]; return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } }
+  function cacheSet(m) {
+    const e = myEmail(); if (!e) return;
+    try { const o = JSON.parse(localStorage.getItem(LS_CACHE) || '{}') || {}; o[e] = m; localStorage.setItem(LS_CACHE, JSON.stringify(o)); } catch (er) { /* 保存できなくても続ける */ }
+  }
+  // 2 つの記録を合わせる（案件ごとに新しいほう）
+  function merge(a, b) { const m = Object.assign({}, a || {}); Object.keys(b || {}).forEach(k => { if ((b[k] || 0) > (m[k] || 0)) m[k] = b[k]; }); return m; }
   async function loadReads() {
     const c = client();
     if (!S.local && c) {
-      const r = await c.from('ops_mail_reads').select('target,seen_at').limit(2000);
-      if (!r.error) { const m = {}; (r.data || []).forEach(x => { if (x && x.target) m[x.target] = ms(x.seen_at); }); S.reads = m; }
-      else if (missing(r.error)) S.local = true;
-      else if (!S.reads) S.reads = {};
+      let r;
+      try { r = await c.from('ops_mail_reads').select('target,seen_at').limit(2000); } catch (e) { r = { error: e || { message: 'network' } }; }
+      if (r.error && missing(r.error)) S.local = true;
+      else if (r.error) {
+        // 読み込めなかった（電波・ログインの更新中など）：手元の記録と控えで続け、1 分後にまた読む。
+        // 以前はここで空の記録から始め、読んだメールが 5 分のあいだ新着に戻っていた
+        const known = merge(S.reads, cacheGet());
+        if (!known[BASE]) return;   // どこまで読んだか分からない間は新着を出さない
+        S.reads = known; S.readsAt = Date.now() - 4 * 60e3; return;
+      } else {
+        const srv = {}; (r.data || []).forEach(x => { if (x && x.target) srv[x.target] = ms(x.seen_at); });
+        const local = merge(S.reads, cacheGet());
+        // サーバーが 0 件なのに手元に記録がある＝ログインの切り替わりの途中などで見えなかった。手元の記録で続け、1 分後に読み直す
+        // （本当にサーバーの記録が消えていたときのために、手元の記録を書き直しておく）
+        if (!Object.keys(srv).length && local[BASE]) { S.reads = local; S.readsAt = Date.now() - 4 * 60e3; await upsert(Object.keys(local)); return; }
+        // 読み込みと同時に書いた分・書けなかった分を消さないように、手元の記録と合わせる（新しいほう）
+        S.reads = merge(srv, local);
+        cacheSet(S.reads);
+        // サーバーより手元が新しい分（前に書けなかった）を書き直す
+        const behind = Object.keys(S.reads).filter(k => (S.reads[k] || 0) > (srv[k] || 0));
+        if (behind.length) await upsert(behind);
+      }
     }
     if (S.local) S.reads = lsGet();
     if (!S.reads[BASE]) await put([BASE], Date.now() - FIRST_BACK_MS);   // 初めて使ったとき：2 日前より後を新着に
     S.readsAt = Date.now();
   }
+  async function upsert(ts) {
+    const c = client(), email = myEmail(); if (!c || !email || !ts.length) return;
+    try {
+      const { error } = await c.from('ops_mail_reads').upsert(ts.map(t => ({ email, target: t, seen_at: new Date(S.reads[t]).toISOString() })), { onConflict: 'email,target' });
+      if (error && missing(error)) { S.local = true; const o = lsGet(); ts.forEach(t => { o[t] = S.reads[t]; }); lsSet(o); }
+    } catch (e) { /* 次に読み込んだときに書き直す（控えに残っている） */ }
+  }
   // 何件かの案件をまとめて「この時刻まで読んだ」にする（前より新しいときだけ）
   async function put(targets, at) {
-    if (!S.reads) S.reads = {};
+    if (!S.reads) S.reads = merge({}, cacheGet());
     const ts = targets.filter(t => t && (S.reads[t] || 0) < at);
     if (!ts.length) return;
     ts.forEach(t => { S.reads[t] = at; });
     if (S.local) { const o = lsGet(); ts.forEach(t => { o[t] = at; }); lsSet(o); return; }
-    const c = client(), email = myEmail(); if (!c || !email) return;
-    const iso = new Date(at).toISOString();
-    try {
-      const { error } = await c.from('ops_mail_reads').upsert(ts.map(t => ({ email, target: t, seen_at: iso })), { onConflict: 'email,target' });
-      if (error && missing(error)) { S.local = true; const o = lsGet(); ts.forEach(t => { o[t] = at; }); lsSet(o); }
-    } catch (e) { /* 次に開いたときにまた書く */ }
+    cacheSet(S.reads);
+    await upsert(ts);
   }
   // その案件を最後に読んだ時刻（ms）。一度も開いていなければ基準の時刻
   function readAt(t) { const R = S.reads || {}; return Math.max(R[t] || 0, R[BASE] || 0); }
@@ -90,6 +120,7 @@
     S.busy = true;
     try {
       if (!S.reads || Date.now() - S.readsAt > 5 * 60e3) await loadReads();   // ほかの端末で読んだ分も 5 分ごとに取り込む
+      if (!S.reads || !(S.reads[BASE] || S.local)) { paint(); return; }   // 読んだ記録がまだ分からない間は、新着を数え直さない
       const rows = await loadMails(); if (!rows) { paint(); return; }
       // チームのだれかが対応した（handled／急ぎの urgent_ack）メールは、ほかの人の新着からも外す（2026-12 ユーザーの判断・印はチャットに残る）
       // ［未読に戻す］を押したメール（'!<id>' の時刻がその案件を読んだ時刻より新しい）も新着に数える
