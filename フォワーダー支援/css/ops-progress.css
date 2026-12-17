@@ -628,7 +628,9 @@ body.opm-dragging, body.opm-dragging * { cursor: grabbing !important; user-selec
 #tab-ops .opt-q { flex: 1 1 200px; }
 #tab-ops .opt-sort select { font-weight: 700; }
 /* 一覧：列の見出しと 1 行（期限｜案件｜進み具合｜次の作業・担当｜ボタン） */
-#tab-ops .opt-list { gap: 0; border: 1px solid var(--border, #e2e6ec); border-radius: 10px; background: var(--surface, #fff); overflow: hidden; }
+#tab-ops .opt-list { gap: 0; border: 1px solid var(--border, #e2e6ec); border-radius: 10px; background: var(--surface, #fff); overflow: visible; }   /* hidden だと行の［⋯］の小窓が一覧の下で切れる（2026-12）。角の丸みは最初と最後の行に付ける */
+#tab-ops .opt-list > :first-child { border-top-left-radius: 9px; border-top-right-radius: 9px; }
+#tab-ops .opt-list > :last-child { border-bottom-left-radius: 9px; border-bottom-right-radius: 9px; }
 #tab-ops .opt-lhead, #tab-ops .opt-row { display: grid; grid-template-columns: 88px minmax(0, 1.4fr) 150px minmax(0, 1fr) 250px; gap: 4px 16px; align-items: center; }
 #tab-ops .opt-lhead { min-height: 34px; padding: 0 14px 0 18px; background: var(--bg, #f6f7f9); color: var(--text-md, #667085); font-size: var(--text-xs, 12px); font-weight: 700; }
 #tab-ops .opt-row { min-height: 56px; padding: 8px 14px 8px 14px; border: 0; border-top: 1px solid var(--border, #e2e6ec); border-left: 4px solid transparent; border-radius: 0; background: var(--surface, #fff); }

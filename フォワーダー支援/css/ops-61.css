@@ -5,6 +5,10 @@
 #tab-ops .opt-head h2 { font-size: 24px; white-space: nowrap; }
 #tab-ops .opt-hmore-w, #tab-ops .opt-rmore-w { position: relative; display: inline-flex; }
 #tab-ops .opt-hmenu, #tab-ops .opt-rmenu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 30; display: flex; flex-direction: column; min-width: 220px; padding: 6px; border: 1px solid var(--border, #e2e6ec); border-radius: 10px; background: var(--surface, #fff); box-shadow: 0 8px 24px rgba(16, 24, 40, .16); }
+/* 開いた［⋯］の行を後ろの行より前に。下に入りきらないときは上に開く（is-up・ops-progress.js fitRowMenu） */
+#tab-ops .opt-row:has(.opt-rmenu) { position: relative; z-index: 31; }
+#tab-ops .opt-rmenu-none { padding: 10px 12px; color: var(--text-md, #667085); font-size: 13px; white-space: nowrap; }
+#tab-ops .opt-rmenu.is-up { top: auto; bottom: calc(100% + 4px); }
 #tab-ops .opt-hmenu button, #tab-ops .opt-rmenu button { display: block; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text, #1d2939); font: inherit; font-size: 14px; text-align: left; white-space: nowrap; cursor: pointer; }
 #tab-ops .opt-hmenu button:hover, #tab-ops .opt-rmenu button:hover, #tab-ops .opt-hmenu button:focus-visible, #tab-ops .opt-rmenu button:focus-visible { background: var(--accent-lt, #eef3fb); }
 

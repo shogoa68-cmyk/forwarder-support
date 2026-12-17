@@ -3025,6 +3025,7 @@
     const pos = hadFocus ? document.activeElement.selectionStart : 0;
     const helpOpen = !!root.querySelector('.opt-lead:not([hidden])');
     root.innerHTML = h;
+    fitRowMenu(root);
     if (TAB.refEdit && !hadFocus) refFocus();
     if (helpOpen) { const l = root.querySelector('.opt-lead'), hb = root.querySelector('.opt-help'); if (l) l.hidden = false; if (hb) hb.setAttribute('aria-expanded', 'true'); }
     if (hadFocus || keepSearch) { const qi = $('optQ'); if (qi && hadFocus) { qi.focus(); try { qi.setSelectionRange(pos, pos); } catch (e) {} } }
@@ -3383,11 +3384,17 @@
     const i = document.querySelector('#opsRoot .opt-ref-in'); if (!i || document.activeElement === i) return;
     i.focus(); try { i.setSelectionRange(i.value.length, i.value.length); } catch (e) {}
   }
+  // 行の［⋯］の小窓：画面の下に入りきらず、上に余裕があるときは上に開く（2026-12）
+  function fitRowMenu(root) {
+    const m = root && root.querySelector('.opt-rmenu'); if (!m) return;
+    const w = m.parentElement.getBoundingClientRect(), h = m.offsetHeight + 8;
+    if (w.bottom + h > window.innerHeight && w.top - h > 0) m.classList.add('is-up');
+  }
   // 行の右のボタンは、いつも同じ 3 つの枠：［✓ 次を完了／＋ 便］［開く］［⋯］（Design 61・2）
   function rowMenu(x, items) {
     const k = x.key, on = TAB.more === k;
     return '<span class="opt-rmore-w"><button type="button" class="opt-btn opt-btn-ico opt-rmore" data-opt="rmore" data-k="' + esc(k) + '" aria-haspopup="menu" aria-expanded="' + on + '" title="そのほかの操作" aria-label="そのほかの操作">⋯</button>' +
-      (on ? '<span class="opt-rmenu" role="menu">' + items.filter(Boolean).join('') + '</span>' : '') + '</span>';
+      (on ? '<span class="opt-rmenu" role="menu">' + (items.filter(Boolean).join('') || '<span class="opt-rmenu-none">ほかの操作はありません</span>') + '</span>' : '') + '</span>';
   }
   const refMenuItem = x => { const kind = refKind(x), L = idLegs(kind, x.id).find(v => !v.val); if (!L || idReadOnly(kind, x.id)) return '';
     return '<button type="button" role="menuitem" data-opt="refedit" data-kind="' + kind + '" data-id="' + esc(encodeURIComponent(x.id)) + '" data-n="' + L.n + '">✎ REF# を入れる' + (L.label ? '（' + esc(L.label) + '）' : '') + '</button>'; };
