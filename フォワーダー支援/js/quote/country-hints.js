@@ -9,6 +9,8 @@
 //   モード：航空なら mode に air のもの、海上なら sea のもの（未設定はすべて）。
 //   英語の御見積書（quoteDocLangEnOn）のときは、英文の例（remark_en）を入れる（無ければ日本語）。
 //   出力前の確認（preview.js preOutputValidationGate）には window.cyhGateItems() が「必須」で例文（日本語か英文）がリマークに無いものを返す。
+//   ③ 国ごとに［📡 事前申告 ›］＝「📡 ファイリングルール」のその国（js/filing-page.js filingOpen）。AI ファクトチェックで
+//      変わっているかもの国は ⚠。輸出の海上（モード未設定も）は ② に VGM の一行（2026-12）。
 //   読むだけ・保存データは変えない。SQL 不要。
 (function () {
   'use strict';
@@ -82,6 +84,18 @@
     } else { add(pod, 'POD', ['to', 'from', 'both']); add(pol, 'POL', ['to', 'from', 'both']); }
     return out;
   }
+  // 📡 事前申告（ファイリング）のページへのリンク（js/filing-page.js）。AI ファクトチェックで「変わっているかも」があれば ⚠
+  const fKey = cc => (typeof window.filingKeyOf === 'function' ? window.filingKeyOf(cc) : '');
+  function filingBtn(cc, label) {
+    const k = fKey(cc); if (!k) return '';
+    const s = typeof window.ffcStatus === 'function' ? window.ffcStatus(k) : null;
+    const warn = s && s.n && s.n.changed;
+    return '<button type="button" class="cyh-link cyh-fil' + (warn ? ' is-warn' : '') + '" data-cyh="filing" data-cc="' + esc(cc) + '"'
+      + (warn ? ' title="AI ファクトチェックで、変わっているかもしれない記載があります"' : '') + '>' + (warn ? '⚠ ' : '') + '📡 ' + esc(label || '事前申告') + ' ›</button>';
+  }
+  const ffcSig = () => { try { return typeof window.ffcStatus === 'function' ? ['VGM'].concat(targets().map(t => fKey(t.cc))).map(k => { const s = k && window.ffcStatus(k); return s ? s.n.changed : '-'; }).join('') : ''; } catch (e) { return ''; } };
+  // 輸出の海上（またはモード未設定）なら VGM の一行を出す
+  function vgmOn() { const d = direction(); return /export/.test(d) && modeKey() !== 'air'; }
   const tLabel = t => t.name + (t.leg ? '・' + t.leg : '') + (t.lead ? '（' + t.lead + '）' : '（' + t.side + '）');
 
   function remarkText() { return norm(($('remarkTextarea') || {}).value || ''); }
@@ -157,7 +171,7 @@
       bar.addEventListener('click', onClick);
       bar.addEventListener('change', e => { if (e.target.id === 'cyhDict') { try { localStorage.setItem(PREF, e.target.checked ? '1' : '0'); } catch (_) {} } });
     }
-    const sig = JSON.stringify([ts.map(t => t.cc + t.leg + ':' + t.items.length), txt, ST.open, ST.lvAll, en]);
+    const sig = JSON.stringify([ts.map(t => t.cc + t.leg + ':' + t.items.length), txt, ST.open, ST.lvAll, en, ffcSig()]);
     if (!force && sig === ST.sig) return;
     ST.sig = sig;
     if (!ts.length) { bar.hidden = true; bar.innerHTML = ''; return; }
@@ -177,7 +191,7 @@
         const withRm = list.filter(x => x.remark && !inRemark(x, txt) && x.level === 'must');
         body += '<section class="cyh-c"><div class="cyh-ch"><b>' + esc(tLabel(t)) + '</b> <small>' + esc(t.cc) + '</small>'
           + (withRm.length > 1 ? '<button type="button" class="cyh-btn" data-cyh="insall" data-t="' + ti + '">必須の例文をまとめて入れる（' + withRm.length + '）</button>' : '')
-          + '<button type="button" class="cyh-link" data-cyh="open" data-cc="' + esc(t.cc) + '">詳しく見る ↗</button></div>'
+          + filingBtn(t.cc) + '<button type="button" class="cyh-link" data-cyh="open" data-cc="' + esc(t.cc) + '">詳しく見る ↗</button></div>'
           + '<ul class="cyh-ul">' + list.map(x => itemHtml(ti, x, t.items.indexOf(x), txt, en)).join('') + '</ul>'
           + (!ST.lvAll && list.length < t.items.length ? '<p class="cyh-more-n">参考の項目 ' + (t.items.length - list.length) + ' 件は「参考も表示」で出ます</p>' : '')
           + '</section>';
@@ -199,21 +213,24 @@
       host.parentNode.insertBefore(el, host.nextSibling);
       el.addEventListener('click', onClick);
     }
-    const sig = JSON.stringify([ts.map(t => t.cc + t.leg + ':' + t.items.length), txt]);
+    const vgm = vgmOn();
+    const sig = JSON.stringify([ts.map(t => t.cc + t.leg + ':' + t.items.length), txt, vgm, ffcSig()]);
     if (!force && sig === ST.sigR) return;
     ST.sigR = sig;
-    if (!ts.length) { el.hidden = true; el.innerHTML = ''; return; }
+    if (!ts.length && !vgm) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
+    if (!ST.ffcAsked && typeof window.ffcEnsure === 'function') { ST.ffcAsked = true; try { window.ffcEnsure(); } catch (e) {} }
     const c = counts(ts, txt);
     el.innerHTML = '<div class="cyh-r-h"><span class="cyh-ico">🌍</span><b>この区間の国別の注意点</b>' + nBadges(c)
-      + '<button type="button" class="cyh-btn" data-cyh="goremark">⑤ リマークで確かめて入れる ›</button></div>'
+      + (ts.length ? '<button type="button" class="cyh-btn" data-cyh="goremark">⑤ リマークで確かめて入れる ›</button>' : '') + '</div>'
       + ts.map(t => {
         const must = t.items.filter(x => x.level === 'must');
         return '<div class="cyh-r-c"><span class="cyh-r-n">' + esc(tLabel(t)) + '</span>'
           + (must.length ? must.slice(0, 6).map(x => '<span class="cyh-r-t' + (x.remark && !inRemark(x, txt) ? ' is-miss' : '') + '" title="' + esc(x.body) + '">' + esc(x.title) + '</span>').join('') + (must.length > 6 ? '<span class="cyh-r-more">ほか ' + (must.length - 6) + '</span>' : '')
             : '<span class="cyh-r-more">必須の項目はありません（要注意・参考は ⑤ で）</span>')
-          + '<button type="button" class="cyh-link" data-cyh="open" data-cc="' + esc(t.cc) + '">詳しく見る ↗</button></div>';
-      }).join('');
+          + filingBtn(t.cc) + '<button type="button" class="cyh-link" data-cyh="open" data-cc="' + esc(t.cc) + '">詳しく見る ↗</button></div>';
+      }).join('')
+      + (vgm ? '<div class="cyh-r-c cyh-r-vgm"><span class="cyh-r-n">⚖️ VGM（輸出コンテナ）</span><span class="cyh-r-more">どの国向けでも、船社の VGM 締め切りまでに総重量を出す</span>' + filingBtn('VGM', 'VGM') + '</div>' : '');
   }
 
   function goRemark() {
@@ -231,6 +248,7 @@
     if (k === 'tog') { ST.open = !ST.open; render(true); }
     else if (k === 'lv') { ST.lvAll = !!b.checked; render(true); }
     else if (k === 'open') { if (typeof window.countryRulesOpen === 'function') window.countryRulesOpen(b.dataset.cc); }
+    else if (k === 'filing') { if (typeof window.filingOpen === 'function') window.filingOpen(b.dataset.cc); }
     else if (k === 'ins') { const x = itemsOf(b.dataset.t)[+b.dataset.i]; if (x) insert([x]); }
     else if (k === 'insall') { insert(itemsOf(b.dataset.t).filter(x => x.level === 'must')); }
     else if (k === 'goremark') goRemark();
@@ -261,6 +279,7 @@
     const rr = () => setTimeout(() => render(false), 0);
     document.addEventListener('change', e => { if (e.target && e.target.closest && e.target.closest('#tab-quote-make, #quoteDocOverlay')) rr(); }, true);
     document.addEventListener('input', e => { if (e.target && e.target.id === 'remarkTextarea') rr(); }, true);
+    document.addEventListener('ffc:changed', rr);
     // 方向・モード・航路はボタンで隠し項目を書き換えるだけで change が出ないことがあるため、軽い見張りで追う
     setInterval(() => { if (document.visibilityState === 'visible' && $('tab-quote-make')?.classList.contains('active')) render(false); }, 2000);
   }
