@@ -2961,14 +2961,29 @@
     if (!document.getElementById('mdDetailModal')) document.body.classList.remove('md-modal-open');
     if (typeof window.cloudRefreshDashList === 'function') window.cloudRefreshDashList();   // ダッシュボードの「マスター登録」ボタン／詳細リンクを最新に（登録・申請したあと）
   };
+  // ✕・キャンセル・もう一度［新規登録］を押したとき：入力したあとなら「捨てて閉じますか？」と確かめる（modal-guard.js・2026-12）
+  //   戻り値：閉じた（または開いていなかった）なら true
+  window.statsMasterCancelRegister = async function () {
+    const m = _regModalEl(); if (!m) return true;
+    const dirty = window.modalGuard && window.modalGuard.isDirty(m);
+    if (dirty && typeof window.uiConfirm === 'function') {
+      if (m.dataset.mgAsking) return false;
+      m.dataset.mgAsking = '1';
+      const ok = await window.uiConfirm({ title: '入力した内容を捨てて閉じますか？', lines: ['まだ登録していません。閉じると、入力した内容は消えます。'], cancelLabel: '入力にもどる', okLabel: '捨てて閉じる', danger: true });
+      delete m.dataset.mgAsking;
+      if (!ok) { const f = m.querySelector('#masterNewValue'); if (f) f.focus(); return false; }
+    }
+    window.statsMasterCloseRegister();
+    return true;
+  };
   // 種別・名前を入れた状態で登録モーダルを開く（ダッシュボードの未登録のお客様の「マスター登録」から）。画面は切り替えない
   //   details を渡すと、詳細の欄にその値を入れた状態で開く（［＋ サブコンにも登録］で担当者・住所を写す・master-twin.js）
-  window.statsOpenRegister = function (field, value, details) {
-    if (_regModalEl()) window.statsMasterCloseRegister();
+  window.statsOpenRegister = async function (field, value, details) {
+    if (_regModalEl() && !(await window.statsMasterCancelRegister())) return;
     window.statsMasterToggleRegister({ field: field, value: value, details: details || null });
   };
   window.statsMasterToggleRegister = function (preset) {
-    if (_regModalEl()) { window.statsMasterCloseRegister(); return; }
+    if (_regModalEl()) { window.statsMasterCancelRegister(); return; }
     window.statsCloseMasterDetail();
     const pf = preset && typeof preset === 'object' && _REG_FIELDS.some(f => f[0] === preset.field) ? preset.field : '';
     const cur = pf || (_REG_FIELDS.some(f => f[0] === _masterFieldFilter) ? _masterFieldFilter : 'sv');
@@ -2988,7 +3003,7 @@
           : '実際の入力値に無い名称でも登録できます。種別ごとの詳細は、わかる範囲で入れておけます（あとから「詳細」でも追加できます）。添付ファイル・ニュース・顧客カルテ・取引ルールは、登録後の「詳細」から追加します。') + '</p>' +
       '</div>' +
       '<div class="mt-foot master-new-foot"><label class="master-new-more"><input type="checkbox" id="masterNewMore"> ' + (req ? '続けて申請する' : '続けて登録する') + '</label><span class="mnr-spacer"></span>' +
-        '<button type="button" class="master-new-btn" onclick="statsMasterAddCanonical()">' + (req ? '📨 申請する' : '登録') + '</button><button type="button" class="master-new-cancel" onclick="statsMasterCloseRegister()">キャンセル</button></div></div>';
+        '<button type="button" class="master-new-btn" onclick="statsMasterAddCanonical()">' + (req ? '📨 申請する' : '登録') + '</button><button type="button" class="master-new-cancel" onclick="statsMasterCancelRegister()">キャンセル</button></div></div>';
     document.body.appendChild(m); document.body.classList.add('md-modal-open');
     const inp = m.querySelector('#masterNewValue'), sel = m.querySelector('#masterNewField'), box = m.querySelector('#masterNewFields');
     const paint = () => {
@@ -3001,10 +3016,11 @@
     sel.addEventListener('change', paint); paint();
     if (pf && preset.value) inp.value = String(preset.value);   // 名前を入れた状態で開く
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); window.statsMasterAddCanonical(); } });
-    m.addEventListener('click', e => { if (e.target === m || e.target.closest('.md-modal-close')) window.statsMasterCloseRegister(); });
+    // 外側（暗い所）・✕で閉じる。入力したあとの外側は modal-guard.js が止める。✕ は入力したあとなら確かめる
+    m.addEventListener('click', e => { if (e.target === m || e.target.closest('.md-modal-close')) window.statsMasterCancelRegister(); });
     inp.focus();
   };
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && _regModalEl() && !document.querySelector('.confirm-dialog')) { e.stopPropagation(); window.statsMasterCloseRegister(); } }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing && _regModalEl() && !document.querySelector('.confirm-dialog')) { e.stopPropagation(); window.statsMasterCancelRegister(); } }, true);
 
   // 操作の「⋯」メニュー（解除など、取り消しにくい操作をここに置く）。本体は body へ出す（表の overflow に切られないように）
   function _closeOpsMenu() { document.querySelectorAll('.master-ops-menu').forEach(m => m.remove()); }
@@ -3629,6 +3645,7 @@
       const more = document.getElementById('masterNewMore');
       if (more && more.checked) {
         inp.value = ''; if (noteEl) noteEl.value = ''; inp.focus();
+        if (window.modalGuard) window.modalGuard.reset(_regModalEl());
         const sel = document.getElementById('masterNewField'); if (sel) sel.dispatchEvent(new Event('change'));
       } else window.statsMasterCloseRegister();
       _rerenderMasters();
@@ -3659,6 +3676,7 @@
     if (more && more.checked) {
       inp.value = ''; inp.focus();
       const sel = document.getElementById('masterNewField'); if (sel) sel.dispatchEvent(new Event('change'));   // 詳細欄も空に戻す
+      if (window.modalGuard) window.modalGuard.reset(_regModalEl());
     } else window.statsMasterCloseRegister();
     if (typeof window.statsRerenderActive === 'function') window.statsRerenderActive();
   };

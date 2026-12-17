@@ -94,8 +94,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => window.mcOpen('md_contacts', 'sig'));
   await p.fill('#mcSig', 'いつもお世話になっております。\n山田 太郎'); await p.waitForTimeout(120);
   ok('あいさつの行は振り分けずに一覧に出す', await p.evaluate(() => !document.getElementById('mcUnused').hidden && /お世話/.test(document.getElementById('mcUnused').textContent)));
+  // 入力したあとは Esc では閉じない（modal-guard.js・入力の取りこぼし防止）。✕ で閉じる
   await p.keyboard.press('Escape'); await p.waitForTimeout(100);
-  ok('Esc で閉じる', await p.evaluate(() => document.getElementById('mcModal').hidden));
+  ok('入力したあとは Esc で閉じない', await p.evaluate(() => !document.getElementById('mcModal').hidden));
+  await p.click('#mcModal [data-mc="close"]'); await p.waitForTimeout(100);
+  ok('✕ で閉じる', await p.evaluate(() => document.getElementById('mcModal').hidden));
 
   // ③ 名刺：表が無い
   await p.evaluate(() => { window.__db.gate = null; window._myRole = 'admin'; window.mcOpen('md_contacts', 'card'); }); await p.waitForTimeout(300);
