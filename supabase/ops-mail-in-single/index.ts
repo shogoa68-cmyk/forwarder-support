@@ -473,6 +473,20 @@ function caseRef(target: string): { table: string; id: string } | null {
   return m[1] === 'q' ? { table: 'quote_presets', id: m[2] } : { table: 'ops_jobs', id: m[2] };
 }
 
+// 📦 見積の案件を分納にしたとき、見積のアドレスとチャットを「分納1」へ移す（2026-12・ユーザー「チャットは分納1へくっつく」）
+//   from＝q:<見積 id>、to＝j:<進行 id>。進行はその見積から作った分納（preset_id が同じ）でなければ移さない
+function splitMoveCheck(from: string, to: string, job: any): string {
+  const f = /^q:([0-9a-f-]{36})$/i.exec(String(from || '')), t = /^j:([0-9a-f-]{36})$/i.exec(String(to || ''));
+  if (!f || !t) return 'bad_input';
+  if (!job) return 'no_case';
+  if (String(job.preset_id || '') !== f[1]) return 'not_split';
+  return '';
+}
+// 移したメール・送ったメールに付ける印（新着の既読を見積のほうから引き継ぐ・チャットに一言出す）
+function splitMoveMail(mail: any, from: string, by: string, at: string): any {
+  return Object.assign({}, mail || {}, { splitMove: { from, by, at } });
+}
+
 // ============================================================
 // 🔀 別の案件のメールかもしれない（2026-12）
 //   社外の人が、前の案件のメールに返信する形で別の話を送ってくることがある。次のどちらかなら mail.stray に印を付ける
@@ -930,6 +944,35 @@ async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number)
   return cj({ ok: true, target: to, mail });
 }
 
+// 📦 見積を分納にしたとき：見積のアドレス（ops_mailboxes）とチャット（ops_chat）を、分納1 の進行へまとめて移す。
+//   AI は読み直さない（見積の段階のメールはそのまま）。移した先にもうアドレスがあれば、アドレスは移さない（チャットも移さない）
+async function splitMoveRequest(input: any, me: string, cj: (b: unknown, s?: number) => Response): Promise<Response> {
+  const from = String(input.from || ''), to = String(input.to || '');
+  const ref = caseRef(to);
+  const { data: js } = ref && ref.table === 'ops_jobs' ? await admin.from('ops_jobs').select('id,preset_id').eq('id', ref.id).limit(1) : { data: [] };
+  const bad = splitMoveCheck(from, to, (js || [])[0]);
+  if (bad) return cj({ ok: false, error: bad }, bad === 'no_case' ? 404 : 400);
+  const { data: tb } = await admin.from('ops_mailboxes').select('token').eq('target', to).limit(1);
+  const { data: fb } = await admin.from('ops_mailboxes').select('token').eq('target', from).limit(1);
+  if ((tb || []).length && (fb || []).length) return cj({ ok: false, error: 'to_has_box' }, 409);
+  const now = new Date().toISOString();
+  if ((fb || []).length) {
+    const { error } = await admin.from('ops_mailboxes').update({ target: to }).eq('target', from);
+    if (error) { log({ event: 'mail_split_move_failed', where: 'box', message: String(error.message).slice(0, 200) }); return cj({ ok: false, error: 'db' }, 500); }
+  }
+  const { data: rows, error: e1 } = await admin.from('ops_chat').select('id,kind,mail').eq('target', from).limit(2000);
+  if (e1) return cj({ ok: false, error: 'db' }, 500);
+  let n = 0, fail = 0;
+  for (const r of (rows || []) as any[]) {
+    const upd: any = { target: to };
+    if (r.kind === 'mail' || r.kind === 'sent') upd.mail = splitMoveMail(r.mail, from, me, now);
+    const { error } = await admin.from('ops_chat').update(upd).eq('id', r.id);
+    if (error) fail++; else n++;
+  }
+  log({ event: 'mail_split_moved', box: (fb || []).length > 0, rows: n, fail });
+  return cj({ ok: fail === 0, box: (fb || []).length > 0, moved: n, fail });
+}
+
 // 🛑 支出上限・残高不足のときは、しばらく AI を休ませる（メールが届くたびに断られに行かない）。
 //   この関数が動いている間だけ覚えておく（作り直されたら 1 回だけ試して、また休む）。メールの受け取りは止めない。
 let _aiPauseUntil = 0, _aiPauseMsg = '';
@@ -1078,6 +1121,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   let input: any; try { input = await req.json(); } catch (_e) { return cj({ ok: false, error: 'bad_json' }, 400); }
   const target = String((input && input.target) || '');
   if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack')) return strayRequest(input, me, cj);
+  if (input && input.op === 'splitmove') return splitMoveRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);

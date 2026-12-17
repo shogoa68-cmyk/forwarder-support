@@ -2436,6 +2436,8 @@
         if (j) made.push(j);
       }
       if (!made.length) return;
+      // 📦 見積のアドレスとチャットは「分納1」へくっつける（2026-12・ユーザー「見積ありで分納したら、チャットは分納1へ」）
+      { const j1 = splitsOf(pid).find(j => j.data && j.data.split === 1); if (j1 && typeof window.opsMailSplitMove === 'function') window.opsMailSplitMove('q:' + pid, 'j:' + j1.id, { title: j1.title }); }
       try { const c = client(); if (c) c.from('quote_comments').insert({ preset_id: pid, body: '📦 業務：分納の進行を作りました（' + made.map(j => j.title).join('・') + '）', created_by: me() }).then(() => {}, () => {}); } catch (e) {}
       toast('📦 ' + made.map(j => '「' + j.title + '」').join('') + 'を作りました', 'success', 3500);
       if (_cur && !_cur.kind && _cur.id === pid) close();
@@ -5033,6 +5035,13 @@
     if (typeof window.switchCategory === 'function') window.switchCategory('ops', btn);
     openJobFromList(encodeURIComponent(m[2]));   // 基本情報は作ったときだけ。あとは作業の進み具合から（⚙ で基本情報）
     return true;
+  };
+  // 📦 分納にした見積の「分納1」の進行（無ければ null）。見積のチャット・申し送りから「分納1 で扱います」と案内する
+  window.opsSplit1Of = async function (pid) {
+    if (!pid) return null;
+    if (!JOBS.loaded) { try { await loadJobs(); } catch (e) { return null; } }
+    const j = splitsOf(pid).find(x => x.data && x.data.split === 1);
+    return j ? { id: j.id, title: j.title || '' } : null;
   };
   window.opsOpenList = opsGoTab;   // 互換（以前の一覧モーダルの入口）
   window.opsRenderBand = renderBand;
