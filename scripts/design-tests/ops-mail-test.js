@@ -69,6 +69,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
           single() { st.single = true; return api; }, maybeSingle() { st.single = true; return api; },
           then(res, rej) {
             if (window.__missing.includes(t)) return Promise.resolve({ data: null, error: { code: '42P01', message: 'relation "public.' + t + '" does not exist' } }).then(res, rej);
+            if ((window.__fail || []).includes(t)) return Promise.resolve({ data: null, error: { message: 'TypeError: Load failed' } }).then(res, rej);   // 電波が切れた・ログインの更新中
             const rows = (db[t] = db[t] || []);
             let data = null;
             if (st.op === 'insert') {
@@ -1116,6 +1117,34 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('新着（表なし）：読んだ記録はこの端末に残す', await B.p.evaluate(() => { const o = JSON.parse(localStorage.getItem('opsMailRead_v1') || '{}'); return !!o['q:B1'] && !!o['*base']; }) && (await B.p.evaluate(() => document.getElementById('hdrNewMailBtn').textContent)) === '✉ 新着 1');
     ok('ページのエラーなし（新着・表なし）', B.errs.length === 0, B.errs);
     await B.ctx.close();
+    // 読んだ記録を読み込めなかった・0 件で返ってきたとき（2026-12・既読のメールが何度も新着に戻っていた）
+    const D = await open({ oc }); const DP = D.p;
+    const DT = () => DP.evaluate(() => document.getElementById('hdrNewMailBtn').textContent);
+    await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    await DP.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await DP.waitForTimeout(1500);
+    await DP.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await DP.waitForTimeout(300);
+    ok('既読の控え：読んだら 1 通に', (await DT()) === '✉ 新着 1', await DT());
+    // 開き直したら（サーバーの記録が 0 件で返る＝ログインの切り替わり途中など）
+    await DP.reload(); await DP.waitForTimeout(800);
+    await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    ok('既読の控え：サーバーが 0 件でも、読んだメールは新着に戻らない', (await DT()) === '✉ 新着 1', await DT());
+    ok('既読の控え：書けていなかった分をサーバーに書き直す', await DP.evaluate(() => (window.__db.ops_mail_reads || []).some(r => r.target === 'q:B1' && r.email === 'me@x.com')));
+    // 読み込みが失敗したとき（電波が切れた）
+    await DP.addInitScript(() => { window.__fail = ['ops_mail_reads']; });
+    await DP.reload(); await DP.waitForTimeout(800);
+    await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    ok('既読の控え：読み込みに失敗しても、読んだメールは新着に戻らない', (await DT()) === '✉ 新着 1', await DT());
+    ok('既読の控え：読み込みに失敗したとき、基準の時刻を書き換えない', await DP.evaluate(() => !(window.__db.ops_mail_reads || []).some(r => r.target === '*base')));
+    await DP.evaluate(() => { window.__fail = []; });
+    // 控えも無い端末で読み込みに失敗したら、どこまで読んだか分かるまで新着を出さない
+    await DP.evaluate(() => { localStorage.removeItem('opsMailReadCache_v1'); window.__fail = ['ops_mail_reads']; });
+    await DP.reload(); await DP.waitForTimeout(800);
+    await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    ok('既読の控え：何も分からない間は新着を出さない（全部が新着に戻らない）', !/新着 [1-9]/.test(await DT()), await DT());
+    await DP.evaluate(() => { window.__fail = []; }); await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    ok('既読の控え：読み込めたら数える', (await DT()) === '✉ 新着 3', await DT());
+    ok('ページのエラーなし（既読の控え）', D.errs.length === 0, D.errs);
+    await D.ctx.close();
   }
 
   // 🎭 この案件での役（2026-12・ops_mailboxes.roles）
