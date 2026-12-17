@@ -446,6 +446,20 @@ export function caseRef(target: string): { table: string; id: string } | null {
   return m[1] === 'q' ? { table: 'quote_presets', id: m[2] } : { table: 'ops_jobs', id: m[2] };
 }
 
+// 📦 見積の案件を分納にしたとき、見積のアドレスとチャットを「分納1」へ移す（2026-12・ユーザー「チャットは分納1へくっつく」）
+//   from＝q:<見積 id>、to＝j:<進行 id>。進行はその見積から作った分納（preset_id が同じ）でなければ移さない
+export function splitMoveCheck(from: string, to: string, job: any): string {
+  const f = /^q:([0-9a-f-]{36})$/i.exec(String(from || '')), t = /^j:([0-9a-f-]{36})$/i.exec(String(to || ''));
+  if (!f || !t) return 'bad_input';
+  if (!job) return 'no_case';
+  if (String(job.preset_id || '') !== f[1]) return 'not_split';
+  return '';
+}
+// 移したメール・送ったメールに付ける印（新着の既読を見積のほうから引き継ぐ・チャットに一言出す）
+export function splitMoveMail(mail: any, from: string, by: string, at: string): any {
+  return Object.assign({}, mail || {}, { splitMove: { from, by, at } });
+}
+
 // ============================================================
 // 🔀 別の案件のメールかもしれない（2026-12）
 //   社外の人が、前の案件のメールに返信する形で別の話を送ってくることがある。次のどちらかなら mail.stray に印を付ける

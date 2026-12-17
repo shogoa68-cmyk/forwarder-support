@@ -794,6 +794,35 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('まとめ：まだ無ければ灰の 1 行と［📝 まとめを作る］', /(まだまとめはありません|メールが 2 通以上届くと、AI がまとめます)/.test(await T('#omcSum') || '') && !!(await P.$('#omcSum [data-omc="summake"]')), await T('#omcSum'));
     await C('#omcSum [data-omc="summake"]'); await P.waitForTimeout(600);
     ok('まとめ：押すと関数に頼んで（op=summary・この案件）、できたまとめを出す（作った人つき）', (await P.evaluate(() => JSON.stringify(window.__sumReq))) === JSON.stringify([{ op: 'summary', target: 'q:B1' }]) && /作り直したまとめ/.test(await T('#omcSum') || '') && /自分が作成/.test(await T('#omcSum') || ''), await T('#omcSum'));
+    // 📦 分納にした見積（2026-12）：アドレスが見積に残っていれば［分納1 へ移す］、移したあとは「分納1 で扱います」
+    {
+      await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+      await P.evaluate(() => {
+        window.__s1 = window.opsSplit1Of; window.opsSplit1Of = async pid => pid === 'B1' ? { id: 'J-S1', title: '輸出FCL案件（分納1）' } : null;
+        window.__spReq = []; const of2 = window.fetch; window.__of2 = of2;
+        window.fetch = async (u, init) => {
+          if (!String(u).includes('/functions/v1/ops-mail-in')) return of2(u, init);
+          const bd = JSON.parse(init.body); window.__spReq.push(bd);
+          return new Response(JSON.stringify({ ok: true, box: true, moved: 3, fail: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        window.uiConfirm = async () => true;
+      });
+      await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+      const ad = await T('#omcAddr');
+      ok('分納：見積のチャットに「📦 分納になりました」と［アドレスとチャットを分納1 へ移す］', /分納になりました/.test(ad || '') && !!(await P.$('#omcAddr [data-omc="s1move"]')), ad);
+      await C('#omcAddr [data-omc="s1move"]'); await P.waitForTimeout(900);
+      ok('分納：押すと関数に頼む（op=splitmove・見積→分納1）', (await P.evaluate(() => JSON.stringify(window.__spReq))) === JSON.stringify([{ op: 'splitmove', from: 'q:B1', to: 'j:J-S1' }]), await P.evaluate(() => window.__spReq));
+      ok('分納：移したあとは分納1 のチャットが開く', /分納1/.test(await T('#omcSub') || ''), await T('#omcSub'));
+      // 移したあと（見積にアドレスが無い）は発行ボタンを出さず、分納1 へ案内
+      await P.evaluate(() => { window.__bxKeep = window.__db.ops_mailboxes.splice(0); });
+      await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+      ok('分納：見積にアドレスが無ければ［アドレスを発行］ではなく［分納1 のチャットを開く］', !(await P.$('#omcAddr [data-omc="issue"]')) && !!(await P.$('#omcAddr [data-omc="s1open"]')) && /分納1/.test(await T('#omcAddr') || ''), await T('#omcAddr'));
+      const qs = await P.evaluate(async () => { await window.opsMailQuoteLoad('q:B1'); return window.opsMailQuoteStripHtml('q:B1', 'x'); });
+      ok('分納：見積の申し送りの帯も「分納1 で扱います」（発行ボタンなし）', /分納1/.test(qs) && /qs1open/.test(qs) && !/qissue/.test(qs), qs);
+      await P.evaluate(() => { window.__db.ops_mailboxes.push(...(window.__bxKeep || [])); });
+      await P.evaluate(() => { window.opsSplit1Of = window.__s1; window.fetch = window.__of2; });
+      await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+    }
     // AI に読ませない案件
     await P.evaluate(() => { window.__db.ops_mailboxes[0].ai_off = true; });
     await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);

@@ -143,9 +143,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('ブックマークの無い会社は「まだブックマークがありません」', bm && bm.t.includes('まだブックマークがありません'), bm);
     // 先に 1 つ作業を済ませておく（分納1 に引き継がれるか）
     await clickSel(p, '#opmModal .opm-chk'); await p.waitForTimeout(600);
+    await dom(p, () => { window.__sm = []; window.opsMailSplitMove = (f, t, o) => { window.__sm.push([f, t, o && o.title]); return Promise.resolve({ ok: true }); }; });
     await clickSel(p, '#opmModal [data-opm="split"]');
     await confirmOk(p, '分納に分ける');
     let js = await J(p);
+    {
+      const sm = await dom(p, () => window.__sm), j1x = js.find(j => j.data && j.data.split === 1);
+      ok('📦 分納にすると、見積のアドレスとチャットを分納1 へ移す（q:見積 → j:分納1）', j1x && sm.length === 1 && sm[0][0] === 'q:B1' && sm[0][1] === 'j:' + j1x.id && /分納1/.test(sm[0][2]), sm);
+      const s1 = await dom(p, () => window.opsSplit1Of('B1'));
+      ok('opsSplit1Of：分納にした見積の分納1 を返す', j1x && s1 && s1.id === j1x.id, s1);
+      ok('opsSplit1Of：分納でない見積は null', (await dom(p, () => window.opsSplit1Of('B2'))) === null);
+    }
     ok('分納1・分納2 の 2 件ができる（見積に紐づく）', js.length === 2 && js.every(j => j.preset_id === 'B1' && j.kind === 'spot'), js.map(j => [j.title, j.preset_id]));
     const j1 = js.find(j => j.data.split === 1), j2 = js.find(j => j.data.split === 2);
     ok('名前は「機械部品（分納1）」「（分納2）」', j1 && j1.title === '機械部品（分納1）' && j2 && j2.title === '機械部品（分納2）', js.map(j => j.title));

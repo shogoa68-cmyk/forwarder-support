@@ -224,7 +224,7 @@
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) attDiscard(S.comp);
     if (S.draft) attDiscard(S.draft);
-    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '' });
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
     $('omcSub').textContent = title || '';
     $('omcModal').hidden = false;
     document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
@@ -263,6 +263,10 @@
       if (isMissing(bx.error) || isMissing(ch.error)) S.missing = true;
       else if (bx.error || ch.error) S.err = (bx.error || ch.error).message || 'error';
       else { S.box = (bx.data || [])[0] || null; S.list = ch.data || []; }
+      // 📦 分納にした見積なら「分納1」を控える（アドレスとチャットは分納1 で扱う・2026-12）
+      const qm = /^q:([^:]+)$/.exec(t);
+      S.split1 = qm && typeof window.opsSplit1Of === 'function' ? await window.opsSplit1Of(qm[1]).catch(() => null) : null;
+      if (S.target !== t) return;
     } catch (e) { S.err = String(e && e.message || e); }
     S.loading = false;
     render(true);
@@ -302,6 +306,14 @@
   function addrHtml() {
     if (S.loading || S.missing || S.err) return '';
     const b = S.box, d = domain();
+    // 📦 分納にした見積：アドレスとチャットは「分納1」で扱う（2026-12）。まだ見積に残っていれば［分納1 へ移す］
+    if (S.split1) {
+      const nm = esc(S.split1.title || '分納1');
+      if (!b) return '<div class="omc-addr-in is-line is-split"><span class="omc-addr-lbl" title="分納にしたので、メールのやりとりは「' + nm + '」のチャットで扱います。">📦 メールは「' + nm + '」で扱います</span>' +
+        '<button type="button" class="opm-btn opm-btn-pri omc-copy" data-omc="s1open">分納1 のチャットを開く ›</button></div>';
+      return '<div class="omc-addr-in is-line is-split"><span class="omc-addr-lbl" title="分納にした見積です。このアドレスと、これまでのメール・メモを「' + nm + '」のチャットへまとめて移せます（お客様は今のアドレスのまま CC を続けられます）。">📦 分納になりました</span>' +
+        '<button type="button" class="opm-btn opm-btn-pri omc-copy" data-omc="s1move"' + (S.busy ? ' disabled' : '') + '>アドレスとチャットを分納1 へ移す</button></div>';
+    }
     // 見出しの 1 段に入るよう短く（2026-12・Design 62）。くわしい説明は title と、メールが 0 通のときの読む欄に出す
     if (!b) return '<div class="omc-addr-in is-line is-none"><span class="omc-addr-lbl" title="発行したアドレスを、お客様・サブコンとのメールの CC に入れると、やりとりがこのチャットに自動で並びます。">✉ 案件のアドレスはまだありません</span>' +
       '<button type="button" class="opm-btn opm-btn-pri omc-copy" data-omc="issue"' + (S.busy ? ' disabled' : '') + '>✉️ アドレスを発行</button></div>';
@@ -482,6 +494,7 @@
     const ml = m.mail || {};
     const pick = S.pick === m.id ? pickHtml(m) : '';
     if (ml.moved) return pick + '<div class="omc-moved" role="note">🔀 「' + esc(tTitle(ml.moved.from)) + '」のチャットから移しました（' + esc(nameOf(ml.moved.by) || ml.moved.by || '') + '・' + esc(dt(ml.moved.at)) + '）</div>';
+    if (ml.splitMove && !strayNow(m)) return pick + '<div class="omc-moved is-split" role="note">📦 分納にしたとき、見積のチャットから移しました（' + esc(dt(ml.splitMove.at)) + '）</div>';
     if (ml.strayOk && (ml.stray || (m.ai && m.ai.other))) return pick + '<div class="omc-moved is-ok" role="note">✓ ' + esc(nameOf(ml.strayOk.by) || ml.strayOk.by || '') + ' が「この案件で合っている」と確かめました（' + esc(dt(ml.strayOk.at)) + '）<button type="button" class="opm-link" data-omc="sokundo" data-id="' + esc(m.id) + '">取り消す</button></div>';
     const s = strayNow(m);
     let h = '';
@@ -552,6 +565,37 @@
       toast('「' + name + '」へ移しました', 'success');
     } else toast(!ses ? 'ログインすると移せます' : !res ? '移せませんでした（つながりませんでした）' : '移せませんでした（' + (j.error === 'no_case' ? '移す先の案件が見つかりません' : j.error || res.status) + '）', 'error');
     render(true);
+  }
+  // 📦 見積を分納にしたら、見積のアドレスとチャットを「分納1」へまとめて移す（2026-12・ユーザー「見積ありで分納したら、チャットは分納1 へ」）
+  //   受け口 ops-mail-in の op 'splitmove'（チャットの行を移すのはサーバーだけ）。分納を作ったとき（ops-progress.js splitFromQuote）は自動、
+  //   この作りより前に分けた見積は、見積のチャット・申し送りの［分納1 へ移す］から。opt.ask＝先に確かめる
+  window.opsMailSplitMove = async function (from, to, opt) {
+    opt = opt || {};
+    const name = opt.title || '分納1';
+    if (opt.ask && typeof window.uiConfirm === 'function') {
+      const ok = await window.uiConfirm({ title: 'アドレスとチャットを「' + name + '」へ移しますか？', okLabel: '移す', lines: [
+        'この見積のアドレス・届いたメール・送ったメール・メモを、まとめて「' + name + '」のチャットへ移します。',
+        'アドレスはそのまま使えます。お客様は今までどおり同じアドレスを CC に入れるだけで、メールは「' + name + '」に届きます。',
+        'これからは「' + name + '」の作業カードに、AI が締め切りなどを入れます。'] });
+      if (!ok) return null;
+    }
+    const { res, j, ses } = await callIn({ op: 'splitmove', from, to });
+    if (res && res.ok && j.ok) {
+      CNT.delete(from); CNT.delete(to); loadCount(to);
+      if (j.box || j.moved) toast('📦 ' + (j.box ? 'アドレスと' : '') + 'メール・メモ ' + (j.moved || 0) + ' 件を「' + name + '」のチャットへ移しました', 'success', 4000);
+      return j;
+    }
+    if (!opt.ask && (!res || j.error === 'auth' || j.error === 'not_found')) return null;   // 自動のときは、つながらない・関数が古いときは黙る（見積に残るだけ）
+    toast(!ses ? 'ログインすると移せます' : !res ? '移せませんでした（つながりませんでした）'
+      : '移せませんでした（' + (j.error === 'to_has_box' ? '「' + name + '」にはもう別のアドレスがあります' : j.error === 'not_split' ? 'この見積の分納ではありません' : j.error || res.status) + '）', 'error', 5000);
+    return null;
+  };
+  async function s1Move() {
+    if (!S.split1 || S.busy) return;
+    S.busy = true; render();
+    const s1 = S.split1, r = await window.opsMailSplitMove(S.target, 'j:' + s1.id, { title: s1.title, ask: true });
+    S.busy = false;
+    if (r) open('j:' + s1.id, s1.title); else render();
   }
   // 🙏 お礼・了解だけのメール（2026-12・ユーザーの選択「畳んで 1 行に・知らせない」）
   const ackM = m => !!(m && m.kind === 'mail' && window.OpsSender && window.OpsSender.isAck && window.OpsSender.isAck(m.mail, m.ai));
@@ -1839,6 +1883,10 @@
     else if (a === 'urgack' || a === 'urgundo') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'urgundo').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'close') close();
     else if (a === 'issue') issue();
+    else if (a === 's1open') { if (S.split1) open('j:' + S.split1.id, S.split1.title); }
+    else if (a === 's1move') s1Move();
+    else if (a === 'qs1open') { const r = QB.get(b.dataset.t); if (r && r.split1) open('j:' + r.split1.id, r.split1.title); }
+    else if (a === 'qs1move') { const r = QB.get(b.dataset.t); if (r && r.split1) window.opsMailSplitMove(b.dataset.t, 'j:' + r.split1.id, { title: r.split1.title, ask: true }).then(() => window.opsMailQuoteLoad(b.dataset.t)).then(() => qRepaint(b.dataset.t)); }
     else if (a === 'active') setActive(b.dataset.v === '1');
     else if (a === 'copy') copyAddr();
     else if (a === 'trust') trust(b.dataset.v);
@@ -1948,6 +1996,8 @@
       ]);
       if (isMissing(bx.error) || isMissing(ch.error)) { const r = { box: null, mails: [], missing: true }; QB.set(target, r); return r; }
       const r = { box: bx.error ? null : ((bx.data || [])[0] || null), mails: ch.error ? [] : (ch.data || []).map(m => Object.assign({ target }, m)), missing: false, err: !!(bx.error || ch.error) };
+      const qm = /^q:([^:]+)$/.exec(target);   // 📦 分納にした見積は「分納1」で扱う（2026-12）
+      r.split1 = qm && typeof window.opsSplit1Of === 'function' ? await window.opsSplit1Of(qm[1]).catch(() => null) : null;
       QB.set(target, r);
       return r;
     } catch (e) { return { box: null, mails: [], missing: false, err: true }; }
@@ -1957,6 +2007,14 @@
     const b = r.box, d = domain(), at = ' data-t="' + esc(target) + '" data-title="' + esc(title || '') + '"';
     const n = r.mails.length, open1 = '<button type="button" class="opm-link omc-qs-open" data-omc="open"' + at + '>' + (n ? '✉ メール ' + n + ' 件 ・ ' : '') + '開く ›</button>';
     let h;
+    if (r.split1) {
+      const nm = esc(r.split1.title || '分納1');
+      h = b ? '<div class="omc-qs-t"><b>📦 分納になりました</b><small>この見積のアドレスと、これまでのメール ' + n + ' 件を「' + nm + '」のチャットへ移せます。アドレスはそのまま使えます。</small></div>' +
+          '<button type="button" class="opm-btn opm-btn-pri" data-omc="qs1move"' + at + '>分納1 へ移す</button>'
+        : '<div class="omc-qs-t"><b>📦 メールは「' + nm + '」のチャットで扱います</b><small>分納にしたので、アドレスとやりとりは分納1 に移っています。</small></div>' +
+          '<button type="button" class="opm-btn" data-omc="qs1open"' + at + '>分納1 のチャットを開く ›</button>';
+      return '<div class="omc-qs" data-t="' + esc(target) + '">' + h + '</div>';
+    }
     if (!b) h = '<div class="omc-qs-t"><b>✉️ この見積のメールアドレス</b><small>発行して、お客様・サブコンとのメールの CC に入れると、届いたメールがここに並びます。受注したあとも同じアドレスが使えます。</small></div>' +
       '<button type="button" class="opm-btn opm-btn-pri" data-omc="qissue"' + at + (QB_BUSY.has(target) ? ' disabled' : '') + '>✉️ アドレスを発行</button>';
     else if (!b.active) h = '<div class="omc-qs-t"><b>✉️ この見積のアドレスは止めています</b></div>' + open1;

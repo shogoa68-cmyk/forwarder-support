@@ -22,6 +22,10 @@ function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, ' �
 // ============ ① logic.ts ============
 eq(L.tokensFrom(['C-AbCdE12345@fwd-mail.com', '"x" <c-abcde12345@fwd-mail.com>', 'tanaka@x.jp', 'c-short@x.com']), ['abcde12345'], '合言葉：大文字小文字・名前つき・重なり・形の違うものは除く');
 eq(L.tokensFrom(['c-abcde12345+memo@x.com']), ['abcde12345'], '合言葉：+ の付いたアドレスも');
+eq(L.splitMoveCheck('q:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', { preset_id: '11111111-1111-4111-8111-111111111111' }), '', '分納へ移す：その見積の分納なら通す');
+eq(L.splitMoveCheck('j:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', {}), 'bad_input', '分納へ移す：見積→進行の形だけ');
+eq(L.splitMoveCheck('q:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', null), 'no_case', '分納へ移す：進行が無い');
+eq(L.splitMoveMail({ from: 'a@b.jp' }, 'q:x', 'me@x.jp', 'T').splitMove, { from: 'q:x', by: 'me@x.jp', at: 'T' }, '分納へ移す：メールの印');
 eq(L.normAddr('"山田" <Yamada@Cust.CO.JP>'), 'yamada@cust.co.jp', 'アドレスをそろえる');
 {
   const SIG = '\n--\n株式会社シーブリッジ  営業部\n山田 太郎\nTEL 03-1111-2222\n';
@@ -625,6 +629,27 @@ else {
       eq(rs.status, 401, 'お礼：ログインしていなければ断る');
       rs = await post(hM, { op: 'move', id: 'abc', to: 'q:' + QB }, 'member-JWT');
       eq(rs.status, 400, '移す：形の違う頼みは断る');
+      // 📦 分納にしたら、見積のアドレスとチャットを分納1 へ（2026-12）
+      const J1 = '55555555-5555-4555-8555-555555555555', J2 = '66666666-6666-4666-8666-666666666666';
+      dbR.ops_jobs = [{ id: J1, preset_id: QB, title: '釜山 LCL（分納1）', data: { split: 1 } }, { id: J2, preset_id: QA, title: '別', data: {} }];
+      dbR.ops_chat.push({ id: '77777777-7777-4777-8777-777777777777', target: 'q:' + QB, kind: 'note', body: 'メモ', mail: null, created_by: 'tanaka@x.jp', created_at: '2026-12-11T00:00:00Z' });
+      rs = await post(hR, { op: 'splitmove', from: 'q:' + QB, to: 'j:' + J1 }, '');
+      eq(rs.status, 401, '分納へ移す：ログインしていなければ断る');
+      rs = await post(hM, { op: 'splitmove', from: 'q:' + QB, to: 'j:' + J2 }, 'member-JWT');
+      ok(rs.status === 400 && (await rs.json()).error === 'not_split', '分納へ移す：その見積の分納でない進行へは移さない');
+      rs = await post(hM, { op: 'splitmove', from: 'q:' + QB, to: 'j:88888888-8888-4888-8888-888888888888' }, 'member-JWT');
+      eq(rs.status, 404, '分納へ移す：無い進行へは移さない');
+      const nQB = dbR.ops_chat.filter((r) => r.target === 'q:' + QB).length;
+      rs = await post(hM, { op: 'splitmove', from: 'q:' + QB, to: 'j:' + J1 }, 'member-JWT');
+      js = await rs.json();
+      const bxB = dbR.ops_mailboxes.find((b) => b.token === 'strayb1234');
+      ok(rs.status === 200 && js.ok && js.box && js.moved === nQB && nQB >= 2 && bxB.target === 'j:' + J1, '分納へ移す：アドレスと行をまとめて分納1 へ', [js, bxB.target, nQB]);
+      ok(!dbR.ops_chat.some((r) => r.target === 'q:' + QB), '分納へ移す：見積に行が残らない');
+      ok(r1.mail.splitMove && r1.mail.splitMove.from === 'q:' + QB && r1.mail.splitMove.by === 'tanaka@x.jp' && r1.ai && r1.ai.sum === '釜山の件', '分納へ移す：メールに印（どこから・だれ）・AI の読み取りは残す', r1.mail.splitMove);
+      ok(dbR.ops_chat.find((r) => r.body === 'メモ').mail === null, '分納へ移す：メモは target だけ変える');
+      dbR.ops_mailboxes.push({ token: 'newq123456', target: 'q:' + QB, active: true, trusted: [] });
+      rs = await post(hM, { op: 'splitmove', from: 'q:' + QB, to: 'j:' + J1 }, 'member-JWT');
+      ok(rs.status === 409 && (await rs.json()).error === 'to_has_box', '分納へ移す：分納1 にもうアドレスがあれば移さない');
     }
   }
 
