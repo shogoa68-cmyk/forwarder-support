@@ -85,6 +85,19 @@ const out=[];const ok=(n,c,x)=>{const l=(c?'PASS ':'FAIL ')+n+(c?'':' → '+JSON
  await p.evaluate(()=>{window.__r='x';uiConfirm({title:'テスト'}).then(v=>window.__r=v);});await wait(300);
  await corner();ok('確認画面は今までどおり外側で「やめる」',await p.evaluate(()=>window.__r===false));
 
+ // マウスの横の「戻る」ボタン・ページを離れるときの確認
+ await open();
+ const side=await p.evaluate(()=>{const r={};['mousedown','mouseup','auxclick'].forEach(t=>{const e=new MouseEvent(t,{button:3,bubbles:true,cancelable:true});document.getElementById('masterNewValue').dispatchEvent(e);r[t]=e.defaultPrevented;});return r;});
+ ok('窓を開いている間は、マウスの「戻る」ボタンを止める',side.mousedown&&side.mouseup&&side.auxclick,side);
+ const bu0=await p.evaluate(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;});
+ ok('何も入力していなければ、ページを離れるときの確認は出さない',!bu0);
+ await p.locator('#masterNewValue').pressSequentially('Z社');
+ const bu1=await p.evaluate(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;});
+ ok('入力中の窓があるままページを離れようとすると、確認を出す',bu1);
+ await p.evaluate(()=>window.statsMasterCloseRegister());await wait(200);
+ const side2=await p.evaluate(()=>{const e=new MouseEvent('mouseup',{button:3,bubbles:true,cancelable:true});document.body.dispatchEvent(e);return e.defaultPrevented;});
+ ok('窓を閉じたあとは、マウスの「戻る」ボタンは今までどおり',!side2);
+
  ok('JS エラーなし',!errs.length,errs);
  const fails=out.filter(l=>l.startsWith('FAIL')).length;console.log('\nFAIL='+fails);await b.close();srv.close();process.exit(fails?1:0);
 })();

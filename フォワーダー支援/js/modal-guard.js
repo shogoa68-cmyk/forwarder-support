@@ -5,6 +5,8 @@
  *   ② 窓の中で何か入力した（値が最初と変わっている）→ 外側を押しても・Esc でも閉じない。
  *      「入力中なので閉じませんでした。✕ か［キャンセル］で閉じられます」と小さく出す
  *   ③ 日本語の変換中の Esc（変換の取り消し）では閉じない（Mac の Safari などは変換を終えた直後に Esc が届く）
+ *   ④ 窓を開いている間は、マウスの横の「戻る／進む」ボタンでページを移らない（親指が当たって窓ごと消えるのを防ぐ）
+ *   ⑤ 入力中の窓があるままページを離れる（戻る・再読み込み・トラックパッドを横に払う）ときは、ブラウザの「このサイトを離れますか？」を出す
  * ✕・キャンセルなどのボタンは今までどおり閉じる（はっきり押した操作のため）。
  *
  * 「外側（背景）」の見分け方：画面いっぱいに広がる固定の要素で、半透明の背景（または背景ぼかし）を持ち、中に窓がある要素。
@@ -125,6 +127,25 @@
     if (!ov) { const top = document.elementFromPoint(4, 4); ov = top ? overlayOf(top) : null; }
     if (ov && !excluded(ov) && isDirty(ov)) { block(e); hint(ov); }
   }, true);
+
+  // ④ 窓を開いている間は、マウスの「戻る／進む」ボタン（横のボタン）でページを移らない（2026-12）
+  //    マウスを大きく動かしたときに親指が横のボタンに当たると、ブラウザが前のページへ戻って窓ごと消えるため
+  function openOverlays() {
+    const out = [];
+    document.querySelectorAll('body > *, [class*="overlay"], [class*="modal"], [role="dialog"]').forEach(el => { if (el.firstElementChild && visible(el) && isBackdrop(el) && out.indexOf(el) < 0) out.push(el); });
+    return out;
+  }
+  function onSideButton(e) {
+    if (e.button !== 3 && e.button !== 4) return;
+    if (!openOverlays().length) return;
+    e.preventDefault(); e.stopPropagation();
+  }
+  ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick'].forEach(t => window.addEventListener(t, onSideButton, true));
+  // ⑤ 入力中の窓があるまま、ページを離れる（戻る・再読み込み・タブを閉じる・トラックパッドを横に払う）ときは、ブラウザの確認を出す
+  window.addEventListener('beforeunload', e => {
+    prune();
+    if (openOverlays().some(ov => !excluded(ov) && isDirty(ov))) { e.preventDefault(); e.returnValue = ''; }
+  });
 
   window.modalGuard = {
     isDirty: el => { prune(); const ov = el && (isBackdrop(el) ? el : overlayOf(el)); return isDirty(ov || el); },
