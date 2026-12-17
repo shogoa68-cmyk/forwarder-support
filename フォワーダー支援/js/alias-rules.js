@@ -1817,7 +1817,11 @@
       { key: 'website', label: 'ウェブサイト（URL）', link: true, placeholder: '例）https://example.com' },
       // 種別（複数選べる。ひな形のほか、自由に追加した種別はチーム内で候補に出る）
       { key: 'svTypes', label: 'サブコン種別', tags: true, addPlaceholder: '種別を追加（例：トラック手配）',
-        presets: ['通関業者', '倉庫業者', '運送業者', 'FCL CARRIER', 'LCL CARRIER', 'AIR CARRIER', 'RORO CARRIER', '在来船 CARRIER', '海外代理店', '保険会社', 'サーベイヤー'] },
+        presets: ['通関業者', '倉庫業者', '運送業者', 'FCL CARRIER', 'LCL CARRIER', 'AIR CARRIER', 'RORO CARRIER', '在来船 CARRIER', '船会社代理店', '海外代理店', '保険会社', 'サーベイヤー'] },
+      // 船会社の代理店（2026-12・js/master-agency.js）：船会社の本社の国／この会社が代理している船会社／（船会社なら）日本の代理店
+      { key: 'hqCountry', label: '本社の国（船会社・航空会社のとき）', country: true, placeholder: '例）中国（「中国船会社 ○○ の日本総代理店」の肩書きに使います）' },
+      { key: 'agencyOf', label: '🚢 代理している船会社', agency: true },
+      { key: '_agents', label: '🇯🇵 日本での代理店', agentsView: true },
       _AREAS_FIELD,
       _GROUP_FIELD,
       _CONTACTS_FIELD,

@@ -1,0 +1,56 @@
+/* 🚢 船会社の代理店（日本総代理店など）・js/master-agency.js */
+.master-detail-agency,.master-detail-agents{margin:10px 0;padding:10px 12px;border:1px solid #c9d3f5;border-radius:8px;background:#f7f9ff}
+.master-detail-agency .master-detail-contacts-label,.master-detail-agents .master-detail-contacts-label{font-weight:700;color:#1d3fae}
+.ma-ag-note{font-size:12px;color:#5b6478;margin:2px 0 6px}
+.ma-ag-editor{display:flex;flex-direction:column;gap:6px}
+.ma-ag-row{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:flex-end;padding:6px 8px;border:1px solid #dde3f3;border-radius:6px;background:#fff}
+.ma-ag-row.is-unknown{border-color:#f0b35a}
+.ma-ag-cell{display:flex;flex-direction:column;font-size:11.5px;color:#5b6478;gap:2px;min-width:0}
+.ma-ag-cell input,.ma-ag-cell select{font-size:13.5px}
+.ma-ag-c-carrier{flex:1 1 150px}
+.ma-ag-c-role{flex:0 1 150px}
+.ma-ag-c-scope{flex:1 1 140px}
+.ma-ag-c-text{flex:1 1 120px}
+.ma-ag-cell[hidden]{display:none}
+.ma-ag-country{align-self:center;font-size:12.5px;color:#1d3fae;white-space:nowrap;padding:0 2px}
+.ma-ag-country.is-empty{color:#98a0b3}
+.ma-ag-del{border:0;background:none;color:#98a0b3;cursor:pointer;font-size:15px;min-width:32px;min-height:32px;border-radius:4px}
+.ma-ag-del:hover{color:#c0392b;background:#fdecea}
+.ma-ag-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ma-ag-import{border:1px dashed #1d3fae;background:#fff;color:#1d3fae;border-radius:6px;padding:4px 10px;font-size:12.5px;cursor:pointer}
+.ma-ag-preview{margin-top:8px;font-size:12.5px}
+.ma-ag-preview:empty{display:none}
+.ma-ag-pv-h{color:#5b6478}
+.ma-ag-pv{padding:2px 0}
+.ma-ag-pv b{color:#111;font-size:13.5px}
+.ma-ag-warn{color:#b45309;font-size:12px}
+.ma-chips{display:flex;flex-wrap:wrap;gap:4px}
+.ma-chip{display:inline-flex;align-items:center;border:0;border-radius:99px;padding:2px 10px;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;font-family:inherit}
+.ma-chip.is-general{background:#e3e9ff;color:#1240e0}
+.ma-chip.is-part{background:#e6f6ec;color:#0b7a43}
+.ma-chip:hover{filter:brightness(.95);text-decoration:underline}
+/* リンク集の会社カード */
+.ma-bm-box{margin-top:6px;padding-top:6px;border-top:1px dashed #d5dbea;font-size:12.5px}
+.ma-bm-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:2px 0}
+.ma-bm-h{color:#5b6478;font-weight:700}
+.ma-bm-item{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
+.ma-bm-tel{font-size:12px;color:#334;text-decoration:none;white-space:nowrap}
+.ma-bm-tel:hover{text-decoration:underline}
+/* リンク集の小窓 */
+.ma-pop{margin-top:8px;padding-top:6px;border-top:1px dashed #d5dbea;font-size:12.5px}
+.ma-pop-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:3px 0}
+.ma-pop-row>b{width:100%;font-size:12px;color:#5b6478}
+/* 見積のサブコン見出しの札 */
+.sv-hdr-agency{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:99px;background:#e3e9ff;color:#1240e0;font-size:11.5px;font-weight:700;white-space:nowrap;max-width:340px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+/* 取り込みの画面 */
+.ma-imp{max-height:60vh;overflow:auto;text-align:left}
+.ma-imp-lead{font-size:13px;margin:0 0 8px}
+.ma-imp-row{border:1px solid #dde3f3;border-radius:6px;padding:8px;margin-bottom:6px}
+.ma-imp-chk{display:flex;gap:6px;align-items:center;font-weight:700;font-size:13px}
+.ma-imp-f{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ma-imp-f select,.ma-imp-f input{font-size:13px;flex:1 1 140px}
+@media (max-width:600px){
+  .ma-ag-c-carrier,.ma-ag-c-scope,.ma-ag-c-text{flex-basis:100%}
+  .ma-ag-c-role{flex:1 1 60%}
+  .ma-ag-cell input,.ma-ag-cell select,.ma-imp-f select,.ma-imp-f input{font-size:16px}
+}
