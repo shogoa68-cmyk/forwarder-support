@@ -105,6 +105,7 @@
 <link rel="stylesheet" href="css/cancel-policy.css">
 <link rel="stylesheet" href="css/master-agency.css">
 <link rel="stylesheet" href="css/filing-factcheck.css">
+<link rel="stylesheet" href="css/filing-page.css">
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
    ?theme=industry / ?theme=classic のURLパラメータでも一時的に切替可（localStorage に保存される）。 */
@@ -1611,347 +1612,156 @@
     <details class="tab-help">
       <summary>ℹ️ このタブの使い方・機能説明</summary>
       <div class="tab-help-body">
-        <h4>📡 主要国のファイリング制度一覧</h4>
-        <p>本船出港前に各国税関へ提出が義務付けられている事前申告制度（マニフェスト等）を一覧表で確認できます。対象貨物・提出義務者・提出期限・提出先システム・違反時のペナルティを横断比較できます。</p>
-        <h4>📌 収録されている主な制度</h4>
+        <h4>📡 各国の事前申告（ファイリング）</h4>
+        <p>船に積む前・着く前に、各国の税関へ出す貨物の情報（AMS・ISF・ICS2・ACI・AFR など）を国ごとに見られます。左の一覧（スマホは上）から国を選ぶか、国名で探してください。中身は「📚 知識・参考 › 🌍 国別の注意点」と同じデータなので、どちらで見ても同じです。</p>
+        <h4>📌 見かた</h4>
         <ul>
-          <li><strong>AFR</strong>（日本宛て・出港24時間前・NACCS）</li>
-          <li><strong>AMS / ISF（10+2）</strong>（米国宛て・CBP）</li>
-          <li><strong>ENS / ICS2</strong>（EU宛て）</li>
-          <li><strong>ACI</strong>（カナダ・CBSA）</li>
-          <li><strong>UK Safety &amp; Security</strong>（英国・Brexit後）</li>
-          <li><strong>SOLAS VGM</strong>（全世界向け輸出コンテナ）</li>
-          <li><strong>NAFEZA / ACID</strong>（エジプト・48時間前）</li>
-          <li><strong>UAE / Saudi（FASAH）</strong> など</li>
+          <li><strong>締め切りの基準点</strong>：多くの国は「積み港で<b>積む</b> ◯ 時間前」です（出港・入港ではありません）。国ごとの「締め切り」の欄を確かめてください。</li>
+          <li><strong>⚖️ VGM</strong>：輸出コンテナはどの国向けでも必要です（一覧のいちばん上）。</li>
+          <li><strong>📋 早見表</strong>：いちばん下で、全部の国を 1 つの表で比べられます。</li>
+          <li><strong>🤖 AI ファクトチェック</strong>：管理者が国ごとに、今の情報と合っているかを AI に確かめさせられます。⚠ の付いた国は、記載が古いかもしれません。</li>
         </ul>
-        <div class="help-tip">⚠️ 提出遅延・不備はリリース拒否・罰則の対象。実務では複数制度（AMS＋ISF など）が同時に課されるケースが多いため、案件ごとに必要制度のチェックリストを作成してください。</div>
+        <div class="help-tip">⚠️ 提出の遅れ・不備は、積めない・罰金・留め置きの原因になります。1 つの国で複数の申告（米国の AMS＋ISF など）が要ることも多いので、案件ごとに確かめてください。見積の画面でも、POD の国に合わせて「🌍 国別の注意点」から開けます。</div>
       </div>
     </details>
 
     <!-- 🔎 AI ファクトチェック（js/filing-factcheck.js・結果は表 fact_checks＝docs/sql/filing-fact-check.sql） -->
     <div class="card ffc-card" id="ffcCard" aria-live="polite"></div>
 
-    <!-- 制度概要一覧 -->
-    <div class="card">
-      <div class="section-title">📡 主要国のファイリング制度一覧</div>
-      <p style="font-size:12px;color:var(--text-md);margin-bottom:12px;">
-        各国の税関は貨物の安全管理のため、本船出港前に貨物情報の事前申告を義務付けています。提出遅延・不備はリレース拒否・罰則の対象となります。
-      </p>
-      <div style="margin-bottom:12px;padding:10px 14px;background:#fff3cd;border:1px solid #e8c870;border-radius:6px;font-size:12px;color:#7a5500;line-height:1.6;">
-        <strong>⚠️ 「24 時間前」の基準点は制度ごとに異なります</strong><br>
-        ・<strong>積出港出港 24h 前基準</strong>：AFR（日本）／AMS（米国）／ISF 10+2（米国）／ACI（カナダ）／UK S&amp;S（英国）<br>
-        ・<strong>入港 24h 前基準</strong>：ENS（EU・ICS2、コンテナ船以外は別ルール）／UAE 事前申告<br>
-        ・<strong>船積み前／本船到着前</strong>：NAFEZA / ACID（エジプト、船社 SI カット合わせが現実運用）<br>
-        実務では**船社のオペマニュアル・最新通達を一次資料**として確認すること。
-      </div>
-      <div style="overflow-x:auto;">
-        <table class="inco-table" style="min-width:700px;">
-          <thead>
-            <tr>
-              <th>制度名</th>
-              <th>対象</th>
-              <th>提出義務者</th>
-              <th>提出期限（海上）<br><small style="font-weight:400;color:#6f5f50;">⚠️ 基準点（積出／入港）に注意</small></th>
-              <th>提出先・システム</th>
-              <th>未提出時のペナルティ</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td class="code-cell" style="font-size:12px;">AFR<br><span style="font-weight:400;font-size:12px;">事前報告制度（日本）</span></td>
-              <td style="font-size:12px;">日本<b>宛て</b>輸入貨物（海上）</td>
-              <td style="font-size:12px;">船社・NVOCC</td>
-              <td style="font-size:12px;font-weight:700;color:#b91c1c;">積出港出港<b>24時間前</b></td>
-              <td style="font-size:12px;">日本税関（NACCS）</td>
-              <td style="font-size:12px;color:#b91c1c;">過料（最大50万円）・荷揚げ禁止</td>
-            </tr>
-            <tr style="background:#fafaf8;">
-              <td class="code-cell" style="font-size:12px;">AMS<br><span style="font-weight:400;font-size:12px;">Automated Manifest System</span></td>
-              <td style="font-size:12px;">米国<b>宛て</b>輸入貨物（海上）</td>
-              <td style="font-size:12px;">船社（NVOCC含む）</td>
-              <td style="font-size:12px;font-weight:700;color:#b91c1c;">積出港出港<b>24時間前</b></td>
-              <td style="font-size:12px;">米国CBP（AMS/ABI）</td>
-              <td style="font-size:12px;color:#b91c1c;">DO NOT LOAD命令・罰金</td>
-            </tr>
-            <tr>
-              <td class="code-cell" style="font-size:12px;">ISF<br><span style="font-weight:400;font-size:12px;">Importer Security Filing（10+2）</span></td>
-              <td style="font-size:12px;">米国<b>宛て</b>輸入貨物（海上）</td>
-              <td style="font-size:12px;">輸入者<br>（CBカスタムスブローカーが代行）</td>
-              <td style="font-size:12px;font-weight:700;color:#b91c1c;">積出港出港<b>24時間前</b></td>
-              <td style="font-size:12px;">米国CBP（ABI経由）</td>
-              <td style="font-size:12px;color:#b91c1c;">最大$5,000/違反 · 貨物検査</td>
-            </tr>
-            <tr style="background:#fafaf8;">
-              <td class="code-cell" style="font-size:12px;">ENS<br><span style="font-weight:400;font-size:12px;">Entry Summary Declaration</span></td>
-              <td style="font-size:12px;">EU<b>宛て</b>輸入貨物（海上）</td>
-              <td style="font-size:12px;">First Carrier（最初の運送人）</td>
-              <td style="font-size:12px;font-weight:700;color:#b91c1c;">EU入港<b>24時間前</b>（積出港基準ではなく入港基準）</td>
-              <td style="font-size:12px;">EU加盟国税関（ICS2）</td>
-              <td style="font-size:12px;color:#b91c1c;">入港拒否・積み直し指示</td>
-            </tr>
-            <tr>
-              <td class="code-cell" style="font-size:12px;">ACI<br><span style="font-weight:400;font-size:12px;">Advance Commercial Information</span></td>
-              <td style="font-size:12px;">カナダ<b>宛て</b>輸入貨物（海上）</td>
-              <td style="font-size:12px;">船社</td>
-              <td style="font-size:12px;font-weight:700;color:#b91c1c;">積出港出港<b>24時間前</b></td>
-              <td style="font-size:12px;">カナダ国境サービス庁（CBSA）</td>
-              <td style="font-size:12px;color:#b91c1c;">貨物の荷揚げ拒否</td>
-            </tr>
-            <tr style="background:#fafaf8;">
-              <td class="code-cell" style="font-size:12px;">UK Safety &amp;<br>Security<br><span style="font-weight:400;font-size:12px;">（Brexit後）</span></td>
-              <td style="font-size:12px;">英国<b>宛て</b>輸入貨物（海上）</td>
-              <td style="font-size:12px;">First Carrier</td>
-              <td style="font-size:12px;font-weight:700;color:#b91c1c;">積出港出港<b>24時間前</b></td>
-              <td style="font-size:12px;">英国HMRC（CDS）</td>
-              <td style="font-size:12px;color:#b91c1c;">入港拒否・罰則</td>
-            </tr>
-            <tr>
-              <td class="code-cell" style="font-size:12px;">SOLAS VGM<br><span style="font-weight:400;font-size:12px;">（厳密にはファイリングではないが必須）</span></td>
-              <td style="font-size:12px;">全世界向け輸出コンテナ</td>
-              <td style="font-size:12px;">荷送人（Shipper）<br><span style="color:#596170;">※NVOCC/フォワーダーによる代行提出も可</span></td>
-              <td style="font-size:12px;font-weight:700;color:#b91c1c;">船社締め切り前<br>（CY搬入前が一般的）</td>
-              <td style="font-size:12px;">船社へ提出（書面/電子）</td>
-              <td style="font-size:12px;color:#b91c1c;">VGM未提出コンテナは船積み不可</td>
-            </tr>
-            <tr style="background:#fafaf8;">
-              <td class="code-cell" style="font-size:12px;">NAFEZA / ACID<br><span style="font-weight:400;font-size:12px;">（エジプト）</span></td>
-              <td style="font-size:12px;">エジプト<b>宛て</b>輸入貨物</td>
-              <td style="font-size:12px;">輸入者（ACID取得）<br>船社・NVOCC（B/L記載）</td>
-              <td style="font-size:12px;font-weight:700;color:#b91c1c;">積出港出港<b>48時間前</b></td>
-              <td style="font-size:12px;">NAFEZA（nafeza.gov.eg）</td>
-              <td style="font-size:12px;color:#b91c1c;">港湾留め置き・通関不可</td>
-            </tr>
-            <tr>
-              <td class="code-cell" style="font-size:12px;">UAE 事前申告<br><span style="font-weight:400;font-size:12px;">（Dubai/Abu Dhabi）</span></td>
-              <td style="font-size:12px;">UAE<b>宛て</b>輸入貨物</td>
-              <td style="font-size:12px;">船社・フォワーダー</td>
-              <td style="font-size:12px;font-weight:700;color:#b91c1c;">入港<b>24時間前</b>（目安）</td>
-              <td style="font-size:12px;">Dubai: Mirsal2<br>Abu Dhabi: ADCUSTOMSGATE</td>
-              <td style="font-size:12px;color:#b91c1c;">クリアランス遅延・留め置き</td>
-            </tr>
-            <tr style="background:#fafaf8;">
-              <td class="code-cell" style="font-size:12px;">Saudi Customs<br><span style="font-weight:400;font-size:12px;">（サウジアラビア）</span></td>
-              <td style="font-size:12px;">サウジ<b>宛て</b>輸入貨物</td>
-              <td style="font-size:12px;">輸入者・船社</td>
-              <td style="font-size:12px;">入港前（FASAH経由）</td>
-              <td style="font-size:12px;">FASAH（国家物流窓口）</td>
-              <td style="font-size:12px;color:#b91c1c;">貨物留め置き</td>
-            </tr>
-            <tr>
-              <td class="code-cell" style="font-size:12px;">India IGM<br><span style="font-weight:400;font-size:12px;">（インド）</span></td>
-              <td style="font-size:12px;">インド<b>宛て</b>輸入貨物</td>
-              <td style="font-size:12px;">船社（Arrival Agent経由）</td>
-              <td style="font-size:12px;">入港<b>24時間前</b></td>
-              <td style="font-size:12px;">インド税関 ICEGATE</td>
-              <td style="font-size:12px;color:#b91c1c;">入港許可遅延</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <!-- 📡 各国の事前申告（js/filing-page.js）。中身は「🌍 国別の注意点」と同じデータ（data/country-rules.js＝原稿 docs/国別の注意点/*.json）。
+         ここだけの「くわしい解説」は下の <template id="filGuides"> に国ごとに置く（data-cc＝国コード・VGM は全世界） -->
+    <div class="card fil-card" id="filRoot"></div>
 
-    <!-- AFR詳細 -->
-    <div class="card">
-      <div class="section-title">🇯🇵 AFR（事前報告制度）― 日本税関</div>
-      <p style="font-size:12px;color:var(--text-md);margin-bottom:12px;">
-        2014年3月施行。関税法第15条の3に基づき、外国から日本へ海上コンテナで輸入される貨物の情報を積出港出港24時間前までに日本税関へ報告する制度。
-      </p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
-        <div>
-          <div style="font-size:12px;font-weight:700;color:var(--accent-dk);margin-bottom:6px;">📋 提出が必要な情報（主要項目）</div>
-          <table class="inco-table">
-            <thead><tr><th>項目</th><th>内容</th></tr></thead>
-            <tbody>
-              <tr><td style="text-align:left;padding:4px 8px;font-size:12px;font-weight:600;">B/L番号</td><td style="font-size:12px;">MBL・HBL両方</td></tr>
-              <tr style="background:#fafaf8;"><td style="text-align:left;padding:4px 8px;font-size:12px;font-weight:600;">品名（英語）</td><td style="font-size:12px;">一般的品名。FAKは不可</td></tr>
-              <tr><td style="text-align:left;padding:4px 8px;font-size:12px;font-weight:600;">重量・数量</td><td style="font-size:12px;">総重量・コンテナ数</td></tr>
-              <tr style="background:#fafaf8;"><td style="text-align:left;padding:4px 8px;font-size:12px;font-weight:600;">荷送人（Shipper）</td><td style="font-size:12px;">名称・住所</td></tr>
-              <tr><td style="text-align:left;padding:4px 8px;font-size:12px;font-weight:600;">荷受人（Consignee）</td><td style="font-size:12px;">名称・住所</td></tr>
-              <tr style="background:#fafaf8;"><td style="text-align:left;padding:4px 8px;font-size:12px;font-weight:600;">Notify Party</td><td style="font-size:12px;">着荷通知先</td></tr>
-              <tr><td style="text-align:left;padding:4px 8px;font-size:12px;font-weight:600;">積出港・仕向港</td><td style="font-size:12px;">港コード（UNLOC）</td></tr>
-              <tr style="background:#fafaf8;"><td style="text-align:left;padding:4px 8px;font-size:12px;font-weight:600;">コンテナ番号</td><td style="font-size:12px;">全コンテナ</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div>
-          <div style="font-size:12px;font-weight:700;color:var(--accent-dk);margin-bottom:6px;">⚠️ AFRの注意点</div>
-          <ul style="font-size:12px;color:var(--text);line-height:2;margin:0;padding-left:16px;">
-            <li><b>報告義務者は船社またはNVOCC</b>（フォワーダーは船社経由で情報提供）</li>
-            <li>品名は具体的に記載。「Freight All Kinds（FAK）」「General Cargo」等は不可</li>
-            <li>NVOCCは<b>HBL情報</b>を別途船社経由でNACCSへ報告</li>
-            <li>訂正申告は出港後でも可能だが、虚偽申告は過料対象</li>
-            <li>危険物を含む場合は品名・UN番号を正確に記載</li>
-            <li>積替え貨物（Transshipment）も対象</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-
-    <!-- AMS / ISF詳細 -->
-    <div class="card">
-      <div class="section-title">🇺🇸 AMS / ISF（10+2）― 米国CBP</div>
-
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
-        <!-- AMS -->
-        <div style="background:#e8f4f0;border-radius:9px;padding:14px;border:1px solid #b2dfdb;">
-          <div style="font-size:12px;font-weight:800;color:#1a5c45;margin-bottom:8px;">📤 AMS（Automated Manifest System）</div>
-          <p style="font-size:12px;color:#2d6a4f;line-height:1.7;margin:0 0 8px;">
-            <b>義務者：</b>船社・NVOCC（HBL発行者）<br>
-            <b>期限：</b>積出港出港24時間前<br>
-            <b>システム：</b>CBP AMS / ABI
-          </p>
-          <div style="font-size:12px;font-weight:700;color:#1a5c45;margin-bottom:4px;">主な記載項目</div>
-          <ul style="font-size:12px;color:#2d6a4f;line-height:1.8;margin:0;padding-left:14px;">
-            <li>B/L番号（MBL / HBL）</li>
-            <li>品名（具体的な一般名称。FAK不可）</li>
-            <li>重量・数量・コンテナ番号</li>
-            <li>荷送人・荷受人・Notify Party（名称・住所）</li>
-            <li>積出港・仕向港・SCAC CODE</li>
-          </ul>
-        </div>
-
-        <!-- ISF -->
-        <div style="background:#fef3e8;border-radius:9px;padding:14px;border:1px solid #f9c784;">
-          <div style="font-size:12px;font-weight:800;color:#7c3a0e;margin-bottom:8px;">📥 ISF 10+2（Importer Security Filing）</div>
-          <p style="font-size:12px;color:#92400e;line-height:1.7;margin:0 0 8px;">
-            <b>義務者：</b>米国輸入者（カスタムスブローカーが代行）<br>
-            <b>期限：</b>積出港出港24時間前<br>
-            <b>罰則：</b>最大$5,000/違反
-          </p>
-          <div style="font-size:12px;font-weight:700;color:#7c3a0e;margin-bottom:4px;">10項目（輸入者が提出）</div>
-          <ol style="font-size:12px;color:#92400e;line-height:1.8;margin:0;padding-left:16px;">
-            <li>製造者（Manufacturer）</li>
-            <li>販売者（Seller）</li>
-            <li>買い手（Buyer）</li>
-            <li>荷受人（Ship-to party）</li>
-            <li>容器詰め業者（Container Stuffer）</li>
-            <li>貨物取りまとめ業者（Consolidator）</li>
-            <li>輸入者（Importer of Record）</li>
-            <li>仕向地（Consignee）</li>
-            <li>HSコード（米国HTS 6桁）</li>
-            <li>原産国（Country of Origin）</li>
-          </ol>
-          <div style="font-size:12px;color:#92400e;margin-top:6px;">＋2項目（船社が提出）：コンテナ番号・船積み状況</div>
-        </div>
-      </div>
-
-      <div style="padding:10px 14px;background:#fffbeb;border-radius:7px;border:1px solid #fcd34d;">
-        <span style="font-size:12px;font-weight:700;color:#92400e;">⚠️ 品名記載の注意（AMS・AFR共通）</span>
-        <p style="font-size:12px;color:#78350f;margin:4px 0 0;line-height:1.6;">
-          <b>「FAK（Freight All Kinds）」「General Cargo」「Various」「Parts」等の汎用品名は各国税関で拒否されます。</b><br>
-          「Automobile Parts」→「Brake Pads for Automobiles」、「Machinery」→「Industrial Sewing Machines」のように具体的な品名を記載してください。<br>
-          不適切品名は Do Not Load（積み込み禁止）命令の原因となります。
-        </p>
-      </div>
-    </div>
-
-    <!-- SOLAS VGM -->
-    <div class="card">
-      <div class="section-title">⚖️ SOLAS VGM（コンテナ総重量確認）</div>
-      <p style="font-size:12px;color:var(--text-md);margin-bottom:12px;">
-        2016年7月施行。SOLAS条約改正によりすべての輸出コンテナについて荷送人が<b>VGM（Verified Gross Mass：確認済み総重量）</b>を船社へ提出することが義務化されました。
-      </p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-        <div>
-          <div style="font-size:12px;font-weight:700;color:var(--accent-dk);margin-bottom:6px;">Method 1（計量方式）</div>
-          <p style="font-size:12px;color:var(--text);line-height:1.7;">
-            コンテナ全体を計量機器で計測。<br>
-            <b>VGM ＝ コンテナ総重量（貨物＋梱包＋コンテナ自体の風袋）</b><br>
-            最も正確。大型計量機のある港頭地区で対応。
-          </p>
-        </div>
-        <div>
-          <div style="font-size:12px;font-weight:700;color:var(--accent-dk);margin-bottom:6px;">Method 2（計算方式）</div>
-          <p style="font-size:12px;color:var(--text);line-height:1.7;">
-            個々の貨物・梱包材・パレットの重量を合計し、コンテナの風袋重量（Tare Weight）を加算。<br>
-            <b>VGM ＝ 貨物合計重量 ＋ 梱包重量 ＋ コンテナ風袋重量</b>
-          </p>
-        </div>
-      </div>
-      <div style="margin-top:10px;padding:10px 14px;background:#f0f9ff;border-radius:7px;border:1px solid #bae6fd;">
-        <span style="font-size:12px;font-weight:700;color:#0c4a6e;">💡 VGM提出のポイント</span>
-        <p style="font-size:12px;color:#0e7490;margin:4px 0 0;line-height:1.6;">
-          提出期限は船社のSI（Shipping Instruction）締め切りと同タイミングが一般的。VGM未提出コンテナは本船に積み込めません。<br>
-          提出方法は船社ポータル・EDI・メール等。フォワーダーが荷主に代わって提出代行することも多い。
-        </p>
-      </div>
-    </div>
-
-
-
-    <!-- エジプト NAFEZA/ACID 詳細 -->
-    <div class="card">
-      <div class="section-title">🇪🇬 エジプト — NAFEZA / ACID（事前貨物情報申告）</div>
-      <p style="font-size:12px;color:var(--text-md);margin-bottom:12px;">
-        2021年10月より段階的に義務化。エジプト輸入者が <strong>NAFEZA（National Single Window for Foreign Trade Facilitation）</strong> ポータルで
-        <strong>ACID（Advance Cargo Information Declaration）番号</strong> を取得し、B/L・Invoice・Packing Listに記載することが必須です。
-      </p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
-        <div style="background:#e8f5e9;border-radius:9px;padding:14px;border:1px solid #a5d6a7;">
-          <div style="font-size:12px;font-weight:800;color:#1b5e20;margin-bottom:8px;">📋 ACID取得フロー</div>
-          <ol style="font-size:12px;color:#2e7d32;line-height:2;margin:0;padding-left:16px;">
-            <li>エジプト輸入者がNAFEZAポータルに登録</li>
-            <li>貨物情報（品名・HSコード・重量・価額・Shipper/Consignee）を入力</li>
-            <li>ACID番号が発行される</li>
-            <li>輸出者・フォワーダーへACID番号を通知</li>
-            <li>B/L・Invoice・Packing ListにACID番号を記載</li>
-          </ol>
-        </div>
-        <div>
-          <div style="font-size:12px;font-weight:700;color:var(--accent-dk);margin-bottom:6px;">📄 B/Lへの記載方法</div>
-          <table class="inco-table">
-            <thead><tr><th>記載箇所</th><th>内容</th></tr></thead>
-            <tbody>
-              <tr><td style="font-size:12px;">Description of Goods</td><td style="font-size:12px;">品名末尾に「ACID: XXXXXXXXXXXXXXXX」を追記</td></tr>
-              <tr style="background:#fafaf8;"><td style="font-size:12px;">Marks &amp; Numbers</td><td style="font-size:12px;">ACIDを記載する船社もあり（船社指示に従う）</td></tr>
-              <tr><td style="font-size:12px;">Invoice・P/L</td><td style="font-size:12px;">必ず同じACID番号を記載</td></tr>
-            </tbody>
-          </table>
-          <div style="margin-top:10px;padding:8px 12px;background:#fff8e1;border-radius:7px;border:1px solid #ffe082;font-size:12px;color:#b34100;">
-            ⚠️ <strong>申告情報との不一致</strong>（品名・数量・HSコードなど）があると、アレキサンドリア港等で<strong>貨物が留め置き</strong>になります。
-            輸入者から正確なACIDを受領してから船積みすること。
+    <template id="filGuides">
+      <section data-cc="JP" data-title="AFR の報告項目と注意点">
+        <p>2014 年 3 月から。関税法第 15 条の 3 にもとづき、外国から日本へ海上コンテナで入る貨物の情報を、積地港の出港 24 時間前までに NACCS で税関へ報告する制度です。</p>
+        <div class="fil-g2">
+          <div>
+            <h5>📋 報告する主な項目</h5>
+            <table class="fil-mini"><tbody>
+              <tr><th>B/L 番号</th><td>マスター B/L・ハウス B/L の両方</td></tr>
+              <tr><th>品名（英語）</th><td>具体的な一般名。FAK は不可</td></tr>
+              <tr><th>重量・数量</th><td>総重量・コンテナ数</td></tr>
+              <tr><th>荷送人（Shipper）</th><td>名称・住所</td></tr>
+              <tr><th>荷受人（Consignee）</th><td>名称・住所</td></tr>
+              <tr><th>Notify Party</th><td>着荷通知先</td></tr>
+              <tr><th>積出港・仕向港</th><td>港コード（UN/LOCODE）</td></tr>
+              <tr><th>コンテナ番号</th><td>全部のコンテナ</td></tr>
+            </tbody></table>
+          </div>
+          <div>
+            <h5>⚠️ 注意点</h5>
+            <ul>
+              <li>マスター B/L 分は<b>船社</b>、ハウス B/L 分は<b>NVOCC</b>が報告する（NVOCC は自分で報告するか、船社に頼む）</li>
+              <li>品名は具体的に。「Freight All Kinds（FAK）」「General Cargo」などは不可</li>
+              <li>出港後の訂正もできるが、うその報告は罰則の対象</li>
+              <li>危険物は品名・UN 番号を正しく書く</li>
+              <li>積み替え（トランシップ）の貨物も対象</li>
+            </ul>
           </div>
         </div>
-      </div>
-      <div style="padding:8px 14px;background:#e3f2fd;border-radius:7px;border:1px solid #90caf9;font-size:12px;color:#1565c0;">
-        ⏱️ 期限：積出港出港の <strong>48時間前</strong> までにACID番号をB/Lに反映　／　
-        🌐 <a href="https://www.nafeza.gov.eg" target="_blank" style="color:#1565c0;">nafeza.gov.eg</a>
-      </div>
-    </div>
-
-    <!-- UAE 詳細 -->
-    <div class="card">
-      <div class="section-title">🇦🇪 UAE — 事前マニフェスト申告（Dubai / Abu Dhabi）</div>
-      <p style="font-size:12px;color:var(--text-md);margin-bottom:12px;">
-        UAEには Dubai（Mirsal2）と Abu Dhabi（ADCUSTOMSGATE）の2つの主要税関システムがあります。
-        いずれも <strong>入港前に事前マニフェスト申告</strong> が必要で、申告内容はB/Lと一致していなければなりません。
-      </p>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
-        <div style="background:#e3f2fd;border-radius:9px;padding:14px;border:1px solid #90caf9;">
-          <div style="font-size:12px;font-weight:800;color:#0d47a1;margin-bottom:8px;">🏙️ Dubai Customs — Mirsal2</div>
-          <ul style="font-size:12px;color:#1565c0;line-height:2;margin:0;padding-left:14px;">
-            <li>申告システム：<strong>Mirsal2</strong>（Dubai Trade Portal経由）</li>
-            <li>義務者：船社・フォワーダー（NVOCC）</li>
-            <li>期限：<strong>入港24時間前</strong>（目安）</li>
-            <li>貨物記述はB/Lと完全一致が必要</li>
-            <li>危険物（DG）は別途事前通知が必要</li>
-          </ul>
+      </section>
+      <section data-cc="US" data-title="AMS と ISF（10+2）の中身">
+        <div class="fil-g2">
+          <div class="fil-box is-green">
+            <h5>📤 AMS（Automated Manifest System）</h5>
+            <p><b>だれが：</b>船社（マスター）・NVOCC（ハウス B/L 分）<br><b>いつまで：</b>積み港で<b>積む</b> 24 時間前（出港ではない）<br><b>どこへ：</b>米国 CBP</p>
+            <h6>主な項目</h6>
+            <ul>
+              <li>B/L 番号（マスター／ハウス）</li>
+              <li>品名（具体的な一般名。FAK 不可）</li>
+              <li>重量・数量・コンテナ番号</li>
+              <li>荷送人・荷受人・Notify Party（名称・住所）</li>
+              <li>積出港・仕向港・SCAC コード</li>
+            </ul>
+          </div>
+          <div class="fil-box is-orange">
+            <h5>📥 ISF 10+2（Importer Security Filing）</h5>
+            <p><b>だれが：</b>米国の輸入者（通関業者が代わりに出すことが多い）<br><b>いつまで：</b>積み港で<b>積む</b> 24 時間前<br><b>罰則：</b>1 件あたり最大 $5,000</p>
+            <h6>輸入者が出す 10 項目</h6>
+            <ol>
+              <li>売主（Seller）</li>
+              <li>買主（Buyer）</li>
+              <li>輸入者の番号（Importer of Record number）</li>
+              <li>荷受人の番号（Consignee number）</li>
+              <li>製造者（Manufacturer / Supplier）</li>
+              <li>届け先（Ship-to party）</li>
+              <li>原産国（Country of Origin）</li>
+              <li>HS コード（米国 HTS の 6 桁）</li>
+              <li>バンニングの場所（Container stuffing location）</li>
+              <li>混載業者（Consolidator）</li>
+            </ol>
+            <p class="fil-small">＋2 項目（船社が出す）：本船の積付計画（Vessel Stow Plan）・コンテナの状態の通知（Container Status Messages）</p>
+          </div>
         </div>
-        <div style="background:#f3e5f5;border-radius:9px;padding:14px;border:1px solid #ce93d8;">
-          <div style="font-size:12px;font-weight:800;color:#4a148c;margin-bottom:8px;">🏛️ Abu Dhabi Customs — ADCUSTOMSGATE</div>
-          <ul style="font-size:12px;color:#6a1b9a;line-height:2;margin:0;padding-left:14px;">
-            <li>申告システム：<strong>ADCUSTOMSGATE</strong></li>
-            <li>義務者：船社・フォワーダー（Clearing Agent経由が一般的）</li>
-            <li>期限：<strong>入港前</strong></li>
-            <li>貨物情報（品名・HSコード・重量・積地・荷受人）を申告</li>
-            <li>Clearing Agent（通関代理人）のサポートが実務上必要</li>
-          </ul>
+        <div class="fil-note is-warn"><b>⚠️ 品名の書き方（AMS・AFR・ICS2 共通）</b><br>「FAK」「General Cargo」「Various」「Parts」のような大ざっぱな品名は、各国の税関で断られます。「Automobile Parts」→「Brake Pads for Automobiles」、「Machinery」→「Industrial Sewing Machines」のように具体的に書きます。大ざっぱな品名は Do Not Load（積むな）の指示の原因になります。</div>
+      </section>
+      <section data-cc="VGM" data-title="SOLAS VGM（コンテナの総重量の確認）">
+        <p>2016 年 7 月 1 日から。SOLAS 条約の改正で、荷物の入ったすべての輸出コンテナについて、<b>荷送人</b>が <b>VGM（Verified Gross Mass＝確かめた総重量）</b>を船社（船長）に伝えることが義務になりました。VGM が無いコンテナは船に積めません。</p>
+        <div class="fil-g2">
+          <div>
+            <h5>方法 1（丸ごと計る）</h5>
+            <p>荷物を詰めて封をしたコンテナを、検定などを受けた適切な計量器で丸ごと計ります。計る場所は港の中でも外でも構いません。</p>
+          </div>
+          <div>
+            <h5>方法 2（足し算で出す）</h5>
+            <p>貨物・梱包材・パレット・荷敷き（ダンネージ）・固定材の重さをそれぞれ計って足し、空コンテナの重さ（Tare Weight）を足します。<br><b>VGM ＝ 貨物 ＋ 梱包・パレット・荷敷き・固定材 ＋ コンテナの風袋重量</b><br>国が認めたやり方で計算します。日本では、自分で重さを確定する荷送人は<b>国土交通大臣への届出</b>、代わりに確定する業者は<b>登録</b>が必要です。</p>
+          </div>
         </div>
-      </div>
-      <div style="padding:10px 14px;background:#fff8e1;border-radius:7px;border:1px solid #ffe082;font-size:12px;color:#b34100;">
-        ⚠️ <strong>新ルール情報：</strong> UAEは通関制度を継続的に更新中です。最新情報は各船社・現地エージェントへ必ず確認してください。
-      </div>
-    </div>  </div><!-- /tab-filing -->
+        <div class="fil-note is-info"><b>💡 出し方のポイント</b><br>締め切り（VGM カット）は船社がブッキングごとに決めます。CY カットや SI の締め切りと同じとは限らないので、ブッキングごとに確かめます。日本では船積書類や搬入票に書いて伝える方法もあり、船社ポータル・EDI で出すこともあります。フォワーダーが荷主に代わって出すことも多いです。</div>
+      </section>
+      <section data-cc="EG" data-title="ACID の取り方と B/L への書き方">
+        <p>海上は 2021 年 10 月から義務。エジプトの輸入者が <b>NAFEZA</b>（貿易の単一窓口）で貨物ごとの <b>ACID</b>（事前貨物情報の番号）を取り、B/L・インボイス・パッキングリストに書きます。輸出者は <b>CargoX</b>（電子書類の仕組み）に登録して書類を電子で送ります。</p>
+        <div class="fil-g2">
+          <div class="fil-box is-green">
+            <h5>📋 ACID の流れ</h5>
+            <ol>
+              <li>エジプトの輸入者が NAFEZA に登録する</li>
+              <li>貨物の情報（品名・HS コード・重量・価額・荷送人・荷受人）を入れる</li>
+              <li>ACID 番号が出る</li>
+              <li>輸出者・フォワーダーへ ACID 番号を知らせる</li>
+              <li>B/L・インボイス・パッキングリストに ACID 番号を書く</li>
+            </ol>
+          </div>
+          <div>
+            <h5>📄 B/L への書き方</h5>
+            <table class="fil-mini"><tbody>
+              <tr><th>Description of Goods</th><td>品名の後ろに「ACID: XXXXXXXXXXXXXXXXXXX」</td></tr>
+              <tr><th>Marks &amp; Numbers</th><td>ここに書く船社もある（船社の指示に従う）</td></tr>
+              <tr><th>インボイス・P/L</th><td>必ず同じ ACID 番号</td></tr>
+            </tbody></table>
+            <div class="fil-note is-warn">⚠️ 申告の内容（品名・数量・HS コードなど）と書類が合わないと、アレキサンドリア港などで<b>貨物が留め置き</b>になります。輸入者から正しい ACID を受け取ってから船積みします。</div>
+          </div>
+        </div>
+        <p class="fil-small">⏱️ 期限：船積みの <b>48 時間前</b>まで　／　🌐 <a href="https://www.nafeza.gov.eg" target="_blank" rel="noopener">nafeza.gov.eg</a></p>
+      </section>
+      <section data-cc="AE" data-title="MPCI と税関のシステム（ドバイ・アブダビ）">
+        <p>UAE 向けは、国の機関 <b>NAIC</b> への事前申告（<b>MPCI</b>）と、各首長国の税関への申告の 2 つがあります。MPCI は税関の手続きの代わりにはなりません。</p>
+        <div class="fil-g2">
+          <div class="fil-box is-blue">
+            <h5>🛡️ MPCI（NAIC・2026 年 10 月 1 日から本格適用）</h5>
+            <ul>
+              <li>UAE へ来る前の最後の外国の積み港で、<b>積む前</b>に出す</li>
+              <li>船社＝マスター B/L（積む前）／フォワーダー・NVOCC＝ハウス B/L（<b>積む 24 時間前</b>）</li>
+              <li>前もって NAIC で MPCI Party ID の登録が要る</li>
+              <li>コンテナ貨物の輸入・積み替え・通過・FROB が対象</li>
+              <li>無い・不完全なら Do Not Load・留め置き</li>
+            </ul>
+          </div>
+          <div class="fil-box is-purple">
+            <h5>🏙️ 税関のシステム</h5>
+            <ul>
+              <li><b>ドバイ</b>：Mirsal2（Dubai Trade 経由）</li>
+              <li><b>アブダビ</b>：ATLP（Advanced Trade and Logistics Platform・旧 ADCUSTOMSGATE）</li>
+              <li>入港前に船社などがマニフェストを出す（時間は船社の案内で確かめる）</li>
+              <li>貨物の書き方は B/L と合わせる・危険物は別に事前の連絡が要る</li>
+              <li>通関は現地の通関業者（Clearing Agent）の手伝いがほぼ必要</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </template>
+  </div><!-- /tab-filing -->
 
 
 
@@ -5424,6 +5234,7 @@
 <!-- 📜 船会社のキャンセル規定（リンク集の会社カード・AI で表に要約）。js/cancel-policy.js・SQL は docs/sql/carrier-cancel-policies.sql -->
 <script src="js/cancel-policy.js"></script>
 <!-- 🔎 ファイリングルールの AI ファクトチェック（管理者だけ実行・結果と実行日はチームで共有）。SQL は docs/sql/filing-fact-check.sql -->
+<script src="js/filing-page.js"></script>
 <script src="js/filing-factcheck.js"></script>
 <script src="js/calendar.js"></script>
 <!-- 🤖 お知らせの文・画像から日付を読み取って、カレンダー・進行管理の締め切りへ登録する（js/cal-ai.js） -->

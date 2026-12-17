@@ -1,37 +1,35 @@
-// ========== 🔎 ファイリングルールの AI ファクトチェック（2026-12） ==========
+// ========== 🔎 各国の事前申告（ファイリング）の AI ファクトチェック（2026-12・第 2 版） ==========
 // 「📡 ファイリングルール」タブ（#tab-filing）の記載が今も正しいかを、AI（Claude Opus・ウェブ検索つき）に確かめさせる。
 //   ・実行できるのは管理者だけ（画面のボタンも、サーバー ai-ocr の action:'factCheck' も、保存の表の決まりも）。
 //   ・使った量はチームの分として記録される（個人の上限には数えない。チームの月の上限に届いていれば動かない）。
-//   ・制度ごと（日本・米国・EU …）に 1 回ずつ AI に送る（1 回で調べる回数は 4 回まで）。2 つずつ並べて進める。
-//   ・結果と実行日は表 fact_checks（docs/sql/filing-fact-check.sql）に残し、だれが開いても同じ結果と日付が見える。
-//   ・ページは書き換えない。結果は「直すべき所の候補」として見せるだけ（一覧の表の行にも ⚠ の札を付ける）。
+//   ・国ごと（＋全世界の VGM）に 1 回ずつ AI に送る。調べる文はページ（js/filing-page.js の window.filingTopics()）から。
+//   ・第 2 版：結果は **サーバーが国ごとに** 表 fact_checks に保存する（result = {v:2, topics:[{key,name,summary,items}]}）。
+//     画面が途中で通信を失っても、サーバーで終わった国の結果は残る。画面は終わったあと表を読み直すだけ。
+//   ・表示は「国ごとのいちばん新しい結果」。第 1 版（ページ全体を 1 行に保存）の結果は「前のページの記載へのチェック」として畳んで残す。
+//   ・ページは書き換えない。結果は「直すべき所の候補」。
+//   ・窓口：window.ffcStatus(key)→{date, by, n:{ok,changed,unclear}, error}／window.ffcCountryHtml(key, name)
+//          window.ffcSetSelected(key, name)（ページが選んでいる国）／結果が変わると document に 'ffc:changed'
 (function () {
   'use strict';
   const TABLE = 'fact_checks', PAGE = 'filing';
   const RECENT_DAYS = 30;       // これより新しいチェックがあれば、もう一度押すときに一言そえる
+  const OLD_DAYS = 180;         // これより古い結果は「古い」として、まとめてチェックの対象にする
   const PARALLEL = 2;
-  // 制度のまとまり（key は国・地域ごと。あとで国ごとに情報をひもづけるときにも使える）
-  const TOPICS = [
-    { key: 'jp', name: '🇯🇵 AFR（日本）', re: /AFR/ },
-    { key: 'us', name: '🇺🇸 AMS / ISF（米国）', re: /AMS|ISF/ },
-    { key: 'eu', name: '🇪🇺 ENS / ICS2（EU）', re: /ENS|ICS2/ },
-    { key: 'ca', name: '🇨🇦 ACI（カナダ）', re: /\bACI\b/ },
-    { key: 'uk', name: '🇬🇧 UK Safety & Security（英国）', re: /UK Safety|英国/ },
-    { key: 'vgm', name: '⚖️ SOLAS VGM（全世界）', re: /VGM/ },
-    { key: 'eg', name: '🇪🇬 NAFEZA / ACID（エジプト）', re: /NAFEZA|ACID|エジプト/ },
-    { key: 'me', name: '🇦🇪🇸🇦 UAE・サウジ（FASAH）', re: /UAE|Saudi|サウジ/ },
-    { key: 'in', name: '🇮🇳 India IGM（インド）', re: /India|インド/ },
-  ];
+  const EST_PER_TOPIC = 0.7;    // 1 か国の料金の目安（米ドル・2026-12 の本番の実績から）
   const VERDICT = {
     ok: { icon: '✓', label: '合っている', cls: 'ffc-ok' },
     changed: { icon: '⚠', label: '変わっているかも', cls: 'ffc-changed' },
     unclear: { icon: '❓', label: '確かめられない', cls: 'ffc-unclear' },
   };
 
-  let _row = null;          // いちばん新しいチェック（表の 1 行）
+  let _by = {};             // key → {row, topic}（国ごとのいちばん新しい結果）
+  let _legacy = null;       // 第 1 版の結果（いちばん新しい 1 行）
+  let _last = null;         // いちばん新しいチェックの行（日付・だれ）
   let _ready = null;        // true＝表がある／false＝表が無い（SQL 未実行）／null＝まだ読んでいない
   let _loading = null, _loadedAt = 0;
   let _running = null;      // 実行中の進み具合 {done, total, now:[名前]}
+  let _sel = { key: '', name: '' };
+  let _scope = 'sel';
   let _bound = false;
 
   const esc = s => (typeof window.escHtml === 'function' ? window.escHtml(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
@@ -39,39 +37,16 @@
   const db = () => window.SupabaseClient || (typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null);
   const isAdmin = () => window._myRole === 'admin';
   const card = () => document.getElementById('ffcCard');
+  const tab = () => document.getElementById('tab-filing');
   const who = email => (typeof window._bmNameFor === 'function' ? window._bmNameFor(email) : (email ? String(email).split('@')[0] : ''));
   const fmtDate = ts => { const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleDateString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit' }); };
   const daysAgo = ts => { const d = new Date(ts); return isNaN(d) ? null : Math.max(0, Math.floor((Date.now() - d.getTime()) / 86400000)); };
   const safeUrl = u => (/^https?:\/\/[^\s"'<>]+$/i.test(String(u || '')) ? String(u) : '');
   const usd = n => '$' + (Math.round((+n || 0) * 100) / 100).toFixed(2);
   const todayIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-
-  // ---------- ページの文を制度ごとに抜き出す ----------
-  const tab = () => document.getElementById('tab-filing');
-  const clean = s => String(s || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
-  function overviewRows() {
-    const t = tab(); if (!t) return [];
-    const tbl = t.querySelector('.card:not(.ffc-card) table.inco-table');
-    return tbl ? [...tbl.querySelectorAll('tbody tr')] : [];
-  }
-  const cellText = el => clean(el ? (el.innerText || el.textContent || '') : '').replace(/\n/g, ' ');
-  const rowName = tr => cellText(tr.querySelector('td'));
-  function topicText(tp) {
-    const t = tab(); if (!t) return '';
-    const head = overviewRows()[0] && overviewRows()[0].closest('table').querySelector('thead');
-    const heads = head ? [...head.querySelectorAll('th')].map(th => cellText(th)) : [];
-    const rows = overviewRows().filter(tr => tp.re.test(rowName(tr))).map(tr => [...tr.querySelectorAll('td')].map((td, i) => (heads[i] ? heads[i] + '：' : '') + cellText(td)).join(' ／ '));
-    const parts = [];
-    if (rows.length) parts.push('【一覧の表】\n' + rows.join('\n'));
-    const warn = [...t.querySelectorAll('.card:not(.ffc-card) > div')].find(d => /基準点は制度ごとに異なります/.test(d.textContent));
-    if (warn && tp.re.test(warn.textContent)) parts.push('【注意書き】\n' + clean(warn.innerText || warn.textContent));
-    t.querySelectorAll('.card:not(.ffc-card)').forEach(c => {
-      const title = c.querySelector('.section-title');
-      if (!title || /主要国のファイリング制度一覧/.test(title.textContent) || !tp.re.test(title.textContent)) return;
-      parts.push('【' + clean(title.textContent) + '】\n' + clean(c.innerText || c.textContent).slice(0, 4000));
-    });
-    return parts.join('\n\n').slice(0, 7800);
-  }
+  const topicsAll = () => (typeof window.filingTopics === 'function' ? window.filingTopics() : []);
+  const countsOfItems = items => { const n = { ok: 0, changed: 0, unclear: 0 }; (items || []).forEach(x => { if (n[x.verdict] != null) n[x.verdict]++; }); return n; };
+  const changed = () => document.dispatchEvent(new CustomEvent('ffc:changed'));
 
   // ---------- 読み込み ----------
   async function load(force) {
@@ -79,21 +54,29 @@
     if (!force && _ready !== null && Date.now() - _loadedAt < 5 * 60 * 1000) return;
     const c = db(); if (!c) { render(); return; }
     _loading = (async () => {
-      const { data, error } = await c.from(TABLE).select('*').eq('page', PAGE).order('checked_at', { ascending: false }).limit(1);
-      if (error) { if (/does not exist|schema cache|relation/i.test(error.message || '')) _ready = false; _row = null; }
-      else { _ready = true; _row = (data && data[0]) || null; }
+      const { data, error } = await c.from(TABLE).select('*').eq('page', PAGE).order('checked_at', { ascending: false }).limit(500);
+      if (error) { if (/does not exist|schema cache|relation/i.test(error.message || '')) _ready = false; _by = {}; _legacy = null; _last = null; }
+      else {
+        _ready = true; _by = {}; _legacy = null; _last = (data && data[0]) || null;
+        (data || []).forEach(row => {
+          const res = row.result || {};
+          if (res.v === 2) (res.topics || []).forEach(t => { if (t && t.key && !_by[t.key]) _by[t.key] = { row, topic: t }; });
+          else if (!_legacy) _legacy = row;
+        });
+      }
       _loadedAt = Date.now();
     })();
     try { await _loading; } finally { _loading = null; }
-    render();
+    render(); changed();
+  }
+
+  // ---------- 窓口（ページから使う） ----------
+  function status(key) {
+    const b = key && _by[key]; if (!b) return null;
+    return { date: b.row.checked_at, by: b.row.checked_by || '', n: countsOfItems(b.topic.items), cost: b.row.cost_usd, error: b.topic.error || '' };
   }
 
   // ---------- 表示 ----------
-  function countsOf(result) {
-    const n = { ok: 0, changed: 0, unclear: 0 };
-    ((result && result.topics) || []).forEach(t => (t.items || []).forEach(x => { if (n[x.verdict] != null) n[x.verdict]++; }));
-    return n;
-  }
   function itemHtml(x) {
     const v = VERDICT[x.verdict] || VERDICT.unclear;
     const src = (x.sources || []).map(s => { const u = safeUrl(s.url); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(s.title || u.replace(/^https?:\/\//, '').slice(0, 60))}</a>` : ''; }).filter(Boolean).join('　');
@@ -108,58 +91,84 @@
       </div></li>`;
   }
   const ORDER = { changed: 0, unclear: 1, ok: 2 };
-  function topicHtml(t) {
+  function chipsHtml(n, err) {
+    if (err) return '<span class="ffc-tag ffc-unclear">チェックできませんでした</span>';
+    return ['changed', 'unclear', 'ok'].filter(k => n[k]).map(k => `<span class="ffc-tag ${VERDICT[k].cls}" title="${VERDICT[k].label}">${VERDICT[k].icon} ${n[k]}</span>`).join('');
+  }
+  function itemsHtml(t) {
     const items = (t.items || []).slice().sort((a, b) => (ORDER[a.verdict] ?? 1) - (ORDER[b.verdict] ?? 1));
-    const n = { ok: 0, changed: 0, unclear: 0 }; items.forEach(x => { if (n[x.verdict] != null) n[x.verdict]++; });
-    const chips = t.error ? '<span class="ffc-tag ffc-unclear">チェックできませんでした</span>'
-      : ['changed', 'unclear', 'ok'].filter(k => n[k]).map(k => `<span class="ffc-tag ${VERDICT[k].cls}">${VERDICT[k].icon} ${n[k]}</span>`).join('');
-    return `<details class="ffc-topic" data-ffc-topic="${esc(t.key)}"${n.changed ? ' open' : ''}>
-      <summary><span class="ffc-tname">${esc(t.name)}</span>${chips}</summary>
-      ${t.error ? `<p class="ffc-err">⚠️ ${esc(t.error)}</p>` : ''}
+    return `${t.error ? `<p class="ffc-err">⚠️ ${esc(t.error)}</p>` : ''}
       ${t.summary ? `<p class="ffc-sum">${esc(t.summary)}</p>` : ''}
-      ${items.length ? `<ul class="ffc-items">${items.map(itemHtml).join('')}</ul>` : ''}
+      ${items.length ? `<ul class="ffc-items">${items.map(itemHtml).join('')}</ul>` : ''}`;
+  }
+  function topicHtml(t, row) {
+    const n = countsOfItems(t.items);
+    return `<details class="ffc-topic" data-ffc-topic="${esc(t.key)}"${n.changed ? ' open' : ''}>
+      <summary><span class="ffc-tname">${esc(t.name)}</span>${chipsHtml(n, t.error)}${row ? `<span class="ffc-tdate">${esc(fmtDate(row.checked_at))}</span>` : ''}</summary>
+      ${itemsHtml(t)}
     </details>`;
+  }
+  // 国のカードの上に出す、その国の結果（ページ js/filing-page.js から呼ぶ）
+  function countryHtml(key, name) {
+    if (!key) return '';
+    const b = _by[key];
+    const btn = isAdmin() && _ready !== false && db() && !_running ? `<button type="button" class="btn ffc-one" data-ffc="one" data-key="${esc(key)}">🔎 この${key === 'VGM' ? '項目' : '国'}をチェック</button>` : '';
+    if (!b) {
+      if (_ready === false || !db()) return '';
+      return `<div class="ffc-cbox is-none" data-ffc-country="${esc(key)}"><span class="ffc-cl">🤖 AI ファクトチェック：<b>まだチェックしていません</b></span>${btn}</div>`;
+    }
+    const n = countsOfItems(b.topic.items), d = daysAgo(b.row.checked_at);
+    const cls = b.topic.error ? 'is-err' : n.changed ? 'is-changed' : n.unclear ? 'is-unclear' : 'is-ok';
+    return `<details class="ffc-cbox ${cls}" data-ffc-country="${esc(key)}"${n.changed ? ' open' : ''}>
+      <summary><span class="ffc-cl">🤖 AI ファクトチェック：<b>${esc(fmtDate(b.row.checked_at))}</b>${b.row.checked_by ? '（' + esc(who(b.row.checked_by)) + '）' : ''}${d != null ? ` ・ <span class="ffc-days${d >= OLD_DAYS ? ' is-old' : ''}">${d === 0 ? '今日' : d + ' 日前'}</span>` : ''}</span>${chipsHtml(n, b.topic.error)}${btn}</summary>
+      <div class="ffc-cbody">${itemsHtml(b.topic)}<p class="ffc-cnote">AI もまちがえます。直す前に根拠のページで確かめてください${key !== 'VGM' && name ? '（' + esc(name) + '）' : ''}。</p></div>
+    </details>`;
+  }
+  function scopeList(scope) {
+    const all = topicsAll();
+    if (scope === 'all') return all;
+    if (scope === 'stale') return all.filter(t => { const s = status(t.key); if (!s || s.error) return true; const d = daysAgo(s.date); return d == null || d >= OLD_DAYS; });
+    return all.filter(t => t.key === _sel.key);
   }
   function render() {
     const el = card(); if (!el) return;
     bind();
-    const r = _row, res = r && r.result || null;
-    const n = countsOf(res);
-    const days = r ? daysAgo(r.checked_at) : null;
+    const all = topicsAll();
+    const keys = all.map(t => t.key);
+    const done = keys.filter(k => _by[k]);
+    const tot = { ok: 0, changed: 0, unclear: 0 };
+    done.forEach(k => { const n = countsOfItems(_by[k].topic.items); tot.ok += n.ok; tot.changed += n.changed; tot.unclear += n.unclear; });
+    const r = _last, days = r ? daysAgo(r.checked_at) : null;
     const last = r
-      ? `<span class="ffc-last" id="ffcLast">最終チェック：<b>${esc(fmtDate(r.checked_at))}</b>${r.checked_by ? '（' + esc(who(r.checked_by)) + '）' : ''}${days != null ? ` ・ <span class="ffc-days${days >= 180 ? ' is-old' : ''}">${days === 0 ? '今日' : days + ' 日前'}</span>` : ''}</span>`
+      ? `<span class="ffc-last" id="ffcLast">最終チェック：<b>${esc(fmtDate(r.checked_at))}</b>${r.checked_by ? '（' + esc(who(r.checked_by)) + '）' : ''}${days != null ? ` ・ <span class="ffc-days${days >= OLD_DAYS ? ' is-old' : ''}">${days === 0 ? '今日' : days + ' 日前'}</span>` : ''}</span>`
       : `<span class="ffc-last" id="ffcLast">${_ready === false ? 'まだ使えません（管理者が SQL「filing-fact-check.sql」を実行すると使えます）' : (_ready === null && !db() ? 'ログインすると、チェックの結果と実行日が見られます' : 'まだチェックしていません')}</span>`;
-    const chips = r ? ['changed', 'unclear', 'ok'].map(k => `<span class="ffc-tag ${VERDICT[k].cls}" title="${VERDICT[k].label}">${VERDICT[k].icon} ${VERDICT[k].label} ${n[k]}</span>`).join('') : '';
     const canRun = isAdmin() && _ready !== false && db();
-    const btn = _running
-      ? `<span class="ffc-prog" id="ffcProg" role="status">⏳ 調べています… ${_running.done} / ${_running.total}${_running.now.length ? '（' + esc(_running.now.join('・')) + '）' : ''}</span>`
-      : (canRun ? `<button type="button" class="btn ffc-run" id="ffcRun" data-ffc="run">🔎 チェックする</button>` : (r || _ready !== false ? '<span class="ffc-note">実行は管理者だけ</span>' : ''));
+    let ctl;
+    if (_running) ctl = `<span class="ffc-prog" id="ffcProg" role="status">⏳ 調べています… ${_running.done} / ${_running.total}${_running.now.length ? '（' + esc(_running.now.join('・')) + '）' : ''}</span>`;
+    else if (canRun) {
+      const nSel = scopeList('sel').length, nStale = scopeList('stale').length;
+      const nOf = { sel: nSel, stale: nStale, all: all.length };
+      if (!nOf[_scope]) _scope = ['sel', 'stale', 'all'].find(k => nOf[k]) || 'all';
+      const opt = (v, label, n) => `<option value="${v}"${_scope === v ? ' selected' : ''}${n ? '' : ' disabled'}>${esc(label)}（${n}・約 ${usd(n * EST_PER_TOPIC)}）</option>`;
+      ctl = `<label class="ffc-scope"><span class="sr-only">チェックする範囲</span><select id="ffcScope" data-ffc="scope">`
+        + opt('sel', '選んでいる国：' + (_sel.name || '—'), nSel)
+        + opt('stale', 'まだ・' + OLD_DAYS + ' 日以上前の国', nStale)
+        + opt('all', '全部の国', all.length)
+        + `</select></label><button type="button" class="btn ffc-run" id="ffcRun" data-ffc="run">🔎 チェックする</button>`;
+    } else ctl = (r || _ready !== false) ? '<span class="ffc-note">実行は管理者だけ</span>' : '';
+    const chips = done.length ? ['changed', 'unclear', 'ok'].map(k => `<span class="ffc-tag ${VERDICT[k].cls}" title="${VERDICT[k].label}">${VERDICT[k].icon} ${VERDICT[k].label} ${tot[k]}</span>`).join('') : '';
+    const list = done.map(k => topicHtml(Object.assign({}, _by[k].topic, { name: (all.find(t => t.key === k) || {}).name || _by[k].topic.name }), _by[k].row)).join('');
+    const legacy = _legacy && _legacy.result && (_legacy.result.topics || []).length
+      ? `<details class="ffc-legacy" id="ffcLegacy"><summary>前のページの記載へのチェック（${esc(fmtDate(_legacy.checked_at))}・ページを作り直す前の文が対象。直した点はいまのページに反映済み）</summary>${(_legacy.result.topics || []).map(t => topicHtml(t, null)).join('')}</details>` : '';
     el.innerHTML = `
       <div class="ffc-head">
         <div class="section-title ffc-title">🤖 AI ファクトチェック</div>
-        <div class="ffc-meta">${last}${btn}</div>
+        <div class="ffc-meta">${last}${ctl}</div>
       </div>
-      <p class="ffc-desc">AI（Claude Opus）が各国の税関などの今の情報をウェブで調べて、このページの記載と比べます。結果は「直すべき所の候補」です。AI もまちがえるので、直す前に根拠のページで確かめてください。使った量はチームの分から引かれます。</p>
-      ${chips ? `<div class="ffc-chips" id="ffcChips">${chips}${r && r.cost_usd != null ? `<span class="ffc-cost">料金の目安 ${esc(usd(r.cost_usd))}</span>` : ''}</div>` : ''}
-      ${res && (res.topics || []).length ? `<details class="ffc-all" id="ffcAll"${n.changed ? ' open' : ''}><summary>結果をくわしく見る（${(res.topics || []).length} 制度）</summary>${(res.topics || []).map(topicHtml).join('')}</details>` : ''}`;
-    markTable(res);
-  }
-  // 一覧の表の行に、変わっているかもしれない制度の札を付ける（押すと結果へ）
-  function markTable(res) {
-    overviewRows().forEach(tr => { const b = tr.querySelector('.ffc-rowtag'); if (b) b.remove(); });
-    if (!res) return;
-    (res.topics || []).forEach(t => {
-      const tp = TOPICS.find(x => x.key === t.key); if (!tp) return;
-      const bad = (t.items || []).filter(x => x.verdict === 'changed');
-      if (!bad.length) return;
-      overviewRows().filter(tr => tp.re.test(rowName(tr))).forEach(tr => {
-        const td = tr.querySelector('td'); if (!td) return;
-        const b = document.createElement('button');
-        b.type = 'button'; b.className = 'ffc-rowtag'; b.dataset.ffcGo = t.key;
-        b.textContent = '⚠ 要確認'; b.title = 'AI ファクトチェックで、今の情報と違うかもしれない記載がありました（押すと結果へ）';
-        td.appendChild(b);
-      });
-    });
+      <p class="ffc-desc">AI（Claude Opus）が各国の税関などの今の情報をウェブで調べて、このページの記載と比べます。国ごとに調べて、終わった国から結果が残ります。結果は「直すべき所の候補」です。AI もまちがえるので、直す前に根拠のページで確かめてください。使った量はチームの分から引かれます（1 か国 約 ${usd(EST_PER_TOPIC)}）。</p>
+      ${chips ? `<div class="ffc-chips" id="ffcChips">${chips}<span class="ffc-cost">チェック済み ${done.length} / ${keys.length}</span></div>` : ''}
+      ${list ? `<details class="ffc-all" id="ffcAll"><summary>国ごとの結果をくわしく見る（${done.length}）</summary>${list}</details>` : ''}
+      ${legacy}`;
   }
   function goTopic(key) {
     const el = card(); if (!el) return;
@@ -169,40 +178,40 @@
   }
 
   // ---------- 実行 ----------
-  async function run() {
+  async function run(list) {
     if (_running) return;
     if (!isAdmin()) { toast('ファクトチェックは管理者だけが実行できます', 'warn'); return; }
     if (typeof window.aiOcrPost !== 'function') { toast('⚠️ AI の部品が読み込まれていません', 'warn'); return; }
-    const topics = TOPICS.map(tp => ({ tp, text: topicText(tp) })).filter(x => x.text);
-    if (!topics.length) { toast('確かめる文が見つかりませんでした', 'warn'); return; }
-    const days = _row ? daysAgo(_row.checked_at) : null;
+    const topics = (list || []).filter(t => t && t.text);
+    if (!topics.length) { toast('確かめる国がありません', 'warn'); return; }
+    const recent = topics.map(t => status(t.key)).filter(s => s && !s.error && daysAgo(s.date) < RECENT_DAYS);
+    const names = topics.map(t => t.name);
     const lines = [
-      `${topics.length} の制度を、AI（Claude Opus）がウェブで調べて確かめます。数分かかります。`,
-      'チームの AI 使用量から使います（1 回 約 $1〜2 が目安）。',
+      `${topics.length === 1 ? names[0] : names.slice(0, 4).join('・') + (names.length > 4 ? ' ほか（' + names.length + '）' : '')}の事前申告を、AI（Claude Opus）がウェブで調べて確かめます。1 か国 1〜2 分かかります。`,
+      `チームの AI 使用量から使います（目安 約 ${usd(topics.length * EST_PER_TOPIC)}）。`,
       'ページに書いてある文だけを送ります（お客様・案件の情報は送りません）。',
     ];
-    if (days != null && days < RECENT_DAYS) lines.unshift(`⚠️ ${days === 0 ? '今日' : days + ' 日前'}にチェック済みです。制度はそれほど早く変わらないので、急がなければ次の機会でも大丈夫です。`);
+    if (recent.length) lines.unshift(`⚠️ このうち ${recent.length} つは ${RECENT_DAYS} 日以内にチェック済みです。制度はそれほど早く変わらないので、急がなければ次の機会でも大丈夫です。`);
     const go = typeof window.uiConfirm === 'function'
       ? await window.uiConfirm({ title: '🔎 AI ファクトチェックを実行しますか？', lines, okLabel: 'チェックする' })
       : window.confirm(lines.join('\n'));
     if (!go) return;
 
-    const out = new Array(topics.length);
-    let cost = 0, costKnown = true, model = '', stop = null;
+    let cost = 0, ok = 0, fail = 0, lost = 0, stop = null;
     _running = { done: 0, total: topics.length, now: [] };
-    render();
+    render(); changed();
     let next = 0;
     async function worker() {
       while (next < topics.length && !stop) {
-        const i = next++, { tp, text } = topics[i];
-        _running.now.push(tp.name.replace(/^\S+\s/, '')); render();
-        const r = await window.aiOcrPost({ action: 'factCheck', topic: tp.name.replace(/^[^\w(（]+/u, '').trim() || tp.name, text, today: todayIso() });
-        _running.now = _running.now.filter(x => x !== tp.name.replace(/^\S+\s/, ''));
-        if (r && r.usage) { if (r.usage.usd == null) costKnown = false; else cost += r.usage.usd; if (r.usage.model) model = r.usage.model; }
-        if (r && r.ok) out[i] = { key: tp.key, name: tp.name, summary: r.summary || '', items: r.items || [] };
+        const t = topics[next++];
+        _running.now.push(t.name); render();
+        const r = await window.aiOcrPost({ action: 'factCheck', key: t.key, topic: t.name, text: t.text, today: todayIso() });
+        _running.now = _running.now.filter(x => x !== t.name);
+        if (r && r.usage && r.usage.usd != null) cost += r.usage.usd;
+        if (r && r.ok) { ok++; if (!r.saved) fail++; }
         else {
-          out[i] = { key: tp.key, name: tp.name, summary: '', items: [], error: (r && r.message) || 'チェックできませんでした' };
-          // 続けても同じ理由で止まるもの（管理者でない・上限・支出の上限・鍵・未配置）は、残りを止める
+          // 画面が通信を失っても、サーバーで終わっていれば結果は残る（あとで読み直す）
+          if (!r || r.error === 'network' || (r.error === 'error' && r.status >= 500)) lost++; else fail++;
           if (r && /admin_only|team_limit|user_limit|spend_limit|credit|not_configured|disabled|bad_key|nofunction|login|bad_action/.test(r.error || '')) stop = r;
         }
         _running.done++; render();
@@ -210,37 +219,44 @@
     }
     try { await Promise.all(Array.from({ length: Math.min(PARALLEL, topics.length) }, worker)); }
     finally { _running = null; }
-    const done = out.filter(Boolean);
-    if (stop && !done.some(t => !t.error)) {
-      render();
+    await load(true);
+    if (stop && !ok) {
       toast('⚠️ ' + (stop.error === 'bad_action' ? 'サーバー側の AI の部品が古いため、ファクトチェックができません（ai-ocr の入れ直しが必要です）' : (stop.message || 'チェックできませんでした')), 'warn', 9000);
       return;
     }
-    const result = { topics: done, counts: countsOf({ topics: done }), v: 1 };
-    const row = { page: PAGE, model, cost_usd: costKnown ? Math.round(cost * 10000) / 10000 : null, result };
-    const c = db();
-    let saved = false;
-    if (c) {
-      const { data, error } = await c.from(TABLE).insert(row).select().single();
-      if (!error && data) { _row = data; _ready = true; saved = true; }
-    }
-    if (!saved) _row = Object.assign({ checked_at: new Date().toISOString(), checked_by: '' }, row);
-    render();
-    const n = result.counts;
-    toast((saved ? '✅ チェックしました' : '⚠️ チェックしましたが、結果を保存できませんでした（SQL「filing-fact-check.sql」が未実行かもしれません）') + `：⚠ ${n.changed}・❓ ${n.unclear}・✓ ${n.ok}`, saved ? 'success' : 'warn', 7000);
+    const after = topics.filter(t => { const s = status(t.key); return s && daysAgo(s.date) === 0; }).length;
+    const msg = `${after} / ${topics.length} の国の結果を保存しました` + (cost ? `（${usd(cost)}）` : '')
+      + (lost ? `。${lost} つは途中で通信が切れました${after > ok ? '（サーバー側で終わった分は保存済み）' : ''}` : '')
+      + (fail ? `。${fail} つはチェックできませんでした` : '');
+    toast((after === topics.length ? '✅ ' : '⚠️ ') + msg, after === topics.length ? 'success' : 'warn', 8000);
+    if (topics.length === 1) setTimeout(() => { const d = document.querySelector(`[data-ffc-country="${CSS.escape(topics[0].key)}"]`); if (d) { d.open = true; } }, 50);
   }
 
   // ---------- つなぎ ----------
   function bind() {
     if (_bound) return; const el = card(); if (!el) return; _bound = true;
-    el.addEventListener('click', e => { if (e.target.closest('[data-ffc="run"]')) run(); });
+    el.addEventListener('click', e => { if (e.target.closest('[data-ffc="run"]')) run(scopeList(_scope)); });
+    el.addEventListener('change', e => { if (e.target.id === 'ffcScope') { _scope = e.target.value; render(); } });
     const t = tab();
-    if (t) t.addEventListener('click', e => { const b = e.target.closest('[data-ffc-go]'); if (b) goTopic(b.dataset.ffcGo); });
+    if (t) t.addEventListener('click', e => {
+      const one = e.target.closest('[data-ffc="one"]');
+      if (one) { e.preventDefault(); e.stopPropagation(); run(topicsAll().filter(x => x.key === one.dataset.key)); return; }
+      const b = e.target.closest('[data-ffc-go]'); if (b) goTopic(b.dataset.ffcGo);
+    });
+  }
+  function setSelected(key, name) {
+    const was = _sel.key;
+    _sel = { key: key || '', name: name || '' };
+    if (was !== _sel.key) { if (_sel.key && !_running) _scope = 'sel'; render(); }
   }
   function initFilingFactCheck() { render(); load(); }
-  function ffcOnAuth() { _ready = null; _row = null; if (tab() && tab().classList.contains('active')) { render(); load(true); } else render(); }
+  function ffcOnAuth() { _ready = null; _by = {}; _legacy = null; _last = null; if (tab() && tab().classList.contains('active')) { render(); load(true); } else render(); changed(); }
   window.initFilingFactCheck = initFilingFactCheck;
   window.ffcOnAuth = ffcOnAuth;
-  window.ffcDebug = { topicText: key => topicText(TOPICS.find(t => t.key === key) || TOPICS[0]), topics: () => TOPICS.map(t => ({ key: t.key, name: t.name, chars: topicText(t).length })), render, load };
+  window.ffcStatus = status;
+  window.ffcCountryHtml = countryHtml;
+  window.ffcSetSelected = setSelected;
+  window.ffcEnsure = () => load();   // 見積の画面（country-hints.js）が ⚠ を出すために読む（5 分は読み直さない）
+  window.ffcDebug = { topics: () => topicsAll().map(t => ({ key: t.key, name: t.name, chars: t.text.length })), scopeList, render, load, state: () => ({ by: Object.keys(_by), legacy: !!_legacy, ready: _ready, scope: _scope, sel: _sel }) };
   document.addEventListener('DOMContentLoaded', () => { render(); if (tab() && tab().classList.contains('active')) load(); });
 })();

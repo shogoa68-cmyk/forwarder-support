@@ -85,7 +85,7 @@ function load(env, { member = true, role = 'member', reply, replies, throwErr, i
   let handler = null; const calls = []; const logs = []; const inserts = [];
   const DenoFake = { env: { get: (k) => env[k] }, serve: (h) => { handler = h; } };
   const rpcs = [];
-  const createClient = (_u, key) => ({ from: (t) => ({ select: () => ({ eq: (_c, v) => ({ maybeSingle: async () => v === 'ai_limits' ? (key === 'svc' && limits !== undefined ? { data: { value: limits }, error: null } : { data: null, error: null }) : (key !== 'svc' || gate === undefined) ? { data: null, error: { message: 'relation does not exist' } } : { data: gate === null ? null : { value: gate }, error: null } }) }), insert: async (row) => { if (key !== 'svc') return { error: { message: 'no' } }; inserts.push({ t, row }); return { error: insertErr ? { message: 'x' } : null }; } }), auth: { getUser: async (t) => t === 'good' ? { data: { user: { email: 'Me@Example.com' } }, error: null } : { data: null, error: { message: 'bad' } } }, rpc: async (n, a) => { rpcs.push({ n, a }); if (n === 'get_my_role') return { data: role, error: null }; return n === 'ai_usage_budget' ? (budgetErr ? { data: null, error: { message: 'x' } } : { data: budget, error: null }) : { data: member, error: null }; } });
+  const createClient = (_u, key) => ({ from: (t) => ({ select: () => ({ eq: (_c, v) => ({ maybeSingle: async () => v === 'ai_limits' ? (key === 'svc' && limits !== undefined ? { data: { value: limits }, error: null } : { data: null, error: null }) : (key !== 'svc' || gate === undefined) ? { data: null, error: { message: 'relation does not exist' } } : { data: gate === null ? null : { value: gate }, error: null } }) }), insert: (row) => { let res; if (key !== 'svc') { if (t === 'fact_checks' && !insertErr) { inserts.push({ t, row, user: true }); res = { data: { id: 7 }, error: null }; } else res = { data: null, error: { message: 'no' } }; } else { inserts.push({ t, row }); res = { error: insertErr ? { message: 'x' } : null }; } const pr = Promise.resolve(res); pr.select = () => ({ single: async () => res }); return pr; } }), auth: { getUser: async (t) => t === 'good' ? { data: { user: { email: 'Me@Example.com' } }, error: null } : { data: null, error: { message: 'bad' } } }, rpc: async (n, a) => { rpcs.push({ n, a }); if (n === 'get_my_role') return { data: role, error: null }; return n === 'ai_usage_budget' ? (budgetErr ? { data: null, error: { message: 'x' } } : { data: budget, error: null }) : { data: member, error: null }; } });
   class APIError extends Error { constructor(s, m) { super(m); this.status = s; } }
   class RateLimitError extends APIError {} class AuthenticationError extends APIError {} class APIConnectionError extends APIError {}
   function Anthropic(opts) { this.opts = opts; this.beta = { messages: { create: async (p) => { calls.push({ opts, p: JSON.parse(JSON.stringify(p)) }); if (throwErr) throw throwErr(Anthropic); return replies ? replies[calls.length - 1] : reply; } } }; }
@@ -548,6 +548,21 @@ ok(L.ctnCheckOk('CSQU3054383') && !L.ctnCheckOk('CSQU3054384') && !L.ctnCheckOk(
     eq([h.inserts[0].row.action, h.inserts[0].row.used_by, h.inserts[0].row.rows], ['factCheck', '', 2], 'ファクトチェック：使った量はチームの分（人は空）として記録する');
     ok(h.rpcs.every((x) => x.n !== 'ai_usage_budget' || x.a.p_email === ''), 'ファクトチェック：上限はチームの分だけ確かめる');
     ok(h.logs.every((l) => !l.includes('AFR') && !l.includes('example.com')), 'ファクトチェック：ログに中身・人を書かない'); }
+  { const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { replies, role: 'admin' });
+    const r = await call(h, req(Object.assign({ key: 'jp' }, body)));
+    const fc = h.inserts.find((x) => x.t === 'fact_checks');
+    eq([r.j.saved, r.j.id, r.j.key, !!fc, fc && fc.user, fc && fc.row.page, fc && fc.row.result.v, fc && fc.row.result.topics[0].key, fc && fc.row.result.topics[0].items.length], [true, 7, 'JP', true, true, 'filing', 2, 'JP', 2], 'ファクトチェック：国の印があれば、結果を本人の権限で 1 国 1 行に保存する（画面に届かなくても消えない）');
+    ok(fc && fc.row.cost_usd > 0 && fc.row.model === 'claude-opus-5-5', 'ファクトチェック：保存する行に料金とモデルを付ける'); }
+  { const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { replies, role: 'admin' });
+    const r = await call(h, req(Object.assign({ key: 'japan' }, body)));
+    eq([r.j.ok, r.j.saved, h.inserts.some((x) => x.t === 'fact_checks')], [true, false, false], 'ファクトチェック：国の印がおかしいときは保存しない（結果は返す）'); }
+  eq([L.factKey('us'), L.factKey('VGM'), L.factKey('USA'), L.factKey('')], ['US', 'VGM', '', ''], 'ファクトチェック：国の印は国コード 2 文字か VGM');
+  ok(L.FACT_MAX_SEARCHES <= 3 && L.FACT_TIME_BUDGET_MS <= 100000, 'ファクトチェック：1 国の検索は 3 回まで・90 秒を過ぎたら続きを頼まない（150 秒の上限対策）');
+  { const many = Array.from({ length: 3 }, () => replies[0]);
+    const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { replies: many, role: 'admin' });
+    const realNow = Date.now; let t0 = realNow(); Date.now = () => (t0 += 100000);
+    try { await call(h, req(body)); } finally { Date.now = realNow; }
+    eq(h.calls.length, 1, 'ファクトチェック：時間がかかっているときは pause_turn の続きを頼まない'); }
   { const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { role: 'admin', limits: { team: 25, user: 4 }, budget: { team: 1, mine: 9 }, replies });
     const r = await call(h, req(body)); eq(r.j.ok, true, 'ファクトチェック：個人の上限を超えていても、チームに余りがあれば動く'); }
   { const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { role: 'admin', limits: { team: 25 }, budget: { team: 30, mine: 0 }, replies });

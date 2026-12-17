@@ -46,7 +46,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -456,6 +456,19 @@ async function isAdmin(req: Request): Promise<boolean> {
   } catch (_e) { return false; }
 }
 const factLog = new Map<string, number[]>();
+// 1 つの国の結果を表 fact_checks に 1 行で残す（本人の権限で書く＝表の決まり「管理者が自分の名前で」がそのまま効く）
+async function saveFact(req: Request, key: string, name: string, res: { summary: string; items: unknown[] }, u: Usage): Promise<number | null> {
+  try {
+    const auth = req.headers.get('authorization') ?? '';
+    const c = createClient(SB_URL, SB_ANON, { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
+    const { data, error } = await c.from('fact_checks').insert({
+      page: 'filing', model: u.model || null, cost_usd: u.usd == null ? null : Math.round(u.usd * 10000) / 10000,
+      result: { v: 2, topics: [{ key, name: name.slice(0, 80), summary: res.summary, items: res.items }] },
+    }).select('id').single();
+    if (error) { console.log(JSON.stringify({ event: 'ai_fact_save_failed', code: error.code || '' })); return null; }
+    return (data as { id: number }).id;
+  } catch (_e) { return null; }
+}
 async function handleFactCheck(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
   if (!(await isAdmin(req))) return fail(req, 403, 'admin_only', 'ファクトチェックは管理者だけが実行できます');
@@ -467,6 +480,8 @@ async function handleFactCheck(req: Request, body: Record<string, unknown>, emai
   list.push(now); factLog.set(email, list);
   const today = /^\d{4}-\d{2}-\d{2}$/.test(String(body.today || '')) ? String(body.today) : new Date().toISOString().slice(0, 10);
   const topic = String(body.topic).trim();
+  const key = factKey(body.key);   // 国コード（JP・US …）か VGM。あれば結果をサーバーで保存する（画面に届かなくても消えない）
+  const started = Date.now();
   try {
     const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     // deno-lint-ignore no-explicit-any
@@ -488,6 +503,7 @@ async function handleFactCheck(req: Request, body: Record<string, unknown>, emai
       usage = addUsage(usage, usageOf(r, st.model));
       content.push(...(r.content || []));
       if (r.stop_reason !== 'pause_turn') break;
+      if (Date.now() - started > FACT_TIME_BUDGET_MS) break;   // 続きを頼むと 150 秒の上限で止まりそう＝ここまでで答えを読む
       messages.push({ role: 'assistant', content: r.content });
     }
     const u = usage as Usage;
@@ -501,8 +517,9 @@ async function handleFactCheck(req: Request, body: Record<string, unknown>, emai
     const res = cleanFactCheck(parseFactJson(text), citedPages(content));
     if (!res) return failU(502, 'bad_output', '確かめた結果の形が正しくありませんでした。もう一度お試しください');
     const logged = await logUsage(u, 'factCheck', 'ok', res.items.length, '');   // チームの分（人は書かない）
-    console.log(JSON.stringify({ event: 'ai_fact_check', items: res.items.length, searches: u.searches || 0, tokens: u.total, logged }));   // 数と量だけ
-    return json(req, { ok: true, topic, ...res, cited: citedPages(content), usage: u, logged });
+    const saved = key ? await saveFact(req, key, topic, res, u) : null;
+    console.log(JSON.stringify({ event: 'ai_fact_check', items: res.items.length, searches: u.searches || 0, tokens: u.total, ms: Date.now() - started, logged, saved: !!saved }));   // 数と量だけ
+    return json(req, { ok: true, topic, key, ...res, cited: citedPages(content), usage: u, logged, saved: !!saved, id: saved });
   } catch (e) {
     { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
