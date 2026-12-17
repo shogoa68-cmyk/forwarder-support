@@ -4680,8 +4680,8 @@
     return t.length ? '🤖 業務：メール' + (row.name || row.from ? '（' + (row.name || row.from) + '）' : '') + 'から AI が ' + t.join('・') : '';
   }
   // 1 通ぶんを 1 つの案件へ当てはめて保存する（force＝未確認の差出人でも入れる）
-  async function aiApplyRow(row, force) {
-    const t = aiTargetOf(row.target); if (!t || !OA()) return 0;
+  async function aiApplyRow(row, force, t0) {
+    const t = t0 || aiTargetOf(row.target); if (!t || !OA()) return 0;
     const r = aiRowOf(row);
     if (isOpenTarget(t)) {   // 開いているチェックリストは、その場で入れる
       if (readOnly()) return 0;
@@ -4705,6 +4705,23 @@
     if (res.skipped) return 0;
     sortSteps(st);
     return (await saveJob(t.id, { data: d })) ? (res.changes.length || 0.5) : 0;
+  }
+  // 📦 分納の読み分け（2026-12）：ai.fam のあるメールは、分納ごとに分けて（OpsAi.famPlan）それぞれの作業カードへ入れる。
+  //   返り値：入れた数／-1＝もう全部入れた（何もすることが無い）／0＝入れられなかった
+  const famMembers = j => (j && j.preset_id ? splitsOf(j.preset_id) : []).filter(x => x.data && x.data.split && x.data.st);
+  async function aiApplyFam(row, force) {
+    const t = aiTargetOf(row.target); if (!t || t.kind !== 'j' || !OA() || !OA().famPlan) return 0;
+    const mem = famMembers(t.j);
+    const stOf = m => (_cur && _cur.kind === 'job' && _cur.jobId === m.id && !_cur.shipId) ? _cur.st : m.data.st;
+    const plans = OA().famPlan(row, mem.map(m => ({ n: m.data.split, st: stOf(m), id: m.id })), (row.mail || {}).famSet);
+    const todo = plans.filter(p => { const m = mem.find(x => x.data.split === p.n), st = m && stOf(m); return m && st && !(Array.isArray(st.mx) && st.mx.includes(p.id)); });
+    if (!todo.length) return -1;
+    let n = 0;
+    for (const p of todo) {
+      const m = mem.find(x => x.data.split === p.n);
+      try { n += await aiApplyRow(Object.assign({}, row, { id: p.id, ai: Object.assign({}, row.ai, { dls: p.dls, steps: p.steps }) }), force, { kind: 'j', id: m.id, shipId: '', j: m }); } catch (e) { /* 次の分納へ */ }
+    }
+    return n;
   }
   async function aiLoad() {
     const c = client(); if (!c) return null;
@@ -4738,6 +4755,11 @@
         const a = row.ai || {}; if (!(a.dls && a.dls.length) && !(a.steps && a.steps.length)) continue;
         if (!aiAutoOk(row)) continue;   // だれか分からない・送信元を確かめられないメールは、チャットの［反映する］で
         const t = aiTargetOf(row.target); if (!t) continue;
+        if (a.fam && t.kind === 'j') {   // 📦 分納の読み分け
+          let k = 0; try { k = await aiApplyFam(row, false); } catch (e) { k = 0; }
+          if (k) { delete AIM.fail[row.id]; if (k > 0) n += k; } else AIM.fail[row.id] = 'err';
+          continue;
+        }
         const st = isOpenTarget(t) ? _cur.st : t.kind === 'q' ? stateOf(t.r) : (t.shipId ? ((t.j.data.ships || []).find(x => x.id === t.shipId) || {}).st : t.j.data.st);
         if (st && Array.isArray(st.mx) && st.mx.includes(row.id)) { delete AIM.fail[row.id]; continue; }
         if (!st || !Array.isArray(st.s)) { AIM.fail[row.id] = 'none'; continue; }   // 作業カード（チェックリスト）がまだ無い
@@ -4753,7 +4775,8 @@
   window.opsAiSync = () => aiSync(true);
   // チャットの［反映する］（未確認の差出人のメールも入れる）
   window.opsAiApplyNow = async function (row) {
-    let n = 0; try { n = await aiApplyRow(row, true); } catch (e) { n = 0; }
+    let n = 0; try { n = row.ai && row.ai.fam ? await aiApplyFam(row, true) : await aiApplyRow(row, true); } catch (e) { n = 0; }
+    if (n < 0) n = 0.5;
     if (n) { delete AIM.fail[row.id]; toast('🤖 作業カードに入れました', 'success', 3000); renderBand(); renderTab(); }
     else if (!(window.opsAiApplied && window.opsAiApplied(row.target, row.id) === true)) { AIM.fail[row.id] = 'err'; toast('作業カードへ入れられませんでした。少し待ってからもう一度お試しください', 'error', 5000); }
     return n;
@@ -4765,6 +4788,8 @@
     const t = aiTargetOf(target); if (!t) return (rowsAll().length || JOBS.list.length) ? 'none' : false;
     const st = isOpenTarget(t) ? _cur.st : t.kind === 'q' ? savedOf(t.r) : (t.shipId ? ((t.j.data.ships || []).find(x => x.id === t.shipId) || {}).st : t.j.data.st);
     if (st && Array.isArray(st.mx) && st.mx.includes(chatId)) return true;
+    // 📦 分納：どれかの分納に入れていれば「入れた」
+    if (t.kind === 'j' && !t.shipId && famMembers(t.j).some(m => Array.isArray(m.data.st.mx) && m.data.st.mx.some(x => x === chatId || String(x).indexOf(chatId + '~') === 0))) return true;
     return AIM.busy ? false : (AIM.fail[chatId] || false);
   };
 

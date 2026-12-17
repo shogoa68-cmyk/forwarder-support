@@ -24,7 +24,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
-  aiConfidential, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, openSteps, stOfCase,
+  aiConfidential, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, famClue, famBlock, MAIL_AI_FAM_PROMPT, mailAiSchema, famSplitOf, openSteps, stOfCase,
   limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
@@ -65,6 +65,8 @@ async function strayCheck(target: string, row: any, prior: any[]): Promise<any> 
     const { data } = await admin.from(ref.table).select(cols).eq('id', ref.id).limit(1);
     const c: any = (data || [])[0];
     if (c) { status = String(c.status || ''); allDone = stAllDone(stOfCase(target, c)); if (c.preset_id) curAlt.push('q:' + c.preset_id); }
+    // 📦 同じ見積から作った分納どうしは、番号が出ても「別の案件」にしない（分納の読み分けで振り分ける）
+    if (c && c.preset_id) { const { data: sib } = await admin.from('ops_jobs').select('id').eq('preset_id', c.preset_id).limit(20); for (const x of (sib || []) as any[]) if (x && x.id && x.id !== ref.id) curAlt.push('j:' + x.id); }
   }
   const tokens = refTokens(row.mail && row.mail.subject, row.body);
   let hits: any[] = [];
@@ -81,7 +83,7 @@ async function strayCheck(target: string, row: any, prior: any[]): Promise<any> 
 async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number) => Response): Promise<Response> {
   const id = String(input.id || '');
   if (!/^[0-9a-f-]{36}$/i.test(id)) return cj({ ok: false, error: 'bad_input' }, 400);
-  const { data: rs } = await admin.from('ops_chat').select('id,target,kind,mail,body').eq('id', id).limit(1);
+  const { data: rs } = await admin.from('ops_chat').select('id,target,kind,mail,body,ai').eq('id', id).limit(1);
   const r: any = (rs || [])[0];
   if (!r || r.kind !== 'mail') return cj({ ok: false, error: 'not_found' }, 404);
   const now = new Date().toISOString();
@@ -93,6 +95,17 @@ async function strayRequest(input: any, me: string, cj: (b: unknown, s?: number)
     if (v === 'auto') delete (mail as any).ackSet; else (mail as any).ackSet = { v, by: me, at: now };
     const { error } = await admin.from('ops_chat').update({ mail }).eq('id', id);
     log({ event: 'mail_ack_set', v, ok: !error });
+    return error ? cj({ ok: false, error: 'db' }, 500) : cj({ ok: true, mail });
+  }
+  // 📦 分納の読み分けで「どの分納か分からない」ものを人が決める（mail.famSet＝{ 'd0'|'s1'|'c2': {to:'2'|'all'|'none', by, at} }）
+  if (input.op === 'famset') {
+    const key = String(input.key || ''), to = String(input.to || '');
+    if (!/^[dsc]\d{1,2}$/.test(key) || !(to === 'none' || to === 'auto' || famSplitOf(to, (r.ai && r.ai.fam && r.ai.fam.ns) || []) === to && to !== '?')) return cj({ ok: false, error: 'bad_input' }, 400);
+    const mail = Object.assign({}, r.mail || {}); const fs = Object.assign({}, (mail as any).famSet || {});
+    if (to === 'auto') delete fs[key]; else fs[key] = { to, by: me, at: now };
+    (mail as any).famSet = fs;
+    const { error } = await admin.from('ops_chat').update({ mail }).eq('id', id);
+    log({ event: 'mail_fam_set', ok: !error });
     return error ? cj({ ok: false, error: 'db' }, 500) : cj({ ok: true, mail });
   }
   if (input.op === 'strayok') {
@@ -196,11 +209,23 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
   try {
     let st: any = null;
     const ref = caseRef(job.target);
-    let info = '';
+    let info = '', fam: { self: number; ns: number[]; labels: Record<string, string> } | null = null, famText = '';
     if (ref) {
-      const cols = ref.table === 'quote_presets' ? 'data,name,customer,pol,pod,transport_mode' : 'data,title,customer';
+      const cols = ref.table === 'quote_presets' ? 'data,name,customer,pol,pod,transport_mode' : 'data,title,customer,preset_id';
       const { data } = await admin.from(ref.table).select(cols).eq('id', ref.id).limit(1);
-      st = stOfCase(job.target, (data || [])[0]); info = caseInfoOf(job.target, (data || [])[0]);
+      const row0: any = (data || [])[0];
+      st = stOfCase(job.target, row0); info = caseInfoOf(job.target, row0);
+      // 📦 分納（同じ見積の進行が 2 つ以上・便ではないとき）：分納ごとの手がかりを渡して、どの分納の話かを分けさせる
+      const self = row0 && row0.data ? +row0.data.split || 0 : 0;
+      if (ref.table === 'ops_jobs' && row0 && row0.preset_id && self && !job.target.split(':')[2]) {
+        const { data: sib } = await admin.from('ops_jobs').select('id,title,data,status').eq('preset_id', row0.preset_id).limit(20);
+        const mem = ((sib || []) as any[]).filter((x) => x.status !== 'archived').map(famClue).filter(Boolean) as any[];
+        mem.sort((a, b) => a.n - b.n);
+        if (mem.length >= 2 && mem.some((m) => m.n === self)) {
+          fam = { self, ns: mem.map((m) => m.n), labels: {} };
+          famText = famBlock(self, mem);
+        }
+      }
     }
     if (aiSkipQuote(job.target, st)) { log({ event: 'mail_ai_skip', why: 'quote' }); return 'quote'; }
     // 🔒 機密の印があるメールは渡さない（画面に「渡していません」と出すため、印だけ書く）
@@ -209,27 +234,28 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
       log({ event: 'mail_ai_skip', why: 'confidential' }); return 'ok';
     }
     const steps = openSteps(st);
+    if (fam) for (const x of steps) fam.labels[x.id] = x.l;
     const body = maskForAi(job.row.body || '');
     if (!body.trim()) return 'ok';
     const two = String((st && st.tpl) || '').includes('+');
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-    const text = mailAiInput({ today, subject: job.row.mail.subject || '', fromName: job.row.mail.name || '', fromTeam: job.fromTeam, body, steps, two, caseInfo: info });
+    const text = mailAiInput({ today, subject: job.row.mail.subject || '', fromName: job.row.mail.name || '', fromTeam: job.fromTeam, body, steps, two, caseInfo: info, fam: famText });
     const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     // 呼び方は ai-ocr と同じ（混み合ったときは別のモデルへ回す・形の決まった JSON で返させる）
     const r: any = await client.beta.messages.create({
       model: st0.model, max_tokens: 4000,
       ...(canFallback(st0.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // Haiku には無い
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: MAIL_AI_SCHEMA } },
-      system: MAIL_AI_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text }] }],
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: mailAiSchema(!!fam) } },
+      system: fam ? MAIL_AI_PROMPT + '\n' + MAIL_AI_FAM_PROMPT : MAIL_AI_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text }] }],
     } as never);
     const out = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
-    const res = parsed ? cleanMailAi(parsed, body, steps.map((x) => x.id)) : null;
+    const res = parsed ? cleanMailAi(parsed, body, steps.map((x) => x.id), fam || undefined) : null;
     const ai = res ? { v: 1, at: new Date().toISOString(), ...res } : { v: 1, at: new Date().toISOString(), err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
     const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
     const u = r.usage || {};
     const logged = await logMailUsage(r, st0.model, 'mailAi', (ai as any).err || 'ok', 'auto');
-    log({ event: 'mail_ai', logged, dls: ai.dls.length, steps: ai.steps.length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
+    log({ event: 'mail_ai', fam: fam ? fam.ns.length : 0, logged, dls: ai.dls.length, steps: ai.steps.length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
     return 'ok';
   } catch (e) { if (aiHitLimit(e, 'mail_ai')) return 'limit'; log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
 }
@@ -298,7 +324,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   if (!me) return cj({ ok: false, error: 'auth' }, 401);
   let input: any; try { input = await req.json(); } catch (_e) { return cj({ ok: false, error: 'bad_json' }, 400); }
   const target = String((input && input.target) || '');
-  if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack')) return strayRequest(input, me, cj);
+  if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack' || input.op === 'famset')) return strayRequest(input, me, cj);
   if (input && input.op === 'splitmove') return splitMoveRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
