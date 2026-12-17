@@ -110,7 +110,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const J = p => p.evaluate(() => JSON.parse(JSON.stringify(window.__db.ops_jobs || [])));
   const dom = (p, fn, a) => p.evaluate(fn, a);
   const clickSel = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); if (e) e.click(); return !!e; }, sel);
-  // 一覧の［開く］は作業の進み具合から開く（2026-12）。基本情報・料金は見出しの［📝 基本・料金］から
+  // 一覧の［開く］は作業の進み具合から開く（2026-12）。基本情報・料金は見出しの右端の［⚙］から
   const openBasic = async p => { if (await p.evaluate(() => { const o = document.getElementById('ojModal'); return !!o && !o.hidden; })) return; await clickSel(p, '#opmHeadJob'); await p.waitForTimeout(300); };
   const setVal = (p, sel, v) => p.evaluate(([sel, v]) => { const e = document.querySelector(sel); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);
   const rowOf = (p, txt) => p.evaluate(txt => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes(txt)); return r ? r.textContent.replace(/\s+/g, ' ') : null; }, txt);
@@ -207,10 +207,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('紐づけた見積は「見積から」の行に重ねて出さない', !rows.some(t => t.includes('R-B2')), rows);
     // ---- 進行から見積を作る → 保存で自動の紐付け ----
     await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('X社 スポット輸出')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300);
-    ok('一覧の［開く］：見積なしの進行も作業の進み具合から開き、見出しに［📝 基本・料金］', await dom(p, () => !document.getElementById('opmModal').hidden && document.getElementById('ojModal').hidden && document.getElementById('opmTitle').textContent.includes('作業の進み具合') && !document.getElementById('opmHeadJob').hidden));
-    ok('⋯ の中にも［📝 基本・料金］（スマホ用）', await dom(p, () => !!document.querySelector('#opmHeadMenu [data-opm="openjob"]')));
+    ok('一覧の［開く］：見積なしの進行も作業の進み具合から開き、見出しの右端（✕ の左）に［⚙］', await dom(p, () => { const g = document.getElementById('opmHeadJob'); return !document.getElementById('opmModal').hidden && document.getElementById('ojModal').hidden && document.getElementById('opmTitle').textContent.includes('作業の進み具合') && !g.hidden && g.textContent.trim() === '⚙' && g.nextElementSibling && g.nextElementSibling.classList.contains('opm-x') && g.getBoundingClientRect().width > 0; }));
+    if (process.env.SHOT) { await p.addStyleTag({ content: '.toast,#toast,.quote-toast,[class*="toast"]{display:none!important}' }); await p.screenshot({ path: process.env.SHOT + '-' + W + '.png', clip: { x: 0, y: 0, width: W, height: W < 600 ? 420 : 260 } }); }
+    ok('⋯ の中にも［⚙ 基本情報・料金を編集］', await dom(p, () => !!document.querySelector('#opmHeadMenu [data-opm="openjob"]')));
     await openBasic(p);
-    ok('［📝 基本・料金］で基本情報の画面が開く', await dom(p, () => !document.getElementById('ojModal').hidden && document.getElementById('opmModal').hidden));
+    ok('［⚙］で基本情報の画面が開く', await dom(p, () => !document.getElementById('ojModal').hidden && document.getElementById('opmModal').hidden));
     await clickSel(p, '#ojModal [data-oj="mkquote"]'); await p.waitForTimeout(1500);
     const ed = await dom(p, () => ({ tab: document.getElementById('tab-quote-make').classList.contains('active'), cust: document.getElementById('qf-customer').value, name: (document.getElementById('qf-case-name') || {}).value, nms: [...document.querySelectorAll('#tableBody tr:not([data-virtual]) [data-field="nm"]')].map(x => x.value), pp: [...document.querySelectorAll('#tableBody tr:not([data-virtual]) [data-field="pp"]')].map(x => x.value) }));
     ok('見積の画面にお客様・名前・料金の行が写る', ed.tab && ed.cust === 'X社' && ed.name === 'X社 スポット輸出' && ed.nms.includes('OCEAN FREIGHT') && ed.pp.includes('1200'), ed);

@@ -405,10 +405,10 @@
       '<div class="opm-head-prog" id="opmHeadProg"></div>' +
       '<span class="opm-head-add" id="opmHeadAdd"><button type="button" class="opm-btn opm-head-ab" data-opm="menu" aria-haspopup="menu" aria-expanded="false" title="作業・締め切りを足す／メール・メモから読み取る">＋ 追加 ▾</button><div class="opm-menu opm-add-menu" role="menu" hidden>' + ADD_MENU + '</div></span>' +
       '<button type="button" class="opm-btn opm-head-chat" id="opmHeadChat" data-omc="open" hidden title="この案件のメールとチャットを開く">💬 チャット<span class="opm-chat-n" id="opmChatN"></span></button>' +   // 入り口を分かりやすく（2026-12）
-      '<button type="button" class="opm-btn opm-head-job" id="opmHeadJob" data-opm="openjob" hidden title="名前・お客様・区間・料金の控え・便の一覧">📝 基本・料金</button>' +   // 見積なしの進行だけ（2026-12）
       '<button type="button" class="opm-btn opm-head-ws" data-opm="ws" aria-expanded="false" title="この案件で使うファイル（エクセルなど）・リンク（ブッキング・動静の画面など）をまとめて置く場所">🧰 ワークスペース<span class="opm-ws-n" id="opmWsN"></span></button>' +
       '<button type="button" class="opm-btn opm-head-man" data-opm="manual" title="同じひな形（＋お客様）の記録とチーム共有のやり方から、作業手順書を作る（社内用）">📘 手順書</button>' +
       '<span class="opm-head-more"><button type="button" class="opm-more-b opm-head-mb" data-opm="headmore" aria-haspopup="menu" aria-expanded="false" aria-label="そのほかの操作" title="分納・レギュラー・ひな形から作り直す">⋯</button><div class="opm-menu opm-head-menu" id="opmHeadMenu" role="menu" hidden></div></span>' +
+      '<button type="button" class="opm-btn opm-head-job" id="opmHeadJob" data-opm="openjob" hidden aria-label="基本情報・料金を編集" title="基本情報（名前・お客様・区間・メモ）・請求料金の控え・便・基幹 ID・見積との紐付けを編集">⚙</button>' +   // 見積なしの進行だけ・見出しの右端（2026-12・ユーザー「案件の端に歯車」）
       '<button type="button" class="opm-x" data-opm="close" aria-label="閉じる">✕</button></div>' +
       '<div class="opm-body" id="opmBody"></div>' +
       '<div class="opm-phbar" id="opmPhBar"></div>' +
@@ -2138,7 +2138,7 @@
       const pidA = esc(encodeURIComponent(_cur.id));
       h += it('split', '📦 分納に分ける', ' data-pid="' + pidA + '" title="同じ見積の貨物を何回かに分けて出すとき"') + it('regular', '🔁 レギュラーにする（料金固定）', ' data-pid="' + pidA + '" title="料金が固定で繰り返す取引のとき"');
     }
-    if (isJob) h += it('openjob', '📝 基本・料金（名前・区間・料金の控え・便）', ' data-jid="' + esc(_cur.jobId) + '"');
+    if (isJob) h += it('openjob', '⚙ 基本情報・料金を編集', ' data-jid="' + esc(_cur.jobId) + '"');
     if (!ro) h += it('reset', 'ひな形から作り直す…');
     h += it('list', '📦 進行管理で一覧を見る');
     return h;
@@ -2450,7 +2450,7 @@
     if (!JOBS.loaded) await loadJobs();
     const sibs = splitsOf(pid);
     const reg = sibs.find(j => j.kind === 'regular');
-    if (reg) { if (_cur) close(); openJob(encodeURIComponent(reg.id)); return; }
+    if (reg) { if (_cur) close(); openJobFromList(encodeURIComponent(reg.id)); return; }   // もうあるレギュラー＝2 回目からは作業の進み具合
     if (sibs.length) { toast('ℹ️ この見積はすでに分納（スポット）の進行で管理しています', 'info', 4500); return; }
     const f = fieldsOf(r), charges = quoteCharges(r);
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '料金固定のレギュラーにしますか？', okLabel: 'レギュラーにする', lines: [
@@ -3589,7 +3589,7 @@
     }, true);
   }
   // 一覧の［開く］（2026-12・ユーザー「案件ごとに最初の画面が違う」）：見積なしの進行も、見積の案件と同じく作業の進み具合から開く。
-  //   レギュラーはいまの便（無ければ最後の便）。便がまだ 1 つも無いときだけ基本情報の画面。基本情報・料金は進み具合の見出しの［📝 基本・料金］から
+  //   レギュラーはいまの便（無ければ最後の便）。便がまだ 1 つも無いときだけ基本情報の画面。基本情報・料金は進み具合の見出しの右端の［⚙］から（作ったときだけは基本情報の画面から始まる）
   function openJobFromList(idAttr) {
     const j = jobById(decodeURIComponent(idAttr)); if (!j) { openJob(idAttr); return; }
     if (j.kind === 'regular') { const ri = regularInfo(j), sh = ri.cur || ri.ships[ri.ships.length - 1]; if (!sh) { openJob(idAttr); return; } openJobSteps(j.id, sh.id); return; }
@@ -5031,7 +5031,7 @@
     if (_cur) close();
     const btn = document.querySelector('.cat-btn[aria-controls="tab-ops"]');
     if (typeof window.switchCategory === 'function') window.switchCategory('ops', btn);
-    openJob(encodeURIComponent(m[2]));
+    openJobFromList(encodeURIComponent(m[2]));   // 基本情報は作ったときだけ。あとは作業の進み具合から（⚙ で基本情報）
     return true;
   };
   window.opsOpenList = opsGoTab;   // 互換（以前の一覧モーダルの入口）
