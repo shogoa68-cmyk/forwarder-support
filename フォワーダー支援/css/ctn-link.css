@@ -1,0 +1,27 @@
+/* 明細の数量をコンテナ本数に連動（2026-12・js/quote/ctn-link.js）
+   コンテナ欄の上の切替［📄 単価見積｜🔗 本数と連動］と、連動中の明細の数量欄の色 */
+#tab-quote-make .ctn-link-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  margin: 0 0 8px;
+}
+#tab-quote-make .ctn-seg {
+  display: inline-flex; border: 1px solid var(--border, #c9d3e0); border-radius: 6px; overflow: hidden;
+  background: var(--surface, #fff);
+}
+#tab-quote-make .ctn-seg button {
+  appearance: none; border: 0; background: transparent; cursor: pointer;
+  font: inherit; font-size: 12.5px; padding: 5px 12px; min-height: 30px; color: var(--text-2, #475467);
+}
+#tab-quote-make .ctn-seg button + button { border-left: 1px solid var(--border, #c9d3e0); }
+#tab-quote-make .ctn-seg button.is-on { background: var(--primary, #2f5d8a); color: #fff; font-weight: 600; }
+#tab-quote-make .ctn-seg button:focus-visible { outline: 2px solid var(--primary, #2f5d8a); outline-offset: -2px; }
+#tab-quote-make .ctn-link-note { font-size: 12px; color: var(--text-3, #667085); }
+/* 連動中の明細：数量欄を薄い黄色に（手で変えても本数に戻るため） */
+#tab-quote-make tr.row-ctn-linked [data-field="pq"] {
+  border-color: var(--amber-52, #d39b00);
+  background: var(--surface-warm, #fff8e1);
+}
+#tab-quote-make .ca-opt.ca-ctn { color: #8a5a00; background: #fff3cc; border-color: #f0d27a; }
+@media (max-width: 600px) {
+  #tab-quote-make .ctn-seg button { min-height: 40px; padding: 6px 12px; }
+}

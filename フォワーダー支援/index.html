@@ -92,6 +92,7 @@
   <link rel="stylesheet" href="css/route-cards.css">
 <link rel="stylesheet" href="css/group-header-b.css">
 <link rel="stylesheet" href="css/cost-a.css">
+<link rel="stylesheet" href="css/ctn-link.css">
 <link rel="stylesheet" href="css/cat-colors.css">
 <link rel="stylesheet" href="css/tax-mark.css">
 <link rel="stylesheet" href="css/design-polish.css">
@@ -4048,6 +4049,7 @@
         <p class="section-desc">この見積もりで当社が担当する作業範囲（業務の範囲）を記述します。当面は自由入力です。お客様への出力反映は今後対応予定。</p>
         <input type="hidden" id="qf-multi-out" value="">
         <input type="hidden" id="qf-subtotal-mode" value="">
+        <input type="hidden" id="qf-ctn-link" value=""><!-- 明細の数量をコンテナ本数に連動（''＝単価見積／'1'＝本数と連動・js/quote/ctn-link.js） -->
         <input type="hidden" id="qf-pattern-names" value="">
         <input type="hidden" id="qf-doc-total" value="">
         <input type="hidden" id="qf-doc-inco" value="">
@@ -5411,6 +5413,7 @@
 <script src="js/quote/pt-route-link.js"></script>
 <script src="js/quote/bulk-valid.js"></script>
 <script src="js/quote/cost-a.js"></script>
+<script src="js/quote/ctn-link.js"></script>
 <script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>
 <script src="js/quote/packing-import.js"></script>

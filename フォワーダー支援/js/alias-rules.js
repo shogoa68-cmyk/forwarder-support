@@ -1837,6 +1837,28 @@
       _GROUP_FIELD,
       _CONTACTS_FIELD,
     ],
+    // 単位（2026-12）：コンテナの種類＝見積の［🔗 本数と連動］で、この単位の明細の数量をどのコンテナの本数にそろえるか（js/quote/ctn-link.js）
+    un: [
+      { key: 'ctnType', label: 'コンテナの種類（本数と連動）', options: [
+        { value: '',       label: '（自動：書き方から読む。20\'GP・40\'・CNTR など）' },
+        { value: 'none',   label: '連動しない' },
+        { value: 'all',    label: 'コンテナ全部の本数' },
+        { value: 'TEU',    label: 'TEU（20\'＝1・40\'/45\'＝2）' },
+        { value: "20'",    label: "20' 全部（GP・RF・OT・FR）" },
+        { value: "40'",    label: "40' 全部（GP・HQ・RF・OT・FR）" },
+        { value: "45'",    label: "45' 全部" },
+        { value: "20'GP",  label: "20'GP" },
+        { value: "40'GP",  label: "40'GP" },
+        { value: "40'HQ",  label: "40'HQ" },
+        { value: "45'HC",  label: "45'HC" },
+        { value: "20'RF",  label: "20'RF" },
+        { value: "40'RF",  label: "40'RF" },
+        { value: "20'OT",  label: "20'OT" },
+        { value: "40'OT",  label: "40'OT" },
+        { value: "20'FR",  label: "20'FR" },
+        { value: "40'FR",  label: "40'FR" },
+      ] },
+    ],
     // 港の「国」（国コードで保存・表示は日本語名。POL/POD の国ごとの情報の土台。data/countries.js の候補から選ぶ）
     // ICD（インランドデポ）：インドの内陸通関拠点など。国で絞って、幹線輸送のPODがその国のときに候補に出す（js/icd.js）
     icd:     [_FURIGANA_FIELD, _EN_FIELD, { key: 'country', label: '国', country: true, placeholder: '例）インド（国名・国コード IN のどちらでも。候補から選べます）' }],
