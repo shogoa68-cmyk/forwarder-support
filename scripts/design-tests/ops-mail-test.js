@@ -820,7 +820,14 @@ const http = require('http'), fs = require('fs'), path = require('path');
       ok('分納：見積にアドレスが無ければ［アドレスを発行］ではなく［分納1 のチャットを開く］', !(await P.$('#omcAddr [data-omc="issue"]')) && !!(await P.$('#omcAddr [data-omc="s1open"]')) && /分納1/.test(await T('#omcAddr') || ''), await T('#omcAddr'));
       const qs = await P.evaluate(async () => { await window.opsMailQuoteLoad('q:B1'); return window.opsMailQuoteStripHtml('q:B1', 'x'); });
       ok('分納：見積の申し送りの帯も「分納1 で扱います」（発行ボタンなし）', /分納1/.test(qs) && /qs1open/.test(qs) && !/qissue/.test(qs), qs);
-      await P.evaluate(() => { window.__db.ops_mailboxes.push(...(window.__bxKeep || [])); });
+      // 🔁 レギュラー（見積をつないだ進行も同じ）：呼び方が「進行」になる（2026-12）
+      await P.evaluate(() => { window.__db.ops_mailboxes.push(...(window.__bxKeep || [])); window.opsSplit1Of = async pid => pid === 'B1' ? { id: 'J-R1', title: '毎月便', kind: 'regular' } : null; });
+      await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+      const adR = await T('#omcAddr');
+      ok('レギュラー：見積のチャットに「🔁 レギュラーの進行になりました」と［アドレスとチャットを進行 へ移す］', /レギュラーの進行になりました/.test(adR || '') && /進行 へ移す/.test(adR || '') && !/分納/.test(adR || '') && !!(await P.$('#omcAddr [data-omc="s1move"]')), adR);
+      await P.evaluate(() => { window.opsSplit1Of = async pid => pid === 'B1' ? { id: 'J-L1', title: 'スポット便', kind: 'link' } : null; });
+      const qsL = await P.evaluate(async () => { await window.opsMailQuoteLoad('q:B1'); return window.opsMailQuoteStripHtml('q:B1', 'x'); });
+      ok('つないだ進行：申し送りの帯は「🔗 進行とつなぎました」［進行 へ移す］', /進行とつなぎました/.test(qsL) && /qs1move/.test(qsL) && !/分納/.test(qsL), qsL);
       await P.evaluate(() => { window.opsSplit1Of = window.__s1; window.fetch = window.__of2; });
       await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
     }

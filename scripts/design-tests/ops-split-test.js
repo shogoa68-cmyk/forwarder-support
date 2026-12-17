@@ -232,12 +232,21 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('見積カードの札は分納のまとめ（分納 4件・完了 0）', card.includes('分納 4件') && card.includes('完了 0'), card);
     // ---- レギュラー（料金固定） ----
     await p.evaluate(() => window.opsOpen('B2')); await p.waitForTimeout(400);
+    await dom(p, () => { window.__sm = []; });
     await clickSel(p, '#opmModal [data-opm="regular"]');
     await confirmOk(p, 'レギュラーにする');
     js = await J(p);
     const rg = js.find(j => j.preset_id === 'B2');
     ok('レギュラーの進行ができる（見積に紐づく）', rg && rg.kind === 'regular', rg);
     ok('見積の売単価を料金の控えに写す（0 円の行は除く）', rg && rg.data.charges.length === 2 && rg.data.charges[0].name === 'AIR FREIGHT' && rg.data.charges[0].ccy === 'USD' && rg.data.charges[0].price === 3.5 && rg.data.charges[0].qty === 100, rg && rg.data.charges);
+    {   // 🔁 レギュラーにしたら、見積のアドレスとチャットもレギュラーの進行へ（2026-12・ユーザーの選択 A）
+      const sm = await dom(p, () => window.__sm);
+      ok('🔁 レギュラーにすると、見積のアドレスとチャットをレギュラーの進行へ移す（q:B2 → j:レギュラー）', rg && sm.length === 1 && sm[0][0] === 'q:B2' && sm[0][1] === 'j:' + rg.id, sm);
+      const m = await dom(p, () => window.opsSplit1Of('B2'));
+      ok('opsSplit1Of：レギュラーの見積はレギュラーの進行（kind regular）', rg && m && m.id === rg.id && m.kind === 'regular', m);
+      const s1 = await dom(p, () => window.opsSplit1Of('B1'));
+      ok('opsSplit1Of：分納の見積は kind split', s1 && s1.kind === 'split', s1);
+    }
     ok('レギュラーの見積では［＋ 分納］を出さない', await dom(p, () => !document.querySelector('#ojBody [data-oj="split"]')));
     ok('ページのエラーなし', errs.length === 0, errs);
     await ctx.close();
