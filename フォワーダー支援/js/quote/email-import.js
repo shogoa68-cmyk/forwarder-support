@@ -112,7 +112,8 @@
   // 金額の直前のサイズ（「GENOA 40’ USD 1,800」「20' USD 150」）。GP/HC が無くても「'」があれば単位
   const _PRE_SIZE_RE   = /(?:^|\s)((?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)?|(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)))\s*$/i;
   // 金額の直前の「20ft DRY」「40ft DRY,HC」「20’DRY,HQ/DG」「20'dry & HC」（DRY→GP・HQ→HC にそろえて「20'GP/HC」にする）
-  const _PRE_SIZE2_RE = /(?:^|\s)((20|40|45)\s*(?:['’]|FT)\s*(DRY|DV|DC|GP|HC|HQ)(?:\s*(?:,|&|\/)\s*(DRY|DV|DC|GP|HC|HQ))?(?:\s*\/\s*(DG))?)\s*$/i;
+  // 末尾の「(NON-DG)」（危険品ではない＝ふつうのドライ）は付いていても同じサイズとして読む（「40FT DRY (NON-DG)」）
+  const _PRE_SIZE2_RE = /(?:^|\s)((20|40|45)\s*(?:['’]|FT)\s*(DRY|DV|DC|GP|HC|HQ)(?:\s*(?:,|&|\/)\s*(DRY|DV|DC|GP|HC|HQ))?(?:\s*\/\s*(DG))?(?:\s*[(（]\s*NON[\s-]?DG\s*[)）])?)\s*$/i;
   const _sizeType = t => ({ DRY: 'GP', DV: 'GP', DC: 'GP', GP: 'GP', HQ: 'HC', HC: 'HC' })[String(t).toUpperCase()];
   const _PRE_WORD_UNIT_RE  = /(?:^|\s)(TEU|FEU)\s*$/i;
   const _POST_WORD_UNIT_RE = /^\s+(W\/M|R\/T|RT|CBM|M3|TEU|FEU)\s*\.?\s*$/i;
@@ -366,7 +367,7 @@
   }
   // 表の単位のセルの「PER CNTR」「per BL」は「PER」を外す（「PERIOD」などの語は変えない）
   //  セルがサイズ＋種類だけ（「40' DC」「20 FT DRY/HQ」）なら「40'GP」「20'GP/HC」にそろえる（金額の直前のサイズと同じ読み方）
-  const _TBL_SIZE_RE = /^(20|40|45)\s*(?:['’‘]|FT)\s*(DRY|DV|DC|GP|HC|HQ)(?:\s*(?:,|&|\/)\s*(DRY|DV|DC|GP|HC|HQ))?$/i;
+  const _TBL_SIZE_RE = /^(20|40|45)\s*(?:['’‘]|FT)\s*(DRY|DV|DC|GP|HC|HQ)(?:\s*(?:,|&|\/)\s*(DRY|DV|DC|GP|HC|HQ))?(?:\s*[(（]\s*NON[\s-]?DG\s*[)）])?$/i;
   const _tblUnit = c => {
     const u = String(c || '').replace(/^per\s+(?=\S)/i, '').trim(), m = u.match(_TBL_SIZE_RE);
     if (!m) return u;

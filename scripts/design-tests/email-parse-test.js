@@ -203,4 +203,8 @@ r = p("Item\tUnit\tCurrency\tAmount\tRemarks\nSample Charge A\t40' DC\tUSD\t30\t
 chk("表の単位のセルの「40' DC」「20 FT DRY/HQ」（空白入りのサイズ＋種類）は「40'GP」「20'GP/HC」にそろえる（ほかの単位は従来どおり）",
   its(r).length === 4 && its(r)[0].name === 'Sample Charge A' && its(r)[0].unit === "40'GP" && its(r)[0].price === 30
   && its(r)[1].unit === "20'GP/HC" && its(r)[1].price === 45000 && its(r)[2].unit === "20' DC/TK" && its(r)[3].unit === 'Pieces', its(r));
+r = p("Sample THC Charge 40FT DRY (NON-DG) JPY 52,000 ORIGIN; Effective Date 2026/1/1\nItem\tUnit\tCurrency\tAmount\nSample Charge E\t20FT DRY (NON-DG)\tJPY\t30000");
+chk("サイズの後ろの「(NON-DG)」が付いていても「40'GP」の単位として読む（金額の前・表の単位のセル）",
+  its(r).length === 2 && its(r)[0].name === 'Sample THC Charge' && its(r)[0].unit === "40'GP" && its(r)[0].price === 52000 && /Effective Date/.test(its(r)[0].note)
+  && its(r)[1].name === 'Sample Charge E' && its(r)[1].unit === "20'GP" && its(r)[1].price === 30000, its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
