@@ -603,6 +603,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
       ok('Design 62：返信を書くあいだ、返信するメールは点線の 1 行（［開く ▾］）', await P.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="W7"]'); const o = li && li.querySelector('.omc-orig1'); return !!o && getComputedStyle(o).display !== 'none' && getComputedStyle(li.querySelector('.omc-body')).display === 'none'; }));
       await C('#omcList .omc-m[data-id="W7"] [data-omc="origtog"]'); await P.waitForTimeout(200);
       ok('Design 62：［開く ▾］で元のメールを開ける', await P.evaluate(() => getComputedStyle(document.querySelector('#omcList .omc-m[data-id="W7"] .omc-body')).display !== 'none'));
+      await P.fill('#omcComp [data-cf="body"]', Array.from({ length: 80 }, (_, i) => (i + 1) + ' 行目の長いメールの本文です。').join('\n')); await P.waitForTimeout(200);
+      await P.evaluate(() => { const r = document.querySelector('#omcModal .omc-rpane'); r.scrollTop = 0; }); await P.waitForTimeout(100);
+      ok('長いメールでも［📤 送信］［下書き］が画面の中に見える（下の帯を貼り付け）', await P.evaluate(() => { const b = document.querySelector('#omcComp [data-omc="csend"]').getBoundingClientRect(), p = document.querySelector('#omcModal .omc-rpane').getBoundingClientRect(); return b.height > 0 && b.bottom <= p.bottom + 1 && b.top >= p.top; }),
+        await P.evaluate(() => [document.querySelector('#omcComp [data-omc="csend"]').getBoundingClientRect().bottom, document.querySelector('#omcModal .omc-rpane').getBoundingClientRect().bottom]));
+      if (process.env.LONGSHOT) await P.locator('#omcModal .omc-box').screenshot({ path: process.env.LONGSHOT });
       await P.fill('#omcComp [data-cf="body"]', '下書きのテスト'); await P.waitForTimeout(100);
       await C('#omcComp .omc-comp-acts [data-omc="cdraft"]'); await P.waitForTimeout(200);
       ok('Design 62：［下書き］で書く欄を閉じる', await P.evaluate(() => document.getElementById('omcComp').hidden));
