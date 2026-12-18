@@ -2811,7 +2811,7 @@
   }
 
   // ---------- ④「📦 進行管理」タブ（#tab-ops・独立した画面） ----------
-  const TAB = { f: 'active', src: '', q: '', sort: 'due', dir: '', who: '', due: '', loading: false, asked: false, view: 'week', cal: 'month', cur: '', wk: '', wkExp: '', more: '', hmore: false, fsOpen: false, qOpen: false, refEdit: '', refVal: '' };
+  const TAB = { f: 'active', src: '', q: '', sort: 'due', dir: '', who: '', due: '', loading: false, asked: false, view: 'week', cal: 'month', cur: '', wk: '', wkExp: '', more: '', hmore: false, fsOpen: false, qOpen: false, refEdit: '', refVal: '', ttlEdit: '', ttlVal: '' };
   // 数字の箱（Design 53：「今日まで」→「今日・明日」）。mine／nodue／all は旧い呼び出し（opsGoTab）のため残す
   const FILTERS = [['active', '進行中'], ['over', '期限切れ'], ['today', '今日・明日'], ['week', '7日以内'], ['dl', '📅 締め切り'], ['mine', '👤 自分の担当'], ['nodue', '期限なし'], ['done', '完了'], ['all', 'すべて']];
   const SRCS = [['', 'すべて'], ['quote', '見積から'], ['spot', 'スポット'], ['regular', 'レギュラー']];
@@ -2906,6 +2906,14 @@
         if (TAB.refEdit !== k) { const L = idLegs(kd, iid).find(v => v.n === +b.dataset.n); TAB.refEdit = k; TAB.refVal = ID_MASK && L && L.dir ? (L.dir === 'import' ? 'IMP' : 'EXP') : ''; }
         renderTab(); refFocus();
       }
+      else if (a === 'ttledit') {
+        const src = b.dataset.src, iid = decodeURIComponent(id), k = (src === 'quote' ? 'q:' : 'j:') + iid, P = ttlParts(src, iid);
+        if (!P || P.ro) return;
+        if (TAB.ttlEdit !== k) { TAB.ttlEdit = k; TAB.ttlVal = P.val; }
+        TAB.more = ''; renderTab(); ttlFocus();
+      }
+      else if (a === 'ttlcancel') { TAB.ttlEdit = ''; TAB.ttlVal = ''; renderTab(); }
+      else if (a === 'ttlsave') ttlSave(b.dataset.src, id);
       else if (a === 'refcancel') { TAB.refEdit = ''; TAB.refVal = ''; renderTab(); }
       else if (a === 'refsave') refSave(b.dataset.kind, id, +b.dataset.n);
       else if (a === 'ship') afterFlush(() => addShip(id));
@@ -2939,6 +2947,12 @@
       else if (a === 'calhol') { HOL.on[b.dataset.k] = !HOL.on[b.dataset.k]; holSave(); renderTab(); }
     });
     root.addEventListener('input', e => { if (e.target.classList.contains('opt-ref-in')) { idMaskInput(e.target, e); TAB.refVal = e.target.value; } });
+    root.addEventListener('input', e => { if (e.target.classList.contains('opt-ttl-in')) TAB.ttlVal = e.target.value; });
+    root.addEventListener('keydown', e => {
+      const t = e.target; if (!t.classList || !t.classList.contains('opt-ttl-in') || e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); const w = t.closest('.opt-ttl-edit'); TAB.ttlVal = t.value; ttlSave(w.dataset.src, w.dataset.id); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); TAB.ttlEdit = ''; TAB.ttlVal = ''; renderTab(); }
+    });
     root.addEventListener('keydown', e => {
       const t = e.target; if (!t.classList || !t.classList.contains('opt-ref-in') || e.isComposing) return;
       if (e.key === 'Enter') { e.preventDefault(); const w = t.closest('.opt-ref-edit'); refSave(w.dataset.kind, w.dataset.id, +w.dataset.n); }
@@ -3102,7 +3116,7 @@
     if (r) btn += '<button type="button" class="opt-btn opt-btn-ico" data-opt="quote" data-id="' + esc(encodeURIComponent(r.id)) + '" title="見積を開く" aria-label="見積を開く">💼</button>';
     const kind = x && x.src === 'spot' ? '<span class="oln-k">スポット</span>' : x && x.src === 'regular' ? '<span class="oln-k">レギュラー</span>' : '';
     return '<li class="oln-case"><span class="oln-st ' + cls + '">' + esc(st) + '</span>' + kind +
-      '<span class="oln-ct" title="' + esc(it.title) + '">' + esc(it.title || '（名前なし）') + '</span>' +
+      ttlHtml(x && x.src !== 'quote' ? 'job' : 'quote', x ? x.id : r.id, it.title, 'span', 'oln-ct', '（名前なし）') +
       '<small class="oln-cu">' + esc(String(it.updated || '').slice(0, 10).replace(/-/g, '/')) + '</small>' +
       '<span class="oln-acts">' + btn + '</span></li>';
   }
@@ -3199,6 +3213,7 @@
     root.innerHTML = h;
     fitRowMenu(root);
     if (TAB.refEdit && !hadFocus) refFocus();
+    if (TAB.ttlEdit && !hadFocus) ttlFocus();
     if (helpOpen) { const l = root.querySelector('.opt-lead'), hb = root.querySelector('.opt-help'); if (l) l.hidden = false; if (hb) hb.setAttribute('aria-expanded', 'true'); }
     if (hadFocus || keepSearch) { const qi = $('optQ'); if (qi && hadFocus) { qi.focus(); try { qi.setSelectionRange(pos, pos); } catch (e) {} } }
   }
@@ -3507,6 +3522,50 @@
       '<button type="button" class="opt-btn opt-undo-b" data-opt="undo">元に戻す（<span id="optUndoN">' + left + '</span>）</button></li>';
   }
   // 行の 1 段目：基幹 REF# → お客様名（REF# が無い進行は「REF# 未入力」を押すと、その場で入力できる）
+  // ---- 件名をその場で直す（2026-12 ユーザー依頼：一覧・系譜の件名を押すと入力欄に）----
+  // 見積の案件＝案件名（qf-case-name）だけを直す（頭の見積番号「R-B1 /」はそのまま）。進行（スポット・レギュラー・分納）＝進行の名前（ops_jobs.title）。
+  // 押しただけでは何も変わらない。Enter／［保存］で保存、Esc／［やめる］で元のまま。見るだけ（未ログイン・ほかの人が見積を編集中）のときは押せない。
+  function ttlParts(src, id) {
+    if (src === 'quote') {
+      const r = rowById(id); if (!r) return null;
+      const f = (r.data && r.data.fields) || {};
+      const memo = String(f['qf-case-name'] || '').trim() || String(f['qf-memo'] || '').split('\n')[0].trim();
+      return { pre: f['qf-ref'] || r.ref || '', val: memo || r.name || '', ro: idReadOnly('case', id) };
+    }
+    const j = jobById(id); if (!j) return null;
+    return { pre: '', val: j.title || '', ro: !(typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn()) };
+  }
+  // cls＝いまの件名の要素の class（一覧＝'opt-ttl'・系譜＝'oln-ct'）。empty＝名前が無いときの字
+  function ttlHtml(src, id, title, tag, cls, empty) {
+    const k = (src === 'quote' ? 'q:' : 'j:') + id, P = ttlParts(src, id), idA = esc(encodeURIComponent(id));
+    const at = ' data-src="' + (src === 'quote' ? 'quote' : 'job') + '" data-id="' + idA + '"';
+    if (P && !P.ro && TAB.ttlEdit === k) {
+      return '<span class="opt-ttl-edit"' + at + '>' + (P.pre ? '<span class="opt-ttl-pre">' + esc(P.pre) + ' /</span>' : '') +
+        '<input type="text" class="opt-ttl-in" maxlength="80" autocomplete="off" value="' + esc(TAB.ttlVal) + '" placeholder="' + (src === 'quote' ? '案件名（空なら付箋の 1 行目）' : '進行の名前') + '" aria-label="' + (src === 'quote' ? '案件名' : '進行の名前') + '">' +
+        '<button type="button" class="opt-btn opt-btn-pri" data-opt="ttlsave"' + at + '>保存</button><button type="button" class="opt-btn" data-opt="ttlcancel">やめる</button></span>';
+    }
+    const txt = esc(title || empty);
+    if (!P || P.ro) return '<' + tag + ' class="' + cls + '" title="' + esc(title) + '">' + txt + '</' + tag + '>';
+    return '<button type="button" class="' + cls + ' opt-ttl-b" data-opt="ttledit"' + at + ' title="' + esc(title) + '（押すと名前をここで直せます）">' + txt + '</button>';
+  }
+  async function ttlSave(src, idA) {
+    const id = decodeURIComponent(idA), v = String(TAB.ttlVal || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const P = ttlParts(src, id); if (!P || P.ro) { TAB.ttlEdit = ''; renderTab(); return; }
+    if (v === P.val) { TAB.ttlEdit = ''; TAB.ttlVal = ''; renderTab(); return; }
+    let ok;
+    if (src === 'quote') ok = await saveFields(id, { 'qf-case-name': v }, '✎ 案件名を「' + (v || '（空・付箋の 1 行目）') + '」にしました');
+    else {
+      if (!v) { toast('⚠️ 進行の名前は空にできません', 'warn', 3000); ttlFocus(); return; }
+      ok = await saveJob(id, { title: v });
+    }
+    if (ok) { TAB.ttlEdit = ''; TAB.ttlVal = ''; toast('件名を直しました', 'success', 2000); refreshAll(); renderTab(); }
+    else ttlFocus();
+  }
+  function ttlFocus() {
+    if (!TAB.ttlEdit) return;
+    const i = document.querySelector('#opsRoot .opt-ttl-in'); if (!i || document.activeElement === i) return;
+    i.focus(); try { i.select(); } catch (e) {}
+  }
   const refKind = x => x.src === 'quote' ? 'case' : 'job';
   const refKey = (x, n) => refKind(x) + ':' + x.id + ':' + n;
   function refHtml(x) {
@@ -3580,7 +3639,7 @@
       const lockedBy = typeof window.cloudIsLockedByOther === 'function' ? window.cloudIsLockedByOther(x.id) : null;
       const meta = [dirLbl(x), x.mode].filter(Boolean);
       return '<li class="' + cls + '" data-src="quote">' + dueCell(x, today) +
-        '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（案件名なし）') + '</b>' + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + chatChipHtml(x) + wsChipHtml(x) + refBtn(refOf(x.r)) + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + (lockedBy ? '<span class="opt-lock"> · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中</span>' : '') + '</small></div>' +
+        '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + ttlHtml('quote', x.id, x.title, 'b', 'opt-ttl', '（案件名なし）') + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + chatChipHtml(x) + wsChipHtml(x) + refBtn(refOf(x.r)) + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + (lockedBy ? '<span class="opt-lock"> · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中</span>' : '') + '</small></div>' +
         progCell(x) + nextCell(x, today) +
         '<div class="opt-acts"><span class="opt-a1">' + nextBtn('next', lockedBy) + '</span>' +
           '<button type="button" class="opt-btn opt-a2" data-opt="list" data-id="' + id + '" title="チェックリストを開く">開く</button>' +
@@ -3591,7 +3650,7 @@
     const linkQ = j.preset_id ? rowById(j.preset_id) : null;
     const meta = [dirLbl(x), x.mode, j.data.route, tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : ''].filter(Boolean);
     return '<li class="' + cls + '" data-src="' + x.src + '">' + dueCell(x, today) +
-      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + chatChipHtml(x) + wsChipHtml(x) + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納' + (j.data.splitLbl ? '（' + esc(j.data.splitLbl) + ' をまとめた出荷）' : 'の ' + j.data.split + ' 件目') + '">📦 ' + esc(splitName(j)) + (j.data.splitLbl ? '' : '/' + splitsOf(j.preset_id).length) + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
+      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + ttlHtml('job', x.id, x.title, 'b', 'opt-ttl', '（名前なし）') + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + chatChipHtml(x) + wsChipHtml(x) + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納' + (j.data.splitLbl ? '（' + esc(j.data.splitLbl) + ' をまとめた出荷）' : 'の ' + j.data.split + ' 件目') + '">📦 ' + esc(splitName(j)) + (j.data.splitLbl ? '' : '/' + splitsOf(j.preset_id).length) + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
       progCell(x) + nextCell(x, today) +
       '<div class="opt-acts"><span class="opt-a1">' + (j.kind === 'regular' ? (j.status !== 'done' ? '<button type="button" class="opt-btn opt-btn-ok opt-ship" data-opt="ship" data-id="' + id + '" title="次の便を足す">＋ 便</button>' : '') : nextBtn('jnext', false)) + '</span>' +
         '<button type="button" class="opt-btn opt-a2" data-opt="job" data-id="' + id + '" title="作業の進み具合（チェックリスト）を開く">開く</button>' +
