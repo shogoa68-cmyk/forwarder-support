@@ -59,6 +59,8 @@
   async function refresh() {
     if (S.busy) return; S.busy = true;
     try {
+      // 自社のドメイン（チームの設定 own_mail）を先に読む。以前はチャットを開くまで読まず、開き直した直後は自分たちが CC で送ったメールまで新着・急ぎに数えていた（2026-12）
+      if (typeof window.opsOwnMailLoad === 'function') { try { await window.opsOwnMailLoad(); } catch (e) { /* 読めなくても続ける */ } }
       const rows = await load(); if (!rows) { paint(); return; }
       const list = rows.map(r => ({ r, u: of(r) })).filter(x => x.u);
       notifyNew(list);
