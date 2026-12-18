@@ -155,6 +155,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await setId('#opmModal .oid-in[data-oid-n="1"]', 'IMP2611303-05'); await p.waitForTimeout(500);
   const f1 = await p.evaluate(() => window.__db.quote_presets.find(r => r.id === 'B1').data.fields['qf-core-ref'] || '');
   ok('形が違う番号（桁が足りない・13 月）と、向きの違う番号（輸出の案件に IMP）は保存しない', f1 === '', f1);
+  // REF# がまだ無くても、手がかり（ブッキング番号など）と SI の欄は出て、保存できる（2026-12）
+  const nr = await p.evaluate(() => { const b = document.querySelector('#opmModal .oid-keys[data-oid-n="1"]'); return b ? { noref: b.classList.contains('is-noref'), t: b.textContent, k: b.querySelectorAll('.oid-k').length, sd: !!document.querySelector('#opmModal [data-oid="sdread"][data-n="1"]') } : null; });
+  ok('REF# が空でも手がかりの欄（5 つ）と［SI を AI で読む］が出る・「REF# が未定でも入れられます」', !!nr && nr.noref && nr.k === 5 && nr.sd && /未定でも/.test(nr.t), nr);
+  await setId('#opmModal .oid-k[data-k="bk"]', 'nrbk 001'); await p.waitForTimeout(700);
+  const nk = await p.evaluate(() => { const r = window.__db.quote_presets.find(r => r.id === 'B1'); return { keys: JSON.parse(r.data.fields['qf-cp-keys'] || '{}'), ref: r.data.fields['qf-core-ref'] || '', v: (document.querySelector('#opmModal .oid-k[data-k="bk"]') || {}).value }; });
+  ok('REF# が空のまま手がかりを保存できる（REF# は空のまま）', nk.keys['1'] && nk.keys['1'].bk === 'NRBK001' && nk.ref === '' && nk.v === 'NRBK001', nk);
+  if (process.env.NRSHOT) { await p.evaluate(() => { const d = document.querySelector('#opmModal details.opm-more'); if (d) d.open = true; document.querySelectorAll('.toast,[class*=toast]').forEach(t => { t.style.display = 'none'; }); document.querySelector('#opmModal .oid-sec').scrollIntoView({ block: 'center' }); }); await p.waitForTimeout(300); await p.screenshot({ path: process.env.NRSHOT }); }
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   await p.evaluate(() => window.opsOpen('B9')); await p.waitForTimeout(500);
   const sec = await p.evaluate(() => { const s = document.querySelector('#opmModal .oid-sec'); return s ? { n: s.querySelectorAll('.oid-in').length, t: s.textContent } : null; });
