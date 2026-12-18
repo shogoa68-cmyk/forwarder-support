@@ -1431,3 +1431,13 @@ body.omn-on #fbQuickFab, body.omn-on #fbFabHint, body.omn-on #fbHelpCard { displ
 .osm-tl { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: var(--text-sm, 13px); }
 .osm-tl input { height: 34px; padding: 4px 8px; border: 1px solid #c9d1dc; border-radius: 6px; font: inherit; }
 @media (pointer: coarse) { .osm-row { min-height: 44px; } .osm-tl input { height: 44px; font-size: 16px; } }
+
+/* 基幹 REF# の札（🗓 月・🌳 系譜・作業の進み具合の見出し・案件チャットの見出し・2026-12） */
+.o-refs { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.o-refs:empty { display: none; }
+.o-reftag { display: inline-flex; align-items: baseline; gap: 1px; padding: 0 6px; border-radius: 4px; background: #eef2f6; color: #1d2939; font-family: Inter, system-ui, sans-serif; font-size: 12px; font-weight: 700; line-height: 18px; white-space: nowrap; }
+.o-reftag i { font-style: normal; font-size: 10px; color: #667085; }
+.o-reftag.is-empty { background: none; color: #98a2b3; font-weight: 400; font-family: inherit; font-size: 11px; padding: 0; }
+#opmRef, #omcRef { margin-left: 8px; }
+.oln-case .o-refs { margin-right: 6px; flex: none; }
+.opc-ev-c .o-reftag { margin-right: 4px; padding: 0 4px; font-size: 10px; line-height: 15px; background: rgba(255,255,255,.7); }
