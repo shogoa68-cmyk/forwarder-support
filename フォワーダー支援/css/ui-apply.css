@@ -1,0 +1,177 @@
+/* ui-apply.css — 見た目の決まり（ui-kit.css）を、いまある画面へ当てる（2026-12・見直し案の段階 2）
+   HTML・id・onclick は変えず、各画面の今のクラスに ui-kit と同じ見た目を当てる。
+   Industry の上書き（theme-industry.css の :where()）より強くするため html.theme-industry を頭に付ける。
+   見積の入力画面（#tab-quote-make の中）・御見積書・進行管理・チャットは対象外。
+   決まりそのものは css/ui-kit.css の冒頭を参照。 */
+
+/* ───────── 共通：「すべての機能」の中の画面 ───────── */
+
+/* 箱：四すみのカギ型の線をやめ、白い地・うすい線・角丸 8px に */
+html.theme-industry .tab-content:not(#tab-quote-make) .card {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r);
+  box-shadow: none;
+}
+html.theme-industry .tab-content:not(#tab-quote-make) .card::after { content: none; }
+
+/* 主ボタン（各画面の［計算する］［判定する］［追跡する］など） */
+html.theme-industry .tab-content:not(#tab-quote-make) .btn-primary {
+  min-height: var(--ui-h);
+  padding: 0 18px;
+  border: 1.5px solid var(--ui-pri);
+  border-radius: var(--ui-r);
+  background: var(--ui-pri);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: none;
+}
+html.theme-industry .tab-content:not(#tab-quote-make) .btn-primary:hover { background: var(--ui-pri-dk); border-color: var(--ui-pri-dk); }
+html.theme-industry .tab-content:not(#tab-quote-make) .btn-primary::after { content: none; }
+
+/* 「▶ このタブの使い方・機能説明」の帯 → 右上の小さな［？ この画面の使い方］ */
+html.theme-industry .tab-content .tab-help {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  margin: 0 0 8px;
+  padding: 0;
+  text-align: right;
+}
+html.theme-industry .tab-content .tab-help > summary {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 32px; padding: 0 10px;
+  border: 1.5px solid var(--ui-line); border-radius: 999px;
+  background: var(--ui-surface); color: var(--ui-pri);
+  font-size: 0; cursor: pointer; list-style: none;
+}
+html.theme-industry .tab-content .tab-help > summary::-webkit-details-marker { display: none; }
+html.theme-industry .tab-content .tab-help > summary::before { content: none; display: none; }
+html.theme-industry .tab-content .tab-help > summary::marker { content: ""; }
+html.theme-industry .tab-content .tab-help > summary::after { content: "？ この画面の使い方"; font-size: var(--ui-fs-sm); font-weight: 600; }
+html.theme-industry .tab-content .tab-help[open] > summary::after { content: "✕ 使い方を閉じる"; }
+html.theme-industry .tab-content .tab-help[open] > .tab-help-body {
+  margin-top: 8px; padding: 16px; text-align: left;
+  background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--ui-r);
+}
+
+/* ───────── リンク集（#tab-bookmark） ───────── */
+html.theme-industry #tab-bookmark .bm-page-head { gap: 8px; flex-wrap: wrap; }
+html.theme-industry #tab-bookmark .bm-page-title { flex: 1 1 auto; margin: 0; font-size: var(--ui-fs-h1); color: var(--ui-ink); }
+html.theme-industry #tab-bookmark .bm-add-btn {
+  min-height: var(--ui-h); padding: 0 14px;
+  border: 1.5px solid var(--ui-pri); border-radius: var(--ui-r);
+  background: var(--ui-surface); color: var(--ui-pri); font-weight: 700;
+}
+html.theme-industry #tab-bookmark .bm-add-btn:hover { background: var(--ui-pri-lt); }
+html.theme-industry #tab-bookmark #bmAddBtn { background: var(--ui-pri); color: #fff; order: 9; }
+html.theme-industry #tab-bookmark #bmAddBtn:hover { background: var(--ui-pri-dk); }
+/* あまり使わない 2 つは文字だけのボタンに（押せる所は同じ） */
+html.theme-industry #tab-bookmark #bmDedupBtn,
+html.theme-industry #tab-bookmark #bmSeedBtn { border-color: transparent; background: transparent; padding: 0 8px; }
+html.theme-industry #tab-bookmark .bm-filters { background: transparent; border: 0; padding: 0; }
+html.theme-industry #tab-bookmark .bm-filter-label { font-size: var(--ui-fs-sm); padding-top: 9px; color: var(--ui-sub); font-weight: 600; }
+html.theme-industry #tab-bookmark .bm-chip {
+  min-height: 32px; padding: 0 14px;
+  border: 1.5px solid var(--ui-line); border-radius: 999px;
+  background: var(--ui-surface); color: var(--ui-ink);
+  font-size: var(--ui-fs); font-weight: 600;
+}
+html.theme-industry #tab-bookmark .bm-chip:hover { border-color: var(--ui-pri); background: var(--ui-surface); }
+html.theme-industry #tab-bookmark .bm-chip.is-active { background: var(--ui-on); border-color: var(--ui-on); color: #fff; }
+
+/* ───────── マスター管理（#tab-master） ───────── */
+html.theme-industry #tab-master { max-width: 1280px; margin-left: auto; margin-right: auto; }
+/* 上の 4 つの切り替え（名前の整理・マスター管理…）→ 1 本の切り替え */
+html.theme-industry #tab-master:not(.mm-on) > .stats-tabs,
+html.theme-industry #tab-master:not(.mm-on) .stats-tabs:first-child {
+  display: inline-flex; flex-wrap: wrap; gap: 2px; width: auto; max-width: 100%;
+  padding: 3px; margin: 4px 0 12px;
+  border: 1.5px solid var(--ui-line); border-radius: 999px; background: var(--ui-surface);
+}
+html.theme-industry #tab-master .stats-tabs .stats-tab-btn {
+  min-height: 30px; padding: 0 14px; margin: 0;
+  border: 0; border-radius: 999px; background: none; color: var(--ui-sub);
+  font-size: var(--ui-fs-sm); font-weight: 600; box-shadow: none;
+}
+html.theme-industry #tab-master .stats-tabs .stats-tab-btn.is-active { background: var(--ui-pri-lt); color: var(--ui-pri); box-shadow: inset 0 0 0 1.5px var(--ui-pri); }
+html.theme-industry #tab-master .master-title { font-size: var(--ui-fs-h1); }
+html.theme-industry #tab-master .role-badge {
+  border: 0; border-radius: 999px; padding: 2px 10px;
+  background: var(--ui-pri-lt); color: var(--ui-pri); font-size: 12px; font-weight: 600; vertical-align: 4px;
+}
+/* 件数（承認待ち・承認済み・却下）→ 白い箱を並べる */
+html.theme-industry #tab-master .master-kpis { display: flex; flex-wrap: wrap; gap: 12px; border: 0; background: transparent; }
+html.theme-industry #tab-master .master-kpis .kpi {
+  flex: 0 1 180px; border: 1px solid var(--ui-line); border-radius: var(--ui-r);
+  background: var(--ui-surface); color: var(--ui-ink);
+}
+html.theme-industry #tab-master .master-kpis .kpi.is-primary { border-color: var(--ui-pri); box-shadow: inset 0 0 0 1px var(--ui-pri); }
+html.theme-industry #tab-master .master-kpis .kpi * { color: inherit; }
+html.theme-industry #tab-master .mh-todo { border-radius: var(--ui-r); }
+html.theme-industry #tab-master .master-register-toggle {
+  min-height: var(--ui-h); padding: 0 16px;
+  border: 1.5px solid var(--ui-pri); border-radius: var(--ui-r);
+  background: var(--ui-pri); color: #fff; font-weight: 700;
+}
+html.theme-industry #tab-master .master-register-toggle:hover { background: var(--ui-pri-dk); }
+html.theme-industry #tab-master .master-search-input { min-height: var(--ui-h); border-radius: var(--ui-r); }
+html.theme-industry #tab-master .master-filter-chip {
+  min-height: 32px; padding: 0 14px;
+  border: 1.5px solid var(--ui-line); border-radius: 999px;
+  background: var(--ui-surface); color: var(--ui-ink); font-size: var(--ui-fs); font-weight: 600;
+}
+html.theme-industry #tab-master .master-filter-chip:hover { border-color: var(--ui-pri); }
+html.theme-industry #tab-master .master-filter-chip.is-active { background: var(--ui-on); border-color: var(--ui-on); color: #fff; }
+html.theme-industry #tab-master .master-filter-chip .master-filter-count { background: transparent; color: var(--ui-sub); font-weight: 400; }
+html.theme-industry #tab-master .master-filter-chip.is-active .master-filter-count { color: rgba(255, 255, 255, .75); }
+
+/* ───────── 実績（#tab-stats） ───────── */
+html.theme-industry #tab-stats { max-width: 1280px; margin-left: auto; margin-right: auto; }
+html.theme-industry #tab-stats .stats-refresh-btn {
+  min-height: var(--ui-h); padding: 0 14px;
+  border: 1.5px solid var(--ui-pri); border-radius: var(--ui-r);
+  background: var(--ui-surface); color: var(--ui-pri); font-weight: 700;
+}
+html.theme-industry #tab-stats .stats-refresh-btn:hover { background: var(--ui-pri-lt); }
+html.theme-industry #tab-stats .stats-help-toggle {
+  min-height: 32px; padding: 0 12px;
+  border: 1.5px solid var(--ui-line); border-radius: 999px;
+  background: var(--ui-surface); color: var(--ui-pri); font-weight: 600;
+}
+html.theme-industry #tab-stats .stats-period-select { min-height: var(--ui-h); border-radius: var(--ui-r); }
+html.theme-industry #tab-stats .stats-moved-note { border-radius: var(--ui-r); }
+html.theme-industry #tab-stats .stats-moved-btn { border-radius: var(--ui-r); }
+html.theme-industry #tab-stats .sa-empty button,
+html.theme-industry #tab-stats .stats-pane .sa-empty > button {
+  min-height: var(--ui-h); padding: 0 18px; border: 0; border-radius: var(--ui-r);
+  background: var(--ui-pri); color: #fff; font-weight: 700;
+}
+
+/* ───────── 「← ○○に戻る」は 1 つだけ ───────── */
+/* 戻り先つきの［← ○○に戻る］が出ているときは、いつもの［← 見積もりに戻る］を重ねて出さない（戻り先を順にたどれば見積へ戻れる） */
+html body:has(#retNavBtn:not([hidden])):not(#hfz):not(#hfz):not(#hfz):not(#hfz) #backToQuoteFab { display: none !important; }
+html body:has(#retNavBtn:not([hidden])):not(#hfz):not(#hfz):not(#hfz) #retNavBtn { bottom: max(20px, calc(20px + env(safe-area-inset-bottom))); }
+/* 見積の入力画面では、下の合計の帯（売・仕入・粗利）の上に出す（数字を隠さない） */
+body.hf-tq:not(.qp-dash-active) #retNavBtn { bottom: max(72px, calc(72px + env(safe-area-inset-bottom))) !important; }
+@media (max-width: 600px) {
+  html body:has(#retNavBtn:not([hidden])):not(#hfz):not(#hfz):not(#hfz) #retNavBtn { bottom: max(84px, calc(84px + env(safe-area-inset-bottom))); }
+  body.hf-tq:not(.qp-dash-active) #retNavBtn { bottom: max(128px, calc(128px + env(safe-area-inset-bottom))) !important; }
+}
+@media (max-width: 600px) {
+  /* 実績・マスターのスマホの下の切り替え（#ptBar）の上に出す */
+  html body.pt-on:has(#retNavBtn:not([hidden])):not(#hfz):not(#hfz):not(#hfz):not(#hfz) #retNavBtn { bottom: max(128px, calc(128px + env(safe-area-inset-bottom))); }
+}
+
+/* ───────── 横幅：見積の入力以外は最大 1280px で真ん中に（広げはしない・上限だけ） ───────── */
+:where(html.theme-industry .tab-content:not(#tab-quote-make)) { max-width: 1280px; margin-left: auto; margin-right: auto; box-sizing: border-box; }   /* :where＝強さ 0。読む画面の 1040px など、ほかの指定があればそちらが勝つ */
+
+/* ───────── スマホの手直し ───────── */
+@media (max-width: 600px) {
+  html.theme-industry #tab-bookmark .bm-page-title { flex-basis: 100%; }
+  html.theme-industry #tab-bookmark .bm-add-btn { min-height: 44px; order: 2; }
+  html.theme-industry #tab-bookmark #bmAddBtn { order: 1; flex: 1 1 100%; }
+  html.theme-industry #tab-master:not(.mm-on) > .stats-tabs,
+  html.theme-industry #tab-master:not(.mm-on) .stats-tabs:first-child { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  html.theme-industry #tab-master .stats-tabs .stats-tab-btn { flex: none; white-space: nowrap; min-height: 36px; }
+}

@@ -235,6 +235,8 @@ html.editor-v2 #e2PvMenu .qad-pdf { display: flex !important; width: 100%; min-h
   html.editor-v2 #saveToolbar #e2PatNeed:not([hidden]) { order: 7; }
   html.editor-v2 #saveToolbar > #e2State, html.editor-v2 #saveToolbar > #e2Pat, html.editor-v2 #saveToolbar > #e2PatNeed { margin-top: 3px; margin-bottom: 3px; }
   html.editor-v2 #quoteActionDock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1200; display: flex; gap: 0; height: 56px; padding: 6px 10px; box-sizing: border-box; background: var(--surface, #fff); border-top: 1px solid var(--border, #e2e6ec); box-shadow: 0 -4px 12px rgba(16,24,40,.08); align-items: center; }
+  /* 見積の画面を離れたら（別の画面へ飛んだとき）下の固定ドックを出さない（2026-12・下のメニューを隠していた） */
+  html.editor-v2 body:not(.hf-tq) #quoteActionDock { display: none; }
   html.editor-v2 #quoteActionDock .qad-preview { flex: 1 1 0; min-height: 44px; }
   html.editor-v2 #quoteActionDock #e2PvMore { min-height: 44px; width: 40px; }
   html.editor-v2 #quoteActionDock #qadMode { flex: 1 1 0; min-height: 44px; }

@@ -33,3 +33,6 @@
   #tab-stats .stats-table .stats-num-col { font-variant-numeric: tabular-nums; text-align: right; }
   #tab-stats .stats-table td:last-child.stats-num-col { font-weight: 700; }
 }
+
+/* 実績の画面：ログイン中の「☁️ クラウド投票: メールアドレス でログイン中」は開発用の表示に見えるので出さない（2026-12・未ログインの「💾 ローカル投票」は共有されない注意として残す） */
+#statsCloudStatus.stats-cloud-on { display: none !important; }
