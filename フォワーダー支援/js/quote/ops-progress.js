@@ -471,6 +471,7 @@
       else if (act === 'wsfdel') wsDelFile(b.dataset.id, true);
       else if (act === 'wsfdel1') wsDelFile(b.dataset.id, false);
       else if (act === 'wsver') { _cur.wsVer = _cur.wsVer === b.dataset.id ? '' : b.dataset.id; render(); }
+      else if (act === 'wsctn') wsCtnLive(+b.dataset.n || 1);
       else if (act === 'wscp') wsCpGo(b.dataset.a, +b.dataset.n || 1);
       else if (act === 'wsgomore') { _cur.wsOpen = false; _cur.moreOpen = true; render(); const m = $('opmBody').querySelector('.opm-more'); if (m) { m.open = true; m.scrollIntoView({ block: 'start' }); const k = m.querySelector('.oid-in'); if (k) k.focus(); } }
       else if (act === 'list') { close(); opsGoTab('active'); }
@@ -1425,6 +1426,95 @@
     };
     return '<div class="opw-mss">' + box('出港', ev.dep, t && candOf(t, 'etd'), '予定') + box('入港', ev.arr, t && candOf(t, 'eta'), '予定') + box('空コン返却', ev.ret, t && candOf(t, 'ret'), '返却期限') + '</div>';
   }
+  // ---- 📦 コンテナ追跡（2026-12）：朝夕の自動確認の写し（c:<番号>:<項目>）から、コンテナごとの進み具合を出す。
+  //      ［🔄 今すぐ調べる］は COLINS にその場で問い合わせ、画面の表示だけ新しくする（読むだけ・どこにも書かない）
+  const CTN_FLOW = {
+    export: [['emptyOut', '空コン搬出'], ['delivAct', '搬入'], ['gateIn', 'ゲートイン'], ['shipDate', '船積']],
+    import: [['pickAvail', '搬出可能'], ['pickAct', '搬出'], ['gateOut', 'ゲートアウト'], ['retAct', '空コン返却']],
+  };
+  // COLINS の応答（コンテナ 1 件）→ 写しと同じ項目名（cp-proxy/watch.ts containerItems と同じ道すじ）
+  const CTN_PATH = {
+    customs: 'containerStatus.customClearanceStatus', emptyOut: 'emptyContainerPickup.actualAt', delivAct: 'loadedContainerDelivery.actualAt',
+    gateIn: 'gateInDate', shipDate: 'shipmentDate', pickAvail: 'loadedContainerPickup.availableAt', pickDue: 'loadedContainerPickup.dueAt',
+    pickAct: 'loadedContainerPickup.actualAt', gateOut: 'gateOutDate', retDue: 'emptyContainerReturn.dueAt', retAct: 'emptyContainerReturn.actualAt',
+  };
+  const CTNL = new Map();   // 今すぐ調べた結果（ページを開いている間だけ）：'kind:id:n' → { loading, at, err, recs: { 番号: {項目: 値} } }
+  const ctnKey = (kind, id, n) => kind + ':' + id + ':' + n;
+  function ctnFromSnap(t) {
+    const out = {};
+    (Array.isArray(t && t.snapshot) ? t.snapshot : []).forEach(it => {
+      const m = /^c:([^:]+):(\w+)$/.exec(String(it && it.k || '')); if (!m || m[1] === '(番号なし)') return;
+      const no = normId(m[1]); (out[no] = out[no] || {})[m[2]] = it.val == null ? '' : it.val;
+    });
+    return out;
+  }
+  function ctnRows(kind, id, L, t) {
+    const snap = ctnFromSnap(t), live = CTNL.get(ctnKey(kind, id, L.n)), lr = (live && live.recs) || {};
+    const nos = uniq(Object.keys(snap).concat(ctnList(idKeys(kind, id, L.n).ctn), Object.keys(lr))).filter(no => /^[A-Z]{4}\d{7}$/.test(no)).slice(0, 20);
+    return nos.map(no => ({ no, v: Object.assign({}, snap[no] || {}, lr[no] || {}), has: !!(snap[no] || lr[no]), live: !!lr[no] }));
+  }
+  function ctnLink(kind, id, n, no) {
+    try {
+      const cr = trkCarrier(kind, id, idKeys(kind, id, n)), c = cr && cr.key ? CR()[cr.key] : null;
+      if (!c || typeof c.tracking !== 'function') return '';
+      const u = String(c.tracking(encodeURIComponent(no)) || '');
+      return /^https?:\/\//.test(u) ? '<a class="opw-a" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(cr.name || '船会社') + ' で追跡 ↗</a>' : '';
+    } catch (e) { return ''; }
+  }
+  function ctnDlHtml(lbl, v, today) {
+    const ymd = jstYmd(v); if (!ymd) return '';
+    const cls = ymd < today ? ' is-over' : ymd <= addDays(today, 2) ? ' is-near' : '';
+    return '<span class="opw-ctn-dl' + cls + '">' + lbl + ' ' + esc(md(ymd)) + (ymd < today ? '（過ぎています）' : ymd === today ? '（今日）' : '') + '</span>';
+  }
+  function wsCtnHtml(kind, id, L, t, ro) {
+    const dir = L.dir || (t && t.direction) || idDir(normId(L.val)) || 'export';
+    const flow = CTN_FLOW[dir === 'import' ? 'import' : 'export'], rows = ctnRows(kind, id, L, t), live = CTNL.get(ctnKey(kind, id, L.n)) || {}, today = todayStr();
+    const k = idKeys(kind, id, L.n), canLive = !ro && !!window.CyberPort && (rows.length || (dir === 'import' ? k.bl : k.bk));
+    let h = '<div class="opw-ctns"><div class="opw-ctns-h"><b>📦 コンテナ追跡' + (rows.length ? '（' + rows.length + ' 本）' : '') + '</b>' +
+      (canLive ? '<button type="button" class="opm-btn opw-sm" data-opm="wsctn" data-n="' + L.n + '"' + (live.loading ? ' disabled' : '') + '>' + (live.loading ? '⏳ 調べています…' : '🔄 今すぐ調べる') + '</button>' : '') + '</div>';
+    if (live.err) h += '<p class="opw-none">今すぐ調べられませんでした：' + esc(live.err) + '</p>';
+    else if (live.at && !live.loading) h += '<p class="opw-cp-meta">' + esc(wsAgo(live.at)) + ' に COLINS で調べた結果です' + (live.none ? '（見つからなかったコンテナがあります）' : '') + '。</p>';
+    if (!rows.length) return h + '<p class="opw-none">コンテナ番号がまだありません。' + (canLive ? '［🔄 今すぐ調べる］で' + (dir === 'import' ? 'B/L 番号' : 'ブッキング番号') + 'から探せます。' : '「手がかり」にコンテナ番号を入れると、ここに並びます。') + '</p></div>';
+    rows.forEach(r => {
+      const v = r.v; let last = -1;
+      flow.forEach((f, i) => { if (jstYmd(v[f[0]])) last = i; });
+      const steps = flow.map((f, i) => { const y = jstYmd(v[f[0]]); return '<span class="opw-step' + (i === last ? ' is-now' : y ? ' is-ok' : '') + '" title="' + esc(f[1] + (y ? ' ' + y : ' まだ')) + '">' + esc(f[1]) + (i === last ? ' ' + esc(md(y)) : '') + '</span>'; }).join('');
+      const cu = String(v.customs || '').trim();
+      let note = '';
+      if (!r.has) note = '<span class="opw-cp-meta">まだ COLINS の情報がありません</span>';
+      else if (last === flow.length - 1) note = '<span class="opw-ctn-ok">' + esc(flow[last][1]) + ' 済み ✓</span>';
+      else if (dir === 'import') note = [!jstYmd(v.pickAct) ? ctnDlHtml('搬出期限', v.pickDue, today) : '', !jstYmd(v.retAct) ? ctnDlHtml('返却期限', v.retDue, today) : ''].filter(Boolean).join(' ・ ');
+      const lk = ctnLink(kind, id, L.n, r.no);
+      h += '<div class="opw-ctn"><div class="opw-ctn-no">' + esc(r.no) + (cu ? '<small>通関 ' + esc(cu) + '</small>' : '') + '</div>' +
+        (r.has ? '<div class="opw-flow">' + steps + '</div>' : '') + ((note || lk) ? '<div class="opw-ctn-f">' + [note, lk].filter(Boolean).join(' ・ ') + '</div>' : '') + '</div>';
+    });
+    return h + '</div>';
+  }
+  async function wsCtnLive(n) {
+    if (!_cur || !window.CyberPort) return;
+    const kind = _cur.kind === 'job' ? 'job' : 'case', id = kind === 'job' ? _cur.jobId : _cur.id;
+    const L = idLegs(kind, id).find(x => x.n === n); if (!L) return;
+    const key = ctnKey(kind, id, n), t = L.val && AUTO.trades ? AUTO.trades.get(normId(L.val)) : null;
+    const dir = L.dir || (t && t.direction) || idDir(normId(L.val)) || 'export', k = idKeys(kind, id, n);
+    const known = ctnRows(kind, id, L, t).map(r => r.no);
+    const ask = known.length ? known.slice(0, 10) : [dir === 'import' ? k.bl : k.bk].filter(Boolean);
+    if (!ask.length) return;
+    CTNL.set(key, Object.assign({}, CTNL.get(key) || {}, { loading: true, err: '' })); render();
+    const recs = {}; let none = false, err = '';
+    for (const q of ask) {
+      try {
+        const r = await window.CyberPort.colinsContainers(dir, q, {});
+        const list = Array.isArray(r && r.data) ? r.data : (r && r.data && Array.isArray(r.data.items) ? r.data.items : []);
+        if (!list.length) none = true;
+        list.forEach(rec => {
+          const no = normId(gv(rec, 'container.containerNo')); if (!/^[A-Z]{4}\d{7}$/.test(no)) return;
+          const o = recs[no] = {}; Object.keys(CTN_PATH).forEach(f => { const x = gv(rec, CTN_PATH[f]); if (x != null && x !== '') o[f] = String(x); });
+        });
+      } catch (e) { err = cpErrText(e); break; }
+    }
+    CTNL.set(key, { loading: false, at: new Date().toISOString(), err: Object.keys(recs).length ? '' : err, none, recs });
+    if (_cur) render();
+  }
   function wsCpHtml(ro) {
     const kind = _cur.kind === 'job' ? 'job' : 'case', id = kind === 'job' ? _cur.jobId : _cur.id;
     let legs = [];
@@ -1446,6 +1536,7 @@
       if (meta.length) h += '<p class="opw-cp-meta">' + meta.join(' ・ ') + '</p>';
       else if (!t) h += '<p class="opw-cp-meta">' + (AUTO.missing ? '追いかけの名簿（サーバー側の準備）がまだのため、自動確認は動きません。' : '［サイバーポートで確認］から取引を追いかけると、朝夕に自動で確かめて、ここに出港・入港が出ます。') + '</p>';
       h += wsCpMs(t);
+      h += wsCtnHtml(kind, id, L, t, ro);
       // 帳票
       const sd = sds[L.n], d = sd && sd.si, sub = subs[L.n] || {};
       const sum = d ? [d.shipper && d.shipper.name ? '荷主 ' + d.shipper.name : '', (d.containers || []).length ? 'コンテナ ' + d.containers.length + ' 本' : '', sd.at ? wsAgo(sd.at) + ' 保存' : ''].filter(Boolean).join(' ・ ') : '';
