@@ -128,6 +128,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('チェックリストから開いても、新着から開いたときと同じ広い窓（右の細い引き出しにしない）', await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return innerWidth < 760 || (b.width > 600 && Math.abs((b.left + b.right) / 2 - innerWidth / 2) < 4); }),
     await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return [b.left, b.width, innerWidth]; }));
   ok('見出しに案件名', /輸出FCL案件/.test(await txt('#omcSub') || ''), await txt('#omcSub'));
+  ok('見出しに基幹 REF#（まだ無い案件は「REF# 未入力」・件名には混ぜない）', /REF# 未入力/.test(await txt('#omcRef') || '') && !/REF#/.test(await txt('#omcSub') || ''), await txt('#omcRef'));
   ok('アドレスが無ければ［✉️ アドレスを発行］', !!(await p.$('#omcAddr [data-omc="issue"]')));
   ok('空のときの案内（📭 まだメールはありません）', /まだメールはありません/.test(await txt('#omcList') || ''), await txt('#omcList'));
 

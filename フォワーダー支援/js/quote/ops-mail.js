@@ -131,7 +131,7 @@
     // 見出しは 1 段（2026-12・Design 62）：題／アドレス（#omcAddr）／📝 まとめ（#omcSum）／［やりとり｜🕘 履歴］（#omcTabs）／⚙（#omcCfg）／✕。
     // 狭い画面（759px まで）は ［✉］（アドレスの小窓）・［⋯］（履歴・⚙）にしまい、まとめは 2 段目の 1 行
     ov.innerHTML = '<div class="omc-box" role="dialog" aria-modal="true" aria-labelledby="omcTitle">' +
-      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small>' +
+      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small><span id="omcRef" class="o-refs"></span>' +
       '<button type="button" class="opm-link omc-case" id="omcCase" data-omc="case" hidden>📂 案件を開く ›</button></span></div>' +   // 📂 案件の画面へ（2026-12）
       '<div class="omc-hpop"><div class="omc-addr" id="omcAddr"></div></div>' +
       '<div class="omc-sum" id="omcSum" hidden></div>' +   // 📝 まとめ（2026-12）
@@ -227,6 +227,7 @@
     if (S.draft) attDiscard(S.draft);
     Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
     $('omcSub').textContent = title || '';
+    refHead(target);
     { const cb = $('omcCase'), q = /^q:/.test(String(target || '')), ok = typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(String(target || ''));
       cb.hidden = !ok; cb.title = q ? 'この見積の入力画面を開きます（チャットは閉じます）' : 'この進行の作業の進み具合を開きます（チャットは閉じます）'; }
     $('omcModal').hidden = false;
@@ -866,6 +867,13 @@
     render();
   }
   // 担当者として登録する（お客様・サブコンのマスターの「担当者」にメールを足す）
+  // 見出しに基幹 REF#（2026-12・ユーザー依頼）。進行管理の表（ops-progress.js opsRefIds）から引く。引けないときは出さない
+  function refHead(target) {
+    const el = $('omcRef'); if (!el) return;
+    const ids = typeof window.opsRefIds === 'function' ? window.opsRefIds(target) : null;
+    el.innerHTML = !ids ? '' : ids.length ? ids.map(v => '<span class="o-reftag" title="基幹 REF#"><i>#</i>' + esc(v) + '</span>').join('')
+      : '<span class="o-reftag is-empty" title="基幹 REF# はまだ入っていません">REF# 未入力</span>';
+  }
   function regFormHtml(m, w) {
     const ml = m.mail || {}, parties = typeof window.opsCaseParties === 'function' ? (window.opsCaseParties(S.target) || {}) : {};
     const f = S.regField || ((parties.cust || []).length ? 'customer' : 'sv');
