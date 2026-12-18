@@ -24,7 +24,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
-  aiConfidential, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, famClue, famBlock, MAIL_AI_FAM_PROMPT, mailAiSchema, famSplitOf, openSteps, stOfCase,
+  aiConfidential, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, splitMergeCheck, mergedIntoOf, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, famClue, famBlock, MAIL_AI_FAM_PROMPT, mailAiSchema, famSplitOf, openSteps, stOfCase,
   buildNameMask, cutSignature, type NameMask,
   limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
@@ -163,6 +163,55 @@ async function splitMoveRequest(input: any, me: string, cj: (b: unknown, s?: num
   }
   log({ event: 'mail_split_moved', box: (fb || []).length > 0, rows: n, fail });
   return cj({ ok: fail === 0, box: (fb || []).length > 0, moved: n, fail });
+}
+
+// 📦 分納をまとめて 1 つの出荷に（2026-12）：まとめる分納のチャットを新しい進行へ移す。新しい進行にまだアドレスが無ければ、
+//   最初に見つかった分納のアドレスを新しい進行へ付け替える。ほかの分納のアドレスはそのまま（届いたメールは mergedTarget で新しい進行へ）
+async function splitMergeRequest(input: any, me: string, cj: (b: unknown, s?: number) => Response): Promise<Response> {
+  const from: string[] = Array.isArray(input.from) ? input.from.map((x: unknown) => String(x || '')) : [];
+  const to = String(input.to || '');
+  const ids = from.concat([to]).map((x) => (/^j:([0-9a-f-]{36})$/i.exec(x) || [])[1]).filter(Boolean) as string[];
+  const { data: js } = ids.length ? await admin.from('ops_jobs').select('id,preset_id,status,data,title').in('id', ids) : { data: [] };
+  const bad = splitMergeCheck(input.from, to, (js || []) as any[]);
+  if (bad) return cj({ ok: false, error: bad }, bad === 'no_case' ? 404 : 400);
+  const titleOf = new Map(((js || []) as any[]).map((j) => ['j:' + j.id, String(j.title || '')]));
+  const now = new Date().toISOString();
+  const { data: tb } = await admin.from('ops_mailboxes').select('token').eq('target', to).limit(1);
+  let box = false;
+  if (!(tb || []).length) {
+    for (const f of from) {
+      const { data: fb } = await admin.from('ops_mailboxes').select('token').eq('target', f).limit(1);
+      if (!(fb || []).length) continue;
+      const { error } = await admin.from('ops_mailboxes').update({ target: to }).eq('target', f);
+      if (error) { log({ event: 'mail_split_merge_failed', where: 'box', message: String(error.message).slice(0, 200) }); return cj({ ok: false, error: 'db' }, 500); }
+      box = true; break;
+    }
+  }
+  let n = 0, fail = 0;
+  for (const f of from) {
+    const { data: rows, error: e1 } = await admin.from('ops_chat').select('id,kind,mail').eq('target', f).limit(2000);
+    if (e1) return cj({ ok: false, error: 'db' }, 500);
+    for (const r of (rows || []) as any[]) {
+      const upd: any = { target: to };
+      if (r.kind === 'mail' || r.kind === 'sent') upd.mail = splitMoveMail(r.mail, f, me, now, titleOf.get(f) || '');
+      const { error } = await admin.from('ops_chat').update(upd).eq('id', r.id);
+      if (error) fail++; else n++;
+    }
+  }
+  log({ event: 'mail_split_merged', from: from.length, box, rows: n, fail });
+  return cj({ ok: fail === 0, box, moved: n, fail });
+}
+// まとめた分納（しまった進行）のアドレスに届いたメールの行き先（3 段まで先をたどる）
+async function mergedTarget(t: string): Promise<string> {
+  let cur = t;
+  for (let i = 0; i < 3; i++) {
+    const m = /^j:([0-9a-f-]{36})$/i.exec(cur); if (!m) return cur;
+    const { data, error } = await admin.from('ops_jobs').select('status,data').eq('id', m[1]).limit(1);
+    const to = error ? '' : mergedIntoOf((data || [])[0]);
+    if (!to) return cur;
+    cur = 'j:' + to;
+  }
+  return cur;
 }
 
 // 🛑 支出上限・残高不足のときは、しばらく AI を休ませる（メールが届くたびに断られに行かない）。
@@ -374,6 +423,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   const target = String((input && input.target) || '');
   if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack' || input.op === 'famset')) return strayRequest(input, me, cj);
   if (input && input.op === 'splitmove') return splitMoveRequest(input, me, cj);
+  if (input && input.op === 'splitmerge') return splitMergeRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);
@@ -421,6 +471,8 @@ Deno.serve(async (req: Request) => {
   if (be) { console.error(JSON.stringify({ event: 'mail_box_lookup_failed', message: String(be.message).slice(0, 200) })); return json({ ok: false, error: 'db' }, 500); }
   const live = (boxes || []).filter((b: any) => b.active);
   if (!live.length) { log({ event: 'mail_unknown_address', n: tokens.length }); return json({ ok: true, ignored: 'unknown_address' }); }
+  // 📦 まとめた分納のアドレスに届いたメールは、まとめた先の進行へ（2026-12・失敗したら元の行き先のまま）
+  for (const b of live as any[]) { try { const t2 = await mergedTarget(b.target); if (t2 !== b.target) { log({ event: 'mail_merged_redirect' }); b.target = t2; } } catch (_e) { /* 元のまま */ } }
 
   const { data: team } = await admin.from('allowed_emails').select('email').limit(1000);
   const teamEmails = (team || []).map((r: any) => normAddr(r.email));

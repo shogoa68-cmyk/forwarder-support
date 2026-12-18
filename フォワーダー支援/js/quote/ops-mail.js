@@ -504,7 +504,7 @@
     const ml = m.mail || {};
     const pick = S.pick === m.id ? pickHtml(m) : '';
     if (ml.moved) return pick + '<div class="omc-moved" role="note">🔀 「' + esc(tTitle(ml.moved.from)) + '」のチャットから移しました（' + esc(nameOf(ml.moved.by) || ml.moved.by || '') + '・' + esc(dt(ml.moved.at)) + '）</div>';
-    if (ml.splitMove && !strayNow(m)) return pick + '<div class="omc-moved is-split" role="note">📦 見積のチャットから移しました（' + esc(dt(ml.splitMove.at)) + '）</div>';
+    if (ml.splitMove && !strayNow(m)) return pick + '<div class="omc-moved is-split" role="note">📦 ' + (ml.splitMove.lbl ? '「' + esc(ml.splitMove.lbl) + '」' : '見積') + 'のチャットから移しました（' + esc(dt(ml.splitMove.at)) + '）</div>';
     if (ml.strayOk && (ml.stray || (m.ai && m.ai.other))) return pick + '<div class="omc-moved is-ok" role="note">✓ ' + esc(nameOf(ml.strayOk.by) || ml.strayOk.by || '') + ' が「この案件で合っている」と確かめました（' + esc(dt(ml.strayOk.at)) + '）<button type="button" class="opm-link" data-omc="sokundo" data-id="' + esc(m.id) + '">取り消す</button></div>';
     const s = strayNow(m);
     let h = '';
@@ -600,6 +600,17 @@
     toast(!ses ? 'ログインすると移せます' : !res ? '移せませんでした（つながりませんでした）'
       : '移せませんでした（' + (j.error === 'to_has_box' ? '「' + name + '」にはもう別のアドレスがあります' : j.error === 'not_split' ? 'この見積の進行ではありません' : j.error || res.status) + '）', 'error', 5000);
     return null;
+  };
+  // 📦 分納をまとめて 1 つの出荷に（2026-12）：まとめる分納（j:…）のチャットを新しい進行（j:…）へ。受け口 ops-mail-in の op 'splitmerge'。
+  //   新しい進行にアドレスが無ければ、最初の分納のアドレスを付け替える。ほかの分納のアドレスに届くメールも、関数が新しい進行へ入れる
+  window.opsMailSplitMerge = async function (from, to, opt) {
+    opt = opt || {};
+    const { res, j, ses } = await callIn({ op: 'splitmerge', from, to });
+    if (res && res.ok && j.ok) {
+      from.forEach(t => CNT.delete(t)); CNT.delete(to); loadCount(to);
+      return j;
+    }
+    return { ok: false, error: !ses ? 'login' : !res ? 'network' : (j && j.error) || String(res.status) };
   };
   // 📂 案件を開く：その案件の画面がもう後ろに開いていれば、チャットを閉じて戻るだけ。違えばチャットを閉じて案件を開く
   function openCase() {

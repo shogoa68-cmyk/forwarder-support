@@ -627,8 +627,28 @@ export function splitMoveCheck(from: string, to: string, job: any): string {
   return '';
 }
 // 移したメール・送ったメールに付ける印（新着の既読を見積のほうから引き継ぐ・チャットに一言出す）
-export function splitMoveMail(mail: any, from: string, by: string, at: string): any {
-  return Object.assign({}, mail || {}, { splitMove: { from, by, at } });
+export function splitMoveMail(mail: any, from: string, by: string, at: string, lbl?: string): any {
+  const sm: any = { from, by, at }; if (lbl) sm.lbl = String(lbl).slice(0, 80);
+  return Object.assign({}, mail || {}, { splitMove: sm });
+}
+// 📦 分納をまとめて 1 つの出荷に（2026-12・ユーザーの選択「新しい『分納1+2』を作る」）
+//   from＝まとめる分納（j:<id> を 2〜10 個）・to＝新しく作った進行（j:<id>）。どれも同じ見積（preset_id）の進行であること。
+//   jobs＝from と to の ops_jobs の行（id・preset_id・status・data）
+export function splitMergeCheck(from: unknown, to: string, jobs: any[]): string {
+  const t = /^j:([0-9a-f-]{36})$/i.exec(String(to || ''));
+  if (!t || !Array.isArray(from) || from.length < 2 || from.length > 10) return 'bad_input';
+  const ids: string[] = [];
+  for (const f of from) { const m = /^j:([0-9a-f-]{36})$/i.exec(String(f || '')); if (!m || m[1] === t[1] || ids.includes(m[1])) return 'bad_input'; ids.push(m[1]); }
+  const by = new Map((jobs || []).map((j: any) => [String(j.id), j]));
+  const dst = by.get(t[1]); if (!dst) return 'no_case';
+  const pid = String(dst.preset_id || ''); if (!pid) return 'not_split';
+  for (const id of ids) { const j = by.get(id); if (!j) return 'no_case'; if (String(j.preset_id || '') !== pid) return 'not_split'; }
+  return '';
+}
+// まとめた分納（しまった進行・data.mergedInto）に届いたメールは、まとめた先の進行へ入れる。先の id（無ければ ''）
+export function mergedIntoOf(job: any): string {
+  const to = job && job.status === 'archived' && job.data && job.data.mergedInto;
+  return to && /^[0-9a-f-]{36}$/i.test(String(to)) ? String(to) : '';
 }
 
 // ============================================================

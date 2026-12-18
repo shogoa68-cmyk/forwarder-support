@@ -25,6 +25,21 @@ eq(L.tokensFrom(['c-abcde12345+memo@x.com']), ['abcde12345'], '合言葉：+ の
 eq(L.splitMoveCheck('q:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', { preset_id: '11111111-1111-4111-8111-111111111111' }), '', '分納へ移す：その見積の分納なら通す');
 eq(L.splitMoveCheck('j:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', {}), 'bad_input', '分納へ移す：見積→進行の形だけ');
 eq(L.splitMoveCheck('q:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', null), 'no_case', '分納へ移す：進行が無い');
+{ // 📦 分納をまとめる（2026-12）
+  const P = '11111111-1111-4111-8111-111111111111', A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', N = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const js = [{ id: A, preset_id: P }, { id: B, preset_id: P }, { id: N, preset_id: P }];
+  eq(L.splitMergeCheck(['j:' + A, 'j:' + B], 'j:' + N, js), '', '分納をまとめる：同じ見積の分納 2 つ→新しい進行は通す');
+  eq(L.splitMergeCheck(['j:' + A], 'j:' + N, js), 'bad_input', '分納をまとめる：1 つだけは断る');
+  eq(L.splitMergeCheck(['j:' + A, 'j:' + A], 'j:' + N, js), 'bad_input', '分納をまとめる：同じものを 2 回は断る');
+  eq(L.splitMergeCheck(['j:' + A, 'j:' + N], 'j:' + N, js), 'bad_input', '分納をまとめる：まとめ先を元に入れない');
+  eq(L.splitMergeCheck(['q:' + A, 'j:' + B], 'j:' + N, js), 'bad_input', '分納をまとめる：見積（q:）は断る');
+  eq(L.splitMergeCheck(['j:' + A, 'j:' + B], 'j:' + N, [{ id: A, preset_id: P }, { id: B, preset_id: 'x' }, { id: N, preset_id: P }]), 'not_split', '分納をまとめる：別の見積の進行は断る');
+  eq(L.splitMergeCheck(['j:' + A, 'j:' + B], 'j:' + N, [{ id: A, preset_id: P }, { id: N, preset_id: P }]), 'no_case', '分納をまとめる：無い進行は断る');
+  eq(L.mergedIntoOf({ status: 'archived', data: { mergedInto: N } }), N, 'まとめた分納のアドレス：先の進行へ');
+  eq(L.mergedIntoOf({ status: 'active', data: { mergedInto: N } }), '', 'まとめた分納のアドレス：しまっていなければそのまま');
+  eq(L.mergedIntoOf({ status: 'archived', data: { mergedInto: 'x' } }), '', 'まとめた分納のアドレス：おかしな id はそのまま');
+  eq(L.splitMoveMail({ subject: 's' }, 'j:' + A, 'me', 't', 'X（分納1）').splitMove, { from: 'j:' + A, by: 'me', at: 't', lbl: 'X（分納1）' }, '移したメールの印に元の名前');
+}
 eq(L.splitMoveMail({ from: 'a@b.jp' }, 'q:x', 'me@x.jp', 'T').splitMove, { from: 'q:x', by: 'me@x.jp', at: 'T' }, '分納へ移す：メールの印');
 {
   const m1 = L.famClue({ title: '機械部品（分納1）', data: { split: 1, coreId: 'EXP2612001-00', cpKeys: { bk: 'BK111' }, shipDocs: { 1: { si: { bookingNo: 'BK111', vessel: 'ONE APUS', voyage: '012W', containers: [{ no: 'TCLU1234567' }, 'TCLU7654321'] } } }, st: { dl: [{ k: 'etd', d: '2026-12-20' }, { k: 'cy_open', d: '2026-12-15' }] } } });

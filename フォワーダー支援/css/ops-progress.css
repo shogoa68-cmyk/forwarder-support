@@ -1421,3 +1421,13 @@ body.omn-on #fbQuickFab, body.omn-on #fbFabHint, body.omn-on #fbHelpCard { displ
 .opt-t:has(.opt-ttl-edit) { flex-wrap: wrap; }
 .opt-t .opt-ttl-edit { flex: 1 0 100%; }
 .opt-t .opt-ttl-in { flex: 1 1 200px; }
+/* 📦 分納をまとめる（2026-12）：確認の窓の中の選ぶ欄 */
+.osm-pick { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.osm-h { margin: 0; font-weight: 700; font-size: var(--text-sm, 13px); }
+.osm-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid #e4e7ec; border-radius: 8px; cursor: pointer; font-size: var(--text-sm, 13px); }
+.osm-row input { width: 18px; height: 18px; flex: none; }
+.osm-row b { flex: none; color: #8a4407; }
+.osm-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osm-tl { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: var(--text-sm, 13px); }
+.osm-tl input { height: 34px; padding: 4px 8px; border: 1px solid #c9d1dc; border-radius: 6px; font: inherit; }
+@media (pointer: coarse) { .osm-row { min-height: 44px; } .osm-tl input { height: 44px; font-size: 16px; } }
