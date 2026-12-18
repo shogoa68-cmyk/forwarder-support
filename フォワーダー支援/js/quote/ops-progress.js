@@ -2536,6 +2536,80 @@
       if ($('ojModal') && !$('ojModal').hidden) renderJob(); else openJob(encodeURIComponent(made[made.length - 1].id));
     } finally { _splitBusy = false; }
   }
+  // 📦 分納をまとめて 1 つの出荷に（2026-12・ユーザーの選択「新しい『分納1+2』を作る」）
+  //   選んだ分納（2 つ以上）から新しい進行「〜（分納1+2）」を作る。チェックリストはひな形から作り直し（済みの記録は引き継がない）、
+  //   締め切りの日付・基幹 REF#・手がかり（番号は空いている所だけ・コンテナは足し合わせる）・読んだ SI を写す。
+  //   メール・チャットは ops-mail-in の op 'splitmerge' で新しい進行へ（アドレスは変わらない）。まとめた分納はしまう（archived・data.mergedInto）
+  const splitName = j => j && j.data ? '分納' + (j.data.splitLbl || j.data.split || '') : '';
+  function mergeData(picked, r, n) {
+    const first = picked[0], d0 = jobData(first);
+    const d = { dir: d0.dir || '', mode: d0.mode || '', route: d0.route || '', note: '', charges: [], ships: [] };
+    d.split = n; d.splitLbl = picked.map(j => j.data.splitLbl || j.data.split).join('+');
+    d.mergedFrom = picked.map(j => ({ id: j.id, split: j.data.split, title: j.title || '' }));
+    d.st = ensureDl(fromTemplate(r ? r.data : jobTplData(first)));
+    (d.st.dl || []).forEach(x => {   // 締め切りの日付：同じ種類で日付の入っている最初の分納から
+      if (x.d) return;
+      for (const j of picked) { const y = ((j.data.st && j.data.st.dl) || []).find(v => v.k && v.k === x.k && (v.g || 0) === (x.g || 0) && v.d); if (y) { x.d = y.d; if (!x.note && y.note) x.note = y.note; break; } }
+    });
+    ['coreId', 'coreId2'].forEach(k => { const v = picked.map(j => j.data[k]).find(Boolean); if (v) d[k] = v; });
+    const keys = {};
+    picked.forEach(j => { const ks = j.data.cpKeys || {}; Object.keys(ks).forEach(g => {
+      const a = keys[g] = keys[g] || {}, b = ks[g] || {};
+      ['bl', 'bk', 'vs', 'cr'].forEach(k => { if (!a[k] && b[k]) a[k] = b[k]; });
+      const ctn = String(a.ctn || '').split(/\s+/).filter(Boolean);
+      String(b.ctn || '').split(/\s+/).filter(Boolean).forEach(c => { if (!ctn.includes(c)) ctn.push(c); });
+      if (ctn.length) a.ctn = ctn.slice(0, 10).join(' ');
+    }); });
+    if (Object.keys(keys).length) d.cpKeys = keys;
+    const sd = {};
+    picked.forEach(j => { const x = j.data.shipDocs || {}; Object.keys(x).forEach(g => { if (!sd[g] && x[g]) sd[g] = x[g]; }); });
+    if (Object.keys(sd).length) d.shipDocs = sd;
+    return d;
+  }
+  async function mergeSplits(idA) {
+    const j0 = jobById(decodeURIComponent(idA || ''));
+    if (!j0 || !j0.preset_id || !(j0.data && j0.data.split)) { toast('⚠️ 分納が見つかりません', 'warn'); return; }
+    if (!canSplit() || _splitBusy) return;
+    const pid = j0.preset_id, r = rowById(pid);
+    const sibs = splitsOf(pid).filter(j => j.kind === 'spot' && j.data && j.data.split);
+    if (sibs.length < 2) { toast('ℹ️ まとめられるほかの分納がありません', 'info', 3500); return; }
+    const base = r ? baseTitle(r) : String(j0.title || '').replace(/（分納[^）]*）\s*$/, '');
+    const box = document.createElement('div'); box.className = 'osm-pick';
+    box.innerHTML = '<p class="osm-h">まとめる分納（2 つ以上）</p>' + sibs.map(j => '<label class="osm-row"><input type="checkbox" class="osm-ck" value="' + esc(j.id) + '"' + (j.id === j0.id || sibs.length === 2 ? ' checked' : '') + '> <b>' + esc(splitName(j)) + '</b> <span>' + esc(j.title || '') + '</span></label>').join('') +
+      '<label class="osm-tl"><span>新しい進行の名前</span><input type="text" class="osm-title" maxlength="80"></label>';
+    const ti = box.querySelector('.osm-title'); let typed = false;
+    const picks = () => sibs.filter(j => box.querySelector('.osm-ck[value="' + j.id + '"]').checked);
+    const sync = () => { if (!typed) ti.value = base + '（分納' + picks().map(j => j.data.splitLbl || j.data.split).join('+') + '）'; };
+    box.addEventListener('change', e => { if (e.target.classList.contains('osm-ck')) sync(); });
+    ti.addEventListener('input', () => { typed = true; });
+    sync();
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '分納をまとめて 1 つの出荷にしますか？', okLabel: 'まとめる', content: box, lines: [
+      '選んだ分納から新しい進行を作り、メール・チャット・手がかりをそこへ移します。',
+      '選んだ分納のアドレスはそのまま使えます。今後届くメールも、新しい進行のチャットに入ります。',
+      'チェックリストはひな形から作り直します（済みの記録は引き継ぎません）。締め切りの日付・基幹 REF#・手がかり（ブッキング・B/L・本船など）は写し、コンテナ番号は足し合わせます。',
+      'まとめた分納は一覧から外します（記録は消しません）。'] }) : true;
+    if (!ok) return;
+    const picked = picks(), title = String(ti.value || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (picked.length < 2) { toast('⚠️ 分納を 2 つ以上選んでください', 'warn', 3500); return; }
+    if (!title) { toast('⚠️ 新しい進行の名前を入れてください', 'warn', 3500); return; }
+    _splitBusy = true;
+    try {
+      const n = sibs.reduce((m, j) => Math.max(m, j.data.split || 0), 0) + 1;
+      const nj = await insertJob({ kind: 'spot', title, customer: j0.customer || (r && r.customer) || '', preset_id: pid, data: mergeData(picked, r, n) });
+      if (!nj) return;
+      // 先にメール（アドレスの付け替え・チャットの移動）。そのあと分納をしまう（関数が「同じ見積の進行か」を確かめるため、順番はこのまま）
+      let mail = null;
+      if (typeof window.opsMailSplitMerge === 'function') mail = await window.opsMailSplitMerge(picked.map(j => 'j:' + j.id), 'j:' + nj.id);
+      let bad = 0;
+      for (const j of picked) { const d = jobData(j); d.mergedInto = nj.id; if (!(await saveJob(j.id, { status: 'archived', data: d }))) bad++; }
+      try { const c = client(); if (c) c.from('quote_comments').insert({ preset_id: pid, body: '📦 業務：' + picked.map(splitName).join('・') + ' をまとめて「' + title + '」にしました', created_by: me() }).then(() => {}, () => {}); } catch (e) {}
+      if (mail && !mail.ok) toast('⚠️ メール・チャットは移せませんでした（' + (mail.error === 'auth' || mail.error === 'login' ? 'ログインし直してください' : mail.error === 'bad_input' || mail.error === '400' ? 'メールの受け口が古いかもしれません' : mail.error) + '）。進行はまとめました', 'warn', 7000);
+      else toast('📦 「' + title + '」を作り、' + picked.map(splitName).join('・') + ' をまとめました' + (mail && mail.moved ? '（メール・メモ ' + mail.moved + ' 件を移動）' : ''), 'success', 4500);
+      if (bad) toast('⚠️ まとめた分納のうち ' + bad + ' 件を一覧から外せませんでした', 'warn', 5000);
+      refreshAll();
+      openJobFromList(encodeURIComponent(nj.id));
+    } finally { _splitBusy = false; }
+  }
   async function regularFromQuote(pidA) {
     const pid = decodeURIComponent(pidA || ''), r = rowById(pid);
     if (!r) { toast('⚠️ 見積が見つかりません', 'warn'); return; }
@@ -2571,7 +2645,7 @@
     const nearest = open.map(o => o.sm.nearest).filter(Boolean).sort()[0] || '';
     return { sums, done, open: open.length, over, nearest };
   }
-  const splitLbl = j => (j.kind === 'regular' ? '🔁 レギュラー' : j.data && j.data.split ? '📦 分納' + j.data.split : '⚡ スポット');
+  const splitLbl = j => (j.kind === 'regular' ? '🔁 レギュラー' : j.data && j.data.split ? '📦 ' + splitName(j) : '⚡ スポット');
   function jobsCardHtml(r, js) {
     const a = splitAgg(js), today = todayStr(), idAttr = encodeURIComponent(r.id).replace(/'/g, '%27');
     const segs = a.sums.map(o => '<i class="' + (o.sm.all ? 'is-done' : o.sm.overdue ? 'is-over' : '') + '" title="' + esc(o.j.title) + '"></i>').join('');
@@ -2836,6 +2910,7 @@
       else if (a === 'refsave') refSave(b.dataset.kind, id, +b.dataset.n);
       else if (a === 'ship') afterFlush(() => addShip(id));
       else if (a === 'split') afterFlush(() => splitFromQuote(id));
+      else if (a === 'splitmerge') afterFlush(() => mergeSplits(id));
       else if (a === 'new') openCreate();
       else if (a === 'dash') goDash();
       else if (a === 'reload') { pendFlush(); reload(); }
@@ -3516,12 +3591,13 @@
     const linkQ = j.preset_id ? rowById(j.preset_id) : null;
     const meta = [dirLbl(x), x.mode, j.data.route, tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : ''].filter(Boolean);
     return '<li class="' + cls + '" data-src="' + x.src + '">' + dueCell(x, today) +
-      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + chatChipHtml(x) + wsChipHtml(x) + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納の ' + j.data.split + ' 件目">📦 分納' + j.data.split + '/' + splitsOf(j.preset_id).length + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
+      '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + '<b title="' + esc(x.title) + '">' + esc(x.title || '（名前なし）') + '</b>' + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + chatChipHtml(x) + wsChipHtml(x) + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納' + (j.data.splitLbl ? '（' + esc(j.data.splitLbl) + ' をまとめた出荷）' : 'の ' + j.data.split + ' 件目') + '">📦 ' + esc(splitName(j)) + (j.data.splitLbl ? '' : '/' + splitsOf(j.preset_id).length) + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
       progCell(x) + nextCell(x, today) +
       '<div class="opt-acts"><span class="opt-a1">' + (j.kind === 'regular' ? (j.status !== 'done' ? '<button type="button" class="opt-btn opt-btn-ok opt-ship" data-opt="ship" data-id="' + id + '" title="次の便を足す">＋ 便</button>' : '') : nextBtn('jnext', false)) + '</span>' +
         '<button type="button" class="opt-btn opt-a2" data-opt="job" data-id="' + id + '" title="作業の進み具合（チェックリスト）を開く">開く</button>' +
         rowMenu(x, [j.kind === 'regular' && !sm.all && sm.next ? '<button type="button" role="menuitem" data-opt="jnext" data-id="' + id + '">✓ 次を完了（' + esc(sm.next.l) + '）</button>' : '',
-          j.preset_id && linkQ ? '<button type="button" role="menuitem" data-opt="quote" data-id="' + esc(encodeURIComponent(j.preset_id)) + '">💼 見積を開く</button>' : '', refMenuItem(x)]) +
+          j.preset_id && linkQ ? '<button type="button" role="menuitem" data-opt="quote" data-id="' + esc(encodeURIComponent(j.preset_id)) + '">💼 見積を開く</button>' : '', refMenuItem(x),
+          j.kind === 'spot' && j.preset_id && j.data.split && splitsOf(j.preset_id).length > 1 && !idReadOnly('job', j.id) ? '<button type="button" role="menuitem" data-opt="splitmerge" data-id="' + id + '">📦 ほかの分納とまとめる（合わせ出荷）</button>' : '']) +
       '</div></li>' + undoHtml(x);
   }
   function quickDone(idAttr, btn) {
@@ -5175,7 +5251,7 @@
   //   🔁 レギュラー・🔗 見積なしの進行に後からつないだ見積も同じ（2026-12・ユーザーの選択 A＝最初に作った進行へ）。kind＝split／regular／link
   function mailJobOf(pid) {
     const sibs = splitsOf(pid); if (!sibs.length) return null;
-    const s1 = sibs.find(x => x.data && x.data.split === 1);
+    const s1 = sibs.find(x => x.data && x.data.split === 1) || sibs.find(x => x.data && Array.isArray(x.data.mergedFrom) && x.data.mergedFrom.some(m => m && m.split === 1));
     if (s1) return { id: s1.id, title: s1.title || '', kind: 'split' };
     const reg = sibs.find(x => x.kind === 'regular');
     const j = reg || sibs.slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))[0];

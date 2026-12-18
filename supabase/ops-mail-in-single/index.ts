@@ -654,8 +654,28 @@ function splitMoveCheck(from: string, to: string, job: any): string {
   return '';
 }
 // 移したメール・送ったメールに付ける印（新着の既読を見積のほうから引き継ぐ・チャットに一言出す）
-function splitMoveMail(mail: any, from: string, by: string, at: string): any {
-  return Object.assign({}, mail || {}, { splitMove: { from, by, at } });
+function splitMoveMail(mail: any, from: string, by: string, at: string, lbl?: string): any {
+  const sm: any = { from, by, at }; if (lbl) sm.lbl = String(lbl).slice(0, 80);
+  return Object.assign({}, mail || {}, { splitMove: sm });
+}
+// 📦 分納をまとめて 1 つの出荷に（2026-12・ユーザーの選択「新しい『分納1+2』を作る」）
+//   from＝まとめる分納（j:<id> を 2〜10 個）・to＝新しく作った進行（j:<id>）。どれも同じ見積（preset_id）の進行であること。
+//   jobs＝from と to の ops_jobs の行（id・preset_id・status・data）
+function splitMergeCheck(from: unknown, to: string, jobs: any[]): string {
+  const t = /^j:([0-9a-f-]{36})$/i.exec(String(to || ''));
+  if (!t || !Array.isArray(from) || from.length < 2 || from.length > 10) return 'bad_input';
+  const ids: string[] = [];
+  for (const f of from) { const m = /^j:([0-9a-f-]{36})$/i.exec(String(f || '')); if (!m || m[1] === t[1] || ids.includes(m[1])) return 'bad_input'; ids.push(m[1]); }
+  const by = new Map((jobs || []).map((j: any) => [String(j.id), j]));
+  const dst = by.get(t[1]); if (!dst) return 'no_case';
+  const pid = String(dst.preset_id || ''); if (!pid) return 'not_split';
+  for (const id of ids) { const j = by.get(id); if (!j) return 'no_case'; if (String(j.preset_id || '') !== pid) return 'not_split'; }
+  return '';
+}
+// まとめた分納（しまった進行・data.mergedInto）に届いたメールは、まとめた先の進行へ入れる。先の id（無ければ ''）
+function mergedIntoOf(job: any): string {
+  const to = job && job.status === 'archived' && job.data && job.data.mergedInto;
+  return to && /^[0-9a-f-]{36}$/i.test(String(to)) ? String(to) : '';
 }
 
 // ============================================================
@@ -1213,6 +1233,55 @@ async function splitMoveRequest(input: any, me: string, cj: (b: unknown, s?: num
   return cj({ ok: fail === 0, box: (fb || []).length > 0, moved: n, fail });
 }
 
+// 📦 分納をまとめて 1 つの出荷に（2026-12）：まとめる分納のチャットを新しい進行へ移す。新しい進行にまだアドレスが無ければ、
+//   最初に見つかった分納のアドレスを新しい進行へ付け替える。ほかの分納のアドレスはそのまま（届いたメールは mergedTarget で新しい進行へ）
+async function splitMergeRequest(input: any, me: string, cj: (b: unknown, s?: number) => Response): Promise<Response> {
+  const from: string[] = Array.isArray(input.from) ? input.from.map((x: unknown) => String(x || '')) : [];
+  const to = String(input.to || '');
+  const ids = from.concat([to]).map((x) => (/^j:([0-9a-f-]{36})$/i.exec(x) || [])[1]).filter(Boolean) as string[];
+  const { data: js } = ids.length ? await admin.from('ops_jobs').select('id,preset_id,status,data,title').in('id', ids) : { data: [] };
+  const bad = splitMergeCheck(input.from, to, (js || []) as any[]);
+  if (bad) return cj({ ok: false, error: bad }, bad === 'no_case' ? 404 : 400);
+  const titleOf = new Map(((js || []) as any[]).map((j) => ['j:' + j.id, String(j.title || '')]));
+  const now = new Date().toISOString();
+  const { data: tb } = await admin.from('ops_mailboxes').select('token').eq('target', to).limit(1);
+  let box = false;
+  if (!(tb || []).length) {
+    for (const f of from) {
+      const { data: fb } = await admin.from('ops_mailboxes').select('token').eq('target', f).limit(1);
+      if (!(fb || []).length) continue;
+      const { error } = await admin.from('ops_mailboxes').update({ target: to }).eq('target', f);
+      if (error) { log({ event: 'mail_split_merge_failed', where: 'box', message: String(error.message).slice(0, 200) }); return cj({ ok: false, error: 'db' }, 500); }
+      box = true; break;
+    }
+  }
+  let n = 0, fail = 0;
+  for (const f of from) {
+    const { data: rows, error: e1 } = await admin.from('ops_chat').select('id,kind,mail').eq('target', f).limit(2000);
+    if (e1) return cj({ ok: false, error: 'db' }, 500);
+    for (const r of (rows || []) as any[]) {
+      const upd: any = { target: to };
+      if (r.kind === 'mail' || r.kind === 'sent') upd.mail = splitMoveMail(r.mail, f, me, now, titleOf.get(f) || '');
+      const { error } = await admin.from('ops_chat').update(upd).eq('id', r.id);
+      if (error) fail++; else n++;
+    }
+  }
+  log({ event: 'mail_split_merged', from: from.length, box, rows: n, fail });
+  return cj({ ok: fail === 0, box, moved: n, fail });
+}
+// まとめた分納（しまった進行）のアドレスに届いたメールの行き先（3 段まで先をたどる）
+async function mergedTarget(t: string): Promise<string> {
+  let cur = t;
+  for (let i = 0; i < 3; i++) {
+    const m = /^j:([0-9a-f-]{36})$/i.exec(cur); if (!m) return cur;
+    const { data, error } = await admin.from('ops_jobs').select('status,data').eq('id', m[1]).limit(1);
+    const to = error ? '' : mergedIntoOf((data || [])[0]);
+    if (!to) return cur;
+    cur = 'j:' + to;
+  }
+  return cur;
+}
+
 // 🛑 支出上限・残高不足のときは、しばらく AI を休ませる（メールが届くたびに断られに行かない）。
 //   この関数が動いている間だけ覚えておく（作り直されたら 1 回だけ試して、また休む）。メールの受け取りは止めない。
 let _aiPauseUntil = 0, _aiPauseMsg = '';
@@ -1422,6 +1491,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   const target = String((input && input.target) || '');
   if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack' || input.op === 'famset')) return strayRequest(input, me, cj);
   if (input && input.op === 'splitmove') return splitMoveRequest(input, me, cj);
+  if (input && input.op === 'splitmerge') return splitMergeRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);
@@ -1469,6 +1539,8 @@ Deno.serve(async (req: Request) => {
   if (be) { console.error(JSON.stringify({ event: 'mail_box_lookup_failed', message: String(be.message).slice(0, 200) })); return json({ ok: false, error: 'db' }, 500); }
   const live = (boxes || []).filter((b: any) => b.active);
   if (!live.length) { log({ event: 'mail_unknown_address', n: tokens.length }); return json({ ok: true, ignored: 'unknown_address' }); }
+  // 📦 まとめた分納のアドレスに届いたメールは、まとめた先の進行へ（2026-12・失敗したら元の行き先のまま）
+  for (const b of live as any[]) { try { const t2 = await mergedTarget(b.target); if (t2 !== b.target) { log({ event: 'mail_merged_redirect' }); b.target = t2; } } catch (_e) { /* 元のまま */ } }
 
   const { data: team } = await admin.from('allowed_emails').select('email').limit(1000);
   const teamEmails = (team || []).map((r: any) => normAddr(r.email));
