@@ -116,6 +116,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('港のペアは積み地 → 揚げ地', leafs.includes('X社 > 佐藤 > 輸出 > 航空（AIR） > NARITA → SHANGHAI > 電子部品 = 1'), leafs);
   ok('空の値は（未設定）・スポットは区間から', leafs.includes('Y社 > （未設定） > 輸入 > 航空（AIR） > BANGKOK → NARITA > （未設定） = 1') && leafs.includes('Y社 > （未設定） > （未設定） > 海上（LCL） > （未設定） > （未設定） = 1'), leafs);
   ok('葉の行に状態・名前・開くボタン', await p.evaluate(() => { const c = document.querySelector('#opsRoot .oln-case'); return !!c.querySelector('.oln-st') && !!c.querySelector('.oln-ct') && !!c.querySelector('[data-opt="list"],[data-opt="job"]'); }));
+  // 件名をその場で直す（2026-12）：系譜の行の件名を押す → 入力欄 → Enter で保存
+  ok('系譜の件名は押せる字（.oln-ct.opt-ttl-b）', await p.evaluate(() => !!document.querySelector('#opsRoot .oln-case button.oln-ct.opt-ttl-b[data-opt="ttledit"]')));
+  const lc = await p.evaluate(() => { const b = document.querySelector('#opsRoot .oln-case button.oln-ct[data-src="quote"]'); const id = decodeURIComponent(b.dataset.id); b.click(); return id; }); await p.waitForTimeout(300);
+  ok('押すと系譜の行で入力欄に変わる', await p.evaluate(() => { const i = document.querySelector('#opsRoot .oln-case .opt-ttl-in'); return !!i && document.activeElement === i; }));
+  if (process.env.TTLSHOT) { await p.evaluate(() => document.querySelector('#opsRoot .opt-ttl-in').closest('.oln-cases').scrollIntoView({ block: 'center' })); await p.locator('#opsRoot .oln-cases:has(.opt-ttl-in)').screenshot({ path: process.env.TTLSHOT }); }
+  await p.fill('#opsRoot .opt-ttl-in', 'LOT36 合わせ出荷'); await p.press('#opsRoot .opt-ttl-in', 'Enter'); await p.waitForTimeout(900);
+  ok('Enter で案件名を保存し、系譜の件名も変わる', await p.evaluate(id => { const r = window.cloudGetAllRows().find(r => r.id === id); return !document.querySelector('#opsRoot .opt-ttl-in') && r.data.fields['qf-case-name'] === 'LOT36 合わせ出荷' && [...document.querySelectorAll('#opsRoot .oln-ct')].some(e => / \/ LOT36 合わせ出荷$/.test(e.textContent)); }, lc));
   await p.evaluate(() => document.querySelector('#opsRoot .oln-case [data-opt="list"]').click()); await p.waitForTimeout(500);
   ok('［☑ 開く］でチェックリスト', await p.evaluate(() => !document.getElementById('opmModal').hidden));
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);

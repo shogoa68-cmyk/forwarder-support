@@ -81,7 +81,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
             else if (st.op === 'update') {
               const hit = rows.filter(r => st.filters.every(f => f(r)) && !(t === 'quote_presets' && isLocked(r)));   // 編集ロック中は RLS で 0 行
               hit.forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.payload))));
-              data = hit.map(r => ({ id: r.id }));
+              data = hit.map(r => JSON.parse(JSON.stringify(r)));   // select('*') のように行ぜんぶを返す
               window.__writes.push({ t, op: 'update', n: hit.length });
             } else {
               data = rows.filter(r => st.filters.every(f => f(r))).map(r => JSON.parse(JSON.stringify(r)));
@@ -169,7 +169,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     return res.every(Boolean); }));
   if (W > 600) ok('進み具合の棒は全部同じ長さ', await p.evaluate(() => { const w = [...document.querySelectorAll('#opsRoot .opt-pbar')].map(b => Math.round(b.getBoundingClientRect().width)); return w.length >= 3 && w.every(x => x === w[0]); }));
   ok('レギュラーは「便 2（進行中 2）」と 1 つ目の枠に［＋ 便］（Design 61）', await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.dataset.src === 'regular'); return !!r && /便 2（進行中 2）/.test(r.textContent) && r.querySelector('.opt-a1 [data-opt="ship"]').textContent === '＋ 便'; }));
-  ok('お客様名は行の先頭に大きく（.opt-cust）', await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('上海向け')); const c = r && r.querySelector('.opt-cust'); return !!c && /株式会社サンプル商事/.test(c.textContent) && parseFloat(getComputedStyle(c).fontSize) >= 15 && parseFloat(getComputedStyle(c).fontSize) > parseFloat(getComputedStyle(r.querySelector('.opt-t b')).fontSize) && !/サンプル商事/.test(r.querySelector('.opt-main small').textContent); }));
+  ok('お客様名は行の先頭に大きく（.opt-cust）', await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('上海向け')); const c = r && r.querySelector('.opt-cust'); return !!c && /株式会社サンプル商事/.test(c.textContent) && parseFloat(getComputedStyle(c).fontSize) >= 15 && parseFloat(getComputedStyle(c).fontSize) > parseFloat(getComputedStyle(r.querySelector('.opt-t .opt-ttl')).fontSize) && !/サンプル商事/.test(r.querySelector('.opt-main small').textContent); }));
   ok('基幹REF# は案件の 2 行目に灰の字（REF# IMP…／未入力は「REF# 未入力」を押せる・橙の札はなし・Design 61）', await p.evaluate(() => { const rs = [...document.querySelectorAll('#opsRoot .opt-row')]; const j = rs.find(x => x.textContent.includes('展示会の機材')); const o = rs.find(x => x.textContent.includes('上海向け')); const f = j && j.querySelector('.opt-meta .opt-meta-ref'); return !!f && /REF# IMP2611001-00/.test(f.textContent) && !f.classList.contains('is-empty') && !!o.querySelector('.opt-meta button.opt-meta-ref.is-empty') && !o.querySelector('.opt-ref.is-empty') && !o.querySelector('.opt-custrow .opt-ref') && !/🆔/.test(j.querySelector('.opt-main small').textContent); }));
   // 未入力の REF# はその場で入力できる（形が違えば入力を続ける・正しければ保存して札に変わる）
   await p.evaluate(() => { const o = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('上海向け')); o.querySelector('button.opt-meta-ref.is-empty').click(); }); await p.waitForTimeout(200);
@@ -190,6 +190,22 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.press('#opsRoot .opt-ref-in', 'Escape'); await p.waitForTimeout(200);
   ok('Esc で入力をやめる（保存しない）', await p.evaluate(() => !document.querySelector('#opsRoot .opt-ref-in') && !window.__db.quote_presets.find(r => r.id === 'B6').data.fields['qf-core-ref']));
   ok('編集中の案件は「REF# 未入力」を押せない（文字だけ）', await p.evaluate(() => { const o = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('編集中の受注')); return !o || (!!o.querySelector('span.opt-meta-ref.is-empty') && !o.querySelector('button.opt-meta-ref')); }));
+  // 件名をその場で直す（2026-12）：見積の案件＝案件名だけ（頭の R-B1 は残す）・進行＝名前
+  ok('件名は押せる字（.opt-ttl-b）・編集中の案件は押せない', await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B1')); const lk = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('編集中の受注')); return !!r.querySelector('button.opt-ttl-b[data-opt="ttledit"]') && (!lk || (!lk.querySelector('button.opt-ttl-b') && !!lk.querySelector('b.opt-ttl'))); }));
+  await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B1')); r.querySelector('.opt-ttl-b').click(); }); await p.waitForTimeout(200);
+  const te = await p.evaluate(() => { const i = document.querySelector('#opsRoot .opt-ttl-in'); return i ? { v: i.value, f: document.activeElement === i, pre: (document.querySelector('#opsRoot .opt-ttl-pre') || {}).textContent } : null; });
+  ok('押すと入力欄に変わり、焦点が入る・頭の見積番号は入力の外（R-B1 /）・中身は案件名', !!te && te.f && te.v === '輸出FCL案件' && te.pre === 'R-B1 /', te);
+  await p.press('#opsRoot .opt-ttl-in', 'Escape'); await p.waitForTimeout(200);
+  ok('Esc でやめる（保存しない）', await p.evaluate(() => !document.querySelector('#opsRoot .opt-ttl-in') && !window.__db.quote_presets.find(r => r.id === 'B1').data.fields['qf-case-name']));
+  await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B1')); r.querySelector('.opt-ttl-b').click(); }); await p.waitForTimeout(200);
+  await p.fill('#opsRoot .opt-ttl-in', 'LOT36 東京→釜山 FCL'); await shot('ttl-edit', '#opsRoot .opt-row:has(.opt-ttl-in)'); await p.press('#opsRoot .opt-ttl-in', 'Enter'); await p.waitForTimeout(900);
+  const tq = await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B1')); return { f: window.__db.quote_presets.find(r => r.id === 'B1').data.fields['qf-case-name'], ref: window.__db.quote_presets.find(r => r.id === 'B1').data.fields['qf-ref'], t: r && r.querySelector('.opt-ttl').textContent, open: !!document.querySelector('#opsRoot .opt-ttl-in') }; });
+  ok('Enter で保存：案件名（qf-case-name）だけ変わり、件名は「R-B1 / 新しい名前」', tq.f === 'LOT36 東京→釜山 FCL' && tq.ref === 'R-B1' && tq.t === 'R-B1 / LOT36 東京→釜山 FCL' && !tq.open, tq);
+  await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('展示会の機材')); r.querySelector('.opt-ttl-b').click(); }); await p.waitForTimeout(200);
+  await p.fill('#opsRoot .opt-ttl-in', '   '); await p.click('#opsRoot .opt-ttl-edit [data-opt="ttlsave"]'); await p.waitForTimeout(400);
+  ok('進行の名前は空にできない（入力を続ける）', await p.evaluate(() => !!document.querySelector('#opsRoot .opt-ttl-in') && window.__db.ops_jobs.find(j => j.id === 'J1').title === '展示会の機材 返送'));
+  await p.fill('#opsRoot .opt-ttl-in', '展示会の機材 返送（上海）'); await p.click('#opsRoot .opt-ttl-edit [data-opt="ttlsave"]'); await p.waitForTimeout(900);
+  ok('［保存］で進行の名前（ops_jobs.title）を直す', await p.evaluate(() => !document.querySelector('#opsRoot .opt-ttl-in') && window.__db.ops_jobs.find(j => j.id === 'J1').title === '展示会の機材 返送（上海）' && [...document.querySelectorAll('#opsRoot .opt-row .opt-ttl')].some(e => e.textContent === '展示会の機材 返送（上海）')));
   ok('「未着手」の文字は出さない', await p.evaluate(() => !/未着手/.test(document.getElementById('opsRoot').textContent)));
   // ［次を完了］→ 元に戻す
   await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B1')); r.querySelector('[data-opt="next"]').click(); });

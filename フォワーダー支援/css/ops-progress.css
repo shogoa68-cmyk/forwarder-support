@@ -178,7 +178,7 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .ops-card { grid-column: 2 / sp
 .opt-warn { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: #fff6ea; color: #7a3d05; font-size: var(--text-sm, 13px); line-height: var(--lh-body, 1.7); }
 .opt-warn code { background: rgba(0, 0, 0, .06); padding: 0 4px; border-radius: 4px; }
 .opt-t { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.opt-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt-t b, .opt-t .opt-ttl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opt-kind { flex: none; padding: 1px 8px; border-radius: 999px; font-size: var(--text-xs, 12px); font-weight: 700; white-space: nowrap; }
 .opt-kind-quote { background: #e3edfb; color: #1d4f9c; }
 .opt-kind-spot { background: #fdebd3; color: #8a4407; }
@@ -715,7 +715,7 @@ body.opm-dragging, body.opm-dragging * { cursor: grabbing !important; user-selec
   #tab-ops .opt-l-long { display: none; } #tab-ops .opt-l-short { display: inline; }
   /* 案件名は 2 行まで（番号だけにならないように） */
   #tab-ops .opt-t { flex-wrap: wrap; }
-  #tab-ops .opt-t b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  #tab-ops .opt-t b, #tab-ops .opt-t .opt-ttl { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   #tab-ops .opt-main small { white-space: normal; }
   #tab-ops .opt-undo { flex-wrap: wrap; border: 1px solid #b7e1c6; border-radius: 10px; margin-top: -6px; }
   #tab-ops .opt-undo-b { min-height: 40px; }
@@ -830,7 +830,7 @@ body.hf-t-ops:not(#hfz):not([data-ops-from="quote"]) #backToQuoteFab { display: 
 #tab-ops .opt-cust { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--text-lg, 16px); font-weight: 700; line-height: 1.35; color: #1d3f7a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #tab-ops .opt-cust-ico { flex: none; font-size: 14px; }
 #tab-ops .opt-cust.is-none { font-size: var(--text-sm, 13px); font-weight: 400; color: var(--text-sub, #98a2b3); }
-#tab-ops .opt-main .opt-t b { font-weight: 600; font-size: var(--text-sm, 13px); color: var(--text-md, #475467); }
+#tab-ops .opt-main .opt-t b, #tab-ops .opt-main .opt-t .opt-ttl { font-weight: 600; font-size: var(--text-sm, 13px); color: var(--text-md, #475467); }
 #tab-ops .opt-row.is-all .opt-cust { color: var(--text-md, #475467); }
 @media (max-width: 600px) {
   #tab-ops .opt-cust { font-size: var(--text-lg, 17px); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -1406,3 +1406,18 @@ body.omn-on #fbQuickFab, body.omn-on #fbFabHint, body.omn-on #fbHelpCard { displ
 .oid-repw-si { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0 4px; padding: 8px 10px; border: 1px solid #b7d3c4; border-radius: 6px; background: #f2faf5; font-size: var(--text-sm, 13px); cursor: pointer; flex-wrap: wrap; }
 .oid-repw-si input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; }
 .oid-repw-si small { color: #475467; flex-basis: 100%; padding-left: 26px; }
+/* 件名をその場で直す（2026-12）：件名は押せる字（見た目は今までどおり・乗せると点線と ✎）→ 押すと入力欄 */
+.opt-ttl-b { appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: text; border-radius: 4px; min-width: 0; max-width: 100%; }
+.opt-t .opt-ttl-b { font-weight: 600; }
+.opt-ttl-b:hover, .opt-ttl-b:focus-visible { text-decoration: underline dotted #98a2b3; text-underline-offset: 3px; background: #f5f8fd; }
+.opt-ttl-b:hover::after { content: ' ✎'; color: #98a2b3; font-weight: 400; }
+.opt-ttl-edit { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
+.opt-ttl-edit .opt-btn { flex: none; padding: 4px 10px; }
+.opt-ttl-pre { flex: none; color: #667085; font-size: var(--text-sm, 13px); font-weight: 600; }
+.opt-ttl-in { flex: 1 1 160px; min-width: 80px; max-width: 520px; height: 32px; padding: 4px 8px; border: 1px solid #2f5fb3; border-radius: 6px; font: inherit; font-size: var(--text-sm, 13px); background: #fff; color: var(--text, #1d2939); }
+.opt-ttl-in:focus { outline: 2px solid rgba(47, 95, 179, .25); outline-offset: 1px; }
+@media (pointer: coarse) { .opt-ttl-in { height: 44px; font-size: 16px; } .opt-ttl-edit .opt-btn { min-height: 44px; } }
+/* 一覧の行は案件の列がせまいので、直している間だけ入力欄を 1 行ぶんの幅に（札は上の行に残る） */
+.opt-t:has(.opt-ttl-edit) { flex-wrap: wrap; }
+.opt-t .opt-ttl-edit { flex: 1 0 100%; }
+.opt-t .opt-ttl-in { flex: 1 1 200px; }
