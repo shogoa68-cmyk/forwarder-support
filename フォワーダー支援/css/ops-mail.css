@@ -830,3 +830,7 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 .omc-case { flex: 0 0 auto; font-size: 12px; white-space: nowrap; padding: 2px 0; }
 .omc-case[hidden] { display: none; }
 @media (pointer: coarse) { .omc-case { padding: 8px 4px; margin: -6px 0; } }
+/* 🏢 担当者の登録で、マスターに無い会社をその場で登録（2026-12） */
+.omc-reg .omc-reg-co input { min-width: 220px; }
+.omc-reg .omc-reg-warn { color: #8a4407; }
+.omc-reg .omc-reg-draft { color: #667085; }
