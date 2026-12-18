@@ -52,6 +52,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       };
       if (arg.oc) db.ops_chat = arg.oc;
       if (arg.qc) db.quote_comments = arg.qc;
+      if (arg.as) db.app_settings = arg.as;
       Object.assign(db.quote_presets[0].data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
       Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）' });
       window.__iso = iso;
@@ -101,7 +102,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
         storage: { from: bk => ({ upload: async (path, f) => { (window.__obj = window.__obj || []).push({ bk, path, size: f && f.size }); return { error: null }; }, remove: async ps => { window.__obj = (window.__obj || []).filter(o => !ps.includes(o.path)); return { error: null }; }, createSignedUrls: async () => ({ data: [], error: null }), download: async path => ({ data: new Blob(['x'], { type: 'application/pdf' }), error: null }), createSignedUrl: async (path, sec, o) => { (window.__signed = window.__signed || []).push({ path, dl: !!(o && o.download) }); return { data: { signedUrl: 'http://127.0.0.1:1/' + path }, error: null }; } }) },
       };
       window.supabase = { createClient: () => client };
-    }, { missing: opts.missing || [], md: opts.md || [], oc: opts.oc || null, qc: opts.qc || null });
+    }, { missing: opts.missing || [], md: opts.md || [], oc: opts.oc || null, qc: opts.qc || null, as: opts.as || null });
     await ctx.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
     const p = await ctx.newPage();
     const errs = [];
@@ -1168,6 +1169,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('新着（表なし）：読んだ記録はこの端末に残す', await B.p.evaluate(() => { const o = JSON.parse(localStorage.getItem('opsMailRead_v1') || '{}'); return !!o['q:B1'] && !!o['*base']; }) && (await B.p.evaluate(() => document.getElementById('hdrNewMailBtn').textContent)) === '✉ 新着 1');
     ok('ページのエラーなし（新着・表なし）', B.errs.length === 0, B.errs);
     await B.ctx.close();
+    // 自社のドメインのメール（自分たちが Outlook から CC で送ったもの）は、チャットを開く前から新着に数えない（2026-12・開き直すと新着に戻っていた）
+    {
+      const O = await open({ oc: oc.concat([N('N9', 'q:B1', 's-yamada@own.co.jp', ago(15))]), as: [{ key: 'own_mail', value: { domains: ['own.co.jp'], addrs: [] } }] });
+      await O.p.evaluate(() => window.opsNewRefresh()); await O.p.waitForTimeout(500);
+      ok('自社のドメイン：チャットを開く前から新着に数えない', (await O.p.evaluate(() => document.getElementById('hdrNewMailBtn').textContent)) === '✉ 新着 3', await O.p.evaluate(() => document.getElementById('hdrNewMailBtn').textContent));
+      await O.ctx.close();
+    }
     // 読んだ記録を読み込めなかった・0 件で返ってきたとき（2026-12・既読のメールが何度も新着に戻っていた）
     const D = await open({ oc }); const DP = D.p;
     const DT = () => DP.evaluate(() => document.getElementById('hdrNewMailBtn').textContent);

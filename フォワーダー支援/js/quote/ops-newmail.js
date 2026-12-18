@@ -121,6 +121,8 @@
     try {
       if (!S.reads || Date.now() - S.readsAt > 5 * 60e3) await loadReads();   // ほかの端末で読んだ分も 5 分ごとに取り込む
       if (!S.reads || !(S.reads[BASE] || S.local)) { paint(); return; }   // 読んだ記録がまだ分からない間は、新着を数え直さない
+      // 自社のドメイン（チームの設定 own_mail）を先に読む。以前はチャットを開くまで読まず、開き直した直後は自分たちが CC で送ったメールまで新着・急ぎに数えていた（2026-12）
+      if (typeof window.opsOwnMailLoad === 'function') { try { await window.opsOwnMailLoad(); } catch (e) { /* 読めなくても続ける */ } }
       const rows = await loadMails(); if (!rows) { paint(); return; }
       // チームのだれかが対応した（handled／急ぎの urgent_ack）メールは、ほかの人の新着からも外す（2026-12 ユーザーの判断・印はチャットに残る）
       // ［未読に戻す］を押したメール（'!<id>' の時刻がその案件を読んだ時刻より新しい）も新着に数える
