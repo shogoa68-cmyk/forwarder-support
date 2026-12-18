@@ -216,11 +216,12 @@
   function kindSel(f, id) {
     return '<label>種類 <select id="' + id + '">' + ['customer', 'agent', 'sv'].map(k => '<option value="' + k + '"' + (k === f ? ' selected' : '') + '>' + KIND[k].ic + ' ' + KIND[k].t + '</option>').join('') + '</select></label>';
   }
+  const NEW_CO = '__newco';   // 担当者の登録で「マスターに無い会社」を選んだとき（2026-12・ユーザー依頼）
   function formHtml(F) {
     if (F.type === 'contact') {
       const list = companies(F.field);
       return '<div class="maddr-form" role="group" aria-label="担当者として登録"><b>' + esc(F.addrs[0]) + ' を担当者として登録</b>' + kindSel(F.field, 'maddrFKind') +
-        '<label>会社 <select id="maddrFCo">' + (list.length ? list.map(v => '<option value="' + esc(v) + '"' + (v === F.company ? ' selected' : '') + '>' + esc(v) + '</option>').join('') : '<option value="">（この種類のマスターがありません）</option>') + '</select></label>' +
+        '<label>会社 <select id="maddrFCo">' + (list.length ? list.map(v => '<option value="' + esc(v) + '"' + (v === F.company ? ' selected' : '') + '>' + esc(v) + '</option>').join('') : '<option value="">（この種類のマスターがありません）</option>') + '<option value="' + NEW_CO + '">＋ マスターに無い会社を登録…</option></select></label>' +
         '<label>名前 <input type="text" id="maddrFName" maxlength="60" value="' + esc(F.name || '') + '"></label>' +
         '<span class="maddr-form-acts"><button type="button" class="maddr-btn is-pri" data-ma="fsave"' + (list.length ? '' : ' disabled') + '>登録する</button><button type="button" class="maddr-btn is-link" data-ma="fclose">やめる</button></span>' +
         '<small>マスターの「担当者」に入ります。次から、このアドレスのメールは「' + KIND[F.field].t + '：会社名 名前」と分かります。</small></div>';
@@ -368,22 +369,37 @@
     }
     const people = F.addrs.map((a, i) => ({ email: a, name: String(F.names[i] || '').trim() })).filter((p, i) => F.pick[i]);
     if (!people.length) { toast('担当者を 1 人以上選んでください', 'warn'); return; }
-    const exists = isMaster(F.field, co);
+    const r = await registerCompany(F.field, co, people, '✉ メールアドレスの管理から');
+    if (r === 'requested') people.forEach(p => st.requested.add(p.email));
+    if (r) { st.form = null; render(); }
+  }
+  // マスターに無い会社を登録して担当者を入れる（承認制のメンバーは申請＝承認されると担当者も入る）。
+  //   戻り値：'requested'（申請した）／'added'（新しく登録した）／'contact'（もうある会社に担当者を足した）／''（できなかった）
+  //   ✉ メールアドレスのタブと、案件チャットの［担当者として登録する］（ops-mail.js）が使う
+  async function registerCompany(field, co, people, from) {
+    co = String(co || '').trim(); if (!co || !people.length) return '';
+    const exists = isMaster(field, co);
     if (!exists && typeof window.statsIsApprovalOn === 'function' && window.statsIsApprovalOn()) {
-      const contacts = people.map(p => ({ name: p.name, phone: '', email: p.email, other: '' }));
-      const ok = typeof window.statsMasterRequest === 'function' && await window.statsMasterRequest(F.field, co, null, { details: { contacts }, note: '✉ メールアドレスの管理から（' + people.map(p => p.email).join(', ') + '）' });
-      if (ok) { people.forEach(p => st.requested.add(p.email)); st.form = null; render(); }
-      return;
+      const contacts = people.map(p => ({ name: p.name || '', phone: '', email: p.email, other: '' }));
+      const ok = typeof window.statsMasterRequest === 'function' && await window.statsMasterRequest(field, co, null, { details: { contacts }, note: (from || '') + '（' + people.map(p => p.email).join(', ') + '）' });
+      return ok ? 'requested' : '';
     }
     if (!exists) {
-      if (typeof window.statsEnsureMaster === 'function') await window.statsEnsureMaster(F.field, co);
-      if (!isMaster(F.field, co)) { toast('マスターに登録できませんでした', 'warn'); return; }
+      if (typeof window.statsEnsureMaster === 'function') await window.statsEnsureMaster(field, co);
+      if (!isMaster(field, co)) { toast('マスターに登録できませんでした', 'warn'); return ''; }
     }
-    if (await addContacts(F.field, co, people)) {
-      toast((exists ? '担当者に登録しました：' : '＋ ' + KIND[F.field].t + 'のマスターに登録しました：') + co + '（' + people.length + ' 人）');
-      st.form = null; render();
-    }
+    if (!(await addContacts(field, co, people))) return '';
+    toast((exists ? '担当者に登録しました：' : '＋ ' + KIND[field].t + 'のマスターに登録しました：') + co + '（' + people.length + ' 人）');
+    return exists ? 'contact' : 'added';
   }
+  window.maddrRegisterCompany = registerCompany;
+  window.maddrIsMaster = isMaster;
+  window.maddrNeedsRequest = () => typeof window.statsIsApprovalOn === 'function' && window.statsIsApprovalOn();
+  // 会社名の下書き：そのメールの署名 → ドメイン（フリーメールはドメインから作らない）
+  window.maddrGuessCompany = function (body, email) {
+    const dom = domOf(email);
+    return pickCompanyLine(body, dom) || (dom && !isFree(dom) ? guessFromDomain(dom) : '');
+  };
   function readForm() {
     const F = st.form; if (!F) return;
     const k = $('maddrFKind'); if (k) F.field = k.value;
@@ -447,6 +463,9 @@
       readForm();
       const F = st.form; if (F && F.type === 'contact') { const l = companies(F.field); if (!l.includes(F.company)) F.company = l[0] || ''; }
       render();
+    } else if (e.target.id === 'maddrFCo' && st.form && st.form.type === 'contact' && e.target.value === NEW_CO) {
+      const F = st.form, x = classify(st.rows.find(y => y.addr === F.addrs[0]) || { addr: F.addrs[0] });
+      openForm('newco', F.key, F.addrs, Object.assign({}, x, { kind: F.field, company: '' }));
     } else if (e.target.id === 'maddrFCo' && st.form && st.form.type === 'newco') { readForm(); render(); }
   }
   function onInput(e) {
