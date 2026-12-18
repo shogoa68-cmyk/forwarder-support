@@ -764,7 +764,7 @@
         ? '<button type="button" class="opm-ptab opm-ptab-chat" data-omc="open" data-t="' + esc(curTarget() || '') + '" data-title="' + esc($('opmSub').textContent || '') + '" data-v="mail" title="この案件のメールとチャットを開く">' + t[1] + '</button>'
         : '<button type="button" role="tab" class="opm-ptab' + (ptab === t[0] ? ' is-on' : '') + '" data-opm="ptab" data-v="' + t[0] + '" aria-selected="' + (ptab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>';
     h += '<div class="opm-2col" data-ptab="' + ptab + '"><div class="opm-main">' + main + '</div><aside class="opm-side" aria-label="この案件の状況">' + side + '</aside></div>';
-    if (!isJob) h += '<details class="opm-more"' + (_cur.moreOpen ? ' open' : '') + '><summary>基幹 ID・手がかり・船会社のリンク</summary>' + idSecHtml('case', _cur.id) + '</details>';
+    if (!isJob) h += '<details class="opm-more"' + (_cur.moreOpen ? ' open' : '') + '><summary>基幹 ID・手がかり・船会社のリンク' + (idLegs('case', _cur.id).some(L => refMarkOf('case', _cur.id, L.n, L.val)) ? ' <span class="o-refai is-sum">🤖 メールから読んだ REF#・確認待ち</span>' : '') + '</summary>' + idSecHtml('case', _cur.id) + '</details>';
     h += '<div class="opm-foot">' + (ro ? '' : '<button type="button" class="opm-link" data-opm="reset">ひな形から作り直す…</button>') +
       '<button type="button" class="opm-link" data-opm="list">📦 進行管理で一覧を見る</button>' +
       '<button type="button" class="opm-btn opm-btn-pri" data-opm="close">閉じる</button></div>';
@@ -3595,19 +3595,24 @@
           '<button type="button" class="opt-btn opt-btn-pri opt-ref-ok" data-opt="refsave"' + at + '>保存</button><button type="button" class="opt-btn" data-opt="refcancel">やめる</button>' +
           (ID_MASK && ID_RE ? (r => '<span class="oid-fmt ' + r[1] + '">' + r[0] + '</span>')(idFmtHint(TAB.refVal)) : '') + '</span>';
       }
-      if (L.val) return '<span class="opt-ref" title="基幹 REF#（サイバーポートの取引名）">' + lb + 'REF# ' + esc(normId(L.val)) + '</span>' + cpMarkHtml(L.val);
+      if (L.val) return '<span class="opt-ref" title="基幹 REF#（サイバーポートの取引名）">' + lb + 'REF# ' + esc(normId(L.val)) + '</span>' + refAiChip(kind, x.id, L) + cpMarkHtml(L.val);
       return ro ? '<span class="opt-ref is-empty" title="基幹 REF# はまだ入っていません">' + lb + 'REF# 未入力</span>'
         : '<button type="button" class="opt-ref is-empty" data-opt="refedit"' + at + ' title="押すと基幹 REF# をここで入力できます">' + lb + 'REF# 未入力 ✎</button>';
     }).join('');
   }
   // 案件の 2 行目（輸送モードの横）の REF#：12px の灰の字。未入力は押すとその場で入力（Design 61・2）
+  // 🤖 メールから読んだ REF#（まだ人が確かめていない）の小さな印（2026-12）
+  function refAiChip(kind, id, L) {
+    const mk = refMarkOf(kind, id, L.n, L.val);
+    return mk ? '<span class="o-refai" title="' + esc('メールから自動で入れた番号です（確認待ち）。' + (mk.subj ? '件名：' + mk.subj : '')) + '">🤖</span>' : '';
+  }
   function metaRef(x) {
     const kind = refKind(x), legs = idLegs(kind, x.id); if (!legs.length) return '';
     if (legs.some(L => TAB.refEdit === refKey(x, L.n))) return '<span class="opt-meta-ref is-edit">' + refHtml(x) + '</span>';
     const ro = idReadOnly(kind, x.id), idA = esc(encodeURIComponent(x.id));
     return legs.map(L => {
       const lb = L.label ? L.label + ' ' : '';
-      if (L.val) return ' · <span class="opt-meta-ref" title="基幹 REF#（サイバーポートの取引名）">' + esc(lb) + 'REF# ' + esc(normId(L.val)) + '</span>' + cpMarkHtml(L.val);
+      if (L.val) return ' · <span class="opt-meta-ref" title="基幹 REF#（サイバーポートの取引名）">' + esc(lb) + 'REF# ' + esc(normId(L.val)) + '</span>' + refAiChip(kind, x.id, L) + cpMarkHtml(L.val);
       return ro ? ' · <span class="opt-meta-ref is-empty">' + esc(lb) + 'REF# 未入力</span>'
         : ' · <button type="button" class="opt-meta-ref is-empty" data-opt="refedit" data-kind="' + kind + '" data-id="' + idA + '" data-n="' + L.n + '" title="押すと基幹 REF# をここで入力できます">' + esc(lb) + 'REF# 未入力</button>';
     }).join('');
@@ -4360,6 +4365,8 @@
       h += '<div class="oid-row">' + (L.label ? '<span class="oid-l">' + L.label + (L.dir ? '<small>' + DIR_LBL[L.dir] + '</small>' : '') + '</span>' : '') +
         '<input type="text" class="oid-in" data-oid-n="' + L.n + '" maxlength="40" autocomplete="off" spellcheck="false" inputmode="latin" value="' + esc(L.val) + '" data-dir="' + (L.dir || '') + '" placeholder="' + esc(ID_EX ? '例）' + (ID_MASK ? idExFor(L.dir) : ID_EX) : '基幹システムの番号') + '" aria-label="基幹 ID' + (L.label ? '（' + L.label + '）' : '') + '"' + (ro ? ' disabled' : '') + '>' +
         (ws ? '<span class="oid-st ' + ws[1] + '">' + ws[0] + '</span>' : L.val ? '<span class="oid-st is-none">サイバーポート未登録</span>' : '') +
+        (mk => mk ? '<span class="oid-ai" title="' + esc('メール：' + (mk.subj || '（件名なし）') + (mk.at ? '　' + String(mk.at).slice(0, 16).replace('T', ' ') : '')) + '">🤖 ' + (mk.how === 'sent' ? 'チャットから送ったメール' : 'メール') + (mk.from ? '（' + esc(mk.from) + '）' : '') + 'から読みました' +
+          (ro ? '' : '<button type="button" class="opm-link" data-oid="aiok" data-n="' + L.n + '">✓ 確かめた</button><button type="button" class="opm-link" data-oid="aiundo" data-n="' + L.n + '">元に戻す</button>') + '</span>' : '')(refMarkOf(kind, id, L.n, L.val)) +
         (L.val && !ro ? '<button type="button" class="opm-btn" data-oid="check" data-n="' + L.n + '">🛰 サイバーポートで確認</button>' : '') +
         (!ro && ID_MASK && ID_RE ? (r => '<span class="oid-fmt ' + r[1] + '">' + r[0] + '</span>')(idFmtHint(L.val)) : '') + '</div>';
       // 手がかり・SI は REF# がまだ決まっていなくても入れられる（2026-12 ユーザー依頼）。見るだけのときは入っている分だけ
@@ -4570,7 +4577,10 @@
     if (v) { const o = idOwner(v, kind, id, n); if (o) { toast('⚠️ この ID は ' + o + ' で使われています', 'warn', 5000); idRerender(); return; } }
     if (_idp && _idp.kind === kind && _idp.id === id && _idp.n === n) _idp = null;
     let ok;
-    if (kind === 'case') {
+    const aiMk = refMarkOf(kind, id, n, L.val);
+    if (aiMk) {   // 🤖 メールから入れた番号を人が直した・消した → 印を外す（消したときは、同じ番号をもう入れない）
+      ok = await refWrite(kind, id, n, v, null, v ? null : [normId(L.val)], v ? '🆔 基幹 ID' + (L.label ? '（' + L.label + '）' : '') + 'を「' + v + '」にしました' : '');
+    } else if (kind === 'case') {
       ok = await saveFields(id, { [n === 2 ? 'qf-core-ref2' : 'qf-core-ref']: v }, v ? '🆔 基幹 ID' + (L.label ? '（' + L.label + '）' : '') + 'を「' + v + '」にしました' : '');
     } else {
       const j = jobById(id), d = jobData(j); d[n === 2 ? 'coreId2' : 'coreId'] = v; ok = await saveJob(id, { data: d });
@@ -4668,6 +4678,11 @@
     const sec = b.closest('.oid-sec'); if (!sec) return;
     const kind = sec.dataset.oidKind, id = sec.dataset.oidId, a = b.dataset.oid;
     if (a === 'check') idCheck(kind, id, +b.dataset.n);
+    else if (a === 'aiundo' || a === 'aiok') {   // 🤖 メールから入れた REF#：［元に戻す］＝空に戻してこの番号はもう入れない／［✓ 確かめた］＝印だけ外す
+      const n = +b.dataset.n, L = idLegs(kind, id).find(x => x.n === n); if (!L || !refMarkOf(kind, id, n, L.val)) return;
+      const v = normId(L.val), undo = a === 'aiundo';
+      Promise.resolve(refWrite(kind, id, n, undo ? '' : L.val, null, undo ? [v] : null, undo ? '↩ メールから読んだ基幹 REF#「' + v + '」を元に戻しました' : '')).then(ok => { if (ok) toast(undo ? '基幹 REF# を空に戻しました（この番号は、もう自動では入れません）' : '✓ 確かめました', 'success', 3000); idRerender(); });
+    }
     else if (a === 'cancel') { _idp = null; idRerender(); }
     else if (a === 'watch') idWatch(sec);
     else if (a === 'cpcreate') idCreate(kind, id, _idp ? _idp.n : 0);
@@ -5014,10 +5029,99 @@
         if (k) { delete AIM.fail[row.id]; n += k; } else AIM.fail[row.id] = 'err';
       }
     } catch (e) { /* 読み取りに失敗しても、画面は止めない */ }
+    try { await refSyncRun(); } catch (e) { /* 何もしない */ }   // 🆔 メールから基幹 REF#
     if (n >= 1) { toast('🤖 メールから AI が、作業カードに ' + Math.floor(n) + ' か所入れました（🤖 の札＝確認待ち）', 'success', 4500); renderBand(); renderTab(); }
     try { document.dispatchEvent(new CustomEvent('ops:ai-synced')); } catch (e) { /* 何もしない */ }   // チャットの表示（入れています…）を更新
   }
   window.opsAiSync = () => aiSync(true);
+  // ---------- 🆔 メールから基幹 REF# を読む（2026-12・ユーザーの選択「空なら自動で入れる（印つき）」） ----------
+  //   チームはお客様へのメールの件名・本文に REF# を書いて渡している → 自社のメール（チャットから送った・Outlook で案件アドレスを CC）と、
+  //   お客様の返信の件名（Re: …EXP2612345-00）から、決まった形（ID_RE）の文字を探す。AI は使わない。
+  //   入れるのは：REF# が空の欄だけ（人の値は上書きしない）・向き（EXP＝輸出／IMP＝輸入）が合う欄だけ・ほかの案件で使っていない番号だけ・
+  //   1 つの欄に候補が 2 つ以上なら入れない・差出人がチーム（sent／自社）か、だれか分かって送信元を確認済み（aiAutoOk）のメールだけ。
+  //   入れた欄には 🤖 の印と根拠（どのメール）を残し（見積＝fields 'qf-core-ref-ai'（JSON）／進行＝data.coreRefAi）、［元に戻す］で消せる。
+  //   戻した番号・人が消した番号は rej に入れ、同じメールからもう一度は入れない。
+  const REFM = { at: 0, busy: false };
+  function refScanRe() {
+    if (!ID_RE) return null;
+    const src = ID_RE.source.replace(/^\^/, '').replace(/\$$/, '');
+    return new RegExp('(?:^|[^A-Z0-9])(' + src + ')(?![0-9A-Z])', 'g');
+  }
+  // メールの文から REF# を拾う：件名と、引用（>・-----Original Message-----・On … wrote: など）より前の本文
+  function refsInMail(subject, body) {
+    const re = refScanRe(); if (!re) return [];
+    let b = String(body || '');
+    const cut = b.search(/^(>|-{2,}\s*(Original Message|元のメッセージ|Forwarded message)|From:\s|差出人:\s|On .+wrote:|.+さんは書きました)/mi);
+    if (cut >= 0) b = b.slice(0, cut);
+    const txt = (String(subject || '') + '\n' + b).normalize('NFKC').toUpperCase().replace(/[\u2010-\u2015\u2212\u30fc\uff70]/g, '-');
+    const out = new Set(); let m; re.lastIndex = 0;
+    while ((m = re.exec(txt))) out.add(normId(m[1]));
+    return [...out];
+  }
+  function refAiOf(kind, id) {
+    try {
+      if (kind === 'case') { const r = rowById(id), v = r && r.data && r.data.fields && r.data.fields['qf-core-ref-ai']; return v ? (typeof v === 'string' ? JSON.parse(v) : v) : {}; }
+      const j = jobById(id); return (j && j.data && j.data.coreRefAi) ? JSON.parse(JSON.stringify(j.data.coreRefAi)) : {};
+    } catch (e) { return {}; }
+  }
+  const refMarkOf = (kind, id, n, val) => { const a = refAiOf(kind, id)[n]; return a && val && normId(a.v) === normId(val) ? a : null; };
+  // 1 つの欄に書く（mark＝🤖 の印・null で外す、rej＝入れない番号を足す）
+  async function refWrite(kind, id, n, v, mark, rej, comment) {
+    const ai = refAiOf(kind, id);
+    if (mark) ai[n] = mark; else delete ai[n];
+    if (rej) ai.rej = [...new Set((ai.rej || []).concat(rej))].slice(-20);
+    if (kind === 'case') return saveFields(id, { [n === 2 ? 'qf-core-ref2' : 'qf-core-ref']: v, 'qf-core-ref-ai': JSON.stringify(ai) }, comment || '');
+    const j = jobById(id); if (!j) return false;
+    const d = jobData(j); d[n === 2 ? 'coreId2' : 'coreId'] = v; d.coreRefAi = ai;
+    return saveJob(id, { data: d });
+  }
+  // 1 通のメールから、入れる欄と番号を決める（入れないときは null）
+  function refPlan(kind, id, ids) {
+    const legs = idLegs(kind, id); if (!legs.length) return [];
+    const rej = new Set((refAiOf(kind, id).rej || []).map(normId));
+    const plan = [];
+    for (const L of legs) {
+      if (normId(L.val)) continue;   // 人（または前に）入れた番号は上書きしない
+      const c = ids.filter(v => !rej.has(v) && (!L.dir || !idDir(v) || idDir(v) === L.dir) && !idOwner(v, kind, id, L.n) && !legs.some(o => normId(o.val) === v));
+      if (c.length === 1 && !plan.some(p => p.v === c[0])) plan.push({ n: L.n, v: c[0], label: L.label });
+    }
+    return plan;
+  }
+  async function refLoad(targets) {
+    const c = client(); if (!c || !targets.length) return [];
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const { data, error } = await c.from('ops_chat').select('id,target,kind,body,mail,created_at').in('kind', ['mail', 'sent']).in('target', targets.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: true }).limit(500);
+    return error ? [] : (data || []);
+  }
+  // REF# が空の欄がある案件・進行の、届いた・送ったメールを読んで入れる。返り値＝入れた数
+  async function refSyncRun() {
+    if (REFM.busy || !ID_RE) return 0;
+    REFM.busy = true; let n = 0;
+    try {
+      const want = new Map();   // target → { kind, id }
+      rowsAll().forEach(r => { if (isTarget(r) && idLegs('case', r.id).some(L => !normId(L.val))) want.set('q:' + r.id, { kind: 'case', id: r.id }); });
+      JOBS.list.forEach(j => { if (j.status !== 'archived' && idLegs('job', j.id).some(L => !normId(L.val))) want.set('j:' + j.id, { kind: 'job', id: j.id }); });
+      if (!want.size) return 0;
+      const rows = await refLoad([...want.keys()]);
+      for (const row of rows) {
+        const w = want.get(String(row.target || '').split(':').slice(0, 2).join(':')); if (!w) continue;
+        if (row.kind === 'mail' && !aiAutoOk(row)) continue;   // だれか分からない・送信元を確かめられないメールからは入れない
+        if (w.kind === 'case' && typeof window.cloudIsLockedByOther === 'function' && window.cloudIsLockedByOther(w.id)) continue;
+        const ml = row.mail || {}, ids = refsInMail(ml.subject, row.body);
+        if (!ids.length) continue;
+        for (const p of refPlan(w.kind, w.id, ids)) {
+          const mark = { v: p.v, mid: row.id, how: row.kind === 'sent' ? 'sent' : 'mail', from: ml.name || ml.from || '', subj: String(ml.subject || '').slice(0, 120), at: row.created_at || '' };
+          const ok = await refWrite(w.kind, w.id, p.n, p.v, mark, null, '🤖 基幹 REF#' + (p.label ? '（' + p.label + '）' : '') + 'を、メール' + (mark.from ? '（' + mark.from + '）' : '') + 'から「' + p.v + '」と読んで入れました');
+          if (ok) n++;
+        }
+      }
+    } catch (e) { /* 読めなくても画面は止めない */ }
+    finally { REFM.busy = false; }
+    if (n) { toast('🤖 メールから基幹 REF# を ' + n + ' 件入れました（🤖 の印＝確認待ち・［元に戻す］で消せます）', 'success', 5000); idRerender(); }
+    return n;
+  }
+  window.opsRefSync = refSyncRun;
+  window.opsRefsInMail = refsInMail;   // 試験用
   // チャットの［反映する］（未確認の差出人のメールも入れる）
   window.opsAiApplyNow = async function (row) {
     let n = 0; try { n = row.ai && row.ai.fam ? await aiApplyFam(row, true) : await aiApplyRow(row, true); } catch (e) { n = 0; }

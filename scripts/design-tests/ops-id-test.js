@@ -381,6 +381,53 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('（メンバー）ページのエラーなし', r.errs.length === 0, r.errs);
     await r.ctx.close();
   }
+  // ---- 🆔 メールから基幹 REF# を読む（2026-12・空なら自動で入れる・🤖 の印） ----
+  {
+    const r = await open();
+    const P = r.p, F = (id, k) => P.evaluate(([id, k]) => window.__db.quote_presets.find(x => x.id === id).data.fields[k] || '', [id, k]);
+    ok('REF# の形だけを拾う（件名・本文・全角も・引用より後は読まない）', JSON.stringify(await P.evaluate(() => window.opsRefsInMail('Re: 【ＥＸＰ２６１２１０１－００】ご案内', 'REF:IMP2612104-01 と EXP2612345-0 と XEXP2612200-001\n> EXP2612999-00'))) === JSON.stringify(['EXP2612101-00', 'IMP2612104-01']),
+      await P.evaluate(() => window.opsRefsInMail('Re: 【ＥＸＰ２６１２１０１－００】ご案内', 'REF:IMP2612104-01 と EXP2612345-0 と XEXP2612200-001\n> EXP2612999-00')));
+    await P.evaluate(() => {
+      const at = new Date().toISOString(), sent = (id, target, subject, body) => ({ id, target, kind: 'sent', body, mail: { subject, from: 'me@x.com', name: '自分' }, created_at: at });
+      window.__db.ops_chat = [
+        sent('S1', 'q:B1', 'Re: 【EXP2612101-00】ブッキングのご案内', 'いつもお世話になっております。'),
+        sent('S2', 'q:B5', 'EXP2612102-00 のご案内', ''),
+        sent('S3', 'q:B6', '往復のご案内', '往路 EXP2612103-00 / 復路 IMP2612104-01'),
+        { id: 'M1', target: 'q:B2', kind: 'mail', body: '', mail: { subject: 'IMP2612105-00', from: 'who@free.example', name: '誰か', known: false, auth: { ok: false } }, created_at: at },
+        sent('S4', 'q:B9', '件名', 'EXP2611100-00'),
+        sent('S5', 'q:B7', 'ありがとうございます', 'ありがとうございます\n> EXP2612106-00'),
+        sent('S6', 'q:B3', 'EXP2612107-00', ''),
+      ];
+    });
+    const n = await P.evaluate(() => window.opsRefSync());
+    ok('メールから：REF# が空の案件に、件名の番号を入れる（qf-core-ref・🤖 の根拠つき）', (await F('B1', 'qf-core-ref')) === 'EXP2612101-00' && JSON.parse(await F('B1', 'qf-core-ref-ai'))['1'].mid === 'S1', await F('B1', 'qf-core-ref-ai'));
+    ok('メールから：往復は向きで往路（EXP）・復路（IMP）に分ける', (await F('B6', 'qf-core-ref')) === 'EXP2612103-00' && (await F('B6', 'qf-core-ref2')) === 'IMP2612104-01');
+    ok('メールから：向きの違う番号（輸入の案件に EXP）は入れない', (await F('B5', 'qf-core-ref')) === '');
+    ok('メールから：だれか分からない差出人のメールからは入れない', (await F('B2', 'qf-core-ref')) === '');
+    ok('メールから：ほかの進行で使っている番号は入れない', (await F('B9', 'qf-core-ref')) === '');
+    ok('メールから：引用の部分（> …）の番号は読まない', (await F('B7', 'qf-core-ref')) === '');
+    ok('メールから：受注でない見積には入れない', (await F('B3', 'qf-core-ref')) === '');
+    ok('メールから：入れた数を返す（3 か所）', n === 3, n);
+    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(500);
+    ok('畳んだ「基幹 ID・手がかり…」の見出しにも「🤖 メールから読んだ REF#・確認待ち」', /メールから読んだ REF#/.test(await P.evaluate(() => (document.querySelector('#opmModal details.opm-more > summary') || {}).textContent || '')));
+    await P.evaluate(() => { const d = document.querySelector('#opmModal details.opm-more'); if (d && !d.open) d.querySelector('summary').click(); }); await P.waitForTimeout(300);
+    const ai = await P.evaluate(() => (document.querySelector('#opmModal .oid-ai') || {}).textContent || '');
+    ok('チェックリストの基幹 ID の欄に「🤖 チャットから送ったメール（自分）から読みました」［✓ 確かめた］［元に戻す］', /🤖 チャットから送ったメール（自分）から読みました/.test(ai) && /確かめた/.test(ai) && /元に戻す/.test(ai), ai);
+    if (process.env.REFAISHOT) { await P.evaluate(() => { const h = [...document.querySelectorAll('b,h2,h3,strong')].find(e => /予定の編集/.test(e.textContent)); let n = h; while (n && n.parentElement && n.parentElement.id !== 'opmModal' && getComputedStyle(n).position !== 'fixed' && getComputedStyle(n).position !== 'absolute') n = n.parentElement; if (n) n.style.display = 'none'; }); await P.setViewportSize({ width: 1800, height: 1000 }); await P.waitForTimeout(300); await P.evaluate(() => document.querySelector('#opmModal details.opm-more').scrollIntoView({ block: 'start' })); await P.waitForTimeout(200); await P.locator('#opmModal details.opm-more').screenshot({ path: process.env.REFAISHOT }).catch(e => console.log('写真なし', e.message.split('\n')[0])); }
+    await P.evaluate(() => document.querySelector('#opmModal [data-oid="aiundo"]').click()); await P.waitForTimeout(700);
+    ok('［元に戻す］で空に戻し、その番号は「入れない番号」に', (await F('B1', 'qf-core-ref')) === '' && JSON.parse(await F('B1', 'qf-core-ref-ai')).rej.includes('EXP2612101-00'), await F('B1', 'qf-core-ref-ai'));
+    await P.evaluate(() => window.opsRefSync()); await P.waitForTimeout(300);
+    ok('元に戻した番号は、同じメールからもう入れない', (await F('B1', 'qf-core-ref')) === '');
+    await P.evaluate(() => { window.__db.ops_chat.push({ id: 'S7', target: 'q:B1', kind: 'sent', body: 'EXP2612108-00', mail: { subject: '訂正', from: 'me@x.com', name: '自分' }, created_at: new Date().toISOString() }); });
+    await P.evaluate(() => window.opsRefSync()); await P.waitForTimeout(500);
+    ok('別の番号のメールが来れば、それは入れる', (await F('B1', 'qf-core-ref')) === 'EXP2612108-00');
+    await P.evaluate(() => { const i = document.querySelector('#opmModal .oid-in'); i.value = 'EXP2612109-00'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await P.waitForTimeout(900);
+    ok('人が番号を直すと 🤖 の印は外れる', (await F('B1', 'qf-core-ref')) === 'EXP2612109-00' && !JSON.parse(await F('B1', 'qf-core-ref-ai') || '{}')['1'] && !(await P.$('#opmModal .oid-ai')), await F('B1', 'qf-core-ref-ai'));
+    await P.evaluate(() => window.opsRefSync()); await P.waitForTimeout(300);
+    ok('人の番号は上書きしない', (await F('B1', 'qf-core-ref')) === 'EXP2612109-00');
+    ok('（メールから REF#）ページのエラーなし', r.errs.length === 0, r.errs);
+    await r.ctx.close();
+  }
   await b.close(); srv.close();
   console.log(fails ? 'FAIL=' + fails : 'ALL PASS');
   process.exit(fails ? 1 : 0);
