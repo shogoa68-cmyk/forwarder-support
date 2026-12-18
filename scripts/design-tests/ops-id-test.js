@@ -64,7 +64,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       ];
       db.ops_jobs = [{ id: 'J1', kind: 'spot', title: 'スポット輸出', customer: 'Y社', status: 'active', preset_id: 'B7', updated_at: '2026-11-15T00:00:00Z', data: { dir: 'export', mode: '海上（FCL）', charges: [], ships: [] } }];
       ex('B9', 'ID輸出案件', { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
-      db.ops_jobs.push({ id: 'J2', kind: 'spot', title: 'ID付きスポット', customer: 'Z社', status: 'active', preset_id: null, updated_at: '2026-11-16T00:00:00Z', data: { dir: 'export', mode: '海上（FCL）', coreId: 'EXP2611100-00', charges: [], ships: [] } });
+      db.ops_jobs.push({ id: 'J2', kind: 'spot', title: 'ID付きスポット', customer: 'Z社', status: 'active', preset_id: null, updated_at: '2026-11-16T00:00:00Z', data: { dir: 'export', mode: '海上（FCL）', coreId: 'EXP2611100-00', cpKeys: { 1: { bk: 'USEDBK0001' } }, charges: [], ships: [] } });
       db.cp_watch_targets.push({ preset_id: 'TJ2', source: 'trade', trade_no: 'EXP2611100-00', direction: 'export', trace: true, state: 'active', snapshot: [V('v:G|7:pol:atd', '2026-11-19 09:15')] });
       if (window.__nowatch) { delete db.cp_watch_targets; }
       window.__iso = iso;
@@ -426,6 +426,66 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await P.evaluate(() => window.opsRefSync()); await P.waitForTimeout(300);
     ok('人の番号は上書きしない', (await F('B1', 'qf-core-ref')) === 'EXP2612109-00');
     ok('（メールから REF#）ページのエラーなし', r.errs.length === 0, r.errs);
+    await r.ctx.close();
+  }
+  // ---- 🔢 メールから手がかり（B/L・ブッキング・コンテナ・本船・船会社）を読む（2026-12・空なら自動・🤖 の印） ----
+  {
+    const r = await open();
+    const P = r.p, K = (id) => P.evaluate(id => { const f = window.__db.quote_presets.find(x => x.id === id).data.fields; return { k: JSON.parse(f['qf-cp-keys'] || '{}'), ai: JSON.parse(f['qf-cp-keys-ai'] || '{}') }; }, id);
+    const cs = await P.evaluate(() => window.opsCtnsInMail('コンテナ CSQU3054383', 'MSKU 123456-5 と TGHU7654321（チェック数字が違う）\n> ONEU0001111'));
+    ok('コンテナ番号：形とチェック数字で拾う（空白・- も・引用は読まない）', JSON.stringify(cs) === JSON.stringify(['CSQU3054383', 'MSKU1234565']), cs);
+    await P.evaluate(() => {
+      const at = new Date().toISOString();
+      const mail = (id, target, keys, body, extra) => ({ id, target, kind: 'mail', body: body || '', mail: Object.assign({ subject: 'ブッキング確定のご案内', from: 'tanaka@carrier.example', name: '船会社 田中', known: true }, extra || {}), ai: keys ? { v: 1, sum: '', dls: [], steps: [], keys } : null, created_at: at });
+      window.__db.ops_chat = [
+        mail('K1', 'q:B1', { g: -1, bk: 'BKA0012345', bl: 'ONEYTYOA12345', vs: 'ONE HARMONY 012E', cr: 'Ocean Network Express', ctn: ['CSQU3054383'] }, 'コンテナ MSKU1234565 も追加です'),
+        mail('K2', 'q:B6', { g: -1, bk: 'BKX0000001' }),
+        mail('K3', 'q:B6', { g: 1, bk: 'BKB0000002' }),
+        mail('K4', 'q:B5', { g: -1, bl: 'BLA1111111' }), mail('K5', 'q:B5', { g: -1, bl: 'BLB2222222' }),
+        mail('K6', 'q:B9', { g: -1, bk: 'USEDBK0001', cr: 'UNKNOWN LINE', vs: 'EVER GIVEN 001W' }),
+        mail('K7', 'q:B7', { g: -1, bk: 'BKC0000003' }, '', { known: false, auth: { ok: false } }),
+      ];
+    });
+    const n = await P.evaluate(() => window.opsKeysSync());
+    const b1 = await K('B1');
+    ok('手がかり：空の欄に AI の番号・本船・船会社（マスターの名前）・コンテナ（本文の分も）を入れる', b1.k['1'].bk === 'BKA0012345' && b1.k['1'].bl === 'ONEYTYOA12345' && b1.k['1'].vs === 'ONE HARMONY 012E' && b1.k['1'].cr === 'OCEAN NETWORK EXPRESS' && b1.k['1'].ctn === 'CSQU3054383 MSKU1234565', b1.k);
+    ok('手がかり：欄ごとに 🤖 の印と根拠（どのメール）', ['bk', 'bl', 'vs', 'cr', 'ctn'].every(f => b1.ai['1'][f] && b1.ai['1'][f].mid === 'K1'), b1.ai);
+    const b6 = await K('B6');
+    ok('手がかり：往復は向きの分かるメールだけ（復路＝2）', !(b6.k['1'] && b6.k['1'].bk) && b6.k['2'] && b6.k['2'].bk === 'BKB0000002', b6.k);
+    ok('手がかり：同じ欄に違う候補が 2 つなら入れない', !((await K('B5')).k['1']), (await K('B5')).k);
+    const b9 = await K('B9');
+    ok('手がかり：ほかの案件で使っている番号・マスターに無い船会社は入れない（本船は入れる）', b9.k['1'] && !b9.k['1'].bk && !b9.k['1'].cr && b9.k['1'].vs === 'EVER GIVEN 001W', b9.k);
+    ok('手がかり：だれか分からない差出人のメールからは入れない', !((await K('B7')).k['1']));
+    ok('手がかり：入れた数（B1 5・B6 1・B9 1）', n === 7, n);
+    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(500);
+    ok('畳んだ見出しに「🤖 メールから読んだ手がかり・確認待ち」', /メールから読んだ手がかり/.test(await P.evaluate(() => (document.querySelector('#opmModal details.opm-more > summary') || {}).textContent || '')));
+    await P.evaluate(() => { const d = document.querySelector('#opmModal details.opm-more'); if (d && !d.open) d.querySelector('summary').click(); }); await P.waitForTimeout(300);
+    const ui = await P.evaluate(() => ({ line: (document.querySelector('#opmModal .oid-kai-line') || {}).textContent || '', bots: document.querySelectorAll('#opmModal .oid-keys .oid-kai').length }));
+    ok('手がかりの欄：見出しに 🤖（5 つ）と「メール（船会社 田中）から読んで入れました［✓ 確かめた］［元に戻す］」', ui.bots === 5 && /メール（船会社 田中）から読んで入れました/.test(ui.line) && /確かめた/.test(ui.line) && /元に戻す/.test(ui.line), ui);
+    if (process.env.KEYSHOT) { await P.evaluate(() => { const h = [...document.querySelectorAll('b,h2,h3,strong')].find(e => /予定の編集/.test(e.textContent)); let n = h; while (n && n.parentElement && n.parentElement.id !== 'opmModal' && getComputedStyle(n).position !== 'fixed' && getComputedStyle(n).position !== 'absolute') n = n.parentElement; if (n) n.style.display = 'none'; }); await P.setViewportSize({ width: 1800, height: 1100 }); await P.waitForTimeout(300); await P.evaluate(() => document.querySelector('#opmModal .oid-keys').scrollIntoView({ block: 'center' })); await P.waitForTimeout(200); await P.locator('#opmModal .oid-keys').first().screenshot({ path: process.env.KEYSHOT }).catch(e => console.log('写真なし', e.message.split('\n')[0])); }
+    // 人が 1 つの欄を直す → その欄の印だけ外れる
+    await P.evaluate(() => { const i = document.querySelector('#opmModal .oid-k[data-k="bk"]'); i.value = 'BKHUMAN0001'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await P.waitForTimeout(800);
+    let x = await K('B1');
+    ok('人が欄を直すと、その欄の 🤖 だけ外れる', x.k['1'].bk === 'BKHUMAN0001' && !x.ai['1'].bk && x.ai['1'].bl, x.ai);
+    // コンテナ：🤖 で入れたままの欄には、新しいメールの番号を足す
+    await P.evaluate(() => { window.__db.ops_chat.push({ id: 'K8', target: 'q:B1', kind: 'sent', body: '追加のコンテナ TGHU7654320 です', mail: { subject: '追加', from: 'me@x.com', name: '自分' }, created_at: new Date().toISOString() }); });
+    await P.evaluate(() => window.opsKeysSync()); await P.waitForTimeout(400);
+    x = await K('B1');
+    ok('コンテナ：🤖 で入れたままの欄には新しい番号を足す（10 本まで）', x.k['1'].ctn === 'CSQU3054383 MSKU1234565 TGHU7654320' && x.ai['1'].ctn.v === x.k['1'].ctn, x);
+    ok('人の値（ブッキング番号）は上書きしない', x.k['1'].bk === 'BKHUMAN0001');
+    await P.evaluate(() => document.querySelector('#opmModal [data-oid="kaiundo"]').click()); await P.waitForTimeout(800);
+    x = await K('B1');
+    ok('［元に戻す］で 🤖 の欄を空に戻し、その値は「入れない値」に（人の値は残る）', x.k['1'].bk === 'BKHUMAN0001' && !x.k['1'].bl && !x.k['1'].ctn && !x.k['1'].vs && !x.ai['1'] && x.ai.rej.bl.includes('ONEYTYOA12345') && x.ai.rej.ctn.includes('MSKU1234565'), x);
+    await P.evaluate(() => window.opsKeysSync()); await P.waitForTimeout(400);
+    x = await K('B1');
+    ok('元に戻した値は、同じメールからもう入れない', !x.k['1'].bl && !x.k['1'].ctn && !x.k['1'].vs, x.k);
+    await P.evaluate(() => { const d = window.__db.quote_presets.find(q => q.id === 'B9'); window.opsOpen('B9'); }); await P.waitForTimeout(500);
+    await P.evaluate(() => { const d = document.querySelector('#opmModal details.opm-more'); if (d && !d.open) d.querySelector('summary').click(); }); await P.waitForTimeout(300);
+    await P.evaluate(() => document.querySelector('#opmModal [data-oid="kaiok"]').click()); await P.waitForTimeout(700);
+    x = await K('B9');
+    ok('［✓ 確かめた］で印だけ外す（値は残る）', x.k['1'].vs === 'EVER GIVEN 001W' && !x.ai['1'], x);
+    ok('見積の画面の隠し項目に印の欄がある（保存しても消えない）', await P.evaluate(() => !!document.getElementById('qf-cp-keys-ai') && !!document.getElementById('qf-core-ref-ai') && !!document.getElementById('qf-cp-sub')));
+    ok('（メールから手がかり）ページのエラーなし', r.errs.length === 0, r.errs);
     await r.ctx.close();
   }
   await b.close(); srv.close();

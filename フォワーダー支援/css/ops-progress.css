@@ -1446,3 +1446,8 @@ body.omn-on #fbQuickFab, body.omn-on #fbFabHint, body.omn-on #fbHelpCard { displ
 #opmRef, #omcRef { margin-left: 8px; }
 .oln-case .o-refs { margin-right: 6px; flex: none; }
 .opc-ev-c .o-reftag { margin-right: 4px; padding: 0 4px; font-size: 10px; line-height: 15px; background: rgba(255,255,255,.7); }
+/* 🔢 メールから読んだ手がかり（2026-12）：欄の見出しの 🤖 と、下の 1 行（確かめた／元に戻す） */
+.oid-kai { margin-left: 4px; font-weight: 400; cursor: help; }
+.oid-kai-line { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 8px; border: 1px dashed #b692f6; border-radius: 6px; background: #f9f5ff; color: #53389e; font-size: 12px; }
+.oid-kai-line .opm-link { font-size: 12px; }
+@media (max-width: 600px) { .oid-kai-line { grid-column: auto; } .oid-kai-line .opm-link { min-height: 44px; } }
