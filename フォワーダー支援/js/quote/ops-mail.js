@@ -152,7 +152,8 @@
     ov.addEventListener('click', e => { if (e.target === ov) close(); });
     ov.addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('omc-warn-more')) { const li = d.closest('.omc-m'); if (li) S.open['w' + li.dataset.id] = d.open; } }, true);
     ov.addEventListener('change', e => {
-      if (e.target && e.target.id === 'omcRegF') { S.regField = e.target.value; render(); }
+      if (e.target && e.target.id === 'omcRegF') { S.regField = e.target.value; keepRegName(); render(); }
+      if (e.target && e.target.id === 'omcRegC') { const nw = e.target.value === '__newco'; if (nw !== !!S.regNew) { S.regNew = nw; keepRegName(); render(); const i = nw && $('omcRegCo'); if (i) { i.focus(); i.select(); } } }
       if (e.target && e.target.id === 'omcQuote' && S.comp) { S.comp.quote = !!e.target.checked; renderComp(true); }
       if (e.target && e.target.id === 'omcAttIn') { const fs = Array.from(e.target.files || []); e.target.value = ''; attAdd(fs); }
     });
@@ -164,6 +165,7 @@
     // 📤 送る欄の入力は S.comp に控える（描き直しても消えないように）
     ov.addEventListener('input', e => {
       if (e.target && e.target.dataset && e.target.dataset.sumf) { sumEditInput(e.target); return; }
+      if (e.target && (e.target.id === 'omcRegCo' || e.target.id === 'omcRegN')) { keepRegName(); return; }
       if (e.target && e.target.id === 'omcPickQ') { const q = e.target.value; clearTimeout(pickTimer); pickTimer = setTimeout(() => pickSearch(q), 300); return; }
       const t = e.target, ds = t && t.dataset ? t.dataset : {};
       if (!S.comp) return;
@@ -866,6 +868,8 @@
     toast(f ? 'この案件では「' + (ROLE_T[f.split(':')[0]] || f) + (stn ? '・' + stn : '') + '」にしました' : '役を自動に戻しました', 'success');
     render();
   }
+  // 描き直しても、入力中の新しい会社名・名前を消さない
+  function keepRegName() { const c = $('omcRegCo'), n = $('omcRegN'); if (c) S.regCo = c.value; if (n) S.regName = n.value; }
   // 担当者として登録する（お客様・サブコンのマスターの「担当者」にメールを足す）
   // 見出しに基幹 REF#（2026-12・ユーザー依頼）。進行管理の表（ops-progress.js opsRefIds）から引く。引けないときは出さない
   function refHead(target) {
@@ -890,20 +894,40 @@
     }
     const list = (typeof window.mdGetAll === 'function' ? window.mdGetAll(f) : []).map(x => x.value).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ja'));
     const pre = f === 'customer' ? (parties.cust || [])[0] : (parties.sv || []).find(v => (f === 'agent') === !!(typeof window.statsIsAgent === 'function' && window.statsIsAgent(v))) || (parties.sv || [])[0];
-    const opts = list.map(v => '<option value="' + esc(v) + '"' + (v === pre ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
+    // 🏢 マスターに無い会社はその場で登録（承認制のメンバーは申請）＝mail-addr.js の maddrRegisterCompany（2026-12・ユーザー依頼）
+    const canNew = typeof window.maddrRegisterCompany === 'function', nw = canNew && (S.regNew || !list.length);
+    if (nw && S.regCo == null) S.regCo = typeof window.maddrGuessCompany === 'function' ? window.maddrGuessCompany(m.body || '', ml.from || '') : '';
+    const coT = String(S.regCo || '').trim(), exists = nw && coT && typeof window.maddrIsMaster === 'function' && window.maddrIsMaster(f, coT);
+    const req = nw && !exists && typeof window.maddrNeedsRequest === 'function' && window.maddrNeedsRequest();
+    const opts = list.map(v => '<option value="' + esc(v) + '"' + (!nw && v === pre ? ' selected' : '') + '>' + esc(v) + '</option>').join('') +
+      (canNew ? '<option value="__newco"' + (nw ? ' selected' : '') + '>＋ マスターに無い会社を登録…</option>' : '');
     return '<div class="omc-reg" role="group" aria-label="担当者として登録"><b>' + esc(ml.from || '') + ' を担当者として登録</b>' +
       kindSel +
       '<label>会社 <select id="omcRegC">' + (opts || '<option value="">（マスターに会社がありません）</option>') + '</select></label>' +
-      '<label>名前 <input type="text" id="omcRegN" maxlength="60" value="' + esc(ml.name || '') + '"></label>' +
-      '<span class="omc-reg-acts"><button type="button" class="opm-btn opm-btn-pri" data-omc="regsave" data-id="' + esc(m.id) + '"' + (list.length ? '' : ' disabled') + '>登録する</button>' +
+      (nw ? '<label class="omc-reg-co">新しい会社名 <input type="text" id="omcRegCo" maxlength="80" value="' + esc(S.regCo || '') + '" placeholder="例：Linklog Co., Ltd."></label>' +
+        (exists ? '<small class="omc-reg-warn">「' + esc(coT) + '」はもう' + K3(f).kind + 'のマスターにあります。担当者として足します。</small>' : coT ? '<small class="omc-reg-draft">署名・ドメインから下書きしました（直せます）。</small>' : '') : '') +
+      '<label>名前 <input type="text" id="omcRegN" maxlength="60" value="' + esc(S.regName != null ? S.regName : (ml.name || '')) + '"></label>' +
+      '<span class="omc-reg-acts"><button type="button" class="opm-btn opm-btn-pri" data-omc="regsave" data-id="' + esc(m.id) + '"' + (list.length || nw ? '' : ' disabled') + '>' + (req ? '📨 申請する' : '登録する') + '</button>' +
       '<button type="button" class="opm-link" data-omc="regx">やめる</button></span>' +
-      '<small>次から、このアドレスのメールは「' + K3(f).kind + '：会社名 名前」と分かるようになります（マスターの担当者に入ります）。</small></div>';
+      '<small>' + (req ? '申請すると、管理者が承認したときに会社がマスターに入り、この担当者も一緒に入ります。' : (nw && !exists ? K3(f).kind + 'のマスターに会社を登録し、担当者に入れます。' : '') + '次から、このアドレスのメールは「' + K3(f).kind + '：会社名 名前」と分かるようになります（マスターの担当者に入ります）。') + '</small></div>';
   }
   async function regSave(id) {
     const m = S.list.find(x => x.id === id); if (!m) return;
     if (($('omcRegF') || {}).value === 'own') return ownSave(m);
     const f = ($('omcRegF') || {}).value || 'customer', co = ($('omcRegC') || {}).value || '', nm = (($('omcRegN') || {}).value || '').trim();
     const em = String((m.mail || {}).from || '').trim().toLowerCase();
+    if (co === '__newco' || (!co && $('omcRegCo'))) {   // マスターに無い会社：登録（承認制のメンバーは申請）して担当者も入れる
+      const nc = (($('omcRegCo') || {}).value || '').replace(/\s+/g, ' ').trim();
+      if (!nc) { toast('会社名を入れてください', 'warn'); const i = $('omcRegCo'); if (i) i.focus(); return; }
+      if (!em) return;
+      const r = await window.maddrRegisterCompany(f, nc, [{ email: em, name: nm }], '💬 案件のチャットから');
+      if (!r) return;
+      if (window.OpsSender) window.OpsSender.reset();
+      S.reg = ''; S.regNew = false; S.regCo = null; S.regName = null;
+      render();
+      if (r !== 'requested' && typeof window.opsAiSync === 'function') Promise.resolve(window.opsAiSync()).then(() => render(), () => {});
+      return;
+    }
     if (!co || !em) return;
     const rec = (window.mdGetAll(f) || []).find(x => x.value === co);
     const details = JSON.parse(JSON.stringify((rec && rec.details) || {}));
@@ -1965,7 +1989,7 @@
     else if (a === 'aiapply') aiApplyNow(b.dataset.id);
     else if (a === 'eimp') importMail(b.dataset.id);
     else if (a === 'aioff') setAiOff(b.dataset.v === '1');
-    else if (a === 'reg') { S.reg = S.reg === b.dataset.id ? '' : b.dataset.id; S.regField = ''; render(); }
+    else if (a === 'reg') { S.reg = S.reg === b.dataset.id ? '' : b.dataset.id; S.regField = ''; S.regNew = false; S.regCo = null; S.regName = null; render(); }
     else if (a === 'regx') { S.reg = ''; render(); }
     else if (a === 'role') { S.role = S.role === b.dataset.id ? '' : b.dataset.id; S.roleScope = ''; render(); }
     else if (a === 'rolex') { S.role = ''; render(); }
