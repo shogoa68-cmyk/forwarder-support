@@ -4211,9 +4211,11 @@
         (ws ? '<span class="oid-st ' + ws[1] + '">' + ws[0] + '</span>' : L.val ? '<span class="oid-st is-none">サイバーポート未登録</span>' : '') +
         (L.val && !ro ? '<button type="button" class="opm-btn" data-oid="check" data-n="' + L.n + '">🛰 サイバーポートで確認</button>' : '') +
         (!ro && ID_MASK && ID_RE ? (r => '<span class="oid-fmt ' + r[1] + '">' + r[0] + '</span>')(idFmtHint(L.val)) : '') + '</div>';
-      if (L.val) {
-        const k = idKeys(kind, id, L.n), dis = ro ? ' disabled' : '';
-        h += '<div class="oid-keys" data-oid-n="' + L.n + '"><span class="oid-keys-l">手がかり<small>アプリに保存</small></span>' +
+      // 手がかり・SI は REF# がまだ決まっていなくても入れられる（2026-12 ユーザー依頼）。見るだけのときは入っている分だけ
+      const k = idKeys(kind, id, L.n), hasK = !!(k.bl || k.bk || k.ctn || k.vs || k.cr), hasSd = !!shipDocsAll(kind, id)[L.n];
+      if (L.val || !ro || hasK || hasSd) {
+        const dis = ro ? ' disabled' : '';
+        h += '<div class="oid-keys' + (L.val ? '' : ' is-noref') + '" data-oid-n="' + L.n + '"><span class="oid-keys-l">手がかり<small>' + (L.val ? 'アプリに保存' : 'REF# が未定でも入れられます') + '</small></span>' +
           '<label><span>B/L 番号</span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="bl" maxlength="40" value="' + esc(k.bl) + '"' + dis + '></label>' +
           '<label><span>ブッキング番号</span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="bk" maxlength="40" value="' + esc(k.bk) + '"' + dis + '></label>' +
           '<label class="oid-k-wide"><span>コンテナ番号（空白区切り・10 本まで）</span><input type="text" class="oid-k" data-oid-n="' + L.n + '" data-k="ctn" maxlength="200" value="' + esc(k.ctn) + '"' + dis + '></label>' +
@@ -4523,7 +4525,7 @@
     else if (a === 'sdread') {
       const n = +b.dataset.n, L = idLegs(kind, id).find(x => x.n === n);
       if (typeof window.sdaOpen !== 'function') { toast('⚠️ SI の読み取りの部品が読み込まれていません', 'warn'); return; }
-      window.sdaOpen({ label: L ? (L.label ? L.label + ' ' : '') + L.val : '', title: kind === 'case' ? caseTitle(rowById(id)) : ((jobById(id) || {}).title || ''), doc: shipDocsAll(kind, id)[n] || null,
+      window.sdaOpen({ label: L ? (L.label ? L.label + ' ' : '') + (L.val || 'REF# 未定') : '', title: kind === 'case' ? caseTitle(rowById(id)) : ((jobById(id) || {}).title || ''), doc: shipDocsAll(kind, id)[n] || null,
         onSave: doc => shipDocSave(kind, id, n, doc) });
     }
     else if (a === 'crreg') crRegister(kind, id, +b.dataset.n);
