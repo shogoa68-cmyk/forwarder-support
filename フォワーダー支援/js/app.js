@@ -44,9 +44,28 @@ document.addEventListener('keydown',function(e){if((e.key==='ArrowUp'||e.key==='
     fab.hidden = !!onQuote;
   }
   window.updateBackToQuoteFab = updateBackToQuoteFab;
+  // ===== 画面を移るときに、前の画面のメニュー・小窓を閉じる（2026-12） =====
+  // 小さなメニュー（⋯・☰・⭐ よく使う・統計の件数の一覧など）は「外側を押したら閉じる」作り。
+  // ところが、メニューの中の項目から別の画面へ移ったとき（例：統計の件数の一覧で案件を押す）や、
+  // プログラムから画面を移したときは「外側を押した」ことにならず、前の画面のメニューが出たまま残っていた。
+  // そこで画面が変わる直前に、画面のどこでもない所（body）を押したのと同じ合図（pointerdown／mousedown／click）を送り、
+  // 各メニューの「外側を押したら閉じる」をそのまま働かせる。入力中の窓（暗い背景のある窓）は背景を押したことにならないので閉じない。
+  // 合図には印 __navClose を付ける（return-nav.js の「ナビを押した」の判定はこれを数えない。記録系は isTrusted で除外済み）。
+  function closeTransientPopups() {
+    var b = document.body; if (!b) return;
+    ['pointerdown', 'mousedown', 'click'].forEach(function (t) {
+      var ev;
+      try { ev = (t === 'pointerdown' && typeof PointerEvent === 'function') ? new PointerEvent(t, { bubbles: true, cancelable: true }) : new MouseEvent(t, { bubbles: true, cancelable: true }); } catch (e) { return; }
+      try { ev.__navClose = true; } catch (e) {}
+      try { b.dispatchEvent(ev); } catch (e) {}
+    });
+  }
+  window.closeTransientPopups = closeTransientPopups;
   var _origSwitchTab = window.switchTab;
   if (typeof _origSwitchTab === 'function') {
     window.switchTab = function (tabId) {
+      // 画面が変わるときは、前の画面で開いていた小さなメニュー・小窓を閉じる（下の closeTransientPopups）
+      try { var _cur = document.querySelector('.tab-content.active'); if (_cur && _cur.id !== 'tab-' + tabId) closeTransientPopups(); } catch (e) {}
       var wasOnQuote = document.getElementById('tab-quote-make')?.classList.contains('active');
       if (wasOnQuote && tabId !== 'quote-make') _savedQuoteScrollY = window.scrollY;
       // 進行管理（Design 53）：見積の画面から開いたときだけ「← 見積もりに戻る」を出す

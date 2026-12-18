@@ -128,6 +128,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('チェックリストから開いても、新着から開いたときと同じ広い窓（右の細い引き出しにしない）', await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return innerWidth < 760 || (b.width > 600 && Math.abs((b.left + b.right) / 2 - innerWidth / 2) < 4); }),
     await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return [b.left, b.width, innerWidth]; }));
   ok('見出しに案件名', /輸出FCL案件/.test(await txt('#omcSub') || ''), await txt('#omcSub'));
+  ok('見出しに基幹 REF#（まだ無い案件は「REF# 未入力」・件名には混ぜない）', /REF# 未入力/.test(await txt('#omcRef') || '') && !/REF#/.test(await txt('#omcSub') || ''), await txt('#omcRef'));
   ok('アドレスが無ければ［✉️ アドレスを発行］', !!(await p.$('#omcAddr [data-omc="issue"]')));
   ok('空のときの案内（📭 まだメールはありません）', /まだメールはありません/.test(await txt('#omcList') || ''), await txt('#omcList'));
 
@@ -650,6 +651,29 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const own = await P.evaluate(() => (window.__db.app_settings || []).filter(x => x.key === 'own_mail').pop());
     ok('自社：チームの設定に会社のドメインを入れる', !!own && JSON.stringify(own.value.domains) === '["jctyo.co.jp"]', own);
     ok('自社：その場で「👤 自社：青木」と分かり、注意が消える', /👤 自社：青木/.test(await wc('W8') || '') && !(await P.$('#omcList .omc-m[data-id="W8"].is-unk')), await T('#omcList .omc-m[data-id="W8"]'));
+    // マスターに無い会社をその場で登録（2026-12）：承認制のメンバーは申請・管理者は登録して担当者も入れる
+    // 承認制のメンバー＝申請
+    await P.evaluate(() => { window.__reqLog = []; window.__orgAppr = window.statsIsApprovalOn; window.__orgReq = window.statsMasterRequest; window.statsIsApprovalOn = () => true; window.statsMasterRequest = async (f, v, _x, o) => { window.__reqLog.push({ f, v, o }); return true; }; });
+    const NW = await P.evaluate(() => { const b = document.querySelector('#omcList .omc-m [data-omc="reg"]'); return b ? b.dataset.id : ''; });
+    const NWA = await P.evaluate(id => (window.__db.ops_chat.find(x => x.id === id) || { mail: {} }).mail.from, NW);
+    await C('#omcList .omc-m[data-id="' + NW + '"] [data-omc="reg"]'); await P.waitForTimeout(200);
+    ok('新しい会社：会社の選択に「＋ マスターに無い会社を登録…」', !!(await P.$('#omcRegC option[value="__newco"]')), [NW, await P.evaluate(() => (document.querySelector('#omcList .omc-reg') || {}).outerHTML)]);
+    await P.evaluate(() => { const c = document.getElementById('omcRegC'); c.value = '__newco'; c.dispatchEvent(new Event('change', { bubbles: true })); }); await P.waitForTimeout(200);
+    ok('新しい会社：会社名の欄が出て、署名・ドメインから下書き', await P.evaluate(() => { const i = document.getElementById('omcRegCo'); return !!i && i.value.length > 0; }), await P.evaluate(() => (document.getElementById('omcRegCo') || {}).value));
+    await P.evaluate(() => { for (const [id, v] of [['omcRegCo', 'アザー商事'], ['omcRegN', '友田']]) { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); } }); await P.waitForTimeout(200);
+    if (process.env.NCSHOT) { try { await P.evaluate(id => { const x = document.querySelector('#omcIdx .omc-ix[data-id="' + id + '"]'); if (x) x.click(); }, NW); await P.waitForTimeout(300); await P.evaluate(() => { const r = document.querySelector('#omcList .omc-reg'); if (r) r.scrollIntoView({ block: 'center' }); }); await P.waitForTimeout(200); const b = await P.$('#omcModal .omc-box'); if (b) await b.screenshot({ path: process.env.NCSHOT, timeout: 5000 }); } catch (e) { console.log('写真なし', e.message.split('\n')[0]); } }
+    ok('新しい会社：承認制のメンバーはボタンが［📨 申請する］・打った名前は残る', /申請する/.test(await T('#omcList .omc-reg [data-omc="regsave"]') || '') && (await P.evaluate(() => document.getElementById('omcRegCo').value)) === 'アザー商事', await T('#omcList .omc-reg'));
+    await C('#omcList [data-omc="regsave"]'); await P.waitForTimeout(500);
+    const rq = await P.evaluate(() => window.__reqLog);
+    ok('新しい会社：申請に会社名と担当者（メール・名前）を入れる', rq.length === 1 && rq[0].v === 'アザー商事' && rq[0].o.details.contacts[0].email === NWA && rq[0].o.details.contacts[0].name === '友田', rq);
+    await P.evaluate(() => { window.statsIsApprovalOn = window.__orgAppr; window.statsMasterRequest = window.__orgReq; });
+    // 管理者＝その場で登録
+    await C('#omcList .omc-m[data-id="' + NW + '"] [data-omc="reg"]'); await P.waitForTimeout(200);
+    await P.evaluate(() => { const c = document.getElementById('omcRegC'); c.value = '__newco'; c.dispatchEvent(new Event('change', { bubbles: true })); }); await P.waitForTimeout(200);
+    await P.evaluate(() => { document.getElementById('omcRegCo').value = 'アザー商事'; document.getElementById('omcRegN').value = '友田'; });
+    await C('#omcList [data-omc="regsave"]'); await P.waitForTimeout(800);
+    const nm = await P.evaluate(() => window.__db.master_details.filter(x => x.field === 'customer' && x.value === 'アザー商事').pop());
+    ok('新しい会社：管理者はマスターに登録して担当者も入れる', !!nm && nm.details.contacts.some(c => c.email === NWA && c.name === '友田'), nm);
     // AI の自動反映：だれか分かる＋送信元を確認済みだけ
     const aiOf = q => ({ v: 1, sum: 's', dls: [{ k: 'cy_cut', g: -1, d: '2026-12-18', t: '', q }], steps: [] });
     await P.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); document.querySelector('#opmModal [data-opm="close"]').click(); });

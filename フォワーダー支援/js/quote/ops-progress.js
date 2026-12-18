@@ -399,7 +399,7 @@
     const ov = document.createElement('div');
     ov.id = 'opmModal'; ov.className = 'opm-overlay'; ov.hidden = true;
     ov.innerHTML = '<div class="opm-box" role="dialog" aria-modal="true" aria-labelledby="opmTitle">' +
-      '<div class="opm-head"><div class="opm-head-t"><b id="opmTitle">📦 受注後の業務</b><small id="opmSub"></small>' +
+      '<div class="opm-head"><div class="opm-head-t"><b id="opmTitle">📦 受注後の業務</b><small id="opmSub"></small><span id="opmRef" class="o-refs"></span>' +
       '<button type="button" class="opm-help" data-opm="help" aria-expanded="false" aria-label="この画面の説明" title="この画面の説明">?</button>' +
       '</div>' +
       '<div class="opm-head-prog" id="opmHeadProg"></div>' +
@@ -720,6 +720,7 @@
       const j = jobById(_cur.jobId), sh = j && _cur.shipId ? (j.data.ships || []).find(x => x.id === _cur.shipId) : null;
       $('opmSub').innerHTML = j ? esc(KIND_LBL[j.kind] + '　' + (j.title || '') + (sh ? '　' + (sh.label || '') : '') + (j.customer ? ' ・ ' + j.customer : '')) + (j.preset_id ? refBtn(refOf(rowById(j.preset_id))) : '') : '';
     } else $('opmSub').innerHTML = r ? esc(caseTitle(r) + (r.customer ? ' ・ ' + r.customer : '')) + refBtn(refOf(r)) : '';
+    { const rf = $('opmRef'); if (rf) rf.innerHTML = refTagsHtml(isJob ? jobIds(jobById(_cur.jobId)) : caseIds(r), true); }   // 基幹 REF#（2026-12・ユーザー依頼：各画面で REF#）
     $('opmTitle').textContent = isJob ? '☑ 作業の進み具合' : '📦 受注後の業務';
     const pct = sm.total ? Math.round(sm.done / sm.total * 100) : 0;
     $('opmHeadProg').innerHTML = '<span class="opm-bar"><span style="width:' + pct + '%"></span></span><b>' + sm.done + '/' + sm.total + ' 完了</b>';
@@ -3115,7 +3116,8 @@
     else if (x) btn = '<button type="button" class="opt-btn" data-opt="job" data-id="' + id + '">☑ 開く</button>';
     if (r) btn += '<button type="button" class="opt-btn opt-btn-ico" data-opt="quote" data-id="' + esc(encodeURIComponent(r.id)) + '" title="見積を開く" aria-label="見積を開く">💼</button>';
     const kind = x && x.src === 'spot' ? '<span class="oln-k">スポット</span>' : x && x.src === 'regular' ? '<span class="oln-k">レギュラー</span>' : '';
-    return '<li class="oln-case"><span class="oln-st ' + cls + '">' + esc(st) + '</span>' + kind +
+    const refs = x ? idsOf(x) : caseIds(r);
+    return '<li class="oln-case"><span class="oln-st ' + cls + '">' + esc(st) + '</span>' + kind + '<span class="o-refs">' + refTagsHtml(refs, true) + '</span>' +
       ttlHtml(x && x.src !== 'quote' ? 'job' : 'quote', x ? x.id : r.id, it.title, 'span', 'oln-ct', '（名前なし）') +
       '<small class="oln-cu">' + esc(String(it.updated || '').slice(0, 10).replace(/-/g, '/')) + '</small>' +
       '<span class="oln-acts">' + btn + '</span></li>';
@@ -3286,7 +3288,7 @@
     const tip = e.lbl + '　' + name + (e.ship ? '　' + (e.ship.label || '') : '') + (e.x.customer ? '　' + e.x.customer : '') + '　' + dlRemain(e.d, e.state, todayStr());
     return '<button type="button" class="' + cls + '" data-opt="dlopen" data-src="' + e.x.src + '" data-id="' + esc(encodeURIComponent(e.x.id)) + '" data-ship="' + esc(e.ship ? e.ship.id : '') + '" title="' + esc(tip) + '">' +
       '<span class="opc-ev-k">' + (e.gray ? '✓ ' : e.state === 'over' ? '⚠ ' : '') + esc(e.lbl) + '</span>' +
-      '<span class="opc-ev-c">' + esc(name) + (wide && e.ship ? '　' + esc(e.ship.label || '') : '') + '</span>' +
+      '<span class="opc-ev-c">' + refTagsHtml(idsOf(e.x)) + esc(name) + (wide && e.ship ? '　' + esc(e.ship.label || '') : '') + '</span>' +
       (wide && e.x.customer ? '<span class="opc-ev-s">' + esc(e.x.customer) + (who && who.who ? '　👤 ' + esc(nameOf(who.who)) : '') + '</span>' : '') + '</button>';
   }
   function calHtml(all, q, today) {
@@ -3480,9 +3482,23 @@
     return ' <span class="ops-dl is-' + best.n.state + '">📅 ' + esc(stripLeg(dlLabel(best.o.st, best.n.x))) + ' ' + md(best.n.x.d) + '</span>';
   }
   function idsOf(x) {
-    if (x.src === 'quote') { const f = (x.r && x.r.data && x.r.data.fields) || {}; return [f['qf-core-ref'], f['qf-core-ref2']].map(normId).filter(Boolean); }
-    return x.job ? [x.job.data.coreId, x.job.data.coreId2].map(normId).filter(Boolean) : [];
+    if (x.src === 'quote') return caseIds(x.r);
+    return jobIds(x.job);
   }
+  function caseIds(r) { const f = (r && r.data && r.data.fields) || {}; return [f['qf-core-ref'], f['qf-core-ref2']].map(normId).filter(Boolean); }
+  function jobIds(j) { const d = (j && j.data) || {}; return [d.coreId, d.coreId2].map(normId).filter(Boolean); }
+  // 基幹 REF# の札（🗓 月・🌳 系譜・作業の進み具合の見出し・案件チャットの見出し・2026-12）。往復は 2 つ並べる。
+  //   empty＝まだ無いとき「REF# 未入力」を薄く出す（月のカレンダーは狭いので出さない）
+  function refTagsHtml(ids, empty) {
+    if (!ids || !ids.length) return empty ? '<span class="o-reftag is-empty" title="基幹 REF# はまだ入っていません">REF# 未入力</span>' : '';
+    return ids.map(v => '<span class="o-reftag" title="基幹 REF#"><i>#</i>' + esc(v) + '</span>').join('');
+  }
+  // 案件チャット（ops-mail.js）の見出し用：'q:<見積id>'／'j:<進行id>' の REF#。分からないときは null
+  window.opsRefIds = function (target) {
+    const m = /^(q|j):(.+)$/.exec(String(target || '')); if (!m) return null;
+    if (m[1] === 'q') { const r = rowById(m[2]); return r ? caseIds(r) : null; }
+    const j = jobById(m[2]); return j ? jobIds(j) : null;
+  };
   // 期限の列：その案件の済んでいない作業のうち、いちばん近い期限（次の作業の期限・つないだ締め切りと同期済み）
   function relText(d, today) {
     const n = daysBetween(today, d);
