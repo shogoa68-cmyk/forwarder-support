@@ -46,7 +46,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       };
       Object.assign(db.quote_presets[0].data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
       Object.assign(db.quote_presets[0].data.fields, { z2Pol: 'Tokyo', z2Pod: 'Shanghai' });
-      Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）', z2Pol: 'Los Angeles', z2Pod: 'Narita' });
+      Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）', z2Pol: 'Los Angeles', z2Pod: 'Narita', 'qf-core-ref': 'IMP2612002' });
       db.quote_presets[1].data.fields['qf-ops'] = JSON.stringify({ v: 1, tpl: 'imp-air', s: [
         { id: 'i1', l: '到着案内の確認', d: false, at: '', by: '', due: iso(1) },
       ], dl: [] });
@@ -136,6 +136,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('週のカード：輸出は仕向地（SHANGHAI）を大きく', PL.some(c => /輸出 FCL/.test(c.t) && c.b === 'SHANGHAI' && c.s === 'TOKYO →'), PL);
     ok('週のカード：輸入は日本側（NARITA）を大きく、積み地は小さく', PL.some(c => /輸入 AIR/.test(c.t) && c.b === 'NARITA' && c.s === 'LOS ANGELES →'), PL);
     ok('週のカード：REF# 未入力・輸送モードの札「🚢 輸出 FCL」', (W[t1] || []).some(c => /REF# 未入力/.test(c.t) && /輸出 FCL/.test(c.t)), W[t1]);
+    {   // 案件名（2026-12・ユーザー「週の表示でタイトルが隠れている」）：REF# のすぐ下に 1 行
+      const NM = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .owk-card')].map(c => { const n = c.querySelector('.owk-name'), r = c.querySelector('.owk-ref'), cs = n && getComputedStyle(n), b = n && n.getBoundingClientRect(); return { n: n ? n.textContent : '', next: !!(n && r && r.nextElementSibling === n), one: !!(cs && cs.whiteSpace === 'nowrap' && cs.textOverflow === 'ellipsis'), vis: !!(b && b.width > 0 && b.height > 0), title: (c.getAttribute('title') || '').split('　')[0] }; }));
+      ok('週のカード：案件名を REF# のすぐ下に 1 行で出す（見える・長いと…）', NM.length > 0 && NM.every(c => !c.title || (c.n === c.title && c.next && c.one && c.vis)), NM);
+      if (process.env.WKSHOT) await p.screenshot({ path: process.env.WKSHOT });
+    }
     ok('⚠ 過ぎたもの の帯（3 日前の ETD）', await p.evaluate(() => { const o = document.querySelector('#opsRoot .owk-over'); return !!o && /過ぎたもの/.test(o.textContent) && /ETD/.test(o.textContent); }));
     const ti0 = await p.evaluate(() => document.getElementById('owkTitle').textContent);
     await p.evaluate(() => document.querySelector('#opsRoot [data-opt="wknav"][data-d="1"]').click()); await p.waitForTimeout(300);
@@ -159,6 +164,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('済みの SI カットは灰色（グレーアウト）', !!on(t0, /SI カット/) && /is-gray/.test(on(t0, /SI カット/).c), m);
   if (sameMonth(t2)) ok('期限を入れた作業も並ぶ（作業の期限）', !!on(t2, /ブッキング依頼/) && /is-step/.test(on(t2, /ブッキング依頼/).c), m);
   ok('日付のない締め切りは出さない', !m.some(x => x.ev.some(e => /日付なし/.test(e.t))), m);
+  ok('月の札に基幹 REF#（入っている案件だけ・#番号）', await p.evaluate(() => { const t = [...document.querySelectorAll('#opsRoot .opc-ev-c .o-reftag')]; return t.length > 0 && t.every(x => x.textContent === '#IMP2612002') && !document.querySelector('#opsRoot .opc-ev .o-reftag.is-empty'); }));
+  if (process.env.CALREFSHOT) await p.locator('#opsRoot .opc-cal').screenshot({ path: process.env.CALREFSHOT });
   ok('凡例と件数の要約', await p.evaluate(() => /まだ/.test(document.querySelector('#opsRoot .opc-cal-sum').textContent) && document.querySelectorAll('#opsRoot .opc-lg').length === 4));
   await p.evaluate(d => document.querySelector('#opsRoot .opc-day[data-day="' + d + '"] .opc-ev').click(), t0); await p.waitForTimeout(500);
   ok('札を押すとチェックリストが開く', await p.evaluate(() => !document.getElementById('opmModal').hidden));

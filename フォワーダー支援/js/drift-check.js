@@ -144,8 +144,13 @@
   const _aiPick = {};      // 案の id → 画面で選んだまとめる先（描き直しても選択を保つ）
   document.addEventListener('change', e => {
     const sel = e.target && e.target.closest && e.target.closest('.drift-ai-canon'); if (!sel) return;
-    const li = sel.closest('.drift-ai-item'); if (li) _aiPick[li.getAttribute('data-ai-id')] = sel.value;
+    const li = sel.closest('.drift-ai-item'); if (!li) return;
+    _aiPick[li.getAttribute('data-ai-id')] = sel.value;
+    const btn = li.querySelector('.drift-ai-accept');   // ボタンの文字も選んだ名前に合わせる
+    if (btn) btn.textContent = aiAcceptLabel(sel.value);
   });
+  // 採用ボタンの文字：「まとめる先」で選んだ名前にそろうことが分かるよう、名前を入れる
+  function aiAcceptLabel(name) { return '「' + name + '」にまとめる'; }
   function aiChosen(p) {   // 画面で選んだ「まとめる先」（無ければ AI の案）
     const li = [...document.querySelectorAll('.drift-ai-item')].find(x => x.getAttribute('data-ai-id') === String(p.id));
     const sel = li && li.querySelector('.drift-ai-canon');
@@ -345,7 +350,7 @@
           names.map(n => `<option value="${esc(n)}"${n === pick ? ' selected' : ''}>${esc(n)}${n === p.canonical ? '（AI の案）' : ''}</option>`).join('') +
           '</select></label>' +
           '<div class="drift-actions">' +
-          nameBtn(act({ t: 'ai-accept', id: p.id }), '採用（別名にする）', 'drift-primary', '「まとめる先」で選んだ名前の別名として、ほかの名前を登録します。過去の案件の表記は書き換わりません') +
+          nameBtn(act({ t: 'ai-accept', id: p.id }), esc(aiAcceptLabel(pick)), 'drift-primary drift-ai-accept', '採用：「まとめる先」で選んだ名前にそろえます（ほかの名前を、その名前の別名として登録します）。過去の案件の表記は書き換わりません') +
           nameBtn(act({ t: 'ai-reject', id: p.id }), '却下', 'drift-ghost', 'この案は採用しません（同じ案は二度と出ません）') + '</div></li>';
       }).join('') + (ais.length > 40 ? `<li class="drift-more">ほか ${ais.length - 40} 件（上から順に決めると出てきます）</li>` : '');
       body += sec('ai', '🤖 AI からの名寄せの案（人が採用するまで何も変わりません）', ais.length,

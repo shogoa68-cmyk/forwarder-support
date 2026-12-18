@@ -240,6 +240,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // 担当者として登録
     await click(p, '.maddr-row[data-a="hanako@cust.co.jp"] [data-ma="contact"]');
     ok(L + '［担当者として登録］は会社を選べる（同じドメインの会社が先に選ばれている）', await p.evaluate(() => document.getElementById('maddrFCo').value === 'Cust Co' && document.getElementById('maddrFKind').value === 'customer'));
+    ok(L + '会社の選択に「＋ マスターに無い会社を登録…」', await p.evaluate(() => !!document.querySelector('#maddrFCo option[value="__newco"]')));
+    await p.evaluate(() => { const s = document.getElementById('maddrFCo'); s.value = '__newco'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(400);
+    ok(L + '選ぶと会社名を書く欄（新しい会社として登録の形）に変わる', await p.evaluate(() => { const i = document.getElementById('maddrFCo'); return !!i && i.tagName === 'INPUT'; }), await p.evaluate(() => (document.querySelector('.maddr-form') || {}).textContent));
+    await click(p, '.maddr-row[data-a="hanako@cust.co.jp"] [data-ma="contact"]');
+    if (!(await p.evaluate(() => document.getElementById('maddrFCo') && document.getElementById('maddrFCo').tagName === 'SELECT'))) await click(p, '.maddr-row[data-a="hanako@cust.co.jp"] [data-ma="contact"]');
     await p.fill('#maddrFName', '花子'); await click(p, '.maddr-form [data-ma="fsave"]'); await p.waitForTimeout(600);
     ok(L + '担当者に入る（Cust Co の担当者 2 人）', await p.evaluate(() => (window.__db.master_details.find(r => r.field === 'customer' && r.value === 'Cust Co').details.contacts || []).some(c => c.email === 'hanako@cust.co.jp' && c.name === '花子')) && /お客様：Cust Co/.test(await rowOf(p, 'hanako@cust.co.jp')) && !/担当者は未登録/.test(await rowOf(p, 'hanako@cust.co.jp')));
     // 自社

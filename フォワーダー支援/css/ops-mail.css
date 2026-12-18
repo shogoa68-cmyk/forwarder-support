@@ -611,6 +611,8 @@ html.omc-lock, html.omc-lock body { overflow: hidden !important; }   /* 開い�
 .omc-rpane .omc-comp { padding: 14px 22px; background: #fbfcfe; border-bottom: 1px solid var(--omc-line); max-height: 62%; }
 .omc-box.is-comp .omc-rpane { overflow: auto; overscroll-behavior: contain; }
 .omc-box.is-comp .omc-rpane .omc-comp { max-height: none; overflow: visible; }
+/* 長いメールでも［下書き］［📤 送信］がいつも見えるように、下の帯を読む欄の下に貼り付ける（2026-12・ユーザー報告「長文で送信ボタンが下へ行く」） */
+.omc-box.is-comp .omc-rpane .omc-comp-acts { position: sticky; bottom: 0; z-index: 3; margin: 10px -22px -14px; padding: 10px 22px 12px; background: #fbfcfe; border-top: 1px solid var(--omc-line); box-shadow: 0 -6px 12px -10px rgba(16,24,40,.35); }
 .omc-box.is-comp .omc-rpane .omc-list { flex: none; overflow: visible; }
 .omc-box.is-comp-new .omc-rpane .omc-list { display: none; }
 .omc-box.is-comp-re:not(.is-orig-open) .omc-list .omc-m.is-sel > *:not(.omc-orig1) { display: none; }
@@ -823,3 +825,14 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 .omc-fam-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
 .omc-fam-pick .opm-btn { min-height: 32px; font-size: 12.5px; }
 .omc-fam-note { display: block; margin: 2px 0 4px; font-size: 12px; color: var(--text-muted, #667085); }
+
+/* 📂 案件を開く（見出しの案件名の横・2026-12） */
+.omc-sub-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.omc-sub-row small { min-width: 0; }
+.omc-case { flex: 0 0 auto; font-size: 12px; white-space: nowrap; padding: 2px 0; }
+.omc-case[hidden] { display: none; }
+@media (pointer: coarse) { .omc-case { padding: 8px 4px; margin: -6px 0; } }
+/* 🏢 担当者の登録で、マスターに無い会社をその場で登録（2026-12） */
+.omc-reg .omc-reg-co input { min-width: 220px; }
+.omc-reg .omc-reg-warn { color: #8a4407; }
+.omc-reg .omc-reg-draft { color: #667085; }

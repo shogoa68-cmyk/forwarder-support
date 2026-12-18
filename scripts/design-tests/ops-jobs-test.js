@@ -197,9 +197,14 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('Y社 毎月便')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300); await openBasic(p);
     await p.evaluate(() => { document.querySelector('#ojModal .oj-link-pick').open = true; });
     await setVal(p, '#ojLinkQ', 'R-B2'); await p.waitForTimeout(200);
+    await dom(p, () => { window.__sm = []; window.opsMailSplitMove = (f, t, o) => { window.__sm.push([f, t, o && o.kind]); return Promise.resolve({ ok: true }); }; });
     await clickSel(p, '#ojLinkList [data-oj="linkq"]'); await p.waitForTimeout(600);
     reg = (await J(p)).find(j => j.kind === 'regular');
     ok('既存の見積に紐づけられる', reg.preset_id === 'B2', reg.preset_id);
+    {   // 🔗 見積なしの進行に後から見積をつないだら、見積のアドレスとチャットもその進行へ（2026-12）
+      const sm = await dom(p, () => window.__sm);
+      ok('🔗 見積をつなぐと、見積のアドレスとチャットを進行へ移す（q:B2 → j:進行）', sm.length === 1 && sm[0][0] === 'q:B2' && sm[0][1] === 'j:' + reg.id && sm[0][2] === 'regular', sm);
+    }
     await clickSel(p, '#ojModal [data-oj="close"]'); await p.waitForTimeout(300);
     r = await rowOf(p, 'Y社 毎月便');
     ok('紐づけた進行に 💼 R-B2 の印', !!r && r.includes('R-B2'), r);
@@ -208,6 +213,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // ---- 進行から見積を作る → 保存で自動の紐付け ----
     await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('X社 スポット輸出')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300);
     ok('一覧の［開く］：見積なしの進行も作業の進み具合から開き、見出しの右端（✕ の左）に［⚙］', await dom(p, () => { const g = document.getElementById('opmHeadJob'); return !document.getElementById('opmModal').hidden && document.getElementById('ojModal').hidden && document.getElementById('opmTitle').textContent.includes('作業の進み具合') && !g.hidden && g.textContent.trim() === '⚙' && g.nextElementSibling && g.nextElementSibling.classList.contains('opm-x') && g.getBoundingClientRect().width > 0; }));
+    {   // 📂 案件のチャットの［案件を開く］：開いている進行は「もう開いている」（2026-12）
+      const jsx = await J(p), sp = jsx.find(j => j.title === 'X社 スポット輸出'), other = jsx.find(j => j.title !== 'X社 スポット輸出');
+      ok('opsTargetIsOpen：開いている進行は true・ほかの進行と見積は false', sp && (await dom(p, ([a, b]) => window.opsTargetIsOpen('j:' + a) && !window.opsTargetIsOpen('j:' + b) && !window.opsTargetIsOpen('q:B2'), [sp.id, other && other.id])), [sp && sp.id, other && other.id]);
+    }
     if (process.env.SHOT) { await p.addStyleTag({ content: '.toast,#toast,.quote-toast,[class*="toast"]{display:none!important}' }); await p.screenshot({ path: process.env.SHOT + '-' + W + '.png', clip: { x: 0, y: 0, width: W, height: W < 600 ? 420 : 260 } }); }
     ok('⋯ の中にも［⚙ 基本情報・料金を編集］', await dom(p, () => !!document.querySelector('#opmHeadMenu [data-opm="openjob"]')));
     await openBasic(p);

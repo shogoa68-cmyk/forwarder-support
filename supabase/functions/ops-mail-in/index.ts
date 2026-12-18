@@ -24,7 +24,8 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
-  aiConfidential, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, famClue, famBlock, MAIL_AI_FAM_PROMPT, mailAiSchema, famSplitOf, openSteps, stOfCase,
+  aiConfidential, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, splitMergeCheck, mergedIntoOf, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, famClue, famBlock, MAIL_AI_FAM_PROMPT, mailAiSchema, famSplitOf, openSteps, stOfCase,
+  buildNameMask, cutSignature, type NameMask,
   limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
@@ -164,6 +165,55 @@ async function splitMoveRequest(input: any, me: string, cj: (b: unknown, s?: num
   return cj({ ok: fail === 0, box: (fb || []).length > 0, moved: n, fail });
 }
 
+// 📦 分納をまとめて 1 つの出荷に（2026-12）：まとめる分納のチャットを新しい進行へ移す。新しい進行にまだアドレスが無ければ、
+//   最初に見つかった分納のアドレスを新しい進行へ付け替える。ほかの分納のアドレスはそのまま（届いたメールは mergedTarget で新しい進行へ）
+async function splitMergeRequest(input: any, me: string, cj: (b: unknown, s?: number) => Response): Promise<Response> {
+  const from: string[] = Array.isArray(input.from) ? input.from.map((x: unknown) => String(x || '')) : [];
+  const to = String(input.to || '');
+  const ids = from.concat([to]).map((x) => (/^j:([0-9a-f-]{36})$/i.exec(x) || [])[1]).filter(Boolean) as string[];
+  const { data: js } = ids.length ? await admin.from('ops_jobs').select('id,preset_id,status,data,title').in('id', ids) : { data: [] };
+  const bad = splitMergeCheck(input.from, to, (js || []) as any[]);
+  if (bad) return cj({ ok: false, error: bad }, bad === 'no_case' ? 404 : 400);
+  const titleOf = new Map(((js || []) as any[]).map((j) => ['j:' + j.id, String(j.title || '')]));
+  const now = new Date().toISOString();
+  const { data: tb } = await admin.from('ops_mailboxes').select('token').eq('target', to).limit(1);
+  let box = false;
+  if (!(tb || []).length) {
+    for (const f of from) {
+      const { data: fb } = await admin.from('ops_mailboxes').select('token').eq('target', f).limit(1);
+      if (!(fb || []).length) continue;
+      const { error } = await admin.from('ops_mailboxes').update({ target: to }).eq('target', f);
+      if (error) { log({ event: 'mail_split_merge_failed', where: 'box', message: String(error.message).slice(0, 200) }); return cj({ ok: false, error: 'db' }, 500); }
+      box = true; break;
+    }
+  }
+  let n = 0, fail = 0;
+  for (const f of from) {
+    const { data: rows, error: e1 } = await admin.from('ops_chat').select('id,kind,mail').eq('target', f).limit(2000);
+    if (e1) return cj({ ok: false, error: 'db' }, 500);
+    for (const r of (rows || []) as any[]) {
+      const upd: any = { target: to };
+      if (r.kind === 'mail' || r.kind === 'sent') upd.mail = splitMoveMail(r.mail, f, me, now, titleOf.get(f) || '');
+      const { error } = await admin.from('ops_chat').update(upd).eq('id', r.id);
+      if (error) fail++; else n++;
+    }
+  }
+  log({ event: 'mail_split_merged', from: from.length, box, rows: n, fail });
+  return cj({ ok: fail === 0, box, moved: n, fail });
+}
+// まとめた分納（しまった進行）のアドレスに届いたメールの行き先（3 段まで先をたどる）
+async function mergedTarget(t: string): Promise<string> {
+  let cur = t;
+  for (let i = 0; i < 3; i++) {
+    const m = /^j:([0-9a-f-]{36})$/i.exec(cur); if (!m) return cur;
+    const { data, error } = await admin.from('ops_jobs').select('status,data').eq('id', m[1]).limit(1);
+    const to = error ? '' : mergedIntoOf((data || [])[0]);
+    if (!to) return cur;
+    cur = 'j:' + to;
+  }
+  return cur;
+}
+
 // 🛑 支出上限・残高不足のときは、しばらく AI を休ませる（メールが届くたびに断られに行かない）。
 //   この関数が動いている間だけ覚えておく（作り直されたら 1 回だけ試して、また休む）。メールの受け取りは止めない。
 let _aiPauseUntil = 0, _aiPauseMsg = '';
@@ -200,6 +250,49 @@ async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSumma
   try { const { error } = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, action, result, by)); return !error; } catch (_e) { return false; }
 }
 
+// 🙈 名前を札にする道具を作る（2026-12・ユーザーの選択「札のまま見せる」）
+//   材料＝チームの人（allowed_emails・user_profiles の表示名・ops_mail_senders の送信者名）・自社のドメイン（app_settings own_mail）・
+//         マスター（master_details の customer／agent／sv）・この案件のメールの差出人・案件のお客様。
+//   チーム・マスターは 10 分使い回す（メールのたびに全部読まない）。止めるときは秘密の設定 OPS_MAIL_NAME_MASK=0
+let _nmBase: { at: number; v: any } | null = null;
+async function nameMaskBase(): Promise<any> {
+  if (_nmBase && Date.now() - _nmBase.at < 600000) return _nmBase.v;
+  const safe = async (q: PromiseLike<any>) => { try { const r = await q; return r && !r.error && Array.isArray(r.data) ? r.data : []; } catch (_e) { return []; } };
+  const [team, profs, senders, own, masters] = await Promise.all([
+    safe(admin.from('allowed_emails').select('email').limit(1000)),
+    safe(admin.from('user_profiles').select('email,display_name').limit(1000)),
+    safe(admin.from('ops_mail_senders').select('email,name').limit(1000)),
+    safe(admin.from('app_settings').select('value').eq('key', 'own_mail').limit(1)),
+    safe(admin.from('master_details').select('field,value,details').in('field', ['customer', 'agent', 'sv']).limit(5000)),
+  ]);
+  const nameOf = new Map<string, string>();
+  for (const r of profs as any[]) if (r && r.email && r.display_name) nameOf.set(normAddr(r.email), String(r.display_name));
+  const v = {
+    team: (team as any[]).map((r) => ({ email: normAddr(r.email), name: nameOf.get(normAddr(r.email)) || '' })),
+    teamNames: (senders as any[]).map((r) => String((r && r.name) || '')).filter(Boolean),
+    ownDomains: own[0] && own[0].value && Array.isArray(own[0].value.domains) ? own[0].value.domains : [],
+    ownAddrs: own[0] && own[0].value && Array.isArray(own[0].value.addrs) ? own[0].value.addrs : [],
+    masters: (masters as any[]).filter((m) => m && m.details && (Array.isArray(m.details.contacts) || m.field !== 'sv')),
+  };
+  _nmBase = { at: Date.now(), v };
+  return v;
+}
+async function nameMaskFor(target: string, customer: string, rows?: any[]): Promise<NameMask | null> {
+  if (Deno.env.get('OPS_MAIL_NAME_MASK') === '0') return null;
+  try {
+    const base = await nameMaskBase();
+    let rs = rows;
+    if (!rs) { const { data } = await admin.from('ops_chat').select('kind,mail').eq('target', target).eq('kind', 'mail').order('created_at', { ascending: true }).limit(300); rs = data || []; }
+    const people = (rs || []).filter((r: any) => r && r.kind === 'mail' && r.mail && r.mail.from).map((r: any) => ({ addr: String(r.mail.from), name: String(r.mail.name || '') }));
+    return buildNameMask({ ...base, people, customers: customer ? [customer] : [] });
+  } catch (e) { log({ event: 'mail_name_mask_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return null; }
+}
+// 案件のお客様の名前（quote_presets.customer／ops_jobs.customer）
+async function caseCustomer(target: string): Promise<string> {
+  const ref = caseRef(target); if (!ref) return '';
+  try { const { data } = await admin.from(ref.table).select('customer').eq('id', ref.id).limit(1); return String(((data || [])[0] as any)?.customer || ''); } catch (_e) { return ''; }
+}
+
 // 🤖 AI でメールを読み、結果を ops_chat.ai に書く（失敗しても受け取りは止めない）
 async function aiRead(job: { id: string; target: string; row: any; fromTeam: boolean }): Promise<string> {
   const st0 = aiReadiness((k) => Deno.env.get(k));
@@ -209,12 +302,12 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
   try {
     let st: any = null;
     const ref = caseRef(job.target);
-    let info = '', fam: { self: number; ns: number[]; labels: Record<string, string> } | null = null, famText = '';
+    let info = '', fam: { self: number; ns: number[]; labels: Record<string, string> } | null = null, famText = '', row0c: any = null;
     if (ref) {
       const cols = ref.table === 'quote_presets' ? 'data,name,customer,pol,pod,transport_mode' : 'data,title,customer,preset_id';
       const { data } = await admin.from(ref.table).select(cols).eq('id', ref.id).limit(1);
       const row0: any = (data || [])[0];
-      st = stOfCase(job.target, row0); info = caseInfoOf(job.target, row0);
+      st = stOfCase(job.target, row0); info = caseInfoOf(job.target, row0); row0c = row0;
       // 📦 分納（同じ見積の進行が 2 つ以上・便ではないとき）：分納ごとの手がかりを渡して、どの分納の話かを分けさせる
       const self = row0 && row0.data ? +row0.data.split || 0 : 0;
       if (ref.table === 'ops_jobs' && row0 && row0.preset_id && self && !job.target.split(':')[2]) {
@@ -235,11 +328,14 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     }
     const steps = openSteps(st);
     if (fam) for (const x of steps) fam.labels[x.id] = x.l;
-    const body = maskForAi(job.row.body || '');
+    // 🙈 名前を札にする（差出人＝アドレスの札・本文の名前・お客様／代理店の社名・署名の欄。2026-12）
+    const nm = await nameMaskFor(job.target, String((row0c && row0c.customer) || ''));
+    const raw0 = job.row.body || '';
+    const body = nm ? nm.mask(maskForAi(cutSignature(raw0).body)) : maskForAi(raw0);
     if (!body.trim()) return 'ok';
     const two = String((st && st.tpl) || '').includes('+');
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-    const text = mailAiInput({ today, subject: job.row.mail.subject || '', fromName: job.row.mail.name || '', fromTeam: job.fromTeam, body, steps, two, caseInfo: info, fam: famText });
+    const text = mailAiInput({ today, subject: nm ? nm.mask(maskForAi(job.row.mail.subject || '')) : (job.row.mail.subject || ''), fromName: nm ? nm.labelOf(job.row.mail.from) : (job.row.mail.name || ''), fromTeam: job.fromTeam, body, steps, two, caseInfo: nm ? nm.mask(info) : info, fam: famText });
     const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     // 呼び方は ai-ocr と同じ（混み合ったときは別のモデルへ回す・形の決まった JSON で返させる）
     const r: any = await client.beta.messages.create({
@@ -277,7 +373,8 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     // ✎ 人が手直ししたまとめ（summary.human）があれば AI に渡して引き継がせる（2026-12）
     const human = box.summary && typeof box.summary === 'object' && box.summary.human && typeof box.summary.human === 'object' ? box.summary.human : null;
-    const inp = summaryInput((rows || []).slice().reverse(), { today, human });
+    const nm = await nameMaskFor(target, await caseCustomer(target));   // 🙈 名前を札に（2026-12）
+    const inp = summaryInput((rows || []).slice().reverse(), { today, human, nm });
     if (!inp.n) return { r: 'empty' };
     const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
     const r: any = await client.beta.messages.create({
@@ -326,6 +423,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   const target = String((input && input.target) || '');
   if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack' || input.op === 'famset')) return strayRequest(input, me, cj);
   if (input && input.op === 'splitmove') return splitMoveRequest(input, me, cj);
+  if (input && input.op === 'splitmerge') return splitMergeRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);
@@ -373,6 +471,8 @@ Deno.serve(async (req: Request) => {
   if (be) { console.error(JSON.stringify({ event: 'mail_box_lookup_failed', message: String(be.message).slice(0, 200) })); return json({ ok: false, error: 'db' }, 500); }
   const live = (boxes || []).filter((b: any) => b.active);
   if (!live.length) { log({ event: 'mail_unknown_address', n: tokens.length }); return json({ ok: true, ignored: 'unknown_address' }); }
+  // 📦 まとめた分納のアドレスに届いたメールは、まとめた先の進行へ（2026-12・失敗したら元の行き先のまま）
+  for (const b of live as any[]) { try { const t2 = await mergedTarget(b.target); if (t2 !== b.target) { log({ event: 'mail_merged_redirect' }); b.target = t2; } } catch (_e) { /* 元のまま */ } }
 
   const { data: team } = await admin.from('allowed_emails').select('email').limit(1000);
   const teamEmails = (team || []).map((r: any) => normAddr(r.email));

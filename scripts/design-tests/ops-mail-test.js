@@ -69,6 +69,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
           single() { st.single = true; return api; }, maybeSingle() { st.single = true; return api; },
           then(res, rej) {
             if (window.__missing.includes(t)) return Promise.resolve({ data: null, error: { code: '42P01', message: 'relation "public.' + t + '" does not exist' } }).then(res, rej);
+            if ((window.__fail || []).includes(t)) return Promise.resolve({ data: null, error: { message: 'TypeError: Load failed' } }).then(res, rej);   // 電波が切れた・ログインの更新中
             const rows = (db[t] = db[t] || []);
             let data = null;
             if (st.op === 'insert') {
@@ -127,6 +128,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('チェックリストから開いても、新着から開いたときと同じ広い窓（右の細い引き出しにしない）', await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return innerWidth < 760 || (b.width > 600 && Math.abs((b.left + b.right) / 2 - innerWidth / 2) < 4); }),
     await p.evaluate(() => { const b = document.querySelector('#omcModal .omc-box').getBoundingClientRect(); return [b.left, b.width, innerWidth]; }));
   ok('見出しに案件名', /輸出FCL案件/.test(await txt('#omcSub') || ''), await txt('#omcSub'));
+  ok('見出しに基幹 REF#（まだ無い案件は「REF# 未入力」・件名には混ぜない）', /REF# 未入力/.test(await txt('#omcRef') || '') && !/REF#/.test(await txt('#omcSub') || ''), await txt('#omcRef'));
   ok('アドレスが無ければ［✉️ アドレスを発行］', !!(await p.$('#omcAddr [data-omc="issue"]')));
   ok('空のときの案内（📭 まだメールはありません）', /まだメールはありません/.test(await txt('#omcList') || ''), await txt('#omcList'));
 
@@ -601,6 +603,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
       ok('Design 62：返信を書くあいだ、返信するメールは点線の 1 行（［開く ▾］）', await P.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="W7"]'); const o = li && li.querySelector('.omc-orig1'); return !!o && getComputedStyle(o).display !== 'none' && getComputedStyle(li.querySelector('.omc-body')).display === 'none'; }));
       await C('#omcList .omc-m[data-id="W7"] [data-omc="origtog"]'); await P.waitForTimeout(200);
       ok('Design 62：［開く ▾］で元のメールを開ける', await P.evaluate(() => getComputedStyle(document.querySelector('#omcList .omc-m[data-id="W7"] .omc-body')).display !== 'none'));
+      await P.fill('#omcComp [data-cf="body"]', Array.from({ length: 80 }, (_, i) => (i + 1) + ' 行目の長いメールの本文です。').join('\n')); await P.waitForTimeout(200);
+      await P.evaluate(() => { const r = document.querySelector('#omcModal .omc-rpane'); r.scrollTop = 0; }); await P.waitForTimeout(100);
+      ok('長いメールでも［📤 送信］［下書き］が画面の中に見える（下の帯を貼り付け）', await P.evaluate(() => { const b = document.querySelector('#omcComp [data-omc="csend"]').getBoundingClientRect(), p = document.querySelector('#omcModal .omc-rpane').getBoundingClientRect(); return b.height > 0 && b.bottom <= p.bottom + 1 && b.top >= p.top; }),
+        await P.evaluate(() => [document.querySelector('#omcComp [data-omc="csend"]').getBoundingClientRect().bottom, document.querySelector('#omcModal .omc-rpane').getBoundingClientRect().bottom]));
+      if (process.env.LONGSHOT) await P.locator('#omcModal .omc-box').screenshot({ path: process.env.LONGSHOT });
       await P.fill('#omcComp [data-cf="body"]', '下書きのテスト'); await P.waitForTimeout(100);
       await C('#omcComp .omc-comp-acts [data-omc="cdraft"]'); await P.waitForTimeout(200);
       ok('Design 62：［下書き］で書く欄を閉じる', await P.evaluate(() => document.getElementById('omcComp').hidden));
@@ -649,6 +656,29 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const own = await P.evaluate(() => (window.__db.app_settings || []).filter(x => x.key === 'own_mail').pop());
     ok('自社：チームの設定に会社のドメインを入れる', !!own && JSON.stringify(own.value.domains) === '["jctyo.co.jp"]', own);
     ok('自社：その場で「👤 自社：青木」と分かり、注意が消える', /👤 自社：青木/.test(await wc('W8') || '') && !(await P.$('#omcList .omc-m[data-id="W8"].is-unk')), await T('#omcList .omc-m[data-id="W8"]'));
+    // マスターに無い会社をその場で登録（2026-12）：承認制のメンバーは申請・管理者は登録して担当者も入れる
+    // 承認制のメンバー＝申請
+    await P.evaluate(() => { window.__reqLog = []; window.__orgAppr = window.statsIsApprovalOn; window.__orgReq = window.statsMasterRequest; window.statsIsApprovalOn = () => true; window.statsMasterRequest = async (f, v, _x, o) => { window.__reqLog.push({ f, v, o }); return true; }; });
+    const NW = await P.evaluate(() => { const b = document.querySelector('#omcList .omc-m [data-omc="reg"]'); return b ? b.dataset.id : ''; });
+    const NWA = await P.evaluate(id => (window.__db.ops_chat.find(x => x.id === id) || { mail: {} }).mail.from, NW);
+    await C('#omcList .omc-m[data-id="' + NW + '"] [data-omc="reg"]'); await P.waitForTimeout(200);
+    ok('新しい会社：会社の選択に「＋ マスターに無い会社を登録…」', !!(await P.$('#omcRegC option[value="__newco"]')), [NW, await P.evaluate(() => (document.querySelector('#omcList .omc-reg') || {}).outerHTML)]);
+    await P.evaluate(() => { const c = document.getElementById('omcRegC'); c.value = '__newco'; c.dispatchEvent(new Event('change', { bubbles: true })); }); await P.waitForTimeout(200);
+    ok('新しい会社：会社名の欄が出て、署名・ドメインから下書き', await P.evaluate(() => { const i = document.getElementById('omcRegCo'); return !!i && i.value.length > 0; }), await P.evaluate(() => (document.getElementById('omcRegCo') || {}).value));
+    await P.evaluate(() => { for (const [id, v] of [['omcRegCo', 'アザー商事'], ['omcRegN', '友田']]) { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); } }); await P.waitForTimeout(200);
+    if (process.env.NCSHOT) { try { await P.evaluate(id => { const x = document.querySelector('#omcIdx .omc-ix[data-id="' + id + '"]'); if (x) x.click(); }, NW); await P.waitForTimeout(300); await P.evaluate(() => { const r = document.querySelector('#omcList .omc-reg'); if (r) r.scrollIntoView({ block: 'center' }); }); await P.waitForTimeout(200); const b = await P.$('#omcModal .omc-box'); if (b) await b.screenshot({ path: process.env.NCSHOT, timeout: 5000 }); } catch (e) { console.log('写真なし', e.message.split('\n')[0]); } }
+    ok('新しい会社：承認制のメンバーはボタンが［📨 申請する］・打った名前は残る', /申請する/.test(await T('#omcList .omc-reg [data-omc="regsave"]') || '') && (await P.evaluate(() => document.getElementById('omcRegCo').value)) === 'アザー商事', await T('#omcList .omc-reg'));
+    await C('#omcList [data-omc="regsave"]'); await P.waitForTimeout(500);
+    const rq = await P.evaluate(() => window.__reqLog);
+    ok('新しい会社：申請に会社名と担当者（メール・名前）を入れる', rq.length === 1 && rq[0].v === 'アザー商事' && rq[0].o.details.contacts[0].email === NWA && rq[0].o.details.contacts[0].name === '友田', rq);
+    await P.evaluate(() => { window.statsIsApprovalOn = window.__orgAppr; window.statsMasterRequest = window.__orgReq; });
+    // 管理者＝その場で登録
+    await C('#omcList .omc-m[data-id="' + NW + '"] [data-omc="reg"]'); await P.waitForTimeout(200);
+    await P.evaluate(() => { const c = document.getElementById('omcRegC'); c.value = '__newco'; c.dispatchEvent(new Event('change', { bubbles: true })); }); await P.waitForTimeout(200);
+    await P.evaluate(() => { document.getElementById('omcRegCo').value = 'アザー商事'; document.getElementById('omcRegN').value = '友田'; });
+    await C('#omcList [data-omc="regsave"]'); await P.waitForTimeout(800);
+    const nm = await P.evaluate(() => window.__db.master_details.filter(x => x.field === 'customer' && x.value === 'アザー商事').pop());
+    ok('新しい会社：管理者はマスターに登録して担当者も入れる', !!nm && nm.details.contacts.some(c => c.email === NWA && c.name === '友田'), nm);
     // AI の自動反映：だれか分かる＋送信元を確認済みだけ
     const aiOf = q => ({ v: 1, sum: 's', dls: [{ k: 'cy_cut', g: -1, d: '2026-12-18', t: '', q }], steps: [] });
     await P.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); document.querySelector('#opmModal [data-opm="close"]').click(); });
@@ -819,9 +849,31 @@ const http = require('http'), fs = require('fs'), path = require('path');
       ok('分納：見積にアドレスが無ければ［アドレスを発行］ではなく［分納1 のチャットを開く］', !(await P.$('#omcAddr [data-omc="issue"]')) && !!(await P.$('#omcAddr [data-omc="s1open"]')) && /分納1/.test(await T('#omcAddr') || ''), await T('#omcAddr'));
       const qs = await P.evaluate(async () => { await window.opsMailQuoteLoad('q:B1'); return window.opsMailQuoteStripHtml('q:B1', 'x'); });
       ok('分納：見積の申し送りの帯も「分納1 で扱います」（発行ボタンなし）', /分納1/.test(qs) && /qs1open/.test(qs) && !/qissue/.test(qs), qs);
-      await P.evaluate(() => { window.__db.ops_mailboxes.push(...(window.__bxKeep || [])); });
+      // 🔁 レギュラー（見積をつないだ進行も同じ）：呼び方が「進行」になる（2026-12）
+      await P.evaluate(() => { window.__db.ops_mailboxes.push(...(window.__bxKeep || [])); window.opsSplit1Of = async pid => pid === 'B1' ? { id: 'J-R1', title: '毎月便', kind: 'regular' } : null; });
+      await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+      const adR = await T('#omcAddr');
+      ok('レギュラー：見積のチャットに「🔁 レギュラーの進行になりました」と［アドレスとチャットを進行 へ移す］', /レギュラーの進行になりました/.test(adR || '') && /進行 へ移す/.test(adR || '') && !/分納/.test(adR || '') && !!(await P.$('#omcAddr [data-omc="s1move"]')), adR);
+      await P.evaluate(() => { window.opsSplit1Of = async pid => pid === 'B1' ? { id: 'J-L1', title: 'スポット便', kind: 'link' } : null; });
+      const qsL = await P.evaluate(async () => { await window.opsMailQuoteLoad('q:B1'); return window.opsMailQuoteStripHtml('q:B1', 'x'); });
+      ok('つないだ進行：申し送りの帯は「🔗 進行とつなぎました」［進行 へ移す］', /進行とつなぎました/.test(qsL) && /qs1move/.test(qsL) && !/分納/.test(qsL), qsL);
       await P.evaluate(() => { window.opsSplit1Of = window.__s1; window.fetch = window.__of2; });
       await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+    }
+    // 📂 案件を開く（2026-12・ユーザー「チャットから案件に飛べるように」）：見出しの案件名の横
+    {
+      await P.evaluate(() => { window.__ot = []; window.__oot = window.opsOpenTarget; window.__oio = window.opsTargetIsOpen; window.opsOpenTarget = t => { window.__ot.push(t); return Promise.resolve(true); }; window.opsTargetIsOpen = () => false; });
+      await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(700);
+      const cb = await P.evaluate(() => { const b = document.getElementById('omcCase'), r = b.getBoundingClientRect(); return { on: !b.hidden && r.width > 0, t: b.textContent, inHead: !!b.closest('.omc-head-t') }; });
+      ok('案件を開く：見出しの案件名の横に［📂 案件を開く ›］', cb.on && cb.inHead && /案件を開く/.test(cb.t), cb);
+      if (process.env.CJSHOT) { await P.screenshot({ path: process.env.CJSHOT }); process.exit(0); }
+      await C('#omcCase'); await P.waitForTimeout(300);
+      ok('案件を開く：押すとチャットを閉じて、その案件を開く（q:B1）', (await P.evaluate(() => document.getElementById('omcModal').hidden && window.__ot.join() === 'q:B1')), await P.evaluate(() => window.__ot));
+      await P.evaluate(() => { window.__ot = []; window.opsTargetIsOpen = () => true; });
+      await P.evaluate(() => window.opsMailOpen('j:J1', '進行')); await P.waitForTimeout(700);
+      await C('#omcCase'); await P.waitForTimeout(300);
+      ok('案件を開く：その案件の画面から開いたチャットなら、閉じて戻るだけ（開き直さない）', (await P.evaluate(() => document.getElementById('omcModal').hidden && window.__ot.length === 0)));
+      await P.evaluate(() => { window.opsOpenTarget = window.__oot; window.opsTargetIsOpen = window.__oio; });
     }
     // AI に読ませない案件
     await P.evaluate(() => { window.__db.ops_mailboxes[0].ai_off = true; });
@@ -1116,6 +1168,34 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('新着（表なし）：読んだ記録はこの端末に残す', await B.p.evaluate(() => { const o = JSON.parse(localStorage.getItem('opsMailRead_v1') || '{}'); return !!o['q:B1'] && !!o['*base']; }) && (await B.p.evaluate(() => document.getElementById('hdrNewMailBtn').textContent)) === '✉ 新着 1');
     ok('ページのエラーなし（新着・表なし）', B.errs.length === 0, B.errs);
     await B.ctx.close();
+    // 読んだ記録を読み込めなかった・0 件で返ってきたとき（2026-12・既読のメールが何度も新着に戻っていた）
+    const D = await open({ oc }); const DP = D.p;
+    const DT = () => DP.evaluate(() => document.getElementById('hdrNewMailBtn').textContent);
+    await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    await DP.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await DP.waitForTimeout(1500);
+    await DP.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await DP.waitForTimeout(300);
+    ok('既読の控え：読んだら 1 通に', (await DT()) === '✉ 新着 1', await DT());
+    // 開き直したら（サーバーの記録が 0 件で返る＝ログインの切り替わり途中など）
+    await DP.reload(); await DP.waitForTimeout(800);
+    await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    ok('既読の控え：サーバーが 0 件でも、読んだメールは新着に戻らない', (await DT()) === '✉ 新着 1', await DT());
+    ok('既読の控え：書けていなかった分をサーバーに書き直す', await DP.evaluate(() => (window.__db.ops_mail_reads || []).some(r => r.target === 'q:B1' && r.email === 'me@x.com')));
+    // 読み込みが失敗したとき（電波が切れた）
+    await DP.addInitScript(() => { window.__fail = ['ops_mail_reads']; });
+    await DP.reload(); await DP.waitForTimeout(800);
+    await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    ok('既読の控え：読み込みに失敗しても、読んだメールは新着に戻らない', (await DT()) === '✉ 新着 1', await DT());
+    ok('既読の控え：読み込みに失敗したとき、基準の時刻を書き換えない', await DP.evaluate(() => !(window.__db.ops_mail_reads || []).some(r => r.target === '*base')));
+    await DP.evaluate(() => { window.__fail = []; });
+    // 控えも無い端末で読み込みに失敗したら、どこまで読んだか分かるまで新着を出さない
+    await DP.evaluate(() => { localStorage.removeItem('opsMailReadCache_v1'); window.__fail = ['ops_mail_reads']; });
+    await DP.reload(); await DP.waitForTimeout(800);
+    await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    ok('既読の控え：何も分からない間は新着を出さない（全部が新着に戻らない）', !/新着 [1-9]/.test(await DT()), await DT());
+    await DP.evaluate(() => { window.__fail = []; }); await DP.evaluate(() => window.opsNewRefresh()); await DP.waitForTimeout(500);
+    ok('既読の控え：読み込めたら数える', (await DT()) === '✉ 新着 3', await DT());
+    ok('ページのエラーなし（既読の控え）', D.errs.length === 0, D.errs);
+    await D.ctx.close();
   }
 
   // 🎭 この案件での役（2026-12・ops_mailboxes.roles）

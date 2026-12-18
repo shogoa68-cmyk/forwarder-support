@@ -35,7 +35,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const F = (o) => o;
       const db = {
         quote_presets: [
-          mk('A1', '10', '受注', '', { name: '案件A1', customer: 'X社', person: '山田', pol: 'TOKYO', pod: 'HONG KONG', data: { fields: { 'qf-ref': 'R-A1', 'qf-status': '受注', 'qf-case-name': '香港向け部品', 'cond-mode': '海上（FCL）', 'cond-cargo': '自動車部品', 'cond-direction': 'export', z2Pod: 'HONG KONG' }, rows: [] } }),
+          mk('A1', '10', '受注', '', { name: '案件A1', customer: 'X社', person: '山田', pol: 'TOKYO', pod: 'HONG KONG', data: { fields: { 'qf-ref': 'R-A1', 'qf-status': '受注', 'qf-case-name': '香港向け部品', 'qf-core-ref': 'EXP2612001', 'cond-mode': '海上（FCL）', 'cond-cargo': '自動車部品', 'cond-direction': 'export', z2Pod: 'HONG KONG' }, rows: [] } }),
           mk('A2', '11', '受注', '', { name: '案件A2', customer: 'X社', person: '山田 様', pol: 'TOKYO', pod: 'HONG KONG', data: { fields: { 'qf-ref': 'R-A2', 'qf-status': '受注', 'qf-case-name': '香港向け部品2', 'cond-mode': '海上（FCL）', 'cond-cargo': '自動車部品', 'cond-direction': 'export', z2Pod: 'HONG KONG' }, rows: [] } }),
           mk('A3', '12', '受注', '', { name: '案件A3', customer: 'X社', person: '佐藤', pol: 'NARITA', pod: 'SHANGHAI', data: { fields: { 'qf-ref': 'R-A3', 'qf-status': '受注', 'qf-case-name': '上海向け', 'cond-mode': '航空（AIR）', 'cond-cargo': '電子部品', 'cond-direction': 'export', z2Pod: 'SHANGHAI', 'cond-zone3-on': 'true', z3Place: '蘇州工場' }, rows: [] } }),
           mk('A4', '13', '受注', '', { name: '案件A4', customer: 'Y社', data: { fields: { 'qf-ref': 'R-A4', 'qf-status': '受注', 'qf-case-name': 'Y社の案件', 'cond-mode': '海上（LCL）' }, rows: [] } }),
@@ -116,8 +116,20 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('港のペアは積み地 → 揚げ地', leafs.includes('X社 > 佐藤 > 輸出 > 航空（AIR） > NARITA → SHANGHAI > 電子部品 = 1'), leafs);
   ok('空の値は（未設定）・スポットは区間から', leafs.includes('Y社 > （未設定） > 輸入 > 航空（AIR） > BANGKOK → NARITA > （未設定） = 1') && leafs.includes('Y社 > （未設定） > （未設定） > 海上（LCL） > （未設定） > （未設定） = 1'), leafs);
   ok('葉の行に状態・名前・開くボタン', await p.evaluate(() => { const c = document.querySelector('#opsRoot .oln-case'); return !!c.querySelector('.oln-st') && !!c.querySelector('.oln-ct') && !!c.querySelector('[data-opt="list"],[data-opt="job"]'); }));
+  // 件名をその場で直す（2026-12）：系譜の行の件名を押す → 入力欄 → Enter で保存
+  ok('系譜の行に基幹 REF# の札（入っている案件は #番号）', await p.evaluate(() => [...document.querySelectorAll('#opsRoot .oln-case .o-reftag:not(.is-empty)')].some(t => t.textContent === '#EXP2612001')));
+  if (process.env.LINREFSHOT) await p.locator('#opsRoot .oln-cases:has(.o-reftag:not(.is-empty))').first().screenshot({ path: process.env.LINREFSHOT });
+  ok('REF# が無い案件は「REF# 未入力」', await p.evaluate(() => !!document.querySelector('#opsRoot .oln-case .o-reftag.is-empty')));
+  ok('系譜の件名は押せる字（.oln-ct.opt-ttl-b）', await p.evaluate(() => !!document.querySelector('#opsRoot .oln-case button.oln-ct.opt-ttl-b[data-opt="ttledit"]')));
+  const lc = await p.evaluate(() => { const b = document.querySelector('#opsRoot .oln-case button.oln-ct[data-src="quote"]'); const id = decodeURIComponent(b.dataset.id); b.click(); return id; }); await p.waitForTimeout(300);
+  ok('押すと系譜の行で入力欄に変わる', await p.evaluate(() => { const i = document.querySelector('#opsRoot .oln-case .opt-ttl-in'); return !!i && document.activeElement === i; }));
+  if (process.env.TTLSHOT) { await p.evaluate(() => document.querySelector('#opsRoot .opt-ttl-in').closest('.oln-cases').scrollIntoView({ block: 'center' })); await p.locator('#opsRoot .oln-cases:has(.opt-ttl-in)').screenshot({ path: process.env.TTLSHOT }); }
+  await p.fill('#opsRoot .opt-ttl-in', 'LOT36 合わせ出荷'); await p.press('#opsRoot .opt-ttl-in', 'Enter'); await p.waitForTimeout(900);
+  ok('Enter で案件名を保存し、系譜の件名も変わる', await p.evaluate(id => { const r = window.cloudGetAllRows().find(r => r.id === id); return !document.querySelector('#opsRoot .opt-ttl-in') && r.data.fields['qf-case-name'] === 'LOT36 合わせ出荷' && [...document.querySelectorAll('#opsRoot .oln-ct')].some(e => / \/ LOT36 合わせ出荷$/.test(e.textContent)); }, lc));
   await p.evaluate(() => document.querySelector('#opsRoot .oln-case [data-opt="list"]').click()); await p.waitForTimeout(500);
   ok('［☑ 開く］でチェックリスト', await p.evaluate(() => !document.getElementById('opmModal').hidden));
+  ok('作業の進み具合の見出しに REF# の札', await p.evaluate(() => !!document.querySelector('#opmRef .o-reftag') && !/#|REF#/.test(document.getElementById('opmSub').textContent)), await p.evaluate(() => document.getElementById('opmRef').innerHTML));
+  if (process.env.REFSHOT) await p.locator('#opmModal .opm-head').screenshot({ path: process.env.REFSHOT });
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   // 対象を「すべての見積」に
   await p.evaluate(() => document.querySelector('#opsRoot [data-opt="linscope"][data-v="all"]').click()); await p.waitForTimeout(300);

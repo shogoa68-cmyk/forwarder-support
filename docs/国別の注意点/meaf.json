@@ -6,10 +6,10 @@
    "items": [
     {
      "cat": "filing",
-     "title": "海上マニフェスト（SCMTR）",
-     "body": "インドは海上マニフェスト規則（SCMTR）で、従来の IGM（輸入積荷目録）に代わり到着前の電子申告（SAM など）を求める。船社だけでなくNVOCC（HBL）分のデータも必要。締め切りは段階導入・港で扱いが異なる情報があるため、船社に最新の締め切りを確認すること。",
-     "deadline": "最新の締め切りを船社に確認すること",
-     "who": "船社・NVOCC",
+     "title": "海上の到着マニフェスト（SCMTR・SAM）",
+     "body": "インドは海上マニフェスト規則（SCMTR 2018）で、従来の IGM（輸入積荷目録）に代わり Sea Arrival Manifest（SAM）を ICEGATE へ電子申告する（2025 年 1 月 16 日からインド全土・CBIC 通達 25/2025）。コンテナ貨物は、インドの前の最後の寄港地を本船が出る前まで（コンテナ以外は入港前）。船社（または登録された代理店）だけでなく NVOCC（HBL）分のデータも必要。遅れ・違反は最高 5 万ルピーの罰金（関税法第 30 条・SCMTR 第 13 条）。段階導入の名残で港ごとの運用が違うことがあるため、船社の締め切りも確認する。",
+     "deadline": "最後の寄港地の出港前（コンテナ）／入港前（コンテナ以外）",
+     "who": "船社（登録代理店）・NVOCC（HBL）",
      "level": "must",
      "dir": "to",
      "mode": [
@@ -19,11 +19,19 @@
      "remark_en": "For sea cargo to India, advance manifest filing is required; please submit B/L details by the carrier's cut-off.",
      "src": [
       {
+       "t": "CBIC Circular No. 25/2025-Customs（SCMTR の全国実施）",
+       "u": "https://www.caalley.com/cus25/Circular-No-25-2025.pdf"
+      },
+      {
+       "t": "ICEGATE: FAQ Sea Cargo Manifest and Transhipment Regulations",
+       "u": "https://www.old.icegate.gov.in/Download/FAQ_Sea_Cargo_Manifest_and_Transhipment_Regulations_2.0.pdf"
+      },
+      {
        "t": "Maersk: SCMTR guidelines for import cargo into India",
        "u": "https://www.maersk.com/news/articles/2025/05/07/sea-cargo-manifest-and-transshipment-regulations-guidelines-for-import-cargo-into-india"
       }
      ],
-     "confidence": "medium"
+     "confidence": "high"
     },
     {
      "cat": "docs",
@@ -451,24 +459,28 @@
     {
      "cat": "filing",
      "title": "積地での事前積荷情報（MPCI）",
-     "body": "UAE国家事前情報センター（NAIC）の積地前積荷情報（MPCI）で、船社・フォワーダーが積込前に貨物情報を提出する。締め切りは船社案内で「積込24時間前」「到着前33時間」など表記が分かれるため、船社の最新の締め切りに従う。ドバイ税関の事前積荷情報（ACI、MBL・HBL）も別にある。",
-     "deadline": "船社の締め切りを確認",
-     "who": "船社・NVOCC",
+     "body": "UAE国家事前情報センター（NAIC）の海上の積地前積荷情報（MPCI）。2026 年 10 月 1 日から本格適用（猶予期間は 9 月 30 日まで）。UAE へ来る前の最後の外国の積み港で、船社はマスター B/L を積む前に、フォワーダー・NVOCC はハウス B/L を積む 24 時間前までに NAIC へ出す（事前に NAIC で MPCI Party ID の登録が要る）。対象はコンテナ貨物の輸入・積み替え・通過・FROB。無い・不完全なときは Do Not Load（積むな）・留め置きの対象。税関の手続き（ドバイ Mirsal2、アブダビ ATLP）は別に要る。",
+     "deadline": "最後の積み港で積む前（MBL）／積む24時間前（HBL）",
+     "who": "船社（MBL）・フォワーダー/NVOCC（HBL）",
      "level": "must",
      "dir": "to",
      "mode": [
       "sea"
      ],
-     "remark": "UAE向け海上貨物は積込前の事前申告が必要なため、船社指定の締め切りまでに貨物情報をご提出ください。",
-     "remark_en": "Advance pre-loading cargo information is required for sea cargo to the UAE; please submit details by the carrier's cut-off.",
+     "remark": "UAE向け海上貨物は積込前の事前申告（MPCI）が必要です。ハウスB/Lの情報は積込24時間前までに必要なため、船社指定の締め切りまでにご提出ください。",
+     "remark_en": "UAE-bound sea cargo requires pre-loading filing (MPCI); house B/L data is due 24 hours before loading, so please submit details by the carrier cut-off.",
      "src": [
+      {
+       "t": "container-news: UAE to fully enforce MPCI rules from October",
+       "u": "https://container-news.com/uae-to-fully-enforce-maritime-pre-load-cargo-information-rules-from-october/"
+      },
+      {
+       "t": "Hapag-Lloyd: UAE MPCI filing requirement",
+       "u": "https://www.hapag-lloyd.com/en/services-information/news/2026/02/here-s-an-update-about-the-uae-s-maritime-preload-cargo-informat.html"
+      },
       {
        "t": "MSC: UAE Advance Cargo Manifest Implementation",
        "u": "https://www.msc.com/en/newsroom/customer-advisories/2026/february/uae-advance-cargo-manifest-implementation"
-      },
-      {
-       "t": "Maersk: UAE advance cargo manifest guidelines",
-       "u": "https://www.maersk.com/news/articles/2025/07/21/uae-advance-cargo-manifest-implementation-operational-guidelines"
       }
      ],
      "confidence": "medium"
@@ -1184,5 +1196,5 @@
    ]
   }
  ],
- "checked": "2026-12-06"
+ "checked": "2026-12-18"
 }

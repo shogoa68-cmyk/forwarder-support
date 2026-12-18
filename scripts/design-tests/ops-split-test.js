@@ -230,14 +230,54 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // ダッシュボードの札
     const card = await dom(p, () => { const d = document.createElement('div'); d.innerHTML = window.opsCardHtml(window.cloudGetAllRows().find(r => r.id === 'B1')); return d.textContent.replace(/\s+/g, ' '); });
     ok('見積カードの札は分納のまとめ（分納 4件・完了 0）', card.includes('分納 4件') && card.includes('完了 0'), card);
+    // ---- 📦 分納 1・2 をまとめて「分納1+2」に（2026-12・ユーザーの選択「新しい進行を作る」）----
+    {
+      await dom(p, () => { window.__smg = []; window.opsMailSplitMerge = (f, t) => { window.__smg.push([f, t]); return Promise.resolve({ ok: true, moved: 3, box: true }); }; });
+      let jb = await J(p);
+      const s1 = jb.find(j => j.preset_id === 'B1' && j.data.split === 1), s2 = jb.find(j => j.preset_id === 'B1' && j.data.split === 2);
+      // 手がかり・締め切りを入れておく（写るか）
+      await dom(p, ([a, b2]) => { const db = window.__db.ops_jobs; const x = db.find(j => j.id === a), y = db.find(j => j.id === b2); x.data.cpKeys = { 1: { bk: 'BK111', ctn: 'TCLU1234567' } }; y.data.cpKeys = { 1: { bl: 'BL222', ctn: 'TCLU7654321 TCLU1234567' } }; x.data.coreId = 'EXP2612001-00'; }, [s1.id, s2.id]);
+      await dom(p, () => window.opsReloadJobs()); await p.waitForTimeout(600);
+      const menu = await dom(p, id => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.querySelector('[data-opt="job"][data-id="' + encodeURIComponent(id) + '"]')); if (!r) return 'norow'; r.querySelector('[data-opt="rmore"]').click(); return 'ok'; }, s1.id); await p.waitForTimeout(300);
+      ok('分納の行の［⋯］に「📦 ほかの分納とまとめる（合わせ出荷）」', menu === 'ok' && await dom(p, () => !!document.querySelector('#opsRoot .opt-rmenu [data-opt="splitmerge"]')), menu);
+      await clickSel(p, '#opsRoot .opt-rmenu [data-opt="splitmerge"]'); await p.waitForSelector('.confirm-dialog .osm-pick');
+      const pk = await dom(p, ([a, b2]) => { const c = id => document.querySelector('.osm-ck[value="' + id + '"]'); const r0 = { n: document.querySelectorAll('.osm-ck').length, a: c(a).checked, b: c(b2).checked }; c(b2).click(); r0.title = document.querySelector('.osm-title').value; return r0; }, [s1.id, s2.id]);
+      ok('まとめる窓：分納の一覧（押した分納だけ選んだ状態）・名前は「〜（分納1+2）」', pk.n === 4 && pk.a && !pk.b && /（分納1\+2）$/.test(pk.title), pk);
+      if (process.env.PKSHOT) await p.locator('.confirm-dialog').screenshot({ path: process.env.PKSHOT });
+      await confirmOk(p, 'まとめる'); await p.waitForTimeout(600);
+      jb = await J(p);
+      const nj = jb.find(j => j.data && j.data.splitLbl === '1+2'), o1 = jb.find(j => j.id === s1.id), o2 = jb.find(j => j.id === s2.id);
+      ok('新しい進行「分納1+2」（split 5・まとめた元を記録・見積に紐づく）', !!nj && nj.kind === 'spot' && nj.preset_id === 'B1' && nj.data.split === 5 && nj.data.mergedFrom.map(m => m.split).join() === '1,2' && /（分納1\+2）$/.test(nj.title), nj);
+      ok('手がかり：番号は空いている所だけ・コンテナは足し合わせる・REF# も写す', !!nj && nj.data.cpKeys[1].bk === 'BK111' && nj.data.cpKeys[1].bl === 'BL222' && nj.data.cpKeys[1].ctn === 'TCLU1234567 TCLU7654321' && nj.data.coreId === 'EXP2612001-00', nj && nj.data.cpKeys);
+      ok('チェックリストはひな形から（済みの記録は引き継がない）', !!nj && nj.data.st.s.length > 0 && nj.data.st.s.every(x => !x.d), nj && nj.data.st.s.filter(x => x.d).length);
+      ok('まとめた分納 1・2 はしまう（archived・mergedInto）', o1.status === 'archived' && o2.status === 'archived' && o1.data.mergedInto === nj.id && o2.data.mergedInto === nj.id, [o1.status, o2.status]);
+      const smg = await dom(p, () => window.__smg);
+      ok('メール：分納 1・2 のチャットを新しい進行へ（op splitmerge）', smg.length === 1 && smg[0][0].join() === 'j:' + s1.id + ',j:' + s2.id && smg[0][1] === 'j:' + nj.id, smg);
+      ok('まとめたら新しい進行の作業の進み具合が開く', await dom(p, () => !document.getElementById('opmModal').hidden && /分納1\+2/.test(document.getElementById('opmModal').textContent)));
+      if (process.env.SMSHOT) await p.screenshot({ path: process.env.SMSHOT });
+      await clickSel(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(300);
+      const rows = await dom(p, () => [...document.querySelectorAll('#opsRoot .opt-row')].map(x => x.textContent));
+      ok('一覧：分納 1・2 は消え、札「📦 分納1+2」の行', rows.some(t => /📦 分納1\+2/.test(t)) && !rows.some(t => /分納1\/|分納2\//.test(t)), rows.map(t => t.slice(0, 50)));
+      const m1 = await dom(p, () => window.opsSplit1Of('B1'));
+      ok('見積のアドレスの行き先（opsSplit1Of）は、分納1 を含む「分納1+2」', m1 && m1.id === nj.id, m1);
+    }
     // ---- レギュラー（料金固定） ----
     await p.evaluate(() => window.opsOpen('B2')); await p.waitForTimeout(400);
+    await dom(p, () => { window.__sm = []; });
     await clickSel(p, '#opmModal [data-opm="regular"]');
     await confirmOk(p, 'レギュラーにする');
     js = await J(p);
     const rg = js.find(j => j.preset_id === 'B2');
     ok('レギュラーの進行ができる（見積に紐づく）', rg && rg.kind === 'regular', rg);
     ok('見積の売単価を料金の控えに写す（0 円の行は除く）', rg && rg.data.charges.length === 2 && rg.data.charges[0].name === 'AIR FREIGHT' && rg.data.charges[0].ccy === 'USD' && rg.data.charges[0].price === 3.5 && rg.data.charges[0].qty === 100, rg && rg.data.charges);
+    {   // 🔁 レギュラーにしたら、見積のアドレスとチャットもレギュラーの進行へ（2026-12・ユーザーの選択 A）
+      const sm = await dom(p, () => window.__sm);
+      ok('🔁 レギュラーにすると、見積のアドレスとチャットをレギュラーの進行へ移す（q:B2 → j:レギュラー）', rg && sm.length === 1 && sm[0][0] === 'q:B2' && sm[0][1] === 'j:' + rg.id, sm);
+      const m = await dom(p, () => window.opsSplit1Of('B2'));
+      ok('opsSplit1Of：レギュラーの見積はレギュラーの進行（kind regular）', rg && m && m.id === rg.id && m.kind === 'regular', m);
+      const s1 = await dom(p, () => window.opsSplit1Of('B1'));
+      ok('opsSplit1Of：分納の見積は kind split', s1 && s1.kind === 'split', s1);
+    }
     ok('レギュラーの見積では［＋ 分納］を出さない', await dom(p, () => !document.querySelector('#ojBody [data-oj="split"]')));
     ok('ページのエラーなし', errs.length === 0, errs);
     await ctx.close();
