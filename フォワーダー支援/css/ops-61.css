@@ -100,6 +100,7 @@
 #tab-ops .owk-ref { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: Inter, system-ui, sans-serif; font-size: 13px; font-weight: 800; }
 #tab-ops .owk-ref i { font-style: normal; font-size: 11px; color: var(--text-md, #667085); }
 #tab-ops .owk-ref.is-empty { font-family: inherit; font-size: 11px; font-weight: 400; color: var(--text-md, #667085); }
+#tab-ops .owk-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--text, #1d2939); }   /* 案件名（1 行・長いと…） */
 #tab-ops .owk-mode { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 11px; font-weight: 700; background: #e8eefb; color: #1d4ea8; }
 #tab-ops .owk-mode.is-imp { background: #e4f4ea; color: #1e7a4a; }
 #tab-ops .owk-pl { display: flex; flex-direction: column; max-width: 100%; line-height: 1.2; }

@@ -136,6 +136,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('週のカード：輸出は仕向地（SHANGHAI）を大きく', PL.some(c => /輸出 FCL/.test(c.t) && c.b === 'SHANGHAI' && c.s === 'TOKYO →'), PL);
     ok('週のカード：輸入は日本側（NARITA）を大きく、積み地は小さく', PL.some(c => /輸入 AIR/.test(c.t) && c.b === 'NARITA' && c.s === 'LOS ANGELES →'), PL);
     ok('週のカード：REF# 未入力・輸送モードの札「🚢 輸出 FCL」', (W[t1] || []).some(c => /REF# 未入力/.test(c.t) && /輸出 FCL/.test(c.t)), W[t1]);
+    {   // 案件名（2026-12・ユーザー「週の表示でタイトルが隠れている」）：REF# のすぐ下に 1 行
+      const NM = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .owk-card')].map(c => { const n = c.querySelector('.owk-name'), r = c.querySelector('.owk-ref'), cs = n && getComputedStyle(n), b = n && n.getBoundingClientRect(); return { n: n ? n.textContent : '', next: !!(n && r && r.nextElementSibling === n), one: !!(cs && cs.whiteSpace === 'nowrap' && cs.textOverflow === 'ellipsis'), vis: !!(b && b.width > 0 && b.height > 0), title: (c.getAttribute('title') || '').split('　')[0] }; }));
+      ok('週のカード：案件名を REF# のすぐ下に 1 行で出す（見える・長いと…）', NM.length > 0 && NM.every(c => !c.title || (c.n === c.title && c.next && c.one && c.vis)), NM);
+      if (process.env.WKSHOT) await p.screenshot({ path: process.env.WKSHOT });
+    }
     ok('⚠ 過ぎたもの の帯（3 日前の ETD）', await p.evaluate(() => { const o = document.querySelector('#opsRoot .owk-over'); return !!o && /過ぎたもの/.test(o.textContent) && /ETD/.test(o.textContent); }));
     const ti0 = await p.evaluate(() => document.getElementById('owkTitle').textContent);
     await p.evaluate(() => document.querySelector('#opsRoot [data-opt="wknav"][data-d="1"]').click()); await p.waitForTimeout(300);
