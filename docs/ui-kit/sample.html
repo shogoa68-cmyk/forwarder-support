@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>見た目の決まり（見本）</title>
+<!-- 見直し案 段階 1 の見本。css/ui-kit.css の部品だけで、リンク集・マスター管理の上の部分をそろえた形を描く（データは架空）。
+     node scripts/ui-kit-shots.js で写真を撮る。 -->
+<link rel="stylesheet" href="../../フォワーダー支援/css/ui-kit.css">
+<style>
+body { margin: 0; background: var(--ui-bg); color: var(--ui-ink); font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", system-ui, sans-serif; font-size: 14px; }
+.hdr { background: #1d2a3a; color: #fff; padding: 14px 24px; font-weight: 700; font-size: 18px; }
+section { border-bottom: 8px solid #e3e5e8; }
+.kit .ui-box h2 { margin-top: 0; }
+.kit > h2 { font-size: 15px; margin: 22px 0 10px; color: var(--ui-sub); font-weight: 700; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.note { font-size: 12px; color: var(--ui-sub); margin-left: 6px; }
+.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.list .ui-box b { display: block; font-size: 15px; margin-bottom: 4px; }
+.list .ui-box span { font-size: 13px; color: var(--ui-sub); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stats .ui-box b { font-size: 26px; display: block; line-height: 1.1; }
+.stats .ui-box span { font-size: 13px; color: var(--ui-sub); }
+.search { width: 100%; min-height: var(--ui-h); box-sizing: border-box; border: 1.5px solid var(--ui-line); border-radius: var(--ui-r); padding: 0 12px; font: inherit; font-size: 16px; margin-bottom: 12px; background: #fff; }
+.badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--ui-pri-lt); color: var(--ui-pri); vertical-align: 4px; margin-left: 8px; }
+</style>
+</head>
+<body>
+<div class="hdr">🛠️ フォワーダー支援</div>
+
+<section id="kit"><div class="ui-page kit">
+  <div class="ui-head"><div><h1>部品の決まり</h1><p>どの画面もこの部品だけで組み立てます</p></div></div>
+  <h2>ボタンは 3 種類（＋危ない操作）</h2>
+  <div class="row">
+    <button class="ui-btn is-pri">＋ 新しく登録</button><span class="note">主ボタン・1 画面に 1 つ</span>
+    <button class="ui-btn">履歴</button><span class="note">副ボタン</span>
+    <button class="ui-btn is-text">＋ 行を追加</button><span class="note">文字だけ</span>
+    <button class="ui-btn is-danger">削除する</button><span class="note">危ない操作だけ</span>
+    <button class="ui-btn is-icon" aria-label="そのほか">⋯</button>
+  </div>
+  <h2>絞り込みは丸いチップ</h2>
+  <div class="ui-chips"><button class="ui-chip is-on">すべて <i>48</i></button><button class="ui-chip">作業中 <i>12</i></button><button class="ui-chip">提示済み <i>9</i></button><button class="ui-chip">受注 <i>15</i></button><button class="ui-chip">その他 ▾</button></div>
+  <h2>画面の中の切り替え</h2>
+  <div class="ui-seg"><button class="is-on">サイズ</button><button>お金</button></div>
+  <h2>箱と、中身が無いとき</h2>
+  <div class="ui-box"><h2 style="color:var(--ui-ink)">貨物</h2>白い地・うすい線・角丸 8px。四すみのカギ型の線や影は付けません。</div>
+  <div class="ui-empty" style="margin-top:12px"><b>まだリンクがありません</b>船会社のスケジュールや追跡のページを登録すると、ここに並びます。<br><button class="ui-btn is-pri">＋ リンクを追加</button></div>
+</div></section>
+
+<section id="bm"><div class="ui-page">
+  <a class="ui-back" href="#">← マスター管理に戻る</a>
+  <div class="ui-head">
+    <div><h1>リンク集</h1><p>船会社のスケジュール・追跡・サーチャージのページをチームで共有します</p></div>
+    <div class="ui-acts"><button class="ui-btn">履歴</button><button class="ui-btn is-icon" aria-label="そのほか（重複の整理・内蔵リンクの取り込み）">⋯</button><button class="ui-btn is-pri">＋ 追加</button></div>
+  </div>
+  <div class="ui-chips"><span class="ui-label">種別</span><button class="ui-chip is-on">すべて <i>36</i></button><button class="ui-chip">FCL 船会社 <i>14</i></button><button class="ui-chip">LCL キャリア <i>6</i></button><button class="ui-chip">AIR 航空 <i>8</i></button><button class="ui-chip">RO/RO 船 <i>3</i></button><button class="ui-chip">在来船 <i>2</i></button><button class="ui-chip">汎用 <i>3</i></button></div>
+  <div class="list">
+    <div class="ui-box"><b>A 海運</b><span>スケジュール ・ 追跡 ・ 輸出サーチャージ</span></div>
+    <div class="ui-box"><b>B ライン</b><span>スケジュール ・ ブッキング</span></div>
+    <div class="ui-box"><b>C エアカーゴ</b><span>追跡 ・ 運賃表</span></div>
+  </div>
+</div></section>
+
+<section id="ms"><div class="ui-page is-wide">
+  <a class="ui-back" href="#">← 見積に戻る</a>
+  <div class="ui-head">
+    <div><h1>マスター管理 <span class="badge">メンバー</span></h1><p>お客様・サブコン・代理店・港をまとめて管理します。登録は管理者の承認のあとに使えます</p></div>
+    <div class="ui-acts"><button class="ui-btn is-pri">＋ マスターを申請</button></div>
+  </div>
+  <div class="stats"><div class="ui-box"><b>3</b><span>承認待ち</span></div><div class="ui-box"><b>124</b><span>承認済み</span></div><div class="ui-box"><b>2</b><span>却下</span></div></div>
+  <input class="search" placeholder="名前・別名・ふりがな・国・担当者・タグで探す">
+  <div class="ui-chips"><button class="ui-chip is-on">すべて <i>124</i></button><button class="ui-chip">お客様 <i>48</i></button><button class="ui-chip">サブコン <i>51</i></button><button class="ui-chip">代理店 <i>9</i></button><button class="ui-chip">港 <i>12</i></button><button class="ui-chip">ICD <i>4</i></button></div>
+</div></section>
+</body>
+</html>
