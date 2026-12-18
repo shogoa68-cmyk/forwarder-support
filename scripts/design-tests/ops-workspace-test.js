@@ -50,7 +50,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
       db.quote_presets[0].data.fields['qf-core-ref'] = 'EXP2612015-00';
       db.quote_presets[0].data.fields['qf-ship-docs'] = JSON.stringify({ '1': { si: { shipper: { name: 'ABC商事' }, containers: [{ no: 'ONEU1234567' }], goods: [] }, at: '2026-12-14T03:00:00Z', by: 'me@x.com' } });
       db.cp_watch_targets = [{ id: 'w1', source: 'trade', trade_no: 'EXP_20261201_0042', title: 'EXP2612015-00', direction: 'export', trace: true, state: 'active', last_checked_at: '2026-12-16T22:05:00Z',
-        snapshot: [{ k: 'v:ONE HARMONY:pol:atd', val: '2026-12-16 10:00', scope: '本船' }, { k: 'v:ONE HARMONY:pod:eta', val: '2027-01-02', scope: '本船' }] }];
+        snapshot: [{ k: 'v:ONE HARMONY:pol:atd', val: '2026-12-16 10:00', scope: '本船' }, { k: 'v:ONE HARMONY:pod:eta', val: '2027-01-02', scope: '本船' },
+          { k: 'c:ONEU1234567:customs', val: '許可' }, { k: 'c:ONEU1234567:emptyOut', val: '2026-12-10' }, { k: 'c:ONEU1234567:delivAct', val: '2026-12-12' }, { k: 'c:ONEU1234567:gateIn', val: '2026-12-13' }, { k: 'c:ONEU1234567:shipDate', val: '2026-12-16' },
+          { k: 'c:ONEU7654321:emptyOut', val: '2026-12-11' }, { k: 'c:ONEU7654321:delivAct', val: '2026-12-15' }, { k: 'c:ONEU7654321:gateIn', val: null }] }];
+      db.quote_presets[1].data.fields['qf-core-ref'] = 'IMP2612001-00';
+      db.quote_presets[1].data.fields['qf-cp-keys'] = JSON.stringify({ '1': { bl: 'ONEYBL000111', ctn: 'TCLU1111111' } });
       db.ops_jobs = [
         { id: 'J1', kind: 'spot', title: 'スポット輸出', customer: 'Y社', status: 'active', preset_id: null, updated_at: '2026-11-15T00:00:00Z', data: { dir: 'export', mode: '海上（FCL）', charges: [], ships: [] } },
         { id: 'J2', kind: 'regular', title: '毎月の定期便', customer: 'Z社', status: 'active', preset_id: null, updated_at: '2026-11-16T00:00:00Z', data: { dir: 'export', mode: '海上（FCL）', charges: [], ships: [{ id: 'S1', label: '11月便', date: '2026-11-01', billed: false, note: '', st: { v: 1, tpl: 'gen', s: [{ id: 'a1', l: '手配', d: false }] } }] } },
@@ -271,6 +275,33 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click(p, '#opmDrawer .opw-cp [data-a="ids"]'); await p.waitForTimeout(400);
   ok('［基幹 ID・手がかりを直す］でチェックリスト下の基幹 ID の欄へ', await p.evaluate(() => document.getElementById('opmDrawer').hidden && document.activeElement && document.activeElement.classList.contains('oid-in')));
   await p.evaluate(() => { window._myRole = 'admin'; const c = document.querySelector('#opmModal [data-opm="close"]'); c && c.click(); }); await p.waitForTimeout(300);
+  // ---- 📦 コンテナ追跡 ----
+  await p.evaluate(() => { const c = document.querySelector('#opmModal [data-opm="close"]'); c && c.click(); }); await p.waitForTimeout(300);
+  await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
+  await click(p, isPh ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'); await p.waitForTimeout(600);
+  const cts = await p.evaluate(() => [...document.querySelectorAll('#opmDrawer .opw-ctn')].map(c => ({ no: c.querySelector('.opw-ctn-no').textContent, ok: c.querySelectorAll('.opw-step.is-ok').length, now: (c.querySelector('.opw-step.is-now') || {}).textContent || '', f: (c.querySelector('.opw-ctn-f') || {}).textContent || '' })));
+  ok('📦 コンテナ追跡：写しのコンテナが 2 本（番号・通関）', cts.length === 2 && /ONEU1234567通関 許可/.test(cts[0].no) && /ONEU7654321/.test(cts[1].no), cts);
+  ok('輸出は 空コン搬出→搬入→ゲートイン→船積（最後に済んだ所に日付）', /船積 12\/16/.test(cts[0].now) && cts[0].ok === 3 && /船積 済み ✓/.test(cts[0].f) && /搬入 12\/15/.test(cts[1].now) && cts[1].ok === 1, cts);
+  ok('コンテナごとに船会社（ONE）の追跡リンク', /ONE で追跡/.test(cts[0].f) && await p.evaluate(() => [...document.querySelectorAll('#opmDrawer .opw-ctn a')].every(a => a.target === '_blank' && /noopener/.test(a.rel))), cts);
+  ok('ふだんは COLINS に問い合わせない（写しだけ）', await p.evaluate(() => !window.__cpCalls.some(c => c === 'colins')));
+  await p.evaluate(() => { window.CyberPort.colinsContainers = async (dir, no) => { window.__cpCalls.push('colins'); window.__colinsAsk = (window.__colinsAsk || []).concat([dir + ':' + no]); return { data: no === 'ONEU7654321' ? [{ container: { containerNo: 'ONEU7654321' }, emptyContainerPickup: { actualAt: '2026-12-11' }, loadedContainerDelivery: { actualAt: '2026-12-15' }, gateInDate: '2026-12-17' }] : [] }; }; });
+  await click(p, '#opmDrawer [data-opm="wsctn"]'); await p.waitForTimeout(800);
+  const after = await p.evaluate(() => ({ ask: window.__colinsAsk, now: [...document.querySelectorAll('#opmDrawer .opw-ctn')].map(c => (c.querySelector('.opw-step.is-now') || {}).textContent || ''), meta: document.querySelector('#opmDrawer .opw-ctns').textContent }));
+  ok('［🔄 今すぐ調べる］は輸出でコンテナ番号ごとに COLINS を読み、表示を新しくする', after.ask && after.ask.join('|') === 'export:ONEU1234567|export:ONEU7654321' && /ゲートイン 12\/17/.test(after.now[1]) && /COLINS で調べた結果/.test(after.meta), after);
+  ok('今すぐ調べても案件データには書かない', await p.evaluate(() => !/12-17/.test(JSON.stringify(window.__db.quote_presets[0].data.fields))));
+  await p.evaluate(() => { const c = document.querySelector('#opmModal [data-opm="close"]'); c && c.click(); }); await p.waitForTimeout(300);
+  await p.evaluate(() => window.opsOpen('B2')); await p.waitForTimeout(500);
+  await click(p, isPh ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'); await p.waitForTimeout(500);
+  const imp = await p.evaluate(() => { const s = document.querySelector('#opmDrawer .opw-ctns'); return s ? s.textContent : ''; });
+  ok('写しが無いコンテナ（手がかりの番号）は「まだ COLINS の情報がありません」', /TCLU1111111/.test(imp) && /まだ COLINS の情報がありません/.test(imp), imp);
+  await p.evaluate(() => { const iso = window.__iso; window.CyberPort.colinsContainers = async (dir, no) => { window.__colinsAsk2 = dir + ':' + no; return { data: [{ container: { containerNo: 'TCLU1111111' }, containerStatus: { customClearanceStatus: '許可' }, loadedContainerPickup: { availableAt: iso(-3), actualAt: iso(-1), dueAt: iso(-2) }, gateOutDate: iso(-1), emptyContainerReturn: { dueAt: iso(1) } }] }; }; });
+  await click(p, '#opmDrawer [data-opm="wsctn"]'); await p.waitForTimeout(800);
+  const imp2 = await p.evaluate(() => { const c = document.querySelector('#opmDrawer .opw-ctn'); return { ask: window.__colinsAsk2, steps: [...c.querySelectorAll('.opw-step')].map(e => e.textContent.replace(/ .*/, '') + (e.classList.contains('is-ok') ? '+' : e.classList.contains('is-now') ? '*' : '-')).join(','), dl: [...c.querySelectorAll('.opw-ctn-dl')].map(e => e.className + ':' + e.textContent) }; });
+  ok('輸入は 搬出可能→搬出→ゲートアウト→空コン返却・返却期限が近いと橙（搬出済みなら搬出期限は出さない）', imp2.ask === 'import:TCLU1111111' && imp2.steps === '搬出可能+,搬出+,ゲートアウト*,空コン返却-' && imp2.dl.length === 1 && /is-near:返却期限/.test(imp2.dl[0]), imp2);
+  await p.evaluate(() => { const s = document.querySelector('#opmDrawer .opw-cp'); s && s.scrollIntoView({ block: 'start' }); });
+  await shot('ws-ctn-imp-' + (isPh ? 'phone' : 'pc'));
+  await p.evaluate(() => { const c = document.querySelector('#opmModal [data-opm="close"]'); c && c.click(); }); await p.waitForTimeout(300);
+  await p.evaluate(() => { const r = window.__db.quote_presets[1]; delete r.data.fields['qf-core-ref']; if (window.cloudGetAllRows) { const x = (window.cloudGetAllRows() || []).find(y => y.id === 'B2'); if (x && x.data && x.data.fields) delete x.data.fields['qf-core-ref']; } });
   await p.evaluate(() => window.opsOpen('B2')); await p.waitForTimeout(500);
   await click(p, isPh ? '#opmPhBar [data-opm="ws"]' : '#opmModal .opm-head-ws'); await p.waitForTimeout(500);
   ok('基幹 ID の無い案件は「基幹 ID がまだありません」＋［基幹 ID を入れる ›］', await p.evaluate(() => { const s = document.querySelector('#opmDrawer .opw-cp'); return !!s && /基幹 ID がまだありません/.test(s.textContent) && !!s.querySelector('[data-a="ids"]') && !s.querySelector('.opw-mss'); }));
