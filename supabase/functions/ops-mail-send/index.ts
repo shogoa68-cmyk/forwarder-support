@@ -12,7 +12,7 @@
 //   ・止めるときは OPS_MAIL_SEND=0
 //
 // 受けるもの：POST JSON { target, to, cc, bcc?（2026-12）, subject, body（文字だけの版）, html?（書式つきの本文・2026-12＝サーバーでもう一度きれいにする）, re?（返信するメールのチャットの id）,
-//   quote?（true＝返信元のメールと前のやりとりを引用して付ける・2026-12）, files?（📎 添付・2026-12）：[{ k:'up', p:'out/<案件>/<id>/<名前>', n:元の名前 } | { k:'mail', id:届いたメールの行, i:何番目 }] }
+//   quote?（true＝返信元のメールと前のやりとりを引用して付ける・2026-12）, lang?（'en'＝署名・引用の見出し・要点を英語で・2026-12）, files?（📎 添付・2026-12）：[{ k:'up', p:'out/<案件>/<id>/<名前>', n:元の名前 } | { k:'mail', id:届いたメールの行, i:何番目 }] }
 //   添付は保存領域 ops-mail から期限つきのリンクを作って Resend に渡す（Resend がそこから取り出す）。7 日で ops-mail-in が消す
 //   ブラウザから呼ぶ（JWT の確認はオン）。呼べる画面の場所は OPS_MAIL_SEND_ORIGINS（無ければ AI_OCR_ALLOWED_ORIGINS と同じ）
 // 必要な設定：RESEND_API_KEY／（任意）OPS_MAIL_DOMAIN（既定 fsupport-jct-ops.com）
@@ -20,7 +20,7 @@
 // 表の作成は docs/sql/ops-mail.sql（④）。手順は docs/メール連携-案件チャット.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { applyBrand, attTotalErr, buildHtmlMail, buildQuote, DIGEST_FETCH, withQuote, checkAtts, checkSend, dayLeft, DAY_MEMBER, DAY_TEAM, fromHeader, mailFileAlive, newMessageId, providerErr, resendPayload, safeName, sentRow, targetDir, withFooter } from './logic.ts';
+import { applyBrand, langOf, QUOTE_MAX, attTotalErr, buildHtmlMail, buildQuote, DIGEST_FETCH, withQuote, checkAtts, checkSend, dayLeft, DAY_MEMBER, DAY_TEAM, fromHeader, mailFileAlive, newMessageId, providerErr, resendPayload, safeName, sentRow, targetDir, withFooter } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -66,6 +66,7 @@ Deno.serve(async (req: Request) => {
   const target = String(input && input.target || '');
   if (!/^(q|j):[^\s]{1,190}$/.test(target)) return fail(req, 400, 'bad_target');
   const chk = checkSend(input, domain);
+  const lang = langOf(input && input.lang);   // 🌐 'en'＝署名・案内文・引用の見出し・要点を英語に（2026-12）
   if (chk.err) return fail(req, 400, chk.err, chk.bad ? { bad: chk.bad } : {});
 
   // 送信元の名前（メンバーごと）・案件のアドレス
@@ -82,7 +83,7 @@ Deno.serve(async (req: Request) => {
   if (!b || !b.active) return fail(req, 400, 'no_box');
   // 🏢 相手に見える名前に会社名・本人の会社アドレスを CC・本文の後ろに署名と案内文
   const fromAddr = s.local + '@' + domain;
-  const br = applyBrand({ brand: (brs || [])[0] && (brs as any[])[0].value, name: s.name, ccAddr: s.cc_addr, fromAddr, to: chk.to, cc: chk.cc, ownDomain: domain });
+  const br = applyBrand({ brand: (brs || [])[0] && (brs as any[])[0].value, name: s.name, ccAddr: s.cc_addr, fromAddr, to: chk.to, cc: chk.cc, ownDomain: domain, lang });
   chk.cc = br.cc;
   chk.bcc = chk.bcc.filter((x) => !chk.cc.includes(x));   // 自動で CC に入った本人の会社アドレスは BCC から外す
 
@@ -100,7 +101,7 @@ Deno.serve(async (req: Request) => {
           const { data: ol } = await admin.from('ops_chat').select('id,kind,mail,body,ai,created_at').eq('target', target).in('kind', ['mail', 'sent']).lt('created_at', o.created_at).order('created_at', { ascending: false }).limit(DIGEST_FETCH);
           older = ol || [];
         }
-        quote = buildQuote(o, older, domain);
+        quote = buildQuote(o, older, domain, QUOTE_MAX, lang);
       }
     }
   }
@@ -166,7 +167,7 @@ Deno.serve(async (req: Request) => {
     pid = String(j && j.id || '');
   } catch (e) { log({ event: 'send_provider_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return fail(req, 502, 'provider_failed'); }
 
-  const row = sentRow({ target, by: me, fromAddr, fromName: br.name, to: chk.to, cc: chk.cc, bcc: chk.bcc, html: chk.html, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files, foot: br.foot, addCc: br.addCc, quoted: quote });
+  const row = sentRow({ target, by: me, fromAddr, fromName: br.name, to: chk.to, cc: chk.cc, bcc: chk.bcc, html: chk.html, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files, foot: br.foot, addCc: br.addCc, quoted: quote, lang });
   const { data: ins, error: ie } = await admin.from('ops_chat').insert(row).select('id,kind,body,mail,created_by,created_at');
   if (ie) { log({ event: 'send_store_failed', message: String(ie.message).slice(0, 200) }); return json(req, { ok: true, stored: false }); }   // 送れてはいる
   log({ event: 'mail_sent', n, bcc: chk.bcc.length, html: !!html, team: lim.team + n, files: files.length, brand: !!br.foot, autoCc: !!br.addCc, quote: quote.length });

@@ -340,6 +340,26 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.fill('#omcSCc', ' Jibun@JCTYO.co.jp '); await click('#omcComp [data-omc="ssave"]'); await p.waitForTimeout(400);
   ok('会社のアドレス：送信用の名前と一緒に保存', ((await db()).ops_mail_senders || []).some(r => r.email === 'me@x.com' && r.cc_addr === 'jibun@jctyo.co.jp'), (await db()).ops_mail_senders);
   ok('会社のアドレス：自動で CC に入ると出る・署名に会社のアドレス', /＋ CC：jibun@jctyo\.co\.jp（自動）/.test(await txt('#omcComp .omc-from') || '') && /jibun@jctyo\.co\.jp/.test(await p.evaluate(() => document.querySelector('#omcComp .omc-foot-pv pre').textContent)) && !/会社名がまだ/.test(await txt('#omcComp .omc-from') || ''), await txt('#omcComp .omc-from'));
+  // 🌐 署名・引用の言葉［日本語｜English］（2026-12）
+  ok('英語：書く欄に［日本語｜English］・自動で日本語（届いたメールが日本語）', /日本語/.test(await txt('#omcComp .omc-lang') || '') && await p.evaluate(() => document.querySelector('#omcComp .omc-lang [data-v="ja"]').classList.contains('is-on')) && /自動：この案件に届いたメールが日本語/.test(await txt('#omcComp .omc-lang') || ''), await txt('#omcComp .omc-lang'));
+  await click('#omcComp [data-omc="lang"][data-v="en"]'); await p.waitForTimeout(150);
+  ok('英語：［English］で署名の見本が英語・送信元は半角のかっこ', /This email is sent from the project mailbox of 株式会社テスト/.test(await p.evaluate(() => document.querySelector('#omcComp .omc-foot-pv pre').textContent)) && /自分（JCT） \(株式会社テスト\)/.test(await txt('#omcComp .omc-from b') || '') && !/自動：/.test(await txt('#omcComp .omc-lang') || ''), [await txt('#omcComp .omc-from b'), await txt('#omcComp .omc-lang')]);
+  await click('#omcComp [data-omc="bedit"]'); await p.waitForTimeout(200);
+  await p.evaluate(() => { const d = document.querySelector('#omcComp .omc-ben'); if (d) d.open = true; });
+  await p.fill('#omcBCoEn', 'Test Co., Ltd.'); await click('#omcComp [data-omc="bsave"]'); await p.waitForTimeout(400);
+  { const br = await p.evaluate(() => (window.__db.app_settings || []).filter(x => x.key === 'mail_brand').pop());
+    ok('英語：英語の会社名を mail_brand に保存（英語のひな形は空なら入れない）', br && br.value.companyEn === 'Test Co., Ltd.' && !('footerEn' in br.value) && br.value.company === '株式会社テスト', br); }
+  ok('英語：英語の会社名が名前・署名に', /自分（JCT） \(Test Co\., Ltd\.\)/.test(await txt('#omcComp .omc-from b') || '') && /project mailbox of Test Co\., Ltd\./.test(await p.evaluate(() => document.querySelector('#omcComp .omc-foot-pv pre').textContent)), await txt('#omcComp .omc-from b'));
+  await p.evaluate(() => { window.__sendReply = null; });
+  await setAddr(p, 'to', 'tom@agent.com'); await p.fill('#omcComp [data-cf="subject"]', 'Booking'); await p.fill('#omcComp [data-cf="body"]', 'Please find the booking.');
+  if (process.env.SHOT_EN) { await p.evaluate(() => { const e = document.querySelector('#omcComp .omc-lang'); e && e.scrollIntoView({ block: 'start' }); }); await p.waitForTimeout(150); await (await p.$('#omcComp')).screenshot({ path: process.env.SHOT_EN }); }
+  await click('#omcComp [data-omc="csend"]'); await p.waitForTimeout(250);
+  ok('英語：送る前の確認に「署名と案内文（英語）」', /署名と案内文を付けます（英語）/.test(await txt('.confirm-overlay') || '') && /Test Co\., Ltd\./.test(await txt('.confirm-overlay') || ''), await txt('.confirm-overlay'));
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /送信する/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
+  { const r = await p.evaluate(() => window.__sendReq[window.__sendReq.length - 1]); ok('英語：関数に lang:"en" を渡す', r && r.lang === 'en' && r.subject === 'Booking', r); }
+  ok('英語：文の言葉の見当（日本語／英語／分からない）', JSON.stringify(await p.evaluate(() => [window.opsMailTextLang('ブッキングの件、承知しました。'), window.opsMailTextLang('Dear Tom,\nPlease find attached the booking confirmation.'), window.opsMailTextLang('OK'), window.opsMailTextLang('Thanks a lot for your kind support.\n-- \n株式会社テスト 山田 太郎')])) === '["ja","en","","en"]');
+  await click('#omcNewBtn'); await p.waitForTimeout(250);
+  ok('英語：次に開くと自動に戻る（日本語）', await p.evaluate(() => { const b = document.querySelector('#omcComp .omc-lang [data-v="ja"]'); return !!b && b.classList.contains('is-on'); }), await txt('#omcComp'));
   await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(150);
 
   // 📎 送るメールにファイルを付ける（2026-12）
@@ -382,7 +402,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // Esc はチャットだけ閉じる（チェックリストは開いたまま）
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   ok('Esc でチャットだけ閉じる', await p.evaluate(() => document.getElementById('omcModal').hidden && !document.getElementById('opmModal').hidden));
-  ok('閉じると帯の件数が更新（8 件＝送ったメールも数える）', /8 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('閉じると帯の件数が更新（9 件＝送ったメールも数える・英語の 1 通も）', /9 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
   ok('箱に最新の 1 件（だれ・いつ・1 行）', await p.evaluate(() => { const l = document.querySelector('#opmModal .omc-bar .omc-bar-last'); return !!l && !!l.querySelector('.omc-bar-who').textContent.trim() && /\d+\/\d+ \d\d:\d\d/.test(l.querySelector('small').textContent); }), await txt('#opmModal .omc-bar'));
 
   // 止める → また受け取る
