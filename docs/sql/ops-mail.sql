@@ -15,6 +15,7 @@
 --   ⑫ 届いたメールアドレスの管理（チーム全体の信頼・無視の表 ops_mail_addr_rules と、アドレスを数える ops_mail_addr_stats）：2026-12 追加。② のあとに実行する。
 --   ⑬ 案件ごとの差出人の役（ops_mailboxes.roles）：2026-12 追加。① のあとに実行する。
 --   ⑭ 差出人のラベル（チームで共有する自由な札・ops_mail_labels）：2026-12 追加。いつ実行してもよい。
+--   ⑮ 書きかけのメール（下書き・人ごと・案件ごとに 1 通・ops_mail_drafts）：2026-12 追加。いつ実行してもよい。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -449,3 +450,33 @@ create policy "oml delete" on public.ops_mail_labels for delete to authenticated
   using (public.is_team_member() and public.can_write_team_data());
 revoke all on public.ops_mail_labels from anon, authenticated;
 grant select, insert, update, delete on public.ops_mail_labels to authenticated;
+
+-- ================================================================
+-- ⑮ 書きかけのメール（下書き）を、ほかの端末でも続きから（2026-12）
+--   案件チャットの「下書き」を人ごと・案件ごとに 1 通だけ残す（画面 js/quote/ops-mail-drafts.js）。
+--   見られる・書ける・消せるのは自分の行だけ（ほかのメンバーの下書きは見えない）。添付ファイルは残さない。
+--   送った・捨てた下書きは画面が消す。14 日より古い下書きは画面が読んだときに消す。いつ実行してもよい。
+-- ================================================================
+create table if not exists public.ops_mail_drafts (
+  email      text        not null default lower(auth.jwt() ->> 'email'),
+  target     text        not null check (char_length(target) between 3 and 200),
+  draft      jsonb       not null check (jsonb_typeof(draft) = 'object' and octet_length(draft::text) <= 300000),
+  updated_at timestamptz not null default now(),
+  primary key (email, target)
+);
+alter table public.ops_mail_drafts enable row level security;
+drop policy if exists "omd select" on public.ops_mail_drafts;
+create policy "omd select" on public.ops_mail_drafts for select to authenticated
+  using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "omd insert" on public.ops_mail_drafts;
+create policy "omd insert" on public.ops_mail_drafts for insert to authenticated
+  with check (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "omd update" on public.ops_mail_drafts;
+create policy "omd update" on public.ops_mail_drafts for update to authenticated
+  using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'))
+  with check (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "omd delete" on public.ops_mail_drafts;
+create policy "omd delete" on public.ops_mail_drafts for delete to authenticated
+  using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+revoke all on public.ops_mail_drafts from anon, authenticated;
+grant select, insert, update, delete on public.ops_mail_drafts to authenticated;
