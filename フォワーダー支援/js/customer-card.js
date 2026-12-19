@@ -166,7 +166,7 @@
     h += '<p class="ccd-note">数字はチーム共有の案件（全期間）から数えています。受注率＝受注 ÷ 提示した案件（提示済み・提出済み・ヨコヨコ提示・受注・失注）。総合の点数は付けていません。</p>';
     box.innerHTML = h;
     const foot = document.getElementById('ccdFoot');
-    if (foot) foot.innerHTML = (d.rec && typeof window.mdShowDetailPopup === 'function' ? '<button type="button" class="ccd-btn" data-ccd="detail">📇 マスターの詳細</button>' : '') +
+    if (foot) foot.innerHTML = (typeof window.salesKitOpen === 'function' ? '<button type="button" class="ccd-btn" data-ccd="sales" title="このお客様の営業資料（お客様に渡す版・社内の商談準備版）を作る">📄 営業資料を作る</button>' : '') + (d.rec && typeof window.mdShowDetailPopup === 'function' ? '<button type="button" class="ccd-btn" data-ccd="detail">📇 マスターの詳細</button>' : '') +
       (typeof window.statsJumpToMaster === 'function' && d.rec ? '<button type="button" class="ccd-btn" data-ccd="master">🗂 マスター管理で開く</button>' : '') +
       '<button type="button" class="ccd-btn is-pri" data-ccd="close">閉じる</button>';
   }
@@ -189,6 +189,7 @@
       else if (k === 'go') open(b.dataset.name);
       else if (k === 'detail') { const n = canonOf(_name); close(); window.mdShowDetailPopup('customer', n); }
       else if (k === 'master') { const n = canonOf(_name); close(); window.statsJumpToMaster('customer', n, true); }
+      else if (k === 'sales') { const n = _name; close(); window.salesKitOpen(n); }
       else if (k === 'register') { const n = _name; close(); window.statsOpenRegister('customer', n); }
     });
     document.body.appendChild(m);

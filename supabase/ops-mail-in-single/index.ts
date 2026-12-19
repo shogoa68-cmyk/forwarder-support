@@ -425,8 +425,16 @@ function maskForAi(t: unknown): string {
     .replace(/(パスワード|暗証番号|password|passcode|passwd|pass\s*word|PIN|ログイン\s*ID|user\s*id)(\s*[:：=は]\s*)[^\n]+/gi, '$1$2<secret>')
     // 口座番号（「口座」「普通」「当座」「A/C」「Account No」「IBAN」「SWIFT」のあとの番号）
     .replace(/(口座番号|口座|普通預金|当座預金|普通|当座|A\/C(?:\s*No\.?)?|Account\s*(?:No\.?|Number)?|IBAN|SWIFT(?:\s*code)?|BIC)(\s*[:：#]?\s*)[A-Z0-9][A-Z0-9\- ]{4,}[A-Z0-9]/gi, '$1$2<acct>')
-    // カード番号（13〜19 桁）・電話番号（9 桁以上）
-    .replace(/(?:\+?\d[\d\-() ]{8,}\d)/g, (m) => (m.replace(/\D/g, '').length >= 9 ? '<tel>' : m));
+    // カード番号（13〜19 桁）・電話番号（9 桁以上）。ただし B/L・ブッキング・コンテナなどの番号（見出しのすぐ後・英字の頭に続く数字）は残す（2026-12・手がかりを読むため）
+    .replace(/(?:\+?\d[\d\-() ]{8,}\d)/g, (m, off: number, all: string) => (m.replace(/\D/g, '').length >= 9 && !shipNoBefore(all.slice(Math.max(0, off - 40), off)) ? '<tel>' : m));
+}
+// 番号の直前の文が「B/L・ブッキング・コンテナ・AWB の見出し」か「英字の頭（MEDU・ONEY など・TEL/FAX は除く）」なら、電話番号として伏せない
+const SHIP_NO_LABEL = /(?:M?B\/?L|HB\/?L|SWB|BKG|BK|BOOKING|AWB|CNTR|CTN|CONTAINER|SEAL|ブッキング|船荷証券|コンテナ|シール)\s*(?:NO\.?|NUMBER|番号|#)?\s*[:：#.]?\s*[A-Z]{0,6}\s*$/i;
+function shipNoBefore(pre: string): boolean {
+  const t = String(pre || '');
+  if (SHIP_NO_LABEL.test(t)) return true;
+  const m = /([A-Za-z]{2,6})$/.exec(t);
+  return !!m && m[1] === m[1].toUpperCase() && !/(TEL|FAX|PH|PHONE|MOB|CELL)$/i.test(m[1]);
 }
 // ============================================================
 // 🙈 人名・お客様と代理店の社名を「札」にしてから AI に渡す（2026-12・ユーザーの選択「札のまま見せる」）
@@ -770,19 +778,26 @@ const MAIL_AI_PROMPT = [
   '・changes：このメールで、前の予定・条件から変わったこと（ETD・ETA・船名・カット日・本数・重さ・料金・届け先など）。',
   '  item は短い名前（例「ETD」「20ft の本数」「海上運賃」）、from は前の値（メールに書いてなければ空）、to は新しい値。決まっていない話・質問は書かない。',
   '・summary は、このメールの要点を日本語で 1 文（60 文字まで）。',
+  '・summary_en は、summary と同じ要点を英語で 1 文（120 文字まで）。英語で返信するときに相手に見せる一覧に使うので、相手に見せてよい書き方で。',
+  '  札は英語に直す：お客様→Customer、代理店→Agent、サブコン→Subcontractor、社外→External、自社→us、〈人名〉→(name)。（ ）の中のドメインはそのまま。',
   '・urgent：このメールで相手が「こちらに急いだ対応・返事」を求めているか。level は high（今日中・明日の朝まで・至急・締め切りがおよそ 2 日以内 など）か normal。',
   '  high のときだけ、reason にこちらがすること（日本語 30 文字まで）、by にその期限（YYYY-MM-DD・無ければ空）、quote に根拠の文（本文のまま・80 文字まで）。normal のときは reason・by・quote を空にする。',
   '  あいさつの「取り急ぎ」や、急がないと書いてあるものは normal。',
   '・other_case：このメールが、<case> の案件とは別の貨物・別の船積み・新しい見積依頼など、別の案件の話に見えるか。',
   '  はっきり別の話だと分かるときだけ likely=true にし、reason にそう思う理由（日本語 40 文字まで）、quote に根拠の文（本文のまま・80 文字まで）。',
   '  同じ案件の続き・分からないときは likely=false（reason・quote は空）。<case> が無いときは likely=false。',
-  '・thanks_only：お礼・了解・受け取りの連絡だけで、新しい情報（日付・数・条件）も、こちらへの頼みごと・質問も無いメールなら true。少しでも情報や頼みごとがあれば false。',
+  '・thanks_only：お礼・了解・受け取りの連絡だけで、新しい情報（日付・数・条件・番号）も、こちらへの頼みごと・質問も無いメールなら true。少しでも情報や頼みごとがあれば false。',
+  '・keys：このメールの本文・件名に、この案件の貨物の番号・船がはっきり書いてあれば書き出す（無ければ空・推測しない・引用の中の古い値は書かない）。',
+  '  bl＝B/L 番号（MB/L・HB/L・SWB の番号）、bk＝ブッキング番号、vessel＝本船名（船の名前だけ）、voyage＝航海番号、carrier＝船会社（メールの書き方のまま）、containers＝コンテナ番号（英字 4 文字＋数字 7 桁）。',
+  '  番号はメールの書き方のまま写す。同じ種類の番号が 2 つ以上あってどれがこの案件のものか分からないときは書かない。<tel> などの札になっている所は書かない。',
+  '  leg は往復の案件で往路の話なら out、復路なら back、分からない・往復でないなら空。',
   MASK_NOTE,
 ].join('\n');
 const MAIL_AI_SCHEMA = {
   type: 'object',
   properties: {
     summary: { type: 'string' },
+    summary_en: { type: 'string' },
     deadlines: { type: 'array', items: { type: 'object', properties: {
       type: { type: 'string', enum: [...AI_DL] }, leg: { type: 'string', enum: ['out', 'back', ''] }, date: { type: 'string' }, time: { type: 'string' }, quote: { type: 'string' },
     }, required: ['type', 'leg', 'date', 'time', 'quote'], additionalProperties: false } },
@@ -799,8 +814,12 @@ const MAIL_AI_SCHEMA = {
       likely: { type: 'boolean' }, reason: { type: 'string' }, quote: { type: 'string' },
     }, required: ['likely', 'reason', 'quote'], additionalProperties: false },
     thanks_only: { type: 'boolean' },
+    keys: { type: 'object', properties: {
+      bl: { type: 'string' }, bk: { type: 'string' }, vessel: { type: 'string' }, voyage: { type: 'string' }, carrier: { type: 'string' },
+      containers: { type: 'array', items: { type: 'string' } }, leg: { type: 'string', enum: ['out', 'back', ''] },
+    }, required: ['bl', 'bk', 'vessel', 'voyage', 'carrier', 'containers', 'leg'], additionalProperties: false },
   },
-  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only'],
+  required: ['summary', 'summary_en', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only', 'keys'],
   additionalProperties: false,
 };
 // 📦 分納の読み分け（2026-12・ユーザーの選択「この案で作る」）
@@ -838,6 +857,7 @@ const MAIL_AI_FAM_PROMPT = [
   '  メールの番号（基幹 REF#・ブッキング番号・B/L・コンテナ・本船）や「2 回目」「残りの分」「第 2 便」などの言い方で、どの分納か分かるときはその番号（"1"・"2" など）。',
   '  全部の分納に共通の話（同じ船にまとめて積む・全体の条件など）は "all"。どれか分からないときは "?"（推測で番号を付けない）。',
   '  作業の一覧（steps の id）は届いた分納のものですが、ほかの分納の同じ名前の作業の話でも、その id で書き出してよい（split で分納を分ける）。',
+  '  keys にも split（書き出した番号・船がどの分納のものか。分からなければ "?"）を付ける。',
 ].join('\n');
 function mailAiSchema(fam: boolean): any {
   if (!fam) return MAIL_AI_SCHEMA;
@@ -845,6 +865,7 @@ function mailAiSchema(fam: boolean): any {
   for (const k of ['deadlines', 'steps', 'changes']) {
     const it = o.properties[k].items; it.properties.split = { type: 'string' }; it.required.push('split');
   }
+  o.properties.keys.properties.split = { type: 'string' }; o.properties.keys.required.push('split');
   return o;
 }
 // AI の split を整える：分納の番号・all・? のどれか（それ以外は ?）
@@ -870,7 +891,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { self: number; ns: number[]; labels: Record<string, string> }): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean; fam?: any } {
+function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { self: number; ns: number[]; labels: Record<string, string> }): { sum: string; sumEn?: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean; fam?: any } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -903,9 +924,52 @@ function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { 
   const oc = o.other_case && typeof o.other_case === 'object' ? o.other_case : null;
   const oq = oc && oc.likely === true ? qOk(oc.quote) : '';
   const other = oq ? { why: squash(oc.reason).slice(0, 50), q: oq } : null;
+  // 🔢 手がかり（B/L・ブッキング・本船・船会社・コンテナ）。本文に本当にある値だけ（2026-12）
+  const keys = cleanMailKeys(o.keys, sentBody, fam ? fam.ns : null);
   // 🙏 お礼・了解だけ（書き出すものが何も無いときだけ）
-  const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other;
-  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, ack ? { ack: true } : {}, fam ? { fam: { self: fam.self, ns: fam.ns.slice() } } : {});
+  const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other && !keys;
+  // 🌐 英語の要点（英語で返信するときの「前のやりとり」の 1 行・2026-12）。日本語の文字が混ざっていれば使わない
+  const sumEn = squash(o.summary_en).slice(0, 160);
+  const en = sumEn && !/[\u3040-\u30ff\u3400-\u9fff]/.test(sumEn) ? sumEn : '';
+  return Object.assign({ sum: squash(o.summary).slice(0, 80) }, en ? { sumEn: en } : {}, { dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, keys ? { keys } : {}, ack ? { ack: true } : {}, fam ? { fam: { self: fam.self, ns: fam.ns.slice() } } : {});
+}
+// ============================================================
+// 🔢 メールの手がかり（2026-12・ユーザーの選択「5 つとも空なら自動（🤖 印つき）」）
+//   AI が書き出した番号・船を、本文（伏せ字にした後）に本当にあるかで確かめて残す。コンテナ番号は ISO 6346 のチェック数字も確かめる。
+//   画面（ops-progress.js）は、空の欄にだけ入れ、🤖 の印と［元に戻す］を付ける。
+// ============================================================
+const alnum = (v: unknown) => String(v == null ? '' : v).normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// コンテナ番号のチェック数字（ISO 6346）が合っているか：英字 4（4 文字目は U・J・Z）＋数字 6＋チェック数字 1
+function ctnCheckOk(no: string): boolean {
+  const t = alnum(no);
+  if (!/^[A-Z]{3}[UJZ]\d{7}$/.test(t)) return false;
+  let sum = 0;
+  for (let i = 0; i < 10; i++) {
+    const c = t.charCodeAt(i);
+    let v: number;
+    if (i < 4) { v = c - 55; v += Math.floor((v - 1) / 10); }   // A=10, B=12 … 11 の倍数を飛ばす
+    else v = c - 48;
+    sum += v * Math.pow(2, i);
+  }
+  return (sum % 11) % 10 === +t[10];
+}
+function cleanMailKeys(raw: unknown, sentBody: string, ns: number[] | null): any {
+  const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : null;
+  if (!o) return null;
+  const hayA = alnum(sentBody), hayT = squash(sentBody).normalize('NFKC').toUpperCase();
+  const inBody = (v: string) => !!v && hayA.includes(alnum(v));
+  const num = (v: unknown) => { const t = squash(v).normalize('NFKC').toUpperCase().replace(/\s+/g, '').slice(0, 30); const a = alnum(t); return a.length >= 5 && a.length <= 30 && /\d/.test(a) && inBody(t) ? a : ''; };
+  const word = (v: unknown, max: number) => { const t = squash(v).normalize('NFKC').toUpperCase().replace(/\s+/g, ' ').trim().slice(0, max); return t && hayT.includes(t) && !/[<>]/.test(t) ? t : ''; };
+  const bl = num(o.bl), bk = num(o.bk);
+  const vessel = word(o.vessel, 40), voyage = vessel ? (a => (a && a.length <= 12 && hayA.includes(a) ? a : ''))(alnum(o.voyage)) : '';
+  const cr = word(o.carrier, 40);
+  const ctn = [...new Set((Array.isArray(o.containers) ? o.containers : []).slice(0, 20).map(alnum))].filter((c) => ctnCheckOk(c) && hayA.includes(c)).slice(0, 10);
+  if (!bl && !bk && !vessel && !cr && !ctn.length) return null;
+  const g = o.leg === 'back' ? 1 : o.leg === 'out' ? 0 : -1;
+  const out: Record<string, unknown> = { g };
+  if (bl) out.bl = bl; if (bk) out.bk = bk; if (vessel) out.vs = (vessel + (voyage ? ' ' + voyage : '')).slice(0, 60); if (cr) out.cr = cr; if (ctn.length) out.ctn = ctn;
+  if (ns) out.sp = famSplitOf(o.split, ns);
+  return out;
 }
 
 // ============================================================

@@ -207,6 +207,14 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   row = L.buildMailRow({ ...base, teamFrom: true, parsed: { from: { address: 'me@x.jp' }, subject: '至急', text: 'x' } });
   eq(row.mail.urg, undefined, '受け口：自社の人のメールは急ぎにしない');
   const body = 'CY カットが明日のため、本日中に VGM をお送りください。';
+  { // 🌐 英語の要点（2026-12）
+    const e1 = L.cleanMailAi({ summary: 'ETD 変更の依頼', summary_en: '  Asked to change ETD to Dec 27.  ', deadlines: [], steps: [], changes: [] }, 'x', []);
+    ok(e1.sumEn === 'Asked to change ETD to Dec 27.' && e1.sum === 'ETD 変更の依頼', '英語の要点：summary_en を sumEn に');
+    ok(!('sumEn' in L.cleanMailAi({ summary: 's', summary_en: 'ETD を変更', deadlines: [], steps: [], changes: [] }, 'x', [])), '英語の要点：日本語が混ざれば使わない');
+    ok(!('sumEn' in L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [] }, 'x', [])), '英語の要点：無ければ付けない');
+    ok(L.MAIL_AI_SCHEMA.required.includes('summary_en') && L.mailAiSchema(true).properties.summary_en, '英語の要点：AI の出力の形に入っている（分納のときも）');
+    ok(/summary_en/.test(L.MAIL_AI_PROMPT) && /Customer/.test(L.MAIL_AI_PROMPT), '英語の要点：指示に札の英語の書き方');
+  }
   let a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'VGM を送る', by: '2026-12-14', quote: '本日中に VGM をお送りください。' } }, body, []);
   eq(a.urg, { why: 'VGM を送る', by: '2026-12-14', q: '本日中に VGM をお送りください。' }, 'AI：急ぎ（根拠つき）');
   a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'x', by: 'あした', quote: '本文に無い文' } }, body, []);
@@ -246,6 +254,29 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(L.cleanMailAi({ summary: 'お礼', deadlines: [], steps: [], changes: [], urgent: nu, other_case: no2, thanks_only: true }, 'ありがとう', []).ack, true, 'AI：thanks_only で ack');
   eq(L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'x', by: '', quote: 'ありがとう' }, other_case: no2, thanks_only: true }, 'ありがとう', []).ack, undefined, 'AI：急ぎがあれば ack にしない');
   eq(L.MAIL_AI_SCHEMA.required.includes('thanks_only'), true, 'AI：返事の形に thanks_only');
+  { // 🔢 手がかり（2026-12）
+    eq(L.ctnCheckOk('CSQU3054383'), true, '手がかり：コンテナのチェック数字が合う');
+    eq(L.ctnCheckOk('CSQU3054384'), false, '手がかり：チェック数字が違えば×');
+    eq(L.ctnCheckOk('MSKU 305438-3'), false, '手がかり：形はそろえて確かめる（違う番号）');
+    eq(L.ctnCheckOk('csqu 305438-3'), true, '手がかり：空白・- ・小文字もそろえる');
+    const kb = 'ブッキング番号：ABC123456 です。B/L No. MEDUJ1234567。本船 ONE HARMONY 012E、船会社 ONE。コンテナ CSQU3054383 と CSQU3054384。';
+    const k = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: nu, other_case: no2, thanks_only: true,
+      keys: { bl: 'MEDUJ1234567', bk: 'abc123456', vessel: 'one harmony', voyage: '012E', carrier: 'ONE', containers: ['CSQU3054383', 'CSQU3054384', 'TGHU0000000'], leg: '' } }, kb, []);
+    eq(k.keys, { g: -1, bl: 'MEDUJ1234567', bk: 'ABC123456', vs: 'ONE HARMONY 012E', cr: 'ONE', ctn: ['CSQU3054383'] }, '手がかり：本文にある値・チェック数字の合うコンテナだけ');
+    eq(k.ack, undefined, '手がかり：番号があれば お礼だけ にしない');
+    const k2 = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: nu, other_case: no2, thanks_only: false,
+      keys: { bl: 'ZZZ999999', bk: '', vessel: 'EVER GIVEN', voyage: '', carrier: '', containers: [], leg: 'back' } }, kb, []);
+    eq(k2.keys, undefined, '手がかり：本文に無い番号・船は捨てる');
+    const k3 = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: nu, other_case: no2, thanks_only: false,
+      keys: { bl: '', bk: 'ABC123456', vessel: '', voyage: '', carrier: '', containers: [], leg: 'back', split: '2' } }, kb, [], { self: 1, ns: [1, 2], labels: {} });
+    eq(k3.keys, { g: 1, bk: 'ABC123456', sp: '2' }, '手がかり：往復の向き・分納の番号');
+    eq(L.mailAiSchema(true).properties.keys.required.includes('split'), true, '手がかり：分納のときは split も');
+    eq(L.MAIL_AI_SCHEMA.properties.keys.required.includes('split'), false, '手がかり：ふだんは split なし');
+    eq(L.maskForAi('BKG NO: 2612345678 / TEL 03-1234-5678'), 'BKG NO: 2612345678 / TEL <tel>', '伏せ字：ブッキング番号は残し電話は伏せる');
+    eq(L.maskForAi('B/L MEDU1234567890'), 'B/L MEDU1234567890', '伏せ字：英字の頭に続く番号は残す');
+    eq(L.maskForAi('携帯 090-1234-5678'), '携帯 <tel>', '伏せ字：ふつうの電話は伏せる');
+    eq(L.maskForAi('FAX0312345678'), 'FAX<tel>', '伏せ字：FAX の直後も伏せる');
+  }
 }
 { // 🤖 第 2 段：AI の下ごしらえと返事の整え方
   eq(L.aiReadiness((k) => ({ AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'k' })[k]).ready, true, 'AI：共通の設定があれば使う');

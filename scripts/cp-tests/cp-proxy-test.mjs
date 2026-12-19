@@ -168,7 +168,7 @@ function load(env, fetchImpl, { member = true, user = 'taro@example.com', sb = n
   });
   // 1 枚版は logic.ts の中身を含むので、const の名前（ORG_ID_RE・REPORT_TYPES）は引数に渡さない（同じ名前の宣言がぶつかるため）
   const single = process.env.CP_TARGET === 'single';
-  const deps = { safeEqual: L.safeEqual, runWatchBatch: WT.runWatchBatch, allowRate: L.allowRate, backoffMs: L.backoffMs, buildQuery: L.buildQuery, classifyStatus: L.classifyStatus, matchAllowed: L.matchAllowed, truncate: L.truncate, isOriginAllowed: L.isOriginAllowed, parseOrigins: L.parseOrigins, formBody: L.formBody, resolveConfig: L.resolveConfig, tokenFromResponse: L.tokenFromResponse, findSameTrade: L.findSameTrade, validateTradeCreate: L.validateTradeCreate, withOrgPath: L.withOrgPath, writeOpPath: L.writeOpPath, reportOpPath: L.reportOpPath, validateReportKeys: L.validateReportKeys, otherPartners: L.otherPartners, findReport: L.findReport, applyKeysToReport: L.applyKeysToReport, validateSiDoc: L.validateSiDoc, applySiDocToReport: L.applySiDocToReport };
+  const deps = { safeEqual: L.safeEqual, runWatchBatch: WT.runWatchBatch, allowRate: L.allowRate, backoffMs: L.backoffMs, buildQuery: L.buildQuery, classifyStatus: L.classifyStatus, matchAllowed: L.matchAllowed, truncate: L.truncate, isOriginAllowed: L.isOriginAllowed, parseOrigins: L.parseOrigins, formBody: L.formBody, resolveConfig: L.resolveConfig, tokenFromResponse: L.tokenFromResponse, findSameTrade: L.findSameTrade, validateTradeCreate: L.validateTradeCreate, withOrgPath: L.withOrgPath, writeOpPath: L.writeOpPath, reportOpPath: L.reportOpPath, validateReportKeys: L.validateReportKeys, otherPartners: L.otherPartners, findReport: L.findReport, applyKeysToReport: L.applyKeysToReport, validateSiDoc: L.validateSiDoc, applySiDocToReport: L.applySiDocToReport, validateCpMap: L.validateCpMap, applyCpToReport: L.applyCpToReport };
   if (!single) Object.assign(deps, { ORG_ID_RE: L.ORG_ID_RE, REPORT_TYPES: L.REPORT_TYPES });
   const names = Object.keys(deps);
   const fn = new Function('Deno', 'createClient', ...names, 'fetch', 'setTimeout', 'console', js);
@@ -827,6 +827,62 @@ const form = (init) => Object.fromEntries(new URLSearchParams(String(init.body))
   eq([r.status, r.j.error], [400, 'bad_input'], 'SI 入口：ブッキング依頼書には SI の内容を書かない');
   f = net({ api }); r = await call(load(ENVW, f, { role: 'member', sb: mkLog().sb }), B);
   eq([r.status, r.j.error], [403, 'not_admin'], 'SI 入口：管理者だけ');
+}
+
+// ===== 帳票の「すべての項目」（validateCpMap・applyCpToReport・report_keys の cp）=====
+{
+  const VC = L.validateCpMap;
+  eq(VC('si', null), { ok: true, items: [] }, 'cp：無ければ空');
+  ok(VC('si', { 'nosuch.field': 'x' }).ok === false, 'cp：説明書に無い項目は断る');
+  ok(VC('si', { 'contract.seaFreightPaymentTerms': 'FREE' }).ok === false, 'cp：選択肢に無い値は断る');
+  ok(VC('si', { 'summaryOfGoods.totalGrossWeight.weight': '12kg' }).ok === false, 'cp：数字でない重さは断る');
+  ok(VC('si', { 'summaryOfGoods.totalGrossWeight.weight': '1.12345' }).ok === false, 'cp：小数の桁が多いと断る');
+  ok(VC('si', { 'cargoTransfer.cyCutAt': '12/24' }).ok === false, 'cp：日時の形が違うと断る');
+  ok(VC('bkr', { 'contract.incoterms': 'FOB' }).ok === false, 'cp：ブッキング依頼書には書けない');
+  ok(VC('si', { 'notifyParties[99].companyName': 'X' }).ok === false, 'cp：並びの番号が大きすぎると断る');
+  ok(VC('si', { 'invoice.invoiceNo': 'X'.repeat(36) }).ok === false, 'cp：長すぎる値は断る');
+  const vc = VC('si', { 'contract.incoterms': ' FOB ', 'cargoTransfer.cyCutAt': '2026-12-24T12:00', 'invoice.invoiceNo': '', 'notifyParties[1].companyNameEn': 'SECOND NOTIFY',
+    'containerWithSpecificationStatusReeferAndVgmsAll.containerWithSpecificationStatusReeferAndVgms[0].containerVerifiedGrossMass.verifiedGrossMass.weight': '12,280',
+    'containerWithSpecificationStatusReeferAndVgmsAll.containerWithSpecificationStatusReeferAndVgms[1].containerStatus.sealNo': 'S1 S2',
+    'containerWithSpecificationStatusReeferAndVgmsAll.containerWithSpecificationStatusReeferAndVgms[0].reeferContainer.gensetRequired': 'true' });
+  eq([vc.ok, vc.items.length], [true, 6], 'cp：空の値は数えない');
+  eq(vc.items.find((x) => x.pattern === 'cargoTransfer.cyCutAt').value, '2026-12-24T03:00:00Z', 'cp：日本時間を UTC に');
+  eq(L.cpJstToUtc('2026-01-01T05:30'), '2025-12-31T20:30:00Z', 'cp：日付をまたぐ UTC');
+  const cur = { remarks: 'keep', notifyParties: [{ companyNameEn: 'FIRST' }],
+    containerWithSpecificationStatusReeferAndVgmsAll: { containerWithSpecificationStatusReeferAndVgms: [{ container: { containerNo: 'XYZU7654321' } }, { container: { containerNo: 'ABCU1234567' } }] } };
+  const a = L.applyCpToReport(cur, 'si', vc.items, ['ABCU1234567', 'XYZU7654321']);
+  const rows = a.body.containerWithSpecificationStatusReeferAndVgmsAll.containerWithSpecificationStatusReeferAndVgms;
+  eq([a.body.contract.incoterms, a.body.notifyParties[0].companyNameEn, a.body.notifyParties[1].companyNameEn, a.body.remarks], ['FOB', 'FIRST', 'SECOND NOTIFY', 'keep'], 'cp：決まった所へ入れ、ほかは残す');
+  eq([rows[1].containerVerifiedGrossMass.verifiedGrossMass, rows[0].containerStatus.sealNo, rows[1].reeferContainer.gensetRequired], [{ weight: 12280, unit: 'KGM' }, ['S1', 'S2'], true], 'cp：コンテナはコンテナ番号で合わせ、単位も入れる');
+  eq(a.body.containerWithSpecificationStatusReeferAndVgmsAll.totalNumberOfContainers, 2, 'cp：コンテナの本数を数え直す');
+  ok(a.changed.some((c) => /VGM.*ABCU1234567.*12280/.test(c)) || a.changed.some((c) => /ABCU1234567/.test(c)), 'cp：変わる所にコンテナ番号を出す', a.changed);
+  eq(cur.contract, undefined, 'cp：元の中身は書き換えない');
+  eq(L.applyCpToReport(a.body, 'si', vc.items, ['ABCU1234567', 'XYZU7654321']).changed, [], 'cp：2 回目は変更なし');
+  const ii = L.applyCpToReport({}, 'ii', VC('ii', { 'deliveryOrderDetail.doNo': 'DO1', 'containerWithAllDetailsAll.containerWithAllDetails[1].container.containerNo': 'ABCU1234567', 'loadedContainerPickups[0].dueAt': '2026-12-28T17:00' }).items);
+  eq([ii.body.deliveryOrderDetail.doNo, ii.body.containerWithAllDetailsAll.containerWithAllDetails.length, ii.body.containerWithAllDetailsAll.containerWithAllDetails[1].container.containerNo, ii.body.loadedContainerPickups[0].dueAt],
+    ['DO1', 2, 'ABCU1234567', '2026-12-28T08:00:00Z'], 'cp：輸入指図書の項目も入れる');
+  // 入口：輸入指図書を cp だけで書く
+  const ENVW = makeEnv({ CP_ORGANIZATION_ID: 'ORG_01', SUPABASE_SERVICE_ROLE_KEY: 'SERVICE-KEY-123' });
+  const mkLog = () => ({ sb: { from: () => ({ insert: async () => ({ error: null }) }) } });
+  const api = (init, u) => {
+    if (u.includes('/Trades/Partners/GetList/')) return R(200, [{ organization: { organizationId: 'ORG_01' } }]);
+    if (u.includes('/Trades/Reports/GetList/')) return R(200, [{ inReport: { reportId: 'R2', reportType: { apiPath: '/API/v2/Reports/ImportInstructions' } } }]);
+    if (u.includes('/ImportInstructions/Get/')) return R(200, { importInstruction: { remarks: 'keep' } });
+    if (/\/(Lock|Update|Submit|Unlock)\//.test(u)) return new Response(null, { status: 204 });
+    return R(404, 'x');
+  };
+  const B = { action: 'write', op: 'report_keys', reportType: 'ii', tradeNo: 'IMP_1', cp: { 'deliveryOrderDetail.doNo': 'DO1' } };
+  let f = net({ api }); let r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), B);
+  const w = f.api().filter((x) => x.init.method === 'PATCH');
+  const up = JSON.parse(w[1].init.body);
+  eq([r.status, w.map((x) => x.url.split('/').slice(-3).join('/').replace(/\/R2$/, '')), up.importInstruction.deliveryOrderDetail.doNo, up.importInstruction.remarks, /帳票の項目/.test(up.message)],
+    [200, ['ImportInstructions/Lock', 'ImportInstructions/Update', 'ImportInstructions/Submit'], 'DO1', 'keep', true], 'cp 入口：輸入指図書を Lock → Update → Submit');
+  f = net({ api }); r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), { ...B, cp: { 'no.such': 'x' } });
+  eq([r.status, r.j.error, f.api().filter((x) => x.init.method === 'PATCH').length], [400, 'bad_input', 0], 'cp 入口：説明書に無い項目は通信しない');
+  f = net({ api }); r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), { ...B, reportType: 'bkr' });
+  eq([r.status, r.j.error], [400, 'bad_input'], 'cp 入口：ブッキング依頼書には書かない');
+  f = net({ api }); r = await call(load(ENVW, f, { role: 'admin', sb: mkLog().sb }), { ...B, cp: {} });
+  eq([r.status, r.j.error], [400, 'bad_input'], 'cp 入口：書くものが無ければ断る');
 }
 
 console.log(`\ncp-proxy 試験：${pass} 件合格 / ${failN} 件失敗`);

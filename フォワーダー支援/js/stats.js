@@ -266,7 +266,7 @@
     }
     return '<div class="master-head"><h3 class="master-title">🗂 マスター管理' + badge + '</h3>' +
       '<button type="button" class="master-back" onclick="switchCategory(\'quote\', document.querySelector(\'.cat-btn\'))">← 見積もりに戻る</button></div>' +
-      '<div class="master-kpis">' + kpis + '</div>';
+      '<div class="master-kpis">' + kpis + (typeof window.mlkUnlinkedBtnHtml === 'function' ? window.mlkUnlinkedBtnHtml() : '') + '</div>';
   }
 
   function _voteInfo(field, value) {
@@ -547,7 +547,9 @@
   // マスター詳細情報の展開ボタン（MD_SCHEMA に定義のある種別のみ対象）
   function _mdDetailBtn(field, value) {
     if (!(window.MD_SCHEMA && window.MD_SCHEMA[field])) return '';
-    const has = typeof window.mdGet === 'function' && window.mdGet(field, value);
+    // 中身の無い詳細の行（案件とのつなぎのために番号だけ持たせた行・docs/sql/master-case-links.sql）は「未登録」と同じに見せる
+    const rec = typeof window.mdGet === 'function' ? window.mdGet(field, value) : null;
+    const has = !!(rec && rec.details && Object.keys(rec.details).length);
     return `<button class="stats-master-detail-btn${has ? ' has-detail' : ''}" ` +
            `title="${has ? '詳細情報を見る・編集' : '詳細情報を登録'}" ` +
            `onclick="statsToggleMasterDetail('${_ea(field)}','${_ea(value)}',this)">${has ? '📇 詳細' : '＋ 詳細'}</button>`;
@@ -2001,6 +2003,8 @@
         kind: (f['qf-inq-kind'] || '').trim(), channel: (f['qf-inq-channel'] || '').trim(), spec: (f['qf-inq-spec'] || '').trim(),
         mode: _caseModeStr(p, f, isCloud),
         pol: String((isCloud && p.pol) || f.z2Pol || '').split(',')[0].trim(), pod: String((isCloud && p.pod) || f.z2Pod || '').split(',')[0].trim(),
+        // 営業資料（js/sales-kit.js）用：品名・輸出入の向き・依頼を受けた日
+        cargo: String(f['cond-cargo'] || '').trim(), dir: String(f['cond-direction'] || '').trim(), received: String(f['qf-received'] || '').trim(),
         rows,
       });
     };
@@ -2059,6 +2063,7 @@
       modes: tally(all, c => c.mode), routes: tally(all, c => c.pol && c.pod ? c.pol + ' → ' + c.pod : ''),
       persons: tally(all, c => c.person), items: itemList,
       recent: all.slice().sort((a, b) => b.ts - a.ts).slice(0, 8).map(c => ({ id: c.id, status: c.status, name: c.name, ref: c.ref, ts: c.ts, margin: c.margin })),
+      cases: all,   // 案件 1 件ずつ（営業資料 js/sales-kit.js が使う。読み取りのみ）
     };
     _profCache = { k: ck, at: Date.now(), v };
     return v;

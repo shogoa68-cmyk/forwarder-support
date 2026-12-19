@@ -3,6 +3,7 @@
 // Deno（Edge Function）と Node（scripts/cp-tests/cp-proxy-logic-test.mjs）の両方で動かして試験する。
 // ※ 型の注釈だけを使い、enum など Node で動かせない書き方はしない。
 // ============================================================
+import { CP_FIELDS } from './cp-fields.ts';
 
 // ---------- 通してよい API（読み取りの GET だけ） ----------
 // 書き込み系（Send／Reply／Edit／MarkAsDelete／Create／Register／Update／Delete／Set…）は
@@ -272,9 +273,11 @@ export function findSameTrade(data: unknown, name: string): { tradeNo: string; t
 //   通すのは 2 種類の帳票（船積依頼書／ブッキング依頼書）の Create／Lock／Update／Submit／Unlock だけ。
 //   パスはここで決める（画面からは種類のキーと番号だけを受け取る）。
 // ============================================================
-export const REPORT_TYPES: Record<string, { seg: string; key: string; name: string; ctn: boolean }> = {
-  si: { seg: 'ShippingInstructions', key: 'shippingInstruction', name: '船積依頼書（SI）', ctn: true },
+//   ctnAll/ctnList＝コンテナの並びの置き場（帳票ごとに名前がちがう）。輸入指図書（UL270）は 2026-12 に追加。
+export const REPORT_TYPES: Record<string, { seg: string; key: string; name: string; ctn: boolean; ctnAll?: string; ctnList?: string }> = {
+  si: { seg: 'ShippingInstructions', key: 'shippingInstruction', name: '船積依頼書（SI）', ctn: true, ctnAll: 'containerWithSpecificationStatusReeferAndVgmsAll', ctnList: 'containerWithSpecificationStatusReeferAndVgms' },
   bkr: { seg: 'BookingRequests', key: 'bookingRequest', name: 'ブッキング依頼書', ctn: false },
+  ii: { seg: 'ImportInstructions', key: 'importInstruction', name: '輸入指図書', ctn: true, ctnAll: 'containerWithAllDetailsAll', ctnList: 'containerWithAllDetails' },
 };
 export type ReportStep = 'create' | 'get' | 'lock' | 'update' | 'submit' | 'unlock';
 export function reportOpPath(type: string, step: ReportStep, reportId = ''): string | null {
@@ -299,7 +302,7 @@ export function validateReportKeys(input: unknown, allowEmpty = false):
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, reason: '送る内容が正しくありません' };
   const o = input as Record<string, unknown>;
   const type = typeof o.reportType === 'string' && REPORT_TYPES[o.reportType] ? o.reportType : '';
-  if (!type) return { ok: false, reason: '帳票の種類は 船積依頼書（si）か ブッキング依頼書（bkr）です' };
+  if (!type) return { ok: false, reason: '帳票の種類は 船積依頼書（si）・ブッキング依頼書（bkr）・輸入指図書（ii）のどれかです' };
   const tradeNo = cleanNo(o.tradeNo).replace(/ /g, '');
   if (!/^[A-Z0-9_-]{4,40}$/.test(tradeNo)) return { ok: false, reason: '取引番号の形が正しくありません' };
   const vesselName = cleanNo(o.vesselName), voyageNo = cleanNo(o.voyageNo).replace(/ /g, '');
@@ -371,7 +374,7 @@ export function applyKeysToReport(obj: unknown, type: string, k: ReportKeys): { 
       setIn(bl, 'blNo', k.blNo, 'B/L 番号');
     }
     if (k.containers.length) {
-      const allKey = 'containerWithSpecificationStatusReeferAndVgmsAll', listKey = 'containerWithSpecificationStatusReeferAndVgms';
+      const allKey = REPORT_TYPES[type].ctnAll as string, listKey = REPORT_TYPES[type].ctnList as string;
       const all = (body[allKey] && typeof body[allKey] === 'object') ? body[allKey] as Record<string, unknown> : (body[allKey] = {}) as Record<string, unknown>;
       const list = Array.isArray(all[listKey]) ? all[listKey] as Record<string, unknown>[] : [];
       const have = new Set(list.map((x) => cleanNo(repGv(x, 'container.containerNo')).replace(/ /g, '')));
@@ -522,6 +525,139 @@ export function applySiDocToReport(obj: unknown, d: SiDoc): { body: Record<strin
     }
     all[listKey] = list;
     all.totalNumberOfContainers = list.length;
+  }
+  return { body, changed };
+}
+
+// ============================================================
+// 帳票の「すべての項目」を書く（2026-12・船積依頼書 UL040／輸入指図書 UL270）
+//   画面（js/ship-doc-ai.js）の「📚 すべての項目」で入れた値は、{ 'contract.incoterms': 'FOB', 'notifyParties[1].companyName': '…' } の形で届く。
+//   書いてよい項目・形・長さ・選択肢は cp-fields.ts（公式の API の説明書から scripts/build-cp-fields.js で作る）。
+//   ・説明書に無い項目・形の違う値は断る（何も書かない）。空の値は書かない（いまの値を残す）。
+//   ・日時は画面の日本時間（YYYY-MM-DDTHH:mm）を UTC（…Z）にする。日付は YYYY-MM-DD。
+//   ・重さ・容積・温度を入れて単位が空なら、単位を KGM・MTQ・CEL にする。
+//   ・船積依頼書のコンテナの並びの番号 i は、画面の「コンテナ」の表の i 行目のコンテナ番号の行（無ければ末尾に足す）。
+// ============================================================
+export type CpItem = { path: string; segs: (string | number)[]; value: unknown; label: string; pattern: string };
+const CP_MAX_ITEMS = 800, CP_MAX_INDEX = 60;
+const cpPattern = (p: string) => p.replace(/\[\d+\]/g, '[]');
+function cpSegs(p: string): (string | number)[] | null {
+  const out: (string | number)[] = [];
+  for (const part of p.split('.')) {
+    const m = /^([A-Za-z][A-Za-z0-9]*)((?:\[\d{1,2}\])*)$/.exec(part);
+    if (!m) return null;
+    out.push(m[1]);
+    for (const x of m[2].match(/\d+/g) || []) { const n = Number(x); if (n >= CP_MAX_INDEX) return null; out.push(n); }
+  }
+  return out;
+}
+// 日本時間の「2026-12-24T12:00」→ UTC の「2026-12-24T03:00:00Z」
+export function cpJstToUtc(v: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(v);
+  if (!m) return null;
+  const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5], +(m[6] || 0));
+  const d = new Date(t);
+  if (isNaN(t) || d.getUTCFullYear() < 2000 || d.getUTCFullYear() > 2100) return null;
+  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+function cpValue(def: [string, number, string[] | 0, number, string], raw: unknown): { ok: true; v: unknown } | { ok: false; why: string } {
+  const [t, max, enm, dp] = def;
+  const s = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n').trim();
+  if (t === 'number' || t === 'integer') {
+    const x = s.replace(/[,\s]/g, '');
+    if (!/^-?\d+(\.\d+)?$/.test(x)) return { ok: false, why: '数字ではありません' };
+    const n = Number(x);
+    if (t === 'integer' && !Number.isInteger(n)) return { ok: false, why: '整数ではありません' };
+    if (dp >= 0 && (x.split('.')[1] || '').length > dp) return { ok: false, why: '小数は ' + dp + ' 桁までです' };
+    return { ok: true, v: n };
+  }
+  if (t === 'boolean') {
+    if (s === 'true' || s === 'false') return { ok: true, v: s === 'true' };
+    return { ok: false, why: 'はい／いいえで選んでください' };
+  }
+  if (t === 'datetime') { const u = cpJstToUtc(s); return u ? { ok: true, v: u } : { ok: false, why: '日時の形が違います' }; }
+  if (t === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(s) ? { ok: true, v: s } : { ok: false, why: '日付の形が違います' };
+  if (t === 'list') {
+    const a = s.split(/[\s,、]+/).filter(Boolean);
+    if (a.length > 6) return { ok: false, why: '6 つまでです' };
+    if (max && a.some((x) => x.length > max)) return { ok: false, why: max + ' 文字までです' };
+    return { ok: true, v: a };
+  }
+  if (enm && !enm.includes(s)) return { ok: false, why: '選べる値ではありません' };
+  if (max && s.length > max) return { ok: false, why: max + ' 文字までです' };
+  if (s.length > 2000) return { ok: false, why: '長すぎます' };
+  return { ok: true, v: s };
+}
+export function validateCpMap(type: string, raw: unknown): { ok: true; items: CpItem[] } | { ok: false; reason: string } {
+  if (raw == null) return { ok: true, items: [] };
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, reason: '項目の値の形が正しくありません' };
+  const defs = CP_FIELDS[type];
+  if (!defs) return { ok: false, reason: 'この帳票には項目の値を書けません' };
+  const items: CpItem[] = [];
+  for (const [path, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (val === '' || val == null) continue;
+    const pattern = cpPattern(path), def = defs[pattern], segs = cpSegs(path);
+    if (!def || !segs) return { ok: false, reason: '帳票に無い項目です：' + path.slice(0, 120) };
+    const r = cpValue(def, val);
+    if (!r.ok) return { ok: false, reason: def[4] + '：' + r.why };
+    if (r.v === '' || (Array.isArray(r.v) && !r.v.length)) continue;
+    items.push({ path, segs, value: r.v, label: def[4], pattern });
+    if (items.length > CP_MAX_ITEMS) return { ok: false, reason: '項目が多すぎます' };
+  }
+  return { ok: true, items };
+}
+const CP_UNIT: Record<string, string> = { weight: 'KGM', mass: 'KGM', volume: 'MTQ', temperature: 'CEL' };
+export function applyCpToReport(obj: unknown, type: string, items: CpItem[], ctnNos: string[] = []): { body: Record<string, unknown>; changed: string[] } {
+  const body = (obj && typeof obj === 'object' && !Array.isArray(obj)) ? JSON.parse(JSON.stringify(obj)) as Record<string, unknown> : {};
+  const changed: string[] = [];
+  const t = REPORT_TYPES[type], defs = CP_FIELDS[type] || {};
+  const ctnList = t && t.ctnAll && t.ctnList ? t.ctnAll + '.' + t.ctnList : '';
+  const extra = new Map<number, number>();   // 船積依頼書：画面の行 i（コンテナ番号なし）→ 帳票の並びの位置
+  const fmtIdx = (segs: (string | number)[]) => segs.map((x) => typeof x === 'number' ? '[' + (x + 1) + ']' : x).join('.');
+  for (const it of items) {
+    let cur: Record<string, unknown> | unknown[] = body;
+    let segs = it.segs.slice(), tail = '';
+    // コンテナの並び：番号 i → コンテナ番号で合わせる（船積依頼書のとき）
+    if (type === 'si' && ctnList && it.pattern.startsWith(ctnList + '[]') && typeof segs[2] === 'number') {
+      const all = (body[t.ctnAll as string] && typeof body[t.ctnAll as string] === 'object') ? body[t.ctnAll as string] as Record<string, unknown> : (body[t.ctnAll as string] = {}) as Record<string, unknown>;
+      const list = Array.isArray(all[t.ctnList as string]) ? all[t.ctnList as string] as Record<string, unknown>[] : (all[t.ctnList as string] = []) as Record<string, unknown>[];
+      const i = segs[2] as number, no = ctnNos[i];
+      let k = no ? list.findIndex((x) => cleanNo(repGv(x, 'container.containerNo')).replace(/ /g, '') === no) : -1;
+      if (k < 0 && no) { list.push({ container: { containerNo: no } }); k = list.length - 1; }
+      if (k < 0) { if (!extra.has(i)) { list.push({}); extra.set(i, list.length - 1); } k = extra.get(i) as number; }
+      segs = [segs[0], segs[1], k].concat(segs.slice(3));
+      tail = no ? '（' + no + '）' : '';
+    }
+    for (let j = 0; j < segs.length - 1; j++) {
+      const s = segs[j], nextIsIdx = typeof segs[j + 1] === 'number';
+      const holder = cur as Record<string, unknown> & unknown[];
+      let nx = (holder as Record<string | number, unknown>)[s as string];
+      if (nextIsIdx) { if (!Array.isArray(nx)) { nx = []; (holder as Record<string | number, unknown>)[s as string] = nx; } }
+      else if (!nx || typeof nx !== 'object' || Array.isArray(nx)) { nx = {}; (holder as Record<string | number, unknown>)[s as string] = nx; }
+      if (Array.isArray(nx) && typeof segs[j + 1] === 'number') { while (nx.length <= (segs[j + 1] as number)) nx.push(typeof segs[j + 2] === 'number' ? [] : {}); }
+      cur = nx as Record<string, unknown>;
+    }
+    const last = segs[segs.length - 1] as string, holder = cur as Record<string, unknown>;
+    const before = holder[last];
+    if (JSON.stringify(before ?? '') !== JSON.stringify(it.value)) {
+      holder[last] = it.value;
+      const b = before === undefined || before === null || before === '' ? '（空）' : siShort(Array.isArray(before) ? before.join(' ') : before);
+      const a = siShort(Array.isArray(it.value) ? (it.value as unknown[]).join(' ') : it.value);
+      const idx = it.segs.some((x) => typeof x === 'number') ? '［' + it.segs.filter((x) => typeof x === 'number').map((x) => (x as number) + 1).join('-') + '］' : '';
+      changed.push(it.label + idx + tail + '：' + b + ' → ' + a);
+    }
+    // 単位が空なら決まった単位を入れる
+    const unitKey = CP_UNIT[last];
+    if (unitKey && typeof it.value === 'number' && (holder.unit == null || holder.unit === '')) {
+      const up = it.pattern.replace(/[^.]+$/, 'unit'), ud = defs[up];
+      if (ud && (!ud[2] || (ud[2] as string[]).includes(unitKey)) && !items.some((x) => x.pattern === up && fmtIdx(x.segs).replace(/[^.]+$/, '') === fmtIdx(it.segs).replace(/[^.]+$/, ''))) {
+        holder.unit = unitKey;
+      }
+    }
+  }
+  if (ctnList && t.ctnAll && t.ctnList) {
+    const all = body[t.ctnAll] as Record<string, unknown> | undefined;
+    if (all && Array.isArray(all[t.ctnList]) && !items.some((x) => x.pattern === t.ctnAll + '.totalNumberOfContainers')) all.totalNumberOfContainers = (all[t.ctnList] as unknown[]).length;
   }
   return { body, changed };
 }

@@ -1446,3 +1446,60 @@ body.omn-on #fbQuickFab, body.omn-on #fbFabHint, body.omn-on #fbHelpCard { displ
 #opmRef, #omcRef { margin-left: 8px; }
 .oln-case .o-refs { margin-right: 6px; flex: none; }
 .opc-ev-c .o-reftag { margin-right: 4px; padding: 0 4px; font-size: 10px; line-height: 15px; background: rgba(255,255,255,.7); }
+/* 🔢 メールから読んだ手がかり（2026-12）：欄の見出しの 🤖 と、下の 1 行（確かめた／元に戻す） */
+.oid-kai { margin-left: 4px; font-weight: 400; cursor: help; }
+.oid-kai-line { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 8px; border: 1px dashed #b692f6; border-radius: 6px; background: #f9f5ff; color: #53389e; font-size: 12px; }
+.oid-kai-line .opm-link { font-size: 12px; }
+@media (max-width: 600px) { .oid-kai-line { grid-column: auto; } .oid-kai-line .opm-link { min-height: 44px; } }
+/* 👥 メンバーの負担（2026-12・ops-progress.js loadHtml）・担当ごとに分けた見出し */
+#tab-ops .old { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; margin-top: 10px; }
+#tab-ops .old-box { background: var(--surface, #fff); border: 1px solid var(--border, #d0d5dd); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+#tab-ops .old-h { margin: 0 0 8px; font-size: var(--text-sm, 13px); font-weight: 700; }
+#tab-ops .old-h small { display: block; margin-top: 2px; font-weight: 400; color: var(--text-md, #475467); font-size: var(--text-xs, 12px); }
+#tab-ops .old-t { width: 100%; border-collapse: collapse; font-size: var(--text-sm, 13px); }
+#tab-ops .old-t th, #tab-ops .old-t td { padding: 6px; border-bottom: 1px solid var(--border, #eaecf0); text-align: left; vertical-align: middle; }
+#tab-ops .old-t th { font-size: var(--text-xs, 12px); color: var(--text-md, #475467); font-weight: 600; white-space: nowrap; }
+#tab-ops .old-t .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#tab-ops .old-t td:nth-child(4) { width: 40%; }
+#tab-ops .old-t tr.is-none td { color: var(--text-md, #475467); }
+#tab-ops .old-go { border: 0; background: none; padding: 2px 0; font: inherit; color: var(--accent, #2f5fb3); cursor: pointer; text-align: left; white-space: nowrap; }
+#tab-ops .old-go:hover { text-decoration: underline; }
+#tab-ops .old-stk { display: inline-flex; vertical-align: middle; width: calc(100% - 44px); height: 12px; border-radius: 4px; overflow: hidden; background: #f2f4f7; }
+#tab-ops .old-stk i { display: block; height: 100%; }
+#tab-ops .old-ov { margin-left: 6px; color: #b42318; font-weight: 700; font-size: var(--text-xs, 12px); }
+#tab-ops .old-over { background: #d92d20; } #tab-ops .old-soon { background: #f79009; } #tab-ops .old-week { background: #2e90fa; } #tab-ops .old-later { background: #98a2b3; }
+#tab-ops .old-lg { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: var(--text-xs, 12px); color: var(--text-md, #475467); }
+#tab-ops .old-lg span { background: none !important; }
+#tab-ops .old-lg span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+#tab-ops .old-lg .old-over::before { background: #d92d20; } #tab-ops .old-lg .old-soon::before { background: #f79009; } #tab-ops .old-lg .old-week::before { background: #2e90fa; } #tab-ops .old-lg .old-later::before { background: #98a2b3; }
+#tab-ops .old-heat-w { overflow-x: auto; }
+#tab-ops .old-heat { border-collapse: collapse; width: 100%; font-size: var(--text-xs, 12px); }
+#tab-ops .old-heat th, #tab-ops .old-heat td { padding: 6px 4px; border-bottom: 1px solid var(--border, #eaecf0); text-align: center; white-space: nowrap; }
+#tab-ops .old-heat tbody th { text-align: left; font-weight: 600; }
+#tab-ops .old-heat thead .is-over { color: #b42318; }
+#tab-ops .old-heat td .old-go { color: inherit; font-weight: 700; padding: 2px 6px; }
+#tab-ops .old-heat .h1 { background: #e0eaff; } #tab-ops .old-heat .h2 { background: #a4bcfd; } #tab-ops .old-heat .h3 { background: #6172f3; color: #fff; } #tab-ops .old-heat .h-over { background: #d92d20; color: #fff; }
+#tab-ops .old-note, #tab-ops .old-none { margin: 8px 0 0; font-size: var(--text-xs, 12px); color: var(--text-md, #475467); }
+@media (max-width: 900px) { #tab-ops .old { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { #tab-ops .old-t td:nth-child(2), #tab-ops .old-t th:nth-child(2), #tab-ops .old-t td:nth-child(5), #tab-ops .old-t th:nth-child(5) { display: none; } #tab-ops .old-t th, #tab-ops .old-t th.n { white-space: normal; } #tab-ops .old-t td:nth-child(4) { min-width: 90px; } #tab-ops .old-stk { min-width: 48px; } #tab-ops .old-ov { white-space: nowrap; margin-left: 4px; } #tab-ops .old-go { min-height: 44px; } }
+
+/* ⛓ 作業と予定をドラッグでつなぐ（PC だけ・2026-12・ops-progress.js lkPress／lkHover） */
+@media (pointer: fine) {
+  #opmModal .opm-step:not(.is-done) .opm-grip.is-auto { cursor: grab; opacity: .55; }
+  #opmModal .opm-step:not(.is-done):hover .opm-grip.is-auto { opacity: 1; }
+  #opmModal .opm-side .opm-plan-r[data-dl]:not([data-dl=""]) { cursor: grab; }
+}
+body.opm-lk-dragging, body.opm-lk-dragging * { cursor: grabbing !important; user-select: none !important; }
+#opmModal .opm-step.is-lk-src, #opmModal .opm-plan-r.is-lk-src { opacity: .45; outline: 2px dashed #2563eb; outline-offset: -2px; }
+#opmModal .is-lk-zone { outline: 2px dashed #93c5fd; outline-offset: 3px; border-radius: 12px; }
+#opmModal .opm-plan-r.is-lk-tgt, #opmModal .opm-step.is-lk-tgt { background: #eff6ff !important; box-shadow: inset 0 0 0 2px #2563eb; border-radius: 8px; }
+#opmModal .opm-step.is-lk-hi, #opmModal .opm-plan-r.is-lk-hi { background: #fef9c3 !important; transition: background .4s; }
+.opm-lk-ghost { position: fixed; z-index: 100001; pointer-events: none; background: #fff; border: 2px solid #2563eb; border-radius: 8px; box-shadow: 0 10px 28px rgba(16,24,40,.28); padding: 6px 12px; font-size: 13px; font-weight: 600; color: #1d2939; transform: rotate(-1.5deg); max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opm-lk-tip { position: fixed; z-index: 100002; pointer-events: none; background: #1d2939; color: #fff; border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.55; box-shadow: 0 6px 18px rgba(0,0,0,.25); max-width: 380px; }
+.opm-lk-tip b { color: #fde68a; font-weight: 700; }
+.opm-lk-tip small { color: #cbd5e1; }
+#opmModal .opm-lk-undo { position: fixed; z-index: 100000; left: 50%; bottom: 28px; transform: translateX(-50%); background: #1d2939; color: #fff; border-radius: 10px; padding: 10px 16px; font-size: 14px; display: flex; gap: 14px; align-items: center; box-shadow: 0 8px 24px rgba(0,0,0,.3); max-width: min(720px, 92vw); }
+#opmModal .opm-lk-undo[hidden] { display: none; }
+#opmModal .opm-lk-undo-b { background: transparent; border: 1px solid #98a2b3; color: #fff; border-radius: 6px; padding: 4px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+#opmModal .opm-lk-undo-b:hover { background: rgba(255,255,255,.12); }
+@media print { .opm-lk-ghost, .opm-lk-tip, #opmModal .opm-lk-undo { display: none !important; } }

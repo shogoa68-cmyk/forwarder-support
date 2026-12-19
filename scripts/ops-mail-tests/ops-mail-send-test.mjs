@@ -128,6 +128,58 @@ eq(L.renderFooter('{会社名}\n{名前}\nTEL 03\n{会社アドレス}\n※{送�
   ok(/これより前のやりとり/.test(q4) && /…（長いため、ここまで）/.test(q4), '要点：長くて切るときも一覧は残す');
   eq(L.buildQuote(o2, many.slice(0, 5), 'd.com').indexOf('これより前'), -1, '要点：5 通以内なら一覧は出さない');
 }
+// 🏢 引用に入れる前のやりとりは、自社を除いて返信元と同じ会社の人だけ（2026-12）
+{
+  const t = m => new Date(Date.parse('2026-12-15T05:00:00.000Z') - m * 60000).toISOString();
+  const orig = { id: 'o', kind: 'mail', body: 'お客様の返事', created_at: t(0), mail: { from: 'yamada@cust.jp', name: '山田', to: ['c-abcde12345@d.com'], cc: ['tanaka@jct.co.jp'], quoted: '', qdrop: true } };
+  const older = [
+    { id: 'c1', kind: 'sent', body: 'お客様へ送った', created_at: t(10), mail: { from: 'tanaka@d.com', to: ['yamada@cust.jp'], cc: ['tanaka@jct.co.jp'] } },
+    { id: 'v1', kind: 'mail', body: 'サブコンの見積 原価 100', created_at: t(20), mail: { from: 'sato@sv.jp', to: ['tanaka@jct.co.jp'], cc: ['c-abcde12345@d.com'] } },
+    { id: 'v2', kind: 'mail', body: '自社からサブコンへ', created_at: t(30), mail: { from: 'tanaka@jct.co.jp', to: ['sato@sv.jp'], cc: ['c-abcde12345@d.com'] } },
+    { id: 'x1', kind: 'mail', body: 'お客様がサブコンを CC', created_at: t(40), mail: { from: 'kato@cust.jp', to: ['c-abcde12345@d.com'], cc: ['sato@sv.jp'] } },
+    { id: 'c2', kind: 'mail', body: 'お客様の同僚', created_at: t(50), mail: { from: 'kato@cust.jp', to: ['c-abcde12345@d.com', 'tanaka@jct.co.jp'], cc: [] } },
+    { id: 'g1', kind: 'mail', body: 'フリーメールの別人', created_at: t(60), mail: { from: 'abc@gmail.com', to: ['c-abcde12345@d.com'], cc: ['tanaka@jct.co.jp'] } },
+    { id: 'z1', kind: 'mail', body: '自社だけのメール', created_at: t(70), mail: { from: 'tanaka@jct.co.jp', to: ['c-abcde12345@d.com'], cc: [] } },
+  ];
+  const self = { domains: ['jct.co.jp'], addrs: ['me@gmail.com'] };
+  eq(L.pickHistory(orig, older, 'd.com', self).map(r => r.id), ['c1', 'c2'], '同じ会社だけ：自社を相手に数えず、お客様の会社（同じドメインの同僚も）だけ。サブコンが 1 人でも入るメール・自社だけのメールは入れない');
+  ok(L.pickHistory(orig, older, 'd.com').map(r => r.id).includes('c1') && !L.pickHistory(orig, older, 'd.com').map(r => r.id).includes('v1'), '同じ会社だけ：自社の設定が無くても、ほかの会社とのメールは入れない');
+  const q = L.buildQuote(orig, older, 'd.com', L.QUOTE_MAX, 'ja', self);
+  ok(/お客様へ送った/.test(q) && !/原価|サブコンへ|サブコンを CC|フリーメール/.test(q), '同じ会社だけ：引用にサブコン・代理店とのやりとりが入らない', q);
+  eq([L.partyKey('a@x.co.jp'), L.partyKey('b@gmail.com')], ['@x.co.jp', 'b@gmail.com'], '同じ会社だけ：会社はドメイン・フリーメールはアドレス');
+  const sv = Object.assign({}, orig, { mail: Object.assign({}, orig.mail, { from: 'sato@sv.jp' }) });
+  eq(L.pickHistory(sv, older, 'd.com', self).map(r => r.id), ['v1', 'v2'], '同じ会社だけ：サブコンへの返信にはサブコンとのやりとりだけ');
+}
+// 🌐 英語で送る（2026-12）
+{
+  const o = { id: 'o', kind: 'mail', body: 'Booking confirmed.', created_at: '2026-12-15T05:00:00.000Z',
+    mail: { from: 'Tom@Agent.com', name: 'Tom', date: '2026-12-15T05:00:00.000Z', quoted: '', qdrop: true, to: ['c-abcde12345@d.com'], cc: [] } };
+  eq(L.quoteHead(o, 'en'), 'On Tue, Dec 15, 2026 at 14:00 JST Tom <tom@agent.com> wrote:', '英語：引用の見出しは Gmail（英語）と同じ形');
+  eq(L.quoteHead(o, 'ja'), '2026年12月15日(火) 14:00 Tom <tom@agent.com>:', '英語：日本語を選べば今までどおり');
+  const t = m => new Date(Date.parse('2026-12-15T05:00:00.000Z') - m * 60000).toISOString();
+  const many = [];
+  for (let i = 1; i <= 8; i++) many.push({ id: 'e' + i, kind: i === 6 ? 'sent' : 'mail', body: i === 7 ? 'Dear Tom,\nPlease send the SI.' : '本文' + i, created_at: t(i * 10),
+    ai: i === 6 ? { sum: 'ETD 変更', sumEn: 'Asked to change ETD to Dec 27' } : i === 8 ? { sum: '日本語だけ' } : null,
+    mail: { from: i === 6 ? 'me@d.com' : 'tom@agent.com', name: i === 6 ? 'Sato' : 'Tom', to: ['tom@agent.com'], cc: [] } });
+  const q = L.buildQuote(o, many, 'd.com', L.QUOTE_MAX, 'en');
+  ok(/^> On Tue, Dec 15, 2026 at 14:00 JST Tom <tom@agent\.com> wrote:/.test(q), '英語：返信元の見出し', q);
+  ok(/> ──── Earlier messages \(summary, oldest first\) ────\n> \* To keep this email short/.test(q) && !/これより前|※ メール/.test(q), '英語：要点の見出しと一言も英語', q);
+  ok(/\(us\) Sato: Asked to change ETD to Dec 27/.test(q), '英語：送ったメールは「(us) 名前」・英語の要点（ai.sumEn）を使う', q);
+  ok(/Tom: Please send the SI\./.test(q), '英語：英語の要点が無いメールは本文のはじめの 1 行（あいさつは飛ばす）', q);
+  ok(/Tom: 本文8/.test(q), '英語：古いメール（英語の要点なし）は日本語の要点ではなく本文の 1 行', q);
+  ok(/\.\.\. and 2 more \(earlier\)/.test(L.buildDigest(Array.from({ length: 5 }, (_, i) => ({ kind: 'mail', body: 'b' + i, created_at: t(i), mail: { from: 'a@x.jp' } })), 3, 'en')), '英語：多いときは「... and N more」');
+  ok(/\.\.\. \(truncated\)/.test(L.buildQuote(Object.assign({}, o, { body: 'a'.repeat(30000), mail: Object.assign({}, o.mail, { quoted: 'x' }) }), [], 'd.com', 1000, 'en')), '英語：長いときの切れ目も英語');
+  const brand = { company: '株式会社JCT', companyEn: 'JCT Co., Ltd.' };
+  const a = L.applyBrand({ brand, name: 'Yamada', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'yamada@d.com', to: ['tom@agent.com'], cc: [], ownDomain: 'd.com', lang: 'en' });
+  eq(a.name, 'Yamada (JCT Co., Ltd.)', '英語：相手に見える名前は英語の会社名・半角のかっこ');
+  ok(/This email is sent from the project mailbox of JCT Co\., Ltd\. \(yamada@d\.com\)/.test(a.foot) && /company address of the person in charge \(yamada@jctyo\.co\.jp\)/.test(a.foot) && !/※/.test(a.foot), '英語：既定の英語の署名・案内文', a.foot);
+  const b = L.applyBrand({ brand: { company: 'JCT', footerEn: 'Best regards,\n{名前}\n{会社名}' }, name: 'Yamada', ccAddr: '', fromAddr: 'y@d.com', to: ['t@a.com'], cc: [], ownDomain: 'd.com', lang: 'en' });
+  eq(b.foot, 'Best regards,\nYamada\nJCT', '英語：管理者の英語のひな形・英語の会社名が無ければ日本語の会社名');
+  const c = L.applyBrand({ brand, name: 'Yamada', ccAddr: '', fromAddr: 'y@d.com', to: ['t@a.com'], cc: [], ownDomain: 'd.com' });
+  ok(c.name === 'Yamada（株式会社JCT）' && /案件連絡用アドレス/.test(c.foot), '英語：言葉を指定しなければ今までどおり日本語');
+  eq(L.langOf('en') + L.langOf('fr') + L.langOf(undefined), 'enjaja', '英語：言葉は en のときだけ英語');
+  eq(L.sentRow({ target: 'j:1', by: 'a', fromAddr: 'f', fromName: 'n', to: [], cc: [], subject: 's', body: 'b', mid: 'm', re: '', pid: '', nowIso: 'x', lang: 'en' }).mail.lang, 'en', '英語：チャットに英語で送った印');
+}
 
 // ✍ BCC・書式つきの本文（2026-12）
 {
@@ -229,6 +281,14 @@ ok(!/^>/m.test(out.body.text) && !(db.ops_chat.find((x) => x.kind === 'sent').ma
   const sq = db.ops_chat.filter((x) => x.kind === 'sent').pop();
   ok(sq.body === 'ご連絡ありがとうございます。' && /> 本船が決まりました。/.test(sq.mail.quoted || ''), '引用：チャットの本文には入れず、mail.quoted に残す', JSON.stringify(sq.mail));
   ok(logs.some((l) => /"quote":\d{2,}/.test(l)), '引用：記録には長さだけ');
+}
+{ // 🌐 lang:'en' で、引用の見出しを英語に・チャットに印
+  const n0 = sentOut.length;
+  const re2 = await call(h, { ...req, re: 'orig-q', quote: true, lang: 'en', body: 'Thank you.' });
+  const te = ((sentOut[n0] || {}).body || {}).text || '';
+  ok(re2.status === 200 && /^Thank you\.\n\n> On Tue, Dec 15, 2026 at 14:00 JST 佐藤 <sato@cust\.jp> wrote:\n> 本船が決まりました。/.test(te), '英語：送るメールの引用の見出しが英語', te);
+  const se = db.ops_chat.filter((x) => x.kind === 'sent').pop();
+  ok(se.mail.lang === 'en', '英語：チャットに英語で送った印', JSON.stringify(se.mail));
 }
 ok(r.headers.get('access-control-allow-origin') === 'https://app.example', 'CORS：許した場所から');
 r = await call(h, req, 'T1', 'https://evil.example'); ok(r.headers.get('access-control-allow-origin') === 'null', 'CORS：ほかの場所は許さない');

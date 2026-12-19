@@ -184,18 +184,32 @@ export const FOOT_DEFAULT = [
   '※このメールは{会社名}の案件連絡用アドレス（{送信元}）からお送りしています。ご返信は、このメールにそのまま返信してください。',
   '※担当者の会社のアドレス（{会社アドレス}）にも写し（CC）をお送りしています。',
 ].join('\n');
+// 🌐 英語で送るとき（2026-12）の既定のひな形。差し込みの名前は日本語のときと同じ
+export const FOOT_DEFAULT_EN = [
+  '――――――――――',
+  '{会社名}',
+  '{名前}',
+  '{会社アドレス}',
+  '',
+  '* This email is sent from the project mailbox of {会社名} ({送信元}). To reply, simply reply to this email.',
+  '* A copy (CC) is also sent to the company address of the person in charge ({会社アドレス}).',
+].join('\n');
 export const FOOT_MAX = 1500;
-export function brandOf(v: any): { company: string; sig: boolean; footer: string; cc: boolean } {
+// 送る言葉：'en'＝英語／それ以外は日本語
+export type MailLang = 'ja' | 'en';
+export const langOf = (v: unknown): MailLang => (v === 'en' ? 'en' : 'ja');
+export function brandOf(v: any): { company: string; sig: boolean; footer: string; cc: boolean; companyEn: string; footerEn: string } {
   const o = v && typeof v === 'object' ? v : {};
-  return { company: cleanName(o.company).slice(0, 40), sig: o.sig !== false, footer: String(o.footer == null ? '' : o.footer).replace(/\r\n?/g, '\n').slice(0, FOOT_MAX), cc: o.cc !== false };
+  const ft = (x: unknown) => String(x == null ? '' : x).replace(/\r\n?/g, '\n').slice(0, FOOT_MAX);
+  return { company: cleanName(o.company).slice(0, 40), sig: o.sig !== false, footer: ft(o.footer), cc: o.cc !== false, companyEn: cleanName(o.companyEn).slice(0, 60), footerEn: ft(o.footerEn) };
 }
 // 相手に見える名前：会社名がまだ入っていなければ「山田 太郎（株式会社JCT）」
-export function brandName(name: unknown, company: unknown): string {
+export function brandName(name: unknown, company: unknown, lang?: MailLang): string {
   const n = cleanName(name), c = cleanName(company);
   if (!c) return n;
   if (!n) return c;
   const sq = (t: string) => t.replace(/\s+/g, '').toLowerCase();
-  return sq(n).includes(sq(c)) ? n : cleanName(n + '（' + c + '）');
+  return sq(n).includes(sq(c)) ? n : cleanName(lang === 'en' ? n + ' (' + c + ')' : n + '（' + c + '）');
 }
 // 本人の会社アドレス（CC に入れる先）として使えるか。受け取り用ドメインのアドレスは使えない
 export function ccAddrOk(a: unknown, ownDomain: string): boolean {
@@ -215,15 +229,17 @@ export function renderFooter(tpl: string, vars: { company: string; name: string;
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, FOOT_MAX);
 }
 // 送る前にまとめて決める：相手に見える名前・足す CC・本文の後ろに付ける文
-export function applyBrand(p: { brand: any; name: string; ccAddr?: string | null; fromAddr: string; to: string[]; cc: string[]; ownDomain: string }): { name: string; cc: string[]; addCc: string; foot: string } {
-  const b = brandOf(p.brand);
+// lang＝'en'（英語で送る・2026-12）：会社名は英語の会社名（無ければ日本語の会社名）、ひな形は英語のひな形（無ければ英語の既定）
+export function applyBrand(p: { brand: any; name: string; ccAddr?: string | null; fromAddr: string; to: string[]; cc: string[]; ownDomain: string; lang?: MailLang }): { name: string; cc: string[]; addCc: string; foot: string } {
+  const b0 = brandOf(p.brand), en = p.lang === 'en';
+  const b = en ? { ...b0, company: b0.companyEn || b0.company, footer: b0.footerEn } : b0;
   const ca = ccAddrOk(p.ccAddr, p.ownDomain) ? String(p.ccAddr).trim().toLowerCase() : '';
   const cc = p.cc.slice();
   let addCc = '';
   if (b.cc && ca && !p.to.includes(ca) && !cc.includes(ca)) { cc.push(ca); addCc = ca; }
   if (!b.company) return { name: cleanName(p.name), cc, addCc, foot: '' };
-  const name = brandName(p.name, b.company);
-  const foot = b.sig ? renderFooter(b.footer.trim() ? b.footer : FOOT_DEFAULT, { company: b.company, name: cleanName(p.name), ccAddr: (b.cc && ca) ? ca : '', from: p.fromAddr }) : '';
+  const name = brandName(p.name, b.company, p.lang);
+  const foot = b.sig ? renderFooter(b.footer.trim() ? b.footer : (en ? FOOT_DEFAULT_EN : FOOT_DEFAULT), { company: b.company, name: cleanName(p.name), ccAddr: (b.cc && ca) ? ca : '', from: p.fromAddr }) : '';
   return { name, cc, addCc, foot };
 }
 // 本文に署名・案内文をつなぐ（本文の最後の空行はそろえる）
@@ -243,7 +259,7 @@ export function resendPayload(p: { from: string; to: string[]; cc: string[]; bcc
   return o;
 }
 // チャットに残す 1 行（kind='sent'）。files＝付けたファイル（受け取ったメールと同じ形 {n,s,t,p}）
-export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; bcc?: string[]; html?: string; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string; quoted?: string }): any {
+export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; bcc?: string[]; html?: string; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string; quoted?: string; lang?: MailLang }): any {
   const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length + (p.bcc ? p.bcc.length : 0), known: true };
   if (p.bcc && p.bcc.length) mail.bcc = p.bcc;   // BCC（チームの中だけで見える）
   if (p.html && p.html.length <= MAX_HTML) mail.html = p.html;   // 書式つきの本文（チャットで書式のまま見せる・きれいにしたもの）
@@ -251,6 +267,7 @@ export function sentRow(p: { target: string; by: string; fromAddr: string; fromN
   if (p.foot) mail.foot = p.foot;          // 本文の後ろに付けた署名・案内文（チャットでは畳んで見せる）
   if (p.addCc) mail.autoCc = p.addCc;      // 自動で CC に入れた本人の会社アドレス
   if (p.quoted) mail.quoted = p.quoted;    // 付けた引用（チャットでは畳んで見せる・本文には入れない）
+  if (p.lang === 'en') mail.lang = 'en';   // 🌐 英語で送った（署名・引用の見出しを英語に・2026-12）
   return { target: p.target, kind: 'sent', body: p.body, mid: p.mid, created_by: p.by, mail };
 }
 // 送信サービスの返事のエラーを、画面に出す記号へ
@@ -268,7 +285,10 @@ export function providerErr(status: number, j: any): string {
 export const QUOTE_MAX = 20000;      // 引用の長さの上限（文字）
 export const QUOTE_HIST_MAX = 5;     // 返信元に引用が無い（チャットに同じものがあるため保存していない）ときに、チャットから足す前のやりとりの数
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
-export function quoteHead(r: any): string {
+const WD_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// 英語（2026-12）は Gmail（英語）と同じ「On Fri, Dec 19, 2026 at 10:00 Name <addr> wrote:」。時刻は日本時間（JST と書き添える）
+export function quoteHead(r: any, lang?: MailLang): string {
   const ml = (r && r.mail) || {};
   const iso = String(ml.date || r.created_at || '');
   const t = new Date(iso);
@@ -276,29 +296,55 @@ export function quoteHead(r: any): string {
   const p2 = (n: number) => String(n).padStart(2, '0');
   const when = j ? j.getUTCFullYear() + '年' + (j.getUTCMonth() + 1) + '月' + j.getUTCDate() + '日(' + WD[j.getUTCDay()] + ') ' + p2(j.getUTCHours()) + ':' + p2(j.getUTCMinutes()) : '';
   const name = String(ml.name || '').replace(/[\r\n<>]+/g, ' ').trim(), from = normAddr(ml.from);
+  if (lang === 'en') {
+    const w = j ? WD_EN[j.getUTCDay()] + ', ' + MON_EN[j.getUTCMonth()] + ' ' + j.getUTCDate() + ', ' + j.getUTCFullYear() + ' at ' + p2(j.getUTCHours()) + ':' + p2(j.getUTCMinutes()) + ' JST' : '';
+    return 'On ' + (w ? w + ' ' : '') + (name ? name + ' ' : '') + '<' + from + '> wrote:';
+  }
   return (when ? when + ' ' : '') + (name ? name + ' ' : '') + '<' + from + '>:';
 }
-// 社外の関係者（自分たちのドメイン・案件のアドレスは除く）
-function partiesOf(r: any, ourDomain: string): string[] {
+// 🏢 自社（2026-12）：チームの設定 own_mail のドメイン・アドレス、チームのログインのメール、各自の会社アドレス。
+//   以前は自社の @会社ドメイン を社外の人と同じに数えていたため、自社の人が CC に入っているだけで
+//   お客様・サブコン・代理店とのメールがみな「同じ人がかかわる」とされ、引用に混ざっていた
+export type SelfMail = { domains?: string[]; addrs?: string[] };
+export const FREE_DOM = new Set(['gmail.com', 'googlemail.com', 'yahoo.co.jp', 'ymail.ne.jp', 'yahoo.com', 'outlook.com', 'outlook.jp', 'hotmail.com', 'hotmail.co.jp', 'live.jp', 'live.com', 'msn.com',
+  'icloud.com', 'me.com', 'mac.com', 'aol.com', 'nifty.com', 'docomo.ne.jp', 'ezweb.ne.jp', 'au.com', 'softbank.ne.jp', 'i.softbank.jp', 'qq.com', '163.com', '126.com', 'naver.com', 'protonmail.com', 'proton.me']);
+const domOf = (a: string) => { const i = a.lastIndexOf('@'); return i < 0 ? '' : a.slice(i + 1); };
+function isSelf(a: string, self?: SelfMail): boolean {
+  if (!self) return false;
+  if ((self.addrs || []).some((x) => String(x || '').trim().toLowerCase() === a)) return true;
+  const d = domOf(a);
+  return !!d && (self.domains || []).some((x) => { const y = String(x || '').trim().toLowerCase().replace(/^@/, ''); return !!y && !FREE_DOM.has(y) && (d === y || d.endsWith('.' + y)); });
+}
+// 社外の関係者（自分たちのドメイン・案件のアドレス・自社は除く）
+function partiesOf(r: any, ourDomain: string, self?: SelfMail): string[] {
   const ml = (r && r.mail) || {}, d = String(ourDomain || '').toLowerCase();
   const all = (r && r.kind === 'mail' ? [ml.from] : []).concat(ml.to || [], ml.cc || []).map(normAddr);
-  return all.filter((a: string) => a && !/^c-[a-z0-9]{10}(\+[^@]*)?@/.test(a) && !(d && (a.endsWith('@' + d) || a.endsWith('.' + d))));
+  return all.filter((a: string) => a && !/^c-[a-z0-9]{10}(\+[^@]*)?@/.test(a) && !(d && (a.endsWith('@' + d) || a.endsWith('.' + d))) && !isSelf(a, self));
+}
+// 同じ会社かどうかの目印：会社のドメイン。フリーメールはアドレスそのもの
+export function partyKey(a: string): string {
+  const d = domOf(a);
+  return !d || FREE_DOM.has(d) ? a : '@' + d;
 }
 // 返信元に引用（mail.quoted）が残っていれば、それが前のやりとり。
 // 無ければ（チャットに同じものがあるため保存していない＝qdrop）、チャットの前のメール・送ったメールのうち、
-// 返信元と同じ社外の人がかかわるもの（お客様のメールに代理店のやりとりが混ざらないように）を新しい順にぜんぶ
-export function historyAll(orig: any, older: any[], ourDomain: string): any[] {
+// 返信元と同じ会社（ドメイン）の人だけがかかわるもの（2026-12・ユーザーの選択「自社を除き、同じ会社とだけ」）を新しい順にぜんぶ。
+//   返信元にいない会社の人が 1 人でも入っているメールは入れない（お客様あての返信にサブコン・代理店とのやりとりが混ざらないように）
+export function historyAll(orig: any, older: any[], ourDomain: string, self?: SelfMail): any[] {
   const ml = (orig && orig.mail) || {};
   if (String(ml.quoted || '').trim() || !ml.qdrop) return [];
-  const mine = new Set(partiesOf(orig, ourDomain));
+  const mine = new Set(partiesOf(orig, ourDomain, self).map(partyKey));
   if (!mine.size) return [];
   const t0 = Date.parse(orig.created_at || '') || Infinity;
-  return (older || []).filter((r: any) => r && r.id !== orig.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0 && partiesOf(r, ourDomain).some((a) => mine.has(a)))
-    .sort((a: any, b: any) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
+  return (older || []).filter((r: any) => {
+    if (!r || r.id === orig.id || (r.kind !== 'mail' && r.kind !== 'sent') || (Date.parse(r.created_at || '') || 0) >= t0) return false;
+    const ps = partiesOf(r, ourDomain, self);
+    return ps.length > 0 && ps.every((a) => mine.has(partyKey(a)));
+  }).sort((a: any, b: any) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
 }
 // 全文で引用するのは新しい順に QUOTE_HIST_MAX 通まで
-export function pickHistory(orig: any, older: any[], ourDomain: string): any[] {
-  return historyAll(orig, older, ourDomain).slice(0, QUOTE_HIST_MAX);
+export function pickHistory(orig: any, older: any[], ourDomain: string, self?: SelfMail): any[] {
+  return historyAll(orig, older, ourDomain, self).slice(0, QUOTE_HIST_MAX);
 }
 
 // 📜 引用から外れた古いやりとりは、1 通 1 行の要点にして引用の最後に並べる（2026-12）
@@ -306,6 +352,7 @@ export function pickHistory(orig: any, older: any[], ourDomain: string): any[] {
 //   機密の印のあるメール・AI に読ませない設定のメールは並べない（件名・中身を外に出さない）。
 // 一覧のすぐ上に出す一言（受け取った人に、古いやりとりを要点にしている理由を伝える）
 export const DIGEST_NOTE = '※ メールが長くなりすぎないよう、ここから前のやりとりは 1 通 1 行の要点にしています。全文が必要なときはお知らせください。';
+export const DIGEST_NOTE_EN = '* To keep this email short, earlier messages are listed below as one-line summaries. Please let us know if you need the full text.';
 export const DIGEST_MAX = 40;         // 要点を並べる数の上限（これより古いものは「…ほか N 通」）
 export const DIGEST_FETCH = QUOTE_HIST_MAX + DIGEST_MAX + 15; // チャットから読む数
 export function mailConfidential(subject: unknown, body: unknown): boolean {
@@ -319,21 +366,23 @@ function digestHidden(r: any): boolean {
   return mailConfidential(ml.subject, r && r.body);
 }
 const GREET_RE = /(様|さま|御中|各位|殿)\s*[、,:：]?$|^(お世話に|いつも|お疲れ|おつかれ|ご連絡ありがとう|ありがとうございます|失礼いたします|dear\b|hi\b|hello\b|good (morning|afternoon|evening))/i;
-export function digestPoint(r: any): string {
+// 英語のとき（2026-12）は英語の要点（ai.sumEn＝ops-mail-in が日本語の要点と一緒に作る）。無い古いメールは本文のはじめの 1 行
+export function digestPoint(r: any, lang?: MailLang): string {
   const a = (r && r.ai) || {};
-  let t = String(a.sum || '').trim();
+  let t = String((lang === 'en' ? a.sumEn : a.sum) || '').trim();
   if (!t) {
     const lines = String((r && r.body) || '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l && !/^>/.test(l) && !/^[-―─=＿_]{2,}/.test(l));
     t = lines.find((l) => !GREET_RE.test(l)) || lines[0] || '';
   }
   t = t.replace(/\s+/g, ' ');
-  return t.length > 60 ? t.slice(0, 59) + '…' : t;
+  const mx = lang === 'en' ? 120 : 60;
+  return t.length > mx ? t.slice(0, mx - 1) + '…' : t;
 }
-function digestWho(r: any): string {
+function digestWho(r: any, lang?: MailLang): string {
   const ml = (r && r.mail) || {};
   const name = String(ml.name || '').replace(/[\r\n<>]+/g, ' ').trim();
   const who = name || normAddr(ml.from).split('@')[0] || '';
-  return r && r.kind === 'sent' ? '自社 ' + who : who;
+  return r && r.kind === 'sent' ? (lang === 'en' ? '(us) ' : '自社 ') + who : who;
 }
 function digestDate(r: any): string {
   const ml = (r && r.mail) || {};
@@ -343,33 +392,34 @@ function digestDate(r: any): string {
   return String(j.getUTCMonth() + 1).padStart(2, '0') + '/' + String(j.getUTCDate()).padStart(2, '0');
 }
 // rows は新しい順（historyAll の QUOTE_HIST_MAX 通目より後ろ）。返すのは古い順の行
-export function buildDigest(rows: any[], max = DIGEST_MAX): string {
+export function buildDigest(rows: any[], max = DIGEST_MAX, lang?: MailLang): string {
   const vis = (rows || []).filter((r: any) => !digestHidden(r));
   if (!vis.length) return '';
   const take = vis.slice(0, max), more = vis.length - take.length;
   const lines = take.slice().reverse().map((r: any) => {
-    const p = digestPoint(r), d = digestDate(r), w = digestWho(r);
-    return (d ? d + ' ' : '') + w + '：' + (p || '（本文なし）');
+    const p = digestPoint(r, lang), d = digestDate(r), w = digestWho(r, lang);
+    return lang === 'en' ? (d ? d + ' ' : '') + w + ': ' + (p || '(no text)') : (d ? d + ' ' : '') + w + '：' + (p || '（本文なし）');
   });
+  if (lang === 'en') return ['──── Earlier messages (summary, oldest first) ────', DIGEST_NOTE_EN].concat(more > 0 ? ['... and ' + more + ' more (earlier)'] : [], lines).join('\n');
   const head = '──── これより前のやりとり（要点・古い順）────';
   return [head, DIGEST_NOTE].concat(more > 0 ? ['…ほか ' + more + ' 通（さらに前）'] : [], lines).join('\n');
 }
-export function buildQuote(orig: any, older: any[], ourDomain: string, max = QUOTE_MAX): string {
+export function buildQuote(orig: any, older: any[], ourDomain: string, max = QUOTE_MAX, lang?: MailLang, self?: SelfMail): string {
   if (!orig) return '';
   const ml = orig.mail || {};
-  const parts: string[] = [quoteHead(orig), String(orig.body || '').replace(/\s+$/, '')];
+  const parts: string[] = [quoteHead(orig, lang), String(orig.body || '').replace(/\s+$/, '')];
   const q = String(ml.quoted || '').trim();
   let dg = '';
   if (q) parts.push('', q);
   else {
-    const all = historyAll(orig, older, ourDomain);
-    all.slice(0, QUOTE_HIST_MAX).forEach((r: any) => { parts.push('', quoteHead(r), String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '')); });
-    dg = buildDigest(all.slice(QUOTE_HIST_MAX));
+    const all = historyAll(orig, older, ourDomain, self);
+    all.slice(0, QUOTE_HIST_MAX).forEach((r: any) => { parts.push('', quoteHead(r, lang), String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '')); });
+    dg = buildDigest(all.slice(QUOTE_HIST_MAX), DIGEST_MAX, lang);
   }
   let text = parts.join('\n').replace(/\r\n?/g, '\n');
   // 要点の一覧は必ず残す（長いときは全文の引用の方を切る）
   const room = Math.max(0, max - (dg ? dg.length + 2 : 0));
-  if (text.length > room) text = text.slice(0, room) + '\n…（長いため、ここまで）';
+  if (text.length > room) text = text.slice(0, room) + (lang === 'en' ? '\n... (truncated)' : '\n…（長いため、ここまで）');
   if (dg) text += '\n\n' + dg;
   return text.split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
 }

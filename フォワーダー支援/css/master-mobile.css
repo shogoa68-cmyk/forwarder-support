@@ -185,3 +185,38 @@
   /* シートを開いている間は ❓ を隠す（［キャンセル］に重ねない） */
   body.hf-mmreg:not(#hfz) #fbQuickFab, body.hf-mmreg:not(#hfz) #fbFabHint { display: none !important; }
 }
+
+/* ---- 一覧（すべて・港・品名・単位など＝カードにしない種別）のスマホ版（2026-12） ----
+   以前は 4 列の表のままで、スマホ幅だと「別名・略称」の見出しや「＋ 別名」が 1 文字ずつ縦に折り返し、名前も細い列に押し込まれていた。
+   1 行＝1 枚の横長カードにする：上に種別（小さく）・名前、右に［詳細］［⋯］、下に別名を小さく並べる。
+   別名の追加・名称変更・まとめるは［⋯］のシート（master-mobile.js moreSheet）から。 */
+@media (max-width: 600px) {
+  #statsPane-master table.master-table:not(.master-grid) { display: block; width: 100%; border: 0; background: transparent; }
+  #statsPane-master table.master-table:not(.master-grid) > thead { display: none; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody { display: block; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr:not(.master-tag-group-row) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "kind ops" "name ops" "alias alias";
+    column-gap: 8px; row-gap: 2px; align-items: center; margin: 0 0 8px; padding: 10px 12px;
+    background: var(--surface, #fff); border: 1px solid var(--border, #d9dee5); border-radius: 10px; min-width: 0;
+  }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td {
+    display: block; width: auto; min-width: 0; max-width: 100%; padding: 0; border: 0; text-align: left; white-space: normal;
+    background: transparent !important; box-shadow: none !important;
+  }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr:not(.master-tag-group-row) > td:first-child { grid-area: kind; font-size: var(--text-xs, 12px); color: var(--text-muted, #5a6475); }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.stats-val { grid-area: name; padding: 0; font-size: var(--text-base, 14px); font-weight: 700; overflow-wrap: anywhere; word-break: normal; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.stats-val .stats-md-inline { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; font-weight: 400; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.stats-val .stats-md-chip { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.ops { grid-area: ops; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; align-self: center; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.ops > :not(.master-ops-more):not([class*="detail"]) { display: none !important; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.ops button { min-height: 44px; min-width: 44px; white-space: nowrap; }
+  /* 別名：見るだけ（✕・＋ 別名 は［⋯］のシートから）。無ければ段ごと出さない */
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.stats-master-abbrev-cell { grid-area: alias; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.stats-master-abbrev-cell:not(:has(.stats-syn-member)) { display: none; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.stats-master-abbrev-cell .stats-master-abbrev-add,
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.stats-master-abbrev-cell .ua-chip-del { display: none; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr > td.stats-master-abbrev-cell .stats-syn-member { max-width: 100%; font-size: var(--text-xs, 12px); overflow-wrap: anywhere; }
+  /* 見出しの行（取引の種類・エリアなど） */
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr.master-tag-group-row { display: block; margin: 10px 0 6px; }
+  #statsPane-master table.master-table:not(.master-grid) > tbody > tr.master-tag-group-row > td { padding: 6px 10px; border-radius: 6px; background: #f1f3f6 !important; }
+}

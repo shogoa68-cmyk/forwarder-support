@@ -3793,7 +3793,7 @@
     // 新しい画面では、ステータス・日付・REF# などを右の列（#sbAside）へ移すため、id でも守る
     ['qf-status','qf-date','qf-valid-until','qf-due','qf-received','qf-recv-time','qf-core-ref','qf-core-ref2',
      'qf-related-data','qf-tags-data','qf-first-presented','qf-lost-reason','qf-route','qf-ref','qf-customer','qf-person',
-     'qf-case-name','qf-memo','qf-refurl','qf-cp-keys','qf-ship-docs','qf-ops','qf-follower','qf-follow-log','qf-free-entries',
+     'qf-case-name','qf-memo','qf-refurl','qf-cp-keys','qf-cp-keys-ai','qf-core-ref-ai','qf-cp-sub','qf-ship-docs','qf-ops','qf-follower','qf-follow-log','qf-free-entries',
      'qf-requests']   // 依頼事項（お客様から頼まれていること）はその案件だけのもの。引用で上書きしない
       .forEach(id => { const el = document.getElementById(id); if (el) _keep(el); });
     document.getElementById('cloudPreviewModal').style.display = 'none';
@@ -4690,6 +4690,7 @@
     delete newData.fields['qf-ops'];   // 受注後の業務の進捗はコピー元の案件のもの
     delete newData.fields['qf-core-ref2'];   // 基幹 ID（復路）も手配した案件に固有
     delete newData.fields['qf-cp-keys'];     // B/L・ブッキング・コンテナ番号も手配した案件に固有
+    delete newData.fields['qf-cp-keys-ai']; delete newData.fields['qf-core-ref-ai']; delete newData.fields['qf-cp-sub'];   // メールから読んだ印・提出の控えも
     delete newData.fields['qf-ship-docs'];   // AI で読んだ SI の内容も手配した案件に固有
     delete newData.fields['qf-requests'];    // 依頼されていること（① 基本の一覧）も元の引き合いに固有
     delete newData.fields['qf-related-data'];   // 関連番号・メール件名も元の引き合いに固有のため引き継がない

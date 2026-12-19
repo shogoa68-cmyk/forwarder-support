@@ -173,6 +173,14 @@ const http = require('http'), fs = require('fs'), path = require('path');
     }
     await p.evaluate(() => mmShow('home')); await p.click('#mmHome [data-go="list"]'); await p.waitForTimeout(600);
     ok(L + '一覧：検索・チップが見え、KPI・表記ゆれは隠れる', await vis(p, '#masterSearch') && await vis(p, '.master-filter-chips') && !(await vis(p, '#driftCard')) && !(await vis(p, '.master-kpis')));
+    // 「すべて」（カードにしない種別）も表のままにせず 1 行＝1 枚（2026-12：見出し・＋ 別名 が 1 文字ずつ縦に割れていた）
+    const all = await p.evaluate(() => {
+      const t = document.querySelector('#statsPane-master table.master-table:not(.master-grid)'); if (!t) return null;
+      const rows = [...t.tBodies[0].rows].filter(r => !r.classList.contains('master-tag-group-row'));
+      const bad = rows.filter(r => { const v = r.querySelector('td.stats-val'); const ops = [...r.querySelectorAll('td.ops button')].filter(b => getComputedStyle(b).display !== 'none'); return !v || v.getBoundingClientRect().width < 180 || ops.length > 2 || ops.some(b => b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().right > innerWidth); }).map(r => r.dataset.mvalue);
+      return { thead: getComputedStyle(t.tHead).display, n: rows.length, bad, sw: document.documentElement.scrollWidth <= innerWidth };
+    });
+    ok(L + '[すべて] 表の見出しは出さず、名前は広く・ボタンは「詳細」「⋯」だけ（44px）', all && all.thead === 'none' && all.n > 0 && !all.bad.length && all.sw, all);
     await p.click('.master-filter-chip:has-text("サブコン")'); await p.waitForTimeout(400);
     if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'mm-list-' + role + '.png'), fullPage: true });
     const tr = await p.$('#statsPane-master table.master-grid > tbody > tr:not(.master-tag-group-row)');
