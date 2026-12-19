@@ -421,6 +421,7 @@
   function pvWarnGuideSkip() {
     // pvWarnGuideClose() が _pvWarnSkipFn を null にするため、先に控える
     const skipFn = _pvWarnSkipFn;
+    _pvWarnAckSig = _pvWarnSig;   // この確認事項は見た（同じなら次から窓を出さない）
     pvWarnGuideClose();
     _clearPreviewHighlights();
     _pvBypassed = true;
@@ -472,13 +473,31 @@
     if (typeof preOutputValidationGate === 'function') preOutputValidationGate('', _pvWarnSkipFn);
   }
 
-  function _openWarnGuide(skipFn, infoItems = []) {
+  // 同じ見積で、前に［このまま出力］を押したときと確認事項がまったく同じなら、2 回目からは窓を出さずに進める
+  // （記録では［このまま出力］115 回・［次の箇所へ］5 回で、直して御見積書で見直すたびに同じ窓をはさんでいた・2026-12）。
+  // 確認事項が 1 つでも増えた・変わった・別の見積になったときは、今までどおり窓を出す。
+  let _pvWarnSig = '', _pvWarnAckSig = null;
+  function _pvWarnSigOf(items) {
+    const ref = (document.getElementById('qf-ref')?.value || '').trim();
+    const cust = (document.getElementById('qf-customer')?.value || '').trim();
+    return ref + '\u0001' + cust + '\u0001' + items.map(i => i.msg).join('\u0002');
+  }
+  window.pvWarnAckReset = () => { _pvWarnAckSig = null; };
+  function _openWarnGuide(skipFn, infoItems = [], label = '') {
     _pvWarnItems  = [..._buildWarnItems(), ...infoItems];
     _pvWarnIdx    = 0;
     _pvWarnSkipFn = skipFn;
     if (_pvWarnItems.length === 0) {
       _clearPreviewHighlights();
       pvWarnGuideClose();
+      return true;
+    }
+    _pvWarnSig = _pvWarnSigOf(_pvWarnItems);
+    if (label && _pvWarnAckSig && _pvWarnSig === _pvWarnAckSig) {
+      const n = _pvWarnItems.length;
+      _clearPreviewHighlights();
+      pvWarnGuideClose();
+      if (typeof showToast === 'function') showToast('ℹ 確認事項 ' + n + ' 件は前に見たものと同じなので、そのまま進めました');
       return true;
     }
     const panel = document.getElementById('pvWarnGuide');
@@ -757,7 +776,7 @@
       }
     }
 
-    return _openWarnGuide(skipFn, infoItems);
+    return _openWarnGuide(skipFn, infoItems, label);
   }
 
   // サーチャージ有効期限バッジ（vf/vt → 小さいバッジ HTML、両方空なら ''）

@@ -1379,6 +1379,13 @@
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     btn.textContent = open ? '▾' : '▸';
   }
+  // 行の詳細を 1 行ずつ開いていた（記録で続けて最大 11 行）ので、まとめて開く／閉じる（2026-12）
+  function eiToggleAllRows(btn) {
+    const bs = [...document.querySelectorAll('#eiReviewWrap .ei-table .ei-tog')];
+    const open = bs.some(b => !b.closest('tr').classList.contains('ei-open'));
+    bs.forEach(b => { const tr = b.closest('tr'); tr.classList.toggle('ei-open', open); b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.textContent = open ? '▾' : '▸'; });
+    if (btn) { btn.textContent = open ? '▾ すべて閉じる' : '▸ すべて開く'; btn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  }
   function eiFilter(kind) {
     const tb = document.querySelector('#eiReviewWrap .ei-table'); if (!tb) return;
     tb.classList.toggle('ei-only-need', kind === 'need');
@@ -1480,6 +1487,7 @@
       '<label class="ei-bulk-tax"><input type="checkbox" id="eiTaxAll" onchange="eiToggleAllTax(this.checked)"> 全行を課税にする</label>'; }
     if (head) head.innerHTML = '<b class="ei-rh-t">② 読み取った明細</b><span class="ei-rh-meta">' + items.length + ' 行 ・ 行を押すと、左のメールのその行に色が付きます</span><span class="ei-head-sp"></span>' +
       (items.length ? '<button type="button" class="ei-fchip ei-fchip-need" data-f="need" onclick="eiFilter(\'need\')">確かめる行 <b class="ei-cnt-need">0</b></button><button type="button" class="ei-fchip on" data-f="all" onclick="eiFilter(\'all\')">すべて <b class="ei-cnt-all">' + items.length + '</b></button>' +
+      '<button type="button" class="ei-link ei-all-btn" onclick="eiToggleAllRows(this)" aria-expanded="false" title="どの行も、カテゴリ・サブコン・グループ・課税・読み方を開く／閉じる">▸ すべて開く</button>' +
       '<button type="button" class="ei-link ei-bulk-btn" onclick="eiToggleBulk()" aria-expanded="false">一括設定 ▾</button>' : '') +
       '<button type="button" class="ei-fchip ei-src-chip" onclick="eiToggleSrc()">✉ 元のメール</button>';
     if (!items.length && !rems.length) {
@@ -2620,7 +2628,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     eiOpenStored, eiStoreRaw, eiFeImport, eiFeView, eiFeToggle, eiFeDelete,
     openImportChooser, closeImportChooser, icChoose, icPdfSelected, openEmailImport, closeEmailImport, eiParse, eiDraftSave, eiDraftRestore, eiDraftDiscard, eiToggleAll, eiToggleAllTax, eiInsertRows, eiApplyAsNew,
     eiSaveGroupAsPattern, eiApplyBulkSv, eiCopyAiPrompt,
-    eiGoStep, eiToggleRow, eiFilter, eiToggleBulk, eiToggleMore, eiToggleHelp, eiToggleRules, eiToggleSrc, eiSetMode,
+    eiGoStep, eiToggleRow, eiToggleAllRows, eiFilter, eiToggleBulk, eiToggleMore, eiToggleHelp, eiToggleRules, eiToggleSrc, eiSetMode,
     eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiOpenWithText, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
     eiApplyRules: _applyRules,   // テスト用
     parseQuoteEmail,   // テスト・将来の AI パーサー差し替え用に公開
