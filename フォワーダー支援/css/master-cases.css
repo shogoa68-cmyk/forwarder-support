@@ -90,3 +90,9 @@ html.theme-industry #tab-master .master-kpis .kpi.mlk-unl-btn.is-zero { border-c
   .mlk-acts { flex-direction: column; justify-content: center; }
   .mlk-urow { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* つながっていない名前：案内（2 つのボタンの違い）・別名のボタンは会社名が入るので折り返してよい */
+.mlk-lead p { margin: 0 0 4px; }
+.mlk-lead ul { margin: 0 0 8px; padding-left: 1.2em; }
+.mlk-lead li { margin: 2px 0; }
+.mlk-urow .mlk-alias-b { white-space: normal; text-align: left; max-width: 260px; }
