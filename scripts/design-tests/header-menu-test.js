@@ -38,7 +38,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.click('#hdrMenuBtn'); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
     ok(L + 'Esc で閉じる', !(await vis('#hdrMenuPanel')));
     if (loggedIn) {
-      ok(L + 'アカウントは［アバター 名前 ▾］の 1 つの形（名前はボタンに見える）', await vis('#hdrAcctBtn') && await vis('#hdrCloudAvatar') && await vis('#hdrAcctBtn #hdrCloudName') && await vis('#hdrAcctBtn .hdr-acct-caret') && (await p.textContent('#hdrAcctBtn')).includes('青木'));
+      // スマホ（〜600px）は名前を出さず丸いアバターだけ（2026-12・ui-apply-2.css）
+      if (+(process.env.W || 1300) <= 600) ok(L + 'スマホ：アカウントは丸いアバターだけ（名前・▾ は出さない）', await vis('#hdrAcctBtn') && await vis('#hdrCloudAvatar') && !(await vis('#hdrAcctBtn #hdrCloudName')));
+      else ok(L + 'アカウントは［アバター 名前 ▾］の 1 つの形（名前はボタンに見える）', await vis('#hdrAcctBtn') && await vis('#hdrCloudAvatar') && await vis('#hdrAcctBtn #hdrCloudName') && await vis('#hdrAcctBtn .hdr-acct-caret') && (await p.textContent('#hdrAcctBtn')).includes('青木'));
       ok(L + '名前が長くても「…」で省略され、ボタンがヘッダーからはみ出さない', await p.evaluate(() => { const n = document.getElementById('hdrCloudName'); n.textContent = '長い名前の人ですよろしくお願いいたします山田太郎'; const b = document.getElementById('hdrAcctBtn').getBoundingClientRect(); return getComputedStyle(n).textOverflow === 'ellipsis' && b.right <= innerWidth && b.height >= 40; }));
       ok(L + 'ログアウト・チーム管理はパネルの中', await p.evaluate(() => !!document.querySelector('#hdrAcctPanel #hdrCloudLogout') && !!document.querySelector('#hdrAcctPanel #hdrUserMgrBtn')));
       await p.click('#hdrAcctBtn'); await p.waitForTimeout(150);

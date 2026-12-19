@@ -5,10 +5,6 @@
   --rr-ink: #1d2939; --rr-ink-2: #475467; --rr-ink-3: #667085; --rr-line: #e4e7ec; --rr-face: #f8f9fb;
   --rr-ok: #067647; --rr-warn: #b54708; --rr-warn-50: #fffaeb; --rr-bad: #b42318;
 }
-html.theme-quiet #tab-quote-make .qrc-drawer, html.theme-quiet #tab-quote-make .qrc-rail {
-  --rr-pri: var(--q-accent, #2f5fb3); --rr-pri-50: var(--q-accent-50, #eef3fb); --rr-pri-200: var(--q-accent-200, #bcd0ee);
-  --rr-ink-3: var(--q-ink-3, #667085);
-}
 
 /* ---- レール：線のアイコン（灰・開いているものだけ主色）＋短い名前 ---- */
 #tab-quote-make .qrc-rail { align-items: center; }

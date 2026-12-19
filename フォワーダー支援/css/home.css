@@ -12,7 +12,6 @@ html.home-on {
   --hm-bad: #b42318; --hm-bad-bg: #fef3f2; --hm-bad-line: #fda29b;
   --hm-ok: #067647; --hm-ok-bg: #ecfdf3; --hm-ok-line: #75e0a7;
 }
-html.home-on.theme-quiet { --hm-pri: var(--q-accent, #2f5fb3); --hm-pri-50: var(--q-accent-50, #eef3fb); --hm-pri-200: var(--q-accent-100, #dbe6f6); }
 
 /* ---------- 上段ナビ：4 つだけ ---------- */
 html.home-on .cat-nav > .cat-grp { display: none !important; }
