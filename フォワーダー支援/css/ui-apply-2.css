@@ -108,3 +108,25 @@ html.theme-industry #tab-ops .opt-empty { border-radius: var(--ui-r); }
   body.hf-t-home:not(#hfz):not(#hfz):not(#hfz):not(#hfz):not(#hfz) #backToQuoteFab,
   body.hf-t-allfeat:not(#hfz):not(#hfz):not(#hfz):not(#hfz):not(#hfz) #backToQuoteFab { display: none !important; }
 }
+
+/* ───────── 短い名前のボタン・見出しが 1〜2 文字ずつ縦に折り返さない（2026-12・点検で見つけた所） ───────── */
+/* 進行の作業カード（スマホの下の帯）：［＋ 追加］［📘 手順書］が 2 行に割れていた */
+@media (max-width: 600px) {
+  #opmModal .opm-phbar .opm-btn { white-space: nowrap; padding-left: 6px; padding-right: 6px; }
+}
+/* メール取込の段（① 貼る › ② 確かめる › ③ 入れる）：スマホで「確かめ／る」と割れていた */
+@media (max-width: 600px) {
+  #tab-quote-make #emailImportBox .ei-steps { gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  #tab-quote-make #emailImportBox .ei-steps li { gap: 2px; flex: none; }
+  #tab-quote-make #emailImportBox .ei-steps button,
+  #tab-quote-make #emailImportBox .ei-steps span { white-space: nowrap; padding-left: 6px; padding-right: 6px; }
+}
+/* 実績「マージンばらつき」の切り替え：［1件以上］などが「1件／以／上」と縦に割れていた。入らなければ次の行へ */
+html.theme-industry .svp-toolbar { flex-wrap: wrap; }
+html.theme-industry .svp-toolbar .svp-by-btn,
+html.theme-industry .svp-toolbar .svp-by-label { white-space: nowrap; }
+/* 実績の表の見出し：「平均粗利率」が「平均／粗利／率」と割れていた。言葉の途中では折り返さない */
+html.theme-industry #tab-stats .stats-table th { word-break: keep-all; overflow-wrap: normal; }
+/* ファイリングの国の早見表：スマホ・タブレットで国名の列が 1 文字ずつ縦に並んでいた。国名は 1 行にし、狭い画面では表を横に動かして見る */
+html.theme-industry #tab-filing .fil-tbl .fil-link { white-space: nowrap; }
+@media (max-width: 900px) { html.theme-industry #tab-filing .fil-tbl { min-width: 720px; } }
