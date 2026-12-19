@@ -217,7 +217,8 @@ html.editor-v2 #tab-quote-make:not(.ca-on) .ca-total { display: none; }
 /* ---- 選んだ行の帯（表の上に貼り付く） ---- */
 html.editor-v2 #tab-quote-make.ca-on #cmdbarContext { display: none !important; }
 html.editor-v2 #tab-quote-make.ca-on .ca-sel[hidden] { display: none !important; }
-html.editor-v2 #tab-quote-make.ca-on .quote-cmdbar:has(> .ca-sel:not([hidden])) > :not(.ca-sel) { display: none !important; }
+/* 選んでいる間（cost-a.js syncSel が .ca-sel-open を付ける）。:has() にすると文字が変わるたびに画面全体を計算し直すので使わない */
+html.editor-v2 #tab-quote-make.ca-on .quote-cmdbar.ca-sel-open > :not(.ca-sel) { display: none !important; }
 html.editor-v2 #tab-quote-make.ca-on .ca-sel {
   position: relative; z-index: 2; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   padding: 6px 10px; border-radius: 8px; background: #1d2433; color: #fff; margin: 0 0 6px;
