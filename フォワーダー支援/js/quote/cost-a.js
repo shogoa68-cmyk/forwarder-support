@@ -395,6 +395,9 @@
     const s = $('caSel'); if (!s) return;
     const rows = selected();
     const hid = !on || !rows.length; if (s.hidden !== hid) s.hidden = hid;   // 値が変わるときだけ書く（軽量化）
+    // 選んでいる間は操作の行の代わりに帯を出す。以前は CSS の :has() で決めていたが、表のどこかの文字が変わるたびに
+    // ブラウザが画面全体の見た目を計算し直す原因だった（50 行で 1 文字打つと約 0.5 秒・スマホ相当）ので、印のクラスで決める
+    const bar = s.parentElement; if (bar && bar.classList.contains('quote-cmdbar') && bar.classList.contains('ca-sel-open') === hid) bar.classList.toggle('ca-sel-open', !hid);
     const n = s.querySelector('.ca-sel-n'), nt = rows.length + ' 行を選択'; if (n && n.textContent !== nt) n.textContent = nt;
     const mg = s.querySelector('[data-cs="merge"]');   // 統合は 2 行以上のときだけ
     if (mg) { const off = rows.length < 2; if (mg.disabled !== off) mg.disabled = off; if (mg.classList.contains('is-off') !== off) mg.classList.toggle('is-off', off); }
@@ -619,6 +622,7 @@
     closeMenu(); restoreAll(); restoreTexts();
     document.querySelectorAll('#tableBody .ca-name .row-merge-badge').forEach(b => { const ni = b.closest('tr')?.querySelector('input[data-field="nm"]'); if (ni && !ni.closest('.ca-name')) ni.insertAdjacentElement('afterend', b); });   // 統合の印は品名の欄と一緒に元の場所へ
     document.querySelectorAll('[data-ca-new]').forEach(e => e.remove());
+    document.querySelectorAll('.quote-cmdbar.ca-sel-open').forEach(e => e.classList.remove('ca-sel-open'));
     document.querySelectorAll('#tableBody input[data-ca-list]').forEach(e => { e.removeAttribute('list'); delete e.dataset.caList; });
     document.querySelectorAll('#tableBody select.w-cat option[data-ca-orig]').forEach(o => { o.textContent = o.dataset.caOrig; delete o.dataset.caOrig; });
   }

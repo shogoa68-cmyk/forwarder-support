@@ -22,7 +22,30 @@
     workfolder: ['initWorkFolderTab'],
     cptest: ['initCpTestTab'],
     news: ['initNewsTab'],
+    ops: ['initOpsTab'],
   };
+  // 組を読み終わったあとにすること（最初に読んでいたときは、読み込みのあとの流れで自然に起きていたこと）
+  const AFTER = {
+    // 進行管理・メール（2026-12）：見積の一覧のカード（進み具合・COMPLETE の札）とホームの件数を描き直し、
+    // 一覧の読み込みのあとに呼ばれる dtRefresh を呼び直す（進行管理の帯・作業の読み込みが動く）
+    ops: () => {
+      if (typeof window.cloudRerenderDash === 'function') window.cloudRerenderDash();
+      if (typeof window.dtRefresh === 'function') window.dtRefresh();
+      if (activeTab() === 'home' && typeof window.initHomeTab === 'function') window.initHomeTab();
+    },
+  };
+  // あとから読んだファイルの DOMContentLoaded／load の受け取り手は、もう過ぎているので、その場で呼ぶ（読み込み中だけ）
+  let replay = 0;
+  [document, window].forEach((tgt) => {
+    const add = tgt.addEventListener;
+    tgt.addEventListener = function (type, fn, opt) {
+      if (replay && typeof fn === 'function' && ((type === 'DOMContentLoaded' && document.readyState !== 'loading') || (type === 'load' && tgt === window && document.readyState === 'complete'))) {
+        setTimeout(() => { try { fn.call(tgt, new Event(type)); } catch (e) { console.error(e); } }, 0);
+        return;
+      }
+      return add.call(this, type, fn, opt);
+    };
+  });
   const groups = new Map();   // 名前 → { tabs:Set, srcs:[], state, promise }
   // 札はこのファイルより後ろに書いてあるので、使うときに探す（まだ読み込み途中なら、そのときまでに見えている札だけ）
   let scanned = false;
@@ -43,8 +66,9 @@
     return new Promise((res) => {
       const el = document.createElement('script');
       el.src = src; el.async = false;
-      el.onload = () => res(true);
-      el.onerror = () => { console.warn('[lazy] 読み込めませんでした: ' + src); res(false); };
+      replay++;
+      el.onload = () => { replay--; res(true); };
+      el.onerror = () => { replay--; console.warn('[lazy] 読み込めませんでした: ' + src); res(false); };
       document.body.appendChild(el);
     });
   }
@@ -65,6 +89,7 @@
       if (g.tabs.has(tab)) (INIT[tab] || []).forEach((fn) => {
         try { if (typeof window[fn] === 'function') window[fn](); } catch (e) { console.error(e); }
       });
+      if (AFTER[name]) setTimeout(() => { try { AFTER[name](); } catch (e) { console.error(e); } }, 0);
       document.dispatchEvent(new CustomEvent('lazy:loaded', { detail: { group: name } }));
       return true;
     });
