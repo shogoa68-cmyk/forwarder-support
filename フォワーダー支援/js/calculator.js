@@ -882,7 +882,8 @@ function calcPalletize() {
   } else {
     const pwInput = parseFloat(document.getElementById('pal-pw').value);
     const pdInput = parseFloat(document.getElementById('pal-pd').value);
-    if (isNaN(pwInput)||isNaN(pdInput)) { quoteShowToast('⚠️ パレットサイズを入力してください', 'warning'); return; }
+    // 0・マイナスも入力が無いのと同じ扱い（以前は「箱が大きすぎます」と出ていた）
+    if (!(pwInput > 0) || !(pdInput > 0)) { quoteShowToast('⚠️ パレットサイズを入力してください（0 より大きい数）', 'warning'); return; }
     pw = pwInput * factor; pd = pdInput * factor;
     pwDisp = pwInput; pdDisp = pdInput; palUnit = unit;
   }
@@ -898,7 +899,7 @@ function calcPalletize() {
 
   const wrap = document.getElementById('pal-rows-wrap');
   const rowEls = wrap.querySelectorAll('.calc-multi-row');
-  const cargo = [];
+  const cargo = [], skipped = [];
   for (const row of rowEls) {
     const blInput = parseFloat(row.querySelector('[data-key="l"]').value);
     const bwInput = parseFloat(row.querySelector('[data-key="w"]').value);
@@ -906,13 +907,15 @@ function calcPalletize() {
     const weight  = parseFloat(row.querySelector('[data-key="weight"]').value) || 0;
     const totInput = parseInt(row.querySelector('[data-key="total"]').value, 10);
     const tot = isNaN(totInput) ? 0 : totInput;
-    if (_badDims(blInput,bwInput,bhInput)) continue;
+    // 寸法が足りない（0・マイナス）行は外す。入力のある行を外したときは知らせる（以前は黙って外していた）
+    if (_badDims(blInput,bwInput,bhInput)) { if (_rowHasInput(row)) skipped.push([...rowEls].indexOf(row) + 1); continue; }
     const meta = getRowMeta(row);
     // mm 換算で計算式に投入
     const bl = blInput * factor, bw = bwInput * factor, bh = bhInput * factor;
     cargo.push({ bl, bw, bh, blInput, bwInput, bhInput, weight, qty: tot > 0 ? tot : 1, rowNoStack: meta.stack === 'ng', ...meta });
   }
   if (cargo.length === 0) { quoteShowToast('⚠️ 箱の寸法を入力してください', 'warning'); return; }
+  _warnSkipped(skipped);
   if (!window.Vanning3D) { quoteShowToast('⚠️ 3D計算モジュールを読み込めませんでした', 'error'); return; }
 
   const { bins, leftoverByOrig } = _packPalletsLayered(cargo, pw, pd, maxH, undefined, { maxWeight });
@@ -931,6 +934,10 @@ function calcPalletize() {
   // 品種別の配置状況（要求数・配置数・積み残し）
   const placedByOrig = {};
   bins.forEach(b => { Object.entries(b.countByOrig).forEach(([i, c]) => { placedByOrig[i] = (placedByOrig[i] || 0) + c; }); });
+  // 上限（60 パレット）まで作っても、積める箱が残っているとき＝本当はもっとパレットが要る。
+  // 以前は「合計必要パレット数 60 パレット」と出し、残りを「寸法が大きすぎる可能性」の積み残しとしていた
+  const capped = bins.length >= _PALLET_MAX_BINS && cargo.some((r, i) => leftoverByOrig[i] > 0 && (placedByOrig[i] || 0) > 0);
+  const binsText = capped ? `${bins.length}パレット以上` : `${bins.length}パレット`;
   const detailHtml = cargo.map((r, i) => {
     const placed = placedByOrig[i] || 0;
     const lbl = formatRowInputSummary([
@@ -940,7 +947,9 @@ function calcPalletize() {
       `× ${r.qty}個`
     ]);
     const short = leftoverByOrig[i] > 0
-      ? ` <span style="color:#e53e3e;font-size:12px;font-weight:700;">⚠️ 積み残し${leftoverByOrig[i]}個</span>` : '';
+      ? (capped && placed > 0
+        ? ` <span style="color:#c05621;font-size:12px;font-weight:700;">⚠️ ${_PALLET_MAX_BINS}パレットを超える分 ${leftoverByOrig[i]}個は未計算</span>`
+        : ` <span style="color:#e53e3e;font-size:12px;font-weight:700;">⚠️ 積み残し${leftoverByOrig[i]}個</span>`) : '';
     return `<div style="margin-bottom:6px;">
       <div class="calc-row-label">品種${i + 1}　${lbl}</div>
       <div style="font-size:12px;color:var(--text-md);">配置 ${placed}/${r.qty}個${short}</div>
@@ -961,13 +970,15 @@ function calcPalletize() {
     </div>`;
   }).join('');
 
-  const leftoverWarn = leftoverTotal > 0
+  const leftoverWarn = capped
+    ? `<p style="font-size:12px;color:#c05621;margin-top:8px;">⚠️ 一度に計算できるのは ${_PALLET_MAX_BINS}パレットまでです。残り ${leftoverTotal}個は計算していないため、実際には ${_PALLET_MAX_BINS}パレットより多く必要です。箱の数を分けて計算してください。</p>`
+    : leftoverTotal > 0
     ? `<p style="font-size:12px;color:#c53030;margin-top:8px;">⚠️ ${leftoverTotal}個は配置できませんでした。パレットサイズ・高さ上限に対して寸法が大きすぎる品種、または 1個の重量が最大積載重量を超える品種がある可能性があります。</p>`
     : '';
 
   const inputLine = formatRowInputSummary([
     `${cargo.length}品種`, `パレット${pwDisp}×${pdDisp}${palUnit}`, `高さ上限${maxHDisp}${palUnit}`,
-    `合計${totalQtyAll}個`, `${bins.length}パレット`
+    `合計${totalQtyAll}個`, binsText
   ]);
 
   // パレットごとに3Dプレビューを表示（同時WebGL描画数が増えすぎないよう上限を設ける）
@@ -996,7 +1007,7 @@ function calcPalletize() {
     ${leftoverWarn}
     <div style="margin-top:10px;padding-top:10px;border-top:2px solid var(--accent);">
       <div class="calc-row">
-        <div class="calc-item hl" style="flex:1;"><div class="calc-item-label">合計必要パレット数</div><div class="calc-item-value">${bins.length} パレット</div></div>
+        <div class="calc-item hl" style="flex:1;"><div class="calc-item-label">合計必要パレット数</div><div class="calc-item-value">${capped ? `${bins.length} パレット以上` : `${bins.length} パレット`}</div></div>
       </div>
     </div>
     <p style="font-size:12px;color:#718096;margin-top:10px;">※ 段ごとの敷き詰め（複数のやり方を試して最も少ないパレット数を採用。箱を縦横互い違いに組む配置を含む）による理論値${maxWeight > 0 ? `。1パレットの重量が ${maxWeight.toLocaleString()}kg 以内になるようパレットを分けています` : ''}。互い違いの配置は荷崩れしにくいか現場でご確認ください。実際の積み付けは現場でご確認ください。</p>
@@ -1265,8 +1276,10 @@ function _packPalletLayered(remainingTypes, pw, pd, maxH, mode, maxWeight) {
 
 // 複数品種・複数個数の貨物を、1パレット分ずつ _packPalletLayered で詰め切るまで
 // パレットを積み増していく（1 つのやり方 mode での全体の計算）。
+// 1 回の計算で作るパレットの上限（多すぎる箱で画面が止まらないように）。これを超える分は計算しない
+const _PALLET_MAX_BINS = 60;
 function _packPalletsOnce(cargo, pw, pd, maxH, maxBins, mode, maxWeight) {
-  maxBins = maxBins || 60;
+  maxBins = maxBins || _PALLET_MAX_BINS;
   const remaining = cargo.map((r, i) => ({ idx: i, l: r.bl, w: r.bw, h: r.bh, weight: r.weight || 0, qty: Math.max(1, parseInt(r.qty, 10) || 1), noStack: r.rowNoStack }));
   const bins = [];
   while (remaining.some(r => r.qty > 0) && bins.length < maxBins) {
@@ -1359,20 +1372,22 @@ function calcVanning() {
   // 行データを収集（段積み可否は per-row）。cm 換算で計算式に投入
   const wrap    = document.getElementById('van-rows-wrap');
   const rowEls  = wrap.querySelectorAll('.calc-multi-row');
-  const cargo   = [];
+  const cargo   = [], skipped = [];
   for (const row of rowEls) {
     const blInput = parseFloat(row.querySelector('[data-key="l"]').value);
     const bwInput = parseFloat(row.querySelector('[data-key="w"]').value);
     const bhInput = parseFloat(row.querySelector('[data-key="h"]').value);
     const bkg     = parseFloat(row.querySelector('[data-key="weight"]').value) || 0;
     const qty     = Math.max(0, parseInt(row.querySelector('[data-key="qty"]').value) || 0);
-    if (_badDims(blInput,bwInput,bhInput)) continue;
+    // 寸法が足りない（0・マイナス）行は外す。入力のある行を外したときは知らせる（以前は黙って外していた）
+    if (_badDims(blInput,bwInput,bhInput)) { if (_rowHasInput(row)) skipped.push([...rowEls].indexOf(row) + 1); continue; }
     const meta = getRowMeta(row);
     const rowNoStack = globalNoStack || meta.stack === 'ng';
     const bl = blInput * factor, bw = bwInput * factor, bh = bhInput * factor;
     cargo.push({ bl, bw, bh, blInput, bwInput, bhInput, bkg, qty, rowNoStack, ...meta });
   }
   if (cargo.length === 0) { quoteShowToast('⚠️ 貨物の寸法を入力してください', 'warning'); return; }
+  _warnSkipped(skipped);
 
   // ── 単品モード（従来動作 + SVG）──────────────────────────
   if (cargo.length === 1) {
@@ -1472,7 +1487,7 @@ function calcVanning() {
       r.bkg>0?`${r.bkg}kg`:'',
       r.packing,
       r.rowNoStack?'段積み不可':'',
-      `× ${r.qty}個`
+      `× ${r.qty || 1}個`   // 個数が空の行は 1 個として計算している（小計と同じ数を出す。以前は「× 0個」と出ていた）
     ]);
     return `
     <div style="margin-bottom:6px;">
