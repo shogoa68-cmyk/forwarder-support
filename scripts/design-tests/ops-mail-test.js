@@ -576,6 +576,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
       await P.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await P.waitForTimeout(200);
       await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(600);
       const canRA = !!(await P.$('#omcList .omc-m[data-id="W14"] [data-omc="replyall"]'));
+      ok('🔀 混在：一覧の行に札「🔀 混在」（混ざっていないメールには出さない）', /🔀 混在/.test(await T('#omcIdx .omc-ix[data-id="W14"]') || '') && !/混在/.test(await T('#omcIdx .omc-ix[data-id="W1"]') || ''), await T('#omcIdx .omc-ix[data-id="W14"]'));
+      ok('🔀 混在：引用の中のアドレスでも見分ける', await P.evaluate(() => { const r = window.opsMailMixOf({ id: 'zq', kind: 'mail', mail: { from: 'yamada@cust.jp', to: [], cc: [], quoted: '2026年12月1日 佐藤 <sato@y-unso.jp>:\n> 原価は 100' } }); return !!r && r.inQuote === true; }) && await P.evaluate(() => window.opsMailMixOf({ id: 'zn', kind: 'mail', mail: { from: 'yamada@cust.jp', to: ['kato@cust.jp'], cc: [] } }) === null));
       ok('全員に返信：（差出人の試験）ボタンがある', canRA, await T('#omcList .omc-m[data-id="W14"] .omc-reply'));
       if (canRA) {
         await C('#omcList .omc-m[data-id="W14"] [data-omc="replyall"]'); await P.waitForTimeout(400);
@@ -583,15 +585,18 @@ const http = require('http'), fs = require('fs'), path = require('path');
         ok('全員に返信：CC に元の宛先・CC（自分は外す）', cv === 'kato@cust.jp, sato@y-unso.jp', cv);
         ok('全員に返信：お客様とサブコンが混ざると赤い警告', /お客様（X社）とサブコン（Y運送）/.test(await T('#omcComp .omc-mix') || ''), await T('#omcComp #omcRcpt'));
         ok('全員に返信：ひとりずつ「お客様：X社」「サブコン：Y運送」の札', /サブコン：Y運送/.test(await T('#omcComp .omc-chip.is-sv') || '') && /お客様：X社/.test(await T('#omcComp .omc-chip.is-cust') || ''), await T('#omcComp .omc-cfs'));
-        ok('引用：混ざっていると「引用にも返信元のメールが入ります」と［引用を外す］', /引用にも返信元のメール/.test(await T('#omcComp .omc-mix.is-quote') || '') && !!(await P.$('#omcComp .omc-mix.is-quote [data-omc="qoff"]')), await T('#omcComp #omcRcpt'));
-        await C('#omcComp .omc-mix.is-quote [data-omc="qoff"]'); await P.waitForTimeout(200);
-        ok('引用：［引用を外す］でチェックが外れ、引用の警告が消える', await P.evaluate(() => !document.getElementById('omcQuote').checked) && !(await P.$('#omcComp .omc-mix.is-quote')) && !!(await P.$('#omcComp .omc-mix')));
+        ok('🔀 混在：返信元のメールにお客様と業者の両方 → 赤い帯と［引用を外す］（引用の橙の警告は重ねない）', /返信元のメールに、お客様（X社）とサブコン（Y運送）の両方が入っています/.test(await T('#omcComp .omc-mix.is-thread') || '') && !!(await P.$('#omcComp .omc-mix.is-thread [data-omc="qoff"]')) && !(await P.$('#omcComp .omc-mix.is-quote')), await T('#omcComp #omcRcpt'));
+        if (process.env.SHOT_MIX) { await P.evaluate(() => { const e = document.querySelector('#omcComp #omcRcpt'); e && e.scrollIntoView({ block: 'center' }); }); await P.waitForTimeout(150); await P.screenshot({ path: process.env.SHOT_MIX }); }
+        await C('#omcComp .omc-mix.is-thread [data-omc="qoff"]'); await P.waitForTimeout(200);
+        ok('引用：［引用を外す］でチェックが外れ、帯は「引用は外しています」に', await P.evaluate(() => !document.getElementById('omcQuote').checked) && /引用は外しています/.test(await T('#omcComp .omc-mix.is-thread') || '') && !(await P.$('#omcComp .omc-mix.is-thread [data-omc="qoff"]')) && !!(await P.$('#omcComp .omc-mix:not(.is-thread)')), await T('#omcComp #omcRcpt'));
         await setAddr(P, 'cc', 'kato@cust.jp'); await P.waitForTimeout(150);
-        ok('全員に返信：サブコンを外すと警告が消える（入力のたびに更新）', !(await P.$('#omcComp .omc-mix')) && /kato@cust\.jp/.test(await T('#omcComp [data-chips="cc"]') || ''));
+        ok('全員に返信：サブコンを外すと宛先の警告が消える（入力のたびに更新・返信元の帯は残る）', !(await P.$('#omcComp .omc-mix:not(.is-thread)')) && !!(await P.$('#omcComp .omc-mix.is-thread')) && /kato@cust\.jp/.test(await T('#omcComp [data-chips="cc"]') || ''));
+        await P.click('#omcQuote'); await P.waitForTimeout(150);
         await setAddr(P, 'cc', 'kato@cust.jp, sato@y-unso.jp'); await P.fill('#omcComp [data-cf="body"]', '本文');
         await C('#omcComp [data-omc="csend"]'); await P.waitForTimeout(300);
         const cf = await T('.confirm-overlay');
         ok('全員に返信：送る前の確認にも混ざっている警告と札', /お客様（X社）とサブコン（Y運送）/.test(cf || '') && /sato@y-unso\.jp（サブコン：Y運送）/.test(cf || ''), cf);
+        ok('🔀 混在：送る前の確認に「返信元のメールに…両方が入っています」', /🔀 返信元のメールにお客様（X社）とサブコン（Y運送）の両方が入っています/.test(cf || ''), cf);
         await P.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => !/送信する/.test(x.textContent)); b && b.click(); }); await P.waitForTimeout(200);
         await C('#omcComp [data-omc="ccancel"]'); await P.waitForTimeout(150);
       }

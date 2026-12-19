@@ -1117,13 +1117,41 @@
     return { list, cust: co('cust'), agent: co('agent'), sv: co('sv'), vend, mix: co('cust').length > 0 && vend.length > 0 };
   }
   const vendWord = rk => rk.agent.length && rk.sv.length ? '代理店・サブコン' : rk.agent.length ? '代理店' : 'サブコン';
+  // 🔀 お客様と業者（代理店・サブコン）が混ざったやりとり（2026-12・ユーザーの選択「書く欄・確認・一覧の札」）
+  //   メール 1 通の差出人・宛先・CC と、その中の引用（mail.quoted）に書かれたアドレスを見る。
+  //   お客様側と業者側の両方がいれば { rk, inQuote（引用の中だけで混ざる）}、いなければ null。描くたびに作り直す（SIDE_C と同じ）
+  const ADDR_RE = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
+  let MIX_C = new Map();
+  function mixOf(m) {
+    if (!m || (m.kind !== 'mail' && m.kind !== 'sent')) return null;
+    if (m.id && MIX_C.has(m.id)) return MIX_C.get(m.id);
+    const ml = m.mail || {};
+    const head = (m.kind === 'mail' ? [ml.from] : []).concat(ml.to || [], ml.cc || []).filter(Boolean);
+    const q = (String(ml.quoted || '').match(ADDR_RE) || []).slice(0, 60);
+    const rkH = rcptKinds(head, []), rk = q.length ? rcptKinds(head, q) : rkH;
+    const r = rk.mix ? { rk, inQuote: !rkH.mix } : null;
+    if (m.id) MIX_C.set(m.id, r);
+    return r;
+  }
+  window.opsMailMixOf = mixOf;
+  const mixWho = rk => 'お客様（' + rk.cust.join('・') + '）と' + vendWord(rk) + '（' + rk.vend.join('・') + '）';
   const mixText = rk => 'お客様（' + rk.cust.join('・') + '）と' + vendWord(rk) + '（' + rk.vend.join('・') + '）が同じメールの宛先・CC に入っています';
+  // 返信元（転送元）のメールが混ざったやりとりのときの赤い帯
+  function threadMixHtml(C) {
+    const om = (C.re || C.fw) ? S.list.find(x => x.id === (C.re || C.fw)) : null, mx = mixOf(om);
+    if (!mx) return '';
+    const inc = C.fw || C.quote;
+    return '<div class="omc-mix is-thread" role="alert">🔀 ' + (C.fw ? '転送する' : '返信元の') + 'メール' + (mx.inQuote ? 'の引用の中' : '') + 'に、' + esc(mixWho(mx.rk)) + 'の両方が入っています。' +
+      (inc ? (C.fw ? '転送すると、もう一方とのやりとりも相手に見えます。本文の中を確かめてください。' : '引用を付けると、もう一方とのやりとりや原価が相手に見えるおそれがあります。<button type="button" class="opm-link" data-omc="qoff">引用を外す</button>')
+        : '引用は外しています。本文に書き写していないか確かめてください。') + '</div>';
+  }
   function rcptHtml(C) {
     const rk = rcptKinds(addrsOf(C, 'to'), addrsOf(C, 'cc').concat(addrsOf(C, 'bcc')));
-    if (!rk.list.length) return '';
-    let h = rk.mix ? '<div class="omc-mix" role="alert">⚠ ' + esc(mixText(rk)) + '。原価や相手の名前が見えてしまわないか、宛先と CC を確かめてください。</div>' : '';
+    const th = threadMixHtml(C);
+    if (!rk.list.length) return th;
+    let h = th + (rk.mix ? '<div class="omc-mix" role="alert">⚠ ' + esc(mixText(rk)) + '。原価や相手の名前が見えてしまわないか、宛先と CC を確かめてください。</div>' : '');
     const other = C.side === 'cust' ? 'vend' : C.side === 'sv' || C.side === 'agent' ? 'cust' : '';
-    if (C.re && C.quote && (rk.mix || (other && rk[other].length))) h += '<div class="omc-mix is-quote" role="alert">⚠ 引用にも返信元のメール（' + (C.side === 'sv' || C.side === 'agent' ? K3(C.side).kind : C.side === 'cust' ? 'お客様' : '相手') + 'とのやりとり）が入ります。別の側の人に見せてよいか確かめてください。<button type="button" class="opm-link" data-omc="qoff">引用を外す</button></div>';
+    if (C.re && C.quote && !th && (rk.mix || (other && rk[other].length))) h += '<div class="omc-mix is-quote" role="alert">⚠ 引用にも返信元のメール（' + (C.side === 'sv' || C.side === 'agent' ? K3(C.side).kind : C.side === 'cust' ? 'お客様' : '相手') + 'とのやりとり）が入ります。別の側の人に見せてよいか確かめてください。<button type="button" class="opm-link" data-omc="qoff">引用を外す</button></div>';
     if (!rk.mix && other && rk[other].length) h += '<div class="omc-mix is-side" role="alert">⚠ ' + (C.side === 'cust' ? 'お客様' : K3(C.side).kind) + '側の' + (C.re ? 'メールへの返信' : '画面から書くメール') + 'ですが、宛先・CC に' + (other === 'vend' ? vendWord(rk) : 'お客様') + '（' + esc(rk[other].join('・')) + '）が入っています。送り先を確かめてください。</div>';
     return h;   // ひとりひとりの「お客様：X社」などは、宛先の札（chipPick）に出す
   }
@@ -1606,7 +1634,8 @@
     const bp = brandApply(S.sender, to.map(x => x.toLowerCase()), cc.map(x => x.toLowerCase()), C.lang);
     const attLine = atts.length ? ['添付：' + atts.map(a => a.n).join('、') + '（' + atts.length + ' 個・' + fmtSize(attSum(C)) + '）'] : [];
     const rk = rcptKinds(to, cc.concat(bcc)), lab = x => { const r = rk.list.find(y => y.a === x.toLowerCase()); return x + (r && r.t ? '（' + r.t + '）' : ''); };
-    const mixLine = rk.mix ? ['⚠ ' + mixText(rk) + '。このまま送ってよいか確かめてください。'] : [];
+    const omx = mixOf((C.re || C.fw) ? S.list.find(x => x.id === (C.re || C.fw)) : null);
+    const mixLine = (rk.mix ? ['⚠ ' + mixText(rk) + '。このまま送ってよいか確かめてください。'] : []).concat(omx && (C.fw || C.quote) ? ['🔀 ' + (C.fw ? '転送する' : '返信元の') + 'メールに' + mixWho(omx.rk) + 'の両方が入っています。' + (C.fw ? '' : '引用で') + 'もう一方とのやりとりが見えないか確かめてください。'] : []);
     const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'このメールを送りますか？', lines: mixLine.concat(['宛先：' + to.map(lab).join(', ')], cc.length ? ['CC：' + cc.map(lab).join(', ')] : [], bcc.length ? ['BCC：' + bcc.map(lab).join(', ') + '（ほかの人には見えません）'] : []).concat([ '件名：' + C.subject, '送信元：' + bp.name + ' <' + S.sender.local + '@' + domain() + '>']).concat(bp.addCc ? ['自動で CC：' + bp.addCc + '（あなたの会社のアドレス）'] : [], bp.foot ? ['本文の後ろに署名と案内文を付けます' + (C.lang === 'en' ? '（英語）' : '')] : [], C.re && C.quote ? ['前のメールの引用を付けます（「>」付き' + (C.lang === 'en' ? '・見出しと要点は英語' : '') + '）'] : [], attLine), irreversible: '送ったメールは取り消せません。', okLabel: '送信する' }) : window.confirm('このメールを送りますか？');
     if (!okk) return;
     S.busy = true; S.compErr = ''; renderComp(true);
@@ -1835,6 +1864,7 @@
       who = esc(mine ? '自分' : nameOf(m.created_by)) + (p ? ' → ' + esc(p.s || p.t || to) + ((ml.to || []).length + (ml.cc || []).length > 1 ? ' ほか' : '') : '');
       sub = ml.subject || '';
       party = tag('sent', '送信');
+      if (mixOf(m)) party += tag('mix', '🔀 混在', 'お客様と業者（代理店・サブコン）の両方が宛先・CC に入っています');
     } else {
       const w = whoOf(m, S.box, S.target), care = !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false;
       who = esc(ml.name || ml.from || '（差出人不明）');
@@ -1843,6 +1873,7 @@
       if (w.role === 'team' || w.role === 'teamdom') party = tag('team', '自社');
       else if (sd.length) party = sd.map(x => tag(x, SIDE_TAG[x][1])).join('');
       else party = tag('none', '未分類');
+      { const mx = mixOf(m); if (mx) party += tag('mix', '🔀 混在', mx.inQuote ? 'このメールの引用の中に、お客様と業者（代理店・サブコン）の両方が入っています' : 'このメールに、お客様と業者（代理店・サブコン）の両方が入っています'); }
       if (window.OpsLabels && ml.from) party += window.OpsLabels.chipsHtml(ml.from, { max: 2 });   // 🏷 ラベル（2 つまで）
       const ug = typeof window.opsUrgentOf === 'function' ? window.opsUrgentOf(Object.assign({ target: S.target }, m), { withAck: true }) : null;
       if (ug && !ug.ack) cls += ' is-urg';
@@ -1894,7 +1925,7 @@
     const isHist = S.tab === 'hist' && !S.loading && !S.missing && !S.err;
     box.classList.toggle('is-hist', isHist);
     S._dr = draftInfo();   // 📝 下書き（一覧の上の帯・元のメールの札）
-    SIDE_C = new Map();
+    SIDE_C = new Map(); MIX_C = new Map();
     // 形（mode）：load＝読み込み中／err＝ログインなし・準備前・失敗／hist＝変更履歴／zero＝0 通／none＝絞り込みで 0 通／read＝1 通を読む
     let mode, h = '', sideBar = '', ix = '', shown = [], vis = null;
     if (S.loading) { mode = 'load'; ix = SKEL; }

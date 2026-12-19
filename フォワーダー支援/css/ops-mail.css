@@ -866,3 +866,6 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 /* 📝 案件の外にも「下書き」の印（進行管理の一覧の［💬 チャット］・作業カードの見出しの［💬 チャット］） */
 .opt-chat.has-draft, .opm-head-chat.has-draft { border-color: #f5b74f; }
 .opt-chat-dr { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--omc-hot-50, #fffaeb); color: var(--omc-hot, #b54708); font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; }
+/* 🔀 お客様と業者が混ざったやりとり（2026-12） */
+.omc-ix-tag.is-mix { color: #b42318; background: #fdecec; border: 1px solid #f4b4ae; }
+.omc-mix.is-thread { background: #fdecec; border-left-color: #d92d20; color: #7a1a12; }
