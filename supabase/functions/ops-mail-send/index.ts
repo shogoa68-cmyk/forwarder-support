@@ -20,7 +20,7 @@
 // 表の作成は docs/sql/ops-mail.sql（④）。手順は docs/メール連携-案件チャット.md
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { applyBrand, langOf, QUOTE_MAX, attTotalErr, buildHtmlMail, buildQuote, DIGEST_FETCH, withQuote, checkAtts, checkSend, dayLeft, DAY_MEMBER, DAY_TEAM, fromHeader, mailFileAlive, newMessageId, providerErr, resendPayload, safeName, sentRow, targetDir, withFooter } from './logic.ts';
+import { applyBrand, langOf, QUOTE_MAX, type SelfMail, attTotalErr, buildHtmlMail, buildQuote, DIGEST_FETCH, withQuote, checkAtts, checkSend, dayLeft, DAY_MEMBER, DAY_TEAM, fromHeader, mailFileAlive, newMessageId, providerErr, resendPayload, safeName, sentRow, targetDir, withFooter } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -101,7 +101,19 @@ Deno.serve(async (req: Request) => {
           const { data: ol } = await admin.from('ops_chat').select('id,kind,mail,body,ai,created_at').eq('target', target).in('kind', ['mail', 'sent']).lt('created_at', o.created_at).order('created_at', { ascending: false }).limit(DIGEST_FETCH);
           older = ol || [];
         }
-        quote = buildQuote(o, older, domain, QUOTE_MAX, lang);
+        // 🏢 自社のアドレス（own_mail・チームのログイン・各自の会社アドレス）は「相手」に数えない（2026-12）
+        let self: SelfMail | undefined;
+        if (older.length) {
+          const [{ data: om }, { data: tm }, { data: sm }] = await Promise.all([
+            admin.from('app_settings').select('value').eq('key', 'own_mail').limit(1),
+            admin.from('allowed_emails').select('email').limit(500),
+            admin.from('ops_mail_senders').select('email,cc_addr').limit(500),
+          ]);
+          const ov: any = ((om || [])[0] || {}).value || {};
+          const addrs = ([] as string[]).concat(Array.isArray(ov.addrs) ? ov.addrs : [], (tm || []).map((x: any) => x.email), (sm || []).flatMap((x: any) => [x.email, x.cc_addr]), [me]).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+          self = { domains: Array.isArray(ov.domains) ? ov.domains : [], addrs };
+        }
+        quote = buildQuote(o, older, domain, QUOTE_MAX, lang, self);
       }
     }
   }

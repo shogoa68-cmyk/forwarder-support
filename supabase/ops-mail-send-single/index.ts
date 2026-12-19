@@ -328,27 +328,49 @@ function quoteHead(r: any, lang?: MailLang): string {
   }
   return (when ? when + ' ' : '') + (name ? name + ' ' : '') + '<' + from + '>:';
 }
-// 社外の関係者（自分たちのドメイン・案件のアドレスは除く）
-function partiesOf(r: any, ourDomain: string): string[] {
+// 🏢 自社（2026-12）：チームの設定 own_mail のドメイン・アドレス、チームのログインのメール、各自の会社アドレス。
+//   以前は自社の @会社ドメイン を社外の人と同じに数えていたため、自社の人が CC に入っているだけで
+//   お客様・サブコン・代理店とのメールがみな「同じ人がかかわる」とされ、引用に混ざっていた
+type SelfMail = { domains?: string[]; addrs?: string[] };
+const FREE_DOM = new Set(['gmail.com', 'googlemail.com', 'yahoo.co.jp', 'ymail.ne.jp', 'yahoo.com', 'outlook.com', 'outlook.jp', 'hotmail.com', 'hotmail.co.jp', 'live.jp', 'live.com', 'msn.com',
+  'icloud.com', 'me.com', 'mac.com', 'aol.com', 'nifty.com', 'docomo.ne.jp', 'ezweb.ne.jp', 'au.com', 'softbank.ne.jp', 'i.softbank.jp', 'qq.com', '163.com', '126.com', 'naver.com', 'protonmail.com', 'proton.me']);
+const domOf = (a: string) => { const i = a.lastIndexOf('@'); return i < 0 ? '' : a.slice(i + 1); };
+function isSelf(a: string, self?: SelfMail): boolean {
+  if (!self) return false;
+  if ((self.addrs || []).some((x) => String(x || '').trim().toLowerCase() === a)) return true;
+  const d = domOf(a);
+  return !!d && (self.domains || []).some((x) => { const y = String(x || '').trim().toLowerCase().replace(/^@/, ''); return !!y && !FREE_DOM.has(y) && (d === y || d.endsWith('.' + y)); });
+}
+// 社外の関係者（自分たちのドメイン・案件のアドレス・自社は除く）
+function partiesOf(r: any, ourDomain: string, self?: SelfMail): string[] {
   const ml = (r && r.mail) || {}, d = String(ourDomain || '').toLowerCase();
   const all = (r && r.kind === 'mail' ? [ml.from] : []).concat(ml.to || [], ml.cc || []).map(normAddr);
-  return all.filter((a: string) => a && !/^c-[a-z0-9]{10}(\+[^@]*)?@/.test(a) && !(d && (a.endsWith('@' + d) || a.endsWith('.' + d))));
+  return all.filter((a: string) => a && !/^c-[a-z0-9]{10}(\+[^@]*)?@/.test(a) && !(d && (a.endsWith('@' + d) || a.endsWith('.' + d))) && !isSelf(a, self));
+}
+// 同じ会社かどうかの目印：会社のドメイン。フリーメールはアドレスそのもの
+function partyKey(a: string): string {
+  const d = domOf(a);
+  return !d || FREE_DOM.has(d) ? a : '@' + d;
 }
 // 返信元に引用（mail.quoted）が残っていれば、それが前のやりとり。
 // 無ければ（チャットに同じものがあるため保存していない＝qdrop）、チャットの前のメール・送ったメールのうち、
-// 返信元と同じ社外の人がかかわるもの（お客様のメールに代理店のやりとりが混ざらないように）を新しい順にぜんぶ
-function historyAll(orig: any, older: any[], ourDomain: string): any[] {
+// 返信元と同じ会社（ドメイン）の人だけがかかわるもの（2026-12・ユーザーの選択「自社を除き、同じ会社とだけ」）を新しい順にぜんぶ。
+//   返信元にいない会社の人が 1 人でも入っているメールは入れない（お客様あての返信にサブコン・代理店とのやりとりが混ざらないように）
+function historyAll(orig: any, older: any[], ourDomain: string, self?: SelfMail): any[] {
   const ml = (orig && orig.mail) || {};
   if (String(ml.quoted || '').trim() || !ml.qdrop) return [];
-  const mine = new Set(partiesOf(orig, ourDomain));
+  const mine = new Set(partiesOf(orig, ourDomain, self).map(partyKey));
   if (!mine.size) return [];
   const t0 = Date.parse(orig.created_at || '') || Infinity;
-  return (older || []).filter((r: any) => r && r.id !== orig.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0 && partiesOf(r, ourDomain).some((a) => mine.has(a)))
-    .sort((a: any, b: any) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
+  return (older || []).filter((r: any) => {
+    if (!r || r.id === orig.id || (r.kind !== 'mail' && r.kind !== 'sent') || (Date.parse(r.created_at || '') || 0) >= t0) return false;
+    const ps = partiesOf(r, ourDomain, self);
+    return ps.length > 0 && ps.every((a) => mine.has(partyKey(a)));
+  }).sort((a: any, b: any) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
 }
 // 全文で引用するのは新しい順に QUOTE_HIST_MAX 通まで
-function pickHistory(orig: any, older: any[], ourDomain: string): any[] {
-  return historyAll(orig, older, ourDomain).slice(0, QUOTE_HIST_MAX);
+function pickHistory(orig: any, older: any[], ourDomain: string, self?: SelfMail): any[] {
+  return historyAll(orig, older, ourDomain, self).slice(0, QUOTE_HIST_MAX);
 }
 
 // 📜 引用から外れた古いやりとりは、1 通 1 行の要点にして引用の最後に並べる（2026-12）
@@ -408,7 +430,7 @@ function buildDigest(rows: any[], max = DIGEST_MAX, lang?: MailLang): string {
   const head = '──── これより前のやりとり（要点・古い順）────';
   return [head, DIGEST_NOTE].concat(more > 0 ? ['…ほか ' + more + ' 通（さらに前）'] : [], lines).join('\n');
 }
-function buildQuote(orig: any, older: any[], ourDomain: string, max = QUOTE_MAX, lang?: MailLang): string {
+function buildQuote(orig: any, older: any[], ourDomain: string, max = QUOTE_MAX, lang?: MailLang, self?: SelfMail): string {
   if (!orig) return '';
   const ml = orig.mail || {};
   const parts: string[] = [quoteHead(orig, lang), String(orig.body || '').replace(/\s+$/, '')];
@@ -416,7 +438,7 @@ function buildQuote(orig: any, older: any[], ourDomain: string, max = QUOTE_MAX,
   let dg = '';
   if (q) parts.push('', q);
   else {
-    const all = historyAll(orig, older, ourDomain);
+    const all = historyAll(orig, older, ourDomain, self);
     all.slice(0, QUOTE_HIST_MAX).forEach((r: any) => { parts.push('', quoteHead(r, lang), String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '')); });
     dg = buildDigest(all.slice(QUOTE_HIST_MAX), DIGEST_MAX, lang);
   }
@@ -593,7 +615,19 @@ Deno.serve(async (req: Request) => {
           const { data: ol } = await admin.from('ops_chat').select('id,kind,mail,body,ai,created_at').eq('target', target).in('kind', ['mail', 'sent']).lt('created_at', o.created_at).order('created_at', { ascending: false }).limit(DIGEST_FETCH);
           older = ol || [];
         }
-        quote = buildQuote(o, older, domain, QUOTE_MAX, lang);
+        // 🏢 自社のアドレス（own_mail・チームのログイン・各自の会社アドレス）は「相手」に数えない（2026-12）
+        let self: SelfMail | undefined;
+        if (older.length) {
+          const [{ data: om }, { data: tm }, { data: sm }] = await Promise.all([
+            admin.from('app_settings').select('value').eq('key', 'own_mail').limit(1),
+            admin.from('allowed_emails').select('email').limit(500),
+            admin.from('ops_mail_senders').select('email,cc_addr').limit(500),
+          ]);
+          const ov: any = ((om || [])[0] || {}).value || {};
+          const addrs = ([] as string[]).concat(Array.isArray(ov.addrs) ? ov.addrs : [], (tm || []).map((x: any) => x.email), (sm || []).flatMap((x: any) => [x.email, x.cc_addr]), [me]).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+          self = { domains: Array.isArray(ov.domains) ? ov.domains : [], addrs };
+        }
+        quote = buildQuote(o, older, domain, QUOTE_MAX, lang, self);
       }
     }
   }
