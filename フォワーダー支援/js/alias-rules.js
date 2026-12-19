@@ -1899,15 +1899,17 @@
   let _mdLoadWarned = false;
   window.mdLoadCloud = async function () {
     if (!_cloud() || _mdTableMissing) { _mdCloud = null; return false; }
-    const { data, error } = await _selectAll(() => _c().from(MD_TABLE).select('field,value,details').order('field').order('value'));
+    const { data, error } = await _selectAll(() => _c().from(MD_TABLE).select('id,field,value,details').order('field').order('value'));
     if (error) {
       if (_mdMissingErr(error)) _mdTableMissing = true;
       else if (!_mdLoadWarned) { _mdLoadWarned = true; _mdWarn('マスター詳細を読み込めませんでした：' + (error.message || error)); }
       _mdCloud = null; return false;
     }
-    _mdCloud = (data || []).map(r => ({ field: r.field, value: r.value, details: r.details || {} }));
+    _mdCloud = (data || []).map(r => ({ id: r.id || null, field: r.field, value: r.value, details: r.details || {} }));
     return true;
   };
+  // マスターの番号（master_details.id）。見積・進行とのつなぎ（master_case_links・js/master-cases.js）に使う
+  window.mdIdOf = function (field, value) { const r = window.mdGet(field, value); return (r && r.id) || null; };
 
   window.mdGet = function (field, value) {
     return _mdAll().find(m => m.field === field && m.value === value) || null;
