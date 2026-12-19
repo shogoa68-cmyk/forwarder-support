@@ -1543,8 +1543,8 @@
       const sum = d ? [d.shipper && d.shipper.name ? '荷主 ' + d.shipper.name : '', (d.containers || []).length ? 'コンテナ ' + d.containers.length + ' 本' : '', sd.at ? wsAgo(sd.at) + ' 保存' : ''].filter(Boolean).join(' ・ ') : '';
       h += '<ul class="opw-docs"><li><span class="opw-doc-i" aria-hidden="true">📄</span><span class="opw-doc-t"><b>SI（AI で読んだもの）</b><small>' + (d ? esc(sum || '読み取り済み') : 'まだ読んでいません') + '</small></span>' +
         (d ? '<span class="opw-doc-b is-ok">読み取り済み</span>' : '<span class="opw-doc-b">未</span>') + '</li>';
-      ['si', 'bkr'].forEach(ty => {
-        const s = sub[ty]; if (!s && ty === 'bkr') return;
+      ['si', 'bkr', 'ii'].forEach(ty => {
+        const s = sub[ty]; if (!s && ty !== 'si') return;
         h += '<li><span class="opw-doc-i" aria-hidden="true">📝</span><span class="opw-doc-t"><b>' + esc(REP_W[ty].name.replace('（SI）', '')) + '（サイバーポート）</b><small>' +
           (s ? esc(wsAgo(s.at)) + ' ' + esc(nameOf(s.by)) + ' が提出' + (s.si ? '（SI の内容も）' : '') : 'このアプリからはまだ提出していません') + '</small></span>' +
           (s ? '<span class="opw-doc-b is-ok">提出済み</span>' : '<span class="opw-doc-b">未</span>') + '</li>';
@@ -1552,6 +1552,7 @@
       h += '</ul>';
       if (!ro) h += '<div class="opw-cp-acts"><button type="button" class="opm-btn" data-opm="wscp" data-a="check" data-n="' + L.n + '">🛰 サイバーポートで確認</button>' +
         '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">📄 ' + (d ? 'SI を開く・直す' : 'SI を AI で読む') + '</button>' +
+        (L.dir !== 'export' ? '<button type="button" class="opm-btn" data-oid="iiread" data-n="' + L.n + '">📥 ' + (sd && sd.ii ? '輸入指図書を開く・直す' : '輸入指図書を入れる') + '</button>' : '') +
         (admin ? '<button type="button" class="opm-btn opm-btn-pri" data-opm="wscp" data-a="write" data-n="' + L.n + '" title="サイバーポートの帳票を提出して、番号・SI の内容を書き込む（管理者だけ）">📝 SI を書き込む<small>管理者</small></button>' : '') +
         '<button type="button" class="opm-btn" data-opm="wscp" data-a="ids" data-n="' + L.n + '">✎ 基幹 ID・手がかりを直す</button></div>';
     });
@@ -4180,20 +4181,25 @@
       const j = jobById(id); return (j && j.data.shipDocs) ? JSON.parse(JSON.stringify(j.data.shipDocs)) : {};
     } catch (e) { return {}; }
   }
-  async function shipDocSave(kind, id, n, doc) {
-    const all = shipDocsAll(kind, id);
-    all[n] = { si: doc, at: new Date().toISOString(), by: me() || '' };
+  // type：'si'＝船積依頼書（{si, at, by}）／'ii'＝輸入指図書 UL270（{ii, iiAt, iiBy}・手で入れる）。同じ番号の行にもう片方があれば残す
+  async function shipDocSave(kind, id, n, doc, type) {
+    const all = shipDocsAll(kind, id), now = new Date().toISOString(), ii = type === 'ii';
+    const x = Object.assign({}, all[n] || {});
+    if (ii) Object.assign(x, { ii: doc, iiAt: now, iiBy: me() || '' }); else Object.assign(x, { si: doc, at: now, by: me() || '' });
+    all[n] = x;
     let ok;
-    if (kind === 'case') ok = await saveFields(id, { 'qf-ship-docs': JSON.stringify(all) }, '📄 SI の内容を保存しました' + (doc.bookingNo ? '（ブッキング ' + doc.bookingNo + '）' : ''));
+    if (kind === 'case') ok = await saveFields(id, { 'qf-ship-docs': JSON.stringify(all) }, ii ? '📄 輸入指図書の内容を保存しました' : '📄 SI の内容を保存しました' + (doc.bookingNo ? '（ブッキング ' + doc.bookingNo + '）' : ''));
     else { const j = jobById(id), d = jobData(j); d.shipDocs = all; ok = await saveJob(id, { data: d }); }
     if (!ok) return false;
-    // 空いている手がかりに、SI の番号を入れる（入っている値は変えない）
-    const k = idKeys(kind, id, n), add = {};
-    if (!k.bk && doc.bookingNo) add.bk = doc.bookingNo;
-    if (!k.bl && doc.blNo) add.bl = doc.blNo;
-    const vs = [doc.vessel, doc.voyage].filter(Boolean).join(' ');
+    // 空いている手がかりに、SI（輸入指図書）の番号を入れる（入っている値は変えない）
+    const k = idKeys(kind, id, n), add = {}, cp = (doc && doc.cp) || {};
+    const iiCtn = Object.keys(cp).filter(q => /^containerWithAllDetailsAll\.containerWithAllDetails\[\d+\]\.container\.containerNo$/.test(q)).map(q => ({ no: cp[q] }));
+    const src = ii ? { bookingNo: cp['vessel.bookingNo'] || '', blNo: cp['billOfLadingDetail.blNo'] || '', vessel: cp['vessel.vesselName'] || '', voyage: cp['vessel.voyageNo'] || '', containers: iiCtn } : doc;
+    if (!k.bk && src.bookingNo) add.bk = src.bookingNo;
+    if (!k.bl && src.blNo) add.bl = src.blNo;
+    const vs = [src.vessel, src.voyage].filter(Boolean).join(' ');
     if (!k.vs && vs) add.vs = vs;
-    const ctns = (doc.containers || []).map(c => normId(c.no)).filter(c => /^[A-Z]{4}\d{7}$/.test(c)).slice(0, 10);
+    const ctns = (src.containers || []).map(c => normId(c.no)).filter(c => /^[A-Z]{4}\d{7}$/.test(c)).slice(0, 10);
     if (!k.ctn && ctns.length) add.ctn = ctns.join(' ');
     if (Object.keys(add).length) await idKeysSave(kind, id, n, Object.assign({}, k, add), true);
     idRerender();
@@ -4201,11 +4207,31 @@
   }
   function shipDocRowHtml(kind, id, L, ro) {
     const x = shipDocsAll(kind, id)[L.n], d = x && x.si;
-    if (!d && ro) return '';
+    if (!d && ro) return iiRowHtml(x, L, ro);
     const sum = d ? [d.shipper && d.shipper.name, [d.vessel, d.voyage].filter(Boolean).join(' '), d.bookingNo && 'BKG ' + d.bookingNo, (d.containers || []).length ? 'コンテナ ' + d.containers.length + ' 本' : ''].filter(Boolean).join(' ・ ') : '';
     return '<div class="oid-sd" data-oid-n="' + L.n + '"><span class="oid-keys-l">SI<small>AI で読む</small></span>' +
       (d ? '<span class="oid-sd-sum">📄 ' + esc(sum || '読み取り済み') + ' <small>（' + esc(String(x.at || '').slice(0, 16).replace('T', ' ')) + '）</small></span>' : '<span class="oid-sd-sum is-empty">SI の PDF・写真から、荷主・本船・貨物・コンテナを読み取ります</span>') +
-      (ro ? '' : '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">' + (d ? '📄 開く・直す' : '📄 SI を AI で読む') + '</button>') + '</div>';
+      (ro ? '' : '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">' + (d ? '📄 開く・直す' : '📄 SI を AI で読む') + '</button>') + '</div>' + iiRowHtml(x, L, ro);
+  }
+  // 📥 輸入指図書（UL270）：輸入の番号の行だけ（向きが決まっていない行にも出す）。AI では読まず、手で入れる
+  function iiRowHtml(x, L, ro) {
+    if (L.dir === 'export') return '';
+    const d = x && x.ii, cp = (d && d.cp) || {}, nf = Object.keys(cp).filter(k => String(cp[k] || '').trim()).length;
+    if (!d && ro) return '';
+    const sum = d ? [cp['billOfLadingDetail.blNo'] && 'B/L ' + cp['billOfLadingDetail.blNo'], [cp['vessel.vesselName'], cp['vessel.voyageNo']].filter(Boolean).join(' '), nf + ' 欄を入力'].filter(Boolean).join(' ・ ') : '';
+    return '<div class="oid-sd oid-ii" data-oid-n="' + L.n + '"><span class="oid-keys-l">輸入指図書<small>UL270</small></span>' +
+      (d ? '<span class="oid-sd-sum">📥 ' + esc(sum) + ' <small>（' + esc(String(x.iiAt || '').slice(0, 16).replace('T', ' ')) + '）</small></span>' : '<span class="oid-sd-sum is-empty">搬出期限・フリータイム・D/O・通関など、サイバーポートの輸入指図書の欄を入れます</span>') +
+      (ro ? '' : '<button type="button" class="opm-btn" data-oid="iiread" data-n="' + L.n + '">' + (d ? '📥 開く・直す' : '📥 輸入指図書を入れる') + '</button>') + '</div>';
+  }
+  // 欄ごとに「チームで値を入れた件数」（すべての案件・進行に保存した帳票から数える。js/cp-all-fields.js が「よく使う」に使う）
+  function shipDocUsage(type) {
+    if (!window.CpAll) return {};
+    const docs = [], take = all => { Object.keys(all || {}).forEach(n => { const x = all[n] && all[n][type]; if (x && x.cp) docs.push(x); }); };
+    try {
+      rowsAll().forEach(r => { const raw = r && r.data && r.data.fields && r.data.fields['qf-ship-docs']; if (raw) { try { take(JSON.parse(raw)); } catch (e) { /* 壊れた値は数えない */ } } });
+      (JOBS.list || []).forEach(j => take(j && j.data && j.data.shipDocs));
+    } catch (e) { /* 数えられなくても開ける */ }
+    return window.CpAll.countUsage(docs);
   }
   const vsNorm = s => String(s || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toUpperCase().slice(0, 60);
   const ctnList = s => String(s || '').split(/[\s,、;]+/).map(normId).filter(Boolean);
@@ -4491,7 +4517,7 @@
     return h + repWriteHtml(p, r) + '</div>';
   }
   // ---------- 📝 帳票の提出で、取引の記録へ番号を入れる（管理者だけ・サイバーポートへの書き込み） ----------
-  const REP_W = { si: { seg: 'ShippingInstructions', name: '船積依頼書（SI）', ctn: true }, bkr: { seg: 'BookingRequests', name: 'ブッキング依頼書', ctn: false } };
+  const REP_W = { si: { seg: 'ShippingInstructions', name: '船積依頼書（SI）', ctn: true }, bkr: { seg: 'BookingRequests', name: 'ブッキング依頼書', ctn: false }, ii: { seg: 'ImportInstructions', name: '輸入指図書', ctn: true } };
   // 「ONE HARMONY 012E」→ 本船名 ONE HARMONY・航海番号 012E（最後の語に数字があれば航海番号とみなす）
   function splitVs(vs) {
     const w = String(vs || '').trim().split(/\s+/).filter(Boolean);
@@ -4519,16 +4545,26 @@
     h += items.length ? '<ul class="oid-repw-ul">' + items.map(x => '<li><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></li>').join('') + '</ul>'
       : '<p class="oid-ferr">書き込む番号がありません。上の「手がかり」に本船名・ブッキング番号などを入れてください。</p>';
     // AI で読んで確かめた SI（js/ship-doc-ai.js で保存したもの）があれば、その中身も書ける（船積依頼書だけ）
-    const sd = sel === 'si' ? repShipDoc(p) : null;
+    const sd = sel === 'si' ? repShipDoc(p) : null, idoc = sel === 'ii' ? repIiDoc(p) : null;
     if (sd) {
+      const on = w.si !== false, ncp = cpCount(sd.si.cp);
+      h += '<label class="oid-repw-si"><input type="checkbox" class="oid-repw-sick"' + (on ? ' checked' : '') + '> 📄 AI で読んだ SI の内容も書き込む<small>（荷送人・荷受人・着荷通知先・港・貨物の行 ' + sd.si.goods.length + '・コンテナ ' + sd.si.containers.length + (ncp ? '・ほかの欄 ' + ncp : '') + (sd.at ? '・' + esc(String(sd.at).slice(0, 10)) + ' に保存' : '') + '）</small></label>';
+    }
+    if (idoc) {
       const on = w.si !== false;
-      h += '<label class="oid-repw-si"><input type="checkbox" class="oid-repw-sick"' + (on ? ' checked' : '') + '> 📄 AI で読んだ SI の内容も書き込む<small>（荷送人・荷受人・着荷通知先・港・貨物の行 ' + sd.si.goods.length + '・コンテナ ' + sd.si.containers.length + (sd.at ? '・' + esc(String(sd.at).slice(0, 10)) + ' に保存' : '') + '）</small></label>';
+      h += '<label class="oid-repw-si"><input type="checkbox" class="oid-repw-sick"' + (on ? ' checked' : '') + '> 📥 入れた輸入指図書の内容も書き込む<small>（' + cpCount(idoc.cp) + ' 欄' + (idoc.at ? '・' + esc(String(idoc.at).slice(0, 10)) + ' に保存' : '') + '）</small></label>';
     }
     if (w.busy) h += '<p class="oj-hint">' + esc(w.busy) + '</p>';
     if (w.err) h += '<p class="oid-ferr">' + esc(w.err) + '</p>';
     if (w.done) h += '<p class="oid-ok">' + esc(w.done) + '</p>';
-    const can = items.length || (sd && w.si !== false);
-    return h + '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oid="repw"' + (!can || w.busy ? ' disabled' : '') + '>📝 ' + (sd && w.si !== false ? '番号と SI の内容を書き込む' : '番号を書き込む') + '（帳票を提出）</button></div></div>';
+    const withDoc = (sd || idoc) && w.si !== false, can = items.length || withDoc;
+    return h + '<div class="oj-crow-foot"><button type="button" class="opm-btn opm-btn-pri" data-oid="repw"' + (!can || w.busy ? ' disabled' : '') + '>📝 ' + (withDoc ? '番号と' + (idoc ? '輸入指図書' : ' SI ') + 'の内容を書き込む' : '番号を書き込む') + '（帳票を提出）</button></div></div>';
+  }
+  const cpCount = cp => Object.keys(cp || {}).filter(k => String(cp[k] || '').trim()).length;
+  // 輸入指図書（UL270）として入れた内容（欄が 1 つ以上あるときだけ）
+  function repIiDoc(p) {
+    const x = shipDocsAll(p.kind, p.id)[p.n], d = x && x.ii;
+    return d && cpCount(d.cp) ? { cp: d.cp, at: x.iiAt || '' } : null;
   }
   function repShipDoc(p) {
     const x = shipDocsAll(p.kind, p.id)[p.n];
@@ -4540,18 +4576,19 @@
     const type = selEl && REP_W[selEl.value] ? selEl.value : 'si';
     const set = q => { if (_idp === p) { p.repw = Object.assign({ type }, q); idRerender(); } };
     const k = repWriteKeys(p, type);
-    const sdEl = sec.querySelector('.oid-repw-sick'), sd = type === 'si' ? repShipDoc(p) : null;
+    const sdEl = sec.querySelector('.oid-repw-sick'), sd = type === 'si' ? repShipDoc(p) || null : type === 'ii' ? repIiDoc(p) : null;
     const withSi = !!(sd && (!sdEl || sdEl.checked));
-    if (withSi) k.si = sd.si;
+    if (withSi && type === 'si') { k.si = sd.si; if (cpCount(sd.si.cp)) k.cp = sd.si.cp; }
+    if (withSi && type === 'ii') k.cp = sd.cp;
     set({ busy: 'サイバーポートで、帳票と取引の相手先を確かめています…', si: sd ? withSi : undefined });
     let plan;
     try { plan = await window.CyberPort.reportKeys(Object.assign({ dry: true }, k)); }
     catch (e) { return set({ si: sd ? withSi : undefined, err: repErrText(e) }); }
-    if (!plan.changed || !plan.changed.length) return set({ si: sd ? withSi : undefined, done: (withSi ? '番号も SI の内容も' : '書き込む番号は') + '、すでに' + REP_W[type].name + 'に入っています（変更なし）。' });
+    if (!plan.changed || !plan.changed.length) return set({ si: sd ? withSi : undefined, done: (withSi ? '番号も' + (type === 'ii' ? '輸入指図書' : ' SI ') + 'の内容も' : '書き込む番号は') + '、すでに' + REP_W[type].name + 'に入っています（変更なし）。' });
     set({ si: sd ? withSi : undefined });
     const MAXL = 40, ch = plan.changed.length > MAXL ? plan.changed.slice(0, MAXL).concat(['…ほか ' + (plan.changed.length - MAXL) + ' 項目']) : plan.changed;
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({
-      title: withSi ? 'サイバーポートに SI を書き込んで提出しますか？' : 'サイバーポートに番号を書き込みますか？',
+      title: withSi ? 'サイバーポートに' + (type === 'ii' ? '輸入指図書の内容' : ' SI ') + 'を書き込んで提出しますか？' : 'サイバーポートに番号を書き込みますか？',
       lines: ['取引：' + p.trade.no, '帳票：' + REP_W[type].name + (plan.existing ? '（いまある帳票を直して提出）' : '（新しく作って提出）')]
         .concat(['変わる所（' + plan.changed.length + ' 項目・前 → 後）：']).concat(ch.map(c => '・' + c))
         .concat(['いまこの取引には自社の組織だけが加わっているため、相手先には届きません。']),
@@ -4562,7 +4599,7 @@
     try {
       const r = await window.CyberPort.reportKeys(k);
       set({ si: sd ? withSi : undefined, done: r.noChange ? '変更はありませんでした。' : '✓ ' + REP_W[type].name + 'を提出しました（' + (r.changed || []).length + ' 項目）。' });
-      toast(withSi ? '🛰 サイバーポートに SI を書き込んで提出しました' : '🛰 サイバーポートに番号を書き込みました', 'success', 4500);
+      toast(withSi ? '🛰 サイバーポートに' + (type === 'ii' ? '輸入指図書' : ' SI ') + 'を書き込んで提出しました' : '🛰 サイバーポートに番号を書き込みました', 'success', 4500);
       if (!r.noChange) cpSubSave(p.kind, p.id, p.n, type, { at: new Date().toISOString(), by: me() || '', si: withSi || undefined, items: (r.changed || []).length });
       if (r.logged === false) toast('⚠️ 書き込めましたが、記録（cp_write_log）を残せませんでした：' + (r.logError || '理由不明'), 'warn', 9000);
       repLoad(p.kind, p.id, p.n);
@@ -4703,11 +4740,11 @@
     else if (a === 'cpcreate') idCreate(kind, id, _idp ? _idp.n : 0);
     else if (a === 'reports') repLoad(kind, id, _idp ? _idp.n : 0);
     else if (a === 'repw') repWrite(sec);
-    else if (a === 'sdread') {
-      const n = +b.dataset.n, L = idLegs(kind, id).find(x => x.n === n);
+    else if (a === 'sdread' || a === 'iiread') {
+      const n = +b.dataset.n, L = idLegs(kind, id).find(x => x.n === n), type = a === 'iiread' ? 'ii' : 'si';
       if (typeof window.sdaOpen !== 'function') { toast('⚠️ SI の読み取りの部品が読み込まれていません', 'warn'); return; }
-      window.sdaOpen({ label: L ? (L.label ? L.label + ' ' : '') + (L.val || 'REF# 未定') : '', title: kind === 'case' ? caseTitle(rowById(id)) : ((jobById(id) || {}).title || ''), doc: shipDocsAll(kind, id)[n] || null,
-        onSave: doc => shipDocSave(kind, id, n, doc) });
+      window.sdaOpen({ type, label: L ? (L.label ? L.label + ' ' : '') + (L.val || 'REF# 未定') : '', title: kind === 'case' ? caseTitle(rowById(id)) : ((jobById(id) || {}).title || ''), doc: shipDocsAll(kind, id)[n] || null,
+        usage: shipDocUsage(type), onSave: (doc, ty) => shipDocSave(kind, id, n, doc, ty || type) });
     }
     else if (a === 'crreg') crRegister(kind, id, +b.dataset.n);
     else if (a === 'crbm') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }

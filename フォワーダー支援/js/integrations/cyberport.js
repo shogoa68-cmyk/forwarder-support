@@ -56,12 +56,15 @@
     get: function (path, query) { return post({ action: 'get', path: path, query: query || {} }); },
     // 書き込み（取引の作成）。組織 ID はサーバー側の設定（CP_ORGANIZATION_ID）で、画面からは渡さない
     tradeCreate: function (o) { o = o || {}; return post({ action: 'write', op: 'trade_create', tradeName: String(o.tradeName || ''), tradeType: o.tradeType === 'Export' ? 'Export' : 'Import' }); },
-    // 帳票の提出で、取引の記録へ番号を入れる（管理者だけ）。reportType＝'si'（船積依頼書）｜'bkr'（ブッキング依頼書）。dry:true は確認だけ（書き込まない）
+    // 帳票の提出で、取引の記録へ番号を入れる（管理者だけ）。reportType＝'si'（船積依頼書）｜'bkr'（ブッキング依頼書）｜'ii'（輸入指図書）。dry:true は確認だけ（書き込まない）
     reportKeys: function (o) {
       o = o || {};
-      return post({ action: 'write', op: 'report_keys', dry: o.dry === true, reportType: o.reportType === 'bkr' ? 'bkr' : 'si', tradeNo: String(o.tradeNo || ''),
+      var ty = o.reportType === 'bkr' || o.reportType === 'ii' ? o.reportType : 'si';
+      var cp = o.cp && typeof o.cp === 'object' && ty !== 'bkr' && Object.keys(o.cp).length ? o.cp : undefined;
+      return post({ action: 'write', op: 'report_keys', dry: o.dry === true, reportType: ty, tradeNo: String(o.tradeNo || ''),
         vesselName: String(o.vesselName || ''), voyageNo: String(o.voyageNo || ''), bookingNo: String(o.bookingNo || ''), blNo: String(o.blNo || ''), containers: Array.isArray(o.containers) ? o.containers : [],
-        si: o.si && typeof o.si === 'object' && o.reportType !== 'bkr' ? o.si : undefined });   // si＝AI で読んで確かめた SI の内容（js/ship-doc-ai.js・船積依頼書だけ）
+        si: o.si && typeof o.si === 'object' && ty === 'si' ? o.si : undefined,   // si＝AI で読んで確かめた SI の内容（js/ship-doc-ai.js・船積依頼書だけ）
+        cp: cp });   // cp＝「📚 すべての項目」で入れた値（{ 'contract.incoterms': 'FOB', … }・船積依頼書と輸入指図書）
     },
     // ---- 画面向けの入口（名前と取り方をここに集める） ----
     tradesSearch: function (query) { return this.get('/API/v2/Trades/Search', query); },

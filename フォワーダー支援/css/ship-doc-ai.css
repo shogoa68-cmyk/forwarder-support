@@ -81,3 +81,36 @@ body.sda-open{overflow:hidden}
   .sda-steps{margin:0;order:3;flex:1 1 100%;overflow-x:auto;font-size:12px}
   .sda-steps li{white-space:nowrap;padding:3px 9px}
 }
+/* 📚 サイバーポート帳票の「すべての項目」（js/cp-all-fields.js・2026-12） */
+.sda-review.is-one{grid-template-columns:minmax(0,1fr)}
+.sda-review.is-one .sda-form{max-width:1180px;margin:0 auto;width:100%}
+.sda-grid.sda-g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cpa-sec h4 small,.cpa-all h4 small{font-weight:400;color:#5a6475;font-size:var(--text-xs,12px)}
+.cpa-new{font-size:var(--text-xs,12px);font-weight:400;border-radius:10px;padding:1px 8px;background:#eef4ff;color:#2f5fb3}
+.cpa-f > span:first-child{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline}
+.cpa-sub{color:#667085;font-size:11px}
+.cpa-f.is-filled > span:first-child{color:#1d2939;font-weight:600}
+.cpa-f{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:4px;row-gap:3px;align-items:end}
+.cpa-f > span:first-child{grid-column:1;grid-row:1}
+.cpa-f > .sda-in{grid-column:1 / -1;grid-row:2}
+.cpa-meta{grid-column:2;grid-row:1;display:flex;align-items:center;gap:4px;min-height:0;justify-content:flex-end}
+.cpa-meta:empty{display:none}
+.cpa-used{color:#1b6b3a;font-size:11px}
+.cpa-pin{border:0;background:none;color:#98a2b3;cursor:pointer;font-size:16px;line-height:1;width:26px;height:24px;border-radius:6px;padding:0}
+.cpa-pin:hover{background:#f2f4f7;color:#b07a00}
+.cpa-pin.is-on{color:#d89b00}
+.cpa-f .sda-in[disabled]{background:#f2f4f7;color:#98a2b3;border-style:dashed}
+.cpa-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 10px}
+.cpa-q{flex:1 1 280px}
+.cpa-only{display:flex;align-items:center;gap:6px;font-size:var(--text-sm,13px);min-height:36px;white-space:nowrap}
+.cpa-only input{width:18px;height:18px}
+.cpa-grp{border:1px solid #e4e7ec;border-radius:8px;margin:0 0 6px;background:#fff}
+.cpa-grp > summary{cursor:pointer;padding:9px 12px;font-size:var(--text-sm,13px);font-weight:600;color:#344054;min-height:40px;box-sizing:border-box}
+.cpa-grp > summary small{font-weight:400;color:#667085;margin-left:6px}
+.cpa-grp > summary small b{color:#1b6b3a}
+.cpa-grp[open] > summary{border-bottom:1px solid #f2f4f7;background:#f8fafc}
+.cpa-grp-b{padding:6px 12px 10px}
+.cpa-blk-h{margin:10px 0 6px;font-size:var(--text-xs,12px);font-weight:700;color:#2f5fb3;border-left:3px solid #2f5fb3;padding-left:6px}
+.cpa-adds{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:8px}
+@media (max-width:900px){ .sda-grid.sda-g3{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media (max-width:600px){ .sda-grid.sda-g3{grid-template-columns:minmax(0,1fr)} .cpa-pin{width:36px;height:32px} }
