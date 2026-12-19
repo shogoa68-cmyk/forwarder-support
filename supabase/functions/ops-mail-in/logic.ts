@@ -751,6 +751,8 @@ export const MAIL_AI_PROMPT = [
   '・changes：このメールで、前の予定・条件から変わったこと（ETD・ETA・船名・カット日・本数・重さ・料金・届け先など）。',
   '  item は短い名前（例「ETD」「20ft の本数」「海上運賃」）、from は前の値（メールに書いてなければ空）、to は新しい値。決まっていない話・質問は書かない。',
   '・summary は、このメールの要点を日本語で 1 文（60 文字まで）。',
+  '・summary_en は、summary と同じ要点を英語で 1 文（120 文字まで）。英語で返信するときに相手に見せる一覧に使うので、相手に見せてよい書き方で。',
+  '  札は英語に直す：お客様→Customer、代理店→Agent、サブコン→Subcontractor、社外→External、自社→us、〈人名〉→(name)。（ ）の中のドメインはそのまま。',
   '・urgent：このメールで相手が「こちらに急いだ対応・返事」を求めているか。level は high（今日中・明日の朝まで・至急・締め切りがおよそ 2 日以内 など）か normal。',
   '  high のときだけ、reason にこちらがすること（日本語 30 文字まで）、by にその期限（YYYY-MM-DD・無ければ空）、quote に根拠の文（本文のまま・80 文字まで）。normal のときは reason・by・quote を空にする。',
   '  あいさつの「取り急ぎ」や、急がないと書いてあるものは normal。',
@@ -768,6 +770,7 @@ export const MAIL_AI_SCHEMA = {
   type: 'object',
   properties: {
     summary: { type: 'string' },
+    summary_en: { type: 'string' },
     deadlines: { type: 'array', items: { type: 'object', properties: {
       type: { type: 'string', enum: [...AI_DL] }, leg: { type: 'string', enum: ['out', 'back', ''] }, date: { type: 'string' }, time: { type: 'string' }, quote: { type: 'string' },
     }, required: ['type', 'leg', 'date', 'time', 'quote'], additionalProperties: false } },
@@ -789,7 +792,7 @@ export const MAIL_AI_SCHEMA = {
       containers: { type: 'array', items: { type: 'string' } }, leg: { type: 'string', enum: ['out', 'back', ''] },
     }, required: ['bl', 'bk', 'vessel', 'voyage', 'carrier', 'containers', 'leg'], additionalProperties: false },
   },
-  required: ['summary', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only', 'keys'],
+  required: ['summary', 'summary_en', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only', 'keys'],
   additionalProperties: false,
 };
 // 📦 分納の読み分け（2026-12・ユーザーの選択「この案で作る」）
@@ -861,7 +864,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { self: number; ns: number[]; labels: Record<string, string> }): { sum: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean; fam?: any } {
+export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { self: number; ns: number[]; labels: Record<string, string> }): { sum: string; sumEn?: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean; fam?: any } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -898,7 +901,10 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], f
   const keys = cleanMailKeys(o.keys, sentBody, fam ? fam.ns : null);
   // 🙏 お礼・了解だけ（書き出すものが何も無いときだけ）
   const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other && !keys;
-  return Object.assign({ sum: squash(o.summary).slice(0, 80), dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, keys ? { keys } : {}, ack ? { ack: true } : {}, fam ? { fam: { self: fam.self, ns: fam.ns.slice() } } : {});
+  // 🌐 英語の要点（英語で返信するときの「前のやりとり」の 1 行・2026-12）。日本語の文字が混ざっていれば使わない
+  const sumEn = squash(o.summary_en).slice(0, 160);
+  const en = sumEn && !/[\u3040-\u30ff\u3400-\u9fff]/.test(sumEn) ? sumEn : '';
+  return Object.assign({ sum: squash(o.summary).slice(0, 80) }, en ? { sumEn: en } : {}, { dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, keys ? { keys } : {}, ack ? { ack: true } : {}, fam ? { fam: { self: fam.self, ns: fam.ns.slice() } } : {});
 }
 // ============================================================
 // 🔢 メールの手がかり（2026-12・ユーザーの選択「5 つとも空なら自動（🤖 印つき）」）

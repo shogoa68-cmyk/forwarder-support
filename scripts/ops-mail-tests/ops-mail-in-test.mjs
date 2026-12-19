@@ -207,6 +207,14 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   row = L.buildMailRow({ ...base, teamFrom: true, parsed: { from: { address: 'me@x.jp' }, subject: '至急', text: 'x' } });
   eq(row.mail.urg, undefined, '受け口：自社の人のメールは急ぎにしない');
   const body = 'CY カットが明日のため、本日中に VGM をお送りください。';
+  { // 🌐 英語の要点（2026-12）
+    const e1 = L.cleanMailAi({ summary: 'ETD 変更の依頼', summary_en: '  Asked to change ETD to Dec 27.  ', deadlines: [], steps: [], changes: [] }, 'x', []);
+    ok(e1.sumEn === 'Asked to change ETD to Dec 27.' && e1.sum === 'ETD 変更の依頼', '英語の要点：summary_en を sumEn に');
+    ok(!('sumEn' in L.cleanMailAi({ summary: 's', summary_en: 'ETD を変更', deadlines: [], steps: [], changes: [] }, 'x', [])), '英語の要点：日本語が混ざれば使わない');
+    ok(!('sumEn' in L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [] }, 'x', [])), '英語の要点：無ければ付けない');
+    ok(L.MAIL_AI_SCHEMA.required.includes('summary_en') && L.mailAiSchema(true).properties.summary_en, '英語の要点：AI の出力の形に入っている（分納のときも）');
+    ok(/summary_en/.test(L.MAIL_AI_PROMPT) && /Customer/.test(L.MAIL_AI_PROMPT), '英語の要点：指示に札の英語の書き方');
+  }
   let a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'VGM を送る', by: '2026-12-14', quote: '本日中に VGM をお送りください。' } }, body, []);
   eq(a.urg, { why: 'VGM を送る', by: '2026-12-14', q: '本日中に VGM をお送りください。' }, 'AI：急ぎ（根拠つき）');
   a = L.cleanMailAi({ summary: 's', deadlines: [], steps: [], changes: [], urgent: { level: 'high', reason: 'x', by: 'あした', quote: '本文に無い文' } }, body, []);

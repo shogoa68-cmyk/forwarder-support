@@ -836,3 +836,15 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 .omc-reg .omc-reg-co input { min-width: 220px; }
 .omc-reg .omc-reg-warn { color: #8a4407; }
 .omc-reg .omc-reg-draft { color: #667085; }
+
+/* 🌐 署名・引用の言葉［日本語｜English］（2026-12） */
+.omc-lang { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0; font-size: 13px; }
+.omc-lang-l { font-weight: 600; color: var(--text, #1d2939); }
+.omc-lang-seg { display: inline-flex; border: 1px solid #d0d5dd; border-radius: 8px; overflow: hidden; }
+.omc-lang-seg button { border: 0; background: #fff; padding: 0 12px; min-height: 30px; font: inherit; cursor: pointer; color: #344054; }
+.omc-lang-seg button + button { border-left: 1px solid #d0d5dd; }
+.omc-lang-seg button.is-on { background: #2f5fa7; color: #fff; font-weight: 600; }
+.omc-lang-n { color: var(--text-muted, #475467); font-size: 12px; }
+.omc-ben { margin: 6px 0; }
+.omc-ben summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+@media (max-width: 600px) { .omc-lang-seg button { min-height: 44px; } .omc-lang-n { flex-basis: 100%; } }
