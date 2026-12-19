@@ -122,7 +122,7 @@
     var P = pins(), secs = sections().filter(function (s) { return s.items.length; });
     if (!secs.length) {
       if (S.q.trim() || S.fn) return '<p class="bmq-none">見つかりませんでした。</p>';
-      return '<p class="bmq-none">まだよく使うリンクがありません。リンク集のリンクを開くと、ここに多い順で並びます。</p>';
+      return '<p class="bmq-none">まだ開いたリンクがありません。リンク集のリンクを開くと、ここに多い順で並びます。</p>';
     }
     return secs.map(function (s) {
       return '<section class="bmq-sec bmq-sec-' + s.key + '"><h4>' + esc(s.title) + '</h4><ul class="bmq-l">' +
@@ -132,7 +132,7 @@
   }
   function popHtml() {
     return '<div class="bmq-grab" aria-hidden="true"></div>' +
-      '<div class="bmq-h"><b>⭐ よく使うリンク</b><button type="button" class="bmq-x" data-bmq-a="close" aria-label="閉じる">✕</button></div>' +
+      '<div class="bmq-h"><b>🔖 リンク（よく開く順）</b><button type="button" class="bmq-x" data-bmq-a="close" aria-label="閉じる">✕</button></div>' +
       '<div class="bmq-s"><input type="search" id="bmqSearch" class="bmq-q" placeholder="🔍 会社名・リンク名で探す" aria-label="会社名・リンク名で探す" autocomplete="off" data-mg-ignore value="' + esc(S.q) + '"></div>' +
       '<div id="bmqChips">' + chipsHtml() + '</div>' +
       '<div id="bmqList" class="bmq-list">' + listHtml() + '</div>' +
@@ -149,9 +149,9 @@
     b = document.createElement('button');
     b.type = 'button'; b.id = 'hdrBmQuickBtn'; b.className = 'hdr-bmq'; b.hidden = true;
     b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-expanded', 'false');
-    b.title = 'よく使うリンク（リンク集）をすぐ開く・Alt+B';
-    b.innerHTML = '⭐<span class="hdr-w"> よく使う</span>';
-    b.setAttribute('aria-label', 'よく使うリンク');
+    b.title = 'リンク集のリンクをすぐ開く（よく開く順）・Alt+B';
+    b.innerHTML = '🔖<span class="hdr-w"> リンク</span>';   // 2026-12 シンプル化：ホームの「マイ機能」と名前がかぶるため ⭐ よく使う → 🔖 リンク
+    b.setAttribute('aria-label', 'リンク（よく開く順）');
     b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); toggle(); });
     header.insertBefore(b, before);
     return b;
@@ -169,7 +169,7 @@
     if (!loggedIn()) return;
     var b = ensureBtn(); if (!b) return;
     var p = $('bmqPop');
-    if (!p) { p = document.createElement('div'); p.id = 'bmqPop'; p.className = 'bmq-pop'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'よく使うリンク'); document.body.appendChild(p); }
+    if (!p) { p = document.createElement('div'); p.id = 'bmqPop'; p.className = 'bmq-pop'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'リンク（よく開く順）'); document.body.appendChild(p); }
     p.innerHTML = popHtml(); p.hidden = false; S.open = true; b.setAttribute('aria-expanded', 'true');
     place(p, b);
     if (!isPhone()) { var q = $('bmqSearch'); if (q) q.focus(); }

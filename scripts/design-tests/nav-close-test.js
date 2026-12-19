@@ -44,18 +44,20 @@ const ok = (n, c, d) => { if (c) { pass++; console.log('PASS ' + n); } else { fa
   }
   await p.evaluate(() => { document.getElementById('cloudPreviewModal').style.display = 'none'; });
 
-  // ② ヘッダーのメニュー（☰）を開いたまま、プログラムから画面を移す → 閉じる
+  // ② ヘッダーのメニュー（アカウント ▾）を開いたまま、プログラムから画面を移す → 閉じる
   await p.evaluate(() => window.switchTab('calc')); await p.waitForTimeout(200);
-  await p.locator('#hdrMenuBtn').click(); await p.waitForTimeout(150);
-  const menuOpen = await shown('#hdrMenuPanel');
+  // ログインしていない試験なので、アカウント ▾ のボタンだけ見えるようにする（メニューの閉じ方を確かめるため）
+  await p.evaluate(() => { const h = document.getElementById('cloudHeaderAuth'); if (h) h.hidden = false; const u = document.getElementById('hdrCloudUser'); if (u) u.style.display = ''; });
+  await p.locator('#hdrAcctBtn').click(); await p.waitForTimeout(150);
+  const menuOpen = await shown('#hdrAcctPanel');
   await p.evaluate(() => window.switchTab('rate')); await p.waitForTimeout(200);
-  ok('☰ のメニューは、画面を移ると閉じる', menuOpen && !(await shown('#hdrMenuPanel')), { menuOpen });
+  ok('アカウント ▾ のメニュー（2026-12 に ☰ をやめた）は、画面を移ると閉じる', menuOpen && !(await shown('#hdrAcctPanel')), { menuOpen });
 
   // ③ 同じ画面のまま（switchTab で同じ画面を指定）なら閉じない
-  await p.locator('#hdrMenuBtn').click(); await p.waitForTimeout(150);
+  await p.locator('#hdrAcctBtn').click(); await p.waitForTimeout(150);
   await p.evaluate(() => window.switchTab('rate')); await p.waitForTimeout(150);
-  ok('同じ画面を指定しただけ（画面が変わらない）ならメニューは閉じない', await shown('#hdrMenuPanel'));
-  await p.locator('#hdrMenuBtn').click(); await p.waitForTimeout(100);
+  ok('同じ画面を指定しただけ（画面が変わらない）ならメニューは閉じない', await shown('#hdrAcctPanel'));
+  await p.locator('#hdrAcctBtn').click(); await p.waitForTimeout(100);
 
   // ④ 見積の「⋯」メニューを開いたまま別の画面へ移り、戻ってくると閉じている
   await p.evaluate(() => { window.switchTab('quote-make'); window.qpNewQuote && window.qpNewQuote(); }); await p.waitForTimeout(900);

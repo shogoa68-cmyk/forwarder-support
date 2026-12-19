@@ -331,7 +331,7 @@
     h += '</div>';
     // マイ機能
     const items = PREF.items.map(infoOf).filter(Boolean);
-    if (!PREF.intro && !_edit) h += '<div class="hm-intro" role="note"><span>よく使う機能をホームに足せます</span><button type="button" class="hm-link" data-hm="all">すべての機能を見る</button><button type="button" class="hm-x" data-hm="introx" aria-label="案内を閉じる" title="閉じる">✕</button></div>';
+    // 2026-12 シンプル化：「よく使う機能をホームに足せます／すべての機能を見る」の帯はやめた（上のタブ「すべての機能」と、マイ機能の［＋ 機能を追加］で足りるため）
     if (_edit) h += '<div class="hm-editbar" role="status"><b>' + (phone ? '並べ替え中' : 'ホームを並べ替え中') + '</b>' + (phone ? '' : '<span>ドラッグで並べ替え・✕ で外す（キーボードは Alt＋←→）</span>') + '<span class="hm-sp"></span>' + (phone ? '' : '<button type="button" class="hm-btn hm-ghost" data-hm="all">＋ 機能を追加</button>') + '<button type="button" class="hm-btn hm-done" data-hm="editdone">完了</button></div>';
     h += '<div class="hm-sec"><b>マイ機能</b><small>' + items.length + ' 個</small>' + (_edit ? '' : '<button type="button" class="hm-link hm-r" data-hm="edit">✎ ' + (phone ? '編集' : '並べ替え・外す') + '</button>') + '</div>';
     h += '<div class="hm-tiles' + (_edit ? ' is-edit' : '') + '" id="hmTiles">' + items.map((it, i) =>
@@ -446,12 +446,12 @@
       body += '<section class="af-cat"><h3>' + esc(label) + '<small>' + fs.length + '</small></h3><div class="af-grid">' + fs.map(({ f, h }) => {
         const on = has(f.id);
         return '<div class="af-item"><div class="af-ft" role="button" tabindex="0" data-af-open="' + f.id + '" title="' + esc(f.name) + ' を開く"><span class="hm-ic">' + svg(f.icon, 20) + '</span><span class="af-n"><b>' + esc(f.name) + '</b><small>' + esc(f.desc) + '</small></span>' +
-          '<button type="button" class="af-add' + (on ? ' is-on' : '') + '" data-af-toggle="' + f.id + '" aria-pressed="' + on + '">' + (on ? '✓ ホームにあり' : '＋ ホームに追加') + '</button></div>' +
-          (h.subs.length ? '<div class="af-subs">' + h.subs.map(s => { const k = f.id + '/' + s[0], so = has(k); return '<span class="af-sub' + (so ? ' is-on' : '') + '"><button type="button" class="af-sub-open" data-af-open="' + esc(k) + '" title="' + esc(s[1]) + ' を開く">' + esc(s[1]) + '</button><button type="button" class="af-sub-add" data-af-toggle="' + esc(k) + '" aria-pressed="' + so + '" aria-label="' + esc(s[1]) + (so ? ' をホームから外す' : ' をホームに追加') + '" title="' + (so ? 'ホームにあり（押すと外す）' : 'ホームに追加') + '">' + (so ? '✓' : '＋') + '</button></span>'; }).join('') + '</div>' : '') +
+          '<button type="button" class="af-add' + (on ? ' is-on' : '') + '" data-af-toggle="' + f.id + '" aria-pressed="' + on + '" aria-label="' + esc(f.name) + (on ? ' をホームから外す' : ' をホームに追加') + '" title="' + (on ? 'ホームにあり（押すと外す）' : 'ホームに追加') + '">' + (on ? '★' : '☆') + '</button></div>' +
+          (h.subs.length ? '<div class="af-subs">' + h.subs.map(s => { const k = f.id + '/' + s[0], so = has(k); return '<span class="af-sub' + (so ? ' is-on' : '') + '"><button type="button" class="af-sub-open" data-af-open="' + esc(k) + '" title="' + esc(s[1]) + ' を開く">' + esc(s[1]) + '</button><button type="button" class="af-sub-add" data-af-toggle="' + esc(k) + '" aria-pressed="' + so + '" aria-label="' + esc(s[1]) + (so ? ' をホームから外す' : ' をホームに追加') + '" title="' + (so ? 'ホームにあり（押すと外す）' : 'ホームに追加') + '">' + (so ? '★' : '☆') + '</button></span>'; }).join('') + '</div>' : '') +
           '</div>';
       }).join('') + '</div></section>';
     });
-    root.innerHTML = '<div class="af-head"><h2>すべての機能</h2><small>' + FEATURES.length + ' 個 ・ ＋ でホームに追加（中の画面も1つずつ足せます）</small></div>' +
+    root.innerHTML = '<div class="af-head"><h2>すべての機能</h2><small>' + FEATURES.length + ' 個 ・ ☆ を押すとホームに追加（中の画面も1つずつ足せます）</small></div>' +
       '<input type="search" id="hmAllQ" class="af-search" placeholder="🔍 機能を探す（例：CUT・保険・為替）" aria-label="機能を探す" value="' + esc(_q) + '">' +
       (body || '<p class="af-empty">「' + esc(_q) + '」に当てはまる機能はありません</p>');
     if (focused) { const i2 = $('hmAllQ'); i2.focus(); try { i2.setSelectionRange(pos, pos); } catch (e) {} }

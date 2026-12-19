@@ -1,8 +1,8 @@
 // ヘッダーを「☰ メニュー」と「アバター（アカウント）」の 2 つのアイコンにまとめる（2026-11・全テーマ共通）。
 // 既存のボタン・リンク（id／onclick／機能）は変えず、要素ごと移すだけ（cloud.js・users.js・feedback.js は id で操作し続ける）。
-//  ☰ ＝表示（デザイン切替）＋画面の切替（見積入力の旧／新＝editor-v2.js が足す）
+//  ☰ ＝（2026-12 シンプル化で廃止。中の「🎨 デザイン」「📈 使い方の記録について」はアカウント ▾ へ）
 //      ※「ご意見」の入口（不具合報告・アイデア・改修予定）は、右下の「❓ 困ったとき」のカードへ移した（feedback.js・Design 34 案B）
-//  アカウント ＝［アバター 名前 ▾］。プロフィール編集・チーム管理・ログアウトは必ず「▾」の中
+//  アカウント ＝［アバター 名前 ▾］。プロフィール編集・チーム管理・表示（デザイン・使い方の記録）・ログアウトは必ず「▾」の中
 // ログインしていない間は、従来どおり「ログイン」ボタンを出す。
 (function () {
   'use strict';
@@ -48,13 +48,9 @@
     var header = document.querySelector('.header'); if (!header || $('hdrMenu')) return;
     var auth = header.querySelector('.header-auth');
 
-    // ☰ メニュー
-    var links = { design: $('hdrDesignBtn') };
-    var m = makeMenu('hdrMenu', '<span aria-hidden="true">☰</span>', '表示・画面の切替');
-    m.panel.appendChild(label('表示'));
-    if (links.design) m.panel.appendChild(links.design);
-    header.insertBefore(m.wrap, auth || null);
-
+    // ☰ メニューは 2026-12 のシンプル化でやめた（中身が「デザイン」と「使い方の記録について」の 2 つだけだったため）。
+    // 「🎨 デザイン」はアカウント ▾ の中の「表示」へ移す（下）。使い方の記録は ux-track.js がアカウント ▾ に足す。
+    var design = $('hdrDesignBtn');
     // アカウント（ログイン中だけ出る #hdrCloudUser の中身を組み替える）
     var user = $('hdrCloudUser'); if (!user) return;
     var prof = user.querySelector('.hdr-cloud-prof'), avatar = $('hdrCloudAvatar'), mgr = $('hdrUserMgrBtn'), out = $('hdrCloudLogout');
@@ -71,7 +67,8 @@
       prof.appendChild(t); a.panel.appendChild(prof);
     }
     if (mgr) a.panel.appendChild(mgr);
-    if (out) a.panel.appendChild(out);
+    if (design) { var lb = label('表示'); lb.id = 'hdrAcctViewLabel'; a.panel.appendChild(lb); a.panel.appendChild(design); }
+    if (out) { out.classList.add('hdr-acct-out'); a.panel.appendChild(out); }
     user.appendChild(a.wrap);
   }
 

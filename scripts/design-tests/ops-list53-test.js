@@ -253,9 +253,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => window.switchCategory('bookmark', document.querySelector('.cat-btn[aria-controls="tab-bookmark"]'))); await p.waitForTimeout(400);
   await p.evaluate(() => { window.switchCategory('ops', document.querySelector('.cat-btn[aria-controls="tab-ops"]')); window.retNavClear && window.retNavClear(); }); await p.waitForTimeout(500);
   ok('ほかの画面から開いたときは「← 見積もりに戻る」を出さない', !(await fabVis()));
+  // 2026-12 シンプル化：「← 見積に戻る」は見積の入力中（ダッシュボードではない）から来たときだけ（上のタブ［見積］で戻れるため）
   await p.evaluate(() => window.switchCategory('quote', document.querySelector('.cat-btn[aria-controls="tab-quote-make"]'))); await p.waitForTimeout(500);
+  await p.evaluate(() => { window.qpNewQuote && window.qpNewQuote(); }); await p.waitForTimeout(900);
   await p.evaluate(() => window.switchCategory('ops', document.querySelector('.cat-btn[aria-controls="tab-ops"]'))); await p.waitForTimeout(500);
-  ok('見積の画面から開いたときは「← 見積もりに戻る」を出す', await fabVis());
+  ok('見積の入力中から開いたときは「← 見積に戻る」を出す', await fabVis());
   // レギュラー：請求済みなのに作業 0 の過去の便
   await p.evaluate(() => window.opsOpenJob('J2')); await p.waitForTimeout(500);
   ok('レギュラー：請求済みの過去の便で作業 0 なら「作業が未記録」', await p.evaluate(() => /作業が未記録/.test(document.getElementById('ojModal').textContent)));

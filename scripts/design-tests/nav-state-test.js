@@ -28,6 +28,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(800);
   const click = sel => p.evaluate(s => document.querySelector(s).click(), sel);
   await click('.cat-btn[aria-controls="tab-quote-make"]'); await p.waitForTimeout(1500);
+  await p.evaluate(() => { window.qpNewQuote && window.qpNewQuote(); }); await p.waitForTimeout(900);   // 2026-12：「← 見積に戻る」は見積の入力中から来たときだけ出る
   await click('.cat-btn[aria-controls="tab-calc"]'); await p.waitForTimeout(400);
   await p.click('#backToQuoteFab'); await p.waitForTimeout(400);
   const s = await p.evaluate(() => ({ tab: document.getElementById('tab-quote-make').classList.contains('active'), act: [...document.querySelectorAll('.cat-btn.active')].map(e => e.textContent.trim()) }));

@@ -109,7 +109,7 @@
     var run = function (tabId) {
       var fromId = curTabId();
       var fromCat = catOf(fromId), toCat = catOf(tabId);
-      var y = window.scrollY;
+      var y = (window.__swCatY != null) ? window.__swCatY : window.scrollY;   // switchCategory から来たときは、切り替え前の位置（app.js）
       var r = orig.apply(this, arguments);
       try {
         if (backing || !fromId || fromCat === toCat) return r;
