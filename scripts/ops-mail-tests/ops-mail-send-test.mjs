@@ -128,6 +128,28 @@ eq(L.renderFooter('{会社名}\n{名前}\nTEL 03\n{会社アドレス}\n※{送�
   ok(/これより前のやりとり/.test(q4) && /…（長いため、ここまで）/.test(q4), '要点：長くて切るときも一覧は残す');
   eq(L.buildQuote(o2, many.slice(0, 5), 'd.com').indexOf('これより前'), -1, '要点：5 通以内なら一覧は出さない');
 }
+// 🏢 引用に入れる前のやりとりは、自社を除いて返信元と同じ会社の人だけ（2026-12）
+{
+  const t = m => new Date(Date.parse('2026-12-15T05:00:00.000Z') - m * 60000).toISOString();
+  const orig = { id: 'o', kind: 'mail', body: 'お客様の返事', created_at: t(0), mail: { from: 'yamada@cust.jp', name: '山田', to: ['c-abcde12345@d.com'], cc: ['tanaka@jct.co.jp'], quoted: '', qdrop: true } };
+  const older = [
+    { id: 'c1', kind: 'sent', body: 'お客様へ送った', created_at: t(10), mail: { from: 'tanaka@d.com', to: ['yamada@cust.jp'], cc: ['tanaka@jct.co.jp'] } },
+    { id: 'v1', kind: 'mail', body: 'サブコンの見積 原価 100', created_at: t(20), mail: { from: 'sato@sv.jp', to: ['tanaka@jct.co.jp'], cc: ['c-abcde12345@d.com'] } },
+    { id: 'v2', kind: 'mail', body: '自社からサブコンへ', created_at: t(30), mail: { from: 'tanaka@jct.co.jp', to: ['sato@sv.jp'], cc: ['c-abcde12345@d.com'] } },
+    { id: 'x1', kind: 'mail', body: 'お客様がサブコンを CC', created_at: t(40), mail: { from: 'kato@cust.jp', to: ['c-abcde12345@d.com'], cc: ['sato@sv.jp'] } },
+    { id: 'c2', kind: 'mail', body: 'お客様の同僚', created_at: t(50), mail: { from: 'kato@cust.jp', to: ['c-abcde12345@d.com', 'tanaka@jct.co.jp'], cc: [] } },
+    { id: 'g1', kind: 'mail', body: 'フリーメールの別人', created_at: t(60), mail: { from: 'abc@gmail.com', to: ['c-abcde12345@d.com'], cc: ['tanaka@jct.co.jp'] } },
+    { id: 'z1', kind: 'mail', body: '自社だけのメール', created_at: t(70), mail: { from: 'tanaka@jct.co.jp', to: ['c-abcde12345@d.com'], cc: [] } },
+  ];
+  const self = { domains: ['jct.co.jp'], addrs: ['me@gmail.com'] };
+  eq(L.pickHistory(orig, older, 'd.com', self).map(r => r.id), ['c1', 'c2'], '同じ会社だけ：自社を相手に数えず、お客様の会社（同じドメインの同僚も）だけ。サブコンが 1 人でも入るメール・自社だけのメールは入れない');
+  ok(L.pickHistory(orig, older, 'd.com').map(r => r.id).includes('c1') && !L.pickHistory(orig, older, 'd.com').map(r => r.id).includes('v1'), '同じ会社だけ：自社の設定が無くても、ほかの会社とのメールは入れない');
+  const q = L.buildQuote(orig, older, 'd.com', L.QUOTE_MAX, 'ja', self);
+  ok(/お客様へ送った/.test(q) && !/原価|サブコンへ|サブコンを CC|フリーメール/.test(q), '同じ会社だけ：引用にサブコン・代理店とのやりとりが入らない', q);
+  eq([L.partyKey('a@x.co.jp'), L.partyKey('b@gmail.com')], ['@x.co.jp', 'b@gmail.com'], '同じ会社だけ：会社はドメイン・フリーメールはアドレス');
+  const sv = Object.assign({}, orig, { mail: Object.assign({}, orig.mail, { from: 'sato@sv.jp' }) });
+  eq(L.pickHistory(sv, older, 'd.com', self).map(r => r.id), ['v1', 'v2'], '同じ会社だけ：サブコンへの返信にはサブコンとのやりとりだけ');
+}
 // 🌐 英語で送る（2026-12）
 {
   const o = { id: 'o', kind: 'mail', body: 'Booking confirmed.', created_at: '2026-12-15T05:00:00.000Z',

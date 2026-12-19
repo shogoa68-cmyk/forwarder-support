@@ -1300,7 +1300,7 @@
   function quoteViewHtml(C) {
     const m = S.list.find(x => x.id === C.re); if (!m) return '';
     const ml = m.mail || {};
-    const more = String(ml.quoted || '').trim() ? '' : ml.qdrop ? '<small class="omc-qv-n">※ この下に、このチャットにある同じ相手との前のやりとりも付きます（5 通までは全文・それより前は 1 通 1 行の要点）。</small>' : '';
+    const more = String(ml.quoted || '').trim() ? '' : ml.qdrop ? '<small class="omc-qv-n">※ この下に、このチャットにある同じ会社の相手との前のやりとりも付きます（ほかの会社が入ったメールは付けません・5 通までは全文・それより前は 1 通 1 行の要点）。</small>' : '';
     return '<div class="omc-qv omc-q-pv"><div class="omc-qv-h"><span>―――― 元のメッセージ ――――</span>' +
       '<button type="button" class="opm-link" data-omc="qinline" title="引用を本文の中に移して、いらない所を消したり、間に書き込んだりできます">✎ 引用を本文に入れて直す</button></div>' +
       '<div class="omc-qv-m">' + origHead(m).map(x => '<div><b>' + x[0] + ':</b> ' + esc(x[1]) + '</div>').join('') + '</div>' +
