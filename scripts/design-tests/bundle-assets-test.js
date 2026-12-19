@@ -2,7 +2,7 @@
 // 画面の見た目と動きが元のまま同じかを確かめる。
 //   ESBUILD=<esbuild のフォルダ> node scripts/design-tests/bundle-assets-test.js
 //   （esbuild が無ければ npm i --prefix /tmp/esb esbuild@0.24.2 で入れて ESBUILD=/tmp/esb/node_modules/esbuild）
-// ・束ねたあとの index.html は JS・CSS の読み込みが 15 本以下
+// ・束ねたあとの index.html は JS・CSS の読み込みが 15 本以下・あとから読む組（data-lazy）も組ごとに 1 本
 // ・画面の部品（読み込みの札とコメント以外）は 1 文字も変わらない（スクリプトの中の安全確認）・index-src.html が残る
 // ・読み込み後に、元と同じ名前の窓口（window のキー）がそろう・新しいエラーが出ない
 // ・ホーム／見積／実績／マスター／進行管理／計算／リンク集を開いたときの全部品の見た目（22 項目）が元と同じ（PC 1440・スマホ 390）
@@ -21,9 +21,12 @@ const { execFileSync } = require('child_process');
 
   let fails = 0; const ok = (n, c, d) => { if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' → ' + JSON.stringify(d))); };
   const built = fs.readFileSync(path.join(tmp, APP, 'index.html'), 'utf8');
-  const nJs = (built.match(/<script[^>]*src="(?:js|shared|data)\//g) || []).length;
+  const nJs = (built.match(/<script src="(?:js|shared|data)\//g) || []).length;   // 最初に読むものだけ（あとから読む組は数えない）
   const nCss = (built.match(/<link rel="stylesheet" href="css\//g) || []).length;
   ok('束ねたあとの読み込みは 15 本以下（JS ' + nJs + '・CSS ' + nCss + '）', nJs + nCss <= 15, { nJs, nCss });
+  const nLazy = (built.match(/data-lazy="[^"]+"[^>]*data-src="js\/lazy-[\w-]+\.js"/g) || []).length;
+  const nLazyTags = (fs.readFileSync(path.join(repo, APP, 'index.html'), 'utf8').match(/data-lazy="/g) || []).length;
+  ok('あとから読む組も組ごとに 1 本に束ねる（' + nLazyTags + ' 本 → ' + nLazy + ' 本）', nLazy > 0 && nLazy < nLazyTags, { nLazy, nLazyTags });
   ok('index-src.html（束ねる前の形）が残る', fs.existsSync(path.join(tmp, APP, 'index-src.html')));
 
   const PROPS = ['display', 'color', 'background-color', 'font-size', 'font-weight', 'font-family', 'padding-top', 'padding-left', 'margin-top', 'margin-left', 'width', 'height', 'border-top-width', 'border-top-color', 'grid-template-columns', 'flex-direction', 'position', 'visibility', 'opacity', 'gap', 'border-radius', 'box-shadow'];
@@ -36,7 +39,8 @@ const { execFileSync } = require('child_process');
     await ctx.addInitScript(() => { Object.defineProperty(navigator, 'webdriver', { get: () => false }); const T = 1766100000000; Date.now = () => T; try { localStorage.setItem('fbFabHintDone_v1', '1'); } catch (e) {} });
     await ctx.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
     const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(String(e).slice(0, 200)));
-    await p.goto(`http://127.0.0.1:${srv.address().port}/${encodeURIComponent(APP)}/index.html`); await p.waitForTimeout(2500);
+    await p.goto(`http://127.0.0.1:${srv.address().port}/${encodeURIComponent(APP)}/index.html`); await p.waitForTimeout(1500);
+    await p.evaluate(() => window.lazyAll ? window.lazyAll() : null); await p.waitForTimeout(800);
     const keys = await p.evaluate(() => Object.keys(window).sort());
     const views = {};
     for (const t of TABS) {

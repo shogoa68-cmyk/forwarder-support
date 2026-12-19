@@ -11,6 +11,7 @@
  *     名前の付け替え・書き換えはしないので、動きは元のまま・エラーの関数名も読める。
  *   ・束の中では、ファイルごとに「;」と /* 元のファイル名 *\/ をはさむ（不具合を追うとき用）。
  *   ・元のファイルは消さない・変えない（ほかのページ・あとから読むコードが使う）。
+ *   ・あとから読む組（<script type="text/plain" data-lazy=…>・js/lazy-load.js）は、組ごとに js/lazy-<組>.js に束ねる。
  *   ・元の index.html は index-src.html として残す（束ねる前の形で開ける・困ったときの比べ用）。
  *   ・束は js/bundle-<番号>.js・css/bundle-<番号>.css に書く。印（?v=）は stamp-assets.js が付ける。
  *
@@ -76,10 +77,39 @@ function bundleRuns(tagSrc, kind) {
 bundleRuns(JS_TAG, 'js');
 bundleRuns(CSS_TAG, 'css');
 
+// あとから読む組（js/lazy-load.js・軽量化 C 案）：同じ組の札を 1 本（js/lazy-<組>.js）に束ねる
+const LAZY_TAG = /<script type="text\/plain" data-lazy="([\w-]+)"((?: data-tabs="[^"]*")?) data-src="((?:js|shared|data)\/[^"?]+\.js)"><\/script>/g;
+const lazy = new Map();   // 組 → { tabs, files }
+for (const m of html.matchAll(LAZY_TAG)) {
+  if (!lazy.has(m[1])) lazy.set(m[1], { tabs: m[2], files: [] });
+  lazy.get(m[1]).files.push(m[3]);
+}
+for (const [name, g] of lazy) {
+  const parts = g.files.map((rel) => {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    stat.js.before += Buffer.byteLength(src);
+    return '/* ' + rel + ' */\n;' + minify(src, 'js', rel);
+  });
+  const body = parts.join('\n');
+  const out = 'js/lazy-' + name + '.js';
+  fs.writeFileSync(path.join(root, out), body);
+  stat.js.after += Buffer.byteLength(body);
+  stat.js.files += g.files.length;
+  stat.js.bundles++;
+  let first = true;
+  html = html.replace(new RegExp(LAZY_TAG.source, 'g'), (m, n) => {
+    if (n !== name) return m;
+    if (!first) return '';
+    first = false;
+    return '<script type="text/plain" data-lazy="' + name + '"' + g.tabs + ' data-src="' + out + '"></script>';
+  });
+}
+
 // 安全確認：読み込みの札とコメント以外（画面の部品）が 1 文字も変わっていないこと。違えば何も書かずに止める。
 const strip = (s) => s.replace(/<!--(?:(?!-->)[\s\S])*-->/g, '')
   .replace(/<script src="(?:js|shared|data)\/[^"]+"><\/script>/g, '')
   .replace(/<link rel="stylesheet" href="css\/[^"]+">/g, '')
+  .replace(/<script type="text\/plain" data-lazy="[^"]*"(?: data-tabs="[^"]*")? data-src="[^"]+"><\/script>/g, '')
   .replace(/\s+/g, '');
 if (strip(original) !== strip(html)) {
   console.error('束ねる前後で画面の部品が変わってしまうため、束ねずに止めました');
