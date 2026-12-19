@@ -609,8 +609,13 @@
   window.routeAiMissing = function (result, text, by) { return missingInfo(Object.assign(emptyResult(), result || {}), current(), text, by); };   // 試験用：足りない情報の一覧
   window.routeAiMissDraft = missDraft;
   window.routeAiApply = function (result, opts) {   // 試験・ほかの入口用：結果をそのまま（全項目チェックして）入れる
-    const its = items(Object.assign(emptyResult(), result || {}), current());
-    its.forEach(x => { if (!(opts && opts.keepCurrent && x.cur)) x.on = !x.same; });
+    opts = opts || {};
+    let its = items(Object.assign(emptyResult(), result || {}), current());
+    // opts.only＝入れてよい項目のキー（'req' は依頼されていること全部）。opts.out＝入れた項目の名前を足す配列（📨 メールから自動で入れる＝mail-quote-fill.js）
+    if (Array.isArray(opts.only)) { const only = new Set(opts.only); its = its.filter(x => only.has(x.g === 'req' ? 'req' : x.k)); }
+    its.forEach(x => { if (!(opts.keepCurrent && x.cur)) x.on = !x.same; });
+    if (Array.isArray(opts.out)) its.filter(x => x.on).forEach(x => opts.out.push(x.g === 'req' ? '依頼されていること' : x.label));
+    if (opts.quiet) { const keep = st.by; st.by = opts.by || 'ai'; try { return apply(its); } finally { st.by = keep; } }
     return apply(its);
   };
 })();
