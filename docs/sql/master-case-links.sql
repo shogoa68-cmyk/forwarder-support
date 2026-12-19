@@ -33,6 +33,10 @@ create index if not exists idx_mcl_preset on public.master_case_links (preset_id
 create index if not exists idx_mcl_job    on public.master_case_links (job_id)    where job_id    is not null;
 
 alter table public.master_case_links enable row level security;
+-- 2026-12-19：表を作っただけでは、ログインした人（authenticated）に読む・書く許可が付かない設定の本番だったため明記する
+-- （付けないと画面で「permission denied for table master_case_links」になる。中身の制限は下の RLS が受け持つ）
+grant select, insert, update, delete on public.master_case_links to authenticated;
+grant all on public.master_case_links to service_role;
 drop policy if exists "team members can read master_case_links"   on public.master_case_links;
 drop policy if exists "team members can insert master_case_links" on public.master_case_links;
 drop policy if exists "team members can update master_case_links" on public.master_case_links;
