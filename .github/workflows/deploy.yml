@@ -11,6 +11,7 @@ on:
       - 'フォワーダー支援/**'
       - '.github/workflows/deploy.yml'
       - 'scripts/stamp-assets.js'
+      - 'scripts/bundle-assets.js'
   workflow_dispatch:
 
 permissions:
@@ -35,6 +36,20 @@ jobs:
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
+
+      # 軽量化（E 案・2026-12）：index.html が読み込むローカルの JS・CSS（約 290 本）を
+      # 数本に束ね、空白とコメントを取って縮める（名前の付け替えはしない）。
+      # 束ねる前の形は index-src.html として残す。失敗したときは束ねずにそのまま公開する。
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Bundle & minify local CSS/JS (index.html)
+        continue-on-error: true
+        run: |
+          npm install --no-save --prefix /tmp/esb esbuild@0.24.2
+          node scripts/bundle-assets.js フォワーダー支援 --esbuild /tmp/esb/node_modules/esbuild
 
       # キャッシュ無効化：公開フォルダ直下の HTML が読み込むローカル CSS/JS に、
       # そのファイルの中身のハッシュ（sha256 先頭 8 文字）を ?v= として付与（2026-12）。
