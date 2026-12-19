@@ -77,16 +77,17 @@ html.theme-industry #qpDashboard .cloud-card .btn-preset-load:hover { background
 @media (max-width: 600px) {
   /* 優先度の行の説明は省く（はみ出して切れていた） */
   html.theme-industry #qpDashboard #dtPrio .dt-pr-hint { display: none; }
-  /* 探す欄の下の道具（範囲・タグ・絞り込み・週・表示）は 1 行に並べる（2 段に積まない） */
+  /* 探す欄の下の道具（範囲・タグ・絞り込み・週・表示）：探す欄は 1 行ぜんぶ、ほかは文字が切れない幅で並べ、入らなければ次の行へ */
   html.theme-industry #qpDashboard #dtBar { display: flex; flex-wrap: wrap; gap: 6px; }
   html.theme-industry #qpDashboard #dtBar > #dtSearchSlot { order: -1; flex: 1 1 100%; }
-  html.theme-industry #qpDashboard #dtBar > :not(#dtSearchSlot) { flex: 1 1 0; min-width: 0; }
+  html.theme-industry #qpDashboard #dtBar > :not(#dtSearchSlot) { flex: 1 0 auto; }
   html.theme-industry #qpDashboard #dtBar > .dt-pop-wrap > button,
-  html.theme-industry #qpDashboard #dtBar > .dt-scope select { width: 100%; min-width: 0; padding-left: 4px; padding-right: 4px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  html.theme-industry #qpDashboard #dtBar > .dt-btn { justify-content: center; padding: 0 4px; font-size: 13px; }
-  /* 進行の帯：［進行管理を開く ›］を同じ行の右に */
-  html.theme-industry #qpDashboard #opsBand { flex-wrap: nowrap; }
-  html.theme-industry #qpDashboard #opsBand .ops-band-go { margin-left: auto; white-space: nowrap; font-size: 0; }
+  html.theme-industry #qpDashboard #dtBar > .dt-scope select { width: 100%; white-space: nowrap; }
+  html.theme-industry #qpDashboard #dtBar > .dt-btn { justify-content: center; white-space: nowrap; }
+  /* 進行の帯：ボタンの文字は 1 行のまま（1 文字ずつ縦に折り返さない）。入らなければボタンごと次の行へ */
+  html.theme-industry #qpDashboard #opsBand { flex-wrap: wrap; row-gap: 6px; }
+  html.theme-industry #qpDashboard #opsBand > * { flex: none; white-space: nowrap; }
+  html.theme-industry #qpDashboard #opsBand .ops-band-go { margin-left: auto; font-size: 0; }
   html.theme-industry #qpDashboard #opsBand .ops-band-go::after { content: "開く ›"; font-size: 14px; }
 }
 

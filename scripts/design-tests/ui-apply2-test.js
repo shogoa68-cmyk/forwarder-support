@@ -135,8 +135,11 @@ const FAKE = (missing => {
   ok('見積ダッシュボード：カードは角丸 8px', qd.cardR === '8px', qd);
   ok('見積ダッシュボード：［⋯］は見出しと同じ行', qd.sameRow === true, qd);
   if (phone) {
-    const tb = await p.evaluate(() => { const bs = [...document.querySelectorAll('#dtBar > :not(#dtSearchSlot)')].filter(e => e.offsetParent); const tops = new Set(bs.map(e => Math.round(e.getBoundingClientRect().top))); const hint = document.querySelector('#dtPrio .dt-pr-hint'); return { rows: tops.size, n: bs.length, hint: hint ? getComputedStyle(hint).display : null }; });
-    ok('スマホ：探す欄の下の道具は 1 行に並ぶ', tb.rows === 1, tb);
+    const tb = await p.evaluate(() => { const bs = [...document.querySelectorAll('#dtBar > :not(#dtSearchSlot)')].filter(e => e.offsetParent); const cut = bs.map(e => e.querySelector('button,select') || e).filter(x => x.scrollWidth > x.clientWidth + 2).map(x => x.textContent.trim().slice(0, 8)); const hint = document.querySelector('#dtPrio .dt-pr-hint'); return { n: bs.length, cut, hint: hint ? getComputedStyle(hint).display : null }; });
+    ok('スマホ：探す欄の下の道具は文字が切れない', tb.n > 0 && tb.cut.length === 0, tb);
+    // 進行の帯：長い名前のボタン（締め切り48時間以内・期限切れ）でも 1 文字ずつ縦に折り返さない（2026-12 iPhone で縦長になった）
+    const band = await p.evaluate(() => { const b = document.getElementById('opsBand'); const bs = b.querySelectorAll('.ops-band-b'); const mk = t => { const x = bs[0].cloneNode(true); x.innerHTML = t + ' <b>3</b>'; bs[0].after(x); }; mk('📅 締め切り48時間以内'); mk('⚠ 期限切れ'); return [...b.querySelectorAll('.ops-band-b')].map(e => Math.round(e.getBoundingClientRect().height)); });
+    ok('スマホ：進行の帯のボタンは 1 行のまま（縦に伸びない）', band.length >= 3 && band.every(h => h <= 48), band);
     ok('スマホ：優先度の説明は出さない（はみ出さない）', tb.hint === null || tb.hint === 'none', tb);
   }
   if (phone) {
