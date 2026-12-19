@@ -60,6 +60,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const UNLINKED = [
     { role: 'customer', name: 'ABC商事（旧）', n: 1, preset_ids: ['q4'], job_ids: [] },
     { role: 'sv', name: 'ＸＹＺ運送(株)', n: 2, preset_ids: ['q2', 'q4'], job_ids: [] },
+    { role: 'customer', name: '新顔商事', n: 1, preset_ids: ['q3'], job_ids: [] },
+    { role: 'sv', name: 'ニュー物流株式会社', n: 1, preset_ids: ['q1'], job_ids: [] },
   ];
   // このブラウザにだけ残っている古いデータ（移行の対象）
   const legacy = {
@@ -119,6 +121,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
                 const keys = ((st.opts && st.opts.onConflict) || '').split(',').filter(Boolean);
                 const i = keys.length ? rows.findIndex(r => keys.every(k => r[k] === o[k])) : -1;
                 if (i >= 0) Object.assign(rows[i], o); else rows.push(Object.assign({ id: 'id' + Math.random().toString(36).slice(2) }, o));
+                // サーバーのしかけ（mcl_on_vote）のまね：お客様・サブコン・代理店の登録で詳細の行ができる
+                if (t === 'master_votes' && ['customer', 'sv', 'agent'].includes(o.field) && db.master_details && !db.master_details.some(d => d.field === o.field && d.value === o.value)) db.master_details.push({ id: 'md-' + Math.random().toString(36).slice(2), field: o.field, value: o.value, details: {} });
               });
             } else if (st.op === 'delete') {
               db[t] = rows.filter(r => !st.filters.every(f => f(r)));
@@ -137,7 +141,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const ch = { on() { return ch; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return ch; }, track() { return Promise.resolve(); }, untrack() { return Promise.resolve(); }, presenceState() { return {}; }, unsubscribe() { return Promise.resolve(); }, send() { return Promise.resolve(); } };
       const user = { email: ME, user_metadata: { full_name: 'S' } };
       const client = {
-        from: qb, rpc: name => Promise.resolve(name === 'mcl_unlinked' ? (db.master_case_links ? { data: UNLINKED.filter(u => !db.master_case_links.some(l => l.src_name === u.name) && !(db.synonym_groups || []).some(g => (g.aliases || []).includes(u.name))), error: null } : { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.mcl_unlinked' } }) : { data: name === 'get_my_role' ? (opts.role || 'member') : null, error: null }), channel: () => ch, removeChannel() {}, storage: { from: () => ({}) },
+        from: qb, rpc: name => Promise.resolve(name === 'mcl_unlinked' ? (db.master_case_links ? { data: UNLINKED.filter(u => !db.master_case_links.some(l => l.src_name === u.name) && !(db.synonym_groups || []).some(g => (g.aliases || []).includes(u.name)) && !(db.master_details || []).some(d => d.value === u.name)), error: null } : { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.mcl_unlinked' } }) : { data: name === 'get_my_role' ? (opts.role || 'member') : null, error: null }), channel: () => ch, removeChannel() {}, storage: { from: () => ({}) },
         auth: { getSession: () => Promise.resolve({ data: { session: { user } } }), onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; }, signOut: () => Promise.resolve({}), signInWithOAuth: () => Promise.resolve({}) },
       };
       window.supabase = { createClient: () => client };
@@ -176,7 +180,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(1000);
     await p.evaluate(() => statsMasterSetFilter('customer')); await p.waitForTimeout(300);
     ok(L + '中身の無い詳細の行は「＋ 詳細」のまま（番号だけの行）', await p.evaluate(() => { const r = document.querySelector('#statsPane-master tr[data-mvalue="空の会社"] .stats-master-detail-btn'); return !!r && /＋ 詳細/.test(r.textContent) && /📇 詳細/.test(document.querySelector('#statsPane-master tr[data-mvalue="ABC商事"] .stats-master-detail-btn').textContent); }));
-    ok(L + '見出しに［🔗 つながっていない名前 2］', await p.evaluate(() => { const b = document.querySelector('.mlk-unl-btn'); return !!b && !b.hidden && /2/.test(b.querySelector('.n').textContent) && /つながっていない名前/.test(b.textContent); }), await p.evaluate(() => (document.querySelector('.mlk-unl-btn') || {}).textContent));
+    ok(L + '見出しに［🔗 つながっていない名前 4］', await p.evaluate(() => { const b = document.querySelector('.mlk-unl-btn'); return !!b && !b.hidden && /4/.test(b.querySelector('.n').textContent) && /つながっていない名前/.test(b.textContent); }), await p.evaluate(() => (document.querySelector('.mlk-unl-btn') || {}).textContent));
     // お客様の詳細
     await p.evaluate(() => statsToggleMasterDetail('customer', 'ABC商事')); await p.waitForTimeout(500);
     ok(L + 'お客様の詳細に「📂 案件」タブ（担当者の次）', await p.evaluate(() => { const t = [...document.querySelectorAll('#mdDetailModal .mt-tab')].map(b => b.dataset.mt); return t[1] === 'jobs'; }));
@@ -224,7 +228,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // つながっていない名前
     await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(500);
     await p.evaluate(() => mlkOpenUnlinked()); await p.waitForTimeout(500);
-    ok(L + '［🔗 つながっていない名前］の窓：お客様の欄 1・サブコンの欄 1', await p.evaluate(() => { const m = document.getElementById('mlkUnlModal'); return !m.hidden && /お客様の欄 1/.test(m.textContent) && /サブコンの欄 1/.test(m.textContent) && /ABC商事（旧）/.test(m.textContent); }));
+    ok(L + '［🔗 つながっていない名前］の窓：お客様の欄 2・サブコンの欄 2', await p.evaluate(() => { const m = document.getElementById('mlkUnlModal'); return !m.hidden && /お客様の欄 2/.test(m.textContent) && /サブコンの欄 2/.test(m.textContent) && /ABC商事（旧）/.test(m.textContent); }));
     if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'mlk-unlinked.png') });
     await p.evaluate(() => document.querySelector('#mlkUnlModal .mlk-urow [data-u="link"]').click()); await p.waitForTimeout(300);
     ok(L + 'つなぐ先を選ばずに押すと注意だけ', await p.evaluate(() => window.__toasts.some(t => /候補から選んで/.test(t))));
@@ -238,6 +242,20 @@ const http = require('http'), fs = require('fs'), path = require('path');
     if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'mlk-unlinked-picked.png') });
     await p.evaluate(() => document.querySelector('#mlkUnlModal .mlk-urow [data-u="alias"]').click()); await p.waitForTimeout(900);
     ok(L + '「別名にする」：選んだマスターの別名になる', await p.evaluate(() => (window.__db.synonym_groups || []).some(g => g.field === 'sv' && g.canonical === 'XYZ運送' && (g.aliases || []).includes('ＸＹＺ運送(株)'))), await p.evaluate(() => window.__db.synonym_groups));
+
+    // ［＋ マスターに無い会社なら登録］：名前そのままで登録 → 詳細の行ができ、一覧から消える
+    await p.evaluate(() => document.querySelector('#mlkUnlModal [data-u="tab"][data-v="customer"]').click()); await p.waitForTimeout(200);
+    await p.evaluate(() => document.querySelector('#mlkUnlModal .mlk-urow [data-u="regopen"]').click()); await p.waitForTimeout(200);
+    ok(L + '［＋ マスターに無い会社なら登録］で入力欄（種類＝お客様／代理店・会社名は元の名前）', await p.evaluate(() => { const f = document.querySelector('#mlkUnlModal .mlk-regform'); return !!f && [...f.querySelectorAll('.mlk-reg-kind option')].map(o => o.value).join() === 'customer,agent' && f.querySelector('.mlk-reg-v').value === '新顔商事'; }));
+    if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'mlk-unlinked-reg.png') });
+    await p.evaluate(() => document.querySelector('#mlkUnlModal [data-u="regsave"]').click()); await p.waitForTimeout(900);
+    ok(L + '登録：お客様のマスターに入り（詳細の行ができ）一覧から消える', await p.evaluate(() => window.__db.master_votes.some(v => v.field === 'customer' && v.value === '新顔商事') && window.__db.master_details.some(d => d.field === 'customer' && d.value === '新顔商事') && !/新顔商事/.test(document.getElementById('mlkUnlModal').textContent)), await p.evaluate(() => window.__toasts.slice(-3)));
+    // 会社名を直して登録 → 元の書き方を別名にする
+    await p.evaluate(() => document.querySelector('#mlkUnlModal [data-u="tab"][data-v="sv"]').click()); await p.waitForTimeout(200);
+    await p.evaluate(() => document.querySelector('#mlkUnlModal .mlk-urow [data-u="regopen"]').click()); await p.waitForTimeout(200);
+    await p.fill('#mlkUnlModal .mlk-reg-v', 'ニュー物流');
+    await p.evaluate(() => document.querySelector('#mlkUnlModal [data-u="regsave"]').click()); await p.waitForTimeout(1200);
+    ok(L + '会社名を直して登録：直した名前で登録し、元の書き方を別名に', await p.evaluate(() => window.__db.master_votes.some(v => v.field === 'sv' && v.value === 'ニュー物流') && (window.__db.synonym_groups || []).some(g => g.field === 'sv' && g.canonical === 'ニュー物流' && (g.aliases || []).includes('ニュー物流株式会社'))), await p.evaluate(() => [window.__db.synonym_groups, window.__toasts.slice(-3)]));
     ok(L + 'JS エラーなし', errs.length === 0, errs);
     await ctx.close();
   }

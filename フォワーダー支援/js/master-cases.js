@@ -378,6 +378,47 @@
     const b = li.querySelector('.mlk-alias-b'); if (!b) return;
     b.textContent = _aliasLabel(ok ? v : ''); b.title = _aliasTitle(x.name, ok ? v : '');
   }
+  // ［＋ マスターに無い会社なら登録］（2026-12 ユーザー依頼）：つながっていない名前が、どのマスターにも無い会社のこともある。
+  //   その場で種類（お客様の欄＝お客様／代理店、サブコンの欄＝サブコン／代理店）と会社名を決めて登録する。
+  //   登録すると master_details の行ができ、サーバーのしかけ（mcl）が同じ名前の案件を自動でつなぐ。
+  //   会社名を直したときは、元の書き方を別名にしてつなぐ（管理者）。承認制のメンバーは申請（承認されると同じ名前の案件がつながる）。
+  let _regKey = '';
+  const _rk = x => x.role + '|' + x.name;
+  const _needReq = () => typeof window.statsIsApprovalOn === 'function' && window.statsIsApprovalOn();
+  const _isMasterName = (f, v) => typeof window.statsMasterState === 'function' ? window.statsMasterState(f, v) === 'master' : !!(typeof window.mdGet === 'function' && window.mdGet(f, v));
+  function _regFormHtml(x) {
+    const kinds = x.role === 'customer' ? ['customer', 'agent'] : ['sv', 'agent'];
+    const req = _needReq();
+    return `<div class="mlk-regform" role="group" aria-label="「${esc(x.name)}」をマスターに登録">` +
+      `<label>種類 <select class="mlk-reg-kind">${kinds.map(k => `<option value="${k}">${esc(KIND_LABEL[k])}</option>`).join('')}</select></label>` +
+      `<label class="mlk-reg-name">会社名 <input class="mlk-reg-v" value="${esc(x.name)}" aria-label="登録する会社名"></label>` +
+      `<span class="mlk-reg-acts"><button type="button" class="mlk-btn is-pri" data-u="regsave">${req ? '📨 申請する' : '登録する'}</button><button type="button" class="mlk-btn is-text" data-u="regclose">やめる</button></span>` +
+      `<small>${req ? '申請すると、管理者が承認したときにマスターに入り、この名前の案件（' + x.n + ' 件）も自動でつながります。会社名を直したときは、承認のあとで元の書き方を別名にすると案件もつながります。'
+        : '登録すると、この名前の案件（' + x.n + ' 件）は自動でこの会社につながります。会社名を直したとき（例：（株）を取る）は、元の書き方「' + esc(x.name) + '」を別名にしてつなぎます。'}</small></div>`;
+  }
+  async function _regSave(li, x) {
+    const kind = li.querySelector('.mlk-reg-kind').value;
+    const v = (li.querySelector('.mlk-reg-v').value || '').trim();
+    if (!v) { toast('会社名を入れてください', 'warn'); li.querySelector('.mlk-reg-v').focus(); return false; }
+    if (_isMasterName(kind, v)) { toast('「' + v + '」はもう' + KIND_LABEL[kind] + 'のマスターにあります。左の欄で選んでつないでください', 'info', 5000); return false; }
+    if (_needReq()) {
+      if (typeof window.statsMasterRequest !== 'function') return false;
+      const ok = await window.statsMasterRequest(kind, v, '', { note: 'つながっていない名前から（見積・進行の「' + x.name + '」' + x.n + ' 件）' });
+      return ok ? 'requested' : false;
+    }
+    if (typeof window.statsEnsureMaster !== 'function') return false;
+    await window.statsEnsureMaster(kind, v);
+    if (typeof window.mdLoadCloud === 'function') await window.mdLoadCloud();
+    if (!_isMasterName(kind, v)) { toast('マスターに登録できませんでした', 'warn'); return false; }
+    if (v !== x.name && typeof window.synAddAliasesMany === 'function') {
+      const r = await window.synAddAliasesMany(kind, [{ canonical: v, aliases: [x.name] }]);
+      if (!r || !r.added) toast('「' + v + '」は登録しましたが、「' + x.name + '」を別名にできませんでした。左の欄で「' + v + '」を選んでつないでください', 'warn', 7000);
+    }
+    if (typeof window.arRefreshDatalist === 'function') window.arRefreshDatalist();
+    if (typeof window.statsRefreshMasterList === 'function') window.statsRefreshMasterList();
+    toast('＋ 「' + v + '」を' + KIND_LABEL[kind] + 'のマスターに登録しました（' + x.n + ' 件の案件もつながります）', 'success', 4500);
+    return 'added';
+  }
   function renderUnl(keepFocus) {
     const body = document.getElementById('mlkUnlBody'); if (!body) return;
     if (!_unl) { body.innerHTML = '<p class="mlk-note">⚠️ 読み込めませんでした（docs/sql/master-case-links.sql が未実行かもしれません）。</p>'; return; }
@@ -385,14 +426,18 @@
     const n = r => _unl.filter(x => x.role === r).length;
     const list = _unl.filter(x => x.role === _uTab && (!q || String(x.name).toLowerCase().includes(q)));
     const opts = _masterOpts(_uTab);
+    if (_regKey && !list.some(x => _rk(x) === _regKey)) _regKey = '';
     const dl = 'mlkUnlDl-' + _uTab;
     const rows = list.slice(0, 200).map((x, i) => `<li class="mlk-urow" data-i="${_unl.indexOf(x)}"><div class="mlk-uname"><b>${esc(x.name)}</b><small>${x.n} 件の${x.preset_ids.length && x.job_ids.length ? '見積・進行' : x.job_ids.length ? '進行' : '見積'}</small></div>` +
       `<input class="mlk-upick" list="${dl}" placeholder="つなぐ先のマスターを選ぶ" aria-label="「${esc(x.name)}」のつなぐ先">` +
       `<button type="button" class="mlk-btn" data-u="link" title="今ある ${x.n} 件だけを、選んだマスターにつなぎます（同じ書き方の新しい案件は自動ではつながりません）">この ${x.n} 件だけつなぐ</button>` +
-      `<button type="button" class="mlk-btn is-pri mlk-alias-b" data-u="alias" title="${esc(_aliasTitle(x.name, ''))}">${esc(_aliasLabel(''))}</button></li>`).join('');
+      `<button type="button" class="mlk-btn is-pri mlk-alias-b" data-u="alias" title="${esc(_aliasTitle(x.name, ''))}">${esc(_aliasLabel(''))}</button>` +
+      `<button type="button" class="mlk-btn is-text mlk-reg-b" data-u="regopen" aria-expanded="${_regKey === _rk(x)}" title="マスターにまだ無い会社なら、ここで登録${_needReq() ? 'を申請' : ''}できます">＋ マスターに無い会社なら${_needReq() ? '登録を申請' : '登録'}</button>` +
+      (_regKey === _rk(x) ? _regFormHtml(x) : '') + `</li>`).join('');
     body.innerHTML = '<div class="mlk-lead"><p>見積・進行に書いてある名前のうち、マスターに無いものです。右の欄で<b>つなぐ先のマスター</b>を選んでから、ボタンを押してください。</p>' +
       '<ul><li><b>［〇〇の別名にする（名寄せ）］</b>…「この名前は〇〇と同じ会社」とチームで覚えます（<b>名寄せ</b>＝書き方のちがう名前を 1 社にまとめること）。今ある案件も、これから同じ書き方で入る案件も、自動で〇〇につながります。<b>同じ会社なら、こちらがおすすめ</b>です。</li>' +
-      '<li><b>［この N 件だけつなぐ］</b>…今ある案件だけをつなぎます。名前の書き方はそのまま（覚えない）ので、同じ書き方の新しい案件は自動ではつながりません。</li></ul></div>' +
+      '<li><b>［この N 件だけつなぐ］</b>…今ある案件だけをつなぎます。名前の書き方はそのまま（覚えない）ので、同じ書き方の新しい案件は自動ではつながりません。</li>' +
+      '<li><b>［＋ マスターに無い会社なら登録］</b>…どのマスターにも無い会社なら、その場で登録できます。登録すると、この名前の案件は自動でつながります。</li></ul></div>' +
       `<div class="mlk-tools"><span class="mlk-seg" role="group"><button type="button" class="mlk-seg-b${_uTab === 'customer' ? ' is-on' : ''}" data-u="tab" data-v="customer">お客様の欄 ${n('customer')}</button><button type="button" class="mlk-seg-b${_uTab === 'sv' ? ' is-on' : ''}" data-u="tab" data-v="sv">サブコンの欄 ${n('sv')}</button></span>` +
       `<input type="search" class="mlk-q mlk-uq" placeholder="名前で探す" value="${esc(_uq)}" aria-label="名前で探す"></div>` +
       `<datalist id="${dl}">${opts.map(o => `<option value="${esc(o.value)}">${esc(KIND_LABEL[o.field])}</option>`).join('')}</datalist>` +
@@ -408,6 +453,18 @@
     if (k === 'tab') { _uTab = b.dataset.v; return renderUnl(); }
     const li = b.closest('.mlk-urow'); if (!li) return;
     const x = _unl[+li.dataset.i]; if (!x) return;
+    if (k === 'regopen') { _regKey = _regKey === _rk(x) ? '' : _rk(x); renderUnl(); const f = document.querySelector('#mlkUnlModal .mlk-reg-v'); if (f) f.focus(); return; }
+    if (k === 'regclose') { _regKey = ''; return renderUnl(); }
+    if (k === 'regsave') {
+      if (!_c()) return;
+      b.disabled = true;
+      const r = await _regSave(li, x);
+      b.disabled = false;
+      if (!r) return;
+      _regKey = '';
+      if (r === 'requested') return renderUnl();
+      await loadUnlinked(true); renderUnl(); _paint(_unl); return;
+    }
     const pick = (li.querySelector('.mlk-upick').value || '').trim();
     const tgt = _masterOpts(x.role).find(o => o.value === pick);
     if (!tgt) { toast('つなぐ先のマスターを、候補から選んでください', 'warn'); li.querySelector('.mlk-upick').focus(); return; }
