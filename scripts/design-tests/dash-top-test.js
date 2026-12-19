@@ -114,6 +114,18 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.fill('#qpdFilterPol', 'TOKYO'); await p.waitForTimeout(500);
   ok('積み地で絞ると 1 件・件数バッジ', (await cardsN()) === 1 && await p.evaluate(() => document.getElementById('dtFilterN').textContent === '1'), await cardsN());
   await shot('filter');
+  ok('🔎 積み地の条件が「絞り込み中」のチップに出る', await p.evaluate(() => { const b = document.querySelector('#dtSelTags [data-dt-advx="qpdFilterPol"]'); return !!b && /積み地：TOKYO/.test(b.textContent) && !document.getElementById('dtSelTags').hidden; }));
+  if (!(await vis('#qpdFilterCarrier'))) { await p.click('#dtFilterMoreBtn'); await p.waitForTimeout(150); }
+  await p.fill('#qpdFilterCarrier', 'ONE'); await p.waitForTimeout(400);
+  if (await vis('#dtFilterPop')) { await p.click('#dtFilterPop .dt-primary'); await p.waitForTimeout(200); }
+  await shot('chips');
+  ok('🔎 2 つめ（船会社）もチップに出る・まとめて外すのは既存の［✕ 絞り込みをすべて解除］', await p.evaluate(() => /船会社：ONE/.test(document.getElementById('dtSelTags').textContent) && !document.getElementById('qpdResetAll').hidden));
+  await p.evaluate(() => document.querySelector('#dtSelTags [data-dt-advx="qpdFilterCarrier"]').click()); await p.waitForTimeout(400);
+  ok('🔎 チップの ✕ で船会社の欄が空に戻り、積み地のチップは残る', await p.evaluate(() => document.getElementById('qpdFilterCarrier').value === '' && !document.querySelector('#dtSelTags [data-dt-advx="qpdFilterCarrier"]') && !!document.querySelector('#dtSelTags [data-dt-advx="qpdFilterPol"]')));
+  await p.evaluate(() => { const e = document.getElementById('qpdFilterCarrier'); e.value = 'ONE'; e.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(400);
+  await p.evaluate(() => document.getElementById('qpdResetAll').click()); await p.waitForTimeout(400);
+  ok('🔎［✕ 絞り込みをすべて解除］で 12 件に戻りチップが消える', (await cardsN()) === 12 && await p.evaluate(() => document.getElementById('dtSelTags').hidden && document.getElementById('qpdFilterPol').value === ''), await cardsN());
+  if (!(await vis('#dtFilterPop'))) { await p.click('#dtFilterBtn'); await p.waitForTimeout(200); }
   await p.fill('#qpdFilterPol', ''); await p.waitForTimeout(300);
   // 👤 担当者（作成・更新した人）
   ok('担当者のチップ：すべて・自分（あなた）が先頭・田中 2', await vis('#dtFilterPop #dtPersonChips') && await p.evaluate(() => { const b = [...document.querySelectorAll('#dtPersonChips [data-dt-person]')]; return b.length >= 3 && b[0].textContent === 'すべて' && b[0].getAttribute('aria-pressed') === 'true' && /あなた/.test(b[1].textContent) && b.some(x => /田中/.test(x.textContent) && x.querySelector('.dt-pern').textContent === '2'); }));

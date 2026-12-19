@@ -3129,6 +3129,8 @@
       else if (a === 'reload') { pendFlush(); reload(); }
       else if (a === 'manual') { TAB.hmore = false; manualOpen({ cust: '' }); }
       else if (a === 'help') { if (TAB.hmore) { TAB.hmore = false; renderTab(); } const l = root.querySelector('.opt-lead'); if (l) { l.hidden = !l.hidden; b.setAttribute('aria-expanded', String(!l.hidden)); } }
+      else if (a === 'chipx') { chipOff(b.dataset.k); renderTab(); }
+      else if (a === 'chipclr') { ['f', 'src', 'dir', 'who', 'due', 'q', 'sort'].forEach(chipOff); renderTab(); }
       else if (a === 'fs') { TAB.fsOpen = !TAB.fsOpen; renderTab(); }
       else if (a === 'fsclose') { TAB.fsOpen = false; renderTab(); }
       else if (a === 'qopen') { TAB.qOpen = !TAB.qOpen; renderTab(); if (TAB.qOpen) { const qi = $('optQ'); if (qi) qi.focus(); } }
@@ -3207,6 +3209,28 @@
       '<button type="button" class="opt-q-btn" data-opt="qopen" aria-label="検索" title="検索">🔍</button>' +
       '<input type="search" id="optQ" class="opt-q" placeholder="🔍 案件名・お客様・基幹 ID・作業名" value="' + esc(TAB.q) + '" aria-label="検索">' +
       (isCal ? '' : '<label class="opt-sort"><select id="optSort" aria-label="並び順">' + SORTS.map(s => '<option value="' + s[0] + '"' + (TAB.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>').join('') + '</select></label>') + '</div>';
+  }
+  // 🔎 いまかけている絞り込みをチップで見せる（✕ で 1 つずつ外す・2 つ以上で［すべて解除］）。一覧以外の表示は種類・方向・検索だけ効くので、それだけ出す
+  function chipsBar(all0, narrow) {
+    const lab = (arr, v) => { const o = arr.find(x => x[0] === v); return o ? o[1] : v; };
+    const c = [];
+    if (TAB.view === 'list' && TAB.f && TAB.f !== 'active') c.push(['f', '表示', (FILTERS.find(x => x[0] === TAB.f) || [, TAB.f])[1].replace('📅 ', '')]);
+    if (TAB.src) c.push(['src', '種類', lab(SRCS, TAB.src)]);
+    if (TAB.dir) c.push(['dir', '方向', lab(DIR_F, TAB.dir)]);
+    if (!narrow && TAB.who) c.push(['who', '担当', lab(whoOpts(all0), TAB.who).replace(/^👤 /, '').replace(/（\d+）$/, '')]);
+    if (!narrow && TAB.due) c.push(['due', '期限', lab(DUE_F, TAB.due)]);
+    if (TAB.q.trim()) c.push(['q', '検索', '「' + TAB.q.trim() + '」']);
+    if (!narrow && TAB.view === 'list' && TAB.sort !== 'due') c.push(['sort', '並び', lab(SORTS, TAB.sort)]);
+    if (!c.length) return '';
+    return '<div class="opt-chips" role="group" aria-label="いまの絞り込み"><span class="opt-chips-l">🔎 絞り込み中</span>' +
+      c.map(x => '<button type="button" class="opt-chip opt-chip-' + x[0] + '" data-opt="chipx" data-k="' + x[0] + '" title="この条件を外す" aria-label="' + esc(x[1] + '：' + x[2]) + ' を外す"><span class="opt-chip-k">' + esc(x[1]) + '：</span>' + esc(x[2]) + '<span class="opt-chip-x" aria-hidden="true">✕</span></button>').join('') +
+      (c.length > 1 ? '<button type="button" class="opt-chips-clr" data-opt="chipclr">すべて解除</button>' : '') + '</div>';
+  }
+  function chipOff(k) {
+    if (k === 'f') TAB.f = 'active';
+    else if (k === 'q') { TAB.q = ''; TAB.qOpen = false; }
+    else if (k === 'sort') TAB.sort = 'due';
+    else if (k in TAB) TAB[k] = '';
   }
   // 同じ見積から作った進行（分納）が 2 件以上あるときは、見積の見出しの下にまとめて並べる（並びの位置＝最初に出てきた分納）
   function rowsHtml(list, today) {
@@ -3410,7 +3434,7 @@
       tile('done', '完了', g.done.length, 'is-done o-done') + '</div>';
     const isCal = TAB.view === 'cal', isTree = TAB.view === 'tree', isWeek = TAB.view === 'week', isLoad = TAB.view === 'load';
     if (isCal) TAB.cal = 'month';
-    h += filterBar(all0, isCal || isTree || isWeek || isLoad);
+    h += filterBar(all0, isCal || isTree || isWeek || isLoad) + chipsBar(all0, TAB.view !== 'list');
     if ((TAB.loading || JOBS.loading) && !all0.length) h += '<div class="opt-empty">読み込み中…</div>';
     else if (!all0.length) h += '<div class="opt-empty">まだ進行はありません。<br><small>見積ダッシュボードで案件のステータスを「受注」にするか、［＋ 進行を作る］でスポット・レギュラーの進行を作ってください。</small><br>' +
       (canNew ? '<button type="button" class="opt-btn opt-btn-pri" data-opt="new">＋ 進行を作る</button> ' : '') + '<button type="button" class="opt-btn opt-btn-pri" data-opt="dash">💼 見積ダッシュボードへ</button></div>';

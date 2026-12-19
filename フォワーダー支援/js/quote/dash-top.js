@@ -231,8 +231,9 @@
 
   // ---- タグ ----
   function onTagClick(e) {
-    const t = e.target.closest('[data-dt-tag],[data-dt-tagx],[data-dt-mode],[data-dt-tagclear],[data-dt-tagall],[data-dt-custx],[data-dt-perx],[data-dt-prx]'); if (!t) return;
+    const t = e.target.closest('[data-dt-tag],[data-dt-tagx],[data-dt-mode],[data-dt-tagclear],[data-dt-tagall],[data-dt-custx],[data-dt-perx],[data-dt-prx],[data-dt-advx]'); if (!t) return;
     e.stopPropagation();
+    if (t.dataset.dtAdvx) { const el = $(t.dataset.dtAdvx); if (el) { el.value = ''; el.classList.remove('dt-open'); } if (typeof window.qpdApplyAdv === 'function') window.qpdApplyAdv(); schedule(); return; }
     if (t.dataset.dtPrx != null) { if (typeof window.cloudFilterPrio === 'function') window.cloudFilterPrio(''); return; }
     if (t.dataset.dtPerx != null) { if (typeof window.cloudFilterPerson === 'function') window.cloudFilterPerson(''); return; }
     if (t.dataset.dtCustx != null) { if (typeof window.qpdFilterCustomer === 'function') window.qpdFilterCustomer(''); return; }
@@ -255,18 +256,23 @@
       chip(1) + chip(2) + chip(3) + chip(0) +
       (ps.any ? '' : '<span class="dt-pr-hint">案件の「⋯」から 高・中・低 を付けられます（自分だけ）</span>');
   }
+  const ADV = [['qpdFilterMode', '輸送モード'], ['qpdFilterInco', 'インコタームズ'], ['qpdFilterPol', '積み地'], ['qpdFilterPod', '揚げ地'], ['qpdFilterCarrier', '船会社']];
   function renderSelTags() {
     const st = window.cloudTagState(), box = $('dtSelTags'); if (!box) return;
     const ps = typeof window.cloudPersonState === 'function' ? window.cloudPersonState() : { sel: '' };
     const pr = typeof window.cloudPrioState === 'function' ? window.cloudPrioState().sel : '';
-    box.hidden = !st.tags.length && !st.customer && !ps.sel && !pr;
-    const custChip = (st.customer || ps.sel || pr ? '<span class="dt-seltags-l">絞り込み中</span>' : '') +
+    // 🔎 絞り込み（輸送モード・インコタームズ・積み地・揚げ地・船会社）もチップで見せる（✕ で外す）
+    const adv = ADV.map(a => { const e = $(a[0]); return [a[0], a[1], e ? String(e.value || '').trim() : '']; }).filter(a => a[2]);
+    const nAll = st.tags.length + (st.customer ? 1 : 0) + (ps.sel ? 1 : 0) + (pr ? 1 : 0) + adv.length;
+    box.hidden = !nAll;
+    const custChip = (st.customer || ps.sel || pr || adv.length ? '<span class="dt-seltags-l">絞り込み中</span>' : '') +
+      adv.map(a => '<button type="button" class="dt-tagchip is-on" data-dt-advx="' + a[0] + '" title="外す">' + a[1] + '：' + esc(a[2]) + ' ✕</button>').join('') +
       (pr ? '<button type="button" class="dt-tagchip is-on" data-dt-prx title="外す">優先度：' + PRIO_LAB[pr] + ' ✕</button>' : '') +
       (st.customer ? '<button type="button" class="dt-tagchip is-on" data-dt-custx title="外す">お客様：' + esc(st.customer) + ' ✕</button>' : '') +
       (ps.sel ? '<button type="button" class="dt-tagchip is-on" data-dt-perx title="外す">担当者：' + esc(ps.selName) + ' ✕</button>' : '');
     box.innerHTML = custChip + (st.tags.length ? '<span class="dt-seltags-l">タグ</span>' + st.tags.map(t => '<button type="button" class="dt-tagchip is-on" data-dt-tagx="' + esc(t) + '" title="外す">🏷 ' + esc(t) + ' ✕</button>').join('') +
       (st.tags.length > 1 ? '<span class="dt-seltags-m">' + (st.mode === 'or' ? 'どれか含む' : 'すべて含む') + '</span>' : '') +
-      '<button type="button" class="dt-link" data-dt-tagclear>すべて外す</button>' : '');
+      '<button type="button" class="dt-link" data-dt-tagclear>すべて外す</button>' : '');   // 全部まとめて外すのは下の［✕ 絞り込みをすべて解除］（#qpdResetAll）
     const n = $('dtTagN'); if (n) { n.hidden = !st.tags.length; n.textContent = st.tags.length; }
   }
   function renderTagPop(keepFocus) {

@@ -348,3 +348,15 @@ body.opm-open .opm-ms-overlay .opm-ms-items { width: auto; flex: 1 1 auto; }
 #opmModal .opm-drawer .opm-dl-row > .opm-dl-link { grid-area: link; }
 #opmModal .opm-drawer .opm-dl-row > .opm-step-more { grid-area: x; }
 #opmModal .opm-drawer .opm-dl-row > .opm-dl-cand, #opmModal .opm-drawer .opm-dl-row > .opm-ai-pop { grid-column: 2 / -1; }
+
+/* 🔎 いまの絞り込みをチップで見せる（ops-progress.js chipsBar・✕ で外す） */
+#tab-ops .opt-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 12px; }
+#tab-ops .opt-chips-l { font-size: 12px; font-weight: 700; color: var(--text-muted, #667085); margin-right: 2px; }
+#tab-ops .opt-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 6px 0 10px; border: 1px solid #b6c8ea; border-radius: 999px; background: #eef3fc; color: #1d3f7a; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; max-width: 100%; }
+#tab-ops .opt-chip:hover { background: #dfe8f8; border-color: #8eaadf; }
+#tab-ops .opt-chip-k { font-weight: 400; color: #4a6396; }
+#tab-ops .opt-chip-x { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 2px; border-radius: 50%; font-size: 11px; color: #4a6396; }
+#tab-ops .opt-chip:hover .opt-chip-x { background: #fff; color: #b42318; }
+#tab-ops .opt-chips-clr { min-height: 30px; padding: 0 8px; border: 0; background: none; color: var(--accent, #2f5fb3); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+@media (max-width: 600px) { #tab-ops .opt-chip, #tab-ops .opt-chips-clr { min-height: 36px; } #tab-ops .opt-chip { overflow: hidden; text-overflow: ellipsis; } }
+@media print { #tab-ops .opt-chips { display: none !important; } }
