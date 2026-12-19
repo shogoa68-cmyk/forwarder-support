@@ -2003,6 +2003,8 @@
         kind: (f['qf-inq-kind'] || '').trim(), channel: (f['qf-inq-channel'] || '').trim(), spec: (f['qf-inq-spec'] || '').trim(),
         mode: _caseModeStr(p, f, isCloud),
         pol: String((isCloud && p.pol) || f.z2Pol || '').split(',')[0].trim(), pod: String((isCloud && p.pod) || f.z2Pod || '').split(',')[0].trim(),
+        // 営業資料（js/sales-kit.js）用：品名・輸出入の向き・依頼を受けた日
+        cargo: String(f['cond-cargo'] || '').trim(), dir: String(f['cond-direction'] || '').trim(), received: String(f['qf-received'] || '').trim(),
         rows,
       });
     };
@@ -2061,6 +2063,7 @@
       modes: tally(all, c => c.mode), routes: tally(all, c => c.pol && c.pod ? c.pol + ' → ' + c.pod : ''),
       persons: tally(all, c => c.person), items: itemList,
       recent: all.slice().sort((a, b) => b.ts - a.ts).slice(0, 8).map(c => ({ id: c.id, status: c.status, name: c.name, ref: c.ref, ts: c.ts, margin: c.margin })),
+      cases: all,   // 案件 1 件ずつ（営業資料 js/sales-kit.js が使う。読み取りのみ）
     };
     _profCache = { k: ck, at: Date.now(), v };
     return v;
