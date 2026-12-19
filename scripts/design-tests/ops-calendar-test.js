@@ -122,7 +122,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const { ctx, p, errs } = await open();
   const iso = n => p.evaluate(n => window.__iso(n), n);
   await p.evaluate(() => window.opsGoTab('active')); await p.waitForTimeout(800);
-  ok('進行管理に［📅 週｜🗓 月｜☰ 一覧｜🌳 系譜］の切り替え', await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-view [data-opt="view"]')].map(b => b.dataset.v).join() === 'week,cal,list,tree'));
+  ok('進行管理に［📅 週｜🗓 月｜☰ 一覧｜🌳 系譜｜👥 負担］の切り替え', await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-view [data-opt="view"]')].map(b => b.dataset.v).join() === 'week,cal,list,tree,load'));
   // Design 61：開いたら必ず「週」（今日から 7 日）
   ok('開いたら「📅 週」・今日から 7 日（今日がいちばん左）', await p.evaluate(t0 => { const d = [...document.querySelectorAll('#opsRoot .owk-day')]; return document.querySelector('#opsRoot [data-opt="view"][data-v="week"]').classList.contains('is-on') && d.length === 7 && d[0].dataset.day === t0 && d[0].classList.contains('is-today'); }, await p.evaluate(() => window.__iso(0))));
   {
