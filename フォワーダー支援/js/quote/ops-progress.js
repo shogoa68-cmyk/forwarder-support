@@ -746,7 +746,7 @@
     // ---- Design 61 段階 2：左＝☑ 作業／右＝状況の列（🏐 ボール・📅 予定・✉️ メール・チャット）----
     const ptab = _cur.ptab || 'work';
     const mailN = typeof window.opsMailCount === 'function' ? window.opsMailCount(curTarget()) : 0;
-    { const hc = $('opmHeadChat'); if (hc) { const t = curTarget(), ok = !!t && typeof window.opsMailBarHtml === 'function'; hc.hidden = !ok; if (ok) { hc.dataset.t = t; hc.dataset.title = $('opmSub').textContent || ''; const n = $('opmChatN'); if (n) n.textContent = mailN ? ' ' + mailN : ''; } } }
+    { const hc = $('opmHeadChat'); if (hc) { const t = curTarget(), ok = !!t && typeof window.opsMailBarHtml === 'function'; hc.hidden = !ok; if (ok) { hc.dataset.t = t; hc.dataset.title = $('opmSub').textContent || ''; const n = $('opmChatN'); if (n) n.textContent = mailN ? ' ' + mailN : ''; const dr = draftHas(t); hc.classList.toggle('has-draft', dr); let ds = hc.querySelector('.opt-chat-dr'); if (dr && !ds) { ds = document.createElement('span'); ds.className = 'opt-chat-dr'; ds.textContent = '📝 下書き'; hc.appendChild(ds); } else if (!dr && ds) ds.remove(); hc.title = 'この案件のメールとチャットを開く' + (dr ? '・書きかけのメールの下書きがあります' : ''); } } }
     let side = '';
     if (sm.core) side += '<section class="opm-sbox opm-ball" role="status" aria-label="ボール"><h5 class="opm-sbox-h">🏐 ボールは相手側</h5>' +
       '<button type="button" class="opm-ball-go" data-opm="card" data-id="' + esc(sm.core.id) + '" title="この作業のカードを開く"><b>' + esc(ballOf(sm.core, curCustomer())) + '</b> ・ 「' + esc(stripLeg(sm.core.l)) + '」</button>' +
@@ -766,7 +766,7 @@
       '<input type="text" id="opmAddIn" maxlength="60" placeholder="作業を追加（例：保険の手配）"><button type="button" class="opm-btn" data-opm="add">＋ 追加</button><button type="button" class="opm-link" data-opm="addclose" aria-label="追加の欄を閉じる">閉じる</button></div>' +
       '<small class="opm-add-hint">外部＝お客様・サブコンがする作業（こちらは確認するだけ）／イレギュラー＝予定外に発生した作業</small>';
     h += '<div class="opm-ptabs" role="tablist" aria-label="表示の切り替え">' +
-      [['work', '☑ 作業'], ['plan', '📅 予定'], ['mail', '💬 チャット' + (mailN ? ' ' + mailN : '')]].map(t => t[0] === 'mail'
+      [['work', '☑ 作業'], ['plan', '📅 予定'], ['mail', '💬 チャット' + (mailN ? ' ' + mailN : '') + (draftHas(curTarget()) ? ' 📝' : '')]].map(t => t[0] === 'mail'
         // スマホの 3 つ目のタブ：押すとすぐチャットの画面を開く（2026-12・以前は「✉️ N」で、押すと小さな箱が出るだけだった）
         ? '<button type="button" class="opm-ptab opm-ptab-chat" data-omc="open" data-t="' + esc(curTarget() || '') + '" data-title="' + esc($('opmSub').textContent || '') + '" data-v="mail" title="この案件のメールとチャットを開く">' + t[1] + '</button>'
         : '<button type="button" role="tab" class="opm-ptab' + (ptab === t[0] ? ' is-on' : '') + '" data-opm="ptab" data-v="' + t[0] + '" aria-selected="' + (ptab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>';
@@ -1829,10 +1829,13 @@
   }
   const chatN = x => (x && x.key && CHC.map.get(x.key)) || 0;
   // 一覧の行：押すとチャットの画面がすぐ開く札（メールもチャットも無い案件には出さない）
+  // 📝 書きかけのメールの下書きがある案件（ops-mail-drafts.js・ほかの端末で書いたものも・2026-12）
+  const draftHas = t => !!t && !!window.OpsMailDrafts && window.OpsMailDrafts.has(t);
   function chatChipHtml(x) {
-    const n = chatN(x); if (!n) return '';
-    return '<button type="button" class="opt-chat" data-omc="open" data-t="' + esc(x.key) + '" data-title="' + esc(x.title || '') + '" title="この案件のメールとチャットを開く（' + n + ' 件）">💬 チャット ' + n + '</button>';
+    const n = chatN(x), dr = draftHas(x && x.key); if (!n && !dr) return '';
+    return '<button type="button" class="opt-chat' + (dr ? ' has-draft' : '') + '" data-omc="open" data-t="' + esc(x.key) + '" data-title="' + esc(x.title || '') + '" title="この案件のメールとチャットを開く' + (n ? '（' + n + ' 件）' : '') + (dr ? '・書きかけのメールの下書きがあります' : '') + '">💬 チャット' + (n ? ' ' + n : '') + (dr ? '<span class="opt-chat-dr">📝 下書き</span>' : '') + '</button>';
   }
+  { let tm = null; document.addEventListener('opsmaildrafts', () => { clearTimeout(tm); tm = setTimeout(() => { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest && a.closest('#tab-ops')) return; renderTab(true); }, 400); }); }
   window.opsChatCountReload = () => chatCountLoad(true);   // 試験・新しいメールのあと
   // 一覧の行の札：案件＝保存したリンクの数＋ファイル、見積なしの進行＝data.ws のリンク＋ファイル
   function wsChipHtml(x) {
