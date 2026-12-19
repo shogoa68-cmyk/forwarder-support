@@ -1,0 +1,33 @@
+/* master-grow.css — マスター詳細の「💡 見積・メールから埋められる候補」（js/master-grow.js） */
+#mdDetailModal .mg-box { border: 1px solid #f0d98a; background: #fffbea; border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; font-size: 13px; }
+#mdDetailModal .mg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#mdDetailModal .mg-title { color: #7a5b00; }
+#mdDetailModal .mg-toggle { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 600; color: #6b4f00; cursor: pointer; text-align: left; }
+#mdDetailModal .mg-toggle b { font-size: 15px; }
+#mdDetailModal .mg-caret { font-size: 11px; margin-left: 2px; }
+#mdDetailModal .mg-all { margin-left: auto; }
+#mdDetailModal .mg-note { margin: 2px 0 6px; color: #6b6b6b; font-size: 12px; }
+#mdDetailModal .mg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+#mdDetailModal .mg-item { display: grid; grid-template-columns: 22px 9em 1fr auto; grid-template-areas: "ic what val acts" ". . src acts"; align-items: center; gap: 0 8px;
+  background: #fff; border: 1px solid #efe6c4; border-radius: 6px; padding: 6px 8px; }
+#mdDetailModal .mg-item.mg-hidden { display: none; }
+#mdDetailModal .mg-ic { grid-area: ic; }
+#mdDetailModal .mg-what { grid-area: what; color: #555; font-size: 12px; }
+#mdDetailModal .mg-val { grid-area: val; font-weight: 600; word-break: break-word; }
+#mdDetailModal .mg-src { grid-area: src; color: #8a8a8a; font-size: 11px; }
+#mdDetailModal .mg-acts { grid-area: acts; display: flex; gap: 6px; }
+#mdDetailModal .mg-add, #mdDetailModal .mg-all, #mdDetailModal .mg-skip, #mdDetailModal .mg-more {
+  font: inherit; font-size: 12px; border-radius: 6px; padding: 4px 10px; cursor: pointer; white-space: nowrap; min-height: 30px; }
+#mdDetailModal .mg-add, #mdDetailModal .mg-all { background: #1f5fae; color: #fff; border: 1px solid #1f5fae; }
+#mdDetailModal .mg-all { background: #fff; color: #1f5fae; }
+#mdDetailModal .mg-skip { background: none; border: 1px solid transparent; color: #777; }
+#mdDetailModal .mg-skip:hover { border-color: #ccc; }
+#mdDetailModal .mg-more { margin-top: 4px; background: none; border: 0; color: #1f5fae; padding: 4px 0; }
+#mdDetailModal .mg-flash { animation: mgFlash 1.6s ease-out; }
+@keyframes mgFlash { 0% { background: #fff3b0; box-shadow: 0 0 0 2px #f5b800; } 100% { background: transparent; box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { #mdDetailModal .mg-flash { animation: none; } }
+@media (max-width: 600px) {
+  #mdDetailModal .mg-item { grid-template-columns: 22px 1fr; grid-template-areas: "ic what" "ic val" "ic src" "ic acts"; gap: 2px 8px; }
+  #mdDetailModal .mg-acts { margin-top: 4px; }
+  #mdDetailModal .mg-add, #mdDetailModal .mg-skip, #mdDetailModal .mg-all { min-height: 40px; padding: 6px 14px; }
+}
