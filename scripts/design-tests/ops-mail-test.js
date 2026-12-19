@@ -632,6 +632,22 @@ const http = require('http'), fs = require('fs'), path = require('path');
       await P.fill('#omcComp [data-cf="body"]', '下書きのテスト'); await P.waitForTimeout(100);
       await C('#omcComp .omc-comp-acts [data-omc="cdraft"]'); await P.waitForTimeout(200);
       ok('Design 62：［下書き］で書く欄を閉じる', await P.evaluate(() => document.getElementById('omcComp').hidden));
+      // 📝 下書きを見つけやすく（2026-12）：一覧の上の帯・元のメールの札・読む欄のボタン・別のメールに返信するときは確かめる
+      ok('下書き：一覧のいちばん上に「📝 下書き」の帯（相手・件名・［続きを書く］［捨てる］）', await P.evaluate(() => { const b = document.querySelector('#omcIdx > .omc-draft-bar'); return !!b && b === document.getElementById('omcIdx').firstElementChild && /への返信/.test(b.textContent) && !!b.querySelector('[data-omc="dresume"]') && !!b.querySelector('[data-omc="ddrop"]'); }), await T('#omcIdx .omc-draft-bar'));
+      ok('下書き：元のメールの行に「📝 下書き」の札', /下書き/.test(await T('#omcIdx .omc-ix[data-id="W7"] .omc-ix-tag.is-draft') || ''));
+      await C('#omcIdx .omc-ix[data-id="W7"]'); await P.waitForTimeout(200);
+      ok('下書き：元のメールを開くと［📝 下書きの続きを書く］', !!(await P.$('#omcList .omc-m[data-id="W7"] [data-omc="dresume"]')));
+      await C('#omcSides [data-v="all"]'); await P.waitForTimeout(200);
+      await C('#omcIdx .omc-ix[data-id="W1"]'); await P.waitForTimeout(200);
+      await C('#omcList .omc-m[data-id="W1"] [data-omc="reply"]'); await P.waitForTimeout(300);
+      ok('下書き：別のメールで［↩ 返信］すると黙って消さずに確かめる', /書きかけの下書き/.test(await T('.confirm-overlay .confirm-title') || ''), await T('.confirm-overlay'));
+      await C('.confirm-overlay .btn-cancel'); await P.waitForTimeout(250);
+      ok('下書き：［やめる］なら下書きは残る（書く欄は開かない）', await P.evaluate(() => document.getElementById('omcComp').hidden && !!document.querySelector('#omcIdx .omc-draft-bar') && JSON.parse(localStorage.getItem('omcDrafts_v1') || '{}')['q:B1'].k === 'r:W7'));
+      await C('#omcIdx .omc-draft-bar [data-omc="dresume"]'); await P.waitForTimeout(300);
+      ok('下書き：帯の［続きを書く］で続きから（帯は隠れる）', (await P.evaluate(() => document.querySelector('#omcComp .omc-ed').innerText.trim())) === '下書きのテスト' && !(await P.$('#omcIdx .omc-draft-bar')));
+      if (process.env.DRAFTSHOT) { await C('#omcComp .omc-comp-acts [data-omc="cdraft"]'); await P.waitForTimeout(250); await P.locator('#omcModal .omc-box').screenshot({ path: process.env.DRAFTSHOT }); await C('#omcIdx .omc-draft-bar [data-omc="dresume"]'); await P.waitForTimeout(300); }
+      await C('#omcComp .omc-comp-acts [data-omc="cdraft"]'); await P.waitForTimeout(200);
+      await C('#omcSides [data-v="sv"]'); await P.waitForTimeout(300);
       await C('#omcList .omc-m[data-id="W7"] [data-omc="reply"]'); await P.waitForTimeout(250);
       ok('Design 62：もう一度［↩ 返信］で下書きの続きから', (await P.evaluate(() => document.querySelector('#omcComp .omc-ed').innerText.trim())) === '下書きのテスト' && (await chipVal(P, 'to')) === 'yamada@cust.jp');
       ok('Design 62：一覧の上に［✉ 新規］・見出しに ⚙', await P.evaluate(() => !!document.querySelector('#omcModal .omc-lhead #omcNewBtn') && !!document.querySelector('#omcModal .omc-head #omcCfg [data-omc="cfg"]')));

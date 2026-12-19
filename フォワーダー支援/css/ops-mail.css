@@ -848,3 +848,21 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 .omc-ben { margin: 6px 0; }
 .omc-ben summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 @media (max-width: 600px) { .omc-lang-seg button { min-height: 44px; } .omc-lang-n { flex-basis: 100%; } }
+
+/* 📝 下書きを見つけやすく（2026-12）：一覧の上の帯・元のメールの札・読む欄の［下書きの続きを書く］ */
+.omc-draft-bar { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-bottom: 1px solid #f5d48a; border-left: 4px solid var(--omc-hot, #b54708); background: var(--omc-hot-50, #fffaeb); }
+.omc-draft-h { font-size: 13px; font-weight: 700; color: var(--omc-hot, #b54708); }
+.omc-draft-h small { margin-left: 4px; font-weight: 600; color: var(--omc-ink-3, #667085); white-space: nowrap; }
+.omc-draft-s { min-width: 0; font-size: 13px; color: var(--omc-ink, #101828); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omc-draft-w { font-size: 11px; color: var(--omc-ink-3, #667085); }
+.omc-draft-b { display: flex; align-items: center; gap: 12px; margin-top: 6px; white-space: nowrap; }
+.omc-draft-b .opm-btn { white-space: nowrap; }
+.omc-ix-tag.is-draft { color: var(--omc-hot, #b54708); background: var(--omc-hot-50, #fffaeb); }
+.omc-ix.has-draft { box-shadow: inset 3px 0 0 var(--omc-hot, #b54708); }
+.omc-reply .omc-draft-go { background: var(--omc-hot, #b54708); border-color: var(--omc-hot, #b54708); color: #fff; }
+@media (max-width: 600px) {
+  .omc-draft-b .opm-btn { min-height: 44px; }
+}
+/* 📝 案件の外にも「下書き」の印（進行管理の一覧の［💬 チャット］・作業カードの見出しの［💬 チャット］） */
+.opt-chat.has-draft, .opm-head-chat.has-draft { border-color: #f5b74f; }
+.opt-chat-dr { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--omc-hot-50, #fffaeb); color: var(--omc-hot, #b54708); font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; }

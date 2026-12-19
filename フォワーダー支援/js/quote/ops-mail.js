@@ -105,10 +105,18 @@
   // 作業カードのスマホのタブ［💬 チャット N］と、上の帯の［💬 チャット N］（2026-12・入り口を分かりやすく）
   function paintTabs(t) {
     const c = CNT.get(t), n = c && c.n ? c.n : 0;
-    document.querySelectorAll('#opmModal .opm-ptab[data-v="mail"]').forEach(b => { if (!b.dataset.t || b.dataset.t === t) b.textContent = '💬 チャット' + (n ? ' ' + n : ''); });
+    const dr = !!window.OpsMailDrafts && window.OpsMailDrafts.has(t);   // 📝 書きかけの下書き（2026-12）
+    document.querySelectorAll('#opmModal .opm-ptab[data-v="mail"]').forEach(b => { if (!b.dataset.t || b.dataset.t === t) b.textContent = '💬 チャット' + (n ? ' ' + n : '') + (dr ? ' 📝' : ''); });
     const hc = document.getElementById('opmHeadChat'), hn = document.getElementById('opmChatN');
-    if (hc && hn && hc.dataset.t === t) hn.textContent = n ? ' ' + n : '';
+    if (hc && hn && hc.dataset.t === t) {
+      hn.textContent = n ? ' ' + n : '';
+      hc.classList.toggle('has-draft', dr);
+      let ds = hc.querySelector('.opt-chat-dr');
+      if (dr && !ds) { ds = document.createElement('span'); ds.className = 'opt-chat-dr'; ds.textContent = '📝 下書き'; hc.appendChild(ds); } else if (!dr && ds) ds.remove();
+    }
   }
+  // 下書きが増えた・消えた（この端末・ほかの端末）：作業カードの［💬 チャット］を描き直す
+  document.addEventListener('opsmaildrafts', () => { const hc = document.getElementById('opmHeadChat'), tb = document.querySelector('#opmModal .opm-ptab[data-v="mail"]'), t = (hc && hc.dataset.t) || (tb && tb.dataset.t); if (t) paintTabs(t); });
   function paintBars(t) { document.querySelectorAll('.omc-bar').forEach(b => { if (b.dataset.t === t) b.innerHTML = barInner(t); }); }
   async function loadCount(t) {
     const c = client(); if (!c || LOADING.has(t)) return;
@@ -264,6 +272,7 @@
       const [bx, ch] = await Promise.all([
         boxQ(cols => c.from('ops_mailboxes').select(cols).eq('target', t).limit(1)),
         chatCols(chatQ),
+        window.OpsMailDrafts ? window.OpsMailDrafts.pull(true).catch(() => false) : null,   // 📝 ほかの端末で書いた下書き（2026-12）
       ]);
       if (S.target !== t) return;
       if (isMissing(bx.error) || isMissing(ch.error)) S.missing = true;
@@ -404,7 +413,9 @@
       let acts = '';
       if (canSend()) {
         const ra = replyAllOf(ml, raCtx());
-        acts += '<div class="omc-reply"><button type="button" class="opm-btn omc-act-pri" data-omc="reply" data-id="' + esc(m.id) + '">↩ 返信</button>' +
+        const dHere = S._dr && S._dr.id === m.id;
+        acts += '<div class="omc-reply">' + (dHere ? '<button type="button" class="opm-btn omc-act-pri omc-draft-go" data-omc="dresume" title="このメールへの書きかけの下書き（' + esc(draftLabel(S._dr.k, S._dr.subject)) + '）を開きます">📝 下書きの続きを書く</button>' : '') +
+          '<button type="button" class="opm-btn' + (dHere ? '' : ' omc-act-pri') + '" data-omc="reply" data-id="' + esc(m.id) + '">↩ 返信</button>' +
           (ra.cc.length ? '<button type="button" class="opm-btn omc-reply-all" data-omc="replyall" data-id="' + esc(m.id) + '" title="差出人を宛先に、ほかの宛先・CC の人を CC に入れます（' + ra.cc.length + ' 人）">↩↩ 全員に返信</button>' : '') +
           '<button type="button" class="opm-btn omc-fwd" data-omc="fwd" data-id="' + esc(m.id) + '" title="このメールを、本文と添付ごとほかの人へ送ります（Outlook の転送と同じ）">➡ 転送</button></div>';
       }
@@ -1383,21 +1394,35 @@
   const ckey = C => C.fw ? 'f:' + C.fw : C.re ? (C.all ? 'a:' : 'r:') + C.re : 'n';
   const fwdSubj = t => { t = String(t || '').trim(); return /^(fw|fwd|ｆｗ)\s*[:：]/i.test(t) ? t : 'FW: ' + t; };
   function compFocus(sel) { setTimeout(() => { const cp = $('omcComp'), f = cp && cp.querySelector(sel); if (!f) return; f.focus(); if (f.isContentEditable) { const r = document.createRange(); r.setStart(f, 0); r.collapse(true); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); } }, 0); }
-  function startComp(reId, all) {
+  async function startComp(reId, all, force) {
     const fwd = all === 'fwd', m = reId ? S.list.find(x => x.id === reId) : null, ml = (m && m.mail) || {};
     const kind = compKind(m ? m.id : '', fwd ? 'fwd' : all);
+    // 同じメールの書く欄をもう開いていれば、そのまま続ける（書いたものを作り直さない）
+    if (S.comp && ckey(S.comp) === kind) { S.det = true; render(true); compFocus('.omc-ed'); return; }
+    // 📝 別のメールの下書き（書いている途中・残したもの・この端末に残したもの）があるときは、黙って消さずに確かめる（2026-12）
+    if (!force) {
+      const sv0 = S.target ? draftsRead()[S.target] : null;
+      const prev = S.comp && S.comp.dirty ? ckey(S.comp) : S.draft ? ckey(S.draft) : sv0 ? sv0.k : '';
+      if (prev && prev !== kind) {
+        const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '書きかけの下書きがあります', lines: ['「' + draftLabel(prev, S.comp && S.comp.dirty ? S.comp.subject : S.draft ? S.draft.subject : sv0 && sv0.subject) + '」の下書きが残っています。', 'ここで新しく書き始めると、この下書きは消えます。残したいときは［やめる］を押して、一覧の上の「📝 下書き」から続きを書いてください。'], okLabel: '下書きを捨てて書く', danger: true }) : window.confirm('書きかけの下書きがあります。捨てて新しく書きますか？');
+        if (!okk) return;
+        clearTimeout(draftTimer);
+        if (S.draft) { attDiscard(S.draft); S.draft = null; }
+        draftDrop();
+      }
+    }
     if (S.comp) attDiscard(S.comp);
     // 📝 下書きを残して閉じたものがあれば、その続きから（同じメールへの返信・同じ新規のとき）
     if (S.draft) {
       const D = S.draft; S.draft = null;
-      if (ckey(D) === kind) {
+      if (ckey(D) === kind || (force && !m && ckey(D) === 'n')) {
         S.comp = D; S.compErr = ''; S.senderEdit = false; S.origOpen = false;
         if (m) S.sel = m.id;
         S.det = true; render(true);
         compFocus('.omc-ed');
         return;
       }
-      attDiscard(D); toast('前の下書きは消しました', 'info');
+      attDiscard(D); if (!force) toast('前の下書きは消しました', 'info');
     }
     const ra = m && all === true ? replyAllOf(ml, raCtx()) : null;
     if (ra && ra.cut) toast('宛先と CC は合わせて ' + SEND_MAX_RCPT + ' 件までのため、' + ra.cut + ' 人を外しました。必要なら入れ替えてください', 'info');
@@ -1419,7 +1444,7 @@
     }
     // 💾 この端末に自動で残した書きかけ（閉じる・画面を閉じるなどで消えたとき）があれば戻す
     const sv = draftsRead()[S.target];
-    if (sv && sv.k === kind) {
+    if (sv && (sv.k === kind || force)) {
       ['to', 'cc', 'bcc', 'toQ', 'ccQ', 'bccQ', 'subject', 'html', 'body', 'side'].forEach(k => { if (sv[k] != null) C[k] = sv[k]; });
       if (sv.lang === 'en' || sv.lang === 'ja') { C.lang = sv.lang; C.langAuto = false; C.langWhy = ''; }
       if (typeof sv.quote === 'boolean') C.quote = sv.quote && !!C.re;
@@ -1445,13 +1470,56 @@
     const all = draftsRead();
     all[S.target] = { k: ckey(C), to: C.to, cc: C.cc, bcc: C.bcc, toQ: C.toQ || '', ccQ: C.ccQ || '', bccQ: C.bccQ || '', subject: C.subject, html: C.html, body: C.body, side: C.side, quote: C.quote, lang: C.langAuto ? undefined : C.lang, att: (C.atts || []).length, at: Date.now() };
     draftsWrite(all);
+    if (window.OpsMailDrafts) window.OpsMailDrafts.put(S.target);   // ☁ ほかの端末でも続きから（2026-12）
   }
-  function draftDrop() { const all = draftsRead(); if (S.target && all[S.target]) { delete all[S.target]; draftsWrite(all); } }
+  function draftDrop() { const all = draftsRead(); if (S.target && all[S.target]) { delete all[S.target]; draftsWrite(all); } if (S.target && window.OpsMailDrafts) window.OpsMailDrafts.drop(S.target); }
   let draftTimer = null;
   function draftSaveSoon() { clearTimeout(draftTimer); const C = S.comp; draftTimer = setTimeout(() => draftStore(C), 800); }
+  // ---- 📝 下書きを見つけやすく（2026-12）：書く欄を閉じている間、一覧の上の帯・元のメールの札・読む欄のボタンで知らせる ----
+  // 下書きの種類の名前（「○○さんへの返信」など）
+  function draftLabel(k, subject) {
+    k = String(k || 'n');
+    const t = k[0], id = k.slice(2), m = id ? S.list.find(x => x.id === id) : null, ml = (m && m.mail) || {};
+    const who = m ? (ml.name || ml.from || '') : '';
+    const what = t === 'f' ? '転送' : t === 'a' ? '全員に返信' : t === 'r' ? '返信' : '新規メール';
+    const head = t === 'n' ? what : (who ? who + ' への' : '') + what;
+    const sj = String(subject || '').trim();
+    return head + (sj ? '：' + sj : '');
+  }
+  // いまの下書き（書く欄を開いている間は出さない）：{ k, id, subject, at, att, gone }
+  function draftInfo() {
+    if (S.comp || !S.target) return null;
+    const D = S.draft, sv = draftsRead()[S.target];
+    if (!D && !sv) return null;
+    const k = D ? ckey(D) : sv.k, id = k === 'n' ? '' : k.slice(2);
+    return { k, id, subject: D ? D.subject : sv.subject, at: sv && sv.k === k ? sv.at : Date.now(), att: D ? (D.atts || []).length : (sv.att || 0), gone: !!id && !S.loading && !S.list.some(x => x.id === id) };
+  }
+  function draftBarHtml(d) {
+    if (!d || !canSend()) return '';
+    return '<div class="omc-draft-bar" role="note">' +
+      '<span class="omc-draft-h">📝 下書き <small>この端末 ・ ' + esc(dt(new Date(d.at).toISOString())) + '</small></span>' +
+      '<span class="omc-draft-s" title="' + esc(draftLabel(d.k, d.subject)) + '">' + esc(draftLabel(d.k, d.subject)) + (d.att ? ' <span class="omc-ix-clip" title="添付あり">📎</span>' : '') + '</span>' +
+      (d.gone ? '<small class="omc-draft-w">元のメールが見つからないため、新規メールとして続きを書きます</small>' : '') +
+      '<span class="omc-draft-b"><button type="button" class="opm-btn omc-act-pri" data-omc="dresume">✎ 続きを書く</button>' +
+      '<button type="button" class="opm-link" data-omc="ddrop">捨てる</button></span></div>';
+  }
+  function draftResume() {
+    const d = draftInfo(); if (!d) return;
+    if (d.gone || d.k === 'n') { startComp('', undefined, true); return; }
+    const t = d.k[0];
+    startComp(d.id, t === 'f' ? 'fwd' : t === 'a' ? true : undefined, true);
+  }
+  async function draftThrow() {
+    const d = draftInfo(); if (!d) return;
+    const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '下書きを捨てますか？', lines: ['「' + draftLabel(d.k, d.subject) + '」の下書きを消します。'], irreversible: '捨てると元に戻せません。', okLabel: '捨てる', danger: true }) : window.confirm('下書きを捨てますか？');
+    if (!okk) return;
+    clearTimeout(draftTimer);
+    if (S.draft) { attDiscard(S.draft); S.draft = null; }
+    draftDrop(); render(); toast('下書きを捨てました', 'info');
+  }
   // 下書きを残して書く欄を閉じる（［下書きを残して閉じる］・Esc）
   function compKeep() {
-    if (S.comp) { S.comp.dirty = true; draftStore(S.comp); S.draft = S.comp; S.comp = null; S.compErr = ''; S.compMax = false; toast('下書きを残しました。もう一度［' + (S.draft.fw ? '➡ 転送' : S.draft.re ? '↩ 返信' : '✉ 新規') + '］を押すと続きから書けます', 'info'); }
+    if (S.comp) { S.comp.dirty = true; draftStore(S.comp); S.draft = S.comp; S.comp = null; S.compErr = ''; S.compMax = false; toast('下書きを残しました。一覧のいちばん上の「📝 下書き」から続きを書けます', 'info'); }
     render();
   }
   // ---- 宛先・CC・BCC の札 ----
@@ -1786,6 +1854,7 @@
       else if (ackM(m)) st = tag('ack', '🙏 お礼', 'お礼・了解だけのメール');
       else if (ml.moved) st = tag('moved', '🔀 移した', '別の案件のチャットから移しました');
     }
+    if (S._dr && S._dr.id === m.id) { st = tag('draft', '📝 下書き', 'このメールへの書きかけの下書きがあります'); cls += ' has-draft'; }
     const clip = (ml.files || []).length ? ' <span class="omc-ix-clip" title="添付あり" aria-label="添付あり">📎</span>' : '';
     if (isNew) cls += ' is-new';
     if (sel) cls += ' is-sel';
@@ -1824,6 +1893,7 @@
     { const th = tabsHtml(), te = $('omcTabs'); te.innerHTML = th; te.hidden = !th; }
     const isHist = S.tab === 'hist' && !S.loading && !S.missing && !S.err;
     box.classList.toggle('is-hist', isHist);
+    S._dr = draftInfo();   // 📝 下書き（一覧の上の帯・元のメールの札）
     SIDE_C = new Map();
     // 形（mode）：load＝読み込み中／err＝ログインなし・準備前・失敗／hist＝変更履歴／zero＝0 通／none＝絞り込みで 0 通／read＝1 通を読む
     let mode, h = '', sideBar = '', ix = '', shown = [], vis = null;
@@ -1857,6 +1927,7 @@
       }
     }
     S.order = (vis || shown).map(m => m.id);
+    if (mode === 'read' || mode === 'none' || mode === 'zero') ix = draftBarHtml(S._dr) + ix;
     { const se = $('omcSides'); if (se) { se.innerHTML = isHist ? '' : sideBar; se.hidden = isHist || !sideBar; } }
     { const nb = $('omcNewBtn'); if (nb) nb.hidden = !canSend() || mode === 'err' || mode === 'load' || isHist; }
     const read = mode === 'read', two = mode !== 'err' && mode !== 'hist';
@@ -2043,6 +2114,8 @@
     else if (a === 'cfg') { S.cfgOpen = !S.cfgOpen; render(); }
     else if (a === 'origtog') { S.origOpen = !S.origOpen; render(); }
     else if (a === 'cdraft') compKeep();
+    else if (a === 'dresume') draftResume();
+    else if (a === 'ddrop') draftThrow();
     else if (a === 'reply') startComp(b.dataset.id);
     else if (a === 'replyall') startComp(b.dataset.id, true);
     else if (a === 'fwd') startComp(b.dataset.id, 'fwd');
