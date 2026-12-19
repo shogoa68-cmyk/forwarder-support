@@ -2774,6 +2774,62 @@
     };
   }
   const mineOf = x => { const m = me(); return !!m && stsOf(x).some(o => (o.st.s || []).some(s => !s.d && s.who === m)); };
+  // ---------- 👥 メンバーごと（2026-12・ユーザーの選択「①と②の両方」）：作業カードの担当（x.who）・期限（x.due）・状態（x.w）を数えるだけ ----------
+  const whoHas = (x, m) => stsOf(x).some(o => (o.st.s || []).some(s => !s.d && s.who === m));
+  // 案件の一覧の、まだ済んでいない作業（その人の分・m を省くと全部）
+  function openStepsOf(list, m) {
+    const out = [];
+    list.forEach(x => { if (x.sm.all) return; stsOf(x).forEach(o => (o.st.s || []).forEach(s => { if (!s.d && (m === undefined || (s.who || '') === m)) out.push({ s, x }); })); });
+    return out;
+  }
+  // 担当の選択欄：すべて・自分・担当なし・ボール＋メンバー（残りの作業の数つき）
+  function whoOpts(all) {
+    const act = all.filter(x => !x.sm.all), cnt = {};
+    openStepsOf(act).forEach(o => { const w = o.s.who || ''; if (w) cnt[w] = (cnt[w] || 0) + 1; });
+    const ms = [...new Set(members().concat(Object.keys(cnt)))].filter(w => w && w !== AUTO_BY && w !== 'auto:ai');
+    ms.sort((a, b) => String(nameOf(a)).localeCompare(String(nameOf(b)), 'ja'));
+    if (TAB.who.indexOf('m:') === 0 && !ms.includes(TAB.who.slice(2))) ms.push(TAB.who.slice(2));
+    return WHO_F.concat(ms.map(w => ['m:' + w, '👤 ' + nameOf(w) + '（' + (cnt[w] || 0) + '）']));
+  }
+  // 👥 負担の表示：人ごとの数＋今週の山（人 × 日）
+  function loadHtml(all, today) {
+    const act = all.filter(x => !x.sm.all), tmr = addDays(today, 1), wk = addDays(today, 7), ago = Date.now() - 7 * 864e5;
+    const P = {};
+    const per = w => P[w] || (P[w] = { w, cases: new Set(), n: 0, over: 0, soon: 0, week: 0, later: 0, wait: 0, doing: 0, done7: 0, day: {} });
+    openStepsOf(act).forEach(({ s, x }) => {
+      const p = per(s.who || ''); p.n++; p.cases.add(x.key);
+      if (s.due && s.due < today) p.over++; else if (s.due && s.due <= tmr) p.soon++; else if (s.due && s.due <= wk) p.week++; else p.later++;
+      if (s.w === 'wait') p.wait++; else if (s.w === 'doing') p.doing++;
+      if (s.due) { const k = s.due < today ? 'over' : s.due; p.day[k] = (p.day[k] || 0) + 1; }
+    });
+    all.forEach(x => (x.src === 'regular' ? (x.job.data.ships || []).map(sh => sh.st) : [x.st]).forEach(st => ((st && st.s) || []).forEach(s => {
+      if (s.d && s.by && s.by !== AUTO_BY && s.by !== 'auto:ai' && s.at && new Date(s.at).getTime() >= ago) per(s.by).done7++;
+    })));
+    members().forEach(w => { if (w) per(w); });
+    const rows = Object.values(P).filter(p => p.w !== AUTO_BY && p.w !== 'auto:ai' && (p.w || p.n));
+    rows.sort((a, b) => (!a.w) - (!b.w) || b.over - a.over || b.n - a.n || String(nameOf(a.w)).localeCompare(String(nameOf(b.w)), 'ja'));
+    if (!rows.length) return '<div class="opt-empty">まだ数える作業がありません。</div>';
+    const mx = Math.max(1, ...rows.map(p => p.n));
+    const go = (p, f, lbl) => '<button type="button" class="old-go" data-opt="loadwho" data-w="' + esc(p.w) + '"' + (f ? ' data-f="' + f + '"' : '') + ' title="' + esc((p.w ? nameOf(p.w) : '担当なし') + 'の作業を一覧で見る') + '">' + lbl + '</button>';
+    const seg = (n, c, t) => n ? '<i class="old-' + c + '" style="width:' + (100 * n / mx).toFixed(1) + '%" title="' + t + ' ' + n + '"></i>' : '';
+    let h = '<section class="old"><div class="old-box"><h3 class="old-h">👥 メンバーの負担 <small>作業カードの担当・期限・状態を数えています（重さは数えず 1 つ＝1）</small></h3>' +
+      '<table class="old-t"><thead><tr><th>メンバー</th><th class="n">案件</th><th class="n">残りの作業</th><th>期限の内訳</th><th class="n">返事待ち</th><th class="n">7日で済ませた</th></tr></thead><tbody>' +
+      rows.map(p => '<tr' + (p.w ? '' : ' class="is-none"') + '><td>' + go(p, '', p.w ? '👤 ' + esc(nameOf(p.w)) : '（担当なし）') + '</td><td class="n">' + p.cases.size + '</td><td class="n"><b>' + p.n + '</b></td>' +
+        '<td><div class="old-stk">' + seg(p.over, 'over', '期限切れ') + seg(p.soon, 'soon', '今日・明日') + seg(p.week, 'week', '7日以内') + seg(p.later, 'later', 'それより先・期限なし') + '</div>' + (p.over ? '<span class="old-ov">⚠ ' + p.over + '</span>' : '') + '</td>' +
+        '<td class="n">' + (p.w ? p.wait : '—') + '</td><td class="n">' + (p.w ? p.done7 : '—') + '</td></tr>').join('') + '</tbody></table>' +
+      '<div class="old-lg"><span class="old-over">期限切れ</span><span class="old-soon">今日・明日</span><span class="old-week">7日以内</span><span class="old-later">それより先・期限なし</span></div></div>';
+    const days = []; for (let i = 0; i < 7; i++) days.push(addDays(today, i));
+    const WD = '日月火水木金土', wd = d => WD[new Date(d + 'T00:00:00').getDay()];
+    const lv = n => !n ? 0 : n >= 4 ? 3 : n >= 2 ? 2 : 1;
+    const hr = rows.filter(p => p.n);
+    h += '<div class="old-box"><h3 class="old-h">📅 今週の山 <small>期限の来る作業の数・押すとその人の一覧</small></h3>' +
+      (hr.length ? '<div class="old-heat-w"><table class="old-heat"><thead><tr><th></th><th class="is-over">期限切れ</th>' + days.map(d => '<th>' + md(d) + ' ' + wd(d) + '</th>').join('') + '</tr></thead><tbody>' +
+        hr.map(p => '<tr><th>' + (p.w ? esc(nameOf(p.w)) : '担当なし') + '</th>' + ['over'].concat(days).map(d => { const n = p.day[d] || 0;
+          return '<td class="' + (d === 'over' ? (n ? 'h-over' : 'h0') : 'h' + lv(n)) + '">' + (n ? go(p, d === 'over' ? 'over' : '', (d === 'over' ? '⚠' : '') + n) : '') + '</td>'; }).join('') + '</tr>').join('') +
+        '</tbody></table></div>' : '<p class="old-none">期限の来る作業はありません。</p>') +
+      '<p class="old-note">偏りがあれば、作業カードの［担当を変える］で振り直せます。</p></div></section>';
+    return h;
+  }
   // 一覧の 1 件に含まれるチェックリスト（レギュラーは済んでいない便のすべて）
   function stsOf(x) {
     if (x.src === 'regular') return (x.job.data.ships || []).filter(sh => !summary(sh.st).all).map(sh => ({ st: sh.st, ship: sh }));
@@ -2817,13 +2873,13 @@
   // 数字の箱（Design 53：「今日まで」→「今日・明日」）。mine／nodue／all は旧い呼び出し（opsGoTab）のため残す
   const FILTERS = [['active', '進行中'], ['over', '期限切れ'], ['today', '今日・明日'], ['week', '7日以内'], ['dl', '📅 締め切り'], ['mine', '👤 自分の担当'], ['nodue', '期限なし'], ['done', '完了'], ['all', 'すべて']];
   const SRCS = [['', 'すべて'], ['quote', '見積から'], ['spot', 'スポット'], ['regular', 'レギュラー']];
-  const SORTS = [['due', '期限の近い順'], ['dir', '輸出・輸入で分ける'], ['progress', '進み具合の少ない順'], ['updated', '更新が新しい順'], ['name', '案件名順']];
+  const SORTS = [['due', '期限の近い順'], ['dir', '輸出・輸入で分ける'], ['who', '担当ごとに分ける'], ['progress', '進み具合の少ない順'], ['updated', '更新が新しい順'], ['name', '案件名順']];
   const DIR_F = [['', 'すべて'], ['exp', '輸出'], ['imp', '輸入']];
   const WHO_F = [['', 'すべて'], ['me', '自分'], ['none', '担当なし'], ['ball', '🏐 ボールが相手側']];
   const DUE_F = [['', 'すべて'], ['nodue', '期限なし']];
   // 表示（週／月／一覧／系譜）：開いたら必ず「週」。ほかに変えたら、その日のうちだけ覚える（Design 61 確認 1）
   const VIEW_KEY = 'opsView_v1';
-  try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) || 'null'); const t = new Date(), d = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); if (v && v.d === d && ['week', 'cal', 'list', 'tree'].includes(v.v)) TAB.view = v.v; } catch (e) {}
+  try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) || 'null'); const t = new Date(), d = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); if (v && v.d === d && ['week', 'cal', 'list', 'tree', 'load'].includes(v.v)) TAB.view = v.v; } catch (e) {}
   function setView(v) { TAB.view = v; if (v === 'cal') TAB.cal = 'month'; try { localStorage.setItem(VIEW_KEY, JSON.stringify({ d: todayStr(), v })); } catch (e) {} }
   const tabActive = () => { const t = $('tab-ops'); return !!(t && t.classList.contains('active')); };
   const norm = s => String(s || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
@@ -2931,6 +2987,7 @@
       else if (a === 'qopen') { TAB.qOpen = !TAB.qOpen; renderTab(); if (TAB.qOpen) { const qi = $('optQ'); if (qi) qi.focus(); } }
       else if (a === 'dlopen') afterFlush(() => { if (b.dataset.src === 'quote') opsOpen(id); else openJobSteps(decodeURIComponent(id), b.dataset.ship || ''); });
       else if (a === 'view') { setView(b.dataset.v); renderTab(); }
+      else if (a === 'loadwho') { setView('list'); TAB.who = b.dataset.w ? 'm:' + b.dataset.w : 'none'; TAB.f = b.dataset.f || 'active'; TAB.due = ''; renderTab(); }
       else if (a === 'wknav') { TAB.wk = addDays(TAB.wk || todayStr(), 7 * (+b.dataset.d)); TAB.wkExp = ''; renderTab(); }
       else if (a === 'wktoday') { TAB.wk = ''; TAB.wkExp = ''; renderTab(); }
       else if (a === 'wkexp') { TAB.wkExp = b.dataset.d; renderTab(); }
@@ -2992,13 +3049,13 @@
       '<button type="button" class="opt-seg-b' + (TAB.src === sv[0] ? ' is-on' : '') + '" data-opt="src" data-src="' + sv[0] + '" aria-pressed="' + (TAB.src === sv[0]) + '">' + sv[1] + ' <b>' + nSrc(sv[0]) + '</b></button>').join('') + '</div>';
     return '<div class="opt-bar' + (isCal ? ' is-cal' : '') + (TAB.fsOpen ? ' fs-open' : '') + (TAB.qOpen || TAB.q ? ' q-open' : '') + '">' +
       '<div class="opt-seg opt-seg-view opt-view" role="group" aria-label="表示">' +
-        [['week', '📅 週', '📅 週', '今日から 7 日の作業・締め切り'], ['cal', '🗓 月', '', '月のカレンダー'], ['list', '☰ 一覧', '☰', ''], ['tree', '🌳 系譜', '🌳', 'お客様 › 輸送モード › 品物 › 揚げ地・仕向地で案件をまとめる']].map(v =>
+        [['week', '📅 週', '📅 週', '今日から 7 日の作業・締め切り'], ['cal', '🗓 月', '', '月のカレンダー'], ['list', '☰ 一覧', '☰', ''], ['tree', '🌳 系譜', '🌳', 'お客様 › 輸送モード › 品物 › 揚げ地・仕向地で案件をまとめる'], ['load', '👥 負担', '👥', 'メンバーごとの残りの作業・期限の内訳・今週の山']].map(v =>
           '<button type="button" class="opt-seg-b opt-view-b opt-view-' + v[0] + (TAB.view === v[0] ? ' is-on' : '') + '" data-opt="view" data-v="' + v[0] + '" aria-pressed="' + (TAB.view === v[0]) + '"' + (v[3] ? ' title="' + v[3] + '"' : '') + ' aria-label="' + v[1].replace(/^\S+\s/, '') + '"><span class="opt-v-l">' + v[1] + '</span><span class="opt-v-s">' + (v[2] || v[1]) + '</span></button>').join('') + '</div>' +
       '<div class="opt-seg opt-seg-src opt-seg-srcbar" role="group" aria-label="種類">' + SRCS.map(sv =>
         '<button type="button" class="opt-seg-b' + (TAB.src === sv[0] ? ' is-on' : '') + '" data-opt="src" data-src="' + sv[0] + '" aria-pressed="' + (TAB.src === sv[0]) + '">' + sv[1] + ' <b>' + nSrc(sv[0]) + '</b></button>').join('') + '</div>' +
       '<button type="button" class="opt-fs-btn" data-opt="fs" aria-expanded="' + TAB.fsOpen + '">絞り込み' + (nOn ? ' <b>' + nOn + '</b>' : '') + ' ▾</button>' +
       '<div class="opt-fs" role="group" aria-label="絞り込み"><div class="opt-fs-h"><b>絞り込み</b><button type="button" class="opt-fs-x" data-opt="fsclose" aria-label="閉じる">✕</button></div>' + seg +
-        sel('optDir', '方向', DIR_F, TAB.dir) + (isCal ? '' : sel('optWho', '担当', WHO_F, TAB.who) + sel('optDue', '期限', DUE_F, TAB.due)) +
+        sel('optDir', '方向', DIR_F, TAB.dir) + (isCal ? '' : sel('optWho', '担当', whoOpts(all0), TAB.who) + sel('optDue', '期限', DUE_F, TAB.due)) +
         '<button type="button" class="opt-btn opt-btn-pri opt-fs-done" data-opt="fsclose">閉じる</button></div>' +
       '<button type="button" class="opt-q-btn" data-opt="qopen" aria-label="検索" title="検索">🔍</button>' +
       '<input type="search" id="optQ" class="opt-q" placeholder="🔍 案件名・お客様・基幹 ID・作業名" value="' + esc(TAB.q) + '" aria-label="検索">' +
@@ -3027,6 +3084,11 @@
   }
   function listHtml(list, today) {
     const head = '<li class="opt-lhead" aria-hidden="true"><span>期限</span><span>案件</span><span>進み具合</span><span>次の作業・担当</span><span></span></li>';
+    if (TAB.sort === 'who') {   // 👥 担当ごとに分ける（次の作業の担当で束ねる・人の名前順・担当なしは最後）
+      const ws = [...new Set(list.map(nextWho))].sort((a, b) => (!a) - (!b) || String(nameOf(a)).localeCompare(String(nameOf(b)), 'ja'));
+      return ws.map(w => { const ls = list.filter(x => nextWho(x) === w), n = w ? openStepsOf(list, w).length : 0;
+        return '<h3 class="opt-dir-h opt-who-h" data-who="' + esc(w || 'none') + '">' + (w ? '👤 ' + esc(nameOf(w)) : '（担当なし）') + ' <small>' + ls.length + '件' + (w ? ' · この人の残りの作業 ' + n : '') + '</small></h3><ul class="opt-list">' + head + rowsHtml(ls, today) + '</ul>'; }).join('');
+    }
     if (TAB.sort !== 'dir') return '<ul class="opt-list">' + head + rowsHtml(list, today) + '</ul>';
     const groups = [['exp', '📤 輸出'], ['imp', '📥 輸入'], ['rt', '🔁 往復'], ['', '方向なし']];
     const keyOf = x => { const k = dirKind(x); return k === 'ei' || k === 'ie' ? 'rt' : k; };
@@ -3176,6 +3238,7 @@
     if (TAB.who === 'me') list = list.filter(x => mineOf(x));
     else if (TAB.who === 'none') list = list.filter(x => !x.sm.all && x.sm.next && !nextWho(x));
     else if (TAB.who === 'ball') list = list.filter(x => !x.sm.all && stsOf(x).some(o => summary(o.st).core));
+    else if (TAB.who.indexOf('m:') === 0) { const m = TAB.who.slice(2); list = list.filter(x => whoHas(x, m)); }
     if (TAB.due === 'nodue') list = list.filter(x => !x.sm.nearest);
     const qId = normId(TAB.q);   // 基幹 ID は「ー」「－」などもハイフンにそろえて探す
     if (q) list = list.filter(x => norm(x.title + ' ' + x.customer + ' ' + idsOf(x).join(' ') + ' ' + (x.st.s || []).map(s => s.l).join(' ')).includes(q) || idsOf(x).some(id => id.includes(qId)));
@@ -3198,15 +3261,16 @@
       tile('today', '今日・明日', g.today.length, (g.today.length ? 'is-today ' : '') + 'o-today') + tile('week', '7日以内', g.week.length, 'o-week') +
       (() => { const n = dlAll.filter(o => o.state !== 'later').length, nc = collectCand(all).length; return tile('dl', '締め切り 48h' + (nc ? ' <em class="opt-cand-n" title="COLINS に新しい日付がある締め切り">🛰 ' + nc + '</em>' : ''), n, (dlAll.some(o => o.state === 'over') ? 'is-over ' : n ? 'is-today ' : '') + 'o-dl'); })() +
       tile('done', '完了', g.done.length, 'is-done o-done') + '</div>';
-    const isCal = TAB.view === 'cal', isTree = TAB.view === 'tree', isWeek = TAB.view === 'week';
+    const isCal = TAB.view === 'cal', isTree = TAB.view === 'tree', isWeek = TAB.view === 'week', isLoad = TAB.view === 'load';
     if (isCal) TAB.cal = 'month';
-    h += filterBar(all0, isCal || isTree || isWeek);
+    h += filterBar(all0, isCal || isTree || isWeek || isLoad);
     if ((TAB.loading || JOBS.loading) && !all0.length) h += '<div class="opt-empty">読み込み中…</div>';
     else if (!all0.length) h += '<div class="opt-empty">まだ進行はありません。<br><small>見積ダッシュボードで案件のステータスを「受注」にするか、［＋ 進行を作る］でスポット・レギュラーの進行を作ってください。</small><br>' +
       (canNew ? '<button type="button" class="opt-btn opt-btn-pri" data-opt="new">＋ 進行を作る</button> ' : '') + '<button type="button" class="opt-btn opt-btn-pri" data-opt="dash">💼 見積ダッシュボードへ</button></div>';
     else if (isWeek) h += weekHtml(all, q, today);
     else if (isCal) h += calHtml(all, q, today);
     else if (isTree) h += lineageHtml(all, q);
+    else if (isLoad) h += loadHtml(all, today);
     else if (TAB.f === 'dl') h += dlListHtml(dlAll, q, today, collectCand(all));
     else if (!list.length) h += '<div class="opt-empty">当てはまる進行はありません。</div>';
     else h += listHtml(list, today);
