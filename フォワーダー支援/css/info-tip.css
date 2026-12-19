@@ -1,0 +1,24 @@
+/* info-tip.css — 説明文をしまう ⓘ ボタンと吹き出し（2026-12・js/info-tip.js） */
+.itip-src { display: none !important; }
+.itip-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 20px; height: 20px; margin: 0 0 0 6px; padding: 0; vertical-align: middle; box-sizing: border-box;
+  border-radius: 50%; border: 1.5px solid var(--ui-pri, #2f5aa8); background: #fff; color: var(--ui-pri, #2f5aa8);
+  font: italic 700 12px/1 Georgia, 'Times New Roman', serif; letter-spacing: 0; text-transform: none; cursor: pointer;
+  position: relative;
+}
+.itip-btn::after { content: ''; position: absolute; inset: -12px; }   /* 押せる範囲を 44px に広げる（見た目は 20px のまま） */
+.itip-btn:hover, .itip-btn[aria-expanded="true"] { background: var(--ui-pri, #2f5aa8); color: #fff; }
+.itip-btn:focus-visible { outline: 2px solid var(--ui-pri, #2f5aa8); outline-offset: 2px; }
+.itip-pop {
+  position: fixed; z-index: 4000; box-sizing: border-box; padding: 10px 12px;
+  background: #1f2937; color: #fff; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25);
+  font-size: 13px; font-weight: 400; line-height: 1.6; text-align: left; white-space: normal;
+}
+.itip-pop[hidden] { display: none; }
+.itip-pop::before { content: ''; position: absolute; top: -6px; left: calc(var(--itip-ax, 20px) - 6px); border: 6px solid transparent; border-top: 0; border-bottom-color: #1f2937; }
+.itip-pop.is-up::before { top: auto; bottom: -6px; border-bottom: 0; border-top: 6px solid #1f2937; }
+.itip-pop a { color: #9cc3ff; }
+.itip-pop strong, .itip-pop b { color: #fff; }
+.itip-pop * { color: inherit; font-size: inherit !important; margin: 0; }
+@media print { .itip-btn, .itip-pop { display: none !important; } }

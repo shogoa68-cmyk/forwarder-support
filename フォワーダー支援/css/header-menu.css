@@ -67,3 +67,8 @@
 
 /* Design 42-6：画面の切替の横の小さな注意書き */
 #hdrMenuPanel .hdr-panel-note { margin: 2px 12px 8px; font-size: 12px; line-height: 1.5; color: var(--text-sub, #5a6475); }
+
+/* 2026-12 シンプル化：☰ をやめ、アカウント ▾ の中に「表示」（🎨 デザイン・📈 使い方の記録）を入れた。ログアウトは区切り線の下 */
+.header .hdr-panel .hdr-cloud-logout.hdr-acct-out { border-top: 1px solid var(--border, #e2e6ec) !important; border-radius: 0 0 6px 6px !important; margin-top: 4px; }
+.header .hdr-panel #hdrDesignBtn { display: flex !important; }
+.header .hdr-panel .ux-menu-btn[hidden] { display: none !important; }
