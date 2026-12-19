@@ -528,13 +528,20 @@
       else if (t.matches('.opc-ir')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (!x) return; const v = t.value.trim().slice(0, 400); if ((x.ir || '') === v) return; if (v) x.ir = v; else delete x.ir; commit(v ? '⚠ 業務：イレギュラー「' + x.l + '」：' + v : ''); }
       else if (t.matches('.opc-bn')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { const v = t.value.trim().slice(0, 80); if (v) x.bn = v; else delete x.bn; commit(); } }
       else if (t.matches('.opc-wn')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.wn = t.value.trim().slice(0, 80); commit(); } }
-      else if (t.matches('.opc-dk')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { x.dk = t.value; delete x.aid; const dl = dlOf(_cur.st).find(d => d.id === x.dk), nw = new Date().toISOString(); if (dl && dl.d) { x.due = dl.d; x.dueAt = nw; } else if (dl && x.due) { dl.d = x.due; dl.dAt = nw; } commit(); } }
+      else if (t.matches('.opc-dk')) { if (readOnly()) return; const x = _cur.st.s[+t.dataset.i]; if (x) { setDk(x, t.value); commit(); } }
       else if (t.matches('.opm-dl-d')) dlSetDate(+t.dataset.i, t.value);
       else if (t.matches('.opm-dl-note')) { if (readOnly()) return; const x = dlOf(_cur.st)[+t.dataset.i]; if (x) { x.note = t.value.trim().slice(0, 80); commit(); } }
       else if (t.matches('.opm-dl-ok')) { if (readOnly()) return; const x = dlOf(_cur.st)[+t.dataset.i]; if (x) { x.ok = t.checked; commit(); } }
       else if (t.id === 'opmDlType') { const f = $('opmDlFree'); if (f) f.hidden = t.value !== 'free'; }
     });
-    ov.addEventListener('pointerdown', e => { const g = e.target.closest && e.target.closest('.opm-grip:not(.is-auto)'); if (g) dragStart(e, g); });
+    ov.addEventListener('pointerdown', e => {
+      const g = e.target.closest && e.target.closest('.opm-grip');
+      if (g && !g.classList.contains('is-auto')) { dragStart(e, g); return; }
+      // 作業と予定をドラッグでつなぐ（PC だけ・2026-12）：期限で自動に並ぶ作業（📅）は、つなぐためだけにつかめる／右の「📅 予定」からも作業へ運べる
+      if (g && g.closest('.opm-step:not(.is-done)')) { lkPress(e, 'step', g.closest('.opm-step')); return; }
+      const pr = e.target.closest && e.target.closest('.opm-side .opm-plan-r[data-dl]:not([data-dl=""])');
+      if (pr) lkPress(e, 'dl', pr);
+    });
     // 期限の文字（「12/1 明日」「未定」）を押したら日付の選択を開く
     ov.addEventListener('click', e => { const t = e.target; if (t.matches && t.matches('.opm-due-w .opm-due') && !t.disabled) { try { t.showPicker(); } catch (er) {} } });
     ov.addEventListener('keydown', e => {
@@ -662,7 +669,7 @@
     const dueTxt = x.due ? md(x.due) + (x.due < today ? ' 過ぎ' : x.due === today ? ' 今日' : x.due === addDays(today, 1) ? ' 明日' : '') : '';
     const dl = x.dk ? dlOf(st).find(d => d.id === x.dk) : null;
     return '<li class="opm-step' + (x.d ? ' is-done' : '') + (isNext ? ' is-next' : '') + (open ? ' is-open' : '') + (x.w === 'wait' && !x.d ? ' is-wait' : '') + (kindOf(x) ? ' is-k-' + kindOf(x) : '') + (x.core ? ' is-core' : '') + (blockedBy(st, x) ? ' is-blocked' : '') + (hid ? ' is-gh' : '') + '" data-i="' + i + '">' +
-      (ro || st.s.length < 2 ? '<span class="opm-grip-sp" aria-hidden="true"></span>' : x.d ? '<span class="opm-grip is-auto" title="済んだ作業は一番下にまとめて並びます" aria-label="済んだ作業は下にまとめて並びます">✓</span>' : isAutoStep(x) ? '<span class="opm-grip is-auto" title="期限のある作業は、期限の早い順に自動で並びます" aria-label="期限の順に自動で並びます">📅</span>' : '<span class="opm-grip" data-i="' + i + '" title="ドラッグで並べ替え" aria-hidden="true">⠿</span>') +
+      (ro || st.s.length < 2 ? '<span class="opm-grip-sp" aria-hidden="true"></span>' : x.d ? '<span class="opm-grip is-auto" title="済んだ作業は一番下にまとめて並びます" aria-label="済んだ作業は下にまとめて並びます">✓</span>' : isAutoStep(x) ? '<span class="opm-grip is-auto" title="期限のある作業は、期限の早い順に自動で並びます（パソコンでは、右の「📅 予定」へドラッグするとつなげます）" aria-label="期限の順に自動で並びます">📅</span>' : '<span class="opm-grip" data-i="' + i + '" title="ドラッグで並べ替え（パソコンでは、右の「📅 予定」へ落とすとつなげます）" aria-hidden="true">⠿</span>') +
       '<button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + x.d + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '">' + (x.d ? '✓' : '') + '</button>' +
       '<div class="opm-step-main"><button type="button" class="opm-step-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="' + (open ? '作業カードを閉じる' : '作業カード（手順・担当・やりとり・リンク・添付）を開く') + '">' + (isNext ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' +
         stepMeta(x, st) + (x.ai && _cur.aiOpen === 's:' + x.id ? aiPopHtml('s', x, ro) : '') + (x.aid && _cur.aiOpen === 'due:' + x.id ? aiPopHtml('due', x, ro) : '') + '</div>' +
@@ -781,6 +788,7 @@
   }
   async function commit(comment) {
     if (!_cur) return;
+    if (_lkUndo) lkUndoHide();   // ほかの変更をしたら、ドラッグでつないだ直後の［元に戻す］は消す（あとの変更まで戻さない）
     if (_cur.kind === 'job') return commitJobSteps();
     sortSteps(_cur.st);
     const id = _cur.id, snapshot = JSON.parse(JSON.stringify(_cur.st));
@@ -856,7 +864,7 @@
     const li = grip.closest(sel), ol = li && li.parentElement; if (!li) return;
     e.preventDefault();
     const lis = Array.from(ol.querySelectorAll(':scope > ' + sel)), from = lis.indexOf(li);
-    _drag = { kind, sel, from, to: from, li, ol, id: e.pointerId };
+    _drag = { kind, sel, from, to: from, li, ol, id: e.pointerId, lk: kind === 'step' && lkOn() && !li.classList.contains('is-done') ? { kind: 'step', el: li } : null };
     li.classList.add('is-dragging'); document.body.classList.add('opm-dragging');
     try { grip.setPointerCapture(e.pointerId); } catch (_) {}
     const mv = ev => dragMove(ev), up = ev => { grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); dragEnd(ev.type === 'pointercancel'); };
@@ -864,6 +872,15 @@
   }
   function dragMove(e) {
     if (!_drag) return;
+    if (_drag.lk) {   // 並べ替えの途中で右の「📅 予定」の上に来たら、つなぐ動きに切り替える
+      const hit = document.elementFromPoint(e.clientX, e.clientY);
+      if (hit && hit.closest && hit.closest('#opmModal .opm-side')) {
+        lkHover(_drag.lk, e);
+        _drag.ol.querySelectorAll('.drop-before').forEach(l => l.classList.remove('drop-before')); _drag.ol.classList.remove('drop-end'); _drag.to = _drag.from;
+        return;
+      }
+      lkClear(_drag.lk, true);
+    }
     const lis = Array.from(_drag.ol.querySelectorAll(':scope > ' + _drag.sel));
     let to = lis.length;
     for (let k = 0; k < lis.length; k++) { const r = lis[k].getBoundingClientRect(); if (e.clientY < r.top + r.height / 2) { to = k; break; } }
@@ -878,7 +895,9 @@
     document.body.classList.remove('opm-dragging');
     d.li.classList.remove('is-dragging'); d.ol.classList.remove('drop-end');
     d.ol.querySelectorAll('.drop-before').forEach(l => l.classList.remove('drop-before'));
+    const lt = d.lk && d.lk.tgt; if (d.lk) lkClear(d.lk);
     if (cancel) return;
+    if (lt) { lkDrop(d.lk, lt); return; }
     if (d.kind === 'dl') dlMoveTo(d.from, d.to);
     else {   // 作業は表示の並び（次・まとまり）と保存の並びが違うため、行の data-i（保存の番号）で動かす（Design 61）
       const lis = Array.from(d.ol.querySelectorAll(':scope > ' + d.sel)), fi = +d.li.dataset.i;
@@ -887,6 +906,134 @@
       if (isNaN(fi) || isNaN(ti)) return;
       moveTo(fi, ti);
     }
+  }
+  // ---------- ⛓ 作業と予定（締め切り）をドラッグでつなぐ（PC だけ・2026-12） ----------
+  // 作業の ⠿／📅 をつかんで右の「📅 予定」へ、または右の予定をつかんで作業の行へ落とすと、作業カードの「締め切り」の選択と同じ決まりでつなぐ。
+  // つないだあと 8 秒は［元に戻す］（つなぐ前の st に戻す）。スマホ・タッチの端末・右の欄が無い幅では従来どおり作業カードの選択欄で。
+  function setDk(x, id) {   // 作業 x を締め切り id につなぐ（空＝外す）。日付は「予定に日付があれば作業へ／未定なら作業の期限を予定へ」
+    x.dk = id; delete x.aid;
+    const dl = dlOf(_cur.st).find(d => d.id === x.dk), nw = new Date().toISOString();
+    if (dl && dl.d) { x.due = dl.d; x.dueAt = nw; } else if (dl && x.due) { dl.d = x.due; dl.dAt = nw; }
+  }
+  let _lk = null, _lkUndo = null;
+  function lkOn() {
+    if (readOnly()) return false;
+    if (window.matchMedia && !window.matchMedia('(pointer: fine)').matches) return false;
+    const side = $('opmModal') && $('opmModal').querySelector('.opm-side .opm-plan');
+    return !!(side && side.getClientRects().length && getComputedStyle(side).visibility !== 'hidden');
+  }
+  function lkPress(e, kind, el) {   // 押しただけ（クリック）と区別するため、5px 動いてからつかむ
+    if (e.button > 0 || !lkOn()) return;
+    const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
+    const cleanup = () => { document.removeEventListener('pointermove', mv, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', cc, true); window.removeEventListener('keydown', esc_, true); };
+    const mv = ev => {
+      if (ev.pointerId !== pid) return;
+      if (!_lk) { if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return; _lk = { kind, el }; el.classList.add('is-lk-src'); document.body.classList.add('opm-lk-dragging'); try { window.getSelection().removeAllRanges(); } catch (_) {} }
+      ev.preventDefault(); lkHover(_lk, ev);
+    };
+    const up = ev => { if (ev.pointerId !== pid) return; cleanup(); const d = _lk; _lk = null; if (!d) return; const t = d.tgt; lkClear(d);
+      // 運んだあとのクリック（予定の行＝その場所へ移る）を 1 回だけ止める
+      const stop = c => { c.stopPropagation(); c.preventDefault(); }; document.addEventListener('click', stop, true); setTimeout(() => document.removeEventListener('click', stop, true), 0);
+      if (t) lkDrop(d, t); };
+    const cc = ev => { if (ev.pointerId !== pid) return; cleanup(); const d = _lk; _lk = null; if (d) lkClear(d); };
+    const esc_ = ev => { if (ev.key !== 'Escape' || !_lk) return; ev.preventDefault(); ev.stopImmediatePropagation(); ev.__opsHandled = true; cleanup(); const d = _lk; _lk = null; lkClear(d); };
+    document.addEventListener('pointermove', mv, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', cc, true); window.addEventListener('keydown', esc_, true);
+    if (kind === 'step') e.preventDefault();   // ⠿ をつかんだときは文字の選択を始めない（予定の行はボタンなので押したままにする）
+  }
+  function lkSrc(d) {   // 運んでいるもの → { x: 作業, dl: 締め切り }
+    const st = _cur && _cur.st; if (!st) return {};
+    if (d.kind === 'step') return { x: st.s[+d.el.dataset.i] };
+    return { dl: dlOf(st).find(o => o.id === d.el.dataset.dl) };
+  }
+  function lkTip(x, dl) {
+    const st = _cur.st, lb = stripLeg(dlLabel(st, dl));
+    if (x.dk === dl.id) return '⛓ <b>' + esc(lb) + '</b> と、もうつながっています';
+    const prev = x.dk ? dlOf(st).find(o => o.id === x.dk) : null;
+    let t = '⛓ 「' + esc(stripLeg(x.l)) + '」を <b>' + esc(lb) + '</b> につなぎます';
+    if (dl.d) { if (x.due !== dl.d) t += '<br>作業の期限' + (x.due ? '（いま ' + esc(md(x.due)) + '）' : '') + 'が <b>' + esc(md(dl.d)) + '</b> になります'; }
+    else if (x.due) t += '<br>未定の予定に、作業の期限 <b>' + esc(md(x.due)) + '</b> が入ります';
+    if (prev) t += '<br><small>いまの「' + esc(stripLeg(dlLabel(st, prev))) + '」からつなぎ替えます</small>';
+    return t;
+  }
+  function lkHover(d, e) {
+    const st = _cur && _cur.st; if (!st) return null;
+    const ov = $('opmModal'), s = lkSrc(d);
+    if (!d.ghost) {
+      const g = d.ghost = document.createElement('div'); g.className = 'opm-lk-ghost'; g.setAttribute('aria-hidden', 'true');
+      g.textContent = d.kind === 'step' ? '☐ ' + (s.x ? stripLeg(s.x.l) : '') : '📅 ' + (s.dl ? stripLeg(dlLabel(st, s.dl)) + (s.dl.d ? ' ' + md(s.dl.d) : '') : '');
+      document.body.appendChild(g);
+      const zone = d.kind === 'step' ? ov.querySelector('.opm-side .opm-plan') : ov.querySelector('.opm-step') && ov.querySelector('.opm-step').parentElement;
+      if (zone) { zone.classList.add('is-lk-zone'); d.zone = zone; }
+    }
+    d.ghost.style.left = (e.clientX + 14) + 'px'; d.ghost.style.top = (e.clientY + 10) + 'px';
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    let tgt = null, x = s.x, dl = s.dl;
+    if (d.kind === 'step') { const b = hit && hit.closest && hit.closest('.opm-side .opm-plan-r[data-dl]:not([data-dl=""])'); if (b) { dl = dlOf(st).find(o => o.id === b.dataset.dl); if (dl) tgt = b; } }
+    else { const li = hit && hit.closest && hit.closest('#opmModal .opm-step:not(.is-done)'); if (li && li.dataset.i != null) { x = st.s[+li.dataset.i]; if (x) tgt = li; } }
+    if (d.kind === 'dl') { const box = ov.querySelector('.opm-body'); if (box) { const r = box.getBoundingClientRect(); if (e.clientY < r.top + 40) box.scrollTop -= 12; else if (e.clientY > r.bottom - 40) box.scrollTop += 12; } }
+    if (tgt !== d.tgtEl) {
+      if (d.tgtEl) d.tgtEl.classList.remove('is-lk-tgt');
+      if (d.tip) { d.tip.remove(); d.tip = null; }
+      d.tgtEl = tgt;
+      if (tgt && x && dl) {
+        tgt.classList.add('is-lk-tgt');
+        const tip = d.tip = document.createElement('div'); tip.className = 'opm-lk-tip'; tip.setAttribute('role', 'status'); tip.innerHTML = lkTip(x, dl);
+        document.body.appendChild(tip);
+        const r = tgt.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+        let left = d.kind === 'step' ? r.left - tw - 12 : r.left + 40, top = d.kind === 'step' ? r.top + r.height / 2 - th / 2 : r.bottom + 6;
+        if (d.kind === 'dl' && top + th > window.innerHeight - 8) top = r.top - th - 6;
+        tip.style.left = Math.max(8, Math.min(left, window.innerWidth - tw - 8)) + 'px'; tip.style.top = Math.max(8, top) + 'px';
+      }
+    }
+    d.tgt = tgt && x && dl ? { x, dl } : null;
+    return d.tgt;
+  }
+  function lkClear(d, keep) {   // keep＝並べ替えに戻るとき（影の札だけ片づけ、つかんだ印は残す）
+    if (!d) return;
+    if (d.tgtEl) d.tgtEl.classList.remove('is-lk-tgt'); d.tgtEl = null; d.tgt = null;
+    if (d.tip) { d.tip.remove(); d.tip = null; }
+    if (d.ghost) { d.ghost.remove(); d.ghost = null; }
+    if (d.zone) { d.zone.classList.remove('is-lk-zone'); d.zone = null; }
+    if (!keep) { if (d.el) d.el.classList.remove('is-lk-src'); document.body.classList.remove('opm-lk-dragging'); }
+  }
+  function lkDrop(d, t) {
+    if (readOnly() || !_cur) return;
+    const st = _cur.st, x = t.x, dl = t.dl;
+    if (!x || !dl || x.d || st.s.indexOf(x) < 0) return;
+    const lb = stripLeg(dlLabel(st, dl));
+    if (x.dk === dl.id) { toast('「' + stripLeg(x.l) + '」は「' + lb + '」と、もうつながっています', 'info', 2500); return; }
+    const before = JSON.parse(JSON.stringify(st)), id = _cur.id;
+    setDk(x, dl.id);
+    commit();
+    const msg = '⛓ 「' + stripLeg(x.l) + '」を「' + lb + '」につなぎました' + (dl.d ? '（期限 ' + md(dl.d) + '）' : '');
+    lkFlash(dl.id);
+    lkUndoShow(id, before, msg);
+  }
+  function lkFlash(dlId) {   // つながった作業と予定を少しのあいだ黄色く光らせる
+    const ov = $('opmModal'); if (!ov || !_cur) return;
+    const els = [];
+    _cur.st.s.forEach((s, i) => { if (s.dk === dlId) { const li = ov.querySelector('.opm-step[data-i="' + i + '"]'); if (li) els.push(li); } });
+    ov.querySelectorAll('.opm-plan-r[data-dl]').forEach(b => { if (b.dataset.dl === dlId) els.push(b); });
+    els.forEach(el => el.classList.add('is-lk-hi'));
+    setTimeout(() => els.forEach(el => el.classList.remove('is-lk-hi')), 1800);
+  }
+  function lkUndoShow(id, before, msg) {
+    const ov = $('opmModal'); if (!ov) return;
+    let bar = ov.querySelector('.opm-lk-undo');
+    if (!bar) { bar = document.createElement('div'); bar.className = 'opm-lk-undo'; bar.setAttribute('role', 'status'); ov.appendChild(bar); }
+    bar.innerHTML = '<span></span><button type="button" class="opm-lk-undo-b">元に戻す</button>';
+    bar.firstChild.textContent = msg; bar.hidden = false;
+    if (_lkUndo && _lkUndo.tm) clearTimeout(_lkUndo.tm);
+    _lkUndo = { id, before, tm: setTimeout(lkUndoHide, 8000) };
+    bar.querySelector('button').addEventListener('click', () => {
+      const u = _lkUndo; lkUndoHide();
+      if (!u || !_cur || _cur.id !== u.id || readOnly()) return;
+      _cur.st = u.before; commit(); toast('つなぐ前に戻しました', 'info', 2000);
+    });
+  }
+  function lkUndoHide() {
+    if (_lkUndo && _lkUndo.tm) clearTimeout(_lkUndo.tm); _lkUndo = null;
+    const bar = $('opmModal') && $('opmModal').querySelector('.opm-lk-undo'); if (bar) bar.hidden = true;
   }
   async function del(i) {
     if (readOnly()) return;
