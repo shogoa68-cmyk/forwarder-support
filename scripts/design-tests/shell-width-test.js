@@ -28,13 +28,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
       await p.waitForTimeout(600);
       return { ctx, p };
     };
-    // 1) ☰ メニュー：どの幅でもパネルが画面の中に収まり、ヘッダーは ☰ とログインのためだけの行を空けない
+    // 1) ヘッダー（2026-12 シンプル化で ☰ をやめた）：どの幅でもログインのボタンが画面の中・タイトルの行に並ぶ（別の行を空けない）
     for (const w of [360, 600, 700, 900, 1100, 1440]) {
       const { ctx, p } = await open(w, 'docs');
-      await p.click('#hdrMenuBtn'); await p.waitForTimeout(200);
-      const r = await p.evaluate(() => { const e = document.getElementById('hdrMenuPanel').getBoundingClientRect(); const h = document.querySelector('.header').getBoundingClientRect(); const m = document.getElementById('hdrMenuBtn').getBoundingClientRect(); const t = document.querySelector('.header h1').getBoundingClientRect(); return { l: e.left, rt: e.right, vw: innerWidth, hh: h.height, mTop: m.top, tBottom: t.bottom }; });
-      ok(`[${th} ${w}] ☰ パネルが画面内`, r.l >= 0 && r.rt <= r.vw + 1, r);
-      if (w > 600) ok(`[${th} ${w}] ☰ はタイトルの行に並ぶ（別の行を空けない）`, r.mTop < r.tBottom + 30, r);
+      const r = await p.evaluate(() => { const m = document.getElementById('hdrCloudLogin').getBoundingClientRect(); const t = document.querySelector('.header h1').getBoundingClientRect(); return { l: m.left, rt: m.right, vw: innerWidth, mTop: m.top, tBottom: t.bottom, menu: !!document.getElementById('hdrMenuBtn') }; });
+      ok(`[${th} ${w}] ☰ は無く、ログインのボタンが画面内`, !r.menu && r.l >= 0 && r.rt <= r.vw + 1, r);
+      if (w > 600) ok(`[${th} ${w}] ログインはタイトルの行に並ぶ（別の行を空けない）`, r.mTop < r.tBottom + 30, r);
       await ctx.close();
     }
     // 2) 「その他」の中のタブを選んだ状態で、681〜800px でも上段ナビがページを横に伸ばさない

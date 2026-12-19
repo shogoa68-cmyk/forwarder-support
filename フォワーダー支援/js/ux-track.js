@@ -261,19 +261,21 @@
   }
   function showInfo() { var d = $('uxNotice'); if (d) d.remove(); showNotice(true); }
   function syncMenu() {
-    var mp = $('hdrMenuPanel');
+    // 2026-12 シンプル化：☰ をやめたので、アカウント ▾ の「表示」（🎨 デザイン）の下・ログアウトの前に置く
+    var mp = $('hdrAcctPanel') || $('hdrMenuPanel');
     if (mp && !$('uxInfoBtn')) {
-      var p = document.createElement('p'); p.className = 'hdr-panel-label'; p.id = 'uxMenuLabel'; p.textContent = '使い方の記録';
       var b = document.createElement('button'); b.type = 'button'; b.id = 'uxInfoBtn'; b.className = 'hdr-cloud-mgr ux-menu-btn';
       b.addEventListener('click', showInfo);
-      mp.appendChild(p); mp.appendChild(b);
+      var dz = $('hdrDesignBtn'), lo = $('hdrCloudLogout');
+      if (dz && dz.parentNode === mp) mp.insertBefore(b, dz.nextSibling);
+      else if (lo && lo.parentNode === mp) mp.insertBefore(b, lo);
+      else mp.appendChild(b);
     }
     var tb = $('uxInfoBtn');
     if (tb) {
       // 1 秒ごとに呼ばれるので、値が変わるときだけ書く（同じ値を書いても画面全体の見直しの元になる）
       var hid = !loggedIn() || missing;
       if (tb.hidden !== hid) tb.hidden = hid;
-      var ml = $('uxMenuLabel'); if (ml && ml.hidden !== hid) ml.hidden = hid;
       var tt = '📈 使い方の記録について（名前なし）'; if (tb.textContent !== tt) tb.textContent = tt;
       if (tb.title !== '何を記録して、何に役立てるか') tb.title = '何を記録して、何に役立てるか';
     }

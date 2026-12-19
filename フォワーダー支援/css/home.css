@@ -224,3 +224,13 @@ body.hf-t-home:not(#hfz) #backToQuoteFab, body.hf-t-allfeat:not(#hfz) #backToQuo
 @media print { .af-panel, .af-scrim { display: none !important; } }
 /* パネルを開いている間は、右下の ❓・左下の「見積もりに戻る」を出さない（暗幕の上に浮かないように） */
 body.af-open #backToQuoteFab, body.af-open #fbQuickFab, body.af-open .fb-fab-hint { visibility: hidden !important; }
+
+/* 2026-12 シンプル化：すべての機能の「＋ ホームに追加／✓ ホームにあり」の大きな札をやめ、小さな ☆／★ に（押すとホームに足す・外す） */
+.af-add { width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid transparent; background: transparent; color: var(--hm-muted, #8a93a0); font-size: 20px; font-weight: 400; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.af-add:hover { background: var(--hm-pri-50, #eef3fb); color: var(--hm-pri); }
+.af-add.is-on { border-color: transparent; background: transparent; color: #e0a400; }
+.af-add.is-on:hover { background: #fff6d6; }
+.af-sub-add { font-size: 13px !important; color: var(--hm-muted, #8a93a0) !important; }
+.af-sub.is-on { border-color: #f0d48a; background: #fffaf0; }
+.af-sub.is-on .af-sub-add { color: #e0a400 !important; }
+@media (max-width: 600px) { .af-add { width: 44px; height: 44px; } }
