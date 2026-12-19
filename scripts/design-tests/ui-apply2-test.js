@@ -147,6 +147,33 @@ const FAKE = (missing => {
     const rn = await p.evaluate(() => { const r = document.getElementById('retNavBtn'); return r ? { hidden: r.hidden, disp: getComputedStyle(r).display } : null; });
     ok('スマホ：ホームでは浮かぶ「← 戻る」を出さない', !rn || rn.hidden || rn.disp === 'none', rn);
   }
+  // 短い名前のボタン・見出しが 1〜2 文字ずつ縦に折り返さない（2026-12・点検で見つけた所）
+  // 3 文字以上の文字が、1 行あたり 2.5 文字以下で 2 行以上に割れていたら「縦に折り返した」とみなす
+  const VERT = () => { const out = []; for (const e of document.querySelectorAll('button,a,[role=tab],[class*=chip],[class*=btn],select,label,th')) {
+    const rc = e.getBoundingClientRect(); if (rc.width < 2 || rc.height < 2) continue; const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+    const txt = (e.innerText || e.textContent || '').trim().replace(/\s+/g, ' '); if (!txt || txt.length > 30) continue;
+    const tw = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n, bad = 0;
+    while ((n = tw.nextNode())) { const t = n.textContent.trim(); if (t.length < 3) continue; const rg = document.createRange(); rg.selectNodeContents(n); const ls = new Set([...rg.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size; if (ls >= 2 && t.length / ls <= 2.5) bad = ls; }
+    if (bad) out.push(txt.slice(0, 16) + ' (' + (typeof e.className === 'string' && e.className || e.tagName) + ')'); } return [...new Set(out)]; };
+  const clickTxt = (sel, re) => p.evaluate(([sel, re]) => { const b = [...document.querySelectorAll(sel)].find(x => x.offsetParent && new RegExp(re).test(x.textContent)); if (b) b.click(); return !!b; }, [sel, re]);
+  const esc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  await p.tab('filing'); await p.evaluate(() => document.querySelectorAll('#tab-filing details').forEach(d => { d.open = true; })); await p.waitForTimeout(300);
+  let v = await p.evaluate(VERT);
+  ok('ファイリング：早見表の国名などが縦に折り返さない', v.length === 0, v);
+  await p.tab('ops'); await clickTxt('#tab-ops button', '一覧'); await p.waitForTimeout(600); await clickTxt('#tab-ops button', '開く'); await p.waitForTimeout(900);
+  const opm = await p.evaluate(() => !!document.querySelector('#opmModal')); v = await p.evaluate(VERT);
+  ok('作業カード：ボタンが縦に折り返さない', opm && v.length === 0, { opm, v });
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.evaluate(() => { const m = document.getElementById('opmModal'); if (m) m.remove(); });
+  await p.tab('quote-make'); await p.evaluate(() => window.openEmailImport && openEmailImport()); await p.waitForTimeout(700);
+  const eiOpen = await p.evaluate(() => { const s = document.getElementById('eiSteps'); return !!(s && s.offsetParent); }); v = await p.evaluate(VERT);
+  ok('メール取込：段（貼る・確かめる・入れる）が縦に折り返さない', eiOpen && v.length === 0, { eiOpen, v });
+  await p.evaluate(() => { const m = document.getElementById('emailImportModal'); if (m) m.style.display = 'none'; });
+  await p.tab('stats');
+  const stTabs = await p.evaluate(() => [...document.querySelectorAll('#tab-stats .stats-tab-btn')].filter(b => b.offsetParent).map(b => b.textContent.trim()));
+  const stBad = [];
+  for (const t of stTabs) { await clickTxt('#tab-stats .stats-tab-btn', '^' + esc(t)); await p.waitForTimeout(500); (await p.evaluate(VERT)).forEach(x => stBad.push(t + '：' + x)); }
+  if (!stTabs.length) (await p.evaluate(VERT)).forEach(x => stBad.push(x));   // スマホは別の切り替え（いまの画面だけ見る）
+  ok('実績：表の見出し・切り替えが縦に折り返さない（' + (stTabs.length || 1) + ' 画面）', stBad.length === 0, stBad);
   ok('ページのエラーなし', p.errs.length === 0, p.errs);
   await ctx.close();
 
