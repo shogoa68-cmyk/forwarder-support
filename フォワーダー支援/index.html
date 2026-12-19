@@ -5146,8 +5146,6 @@
 <script src="shared/calc.js"></script>
 <script src="data/carriers.js"></script>
 <script src="data/countries.js"></script>
-<script src="data/country-rules.js"></script>
-<script src="js/country-rules.js"></script>
 <script src="data/port-presets.js"></script>
 <script src="data/incoterms.js"></script>
 <!-- three.js はバンニング計算（3D 表示）でだけ使い、vanning3d.js は使う時点で window.THREE の有無を見る。起動時にページの読み込みを止めないよう defer -->
@@ -5248,7 +5246,6 @@
 <!-- 📜 船会社のキャンセル規定（リンク集の会社カード・AI で表に要約）。js/cancel-policy.js・SQL は docs/sql/carrier-cancel-policies.sql -->
 <script src="js/cancel-policy.js"></script>
 <!-- 🔎 ファイリングルールの AI ファクトチェック（管理者だけ実行・結果と実行日はチームで共有）。SQL は docs/sql/filing-fact-check.sql -->
-<script src="js/filing-page.js"></script>
 <script src="js/filing-factcheck.js"></script>
 <script src="js/calendar.js"></script>
 <!-- 🤖 お知らせの文・画像から日付を読み取って、カレンダー・進行管理の締め切りへ登録する（js/cal-ai.js） -->
@@ -5276,16 +5273,8 @@
 <!-- 🔴 不具合の再現を記録する「見張り番」（Ctrl+Shift+L・再現手順つきの報告を作る） -->
 <script src="js/bug-recorder.js"></script>
 <!-- 📘 マニュアル と 🎓 AI トレーナー（docs/マニュアル → data/manual.js） -->
-<script src="data/manual.js"></script>
-<script src="js/manual.js"></script>
 <!-- 📰 業界ニュース分析 -->
-<script src="js/industry-news-schema.js"></script>
-<script src="js/industry-rate-chart.js"></script>
-<script src="js/glossary.js"></script>
-<script src="js/industry-news.js"></script>
 <!-- 📰 サイバーポートの最新情報（サイバーポート画面・業界ニュースの両方で使う） -->
-<script src="js/cp-news.js"></script>
-<script src="js/news-topics.js"></script>
 <script src="js/trainer.js"></script>
 <script src="js/toast-phone.js"></script>
 <script src="js/header-menu.js"></script>
@@ -5297,12 +5286,10 @@
 <script src="js/hint-fold.js"></script>
 <script src="js/help-hints.js"></script>
 <script src="js/option-hints.js"></script>
-<script src="js/workfolder.js"></script>
 <script src="js/integrations/cyberport.js"></script>
 <script src="js/integrations/cp-events.js"></script>
 <script src="js/cp-notify.js"></script>
 <script src="js/cp-carrier-guide.js"></script>
-<script src="js/cp-test.js"></script>
 <script src="js/cat-more.js"></script>
 <script src="js/home.js"></script>
 <script src="js/stats.js"></script>
@@ -5318,13 +5305,10 @@
 <script src="js/zone-subcon.js"></script>
 <script src="js/customer-rules.js"></script>
 <script src="js/master-news.js"></script>
-<script src="js/news-feed.js"></script>
 <script src="js/share-feed.js"></script>
 <script src="js/master-peek.js"></script>
 <script src="js/customer-cases.js"></script>
 <script src="js/customer-card.js"></script>
-<script src="js/sales-kit.js"></script>
-<script src="js/master-cases.js"></script>
 <script src="js/master-tabs.js"></script>
 <script src="js/master-twin.js"></script>
 <!-- 🚢 船会社の代理店（日本総代理店など）をサブコンのマスターで表す・SQL 不要 -->
@@ -5343,6 +5327,27 @@
 <script src="js/return-nav.js"></script>
 <script src="js/ux-track.js"></script>
 <script src="js/ux-analysis.js"></script>
+
+<!-- ⚡ あとから読む（軽量化 C 案・2026-12・js/lazy-load.js）。type="text/plain" なので最初は実行しない。
+     画面が出たあと（load のあと）に組ごとに読む。その画面を先に開いたら、その組を先に読む。
+     ここに足してよいのは、ほかのファイルが読み込みのときに使わないものだけ（使うときは typeof で確かめている）。 -->
+<script src="js/lazy-load.js"></script>
+<script type="text/plain" data-lazy="country" data-tabs="countryrules,filing" data-src="data/country-rules.js"></script>
+<script type="text/plain" data-lazy="country" data-tabs="countryrules,filing" data-src="js/country-rules.js"></script>
+<script type="text/plain" data-lazy="country" data-tabs="countryrules,filing" data-src="js/filing-page.js"></script>
+<script type="text/plain" data-lazy="manual" data-tabs="manual" data-src="data/manual.js"></script>
+<script type="text/plain" data-lazy="manual" data-tabs="manual" data-src="js/manual.js"></script>
+<script type="text/plain" data-lazy="glossary" data-tabs="glossary" data-src="js/glossary.js"></script>
+<script type="text/plain" data-lazy="industry" data-tabs="industry" data-src="js/industry-news-schema.js"></script>
+<script type="text/plain" data-lazy="industry" data-tabs="industry" data-src="js/industry-rate-chart.js"></script>
+<script type="text/plain" data-lazy="industry" data-tabs="industry" data-src="js/industry-news.js"></script>
+<script type="text/plain" data-lazy="industry" data-tabs="industry" data-src="js/cp-news.js"></script>
+<script type="text/plain" data-lazy="industry" data-tabs="industry" data-src="js/news-topics.js"></script>
+<script type="text/plain" data-lazy="workfolder" data-tabs="workfolder" data-src="js/workfolder.js"></script>
+<script type="text/plain" data-lazy="cptest" data-tabs="cptest" data-src="js/cp-test.js"></script>
+<script type="text/plain" data-lazy="newsfeed" data-tabs="news" data-src="js/news-feed.js"></script>
+<script type="text/plain" data-lazy="sales" data-src="js/sales-kit.js"></script>
+<script type="text/plain" data-lazy="sales" data-src="js/master-cases.js"></script>
 
 <!-- =================================================================
      サイト全体スコープのフローティング UI（Phase 2c-Step1 で見積タブから昇格）
