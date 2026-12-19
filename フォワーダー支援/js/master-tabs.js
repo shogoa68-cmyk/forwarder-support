@@ -26,8 +26,9 @@
     const bar = document.createElement('div'); bar.className = 'mt-tabs'; bar.setAttribute('role', 'tablist');
     const panels = {};
     const defs = isSv
-      ? (isAg ? [['people', '担当者'], ['company', '会社の詳細・エリア'], ['news', 'ニュース'], ['memo', 'メモ・添付']] : [['people', '担当者'], ['company', '会社の詳細・種別・エリア'], ['mail', 'メール取込ルール'], ['news', 'ニュース'], ['memo', 'メモ・添付']])
-      : [['people', '担当者'], ['sites', '倉庫・配送先'], ['company', '会社の詳細・タグ'], ['cases', '顧客カルテ'], ['rules', '取引ルール'], ['news', 'ニュース'], ['memo', 'メモ・添付']];
+      ? (isAg ? [['people', '担当者'], ['jobs', '📂 案件'], ['company', '会社の詳細・エリア'], ['news', 'ニュース'], ['memo', 'メモ・添付']] : [['people', '担当者'], ['jobs', '📂 案件'], ['company', '会社の詳細・種別・エリア'], ['mail', 'メール取込ルール'], ['news', 'ニュース'], ['memo', 'メモ・添付']])
+      : [['people', '担当者'], ['jobs', '📂 案件'], ['sites', '倉庫・配送先'], ['company', '会社の詳細・タグ'], ['cases', '顧客カルテ'], ['rules', '取引ルール'], ['news', 'ニュース'], ['memo', 'メモ・添付']];
+    // 📂 案件（2026-12・js/master-cases.js）：この会社が出てくる見積・進行の一覧。保存ボタンとは関係なく、その場で読み込む
     defs.forEach(([k, label]) => {
       const p = document.createElement('div'); p.className = 'mt-panel'; p.dataset.mt = k; p.setAttribute('role', 'tabpanel'); panels[k] = p;
       const b = document.createElement('button'); b.type = 'button'; b.className = 'mt-tab'; b.dataset.mt = k; b.setAttribute('role', 'tab');
@@ -35,6 +36,7 @@
     });
     people.forEach(e => panels.people.appendChild(e)); if (panels.sites) sites.forEach(e => panels.sites.appendChild(e)); company.forEach(e => panels.company.appendChild(e));
     if (cr) panels.rules.appendChild(cr); if (mn) panels.news.appendChild(mn); if (nt) panels.news.appendChild(nt); if (cc) panels.cases.appendChild(cc); if (ir && panels.mail) panels.mail.appendChild(ir); memo.forEach(e => panels.memo.appendChild(e)); if (attach) panels.memo.appendChild(attach);
+    if (panels.jobs && typeof window.mlkMount === 'function') window.mlkMount(panels.jobs, modal.dataset.mtField, modal.dataset.mtValue || '', t => { const s = bar.querySelector('.mt-tab[data-mt="jobs"] .mt-sum'); if (s) { s.textContent = t || ''; s.hidden = !t; } });
     form.innerHTML = ''; form.appendChild(top); form.appendChild(bar); defs.forEach(([k]) => form.appendChild(panels[k]));
     // 保存バー：下に常時表示（本文のスクロールの外）
     if (actions) { const foot = document.createElement('div'); foot.className = 'mt-foot'; foot.appendChild(actions); box.appendChild(foot); }
@@ -105,7 +107,7 @@
     const names = new Set();
     const mark = (e) => {
       const t = e.target; if (!t || !/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.type === 'file' || !t.closest('.master-detail-form, .mt-basic, .mt-panel')) return;
-      if (t.closest('#crPanel, #ccPanel, #mnPanel')) return;   // ルール・カルテ・ニュースは、それぞれの画面で保存するため対象外
+      if (t.closest('#crPanel, #ccPanel, #mnPanel, .mlk-wrap')) return;   // ルール・カルテ・ニュースは、それぞれの画面で保存するため対象外
       const lb = t.closest('.master-detail-label, .master-detail-contacts, .master-detail-tags, .master-detail-areas, .master-detail-via, .master-detail-twin'); const nm = lb ? (lb.textContent || '').trim().split(/[\n：:]/)[0].slice(0, 12) : '';
       if (nm) names.add(nm); m.dataset.mtDirty = [...names].join('・') || '入力あり';
       const d = m.querySelector('.mt-dirty'); if (d) { d.hidden = false; d.title = '変更：' + m.dataset.mtDirty; }
@@ -135,7 +137,7 @@
     const w = function (field, value, btn) {
       const r = orig.apply(this, arguments);
       dirtyHook(); setupDrawer(document.getElementById('mdDetailModal'));
-      if (field === 'customer' || field === 'sv' || field === 'agent') { const m = document.getElementById('mdDetailModal'); if (m) { m.dataset.mtField = field; organize(m); } }
+      if (field === 'customer' || field === 'sv' || field === 'agent') { const m = document.getElementById('mdDetailModal'); if (m) { m.dataset.mtField = field; m.dataset.mtValue = value || ''; organize(m); } }
       window.__mtWantTab = '';
       backBtn(document.getElementById('mdDetailModal'));
       return r;
