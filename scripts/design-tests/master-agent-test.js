@@ -159,7 +159,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => statsMasterSetFilter('agent')); await p.waitForTimeout(300);
     ok(L + '代理店で絞ると代理店だけ（サブコンは出ない）', await p.evaluate(() => { const v = [...document.querySelectorAll('#statsPane-master tr[data-mvalue]')].map(t => t.dataset.mvalue); return v.includes('Global Agency Pte') && !v.includes('国内運送'); }));
     await p.evaluate(() => statsToggleMasterDetail('agent', 'Global Agency Pte')); await p.waitForTimeout(500);
-    ok(L + '代理店の詳細：タブは 担当者｜会社の詳細・エリア｜ニュース｜メモ・添付', await p.evaluate(() => [...document.querySelectorAll('#mdDetailModal .mt-tab')].map(b => b.firstChild.textContent.trim()).join('|') === '担当者|会社の詳細・エリア|ニュース|メモ・添付'),
+    ok(L + '代理店の詳細：タブは 担当者｜📂 案件｜会社の詳細・エリア｜ニュース｜メモ・添付', await p.evaluate(() => [...document.querySelectorAll('#mdDetailModal .mt-tab')].map(b => b.firstChild.textContent.trim()).join('|') === '担当者|📂 案件|会社の詳細・エリア|ニュース|メモ・添付'),
       await p.evaluate(() => [...document.querySelectorAll('#mdDetailModal .mt-tab')].map(b => b.firstChild.textContent.trim())));
     ok(L + '代理店の詳細：住所・得意エリア・担当者の欄（サブコン種別は無い）', await p.evaluate(() => !!document.querySelector('#mdDetailModal #md_location') && !!document.querySelector('#mdDetailModal #md_areas') && !!document.querySelector('#mdDetailModal #md_contacts') && !document.querySelector('#mdDetailModal #md_svTypes') && document.querySelector('#md_location').value === 'Singapore'));
     ok(L + '代理店の詳細の［🔀 種類を変える］はお客様・サブコンへ（代理店へは出ない）', await p.evaluate(() => [...document.querySelectorAll('#mdDetailModal .master-detail-kind-to')].map(b => b.dataset.to).join(',') === 'customer,sv'));
