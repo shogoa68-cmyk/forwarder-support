@@ -848,3 +848,7 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 .omc-ben { margin: 6px 0; }
 .omc-ben summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 @media (max-width: 600px) { .omc-lang-seg button { min-height: 44px; } .omc-lang-n { flex-basis: 100%; } }
+
+/* 🔀 お客様と業者が混ざったやりとり（2026-12） */
+.omc-ix-tag.is-mix { color: #b42318; background: #fdecec; border: 1px solid #f4b4ae; }
+.omc-mix.is-thread { background: #fdecec; border-left-color: #d92d20; color: #7a1a12; }
