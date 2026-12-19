@@ -103,6 +103,8 @@
       else if (ch === '「' || ch === '」') out += '"';
       else if (ch === '〜' || ch === '～') out += '~';
       else if (JP.test(ch)) return undefined;   // 辞書にない日本語が残った
+      else if (ch === '(' && /[A-Za-z0-9]$/.test(out)) out += ' (';   // 「Fee(B/L)」にしない
+      else if (ch === ':' && /[A-Za-z]$/.test(out) && /[A-Za-z0-9]/.test(s[i + 1] || '')) out += ': ';   // 「Freight:USD100」にしない（時刻・URL はそのまま）
       else out += ch;
       i++;
     }
@@ -119,7 +121,7 @@
     const lines = src.split('\n').map(line => {
       if (!JP.test(line)) return line;
       const m = line.match(/^(\s*(?:[・･※＊*●○■□◆◇▶▷-]|[①-⑳]|\(?\d+[.)．）])?\s*)([\s\S]*)$/);
-      let prefix = m[1].replace('・', '- ').replace('･', '- '), rest = m[2];
+      let prefix = m[1].replace('・', '- ').replace('･', '- ').replace(/\u3000/g, ' '), rest = m[2];
       const parts = rest.match(/[^。]+。?/g) || [rest];
       const done = parts.map(p => {
         const lead = p.match(/^\s*/)[0];
@@ -218,13 +220,16 @@
   // ---- 英訳辞書の画面 ----
   function _modalEl() { return document.getElementById('jeModal'); }
   function _closeModal() { const m = _modalEl(); if (m) { m.remove(); document.body.classList.remove('md-modal-open'); } if (typeof window.jeOnChange === 'function') window.jeOnChange(); }
+  // 検索用：全角半角・大文字小文字・カタカナ／ひらがなをそろえる
+  const _sq = t => norm(t).toLowerCase().replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
   async function _paint() {
     const m = _modalEl(); if (!m) return;
     const body = m.querySelector('#jeBody');
     await window.jeLoad();
     const miss = window.jeScanCurrent();
     const q = (m.querySelector('#jeSearch') || {}).value || '';
-    const list = window.jeUserEntries().filter(e => !q || (e.ja + ' ' + e.en).toLowerCase().includes(q.toLowerCase()));
+    const qn = _sq(q);
+    const list = window.jeUserEntries().filter(e => !qn || _sq(e.ja + ' ' + e.en).includes(qn));
     const where = window.jeIsShared() ? '🌐 チームで共有' : (_cloud() && _missing ? 'この端末だけ（保存先 translation_dict が未作成です。docs/sql/translation-dict.sql を実行するとチームで共有できます）' : 'この端末だけ（ログインするとチームで共有できます）');
     body.innerHTML =
       `<div class="je-sec"><div class="je-h">いまの見積で訳せていない文${miss.length ? '（' + miss.length + '件）' : ''}</div>` +
@@ -337,7 +342,10 @@
       else if (act === 'addnew') { const row = b.closest('.je-row'); if (await window.jeAdd(row.querySelector('.je-new-ja').value, row.querySelector('.je-new-en').value)) _paint(); }
       else if (act === 'del') { if (await window.jeRemove(b.dataset.ja)) _paint(); }
     });
-    m.addEventListener('input', ev => { if (ev.target.classList.contains('je-en')) { const k = _key(ev.target.dataset.ja); _drafts[k] = Object.assign({}, _drafts[k] || {}, { en: ev.target.value }); return; } if (ev.target.id === 'jeSearch') { const pos = ev.target.selectionStart; _paint().then(() => { const s = m.querySelector('#jeSearch'); if (s) { s.focus(); try { s.setSelectionRange(pos, pos); } catch (e) {} } }); } });
+    m.addEventListener('input', ev => { if (ev.target.classList.contains('je-en')) { const k = _key(ev.target.dataset.ja); _drafts[k] = Object.assign({}, _drafts[k] || {}, { en: ev.target.value }); return; } if (ev.target.id === 'jeSearch') { if (ev.isComposing) return; _repaintSearch(ev.target); } });
+    // 日本語の変換中は作り直さない（作り直すと変換が切れる）。変換が終わったら絞り込む
+    m.addEventListener('compositionend', ev => { if (ev.target && ev.target.id === 'jeSearch') _repaintSearch(ev.target); });
+    function _repaintSearch(t) { const pos = t.selectionStart; _paint().then(() => { const s = m.querySelector('#jeSearch'); if (s) { s.focus(); try { s.setSelectionRange(pos, pos); } catch (e) {} } }); }
     m.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.classList.contains('je-en')) { ev.preventDefault(); ev.target.closest('.je-row').querySelector('[data-je="add"]').click(); } });
     _paint();
   };
