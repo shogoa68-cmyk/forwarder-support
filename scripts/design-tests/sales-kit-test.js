@@ -76,6 +76,29 @@ const W = +process.env.W || 1400;
   ok('担当者からのひとことが資料に出る', await p.evaluate(() => /来年の計画が決まりましたら/.test(document.getElementById('skPaper').innerText)));
   await p.locator('#skSide [data-sk-page="price"]').check();
 
+  // ほかのお客様の事例（名前・金額を伏せる）
+  const cs = await p.evaluate(() => { const x = salesKitModel('当て馬商事'); return x.cases.map(c => c.why); });
+  ok('ほかのお客様の事例：同じ港の受注案件から 1 社 1 件・3 件まで', cs.length === 3 && /同じ HO CHI MINH 向け/.test(cs[0]) && /輸出通関/.test(cs[0]), JSON.stringify(cs));
+  const pv = await p.evaluate(() => document.getElementById('skPaper').innerText);
+  ok('お客様に渡す版に事例が出て、ほかのお客様の名前・金額は出ない', /ほかのお客様の事例/.test(pv) && /お名前・金額は伏せています/.test(pv) && !/ほか商事|900|12,000/.test(pv), pv.slice(-500));
+  // AI に送る文：お客様の名前・ご担当者は伏せる
+  const facts = await p.evaluate(() => salesKitFacts('当て馬商事'));
+  ok('AI に送る文はお客様名を <社名> に・ご担当者の名前は送らない', /お客様：<社名>/.test(facts) && !/当て馬|佐藤|ほか商事/.test(facts) && /提案の候補/.test(facts), facts);
+  // AI に書かせる（偽物の AI・確認の窓はチェックを入れて「送る」）
+  await p.evaluate(() => {
+    window.aiOcrStatus = () => Promise.resolve({ ready: true });
+    window.uiConfirm = o => { const ck = o.content && o.content.querySelector('.ei-ai-ck'); if (ck) ck.checked = true; window.__sentFacts = o.content && o.content.querySelector('pre').textContent; return Promise.resolve(true); };
+    window.aiOcrPost = b => { window.__aiBody = b; return Promise.resolve({ ok: true, pitch: { lead: '<社名> 様、いつもありがとうございます。', points: [{ title: '輸出通関もまとめて', text: '<社名> 様の輸出通関もお引き受けします。' }] } }); };
+  });
+  await p.locator('#skSide [data-sk="ai"]').click(); await p.waitForTimeout(300);
+  const ai = await p.evaluate(() => ({ paper: document.getElementById('skPaper').innerText, body: window.__aiBody, lead: (document.querySelector('#skSide [data-sk-pitch="lead"]') || {}).value }));
+  ok('AI の提案文が資料に入り、<社名> はお客様名に戻る', /当て馬商事 様、いつもありがとうございます/.test(ai.paper) && /輸出通関もまとめて/.test(ai.paper) && ai.body.action === 'salesPitch' && !/当て馬/.test(ai.body.facts) && ai.lead === '<社名> 様、いつもありがとうございます。', JSON.stringify(ai).slice(0, 400));
+  await p.locator('#skSide [data-sk-pitch="text"]').first().fill('通関も一緒にお任せください。'); await p.waitForTimeout(150);
+  ok('右の欄で直すと資料に出る', await p.evaluate(() => /通関も一緒にお任せください/.test(document.getElementById('skPaper').innerText)));
+  if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'sales-kit-ai' + (W <= 600 ? '-ph' : '') + '.png') });
+  await p.locator('#skSide [data-sk="ai-clear"]').click(); await p.waitForTimeout(150);
+  ok('「AI の文をやめる」で決まった文に戻る', await p.evaluate(() => !/通関も一緒に/.test(document.getElementById('skPaper').innerText) && /輸出の通関手続きも、輸送と一緒に/.test(document.getElementById('skPaper').innerText)));
+
   // 社内の商談準備版
   await p.locator('#skModal [data-kind="int"]').click(); await p.waitForTimeout(200);
   const it = await p.evaluate(() => document.getElementById('skPaper').innerText);

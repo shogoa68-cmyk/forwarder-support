@@ -7,7 +7,8 @@
  *   ・社内の商談準備版：数字・気づき・結果待ちの見積・失注理由・取引ルール・話題にできるニュース・次に聞くこと
  *   ・画面の右に「この資料に足りないデータ」（どこに何を入れると資料がよくなるか）。印刷には出ない
  *   ・［🖨️ PDF にする］は見えない iframe に資料だけを書いて印刷（画面のほかの印刷用 CSS に左右されない）
- * AI の文章・ほかのお客様の事例・会社紹介は、まだ入れていない（ユーザーの判断待ち・段階 3）。
+ * 2026-12（ユーザーの判断）：「次のご提案」を AI に書かせる（ai-ocr の salesPitch・押したときだけ・社名は <社名> に伏せる・人が直せる）と、
+ *   ほかのお客様の事例（受注した案件から、同じ港・国・輸送のかたちのものを名前・金額を伏せて）を足した。会社紹介・運んだ量は段階 3。
  *
  * 窓口：window.salesKitOpen(name) ／ salesKitClose() ／ salesKitModel(name)（試験用）／ salesKitDocHtml(name, kind)
  * 数字の元：customer-card.js の customerCardData(name)（＝ stats.js statsCustomerProfile）
@@ -42,7 +43,7 @@
   };
   const PROPOSE_SHARE = 0.15;   // チーム全体の見積の 15% 以上で使われているサービスを「ご提案」に出す
   const RESP_SHOW_DAYS = 3;     // お返事の速さ（中央値）がこれ以下なら、お客様に渡す版に載せる
-  const PAGES = [['deal', 'これまでのお取引'], ['price', '料金の動き'], ['news', '最近の動き'], ['propose', '次のご提案'], ['speed', 'お返事の速さ'], ['note', '担当者からのひとこと']];
+  const PAGES = [['deal', 'これまでのお取引'], ['price', '料金の動き'], ['news', '最近の動き'], ['propose', '次のご提案'], ['cases', 'ほかのお客様の事例'], ['speed', 'お返事の速さ'], ['note', '担当者からのひとこと']];
   const PAGES_KEY = 'salesKitPages_v1';
   const NOTE_KEY = 'salesKitNote_v1';
 
@@ -50,7 +51,11 @@
 
   const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 無視 */ } };
-  const pagesOn = () => Object.assign({ deal: true, price: true, news: true, propose: true, speed: true, note: true }, lsGet(PAGES_KEY, {}));
+  const pagesOn = () => Object.assign({ deal: true, price: true, news: true, propose: true, cases: true, speed: true, note: true }, lsGet(PAGES_KEY, {}));
+  const PITCH_KEY = 'salesKitPitch_v1';   // AI の提案文（人が直したものを含む）をお客様ごとに、この端末に
+  const pitchOf = name => { const v = lsGet(PITCH_KEY, {})[name]; return v && (v.lead || (v.points || []).length) ? v : null; };
+  const setPitch = (name, v) => { const all = lsGet(PITCH_KEY, {}); if (v) all[name] = v; else delete all[name]; lsSet(PITCH_KEY, all); };
+  let _aiBusy = false;
   const noteOf = name => (lsGet(NOTE_KEY, {})[name] || '');
   const setNote = (name, v) => { const all = lsGet(NOTE_KEY, {}); if (v) all[name] = v; else delete all[name]; lsSet(NOTE_KEY, all); };
   const issuerName = () => { const v = lsGet('quoteIssuer_v1', {}); return String((v && v.company) || '').trim(); };
@@ -100,6 +105,46 @@
       out.push({ route, n: s.length, fromAt: caseTime(first), toAt: caseTime(last), items: items.slice(0, 8) });
     });
     return out;
+  }
+
+  // ---- ほかのお客様の事例：受注した案件から、同じ港・国・輸送のかたち・提案するサービスのものを選ぶ（名前・金額・日付は出さない） ----
+  const canonCust = v => { try { return typeof window.nameCanon === 'function' ? (window.nameCanon('customer', v) || v) : v; } catch (e) { return v; } };
+  const normName = v => String(v || '').replace(/株式会社|有限会社|\(株\)|（株）|\s/g, '').toLowerCase();
+  function portCountry(port) {
+    const v = String(port || '').split(',')[0].trim(); if (!v) return null;
+    let code = null;
+    try { const d = typeof window.mdGet === 'function' && window.mdGet('port', v); code = d && d.details && d.details.country; } catch (e) { /* 無視 */ }
+    if (!code && typeof window.guessPortCountry === 'function') { try { code = window.guessPortCountry(v); } catch (e) { /* 無視 */ } }
+    if (!code) return null;
+    const f = typeof window.findCountry === 'function' ? window.findCountry(String(code)) : null;
+    return f ? { code: f.code, ja: f.ja } : { code: String(code).toUpperCase(), ja: String(code) };
+  }
+  function similarCases(name, mine, proposeKeys) {
+    const rows = typeof window.cloudGetAllRows === 'function' ? (window.cloudGetAllRows() || []) : [];
+    const me = normName(canonCust(name));
+    const pods = new Set(mine.map(c => c.pod).filter(Boolean).map(x => x.toUpperCase()));
+    const ccs = new Map(); mine.forEach(c => { const k = portCountry(c.pod); if (k && k.code !== 'JP') ccs.set(k.code, k.ja); });
+    const modes = new Set(mine.map(c => c.mode).filter(Boolean));
+    const seenCust = new Set(), out = [];
+    rows.forEach(p => {
+      if (!p || p.status !== '受注') return;
+      const cu = normName(canonCust(p.customer || '')); if (!cu || cu === me) return;
+      const f = (p.data && p.data.fields) || {};
+      const pol = String(p.pol || f.z2Pol || '').split(',')[0].trim(), pod = String(p.pod || f.z2Pod || '').split(',')[0].trim();
+      const mode = String(p.transport_mode || f['cond-mode'] || '').trim();
+      const cats = new Set(dataRows({ rows: (p.data && p.data.rows) || [] }).map(r => r.cells[CI.cat]).filter(Boolean));
+      const why = []; let sc = 0;
+      if (pod && pods.has(pod.toUpperCase())) { sc += 3; why.push('同じ ' + pod + ' 向け'); }
+      else { const k = portCountry(pod); if (k && ccs.has(k.code)) { sc += 2; why.push('同じ' + k.ja + '向け'); } }
+      if (mode && modes.has(mode)) sc += 1;
+      const svc = proposeKeys.filter(k => cats.has(k));
+      if (svc.length) { sc += 2; why.push(svc.map(k => SERVICE[k][0]).join('・') + 'もご利用'); }
+      if (sc < 3 || !why.length) return;
+      out.push({ cu, sc, why: why.join('・'), pol, pod, mode, cargo: String(f['cond-cargo'] || '').trim(),
+        services: [...cats].filter(k => SERVICE[k]).map(k => SERVICE[k][0]), t: p.updated_at ? new Date(p.updated_at).getTime() : 0 });
+    });
+    // 1 社 1 件・点の高い順（同じ点なら新しい順）
+    return out.sort((a, b) => b.sc - a.sc || b.t - a.t).filter(x => { if (seenCust.has(x.cu)) return false; seenCust.add(x.cu); return true; }).slice(0, 3);
   }
 
   // ---- 資料の材料をまとめる（試験からも呼べる） ----
@@ -159,7 +204,7 @@
       total: live.length, from: times.length ? Math.min(...times) : 0, to: times.length ? Math.max(...times) : 0,
       months, routes: tally(live, c => c.pol && c.pod ? c.pol + ' → ' + c.pod : '').slice(0, 5), modes: tally(live, c => c.mode).slice(0, 4), dirs,
       cargo: tally(live, c => c.cargo).slice(0, 6), items: p ? p.items.map(i => ({ label: i.label, cases: i.cases })) : [],
-      used: usedList, propose, shareN: sh.n, price: priceMoves(cases),
+      used: usedList, propose, shareN: sh.n, price: priceMoves(cases), cases: similarCases(d.canon || name, live, propose.map(x => x.key)), pitch: pitchOf(d.canon || name),
       resp: p ? p.resp : null, respN: p ? p.respN : 0, pend, lostNoReason, gaps, ask,
       issuer: issuerName(), today: Date.now(),
     };
@@ -208,8 +253,14 @@
         r.items.map(it => { const df = it.to - it.from, rt = it.from ? df / it.from * 100 : null; return `<tr><td>${esc(it.nm)}</td><td>${esc(it.ccy)}${it.un ? ' / ' + esc(it.un) : ''}</td><td class="n">${fmt(it.from)}</td><td class="n">${fmt(it.to)}</td><td class="n ${df > 0 ? 'up' : df < 0 ? 'down' : ''}">${df === 0 ? '±0' : (df > 0 ? '▲ ' : '▼ ') + fmt(Math.abs(df)) + (rt != null ? `（${rt > 0 ? '+' : ''}${rt.toFixed(1)}%）` : '')}</td></tr>`; }).join('') + '</tbody></table>').join(''));
     }
     if (on.news) { const nb = newsFor('cust'); if (nb) h += sec('最近の動き', '<p class="sk-muted">よくご利用の港・国に関係する、業界のニュースです。</p>' + nb); }
-    if (on.propose && m.propose.length) {
+    const who = t => esc(String(t || '')).replace(/&lt;社名&gt;/g, esc(m.name));
+    if (on.propose && m.pitch) {
+      h += sec('次のご提案', (m.pitch.lead ? `<p>${who(m.pitch.lead)}</p>` : '') + '<ul class="sk-prop">' + (m.pitch.points || []).filter(x => x.title || x.text).map(x => `<li><b>${who(x.title)}</b><p>${who(x.text)}</p></li>`).join('') + '</ul>');
+    } else if (on.propose && m.propose.length) {
       h += sec('次のご提案', '<ul class="sk-prop">' + m.propose.map(x => `<li><b>${esc(x.label)}</b><p>${esc(x.text)}</p></li>`).join('') + '</ul>');
+    }
+    if (on.cases && m.cases.length) {
+      h += sec('ほかのお客様の事例', '<p class="sk-muted">お名前・金額は伏せています。</p><ul class="sk-prop">' + m.cases.map(c => `<li><b>${esc(c.why)}のお客様</b><p>${esc([c.pol && c.pod ? c.pol + ' → ' + c.pod : '', c.mode].filter(Boolean).join('｜'))}${c.services.length ? '　ご利用のサービス：' + esc(c.services.join('・')) : ''}</p></li>`).join('') + '</ul>');
     }
     if (on.speed && m.resp != null && m.respN >= 3 && m.resp <= RESP_SHOW_DAYS) {
       h += sec('お返事の速さ', `<p>ご依頼をいただいてから最初のお見積りまで、<b>${m.resp === 0 ? '当日' : m.resp + ' 日'}</b>でお返事しています（${m.respN} 件のまん中の値）。</p>`);
@@ -250,6 +301,7 @@
       (m.used.length ? `<tr><th>使っているサービス</th><td>${m.used.map(u => `<span class="sk-chip">${esc(u)}</span>`).join('')}</td></tr>` : '') + '</table>');
     const nb = newsFor('int'); if (nb) h += sec('話題にできるニュース', nb);
     if (m.propose.length) h += sec('ご提案の候補', '<ul class="sk-list">' + m.propose.map(x => `<li><b>${esc(x.label)}</b>　チーム全体の見積の ${Math.round(x.share * 100)}% で使われているが、このお客様はまだ使っていない</li>`).join('') + '</ul>');
+    if (m.cases.length) h += sec('似た事例（お客様に渡す版では名前・品名を伏せる）', '<ul class="sk-list">' + m.cases.map(c => `<li><b>${esc(c.why)}</b>　${esc([c.pol && c.pod ? c.pol + ' → ' + c.pod : '', c.mode, c.cargo].filter(Boolean).join('｜'))}</li>`).join('') + '</ul>');
     h += sec('次に聞くこと', '<ul class="sk-ask">' + m.ask.map(a => `<li>□ ${esc(a)}</li>`).join('') + '</ul>');
     return h;
   }
@@ -325,6 +377,8 @@
       if (k === 'close') close();
       else if (k === 'kind') { _kind = b.dataset.kind; render(); }
       else if (k === 'print') print();
+      else if (k === 'ai') aiPitch();
+      else if (k === 'ai-clear') { const nm = model(_name).name; setPitch(nm, null); render(); }
       else if (k === 'card') { const n = _name; close(); if (typeof window.customerCardOpen === 'function') window.customerCardOpen(n); }
     });
     m.addEventListener('change', e => {
@@ -333,6 +387,12 @@
     });
     m.addEventListener('input', e => {
       if (e.target.id === 'skNote') { setNote(model(_name).name, e.target.value.trim()); renderPaper(); }
+      const pk = e.target.dataset && e.target.dataset.skPitch;
+      if (pk) {
+        const nm = model(_name).name, pt = pitchOf(nm) || { lead: '', points: [] };
+        if (pk === 'lead') pt.lead = e.target.value; else { const i = +e.target.dataset.i; if (pt.points[i]) pt.points[i][pk] = e.target.value; }
+        pt.edited = true; setPitch(nm, pt); renderPaper();
+      }
     });
     document.body.appendChild(m);
     return m;
@@ -355,6 +415,14 @@
     if (_kind === 'cust') {
       s += '<section class="sk-side-sec"><h4>載せるページ</h4>' + PAGES.map(([k, l]) => `<label class="sk-ck"><input type="checkbox" data-sk-page="${k}"${on[k] ? ' checked' : ''}> ${l}</label>`).join('') +
         '<p class="sk-hint">データが無いページは、チェックしていても出ません。利益・受注率・社内メモ・取引ルールは、この版には出しません。</p></section>';
+      const pt = md.pitch;
+      s += '<section class="sk-side-sec sk-ai"><h4>🤖 次のご提案の文</h4>' + (pt
+        ? '<p class="sk-hint">AI が書いた下書きです。資料に載せる前に読んで、ここで直してください（この端末に残ります）。「&lt;社名&gt;」は資料ではお客様のお名前になります。</p>' +
+          `<label class="sk-lbl">書き出し</label><textarea rows="3" data-sk-pitch="lead" data-mg-ignore>${esc(pt.lead || '')}</textarea>` +
+          (pt.points || []).map((x, i) => `<label class="sk-lbl">提案 ${i + 1}</label><input type="text" data-sk-pitch="title" data-i="${i}" value="${esc(x.title || '')}" data-mg-ignore><textarea rows="3" data-sk-pitch="text" data-i="${i}" data-mg-ignore>${esc(x.text || '')}</textarea>`).join('') +
+          '<div class="sk-ai-acts"><button type="button" class="sk-btn" data-sk="ai">🤖 書き直させる</button><button type="button" class="sk-btn is-text" data-sk="ai-clear">AI の文をやめる</button></div>'
+        : '<p class="sk-hint">押すと、このお客様の取引のまとめ（お名前は伏せます）を外部の AI に送り、提案文の下書きを作ります。いまは決まった文を出しています。</p>' +
+          `<button type="button" class="sk-btn" data-sk="ai"${_aiBusy ? ' disabled' : ''}>${_aiBusy ? '🤖 書いています…' : '🤖 AI に書かせる'}</button>`) + '</section>';
       s += `<section class="sk-side-sec"><h4>担当者からのひとこと</h4><textarea id="skNote" rows="4" placeholder="例）来年の出荷計画が決まりましたら、早めにご相談ください。" data-mg-ignore>${esc(noteOf(md.name))}</textarea><p class="sk-hint">このお客様の分として、この端末に残ります。</p></section>`;
     }
     const need = md.gaps.filter(g => g.lv === 'need'), later = md.gaps.filter(g => g.lv === 'later');
@@ -363,6 +431,69 @@
       '<h5>まだ記録する場所が無いもの</h5><ul class="is-later">' + later.map(g => `<li><b>${esc(g.t)}</b><span>${esc(g.how)}</span></li>`).join('') + '</ul>' +
       (typeof window.customerCardOpen === 'function' ? '<button type="button" class="sk-btn" data-sk="card">🪪 お客様カードへ戻る</button>' : '') + '</section>';
     document.getElementById('skSide').innerHTML = s;
+  }
+
+  // ---- 🤖 AI に「次のご提案」を書かせる（ai-ocr の salesPitch）----
+  // 送るのは取引のまとめだけ。お客様の名前は <社名>、人の名前は送らない。メール・電話・URL も伏せる
+  function maskText(t, name) {
+    let v = String(t || '');
+    [name, _name].filter(Boolean).forEach(n => { v = v.split(n).join('<社名>'); const k = String(n).replace(/株式会社|有限会社|\s/g, ''); if (k.length >= 2) v = v.split(k).join('<社名>'); });
+    // メール・URL・電話（メール取込の伏せ字の部品は署名向けで、要約の行ごと消してしまうので使わない）
+    v = v.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<mail>').replace(/https?:\/\/\S+/gi, '<url>').replace(/\+?\d{2,4}[-‐(（ ]\d{2,4}[-‐)） ]\d{3,4}/g, '<tel>');
+    return v;
+  }
+  function factsText(m) {
+    const L = [];
+    L.push('お客様：<社名>');
+    if (m.total) L.push(`ご依頼：${ymd(m.from)}〜${ymd(m.to)} に ${m.total} 件`);
+    if (m.routes.length) L.push('よく使うルート：' + m.routes.map(x => x.label + '（' + x.n + '件）').join('、'));
+    if (m.modes.length) L.push('輸送のかたち：' + m.modes.map(x => x.label).join('、'));
+    if (m.dirs.length) L.push('輸出・輸入：' + m.dirs.map(x => x.label).join('、'));
+    if (m.cargo.length) L.push('品名：' + m.cargo.map(x => x.label).join('、'));
+    if (m.det && m.det.mainGoods) L.push('主な商材：' + m.det.mainGoods);
+    if (m.det && m.det.destCountry) L.push('よく送る国：' + m.det.destCountry);
+    if (m.used.length) L.push('いまご利用のサービス：' + m.used.join('、'));
+    if (m.propose.length) L.push('提案の候補（このお客様はまだ使っていないサービス）：' + m.propose.map(x => x.label + '＝' + x.text).join(' ／ '));
+    m.price.filter(r => r.items.length).forEach(r => L.push('料金の動き（' + r.route + '）：' + r.items.slice(0, 4).map(i => `${i.nm} ${fmt(i.from)}→${fmt(i.to)} ${i.ccy}`).join('、')));
+    if (m.cases.length) L.push('ほかのお客様の事例（名前は伏せる）：' + m.cases.map(c => c.why + '（' + [c.pol && c.pod ? c.pol + '→' + c.pod : '', c.mode].filter(Boolean).join('・') + (c.services.length ? '・' + c.services.join('/') : '') + '）').join(' ／ '));
+    const news = _news.items.filter(x => !/社名/.test(x.why)).slice(0, 4);
+    if (news.length) L.push('最近のニュース：' + news.map(x => x.a.title).join(' ／ '));
+    const note = noteOf(m.name); if (note) L.push('担当者が伝えたいこと：' + note);
+    return maskText(L.join('\n'), m.name).slice(0, 3900);
+  }
+  async function aiPitch() {
+    if (_aiBusy) return;
+    const m = model(_name); if (!m) return;
+    const toast = (t, k, ms) => { if (typeof window.quoteShowToast === 'function') window.quoteShowToast(t, k || 'info', ms); };
+    if (typeof window.aiOcrPost !== 'function') { toast('⚠️ AI の部品が読み込まれていません', 'warn'); return; }
+    const st = typeof window.aiOcrStatus === 'function' ? await window.aiOcrStatus(false) : null;
+    if (!st || !st.ready) { toast('🤖 ' + ((typeof window.aiOcrStatusText === 'function' && window.aiOcrStatusText(st)) || 'AI はまだ使えません（準備中）'), 'warn', 7000); return; }
+    const facts = factsText(m);
+    const box = document.createElement('div'); box.className = 'ei-ai-preview';
+    box.innerHTML = '<div class="ei-ai-pv-h">送る文（お客様のお名前は &lt;社名&gt; に伏せてあります）</div><pre class="sk-ai-pre"></pre>' +
+      '<label class="ei-ai-ok"><input type="checkbox" class="ei-ai-ck"> 社内の決まり・取引先との約束で、この文を送ってよいことを確認した</label>' +
+      '<p class="ai-safe-note">AI の文はまちがえることがあります。資料に載せる前に、読んで直してください。</p>';
+    box.querySelector('pre').textContent = facts;
+    if (typeof window.aiUsageLoad === 'function') { try { const sum = await window.aiUsageLoad(false); const hh = typeof window.aiUsageHtml === 'function' ? window.aiUsageHtml(sum) : ''; if (hh) box.insertAdjacentHTML('beforeend', '<div class="ei-ai-cost">' + hh + '</div>'); } catch (e) { /* 無視 */ } }
+    const go = typeof window.uiConfirm === 'function'
+      ? await window.uiConfirm({ title: '「次のご提案」を AI に書かせますか？', lines: ['次の文を外部の AI（Claude）に送ります。伏せ忘れがあれば「やめる」を押してください。'], content: box, okLabel: 'AI に送る（外部に送る）' })
+      : window.confirm('「次のご提案」を AI に書かせますか？');
+    if (!go) return;
+    const ck = box.querySelector('.ei-ai-ck');
+    if (typeof window.uiConfirm === 'function' && !(ck && ck.checked)) { toast('送る前の確認にチェックを入れてください（送っていません）', 'warn'); return; }
+    _aiBusy = true; render();
+    let r = null;
+    try { r = await window.aiOcrPost({ action: 'salesPitch', facts }); } catch (e) { r = { ok: false, message: '通信できませんでした' }; }
+    finally { _aiBusy = false; }
+    if (r && r.usage && typeof window.aiUsageDirty === 'function') window.aiUsageDirty();
+    const cost = (r && r.usage && typeof window.aiUsageText === 'function') ? '　' + window.aiUsageText(r.usage) : '';
+    if (!r || !r.ok || !r.pitch) {
+      toast('⚠️ ' + ((r && r.error === 'bad_action') ? 'サーバー側の AI の部品が古いため、まだ使えません（管理者が ai-ocr を入れ直す必要があります）' : ((r && r.message) || '提案文を作れませんでした')) + cost, 'warn', 8000);
+      render(); return;
+    }
+    setPitch(m.name, { lead: String(r.pitch.lead || ''), points: (r.pitch.points || []).map(x => ({ title: String(x.title || ''), text: String(x.text || '') })), at: Date.now() });
+    toast('🤖 提案文の下書きを入れました。右の欄で読んで直してください' + cost, 'success', 7000);
+    render();
   }
 
   function loadNews(name) {
@@ -424,4 +555,6 @@
   window.salesKitModel = model;
   window.salesKitDocHtml = (name, kind) => { const m = model(name); return m ? fullHtml(m, kind || 'cust') : ''; };
   window.salesKitPrint = print;
+  window.salesKitFacts = name => { const m = model(name); return m ? factsText(m) : ''; };
+  window.salesKitAiPitch = aiPitch;
 })();

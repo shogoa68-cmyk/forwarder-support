@@ -25,6 +25,12 @@
 .sk-ck { display: flex; align-items: center; gap: 6px; padding: 4px 0; cursor: pointer; }
 .sk-hint { color: #64748b; font-size: 12px; margin: 6px 0 0; }
 .sk-side textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; font: inherit; resize: vertical; }
+.sk-lbl { display: block; font-size: 12px; color: #64748b; margin: 8px 0 3px; }
+.sk-side input[type=text] { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 8px; font: inherit; margin-bottom: 4px; }
+.sk-ai-acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.sk-btn.is-text { border-color: transparent; background: transparent; color: #475569; text-decoration: underline; }
+.sk-btn[disabled] { opacity: .6; cursor: default; }
+.sk-ai-pre { white-space: pre-wrap; max-height: 260px; overflow: auto; font-size: 12px; }
 .sk-gaps ul { list-style: none; margin: 0 0 6px; padding: 0; }
 .sk-gaps li { padding: 7px 10px; margin: 0 0 6px; border-radius: 8px; background: #fff7ed; border: 1px solid #fed7aa; }
 .sk-gaps li b { display: block; color: #9a3412; }
