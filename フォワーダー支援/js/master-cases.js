@@ -6,7 +6,7 @@
  *     自動でつなぐのはサーバー（見積・進行の保存、マスター・別名の変更のたびに）。ここでは読むのと、人の手直しだけ。
  *   ・マスター詳細の「📂 案件」タブ（master-tabs.js が mlkMount を呼ぶ）：まとめ・絞り込み・一覧・［＋ 案件をつなぐ］・［✕ 外す］
  *   ・マスター管理の見出しの［🔗 つながっていない名前 N］（stats.js が mlkUnlinkedBtnHtml を呼ぶ）：
- *     マスターにも別名にも無い名前の一覧 → つなぐ先のマスターを選んで「この N 件をつなぐ」または「別名にする（今後も自動）」
+ *     マスターにも別名にも無い名前の一覧 → つなぐ先のマスターを選んで「この N 件だけつなぐ」または「〇〇の別名にする（名寄せ）」
  *   how：auto＝自動／manual＝人がつないだ／off＝人が「つながない」と決めた（一覧には出さない）
  * 窓口：mlkMount(panel, field, value, setSum) ／ mlkUnlinkedBtnHtml() ／ mlkOpenUnlinked() ／ mlkData(field, value)
  * =================================================================== */
@@ -354,7 +354,8 @@
       '<div class="mlk-ufoot"><button type="button" class="mlk-btn" data-u="close">閉じる</button></div></div>';
     document.body.appendChild(m);
     m.addEventListener('click', onUnlClick);
-    m.addEventListener('input', e => { if (e.target.matches('.mlk-uq')) { _uq = e.target.value; renderUnl(true); } });
+    m.addEventListener('input', e => { if (e.target.matches('.mlk-uq')) { _uq = e.target.value; renderUnl(true); } else onUnlInput(e); });
+    m.addEventListener('change', onUnlInput);
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !m.hidden && !document.querySelector('.confirm-overlay')) closeUnl(); }, true);
     return m;
   }
@@ -366,6 +367,17 @@
     await loadUnlinked(true);
     renderUnl();
   };
+  // ［〇〇の別名にする（名寄せ）］：選んだマスターの名前をボタンに入れる（2026-12 ユーザーの希望＝「別名にする」だけでは何の別名か分かりにくい）
+  function _aliasLabel(m) { return m ? '「' + (m.length > 16 ? m.slice(0, 15) + '…' : m) + '」の別名にする（名寄せ）' : '〇〇の別名にする（名寄せ）'; }
+  function _aliasTitle(n, m) { return '「' + n + '」は「' + (m || '選んだマスター') + '」と同じ会社、とチームで覚えます。今ある案件も、これから同じ書き方で入る案件も、自動でつながります'; }
+  function onUnlInput(e) {
+    const inp = e.target.closest && e.target.closest('.mlk-upick'); if (!inp) return;
+    const li = inp.closest('.mlk-urow'); const x = li && _unl && _unl[+li.dataset.i]; if (!x) return;
+    const v = (inp.value || '').trim();
+    const ok = _masterOpts(x.role).some(o => o.value === v);
+    const b = li.querySelector('.mlk-alias-b'); if (!b) return;
+    b.textContent = _aliasLabel(ok ? v : ''); b.title = _aliasTitle(x.name, ok ? v : '');
+  }
   function renderUnl(keepFocus) {
     const body = document.getElementById('mlkUnlBody'); if (!body) return;
     if (!_unl) { body.innerHTML = '<p class="mlk-note">⚠️ 読み込めませんでした（docs/sql/master-case-links.sql が未実行かもしれません）。</p>'; return; }
@@ -376,9 +388,11 @@
     const dl = 'mlkUnlDl-' + _uTab;
     const rows = list.slice(0, 200).map((x, i) => `<li class="mlk-urow" data-i="${_unl.indexOf(x)}"><div class="mlk-uname"><b>${esc(x.name)}</b><small>${x.n} 件の${x.preset_ids.length && x.job_ids.length ? '見積・進行' : x.job_ids.length ? '進行' : '見積'}</small></div>` +
       `<input class="mlk-upick" list="${dl}" placeholder="つなぐ先のマスターを選ぶ" aria-label="「${esc(x.name)}」のつなぐ先">` +
-      `<button type="button" class="mlk-btn" data-u="link" title="この ${x.n} 件だけをつなぐ（同じ名前の新しい案件は自動ではつながりません）">この ${x.n} 件をつなぐ</button>` +
-      `<button type="button" class="mlk-btn is-pri" data-u="alias" title="「${esc(x.name)}」を選んだマスターの別名にします。今ある案件も、これからの案件も自動でつながります">別名にする（今後も自動）</button></li>`).join('');
-    body.innerHTML = '<p class="mlk-lead">見積・進行に書いてある名前のうち、マスターにも別名にも無いものです。つなぐ先のマスターを選んでください。同じ会社なら「別名にする」がおすすめです（表記ゆれもまとめて直ります）。</p>' +
+      `<button type="button" class="mlk-btn" data-u="link" title="今ある ${x.n} 件だけを、選んだマスターにつなぎます（同じ書き方の新しい案件は自動ではつながりません）">この ${x.n} 件だけつなぐ</button>` +
+      `<button type="button" class="mlk-btn is-pri mlk-alias-b" data-u="alias" title="${esc(_aliasTitle(x.name, ''))}">${esc(_aliasLabel(''))}</button></li>`).join('');
+    body.innerHTML = '<div class="mlk-lead"><p>見積・進行に書いてある名前のうち、マスターに無いものです。右の欄で<b>つなぐ先のマスター</b>を選んでから、ボタンを押してください。</p>' +
+      '<ul><li><b>［〇〇の別名にする（名寄せ）］</b>…「この名前は〇〇と同じ会社」とチームで覚えます（<b>名寄せ</b>＝書き方のちがう名前を 1 社にまとめること）。今ある案件も、これから同じ書き方で入る案件も、自動で〇〇につながります。<b>同じ会社なら、こちらがおすすめ</b>です。</li>' +
+      '<li><b>［この N 件だけつなぐ］</b>…今ある案件だけをつなぎます。名前の書き方はそのまま（覚えない）ので、同じ書き方の新しい案件は自動ではつながりません。</li></ul></div>' +
       `<div class="mlk-tools"><span class="mlk-seg" role="group"><button type="button" class="mlk-seg-b${_uTab === 'customer' ? ' is-on' : ''}" data-u="tab" data-v="customer">お客様の欄 ${n('customer')}</button><button type="button" class="mlk-seg-b${_uTab === 'sv' ? ' is-on' : ''}" data-u="tab" data-v="sv">サブコンの欄 ${n('sv')}</button></span>` +
       `<input type="search" class="mlk-q mlk-uq" placeholder="名前で探す" value="${esc(_uq)}" aria-label="名前で探す"></div>` +
       `<datalist id="${dl}">${opts.map(o => `<option value="${esc(o.value)}">${esc(KIND_LABEL[o.field])}</option>`).join('')}</datalist>` +
@@ -403,7 +417,7 @@
       if (typeof window.synAddAliasesMany !== 'function') { b.disabled = false; return; }
       const r = await window.synAddAliasesMany(tgt.field, [{ canonical: tgt.value, aliases: [x.name] }]);
       b.disabled = false;
-      if (r && r.restricted) return toast('別名を足すのは管理者だけです。「この ' + x.n + ' 件をつなぐ」を使うか、管理者に頼んでください', 'warn', 6000);
+      if (r && r.restricted) return toast('別名を足すのは管理者だけです。「この ' + x.n + ' 件だけつなぐ」を使うか、管理者に頼んでください', 'warn', 6000);
       if (!r || !r.added) return toast('別名にできませんでした（もう別のマスターの別名かもしれません）', 'warn', 6000);
       toast('🔗 「' + x.name + '」を「' + tgt.value + '」の別名にしました（案件も自動でつながります）');
     } else {
