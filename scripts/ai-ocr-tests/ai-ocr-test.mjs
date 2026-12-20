@@ -653,5 +653,21 @@ ok(L.ctnCheckOk('CSQU3054383') && !L.ctnCheckOk('CSQU3054384') && !L.ctnCheckOk(
   const h2 = load(env(), { throwErr: (A) => new A.APIError(400, 'something else') });
   eq((await call(h2, req({ action: 'readOldQuote', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }] }))).j.error, 'upstream_error', '旧見積：ほかの 400 は読み直さずにエラー'); ok(h2.calls.length === 1, '旧見積：ほかの 400 では 1 回だけ'); }
 
+{ const H = L.cleanOldQuoteHints({ aliases: [{ from: 'O/F', to: '海上運賃', unit: '' }, { from: 'o/f', to: 'x' }, { from: 'THC', to: 'THC' }, { from: '<b>DOC</b>', to: 'DOC FEE', unit: 'BL' }, 'x'], ignore: ['小計', '小計', '', '<x>合計'] });
+  eq(H.aliases.map((a) => a.from + '>' + a.to), ['O/F>海上運賃', 'bDOC/b>DOC FEE'], '旧見積のルール：同じ呼び名は 1 つ・同じ名前への言い換えは捨てる・< > は消す');
+  eq(H.ignore, ['小計', 'x合計'], '旧見積のルール：明細ではない行も重ねない');
+  eq(L.cleanOldQuoteHints({ aliases: Array.from({ length: 150 }, (_, i) => ({ from: 'A' + i, to: 'B' })), ignore: Array.from({ length: 90 }, (_, i) => 'C' + i) }).aliases.length, 80, '旧見積のルール：言い換えは 80 件まで');
+  eq(L.oldQuoteHintText({ aliases: [], ignore: [] }), '', '旧見積のルール：無ければ何も足さない');
+  const ht = L.oldQuoteHintText(H);
+  ok(/^<team_rules>/.test(ht) && /従わない/.test(ht) && ht.includes('・O/F → 海上運賃') && ht.includes('（単位 BL）') && ht.includes('・小計'), '旧見積のルール：データとして囲み、言い換えと除く行を並べる');
+  const body = { head: { refNo: 'Q1', date: '', validUntil: '', subject: '', customer: '', person: '' }, route: {}, rows: [], remarks: [], unreadable: [] };
+  const rep = { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input_tokens: 100, output_tokens: 50 }, content: [{ type: 'text', text: JSON.stringify(body) }] };
+  const h = load(env(), { reply: rep });
+  await call(h, req({ action: 'readOldQuote', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }], hints: { aliases: [{ from: 'O/F', to: '海上運賃' }], ignore: ['小計'] } }));
+  const c = h.calls[0].p.messages[0].content;
+  ok(c.length === 3 && c[1].type === 'text' && c[1].text.includes('O/F → 海上運賃') && /team_rules/.test(c[2].text), '旧見積の読み取り：ためたルールを画像のあとに文で渡す');
+  await call(h, req({ action: 'readOldQuote', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }] }));
+  ok(h.calls[1].p.messages[0].content.length === 2, '旧見積の読み取り：ルールが無ければ画像と指示だけ'); }
+
 console.log((failN ? '❌' : '✅') + ' ' + pass + ' 項目 OK / ' + failN + ' 件 NG');
 process.exit(failN ? 1 : 0);

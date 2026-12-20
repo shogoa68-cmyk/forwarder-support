@@ -196,7 +196,7 @@
     ensureModal();
     _canon = String(canon || '').trim();
     const kind = opts && (opts.target === 'remarks' || opts.target === 'oldquote') ? opts.target : '';
-    _target = kind ? { kind, onResult: opts.onResult } : null;
+    _target = kind ? { kind, onResult: opts.onResult, hints: opts.hints || null } : null;   // hints＝旧見積の読み取りルール（AI に渡す）
     $('aoTitle').textContent = kind === 'remarks' ? '📷 画像からリマーク（条件）を AI で読む' : kind === 'oldquote' ? '📄 旧フォーマットの見積書を AI で読む' : '📷 画像を AI で読む';
     $('aoSub').textContent = kind === 'remarks'
       ? '条件・免責事項が書かれた部分だけを切り抜き、会社名などを黒く塗ってから送ります。読んだ結果は確認画面で選んでからリマーク欄に入れます。'
@@ -642,12 +642,14 @@
     try {
       const images = pages.map((n) => { const cv = _pdf ? (_pages[n] && _pages[n].work) : _work; return cv ? { image: cv.toDataURL('image/jpeg', JPEG_Q).split(',')[1], mediaType: 'image/jpeg' } : null; }).filter(Boolean);
       btn.textContent = '読み取り中…（' + images.length + ' ページ・1 分ほどかかります）';
-      let r = await post({ action: 'readOldQuote', images });
+      const hints = (_target && _target.hints) || null;   // 旧見積の読み取りルール（言い換え・明細ではない行）を AI に渡す
+      const body = (hints && ((hints.aliases || []).length || (hints.ignore || []).length)) ? { action: 'readOldQuote', images, hints } : { action: 'readOldQuote', images };
+      let r = await post(body);
       for (let k = 0; k < 4 && !r.ok && r.error === 'rate_limited'; k++) {
         const ms = window.__aoRetryMs != null ? window.__aoRetryMs : 20000;
         btn.textContent = '混み合っているため待っています…';
         await new Promise((res) => setTimeout(res, ms));
-        r = await post({ action: 'readOldQuote', images });
+        r = await post(body);
       }
       if (r.usage) _sumAt = 0;
       const uTxt = r.usage ? '　' + usageText(r.usage) : '';

@@ -63,7 +63,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   p.setDefaultTimeout(15000);
   await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(800);
   await p.evaluate(() => { const t = document.querySelector('[onclick*="quote-make"]'); t && t.click(); }); await p.waitForTimeout(900);
-  await p.evaluate(() => { window.cloudGetClient = () => ({ auth: { getSession: async () => ({ data: { session: { access_token: 't' } } }) }, rpc: async () => ({ data: null, error: { message: 'x' } }), from: () => { const q = { select: () => q, eq: () => q, order: () => q, limit: () => q, in: () => q, maybeSingle: async () => ({ data: null, error: null }), then: (f) => Promise.resolve({ data: [], error: null }).then(f) }; return q; } }); window.__toasts = []; const o = window.quoteShowToast; window.quoteShowToast = (m, t, ms) => { window.__toasts.push(String(m)); return o && o(m, t, ms); }; });
+  await p.evaluate(() => { window.cloudGetClient = () => ({ auth: { getSession: async () => ({ data: { session: { access_token: 't' } } }) }, rpc: async () => ({ data: null, error: { message: 'x' } }), from: (tb) => { if (tb === 'import_rule_sets') { const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: window.__oqStore ? { rules: window.__oqStore } : null, error: null }), upsert: async (row) => { window.__oqUps = (window.__oqUps || 0) + 1; window.__oqStore = row.rules; return { error: null }; } }; return q; } const q = { select: () => q, eq: () => q, order: () => q, limit: () => q, in: () => q, maybeSingle: async () => ({ data: null, error: null }), then: (f) => Promise.resolve({ data: [], error: null }).then(f) }; return q; } });
+    // チームでためた旧見積の読み取りルール（架空）：通関料 → 輸出通関料
+    window.__oqStore = { v: 2, aliases: [{ from: '通関料', to: '輸出通関料', cat: '', n: 0 }, { from: 'B/L FEE', to: 'B/L 発行料', unit: 'BL', n: 3 }], ignore: [{ key: '小計9', shape: '小計\t9' }], ok: [] }; window.__toasts = []; const o = window.quoteShowToast; window.quoteShowToast = (m, t, ms) => { window.__toasts.push(String(m)); return o && o(m, t, ms); }; });
 
   // ① 入口（新しい見積を作る画面）
   await p.evaluate(() => window.qpNewQuoteChoose && window.qpNewQuoteChoose()); await p.waitForTimeout(400);
@@ -100,6 +102,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('3 つの確認にチェックすると送れる', await p.evaluate(() => !document.getElementById('aoSend').disabled));
   await p.evaluate(() => document.getElementById('aoSend').click()); await p.waitForTimeout(1200);
   const sent = reqs.filter(x => x.action === 'readOldQuote');
+  ok('読み取りルール：ためた言い換え・明細ではない行を AI にも渡す（よく使うものから）', sent[0] && sent[0].hints && sent[0].hints.aliases[0].from === 'B/L FEE' && sent[0].hints.aliases.some(a => a.from === '通関料' && a.to === '輸出通関料') && sent[0].hints.ignore[0] === '小計', sent[0] && sent[0].hints);
   ok('送るのは action=readOldQuote を 1 回だけ（ページはまとめて images に）', sent.length === 1 && Array.isArray(sent[0].images) && sent[0].images.length === (pdfjsDir ? 2 : 1) && sent[0].images.every(i => i.mediaType === 'image/jpeg' && i.image.length > 100), sent.map(s => ({ n: (s.images || []).length })));
   ok('読み取りの画面は閉じ、頭書きの確認画面が開く', await p.evaluate(() => !document.getElementById('aoModal').classList.contains('open') && document.getElementById('oqModal') && !document.getElementById('oqModal').hidden));
 
@@ -128,11 +131,25 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await shot(p, '4-明細の確認');
   ok('取込の確認画面：「単価を売値として取り込む」がオン', ei.sell === true, ei);
   ok('取込の確認画面：3 行・単価・通貨・案はグループ（A案・B案）', ei.rows.length === 3 && ei.rows[0][1] === '1500' && ei.rows[0][2] === 'USD' && ei.rows[0][3] === 'A案' && ei.rows[2][3] === 'B案', ei.rows);
+  const oqc = await p.evaluate(() => { const box = document.getElementById('emailImportBox'); return { oq: box.classList.contains('ei-oq-ctx'), sv: box.classList.contains('ei-sv-ctx'), rate: !!document.querySelector('#eiReviewWrap .ei-table.ei-has-rate'),
+    svs: [...document.querySelectorAll('#eiReviewWrap .ei-sv')].map(x => x.value), learn: getComputedStyle(document.querySelector('#emailImportBox .ei-act-learn')).display !== 'none', rules: document.getElementById('eiRulesBtn')?.textContent, chip: document.getElementById('eiSvChip')?.textContent,
+    sellVis: !!document.querySelector('#emailImportBox .ei-sellmode-label') && getComputedStyle(document.querySelector('#emailImportBox .ei-sellmode-label')).display !== 'none' }; });
+  ok('取込の確認画面：旧見積用のルールつき（✅❌・［🧠 覚える］・ルールのボタン・札）。サブコン欄は空のまま', oqc.oq && !oqc.sv && oqc.rate && oqc.svs.every(v => v === '') && oqc.learn && /旧見積 の読み取りルール 3件/.test(oqc.rules) && /旧フォーマット/.test(oqc.chip), oqc);
+  ok('取込の確認画面：ためた言い換えが効く（通関料 → 輸出通関料）', ei.rows[2][0] === '輸出通関料', ei.rows);
+  await p.evaluate(() => window.eiToggleRules(true)); await p.waitForTimeout(300);
+  await shot(p, '5-旧見積の読み取りルール');
+  ok('ルールの引き出し：言い換えの一覧（直す・外す）が出る', await p.evaluate(() => { const rows = [...document.querySelectorAll('#eiSvCtx .ei-oq-rules .ir-row .ir-from')].map(x => x.value); return rows.includes('通関料') && rows.includes('B/L FEE') && !!document.querySelector('#eiSvCtx .ir-save'); }));
+  await p.evaluate(() => window.eiToggleRules(false));
+  // THC の品名を直して挿入 → 旧見積のルールとして自動で覚える
+  await p.evaluate(() => { const tr = [...document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')].find(x => x.querySelector('.ei-name')?.value === 'THC'); const n = tr.querySelector('.ei-name'); n.value = 'THC（ターミナル費）'; n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); window.__oqUps = 0; });
   // 挿入すると売単価だけ入る
   await p.evaluate(() => { const b = [...document.querySelectorAll('#emailImportModal button')].find(x => /挿入/.test(x.textContent) && x.offsetParent && !/新規/.test(x.textContent)); window.__insBtn = b ? b.textContent.trim() : ''; b && b.click(); });
   await p.waitForTimeout(1000);
   const ins = await p.evaluate(() => [...document.querySelectorAll('#tableBody tr:not([data-virtual]):not([data-type])')].map(tr => { const g = (k) => { const el = tr.querySelector('[data-field="' + k + '"]'); return el ? el.value : null; }; return { nm: g('nm'), pp: g('pp'), bp: g('bp') }; }).filter(x => x.nm));
   ok('挿入：明細 3 行が入り、仕入は空・売単価に見積書の単価', ins.length >= 3 && ins.some(x => x.nm === '海上運賃' && x.bp === '1500' && !x.pp), { btn: await p.evaluate(() => window.__insBtn), ins });
+  await p.waitForTimeout(600);
+  const learned = await p.evaluate(() => ({ ups: window.__oqUps, al: (window.__oqStore.aliases || []).map(a => a.from + '>' + a.to + ':' + (a.n || 0)) }));
+  ok('挿入：直した品名を旧見積のルールとして自動で覚える（表 import_rule_sets へ・使った回数も数える）', learned.ups >= 1 && learned.al.includes('THC>THC（ターミナル費）:0') && learned.al.some(a => /^通関料>輸出通関料:1$/.test(a)), learned);
   ok('ページのエラーなし', errs.length === 0, errs);
 
   // 使える状態でないと送れない・サーバーが古いときの案内

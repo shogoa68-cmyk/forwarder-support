@@ -26,7 +26,10 @@
   function start(opts) {
     if (typeof window.aiOcrOpen !== 'function') { toast('⚠️ 読み取りの部品が読み込まれていません。ページを読み込み直してください', 'warn'); return; }
     if (!(opts && opts.fromNew) && typeof window.qpNewQuote === 'function') window.qpNewQuote();
-    setTimeout(() => window.aiOcrOpen('', { target: 'oldquote', onResult: review }), 60);
+    // 旧見積の読み取りルール（チーム共有）を読んでから開く。ルールは AI にも渡す（読めなくても読み取りはできる）
+    const go = (hints) => window.aiOcrOpen('', { target: 'oldquote', onResult: review, hints });
+    const load = typeof window.eiLoadOqRules === 'function' ? Promise.resolve(window.eiLoadOqRules()).catch(() => null) : Promise.resolve(null);
+    setTimeout(() => load.then(() => go(typeof window.eiOqHints === 'function' ? window.eiOqHints() : null)), 60);
   }
 
   // ---------- ③ 頭書きを確かめる ----------
@@ -155,8 +158,9 @@
     close();
     // 明細はいつもの取込の確認画面へ
     if (!(q.rows || []).length) { toast('📄 頭書きとルートを入れました（料金の行は読めませんでした）。中身を確かめてから保存してください', 'success', 6000); return; }
-    if (typeof window.openEmailImport !== 'function') return;
-    window.openEmailImport();
+    if (typeof window.eiOpenForOldQuote === 'function') { if (!window.eiOpenForOldQuote()) return; }   // 旧見積用の読み取りルール・✅❌・［🧠 覚える］つき
+    else if (typeof window.openEmailImport === 'function') window.openEmailImport();
+    else return;
     const t = $('eiText'); if (!t) return;
     t.value = rowsText(q);
     if (typeof window.eiSetSrcKind === 'function') window.eiSetSrcKind('ocr');

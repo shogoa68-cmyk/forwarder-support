@@ -24,7 +24,7 @@
 //   {action:'translateJe', items:['…', …]}            → {ok, items:[{i, en, note}]}
 //      英訳辞書で訳せなかった品名・リマークの英訳の下書き（30 件・1 件 300 字まで。伏せてから送る。辞書に登録するのは人が確かめてから）
 //   {action:'salesPitch', facts:'…'（4000 字まで・社名は <社名>）} → {ok, pitch:{lead, points:[{title,text}]}}  営業資料の「次のご提案」の下書き
-//   {action:'readOldQuote', images:[{image:'<base64>', mediaType}]（4 ページまで・同じ見積書のページ）}
+//   {action:'readOldQuote', images:[{image:'<base64>', mediaType}]（4 ページまで・同じ見積書のページ）, hints?:{aliases:[{from,to,unit}], ignore:[品名]}（チームの読み取りルール）}
 //      → {ok, quote:{head:{refNo,date,validUntil,subject,customer,person}, route:(readRoute と同じ形), rows:[…read の行＋pattern], remarks, unreadable}}
 //      以前の書式で作った自社の御見積書を、新しい見積へ移すために読む（黒塗りは画面側。入れるのは人が確かめてから）
 //   {action:'readShipDoc', docType:'si', images:[{image:'<base64>', mediaType}]（4 ページまで）} または {action:'readShipDoc', docType:'si', text:'…'}
@@ -50,7 +50,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, looseJson, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, looseJson, cleanOldQuoteHints, oldQuoteHintText, type OldQuoteHints, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -407,10 +407,12 @@ async function handleSales(req: Request, body: Record<string, unknown>, email: s
 
 // 📄 旧フォーマットの見積書を読む。複数ページは 1 回でまとめて送る（ページをまたぐ表・頭書きを 1 つの見積書として読むため）
 // 答えの形を指定して読む。AI 側に「形（文法）が大きすぎる」と断られたら、形を文で伝えて読み直す
-async function readOldQuote(imgs: { image: string; mediaType: string }[], model: string) {
+async function readOldQuote(imgs: { image: string; mediaType: string }[], model: string, hints: OldQuoteHints = { aliases: [], ignore: [] }) {
+  const ht = oldQuoteHintText(hints);
   const content = [
     ...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.image } })),
-    { type: 'text', text: 'この御見積書（画像 ' + imgs.length + ' 枚＝同じ見積書のページ）から、頭書き・ルートと貨物・料金の明細・リマークを決められた形の JSON で書き出してください。' },
+    ...(ht ? [{ type: 'text', text: ht }] : []),
+    { type: 'text', text: 'この御見積書（画像 ' + imgs.length + ' 枚＝同じ見積書のページ）から、頭書き・ルートと貨物・料金の明細・リマークを決められた形の JSON で書き出してください。' + (ht ? '<team_rules> の言い換えと「明細ではない行」も使ってください。' : '') },
   ];
   try {
     return await callClaude(OLDQ_PROMPT, content, model, OLDQ_SCHEMA, cleanOldQuote);
@@ -429,7 +431,7 @@ async function handleOldQuote(req: Request, body: Record<string, unknown>, email
   for (const im of imgs) { const c = checkImage(im.image, im.mediaType); if (!c.ok) return fail(req, 400, c.code, c.message); }
   if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
   try {
-    const out = await readOldQuote(imgs, st.model);
+    const out = await readOldQuote(imgs, st.model, cleanOldQuoteHints(body.hints));
     const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readOldQuote', code, 0, email)
       .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
     if ('refused' in out) return failU(422, 'refused', 'この見積書は読み取れませんでした（AI が読み取りを断りました）');
