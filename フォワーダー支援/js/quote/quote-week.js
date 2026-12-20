@@ -80,13 +80,15 @@
   function refOf(r) { const f = fieldsOf(r); return String(f['qf-ref'] || r.ref || '').trim(); }
   function custOf(r) { return String(r.customer || fieldsOf(r)['qf-customer'] || r.name || '').trim(); }
 
+  // 📜 旧フォーマットの見積（案件タグ「旧フォーマット取込」）は古い紙の見た目（css/old-quote-look.css）
+  function isOldFmt(r) { return (Array.isArray(r.tags) ? r.tags : []).some(t => /旧フォーマット取込/.test(String(t))) || /旧フォーマット取込/.test(String(fieldsOf(r)['qf-tags-data'] || '')); }
   function card(o, today) {
     const r = o.r, e = o.e, K = KINDS[e.k], over = isOver(e, today);
     const cx = ST.ctx, who = cx.followerOf ? cx.followerOf(r) : '';
     const ref = refOf(r), cust = custOf(r);
     const note = e.k === 'fol' ? e.note : K.note || '';
     const tip = [ref, cust, r.name, K.lbl + ' ' + md(e.d)].filter(Boolean).join('　');
-    return '<button type="button" class="qwk-card is-' + e.k + (over ? ' is-over' : '') + '" data-qwk="open" data-id="' + esc(encodeURIComponent(r.id)) + '" title="' + esc(tip) + '">' +
+    return '<button type="button" class="qwk-card is-' + e.k + (over ? ' is-over' : '') + (isOldFmt(r) ? ' is-oldfmt' : '') + '" data-qwk="open" data-id="' + esc(encodeURIComponent(r.id)) + '" title="' + esc(tip) + '">' +
       (ref ? '<span class="qwk-ref">' + esc(ref) + '</span>' : '') +
       '<span class="qwk-cust">' + esc(cust || r.name || '（名前なし）') + '</span>' +
       modeTag(r) + placeHtml(r) +

@@ -1,0 +1,49 @@
+/* 📜 旧フォーマットの見積（案件タグ「旧フォーマット取込」）は、見積ダッシュボードで「古い紙」の見た目（2026-12・ユーザーが案 A を選択）
+ * 目印のクラス：一覧のカード .cloud-card.is-oldfmt（cloud.js）・週表示のカード .qwk-card.is-oldfmt（quote-week.js）
+ * card-c3.css の白い地（html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled）に勝つよう、強さをそろえて !important */
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt {
+  background-color: #f1e6cc !important;
+  background-image: radial-gradient(ellipse at 20% 10%, rgba(255,250,235,.7), transparent 60%),
+    repeating-linear-gradient(0deg, rgba(120,90,40,.06) 0 1px, transparent 1px 30px) !important;
+  border: 1px solid #b89f6e !important;
+  box-shadow: inset 0 0 30px rgba(120,85,30,.22), 2px 3px 0 rgba(120,90,40,.15) !important;
+  color: #4a3b22 !important;
+  font-family: "Noto Serif CJK JP", "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif !important;
+  position: relative;
+}
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt div,
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt section { background: transparent !important; border-color: #c9b48a !important; }
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt * { color: #4a3b22 !important; font-family: inherit !important; }
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt button,
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt select,
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt .cloud-tag-chip { background: rgba(255,250,235,.75) !important; border-color: #b89f6e !important; filter: sepia(.6); }
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt .cc-stamp,
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt .cc-stamp * { color: #7a4b1e !important; border-color: #7a4b1e !important; }
+html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt::before {
+  content: '📜 旧書式'; position: absolute; top: 6px; right: 160px; z-index: 2; pointer-events: none;
+  font-size: 11px; line-height: 1.5; padding: 1px 8px; background: #8a6d3b; color: #fff8e6; border-radius: 2px; letter-spacing: .15em;
+}
+@media (max-width: 600px) {
+  html #qpDashboard #qpdListWrap .cloud-card.cloud-card-labeled.is-oldfmt::before { right: auto; left: 130px; top: 8px; font-size: 10px; }
+}
+
+/* 週表示（📅 週）の小さいカード */
+.qwk-card.is-oldfmt {
+  background: #f1e6cc !important; border-color: #b89f6e !important; color: #4a3b22 !important;
+  font-family: "Noto Serif CJK JP", "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif !important;
+  box-shadow: inset 0 0 12px rgba(120,85,30,.18) !important;
+}
+.qwk-card.is-oldfmt * { color: #4a3b22 !important; font-family: inherit !important; }
+.qwk-card.is-oldfmt .qwk-ref::before { content: '📜 '; }
+
+/* リスト表示の 1 行 */
+html #qpDashboard #qpdListWrap .qpd-row.is-oldfmt {
+  background: #f1e6cc !important; color: #4a3b22 !important;
+  box-shadow: inset 4px 0 0 #8a6d3b !important;
+  font-family: "Noto Serif CJK JP", "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", serif !important;
+}
+html #qpDashboard #qpdListWrap .qpd-row.is-oldfmt * { color: #4a3b22 !important; font-family: inherit !important; }
+html #qpDashboard #qpdListWrap .qpd-row.is-oldfmt button { background: rgba(255,250,235,.75) !important; border-color: #b89f6e !important; }
+html #qpDashboard #qpdListWrap .qpd-row.is-oldfmt .qpd-row-title::before { content: '📜 '; }
+html #qpDashboard #qpdListWrap .qpd-row.is-oldfmt .cc-stamp,
+html #qpDashboard #qpdListWrap .qpd-row.is-oldfmt .cc-stamp * { color: #7a4b1e !important; border-color: #7a4b1e !important; }
