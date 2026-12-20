@@ -50,7 +50,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, looseJson, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -84,13 +84,14 @@ async function authUser(req: Request): Promise<{ email: string } | null> {
 }
 
 // 画像（content に image）または文（content に text）を読む。返事の扱いは共通
-async function callClaude(system: string, content: unknown[], model: string, schema: unknown = OUTPUT_SCHEMA, clean: (v: unknown) => unknown = cleanResult) {
+// loose＝答えの形（json_schema）を指定せず、文で返った JSON を取り出す（形が大きすぎて断られたときの読み直し用）
+async function callClaude(system: string, content: unknown[], model: string, schema: unknown = OUTPUT_SCHEMA, clean: (v: unknown) => unknown = cleanResult, loose = false) {
   const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
   const response = await client.beta.messages.create({
     model,
     max_tokens: maxTokensFor(schema),
     ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // 断られたら別のモデルへ（Haiku には無い）
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+    output_config: loose ? { effort: 'medium' } : { effort: 'medium', format: { type: 'json_schema', schema } },
     system,
     messages: [{ role: 'user', content }],
   } as never);
@@ -101,7 +102,8 @@ async function callClaude(system: string, content: unknown[], model: string, sch
   if (r.stop_reason === 'max_tokens') return { tooLong: true, usage };
   const text = (r.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
   let parsed: unknown = null;
-  try { parsed = JSON.parse(text); } catch (_e) { return { badJson: true, usage }; }
+  if (loose) { parsed = looseJson(text); if (parsed == null) return { badJson: true, usage }; }
+  else { try { parsed = JSON.parse(text); } catch (_e) { return { badJson: true, usage }; } }
   return { result: clean(parsed), usage };
 }
 const readImage = (b64: string, mediaType: string, model: string) => callClaude(SYSTEM_PROMPT, [
@@ -404,10 +406,21 @@ async function handleSales(req: Request, body: Record<string, unknown>, email: s
 }
 
 // 📄 旧フォーマットの見積書を読む。複数ページは 1 回でまとめて送る（ページをまたぐ表・頭書きを 1 つの見積書として読むため）
-const readOldQuote = (imgs: { image: string; mediaType: string }[], model: string) => callClaude(OLDQ_PROMPT, [
-  ...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.image } })),
-  { type: 'text', text: 'この御見積書（画像 ' + imgs.length + ' 枚＝同じ見積書のページ）から、頭書き・ルートと貨物・料金の明細・リマークを決められた形の JSON で書き出してください。' },
-], model, OLDQ_SCHEMA, cleanOldQuote);
+// 答えの形を指定して読む。AI 側に「形（文法）が大きすぎる」と断られたら、形を文で伝えて読み直す
+async function readOldQuote(imgs: { image: string; mediaType: string }[], model: string) {
+  const content = [
+    ...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.image } })),
+    { type: 'text', text: 'この御見積書（画像 ' + imgs.length + ' 枚＝同じ見積書のページ）から、頭書き・ルートと貨物・料金の明細・リマークを決められた形の JSON で書き出してください。' },
+  ];
+  try {
+    return await callClaude(OLDQ_PROMPT, content, model, OLDQ_SCHEMA, cleanOldQuote);
+  } catch (e) {
+    const st = (e as { status?: number }).status, msg = String((e as Error).message || '');
+    if (!(e instanceof Anthropic.APIError) || st !== 400 || !/grammar|schema/i.test(msg)) throw e;
+    console.log(JSON.stringify({ event: 'ai_oldquote_loose', msg: msg.slice(0, 200) }));
+    return await callClaude(OLDQ_PROMPT + OLDQ_JSON_HINT, content, model, OLDQ_SCHEMA, cleanOldQuote, true);
+  }
+}
 async function handleOldQuote(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
   const imgs = Array.isArray(body.images) ? (body.images as Record<string, unknown>[]).map((x) => ({ image: x && x.image as string, mediaType: x && x.mediaType as string })) : [];
@@ -431,7 +444,7 @@ async function handleOldQuote(req: Request, body: Record<string, unknown>, email
     { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
-    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    if (e instanceof Anthropic.APIError) { console.log(JSON.stringify({ event: 'ai_oldquote_error', status: (e as { status?: number }).status, msg: String((e as Error).message || '').slice(0, 300) })); return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）'); }
     console.log(JSON.stringify({ event: 'ai_oldquote_error', name: (e as Error)?.name || '', msg: String((e as Error)?.message || '').slice(0, 160) }));   // 原因を追えるように（中身・人は入らない）
     return fail(req, 502, 'network', 'AI に接続できませんでした');
   }
