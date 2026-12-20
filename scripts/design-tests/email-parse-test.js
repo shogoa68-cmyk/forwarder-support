@@ -207,4 +207,12 @@ r = p("Sample THC Charge 40FT DRY (NON-DG) JPY 52,000 ORIGIN; Effective Date 202
 chk("サイズの後ろの「(NON-DG)」が付いていても「40'GP」の単位として読む（金額の前・表の単位のセル）",
   its(r).length === 2 && its(r)[0].name === 'Sample THC Charge' && its(r)[0].unit === "40'GP" && its(r)[0].price === 52000 && /Effective Date/.test(its(r)[0].note)
   && its(r)[1].name === 'Sample Charge E' && its(r)[1].unit === "20'GP" && its(r)[1].price === 30000, its(r));
+r = p("Sample Surcharge A 40' DC USD 60 ZONE1, AB, Per Container, 2026/12/1-12/31\nSample Fee B 20' DC USD 15 XY, Per Container, Effective 2026/1/1");
+chk("金額の直前の「40' DC」と、後ろの文の中の「Per Container」：サイズを単位にし、後ろの文は品名に残さず備考へ（Per Container は捨てる）",
+  its(r).length === 2 && its(r)[0].name === 'Sample Surcharge A' && its(r)[0].unit === "40'DC" && its(r)[0].price === 60 && /ZONE1, AB/.test(its(r)[0].note) && !/Per Container/i.test(its(r)[0].note)
+  && its(r)[1].name === 'Sample Fee B' && its(r)[1].unit === "20'DC" && its(r)[1].price === 15 && /XY/.test(its(r)[1].note) && /Effective/.test(its(r)[1].note), its(r));
+r = p("Sample Seal Fee Per Pieces JPY 2,000 AB, Effective 2026/1/1\nSample Doc Fee Per BL JPY 5,000");
+chk("金額の直前の「Per ○○」（単位の一覧に無い語）は単位にし、後ろの文は備考へ（既知の単位は従来どおり）",
+  its(r).length === 2 && its(r)[0].name === 'Sample Seal Fee' && its(r)[0].unit === 'Pieces' && its(r)[0].price === 2000 && /AB, Effective/.test(its(r)[0].note)
+  && its(r)[1].name === 'Sample Doc Fee' && its(r)[1].unit === 'BL' && its(r)[1].price === 5000, its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

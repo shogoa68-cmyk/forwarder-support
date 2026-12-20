@@ -210,6 +210,17 @@
         perNote = [/^(?:containers?|cntrs?|ctrs?|units?|box(?:es)?|vans?)$/i.test(pm[1]) ? '' : 'Per ' + pm[1], (pm[2] || '').trim()].filter(Boolean).join(' / ');
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length, main.end) + ' '.repeat(post.length);
       }
+      // 「Low Sulfur Charge 40' DC USD 60 USWC, LR, Per Container, 2026/12/1-12/31」：金額の直前にサイズがあり、
+      //  後ろの文の中の「Per Container」（コンテナと同じ意味の語）が単位の代わりのときは、サイズを単位にして後ろの文は備考へ
+      else if (sm && toks.length === 1 && pre.slice(0, sm.index).trim() && !/^\s*[\d(（\/／]/.test(post)
+        && (pm = post.match(/(?:^|[\s,，、;；])per\s+(containers?|cntrs?|ctrs?|units?|vans?)(?![A-Za-z0-9])/i)) && !_PAREN_UNIT_RE.test(post)) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+        takePost();
+        perNote = perNote.replace(/(?:^|\s*[,，、;；]\s*)per\s+(?:containers?|cntrs?|ctrs?|units?|vans?)(?![A-Za-z0-9])\s*/i, m => /^[\s,，、;；]/.test(m) ? ', ' : '')
+          .replace(/^[\s,，、;；]+|[\s,，、;；]+$/g, '').replace(/\s*,\s*,\s*/g, ', ');
+      }
       else if (sm && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
@@ -235,6 +246,14 @@
         && (!_UNITCOL_WEAK_RE.test(sm[1]) || pre.slice(0, sm.index).trim().split(/\s+/).length >= 2)) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[1].replace(/\s+/g, '');
+        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+        takePost();
+      }
+      // 「Seal Fee Per Pieces JPY 2,000」：金額の直前の「Per ○○」（○○が単位の一覧に無い英字の語）も単位にする（品名が残るときだけ）
+      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(/(?:^|\s)(per\s+([A-Za-z]{2,15}))\s*$/i))
+        && /[A-Za-z぀-ヿ一-鿿]/.test(pre.slice(0, sm.index)) && !new RegExp('^' + _UNIT_SRC + '$', 'i').test(sm[2])) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]);
+        preUnit = sm[2];
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
         takePost();
       }
