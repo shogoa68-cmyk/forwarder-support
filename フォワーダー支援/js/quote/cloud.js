@@ -4703,6 +4703,8 @@
     delete newData.fields['qf-follow-log'];
     delete newData.fields['qf-ops'];   // 受注後の業務の進捗はコピー元の案件のもの
     delete newData.fields['qf-won-past'];   // 📜 過去の受注の印もコピー元の案件のもの
+    // 📜 旧フォーマットの札（案件タグ「旧フォーマット取込」）も外す。コピーは新しい見積なので、古い紙の見た目・「過去の受注」にしない（2026-12・意地悪チェック）
+    if (typeof window.wonPastStripOldTag === 'function') newData.fields['qf-tags-data'] = window.wonPastStripOldTag(newData.fields['qf-tags-data']);
     delete newData.fields['qf-core-ref2'];   // 基幹 ID（復路）も手配した案件に固有
     delete newData.fields['qf-cp-keys'];     // B/L・ブッキング・コンテナ番号も手配した案件に固有
     delete newData.fields['qf-cp-keys-ai']; delete newData.fields['qf-core-ref-ai']; delete newData.fields['qf-cp-sub'];   // メールから読んだ印・提出の控えも

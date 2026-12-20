@@ -6106,6 +6106,7 @@
   window.opsCreateJob = openCreate;
   window.opsReloadJobs = () => loadJobs(true);
   window.opsLoadJobs = () => loadJobs(false);
+  window.opsJobsAll = () => JOBS.list.slice();   // 読み込み済みの進行（shipment-history.js が便・分納ごとの基幹 REF# で見積とつなぐのに使う）
   // 🪪 お客様カード（2026-12）：そのお客様の進行（見積から始めた案件・見積なしの進行）の数・期限切れの作業・イレギュラーの作業
   //   読み込み済みのものだけで数える（JOBS がまだなら null）。名前は別名もふくめて同じかどうかで見る。
   window.opsCustomerSummary = function (name) {
