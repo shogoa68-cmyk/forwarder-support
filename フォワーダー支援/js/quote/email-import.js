@@ -688,11 +688,24 @@
   //  ・aliases：相手の呼び名（from）→ 自社の品名（to）・カテゴリ（cat・任意）。品名は大文字小文字・空白を無視して照合（完全一致、または 3 文字以上で含む）
   //  ・ccy：通貨の書かれていない数字も、この通貨の金額として読む（確度は「要確認」）
   //  ・unit：単位が読み取れなかった行の単位
-  let _svCtx = null;   // { canon } サブコン見出しから開いたとき
+  let _svCtx = null;   // { canon } サブコン見出しから開いたとき／{ canon: OQ_KEY, oq: true } 旧フォーマットの見積書から
   const _nzs = v => String(v || '').toLowerCase().replace(/[\s　]+/g, '');
+  // 📄 旧フォーマットの見積書の読み取りルール（2026-12）：サブコンと同じ形のルールを、表 import_rule_sets（key='oldquote'）に 1 組だけ持つ
+  const OQ_KEY = '旧フォーマット見積', OQ_ROW = 'oldquote';
+  let _oqRules = null;   // 読み込んだ importRules（未読込は null）
+  const _svName = () => (_svCtx && !_svCtx.oq ? _svCtx.canon : '');   // 行のサブコン欄に入れる名前（旧見積のときは入れない）
+  async function eiLoadOqRules() {
+    const c = typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null;
+    if (!c) return _rulesOf(OQ_KEY);
+    try {
+      const { data, error } = await c.from('import_rule_sets').select('rules').eq('key', OQ_ROW).maybeSingle();
+      if (!error) _oqRules = (data && data.rules) || {};
+    } catch (e) { /* 表が無い・未ログインでも取込は動く */ }
+    return _rulesOf(OQ_KEY);
+  }
   function _rulesOf(canon) {
-    const rec = (typeof window.mdGet === 'function' && canon) ? window.mdGet('sv', canon) : null;
-    const r = rec && rec.details && rec.details.importRules;
+    const rec = (canon && canon !== OQ_KEY && typeof window.mdGet === 'function') ? window.mdGet('sv', canon) : null;
+    const r = canon === OQ_KEY ? _oqRules : rec && rec.details && rec.details.importRules;
     // aliases の各要素は { from, to, cat, unit, n(使った回数), last(最後に使った日), by, at(登録日時) }。知らない項目もそのまま持ち回る
     return { aliases: Array.isArray(r && r.aliases) ? r.aliases.filter(a => a && a.from).map(a => Object.assign({}, a)) : [], ccy: (r && r.ccy) || '', unit: (r && r.unit) || '', qtyAsUnit: !!(r && r.qtyAsUnit), by: (r && r.by) || '', at: (r && r.at) || '',
       // 🚫 取り込まない行の形（ignore）／✅ 合っていると確認した行の形（ok）。形＝数字を 9 に伏せた行の文。{key, shape, n, last, by, at}
@@ -719,13 +732,25 @@
     return list;
   }
   async function _saveRules(canon, rules) {
-    if (typeof window.mdGet !== 'function' || typeof window.mdSave !== 'function') return false;
-    const prev = (window.mdGet('sv', canon) || {}).details || {};
+    const oq = canon === OQ_KEY;
+    if (!oq && (typeof window.mdGet !== 'function' || typeof window.mdSave !== 'function')) return false;
+    const prev = oq ? {} : (window.mdGet('sv', canon) || {}).details || {};
     const me = (typeof window.cloudCurrentUser === 'function' && window.cloudCurrentUser()) || {};
     const now = new Date().toISOString();
     const aliases = (rules.aliases || []).map(a => Object.assign({}, a, { at: a.at || now, by: a.by || me.email || '' }));   // 登録日・登録者は最初の保存で記録
     const stamp = l => (l || []).map(a => Object.assign({}, a, { at: a.at || now, by: a.by || me.email || '' }));
     const next = Object.assign({}, prev, { importRules: { v: 2, aliases, ignore: stamp(rules.ignore), ok: stamp(rules.ok), ccy: rules.ccy || '', unit: rules.unit || '', qtyAsUnit: !!rules.qtyAsUnit, by: me.email || '', at: now } });
+    if (oq) {   // 旧見積のルールは表 import_rule_sets へ（チーム共有）
+      const c = typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null;
+      if (!c) { if (window.quoteShowToast) quoteShowToast('⚠️ ログインしていないため、ルールを保存できませんでした', 'warn'); return false; }
+      const was = _oqRules;
+      _oqRules = next.importRules;   // 先に手元を新しくする（続けて保存される使った回数の記録が、古いルールで上書きしないように）
+      try {
+        const { error } = await c.from('import_rule_sets').upsert({ key: OQ_ROW, rules: next.importRules }, { onConflict: 'key' });
+        if (error) { _oqRules = was; if (window.quoteShowToast) quoteShowToast('⚠️ ルールを保存できませんでした（' + (/42P01|does not exist|could not find/i.test(String(error.code || '') + ' ' + String(error.message || '')) ? '保存先の表がまだありません。管理者に SQL import-rule-sets.sql の実行を頼んでください' : (error.message || error.code || '')) + '）', 'warn', 8000); return false; }
+        return true;
+      } catch (e) { _oqRules = was; return false; }
+    }
     return await window.mdSave('sv', canon, next);
   }
   // 解析結果（entries）へルールを当てる。当たった行は ruleHit（呼び名の置き換え）・unitFilled を立てる
@@ -1463,8 +1488,8 @@
     }
     const r = _rulesOf(_svCtx.canon);
     const n = (r.aliases || []).length + (r.ignore || []).length + (r.ok || []).length + (r.ccy ? 1 : 0) + (r.unit ? 1 : 0) + (r.qtyAsUnit ? 1 : 0);
-    if (chip) { chip.hidden = false; chip.textContent = 'サブコン：' + _svCtx.canon; }
-    if (b) { b.hidden = false; b.textContent = '🧠 ' + _svCtx.canon + ' の読み取りルール ' + n + '件 ▸'; }
+    if (chip) { chip.hidden = false; chip.textContent = _svCtx.oq ? '📄 旧フォーマットの見積書' : 'サブコン：' + _svCtx.canon; }
+    if (b) { b.hidden = false; b.textContent = '🧠 ' + (_svCtx.oq ? '旧見積' : _svCtx.canon) + ' の読み取りルール ' + n + '件 ▸'; }
   }
 
   function renderEiReview() {
@@ -1501,7 +1526,7 @@
       '<label class="ei-f-meta">REF# <input type="text" id="eiF-ref" value="' + _esc(fields.ref || '') + '"></label>' +
       '<label class="ei-f-meta">有効期限 <input type="date" id="eiF-valid" value="' + _esc(fields.validUntil || '') + '"></label>';
     // 一括設定（右の見出しの「一括設定 ▾」）
-    if (bulk) { bulk.hidden = true; bulk.innerHTML = '<label>サブコン（全行） <input type="text" id="eiBulkSv" list="svSuggestions" value="' + _esc(_svCtx ? _svCtx.canon : '') + '" placeholder="例）〇〇物流"></label>' +
+    if (bulk) { bulk.hidden = true; bulk.innerHTML = '<label>サブコン（全行） <input type="text" id="eiBulkSv" list="svSuggestions" value="' + _esc(_svName()) + '" placeholder="例）〇〇物流"></label>' +
       '<button type="button" class="ei-bulk-sv-btn" onclick="eiApplyBulkSv()" title="入力したサブコン名を全行に反映します（個別に直したい行は挿入前に上書き可能）">全行に設定</button>' +
       '<label class="ei-bulk-tax"><input type="checkbox" id="eiTaxAll" onchange="eiToggleAllTax(this.checked)"> 全行を課税にする</label>'; }
     if (head) head.innerHTML = '<b class="ei-rh-t">② 読み取った明細</b><span class="ei-rh-meta">' + items.length + ' 行 ・ 行を押すと、左のメールのその行に色が付きます</span><span class="ei-head-sp"></span>' +
@@ -1546,7 +1571,7 @@
         `<td class="ei-c-tog"><button type="button" class="ei-tog" onclick="eiToggleRow(this)" aria-expanded="false" title="カテゴリ・サブコン・グループ・課税・読み方">▸</button></td>` +
         `<td class="ei-dt">` +
           `<label class="ei-dt-f"><span>カテゴリ</span><select class="ei-in ei-cat">${_catOptions(cat)}</select></label>` +
-          `<label class="ei-dt-f"><span>サブコン</span><input type="text" class="ei-in ei-sv" value="${_esc(_svCtx ? _svCtx.canon : '')}" list="svSuggestions" placeholder="任意"></label>` +
+          `<label class="ei-dt-f"><span>サブコン</span><input type="text" class="ei-in ei-sv" value="${_esc(_svName())}" list="svSuggestions" placeholder="任意"></label>` +
           `<div class="ei-dt-f ei-group-cell"><span>グループ（パターン）</span><div class="ei-dt-g"><input type="text" class="ei-in ei-group" value="${_esc(curGroup)}" placeholder="なし" title="挿入時：小計行のラベル、かつ各行の「パターン（任意）」に登録されます（空欄可）"><button type="button" class="ei-group-pattern-btn" title="同じグループのチェック済み行を「行パターン」として登録" onclick="eiSaveGroupAsPattern(this)">🔖</button></div></div>` +
           `<label class="ei-dt-f ei-tax-cell"><span>課税</span><span class="ei-dt-tax"><input type="checkbox" class="ei-tax"${e.taxed ? ' checked' : ''} title="${e.taxSrc === 'on' ? '本文の語（[課税]・課税対象・税別 等）から課税と判定' : e.taxSrc === 'off' ? '本文の語（非課税・免税 等）から非課税と判定' : '判定できなかったため非課税（必要ならチェック）'}"> 課税</span></label>` +
           `<div class="ei-dt-f"><span>読み方</span><span class="ei-flags" title="解析されたフラグ（都度/参考/実費など）">${_esc(flags.trim() || '—')}</span></div>` +
@@ -1779,18 +1804,47 @@
     eiSetMode('cur');
     _renderSvCtx();
   }
+  // 📄 旧フォーマットの見積書の明細を確かめる（old-quote-import.js から）：いつもの取込の確認画面に、旧見積用のルール・✅❌・［🧠 覚える］を付けて開く
+  //   行のサブコン欄は空のまま（旧見積の明細は特定のサブコンのものではない）。売値モードなど ⋯ の中身はいつもどおり使える
+  function eiOpenForOldQuote() {
+    if (_isViewMode()) { if (window.quoteShowToast) quoteShowToast('🔒 閲覧モードです。「✏️ 編集」を押してから取り込んでください', 'warn'); return false; }
+    openEmailImport(OQ_KEY);
+    _svCtx = { canon: OQ_KEY, oq: true };
+    document.getElementById('emailImportBox')?.classList.add('ei-oq-ctx');
+    const d = document.getElementById('eiDesc');
+    if (d) d.textContent = '旧フォーマットの見積書から AI が読んだ明細です。品名・単位を直したり、行の ✅（合っている）／❌（明細ではない）を押したりすると、挿入するときに「旧見積の読み取りルール」として覚え、次の旧見積から自動で直ります（チーム共有）。覚えたルールは AI の読み取りにも使います。';
+    eiSetMode('cur');
+    _renderSvCtx();
+    return true;
+  }
+  // AI（旧見積の読み取り）へ渡すルール：言い換え（よく使うものから 80 件）と、明細ではない行の品名（40 件）。数字は入れない
+  function eiOqHints() {
+    const r = _rulesOf(OQ_KEY), cut = (v, n) => String(v || '').replace(/[\t\r\n]+/g, ' ').trim().slice(0, n);
+    const aliases = r.aliases.filter(a => a.from && a.to && _nzs(a.from) !== _nzs(a.to)).sort((x, y) => (y.n || 0) - (x.n || 0)).slice(0, 80)
+      .map(a => ({ from: cut(a.from, 60), to: cut(a.to, 60), unit: cut(a.unit, 20) }));
+    const seen = new Set(), ignore = [];
+    r.ignore.forEach(x => { const nm = cut(String(x.shape || '').split('\t')[0].replace(/9+/g, '').replace(/[\s.,:：、]+$/, ''), 60); const k = _nzs(nm); if (nm && !/^[\s9.,\-]*$/.test(nm) && !seen.has(k)) { seen.add(k); ignore.push(nm); } });
+    return { aliases, ignore: ignore.slice(0, 40) };
+  }
   function _renderSvCtx() {
     const box = document.getElementById('emailImportBox'); if (box && !_svCtx) box.classList.remove('ei-sv-ctx');
+    if (box && !(_svCtx && _svCtx.oq)) box.classList.remove('ei-oq-ctx');
     const wrap = document.getElementById('eiSvCtx'); if (!wrap) return;
     _updateRulesBtn();
     if (!_svCtx) { wrap.hidden = true; wrap.innerHTML = ''; return; }
+    if (_svCtx.oq) {   // 旧見積はマスターの詳細画面が無いので、引き出しに「マスターのメール取込ルール」と同じ一覧（直す・外す・古いものの整理）を出す
+      wrap.hidden = false;
+      wrap.innerHTML = '<div class="ei-oq-rules-h">🧠 旧フォーマットの見積書の読み取りルール（チーム共有・AI の読み取りにも使います）</div><div class="ir-section ir-panel ei-oq-rules"></div>';
+      eiMountRulesPanel(wrap.querySelector('.ei-oq-rules'), OQ_KEY);
+      return;
+    }
     const r = _rulesOf(_svCtx.canon);
     const ccyOpts = '<option value="">（なし）</option>' + CCY_LIST.map(c => '<option' + (r.ccy === c ? ' selected' : '') + '>' + c + '</option>').join('');
     const list = r.aliases.length
       ? '<ul class="ei-rule-list">' + r.aliases.map((a, i) => '<li><span>' + _esc(a.from) + ' → <b>' + _esc(a.to) + '</b>' + (a.cat ? ' <i>[' + _esc(a.cat) + ']</i>' : '') + '</span><button type="button" onclick="eiRuleDel(' + i + ')" title="このルールを外す">✕</button></li>').join('') + '</ul>'
       : '<div class="ei-rule-none">呼び名の置き換えルールはまだありません（確認画面で直して「覚える」を押すと増えます）</div>';
     wrap.hidden = false;
-    wrap.innerHTML = '<details class="ei-rules" open><summary>🧠 「' + _esc(_svCtx.canon) + '」の読み取りルール（置き換え ' + r.aliases.length + ' 件' + (r.ccy ? '・既定の通貨 ' + _esc(r.ccy) : '') + (r.unit ? '・既定の単位 ' + _esc(r.unit) : '') + (r.qtyAsUnit ? '・数量付きの金額は単価' : '') + '）</summary>' +
+    wrap.innerHTML = '<details class="ei-rules" open><summary>🧠 「' + _esc(_svCtx.oq ? '旧フォーマットの見積書' : _svCtx.canon) + '」の読み取りルール（置き換え ' + r.aliases.length + ' 件' + (r.ccy ? '・既定の通貨 ' + _esc(r.ccy) : '') + (r.unit ? '・既定の単位 ' + _esc(r.unit) : '') + (r.qtyAsUnit ? '・数量付きの金額は単価' : '') + '）</summary>' +
       '<div class="ei-rule-row"><label>既定の通貨 <select id="eiRuleCcy">' + ccyOpts + '</select></label>' +
       '<label>既定の単位 <input type="text" id="eiRuleUnit" value="' + _esc(r.unit) + '" placeholder="例）20\'GP"></label>' +
       '<button type="button" class="ei-rule-save" onclick="eiRuleSaveDefaults()">保存</button></div>' +
@@ -1957,7 +2011,7 @@
     }
     if (!added && !ignN && !okN) { if (window.quoteShowToast) quoteShowToast('ℹ️ 覚えさせる内容がありません（品名・カテゴリ・単位を直すか、行の ✅／❌ を押してから押してください）', 'info'); return; }
     if (await _saveRules(_svCtx.canon, r)) {
-      if (window.quoteShowToast) quoteShowToast('🧠 「' + _svCtx.canon + '」のルールとして覚えました（チーム共有）：' + [added ? '修正 ' + added + ' 件' : '', ignN ? '取り込まない行 ' + ignN + ' 件' : '', okN ? '確認済みの形 ' + okN + ' 件' : ''].filter(Boolean).join('・') + '。次回から自動で反映されます', 'success');
+      if (window.quoteShowToast) quoteShowToast('🧠 「' + (_svCtx.oq ? '旧フォーマットの見積書' : _svCtx.canon) + '」のルールとして覚えました（チーム共有）：' + [added ? '修正 ' + added + ' 件' : '', ignN ? '取り込まない行 ' + ignN + ' 件' : '', okN ? '確認済みの形 ' + okN + ' 件' : ''].filter(Boolean).join('・') + '。次回から自動で反映されます', 'success');
       _renderSvCtx();
     }
   }
@@ -1992,7 +2046,7 @@
       '<label class="ir-qau"><input type="checkbox" class="ir-qtyunit"' + (r.qtyAsUnit ? ' checked' : '') + '> 数量が書いてある行の金額は「単価」として読む</label></div>' +
       '<p class="ir-help">既定の通貨を決めると、通貨の書かれていない数字（例：<code>海上運賃 1200 /20GP</code>）もその通貨の金額として読みます（確度は「要確認」）。既定の単位は、単位が読み取れなかった行にだけ入ります。</p>' +
       '<div class="ir-list">' + r.aliases.map(rowHtml).join('') + '</div>' +
-      '<div class="ir-empty"' + (r.aliases.length ? ' hidden' : '') + '>呼び名の置き換えルールはまだありません。「＋ ルールを追加」か、サブコンの見出しの「📩 メール取込」で品名を直して「🧠 覚える」を押すと増えます。</div>' +
+      '<div class="ir-empty"' + (r.aliases.length ? ' hidden' : '') + '>' + (canon === OQ_KEY ? '呼び名の置き換えルールはまだありません。「＋ ルールを追加」か、確認画面で品名を直して挿入すると増えます。' : '呼び名の置き換えルールはまだありません。「＋ ルールを追加」か、サブコンの見出しの「📩 メール取込」で品名を直して「🧠 覚える」を押すと増えます。') + '</div>' +
       shapesHtml('ignore', '🚫 取り込まない行の形', '確認画面で❌を押した行・「今後は無視」にした行の形です。同じ形の行は次回から明細にも「読めなかった行」にも出ません（金額・数量が違っても同じ形として扱います）。', r.ignore) +
       shapesHtml('ok', '✅ 確認済みの行の形', '確認画面で✅を押した行の形です。同じ形の行は、確度が「高」になります。', r.ok) +
       '<div class="ir-bar"><button type="button" class="ir-add">＋ ルールを追加</button><button type="button" class="ir-save">💾 ルールを保存</button>' +
@@ -2073,7 +2127,7 @@
     const addList = (id, set) => { const dl = typeof document !== 'undefined' && document.getElementById && document.getElementById(id); if (dl && dl.children) Array.from(dl.children).forEach(o => o && o.value && set.add(String(o.value).trim())); };
     const addVal = (id, set, split) => { const el = typeof document !== 'undefined' && document.getElementById && document.getElementById(id); const v = el && String(el.value || '').trim(); if (!v) return; set.add(v.replace(/\s*(様|殿|さん)$/, '')); if (split) v.replace(/\s*(様|殿|さん)$/, '').split(/[\s　]+/).forEach(t => set.add(t)); };
     addList('svSuggestions', co); addList('custSuggestions', co); addVal('qf-customer', co, false);
-    if (_svCtx && _svCtx.canon) co.add(_svCtx.canon);
+    if (_svName()) co.add(_svName());
     addVal('qf-person', pp, true);
     try { (typeof window.cloudKnownPeople === 'function' ? window.cloudKnownPeople() : []).forEach(n => { n = String(n || '').trim(); if (!n) return; pp.add(n); n.split(/[\s　]+/).forEach(t => pp.add(t)); }); } catch (_) {}
     const ok = n => n && (/[^\x00-\x7F]/.test(n) ? n.length >= 2 : n.length >= 3);
@@ -2538,7 +2592,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
   }
   function _autoLearnToast(p) {
     p.then(res => {
-      if (res && res.added && window.quoteShowToast) setTimeout(() => quoteShowToast('🧠 直した内容・評価を「' + res.canon + '」のルールとして自動で覚えました（' + res.added + ' 件・マスター管理のサブコン詳細で外せます）', 'success'), 1200);
+      if (res && res.added && window.quoteShowToast) setTimeout(() => quoteShowToast('🧠 直した内容・評価を「' + (res.canon === OQ_KEY ? '旧フォーマットの見積書' : res.canon) + '」のルールとして自動で覚えました（' + res.added + ' 件・' + (res.canon === OQ_KEY ? '取込画面の［🧠 読み取りルール］で外せます' : 'マスター管理のサブコン詳細で外せます') + '）', 'success'), 1200);
     });
   }
   function eiInsertRows() {
@@ -2648,7 +2702,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     openImportChooser, closeImportChooser, icChoose, icPdfSelected, openEmailImport, closeEmailImport, eiParse, eiDraftSave, eiDraftRestore, eiDraftDiscard, eiToggleAll, eiToggleAllTax, eiInsertRows, eiApplyAsNew,
     eiSaveGroupAsPattern, eiApplyBulkSv, eiCopyAiPrompt,
     eiGoStep, eiToggleRow, eiToggleAllRows, eiFilter, eiToggleBulk, eiToggleMore, eiToggleHelp, eiToggleRules, eiToggleSrc, eiSetMode,
-    eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiOpenWithText, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
+    eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiOpenForOldQuote, eiLoadOqRules, eiOqHints, eiOpenWithText, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
     eiApplyRules: _applyRules,   // テスト用
     parseQuoteEmail,   // テスト・将来の AI パーサー差し替え用に公開
   });
