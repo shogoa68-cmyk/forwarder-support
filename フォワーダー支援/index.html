@@ -58,6 +58,7 @@
 <link rel="stylesheet" href="css/customer-card.css">
 <link rel="stylesheet" href="css/sales-kit.css">
 <link rel="stylesheet" href="css/master-cases.css">
+<link rel="stylesheet" href="css/shipment-history.css">
 <link rel="stylesheet" href="css/master-card.css">
 <link rel="stylesheet" href="css/master-grow.css">
 <link rel="stylesheet" href="css/fix-hub.css">
@@ -4990,6 +4991,7 @@
       <button class="stats-tab-btn is-active" role="tab" aria-selected="true"  aria-controls="statsPane-master" id="masterTabBtn-master" onclick="masterSetPane('master')">⭐ マスター管理</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-alias"  id="masterTabBtn-alias"  onclick="masterSetPane('alias')">🔀 エイリアス是正</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-mailaddr" id="masterTabBtn-mailaddr" onclick="masterSetPane('mailaddr')">✉ メールアドレス</button>
+      <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-ship" id="masterTabBtn-ship" onclick="masterSetPane('ship')">📥 過去の出荷記録</button>
     </div>
     <div id="statsPane-fix" class="stats-pane" role="tabpanel" aria-labelledby="masterTabBtn-fix">
       <div class="fix-head"><b>🔧 名前の整理</b><span class="fix-sub">同じ会社・同じものなのに書き方が違う名前（例：「ＣＭＡ ＣＧＭ」と「CMA CGM」＝<b>表記ゆれ</b>）を、正しい名前（<b>マスター</b>）にまとめます。まだ登録されていない名前は、ここでマスターに登録できます。過去の案件の入力は書き換わりません。</span></div>
@@ -5014,6 +5016,7 @@
     <div id="statsPane-master"   class="stats-pane is-active" role="tabpanel" aria-labelledby="masterTabBtn-master"></div>
     <div id="statsPane-alias"    class="stats-pane" role="tabpanel" aria-labelledby="masterTabBtn-alias"></div>
     <div id="statsPane-mailaddr" class="stats-pane maddr-pane" role="tabpanel" aria-labelledby="masterTabBtn-mailaddr"></div>
+    <div id="statsPane-ship" class="stats-pane shp-pane" role="tabpanel" aria-labelledby="masterTabBtn-ship"></div>
   </div>
 
   <!-- ===================== Tab: BOOKMARK ===================== -->
@@ -5354,6 +5357,7 @@
 <script type="text/plain" data-lazy="cptest" data-tabs="cptest" data-src="js/cp-test.js"></script>
 <script type="text/plain" data-lazy="newsfeed" data-tabs="news" data-src="js/news-feed.js"></script>
 <script type="text/plain" data-lazy="sales" data-src="js/sales-kit.js"></script>
+<script type="text/plain" data-lazy="sales" data-src="js/shipment-history.js"></script>
 <script type="text/plain" data-lazy="sales" data-src="js/master-cases.js"></script>
 
 <!-- =================================================================

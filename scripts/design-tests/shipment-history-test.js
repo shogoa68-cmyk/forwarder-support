@@ -1,0 +1,212 @@
+// 🚢 過去の出荷記録（shipment-history.js）：基幹システムの CSV（Shift_JIS）を読む・列の当てはめ・確かめ（新しく／上書き／変わらない／飛ばす・
+// 気になる行・マスターに無い名前）・取り込む・もう一度入れても増えない・取り消す・一覧の絞り込み・マスター詳細の「📂 案件」タブの「🚢 過去の出荷」。
+// 偽の Supabase（master-cases-test.js と同じ作り）。実サーバーには接続しない。CSV の中身は架空。
+//   node scripts/design-tests/shipment-history-test.js（THEME=1 で Industry・W=390 でスマホ幅・OUT=<dir> で写真）
+const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
+const http = require('http'), fs = require('fs'), path = require('path');
+
+// 架空の CSV（Shift_JIS・基幹システムの書き出しと同じ並び：コンテナ 3 組・品物１/２・最後に合計の「Z」行）
+const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2KDcIFbLINSg5ODVINDg2qBWyyRRInvjtAsjvOCr5JuLJDPkm4sideCqILrgrWSbiyUepGXkm4sj2+NYJP6LIvGlrGSU5OWLJZmiNWP8IyPLINSg5ODZYNpg1SDQ4NZLINeg0ODdiyWe5CULINSg5ODZYNpg1SDQ4NZLINeg0ODdiyWe5CULINSg5ODZYNpg1SDQ4NZLINeg0ODdiyWe5CULJWBksqVaSyK64yvlWksj8GWaJZALJVplaiCUCyVaZWoglEsR1csTTMsQ1cNCkVYUDI1MDIwMDEsQ1kvQ1ksg2WDWINnibuKd4qUjq6J747QLEFCQyBMT0dJU1RJQ1MgQ08uLENOLFRFU1QgQ0hFTSBDTy4sQlVZRVIgT05FIExURC4sU0lUQ4Fpg2WDWINnikOJXoFqLFlPS09IQU1BIENZLCJZT0tPSEFNQSxKQVBBTiIsIldVSEFOLCBDSElOQSIsV1VIQU4gQ1ksMjAyNTAyMTQsjlKTYyxDSUYsNDAsSEMsMiwyMCxHUCwxLCwsMCwxLDAsMCyDdINGg4uDZywsIjExLDM1MCIsMjQuMDY4LDANCkVYUDI1MDUwMDIsQ1kvQ1ksg2WDWINnibuKd4qUjq6J747QLE5JTCwsVEVTVCBDSEVNIENPLixCVVlFUiBUV08gTFRELixXQU4gSEFJIExJTkVTLFlPS09IQU1BIENZLCJZT0tPSEFNQSxKQVBBTiIsIkhVQU5HUFUsIENISU5BIixIVUFOR1BVIENZLDIwMjUvNS84LI2yk6EsLDIwLEdQLDEsLCwwLCwsMCwwLDEsMCyDjYFbg4ssg3iDi4NnLDM0MDAsOS40NjUsMA0KRVhQMjYxMTAwMyxDWS9DWSyDZYNYg2eJu4p3KIqUKSxOSUwsLFRFU1QgQ0hFTSBDTy4sQlVZRVIgVFdPIExURC4sV0FOIEhBSSBMSU5FUyxZT0tPSEFNQSBDWSwiWU9LT0hBTUEsSkFQQU4iLCJIVUFOR1BVLCBDSElOQSIsSFVBTkdQVSBDWSwyMDI2MDExNyyNspOhLENJRiw0MCxIQywxLCwsMCwsLDAsMSwwLDAsg3SDRoOLg2csLDAsMCwwDQpaLCwsLCwsLCwsLCwsMCwsLCwsMCwsLDAsLCwwLCwsLCwsIjE0LDc1MCIsMzMuNTMzLDANCg==', 'base64');
+
+(async () => {
+  const root = path.resolve(__dirname, '..', '..');
+  const srv = http.createServer((q, r) => {
+    const f = path.join(root, decodeURIComponent(q.url.split('?')[0]));
+    if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); r.end(); return; }
+    r.writeHead(200, { 'Content-Type': f.endsWith('.css') ? 'text/css' : f.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8' });
+    fs.createReadStream(f).pipe(r);
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html`;
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
+  const out = [];
+  const ok = (n, c, d) => out.push((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' → ' + JSON.stringify(d)));
+  const W = +(process.env.W || 1400), PHONE = W <= 600;
+
+  const ME = 's@example.com';
+  const seed = {
+    master_votes: [
+      { field: 'customer', value: 'テスト化学株式会社', voter_email: ME }, { field: 'sv', value: 'SITC', voter_email: ME },
+      { field: 'sv', value: 'WAN HAI LINES', voter_email: ME }, { field: 'sv', value: 'テスト海運', voter_email: ME },
+    ],
+    synonym_groups: [{ id: 'g1', field: 'customer', canonical: 'テスト化学株式会社', aliases: ['テスト化学(株)'] }],
+    master_details: [
+      { id: 'm-cust', field: 'customer', value: 'テスト化学株式会社', details: { location: '東京' } },
+      { id: 'm-sitc', field: 'sv', value: 'SITC', details: {} },
+    ],
+    alias_rules: [], quote_presets: [], ops_jobs: [], master_case_links: [],
+    // すでに入っている 1 件（同じ job# を CSV で上書きする）
+    shipment_history: [{ id: 'h0', job_no: 'EXP2502001', dir: 'export', customer: 'テスト化学株式会社', staff: '前の担当', pol: 'YOKOHAMA,JAPAN', pod: 'WUHAN, CHINA', etd: '2025-02-14', containers: [], goods: ['フェルト'], batch_id: 'old' }],
+    shipment_import_batches: [],
+  };
+
+  async function open(opts = {}) {
+    const ctx = await b.newContext({ viewport: { width: W, height: +(process.env.H || 900) }, locale: 'ja-JP' });
+    if (process.env.THEME) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: true, doc: true })); } catch (e) {} });
+    await ctx.addInitScript(({ seed, ME, opts }) => {
+      try { localStorage.setItem('fwd.uiMode', 'detail'); } catch (e) {}
+      const db = JSON.parse(JSON.stringify(seed));
+      if (opts.noShip) { delete db.shipment_history; delete db.shipment_import_batches; }
+      window.__db = db;
+      const qb = t => {
+        const st = { op: 'select', filters: [], payload: null, opts: null, one: false, range: null };
+        const api = {
+          select() { return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, or() { return api; },
+          neq(k, v) { st.filters.push(r => r[k] !== v); return api; },
+          is() { return api; }, ilike() { return api; }, gte() { return api; }, lte() { return api; },
+          range(a, z) { st.range = [a, z]; return api; },
+          eq(k, v) { st.filters.push(r => r[k] === v); return api; },
+          in(k, vs) { st.filters.push(r => vs.includes(r[k])); return api; },
+          upsert(o, op) { st.op = 'upsert'; st.payload = o; st.opts = op; return api; },
+          insert(o) { st.op = 'insert'; st.payload = o; return api; },
+          update(o) { st.op = 'update'; st.payload = o; return api; },
+          delete() { st.op = 'delete'; return api; },
+          single() { st.one = true; return api; }, maybeSingle() { st.one = true; return api; },
+          then(res, rej) {
+            if (/^shipment_/.test(t) && !db[t]) return Promise.resolve({ data: null, error: { code: '42P01', message: 'relation "public.' + t + '" does not exist' } }).then(res, rej);
+            const rows = (db[t] = db[t] || []);
+            let data = null;
+            if (st.op === 'upsert' || st.op === 'insert') {
+              [].concat(st.payload).forEach(o => {
+                const keys = ((st.opts && st.opts.onConflict) || '').split(',').filter(Boolean);
+                const i = keys.length ? rows.findIndex(r => keys.every(k => r[k] === o[k])) : -1;
+                const v = JSON.parse(JSON.stringify(o));
+                if (t === 'shipment_import_batches') v.created_at = new Date(Date.now() + rows.length).toISOString();
+                if (i >= 0) Object.assign(rows[i], v); else rows.push(Object.assign({ id: 'id' + Math.random().toString(36).slice(2) }, v));
+              });
+            } else if (st.op === 'delete') {
+              db[t] = rows.filter(r => !st.filters.every(f => f(r)));
+            } else if (st.op === 'update') {
+              rows.filter(r => st.filters.every(f => f(r))).forEach(r => Object.assign(r, st.payload));
+            } else {
+              data = JSON.parse(JSON.stringify(rows.filter(r => st.filters.every(f => f(r)))));
+              if (st.range) data = data.slice(st.range[0], st.range[1] + 1);
+              if (st.one) data = data[0] || null;
+            }
+            return Promise.resolve({ data, error: null }).then(res, rej);
+          },
+        };
+        return api;
+      };
+      const ch = { on() { return ch; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return ch; }, track() { return Promise.resolve(); }, untrack() { return Promise.resolve(); }, presenceState() { return {}; }, unsubscribe() { return Promise.resolve(); }, send() { return Promise.resolve(); } };
+      const user = { email: ME, user_metadata: { full_name: 'S' } };
+      const client = {
+        from: qb, rpc: name => Promise.resolve({ data: name === 'get_my_role' ? 'admin' : null, error: null }), channel: () => ch, removeChannel() {}, storage: { from: () => ({}) },
+        auth: { getSession: () => Promise.resolve({ data: { session: { user } } }), onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; }, signOut: () => Promise.resolve({}), signInWithOAuth: () => Promise.resolve({}) },
+      };
+      window.supabase = { createClient: () => client };
+    }, { seed, ME, opts });
+    await ctx.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    p.on('dialog', d => d.accept());
+    p.setDefaultTimeout(10000);
+    await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(1200);
+    await p.evaluate(async () => { if (window.lazyLoad) await window.lazyLoad('sales'); if (window.statsLoadMasterCache) await window.statsLoadMasterCache(); if (window.mdLoadCloud) await window.mdLoadCloud(); if (window.synLoadCloud) await window.synLoadCloud(); if (window.nameCacheClear) nameCacheClear(); });
+    await p.evaluate(() => { switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); }); await p.waitForTimeout(800);
+    await p.evaluate(() => { window.__toasts = []; const t0 = window.quoteShowToast; window.quoteShowToast = function (m) { window.__toasts.push(String(m)); return t0 && t0.apply(this, arguments); }; });
+    return { ctx, p, errs };
+  }
+  const showPane = async p => {
+    if (PHONE) await p.evaluate(() => { const b = document.querySelector('#mmHome [data-go="ship"]'); if (b) b.click(); else masterSetPane('ship'); });
+    else await p.evaluate(() => masterSetPane('ship'));
+    await p.waitForTimeout(600);
+  };
+  const putCsv = async (p, name) => { await p.setInputFiles('#statsPane-ship .shp-file', { name: name || '基幹_輸出.csv', mimeType: 'text/csv', buffer: CSV_SJIS }); await p.waitForTimeout(500); };
+  const tiles = p => p.evaluate(() => [...document.querySelectorAll('#statsPane-ship .shp-tile')].map(t => t.querySelector('b').textContent + t.querySelector('span').textContent));
+  const L = '[過去の出荷] ';
+
+  {
+    const { ctx, p, errs } = await open();
+    // 読む部品
+    const parsed = await p.evaluate(() => {
+      const t = shpParseCsv('a,b\r\n"x,1","y""z"\r\n\r\n1,2');
+      const h = ['job#', 'お客', '船会社', '積地', '荷おろし地', '出港日', 'コンテナサイズ', 'タイプ', '本数', 'コンテナサイズ', 'タイプ', '本数', '品物１', '品物２', 'GW', 'M3'];
+      const m = shpAutoMap(h);
+      return { t, m: m.map, ctn: m.ctn };
+    });
+    ok(L + 'CSV を読む（「"」で囲んだカンマ・"" ・空の行）', JSON.stringify(parsed.t) === JSON.stringify([['a', 'b'], ['x,1', 'y"z'], ['1', '2']]), parsed.t);
+    ok(L + '見出しで列を当てはめる（job#・お客・船会社・積地・荷おろし地・出港日・品物１/２・GW・M3）', parsed.m.job_no === 0 && parsed.m.customer === 1 && parsed.m.carrier === 2 && parsed.m.pol === 3 && parsed.m.pod === 4 && parsed.m.etd === 5 && parsed.m.goods1 === 12 && parsed.m.goods2 === 13 && parsed.m.gw === 14 && parsed.m.m3 === 15, parsed.m);
+    ok(L + 'コンテナの組（サイズ・タイプ・本数）を 2 組見つける', JSON.stringify(parsed.ctn) === JSON.stringify([{ size: 6, type: 7, n: 8 }, { size: 9, type: 10, n: 11 }]), parsed.ctn);
+    await showPane(p);
+    ok(L + 'マスター管理にタブ「📥 過去の出荷記録」', PHONE ? await p.evaluate(() => !!document.querySelector('#statsPane-ship.is-active')) : await p.evaluate(() => /過去の出荷記録/.test(document.getElementById('masterTabBtn-ship').textContent) && document.getElementById('statsPane-ship').classList.contains('is-active')));
+    ok(L + '見出し・［＋ CSV を取り込む］・落とす場所・すでにある 1 件の一覧', await p.evaluate(() => { const s = document.getElementById('statsPane-ship'); return /過去の出荷記録/.test(s.querySelector('h3').textContent) && !!s.querySelector('[data-shp="pick"].ui-btn') && !!s.querySelector('.shp-drop') && s.querySelectorAll('.shp-t tbody tr').length === 1; }));
+    await putCsv(p);
+    ok(L + 'Shift_JIS と見分けて読む・3 行＋合計の行', await p.evaluate(() => /Shift_JIS/.test(document.querySelector('.shp-imp-meta').textContent) && /4 行/.test(document.querySelector('.shp-imp-meta').textContent)), await p.evaluate(() => document.querySelector('.shp-imp-meta') && document.querySelector('.shp-imp-meta').textContent));
+    ok(L + '件数：新しく 2・上書き 1・変わらない 0・飛ばす 1（合計の「Z」行）', JSON.stringify(await tiles(p)) === JSON.stringify(['2新しく入る', '1上書きする', '0変わらない', '1飛ばす行']), await tiles(p));
+    ok(L + '気になる行：出港日が job# の年月と離れている・重さ容積が 0', await p.evaluate(() => { const t = document.querySelector('.shp-sec.is-warn').textContent; return /EXP2611003/.test(t) && /job# の年月（2026 年 11 月）/.test(t) && /重さ・容積が 0/.test(t); }));
+    ok(L + 'マスターに無い名前：代理店 ABC LOGISTICS CO.（別名で書いたお客様・登録済みの船会社は出ない）', await p.evaluate(() => { const t = document.querySelector('.shp-sec.is-names').textContent; return /ABC LOGISTICS CO\./.test(t) && !/テスト化学/.test(t) && !/WAN HAI/.test(t) && !/>SITC</.test(document.querySelector('.shp-sec.is-names').innerHTML); }), await p.evaluate(() => (document.querySelector('.shp-sec.is-names') || {}).textContent));
+    ok(L + '入る形：船会社「SITC（テスト海運）」を船会社と代理店に分ける・コンテナ 40\'HC×2・20\'GP×1', await p.evaluate(() => { const r = document.querySelector('.shp-prev tbody tr').textContent; return /SITC（テスト海運）/.test(r) && /40'HC×2・20'GP×1/.test(r); }));
+    ok(L + '［取り込む（3 件）］', await p.evaluate(() => /取り込む（3 件）/.test(document.querySelector('[data-shp="go"]').textContent) && !document.querySelector('[data-shp="go"]').disabled));
+    if (process.env.OUT) { await p.evaluate(() => document.querySelector('.shp-imp').scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -70)); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'ship-check' + (PHONE ? '-phone' : '') + '.png') }); }
+    // 輸出入を変えると数え直す
+    await p.click('[data-shp="dir"][data-v="import"]'); await p.waitForTimeout(200);
+    ok(L + '［すべて輸入］にすると入る形の輸出入が「輸入」', await p.evaluate(() => /輸入/.test(document.querySelector('.shp-prev tbody tr').children[1].textContent)));
+    await p.click('[data-shp="dir"][data-v="auto"]'); await p.waitForTimeout(200);
+    // 取り込む
+    await p.click('[data-shp="go"]'); await p.waitForTimeout(800);
+    const db = await p.evaluate(() => window.__db);
+    const h = db.shipment_history, e1 = h.find(r => r.job_no === 'EXP2502001'), e2 = h.find(r => r.job_no === 'EXP2505002'), e3 = h.find(r => r.job_no === 'EXP2611003');
+    ok(L + '3 件になる（合計の行は入らない）', h.length === 3 && !h.some(r => r.job_no === 'Z'), h.map(r => r.job_no));
+    ok(L + '上書き：担当が CSV の値・輸出', e1 && e1.staff === '山田' && e1.dir === 'export', e1);
+    ok(L + '1 件目の中身：船会社 SITC／代理店 テスト海運・出港日・数字のカンマ・本数 3・5 TEU・品名', e1 && e1.carrier === 'SITC' && e1.carrier_agent === 'テスト海運' && e1.etd === '2025-02-14' && e1.gw === 11350 && e1.m3 === 24.068 && e1.ctn_count === 3 && e1.teu === 5 && JSON.stringify(e1.goods) === '["フェルト"]' && e1.agent === 'ABC LOGISTICS CO.' && e1.pol === 'YOKOHAMA,JAPAN', e1);
+    ok(L + '2 件目：NIL は空・2025/5/8 の日付・危険品・品名 2 つ', e2 && e2.agent == null && e2.etd === '2025-05-08' && e2.cargo_kind === 'dg' && JSON.stringify(e2.goods) === '["ロール","ベルト"]', e2);
+    ok(L + '3 件目：重さ・容積が 0 なら空（不明）', e3 && e3.gw == null && e3.m3 == null && e3.cw == null, e3);
+    ok(L + '元の行を控える（見出し → 値）', e1 && e1.raw && e1.raw['job#'] === 'EXP2502001' && e1.raw['本数#2'] === '1', e1 && e1.raw);
+    ok(L + '取り込んだ回を記録（新しく 2・上書き 1・上書き前の中身）', db.shipment_import_batches.length === 1 && db.shipment_import_batches[0].n_new === 2 && db.shipment_import_batches[0].n_upd === 1 && db.shipment_import_batches[0].prev[0].staff === '前の担当', db.shipment_import_batches);
+    ok(L + '一覧に 3 件・コンテナの合計', await p.evaluate(() => document.querySelectorAll('#statsPane-ship .shp-t tbody tr').length === 3 && /5 本（8 TEU）/.test(document.querySelector('.shp-count').textContent)), await p.evaluate(() => document.querySelector('.shp-count').textContent));
+    ok(L + 'お知らせ', await p.evaluate(() => window.__toasts.some(t => /3 件取り込みました/.test(t))), await p.evaluate(() => window.__toasts));
+    // 絞り込み
+    await p.fill('#statsPane-ship .shp-q', 'WUHAN'); await p.waitForTimeout(400);
+    ok(L + '探す：WUHAN で 1 件（入力欄は焦点のまま）', await p.evaluate(() => document.querySelectorAll('#statsPane-ship .shp-t tbody tr').length === 1 && document.activeElement && document.activeElement.classList.contains('shp-q')));
+    await p.fill('#statsPane-ship .shp-q', ''); await p.waitForTimeout(400);
+    await p.selectOption('#statsPane-ship .shp-f[data-f="year"]', '2026'); await p.waitForTimeout(200);
+    ok(L + '年：2026 で 1 件', await p.evaluate(() => document.querySelectorAll('#statsPane-ship .shp-t tbody tr').length === 1));
+    await p.selectOption('#statsPane-ship .shp-f[data-f="year"]', ''); await p.waitForTimeout(200);
+    if (process.env.OUT) { await p.evaluate(() => document.querySelector('#statsPane-ship .shp-list').scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -70)); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'ship-list' + (PHONE ? '-phone' : '') + '.png') }); }
+    // もう一度同じ CSV
+    await putCsv(p);
+    ok(L + 'もう一度入れると：新しく 0・上書き 0・変わらない 3・［取り込む］は押せない', JSON.stringify(await tiles(p)) === JSON.stringify(['0新しく入る', '0上書きする', '3変わらない', '1飛ばす行']) && await p.evaluate(() => document.querySelector('[data-shp="go"]').disabled), await tiles(p));
+    ok(L + '前回の当てはめを覚えている', await p.evaluate(() => /前回の当てはめ/.test(document.querySelector('.shp-imp-meta').textContent)));
+    // 列の当てはめを手で変える
+    await p.evaluate(() => { document.querySelector('.shp-map-box').open = true; });
+    await p.selectOption('.shp-map[data-key="staff"]', '-1'); await p.waitForTimeout(300);
+    ok(L + '列の当てはめで「業務担当」を使わない → 上書き 3（担当が空になるため）', JSON.stringify(await tiles(p)) === JSON.stringify(['0新しく入る', '3上書きする', '0変わらない', '1飛ばす行']), await tiles(p));
+    await p.click('[data-shp="cancel"]'); await p.waitForTimeout(200);
+    ok(L + '［やめる］で確かめの箱が消える', await p.evaluate(() => !document.querySelector('.shp-imp') && !!document.querySelector('.shp-drop')));
+    // 取り消す
+    await p.evaluate(() => { const d = document.querySelector('.shp-batches'); if (d) d.open = true; });
+    ok(L + '取り込んだ回 1・［この回を取り消す］', await p.evaluate(() => /取り込んだ回 1/.test(document.querySelector('.shp-batches summary').textContent) && !!document.querySelector('[data-shp="undo"]')));
+    await p.click('[data-shp="undo"]'); await p.waitForTimeout(400);
+    await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /取り消す/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(800);
+    const db2 = await p.evaluate(() => window.__db);
+    ok(L + '取り消すと：新しく入った 2 件が消え、上書きした 1 件が前の担当に戻る', db2.shipment_history.length === 1 && db2.shipment_history[0].staff === '前の担当' && !!db2.shipment_import_batches[0].undone_at, db2.shipment_history);
+    // もう一度取り込んで、マスターの詳細を見る
+    await putCsv(p); await p.click('[data-shp="go"]'); await p.waitForTimeout(800);
+    await p.evaluate(() => { if (window.statsMasterSetFilter) statsMasterSetFilter('customer'); statsToggleMasterDetail('customer', 'テスト化学株式会社'); }); await p.waitForTimeout(500);
+    await p.evaluate(() => { const t = document.querySelector('#mdDetailModal .mt-tab[data-mt="jobs"]'); t && t.click(); }); await p.waitForTimeout(800);
+    ok(L + 'お客様の「📂 案件」に「🚢 過去の出荷」3 件（別名「テスト化学(株)」の分も）', await p.evaluate(() => { const s = document.querySelector('#mdDetailModal .shp-mlk'); return !!s && !s.hidden && document.querySelectorAll('#mdDetailModal .shp-mi').length === 3 && /出荷3件/.test(s.querySelector('.mlk-tile').textContent.replace(/\s/g, '')); }), await p.evaluate(() => { const s = document.querySelector('#mdDetailModal .shp-mlk'); return s && s.outerHTML.slice(0, 300); }));
+    ok(L + 'まとめ：コンテナ 5 本（8 TEU）・よく出るルート・品名', await p.evaluate(() => { const s = document.querySelector('#mdDetailModal .shp-mlk').textContent; return /5本（8 TEU）/.test(s.replace(/\s(?=本)/g, '')) && /YOKOHAMA,JAPAN → HUANGPU, CHINA/.test(s) && /フェルト/.test(s); }), await p.evaluate(() => document.querySelector('#mdDetailModal .shp-mlk').textContent));
+    if (process.env.OUT) { await p.evaluate(() => document.querySelector('#mdDetailModal .shp-mlk').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'ship-master' + (PHONE ? '-phone' : '') + '.png') }); }
+    await p.evaluate(() => { const c = document.querySelector('#mdDetailModal [data-mt-close], #mdDetailModal .mt-close'); if (c) c.click(); else if (window.statsCloseMasterDetail) statsCloseMasterDetail(); }); await p.waitForTimeout(300);
+    await p.evaluate(() => statsToggleMasterDetail('sv', 'SITC')); await p.waitForTimeout(500);
+    await p.evaluate(() => { const t = document.querySelector('#mdDetailModal .mt-tab[data-mt="jobs"]'); t && t.click(); }); await p.waitForTimeout(800);
+    ok(L + 'サブコン SITC：1 件・立場「船会社」', await p.evaluate(() => document.querySelectorAll('#mdDetailModal .shp-mi').length === 1 && /船会社/.test(document.querySelector('#mdDetailModal .shp-mi .shp-mroles').textContent)), await p.evaluate(() => { const s = document.querySelector('#mdDetailModal .shp-mlk'); return s && [s.hidden, s.textContent.slice(0, 200)]; }));
+    ok(L + 'ページのエラーなし', !errs.length, errs);
+    await ctx.close();
+  }
+  {
+    const { ctx, p, errs } = await open({ noShip: true });
+    await showPane(p);
+    ok(L + '表がまだ無いときは SQL の案内', await p.evaluate(() => /shipment-history\.sql/.test(document.getElementById('statsPane-ship').textContent)));
+    ok(L + '（表なし）ページのエラーなし', !errs.length, errs);
+    await ctx.close();
+  }
+
+  await b.close(); srv.close();
+  console.log(out.join('\n'));
+  const fail = out.filter(l => l.startsWith('FAIL')).length;
+  console.log(`\n${out.length - fail}/${out.length} PASS`);
+  process.exit(fail ? 1 : 0);
+})();
