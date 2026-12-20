@@ -292,6 +292,7 @@
   }
   // 自動の取り込みが終わったら（どこから走ったものでも）、開いているチャットの表示を更新する
   document.addEventListener('ops:ai-synced', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });
+  document.addEventListener('mqf:filled', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });   // 📨 見積の段階のメールを見積へ入れた／元に戻した
   document.addEventListener('opslabels', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });
   function startLive() {
     const c = client(), t = S.target;
@@ -666,6 +667,26 @@
   }
 
   // 🤖 AI が読んだこと（受け口 ops-mail-in が書いた ai）：要点・入れた内容・根拠。入れるのは js/quote/ops-progress.js
+  // 🧭 見積の段階のメール（2026-12）：AI が読んだ見積の条件と、見積へ入れたか（js/quote/mail-quote-fill.js が空いている欄へ自動で入れる）
+  function quoteAiHtml(m, a) {
+    const txt = typeof window.mqfText === 'function' ? window.mqfText(a.q) : '';
+    const w = whoOf(m, S.box, S.target) || {};
+    const stv = !w.auto ? 'hold' : !(w.role === 'team' || w.role === 'teamdom' || w.field === 'customer') ? 'skip'
+      : typeof window.mqfStatus === 'function' ? window.mqfStatus(S.target, m.id) : '';
+    const ST = {
+      done: '見積の空いている欄に入れました',
+      undo: '見積に入れたあと、元に戻しました（もう自動では入れません）',
+      none: '見積の欄はもう埋まっていたため、入れたものはありません',
+      skip: 'お客様・自社のメールではないため、見積の欄には入れていません',
+      hold: '差出人・送信元を確かめられないため、見積の欄には入れていません',
+      wait: 'この見積を開くと、空いている欄に自動で入ります',
+    };
+    const st = txt && ST[stv] ? '<em class="omc-ai-st' + (stv === 'done' ? ' is-done' : stv === 'wait' ? '' : ' is-hold') + '">' + ST[stv] + '</em>' : '';
+    if (!txt && !a.sum && !a.price) return '';
+    return '<div class="omc-ai is-quote' + (txt ? '' : ' is-none') + '"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' +
+      (txt ? '<span class="omc-ai-q">見積の条件：' + esc(txt) + '</span>' : '') +
+      (a.price ? '<span class="omc-ai-price">💴 料金の回答あり（料金は自動では入れません・［📥 見積に取り込む］で明細へ）</span>' : '') + st + '</div>';
+  }
   function aiHtml(m) {
     const a = m.ai; if (!a || typeof a !== 'object') return '';
     const OA = window.OpsAi, ml = m.mail || {};
@@ -674,6 +695,7 @@
     if (a.skip === 'confidential') return '<div class="omc-ai is-none is-lock">🔒 機密の印（件名・本文の【機密】【社外秘】など）があるため、AI には渡していません</div>';
     if (a.skip === 'off') return '<div class="omc-ai is-none is-lock">🔒 この案件は「AI に読ませない」設定のため、AI には渡していません</div>';
     if (a.err) return '<div class="omc-ai is-err">🤖 AI はこのメールを読めませんでした</div>';
+    if (a.kind === 'quote') return quoteAiHtml(m, a);
     // ✏ メールに書いてあった変更（作業カードへは入れない・🕘 変更履歴にも並ぶ）
     const chg = Array.isArray(a.chg) && a.chg.length ? '<ul class="omc-ai-chg">' + a.chg.map(x => '<li>✏ ' + esc(x.i) + '：' + (x.f ? '<s>' + esc(x.f) + '</s> → ' : '') + '<b>' + esc(x.t) + '</b>' + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' : '';
     if (!items.length) return a.sum || chg ? '<div class="omc-ai is-none"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' + chg + '<small>作業カードに入れることはありませんでした</small></div>' : '';

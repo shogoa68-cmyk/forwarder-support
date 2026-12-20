@@ -72,6 +72,7 @@
 <link rel="stylesheet" href="css/case-combo.css">
 <link rel="stylesheet" href="css/quote-bulk.css">
   <link rel="stylesheet" href="css/route-ai.css">
+  <link rel="stylesheet" href="css/mail-quote-fill.css">
   <link rel="stylesheet" href="css/hs-ai.css">
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/quote-week.css">
@@ -2821,6 +2822,7 @@
             <input type="hidden" id="qf-cp-keys" value="" />
             <input type="hidden" id="qf-cp-keys-ai" value="" /><!-- 🤖 メールから読んだ手がかりの印（ops-progress.js） -->
             <input type="hidden" id="qf-core-ref-ai" value="" /><!-- 🤖 メールから読んだ REF# の印 -->
+            <input type="hidden" id="qf-mail-fill" value="" /><!-- 📨 見積の段階のメールから自動で入れた記録（js/quote/mail-quote-fill.js） -->
             <input type="hidden" id="qf-cp-sub" value="" /><!-- 🛰 サイバーポートに提出した帳票の控え -->
             <input type="hidden" id="qf-ship-docs" value="" />
             <div class="qv-panel" id="qvPanel" hidden></div>
@@ -5201,6 +5203,7 @@
 <script src="js/quote/handling-terms.js"></script>
 <script src="js/quote/multi-places.js"></script>
 <script src="js/quote/route-ai.js"></script>
+<script src="js/quote/mail-quote-fill.js"></script>
 <script src="js/quote/route-flow.js"></script>
 <script src="js/quote/cargo-flow.js"></script>
 <script src="js/quote/hs-ai.js"></script>
