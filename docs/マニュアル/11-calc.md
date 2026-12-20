@@ -7,9 +7,9 @@ level: 初級
 open: tab-calc
 covers: tab-calc, tab-local-charges, tab-booking-tab, tab-bldo, tab-tracking, tab-cptest, tab-workfolder
 watch: js/calculator.js, js/vanning3d.js, js/calc-b.js
-updated: 2026-12-14
+updated: 2026-12-21
 ---
-`☰ すべての機能` → `🧮 計算` で開きます。上の `サイズ｜お金` で切り替えます。
+上の `すべての機能` → `🧮 計算` で開きます。上の `サイズ｜お金` で切り替えます。
 
 **計算（サイズ）**は 3 段です。
 
