@@ -678,7 +678,7 @@
             return `<div class="cd-contact-item"><b>${_cdEsc(c.name ? (window.formatPersonWithHonorific ? window.formatPersonWithHonorific(c.name) : c.name + ' 様') : '（氏名未入力）')}</b>` +
               ((c.dept || c.title) ? `<span class="cd-contact-meta cd-contact-dept">${_cdEsc([c.dept, c.title].filter(Boolean).join(' '))}</span>` : '') +
               (meta ? `<span class="cd-contact-meta">${_cdEsc(meta)}</span>` : '') +
-              (c.location ? `<span class="cd-contact-meta cd-contact-loc">📍 ${_cdEsc(c.location)}</span>` : '') + `</div>`;
+              (c.location ? `<span class="cd-contact-meta cd-contact-loc">📍 ${_cdEsc(c.location)}${(typeof window.mapLinkHtml === 'function' ? window.mapLinkHtml(c.location) : '')}</span>` : '') + `</div>`;
           }).join('');
           return `<tr><th>${_cdEsc(s.label)}</th><td>${items}</td></tr>`;
         }
@@ -687,7 +687,7 @@
           if (!list.length) return '';
           const items = list.map(c => `<div class="cd-contact-item"><b>${_cdEsc(c.name || '（名称未入力）')}</b>` +
             (c.kind ? `<span class="cd-contact-meta cd-contact-dept">${_cdEsc(c.kind)}</span>` : '') +
-            (c.address ? `<span class="cd-contact-meta cd-contact-loc">📍 ${_cdEsc(c.address)}</span>` : '') +
+            (c.address ? `<span class="cd-contact-meta cd-contact-loc">📍 ${_cdEsc(c.address)}${(typeof window.mapLinkHtml === 'function' ? window.mapLinkHtml(c.address) : '')}</span>` : '') +
             ([c.contact, c.phone].filter(Boolean).length ? `<span class="cd-contact-meta">${_cdEsc([c.contact, c.phone].filter(Boolean).join(' / '))}</span>` : '') +
             (c.terms ? `<span class="cd-contact-meta">受入：${_cdEsc(c.terms)}</span>` : '') +
             (c.note ? `<span class="cd-contact-meta">${_cdEsc(c.note)}</span>` : '') + `</div>`).join('');
@@ -714,6 +714,7 @@
           const href = /^https?:\/\//i.test(url) ? url : 'https://' + url;
           return `<tr><th>${_cdEsc(s.label)}</th><td><a href="${_cdEsc(href)}" target="_blank" rel="noopener noreferrer">${_cdEsc(url)}</a></td></tr>`;
         }
+        if (s.key === 'location') return `<tr><th>${_cdEsc(s.label)}</th><td>${_cdEsc(raw)}${(typeof window.mapLinkHtml === 'function' ? window.mapLinkHtml(raw) : '')}</td></tr>`;   // 🧭 ここへ行く（map-link.js）
         return `<tr><th>${_cdEsc(s.label)}</th><td>${_cdEsc(raw)}</td></tr>`;
       })
       .join('');
