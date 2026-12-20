@@ -18,7 +18,7 @@
 
   const TABLE = 'shipment_history', BATCH = 'shipment_import_batches';
   const COLS = 'id,job_no,dir,service,customer,agent,shipper,consignee,carrier,carrier_agent,por,pol,pod,del,etd,staff,incoterms,containers,ctn_count,teu,cargo_kind,goods,gw,m3,cw,note,batch_id,imported_at';
-  const CMP_KEYS = ['dir', 'service', 'customer', 'agent', 'shipper', 'consignee', 'carrier', 'carrier_agent', 'por', 'pol', 'pod', 'del', 'etd', 'staff', 'incoterms', 'containers', 'ctn_count', 'teu', 'cargo_kind', 'goods', 'gw', 'm3', 'cw', 'note'];
+  const CMP_KEYS = ['dir', 'service', 'customer', 'agent', 'shipper', 'consignee', 'carrier', 'carrier_agent', 'por', 'pol', 'pod', 'del', 'etd', 'eta', 'vessel', 'hbl', 'mbl', 'entry_no', 'carrier_code', 'staff', 'incoterms', 'containers', 'ctn_count', 'teu', 'cargo_kind', 'goods', 'gw', 'm3', 'cw', 'note'];
   const MAP_KEY = 'shpColMap_v1';
   const PAGE = 50, CACHE_MS = 5 * 60 * 1000;
 
@@ -29,6 +29,9 @@
   const isMissing = e => !!e && (e.code === '42P01' || e.code === 'PGRST205' || /shipment_history|shipment_import_batches/.test(e.message || '') && /(does not exist|Could not find|schema cache)/i.test(e.message || ''));
   const uuid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)));
   const ymd = s => (s ? String(s).slice(0, 10).replace(/-/g, '/') : '');
+  // 出荷の日付：出港日（ETD）。輸入で出港日が無く入港日（ETA）だけのときは入港日（2026-12）
+  const sd = r => (r && (r.etd || r.eta)) || null;
+  const dTxt = r => (r && r.etd ? esc(ymd(r.etd)) : r && r.eta ? esc(ymd(r.eta)) + '<small class="shp-eta">入港</small>' : '—');
   const colName = i => { let s = '', n = i + 1; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 
   // ---- CSV を読む ----
@@ -64,7 +67,7 @@
   const FIELDS = [
     { key: 'job_no', label: 'job#（基幹 REF#）', re: /^(job|ジョブ|案件番号|案件no|ref|ﾘﾌｧﾚﾝｽ|リファレンス)/i, need: true },
     { key: 'service', label: 'サービス区分', re: /service|サービス/i },
-    { key: 'customer', label: 'お客様', re: /^(お客|顧客|荷主|得意先|customer|client)/i },
+    { key: 'customer', label: 'お客様', re: /^(お客|顧客|荷主|得意先|customer|client|客$|客先)/i },
     { key: 'agent', label: '代理店', re: /代理店|^agent/i },
     { key: 'note', label: '備考', re: /^(備考|remark|note|memo)/i },
     { key: 'shipper', label: 'シッパー', re: /shipper|シッパー|荷送/i },
@@ -75,6 +78,11 @@
     { key: 'pod', label: '荷おろし地（POD）', re: /荷おろし|荷降|揚げ?地|陸揚|^pod$|discharg/i },
     { key: 'del', label: '配送地', re: /配送地|配達地|最終仕向|delivery|^del$/i },
     { key: 'etd', label: '出港日', re: /出港日|出航日|^etd|積日|on board/i },
+    { key: 'eta', label: '入港日（ETA）', re: /^eta|入港日|着日|到着日|arrival/i },
+    { key: 'vessel', label: '本船名', re: /本船|^vessel|^船名/i },
+    { key: 'hbl', label: 'HBL#', re: /^h\.?\s?b\.?\/?\s?l|house ?b/i },
+    { key: 'mbl', label: 'MBL#', re: /^m\.?\s?b\.?\/?\s?l|master ?b/i },
+    { key: 'entry_no', label: '搬入確認番号（頭が SCAC）', re: /搬入確認|^entry ?no/i },
     { key: 'staff', label: '業務担当', re: /担当|staff|pic/i },
     { key: 'incoterms', label: '貿易条件', re: /貿易条件|incoterm|terms/i },
     { key: 'dir', label: '輸出・輸入', re: /輸出入|輸出\/輸入|^方向|bound/i },
@@ -88,7 +96,7 @@
     { key: 'm3', label: '容積 M3', re: /^m3|^m³|容積|cbm|measure/i },
     { key: 'cw', label: 'CW', re: /^cw|chargeable|請求重量/i },
   ];
-  const CTN_RE = { size: /コンテナサイズ|^サイズ|^size|ctn ?size/i, type: /^タイプ|^type|ctn ?type/i, n: /^本数|^数量|^qty|^ctn ?qty|^count/i };
+  const CTN_RE = { size: /コンテナサイズ|^サイズ|^size|ctn ?size/i, type: /^(コンテナ)?タイプ|^(container ?)?type|ctn ?type/i, n: /^本数|^数量|^qty|^ctn ?qty|^count/i };
   function headerSig(h) { return h.map(x => String(x).trim()).join('\x1f'); }
   function autoMap(headers) {
     const used = new Set(), map = {};
@@ -148,6 +156,21 @@
     if (/^(IMP|IM|I)\d/i.test(job)) return 'import';
     return null;
   }
+  // SCAC（船会社の 4 文字の記号）→ 船会社。サブコンマスターに別名として登録した記号（例：22AA）が先、なければよく使う記号の表
+  const SCAC = { ONEY: 'ONE', MAEU: 'MAERSK', MSCU: 'MSC', MEDU: 'MSC', CMDU: 'CMA CGM', COSU: 'COSCO', EGLV: 'EVERGREEN', HLCU: 'HAPAG-LLOYD', OOLU: 'OOCL', YMLU: 'YANG MING', WHLC: 'WAN HAI LINES', ZIMU: 'ZIM', HDMU: 'HMM', APLU: 'APL' };
+  // s の頭 4 文字（英数字）。lettersOnly＝MBL# のときは英字 4 文字だけ（数字だけの MBL# を記号と見なさない）
+  function scacOf(s, lettersOnly) {
+    const v = String(s || '').toUpperCase().replace(/^[^A-Z0-9]+/, '');
+    const x = lettersOnly ? v.match(/^([A-Z]{4})/) : v.match(/^([A-Z0-9]{4})/);
+    return x && /[A-Z]/.test(x[1]) ? x[1] : null;
+  }
+  function carrierByCode(code) {
+    const c = typeof window.nameCanon === 'function' ? window.nameCanon('sv', code) : code;
+    if (c && c !== code) return c;
+    const t = SCAC[code];
+    return t ? ((typeof window.nameCanon === 'function' ? window.nameCanon('sv', t) : t) || t) : code;
+  }
+  window.shpScacOf = scacOf; window.shpCarrierByCode = carrierByCode;
   // headers：見出しの行、rows：中身の行、m：autoMap の結果、opts.dir：'auto'／'export'／'import'
   function convert(headers, rows, m, opts) {
     opts = opts || {};
@@ -173,19 +196,28 @@
         customer: clean(g(r, 'customer')), agent: clean(g(r, 'agent')), shipper: clean(g(r, 'shipper')), consignee: clean(g(r, 'consignee')),
         carrier: cs.carrier, carrier_agent: cs.carrier_agent,
         por: clean(g(r, 'por')), pol: clean(g(r, 'pol')), pod: clean(g(r, 'pod')), del: clean(g(r, 'del')),
-        etd: parseDate(g(r, 'etd')), staff: clean(g(r, 'staff')), incoterms: clean(g(r, 'incoterms')).toUpperCase(),
+        etd: parseDate(g(r, 'etd')), eta: parseDate(g(r, 'eta')), vessel: clean(g(r, 'vessel')).toUpperCase(), hbl: clean(g(r, 'hbl')), mbl: clean(g(r, 'mbl')), entry_no: clean(g(r, 'entry_no')).toUpperCase(), carrier_code: null,
+        staff: clean(g(r, 'staff')), incoterms: clean(g(r, 'incoterms')).toUpperCase(),
         containers, ctn_count: containers.reduce((a, c) => a + c.n, 0) || null, teu: containers.reduce((a, c) => a + c.n * teuOf(c.size), 0) || null,
         cargo_kind: truthy(g(r, 'dg')) ? 'dg' : truthy(g(r, 'fire')) ? 'fire' : 'normal',
         goods, gw: zero(num(g(r, 'gw'))), m3: zero(num(g(r, 'm3'))), cw: zero(num(g(r, 'cw'))), note: clean(g(r, 'note')),
         raw: Object.fromEntries(hdr.map((h, i) => [h, r[i] == null ? '' : String(r[i])])),
       };
       Object.keys(rec).forEach(k => { if (rec[k] === '') rec[k] = null; });
+      // 🚢 FCL（CY のサービス・コンテナあり）は、搬入確認番号（なければ MBL#）の頭 4 文字＝SCAC（ONEY・22AA など）で船会社を見分ける（2026-12）
+      //   混載（CFS）は頭が混載業者の記号のことが多いので使わない。船会社の列に名前があればそれを優先
+      const fcl = /CY/i.test(rec.service || '') || containers.length > 0;
+      const code = scacOf(rec.entry_no) || scacOf(rec.mbl, true);
+      if (fcl && code) { rec.carrier_code = code; if (!rec.carrier) { rec.carrier = carrierByCode(code); rec.carrier_from_code = true; } }
       const warn = [];
-      if (!rec.etd) warn.push(clean(g(r, 'etd')) && clean(g(r, 'etd')) !== '0' ? '出港日「' + clean(g(r, 'etd')) + '」が日付として読めません' : '出港日がありません');
-      const jm = job.match(/^[A-Z]+(\d{2})(\d{2})/);
-      if (rec.etd && jm && +jm[2] >= 1 && +jm[2] <= 12) {
-        const a = (2000 + +jm[1]) * 12 + +jm[2], b = +rec.etd.slice(0, 4) * 12 + +rec.etd.slice(5, 7);
-        if (Math.abs(a - b) > 2) warn.push('出港日 ' + ymd(rec.etd) + ' が job# の年月（20' + jm[1] + ' 年 ' + (+jm[2]) + ' 月）と離れています');
+      if (!rec.etd && !rec.eta) {
+        const raw0 = clean(g(r, 'etd')) || clean(g(r, 'eta'));
+        warn.push(raw0 && raw0 !== '0' ? '日付「' + raw0 + '」が日付として読めません' : (map.eta != null ? '出港日・入港日がありません' : '出港日がありません'));
+      }
+      const jm = job.match(/^[A-Z]+(\d{2})(\d{2})/), d0 = rec.etd || rec.eta, dLab = rec.etd ? '出港日' : '入港日';
+      if (d0 && jm && +jm[2] >= 1 && +jm[2] <= 12) {
+        const a = (2000 + +jm[1]) * 12 + +jm[2], b = +d0.slice(0, 4) * 12 + +d0.slice(5, 7);
+        if (Math.abs(a - b) > 2) warn.push(dLab + ' ' + ymd(d0) + ' が job# の年月（20' + jm[1] + ' 年 ' + (+jm[2]) + ' 月）と離れています');
       }
       if (rec.gw == null && rec.m3 == null) warn.push('重さ・容積が 0（「不明」として入れます）');
       if (!rec.dir) warn.push('輸出か輸入か分かりません（上で選べます）');
@@ -202,6 +234,10 @@
   // 見積とのつなぎ（2026-12・docs/sql/shipment-history.sql の ⑵）。列がまだ無い本番では、つなぎの列なしで読む
   const QCOLS = ',quote_id,quote_link_by,quote_link_at';
   let _noQCol = false;
+  // 輸入の欄（2026-12・同じ SQL の ⑶）：入港日・本船名・HBL#・MBL#・搬入確認番号・SCAC。列がまだ無い本番では読まず、入れるときも外す
+  const XKEYS = ['eta', 'vessel', 'hbl', 'mbl', 'entry_no', 'carrier_code'], XCOLS = ',' + XKEYS.join(',');
+  let _noXCol = false;
+  const isXColMissing = e => !!e && (e.code === '42703' || e.code === 'PGRST204') && /(eta|vessel|hbl|mbl|entry_no|carrier_code)/.test(e.message || '');
   const isColMissing = e => !!e && (e.code === '42703' || /quote_(id|link)/.test(e.message || ''));
   async function loadAll(force) {
     const c = _c(); if (!c || !_me()) return { error: 'login' };
@@ -210,12 +246,15 @@
     _loadP = (async () => {
       const out = [];
       for (let from = 0; from < 200000; from += 1000) {
-        let r = await c.from(TABLE).select(COLS + (_noQCol ? '' : QCOLS)).order('etd', { ascending: false }).range(from, from + 999);
-        if (r.error && !_noQCol && isColMissing(r.error)) { _noQCol = true; r = await c.from(TABLE).select(COLS).order('etd', { ascending: false }).range(from, from + 999); }
+        const sel = () => COLS + (_noQCol ? '' : QCOLS) + (_noXCol ? '' : XCOLS);
+        let r = await c.from(TABLE).select(sel()).order('etd', { ascending: false }).range(from, from + 999);
+        if (r.error && !_noXCol && isXColMissing(r.error)) { _noXCol = true; r = await c.from(TABLE).select(sel()).order('etd', { ascending: false }).range(from, from + 999); }
+        if (r.error && !_noQCol && isColMissing(r.error)) { _noQCol = true; r = await c.from(TABLE).select(sel()).order('etd', { ascending: false }).range(from, from + 999); }
         if (r.error) { if (isMissing(r.error)) { _missing = true; return { missing: true }; } return { error: r.error.message || String(r.error) }; }
         out.push(...(r.data || []));
         if (!r.data || r.data.length < 1000) break;
       }
+      out.sort((a, b) => String(sd(b) || '').localeCompare(String(sd(a) || '')));   // 輸入は入港日で並べる
       _missing = false; _cache = out; _cacheAt = Date.now();
       return { rows: out };
     })().finally(() => { _loadP = null; });
@@ -287,7 +326,7 @@
   const DIR_LABEL = { export: '輸出', import: '輸入' };
   const KIND_LABEL = { dg: '危険品', fire: '消防法' };
   const route = r => [r.pol, r.pod].filter(Boolean).join(' → ');
-  const sameRec = (a, b) => CMP_KEYS.every(k => JSON.stringify(a[k] == null || (Array.isArray(a[k]) && !a[k].length) ? null : a[k]) === JSON.stringify(b[k] == null || (Array.isArray(b[k]) && !b[k].length) ? null : (k === 'gw' || k === 'm3' || k === 'cw' || k === 'teu' || k === 'ctn_count') ? +b[k] : b[k]));
+  const sameRec = (a, b) => CMP_KEYS.filter(k => !(_noXCol && XKEYS.includes(k))).every(k => JSON.stringify(a[k] == null || (Array.isArray(a[k]) && !a[k].length) ? null : a[k]) === JSON.stringify(b[k] == null || (Array.isArray(b[k]) && !b[k].length) ? null : (k === 'gw' || k === 'm3' || k === 'cw' || k === 'teu' || k === 'ctn_count') ? +b[k] : b[k]));
 
   // ====================================================================
   // マスター管理のタブ「📥 過去の出荷記録」
@@ -367,7 +406,7 @@
     const seg = (v, l) => '<button type="button" class="ui-seg-b shp-seg-b' + (I.dir === v ? ' is-on' : '') + '" data-shp="dir" data-v="' + v + '" aria-pressed="' + (I.dir === v) + '">' + l + '</button>';
     const tile = (n, l, cls, sub) => '<div class="shp-tile ' + cls + '"><b>' + n + '</b><span>' + l + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
     const nGo = I.nNew + I.nUpd;
-    const prev = I.items.slice(0, 5).map(it => '<tr><td>' + esc(it.rec.job_no) + '</td><td>' + esc(DIR_LABEL[it.rec.dir] || '—') + '</td><td>' + esc(ymd(it.rec.etd) || '—') + '</td><td>' + mlink('customer', it.rec.customer) + '</td><td>' + esc(route(it.rec)) + '</td><td>' + mlink('carrier', it.rec.carrier) + (it.rec.carrier_agent ? '<small>（' + mlink('carrier_agent', it.rec.carrier_agent) + '）</small>' : '') + '</td><td>' + esc(ctnText(it.rec.containers)) + '</td><td>' + esc((it.rec.goods || []).join('・')) + '</td></tr>').join('');
+    const prev = I.items.slice(0, 5).map(it => '<tr><td>' + esc(it.rec.job_no) + '</td><td>' + esc(DIR_LABEL[it.rec.dir] || '—') + '</td><td>' + dTxt(it.rec) + '</td><td>' + mlink('customer', it.rec.customer) + '</td><td>' + esc(route(it.rec)) + '</td><td>' + mlink('carrier', it.rec.carrier) + (it.rec.carrier_agent ? '<small>（' + mlink('carrier_agent', it.rec.carrier_agent) + '）</small>' : '') + '</td><td>' + esc(ctnText(it.rec.containers)) + '</td><td>' + esc((it.rec.goods || []).join('・')) + '</td></tr>').join('');
     return '<section class="shp-imp" aria-label="取り込む前の確かめ">' +
       '<div class="shp-imp-h"><b>📄 ' + esc(I.file) + '</b><span class="shp-imp-meta">' + I.rows.length + ' 行・' + esc(I.enc) + '・見出し ' + I.headers.length + ' 列' + (I.m.remembered ? '・前回の当てはめを使用' : '') + '</span>' +
         '<span class="ui-seg shp-seg" role="group" aria-label="輸出か輸入か">' + seg('auto', 'job# で見分ける') + seg('export', 'すべて輸出') + seg('import', 'すべて輸入') + '</span></div>' +
@@ -381,7 +420,7 @@
       (I.unknown.length ? '<details class="shp-sec is-names"><summary>マスターに無い名前 ' + I.unknown.length + ' <small>（あとで登録・名寄せしても自動でつながります）</small></summary><ul class="shp-names">' +
         I.unknown.map(u => '<li><span class="shp-col">' + esc(COL_LABEL[u.col]) + '</span>' + esc(u.name) + ' <i>' + u.n + ' 件</i></li>').join('') + '</ul>' +
         '<button type="button" class="ui-btn is-text" data-shp="fix">🔧 名前の整理を開く</button></details>' : '') +
-      (prev ? '<div class="shp-prev-w"><p class="shp-prev-h">入る形（はじめの 5 件）</p><table class="shp-prev"><thead><tr><th>job#</th><th>輸出入</th><th>出港日</th><th>お客様</th><th>積地 → 荷おろし地</th><th>船会社</th><th>コンテナ</th><th>品名</th></tr></thead><tbody>' + prev + '</tbody></table></div>' : '') +
+      (prev ? '<div class="shp-prev-w"><p class="shp-prev-h">入る形（はじめの 5 件）</p><table class="shp-prev"><thead><tr><th>job#</th><th>輸出入</th><th>出港日<small>（輸入は入港日）</small></th><th>お客様</th><th>積地 → 荷おろし地</th><th>船会社</th><th>コンテナ</th><th>品名</th></tr></thead><tbody>' + prev + '</tbody></table></div>' : '') +
       '<div class="shp-imp-foot"><button type="button" class="ui-btn" data-shp="cancel">やめる</button>' +
         '<button type="button" class="ui-btn is-pri" data-shp="go"' + (needJob || !nGo ? ' disabled' : '') + '>取り込む（' + nGo + ' 件）</button></div>' +
     '</section>';
@@ -397,7 +436,7 @@
       new_jobs: go.filter(it => it.kind === 'new').map(it => it.rec.job_no), prev: go.filter(it => it.kind === 'upd').map(it => strip(it.old)) };
     let r = await c.from(BATCH).insert(batch);
     if (r.error) { btn.disabled = false; btn.textContent = '取り込む'; toast(isMissing(r.error) ? '保存先の表がまだありません（docs/sql/shipment-history.sql）' : '取り込めませんでした：' + (r.error.message || r.error), 'error', 6000); return; }
-    const recs = go.map(it => Object.assign({}, it.rec, { batch_id: bid, imported_by: _me() }));
+    const recs = go.map(it => { const x = Object.assign({}, it.rec, { batch_id: bid, imported_by: _me() }); delete x.carrier_from_code; if (_noXCol) XKEYS.forEach(k => delete x[k]); return x; });
     for (let i = 0; i < recs.length; i += 500) {
       r = await c.from(TABLE).upsert(recs.slice(i, i + 500), { onConflict: 'job_no' });
       if (r.error) { toast('途中で止まりました（' + i + ' 件まで入りました）：' + (r.error.message || r.error), 'error', 8000); break; }
@@ -489,7 +528,7 @@
   const portKey = v => String(v || '').toUpperCase().split(/[,(（]/)[0].replace(/[^A-Z0-9]/g, '');
   function candidates(r, q) {
     const same = (a, b) => !!a && !!b && (typeof window.nameSame === 'function' ? window.nameSame('customer', a, b) : String(a).trim().toLowerCase() === String(b).trim().toLowerCase());
-    const etd = Date.parse(String(r.etd || '') + 'T00:00:00');
+    const etd = Date.parse(String(sd(r) || '') + 'T00:00:00');
     const qs = String(q || '').trim().toLowerCase();
     return qRows().map(x => {
       const f = qFields(x);
@@ -520,7 +559,7 @@
     const qs = qRows(), no = noSet(), D = 86400000, out = [];
     rows.forEach(r => {
       if (linkOf(r)) return;
-      const etd = dayMs(r.etd); if (!etd) return;
+      const etd = dayMs(sd(r)); if (!etd) return;
       let best = null;
       qs.forEach(x => {
         if (no.has(r.job_no + '|' + x.id)) return;
@@ -536,13 +575,13 @@
       });
       if (best) out.push({ r, q: best.x, d: best.d, inValid: best.inValid, vu: best.vu, old: qIsOld(best.x) });
     });
-    return out.sort((a, b) => String(b.r.etd || '').localeCompare(String(a.r.etd || '')));
+    return out.sort((a, b) => String(sd(b.r) || '').localeCompare(String(sd(a.r) || '')));
   }
   function suggHtml() {
     const ps = proposals(S.rows); if (!ps.length) return '';
     const dstr = t => t ? ymd(new Date(t + 9 * 3600000).toISOString().slice(0, 10)) : '—';
     return '<details class="shp-sugg" open><summary>💡 見積とのつながりの候補 ' + ps.length + ' 件 <small>見積日と出港日・お客様・荷おろし地から見つけました</small></summary>' +
-      '<ul class="shp-sugg-l">' + ps.slice(0, 30).map(p => '<li><div class="shp-sugg-t"><b>' + esc(p.r.job_no) + '</b> 出港 ' + esc(ymd(p.r.etd)) + '　' + esc(route(p.r)) +
+      '<ul class="shp-sugg-l">' + ps.slice(0, 30).map(p => '<li><div class="shp-sugg-t"><b>' + esc(p.r.job_no) + '</b> ' + (p.r.etd ? '出港 ' : '入港 ') + esc(ymd(sd(p.r))) + '　' + esc(route(p.r)) +
         '<span class="shp-sugg-arrow">↔</span><button type="button" class="shp-qlink" data-shp="qopen" data-id="' + esc(p.q.id) + '">💼 ' + esc(qName(p.q)) + '</button>' + (p.old ? '<span class="shp-sugg-old">旧フォーマット</span>' : '') + '</div>' +
         '<div class="shp-sugg-why">見積日 ' + esc(dstr(qTime(p.q))) + (p.vu ? '・有効期限 ' + esc(dstr(p.vu)) : '') + ' → 出港はその ' + p.d + ' 日あと' + (p.inValid ? '（有効期限の中）' : '') + '・同じお客様・同じ荷おろし地</div>' +
         '<div class="shp-sugg-a"><button type="button" class="ui-btn is-pri" data-shp="sgo" data-id="' + esc(p.r.id) + '" data-q="' + esc(p.q.id) + '">つなぐ</button><button type="button" class="ui-btn is-text" data-shp="sno" data-job="' + esc(p.r.job_no) + '" data-q="' + esc(p.q.id) + '">ちがう</button></div></li>').join('') + '</ul>' +
@@ -573,7 +612,7 @@
     let ov = document.getElementById('shpQPick'); if (ov) ov.remove();
     ov = document.createElement('div'); ov.id = 'shpQPick'; ov.className = 'shp-qp-ov';
     ov.innerHTML = '<div class="shp-qp" role="dialog" aria-modal="true" aria-labelledby="shpQPickH"><div class="shp-qp-top"><h4 id="shpQPickH">💼 見積につなぐ</h4><button type="button" class="shp-qp-x" data-qp="close" aria-label="閉じる">✕</button></div>' +
-      '<p class="shp-qp-sub"><b>' + esc(r.job_no) + '</b>　' + esc(ymd(r.etd) || '—') + '　' + esc(r.customer || '') + '　' + esc(route(r)) + '</p>' +
+      '<p class="shp-qp-sub"><b>' + esc(r.job_no) + '</b>　' + esc(ymd(sd(r)) || '—') + '　' + esc(r.customer || '') + '　' + esc(route(r)) + '</p>' +
       '<input type="search" class="shp-qp-q" placeholder="見積の名前・お客様・番号・港で探す" aria-label="見積を探す">' +
       '<ul class="shp-qp-list"></ul><p class="shp-qp-note">候補は「同じお客様」「同じ積地・荷おろし地」「出港の前 2 か月以内」に当てはまる見積です。探す欄に入れると、すべての見積から探します。</p>' +
       '<div class="shp-qp-foot"><button type="button" class="ui-btn" data-qp="close">キャンセル</button></div></div>';
@@ -606,8 +645,8 @@
   // 見積ダッシュボードのカード・プレビューに出す札
   window.shpQuoteBadgeHtml = function (q) {
     const ss = shipsOfQuote(q); if (!ss.length) return '';
-    const t = ss.map(r => r.job_no + '（' + (ymd(r.etd) || '—') + (ctnText(r.containers) ? '・' + ctnText(r.containers) : '') + '）').join('、');
-    return '<span class="shp-qbadge" title="' + esc('過去の出荷記録：' + t) + '">🚢 出荷記録あり' + (ss.length > 1 ? ' ' + ss.length : '') + '<small>' + esc(ymd(ss[0].etd) || '') + '</small></span>';
+    const t = ss.map(r => r.job_no + '（' + (ymd(sd(r)) || '—') + (ctnText(r.containers) ? '・' + ctnText(r.containers) : '') + '）').join('、');
+    return '<span class="shp-qbadge" title="' + esc('過去の出荷記録：' + t) + '">🚢 出荷記録あり' + (ss.length > 1 ? ' ' + ss.length : '') + '<small>' + esc(ymd(sd(ss[0])) || '') + '</small></span>';
   };
   window.shpShipsOfQuote = q => shipsOfQuote(typeof q === 'string' ? quoteIndex().byId.get(q) : q);
   window.shpLinkOf = linkOf;
@@ -619,34 +658,35 @@
     const q = S.q.trim().toLowerCase();
     return S.rows.filter(r => {
       if (S.dir && r.dir !== S.dir) return false;
-      if (S.year && String(r.etd || '').slice(0, 4) !== S.year) return false;
+      if (S.year && String(sd(r) || '').slice(0, 4) !== S.year) return false;
       if (S.cust && r.customer !== S.cust) return false;
-      if (q && ![r.job_no, r.customer, r.agent, r.shipper, r.consignee, r.carrier, r.carrier_agent, r.por, r.pol, r.pod, r.del, r.staff, (r.goods || []).join(' '), (linkOf(r) && linkOf(r).q) ? qName(linkOf(r).q) : ''].join(' ').toLowerCase().includes(q)) return false;
+      if (q && ![r.job_no, r.customer, r.agent, r.shipper, r.consignee, r.carrier, r.carrier_agent, r.por, r.pol, r.pod, r.del, r.staff, r.vessel, r.hbl, r.mbl, r.entry_no, r.carrier_code, (r.goods || []).join(' '), (linkOf(r) && linkOf(r).q) ? qName(linkOf(r).q) : ''].join(' ').toLowerCase().includes(q)) return false;
       return true;
     });
   }
   function rowHtml(r) {
-    return '<tr data-job="' + esc(r.job_no) + '"><td class="shp-d">' + esc(ymd(r.etd) || '—') + '</td><td class="shp-j">' + esc(r.job_no) + (r.dir ? ' <span class="shp-dir is-' + r.dir + '">' + DIR_LABEL[r.dir] + '</span>' : '') + '</td>' +
+    return '<tr data-job="' + esc(r.job_no) + '"><td class="shp-d">' + dTxt(r) + '</td><td class="shp-j">' + esc(r.job_no) + (r.dir ? ' <span class="shp-dir is-' + r.dir + '">' + DIR_LABEL[r.dir] + '</span>' : '') + '</td>' +
       '<td>' + mlink('customer', r.customer) + (r.shipper || r.consignee ? '<small>' + (r.shipper ? 'シッパー ' + mlink('shipper', r.shipper) : '') + (r.shipper && r.consignee ? '・' : '') + (r.consignee ? 'コンサイニー ' + mlink('consignee', r.consignee) : '') + '</small>' : '') + (r.agent ? '<small>代理店 ' + mlink('agent', r.agent) + '</small>' : '') + '</td>' +
       '<td>' + esc(route(r)) + (r.del && r.del !== r.pod ? '<small>配送 ' + esc(r.del) + '</small>' : '') + '</td>' +
-      '<td>' + mlink('carrier', r.carrier) + (r.carrier_agent ? '<small>' + mlink('carrier_agent', r.carrier_agent) + '</small>' : '') + '</td>' +
+      '<td>' + mlink('carrier', r.carrier) + (r.carrier_code && r.carrier_code !== r.carrier ? '<small class="shp-scac" title="搬入確認番号・MBL# の頭の SCAC">SCAC ' + esc(r.carrier_code) + '</small>' : '') + (r.carrier_agent ? '<small>' + mlink('carrier_agent', r.carrier_agent) + '</small>' : '') +
+        (r.vessel ? '<small>本船 ' + esc(r.vessel) + '</small>' : '') + (r.hbl || r.mbl ? '<small>' + [r.hbl ? 'HBL ' + esc(r.hbl) : '', r.mbl ? 'MBL ' + esc(r.mbl) : ''].filter(Boolean).join('・') + '</small>' : '') + '</td>' +
       '<td>' + esc(ctnText(r.containers)) + (r.cargo_kind && KIND_LABEL[r.cargo_kind] ? ' <span class="shp-kind">' + KIND_LABEL[r.cargo_kind] + '</span>' : '') + '</td>' +
       '<td>' + esc((r.goods || []).join('・')) + '</td><td>' + esc(r.staff || '') + '</td><td class="shp-qc">' + quoteCell(r) + '</td></tr>';
   }
   function listHtml() {
     if (!S.rows.length) return '<p class="shp-empty">まだ記録はありません。基幹システムから出した CSV を入れると、ここに並びます。</p>';
-    const years = [...new Set(S.rows.map(r => String(r.etd || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+    const years = [...new Set(S.rows.map(r => String(sd(r) || '').slice(0, 4)).filter(Boolean))].sort().reverse();
     const custs = new Map(); S.rows.forEach(r => { if (r.customer) custs.set(r.customer, (custs.get(r.customer) || 0) + 1); });
     const list = filteredRows(), shown = list.slice(0, S.limit);
     const teu = list.reduce((a, r) => a + (+r.teu || 0), 0), ctn = list.reduce((a, r) => a + (+r.ctn_count || 0), 0);
     const sel = (f, cur, o, l) => '<select class="shp-f" data-f="' + f + '" aria-label="' + l + '">' + o.map(([v, t]) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>';
     return suggHtml() + '<section class="shp-list" aria-label="過去の出荷記録の一覧"><div class="shp-tools">' +
-      '<input type="search" class="shp-q" data-f="q" value="' + esc(S.q) + '" placeholder="job#・お客様・港・船会社・品名で探す" aria-label="記録を探す">' +
+      '<input type="search" class="shp-q" data-f="q" value="' + esc(S.q) + '" placeholder="job#・お客様・港・船会社・品名・本船・B/L# で探す" aria-label="記録を探す">' +
       sel('dir', S.dir, [['', '輸出・輸入'], ['export', '輸出'], ['import', '輸入']], '輸出入で絞る') +
       sel('year', S.year, [['', 'すべての年']].concat(years.map(y => [y, y + ' 年'])), '年で絞る') +
       sel('cust', S.cust, [['', 'すべてのお客様']].concat([...custs.entries()].sort((a, b) => b[1] - a[1]).map(([c, n]) => [c, c + '（' + n + '）'])), 'お客様で絞る') +
       '<span class="shp-count">' + list.length + ' 件' + (ctn ? '・コンテナ ' + ctn + ' 本（' + teu + ' TEU）' : '') + '</span></div>' +
-      (list.length ? '<div class="shp-tw"><table class="shp-t"><thead><tr><th>出港日</th><th>job#</th><th>お客様</th><th>積地 → 荷おろし地</th><th>船会社</th><th>コンテナ</th><th>品名</th><th>担当</th><th>見積</th></tr></thead><tbody>' + shown.map(rowHtml).join('') + '</tbody></table></div>' +
+      (list.length ? '<div class="shp-tw"><table class="shp-t"><thead><tr><th>出港日<small>（輸入は入港日）</small></th><th>job#</th><th>お客様</th><th>積地 → 荷おろし地</th><th>船会社</th><th>コンテナ</th><th>品名</th><th>担当</th><th>見積</th></tr></thead><tbody>' + shown.map(rowHtml).join('') + '</tbody></table></div>' +
         (list.length > shown.length ? '<button type="button" class="ui-btn shp-more" data-shp="more">もっと見る（残り ' + (list.length - shown.length) + ' 件）</button>' : '')
         : '<p class="shp-empty">条件に合う記録はありません。</p>') + '</section>';
   }
@@ -731,11 +771,11 @@
         (x.goods || []).forEach(g => goods.set(g, (goods.get(g) || 0) + 1));
         rs.forEach(l => roles.set(l, (roles.get(l) || 0) + 1));
         ctn += +x.ctn_count || 0; teu += +x.teu || 0;
-        if (x.etd) { if (!first || x.etd < first) first = x.etd; if (!last || x.etd > last) last = x.etd; }
+        if (sd(x)) { if (!first || sd(x) < first) first = sd(x); if (!last || sd(x) > last) last = sd(x); }
       });
       const chips = arr => arr.map(([k, n]) => '<span class="mlk-chip">' + esc(k) + ' <i>' + n + '</i></span>').join('');
       const list = hits.slice(0, st.limit).map(({ r: x, roles: rs }) =>
-        '<li class="shp-mi"><span class="shp-md">' + esc(ymd(x.etd) || '—') + '</span><span class="shp-mj">' + esc(x.job_no) + (x.dir ? ' <span class="shp-dir is-' + x.dir + '">' + DIR_LABEL[x.dir] + '</span>' : '') + '</span>' +
+        '<li class="shp-mi"><span class="shp-md">' + dTxt(x) + '</span><span class="shp-mj">' + esc(x.job_no) + (x.dir ? ' <span class="shp-dir is-' + x.dir + '">' + DIR_LABEL[x.dir] + '</span>' : '') + '</span>' +
         '<span class="shp-mr">' + esc(route(x)) + (x.carrier ? '<span class="mlk-dot">・</span>' + mlink('carrier', x.carrier) : '') + '</span>' +
         '<span class="shp-mc">' + esc(ctnText(x.containers)) + ((x.goods || []).length ? '<span class="mlk-dot">・</span>' + esc(x.goods.join('・')) : '') + (field !== 'customer' && x.customer ? '<span class="mlk-dot">・</span>👤 ' + mlink('customer', x.customer) : '') + '</span>' +
         (field === 'customer' && rs.join() === 'お客様' ? '' : '<span class="shp-mroles">' + rs.map(l => '<span class="mlk-role">' + esc(l) + '</span>').join('') + '</span>') + '</li>').join('');
@@ -784,9 +824,9 @@
       add(routes, rt); add(carriers, r.carrier); add(agents, r.agent); add(dirs, DIR_LABEL[r.dir]);
       (r.goods || []).forEach(g => add(goods, g)); rs.forEach(l => add(roles, l));
       ctn += +r.ctn_count || 0; teu += +r.teu || 0;
-      const d = toDate(r.etd); if (!d) return;
+      const d = toDate(sd(r)); if (!d) return;
       dates.push(d.getTime());
-      if (!first || r.etd < first) first = r.etd; if (!last || r.etd > last) last = r.etd;
+      if (!first || sd(r) < first) first = sd(r); if (!last || sd(r) > last) last = sd(r);
       const age = (t0 - d.getTime()) / D;
       if (age >= 0 && age < 365) { l12++; teu12 += +r.teu || 0; add(rNow, rt); } else if (age >= 365 && age < 730) { p12++; teuP12 += +r.teu || 0; add(rPrev, rt); }
       if (age >= 0 && age < 182) l6++; else if (age >= 182 && age < 365) p6++;
@@ -805,7 +845,7 @@
       months, medGap, sinceLast: lastD ? Math.floor((t0 - lastD.getTime()) / D) : null,
       routes: list(routes, 5), carriers: list(carriers, 4), goods: list(goods, 5), agents: list(agents, 3), dirs: list(dirs, 2), roles: list(roles, 3),
       routesDown: down,
-      recent: hits.slice().sort((a, b) => String(b.r.etd || '').localeCompare(String(a.r.etd || ''))).slice(0, 5).map(({ r }) => ({ job: r.job_no, etd: r.etd, route: route(r), carrier: r.carrier || '', ctn: ctnText(r.containers), goods: (r.goods || []).join('・') })),
+      recent: hits.slice().sort((a, b) => String(sd(b.r) || '').localeCompare(String(sd(a.r) || ''))).slice(0, 5).map(({ r }) => ({ job: r.job_no, etd: sd(r), route: route(r), carrier: r.carrier || '', ctn: ctnText(r.containers), goods: (r.goods || []).join('・') })),
     };
   }
   window.shpCustomerStats = custStats;
