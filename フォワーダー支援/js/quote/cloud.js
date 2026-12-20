@@ -358,12 +358,109 @@
     return rows.filter(r => !gone.has(r.id));
   }
 
+  // ---------- 端末に覚えておく一覧（IndexedDB・2026-12） ----------
+  // 以前は本体の使い回し（_bodyCache）がメモリだけだったため、アプリを開き直すたびに全案件の本体（約 9MB）を取り直し、
+  // そろうまで一覧を出さなかった（iPhone のモバイル通信で数秒待つ）。いまは最後に取った一覧を端末（IndexedDB）に覚えておき、
+  //   ①開いた直後は覚えている一覧をすぐ描く（そのあと最新の一覧で描き直す）
+  //   ②本体は「目印（_bodySig）が変わった案件」だけ取り直す
+  // 人ごとに分けて覚え（メールアドレスごとの鍵）、ログアウトしたら消す。30 日より古いものは使わない。
+  // 端末に覚えられない（プライベートブラウズなど）ときは今までどおり全部取る。
+  const _LC_DB = 'fwdQuoteListCache', _LC_STORE = 'lists', _LC_MAXAGE = 30 * 24 * 60 * 60 * 1000;
+  let _lcPrimed = null;          // このページで端末から読んだか（Promise）
+  let _lcFromDevice = false;     // 今の _cloudRows は端末に覚えていた一覧（まだ最新でない）
+  let _lcSaveT = null, _lcSavedSig = '';
+  function _lcKey(email) { return 'v1|' + _table() + '|' + String(email || '').toLowerCase(); }
+  function _lcOpen() {
+    return new Promise((res, rej) => {
+      let q;
+      try { q = window.indexedDB && window.indexedDB.open(_LC_DB, 1); } catch (e) { rej(e); return; }
+      if (!q) { rej(new Error('no indexedDB')); return; }
+      q.onupgradeneeded = () => { try { q.result.createObjectStore(_LC_STORE); } catch (e) {} };
+      q.onsuccess = () => res(q.result);
+      q.onerror = () => rej(q.error);
+      q.onblocked = () => rej(new Error('indexedDB blocked'));
+    });
+  }
+  async function _lcDo(mode, fn) {
+    const db = await _lcOpen();
+    try {
+      return await new Promise((res, rej) => {
+        const tx = db.transaction(_LC_STORE, mode);
+        const r = fn(tx.objectStore(_LC_STORE));
+        tx.oncomplete = () => res(r && 'result' in r ? r.result : undefined);
+        tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+      });
+    } finally { try { db.close(); } catch (e) {} }
+  }
+  function _lcSig(rows) {
+    return rows.map(r => r.id + '|' + _bodySig(r) + '|' + (r.status || '') + '|' + (r.locked_by || '') + '|' + (r.name || '')).join('\n');
+  }
+  // 端末に覚えている一覧を読み、本体の使い回しに入れる。まだ一覧が無ければ、それですぐ描く
+  function _lcPrime() {
+    if (_lcPrimed) return _lcPrimed;
+    const email = _cloudUser && _cloudUser.email;
+    if (!email) return Promise.resolve();
+    _lcPrimed = _lcDo('readonly', st => st.get(_lcKey(email))).then(saved => {
+      if (!saved || !Array.isArray(saved.rows) || Date.now() - (saved.savedAt || 0) > _LC_MAXAGE) return;
+      if (!_cloudUser || _cloudUser.email !== email) return;        // 読んでいる間に人が変わった
+      const ats = saved.ats || {};
+      saved.rows.forEach(r => {
+        if (!r || !r.id || r.data === undefined || _bodyCache.has(r.id)) return;
+        _bodyCache.set(r.id, { sig: _bodySig(r), at: ats[r.id] || saved.savedAt || 0, data: r.data });
+      });
+      _lcSavedSig = _lcSig(saved.rows);
+      if (!_cloudRows.length && saved.rows.length) {
+        _cloudRows = saved.rows;
+        _lcFromDevice = true;
+        try { _renderList(); } catch (e) { console.warn('[cloud] 覚えていた一覧の描画に失敗', e); }
+      }
+    }).catch(() => {});
+    return _lcPrimed;
+  }
+  // 最新の一覧を端末に覚える（少し待ってまとめる・中身が変わっていなければ書かない）
+  function _lcSave() {
+    clearTimeout(_lcSaveT);
+    _lcSaveT = setTimeout(() => {
+      const email = _cloudUser && _cloudUser.email;
+      const rows = _cloudRows;
+      if (!email || !rows || _lcFromDevice) return;
+      const sig = _lcSig(rows);
+      if (sig === _lcSavedSig) return;
+      const ats = {};
+      rows.forEach(r => { const h = _bodyCache.get(r.id); if (h) ats[r.id] = h.at; });
+      const put = val => _lcDo('readwrite', st => st.put(val, _lcKey(email)));
+      const val = { savedAt: Date.now(), rows, ats };
+      put(val).catch(e => (e && e.name === 'DataCloneError') ? put(JSON.parse(JSON.stringify(val))) : Promise.reject(e))
+        .then(() => { _lcSavedSig = sig; })
+        .catch(e => console.warn('[cloud] 一覧を端末に覚えられませんでした', e && e.message));
+    }, 2500);
+  }
+  // ログアウトしたら、この端末に覚えた一覧をすべて消す
+  function _lcClear() {
+    clearTimeout(_lcSaveT);
+    _lcPrimed = null; _lcSavedSig = ''; _lcFromDevice = false;
+    _lcDo('readwrite', st => st.clear()).catch(() => {});
+  }
+  window.cloudListCacheClear = _lcClear;
+  window.cloudListFromDevice = () => _lcFromDevice;
+
+  function _renderList() {
+    _renderScopeBar();
+    _renderStatusChips();
+    _renderTagChips();
+    _renderQpdStats();
+    _renderAdvancedFilters();
+    _applyCloudFilter();
+  }
+
   // ---------- 一覧 ----------
   async function cloudListPresets(silent) {
     const c = _getClient();
     const wrap = document.getElementById('cloudPresetListWrap');
     if (!c || !_cloudUser) return;
-    if (wrap && !silent) wrap.innerHTML = '<div class="preset-empty">読み込み中…</div>';
+    if (wrap && !silent && !_cloudRows.length) wrap.innerHTML = '<div class="preset-empty">読み込み中…</div>';
+    // 端末に覚えている一覧があれば、通信を待たずにすぐ描く（最新の一覧が届いたら描き直す）
+    const primed = _lcPrime();
     // 同義グループ（お客様名等の表記ゆれマッピング）を最新化してから集計する。
     // _custKey() がこのキャッシュを参照するため、ランキング描画より前に解決させる必要がある。
     // ここでは待たず、案件一覧の取得と同時に走らせる（待つのは描画の直前）。以前は先に待っていたため、往復 1 回ぶん遅れていた
@@ -401,12 +498,18 @@
       }
       if (!error) { usedExtra = ex; break; }
     }
+    if (error && _lcFromDevice && _cloudRows.length) {
+      // 端末に覚えていた一覧を出している（通信できないなど）：一覧は消さずに知らせる
+      quoteShowToast('⚠️ 最新の見積一覧を取れませんでした。前回の一覧を表示しています（' + (error.message || '') + '）', 'warn', 6000);
+      return;
+    }
     if (error) {
       if (wrap) wrap.innerHTML =
         '<div class="preset-empty">⚠️ 取得に失敗：' + escHtml(error.message) +
         '<br><small>許可リスト（allowed_emails）に登録されていない可能性があります</small></div>';
       return;
     }
+    await primed;   // 端末に覚えていた本体を使い回しに入れてから、変わった案件だけ取る
     try {
       data = await _attachBodies(c, data || []);
     } catch (e) {
@@ -422,15 +525,13 @@
       }
     }
     await pre;   // 表記ゆれのマッピング（_custKey が参照）とプロフィールが揃ってから描画する
+    if (!_cloudUser) return;   // 取得の間にログアウトした
     _cloudRows = data || [];
+    _lcFromDevice = false;
     await _checkStaleHolds();
     _notifyPriceFollows();
-    _renderScopeBar();
-    _renderStatusChips();
-    _renderTagChips();
-    _renderQpdStats();
-    _renderAdvancedFilters();
-    _applyCloudFilter();
+    _renderList();
+    _lcSave();
   }
 
   // 「保留」のまま HOLD_STALE_DAYS 日以上更新が無い案件を「下書き中」へ自動的に戻し、
@@ -4993,6 +5094,7 @@
         if (document.body.classList.contains('qp-dash-active')) cloudListPresets(true);
       } else {
         _teardownPresence();
+        if (_event === 'SIGNED_OUT') { _bodyCache = new Map(); _cloudRows = []; _lcClear(); }   // 端末に覚えた一覧も消す
       }
     });
   }
