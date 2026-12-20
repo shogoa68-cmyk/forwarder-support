@@ -24,6 +24,7 @@
   let _send = {};               // PDF のページごとの「このページを送る」（開いたページだけ・既定は送る）
   let _zoom = 1;                // 表示の拡大（1＝画面に合わせる）
   const ZOOMS = [1, 1.5, 2, 3, 4];
+  const OLDQ_MAX = 4;           // 旧フォーマットの見積書：1 回で送れるページ数（サーバーの OLDQ_MAX_PAGES と同じ）
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -106,7 +107,7 @@
     const adminLink = window._myRole === 'admin' ? '<p class="ao-cost-note"><a href="#" onclick="if(typeof openUserMgr===\'function\'){openUserMgr();setTimeout(function(){switchUmTab(\'ai\')},50)}return false;">🤖 チーム管理の「AI の使用量」で人ごと・月ごとに見る／上限を決める</a></p>' : '';
     return limHtml + '<details class="ao-cost"' + (warn ? ' open' : '') + '><summary>🔢 AI の料金（目安）　<b>今月 ' + _sumLine(sum.month) + '</b>　今日 ' + _sumLine(sum.today) + '</summary>' +
       '<ul><li>あなた（今月）：' + _sumLine(sum.mine) + (myLim ? '（上限 $' + myLim + '）' : '') + '</li>' +
-      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '／リマーク ' + _sumLine(ba.readRemarks) + (ba.readTasks ? '／進行管理の読み取り ' + _sumLine(ba.readTasks) : '') + (ba.guessHs ? '／HS コードの推測 ' + _sumLine(ba.guessHs) : '') + (ba.translateJe ? '／英訳の下書き ' + _sumLine(ba.translateJe) : '') + (ba.readShipDoc ? '／船積の書類 ' + _sumLine(ba.readShipDoc) : '') + (ba.readCancel ? '／キャンセル規定 ' + _sumLine(ba.readCancel) : '') + (ba.mailAi ? '／届いたメールを読む ' + _sumLine(ba.mailAi) : '') + (ba.mailSummary ? '／案件のまとめ ' + _sumLine(ba.mailSummary) : '') + (ba.newsAsk ? '／記事への質問 ' + _sumLine(ba.newsAsk) : '') + (ba.factCheck ? '／ファクトチェック ' + _sumLine(ba.factCheck) : '') + (ba.salesPitch ? '／営業資料の提案文 ' + _sumLine(ba.salesPitch) : '') + '</li>' +
+      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '／リマーク ' + _sumLine(ba.readRemarks) + (ba.readTasks ? '／進行管理の読み取り ' + _sumLine(ba.readTasks) : '') + (ba.guessHs ? '／HS コードの推測 ' + _sumLine(ba.guessHs) : '') + (ba.translateJe ? '／英訳の下書き ' + _sumLine(ba.translateJe) : '') + (ba.readShipDoc ? '／船積の書類 ' + _sumLine(ba.readShipDoc) : '') + (ba.readCancel ? '／キャンセル規定 ' + _sumLine(ba.readCancel) : '') + (ba.mailAi ? '／届いたメールを読む ' + _sumLine(ba.mailAi) : '') + (ba.mailSummary ? '／案件のまとめ ' + _sumLine(ba.mailSummary) : '') + (ba.newsAsk ? '／記事への質問 ' + _sumLine(ba.newsAsk) : '') + (ba.factCheck ? '／ファクトチェック ' + _sumLine(ba.factCheck) : '') + (ba.salesPitch ? '／営業資料の提案文 ' + _sumLine(ba.salesPitch) : '') + (ba.readOldQuote ? '／旧フォーマットの見積書 ' + _sumLine(ba.readOldQuote) : '') + '</li>' +
       '<li>これまでの合計：' + _sumLine(sum.all) + '（読めた行 ' + fmtN(sum.all && sum.all.rows) + '）</li></ul>' +
       (users ? '<div class="ao-cost-sub">今月の人ごと（管理者だけに表示）</div><ul>' + users + '</ul>' : '') +
       '<p class="ao-cost-note">料金は Anthropic の公開価格から計算した目安です（失敗した回も含みます）。実際の請求は Claude Console で確認してください。</p>' + adminLink + '</details>';
@@ -125,6 +126,11 @@
     disabled: 'AI 読み取りは準備中です（社内の確認が済んで、管理者が「使う」設定にするまで送れません）。切り抜き・黒塗りまでは試せます。',
   };
 
+  // 送る前の 3 つの確認（料金の表・リマーク／旧フォーマットの見積書で文を変える）
+  const CK_TEXT = {
+    rows: ['宛先・差出人・署名・ロゴは写っていない（切り抜いた・塗った）', '表の中の会社名・人名・区間・本船名・番号は塗った', '社内の決まり・お客様やサブコンとの約束で、料金の表を送ってよいことを確認した'],
+    oldquote: ['お客様の会社名・担当者名・住所・連絡先は黒く塗った（お客様は読んだあとで選び直します）', '自社の担当者名・印影・署名・電話番号・メールアドレスは塗った', '社内の決まりで、自社の過去の見積書（料金）を外部の AI に送ってよいことを確認した'],
+  };
   // ---------- 画面 ----------
   function ensureModal() {
     if ($('aoModal')) return;
@@ -154,9 +160,9 @@
           '<div class="ao-scroll" id="aoScroll"><div class="ao-stage" id="aoStage"><canvas id="aoCanvas"></canvas><div class="ao-sel" id="aoSel" hidden></div><div class="ao-hi" id="aoHi" hidden></div></div></div>' +
           '<p class="ao-size" id="aoSize"></p>' +
           '<fieldset class="ao-check"><legend>送る前に確かめてください（外部の AI に画像を送ります）</legend>' +
-            '<label><input type="checkbox" class="ao-ck"> 宛先・差出人・署名・ロゴは写っていない（切り抜いた・塗った）</label>' +
-            '<label><input type="checkbox" class="ao-ck"> 表の中の会社名・人名・区間・本船名・番号は塗った</label>' +
-            '<label><input type="checkbox" class="ao-ck"> 社内の決まり・お客様やサブコンとの約束で、料金の表を送ってよいことを確認した</label>' +
+            '<label><input type="checkbox" class="ao-ck"> <span class="ao-ck-t">' + CK_TEXT.rows[0] + '</span></label>' +
+            '<label><input type="checkbox" class="ao-ck"> <span class="ao-ck-t">' + CK_TEXT.rows[1] + '</span></label>' +
+            '<label><input type="checkbox" class="ao-ck"> <span class="ao-ck-t">' + CK_TEXT.rows[2] + '</span></label>' +
           '</fieldset>' +
           '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。挿入する前に、金額・通貨・数量を元の資料と見比べてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>' +
           '<div class="ao-foot"><button type="button" data-ao="pick">別の画像にする</button><button type="button" class="ao-primary" id="aoSend" data-ao="send" disabled>AI で読む（外部に送る）</button></div>' +
@@ -189,12 +195,18 @@
   async function open(canon, opts) {
     ensureModal();
     _canon = String(canon || '').trim();
-    _target = opts && opts.target === 'remarks' ? { kind: 'remarks', onResult: opts.onResult } : null;
-    $('aoTitle').textContent = _target ? '📷 画像からリマーク（条件）を AI で読む' : '📷 画像を AI で読む';
-    $('aoSub').textContent = _target
+    const kind = opts && (opts.target === 'remarks' || opts.target === 'oldquote') ? opts.target : '';
+    _target = kind ? { kind, onResult: opts.onResult } : null;
+    $('aoTitle').textContent = kind === 'remarks' ? '📷 画像からリマーク（条件）を AI で読む' : kind === 'oldquote' ? '📄 旧フォーマットの見積書を AI で読む' : '📷 画像を AI で読む';
+    $('aoSub').textContent = kind === 'remarks'
       ? '条件・免責事項が書かれた部分だけを切り抜き、会社名などを黒く塗ってから送ります。読んだ結果は確認画面で選んでからリマーク欄に入れます。'
-      : (_canon ? '「' + _canon + '」の明細グループに取り込みます。' : '') + '見積の表の部分だけを切り抜き、会社名などを黒く塗ってから送ります。読んだ結果はいつもの確認画面で確かめてから挿入します。';
+      : kind === 'oldquote'
+        ? '以前の書式で作った御見積書（PDF・写真）を読み、新しい見積に移します。お客様名・担当者名など、隠したい所を黒く塗ってから送ってください（ページ全体のまま送れます・' + OLDQ_MAX + ' ページまで）。読んだ結果は確かめてから入れます。'
+        : (_canon ? '「' + _canon + '」の明細グループに取り込みます。' : '') + '見積の表の部分だけを切り抜き、会社名などを黒く塗ってから送ります。読んだ結果はいつもの確認画面で確かめてから挿入します。';
+    const ck = CK_TEXT[kind === 'oldquote' ? 'oldquote' : 'rows'];
+    document.querySelectorAll('#aoModal .ao-ck-t').forEach((el, i) => { el.textContent = ck[i] || ''; });
     resetAll();
+    if (kind === 'oldquote') { _tool = 'black'; syncTools(); }   // 頭書きもルートも読むので、切り抜かずに塗るところから
     $('aoModal').classList.add('open');
     const st = await loadStatus(false);
     renderBanner(st);
@@ -623,8 +635,40 @@
       if (typeof cb === 'function') cb({ items, unreadable: unread, usage, failed: failed.map((f) => f.n), by: 'ai-image' });
     } finally { delete btn.dataset.busy; syncSend(); }
   }
+  // 📄 旧フォーマットの見積書を読む：送るページをまとめて 1 回で readOldQuote に送り、結果（頭書き・ルート・明細・リマーク）を返す
+  async function sendOldQuote(btn, pages) {
+    if (pages.length > OLDQ_MAX) { toast('⚠️ 一度に送れるのは ' + OLDQ_MAX + ' ページまでです。「このページを送る」を外して ' + OLDQ_MAX + ' ページ以下にしてください', 'warn', 6000); return; }
+    btn.disabled = true; btn.dataset.busy = '1';
+    try {
+      const images = pages.map((n) => { const cv = _pdf ? (_pages[n] && _pages[n].work) : _work; return cv ? { image: cv.toDataURL('image/jpeg', JPEG_Q).split(',')[1], mediaType: 'image/jpeg' } : null; }).filter(Boolean);
+      btn.textContent = '読み取り中…（' + images.length + ' ページ・1 分ほどかかります）';
+      let r = await post({ action: 'readOldQuote', images });
+      for (let k = 0; k < 4 && !r.ok && r.error === 'rate_limited'; k++) {
+        const ms = window.__aoRetryMs != null ? window.__aoRetryMs : 20000;
+        btn.textContent = '混み合っているため待っています…';
+        await new Promise((res) => setTimeout(res, ms));
+        r = await post({ action: 'readOldQuote', images });
+      }
+      if (r.usage) _sumAt = 0;
+      const uTxt = r.usage ? '　' + usageText(r.usage) : '';
+      if (!r.ok) {
+        const msg = r.error === 'bad_action' ? 'サーバー側の AI の部品が古いため、旧フォーマットの見積書を読めません（管理者が ai-ocr を入れ直す必要があります）' : (r.message || '読み取れませんでした');
+        toast('⚠️ ' + msg + uTxt, 'warn', 8000); renderCost(true);
+        if (['disabled', 'not_configured', 'nofunction', 'bad_key'].includes(r.error)) { _status = null; renderBanner(await loadStatus(true)); }
+        return;
+      }
+      const q = r.quote || {};
+      if (!(q.rows || []).length && !(q.head && (q.head.refNo || q.head.date)) && !(q.route && (q.route.pol || q.route.pod))) {
+        toast('⚠️ 見積書の項目が見つかりませんでした。ページを確かめてもう一度お試しください' + uTxt, 'warn', 8000); renderCost(true); return;
+      }
+      const cb = _target && _target.onResult;
+      close();
+      if (typeof cb === 'function') cb({ quote: q, usage: r.usage || null, pages: images.length });
+    } finally { delete btn.dataset.busy; syncSend(); }
+  }
   async function send() {
     const btn = $('aoSend'); if (!btn || btn.disabled || !_work) return;
+    if (_target && _target.kind === 'oldquote') { keepPage(); const pages = sendPages(); if (!pages.length) return; return sendOldQuote(btn, pages); }
     if (_target && _target.kind === 'remarks') {
       keepPage();
       const pages = sendPages(); if (!pages.length) return;
