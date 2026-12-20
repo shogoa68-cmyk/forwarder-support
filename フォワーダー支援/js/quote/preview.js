@@ -39,10 +39,12 @@
   // 担当者名に敬称（既定：様）を付与。既に様/さん/御中/殿 等が付いていれば追加しない。
   // ファイル名生成には敬称を付けない（buildFileName は raw を使用）。
   // スペース（半角/全角）を含む場合は「会社名＋氏名」とみなし、最後のトークンの後ろに「様」を付ける。
+  // 名前にもう敬称が付いているか（日本語は後ろ・英語は前）。全角で打っても同じに扱う。「各位」「部長」なども重ねない（二重の敬称にしない）
+  const _pnHas = s => { const n = String(s || '').normalize('NFKC').trim(); return /(様|さま|サマ|さん|御中|殿|先生|各位|社長|部長|課長|係長|主任|所長|支店長|Mr\.|Ms\.|Mrs\.|Dear)\s*$/i.test(n) || /^(Dear\s+)?(Mr|Ms|Mrs|Dr|Miss)(\.\s*|\s+)(\/\s*(Mr|Ms|Mrs)\.?\s*)?\S/i.test(n) || /^Dear\s/i.test(n); };
   function formatPersonWithHonorific(name) {
     const n = (name || '').trim();
     if (!n) return '';
-    if (/(様|さま|サマ|さん|御中|殿|先生|社長|部長|課長|主任|Mr\.|Ms\.|Mrs\.|Dear)\s*$/i.test(n)) return n;
+    if (_pnHas(n)) return n;
     if (/[\s　]/.test(n)) {
       const tokens = n.split(/[\s　]+/);
       const last = tokens.pop();
@@ -90,7 +92,7 @@
     const ja = vj === 'none' ? '' : (vj || (pn ? '様' : '御中'));
     return {
       ja, en: ve === 'none' ? '' : (ve || 'Mr./Ms.'), contact: getRecipientContact(company, person),
-      pnHas: /(様|さま|サマ|さん|御中|殿|先生)\s*$/.test(pn) || /^(Mr|Ms|Mrs|Dr|Miss)\.?(\/(Mr|Ms|Mrs)\.?)?\s/i.test(pn),
+      pnHas: _pnHas(pn),
     };
   }
   window.getRecipientHonor = getRecipientHonor;
