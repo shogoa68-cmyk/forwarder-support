@@ -39,11 +39,8 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     quote_presets: [
       { id: 'q1', name: '横浜→武漢 フェルト', customer: 'テスト化学株式会社', pol: 'YOKOHAMA', pod: 'WUHAN', status: '受注', created_at: '2025-01-20T01:00:00Z', updated_at: '2025-01-20T01:00:00Z', data: { fields: { 'qf-core-ref': 'EXP2502001-00', 'qf-status': '受注' }, rows: [] } },
       { id: 'q2', name: '横浜→黄埔 ロール', customer: 'テスト化学株式会社', pol: 'YOKOHAMA', pod: 'HUANGPU', status: '提示済み', created_at: '2025-04-20T01:00:00Z', updated_at: '2025-04-20T01:00:00Z', data: { fields: {}, rows: [] } },
-<<<<<<< HEAD
       // q4 は旧フォーマットで今日取り込んだ見積（created_at は取り込んだ日・見積日 2025-12-25・有効期限 2026-01-31）→ EXP2611003（出港 2026-01-17）の候補
       { id: 'q4', name: '2512001-00_テスト化学', customer: 'テスト化学株式会社', pol: 'YOKOHAMA', pod: 'HUANGPU', status: '提示済み', created_at: '2026-12-20T06:00:00Z', updated_at: '2026-12-20T06:00:00Z', data: { fields: { 'qf-date': '2025-12-25', 'qf-valid-until': '2026-01-31', 'qf-tags-data': '["旧フォーマット取込"]' }, rows: [] } },
-=======
->>>>>>> origin/main
       { id: 'q3', name: 'ほかの会社の見積', customer: 'ほかの会社', pol: 'TOKYO', pod: 'BUSAN', status: '提示済み', created_at: '2024-01-01T01:00:00Z', updated_at: '2024-01-01T01:00:00Z', data: { fields: {}, rows: [] } },
     ],
     // すでに入っている 1 件（同じ job# を CSV で上書きする）
@@ -181,7 +178,6 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     const qcell = job => p.evaluate(j => { const tr = document.querySelector('#statsPane-ship .shp-t tr[data-job="' + j + '"]'); return tr ? tr.querySelector('.shp-qc').textContent : null; }, job);
     ok(L + '見積：基幹 REF#「EXP2502001-00」の見積と job# EXP2502001 が自動でつながる', /横浜→武漢 フェルト/.test(await qcell('EXP2502001')) && /REF# で自動/.test(await qcell('EXP2502001')), await qcell('EXP2502001'));
     ok(L + '見積：REF# の無い行は［＋ 見積につなぐ］', /見積につなぐ/.test(await qcell('EXP2505002')), await qcell('EXP2505002'));
-<<<<<<< HEAD
     // 💡 見積日と出港日からの候補
     const props = await p.evaluate(() => shpProposals());
     ok(L + '候補：EXP2505002 ↔ q2（見積日から 18 日）・EXP2611003 ↔ 旧フォーマットの q4（見積日 12/25→出港 1/17・有効期限の中・取り込んだ日ではなく見積日で比べる）・自動でつながった行は出さない',
@@ -192,8 +188,6 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     ok(L + '［ちがう］でその候補を出さない（この端末で覚える）', await p.evaluate(() => shpProposals().length === 1 && /shpQSuggNo_v1/.test(Object.keys(localStorage).join()) && document.querySelectorAll('#statsPane-ship .shp-sugg-l > li').length === 1));
     await p.click('#statsPane-ship .shp-sugg [data-shp="sgo"]'); await p.waitForTimeout(500);
     ok(L + '［つなぐ］で保存（EXP2611003 → q4）・候補が消える・行に見積のリンク', await p.evaluate(() => window.__db.shipment_history.find(r => r.job_no === 'EXP2611003').quote_id === 'q4' && !document.querySelector('#statsPane-ship .shp-sugg')) && /2512001-00/.test(await qcell('EXP2611003')), await qcell('EXP2611003'));
-=======
->>>>>>> origin/main
     await p.click('#statsPane-ship tr[data-job="EXP2505002"] [data-shp="qpick"]'); await p.waitForTimeout(300);
     const cands = await p.evaluate(() => [...document.querySelectorAll('#shpQPick .shp-qp-item')].map(b => b.querySelector('b').textContent + '｜' + (b.querySelector('small') || {}).textContent));
     ok(L + '候補：同じお客様・荷おろし地・出港の前 2 か月以内の「横浜→黄埔 ロール」がいちばん上・ほかの会社の見積は出ない', cands.length >= 1 && /横浜→黄埔 ロール/.test(cands[0]) && /同じお客様/.test(cands[0]) && /荷おろし地/.test(cands[0]) && /前 2 か月/.test(cands[0]) && !cands.some(c => /ほかの会社/.test(c)), cands);
