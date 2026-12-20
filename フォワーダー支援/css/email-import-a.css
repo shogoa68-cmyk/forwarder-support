@@ -350,6 +350,7 @@ body.ei-open { overflow: hidden; }
 #tab-quote-make #emailImportBox .ei-sum-bad { color: var(--ei-red); font-weight: 700; }
 #tab-quote-make #emailImportModal #emailImportBox .ei-act-learn { display: none; margin: 0; height: 36px; padding: 0 12px; white-space: nowrap; }
 #tab-quote-make #emailImportModal #emailImportBox.ei-sv-ctx .ei-act-learn { display: inline-block; }
+#tab-quote-make #emailImportModal #emailImportBox.ei-oq-ctx .ei-act-learn { display: inline-block; }   /* 旧フォーマットの見積書からの取込も［🧠 覚える］を出す */
 #tab-quote-make #emailImportModal #emailImportBox .ei-act-target { font-size: 12px; color: var(--ei-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 #tab-quote-make #emailImportBox .ei-mode-seg { display: inline-flex; border: 1px solid var(--ei-line-2); border-radius: 8px; padding: 2px; background: var(--ei-bg-2); flex: 0 0 auto; }
 #tab-quote-make #emailImportBox .ei-mode-seg button { height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--ei-muted); cursor: pointer; white-space: nowrap; }
@@ -513,3 +514,15 @@ body.ei-open { overflow: hidden; }
 #emailImportModal .ei-draft-btn { min-height: 36px; padding: 4px 12px; border-radius: 6px; border: 1px solid #98a2b3; background: #fff; cursor: pointer; font: inherit; font-size: var(--text-sm, 13px); }
 #emailImportModal .ei-draft-stamp { font-size: var(--text-xs, 12px); color: #667085; white-space: nowrap; }
 @media (max-width: 600px) { #emailImportModal .ei-draft-bar button, #emailImportModal .ei-draft-btn { min-height: 44px; } }
+
+/* 📄 旧フォーマットの見積書の読み取りルール（2026-12・引き出しに「メール取込ルール」の一覧を出す。幅が狭いので 1 件を 2 列に） */
+#tab-quote-make #emailImportBox.ei-oq-ctx .ei-mode-seg,
+#tab-quote-make #emailImportBox.ei-oq-ctx .ei-ai-prompt-btn { display: none; }
+#emailImportBox .ei-oq-rules-h { font-size: 13px; font-weight: 700; color: var(--ei-text, #1f2328); margin: 0 0 10px; line-height: 1.5; }
+#emailImportBox .ei-oq-rules.ir-panel { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+#emailImportBox .ei-oq-rules.ir-panel .ir-row { grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; border: 1px solid var(--ei-line, #e4e7ec); border-radius: 8px; }
+#emailImportBox .ei-oq-rules.ir-panel .ir-arrow { display: none; }
+#emailImportBox .ei-oq-rules.ir-panel .ir-row input, #emailImportBox .ei-oq-rules.ir-panel .ir-row select { height: 32px; box-sizing: border-box; }
+#emailImportBox .ei-oq-rules.ir-panel .ir-row .ir-del { justify-self: end; }
+#emailImportBox .ei-oq-rules.ir-panel .ir-defaults input[type=text] { width: 120px; }
+#emailImportBox .ei-oq-rules.ir-panel .ir-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
