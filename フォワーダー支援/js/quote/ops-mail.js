@@ -417,6 +417,7 @@
       '<div class="omc-subj' + (ml.subject ? '' : ' is-none') + '">' + (ml.subject ? esc(ml.subject) : '（件名なし）') + '</div>';
     h += whoLineHtml(w, ml, S.target, m);
     h += ackHtml(m);
+    if (ml.pw) h += '<div class="omc-pw">🔑 <span>パスワードのお知らせのメールです（鍵付き ZIP のパスワード）。<b>AI には渡していません。</b>このパスワードを、ほかの人へのメールに貼らないでください。</span></div>';
     {
       let acts = '';
       if (canSend()) {
@@ -700,6 +701,7 @@
     const items = [].concat((a.dls || []).map((x, i) => ({ t: OA ? OA.changeText({ kind: 'dl', k: x.k, g: x.g, d: x.d }, x.g >= 0) : x.k + ' ' + x.d, q: x.q, sp: x.sp, key: 'd' + i })),
       (a.steps || []).map((x, i) => ({ t: (x.l ? '「' + x.l + '」を' : '作業を') + (x.a === 'done' ? '済みに' : x.a === 'due' ? '期限 ' + (x.due || '') + ' に' : '返事待ちに' + (x.wn ? '（' + x.wn + '）' : '')), q: x.q, id: x.id, sp: x.sp, key: 's' + i })));
     if (a.skip === 'confidential') return '<div class="omc-ai is-none is-lock">🔒 機密の印（件名・本文の【機密】【社外秘】など）があるため、AI には渡していません</div>';
+    if (a.skip === 'pw') return '<div class="omc-ai is-none is-lock">🔑 パスワードのお知らせのメールのため、AI には渡していません（📝 まとめにも使いません）</div>';
     if (a.skip === 'off') return '<div class="omc-ai is-none is-lock">🔒 この案件は「AI に読ませない」設定のため、AI には渡していません</div>';
     if (a.err) return '<div class="omc-ai is-err">🤖 AI はこのメールを読めませんでした</div>';
     if (a.kind === 'quote') return quoteAiHtml(m, a);
@@ -1205,7 +1207,8 @@
     const gone = fs.length && filesExpired(m);
     return '<ul class="omc-files">' + fs.map((f, i) => gone
       ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。' + (m.kind === 'sent' ? '' : '元のメールで確かめてください') + '</small></li>'
-      : '<li><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small></li>').join('') +
+      : '<li' + (f.enc ? ' class="is-enc"' : '') + '><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small>' +
+        (f.enc ? '<span class="omc-f-lock" title="パスワードの付いた ZIP です（PPAP）。ダウンロードしてから、別のメールで届いたパスワードで開いてください。AI は中身を読めません。鍵付きの ZIP はウイルスの検査ができないため、心当たりが無ければ開かないでください。">🔒 鍵付き ZIP・AI は中身を読めません</span>' : '') + '</li>').join('') +
       sk.map(f => '<li class="is-skip">📎 ' + esc(f.n) + '<small>' + (f.why === 'large' ? '大きすぎて保存していません（10MB まで）' : f.why === 'many' ? '数が多いため保存していません' : '保存できませんでした') + '</small></li>').join('') + '</ul>';
   }
   function sentHtml(m) {
@@ -1929,10 +1932,12 @@
       else if (doneOf(m)) st = tag('done', '✓ 対応した', '対応済み');
       else if (strayNow(m)) st = tag('stray', '🔀 別の案件？', '別の案件のメールかもしれません');
       else if (ackM(m)) st = tag('ack', '🙏 お礼', 'お礼・了解だけのメール');
+      else if (ml.pw) st = tag('pw', '🔑 パスワード', 'パスワードのお知らせのメール（AI には渡していません）');
       else if (ml.moved) st = tag('moved', '🔀 移した', '別の案件のチャットから移しました');
     }
     if (S._dr && S._dr.id === m.id) { st = tag('draft', '📝 下書き', 'このメールへの書きかけの下書きがあります'); cls += ' has-draft'; }
-    const clip = (ml.files || []).length ? ' <span class="omc-ix-clip" title="添付あり" aria-label="添付あり">📎</span>' : '';
+    const clip = (ml.files || []).some(f => f && f.enc) ? ' <span class="omc-ix-clip is-enc" title="鍵付き ZIP の添付あり（AI は中身を読めません）" aria-label="鍵付き ZIP の添付あり">🔒📎</span>'
+      : (ml.files || []).length ? ' <span class="omc-ix-clip" title="添付あり" aria-label="添付あり">📎</span>' : '';
     if (isNew) cls += ' is-new';
     if (sel) cls += ' is-sel';
     return '<button type="button" class="' + cls + '" role="listitem" data-omc="sel" data-id="' + esc(m.id) + '" aria-current="' + (sel ? 'true' : 'false') + '">' +

@@ -893,3 +893,11 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 .omc-ix-tag.is-mix { color: #b42318; background: #fdecec; border: 1px solid #f4b4ae; }
 .omc-mix.is-thread { background: #fdecec; border-left-color: #d92d20; color: #7a1a12; }
 .omc-comp > .omc-qopt { display: flex; margin-top: 8px; }
+
+/* 🔑 PPAP（鍵付き ZIP＋パスワードを別のメールで送るやり方・2026-12）：パスワードのお知らせのメールの札・鍵付き ZIP の札 */
+.omc-ix-tag.is-pw { color: #7a4b00; background: #fff4d6; }
+.omc-pw { display: flex; align-items: flex-start; gap: 6px; margin: 8px 22px 0; padding: 6px 10px; border-radius: 8px; background: #fff8e6; border: 1px solid #f5d98b; color: #5c3d00; font-size: 12px; line-height: 1.5; }
+.omc-pw span { flex: 1 1 200px; }
+.omc-files li.is-enc { flex-wrap: wrap; }
+.omc-f-lock { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: #fff4d6; color: #7a4b00; font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; cursor: help; }
+.omc-ix-clip.is-enc { white-space: nowrap; }

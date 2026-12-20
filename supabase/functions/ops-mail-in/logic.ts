@@ -351,7 +351,8 @@ export function buildMailRow(p: {
       replyTo: addrList(e.replyTo).slice(0, 5),   // ［返信］の行き先（差出人と違う会社ならすり替えの警告）
       pay: payChange(e.subject, sg.body),          // 振込先・口座の変更の話（警告・AI の自動反映をしない）
       urg: (() => { const w = p.teamFrom ? '' : urgentWord(e.subject, sg.body); return w ? { w } : undefined; })(),   // 急ぎの言葉（自社の人のメールは除く）
-      ack: (() => { const w = p.teamFrom || (p.files || []).length ? '' : thanksOnly(e.subject, sg.body); return w ? { w } : undefined; })(),   // 🙏 お礼・了解だけ（畳んで知らせない）
+      ack: (() => { const w = p.teamFrom || (p.files || []).length ? '' : thanksOnly(e.subject, sg.body); return w ? { w } : undefined; })(),
+      pw: (() => { const w = (p.files || []).length || (p.skipped || []).length ? '' : pwNotice(e.subject, sg.body, false); return w ? { w } : undefined; })(),   // 🔑 パスワードのお知らせ（AI に渡さない・2026-12）   // 🙏 お礼・了解だけ（畳んで知らせない）
       qdrop: !!(p.dropQuoted && sp.quoted),
       sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
@@ -391,15 +392,78 @@ export function mailModel(get: (k: string) => string | undefined): string {
 export const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
 // メールアドレス・URL・電話番号・口座番号・カード番号・パスワードを伏せる（2026-12：口座・パスワードを追加）
 export function maskForAi(t: unknown): string {
-  return String(t == null ? '' : t)
+  return maskSecretLines(String(t == null ? '' : t)
     .replace(/https?:\/\/\S+/gi, '<url>')
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<mail>')
-    // パスワード・暗証番号・PIN・ログイン ID の値（行の終わりまで）
-    .replace(/(パスワード|暗証番号|password|passcode|passwd|pass\s*word|PIN|ログイン\s*ID|user\s*id)(\s*[:：=は]\s*)[^\n]+/gi, '$1$2<secret>')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<mail>'))
+    // パスワード・暗証番号・PIN・ログイン ID の値（行の終わりまで）。「【パスワード】 x」「解凍パスワード x」（区切りが空白だけ）も（2026-12・PPAP）
+    .replace(new RegExp('(?<![A-Za-z])(' + PW_LABEL + ')(?![A-Za-z])([】\\]］)）>〉]?)(\\s*[:：=は]\\s*|[ \\t　]+)(?=\\S)[^\\n]+', 'gi'), '$1$2$3<secret>')
     // 口座番号（「口座」「普通」「当座」「A/C」「Account No」「IBAN」「SWIFT」のあとの番号）
     .replace(/(口座番号|口座|普通預金|当座預金|普通|当座|A\/C(?:\s*No\.?)?|Account\s*(?:No\.?|Number)?|IBAN|SWIFT(?:\s*code)?|BIC)(\s*[:：#]?\s*)[A-Z0-9][A-Z0-9\- ]{4,}[A-Z0-9]/gi, '$1$2<acct>')
     // カード番号（13〜19 桁）・電話番号（9 桁以上）。ただし B/L・ブッキング・コンテナなどの番号（見出しのすぐ後・英字の頭に続く数字）は残す（2026-12・手がかりを読むため）
     .replace(/(?:\+?\d[\d\-() ]{8,}\d)/g, (m, off: number, all: string) => (m.replace(/\D/g, '').length >= 9 && !shipNoBefore(all.slice(Math.max(0, off - 40), off)) ? '<tel>' : m));
+}
+// 🔑 パスワードの見出しの言葉（伏せ字・パスワードのお知らせのメールの見分けで共通）
+const PW_LABEL = 'パスワード|パスコード|暗証番号|解凍キー|password|passcode|passwd|pass\\s*word|PIN|PW|ログイン\\s*ID|user\\s*id';
+const PW_WORD = /(パスワード|パスコード|暗証番号|解凍キー|password|passcode|passwd|pass\s*word)/i;
+// 見出しだけの行（「【パスワード】」「解凍パスワードをお知らせします。」など）のあとに、値だけの行が来る書き方（PPAP の自動通知に多い）。
+//   見出しの行から 3 行以内の「空白の無い英数字・記号だけの 4〜64 文字の行」を伏せる（2026-12）
+const PW_LATER = /(別途|別便|別メール|別の?メール|後ほど|追って|separately|later|another\s+(e-?)?mail)/i;   // 「パスワードは別途お送りします」の行は見出しにしない
+function maskSecretLines(t: string): string {
+  const ls = t.split('\n');
+  let left = 0;
+  for (let i = 0; i < ls.length; i++) {
+    const l = ls[i].trim();
+    if (!l) continue;
+    if (left > 0 && /^[!-~]{4,64}$/.test(l) && !/^<(url|mail)>$/.test(l) && !/^[-=_*~]+$/.test(l)) { ls[i] = ls[i].replace(l, '<secret>'); left = 0; continue; }
+    if (PW_WORD.test(l)) { left = PW_LATER.test(l) ? 0 : 3; continue; }
+    if (left > 0) left--;
+  }
+  return ls.join('\n');
+}
+// 🔑 パスワードのお知らせのメール（PPAP＝鍵付き ZIP を送り、パスワードを別のメールで送るやり方・2026-12）。
+//   添付が無く、件名か本文に「パスワード」と「お知らせ・送付・解凍・ZIP・添付」などがあるもの。返すのは見つけた言葉（無ければ ''）。
+//   このメールは AI に渡さない（📝 まとめにも使わない）。画面は 🔑 の札
+const PW_NOTICE = /(通知|お知らせ|おしらせ|ご連絡|連絡|送付|お送り|送信|解凍|展開|開封|ZIP|zip|圧縮|添付|ファイル|notice|notification|attached|attachment|file|unzip|extract|open)/i;
+export function pwNotice(subject: unknown, body: unknown, hasFiles: boolean): string {
+  if (hasFiles) return '';
+  const sj = String(subject == null ? '' : subject), bd = String(body == null ? '' : body).slice(0, 4000);
+  const ms = sj.match(PW_WORD);
+  if (ms && PW_NOTICE.test(sj)) return ms[0].slice(0, 20);
+  const head = bd.split('\n').slice(0, 30).join('\n');
+  const mb = head.match(PW_WORD);
+  if (mb && PW_NOTICE.test(head) && (ms || head.replace(/\s+/g, '').length <= 600)) return mb[0].slice(0, 20);
+  return '';
+}
+// 🔒 鍵（パスワード）の付いた ZIP か：中の目録（central directory）か最初の項目の「暗号化」の印（general purpose bit 0）を見る（2026-12・PPAP）
+export function zipEncrypted(buf: unknown): boolean {
+  let u: Uint8Array;
+  if (buf instanceof Uint8Array) u = buf; else if (buf instanceof ArrayBuffer) u = new Uint8Array(buf); else return false;
+  if (u.length < 30 || u[0] !== 0x50 || u[1] !== 0x4b) return false;
+  const u16 = (o: number) => u[o] | (u[o + 1] << 8), u32 = (o: number) => (u[o] | (u[o + 1] << 8) | (u[o + 2] << 16) | (u[o + 3] << 24)) >>> 0;
+  // 終わりの印（EOCD）を後ろから探し、目録の全項目を見る
+  for (let e = u.length - 22; e >= Math.max(0, u.length - 22 - 65535); e--) {
+    if (u[e] === 0x50 && u[e + 1] === 0x4b && u[e + 2] === 0x05 && u[e + 3] === 0x06) {
+      const n = u16(e + 10); let o = u32(e + 16);
+      for (let k = 0; k < n && o + 46 <= u.length; k++) {
+        if (u32(o) !== 0x02014b50) break;
+        if (u16(o + 8) & 1) return true;
+        o += 46 + u16(o + 28) + u16(o + 30) + u16(o + 32);
+      }
+      break;
+    }
+  }
+  // 目録が読めないとき：頭から項目を順に見る（最大 200 項目）
+  let o = 0;
+  for (let k = 0; k < 200 && o + 30 <= u.length && u32(o) === 0x04034b50; k++) {
+    const fl = u16(o + 6);
+    if (fl & 1) return true;
+    if (fl & 8) break;   // 大きさが後ろに書かれる形は、ここで打ち切る
+    o += 30 + u32(o + 18) + u16(o + 26) + u16(o + 28);
+  }
+  return false;
+}
+export function isZipName(n: unknown, type: unknown): boolean {
+  return /\.zip$/i.test(String(n || '')) || /zip/i.test(String(type || ''));
 }
 // 番号の直前の文が「B/L・ブッキング・コンテナ・AWB の見出し」か「英字の頭（MEDU・ONEY など・TEL/FAX は除く）」なら、電話番号として伏せない
 const SHIP_NO_LABEL = /(?:M?B\/?L|HB\/?L|SWB|BKG|BK|BOOKING|AWB|CNTR|CTN|CONTAINER|SEAL|ブッキング|船荷証券|コンテナ|シール)\s*(?:NO\.?|NUMBER|番号|#)?\s*[:：#.]?\s*[A-Z]{0,6}\s*$/i;
@@ -978,7 +1042,7 @@ const jstMd = (iso: string) => { const d = new Date(new Date(iso).getTime() + 9 
 // 材料にする行（古い順）：{ kind, created_at, body, mail, ai }
 export function summaryUsable(r: any): boolean {
   if (!r) return false;
-  if (r.kind === 'mail') { const a = r.ai || {}; if (a.skip === 'confidential' || a.skip === 'off') return false; if (aiConfidential(r.mail && r.mail.subject, r.body)) return false; }
+  if (r.kind === 'mail') { const a = r.ai || {}; if (a.skip === 'confidential' || a.skip === 'off' || a.skip === 'pw') return false; if (r.mail && r.mail.pw) return false; if (aiConfidential(r.mail && r.mail.subject, r.body)) return false; }
   return r.kind === 'mail' || r.kind === 'note' || r.kind === 'sent';
 }
 // 人が手直ししたまとめ（summary.human）を AI に渡す形にする。無い・空なら ''
