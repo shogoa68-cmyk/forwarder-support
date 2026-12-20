@@ -2,7 +2,8 @@
 //   node scripts/design-tests/lazy-load-test.js
 // ・起動したときは組を読んでいない（DOMContentLoaded の時点で window.MANUAL・COUNTRY_RULES が無い）
 // ・画面が出たあと、すべての組を読み終わる・エラーが出ない
-// ・あとから読む画面（国別の注意点・ファイリング・マニュアル・用語集・業界ニュース・作業フォルダ・サイバーポート・ニュース）を開くと中身が出る
+// ・あとから読む画面（国別の注意点・ファイリング・マニュアル・用語集・業界ニュース・作業フォルダ・サイバーポート・ニュース・進行管理）を開くと中身が出る
+// ・進行管理を読んだあと、保存のつなぎ（cloudSaveCurrent の包み）ができている
 // ・読み終わる前に開いた画面は「読み込み中…」を出し、読み終わったら中身に変わる（init を呼ぶ）
 // ・#view= でその画面から始めても中身が出る
 const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
@@ -42,16 +43,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const dcl = await p.evaluate(() => window.__atDcl);
     ok('起動したとき（DOMContentLoaded）はマニュアル・国別のデータをまだ読んでいない', dcl && !dcl.manual && !dcl.rules, dcl);
     const st = await p.evaluate(() => window.lazyState());
-    ok('画面が出たあと、すべての組を読み終わる（' + Object.keys(st).length + ' 組）', Object.keys(st).length >= 8 && Object.values(st).every(v => v === 'done'), st);
+    ok('画面が出たあと、すべての組を読み終わる（' + Object.keys(st).length + ' 組）', Object.keys(st).length >= 9 && Object.values(st).every(v => v === 'done'), st);
     ok('窓口がそろう（CountryRules・manualOpen・initGlossaryTab・initIndustryNewsTab・salesKitOpen・mlkMount）',
-      await p.evaluate(() => !!window.CountryRules && ['manualOpen', 'initGlossaryTab', 'initIndustryNewsTab', 'salesKitOpen', 'mlkMount', 'initWorkFolderTab', 'initCpTestTab', 'initNewsTab', 'filingOpen'].every(n => typeof window[n] === 'function')));
-    for (const t of ['countryrules', 'filing', 'manual', 'glossary', 'industry', 'workfolder', 'cptest', 'news']) {
+      await p.evaluate(() => !!window.CountryRules && ['manualOpen', 'initGlossaryTab', 'initIndustryNewsTab', 'salesKitOpen', 'mlkMount', 'initWorkFolderTab', 'initCpTestTab', 'initNewsTab', 'filingOpen', 'initOpsTab', 'opsCardHtml', 'opsHomeCounts', 'opsMailOpen'].every(n => typeof window[n] === 'function')));
+    for (const t of ['countryrules', 'filing', 'manual', 'glossary', 'industry', 'workfolder', 'cptest', 'news', 'ops']) {
       await p.evaluate(t => switchTab(t), t); await p.waitForTimeout(600);
       const s = await text(p, t);
       const w = await p.evaluate(t => !!document.querySelector('#tab-' + t + ' .lazy-wait'), t);
       // 作業フォルダはログインしていないと自分の「読み込み中…」のまま（元から）なので、字数は見ない
       ok('「' + t + '」を開くと中身が出る（' + (s || '').length + ' 字）', s && !w && (t === 'workfolder' || s.length > 20), (s || '').slice(0, 80));
     }
+    ok('進行管理を読んだあと、保存のつなぎ（cloudSaveCurrent の包み）ができている', await p.evaluate(() => !!(window.cloudSaveCurrent && window.cloudSaveCurrent.__opsWrapped)));
     ok('エラーが出ない', errs.length === 0, errs);
     await ctx.close();
   }
@@ -71,12 +73,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
     slow = null; await ctx.close();
   }
   // ③ #view= でその画面から始める
-  for (const t of ['manual', 'countryrules']) {
+  for (const t of ['manual', 'countryrules', 'ops']) {
     const { ctx, p, errs } = await page('#view=' + t);
     await p.waitForFunction(() => window.lazyAll, null, { timeout: 15000 });
     await p.evaluate(() => window.lazyAll()); await p.waitForTimeout(600);
     const s = await text(p, t);
-    ok('#view=' + t + ' で始めても中身が出る（' + (s || '').length + ' 字）', s && s.length > 100 && !/読み込み中…/.test(s), (s || '').slice(0, 80));
+    ok('#view=' + t + ' で始めても中身が出る（' + (s || '').length + ' 字）', s && s.length > (t === 'ops' ? 20 : 100) && !/読み込み中…/.test(s), (s || '').slice(0, 80));
     ok('#view=' + t + '：エラーが出ない', errs.length === 0, errs);
     await ctx.close();
   }

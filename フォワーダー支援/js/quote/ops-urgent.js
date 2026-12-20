@@ -179,6 +179,8 @@
       else if (a === 'ack') { b.disabled = true; ack(b.dataset.id).then(ok => { if (!ok) b.disabled = false; }); }
       return;
     }
+    // ［チャットで開く ›］を押したら、この小窓は閉じる（チャットの上に残って ✕ を押し直していたため・2026-12）
+    if (S.open && e.target.closest && e.target.closest('#ourgPop [data-omc="open"]')) { setTimeout(closePop, 0); return; }
     if (S.open && !(e.target.closest && (e.target.closest('#ourgPop') || e.target.closest('#hdrUrgentBtn')))) closePop();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) closePop(); });

@@ -217,7 +217,8 @@ html.editor-v2 #tab-quote-make:not(.ca-on) .ca-total { display: none; }
 /* ---- 選んだ行の帯（表の上に貼り付く） ---- */
 html.editor-v2 #tab-quote-make.ca-on #cmdbarContext { display: none !important; }
 html.editor-v2 #tab-quote-make.ca-on .ca-sel[hidden] { display: none !important; }
-html.editor-v2 #tab-quote-make.ca-on .quote-cmdbar:has(> .ca-sel:not([hidden])) > :not(.ca-sel) { display: none !important; }
+/* 選んでいる間（cost-a.js syncSel が .ca-sel-open を付ける）。:has() にすると文字が変わるたびに画面全体を計算し直すので使わない */
+html.editor-v2 #tab-quote-make.ca-on .quote-cmdbar.ca-sel-open > :not(.ca-sel) { display: none !important; }
 html.editor-v2 #tab-quote-make.ca-on .ca-sel {
   position: relative; z-index: 2; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   padding: 6px 10px; border-radius: 8px; background: #1d2433; color: #fff; margin: 0 0 6px;
@@ -460,3 +461,6 @@ html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .row-imp-tag { displ
 .bulk-valid-pop .bv-quick { justify-content: flex-start; flex-wrap: wrap; }
 .bulk-valid-pop .bv-quick .ca-mi { border: 1px solid #d0d5dd; min-height: 30px; font-size: 12px; text-align: center; }
 @media (max-width: 600px) { .bulk-valid-pop { min-width: 0; } }
+
+/* 行の［⋯］の「必要時のみ・参考・実費・備考」（2026-12・アプリのシンプル化）：前の項目との間に区切り線 */
+.ca-menu .ca-mi:not(.ca-mi-flag) + .ca-mi-flag { border-top: 1px solid var(--line, #eaecf0); margin-top: 4px; padding-top: 8px; }

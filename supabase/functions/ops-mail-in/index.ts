@@ -27,6 +27,7 @@ import {
   aiConfidential, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, splitMergeCheck, mergedIntoOf, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, famClue, famBlock, MAIL_AI_FAM_PROMPT, mailAiSchema, famSplitOf, openSteps, stOfCase,
   buildNameMask, cutSignature, type NameMask,
   limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
+  quoteMailAiOn, QUOTE_MAIL_PROMPT, QUOTE_MAIL_SCHEMA, quoteMailInput, cleanQuoteMail, quoteMailCount,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
@@ -320,12 +321,15 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
         }
       }
     }
-    if (aiSkipQuote(job.target, st)) { log({ event: 'mail_ai_skip', why: 'quote' }); return 'quote'; }
+    // 見積の段階は、締め切り・作業ではなく見積の条件（ルート・貨物）を読む（2026-12・OPS_MAIL_QUOTE_AI=0 で今までどおり読まない）
+    const quoteStage = aiSkipQuote(job.target, st);
+    if (quoteStage && !quoteMailAiOn((k) => Deno.env.get(k))) { log({ event: 'mail_ai_skip', why: 'quote' }); return 'quote'; }
     // 🔒 機密の印があるメールは渡さない（画面に「渡していません」と出すため、印だけ書く）
     if (aiConfidential(job.row.mail.subject, job.row.body)) {
       await admin.from('ops_chat').update({ ai: { v: 1, at: new Date().toISOString(), skip: 'confidential', sum: '', dls: [], steps: [] } }).eq('id', job.id);
       log({ event: 'mail_ai_skip', why: 'confidential' }); return 'ok';
     }
+    if (quoteStage) return await quoteRead(job, st0.model, info);
     const steps = openSteps(st);
     if (fam) for (const x of steps) fam.labels[x.id] = x.l;
     // 🙈 名前を札にする（差出人＝アドレスの札・本文の名前・お客様／代理店の社名・署名の欄。2026-12）
@@ -354,6 +358,37 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     log({ event: 'mail_ai', fam: fam ? fam.ns.length : 0, logged, dls: ai.dls.length, steps: ai.steps.length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
     return 'ok';
   } catch (e) { if (aiHitLimit(e, 'mail_ai')) return 'limit'; log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
+}
+
+// 🧭 見積の段階のメールから、見積の条件（ルート・貨物）を読んで ops_chat.ai.q に書く（料金は読まない・price は有る無しだけ）
+async function quoteRead(job: { id: string; target: string; row: any; fromTeam: boolean }, model: string, info: string): Promise<string> {
+  const ref = caseRef(job.target);
+  let customer = '';
+  if (ref) { const { data } = await admin.from(ref.table).select('customer').eq('id', ref.id).limit(1); customer = String(((data || [])[0] as any)?.customer || ''); }
+  const nm = await nameMaskFor(job.target, customer);
+  const raw0 = job.row.body || '';
+  const body = nm ? nm.mask(maskForAi(cutSignature(raw0).body)) : maskForAi(raw0);
+  if (!body.trim()) return 'ok';
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const text = quoteMailInput({ today, subject: nm ? nm.mask(maskForAi(job.row.mail.subject || '')) : (job.row.mail.subject || ''), fromName: nm ? nm.labelOf(job.row.mail.from) : (job.row.mail.name || ''), fromTeam: job.fromTeam, body, caseInfo: nm ? nm.mask(info) : info });
+  const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
+  const r: any = await client.beta.messages.create({
+    model, max_tokens: 4000,
+    ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: QUOTE_MAIL_SCHEMA } },
+    system: QUOTE_MAIL_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text }] }],
+  } as never);
+  const out = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+  let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
+  const res = parsed ? cleanQuoteMail(parsed, today) : null;
+  const now = new Date().toISOString();
+  const ai = res ? { v: 1, at: now, kind: 'quote', sum: res.sum, price: res.price, q: res.q, dls: [], steps: [], ...(res.ack ? { ack: true } : {}) }
+    : { v: 1, at: now, kind: 'quote', err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
+  const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
+  const u = r.usage || {};
+  const logged = await logMailUsage(r, model, 'mailAi', (ai as any).err || 'ok', 'auto');
+  log({ event: 'mail_ai_quote', logged, n: res ? quoteMailCount(res.q) : 0, price: !!(res && res.price), err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
+  return 'ok';
 }
 
 // 📝 案件のまとめを作り直して ops_mailboxes.summary に書く（by＝'auto' か、［まとめを作る］を押した人のメール）
@@ -540,7 +575,7 @@ Deno.serve(async (req: Request) => {
   }
   log({ event: 'mail_stored', n: results.length, files: keep.length, skipped: skipped.length });
   // AI と古い添付の削除は、返事を返したあとに続ける（Cloudflare を待たせない）
-  // 📝 まとめ：AI で読んだ案件（見積の段階＝AI を止めている案件は除く）ごとに 1 回作り直す
+  // 📝 まとめ：AI で読んだ案件ごとに 1 回作り直す（見積の段階も 2026-12 から読む。OPS_MAIL_QUOTE_AI=0 のときは除く）
   const after = (async () => {
     const sumT = new Set<string>();
     for (const j of aiJobs) { const r = await aiRead(j); if (r === 'ok') sumT.add(j.target); }

@@ -24,6 +24,9 @@
 //   {action:'translateJe', items:['…', …]}            → {ok, items:[{i, en, note}]}
 //      英訳辞書で訳せなかった品名・リマークの英訳の下書き（30 件・1 件 300 字まで。伏せてから送る。辞書に登録するのは人が確かめてから）
 //   {action:'salesPitch', facts:'…'（4000 字まで・社名は <社名>）} → {ok, pitch:{lead, points:[{title,text}]}}  営業資料の「次のご提案」の下書き
+//   {action:'readOldQuote', images:[{image:'<base64>', mediaType}]（4 ページまで・同じ見積書のページ）, hints?:{aliases:[{from,to,unit}], ignore:[品名]}（チームの読み取りルール）}
+//      → {ok, quote:{head:{refNo,date,validUntil,subject,customer,person}, route:(readRoute と同じ形), rows:[…read の行＋pattern], remarks, unreadable}}
+//      以前の書式で作った自社の御見積書を、新しい見積へ移すために読む（黒塗りは画面側。入れるのは人が確かめてから）
 //   {action:'readShipDoc', docType:'si', images:[{image:'<base64>', mediaType}]（4 ページまで）} または {action:'readShipDoc', docType:'si', text:'…'}
 //      → {ok, doc:{shipper,consignee,notify,carrier,vessel,voyage,bookingNo,blNo,pol,pod,…,goods,containers,total,checks,unreadable}}
 //      船積の書類（第 1 段は輸出 SI だけ）を読む。社名・住所が中身なので伏せずに送る（画面で送るたびに確認する）
@@ -31,6 +34,8 @@
 //   {action:'readCancel', text:'…'} または {action:'readCancel', images:[{image, mediaType}]（4 ページまで）}
 //      → {ok, summary, scope, effective, rows:[{when,fee,note}], notes, basis, unreadable}  船会社のキャンセル規定を表にまとめる（保存は画面で人が確かめてから）
 //      名刺は個人情報。チームの設定 app_settings の ai_card_gate がすべてそろっているときだけ受け付ける（docs/sql/app-settings.sql）
+//   {action:'webProfile', name:'会社名', site:'https://…'（空なら検索で探す）} → {ok, profile:{site,matched:'yes'|'maybe'|'no',matchNote,industry,business,products,features,trade,logistics,location,enName,sources}, usage}
+//      お客様のホームページを読み、事業・特徴をまとめる（マスターに入れるのは画面で人が［入れる］を押してから）
 //   {action:'factCheck', key:'JP', topic:'日本', text:'…', today:'YYYY-MM-DD', stage:'first'|なし}（first＝Sonnet・なし＝Opus）
 //      → {ok, summary, items:[{regime,field,page,verdict:'ok'|'changed'|'unclear',finding,fix,sources:[{title,url}]}], usage}
 //      ファイリングルールのページを AI がウェブ検索で確かめる（管理者だけ・モデルはいつも Opus・使った量はチームの分＝used_by 空で記録）
@@ -47,7 +52,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, looseJson, cleanOldQuoteHints, oldQuoteHintText, type OldQuoteHints, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage, WEB_PROMPT, WEB_MAX_FETCHES, WEB_MAX_SEARCHES, WEB_TIME_BUDGET_MS, checkWebInput, cleanWebProfile, webProfileCount } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -81,13 +86,14 @@ async function authUser(req: Request): Promise<{ email: string } | null> {
 }
 
 // 画像（content に image）または文（content に text）を読む。返事の扱いは共通
-async function callClaude(system: string, content: unknown[], model: string, schema: unknown = OUTPUT_SCHEMA, clean: (v: unknown) => unknown = cleanResult) {
+// loose＝答えの形（json_schema）を指定せず、文で返った JSON を取り出す（形が大きすぎて断られたときの読み直し用）
+async function callClaude(system: string, content: unknown[], model: string, schema: unknown = OUTPUT_SCHEMA, clean: (v: unknown) => unknown = cleanResult, loose = false) {
   const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
   const response = await client.beta.messages.create({
     model,
     max_tokens: maxTokensFor(schema),
     ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),   // 断られたら別のモデルへ（Haiku には無い）
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+    output_config: loose ? { effort: 'medium' } : { effort: 'medium', format: { type: 'json_schema', schema } },
     system,
     messages: [{ role: 'user', content }],
   } as never);
@@ -98,7 +104,8 @@ async function callClaude(system: string, content: unknown[], model: string, sch
   if (r.stop_reason === 'max_tokens') return { tooLong: true, usage };
   const text = (r.content || []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
   let parsed: unknown = null;
-  try { parsed = JSON.parse(text); } catch (_e) { return { badJson: true, usage }; }
+  if (loose) { parsed = looseJson(text); if (parsed == null) return { badJson: true, usage }; }
+  else { try { parsed = JSON.parse(text); } catch (_e) { return { badJson: true, usage }; } }
   return { result: clean(parsed), usage };
 }
 const readImage = (b64: string, mediaType: string, model: string) => callClaude(SYSTEM_PROMPT, [
@@ -400,6 +407,53 @@ async function handleSales(req: Request, body: Record<string, unknown>, email: s
   }
 }
 
+// 📄 旧フォーマットの見積書を読む。複数ページは 1 回でまとめて送る（ページをまたぐ表・頭書きを 1 つの見積書として読むため）
+// 答えの形を指定して読む。AI 側に「形（文法）が大きすぎる」と断られたら、形を文で伝えて読み直す
+async function readOldQuote(imgs: { image: string; mediaType: string }[], model: string, hints: OldQuoteHints = { aliases: [], ignore: [] }) {
+  const ht = oldQuoteHintText(hints);
+  const content = [
+    ...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.image } })),
+    ...(ht ? [{ type: 'text', text: ht }] : []),
+    { type: 'text', text: 'この御見積書（画像 ' + imgs.length + ' 枚＝同じ見積書のページ）から、頭書き・ルートと貨物・料金の明細・リマークを決められた形の JSON で書き出してください。' + (ht ? '<team_rules> の言い換えと「明細ではない行」も使ってください。' : '') },
+  ];
+  try {
+    return await callClaude(OLDQ_PROMPT, content, model, OLDQ_SCHEMA, cleanOldQuote);
+  } catch (e) {
+    const st = (e as { status?: number }).status, msg = String((e as Error).message || '');
+    if (!(e instanceof Anthropic.APIError) || st !== 400 || !/grammar|schema/i.test(msg)) throw e;
+    console.log(JSON.stringify({ event: 'ai_oldquote_loose', msg: msg.slice(0, 200) }));
+    return await callClaude(OLDQ_PROMPT + OLDQ_JSON_HINT, content, model, OLDQ_SCHEMA, cleanOldQuote, true);
+  }
+}
+async function handleOldQuote(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const imgs = Array.isArray(body.images) ? (body.images as Record<string, unknown>[]).map((x) => ({ image: x && x.image as string, mediaType: x && x.mediaType as string })) : [];
+  if (!imgs.length) return fail(req, 400, 'no_image', '画像がありません');
+  if (imgs.length > OLDQ_MAX_PAGES) return fail(req, 400, 'too_many_pages', '一度に送れるのは ' + OLDQ_MAX_PAGES + ' ページまでです');
+  for (const im of imgs) { const c = checkImage(im.image, im.mediaType); if (!c.ok) return fail(req, 400, c.code, c.message); }
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = await readOldQuote(imgs, st.model, cleanOldQuoteHints(body.hints));
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'readOldQuote', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この見積書は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '見積書が長すぎて読み切れませんでした。ページを分けて送ってください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    const quote = out.result as OldQuote;
+    const n = oldQuoteFieldCount(quote);
+    const logged = await logUsage(out.usage, 'readOldQuote', 'ok', n, email);
+    console.log(JSON.stringify({ event: 'ai_oldquote_read', pages: imgs.length, rows: n, tokens: out.usage.total, logged }));   // 数と量だけ（中身・人は書かない）
+    return json(req, { ok: true, quote, usage: out.usage, logged });
+  } catch (e) {
+    { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) { console.log(JSON.stringify({ event: 'ai_oldquote_error', status: (e as { status?: number }).status, msg: String((e as Error).message || '').slice(0, 300) })); return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）'); }
+    console.log(JSON.stringify({ event: 'ai_oldquote_error', name: (e as Error)?.name || '', msg: String((e as Error)?.message || '').slice(0, 160) }));   // 原因を追えるように（中身・人は入らない）
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
 // 🚢 船積の書類（輸出 SI など）を読む。複数ページは 1 回でまとめて送る（ページをまたぐ表を 1 つの書類として読むため）
 const SHIPDOC_MAX_PAGES = 4;
 const readShipDoc = (body: Record<string, unknown>, imgs: { image: string; mediaType: string }[], model: string) => {
@@ -559,7 +613,71 @@ async function handleFactCheck(req: Request, body: Record<string, unknown>, emai
   }
 }
 
-const AI_ACTIONS = new Set(['read', 'readText', 'readCard', 'readShipDoc', 'readCancel', 'readTasks', 'readDates', 'readRoute', 'readRemarks', 'guessHs', 'translateJe', 'salesPitch']);
+// 🌐 お客様のホームページから事業・特徴を集める（2026-12）。送るのは会社名と URL だけ。結果は保存しない（画面で人が［入れる］）
+const webLog = new Map<string, number[]>();
+async function handleWebProfile(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const chk = checkWebInput(body.name, body.site);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  // 何度も続けて押されたときの歯止め（1 人 1 時間に 20 回まで）
+  const now = Date.now(), list = (webLog.get(email) || []).filter((t) => now - t < 3600_000);
+  if (list.length >= 20) return fail(req, 429, 'rate_limited', '短い時間に何度も調べました。1 時間ほど待ってからもう一度お試しください');
+  list.push(now); webLog.set(email, list);
+  const started = Date.now();
+  const model = modelFor('webProfile', false, (k) => Deno.env.get(k));
+  // URL があるときはそのサイトの中だけ読む（別の会社のページに行かない）。無いときは検索して探す
+  // deno-lint-ignore no-explicit-any
+  const fetchTool: any = { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: WEB_MAX_FETCHES, max_content_tokens: 20000 };
+  if (chk.domain) fetchTool.allowed_domains = [chk.domain];
+  // deno-lint-ignore no-explicit-any
+  const tools: any[] = chk.site ? [fetchTool] : [{ type: 'web_search_20260318', name: 'web_search', max_uses: WEB_MAX_SEARCHES }, fetchTool];
+  try {
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
+    // deno-lint-ignore no-explicit-any
+    const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: '<company>' + chk.name + '</company>\n<site>' + chk.site + '</site>\nこの会社の公式ホームページを読み、事業と特徴を決められた形の JSON でまとめてください。' }] }];
+    let usage: Usage | null = null;
+    // deno-lint-ignore no-explicit-any
+    let r: any = null; const content: unknown[] = [];
+    for (let turn = 0; turn < 3; turn++) {   // 読むページが多いと pause_turn で止まるので、続きを頼む（3 回まで）
+      r = await client.beta.messages.create({
+        model,
+        max_tokens: 8000,
+        ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+        output_config: { effort: 'medium' },
+        tools,
+        system: WEB_PROMPT,
+        messages,
+      } as never);
+      usage = addUsage(usage, usageOf(r, model));
+      content.push(...(r.content || []));
+      if (r.stop_reason !== 'pause_turn') break;
+      if (Date.now() - started > WEB_TIME_BUDGET_MS) break;
+      messages.push({ role: 'assistant', content: r.content });
+    }
+    const u = usage as Usage;
+    const failU = (status: number, code: string, msg: string) => logUsage(u, 'webProfile', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: u, logged }, status));
+    if (r.stop_reason === 'refusal') return failU(422, 'refused', 'この会社のページはまとめられませんでした（AI が断りました）');
+    if (r.stop_reason === 'max_tokens') return failU(422, 'too_long', '答えが長すぎて書き切れませんでした。もう一度お試しください');
+    const blocks = (r.content || []) as { type: string; text?: string }[];
+    const text = blocks.filter((b) => b.type === 'text').map((b) => b.text || '').join('');
+    const cited = citedPages(content);
+    const res = cleanWebProfile(parseFactJson(text), cited);
+    if (!res) return failU(502, 'bad_output', 'まとめた結果の形が正しくありませんでした。もう一度お試しください');
+    if (!res.site && chk.site) res.site = chk.site;
+    const logged = await logUsage(u, 'webProfile', res.matched === 'no' ? 'not_found' : 'ok', webProfileCount(res), email);
+    console.log(JSON.stringify({ event: 'ai_web_profile', matched: res.matched, pages: cited.length, searches: u.searches || 0, tokens: u.total, ms: Date.now() - started, logged }));   // 数と量だけ（会社名・URL は書かない）
+    return json(req, { ok: true, profile: res, usage: u, logged });
+  } catch (e) {
+    { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI でエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
+const AI_ACTIONS = new Set(['read', 'readText', 'readCard', 'readShipDoc', 'readOldQuote', 'readCancel', 'readTasks', 'readDates', 'readRoute', 'readRemarks', 'guessHs', 'translateJe', 'salesPitch', 'webProfile']);
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
@@ -584,6 +702,7 @@ Deno.serve(async (req) => {
   }
   if (body.action === 'readCard') return handleCard(req, body, user.email, st);
   if (body.action === 'readShipDoc') return handleShipDoc(req, body, user.email, st);
+  if (body.action === 'readOldQuote') return handleOldQuote(req, body, user.email, st);
   if (body.action === 'readCancel') return handleCancel(req, body, user.email, st);
   if (body.action === 'readTasks') return handleTasks(req, body, user.email, st);
   if (body.action === 'readDates') return handleDates(req, body, user.email, st);
@@ -592,6 +711,7 @@ Deno.serve(async (req) => {
   if (body.action === 'guessHs') return handleHs(req, body, user.email, st);
   if (body.action === 'translateJe') return handleJe(req, body, user.email, st);
   if (body.action === 'salesPitch') return handleSales(req, body, user.email, st);
+  if (body.action === 'webProfile') return handleWebProfile(req, body, user.email, st);
   if (body.action !== 'read' && body.action !== 'readText') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
   const isText = body.action === 'readText';

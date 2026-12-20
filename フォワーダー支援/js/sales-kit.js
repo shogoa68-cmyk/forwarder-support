@@ -185,7 +185,9 @@
     }
     if (noCargo && live.length) gaps.push({ lv: 'need', t: `品名の無い見積 ${noCargo} 件`, how: '引き合い条件の「品名」に入れると、運んでいる品目をまとめられます。' });
     if (!issuerName()) gaps.push({ lv: 'need', t: '発行元（自社名）が未設定', how: '御見積書の画面の「自分の設定 → 発行元」に入れると、表紙に自社名が出ます。' });
-    gaps.push({ lv: 'later', t: '実際に運んだ量・予定どおり着いたか', how: 'まだ記録する欄がありません（段階 3 で作る予定）。' });
+    const shp = d.shp && d.shp.n ? d.shp : null;
+    if (!shp) gaps.push({ lv: 'need', t: '実際に運んだ量（出荷の記録）がありません', how: 'マスター管理の「📥 過去の出荷記録」で基幹システムの CSV を取り込むと、「お運びした実績」が資料に出ます。' });
+    gaps.push({ lv: 'later', t: '予定どおり着いたか（遅れの記録）', how: 'まだ記録する欄がありません。' });
     gaps.push({ lv: 'later', t: '会社紹介（自社の強み・サービス一覧）', how: 'まだ記録する欄がありません（段階 3 で作る予定）。' });
     gaps.push({ lv: 'later', t: '年間の物量・ほかに使っている業者・決める人・困りごと', how: 'まだ記録する欄がありません。下の「次に聞くこと」で商談のときに聞いてください。' });
 
@@ -206,15 +208,15 @@
       cargo: tally(live, c => c.cargo).slice(0, 6), items: p ? p.items.map(i => ({ label: i.label, cases: i.cases })) : [],
       used: usedList, propose, shareN: sh.n, price: priceMoves(cases), cases: similarCases(d.canon || name, live, propose.map(x => x.key)), pitch: pitchOf(d.canon || name),
       resp: p ? p.resp : null, respN: p ? p.respN : 0, pend, lostNoReason, gaps, ask,
-      issuer: issuerName(), today: Date.now(),
+      issuer: issuerName(), today: Date.now(), shp,
     };
   }
 
   // ---- 資料の HTML（画面の下書きと印刷で同じものを使う） ----
   const sec = (title, body) => body ? `<section class="sk-sec"><h2>${title}</h2>${body}</section>` : '';
-  const bars = months => {
+  const bars = (months, label) => {
     const max = Math.max(1, ...months.map(m => m.n));
-    return '<div class="sk-bars" role="img" aria-label="月ごとのご依頼件数">' + months.map(m => `<div class="sk-bar"><span class="sk-bar-n">${m.n || ''}</span><i style="height:${Math.round(m.n / max * 100)}%"></i><span class="sk-bar-l">${m.label}</span></div>`).join('') + '</div>';
+    return '<div class="sk-bars" role="img" aria-label="' + (label || '月ごとのご依頼件数') + '">' + months.map(m => `<div class="sk-bar"><span class="sk-bar-n">${m.n || ''}</span><i style="height:${Math.round(m.n / max * 100)}%"></i><span class="sk-bar-l">${m.label}</span></div>`).join('') + '</div>';
   };
   const chips = list => list.map(x => `<span class="sk-chip">${esc(x.label)}<small>${x.n}</small></span>`).join('');
   const newsFor = (kind) => {
@@ -245,6 +247,18 @@
         (m.cargo.length ? `<tr><th>お運びした品目</th><td>${chips(m.cargo)}</td></tr>` : '') +
         (m.used.length ? `<tr><th>ご利用のサービス</th><td>${m.used.map(u => `<span class="sk-chip">${esc(u)}</span>`).join('')}</td></tr>` : '') +
         `</table>`);
+    }
+    if (on.deal && m.shp) {
+      const s = m.shp;
+      h += sec('お運びした実績',
+        `<p>${ymd(s.first)} から ${ymd(s.last)} までに、<b>${s.n} 件</b>の貨物をお運びしました` + (s.ctn ? `（コンテナ ${s.ctn} 本・${s.teu} TEU）` : '') + '。</p>' +
+        (s.last12 ? bars(s.months, '月ごとの出荷件数') : '') +
+        '<table class="sk-kv">' +
+        (s.routes.length ? `<tr><th>お運びしたルート</th><td>${chips(s.routes)}</td></tr>` : '') +
+        (s.goods.length ? `<tr><th>お運びした品目</th><td>${chips(s.goods)}</td></tr>` : '') +
+        (s.carriers.length ? `<tr><th>ご利用の船会社</th><td>${chips(s.carriers)}</td></tr>` : '') +
+        (s.last12 ? `<tr><th>直近 1 年</th><td>${s.last12} 件` + (s.teu12 ? `・${s.teu12} TEU` : '') + '</td></tr>' : '') +
+        '</table>');
     }
     if (on.price) {
       const rs = m.price.filter(r => r.items.length);
@@ -283,6 +297,24 @@
         ['結果待ち', m.pend.length + ' 件', ''],
         ['最後の受注', ymd(p.lastWon), ''],
       ].map(t => `<div class="sk-tile"><span>${t[0]}</span><b>${t[1]}</b><small>${esc(t[2])}</small></div>`).join('') + '</div>');
+    }
+    if (m.shp) {
+      const s = m.shp;
+      h += sec('出荷の実績（基幹システム）', '<div class="sk-tiles">' + [
+        ['出荷', s.n + ' 件', ymd(s.first) + '〜' + ymd(s.last)],
+        ['コンテナ', s.ctn + ' 本', s.teu + ' TEU'],
+        ['直近 12 か月', s.last12 + ' 件', 'その前 ' + s.prev12 + ' 件'],
+        ['直近 6 か月', s.last6 + ' 件', 'その前 ' + s.prev6 + ' 件'],
+        ['最後の出荷', ymd(s.last), s.sinceLast != null ? s.sinceLast + ' 日前' : ''],
+        ['出荷の間隔', s.medGap == null ? '—' : s.medGap + ' 日', 'まん中の値'],
+      ].map(t => `<div class="sk-tile"><span>${t[0]}</span><b>${t[1]}</b><small>${esc(t[2])}</small></div>`).join('') + '</div>' +
+        bars(s.months, '月ごとの出荷件数') +
+        '<table class="sk-kv">' +
+        (s.routes.length ? `<tr><th>ルート</th><td>${chips(s.routes)}</td></tr>` : '') +
+        (s.routesDown.length ? `<tr><th>減っているルート</th><td>${s.routesDown.map(r => `<span class="sk-chip">${esc(r.label)}<small>${r.prev}→${r.now}</small></span>`).join('')}</td></tr>` : '') +
+        (s.carriers.length ? `<tr><th>船会社</th><td>${chips(s.carriers)}</td></tr>` : '') +
+        (s.agents.length ? `<tr><th>代理店</th><td>${chips(s.agents)}</td></tr>` : '') +
+        (s.goods.length ? `<tr><th>品名</th><td>${chips(s.goods)}</td></tr>` : '') + '</table>');
     }
     const fs = (card.findings || []);
     if (fs.length) h += sec('気づき', '<ul class="sk-find">' + fs.map(f => `<li class="is-${f.lv}"><b>${f.lv === 'warn' ? '⚠ ' : f.lv === 'good' ? '◎ ' : 'ℹ '}${esc(f.t)}</b> ${esc(f.why)}</li>`).join('') + '</ul>');
@@ -450,6 +482,14 @@
     if (m.modes.length) L.push('輸送のかたち：' + m.modes.map(x => x.label).join('、'));
     if (m.dirs.length) L.push('輸出・輸入：' + m.dirs.map(x => x.label).join('、'));
     if (m.cargo.length) L.push('品名：' + m.cargo.map(x => x.label).join('、'));
+    if (m.shp) {
+      const s = m.shp;
+      L.push(`実際にお運びした量：${ymd(s.first)}〜${ymd(s.last)} に ${s.n} 件` + (s.ctn ? `・コンテナ ${s.ctn} 本（${s.teu} TEU）` : '') + `・直近 12 か月 ${s.last12} 件（その前 ${s.prev12} 件）`);
+      if (s.routes.length) L.push('お運びしたルート：' + s.routes.map(x => x.label + '（' + x.n + '件）').join('、'));
+      if (s.goods.length) L.push('お運びした品目：' + s.goods.map(x => x.label).join('、'));
+    }
+    if (m.det && m.det.business) L.push('お客様の事業：' + String(m.det.business).slice(0, 300));
+    if (m.det && m.det.features) L.push('お客様の特徴：' + String(m.det.features).replace(/\n+/g, ' ').slice(0, 300));
     if (m.det && m.det.mainGoods) L.push('主な商材：' + m.det.mainGoods);
     if (m.det && m.det.destCountry) L.push('よく送る国：' + m.det.destCountry);
     if (m.used.length) L.push('いまご利用のサービス：' + m.used.join('、'));
@@ -522,6 +562,10 @@
     m.hidden = false; document.body.classList.add('sk-open');
     if (_news.name !== n) loadNews(n);
     render();
+    // 過去の出荷記録（まだ読んでいなければ読んでから描き直す）
+    if (typeof window.shpAll === 'function' && typeof window.shpLoaded === 'function' && !window.shpLoaded()) {
+      Promise.resolve(window.shpAll()).catch(() => {}).then(() => { const mm = document.getElementById('skModal'); if (mm && !mm.hidden && _name === n) render(); });
+    }
     const box = m.querySelector('.sk-box'); if (box) box.focus({ preventScroll: true });
     document.addEventListener('keydown', onKey, true);
   }

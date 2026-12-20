@@ -4612,6 +4612,10 @@
     else if (paneId === 'alias')  _renderAlias();
     else if (paneId === 'fix')    fixSetKind(_fixKind);
     else if (paneId === 'mailaddr' && typeof window.maddrRender === 'function') window.maddrRender();   // ✉ メールアドレス（js/mail-addr.js）
+    else if (paneId === 'ship') {   // 📥 過去の出荷記録（js/shipment-history.js・あとから読む組 sales）
+      if (typeof window.shpRender === 'function') window.shpRender();
+      else if (typeof window.lazyLoad === 'function') window.lazyLoad('sales').then(() => { if (typeof window.shpRender === 'function') window.shpRender(); });
+    }
   }
   window.masterSetPane = masterSetPane;
 

@@ -83,8 +83,9 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
   ok('スマホ：今日のまとめに ‹ 日付 › の行',await p.evaluate(()=>{const e=document.querySelector('#inRoot .in-daybar');return !!e&&e.getClientRects().length>0;}),null); }
  if(OUT&&process.env.SHOTS) for(const v of ['today','link','rates','interest']){await p.evaluate(v=>window.industryNews.setView(v),v);await p.waitForTimeout(250);await p.screenshot({path:OUT+'/usab-'+v+'-'+W+'.png',fullPage:true});}
  await p.evaluate(()=>window.switchCategory('quote'));await p.waitForTimeout(200);
+ await p.evaluate(()=>{window.qpNewQuote&&window.qpNewQuote();});await p.waitForTimeout(900);   // 2026-12：見積の入力中から来たときだけ出す
  await p.evaluate(()=>document.querySelector('.cat-btn[aria-controls="tab-industry"]').click());await p.waitForTimeout(300);
- ok('見積から開いたときは「← 見積もりに戻る」が出る',await p.evaluate(()=>{const f=document.getElementById('backToQuoteFab'),r=document.getElementById('retNavBtn');const vis=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).display!=='none'&&!e.hidden;return vis(f)||vis(r);}),null);
+ ok('見積の入力中から開いたときは「← 見積に戻る」が出る',await p.evaluate(()=>{const f=document.getElementById('backToQuoteFab'),r=document.getElementById('retNavBtn');const vis=e=>!!e&&e.getClientRects().length>0&&getComputedStyle(e).display!=='none'&&!e.hidden;return vis(f)||vis(r);}),null);
  ok('JS エラーなし',!errs.length,errs);
  console.log(pass+' 項目 OK / '+fail+' 件 NG');
  await b.close();srv.close();process.exit(fail?1:0);

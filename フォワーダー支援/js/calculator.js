@@ -481,8 +481,8 @@ function jumpToVanningSimulator() {
 
   if (typeof quoteShowToast === 'function') {
     const msg = transferred
-      ? `🧊 貨物情報（${entries.length}件）をバンニングシミュレーターへ転記しました（「← 見積もりに戻る」で戻れます）`
-      : '🧊 バンニングシミュレーターに移動しました（「← 見積もりに戻る」で戻れます）';
+      ? `🧊 貨物情報（${entries.length}件）をバンニングシミュレーターへ転記しました（「← 見積に戻る」で戻れます）`
+      : '🧊 バンニングシミュレーターに移動しました（「← 見積に戻る」で戻れます）';
     quoteShowToast(msg, 'info', 3000);
   }
 }
@@ -556,8 +556,8 @@ function jumpToPalletizeSimulator() {
 
   if (typeof quoteShowToast === 'function') {
     const msg = transferred
-      ? `🔲 貨物情報（${entries.length}件）をパレタイズシミュレーターへ転記しました（「← 見積もりに戻る」で戻れます）`
-      : '🔲 パレタイズシミュレーターに移動しました（「← 見積もりに戻る」で戻れます）';
+      ? `🔲 貨物情報（${entries.length}件）をパレタイズシミュレーターへ転記しました（「← 見積に戻る」で戻れます）`
+      : '🔲 パレタイズシミュレーターに移動しました（「← 見積に戻る」で戻れます）';
     quoteShowToast(msg, 'info', 3000);
   }
 }

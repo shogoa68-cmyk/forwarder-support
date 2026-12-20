@@ -4308,14 +4308,18 @@
     const el = document.getElementById('qspSectionDigest');
     if (!el) return;
     // 軽量化（2026-12）：右の引き出しを閉じていて見えない間は、費用のツリーを作らない。見えたら 1 回作る（ResizeObserver）
-    if (!el.getClientRects().length) {
-      el.dataset.stale = '1';
-      if (!el.__digRO && window.ResizeObserver) {
-        el.__digRO = new ResizeObserver(() => { if (el.dataset.stale === '1' && el.getClientRects().length) { el.dataset.stale = ''; window.renderQuoteSectionDigest(); } });
-        el.__digRO.observe(el);
-      }
-      return;
+    // 見えているかは ResizeObserver が控えた値で見る（2026-12）。毎回 getClientRects() で確かめると、
+    // 1 文字打つたびにその場で画面全体の配置を計算させてしまい重かった（ResizeObserver は見えなくなると幅 0 を知らせる）
+    if (el.__digVis === undefined) el.__digVis = el.getClientRects().length > 0;
+    if (!el.__digRO && window.ResizeObserver) {
+      el.__digRO = new ResizeObserver(ents => {
+        const r = ents[ents.length - 1].contentRect; el.__digVis = r.width > 0 || r.height > 0 || el.getClientRects().length > 0;
+        if (el.__digVis && el.dataset.stale === '1') { el.dataset.stale = ''; window.renderQuoteSectionDigest(); }
+      });
+      el.__digRO.observe(el);
     }
+    if (!el.__digVis && window.ResizeObserver) { el.dataset.stale = '1'; return; }
+    if (!window.ResizeObserver && !el.getClientRects().length) return;
     el.dataset.stale = '';
     const getSpan = id => (document.getElementById(id)?.textContent || '').replace(/^—\s*/, '').trim();
     // 物量情報：サイズ行＋メトリクス行（GW・CBM・R/T・CW）を改行で

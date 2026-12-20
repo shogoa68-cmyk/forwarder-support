@@ -260,7 +260,9 @@
   }
   const statusOf = r => String((r && (r.status || (r.data && r.data.fields && r.data.fields['qf-status']))) || '').trim();
   // 進捗を出す案件：受注の案件、または（受注を取り消したあとでも）記録がある案件
-  const isTarget = r => statusOf(r) === '受注' || !!savedOf(r);
+  // 📜 過去の受注（won-past.js・旧フォーマットの見積など）は進行を作らない＝進行管理・作業の帯に出さない
+  const isWonPast = r => typeof window.wonPastOf === 'function' && !!window.wonPastOf(r);
+  const isTarget = r => !isWonPast(r) && (statusOf(r) === '受注' || !!savedOf(r));
   const stateOf = r => savedOf(r) || fromTemplate(r && r.data);
   const todayStr = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
   // 期限のある未完了の作業は、期限の早い順に自動で並べる（期限のある作業が入っていた位置の中だけで入れ替える・
@@ -409,6 +411,7 @@
       '<button type="button" class="opm-btn opm-head-man" data-opm="manual" title="同じひな形（＋お客様）の記録とチーム共有のやり方から、作業手順書を作る（社内用）">📘 手順書</button>' +
       '<span class="opm-head-more"><button type="button" class="opm-more-b opm-head-mb" data-opm="headmore" aria-haspopup="menu" aria-expanded="false" aria-label="そのほかの操作" title="分納・レギュラー・ひな形から作り直す">⋯</button><div class="opm-menu opm-head-menu" id="opmHeadMenu" role="menu" hidden></div></span>' +
       '<button type="button" class="opm-btn opm-head-job" id="opmHeadJob" data-opm="openjob" hidden aria-label="基本情報・料金を編集" title="基本情報（名前・お客様・区間・メモ）・請求料金の控え・便・基幹 ID・見積との紐付けを編集">⚙</button>' +   // 見積なしの進行だけ・見出しの右端（2026-12・ユーザー「案件の端に歯車」）
+      '<span class="opm-nav" id="opmNav" hidden><button type="button" class="opm-btn opm-nav-b" data-opm="navprev" aria-label="一覧の前の案件" title="一覧の前の案件を開く（Alt+←）">‹</button><small class="opm-nav-n"></small><button type="button" class="opm-btn opm-nav-b" data-opm="navnext" aria-label="一覧の次の案件" title="一覧の次の案件を開く（Alt+→）">›</button></span>' +   // 閉じて次の案件を開き直す往復を減らす（2026-12）
       '<button type="button" class="opm-x" data-opm="close" aria-label="閉じる">✕</button></div>' +
       '<div class="opm-body" id="opmBody"></div>' +
       '<div class="opm-phbar" id="opmPhBar"></div>' +
@@ -422,11 +425,13 @@
       const act = b.dataset.opm, i = +b.dataset.i;
       if (act !== 'menu') closeMenus();
       if (act === 'close') close();
+      else if (act === 'navprev' || act === 'navnext') navGo(act === 'navprev' ? -1 : 1);
       else if (act === 'help') { _cur.help = !_cur.help; render(); }
       else if (act === 'ms') msOpen();
       else if (act === 'msgo') msGo(b.dataset.sid, b.dataset.dl);
       else if (act === 'split') splitFromQuote(b.dataset.pid);
       else if (act === 'regular') regularFromQuote(b.dataset.pid);
+      else if (act === 'grow') { const jid = b.dataset.jid; afterFlush(() => growJob(jid)); }
       else if (act === 'openjob') { const jid = b.dataset.jid; close(); afterFlush(() => openJob(encodeURIComponent(jid))); }
       else if (act === 'bmall') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
       else if (act === 'bmadd') { if (typeof window.openAddBmModal === 'function') window.openAddBmModal({ carrier: b.dataset.name }); }
@@ -716,8 +721,45 @@
     }
     return h;
   }
+  // ---- 一覧の前／次の案件（2026-12・アプリのシンプル化）----
+  // 進行管理の一覧の［開く］から開いたときだけ、見出しに［‹］［›］を出す。並びは今の一覧に見えている順（絞り込み・並べ替えのまま）。
+  let _navKey = '';
+  function navKeys() {
+    const root = $('opsRoot'); if (!root) return [];
+    const seen = new Set(), out = [];
+    root.querySelectorAll('[data-opt="list"][data-id], [data-opt="job"][data-id]').forEach(b => {
+      if (!b.getClientRects().length) return;
+      const k = b.dataset.opt + '|' + b.dataset.id; if (seen.has(k)) return; seen.add(k); out.push(k);
+    });
+    return out;
+  }
+  function navSync() {
+    const n = $('opmNav'); if (!n) return;
+    const ks = _navKey ? navKeys() : [], i = ks.indexOf(_navKey);
+    n.hidden = i < 0 || ks.length < 2; if (n.hidden) return;
+    n.querySelector('[data-opm="navprev"]').disabled = i <= 0;
+    n.querySelector('[data-opm="navnext"]').disabled = i >= ks.length - 1;
+    n.querySelector('.opm-nav-n').textContent = (i + 1) + ' / ' + ks.length;
+  }
+  function navGo(d) {
+    const ks = navKeys(), k = ks[ks.indexOf(_navKey) + d]; if (!k) return;
+    const cut = k.indexOf('|'), opt = k.slice(0, cut), id = k.slice(cut + 1);
+    close();
+    setTimeout(() => {
+      const root = $('opsRoot'); if (!root) return;
+      const b = [...root.querySelectorAll('[data-opt="' + opt + '"][data-id]')].find(x => x.dataset.id === id && x.getClientRects().length);
+      if (b) b.click();
+    }, 0);
+  }
+  document.addEventListener('keydown', e => {
+    if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    const n = $('opmNav'); if (!n || n.hidden || !$('opmModal') || $('opmModal').hidden) return;
+    if (e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    e.preventDefault(); navGo(e.key === 'ArrowLeft' ? -1 : 1);
+  });
   function render() {
     if (!_cur) return;
+    navSync();
     const isJob = _cur.kind === 'job';
     const r = isJob ? null : rowById(_cur.id);
     sortSteps(_cur.st);
@@ -727,7 +769,7 @@
       const j = jobById(_cur.jobId), sh = j && _cur.shipId ? (j.data.ships || []).find(x => x.id === _cur.shipId) : null;
       $('opmSub').innerHTML = j ? esc(KIND_LBL[j.kind] + '　' + (j.title || '') + (sh ? '　' + (sh.label || '') : '') + (j.customer ? ' ・ ' + j.customer : '')) + (j.preset_id ? refBtn(refOf(rowById(j.preset_id))) : '') : '';
     } else $('opmSub').innerHTML = r ? esc(caseTitle(r) + (r.customer ? ' ・ ' + r.customer : '')) + refBtn(refOf(r)) : '';
-    { const rf = $('opmRef'); if (rf) rf.innerHTML = refTagsHtml(isJob ? jobIds(jobById(_cur.jobId)) : caseIds(r), true); }   // 基幹 REF#（2026-12・ユーザー依頼：各画面で REF#）
+    { const rf = $('opmRef'); if (rf) rf.innerHTML = refTagsHtml(isJob ? jobIds(jobById(_cur.jobId), _cur.shipId) : caseIds(r), true); }   // 基幹 REF#（2026-12・ユーザー依頼：各画面で REF#）
     $('opmTitle').textContent = isJob ? '☑ 作業の進み具合' : '📦 受注後の業務';
     const pct = sm.total ? Math.round(sm.done / sm.total * 100) : 0;
     $('opmHeadProg').innerHTML = '<span class="opm-bar"><span style="width:' + pct + '%"></span></span><b>' + sm.done + '/' + sm.total + ' 完了</b>';
@@ -2382,6 +2424,7 @@
       h += it('split', '📦 分納に分ける', ' data-pid="' + pidA + '" title="同じ見積の貨物を何回かに分けて出すとき"') + it('regular', '🔁 レギュラーにする（料金固定）', ' data-pid="' + pidA + '" title="料金が固定で繰り返す取引のとき"');
     }
     if (isJob) h += it('openjob', '⚙ 基本情報・料金を編集', ' data-jid="' + esc(_cur.jobId) + '"');
+    if (isJob && !ro && canGrow(jobById(_cur.jobId))) h += it('grow', '🔁 レギュラーに育てる（料金固定）', ' data-jid="' + esc(_cur.jobId) + '" title="同じ取引がくり返すようになったとき。いままでの作業は「便1」に引き継ぎます"');
     if (!ro) h += it('reset', 'ひな形から作り直す…');
     h += it('list', '📦 進行管理で一覧を見る');
     return h;
@@ -2463,6 +2506,7 @@
   window.opsMilestoneData = () => _cur ? msData(_cur.st, todayStr()) : null;
 
   function close() {
+    _navKey = '';
     msClose();
     if ($('opmModal')) $('opmModal').hidden = true;
     const wasJob = _cur && _cur.kind === 'job' ? _cur.jobId : null;
@@ -2770,20 +2814,69 @@
     const sibs = splitsOf(pid);
     const reg = sibs.find(j => j.kind === 'regular');
     if (reg) { if (_cur) close(); openJobFromList(encodeURIComponent(reg.id)); return; }   // もうあるレギュラー＝2 回目からは作業の進み具合
-    if (sibs.length) { toast('ℹ️ この見積はすでに分納（スポット）の進行で管理しています', 'info', 4500); return; }
-    const f = fieldsOf(r), charges = quoteCharges(r);
+    if (sibs.length === 1 && sibs[0].kind === 'spot') { if (_cur) close(); growJob(sibs[0].id); return; }   // 🌱 見積の進行が 1 件だけ＝その進行をレギュラーに育てる
+    if (sibs.length) { toast('ℹ️ この見積は分納 ' + sibs.length + ' 件で管理しています。レギュラーに育てるときは、先に分納を 1 つにまとめてください（行の ⋯「ほかの分納とまとめる」）', 'info', 7000); return; }
+    const f = fieldsOf(r), charges = quoteCharges(r), st0 = savedOf(r), sm0 = st0 ? summary(st0) : null;
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '料金固定のレギュラーにしますか？', okLabel: 'レギュラーにする', lines: [
       '同じ料金で繰り返す取引として、進行「' + baseTitle(r) + '」を作ります。出荷のたびに「便」を足して、便ごとに作業を記録します。',
+      st0 ? '見積で進めていた作業（' + sm0.done + '/' + sm0.total + ' 済み）と基幹 REF# は、「便1（元のスポット）」として引き継ぎます。' : '',
       charges.length ? '見積の売単価 ' + charges.length + ' 行を「請求料金の控え（1 便あたり）」に写します。' : '請求料金の控えは、作ったあとに入れられます。',
-      '月ごとに料金が変わる取引は、毎回見積を作り直してください（レギュラーは料金が固定のときだけ）。'] }) : true;
+      '月ごとに料金が変わる取引は、毎回見積を作り直してください（レギュラーは料金が固定のときだけ）。'].filter(Boolean) }) : true;
     if (!ok) return;
     _splitBusy = true;
     try {
       const d = { dir: f['cond-direction'] || '', mode: f['cond-mode'] || '', route: quoteRouteText(r), note: '', charges, ships: [] };
-      if (f['qf-core-ref']) d.coreId = f['qf-core-ref'];
+      if (st0) {   // 🌱 見積で進めていた 1 回目の出荷＝便1（見積の記録はそのまま残す）
+        d.ships.push(firstShip(st0, f['qf-core-ref'], f['qf-core-ref2'], r.updated_at));
+        d.grewFrom = { from: 'quote', at: new Date().toISOString(), by: me() };
+      } else if (f['qf-core-ref']) d.coreId = f['qf-core-ref'];
       const j = await insertJob({ kind: 'regular', title: baseTitle(r), customer: r.customer || '', preset_id: pid, data: d }); if (!j) return;
-      toast('🔁 レギュラーの進行「' + j.title + '」を作りました', 'success', 3000);
+      toast('🔁 レギュラーの進行「' + j.title + '」を作りました' + (st0 ? '（1 回目の出荷を「便1」に引き継ぎ）' : ''), 'success', 3500);
       moveQuoteMail(pid);   // 🔁 見積のアドレスとチャットもレギュラーの進行へ（2026-12）
+      if (_cur) close();
+      refreshAll(); openJob(encodeURIComponent(j.id));
+    } finally { _splitBusy = false; }
+  }
+  // 🌱 スポットからレギュラーに育てる（2026-12・ユーザーの選択「育てる流れをまとめて直す」）
+  //   元のスポットの記録（チェックリスト・基幹 REF#）は「便1（元のスポット）」に引き継ぐ。日付は締め切りの ETD（無ければ記録の日）。
+  //   ⚡ スポットの進行は、同じ進行のまま種類だけを変える＝案件アドレス・チャット・ワークスペース・手がかりはそのまま。data.grewFrom に印
+  const isoDay = t => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(t || '')); return m ? m[1] : ''; };
+  function firstShip(st, ref1, ref2, when) {
+    const etd = (dlOf(st).find(x => x.k === 'etd' && x.d) || {}).d || '';
+    const sh = { id: newId(), label: '便1', date: etd || isoDay(when) || todayStr(), billed: false, note: '', st: JSON.parse(JSON.stringify(st)), from: 'spot', at: '' };
+    if (ref1) sh.coreId = normId(ref1);
+    if (ref2) sh.coreId2 = normId(ref2);
+    return sh;
+  }
+  const canGrow = j => !!j && j.kind === 'spot' && j.status !== 'archived' && !(j.preset_id && splitsOf(j.preset_id).length > 1);
+  async function growJob(jobId) {
+    const j = jobById(jobId); if (!j) return;
+    if (!canSplit() || _splitBusy) return;
+    if (j.kind !== 'spot') { toast('ℹ️ この進行はもうレギュラーです', 'info', 3000); return; }
+    if (!canGrow(j)) { toast('ℹ️ この見積は分納が 2 件以上あります。先に分納を 1 つにまとめてから育ててください（行の ⋯「ほかの分納とまとめる」）', 'info', 7000); return; }
+    const sm = summary(j.data.st);
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'レギュラーに育てますか？', okLabel: '🔁 レギュラーに育てる', lines: [
+      '「' + (j.title || '') + '」を、同じ料金で繰り返す取引（レギュラー）に変えます。',
+      'いままでの作業（' + sm.done + '/' + sm.total + ' 済み）と基幹 REF# は「便1（元のスポット）」に引き継ぎます。2 回目からは［＋ 便］で足します。',
+      '案件のメールアドレス・チャット・ワークスペース・料金の控えは、そのまま使えます。',
+      '料金が出荷ごとに変わる取引は、毎回見積を作るほうが合います（レギュラーは料金が固定のとき）。'] }) : true;
+    if (!ok) return;
+    _splitBusy = true;
+    try {
+      const d = jobData(j);
+      const sh = firstShip(d.st, d.coreId, d.coreId2, j.created_at);
+      if (d.coreRefAi) {   // 🤖 メールから読んだ印・入れない番号も便1へ
+        const a = d.coreRefAi; sh.refAi = {};
+        [1, 2].forEach(n => { if (a[n] && a[n].v) sh.refAi[n] = a[n]; });
+        if (Array.isArray(a.rej) && a.rej.length) sh.refRej = a.rej.slice(-20);
+      }
+      delete d.coreId; delete d.coreId2; delete d.coreRefAi; delete d.st; delete d.split;
+      d.ships = [sh];
+      d.grewFrom = { from: 'spot', at: new Date().toISOString(), by: me(), title: j.title || '' };
+      const okSave = await saveJob(j.id, { kind: 'regular', status: 'active', data: d });
+      if (!okSave) return;
+      try { const c = client(); if (c && !HIST.missing) c.from('ops_change_log').insert({ target: 'j:' + j.id, kind: 'edit', item: '進行の種類', v_from: 'スポット', v_to: 'レギュラー（便1＝元のスポット）', q: '', src: '' }).then(() => {}, () => {}); } catch (e) { /* 何もしない */ }
+      toast('🔁 「' + (j.title || '') + '」をレギュラーに育てました（いままでの作業は「便1」に）', 'success', 4000);
       if (_cur) close();
       refreshAll(); openJob(encodeURIComponent(j.id));
     } finally { _splitBusy = false; }
@@ -3091,6 +3184,7 @@
       const b = e.target.closest('[data-opt]'); if (!b) return;
       if (b.closest('.opt-rmenu, .opt-hmenu') && b.dataset.opt !== 'rmore' && b.dataset.opt !== 'hmore') { TAB.more = ''; TAB.hmore = false; }
       const a = b.dataset.opt, id = b.dataset.id;
+      if (a === 'list' || a === 'job') _navKey = a + '|' + id;   // チェックリストの［‹］［›］の今の位置
       if (a === 'f') { setF(b.dataset.f); setView('list'); renderTab(); }
       else if (a === 'src') { TAB.src = b.dataset.src; renderTab(); }
       else if (a === 'list') { pendFlush(); opsOpen(id); }
@@ -3127,6 +3221,7 @@
       else if (a === 'ship') afterFlush(() => addShip(id));
       else if (a === 'split') afterFlush(() => splitFromQuote(id));
       else if (a === 'splitmerge') afterFlush(() => mergeSplits(id));
+      else if (a === 'grow') afterFlush(() => growJob(decodeURIComponent(id)));
       else if (a === 'new') openCreate();
       else if (a === 'dash') goDash();
       else if (a === 'reload') { pendFlush(); reload(); }
@@ -3415,7 +3510,7 @@
     else if (TAB.who.indexOf('m:') === 0) { const m = TAB.who.slice(2); list = list.filter(x => whoHas(x, m)); }
     if (TAB.due === 'nodue') list = list.filter(x => !x.sm.nearest);
     const qId = normId(TAB.q);   // 基幹 ID は「ー」「－」などもハイフンにそろえて探す
-    if (q) list = list.filter(x => norm(x.title + ' ' + x.customer + ' ' + idsOf(x).join(' ') + ' ' + (x.st.s || []).map(s => s.l).join(' ')).includes(q) || idsOf(x).some(id => id.includes(qId)));
+    if (q) list = list.filter(x => norm(x.title + ' ' + x.customer + ' ' + idsOf(x, null, true).join(' ') + ' ' + (x.st.s || []).map(s => s.l).join(' ')).includes(q) || idsOf(x, null, true).some(id => id.includes(qId)));
     list = sortRows(list);
     const dlAll = collectDl(all);
     const tile = (k, lbl, n, cls) => '<button type="button" class="opt-tile' + (cls ? ' ' + cls : '') + (n ? '' : ' is-zero') + (TAB.f === k && (TAB.view === 'list' || k === 'active') ? ' is-on' : '') + '" data-opt="f" data-f="' + k + '" aria-pressed="' + (TAB.f === k) + '"><span>' + lbl + '</span><b>' + n + '</b></button>';
@@ -3506,7 +3601,7 @@
       sts.forEach(o => { if (!o.st) return; allDls(o.st).forEach(d => {
         if (!d.d) return;
         const state = dlState(o.st, d, today), lbl = dlLabel(o.st, d);
-        if (q && !norm(x.title + ' ' + x.customer + ' ' + idsOf(x).join(' ') + ' ' + lbl + ' ' + (o.ship ? o.ship.label : '')).includes(q)) return;
+        if (q && !norm(x.title + ' ' + x.customer + ' ' + idsOf(x, o.ship).join(' ') + ' ' + lbl + ' ' + (o.ship ? o.ship.label : '')).includes(q)) return;
         out.push({ x, ship: o.ship, st: o.st, d, state, lbl, gray: state === 'met' || state === 'past' || !!x.sm.all });
       }); });
     });
@@ -3527,7 +3622,7 @@
     const tip = e.lbl + '　' + name + (e.ship ? '　' + (e.ship.label || '') : '') + (e.x.customer ? '　' + e.x.customer : '') + '　' + dlRemain(e.d, e.state, todayStr());
     return '<button type="button" class="' + cls + '" data-opt="dlopen" data-src="' + e.x.src + '" data-id="' + esc(encodeURIComponent(e.x.id)) + '" data-ship="' + esc(e.ship ? e.ship.id : '') + '" title="' + esc(tip) + '">' +
       '<span class="opc-ev-k">' + (e.gray ? '✓ ' : e.state === 'over' ? '⚠ ' : '') + esc(e.lbl) + '</span>' +
-      '<span class="opc-ev-c">' + refTagsHtml(idsOf(e.x)) + esc(name) + (wide && e.ship ? '　' + esc(e.ship.label || '') : '') + '</span>' +
+      '<span class="opc-ev-c">' + refTagsHtml(idsOf(e.x, e.ship)) + esc(name) + (wide && e.ship ? '　' + esc(e.ship.label || '') : '') + '</span>' +
       (wide && e.x.customer ? '<span class="opc-ev-s">' + esc(e.x.customer) + (who && who.who ? '　👤 ' + esc(nameOf(who.who)) : '') + '</span>' : '') + '</button>';
   }
   function calHtml(all, q, today) {
@@ -3652,7 +3747,7 @@
         '<div class="owk-day-b">' + (list.length ? shown.map(e => wkCard(e, today)).join('') +
           (list.length > shown.length ? '<button type="button" class="owk-more" data-opt="wkexp" data-d="' + d + '">＋ ほか ' + (list.length - shown.length) + ' 件</button>' : '') : '<span class="owk-none">予定なし</span>') + '</div></div>';
     }).join('') + '</div>';
-    const nod = all.filter(x => !x.sm.all && !x.sm.nearest && x.sm.next && (!q || norm(x.title + ' ' + x.customer + ' ' + idsOf(x).join(' ') + ' ' + x.sm.next.l).includes(q)));
+    const nod = all.filter(x => !x.sm.all && !x.sm.nearest && x.sm.next && (!q || norm(x.title + ' ' + x.customer + ' ' + idsOf(x, null, true).join(' ') + ' ' + x.sm.next.l).includes(q)));
     if (nod.length) h += '<div class="owk-nodue"><b>期限なし ' + nod.length + '</b><span class="owk-nodue-b">' + nod.slice(0, 8).map(x =>
       '<button type="button" class="owk-chip" data-opt="wkopen" data-src="' + x.src + '" data-id="' + esc(encodeURIComponent(x.id)) + '" data-ship="' + esc(x.sm.curShip ? x.sm.curShip.id : '') + '" data-sid="' + esc(x.sm.next.id || '') + '">' +
         esc((x.sm.curShip ? (x.sm.curShip.label || '便') + '：' : '') + x.sm.next.l) + (x.customer ? ' ・ ' + esc(x.customer) : '') + '</button>').join('') + (nod.length > 8 ? '<span class="owk-chip is-more">ほか ' + (nod.length - 8) + ' 件</span>' : '') + '</span>' +
@@ -3720,12 +3815,23 @@
     if (!best || (skipDate && best.n.x.d === skipDate)) return '';   // 期限の列と同じ日付なら出さない（Design 53）
     return ' <span class="ops-dl is-' + best.n.state + '">📅 ' + esc(stripLeg(dlLabel(best.o.st, best.n.x))) + ' ' + md(best.n.x.d) + '</span>';
   }
-  function idsOf(x) {
+  // ship＝その便（レギュラー）・all＝探すとき用に全部の便の REF# も
+  function idsOf(x, ship, all) {
     if (x.src === 'quote') return caseIds(x.r);
-    return jobIds(x.job);
+    return jobIds(x.job, ship ? ship.id : '', all);
   }
   function caseIds(r) { const f = (r && r.data && r.data.fields) || {}; return [f['qf-core-ref'], f['qf-core-ref2']].map(normId).filter(Boolean); }
-  function jobIds(j) { const d = (j && j.data) || {}; return [d.coreId, d.coreId2].map(normId).filter(Boolean); }
+  // 🔁 レギュラーは便ごとに基幹 REF# を持つ（2026-12・sh.coreId／coreId2）。便を指定しなければ「いまの便」、便に無ければ取引全体（data.coreId）
+  const shipIds = sh => sh ? [sh.coreId, sh.coreId2].map(normId).filter(Boolean) : [];
+  function jobIds(j, shipId, all) {
+    const d = (j && j.data) || {}, base = [d.coreId, d.coreId2].map(normId).filter(Boolean);
+    if (!j || j.kind !== 'regular') return base;
+    const ships = d.ships || [];
+    if (all) return [...new Set(ships.reduce((a, sh) => a.concat(shipIds(sh)), []).concat(base))];
+    const sh = shipId ? ships.find(x => x.id === shipId) : (regularInfo(j).cur || null);
+    const v = shipIds(sh);
+    return v.length ? v : base;
+  }
   // 基幹 REF# の札（🗓 月・🌳 系譜・作業の進み具合の見出し・案件チャットの見出し・2026-12）。往復は 2 つ並べる。
   //   empty＝まだ無いとき「REF# 未入力」を薄く出す（月のカレンダーは狭いので出さない）
   function refTagsHtml(ids, empty) {
@@ -3845,7 +3951,19 @@
     const mk = refMarkOf(kind, id, L.n, L.val);
     return mk ? '<span class="o-refai" title="' + esc('メールから自動で入れた番号です（確認待ち）。' + (mk.subj ? '件名：' + mk.subj : '')) + '">🤖</span>' : '';
   }
+  // 🔁 レギュラーは「いまの便」の REF#（便ごとに持つ・2026-12）。入れるのは［⚙ 基本情報・料金］の便の欄
+  function regMetaRef(x) {
+    const j = x.job, cur = regularInfo(j).cur; if (!cur) return null;
+    const legs = shipLegs(j, cur); if (!legs.some(L => L.val) && (j.data.coreId || j.data.coreId2)) return null;   // 以前のレギュラー（取引全体の番号だけ）は今までどおり
+    const lb0 = cur.label ? '（' + cur.label + '）' : '（いまの便）';
+    return legs.map(L => {
+      const lb = L.label ? L.label + ' ' : '';
+      if (L.val) return ' · <span class="opt-meta-ref" title="' + esc('いまの便' + lb0 + 'の基幹 REF#') + '">' + esc(lb) + 'REF# ' + esc(normId(L.val)) + '</span>' + (cur.refAi && cur.refAi[L.n] && normId(cur.refAi[L.n].v) === normId(L.val) ? '<span class="o-refai" title="メールから自動で入れた番号です（確認待ち）">🤖</span>' : '') + cpMarkHtml(L.val);
+      return ' · <span class="opt-meta-ref is-empty" title="いまの便の REF# は［開く］→ 見出しの ⚙ の便の欄で入れます">' + esc(lb) + 'REF# 未入力' + esc(lb0) + '</span>';
+    }).join('');
+  }
   function metaRef(x) {
+    if (x.src === 'regular') { const v = regMetaRef(x); if (v !== null) return v; }
     const kind = refKind(x), legs = idLegs(kind, x.id); if (!legs.length) return '';
     if (legs.some(L => TAB.refEdit === refKey(x, L.n))) return '<span class="opt-meta-ref is-edit">' + refHtml(x) + '</span>';
     const ro = idReadOnly(kind, x.id), idA = esc(encodeURIComponent(x.id));
@@ -3887,11 +4005,12 @@
     return '<span class="opt-rmore-w"><button type="button" class="opt-btn opt-btn-ico opt-rmore" data-opt="rmore" data-k="' + esc(k) + '" aria-haspopup="menu" aria-expanded="' + on + '" title="そのほかの操作" aria-label="そのほかの操作">⋯</button>' +
       (on ? '<span class="opt-rmenu" role="menu">' + (items.filter(Boolean).join('') || '<span class="opt-rmenu-none">ほかの操作はありません</span>') + '</span>' : '') + '</span>';
   }
-  const refMenuItem = x => { const kind = refKind(x), L = idLegs(kind, x.id).find(v => !v.val); if (!L || idReadOnly(kind, x.id)) return '';
+  const refMenuItem = x => { if (x.src === 'regular') return ''; const kind = refKind(x), L = idLegs(kind, x.id).find(v => !v.val); if (!L || idReadOnly(kind, x.id)) return '';
     return '<button type="button" role="menuitem" data-opt="refedit" data-kind="' + kind + '" data-id="' + esc(encodeURIComponent(x.id)) + '" data-n="' + L.n + '">✎ REF# を入れる' + (L.label ? '（' + esc(L.label) + '）' : '') + '</button>'; };
   function rowHtml(x, today, child) {
     const sm = x.sm, id = esc(encodeURIComponent(x.id));
-    const badge = '<span class="opt-kind opt-kind-' + x.src + '">' + KIND_LBL[x.src].replace(/^\S+\s/, '') + '</span>';
+    const badge = '<span class="opt-kind opt-kind-' + x.src + '">' + KIND_LBL[x.src].replace(/^\S+\s/, '') + '</span>' +
+      (x.src === 'regular' && x.job.data.grewFrom ? '<span class="opt-grew" title="スポットから育ったレギュラー（1 回目の出荷は「便1」）">🌱</span>' : '');
     const d = sm.all ? '' : sm.nearest, tone = d && d < today ? ' is-over' : d && d <= addDays(today, 1) ? ' is-soon' : '';
     const cls = 'opt-row' + (child ? ' is-child' : '') + (sm.all ? ' is-all' : '') + (sm.overdue ? ' has-over' : '') + tone;
     const nextBtn = (act, lock) => !sm.all && sm.next && !lock ? '<button type="button" class="opt-btn opt-btn-ok" data-opt="' + act + '" data-id="' + id + '" title="「' + esc(sm.next.l) + '」を完了にする（5 秒は元に戻せます）"><span class="opt-l-long">✓ 次を完了</span><span class="opt-l-short">✓ 次</span></button>' : '';
@@ -3916,7 +4035,8 @@
         '<button type="button" class="opt-btn opt-a2" data-opt="job" data-id="' + id + '" title="作業の進み具合（チェックリスト）を開く">開く</button>' +
         rowMenu(x, [j.kind === 'regular' && !sm.all && sm.next ? '<button type="button" role="menuitem" data-opt="jnext" data-id="' + id + '">✓ 次を完了（' + esc(sm.next.l) + '）</button>' : '',
           j.preset_id && linkQ ? '<button type="button" role="menuitem" data-opt="quote" data-id="' + esc(encodeURIComponent(j.preset_id)) + '">💼 見積を開く</button>' : '', refMenuItem(x),
-          j.kind === 'spot' && j.preset_id && j.data.split && splitsOf(j.preset_id).length > 1 && !idReadOnly('job', j.id) ? '<button type="button" role="menuitem" data-opt="splitmerge" data-id="' + id + '">📦 ほかの分納とまとめる（合わせ出荷）</button>' : '']) +
+          j.kind === 'spot' && j.preset_id && j.data.split && splitsOf(j.preset_id).length > 1 && !idReadOnly('job', j.id) ? '<button type="button" role="menuitem" data-opt="splitmerge" data-id="' + id + '">📦 ほかの分納とまとめる（合わせ出荷）</button>' : '',
+          canGrow(j) && !idReadOnly('job', j.id) ? '<button type="button" role="menuitem" data-opt="grow" data-id="' + id + '">🔁 レギュラーに育てる（料金固定）</button>' : '']) +
       '</div></li>' + undoHtml(x);
   }
   function quickDone(idAttr, btn) {
@@ -4048,6 +4168,8 @@
       else if (a === 'cdel') chargeDel(i);
       else if (a === 'shipadd') addShip(encodeURIComponent(_job));
       else if (a === 'shipdel') shipDel(b.dataset.ship);
+      else if (a === 'shiprefundo') shipRefSave(_job, b.dataset.ship, +b.dataset.n || 1, '', true);
+      else if (a === 'grow') growJob(_job);
       else if (a === 'mkquote') makeQuote(_job);
       else if (a === 'openq') { const j = jobById(_job); if (j && j.preset_id) { closeJob(); openQuote(encodeURIComponent(j.preset_id)); } }
       else if (a === 'unlink') unlinkQuote();
@@ -4072,6 +4194,7 @@
         c[t.dataset.k] = (t.dataset.k === 'qty' || t.dataset.k === 'price') ? (t.value === '' ? '' : parseFloat(t.value) || 0) : t.value.trim();
         saveJob(j.id, { data: d });
       } else if (t.dataset.ojS !== undefined) {
+        if (t.dataset.k === 'coreId' || t.dataset.k === 'coreId2') { shipRefSave(j.id, t.dataset.ojS, t.dataset.k === 'coreId2' ? 2 : 1, t.value); return; }
         const d = jobData(j), sh = d.ships.find(x => x.id === t.dataset.ojS); if (!sh) return;
         const k = t.dataset.k; sh[k] = k === 'billed' ? t.checked : t.value.trim();
         saveJob(j.id, { data: d });
@@ -4111,7 +4234,8 @@
     $('ojTitle').textContent = KIND_LBL[j.kind] + '　' + (j.title || '');
     $('ojSub').textContent = (j.status === 'done' ? '✅ 完了　' : '') + '作成 ' + nameOf(j.created_by) + (j.updated_at ? '・更新 ' + whenText(j.updated_at) : '');
     const today = todayStr(), d = j.data;
-    let h = '<section class="oj-sec"><h3>基本</h3><div class="oj-grid">' +
+    let h = j.kind === 'regular' && d.grewFrom ? '<p class="oj-grew">🌱 <b>' + (d.grewFrom.from === 'quote' ? '見積で始めたスポット' : '⚡ スポット') + 'から育ったレギュラー</b>（' + esc(md(isoDay(d.grewFrom.at)) || '') + ' に切り替え・' + esc(nameOf(d.grewFrom.by)) + '）。1 回目の出荷は「便1（元のスポット）」です。</p>' : '';
+    h += '<section class="oj-sec"><h3>基本</h3><div class="oj-grid">' +
       '<label class="oj-f oj-f-wide"><span>名前</span><input type="text" data-oj-f="title" maxlength="80" value="' + esc(j.title) + '"></label>' +
       '<label class="oj-f"><span>お客様</span><input type="text" data-oj-f="customer" maxlength="80" list="ojCustList" value="' + esc(j.customer || '') + '"></label>' +
       '<label class="oj-f"><span>区間</span><input type="text" data-oj-f="route" maxlength="80" placeholder="例：TOKYO → SHANGHAI" value="' + esc(d.route || '') + '"></label>' +
@@ -4144,18 +4268,22 @@
           return '<li class="oj-ship' + (sm.all ? ' is-all' : '') + (sm.overdue ? ' has-over' : '') + '">' +
             '<input type="text" class="oj-ship-l" data-oj-s="' + esc(sh.id) + '" data-k="label" maxlength="40" value="' + esc(sh.label || '') + '" aria-label="便の名前">' +
             '<input type="date" data-oj-s="' + esc(sh.id) + '" data-k="date" value="' + esc(sh.date || '') + '" aria-label="出荷日">' +
+
             '<span class="opt-prog"><span class="ops-segs" aria-hidden="true">' + segsHtml(sh.st, today) + '</span><b>' + sm.done + '/' + sm.total + '</b></span>' +
             '<span class="oj-ship-next">' + nextHtml(sm, today) + (sh.billed && !sm.done && sm.total && sh.date && sh.date < today ? ' <span class="oj-ship-unrec" title="請求済みの過去の便ですが、作業のチェックが 1 つも入っていません">作業が未記録</span>' : '') + '</span>' +
             '<label class="oj-billed"><input type="checkbox" data-oj-s="' + esc(sh.id) + '" data-k="billed"' + (sh.billed ? ' checked' : '') + '> 請求済み</label>' +
             '<button type="button" class="opm-btn" data-oj="steps" data-ship="' + esc(sh.id) + '">☑ チェックリスト</button>' +
-            '<button type="button" class="oj-icon" data-oj="shipdel" data-ship="' + esc(sh.id) + '" title="この便を消す">✕</button></li>';
+            '<button type="button" class="oj-icon" data-oj="shipdel" data-ship="' + esc(sh.id) + '" title="この便を消す">✕</button>' +
+            '<span class="oj-ship-meta">' + shipRefHtml(j, sh) + (sh.from === 'spot' ? '<span class="oj-ship-from" title="スポットだったときの記録を、この便に引き継ぎました">🌱 元のスポット</span>' : '') + '</span></li>';
         }).join('') + '</ul>' : '<p class="oj-empty">まだ便がありません。出荷が決まったら［＋ 便を追加］で足してください（作業のひな形が付きます）。</p>') +
         (j.status === 'done' ? '' : '<div class="oj-crow-foot"><button type="button" class="opm-btn" data-oj="shipadd">＋ 便を追加</button></div>') + '</section>';
     } else {
       const sm = summary(d.st), pct = sm.total ? Math.round(sm.done / sm.total * 100) : 0;
       h += '<section class="oj-sec"><h3>☑ 作業の進み具合</h3><div class="opm-prog"><div class="opm-bar"><span style="width:' + pct + '%"></span></div><b>' + sm.done + ' / ' + sm.total + ' 完了</b>' +
-        '<span class="oj-ship-next">' + nextHtml(sm, today) + '</span><button type="button" class="opm-btn" data-oj="steps">☑ チェックリストを開く</button></div></section>';
+        '<span class="oj-ship-next">' + nextHtml(sm, today) + '</span><button type="button" class="opm-btn" data-oj="steps">☑ チェックリストを開く</button></div>' +
+        (canGrow(j) ? '<div class="oj-grow"><span>同じ取引がくり返すようになったら：</span><button type="button" class="opm-btn" data-oj="grow" title="いままでの作業と REF# は「便1」に引き継ぎ、アドレス・チャットはそのまま">🔁 レギュラーに育てる（料金固定）</button></div>' : '') + '</section>';
     }
+    if (j.kind === 'regular') h += '<p class="oj-hint oj-reg-idnote">🔁 レギュラーの基幹 REF# は、上の 🚢 便の行（# の欄）に便ごとに入れます。下の欄は取引全体で使う番号があるときだけ（ふつうは空のままで大丈夫です）。</p>';
     h += idSecHtml('job', j.id);
     // 見積との紐付け
     const q = j.preset_id ? rowById(j.preset_id) : null;
@@ -4196,7 +4324,7 @@
   async function addShip(idAttr) {
     const j = jobById(decodeURIComponent(idAttr)); if (!j || j.kind !== 'regular') return;
     const d = jobData(j), t = new Date();
-    const sh = { id: newId(), label: (t.getMonth() + 1) + '/' + t.getDate() + ' 便', date: todayStr(), billed: false, note: '', st: fromTemplate(jobTplData(j)) };
+    const sh = { id: newId(), label: (t.getMonth() + 1) + '/' + t.getDate() + ' 便', date: todayStr(), billed: false, note: '', st: fromTemplate(jobTplData(j)), at: t.toISOString() };
     d.ships.push(sh);
     if (await saveJob(j.id, { data: d })) toast('🚢 「' + sh.label + '」を足しました（名前・日付は変えられます）', 'success', 3000);
   }
@@ -4306,8 +4434,24 @@
     return [{ n: 1, label: '', dir: dirs[0], val: vals[0] }];
   }
   // 同じ ID を使っているほかの案件・進行（見積に紐づいた進行どうしは同じ取引なので除く）
-  function idOwner(v, kind, id, n) {
+  //   kind 'ship'＝レギュラーの便（id＝進行 id・ship＝便 id）。同じ進行の取引全体の番号・見積とは重なってよい
+  function idOwner(v, kind, id, n, ship) {
+    if (kind === 'ship') {
+      const j0 = jobById(id);
+      for (const j of JOBS.list) for (const sh of (j.kind === 'regular' && j.data.ships) || []) for (const [m, x] of [[1, sh.coreId], [2, sh.coreId2]]) {
+        if (normId(x) !== v || (j.id === id && sh.id === ship && m === n)) continue;
+        return j.id === id ? '同じ取引の「' + (sh.label || '便') + '」' : '進行「' + (j.title || '') + '」の「' + (sh.label || '便') + '」';
+      }
+      for (const r of rowsAll()) { const f = (r.data && r.data.fields) || {}; if (j0 && j0.preset_id === r.id) continue; if ([f['qf-core-ref'], f['qf-core-ref2']].some(x => normId(x) === v)) return '見積「' + (caseTitle(r) || r.id) + '」'; }
+      for (const j of JOBS.list) { if (j.id === id) continue; if ([j.data.coreId, j.data.coreId2].some(x => normId(x) === v)) return '進行「' + (j.title || '') + '」'; }
+      return '';
+    }
     const self = kind === 'job' ? jobById(id) : null;
+    for (const j of JOBS.list) for (const sh of (j.kind === 'regular' && j.data.ships) || []) {   // 🔁 レギュラーの便の番号
+      if (![sh.coreId, sh.coreId2].some(x => normId(x) === v)) continue;
+      if ((kind === 'job' && j.id === id) || (kind === 'case' && j.preset_id === id)) continue;
+      return '進行「' + (j.title || '') + '」の「' + (sh.label || '便') + '」';
+    }
     for (const r of rowsAll()) {
       const f = (r.data && r.data.fields) || {};
       for (const [m, x] of [[1, f['qf-core-ref']], [2, f['qf-core-ref2']]]) {
@@ -5378,6 +5522,51 @@
     }
     return plan;
   }
+  // ---------- 🔁 レギュラーの便ごとの基幹 REF#（2026-12）----------
+  //   便＝sh.coreId（往復の復路は coreId2）。🤖 メールから入れた印は sh.refAi＝{1:{v,mid,how,from,subj,at},2:…}・入れない番号は sh.refRej
+  function shipLegs(j, sh) {
+    const dir = (j && j.data && j.data.dir) || '', dirs = legDirs(dir);
+    if (isRound(dir)) return [{ n: 1, label: '往路', dir: dirs[0], val: (sh && sh.coreId) || '' }, { n: 2, label: '復路', dir: dirs[1], val: (sh && sh.coreId2) || '' }];
+    return [{ n: 1, label: '', dir: dirs[0], val: (sh && sh.coreId) || '' }];
+  }
+  // 便より前のメール（sh.at より前）は読まない（前の便の話のため）。便1（元のスポット）は at が空＝前のメールも読む
+  async function shipRefAuto(w, row, ids) {
+    const j = jobById(w.id); if (!j || j.kind !== 'regular') return false;
+    const d = jobData(j), sh = d.ships.find(x => x.id === w.ship); if (!sh) return false;
+    if (sh.at && row.created_at && String(row.created_at) < String(sh.at)) return false;
+    const rej = new Set((sh.refRej || []).map(normId)), ml = row.mail || {};
+    let wrote = 0;
+    for (const L of shipLegs(j, sh)) {
+      if (normId(L.val)) continue;
+      const c = ids.filter(v => !rej.has(v) && (!L.dir || !idDir(v) || idDir(v) === L.dir) && !idOwner(v, 'ship', j.id, L.n, sh.id) && ![sh.coreId, sh.coreId2].some(x => normId(x) === v));
+      if (c.length !== 1) continue;
+      sh[L.n === 2 ? 'coreId2' : 'coreId'] = c[0];
+      sh.refAi = Object.assign({}, sh.refAi, { [L.n]: { v: c[0], mid: row.id, how: row.kind === 'sent' ? 'sent' : 'mail', from: ml.name || ml.from || '', subj: String(ml.subject || '').slice(0, 120), at: row.created_at || '' } });
+      wrote++;
+    }
+    return wrote ? saveJob(j.id, { data: d }) : false;
+  }
+  async function shipRefSave(jobId, shipId, n, raw, undo) {
+    const j = jobById(jobId); if (!j) return;
+    let v = undo ? '' : idMask(raw, true); if (idBlank(v)) v = '';
+    const d = jobData(j), sh = d.ships.find(x => x.id === shipId); if (!sh) return;
+    const k = n === 2 ? 'coreId2' : 'coreId', old = normId(sh[k]), L = shipLegs(j, sh).find(x => x.n === n) || {};
+    if (v === old) { renderJob(); return; }
+    if (v && ID_RE && !ID_RE.test(v)) { toast('⚠️ 番号の形が違います（例：' + (ID_EX || '') + '。輸入は先頭が IMP）', 'warn', 5000); renderJob(); return; }
+    if (v && L.dir && idDir(v) && idDir(v) !== L.dir) { toast('⚠️ この欄は' + DIR_LBL[L.dir] + 'です。番号の先頭は ' + (L.dir === 'export' ? 'EXP' : 'IMP') + ' になるはずです', 'warn', 5000); renderJob(); return; }
+    if (v) { const o = idOwner(v, 'ship', jobId, n, shipId); if (o) { toast('⚠️ この REF# は ' + o + ' で使われています', 'warn', 5000); renderJob(); return; } }
+    sh[k] = v;
+    if (sh.refAi && sh.refAi[n]) { if (!v && old) sh.refRej = [...new Set((sh.refRej || []).concat(old))].slice(-20); delete sh.refAi[n]; }
+    if (await saveJob(jobId, { data: d })) toast(undo ? '↩ メールから入れた REF# を外しました' : v ? '🆔 「' + (sh.label || '便') + '」の REF# を保存しました' : 'REF# を消しました', 'success', 2500);
+  }
+  function shipRefHtml(j, sh) {
+    return '<span class="oj-ship-refs">' + shipLegs(j, sh).map(L => {
+      const ai = sh.refAi && sh.refAi[L.n] && L.val && normId(sh.refAi[L.n].v) === normId(L.val) ? sh.refAi[L.n] : null;
+      return '<label class="oj-ship-ref' + (ai ? ' is-ai' : '') + '" title="この便の基幹 REF#' + (L.label ? '（' + L.label + '）' : '') + '・例 ' + esc(idExFor(L.dir)) + '"><i>#</i>' +
+        '<input type="text" data-oj-s="' + esc(sh.id) + '" data-k="' + (L.n === 2 ? 'coreId2' : 'coreId') + '" maxlength="20" autocomplete="off" spellcheck="false" placeholder="' + (L.label ? L.label + ' ' : '') + 'REF#" value="' + esc(L.val) + '" aria-label="この便の基幹 REF#' + (L.label ? '（' + L.label + '）' : '') + '"></label>' +
+        (ai ? '<span class="o-refai" title="' + esc('メール' + (ai.from ? '（' + ai.from + '）' : '') + (ai.subj ? '「' + ai.subj + '」' : '') + 'から読んで入れました（確認待ち）') + '">🤖</span><button type="button" class="opm-link oj-ship-refundo" data-oj="shiprefundo" data-ship="' + esc(sh.id) + '" data-n="' + L.n + '">元に戻す</button>' : '');
+    }).join('') + '</span>';
+  }
   async function refLoad(targets) {
     const c = client(); if (!c || !targets.length) return [];
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
@@ -5391,7 +5580,14 @@
     try {
       const want = new Map();   // target → { kind, id }
       rowsAll().forEach(r => { if (isTarget(r) && idLegs('case', r.id).some(L => !normId(L.val))) want.set('q:' + r.id, { kind: 'case', id: r.id }); });
-      JOBS.list.forEach(j => { if (j.status !== 'archived' && idLegs('job', j.id).some(L => !normId(L.val))) want.set('j:' + j.id, { kind: 'job', id: j.id }); });
+      JOBS.list.forEach(j => {
+        if (j.status === 'archived') return;
+        if (j.kind === 'regular') {   // 🔁 レギュラー：いまの便の REF# が空なら、その便へ（2026-12）
+          const cur = regularInfo(j).cur; if (cur && shipLegs(j, cur).some(L => !normId(L.val))) want.set('j:' + j.id, { kind: 'reg', id: j.id, ship: cur.id });
+          return;
+        }
+        if (idLegs('job', j.id).some(L => !normId(L.val))) want.set('j:' + j.id, { kind: 'job', id: j.id });
+      });
       if (!want.size) return 0;
       const rows = await refLoad([...want.keys()]);
       for (const row of rows) {
@@ -5400,6 +5596,7 @@
         if (w.kind === 'case' && typeof window.cloudIsLockedByOther === 'function' && window.cloudIsLockedByOther(w.id)) continue;
         const ml = row.mail || {}, ids = refsInMail(ml.subject, row.body);
         if (!ids.length) continue;
+        if (w.kind === 'reg') { if (await shipRefAuto(w, row, ids)) n++; continue; }
         for (const p of refPlan(w.kind, w.id, ids)) {
           const mark = { v: p.v, mid: row.id, how: row.kind === 'sent' ? 'sent' : 'mail', from: ml.name || ml.from || '', subj: String(ml.subject || '').slice(0, 120), at: row.created_at || '' };
           const ok = await refWrite(w.kind, w.id, p.n, p.v, mark, null, '🤖 基幹 REF#' + (p.label ? '（' + p.label + '）' : '') + 'を、メール' + (mark.from ? '（' + mark.from + '）' : '') + 'から「' + p.v + '」と読んで入れました');
@@ -5604,6 +5801,7 @@
   //   ②紐づけた進行が無く、案件のチェックリスト（qf-ops）を始めていて、すべて済み。
   function caseComplete(r) {
     if (!r || statusOf(r) !== '受注') return false;
+    if (isWonPast(r)) return true;   // 📜 過去の受注は終わった仕事
     const j = JOBS.list.find(x => x.preset_id && x.preset_id === r.id);
     if (j) return j.status === 'done' || (j.kind === 'spot' && !!(j.data.st && summary(j.data.st).all));
     const sv = savedOf(r);
@@ -5849,7 +6047,7 @@
   // いまのチェックリストの案件の管理番号（顧客カルテの「案件」に入れる）
   function curRef() {
     if (!_cur) return '';
-    if (_cur.kind === 'job') { const j = jobById(_cur.jobId); if (!j) return ''; const r = j.preset_id ? rowById(j.preset_id) : null; return (r && refOf(r)) || (j.data && j.data.coreId) || ''; }
+    if (_cur.kind === 'job') { const j = jobById(_cur.jobId); if (!j) return ''; const r = j.preset_id ? rowById(j.preset_id) : null; return (j.kind === 'regular' ? jobIds(j, _cur.shipId)[0] : '') || (r && refOf(r)) || (j.data && j.data.coreId) || ''; }
     return refOf(rowById(_cur.id));
   }
   window.opsImportApi = {
@@ -5907,6 +6105,36 @@
   window.opsOpenJob = openJob;
   window.opsCreateJob = openCreate;
   window.opsReloadJobs = () => loadJobs(true);
+  window.opsLoadJobs = () => loadJobs(false);
+  // 🪪 お客様カード（2026-12）：そのお客様の進行（見積から始めた案件・見積なしの進行）の数・期限切れの作業・イレギュラーの作業
+  //   読み込み済みのものだけで数える（JOBS がまだなら null）。名前は別名もふくめて同じかどうかで見る。
+  window.opsCustomerSummary = function (name) {
+    if (!name || !JOBS.loaded) return null;
+    const same = (a, b) => (typeof window.nameSame === 'function' ? window.nameSame('customer', a, b) : String(a).trim().toLowerCase() === String(b).trim().toLowerCase());
+    const today = todayStr();
+    const all = collect().filter(x => x.customer && same(x.customer, name));
+    let overdue = 0, overdueCases = 0, late = 0, doneDue = 0;
+    const irr = [];
+    all.forEach(x => {
+      const sts = x.src === 'regular' ? (x.job.data.ships || []).map(sh => sh.st).filter(Boolean) : [x.st];
+      let ov = 0;
+      sts.forEach(st => (st.s || []).forEach(s => {
+        if (!s.d && s.due && s.due < today) ov++;
+        if (s.d && s.due) { doneDue++; if (s.at && String(s.at).slice(0, 10) > s.due) late++; }
+        if (s.k === 'irr') irr.push({ l: s.l || '', ir: s.ir || '', done: !!s.d, at: s.ia || s.at || '', title: x.title, key: x.key });
+      }));
+      overdue += ov; if (ov) overdueCases++;
+    });
+    irr.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const act = all.filter(x => !x.sm.all);
+    return {
+      cases: all.length, active: act.length, done: all.length - act.length,
+      noQuote: all.filter(x => x.src !== 'quote' && !(x.job && x.job.preset_id)).length,
+      overdue, overdueCases, late, doneDue, irr, irrOpen: irr.filter(i => !i.done).length,
+      list: act.slice().sort((a, b) => (b.sm.overdue - a.sm.overdue) || String(a.sm.nearest || '9').localeCompare(String(b.sm.nearest || '9'))).slice(0, 6)
+        .map(x => ({ key: x.key, title: x.title, overdue: x.sm.overdue, irrOpen: x.sm.irrOpen || 0, next: x.sm.next ? x.sm.next.l : '', done: x.sm.done, total: x.sm.total })),
+    };
+  };
   window.opsTemplateKeys = tplKeysOf;   // 試験・ほかの機能から
   window.opsAutoSync = () => autoSync(true);
   window.opsAutoApply = autoApply;   // 試験用

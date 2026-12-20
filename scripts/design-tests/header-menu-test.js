@@ -25,18 +25,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(2500);
     const vis = s => p.evaluate(s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return r.width > 0 && r.height > 0 && c.display !== 'none' && c.visibility !== 'hidden'; }, s);
     const L = loggedIn ? '[ログイン中] ' : '[未ログイン] ';
-    ok(L + '☰ が見える', await vis('#hdrMenuBtn'));
-    ok(L + 'ヘッダーに並んだままのリンクはない／☰ にはデザインだけ（ご意見の 3 つは「❓ 困ったとき」へ移った）', await p.evaluate(() => !document.querySelector('.header > a.hdr-roadmap') && document.querySelectorAll('#hdrMenuPanel a.hdr-roadmap:not(#hdrEditorV2Btn)').length === 1 && !!document.querySelector('#hdrMenuPanel #hdrDesignBtn') && !document.querySelector('#hdrMenuPanel #hdrBugReportsBtn, #hdrMenuPanel #hdrIdeasBtn')));
-    ok(L + '☰ の見出しは「表示」「画面の切替」（「ご意見」は無い）／title は「表示・画面の切替」', await p.evaluate(() => { const t = [...document.querySelectorAll('#hdrMenuPanel .hdr-panel-label')].map(e => e.textContent.trim()); return t.includes('表示') && t.includes('画面の切替') && !t.some(x => /ご意見/.test(x)) && document.getElementById('hdrMenuBtn').title === '表示・画面の切替'; }));
+    // 2026-12 シンプル化：☰ をやめ、中の「🎨 デザイン」はアカウント ▾ の「表示」へ移した
+    ok(L + '☰ は無い', !(await p.$('#hdrMenuBtn')));
+    ok(L + 'ヘッダーに並んだままのリンクはない／🎨 デザインはアカウント ▾ の中', await p.evaluate(() => !document.querySelector('.header > a.hdr-roadmap') && !!document.querySelector('#hdrAcctPanel #hdrDesignBtn')));
     ok(L + '「ご意見」の 3 つは「❓ 困ったとき」のカードの中（id・onclick そのまま）', await p.evaluate(() => ['hdrBugReportsBtn', 'hdrIdeasBtn'].every(id => { const a = document.getElementById(id); return a && a.closest('#fbHelpCard') && /switchCategory\('bugreports'\)/.test(a.getAttribute('onclick') || ''); }) && !!document.querySelector('#fbHelpCard a.hdr-roadmap[href="roadmap.html"]')));
-    ok(L + 'パネルは閉じている', !(await vis('#hdrMenuPanel')));
-    await p.click('#hdrMenuBtn'); await p.waitForTimeout(150);
-    ok(L + '☰ を押すと 2 つの項目（デザイン・画面の切替）が出る', await vis('#hdrMenuPanel') && await p.$$eval('#hdrMenuPanel a.hdr-roadmap', els => els.length === 2 && els.every(e => e.getBoundingClientRect().height >= 40)));
-    if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'hdr-menu-' + (th || 'industry') + (loggedIn ? '-in' : '-out') + '.png'), clip: { x: 0, y: 0, width: +(process.env.W || 1300), height: 360 } });
-    ok(L + 'デザインが開ける', await (async () => { await p.click('#hdrDesignBtn'); await p.waitForTimeout(400); return !(await vis('#hdrMenuPanel')); })());
-    await p.keyboard.press('Escape'); await p.evaluate(() => document.querySelectorAll('[id*="esign"].open, .design-sw-overlay').forEach(e => e.remove()));
-    await p.click('#hdrMenuBtn'); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
-    ok(L + 'Esc で閉じる', !(await vis('#hdrMenuPanel')));
     if (loggedIn) {
       // スマホ（〜600px）は名前を出さず丸いアバターだけ（2026-12・ui-apply-2.css）
       if (+(process.env.W || 1300) <= 600) ok(L + 'スマホ：アカウントは丸いアバターだけ（名前・▾ は出さない）', await vis('#hdrAcctBtn') && await vis('#hdrCloudAvatar') && !(await vis('#hdrAcctBtn #hdrCloudName')));
@@ -46,9 +38,14 @@ const http = require('http'), fs = require('fs'), path = require('path');
       await p.click('#hdrAcctBtn'); await p.waitForTimeout(150);
       ok(L + '▾ を押すとプロフィール・チーム管理・ログアウト', await vis('#hdrAcctPanel') && await vis('#hdrAcctPanel .hdr-acct-who') && await vis('#hdrCloudLogout') && /プロフィール/.test(await p.textContent('#hdrAcctPanel .hdr-acct-who')));
       ok(L + '管理者にはチーム管理が出る', await vis('#hdrUserMgrBtn'));
-      ok(L + '☰ を押すとアカウントは閉じる（同時に 1 つ）', await (async () => { await p.click('#hdrMenuBtn'); await p.waitForTimeout(100); return !(await vis('#hdrAcctPanel')) && await vis('#hdrMenuPanel'); })());
+      ok(L + '▾ の中に「表示」の見出しと 🎨 デザイン（ログアウトは最後）', await vis('#hdrAcctViewLabel') && await vis('#hdrDesignBtn') && await p.evaluate(() => { const k = [...document.getElementById('hdrAcctPanel').children].filter(e => e.offsetParent); return k[k.length - 1].id === 'hdrCloudLogout'; }));
+      ok(L + 'デザインが開ける（押すとパネルは閉じる）', await (async () => { await p.click('#hdrDesignBtn'); await p.waitForTimeout(400); return !(await vis('#hdrAcctPanel')); })());
+      await p.keyboard.press('Escape'); await p.evaluate(() => document.querySelectorAll('[id*="esign"].open, .design-sw-overlay').forEach(e => e.remove()));
+      await p.click('#hdrAcctBtn'); await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+      ok(L + 'Esc で閉じる', !(await vis('#hdrAcctPanel')));
+      await p.click('#hdrAcctBtn'); await p.waitForTimeout(100);
       await p.mouse.click(10, 500); await p.waitForTimeout(100);
-      ok(L + '外側クリックで閉じる', !(await vis('#hdrMenuPanel')));
+      ok(L + '外側クリックで閉じる', !(await vis('#hdrAcctPanel')));
       if (process.env.OUT) { await p.click('#hdrAcctBtn'); await p.waitForTimeout(150); await p.screenshot({ path: path.join(process.env.OUT, 'hdr-acct-' + (th || 'industry') + '.png'), clip: { x: 0, y: 0, width: +(process.env.W || 1300), height: 360 } }); }
     } else ok(L + 'ログインのボタンが見える（文言は「ログイン」・押す動作は従来どおり）', await vis('#hdrCloudLogin') && /ログイン/.test(await p.textContent('#hdrCloudLogin')) && /cloudLogin\(\)/.test(await p.getAttribute('#hdrCloudLogin', 'onclick')));
     ok(L + '横にはみ出さない', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

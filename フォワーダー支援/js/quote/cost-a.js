@@ -278,13 +278,19 @@
       [tr.classList.contains('row-pending') ? '要調査を外す' : '🔍 要調査にする', () => tr.querySelector('.row-pending-btn')?.click()],
       [tr.classList.contains('row-hidden-quote') ? '見積書に出す' : '見積書に出さない', () => tr.querySelector('.row-hidequote-btn')?.click()],
       ['＋ 直下に行を追加', () => tr.querySelector('.row-add-btn')?.click()],
+      // 行の詳細を開いて 1 つ押して閉じる、をしていたものを［⋯］からも（記録で約 60 回・2026-12）
+      ...[['.cond-charge-btn', '必要時のみ請求にする', '必要時のみ請求'], ['.ref-info-btn', '参考にする（合計に入れない）', '参考'], ['.actual-cost-btn', '実費にする', '実費']].filter(([c]) => tr.querySelector(c)).map(([c, off, t]) => {
+        const on = tr.querySelector(c).classList.contains('is-on');
+        return [(on ? '✓ ' + t + '（外す）' : off), () => tr.querySelector(c)?.click(), '', 'ca-mi-flag'];
+      }),
+      ...(tr.querySelector('.btn-row-rem') ? [['📝 備考を直下の行に入れる', () => tr.querySelector('.btn-row-rem')?.click(), '', 'ca-mi-flag']] : []),
       ...((window.ctnRowLink && window.ctnRowLink(tr, { ignoreOff: true })) ? [[tr.dataset.ctnOff === '1' ? '🔗 本数と連動する' : '🔗 本数との連動を外す', () => window.ctnLinkToggleRow(tr)]] : []),
       ['削除', () => tr.querySelector('.row-del-btn')?.click(), 'danger'],
     ];
     { const rs = regState(tr);   // 品名がマスターに無い行だけ「マスターに登録／登録を申請」
       if (rs && rs !== 'pending') items.splice(2, 0, [rs === 'request' ? '📨 品名のマスター登録を申請' : '📇 品名をマスターに登録', () => doRegister(tr)]); }
     menu = document.createElement('div'); menu.className = 'ca-menu'; menu.setAttribute('role', 'menu');
-    items.forEach(([t, f, d]) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.className = 'ca-mi' + (d ? ' is-danger' : ''); b.textContent = t; b.addEventListener('click', () => { closeMenu(); f(); }); menu.appendChild(b); });
+    items.forEach(([t, f, d, x]) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.className = 'ca-mi' + (d ? ' is-danger' : '') + (x ? ' ' + x : ''); b.textContent = t; b.addEventListener('click', () => { closeMenu(); f(); }); menu.appendChild(b); });
     document.body.appendChild(menu);
     const r = anchor.getBoundingClientRect();
     menu.style.top = Math.min(innerHeight - menu.offsetHeight - 8, r.bottom + 4) + 'px';
@@ -329,6 +335,7 @@
         + '<button type="button" data-cs="dup">⧉ 複製</button>'
         + '<button type="button" data-cs="move">⇄ 別のサブコンへ移す</button>'
         + '<button type="button" data-cs="pat">🔖 パターンを付ける</button>'
+        + '<button type="button" data-cs="done" title="選んだ行をまとめて入力完了にします（1 行ずつ押さなくてよい）">✓ 入力完了</button>'
         + '<button type="button" data-cs="hide">見積書に出さない</button>'
         + '<button type="button" data-cs="qty">数量をまとめて変更</button>'
         + '<button type="button" data-cs="merge" title="選んだ行を 1 行にまとめます（先頭の行が統合先。仕入・売の合計を反映し、残りの行は見積書に出さない＋「統合先」の印）">🔗 統合</button>'
@@ -395,6 +402,9 @@
     const s = $('caSel'); if (!s) return;
     const rows = selected();
     const hid = !on || !rows.length; if (s.hidden !== hid) s.hidden = hid;   // 値が変わるときだけ書く（軽量化）
+    // 選んでいる間は操作の行の代わりに帯を出す。以前は CSS の :has() で決めていたが、表のどこかの文字が変わるたびに
+    // ブラウザが画面全体の見た目を計算し直す原因だった（50 行で 1 文字打つと約 0.5 秒・スマホ相当）ので、印のクラスで決める
+    const bar = s.parentElement; if (bar && bar.classList.contains('quote-cmdbar') && bar.classList.contains('ca-sel-open') === hid) bar.classList.toggle('ca-sel-open', !hid);
     const n = s.querySelector('.ca-sel-n'), nt = rows.length + ' 行を選択'; if (n && n.textContent !== nt) n.textContent = nt;
     const mg = s.querySelector('[data-cs="merge"]');   // 統合は 2 行以上のときだけ
     if (mg) { const off = rows.length < 2; if (mg.disabled !== off) mg.disabled = off; if (mg.classList.contains('is-off') !== off) mg.classList.toggle('is-off', off); }
@@ -408,6 +418,10 @@
     if (k === 'dup') { if (typeof window.copySelectedRows === 'function') window.copySelectedRows('below'); }
     else if (k === 'del') { if (typeof window.deleteSelectedRows === 'function') window.deleteSelectedRows(); }
     else if (k === 'hide') { rows.forEach(tr => { if (!tr.classList.contains('row-hidden-quote')) tr.querySelector('.row-hidequote-btn')?.click(); }); }
+    else if (k === 'done') {   // 選んだ行をまとめて入力完了（2026-12・1 行ずつ 5〜8 回押していたため）
+      let n = 0; rows.forEach(tr => { if (tr.dataset.done !== '1') { const b = tr.querySelector('.row-done-btn'); if (b) { b.click(); n++; } } });
+      if (typeof window.quoteShowToast === 'function') window.quoteShowToast(n ? n + ' 行を入力完了にしました' : '選んだ行はもう入力完了です', 'success', 2200);
+    }
     else if (k === 'qty') {
       const v = prompt('選んだ ' + rows.length + ' 行の数量を入れてください', '');
       if (v == null || v.trim() === '' || isNaN(+v)) return;
@@ -619,6 +633,7 @@
     closeMenu(); restoreAll(); restoreTexts();
     document.querySelectorAll('#tableBody .ca-name .row-merge-badge').forEach(b => { const ni = b.closest('tr')?.querySelector('input[data-field="nm"]'); if (ni && !ni.closest('.ca-name')) ni.insertAdjacentElement('afterend', b); });   // 統合の印は品名の欄と一緒に元の場所へ
     document.querySelectorAll('[data-ca-new]').forEach(e => e.remove());
+    document.querySelectorAll('.quote-cmdbar.ca-sel-open').forEach(e => e.classList.remove('ca-sel-open'));
     document.querySelectorAll('#tableBody input[data-ca-list]').forEach(e => { e.removeAttribute('list'); delete e.dataset.caList; });
     document.querySelectorAll('#tableBody select.w-cat option[data-ca-orig]').forEach(o => { o.textContent = o.dataset.caOrig; delete o.dataset.caOrig; });
   }
@@ -670,4 +685,29 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
   window.caSync = () => { if (on) syncAll(); };
+})();
+
+// ---- 1 行ずつ同じボタンを続けて押していたら「まとめてできます」と 1 回だけ知らせる（2026-12・アプリのシンプル化）----
+// 記録では［入力完了］を 5〜8 行・［見積書に出さない］を最大 12 行、1 行ずつ押していた。選んだ行の帯でまとめてできる。
+(function () {
+  'use strict';
+  const KINDS = [
+    ['done', '[data-ca="done"], .row-done-btn', '✓ 入力完了'],
+    ['hide', '[data-ca="hide"], .row-hidequote-btn', '見積書に出さない'],
+  ];
+  const told = {}; let last = { k: '', n: 0, at: 0, rows: new Set() };
+  document.addEventListener('click', e => {
+    if (!e.isTrusted || !e.target || !e.target.closest) return;
+    const tr = e.target.closest('#tableBody tr'); if (!tr) return;
+    const hit = KINDS.find(([, sel]) => e.target.closest(sel)); if (!hit) return;
+    const [k, , label] = hit, now = Date.now();
+    if (last.k !== k || now - last.at > 20000) last = { k, n: 0, at: now, rows: new Set() };
+    last.at = now;
+    if (last.rows.has(tr)) return;
+    last.rows.add(tr); last.n++;
+    if (last.n < 3 || told[k]) return;
+    told[k] = true;
+    if (typeof window.quoteShowToast === 'function')
+      window.quoteShowToast('💡 行の左の □ で何行か選ぶと、上の帯の［' + label + '］でまとめてできます', 'info', 6000);
+  }, true);
 })();

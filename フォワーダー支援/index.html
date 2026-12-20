@@ -58,8 +58,11 @@
 <link rel="stylesheet" href="css/customer-card.css">
 <link rel="stylesheet" href="css/sales-kit.css">
 <link rel="stylesheet" href="css/master-cases.css">
+<link rel="stylesheet" href="css/shipment-history.css">
 <link rel="stylesheet" href="css/master-card.css">
 <link rel="stylesheet" href="css/master-grow.css">
+<link rel="stylesheet" href="css/web-profile.css">
+<link rel="stylesheet" href="css/map-link.css">
 <link rel="stylesheet" href="css/fix-hub.css">
 <link rel="stylesheet" href="css/header-menu.css">
 <link rel="stylesheet" href="css/tab-sync.css">
@@ -72,6 +75,9 @@
 <link rel="stylesheet" href="css/case-combo.css">
 <link rel="stylesheet" href="css/quote-bulk.css">
   <link rel="stylesheet" href="css/route-ai.css">
+  <link rel="stylesheet" href="css/old-quote-import.css">
+  <link rel="stylesheet" href="css/won-past.css">
+  <link rel="stylesheet" href="css/mail-quote-fill.css">
   <link rel="stylesheet" href="css/hs-ai.css">
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/quote-week.css">
@@ -85,6 +91,7 @@
 <link rel="stylesheet" href="css/help-req.css">
 <link rel="stylesheet" href="css/case-priority.css">
 <link rel="stylesheet" href="css/card-c3.css">
+<link rel="stylesheet" href="css/old-quote-look.css">
 <link rel="stylesheet" href="css/button-layout.css">
 <link rel="stylesheet" href="css/dest-subcon.css">
 <link rel="stylesheet" href="css/lc-pattern.css">
@@ -114,6 +121,8 @@
 <link rel="stylesheet" href="css/ui-kit.css">
 <link rel="stylesheet" href="css/ui-apply.css">
 <link rel="stylesheet" href="css/ui-apply-2.css">
+<link rel="stylesheet" href="css/nav-simplify.css">
+<link rel="stylesheet" href="css/info-tip.css">
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
    ?theme=industry / ?theme=classic のURLパラメータでも一時的に切替可（localStorage に保存される）。 */
@@ -2810,6 +2819,7 @@
             </div>
             <input type="hidden" id="qf-status" value="下書き中" />
             <input type="hidden" id="qf-versions" value="[]" />
+            <input type="hidden" id="qf-won-past" value="" /><!-- 📜 過去の受注＝進行を作らない（'1'・js/quote/won-past.js） -->
             <input type="hidden" id="qf-follower" value="" />
             <input type="hidden" id="qf-pt-routes" value="" /><!-- 明細のパターン名 → つないだ航路の rid（JSON・js/quote/pt-route-link.js） -->
             <input type="hidden" id="qf-sv-routes" value="" /><!-- サブコンの正規キー → つないだ航路の rid の配列（JSON・js/quote/pt-route-link.js） -->
@@ -2819,6 +2829,7 @@
             <input type="hidden" id="qf-cp-keys" value="" />
             <input type="hidden" id="qf-cp-keys-ai" value="" /><!-- 🤖 メールから読んだ手がかりの印（ops-progress.js） -->
             <input type="hidden" id="qf-core-ref-ai" value="" /><!-- 🤖 メールから読んだ REF# の印 -->
+            <input type="hidden" id="qf-mail-fill" value="" /><!-- 📨 見積の段階のメールから自動で入れた記録（js/quote/mail-quote-fill.js） -->
             <input type="hidden" id="qf-cp-sub" value="" /><!-- 🛰 サイバーポートに提出した帳票の控え -->
             <input type="hidden" id="qf-ship-docs" value="" />
             <div class="qv-panel" id="qvPanel" hidden></div>
@@ -4986,6 +4997,7 @@
       <button class="stats-tab-btn is-active" role="tab" aria-selected="true"  aria-controls="statsPane-master" id="masterTabBtn-master" onclick="masterSetPane('master')">⭐ マスター管理</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-alias"  id="masterTabBtn-alias"  onclick="masterSetPane('alias')">🔀 エイリアス是正</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-mailaddr" id="masterTabBtn-mailaddr" onclick="masterSetPane('mailaddr')">✉ メールアドレス</button>
+      <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-ship" id="masterTabBtn-ship" onclick="masterSetPane('ship')">📥 過去の出荷記録</button>
     </div>
     <div id="statsPane-fix" class="stats-pane" role="tabpanel" aria-labelledby="masterTabBtn-fix">
       <div class="fix-head"><b>🔧 名前の整理</b><span class="fix-sub">同じ会社・同じものなのに書き方が違う名前（例：「ＣＭＡ ＣＧＭ」と「CMA CGM」＝<b>表記ゆれ</b>）を、正しい名前（<b>マスター</b>）にまとめます。まだ登録されていない名前は、ここでマスターに登録できます。過去の案件の入力は書き換わりません。</span></div>
@@ -5010,6 +5022,7 @@
     <div id="statsPane-master"   class="stats-pane is-active" role="tabpanel" aria-labelledby="masterTabBtn-master"></div>
     <div id="statsPane-alias"    class="stats-pane" role="tabpanel" aria-labelledby="masterTabBtn-alias"></div>
     <div id="statsPane-mailaddr" class="stats-pane maddr-pane" role="tabpanel" aria-labelledby="masterTabBtn-mailaddr"></div>
+    <div id="statsPane-ship" class="stats-pane shp-pane" role="tabpanel" aria-labelledby="masterTabBtn-ship"></div>
   </div>
 
   <!-- ===================== Tab: BOOKMARK ===================== -->
@@ -5176,16 +5189,6 @@
 <script src="js/quote/cloud.js"></script>
 <script src="js/quote/quote-week.js"></script>
 <script src="js/quote/dash-top.js"></script>
-<script src="js/quote/ops-ai.js"></script>
-<script src="js/quote/ops-hist.js"></script>
-<script src="js/quote/ops-sender.js"></script>
-<script src="js/quote/ops-labels.js"></script>
-<script src="js/quote/ops-progress.js"></script>
-<script src="js/quote/ops-mail-editor.js"></script>
-<script src="js/quote/ops-mail-drafts.js"></script>
-<script src="js/quote/ops-mail.js"></script>
-<script src="js/quote/ops-urgent.js"></script>
-<script src="js/quote/ops-newmail.js"></script>
 <script src="js/quote/help-req.js"></script>
 <script src="js/quote/case-priority.js"></script>
 <script src="js/quote/users.js"></script>
@@ -5199,7 +5202,6 @@
 <script src="js/quote/lc-pattern.js"></script>
 <script src="js/quote/email-import.js"></script>
 <script src="js/quote/ai-ocr.js"></script>
-<script src="js/quote/ops-import.js"></script>
 <script src="js/quote/subcon-request-mail.js"></script>
 <script src="js/quote/memo-title.js"></script>
 <script src="js/quote/case-info.js"></script>
@@ -5210,6 +5212,9 @@
 <script src="js/quote/handling-terms.js"></script>
 <script src="js/quote/multi-places.js"></script>
 <script src="js/quote/route-ai.js"></script>
+<script src="js/quote/old-quote-import.js"></script>
+<script src="js/quote/won-past.js"></script>
+<script src="js/quote/mail-quote-fill.js"></script>
 <script src="js/quote/route-flow.js"></script>
 <script src="js/quote/cargo-flow.js"></script>
 <script src="js/quote/hs-ai.js"></script>
@@ -5318,6 +5323,9 @@
 <script src="js/master-card.js"></script>
 <!-- 💡 マスターを見積・メールから育てる（空欄の候補・SQL 不要） -->
 <script src="js/master-grow.js"></script>
+<script src="js/web-profile.js"></script>
+<!-- 🧭 住所から地図アプリで道案内（マスターの住所の下に［ここへ行く］） -->
+<script src="js/map-link.js"></script>
 <script src="js/fix-hub.js"></script>
 <script src="js/master-marks.js"></script>
 <script src="js/carrier-migration.js"></script>
@@ -5325,6 +5333,8 @@
 <script src="js/rate-notice.js"></script>
 <script src="js/lc-row-pattern.js"></script>
 <script src="js/return-nav.js"></script>
+<script src="js/sub-nav-title.js"></script>
+<script src="js/info-tip.js"></script>
 <script src="js/ux-track.js"></script>
 <script src="js/ux-analysis.js"></script>
 
@@ -5332,6 +5342,17 @@
      画面が出たあと（load のあと）に組ごとに読む。その画面を先に開いたら、その組を先に読む。
      ここに足してよいのは、ほかのファイルが読み込みのときに使わないものだけ（使うときは typeof で確かめている）。 -->
 <script src="js/lazy-load.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-ai.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-hist.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-sender.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-labels.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-progress.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail-editor.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail-drafts.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-urgent.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-newmail.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-import.js"></script>
 <script type="text/plain" data-lazy="country" data-tabs="countryrules,filing" data-src="data/country-rules.js"></script>
 <script type="text/plain" data-lazy="country" data-tabs="countryrules,filing" data-src="js/country-rules.js"></script>
 <script type="text/plain" data-lazy="country" data-tabs="countryrules,filing" data-src="js/filing-page.js"></script>
@@ -5347,6 +5368,7 @@
 <script type="text/plain" data-lazy="cptest" data-tabs="cptest" data-src="js/cp-test.js"></script>
 <script type="text/plain" data-lazy="newsfeed" data-tabs="news" data-src="js/news-feed.js"></script>
 <script type="text/plain" data-lazy="sales" data-src="js/sales-kit.js"></script>
+<script type="text/plain" data-lazy="sales" data-src="js/shipment-history.js"></script>
 <script type="text/plain" data-lazy="sales" data-src="js/master-cases.js"></script>
 
 <!-- =================================================================
@@ -5803,8 +5825,8 @@
 
 <div id="toast-container"></div>
 
-<!-- 見積もりタブへ戻るフローティングボタン（見積以外のタブ表示中だけ出る） -->
-<button id="backToQuoteFab" type="button" hidden onclick="switchCategory('quote', document.querySelector('.cat-btn[aria-controls=tab-quote-make]'))" title="見積もりタブへ戻る">← 見積もりに戻る</button>
+<!-- 見積に戻るフローティングボタン（見積の入力中に別の画面へ移ったときだけ出る・2026-12 シンプル化・app.js updateBackToQuoteFab） -->
+<button id="backToQuoteFab" type="button" hidden onclick="switchCategory('quote', document.querySelector('.cat-btn[aria-controls=tab-quote-make]'))" title="入力中の見積へ戻る">← 見積に戻る</button>
 
 <!-- ======= ブックマーク追加モーダル ======= -->
 <div id="bmAddModal" class="bm-modal-overlay" onclick="closeAddBmModal(event)">

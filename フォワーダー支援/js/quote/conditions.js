@@ -678,7 +678,7 @@
             return `<div class="cd-contact-item"><b>${_cdEsc(c.name ? (window.formatPersonWithHonorific ? window.formatPersonWithHonorific(c.name) : c.name + ' 様') : '（氏名未入力）')}</b>` +
               ((c.dept || c.title) ? `<span class="cd-contact-meta cd-contact-dept">${_cdEsc([c.dept, c.title].filter(Boolean).join(' '))}</span>` : '') +
               (meta ? `<span class="cd-contact-meta">${_cdEsc(meta)}</span>` : '') +
-              (c.location ? `<span class="cd-contact-meta cd-contact-loc">📍 ${_cdEsc(c.location)}</span>` : '') + `</div>`;
+              (c.location ? `<span class="cd-contact-meta cd-contact-loc">📍 ${_cdEsc(c.location)}${(typeof window.mapLinkHtml === 'function' ? window.mapLinkHtml(c.location) : '')}</span>` : '') + `</div>`;
           }).join('');
           return `<tr><th>${_cdEsc(s.label)}</th><td>${items}</td></tr>`;
         }
@@ -687,7 +687,7 @@
           if (!list.length) return '';
           const items = list.map(c => `<div class="cd-contact-item"><b>${_cdEsc(c.name || '（名称未入力）')}</b>` +
             (c.kind ? `<span class="cd-contact-meta cd-contact-dept">${_cdEsc(c.kind)}</span>` : '') +
-            (c.address ? `<span class="cd-contact-meta cd-contact-loc">📍 ${_cdEsc(c.address)}</span>` : '') +
+            (c.address ? `<span class="cd-contact-meta cd-contact-loc">📍 ${_cdEsc(c.address)}${(typeof window.mapLinkHtml === 'function' ? window.mapLinkHtml(c.address) : '')}</span>` : '') +
             ([c.contact, c.phone].filter(Boolean).length ? `<span class="cd-contact-meta">${_cdEsc([c.contact, c.phone].filter(Boolean).join(' / '))}</span>` : '') +
             (c.terms ? `<span class="cd-contact-meta">受入：${_cdEsc(c.terms)}</span>` : '') +
             (c.note ? `<span class="cd-contact-meta">${_cdEsc(c.note)}</span>` : '') + `</div>`).join('');
@@ -714,6 +714,7 @@
           const href = /^https?:\/\//i.test(url) ? url : 'https://' + url;
           return `<tr><th>${_cdEsc(s.label)}</th><td><a href="${_cdEsc(href)}" target="_blank" rel="noopener noreferrer">${_cdEsc(url)}</a></td></tr>`;
         }
+        if (s.key === 'location') return `<tr><th>${_cdEsc(s.label)}</th><td>${_cdEsc(raw)}${(typeof window.mapLinkHtml === 'function' ? window.mapLinkHtml(raw) : '')}</td></tr>`;   // 🧭 ここへ行く（map-link.js）
         return `<tr><th>${_cdEsc(s.label)}</th><td>${_cdEsc(raw)}</td></tr>`;
       })
       .join('');
@@ -878,6 +879,8 @@
     // 保存時に誤って上書きされる（case: 旧プリセットは data.fields に qf-status を持たない）。
     const _stEl = document.getElementById('qf-status');
     if (_stEl) _stEl.value = (data.fields && data.fields['qf-status']) ? data.fields['qf-status'] : '下書き中';
+    const _wpEl = document.getElementById('qf-won-past');   // 📜 過去の受注の印も前の案件から引き継がない（won-past.js）
+    if (_wpEl) _wpEl.value = (data.fields && data.fields['qf-won-past']) || '';
     // 変更点フィルタ（追加/削除/単価変更/その他）は「表示する」が既定。上の汎用ループは
     // キー欠落時に false（非表示）へ倒すため、ここでキーが無い場合だけ true に戻す。
     ['qf-revision-show-added', 'qf-revision-show-removed', 'qf-revision-show-price', 'qf-revision-show-other', 'qf-revision-show-total'].forEach(id => {
