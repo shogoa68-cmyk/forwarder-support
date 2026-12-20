@@ -199,6 +199,10 @@
 
   // ---- 読み込み（チーム全体・5 分キャッシュ）----
   let _cache = null, _cacheAt = 0, _loadP = null, _missing = false;
+  // 見積とのつなぎ（2026-12・docs/sql/shipment-history.sql の ⑵）。列がまだ無い本番では、つなぎの列なしで読む
+  const QCOLS = ',quote_id,quote_link_by,quote_link_at';
+  let _noQCol = false;
+  const isColMissing = e => !!e && (e.code === '42703' || /quote_(id|link)/.test(e.message || ''));
   async function loadAll(force) {
     const c = _c(); if (!c || !_me()) return { error: 'login' };
     if (!force && _cache && Date.now() - _cacheAt < CACHE_MS) return { rows: _cache };
@@ -206,7 +210,8 @@
     _loadP = (async () => {
       const out = [];
       for (let from = 0; from < 200000; from += 1000) {
-        const r = await c.from(TABLE).select(COLS).order('etd', { ascending: false }).range(from, from + 999);
+        let r = await c.from(TABLE).select(COLS + (_noQCol ? '' : QCOLS)).order('etd', { ascending: false }).range(from, from + 999);
+        if (r.error && !_noQCol && isColMissing(r.error)) { _noQCol = true; r = await c.from(TABLE).select(COLS).order('etd', { ascending: false }).range(from, from + 999); }
         if (r.error) { if (isMissing(r.error)) { _missing = true; return { missing: true }; } return { error: r.error.message || String(r.error) }; }
         out.push(...(r.data || []));
         if (!r.data || r.data.length < 1000) break;
@@ -294,7 +299,7 @@
     const p = pane(); if (!p) return;
     if (!p.__wired) wire(p);
     if (!S.res) p.innerHTML = '<div class="shp"><p class="shp-note">読み込んでいます…</p></div>';
-    const r = await loadAll(force);
+    const [r] = await Promise.all([loadAll(force), ensureQuotes()]);
     S.res = r; S.rows = r.rows || [];
     S.batches = r.rows ? await loadBatches() : [];
     paint();
@@ -435,6 +440,135 @@
       '</ul><p class="shp-hint">取り消せるのは、いちばん新しい回だけです。</p></details>';
   }
 
+  // ====================================================================
+  // 💼 見積とつなぐ（2026-12）
+  //   ①自動：見積の「基幹システム REF#」（qf-core-ref）の末尾の「-00」などを外した番号が job# と同じなら、つながったと見なす（保存しない）
+  //   ②手で：出荷記録の行の［＋ 見積につなぐ］→ 候補（同じお客様・同じルート・出港日の前 2 か月以内）から選ぶ＝quote_id に保存
+  //   手でつないだもの（quote_id）が自動より優先。
+  // ====================================================================
+  const refKey = v => String(v || '').toUpperCase().replace(/\s+/g, '').replace(/-\d{1,3}$/, '');
+  const qRows = () => (typeof window.cloudGetAllRows === 'function' ? window.cloudGetAllRows() : []);
+  const qFields = q => (q && q.data && q.data.fields) || {};
+  const qName = q => String((q && q.name) || qFields(q)['qf-ref'] || '（無題）');
+  const qTime = q => { const t = Date.parse((q && (q.created_at || q.updated_at)) || ''); return isNaN(t) ? 0 : t; };
+  let _qIdx = null, _qIdxRows = null, _qIdxAt = 0;
+  function quoteIndex() {
+    const rows = qRows();
+    if (_qIdx && _qIdxRows === rows.length && Date.now() - _qIdxAt < 3000) return _qIdx;
+    _qIdxAt = Date.now();
+    const byRef = new Map(), byId = new Map();
+    rows.forEach(q => { byId.set(q.id, q); const k = refKey(qFields(q)['qf-core-ref']); if (k && !byRef.has(k)) byRef.set(k, q); });
+    _qIdx = { byRef, byId }; _qIdxRows = rows.length;
+    return _qIdx;
+  }
+  // 出荷記録 → つながった見積 { q, how: 'hand'|'auto' }（見積が見つからない手のつなぎは q=null）
+  function linkOf(r) {
+    if (!r) return null;
+    const ix = quoteIndex();
+    if (r.quote_id) return { q: ix.byId.get(r.quote_id) || null, id: r.quote_id, how: 'hand' };
+    const q = ix.byRef.get(refKey(r.job_no));
+    return q ? { q, id: q.id, how: 'auto' } : null;
+  }
+  // 見積 → つながった出荷記録（読み込み済みの記録だけ）
+  let _sIdx = null, _sIdxOf = null, _sIdxAt = 0;
+  function shipsOfQuote(q) {
+    if (!_cache || !q) return [];
+    if (_sIdxOf !== _cache || Date.now() - _sIdxAt > 3000) {
+      _sIdx = { byRef: new Map(), byId: new Map() }; _sIdxOf = _cache; _sIdxAt = Date.now();
+      const add = (m, k, r) => { if (!m.has(k)) m.set(k, []); m.get(k).push(r); };
+      _cache.forEach(r => { if (r.quote_id) add(_sIdx.byId, r.quote_id, r); else add(_sIdx.byRef, refKey(r.job_no), r); });
+    }
+    const k = refKey(qFields(q)['qf-core-ref']);
+    return (_sIdx.byId.get(q.id) || []).concat(k ? (_sIdx.byRef.get(k) || []) : []);
+  }
+  // 手でつなぐときの候補：同じお客様・同じ積地／荷おろし地・出港日の前 2 か月以内（点の高い順）
+  const portKey = v => String(v || '').toUpperCase().split(/[,(（]/)[0].replace(/[^A-Z0-9]/g, '');
+  function candidates(r, q) {
+    const same = (a, b) => !!a && !!b && (typeof window.nameSame === 'function' ? window.nameSame('customer', a, b) : String(a).trim().toLowerCase() === String(b).trim().toLowerCase());
+    const etd = Date.parse(String(r.etd || '') + 'T00:00:00');
+    const qs = String(q || '').trim().toLowerCase();
+    return qRows().map(x => {
+      const f = qFields(x);
+      if (qs) {
+        const hay = [qName(x), x.customer, f['qf-ref'], f['qf-core-ref'], x.pol, x.pod].join(' ').toLowerCase();
+        if (!hay.includes(qs)) return null;
+      }
+      let sc = 0; const why = [];
+      if ([r.customer, r.shipper, r.consignee].some(n => same(x.customer, n))) { sc += 3; why.push('同じお客様'); }
+      if (portKey(x.pol) && portKey(x.pol) === portKey(r.pol)) { sc += 1; why.push('積地'); }
+      if (portKey(x.pod) && portKey(x.pod) === portKey(r.pod)) { sc += 2; why.push('荷おろし地'); }
+      const t = qTime(x);
+      if (!isNaN(etd) && t && t <= etd + 86400000 && t >= etd - 62 * 86400000) { sc += 2; why.push('出港の前 2 か月以内'); }
+      if (x.status === '受注') sc += 1;
+      if (!qs && sc < 3) return null;
+      return { x, sc, why, t };
+    }).filter(Boolean).sort((a, b) => b.sc - a.sc || b.t - a.t).slice(0, qs ? 20 : 8);
+  }
+  function quoteCell(r) {
+    const l = linkOf(r);
+    if (l && l.q) return '<button type="button" class="shp-qlink" data-shp="qopen" data-id="' + esc(l.id) + '" title="見積をプレビュー' + (l.how === 'auto' ? '（基幹 REF# が同じなので自動でつながっています）' : '') + '">💼 ' + esc(qName(l.q)) + '</button>' +
+      (l.how === 'auto' ? '<small class="shp-qhow">REF# で自動</small>' : (_noQCol ? '' : '<button type="button" class="ui-btn is-text shp-qoff" data-shp="qoff" data-id="' + esc(r.id) + '" title="この見積とのつなぎを外す（見積も記録も消えません）">外す</button>'));
+    if (l && !l.q) return '<small class="shp-qhow">つないだ見積が見つかりません</small>' + (_noQCol ? '' : '<button type="button" class="ui-btn is-text shp-qoff" data-shp="qoff" data-id="' + esc(r.id) + '">外す</button>');
+    if (_noQCol) return '';
+    return '<button type="button" class="ui-btn is-text shp-qadd" data-shp="qpick" data-id="' + esc(r.id) + '">＋ 見積につなぐ</button>';
+  }
+  async function saveLink(rowId, quoteId) {
+    const c = _c(); if (!c) return false;
+    const patch = { quote_id: quoteId || null, quote_link_by: quoteId ? _me() : null, quote_link_at: quoteId ? new Date().toISOString() : null };
+    const r = await c.from(TABLE).update(patch).eq('id', rowId);
+    if (r.error) { toast((isColMissing(r.error) ? 'つなぐための欄がまだありません。管理者が docs/sql/shipment-history.sql をもう一度実行すると使えます' : 'つなげませんでした：' + (r.error.message || r.error)), 'error', 7000); return false; }
+    [S.rows, _cache || []].forEach(list => list.forEach(x => { if (x.id === rowId) Object.assign(x, patch); }));
+    _sIdxOf = null;
+    if (typeof window.cloudRerenderDash === 'function') { try { window.cloudRerenderDash(); } catch (e) { /* 無視 */ } }
+    return true;
+  }
+  // 見積を選ぶ窓
+  function openPicker(rowId) {
+    const r = S.rows.find(x => x.id === rowId); if (!r) return;
+    let ov = document.getElementById('shpQPick'); if (ov) ov.remove();
+    ov = document.createElement('div'); ov.id = 'shpQPick'; ov.className = 'shp-qp-ov';
+    ov.innerHTML = '<div class="shp-qp" role="dialog" aria-modal="true" aria-labelledby="shpQPickH"><div class="shp-qp-top"><h4 id="shpQPickH">💼 見積につなぐ</h4><button type="button" class="shp-qp-x" data-qp="close" aria-label="閉じる">✕</button></div>' +
+      '<p class="shp-qp-sub"><b>' + esc(r.job_no) + '</b>　' + esc(ymd(r.etd) || '—') + '　' + esc(r.customer || '') + '　' + esc(route(r)) + '</p>' +
+      '<input type="search" class="shp-qp-q" placeholder="見積の名前・お客様・番号・港で探す" aria-label="見積を探す">' +
+      '<ul class="shp-qp-list"></ul><p class="shp-qp-note">候補は「同じお客様」「同じ積地・荷おろし地」「出港の前 2 か月以内」に当てはまる見積です。探す欄に入れると、すべての見積から探します。</p>' +
+      '<div class="shp-qp-foot"><button type="button" class="ui-btn" data-qp="close">キャンセル</button></div></div>';
+    document.body.appendChild(ov);
+    const list = ov.querySelector('.shp-qp-list'), qi = ov.querySelector('.shp-qp-q');
+    const draw = () => {
+      const cs = candidates(r, qi.value);
+      list.innerHTML = cs.length ? cs.map(({ x, why }) => '<li><button type="button" class="shp-qp-item" data-qp="pick" data-id="' + esc(x.id) + '"><b>' + esc(qName(x)) + '</b>' +
+        '<span>' + esc([x.customer, [x.pol, x.pod].filter(Boolean).join(' → '), x.status].filter(Boolean).join('　')) + '　' + esc(x.created_at ? ymd(String(x.created_at).slice(0, 10)) : '') + '</span>' +
+        (why.length ? '<small>' + esc(why.join('・')) + '</small>' : '') + '</button></li>').join('')
+        : '<li class="shp-qp-none">' + (qi.value ? '見つかりませんでした。' : '候補になる見積はありませんでした。上の欄で探してください。') + '</li>';
+    };
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onEsc, true); };
+    const onEsc = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    document.addEventListener('keydown', onEsc, true);
+    qi.addEventListener('input', draw);
+    ov.addEventListener('click', async e => {
+      if (e.target === ov) return close();
+      const b = e.target.closest('[data-qp]'); if (!b) return;
+      if (b.dataset.qp === 'close') return close();
+      if (b.dataset.qp === 'pick') { b.disabled = true; if (await saveLink(r.id, b.dataset.id)) { close(); toast('💼 見積につなぎました'); paint(); } else b.disabled = false; }
+    });
+    draw(); setTimeout(() => qi.focus(), 0);
+  }
+  async function ensureQuotes() {
+    if (qRows().length) return;
+    const user = typeof window.cloudCurrentUser === 'function' ? window.cloudCurrentUser() : null;
+    if (user && typeof window.cloudListPresets === 'function') { try { await window.cloudListPresets(true); } catch (e) { /* 無視 */ } }
+  }
+  // 見積ダッシュボードのカード・プレビューに出す札
+  window.shpQuoteBadgeHtml = function (q) {
+    const ss = shipsOfQuote(q); if (!ss.length) return '';
+    const t = ss.map(r => r.job_no + '（' + (ymd(r.etd) || '—') + (ctnText(r.containers) ? '・' + ctnText(r.containers) : '') + '）').join('、');
+    return '<span class="shp-qbadge" title="' + esc('過去の出荷記録：' + t) + '">🚢 出荷記録あり' + (ss.length > 1 ? ' ' + ss.length : '') + '<small>' + esc(ymd(ss[0].etd) || '') + '</small></span>';
+  };
+  window.shpShipsOfQuote = q => shipsOfQuote(typeof q === 'string' ? quoteIndex().byId.get(q) : q);
+  window.shpLinkOf = linkOf;
+  window.shpRefKey = refKey;
+  window.shpQuoteCandidates = (jobNo, q) => { const r = (S.rows.length ? S.rows : (_cache || [])).find(x => x.job_no === jobNo); return r ? candidates(r, q).map(c => ({ id: c.x.id, name: qName(c.x), why: c.why })) : []; };
+
   // ---- 一覧 ----
   function filteredRows() {
     const q = S.q.trim().toLowerCase();
@@ -442,7 +576,7 @@
       if (S.dir && r.dir !== S.dir) return false;
       if (S.year && String(r.etd || '').slice(0, 4) !== S.year) return false;
       if (S.cust && r.customer !== S.cust) return false;
-      if (q && ![r.job_no, r.customer, r.agent, r.shipper, r.consignee, r.carrier, r.carrier_agent, r.por, r.pol, r.pod, r.del, r.staff, (r.goods || []).join(' ')].join(' ').toLowerCase().includes(q)) return false;
+      if (q && ![r.job_no, r.customer, r.agent, r.shipper, r.consignee, r.carrier, r.carrier_agent, r.por, r.pol, r.pod, r.del, r.staff, (r.goods || []).join(' '), (linkOf(r) && linkOf(r).q) ? qName(linkOf(r).q) : ''].join(' ').toLowerCase().includes(q)) return false;
       return true;
     });
   }
@@ -452,7 +586,7 @@
       '<td>' + esc(route(r)) + (r.del && r.del !== r.pod ? '<small>配送 ' + esc(r.del) + '</small>' : '') + '</td>' +
       '<td>' + mlink('carrier', r.carrier) + (r.carrier_agent ? '<small>' + mlink('carrier_agent', r.carrier_agent) + '</small>' : '') + '</td>' +
       '<td>' + esc(ctnText(r.containers)) + (r.cargo_kind && KIND_LABEL[r.cargo_kind] ? ' <span class="shp-kind">' + KIND_LABEL[r.cargo_kind] + '</span>' : '') + '</td>' +
-      '<td>' + esc((r.goods || []).join('・')) + '</td><td>' + esc(r.staff || '') + '</td></tr>';
+      '<td>' + esc((r.goods || []).join('・')) + '</td><td>' + esc(r.staff || '') + '</td><td class="shp-qc">' + quoteCell(r) + '</td></tr>';
   }
   function listHtml() {
     if (!S.rows.length) return '<p class="shp-empty">まだ記録はありません。基幹システムから出した CSV を入れると、ここに並びます。</p>';
@@ -467,7 +601,7 @@
       sel('year', S.year, [['', 'すべての年']].concat(years.map(y => [y, y + ' 年'])), '年で絞る') +
       sel('cust', S.cust, [['', 'すべてのお客様']].concat([...custs.entries()].sort((a, b) => b[1] - a[1]).map(([c, n]) => [c, c + '（' + n + '）'])), 'お客様で絞る') +
       '<span class="shp-count">' + list.length + ' 件' + (ctn ? '・コンテナ ' + ctn + ' 本（' + teu + ' TEU）' : '') + '</span></div>' +
-      (list.length ? '<div class="shp-tw"><table class="shp-t"><thead><tr><th>出港日</th><th>job#</th><th>お客様</th><th>積地 → 荷おろし地</th><th>船会社</th><th>コンテナ</th><th>品名</th><th>担当</th></tr></thead><tbody>' + shown.map(rowHtml).join('') + '</tbody></table></div>' +
+      (list.length ? '<div class="shp-tw"><table class="shp-t"><thead><tr><th>出港日</th><th>job#</th><th>お客様</th><th>積地 → 荷おろし地</th><th>船会社</th><th>コンテナ</th><th>品名</th><th>担当</th><th>見積</th></tr></thead><tbody>' + shown.map(rowHtml).join('') + '</tbody></table></div>' +
         (list.length > shown.length ? '<button type="button" class="ui-btn shp-more" data-shp="more">もっと見る（残り ' + (list.length - shown.length) + ' 件）</button>' : '')
         : '<p class="shp-empty">条件に合う記録はありません。</p>') + '</section>';
   }
@@ -484,6 +618,9 @@
     else if (a === 'undo') undoBatch(b.dataset.id);
     else if (a === 'more') { S.limit += PAGE; paint(); }
     else if (a === 'md') openMaster(b.dataset.mf, b.dataset.mv);
+    else if (a === 'qopen') { if (typeof window.cloudPreviewPreset === 'function') window.cloudPreviewPreset(encodeURIComponent(b.dataset.id)); }
+    else if (a === 'qpick') openPicker(b.dataset.id);
+    else if (a === 'qoff') { const r0 = S.rows.find(x => x.id === b.dataset.id); const go = () => saveLink(b.dataset.id, null).then(ok => { if (ok) { toast('つなぎを外しました'); paint(); } }); if (typeof window.uiConfirm === 'function') Promise.resolve(window.uiConfirm({ title: '見積とのつなぎを外しますか？', lines: ['「' + (r0 ? r0.job_no : '') + '」と見積のつなぎを外します。見積も出荷記録も消えません。'], okLabel: '外す' })).then(ok => { if (ok) go(); }); else go(); }
     else if (a === 'fix') { if (typeof window.masterSetPane === 'function') window.masterSetPane('fix'); }
   }
   function onChange(e) {
@@ -622,6 +759,14 @@
   window.shpCustomerStats = custStats;
   window.shpLoaded = () => !!_cache;
   window.shpMissing = () => _missing;
+
+  // 見積ダッシュボードの札のために、読み込んだら出荷記録も読む（見積とつながっていれば描き直す）
+  setTimeout(async () => {
+    if (!_c() || !_me()) return;
+    const r = await loadAll(); if (!r.rows || !r.rows.length) return;
+    _qIdx = null;
+    if (qRows().some(q => shipsOfQuote(q).length) && typeof window.cloudRerenderDash === 'function') { try { window.cloudRerenderDash(); } catch (e) { /* 無視 */ } }
+  }, 0);
 
   // 試験用の窓口
   window.shpDecode = decode;
