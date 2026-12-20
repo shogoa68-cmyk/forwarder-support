@@ -1787,6 +1787,9 @@
       { key: 'contacts',     label: '担当者', contacts: true },
       { key: 'sites',        label: '倉庫・配送先', sites: true },
       { key: 'location',     label: '所在地' },
+      // 🌐 ホームページから集める（web-profile.js・2026-12）：AI の候補を人が［入れる］。手で書いても構わない
+      { key: 'business',     label: '事業内容', textarea: true },
+      { key: 'features',     label: '特徴・強み', textarea: true },
       { key: 'mainGoods',    label: 'メイン商材' },
       { key: 'destCountry',  label: '仕向国/輸入国' },
       { key: 'tendency',     label: '傾向' },

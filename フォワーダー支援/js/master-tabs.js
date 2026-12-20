@@ -16,7 +16,7 @@
     const people = [holder(form, 'md_contacts', '.master-detail-contacts')].filter(Boolean);
     const company = isSv
       ? [L('md_location'), L('md_website'), holder(form, 'md_svTypes', '.master-detail-tags'), L('md_hqCountry'), holder(form, 'md_agencyOf', '.master-detail-agency'), holder(form, 'md__agents', '.master-detail-agents'), holder(form, 'md_areas', '.master-detail-areas'), L('md_group')].filter(Boolean)
-      : [L('md_location'), L('md_mainGoods'), L('md_destCountry'), L('md_tendency'), L('md_website'), holder(form, 'md_tags', '.master-detail-tags')].filter(Boolean);
+      : [L('md_business'), L('md_features'), L('md_location'), L('md_mainGoods'), L('md_destCountry'), L('md_tendency'), L('md_website'), holder(form, 'md_tags', '.master-detail-tags')].filter(Boolean);
     const sites = [holder(form, 'md_sites', '.master-detail-contacts')].filter(Boolean);
     const memo = [L('md_memo')].filter(Boolean);
     // 基本情報
@@ -58,7 +58,7 @@
       const siteN = [...modal.querySelectorAll('#md_sites .md-site-row')].filter(r => [...r.querySelectorAll('input')].some(i => i.value.trim())).length;
       sum('sites', siteN ? siteN + '件' : '');
       const tags = modal.querySelectorAll(isSv ? '#md_svTypes .stats-md-tag-chip, #md_areas .stats-md-tag-chip' : '#md_tags .stats-md-tag-chip').length;
-      const filled = (isSv ? ['md_location', 'md_website', 'md_group'] : ['md_location', 'md_mainGoods', 'md_destCountry', 'md_tendency', 'md_website']).filter(i => (modal.querySelector('#' + i)?.value || '').trim()).length;
+      const filled = (isSv ? ['md_location', 'md_website', 'md_group'] : ['md_business', 'md_features', 'md_location', 'md_mainGoods', 'md_destCountry', 'md_tendency', 'md_website']).filter(i => (modal.querySelector('#' + i)?.value || '').trim()).length;
       sum('company', [filled ? filled + '項目' : '', tags ? (isSv ? '種別・エリア' : 'タグ') + tags : ''].filter(Boolean).join('・'));
       const items = modal.querySelectorAll('#crPanel .cr-item:not(.is-retired)'), strict = modal.querySelectorAll('#crPanel .cr-item.cr-lv-strict:not(.is-retired)').length;
       sum('rules', items.length ? items.length + '件' + (strict ? '・厳守' + strict : '') : '');

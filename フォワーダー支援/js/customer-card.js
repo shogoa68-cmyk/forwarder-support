@@ -207,6 +207,10 @@
     // マスター
     const mrows = [];
     if (d.rec) {
+      // 🌐 事業内容・特徴（ホームページから集めたもの・web-profile.js）
+      if (det.business) mrows.push(['事業内容', `<span class="ccd-pre">${esc(det.business)}</span>`]);
+      if (det.features) mrows.push(['特徴・強み', `<span class="ccd-pre">${esc(det.features)}</span>`]);
+      if (det.mainGoods) mrows.push(['メイン商材', esc(det.mainGoods)]);
       if (det.referrer) mrows.push(['紹介元', esc(det.referrer) + (det.referralNote ? ` <small>${esc(det.referralNote)}</small>` : '')]);
       if (det.via) mrows.push(['経由する同業者', esc(canonOf(det.via))]);
       if (d.kids.length) mrows.push(['先のお客様', d.kids.slice(0, 6).map(k => `<button type="button" class="ccd-link" data-ccd="go" data-name="${esc(k)}">${esc(k)}</button>`).join('、') + (d.kids.length > 6 ? ` ほか ${d.kids.length - 6} 社` : '')]);
@@ -217,7 +221,9 @@
     }
     const mbody = d.rec ? (mrows.length ? '<dl class="ccd-dl">' + mrows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('') + '</dl>' : '<p class="ccd-none">詳細はまだ入っていません。</p>')
       : (d.state === 'none' && typeof window.statsOpenRegister === 'function' ? `<p class="ccd-none">マスターに未登録です。 <button type="button" class="ccd-btn" data-ccd="register">＋ マスター登録</button></p>` : '<p class="ccd-none">マスターに未登録です。</p>');
-    h += section('🏢 マスター', mbody);
+    const wpBtn = d.rec && typeof window.wpOpen === 'function'
+      ? `<p class="ccd-wp"><button type="button" class="ccd-btn" data-ccd="web" title="マスターの「会社の詳細」で、AI がこの会社のホームページを読んで事業・特徴の候補を作ります">🌐 ${det.webProfile ? 'ホームページの候補を見る' : 'ホームページから事業・特徴を調べる'}</button>${!det.business && !det.features ? '<small>事業内容・特徴がまだ入っていません</small>' : ''}</p>` : '';
+    h += section('🏢 マスター', mbody + wpBtn);
 
     // チームの記録
     const LV = window.CR_LEVELS || {};
@@ -264,6 +270,7 @@
       else if (k === 'ops') { const key = b.dataset.key; close(); window.opsOpenTarget(key); }
       else if (k === 'detail') { const n = canonOf(_name); close(); window.mdShowDetailPopup('customer', n); }
       else if (k === 'master') { const n = canonOf(_name); close(); window.statsJumpToMaster('customer', n, true); }
+      else if (k === 'web') { const n = canonOf(_name); close(); window.wpOpen('customer', n); }
       else if (k === 'sales') { const n = _name; close(); window.salesKitOpen(n); }
       else if (k === 'register') { const n = _name; close(); window.statsOpenRegister('customer', n); }
     });

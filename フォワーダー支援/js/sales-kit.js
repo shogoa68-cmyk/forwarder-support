@@ -488,6 +488,8 @@
       if (s.routes.length) L.push('お運びしたルート：' + s.routes.map(x => x.label + '（' + x.n + '件）').join('、'));
       if (s.goods.length) L.push('お運びした品目：' + s.goods.map(x => x.label).join('、'));
     }
+    if (m.det && m.det.business) L.push('お客様の事業：' + String(m.det.business).slice(0, 300));
+    if (m.det && m.det.features) L.push('お客様の特徴：' + String(m.det.features).replace(/\n+/g, ' ').slice(0, 300));
     if (m.det && m.det.mainGoods) L.push('主な商材：' + m.det.mainGoods);
     if (m.det && m.det.destCountry) L.push('よく送る国：' + m.det.destCountry);
     if (m.used.length) L.push('いまご利用のサービス：' + m.used.join('、'));

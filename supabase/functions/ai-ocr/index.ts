@@ -34,6 +34,8 @@
 //   {action:'readCancel', text:'…'} または {action:'readCancel', images:[{image, mediaType}]（4 ページまで）}
 //      → {ok, summary, scope, effective, rows:[{when,fee,note}], notes, basis, unreadable}  船会社のキャンセル規定を表にまとめる（保存は画面で人が確かめてから）
 //      名刺は個人情報。チームの設定 app_settings の ai_card_gate がすべてそろっているときだけ受け付ける（docs/sql/app-settings.sql）
+//   {action:'webProfile', name:'会社名', site:'https://…'（空なら検索で探す）} → {ok, profile:{site,matched:'yes'|'maybe'|'no',matchNote,industry,business,products,features,trade,logistics,location,enName,sources}, usage}
+//      お客様のホームページを読み、事業・特徴をまとめる（マスターに入れるのは画面で人が［入れる］を押してから）
 //   {action:'factCheck', key:'JP', topic:'日本', text:'…', today:'YYYY-MM-DD', stage:'first'|なし}（first＝Sonnet・なし＝Opus）
 //      → {ok, summary, items:[{regime,field,page,verdict:'ok'|'changed'|'unclear',finding,fix,sources:[{title,url}]}], usage}
 //      ファイリングルールのページを AI がウェブ検索で確かめる（管理者だけ・モデルはいつも Opus・使った量はチームの分＝used_by 空で記録）
@@ -50,7 +52,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, looseJson, cleanOldQuoteHints, oldQuoteHintText, type OldQuoteHints, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, looseJson, cleanOldQuoteHints, oldQuoteHintText, type OldQuoteHints, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage, WEB_PROMPT, WEB_MAX_FETCHES, WEB_MAX_SEARCHES, WEB_TIME_BUDGET_MS, checkWebInput, cleanWebProfile, webProfileCount } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -611,7 +613,71 @@ async function handleFactCheck(req: Request, body: Record<string, unknown>, emai
   }
 }
 
-const AI_ACTIONS = new Set(['read', 'readText', 'readCard', 'readShipDoc', 'readOldQuote', 'readCancel', 'readTasks', 'readDates', 'readRoute', 'readRemarks', 'guessHs', 'translateJe', 'salesPitch']);
+// 🌐 お客様のホームページから事業・特徴を集める（2026-12）。送るのは会社名と URL だけ。結果は保存しない（画面で人が［入れる］）
+const webLog = new Map<string, number[]>();
+async function handleWebProfile(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const chk = checkWebInput(body.name, body.site);
+  if (!chk.ok) return fail(req, 400, chk.code, chk.message);
+  // 何度も続けて押されたときの歯止め（1 人 1 時間に 20 回まで）
+  const now = Date.now(), list = (webLog.get(email) || []).filter((t) => now - t < 3600_000);
+  if (list.length >= 20) return fail(req, 429, 'rate_limited', '短い時間に何度も調べました。1 時間ほど待ってからもう一度お試しください');
+  list.push(now); webLog.set(email, list);
+  const started = Date.now();
+  const model = modelFor('webProfile', false, (k) => Deno.env.get(k));
+  // URL があるときはそのサイトの中だけ読む（別の会社のページに行かない）。無いときは検索して探す
+  // deno-lint-ignore no-explicit-any
+  const fetchTool: any = { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: WEB_MAX_FETCHES, max_content_tokens: 20000 };
+  if (chk.domain) fetchTool.allowed_domains = [chk.domain];
+  // deno-lint-ignore no-explicit-any
+  const tools: any[] = chk.site ? [fetchTool] : [{ type: 'web_search_20260318', name: 'web_search', max_uses: WEB_MAX_SEARCHES }, fetchTool];
+  try {
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
+    // deno-lint-ignore no-explicit-any
+    const messages: any[] = [{ role: 'user', content: [{ type: 'text', text: '<company>' + chk.name + '</company>\n<site>' + chk.site + '</site>\nこの会社の公式ホームページを読み、事業と特徴を決められた形の JSON でまとめてください。' }] }];
+    let usage: Usage | null = null;
+    // deno-lint-ignore no-explicit-any
+    let r: any = null; const content: unknown[] = [];
+    for (let turn = 0; turn < 3; turn++) {   // 読むページが多いと pause_turn で止まるので、続きを頼む（3 回まで）
+      r = await client.beta.messages.create({
+        model,
+        max_tokens: 8000,
+        ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+        output_config: { effort: 'medium' },
+        tools,
+        system: WEB_PROMPT,
+        messages,
+      } as never);
+      usage = addUsage(usage, usageOf(r, model));
+      content.push(...(r.content || []));
+      if (r.stop_reason !== 'pause_turn') break;
+      if (Date.now() - started > WEB_TIME_BUDGET_MS) break;
+      messages.push({ role: 'assistant', content: r.content });
+    }
+    const u = usage as Usage;
+    const failU = (status: number, code: string, msg: string) => logUsage(u, 'webProfile', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: u, logged }, status));
+    if (r.stop_reason === 'refusal') return failU(422, 'refused', 'この会社のページはまとめられませんでした（AI が断りました）');
+    if (r.stop_reason === 'max_tokens') return failU(422, 'too_long', '答えが長すぎて書き切れませんでした。もう一度お試しください');
+    const blocks = (r.content || []) as { type: string; text?: string }[];
+    const text = blocks.filter((b) => b.type === 'text').map((b) => b.text || '').join('');
+    const cited = citedPages(content);
+    const res = cleanWebProfile(parseFactJson(text), cited);
+    if (!res) return failU(502, 'bad_output', 'まとめた結果の形が正しくありませんでした。もう一度お試しください');
+    if (!res.site && chk.site) res.site = chk.site;
+    const logged = await logUsage(u, 'webProfile', res.matched === 'no' ? 'not_found' : 'ok', webProfileCount(res), email);
+    console.log(JSON.stringify({ event: 'ai_web_profile', matched: res.matched, pages: cited.length, searches: u.searches || 0, tokens: u.total, ms: Date.now() - started, logged }));   // 数と量だけ（会社名・URL は書かない）
+    return json(req, { ok: true, profile: res, usage: u, logged });
+  } catch (e) {
+    { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI でエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
+const AI_ACTIONS = new Set(['read', 'readText', 'readCard', 'readShipDoc', 'readOldQuote', 'readCancel', 'readTasks', 'readDates', 'readRoute', 'readRemarks', 'guessHs', 'translateJe', 'salesPitch', 'webProfile']);
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
@@ -645,6 +711,7 @@ Deno.serve(async (req) => {
   if (body.action === 'guessHs') return handleHs(req, body, user.email, st);
   if (body.action === 'translateJe') return handleJe(req, body, user.email, st);
   if (body.action === 'salesPitch') return handleSales(req, body, user.email, st);
+  if (body.action === 'webProfile') return handleWebProfile(req, body, user.email, st);
   if (body.action !== 'read' && body.action !== 'readText') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
   const isText = body.action === 'readText';
