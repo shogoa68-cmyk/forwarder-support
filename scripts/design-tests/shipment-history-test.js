@@ -29,7 +29,7 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
       { field: 'customer', value: 'テスト化学株式会社', voter_email: ME }, { field: 'sv', value: 'SITC', voter_email: ME },
       { field: 'sv', value: 'WAN HAI LINES', voter_email: ME }, { field: 'sv', value: 'テスト海運', voter_email: ME },
     ],
-    synonym_groups: [{ id: 'g1', field: 'customer', canonical: 'テスト化学株式会社', aliases: ['テスト化学(株)'] }],
+    synonym_groups: [{ id: 'g1', field: 'customer', canonical: 'テスト化学株式会社', aliases: ['テスト化学(株)'] }, { id: 'g2', field: 'sv', canonical: 'テスト海運', aliases: ['22AA'] }],
     master_details: [
       { id: 'm-cust', field: 'customer', value: 'テスト化学株式会社', details: { location: '東京' } },
       { id: 'm-sitc', field: 'sv', value: 'SITC', details: {} },
@@ -61,7 +61,7 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
       const qb = t => {
         const st = { op: 'select', filters: [], payload: null, opts: null, one: false, range: null };
         const api = {
-          select(cols) { if (opts.noQCol && /quote_id/.test(cols || '')) st.colErr = true; return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, or() { return api; },
+          select(cols) { if (opts.noQCol && /quote_id/.test(cols || '')) st.colErr = true; if (opts.noXCol && /,eta,/.test(cols || '')) st.xErr = true; return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, or() { return api; },
           neq(k, v) { st.filters.push(r => r[k] !== v); return api; },
           is() { return api; }, ilike() { return api; }, gte() { return api; }, lte() { return api; },
           range(a, z) { st.range = [a, z]; return api; },
@@ -73,6 +73,7 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
           delete() { st.op = 'delete'; return api; },
           single() { st.one = true; return api; }, maybeSingle() { st.one = true; return api; },
           then(res, rej) {
+            if (st.xErr || (opts.noXCol && (st.op === 'upsert' || st.op === 'insert') && [].concat(st.payload).some(o => o && 'eta' in o))) return Promise.resolve({ data: null, error: { code: '42703', message: 'column shipment_history.eta does not exist' } }).then(res, rej);
             if (st.colErr || (opts.noQCol && st.op === 'update' && st.payload && 'quote_id' in st.payload)) return Promise.resolve({ data: null, error: { code: '42703', message: 'column shipment_history.quote_id does not exist' } }).then(res, rej);
             if (/^shipment_/.test(t) && !db[t]) return Promise.resolve({ data: null, error: { code: '42P01', message: 'relation "public.' + t + '" does not exist' } }).then(res, rej);
             const rows = (db[t] = db[t] || []);
@@ -318,6 +319,55 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     const none = await p.evaluate(() => { const g = salesKitModel('ほかの会社2'); return g ? g.gaps.map(x => x.t) : []; });
     ok(C + '記録の無いお客様は「出荷の記録がありません」と出す', none.some(g => /出荷の記録/.test(g)), none);
     ok(C + 'ページのエラーなし', !errs.length, errs);
+    await ctx.close();
+  }
+
+  // 🚢 輸入の CSV（2026-12）：「客」「コンテナタイプ」の見出し・入港日（ETA）・本船名・HBL#・MBL#・搬入確認番号（FCL は頭の SCAC で船会社）
+  const IMP_CSV = Buffer.from([
+    'JOB#,搬入確認番号,コンサイニー,シッパー,客,POL,POD,コンテナサイズ,コンテナタイプ,本数,サービス区分,ETA,本船名,HBL#,MBL#,営業担当,Carrier名,POR,POD配送地,モード,貿易条件,GW,M3,CW,件数,,',
+    'IMP2501007,DAW124124683,TEST IMPORTER CO,TEST SHIPPER SRL,テスト化学株式会社,"GENOVA, ITALY","TOKYO,JAPAN",,,0,CFS/CFS,20250125,MOL EXPLORER,411EXM1130-0009888,24309518,GSC,,GENOA CFS,"YOKOHAMA,JAPAN CFS",輸入SEA,FOB,20.5,1,0,1,60939,15824',
+    'IMP2602001,ONEYGOAF12345678,TEST IMPORTER CO,TEST SHIPPER SRL,テスト化学株式会社,"GENOVA, ITALY","TOKYO,JAPAN",40,HC,1,CY/CY,20260310,ONE GEORGE WASHINGTON,JPYOK/000560,ONEYGOAF12345678,GSC,,,,輸入SEA,FOB,8000,30,0,1,,',
+    'IMP2603002,22AA000123,TEST IMPORTER CO,TEST SHIPPER SRL,テスト化学株式会社,"BUSAN, KOREA","OSAKA,JAPAN",20,GP,2,CY/CY,20260402,TEST VOYAGER,JPOSA/000111,ABC123,GSC,,,,輸入SEA,CIF,9000,20,0,1,,',
+  ].join('\r\n'), 'utf8');
+  {
+    const I = '[輸入] ';
+    const { ctx, p, errs } = await open();
+    await showPane(p);
+    const conv = await p.evaluate(csv => { const t = shpParseCsv(csv); const m = shpAutoMap(t[0]); const c = shpConvert(t[0], t.slice(1), m, { dir: 'auto' }); return { map: m.map, ctn: m.ctn, items: c.items.map(x => ({ rec: x.rec, warn: x.warn })) }; }, IMP_CSV.toString('utf8'));
+    const H = IMP_CSV.toString('utf8').split('\r\n')[0].split(',');
+    ok(I + '見出し「客」をお客様・ETA・本船名・HBL#・MBL#・搬入確認番号・POD配送地（配送地）を当てはめる', H[conv.map.customer] === '客' && H[conv.map.eta] === 'ETA' && H[conv.map.vessel] === '本船名' && H[conv.map.hbl] === 'HBL#' && H[conv.map.mbl] === 'MBL#' && H[conv.map.entry_no] === '搬入確認番号' && H[conv.map.del] === 'POD配送地' && H[conv.map.pod] === 'POD', conv.map);
+    ok(I + '「コンテナタイプ」の列もタイプとして組にする', conv.ctn.length === 1 && H[conv.ctn[0].type] === 'コンテナタイプ', conv.ctn);
+    const [a, b2, c2] = conv.items.map(x => x.rec);
+    ok(I + 'IMP で始まる job# は輸入・入港日・本船名・HBL#・MBL# が入る', a.dir === 'import' && a.eta === '2025-01-25' && a.etd == null && a.vessel === 'MOL EXPLORER' && a.hbl === '411EXM1130-0009888' && a.mbl === '24309518', a);
+    ok(I + '混載（CFS）は搬入確認番号の頭（DAW）を船会社にしない', !a.carrier && !a.carrier_code, a);
+    ok(I + 'FCL は頭の SCAC で船会社：ONEY→ONE・22AA（サブコンマスターの別名）→テスト海運', b2.carrier_code === 'ONEY' && b2.carrier === 'ONE' && c2.carrier_code === '22AA' && c2.carrier === 'テスト海運' && b2.teu === 2 && c2.containers[0].type === 'GP', [b2.carrier, b2.carrier_code, c2.carrier, c2.carrier_code]);
+    ok(I + '入港日があれば「出港日がありません」と言わない', conv.items.every(x => !x.warn.some(w => /出港日がありません|出港日・入港日/.test(w))), conv.items.map(x => x.warn));
+    await p.setInputFiles('#statsPane-ship .shp-file', { name: '基幹_輸入.csv', mimeType: 'text/csv', buffer: IMP_CSV }); await p.waitForTimeout(500);
+    await p.click('#statsPane-ship [data-shp="go"]'); await p.waitForTimeout(900);
+    const saved = await p.evaluate(() => window.__db.shipment_history.filter(r => /^IMP/.test(r.job_no)).map(r => ({ j: r.job_no, eta: r.eta, c: r.carrier, code: r.carrier_code, v: r.vessel, from: 'carrier_from_code' in r })));
+    ok(I + '取り込むと 3 件・入港日・SCAC・本船が保存される（内部の印は保存しない）', saved.length === 3 && saved.some(r => r.j === 'IMP2602001' && r.eta === '2026-03-10' && r.c === 'ONE' && r.code === 'ONEY') && saved.every(r => !r.from), saved);
+    const imRow = await p.evaluate(() => { const tr = document.querySelector('#statsPane-ship tr[data-job="IMP2602001"]'); return tr ? tr.textContent : ''; });
+    ok(I + '一覧：日付は入港日（「入港」の札）・SCAC は名前とちがうときだけ・本船・HBL/MBL', /2026\/03\/10/.test(imRow) && /入港/.test(imRow) && /SCAC ONEY/.test(imRow) && /本船 ONE GEORGE WASHINGTON/.test(imRow) && /HBL JPYOK\/000560/.test(imRow), imRow);
+    await p.fill('#statsPane-ship .shp-q', 'JPOSA/000111'); await p.waitForTimeout(400);
+    ok(I + 'HBL# で探せる', await p.evaluate(() => [...document.querySelectorAll('#statsPane-ship .shp-t tbody tr')].map(t => t.dataset.job).join() === 'IMP2603002'));
+    await p.fill('#statsPane-ship .shp-q', ''); await p.waitForTimeout(300);
+    await p.selectOption('#statsPane-ship .shp-f[data-f="dir"]', 'import'); await p.waitForTimeout(200);
+    ok(I + '輸入で絞ると 3 件・入港日の新しい順', await p.evaluate(() => [...document.querySelectorAll('#statsPane-ship .shp-t tbody tr')].map(t => t.dataset.job).join() === 'IMP2603002,IMP2602001,IMP2501007'), await p.evaluate(() => [...document.querySelectorAll('#statsPane-ship .shp-t tbody tr')].map(t => t.dataset.job).join()));
+    ok(I + '年の選び方に入港日の年（2025）も入る', await p.evaluate(() => [...document.querySelectorAll('#statsPane-ship .shp-f[data-f="year"] option')].some(o => o.value === '2025')));
+    if (process.env.OUT) { await p.evaluate(() => document.querySelector('#statsPane-ship .shp-list').scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -70)); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'ship-import' + (PHONE ? '-phone' : '') + '.png') }); }
+    ok(I + 'ページのエラーなし', !errs.length, errs);
+    await ctx.close();
+  }
+  {
+    const I = '[輸入・SQL ⑶ の前] ';
+    const { ctx, p, errs } = await open({ noXCol: true });
+    await showPane(p);
+    ok(I + '入港日などの列がまだ無くても一覧は出る', await p.evaluate(() => document.querySelectorAll('#statsPane-ship .shp-t tbody tr').length >= 1));
+    await p.setInputFiles('#statsPane-ship .shp-file', { name: '基幹_輸入.csv', mimeType: 'text/csv', buffer: IMP_CSV }); await p.waitForTimeout(500);
+    await p.click('#statsPane-ship [data-shp="go"]'); await p.waitForTimeout(900);
+    const saved = await p.evaluate(() => window.__db.shipment_history.filter(r => /^IMP/.test(r.job_no)).map(r => Object.keys(r).filter(k => ['eta', 'vessel', 'hbl', 'mbl', 'entry_no', 'carrier_code'].includes(k)).length));
+    ok(I + '取り込める（新しい列は外して入れる）', saved.length === 3 && saved.every(n => n === 0), saved);
+    ok(I + 'ページのエラーなし', !errs.length, errs);
     await ctx.close();
   }
 
