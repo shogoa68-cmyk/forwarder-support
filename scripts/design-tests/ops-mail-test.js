@@ -1054,6 +1054,34 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await Q.ctx.close();
   }
 
+  // 🔑 PPAP：鍵付き ZIP の札・パスワードのお知らせのメールの札（2026-12）
+  {
+    const Q = await open(); const P = Q.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    await P.evaluate(() => {
+      window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com';
+      window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [], ai_off: false }];
+      const t = m => new Date(Date.now() - m * 60e3).toISOString();
+      const M = (id, body, mins, mail, ai) => ({ id, target: 'q:B1', kind: 'mail', body, created_by: 'yamada@cust.jp', created_at: t(mins), mail: Object.assign({ from: 'yamada@cust.jp', name: '山田', subject: '書類送付', known: true, files: [] }, mail || {}), ai: ai || null });
+      window.__db.ops_chat = [
+        M('Z1', '書類をお送りします。パスワードは別途お送りします。', 20, { files: [{ n: 'docs.zip', s: 2048, t: 'application/zip', p: 'q_B1/202612/u/1_docs.zip', enc: 1 }] }),
+        M('Z2', '【パスワード】\nQw7#zz91', 10, { subject: '【パスワード通知】書類送付', pw: { w: 'パスワード' } }, { v: 1, skip: 'pw', sum: '', dls: [], steps: [] }),
+      ];
+    });
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+    ok('PPAP：一覧のパスワードのメールに札「🔑 パスワード」', /🔑 パスワード/.test(await T('#omcIdx .omc-ix[data-id="Z2"]') || ''), await T('#omcIdx .omc-ix[data-id="Z2"]'));
+    ok('PPAP：一覧の鍵付き ZIP のメールに 🔒📎', /🔒📎/.test(await T('#omcIdx .omc-ix[data-id="Z1"]') || ''), await T('#omcIdx .omc-ix[data-id="Z1"]'));
+    await C('#omcIdx .omc-ix[data-id="Z2"]'); await P.waitForTimeout(250);
+    ok('PPAP：読む欄に「パスワードのお知らせ・AI には渡していません」', /パスワードのお知らせのメールです/.test(await T('#omcList .omc-m[data-id="Z2"] .omc-pw') || '') && /パスワードのお知らせのメールのため、AI には渡していません/.test(await T('#omcList .omc-m[data-id="Z2"]') || ''));
+    await C('#omcIdx .omc-ix[data-id="Z1"]'); await P.waitForTimeout(250);
+    ok('PPAP：鍵付き ZIP の添付に札「🔒 鍵付き ZIP・AI は中身を読めません」', /🔒 鍵付き ZIP・AI は中身を読めません/.test(await T('#omcList .omc-m[data-id="Z1"] .omc-files li.is-enc') || ''), await T('#omcList .omc-m[data-id="Z1"] .omc-files'));
+    ok('PPAP：札が添付の枠からはみ出さない', await P.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="Z1"] .omc-files li.is-enc'), t = li && li.querySelector('.omc-f-lock'); if (!t) return false; const a = li.getBoundingClientRect(), b = t.getBoundingClientRect(); return b.right <= a.right + 1 && b.bottom <= a.bottom + 1; }));
+    if (process.env.SHOT) { await P.screenshot({ path: process.env.SHOT + '-zip.png' }); await C('#omcIdx .omc-ix[data-id="Z2"]'); await P.waitForTimeout(250); await P.screenshot({ path: process.env.SHOT + '-pw.png' }); }
+    ok('ページのエラーなし（PPAP）', Q.errs.length === 0, Q.errs);
+    await Q.ctx.close();
+  }
+
   // スマホ（指）でメールを送れる（2026-12・「スマホでメールのメッセージがスクロールできない」）
   {
     const longBody = Array.from({ length: 60 }, (_, i) => 'メール本文の ' + (i + 1) + ' 行目です。').join('\n');
