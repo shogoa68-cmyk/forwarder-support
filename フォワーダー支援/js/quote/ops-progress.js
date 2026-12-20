@@ -5948,6 +5948,36 @@
   window.opsOpenJob = openJob;
   window.opsCreateJob = openCreate;
   window.opsReloadJobs = () => loadJobs(true);
+  window.opsLoadJobs = () => loadJobs(false);
+  // 🪪 お客様カード（2026-12）：そのお客様の進行（見積から始めた案件・見積なしの進行）の数・期限切れの作業・イレギュラーの作業
+  //   読み込み済みのものだけで数える（JOBS がまだなら null）。名前は別名もふくめて同じかどうかで見る。
+  window.opsCustomerSummary = function (name) {
+    if (!name || !JOBS.loaded) return null;
+    const same = (a, b) => (typeof window.nameSame === 'function' ? window.nameSame('customer', a, b) : String(a).trim().toLowerCase() === String(b).trim().toLowerCase());
+    const today = todayStr();
+    const all = collect().filter(x => x.customer && same(x.customer, name));
+    let overdue = 0, overdueCases = 0, late = 0, doneDue = 0;
+    const irr = [];
+    all.forEach(x => {
+      const sts = x.src === 'regular' ? (x.job.data.ships || []).map(sh => sh.st).filter(Boolean) : [x.st];
+      let ov = 0;
+      sts.forEach(st => (st.s || []).forEach(s => {
+        if (!s.d && s.due && s.due < today) ov++;
+        if (s.d && s.due) { doneDue++; if (s.at && String(s.at).slice(0, 10) > s.due) late++; }
+        if (s.k === 'irr') irr.push({ l: s.l || '', ir: s.ir || '', done: !!s.d, at: s.ia || s.at || '', title: x.title, key: x.key });
+      }));
+      overdue += ov; if (ov) overdueCases++;
+    });
+    irr.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const act = all.filter(x => !x.sm.all);
+    return {
+      cases: all.length, active: act.length, done: all.length - act.length,
+      noQuote: all.filter(x => x.src !== 'quote' && !(x.job && x.job.preset_id)).length,
+      overdue, overdueCases, late, doneDue, irr, irrOpen: irr.filter(i => !i.done).length,
+      list: act.slice().sort((a, b) => (b.sm.overdue - a.sm.overdue) || String(a.sm.nearest || '9').localeCompare(String(b.sm.nearest || '9'))).slice(0, 6)
+        .map(x => ({ key: x.key, title: x.title, overdue: x.sm.overdue, irrOpen: x.sm.irrOpen || 0, next: x.sm.next ? x.sm.next.l : '', done: x.sm.done, total: x.sm.total })),
+    };
+  };
   window.opsTemplateKeys = tplKeysOf;   // 試験・ほかの機能から
   window.opsAutoSync = () => autoSync(true);
   window.opsAutoApply = autoApply;   // 試験用

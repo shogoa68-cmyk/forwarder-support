@@ -538,6 +538,60 @@
     paintM();
   };
 
+  // ====================================================================
+  // お客様カード・営業資料のための集計（2026-12）
+  //   読み込み済みの記録だけで数える（まだなら null）。先に shpAll() を呼んでおく。
+  //   now を渡すと「今日」をその日にする（試験用）。
+  // ====================================================================
+  const monthKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  const toDate = s => { if (!s) return null; const d = new Date(String(s).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? null : d; };
+  function custStats(name, now) {
+    if (!_cache || !name) return null;
+    const hits = matchFor(_cache, 'customer', name);
+    if (!hits.length) return { n: 0 };
+    const today = now ? new Date(now) : new Date();
+    const D = 86400000, t0 = today.getTime();
+    const routes = new Map(), carriers = new Map(), goods = new Map(), agents = new Map(), dirs = new Map(), roles = new Map();
+    const rNow = new Map(), rPrev = new Map();
+    let ctn = 0, teu = 0, first = '', last = '', l12 = 0, p12 = 0, l6 = 0, p6 = 0, teu12 = 0, teuP12 = 0;
+    const months = [];
+    for (let i = 11; i >= 0; i--) { const d = new Date(today.getFullYear(), today.getMonth() - i, 1); months.push({ key: monthKey(d), label: (d.getMonth() + 1) + '月', n: 0, teu: 0 }); }
+    const mIdx = new Map(months.map((m, i) => [m.key, i]));
+    const dates = [];
+    const add = (m, k) => { if (k) m.set(k, (m.get(k) || 0) + 1); };
+    hits.forEach(({ r, roles: rs }) => {
+      const rt = route(r);
+      add(routes, rt); add(carriers, r.carrier); add(agents, r.agent); add(dirs, DIR_LABEL[r.dir]);
+      (r.goods || []).forEach(g => add(goods, g)); rs.forEach(l => add(roles, l));
+      ctn += +r.ctn_count || 0; teu += +r.teu || 0;
+      const d = toDate(r.etd); if (!d) return;
+      dates.push(d.getTime());
+      if (!first || r.etd < first) first = r.etd; if (!last || r.etd > last) last = r.etd;
+      const age = (t0 - d.getTime()) / D;
+      if (age >= 0 && age < 365) { l12++; teu12 += +r.teu || 0; add(rNow, rt); } else if (age >= 365 && age < 730) { p12++; teuP12 += +r.teu || 0; add(rPrev, rt); }
+      if (age >= 0 && age < 182) l6++; else if (age >= 182 && age < 365) p6++;
+      const mi = mIdx.get(monthKey(d)); if (mi != null) { months[mi].n++; months[mi].teu += +r.teu || 0; }
+    });
+    dates.sort((a, b) => a - b);
+    const gaps = []; for (let i = 1; i < dates.length; i++) gaps.push((dates[i] - dates[i - 1]) / D);
+    gaps.sort((a, b) => a - b);
+    const medGap = gaps.length ? Math.round(gaps.length % 2 ? gaps[(gaps.length - 1) / 2] : (gaps[gaps.length / 2 - 1] + gaps[gaps.length / 2]) / 2) : null;
+    const lastD = toDate(last);
+    const list = (m, n) => top(m, n).map(([label, c]) => ({ label, n: c }));
+    // 前の 12 か月より減ったルート（前に 2 件以上）
+    const down = [...rPrev.entries()].filter(([k, c]) => c >= 2 && (rNow.get(k) || 0) <= c / 2).map(([label, c]) => ({ label, prev: c, now: rNow.get(label) || 0 })).sort((a, b) => (b.prev - b.now) - (a.prev - a.now)).slice(0, 3);
+    return {
+      n: hits.length, ctn, teu, first, last, last12: l12, prev12: p12, last6: l6, prev6: p6, teu12, teuPrev12: teuP12,
+      months, medGap, sinceLast: lastD ? Math.floor((t0 - lastD.getTime()) / D) : null,
+      routes: list(routes, 5), carriers: list(carriers, 4), goods: list(goods, 5), agents: list(agents, 3), dirs: list(dirs, 2), roles: list(roles, 3),
+      routesDown: down,
+      recent: hits.slice().sort((a, b) => String(b.r.etd || '').localeCompare(String(a.r.etd || ''))).slice(0, 5).map(({ r }) => ({ job: r.job_no, etd: r.etd, route: route(r), carrier: r.carrier || '', ctn: ctnText(r.containers), goods: (r.goods || []).join('・') })),
+    };
+  }
+  window.shpCustomerStats = custStats;
+  window.shpLoaded = () => !!_cache;
+  window.shpMissing = () => _missing;
+
   // 試験用の窓口
   window.shpDecode = decode;
   window.shpParseCsv = parseCsv;

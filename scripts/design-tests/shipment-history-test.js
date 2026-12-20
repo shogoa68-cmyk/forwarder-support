@@ -47,6 +47,8 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
       try { localStorage.setItem('fwd.uiMode', 'detail'); } catch (e) {}
       const db = JSON.parse(JSON.stringify(seed));
       if (opts.noShip) { delete db.shipment_history; delete db.shipment_import_batches; }
+      if (opts.ship) db.shipment_history = opts.ship;
+      if (opts.jobs) db.ops_jobs = opts.jobs;
       window.__db = db;
       const qb = t => {
         const st = { op: 'select', filters: [], payload: null, opts: null, one: false, range: null };
@@ -201,6 +203,62 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     await showPane(p);
     ok(L + '表がまだ無いときは SQL の案内', await p.evaluate(() => /shipment-history\.sql/.test(document.getElementById('statsPane-ship').textContent)));
     ok(L + '（表なし）ページのエラーなし', !errs.length, errs);
+    await ctx.close();
+  }
+
+  {
+    // お客様カード・営業資料（2026-12）：過去の出荷記録を数える
+    const ago = d => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+    const mk = (i, d, pod, cust) => ({ id: 's' + i, job_no: 'EXP' + i, dir: 'export', customer: cust || 'テスト化学株式会社', pol: 'YOKOHAMA', pod, carrier: 'SITC', agent: 'ABC LOGISTICS CO.', etd: ago(d), containers: [{ size: '40', type: 'HC', n: 1 }], ctn_count: 1, teu: 2, goods: ['フェルト'] });
+    const ship = [mk(1, 400, 'SHANGHAI'), mk(2, 450, 'SHANGHAI'), mk(3, 500, 'SHANGHAI'),
+      mk(4, 190, 'HUANGPU'), mk(5, 220, 'HUANGPU'), mk(6, 250, 'HUANGPU', 'テスト化学(株)'), mk(7, 280, 'HUANGPU'), mk(8, 310, 'HUANGPU'), mk(9, 340, 'HUANGPU'), mk(10, 150, 'HUANGPU'),
+      mk(11, 30, 'BUSAN', 'ほかの会社')];
+    const day = d => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
+    const step = (l, o) => Object.assign({ id: 'x' + Math.random().toString(36).slice(2), l, d: false, at: '', by: '', due: '' }, o || {});
+    const jobs = [
+      { id: 'j1', kind: 'spot', title: '横浜→黄埔 フェルト', customer: 'テスト化学株式会社', status: 'active', preset_id: null, data: { st: { s: [
+        step('ブッキング', { d: true, at: day(-10) + 'T09:00:00Z', due: day(-12) }),
+        step('書類の差し替え', { k: 'irr', ir: 'インボイスの品名ちがいで再発行', ia: day(-3) + 'T09:00:00Z' }),
+        step('S/I を送る', { due: day(-2) }),
+      ] } } },
+      { id: 'j2', kind: 'spot', title: '横浜→上海 ロール', customer: 'テスト化学(株)', status: 'done', preset_id: null, data: { st: { s: [
+        step('通関', { d: true, at: day(-40) + 'T09:00:00Z', due: day(-41) }),
+        step('検査で搬出が遅れた', { k: 'irr', d: true, ia: day(-45) + 'T09:00:00Z' }),
+      ] } } },
+      { id: 'j3', kind: 'spot', title: 'ほかの会社の進行', customer: 'ほかの会社', status: 'active', preset_id: null, data: { st: { s: [step('S/I', { due: day(-5) })] } } },
+    ];
+    const { ctx, p, errs } = await open({ ship, jobs });
+    const C = '[お客様カード] ';
+    await p.evaluate(() => customerCardOpen('テスト化学株式会社')); await p.waitForTimeout(1200);
+    const st = await p.evaluate(() => shpCustomerStats('テスト化学株式会社'));
+    ok(C + '数える：10 件（別名の分も・ほかの会社は数えない）・10 本・20 TEU', st && st.n === 10 && st.ctn === 10 && st.teu === 20, st && [st.n, st.ctn, st.teu]);
+    ok(C + '直近 6 か月 1 件・その前 6 件／直近 12 か月 7 件・その前 3 件', st && st.last6 === 1 && st.prev6 === 6 && st.last12 === 7 && st.prev12 === 3, st && [st.last6, st.prev6, st.last12, st.prev12]);
+    ok(C + '出荷の間隔（中央値）30 日・最後の出荷 150 日前', st && st.medGap === 30 && st.sinceLast === 150, st && [st.medGap, st.sinceLast]);
+    ok(C + '減っているルート：YOKOHAMA → SHANGHAI（3 → 0）', st && st.routesDown.length === 1 && st.routesDown[0].label === 'YOKOHAMA → SHANGHAI' && st.routesDown[0].prev === 3 && st.routesDown[0].now === 0, st && st.routesDown);
+    ok(C + 'カードに「🚢 出荷の実績（基幹システム）」の欄・12 本の棒', await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-shp'); return !!s && /出荷10 件/.test(s.textContent.replace(/\s(?=10)/, '')) && s.querySelectorAll('.ccd-bar').length === 12 && /YOKOHAMA → HUANGPU/.test(s.textContent) && /SITC/.test(s.textContent) && /フェルト/.test(s.textContent); }), await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-shp'); return s && s.textContent.slice(0, 200); }));
+    const fs = await p.evaluate(() => [...document.querySelectorAll('#ccdBody .ccd-find li b')].map(b => b.textContent));
+    ok(C + '気づき：出荷が減っている・しばらく出荷がない・出荷のわりに見積が少ない・減っているルート', ['出荷が減っている', 'しばらく出荷がない', '出荷のわりに見積が少ない', '減っているルート'].every(t => fs.some(f => f.includes(t))), fs);
+    if (process.env.OUT) { await p.evaluate(() => document.querySelector('#ccdBody .ccd-find').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-find' + (PHONE ? '-phone' : '') + '.png') }); await p.evaluate(() => document.querySelector('#ccdBody .ccd-shp').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-ship' + (PHONE ? '-phone' : '') + '.png') }); }
+    const os = await p.evaluate(() => typeof opsCustomerSummary === 'function' ? opsCustomerSummary('テスト化学株式会社') : null);
+    ok(C + '進行：2 件（別名の分も・ほかの会社は数えない）・進行中 1・済み 1・見積なし 2', os && os.cases === 2 && os.active === 1 && os.done === 1 && os.noQuote === 2, os && [os.cases, os.active, os.done, os.noQuote]);
+    ok(C + '期限切れの作業 1 件・イレギュラー 2 件（未完了 1）・期限より遅れて済んだ作業 2 件中 2 件', os && os.overdue === 1 && os.irr.length === 2 && os.irrOpen === 1 && os.doneDue === 2 && os.late === 2, os && [os.overdue, os.irr.length, os.irrOpen, os.doneDue, os.late]);
+    ok(C + 'カードに「🗂 進行管理（作業カード）」・イレギュラーの中身・進行中の案件', await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-ops'); return !!s && /書類の差し替え/.test(s.textContent) && /インボイスの品名ちがいで再発行/.test(s.textContent) && /検査で搬出が遅れた/.test(s.textContent) && s.querySelectorAll('[data-ccd="ops"]').length === 1; }), await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-ops'); return s ? s.textContent.slice(0, 300) : document.getElementById('ccdBody').textContent.slice(0, 300); }));
+    const fs2 = await p.evaluate(() => [...document.querySelectorAll('#ccdBody .ccd-find li b')].map(b => b.textContent));
+    ok(C + '気づき：期限切れの作業・済んでいないイレギュラー・カルテに残っていない', ['期限切れの作業 1 件', '済んでいないイレギュラー 1 件', 'イレギュラーがカルテに残っていません'].every(t => fs2.some(f => f.includes(t))), fs2);
+    if (process.env.OUT) { await p.evaluate(() => document.querySelector('#ccdBody .ccd-ops').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-ops' + (PHONE ? '-phone' : '') + '.png') }); }
+    await p.click('#ccdBody [data-ccd="ops"]'); await p.waitForTimeout(1000);
+    ok(C + '進行中の案件を押すと、カードを閉じて進行管理でその案件を開く', await p.evaluate(() => document.getElementById('ccdModal').hidden && typeof opsTargetIsOpen === 'function' && opsTargetIsOpen('j:j1')), await p.evaluate(() => [document.getElementById('ccdModal').hidden, typeof opsTargetIsOpen === 'function' && opsTargetIsOpen('j:j1')]));
+    const cust = await p.evaluate(() => salesKitDocHtml('テスト化学株式会社', 'cust'));
+    ok(C + '営業資料（お客様に渡す版）に「お運びした実績」10 件・10 本・20 TEU', /お運びした実績/.test(cust) && /<b>10 件<\/b>/.test(cust) && /コンテナ 10 本・20 TEU/.test(cust), cust.slice(0, 300));
+    const int = await p.evaluate(() => salesKitDocHtml('テスト化学株式会社', 'int'));
+    ok(C + '営業資料（社内版）に「出荷の実績（基幹システム）」・減っているルート', /出荷の実績（基幹システム）/.test(int) && /減っているルート/.test(int) && /YOKOHAMA → SHANGHAI/.test(int));
+    const gaps = await p.evaluate(() => salesKitModel('テスト化学株式会社').gaps.map(g => g.t));
+    ok(C + '足りないデータから「実際に運んだ量」が消える', !gaps.some(g => /運んだ量/.test(g)), gaps);
+    const facts = await p.evaluate(() => salesKitFacts('テスト化学株式会社'));
+    ok(C + 'AI に渡す材料に「実際にお運びした量」（社名は伏せる）', /実際にお運びした量/.test(facts) && !/テスト化学/.test(facts), facts);
+    const none = await p.evaluate(() => { const g = salesKitModel('ほかの会社2'); return g ? g.gaps.map(x => x.t) : []; });
+    ok(C + '記録の無いお客様は「出荷の記録がありません」と出す', none.some(g => /出荷の記録/.test(g)), none);
+    ok(C + 'ページのエラーなし', !errs.length, errs);
     await ctx.close();
   }
 

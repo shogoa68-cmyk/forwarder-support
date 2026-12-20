@@ -89,3 +89,22 @@ button.ccd-case:hover { background: var(--ccd-pri-50); }
   .ccd-x { width: 44px; height: 44px; }
   .ccd-case { min-height: 44px; }
 }
+
+/* 🚢 出荷の実績（基幹システム・2026-12） */
+.ccd-shp .ccd-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ccd-tile.is-good { border-color: #9bd3b0; background: #f3fbf6; }
+.ccd-bars { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; align-items: end; height: 84px; margin: 6px 0 8px; }
+.ccd-bar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+.ccd-bar i { display: block; width: 70%; max-width: 22px; min-height: 2px; background: #4a7fb5; border-radius: 3px 3px 0 0; }
+.ccd-bar b { order: -1; font-size: 11px; font-weight: 600; color: #333; line-height: 1.2; }
+.ccd-bar span { font-size: 10px; color: #666; line-height: 1.4; white-space: nowrap; }
+.ccd-sub-note { margin: 6px 0 0; font-size: 12px; color: #666; }
+@media (max-width: 700px) { .ccd-shp .ccd-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ccd-bar span { font-size: 9px; } }
+
+/* 🗂 進行管理（作業カード・イレギュラー・2026-12） */
+.ccd-ops .ccd-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ccd-irr li { flex-wrap: wrap; }
+.ccd-irr li b { margin-right: 6px; }
+.ccd-irr-n { flex-basis: 100%; padding-left: 72px; margin-top: 0 !important; margin-top: 2px; font-size: 12.5px; color: #444; white-space: pre-wrap; }
+@media (max-width: 700px) { .ccd-ops .ccd-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .ccd-ops .ccd-case { flex-wrap: wrap; } .ccd-ops .ccd-cm { flex-basis: 100%; white-space: normal; } .ccd-irr-n { padding-left: 0; } }

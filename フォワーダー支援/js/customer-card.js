@@ -24,7 +24,7 @@
   const DEAL = { '荷主（直接）': ['ship', '荷主（直接）'], '同業者（フォワーダー・代理店）': ['fwd', '同業者'], '海外代理店': ['agent', '海外代理店'], '乙仲': ['otsu', '乙仲'], 'その他': ['other', 'その他'] };
   const ST_CLS = { '受注': 'won', '失注': 'lost', '辞退': 'lost', '提示済み': 'sent', '提出済み': 'sent', 'ヨコヨコ提示': 'sent' };
 
-  let _name = '', _lastFocus = null, _loadingRows = false;
+  let _name = '', _lastFocus = null, _loadingRows = false, _loadingOps = false;
 
   const canonOf = v => typeof window.nameCanon === 'function' ? (window.nameCanon('customer', v) || v) : v;
   const masterRec = v => {
@@ -44,7 +44,13 @@
     const news = typeof window.mnFor === 'function' ? window.mnFor('customer', canon) : [];
     const kids = typeof window.mdViaChildren === 'function' ? window.mdViaChildren(canon) : [];
     const state = typeof window.statsMasterState === 'function' ? window.statsMasterState('customer', canon) : 'unknown';
-    return { raw, canon, prof, rec, det, rules: allRules, crs, cases, news, kids, state };
+    // 過去の出荷記録（基幹システムから取り込んだもの・shipment-history.js）。読み込み前は null
+    let shp = null;
+    try { shp = typeof window.shpCustomerStats === 'function' ? window.shpCustomerStats(canon) : null; if (shp && !shp.n && raw !== canon) shp = window.shpCustomerStats(raw); } catch (e) { shp = null; }
+    // 進行管理（ops-progress.js・あとから読む組 ops）。読み込み前は null
+    let ops = null;
+    try { ops = typeof window.opsCustomerSummary === 'function' ? window.opsCustomerSummary(canon) : null; } catch (e) { ops = null; }
+    return { raw, canon, prof, rec, det, rules: allRules, crs, cases, news, kids, state, shp, ops };
   }
 
   // ---- 気づき（根拠つき）：lv＝warn（要注意）／info（参考）／good（良い点） ----
@@ -58,6 +64,23 @@
       if (p.specKnown >= 3 && p.priceOnly / p.specKnown >= 0.5) out.push({ lv: 'info', t: '金額だけの問い合わせが多い', why: `引き合いの経路を記録した ${p.specKnown} 件のうち ${p.priceOnly} 件が「金額のみの問い合わせ」です（相見積もりの可能性）` });
       if (p.lastWon && Date.now() - p.lastWon > QUIET_DAYS * DAY) out.push({ lv: 'info', t: 'しばらく受注がない', why: `最後の受注は ${ymd(p.lastWon)}（${Math.floor((Date.now() - p.lastWon) / DAY)} 日前）` });
       if (p.resp != null && p.overallResp != null && p.respN >= 3 && p.resp > p.overallResp + 1) out.push({ lv: 'info', t: '回答に時間がかかっている', why: `依頼から初回の提示まで中央値 ${p.resp} 日（全体は ${p.overallResp} 日）` });
+    }
+    const s = d.shp;
+    if (s && s.n) {
+      if (s.prev6 >= 3 && s.last6 <= s.prev6 / 2) out.push({ lv: 'warn', t: '出荷が減っている', why: `直近 6 か月の出荷は ${s.last6} 件（その前の 6 か月は ${s.prev6} 件）。基幹システムの出荷記録から数えています` });
+      else if (s.prev12 >= 3 && s.last12 >= 4 && s.last12 >= s.prev12 * 1.5) out.push({ lv: 'good', t: '出荷が増えている', why: `直近 12 か月の出荷は ${s.last12} 件（その前の 12 か月は ${s.prev12} 件）` });
+      if (s.n >= 4 && s.medGap != null && s.sinceLast != null && s.sinceLast > Math.max(s.medGap * 2, 60)) out.push({ lv: 'info', t: 'しばらく出荷がない', why: `最後の出荷は ${ymd(s.last)}（${s.sinceLast} 日前）。いつもは ${s.medGap} 日くらいの間隔で出荷しています` });
+      const qn = p ? p.total : 0;
+      if (s.n >= 5 && qn <= s.n / 5) out.push({ lv: 'info', t: '出荷のわりに見積が少ない', why: `基幹の出荷 ${s.n} 件に対して、このアプリの見積は ${qn} 件です。決まった料金で動いているか、見積を別の方法で出しているのかもしれません` });
+      (s.routesDown || []).slice(0, 1).forEach(r => out.push({ lv: 'info', t: '減っているルート', why: `${r.label}：直近 12 か月 ${r.now} 件（その前の 12 か月は ${r.prev} 件）` }));
+    }
+    const o = d.ops;
+    if (o && o.cases) {
+      if (o.overdue) out.push({ lv: 'warn', t: '期限切れの作業 ' + o.overdue + ' 件', why: `進行中の ${o.overdueCases} 案件で、期限を過ぎてもまだ済んでいない作業があります（進行管理の作業カード）` });
+      if (o.irrOpen) out.push({ lv: 'warn', t: '済んでいないイレギュラー ' + o.irrOpen + ' 件', why: '進行管理で「⚠ イレギュラー」にした作業のうち、まだ済んでいないもの：' + o.irr.filter(i => !i.done).slice(0, 2).map(i => i.l).join('、') });
+      else if (o.irr.length >= 3) out.push({ lv: 'info', t: 'イレギュラーが多い（' + o.irr.length + ' 件）', why: 'これまでの進行で予定外の作業が何度も起きています。下の「進行管理」で中身を確かめてください' });
+      if (o.irr.length && !d.cases.length) out.push({ lv: 'info', t: 'イレギュラーがカルテに残っていません', why: `進行管理のイレギュラー ${o.irr.length} 件のうち、くり返しそうなものは顧客カルテ（事例）に書いておくと、次の担当者にも伝わります` });
+      if (o.doneDue >= 5 && o.late / o.doneDue >= 0.3) out.push({ lv: 'info', t: '期限より遅れて済む作業が多い', why: `期限のある作業 ${o.doneDue} 件のうち ${o.late} 件が、期限の日より後に済んでいます` });
     }
     if (d.crs.strict) out.push({ lv: 'warn', t: '厳守の取引ルール ' + d.crs.strict + ' 件', why: '見積・手配の前に、下の「取引ルール」を確かめてください' });
     if (d.crs.stale) out.push({ lv: 'info', t: '再確認が必要なルール ' + d.crs.stale + ' 件', why: '最後の確認から半年以上たっています' });
@@ -73,6 +96,47 @@
   const tile = (label, val, sub, cls) => `<div class="ccd-tile${cls ? ' ' + cls : ''}"><span class="ccd-tl">${label}</span><b class="ccd-tv">${val}</b>${sub ? `<span class="ccd-ts">${sub}</span>` : ''}</div>`;
   const chips = (list, n) => list.slice(0, n || 5).map(x => `<span class="ccd-chip">${esc(x.label)} <small>${x.n}</small></span>`).join('');
   function section(title, body, cls) { return body ? `<section class="ccd-sec${cls ? ' ' + cls : ''}"><h4>${title}</h4>${body}</section>` : ''; }
+
+  // 🚢 出荷の実績（基幹システムから取り込んだ過去の出荷記録）
+  function shpSection(s) {
+    if (!s || !s.n) return '';
+    const max = Math.max(1, ...s.months.map(m => m.n));
+    const bars = '<div class="ccd-bars" role="img" aria-label="直近 12 か月の出荷件数">' + s.months.map(m => `<div class="ccd-bar" title="${esc(m.key)}：${m.n} 件・${m.teu} TEU"><i style="height:${Math.round(m.n / max * 100)}%"></i><b>${m.n || ''}</b><span>${esc(m.label)}</span></div>`).join('') + '</div>';
+    const trend = s.prev12 ? (s.last12 >= s.prev12 ? 'is-good' : (s.last12 <= s.prev12 / 2 ? 'is-warn' : '')) : '';
+    return `<section class="ccd-sec ccd-shp"><h4>🚢 出荷の実績（基幹システム）</h4><div class="ccd-tiles">` +
+      tile('出荷', s.n + ' 件', ymd(s.first) + ' 〜 ' + ymd(s.last)) +
+      tile('コンテナ', s.ctn + ' 本', s.teu + ' TEU') +
+      tile('直近 12 か月', s.last12 + ' 件', 'その前の 12 か月 ' + s.prev12 + ' 件' + (s.teu12 || s.teuPrev12 ? `<br>${s.teu12} TEU（前 ${s.teuPrev12} TEU）` : ''), trend) +
+      tile('最後の出荷', ymd(s.last), s.sinceLast != null ? s.sinceLast + ' 日前' : '') +
+      tile('出荷の間隔（中央値）', s.medGap == null ? '—' : s.medGap + ' 日', s.medGap == null ? '2 件以上で出ます' : '') +
+      '</div>' + bars +
+      (s.routes.length ? `<div class="ccd-row"><span class="ccd-rl">ルート</span>${chips(s.routes, 4)}</div>` : '') +
+      (s.carriers.length ? `<div class="ccd-row"><span class="ccd-rl">船会社</span>${chips(s.carriers, 4)}</div>` : '') +
+      (s.goods.length ? `<div class="ccd-row"><span class="ccd-rl">品名</span>${chips(s.goods, 5)}</div>` : '') +
+      (s.agents.length ? `<div class="ccd-row"><span class="ccd-rl">代理店</span>${chips(s.agents, 3)}</div>` : '') +
+      '<p class="ccd-sub-note">マスター管理の「📥 過去の出荷記録」で取り込んだ記録のうち、このお客様（シッパー・コンサイニーとして出てくるものも）の分です。</p></section>';
+  }
+
+  // 🗂 進行管理（そのお客様の進行の数・期限切れ・イレギュラーの作業）
+  function opsSection(o) {
+    if (!o) return _loadingOps ? section('🗂 進行管理', '<p class="ccd-none">進行管理を読み込んでいます…</p>') : '';
+    if (!o.cases) return section('🗂 進行管理', '<p class="ccd-none">このお客様の進行はまだありません（受注した見積・見積なしの進行から数えます）。</p>');
+    const tiles = '<div class="ccd-tiles">' +
+      tile('進行', o.cases + ' 件', '進行中 ' + o.active + '・済み ' + o.done + (o.noQuote ? '<br>見積なし ' + o.noQuote : '')) +
+      tile('期限切れの作業', o.overdue + ' 件', o.overdue ? o.overdueCases + ' 案件' : '', o.overdue ? 'is-warn' : '') +
+      tile('イレギュラー', o.irr.length + ' 件', o.irrOpen ? '未完了 ' + o.irrOpen : (o.irr.length ? 'すべて済み' : ''), o.irrOpen ? 'is-warn' : '') +
+      (o.doneDue ? tile('期限より遅れて済んだ作業', o.late + ' 件', '期限のある作業 ' + o.doneDue + ' 件のうち') : '') +
+      '</div>';
+    const irr = o.irr.length ? '<div class="ccd-sub"><b>⚠ イレギュラーの作業（新しい順）</b><ul class="ccd-list ccd-irr">' + o.irr.slice(0, 6).map(i =>
+      `<li${i.done ? '' : ' class="is-open"'}><span class="ccd-lv">${i.done ? '済み' : '未完了'}</span><b>${esc(i.l)}</b><small>${esc(i.title || '')}${i.at ? '・' + ymd(i.at) : ''}</small>${i.ir ? `<span class="ccd-irr-n">${esc(i.ir)}</span>` : ''}</li>`).join('') +
+      '</ul>' + (o.irr.length > 6 ? `<p class="ccd-sub-note">ほか ${o.irr.length - 6} 件</p>` : '') + '</div>' : '';
+    const canOpen = typeof window.opsOpenTarget === 'function';
+    const list = o.list.length ? '<div class="ccd-sub"><b>進行中の案件</b><ul class="ccd-cases">' + o.list.map(x => {
+      const inner = `<span class="ccd-st" data-st="${x.overdue ? 'lost' : 'sent'}">${x.overdue ? '期限切れ ' + x.overdue : x.done + '/' + x.total}</span><span class="ccd-cn">${esc(x.title)}</span><span class="ccd-cm">${x.next ? '次：' + esc(x.next) : ''}${x.irrOpen ? '・⚠ イレギュラー ' + x.irrOpen : ''}</span>`;
+      return '<li>' + (canOpen ? `<button type="button" class="ccd-case" data-ccd="ops" data-key="${esc(x.key)}" title="進行管理でこの案件を開く">${inner}</button>` : `<span class="ccd-case">${inner}</span>`) + '</li>';
+    }).join('') + '</ul></div>' : '';
+    return section('🗂 進行管理（作業カード）', tiles + irr + list, 'ccd-ops');
+  }
 
   function render() {
     const box = document.getElementById('ccdBody'); if (!box) return;
@@ -132,6 +196,11 @@
       h += section('🚢 取引の中身', trade);
     }
 
+    // 過去の出荷（基幹）
+    h += shpSection(d.shp);
+    // 進行管理（作業カード・イレギュラー）
+    h += opsSection(d.ops);
+
     // マスター
     const mrows = [];
     if (d.rec) {
@@ -187,6 +256,7 @@
       if (k === 'close') close();
       else if (k === 'case') { const id = b.dataset.id; close(); if (typeof window.cloudPreviewPreset === 'function') window.cloudPreviewPreset(id); }
       else if (k === 'go') open(b.dataset.name);
+      else if (k === 'ops') { const key = b.dataset.key; close(); window.opsOpenTarget(key); }
       else if (k === 'detail') { const n = canonOf(_name); close(); window.mdShowDetailPopup('customer', n); }
       else if (k === 'master') { const n = canonOf(_name); close(); window.statsJumpToMaster('customer', n, true); }
       else if (k === 'sales') { const n = _name; close(); window.salesKitOpen(n); }
@@ -219,6 +289,18 @@
     if (!rows.length && user && typeof window.cloudListPresets === 'function') {
       _loadingRows = true; render();
       loads.push(Promise.resolve(window.cloudListPresets(true)).catch(() => {}).then(() => { _loadingRows = false; }));
+    }
+    // 進行管理（あとから読む組 ops の中）
+    if (user) {
+      const jobs = () => (typeof window.opsLoadJobs === 'function' ? window.opsLoadJobs() : null);
+      const pj = typeof window.opsLoadJobs === 'function' ? jobs() : (typeof window.lazyLoad === 'function' ? Promise.resolve(window.lazyLoad('ops')).then(jobs) : null);
+      if (pj) { if (typeof window.opsCustomerSummary !== 'function' || !window.opsCustomerSummary(n)) { _loadingOps = true; render(); } loads.push(Promise.resolve(pj).catch(() => {}).then(() => { _loadingOps = false; })); }
+    }
+    // 過去の出荷記録（あとから読む組 sales の中）
+    if (user) {
+      const shp = () => (typeof window.shpAll === 'function' ? window.shpAll() : null);
+      const p = typeof window.shpAll === 'function' ? shp() : (typeof window.lazyLoad === 'function' ? Promise.resolve(window.lazyLoad('sales')).then(shp) : null);
+      if (p) loads.push(Promise.resolve(p).catch(() => {}));
     }
     if (loads.length) Promise.all(loads).then(() => { const mm = document.getElementById('ccdModal'); if (mm && !mm.hidden && _name === n) render(); });
   }
