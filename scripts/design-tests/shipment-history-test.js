@@ -39,6 +39,8 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     quote_presets: [
       { id: 'q1', name: '横浜→武漢 フェルト', customer: 'テスト化学株式会社', pol: 'YOKOHAMA', pod: 'WUHAN', status: '受注', created_at: '2025-01-20T01:00:00Z', updated_at: '2025-01-20T01:00:00Z', data: { fields: { 'qf-core-ref': 'EXP2502001-00', 'qf-status': '受注' }, rows: [] } },
       { id: 'q2', name: '横浜→黄埔 ロール', customer: 'テスト化学株式会社', pol: 'YOKOHAMA', pod: 'HUANGPU', status: '提示済み', created_at: '2025-04-20T01:00:00Z', updated_at: '2025-04-20T01:00:00Z', data: { fields: {}, rows: [] } },
+      // q4 は旧フォーマットで今日取り込んだ見積（created_at は取り込んだ日・見積日 2025-12-25・有効期限 2026-01-31）→ EXP2611003（出港 2026-01-17）の候補
+      { id: 'q4', name: '2512001-00_テスト化学', customer: 'テスト化学株式会社', pol: 'YOKOHAMA', pod: 'HUANGPU', status: '提示済み', created_at: '2026-12-20T06:00:00Z', updated_at: '2026-12-20T06:00:00Z', data: { fields: { 'qf-date': '2025-12-25', 'qf-valid-until': '2026-01-31', 'qf-tags-data': '["旧フォーマット取込"]' }, rows: [] } },
       { id: 'q3', name: 'ほかの会社の見積', customer: 'ほかの会社', pol: 'TOKYO', pod: 'BUSAN', status: '提示済み', created_at: '2024-01-01T01:00:00Z', updated_at: '2024-01-01T01:00:00Z', data: { fields: {}, rows: [] } },
     ],
     // すでに入っている 1 件（同じ job# を CSV で上書きする）
@@ -176,6 +178,16 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     const qcell = job => p.evaluate(j => { const tr = document.querySelector('#statsPane-ship .shp-t tr[data-job="' + j + '"]'); return tr ? tr.querySelector('.shp-qc').textContent : null; }, job);
     ok(L + '見積：基幹 REF#「EXP2502001-00」の見積と job# EXP2502001 が自動でつながる', /横浜→武漢 フェルト/.test(await qcell('EXP2502001')) && /REF# で自動/.test(await qcell('EXP2502001')), await qcell('EXP2502001'));
     ok(L + '見積：REF# の無い行は［＋ 見積につなぐ］', /見積につなぐ/.test(await qcell('EXP2505002')), await qcell('EXP2505002'));
+    // 💡 見積日と出港日からの候補
+    const props = await p.evaluate(() => shpProposals());
+    ok(L + '候補：EXP2505002 ↔ q2（見積日から 18 日）・EXP2611003 ↔ 旧フォーマットの q4（見積日 12/25→出港 1/17・有効期限の中・取り込んだ日ではなく見積日で比べる）・自動でつながった行は出さない',
+      props.length === 2 && props.some(x => x.job === 'EXP2505002' && x.quote === 'q2' && x.days === 18) && props.some(x => x.job === 'EXP2611003' && x.quote === 'q4' && x.inValid && x.old && x.days === 23) && !props.some(x => x.job === 'EXP2502001'), props);
+    ok(L + '一覧の上に「💡 見積とのつながりの候補 2 件」・旧フォーマットの札・［すべてつなぐ］', await p.evaluate(() => { const d = document.querySelector('#statsPane-ship .shp-sugg'); return !!d && /候補 2 件/.test(d.querySelector('summary').textContent) && /旧フォーマット/.test(d.textContent) && /有効期限の中/.test(d.textContent) && !!d.querySelector('[data-shp="sall"]'); }));
+    if (process.env.OUT) { await p.evaluate(() => document.querySelector('#statsPane-ship .shp-sugg').scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -70)); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'ship-sugg' + (PHONE ? '-phone' : '') + '.png') }); }
+    await p.click('#statsPane-ship .shp-sugg [data-shp="sno"][data-job="EXP2505002"]'); await p.waitForTimeout(200);
+    ok(L + '［ちがう］でその候補を出さない（この端末で覚える）', await p.evaluate(() => shpProposals().length === 1 && /shpQSuggNo_v1/.test(Object.keys(localStorage).join()) && document.querySelectorAll('#statsPane-ship .shp-sugg-l > li').length === 1));
+    await p.click('#statsPane-ship .shp-sugg [data-shp="sgo"]'); await p.waitForTimeout(500);
+    ok(L + '［つなぐ］で保存（EXP2611003 → q4）・候補が消える・行に見積のリンク', await p.evaluate(() => window.__db.shipment_history.find(r => r.job_no === 'EXP2611003').quote_id === 'q4' && !document.querySelector('#statsPane-ship .shp-sugg')) && /2512001-00/.test(await qcell('EXP2611003')), await qcell('EXP2611003'));
     await p.click('#statsPane-ship tr[data-job="EXP2505002"] [data-shp="qpick"]'); await p.waitForTimeout(300);
     const cands = await p.evaluate(() => [...document.querySelectorAll('#shpQPick .shp-qp-item')].map(b => b.querySelector('b').textContent + '｜' + (b.querySelector('small') || {}).textContent));
     ok(L + '候補：同じお客様・荷おろし地・出港の前 2 か月以内の「横浜→黄埔 ロール」がいちばん上・ほかの会社の見積は出ない', cands.length >= 1 && /横浜→黄埔 ロール/.test(cands[0]) && /同じお客様/.test(cands[0]) && /荷おろし地/.test(cands[0]) && /前 2 か月/.test(cands[0]) && !cands.some(c => /ほかの会社/.test(c)), cands);
@@ -280,7 +292,7 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     ok(C + 'カードに「🚢 出荷の実績（基幹システム）」の欄・12 本の棒', await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-shp'); return !!s && /出荷10 件/.test(s.textContent.replace(/\s(?=10)/, '')) && s.querySelectorAll('.ccd-bar').length === 12 && /YOKOHAMA → HUANGPU/.test(s.textContent) && /SITC/.test(s.textContent) && /フェルト/.test(s.textContent); }), await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-shp'); return s && s.textContent.slice(0, 200); }));
     ok(C + '船会社 SITC はマスターの詳細へのリンク', await p.evaluate(() => !!document.querySelector('#ccdBody .ccd-shp .shp-mlink[data-mv="SITC"]')));
     const fs = await p.evaluate(() => [...document.querySelectorAll('#ccdBody .ccd-find li b')].map(b => b.textContent));
-    ok(C + '気づき：出荷が減っている・しばらく出荷がない・出荷のわりに見積が少ない・減っているルート', ['出荷が減っている', 'しばらく出荷がない', '出荷のわりに見積が少ない', '減っているルート'].every(t => fs.some(f => f.includes(t))), fs);
+    ok(C + '気づき：出荷が減っている・しばらく出荷がない・減っているルート（見積が 3 件あるので「出荷のわりに見積が少ない」は出さない）', ['出荷が減っている', 'しばらく出荷がない', '減っているルート'].every(t => fs.some(f => f.includes(t))) && !fs.some(f => f.includes('出荷のわりに見積が少ない')), fs);
     if (process.env.OUT) { await p.evaluate(() => document.querySelector('#ccdBody .ccd-find').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-find' + (PHONE ? '-phone' : '') + '.png') }); await p.evaluate(() => document.querySelector('#ccdBody .ccd-shp').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-ship' + (PHONE ? '-phone' : '') + '.png') }); }
     const os = await p.evaluate(() => typeof opsCustomerSummary === 'function' ? opsCustomerSummary('テスト化学株式会社') : null);
     ok(C + '進行：3 件（受注の見積 1・見積なしの進行 2（別名の分も）・ほかの会社は数えない）・進行中 2・済み 1', os && os.cases === 3 && os.active === 2 && os.done === 1 && os.noQuote === 2, os && [os.cases, os.active, os.done, os.noQuote]);

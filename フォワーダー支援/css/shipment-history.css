@@ -139,3 +139,17 @@
 .shp-qp-note { margin: 0; font-size: 12px; color: #6b7280; }
 .shp-qp-foot { display: flex; justify-content: flex-end; }
 @media (max-width: 600px) { .shp-qp { padding: 14px; } .shp-qp-item { min-height: 44px; } .shp-qoff, .shp-qadd { min-height: 44px; } }
+
+/* 💡 見積とのつながりの候補（見積日と出港日から・2026-12） */
+.shp-sugg { margin: 0 0 12px; padding: 10px 14px; border: 1px solid #f1d48a; border-radius: 8px; background: #fffbeb; }
+.shp-sugg > summary { cursor: pointer; font-weight: 700; }
+.shp-sugg > summary small { font-weight: 400; color: #6b7280; margin-left: 6px; }
+.shp-sugg-l { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.shp-sugg-l > li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 10px; border: 1px solid #f3e3b5; border-radius: 6px; background: #fff; }
+.shp-sugg-t { font-size: 13.5px; }
+.shp-sugg-arrow { margin: 0 8px; color: #9ca3af; }
+.shp-sugg-old { margin-left: 6px; padding: 0 6px; border-radius: 4px; background: #eef2ff; color: #3730a3; font-size: 11px; }
+.shp-sugg-why { grid-column: 1; font-size: 12px; color: #4b5563; }
+.shp-sugg-a { grid-column: 2; grid-row: 1 / span 2; display: flex; align-items: center; gap: 6px; }
+.shp-sugg-all { margin-top: 8px; text-align: right; }
+@media (max-width: 600px) { .shp-sugg-l > li { grid-template-columns: 1fr; } .shp-sugg-a { grid-column: 1; grid-row: auto; } .shp-sugg-a .ui-btn { min-height: 44px; } }

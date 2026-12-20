@@ -450,7 +450,11 @@
   const qRows = () => (typeof window.cloudGetAllRows === 'function' ? window.cloudGetAllRows() : []);
   const qFields = q => (q && q.data && q.data.fields) || {};
   const qName = q => String((q && q.name) || qFields(q)['qf-ref'] || '（無題）');
-  const qTime = q => { const t = Date.parse((q && (q.created_at || q.updated_at)) || ''); return isNaN(t) ? 0 : t; };
+  // 見積の日付：見積書の日付（qf-date）を先に。旧フォーマットで取り込んだ見積は created_at が取り込んだ日になるため
+  const dayMs = s0 => { const t = Date.parse(String(s0 || '').slice(0, 10) + 'T00:00:00'); return isNaN(t) ? 0 : t; };
+  const qTime = q => dayMs(qFields(q)['qf-date']) || (() => { const t = Date.parse((q && (q.created_at || q.updated_at)) || ''); return isNaN(t) ? 0 : t; })();
+  const qValid = q => dayMs(qFields(q)['qf-valid-until']);
+  const qIsOld = q => /旧フォーマット取込/.test(String(qFields(q)['qf-tags-data'] || ''));   // old-quote-import.js が付ける案件タグ
   let _qIdx = null, _qIdxRows = null, _qIdxAt = 0;
   function quoteIndex() {
     const rows = qRows();
@@ -504,6 +508,47 @@
       return { x, sc, why, t };
     }).filter(Boolean).sort((a, b) => b.sc - a.sc || b.t - a.t).slice(0, qs ? 20 : 8);
   }
+  // 💡 つながりの候補（見積日と出港日から・2026-12）：まだつながっていない出荷記録ごとに、いちばん合う見積を 1 つ出す。
+  //   条件＝同じお客様（お客・シッパー・コンサイニー）・同じ荷おろし地・出港日が見積日から 0〜62 日あと（有効期限があれば期限＋14 日まで）
+  //   ［ちがう］を押した組はこの端末で覚えて出さない（localStorage shpQSuggNo_v1）
+  const NO_KEY = 'shpQSuggNo_v1';
+  const noSet = () => { try { return new Set(JSON.parse(localStorage.getItem(NO_KEY) || '[]')); } catch (e) { return new Set(); } };
+  const noAdd = k => { const st = noSet(); st.add(k); try { localStorage.setItem(NO_KEY, JSON.stringify([...st].slice(-2000))); } catch (e) { /* 無視 */ } };
+  function proposals(rows) {
+    if (_noQCol) return [];
+    const same = (a, b) => !!a && !!b && (typeof window.nameSame === 'function' ? window.nameSame('customer', a, b) : String(a).trim().toLowerCase() === String(b).trim().toLowerCase());
+    const qs = qRows(), no = noSet(), D = 86400000, out = [];
+    rows.forEach(r => {
+      if (linkOf(r)) return;
+      const etd = dayMs(r.etd); if (!etd) return;
+      let best = null;
+      qs.forEach(x => {
+        if (no.has(r.job_no + '|' + x.id)) return;
+        if (!portKey(x.pod) || portKey(x.pod) !== portKey(r.pod)) return;
+        if (![r.customer, r.shipper, r.consignee].some(n => same(x.customer, n))) return;
+        const qt = qTime(x); if (!qt) return;
+        const d = Math.round((etd - qt) / D), vu = qValid(x);
+        const lim = vu ? Math.max(Math.round((vu - qt) / D) + 14, 14) : 62;
+        if (d < 0 || d > Math.min(lim, 120)) return;
+        const inValid = vu ? etd <= vu : false;
+        const sc = (inValid ? 4 : 2) + (portKey(x.pol) && portKey(x.pol) === portKey(r.pol) ? 1 : 0) + (x.status === '受注' ? 1 : 0) - d / 100;
+        if (!best || sc > best.sc) best = { x, sc, d, inValid, vu };
+      });
+      if (best) out.push({ r, q: best.x, d: best.d, inValid: best.inValid, vu: best.vu, old: qIsOld(best.x) });
+    });
+    return out.sort((a, b) => String(b.r.etd || '').localeCompare(String(a.r.etd || '')));
+  }
+  function suggHtml() {
+    const ps = proposals(S.rows); if (!ps.length) return '';
+    const dstr = t => t ? ymd(new Date(t + 9 * 3600000).toISOString().slice(0, 10)) : '—';
+    return '<details class="shp-sugg" open><summary>💡 見積とのつながりの候補 ' + ps.length + ' 件 <small>見積日と出港日・お客様・荷おろし地から見つけました</small></summary>' +
+      '<ul class="shp-sugg-l">' + ps.slice(0, 30).map(p => '<li><div class="shp-sugg-t"><b>' + esc(p.r.job_no) + '</b> 出港 ' + esc(ymd(p.r.etd)) + '　' + esc(route(p.r)) +
+        '<span class="shp-sugg-arrow">↔</span><button type="button" class="shp-qlink" data-shp="qopen" data-id="' + esc(p.q.id) + '">💼 ' + esc(qName(p.q)) + '</button>' + (p.old ? '<span class="shp-sugg-old">旧フォーマット</span>' : '') + '</div>' +
+        '<div class="shp-sugg-why">見積日 ' + esc(dstr(qTime(p.q))) + (p.vu ? '・有効期限 ' + esc(dstr(p.vu)) : '') + ' → 出港はその ' + p.d + ' 日あと' + (p.inValid ? '（有効期限の中）' : '') + '・同じお客様・同じ荷おろし地</div>' +
+        '<div class="shp-sugg-a"><button type="button" class="ui-btn is-pri" data-shp="sgo" data-id="' + esc(p.r.id) + '" data-q="' + esc(p.q.id) + '">つなぐ</button><button type="button" class="ui-btn is-text" data-shp="sno" data-job="' + esc(p.r.job_no) + '" data-q="' + esc(p.q.id) + '">ちがう</button></div></li>').join('') + '</ul>' +
+      (ps.length > 1 ? '<div class="shp-sugg-all"><button type="button" class="ui-btn" data-shp="sall">候補を ' + Math.min(ps.length, 30) + ' 件まとめてつなぐ</button></div>' : '') + '</details>';
+  }
+  window.shpProposals = () => proposals(S.rows.length ? S.rows : (_cache || [])).map(p => ({ job: p.r.job_no, quote: p.q.id, days: p.d, inValid: p.inValid, old: p.old }));
   function quoteCell(r) {
     const l = linkOf(r);
     if (l && l.q) return '<button type="button" class="shp-qlink" data-shp="qopen" data-id="' + esc(l.id) + '" title="見積をプレビュー' + (l.how === 'auto' ? '（基幹 REF# が同じなので自動でつながっています）' : '') + '">💼 ' + esc(qName(l.q)) + '</button>' +
@@ -537,7 +582,7 @@
     const draw = () => {
       const cs = candidates(r, qi.value);
       list.innerHTML = cs.length ? cs.map(({ x, why }) => '<li><button type="button" class="shp-qp-item" data-qp="pick" data-id="' + esc(x.id) + '"><b>' + esc(qName(x)) + '</b>' +
-        '<span>' + esc([x.customer, [x.pol, x.pod].filter(Boolean).join(' → '), x.status].filter(Boolean).join('　')) + '　' + esc(x.created_at ? ymd(String(x.created_at).slice(0, 10)) : '') + '</span>' +
+        '<span>' + esc([x.customer, [x.pol, x.pod].filter(Boolean).join(' → '), x.status].filter(Boolean).join('　')) + '　見積日 ' + esc(qTime(x) ? ymd(new Date(qTime(x) + 9 * 3600000).toISOString().slice(0, 10)) : '—') + '</span>' +
         (why.length ? '<small>' + esc(why.join('・')) + '</small>' : '') + '</button></li>').join('')
         : '<li class="shp-qp-none">' + (qi.value ? '見つかりませんでした。' : '候補になる見積はありませんでした。上の欄で探してください。') + '</li>';
     };
@@ -595,7 +640,7 @@
     const list = filteredRows(), shown = list.slice(0, S.limit);
     const teu = list.reduce((a, r) => a + (+r.teu || 0), 0), ctn = list.reduce((a, r) => a + (+r.ctn_count || 0), 0);
     const sel = (f, cur, o, l) => '<select class="shp-f" data-f="' + f + '" aria-label="' + l + '">' + o.map(([v, t]) => '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>';
-    return '<section class="shp-list" aria-label="過去の出荷記録の一覧"><div class="shp-tools">' +
+    return suggHtml() + '<section class="shp-list" aria-label="過去の出荷記録の一覧"><div class="shp-tools">' +
       '<input type="search" class="shp-q" data-f="q" value="' + esc(S.q) + '" placeholder="job#・お客様・港・船会社・品名で探す" aria-label="記録を探す">' +
       sel('dir', S.dir, [['', '輸出・輸入'], ['export', '輸出'], ['import', '輸入']], '輸出入で絞る') +
       sel('year', S.year, [['', 'すべての年']].concat(years.map(y => [y, y + ' 年'])), '年で絞る') +
@@ -620,6 +665,13 @@
     else if (a === 'md') openMaster(b.dataset.mf, b.dataset.mv);
     else if (a === 'qopen') { if (typeof window.cloudPreviewPreset === 'function') window.cloudPreviewPreset(encodeURIComponent(b.dataset.id)); }
     else if (a === 'qpick') openPicker(b.dataset.id);
+    else if (a === 'sgo') { b.disabled = true; saveLink(b.dataset.id, b.dataset.q).then(ok => { if (ok) { toast('💼 見積につなぎました'); paint(); } else b.disabled = false; }); }
+    else if (a === 'sno') { noAdd(b.dataset.job + '|' + b.dataset.q); paint(); }
+    else if (a === 'sall') {
+      const ps = proposals(S.rows).slice(0, 30);
+      const go = async () => { b.disabled = true; let n = 0; for (const p0 of ps) { if (await saveLink(p0.r.id, p0.q.id)) n++; else break; } toast('💼 ' + n + ' 件を見積につなぎました'); paint(); };
+      if (typeof window.uiConfirm === 'function') Promise.resolve(window.uiConfirm({ title: '候補を ' + ps.length + ' 件まとめてつなぎますか？', lines: ['あとから 1 件ずつ［外す］で外せます。'], okLabel: 'つなぐ' })).then(ok => { if (ok) go(); }); else go();
+    }
     else if (a === 'qoff') { const r0 = S.rows.find(x => x.id === b.dataset.id); const go = () => saveLink(b.dataset.id, null).then(ok => { if (ok) { toast('つなぎを外しました'); paint(); } }); if (typeof window.uiConfirm === 'function') Promise.resolve(window.uiConfirm({ title: '見積とのつなぎを外しますか？', lines: ['「' + (r0 ? r0.job_no : '') + '」と見積のつなぎを外します。見積も出荷記録も消えません。'], okLabel: '外す' })).then(ok => { if (ok) go(); }); else go(); }
     else if (a === 'fix') { if (typeof window.masterSetPane === 'function') window.masterSetPane('fix'); }
   }
