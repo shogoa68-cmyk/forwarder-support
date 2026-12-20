@@ -431,7 +431,7 @@ async function handleOldQuote(req: Request, body: Record<string, unknown>, email
     { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }
     if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
     if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
-    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    if (e instanceof Anthropic.APIError) { console.log(JSON.stringify({ event: 'ai_oldquote_error', status: (e as { status?: number }).status, msg: String((e as Error).message || '').slice(0, 300) })); return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）'); }
     console.log(JSON.stringify({ event: 'ai_oldquote_error', name: (e as Error)?.name || '', msg: String((e as Error)?.message || '').slice(0, 160) }));   // 原因を追えるように（中身・人は入らない）
     return fail(req, 502, 'network', 'AI に接続できませんでした');
   }
