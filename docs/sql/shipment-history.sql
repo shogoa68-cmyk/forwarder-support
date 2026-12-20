@@ -126,3 +126,12 @@ begin
   end if;
   return new;
 end $$;
+
+-- ⑶ 輸入の欄（2026-12）：入港日（ETA）・本船名・HBL#・MBL#・搬入確認番号・SCAC（搬入確認番号／MBL# の頭 4 文字・FCL のときだけ）
+--    輸入には出港日が無いことが多いので、画面は「出港日、なければ入港日」で並べ・年で絞る。
+alter table public.shipment_history add column if not exists eta          date;
+alter table public.shipment_history add column if not exists vessel       text;
+alter table public.shipment_history add column if not exists hbl          text;
+alter table public.shipment_history add column if not exists mbl          text;
+alter table public.shipment_history add column if not exists entry_no     text;
+alter table public.shipment_history add column if not exists carrier_code text;
