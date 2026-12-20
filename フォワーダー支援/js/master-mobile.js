@@ -37,18 +37,18 @@
   function show(v) {
     view = v; const r = root(); if (!r) return;
     r.classList.toggle('mm-on', mobile());
-    ['home', 'work', 'list', 'alias', 'fix', 'mail'].forEach(k => r.classList.toggle('mm-view-' + k, mobile() && v === k));
+    ['home', 'work', 'list', 'alias', 'fix', 'mail', 'ship'].forEach(k => r.classList.toggle('mm-view-' + k, mobile() && v === k));
     r.classList.toggle('mm-wtab-drift', mobile() && v === 'work' && wtab === 'drift');
-    const cur = $('mmCur'); if (cur) cur.textContent = { home: '', work: wtab === 'drift' ? '表記ゆれ' : '承認待ち', list: 'マスター一覧', alias: 'エイリアス是正', fix: '名前の整理', mail: 'メールアドレス' }[v] || '';
+    const cur = $('mmCur'); if (cur) cur.textContent = { home: '', work: wtab === 'drift' ? '表記ゆれ' : '承認待ち', list: 'マスター一覧', alias: 'エイリアス是正', fix: '名前の整理', mail: 'メールアドレス', ship: '過去の出荷記録' }[v] || '';
     if (mobile() && typeof window.masterSetPane === 'function') {
-      if (v === 'alias') window.masterSetPane('alias'); else if (v === 'fix') window.masterSetPane('fix'); else if (v === 'mail') window.masterSetPane('mailaddr'); else if (v !== 'home' && !$('statsPane-master').classList.contains('is-active')) window.masterSetPane('master');
+      if (v === 'alias') window.masterSetPane('alias'); else if (v === 'fix') window.masterSetPane('fix'); else if (v === 'mail') window.masterSetPane('mailaddr'); else if (v === 'ship') window.masterSetPane('ship'); else if (v !== 'home' && !$('statsPane-master').classList.contains('is-active')) window.masterSetPane('master');
     }
     if (v === 'home') renderHome(); if (v === 'work') renderWork();
     if (v === 'work' && wtab === 'drift') openDriftSecs();
     try { window.scrollTo({ top: 0 }); } catch (e) {}
   }
   function go(k) {
-    if (k === 'req') { wtab = 'req'; show('work'); } else if (k === 'drift') { wtab = 'drift'; show('work'); } else if (k === 'list') show('list'); else if (k === 'fix') show('fix'); else if (k === 'mail') show('mail'); else if (k === 'mine') { wtab = 'req'; show('work'); }
+    if (k === 'req') { wtab = 'req'; show('work'); } else if (k === 'drift') { wtab = 'drift'; show('work'); } else if (k === 'list') show('list'); else if (k === 'fix') show('fix'); else if (k === 'mail') show('mail'); else if (k === 'ship') show('ship'); else if (k === 'mine') { wtab = 'req'; show('work'); }
   }
 
   function act(go, icon, title, sub, tone) {
@@ -67,6 +67,7 @@
     s += act('list', '🗂', 'マスター一覧', '検索・絞り込み・詳細の確認');
     // 届いたメールアドレス（PC はタブ［✉ メールアドレス］・2026-12）。スマホにはタブが無いので、ここから入る
     if (typeof window.maddrRender === 'function') s += act('mail', '✉', '届いたメールアドレス', '差出人・宛先の一覧と、マスターに無い人の登録');
+    s += act('ship', '🚢', '過去の出荷記録', '基幹システムの CSV から取り込んだ出荷の一覧');   // 📥 過去の出荷記録（js/shipment-history.js・2026-12）
     h.innerHTML = s;
   }
 

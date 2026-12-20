@@ -5,6 +5,7 @@
  *   ・つなぎは番号（master_details.id）で持つ表 master_case_links（docs/sql/master-case-links.sql）。
  *     自動でつなぐのはサーバー（見積・進行の保存、マスター・別名の変更のたびに）。ここでは読むのと、人の手直しだけ。
  *   ・マスター詳細の「📂 案件」タブ（master-tabs.js が mlkMount を呼ぶ）：まとめ・絞り込み・一覧・［＋ 案件をつなぐ］・［✕ 外す］
+ *   ・同じタブの下に「🚢 過去の出荷」（基幹システムから取り込んだ記録・shipment-history.js の shpMountMaster）
  *   ・マスター管理の見出しの［🔗 つながっていない名前 N］（stats.js が mlkUnlinkedBtnHtml を呼ぶ）：
  *     マスターにも別名にも無い名前の一覧 → つなぐ先のマスターを選んで「この N 件だけつなぐ」または「〇〇の別名にする（名寄せ）」
  *   how：auto＝自動／manual＝人がつないだ／off＝人が「つながない」と決めた（一覧には出さない）
@@ -118,8 +119,10 @@
     if (!panel) return;
     const st = { field, value, setSum: setSum || (() => {}), items: [], view: 'all', status: '', period: '', q: '', limit: PAGE, adding: false, loading: true };
     ST.set(panel, st);
-    panel.innerHTML = '<div class="mlk-wrap"><p class="mlk-note">読み込んでいます…</p></div>';
+    panel.innerHTML = '<div class="mlk-wrap"><p class="mlk-note">読み込んでいます…</p></div><div class="shp-mlk" hidden></div>';
     const wrap = panel.firstChild;
+    // 🚢 過去の出荷（基幹システムから取り込んだ記録・js/shipment-history.js）。記録が無い会社は何も出さない
+    if (typeof window.shpMountMaster === 'function') window.shpMountMaster(panel.querySelector('.shp-mlk'), field, value);
     wrap.addEventListener('click', e => onClick(panel, e));
     wrap.addEventListener('input', e => onInput(panel, e));
     wrap.addEventListener('change', e => onInput(panel, e));

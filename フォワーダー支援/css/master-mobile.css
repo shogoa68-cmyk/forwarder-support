@@ -111,6 +111,9 @@
   /* 届いたメールアドレス（js/mail-addr.js）：スマホは「今日やること」のカードから入る */
   #tab-master.mm-on.mm-view-mail #statsPane-master, #tab-master.mm-on.mm-view-mail #statsPane-alias { display: none !important; }
   #tab-master.mm-on.mm-view-mail #statsPane-mailaddr { display: block; padding: 8px 4px 96px; }
+  /* 過去の出荷記録（js/shipment-history.js）：スマホも「今日やること」のカードから入る */
+  #tab-master.mm-on.mm-view-ship #statsPane-master, #tab-master.mm-on.mm-view-ship #statsPane-alias { display: none !important; }
+  #tab-master.mm-on.mm-view-ship #statsPane-ship { display: block; padding: 8px 4px 96px; }
   #tab-master.mm-on #statsPane-fix .fix-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -4px 10px; padding: 0 4px; }
   #tab-master.mm-on #statsPane-fix .fix-chip { flex: 0 0 auto; min-height: 44px; }
   #tab-master.mm-on #statsPane-fix .stats-nm-table tbody > tr { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 12px; }
