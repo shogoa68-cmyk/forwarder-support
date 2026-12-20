@@ -139,7 +139,7 @@
       show: () => { const b = $('crBanner'); return !!b && !b.hidden && !!b.textContent.trim(); },
       val: () => { const t = txt($('crBanner')); const m = /（([^）]*件[^）]*)）/.exec(t); return [m ? m[1] : (t ? 'あり' : ''), false]; },
       body: () => [$('crBanner')] },
-    { k: 'status', label: 'ステータス', op: '▾', val: () => [val('qf-status') || '下書き中', false],
+    { k: 'status', label: 'ステータス', op: '▾', val: () => { const st = val('qf-status') || '下書き中'; return [st === '受注' && (val('qf-won-past') === '1' || /旧フォーマット取込/.test(val('qf-tags-data'))) ? '受注（📜 過去）' : st, false]; },   // 📜 過去の受注（won-past.js）
       body: () => [document.querySelector('#section-ref .ci-status-block, #sbAside .ci-status-block'), $('qfLostReasonField')] },
     { k: 'recv', label: '依頼受信', op: '▾',
       val: () => { const d = val('qf-received'); if (!d) return ['', false]; const days = Math.max(0, Math.round((Date.now() - new Date(d + 'T00:00:00').getTime()) / 864e5)); const pres = val('qf-first-presented'); return [md(d) + (pres ? '' : '（' + days + '日）'), false]; },

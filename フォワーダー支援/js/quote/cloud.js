@@ -696,10 +696,11 @@
   //   「受注」は王冠（👑）を被せてお祝いの見た目にする（_crownHtml）
   //   「辞退」はグレーアウト（情報待ちと同じ）
   //   受注のうち、進行が最後まで済んだ案件は「完了」＝王冠の代わりに「COMPLETE」のスタンプ（判定は ops-progress.js の opsCaseComplete・保存上のステータスは受注のまま）
-  function _caseDone(r) { try { return typeof window.opsCaseComplete === 'function' && !!window.opsCaseComplete(r); } catch (e) { return false; } }
+  function _caseDone(r) { try { if (typeof window.wonPastOf === 'function' && window.wonPastOf(r)) return true; return typeof window.opsCaseComplete === 'function' && !!window.opsCaseComplete(r); } catch (e) { return false; } }
   function _waitCls(r) { const st = r && r.status; return st === '情報待ち' ? ' is-waiting' : st === '辞退' ? ' is-waiting is-declined' : st === '失注' ? ' is-lost' : st === '受注' ? (_caseDone(r) ? ' is-won is-complete' : ' is-won') : ''; }
   function _crownHtml(r) {
     if (!r || r.status !== '受注') return '';
+    if (typeof window.wonPastOf === 'function' && window.wonPastOf(r)) return '<span class="cc-stamp is-past" role="img" aria-label="過去の受注（進行は作っていません）" title="📜 過去の受注：もう終わった仕事として受注にしました（進行は作っていません）"><b>COMPLETE</b><small>過去の受注</small></span>';
     if (_caseDone(r)) return '<span class="cc-stamp" role="img" aria-label="完了（進行がすべて済みました）" title="完了：受注のあと、進行（業務）が最後まで済みました"><b>COMPLETE</b><small>完了</small></span>';
     return '<span class="cc-crown" aria-hidden="true">👑</span>';
   }
@@ -2842,7 +2843,7 @@
   }
 
   // 行のステータス変更
-  async function cloudSetStatus(rawId, status) {
+  async function cloudSetStatus(rawId, status, opts) {
     const c = _getClient();
     if (!c || !_cloudUser) { quoteShowToast('⚠️ 先に Google でログインしてください', 'warn'); return; }
     const id = decodeURIComponent(rawId);
@@ -2857,6 +2858,10 @@
       _applyCloudFilter();                             // プルダウンの見た目を元に戻す
       return;
     }
+    // 📜 旧フォーマットの見積を受注にするときは「過去の受注」の印を付ける（進行を作らない・won-past.js）
+    let _wonPast = null;
+    if (opts && typeof opts.wonPast === 'boolean') _wonPast = opts.wonPast;
+    else if (typeof window.wonPastFlagFor === 'function') _wonPast = window.wonPastFlagFor(row, status);
     // status 列だけでなく data.fields['qf-status'] も一緒に更新する。ここを揃えて
     // おかないと、次にこの案件を開いたとき（_applyQuoteData が data.fields から
     // 復元する）古いステータスに戻って見えてしまう（例：「🔄 更新」ボタンが出ない）。
@@ -2864,6 +2869,7 @@
     const newData = baseData ? Object.assign({}, baseData, {
       fields: Object.assign({}, baseData.fields, { 'qf-status': status }),
     }) : undefined;
+    if (newData && _wonPast !== null) newData.fields['qf-won-past'] = _wonPast ? '1' : '';
     // 提示済み／ヨコヨコ提示にしたとき、その時点の客先向け内容を提示履歴（版）に積む（quote-versions.js）
     if (newData && typeof window.qvOnPresentedData === 'function') {
       const vj = window.qvOnPresentedData(newData, status, _cloudUser.email);
@@ -2889,7 +2895,9 @@
     // いま開いている案件のステータスなら、編集画面側の表示も合わせる
     if (_loadedCloudId === id && typeof window.setQuoteStatus === 'function') {
       const el = document.getElementById('qf-status');
+      if (_wonPast !== null) { const wp = document.getElementById('qf-won-past'); if (wp) wp.value = _wonPast ? '1' : ''; }
       if (el && el.value !== status) window.setQuoteStatus(status);
+      else if (typeof window.wonPastRenderNote === 'function') window.wonPastRenderNote();
     }
     _renderStatusChips();
     _renderQpdStats();                                 // 上部の件数カードも更新する
@@ -3796,7 +3804,7 @@
     // 新しい画面では、ステータス・日付・REF# などを右の列（#sbAside）へ移すため、id でも守る
     ['qf-status','qf-date','qf-valid-until','qf-due','qf-received','qf-recv-time','qf-core-ref','qf-core-ref2',
      'qf-related-data','qf-tags-data','qf-first-presented','qf-lost-reason','qf-route','qf-ref','qf-customer','qf-person',
-     'qf-case-name','qf-memo','qf-refurl','qf-cp-keys','qf-cp-keys-ai','qf-core-ref-ai','qf-cp-sub','qf-ship-docs','qf-ops','qf-follower','qf-follow-log','qf-free-entries',
+     'qf-case-name','qf-memo','qf-refurl','qf-cp-keys','qf-cp-keys-ai','qf-core-ref-ai','qf-cp-sub','qf-ship-docs','qf-ops','qf-won-past','qf-follower','qf-follow-log','qf-free-entries',
      'qf-requests']   // 依頼事項（お客様から頼まれていること）はその案件だけのもの。引用で上書きしない
       .forEach(id => { const el = document.getElementById(id); if (el) _keep(el); });
     document.getElementById('cloudPreviewModal').style.display = 'none';
@@ -4691,6 +4699,7 @@
     if (_followOn()) newData.fields['qf-follower'] = (_cloudUser && _cloudUser.email) || ''; else delete newData.fields['qf-follower'];   // フォロー担当はコピーした人から（引き継ぎ履歴はコピー元のものなので消す）
     delete newData.fields['qf-follow-log'];
     delete newData.fields['qf-ops'];   // 受注後の業務の進捗はコピー元の案件のもの
+    delete newData.fields['qf-won-past'];   // 📜 過去の受注の印もコピー元の案件のもの
     delete newData.fields['qf-core-ref2'];   // 基幹 ID（復路）も手配した案件に固有
     delete newData.fields['qf-cp-keys'];     // B/L・ブッキング・コンテナ番号も手配した案件に固有
     delete newData.fields['qf-cp-keys-ai']; delete newData.fields['qf-core-ref-ai']; delete newData.fields['qf-cp-sub'];   // メールから読んだ印・提出の控えも
