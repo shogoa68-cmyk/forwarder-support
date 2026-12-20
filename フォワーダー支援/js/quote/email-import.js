@@ -1977,7 +1977,8 @@
       _recordFeedback(fb);
       return { added: 0, fix: fb.length };
     }
-    const r = _rulesOf(_svCtx.canon);
+    const canon0 = _svCtx.canon;   // 保存を待つ間に画面が閉じて _svCtx が空になっても、どのルールか分かるように控える
+    const r = _rulesOf(canon0);
     const before = JSON.stringify({ a: r.aliases, i: r.ignore, o: r.ok });
     let added = 0;
     let ignN = 0, okN = 0;
@@ -2005,9 +2006,9 @@
     _recordFeedback(fbItems);   // 待たない（共有の表が無くても取込は動く）
     if (auto) {
       if (JSON.stringify({ a: r.aliases, i: r.ignore, o: r.ok }) === before) return { added: 0 };   // もう覚えている（押したあと・何も直していない）
-      const ok = await _saveRules(_svCtx.canon, r);
+      const ok = await _saveRules(canon0, r);
       if (ok) _renderSvCtx();
-      return { added: ok ? added + ignN + okN : 0, canon: _svCtx && _svCtx.canon };
+      return { added: ok ? added + ignN + okN : 0, canon: canon0 };
     }
     if (!added && !ignN && !okN) { if (window.quoteShowToast) quoteShowToast('ℹ️ 覚えさせる内容がありません（品名・カテゴリ・単位を直すか、行の ✅／❌ を押してから押してください）', 'info'); return; }
     if (await _saveRules(_svCtx.canon, r)) {
@@ -2587,6 +2588,42 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (window.quoteShowToast) quoteShowToast('⚠️ 通貨が空の行が ' + bad.length + ' 行あります。通貨（JPY・USD など）を入れるか、チェックを外してください', 'warn', 7000);
     return true;
   }
+  // ====== 直した単位を単位マスターの別名に足すか聞く（2026-12）======
+  //  読んだ単位（例 40HC）がマスターにも別名にも無い書き方で、直した単位（例 40'HQ）がマスターの単位のときだけ候補にする。
+  //  読んだ単位がマスターの別の単位（20'GP を 40'HQ に直した＝読み違いの直し）のときは聞かない。
+  //  はいなら synAddAlias('un', 読んだ単位, マスターの単位)＝チーム全体のすべての取り込みに効く（メンバーは申請になり、管理者の承認で効く）
+  function _unitAliasOffers() {
+    const known = _masterNames('unit-list'); if (!known.size) return [];
+    const canon = v => (typeof window.nameCanon === 'function' && window.nameCanon('un', v)) || '';
+    const key = v => (typeof window.nameKey === 'function' ? window.nameKey('un', v) : String(v).toLowerCase());
+    const out = [], seen = new Set();
+    document.querySelectorAll('#eiReviewWrap .ei-table tbody tr').forEach(tr => {
+      if (tr.dataset.unAuto === '1') return;   // 既定の単位で埋めた行（読んだ単位ではない）
+      const chk = tr.querySelector('.ei-chk'); if (chk && !chk.checked) return;
+      const from = String(tr.dataset.origUnit || '').trim(), cur = String(tr.querySelector('.ei-unit')?.value || '').trim();
+      if (!from || !cur || from === cur || key(from) === key(cur)) return;
+      const to = known.has(cur) ? cur : canon(cur);
+      if (!to || !known.has(to)) return;   // 直した単位がマスターに無い
+      const fc = canon(from);
+      if (known.has(from) || (fc && known.has(fc))) return;   // 読んだ単位はマスター（または別名）にある＝書き方の違いではない
+      const k = key(from); if (seen.has(k)) return; seen.add(k);
+      out.push({ from: from.slice(0, 40), to });
+    });
+    return out.slice(0, 10);
+  }
+  async function _offerUnitAliases(list) {
+    if (!list || !list.length || typeof window.synAddAlias !== 'function' || typeof window.uiConfirm !== 'function') return;
+    const needAp = typeof window.statsAliasNeedsApproval === 'function' && window.statsAliasNeedsApproval();
+    const box = document.createElement('div'); box.className = 'ei-ua-list';
+    list.forEach((x, i) => { const l = document.createElement('label'); l.className = 'ei-ua-item'; const c = document.createElement('input'); c.type = 'checkbox'; c.checked = true; c.dataset.i = String(i); const s = document.createElement('span'); s.textContent = '「' + x.from + '」→ 単位マスター「' + x.to + '」の別名にする'; l.append(c, s); box.appendChild(l); });
+    const ok = await window.uiConfirm({ title: '直した単位を、単位マスターの別名にしますか？',
+      lines: ['読み取った単位の書き方を、単位マスターの別名として登録します。次からはメール取込・PDF・旧見積のどの取り込みでも、自動でマスターの単位にそろいます（チーム共有）。', needAp ? 'メンバーの登録は申請になり、管理者が承認すると効きます。' : '別名はマスター管理の「単位」で外せます。'],
+      okLabel: needAp ? '別名を申請する' : '別名にする', cancelLabel: '今回だけ（登録しない）', content: box });
+    if (!ok) return;
+    const pick = [...box.querySelectorAll('input:checked')].map(c => list[+c.dataset.i]).filter(Boolean);
+    for (const x of pick) { try { await window.synAddAlias('un', x.from, x.to); } catch (e) { /* 失敗は synAddAlias が知らせる */ } }
+  }
+  function _unitAliasAfter(list) { if (list && list.length) setTimeout(() => { _offerUnitAliases(list); }, 400); }
   function _autoLearn() {
     try { return Promise.resolve(eiLearnFromCorrections({ auto: true })).catch(() => null); } catch (e) { return Promise.resolve(null); }
   }
@@ -2604,6 +2641,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (_isViewMode()) { if (window.quoteShowToast) quoteShowToast('🔒 閲覧モードです。「✏️ 編集」を押してから挿入してください', 'warn'); return; }
     const usedKeys = _svCtx ? _usedRuleKeys() : [];
     const learnP = _autoLearn();   // 直した内容・✅❌は、押し忘れても挿入のときに自動で覚える（画面を閉じる前に読む）
+    const unitOffers = _unitAliasOffers();   // 直した単位を単位マスターの別名にするか（画面を閉じる前に読む・挿入のあとで聞く）
     const n = rows.length ? window.appendQuoteRows(rows) : 0;
     if (_svCtx) {
       const its = (_parsed && _parsed.entries || []).filter(e => e._kind === 'item');
@@ -2628,6 +2666,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     eiRefreshPendingBanner();
     if (typeof window.qpShowEditor === 'function') window.qpShowEditor();
     _autoLearnToast(learnP);
+    _unitAliasAfter(unitOffers);
     if (window.quoteShowToast) quoteShowToast('📩 メールから ' + n + ' 行を挿入しました' + (rem.count ? '（リマーク ' + rem.count + ' 件：全体 ' + remN + ' 件・明細の備考 ' + Object.keys(rem.perItem).reduce((a, k) => a + rem.perItem[k].length, 0) + ' 件）' : ''), 'success');
   }
 
@@ -2638,6 +2677,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     if (_stopIfBlankCcy()) return;
     if (!confirm('入力中の内容を破棄して、取込内容を新規案件として展開しますか？')) return;
     _autoLearnToast(_autoLearn());   // 直した内容・✅❌を自動で覚える（展開で画面を作り直す前に読む）
+    const unitOffers = _unitAliasOffers();
     _eidDrop(_bodyCtx);   // 新しい案件へ展開したら、一時保存の控えは消す（案件の id が変わるため先に）
     if (typeof window.qpNewQuote === 'function') window.qpNewQuote();
     const hf = _reviewFields();
@@ -2663,6 +2703,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     closeEmailImport();
     eiRefreshPendingBanner();
     if (typeof window.qpShowEditor === 'function') window.qpShowEditor();
+    _unitAliasAfter(unitOffers);
     if (typeof scheduleAutoSave === 'function') scheduleAutoSave();
     if (window.quoteShowToast) quoteShowToast('📩 取込内容を新規案件として展開しました。内容を確認して保存してください', 'success', 4000);
   }
@@ -2704,6 +2745,7 @@ THC 1 40FT × 20,000 JPY ＝ 20,000 JPY
     eiGoStep, eiToggleRow, eiToggleAllRows, eiFilter, eiToggleBulk, eiToggleMore, eiToggleHelp, eiToggleRules, eiToggleSrc, eiSetMode,
     eiCopyUnread, eiAiRead, eiAiMask, eiMaskLine, eiOpenForSubcon, eiOpenForOldQuote, eiLoadOqRules, eiOqHints, eiOpenWithText, eiRuleSaveDefaults, eiRuleDel, eiLearnFromCorrections, eiOnReviewChange, eiRate, eiIgnoreUnread, eiMountRulesPanel,
     eiApplyRules: _applyRules,   // テスト用
+    eiUnitAliasOffers: _unitAliasOffers,   // テスト用
     parseQuoteEmail,   // テスト・将来の AI パーサー差し替え用に公開
   });
 })();
