@@ -892,9 +892,10 @@ export function spendLimitOf(e: unknown): SpendLimit | null {
 // ---------- 答えの長さの上限（max_tokens）を、読むものごとに ----------
 // 名刺・HS コードは答えが短いので小さく、表の読み取り（画像・文・船積書類・キャンセル規定・英訳）は行が多いので大きいまま。
 // ※ Opus 5.5 などは考える分（thinking）もこの上限に入るので、小さくしすぎない（届くと too_long で失敗し、使った分はかかる）。
+// ※ 21,333 を超えると、Anthropic の SDK が「10 分を超えるかもしれないので streaming にして」と送る前に断る（AnthropicError・2026-12 旧見積で 24000 にして止まった）。
+//   ここは streaming を使わないので、どれも 16000 以下にする
 export function maxTokensFor(schema: unknown): number {
   if (schema === CARD_SCHEMA || schema === HS_SCHEMA || schema === SALES_SCHEMA) return 4000;
-  if (schema === OLDQ_SCHEMA) return 24000;   // 頭書き・ルート・明細・リマークをまとめて書くので多め
   if (schema === ROUTE_SCHEMA || schema === REMARKS_SCHEMA || schema === DATES_SCHEMA || schema === TASKS_SCHEMA) return 8000;
   return 16000;
 }
