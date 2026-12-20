@@ -163,16 +163,21 @@
       h += list.length ? '<div class="mn-timeline">' + list.map(_itemHtml).join('') + '</div>'
         : '<div class="mn-empty">まだニュースはありません。新着情報・事務所の移転・担当の変更などを、日付とともに残しておけます。</div>';
       h += _formHtml(ctx);
-      h = '<div class="mn-cands-slot"></div>' + h;
+      h = '<div class="mn-cands-slot"></div><div class="mn-asks-slot"></div>' + h;
     }
     el.innerHTML = h;
     _fillCands(el);
+    // 業界ニュースの質問のうち、この会社に紐づけたもの（js/news-question-links.js）
+    const asks = el.querySelector('.mn-asks-slot');
+    if (asks && window.NQL && ['sv', 'customer', 'agent'].includes(ctx.field)) window.NQL.mountMaster(asks, ctx.field, ctx.name);
   }
   // ---- 業界紙の候補（記事に社名が出たもの）。📌 残す／✕ 関係ない／記事を読む ----
   const _CAND_N = 5;
   const _api = () => window.industryNews;
   async function _fillCands(el) {
     const ctx = el._mn, slot = el.querySelector('.mn-cands-slot');
+    // 業界ニュースのプログラムはあとから読む組（lazy-load.js の industry）。まだなら読んでから
+    if (slot && !_api() && typeof window.lazyLoad === 'function' && ['sv', 'customer', 'agent'].includes(ctx.field)) { try { await window.lazyLoad('industry'); } catch (e) { } }
     if (!slot || !_api() || typeof _api().articlesForCompany !== 'function' || !['sv', 'customer', 'agent'].includes(ctx.field)) return;
     if (!ctx.cands) {
       if (!ctx.candsP) ctx.candsP = _api().articlesForCompany(ctx.field, ctx.name).then(r => { ctx.cands = r.state === 'ok' ? r.items : []; }).catch(() => { ctx.cands = []; });

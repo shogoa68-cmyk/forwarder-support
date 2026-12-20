@@ -822,6 +822,7 @@
             '<div class="in-busy-n" id="inBusyN">' + esc(busyNote()) + '</div></div>' +
           '<button type="button" class="in-btn in-btn-s in-busy-stop" data-in="askstop">■ やめる</button></div></div>' : '') +
       '</div>' + '<div id="inQHintBox">' + hintHtml() + '</div>' +
+      (window.NQL ? window.NQL.preHtml() : '') +
       '<form class="in-askbar" data-in="askform"><textarea class="in-askq" id="inAskQ" rows="1" maxlength="600" placeholder="' + (ST.ask.busy ? '答えが出たら、次の質問を書けます' : '記事について質問する（Enter で送る・Shift+Enter で改行）') + '" aria-label="質問"' + (ST.ask.busy ? ' disabled' : '') + '></textarea><button type="submit" class="in-btn in-btn-pri"' + (ST.ask.busy ? ' disabled' : '') + '>送る</button></form>' +
       '<p class="in-asknote">送るのは質問の文と記事の id だけ。お客様の名前などは書かないでください。答えはまちがえることがあるので、大事な判断の前は元の記事で確かめてください。<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a>' + (h.length ? ' <button type="button" class="in-link" data-in="askclear">最初から</button>' : '') + '</p>' +
       '</section>' + teamSide() + '</div>';
@@ -868,7 +869,7 @@
       '<div class="in-msg"><span class="in-bot" aria-hidden="true">🤖</span><div class="in-msg-b"><div class="in-bubble">' +
         (a ? '<div class="in-ans">' + esc(a.answer || '').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>') + '</div>' : '<div class="in-ans">読み込んでいます…</div>') +
         (srcs.length ? '<div class="in-srcs"><b class="in-srcs-h">根拠にした記事 ' + srcs.length + ' 本</b>' + srcCards(srcs) + '</div>' : '') +
-      '</div></div></div>' +
+      '</div>' + (window.NQL ? window.NQL.blockHtml(r.id, srcs) : '') + '</div></div>' +
       '<div class="in-tqo-foot"><span>🔢 ' + fmtN(inn + out) + ' トークン（読む ' + fmtN(inn) + '・書く ' + fmtN(out) + '）' + (r.cost_usd != null ? ' ・ 約 ' + fmtUsd(r.cost_usd) + fmtYen(r.cost_usd) : '') + ' ・ 答えは ' + (isNaN(d) ? '' : (d.getMonth() + 1) + '/' + d.getDate()) + ' 時点の記事から</span>' +
         (mine || isAdmin() ? '<button type="button" class="in-link in-tq-del" data-in="tqdel" data-id="' + esc(r.id) + '">削除</button>' : '') + '</div>' +
     '</section>';
@@ -897,6 +898,7 @@
       ((m.followups || []).length ? '<div class="in-chips in-fu">' + m.followups.map(f => { const done = askedAlready(f);
           return '<button type="button" class="in-chip in-chip-q' + (done ? ' is-asked' : '') + '" data-in="' + (done ? 'exgo' : 'ex') + '" data-v="' + esc(f) + '"' + (done ? ' title="もう聞いた質問です。押すと、その答えの所へ動きます"' : ST.ask.busy ? ' disabled title="いまの質問の答えを待っています"' : '') + '>' + (done ? '✓ ' : '') + esc(f) + '</button>'; }).join('') + '</div>' +
         (ST.ask.busy || m.followups.some(askedAlready) ? '<p class="in-fu-note">✓＝もう聞いた質問' + (ST.ask.busy ? ' ・ 答えが出るまで、ほかの候補は押せません' : '') + '</p>' : '') : '') +
+      (m.qid && window.NQL ? window.NQL.blockHtml(m.qid, srcs) : '') +
       (m.usage ? usageHtml(m.usage) + (m.saved ? '<div class="in-saved">📚 チームの質問に残しました</div>' : '<div class="in-saved is-ng">⚠ チームの質問に残せませんでした' + (m.saveError ? '（' + esc(m.saveError) + '）' : '') + '</div>') : '');
   }
   async function ensureStatus() {
@@ -988,10 +990,11 @@
       const r = await Data.post({ action: 'ask', question: q, ids: related.map(x => x.id), history: hist.slice(0, -1).filter(m => !m.stopped && !(m.role === 'user' && hist[hist.indexOf(m) + 1] && hist[hist.indexOf(m) + 1].stopped)).slice(-6).map(m => ({ role: m.role, text: m.text || '' })) }, ctl ? ctl.signal : undefined);
       if (ST.ask.ctl === ctl) ST.ask.ctl = null;
       if (!live()) return;
-      reply = r.ok ? { role: 'assistant', text: r.answer, sources: r.sources || [], followups: r.followups || [], related, usage: r.usage || null, saved: !!r.saved, saveError: r.saveError || '' } : { role: 'assistant', text: '⚠️ ' + (r.message || '答えを受け取れませんでした'), related };
+      reply = r.ok ? { role: 'assistant', text: r.answer, sources: r.sources || [], followups: r.followups || [], related, usage: r.usage || null, saved: !!r.saved, saveError: r.saveError || '', qid: r.qid || '' } : { role: 'assistant', text: '⚠️ ' + (r.message || '答えを受け取れませんでした'), related };
     }
     hist.push(reply);
     busyEnd(); ST.ask.hint = null;
+    if (reply.saved && reply.qid && window.NQL) window.NQL.applyPre(reply.qid);
     if (reply.saved) { ST.team.loadedAt = 0; Data.teamLoad(true).then(() => { if (ST.view === 'ask') render(); }); }
     render();
     // 答えの頭が見えるように（長い答えでも、最初から読める）
@@ -1510,5 +1513,12 @@
       render(); openArticle(id);
     });
   }
-  window.industryNews = { state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, close: closeArticle, facet, setView, topicsFor, topicsForCustomer, articlesForCompany, openFromOutside, sumLines };
+  // マスター詳細の「この会社について聞いたこと」から、その質問を開く
+  function openQuestion(id) {
+    const btn = document.querySelector('.cat-btn[aria-controls="tab-industry"]');
+    if (typeof window.switchCategory === 'function') window.switchCategory('industry', btn);
+    Data.load(false).then(() => { setView('ask'); openTq(id); });
+  }
+  if (window.NQL) window.NQL.onChange(() => { if (ST.view === 'ask' && $('inRoot')) render(); });
+  window.industryNews = { openQuestion, state: ST, data: Data, similarQs, sameQ, pickForQuestion, trendData, linkData, interestData, topicInterest, open: openArticle, close: closeArticle, facet, setView, topicsFor, topicsForCustomer, articlesForCompany, openFromOutside, sumLines };
 })();
