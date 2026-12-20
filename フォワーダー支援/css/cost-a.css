@@ -461,3 +461,6 @@ html.editor-v2 #tab-quote-make.ca-on #tableBody > tr.ca-row .row-imp-tag { displ
 .bulk-valid-pop .bv-quick { justify-content: flex-start; flex-wrap: wrap; }
 .bulk-valid-pop .bv-quick .ca-mi { border: 1px solid #d0d5dd; min-height: 30px; font-size: 12px; text-align: center; }
 @media (max-width: 600px) { .bulk-valid-pop { min-width: 0; } }
+
+/* 行の［⋯］の「必要時のみ・参考・実費・備考」（2026-12・アプリのシンプル化）：前の項目との間に区切り線 */
+.ca-menu .ca-mi:not(.ca-mi-flag) + .ca-mi-flag { border-top: 1px solid var(--line, #eaecf0); margin-top: 4px; padding-top: 8px; }

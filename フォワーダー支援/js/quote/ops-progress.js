@@ -409,6 +409,7 @@
       '<button type="button" class="opm-btn opm-head-man" data-opm="manual" title="同じひな形（＋お客様）の記録とチーム共有のやり方から、作業手順書を作る（社内用）">📘 手順書</button>' +
       '<span class="opm-head-more"><button type="button" class="opm-more-b opm-head-mb" data-opm="headmore" aria-haspopup="menu" aria-expanded="false" aria-label="そのほかの操作" title="分納・レギュラー・ひな形から作り直す">⋯</button><div class="opm-menu opm-head-menu" id="opmHeadMenu" role="menu" hidden></div></span>' +
       '<button type="button" class="opm-btn opm-head-job" id="opmHeadJob" data-opm="openjob" hidden aria-label="基本情報・料金を編集" title="基本情報（名前・お客様・区間・メモ）・請求料金の控え・便・基幹 ID・見積との紐付けを編集">⚙</button>' +   // 見積なしの進行だけ・見出しの右端（2026-12・ユーザー「案件の端に歯車」）
+      '<span class="opm-nav" id="opmNav" hidden><button type="button" class="opm-btn opm-nav-b" data-opm="navprev" aria-label="一覧の前の案件" title="一覧の前の案件を開く（Alt+←）">‹</button><small class="opm-nav-n"></small><button type="button" class="opm-btn opm-nav-b" data-opm="navnext" aria-label="一覧の次の案件" title="一覧の次の案件を開く（Alt+→）">›</button></span>' +   // 閉じて次の案件を開き直す往復を減らす（2026-12）
       '<button type="button" class="opm-x" data-opm="close" aria-label="閉じる">✕</button></div>' +
       '<div class="opm-body" id="opmBody"></div>' +
       '<div class="opm-phbar" id="opmPhBar"></div>' +
@@ -422,6 +423,7 @@
       const act = b.dataset.opm, i = +b.dataset.i;
       if (act !== 'menu') closeMenus();
       if (act === 'close') close();
+      else if (act === 'navprev' || act === 'navnext') navGo(act === 'navprev' ? -1 : 1);
       else if (act === 'help') { _cur.help = !_cur.help; render(); }
       else if (act === 'ms') msOpen();
       else if (act === 'msgo') msGo(b.dataset.sid, b.dataset.dl);
@@ -716,8 +718,45 @@
     }
     return h;
   }
+  // ---- 一覧の前／次の案件（2026-12・アプリのシンプル化）----
+  // 進行管理の一覧の［開く］から開いたときだけ、見出しに［‹］［›］を出す。並びは今の一覧に見えている順（絞り込み・並べ替えのまま）。
+  let _navKey = '';
+  function navKeys() {
+    const root = $('opsRoot'); if (!root) return [];
+    const seen = new Set(), out = [];
+    root.querySelectorAll('[data-opt="list"][data-id], [data-opt="job"][data-id]').forEach(b => {
+      if (!b.getClientRects().length) return;
+      const k = b.dataset.opt + '|' + b.dataset.id; if (seen.has(k)) return; seen.add(k); out.push(k);
+    });
+    return out;
+  }
+  function navSync() {
+    const n = $('opmNav'); if (!n) return;
+    const ks = _navKey ? navKeys() : [], i = ks.indexOf(_navKey);
+    n.hidden = i < 0 || ks.length < 2; if (n.hidden) return;
+    n.querySelector('[data-opm="navprev"]').disabled = i <= 0;
+    n.querySelector('[data-opm="navnext"]').disabled = i >= ks.length - 1;
+    n.querySelector('.opm-nav-n').textContent = (i + 1) + ' / ' + ks.length;
+  }
+  function navGo(d) {
+    const ks = navKeys(), k = ks[ks.indexOf(_navKey) + d]; if (!k) return;
+    const cut = k.indexOf('|'), opt = k.slice(0, cut), id = k.slice(cut + 1);
+    close();
+    setTimeout(() => {
+      const root = $('opsRoot'); if (!root) return;
+      const b = [...root.querySelectorAll('[data-opt="' + opt + '"][data-id]')].find(x => x.dataset.id === id && x.getClientRects().length);
+      if (b) b.click();
+    }, 0);
+  }
+  document.addEventListener('keydown', e => {
+    if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    const n = $('opmNav'); if (!n || n.hidden || !$('opmModal') || $('opmModal').hidden) return;
+    if (e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    e.preventDefault(); navGo(e.key === 'ArrowLeft' ? -1 : 1);
+  });
   function render() {
     if (!_cur) return;
+    navSync();
     const isJob = _cur.kind === 'job';
     const r = isJob ? null : rowById(_cur.id);
     sortSteps(_cur.st);
@@ -2463,6 +2502,7 @@
   window.opsMilestoneData = () => _cur ? msData(_cur.st, todayStr()) : null;
 
   function close() {
+    _navKey = '';
     msClose();
     if ($('opmModal')) $('opmModal').hidden = true;
     const wasJob = _cur && _cur.kind === 'job' ? _cur.jobId : null;
@@ -3091,6 +3131,7 @@
       const b = e.target.closest('[data-opt]'); if (!b) return;
       if (b.closest('.opt-rmenu, .opt-hmenu') && b.dataset.opt !== 'rmore' && b.dataset.opt !== 'hmore') { TAB.more = ''; TAB.hmore = false; }
       const a = b.dataset.opt, id = b.dataset.id;
+      if (a === 'list' || a === 'job') _navKey = a + '|' + id;   // チェックリストの［‹］［›］の今の位置
       if (a === 'f') { setF(b.dataset.f); setView('list'); renderTab(); }
       else if (a === 'src') { TAB.src = b.dataset.src; renderTab(); }
       else if (a === 'list') { pendFlush(); opsOpen(id); }

@@ -1503,3 +1503,11 @@ body.opm-lk-dragging, body.opm-lk-dragging * { cursor: grabbing !important; user
 #opmModal .opm-lk-undo-b { background: transparent; border: 1px solid #98a2b3; color: #fff; border-radius: 6px; padding: 4px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
 #opmModal .opm-lk-undo-b:hover { background: rgba(255,255,255,.12); }
 @media print { .opm-lk-ghost, .opm-lk-tip, #opmModal .opm-lk-undo { display: none !important; } }
+
+/* 一覧の前／次の案件（2026-12・アプリのシンプル化） */
+#opmModal .opm-nav { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: 4px; }
+#opmModal .opm-nav[hidden] { display: none; }
+#opmModal .opm-nav-b { min-width: 36px; font-size: 18px; line-height: 1; padding: 4px 8px; }
+#opmModal .opm-nav-b:disabled { opacity: .35; cursor: default; }
+#opmModal .opm-nav-n { font-size: 12px; color: var(--text-md, #475467); min-width: 3.2em; text-align: center; }
+@media (max-width: 600px) { #opmModal .opm-nav-n { display: none; } #opmModal .opm-nav-b { min-width: 44px; min-height: 44px; } }
