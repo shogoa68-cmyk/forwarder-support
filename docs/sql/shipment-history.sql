@@ -98,3 +98,31 @@ drop trigger if exists trg_shp_touch on public.shipment_history;
 create trigger trg_shp_touch before insert or update on public.shipment_history for each row execute function public.shp_touch();
 drop trigger if exists trg_shp_batch_touch on public.shipment_import_batches;
 create trigger trg_shp_batch_touch before insert on public.shipment_import_batches for each row execute function public.shp_touch();
+
+-- ⑵ 見積とつなぐ（2026-12）：手で選んだ見積を覚える欄。基幹 REF#（見積の qf-core-ref・末尾の -00 は外す）と job# が同じものは、
+--    画面が自動でつながったと見なすので、ここには入れない（手でつないだときだけ入る・手が自動より優先）。
+alter table public.shipment_history add column if not exists quote_id      uuid;
+alter table public.shipment_history add column if not exists quote_link_by text;
+alter table public.shipment_history add column if not exists quote_link_at timestamptz;
+create index if not exists idx_shipment_history_quote on public.shipment_history (quote_id) where quote_id is not null;
+
+-- 見積をつないだだけでは「取り込んだ人」を変えない（取り込みは毎回 batch_id が変わる）。つないだ人・時刻はサーバーで決める
+create or replace function public.shp_touch() returns trigger language plpgsql as $$
+begin
+  if tg_table_name = 'shipment_history' then
+    if tg_op = 'INSERT' then new.imported_at := now(); end if;
+    if tg_op = 'UPDATE' and new.batch_id is not distinct from old.batch_id then
+      new.imported_by := old.imported_by;
+    else
+      new.imported_by := coalesce(auth.jwt() ->> 'email', new.imported_by);
+    end if;
+    if tg_op = 'UPDATE' and new.quote_id is distinct from old.quote_id then
+      new.quote_link_by := case when new.quote_id is null then null else coalesce(auth.jwt() ->> 'email', new.quote_link_by) end;
+      new.quote_link_at := case when new.quote_id is null then null else now() end;
+    end if;
+    new.updated_at := now();
+  else
+    if tg_op = 'INSERT' then new.created_by := coalesce(auth.jwt() ->> 'email', new.created_by); new.created_at := now(); end if;
+  end if;
+  return new;
+end $$;

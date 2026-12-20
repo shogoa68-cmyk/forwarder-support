@@ -1503,6 +1503,8 @@
           _cc3Who(r, lockedBy) +
           (typeof window.helpCardHtml === 'function' ? window.helpCardHtml(r) : '') +
           (typeof window.opsCardHtml === 'function' ? window.opsCardHtml(r, lockedBy) : '') +
+          // 🚢 過去の出荷記録とつながっていれば札（shipment-history.js・基幹 REF# か手でつないだもの）
+          (typeof window.shpQuoteBadgeHtml === 'function' ? window.shpQuoteBadgeHtml(r) : '') +
           (sd ? '' : chatFooter) +
           '<div class="cloud-card-foot">' +
             '<span class="cloud-card-who" title="' + escHtml(_whoTitle(r)) + '">🕒 ' + ts + '</span>' +
@@ -3717,6 +3719,7 @@
     const _cpRef = (rawData?.fields?.['qf-ref'] || '').trim();
     if (_cpRef) metaParts.push(`<span class="cp-ref">🔖 ${escHtml(_cpRef)}</span>`);
     if (data.customer) metaParts.push(`👤 ${escHtml(data.customer)}`);
+    if (typeof window.shpQuoteBadgeHtml === 'function') { const sb = window.shpQuoteBadgeHtml(data); if (sb) metaParts.push(sb); }
     if (data.person)   metaParts.push(`🧑‍💼 ${escHtml(data.person)}`);
     if (data.updated_at) {
       const dt = new Date(data.updated_at).toLocaleString('ja-JP', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });

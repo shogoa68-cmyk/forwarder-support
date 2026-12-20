@@ -34,7 +34,13 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
       { id: 'm-cust', field: 'customer', value: 'テスト化学株式会社', details: { location: '東京' } },
       { id: 'm-sitc', field: 'sv', value: 'SITC', details: {} },
     ],
-    alias_rules: [], quote_presets: [], ops_jobs: [], master_case_links: [],
+    alias_rules: [], ops_jobs: [], master_case_links: [],
+    // 見積：q1 は基幹 REF# が EXP2502001-00（-00 を外すと job# と同じ＝自動でつながる）・q2 は REF# なし（同じお客様・荷おろし地・出港の前＝手でつなぐ候補）
+    quote_presets: [
+      { id: 'q1', name: '横浜→武漢 フェルト', customer: 'テスト化学株式会社', pol: 'YOKOHAMA', pod: 'WUHAN', status: '受注', created_at: '2025-01-20T01:00:00Z', updated_at: '2025-01-20T01:00:00Z', data: { fields: { 'qf-core-ref': 'EXP2502001-00', 'qf-status': '受注' }, rows: [] } },
+      { id: 'q2', name: '横浜→黄埔 ロール', customer: 'テスト化学株式会社', pol: 'YOKOHAMA', pod: 'HUANGPU', status: '提示済み', created_at: '2025-04-20T01:00:00Z', updated_at: '2025-04-20T01:00:00Z', data: { fields: {}, rows: [] } },
+      { id: 'q3', name: 'ほかの会社の見積', customer: 'ほかの会社', pol: 'TOKYO', pod: 'BUSAN', status: '提示済み', created_at: '2024-01-01T01:00:00Z', updated_at: '2024-01-01T01:00:00Z', data: { fields: {}, rows: [] } },
+    ],
     // すでに入っている 1 件（同じ job# を CSV で上書きする）
     shipment_history: [{ id: 'h0', job_no: 'EXP2502001', dir: 'export', customer: 'テスト化学株式会社', staff: '前の担当', pol: 'YOKOHAMA,JAPAN', pod: 'WUHAN, CHINA', etd: '2025-02-14', containers: [], goods: ['フェルト'], batch_id: 'old' }],
     shipment_import_batches: [],
@@ -53,7 +59,7 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
       const qb = t => {
         const st = { op: 'select', filters: [], payload: null, opts: null, one: false, range: null };
         const api = {
-          select() { return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, or() { return api; },
+          select(cols) { if (opts.noQCol && /quote_id/.test(cols || '')) st.colErr = true; return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, or() { return api; },
           neq(k, v) { st.filters.push(r => r[k] !== v); return api; },
           is() { return api; }, ilike() { return api; }, gte() { return api; }, lte() { return api; },
           range(a, z) { st.range = [a, z]; return api; },
@@ -65,6 +71,7 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
           delete() { st.op = 'delete'; return api; },
           single() { st.one = true; return api; }, maybeSingle() { st.one = true; return api; },
           then(res, rej) {
+            if (st.colErr || (opts.noQCol && st.op === 'update' && st.payload && 'quote_id' in st.payload)) return Promise.resolve({ data: null, error: { code: '42703', message: 'column shipment_history.quote_id does not exist' } }).then(res, rej);
             if (/^shipment_/.test(t) && !db[t]) return Promise.resolve({ data: null, error: { code: '42P01', message: 'relation "public.' + t + '" does not exist' } }).then(res, rej);
             const rows = (db[t] = db[t] || []);
             let data = null;
@@ -165,6 +172,28 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     await p.evaluate(() => [...document.querySelectorAll('#statsPane-ship .shp-t .shp-mlink')].find(a => a.dataset.mv === 'SITC').click()); await p.waitForTimeout(500);
     ok(L + 'リンクを押すとマスターの詳細（サブコン SITC）が開く', await p.evaluate(() => { const m = document.getElementById('mdDetailModal'); return !!m && /SITC/.test(m.querySelector('h3').textContent); }), await p.evaluate(() => { const m = document.getElementById('mdDetailModal'); return m && m.querySelector('h3').textContent; }));
     await p.evaluate(() => statsCloseMasterDetail()); await p.waitForTimeout(200);
+    // 💼 見積とつなぐ
+    const qcell = job => p.evaluate(j => { const tr = document.querySelector('#statsPane-ship .shp-t tr[data-job="' + j + '"]'); return tr ? tr.querySelector('.shp-qc').textContent : null; }, job);
+    ok(L + '見積：基幹 REF#「EXP2502001-00」の見積と job# EXP2502001 が自動でつながる', /横浜→武漢 フェルト/.test(await qcell('EXP2502001')) && /REF# で自動/.test(await qcell('EXP2502001')), await qcell('EXP2502001'));
+    ok(L + '見積：REF# の無い行は［＋ 見積につなぐ］', /見積につなぐ/.test(await qcell('EXP2505002')), await qcell('EXP2505002'));
+    await p.click('#statsPane-ship tr[data-job="EXP2505002"] [data-shp="qpick"]'); await p.waitForTimeout(300);
+    const cands = await p.evaluate(() => [...document.querySelectorAll('#shpQPick .shp-qp-item')].map(b => b.querySelector('b').textContent + '｜' + (b.querySelector('small') || {}).textContent));
+    ok(L + '候補：同じお客様・荷おろし地・出港の前 2 か月以内の「横浜→黄埔 ロール」がいちばん上・ほかの会社の見積は出ない', cands.length >= 1 && /横浜→黄埔 ロール/.test(cands[0]) && /同じお客様/.test(cands[0]) && /荷おろし地/.test(cands[0]) && /前 2 か月/.test(cands[0]) && !cands.some(c => /ほかの会社/.test(c)), cands);
+    await p.fill('#shpQPick .shp-qp-q', 'ほかの'); await p.waitForTimeout(200);
+    ok(L + '探す欄に入れると、すべての見積から探す', await p.evaluate(() => [...document.querySelectorAll('#shpQPick .shp-qp-item b')].map(b => b.textContent).join() === 'ほかの会社の見積'));
+    await p.fill('#shpQPick .shp-qp-q', ''); await p.waitForTimeout(200);
+    if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'ship-qpick' + (PHONE ? '-phone' : '') + '.png') });
+    await p.click('#shpQPick .shp-qp-item[data-id="q2"]'); await p.waitForTimeout(500);
+    const linked = await p.evaluate(() => window.__db.shipment_history.find(r => r.job_no === 'EXP2505002'));
+    ok(L + '選ぶと保存（quote_id＝q2）・窓が閉じる・行に見積のリンクと［外す］', linked.quote_id === 'q2' && await p.evaluate(() => !document.getElementById('shpQPick')) && /横浜→黄埔 ロール/.test(await qcell('EXP2505002')) && /外す/.test(await qcell('EXP2505002')), [linked.quote_id, await qcell('EXP2505002')]);
+    const badges = await p.evaluate(() => { const qs = cloudGetAllRows(); return ['q1', 'q2', 'q3'].map(id => shpQuoteBadgeHtml(qs.find(q => q.id === id))); });
+    ok(L + '見積の札「🚢 出荷記録あり」：q1（自動）・q2（手）に出る・q3 には出ない', /出荷記録あり/.test(badges[0]) && /出荷記録あり/.test(badges[1]) && !badges[2], badges);
+    await p.evaluate(() => { if (window.cloudRerenderDash) cloudRerenderDash(); }); await p.waitForTimeout(400);
+    ok(L + '見積ダッシュボードのカードにも札が出る', await p.evaluate(() => document.querySelectorAll('.shp-qbadge').length >= 2), await p.evaluate(() => document.querySelectorAll('.shp-qbadge').length));
+    if (process.env.OUT) { await p.evaluate(() => document.querySelector('#statsPane-ship .shp-list').scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -70)); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'ship-qlink' + (PHONE ? '-phone' : '') + '.png') }); }
+    await p.click('#statsPane-ship tr[data-job="EXP2505002"] [data-shp="qoff"]'); await p.waitForTimeout(300);
+    await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /外す/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(500);
+    ok(L + '［外す］で quote_id が空・また［＋ 見積につなぐ］', await p.evaluate(() => window.__db.shipment_history.find(r => r.job_no === 'EXP2505002').quote_id == null) && /見積につなぐ/.test(await qcell('EXP2505002')));
     // 絞り込み
     await p.fill('#statsPane-ship .shp-q', 'WUHAN'); await p.waitForTimeout(400);
     ok(L + '探す：WUHAN で 1 件（入力欄は焦点のまま）', await p.evaluate(() => document.querySelectorAll('#statsPane-ship .shp-t tbody tr').length === 1 && document.activeElement && document.activeElement.classList.contains('shp-q')));
@@ -202,6 +231,13 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     await p.evaluate(() => { const t = document.querySelector('#mdDetailModal .mt-tab[data-mt="jobs"]'); t && t.click(); }); await p.waitForTimeout(800);
     ok(L + 'サブコン SITC：1 件・立場「船会社」', await p.evaluate(() => document.querySelectorAll('#mdDetailModal .shp-mi').length === 1 && /船会社/.test(document.querySelector('#mdDetailModal .shp-mi .shp-mroles').textContent)), await p.evaluate(() => { const s = document.querySelector('#mdDetailModal .shp-mlk'); return s && [s.hidden, s.textContent.slice(0, 200)]; }));
     ok(L + 'ページのエラーなし', !errs.length, errs);
+    await ctx.close();
+  }
+  {
+    const { ctx, p, errs } = await open({ noQCol: true });
+    await showPane(p);
+    ok(L + '（つなぐ欄がまだ無い本番）一覧は出る・自動のつなぎは出る・［＋ 見積につなぐ］は出さない', await p.evaluate(() => document.querySelectorAll('#statsPane-ship .shp-t tbody tr').length === 1 && !document.querySelector('[data-shp="qpick"]')));
+    ok(L + '（つなぐ欄なし）ページのエラーなし', !errs.length, errs);
     await ctx.close();
   }
   {
@@ -247,9 +283,9 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     ok(C + '気づき：出荷が減っている・しばらく出荷がない・出荷のわりに見積が少ない・減っているルート', ['出荷が減っている', 'しばらく出荷がない', '出荷のわりに見積が少ない', '減っているルート'].every(t => fs.some(f => f.includes(t))), fs);
     if (process.env.OUT) { await p.evaluate(() => document.querySelector('#ccdBody .ccd-find').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-find' + (PHONE ? '-phone' : '') + '.png') }); await p.evaluate(() => document.querySelector('#ccdBody .ccd-shp').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-ship' + (PHONE ? '-phone' : '') + '.png') }); }
     const os = await p.evaluate(() => typeof opsCustomerSummary === 'function' ? opsCustomerSummary('テスト化学株式会社') : null);
-    ok(C + '進行：2 件（別名の分も・ほかの会社は数えない）・進行中 1・済み 1・見積なし 2', os && os.cases === 2 && os.active === 1 && os.done === 1 && os.noQuote === 2, os && [os.cases, os.active, os.done, os.noQuote]);
+    ok(C + '進行：3 件（受注の見積 1・見積なしの進行 2（別名の分も）・ほかの会社は数えない）・進行中 2・済み 1', os && os.cases === 3 && os.active === 2 && os.done === 1 && os.noQuote === 2, os && [os.cases, os.active, os.done, os.noQuote]);
     ok(C + '期限切れの作業 1 件・イレギュラー 2 件（未完了 1）・期限より遅れて済んだ作業 2 件中 2 件', os && os.overdue === 1 && os.irr.length === 2 && os.irrOpen === 1 && os.doneDue === 2 && os.late === 2, os && [os.overdue, os.irr.length, os.irrOpen, os.doneDue, os.late]);
-    ok(C + 'カードに「🗂 進行管理（作業カード）」・イレギュラーの中身・進行中の案件', await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-ops'); return !!s && /書類の差し替え/.test(s.textContent) && /インボイスの品名ちがいで再発行/.test(s.textContent) && /検査で搬出が遅れた/.test(s.textContent) && s.querySelectorAll('[data-ccd="ops"]').length === 1; }), await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-ops'); return s ? s.textContent.slice(0, 300) : document.getElementById('ccdBody').textContent.slice(0, 300); }));
+    ok(C + 'カードに「🗂 進行管理（作業カード）」・イレギュラーの中身・進行中の案件', await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-ops'); return !!s && /書類の差し替え/.test(s.textContent) && /インボイスの品名ちがいで再発行/.test(s.textContent) && /検査で搬出が遅れた/.test(s.textContent) && s.querySelectorAll('[data-ccd="ops"]').length === 2; }), await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-ops'); return s ? s.textContent.slice(0, 300) : document.getElementById('ccdBody').textContent.slice(0, 300); }));
     const fs2 = await p.evaluate(() => [...document.querySelectorAll('#ccdBody .ccd-find li b')].map(b => b.textContent));
     ok(C + '気づき：期限切れの作業・済んでいないイレギュラー・カルテに残っていない', ['期限切れの作業 1 件', '済んでいないイレギュラー 1 件', 'イレギュラーがカルテに残っていません'].every(t => fs2.some(f => f.includes(t))), fs2);
     if (process.env.OUT) { await p.evaluate(() => document.querySelector('#ccdBody .ccd-ops').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-ops' + (PHONE ? '-phone' : '') + '.png') }); }
