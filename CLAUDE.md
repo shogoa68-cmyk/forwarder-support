@@ -533,6 +533,7 @@ IT に不慣れな新規ユーザーにも分かりやすいよう、Design 案�
 - **サイズの「‘」・「40'DC(HQ)」（2026-12-15）**：サイズの後ろの「‘」（U+2018・「40‘」）も「’」と同じくサイズの単位として読む。金額の直前の「40'DC(HQ)」は「40'GP/HC」の単位にする（金額の後ろの「/ 40'DC(HQ)」は従来どおり）。前処理は `parseQuoteEmail` の先頭（部首の文字と同じ場所）。試験は `email-parse-test.js`。
 - **表の単位のセルの「40' DC」（2026-12-17）**：タブ／「|」区切りの表で、単位のセルがサイズ＋種類だけ（「40' DC」「20 FT DRY/HQ」・空白入りも）のときは、金額の直前のサイズと同じく「40'GP」「20'GP/HC」にそろえる（`_tblUnit`・`_TBL_SIZE_RE`）。「20' DC/TK」などほかの単位は従来どおり。試験は `email-parse-test.js`。
 - **サイズの後ろの「(NON-DG)」（2026-12-18）**：「40FT DRY (NON-DG)」のように、サイズ＋種類の後ろに「(NON-DG)」（危険品ではない）が付いていても、金額の直前・表の単位のセルとも「40'GP」の単位として読む（`_PRE_SIZE2_RE`／`_TBL_SIZE_RE`・「(NON-DG)」は捨てる）。試験は `email-parse-test.js`。
+- **金額の直前の「40' DC」＋後ろの文の「Per Container」・金額の直前の「Per ○○」（2026-12-20）**：「Low Sulfur Charge 40' DC USD 60 ゾーン, Per Container, 期間」のように、金額の直前にサイズ（空白入りも）があり、後ろの文の中に「Per Container／CNTR／Unit／Van」があるときは、サイズを単位にし、後ろの文は備考へ（「Per Container」は捨てる）。「Seal Fee Per Pieces JPY 2,000」のように金額の直前の「Per ○○」（単位の一覧に無い英字の語）も単位にし、後ろの文は備考へ（BL などの既知の単位は従来どおり）。試験は `email-parse-test.js`。
 - **対応しないと決めたもの**：**通貨が書かれていない数字**（「海上運賃 1200 /20GP」）は取り込まない（何の通貨か分からず、黙って JPY にすると危険なため）。
 - 自アプリ形式（パターン A「NAME qty unit × price ＝ amount」・実費）は従来どおり先に判定する（挙動は不変）。
 - テストは `node scripts/design-tests/email-parse-test.js`（ブラウザ不要・20 通り）。既存の `email-remarks-test.js`（FAIL=0）は変わらず通る。
