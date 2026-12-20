@@ -239,6 +239,33 @@
     }
     return unknown ? 'unknown' : 'no';
   }
+  // マスターにある名前は、押すとマスターの詳細を開くリンクにする（2026-12）
+  //   列 → 探すマスターの種類（前から順に）。シッパー・コンサイニーはお客様マスターで探す
+  const LINK_COLS = { customer: ['customer'], shipper: ['customer'], consignee: ['customer'], agent: ['agent', 'sv'], carrier: ['sv'], carrier_agent: ['sv', 'agent'] };
+  const FIELD_JA = { customer: 'お客様', sv: 'サブコン', agent: '代理店' };
+  function masterOf(col, v) {
+    const fields = LINK_COLS[col]; if (!fields || !v) return null;
+    for (const f of fields) {
+      const c = canon(f, v) || v;
+      const st = typeof window.statsMasterState === 'function' ? window.statsMasterState(f, c) : 'unknown';
+      if (st === 'master' || (typeof window.mdGet === 'function' && window.mdGet(f, c))) return { f, c };
+    }
+    return null;
+  }
+  function mlink(col, v, cls) {
+    if (!v) return '';
+    const m = masterOf(col, v);
+    if (!m) return esc(v);
+    return '<button type="button" class="shp-mlink' + (cls ? ' ' + cls : '') + '" data-shp="md" data-mf="' + esc(m.f) + '" data-mv="' + esc(m.c) + '" title="' + esc(FIELD_JA[m.f] + 'マスターの詳細を開く（' + m.c + '）') + '">' + esc(v) + '</button>';
+  }
+  function openMaster(f, v) {
+    if (!f || !v) return;
+    if (typeof window.customerCardClose === 'function') window.customerCardClose();
+    if (typeof window.statsToggleMasterDetail === 'function') window.statsToggleMasterDetail(f, v);
+    else if (typeof window.mdShowDetailPopup === 'function') window.mdShowDetailPopup(f, v);
+  }
+  window.shpMasterLink = mlink;
+  window.shpOpenMaster = openMaster;
   function unknownNames(items) {
     const m = new Map();
     items.forEach(({ rec }) => Object.keys(NAME_COLS).forEach(col => {
@@ -335,7 +362,7 @@
     const seg = (v, l) => '<button type="button" class="ui-seg-b shp-seg-b' + (I.dir === v ? ' is-on' : '') + '" data-shp="dir" data-v="' + v + '" aria-pressed="' + (I.dir === v) + '">' + l + '</button>';
     const tile = (n, l, cls, sub) => '<div class="shp-tile ' + cls + '"><b>' + n + '</b><span>' + l + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
     const nGo = I.nNew + I.nUpd;
-    const prev = I.items.slice(0, 5).map(it => '<tr><td>' + esc(it.rec.job_no) + '</td><td>' + esc(DIR_LABEL[it.rec.dir] || '—') + '</td><td>' + esc(ymd(it.rec.etd) || '—') + '</td><td>' + esc(it.rec.customer || '') + '</td><td>' + esc(route(it.rec)) + '</td><td>' + esc(it.rec.carrier || '') + (it.rec.carrier_agent ? '<small>（' + esc(it.rec.carrier_agent) + '）</small>' : '') + '</td><td>' + esc(ctnText(it.rec.containers)) + '</td><td>' + esc((it.rec.goods || []).join('・')) + '</td></tr>').join('');
+    const prev = I.items.slice(0, 5).map(it => '<tr><td>' + esc(it.rec.job_no) + '</td><td>' + esc(DIR_LABEL[it.rec.dir] || '—') + '</td><td>' + esc(ymd(it.rec.etd) || '—') + '</td><td>' + mlink('customer', it.rec.customer) + '</td><td>' + esc(route(it.rec)) + '</td><td>' + mlink('carrier', it.rec.carrier) + (it.rec.carrier_agent ? '<small>（' + mlink('carrier_agent', it.rec.carrier_agent) + '）</small>' : '') + '</td><td>' + esc(ctnText(it.rec.containers)) + '</td><td>' + esc((it.rec.goods || []).join('・')) + '</td></tr>').join('');
     return '<section class="shp-imp" aria-label="取り込む前の確かめ">' +
       '<div class="shp-imp-h"><b>📄 ' + esc(I.file) + '</b><span class="shp-imp-meta">' + I.rows.length + ' 行・' + esc(I.enc) + '・見出し ' + I.headers.length + ' 列' + (I.m.remembered ? '・前回の当てはめを使用' : '') + '</span>' +
         '<span class="ui-seg shp-seg" role="group" aria-label="輸出か輸入か">' + seg('auto', 'job# で見分ける') + seg('export', 'すべて輸出') + seg('import', 'すべて輸入') + '</span></div>' +
@@ -421,9 +448,9 @@
   }
   function rowHtml(r) {
     return '<tr data-job="' + esc(r.job_no) + '"><td class="shp-d">' + esc(ymd(r.etd) || '—') + '</td><td class="shp-j">' + esc(r.job_no) + (r.dir ? ' <span class="shp-dir is-' + r.dir + '">' + DIR_LABEL[r.dir] + '</span>' : '') + '</td>' +
-      '<td>' + esc(r.customer || '') + (r.agent ? '<small>代理店 ' + esc(r.agent) + '</small>' : '') + '</td>' +
+      '<td>' + mlink('customer', r.customer) + (r.shipper || r.consignee ? '<small>' + (r.shipper ? 'シッパー ' + mlink('shipper', r.shipper) : '') + (r.shipper && r.consignee ? '・' : '') + (r.consignee ? 'コンサイニー ' + mlink('consignee', r.consignee) : '') + '</small>' : '') + (r.agent ? '<small>代理店 ' + mlink('agent', r.agent) + '</small>' : '') + '</td>' +
       '<td>' + esc(route(r)) + (r.del && r.del !== r.pod ? '<small>配送 ' + esc(r.del) + '</small>' : '') + '</td>' +
-      '<td>' + esc(r.carrier || '') + (r.carrier_agent ? '<small>' + esc(r.carrier_agent) + '</small>' : '') + '</td>' +
+      '<td>' + mlink('carrier', r.carrier) + (r.carrier_agent ? '<small>' + mlink('carrier_agent', r.carrier_agent) + '</small>' : '') + '</td>' +
       '<td>' + esc(ctnText(r.containers)) + (r.cargo_kind && KIND_LABEL[r.cargo_kind] ? ' <span class="shp-kind">' + KIND_LABEL[r.cargo_kind] + '</span>' : '') + '</td>' +
       '<td>' + esc((r.goods || []).join('・')) + '</td><td>' + esc(r.staff || '') + '</td></tr>';
   }
@@ -456,6 +483,7 @@
     else if (a === 'go') doImport(b);
     else if (a === 'undo') undoBatch(b.dataset.id);
     else if (a === 'more') { S.limit += PAGE; paint(); }
+    else if (a === 'md') openMaster(b.dataset.mf, b.dataset.mv);
     else if (a === 'fix') { if (typeof window.masterSetPane === 'function') window.masterSetPane('fix'); }
   }
   function onChange(e) {
@@ -519,8 +547,8 @@
       const chips = arr => arr.map(([k, n]) => '<span class="mlk-chip">' + esc(k) + ' <i>' + n + '</i></span>').join('');
       const list = hits.slice(0, st.limit).map(({ r: x, roles: rs }) =>
         '<li class="shp-mi"><span class="shp-md">' + esc(ymd(x.etd) || '—') + '</span><span class="shp-mj">' + esc(x.job_no) + (x.dir ? ' <span class="shp-dir is-' + x.dir + '">' + DIR_LABEL[x.dir] + '</span>' : '') + '</span>' +
-        '<span class="shp-mr">' + esc(route(x)) + (x.carrier ? '<span class="mlk-dot">・</span>' + esc(x.carrier) : '') + '</span>' +
-        '<span class="shp-mc">' + esc(ctnText(x.containers)) + ((x.goods || []).length ? '<span class="mlk-dot">・</span>' + esc(x.goods.join('・')) : '') + (field !== 'customer' && x.customer ? '<span class="mlk-dot">・</span>👤 ' + esc(x.customer) : '') + '</span>' +
+        '<span class="shp-mr">' + esc(route(x)) + (x.carrier ? '<span class="mlk-dot">・</span>' + mlink('carrier', x.carrier) : '') + '</span>' +
+        '<span class="shp-mc">' + esc(ctnText(x.containers)) + ((x.goods || []).length ? '<span class="mlk-dot">・</span>' + esc(x.goods.join('・')) : '') + (field !== 'customer' && x.customer ? '<span class="mlk-dot">・</span>👤 ' + mlink('customer', x.customer) : '') + '</span>' +
         (field === 'customer' && rs.join() === 'お客様' ? '' : '<span class="shp-mroles">' + rs.map(l => '<span class="mlk-role">' + esc(l) + '</span>').join('') + '</span>') + '</li>').join('');
       el.innerHTML = '<h4 class="shp-mh">🚢 過去の出荷 <small>基幹システムから取り込んだ記録</small></h4>' +
         '<div class="mlk-tiles"><div class="mlk-tile"><span class="mlk-tl">出荷</span><b>' + hits.length + '</b><span class="mlk-ts">件</span></div>' +
@@ -534,7 +562,10 @@
         '<p class="mlk-foot">マスター管理の「📥 過去の出荷記録」で取り込んだ記録のうち、この名前（または別名）が出てくるものです。</p>';
       el.hidden = false;
     };
-    el.onclick = e => { if (e.target.closest('[data-shpm="more"]')) { st.limit += 20; paintM(); } };
+    el.onclick = e => {
+      if (e.target.closest('[data-shpm="more"]')) { st.limit += 20; paintM(); return; }
+      const l = e.target.closest('[data-shp="md"]'); if (l) openMaster(l.dataset.mf, l.dataset.mv);
+    };
     paintM();
   };
 
