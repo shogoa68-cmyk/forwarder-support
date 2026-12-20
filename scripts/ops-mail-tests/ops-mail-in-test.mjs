@@ -432,7 +432,7 @@ else {
     const js = stripTypeScriptTypes(src);
     let handler = null;
     const DenoFake = { env: { get: (k) => Object.assign({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-KEY', SUPABASE_ANON_KEY: 'anon-KEY', OPS_MAIL_SECRET: opt.noSecret ? '' : SECRET },
-      opt.ai ? { AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'ant-KEY' } : {})[k] }, serve: (h) => { handler = h; } };
+      opt.ai ? { AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'ant-KEY' } : {}, opt.env || {})[k] }, serve: (h) => { handler = h; } };
     // AI の代わり：送られた文を控え、opt.ai(文) の返事を返す
     function AnthropicFake() { this.beta = { messages: { create: async (req) => { db.aiCalls = (db.aiCalls || []).concat([req]); const out = opt.ai(req.messages[0].content[0].text);
       if (out instanceof Error) throw out; return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(out) }], usage: { input_tokens: 100, output_tokens: 20 } }; } } }; }
@@ -654,17 +654,54 @@ else {
       const dbO = { ...dbM, ops_chat: [], aiCalls: [], app_settings: [] };
       await send(load(dbO, { ai: () => ({ summary: 's', deadlines: [], steps: [] }), budget: { team: 99, mine: 99 } }), { to: 'c-aiaiai1234@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'o1' }) });
       ok(dbO.aiCalls.length >= 1, '上限の設定が無ければいつもどおり読む'); }
-    // 見積の段階（qf-ops が無い）は AI で読まない（料金の節約・金額は見積画面で人が入れる）
+    // 見積の段階（qf-ops が無い）：OPS_MAIL_QUOTE_AI=0 なら今までどおり AI で読まない
     let calledQ = false;
     const dbQ = { ops_mailboxes: [{ token: 'quote12345', target: 'q:P9', active: true, trusted: [] }], ops_chat: [], allowed_emails: [], objects: [],
       quote_presets: [{ id: 'P9', data: { fields: { 'qf-customer': 'A社' } } }] };
-    await send(load(dbQ, { ai: () => { calledQ = true; return { summary: 'x', deadlines: [], steps: [] }; } }), { to: 'c-quote12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'q1', text: '20ft 1本 USD 300 です。' }) });
-    ok(dbQ.ops_chat.length === 1 && !calledQ && !dbQ.ops_chat[0].ai, '見積の段階：メールは保存し、AI では読まない');
-    ok(!dbQ.ops_mailboxes[0].summary, '見積の段階：まとめも自動では作らない（［まとめを作る］で作る）');
+    await send(load(dbQ, { env: { OPS_MAIL_QUOTE_AI: '0' }, ai: () => { calledQ = true; return { summary: 'x', deadlines: [], steps: [] }; } }), { to: 'c-quote12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'q1', text: '20ft 1本 USD 300 です。' }) });
+    ok(dbQ.ops_chat.length === 1 && !calledQ && !dbQ.ops_chat[0].ai, '見積の段階（止めたとき）：メールは保存し、AI では読まない');
+    ok(!dbQ.ops_mailboxes[0].summary, '見積の段階（止めたとき）：まとめも自動では作らない（［まとめを作る］で作る）');
     dbQ.ops_mailboxes[0].summary = null;
     const rq = await (load(dbQ, { ai: (t) => { calledQ = /本文の頭：20ft 1本 USD 300/.test(t); return { headline: '20ft の見積回答あり', done: [], wait: [], next: ['お客様へ提示'] }; }, member: true }))(new Request('https://x/', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer member-JWT' }, body: JSON.stringify({ op: 'summary', target: 'q:P9' }) }));
     ok(rq.status === 200 && calledQ && dbQ.ops_mailboxes[0].summary.headline === '20ft の見積回答あり', '見積の段階：ボタンなら本文の頭からまとめを作る');
-    ok(logs.some((l) => /"event":"mail_ai_skip"/.test(l)), '見積の段階：読まなかったことを記録');
+    ok(logs.some((l) => /"event":"mail_ai_skip"/.test(l)), '見積の段階（止めたとき）：読まなかったことを記録');
+    // 🧭 見積の段階（既定・2026-12）：締め切り・作業ではなく見積の条件（ルート・貨物）を読む。料金は書き出さない
+    {
+      const dbR = { ops_mailboxes: [{ token: 'quoter1234', target: 'q:P8', active: true, trusted: [] }], ops_chat: [], allowed_emails: [], objects: [],
+        quote_presets: [{ id: 'P8', customer: 'A社', data: { fields: { 'qf-customer': 'A社' } } }] };
+      let sys = '', sent = '', schema = null;
+      const hR = load(dbR, { ai: (t) => {
+        if (/<log>/.test(t)) return { headline: 'FOB 東京→ハイフォン 40HC×2 の依頼', done: [], wait: [], next: [] };
+        sent = t;
+        return { incoterms: 'fob', incotermsPlace: 'Tokyo', direction: 'export', mode: 'fcl', pol: 'TOKYO', polCountry: 'jp', via: '', pod: 'HAIPHONG', podCountry: 'VN', carrier: '',
+          pickups: [{ place: '川崎市', country: 'JP' }, { place: 'お客様（a.co.jp）', country: 'JP' }], deliveries: [], cargo: '自動車部品', hs: '8708.99', hazmat: 'none',
+          containers: [{ type: "40'HQ", count: '2' }, { type: '20GP', count: 'たくさん' }], packages: [{ pkg: 'パレット', qty: '10', l: '110', w: '110', h: '150', kgEach: '500', kgTotal: '' }],
+          totals: { pieces: '10', kg: '5,000', cbm: '18.15' }, requests: [{ text: '12/25 までに回答する', kind: 'due', due: '2099-12-25' }, { text: '〈人名〉に連絡', kind: 'ask', due: '' }],
+          price: false, summary: 'FOB 東京→ハイフォン 40HC×2 の見積依頼', thanks_only: false };
+      } });
+      await send(hR, { to: 'c-quoter1234@fwd-mail.com', from: 'buyer@a.co.jp', raw: mime({ from: 'buyer@a.co.jp', mid: 'qr1', text: 'FOB Tokyo、Haiphong 向け 40HQ 2本、自動車部品のお見積をお願いします。' }) });
+      const call = (dbR.aiCalls || [])[0] || {};
+      sys = call.system || ''; schema = call.output_config && call.output_config.format && call.output_config.format.schema;
+      const ai = dbR.ops_chat[0] && dbR.ops_chat[0].ai;
+      ok(/見積の「ルート」と「貨物」/.test(sys) && /料金・金額・運賃・単価・通貨は書き出さない/.test(sys), '見積の段階：見積の条件を読む指示で呼ぶ（料金は書き出さない）', sys.slice(0, 80));
+      ok(schema && schema.properties.price && schema.properties.incoterms && !schema.properties.deadlines, '見積の段階：形は条件＋料金の有無（締め切り・作業は無い）');
+      ok(/<mail>/.test(sent) && /FOB Tokyo/.test(sent), '見積の段階：メールの本文を渡す', sent.slice(0, 60));
+      ok(ai && ai.kind === 'quote' && ai.q && ai.q.incoterms === 'FOB' && ai.q.polCountry === 'JP' && ai.q.mode === 'fcl', '見積の段階：読んだ条件を ai.q に保存（大文字にそろえる）', ai);
+      eq(ai && ai.q.containers, [{ type: '40HC', count: '2' }], '見積の段階：40HQ は 40HC・本数が数でないものは捨てる');
+      eq(ai && ai.q.pickups, [{ place: '川崎市', country: 'JP' }], '見積の段階：札（お客様（…））は場所に入れない');
+      eq(ai && ai.q.totals, { pieces: '10', kg: '5000', cbm: '18.15' }, '見積の段階：重さ・容積は数字だけ');
+      eq(ai && ai.q.requests.map((x) => x.text), ['12/25 までに回答する'], '見積の段階：伏せ字の入った依頼は捨てる');
+      ok(ai && ai.price === false && Array.isArray(ai.dls) && !ai.dls.length && Array.isArray(ai.steps), '見積の段階：dls・steps は空（作業カードには入れない）');
+      ok(dbR.ops_mailboxes[0].summary && dbR.ops_mailboxes[0].summary.headline === 'FOB 東京→ハイフォン 40HC×2 の依頼', '見積の段階：📝 まとめも自動で作る');
+      ok(logs.some((l) => /"event":"mail_ai_quote"/.test(l)), '見積の段階：読んだことを記録');
+      eq(L.quoteMailCount(ai.q), 12, '見積の段階：読めた項目の数');
+      const ackR = L.cleanQuoteMail({ thanks_only: true, price: false, summary: 'お礼', containers: [], packages: [], requests: [], totals: {} });
+      ok(ackR && ackR.ack === true && L.quoteMailCount(ackR.q) === 0, '見積の段階：お礼だけのメールは ack');
+      ok(!L.cleanQuoteMail({ thanks_only: true, price: true, summary: 'x' }).ack, '見積の段階：料金の回答があればお礼だけにしない');
+      ok(L.cleanQuoteMail(null) === null, '見積の段階：形が違えば null');
+      eq(L.cleanQuoteMail({ requests: [{ text: '回答', kind: 'due', due: '2020-01-01' }] }, '2026-12-20').q.requests[0].due, '', '見積の段階：過ぎた期限は入れない');
+      ok(L.quoteMailAiOn(() => undefined) && !L.quoteMailAiOn((k) => (k === 'OPS_MAIL_QUOTE_AI' ? '0' : undefined)), '見積の段階：OPS_MAIL_QUOTE_AI=0 で止められる');
+    }
     // ✂ 同じ差出人の 2 通目からは、前と同じ署名を保存しない（AI にも渡さない）
     {
       const SIG = '\n--\n株式会社シーブリッジ 営業部\n山田 太郎\nTEL 03-1111-2222';
