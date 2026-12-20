@@ -260,7 +260,9 @@
   }
   const statusOf = r => String((r && (r.status || (r.data && r.data.fields && r.data.fields['qf-status']))) || '').trim();
   // 進捗を出す案件：受注の案件、または（受注を取り消したあとでも）記録がある案件
-  const isTarget = r => statusOf(r) === '受注' || !!savedOf(r);
+  // 📜 過去の受注（won-past.js・旧フォーマットの見積など）は進行を作らない＝進行管理・作業の帯に出さない
+  const isWonPast = r => typeof window.wonPastOf === 'function' && !!window.wonPastOf(r);
+  const isTarget = r => !isWonPast(r) && (statusOf(r) === '受注' || !!savedOf(r));
   const stateOf = r => savedOf(r) || fromTemplate(r && r.data);
   const todayStr = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
   // 期限のある未完了の作業は、期限の早い順に自動で並べる（期限のある作業が入っていた位置の中だけで入れ替える・
@@ -5645,6 +5647,7 @@
   //   ②紐づけた進行が無く、案件のチェックリスト（qf-ops）を始めていて、すべて済み。
   function caseComplete(r) {
     if (!r || statusOf(r) !== '受注') return false;
+    if (isWonPast(r)) return true;   // 📜 過去の受注は終わった仕事
     const j = JOBS.list.find(x => x.preset_id && x.preset_id === r.id);
     if (j) return j.status === 'done' || (j.kind === 'spot' && !!(j.data.st && summary(j.data.st).all));
     const sv = savedOf(r);

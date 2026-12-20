@@ -74,6 +74,7 @@
 <link rel="stylesheet" href="css/quote-bulk.css">
   <link rel="stylesheet" href="css/route-ai.css">
   <link rel="stylesheet" href="css/old-quote-import.css">
+  <link rel="stylesheet" href="css/won-past.css">
   <link rel="stylesheet" href="css/mail-quote-fill.css">
   <link rel="stylesheet" href="css/hs-ai.css">
 <link rel="stylesheet" href="css/dash-top.css">
@@ -2815,6 +2816,7 @@
             </div>
             <input type="hidden" id="qf-status" value="下書き中" />
             <input type="hidden" id="qf-versions" value="[]" />
+            <input type="hidden" id="qf-won-past" value="" /><!-- 📜 過去の受注＝進行を作らない（'1'・js/quote/won-past.js） -->
             <input type="hidden" id="qf-follower" value="" />
             <input type="hidden" id="qf-pt-routes" value="" /><!-- 明細のパターン名 → つないだ航路の rid（JSON・js/quote/pt-route-link.js） -->
             <input type="hidden" id="qf-sv-routes" value="" /><!-- サブコンの正規キー → つないだ航路の rid の配列（JSON・js/quote/pt-route-link.js） -->
@@ -5208,6 +5210,7 @@
 <script src="js/quote/multi-places.js"></script>
 <script src="js/quote/route-ai.js"></script>
 <script src="js/quote/old-quote-import.js"></script>
+<script src="js/quote/won-past.js"></script>
 <script src="js/quote/mail-quote-fill.js"></script>
 <script src="js/quote/route-flow.js"></script>
 <script src="js/quote/cargo-flow.js"></script>

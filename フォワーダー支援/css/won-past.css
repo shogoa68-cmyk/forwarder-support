@@ -1,0 +1,5 @@
+/* 📜 過去の受注（js/quote/won-past.js）：見積の画面のステータスの下の札 */
+.wp-note-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: #f6f3ea; border: 1px solid #e6dcc0; font-size: 12px; line-height: 1.5; }
+.wp-note-bar[hidden] { display: none; }
+.wp-note-bar small { color: #5b5340; }
+.wp-note-bar .wp-tag { font-weight: 700; color: #6b5313; white-space: nowrap; }
