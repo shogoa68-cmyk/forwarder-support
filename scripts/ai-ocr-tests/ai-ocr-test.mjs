@@ -625,7 +625,8 @@ ok(L.ctnCheckOk('CSQU3054383') && !L.ctnCheckOk('CSQU3054384') && !L.ctnCheckOk(
   const r = await call(h, req({ action: 'readOldQuote', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }, { image: 'REVG', mediaType: 'image/jpeg' }] }));
   eq([r.status, r.j.ok, r.j.quote.head.refNo, r.j.quote.rows.length], [200, true, 'Q1', 1], '旧見積の読み取り：読んで返す');
   const p = h.calls[0].p, c = p.messages[0].content;
-  ok(p.system === L.OLDQ_PROMPT && JSON.stringify(p.output_config.format.schema) === JSON.stringify(L.OLDQ_SCHEMA) && p.max_tokens >= 16000, '旧見積の読み取り：専用の指示と形で送る');
+  ok(p.system === L.OLDQ_PROMPT && JSON.stringify(p.output_config.format.schema) === JSON.stringify(L.OLDQ_SCHEMA) && p.max_tokens >= 16000 && p.max_tokens <= 21333, '旧見積の読み取り：専用の指示と形で送る（SDK が streaming を求めない量まで）');
+  ok([L.OUTPUT_SCHEMA, L.ROUTE_SCHEMA, L.OLDQ_SCHEMA, L.SHIPDOC_SCHEMA, L.CANCEL_SCHEMA, L.CARD_SCHEMA].every((sc) => L.maxTokensFor(sc) * 3600 / 128000 <= 600), 'どの読み取りも max_tokens は SDK の上限（60分×量/128000 が 10 分以内）に収まる');
   ok(c.length === 3 && c[0].type === 'image' && c[1].source.data === 'REVG' && c[2].type === 'text', '旧見積の読み取り：複数ページを 1 回でまとめて送る');
   eq([h.inserts[0].row.action, h.inserts[0].row.result, h.inserts[0].row.rows], ['readOldQuote', 'ok', 1], '旧見積の読み取り：使った量を記録する（action=readOldQuote）');
   ok(h.logs.every((l) => !l.includes('O/F') && !l.includes('Q1')), '旧見積の読み取り：ログに中身を書かない');
