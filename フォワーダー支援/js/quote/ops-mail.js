@@ -165,6 +165,12 @@
       if (e.target && e.target.id === 'omcQuote' && S.comp) { S.comp.quote = !!e.target.checked; renderComp(true); }
       if (e.target && e.target.id === 'omcAttIn') { const fs = Array.from(e.target.files || []); e.target.value = ''; attAdd(fs); }
     });
+    // 📎 添付のメニューは、メニューと［📎 添付 ▾］の外を押すと閉じる
+    ov.addEventListener('click', e => {
+      if (!S.comp || !S.comp.pick) return;
+      const t = e.target; if (t && t.closest && (t.closest('.omc-att-menu') || t.closest('.omc-att-btn'))) return;
+      S.comp.pick = false; renderComp(true);
+    }, true);
     // 📎 メールを書く欄へファイルを落とすと付ける
     const inComp = e => S.comp && canSend() && e.target && e.target.closest && e.target.closest('#omcComp') && e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
     ov.addEventListener('dragover', e => { if (!inComp(e)) return; e.preventDefault(); $('omcComp').classList.add('is-drop'); });
@@ -223,6 +229,7 @@
       const lb = cp.querySelector('.omc-tb-link:not([hidden])'), pm = cp.querySelector('.omc-tb-menu:not([hidden])');
       if (lb) { lb.hidden = true; const ed = cp.querySelector('.omc-ed'); if (ed) ED().restoreSel(ed); return; }
       if (pm) { ED().closePops(); return; }
+      if (S.comp.pick) { S.comp.pick = false; renderComp(true); const ab = cp.querySelector('.omc-att-btn'); if (ab) ab.focus(); return; }
       compKeep(); return;
     }
     close();
@@ -1298,23 +1305,39 @@
     const ps = (C.atts || []).filter(a => a.k === 'up' && a.st === 'ok').map(a => a.p);
     if (ps.length) c.storage.from(BUCKET).remove(ps).catch(() => {});
   }
-  function attHtml(C, pre) {
+  // 📎 添付（2026-12・Outlook に近づける）：道具の帯の先頭に［📎 添付 ▾］→ メニュー（このパソコンから／この案件に届いたファイル）、
+  //   付けたファイルは件名の下に札（種類の色・名前・大きさ・✕）で並べる。本文の欄へ落としても付く
+  const FT = [[/^pdf$/, 'PDF', '#d92d20'], [/^(xlsx?|xlsm|csv)$/, 'XLS', '#1d7a46'], [/^docx?$/, 'DOC', '#2b579a'], [/^pptx?$/, 'PPT', '#c4501b'],
+    [/^(jpe?g|png|gif|heic|webp|bmp|tiff?)$/, 'IMG', '#7a5af8'], [/^(zip|lzh|7z|rar)$/, 'ZIP', '#667085'], [/^(eml|msg)$/, 'MAIL', '#0e7490']];
+  function ftIcon(n) {
+    const e = extOf(n), t = FT.find(x => x[0].test(e));
+    const lab = t ? t[1] : (e ? e.toUpperCase().slice(0, 4) : 'FILE'), col = t ? t[2] : '#475467';
+    return '<span class="omc-ft" style="background:' + col + '" aria-hidden="true">' + esc(lab) + '</span>';
+  }
+  function attBtnHtml(C) {
+    return '<button type="button" class="omc-tb-b omc-att-btn' + (C.pick ? ' is-on' : '') + '" data-omc="attpick" aria-haspopup="true" aria-expanded="' + !!C.pick + '" title="ファイルを添付（Outlook の［ファイルを添付］と同じ）">📎 <span class="omc-att-btn-t">添付</span> ▾</button>';
+  }
+  function attMenuHtml(C) {
+    if (!C.pick) return '';
     const rf = receivedFiles(), at = C.atts || [];
-    let h = '<div class="omc-att"><div class="omc-att-acts">' + (pre || '') +
-      '<button type="button" class="opm-btn" data-omc="attpc">📎 添付</button>' +
-      (rf.length ? '<button type="button" class="opm-btn" data-omc="attpick" aria-expanded="' + !!C.pick + '">📨 届いた添付から選ぶ（' + rf.length + '）</button>' : '') +
-      '<input type="file" id="omcAttIn" multiple hidden>' +
-      '<small>1 つ 10MB・合計 20MB・' + ATT_MAX + ' 個まで。この欄へ落としても付けられます。</small></div>';
-    if (C.pick && rf.length) h += '<ul class="omc-att-pick">' + rf.map(f => {
+    let h = '<div class="omc-att-menu" role="menu" aria-label="ファイルを添付">' +
+      '<button type="button" class="omc-att-mi" role="menuitem" data-omc="attpc">💻 <b>このパソコンから選ぶ…</b><small>いくつでも選べます</small></button>';
+    h += '<div class="omc-att-mh">📨 この案件に届いたファイル' + (rf.length ? '（' + rf.length + '）' : '') + '</div>';
+    if (!rf.length) h += '<p class="omc-att-none">まだありません（届いたメールの添付は ' + FILE_DAYS + ' 日間ここから選べます）</p>';
+    else h += '<ul class="omc-att-pick">' + rf.map(f => {
       const on = at.some(a => a.k === 'mail' && a.id === f.id && a.i === f.i);
-      return '<li><button type="button" class="omc-att-pi' + (on ? ' is-on' : '') + '" data-omc="attmail" data-id="' + esc(f.id) + '" data-i="' + f.i + '" aria-pressed="' + on + '">' +
-        (on ? '☑' : '☐') + ' 📎 ' + esc(f.n) + '<small>' + fmtSize(f.s) + ' ・ ' + esc(dt(f.at)) + ' ' + esc(f.who) + '</small></button></li>';
+      return '<li><button type="button" class="omc-att-pi' + (on ? ' is-on' : '') + '" role="menuitemcheckbox" data-omc="attmail" data-id="' + esc(f.id) + '" data-i="' + f.i + '" aria-checked="' + on + '">' +
+        '<span class="omc-att-ck" aria-hidden="true">' + (on ? '✓' : '') + '</span>' + ftIcon(f.n) + '<span class="omc-att-pn"><b>' + esc(f.n) + '</b><small>' + fmtSize(f.s) + ' ・ ' + esc(dt(f.at)) + ' ' + esc(f.who) + '</small></span></button></li>';
     }).join('') + '</ul>';
-    if (at.length) h += '<ul class="omc-att-list">' + at.map(a => '<li class="' + (a.st === 'err' ? 'is-err' : a.st === 'up' ? 'is-up' : '') + '">' +
-      '<span class="omc-att-n">' + (a.k === 'mail' ? '📨 ' : '📎 ') + esc(a.n) + '</span><small>' + (a.st === 'up' ? '置いています…' : a.st === 'err' ? esc(a.msg || 'うまく付けられませんでした') : fmtSize(+a.s || 0) + (a.k === 'mail' ? ' ・ 届いた添付' : '')) + '</small>' +
-      '<button type="button" class="omc-x omc-att-x" data-omc="attx" data-k="' + a.key + '" aria-label="' + esc(a.n) + ' を外す">✕</button></li>').join('') +
-      '<li class="omc-att-sum">合計 ' + fmtSize(attSum(C)) + ' ／ 20 MB</li></ul>';
-    return h + '</div>';
+    return h + '<div class="omc-att-mf">1 つ 10MB・合計 20MB・' + ATT_MAX + ' 個まで。本文の欄へファイルを落としても付けられます。</div></div>';
+  }
+  function attCardsHtml(C) {
+    const at = C.atts || [];
+    if (!at.length) return '';
+    return '<div class="omc-att-row"><span class="omc-cf-l">添付</span><ul class="omc-att-list">' + at.map(a => '<li class="omc-att-card' + (a.st === 'err' ? ' is-err' : a.st === 'up' ? ' is-up' : '') + '" title="' + esc(a.n) + '">' +
+      ftIcon(a.n) + '<span class="omc-att-pn"><span class="omc-att-n">' + esc(a.n) + '</span><small>' + (a.st === 'up' ? '置いています…' : a.st === 'err' ? esc(a.msg || 'うまく付けられませんでした') : fmtSize(+a.s || 0) + (a.k === 'mail' ? ' ・ 届いた添付' : '')) + '</small></span>' +
+      '<button type="button" class="omc-x omc-att-x" data-omc="attx" data-k="' + a.key + '" aria-label="' + esc(a.n) + ' を外す" title="外す">✕</button></li>').join('') +
+      '</ul><span class="omc-att-sum">' + attLive(C).length + ' 個 ・ ' + fmtSize(attSum(C)) + ' ／ 20 MB</span></div>';
   }
   // ↩ 前のメールの引用（Outlook と同じ・2026-12）：中身はサーバー（ops-mail-send）がチャットの元のメールから作る。ここでは付けるかどうかだけ
   function quoteOptHtml(C) {
@@ -1410,12 +1433,13 @@
       E.chipField('cc', 'CC', addrSplit(C.cc), C.ccQ, chipPick, bccOn ? '' : '<button type="button" class="opm-link omc-bcc-b" data-omc="bcctog" title="ほかの宛先の人には見えない写し（BCC）を入れます">BCC</button>') +
       (bccOn ? E.chipField('bcc', 'BCC', addrSplit(C.bcc), C.bccQ, chipPick) : '') +
       '<div id="omcRcpt" class="omc-rcpt" aria-live="polite">' + rcptHtml(C) + '</div>' +
-      '<label class="omc-cf"><span class="omc-cf-l">件名</span><input type="text" data-cf="subject" value="' + esc(C.subject) + '" maxlength="200"></label></div>' +
-      '<div class="omc-cf is-body"><span class="omc-cf-l">本文</span>' + E.toolbarHtml() + E.editorHtml(C.html != null ? C.html : E.textToHtml(C.body)) + '</div>';
+      '<label class="omc-cf"><span class="omc-cf-l">件名</span><input type="text" data-cf="subject" value="' + esc(C.subject) + '" maxlength="200"></label>' + attCardsHtml(C) + '</div>' +
+      '<input type="file" id="omcAttIn" multiple hidden>' +
+      '<div class="omc-cf is-body"><span class="omc-cf-l">本文</span>' + E.toolbarHtml(attBtnHtml(C)) + attMenuHtml(C) + E.editorHtml(C.html != null ? C.html : E.textToHtml(C.body)) + '</div>';
     if (s) h += langOptHtml(C);
     if (bp && bp.foot) h += '<div class="omc-foot-pv omc-sig-pv"><small>送るとき、本文の下にこの署名・案内文が付きます' + (C.lang === 'en' ? '（英語）' : '') + '</small><pre>' + esc(bp.foot) + '</pre></div>';
     if (C.re && C.quote) h += quoteViewHtml(C);
-    h += attHtml(C, C.re ? quoteOptHtml(C) : '');
+    if (C.re) h += quoteOptHtml(C);
     if (S.compErr) h += '<p class="omc-comp-err" role="alert">' + esc(S.compErr) + '</p>';
     h += '<div class="omc-comp-acts"><small>宛先・CC・BCC は合わせて ' + SEND_MAX_RCPT + ' 件まで。社外の人に届きます。<span class="omc-keys">Ctrl＋Enter で送信 ・ Ctrl＋S で下書き ・ Esc で閉じる（下書きは残ります）</span></small>' +
       '<button type="button" class="opm-btn" data-omc="cdraft" title="書いた内容を残して閉じます">下書き</button>' +
@@ -2088,6 +2112,17 @@
   async function openFile(id, i) {
     const c = client(), m = S.list.find(x => x.id === id), f = m && m.mail && (m.mail.files || [])[i];
     if (!c || !f) return;
+    // ブラウザで見られない種類（Excel・Word・ZIP など）は、新しいタブを開かずに元の名前でダウンロードする（2026-12）
+    //   以前は空のタブが残り、保存される名前も置き場の名前（1_file.xlsx など）になっていた
+    if (!/^(pdf|png|jpe?g|gif|webp|bmp|svg|txt)$/.test(extOf(f.n))) {
+      try {
+        const { data, error } = await c.storage.from(BUCKET).createSignedUrl(f.p, 300, { download: String(f.n || 'file') });
+        if (error || !data) throw error || new Error('no url');
+        const a = document.createElement('a'); a.href = data.signedUrl; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+        toast('ダウンロードしました：' + f.n, 'info');
+      } catch (e) { toast('ファイルを開けませんでした', 'error'); }
+      return;
+    }
     const w = window.open('', '_blank');
     try {
       const { data, error } = await c.storage.from(BUCKET).createSignedUrl(f.p, 300);
@@ -2204,7 +2239,7 @@
     else if (a === 'view') setView(b.dataset.v);
     else if (a === 'qoff') { if (S.comp) { S.comp.quote = false; renderComp(true); } }
     else if (a === 'ccancel') { attDiscard(S.comp); clearTimeout(draftTimer); draftDrop(); S.comp = null; S.compErr = ''; S.compMax = false; render(); }
-    else if (a === 'attpc') { const f = $('omcAttIn'); if (f) f.click(); }
+    else if (a === 'attpc') { if (S.comp && S.comp.pick) { S.comp.pick = false; renderComp(true); } const f = $('omcAttIn'); if (f) f.click(); }
     else if (a === 'attpick') { if (S.comp) { S.comp.pick = !S.comp.pick; renderComp(true); } }
     else if (a === 'attmail') attToggleMail(b.dataset.id, +b.dataset.i);
     else if (a === 'attx') attRemove(b.dataset.k);

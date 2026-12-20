@@ -91,8 +91,9 @@
   const MARKS = ['#ffff00', '#00ff00', '#00ffff', '#ff99cc', 'transparent'];
   const SIZES = [['1', '小さい'], ['2', 'やや小さい'], ['3', '標準'], ['4', '大きい'], ['5', 'もっと大きい'], ['6', 'とても大きい']];
   const btn = (c, label, title, extra) => '<button type="button" class="omc-tb-b" data-omc="fmt" data-c="' + c + '" title="' + esc(title) + '" aria-label="' + esc(title) + '"' + (extra || '') + '>' + label + '</button>';
-  function toolbarHtml() {
-    return '<div class="omc-tb" role="toolbar" aria-label="書式">' +
+  // lead：道具の帯の先頭に足す部品（📎 添付など・2026-12）
+  function toolbarHtml(lead) {
+    return '<div class="omc-tb" role="toolbar" aria-label="書式">' + (lead ? lead + '<span class="omc-tb-sep" aria-hidden="true"></span>' : '') +
       '<select class="omc-tb-size" data-omc-sel="size" title="文字の大きさ" aria-label="文字の大きさ">' + SIZES.map(([v, t]) => '<option value="' + v + '"' + (v === '3' ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
       '<span class="omc-tb-sep" aria-hidden="true"></span>' +
       btn('bold', '<b>B</b>', '太字（Ctrl＋B）') + btn('italic', '<i>I</i>', '斜体（Ctrl＋I）') + btn('underline', '<u>U</u>', '下線（Ctrl＋U）') + btn('strikeThrough', '<s>S</s>', '取り消し線') +
