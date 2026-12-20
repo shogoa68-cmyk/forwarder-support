@@ -141,13 +141,27 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('ルールの引き出し：言い換えの一覧（直す・外す）が出る', await p.evaluate(() => { const rows = [...document.querySelectorAll('#eiSvCtx .ei-oq-rules .ir-row .ir-from')].map(x => x.value); return rows.includes('通関料') && rows.includes('B/L FEE') && !!document.querySelector('#eiSvCtx .ir-save'); }));
   await p.evaluate(() => window.eiToggleRules(false));
   // THC の品名を直して挿入 → 旧見積のルールとして自動で覚える
-  await p.evaluate(() => { const tr = [...document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')].find(x => x.querySelector('.ei-name')?.value === 'THC'); const n = tr.querySelector('.ei-name'); n.value = 'THC（ターミナル費）'; n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); window.__oqUps = 0; });
+  await p.evaluate(() => { const tr = [...document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')].find(x => x.querySelector('.ei-name')?.value === 'THC'); const n = tr.querySelector('.ei-name'); n.value = 'THC（ターミナル費）'; n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); window.__oqUps = 0;
+    // 単位も直す：THC は 40HC（マスターに無い書き方）→ 40'HQ、輸出通関料は 件（マスターの単位）→ BL（読み違いの直し）
+    const setU = (r, v) => { const u = r.querySelector('.ei-unit'); u.value = v; u.dispatchEvent(new Event('input', { bubbles: true })); u.dispatchEvent(new Event('change', { bubbles: true })); };
+    setU(tr, "40'HQ");
+    const tr3 = [...document.querySelectorAll('#eiReviewWrap .ei-table tbody tr')].find(x => x.querySelector('.ei-name')?.value === '輸出通関料'); setU(tr3, 'BL');
+    window.__ua = []; window.synAddAlias = async (f, a, c) => { window.__ua.push([f, a, c]); };
+    window.__unitKnown = ['40HC', "40'HQ", '件', 'BL'].map(u => [u, [...document.querySelectorAll('#unit-list option')].some(o => o.value === u)]); });
+  const offers = await p.evaluate(() => window.eiUnitAliasOffers());
+  ok('単位：マスターに無い書き方（40HC）を、直したマスターの単位（40\'HQ）の別名の候補にする。マスターの単位どうしの直し（件→BL）は候補にしない', offers.length === 1 && offers[0].from === '40HC' && offers[0].to === "40'HQ", { offers, known: await p.evaluate(() => window.__unitKnown) });
   // 挿入すると売単価だけ入る
   await p.evaluate(() => { const b = [...document.querySelectorAll('#emailImportModal button')].find(x => /挿入/.test(x.textContent) && x.offsetParent && !/新規/.test(x.textContent)); window.__insBtn = b ? b.textContent.trim() : ''; b && b.click(); });
   await p.waitForTimeout(1000);
   const ins = await p.evaluate(() => [...document.querySelectorAll('#tableBody tr:not([data-virtual]):not([data-type])')].map(tr => { const g = (k) => { const el = tr.querySelector('[data-field="' + k + '"]'); return el ? el.value : null; }; return { nm: g('nm'), pp: g('pp'), bp: g('bp') }; }).filter(x => x.nm));
   ok('挿入：明細 3 行が入り、仕入は空・売単価に見積書の単価', ins.length >= 3 && ins.some(x => x.nm === '海上運賃' && x.bp === '1500' && !x.pp), { btn: await p.evaluate(() => window.__insBtn), ins });
-  await p.waitForTimeout(600);
+  await p.waitForTimeout(900);
+  const dlg = await p.evaluate(() => { const d = document.querySelector('.confirm-overlay .confirm-dialog'); return d ? { title: d.querySelector('.confirm-title')?.textContent, items: [...d.querySelectorAll('.ei-ua-item')].map(x => x.textContent) } : null; });
+  await shot(p, '8-単位の別名を聞く');
+  ok('挿入のあと「直した単位を、単位マスターの別名にしますか？」と聞く', dlg && /単位マスターの別名/.test(dlg.title) && dlg.items.length === 1 && /40HC/.test(dlg.items[0]) && /40'HQ/.test(dlg.items[0]), dlg);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /別名にする|別名を申請/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(400);
+  ok('自動で覚えたお知らせに、ルールの名前（旧フォーマットの見積書）が出る', await p.evaluate(() => window.__toasts.some(x => /「旧フォーマットの見積書」のルールとして自動で覚えました/.test(x)) && !window.__toasts.some(x => /null/.test(x))), await p.evaluate(() => window.__toasts.filter(x => /覚え/.test(x))));
+  ok('「別名にする」で単位マスターに別名を足す（synAddAlias）', await p.evaluate(() => JSON.stringify(window.__ua) === JSON.stringify([['un', '40HC', "40'HQ"]])), await p.evaluate(() => window.__ua));
   const learned = await p.evaluate(() => ({ ups: window.__oqUps, al: (window.__oqStore.aliases || []).map(a => a.from + '>' + a.to + ':' + (a.n || 0)) }));
   ok('挿入：直した品名を旧見積のルールとして自動で覚える（表 import_rule_sets へ・使った回数も数える）', learned.ups >= 1 && learned.al.includes('THC>THC（ターミナル費）:0') && learned.al.some(a => /^通関料>輸出通関料:1$/.test(a)), learned);
   ok('ページのエラーなし', errs.length === 0, errs);
