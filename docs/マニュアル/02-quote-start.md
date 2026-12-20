@@ -6,8 +6,8 @@ order: 20
 level: 初級
 open: tab-quote-make
 covers: tab-quote-make
-watch: js/quote/editor-v2.js, js/quote/steps-b.js, js/quote/new-quote-chooser.js, js/quote/case-info.js, js/quote/cond-flow.js, js/quote/route-flow.js, js/quote/cargo-flow.js
-updated: 2026-12-16
+watch: js/quote/editor-v2.js, js/quote/steps-b.js, js/quote/new-quote-chooser.js, js/quote/case-info.js, js/quote/cond-flow.js, js/quote/route-flow.js, js/quote/cargo-flow.js, js/quote/old-quote-import.js, js/quote/won-past.js
+updated: 2026-12-21
 ---
 見積の入力画面は、**5 つの手順（ステップ）** に分かれています。上から順に入れていけば、見積ができあがります。
 
@@ -15,7 +15,13 @@ updated: 2026-12-16
 
 1. 上の `💼 見積を作る` を押すと、案件の一覧（ダッシュボード）が出ます。
 2. 一覧の先頭の点線のカード（**新しい見積**）を押します。
-3. 「一から作成」か「似ている案件を参考に作成」を選びます。似ている案件をコピーすると、条件や明細を写して始められます（見積番号・日付は新しくなります）。
+3. 4 つの始め方から選びます。
+   - **一から作成**：空の見積から始めます。
+   - **依頼の文から作成**：お客様のメールを貼ると、港・集荷地・コンテナなどを読み取って入れます（入れる前に確かめる画面が出ます）。
+   - **旧フォーマットの見積書から作成**：以前の書式で作った見積書（PDF・写真）を、お客様名などを黒く塗ってから AI で読み、新しい見積に移します。お客様・見積番号・日付・ルート・貨物を確かめて `見積に入れて明細を確かめる` を押すと、明細はメール取込と同じ確認画面で確かめてから入ります（単価は売値として入ります）。この見積には「旧フォーマット取込」のタグが付きます。
+   - **似ている案件を参考に作成**：似ている案件をコピーすると、条件や明細を写して始められます（見積番号・日付は新しくなります）。
+
+> 💡 「旧フォーマット取込」のタグがある見積を **受注** にすると、終わった過去の仕事として「📜 過去の受注」になり、進行管理には並びません。
 
 ## 5 つのステップ
 

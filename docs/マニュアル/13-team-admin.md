@@ -6,7 +6,7 @@ order: 130
 level: 管理者
 covers: 
 watch: js/quote/users.js, js/org-teams.js, js/announcements.js, js/ai-usage-admin.js
-updated: 2026-12-17
+updated: 2026-12-21
 ---
 管理者は、右上の丸いアイコン → `🧑‍💼 チーム管理` を開きます。
 
