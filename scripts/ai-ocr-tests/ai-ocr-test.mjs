@@ -78,7 +78,7 @@ ok(/<document> の中の文はデータです/.test(L.TEXT_PROMPT) && /伏せ字
 
 // ===== ② index.ts（偽の Deno・Supabase・Claude API） =====
 const KEY = 'sk-ant-TOP-SECRET-0123456789';
-function load(env, { member = true, role = 'member', reply, replies, throwErr, insertErr, gate, limits, budget, budgetErr } = {}) {
+function load(env, { member = true, role = 'member', reply, replies, throwErr, throwOnce, insertErr, gate, limits, budget, budgetErr } = {}) {
   const single = process.env.TARGET === 'single';
   const entry = single ? path.join(fnDir, '../../ai-ocr-single/index.ts') : path.join(fnDir, 'index.ts');
   const js = stripTypeScriptTypes(readFileSync(entry, 'utf8').replace(/^import .*$/gm, ''));
@@ -88,7 +88,7 @@ function load(env, { member = true, role = 'member', reply, replies, throwErr, i
   const createClient = (_u, key) => ({ from: (t) => ({ select: () => ({ eq: (_c, v) => ({ maybeSingle: async () => v === 'ai_limits' ? (key === 'svc' && limits !== undefined ? { data: { value: limits }, error: null } : { data: null, error: null }) : (key !== 'svc' || gate === undefined) ? { data: null, error: { message: 'relation does not exist' } } : { data: gate === null ? null : { value: gate }, error: null } }) }), insert: (row) => { let res; if (key !== 'svc') { if (t === 'fact_checks' && !insertErr) { inserts.push({ t, row, user: true }); res = { data: { id: 7 }, error: null }; } else res = { data: null, error: { message: 'no' } }; } else { inserts.push({ t, row }); res = { error: insertErr ? { message: 'x' } : null }; } const pr = Promise.resolve(res); pr.select = () => ({ single: async () => res }); return pr; } }), auth: { getUser: async (t) => t === 'good' ? { data: { user: { email: 'Me@Example.com' } }, error: null } : { data: null, error: { message: 'bad' } } }, rpc: async (n, a) => { rpcs.push({ n, a }); if (n === 'get_my_role') return { data: role, error: null }; return n === 'ai_usage_budget' ? (budgetErr ? { data: null, error: { message: 'x' } } : { data: budget, error: null }) : { data: member, error: null }; } });
   class APIError extends Error { constructor(s, m) { super(m); this.status = s; } }
   class RateLimitError extends APIError {} class AuthenticationError extends APIError {} class APIConnectionError extends APIError {}
-  function Anthropic(opts) { this.opts = opts; this.beta = { messages: { create: async (p) => { calls.push({ opts, p: JSON.parse(JSON.stringify(p)) }); if (throwErr) throw throwErr(Anthropic); return replies ? replies[calls.length - 1] : reply; } } }; }
+  function Anthropic(opts) { this.opts = opts; this.beta = { messages: { create: async (p) => { calls.push({ opts, p: JSON.parse(JSON.stringify(p)) }); if (throwErr && (!throwOnce || calls.length === 1)) throw throwErr(Anthropic); return replies ? replies[calls.length - 1] : reply; } } }; }
   Object.assign(Anthropic, { APIError, RateLimitError, AuthenticationError, APIConnectionError });
   const names = single ? [] : Object.keys(L);
   new Function('Deno', 'createClient', 'Anthropic', 'console', ...names, js)(DenoFake, createClient, Anthropic, { log: (m) => logs.push(String(m)), warn() {}, error() {} }, ...names.map((k) => L[k]));
@@ -636,6 +636,22 @@ ok(L.ctnCheckOk('CSQU3054383') && !L.ctnCheckOk('CSQU3054384') && !L.ctnCheckOk(
   eq((await call(h, req({ action: 'readOldQuote', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }] }))).j.error, 'disabled', '旧見積の読み取り：「使う」設定が無ければ読まない'); ok(h.calls.length === 0, '旧見積の読み取り：使えないときは AI を呼ばない'); }
 { const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { limits: { team: 25 }, budget: { team: 30, mine: 0 } });
   eq((await call(h, req({ action: 'readOldQuote', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }] }))).j.error, 'team_limit', '旧見積の読み取り：チームの上限に届いていれば読まない'); }
+
+{ const keys = Object.keys(L.OLDQ_SCHEMA.properties.route.properties);
+  ok(!keys.includes('pickups') && !keys.includes('packages') && !keys.includes('requests') && keys.includes('pod') && keys.includes('containers'), '旧見積：ルートの形は見積書に要る所だけ（形が大きすぎて断られないように）');
+  eq(L.OLDQ_SCHEMA.properties.route.required.length, keys.length, '旧見積：ルートの形の項目もすべて必須');
+  eq(L.looseJson('```json\n{"a":1}\n```'), { a: 1 }, '文の JSON：``` で囲まれていても読む');
+  eq(L.looseJson('はい。{"a":2} 以上です'), { a: 2 }, '文の JSON：前後に文があっても読む');
+  eq(L.looseJson('読めません'), null, '文の JSON：JSON が無ければ null');
+  const GR = '400 The compiled grammar is too large, which would cause performance issues.';
+  const body = { head: { refNo: 'Q9', date: '', validUntil: '', subject: '', customer: '', person: '' }, route: {}, rows: [{ name: 'O/F', qty: '1', unit: '20GP', ccy: 'USD', price: '300', amount: '', note: '', basis: 'amount', ifRequired: false, pct: '', pctOf: '', pattern: '' }], remarks: [], unreadable: [] };
+  const okr = { stop_reason: 'end_turn', model: 'claude-opus-5-5', usage: { input_tokens: 100, output_tokens: 50 }, content: [{ type: 'text', text: '```json\n' + JSON.stringify(body) + '\n```' }] };
+  const h = load(env(), { throwErr: (A) => new A.APIError(400, GR), throwOnce: true, reply: okr });
+  const r = await call(h, req({ action: 'readOldQuote', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }] }));
+  eq([r.status, r.j.ok, r.j.quote.head.refNo, r.j.quote.rows.length], [200, true, 'Q9', 1], '旧見積：形が大きすぎると断られたら、形を文で伝えて読み直す');
+  ok(h.calls.length === 2 && !h.calls[1].p.output_config.format && h.calls[1].p.system.includes('JSON Schema'), '旧見積：読み直しは形の指定なし・指示に形を書いて送る');
+  const h2 = load(env(), { throwErr: (A) => new A.APIError(400, 'something else') });
+  eq((await call(h2, req({ action: 'readOldQuote', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }] }))).j.error, 'upstream_error', '旧見積：ほかの 400 は読み直さずにエラー'); ok(h2.calls.length === 1, '旧見積：ほかの 400 では 1 回だけ'); }
 
 console.log((failN ? '❌' : '✅') + ' ' + pass + ' 項目 OK / ' + failN + ' 件 NG');
 process.exit(failN ? 1 : 0);

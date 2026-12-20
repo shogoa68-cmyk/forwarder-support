@@ -1057,9 +1057,8 @@ export const OLDQ_PROMPT = [
   '・direction は日本から見た向き：export＝日本から海外へ、import＝海外から日本へ、export_import・import_export＝輸出して再輸入・輸入して再輸出。分からなければ空。',
   '・mode：fcl（コンテナ貸切）・lcl（混載）・roro・conv（在来船）・air（航空）・domestic（国内だけ）。',
   '・pol・via・pod は英語の大文字の一般的な名前（TOKYO、YOKOHAMA、HAIPHONG など・「港」「Port」は付けない）、polCountry・podCountry と各 country は国の 2 文字のコード。carrier は船会社・航空会社（書かれているときだけ）。',
-  '・pickups は集荷地、deliveries は配送先（市区町村・地域名まで。番地・会社名は書かない）。',
-  '・cargo＝品名、hs＝HS コード、hazmat＝none・dg・chill・frozen・heavy・other（分からなければ空）、containers＝種類（20GP 40GP 40HC 45HC 20RF 40RF 20OT 40OT 20FR 40FR）と本数、packages＝荷姿ごと（pkg・qty・l w h＝cm・kgEach・kgTotal）、totals＝総個数・総重量 kg・総容積 cbm。',
-  '・requests は空の配列、notes は見積の前提（本船・フリータイム・輸送日数など）を 1 件 1 行、unclear は判断に迷ったこと。',
+  '・cargo＝品名、hs＝HS コード、hazmat＝none・dg・chill・frozen・heavy・other（分からなければ空）、containers＝種類（20GP 40GP 40HC 45HC 20RF 40RF 20OT 40OT 20FR 40FR）と本数。',
+  '・notes は見積の前提（集荷地・配送先は市区町村まで・荷姿と重さ容積・本船・フリータイム・輸送日数など）を 1 件 1 行。',
   '【rows＝料金の明細】1 行 1 料金。見積書に書いてある「お客様に請求する単価」を書き出す（原価・仕入の欄があれば、それではなく請求の単価）。',
   '・品名は書き方のまま（翻訳・言い換えをしない）。数量・単価・金額は数字だけ（カンマは外す）。通貨は 3 文字のコード（¥・円＝JPY、$・US$＝USD、€＝EUR）。書いていなければ空（推測しない）。単位は書き方のまま（20GP、R/T、BL、式 など）。最低料金（Min）や条件は note へ。',
   '・「at cost」「実費」は basis＝at_cost（price・amount は空）、「5% of O/F」のような率は basis＝percent（pct＝数字だけ・pctOf＝何に対する率か）、「if required」「必要時」「都度」は ifRequired＝true、ふつうの金額は basis＝amount。',
@@ -1068,11 +1067,20 @@ export const OLDQ_PROMPT = [
   '【remarks】料金の表の外に書いてある条件・注意書き（有効期限の条件・為替・サーチャージ・フリータイム・除外事項など）を 1 件 1 文で。挨拶・署名・自社の住所は書かない。',
 ].join('\n');
 const _OLDQ_ROW = (OUTPUT_SCHEMA.properties.rows.items as { properties: Record<string, unknown>; required: string[] });
+// ルートは見積書に要る所だけ（集荷地・配送先・荷姿・合計・依頼は外す）。全部入れると AI 側で
+// 「答えの形（文法）が大きすぎる」（400 The compiled grammar is too large）と断られたため（2026-12）
+const _OLDQ_ROUTE_KEYS = ['incoterms', 'incotermsPlace', 'direction', 'mode', 'pol', 'polCountry', 'via', 'pod', 'podCountry', 'carrier', 'cargo', 'hs', 'hazmat', 'containers', 'notes'];
+export const OLDQ_ROUTE_SCHEMA = {
+  type: 'object',
+  properties: Object.fromEntries(_OLDQ_ROUTE_KEYS.map((k) => [k, (ROUTE_SCHEMA.properties as Record<string, unknown>)[k]])),
+  required: _OLDQ_ROUTE_KEYS,
+  additionalProperties: false,
+};
 export const OLDQ_SCHEMA = {
   type: 'object',
   properties: {
     head: { type: 'object', properties: { refNo: _rs, date: _rs, validUntil: _rs, subject: _rs, customer: _rs, person: _rs }, required: ['refNo', 'date', 'validUntil', 'subject', 'customer', 'person'], additionalProperties: false },
-    route: ROUTE_SCHEMA,
+    route: OLDQ_ROUTE_SCHEMA,
     rows: { type: 'array', items: { type: 'object', properties: { ..._OLDQ_ROW.properties, pattern: _rs }, required: [..._OLDQ_ROW.required, 'pattern'], additionalProperties: false } },
     remarks: { type: 'array', items: _rs },
     unreadable: { type: 'array', items: _rs },
@@ -1080,6 +1088,16 @@ export const OLDQ_SCHEMA = {
   required: ['head', 'route', 'rows', 'remarks', 'unreadable'],
   additionalProperties: false,
 };
+// 答えの形を指定できなかったとき（文法が大きすぎると断られたとき）に、文で形を伝えて読み直す
+export const OLDQ_JSON_HINT = '\n\n【答え方】説明や ``` は付けず、次の JSON Schema に合う JSON だけを返してください。\n' + JSON.stringify(OLDQ_SCHEMA);
+// 文で返ってきた JSON を取り出す（``` で囲まれていても・前後に文があっても）
+export function looseJson(text: string): unknown {
+  const t = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  try { return JSON.parse(t); } catch (_e) { /* 下で探す */ }
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (_e) { /* 読めない */ } }
+  return null;
+}
 export type OldQuoteHead = { refNo: string; date: string; validUntil: string; subject: string; customer: string; person: string };
 export type OldQuote = { head: OldQuoteHead; route: RouteResult; rows: (Row & { pattern: string })[]; remarks: string[]; unreadable: string[] };
 // 実在する YYYY-MM-DD だけ残す
