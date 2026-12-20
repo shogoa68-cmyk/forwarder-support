@@ -159,6 +159,12 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     ok(L + '取り込んだ回を記録（新しく 2・上書き 1・上書き前の中身）', db.shipment_import_batches.length === 1 && db.shipment_import_batches[0].n_new === 2 && db.shipment_import_batches[0].n_upd === 1 && db.shipment_import_batches[0].prev[0].staff === '前の担当', db.shipment_import_batches);
     ok(L + '一覧に 3 件・コンテナの合計', await p.evaluate(() => document.querySelectorAll('#statsPane-ship .shp-t tbody tr').length === 3 && /5 本（8 TEU）/.test(document.querySelector('.shp-count').textContent)), await p.evaluate(() => document.querySelector('.shp-count').textContent));
     ok(L + 'お知らせ', await p.evaluate(() => window.__toasts.some(t => /3 件取り込みました/.test(t))), await p.evaluate(() => window.__toasts));
+    const links = await p.evaluate(() => [...document.querySelectorAll('#statsPane-ship .shp-t .shp-mlink')].map(a => a.dataset.mf + ':' + a.dataset.mv + ':' + a.textContent));
+    ok(L + 'マスターにある名前はリンク（お客様・船会社。別名「テスト化学(株)」は正式名で開く）・無い名前（ABC LOGISTICS CO.）はリンクにしない',
+      links.includes('customer:テスト化学株式会社:テスト化学株式会社') && links.includes('sv:SITC:SITC') && links.includes('sv:WAN HAI LINES:WAN HAI LINES') && !links.some(l => /ABC LOGISTICS/.test(l)), links);
+    await p.evaluate(() => [...document.querySelectorAll('#statsPane-ship .shp-t .shp-mlink')].find(a => a.dataset.mv === 'SITC').click()); await p.waitForTimeout(500);
+    ok(L + 'リンクを押すとマスターの詳細（サブコン SITC）が開く', await p.evaluate(() => { const m = document.getElementById('mdDetailModal'); return !!m && /SITC/.test(m.querySelector('h3').textContent); }), await p.evaluate(() => { const m = document.getElementById('mdDetailModal'); return m && m.querySelector('h3').textContent; }));
+    await p.evaluate(() => statsCloseMasterDetail()); await p.waitForTimeout(200);
     // 絞り込み
     await p.fill('#statsPane-ship .shp-q', 'WUHAN'); await p.waitForTimeout(400);
     ok(L + '探す：WUHAN で 1 件（入力欄は焦点のまま）', await p.evaluate(() => document.querySelectorAll('#statsPane-ship .shp-t tbody tr').length === 1 && document.activeElement && document.activeElement.classList.contains('shp-q')));
@@ -236,6 +242,7 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     ok(C + '出荷の間隔（中央値）30 日・最後の出荷 150 日前', st && st.medGap === 30 && st.sinceLast === 150, st && [st.medGap, st.sinceLast]);
     ok(C + '減っているルート：YOKOHAMA → SHANGHAI（3 → 0）', st && st.routesDown.length === 1 && st.routesDown[0].label === 'YOKOHAMA → SHANGHAI' && st.routesDown[0].prev === 3 && st.routesDown[0].now === 0, st && st.routesDown);
     ok(C + 'カードに「🚢 出荷の実績（基幹システム）」の欄・12 本の棒', await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-shp'); return !!s && /出荷10 件/.test(s.textContent.replace(/\s(?=10)/, '')) && s.querySelectorAll('.ccd-bar').length === 12 && /YOKOHAMA → HUANGPU/.test(s.textContent) && /SITC/.test(s.textContent) && /フェルト/.test(s.textContent); }), await p.evaluate(() => { const s = document.querySelector('#ccdBody .ccd-shp'); return s && s.textContent.slice(0, 200); }));
+    ok(C + '船会社 SITC はマスターの詳細へのリンク', await p.evaluate(() => !!document.querySelector('#ccdBody .ccd-shp .shp-mlink[data-mv="SITC"]')));
     const fs = await p.evaluate(() => [...document.querySelectorAll('#ccdBody .ccd-find li b')].map(b => b.textContent));
     ok(C + '気づき：出荷が減っている・しばらく出荷がない・出荷のわりに見積が少ない・減っているルート', ['出荷が減っている', 'しばらく出荷がない', '出荷のわりに見積が少ない', '減っているルート'].every(t => fs.some(f => f.includes(t))), fs);
     if (process.env.OUT) { await p.evaluate(() => document.querySelector('#ccdBody .ccd-find').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-find' + (PHONE ? '-phone' : '') + '.png') }); await p.evaluate(() => document.querySelector('#ccdBody .ccd-shp').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-ship' + (PHONE ? '-phone' : '') + '.png') }); }
@@ -248,6 +255,10 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     if (process.env.OUT) { await p.evaluate(() => document.querySelector('#ccdBody .ccd-ops').scrollIntoView({ block: 'start' })); await p.waitForTimeout(200); await p.screenshot({ path: path.join(process.env.OUT, 'card-ops' + (PHONE ? '-phone' : '') + '.png') }); }
     await p.click('#ccdBody [data-ccd="ops"]'); await p.waitForTimeout(1000);
     ok(C + '進行中の案件を押すと、カードを閉じて進行管理でその案件を開く', await p.evaluate(() => document.getElementById('ccdModal').hidden && typeof opsTargetIsOpen === 'function' && opsTargetIsOpen('j:j1')), await p.evaluate(() => [document.getElementById('ccdModal').hidden, typeof opsTargetIsOpen === 'function' && opsTargetIsOpen('j:j1')]));
+    await p.evaluate(() => customerCardOpen('テスト化学株式会社')); await p.waitForTimeout(600);
+    await p.evaluate(() => document.querySelector('#ccdBody .ccd-shp .shp-mlink[data-mv="SITC"]').click()); await p.waitForTimeout(500);
+    ok(C + 'リンクを押すとカードを閉じてマスターの詳細（SITC）を開く', await p.evaluate(() => document.getElementById('ccdModal').hidden && !!document.getElementById('mdDetailModal') && /SITC/.test(document.querySelector('#mdDetailModal h3').textContent)));
+    await p.evaluate(() => statsCloseMasterDetail());
     const cust = await p.evaluate(() => salesKitDocHtml('テスト化学株式会社', 'cust'));
     ok(C + '営業資料（お客様に渡す版）に「お運びした実績」10 件・10 本・20 TEU', /お運びした実績/.test(cust) && /<b>10 件<\/b>/.test(cust) && /コンテナ 10 本・20 TEU/.test(cust), cust.slice(0, 300));
     const int = await p.evaluate(() => salesKitDocHtml('テスト化学株式会社', 'int'));

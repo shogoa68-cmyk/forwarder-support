@@ -108,3 +108,8 @@
   .shp-mi { grid-template-columns: auto minmax(0, 1fr); }
   .shp-mr, .shp-mc, .shp-mroles { grid-column: 1 / -1; }
 }
+
+/* マスターにある名前 → マスターの詳細を開くリンク（2026-12） */
+.shp-mlink { display: inline; padding: 0; margin: 0; border: 0; background: none; font: inherit; color: var(--ui-pri, #1f5fa8); text-decoration: underline; text-decoration-color: rgba(31, 95, 168, .35); text-underline-offset: 2px; cursor: pointer; text-align: left; }
+.shp-mlink:hover { text-decoration-color: currentColor; }
+.shp-mlink:focus-visible { outline: 2px solid var(--ui-pri, #1f5fa8); outline-offset: 1px; border-radius: 2px; }

@@ -97,6 +97,9 @@
   const chips = (list, n) => list.slice(0, n || 5).map(x => `<span class="ccd-chip">${esc(x.label)} <small>${x.n}</small></span>`).join('');
   function section(title, body, cls) { return body ? `<section class="ccd-sec${cls ? ' ' + cls : ''}"><h4>${title}</h4>${body}</section>` : ''; }
 
+  // マスターにある名前は、押すとマスターの詳細を開く（shipment-history.js shpMasterLink）
+  const lchips = (col, list, n) => typeof window.shpMasterLink !== 'function' ? chips(list, n)
+    : list.slice(0, n || 5).map(x => `<span class="ccd-chip">${window.shpMasterLink(col, x.label)} <small>${x.n}</small></span>`).join('');
   // 🚢 出荷の実績（基幹システムから取り込んだ過去の出荷記録）
   function shpSection(s) {
     if (!s || !s.n) return '';
@@ -111,9 +114,9 @@
       tile('出荷の間隔（中央値）', s.medGap == null ? '—' : s.medGap + ' 日', s.medGap == null ? '2 件以上で出ます' : '') +
       '</div>' + bars +
       (s.routes.length ? `<div class="ccd-row"><span class="ccd-rl">ルート</span>${chips(s.routes, 4)}</div>` : '') +
-      (s.carriers.length ? `<div class="ccd-row"><span class="ccd-rl">船会社</span>${chips(s.carriers, 4)}</div>` : '') +
+      (s.carriers.length ? `<div class="ccd-row"><span class="ccd-rl">船会社</span>${lchips('carrier', s.carriers, 4)}</div>` : '') +
       (s.goods.length ? `<div class="ccd-row"><span class="ccd-rl">品名</span>${chips(s.goods, 5)}</div>` : '') +
-      (s.agents.length ? `<div class="ccd-row"><span class="ccd-rl">代理店</span>${chips(s.agents, 3)}</div>` : '') +
+      (s.agents.length ? `<div class="ccd-row"><span class="ccd-rl">代理店</span>${lchips('agent', s.agents, 3)}</div>` : '') +
       '<p class="ccd-sub-note">マスター管理の「📥 過去の出荷記録」で取り込んだ記録のうち、このお客様（シッパー・コンサイニーとして出てくるものも）の分です。</p></section>';
   }
 
@@ -251,6 +254,8 @@
       '<div id="ccdBody" class="ccd-body"></div><div id="ccdFoot" class="ccd-foot"></div></div>';
     m.addEventListener('click', e => {
       if (e.target === m) return close();
+      const ml = e.target.closest('[data-shp="md"]');
+      if (ml && typeof window.shpOpenMaster === 'function') { window.shpOpenMaster(ml.dataset.mf, ml.dataset.mv); return; }
       const b = e.target.closest('[data-ccd]'); if (!b) return;
       const k = b.dataset.ccd;
       if (k === 'close') close();
