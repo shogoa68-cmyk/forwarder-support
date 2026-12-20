@@ -3,3 +3,7 @@
 .wp-note-bar[hidden] { display: none; }
 .wp-note-bar small { color: #5b5340; }
 .wp-note-bar .wp-tag { font-weight: 700; color: #6b5313; white-space: nowrap; }
+/* ［▶ 今の案件として進行を作る］（2026-12・意地悪チェック）：札を外してふつうの受注に戻す */
+.wp-note-bar .wp-now { margin-left: auto; padding: 4px 10px; min-height: 32px; border: 1px solid #c9b98a; border-radius: 8px; background: #fff; color: #5b4a17; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.wp-note-bar .wp-now:hover { background: #fffaf0; border-color: #a8924f; }
+@media (max-width: 600px) { .wp-note-bar .wp-now { min-height: 44px; margin-left: 0; } }

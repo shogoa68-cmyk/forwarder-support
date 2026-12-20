@@ -272,6 +272,7 @@
     if (!data.fields) data.fields = {};
     DROP_FIELDS.forEach(k => { delete data.fields[k]; });
     data.fields['qf-status'] = '下書き中';
+    if (typeof window.wonPastStripOldTag === 'function') data.fields['qf-tags-data'] = window.wonPastStripOldTag(data.fields['qf-tags-data']);   // 📜 旧フォーマットの札は写さない（下敷きにした新しい見積のため）
     delete data.copiedFrom;   // 「代替わり」の印・コピー元との差分表示は付けない（別の見積の下敷きであって、次の版ではない）
     if (Array.isArray(data.rows)) data.rows.forEach(r => { if (r) { delete r.done; delete r.doneAt; delete r.doneBy; delete r.srcDoneAt; delete r.srcDoneBy; delete r.srcFrom; delete r.imp; } });
     return data;

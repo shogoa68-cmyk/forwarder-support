@@ -97,6 +97,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await window.mqfCheck(true);
   });
   ok('新しいメールの分だけ入れる（HS）', await p.evaluate(() => document.getElementById('cond-hs').value === '8708.99' && window.mqfState().last.mids.join() === 'm4'));
+  // 🔧 意地悪チェック（2026-12）：入れたあとにボタンで変えた所（ステータス）があれば、［元に戻す］で巻き戻さない
+  const st0 = await p.evaluate(() => document.getElementById('qf-status').value);
+  await p.evaluate(() => setQuoteStatus(document.getElementById('qf-status').value === '提示済み' ? '情報待ち' : '提示済み')); await p.waitForTimeout(300);
+  const st1 = await p.evaluate(() => document.getElementById('qf-status').value);
+  await p.evaluate(() => { const b = document.querySelector('#mqfBar [data-mqf="undo"]'); if (b) b.click(); }); await p.waitForTimeout(400);
+  const ub = await p.evaluate(() => ({ st: document.getElementById('qf-status').value, hs: document.getElementById('cond-hs').value, undoBtn: !!document.querySelector('#mqfBar [data-mqf="undo"]'), txt: document.getElementById('mqfBar').textContent }));
+  ok('ボタンで変えたあとの［元に戻す］はステータスを巻き戻さず、使えない案内（Ctrl+Z）に変わる', st1 !== st0 && ub.st === st1 && ub.hs === '8708.99' && !ub.undoBtn && /Ctrl\+Z/.test(ub.txt), { st0, st1, ub });
   await p.evaluate(() => { const s = document.querySelector('#e2Steps [data-e2s="2"]'); if (s) s.click(); }); await p.waitForTimeout(300);
   const vis = await p.evaluate(() => { const el = [...document.querySelectorAll('#tab-quote-make input[type="text"][id]:not([readonly]):not([disabled])')].find(x => x.getClientRects().length && !x.closest('#mqfBar')); return el ? el.id : ''; });
   await p.fill('#' + vis, '人が直した'); await p.waitForTimeout(200);

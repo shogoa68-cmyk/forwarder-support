@@ -83,6 +83,8 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
                 const keys = ((st.opts && st.opts.onConflict) || '').split(',').filter(Boolean);
                 const i = keys.length ? rows.findIndex(r => keys.every(k => r[k] === o[k])) : -1;
                 const v = JSON.parse(JSON.stringify(o));
+                // 本物の保存先（jsonb）と同じく、コンテナの中の項目を「短い名前→あいうえお順」（n, size, type）に並べ替えて持つ
+                if (Array.isArray(v.containers)) v.containers = v.containers.map(c => Object.keys(c).sort((a, z) => a.length - z.length || (a < z ? -1 : 1)).reduce((x, k) => { x[k] = c[k]; return x; }, {}));
                 if (t === 'shipment_import_batches') v.created_at = new Date(Date.now() + rows.length).toISOString();
                 if (i >= 0) Object.assign(rows[i], v); else rows.push(Object.assign({ id: 'id' + Math.random().toString(36).slice(2) }, v));
               });
@@ -368,6 +370,47 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     const saved = await p.evaluate(() => window.__db.shipment_history.filter(r => /^IMP/.test(r.job_no)).map(r => Object.keys(r).filter(k => ['eta', 'vessel', 'hbl', 'mbl', 'entry_no', 'carrier_code'].includes(k)).length));
     ok(I + '取り込める（新しい列は外して入れる）', saved.length === 3 && saved.every(n => n === 0), saved);
     ok(I + 'ページのエラーなし', !errs.length, errs);
+    await ctx.close();
+  }
+
+  // 🔧 意地悪チェック（2026-12）：入れ直し・合計の行・日付・本数・便ごとの REF# で見積とつなぐ
+  {
+    const { ctx, p, errs } = await open();
+    await showPane(p); await putCsv(p);
+    await p.click('#statsPane-ship [data-shp="go"]'); await p.waitForTimeout(800);
+    await putCsv(p);
+    const t2 = await tiles(p);
+    ok(L + '同じ CSV をもう一度入れると「変わらない」（コンテナのある記録も上書きにしない）', t2[0] === '0新しく入る' && t2[1] === '0上書きする' && t2[2] === '3変わらない', t2);
+    const c = await p.evaluate(() => {
+      const H = ['job#', 'お客', '船会社', '積地', '荷おろし地', '出港日', 'コンテナサイズ', 'タイプ', '本数'];
+      const rows = [
+        ['合計 3件', '', '', '', '', '', '', '', ''],
+        ['EXP2502011', 'A', 'SITC', 'YOKOHAMA', 'WUHAN', '25/02/14', '40', 'HC', '2本'],
+        ['EXP2502012', 'A', 'SITC', 'YOKOHAMA', 'WUHAN', 'R7.2.14', '20', 'GP', '1.5'],
+        ['EXP2502013', 'A', 'SITC', 'YOKOHAMA', 'WUHAN', '令和7年2月15日', '20', 'GP', '1'],
+        ['EXP2502014', 'A', 'SITC', 'YOKOHAMA', 'WUHAN', 'H31/4/30', '20', 'GP', '1'],
+      ];
+      const r = shpConvert(H, rows, shpAutoMap(H), { dir: 'auto' });
+      const by = j => (r.items.find(x => x.rec.job_no === j) || {}).rec || {};
+      const w = j => (r.items.find(x => x.rec.job_no === j) || {}).warn || [];
+      return { jobs: r.items.map(x => x.rec.job_no), skip: r.skipped.map(x => x.why), d1: by('EXP2502011').etd, n1: by('EXP2502011').ctn_count, d2: by('EXP2502012').etd, n2: by('EXP2502012').ctn_count, w2: w('EXP2502012').join('／'), d3: by('EXP2502013').etd, d4: by('EXP2502014').etd };
+    });
+    ok(L + '「合計 3件」のような日本語の入った行は飛ばす', !c.jobs.includes('合計 3件') && c.skip.some(x => /日本語/.test(x)), c);
+    ok(L + '年 2 けた（25/02/14）・和暦（R7.2.14・令和7年2月15日・H31/4/30）の日付を読む', c.d1 === '2025-02-14' && c.d2 === '2025-02-14' && c.d3 === '2025-02-15' && c.d4 === '2019-04-30', c);
+    ok(L + '本数「2本」は 2・「1.5」は 15 にせず 2 本＋気になる行に出す', c.n1 === 2 && c.n2 === 2 && /整数ではありません/.test(c.w2), c);
+    ok(L + 'ページのエラーなし（入れ直し・読み方）', !errs.length, errs);
+    await ctx.close();
+  }
+  {
+    // 便ごとの基幹 REF#：レギュラーの進行（元の見積 q2・便2 の REF# が EXP2505002）があれば、見積の欄に無くても q2 とつなぐ
+    const jobs = [{ id: 'j1', kind: 'regular', status: 'active', title: '横浜→黄埔 ロール', preset_id: 'q2', created_at: '2025-04-21T00:00:00Z', data: { ships: [{ id: 's1', label: '便1', coreId: 'EXP2504009-00' }, { id: 's2', label: '便2', coreId: 'EXP2505002-00' }] } }];
+    const { ctx, p, errs } = await open({ jobs });
+    await p.evaluate(async () => { if (window.lazyLoad) await window.lazyLoad('ops'); if (window.opsLoadJobs) await window.opsLoadJobs(); });
+    await showPane(p); await putCsv(p);
+    await p.click('#statsPane-ship [data-shp="go"]'); await p.waitForTimeout(800);
+    const lk = await p.evaluate(() => { const r = (window.__db.shipment_history || []).find(x => x.job_no === 'EXP2505002'); const l = r && shpLinkOf(r); return { jobs: (window.opsJobsAll ? opsJobsAll() : []).length, q: l && l.q ? l.q.id : null, how: l && l.how, ships: shpShipsOfQuote('q2').map(x => x.job_no) }; });
+    ok(L + 'レギュラーの便の REF# でも出荷記録と見積がつながる（REF# で自動）', lk.q === 'q2' && lk.how === 'auto' && lk.ships.includes('EXP2505002'), lk);
+    ok(L + 'ページのエラーなし（便の REF#）', !errs.length, errs);
     await ctx.close();
   }
 

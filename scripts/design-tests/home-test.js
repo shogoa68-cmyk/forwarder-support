@@ -30,7 +30,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const iso = d => { const t = new Date(); t.setDate(t.getDate() + d); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
       const mk = (id, ct, status, follower, extra) => Object.assign({
         id, name: '案件' + id, status, customer: 'X社', created_by: 'tanaka@x.com', owner_email: 'tanaka@x.com',
-        updated_at: '2026-11-' + ct + 'T00:00:00Z', ref: 'R-' + id,
+        // 「今月の受注」は更新日で数えるため、日付は今月にする（以前は 2026-11 固定で、12 月になると落ちていた）
+        updated_at: (() => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); })() + '-' + ct + 'T00:00:00Z', ref: 'R-' + id,
         data: { fields: Object.assign({ 'qf-ref': 'R-' + id, 'qf-status': status }, follower ? { 'qf-follower': follower } : {}), rows: [] },
       }, extra || {});
       const fresh = new Date().toISOString();

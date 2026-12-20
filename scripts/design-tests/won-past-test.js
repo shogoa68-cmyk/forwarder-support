@@ -155,7 +155,30 @@ const CSV_SJIS = Buffer.from('am9iIyxzZXJ2aWNli+aVqiyCqItxLJHjl52TWCyU9Y1sLINWg2
     ok(L + '保存する中身に qf-won-past が入る', saved === '1', saved);
     await p.evaluate(() => setQuoteStatus('提示済み')); await p.waitForTimeout(300);
     ok(L + '受注でなくなると札は隠れる', await p.evaluate(() => document.getElementById('wpNote').hidden));
-    await p.evaluate(async () => { await cloudLoadPreset('q1'); }); await p.waitForTimeout(1000);
+    // 🔧 意地悪チェック（2026-12）：札を外せる・コピーに札を写さない
+    await p.evaluate(() => { if (window.quoteIsViewMode && quoteIsViewMode() && typeof quoteModeEdit === 'function') quoteModeEdit(); }); await p.waitForTimeout(800);
+    await p.evaluate(() => setQuoteStatus('受注')); await p.waitForTimeout(300);
+    ok(L + '［▶ 今の案件として進行を作る］のボタンが札の帯にある', await p.evaluate(() => !!document.querySelector('#wpNote:not([hidden]) [data-wp="now"]')));
+    // 新しい画面では、右の「ステータス」の行を開くと札の帯とボタンが見える
+    await p.evaluate(() => { const h = document.querySelector('.sb-row[data-k="status"] .sb-rh'); const rb = document.querySelector('.sb-row[data-k="status"] .sb-rb'); if (h && rb && rb.hidden) h.click(); }); await p.waitForTimeout(300);
+    await p.evaluate(() => document.querySelector('#wpNote [data-wp="now"]').scrollIntoView({ block: 'center' })); await p.waitForTimeout(300);
+    if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'won-past-now-' + W + '.png') });
+    await p.click('#wpNote [data-wp="now"]'); await p.waitForTimeout(300);
+    const cf = await p.$('.confirm-overlay .confirm-ok, .confirm-overlay [data-act="ok"], .confirm-overlay button.is-pri');
+    if (cf) { await cf.click(); } else { await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /進行を作る/.test(x.textContent)); if (b) b.click(); }); }
+    await p.waitForTimeout(400);
+    ok(L + '押すと旧フォーマットの札・印が外れ、札の帯が消え、ふつうの受注（過去あつかいでない）', await p.evaluate(() => !/旧フォーマット取込/.test(document.getElementById('qf-tags-data').value) && document.getElementById('qf-won-past').value === '' && (!document.getElementById('wpNote') || document.getElementById('wpNote').hidden) && !wonPastOf({ status: '受注', data: { fields: { 'qf-tags-data': document.getElementById('qf-tags-data').value } } })));
+    ok(L + '印（qf-won-past=1）が残っていても札が無ければ過去あつかいしない', await p.evaluate(() => !wonPastOf({ status: '受注', data: { fields: { 'qf-won-past': '1', 'qf-tags-data': '[]' } } })));
+    ok(L + 'wonPastStripOldTag はほかのタグを残す', await p.evaluate(() => wonPastStripOldTag('["急ぎ","旧フォーマット取込"]') === '["急ぎ"]' && wonPastStripOldTag('["急ぎ"]') === '["急ぎ"]'));
+    // ダッシュボードの［📋 コピー］：旧フォーマットの q4 をコピーしても札は写らない（コピーは新しい見積）
+    const nBefore = await p.evaluate(() => window.__db.quote_presets.length);
+    await p.evaluate(() => { window.__db.quote_presets.find(x => x.id === 'q4').tags = ['旧フォーマット取込']; });
+    await p.evaluate(async () => { await cloudListPresets(true); await cloudDuplicatePreset('q4'); }); await p.waitForTimeout(800);
+    const cp = await p.evaluate(n => { const q = window.__db.quote_presets.slice(n).find(x => /コピー/.test(x.name || '')); return q ? { tags: q.tags || [], f: q.data.fields['qf-tags-data'] || '', wp: q.data.fields['qf-won-past'] || '' } : null; }, nBefore);
+    ok(L + 'コピーには旧フォーマットの札・過去の受注の印が写らない', !!cp && !cp.tags.some(t => /旧フォーマット/.test(t)) && !/旧フォーマット取込/.test(cp.f) && !cp.wp, cp);
+    await p.evaluate(() => { cloudLoadPreset('q1'); }); await p.waitForTimeout(600);
+    for (let i = 0; i < 3; i++) { const ov = await p.$('.confirm-overlay button'); if (!ov) break; await p.evaluate(() => { const bs = [...document.querySelectorAll('.confirm-overlay button')]; const b = bs.find(x => /破棄|保存しない|開く|続け|OK/.test(x.textContent)) || bs[bs.length - 1]; if (b) b.click(); }); await p.waitForTimeout(600); }
+    await p.waitForTimeout(800);
     ok(L + '別の案件（q1・受注・旧フォーマットでない）を開くと印は空・札なし', await p.evaluate(() => document.getElementById('qf-won-past').value === '' && (!document.getElementById('wpNote') || document.getElementById('wpNote').hidden)));
     ok(L + 'ページのエラーなし', !errs.length, errs);
     await ctx.close();
