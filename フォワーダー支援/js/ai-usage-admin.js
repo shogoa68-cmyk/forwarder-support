@@ -14,7 +14,7 @@
   const ACTION_LABEL = {
     read: '画像を読む', readText: '文を読む', ask: 'AI トレーナー', newsAsk: '記事への質問', term: '用語集の下書き',
     readCard: '名刺', readDates: 'お知らせの日付', readRoute: 'ルート・貨物', readRemarks: 'リマーク', readTasks: '作業の読み取り',
-    guessHs: 'HS コードの推測', translateJe: '英訳の下書き', readShipDoc: '船積の書類', readCancel: 'キャンセル規定', factCheck: 'ファクトチェック（チーム）', salesPitch: '営業資料の提案文',
+    guessHs: 'HS コードの推測', translateJe: '英訳の下書き', readShipDoc: '船積の書類', readCancel: 'キャンセル規定', factCheck: 'ファクトチェック（チーム）', salesPitch: '営業資料の提案文', readOldQuote: '旧フォーマットの見積書',
     mailAi: '届いたメールを読む', mailSummary: '案件のまとめ',
   };
 

@@ -131,6 +131,8 @@
       + '<b>一から作成</b><small>空の見積から始めます</small></button>'
       + '<button type="button" class="nq-card" data-nq="fromtext"><span class="nq-ico" aria-hidden="true">🤖</span>'
       + '<b>依頼の文から作成</b><small>お客様のメールを貼ると、港・集荷地・コンテナなどを読み取って入れます（確かめてから入ります）</small></button>'
+      + '<button type="button" class="nq-card" data-nq="oldpdf"><span class="nq-ico" aria-hidden="true">📄</span>'
+      + '<b>旧フォーマットの見積書から作成</b><small>以前の書式で作った見積書（PDF・写真）を、お客様名などを黒く塗ってから AI で読み、新しい見積に移します（確かめてから入ります）</small></button>'
       + '<button type="button" class="nq-card" data-nq="similar"' + (n ? '' : ' disabled') + '><span class="nq-ico" aria-hidden="true">🔍</span>'
       + '<b>似ている案件を参考に作成</b>'
       + '<small>' + (n ? '過去の案件（' + n + ' 件）から、お客様・積み港・揚げ港・モードで探して、コピーして始めます' : '参考にできる案件がまだありません（チーム共有にログインすると使えます）') + '</small></button>'
@@ -250,6 +252,10 @@
     else if (act === 'fromtext') {   // 依頼の文から作成：空の見積を開いてから、ルート・貨物の読み取り画面を出す（js/quote/route-ai.js）
       close(); if (typeof window.qpNewQuote === 'function') window.qpNewQuote();
       setTimeout(() => { if (typeof window.routeAiOpen === 'function') window.routeAiOpen({ fromNew: true }); }, 60);
+    }
+    else if (act === 'oldpdf') {   // 旧フォーマットの見積書から作成：空の見積を開いてから、黒塗り・読み取りの画面を出す（js/quote/old-quote-import.js）
+      close(); if (typeof window.qpNewQuote === 'function') window.qpNewQuote();
+      if (typeof window.oldQuoteImportOpen === 'function') window.oldQuoteImportOpen({ fromNew: true });
     }
     else if (act === 'similar') { st.step = 'similar'; render(); const c = $('nqCust'); if (c && !window.matchMedia('(pointer: coarse)').matches) c.focus(); }
     else if (act === 'back') { st.step = 'choose'; render(); const f = document.querySelector('#nqBody .nq-card'); if (f) f.focus(); }
