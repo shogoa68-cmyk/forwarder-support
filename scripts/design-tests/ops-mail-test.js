@@ -1229,8 +1229,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await P.evaluate(() => window.opsNewRefresh()); await P.waitForTimeout(400);
     ok('未読に戻す：読み直しても新着のまま', (await T('#hdrNewMailBtn')) === '✉ 新着 1' && (await T('.cloud-card-chat[data-cid="B1"] .onew-chip')) === '✉ 新着 1');
     // 📂 案件を開く（2026-12・ユーザーの選択「案件の画面だけ開く」）
-    await P.evaluate(() => { window.__loaded = []; window.cloudLoadPreset = id => { window.__loaded.push(decodeURIComponent(id)); }; });
-    if (!(await P.evaluate(() => !document.getElementById('onewPop').hidden))) await C('#hdrNewMailBtn');
+    //   受注前の見積は見積の入力画面（B1 を「提示済」にして試す）
+    await P.evaluate(() => { window.__loaded = []; window.cloudLoadPreset = id => { window.__loaded.push(decodeURIComponent(id)); }; window.__gar = window.cloudGetAllRows; window.cloudGetAllRows = () => window.__gar().map(r => r.id === 'B1' ? Object.assign({}, r, { status: '提示済', data: Object.assign({}, r.data, { fields: Object.assign({}, (r.data && r.data.fields) || {}, { 'qf-status': '提示済' }) }) }) : r); });
+    if (await P.evaluate(() => !document.getElementById('onewPop').hidden)) await C('#hdrNewMailBtn');
+    await C('#hdrNewMailBtn');
     await P.waitForTimeout(200);
     ok('案件を開く：最近読んだの行にも［📂 案件を開く ›］', !!(await P.$('#onewPop .onew-o [data-onew-a="case"]')));
     await C('#onewPop [data-onew-a="tab"][data-v="new"]'); await P.waitForTimeout(200);
@@ -1238,6 +1240,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await C('#onewPop .onew-i[data-t="q:B1"] [data-onew-a="case"]'); await P.waitForTimeout(400);
     ok('案件を開く：見積を開き、一覧を閉じ、読んだことにはしない', await P.evaluate(() => window.__loaded.join() === 'B1' && document.getElementById('onewPop').hidden) && (await T('#hdrNewMailBtn')) === '✉ 新着 1', [await P.evaluate(() => window.__loaded), await T('#hdrNewMailBtn')]);
     ok('案件を開く：見つからない進行は知らせるだけ', (await P.evaluate(() => window.opsOpenTarget('j:nope'))) === false);
+    // 受注して進行中の見積は、進行管理の作業の進み具合へ（2026-12・ユーザー「進行中の案件なら進行管理の画面へ」）
+    ok('案件を開く（受注前）：行き先は見積の入力画面', await P.evaluate(() => window.opsTargetGoesOps('q:B1') === false));
+    await P.evaluate(() => { window.cloudGetAllRows = window.__gar; window.__loaded = []; });
+    ok('案件を開く（受注）：説明は「進行管理で作業の進み具合を開きます」', await P.evaluate(() => window.opsTargetGoesOps('q:B1') === true && window.opsTargetGoesOps('j:x') === true));
+    await P.evaluate(() => window.opsOpenTarget('q:B1')); await P.waitForTimeout(500);
+    ok('案件を開く（受注）：見積の画面ではなく進行管理の作業の進み具合', await P.evaluate(() => window.__loaded.length === 0 && !document.getElementById('opmModal').hidden && !!document.querySelector('.cat-btn[aria-controls="tab-ops"].active, .cat-btn[aria-controls="tab-ops"][aria-selected="true"], .cat-btn[aria-controls="tab-ops"][aria-pressed="true"]') && window.opsTargetIsOpen('q:B1')), await P.evaluate(() => ({ l: window.__loaded, m: !document.getElementById('opmModal').hidden })));
+    await P.evaluate(() => document.querySelector('#opmModal .opm-x').click()); await P.waitForTimeout(300);
     await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(1200);
     ok('未読に戻す：その案件を開くと、また読んだことになる', (await T('#hdrNewMailBtn')) === '✉');
     await P.evaluate(() => document.querySelector('#omcModal [data-omc="close"]').click()); await P.waitForTimeout(300);
