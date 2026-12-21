@@ -1042,8 +1042,9 @@
     try {
       const { data, error } = await c.from('app_settings').select('value').eq('key', 'mail_brand').limit(1);
       if (error) return;
-      window.__opsMailBrand = (data && data[0] && data[0].value) || null;
-      if (S.comp) renderComp(true);
+      const v = (data && data[0] && data[0].value) || null, same = JSON.stringify(v) === JSON.stringify(window.__opsMailBrand || null);
+      window.__opsMailBrand = v;
+      if (S.comp && !same) renderComp(true);   // 変わっていなければ書く欄を描き直さない（1 分ごとの読み直しで、書いている途中の欄を触らない）
     } catch (e) { /* 何もしない（設定が無いだけ） */ }
   }
   function brandFormHtml() {
@@ -1464,12 +1465,26 @@
     compKey = k; box.hidden = false;
     // 本文（書式つき）の欄は作り直さずにそのまま移す（書いている途中のカーソル・選んだ範囲・元に戻すの記録が消えないように）
     const old = box.querySelector('.omc-ed'), had = !!(old && old.contains(document.activeElement));
+    // カーソルの場所は「どの文字の何文字目か」で控える（2026-12）。欄を一度外すと、覚えていた範囲（Range）は外した場所へ縮んでしまい、
+    // 戻したあとにカーソルが本文の先頭（左上）へ飛んでいた（1 分ごとの裏の読み込み・添付の完了のたびに起きていた）
+    let snap = null;
+    if (old) { const sl = getSelection(); if (sl && sl.rangeCount) { const r = sl.getRangeAt(0); if (old.contains(r.startContainer) && old.contains(r.endContainer)) snap = [r.startContainer, r.startOffset, r.endContainer, r.endOffset]; } }
+    const edTop = old ? old.scrollTop : 0;
     const ae = document.activeElement, fq = ae && box.contains(ae) && ae.dataset ? (ae.dataset.cfq ? '[data-cfq="' + ae.dataset.cfq + '"]' : ae.dataset.cf === 'subject' ? '[data-cf="subject"]' : '') : '';
+    const fqSel = fq && ae && typeof ae.selectionStart === 'number' ? [ae.selectionStart, ae.selectionEnd] : null;
     box.innerHTML = compHtml();
     const nu = box.querySelector('.omc-ed');
-    if (old && nu && old.dataset.n === String(S.comp.n || 0)) { nu.replaceWith(old); if (had) ED().restoreSel(old); }
+    if (old && nu && old.dataset.n === String(S.comp.n || 0)) {
+      nu.replaceWith(old); old.scrollTop = edTop;
+      if (had) {
+        try { old.focus({ preventScroll: true }); } catch (x) { old.focus(); }
+        if (snap) { try { const r = document.createRange(); r.setStart(snap[0], snap[1]); r.setEnd(snap[2], snap[3]); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); } catch (x) { ED().restoreSel(old); } }
+        else ED().restoreSel(old);
+        ED().saveSel(); old.scrollTop = edTop;
+      }
+    }
     else if (nu) nu.dataset.n = String(S.comp.n || 0);
-    if (fq) { const f = box.querySelector(fq); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (x) { /* 何もしない */ } } }
+    if (fq) { const f = box.querySelector(fq); if (f) { f.focus(); try { const at = fqSel && f.value === ae.value ? fqSel : [f.value.length, f.value.length]; f.setSelectionRange(at[0], at[1]); } catch (x) { /* 何もしない */ } } }
     box.classList.toggle('is-max', !!S.compMax);
   }
   // 書く欄の種類（下書きを続きから書くときの目印）：新規 n／返信 r:<id>／全員に返信 a:<id>／転送 f:<id>
