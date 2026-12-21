@@ -4140,7 +4140,7 @@
     try {
       const pk = JSON.parse(document.getElementById('cond-packing-data')?.value || '[]');
       const named = pk.filter(e => e.pkg);
-      if (named.length) volParts.push(named.map(e => `${e.pkg}×${e.qty||1}`).join('・'));
+      if (named.length) volParts.push(named.map(e => `${e.pkg}×${(e.qty === '' || e.qty == null) ? 1 : Math.max(0, parseInt(e.qty, 10) || 0)}`).join('・')); // 個数は合計と同じ数え方（空＝1・マイナス＝0・小数は切り捨て）
     } catch(e) {}
     // 自動計算メトリクス（GW・CBM・R/T・CW）
     const _m = (typeof window.getCargoMetrics === 'function') ? window.getCargoMetrics() : null;
