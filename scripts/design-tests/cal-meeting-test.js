@@ -66,6 +66,52 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('保存した中身（日付・時刻・やり方・場所・出席者・2 社）',n&&n.start_time==='14:00'&&n.end_time==='15:00'&&n.method==='online'&&n.place==='Teams'&&n.attendees==='山田・佐藤'&&n.masters.length===2&&n.created_by==='me@x.jp',n);
  ok('保存すると窓が閉じ、「これからの面談」に出る',await p.evaluate(()=>!document.getElementById('calMeetModal').classList.contains('open')&&/これからの面談[\s\S]*新しい航路のご相談/.test(document.getElementById('calMeetingListWrap').textContent)),null);
  if(process.env.SHOT){await p.evaluate(()=>document.getElementById('tab-calendar').scrollIntoView());await p.screenshot({path:process.env.SHOT.replace(/\.png$/,'')+'-カレンダー.png',fullPage:false});}
+ // 会社の札を押すとマスター詳細へ
+ await p.evaluate(()=>{window.__jump=[];window.statsJumpToMaster=async(f,v,o)=>{window.__jump.push([f,v,o]);};window.statsToggleMasterDetail=(f,v)=>{window.__jump.push(['detail',f,v]);};});
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#calMeetingListWrap .cmt-chip-link')].find(x=>/ZZ Agent/.test(x.textContent));b.click();});await p.waitForTimeout(150);
+ ok('一覧の会社の札を押すと、その会社のマスター詳細を開く（代理店）',await p.evaluate(()=>JSON.stringify(window.__jump[0])===JSON.stringify(['agent','ZZ Agent',true])),await p.evaluate(()=>window.__jump));
+ ok('一覧で見つからないときは詳細だけ開く',await p.evaluate(()=>window.__jump.some(x=>x[0]==='detail'&&x[1]==='agent'&&x[2]==='ZZ Agent')),null);
+ await p.evaluate(()=>{window.__jump=[];const b=[...document.querySelectorAll('.cal-bar--meeting')].find(x=>/新しい航路/.test(x.textContent));b.click();});await p.waitForTimeout(150);
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#cmtMs .cmt-chip-name')].find(x=>/△△物産/.test(x.textContent));b.click();});await p.waitForTimeout(150);
+ ok('予定の窓の会社名を押しても開く（窓は閉じる）',await p.evaluate(()=>window.__jump[0]&&window.__jump[0][0]==='customer'&&window.__jump[0][1]==='△△物産'&&!document.getElementById('calMeetModal').classList.contains('open')),await p.evaluate(()=>window.__jump));
+ await p.evaluate(()=>{window.__jump=[];window.CalMeet.edit(window.__T.calendar_meetings.find(x=>x.title==='新しい航路のご相談').id);});await p.waitForTimeout(150);
+ await p.fill('#cmtNote','書きかけ');
+ await p.evaluate(()=>{document.querySelector('#cmtMs .cmt-chip-name').click();});await p.waitForTimeout(150);
+ ok('入力中は開かずに知らせる（書いた内容を消さない）',await p.evaluate(()=>!window.__jump.length&&document.getElementById('calMeetModal').classList.contains('open')&&document.getElementById('cmtNote').value==='書きかけ'),null);
+ await p.evaluate(()=>{if(window.modalGuard)window.modalGuard.reset(document.getElementById('calMeetModal'));window.CalMeet.close();});
+ // 日付を押して予定を追加
+ const cellOf=d=>p.evaluate(d=>{const c=document.querySelector('#calGridWrap .cal-day[data-date="'+d+'"]');return !!c;},d);
+ const d2=await p.evaluate(()=>window.__ymd(2)), d5=await p.evaluate(()=>window.__ymd(5));
+ const sameMonth=await p.evaluate(([a,b])=>a.slice(0,7)===b.slice(0,7)&&a.slice(0,7)===window.__ymd(0).slice(0,7),[d2,d5]);
+ if(sameMonth&&await cellOf(d2)){
+  await p.click('#calGridWrap .cal-day[data-date="'+d2+'"]',{position:{x:8,y:60}});await p.waitForTimeout(150);
+  let qa=await p.evaluate(()=>{const e=document.getElementById('calQuickAdd');return e?{t:e.textContent,adds:[...e.querySelectorAll('.cal-qa-add')].map(x=>x.textContent)}:null;});
+  ok('予定のある日を押すと小窓（その日の予定＋この日に追加 3 種類）',qa&&/新しい航路のご相談/.test(qa.t)&&qa.adds.length===3&&/面談/.test(qa.adds[0])&&/休業日/.test(qa.adds[1])&&/サーチャージ/.test(qa.adds[2]),qa);
+  if(process.env.SHOT){await p.screenshot({path:process.env.SHOT.replace(/\.png$/,'')+'-日付を押した.png'});}
+  await p.click('#calQuickAdd .cal-qa-ev');await p.waitForTimeout(200);
+  ok('小窓の予定を押すとその予定が開く',await p.evaluate(()=>!document.getElementById('calQuickAdd')&&/直す/.test(document.getElementById('cmtTitle').textContent)),null);
+  await p.evaluate(()=>window.CalMeet.close());
+  await p.click('#calGridWrap .cal-day[data-date="'+d5+'"]',{position:{x:8,y:60}});await p.waitForTimeout(150);
+  ok('予定の無い日は「予定はありません」',await p.evaluate(()=>/予定はありません/.test(document.getElementById('calQuickAdd').textContent)),null);
+  await p.click('#calQuickAdd .cal-qa-add[data-kind="meeting"]');await p.waitForTimeout(200);
+  ok('［＋ 面談］でその日を入れた新しい面談の窓',await p.evaluate(d=>document.getElementById('calMeetModal').classList.contains('open')&&/入れる/.test(document.getElementById('cmtTitle').textContent)&&document.getElementById('cmtDate').value===d,d5),null);
+  await p.evaluate(()=>window.CalMeet.close());
+  await p.click('#calGridWrap .cal-day[data-date="'+d5+'"]',{position:{x:8,y:60}});await p.waitForTimeout(150);
+  await p.click('#calQuickAdd .cal-qa-add[data-kind="holiday"]');await p.waitForTimeout(200);
+  ok('［＋ 協力会社休業日］でその日を入れた窓',await p.evaluate(d=>document.getElementById('calAddModal').classList.contains('open')&&document.getElementById('calFormHolDate').value===d&&!document.getElementById('calFormId').value,d5),null);
+  await p.evaluate(()=>document.getElementById('calAddModal').classList.remove('open'));
+  await p.click('#calGridWrap .cal-day[data-date="'+d5+'"]',{position:{x:8,y:60}});await p.waitForTimeout(150);
+  await p.click('#calQuickAdd .cal-qa-add[data-kind="surcharge"]');await p.waitForTimeout(200);
+  ok('［＋ サーチャージ適用日］は適用開始にその日',await p.evaluate(d=>document.getElementById('calAddModal').classList.contains('open')&&document.getElementById('calFormSurFrom').value===d,d5),null);
+  await p.evaluate(()=>document.getElementById('calAddModal').classList.remove('open'));
+  await p.click('#calGridWrap .cal-day[data-date="'+d5+'"]',{position:{x:8,y:60}});await p.waitForTimeout(100);
+  await p.keyboard.press('Escape');await p.waitForTimeout(100);
+  ok('Esc で小窓を閉じる',await p.evaluate(()=>!document.getElementById('calQuickAdd')),null);
+  await p.focus('#calGridWrap .cal-day[data-date="'+d5+'"]');await p.keyboard.press('Enter');await p.waitForTimeout(100);
+  ok('キーボード（Enter）でも開く',await p.evaluate(()=>!!document.getElementById('calQuickAdd')),null);
+  await p.mouse.click(5,5);await p.waitForTimeout(100);
+  ok('外を押すと閉じる',await p.evaluate(()=>!document.getElementById('calQuickAdd')),null);
+ } else console.log('SKIP 日付を押す試験（月末で日付が翌月にまたがるため）');
  // 種別で絞る
  await p.evaluate(()=>calSetType('meeting'));await p.waitForTimeout(150);
  ok('「🗓 面談」で絞ると面談だけ・サーチャージの一覧は出ない',await p.evaluate(()=>document.querySelectorAll('.cal-bar').length===document.querySelectorAll('.cal-bar--meeting').length&&!document.getElementById('calSurchargeListWrap').textContent.trim()),null);
@@ -105,6 +151,11 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>window.CalMeet.edit('m1'));await p.waitForTimeout(150);
  await p.click('#cmtDel');await p.waitForTimeout(400);
  ok('削除できる（ニュースの記録は残る）',await p.evaluate(()=>!window.__T.calendar_meetings.some(x=>x.id==='m1')&&window.__T.master_news.some(x=>x.kind==='meeting')),null);
+ // 一覧の［削除］
+ await p.evaluate(async()=>{window.__T.calendar_meetings.push({id:'m9',meet_date:window.__ymd(9),start_time:null,end_time:null,title:'消す予定',method:null,place:null,attendees:null,note:null,masters:[],color:null});await window.CalMeet.load(true);});
+ await p.evaluate(()=>window.switchCategory('calendar',document.querySelector('.cat-btn[aria-controls="tab-calendar"]')));await p.evaluate(()=>_calLoad());await p.waitForTimeout(400);
+ await p.evaluate(()=>{const b=document.querySelector('#calMeetingListWrap .cmt-del[data-id="m9"]');b.click();});await p.waitForTimeout(400);
+ ok('一覧の［削除］でも消せる（確認のあと）',await p.evaluate(()=>!window.__T.calendar_meetings.some(x=>x.id==='m9')&&!/消す予定/.test(document.getElementById('calMeetingListWrap').textContent)),null);
  // SQL 未実行
  await setup(true);
  await p.evaluate(()=>window.switchCategory('calendar',document.querySelector('.cat-btn[aria-controls="tab-calendar"]')));

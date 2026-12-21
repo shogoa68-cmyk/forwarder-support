@@ -54,7 +54,8 @@
   }
   const timeTxt = r => r.start_time ? hm(r.start_time) + (r.end_time ? '〜' + hm(r.end_time) : '') : '';
   const methodTxt = r => [METHODS[r.method] || '', r.place || ''].filter(Boolean).join('・');
-  const chip = m => '<span class="cmt-chip" title="' + esc((FIELDS[m.field] || FIELDS.customer).l) + '"><span aria-hidden="true">' + (FIELDS[m.field] || FIELDS.customer).icon + '</span>' + esc(m.name) + '</span>';
+  // 会社の札：押すとその会社のマスター詳細を開く
+  const chip = m => '<button type="button" class="cmt-chip cmt-chip-link" data-cmt="master" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '" title="' + esc((FIELDS[m.field] || FIELDS.customer).l + '：' + m.name + ' のマスター詳細を開く') + '"><span aria-hidden="true">' + (FIELDS[m.field] || FIELDS.customer).icon + '</span>' + esc(m.name) + '<span class="cmt-go" aria-hidden="true">›</span></button>';
 
   // ---- 📅 カレンダー（js/calendar.js）へ渡す帯 ----
   function events() {
@@ -85,7 +86,7 @@
       '<div class="cmt-main"><div class="cmt-title">' + esc(r.title) + '</div>' +
       '<div class="cmt-meta">' + (opt && opt.hideChips ? '' : r.masters.map(chip).join('')) + (methodTxt(r) ? '<span class="cmt-how">' + esc(methodTxt(r)) + '</span>' : '') + (r.attendees ? '<span class="cmt-how">当社：' + esc(r.attendees) + '</span>' : '') + '</div>' +
       (r.note ? '<div class="cmt-note">' + esc(r.note) + '</div>' : '') +
-      '<div class="cmt-btns">' + recBtns + '<button type="button" class="cmt-edit" data-cmt="edit" data-id="' + esc(r.id) + '">編集</button></div></div></li>';
+      '<div class="cmt-btns">' + recBtns + '<button type="button" class="cmt-edit" data-cmt="edit" data-id="' + esc(r.id) + '">編集</button><button type="button" class="cmt-del" data-cmt="delrow" data-id="' + esc(r.id) + '">削除</button></div></div></li>';
   }
   // カレンダーの下：これからの面談（＋この 30 日に終わって記録がまだのもの）
   function listHtml() {
@@ -157,7 +158,7 @@
   }
   function paintMs() {
     const el = document.getElementById('cmtMs'); if (!el || !_draft) return;
-    el.innerHTML = _draft.masters.map((m, i) => '<span class="cmt-chip">' + '<span aria-hidden="true">' + (FIELDS[m.field] || FIELDS.customer).icon + '</span>' + esc(m.name) +
+    el.innerHTML = _draft.masters.map((m, i) => '<span class="cmt-chip">' + '<button type="button" class="cmt-chip-name" data-cmt="master" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '" title="マスター詳細を開く"><span aria-hidden="true">' + (FIELDS[m.field] || FIELDS.customer).icon + '</span>' + esc(m.name) + '</button>' +
       '<button type="button" class="cmt-x" data-cmt="msrm" data-i="' + i + '" aria-label="' + esc(m.name) + ' を外す" title="外す">✕</button></span>').join('') +
       '<button type="button" class="cmt-add" data-cmt="pick">＋ ' + (_draft.masters.length ? '足す' : 'マスターから選ぶ') + '</button>';
   }
@@ -292,6 +293,22 @@
       });
     } else toast('マスター管理を開けませんでした', 'warn');
   }
+  // その会社のマスター詳細を開く（マスター管理の一覧へ移って詳細を開く。一覧で見つからないときは詳細だけ開く）
+  function openMaster(field, name) {
+    if (!FIELDS[field] || !name) return;
+    const m = document.getElementById('calMeetModal');
+    if (m && m.classList.contains('open')) {
+      if (window.modalGuard && typeof window.modalGuard.isDirty === 'function' && window.modalGuard.isDirty(m)) { toast('入力中です。保存するか［キャンセル］してから開いてください', 'warn'); return; }
+      close();
+    }
+    const v = canon(field, name);
+    const md = document.getElementById('mdDetailModal');
+    if (md && md.dataset.mtField === field && norm(md.dataset.mtValue) === norm(v)) return;   // もう開いている
+    const direct = () => { if (typeof window.statsToggleMasterDetail === 'function') window.statsToggleMasterDetail(field, v); };
+    if (typeof window.statsJumpToMaster === 'function') {
+      Promise.resolve(window.statsJumpToMaster(field, v, true)).then(() => { if (!document.getElementById('mdDetailModal')) direct(); }).catch(direct);
+    } else direct();
+  }
   function focusForm() {
     const f = document.querySelector('#mnPanel .mn-form'); if (!f) return false;
     if (window.__mnPrefill) return false;   // まだ入れていない（描き直しを待つ）
@@ -314,6 +331,8 @@
     if (k === 'new') { const pre = b.dataset.f ? { masters: [{ field: b.dataset.f, name: b.dataset.n }] } : {}; open(pre); return; }
     if (k === 'edit') { const r = byId(b.dataset.id); if (r) open(r); return; }
     if (k === 'del') { if (_draft && _draft.id) del(_draft.id); return; }
+    if (k === 'delrow') { del(b.dataset.id); return; }
+    if (k === 'master') { e.stopPropagation(); openMaster(b.dataset.f, b.dataset.n); return; }
     if (k === 'rec') { writeRecord(b.dataset.id, b.dataset.f, b.dataset.n); return; }
     if (k === 'pick') { e.stopPropagation(); openPick(b); return; }
     if (k === 'pickx') { closePick(); return; }
@@ -327,7 +346,7 @@
   }, true);
 
   window.CalMeet = {
-    load, events, listHtml, mountMaster, forMaster, open, edit: id => { const r = byId(id); if (r) open(r); }, close, writeRecord,
+    load, events, listHtml, mountMaster, forMaster, open, openMaster, edit: id => { const r = byId(id); if (r) open(r); }, close, writeRecord,
     all: () => _rows.slice(), isMissing: () => _missing, onChange: f => { _subs.add(f); return () => _subs.delete(f); },
     FIELDS, METHODS, COLOR,
   };
