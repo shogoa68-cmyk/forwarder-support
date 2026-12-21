@@ -24,6 +24,16 @@
   let _send = {};               // PDF のページごとの「このページを送る」（開いたページだけ・既定は送る）
   let _zoom = 1;                // 表示の拡大（1＝画面に合わせる）
   const ZOOMS = [1, 1.5, 2, 3, 4];
+  // 📝 旧見積の読み方（2026-12）：'rates'＝料金も読む／'brief'＝依頼の中身だけ（料金を読まない・安い AI）。最後に選んだほうをこの端末で覚える
+  const OQ_MODE_KEY = 'oqReadMode_v1';
+  const oqMode = () => { try { return localStorage.getItem(OQ_MODE_KEY) === 'brief' ? 'brief' : 'rates'; } catch (_) { return 'rates'; } };
+  function syncOqMode() {
+    const box = $('aoOqMode'); if (!box) return;
+    box.hidden = !(_target && _target.kind === 'oldquote');
+    const m = oqMode();
+    box.querySelectorAll('[data-ao="oqmode"]').forEach((b) => { const on = b.dataset.m === m; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', String(on)); });
+    const n = $('aoOqNote'); if (n) n.textContent = m === 'brief' ? '頭書き（見積番号・日付・お客様）・ルートと貨物・リマークだけを読みます。料金の表は読まないので、AI の費用は 1 枚 約 3〜5 円です。' : '料金の明細まで読みます（1 枚 約 8〜17 円）。読んだ明細はいつもの確認画面で確かめてから入れます。';
+  }
   const OLDQ_MAX = 4;           // 旧フォーマットの見積書：1 回で送れるページ数（サーバーの OLDQ_MAX_PAGES と同じ）
 
   const $ = (id) => document.getElementById(id);
@@ -159,6 +169,9 @@
           '<p class="ao-pages" id="aoPages" hidden></p>' +
           '<div class="ao-scroll" id="aoScroll"><div class="ao-stage" id="aoStage"><canvas id="aoCanvas"></canvas><div class="ao-sel" id="aoSel" hidden></div><div class="ao-hi" id="aoHi" hidden></div></div></div>' +
           '<p class="ao-size" id="aoSize"></p>' +
+          '<div class="ao-oq-mode" id="aoOqMode" hidden><span class="ao-oq-l">読み方</span><span class="ao-oq-seg" role="radiogroup" aria-label="読み方">' +
+            '<button type="button" role="radio" data-ao="oqmode" data-m="rates">💴 料金も読む</button><button type="button" role="radio" data-ao="oqmode" data-m="brief">📝 依頼の中身だけ</button></span>' +
+            '<small class="ao-oq-note" id="aoOqNote"></small></div>' +
           '<fieldset class="ao-check"><legend>送る前に確かめてください（外部の AI に画像を送ります）</legend>' +
             '<label><input type="checkbox" class="ao-ck"> <span class="ao-ck-t">' + CK_TEXT.rows[0] + '</span></label>' +
             '<label><input type="checkbox" class="ao-ck"> <span class="ao-ck-t">' + CK_TEXT.rows[1] + '</span></label>' +
@@ -206,7 +219,8 @@
     const ck = CK_TEXT[kind === 'oldquote' ? 'oldquote' : 'rows'];
     document.querySelectorAll('#aoModal .ao-ck-t').forEach((el, i) => { el.textContent = ck[i] || ''; });
     resetAll();
-    if (kind === 'oldquote') { _tool = 'black'; syncTools(); }   // 頭書きもルートも読むので、切り抜かずに塗るところから
+    if (kind === 'oldquote') { _tool = 'black'; syncTools(); }
+    syncOqMode();   // 頭書きもルートも読むので、切り抜かずに塗るところから
     $('aoModal').classList.add('open');
     const st = await loadStatus(false);
     renderBanner(st);
@@ -287,6 +301,7 @@
     if (a === 'close') close();
     else if (a === 'pick') $('aoFile').click();
     else if (a === 'tool') { _tool = b.dataset.t; syncTools(); }
+    else if (a === 'oqmode') { try { localStorage.setItem(OQ_MODE_KEY, b.dataset.m === 'brief' ? 'brief' : 'rates'); } catch (_) {} syncOqMode(); }
     else if (a === 'undo') { if (_hist.length) { _ed = _hist.pop(); compose(); } }
     else if (a === 'reset') { if (_hist.length) { _ed = _hist[0]; _hist = []; compose(); } }
     else if (a === 'autoAll' || a === 'autoNone') { if (_ed) toggleAuto(_ed.auto.map((_, i) => i), a === 'autoAll'); }
@@ -641,9 +656,11 @@
     btn.disabled = true; btn.dataset.busy = '1';
     try {
       const images = pages.map((n) => { const cv = _pdf ? (_pages[n] && _pages[n].work) : _work; return cv ? { image: cv.toDataURL('image/jpeg', JPEG_Q).split(',')[1], mediaType: 'image/jpeg' } : null; }).filter(Boolean);
-      btn.textContent = '読み取り中…（' + images.length + ' ページ・1 分ほどかかります）';
-      const hints = (_target && _target.hints) || null;   // 旧見積の読み取りルール（言い換え・明細ではない行）を AI に渡す
+      btn.textContent = '読み取り中…（' + images.length + ' ページ・' + (oqMode() === 'brief' ? '30 秒' : '1 分') + 'ほどかかります）';
+      const brief = oqMode() === 'brief';   // 📝 依頼の中身だけ＝料金を読まない（安い AI・ルールは料金の言い換えなので渡さない）
+      const hints = brief ? null : ((_target && _target.hints) || null);   // 旧見積の読み取りルール（言い換え・明細ではない行）を AI に渡す
       const body = (hints && ((hints.aliases || []).length || (hints.ignore || []).length)) ? { action: 'readOldQuote', images, hints } : { action: 'readOldQuote', images };
+      if (brief) body.noRates = true;
       let r = await post(body);
       for (let k = 0; k < 4 && !r.ok && r.error === 'rate_limited'; k++) {
         const ms = window.__aoRetryMs != null ? window.__aoRetryMs : 20000;
@@ -665,7 +682,7 @@
       }
       const cb = _target && _target.onResult;
       close();
-      if (typeof cb === 'function') cb({ quote: q, usage: r.usage || null, pages: images.length });
+      if (typeof cb === 'function') cb({ quote: q, usage: r.usage || null, pages: images.length, brief: !!(body.noRates) });
     } finally { delete btn.dataset.busy; syncSend(); }
   }
   async function send() {

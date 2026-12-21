@@ -669,6 +669,26 @@ ok(L.ctnCheckOk('CSQU3054383') && !L.ctnCheckOk('CSQU3054384') && !L.ctnCheckOk(
   await call(h, req({ action: 'readOldQuote', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }] }));
   ok(h.calls[1].p.messages[0].content.length === 2, '旧見積の読み取り：ルールが無ければ画像と指示だけ'); }
 
+// ---------- 📝 旧見積を料金なしで読む（noRates） ----------
+{ ok(!('rows' in L.OLDQ_BRIEF_SCHEMA.properties) && !L.OLDQ_BRIEF_SCHEMA.required.includes('rows') && L.OLDQ_BRIEF_SCHEMA.required.length === Object.keys(L.OLDQ_BRIEF_SCHEMA.properties).length && 'route' in L.OLDQ_BRIEF_SCHEMA.properties, '料金なし：答えの形から料金の明細だけを外す');
+  ok('rows' in L.OLDQ_SCHEMA.properties, '料金なし：ふつうの形は変えない');
+  eq(L.oldQuoteModel(true, 'claude-opus-5-5', () => undefined), 'claude-sonnet-5-5', '料金なし：一段安いモデル（Sonnet）');
+  eq(L.oldQuoteModel(false, 'claude-opus-5-5', () => undefined), 'claude-opus-5-5', '料金も読む：今までどおりのモデル');
+  eq(L.oldQuoteModel(true, 'claude-opus-5-5', (k) => ({ AI_MODEL_TIERS: '0' })[k]), 'claude-opus-5-5', '料金なし：使い分けをやめた設定なら元のモデル');
+  eq(L.oldQuoteModel(true, 'claude-opus-5-5', (k) => ({ AI_MODEL_readOldQuoteBrief: 'claude-haiku-5-5' })[k]), 'claude-haiku-5-5', '料金なし：専用の設定でモデルを変えられる');
+  const body = { head: { refNo: 'Q7', date: '2025-03-01', validUntil: '', subject: '', customer: '', person: '' }, route: {}, remarks: ['有効期限は月末まで'], unreadable: [] };
+  const rep = { stop_reason: 'end_turn', model: 'claude-sonnet-5-5', usage: { input_tokens: 5000, output_tokens: 300 }, content: [{ type: 'text', text: JSON.stringify(body) }] };
+  const h = load(env({ SUPABASE_SERVICE_ROLE_KEY: 'svc' }), { reply: rep });
+  const r = await call(h, req({ action: 'readOldQuote', noRates: true, images: [{ image: 'QUJD', mediaType: 'image/jpeg' }], hints: { aliases: [{ from: 'O/F', to: '海上運賃' }], ignore: [] } }));
+  eq([r.status, r.j.ok, r.j.brief, r.j.quote.head.refNo, r.j.quote.rows.length, r.j.quote.remarks.length], [200, true, true, 'Q7', 0, 1], '料金なし：頭書き・リマークを読んで返す（明細は空）');
+  const p = h.calls[0].p, c = p.messages[0].content;
+  ok(p.model === 'claude-sonnet-5-5' && JSON.stringify(p.output_config.format.schema) === JSON.stringify(L.OLDQ_BRIEF_SCHEMA) && p.system === L.OLDQ_PROMPT + L.OLDQ_BRIEF_NOTE, '料金なし：Sonnet・明細なしの形・「料金は読まない」の指示で送る');
+  ok(c.length === 2 && /料金の明細は読まずに/.test(c[1].text), '料金なし：料金の言い換えルールは渡さない');
+  eq([h.inserts[0].row.action, h.inserts[0].row.result], ['readOldQuote', 'ok'], '料金なし：使った量は同じ action で記録（SQL を増やさない）');
+  const h2 = load(env(), { reply: rep });
+  await call(h2, req({ action: 'readOldQuote', noRates: 'yes', images: [{ image: 'QUJD', mediaType: 'image/jpeg' }] }));
+  ok(h2.calls[0].p.model === 'claude-opus-5-5' && 'rows' in h2.calls[0].p.output_config.format.schema.properties, '料金なし：noRates が true のときだけ（ほかの値は今までどおり）'); }
+
 // ---------- 🌐 お客様のホームページから事業・特徴を集める（webProfile） ----------
 { eq(L.checkWebInput('', '').code, 'no_name', 'ホームページ：会社名が無ければ断る');
   eq(L.checkWebInput('A社', 'example.co.jp'), { ok: true, name: 'A社', site: 'https://example.co.jp', domain: 'example.co.jp' }, 'ホームページ：https を補い、そのサイトだけ読む');

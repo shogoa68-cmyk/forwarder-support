@@ -166,6 +166,35 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('挿入：直した品名を旧見積のルールとして自動で覚える（表 import_rule_sets へ・使った回数も数える）', learned.ups >= 1 && learned.al.includes('THC>THC（ターミナル費）:0') && learned.al.some(a => /^通関料>輸出通関料:1$/.test(a)), learned);
   ok('ページのエラーなし', errs.length === 0, errs);
 
+  // 📝 依頼の中身だけ（料金を読まない）
+  reqs.length = 0;
+  await ctx.unroute('**/functions/v1/ai-ocr');
+  await ctx.route('**/functions/v1/ai-ocr', (r) => { const body = JSON.parse(r.request().postData() || '{}'); reqs.push(body); const send = (j) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) });
+    if (body.action === 'status') return send({ ok: true, ready: true, reason: '', model: 'claude-opus-5-5' });
+    if (body.action === 'readOldQuote') return send({ ok: true, brief: !!body.noRates, quote: Object.assign({}, QUOTE, { rows: body.noRates ? [] : QUOTE.rows }), usage: { model: 'claude-sonnet-5-5', input: 7000, output: 300, total: 7300, usd: 0.026 }, logged: true });
+    return send({ ok: false, error: 'bad_action', message: 'x' }); });
+  await p.evaluate(() => { const m = document.getElementById('emailImportModal'); if (m && m.classList.contains('open') && typeof window.closeEmailImport === 'function') window.closeEmailImport(); });
+  await p.evaluate(() => window.oldQuoteImportOpen({ fromNew: true })); await p.waitForTimeout(600);
+  const md0 = await p.evaluate(() => { const b = document.getElementById('aoOqMode'); return { vis: !!b && !b.hidden, on: b && b.querySelector('.is-on')?.dataset.m, note: document.getElementById('aoOqNote')?.textContent }; });
+  ok('読み方の切り替え［料金も読む｜依頼の中身だけ］が出る（はじめは料金も読む）', md0.vis && md0.on === 'rates' && /料金の明細まで/.test(md0.note), md0);
+  await p.evaluate(() => document.querySelector('#aoModal [data-ao="oqmode"][data-m="brief"]').click());
+  const md1 = await p.evaluate(() => ({ on: document.querySelector('#aoOqMode .is-on')?.dataset.m, saved: localStorage.getItem('oqReadMode_v1'), note: document.getElementById('aoOqNote').textContent }));
+  ok('「依頼の中身だけ」を選ぶと覚え、費用の目安が変わる', md1.on === 'brief' && md1.saved === 'brief' && /料金の表は読まない/.test(md1.note), md1);
+  await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 1100; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 800, 1100); x.fillStyle = '#333'; x.font = '28px sans-serif'; x.fillText('御 見 積 書（旧フォーマット・架空）', 160, 120); window.aiOcrDebug.setCanvas(c); document.querySelectorAll('#aoModal .ao-ck').forEach(c => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }); });
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { const m = document.getElementById('aoOqMode'); m && m.scrollIntoView({ block: 'center' }); });
+  await shot(p, '9-依頼の中身だけ');
+  await p.evaluate(() => document.getElementById('aoSend').click());
+  await p.waitForTimeout(1200);
+  const bs = reqs.filter(x => x.action === 'readOldQuote');
+  ok('依頼の中身だけ：noRates を付けて送り、料金の言い換えルールは渡さない', bs.length === 1 && bs[0].noRates === true && !bs[0].hints, bs.map(x => ({ n: x.noRates, h: !!x.hints })));
+  const bv = await p.evaluate(() => ({ open: !document.getElementById('oqModal').hidden, body: document.getElementById('oqBody').textContent, btn: document.getElementById('oqApply').textContent, sell: !!document.getElementById('oqSell') }));
+  ok('依頼の中身だけ：確認画面は「料金は読んでいません」・ボタンは［見積に入れる］・売値のチェックは無い', bv.open && /料金の表は読んでいません/.test(bv.body) && /料金なし/.test(bv.body) && /^見積に入れる/.test(bv.btn) && !bv.sell, bv);
+  await p.evaluate(() => document.getElementById('oqApply').click()); await p.waitForTimeout(900);
+  const bf = await p.evaluate(() => ({ tags: document.getElementById('qf-tags-data').value, memo: document.getElementById('qf-memo').value, ei: document.getElementById('emailImportModal')?.classList.contains('open') }));
+  ok('依頼の中身だけ：札「旧フォーマット取込」「料金なし」・リマークは社内メモへ・明細の確認画面は出さない', /旧フォーマット取込/.test(bf.tags) && /料金なし/.test(bf.tags) && /【旧フォーマットの見積書のリマーク】/.test(bf.memo) && /2025年3月31日/.test(bf.memo) && !bf.ei, bf);
+  await p.evaluate(() => localStorage.removeItem('oqReadMode_v1'));
+
   // 使える状態でないと送れない・サーバーが古いときの案内
   await p.evaluate(() => window.oldQuoteImportOpen({ fromNew: true })); await p.waitForTimeout(500);
   reqs.length = 0;
