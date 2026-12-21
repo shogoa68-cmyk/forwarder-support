@@ -5,6 +5,21 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>
+/* iPhone・iPad で入力欄を押したときの自動拡大を止める（2026-12・ユーザーの判断）。
+   iOS は文字が 16px 未満の入力欄を押すと画面を拡大し、まわりの情報が隠れてしまう。
+   iOS の Safari は maximum-scale=1 があっても指 2 本での拡大はできる（iOS 10 から）ので、iOS のときだけ足す。
+   Android の Chrome などでは指での拡大まで止まってしまうため足さない。試験 scripts/design-tests/ios-zoom-test.js */
+(function () {
+  try {
+    var ua = navigator.userAgent || '';
+    var ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios) return;
+    var m = document.querySelector('meta[name="viewport"]');
+    if (m && !/maximum-scale/.test(m.content)) m.content += ', maximum-scale=1';
+  } catch (e) {}
+})();
+</script>
 <title>フォワーダー支援</title>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/style.css">
