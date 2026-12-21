@@ -1155,6 +1155,20 @@ export const OLDQ_SCHEMA = {
   required: ['head', 'route', 'rows', 'remarks', 'unreadable'],
   additionalProperties: false,
 };
+// 📝 料金を読まない読み方（依頼の中身だけ・2026-12）：料金の明細（rows）を答えの形から外し、指示にも「読まない」と足す。
+//   答える量が減るうえ、難しい表の読み取りが無いので一段安いモデル（oldQuoteModel）で読む
+const { rows: _oqRows, ...OLDQ_BRIEF_PROPS } = OLDQ_SCHEMA.properties;
+export const OLDQ_BRIEF_SCHEMA = { type: 'object', properties: OLDQ_BRIEF_PROPS, required: OLDQ_SCHEMA.required.filter((k) => k !== 'rows'), additionalProperties: false };
+export const OLDQ_BRIEF_NOTE = '\n\n【今回は依頼の中身だけ】料金の明細（rows）は読まず、書き出さないでください。頭書き・ルートと貨物・リマーク（料金の表の外の条件）だけを読みます。料金の表の中身は remarks・notes にも書き写さないでください。';
+// 料金を読まないときのモデル：AI_MODEL_readOldQuoteBrief ＞ AI_MODEL_MID ＞ Sonnet（AI_MODEL_TIERS=0 なら使い分けず、ふつうの読み方と同じ）
+export function oldQuoteModel(brief: boolean, base: string, get: (k: string) => string | undefined): string {
+  if (!brief) return base;
+  const v = (k: string) => (get(k) || '').trim();
+  if (v('AI_MODEL_TIERS') === '0') return base;
+  const own = v('AI_MODEL_readOldQuoteBrief');
+  if (/^[A-Za-z0-9.-]{3,60}$/.test(own)) return own;
+  return v('AI_MODEL_MID') || MID_MODEL;
+}
 // 旧見積の読み取りルール（画面の［🧠 覚える］でチームがためたもの）を AI へ渡す：言い換え 80 件・明細ではない行 40 件まで
 export type OldQuoteHints = { aliases: { from: string; to: string; unit: string }[]; ignore: string[] };
 const _hintTxt = (v: unknown, n: number) => s(v, n).replace(/[<>]/g, '');
@@ -1186,6 +1200,7 @@ export function oldQuoteHintText(h: OldQuoteHints): string {
 }
 // 答えの形を指定できなかったとき（文法が大きすぎると断られたとき）に、文で形を伝えて読み直す
 export const OLDQ_JSON_HINT = '\n\n【答え方】説明や ``` は付けず、次の JSON Schema に合う JSON だけを返してください。\n' + JSON.stringify(OLDQ_SCHEMA);
+export const OLDQ_BRIEF_JSON_HINT = '\n\n【答え方】説明や ``` は付けず、次の JSON Schema に合う JSON だけを返してください。\n' + JSON.stringify(OLDQ_BRIEF_SCHEMA);
 // 文で返ってきた JSON を取り出す（``` で囲まれていても・前後に文があっても）
 export function looseJson(text: string): unknown {
   const t = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
