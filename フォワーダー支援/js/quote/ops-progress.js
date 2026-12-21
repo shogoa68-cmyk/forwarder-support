@@ -1745,6 +1745,7 @@
       h += '</ul>';
       if (!ro) h += '<div class="opw-cp-acts"><button type="button" class="opm-btn" data-opm="wscp" data-a="check" data-n="' + L.n + '">🛰 サイバーポートで確認</button>' +
         '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">📄 ' + (d ? 'SI を開く・直す' : 'SI を AI で読む') + '</button>' +
+        (L.dir !== 'import' ? '<button type="button" class="opm-btn" data-oid="bcread" data-n="' + L.n + '" title="船会社のブッキング確認書から、ブッキング番号・本船・港・締め切りを読んで SI の空いている欄に入れます">📋 ブッキング確認書を AI で読む</button>' : '') +
         (L.dir !== 'export' ? '<button type="button" class="opm-btn" data-oid="iiread" data-n="' + L.n + '">📥 ' + (sd && sd.ii ? '輸入指図書を開く・直す' : '輸入指図書を入れる') + '</button>' : '') +
         (admin ? '<button type="button" class="opm-btn opm-btn-pri" data-opm="wscp" data-a="write" data-n="' + L.n + '" title="サイバーポートの帳票を提出して、番号・SI の内容を書き込む（管理者だけ）">📝 SI を書き込む<small>管理者</small></button>' : '') +
         '<button type="button" class="opm-btn" data-opm="wscp" data-a="ids" data-n="' + L.n + '">✎ 基幹 ID・手がかりを直す</button></div>';
@@ -4592,13 +4593,26 @@
     idRerender();
     return true;
   }
+  // 📋 ブッキング確認書の日付 → この案件（進行）のチェックリストの締め切り。チェックリストを開いているときだけ（js/ship-doc-ai.js から）
+  const bcDlOpen = (kind, id) => !!(_cur && $('opmModal') && !$('opmModal').hidden && (kind === 'case' ? (!_cur.kind && _cur.id === id) : (_cur.kind === 'job' && _cur.jobId === id)));
+  function bcDlReason(kind, id) {
+    if (!bcDlOpen(kind, id)) return 'この案件のチェックリストを開いているときに入れられます';
+    if (readOnly()) return '見るだけのため入れられません';
+    return '';
+  }
+  function bcDlApply(kind, id, n, items) {
+    if (bcDlReason(kind, id) || typeof window.opsApplyDeadlines !== 'function') return 0;
+    const two = String(_cur.st.tpl || '').split('+').length > 1, g = two && n === 2 ? 1 : 0;
+    return window.opsApplyDeadlines((items || []).map(it => Object.assign({}, it, { g })));
+  }
   function shipDocRowHtml(kind, id, L, ro) {
     const x = shipDocsAll(kind, id)[L.n], d = x && x.si;
     if (!d && ro) return iiRowHtml(x, L, ro);
     const sum = d ? [d.shipper && d.shipper.name, [d.vessel, d.voyage].filter(Boolean).join(' '), d.bookingNo && 'BKG ' + d.bookingNo, (d.containers || []).length ? 'コンテナ ' + d.containers.length + ' 本' : ''].filter(Boolean).join(' ・ ') : '';
     return '<div class="oid-sd" data-oid-n="' + L.n + '"><span class="oid-keys-l">SI<small>AI で読む</small></span>' +
       (d ? '<span class="oid-sd-sum">📄 ' + esc(sum || '読み取り済み') + ' <small>（' + esc(String(x.at || '').slice(0, 16).replace('T', ' ')) + '）</small></span>' : '<span class="oid-sd-sum is-empty">SI の PDF・写真から、荷主・本船・貨物・コンテナを読み取ります</span>') +
-      (ro ? '' : '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">' + (d ? '📄 開く・直す' : '📄 SI を AI で読む') + '</button>') + '</div>' + iiRowHtml(x, L, ro);
+      (ro ? '' : '<button type="button" class="opm-btn" data-oid="sdread" data-n="' + L.n + '">' + (d ? '📄 開く・直す' : '📄 SI を AI で読む') + '</button>' +
+        (L.dir !== 'import' ? '<button type="button" class="opm-btn" data-oid="bcread" data-n="' + L.n + '" title="船会社のブッキング確認書から、ブッキング番号・本船・港・締め切りを読んで SI の空いている欄に入れます">📋 ブッキング確認書から</button>' : '')) + '</div>' + iiRowHtml(x, L, ro);
   }
   // 📥 輸入指図書（UL270）：輸入の番号の行だけ（向きが決まっていない行にも出す）。AI では読まず、手で入れる
   function iiRowHtml(x, L, ro) {
@@ -4955,7 +4969,9 @@
   }
   function repShipDoc(p) {
     const x = shipDocsAll(p.kind, p.id)[p.n];
-    return x && x.si && typeof x.si === 'object' ? { si: Object.assign({ goods: [], containers: [] }, x.si), at: x.at || '' } : null;
+    if (!(x && x.si && typeof x.si === 'object')) return null;
+    const si = Object.assign({ goods: [], containers: [] }, x.si); delete si.bc;   // ブッキング確認書の控えはサイバーポートへ送らない
+    return { si, at: x.at || '' };
   }
   async function repWrite(sec) {
     const p = _idp; if (!p || !p.trade || !p.trade.no || !isCpAdmin() || !window.CyberPort || (p.repw && p.repw.busy)) return;
@@ -5127,11 +5143,12 @@
     else if (a === 'cpcreate') idCreate(kind, id, _idp ? _idp.n : 0);
     else if (a === 'reports') repLoad(kind, id, _idp ? _idp.n : 0);
     else if (a === 'repw') repWrite(sec);
-    else if (a === 'sdread' || a === 'iiread') {
+    else if (a === 'sdread' || a === 'iiread' || a === 'bcread') {
       const n = +b.dataset.n, L = idLegs(kind, id).find(x => x.n === n), type = a === 'iiread' ? 'ii' : 'si';
       if (typeof window.sdaOpen !== 'function') { toast('⚠️ SI の読み取りの部品が読み込まれていません', 'warn'); return; }
-      window.sdaOpen({ type, label: L ? (L.label ? L.label + ' ' : '') + (L.val || 'REF# 未定') : '', title: kind === 'case' ? caseTitle(rowById(id)) : ((jobById(id) || {}).title || ''), doc: shipDocsAll(kind, id)[n] || null,
-        usage: shipDocUsage(type), onSave: (doc, ty) => shipDocSave(kind, id, n, doc, ty || type) });
+      window.sdaOpen({ type, src: a === 'bcread' ? 'bc' : 'si', label: L ? (L.label ? L.label + ' ' : '') + (L.val || 'REF# 未定') : '', title: kind === 'case' ? caseTitle(rowById(id)) : ((jobById(id) || {}).title || ''), doc: shipDocsAll(kind, id)[n] || null,
+        usage: shipDocUsage(type), onSave: (doc, ty) => shipDocSave(kind, id, n, doc, ty || type),
+        canDates: () => bcDlReason(kind, id), onDates: items => bcDlApply(kind, id, n, items) });
     }
     else if (a === 'crreg') crRegister(kind, id, +b.dataset.n);
     else if (a === 'crbm') { if (typeof window.bmShowForCarrier === 'function') window.bmShowForCarrier(b.dataset.name, e); }
