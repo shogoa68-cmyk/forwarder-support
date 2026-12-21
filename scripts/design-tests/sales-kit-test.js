@@ -105,10 +105,18 @@ const W = +process.env.W || 1400;
   ok('社内版：受注率・取引ルール・結果待ち・社名の記事・次に聞くこと', /受注率/.test(it) && /書類は前日 17 時まで/.test(it) && /結果待ちの見積/.test(it) && /新工場/.test(it) && /次に聞くこと/.test(it) && /社内用/.test(it), it.slice(0, 500));
   if (process.env.OUT) { await p.evaluate(() => { document.querySelector('.sk-stage').scrollTop = 0; }); await p.screenshot({ path: path.join(process.env.OUT, 'sales-kit-int' + (W <= 600 ? '-ph' : '') + '.png') }); }
 
-  // PDF にする：資料だけの文書を見えない枠に書く
-  await p.locator('#skPrintBtn').click(); await p.waitForTimeout(200);
-  const pr = await p.evaluate(() => { const f = document.getElementById('skPrintFrame'); if (!f) return null; const d = f.contentDocument; return { title: d.title, page: /@page/.test(d.head.innerHTML), body: d.body.innerText.slice(0, 200), menu: !!d.querySelector('.sk-side, #skSide') }; });
-  ok('［PDF にする］は資料だけの文書（A4・題名にお客様名）', pr && pr.page && /^商談準備_当て馬商事_/.test(pr.title) && /当て馬商事/.test(pr.body) && !pr.menu, JSON.stringify(pr));
+  // PDF にする：このページそのものを印刷し、印刷のときだけ資料以外を隠す（iPhone は見えない枠の印刷が効かないため）
+  await p.evaluate(() => { window.__skNoPrint = false; window.__printed = null; window.print = () => { window.__printed = { mode: document.body.classList.contains('sk-print-mode'), title: document.title, host: (document.getElementById('skPrintHost') || {}).innerText || '' }; }; });
+  await p.locator('#skPrintBtn').click(); await p.waitForTimeout(100);
+  const pr = await p.evaluate(() => window.__printed);
+  ok('［PDF にする］は押したその場で印刷を呼ぶ（資料だけ・題名にお客様名）', pr && pr.mode && /^商談準備_当て馬商事_/.test(pr.title) && /当て馬商事/.test(pr.host) && !/載せるページ/.test(pr.host), JSON.stringify(pr).slice(0, 300));
+  await p.emulateMedia({ media: 'print' });
+  const pmv = await p.evaluate(() => { const vis = el => !!el && getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0; const h = document.getElementById('skPrintHost'); return { host: vis(h), modal: vis(document.getElementById('skModal')), app: vis(document.querySelector('.app')), bodyOv: getComputedStyle(document.body).overflow, paperW: h ? h.querySelector('.sk-doc') && getComputedStyle(h.querySelector('.sk-doc')).fontSize : '' }; });
+  await p.emulateMedia({ media: 'screen' });
+  ok("印刷では資料だけが出る（窓・画面は隠れる・1 ページで切れない）", pmv.host && !pmv.modal && !pmv.app && pmv.bodyOv === "visible", JSON.stringify(pmv));
+  ok('画面では印刷用の資料は見えない', await p.evaluate(() => { const h = document.getElementById('skPrintHost'); return !h || getComputedStyle(h).display === 'none'; }));
+  await p.evaluate(() => window.dispatchEvent(new Event('afterprint'))); await p.waitForTimeout(50);
+  ok('印刷が終わると元に戻る（印刷用の資料を消す・題名を戻す）', await p.evaluate(() => !document.getElementById('skPrintHost') && !document.body.classList.contains('sk-print-mode') && !/^商談準備_/.test(document.title)));
   const html = await p.evaluate(() => salesKitDocHtml('当て馬商事', 'cust'));
   ok('お客様に渡す版の文書の題名', /<title>営業資料_当て馬商事_\d{4}-\d{2}-\d{2}<\/title>/.test(html));
 
