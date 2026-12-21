@@ -5,6 +5,10 @@
 //  流れ：① PDF・画像を選ぶ（または文を貼る）→ ② 送る前の確認（社名・住所は伏せずに送る＝毎回、画面で確認の印を付ける）
 //        → Edge Function「ai-ocr」の {action:'readShipDoc', docType:'si'} → ③ 左に元の書類・右に読んだ内容を並べて直す → ［案件に保存］
 //  保存：呼び出し側の onSave(doc)（進行管理が案件／進行に保存し、空の手がかり＝ブッキング・B/L・本船・コンテナ番号に入れる）。
+//  📋 ブッキング確認書（2026-12）：sdaOpen({src:'bc', …}) か、① の［ブッキング確認書］で選ぶ → {action:'readShipDoc', docType:'bc'}
+//        → 読んだ本船・港・ブッキング番号などを SI の空いている欄に入れる（入っている欄は上書きせず「BC では ○○」と出して人が選ぶ）。
+//        コンテナの種類と本数・空コンテナの受け取り場所・搬入先・締め切りの日付は「控え」（doc.bc）として残し、
+//        日付は呼び出し側の onDates(items) で進行管理の締め切りへ入れる（押したときだけ）。
 //  決まり：AI は保存しない（人が確かめてから）。サイバーポートへは進行管理の［🛰 サイバーポートで確認］→帳票の書き込みから書く。
 //          元の書類（画像・PDF）はどこにも保存しない（画面で見せるだけ）。
 //  2026-12：帳票の「すべての項目」（js/cp-all-fields.js）を足した。基本の欄のほか、サイバーポートの帳票の全部の欄を doc.cp に入れられる。
@@ -44,7 +48,81 @@
     d.checks = (Array.isArray(o.checks) ? o.checks : []).filter(c => c && c.reason).map(c => ({ field: String(c.field || ''), reason: String(c.reason) }));
     d.unreadable = (Array.isArray(o.unreadable) ? o.unreadable : []).map(String);
     d.cp = cpClean(o.cp);
+    if (o.bc && typeof o.bc === 'object') d.bc = bcClean(o.bc);
     return d;
+  }
+  // ---------- 📋 ブッキング確認書（BC） ----------
+  const BC_DATES = [['siCut', 'SI カット', 'si_cut'], ['cyCut', 'CY カット', 'cy_cut'], ['vgmCut', 'VGM カット', 'vgm_cut'], ['cyOpen', 'CY オープン', 'cy_open'], ['etd', 'ETD（出港予定日）', 'etd'], ['eta', 'ETA（入港予定日）', 'eta']];
+  // BC の項目 → SI の欄（同じ名前のもの）
+  const BC_TO_SI = [['carrier', 'carrier'], ['vessel', 'vessel'], ['voyage', 'voyage'], ['bookingNo', 'bookingNo'], ['placeOfReceipt', 'placeOfReceipt'], ['pol', 'pol'], ['pod', 'pod'],
+    ['placeOfDelivery', 'placeOfDelivery'], ['finalDestination', 'finalDestination'], ['freightTerm', 'freightTerm'], ['shipperName', 'shipper.name']];
+  function bcClean(x) {
+    const o = x && typeof x === 'object' ? x : {}, dt = o.dates || {};
+    return { at: String(o.at || ''), bookingNo: String(o.bookingNo || ''), pickupDepot: String(o.pickupDepot || ''), returnCy: String(o.returnCy || ''), note: String(o.note || ''),
+      equipment: (Array.isArray(o.equipment) ? o.equipment : []).map(e => ({ size: String((e && e.size) || ''), qty: String((e && e.qty) || '') })).filter(e => e.size || e.qty),
+      dates: Object.fromEntries(BC_DATES.map(([k]) => [k, /^\d{4}-\d{2}-\d{2}$/.test(dt[k] || '') ? dt[k] : ''])) };
+  }
+  const bcNorm = v => String(v || '').toUpperCase().replace(/[\s.,\-_/()]+/g, '');
+  function getPath(path) {
+    const m = path.match(/^(\w+)\[(\d+)\]\.(\w+)$/);
+    if (m) { const r = S.doc[m[1]][+m[2]]; return r ? String(r[m[3]] || '') : ''; }
+    const [a, b] = path.split('.');
+    return String((b ? (S.doc[a] || {})[b] : S.doc[a]) || '');
+  }
+  // 読んだ BC を SI の下書きへ：空いている欄は入れる・入っていて違う欄は「BC では ○○」として残す（S.bcDiff）
+  function mergeBc(bc) {
+    if (!S.doc) S.doc = blankDoc();
+    const d = S.doc, diff = {}, filled = [];
+    const put = (path, v) => {
+      v = String(v || '').trim(); if (!v) return;
+      const cur = getPath(path);
+      if (!cur) { setPath(path, v); filled.push(path); }
+      else { const a = bcNorm(cur), b = bcNorm(v); if (a !== b && !(path === 'shipper.name' && (a.indexOf(b) === 0 || b.indexOf(a) === 0))) diff[path] = v; }   // 会社名は「CO., LTD.」の有無だけの違いは同じとみなす
+    };
+    BC_TO_SI.forEach(([k, path]) => put(path, bc[k]));
+    if (bc.commodity) {
+      if (!d.goods.length) { d.goods.push(Object.fromEntries(GOODS.map(([k]) => [k, '']))); }
+      put('goods[0].description', bc.commodity);
+    }
+    const mapF = f => { const hit = BC_TO_SI.find(([k]) => f === k || f.indexOf(k + '.') === 0); return hit ? hit[1] : f === 'commodity' ? 'goods[0].description' : 'bc.' + f; };
+    (bc.checks || []).forEach(c => { if (c && c.reason) d.checks.push({ field: mapF(String(c.field || '')), reason: 'BC：' + c.reason }); });
+    (bc.unreadable || []).forEach(u => d.unreadable.push('BC：' + u));
+    d.bc = bcClean(Object.assign({}, bc, { at: new Date().toISOString() }));
+    S.bcDiff = diff; S.bcFilled = filled;
+  }
+  const bcLabel = path => {
+    const h = HEAD.find(([k]) => k === path); if (h) return h[1];
+    if (path === 'freightTerm') return '運賃の支払い';
+    if (path === 'shipper.name') return '荷送人・会社名';
+    if (path === 'goods[0].description') return '貨物 1 行目・品名';
+    return path;
+  };
+  const ftText = v => v === 'prepaid' ? 'PREPAID（元払い）' : v === 'collect' ? 'COLLECT（着払い）' : v;
+  function bcHtml() {
+    const d = S.doc, b = d.bc; if (!b) return '';
+    const diff = S.bcDiff || {}, dk = Object.keys(diff);
+    let h = '<section class="sda-bc"><h4>📋 ブッキング確認書から' + (b.at ? '<small>' + esc(String(b.at).slice(0, 16).replace('T', ' ')) + ' に読み取り</small>' : '') + '</h4>';
+    if ((S.bcFilled || []).length) h += '<p class="sda-bc-ok">✓ 空いていた ' + S.bcFilled.length + ' か所に入れました（' + esc(S.bcFilled.map(bcLabel).join('・')) + '）。緑の印の欄です。</p>';
+    if (dk.length) {
+      h += '<div class="sda-bc-diff"><p><b>⚠ SI に入っている内容と違う所が ' + dk.length + ' か所あります</b>（上書きはしていません。BC のほうが正しければ［BC にする］を押してください）</p><ul>' +
+        dk.map(p => '<li><span>' + esc(bcLabel(p)) + '</span><span>いま「' + esc(p === 'freightTerm' ? ftText(getPath(p)) : getPath(p)) + '」</span><span>BC では「<b>' + esc(p === 'freightTerm' ? ftText(diff[p]) : diff[p]) + '</b>」</span>' +
+          '<button type="button" class="sda-link" data-sda="bcuse" data-bcp="' + esc(p) + '">BC にする</button><button type="button" class="sda-link" data-sda="bckeep" data-bcp="' + esc(p) + '">いまのまま</button></li>').join('') + '</ul></div>';
+    }
+    const info = [];
+    if (b.bookingNo) info.push(['ブッキング番号', b.bookingNo]);
+    if (b.equipment.length) info.push(['コンテナの種類と本数', b.equipment.map(e => (e.size || '?') + (e.qty ? ' × ' + e.qty : '')).join('、')]);
+    if (b.pickupDepot) info.push(['空コンテナの受け取り場所', b.pickupDepot]);
+    if (b.returnCy) info.push(['搬入先（CY）', b.returnCy]);
+    if (b.note) info.push(['メモ', b.note]);
+    if (info.length) h += '<dl class="sda-bc-info">' + info.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl>' +
+      (b.equipment.length ? '<p class="sda-hint">コンテナ番号・シールはバンニングのあとで決まるため、下の「コンテナ」の行は作っていません。</p>' : '');
+    const ds = BC_DATES.filter(([k]) => b.dates[k]);
+    if (ds.length) {
+      const can = typeof S.o.onDates === 'function' ? (typeof S.o.canDates === 'function' ? S.o.canDates() : '') : 'no';
+      h += '<div class="sda-bc-dates"><b>締め切り・予定日</b><ul>' + ds.map(([k, l]) => { const ck = checkOf('bc.dates.' + k); return '<li' + (ck ? ' class="is-check" title="要確認：' + esc(ck.reason) + '"' : '') + '><span>' + esc(l) + '</span><b>' + esc(b.dates[k].replace(/-/g, '/')) + '</b>' + (ck ? '<em>⚠ ' + esc(ck.reason) + '</em>' : '') + '</li>'; }).join('') + '</ul>' +
+        (can === 'no' ? '' : '<button type="button" class="sda-btn" data-sda="bcdates"' + (can ? ' disabled title="' + esc(can) + '"' : '') + '>📅 進行管理の締め切りに入れる</button>' + (can ? '<small class="sda-hint">' + esc(can) + '</small>' : '')) + '</div>';
+    }
+    return h + '</section>';
   }
   const cpClean = (x) => (window.CpAll ? window.CpAll.clean(x) : (x && typeof x === 'object' ? Object.assign({}, x) : {}));
   const isII = () => S && S.type === 'ii';
@@ -76,9 +154,10 @@
     const o = opts || {};
     const type = o.type === 'ii' ? 'ii' : 'si';
     const saved = o.doc && o.doc[type] ? o.doc[type] : null;
-    S = { o, type, step: saved || type === 'ii' ? 'review' : 'input', text: '', file: null, pages: [], doc: type === 'ii' ? { cp: cpClean(saved && saved.cp) } : saved ? normDoc(saved) : null,
+    const src = type === 'si' && o.src === 'bc' ? 'bc' : 'si';
+    S = { o, type, src, bcDiff: {}, bcFilled: [], step: (saved && src !== 'bc') || type === 'ii' ? 'review' : 'input', text: '', file: null, pages: [], doc: type === 'ii' ? { cp: cpClean(saved && saved.cp) } : saved ? normDoc(saved) : null,
       busy: false, usageTxt: '', dirty: false, savedAt: o.doc && (type === 'ii' ? o.doc.iiAt : o.doc.at), cpUi: { q: '', only: false, open: {}, rows: {} } };
-    $('sdaTitle').textContent = type === 'ii' ? '📄 輸入指図書（UL270）を入れる' : '📄 SI（船積依頼書）を AI で読む';
+    $('sdaTitle').textContent = type === 'ii' ? '📄 輸入指図書（UL270）を入れる' : src === 'bc' ? '📋 ブッキング確認書から SI を作る' : '📄 SI（船積依頼書）を AI で読む';
     $('sdaSub').textContent = (o.label ? o.label + ' ・ ' : '') + (o.title || '');
     render();
     if (window.CpAll && !window.CP_FIELDS) window.CpAll.load().then(() => { if (S && S.step === 'review') { const f = document.querySelector('#sdaModal .sda-form'), y = f ? f.scrollTop : 0; render(); const g = document.querySelector('#sdaModal .sda-form'); if (g) g.scrollTop = y; } }).catch(() => toast('⚠️ 帳票の項目の一覧を読み込めませんでした', 'warn'));
@@ -116,16 +195,21 @@
   }
   function inputHtml() {
     const pv = S.pages.length ? '<div class="sda-thumbs">' + S.pages.map((p, i) => '<img src="' + p.url + '" alt="' + (i + 1) + ' ページ目">').join('') + '</div>' : '';
+    const bc = S.src === 'bc', nm = bc ? 'ブッキング確認書' : 'SI';
     return '<p class="sda-status" id="sdaStatus" hidden></p>' +
+      '<div class="sda-srcsel" role="group" aria-label="読む書類"><span>読む書類</span>' +
+        '<button type="button" class="sda-seg' + (!bc ? ' is-on' : '') + '" data-sda="src" data-v="si" aria-pressed="' + !bc + '">📄 SI（船積依頼書）</button>' +
+        '<button type="button" class="sda-seg' + (bc ? ' is-on' : '') + '" data-sda="src" data-v="bc" aria-pressed="' + bc + '">📋 ブッキング確認書</button></div>' +
+      (bc ? '<p class="sda-hint">船会社のブッキング確認書から、ブッキング番号・本船・港・コンテナの種類と本数・締め切りの日付を読み、SI の<b>空いている欄</b>に入れます。' + (S.doc ? 'いま入っている SI の内容は上書きしません（違うときは次の画面で選べます）。' : '') + '</p>' : '') +
       '<div class="sda-drop" id="sdaDrop">' +
-        '<p><b>SI の PDF・写真を選ぶ</b>（' + MAX_PAGES + ' ページまで）</p>' +
+        '<p><b>' + nm + ' の PDF・写真を選ぶ</b>（' + MAX_PAGES + ' ページまで）</p>' +
         '<label class="sda-btn sda-pri">📄 PDF・画像を選ぶ<input type="file" id="sdaFile" accept="application/pdf,image/png,image/jpeg,image/webp" hidden></label>' +
         '<p class="sda-hint">ここにファイルを落としても選べます。</p>' +
         (S.file ? '<p class="sda-file">' + esc(S.file.name) + '（' + S.pages.length + ' ページを送ります） <button type="button" class="sda-link" data-sda="unfile">外す</button></p>' : '') + pv +
       '</div>' +
-      '<details class="sda-alt"' + (S.text ? ' open' : '') + '><summary>文で貼り付ける（メール本文の SI など）</summary>' +
-        '<textarea id="sdaText" class="sda-text" rows="8" placeholder="SHIPPER: …&#10;CONSIGNEE: …&#10;VESSEL: …">' + esc(S.text) + '</textarea></details>' +
-      '<p class="sda-hint">SI は社名・住所が中身なので、<b>伏せずに</b>外部の AI（Claude）へ送ります。送る前に毎回確認します。読んだ内容は次の画面で人が確かめ、直してから保存します。元の書類はどこにも保存しません。' +
+      '<details class="sda-alt"' + (S.text ? ' open' : '') + '><summary>文で貼り付ける（メール本文の ' + nm + ' など）</summary>' +
+        '<textarea id="sdaText" class="sda-text" rows="8" placeholder="' + (bc ? 'BOOKING NO: …&#10;VESSEL/VOY: …&#10;CY CUT: …' : 'SHIPPER: …&#10;CONSIGNEE: …&#10;VESSEL: …') + '">' + esc(S.text) + '</textarea></details>' +
+      '<p class="sda-hint">' + nm + ' は社名・住所が中身なので、<b>伏せずに</b>外部の AI（Claude）へ送ります。送る前に毎回確認します。読んだ内容は次の画面で人が確かめ、直してから保存します。元の書類はどこにも保存しません。' +
       '<a href="#" class="man-link ai-safe-link" data-man="ai-safety">📘 AI を使うときの注意</a></p>';
   }
   function inputFoot() {
@@ -136,10 +220,11 @@
   // 「確かめる」の印が付く項目か
   function checkOf(field) { return (S.doc.checks || []).find(c => c.field === field || c.field.indexOf(field + '.') === 0); }
   function fld(label, path, val, opt) {
-    const o = opt || {}, ck = checkOf(path);
+    const o = opt || {}, ck = checkOf(path), bd = S.bcDiff && S.bcDiff[path], bf = S.bcFilled && S.bcFilled.indexOf(path) >= 0;
     const input = o.ta ? '<textarea class="sda-in" data-p="' + path + '" rows="' + (o.rows || 2) + '">' + esc(val) + '</textarea>'
       : '<input type="text" class="sda-in" data-p="' + path + '" value="' + esc(val) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + '>';
-    return '<label class="sda-f' + (o.wide ? ' is-wide' : '') + (ck ? ' is-check' : '') + '"><span>' + esc(label) + (ck ? '<em>要確認：' + esc(ck.reason) + '</em>' : '') + '</span>' + input + '</label>';
+    return '<label class="sda-f' + (o.wide ? ' is-wide' : '') + (ck ? ' is-check' : '') + (bd ? ' is-bcdiff' : '') + (bf ? ' is-bcfill' : '') + '"><span>' + esc(label) + (bf ? '<i class="sda-bc-tag">BC から</i>' : '') + (ck ? '<em>要確認：' + esc(ck.reason) + '</em>' : '') +
+      (bd ? '<em class="sda-bc-em">BC では「' + esc(path === 'freightTerm' ? ftText(bd) : bd) + '」</em>' : '') + '</span>' + input + '</label>';
   }
   function srcHtml() {
     if (S.pages.length) return S.pages.map((p, i) => '<figure class="sda-page"><img src="' + p.url + '" alt="' + (i + 1) + ' ページ目"><figcaption>' + (i + 1) + ' / ' + S.pages.length + '</figcaption></figure>').join('');
@@ -154,14 +239,15 @@
         (CA ? CA.featHtml(S) + CA.allHtml(S) : '<section><p class="sda-hint">項目の部品が読み込まれていません。</p></section>') + '</div></div>';
     }
     const d = S.doc, nCk = (d.checks || []).length;
-    let h = '<div class="sda-review"><div class="sda-src"><div class="sda-src-h">元の書類' + (S.file ? '　<small>' + esc(S.file.name) + '</small>' : '') + '</div><div class="sda-src-b">' + srcHtml() + '</div></div>';
+    let h = '<div class="sda-review"><div class="sda-src"><div class="sda-src-h">元の書類' + (S.lastSrc === 'bc' ? '（ブッキング確認書）' : '') + (S.file ? '　<small>' + esc(S.file.name) + '</small>' : '') + '</div><div class="sda-src-b">' + srcHtml() + '</div></div>';
     h += '<div class="sda-form"><div class="sda-form-h"><b>AI が読んだ内容</b>' +
       (nCk ? '<span class="sda-badge is-warn">確かめる ' + nCk + ' か所</span>' : '<span class="sda-badge">確かめる所はありません</span>') +
       (S.savedAt && !S.usageTxt ? '<small>保存済み（' + esc(String(S.savedAt).slice(0, 16).replace('T', ' ')) + '）</small>' : '') +
       (S.usageTxt ? '<small>' + esc(S.usageTxt) + '</small>' : '') + '</div>';
+    h += bcHtml();
     h += '<section><h4>関係する会社</h4><div class="sda-grid">' + PARTIES.map(([k, t]) => fld(t + '・会社名', k + '.name', d[k].name) + fld(t + '・住所', k + '.address', d[k].address, { ta: true })).join('') + '</div></section>';
     h += '<section><h4>本船・港</h4><div class="sda-grid sda-g4">' + HEAD.map(([k, t]) => fld(t, k, d[k])).join('') +
-      '<label class="sda-f"><span>運賃の支払い</span><select class="sda-in" data-p="freightTerm"><option value=""' + (!d.freightTerm ? ' selected' : '') + '>（書いていない）</option><option value="prepaid"' + (d.freightTerm === 'prepaid' ? ' selected' : '') + '>PREPAID（元払い）</option><option value="collect"' + (d.freightTerm === 'collect' ? ' selected' : '') + '>COLLECT（着払い）</option></select></label></div></section>';
+      '<label class="sda-f' + (S.bcDiff && S.bcDiff.freightTerm ? ' is-bcdiff' : '') + (S.bcFilled && S.bcFilled.indexOf('freightTerm') >= 0 ? ' is-bcfill' : '') + '"><span>運賃の支払い' + (S.bcDiff && S.bcDiff.freightTerm ? '<em class="sda-bc-em">BC では「' + esc(ftText(S.bcDiff.freightTerm)) + '」</em>' : '') + '</span><select class="sda-in" data-p="freightTerm"><option value=""' + (!d.freightTerm ? ' selected' : '') + '>（書いていない）</option><option value="prepaid"' + (d.freightTerm === 'prepaid' ? ' selected' : '') + '>PREPAID（元払い）</option><option value="collect"' + (d.freightTerm === 'collect' ? ' selected' : '') + '>COLLECT（着払い）</option></select></label></div></section>';
     h += '<section><h4>貨物<button type="button" class="sda-link" data-sda="addgoods">＋ 行を足す</button></h4>' + tableHtml('goods', GOODS, d.goods) +
       '<div class="sda-total"><span>合計</span>' + TOTAL.map(([k, t]) => fld(t, 'total.' + k, d.total[k])).join('') + sumNote() + '</div></section>';
     h += '<section><h4>コンテナ<button type="button" class="sda-link" data-sda="addctn">＋ 行を足す</button></h4>' + tableHtml('containers', CTNS, d.containers) + '</section>';
@@ -203,6 +289,7 @@
       '<button type="button" class="sda-btn" data-sda="close">閉じる</button>' +
       '<button type="button" class="sda-btn sda-pri" data-sda="save"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? '保存しています…' : '💾 案件に保存') + '</button>';
     return '<button type="button" class="sda-btn" data-sda="reread">📄 書類を読み直す</button>' +
+      '<button type="button" class="sda-btn" data-sda="rebc" title="ブッキング確認書から、空いている欄を埋めます（入っている欄は上書きしません）">📋 ブッキング確認書から足す</button>' +
       '<span class="sda-foot-note">保存すると、空いている手がかり（ブッキング・B/L・本船・コンテナ番号）にも入れます。サイバーポートへは、進行管理の［🛰 サイバーポートで確認］から書き込みます。</span>' +
       '<button type="button" class="sda-btn" data-sda="close">閉じる</button>' +
       '<button type="button" class="sda-btn sda-pri" data-sda="save"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? '保存しています…' : '💾 案件に保存') + '</button>';
@@ -226,6 +313,14 @@
     else if (a === 'read') read();
     else if (a === 'unfile') { S.pages.forEach(p => p.url && URL.revokeObjectURL(p.url)); S.file = null; S.pages = []; render(); }
     else if (a === 'reread') { S.step = 'input'; render(); statusBand(); }
+    else if (a === 'rebc') { S.src = 'bc'; S.step = 'input'; S.text = ''; S.pages.forEach(p => p.url && URL.revokeObjectURL(p.url)); S.file = null; S.pages = []; render(); statusBand(); }
+    else if (a === 'src') { S.src = b.dataset.v === 'bc' ? 'bc' : 'si'; $('sdaTitle').textContent = S.src === 'bc' ? '📋 ブッキング確認書から SI を作る' : '📄 SI（船積依頼書）を AI で読む'; render(); statusBand(); }
+    else if (a === 'bcuse' || a === 'bckeep') {
+      const p = b.dataset.bcp; if (!S.bcDiff || !(p in S.bcDiff)) return;
+      if (a === 'bcuse') { setPath(p, S.bcDiff[p]); S.bcFilled = (S.bcFilled || []).concat([p]); }
+      delete S.bcDiff[p]; S.dirty = true; rerenderKeep();
+    }
+    else if (a === 'bcdates') bcDates();
     else if (a === 'toreview') { S.step = 'review'; render(); }
     else if (a === 'save') save();
     else if (a === 'addgoods') { S.doc.goods.push(Object.fromEntries(GOODS.map(([k]) => [k, '']))); S.dirty = true; render(); }
@@ -321,14 +416,15 @@
     if (!S || S.busy) return;
     const text = String(S.text || '').trim();
     const useImg = S.pages.length > 0;
-    if (!useImg && !text) { toast('SI の PDF・画像を選ぶか、文を貼り付けてください', 'warn'); return; }
+    const bc = S.src === 'bc', nm = bc ? 'ブッキング確認書' : 'SI';
+    if (!useImg && !text) { toast(nm + ' の PDF・画像を選ぶか、文を貼り付けてください', 'warn'); return; }
     if (typeof window.aiOcrPost !== 'function') { toast('⚠️ AI 読み取りの部品が読み込まれていません', 'warn'); return; }
     const st = typeof window.aiOcrStatus === 'function' ? await window.aiOcrStatus(false) : null;
     if (!st || !st.ready) { toast('🤖 ' + ((typeof window.aiOcrStatusText === 'function' && window.aiOcrStatusText(st)) || 'AI 読み取りはまだ使えません（準備中）'), 'warn', 7000); return; }
     // 送る前の確認（毎回・伏せずに送るため）
     const box = document.createElement('div'); box.className = 'sda-pv';
     box.innerHTML = '<p>' + (useImg ? '画像 ' + S.pages.length + ' ページ' : '貼り付けた文（' + text.length + ' 字）') + 'を、<b>社名・住所を伏せずに</b>外部の AI（Claude）へ送ります。</p>' +
-      ['この SI を AI に送ってよいことを、社内の決まり・お客様との約束で確かめた', '送るのはこの案件の SI だけで、関係のない書類・ページが混ざっていない']
+      ['この ' + nm + ' を AI に送ってよいことを、社内の決まり・お客様との約束で確かめた', '送るのはこの案件の ' + nm + ' だけで、関係のない書類・ページが混ざっていない']
         .map((t) => '<label class="sda-ok"><input type="checkbox" class="sda-ck"> ' + esc(t) + '</label>').join('');
     if (typeof window.aiUsageLoad === 'function') {
       const sum = await window.aiUsageLoad(false);
@@ -337,14 +433,14 @@
     }
     box.insertAdjacentHTML('beforeend', '<p class="ai-safe-note">AI の読み取りはまちがえることがあります。保存する前に、元の書類と見比べてください。</p>');
     const go = typeof window.uiConfirm === 'function'
-      ? await window.uiConfirm({ title: 'SI を AI で読み取りますか？', lines: ['外部の AI（Claude）に送ります。送った書類・結果は AI 側で学習に使われない契約です（Claude API・法人向けの規約）。'], content: box, okLabel: 'AI で読む（外部に送る）' })
+      ? await window.uiConfirm({ title: nm + ' を AI で読み取りますか？', lines: ['外部の AI（Claude）に送ります。送った書類・結果は AI 側で学習に使われない契約です（Claude API・法人向けの規約）。'], content: box, okLabel: 'AI で読む（外部に送る）' })
       : false;
     if (!go || !S) return;
     if (Array.from(box.querySelectorAll('.sda-ck')).some(c => !c.checked)) { toast('送る前の確認にチェックを入れてください（送っていません）', 'warn'); return; }
     S.busy = true; render();
     const body = useImg
-      ? { action: 'readShipDoc', docType: 'si', images: S.pages.map(p => ({ image: p.b64, mediaType: p.type })) }
-      : { action: 'readShipDoc', docType: 'si', text: text.slice(0, 20000) };
+      ? { action: 'readShipDoc', docType: bc ? 'bc' : 'si', images: S.pages.map(p => ({ image: p.b64, mediaType: p.type })) }
+      : { action: 'readShipDoc', docType: bc ? 'bc' : 'si', text: text.slice(0, 20000) };
     const r = await window.aiOcrPost(body);
     if (r && r.usage && typeof window.aiUsageDirty === 'function') window.aiUsageDirty();
     if (!S) return;
@@ -352,13 +448,25 @@
     const costTxt = r && r.usage && typeof window.aiUsageText === 'function' ? window.aiUsageText(r.usage) : '';
     if (!r || !r.ok) {
       render();
-      const old = r && r.error === 'bad_action';
-      toast('⚠️ ' + (old ? 'サーバー側（ai-ocr）が古いため SI を読めません。管理者が ai-ocr を入れ直してください' : ((r && r.message) || 'AI で読み取れませんでした')) + (costTxt ? '　' + costTxt : ''), 'warn', 8000);
+      const old = r && (r.error === 'bad_action' || (bc && r.error === 'bad_doc_type'));
+      toast('⚠️ ' + (old ? 'サーバー側（ai-ocr）が古いため ' + nm + ' を読めません。管理者が ai-ocr を入れ直してください' : ((r && r.message) || 'AI で読み取れませんでした')) + (costTxt ? '　' + costTxt : ''), 'warn', 8000);
       return;
     }
-    S.doc = normDoc(r.doc);
+    if (bc) { mergeBc(r.doc || {}); S.src = 'si'; }
+    else { const keepBc = S.doc && S.doc.bc; S.doc = normDoc(r.doc); if (keepBc) S.doc.bc = keepBc; S.bcDiff = {}; S.bcFilled = []; }
+    S.lastSrc = bc ? 'bc' : 'si';
     S.usageTxt = costTxt; S.dirty = true; S.step = 'review';
     render();
+  }
+
+  // 📅 BC の日付を進行管理の締め切りへ（呼び出し側の onDates・押したときだけ）
+  function bcDates() {
+    const b = S && S.doc && S.doc.bc; if (!b || typeof S.o.onDates !== 'function') return;
+    const items = BC_DATES.filter(([k]) => b.dates[k]).map(([k, l, dl]) => ({ dl, name: l, date: b.dates[k], note: 'ブッキング確認書' + (b.bookingNo ? '（' + b.bookingNo + '）' : '') }));
+    let n = 0;
+    try { n = S.o.onDates(items) || 0; } catch (e) { n = 0; }
+    toast(n ? '📅 進行管理の締め切りに ' + n + ' 件入れました' : '⚠️ 締め切りに入れられませんでした（チェックリストを開いてからお試しください）', n ? 'success' : 'warn', 5000);
+    if (n) rerenderKeep();
   }
 
   // ---------- 保存 ----------
