@@ -46,6 +46,9 @@ html.home-on .hm-nav-btn:focus-visible, .hm-tabbar button:focus-visible { outlin
   html.home-on .hm-tabbar button.is-on { color: var(--hm-pri); }
   html.home-on body:not(.hm-editing) { padding-bottom: 68px; }
   html.home-on body.hm-editing .hm-tabbar { display: none; }
+  /* マスター詳細など画面いっぱいの窓（body.md-modal-open）を開いている間は出さない。
+     出していると窓の下の［💾 保存］の帯の上に重なって隠していた（2026-12・iPhone）。試験 md-save-visible-test.js */
+  html.home-on body.md-modal-open .hm-tabbar, html.home-on body:has(> .md-modal-overlay) .hm-tabbar { display: none; }
   /* ❓ と統計・マスター管理のスマホの下タブは、このタブの上へ */
   html.home-on body:not(.hm-editing) #fbQuickFab, html.home-on body:not(.hm-editing) .fb-quick-fab { bottom: 72px; }
   html.home-on body:not(.hm-editing) #ptBar:not([hidden]) { bottom: 60px; }
