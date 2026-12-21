@@ -682,7 +682,7 @@
       }
       const cb = _target && _target.onResult;
       close();
-      if (typeof cb === 'function') cb({ quote: q, usage: r.usage || null, pages: images.length, brief: !!(body.noRates) });
+      if (typeof cb === 'function') cb({ quote: q, usage: r.usage || null, pages: images.length, brief: !!(body.noRates && r.brief) });   // 古いサーバー（noRates を知らない）なら料金も読んだ結果なので、いつもの流れ
     } finally { delete btn.dataset.busy; syncSend(); }
   }
   async function send() {
