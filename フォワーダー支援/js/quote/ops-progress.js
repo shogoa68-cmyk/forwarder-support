@@ -6061,7 +6061,20 @@
   // 案件の画面を開く（✉ 新着の一覧の［📂 案件を開く］から）：q:<見積 id>＝見積の入力画面、j:<進行 id>[:<便 id>]＝進行管理タブの進行カード
   window.opsOpenTarget = async function (target) {
     const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
-    if (m[1] === 'q') { openQuote(encodeURIComponent(m[2])); return true; }
+    if (m[1] === 'q') {
+      // 受注して進行中の見積は、進行管理タブを開いてその案件の作業の進み具合へ（2026-12・ユーザー「進行中の案件なら進行管理の画面へ」）。
+      //   受注前の見積（見積だけの段階）は今までどおり見積の入力画面
+      if (!rowById(m[2]) && typeof window.cloudListPresets === 'function') { try { await window.cloudListPresets(); } catch (e) { /* 見つからなければ見積の画面へ */ } }
+      const r = rowById(m[2]);
+      if (r && isTarget(r)) {
+        if (_cur) close();
+        const btn = document.querySelector('.cat-btn[aria-controls="tab-ops"]');
+        if (typeof window.switchCategory === 'function') window.switchCategory('ops', btn);
+        opsOpen(encodeURIComponent(m[2]));
+        return true;
+      }
+      openQuote(encodeURIComponent(m[2])); return true;
+    }
     if (!jobById(m[2])) { try { await loadJobs(true); } catch (e) { /* 下で知らせる */ } }
     if (!jobById(m[2])) { toast('⚠️ 進行が見つかりません（消されたか、見る権限がありません）', 'warn'); return false; }
     if (_cur) close();
@@ -6069,6 +6082,12 @@
     if (typeof window.switchCategory === 'function') window.switchCategory('ops', btn);
     openJobFromList(encodeURIComponent(m[2]));   // 基本情報は作ったときだけ。あとは作業の進み具合から（⚙ で基本情報）
     return true;
+  };
+  // ［📂 案件を開く］の行き先が進行管理か（受注して進行中の見積・進行）。ボタンの説明の文に使う
+  window.opsTargetGoesOps = function (target) {
+    const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
+    if (m[1] === 'j') return true;
+    const r = rowById(m[2]); return !!(r && isTarget(r));
   };
   // その案件の画面がもう開いているか（案件のチャットの［📂 案件を開く］：開いていれば、チャットを閉じて戻るだけ・2026-12）
   window.opsTargetIsOpen = function (target) {
