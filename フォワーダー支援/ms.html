@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>出荷の予定</title>
+<!--
+  🔗 進行管理のマイルストーンを社外の関係者に見せるページ（2026-12・js/quote/ops-share.js）。
+  URL の # の後ろの合言葉で、Supabase の読み出し口 ops_ms_share_view（docs/sql/ops-ms-share.sql）から「写し」だけを読む。
+  写しには締め切り・予定日・REF#・積み地→揚げ地・輸送の種類・自社名だけが入る（社内メモ・料金・担当者名は入らない）。
+  合言葉はサーバーのアクセス記録に残らないよう、URL の # の後ろに置き、本文（POST）で送る。5 分ごと・画面に戻ったときに読み直す。
+-->
+<style>
+  :root { color-scheme: light; --ink: #142033; --mut: #5b6779; --line: #d5dde8; --bg: #eef3f8; --card: #fff; --pri: #1f4f96; --ok: #1f7a4d; --warn: #b15c00; --bad: #b42318; --now: #d6336c; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.55; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 18px 16px 40px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--mut); }
+  .lang { font: inherit; font-size: 13px; font-weight: 700; min-height: 36px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); color: var(--pri); cursor: pointer; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-top: 12px; }
+  .refs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ref { font: 700 13px/1 ui-monospace, Consolas, monospace; padding: 5px 9px; border-radius: 6px; background: #e8eef7; color: var(--pri); }
+  h1 { font-size: 20px; margin: 8px 0 2px; }
+  .route { font-size: 15px; color: var(--mut); margin-top: 4px; }
+  .route b { font-size: 22px; color: var(--ink); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .chip { font-size: 13px; border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; background: #f7f9fc; }
+  .next { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: #fff0f5; border-left: 4px solid var(--now); font-size: 15px; }
+  .next.is-done { background: #ecf7f1; border-left-color: var(--ok); }
+  ol.tl { list-style: none; margin: 4px 0 0; padding: 0; }
+  ol.tl > li { display: grid; grid-template-columns: 74px 22px minmax(0, 1fr); gap: 10px; position: relative; padding: 8px 0; }
+  ol.tl > li::before { content: ""; position: absolute; left: 94px; top: 26px; bottom: -10px; width: 2px; background: var(--line); }
+  ol.tl > li:last-child::before { display: none; }
+  .d { text-align: right; font-weight: 700; font-size: 16px; }
+  .d small { display: block; font-weight: 400; font-size: 12px; color: var(--mut); }
+  .dot { width: 20px; height: 20px; margin-top: 3px; border-radius: 50%; border: 3px solid var(--line); background: var(--card); z-index: 1; display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 700; }
+  .is-met .dot { background: var(--ok); border-color: var(--ok); }
+  .is-soon .dot { border-color: var(--warn); }
+  .is-over .dot { border-color: var(--bad); }
+  .is-today .dot { border-color: var(--now); background: var(--now); }
+  .its { display: flex; flex-direction: column; gap: 4px; }
+  .it { font-size: 15px; }
+  .it .st { display: inline-block; font-size: 12px; margin-left: 6px; padding: 0 7px; border-radius: 99px; vertical-align: 1px; }
+  .it.is-met { color: var(--mut); }
+  .it.is-met .st { background: #e3f4ea; color: var(--ok); }
+  .it.is-soon .st { background: #fff2df; color: var(--warn); }
+  .it.is-over .st { background: #fde8e6; color: var(--bad); }
+  .it.is-past .st { background: #eef1f5; color: var(--mut); }
+  .it .who { font-size: 12px; color: var(--mut); margin-left: 6px; }
+  .leg { font-size: 12px; color: var(--pri); font-weight: 700; margin-right: 4px; }
+  .nowline { color: var(--now); font-weight: 700; font-size: 13px; }
+  .tbd h2 { font-size: 14px; margin: 0 0 6px; color: var(--mut); }
+  .tbd ul { margin: 0; padding-left: 1.2em; }
+  .foot { font-size: 12px; color: var(--mut); margin-top: 14px; line-height: 1.7; }
+  .msg { text-align: center; padding: 28px 16px; color: var(--mut); }
+  .msg b { display: block; color: var(--ink); font-size: 16px; margin-bottom: 6px; }
+  @media (max-width: 420px) { ol.tl > li { grid-template-columns: 58px 20px minmax(0, 1fr); gap: 8px; } ol.tl > li::before { left: 75px; } .d { font-size: 15px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><span id="co"></span><button type="button" class="lang" id="lang">English</button></div>
+  <div id="main"><div class="card msg" id="loading">読み込み中… / Loading…</div></div>
+</div>
+<script src="js/quote/cloud-config.js"></script>
+<script>
+{
+  const T = {
+    ja: { title: '出荷の予定', next: '次', done: 'すべて済みました', met: '済み', soon: '', over: '期日を過ぎています', past: '予定日を過ぎました', tbd: '日付未定', today: '今日', tmr: '明日', inN: n => 'あと ' + n + ' 日', agoN: n => n + ' 日前', count: (a, b) => '済み ' + a + ' / ' + b,
+      out: '往路', ret: '復路', c: 'お客様の作業', s: '協力会社の作業', exp: '輸出', imp: '輸入', LAND: '陸送', upd: '最終更新', until: 'このページは {d} まで見られます。', note: '日付は予定です。変わったときは、このページも自動で新しくなります。', wk: ['日', '月', '火', '水', '木', '金', '土'],
+      bad: 'このリンクは使えません', badSub: '期限が過ぎたか、送った人が止めた可能性があります。お手数ですが、送った人に確かめてください。', net: '読み込めませんでした', netSub: '通信の状態を確かめて、もう一度開いてください。', empty: 'まだ日付が入っていません。' },
+    en: { title: 'Shipment schedule', next: 'Next', done: 'All milestones completed', met: 'Done', soon: '', over: 'Past due', past: 'Date passed', tbd: 'Date TBD', today: 'Today', tmr: 'Tomorrow', inN: n => 'in ' + n + ' days', agoN: n => n + ' days ago', count: (a, b) => a + ' of ' + b + ' done',
+      out: 'Outbound', ret: 'Return', c: 'Customer action', s: 'Partner action', exp: 'Export', imp: 'Import', LAND: 'Trucking', upd: 'Last updated', until: 'This page is available until {d}.', note: 'Dates are estimates. This page updates automatically when they change.', wk: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+      bad: 'This link is no longer available', badSub: 'It may have expired or been turned off by the sender. Please check with the person who sent it.', net: 'Could not load', netSub: 'Please check your connection and open the page again.', empty: 'No dates have been set yet.' },
+  };
+  const token = decodeURIComponent((location.hash || '').replace(/^#/, '')).trim();
+  let lang = (() => { try { const v = localStorage.getItem('msLang'); if (v === 'ja' || v === 'en') return v; } catch (e) {} return /^ja\b/i.test(navigator.language || 'ja') ? 'ja' : 'en'; })();
+  let data = null, err = '';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = n => String(n).padStart(2, '0');
+  const ymdOf = t => t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate());
+  const parse = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const diff = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
+  const addD = (s, n) => { const t = parse(s); t.setDate(t.getDate() + n); return ymdOf(t); };
+  function stateOf(x, today) {
+    if (x.met) return 'met';
+    if (!x.d) return 'tbd';
+    if (x.d < today) return x.cut ? 'over' : 'past';
+    if (x.d <= addD(today, 1)) return 'soon';
+    return 'later';
+  }
+  const md = s => { const t = parse(s); return t ? (t.getMonth() + 1) + '/' + t.getDate() : ''; };
+  function rel(d, today, L) { const n = diff(today, d); return n === 0 ? L.today : n === 1 ? L.tmr : n > 1 ? L.inN(n) : L.agoN(-n); }
+  const name = (x, L) => (x.g != null && data.snap.two ? '<span class="leg">' + (x.g ? L.ret : L.out) + '</span>' : '') + esc(lang === 'en' && x.en ? x.en : x.l);
+  function render() {
+    const L = T[lang];
+    document.documentElement.lang = lang; document.title = L.title;
+    $('lang').textContent = lang === 'ja' ? 'English' : '日本語';
+    if (err || !data) {
+      $('co').textContent = '';
+      if (err) $('main').innerHTML = '<div class="card msg"><b>' + esc(err === 'net' ? L.net : L.bad) + '</b>' + esc(err === 'net' ? L.netSub : L.badSub) + '</div>';
+      return;
+    }
+    const s = data.snap || {}, today = ymdOf(new Date()), items = (s.items || []).map(x => Object.assign({}, x, { st: stateOf(x, today) }));
+    $('co').textContent = (lang === 'en' ? (s.coEn || s.co) : (s.co || s.coEn)) || '';
+    const dated = items.filter(x => x.d), tbd = items.filter(x => !x.d);
+    const met = items.filter(x => x.st === 'met').length;
+    const nx = dated.find(x => x.st !== 'met' && x.st !== 'past' && x.d >= today);
+    const mode = s.mode || {}, mt = mode.t === 'LAND' ? L.LAND : mode.t || '';
+    const ic = mode.t === 'AIR' ? '✈' : mode.t === 'LAND' ? '🚚' : '🚢';
+    let h = '<div class="card">' + ((s.ids || []).length ? '<div class="refs">' + s.ids.map(v => '<span class="ref">#' + esc(v) + '</span>').join('') + '</div>' : '') +
+      '<h1>' + esc(s.title || L.title) + '</h1>' +
+      (s.pol || s.pod ? '<div class="route">' + (s.pol ? esc(s.pol) + ' → ' : '') + '<b>' + esc(s.pod || '') + '</b></div>' : '') +
+      '<div class="chips">' + (mode.d || mt ? '<span class="chip">' + ic + ' ' + esc([mode.d ? L[mode.d] : '', mt].filter(Boolean).join(' ')) + '</span>' : '') +
+      (items.length ? '<span class="chip">' + esc(L.count(met, items.length)) + '</span>' : '') + '</div>' +
+      (items.length ? (nx ? '<div class="next">' + esc(L.next) + '：<b>' + name(nx, L) + ' ' + md(nx.d) + '（' + esc(rel(nx.d, today, L)) + '）</b></div>' : met === items.length ? '<div class="next is-done">✓ ' + esc(L.done) + '</div>' : '') : '') + '</div>';
+    // 日付ごとにまとめ、今日の位置に印
+    const nodes = [];
+    dated.forEach(x => { const n = nodes[nodes.length - 1]; if (n && n.d === x.d) n.items.push(x); else nodes.push({ d: x.d, items: [x] }); });
+    if (nodes.length && nodes[0].d <= today && nodes[nodes.length - 1].d >= today && !nodes.some(n => n.d === today)) {
+      const at = nodes.findIndex(n => n.d > today); nodes.splice(at, 0, { d: today, items: [], only: true });
+    }
+    if (nodes.length) {
+      h += '<div class="card"><ol class="tl">' + nodes.map(n => {
+        const sts = n.items.map(x => x.st);
+        const cls = n.only ? 'is-today' : (n.d === today ? 'is-today ' : '') + (sts.every(v => v === 'met') ? 'is-met' : sts.includes('over') ? 'is-over' : sts.includes('soon') ? 'is-soon' : '');
+        const wd = L.wk[parse(n.d).getDay()];
+        return '<li class="' + cls + '"><div class="d">' + md(n.d) + '<small>' + esc(n.d === today ? L.today : wd) + '</small></div><span class="dot">' + (!n.only && sts.every(v => v === 'met') ? '✓' : '') + '</span><div class="its">' +
+          (n.only ? '<span class="nowline">▲ ' + esc(L.today) + '</span>' : n.items.map(x => '<div class="it is-' + x.st + '">' + name(x, L) +
+            (x.kind === 'c' || x.kind === 's' ? '<span class="who">' + esc(L[x.kind]) + '</span>' : '') +
+            (L[x.st] ? '<span class="st">' + esc(x.st === 'met' ? '✓ ' + L.met : L[x.st]) + '</span>' : '') + '</div>').join('')) + '</div></li>';
+      }).join('') + '</ol></div>';
+    } else if (!tbd.length) h += '<div class="card msg">' + esc(L.empty) + '</div>';
+    if (tbd.length) h += '<div class="card tbd"><h2>' + esc(L.tbd) + '</h2><ul>' + tbd.map(x => '<li>' + name(x, L) + (x.st === 'met' ? ' ✓' : '') + '</li>').join('') + '</ul></div>';
+    const upd = data.snap_at ? new Date(data.snap_at) : null, exp = data.expires_at ? new Date(data.expires_at) : null;
+    h += '<p class="foot">' + esc(L.note) + (upd && !isNaN(upd) ? '<br>' + esc(L.upd) + '：' + esc(upd.toLocaleString(lang === 'en' ? 'en-US' : 'ja-JP', { dateStyle: 'medium', timeStyle: 'short' })) : '') +
+      (exp && !isNaN(exp) ? '<br>' + esc(L.until.replace('{d}', exp.toLocaleDateString(lang === 'en' ? 'en-US' : 'ja-JP', { dateStyle: 'medium' }))) : '') + '</p>';
+    $('main').innerHTML = h;
+  }
+  async function load() {
+    const C = window.CLOUD_CONFIG || {};
+    if (!token || !C.url || !C.publishableKey) { err = 'bad'; render(); return; }
+    try {
+      const res = await fetch(C.url.replace(/\/$/, '') + '/rest/v1/rpc/ops_ms_share_view', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.publishableKey, Authorization: 'Bearer ' + C.publishableKey }, body: JSON.stringify({ p_token: token }), cache: 'no-store', referrerPolicy: 'no-referrer' });
+      if (!res.ok) { err = res.status >= 500 || res.status === 0 ? 'net' : 'bad'; if (!data) render(); return; }
+      const v = await res.json();
+      if (!v || !v.ok) { data = null; err = 'bad'; render(); return; }
+      data = v; err = ''; render();
+    } catch (e) { if (!data) { err = 'net'; render(); } }
+  }
+  $('lang').addEventListener('click', () => { lang = lang === 'ja' ? 'en' : 'ja'; try { localStorage.setItem('msLang', lang); } catch (e) {} render(); });
+  window.addEventListener('hashchange', () => location.reload());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
+  setInterval(() => { if (document.visibilityState === 'visible') load(); }, 5 * 60 * 1000);
+  render(); load();
+}
+</script>
+</body>
+</html>

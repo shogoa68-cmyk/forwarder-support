@@ -428,6 +428,7 @@
       else if (act === 'navprev' || act === 'navnext') navGo(act === 'navprev' ? -1 : 1);
       else if (act === 'help') { _cur.help = !_cur.help; render(); }
       else if (act === 'ms') msOpen();
+      else if (act === 'share') { const t = shareTargetOf(); if (t && typeof window.opsShareOpen === 'function') window.opsShareOpen(t); }
       else if (act === 'msgo') msGo(b.dataset.sid, b.dataset.dl);
       else if (act === 'split') splitFromQuote(b.dataset.pid);
       else if (act === 'regular') regularFromQuote(b.dataset.pid);
@@ -841,6 +842,7 @@
     render();
     const ok = await save(id, snapshot, comment);
     renderTab();
+    if (ok) { try { document.dispatchEvent(new CustomEvent('ops:saved', { detail: { target: 'q:' + id } })); } catch (e) { /* 何もしない */ } }
     if (!ok && _cur && _cur.id === id) {   // 書けなかったら、保存されている内容へ戻す
       const r = rowById(id); _cur.st = r ? ensureDl(JSON.parse(JSON.stringify(stateOf(r)))) : _cur.st; render();
     }
@@ -2402,6 +2404,55 @@
           '<div class="opm-ms-items">' + (n.todayOnly ? '<span class="opm-ms-now">▲ 今日</span>' : n.items.map(x => msItemHtml(x, inl)).join('')) + '</div></li>';
       }).join('') + '</ol></div>';
   }
+  // ---------- 🔗 関係者に見せるリンク（js/quote/ops-share.js）へ渡す「見せてよい分だけ」の写し ----------
+  // target：'q:<見積 id>'／'j:<進行 id>'／'j:<進行 id>:<便 id>'。社内メモ・料金・担当者名・お客様名・サブコン名は入れない。
+  // 載せる日付（2026-12 ユーザーの選択「締め切り＋相手に関係する作業」）：締め切りすべて＋期限のある作業のうち種類が外部（お客様／サブコン）のもの。
+  // 状態は日付から公開ページが毎日判断する（写しに「今日」を入れない＝日が変わるだけでは書き直さない）
+  const DL_EN = { cy_open: 'CY open', cy_cut: 'CY cut-off', cfs_cut: 'CFS cut-off', wh_cut: 'Warehouse cut-off', si_cut: 'SI cut-off', vgm_cut: 'VGM cut-off',
+    etd: 'ETD (estimated departure)', eta: 'ETA (estimated arrival)', ft_end: 'Free time ends', pickup: 'Pick-up deadline', ret: 'Empty container return deadline', deliv: 'Delivery date' };
+  function shareTargetOf() { return !_cur ? '' : _cur.kind === 'job' ? 'j:' + _cur.jobId + (_cur.shipId ? ':' + _cur.shipId : '') : 'q:' + _cur.id; }
+  function shareResolve(target) {
+    const m = /^(q|j):([^:]+)(?::(.+))?$/.exec(String(target || '')); if (!m) return null;
+    const live = _cur && shareTargetOf() === target ? _cur.st : null;
+    if (m[1] === 'q') {
+      const r = rowById(m[2]); if (!r) return null;
+      const f = (r.data && r.data.fields) || {};
+      return { st: ensureDl(JSON.parse(JSON.stringify(live || stateOf(r)))), title: String(f['qf-case-name'] || '').trim(), ids: caseIds(r), pl: placesOf({ src: 'quote', r }), mode: f['cond-mode'] || '', dir: f['cond-direction'] || '' };
+    }
+    const j = jobById(m[2]); if (!j) return null;
+    const sh = m[3] ? (j.data.ships || []).find(x => x.id === m[3]) : null; if (m[3] && !sh) return null;
+    return { st: ensureDl(JSON.parse(JSON.stringify(live || (sh ? sh.st : j.data.st) || { s: [] }))), title: String(j.title || '').trim(), ids: jobIds(j, m[3] || ''), pl: placesOf({ src: j.kind, job: j }), mode: j.data.mode || '', dir: j.data.dir || '' };
+  }
+  function shareEn(l) {
+    try { if (typeof window.jeTranslateEx === 'function') { const r = window.jeTranslateEx(l); if (r && !r.missing.length && r.text !== l) return r.text; } } catch (e) { /* 何もしない */ }
+    return '';
+  }
+  function shareSnap(target, opts) {
+    const o = shareResolve(target); if (!o) return null;
+    const st = o.st, two = String(st.tpl || '').split('+').length > 1, keys = String(st.tpl || '').split('+'), items = [];
+    allDls(st).forEach(x => {
+      let linked;
+      if (x.virt) { const s = (st.s || []).find(z => z.id === x.sid); if (!s || !['extc', 'exts'].includes(kindOf(s))) return; linked = [s]; }
+      else linked = (st.s || []).filter(s => s.dk === x.id);
+      const l = stripLeg(dlLabel(st, x)), air = /-air$/.test(keys[x.g || 0] || '');
+      let en = x.virt || x.k === 'free' ? shareEn(l) : (DL_EN[x.k] || '');
+      if (air && en) en = en.replace('estimated departure', 'estimated flight departure').replace('estimated arrival', 'estimated flight arrival');
+      items.push({ d: x.d || '', l, en, g: two ? (x.g || 0) : 0, kind: x.virt ? (kindOf(linked[0]) === 'extc' ? 'c' : 's') : 'dl',
+        met: !!(x.ok || (linked.length && linked.every(s => s.d))), cut: !!(DL_CUT.has(x.k) || linked.length) });
+    });
+    items.sort((a, b) => (a.d ? 0 : 1) - (b.d ? 0 : 1) || (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+    const md0 = String(o.mode || ''), k = dirKind({ dir: o.dir, mode: o.mode }), air = /航空|AIR/i.test(md0), land = /陸|国内/.test(md0);
+    const brand = window.__opsMailBrand && typeof window.__opsMailBrand === 'object' ? window.__opsMailBrand : {};
+    return {
+      v: 1, co: String(brand.company || '').slice(0, 40), coEn: String(brand.companyEn || '').slice(0, 60),
+      ids: o.ids || [], title: opts && opts.title ? o.title.slice(0, 80) : '',
+      pol: o.pl.pol || '', pod: o.pl.pod || '', two,
+      mode: { d: k === 'imp' || k === 'ie' ? 'imp' : k ? 'exp' : '', t: air ? 'AIR' : /LCL/i.test(md0) ? 'LCL' : /FCL/i.test(md0) ? 'FCL' : land ? 'LAND' : '' },
+      items,
+    };
+  }
+  window.__opsShareApi = { target: shareTargetOf, snap: shareSnap, exists: t => !!shareResolve(t),
+    label: t => { const o = shareResolve(t); return o ? [o.ids[0] ? '#' + o.ids[0] : '', o.title, [o.pl.pol, o.pl.pod].filter(Boolean).join(' → ')].filter(Boolean).join('　') : ''; } };
   // チェックリストの上に常に出す小さなマイルストーン（押すとその場所へ・［⤢ 大きく表示］で全体のサブ画面）
   function msKeyOf() { return _cur ? (_cur.kind === 'job' ? 'j:' + _cur.jobId + ':' + (_cur.shipId || '') : 'q:' + _cur.id) : ''; }
   // チェックリストの上の 1 行（Design 60）：期間・小さな線（点＝締め切り・作業の期限／縦の線＝今日）・次・［⤢ 図］
@@ -2431,6 +2482,7 @@
     }
     if (isJob) h += it('openjob', '⚙ 基本情報・料金を編集', ' data-jid="' + esc(_cur.jobId) + '"');
     if (isJob && !ro && canGrow(jobById(_cur.jobId))) h += it('grow', '🔁 レギュラーに育てる（料金固定）', ' data-jid="' + esc(_cur.jobId) + '" title="同じ取引がくり返すようになったとき。いままでの作業は「便1」に引き継ぎます"');
+    if (typeof window.opsShareOpen === 'function') h += it('share', '🔗 関係者に見せるリンク', ' title="マイルストーン（締め切り・予定日）だけを、社外の人がログインなしで見られるページにする"');
     if (!ro) h += it('reset', 'ひな形から作り直す…');
     h += it('list', '📦 進行管理で一覧を見る');
     return h;
