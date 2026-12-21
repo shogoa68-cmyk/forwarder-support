@@ -805,3 +805,15 @@ body.hf-t-industry:not(#hfz):not([data-industry-from="quote"]) #backToQuoteFab {
   #tab-industry .rc-cards { display: grid; grid-template-columns: 1fr 1fr; overflow: visible; margin: 0 0 14px; padding: 0; gap: 10px; }
   #tab-industry .rc-cards .rc-card:nth-child(3) { grid-column: 1 / -1; }
 }
+
+/* AI の答えに長い URL・英数字の続きがあると、会話の枠ごと画面より広がり、スマホでレイアウトが崩れていた（2026-12）。
+   答え・吹き出しは どこでも折り返し、会話の枠は画面の幅を超えない。試験 scripts/design-tests/news-ask-wide-test.js */
+#tab-industry .in-chatbox, #tab-industry .in-chat, #tab-industry .in-msg, #tab-industry .in-bubble { min-width: 0; max-width: 100%; }
+#tab-industry .in-ans, #tab-industry .in-bubble, #tab-industry .in-srcs { overflow-wrap: anywhere; word-break: normal; }
+#tab-industry .in-chip { max-width: 100%; white-space: normal; text-align: left; }
+@media (max-width: 600px) {
+  #tab-industry .in-help-b { left: auto; right: -8px; width: min(420px, calc(100vw - 32px)); }
+  /* スマホは答えの幅を広く：会話の枠の余白を小さく・🤖 の絵を出さない */
+  #tab-industry .in-chat { padding: 10px 8px; }
+  #tab-industry .in-msg:not(.is-me) > .in-bot { display: none; }
+}
