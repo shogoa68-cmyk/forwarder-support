@@ -351,7 +351,8 @@ export function buildMailRow(p: {
       replyTo: addrList(e.replyTo).slice(0, 5),   // ［返信］の行き先（差出人と違う会社ならすり替えの警告）
       pay: payChange(e.subject, sg.body),          // 振込先・口座の変更の話（警告・AI の自動反映をしない）
       urg: (() => { const w = p.teamFrom ? '' : urgentWord(e.subject, sg.body); return w ? { w } : undefined; })(),   // 急ぎの言葉（自社の人のメールは除く）
-      ack: (() => { const w = p.teamFrom || (p.files || []).length ? '' : thanksOnly(e.subject, sg.body); return w ? { w } : undefined; })(),   // 🙏 お礼・了解だけ（畳んで知らせない）
+      ack: (() => { const w = p.teamFrom || (p.files || []).length ? '' : thanksOnly(e.subject, sg.body); return w ? { w } : undefined; })(),
+      pw: (() => { const w = (p.files || []).length || (p.skipped || []).length ? '' : pwNotice(e.subject, sg.body, false); return w ? { w } : undefined; })(),   // 🔑 パスワードのお知らせ（AI に渡さない・2026-12）   // 🙏 お礼・了解だけ（畳んで知らせない）
       qdrop: !!(p.dropQuoted && sp.quoted),
       sigcut: sg.cut,   // 前と同じため省いた署名の行の数（0＝省いていない）   // 返信先がチャットにあるため、引用は保存していない
       trunc: !!(p.trunc || b.cut),
@@ -391,15 +392,78 @@ export function mailModel(get: (k: string) => string | undefined): string {
 export const canFallback = (model: string) => !/haiku/i.test(String(model || ''));
 // メールアドレス・URL・電話番号・口座番号・カード番号・パスワードを伏せる（2026-12：口座・パスワードを追加）
 export function maskForAi(t: unknown): string {
-  return String(t == null ? '' : t)
+  return maskSecretLines(String(t == null ? '' : t)
     .replace(/https?:\/\/\S+/gi, '<url>')
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<mail>')
-    // パスワード・暗証番号・PIN・ログイン ID の値（行の終わりまで）
-    .replace(/(パスワード|暗証番号|password|passcode|passwd|pass\s*word|PIN|ログイン\s*ID|user\s*id)(\s*[:：=は]\s*)[^\n]+/gi, '$1$2<secret>')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<mail>'))
+    // パスワード・暗証番号・PIN・ログイン ID の値（行の終わりまで）。「【パスワード】 x」「解凍パスワード x」（区切りが空白だけ）も（2026-12・PPAP）
+    .replace(new RegExp('(?<![A-Za-z])(' + PW_LABEL + ')(?![A-Za-z])([】\\]］)）>〉]?)(\\s*[:：=は]\\s*|[ \\t　]+)(?=\\S)[^\\n]+', 'gi'), '$1$2$3<secret>')
     // 口座番号（「口座」「普通」「当座」「A/C」「Account No」「IBAN」「SWIFT」のあとの番号）
     .replace(/(口座番号|口座|普通預金|当座預金|普通|当座|A\/C(?:\s*No\.?)?|Account\s*(?:No\.?|Number)?|IBAN|SWIFT(?:\s*code)?|BIC)(\s*[:：#]?\s*)[A-Z0-9][A-Z0-9\- ]{4,}[A-Z0-9]/gi, '$1$2<acct>')
     // カード番号（13〜19 桁）・電話番号（9 桁以上）。ただし B/L・ブッキング・コンテナなどの番号（見出しのすぐ後・英字の頭に続く数字）は残す（2026-12・手がかりを読むため）
     .replace(/(?:\+?\d[\d\-() ]{8,}\d)/g, (m, off: number, all: string) => (m.replace(/\D/g, '').length >= 9 && !shipNoBefore(all.slice(Math.max(0, off - 40), off)) ? '<tel>' : m));
+}
+// 🔑 パスワードの見出しの言葉（伏せ字・パスワードのお知らせのメールの見分けで共通）
+const PW_LABEL = 'パスワード|パスコード|暗証番号|解凍キー|password|passcode|passwd|pass\\s*word|PIN|PW|ログイン\\s*ID|user\\s*id';
+const PW_WORD = /(パスワード|パスコード|暗証番号|解凍キー|password|passcode|passwd|pass\s*word)/i;
+// 見出しだけの行（「【パスワード】」「解凍パスワードをお知らせします。」など）のあとに、値だけの行が来る書き方（PPAP の自動通知に多い）。
+//   見出しの行から 3 行以内の「空白の無い英数字・記号だけの 4〜64 文字の行」を伏せる（2026-12）
+const PW_LATER = /(別途|別便|別メール|別の?メール|後ほど|追って|separately|later|another\s+(e-?)?mail)/i;   // 「パスワードは別途お送りします」の行は見出しにしない
+function maskSecretLines(t: string): string {
+  const ls = t.split('\n');
+  let left = 0;
+  for (let i = 0; i < ls.length; i++) {
+    const l = ls[i].trim();
+    if (!l) continue;
+    if (left > 0 && /^[!-~]{4,64}$/.test(l) && !/^<(url|mail)>$/.test(l) && !/^[-=_*~]+$/.test(l)) { ls[i] = ls[i].replace(l, '<secret>'); left = 0; continue; }
+    if (PW_WORD.test(l)) { left = PW_LATER.test(l) ? 0 : 3; continue; }
+    if (left > 0) left--;
+  }
+  return ls.join('\n');
+}
+// 🔑 パスワードのお知らせのメール（PPAP＝鍵付き ZIP を送り、パスワードを別のメールで送るやり方・2026-12）。
+//   添付が無く、件名か本文に「パスワード」と「お知らせ・送付・解凍・ZIP・添付」などがあるもの。返すのは見つけた言葉（無ければ ''）。
+//   このメールは AI に渡さない（📝 まとめにも使わない）。画面は 🔑 の札
+const PW_NOTICE = /(通知|お知らせ|おしらせ|ご連絡|連絡|送付|お送り|送信|解凍|展開|開封|ZIP|zip|圧縮|添付|ファイル|notice|notification|attached|attachment|file|unzip|extract|open)/i;
+export function pwNotice(subject: unknown, body: unknown, hasFiles: boolean): string {
+  if (hasFiles) return '';
+  const sj = String(subject == null ? '' : subject), bd = String(body == null ? '' : body).slice(0, 4000);
+  const ms = sj.match(PW_WORD);
+  if (ms && PW_NOTICE.test(sj)) return ms[0].slice(0, 20);
+  const head = bd.split('\n').slice(0, 30).join('\n');
+  const mb = head.match(PW_WORD);
+  if (mb && PW_NOTICE.test(head) && (ms || head.replace(/\s+/g, '').length <= 600)) return mb[0].slice(0, 20);
+  return '';
+}
+// 🔒 鍵（パスワード）の付いた ZIP か：中の目録（central directory）か最初の項目の「暗号化」の印（general purpose bit 0）を見る（2026-12・PPAP）
+export function zipEncrypted(buf: unknown): boolean {
+  let u: Uint8Array;
+  if (buf instanceof Uint8Array) u = buf; else if (buf instanceof ArrayBuffer) u = new Uint8Array(buf); else return false;
+  if (u.length < 30 || u[0] !== 0x50 || u[1] !== 0x4b) return false;
+  const u16 = (o: number) => u[o] | (u[o + 1] << 8), u32 = (o: number) => (u[o] | (u[o + 1] << 8) | (u[o + 2] << 16) | (u[o + 3] << 24)) >>> 0;
+  // 終わりの印（EOCD）を後ろから探し、目録の全項目を見る
+  for (let e = u.length - 22; e >= Math.max(0, u.length - 22 - 65535); e--) {
+    if (u[e] === 0x50 && u[e + 1] === 0x4b && u[e + 2] === 0x05 && u[e + 3] === 0x06) {
+      const n = u16(e + 10); let o = u32(e + 16);
+      for (let k = 0; k < n && o + 46 <= u.length; k++) {
+        if (u32(o) !== 0x02014b50) break;
+        if (u16(o + 8) & 1) return true;
+        o += 46 + u16(o + 28) + u16(o + 30) + u16(o + 32);
+      }
+      break;
+    }
+  }
+  // 目録が読めないとき：頭から項目を順に見る（最大 200 項目）
+  let o = 0;
+  for (let k = 0; k < 200 && o + 30 <= u.length && u32(o) === 0x04034b50; k++) {
+    const fl = u16(o + 6);
+    if (fl & 1) return true;
+    if (fl & 8) break;   // 大きさが後ろに書かれる形は、ここで打ち切る
+    o += 30 + u32(o + 18) + u16(o + 26) + u16(o + 28);
+  }
+  return false;
+}
+export function isZipName(n: unknown, type: unknown): boolean {
+  return /\.zip$/i.test(String(n || '')) || /zip/i.test(String(type || ''));
 }
 // 番号の直前の文が「B/L・ブッキング・コンテナ・AWB の見出し」か「英字の頭（MEDU・ONEY など・TEL/FAX は除く）」なら、電話番号として伏せない
 const SHIP_NO_LABEL = /(?:M?B\/?L|HB\/?L|SWB|BKG|BK|BOOKING|AWB|CNTR|CTN|CONTAINER|SEAL|ブッキング|船荷証券|コンテナ|シール)\s*(?:NO\.?|NUMBER|番号|#)?\s*[:：#.]?\s*[A-Z]{0,6}\s*$/i;
@@ -764,6 +828,10 @@ export const MAIL_AI_PROMPT = [
   '  bl＝B/L 番号（MB/L・HB/L・SWB の番号）、bk＝ブッキング番号、vessel＝本船名（船の名前だけ）、voyage＝航海番号、carrier＝船会社（メールの書き方のまま）、containers＝コンテナ番号（英字 4 文字＋数字 7 桁）。',
   '  番号はメールの書き方のまま写す。同じ種類の番号が 2 つ以上あってどれがこの案件のものか分からないときは書かない。<tel> などの札になっている所は書かない。',
   '  leg は往復の案件で往路の話なら out、復路なら back、分からない・往復でないなら空。',
+  '・correction：このメールが、前に送られた連絡（日付・作業の状態など）の打ち間違い・誤りを直す、または取り消すメールか（「訂正」「誤りでした」「失礼しました、正しくは」「先ほどのメールは破棄してください」など）。',
+  '  訂正・取り消しのときだけ is_correction=true にし、quote に根拠の文（本文のまま・80 文字まで）。そうでなければ false（ほかは空）。予定が変わっただけ（変更のお知らせ）は訂正ではない。',
+  '  deadlines には「前の日付が誤り・無効」と書いてある締め切りの type と leg（正しい日付が書いてあれば、それは上の deadlines にも入れる）。',
+  '  steps には「済んだ・送った」などの前の連絡が誤りで、まだ済んでいない作業の id（作業の一覧にあるものだけ）。それぞれ quote に根拠の文。',
   MASK_NOTE,
 ].join('\n');
 export const MAIL_AI_SCHEMA = {
@@ -791,8 +859,17 @@ export const MAIL_AI_SCHEMA = {
       bl: { type: 'string' }, bk: { type: 'string' }, vessel: { type: 'string' }, voyage: { type: 'string' }, carrier: { type: 'string' },
       containers: { type: 'array', items: { type: 'string' } }, leg: { type: 'string', enum: ['out', 'back', ''] },
     }, required: ['bl', 'bk', 'vessel', 'voyage', 'carrier', 'containers', 'leg'], additionalProperties: false },
+    correction: { type: 'object', properties: {
+      is_correction: { type: 'boolean' }, quote: { type: 'string' },
+      deadlines: { type: 'array', items: { type: 'object', properties: {
+        type: { type: 'string', enum: [...AI_DL] }, leg: { type: 'string', enum: ['out', 'back', ''] }, quote: { type: 'string' },
+      }, required: ['type', 'leg', 'quote'], additionalProperties: false } },
+      steps: { type: 'array', items: { type: 'object', properties: {
+        id: { type: 'string' }, quote: { type: 'string' },
+      }, required: ['id', 'quote'], additionalProperties: false } },
+    }, required: ['is_correction', 'quote', 'deadlines', 'steps'], additionalProperties: false },
   },
-  required: ['summary', 'summary_en', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only', 'keys'],
+  required: ['summary', 'summary_en', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only', 'keys', 'correction'],
   additionalProperties: false,
 };
 // 📦 分納の読み分け（2026-12・ユーザーの選択「この案で作る」）
@@ -831,6 +908,7 @@ export const MAIL_AI_FAM_PROMPT = [
   '  全部の分納に共通の話（同じ船にまとめて積む・全体の条件など）は "all"。どれか分からないときは "?"（推測で番号を付けない）。',
   '  作業の一覧（steps の id）は届いた分納のものですが、ほかの分納の同じ名前の作業の話でも、その id で書き出してよい（split で分納を分ける）。',
   '  keys にも split（書き出した番号・船がどの分納のものか。分からなければ "?"）を付ける。',
+  '  correction の deadlines・steps にも split（どの分納の訂正か。分からなければ "?"）を付ける。',
 ].join('\n');
 export function mailAiSchema(fam: boolean): any {
   if (!fam) return MAIL_AI_SCHEMA;
@@ -839,6 +917,7 @@ export function mailAiSchema(fam: boolean): any {
     const it = o.properties[k].items; it.properties.split = { type: 'string' }; it.required.push('split');
   }
   o.properties.keys.properties.split = { type: 'string' }; o.properties.keys.required.push('split');
+  for (const k of ['deadlines', 'steps']) { const it = o.properties.correction.properties[k].items; it.properties.split = { type: 'string' }; it.required.push('split'); }
   return o;
 }
 // AI の split を整える：分納の番号・all・? のどれか（それ以外は ?）
@@ -864,7 +943,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { self: number; ns: number[]; labels: Record<string, string> }): { sum: string; sumEn?: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean; fam?: any } {
+export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { self: number; ns: number[]; labels: Record<string, string> }): { sum: string; sumEn?: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean; fam?: any; fix?: any } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -899,12 +978,30 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], f
   const other = oq ? { why: squash(oc.reason).slice(0, 50), q: oq } : null;
   // 🔢 手がかり（B/L・ブッキング・本船・船会社・コンテナ）。本文に本当にある値だけ（2026-12）
   const keys = cleanMailKeys(o.keys, sentBody, fam ? fam.ns : null);
+  // ↩ 訂正・取り消しのメール（2026-12・打ち間違いの対策）。根拠が本文に無いものは捨てる。
+  //   fix＝{on:1, q, dls:[{k,g,q,sp?}], steps:[{id,q,sp?,l?}]}（画面 js/quote/ops-ai.js が、AI が入れたままの値を元に戻す・人の値には ⚠ の知らせ）
+  const fix = cleanMailFix(o.correction, qOk, ids, fam);
   // 🙏 お礼・了解だけ（書き出すものが何も無いときだけ）
-  const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other && !keys;
+  const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other && !keys && !fix;
   // 🌐 英語の要点（英語で返信するときの「前のやりとり」の 1 行・2026-12）。日本語の文字が混ざっていれば使わない
   const sumEn = squash(o.summary_en).slice(0, 160);
   const en = sumEn && !/[\u3040-\u30ff\u3400-\u9fff]/.test(sumEn) ? sumEn : '';
-  return Object.assign({ sum: squash(o.summary).slice(0, 80) }, en ? { sumEn: en } : {}, { dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, keys ? { keys } : {}, ack ? { ack: true } : {}, fam ? { fam: { self: fam.self, ns: fam.ns.slice() } } : {});
+  return Object.assign({ sum: squash(o.summary).slice(0, 80) }, en ? { sumEn: en } : {}, { dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, keys ? { keys } : {}, ack ? { ack: true } : {}, fix ? { fix } : {}, fam ? { fam: { self: fam.self, ns: fam.ns.slice() } } : {});
+}
+function cleanMailFix(raw: unknown, qOk: (q: unknown) => string, ids: Set<string>, fam?: { self: number; ns: number[]; labels: Record<string, string> }): any {
+  const c = (raw && typeof raw === 'object') ? raw as Record<string, any> : null;
+  if (!c || c.is_correction !== true) return null;
+  const q = qOk(c.quote); if (!q) return null;
+  const seen = new Set<string>();
+  const dls = (Array.isArray(c.deadlines) ? c.deadlines : []).slice(0, 12).map((x: any) => Object.assign({
+    k: (AI_DL as readonly string[]).includes(String(x && x.type)) ? String(x.type) : '', g: x && x.leg === 'back' ? 1 : x && x.leg === 'out' ? 0 : -1, q: qOk(x && x.quote),
+  }, fam ? { sp: famSplitOf(x && x.split, fam.ns) } : {})).filter((x: any) => { const key = x.k + '|' + x.g + (fam ? '|' + x.sp : ''); if (!x.k || !x.q || seen.has(key)) return false; seen.add(key); return true; });
+  const sseen = new Set<string>();
+  const steps = (Array.isArray(c.steps) ? c.steps : []).slice(0, 20).map((x: any) => {
+    const id = String(x && x.id || '');
+    return Object.assign({ id, q: qOk(x && x.quote) }, fam ? { sp: famSplitOf(x && x.split, fam.ns), l: String(fam.labels[id] || '').slice(0, 60) } : {});
+  }).filter((x: any) => { const key = x.id + (fam ? '|' + x.sp : ''); if (!ids.has(x.id) || !x.q || sseen.has(key)) return false; sseen.add(key); return true; });
+  return { on: 1, q, dls, steps };
 }
 // ============================================================
 // 🔢 メールの手がかり（2026-12・ユーザーの選択「5 つとも空なら自動（🤖 印つき）」）
@@ -978,7 +1075,7 @@ const jstMd = (iso: string) => { const d = new Date(new Date(iso).getTime() + 9 
 // 材料にする行（古い順）：{ kind, created_at, body, mail, ai }
 export function summaryUsable(r: any): boolean {
   if (!r) return false;
-  if (r.kind === 'mail') { const a = r.ai || {}; if (a.skip === 'confidential' || a.skip === 'off') return false; if (aiConfidential(r.mail && r.mail.subject, r.body)) return false; }
+  if (r.kind === 'mail') { const a = r.ai || {}; if (a.skip === 'confidential' || a.skip === 'off' || a.skip === 'pw') return false; if (r.mail && r.mail.pw) return false; if (aiConfidential(r.mail && r.mail.subject, r.body)) return false; }
   return r.kind === 'mail' || r.kind === 'note' || r.kind === 'sent';
 }
 // 人が手直ししたまとめ（summary.human）を AI に渡す形にする。無い・空なら ''

@@ -180,15 +180,22 @@
     });
     recSave(o);
     if (total) {
-      S.last = { before, mids, names, n: total, id };
+      S.last = { before, mids, names, n: total, id, after: snapKey() };
       showBar();
       try { document.dispatchEvent(new CustomEvent('mqf:filled', { detail: { id, n: total, mids } })); } catch (_) {}
     }
     return total;
   }
+  // 入れた直後の見積の中身（記録の欄は除く）。［元に戻す］の前に比べ、ボタンでの変更（ステータス・行の追加や並べ替えなど）も
+  //   見つける（文字の入力は下の touch で見ている。以前はボタンの変更まで巻き戻していた・2026-12 意地悪チェック）
+  function snapKey() {
+    if (typeof window.gatherAllData !== 'function') return '';
+    try { const d = window.gatherAllData() || {}; const f = Object.assign({}, d.fields || {}); delete f['qf-mail-fill']; return JSON.stringify([f, d.rows || []]); } catch (_) { return ''; }
+  }
   function undo() {
     const L = S.last; if (!L || L.id !== loadedId()) { hideBar(); return; }
     if (viewMode()) { toast('👁 閲覧中は変更できません', 'info', 2500); return; }
+    if (L.after && snapKey() !== L.after) { L.stale = true; render(); toast('入れたあとにほかの所が変わったため、［元に戻す］は使えません（Ctrl+Z で戻せます）', 'warn', 5000); return; }
     const o = rec();
     if (L.before && typeof window._applyQuoteData === 'function') { try { window._applyQuoteData(L.before); } catch (_) {} }
     L.mids.forEach(mid => { if (!o.undo.includes(mid)) o.undo.push(mid); if (!o.done.includes(mid)) o.done.push(mid); });

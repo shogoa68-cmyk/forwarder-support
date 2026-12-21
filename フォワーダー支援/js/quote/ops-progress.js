@@ -447,7 +447,7 @@
       else if (act === 'ptab') { _cur.ptab = b.dataset.v || 'work'; render(); }
       else if (act === 'addfocus') { const t = $('opmAddIn'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }
       else if (act === 'aiinfo') { const k = b.dataset.kind + ':' + b.dataset.id; _cur.aiOpen = _cur.aiOpen === k ? '' : k; render(); }
-      else if (/^ai(ok|undo|take|drop)$/.test(act)) aiAct(act, b.dataset.kind, b.dataset.id);
+      else if (/^ai(ok|undo|take|drop|wok)$/.test(act)) aiAct(act, b.dataset.kind, b.dataset.id);
       else if (act === 'dueclear') setDue(i, '');
       else if (act === 'dlclear') dlSetDate(i, '');
       else if (act === 'duefocus') { const t = $('opmModal').querySelector('.opm-due[data-i="' + i + '"]'); if (t) { t.focus(); try { t.showPicker(); } catch (e) {} } }
@@ -634,6 +634,7 @@
     const all = allDls(st), ord = dlOrder(st, today, all);
     const ctx = _cur.kind === 'job' ? ctxTargets('job', _cur.jobId, _cur.shipId) : ctxTargets('case', _cur.id);
     const nCand = all.filter(x => !x.virt && dlCandShow(x, dlCand(x, ctx.ts, ctx.dir))).length;
+    const nAi = all.filter(x => !x.virt && x.aic).length, nWarn = all.filter(x => !x.virt && x.aiw).length;
     const rows = ord.map(i => {
       const x = all[i], stt = dlState(st, x, today), lb = stripLeg(x.virt ? x.l : dlLabel(st, x));
       const hot = stt !== 'met' && x.d && x.d <= addDays(today, 1);
@@ -644,7 +645,9 @@
       '<span class="opm-sbox-acts"><button type="button" class="opm-link opm-msi-big" data-opm="ms" title="流れの図（マイルストーン）を大きく見る">⤢ 図</button> ・ ' +
       '<button type="button" class="opm-link opm-dl-edit" data-opm="dltoggle" aria-expanded="' + !!_cur.dlOpen + '" title="締め切りの日付・メモを直す／足す">' + (_cur.dlOpen ? '編集を閉じる' : '編集') + '</button></span></div>' +
       (rows ? '<ol class="opm-plan-l-w">' + rows + '</ol>' : '<p class="opm-sbox-none">まだありません。締め切りや作業の期限に日付を入れると、ここに並びます。</p>') +
-      (nCand ? '<button type="button" class="opm-link opm-plan-cand" data-opm="dltoggle">🛰 COLINS の新しい日付 ' + nCand + '</button>' : '') + '</section>';
+      (nCand ? '<button type="button" class="opm-link opm-plan-cand" data-opm="dltoggle">🛰 COLINS の新しい日付 ' + nCand + '</button>' : '') +
+      (nAi ? '<button type="button" class="opm-link opm-plan-cand is-ai" data-opm="dltoggle" title="メールの日付のうち、人の日付と違う・ほかの日付と合わないため、まだ入れていないもの">🤖 メールの日付の候補 ' + nAi + '</button>' : '') +
+      (nWarn ? '<button type="button" class="opm-link opm-plan-cand is-warn" data-opm="dltoggle" title="訂正・取り消しのメールが来ている締め切り">⚠ 訂正のメール ' + nWarn + '</button>' : '') + '</section>';
   }
   // 作業名の下の小さな字（Design 61：札をやめて 1 行に。担当・締め切りは右の列）
   function stepMeta(x, st) {
@@ -654,6 +657,7 @@
     else if (k === 'irr') b.push('<span class="opm-mt is-irr" title="' + esc('予定外に発生した作業' + (x.ir ? '：' + x.ir : '')) + '">⚠ イレギュラー</span>');
     if (x.ai) b.push(aiTagHtml('s', x));
     if (x.aid && !x.d) b.push(aiTagHtml('due', x));
+    if (x.aiw) b.push(aiwTagHtml('s', x));
     if (x.core && !x.d) b.push('<span class="opm-mt is-core" title="コアポイント：済むまで、それより後の作業はすべて止まります">🏐 ' + esc(ballOf(x, curCustomer())) + '</span>');
     else if (x.core) b.push('<span class="opm-mt" title="コアポイント（済み）">🏐 コアポイント</span>');
     { const w = waitingOn(st, x); if (w.length && !blockedBy(st, x)) b.push('<span class="opm-mt is-pre" title="' + esc('前の作業が済んでから：' + w.map(p => p.l).join('、')) + '">⛓ 待ち：' + esc(w.map(p => stripLeg(p.l)).join('・')) + '</span>'); }
@@ -677,7 +681,7 @@
       (ro || st.s.length < 2 ? '<span class="opm-grip-sp" aria-hidden="true"></span>' : x.d ? '<span class="opm-grip is-auto" title="済んだ作業は一番下にまとめて並びます" aria-label="済んだ作業は下にまとめて並びます">✓</span>' : isAutoStep(x) ? '<span class="opm-grip is-auto" title="期限のある作業は、期限の早い順に自動で並びます（パソコンでは、右の「📅 予定」へドラッグするとつなげます）" aria-label="期限の順に自動で並びます">📅</span>' : '<span class="opm-grip" data-i="' + i + '" title="ドラッグで並べ替え（パソコンでは、右の「📅 予定」へ落とすとつなげます）" aria-hidden="true">⠿</span>') +
       '<button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + x.d + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '">' + (x.d ? '✓' : '') + '</button>' +
       '<div class="opm-step-main"><button type="button" class="opm-step-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="' + (open ? '作業カードを閉じる' : '作業カード（手順・担当・やりとり・リンク・添付）を開く') + '">' + (isNext ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' +
-        stepMeta(x, st) + (x.ai && _cur.aiOpen === 's:' + x.id ? aiPopHtml('s', x, ro) : '') + (x.aid && _cur.aiOpen === 'due:' + x.id ? aiPopHtml('due', x, ro) : '') + '</div>' +
+        stepMeta(x, st) + (x.ai && _cur.aiOpen === 's:' + x.id ? aiPopHtml('s', x, ro) : '') + (x.aid && _cur.aiOpen === 'due:' + x.id ? aiPopHtml('due', x, ro) : '') + (x.aiw && _cur.aiOpen === 'ws:' + x.id ? aiwPopHtml('s', x, ro) : '') + '</div>' +
       '<div class="opm-step-due' + dueCls(x.d ? '' : x.due, today) + (x.due && !x.d && x.due === addDays(today, 1) ? ' is-tmr' : '') + '">' +
         (x.d ? '<span class="opm-dash">—</span>' : '<label class="opm-due-w' + (x.due ? '' : ' is-empty') + '"><span class="opm-due-t">' + (dueTxt ? esc(dueTxt) : '未定') + '</span>' +
           '<input type="date" class="opm-due" data-i="' + i + '" value="' + esc(x.due || '') + '" aria-label="' + esc(x.l) + 'の期限"' + (ro ? ' disabled' : '') + '></label>') +
@@ -799,7 +803,7 @@
     if (sm.core) main += '<button type="button" class="opm-ball-ph" data-opm="card" data-id="' + esc(sm.core.id) + '">🏐 ボールは相手側：<b>' + esc(ballOf(sm.core, curCustomer())) + '</b>' + (sm.blocked ? '<small>（あとの ' + sm.blocked + ' 件が待っています）</small>' : '') + '</button>';
     if (_cur.dlOpen === undefined) {   // COLINS の新しい日付があるとき・前に開いたときは、締め切りの編集を開いて始める
       const ctx = _cur.kind === 'job' ? ctxTargets('job', _cur.jobId, _cur.shipId) : ctxTargets('case', _cur.id);
-      _cur.dlOpen = allDls(st).some(x => !x.virt && (dlCandShow(x, dlCand(x, ctx.ts, ctx.dir)) || x.aic));   // Design 61 段階 3：引き出しは自動では開かない（COLINS・AI の新しい日付があるときだけ）
+      _cur.dlOpen = allDls(st).some(x => !x.virt && (dlCandShow(x, dlCand(x, ctx.ts, ctx.dir)) || x.aic || x.aiw));   // Design 61 段階 3：引き出しは自動では開かない（COLINS・AI の新しい日付があるときだけ）
     }
     main += '<div class="opm-steps-h"><h4 class="opm-sec-h">☑ 作業<small>作業名を押すと、手順・担当・やりとりのカード</small></h4></div>';
     main += '<ol class="opm-steps">' + stepsHtml(st, sm, ro, today) + '</ol>';
@@ -1899,6 +1903,7 @@
     { const cb = blockedBy(st, x); if (cb) b.push('<span class="opm-b opm-b-blk" title="' + esc('コアポイント「' + cb.l + '」が済むまで止まっています') + '">⛔ 止まっています：「' + esc(stripLeg(cb.l)) + '」待ち</span>'); }
     if (x.who) b.push('<span class="opm-b opm-b-who" title="担当">👤 ' + esc(nameOf(x.who)) + '</span>');
     if (x.ai) b.push(aiTagHtml('s', x));
+    if (x.aiw) b.push(aiwTagHtml('s', x));
     { const w = waitingOn(st, x); if (w.length) b.push('<span class="opm-b opm-b-pre" title="' + esc('前の作業が済んでから：' + w.map(p => p.l).join('、')) + '">⛓ 待ち：' + esc(w.map(p => stripLeg(p.l)).join('・')) + '</span>'); }
     if (!x.d && x.w === 'doing') b.push('<span class="opm-b opm-b-doing">作業中</span>');
     if (!x.d && x.w === 'wait') b.push('<span class="opm-b opm-b-wait" title="返事待ち">⏳ 返事待ち' + (x.wn ? '：' + esc(x.wn) : '') + '</span>');
@@ -2275,7 +2280,7 @@
       const linked = (st.s || []).filter(s => s.dk === x.id);
       const grip = ro ? '' : (x.d ? '<span class="opm-grip is-auto" title="日付のある締め切りは、日付の早い順に自動で並びます" aria-hidden="true">📅</span>'
         : (manualN > 1 ? '<span class="opm-grip" data-kind="dl" title="ドラッグで並べ替え（日付のない締め切り）" aria-hidden="true">⠿</span>' : '<span class="opm-grip is-auto" aria-hidden="true"></span>'));
-      return '<div class="opm-dl-row is-' + state + '" data-dl="' + esc(x.id) + '">' + grip + '<span class="opm-dl-l">' + esc(dlLabel(st, x)) + (x.ai ? aiTagHtml('dl', x) : '') + '</span>' +
+      return '<div class="opm-dl-row is-' + state + '" data-dl="' + esc(x.id) + '">' + grip + '<span class="opm-dl-l">' + esc(dlLabel(st, x)) + (x.ai ? aiTagHtml('dl', x) : '') + (x.aiw ? aiwTagHtml('dl', x) : '') + (x.aic && !x.d ? '<span class="opm-ai-tag is-odd" title="メールの日付を、まだ入れていません（下の候補から選べます）">🤖 候補</span>' : '') + '</span>' +
         dateIn('opm-dl-d', i, x.d, dlLabel(st, x) + 'の日付', dis) +
         '<span class="opm-dl-st">' + dlRemain(x, state, today) + '</span>' +
         (linked.length ? '<span class="opm-dl-link" title="つないだ作業">→ ' + linked.map(s => esc(stripLeg(s.l)) + (s.d ? ' ✓' : '')).join('、') + '</span>'
@@ -2285,7 +2290,7 @@
           '<div class="opm-menu" role="menu" hidden>' + (linked.length ? '' : '<label class="opm-dl-okw" role="menuitemcheckbox"><input type="checkbox" class="opm-dl-ok" data-i="' + i + '"' + (x.ok ? ' checked' : '') + dis + '> 済みにする</label>') +
           (x.d ? '<button type="button" role="menuitem" data-opm="dlclear" data-i="' + i + '">日付を消す（未定にする）</button>' : '') +
           '<button type="button" role="menuitem" class="is-danger opm-dl-x" data-opm="dldel" data-i="' + i + '">削除</button></div></div>') +
-        (x.ai && _cur.aiOpen === 'dl:' + x.id ? aiPopHtml('dl', x, ro) : '') + (x.aic ? aiCandHtml(x, ro) : '') +
+        (x.ai && _cur.aiOpen === 'dl:' + x.id ? aiPopHtml('dl', x, ro) : '') + (x.aiw && _cur.aiOpen === 'wdl:' + x.id ? aiwPopHtml('dl', x, ro) : '') + (x.aic ? aiCandHtml(x, ro) : '') +
         (() => { const c = dlCand(x, ctx.ts, ctx.dir);
           if (dlCandShow(x, c)) return '<div class="opm-dl-cand"><span>🛰 ' + (x.d ? 'COLINS の日付が違います：<b>' + md(c.ymd) + '</b>（いまは ' + md(x.d) + '）' : 'COLINS に日付があります：<b>' + md(c.ymd) + '</b>') + '<small>' + esc(c.src) + '</small></span>' +
             (ro ? '' : '<button type="button" class="opm-btn" data-opm="dlapply" data-i="' + i + '" data-v="' + c.ymd + '">反映する</button><button type="button" class="opm-link" data-opm="dlignore" data-i="' + i + '" data-v="' + c.ymd + '">このままにする</button>') + '</div>';
@@ -5313,8 +5318,23 @@
   }
   function aiCandHtml(x, ro) {
     const c = x.aic;
-    return '<div class="opm-dl-cand is-ai"><span>🤖 メールでは <b>' + md(c.d) + '</b>（いまは ' + md(x.d) + '）<small>「' + esc(c.q || '') + '」' + (c.f ? ' — ' + esc(c.f) : '') + '</small></span>' +
+    return '<div class="opm-dl-cand is-ai' + (c.why ? ' is-odd' : '') + '"><span>🤖 メールでは <b>' + md(c.d) + '</b>（いまは ' + (x.d ? md(x.d) : '未定') + '）' +
+      (c.why ? '<em class="opm-ai-why">⚠ ' + esc(c.why) + '。打ち間違いかもしれないため、まだ入れていません</em>' : '') +
+      '<small>「' + esc(c.q || '') + '」' + (c.f ? ' — ' + esc(c.f) : '') + '</small></span>' +
       (ro ? '' : '<button type="button" class="opm-btn" data-opm="aitake" data-kind="dl" data-id="' + esc(x.id) + '">こちらにする</button><button type="button" class="opm-link" data-opm="aidrop" data-kind="dl" data-id="' + esc(x.id) + '">このままにする</button>') + '</div>';
+  }
+  // ⚠ 訂正のメールの知らせ（人が入れた・確かめた値に、訂正・取り消しのメールが来た・js/quote/ops-ai.js の x.aiw）
+  function aiwTagHtml(kind, x) {
+    const t = x.aiw || {};
+    return '<button type="button" class="opm-ai-tag is-warn" data-opm="aiinfo" data-kind="w' + kind + '" data-id="' + esc(x.id) + '" title="' + esc('訂正・取り消しのメールが来ています' + (t.f ? '（' + t.f + '）' : '') + '：押すと内容') + '">⚠ 訂正のメール</button>';
+  }
+  function aiwPopHtml(kind, x, ro) {
+    const t = x.aiw || {};
+    return '<div class="opm-ai-pop is-warn" role="note"><b>⚠ 訂正・取り消しのメールが来ています。' + (kind === 'dl' ? '日付（' + (x.d ? md(x.d) : '未定') + '）' : '作業の状態') + 'が合っているか確かめてください</b>' +
+      (t.q ? '<blockquote class="opm-ai-q">「' + esc(t.q) + '」</blockquote>' : '') +
+      '<small>' + esc([t.f, aiWhen(t.at), t.s ? '件名：' + t.s : ''].filter(Boolean).join(' ・ ')) + '</small>' +
+      '<small>人が入れた（確かめた）' + (kind === 'dl' ? '日付' : '状態') + 'なので、自動では変えていません。違っていたら直してください。</small>' +
+      (ro ? '' : '<span class="opm-ai-acts"><button type="button" class="opm-btn opm-btn-pri" data-opm="aiwok" data-kind="' + kind + '" data-id="' + esc(x.id) + '">✓ 確かめた</button></span>') + '</div>';
   }
   function aiAct(act, kind, id) {
     if (readOnly() || !OA()) return;
@@ -5325,6 +5345,7 @@
     else if (act === 'aiundo') { ok = OA().undo(st, kind, id); msg = '↩ 業務：AI がメールから入れた「' + name + '」を元に戻しました'; }
     else if (act === 'aitake') { ok = OA().takeCand(st, id); const x = dlOf(st).find(e => e.id === id); msg = x ? '📅 業務：' + dlLabel(st, x) + ' を ' + md(x.d) + ' に（🤖 メールの日付を反映）' : ''; }
     else if (act === 'aidrop') { ok = OA().dropCand(st, id); }
+    else if (act === 'aiwok') { ok = OA().warnOk(st, kind, id); }
     _cur.aiOpen = '';
     if (ok) commit(msg); else render();
   }
@@ -5413,7 +5434,8 @@
     let n = 0;
     for (const p of todo) {
       const m = mem.find(x => x.data.split === p.n);
-      try { n += await aiApplyRow(Object.assign({}, row, { id: p.id, ai: Object.assign({}, row.ai, { dls: p.dls, steps: p.steps }) }), force, { kind: 'j', id: m.id, shipId: '', j: m }); } catch (e) { /* 次の分納へ */ }
+      const fx = row.ai && row.ai.fix && row.ai.fix.on ? { fix: { on: 1, q: row.ai.fix.q, dls: p.fdls || [], steps: p.fsteps || [] } } : { fix: null };
+      try { n += await aiApplyRow(Object.assign({}, row, { id: p.id, ai: Object.assign({}, row.ai, { dls: p.dls, steps: p.steps }, fx) }), force, { kind: 'j', id: m.id, shipId: '', j: m }); } catch (e) { /* 次の分納へ */ }
     }
     return n;
   }
@@ -5446,7 +5468,7 @@
       const rows = await aiLoad(); if (!rows) return;
       AIM.rows = rows;
       for (const row of rows) {
-        const a = row.ai || {}; if (!(a.dls && a.dls.length) && !(a.steps && a.steps.length)) continue;
+        const a = row.ai || {}; if (!(a.dls && a.dls.length) && !(a.steps && a.steps.length) && !(a.fix && a.fix.on)) continue;
         if (!aiAutoOk(row)) continue;   // だれか分からない・送信元を確かめられないメールは、チャットの［反映する］で
         const t = aiTargetOf(row.target); if (!t) continue;
         if (a.fam && t.kind === 'j') {   // 📦 分納の読み分け
@@ -5785,6 +5807,14 @@
   // そのメールを、もう案件に入れたか（チャットの表示用）
   // 返り値：true＝入れた／false＝まだ（入れている途中）／'lock'＝ほかの人が編集中で入れられない／'err'＝入れられなかった／
   //   'none'＝入れる先が無い（受注前の見積・作業カードが無い・一覧をまだ読んでいない）
+  // ⚠ そのメールの日付のうち、おかしな日付として候補にとどめたものの数（チャットの表示に・2026-12）
+  window.opsAiOdd = function (target, chatId) {
+    const t = aiTargetOf(target); if (!t) return 0;
+    const st = isOpenTarget(t) ? _cur.st : t.kind === 'q' ? savedOf(t.r) : (t.shipId ? ((t.j.data.ships || []).find(x => x.id === t.shipId) || {}).st : t.j.data.st);
+    const sts = [st].concat(t.kind === 'j' && !t.shipId ? famMembers(t.j).map(m => m.data.st) : []);
+    let n = 0; sts.forEach(x => { if (x && Array.isArray(x.dl)) n += x.dl.filter(d => d && d.aic && d.aic.why && d.aic.c === chatId).length; });
+    return n;
+  };
   window.opsAiApplied = function (target, chatId) {
     const t = aiTargetOf(target); if (!t) return (rowsAll().length || JOBS.list.length) ? 'none' : false;
     const st = isOpenTarget(t) ? _cur.st : t.kind === 'q' ? savedOf(t.r) : (t.shipId ? ((t.j.data.ships || []).find(x => x.id === t.shipId) || {}).st : t.j.data.st);
@@ -6061,7 +6091,20 @@
   // 案件の画面を開く（✉ 新着の一覧の［📂 案件を開く］から）：q:<見積 id>＝見積の入力画面、j:<進行 id>[:<便 id>]＝進行管理タブの進行カード
   window.opsOpenTarget = async function (target) {
     const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
-    if (m[1] === 'q') { openQuote(encodeURIComponent(m[2])); return true; }
+    if (m[1] === 'q') {
+      // 受注して進行中の見積は、進行管理タブを開いてその案件の作業の進み具合へ（2026-12・ユーザー「進行中の案件なら進行管理の画面へ」）。
+      //   受注前の見積（見積だけの段階）は今までどおり見積の入力画面
+      if (!rowById(m[2]) && typeof window.cloudListPresets === 'function') { try { await window.cloudListPresets(); } catch (e) { /* 見つからなければ見積の画面へ */ } }
+      const r = rowById(m[2]);
+      if (r && isTarget(r)) {
+        if (_cur) close();
+        const btn = document.querySelector('.cat-btn[aria-controls="tab-ops"]');
+        if (typeof window.switchCategory === 'function') window.switchCategory('ops', btn);
+        opsOpen(encodeURIComponent(m[2]));
+        return true;
+      }
+      openQuote(encodeURIComponent(m[2])); return true;
+    }
     if (!jobById(m[2])) { try { await loadJobs(true); } catch (e) { /* 下で知らせる */ } }
     if (!jobById(m[2])) { toast('⚠️ 進行が見つかりません（消されたか、見る権限がありません）', 'warn'); return false; }
     if (_cur) close();
@@ -6069,6 +6112,12 @@
     if (typeof window.switchCategory === 'function') window.switchCategory('ops', btn);
     openJobFromList(encodeURIComponent(m[2]));   // 基本情報は作ったときだけ。あとは作業の進み具合から（⚙ で基本情報）
     return true;
+  };
+  // ［📂 案件を開く］の行き先が進行管理か（受注して進行中の見積・進行）。ボタンの説明の文に使う
+  window.opsTargetGoesOps = function (target) {
+    const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
+    if (m[1] === 'j') return true;
+    const r = rowById(m[2]); return !!(r && isTarget(r));
   };
   // その案件の画面がもう開いているか（案件のチャットの［📂 案件を開く］：開いていれば、チャットを閉じて戻るだけ・2026-12）
   window.opsTargetIsOpen = function (target) {
@@ -6106,6 +6155,7 @@
   window.opsCreateJob = openCreate;
   window.opsReloadJobs = () => loadJobs(true);
   window.opsLoadJobs = () => loadJobs(false);
+  window.opsJobsAll = () => JOBS.list.slice();   // 読み込み済みの進行（shipment-history.js が便・分納ごとの基幹 REF# で見積とつなぐのに使う）
   // 🪪 お客様カード（2026-12）：そのお客様の進行（見積から始めた案件・見積なしの進行）の数・期限切れの作業・イレギュラーの作業
   //   読み込み済みのものだけで数える（JOBS がまだなら null）。名前は別名もふくめて同じかどうかで見る。
   window.opsCustomerSummary = function (name) {

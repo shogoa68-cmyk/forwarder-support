@@ -62,6 +62,19 @@ eq(L.splitMoveMail({ from: 'a@b.jp' }, 'q:x', 'me@x.jp', 'T').splitMove, { from:
   ok(!('sp' in L.cleanMailAi({ summary: 's', deadlines: [{ type: 'eta', leg: '', date: '2027-01-05', time: '', quote: '全体の ETA は 1/5 です。' }], steps: [], changes: [] }, bd, []).dls[0]), '分納の読み分け：分納でなければ sp を付けない');
   ok(/<splits>/.test(L.mailAiInput({ today: '2026-12-13', subject: 'x', fromName: 'y', fromTeam: false, body: 'b', steps: [], two: false, fam: fb })) && /split/.test(L.MAIL_AI_FAM_PROMPT), '分納の読み分け：AI に渡す文に <splits>');
 }
+{ // ↩ 訂正・取り消しのメール（2026-12・打ち間違いの対策）
+  const bd = '先ほどのメールで CY カットを 12/18 とお伝えしましたが誤りでした。正しくは 12/28 です。SI はまだ受け取っていませんでした。';
+  const nu = { level: 'normal', reason: '', by: '', quote: '' }, no2 = { likely: false, reason: '', quote: '' };
+  const base = { summary: 's', deadlines: [{ type: 'cy_cut', leg: '', date: '2026-12-28', time: '', quote: '正しくは 12/28 です。' }], steps: [], changes: [], urgent: nu, other_case: no2, thanks_only: true };
+  const f = L.cleanMailAi(Object.assign({}, base, { correction: { is_correction: true, quote: '誤りでした。', deadlines: [{ type: 'cy_cut', leg: '', quote: '誤りでした。' }, { type: 'nope', leg: '', quote: '誤りでした。' }, { type: 'etd', leg: '', quote: '本文に無い文' }],
+    steps: [{ id: 'si', quote: 'SI はまだ受け取っていませんでした。' }, { id: 'zz', quote: 'SI はまだ受け取っていませんでした。' }] } }), bd, ['si']);
+  ok(f.fix && f.fix.on === 1 && f.fix.dls.map(x => x.k).join() === 'cy_cut' && f.fix.steps.map(x => x.id).join() === 'si' && !f.ack, '訂正：根拠が本文にある・決まった種類・一覧の作業だけ残す（お礼だけにはしない）', f.fix);
+  ok(!('fix' in L.cleanMailAi(Object.assign({}, base, { correction: { is_correction: false, quote: '', deadlines: [], steps: [] } }), bd, ['si'])), '訂正でなければ fix を付けない');
+  ok(!('fix' in L.cleanMailAi(Object.assign({}, base, { correction: { is_correction: true, quote: '本文に無い文', deadlines: [], steps: [] } }), bd, ['si'])), '訂正：根拠が本文に無ければ捨てる');
+  const ff = L.cleanMailAi(Object.assign({}, base, { correction: { is_correction: true, quote: '誤りでした。', deadlines: [{ type: 'cy_cut', leg: '', quote: '誤りでした。', split: '2' }], steps: [] } }), bd, ['si'], { self: 1, ns: [1, 2], labels: {} });
+  ok(ff.fix.dls[0].sp === '2', '訂正：分納の番号も付ける', ff.fix);
+  ok(L.MAIL_AI_SCHEMA.required.includes('correction') && L.mailAiSchema(true).properties.correction.properties.deadlines.items.required.includes('split') && !L.MAIL_AI_SCHEMA.properties.correction.properties.deadlines.items.properties.split && /correction/.test(L.MAIL_AI_PROMPT), '訂正：AI の出力の形・指示に correction（分納のときだけ split）');
+}
 eq(L.normAddr('"山田" <Yamada@Cust.CO.JP>'), 'yamada@cust.co.jp', 'アドレスをそろえる');
 {
   const SIG = '\n--\n株式会社シーブリッジ  営業部\n山田 太郎\nTEL 03-1111-2222\n';
@@ -286,6 +299,33 @@ eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
   eq(L.maskForAi('振込先 三井銀行 普通 1234567\nA/C No. 0012-345678\nIBAN: GB33BUKB20201555555555'), '振込先 三井銀行 普通 <acct>\nA/C No. <acct>\nIBAN: <acct>', 'AI：口座番号を伏せる');
   eq(L.maskForAi('パスワード：Abc!2345 です\nPIN: 9876\nCY カット 12/18 17:00'), 'パスワード：<secret>\nPIN: <secret>\nCY カット 12/18 17:00', 'AI：パスワード・PIN を伏せる（締め切りは残す）');
   eq(L.maskForAi('カード 4111 1111 1111 1111'), 'カード <tel>', 'AI：カード番号を伏せる');
+  { // 🔑 PPAP（鍵付き ZIP＋パスワードを別のメールで・2026-12）
+    eq(L.maskForAi('【パスワード】\nAb12cd34'), '【パスワード】\n<secret>', 'PPAP：見出しの次の行の値を伏せる');
+    eq(L.maskForAi('添付ファイルのパスワードをお知らせします。\n\nAb12cd34\n'), '添付ファイルのパスワードをお知らせします。\n\n<secret>\n', 'PPAP：お知らせの数行下の値だけの行を伏せる');
+    eq(L.maskForAi('解凍パスワード Ab12cd34'), '解凍パスワード <secret>', 'PPAP：区切りが空白だけでも伏せる');
+    eq(L.maskForAi('【パスワード】 Ab12cd34'), '【パスワード】 <secret>', 'PPAP：かっこの見出しのあと');
+    eq(L.maskForAi('[Password]\nXy9#kk'), '[Password]\n<secret>', 'PPAP：英語の見出し');
+    eq(L.maskForAi('SHIPPING SCHEDULE 12/18\nPINK BOX 3'), 'SHIPPING SCHEDULE 12/18\nPINK BOX 3', 'PPAP：英単語の中の PIN・PW では伏せない');
+    eq(L.maskForAi('パスワードは別途お送りします\nよろしくお願いします\nMEDU1234567'), 'パスワードは<secret>\nよろしくお願いします\nMEDU1234567', 'PPAP：「別途お送りします」の後の番号は伏せない');
+    eq(L.pwNotice('【パスワード通知】見積書.zip', '', false), 'パスワード', 'PPAP：件名でお知らせと分かる');
+    eq(L.pwNotice('Re: ブッキング', 'お世話になります。\n先ほどのファイルのパスワードです。\nAb12cd34', false), 'パスワード', 'PPAP：短い本文でお知らせと分かる');
+    eq(L.pwNotice('Password for the attached file', 'Xy9#kk', false), 'Password', 'PPAP：英語の件名');
+    eq(L.pwNotice('Re: ブッキング', 'パスワードは別途お送りします', true), '', 'PPAP：添付のあるメール（ZIP の方）はお知らせにしない');
+    eq(L.pwNotice('CY カット', 'CY 12/18 です', false), '', 'PPAP：パスワードの話が無ければ違う');
+    eq(L.pwNotice('Re: ログインできません', 'システムのパスワードを忘れました。' + 'x'.repeat(700), false), '', 'PPAP：長い本文で件名に無ければ違う');
+    const enc = Buffer.from('UEsDBAoAAAAAAPatlF0AAAAAAAAAAAAAAAACABwAZC9VVAkAA/9MKGv/TChrdXgLAAEEAAAAAAQAAAAAUEsDBAoACQAAAPatlF0fCOpGDgAAAAIAAAAHABwAZC9iLnR4dFVUCQAD/0woa/9MKGt1eAsAAQQAAAAABAAAAABjgxPORxSxeKXiRF/waFBLBwgfCOpGDgAAAAIAAABQSwMECgAJAAAA9q2UXSAwOjYSAAAABgAAAAUAHABhLnR4dFVUCQAD/0woa/9MKGt1eAsAAQQAAAAABAAAAADgvtiqH7irpMVaa2BOs6dDRZZQSwcIIDA6NhIAAAAGAAAAUEsBAh4DCgAAAAAA9q2UXQAAAAAAAAAAAAAAAAIAGAAAAAAAAAAQAO1BAAAAAGQvVVQFAAP/TChrdXgLAAEEAAAAAAQAAAAAUEsBAh4DCgAJAAAA9q2UXR8I6kYOAAAAAgAAAAcAGAAAAAAAAQAAAKSBPAAAAGQvYi50eHRVVAUAA/9MKGt1eAsAAQQAAAAABAAAAABQSwECHgMKAAkAAAD2rZRdIDA6NhIAAAAGAAAABQAYAAAAAAABAAAApIGbAAAAYS50eHRVVAUAA/9MKGt1eAsAAQQAAAAABAAAAABQSwUGAAAAAAMAAwDgAAAA/AAAAAAA', 'base64'), plain = Buffer.from('UEsDBAoAAAAAAPatlF0gMDo2BgAAAAYAAAAFABwAYS50eHRVVAkAA/9MKGv/TChrdXgLAAEEAAAAAAQAAAAAaGVsbG8KUEsDBAoAAAAAAPatlF0fCOpGAgAAAAIAAAAHABwAZC9iLnR4dFVUCQAD/0woa/9MKGt1eAsAAQQAAAAABAAAAAB4ClBLAQIeAwoAAAAAAPatlF0gMDo2BgAAAAYAAAAFABgAAAAAAAEAAACkgQAAAABhLnR4dFVUBQAD/0woa3V4CwABBAAAAAAEAAAAAFBLAQIeAwoAAAAAAPatlF0fCOpGAgAAAAIAAAAHABgAAAAAAAEAAACkgUUAAABkL2IudHh0VVQFAAP/TChrdXgLAAEEAAAAAAQAAAAAUEsFBgAAAAACAAIAmAAAAIgAAAAAAA==', 'base64');
+    ok(L.zipEncrypted(new Uint8Array(enc)) === true, 'PPAP：鍵付き ZIP を見分ける（先頭がフォルダーでも）');
+    ok(L.zipEncrypted(new Uint8Array(plain)) === false, 'PPAP：鍵の無い ZIP は違う');
+    ok(L.zipEncrypted(new Uint8Array(enc).buffer.slice(0)) === true, 'PPAP：ArrayBuffer でも');
+    ok(L.zipEncrypted(new Uint8Array([1, 2, 3])) === false && L.zipEncrypted(null) === false, 'PPAP：ZIP でないものは違う');
+    { const cut = new Uint8Array(enc.subarray(0, 120)); ok(L.zipEncrypted(cut) === true, 'PPAP：目録が欠けても頭の項目で見分ける'); }
+    ok(L.isZipName('見積.ZIP', '') && L.isZipName('x', 'application/x-zip-compressed') && !L.isZipName('a.pdf', 'application/pdf'), 'PPAP：ZIP の名前・種類');
+    const row = L.buildMailRow({ target: 'j:x', parsed: { from: { address: 'a@b.jp' }, subject: '【パスワード通知】', text: 'パスワード：Ab12cd34' }, envFrom: 'a@b.jp', known: true, files: [], skipped: [], trunc: false, nowIso: '2026-12-20T00:00:00Z' });
+    ok(row.mail.pw && row.mail.pw.w === 'パスワード', 'PPAP：パスワードのお知らせに印 pw');
+    const row2 = L.buildMailRow({ target: 'j:x', parsed: { from: { address: 'a@b.jp' }, subject: '【パスワード通知】', text: 'x' }, envFrom: 'a@b.jp', known: true, files: [{ n: 'a.zip', enc: 1 }], skipped: [], trunc: false, nowIso: '2026-12-20T00:00:00Z' });
+    ok(!row2.mail.pw, 'PPAP：添付のあるメールには印を付けない');
+    ok(!L.summaryUsable({ kind: 'mail', mail: { pw: { w: 'パスワード' } }, ai: {} }) && !L.summaryUsable({ kind: 'mail', mail: {}, ai: { skip: 'pw' } }), 'PPAP：パスワードのお知らせは 📝 まとめに使わない');
+  }
   ok(L.aiConfidential('【社外秘】価格改定のご案内', '') && L.aiConfidential('Confidential: rates', '') && L.aiConfidential('Re: ブッキング', '本日の件\n【機密情報】\n…'), 'AI：機密の印（件名・本文の括弧つき）を見つける');
   ok(!L.aiConfidential('Re: ブッキング', 'This e-mail is confidential and intended solely for the addressee.'), 'AI：署名の定型の注意書きでは止めない');
   eq(L.openSteps({ s: [{ id: 'a', l: 'ブッキング' }, { id: 'b', l: '済み', d: true }] }), [{ id: 'a', l: 'ブッキング' }], 'AI：まだ済んでいない作業だけ見せる');
@@ -599,6 +639,19 @@ else {
     ok(!!sumCall && /要点：ブッキング確定/.test(sumCall.messages[0].content[0].text) && !/yamada@cust\.jp/.test(sumCall.messages[0].content[0].text), 'まとめ：材料は 1 通ごとの要点（アドレスは渡さない）');
     ok(!!sumCall && /メール（社外（cust\.jp）[）・]/.test(sumCall.messages[0].content[0].text) && !/山田/.test(sumCall.messages[0].content[0].text), 'まとめ：差出人は札で渡す（2026-12）', sumCall && sumCall.messages[0].content[0].text);
     ok(logs.some((l) => /"event":"mail_summary"/.test(l)), 'まとめ：記録は件数と量だけ');
+    { // 🔑 PPAP：鍵付き ZIP のメール＋パスワードのお知らせのメール（2026-12）
+      const zipRaw = ['From: yamada@cust.jp', 'To: tanaka@x.jp', 'Cc: c-aiaiai1234@fwd-mail.com', 'Subject: 書類送付', 'Message-ID: <z1@cust.jp>', 'Date: Wed, 9 Dec 2026 11:00:00 +0900', 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary=b', '',
+        '--b', 'Content-Type: text/plain; charset=utf-8', '', '書類をお送りします。パスワードは別途お送りします。', '',
+        '--b', 'Content-Type: application/zip; name="docs.zip"', 'Content-Disposition: attachment; filename="docs.zip"', 'Content-Transfer-Encoding: base64', '', 'UEsDBAoAAAAAAPatlF0AAAAAAAAAAAAAAAACABwAZC9VVAkAA/9MKGv/TChrdXgLAAEEAAAAAAQAAAAAUEsDBAoACQAAAPatlF0fCOpGDgAAAAIAAAAHABwAZC9iLnR4dFVUCQAD/0woa/9MKGt1eAsAAQQAAAAABAAAAABjgxPORxSxeKXiRF/waFBLBwgfCOpGDgAAAAIAAABQSwMECgAJAAAA9q2UXSAwOjYSAAAABgAAAAUAHABhLnR4dFVUCQAD/0woa/9MKGt1eAsAAQQAAAAABAAAAADgvtiqH7irpMVaa2BOs6dDRZZQSwcIIDA6NhIAAAAGAAAAUEsBAh4DCgAAAAAA9q2UXQAAAAAAAAAAAAAAAAIAGAAAAAAAAAAQAO1BAAAAAGQvVVQFAAP/TChrdXgLAAEEAAAAAAQAAAAAUEsBAh4DCgAJAAAA9q2UXR8I6kYOAAAAAgAAAAcAGAAAAAAAAQAAAKSBPAAAAGQvYi50eHRVVAUAA/9MKGt1eAsAAQQAAAAABAAAAABQSwECHgMKAAkAAAD2rZRdIDA6NhIAAAAGAAAABQAYAAAAAAABAAAApIGbAAAAYS50eHRVVAUAA/9MKGt1eAsAAQQAAAAABAAAAABQSwUGAAAAAAMAAwDgAAAA/AAAAAAA', '--b--', ''].join('\r\n');
+      await send(hA, { to: 'c-aiaiai1234@fwd-mail.com', from: 'yamada@cust.jp', raw: zipRaw });
+      const z = dbA.ops_chat.find((x) => x.mid === '<z1@cust.jp>') || { mail: {} };
+      ok((z.mail.files || []).length === 1 && z.mail.files[0].enc === 1 && !z.mail.pw, 'PPAP：鍵付き ZIP に印 enc（ZIP のメールはお知らせにしない）', z.mail.files);
+      const n0 = (dbA.aiCalls || []).length;
+      await send(hA, { to: 'c-aiaiai1234@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', to: 'tanaka@x.jp', cc: 'c-aiaiai1234@fwd-mail.com', mid: 'z2', subject: '【パスワード通知】書類送付', text: '【パスワード】\nQw7#zz91' }).replace(/--b\r\nContent-Type: application\/pdf[\s\S]*?(?=--b--)/, '') });
+      const pwRow = dbA.ops_chat.find((x) => x.mid === '<z2@cust.jp>') || { mail: {} };
+      ok(pwRow.mail.pw && pwRow.ai && pwRow.ai.skip === 'pw', 'PPAP：パスワードのお知らせは AI に渡さず、印だけ書く', [pwRow.mail.pw, pwRow.ai]);
+      ok(!(dbA.aiCalls || []).slice(n0).some((r) => JSON.stringify(r).includes('Qw7#zz91')), 'PPAP：パスワードは AI（まとめも）に送られない');
+    }
     // ［まとめを作る］（画面から・JSON）：ログイン中のチームのメンバーだけ
     const post = (hh, body, tok) => hh(new Request('https://x.supabase.co/functions/v1/ops-mail-in', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json', origin: 'http://localhost:8080' }, tok ? { authorization: 'Bearer ' + tok } : {}), body: JSON.stringify(body) }));
     let rs = await post(load(dbA, { ai: () => ({}) }), { op: 'summary', target: 'q:P1' }, '');

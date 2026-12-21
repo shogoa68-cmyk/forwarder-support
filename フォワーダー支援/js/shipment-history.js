@@ -134,6 +134,11 @@
     let y, m, d, x;
     if ((x = s.match(/^(\d{4})(\d{2})(\d{2})(?:\.0+)?$/))) [y, m, d] = [+x[1], +x[2], +x[3]];
     else if ((x = s.match(/^(\d{4})[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})/))) [y, m, d] = [+x[1], +x[2], +x[3]];
+    else if ((x = s.match(/^(\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?:\s|$)/))) [y, m, d] = [2000 + +x[1], +x[2], +x[3]];   // 年 2 けた（25/02/14＝2025 年）
+    else if ((x = s.match(/^(令和|R|平成|H)\s*(\d{1,2}|元)[\/\-.年](\d{1,2})[\/\-.月](\d{1,2})/i))) {   // 和暦（R7.2.14・令和7年2月14日・H31/4/30）
+      const e = x[2] === '元' ? 1 : +x[2];
+      [y, m, d] = [(/^(令和|R)$/i.test(x[1]) ? 2018 : 1988) + e, +x[3], +x[4]];
+    }
     else if (/^\d{5}(\.\d+)?$/.test(s)) { const t = new Date(Date.UTC(1899, 11, 30) + Math.floor(+s) * 864e5); [y, m, d] = [t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()]; }   // エクセルの日付の数
     else return null;
     const t = new Date(Date.UTC(y, m - 1, d));
@@ -181,11 +186,16 @@
     rows.forEach((r, ix) => {
       const line = ix + 2;
       const job = clean(g(r, 'job_no')).toUpperCase();
-      if (!job || !/\d/.test(job)) { skipped.push({ line, job, why: job ? '合計・見出しの行（job# に数字がない）' : 'job# が空' }); return; }
+      // 合計・見出しの行は飛ばす：job# に数字が無い（「Z」）か、日本語などが入っている（「合計 3件」）（2026-12・意地悪チェック）
+      if (!job || !/\d/.test(job) || /[^\x20-\x7e]/.test(job)) { skipped.push({ line, job, why: !job ? 'job# が空' : !/\d/.test(job) ? '合計・見出しの行（job# に数字がない）' : '合計・見出しの行（job# に日本語などが入っている）' }); return; }
       const cs = splitCarrier(g(r, 'carrier'));
       const containers = [];
+      const ctnWarn = [];
       ctn.forEach(c => {
-        const n = parseInt(clean(r[c.n]).replace(/\D/g, ''), 10) || 0;
+        // 本数は頭の数だけ読む（「2本」＝2）。「1.5」のように整数でないときは四捨五入して気になる行に出す（以前は数字以外を消して 15 本になっていた）
+        const nRaw = clean(r[c.n]).replace(/[,，]/g, ''), nm = nRaw.match(/^\d+(?:\.\d+)?/), nf = nm ? parseFloat(nm[0]) : 0;
+        const n = Math.round(nf) || 0;
+        if (nf && nf !== Math.floor(nf)) ctnWarn.push('コンテナの本数「' + nRaw + '」が整数ではありません（' + n + ' 本として入れます）');
         const size = clean(r[c.size]).replace(/['’]|FT|ft/g, ''), type = clean(c.type >= 0 ? r[c.type] : '').toUpperCase();
         if (n > 0 && (size || type)) containers.push({ size, type, n });
       });
@@ -220,6 +230,7 @@
         if (Math.abs(a - b) > 2) warn.push(dLab + ' ' + ymd(d0) + ' が job# の年月（20' + jm[1] + ' 年 ' + (+jm[2]) + ' 月）と離れています');
       }
       if (rec.gw == null && rec.m3 == null) warn.push('重さ・容積が 0（「不明」として入れます）');
+      warn.push(...ctnWarn);
       if (!rec.dir) warn.push('輸出か輸入か分かりません（上で選べます）');
       if (seen.has(job)) { const prev = seen.get(job); skipped.push({ line: prev.line, job, why: 'この CSV の中で同じ job# が後ろにもある（後ろの行を使います）' }); recs.splice(recs.indexOf(prev.rec), 1); }
       const item = { line, rec, warn };
@@ -326,7 +337,9 @@
   const DIR_LABEL = { export: '輸出', import: '輸入' };
   const KIND_LABEL = { dg: '危険品', fire: '消防法' };
   const route = r => [r.pol, r.pod].filter(Boolean).join(' → ');
-  const sameRec = (a, b) => CMP_KEYS.filter(k => !(_noXCol && XKEYS.includes(k))).every(k => JSON.stringify(a[k] == null || (Array.isArray(a[k]) && !a[k].length) ? null : a[k]) === JSON.stringify(b[k] == null || (Array.isArray(b[k]) && !b[k].length) ? null : (k === 'gw' || k === 'm3' || k === 'cw' || k === 'teu' || k === 'ctn_count') ? +b[k] : b[k]));
+  // 比べるときは中の項目の並びをそろえる（保存先の jsonb はコンテナの {size,type,n} を {n,size,type} に並べ替えて返すため・2026-12 意地悪チェック）
+  const stable = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, kk) => { o[kk] = x[kk]; return o; }, {}) : x));
+  const sameRec = (a, b) => CMP_KEYS.filter(k => !(_noXCol && XKEYS.includes(k))).every(k => stable(a[k] == null || (Array.isArray(a[k]) && !a[k].length) ? null : a[k]) === stable(b[k] == null || (Array.isArray(b[k]) && !b[k].length) ? null : (k === 'gw' || k === 'm3' || k === 'cw' || k === 'teu' || k === 'ctn_count') ? +b[k] : b[k]));
 
   // ====================================================================
   // マスター管理のタブ「📥 過去の出荷記録」
@@ -494,14 +507,25 @@
   const qTime = q => dayMs(qFields(q)['qf-date']) || (() => { const t = Date.parse((q && (q.created_at || q.updated_at)) || ''); return isNaN(t) ? 0 : t; })();
   const qValid = q => dayMs(qFields(q)['qf-valid-until']);
   const qIsOld = q => /旧フォーマット取込/.test(String(qFields(q)['qf-tags-data'] || ''));   // old-quote-import.js が付ける案件タグ
-  let _qIdx = null, _qIdxRows = null, _qIdxAt = 0;
+  // 進行（ops_jobs）が持つ基幹 REF#：分納の data.coreId／coreId2、レギュラーの便ごとの ships[].coreId／coreId2（2026-12・意地悪チェック）
+  //   見積の「基幹 REF#」欄に無い番号でも、その進行の元の見積（preset_id）とつなぐ。進行管理をまだ読んでいなければ見積の欄だけ
+  const qJobs = () => { try { return typeof window.opsJobsAll === 'function' ? (window.opsJobsAll() || []) : []; } catch (e) { return []; } };
+  function jobRefs(j) {
+    const d = (j && j.data) || {};
+    const out = [d.coreId, d.coreId2];
+    (Array.isArray(d.ships) ? d.ships : []).forEach(sh => { if (sh) out.push(sh.coreId, sh.coreId2); });
+    return out.map(refKey).filter(Boolean);
+  }
+  let _qIdx = null, _qIdxRows = null, _qIdxJobs = null, _qIdxAt = 0;
   function quoteIndex() {
-    const rows = qRows();
-    if (_qIdx && _qIdxRows === rows.length && Date.now() - _qIdxAt < 3000) return _qIdx;
+    const rows = qRows(), jobs = qJobs();
+    if (_qIdx && _qIdxRows === rows.length && _qIdxJobs === jobs.length && Date.now() - _qIdxAt < 3000) return _qIdx;
     _qIdxAt = Date.now();
-    const byRef = new Map(), byId = new Map();
-    rows.forEach(q => { byId.set(q.id, q); const k = refKey(qFields(q)['qf-core-ref']); if (k && !byRef.has(k)) byRef.set(k, q); });
-    _qIdx = { byRef, byId }; _qIdxRows = rows.length;
+    const byRef = new Map(), byId = new Map(), refsOf = new Map();
+    const addRef = (q, k) => { if (!k) return; if (!byRef.has(k)) byRef.set(k, q); if (!refsOf.has(q.id)) refsOf.set(q.id, new Set()); refsOf.get(q.id).add(k); };
+    rows.forEach(q => { byId.set(q.id, q); addRef(q, refKey(qFields(q)['qf-core-ref'])); });
+    jobs.forEach(j => { const q = j && j.preset_id ? byId.get(j.preset_id) : null; if (q) jobRefs(j).forEach(k => addRef(q, k)); });
+    _qIdx = { byRef, byId, refsOf }; _qIdxRows = rows.length; _qIdxJobs = jobs.length;
     return _qIdx;
   }
   // 出荷記録 → つながった見積 { q, how: 'hand'|'auto' }（見積が見つからない手のつなぎは q=null）
@@ -521,8 +545,10 @@
       const add = (m, k, r) => { if (!m.has(k)) m.set(k, []); m.get(k).push(r); };
       _cache.forEach(r => { if (r.quote_id) add(_sIdx.byId, r.quote_id, r); else add(_sIdx.byRef, refKey(r.job_no), r); });
     }
-    const k = refKey(qFields(q)['qf-core-ref']);
-    return (_sIdx.byId.get(q.id) || []).concat(k ? (_sIdx.byRef.get(k) || []) : []);
+    const ks = new Set([refKey(qFields(q)['qf-core-ref'])].concat([...(quoteIndex().refsOf.get(q.id) || [])]).filter(Boolean));
+    const out = (_sIdx.byId.get(q.id) || []).slice();
+    ks.forEach(k => (_sIdx.byRef.get(k) || []).forEach(r => { if (!out.includes(r)) out.push(r); }));
+    return out;
   }
   // 手でつなぐときの候補：同じお客様・同じ積地／荷おろし地・出港日の前 2 か月以内（点の高い順）
   const portKey = v => String(v || '').toUpperCase().split(/[,(（]/)[0].replace(/[^A-Z0-9]/g, '');

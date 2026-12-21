@@ -24,7 +24,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
-  aiConfidential, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, splitMergeCheck, mergedIntoOf, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, famClue, famBlock, MAIL_AI_FAM_PROMPT, mailAiSchema, famSplitOf, openSteps, stOfCase,
+  aiConfidential, zipEncrypted, isZipName, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, splitMergeCheck, mergedIntoOf, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, famClue, famBlock, MAIL_AI_FAM_PROMPT, mailAiSchema, famSplitOf, openSteps, stOfCase,
   buildNameMask, cutSignature, type NameMask,
   limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
   quoteMailAiOn, QUOTE_MAIL_PROMPT, QUOTE_MAIL_SCHEMA, quoteMailInput, cleanQuoteMail, quoteMailCount,
@@ -325,6 +325,11 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     const quoteStage = aiSkipQuote(job.target, st);
     if (quoteStage && !quoteMailAiOn((k) => Deno.env.get(k))) { log({ event: 'mail_ai_skip', why: 'quote' }); return 'quote'; }
     // 🔒 機密の印があるメールは渡さない（画面に「渡していません」と出すため、印だけ書く）
+    // 🔑 パスワードのお知らせのメール（PPAP）は渡さない（2026-12）
+    if (job.row.mail && job.row.mail.pw) {
+      await admin.from('ops_chat').update({ ai: { v: 1, at: new Date().toISOString(), skip: 'pw', sum: '', dls: [], steps: [] } }).eq('id', job.id);
+      log({ event: 'mail_ai_skip', why: 'pw' }); return 'ok';
+    }
     if (aiConfidential(job.row.mail.subject, job.row.body)) {
       await admin.from('ops_chat').update({ ai: { v: 1, at: new Date().toISOString(), skip: 'confidential', sum: '', dls: [], steps: [] } }).eq('id', job.id);
       log({ event: 'mail_ai_skip', why: 'confidential' }); return 'ok';
@@ -535,7 +540,9 @@ Deno.serve(async (req: Request) => {
       const { error } = await admin.storage.from(BUCKET).upload(p, new Blob([a.content], { type }), { contentType: type, upsert: false });
       if (error) { sk.push({ n: String(a.filename || ''), why: 'store' }); continue; }
       put.push(p);
-      files.push({ n: String(a.filename || '(名前なし)').slice(0, 200), s: a.content.byteLength ?? 0, t: type.slice(0, 100), p });
+      const f: any = { n: String(a.filename || '(名前なし)').slice(0, 200), s: a.content.byteLength ?? 0, t: type.slice(0, 100), p };
+      try { if (isZipName(a.filename, type) && zipEncrypted(a.content)) f.enc = 1; } catch (_e) { /* 見分けられなくても受け取りは止めない */ }   // 🔒 鍵付き ZIP（PPAP・2026-12）
+      files.push(f);
     }
     // 同じ差出人から、この案件に前に届いたメール（新しい 10 通）の本文＝繰り返しの署名を見つけるため
     const { data: same } = fromAddr ? await admin.from('ops_chat').select('body').eq('target', box.target).eq('kind', 'mail').eq('created_by', fromAddr)

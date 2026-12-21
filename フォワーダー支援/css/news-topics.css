@@ -48,3 +48,41 @@
 .mn-item.mn-k-paper { border-left: 4px solid #0b4f8a; }
 .mn-item.mn-k-paper::before { background: #0b4f8a; }
 @media (pointer: coarse) { .mn-cand-btns button, .mn-cand-more, .mn-dis button { min-height: 44px; } }
+
+/* 💬 業界ニュースの質問をお客様に紐づける（js/news-question-links.js・2026-12） */
+.nql { margin: 8px 0 0; padding: 8px 10px; border: 1px solid #d6e1f1; border-radius: 8px; background: #f7faff; font-size: var(--text-sm, 13px); }
+.nql-h { font-weight: 700; color: #1f3f7a; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.nql-h small, .nql-pre-l small { font-weight: 400; color: #5a6475; font-size: var(--text-xs, 12px); }
+.nql-row, .nql-cands { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.nql-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 4px 0 10px; border: 1px solid #b9cbe8; border-radius: 999px; background: #fff; color: #1d2939; font-weight: 700; }
+.nql-x { min-width: 26px; min-height: 26px; border: 0; border-radius: 999px; background: none; color: #475467; cursor: pointer; font: inherit; }
+.nql-x:hover, .nql-x:focus-visible { background: #eef2f6; outline: none; }
+.nql-add, .nql-cand { min-height: 30px; padding: 0 12px; border: 1px dashed #2f5fb3; border-radius: 999px; background: #fff; color: #2f5fb3; font: inherit; font-weight: 700; cursor: pointer; }
+.nql-cand { border-style: solid; border-color: #c8d0da; color: #344054; font-weight: 400; }
+.nql-add:hover, .nql-cand:hover, .nql-add:focus-visible, .nql-cand:focus-visible { background: #eef3fb; outline: none; }
+.nql-cands-l { color: #5a6475; font-size: var(--text-xs, 12px); }
+.nql-note { margin: 4px 0; color: #5a6475; font-size: var(--text-xs, 12px); }
+.nql-pre { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 6px; background: #fff; }
+.nql-pre-l { font-weight: 700; color: #1f3f7a; }
+.nql-pick { position: fixed; z-index: 1600; max-height: min(70vh, 460px); overflow: auto; padding: 10px 12px; border: 1px solid #d0d5dd; border-radius: 12px; background: #fff; color: #1d2939; box-shadow: 0 12px 32px rgba(16,24,40,.18); }
+.nql-pick.is-sheet { left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto !important; border-radius: 14px 14px 0 0; max-height: 70vh; }
+.nql-pick-h { display: flex; align-items: center; gap: 8px; }
+.nql-pick-h b { flex: 1; font-size: var(--text-base, 14px); }
+.nql-pick-q { width: 100%; margin: 8px 0; min-height: 36px; padding: 0 10px; border: 1px solid #c8d0da; border-radius: 8px; font: inherit; font-size: 16px; }
+.nql-pick-l { display: flex; flex-direction: column; gap: 4px; }
+.nql-opt { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.nql-opt b { flex: 1; }
+.nql-opt small { color: #5a6475; }
+.nql-opt:hover, .nql-opt:focus-visible { border-color: #2f5fb3; outline: none; }
+.nql-master { margin: 0 0 12px; padding: 10px 12px; border: 1px solid #d6e1f1; border-radius: 10px; background: #fff; }
+.nql-master-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-weight: 700; font-size: var(--text-sm, 13px); color: #1f3f7a; }
+.nql-master-h small { font-weight: 400; color: #5a6475; font-size: var(--text-xs, 12px); }
+.nql-master-l { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.nql-qi { padding: 8px 10px; border: 1px solid #e4e7ec; border-radius: 8px; }
+.nql-qi-d { color: #5a6475; font-size: var(--text-xs, 12px); }
+.nql-qi-q { font-weight: 700; font-size: var(--text-sm, 13px); line-height: 1.5; }
+.nql-qi-a { color: #475467; font-size: var(--text-xs, 12px); line-height: 1.6; }
+.nql-qi-b { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.nql-qi-b button { min-height: 30px; padding: 0 10px; border: 1px solid #c8d0da; border-radius: 6px; background: #fff; color: inherit; font: inherit; font-size: var(--text-xs, 12px); cursor: pointer; }
+@media (pointer: coarse) { .nql-add, .nql-cand, .nql-chip, .nql-qi-b button { min-height: 44px; } .nql-x { min-width: 40px; min-height: 40px; } }
+@media print { .nql, .nql-pick { display: none !important; } }

@@ -3254,6 +3254,22 @@
     if (!list.length) return '';
     return '<div class="mc-bar" id="mhCond"><span class="mc-label">いまの条件</span>' + list.join('') + '<button type="button" class="mc-clear" onclick="statsMasterClearCond()">条件をクリア</button></div>';
   }
+  // 一覧を描き直すとき、検索欄を作り直さない（2026-12）。
+  //   以前は 1 文字打つたびに一覧ごと innerHTML で作り直し、新しい検索欄に focus() し直していた。
+  //   iPhone（Safari・Claude アプリ）は、打っている欄が消えるとキーボードが閉じ、プログラムからの focus() では開き直さないため、
+  //   1 文字ごとにキーボードが閉じて検索が使えなかった。打っている最中（検索欄にフォーカスがある間）は、
+  //   検索欄の箱（.master-search）だけを残して、そのまわりを入れ替える。試験 scripts/design-tests/master-search-keep-test.js
+  function _masterSetHtml(e, html) {
+    const old = e.querySelector(':scope > .master-search');
+    const oldInp = old && old.querySelector('#masterSearch');
+    if (!oldInp || document.activeElement !== oldInp) { e.innerHTML = html; return; }
+    const tmp = document.createElement('div'); tmp.innerHTML = html;
+    const neu = tmp.querySelector(':scope > .master-search');
+    if (!neu) { e.innerHTML = html; return; }
+    [...e.childNodes].forEach(n => { if (n !== old) e.removeChild(n); });
+    let before = true;
+    [...tmp.childNodes].forEach(n => { if (n === neu) { before = false; return; } if (before) e.insertBefore(n, old); else e.appendChild(n); });
+  }
   function _renderMasterInner() {
     const e = document.getElementById('statsPane-master');
     if (!e) return;
@@ -3453,9 +3469,9 @@
     const headH = _masterHeadHtml(totalCount, allSyn.length) +
       '<div id="mhTodo" class="mh-todo' + (_todoOpen ? '' : ' is-closed') + '"><button type="button" class="mh-todo-h" aria-expanded="' + _todoOpen + '" onclick="statsMhTodoToggle()">📋 今日やること' + (_pendN ? ' <span class="mh-todo-n">' + (_isAdmin() ? '承認待ち ' : '申請中 ') + _pendN + '</span>' : '') + '<span class="mh-todo-c">' + (_todoOpen ? '▲ 閉じる' : '▼ 開く（表記ゆれチェック・申請・お知らせ）') + '</span></button><div class="mh-todo-b">' + _todoBody + '</div></div>';
     if (!rowsAll.length) {
-      e.innerHTML = headH + formH + chipsH + (_terms.length
+      _masterSetHtml(e, headH + formH + chipsH + (_terms.length
         ? '<p class="stats-empty">「' + _esc(_masterQuery.trim()) + '」に一致するマスターはありません。<br><button type="button" class="master-type-preset" onclick="statsMasterClearQuery()">検索をクリア</button>（種別の絞り込みも確認してください）</p>'
-        : '<p class="stats-empty">マスター登録はまだありません。<br>上の「＋ マスターを新規登録」から追加できます。「🔧 名前の整理」の画面からも、案件で使った名前をそのまま登録できます。</p>');
+        : '<p class="stats-empty">マスター登録はまだありません。<br>上の「＋ マスターを新規登録」から追加できます。「🔧 名前の整理」の画面からも、案件で使った名前をそのまま登録できます。</p>'));
       return;
     }
     const usageDesc = {
@@ -3591,7 +3607,7 @@
         rowsAll.forEach(r => { if (isCust(r) && !done.has(r.name)) walk(r, 0); });   // 循環などで取りこぼした行
       }
     }
-    e.innerHTML = headH + formH + chipsH + h + '</tbody></table>';
+    _masterSetHtml(e, headH + formH + chipsH + h + '</tbody></table>');
   }
 
   // マスタータブから単位同義グループを操作した際、マスター画面も再描画する薄いラッパ

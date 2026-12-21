@@ -174,11 +174,11 @@
 
   // ---- 画面 ----
   const titleOf = t => (typeof window.opsTargetTitle === 'function' ? (window.opsTargetTitle(t) || '') : '');
-  // ［📂 案件を開く］：見積は見積の入力画面、進行は進行カード（開いただけでは読んだことにしない）
+  // ［📂 案件を開く］：受注前の見積は見積の入力画面、受注して進行中の見積・進行は進行管理の作業の進み具合（開いただけでは読んだことにしない）
   function caseBtn(t) {
     if (typeof window.opsOpenTarget !== 'function' || !/^(q|j):/.test(String(t || ''))) return '';
-    const q = String(t).indexOf('q:') === 0;
-    return '<button type="button" class="opm-link onew-case" data-onew-a="case" data-t="' + esc(t) + '" title="' + (q ? '見積の入力画面を開きます' : '進行カードを開きます') + '">📂 案件を開く ›</button>';
+    const ops = typeof window.opsTargetGoesOps === 'function' ? window.opsTargetGoesOps(t) : String(t).indexOf('j:') === 0;   // 受注して進行中の見積も進行管理へ（2026-12）
+    return '<button type="button" class="opm-link onew-case" data-onew-a="case" data-t="' + esc(t) + '" title="' + (ops ? '進行管理で作業の進み具合を開きます' : '見積の入力画面を開きます') + '">📂 案件を開く ›</button>';
   }
   function openCase(t) { closePop(); if (typeof window.opsOpenTarget === 'function') window.opsOpenTarget(t); }
   function openChat(t) { closePop(); if (typeof window.opsMailOpen === 'function') window.opsMailOpen(t, titleOf(t)); }

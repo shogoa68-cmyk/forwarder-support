@@ -21,7 +21,7 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  await p.evaluate(()=>{
   const rows=[{id:'n0',field:'sv',name:'ABC運輸',kind:'move',news_date:'2026-10-02',title:'倉庫を移転',body:'新住所は大井',url:null,created_by:'tanaka@x.jp',created_at:'2026-10-02T00:00:00Z'}];
   window.__rows=rows;let seq=1;
-  const q=(op,val)=>{const st={op,val,eq:null};const api={select(){return api},order(){return api},eq(k,v){st.eq=[k,v];return api},
+  const q=(op,val)=>{const st={op,val,eq:null};const api={select(){return api},order(){return api},limit(){return api},eq(k,v){st.eq=[k,v];return api},
    then(res,rej){try{let out={data:null,error:null};
     if(st.op==='select')out.data=rows.slice();
     else if(st.op==='insert'){const r=Object.assign({id:'n'+(seq++),created_at:new Date().toISOString()},st.val);rows.push(r);}
@@ -76,6 +76,23 @@ let fail=0;const ok=(n,c,x)=>{if(!c)fail++;console.log((c?'PASS ':'FAIL ')+n+(c?
  ok('「社内連絡」で投稿すると kind=internal で保存され、札が出る',await p.evaluate(()=>{const r=window.__rows[window.__rows.length-1];const b=document.querySelector('.nf-item .mn-badge-internal');return r.kind==='internal'&&!!b&&/社内連絡/.test(b.textContent);}),null);
  await p.selectOption('.nf-kind','internal');await p.waitForTimeout(150);
  ok('種類「社内連絡」で絞ると 1 件だけ',await p.evaluate(()=>document.querySelectorAll('.nf-item').length===1&&/年末年始/.test(document.querySelector('.nf-item').textContent)),null);
+ // 種類「🤝 面談」（2026-12）：選ぶと、くわしい内容が空ならひな形が入る。別の種類に戻すと（手を入れていなければ）消える
+ await p.selectOption('.nf-kind','all');await p.waitForTimeout(100);
+ ok('種類に「面談」がある（投稿・絞り込みの両方）',await p.evaluate(()=>[...document.querySelectorAll('.nf-f-kind option')].some(o=>o.value==='meeting'&&/🤝/.test(o.textContent)&&/面談/.test(o.textContent))&&[...document.querySelectorAll('.nf-kind option')].some(o=>o.value==='meeting')),null);
+ await p.click('.nf-seg[data-v="customer"]');await p.waitForTimeout(100);
+ await p.fill('.nf-f-name','山田商事');await p.selectOption('.nf-f-kind','meeting');await p.waitForTimeout(100);
+ const m0=await p.evaluate(()=>document.querySelector('.nf-f-body').value);
+ ok('「面談」を選ぶと、くわしい内容にひな形（先方・当社・次にやること）が入る',/先方：/.test(m0)&&/当社：/.test(m0)&&/次にやること/.test(m0),m0);
+ await p.selectOption('.nf-f-kind','news');await p.waitForTimeout(100);
+ ok('手を入れずに別の種類へ戻すと、ひな形は消える',await p.evaluate(()=>document.querySelector('.nf-f-body').value==='') ,null);
+ await p.fill('.nf-f-body','メモ書き');await p.selectOption('.nf-f-kind','meeting');await p.waitForTimeout(100);
+ ok('くわしい内容に何か書いてあれば、ひな形で上書きしない',await p.evaluate(()=>document.querySelector('.nf-f-body').value==='メモ書き'),null);
+ await p.fill('.nf-f-title','佐藤部長と来期の打ち合わせ');await p.click('[data-nf="save"]');await p.waitForTimeout(400);
+ ok('「面談」で投稿すると kind=meeting で保存され、🤝 面談の札が出る',await p.evaluate(()=>{const r=window.__rows[window.__rows.length-1];const b=document.querySelector('.nf-item .mn-badge-meeting');return r.kind==='meeting'&&r.field==='customer'&&r.name==='山田商事'&&!!b&&/面談/.test(b.textContent)&&getComputedStyle(b).backgroundColor!=='rgba(0, 0, 0, 0)';}),null);
+ const mp=await p.evaluate(async()=>{const d=document.createElement('div');document.body.appendChild(d);await window.mnMountPanel(d,'customer','山田商事');const k=d.querySelector('.mn-f-kind');k.value='meeting';k.dispatchEvent(new Event('change',{bubbles:true}));const r={opt:!!k.querySelector('option[value="meeting"]'),body:d.querySelector('.mn-f-body').value,badge:!!d.querySelector('.mn-badge-meeting')};d.remove();return r;});
+ ok('マスター詳細のニュース欄でも「面談」を選べて、ひな形が入り、面談の記録が並ぶ',mp.opt&&/先方：/.test(mp.body)&&mp.badge,mp);
+ // 後の試験（編集・削除・件数）に影響しないよう、面談の投稿を消して読み直す
+ await p.evaluate(async()=>{const i=window.__rows.findIndex(r=>r.kind==='meeting');window.__rows.splice(i,1);await window.mnLoad(true);});await p.selectOption('.nf-kind','internal');await p.waitForTimeout(100);
  await p.selectOption('.nf-kind','all');await p.waitForTimeout(100);
  await p.click('.nf-chip[data-v="other"]');await p.waitForTimeout(150);
  ok('「その他」で絞ると その他の 3 件だけ',await p.evaluate(()=>document.querySelectorAll('.nf-item').length===3&&/その他/.test(document.querySelector('.nf-chip[data-v="other"]').textContent)),null);

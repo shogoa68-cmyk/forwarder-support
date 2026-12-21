@@ -13,7 +13,15 @@
     org:     { label: '社名・組織の変更', icon: '🔄' },
     terms:   { label: '取引条件の変更', icon: '📑' },
     internal:{ label: '社内連絡',     icon: '📣' },   // 2026-12 追加（社内向けの連絡・周知）
+    meeting: { label: '面談',         icon: '🤝' },   // 2026-12 追加（訪問・来社・オンラインなどの面談の記録。SQL docs/sql/master-news-meeting.sql）
     other:   { label: 'その他',       icon: '📌' },
+  };
+  // 「面談」を選んだとき、くわしい内容が空なら書く項目のひな形を入れる（だれと会ったか・次にやることを書き忘れないように）
+  const MEETING_TPL = '先方：\n当社：\nやり方：訪問／来社／オンライン／電話\n話したこと：\nわかったこと（物量・ほかの業者・決める人・困りごと）：\n次にやること（だれが・いつまでに）：';
+  window.mnMeetingTemplate = function (kindSel, bodyEl) {
+    if (!kindSel || !bodyEl) return;
+    if (kindSel.value === 'meeting' && !String(bodyEl.value || '').trim()) { bodyEl.value = MEETING_TPL; bodyEl.rows = Math.max(bodyEl.rows || 2, 6); }
+    else if (kindSel.value !== 'meeting' && bodyEl.value === MEETING_TPL) bodyEl.value = '';
   };
   const RECENT_DAYS = 30;   // この日数以内のニュースは一覧で「新着」の印
 
@@ -163,16 +171,21 @@
       h += list.length ? '<div class="mn-timeline">' + list.map(_itemHtml).join('') + '</div>'
         : '<div class="mn-empty">まだニュースはありません。新着情報・事務所の移転・担当の変更などを、日付とともに残しておけます。</div>';
       h += _formHtml(ctx);
-      h = '<div class="mn-cands-slot"></div>' + h;
+      h = '<div class="mn-cands-slot"></div><div class="mn-asks-slot"></div>' + h;
     }
     el.innerHTML = h;
     _fillCands(el);
+    // 業界ニュースの質問のうち、この会社に紐づけたもの（js/news-question-links.js）
+    const asks = el.querySelector('.mn-asks-slot');
+    if (asks && window.NQL && ['sv', 'customer', 'agent'].includes(ctx.field)) window.NQL.mountMaster(asks, ctx.field, ctx.name);
   }
   // ---- 業界紙の候補（記事に社名が出たもの）。📌 残す／✕ 関係ない／記事を読む ----
   const _CAND_N = 5;
   const _api = () => window.industryNews;
   async function _fillCands(el) {
     const ctx = el._mn, slot = el.querySelector('.mn-cands-slot');
+    // 業界ニュースのプログラムはあとから読む組（lazy-load.js の industry）。まだなら読んでから
+    if (slot && !_api() && typeof window.lazyLoad === 'function' && ['sv', 'customer', 'agent'].includes(ctx.field)) { try { await window.lazyLoad('industry'); } catch (e) { } }
     if (!slot || !_api() || typeof _api().articlesForCompany !== 'function' || !['sv', 'customer', 'agent'].includes(ctx.field)) return;
     if (!ctx.cands) {
       if (!ctx.candsP) ctx.candsP = _api().articlesForCompany(ctx.field, ctx.name).then(r => { ctx.cands = r.state === 'ok' ? r.items : []; }).catch(() => { ctx.cands = []; });
@@ -248,7 +261,11 @@
   window.mnMountPanel = async function (el, field, name, onChange) {
     if (!el) return;
     el._mn = { field, name: String(name || '').trim(), editId: null, onChange: onChange || (() => { if (typeof window.statsRefreshMasterList === 'function') window.statsRefreshMasterList(); }) };
-    if (!el._mnBound) { el.addEventListener('click', ev => _handle(el, ev)); el._mnBound = true; }
+    if (!el._mnBound) {
+      el.addEventListener('click', ev => _handle(el, ev));
+      el.addEventListener('change', ev => { if (ev.target.matches('.mn-f-kind')) window.mnMeetingTemplate(ev.target, el.querySelector('.mn-f-body')); });
+      el._mnBound = true;
+    }
     el.innerHTML = '<div class="mn-empty">読み込み中…</div>';
     await window.mnLoad();
     if (document.body.contains(el)) _paint(el);

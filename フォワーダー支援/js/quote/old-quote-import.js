@@ -8,11 +8,14 @@
  *   ④［見積に入れて明細を確かめる］＝頭書きを欄へ・ルートと貨物は route-ai.js の routeAiApply（同じ形）・案件タグ「旧フォーマット取込」を付ける
  *      → 明細はいつものメール取込の確認画面へ（料金の名前のゆれは取込のルール・マスターの別名でそろう）。「単価を売値として取り込む」を入れておく
  *   書いた人ごとに書き方がばらばらでも、AI が中身で判断する。自信のない行は「読みにくい行」に出し、入れない。
+ *   📝 読み方［料金も読む｜依頼の中身だけ］（ai-ocr.js の #aoOqMode・端末に覚える）：依頼の中身だけは AI が料金を読まず（noRates・Sonnet）、
+ *      明細の確認画面を出さずに入れる。札「料金なし」も足し、リマークは社内メモへ。
  * 保存は今までの見積と同じ（列・SQL は増やさない）。札は案件タグ（#qf-tags-data）なので、ダッシュボードのタグで絞り込める。
  * 試験は scripts/design-tests/old-quote-import-test.js */
 (function () {
   'use strict';
   const TAG = '旧フォーマット取込';
+  const TAG_BRIEF = '料金なし';   // 📝 依頼の中身だけ読んだ見積（料金を読んでいない）に足す札
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = (m, t, ms) => { if (window.quoteShowToast) window.quoteShowToast(m, t || 'info', ms); };
@@ -78,7 +81,7 @@
     return '<label class="oq-f"><span>' + label + '</span><input id="' + id + '" value="' + esc(val || '') + '" ' + (attrs || 'type="text"') + '></label>';
   }
   function review(res) {
-    st = { quote: (res && res.quote) || {}, usage: res && res.usage };
+    st = { quote: (res && res.quote) || {}, usage: res && res.usage, brief: !!(res && res.brief) };
     const q = st.quote, h = q.head || {};
     ensureModal();
     const rl = routeLines(q.route);
@@ -96,13 +99,17 @@
         field('oqValid', '有効期限', h.validUntil, 'type="date"') +
       '</div>' +
       (rl.length ? '<div class="oq-sec"><b>🧭 ルート・貨物</b>（そのまま入ります。あとで直せます）<dl class="oq-route">' + rl.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl></div>' : '') +
-      '<div class="oq-sec"><b>💴 料金の明細 ' + rows.length + ' 行</b>' + (pats.length ? '（案：' + pats.map(esc).join('・') + '）' : '') + (q.remarks && q.remarks.length ? '・リマーク ' + q.remarks.length + ' 件' : '') +
+      (st.brief
+        ? '<div class="oq-sec"><b>📝 依頼の中身だけ読みました</b>（料金の表は読んでいません）' + (q.remarks && q.remarks.length ? '・リマーク ' + q.remarks.length + ' 件（社内メモに入ります）' : '') +
+          '<p class="oq-hint">明細の確認画面は出さずに、このまま見積に入れます。札「' + TAG_BRIEF + '」も付きます。</p></div>'
+        : '<div class="oq-sec"><b>💴 料金の明細 ' + rows.length + ' 行</b>' + (pats.length ? '（案：' + pats.map(esc).join('・') + '）' : '') + (q.remarks && q.remarks.length ? '・リマーク ' + q.remarks.length + ' 件' : '') +
         '<p class="oq-hint">次の画面（いつもの取込の確認画面）で、品名・単位・通貨を確かめてから挿入します。料金の名前の書き方の違いは、取込のルールとマスターの別名でそろえます。' + (noCcy ? '<br>⚠ 通貨が書いていない行が ' + noCcy + ' 行あります（次の画面で通貨を選んでください）。' : '') + '</p>' +
-        '<label class="oq-ck"><input type="checkbox" id="oqSell" checked><span>💰 単価を<b>売値</b>として入れる（見積書の単価はお客様への請求額のため。仕入はあとで行ごとに入れると利益が出ます）</span></label></div>' +
+        '<label class="oq-ck"><input type="checkbox" id="oqSell" checked><span>💰 単価を<b>売値</b>として入れる（見積書の単価はお客様への請求額のため。仕入はあとで行ごとに入れると利益が出ます）</span></label></div>') +
       ((q.unreadable || []).length ? '<div class="ra-note is-warn"><b>読みにくかった行（入れていません）</b><ul>' + q.unreadable.map((u) => '<li>' + esc(u) + '</li>').join('') + '</ul></div>' : '') +
       ((q.route && q.route.unclear || []).length ? '<div class="ra-note is-warn"><b>確かめてください</b><ul>' + q.route.unclear.map((u) => '<li>' + esc(u) + '</li>').join('') + '</ul></div>' : '') +
-      '<div class="ra-note">🏷️ この見積には案件タグ「' + TAG + '」が付きます（ダッシュボードのタグで絞り込めます）。受注・失注などの結果は、入れたあとでステータスを選んでください。</div>' +
+      '<div class="ra-note">🏷️ この見積には案件タグ「' + TAG + '」' + (st.brief ? '「' + TAG_BRIEF + '」' : '') + 'が付きます（ダッシュボードのタグで絞り込めます）。受注・失注などの結果は、入れたあとでステータスを選んでください。</div>' +
       (st.usage && typeof window.aiUsageText === 'function' ? '<div class="ra-cost">' + esc(window.aiUsageText(st.usage)) + '</div>' : '');
+    $('oqApply').textContent = st.brief ? '見積に入れる ›' : '見積に入れて明細を確かめる ›';
     $('oqModal').hidden = false;
     document.body.classList.add('oq-open');
     const c = $('oqCustomer'); if (c && !c.value && !window.matchMedia('(pointer: coarse)').matches) c.focus();
@@ -111,12 +118,13 @@
   // ---------- ④ 見積に入れる ----------
   function fire(el) { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
   function setVal(id, v) { const el = $(id); if (!el || v == null) return false; v = String(v).trim(); if (!v || el.value === v) return false; el.value = v; fire(el); return true; }
-  function addTag() {
+  function addTag(tags) {
     const el = $('qf-tags-data'); if (!el) return;
     let a = []; try { a = JSON.parse(el.value || '[]'); } catch (_) { a = []; }
     if (!Array.isArray(a)) a = [];
-    if (a.includes(TAG)) return;
-    a.push(TAG); el.value = JSON.stringify(a); fire(el);
+    const add = (tags || [TAG]).filter((t) => !a.includes(t));
+    if (!add.length) return;
+    a.push(...add); el.value = JSON.stringify(a); fire(el);
     if (typeof window.qfRenderTagChips === 'function') try { window.qfRenderTagChips(); } catch (_) {}
   }
   // 明細の文（メール取込の確認画面が読む形：列は Tab・案は 《案の名前》 の行で区切る・リマークは【リマーク】の下）
@@ -151,11 +159,13 @@
     const route = Object.assign({}, q.route || {}, { notes: [], requests: [], unclear: [] });
     if (typeof window.routeAiApply === 'function') try { window.routeAiApply(route, { quiet: true, by: 'ai' }); } catch (_) {}
     const notes = ((q.route && q.route.notes) || []).filter(Boolean);
+    const rmk = st.brief ? (q.remarks || []).filter(Boolean) : [];   // 料金を読まないときは、リマークも社内メモへ（明細の確認画面を出さないため）
     const m = $('qf-memo');
-    if (notes.length && m) { const add = '【旧フォーマットの見積書から】\n' + notes.join('\n'); m.value = m.value.trim() ? m.value.replace(/\s+$/, '') + '\n' + add : add; fire(m); if (typeof window.qmfSync === 'function') try { window.qmfSync(); } catch (_) {} }
-    addTag();
+    if ((notes.length || rmk.length) && m) { const add = (notes.length ? '【旧フォーマットの見積書から】\n' + notes.join('\n') : '') + (rmk.length ? (notes.length ? '\n' : '') + '【旧フォーマットの見積書のリマーク】\n' + rmk.join('\n') : ''); m.value = m.value.trim() ? m.value.replace(/\s+$/, '') + '\n' + add : add; fire(m); if (typeof window.qmfSync === 'function') try { window.qmfSync(); } catch (_) {} }
+    addTag(st.brief ? [TAG, TAG_BRIEF] : [TAG]);
     if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
     close();
+    if (st.brief) { toast('📝 頭書き・ルート' + (rmk.length ? '・リマーク（社内メモ）' : '') + 'を入れました（料金は読んでいません）。中身を確かめてから保存してください', 'success', 6000); return; }
     // 明細はいつもの取込の確認画面へ
     if (!(q.rows || []).length) { toast('📄 頭書きとルートを入れました（料金の行は読めませんでした）。中身を確かめてから保存してください', 'success', 6000); return; }
     if (typeof window.eiOpenForOldQuote === 'function') { if (!window.eiOpenForOldQuote()) return; }   // 旧見積用の読み取りルール・✅❌・［🧠 覚える］つき

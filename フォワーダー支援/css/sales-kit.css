@@ -55,6 +55,4 @@ body.sk-open { overflow: hidden; }
   #skPaper .sk-kv th { width: 7em; white-space: normal; }
 }
 @media print { .sk-overlay { display: none !important; } }
-/* 印刷用の見えない枠 */
-#skPrintFrame { position: fixed; width: 0; height: 0; border: 0; }
 .ccd-foot .ccd-btn[data-ccd="sales"] { margin-right: auto; }

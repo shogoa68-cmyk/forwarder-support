@@ -215,4 +215,12 @@ r = p("Sample Seal Fee Per Pieces JPY 2,000 AB, Effective 2026/1/1\nSample Doc F
 chk("金額の直前の「Per ○○」（単位の一覧に無い語）は単位にし、後ろの文は備考へ（既知の単位は従来どおり）",
   its(r).length === 2 && its(r)[0].name === 'Sample Seal Fee' && its(r)[0].unit === 'Pieces' && its(r)[0].price === 2000 && /AB, Effective/.test(its(r)[0].note)
   && its(r)[1].name === 'Sample Doc Fee' && its(r)[1].unit === 'BL' && its(r)[1].price === 5000, its(r));
+r = p("Sample Fee A 1 40' USD 300 300\nSample Fee B2 2 20' JPY 15,000 30,000");
+chk("表を 1 行に貼った「品名 数量 単位 通貨 単価 金額」で、単位が「40'」（種類なしのサイズ）でも数量・単位・単価に分ける",
+  its(r).length === 2 && its(r)[0].name === 'Sample Fee A' && its(r)[0].qty === 1 && its(r)[0].unit === "40'" && its(r)[0].price === 300
+  && its(r)[1].name === 'Sample Fee B2' && its(r)[1].qty === 2 && its(r)[1].unit === "20'" && its(r)[1].price === 15000, its(r));
+r = p("Sample Fee C 1.2500 BL USD 25.00 31.25 (¥4,700)\nSample Fee D 1 40'HC USD 1,200 1,200 (¥180,000)");
+chk("外貨の「品名 数量 単位 通貨 単価 金額」の後ろの円換算「(¥4,700)」は、金額として数えず備考へ（数量・単位・単価に分ける）",
+  its(r).length === 2 && its(r)[0].name === 'Sample Fee C' && its(r)[0].qty === 1.25 && its(r)[0].unit === 'BL' && its(r)[0].ccy === 'USD' && its(r)[0].price === 25 && /4,700/.test(its(r)[0].note)
+  && its(r)[1].name === 'Sample Fee D' && its(r)[1].qty === 1 && its(r)[1].unit === "40'HC" && its(r)[1].price === 1200, its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
