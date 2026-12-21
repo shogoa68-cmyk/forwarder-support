@@ -12,7 +12,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     fs.createReadStream(f).pipe(r);
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
-  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html`;
+  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html?home=1`;  // ?home=1：実際と同じ「下のタブ」を出す
   const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
   const out = [];
   const ok = (n, c, d) => out.push((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' → ' + JSON.stringify(d)));
@@ -146,6 +146,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const { p, errs } = await open(true, { role: 'admin', init });
   await p.evaluate(async () => { await statsLoadMasterCache(); switchCategory('master', document.querySelector('[onclick*="switchCategory(\'master"]')); });
   await p.waitForTimeout(800);
+  // スマホの下のタブ（#homeTabbar）が出ている状態で開く（見積の入力中はタブが隠れるので、マスターの画面で確かめる）
+  const tb = await p.evaluate(() => { document.body.classList.remove('hm-editing'); const e = document.getElementById('homeTabbar'); return e ? getComputedStyle(e).display : 'none'; });
+  if (W <= 600) ok('（前提）下のタブが出ている', tb !== 'none', tb);
   await p.evaluate(() => window.statsToggleMasterDetail('customer', 'テスト商事')); await p.waitForTimeout(800);
   const save = () => p.evaluate(() => { const b = document.querySelector('#mdDetailModal .master-detail-save'); const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const top = document.elementFromPoint(x, y); return { bottom: Math.round(r.bottom), top: Math.round(r.top), hit: !!top && (top === b || b.contains(top)) }; });
   let s = await save();
@@ -162,11 +165,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
   if (W <= 600) ok('見えている範囲がずれても、その下の端に保存ボタン', s.bottom <= 620 && s.top >= 120, s);
   await p.evaluate(h => window.__kb(h, 0), H); await p.waitForTimeout(200);
   s = await save();
-  ok('キーボードを閉じると元に戻る', s.bottom <= H && s.bottom > H - 80 || W > 600, s);
+  ok('キーボードを閉じると元に戻る（入力していなくても保存が見える）', (s.bottom <= H && s.bottom > H - 80 && s.hit) || W > 600, s);
   // PC 幅では何も変えない
   if (W > 600) ok('PC 幅では窓の高さを触らない', await p.evaluate(() => !document.querySelector('#mdDetailModal .md-modal').style.height));
   await p.evaluate(() => statsCloseMasterDetail()); await p.waitForTimeout(200);
   ok('閉じると浮かぶボタンの隠しが外れる', await p.evaluate(() => !document.body.classList.contains('md-modal-open')));
+  if (W <= 600) ok('閉じると下のタブがまた出る', await p.evaluate(() => getComputedStyle(document.getElementById('homeTabbar')).display !== 'none'));
   ok('ページのエラーなし', errs.length === 0, errs.slice(0, 3));
   console.log(out.join('\n'));
   const nf = out.filter(x => x.startsWith('FAIL')).length;
