@@ -73,6 +73,41 @@ const W = +process.env.W || 1400;
   await p.evaluate(() => customerCardOpen('当て馬商事')); await p.waitForTimeout(150);
   await p.keyboard.press('Escape'); await p.waitForTimeout(150);
   ok('Esc で閉じる', await p.evaluate(() => document.getElementById('ccdModal').hidden));
+  // 共有・印刷（2026-12）：PC は［🖨 印刷］＝カードだけを紙に出す
+  await p.evaluate(() => { window.__ccdNoPrint = true; customerCardOpen('当て馬商事'); }); await p.waitForTimeout(150);
+  const pb = await p.evaluate(() => { const b = document.querySelector('#ccdFoot [data-ccd="share"]'); return b && b.textContent; });
+  ok('PC はカードの下に［🖨 印刷］', pb === '🖨 印刷', pb);
+  await p.emulateMedia({ media: 'print' });
+  const pr = await p.evaluate(() => {
+    const m = document.getElementById('ccdModal'), box = m.querySelector('.ccd-box');
+    const others = Array.from(document.body.children).filter(e => e !== m && getComputedStyle(e).display !== 'none').map(e => e.id || e.className).slice(0, 5);
+    return { modal: getComputedStyle(m).display, pos: getComputedStyle(m).position, foot: getComputedStyle(document.getElementById('ccdFoot')).display, others, body: /当て馬商事/.test(box.innerText), tall: box.scrollHeight <= box.clientHeight + 2 };
+  });
+  ok('印刷ではカードだけ（ほかの画面・ボタンの段は出さない・途中で切れない）', pr.modal !== 'none' && pr.pos === 'static' && pr.foot === 'none' && pr.others.length === 0 && pr.body && pr.tall, JSON.stringify(pr));
+  await p.emulateMedia({ media: 'screen' });
+  await p.evaluate(() => customerCardClose()); await p.emulateMedia({ media: 'print' });
+  ok('カードを閉じているときの印刷にはカードを出さない', await p.evaluate(() => getComputedStyle(document.getElementById('ccdModal')).display === 'none'));
+  await p.emulateMedia({ media: 'screen' });
+  // スマホ（指で操作・共有メニューあり）は［📤 共有・印刷］＝共有メニューに HTML ファイルを渡す
+  await p.evaluate(() => {
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = q => q === '(pointer: coarse)' ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : mm(q);
+    window.__shared = []; window.__canFiles = true;
+    navigator.share = d => { window.__shared.push(d); return Promise.resolve(); };
+    navigator.canShare = d => !d.files || window.__canFiles;
+    customerCardOpen('当て馬商事');
+  }); await p.waitForTimeout(150);
+  ok('スマホは［📤 共有・印刷］', await p.evaluate(() => document.querySelector('#ccdFoot [data-ccd="share"]').textContent === '📤 共有・印刷'));
+  await p.evaluate(() => document.querySelector('#ccdFoot [data-ccd="share"]').click()); await p.waitForTimeout(300);
+  const sh = await p.evaluate(async () => { const d = window.__shared[0]; if (!d || !d.files) return { d: !!d }; const f = d.files[0]; const t = await f.text(); return { name: f.name, type: f.type, cust: /当て馬商事/.test(t), css: /\.ccd-tile|\.ccd-box/.test(t), btn: /<button/.test(t), title: d.title }; });
+  if (process.env.SHOT) { const html = await p.evaluate(() => window.__shared[0].files[0].text()); const q = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 }); await q.setContent(html); await q.screenshot({ path: process.env.SHOT, fullPage: true }); await q.close(); }
+  ok('共有メニューに「お客様カード_名前_日付.html」を渡す（中身・見た目つき・ボタンは文字に）', /^お客様カード_当て馬商事_\d{8}\.html$/.test(sh.name || '') && sh.type === 'text/html' && sh.cust && sh.css && !sh.btn, JSON.stringify(sh));
+  await p.evaluate(() => { window.__shared = []; window.__canFiles = false; document.querySelector('#ccdFoot [data-ccd="share"]').click(); }); await p.waitForTimeout(300);
+  const st = await p.evaluate(() => { const d = window.__shared[0]; return d ? { files: !!d.files, text: d.text || '' } : null; });
+  ok('ファイルを渡せない端末は文字で共有（受注率なども入る）', st && !st.files && /当て馬商事/.test(st.text) && /受注率/.test(st.text), JSON.stringify(st && st.text.slice(0, 120)));
+  await p.evaluate(() => { window.__shared = []; window.__canFiles = true; navigator.share = () => Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' })); document.body.classList.remove('ccd-printing'); document.querySelector('#ccdFoot [data-ccd="share"]').click(); }); await p.waitForTimeout(300);
+  ok('共有メニューを閉じただけなら何もしない（印刷に進まない）', await p.evaluate(() => !document.body.classList.contains('ccd-printing') && !document.getElementById('ccdModal').hidden));
+  await p.evaluate(() => customerCardClose());
   // 案件の無いお客様・未登録
   await p.evaluate(() => customerCardOpen('はじめて物産')); await p.waitForTimeout(150);
   const empty = await p.evaluate(() => document.getElementById('ccdBody').innerText);
