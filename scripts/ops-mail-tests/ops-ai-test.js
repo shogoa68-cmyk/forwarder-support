@@ -101,5 +101,62 @@ const row = (ai, o) => Object.assign({ id: 'c1', created_at: NOW, from: 'yamada@
   A.apply(st2, row({ dls: p2.dls, steps: p2.steps }, { id: p2.id }), { now: NOW, mkDlId: () => 'qn' });
   ok(st2.dl.find(x => x.id === 'q1').d === '2026-12-22' && st2.s[0].d === true && st2.mx.includes('c9'), '分納：分けた結果を apply で分納2 に入れられる', st2);
 }
+{ // ⚠ おかしな日付は入れずに候補（2026-12・打ち間違いの対策）
+  const base = () => ({ tpl: 'exp-fcl', s: [{ id: 's1', l: 'バンニング' }, { id: 's2', l: 'SI 提出' }], dl: [{ id: 'd1', k: 'cy_cut', d: '' }, { id: 'd2', k: 'etd', d: '2026-12-20' }] });
+  // カットが ETD より後
+  let st = base(), r = A.apply(st, row({ dls: [{ k: 'cy_cut', g: -1, d: '2026-12-28', q: 'カットは 12/28 です' }] }), { now: NOW });
+  let cut = st.dl.find(x => x.id === 'd1');
+  ok(cut.d === '' && cut.aic && cut.aic.d === '2026-12-28' && /ETD（12\/20）より後/.test(cut.aic.why) && r.changes[0].kind === 'dlodd', 'カットが ETD より後 → 入れずに候補（理由つき）', cut);
+  ok(!st.s[0].dk && !st.s[0].due, 'おかしな日付では作業とつながない');
+  ok(/⚠ ETD（12\/20）より後になります。入れずに候補/.test(A.changeText(r.changes[0])), '変えた内容の文に理由', A.changeText(r.changes[0]));
+  ok(A.takeCand(st, 'd1', NOW) && cut.d === '2026-12-28' && cut.ai && !cut.aic, '候補は［こちらにする］で入れられる');
+  // ETA が ETD より前
+  st = base(); A.apply(st, row({ dls: [{ k: 'eta', g: -1, d: '2026-12-10', q: 'ETA 12/10' }] }), { now: NOW, mkDlId: () => 'dn' });
+  const eta = st.dl.find(x => x.k === 'eta');
+  ok(eta && eta.d === '' && eta.aic && eta.aic.add === 1 && /ETD（12\/20）より前/.test(eta.aic.why), '欄の無い締め切りは、空の欄に候補だけ置く', eta);
+  ok(A.dropCand(st, 'dn') && !st.dl.find(x => x.k === 'eta'), '［このままにする］で、候補のために足した欄は消える');
+  // 届いた日より 7 日以上前・180 日より先
+  st = base(); A.apply(st, row({ dls: [{ k: 'cy_cut', g: -1, d: '2026-12-01', q: 'x' }] }), { now: NOW });
+  ok(st.dl[0].d === '' && /より前の日付/.test((st.dl[0].aic || {}).why || ''), '届いた日より前の日付は候補', st.dl[0]);
+  st = base(); A.apply(st, row({ dls: [{ k: 'cy_cut', g: -1, d: '2027-12-18', q: 'x' }] }), { now: NOW });
+  ok(st.dl[0].d === '' && /年の打ち間違い/.test((st.dl[0].aic || {}).why || ''), 'ずいぶん先の日付（年の打ち間違い）は候補', st.dl[0]);
+  // AI が入れたままの日付から大きくずれる
+  st = base(); A.apply(st, row({ dls: [{ k: 'cy_cut', g: -1, d: '2026-12-18', q: 'a' }] }), { now: NOW });
+  A.apply(st, row({ dls: [{ k: 'cy_cut', g: -1, d: '2026-11-18', q: 'b' }] }, { id: 'c2' }), { now: NOW });
+  ok(st.dl[0].d === '2026-12-18' && st.dl[0].aic && /前の日付/.test(st.dl[0].aic.why + ''), 'AI の日付から大きくずれるものは候補（前の日付は残す）', st.dl[0]);
+  // ふつうの日付は今までどおり入る
+  st = base(); A.apply(st, row({ dls: [{ k: 'cy_cut', g: -1, d: '2026-12-18', q: 'a' }] }), { now: NOW });
+  ok(st.dl[0].d === '2026-12-18' && !st.dl[0].aic, 'ふつうの日付はそのまま入る');
+  // 往復は同じ側どうしで比べる
+  const two = { tpl: 'exp-fcl+imp-fcl', s: [], dl: [{ id: 'a', k: 'etd', g: 0, d: '2026-12-20' }, { id: 'b', k: 'cy_cut', g: 1, d: '' }] };
+  A.apply(two, row({ dls: [{ k: 'cy_cut', g: 1, d: '2026-12-28', q: 'x' }] }), { now: NOW });
+  ok(two.dl[1].d === '2026-12-28', '往復：ほかの側（往路）の ETD とは比べない', two.dl);
+  // 作業の期限も同じ
+  st = base(); r = A.apply(st, row({ steps: [{ id: 's2', a: 'due', due: '2026-10-01', q: 'x' }] }), { now: NOW });
+  ok(!st.s[1].due && r.changes[0].kind === 'duecand' && r.changes[0].why, '作業の期限：おかしな日付は入れない', r.changes);
+}
+{ // ↩ 訂正のメール（2026-12）
+  const st = { tpl: 'exp-fcl', s: [{ id: 's1', l: 'バンニング' }, { id: 's2', l: 'SI 提出' }, { id: 's3', l: '請求書' }], dl: [{ id: 'd1', k: 'cy_cut', d: '' }, { id: 'd2', k: 'etd', d: '2026-12-20' }] };
+  A.apply(st, row({ dls: [{ k: 'cy_cut', g: -1, d: '2026-12-18', q: 'a' }], steps: [{ id: 's2', a: 'done', q: 'SI 送りました' }] }), { now: NOW });
+  st.s[2].d = true; st.s[2].by = 'me@x';
+  const r = A.apply(st, row({ dls: [], steps: [], fix: { on: 1, q: '先ほどのメールは誤りです', dls: [{ k: 'cy_cut', g: -1, q: '先ほどのメールは誤りです' }, { k: 'etd', g: -1, q: '先ほどのメールは誤りです' }], steps: [{ id: 's2', q: 'SI はまだでした' }, { id: 's3', q: '請求書もまだ' }] } }, { id: 'c3' }), { now: NOW });
+  ok(st.dl[0].d === '' && !st.dl[0].ai, '訂正：AI が入れたままの日付は元に戻す', st.dl[0]);
+  ok(st.dl[1].d === '2026-12-20' && st.dl[1].aiw && st.dl[1].aiw.q === '先ほどのメールは誤りです', '訂正：人の日付は変えず ⚠ の知らせ', st.dl[1]);
+  ok(!st.s[1].d && !st.s[1].ai, '訂正：AI が済みにした作業は元に戻す', st.s[1]);
+  ok(st.s[2].d === true && st.s[2].aiw, '訂正：人が済みにした作業は変えず ⚠', st.s[2]);
+  ok(r.changes.map(c => c.kind).join() === 'retract,warn,sretract,swarn' && st.mx.includes('c3'), '訂正：変えた内容', r.changes);
+  ok(A.warnOk(st, 'dl', 'd2') && !st.dl[1].aiw && A.warnOk(st, 's', 's3') && !st.s[2].aiw, '［✓ 確かめた］で知らせを外す');
+  // 訂正で新しい日付も書いてある：人の日付と違えば候補（理由「訂正」）・大きくずれても候補にしない
+  const st2 = { tpl: 'exp-fcl', s: [], dl: [{ id: 'e', k: 'etd', d: '2026-12-20' }, { id: 'c', k: 'cy_cut', d: '' }] };
+  A.apply(st2, row({ dls: [{ k: 'cy_cut', g: -1, d: '2026-12-16', q: 'a' }] }), { now: NOW });
+  A.apply(st2, row({ dls: [{ k: 'cy_cut', g: -1, d: '2026-12-17', q: '正しくは 12/17' }], fix: { on: 1, q: '正しくは 12/17', dls: [{ k: 'cy_cut', g: -1, q: '正しくは 12/17' }], steps: [] } }, { id: 'c4' }), { now: NOW });
+  ok(st2.dl[1].d === '2026-12-17' && st2.dl[1].ai && st2.dl[1].ai.c === 'c4', '訂正＋新しい日付：取り消してから新しい日付を入れる', st2.dl[1]);
+  A.apply(st2, row({ dls: [{ k: 'etd', g: -1, d: '2026-12-21', q: '正しくは 12/21' }], fix: { on: 1, q: '正しくは 12/21', dls: [], steps: [] } }, { id: 'c5' }), { now: NOW });
+  ok(st2.dl[0].d === '2026-12-20' && st2.dl[0].aic && st2.dl[0].aic.why === '訂正のメールです', '訂正＋人の日付と違う → 候補（理由「訂正」）', st2.dl[0]);
+  // 分納：訂正も分納ごとに分ける（? は入れない）
+  const ai = { fam: { self: 1, ns: [1, 2] }, dls: [], steps: [], fix: { on: 1, q: 'q', dls: [{ k: 'cy_cut', g: -1, q: 'q', sp: '2' }, { k: 'etd', g: -1, q: 'q', sp: '?' }], steps: [] } };
+  const p = A.famPlan({ id: 'c9', ai }, [{ n: 1, st: { s: [] } }, { n: 2, st: { s: [] } }], {});
+  ok(p.length === 1 && p[0].n === 2 && p[0].fdls.map(x => x.k).join() === 'cy_cut', '分納：訂正は分かる分納だけへ', p);
+}
 console.log(`\n${fail ? '❌' : '✅'} ops-ai：${pass} 件 OK / ${fail} 件 NG`);
 process.exit(fail ? 1 : 0);

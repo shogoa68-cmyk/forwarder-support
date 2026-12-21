@@ -1395,6 +1395,16 @@ body.omn-on #fbQuickFab, body.omn-on #fbFabHint, body.omn-on #fbHelpCard { displ
 .opm-ai-pop small { color: var(--text-md, #475467); font-size: var(--text-xs, 12px); }
 .opm-ai-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 2px; }
 .opm-dl-cand.is-ai { background: #f5f3ff; color: #5b21b6; }
+/* ⚠ 打ち間違いの見込みで入れなかった日付・訂正のメールの知らせ（2026-12） */
+.opm-dl-cand.is-ai.is-odd { background: #fffaeb; color: #93370d; border: 1px solid #fedf89; }
+.opm-ai-why { display: block; font-style: normal; font-weight: 600; color: #b54708; font-size: var(--text-xs, 12px); }
+.opm-ai-tag.is-odd { border-color: #fedf89; background: #fffaeb; color: #93370d; cursor: default; }
+.opm-ai-tag.is-warn { border-color: #fda29b; background: #fef3f2; color: #b42318; }
+.opm-ai-tag.is-warn:hover { background: #fee4e2; }
+.opm-ai-pop.is-warn { border-color: #fda29b; background: #fef3f2; color: #7a271a; }
+.opm-ai-pop.is-warn .opm-ai-q { border-left-color: #fda29b; }
+#opmModal .opm-plan-cand.is-ai { color: #93370d; }
+#opmModal .opm-plan-cand.is-warn { color: #b42318; }
 
 /* 🚢 SI を AI で読む（手がかりの下・js/ship-doc-ai.js） */
 .oid-sd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -4px 0 12px; padding: 8px 10px; border: 1px dashed var(--border, #d0d5dd); border-radius: 8px; }
