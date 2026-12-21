@@ -62,6 +62,19 @@ eq(L.splitMoveMail({ from: 'a@b.jp' }, 'q:x', 'me@x.jp', 'T').splitMove, { from:
   ok(!('sp' in L.cleanMailAi({ summary: 's', deadlines: [{ type: 'eta', leg: '', date: '2027-01-05', time: '', quote: '全体の ETA は 1/5 です。' }], steps: [], changes: [] }, bd, []).dls[0]), '分納の読み分け：分納でなければ sp を付けない');
   ok(/<splits>/.test(L.mailAiInput({ today: '2026-12-13', subject: 'x', fromName: 'y', fromTeam: false, body: 'b', steps: [], two: false, fam: fb })) && /split/.test(L.MAIL_AI_FAM_PROMPT), '分納の読み分け：AI に渡す文に <splits>');
 }
+{ // ↩ 訂正・取り消しのメール（2026-12・打ち間違いの対策）
+  const bd = '先ほどのメールで CY カットを 12/18 とお伝えしましたが誤りでした。正しくは 12/28 です。SI はまだ受け取っていませんでした。';
+  const nu = { level: 'normal', reason: '', by: '', quote: '' }, no2 = { likely: false, reason: '', quote: '' };
+  const base = { summary: 's', deadlines: [{ type: 'cy_cut', leg: '', date: '2026-12-28', time: '', quote: '正しくは 12/28 です。' }], steps: [], changes: [], urgent: nu, other_case: no2, thanks_only: true };
+  const f = L.cleanMailAi(Object.assign({}, base, { correction: { is_correction: true, quote: '誤りでした。', deadlines: [{ type: 'cy_cut', leg: '', quote: '誤りでした。' }, { type: 'nope', leg: '', quote: '誤りでした。' }, { type: 'etd', leg: '', quote: '本文に無い文' }],
+    steps: [{ id: 'si', quote: 'SI はまだ受け取っていませんでした。' }, { id: 'zz', quote: 'SI はまだ受け取っていませんでした。' }] } }), bd, ['si']);
+  ok(f.fix && f.fix.on === 1 && f.fix.dls.map(x => x.k).join() === 'cy_cut' && f.fix.steps.map(x => x.id).join() === 'si' && !f.ack, '訂正：根拠が本文にある・決まった種類・一覧の作業だけ残す（お礼だけにはしない）', f.fix);
+  ok(!('fix' in L.cleanMailAi(Object.assign({}, base, { correction: { is_correction: false, quote: '', deadlines: [], steps: [] } }), bd, ['si'])), '訂正でなければ fix を付けない');
+  ok(!('fix' in L.cleanMailAi(Object.assign({}, base, { correction: { is_correction: true, quote: '本文に無い文', deadlines: [], steps: [] } }), bd, ['si'])), '訂正：根拠が本文に無ければ捨てる');
+  const ff = L.cleanMailAi(Object.assign({}, base, { correction: { is_correction: true, quote: '誤りでした。', deadlines: [{ type: 'cy_cut', leg: '', quote: '誤りでした。', split: '2' }], steps: [] } }), bd, ['si'], { self: 1, ns: [1, 2], labels: {} });
+  ok(ff.fix.dls[0].sp === '2', '訂正：分納の番号も付ける', ff.fix);
+  ok(L.MAIL_AI_SCHEMA.required.includes('correction') && L.mailAiSchema(true).properties.correction.properties.deadlines.items.required.includes('split') && !L.MAIL_AI_SCHEMA.properties.correction.properties.deadlines.items.properties.split && /correction/.test(L.MAIL_AI_PROMPT), '訂正：AI の出力の形・指示に correction（分納のときだけ split）');
+}
 eq(L.normAddr('"山田" <Yamada@Cust.CO.JP>'), 'yamada@cust.co.jp', 'アドレスをそろえる');
 {
   const SIG = '\n--\n株式会社シーブリッジ  営業部\n山田 太郎\nTEL 03-1111-2222\n';

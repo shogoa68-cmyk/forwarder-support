@@ -18,6 +18,13 @@
  *     - AI が締め切りを入れたら、まだどれともつながっていない作業のうち名前が合うもの（ひな形と同じ決まり LINK_RULES）をつなぎ、期限をそろえる。
  *       人が入れた期限が締め切りと違う作業はつながない。
  *     - steps[].due（「12/18 までに INV を」）を作業の期限に入れる。済みの作業・締め切りとつないだ作業（期限は締め切りに従う）・人が入れた期限は変えない。
+ *   ・⚠ おかしな日付は入れない（2026-12・ユーザーの選択「案1＋案2」＝打ち間違いの対策）：oddDate で
+ *     メールが届いた日より 7 日以上前／180 日より先／ほかの締め切りと順番が合わない（カット＞ETD・ETD＞ETA など）／
+ *     AI が入れたままの日付から 14 日以上ずれる（訂正のメールのときは見ない）日付は、入れずに候補（x.aic・why＝理由）にする。
+ *     締め切りの欄が無いときは、日付が空の欄を足して候補を置く（aic.add＝［このままにする］で欄ごと消す）。作業の期限も同じ（入れない）。
+ *   ・↩ 訂正のメール（ai.fix＝{on:1, dls:[{k,g,q}], steps:[{id,q}]}）：前のメールの値が誤り・取り消しと書いてあるもの。
+ *     AI が入れたまま（🤖 の札が残っている）値は元に戻す。人が入れた・確かめた値は変えず、⚠ の札（x.aiw）で知らせる。
+ *     訂正のメールで新しい日付が書いてあれば、今までどおり dls で入れる（人の値と違えば候補・理由「訂正のメール」）。
  * ============================================================ */
 (function (root) {
   'use strict';
@@ -38,6 +45,42 @@
   // 締め切りの日付を入れたら、つないだ作業の期限もそろえる
   function syncDue(st, dl, now) { (st.s || []).forEach(s => { if (s.dk === dl.id) { s.due = dl.d; s.dueAt = now; } }); }
 
+  // ⚠ おかしな日付（打ち間違いの見込み）を見つける。返り値＝理由の文（問題なければ ''）
+  //   ref＝メールが届いた日（YYYY-MM-DD）。順番は同じ便（往路／復路）の締め切りどうしで比べる（同じ日は問題なし）
+  const DAY = 864e5;
+  const ymdMs = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; };
+  const ORDER = { cy_open: 0, cy_cut: 1, cfs_cut: 1, wh_cut: 1, si_cut: 1, vgm_cut: 1, etd: 2, eta: 3, ft_end: 4, pickup: 4 };
+  const PAST_DAYS = 7, FUTURE_DAYS = 180, JUMP_DAYS = 14;
+  function oddDate(st, k, g, d, ref, self, opts) {
+    opts = opts || {};
+    const t = ymdMs(d), r = ymdMs(ref);
+    if (!isNaN(r)) {
+      if (t < r - PAST_DAYS * DAY) return 'メールが届いた日（' + md(ref) + '）より前の日付です';
+      if (t > r + FUTURE_DAYS * DAY) return 'ずいぶん先の日付です（年の打ち間違い？）';
+    }
+    if (k in ORDER) {
+      const two = !!opts.two;
+      for (const o of (st.dl || [])) {
+        if (!o || o === self || !o.d || !(o.k in ORDER) || ORDER[o.k] === ORDER[k]) continue;
+        if (two && (o.g || 0) !== (g || 0)) continue;
+        const ot = ymdMs(o.d); if (isNaN(ot)) continue;
+        if (ORDER[k] < ORDER[o.k] && t > ot) return (DL_NAMES[o.k] || o.k) + '（' + md(o.d) + '）より後になります';
+        if (ORDER[k] > ORDER[o.k] && t < ot) return (DL_NAMES[o.k] || o.k) + '（' + md(o.d) + '）より前になります';
+      }
+    }
+    if (!opts.fix && self && self.d && self.ai) {
+      const pt = ymdMs(self.d);
+      if (!isNaN(pt) && Math.abs(t - pt) > JUMP_DAYS * DAY) return '前の日付（' + md(self.d) + '）から大きく変わります';
+    }
+    return '';
+  }
+  function oddDue(d, ref) {
+    const t = ymdMs(d), r = ymdMs(ref); if (isNaN(r)) return '';
+    if (t < r - PAST_DAYS * DAY) return 'メールが届いた日（' + md(ref) + '）より前の日付です';
+    if (t > r + FUTURE_DAYS * DAY) return 'ずいぶん先の日付です（年の打ち間違い？）';
+    return '';
+  }
+
   // row＝{ id, created_at, from, name, subject, known, ai }。opts＝{ force, now, mkDlId }
   // 返り値＝{ skipped:'done'|'unknown'|'empty'|'', changes:[{kind:'dl'|'dlcand'|'done'|'wait', k?, d?, l?, q}] }
   function apply(st, row, opts) {
@@ -49,16 +92,51 @@
     if (st.mx.includes(row.id)) { out.skipped = 'done'; return out; }
     const ai = row.ai || {};
     const dls = Array.isArray(ai.dls) ? ai.dls : [], steps = Array.isArray(ai.steps) ? ai.steps : [];
-    if (!dls.length && !steps.length) { out.skipped = 'empty'; return out; }
+    const fix = ai.fix && ai.fix.on ? ai.fix : null, fdls = fix && Array.isArray(fix.dls) ? fix.dls : [], fsteps = fix && Array.isArray(fix.steps) ? fix.steps : [];
+    if (!dls.length && !steps.length && !fdls.length && !fsteps.length) { out.skipped = 'empty'; return out; }
     if (row.known === false && !opts.force) { out.skipped = 'unknown'; return out; }
     const src = srcOf(row), two = String(st.tpl || '').split('+').length > 1;
+    const ref = String(row.mailAt || row.created_at || now).slice(0, 10);
     if (!Array.isArray(st.dl)) st.dl = [];
+    // ↩ 訂正のメール：前の値の取り消し（新しい日付より先に）
+    fdls.forEach(it => {
+      if (!it || !it.k) return;
+      const g = two ? (it.g === 1 ? 1 : 0) : 0;
+      const x = st.dl.find(e => e && e.k === it.k && (e.g || 0) === g); if (!x) return;
+      if (x.aic && !x.d && x.aic.add) { st.dl.splice(st.dl.indexOf(x), 1); return; }
+      if (x.aic) delete x.aic;
+      if (x.ai) { const lb = x.d; if (undo(st, 'dl', x.id, now)) out.changes.push({ kind: 'retract', k: it.k, g, d: lb, q: short(it.q, 120) }); return; }
+      if (x.d) { x.aiw = Object.assign({}, src, { q: short(it.q, 120) }); out.changes.push({ kind: 'warn', k: it.k, g, d: x.d, q: short(it.q, 120) }); }
+    });
+    fsteps.forEach(it => {
+      const x = st.s.find(s => s && s.id === (it && it.id)); if (!x) return;
+      let n = 0;
+      if (x.aid && x.aid.how === 'due' && undo(st, 'due', x.id, now)) n++;
+      if (x.ai && undo(st, 's', x.id, now)) n++;
+      if (n) { out.changes.push({ kind: 'sretract', l: x.l, q: short(it.q, 120) }); return; }
+      if (x.d || x.w || x.due) { x.aiw = Object.assign({}, src, { q: short(it.q, 120) }); out.changes.push({ kind: 'swarn', l: x.l, q: short(it.q, 120) }); }
+    });
     const touched = [];   // この回に AI が日付を入れた締め切り（あとで作業とつなぐ）
     dls.forEach(it => {
       if (!it || !it.k || it.k === 'free' || !isYmd(it.d)) return;
       const g = two ? (it.g === 1 ? 1 : 0) : 0;
       const tag = Object.assign({}, src, { q: short(it.q, 120) });
       let x = st.dl.find(e => e && e.k === it.k && (e.g || 0) === g);
+      // ⚠ おかしな日付は入れずに候補にする（人の値と同じ日付・空の欄に置くときも同じ）
+      const why = x && x.d === it.d ? '' : oddDate(st, it.k, g, it.d, ref, x, { two, fix: !!fix });
+      if (why) {
+        if (!x) { x = { id: opts.mkDlId ? opts.mkDlId() : newId('d'), k: it.k, l: '', d: '', g }; st.dl.push(x); tag.add = 1; }
+        else if (x.aic && x.aic.add && !x.d) tag.add = 1;
+        x.aic = Object.assign(tag, { d: it.d, why });
+        out.changes.push({ kind: 'dlodd', k: it.k, g, d: it.d, why, q: tag.q }); return;
+      }
+      if (x && x.aic && x.aic.add && !x.d) {   // 前に候補だけ置いた空の欄 → 今度は入れる（足したものとして）
+        delete x.aic;
+        x.d = it.d; x.dAt = now; if (it.t && !x.note) x.note = it.t;
+        x.ai = Object.assign(tag, { add: 1, prev: { d: '' } });
+        syncDue(st, x, now); touched.push({ x, q: tag.q });
+        out.changes.push({ kind: 'dl', k: it.k, g, d: it.d, q: tag.q }); return;
+      }
       if (!x) {
         x = { id: opts.mkDlId ? opts.mkDlId() : newId('d'), k: it.k, l: '', d: it.d, note: it.t || '', g, dAt: now, ai: Object.assign(tag, { add: 1, prev: { d: '' } }) };
         st.dl.push(x); syncDue(st, x, now); touched.push({ x, q: tag.q });
@@ -73,7 +151,7 @@
         syncDue(st, x, now); touched.push({ x, q: tag.q });
         out.changes.push({ kind: 'dl', k: it.k, g, d: it.d, q: tag.q }); return;
       }
-      x.aic = Object.assign(tag, { d: it.d });   // 人が入れた日付と違う → 候補だけ
+      x.aic = Object.assign(tag, { d: it.d }, fix ? { why: '訂正のメールです' } : {});   // 人が入れた日付と違う → 候補だけ
       out.changes.push({ kind: 'dlcand', k: it.k, g, d: it.d, q: tag.q });
     });
     // ⛓ 締め切りと、名前の合う作業をつなぐ
@@ -95,7 +173,9 @@
       const tag = Object.assign({}, src, { q: short(it.q, 120), a: it.a });
       // 📅 作業の期限（締め切りとつないだ作業は締め切りに従う・人が入れた期限は変えない）
       if (isYmd(it.due) && !x.dk) {
+        const why = x.due === it.due ? '' : oddDue(it.due, ref);
         if (x.due === it.due) { /* 同じ */ }
+        else if (why) out.changes.push({ kind: 'duecand', l: x.l, d: it.due, why, q: tag.q });
         else if (!x.due || x.aid) {
           const prev = x.aid && x.aid.prev ? x.aid.prev : { dk: x.dk || '', due: x.due || '' };
           x.due = it.due; x.dueAt = now;
@@ -155,12 +235,21 @@
     now = now || new Date().toISOString();
     const x = (st.dl || []).find(e => e && e.id === id); if (!x || !x.aic) return false;
     const c = x.aic; delete x.aic;
-    x.ai = { c: c.c, f: c.f, at: c.at, s: c.s, q: c.q, prev: { d: x.d || '', note: x.note || '' } };
+    x.ai = Object.assign({ c: c.c, f: c.f, at: c.at, s: c.s, q: c.q, prev: { d: x.d || '', note: x.note || '' } }, c.add && !x.d ? { add: 1 } : {});
     x.d = c.d; x.dAt = now; delete x.cx; syncDue(st, x, now); return true;
   }
-  function dropCand(st, id) { const x = (st.dl || []).find(e => e && e.id === id); if (!x || !x.aic) return false; delete x.aic; return true; }
+  function dropCand(st, id) {
+    const i = (st.dl || []).findIndex(e => e && e.id === id), x = st.dl[i]; if (!x || !x.aic) return false;
+    if (x.aic.add && !x.d && !(st.s || []).some(s => s && s.dk === id)) { st.dl.splice(i, 1); return true; }   // 候補を置くために足した空の欄は消す
+    delete x.aic; return true;
+  }
+  // ⚠ 訂正のメールの知らせ（x.aiw）を確認した＝知らせだけ外す
+  function warnOk(st, kind, id) {
+    const x = kind === 'dl' ? (st.dl || []).find(e => e && e.id === id) : (st.s || []).find(s => s && s.id === id);
+    if (!x || !x.aiw) return false; delete x.aiw; return true;
+  }
   // 人がその欄を直したら札を外す（ops-progress.js から）
-  function clearTag(x) { if (x) { delete x.ai; delete x.aic; } }
+  function clearTag(x) { if (x) { delete x.ai; delete x.aic; delete x.aiw; } }
   function clearDueTag(x) { if (x) delete x.aid; }   // 人が作業の期限・つなぎを直したら ⛓ の札を外す
 
   // 変えた内容の短い文（チャット・保存の記録に）
@@ -169,10 +258,15 @@
   function changeText(c, two) {
     const leg = two && c.g >= 0 ? (c.g ? '【復路】' : '【往路】') : '';
     if (c.kind === 'dl') return leg + (DL_NAMES[c.k] || c.k) + 'を ' + md(c.d) + ' に';
+    if (c.kind === 'dlodd') return leg + (DL_NAMES[c.k] || c.k) + 'はメールでは ' + md(c.d) + '（⚠ ' + (c.why || 'ほかの日付と合いません') + '。入れずに候補にしました）';
+    if (c.kind === 'retract') return leg + (DL_NAMES[c.k] || c.k) + 'の ' + md(c.d) + ' を、訂正のメールのため取り消し';
+    if (c.kind === 'warn') return leg + (DL_NAMES[c.k] || c.k) + '（' + md(c.d) + '）に訂正のメール（⚠ 確かめてください）';
+    if (c.kind === 'sretract') return '「' + c.l + '」を、訂正のメールのため元に戻し';
+    if (c.kind === 'swarn') return '「' + c.l + '」に訂正のメール（⚠ 確かめてください）';
     if (c.kind === 'dlcand') return leg + (DL_NAMES[c.k] || c.k) + 'はメールでは ' + md(c.d) + '（人が入れた日付と違うため候補）';
     if (c.kind === 'link') return '「' + c.l + '」を' + leg + (DL_NAMES[c.k] || c.k) + 'とつなぎ、期限を ' + md(c.d) + ' に';
     if (c.kind === 'due') return '「' + c.l + '」の期限を ' + md(c.d) + ' に';
-    if (c.kind === 'duecand') return '「' + c.l + '」の期限はメールでは ' + md(c.d) + '（人が入れた期限と違うため入れていません）';
+    if (c.kind === 'duecand') return '「' + c.l + '」の期限はメールでは ' + md(c.d) + '（' + (c.why ? '⚠ ' + c.why + '。' : '人が入れた期限と違うため') + '入れていません）';
     if (c.kind === 'done') return '「' + c.l + '」を済みに';
     if (c.kind === 'wait') return '「' + c.l + '」を返事待ち' + (c.wn ? '（' + c.wn + '）' : '') + 'に';
     return '';
@@ -200,9 +294,16 @@
       const take = (it, key) => { const sp = String(it && it.sp || '?'); if (sp !== '?') return sp === me || sp === 'all' ? row.id : null;
         const f = famSet[key]; return f && (f.to === me || f.to === 'all') ? row.id + '~' + key : null; };
       const by = new Map();
-      const put = (id, kind, v) => { if (!by.has(id)) by.set(id, { n: m.n, id, dls: [], steps: [] }); by.get(id)[kind].push(v); };
+      const put = (id, kind, v) => { if (!by.has(id)) by.set(id, { n: m.n, id, dls: [], steps: [], fdls: [], fsteps: [] }); by.get(id)[kind].push(v); };
       (Array.isArray(ai.dls) ? ai.dls : []).forEach((it, i) => { const id = take(it, 'd' + i); if (id) put(id, 'dls', it); });
       (Array.isArray(ai.steps) ? ai.steps : []).forEach((it, i) => { const id = take(it, 's' + i); if (!id) return; const sid = stepFor(it); if (sid) put(id, 'steps', Object.assign({}, it, { id: sid })); });
+      // ↩ 訂正（取り消し）：分納が分かるものだけ（? は入れない）
+      const fx = ai.fix && ai.fix.on ? ai.fix : null;
+      if (fx) {
+        const own = it => { const sp = String(it && it.sp || '?'); return sp === me || sp === 'all'; };
+        (fx.dls || []).forEach(it => { if (own(it)) put(row.id, 'fdls', it); });
+        (fx.steps || []).forEach(it => { if (!own(it)) return; const sid = stepFor(it); if (sid) put(row.id, 'fsteps', Object.assign({}, it, { id: sid })); });
+      }
       by.forEach(v => out.push(v));
     });
     return out;
@@ -217,7 +318,7 @@
     return o;
   }
 
-  const api = { AI_BY, apply, famPlan, famOpen, undo, confirm, takeCand, dropCand, clearTag, clearDueTag, changeText, DL_NAMES, LINK_RULES };
+  const api = { AI_BY, apply, oddDate, famPlan, famOpen, undo, confirm, warnOk, takeCand, dropCand, clearTag, clearDueTag, changeText, DL_NAMES, LINK_RULES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OpsAi = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -546,6 +546,58 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await A.ctx.close();
   }
 
+  // ---------- ⚠ 打ち間違いの対策（2026-12）：おかしな日付は候補・訂正のメールで AI の値を戻す ----------
+  {
+    const A = await open();
+    const P = A.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+    const opsOf = id => P.evaluate(id => { const r = window.__db.quote_presets.find(x => x.id === id); const v = r && r.data.fields['qf-ops']; return v ? JSON.parse(v) : null; }, id);
+    const mail = (id, ai) => ({ id, target: 'q:B1', kind: 'mail', body: 'x', created_by: 'yamada@cust.jp', created_at: new Date().toISOString(),
+      mail: { from: 'yamada@cust.jp', name: '山田', subject: 'Re: ブッキング', date: '2026-12-13T01:00:00.000Z', known: true, files: [] }, ai });
+    await P.evaluate(m => { window.__db.ops_chat = [m]; }, mail('O1', { v: 1, sum: 'ブッキング確定', dls: [{ k: 'etd', g: -1, d: '2026-12-20', t: '', q: 'ETD は 12/20 です。' }, { k: 'cy_cut', g: -1, d: '2026-12-28', t: '', q: 'CY カットは 12/28 です。' }], steps: [] }));
+    await P.evaluate(() => window.opsAiSync()); await P.waitForTimeout(600);
+    let st = await opsOf('B1');
+    const etd = st && st.dl.find(x => x.k === 'etd'), cut = st && st.dl.find(x => x.k === 'cy_cut');
+    ok('打ち間違い：ふつうの日付（ETD）は入る', etd && etd.d === '2026-12-20' && etd.ai, etd);
+    ok('打ち間違い：ETD より後のカットは入れずに候補（理由つき）', cut && !cut.d && cut.aic && cut.aic.d === '2026-12-28' && /ETD（12\/20）より後/.test(cut.aic.why), cut);
+    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(600);
+    ok('打ち間違い：「予定」に「🤖 メールの日付の候補 1」', /メールの日付の候補 1/.test(await T('#opmModal .opm-plan') || ''), await T('#opmModal .opm-plan'));
+    if (!(await P.$('#opmModal .opm-dl-row'))) { await C('#opmModal [data-opm="dltoggle"]'); await P.waitForTimeout(200); }
+    const cand = await T('#opmModal .opm-dl-cand.is-odd');
+    ok('打ち間違い：締め切りの行に ⚠ の理由と［こちらにする］', /12\/28/.test(cand || '') && /ETD（12\/20）より後になります/.test(cand || '') && /打ち間違い/.test(cand || '') && !!(await P.$('#opmModal .opm-dl-cand.is-odd [data-opm="aitake"]')), cand);
+    if (process.env.SHOT) { const el = await P.$('#opmModal .opm-dl-cand.is-odd'); await el.scrollIntoViewIfNeeded(); await P.waitForTimeout(200); await P.screenshot({ path: process.env.SHOT + '/odd-date.png' }); }
+    await C('#opmModal .omc-bar [data-omc="open"]'); await P.waitForTimeout(600);
+    ok('打ち間違い：チャットにも「入れずに候補にしました」', /入れずに候補にしました/.test(await T('#omcList .omc-m[data-id="O1"] .omc-ai') || ''), await T('#omcList .omc-m[data-id="O1"] .omc-ai'));
+    await C('#omcModal [data-omc="close"]'); await P.waitForTimeout(200);
+    // 訂正のメール：AI が入れた ETD を取り消す
+    await P.evaluate(m => { window.__db.ops_chat.push(m); }, mail('O2', { v: 1, sum: 'ETD の訂正', dls: [], steps: [], fix: { on: 1, q: '先ほどの ETD は誤りでした。', dls: [{ k: 'etd', g: -1, q: '先ほどの ETD は誤りでした。' }], steps: [] } }));
+    await P.evaluate(() => window.opsAiSync(true)); await P.waitForTimeout(700);
+    st = await opsOf('B1');
+    ok('訂正：AI が入れた ETD を元に戻す', !(st.dl.find(x => x.k === 'etd') || {}).d, st.dl.find(x => x.k === 'etd'));
+    // 人が入れた日付には ⚠ の知らせ
+    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(500);
+    if (!(await P.$('#opmModal .opm-dl-row'))) { await C('#opmModal [data-opm="dltoggle"]'); await P.waitForTimeout(200); }
+    { const eid = st.dl.find(x => x.k === 'etd').id;
+      await P.evaluate(eid => { const i = document.querySelector('#opmModal .opm-dl-row[data-dl="' + eid + '"] .opm-dl-d'); i.value = '2026-12-22'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); }, eid);
+      await P.waitForTimeout(600); }
+    await P.evaluate(m => { window.__db.ops_chat.push(m); }, mail('O3', { v: 1, sum: 'ETD の訂正', dls: [], steps: [], fix: { on: 1, q: 'ETD 12/22 は打ち間違いでした。', dls: [{ k: 'etd', g: -1, q: 'ETD 12/22 は打ち間違いでした。' }], steps: [] } }));
+    await P.evaluate(() => window.opsAiSync(true)); await P.waitForTimeout(700);
+    st = await opsOf('B1');
+    const e2 = st.dl.find(x => x.k === 'etd');
+    ok('訂正：人の日付は変えず ⚠ の知らせ', e2.d === '2026-12-22' && e2.aiw, e2);
+    if (!(await P.$('#opmModal .opm-dl-row'))) { await C('#opmModal [data-opm="dltoggle"]'); await P.waitForTimeout(200); }
+    ok('訂正：締め切りの行に「⚠ 訂正のメール」の札', /訂正のメール/.test(await T('#opmModal .opm-dl-row .opm-ai-tag.is-warn') || ''));
+    await C('#opmModal .opm-dl-row .opm-ai-tag.is-warn'); await P.waitForTimeout(200);
+    ok('訂正：札を押すと根拠と［✓ 確かめた］', /打ち間違いでした/.test(await T('#opmModal .opm-ai-pop.is-warn') || '') && !!(await P.$('#opmModal .opm-ai-pop.is-warn [data-opm="aiwok"]')), await T('#opmModal .opm-ai-pop.is-warn'));
+    if (process.env.SHOT) { const el = await P.$('#opmModal .opm-ai-pop.is-warn'); await el.scrollIntoViewIfNeeded(); await P.waitForTimeout(200); await P.screenshot({ path: process.env.SHOT + '/fix-warn.png' }); }
+    await C('#opmModal .opm-ai-pop.is-warn [data-opm="aiwok"]'); await P.waitForTimeout(500);
+    st = await opsOf('B1');
+    ok('訂正：［✓ 確かめた］で知らせが消える', !st.dl.find(x => x.k === 'etd').aiw);
+    ok('ページのエラーなし（打ち間違い）', A.errs.length === 0, A.errs);
+    await A.ctx.close();
+  }
+
   // ---------- 👤 差出人の判定（js/quote/ops-sender.js） ----------
   {
     const A = await open({ md: [{ field: 'customer', value: 'X社', details: { contacts: [{ name: '山田 太郎', email: 'yamada@cust.jp' }] } }, { field: 'sv', value: 'Y運送', details: { contacts: [{ name: '佐藤', email: 'sato@y-unso.jp' }] } }] });

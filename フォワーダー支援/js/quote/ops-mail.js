@@ -293,7 +293,7 @@
     S.loading = false;
     render(true);
     // まだ作業カードへ入れていない AI の結果があれば、すぐ入れる（以前は一覧を描き直すまで「入れています…」のままだった・2026-12）
-    if (!S.err && !S.missing && S.list.some(m => m.ai && ((m.ai.dls || []).length || (m.ai.steps || []).length)) && typeof window.opsAiSync === 'function') {
+    if (!S.err && !S.missing && S.list.some(m => m.ai && ((m.ai.dls || []).length || (m.ai.steps || []).length || (m.ai.fix && m.ai.fix.on))) && typeof window.opsAiSync === 'function') {
       Promise.resolve(window.opsAiSync()).then(() => render(), () => {});
     }
   }
@@ -699,7 +699,11 @@
     const a = m.ai; if (!a || typeof a !== 'object') return '';
     const OA = window.OpsAi, ml = m.mail || {};
     const items = [].concat((a.dls || []).map((x, i) => ({ t: OA ? OA.changeText({ kind: 'dl', k: x.k, g: x.g, d: x.d }, x.g >= 0) : x.k + ' ' + x.d, q: x.q, sp: x.sp, key: 'd' + i })),
-      (a.steps || []).map((x, i) => ({ t: (x.l ? '「' + x.l + '」を' : '作業を') + (x.a === 'done' ? '済みに' : x.a === 'due' ? '期限 ' + (x.due || '') + ' に' : '返事待ちに' + (x.wn ? '（' + x.wn + '）' : '')), q: x.q, id: x.id, sp: x.sp, key: 's' + i })));
+      (a.steps || []).map((x, i) => ({ t: (x.l ? '「' + x.l + '」を' : '作業を') + (x.a === 'done' ? '済みに' : x.a === 'due' ? '期限 ' + (x.due || '') + ' に' : '返事待ちに' + (x.wn ? '（' + x.wn + '）' : '')), q: x.q, id: x.id, sp: x.sp, key: 's' + i })),
+      // ↩ 訂正・取り消しのメール（2026-12）：AI が入れたままの値は元に戻し、人の値には ⚠ の知らせ
+      (a.fix && a.fix.on ? (a.fix.dls || []).map((x, i) => ({ t: '↩ 訂正：' + (OA && OA.DL_NAMES[x.k] || x.k) + 'の前の日付を取り消し', q: x.q, sp: x.sp, key: 'x' + i, fix: 1 }))
+        .concat((a.fix.steps || []).map((x, i) => ({ t: '↩ 訂正：' + (x.l ? '「' + x.l + '」' : '作業') + 'を、まだ済んでいない状態に', q: x.q, sp: x.sp, key: 'y' + i, fix: 1 })))
+        .concat(!(a.fix.dls || []).length && !(a.fix.steps || []).length && !(a.dls || []).length ? [{ t: '↩ 前の連絡の訂正のメールです（どの値の訂正か分からないため、作業カードは変えていません）', q: a.fix.q, key: 'z', fix: 1 }] : []) : []));
     if (a.skip === 'confidential') return '<div class="omc-ai is-none is-lock">🔒 機密の印（件名・本文の【機密】【社外秘】など）があるため、AI には渡していません</div>';
     if (a.skip === 'pw') return '<div class="omc-ai is-none is-lock">🔑 パスワードのお知らせのメールのため、AI には渡していません（📝 まとめにも使いません）</div>';
     if (a.skip === 'off') return '<div class="omc-ai is-none is-lock">🔒 この案件は「AI に読ませない」設定のため、AI には渡していません</div>';
@@ -712,7 +716,7 @@
     // 📦 分納の読み分け（2026-12）：1 つずつに「どの分納の話か」の札。分からないもの（?）は人が［分納N に入れる］で決める（mail.famSet）
     const fam = a.fam && Array.isArray(a.fam.ns) ? a.fam : null, fs = ml.famSet || {};
     const famTag = x => {
-      if (!fam) return '';
+      if (!fam || (x.fix && !x.sp)) return '';
       const sp = String(x.sp || '?');
       if (sp !== '?') return '<b class="omc-fam' + (sp === 'all' ? ' is-all' : '') + '">📦 ' + (sp === 'all' ? '全部の分納' : '分納' + esc(sp)) + '</b>';
       const f = fs[x.key];
@@ -720,13 +724,15 @@
       return '<b class="omc-fam is-q">❓ どの分納か分かりません</b>';
     };
     const famPick = x => {
-      if (!fam || String(x.sp || '?') !== '?' || fs[x.key]) return '';
+      if (!fam || x.fix || String(x.sp || '?') !== '?' || fs[x.key]) return '';
       return '<span class="omc-fam-pick">' + fam.ns.map(n => '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="' + n + '">分納' + n + ' に入れる</button>').join('') +
         '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="all">全部に入れる</button><button type="button" class="opm-link" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="none">入れない</button></span>';
     };
     const famWait = fam && !items.some(x => String(x.sp || '?') !== '?' || (fs[x.key] && fs[x.key].to !== 'none'));
     const btn = lbl => '<button type="button" class="opm-btn" data-omc="aiapply" data-id="' + esc(m.id) + '">' + lbl + '</button>';
-    const st = done === true ? '<em class="omc-ai-st is-done">作業カードに入れました（🤖 の札で確認できます）</em>'
+    const odd = done === true && typeof window.opsAiOdd === 'function' ? window.opsAiOdd(S.target, m.id) : 0;
+    const st = done === true ? '<em class="omc-ai-st is-done">作業カードに入れました（🤖 の札で確認できます）</em>' +
+        (odd ? '<em class="omc-ai-st is-hold">⚠ ほかの日付と合わない日付が ' + odd + ' つあり、打ち間違いかもしれないため入れずに候補にしました（作業カードの「予定」で選べます）</em>' : '')
       : famWait ? '<em class="omc-ai-st is-hold">どの分納の話か選ぶと、その分納の作業カードに入れます</em>'
       : hold ? '<em class="omc-ai-st is-hold">別の案件のメールかもしれないため、自動では入れていません（上の［この案件で合っている］で入ります）</em>' + btn('反映する')
       : !auto ? '<em class="omc-ai-st is-hold">差出人・送信元を確かめられないため、自動では入れていません</em>' + btn('反映する')
