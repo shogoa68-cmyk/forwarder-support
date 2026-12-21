@@ -130,7 +130,25 @@
   //  ・「/20GP」「per 40HC」「(20GP)」「× 3台」「2×40'HC」があるときは、金額を“単価”として扱う（数量で割らない）
   //  ・単位の表記が無く「品名 2 R/T ¥10,000」のように数量だけあるときは、従来どおり金額を“合計”として数量で割る
   //  ・「Min USD 345」「(Min ¥3,000)」は最低料金として品名から外し、備考にだけ残す
+  //  ・外貨の表の行の最後の円換算「USD 25.00 31.25 (¥4,700)」は、金額として数えず備考「≈¥4,700」へ回す
+  //   （外貨の金額のあと・数字の直後の括弧の中の円で、行の最後にあるときだけ）
   function _parseFreeSeg(body, popts) {
+    const toks = _findMoneyAll(body);
+    let yen = '';
+    if (toks.length >= 2) {
+      const yt = toks[toks.length - 1], pre = body.slice(0, yt.start);
+      if (yt.ccy === 'JPY' && yt.v > 0 && yt.hi == null && /\d\s*[（(]\s*$/.test(pre) && /^\s*[)）]\s*$/.test(body.slice(yt.end))
+        && toks.slice(0, -1).some(t => t.ccy !== 'JPY')) {
+        const ps = pre.replace(/[（(]\s*$/, '');
+        yen = '≈' + _fmtMoney(yt);
+        body = ps + ' '.repeat(body.length - ps.length);
+      }
+    }
+    const r = _parseFreeSegCore(body, popts);
+    if (r && yen) r.parenNote = r.parenNote ? r.parenNote + ' / ' + yen : yen;
+    return r;
+  }
+  function _parseFreeSegCore(body, popts) {
     popts = popts || {};
     const toks = _findMoneyAll(body);
     if (!toks.length) return null;
@@ -160,7 +178,7 @@
         if (/^[（(]/.test(body.slice(c[0]))) { const cl = body.slice(e).match(/^\s*[)）]/); if (cl) e += cl[0].length; }
         bt = bt.slice(0, c[0]) + ' '.repeat(e - c[0]) + bt.slice(e);
       });
-      const tm = body.slice(0, main.start).match(/^(.*\S)\s+(\d+(?:\.\d+)?)\s+([^\s\d][^\s]{0,11}|\d{2}\s*['’]?[A-Za-z]{1,4})\s*$/);
+      const tm = body.slice(0, main.start).match(/^(.*\S)\s+(\d+(?:\.\d+)?)\s+([^\s\d][^\s]{0,11}|\d{2}\s*['’]?[A-Za-z]{1,4}|(?:20|40|45)\s*['’‘])\s*$/);
       const am = bt.slice(main.end).replace(/[\s:：\/／,、]+$/, '').match(/^\s+(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s+(.*))?$/);
       const q = tm && _num(tm[2]), a = am && _num(am[1]);
       if (q > 0 && a != null && Math.abs(q * main.v - a) < 0.005 && /[A-Za-z぀-ヿ一-鿿]/.test(tm[1])) {
