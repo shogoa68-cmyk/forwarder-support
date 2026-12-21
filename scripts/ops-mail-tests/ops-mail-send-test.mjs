@@ -84,6 +84,13 @@ eq(L.renderFooter('{会社名}\n{名前}\nTEL 03\n{会社アドレス}\n※{送�
   const b5 = L.applyBrand({ brand: { company: 'JCT' }, name: '山田', ccAddr: 'yamada@jctyo.co.jp', fromAddr: 'y@d.com', to: ['yamada@jctyo.co.jp'], cc: [], ownDomain: 'd.com' });
   eq(b5.cc, [], 'まとめ：宛先にもう入っていれば CC に重ねない');
   eq(L.withFooter('本文\n\n', 'F'), '本文\n\nF', '本文の後ろに署名');
+  // 📥 送ったメールの写し（BCC）をチームのバックアップへ（2026-12）
+  const ar = L.applyBrand({ brand: { archive: ' Backup@Corp.jp ' }, name: '山田', ccAddr: '', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: [], ownDomain: 'd.com' });
+  eq([ar.archive, ar.cc], ['backup@corp.jp', []], '写し：会社名が無くても写しの先を返す（CC には入れない）');
+  eq([L.applyBrand({ brand: { archive: 'backup@corp.jp' }, name: 'y', fromAddr: 'y@d.com', to: ['backup@corp.jp'], cc: [], ownDomain: 'd.com' }).archive,
+      L.applyBrand({ brand: { archive: 'backup@corp.jp' }, name: 'y', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: [], bcc: ['backup@corp.jp'], ownDomain: 'd.com' }).archive,
+      L.applyBrand({ brand: { archive: 'x@sub.d.com' }, name: 'y', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: [], ownDomain: 'd.com' }).archive,
+      L.applyBrand({ brand: { archive: 'あ' }, name: 'y', fromAddr: 'y@d.com', to: ['s@c.jp'], cc: [], ownDomain: 'd.com' }).archive], ['', '', '', ''], '写し：宛先・BCC にもう入っている／受け取り用ドメイン／形のおかしいものは付けない');
   eq(L.sentRow({ target: 'j:1', by: 'a', fromAddr: 'f', fromName: 'n', to: [], cc: [], subject: 's', body: 'b', mid: 'm', re: '', pid: '', nowIso: 'x', foot: 'F', addCc: 'c@x' }).mail.foot, 'F', 'チャットに署名を残す');
 }
 // ↩ 前のメールの引用（Outlook と同じ）
@@ -349,6 +356,17 @@ db.ops_chat.push({ id: 'mail-other-case', target: 'j:J5', kind: 'mail', files_go
   const b2 = (sentOut[n2] || {}).body || {};
   eq([b2.from, b2.cc, b2.text], ['"山田 太郎" <yamada@fsupport-jct-ops.com>', ['yamada@jctyo.co.jp'], 'ご連絡ありがとうございます。'], '会社名：設定が無ければ名前・本文はそのまま（会社アドレスの CC だけ）');
   delete db.ops_mail_senders[0].cc_addr; db.ops_mail_senders[0].name = '山田（JCT）';
+}
+// 📥 写し（BCC）をチームのバックアップへ（mail_brand.archive・2026-12）
+{
+  db.app_settings = [{ key: 'mail_brand', value: { archive: 'backup@corp.jp' } }];
+  const n1 = sentOut.length;
+  r = await call(h, { ...req, re: undefined, bcc: 'boss@cust.jp' }); j = await r.json();
+  const b = (sentOut[n1] || {}).body || {};
+  ok(r.status === 200 && JSON.stringify(b.bcc) === '["boss@cust.jp","backup@corp.jp"]' && !(b.cc || []).includes('backup@corp.jp'), '写し：送るときは BCC に足す（相手には見えない）', JSON.stringify(b.bcc));
+  const s = db.ops_chat.filter((x) => x.kind === 'sent').pop();
+  ok(s.mail.archive === 'backup@corp.jp' && JSON.stringify(s.mail.bcc) === '["boss@cust.jp"]' && s.mail.n === 2, '写し：チャットには別に残し、宛先の数に数えない', JSON.stringify(s.mail));
+  db.app_settings = [];
 }
 // ✍ BCC・書式つき（2026-12）
 {

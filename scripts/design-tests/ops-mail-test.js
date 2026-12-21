@@ -349,6 +349,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.fill('#omcBCoEn', 'Test Co., Ltd.'); await click('#omcComp [data-omc="bsave"]'); await p.waitForTimeout(400);
   { const br = await p.evaluate(() => (window.__db.app_settings || []).filter(x => x.key === 'mail_brand').pop());
     ok('英語：英語の会社名を mail_brand に保存（英語のひな形は空なら入れない）', br && br.value.companyEn === 'Test Co., Ltd.' && !('footerEn' in br.value) && br.value.company === '株式会社テスト', br); }
+  // 📥 送ったメールの写し（BCC）をチームのバックアップへ（2026-12）
+  // （偽物の DB は upsert で行を足すので、開き直す前に最後の 1 行だけ残す＝本物は key で 1 行）
+  await p.evaluate(() => { const a = window.__db.app_settings || [], last = a.filter(x => x.key === 'mail_brand').pop(); window.__db.app_settings = a.filter(x => x.key !== 'mail_brand').concat(last ? [last] : []); });
+  await click('#omcComp [data-omc="bedit"]'); await p.waitForTimeout(200);
+  await p.fill('#omcBArc', 'fwd@fwd-mail.com'); await click('#omcComp [data-omc="bsave"]'); await p.waitForTimeout(300);
+  ok('写し：受け取り用のドメインは写しの先にできない', !((await p.evaluate(() => (window.__db.app_settings || []).filter(x => x.key === 'mail_brand').pop())).value.archive) && !!(await p.$('#omcBArc')));
+  await p.fill('#omcBArc', ' Backup@Corp.jp '); await click('#omcComp [data-omc="bsave"]'); await p.waitForTimeout(400);
+  { const br = await p.evaluate(() => (window.__db.app_settings || []).filter(x => x.key === 'mail_brand').pop());
+    ok('写し：写しの先を mail_brand に保存（ほかの設定はそのまま）', br && br.value.archive === 'backup@corp.jp' && br.value.companyEn === 'Test Co., Ltd.', br); }
+  ok('写し：書く欄に「📥 写し（BCC）」を出す', /📥 写し（BCC）：backup@corp\.jp/.test(await txt('#omcComp .omc-from') || ''), await txt('#omcComp .omc-from'));
   ok('英語：英語の会社名が名前・署名に', /自分（JCT） \(Test Co\., Ltd\.\)/.test(await txt('#omcComp .omc-from b') || '') && /project mailbox of Test Co\., Ltd\./.test(await p.evaluate(() => document.querySelector('#omcComp .omc-foot-pv pre').textContent)), await txt('#omcComp .omc-from b'));
   await p.evaluate(() => { window.__sendReply = null; });
   await setAddr(p, 'to', 'tom@agent.com'); await p.fill('#omcComp [data-cf="subject"]', 'Booking'); await p.fill('#omcComp [data-cf="body"]', 'Please find the booking.');
