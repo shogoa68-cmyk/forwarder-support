@@ -336,7 +336,7 @@ function _calRenderGrid() {
         + (ds === todayStr ? ' cal-day--today' : '')
         + (c === 0 ? ' cal-day--sun' : c === 6 ? ' cal-day--sat' : '');
       const over = week.overflow[c] ? `<span class="cal-more">+${week.overflow[c]}</span>` : '';
-      cellsHtml += `<div class="${cls}"><div class="cal-day-num">${day}</div>${over}</div>`;
+      cellsHtml += `<div class="${cls}" data-date="${ds}" tabindex="0" role="button" aria-label="${m + 1}月${day}日（${dowNames[c]}）に予定を追加"><div class="cal-day-num">${day}</div>${over}</div>`;
     }
 
     // 帯（セルの上にオーバーレイ。列をまたいで1本に繋がる）
@@ -767,3 +767,74 @@ window.calDeleteHoliday       = calDeleteHoliday;
 window.calDeleteSurcharge     = calDeleteSurcharge;
 window.openCalHistory         = openCalHistory;
 window.closeCalHistory        = closeCalHistory;
+
+
+// ---------- 日付を押して予定を追加（2026-12・Google カレンダー／iOS カレンダーのように） ----------
+// 日付のマス（.cal-day[data-date]）を押すと、その日の小窓 #calQuickAdd：その日の予定の一覧（押すと開く）と
+// ［🗓 面談］［🤝 協力会社休業日］［💴 サーチャージ適用日］＝その日を入れた状態で追加の窓を開く。
+// ログインしていないとき（追加のボタンが隠れているとき）は出さない。帯（.cal-bar）を押したときは今までどおりその予定を開く。
+function _calQaClose() { const p = document.getElementById('calQuickAdd'); if (p) p.remove(); document.querySelectorAll('.cal-day.is-qa').forEach(d => d.classList.remove('is-qa')); }
+function _calQaOpen(cell) {
+  _calQaClose();
+  const ds = cell && cell.dataset.date; if (!ds) return;
+  const canAdd = !!document.getElementById('calAddHolBtn') && !document.getElementById('calAddHolBtn').hidden;
+  if (!canAdd) return;
+  const d = new Date(ds + 'T00:00:00');
+  const dow = '日月火水木金土'[d.getDay()];
+  const evs = _calBuildEvents().filter(ev => ev.from <= ds && ev.to >= ds);
+  const p = document.createElement('div');
+  p.id = 'calQuickAdd'; p.className = 'cal-qa'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', `${d.getMonth() + 1}月${d.getDate()}日に予定を追加`);
+  const evHtml = evs.length
+    ? '<ul class="cal-qa-evs">' + evs.map(ev => `<li><button type="button" class="cal-qa-ev" data-qa="ev" data-kind="${escHtml(ev.kind)}" data-id="${escHtml(ev.id)}"${ev.editable ? '' : ' disabled'}>`
+        + `<span class="cal-qa-dot" style="background:${escHtml(ev.color)}"></span><span class="cal-qa-evt">${escHtml(ev.title)}</span></button></li>`).join('') + '</ul>'
+    : '<p class="cal-qa-none">予定はありません</p>';
+  const add = [];
+  if (window.CalMeet) add.push(['meeting', '🗓 面談']);
+  add.push(['holiday', '🤝 協力会社休業日'], ['surcharge', '💴 サーチャージ適用日']);
+  p.innerHTML = `<div class="cal-qa-h"><b>${d.getMonth() + 1}月${d.getDate()}日（${dow}）</b><button type="button" class="cal-qa-x" data-qa="close" aria-label="閉じる">✕</button></div>`
+    + evHtml
+    + '<div class="cal-qa-addl">この日に追加</div><div class="cal-qa-adds">'
+    + add.map(([k, l]) => `<button type="button" class="cal-qa-add" data-qa="add" data-kind="${k}" data-date="${ds}">＋ ${l}</button>`).join('') + '</div>';
+  document.body.appendChild(p);
+  cell.classList.add('is-qa');
+  const W = Math.min(300, innerWidth - 16);
+  p.style.width = W + 'px';
+  if (innerWidth <= 600) p.classList.add('is-sheet');
+  else {
+    const r = cell.getBoundingClientRect(), h = p.offsetHeight;
+    let left = r.right + 8; if (left + W > innerWidth - 8) left = r.left - W - 8; if (left < 8) left = Math.max(8, Math.min(r.left, innerWidth - W - 8));
+    let top = r.top; if (top + h > innerHeight - 8) top = Math.max(8, innerHeight - h - 8);
+    p.style.left = left + 'px'; p.style.top = top + 'px';
+  }
+  const first = p.querySelector('.cal-qa-add'); if (first) first.focus({ preventScroll: true });
+}
+function _calQaAdd(kind, ds) {
+  _calQaClose();
+  if (kind === 'meeting') { if (window.CalMeet) window.CalMeet.open({ meet_date: ds }); return; }
+  if (kind === 'holiday') { openAddCalHolidayModal({ event_date: ds }); return; }
+  if (kind === 'surcharge') openAddCalSurchargeModal({ valid_from: ds });
+}
+document.addEventListener('click', e => {
+  const qa = e.target.closest('#calQuickAdd [data-qa]');
+  if (qa) {
+    e.preventDefault();
+    const k = qa.dataset.qa;
+    if (k === 'close') _calQaClose();
+    else if (k === 'add') _calQaAdd(qa.dataset.kind, qa.dataset.date);
+    else if (k === 'ev') {
+      _calQaClose();
+      const id = qa.dataset.id;
+      if (qa.dataset.kind === 'meeting') calEditMeeting(id); else if (qa.dataset.kind === 'holiday') calEditHoliday(id); else calEditSurcharge(id);
+    }
+    return;
+  }
+  if (e.target.closest('#calQuickAdd')) return;
+  const cell = e.target.closest('#calGridWrap .cal-day[data-date]');
+  if (cell && !e.target.closest('.cal-bar')) { if (cell.classList.contains('is-qa')) _calQaClose(); else _calQaOpen(cell); return; }
+  if (document.getElementById('calQuickAdd')) _calQaClose();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('calQuickAdd')) { _calQaClose(); e.stopPropagation(); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('#calGridWrap .cal-day[data-date]')) { e.preventDefault(); _calQaOpen(e.target); }
+}, true);
+window.addEventListener('resize', () => { if (document.getElementById('calQuickAdd')) _calQaClose(); });
