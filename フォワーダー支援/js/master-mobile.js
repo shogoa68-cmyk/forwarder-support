@@ -275,4 +275,19 @@
   const onMq = () => { const r = root(); if (!r) return; if (!mobile()) { r.classList.remove('mm-on', 'mm-view-home', 'mm-view-work', 'mm-view-list', 'mm-view-alias', 'mm-view-fix', 'mm-view-mail', 'mm-wtab-drift'); } else if (built) show(view); };
   (mq.addEventListener ? mq.addEventListener('change', onMq) : mq.addListener(onMq));
   window.mmShow = show;
+
+  // マスター詳細（#mdDetailModal）の［💾 保存］が iPhone で見えない対策（2026-12）。
+  //   iPhone はキーボードが出ても画面の高さ（レイアウトの高さ）が変わらないため、画面の下に固定した保存の帯が
+  //   キーボードやブラウザの下のバーの裏に隠れていた。スマホ幅で詳細を開いている間は、見えている範囲（visualViewport）に
+  //   窓の高さと位置を合わせ、保存の帯がいつも見える所に来るようにする。試験 scripts/design-tests/md-save-visible-test.js
+  const vv = window.visualViewport;
+  function fitDetail() {
+    const box = document.querySelector('#mdDetailModal .md-modal'); if (!box) return;
+    if (!mobile() || !vv) { box.style.removeProperty('height'); box.style.removeProperty('top'); return; }
+    box.style.setProperty('height', Math.round(vv.height) + 'px', 'important');
+    box.style.setProperty('top', Math.round(vv.offsetTop) + 'px', 'important');
+  }
+  if (vv) { vv.addEventListener('resize', fitDetail); vv.addEventListener('scroll', fitDetail); }
+  new MutationObserver(() => { if (document.getElementById('mdDetailModal')) fitDetail(); }).observe(document.body, { childList: true });
+  window.mmFitDetail = fitDetail;
 })();
