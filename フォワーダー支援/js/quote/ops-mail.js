@@ -781,7 +781,7 @@
     if (r.role === 'domain') return { ic: k3.ic, cls: k3.cls, t: kind + '：' + r.company + 'の方', s: r.company + 'の方', ext: true, a };
     return { ic: '❓', cls: 'none', t: a, s: a, ext: true, a };
   }
-  const chipHtml = (p, cls) => '<span class="omc-wc omc-fc is-' + p.cls + (cls ? ' ' + cls : '') + '" title="' + esc(p.a || '') + '">' + p.ic + ' ' + esc(p.t) + '</span>';
+  const chipHtml = (p, cls) => '<span class="omc-wc omc-fc is-' + p.cls + (cls ? ' ' + cls : '') + '" title="' + esc(p.a || '') + '">' + (p.ic ? p.ic + ' ' : '') + esc(p.t) + '</span>';
   const FLOW_MAX = 4;
   function chipsHtml(list, key) {
     if (!list.length) return '';
@@ -873,11 +873,14 @@
       : '<span class="omc-auth is-unk" title="送り主のサーバーの確認の結果がありません">⚠ 送信元を確かめられません</span>';
     // 🏷 チームで付けたラベル（ops-labels.js・マスターとは別・画面の表示だけ）
     const lbl = window.OpsLabels && ml.from ? window.OpsLabels.chipsHtml(ml.from) + window.OpsLabels.btnHtml(ml.from) : '';
-    let h = '<div class="omc-wl"><div class="omc-m-h"><span class="omc-who">' + who + '</span>' + lbl + auth + '<time class="omc-time">' + esc(dt(ml.date || (m && m.created_at))) + '</time></div>';
-    if (!window.OpsSender) return h + '</div>';
+    const head = '<div class="omc-m-h"><span class="omc-who">' + who + '</span>' + lbl + auth + '<time class="omc-time">' + esc(dt(ml.date || (m && m.created_at))) + '</time></div>';
+    if (!window.OpsSender) return '<div class="omc-wl">' + head + '</div>';
     const lb = window.OpsSender.label(w);
-    const fromP = { ic: lb.ic, cls: lb.cls, t: lb.t, a: ml.from || '', ext: !(w.role === 'team' || w.role === 'teamdom') };
-    return h + flowHtml(fromP, ml, target || S.target) + '</div>';
+    // 丸い印に種類（お客様・代理店…）を出すので、宛先の行の差出人の札は「会社 名前 様」だけにする（立場・指定は残す）
+    const ak = lb.cls === 'team' ? 'team' : lb.cls === 'thread' ? 'thread' : AV[lb.cls] ? lb.cls : 'none';
+    const ci = lb.t.indexOf('：'), kind = ci >= 0 ? lb.t.slice(0, ci) : '', st = kind.indexOf('・') >= 0 ? kind.slice(kind.indexOf('・') + 1) + ' ・ ' : '';
+    const fromP = { ic: '', cls: lb.cls + ' is-plain', t: ci >= 0 ? st + lb.t.slice(ci + 1) : lb.t, a: ml.from || '', ext: !(w.role === 'team' || w.role === 'teamdom') };
+    return '<div class="omc-wl has-av">' + avHtml(ak, lb.t) + head + flowHtml(fromP, ml, target || S.target) + '</div>';
   }
   // 🎭 この案件での役（2026-12・ops_mailboxes.roles＝{ アドレス か '@ドメイン': 'customer'|'agent'|'sv'（お客様は 'customer:shipper' のように立場も） }）
   //   案件ごとにお客様・サブコンと役が変わる会社のため。札・AI の自動書き込み・「お客様と業者が混ざる」警告がこの役を使う
@@ -1222,7 +1225,7 @@
     const ml = m.mail || {}, rc = (ml.to || []).concat((ml.cc || []).map(x => 'CC ' + x));
     return '<li class="omc-m is-sent" data-id="' + esc(m.id) + '">' +
       '<div class="omc-subj' + (ml.subject ? '' : ' is-none') + '">' + (ml.subject ? esc(ml.subject) : '（件名なし）') + '</div>' +
-      '<div class="omc-wl"><div class="omc-m-h"><span class="omc-who"><b class="omc-who-n">📤 ' + esc(nameOf(m.created_by)) + '</b> <span class="omc-addr-s">が送信（' + esc(ml.name ? ml.name + ' <' + ml.from + '>' : (ml.from || '')) + '）</span></span>' +
+      '<div class="omc-wl has-av">' + avHtml('sent', '自社から送ったメール') + '<div class="omc-m-h"><span class="omc-who"><b class="omc-who-n">' + esc(nameOf(m.created_by)) + '</b> <span class="omc-addr-s">が送信（' + esc(ml.name ? ml.name + ' <' + ml.from + '>' : (ml.from || '')) + '）</span></span>' +
       '<time class="omc-time">' + esc(dt(ml.date || m.created_at)) + '</time></div>' +
       (window.OpsSender ? flowHtml({ ic: '👤', cls: 'team', t: '自社：' + nameOf(m.created_by), a: ml.from || '', ext: false }, ml, S.target)
         : '<div class="omc-cc">宛先：' + esc(rc.join(', ')) + '</div>') + '</div>' +
@@ -1922,27 +1925,39 @@
     return d.toDateString() === n.toDateString() ? p(d.getHours()) + ':' + p(d.getMinutes()) : (d.getMonth() + 1) + '/' + d.getDate(); };
   const firstLine = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 90);
   const SIDE_TAG = { cust: ['🙋', 'お客様'], agent: ['🌏', '代理店'], sv: ['🚚', 'サブコン'], team: ['👤', '自社'] };
+  // 👤 差出人の丸い印（2026-12・ユーザーの選択「案D」）：顔写真の代わりに、色の丸に絵と下に言葉。一覧の行の左と、読む欄の差出人の左に出す
+  //   色＝お客様 緑／代理店 紫／サブコン 青／自社 濃い灰／送信・社内メモ 灰／未分類 白（点線）
+  const AV = { cust: ['🙋', 'お客様'], agent: ['🌏', '代理店'], sv: ['🚚', 'サブコン'], team: ['🏢', '自社'], sent: ['📤', '送信'], note: ['💬', '社内'], thread: ['🔁', '以前の人'], none: ['❓', '未分類'] };
+  const avHtml = (k, ttl) => { const a = AV[k] || AV.none; return '<span class="omc-av is-' + (AV[k] ? k : 'none') + '"' + (ttl ? ' title="' + esc(ttl) + '"' : '') + '><b aria-hidden="true">' + a[0] + '</b><i>' + a[1] + '</i></span>'; };
+  // 差出人の側：自社 → 差出人のマスターの種類（お客様・代理店・サブコン）→ 宛先も含めた側が 1 つならそれ → 未分類
+  function avSide(w, sd) {
+    if (w.role === 'team' || w.role === 'teamdom') return 'team';
+    if (w.role === 'contact' || w.role === 'domain' || (w.role === 'thread' && w.roleBy === 'manual')) return K3(w.field).cls;
+    if (sd.length === 1) return sd[0];
+    return w.role === 'thread' ? 'thread' : 'none';
+  }
   // 1 通の行（2026-12・Design 62）：1 行目＝新着の点・差出人・状態の札（1 つだけ）・時刻／2 行目＝件名（📎）／3 行目＝相手の札・本文の出だし
   // 状態の札は ⚠ 注意 → 🔥 急ぎ → ✓ 対応した → 🔀 移した の順で、いちばん上の 1 つ
   function ixHtml(m, isNew) {
     const ml = m.mail || {}, sel = m.id === S.sel;
-    let who = '', sub = '', st = '', party = '', cls = 'omc-ix is-' + m.kind;
+    let who = '', sub = '', st = '', party = '', cls = 'omc-ix is-' + m.kind, av = '';
     const tag = (k, t, ttl) => '<span class="omc-ix-tag is-' + k + '"' + (ttl ? ' title="' + ttl + '"' : '') + '>' + t + '</span>';
-    if (m.kind === 'note') { who = '💬 ' + esc(nameOf(m.created_by)) + '<small>（社内メモ）</small>'; party = tag('note', '社内'); }
+    if (m.kind === 'note') { who = esc(nameOf(m.created_by)) + '<small>（社内メモ）</small>'; av = avHtml('note', '社内メモ（メールでは送られません）'); }
     else if (m.kind === 'sent') {
       const to = (ml.to || [])[0], p = to ? partyOf(to, S.target) : null, mine = m.created_by && m.created_by === me();
       who = esc(mine ? '自分' : nameOf(m.created_by)) + (p ? ' → ' + esc(p.s || p.t || to) + ((ml.to || []).length + (ml.cc || []).length > 1 ? ' ほか' : '') : '');
       sub = ml.subject || '';
-      party = tag('sent', '送信');
+      av = avHtml('sent', '自社から送ったメール');
       if (mixOf(m)) party += tag('mix', '🔀 混在', 'お客様と業者（代理店・サブコン）の両方が宛先・CC に入っています');
     } else {
       const w = whoOf(m, S.box, S.target), care = !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false;
       who = esc(ml.name || ml.from || '（差出人不明）');
       sub = ml.subject || '';
       const sd = sidesOf(m);
-      if (w.role === 'team' || w.role === 'teamdom') party = tag('team', '自社');
-      else if (sd.length) party = sd.map(x => tag(x, SIDE_TAG[x][1])).join('');
-      else party = tag('none', '未分類');
+      const ak = avSide(w, sd);
+      av = avHtml(ak, ak === 'none' ? 'だれから届いたか分かりません' : ak === 'thread' ? 'これまでのやりとりにいた人' : '');
+      // 差出人と別の側の人が宛先・CC にいるときだけ、その側の札を小さく添える（差出人の側は丸い印で見えるので出さない）
+      if (ak !== 'team') party = sd.filter(x => x !== ak).map(x => tag(x, SIDE_TAG[x][0] + ' ' + SIDE_TAG[x][1], '宛先・CC に' + SIDE_TAG[x][1] + 'もいます')).join('');
       { const mx = mixOf(m); if (mx) party += tag('mix', '🔀 混在', mx.inQuote ? 'このメールの引用の中に、お客様と業者（代理店・サブコン）の両方が入っています' : 'このメールに、お客様と業者（代理店・サブコン）の両方が入っています'); }
       if (window.OpsLabels && ml.from) party += window.OpsLabels.chipsHtml(ml.from, { max: 2 });   // 🏷 ラベル（2 つまで）
       const ug = typeof window.opsUrgentOf === 'function' ? window.opsUrgentOf(Object.assign({ target: S.target }, m), { withAck: true }) : null;
@@ -1962,7 +1977,7 @@
     if (isNew) cls += ' is-new';
     if (sel) cls += ' is-sel';
     return '<button type="button" class="' + cls + '" role="listitem" data-omc="sel" data-id="' + esc(m.id) + '" aria-current="' + (sel ? 'true' : 'false') + '">' +
-      '<span class="omc-ix-dot" aria-hidden="true"></span>' +
+      '<span class="omc-ix-dot" aria-hidden="true"></span>' + av +
       '<span class="omc-ix-r1"><span class="omc-ix-who">' + who + '</span>' + st + '<time class="omc-ix-t">' + esc(tShort(ml.date || m.created_at)) + '</time></span>' +
       (m.kind !== 'note' ? '<span class="omc-ix-sub">' + esc(sub || '（件名なし）') + clip + '</span>' : '') +
       '<span class="omc-ix-pv">' + party + '<span class="omc-ix-pvt">' + esc(firstLine(m.body)) + '</span></span></button>';

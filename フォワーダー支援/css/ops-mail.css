@@ -901,3 +901,34 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 .omc-files li.is-enc { flex-wrap: wrap; }
 .omc-f-lock { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; background: #fff4d6; color: #7a4b00; font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; cursor: help; }
 .omc-ix-clip.is-enc { white-space: nowrap; }
+
+/* 👤 差出人の丸い印（2026-12・ユーザーの選択「案D」・ops-mail.js avHtml）
+   顔写真の代わりに、色の丸に絵＋下に言葉（お客様 緑／代理店 紫／サブコン 青／自社 濃い灰／送信・社内 灰／未分類 白の点線） */
+.omc-av { --ac: #f2f4f7; --ab: #98a2b3; --at: #475467; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
+.omc-av > b { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--ac); box-shadow: inset 0 0 0 2px var(--ab); font-size: 20px; line-height: 1; font-weight: 400; }
+.omc-av > i { font-style: normal; font-size: 11px; font-weight: 800; line-height: 1.2; color: var(--at); white-space: nowrap; }
+.omc-av.is-cust { --ac: #dcfae6; --ab: #12b76a; --at: #067647; }
+.omc-av.is-agent { --ac: #ebe9fe; --ab: #7a5af8; --at: #6941c6; }
+.omc-av.is-sv { --ac: #d1e9ff; --ab: #2e90fa; --at: #175cd3; }
+.omc-av.is-team { --ac: #eaecf0; --ab: #475467; --at: #344054; }
+.omc-av.is-sent, .omc-av.is-note, .omc-av.is-thread { --ac: #f2f4f7; --ab: #98a2b3; --at: #475467; }
+.omc-av.is-none { --ac: #fff; --ab: #d0d5dd; --at: #667085; }
+.omc-av.is-none > b { box-shadow: none; border: 2px dashed #98a2b3; box-sizing: border-box; }
+/* 一覧の行：点｜丸い印｜中身 */
+.omc-ix { grid-template-columns: 10px 46px minmax(0, 1fr); }
+.omc-ix > .omc-ix-r1, .omc-ix > .omc-ix-sub, .omc-ix > .omc-ix-pv { grid-column: 3; }
+.omc-ix > .omc-av { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+.omc-ix.is-note > .omc-av { grid-row: 1 / span 2; }
+/* 読む欄：丸い印（48px）｜名前の行・宛先の行 */
+.omc-wl.has-av, .omc-box.is-read .omc-list .omc-wl.has-av { display: grid; grid-template-columns: 56px minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.omc-wl.has-av > .omc-av { grid-column: 1; grid-row: 1 / span 2; align-self: start; }
+.omc-wl.has-av > .omc-av > b { width: 48px; height: 48px; font-size: 24px; }
+.omc-wl.has-av > .omc-av > i { font-size: 12px; }
+.omc-wl.has-av > .omc-m-h, .omc-wl.has-av > .omc-flow, .omc-wl.has-av > div:not(.omc-av) { grid-column: 2; min-width: 0; }
+/* 宛先の行の差出人：種類は丸い印に出したので「会社 名前 様」だけを濃い字で */
+.omc-fc.is-from.is-plain { background: none !important; color: var(--omc-ink-2, #344054) !important; font-weight: 700; padding: 0 2px 0 0 !important; font-size: 13px; }
+@media (max-width: 600px) {
+  .omc-ix { grid-template-columns: 8px 44px minmax(0, 1fr); gap: 2px 6px; }
+  .omc-wl.has-av, .omc-box.is-read .omc-list .omc-wl.has-av { grid-template-columns: 50px minmax(0, 1fr); column-gap: 8px; }
+  .omc-wl.has-av > .omc-av > b { width: 44px; height: 44px; font-size: 22px; }
+}
