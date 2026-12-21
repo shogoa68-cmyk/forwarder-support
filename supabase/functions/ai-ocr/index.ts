@@ -28,6 +28,7 @@
 //      → {ok, quote:{head:{refNo,date,validUntil,subject,customer,person}, route:(readRoute と同じ形), rows:[…read の行＋pattern], remarks, unreadable}}
 //      以前の書式で作った自社の御見積書を、新しい見積へ移すために読む（黒塗りは画面側。入れるのは人が確かめてから）
 //   {action:'readShipDoc', docType:'si', images:[{image:'<base64>', mediaType}]（4 ページまで）} または {action:'readShipDoc', docType:'si', text:'…'}
+//      docType:'bc'＝ブッキング確認書（doc は {carrier,vessel,voyage,bookingNo,pol,pod,…,equipment:[{size,qty}],dates:{siCut,cyCut,vgmCut,cyOpen,etd,eta},…}）
 //      → {ok, doc:{shipper,consignee,notify,carrier,vessel,voyage,bookingNo,blNo,pol,pod,…,goods,containers,total,checks,unreadable}}
 //      船積の書類（第 1 段は輸出 SI だけ）を読む。社名・住所が中身なので伏せずに送る（画面で送るたびに確認する）
 //   {action:'readCard', image:'<base64>', mediaType}   → {ok, card:{name,furigana,company,dept,title,phone,mobile,fax,email,url,address,other}}
@@ -52,7 +53,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, OLDQ_BRIEF_SCHEMA, OLDQ_BRIEF_NOTE, OLDQ_BRIEF_JSON_HINT, oldQuoteModel, looseJson, cleanOldQuoteHints, oldQuoteHintText, type OldQuoteHints, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage, WEB_PROMPT, WEB_MAX_FETCHES, WEB_MAX_SEARCHES, WEB_TIME_BUDGET_MS, checkWebInput, cleanWebProfile, webProfileCount } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, BC_PROMPT, BC_SCHEMA, cleanBookingConf, bookingConfFieldCount, type BookingConf, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, OLDQ_BRIEF_SCHEMA, OLDQ_BRIEF_NOTE, OLDQ_BRIEF_JSON_HINT, oldQuoteModel, looseJson, cleanOldQuoteHints, oldQuoteHintText, type OldQuoteHints, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage, WEB_PROMPT, WEB_MAX_FETCHES, WEB_MAX_SEARCHES, WEB_TIME_BUDGET_MS, checkWebInput, cleanWebProfile, webProfileCount } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -459,11 +460,12 @@ async function handleOldQuote(req: Request, body: Record<string, unknown>, email
 // 🚢 船積の書類（輸出 SI など）を読む。複数ページは 1 回でまとめて送る（ページをまたぐ表を 1 つの書類として読むため）
 const SHIPDOC_MAX_PAGES = 4;
 const readShipDoc = (body: Record<string, unknown>, imgs: { image: string; mediaType: string }[], model: string) => {
-  const ask = 'この輸出の船積依頼書（SI）' + (imgs.length ? '（画像 ' + imgs.length + ' 枚＝同じ書類のページ）' : 'の文') + 'から、項目を決められた形の JSON で書き出してください。';
+  const bc = body.docType === 'bc';
+  const ask = (bc ? 'このブッキング確認書' : 'この輸出の船積依頼書（SI）') + (imgs.length ? '（画像 ' + imgs.length + ' 枚＝同じ書類のページ）' : 'の文') + 'から、項目を決められた形の JSON で書き出してください。';
   const content = imgs.length
     ? [...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.image } })), { type: 'text', text: ask }]
     : [{ type: 'text', text: '<document>\n' + String(body.text).replace(/<\/?document>/gi, '') + '\n</document>\n' + ask }];
-  return callClaude(SHIPDOC_PROMPT, content, model, SHIPDOC_SCHEMA, cleanShipDoc);
+  return bc ? callClaude(BC_PROMPT, content, model, BC_SCHEMA, cleanBookingConf) : callClaude(SHIPDOC_PROMPT, content, model, SHIPDOC_SCHEMA, cleanShipDoc);
 };
 async function handleShipDoc(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
@@ -480,10 +482,11 @@ async function handleShipDoc(req: Request, body: Record<string, unknown>, email:
     if ('refused' in out) return failU(422, 'refused', 'この書類は読み取れませんでした（AI が読み取りを断りました）');
     if ('tooLong' in out) return failU(422, 'too_long', '書類が長すぎて読み切れませんでした。ページを分けて送ってください');
     if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
-    const doc = out.result as ShipDoc;
-    const n = shipDocFieldCount(doc);
+    const bc = body.docType === 'bc';
+    const doc = out.result as ShipDoc | BookingConf;
+    const n = bc ? bookingConfFieldCount(doc as BookingConf) : shipDocFieldCount(doc as ShipDoc);
     const logged = await logUsage(out.usage, 'readShipDoc', 'ok', n, email);
-    console.log(JSON.stringify({ event: 'ai_shipdoc_read', pages: imgs.length, fields: n, tokens: out.usage.total, logged }));   // 数と量だけ（中身・人は書かない）
+    console.log(JSON.stringify({ event: 'ai_shipdoc_read', docType: bc ? 'bc' : 'si', pages: imgs.length, fields: n, tokens: out.usage.total, logged }));   // 数と量だけ（中身・人は書かない）
     return json(req, { ok: true, doc, usage: out.usage, logged });
   } catch (e) {
     { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }   // 支出上限・残高不足はやり直さない

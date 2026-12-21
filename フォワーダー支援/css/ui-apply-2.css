@@ -130,3 +130,9 @@ html.theme-industry #tab-stats .stats-table th { word-break: keep-all; overflow-
 /* ファイリングの国の早見表：スマホ・タブレットで国名の列が 1 文字ずつ縦に並んでいた。国名は 1 行にし、狭い画面では表を横に動かして見る */
 html.theme-industry #tab-filing .fil-tbl .fil-link { white-space: nowrap; }
 @media (max-width: 900px) { html.theme-industry #tab-filing .fil-tbl { min-width: 720px; } }
+/* マスター詳細などの窓の見出し（.md-modal-head）：スマホで［🪪 お客様カード］「● 編集中」に押されて、
+   お客様名・サブコン名が 1 文字ずつ縦に並んでいた（2026-12）。名前の欄は少なくとも 14 文字ぶんの幅を取り、
+   入らないときはボタン・札を次の行へ送る。右上の ✕（close-x.js が角へ動かす）にかからないよう右に余白 */
+.md-modal-head { flex-wrap: wrap; row-gap: 6px; }
+.md-modal-head h3 { flex: 1 1 14em; }
+@media (max-width: 600px) { .md-modal-head h3 { padding-right: 44px; } .md-modal-head > :not(h3):not(.md-modal-close) { margin-left: 0; } }

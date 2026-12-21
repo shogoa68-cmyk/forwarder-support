@@ -150,6 +150,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const tb = await p.evaluate(() => { document.body.classList.remove('hm-editing'); const e = document.getElementById('homeTabbar'); return e ? getComputedStyle(e).display : 'none'; });
   if (W <= 600) ok('（前提）下のタブが出ている', tb !== 'none', tb);
   await p.evaluate(() => window.statsToggleMasterDetail('customer', 'テスト商事')); await p.waitForTimeout(800);
+  // 見出しの名前が 1 文字ずつ縦に並ばない（［🪪 お客様カード］「● 編集中」があっても・2026-12）
+  const hd = await p.evaluate(() => { const d = document.querySelector('#mdDetailModal .mt-dirty'); if (d) d.hidden = false; const h = document.querySelector('#mdDetailModal .md-modal-head h3'); const r = h.getBoundingClientRect(); const x = document.querySelector('#mdDetailModal .md-modal-close').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), overX: r.right - parseFloat(getComputedStyle(h).paddingRight) > x.left + 1 && r.top < x.bottom }; });
+  ok('見出しの名前が縦に割れない・✕ にかからない', hd.w >= 150 && hd.h <= 50 && !hd.overX, hd);
+  await p.evaluate(() => { const d = document.querySelector('#mdDetailModal .mt-dirty'); if (d) d.hidden = true; });
   const save = () => p.evaluate(() => { const b = document.querySelector('#mdDetailModal .master-detail-save'); const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const top = document.elementFromPoint(x, y); return { bottom: Math.round(r.bottom), top: Math.round(r.top), hit: !!top && (top === b || b.contains(top)) }; });
   let s = await save();
   ok('保存ボタンが画面の中に見える', s.top >= 0 && s.bottom <= H && s.hit, s);
