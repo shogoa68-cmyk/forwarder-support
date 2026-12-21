@@ -67,6 +67,8 @@ github/202605_コード改修/
 
 **お客様カードの共有・印刷（2026-12・`js/customer-card.js share／printCard`・`css/customer-card.css` の `@media print`）**：カードの下に、共有メニューのある指の端末（`navigator.share`＋`pointer: coarse`）は［📤 共有・印刷］、それ以外は［🖨 印刷］。共有はカードを 1 つの HTML ファイル（`お客様カード_名前_日付.html`・`.ccd-` の CSS を `document.styleSheets` から集めて同梱・ボタンは文字の箱・畳みは開く）にして `navigator.share({files})`。ファイルを渡せない端末は文字（`customerCardText`）で共有、共有メニューを閉じただけ（`AbortError`）なら何もしない、それ以外の失敗は印刷へ。印刷は、カードを開いている間（`body.ccd-open`）だけカード以外を隠して全部を紙に出す（ブラウザの「プリント」も同じ）。試験は `customer-card-test.js`（26 項目・`W=390` 27 項目・`SHOT=<png>` で共有ファイルの見た目を撮る）。
 
+**営業資料の［PDF にする］もスマホは共有メニュー（2026-12・`js/sales-kit.js share`）**：iPhone（Claude アプリの中など）では印刷の窓が出ず、ボタンが効かなかった。共有メニューのある指の端末はボタンを［📤 共有・PDF］にし、資料を 1 つの HTML ファイル（`営業資料_名前_日付.html`／`商談準備_…`・`fullHtml`）にして `navigator.share({files})`、渡せなければ文字、閉じただけ（`AbortError`）なら何もしない、それ以外の失敗は今までの印刷（`print`）。PC は今までどおり［🖨️ PDF にする］。`navigator.share` はボタンを押した流れの中で待たずに呼ぶ（待つと iPhone が断る）。試験は `sales-kit-test.js`（34 項目・`W=390` も）。
+
 **窓の見出し（`.md-modal-head`）で名前が縦に並ばない（2026-12・`css/ui-apply-2.css` の末尾）**：スマホでマスター詳細を開くと、［🪪 お客様カード］「● 編集中」に押されて名前が 1 文字ずつ縦に並んでいた。見出しは折り返しあり・名前は少なくとも 14 文字ぶん（`flex: 1 1 14em`）、入らなければボタン・札を次の行へ。スマホは右上の ✕ のぶん右に余白。試験は `md-save-visible-test.js`（10 項目）。
 
 **業界ニュースの AI の答えがスマホで画面より広がらない（2026-12・`css/industry-news.css` の末尾）**：答えに長い URL・英数字の続きがあると、会話の枠（`.in-chatbox`）ごと画面の約 2 倍に広がり、レイアウトが崩れていた。答え・吹き出しは `overflow-wrap: anywhere`、会話の枠は `min-width: 0; max-width: 100%`。スマホ（〜600px）は会話の余白を小さくし、答えの横の 🤖 を出さない（答えの幅を広く）。試験は `scripts/design-tests/news-ask-wide-test.js`（`W=1400` も）。

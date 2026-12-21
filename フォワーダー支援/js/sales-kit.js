@@ -408,7 +408,7 @@
       const k = b.dataset.sk;
       if (k === 'close') close();
       else if (k === 'kind') { _kind = b.dataset.kind; render(); }
-      else if (k === 'print') print();
+      else if (k === 'print') share();
       else if (k === 'ai') aiPitch();
       else if (k === 'ai-clear') { const nm = model(_name).name; setPitch(nm, null); render(); }
       else if (k === 'card') { const n = _name; close(); if (typeof window.customerCardOpen === 'function') window.customerCardOpen(n); }
@@ -441,6 +441,7 @@
     renderPaper();
     const md = _model; if (!md) return;
     document.getElementById('skSub').textContent = md.name;
+    const pb = document.getElementById('skPrintBtn'); if (pb) { const sh = canShare(); pb.textContent = sh ? '📤 共有・PDF' : '🖨️ PDF にする'; pb.title = sh ? 'スマホの共有メニューを開く（メール・LINE・「ファイル」に保存・プリント など）' : '資料を印刷する（PDF にも保存できます）'; }
     m.querySelectorAll('[data-sk="kind"]').forEach(b => { const on = b.dataset.kind === _kind; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
     const on = pagesOn();
     let s = '';
@@ -622,7 +623,30 @@
     // PC は印刷の窓を閉じるまで止まる。iPhone は止まらないので、後片づけは afterprint か窓を閉じるときにする
   }
 
+  // スマホ（共有メニューがある指の端末）は印刷の窓が出ないことがあるため（iPhone の Claude アプリの中・ホーム画面のアプリ）、
+  // 資料を 1 つの HTML ファイルにして共有メニューを開く（2026-12・お客様カードと同じ）。渡せなければ文字、それもだめなら印刷。
+  function canShare() { return typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : true); }
+  async function share() {
+    const m = model(_name); if (!m) return;
+    if (!canShare()) { print(); return 'print'; }
+    const title = (_kind === 'int' ? '商談準備_' : '営業資料_') + m.name + '_' + ymdIso(m.today);
+    let data = null;
+    try {
+      const f = new File([fullHtml(m, _kind)], title + '.html', { type: 'text/html' });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) data = { files: [f], title };
+    } catch (e) { /* ファイルを作れない端末は文字で */ }
+    const text = () => { const box = document.createElement('div'); box.innerHTML = docHtml(m, _kind); document.body.appendChild(box); box.style.cssText = 'position:fixed;left:-9999px;top:0;width:700px'; const t = box.innerText; box.remove(); return t.replace(/\n{3,}/g, '\n\n').trim(); };
+    if (!data) data = { title, text: text() };
+    try { await navigator.share(data); return data.files ? 'file' : 'text'; }
+    catch (e) {
+      if (e && e.name === 'AbortError') return 'cancel';
+      if (data.files) { try { await navigator.share({ title, text: text() }); return 'text'; } catch (e2) { if (e2 && e2.name === 'AbortError') return 'cancel'; } }
+      print(); return 'print';
+    }
+  }
+
   window.salesKitOpen = open;
+  window.salesKitShare = share;
   window.salesKitClose = close;
   window.salesKitModel = model;
   window.salesKitDocHtml = (name, kind) => { const m = model(name); return m ? fullHtml(m, kind || 'cust') : ''; };
