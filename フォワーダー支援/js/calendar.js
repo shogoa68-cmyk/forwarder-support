@@ -3,7 +3,7 @@
 let _calHolidays    = [];
 let _calSurcharges  = [];
 let _calMonthCursor = new Date();          // 表示中の年月（日は無視）
-let _calTypeFilter  = '';                  // '' | 'jp' | 'overseas' | 'partner' | 'surcharge'
+let _calTypeFilter  = '';                  // '' | 'jp' | 'overseas' | 'partner' | 'surcharge' | 'meeting'
 let _calCountryFilter = '';
 let _calCompanyFilter = '';
 
@@ -12,6 +12,7 @@ const _CAL_TYPE_META = {
   overseas:  { label: '🌍 海外の祝日',     dotClass: 'cal-dot--overseas' },
   partner:   { label: '🤝 協力会社休業日', dotClass: 'cal-dot--partner' },
   surcharge: { label: '💴 サーチャージ',   dotClass: 'cal-dot--surcharge' },
+  meeting:   { label: '🗓 面談',           dotClass: 'cal-dot--meeting' },   // 2026-12（js/cal-meeting.js・表 calendar_meetings）
 };
 
 function initCalendarTab() {
@@ -95,6 +96,8 @@ async function _calLoad() {
   if (histBtn)   histBtn.hidden   = !user;
   if (addHolBtn) addHolBtn.hidden = !user;
   if (addSurBtn) addSurBtn.hidden = !user;
+  const addMeetBtn = document.getElementById('calAddMeetBtn');
+  if (addMeetBtn) addMeetBtn.hidden = !user || !window.CalMeet;
   const aiBtn = document.getElementById('calAiBtn');
   if (aiBtn) aiBtn.hidden = !user;
 
@@ -107,7 +110,11 @@ async function _calLoad() {
   const [{ data: hol, error: e1 }, { data: sur, error: e2 }] = await Promise.all([
     db.from('calendar_holidays').select('*').order('event_date'),
     db.from('calendar_surcharges').select('*').order('valid_from', { ascending: false }),
+    // 🗓 面談の予定（表が未作成でもほかの予定は出す）と、記録があるかを見るためのマスターのニュース
+    window.CalMeet ? window.CalMeet.load(true).catch(() => false) : null,
+    typeof window.mnLoad === 'function' ? Promise.resolve(window.mnLoad()).catch(() => false) : null,
   ]);
+  if (window.CalMeet && !_calMeetSub) _calMeetSub = window.CalMeet.onChange(() => { if (document.getElementById('calGridWrap')) _calApply(); });
 
   if (e1 || e2) {
     if (grid) grid.innerHTML =
@@ -121,6 +128,7 @@ async function _calLoad() {
   _calApply();
 }
 
+let _calMeetSub = null;
 function _calApply() {
   _calRenderCountryChips();
   _calRenderCompanyChips();
@@ -138,7 +146,7 @@ function _calRenderTypeChips() {
     { key: 'overseas',  label: _CAL_TYPE_META.overseas.label },
     { key: 'partner',   label: _CAL_TYPE_META.partner.label },
     { key: 'surcharge', label: _CAL_TYPE_META.surcharge.label },
-  ];
+  ].concat(window.CalMeet ? [{ key: 'meeting', label: _CAL_TYPE_META.meeting.label }] : []);
   el.innerHTML = types.map(t =>
     `<button class="cal-chip${_calTypeFilter === t.key ? ' is-active' : ''}"
              onclick='calSetType(${JSON.stringify(t.key)})'>${t.label}</button>`
@@ -228,6 +236,7 @@ function _calBuildEvents() {
       });
     });
   }
+  if (window.CalMeet && (!_calTypeFilter || _calTypeFilter === 'meeting')) out.push(...window.CalMeet.events());
   // 開始が早い順 → 同じ開始日なら期間が長い順（帯が階段状にならず読みやすい）
   out.sort((a, b) =>
     a.from.localeCompare(b.from)
@@ -334,12 +343,13 @@ function _calRenderGrid() {
     const barsHtml = week.lanes.flat().map(sg => {
       const ev = sg.ev;
       const clickAttr = ev.editable
-        ? ` onclick="event.stopPropagation();${ev.kind === 'holiday' ? 'calEditHoliday' : 'calEditSurcharge'}('${escHtml(ev.id)}')"`
+        ? ` onclick="event.stopPropagation();${ev.kind === 'holiday' ? 'calEditHoliday' : ev.kind === 'meeting' ? 'calEditMeeting' : 'calEditSurcharge'}('${escHtml(ev.id)}')"`
         : '';
       const cls = 'cal-bar cal-tip'
         + (sg.isStart ? ' is-start' : '')
         + (sg.isEnd ? ' is-end' : '')
-        + (ev.editable ? ' is-editable' : '');
+        + (ev.editable ? ' is-editable' : '')
+        + (ev.kind === 'meeting' ? ' cal-bar--meeting' : '');
       return `<div class="${cls}" data-tip="${escHtml(ev.tip)}"`
         + ` style="grid-column:${sg.c1 + 1}/${sg.c2 + 2};grid-row:${sg.lane + 1};background:${escHtml(ev.color)}"${clickAttr}>`
         + `<span class="cal-bar-label">${sg.isStart ? '' : '↪ '}${escHtml(ev.title)}</span></div>`;
@@ -365,6 +375,9 @@ function _calSurchargeBadge(s) {
 function _calRenderSurchargeList() {
   const wrap = document.getElementById('calSurchargeListWrap');
   if (!wrap) return;
+  // 🗓 面談：これからの面談（＋記録がまだの面談）をグリッドの下に
+  const mw = document.getElementById('calMeetingListWrap');
+  if (mw) mw.innerHTML = (window.CalMeet && (!_calTypeFilter || _calTypeFilter === 'meeting')) ? window.CalMeet.listHtml() : '';
   if (_calTypeFilter && _calTypeFilter !== 'surcharge') { wrap.innerHTML = ''; return; }
   if (!_calSurcharges.length) { wrap.innerHTML = '<div class="cal-empty">登録されているサーチャージ適用日はありません</div>'; return; }
 
@@ -458,6 +471,8 @@ function calEditHoliday(id) {
   if (!r || r.source_type !== 'partner') return;   // JP/海外はICS管理のため編集不可
   openAddCalHolidayModal(r);
 }
+function calEditMeeting(id) { if (window.CalMeet) window.CalMeet.edit(id); }
+function openAddCalMeetingModal() { if (window.CalMeet) window.CalMeet.open({}); }
 function calEditSurcharge(id) {
   const r = _calSurcharges.find(s => s.id === id);
   if (!r) return;

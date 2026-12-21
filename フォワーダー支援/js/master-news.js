@@ -150,13 +150,25 @@
       `<div class="mn-meta">${meta}</div></div>` +
       `<div class="mn-btns"><button type="button" data-mn="edit" data-id="${_esc(n.id)}">編集</button><button type="button" data-mn="del" data-id="${_esc(n.id)}">削除</button></div></div>`;
   }
+  // 📅 カレンダーの面談の予定から［📝 記録を書く］で来たとき（js/cal-meeting.js が window.__mnPrefill に入れる）：
+  // 種類「🤝 面談」・面談の日・見出し・ひな形を入れた状態で入力欄を出す（同じ会社のときだけ・1 回だけ使う）
+  function _takePrefill(ctx) {
+    const p = window.__mnPrefill;
+    if (!p || ctx.editId || p.field !== ctx.field || Date.now() - (p.at || 0) > 120000) return null;
+    if (_canon(ctx.field, p.name) !== _canon(ctx.field, ctx.name)) return null;
+    window.__mnPrefill = null;
+    return p;
+  }
   function _formHtml(ctx) {
     const edit = ctx.editId ? _items.find(n => n.id === ctx.editId) : null;
-    const kOpts = Object.keys(KINDS).map(k => `<option value="${k}"${(edit ? edit.kind : 'news') === k ? ' selected' : ''}>${KINDS[k].icon} ${KINDS[k].label}</option>`).join('');
-    return `<div class="mn-form"><div class="mn-form-row"><label>日付<input type="date" class="mn-f-date" value="${_esc(edit ? edit.news_date : _today())}"></label>` +
+    const pre = edit ? null : _takePrefill(ctx);
+    const kind = edit ? edit.kind : (pre ? 'meeting' : 'news');
+    const kOpts = Object.keys(KINDS).map(k => `<option value="${k}"${kind === k ? ' selected' : ''}>${KINDS[k].icon} ${KINDS[k].label}</option>`).join('');
+    return `<div class="mn-form${pre ? ' mn-form-from-meet' : ''}">` + (pre ? '<div class="mn-form-pre">🗓 面談の予定から：見出しとひな形を入れました。話したことを書いて［＋ ニュースを追加］で残します。</div>' : '') +
+      `<div class="mn-form-row"><label>日付<input type="date" class="mn-f-date" value="${_esc(edit ? edit.news_date : (pre ? pre.date : _today()))}"></label>` +
       `<label>種類<select class="mn-f-kind">${kOpts}</select></label></div>` +
-      `<input type="text" class="mn-f-title" placeholder="見出し（例：本社を新宿へ移転／営業担当が田中さんに変更）" value="${_esc(edit ? edit.title : '')}">` +
-      `<textarea class="mn-f-body" rows="2" placeholder="詳しい内容（任意：新しい住所・前任者・連絡先など）">${_esc(edit ? edit.body || '' : '')}</textarea>` +
+      `<input type="text" class="mn-f-title" placeholder="見出し（例：本社を新宿へ移転／営業担当が田中さんに変更）" value="${_esc(edit ? edit.title : (pre ? pre.title : ''))}">` +
+      `<textarea class="mn-f-body" rows="${pre ? 7 : 2}" placeholder="詳しい内容（任意：新しい住所・前任者・連絡先など）">${_esc(edit ? edit.body || '' : (pre ? pre.body : ''))}</textarea>` +
       `<input type="text" class="mn-f-url" placeholder="参考リンク（任意：https://…）" value="${_esc(edit ? edit.url || '' : '')}">` +
       `<div class="mn-form-actions"><button type="button" class="mn-save" data-mn="save">${edit ? '💾 更新' : '＋ ニュースを追加'}</button>` +
       (edit ? '<button type="button" data-mn="cancel">やめる</button>' : '') + `</div></div>`;
@@ -171,10 +183,13 @@
       h += list.length ? '<div class="mn-timeline">' + list.map(_itemHtml).join('') + '</div>'
         : '<div class="mn-empty">まだニュースはありません。新着情報・事務所の移転・担当の変更などを、日付とともに残しておけます。</div>';
       h += _formHtml(ctx);
-      h = '<div class="mn-cands-slot"></div><div class="mn-asks-slot"></div>' + h;
+      h = '<div class="mn-meet-slot"></div><div class="mn-cands-slot"></div><div class="mn-asks-slot"></div>' + h;
     }
     el.innerHTML = h;
     _fillCands(el);
+    // 📅 カレンダーの面談の予定のうち、この会社につないだもの（js/cal-meeting.js）
+    const meet = el.querySelector('.mn-meet-slot');
+    if (meet && window.CalMeet && ['sv', 'customer', 'agent'].includes(ctx.field)) window.CalMeet.mountMaster(meet, ctx.field, ctx.name);
     // 業界ニュースの質問のうち、この会社に紐づけたもの（js/news-question-links.js）
     const asks = el.querySelector('.mn-asks-slot');
     if (asks && window.NQL && ['sv', 'customer', 'agent'].includes(ctx.field)) window.NQL.mountMaster(asks, ctx.field, ctx.name);

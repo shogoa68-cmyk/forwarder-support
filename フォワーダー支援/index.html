@@ -55,6 +55,7 @@
 <link rel="stylesheet" href="css/road-hints.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/cal-ai.css">
+<link rel="stylesheet" href="css/cal-meeting.css">
 <link rel="stylesheet" href="css/ship-doc-ai.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
@@ -5120,6 +5121,7 @@
       <button class="cal-add-btn" id="calHistBtn" onclick="openCalHistory()" hidden title="編集履歴を表示">🕘 履歴</button>
       <button class="cal-add-btn" id="calAddHolBtn" onclick="openAddCalHolidayModal()" hidden>＋ 協力会社休業日</button>
       <button class="cal-add-btn" id="calAddSurBtn" onclick="openAddCalSurchargeModal()" hidden>＋ サーチャージ適用日</button>
+      <button class="cal-add-btn cal-add-meet" id="calAddMeetBtn" onclick="openAddCalMeetingModal()" hidden title="お客様・サブコン・代理店との面談の予定を入れます（マスターにつなげます）">＋ 面談</button>
       <button class="cal-add-btn cal-ai-btn" id="calAiBtn" onclick="calAiOpen()" hidden title="休業案内・料金改定・祝日のお知らせの文や画像から、AI が日付を読み取ります（確かめてから登録します）">🤖 お知らせから読み取る</button>
     </div>
 
@@ -5149,6 +5151,7 @@
       <div class="cal-empty">読み込み中…</div>
     </div>
 
+    <div class="cal-meeting-list" id="calMeetingListWrap"></div>
     <div class="cal-surcharge-list" id="calSurchargeListWrap"></div>
   </div>
 
@@ -5268,6 +5271,8 @@
 <!-- 🔎 ファイリングルールの AI ファクトチェック（管理者だけ実行・結果と実行日はチームで共有）。SQL は docs/sql/filing-fact-check.sql -->
 <script src="js/filing-factcheck.js"></script>
 <script src="js/calendar.js"></script>
+<!-- 🗓 面談の予定（カレンダーの種類・マスターにつなぐ・面談の記録へ。表 calendar_meetings） -->
+<script src="js/cal-meeting.js"></script>
 <!-- 🤖 お知らせの文・画像から日付を読み取って、カレンダー・進行管理の締め切りへ登録する（js/cal-ai.js） -->
 <script src="js/cal-ai.js"></script>
 <!-- 🚢 SI（船積依頼書）を AI で読み、確かめて案件に保存する（js/ship-doc-ai.js） -->
