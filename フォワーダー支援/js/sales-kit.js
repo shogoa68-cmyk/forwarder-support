@@ -572,6 +572,7 @@
   function close() {
     const m = document.getElementById('skModal'); if (!m || m.hidden) return;
     m.hidden = true; document.body.classList.remove('sk-open');
+    printDone();
     document.removeEventListener('keydown', onKey, true);
     if (_lastFocus && typeof _lastFocus.focus === 'function' && document.contains(_lastFocus)) { try { _lastFocus.focus({ preventScroll: true }); } catch (e) { /* 無視 */ } }
   }
@@ -581,17 +582,44 @@
     const title = (kind === 'int' ? '商談準備_' : '営業資料_') + m.name + '_' + ymdIso(m.today);
     return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${DOC_CSS}${PRINT_CSS}</style></head><body>${docHtml(m, kind)}</body></html>`;
   }
+  // PDF にする：iPhone（Safari・ホーム画面のアプリ）は見えない枠（iframe）の印刷が効かず、
+  // 押しても何も出ないことがあったため、御見積書と同じく「このページそのもの」を印刷する。
+  // 押したその場で（待たずに）window.print() を呼び、印刷のときだけ資料（#skPrintHost）以外を隠す。
+  function printCss() {
+    if (document.getElementById('skPrintCss')) return;
+    const st = document.createElement('style'); st.id = 'skPrintCss';
+    const scoped = (DOC_CSS + PRINT_CSS.replace(/@page\{[^}]*\}/, '').replace(/html,body\{[^}]*\}/, ''))
+      .replace(/(^|\})\s*([^{}@]+)\{/g, (all, br, sel) => br + sel.split(',').map(x => '#skPrintHost ' + x.trim()).join(',') + '{');
+    st.textContent = '#skPrintHost{display:none}' +
+      '@media print{' +
+      '@page{size:A4 portrait;margin:14mm 14mm}' +
+      'html:has(body.sk-print-mode),body.sk-print-mode{overflow:visible!important;height:auto!important;background:#fff!important}' +
+      'body.sk-print-mode>*:not(#skPrintHost){display:none!important}' +
+      'body.sk-print-mode>div#skPrintHost#skPrintHost{display:block!important;position:static!important;margin:0;padding:0;background:#fff}' +
+      scoped + '}';
+    document.head.appendChild(st);
+  }
+  let _prevTitle = null;
+  function printDone() {
+    document.body.classList.remove('sk-print-mode');
+    const h = document.getElementById('skPrintHost'); if (h) h.remove();
+    if (_prevTitle !== null) { document.title = _prevTitle; _prevTitle = null; }
+    window.removeEventListener('afterprint', printDone);
+  }
   function print() {
     const m = model(_name); if (!m) return;
-    const old = document.getElementById('skPrintFrame'); if (old) old.remove();
-    const f = document.createElement('iframe'); f.id = 'skPrintFrame'; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
-    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-    document.body.appendChild(f);
-    const doc = f.contentDocument; doc.open(); doc.write(fullHtml(m, _kind)); doc.close();
-    const go = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { /* 無視 */ } };
-    if (window.__skNoPrint) return;   // 試験では印刷の窓を出さない
-    setTimeout(go, 200);
-    setTimeout(() => { if (f.parentNode) f.remove(); }, 120000);
+    printDone();
+    printCss();
+    const h = document.createElement('div'); h.id = 'skPrintHost'; h.setAttribute('aria-hidden', 'true');
+    h.innerHTML = docHtml(m, _kind);
+    document.body.appendChild(h);
+    document.body.classList.add('sk-print-mode');
+    _prevTitle = document.title;
+    document.title = (_kind === 'int' ? '商談準備_' : '営業資料_') + m.name + '_' + ymdIso(m.today);   // PDF の名前になる
+    window.addEventListener('afterprint', printDone);
+    if (window.__skNoPrint) return;   // 試験では印刷の窓を出さない（後片づけは閉じるとき）
+    try { window.print(); } catch (e) { /* 無視 */ }
+    // PC は印刷の窓を閉じるまで止まる。iPhone は止まらないので、後片づけは afterprint か窓を閉じるときにする
   }
 
   window.salesKitOpen = open;

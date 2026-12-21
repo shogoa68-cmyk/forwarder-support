@@ -159,7 +159,11 @@
     if (e.target.matches('.nf-q')) { st.q = e.target.value; st.shown = 50; const pos = e.target.selectionStart; paintList(); const q = root.querySelector('.nf-q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (_) {} } }
     else if (e.target.matches('.nf-f-name')) { st.draftName = e.target.value; checkName(); }
   }
-  function onChange(e) { if (e.target.matches('.nf-kind')) { st.kind = e.target.value; st.shown = 50; paintList(); } }
+  function onChange(e) {
+    if (e.target.matches('.nf-kind')) { st.kind = e.target.value; st.shown = 50; paintList(); }
+    // 種類「🤝 面談」を選んだら、くわしい内容が空のとき項目のひな形を入れる（master-news.js）
+    else if (e.target.matches('.nf-f-kind') && typeof window.mnMeetingTemplate === 'function') { const f = e.target.closest('.nf-form'); window.mnMeetingTemplate(e.target, f && f.querySelector('.nf-f-body')); }
+  }
 
   window.initNewsTab = async function () {
     root = document.getElementById('nfRoot'); if (!root) return;

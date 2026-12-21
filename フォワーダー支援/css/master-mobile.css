@@ -93,7 +93,10 @@
   #mdDetailModal .mt-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 6px; padding-bottom: 4px; }
   #mdDetailModal .mt-tab { flex: none; min-height: 44px; border-radius: 22px; white-space: nowrap; }
   #mdDetailModal .mt-body { padding-bottom: 72px; }
-  #mdDetailModal .mt-foot { position: sticky; bottom: 0; z-index: 3; display: flex; gap: 8px; padding: 8px 12px; background: var(--surface, #fff); border-top: 1px solid var(--border, #ddd); }
+  #mdDetailModal .mt-foot { position: sticky; bottom: 0; z-index: 3; display: flex; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); background: var(--surface, #fff); border-top: 1px solid var(--border, #ddd); }
+  /* 詳細を開いている間は、浮かぶボタン（← 戻る・不具合報告・見積に戻る・使い方）を出さない＝保存の帯や入力欄に重ならない（2026-12） */
+  body.md-modal-open #retNavBtn, body.md-modal-open #fbQuickFab, body.md-modal-open #backToQuoteFab { display: none !important; }
+  #mdDetailModal .md-modal { height: 100dvh !important; }
   #mdDetailModal .mt-foot button { min-height: 44px; flex: 1; white-space: nowrap; }
   #mdDetailModal .mt-foot .master-detail-actions { flex: 1 1 auto; min-width: 0; }
   #mdDetailModal .cr-item, #mdDetailModal .cc-item, #mdDetailModal .mn-item { margin-bottom: 8px; padding: 10px; border: 1px solid var(--border, #ddd); border-radius: 10px; }

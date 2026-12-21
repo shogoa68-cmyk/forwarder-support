@@ -5,6 +5,21 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>
+/* iPhone・iPad で入力欄を押したときの自動拡大を止める（2026-12・ユーザーの判断）。
+   iOS は文字が 16px 未満の入力欄を押すと画面を拡大し、まわりの情報が隠れてしまう。
+   iOS の Safari は maximum-scale=1 があっても指 2 本での拡大はできる（iOS 10 から）ので、iOS のときだけ足す。
+   Android の Chrome などでは指での拡大まで止まってしまうため足さない。試験 scripts/design-tests/ios-zoom-test.js */
+(function () {
+  try {
+    var ua = navigator.userAgent || '';
+    var ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!ios) return;
+    var m = document.querySelector('meta[name="viewport"]');
+    if (m && !/maximum-scale/.test(m.content)) m.content += ', maximum-scale=1';
+  } catch (e) {}
+})();
+</script>
 <title>フォワーダー支援</title>
 <link rel="stylesheet" href="css/tokens.css">
 <link rel="stylesheet" href="css/style.css">
@@ -40,6 +55,7 @@
 <link rel="stylesheet" href="css/road-hints.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/cal-ai.css">
+<link rel="stylesheet" href="css/cal-meeting.css">
 <link rel="stylesheet" href="css/ship-doc-ai.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
@@ -5105,6 +5121,7 @@
       <button class="cal-add-btn" id="calHistBtn" onclick="openCalHistory()" hidden title="編集履歴を表示">🕘 履歴</button>
       <button class="cal-add-btn" id="calAddHolBtn" onclick="openAddCalHolidayModal()" hidden>＋ 協力会社休業日</button>
       <button class="cal-add-btn" id="calAddSurBtn" onclick="openAddCalSurchargeModal()" hidden>＋ サーチャージ適用日</button>
+      <button class="cal-add-btn cal-add-meet" id="calAddMeetBtn" onclick="openAddCalMeetingModal()" hidden title="お客様・サブコン・代理店との面談の予定を入れます（マスターにつなげます）">＋ 面談</button>
       <button class="cal-add-btn cal-ai-btn" id="calAiBtn" onclick="calAiOpen()" hidden title="休業案内・料金改定・祝日のお知らせの文や画像から、AI が日付を読み取ります（確かめてから登録します）">🤖 お知らせから読み取る</button>
     </div>
 
@@ -5134,6 +5151,7 @@
       <div class="cal-empty">読み込み中…</div>
     </div>
 
+    <div class="cal-meeting-list" id="calMeetingListWrap"></div>
     <div class="cal-surcharge-list" id="calSurchargeListWrap"></div>
   </div>
 
@@ -5253,6 +5271,8 @@
 <!-- 🔎 ファイリングルールの AI ファクトチェック（管理者だけ実行・結果と実行日はチームで共有）。SQL は docs/sql/filing-fact-check.sql -->
 <script src="js/filing-factcheck.js"></script>
 <script src="js/calendar.js"></script>
+<!-- 🗓 面談の予定（カレンダーの種類・マスターにつなぐ・面談の記録へ。表 calendar_meetings） -->
+<script src="js/cal-meeting.js"></script>
 <!-- 🤖 お知らせの文・画像から日付を読み取って、カレンダー・進行管理の締め切りへ登録する（js/cal-ai.js） -->
 <script src="js/cal-ai.js"></script>
 <!-- 🚢 SI（船積依頼書）を AI で読み、確かめて案件に保存する（js/ship-doc-ai.js） -->
