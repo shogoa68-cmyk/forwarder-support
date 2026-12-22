@@ -114,3 +114,30 @@ body.sda-open{overflow:hidden}
 .cpa-adds{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:8px}
 @media (max-width:900px){ .sda-grid.sda-g3{grid-template-columns:repeat(2,minmax(0,1fr))} }
 @media (max-width:600px){ .sda-grid.sda-g3{grid-template-columns:minmax(0,1fr)} .cpa-pin{width:36px;height:32px} }
+
+/* 📋 ブッキング確認書（BC）から SI へ（2026-12） */
+.sda-srcsel{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
+.sda-srcsel>span{font-size:var(--text-sm,13px);color:#555;margin-right:4px}
+.sda-seg{min-height:36px;padding:6px 14px;border:1px solid #b9c3cf;border-radius:18px;background:#fff;cursor:pointer;font:inherit;font-size:var(--text-sm,13px)}
+.sda-seg.is-on{background:#1f4e79;border-color:#1f4e79;color:#fff}
+.sda-bc{border:1px solid #c9d8ea;border-radius:8px;background:#f5f9fd;padding:10px 12px;margin-bottom:12px}
+.sda-bc h4 small{font-weight:400;color:#666;margin-left:8px;font-size:var(--text-xs,12px)}
+.sda-bc-ok{margin:4px 0;color:#1b6b3a;font-size:var(--text-sm,13px)}
+.sda-bc-diff{border:1px solid #f0c36d;background:#fff8e1;border-radius:6px;padding:8px 10px;margin:8px 0;font-size:var(--text-sm,13px)}
+.sda-bc-diff p{margin:0 0 6px}
+.sda-bc-diff ul{list-style:none;margin:0;padding:0}
+.sda-bc-diff li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:4px 0;border-top:1px dashed #f0d79a}
+.sda-bc-diff li>span:first-child{font-weight:600;min-width:7em}
+.sda-bc-info{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:8px 0;font-size:var(--text-sm,13px)}
+.sda-bc-info dt{color:#555}
+.sda-bc-info dd{margin:0;font-weight:600}
+.sda-bc-dates{margin-top:8px;font-size:var(--text-sm,13px)}
+.sda-bc-dates ul{list-style:none;margin:4px 0 8px;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.sda-bc-dates li{border:1px solid #c9d8ea;background:#fff;border-radius:6px;padding:3px 8px;display:flex;gap:6px}
+.sda-bc-dates small.sda-hint{display:block;margin-top:4px}
+.sda-f.is-bcdiff .sda-in{border:2px solid #f0b400;background:#fffbea}
+.sda-f.is-bcfill .sda-in{border-color:#3a9a5b;background:#f1faf4}
+.sda-bc-tag{font-style:normal;font-size:11px;background:#e3efe7;color:#1b6b3a;border-radius:8px;padding:0 6px;margin-left:6px}
+.sda-bc-em{display:block;font-style:normal;color:#7a5600;font-size:var(--text-xs,12px)}
+.sda-bc-dates li.is-check{border:2px solid #e07b00;background:#fff8ef}
+.sda-bc-dates li em{font-style:normal;color:#8a3b00;font-size:var(--text-xs,12px)}

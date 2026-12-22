@@ -1,0 +1,104 @@
+/* 🗓 面談の予定（js/cal-meeting.js・2026-12） */
+.cal-bar--meeting { box-shadow: inset 3px 0 0 rgba(255,255,255,.55); }
+.cal-meeting-list { margin-top: 16px; }
+.cal-meeting-list:empty { display: none; }
+.cal-meeting-list .cal-sub-title { margin-top: 12px; }
+
+.cmt-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cmt-item { display: flex; gap: 12px; padding: 10px 12px; border: 1px solid #d6dde5; border-left: 4px solid #1f7d8c; border-radius: 8px; background: #fff; }
+.cmt-item.is-past { border-left-color: #9aa6b2; background: #fafbfc; }
+.cmt-date { flex: 0 0 72px; display: flex; flex-direction: column; line-height: 1.3; }
+.cmt-date b { font-size: 16px; color: #1f2d3a; }
+.cmt-date small { font-size: 11.5px; color: #5a6e7a; }
+.cmt-main { flex: 1 1 auto; min-width: 0; }
+.cmt-title { font-weight: 700; font-size: 14px; color: #1f2d3a; overflow-wrap: anywhere; }
+.cmt-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; align-items: center; }
+.cmt-how { font-size: 12px; color: #5a6e7a; }
+.cmt-note { margin-top: 4px; font-size: 12.5px; color: #3c4a56; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmt-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cmt-btns button, .cmt-add {
+  font: inherit; font-size: 12.5px; padding: 5px 10px; min-height: 30px; border-radius: 6px;
+  border: 1px solid #c3ccd6; background: #fff; color: #1f2d3a; cursor: pointer; white-space: nowrap;
+}
+.cmt-btns button:hover, .cmt-add:hover { background: #f1f4f7; }
+.cmt-rec.is-due { border-color: #e0a142; background: #fff6e6; color: #8a5300; font-weight: 600; }
+.cmt-rec.is-done { border-color: #9fcfb0; background: #eef8f1; color: #2e6b45; }
+.cmt-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+  background: #e8f2f4; color: #17525c; font-size: 12px; max-width: 100%; overflow-wrap: anywhere;
+}
+.cmt-x { border: none; background: none; cursor: pointer; color: #5a6e7a; padding: 0 2px; font-size: 12px; line-height: 1; }
+.cmt-none { font-size: 12.5px; color: #5a6e7a; margin: 4px 0; }
+
+/* 入力の窓 */
+.cmt-ms { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cmt-row-3 { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; }
+.cmt-recs { border-top: 1px dashed #d6dde5; padding-top: 10px; }
+.cmt-recs-h { font-size: 12px; color: #5a6e7a; }
+@media (max-width: 600px) {
+  .cmt-row-3 { grid-template-columns: 1fr 1fr; }
+  .cmt-row-3 > div:first-child { grid-column: 1 / -1; }
+  .cmt-modal .cal-form-row-2col { grid-template-columns: 1fr; }
+  .cmt-btns button, .cmt-add { min-height: 40px; }
+  .cmt-date { flex-basis: 56px; }
+}
+
+/* マスターを選ぶ小窓 */
+.cmt-pick {
+  position: fixed; z-index: 6000; background: #fff; border: 1px solid #c3ccd6; border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 10px; display: flex; flex-direction: column; gap: 8px; max-height: 340px;
+}
+.cmt-pick.is-sheet { left: 8px !important; right: 8px; bottom: 8px; top: auto !important; width: auto !important; max-height: 60vh; }
+.cmt-pick-h { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.cmt-pick-q { font: inherit; font-size: 16px; padding: 6px 10px; border: 1px solid #c3ccd6; border-radius: 6px; }
+.cmt-pick-l { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.cmt-opt { display: flex; align-items: center; gap: 6px; text-align: left; font: inherit; font-size: 13px; padding: 7px 8px; border: none; background: none; border-radius: 6px; cursor: pointer; }
+.cmt-opt:hover, .cmt-opt:focus { background: #eef3f7; }
+.cmt-opt b { font-weight: 600; flex: 1 1 auto; overflow-wrap: anywhere; }
+.cmt-opt small { color: #5a6e7a; font-size: 11px; }
+
+/* マスター詳細の「ニュース」タブ */
+.cmt-master { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #cfe1e4; background: #f5fafb; border-radius: 8px; }
+.cmt-master-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-weight: 700; font-size: 13.5px; margin-bottom: 8px; }
+.cmt-master-h small { font-weight: 400; color: #5a6e7a; font-size: 11.5px; }
+.cmt-master-h .cmt-add { margin-left: auto; }
+
+/* マスターのニュース：面談の予定から記録を書きに来たとき */
+.mn-form-from-meet { outline: 2px solid #1f7d8c; outline-offset: 2px; border-radius: 6px; }
+.mn-form-pre { font-size: 12.5px; color: #17525c; background: #e8f2f4; border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
+
+/* 会社の札を押すとマスター詳細へ（2026-12） */
+.cmt-chip-link { border: 1px solid transparent; font: inherit; font-size: 12px; cursor: pointer; }
+.cmt-chip-link:hover, .cmt-chip-link:focus-visible { border-color: #1f7d8c; background: #d7eaee; text-decoration: underline; }
+.cmt-go { color: #1f7d8c; font-weight: 700; margin-left: 1px; }
+.cmt-chip-name { border: none; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.cmt-chip-name:hover, .cmt-chip-name:focus-visible { text-decoration: underline; }
+@media (max-width: 600px) { .cmt-chip-link { min-height: 32px; } }
+
+/* 日付を押して予定を追加（calendar.js _calQaOpen・2026-12） */
+#calGridWrap .cal-day[data-date] { cursor: pointer; }
+#calGridWrap .cal-day[data-date]:hover { background: #f3f8fa; }
+#calGridWrap .cal-day[data-date]:hover .cal-day-num::after { content: ' ＋'; color: #1f7d8c; font-weight: 700; }
+#calGridWrap .cal-day.is-qa { outline: 2px solid #1f7d8c; outline-offset: -2px; background: #eaf4f6; }
+#calGridWrap .cal-day[data-date]:focus-visible { outline: 2px solid #1f7d8c; outline-offset: -2px; }
+.cal-qa {
+  position: fixed; z-index: 4900; background: #fff; border: 1px solid #c3ccd6; border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.18); padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.cal-qa.is-sheet { left: 8px !important; right: 8px; bottom: 8px; top: auto !important; width: auto !important; max-height: 70vh; overflow-y: auto; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.cal-qa-h { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.cal-qa-x { border: none; background: none; cursor: pointer; font-size: 16px; color: #5a6e7a; min-width: 32px; min-height: 32px; }
+.cal-qa-evs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow-y: auto; }
+.cal-qa-ev { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: none; background: none; font: inherit; font-size: 13px; padding: 6px 4px; border-radius: 6px; cursor: pointer; color: #1f2d3a; }
+.cal-qa-ev:hover:not(:disabled) { background: #f1f4f7; }
+.cal-qa-ev:disabled { cursor: default; color: #3c4a56; }
+.cal-qa-dot { flex: 0 0 10px; height: 10px; border-radius: 3px; }
+.cal-qa-evt { overflow-wrap: anywhere; }
+.cal-qa-none { margin: 0; font-size: 12.5px; color: #5a6e7a; }
+.cal-qa-addl { font-size: 11.5px; color: #5a6e7a; border-top: 1px solid #e3e8ee; padding-top: 8px; }
+.cal-qa-adds { display: flex; flex-direction: column; gap: 6px; }
+.cal-qa-add { text-align: left; font: inherit; font-size: 13.5px; padding: 8px 10px; min-height: 38px; border: 1px solid #c3ccd6; border-radius: 8px; background: #fff; cursor: pointer; color: #1f2d3a; }
+.cal-qa-add:hover, .cal-qa-add:focus-visible { background: #eaf4f6; border-color: #1f7d8c; }
+@media (max-width: 600px) { .cal-qa-add { min-height: 44px; } }
+.cmt-btns .cmt-del { color: #a8382c; border-color: #e3b9b3; }
+.cmt-btns .cmt-del:hover { background: #fdeceb; }

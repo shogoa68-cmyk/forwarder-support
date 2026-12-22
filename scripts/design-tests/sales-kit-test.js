@@ -120,6 +120,29 @@ const W = +process.env.W || 1400;
   const html = await p.evaluate(() => salesKitDocHtml('当て馬商事', 'cust'));
   ok('お客様に渡す版の文書の題名', /<title>営業資料_当て馬商事_\d{4}-\d{2}-\d{2}<\/title>/.test(html));
 
+  // スマホ（共有メニューのある指の端末）：［📤 共有・PDF］＝資料の HTML ファイルを共有メニューへ（iPhone の Claude アプリの中などは印刷の窓が出ないため・2026-12）
+  ok('PC のボタンは［🖨️ PDF にする］', await p.evaluate(() => document.getElementById('skPrintBtn').textContent === '🖨️ PDF にする'));
+  await p.evaluate(() => {
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = q => q === '(pointer: coarse)' ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : mm(q);
+    window.__shared = []; window.__canFiles = true; window.__printed = null;
+    navigator.share = d => { window.__shared.push(d); return Promise.resolve(); };
+    navigator.canShare = d => !d.files || window.__canFiles;
+    document.querySelector('[data-sk="kind"][data-kind="cust"]').click();
+  }); await p.waitForTimeout(150);
+  ok('スマホのボタンは［📤 共有・PDF］', await p.evaluate(() => document.getElementById('skPrintBtn').textContent === '📤 共有・PDF'));
+  await p.locator('#skPrintBtn').click(); await p.waitForTimeout(300);
+  const ssh = await p.evaluate(async () => { const d = window.__shared[0]; if (!d || !d.files) return { d: !!d }; const f = d.files[0]; const t = await f.text(); return { name: f.name, type: f.type, cust: /当て馬商事/.test(t), printed: !!window.__printed }; });
+  ok('共有メニューに「営業資料_名前_日付.html」を渡す（印刷は呼ばない）', /^営業資料_当て馬商事_\d{4}-\d{2}-\d{2}\.html$/.test(ssh.name || '') && ssh.type === 'text/html' && ssh.cust && !ssh.printed, JSON.stringify(ssh));
+  await p.evaluate(() => { window.__shared = []; window.__canFiles = false; document.getElementById('skPrintBtn').click(); }); await p.waitForTimeout(300);
+  const stx = await p.evaluate(() => { const d = window.__shared[0]; return d ? { files: !!d.files, text: d.text || '' } : null; });
+  ok('ファイルを渡せない端末は文字で共有', stx && !stx.files && /当て馬商事/.test(stx.text), JSON.stringify(stx && stx.text.slice(0, 100)));
+  await p.evaluate(() => { window.__printed = null; navigator.share = () => Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' })); document.getElementById('skPrintBtn').click(); }); await p.waitForTimeout(300);
+  ok('共有メニューを閉じただけなら印刷に進まない', await p.evaluate(() => !window.__printed && !document.getElementById('skModal').hidden));
+  await p.evaluate(() => { navigator.share = () => Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })); window.__canFiles = true; document.getElementById('skPrintBtn').click(); }); await p.waitForTimeout(300);
+  ok('共有できなかったときは印刷へ', await p.evaluate(() => !!window.__printed));
+  await p.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+
   await p.keyboard.press('Escape'); await p.waitForTimeout(150);
   ok('Esc で閉じる', await p.evaluate(() => document.getElementById('skModal').hidden));
   // 見積の無いお客様

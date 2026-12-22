@@ -6,7 +6,8 @@
   var GROUPS = [
     ['受注・粗利', ['winrate', 'margindiff', 'pattern']],
     ['取引の見え方', ['svport', 'custitem', 'ledger']],
-    ['指標', ['data', 'kpi']]
+    ['指標', ['data', 'kpi']],
+    ['船会社', ['schedrel']]
   ];
   var phone = function () { return window.matchMedia && window.matchMedia('(max-width: 600px)').matches; };
   var busy = false;

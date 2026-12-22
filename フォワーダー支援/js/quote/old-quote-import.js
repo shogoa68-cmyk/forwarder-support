@@ -95,7 +95,7 @@
         field('oqPerson', 'ご担当者', h.person, 'type="text" autocomplete="off" placeholder="（任意）"') +
         field('oqRef', '見積番号', h.refNo) +
         field('oqSubject', '案件名（件名）', h.subject, 'type="text" maxlength="80"') +
-        field('oqDate', '見積日', h.date, 'type="date"') +
+        field('oqDate', '見積日（依頼受信日にも入ります）', h.date, 'type="date"') +
         field('oqValid', '有効期限', h.validUntil, 'type="date"') +
       '</div>' +
       (rl.length ? '<div class="oq-sec"><b>🧭 ルート・貨物</b>（そのまま入ります。あとで直せます）<dl class="oq-route">' + rl.map(([k, v]) => '<dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd>').join('') + '</dl></div>' : '') +
@@ -154,6 +154,8 @@
     setVal('qf-ref', v('oqRef'));
     setVal('qf-case-name', v('oqSubject'));
     setVal('qf-date', v('oqDate'));
+    // 依頼受信日も見積書の発行日にそろえる（新しい見積を作ると今日が自動で入るため、上書きする・2026-12 ユーザーの依頼）
+    if (v('oqDate') && setVal('qf-received', v('oqDate'))) { const b = $('ciAutoRecv'); if (b) b.hidden = true; }
     setVal('qf-valid-until', v('oqValid'));
     // ルート・貨物（依頼の文から読むときと同じ入れ方。前提の文は社内メモへ「旧フォーマットの見積書から」として足す）
     const route = Object.assign({}, q.route || {}, { notes: [], requests: [], unclear: [] });

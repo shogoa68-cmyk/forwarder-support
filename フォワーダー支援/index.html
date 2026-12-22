@@ -55,6 +55,7 @@
 <link rel="stylesheet" href="css/road-hints.css">
 <link rel="stylesheet" href="css/ai-ocr.css">
 <link rel="stylesheet" href="css/cal-ai.css">
+<link rel="stylesheet" href="css/cal-meeting.css">
 <link rel="stylesheet" href="css/ship-doc-ai.css">
 <link rel="stylesheet" href="css/glossary-drawer.css">
 <link rel="stylesheet" href="css/announcements.css">
@@ -67,6 +68,7 @@
 <link rel="stylesheet" href="css/cp-news.css">
 <link rel="stylesheet" href="css/stats-mobile.css">
 <link rel="stylesheet" href="css/stats-analysis.css">
+<link rel="stylesheet" href="css/sched-rel.css">
 <link rel="stylesheet" href="css/master-mobile.css">
 <link rel="stylesheet" href="css/master-drawer.css">
 <link rel="stylesheet" href="css/mail-addr.css">
@@ -97,11 +99,14 @@
 <link rel="stylesheet" href="css/dash-top.css">
 <link rel="stylesheet" href="css/quote-week.css">
 <link rel="stylesheet" href="css/ops-progress.css">
+<link rel="stylesheet" href="css/ops-inherit.css">
 <link rel="stylesheet" href="css/ops-mail.css">
 <link rel="stylesheet" href="css/bm-quick.css">
 <link rel="stylesheet" href="css/ops-mail-editor.css">
+<link rel="stylesheet" href="css/ops-outlook.css">
 <link rel="stylesheet" href="css/ops-labels.css">
 <link rel="stylesheet" href="css/ops-61.css">
+<link rel="stylesheet" href="css/ops-share.css">
 <link rel="stylesheet" href="css/ops-workspace.css">
 <link rel="stylesheet" href="css/help-req.css">
 <link rel="stylesheet" href="css/case-priority.css">
@@ -4992,6 +4997,7 @@
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-pattern"  id="statsTabBtn-pattern"  onclick="statsSetPane('pattern')">🔖 パターン別</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-data"     id="statsTabBtn-data"     onclick="statsSetPane('data')">📊 データ</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-kpi"      id="statsTabBtn-kpi"      onclick="statsSetPane('kpi')">🎯 KPI</button>
+      <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-schedrel" id="statsTabBtn-schedrel" onclick="statsSetPane('schedrel')">🚢 船会社の遵守率</button>
     </div>
 
     <div class="stats-moved-note" id="statsMovedNote">🔧 名前の整理（表記ゆれ・未登録の確認）は「🗂 マスター管理」へ移りました。<button type="button" class="stats-moved-btn" onclick="statsSetPane('sv')">開く →</button></div>
@@ -5003,6 +5009,7 @@
     <div id="statsPane-pattern"  class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-pattern"></div>
     <div id="statsPane-data"     class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-data"></div>
     <div id="statsPane-kpi"      class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-kpi"></div>
+    <div id="statsPane-schedrel" class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-schedrel"></div>
   </div>
 
   <!-- ===================== Tab: マスター管理（統計から独立したトップレベルタブ） ===================== -->
@@ -5120,6 +5127,7 @@
       <button class="cal-add-btn" id="calHistBtn" onclick="openCalHistory()" hidden title="編集履歴を表示">🕘 履歴</button>
       <button class="cal-add-btn" id="calAddHolBtn" onclick="openAddCalHolidayModal()" hidden>＋ 協力会社休業日</button>
       <button class="cal-add-btn" id="calAddSurBtn" onclick="openAddCalSurchargeModal()" hidden>＋ サーチャージ適用日</button>
+      <button class="cal-add-btn cal-add-meet" id="calAddMeetBtn" onclick="openAddCalMeetingModal()" hidden title="お客様・サブコン・代理店との面談の予定を入れます（マスターにつなげます）">＋ 面談</button>
       <button class="cal-add-btn cal-ai-btn" id="calAiBtn" onclick="calAiOpen()" hidden title="休業案内・料金改定・祝日のお知らせの文や画像から、AI が日付を読み取ります（確かめてから登録します）">🤖 お知らせから読み取る</button>
     </div>
 
@@ -5149,6 +5157,7 @@
       <div class="cal-empty">読み込み中…</div>
     </div>
 
+    <div class="cal-meeting-list" id="calMeetingListWrap"></div>
     <div class="cal-surcharge-list" id="calSurchargeListWrap"></div>
   </div>
 
@@ -5268,6 +5277,8 @@
 <!-- 🔎 ファイリングルールの AI ファクトチェック（管理者だけ実行・結果と実行日はチームで共有）。SQL は docs/sql/filing-fact-check.sql -->
 <script src="js/filing-factcheck.js"></script>
 <script src="js/calendar.js"></script>
+<!-- 🗓 面談の予定（カレンダーの種類・マスターにつなぐ・面談の記録へ。表 calendar_meetings） -->
+<script src="js/cal-meeting.js"></script>
 <!-- 🤖 お知らせの文・画像から日付を読み取って、カレンダー・進行管理の締め切りへ登録する（js/cal-ai.js） -->
 <script src="js/cal-ai.js"></script>
 <!-- 🚢 SI（船積依頼書）を AI で読み、確かめて案件に保存する（js/ship-doc-ai.js） -->
@@ -5363,8 +5374,11 @@
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-sender.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-labels.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-progress.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-sched-rel.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-share.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail-editor.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail-drafts.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-outlook.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-urgent.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-newmail.js"></script>

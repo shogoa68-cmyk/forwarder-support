@@ -246,7 +246,72 @@
     const foot = document.getElementById('ccdFoot');
     if (foot) foot.innerHTML = (typeof window.salesKitOpen === 'function' ? '<button type="button" class="ccd-btn" data-ccd="sales" title="このお客様の営業資料（お客様に渡す版・社内の商談準備版）を作る">📄 営業資料を作る</button>' : '') + (d.rec && typeof window.mdShowDetailPopup === 'function' ? '<button type="button" class="ccd-btn" data-ccd="detail">📇 マスターの詳細</button>' : '') +
       (typeof window.statsJumpToMaster === 'function' && d.rec ? '<button type="button" class="ccd-btn" data-ccd="master">🗂 マスター管理で開く</button>' : '') +
+      '<button type="button" class="ccd-btn" data-ccd="share" title="' + (canShare() ? 'スマホの共有メニューを開く（メール・LINE・ファイルに保存・プリント など）' : 'このカードだけを印刷する（PDF にも保存できます）') + '">' + (canShare() ? '📤 共有・印刷' : '🖨 印刷') + '</button>' +
       '<button type="button" class="ccd-btn is-pri" data-ccd="close">閉じる</button>';
+  }
+
+  // ---- 共有・印刷（2026-12） ----
+  // スマホ（共有メニューがある端末）は、カードを 1 つの HTML ファイルにして共有メニューを開く
+  //   （メール・LINE・「ファイル」に保存・プリントなどを選べる）。ファイルを渡せない端末は文字で共有する。
+  // PC（共有メニューが無い）は、このカードだけを印刷する（印刷のときだけカード以外を隠す＝css の @media print）。
+  const canShare = () => typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : true);
+  function shareTitle() { return 'お客様カード_' + _name + '_' + ymd(Date.now()).replace(/\//g, ''); }
+  // 画面の文字（ボタンは文字だけ・畳んだ所も入れる）
+  function cardText() {
+    const head = document.getElementById('ccdHead'), body = document.getElementById('ccdBody');
+    const t = el => el ? String(el.innerText || el.textContent || '').replace(/\n{3,}/g, '\n\n').trim() : '';
+    return ['🪪 お客様カード　' + _name, t(head), t(body), '（' + ymd(Date.now()) + ' 時点・フォワーダー支援）'].filter(Boolean).join('\n\n');
+  }
+  // カードの見た目の決まり（.ccd- の CSS）を集める。束ねた公開版でも同じオリジンなので読める
+  function cardCss() {
+    let out = '';
+    for (const sh of Array.from(document.styleSheets)) {
+      let rules; try { rules = sh.cssRules; } catch (e) { continue; }
+      for (const r of Array.from(rules || [])) {
+        const txt = r.cssText || '';
+        if (/\.ccd-/.test(txt) && !/@media print/.test(txt)) out += txt + '\n';
+      }
+    }
+    return out;
+  }
+  function cardHtml() {
+    const head = document.getElementById('ccdHead'), body = document.getElementById('ccdBody');
+    const wrap = document.createElement('div');
+    wrap.innerHTML = '<div class="ccd-top"><div class="ccd-head">' + (head ? head.innerHTML : '') + '</div></div><div class="ccd-body">' + (body ? body.innerHTML : '') + '</div>';
+    // 押しても動かないボタンは、ただの文字の箱にする
+    wrap.querySelectorAll('button').forEach(b => { const sp = document.createElement('span'); sp.className = b.className; sp.innerHTML = b.innerHTML; b.replaceWith(sp); });
+    wrap.querySelectorAll('details').forEach(d => { d.open = true; });
+    return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(shareTitle()) + '</title><style>' +
+      'body{margin:0;padding:12px;background:#fff;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",Meiryo,sans-serif;}' +
+      cardCss() +
+      '.ccd-overlay{position:static!important;background:none!important;padding:0!important;display:block!important}.ccd-box{width:auto!important;max-height:none!important;box-shadow:none!important;border:1px solid #e4e7ec}.ccd-body{overflow:visible!important}' +
+      '@page{size:A4 portrait;margin:12mm}@media print{body{padding:0}.ccd-box{border:0}}' +
+      '</style></head><body><div class="ccd-overlay"><div class="ccd-box">' + wrap.innerHTML +
+      '<p class="ccd-note" style="padding:0 16px 12px">' + esc(ymd(Date.now())) + ' 時点・フォワーダー支援より</p></div></div></body></html>';
+  }
+  async function share() {
+    if (!canShare()) { printCard(); return 'print'; }
+    const title = shareTitle();
+    let data = null;
+    try {
+      const f = new File([cardHtml()], title + '.html', { type: 'text/html' });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) data = { files: [f], title };
+    } catch (e) { /* ファイルを作れない端末は文字で */ }
+    if (!data) data = { title, text: cardText() };
+    try { await navigator.share(data); return data.files ? 'file' : 'text'; }
+    catch (e) {
+      if (e && e.name === 'AbortError') return 'cancel';   // 共有メニューを閉じただけ
+      // ファイルで断られたら文字でもう一度
+      if (data.files) { try { await navigator.share({ title, text: cardText() }); return 'text'; } catch (e2) { if (e2 && e2.name === 'AbortError') return 'cancel'; } }
+      printCard(); return 'print';
+    }
+  }
+  function printCard() {
+    document.body.classList.add('ccd-printing');
+    const done = () => { document.body.classList.remove('ccd-printing'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    if (window.__ccdNoPrint) return;
+    try { window.print(); } catch (e) { /* 無視 */ }
   }
 
   // ---- 開閉 ----
@@ -272,6 +337,7 @@
       else if (k === 'master') { const n = canonOf(_name); close(); window.statsJumpToMaster('customer', n, true); }
       else if (k === 'web') { const n = canonOf(_name); close(); window.wpOpen('customer', n); }
       else if (k === 'sales') { const n = _name; close(); window.salesKitOpen(n); }
+      else if (k === 'share') share();
       else if (k === 'register') { const n = _name; close(); window.statsOpenRegister('customer', n); }
     });
     document.body.appendChild(m);
@@ -326,6 +392,9 @@
 
   window.customerCardOpen = open;
   window.customerCardClose = close;
+  window.customerCardShare = share;
+  window.customerCardHtml = () => cardHtml();
+  window.customerCardText = () => cardText();
   window.customerCardData = name => { const d = data(name); return d ? Object.assign({}, d, { findings: findings(d) }) : null; };
   // HTML の onclick から（名前は encodeURIComponent 済み）
   window.customerCardOpenEnc = (enc, ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); open(decodeURIComponent(enc)); };

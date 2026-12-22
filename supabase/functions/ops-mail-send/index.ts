@@ -7,6 +7,7 @@
 //   ・送ったメールはチャットに kind='sent' で残す（直せない・消せない）
 //   ・🏢 チームの設定 app_settings 'mail_brand'（会社名・署名と案内文・本人の会社アドレスを CC）があれば、名前に会社名を足し、
 //     本文の後ろに署名と案内文を付け、本人の会社アドレス（ops_mail_senders.cc_addr）を CC に入れる（受け取った人が不審に思わないように・2026-12）
+//     archive（チームのバックアップのアドレス）があれば、送ったメールの写しを BCC で送る（相手には見えない・2026-12）
 //   ・送信サービスは Resend（https://resend.com）。鍵は秘密の設定 RESEND_API_KEY（リポジトリには絶対に書かない）
 //   ・1 日（24 時間）に送れる数に上限（宛先の数で数える・既定はチーム 90・1 人 40＝OPS_SEND_DAY_TEAM／OPS_SEND_DAY_MEMBER）
 //   ・止めるときは OPS_MAIL_SEND=0
@@ -83,9 +84,12 @@ Deno.serve(async (req: Request) => {
   if (!b || !b.active) return fail(req, 400, 'no_box');
   // 🏢 相手に見える名前に会社名・本人の会社アドレスを CC・本文の後ろに署名と案内文
   const fromAddr = s.local + '@' + domain;
-  const br = applyBrand({ brand: (brs || [])[0] && (brs as any[])[0].value, name: s.name, ccAddr: s.cc_addr, fromAddr, to: chk.to, cc: chk.cc, ownDomain: domain, lang });
+  chk.bcc = chk.bcc.filter((x) => !chk.cc.includes(x) && !chk.to.includes(x));
+  const br = applyBrand({ brand: (brs || [])[0] && (brs as any[])[0].value, name: s.name, ccAddr: s.cc_addr, fromAddr, to: chk.to, cc: chk.cc, bcc: chk.bcc, ownDomain: domain, lang });
   chk.cc = br.cc;
   chk.bcc = chk.bcc.filter((x) => !chk.cc.includes(x));   // 自動で CC に入った本人の会社アドレスは BCC から外す
+  // 📥 送ったメールの写し（BCC）をチームのバックアップ（Outlook など）へ＝相手には見えない。1 日の上限の数には数えない（2026-12）
+  const sendBcc = br.archive ? chk.bcc.concat([br.archive]) : chk.bcc;
 
   // 返信のとき：元のメールの Message-ID と件名
   // ↩ 前のメールの引用（quote が true のとき・2026-12）：返信元のメールと、それより前のやりとり（行頭「> 」）。チャットには本文だけ残す
@@ -170,7 +174,7 @@ Deno.serve(async (req: Request) => {
     attachments = files.map((f, k) => ({ filename: f.n, path: (su as any[])[k].signedUrl }));
   }
   const html = chk.html ? buildHtmlMail({ html: chk.html, foot: br.foot, quote }) : '';
-  const payload = resendPayload({ from: fromHeader(br.name, s.local, domain), to: chk.to, cc: chk.cc, bcc: chk.bcc, html, replyTo: 'c-' + b.token + '@' + domain, subject, text: withQuote(withFooter(chk.body, br.foot), quote), messageId: mid, inReplyTo, attachments });
+  const payload = resendPayload({ from: fromHeader(br.name, s.local, domain), to: chk.to, cc: chk.cc, bcc: sendBcc, html, replyTo: 'c-' + b.token + '@' + domain, subject, text: withQuote(withFooter(chk.body, br.foot), quote), messageId: mid, inReplyTo, attachments });
   let pid = '';
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': mid.slice(1, -1) }, body: JSON.stringify(payload) });
@@ -179,10 +183,10 @@ Deno.serve(async (req: Request) => {
     pid = String(j && j.id || '');
   } catch (e) { log({ event: 'send_provider_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return fail(req, 502, 'provider_failed'); }
 
-  const row = sentRow({ target, by: me, fromAddr, fromName: br.name, to: chk.to, cc: chk.cc, bcc: chk.bcc, html: chk.html, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files, foot: br.foot, addCc: br.addCc, quoted: quote, lang });
+  const row = sentRow({ target, by: me, fromAddr, fromName: br.name, to: chk.to, cc: chk.cc, bcc: chk.bcc, html: chk.html, subject, body: chk.body, mid, re, pid, nowIso: new Date().toISOString(), files, foot: br.foot, addCc: br.addCc, archive: br.archive, quoted: quote, lang });
   const { data: ins, error: ie } = await admin.from('ops_chat').insert(row).select('id,kind,body,mail,created_by,created_at');
   if (ie) { log({ event: 'send_store_failed', message: String(ie.message).slice(0, 200) }); return json(req, { ok: true, stored: false }); }   // 送れてはいる
-  log({ event: 'mail_sent', n, bcc: chk.bcc.length, html: !!html, team: lim.team + n, files: files.length, brand: !!br.foot, autoCc: !!br.addCc, quote: quote.length });
+  log({ event: 'mail_sent', n, bcc: chk.bcc.length, html: !!html, team: lim.team + n, files: files.length, brand: !!br.foot, autoCc: !!br.addCc, archive: !!br.archive, quote: quote.length });
   // ✓ 返信した → 元のメールに「対応した」を記録（まだ記録が無いときだけ・列が無い間は何もしない）
   if (re) {
     const h = { by: me, at: new Date().toISOString(), how: 'reply' };
