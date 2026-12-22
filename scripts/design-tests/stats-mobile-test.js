@@ -34,7 +34,7 @@ srv.listen(0, async () => {
   { const { ctx, p } = await open(1400); await openStats(p);
     ok('PC: 14 タブが見える', await vis(p, '#tab-stats .stats-tabs'));
     ok('[分析] PC: 数字カード 6 枚は出ない', !(await vis(p, '#tab-stats .stats-summary-cards')));
-    ok('[分析] PC: 左のメニューが 3 グループ', await p.evaluate(() => document.querySelectorAll('#tab-stats .sa-group').length === 3 && document.querySelector('#tab-stats > .stats-tabs').getBoundingClientRect().width < 260));
+    ok('[分析] PC: 左のメニューが 4 グループ（船会社を足した）', await p.evaluate(() => document.querySelectorAll('#tab-stats .sa-group').length === 4 && document.querySelector('#tab-stats > .stats-tabs').getBoundingClientRect().width < 260));
     ok('[分析] PC: 受注分析に大きな数字 4 枚（平均粗利率つき）', await p.evaluate(() => document.querySelectorAll('#saHead .sa-big > div').length === 4 && /平均粗利率/.test(document.getElementById('saHead').textContent) && /受注率/.test(document.getElementById('saHead').textContent)));
     ok('[分析] PC: 粗利率の帯に横棒がある', await p.evaluate(() => document.querySelectorAll('#statsPane-winrate .sa-bar').length >= 1));
     ok('[分析] PC: お客様別にも受注率の横棒がある', await p.evaluate(() => { const h = [].slice.call(document.querySelectorAll('#statsPane-winrate h3')).filter(x => /お客様別/.test(x.textContent))[0]; const t = h && h.parentNode.querySelector('table.stats-table'); return !!t && t.querySelectorAll('.sa-bar').length >= 1; }));
@@ -63,7 +63,7 @@ srv.listen(0, async () => {
     ok('SP: ‹ 今日の確認へ で戻る', await vis(p, '#smHome') && !(await vis(p, '#statsPane-ledger')));
     // シート
     await p.click('#smAll'); await p.waitForTimeout(200);
-    ok('SP: 集計を選ぶシート（14 件・3 系統）', (await p.$$eval('#smSheet [data-pane]', e => e.length)) === 14 && (await p.$$eval('#smSheet .sm-grp', e => e.map(x => x.textContent).join('|'))) === '名寄せ|分析|指標');
+    ok('SP: 集計を選ぶシート（15 件・3 系統）', (await p.$$eval('#smSheet [data-pane]', e => e.length)) === 15 && (await p.$$eval('#smSheet .sm-grp', e => e.map(x => x.textContent).join('|'))) === '名寄せ|分析|指標');
     await p.click('#smSheet [data-pane="winrate"]'); await p.waitForTimeout(800);
     ok('SP: 受注分析が開く', await vis(p, '#statsPane-winrate') && (await p.textContent('#smCur')) === '受注分析' && !(await vis(p, '#smSheet')));
     await p.click('#smPick'); await p.waitForTimeout(200);

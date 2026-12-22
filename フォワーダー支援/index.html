@@ -68,6 +68,7 @@
 <link rel="stylesheet" href="css/cp-news.css">
 <link rel="stylesheet" href="css/stats-mobile.css">
 <link rel="stylesheet" href="css/stats-analysis.css">
+<link rel="stylesheet" href="css/sched-rel.css">
 <link rel="stylesheet" href="css/master-mobile.css">
 <link rel="stylesheet" href="css/master-drawer.css">
 <link rel="stylesheet" href="css/mail-addr.css">
@@ -4994,6 +4995,7 @@
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-pattern"  id="statsTabBtn-pattern"  onclick="statsSetPane('pattern')">🔖 パターン別</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-data"     id="statsTabBtn-data"     onclick="statsSetPane('data')">📊 データ</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-kpi"      id="statsTabBtn-kpi"      onclick="statsSetPane('kpi')">🎯 KPI</button>
+      <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-schedrel" id="statsTabBtn-schedrel" onclick="statsSetPane('schedrel')">🚢 船会社の遵守率</button>
     </div>
 
     <div class="stats-moved-note" id="statsMovedNote">🔧 名前の整理（表記ゆれ・未登録の確認）は「🗂 マスター管理」へ移りました。<button type="button" class="stats-moved-btn" onclick="statsSetPane('sv')">開く →</button></div>
@@ -5005,6 +5007,7 @@
     <div id="statsPane-pattern"  class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-pattern"></div>
     <div id="statsPane-data"     class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-data"></div>
     <div id="statsPane-kpi"      class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-kpi"></div>
+    <div id="statsPane-schedrel" class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-schedrel"></div>
   </div>
 
   <!-- ===================== Tab: マスター管理（統計から独立したトップレベルタブ） ===================== -->
@@ -5369,6 +5372,7 @@
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-sender.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-labels.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-progress.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-sched-rel.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-share.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail-editor.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail-drafts.js"></script>
