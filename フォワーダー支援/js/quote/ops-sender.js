@@ -271,7 +271,7 @@
     if (set === 'yes') return true;
     if (set === 'no') return false;
     if (!(ml.ack || ai.ack)) return false;
-    return !(ml.files && ml.files.length) && !ml.urg && !ai.urg && !ml.pay && !strayHold({ mail: ml, ai });
+    return !(ml.files && ml.files.some(f => f && !f.inl)) && !ml.urg && !ai.urg && !ml.pay && !strayHold({ mail: ml, ai });
   }
   const api = { FREE, STANCE, build, who, label, domOf, nameKey, current, reset, whoIn, setRoles, payAlert, lookalike, strayHold, isAck };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

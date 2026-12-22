@@ -28,6 +28,7 @@ import {
   buildNameMask, cutSignature, type NameMask,
   limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
   quoteMailAiOn, QUOTE_MAIL_PROMPT, QUOTE_MAIL_SCHEMA, quoteMailInput, cleanQuoteMail, quoteMailCount,
+  noCid, cidOf, imgDims, pickInline, sha256Hex, splitQuoted, htmlToText, IMG_MAX_BYTES, IMG_PROMPT, IMG_SCHEMA, cleanImgRead, imgModel, imgTypeOf, b64Of,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
@@ -339,7 +340,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     if (fam) for (const x of steps) fam.labels[x.id] = x.l;
     // 🙈 名前を札にする（差出人＝アドレスの札・本文の名前・お客様／代理店の社名・署名の欄。2026-12）
     const nm = await nameMaskFor(job.target, String((row0c && row0c.customer) || ''));
-    const raw0 = job.row.body || '';
+    const raw0 = noCid(job.row.body || '');
     const body = nm ? nm.mask(maskForAi(cutSignature(raw0).body)) : maskForAi(raw0);
     if (!body.trim()) return 'ok';
     const two = String((st && st.tpl) || '').includes('+');
@@ -371,7 +372,7 @@ async function quoteRead(job: { id: string; target: string; row: any; fromTeam: 
   let customer = '';
   if (ref) { const { data } = await admin.from(ref.table).select('customer').eq('id', ref.id).limit(1); customer = String(((data || [])[0] as any)?.customer || ''); }
   const nm = await nameMaskFor(job.target, customer);
-  const raw0 = job.row.body || '';
+  const raw0 = noCid(job.row.body || '');
   const body = nm ? nm.mask(maskForAi(cutSignature(raw0).body)) : maskForAi(raw0);
   if (!body.trim()) return 'ok';
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
@@ -455,6 +456,60 @@ async function authUser(req: Request): Promise<string> {
   if (e2 || isMember !== true) return '';
   return data.user.email.toLowerCase();
 }
+// 🖼［🤖 AI で読む］（画面から・人が押したときだけ・2026-12）：メールに付いた画像 1 つを AI で読み、mail.files[i].ocr に書く。
+//   入力 { op:'imgread', id, i, again? }。この案件を AI に読ませない設定（ai_off）のときは読まない。
+async function imgReadRequest(input: any, me: string, cj: (b: unknown, s?: number) => Response): Promise<Response> {
+  const id = String(input.id || ''), i = Number(input.i);
+  if (!/^[0-9a-f-]{36}$/i.test(id) || !Number.isInteger(i) || i < 0 || i > 60) return cj({ ok: false, error: 'bad_input' }, 400);
+  const st0 = aiReadiness((k) => Deno.env.get(k));
+  if (!st0.ready) return cj({ ok: false, error: 'off', message: 'AI の読み取りが使えない設定です（管理者の設定が必要です）' }, 503);
+  if (aiPaused()) return cj({ ok: false, error: 'spend_limit', message: _aiPauseMsg || 'AI の月の利用上限に達したため、いまは使えません' }, 503);
+  const { data: rows } = await admin.from('ops_chat').select('id,target,mail').eq('id', id).limit(1);
+  const row: any = (rows || [])[0];
+  const f = row && row.mail && Array.isArray(row.mail.files) ? row.mail.files[i] : null;
+  if (!f || !f.p) return cj({ ok: false, error: 'no_file', message: '画像が見つかりません' }, 404);
+  const type = imgTypeOf(f.t, f.n);
+  if (!type) return cj({ ok: false, error: 'bad_type', message: 'この種類の画像は読めません（PNG・JPEG・GIF・WebP）' }, 400);
+  if (f.ocr && !input.again) return cj({ ok: true, ocr: f.ocr, cached: true });
+  const { data: bx } = await admin.from('ops_mailboxes').select('ai_off').eq('target', row.target).limit(1);
+  if (bx && (bx as any[])[0] && (bx as any[])[0].ai_off) return cj({ ok: false, error: 'ai_off', message: 'この案件のメールは AI に読ませない設定です' }, 403);
+  { const ob = await mailBudget(me); if (ob) return cj({ ok: false, result: 'budget', error: ob.code, message: ob.message, limit: ob.limit }, 403); }
+  const { data: blob, error: de } = await admin.storage.from(BUCKET).download(f.p);
+  if (de || !blob) return cj({ ok: false, error: 'gone', message: '画像を読み出せませんでした（保存期間が過ぎて消えたかもしれません）' }, 404);
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (bytes.byteLength > IMG_MAX_BYTES) return cj({ ok: false, error: 'too_large', message: '画像が大きすぎて AI に送れません（3.7MB まで）' }, 413);
+  const model = imgModel((k) => Deno.env.get(k));
+  try {
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
+    const r: any = await client.beta.messages.create({
+      model, max_tokens: 4000,
+      ...(canFallback(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: IMG_SCHEMA } },
+      system: IMG_PROMPT,
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: type, data: b64Of(bytes) } }, { type: 'text', text: 'この画像を読んで、決められた形の JSON で答えてください。' }] }],
+    } as never);
+    const out = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+    let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
+    const res = r.stop_reason === 'refusal' ? null : cleanImgRead(parsed);
+    const logged = await logMailUsage(r, model, 'mailAi', res ? 'ok' : 'bad_output', me);
+    log({ event: 'mail_img_read', ok: !!res, logged, bytes: bytes.byteLength });   // 量だけ（中身・人は書かない）
+    if (!res) return cj({ ok: false, error: 'bad_output', message: r.stop_reason === 'refusal' ? 'この画像は読み取れませんでした（AI が断りました）' : '読み取りの結果の形が正しくありませんでした。もう一度お試しください' }, 502);
+    const ocr = { ...res, at: new Date().toISOString(), by: me };
+    // 書く直前に読み直して、ほかの印（移す・対応したなど）を消さない
+    const { data: cur } = await admin.from('ops_chat').select('mail').eq('id', id).limit(1);
+    const mail = cur && (cur as any[])[0] && (cur as any[])[0].mail;
+    if (mail && Array.isArray(mail.files) && mail.files[i] && mail.files[i].p === f.p) {
+      mail.files[i] = { ...mail.files[i], ocr };
+      const { error } = await admin.from('ops_chat').update({ mail }).eq('id', id);
+      if (error) log({ event: 'mail_img_save_failed', message: String(error.message).slice(0, 200) });
+    }
+    return cj({ ok: true, ocr });
+  } catch (e) {
+    if (aiHitLimit(e, 'mail_img')) return cj({ ok: false, error: 'spend_limit', message: _aiPauseMsg || 'AI の月の利用上限に達しました' }, 503);
+    log({ event: 'mail_img_failed', message: String((e as Error)?.message ?? e).slice(0, 200) });
+    return cj({ ok: false, error: 'ai', message: 'AI で読めませんでした。少し待ってからもう一度お試しください' }, 502);
+  }
+}
 async function summaryRequest(req: Request): Promise<Response> {
   const cj = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsFor(req), 'Content-Type': 'application/json' } });
   const me = await authUser(req);
@@ -464,6 +519,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   if (input && (input.op === 'move' || input.op === 'strayok' || input.op === 'ack' || input.op === 'famset')) return strayRequest(input, me, cj);
   if (input && input.op === 'splitmove') return splitMoveRequest(input, me, cj);
   if (input && input.op === 'splitmerge') return splitMergeRequest(input, me, cj);
+  if (input && input.op === 'imgread') return imgReadRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);
@@ -520,7 +576,14 @@ Deno.serve(async (req: Request) => {
   const { data: rules } = await admin.from('ops_mail_addr_rules').select('addr').eq('kind', 'trust').limit(2000);
   const teamTrust = (rules || []).map((r: any) => String(r.addr || '').trim().toLowerCase()).filter(Boolean);
   const fromAddr = normAddr(parsed.from && parsed.from.address) || normAddr(h.from);
-  const { keep, skipped } = pickAttachments(parsed.attachments || []);
+  const { keep, skipped, inline } = pickAttachments(parsed.attachments || []);
+  // 🖼 本文に貼られた画像（2026-12）：中身のハッシュ・縦横を先に調べる（どれを残すかは案件ごとに pickInline で決める）
+  const inlCand: { a: any; cid: string; h: string; d: { w: number; h: number } | null }[] = [];
+  for (const a of inline) {
+    try { inlCand.push({ a, cid: cidOf(a.contentId), h: (await sha256Hex(a.content instanceof Uint8Array ? a.content : new Uint8Array(a.content))).slice(0, 24), d: imgDims(a.content instanceof Uint8Array ? a.content : new Uint8Array(a.content)) }); } catch (_e) { /* 読めない画像は残さない */ }
+  }
+  const allText = String(parsed.text || '').trim() || htmlToText(parsed.html);
+  const newText = splitQuoted(allText).body;
   const nowIso = new Date().toISOString();
   const results: unknown[] = [];
   const aiJobs: { id: string; target: string; row: any; fromTeam: boolean }[] = [];
@@ -544,6 +607,23 @@ Deno.serve(async (req: Request) => {
       try { if (isZipName(a.filename, type) && zipEncrypted(a.content)) f.enc = 1; } catch (_e) { /* 見分けられなくても受け取りは止めない */ }   // 🔒 鍵付き ZIP（PPAP・2026-12）
       files.push(f);
     }
+    // 🖼 本文に貼られた画像：署名のロゴらしいもの・前のメールと同じもの・引用の中のものは残さない
+    const seen: string[] = [];
+    for (const r of (prior || []) as any[]) for (const f of ((r.mail && r.mail.files) || [])) if (f && f.h) seen.push(String(f.h));
+    const pi = pickInline(inlCand, { newText, allText, seen });
+    for (let i = 0; i < pi.keep.length; i++) {
+      const x = pi.keep[i], a = x.a;
+      const type = String(a.mimeType || 'image/png');
+      const p = folder + '/i' + (i + 1) + '_' + safeName(a.filename || 'image.png');
+      const { error } = await admin.storage.from(BUCKET).upload(p, new Blob([a.content], { type }), { contentType: type, upsert: false });
+      if (error) continue;
+      put.push(p);
+      const f: any = { n: String(a.filename || 'image').slice(0, 200), s: a.content.byteLength ?? 0, t: type.slice(0, 100), p, inl: 1, h: x.h };
+      if (x.cid) f.cid = x.cid.slice(0, 200);
+      if (x.d) f.d = [x.d.w, x.d.h];
+      files.push(f);
+    }
+    if (inlCand.length) log({ event: 'mail_inline', n: inlCand.length, kept: pi.keep.length });
     // 同じ差出人から、この案件に前に届いたメール（新しい 10 通）の本文＝繰り返しの署名を見つけるため
     const { data: same } = fromAddr ? await admin.from('ops_chat').select('body').eq('target', box.target).eq('kind', 'mail').eq('created_by', fromAddr)
       .order('created_at', { ascending: false }).limit(10) : { data: [] };

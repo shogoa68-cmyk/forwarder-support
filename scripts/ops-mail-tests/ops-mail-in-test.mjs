@@ -146,6 +146,42 @@ ok(!L.isKnownSender('evil@bad.jp', ['t@x.jp'], ['@cust.jp'], []), '差出人：�
     eq(few.keep.map(a => a.filename), ['logo.png', 'a.pdf'], '添付：上限に届かなければ PNG もそのまま全部残す');
   }
 }
+{ // 🖼 本文に貼られた画像（インライン画像・2026-12）
+  const png = (w, h, size) => { const b = new Uint8Array(size); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]); const dv = new DataView(b.buffer); dv.setUint32(16, w); dv.setUint32(20, h); return b; };
+  const jpg = (w, h) => { const b = new Uint8Array(30000); b.set([0xff, 0xd8, 0xff, 0xe0, 0, 16]); b.set([0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255], 2 + 2 + 16); return b; };
+  eq(L.imgDims(png(800, 600, 100)), { w: 800, h: 600 }, '画像の縦横：PNG');
+  eq(L.imgDims(jpg(1024, 300)), { w: 1024, h: 300 }, '画像の縦横：JPEG');
+  eq(L.imgDims(new Uint8Array(40)), null, '画像の縦横：分からなければ null');
+  const inl = (n, cid, content, type = 'image/png') => ({ filename: n, mimeType: type, disposition: 'inline', contentId: '<' + cid + '>', content });
+  const atts = [inl('image001.png', 'image001.png@01DB', png(900, 500, 50000)), { filename: 'a.pdf', mimeType: 'application/pdf', content: new Uint8Array(10) }];
+  const r = L.pickAttachments(atts);
+  ok(r.keep.length === 1 && r.inline.length === 1 && r.inline[0].filename === 'image001.png', 'インライン画像：添付とは分けて返す');
+  eq(L.cidRefs('見てください\n[cid:IMAGE001.png@01DB]\nよろしく [cid:image002.png@01DB]'), ['image001.png@01db', 'image002.png@01db'], 'インライン画像：本文の [cid:] の印');
+  eq(L.htmlToText('<p>画面です</p><img width=10 src="cid:abc@x"><p>以上</p>').includes('[cid:abc@x]'), true, 'インライン画像：HTML だけのメールでも場所の印を残す');
+  eq(L.noCid('a [cid:x@y] b'), 'a [画像] b', 'インライン画像：AI に渡す文の印は［画像］に');
+  const C = (cid, w, h, size, hh) => ({ a: { content: new Uint8Array(size) }, cid, h: hh || cid, d: w ? { w, h } : null });
+  const shot = C('shot@x', 1200, 700, 90000), logo = C('logo@x', 200, 60, 9000), tiny = C('icon@x', 0, 0, 3000), banner = C('ban@x', 600, 50, 20000), quoted = C('old@x', 1000, 800, 80000);
+  const text = '本文 [cid:shot@x]\n署名 [cid:logo@x] [cid:icon@x] [cid:ban@x]\n-----Original Message-----\n前 [cid:old@x]';
+  const newText = L.splitQuoted(text).body;
+  const p1 = L.pickInline([shot, logo, tiny, banner, quoted], { newText, allText: text, seen: [] });
+  eq(p1.keep.map(x => x.cid), ['shot@x'], 'インライン画像：スクショだけ残す（ロゴ・小さい・細い帯・引用の中は外す）');
+  eq(p1.drop, 4, 'インライン画像：外した数');
+  eq(L.pickInline([shot], { newText, allText: text, seen: ['shot@x'] }).keep.length, 0, 'インライン画像：前のメールと同じ画像は残さない');
+  eq(L.pickInline([C('mac@x', 0, 0, 50000)], { newText: 'テキストだけ', allText: 'テキストだけ', seen: [] }).keep.length, 1, 'インライン画像：本文に印が無いメール（Apple など）でも大きければ残す');
+  eq(L.pickInline([C('d@x', 800, 600, 50000, 'H'), C('e@x', 800, 600, 50000, 'H')], { newText: '', allText: '', seen: [] }).keep.length, 1, 'インライン画像：同じメールの中の同じ画像は 1 つ');
+  eq(L.pickInline(Array.from({ length: 14 }, (_, i) => C('s' + i, 800, 600, 50000, 'h' + i)), { newText: '', allText: '', seen: [] }).keep.length, L.MAX_INLINE, 'インライン画像：数の上限');
+  const row = L.buildMailRow({ target: 'q:x', parsed: { from: { address: 'a@b.jp' }, text: 'ありがとうございました。', subject: 'Re: 件' }, envFrom: '', known: true, files: [{ n: 'i.png', inl: 1, p: 'x' }], skipped: [], trunc: false, nowIso: '2026-12-22T00:00:00Z' });
+  ok(!!row.mail.ack, 'インライン画像は「添付あり」に数えない（お礼だけのメールの判定）');
+  eq(L.imgTypeOf('image/jpg', 'a.jpg'), 'image/jpeg', 'AI で読む：種類 jpg→jpeg');
+  eq(L.imgTypeOf('application/octet-stream', 'shot.PNG'), 'image/png', 'AI で読む：種類が分からなければ名前から');
+  eq(L.imgTypeOf('application/pdf', 'a.pdf'), '', 'AI で読む：画像でなければ空');
+  eq(L.b64Of(new TextEncoder().encode('hello')), 'aGVsbG8=', 'AI で読む：base64');
+  eq(L.cleanImgRead({ text: 'A\r\nB', sum: ' 運賃 の 表 ', kind: 'table' }), { t: 'A\nB', s: '運賃 の 表', k: 'table' }, 'AI で読む：答えを整える');
+  eq(L.cleanImgRead({ text: '', sum: '', kind: 'logo' }), null, 'AI で読む：何も無ければ null');
+  eq(L.imgModel(k => ({}[k])), 'claude-sonnet-5-5', 'AI で読む：モデルは Sonnet（既定）');
+  const si = L.summaryInput([{ kind: 'mail', created_at: '2026-12-22T00:00:00Z', body: '本文 [cid:x@y]', mail: { name: 'A', subject: 'S', files: [{ n: 'i.png', inl: 1, ocr: { s: 'ブッキング画面・船名 ABC' } }] } }], { today: '2026-12-22' });
+  ok(si.text.includes('ブッキング画面・船名 ABC') && !si.text.includes('[cid:'), 'まとめ：AI で読んだ画像の要点を入れ、[cid:] は外す', si.text);
+}
 eq(L.safeName('請求書 12月.PDF'), '12.pdf', '保存の名前：ASCII だけ');
 eq(L.safeName('../../etc/passwd'), 'passwd', '保存の名前：フォルダーを上がれない');
 eq(L.targetDir('q:abc-123'), 'q_abc-123', 'フォルダー名');
@@ -485,7 +521,7 @@ else {
     const DenoFake = { env: { get: (k) => Object.assign({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-KEY', SUPABASE_ANON_KEY: 'anon-KEY', OPS_MAIL_SECRET: opt.noSecret ? '' : SECRET },
       opt.ai ? { AI_OCR_ENABLED: '1', ANTHROPIC_API_KEY: 'ant-KEY' } : {}, opt.env || {})[k] }, serve: (h) => { handler = h; } };
     // AI の代わり：送られた文を控え、opt.ai(文) の返事を返す
-    function AnthropicFake() { this.beta = { messages: { create: async (req) => { db.aiCalls = (db.aiCalls || []).concat([req]); const out = opt.ai(req.messages[0].content[0].text);
+    function AnthropicFake() { this.beta = { messages: { create: async (req) => { db.aiCalls = (db.aiCalls || []).concat([req]); const out = opt.ai(req.messages[0].content[0].text, req);
       if (out instanceof Error) throw out; return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(out) }], usage: { input_tokens: 100, output_tokens: 20 } }; } } }; }
     const createClient = () => ({
       from: (t) => {
@@ -517,7 +553,8 @@ else {
       },
       auth: { getUser: async (tok) => (tok === 'member-JWT' ? { data: { user: { email: 'Tanaka@x.jp' } }, error: null } : tok === 'stranger-JWT' ? { data: { user: { email: 'z@z.jp' } }, error: null } : { data: null, error: { message: 'bad' } }) },
       rpc: async (name, args) => (name === 'ai_usage_budget' ? (db.budgetCalls = (db.budgetCalls || []).concat([args]), { data: opt.budget || { team: 0, mine: 0 }, error: null }) : name === 'ops_mail_ref_hits' ? { data: opt.refHits ? opt.refHits(args.p_tokens) : [], error: null } : { data: !!opt.member, error: null }),
-      storage: { from: () => ({ upload: async (p, blob) => { db.objects.push({ p, size: blob.size }); return { error: null }; }, remove: async (ps) => { db.objects = db.objects.filter((o) => !ps.includes(o.p)); return { error: null }; } }) },
+      storage: { from: () => ({ upload: async (p, blob) => { db.objects.push({ p, size: blob.size, blob }); return { error: null }; },
+        download: async (p) => { const o = db.objects.find((x) => x.p === p); return o ? { data: o.blob, error: null } : { data: null, error: { message: 'nf' } }; }, remove: async (ps) => { db.objects = db.objects.filter((o) => !ps.includes(o.p)); return { error: null }; } }) },
     });
     const names = single ? [] : Object.keys(L);
     const fn = new Function('Deno', 'createClient', 'PostalMime', 'Anthropic', 'console', ...names, js);
@@ -909,6 +946,45 @@ else {
         ok(dbF.aiCalls.length && !dbF.aiCalls.some((q) => /<splits>/.test(q.messages[0].content[0].text)), '分納の読み分け：分納が 1 つだけなら今までどおり');
       }
     }
+  }
+
+  { // 🖼 本文に貼られた画像（Outlook の形：multipart/related・2026-12）→ 保存・［🤖 AI で読む］
+    const png = (w, hh, size) => { const b = new Uint8Array(size); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]); const dv = new DataView(b.buffer); dv.setUint32(16, w); dv.setUint32(20, hh); for (let i = 30; i < size; i++) b[i] = (i * 7) & 255; return Buffer.from(b).toString('base64'); };
+    const part = (cid, name, b64) => ['--r', 'Content-Type: image/png; name="' + name + '"', 'Content-Disposition: inline; filename="' + name + '"', 'Content-ID: <' + cid + '>', 'Content-Transfer-Encoding: base64', '', b64.replace(/.{76}/g, '$&\r\n')];
+    const rawI = (mid, text) => ['From: yamada@cust.jp', 'To: tanaka@x.jp', 'Cc: c-imgimg1234@fwd-mail.com', 'Subject: ブッキング画面', 'Message-ID: <' + mid + '@cust.jp>', 'Date: Wed, 9 Dec 2026 12:00:00 +0900', 'MIME-Version: 1.0', 'Content-Type: multipart/related; boundary=r', '',
+      '--r', 'Content-Type: text/plain; charset=utf-8', '', text, '',
+      ...part('image001.png@01DB', 'image001.png', png(1200, 700, 40000)), ...part('image002.png@01DB', 'image002.png', png(180, 50, 7000)), '--r--', ''].join('\r\n');
+    const dbI = { ops_mailboxes: [{ token: 'imgimg1234', target: 'j:I1', active: true, trusted: ['yamada@cust.jp'] }], ops_chat: [], allowed_emails: [{ email: 'tanaka@x.jp' }], objects: [] };
+    const hI = load(dbI, { ai: (t) => (t === undefined ? { text: 'VESSEL\tABC MARU\nETD\t12/24', sum: 'ブッキング画面・ABC MARU・ETD 12/24', kind: 'table' } : { sum: '', dls: [], steps: [] }), member: true });
+    await send(hI, { to: 'c-imgimg1234@fwd-mail.com', from: 'yamada@cust.jp', raw: rawI('i1', '画面を貼ります。\n[cid:image001.png@01DB]\n\n山田\n[cid:image002.png@01DB]') });
+    const mI = dbI.ops_chat[0] || { mail: {} };
+    const fI = mI.mail.files || [];
+    ok(fI.length === 1 && fI[0].inl === 1 && fI[0].cid === 'image001.png@01db' && fI[0].d[0] === 1200 && /\/i1_image001\.png$/.test(fI[0].p), 'インライン画像：スクショは保存し、署名のロゴは保存しない', JSON.stringify(fI));
+    ok(dbI.objects.length === 1 && /\[cid:image001\.png@01DB\]/.test(mI.body), 'インライン画像：保存領域に 1 つ・本文に場所の印が残る');
+    ok(!(dbI.aiCalls || []).some((q) => JSON.stringify(q.messages).includes('[cid:')), 'インライン画像：届いたときの AI には [cid:] を渡さない');
+    // 同じ画像を返信に貼り直しても、2 回目は保存しない（前のメールと同じ）
+    await send(hI, { to: 'c-imgimg1234@fwd-mail.com', from: 'yamada@cust.jp', raw: rawI('i2', 'もう一度\n[cid:image001.png@01DB]') });
+    eq((dbI.ops_chat[1] && dbI.ops_chat[1].mail.files || []).length, 0, 'インライン画像：前のメールと同じ画像は保存しない');
+    // ［🤖 AI で読む］
+    const post = (hh, body, tok) => hh(new Request('https://x.supabase.co/functions/v1/ops-mail-in', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json', origin: 'http://localhost:8080' }, tok ? { authorization: 'Bearer ' + tok } : {}), body: JSON.stringify(body) }));
+    let rr = await post(hI, { op: 'imgread', id: mI.id, i: 0 }, '');
+    eq(rr.status, 401, 'AI で読む：ログインしていなければ断る');
+    const idI = '11111111-2222-4333-8444-555555555555'; mI.id = idI;
+    const n0 = (dbI.aiCalls || []).length;
+    rr = await post(hI, { op: 'imgread', id: idI, i: 0 }, 'member-JWT');
+    const jr = await rr.json();
+    const call = (dbI.aiCalls || [])[n0];
+    ok(rr.status === 200 && jr.ok && jr.ocr.s === 'ブッキング画面・ABC MARU・ETD 12/24' && /ABC MARU/.test(jr.ocr.t), 'AI で読む：読んだ文字と要点を返す', JSON.stringify(jr));
+    ok(call && call.messages[0].content[0].type === 'image' && call.messages[0].content[0].source.media_type === 'image/png' && /sonnet/.test(call.model), 'AI で読む：画像を Sonnet に送る', call && call.model);
+    ok(mI.mail.files[0].ocr && mI.mail.files[0].ocr.by === 'tanaka@x.jp', 'AI で読む：結果をメールの画像の記録に書く', JSON.stringify(mI.mail.files[0]));
+    rr = await post(hI, { op: 'imgread', id: idI, i: 0 }, 'member-JWT');
+    ok((await rr.json()).cached === true && (dbI.aiCalls || []).length === n0 + 1, 'AI で読む：2 回目は読んだ結果を返す（料金はかからない）');
+    rr = await post(hI, { op: 'imgread', id: idI, i: 5 }, 'member-JWT');
+    eq(rr.status, 404, 'AI で読む：無い画像は断る');
+    dbI.ops_mailboxes[0].ai_off = true;
+    rr = await post(hI, { op: 'imgread', id: idI, i: 0, again: true }, 'member-JWT');
+    eq(rr.status, 403, 'AI で読む：AI に読ませない案件は断る');
+    ok(logs.some((l) => /"event":"mail_img_read"/.test(l)) && !logs.some((l) => /ABC MARU/.test(l)), 'AI で読む：記録に中身を書かない');
   }
 
   const db2 = { ops_mailboxes: db.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [] };
