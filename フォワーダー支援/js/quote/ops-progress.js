@@ -772,8 +772,9 @@
     const lockedBy = (!isJob && typeof window.cloudIsLockedByOther === 'function') ? window.cloudIsLockedByOther(_cur.id) : null;
     if (isJob) {
       const j = jobById(_cur.jobId), sh = j && _cur.shipId ? (j.data.ships || []).find(x => x.id === _cur.shipId) : null;
-      $('opmSub').innerHTML = j ? esc(KIND_LBL[j.kind] + '　' + (j.title || '') + (sh ? '　' + (sh.label || '') : '') + (j.customer ? ' ・ ' + j.customer : '')) + (j.preset_id ? refBtn(refOf(rowById(j.preset_id))) : '') : '';
-    } else $('opmSub').innerHTML = r ? esc(caseTitle(r) + (r.customer ? ' ・ ' + r.customer : '')) + refBtn(refOf(r)) : '';
+      const pt = j ? portsText({ src: j.kind, job: j }) : '';
+      $('opmSub').innerHTML = j ? esc(KIND_LBL[j.kind] + '　' + (j.title || '') + (sh ? '　' + (sh.label || '') : '') + (j.customer ? ' ・ ' + j.customer : '') + (pt ? ' ・ ⚓ ' + pt : '')) + (j.preset_id ? refBtn(refOf(rowById(j.preset_id))) : '') : '';
+    } else { const pt = r ? portsText({ src: 'quote', r }) : ''; $('opmSub').innerHTML = r ? esc(caseTitle(r) + (r.customer ? ' ・ ' + r.customer : '') + (pt ? ' ・ ⚓ ' + pt : '')) + refBtn(refOf(r)) : ''; }
     { const rf = $('opmRef'); if (rf) rf.innerHTML = refTagsHtml(isJob ? jobIds(jobById(_cur.jobId), _cur.shipId) : caseIds(r), true); }   // 基幹 REF#（2026-12・ユーザー依頼：各画面で REF#）
     $('opmTitle').textContent = isJob ? '☑ 作業の進み具合' : '📦 受注後の業務';
     const pct = sm.total ? Math.round(sm.done / sm.total * 100) : 0;
@@ -1882,7 +1883,7 @@
   const draftHas = t => !!t && !!window.OpsMailDrafts && window.OpsMailDrafts.has(t);
   function chatChipHtml(x) {
     const n = chatN(x), dr = draftHas(x && x.key); if (!n && !dr) return '';
-    return '<button type="button" class="opt-chat' + (dr ? ' has-draft' : '') + '" data-omc="open" data-t="' + esc(x.key) + '" data-title="' + esc(x.title || '') + '" title="この案件のメールとチャットを開く' + (n ? '（' + n + ' 件）' : '') + (dr ? '・書きかけのメールの下書きがあります' : '') + '">💬 チャット' + (n ? ' ' + n : '') + (dr ? '<span class="opt-chat-dr">📝 下書き</span>' : '') + '</button>';
+    return '<button type="button" class="opt-chat' + (dr ? ' has-draft' : '') + '" data-omc="open" data-t="' + esc(x.key) + '" data-title="' + esc((x.title || '') + (portsText(x) ? ' ・ ⚓ ' + portsText(x) : '')) + '" title="この案件のメールとチャットを開く' + (n ? '（' + n + ' 件）' : '') + (dr ? '・書きかけのメールの下書きがあります' : '') + '">💬 チャット' + (n ? ' ' + n : '') + (dr ? '<span class="opt-chat-dr">📝 下書き</span>' : '') + '</button>';
   }
   { let tm = null; document.addEventListener('opsmaildrafts', () => { clearTimeout(tm); tm = setTimeout(() => { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest && a.closest('#tab-ops')) return; renderTab(true); }, 400); }); }
   window.opsChatCountReload = () => chatCountLoad(true);   // 試験・新しいメールのあと
@@ -2747,7 +2748,7 @@
     if (!canSplit() || _splitBusy) return;
     if (!JOBS.loaded) await loadJobs();
     const sibs = splitsOf(pid), f = fieldsOf(r), base = baseTitle(r);
-    const dataBase = () => ({ dir: f['cond-direction'] || '', mode: f['cond-mode'] || '', route: quoteRouteText(r), note: '', charges: [], ships: [] });
+    const dataBase = () => Object.assign({ dir: f['cond-direction'] || '', mode: f['cond-mode'] || '', route: quoteRouteText(r), note: '', charges: [], ships: [] }, quotePorts(r));
     const conf = async (title, lines) => typeof window.uiConfirm === 'function' ? window.uiConfirm({ title, lines, okLabel: '分納に分ける' }) : true;
     _splitBusy = true;
     try {
@@ -2797,7 +2798,7 @@
   const splitName = j => j && j.data ? '分納' + (j.data.splitLbl || j.data.split || '') : '';
   function mergeData(picked, r, n) {
     const first = picked[0], d0 = jobData(first);
-    const d = { dir: d0.dir || '', mode: d0.mode || '', route: d0.route || '', note: '', charges: [], ships: [] };
+    const d = { dir: d0.dir || '', mode: d0.mode || '', route: d0.route || '', pol: d0.pol || '', pod: d0.pod || '', note: '', charges: [], ships: [] };
     d.split = n; d.splitLbl = picked.map(j => j.data.splitLbl || j.data.split).join('+');
     d.mergedFrom = picked.map(j => ({ id: j.id, split: j.data.split, title: j.title || '' }));
     d.st = ensureDl(fromTemplate(r ? r.data : jobTplData(first)));
@@ -2883,7 +2884,7 @@
     if (!ok) return;
     _splitBusy = true;
     try {
-      const d = { dir: f['cond-direction'] || '', mode: f['cond-mode'] || '', route: quoteRouteText(r), note: '', charges, ships: [] };
+      const d = Object.assign({ dir: f['cond-direction'] || '', mode: f['cond-mode'] || '', route: quoteRouteText(r), note: '', charges, ships: [] }, quotePorts(r));
       if (st0) {   // 🌱 見積で進めていた 1 回目の出荷＝便1（見積の記録はそのまま残す）
         d.ships.push(firstShip(st0, f['qf-core-ref'], f['qf-core-ref2'], r.updated_at));
         d.grewFrom = { from: 'quote', at: new Date().toISOString(), by: me() };
@@ -3436,8 +3437,8 @@
     const d = (job && job.data) || {};
     const rt = String(d.route || '').split('→').map(t => t.trim());
     const z3 = f['cond-zone3-on'] === 'true' || f['cond-zone3-on'] === '1' || f['cond-zone3-on'] === true ? String(f.z3Place || '').trim() : '';
-    const pod = linPort((r && r.pod) || f.z2Pod)[0] || (rt.length > 1 ? rt[rt.length - 1] : '');
-    const pol = linPort((r && r.pol) || f.z2Pol)[0] || (rt.length > 1 ? rt[0] : '');
+    const pod = String(d.pod || '').trim() || linPort((r && r.pod) || f.z2Pod)[0] || (rt.length > 1 ? rt[rt.length - 1] : '');
+    const pol = String(d.pol || '').trim() || linPort((r && r.pol) || f.z2Pol)[0] || (rt.length > 1 ? rt[0] : '');
     const dir = f['cond-direction'] || d.dir || '';
     return {
       cust: linCanon('customer', (job && job.customer) || (r && r.customer) || f['qf-customer']),
@@ -3735,8 +3736,9 @@
   // 地名：見積はルートの積み地・揚げ地（z2Pol／z2Pod・なければ出発地・到着地の場所）、スポット・レギュラーは「区間」（TOKYO → SHANGHAI）
   function placesOf(x) {
     const r = x.src === 'quote' ? x.r : (x.job && x.job.preset_id ? rowById(x.job.preset_id) : null);
-    const f = (r && r.data && r.data.fields) || {};
-    let pol = linPort(f.z2Pol)[0] || String(f.z1Place || '').trim(), pod = linPort(f.z2Pod)[0] || String(f.z3Place || '').trim();
+    const f = (r && r.data && r.data.fields) || {}, jd = (x.src !== 'quote' && x.job && x.job.data) || {};
+    // 進行に入れた積出港・揚げ港（data.pol／pod・2026-12）＞ 見積のルート ＞ 区間の文字
+    let pol = String(jd.pol || '').trim() || linPort(f.z2Pol)[0] || String(f.z1Place || '').trim(), pod = String(jd.pod || '').trim() || linPort(f.z2Pod)[0] || String(f.z3Place || '').trim();
     if ((!pol || !pod) && x.job && x.job.data && x.job.data.route) {
       const rt = String(x.job.data.route).split(/→|->|⇒|＞|>/).map(t => t.trim()).filter(Boolean);
       if (!pol && rt.length) pol = rt[0];
@@ -3744,6 +3746,13 @@
     }
     return { pol: pol.toUpperCase(), pod: pod.toUpperCase() };
   }
+  // 「積出港 → 揚げ港」の文字（一覧・見出し・チャットの見出し）。片方だけなら「（積出港未入力）」などを添える
+  function portsText(x) {
+    const p = placesOf(x);
+    if (!p.pol && !p.pod) return '';
+    return (p.pol || '（積出港未入力）') + ' → ' + (p.pod || '（揚げ港未入力）');
+  }
+  window.opsPortsOf = (kind, id) => { const j = kind === 'job' ? jobById(id) : null, r = kind === 'quote' ? rowById(id) : null; return (j || r) ? placesOf(j ? { src: j.kind, job: j } : { src: 'quote', r }) : { pol: '', pod: '' }; };
   // 輸送モードの札：「🚢 輸出 FCL」「✈ 輸入 AIR」
   function modeTag(x) {
     const m = String(x.mode || ''), k = dirKind(x), air = /航空|AIR/i.test(m), land = /陸|国内/.test(m);
@@ -4074,7 +4083,7 @@
     const nextBtn = (act, lock) => !sm.all && sm.next && !lock ? '<button type="button" class="opt-btn opt-btn-ok" data-opt="' + act + '" data-id="' + id + '" title="「' + esc(sm.next.l) + '」を完了にする（5 秒は元に戻せます）"><span class="opt-l-long">✓ 次を完了</span><span class="opt-l-short">✓ 次</span></button>' : '';
     if (x.src === 'quote') {
       const lockedBy = typeof window.cloudIsLockedByOther === 'function' ? window.cloudIsLockedByOther(x.id) : null;
-      const meta = [dirLbl(x), x.mode].filter(Boolean);
+      const meta = [dirLbl(x), x.mode, portsText(x) ? '⚓ ' + portsText(x) : ''].filter(Boolean);
       return '<li class="' + cls + '" data-src="quote">' + dueCell(x, today) +
         '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + ttlHtml('quote', x.id, x.title, 'b', 'opt-ttl', '（案件名なし）') + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + chatChipHtml(x) + wsChipHtml(x) + refBtn(refOf(x.r)) + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + (lockedBy ? '<span class="opt-lock"> · 🔒 ' + esc(nameOf(lockedBy)) + ' さんが編集中</span>' : '') + '</small></div>' +
         progCell(x) + nextCell(x, today) +
@@ -4085,7 +4094,7 @@
     }
     const j = x.job, tot = totalsText(chargeTotals(j.data.charges));
     const linkQ = j.preset_id ? rowById(j.preset_id) : null;
-    const meta = [dirLbl(x), x.mode, j.data.route, tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : ''].filter(Boolean);
+    const meta = [dirLbl(x), x.mode, portsText(x) ? '⚓ ' + portsText(x) : '', tot ? '請求 ' + tot + (j.kind === 'regular' ? '／便' : '') : ''].filter(Boolean);
     return '<li class="' + cls + '" data-src="' + x.src + '">' + dueCell(x, today) +
       '<div class="opt-main">' + custHtml(x) + '<span class="opt-t">' + badge + ttlHtml('job', x.id, x.title, 'b', 'opt-ttl', '（名前なし）') + '<span class="onew-chip" data-onew="' + esc(x.key) + '" hidden></span>' + chatChipHtml(x) + wsChipHtml(x) + (j.preset_id ? (j.data.split && splitsOf(j.preset_id).length > 1 ? '<span class="opt-link opt-split" title="同じ見積から作った分納' + (j.data.splitLbl ? '（' + esc(j.data.splitLbl) + ' をまとめた出荷）' : 'の ' + j.data.split + ' 件目') + '">📦 ' + esc(splitName(j)) + (j.data.splitLbl ? '' : '/' + splitsOf(j.preset_id).length) + '</span>' : '<span class="opt-link" title="見積と紐づいています">💼 ' + esc(linkQ ? (linkQ.data && linkQ.data.fields && linkQ.data.fields['qf-ref']) || linkQ.ref || '見積' : '見積') + '</span>' + refBtn(refOf(linkQ))) : '') + '</span><small class="opt-meta">' + esc(meta.join(' · ')) + (meta.length ? metaRef(x) : metaRef(x).replace(/^ · /, '')) + '</small></div>' +
       progCell(x) + nextCell(x, today) +
@@ -4170,6 +4179,8 @@
           '<label class="oj-f"><span>お客様</span><input type="text" id="ojNewCust" maxlength="80" list="ojCustList" placeholder="例：株式会社サンプル商事"></label>' +
           '<div class="oj-f2"><label class="oj-f"><span>輸出入</span><select id="ojNewDir">' + DIRS.map(d => '<option value="' + d[0] + '">' + d[1] + '</option>').join('') + '</select></label>' +
           '<label class="oj-f"><span>輸送モード</span><select id="ojNewMode">' + MODES.map(m => '<option value="' + esc(m) + '">' + (m || '（未設定）') + '</option>').join('') + '</select></label></div>' +
+          '<div class="oj-f2"><label class="oj-f"><span>⚓ 積出港（POL）</span><input type="text" id="ojNewPol" maxlength="60" list="portSuggestions" placeholder="例：TOKYO"></label>' +
+          '<label class="oj-f"><span>⚓ 揚げ港（POD）</span><input type="text" id="ojNewPod" maxlength="60" list="portSuggestions" placeholder="例：SHANGHAI"></label></div>' +
           '<p class="oj-hint">輸出入と輸送モードから、作業のひな形（ブッキング → SI → 通関…）を選びます。</p>' +
           '<div class="opm-foot"><button type="button" class="opm-btn" data-ojn="close">キャンセル</button><button type="button" class="opm-btn opm-btn-pri" data-ojn="ok">作る</button></div>' +
         '</div></div><datalist id="ojCustList"></datalist>';
@@ -4183,7 +4194,7 @@
     }
     const names = new Set(); rowsAll().forEach(r => r.customer && names.add(r.customer)); JOBS.list.forEach(j => j.customer && names.add(j.customer));
     $('ojCustList').innerHTML = [...names].sort((a, b) => a.localeCompare(b, 'ja')).map(n => '<option value="' + esc(n) + '">').join('');
-    $('ojNewTitle').value = ''; $('ojNewCust').value = ''; $('ojNewDir').value = ''; $('ojNewMode').value = '';
+    $('ojNewTitle').value = ''; $('ojNewCust').value = ''; $('ojNewDir').value = ''; $('ojNewMode').value = ''; $('ojNewPol').value = ''; $('ojNewPod').value = '';
     $('ojNewTitle').classList.remove('is-err');
     ov.hidden = false; document.body.classList.add('opm-open');
     $('ojNewTitle').focus();
@@ -4193,7 +4204,8 @@
     const title = $('ojNewTitle').value.trim();
     if (!title) { $('ojNewTitle').classList.add('is-err'); $('ojNewTitle').focus(); toast('⚠️ 名前を入れてください', 'warn'); return; }
     const kind = (document.querySelector('input[name="ojNewKind"]:checked') || {}).value || 'spot';
-    const data = { dir: $('ojNewDir').value, mode: $('ojNewMode').value, route: '', note: '', charges: [], ships: [] };
+    const data = { dir: $('ojNewDir').value, mode: $('ojNewMode').value, pol: $('ojNewPol').value.trim().toUpperCase(), pod: $('ojNewPod').value.trim().toUpperCase(), route: '', note: '', charges: [], ships: [] };
+    data.route = [data.pol, data.pod].filter(Boolean).join(' → ');
     if (kind === 'spot') data.st = fromTemplate({ fields: { 'cond-direction': data.dir, 'cond-mode': data.mode } });
     const c = client(); if (!c) return;
     const btn = document.querySelector('#ojNew [data-ojn="ok"]'); if (btn) btn.disabled = true;
@@ -4246,6 +4258,7 @@
         const k = t.dataset.ojF, v = t.value.trim();
         if (k === 'title') { if (!v) { t.value = j.title; toast('⚠️ 名前は空にできません', 'warn'); return; } saveJob(j.id, { title: v }); }
         else if (k === 'customer') saveJob(j.id, { customer: v });
+        else if (k === 'pol' || k === 'pod') { const d = jobData(j); d[k] = v.toUpperCase(); t.value = d[k]; syncRoute(d); saveJob(j.id, { data: d }); }
         else { const d = jobData(j); d[k] = t.tagName === 'TEXTAREA' ? t.value : v; saveJob(j.id, { data: d }); }
       } else if (t.dataset.ojC !== undefined) {
         const d = jobData(j), c = d.charges[+t.dataset.ojC]; if (!c) return;
@@ -4279,6 +4292,16 @@
     const x = $('ojModal').querySelector('.opm-x'); if (x) x.focus();
   }
   function closeJob() { if ($('ojModal')) $('ojModal').hidden = true; _job = null; if (!$('opmModal') || $('opmModal').hidden) document.body.classList.remove('opm-open'); }
+  // 区間の文字 ⇔ 積出港・揚げ港（2026-12）。区間（route）は前からの表示・系譜が読むので、港を入れたら作り直す
+  const routeSplit = s => String(s || '').split(/→|->|⇒|＞|>/).map(t => t.trim()).filter(Boolean);
+  function syncRoute(d) {
+    const rt = routeSplit(d.route);
+    if (d.pol === undefined && rt.length) d.pol = rt[0].toUpperCase();
+    if (d.pod === undefined && rt.length > 1) d.pod = rt[rt.length - 1].toUpperCase();
+    d.route = [d.pol, d.pod].filter(Boolean).join(' → ');
+  }
+  // 見積から進行を作るときに写す港（見積のルートの最初の積み地・揚げ地）
+  const quotePorts = r => { const f = fieldsOf(r); return { pol: String(linPort((r && r.pol) || f.z2Pol)[0] || '').toUpperCase(), pod: String(linPort((r && r.pod) || f.z2Pod)[0] || '').toUpperCase() }; };
   function renderJob() {
     const j = jobById(_job); if (!j || !$('ojBody')) return;
     const body = $('ojBody'), active = document.activeElement;
@@ -4296,7 +4319,9 @@
     h += '<section class="oj-sec"><h3>基本</h3><div class="oj-grid">' +
       '<label class="oj-f oj-f-wide"><span>名前</span><input type="text" data-oj-f="title" maxlength="80" value="' + esc(j.title) + '"></label>' +
       '<label class="oj-f"><span>お客様</span><input type="text" data-oj-f="customer" maxlength="80" list="ojCustList" value="' + esc(j.customer || '') + '"></label>' +
-      '<label class="oj-f"><span>区間</span><input type="text" data-oj-f="route" maxlength="80" placeholder="例：TOKYO → SHANGHAI" value="' + esc(d.route || '') + '"></label>' +
+      (() => { const rt = routeSplit(d.route);   // 積出港・揚げ港（2026-12・港マスターの候補から選べる）。前の「区間」の文字は、港が空なら初めの値にする
+        return '<label class="oj-f"><span>⚓ 積出港（POL）</span><input type="text" data-oj-f="pol" maxlength="60" list="portSuggestions" placeholder="例：TOKYO" value="' + esc(d.pol || rt[0] || '') + '"></label>' +
+          '<label class="oj-f"><span>⚓ 揚げ港（POD）</span><input type="text" data-oj-f="pod" maxlength="60" list="portSuggestions" placeholder="例：SHANGHAI" value="' + esc(d.pod || (rt.length > 1 ? rt[rt.length - 1] : '') || '') + '"></label>'; })() +
       '<label class="oj-f"><span>輸出入</span><select data-oj-f="dir">' + DIRS.map(x => '<option value="' + x[0] + '"' + (d.dir === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></label>' +
       '<label class="oj-f"><span>輸送モード</span><select data-oj-f="mode">' + MODES.map(m => '<option value="' + esc(m) + '"' + (d.mode === m ? ' selected' : '') + '>' + (m || '（未設定）') + '</option>').join('') + '</select></label>' +
       '<label class="oj-f oj-f-wide"><span>メモ</span><textarea data-oj-f="note" rows="2" maxlength="1000" placeholder="社内メモ（お客様には出ません）">' + esc(d.note || '') + '</textarea></label>' +

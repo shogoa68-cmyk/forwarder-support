@@ -417,6 +417,29 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await click('#omcList .omc-m[data-id="MX"] [data-omc="file"]'); await p.waitForTimeout(400);
     ok('Excel の添付：タブを開かず、元の名前でダウンロードする URL を作る', await p.evaluate(() => (window.__signed || []).some(s => s.path === 'q_B1/202612/x/1_file.xlsx' && s.dl)) && ctx.pages().length === pages0 && !!(await p.$('#omcModal:not([hidden])')), await p.evaluate(() => window.__signed)); }
 
+  // 🖼 PNG は後ろへ（2026-12）：署名のロゴの PNG が先に並んで書類が埋もれないように。元の番号（data-i）はそのまま
+  await p.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('MP', 'yamada@cust.jp', true, { body: 'SI です', mail: { from: 'yamada@cust.jp', name: '山田', to: ['c-k7f3q9x2ab@fwd-mail.com'], cc: [], subject: 'SI', date: '2026-12-09T03:00:00.000Z', files: [
+    { n: 'image001.png', s: 900, t: 'image/png', p: 'q_B1/202612/p/1_image001.png' }, { n: 'SI.pdf', s: 3000, t: 'application/pdf', p: 'q_B1/202612/p/2_SI.pdf' },
+    { n: 'image002.PNG', s: 800, t: 'image/png', p: 'q_B1/202612/p/3_image002.png' }, { n: 'PL.xlsx', s: 2000, t: 'application/octet-stream', p: 'q_B1/202612/p/4_PL.xlsx' }, { n: 'photo.jpg', s: 5000, t: 'image/jpeg', p: 'q_B1/202612/p/5_photo.jpg' }] } }));
+  await p.waitForTimeout(300);
+  { const r = await p.evaluate(() => [...document.querySelectorAll('#omcList .omc-m[data-id="MP"] .omc-files [data-omc="file"]')].map(b => b.textContent.replace('📎 ', '') + '#' + b.dataset.i).join(','));
+    ok('PNG は後ろへ：届いたメールの添付は書類（PDF・Excel・JPG）が先、PNG はあと（番号は元のまま）', r === 'SI.pdf#1,PL.xlsx#3,photo.jpg#4,image001.png#0,image002.PNG#2', r); }
+  ok('PNG が 2 つまではたたまない', !(await p.$('#omcList .omc-m[data-id="MP"] .omc-png-fold')));
+  await p.evaluate(m => { window.__db.ops_chat.push(m); (window.__rt || []).forEach(r => r.cb({ new: m })); }, mail('MQ', 'yamada@cust.jp', true, { body: 'RE: RE:', mail: { from: 'yamada@cust.jp', name: '山田', to: ['c-k7f3q9x2ab@fwd-mail.com'], cc: [], subject: 'RE', date: '2026-12-09T03:30:00.000Z', files:
+    ['image001.png', 'image002.png', 'BL.pdf', 'image003.png', 'image004.png'].map((n, i) => ({ n, s: 100, t: /pdf/.test(n) ? 'application/pdf' : 'image/png', p: 'q_B1/202612/q/' + (i + 1) + '_' + n })) } }));
+  await p.waitForTimeout(300);
+  ok('PNG が 3 つ以上は「🖼 PNG 画像 N 個」にたたむ（書類は外に見える・押すと開く）', await p.evaluate(() => {
+    const u = document.querySelector('#omcList .omc-m[data-id="MQ"] .omc-files'); if (!u) return false;
+    const d = u.querySelector('.omc-png-fold details'), first = u.querySelector(':scope > li [data-omc="file"]');
+    return !!d && !d.open && /PNG 画像 4 個/.test(d.querySelector('summary').textContent) && first && /BL\.pdf/.test(first.textContent) && d.querySelectorAll('[data-omc="file"]').length === 4;
+  }), await txt('#omcList .omc-m[data-id="MQ"] .omc-files'));
+  await click('#omcNewBtn'); await p.waitForTimeout(250);
+  await click('#omcComp [data-omc="attpick"]'); await p.waitForTimeout(150);
+  { const r = await p.evaluate(() => [...document.querySelectorAll('#omcComp .omc-att-pick .omc-att-pn b')].map(b => b.textContent));
+    const lastDoc = Math.max(...['SI.pdf', 'PL.xlsx', 'photo.jpg', 'inv.pdf', 'BL.pdf'].map(n => r.indexOf(n))), firstPng = Math.min(...r.map((n, i) => /\.png$/i.test(n) ? i : 99));
+    ok('PNG は後ろへ：［📎 添付］の「この案件に届いたファイル」も PNG はいちばん後ろ', firstPng > lastDoc && r.indexOf('SI.pdf') < r.indexOf('inv.pdf'), r); }
+  await click('#omcComp [data-omc="ccancel"]'); await p.waitForTimeout(200);
+
   // 自分の書き込みを消す
   await click('#omcList .omc-m.is-note .omc-del'); await p.waitForTimeout(300);
   await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(x => /消す/.test(x.textContent)); b && b.click(); }); await p.waitForTimeout(400);
@@ -425,7 +448,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // Esc はチャットだけ閉じる（チェックリストは開いたまま）
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   ok('Esc でチャットだけ閉じる', await p.evaluate(() => document.getElementById('omcModal').hidden && !document.getElementById('opmModal').hidden));
-  ok('閉じると帯の件数が更新（10 件＝送ったメールも数える・英語の 1 通・Excel の 1 通も）', /10 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
+  ok('閉じると帯の件数が更新（12 件＝送ったメールも数える・英語の 1 通・Excel の 1 通・PNG の 2 通も）', /12 件/.test(await txt('#opmModal .omc-bar') || ''), await txt('#opmModal .omc-bar'));
   ok('箱に最新の 1 件（だれ・いつ・1 行）', await p.evaluate(() => { const l = document.querySelector('#opmModal .omc-bar .omc-bar-last'); return !!l && !!l.querySelector('.omc-bar-who').textContent.trim() && /\d+\/\d+ \d\d:\d\d/.test(l.querySelector('small').textContent); }), await txt('#opmModal .omc-bar'));
 
   // 止める → また受け取る

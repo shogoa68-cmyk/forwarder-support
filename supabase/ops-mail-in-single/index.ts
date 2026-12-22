@@ -194,8 +194,12 @@ function isKnownSender(from: string, team: string[], trusted: string[], prior: a
 
 // ---------- 添付ファイル ----------
 // 本文に埋め込まれた小さな画像（署名のロゴなど）は除く。大きすぎるもの・多すぎるものは名前だけ残す
+// 🖼 PNG は後回し（2026-12・ユーザーの依頼）：署名のロゴ・アイコンの PNG が「本文に埋め込み」の印なしで大量に付くメールがあり、
+//   上限（MAX_FILES）の枠を先に使い切って、後ろの PDF・Excel が「数が多いため保存していません」になっていた。
+//   枠は PNG 以外（PDF・Excel・JPG など）に先に配り、余った枠を PNG に回す。残すものの並びは元のメールの順のまま
+const isPngAttachment = (name: string, type: string) => /\.png$/i.test(String(name || '').trim()) || String(type || '').toLowerCase() === 'image/png';
 function pickAttachments(atts: any[]): { keep: any[]; skipped: { n: string; why: string }[] } {
-  const keep: any[] = [], skipped: { n: string; why: string }[] = [];
+  const skipped: { n: string; why: string }[] = [], cand: { a: any; name: string; png: boolean }[] = [];
   for (const a of atts || []) {
     const size = a && a.content ? (a.content.byteLength ?? a.content.length ?? 0) : 0;
     const name = String((a && a.filename) || '').trim() || '(名前なし)';
@@ -203,8 +207,14 @@ function pickAttachments(atts: any[]): { keep: any[]; skipped: { n: string; why:
     if (a && a.disposition === 'inline' && a.contentId && /^image\//.test(type)) continue;
     if (/\.(ics)$/i.test(name) && type === 'text/calendar' && size < 2048) continue;
     if (size > MAX_FILE_BYTES) { skipped.push({ n: name, why: 'large' }); continue; }
-    if (keep.length >= MAX_FILES) { skipped.push({ n: name, why: 'many' }); continue; }
-    keep.push(a);
+    cand.push({ a, name, png: isPngAttachment(name, type) });
+  }
+  const docs = cand.filter(c => !c.png).length;
+  let pngLeft = Math.max(0, MAX_FILES - docs), docLeft = MAX_FILES;
+  const keep: any[] = [];
+  for (const c of cand) {
+    const ok = c.png ? pngLeft-- > 0 : docLeft-- > 0;
+    if (ok) keep.push(c.a); else skipped.push({ n: c.name, why: 'many' });
   }
   return { keep, skipped };
 }

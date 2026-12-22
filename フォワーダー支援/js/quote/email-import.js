@@ -111,6 +111,7 @@
   const _TRAIL_X_RE    = new RegExp('(?:×|(?:^|[\\s)）])x)\\s*(\\d+(?:\\.\\d+)?)\\s*(' + _UNIT_SRC + ')?' + _UNIT_END + '\\s*$', 'i');
   // 金額の直前のサイズ（「GENOA 40’ USD 1,800」「20' USD 150」）。GP/HC が無くても「'」があれば単位
   const _PRE_SIZE_RE   = /(?:^|\s)((?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)?|(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT)))\s*$/i;
+  const _PRE_SIZE_TK_RE = /(?:^|\s)((?:20|40|45)\s*['’]\s*DC\s*\/\s*TK)\s*$/i;   // ドライ・タンク共通の列「40' DC/TK」
   // 金額の直前の「20ft DRY」「40ft DRY,HC」「20’DRY,HQ/DG」「20'dry & HC」（DRY→GP・HQ→HC にそろえて「20'GP/HC」にする）
   // 末尾の「(NON-DG)」（危険品ではない＝ふつうのドライ）は付いていても同じサイズとして読む（「40FT DRY (NON-DG)」）
   const _PRE_SIZE2_RE = /(?:^|\s)((20|40|45)\s*(?:['’]|FT)\s*(DRY|DV|DC|GP|HC|HQ)(?:\s*(?:,|&|\/)\s*(DRY|DV|DC|GP|HC|HQ))?(?:\s*\/\s*(DG))?(?:\s*[(（]\s*NON[\s-]?DG\s*[)）])?)\s*$/i;
@@ -181,7 +182,9 @@
       const tm = body.slice(0, main.start).match(/^(.*\S)\s+(\d+(?:\.\d+)?)\s+([^\s\d][^\s]{0,11}|\d{2}\s*['’]?[A-Za-z]{1,4}|(?:20|40|45)\s*['’‘])\s*$/);
       const am = bt.slice(main.end).replace(/[\s:：\/／,、]+$/, '').match(/^\s+(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?:\s+(.*))?$/);
       const q = tm && _num(tm[2]), a = am && _num(am[1]);
-      if (q > 0 && a != null && Math.abs(q * main.v - a) < 0.005 && /[A-Za-z぀-ヿ一-鿿]/.test(tm[1])) {
+      // 円の金額は 1 円未満を丸めて書かれる（1.2345 × 3,500 ＝ 4,320.75 → 4,320／4,321）ので、数量に端数があり金額が整数のときは 1 円未満の差まで合うとみなす
+      const tol = main.ccy === 'JPY' && q % 1 !== 0 && a != null && a % 1 === 0 ? 0.9999 : 0.005;
+      if (q > 0 && a != null && Math.abs(q * main.v - a) < tol && /[A-Za-z぀-ヿ一-鿿]/.test(tm[1])) {
         const nm = tm[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || tm[1].trim();
         return { name: nm, qty: q, unit: tm[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: (am[2] || '').replace(/\s+/g, ' ').trim() };
       }
@@ -193,6 +196,18 @@
         && !/^\s*[\d(（]/.test(pt) && /[A-Za-z぀-ヿ一-鿿]/.test(tm[1])) {
         const nm = tm[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || tm[1].trim();
         return { name: nm, qty: q, unit: cu, ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: pt.replace(/^[\s\/／:：,，、]+|[\s\/／:：,，、]+$/g, '').replace(/\s+/g, ' ').trim() };
+      }
+    }
+    // 数量がちょうど 1 の「品名 1 単位 通貨 単価 [注記]」（「作業料 (半日) 1 回 JPY 30,000 単価見積／必要時」）は、単価＝合計なので迷わず分け、
+    //  後ろの文は備考へ（金額が 1 つだけ・後ろに数字だけの語や「/単位」「× 3台」が続かないときだけ。数量 2 以上は単価か合計か決められないので従来どおり）
+    if (toks.length - (minNote ? nMin : 0) === 1 && main.hi == null) {
+      let bt = body; cut.forEach(c => { if (c[0] !== main.start) bt = bt.slice(0, c[0]) + ' '.repeat(c[1] - c[0]) + bt.slice(c[1]); });
+      const om = body.slice(0, main.start).match(new RegExp('^(.*\\S)\\s+1(?:\\.0+)?\\s*(' + _UNIT_SRC + ')\\s*$', 'i'));
+      const pt = bt.slice(main.end).replace(/^[-－ー—]+(?=\s|$)/, '');
+      if (om && /[A-Za-z぀-ヿ一-鿿]/.test(om[1]) && !/^\s*(?:[\d,.]+(?=\s|$)|per\b|[+＋×xX@])/i.test(pt)
+        && !_PER_RE.test(pt) && !_PAREN_UNIT_RE.test(pt) && !_TRAIL_X_RE.test(pt)) {
+        const nm = om[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || om[1].trim();
+        return { name: nm, qty: 1, unit: om[2].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: pt.replace(/^[\s\/／:：,，、]+|[\s\/／:：,，、]+$/g, '').replace(/\s+/g, ' ').trim() };
       }
     }
     // 「品名 通貨 単価 金額」で単価と金額が同じ（数量 1 の表を 1 行に貼った）ときは、後ろの金額を品名に残さない
@@ -220,6 +235,7 @@
         body = body.slice(0, main.end) + ' '.repeat(body.length - main.end);
       };
       let sm = pre.match(_PRE_SIZE_RE), pm;
+      const sk = sm || pre.match(_PRE_SIZE_TK_RE);   // 「40' DC/TK」も、下の「Per Container」が続く形のときだけサイズとして読む
       // 「THC 20DC JPY 45,000 Per Container / 注記」：金額の直前にサイズがあり、金額のあとが「Per ○○（英字の語）[/ 注記]」だけのときは、
       //  サイズを単位にして、「Per ○○」（Container・Unit などサイズと同じ意味の語は捨てる）と「/」の後ろは品名に残さず備考へ
       if (sm && pre.slice(0, sm.index).trim() && (pm = post.match(/^\s+per\s+([A-Za-z][A-Za-z.]{1,15})(?![A-Za-z0-9'’])\s*\.?\s*(?:\/\s*(.*\S))?\s*$/i))) {
@@ -230,11 +246,11 @@
       }
       // 「Low Sulfur Charge 40' DC USD 60 USWC, LR, Per Container, 2026/12/1-12/31」：金額の直前にサイズがあり、
       //  後ろの文の中の「Per Container」（コンテナと同じ意味の語）が単位の代わりのときは、サイズを単位にして後ろの文は備考へ
-      else if (sm && toks.length === 1 && pre.slice(0, sm.index).trim() && !/^\s*[\d(（\/／]/.test(post)
+      else if (sk && toks.length === 1 && pre.slice(0, sk.index).trim() && !/^\s*[\d(（\/／]/.test(post)
         && (pm = post.match(/(?:^|[\s,，、;；])per\s+(containers?|cntrs?|ctrs?|units?|vans?)(?![A-Za-z0-9])/i)) && !_PAREN_UNIT_RE.test(post)) {
-        const i0 = sm.index + sm[0].indexOf(sm[1]);
-        preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
-        body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+        const i0 = sk.index + sk[0].indexOf(sk[1]);
+        preUnit = sk[1].replace(/\s+/g, '').replace(/’/g, "'");
+        body = body.slice(0, i0) + ' '.repeat(sk[1].length) + body.slice(i0 + sk[1].length);
         takePost();
         perNote = perNote.replace(/(?:^|\s*[,，、;；]\s*)per\s+(?:containers?|cntrs?|ctrs?|units?|vans?)(?![A-Za-z0-9])\s*/i, m => /^[\s,，、;；]/.test(m) ? ', ' : '')
           .replace(/^[\s,，、;；]+|[\s,，、;；]+$/g, '').replace(/\s*,\s*,\s*/g, ', ');
