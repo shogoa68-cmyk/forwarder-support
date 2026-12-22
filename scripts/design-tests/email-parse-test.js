@@ -223,4 +223,18 @@ r = p("Sample Fee C 1.2500 BL USD 25.00 31.25 (¥4,700)\nSample Fee D 1 40'HC US
 chk("外貨の「品名 数量 単位 通貨 単価 金額」の後ろの円換算「(¥4,700)」は、金額として数えず備考へ（数量・単位・単価に分ける）",
   its(r).length === 2 && its(r)[0].name === 'Sample Fee C' && its(r)[0].qty === 1.25 && its(r)[0].unit === 'BL' && its(r)[0].ccy === 'USD' && its(r)[0].price === 25 && /4,700/.test(its(r)[0].note)
   && its(r)[1].name === 'Sample Fee D' && its(r)[1].qty === 1 && its(r)[1].unit === "40'HC" && its(r)[1].price === 1200, its(r));
+r = p("Sample Fee E 1.2345 WM JPY 3500.00 4320\nSample Fee F 1.2345 WM JPY 3500.00 4321\nSample Fee G 1.2345 WM JPY 3500.00 5000");
+chk("円の「品名 数量 単位 通貨 単価 金額」は、金額が 1 円未満の丸め（切り捨て・四捨五入）でも数量・単位・単価に分ける（合わない行は分けない）",
+  its(r).length === 3 && its(r)[0].name === 'Sample Fee E' && its(r)[0].qty === 1.2345 && its(r)[0].unit === 'WM' && its(r)[0].price === 3500
+  && its(r)[1].name === 'Sample Fee F' && its(r)[1].qty === 1.2345 && its(r)[1].price === 3500 && its(r)[2].qty !== 1.2345, its(r));
+r = p("サンプル作業料 (半日) 1 回 JPY 30,000 単価見積／必要時\nサンプル配送料 1 台 JPY 50,000 OVER GAUGE\nサンプル点検料 1 回 JPY 2,000\nサンプル詰料 1 RT JPY 3,000 minimum ¥30,000\nサンプル陸送 1 台 ¥25,000 × 3台\nサンプル保管料 2 台 ¥30,000 必要時");
+chk("数量 1 の「品名 1 単位 通貨 単価 [注記]」は単位を分け、後ろの文は備考へ（「× 3台」が続く行・数量 2 以上の行は従来どおり）",
+  its(r).length === 6 && its(r)[0].name === 'サンプル作業料 (半日)' && its(r)[0].qty === 1 && its(r)[0].unit === '回' && its(r)[0].price === 30000 && /必要時/.test(its(r)[0].note)
+  && its(r)[1].name === 'サンプル配送料' && its(r)[1].unit === '台' && /OVER GAUGE/.test(its(r)[1].note)
+  && its(r)[2].name === 'サンプル点検料' && its(r)[2].unit === '回' && !its(r)[2].note
+  && its(r)[3].name === 'サンプル詰料' && its(r)[3].unit === 'RT' && its(r)[3].price === 3000 && /Min ¥30,000/.test(its(r)[3].note)
+  && its(r)[4].qty === 3 && its(r)[4].price === 25000 && its(r)[5].name === 'サンプル保管料 2 台 必要時', its(r));
+r = p("Sample Surcharge H 40' DC/TK USD 60 ZONE1, AB, Per Container, 2026/12/1-12/31\nSample Surcharge I 20' DC/TK USD 15");
+chk("金額の直前の「40' DC/TK」と後ろの文の「Per Container」も、サイズを単位にして後ろの文は備考へ",
+  its(r).length === 2 && its(r)[0].name === 'Sample Surcharge H' && its(r)[0].unit === "40'DC/TK" && its(r)[0].price === 60 && /ZONE1, AB/.test(its(r)[0].note) && !/Per Container/i.test(its(r)[0].note), its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
