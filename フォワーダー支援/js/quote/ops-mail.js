@@ -391,7 +391,16 @@
   const CID_H = /\[cid:([^\]\s<]+)\]/gi;
   const IMG_EXT = /\.(png|jpe?g|gif|webp)$/i;
   const isImgFile = f => !!f && (/^image\/(png|jpe?g|gif|webp)$/i.test(String(f.t || '')) || IMG_EXT.test(String(f.n || '').trim()));
-  const cidMark = '<span class="omc-img-x" title="本文に画像がありました（署名のロゴなど小さい画像・前のメールと同じ画像は保存していません）" aria-label="保存していない画像">🖼</span>';
+  // 保存していない画像の印は、絵文字だけだと「こわれた画像」に見えるため、文字の札にする（2026-12）
+  //   この機能より前（受け口の入れ直し＝2026-12-22 20:50 JST）に届いたメールは、画像そのものが残っていない
+  const INLINE_SINCE = Date.parse('2026-12-22T11:50:00Z');
+  const cidMarkOf = m => {
+    const t = Date.parse((m && m.created_at) || '');
+    return t && t < INLINE_SINCE
+      ? '<span class="omc-img-x is-old" title="この画面で画像を見られるようになる前に届いたメールのため、画像は残っていません。元のメール（Outlook など）で見てください">🖼 画像（残っていません・元のメールで見てください）</span>'
+      : '<span class="omc-img-x" title="署名のロゴなどの小さい画像・前のメールと同じ画像は保存していません。元のメールで見られます">🖼 画像（小さい画像のため保存していません）</span>';
+  };
+  const cidMark = '<span class="omc-img-x is-q" title="前のメールの中の画像です。元のメールで見られます">🖼 画像</span>';
   const noCidHtml = html => String(html || '').replace(CID_H, cidMark);
   S.imgUrl = S.imgUrl || {}; S.imgBusy = S.imgBusy || {};
   function ocrHtml(m, i, f) {
@@ -420,7 +429,7 @@
     // 画像は 1 段（ブロック）で出すので、前後の改行（<br>）を 1 つずつ食べる（空の行が増えないように）
     const out = String(html || '').replace(/(<br>)?\[cid:([^\]\s<]+)\](<br>)?/gi, (all, b1, c, b2) => {
       const k = String(c).toLowerCase(), i = fs.findIndex((f, j) => f && f.inl && f.cid === k && !used.has(j));
-      if (i < 0) return (b1 || '') + cidMark + (b2 || '');
+      if (i < 0) return (b1 || '') + cidMarkOf(m) + (b2 || '');
       used.add(i); return imgHtml(m, i);
     });
     const rest = fs.map((f, i) => (f && f.inl && !used.has(i) ? imgHtml(m, i) : '')).join('');
