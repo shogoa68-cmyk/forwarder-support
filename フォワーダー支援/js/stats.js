@@ -4564,6 +4564,15 @@
     else if (paneId === 'alias')    _renderAlias();
     else if (paneId === 'data')     _renderData();
     else if (paneId === 'kpi')      _renderKpi();
+    else if (paneId === 'schedrel') _renderSchedRel();
+  }
+  // 🚢 船会社のスケジュール遵守率（2026-12）：中身は js/quote/ops-sched-rel.js（進行管理と一緒にあとから読む組 ops）
+  function _renderSchedRel() {
+    const pane = document.getElementById('statsPane-schedrel'); if (!pane) return;
+    if (typeof window.schedRelRender === 'function') { window.schedRelRender(pane); return; }
+    pane.innerHTML = '<p class="lazy-wait">読み込み中…</p>';
+    const go = () => { if (pane.classList.contains('is-active') && typeof window.schedRelRender === 'function') window.schedRelRender(pane); };
+    if (typeof window.lazyLoad === 'function') window.lazyLoad('ops').then(go, go); else setTimeout(go, 0);
   }
 
   // === パブリック API ===

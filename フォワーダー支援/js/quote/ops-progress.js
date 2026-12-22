@@ -130,6 +130,48 @@
     return st;
   }
   const dlOf = st => (st && Array.isArray(st.dl)) ? st.dl : [];
+  // ---------- 🚢 スケジュール遵守率（2026-12）：ETD・ETA に「オリジナル」（最初に入った日付）を控える ----------
+  //   x.o＝オリジナルの日付／x.oAt＝控えた日時／x.oq＝1（この仕組みより前から日付があった＝推定。集計では変更履歴の方を優先）
+  //   保存のたび（save・saveJob・commit）に、前に保存した内容 before から引き継ぐ。日付を直してもオリジナルは変わらない。
+  const ORIG_K = new Set(['etd', 'eta']);
+  function origStamp(st, before) {
+    if (!st || !Array.isArray(st.dl)) return st;
+    const bm = new Map(dlOf(before).map(x => [x.id, x])), now = new Date().toISOString();
+    st.dl.forEach(x => {
+      if (!x || !ORIG_K.has(x.k) || x.o) return;
+      const b = bm.get(x.id);
+      if (b && b.o) { x.o = b.o; x.oAt = b.oAt || ''; if (b.oq) x.oq = 1; return; }
+      if (b && b.d) { x.o = b.d; x.oAt = now; x.oq = 1; return; }
+      if (x.d) { x.o = x.d; x.oAt = now; }
+    });
+    return st;
+  }
+  // 実際に出港・入港した日（COLINS の追跡の実績 ATD・ATA）。無ければ ''
+  const ymdLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  function dlAct(x, targets, dir) {
+    if (!x || !ORIG_K.has(x.k) || !targets || !targets.length) return '';
+    const ld = legDirs(dir)[x.g || 0] || '';
+    for (const t of targets) {
+      if (ld && t.direction && t.direction !== ld) continue;
+      const ev = autoEvents(t), d = x.k === 'etd' ? ev.dep : ev.arr;
+      if (d) return ymdLocal(d);
+    }
+    return '';
+  }
+  // 締め切りの行に出す「オリジナル 12/21・+3日・実際 12/24」（オリジナルと今の日付が違うか、実際の日が分かったときだけ）
+  function origHtml(x, act) {
+    if (!x || !ORIG_K.has(x.k) || !x.o) return '';
+    if (x.o === x.d && !act) return '';
+    const cmp = act || x.d, n = cmp ? daysBetween(x.o, cmp) : 0, cls = !cmp ? '' : Math.abs(n) <= 1 ? ' is-on' : n > 0 ? ' is-late' : ' is-early';
+    const diff = !cmp ? '' : n === 0 ? '・オリジナルどおり' : '・' + (n > 0 ? '+' : '') + n + '日';
+    return '<small class="opm-dl-orig' + cls + '" title="オリジナル＝最初に入った予定日' + (x.oq ? '（この仕組みより前からの日付なので推定）' : '') + '。船会社のスケジュール遵守率（統計 → 🚢 船会社の遵守率）に使います">' +
+      'オリジナル ' + esc(md(x.o)) + (x.oq ? '（推定）' : '') + esc(diff) + (act ? '・実際 ' + esc(md(act)) + ' ✓' : '') + '</small>';
+  }
+  function dlOrigToCur(i) {
+    if (readOnly()) return; const x = dlOf(_cur.st)[i]; if (!x || !x.d) return;
+    const old = x.o || ''; x.o = x.d; x.oAt = new Date().toISOString(); delete x.oq;
+    commit('📅 業務：' + dlLabel(_cur.st, x) + ' のオリジナルを ' + md(x.d) + ' にしました' + (old ? '（前は ' + md(old) + '）' : ''));
+  }
   // 締め切りとつないだ作業の期限がずれているか（以前の記録・どちらかが空のとき）
   const dlDiff = (x, dl) => !!(x && dl && x.dk === dl.id && (x.due || '') !== (dl.d || '') && (x.due || dl.d));
   // ずれているものは、あとから入れた（日時の新しい）ほうに合わせる。どちらも日時の記録が無い古い記録は、そのまま（カードでそろえる）
@@ -381,6 +423,7 @@
     const run = async () => {
       if (typeof window.cloudWriteCaseFields !== 'function') return false;
       const r0 = rowById(id), sv0 = r0 ? savedOf(r0) : null, before = sv0 ? JSON.parse(JSON.stringify(sv0)) : null;   // まだ保存していない（ひな形のまま）なら作業の差は数えない
+      origStamp(st, sv0);   // 🚢 ETD・ETA のオリジナルを引き継ぐ／初めて入った日付を控える
       const ok = await window.cloudWriteCaseFields(encodeURIComponent(id), { [FIELD]: JSON.stringify(st) }, { comment: comment || '' });
       if (ok) histLog('q:' + id, before, st);
       return ok;
@@ -451,6 +494,7 @@
       else if (/^ai(ok|undo|take|drop|wok)$/.test(act)) aiAct(act, b.dataset.kind, b.dataset.id);
       else if (act === 'dueclear') setDue(i, '');
       else if (act === 'dlclear') dlSetDate(i, '');
+      else if (act === 'dlorig') dlOrigToCur(i);
       else if (act === 'duefocus') { const t = $('opmModal').querySelector('.opm-due[data-i="' + i + '"]'); if (t) { t.focus(); try { t.showPicker(); } catch (e) {} } }
       else if (act === 'whofocus') { const x = _cur.st.s[i]; if (x) { _cur.open = x.id; onOpenCard(); render(); const w = $('opmModal').querySelector('.opc-who'); if (w) w.focus(); } }
       else if (act === 'toggle') toggle(i);
@@ -839,6 +883,7 @@
     if (_lkUndo) lkUndoHide();   // ほかの変更をしたら、ドラッグでつないだ直後の［元に戻す］は消す（あとの変更まで戻さない）
     if (_cur.kind === 'job') return commitJobSteps();
     sortSteps(_cur.st);
+    origStamp(_cur.st, savedOf(rowById(_cur.id)));
     const id = _cur.id, snapshot = JSON.parse(JSON.stringify(_cur.st));
     render();
     const ok = await save(id, snapshot, comment);
@@ -2284,7 +2329,7 @@
       const linked = (st.s || []).filter(s => s.dk === x.id);
       const grip = ro ? '' : (x.d ? '<span class="opm-grip is-auto" title="日付のある締め切りは、日付の早い順に自動で並びます" aria-hidden="true">📅</span>'
         : (manualN > 1 ? '<span class="opm-grip" data-kind="dl" title="ドラッグで並べ替え（日付のない締め切り）" aria-hidden="true">⠿</span>' : '<span class="opm-grip is-auto" aria-hidden="true"></span>'));
-      return '<div class="opm-dl-row is-' + state + '" data-dl="' + esc(x.id) + '">' + grip + '<span class="opm-dl-l">' + esc(dlLabel(st, x)) + (x.ai ? aiTagHtml('dl', x) : '') + (x.aiw ? aiwTagHtml('dl', x) : '') + (x.aic && !x.d ? '<span class="opm-ai-tag is-odd" title="メールの日付を、まだ入れていません（下の候補から選べます）">🤖 候補</span>' : '') + '</span>' +
+      return '<div class="opm-dl-row is-' + state + '" data-dl="' + esc(x.id) + '">' + grip + '<span class="opm-dl-l">' + esc(dlLabel(st, x)) + (x.ai ? aiTagHtml('dl', x) : '') + (x.aiw ? aiwTagHtml('dl', x) : '') + (x.aic && !x.d ? '<span class="opm-ai-tag is-odd" title="メールの日付を、まだ入れていません（下の候補から選べます）">🤖 候補</span>' : '') + origHtml(x, dlAct(x, ctx.ts, ctx.dir)) + '</span>' +
         dateIn('opm-dl-d', i, x.d, dlLabel(st, x) + 'の日付', dis) +
         '<span class="opm-dl-st">' + dlRemain(x, state, today) + '</span>' +
         (linked.length ? '<span class="opm-dl-link" title="つないだ作業">→ ' + linked.map(s => esc(stripLeg(s.l)) + (s.d ? ' ✓' : '')).join('、') + '</span>'
@@ -2293,6 +2338,7 @@
         (ro ? '' : '<div class="opm-step-more"><button type="button" class="opm-more-b" data-opm="menu" aria-haspopup="menu" aria-expanded="false" aria-label="この締め切りの操作" title="この締め切りの操作">⋯</button>' +
           '<div class="opm-menu" role="menu" hidden>' + (linked.length ? '' : '<label class="opm-dl-okw" role="menuitemcheckbox"><input type="checkbox" class="opm-dl-ok" data-i="' + i + '"' + (x.ok ? ' checked' : '') + dis + '> 済みにする</label>') +
           (x.d ? '<button type="button" role="menuitem" data-opm="dlclear" data-i="' + i + '">日付を消す（未定にする）</button>' : '') +
+          (ORIG_K.has(x.k) && x.d && x.o !== x.d ? '<button type="button" role="menuitem" data-opm="dlorig" data-i="' + i + '" title="最初に入った日付が仮の見込みだったときなど。船会社の遵守率はオリジナルと実際の日を比べます">オリジナルを今の日付（' + md(x.d) + '）にする</button>' : '') +
           '<button type="button" role="menuitem" class="is-danger opm-dl-x" data-opm="dldel" data-i="' + i + '">削除</button></div></div>') +
         (x.ai && _cur.aiOpen === 'dl:' + x.id ? aiPopHtml('dl', x, ro) : '') + (x.aiw && _cur.aiOpen === 'wdl:' + x.id ? aiwPopHtml('dl', x, ro) : '') + (x.aic ? aiCandHtml(x, ro) : '') +
         (() => { const c = dlCand(x, ctx.ts, ctx.dir);
@@ -2617,6 +2663,11 @@
     const run = async () => {
       const c = client(), j = jobById(id); if (!c || !j) return false;
       const before = JSON.parse(JSON.stringify(j));
+      if (patch.data) {   // 🚢 ETD・ETA のオリジナルを引き継ぐ／初めて入った日付を控える
+        const bd = before.data || {};
+        if (patch.data.st) origStamp(patch.data.st, bd.st);
+        (patch.data.ships || []).forEach(sh => { if (sh && sh.st) origStamp(sh.st, ((bd.ships || []).find(x => x && x.id === sh.id) || {}).st); });
+      }
       Object.assign(j, JSON.parse(JSON.stringify(patch)));   // 先に画面へ反映
       refreshAll();
       const body = Object.assign({}, patch, { updated_by: me() });
@@ -2642,6 +2693,7 @@
   async function commitJobSteps() {
     const cur = _cur, j = jobById(cur.jobId); if (!j) return;
     sortSteps(cur.st);
+    { const sh0 = cur.shipId ? (j.data.ships || []).find(x => x.id === cur.shipId) : null; origStamp(cur.st, sh0 ? sh0.st : j.data.st); }
     const d = jobData(j), snap = JSON.parse(JSON.stringify(cur.st));
     if (cur.shipId) { const sh = d.ships.find(x => x.id === cur.shipId); if (!sh) return; sh.st = snap; }
     else d.st = snap;
@@ -6155,6 +6207,71 @@
   window.opsManualData = () => manualBuild();
   window.opsCardHtml = opsCardHtml;
   window.opsCaseComplete = caseComplete;
+  // ---------- 🚢 スケジュール遵守率の元データ（2026-12・統計の「🚢 船会社の遵守率」＝js/quote/ops-sched-rel.js が集計・表示） ----------
+  //   1 件＝1 つの案件（進行・便）の往路／復路の ETD または ETA。航空・国内は数えない。
+  //   オリジナル：作業カードの x.o（推定 oq でないもの）→ 無ければ 🕘 変更履歴（ops_change_log・2026-12-14 から）のいちばん古い記録の「前の日付」
+  //     （前が未定なら「後の日付」）。どちらも無い（推定だけ）ものは数えない。
+  //   実際の日：COLINS の実績（ATD・ATA）→ 無ければ、つないだ作業が済み（または締め切りを済み）なら最後の予定日。どちらも無ければ「まだ」。
+  const SCHED = { log: null, at: 0 };
+  async function schedLog(force) {
+    if (SCHED.log && !force && Date.now() - SCHED.at < 5 * 60000) return SCHED.log;
+    const c = client(); if (!c || HIST.missing) return SCHED.log || [];
+    try {
+      const { data, error } = await c.from('ops_change_log').select('target,item,v_from,v_to,created_at').ilike('item', '📅%').order('created_at', { ascending: true }).limit(20000);
+      if (error) return SCHED.log || [];
+      SCHED.log = (data || []).slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))); SCHED.at = Date.now();
+    } catch (e) { return SCHED.log || []; }
+    return SCHED.log;
+  }
+  // 変更履歴の「12/21」（年なし）を、記録した日に近い年の YYYY-MM-DD にする
+  function mdToYmd(v, refYmd) {
+    const m = /^(\d{1,2})\/(\d{1,2})$/.exec(String(v || '').trim()); if (!m) return '';
+    const ry = +(String(refYmd || '').slice(0, 4)) || new Date().getFullYear(), ref = refYmd || todayStr();
+    let best = '', bd = Infinity;
+    [ry - 1, ry, ry + 1].forEach(y => { const d = y + '-' + String(+m[1]).padStart(2, '0') + '-' + String(+m[2]).padStart(2, '0'), n = Math.abs(daysBetween(ref, d)); if (n < bd) { bd = n; best = d; } });
+    return best;
+  }
+  function schedOne(out, byT, target, kind, id, shipId, st, title, ref, dirField) {
+    if (!st || !Array.isArray(st.dl)) return;
+    const keys = String(st.tpl || 'gen').split('+'), two = keys.length > 1;
+    const ts = kind === 'case' ? (rowById(id) ? targetsForCase(rowById(id)) : []) : (jobById(id) ? targetsForJob(jobById(id), shipId) : []);
+    st.dl.forEach(x => {
+      if (!x || !ORIG_K.has(x.k)) return;
+      const tk = keys[x.g || 0] || '';
+      if (/-air$/.test(tk) || tk === 'dom') return;
+      const item = ('📅 ' + dlLabel(st, x).slice(0, 40)).slice(0, 60), hist = byT.get(target + '|' + item) || [];
+      let orig = '', origSrc = '';
+      if (x.o && !x.oq) { orig = x.o; origSrc = 'card'; }
+      else if (hist.length) { const e = hist[0], r0 = String(e.created_at || '').slice(0, 10); orig = mdToYmd(e.v_from, r0) || mdToYmd(e.v_to, r0); origSrc = orig ? 'log' : ''; }
+      const changes = hist.filter(e => mdToYmd(e.v_from) && mdToYmd(e.v_to)).length;
+      let act = dlAct(x, ts, dirField), actSrc = act ? 'colins' : '';
+      if (!act && x.d && (x.ok || (st.s || []).some(s => s.dk === x.id && s.d))) { act = x.d; actSrc = 'done'; }
+      const n = two ? (x.g || 0) + 1 : 1, kk = idKeys(kind === 'case' ? 'case' : 'job', id, n);
+      const cr = trkCarrier(kind === 'case' ? 'case' : 'job', id, kk);
+      const dir = legDirs(dirField)[x.g || 0] || (/^exp/.test(tk) ? 'export' : /^imp/.test(tk) ? 'import' : '');
+      out.push({ target, kind, id, shipId: shipId || '', title: title || '', ref: ref || '', leg: two ? (x.g ? '復路' : '往路') : '', k: x.k,
+        carrier: cr ? (cr.key || crCanon(cr.name) || cr.name) : '', vessel: vsNorm(kk.vs), dir, orig, origSrc, guess: !!(x.o && x.oq), plan: x.d || '', act, actSrc, changes,
+        hist: hist.map(e => ({ from: e.v_from || '', to: e.v_to || '', at: e.created_at || '' })) });
+    });
+  }
+  async function schedRecords(opt) {
+    opt = opt || {};
+    if (!(typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn())) return { ok: false, why: 'login', recs: [] };
+    await loadJobs();
+    if (!AUTO.loaded && !AUTO.missing) await autoRefreshTargets();
+    const log = await schedLog(opt.force), byT = new Map();
+    log.forEach(e => { const k = e.target + '|' + e.item; if (!byT.has(k)) byT.set(k, []); byT.get(k).push(e); });
+    const out = [];
+    rowsAll().forEach(r => { const st = savedOf(r); if (st) schedOne(out, byT, 'q:' + r.id, 'case', r.id, '', st, caseTitle(r), refOf(r), ((r.data && r.data.fields) || {})['cond-direction'] || ''); });
+    (JOBS.list || []).forEach(j => {
+      const d = j.data || {};
+      if (j.kind === 'regular') (d.ships || []).forEach(sh => schedOne(out, byT, 'j:' + j.id + ':' + sh.id, 'job', j.id, sh.id, sh.st, (j.title || '') + ' ' + (sh.label || ''), d.coreId || '', d.dir || ''));
+      else schedOne(out, byT, 'j:' + j.id, 'job', j.id, '', d.st, j.title || '', d.coreId || '', d.dir || '');
+    });
+    return { ok: true, recs: out, histMissing: HIST.missing };
+  }
+  window.opsSchedRecords = schedRecords;
+  window.opsOrigStamp = origStamp;   // 試験用
   window.opsOpen = opsOpen;
   // 📥 メール・メモから追加（js/quote/ops-import.js）が使う窓口
   // 手順書（やり方）の取り込み：作業名で ops_guides に書く（同じ名前の作業すべてに出る）
@@ -6246,6 +6363,7 @@
   window.opsRenderBand = renderBand;
   window.opsRenderTab = renderTab;
   window.opsOpenJob = openJob;
+  window.opsOpenJobSteps = openJobSteps;   // 🚢 船会社の遵守率の一覧から作業カードを開く
   window.opsCreateJob = openCreate;
   window.opsReloadJobs = () => loadJobs(true);
   window.opsLoadJobs = () => loadJobs(false);

@@ -1,8 +1,8 @@
 // 統計画面のスマホ版（Design 案B「今日の確認」・2026-11・第1回）。
-// 〜600px のときだけ、既存の #tab-stats（タブ 14 個・数字カード・各ペイン）の上に薄い表示層を足す。
+// 〜600px のときだけ、既存の #tab-stats（タブ 15 個・数字カード・各ペイン）の上に薄い表示層を足す。
 // 既存の DOM・id・onclick は変えず、CSS（css/stats-mobile.css）で「今日の確認」か「中身」のどちらかを出し分ける。
 //  ・今日の確認：カード 3 枚（表記ゆれ／粗利率の低い明細／受注率と失注）＋「すべての集計を選ぶ」
-//  ・集計を選ぶシート：名寄せ／分析／指標の 3 系統から 14 タブを選ぶ（statsSetPane をそのまま呼ぶ）
+//  ・集計を選ぶシート：名寄せ／分析／指標の 3 系統から 15 タブを選ぶ（statsSetPane をそのまま呼ぶ）
 //  ・書き込みの確認シート：☆登録・→別名にする は、押すと下から確認シート（実行後に「元に戻す」を数秒出す）
 // 数字は stats.js の window.statsTodaySummary()（読み取りだけ）から取る。
 (function () {
@@ -13,7 +13,7 @@
   const GROUPS = [
     ['名寄せ', [['sv', 'サブコン'], ['carrier', 'キャリア'], ['customer', 'お客様'], ['nm', '品名'], ['un', '単位'], ['charges', 'チャージ']]],
     ['分析', [['svport', 'サブコン×港'], ['custitem', 'お客様×品名'], ['ledger', '明細台帳'], ['margindiff', 'マージンばらつき'], ['winrate', '受注分析'], ['pattern', 'パターン別']]],
-    ['指標', [['data', 'データ'], ['kpi', 'KPI']]],
+    ['指標', [['data', 'データ'], ['kpi', 'KPI'], ['schedrel', '船会社の遵守率']]],
   ];
   const LABEL = {}; GROUPS.forEach(g => g[1].forEach(t => { LABEL[t[0]] = t[1]; }));
   let view = 'home', cur = 'sv', inited = false;
@@ -72,7 +72,7 @@
         w.topReason ? '失注の最多は「' + esc(w.topReason) + '」' + w.topN + '件（失注理由が入っている案件のみ）' : (w.lost ? '失注理由が入っている案件がまだありません' : '失注はありません'))
       : card('winrate', '🎲', '受注率', '提示後の案件がまだありません');
     h.innerHTML = '<b class="sm-h">今日、見ておきたいこと</b>' + name + low + win +
-      '<b class="sm-h2">ほかの集計</b><div class="sm-list"><button type="button" class="sm-row" id="smAll"><span>すべての集計を選ぶ（14）</span><span>›</span></button></div>' +
+      '<b class="sm-h2">ほかの集計</b><div class="sm-list"><button type="button" class="sm-row" id="smAll"><span>すべての集計を選ぶ（15）</span><span>›</span></button></div>' +
       '<div class="sm-set">粗利率の基準：<button type="button" class="sm-link" id="smTh">' + th + '% 未満を「低い」とする（変更）</button></div>';
     const tha = $('smTh'); if (tha) tha.onclick = changeTh;
     const al = $('smAll'); if (al) al.onclick = openSheet;
