@@ -148,7 +148,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const M = '#omcList .omc-m[data-id="M1"]';
   ok('本文の [cid:] の所に画像が出る（文字の印は出さない）', await P.evaluate(M => { const b = document.querySelector(M + ' .omc-body'); return !!b && !!b.querySelector('.omc-img img[data-omc-img="q_B1/202612/u/i1_image001.png"]') && !/\[cid:/.test(b.textContent) && b.textContent.indexOf('貼ります') < b.textContent.indexOf('よろしく'); }, M));
   ok('画像の位置：「貼ります」と「よろしく」の間', await P.evaluate(M => { const b = document.querySelector(M + ' .omc-body'), fig = b.querySelector('.omc-img'); const before = document.createRange(); before.setStart(b, 0); before.setEndBefore(fig); return /貼ります/.test(before.toString()) && !/よろしく/.test(before.toString()); }, M));
-  ok('保存していない画像（署名のロゴ）の印は小さな 🖼', await P.evaluate(M => document.querySelectorAll(M + ' .omc-body .omc-img-x').length === 1, M));
+  ok('保存していない画像（署名のロゴ）の印は「保存していません」の札', await P.evaluate(M => { const x = document.querySelectorAll(M + ' .omc-body .omc-img-x'); return x.length === 1 && /保存していません/.test(x[0].textContent); }, M));
   ok('印の無い画像は本文の下に「🖼 本文に貼られた画像」', /本文に貼られた画像/.test(await T(M + ' .omc-imgs') || '') && !!(await P.$(M + ' .omc-imgs img[data-omc-img$="photo.jpg"]')));
   ok('画像は添付の一覧に出さない（PDF だけ）', await P.evaluate(M => { const l = document.querySelector(M + ' .omc-files'); return !!l && /SI\.pdf/.test(l.textContent) && !/image001|photo\.jpg/.test(l.textContent); }, M));
   ok('画像が読み込まれる（署名つき URL をまとめて 1 回）', await P.evaluate(M => [...document.querySelectorAll(M + ' img[data-omc-img]')].every(i => i.complete && i.naturalWidth === 800), M) && (await P.evaluate(() => window.__signedMany.length)) === 1, await P.evaluate(() => window.__signedMany));
@@ -177,6 +177,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await P.evaluate(() => { window.__toasts = []; const o = window.quoteShowToast; window.quoteShowToast = (m, k) => { window.__toasts.push(m); return o && o(m, k); }; });
   await C(M + ' .omc-body [data-omc="imgai"]'); await P.waitForTimeout(500);
   ok('サーバーが古いときは「入れ直してください」', (await P.evaluate(() => window.__toasts)).some(t => /古い/.test(t)), await P.evaluate(() => window.__toasts));
+  // この機能より前に届いたメール（画像は残っていない）は「残っていません・元のメールで」と読める札
+  await P.evaluate(() => { window.__db.ops_chat.push({ id: 'M0', target: 'q:B1', kind: 'mail', body: 'switch SITC schedule\n[cid:62c9744a-5019]\nThank you.', created_by: 'aoki@a-sha.co.jp', created_at: '2026-12-22T10:30:10Z',
+    mail: { from: 'aoki@a-sha.co.jp', name: '青木', subject: '古いメール', known: true, auth: { ok: true }, files: [] } }); });
+  await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+  await C('#omcModal .omc-ix[data-id="M0"]'); await P.waitForTimeout(600);
+  ok('前に届いたメールは「画像（残っていません・元のメールで見てください）」', /残っていません・元のメールで見てください/.test(await T('#omcList .omc-m[data-id="M0"] .omc-body .omc-img-x.is-old') || ''), await T('#omcList .omc-m[data-id="M0"] .omc-body'));
   if (process.env.SHOT) { await P.evaluate(M => document.querySelector(M).scrollIntoView(), M); await P.waitForTimeout(300); await P.screenshot({ path: process.env.SHOT }); }
   ok('ページのエラーなし', Q.errs.length === 0, Q.errs);
   await Q.ctx.close();
