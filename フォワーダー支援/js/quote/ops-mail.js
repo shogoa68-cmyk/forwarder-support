@@ -525,15 +525,26 @@
     if (ml.pw) h += '<div class="omc-pw">🔑 <span>パスワードのお知らせのメールです（鍵付き ZIP のパスワード）。<b>AI には渡していません。</b>このパスワードを、ほかの人へのメールに貼らないでください。</span></div>';
     {
       let acts = '';
+      const olMore = [];
       if (canSend()) {
         const ra = replyAllOf(ml, raCtx());
         const dHere = S._dr && S._dr.id === m.id;
-        acts += '<div class="omc-reply">' + (dHere ? '<button type="button" class="opm-btn omc-act-pri omc-draft-go" data-omc="dresume" title="このメールへの書きかけの下書き（' + esc(draftLabel(S._dr.k, S._dr.subject)) + '）を開きます">📝 下書きの続きを書く</button>' : '') +
-          '<button type="button" class="opm-btn' + (dHere ? '' : ' omc-act-pri') + '" data-omc="reply" data-id="' + esc(m.id) + '">↩ 返信</button>' +
-          (ra.cc.length ? '<button type="button" class="opm-btn omc-reply-all" data-omc="replyall" data-id="' + esc(m.id) + '" title="差出人を宛先に、ほかの宛先・CC の人を CC に入れます（' + ra.cc.length + ' 人）">↩↩ 全員に返信</button>' : '') +
-          '<button type="button" class="opm-btn omc-fwd" data-omc="fwd" data-id="' + esc(m.id) + '" title="このメールを、本文と添付ごとほかの人へ送ります（Outlook の転送と同じ）">➡ 転送</button></div>';
+        const dBtn = dHere ? '<button type="button" class="opm-btn omc-act-pri omc-draft-go" data-omc="dresume" title="このメールへの書きかけの下書き（' + esc(draftLabel(S._dr.k, S._dr.subject)) + '）を開きます">📝 下書きの続きを書く</button>' : '';
+        const fBtn = '<button type="button" class="opm-btn omc-fwd" data-omc="fwd" data-id="' + esc(m.id) + '" title="このメールを、本文と添付ごとほかの人へ送ります（Outlook の転送と同じ）">➡ 転送</button>';
+        // ✉ Outlook で返信（2026-12）：パソコンはいつも Outlook（アプリから送るのは ⋯ の中）。スマホは宛先が多いときだけ Outlook の入り口
+        const raN = olRcptN(ml), O = window.OpsOutlook;
+        if (olPC()) {
+          acts += '<div class="omc-reply">' + dBtn + '<button type="button" class="opm-btn omc-ol' + (dHere ? '' : ' omc-act-pri') + '" data-omc="olreply" data-id="' + esc(m.id) + '" title="Outlook で返信を書きます（CC に案件のアドレスが入るので、送ったメールはこのチャットにも残ります）">✉ Outlook で' + (raN > 1 ? '全員に返信（' + raN + ' 人）' : '返信') + '</button>' + fBtn + '</div>';
+          olMore.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="reply" data-id="' + esc(m.id) + '" title="Outlook が使えないときの予備。アプリの送信用アドレスから送ります">↩ アプリで返信</button></div>');
+          if (ra.cc.length) olMore.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="replyall" data-id="' + esc(m.id) + '" title="Outlook が使えないときの予備。アプリの送信用アドレスから送ります（宛先・CC は ' + SEND_MAX_RCPT + ' 人まで）">↩↩ アプリで全員に返信</button></div>');
+        } else {
+          acts += '<div class="omc-reply">' + dBtn +
+            '<button type="button" class="opm-btn' + (dHere ? '' : ' omc-act-pri') + '" data-omc="reply" data-id="' + esc(m.id) + '">↩ 返信</button>' +
+            (ra.cc.length ? '<button type="button" class="opm-btn omc-reply-all" data-omc="replyall" data-id="' + esc(m.id) + '" title="差出人を宛先に、ほかの宛先・CC の人を CC に入れます（' + ra.cc.length + ' 人）">↩↩ 全員に返信</button>' : '') +
+            fBtn + (O && raN >= O.MANY ? '<button type="button" class="opm-btn omc-ol omc-ol-sm" data-omc="olreply" data-id="' + esc(m.id) + '" title="宛先が ' + raN + ' 人です。Outlook なら人数・通数を気にせず送れます">✉ Outlook</button>' : '') + '</div>';
+        }
       }
-      const more = [];
+      const more = olMore;
       if (!ug && !teamMail(m) && !doneOf(m)) more.push(doneHtml(m));   // ✓ 対応した（急ぎのメールは急ぎの帯で）
       if (!ackM(m) && !teamMail(m) && client()) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="ackset" data-id="' + esc(m.id) + '" data-v="yes" title="お礼・了解だけのメールとして一覧で畳み、新着・通知に数えないようにします">🙏 お礼・了解だけにする</button></div>');
       if (canRole(w, m)) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="role" data-id="' + esc(m.id) + '" title="この会社が案件ごとにお客様・サブコンなど役が変わるときに、この案件での役を決めます">🎭 この案件での役を変える</button></div>');
@@ -543,6 +554,7 @@
       else h += '<div class="omc-acts is-empty"></div>';
     }
     if (!ug && !teamMail(m) && doneOf(m)) h += doneHtml(m);   // ✓ ○○ が対応（緑の字）
+    h += olWaitHtml(m);   // ⏳ Outlook で返信中
     // ⚠ 注意は 1 つの赤い箱（2026-12・Design 62）：いちばん重いものを太字で、残りは「▾ ほか N 件の注意（…）」に畳む。
     // 重い順＝振込先の変更 → 似たドメイン（名前のなりすまし・返信先のすり替え）→ 送信元の確認に失敗 → だれから届いたか分からない
     const WN = [];
@@ -1240,6 +1252,97 @@
     att_large: '添付は 1 つ 10MB までです。', att_total: '添付は合計 20MB までです。', att_missing: '付けたファイルが見つかりません（届いた添付は 7 日で消えます）。付け直してください', att_url: '添付の準備でエラーが起きました。しばらくしてから送ってください。',
     provider_limit: '送信サービスの上限に達しました。しばらくしてから送ってください。', provider_failed: '送信サービスで送れませんでした。しばらくしてから送ってください。', db: 'サーバーでエラーが起きました。',
   };
+  // ---- ✉ Outlook で返信（2026-12・js/quote/ops-outlook.js）----
+  const olPC = () => !!(window.OpsOutlook && window.OpsOutlook.isPC());
+  // 自分のアドレス（ログイン・登録した会社のアドレス・この端末に控えた Outlook のアドレス）＝ CC から外す・Outlook から送った返信を見分ける
+  function olMine() {
+    const l = [me(), S.sender && typeof S.sender === 'object' ? S.sender.cc_addr : '', window.OpsOutlook ? window.OpsOutlook.addrLocal() : ''];
+    return l.map(a => String(a || '').trim().toLowerCase()).filter(Boolean);
+  }
+  // 全員に返信したときの宛先＋CC の人数（上限で切らない）
+  function olRcptN(ml) { const r = replyAllOf(ml, Object.assign(raCtx(), { max: 999 })); return r.to.length + r.cc.length; }
+  const OL_EN = { '差出人': 'From', '送信日時': 'Sent', '件名': 'Subject' };
+  function olOpen(id, fromComp) {
+    const O = window.OpsOutlook; if (!O || !canSend()) return;
+    const caseAddr = addrOf(S.box); if (!caseAddr) return;
+    const mine = olMine(), d = domain(), skip = a => { a = String(a || '').trim().toLowerCase(); return !a || mine.includes(a) || a === caseAddr || (!!d && (a.endsWith('@' + d) || a.endsWith('.' + d))); };
+    const m = id ? S.list.find(x => x.id === id) : null, ml = (m && m.mail) || {};
+    let to = [], cc = [], subject = '', lang = autoLang(m).lang, title = '✉ Outlook で新しいメール', appLabel = 'アプリで書く（予備）', onApp = () => startComp('');
+    if (fromComp && S.comp) {
+      const C = S.comp;
+      to = addrsOf(C, 'to'); cc = addrsOf(C, 'cc'); subject = C.subject || ''; lang = C.lang || lang;
+      title = '✉ Outlook で開く'; appLabel = ''; onApp = null;
+    } else if (m) {
+      const ra = replyAllOf(ml, Object.assign(raCtx(), { max: 999 }));
+      to = ra.to; cc = ra.cc; subject = replySubj(ml.subject);
+      title = cc.length ? '✉ Outlook で全員に返信' : '✉ Outlook で返信';
+      appLabel = olPC() ? 'アプリで返信する（予備）' : 'アプリで返信する'; onApp = () => startComp(m.id, cc.length ? true : undefined);
+    }
+    to = to.filter(a => !skip(a)); cc = cc.filter(a => !skip(a) && !to.includes(a));
+    const head = m && !fromComp ? origHead(m).filter(x => x[0] !== '宛先' && x[0] !== 'CC').map(x => [lang === 'en' ? (OL_EN[x[0]] || x[0]) : x[0], x[1]]) : [];
+    const lines = m && !fromComp ? String(m.body || '').split(/\r?\n/).slice(0, 40).map(l => l.slice(0, 200))
+      : fromComp && S.comp ? String(S.comp.body || '').split(/\r?\n/) : [];
+    const lab = a => { const y = rcptKinds([a], []).list[0]; return y && y.t ? a + '（' + y.t + '）' : a; };
+    const reId = fromComp ? (S.comp && S.comp.re) || '' : m ? m.id : '';
+    O.open({ title, to, cc: cc.map(a => ({ a, lab: lab(a), on: true })), subject, head, lines, lang, caseAddr, needAddr: !(S.sender && typeof S.sender === 'object' && S.sender.cc_addr) && !O.addrLocal(), addr: '', appLabel, phone: !olPC() }, {
+      onGo: () => { if (reId) { O.pendSet(S.target, reId, { at: Date.now(), subj: subject }); render(); } },
+      onApp, onAddr: olSaveAddr,
+    });
+  }
+  // 自分の Outlook（会社）のアドレスを登録：ops_mail_senders.cc_addr（送信用の名前がまだ無ければ、名前とアドレスも仮に決める）。だめならこの端末だけ
+  async function olSaveAddr(v) {
+    const c = client(), d = domain(), em = me().toLowerCase();
+    if (d && (v.endsWith('@' + d) || v.endsWith('.' + d))) { toast('このアプリの受け取り用のアドレスは使えません。Outlook で使っている会社のアドレスを入れてください', 'error'); return false; }
+    if (!c || !em || S.noCcCol || S.sender === 'missing' || S.sender === undefined) { toast('この端末に控えました：' + v, 'success'); return true; }
+    if (S.sender && typeof S.sender === 'object') {
+      const { error } = await c.from('ops_mail_senders').update({ cc_addr: v }).eq('email', em);
+      if (!error) { S.sender.cc_addr = v; toast('Outlook のアドレスを登録しました：' + v, 'success'); }
+      else toast('この端末にだけ控えました（登録できませんでした：' + (error.message || error.code) + '）', 'info');
+      return true;
+    }
+    let g = (em.split('@')[0] || '').replace(/[^a-z0-9._-]/g, '').replace(/^[._-]+|[._-]+$/g, '').replace(/^c-/, '').slice(0, 24);
+    if (g.length < 2) g = 'member' + g;
+    for (const local of [g, g + '-' + Math.floor(10 + Math.random() * 89)]) {
+      const row = { email: em, local, name: String(nameOf(em) || local).slice(0, 60), cc_addr: v };
+      const { data, error } = await c.from('ops_mail_senders').upsert(row, { onConflict: 'email' }).select('email,local,name,cc_addr');
+      if (!error) { S.sender = (data || [])[0] || row; toast('Outlook のアドレスを登録しました：' + v, 'success'); return true; }
+      if (error.code !== '23505') break;
+    }
+    toast('この端末にだけ控えました：' + v, 'info');
+    return true;
+  }
+  // ⏳ Outlook で返信中（この端末で［Outlook を開く］を押したメール）
+  function olWaitHtml(m) {
+    const O = window.OpsOutlook, p = O && O.pendOf(S.target, m.id); if (!p || doneOf(m)) return '';
+    return '<div class="omc-olwait' + (O.late(p) ? ' is-late' : '') + '" role="note">⏳ Outlook で返信中（' + esc(dt(new Date(p.at).toISOString())) + ' に開きました）' +
+      (O.late(p) ? '<span>まだ案件のアドレスに届いていません。送ったメールの CC に案件のアドレスが入っているか確かめてください。</span>' : '<span>送ったメールが案件のアドレスに届くと「✓ 対応した」になります。</span>') +
+      '<button type="button" class="opm-link" data-omc="olundo" data-id="' + esc(m.id) + '">札を外す</button></div>';
+  }
+  // 自分（または自社）から同じ件名のメールが、開いたあとに案件のアドレスへ届いていたら ✓ 対応した にする
+  const OL_BUSY = new Set();
+  function olCheck() {
+    const O = window.OpsOutlook; if (!O || !S.target || S.loading) return;
+    const mine = olMine();
+    O.pendList(S.target).forEach(p => {
+      const m = S.list.find(x => x.id === p.id);
+      if (!m) return;
+      if (doneOf(m)) { O.pendSet(S.target, p.id, null); return; }
+      const key = O.subjKey(p.subj);
+      const hit = S.list.find(x => x.kind === 'mail' && x.id !== p.id && new Date(x.created_at).getTime() >= p.at - 120e3 &&
+        (mine.includes(String((x.mail || {}).from || '').toLowerCase()) || teamMail(x)) && O.subjKey((x.mail || {}).subject) === key);
+      if (!hit || OL_BUSY.has(p.id) || typeof window.opsUrgentAck !== 'function') return;
+      OL_BUSY.add(p.id);
+      Promise.resolve(window.opsUrgentAck(p.id)).then(ok => { OL_BUSY.delete(p.id); if (ok) { O.pendSet(S.target, p.id, null); render(); } }, () => OL_BUSY.delete(p.id));
+    });
+  }
+  // 👥 宛先が多いメールを書いているとき（6 人以上）：アプリは 1 通 10 人まで・人数ぶんの通数になるので Outlook を勧める
+  function olBandHtml(C) {
+    const O = window.OpsOutlook; if (!O || !C) return '';
+    const n = addrsOf(C, 'to').length + addrsOf(C, 'cc').length + addrsOf(C, 'bcc').length;
+    if (n < O.MANY) return '';
+    return '<div class="omc-olband" role="note">👥 宛先・CC が <b>' + n + ' 人</b>です。アプリで送ると ' + n + ' 通分になり、1 通 ' + SEND_MAX_RCPT + ' 人までです' + (n > SEND_MAX_RCPT ? '（このままでは送れません）' : '') + '。人数が多いときは Outlook が向いています。' +
+      '<button type="button" class="opm-btn omc-ol" data-omc="olcomp">✉ Outlook で開く</button></div>';
+  }
   // ↩↩ 全員に返信（Outlook と同じ）：差出人を宛先に、元の宛先・CC を CC に。案件のアドレス・自分たちの送信用アドレス（受け取り用ドメイン）・自分・
   // 自動で CC に入る自分の会社アドレスは外す。社内のほかの人は残す。宛先＋CC が上限を超えたら後ろを外す（cut＝外した人数）
   function replyAllOf(ml, x) {
@@ -1251,7 +1354,7 @@
     const room = Math.max(0, (x.max || SEND_MAX_RCPT) - to.length);
     return { to, cc: cc.slice(0, room), cut: Math.max(0, cc.length - room) };
   }
-  function raCtx() { return { domain: domain(), self: [me(), S.sender && typeof S.sender === 'object' ? S.sender.cc_addr : ''], max: SEND_MAX_RCPT }; }
+  function raCtx() { return { domain: domain(), self: olMine(), max: SEND_MAX_RCPT }; }
   window.opsReplyAll = replyAllOf;
   // 宛先・CC のひとりひとりが、お客様／サブコン／自社のだれか（js/quote/ops-sender.js）。お客様とサブコンが混ざると mix
   function rcptKinds(to, cc) {
@@ -1298,7 +1401,8 @@
       (inc ? (C.fw ? '転送すると、もう一方とのやりとりも相手に見えます。本文の中を確かめてください。' : '引用を付けると、もう一方とのやりとりや原価が相手に見えるおそれがあります。<button type="button" class="opm-link" data-omc="qoff">引用を外す</button>')
         : '引用は外しています。本文に書き写していないか確かめてください。') + '</div>';
   }
-  function rcptHtml(C) {
+  function rcptHtml(C) { return olBandHtml(C) + rcptHtml0(C); }
+  function rcptHtml0(C) {
     const rk = rcptKinds(addrsOf(C, 'to'), addrsOf(C, 'cc').concat(addrsOf(C, 'bcc')));
     const th = threadMixHtml(C);
     if (!rk.list.length) return th;
@@ -2173,7 +2277,8 @@
     S.order = (vis || shown).map(m => m.id);
     if (mode === 'read' || mode === 'none' || mode === 'zero') ix = draftBarHtml(S._dr) + ix;
     { const se = $('omcSides'); if (se) { se.innerHTML = isHist ? '' : sideBar; se.hidden = isHist || !sideBar; } }
-    { const nb = $('omcNewBtn'); if (nb) nb.hidden = !canSend() || mode === 'err' || mode === 'load' || isHist; }
+    { const nb = $('omcNewBtn'); if (nb) { nb.hidden = !canSend() || mode === 'err' || mode === 'load' || isHist; const pc = olPC(); nb.textContent = pc ? '✉ 新規（Outlook）' : '✉ 新規'; nb.title = pc ? 'Outlook で新しいメールを書きます（CC に案件のアドレスが入ります）' : '社外へ新しいメールを書きます'; } }
+    olCheck();
     const read = mode === 'read', two = mode !== 'err' && mode !== 'hist';
     if (!read) S.det = false;
     const comp = !!(S.comp && canSend());
@@ -2364,7 +2469,10 @@
     else if (a === 'roleset') roleSet(b.dataset.id, b.dataset.f);
     else if (a === 'regsave') regSave(b.dataset.id);
     else if (a === 'quote') { S.open[b.dataset.id] = !S.open[b.dataset.id]; render(); }
-    else if (a === 'compose') startComp('');
+    else if (a === 'compose') { if (olPC() && canSend()) olOpen(''); else startComp(''); }
+    else if (a === 'olreply') olOpen(b.dataset.id);
+    else if (a === 'olcomp') olOpen(S.comp && (S.comp.re || ''), true);
+    else if (a === 'olundo') { if (window.OpsOutlook) window.OpsOutlook.pendSet(S.target, b.dataset.id, null); render(); }
     else if (a === 'sel') selectItem(b.dataset.id);
     else if (a === 'back') { S.det = false; render(); }
     else if (a === 'prev') moveSel(-1);
