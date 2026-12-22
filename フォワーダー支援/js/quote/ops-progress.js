@@ -507,6 +507,9 @@
       else if (act === 'prenewx') { _cur.preNew = null; render(); }
       else if (act === 'rename') rename(i);
       else if (act === 'reset') { headMenu(false); reset(); }
+      else if (act === 'inhuse') inhApply(inhBest());
+      else if (act === 'inhpick') { headMenu(false); inhPickOpen(); }
+      else if (act === 'inhno') inhNo();
       else if (act === 'headmore') headMenu($('opmHeadMenu').hidden);
       else if (act === 'manual') manualOpen();
       else if (act === 'ws') wsOpen();
@@ -851,6 +854,7 @@
       const ctx = _cur.kind === 'job' ? ctxTargets('job', _cur.jobId, _cur.shipId) : ctxTargets('case', _cur.id);
       _cur.dlOpen = allDls(st).some(x => !x.virt && (dlCandShow(x, dlCand(x, ctx.ts, ctx.dir)) || x.aic || x.aiw));   // Design 61 段階 3：引き出しは自動では開かない（COLINS・AI の新しい日付があるときだけ）
     }
+    main += inhBannerHtml(ro);
     main += '<div class="opm-steps-h"><h4 class="opm-sec-h">☑ 作業<small>作業名を押すと、手順・担当・やりとりのカード</small></h4></div>';
     main += '<ol class="opm-steps">' + stepsHtml(st, sm, ro, today) + '</ol>';
     if (!st.s.length) main += '<p class="opm-empty">作業がありません。' + (ro ? '' : '［＋ 追加 ▾］から足してください。') + '</p>';
@@ -1260,7 +1264,219 @@
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'ひな形から作り直しますか？', lines: ['いまのチェックリスト（完了の記録・期限を含む）を消して、「' + (tplName(nt) || '一般') + '」のひな形に戻します。', '貿易条件の向き・輸送モードを変えたときに使います。'], okLabel: '作り直す', danger: true }) : true;
     if (!ok || !_cur) return;
     if (_cur.st && _cur.st.ws) nt.ws = _cur.st.ws;   // 🧰 ワークスペースのリンクは作り直しても残す
+    nt.inh = { no: 1 };   // 🧬 自分でひな形に戻したので、似た案件の帯は出さない
     _cur.st = nt; commit('📦 業務のチェックリストをひな形から作り直しました');
+  }
+  // ================================================================
+  // 🧬 作業の並びの引き継ぎ（2026-12・ユーザーの選択「便も新しい案件も引き継ぐ」）
+  //   前の便・似た過去の案件のチェックリストから、作業の名前・並び（足した／消したを含む）・担当・相手（サブコン）・
+  //   種類・コアポイント・前後のつなぎ・リンク・締め切りの種類（日付は空）を写す。
+  //   済みの印・期限・状態・やりとり・添付・イレギュラーの作業・ワークスペースは写さない。
+  //   st.inh＝{ k: 写した元のキー, t: 元の名前, at, by }（写した印）／{ no: 1 }（黄色い帯を閉じた）。保存の形は今のまま（SQL 不要）
+  // ================================================================
+  function inheritSt(src) {
+    const team = members(), idMap = new Map(), dlMap = new Map();
+    const st = { v: 1, tpl: String((src && src.tpl) || 'gen'), s: [] };
+    if (Array.isArray(src && src.dl)) {
+      st.dl = [];
+      src.dl.forEach(x => {
+        if (!x || x.virt || !x.k) return;
+        const y = { id: 'd' + newId().slice(1), k: x.k, l: x.k === 'free' ? String(x.l || '') : '', d: '', note: '', g: x.g || 0 };
+        dlMap.set(x.id, y.id); st.dl.push(y);
+      });
+    }
+    ((src && src.s) || []).forEach(x => {
+      if (!x || x.k === 'irr' || !String(x.l || '').trim()) return;   // イレギュラーはその案件だけの出来事なので写さない
+      const y = { id: newId(), l: String(x.l), d: false, at: '', by: '', due: '' };
+      if (x.k) y.k = x.k;
+      if (x.who && (!team.length || team.indexOf(x.who) >= 0)) y.who = x.who;   // もうチームにいない人は空に
+      if (x.sv) y.sv = x.sv;
+      if (x.core) y.core = 1;
+      if (x.dk && dlMap.has(x.dk)) y.dk = dlMap.get(x.dk);
+      const ln = linksOf(x);
+      if (ln.length) y.ln = ln.map(o => ({ u: o.u, t: o.t || '', by: me(), at: new Date().toISOString() }));
+      idMap.set(x.id, y.id); st.s.push(y);
+    });
+    ((src && src.s) || []).forEach(x => {
+      const yid = idMap.get(x && x.id); if (!yid) return;
+      const p = preIds(src, x).map(id => idMap.get(id)).filter(Boolean);
+      if (p.length) st.s.find(s => s.id === yid).pre = p;
+    });
+    return ensureDl(st);
+  }
+  window.opsInheritSt = inheritSt;   // 自動テスト用
+  // ひな形の作業の名前（往復は【往路】【復路】つき）
+  function tplLabels(tpl) {
+    const keys = String(tpl || 'gen').split('+').filter(k => TPL[k]), two = keys.length > 1;
+    const out = [];
+    keys.forEach((k, i) => TPL[k].s.forEach(l => out.push((two ? (i ? '【復路】' : '【往路】') : '') + l)));
+    return out;
+  }
+  // ひな形からの違い：足した作業・消した作業（イレギュラーは数えない）・並び替え・担当などの有無
+  function tplDiff(st) {
+    const base = tplLabels(st && st.tpl), ls = ((st && st.s) || []).filter(x => x && x.k !== 'irr').map(x => x.l);
+    const bs = new Set(base), cs = new Set(ls);
+    const added = ls.filter(l => !bs.has(l)), removed = base.filter(l => !cs.has(l));
+    const same = ls.filter(l => bs.has(l)), bOrd = base.filter(l => cs.has(l));
+    const moved = same.some((l, i) => l !== bOrd[i]);
+    const extra = ((st && st.s) || []).some(x => x && x.k !== 'irr' && (x.who || x.sv || linksOf(x).length));
+    return { added, removed, moved, extra, irr: ((st && st.s) || []).filter(x => x && x.k === 'irr').length, any: !!(added.length || removed.length || moved || extra) };
+  }
+  // いまの案件・進行のお客様と港（似ている順に並べるため）
+  function inhCurX() {
+    if (!_cur) return null;
+    if (_cur.kind === 'job') { const j = jobById(_cur.jobId); return j ? { src: j.kind, job: j } : null; }
+    const r = rowById(_cur.id); return r ? { src: 'quote', r } : null;
+  }
+  // 候補：同じひな形（輸出入・輸送モード。往復は往路・復路とも）の、見積の案件・スポット・レギュラーの便
+  function inhCands() {
+    if (!_cur) return [];
+    const tpl = String(_cur.st.tpl || ''), curKey = curTarget();
+    const cx = inhCurX(), cust = canonName('customer', curCustomer()), pl = cx ? placesOf(cx) : { pol: '', pod: '' };
+    const out = [];
+    const push = (key, title, customer, x, st, date, extra) => {
+      if (!st || !Array.isArray(st.s) || String(st.tpl || '') !== tpl || key === curKey) return;
+      const p = placesOf(x), dif = tplDiff(st), sm = summary(st);
+      const same = { c: !!cust && canonName('customer', customer) === cust, r: !!pl.pol && !!pl.pod && p.pol === pl.pol && p.pod === pl.pod, d: !!pl.pod && p.pod === pl.pod };
+      const score = (same.c ? 8 : 0) + (same.r ? 4 : same.d ? 2 : 0) + (dif.any ? 1 : 0);
+      out.push(Object.assign({ key, title, customer, st, date: String(date || ''), pol: p.pol, pod: p.pod, dif, sm, same, score }, extra || {}));
+    };
+    const linked = new Set(JOBS.list.map(j => j.preset_id).filter(Boolean));
+    rowsAll().forEach(r => {
+      if (!r || linked.has(r.id) || isWonPast(r)) return;
+      const sv = savedOf(r); if (!sv) return;
+      const t = caseTitle(r), ref = refOf(r);
+      push('q:' + r.id, t, r.customer || '', { src: 'quote', r }, sv, r.updated_at, { ref: ref && t.indexOf(ref) < 0 ? ref : '' });
+    });
+    JOBS.list.forEach(j => {
+      if (!j || j.status === 'archived') return;
+      if (j.kind === 'regular') {
+        const ships = (j.data.ships || []).filter(sh => sh && sh.st && 'j:' + j.id + ':' + sh.id !== curKey);
+        const sh = ships.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.at || '').localeCompare(String(a.at || '')))[0];
+        if (sh) push('j:' + j.id + ':' + sh.id, (j.title || '') + '（' + (sh.label || '便') + '）', j.customer || '', { src: j.kind, job: j }, sh.st, sh.date || j.updated_at, { reg: true });
+      } else push('j:' + j.id, j.title || '', j.customer || '', { src: j.kind, job: j }, j.data.st, j.updated_at, {});
+    });
+    out.sort((a, b) => b.score - a.score || (b.sm.done ? 1 : 0) - (a.sm.done ? 1 : 0) || b.date.localeCompare(a.date));
+    return out;
+  }
+  // 黄色い帯を出すか：まだ何も済ませておらず、期限も入れておらず、作業の並びがひな形のまま（写した・閉じた印も無い）
+  function inhUntouched(st) {
+    if (!st || st.inh || !Array.isArray(st.s)) return false;
+    if (st.s.some(x => x.d || x.due || x.who || x.sv)) return false;
+    const base = tplLabels(st.tpl), ls = st.s.map(x => x.l);
+    return ls.length === base.length && ls.every((l, i) => l === base[i]);
+  }
+  function inhBest() {
+    if (!_cur) return null;
+    if (_cur.inhKey !== curTarget()) { _cur.inhKey = curTarget(); _cur.inhBestC = inhCands().find(c => c.dif.any) || null; }
+    return _cur.inhBestC;
+  }
+  function inhBannerHtml(ro) {
+    if (ro || !_cur || _cur.inhHide) return '';
+    if (_cur.kind === 'job') {   // 🔁 レギュラーの便は［＋ 便］で前の便から写すので、ほかの便が無いときだけ
+      const j = jobById(_cur.jobId); if (!j) return '';
+      if (j.kind === 'regular' && (j.data.ships || []).length > 1) return '';
+    }
+    if (!inhUntouched(_cur.st)) return '';
+    const c = inhBest(); if (!c) return '';
+    const n = c.st.s.filter(x => x.k !== 'irr').length, d = c.dif;
+    const why = [c.same.c ? '同じお客様' : '', c.same.r ? '同じ航路' : c.same.d ? '同じ揚げ地' : ''].filter(Boolean).join('・');
+    const dt = md(String(c.date).slice(0, 10));
+    return '<div class="opm-inh" role="region" aria-label="似た過去の案件">' +
+      '<p class="opm-inh-t">🧬 <b>似た過去の案件があります</b></p>' +
+      '<p class="opm-inh-cs">' + (c.ref ? '<span class="opm-inh-ref">' + esc(c.ref) + '</span> ' : '') + esc(c.title) +
+        '<small>（' + [c.sm.all ? (dt ? dt + ' ' : '') + '完了' : '進行中', why, '作業 ' + n, 'ひな形から ' + ['＋' + d.added.length, '−' + d.removed.length].join(' ')].filter(Boolean).join(' ・ ') + '）</small></p>' +
+      '<div class="opm-inh-acts"><button type="button" class="opm-btn opm-btn-pri" data-opm="inhuse">この並びで始める</button>' +
+      '<button type="button" class="opm-btn" data-opm="inhpick">ほかの案件から選ぶ…</button>' +
+      '<button type="button" class="opm-link" data-opm="inhno">このまま（いつものひな形）</button></div></div>';
+  }
+  async function inhApply(c) {
+    if (!_cur || readOnly() || !c) return false;
+    const st = _cur.st, used = st.s.some(x => x.d || x.due);
+    if (!inhUntouched(st) && typeof window.uiConfirm === 'function') {
+      const ok = await window.uiConfirm({ title: '作業の並びを入れ替えますか？', lines: ['いまのチェックリストを、「' + c.title + '」の作業の並びに入れ替えます。', used ? '済みの印・期限は消えます。' : '', '担当・前後のつなぎ・締め切りの種類も写します（済みの印・期限・やりとりは写しません）。'].filter(Boolean), okLabel: '入れ替える', danger: used });
+      if (!ok || !_cur) return false;
+    }
+    const nt = inheritSt(c.st);
+    if (_cur.st && _cur.st.ws) nt.ws = _cur.st.ws;   // 🧰 ワークスペースは今の案件のまま
+    nt.inh = { k: c.key, t: String(c.title || '').slice(0, 80), at: new Date().toISOString(), by: me() };
+    _cur.st = nt; _cur.open = null;
+    commit('🧬 業務：作業の並びを「' + c.title + '」から写しました');
+    toast('🧬 「' + c.title + '」の並びで始めました（作業 ' + nt.s.length + '）');
+    return true;
+  }
+  function inhNo() {
+    if (!_cur || readOnly()) return;
+    _cur.inhHide = true; _cur.st.inh = { no: 1 };
+    commit('');
+  }
+  // ---- 選ぶ画面（左：候補／右：写したときの並び） ----
+  const INH = { list: [], sel: '', q: '', fc: false, fr: false };
+  function inhPickOpen() {
+    if (!_cur) return;
+    let ov = $('opmInhPick');
+    if (!ov) {
+      ov = document.createElement('div'); ov.id = 'opmInhPick'; ov.className = 'opm-overlay opm-inh-ov'; ov.hidden = true;
+      ov.innerHTML = '<div class="opm-box opm-inh-box" role="dialog" aria-modal="true" aria-labelledby="opmInhT">' +
+        '<div class="opm-head"><div class="opm-head-t"><b id="opmInhT">🧬 過去の案件の並びで始める</b><small id="opmInhSub"></small></div><button type="button" class="opm-x" data-inh="close" aria-label="閉じる">✕</button></div>' +
+        '<div class="opm-inh-grid"><div class="opm-inh-l">' +
+          '<input type="search" id="opmInhQ" class="opm-inh-q" placeholder="お客様・REF#・港で探す" aria-label="案件を探す">' +
+          '<div class="opm-inh-fl"><button type="button" class="opm-inh-chip" data-inh="fc" aria-pressed="false">同じお客様</button><button type="button" class="opm-inh-chip" data-inh="fr" aria-pressed="false">同じ航路</button></div>' +
+          '<div class="opm-inh-list" id="opmInhList" role="listbox" aria-label="過去の案件"></div></div>' +
+          '<div class="opm-inh-r" id="opmInhPv" aria-live="polite"></div></div>' +
+        '<div class="opm-foot"><button type="button" class="opm-btn" data-inh="close">キャンセル</button><button type="button" class="opm-btn opm-btn-pri" data-inh="ok" id="opmInhOk">この並びで始める</button></div></div>';
+      document.body.appendChild(ov);
+      ov.addEventListener('click', e => {
+        if (e.target === ov) return inhPickClose();
+        const b = e.target.closest('[data-inh]'); if (!b) return;
+        const a = b.dataset.inh;
+        if (a === 'close') inhPickClose();
+        else if (a === 'sel') { INH.sel = b.dataset.k; inhPickRender(); }
+        else if (a === 'fc' || a === 'fr') { INH[a] = !INH[a]; inhPickRender(); }
+        else if (a === 'ok') { const c = INH.list.find(x => x.key === INH.sel); if (c) { inhPickClose(); inhApply(c); } }
+      });
+      ov.addEventListener('input', e => { if (e.target.id === 'opmInhQ') { INH.q = e.target.value; inhPickRender(); } });
+      ov.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); inhPickClose(); } }, true);
+    }
+    INH.list = inhCands(); INH.q = ''; INH.fc = false; INH.fr = false;
+    const best = INH.list[0]; INH.sel = best ? best.key : '';
+    $('opmInhQ').value = '';
+    $('opmInhSub').textContent = (tplName(_cur.st) || '一般') + 'の案件から（' + INH.list.length + ' 件）';
+    inhPickRender();
+    ov.hidden = false;
+    $('opmInhQ').focus();
+  }
+  function inhPickClose() { const ov = $('opmInhPick'); if (ov) ov.hidden = true; }
+  function inhPickRender() {
+    const q = String(INH.q || '').trim().toLowerCase();
+    const vis = INH.list.filter(c => (!INH.fc || c.same.c) && (!INH.fr || c.same.r) &&
+      (!q || [c.title, c.customer, c.ref, c.pol, c.pod].join(' ').toLowerCase().indexOf(q) >= 0));
+    document.querySelectorAll('#opmInhPick .opm-inh-chip').forEach(b => { const on = !!INH[b.dataset.inh]; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
+    if (!vis.some(c => c.key === INH.sel)) INH.sel = vis[0] ? vis[0].key : '';
+    $('opmInhList').innerHTML = vis.length ? vis.slice(0, 60).map(c => {
+      const tags = [c.same.c ? '同じお客様' : '', c.same.r ? '同じ航路' : c.same.d ? '同じ揚げ地' : '', c.dif.any ? '' : 'いつものひな形のまま'].filter(Boolean);
+      const dt = md(String(c.date).slice(0, 10));
+      return '<button type="button" class="opm-inh-c' + (c.key === INH.sel ? ' is-sel' : '') + '" role="option" aria-selected="' + (c.key === INH.sel) + '" data-inh="sel" data-k="' + esc(c.key) + '">' +
+        '<b>' + (c.reg ? '🔁 ' : '') + (c.ref ? esc(c.ref) + ' ' : '') + esc(c.title) + '</b>' +
+        '<small>' + esc([c.customer, c.pol || c.pod ? (c.pol || '?') + '→' + (c.pod || '?') : '', (c.sm.all ? (dt ? dt + ' ' : '') + '完了' : '進行中'), '作業 ' + c.st.s.filter(x => x.k !== 'irr').length].filter(Boolean).join(' ・ ')) + '</small>' +
+        (tags.length ? '<span class="opm-inh-tags">' + tags.map(t => '<i>' + esc(t) + '</i>').join('') + '</span>' : '') + '</button>';
+    }).join('') : '<p class="opm-empty">同じ輸出入・輸送モードの過去の案件がありません。</p>';
+    const c = vis.find(x => x.key === INH.sel);
+    $('opmInhOk').disabled = !c;
+    if (!c) { $('opmInhPv').innerHTML = ''; return; }
+    const base = new Set(tplLabels(c.st.tpl)), steps = c.st.s.filter(x => x.k !== 'irr');
+    const team = members();
+    let h = '<h4 class="opm-inh-pvh">写したときの並び（作業 ' + steps.length + '）</h4><ol class="opm-inh-steps">';
+    steps.forEach(x => {
+      const pre = preSteps(c.st, x).map(p => stripLeg(p.l));
+      h += '<li><span>' + esc(x.l) + (base.has(x.l) ? '' : '<i class="opm-inh-add">＋ 足した</i>') + (pre.length ? '<small class="opm-inh-pre">⛓ 前：' + esc(pre.join('、')) + '</small>' : '') + '</span>' +
+        (x.who && (!team.length || team.indexOf(x.who) >= 0) ? '<em>👤 ' + esc(nameOf(x.who)) + '</em>' : x.sv ? '<em>🚚 ' + esc(x.sv) + '</em>' : '') + '</li>';
+    });
+    c.dif.removed.forEach(l => { h += '<li class="is-del"><span>' + esc(l) + '<i class="opm-inh-del">− 消した（写さない）</i></span></li>'; });
+    h += '</ol>';
+    if (c.dif.irr) h += '<p class="opm-inh-note">イレギュラーの作業 ' + c.dif.irr + ' 件は、その案件だけの出来事なので写しません。</p>';
+    h += '<p class="opm-inh-note">済みの印・期限・やりとり・添付は写しません。締め切りは種類だけ写します（日付は空）。</p>';
+    $('opmInhPv').innerHTML = h;
   }
   // ================================================================
   // 🗂 作業カード（手順メモ・担当・状態・やりとり）と 📅 日程・締め切りの欄
@@ -2530,6 +2746,7 @@
     if (isJob) h += it('openjob', '⚙ 基本情報・料金を編集', ' data-jid="' + esc(_cur.jobId) + '"');
     if (isJob && !ro && canGrow(jobById(_cur.jobId))) h += it('grow', '🔁 レギュラーに育てる（料金固定）', ' data-jid="' + esc(_cur.jobId) + '" title="同じ取引がくり返すようになったとき。いままでの作業は「便1」に引き継ぎます"');
     if (typeof window.opsShareOpen === 'function') h += it('share', '🔗 関係者に見せるリンク', ' title="マイルストーン（締め切り・予定日）だけを、社外の人がログインなしで見られるページにする"');
+    if (!ro) h += it('inhpick', '🧬 過去の案件の並びで作り直す…', ' title="似た過去の案件の作業の並び（足した作業・担当・前後のつなぎ）を写す"');
     if (!ro) h += it('reset', 'ひな形から作り直す…');
     h += it('list', '📦 進行管理で一覧を見る');
     return h;
@@ -4459,9 +4676,44 @@
   async function addShip(idAttr) {
     const j = jobById(decodeURIComponent(idAttr)); if (!j || j.kind !== 'regular') return;
     const d = jobData(j), t = new Date();
-    const sh = { id: newId(), label: (t.getMonth() + 1) + '/' + t.getDate() + ' 便', date: todayStr(), billed: false, note: '', st: fromTemplate(jobTplData(j)), at: t.toISOString() };
+    // 🧬 前の便（日付がいちばん新しい便）と同じ並びで始める（2026-12・ユーザーの選択「前の便から開始」）。
+    //   輸出入・輸送モードを変えてひな形が合わないときは、いつものひな形から
+    const tpl = fromTemplate(jobTplData(j));
+    const prev = (d.ships || []).filter(x => x && x.st && Array.isArray(x.st.s) && x.st.s.length)
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.at || '').localeCompare(String(a.at || '')))[0];
+    let st = tpl;
+    if (prev && String(prev.st.tpl || '') === String(tpl.tpl || '')) {
+      st = inheritSt(prev.st);
+      st.inh = { k: 'j:' + j.id + ':' + prev.id, t: String(prev.label || '前の便').slice(0, 80), at: t.toISOString(), by: me() };
+    }
+    const sh = { id: newId(), label: (t.getMonth() + 1) + '/' + t.getDate() + ' 便', date: todayStr(), billed: false, note: '', st, at: t.toISOString() };
     d.ships.push(sh);
-    if (await saveJob(j.id, { data: d })) toast('🚢 「' + sh.label + '」を足しました（名前・日付は変えられます）', 'success', 3000);
+    if (!(await saveJob(j.id, { data: d }))) return;
+    if (st === tpl) { toast('🚢 「' + sh.label + '」を足しました（名前・日付は変えられます）', 'success', 3000); return; }
+    inhUndoBar('🚢 「' + sh.label + '」を足しました（前の便「' + (prev.label || '') + '」と同じ並び・作業 ' + st.s.length + '）', 'いつものひな形にする', async () => {
+      const j2 = jobById(j.id); if (!j2) return;
+      const d2 = jobData(j2), s2 = d2.ships.find(x => x.id === sh.id); if (!s2) return;
+      if ((s2.st.s || []).some(x => x.d || x.due)) { toast('ℹ️ もう記録が入っているので、⋯ の「ひな形から作り直す…」から戻してください', 'info', 5000); return; }
+      const nt = fromTemplate(jobTplData(j2)); nt.inh = { no: 1 }; if (s2.st.ws) nt.ws = s2.st.ws;
+      s2.st = nt;
+      if (await saveJob(j2.id, { data: d2 })) {
+        if (_cur && _cur.kind === 'job' && _cur.jobId === j2.id && _cur.shipId === sh.id) { _cur.st = ensureDl(JSON.parse(JSON.stringify(nt))); render(); }
+        toast('↺ 「' + sh.label + '」をいつものひな形にしました', 'success', 3000);
+      }
+    });
+  }
+  // 画面の下に出す、ボタンつきのお知らせ（8 秒で消える）
+  let _inhBar = null;
+  function inhUndoBar(msg, btn, fn) {
+    let bar = $('opsInhBar');
+    if (!bar) { bar = document.createElement('div'); bar.id = 'opsInhBar'; bar.className = 'ops-inh-bar'; bar.setAttribute('role', 'status'); document.body.appendChild(bar); }
+    bar.innerHTML = '<span></span><button type="button" class="ops-inh-bar-b"></button><button type="button" class="ops-inh-bar-x" aria-label="閉じる">✕</button>';
+    bar.firstChild.textContent = msg; bar.children[1].textContent = btn; bar.hidden = false;
+    if (_inhBar) clearTimeout(_inhBar);
+    const hide = () => { if (_inhBar) clearTimeout(_inhBar); _inhBar = null; bar.hidden = true; };
+    _inhBar = setTimeout(hide, 8000);
+    bar.children[1].addEventListener('click', () => { hide(); fn(); });
+    bar.children[2].addEventListener('click', hide);
   }
   async function shipDel(shipId) {
     const j = jobById(_job); if (!j) return;

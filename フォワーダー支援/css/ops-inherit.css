@@ -1,0 +1,55 @@
+/* 🧬 作業の並びの引き継ぎ（2026-12・js/quote/ops-progress.js の inheritSt／inhBannerHtml／inhPickOpen） */
+/* 黄色い帯：まだ何も済ませていない案件に、似た過去の案件を 1 つ出す */
+#opmModal .opm-inh { background: #fff8d6; border: 1px solid #f5c400; border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; }
+#opmModal .opm-inh p { margin: 0; }
+#opmModal .opm-inh-t { font-size: 14px; }
+#opmModal .opm-inh-cs { font-size: 13px; margin-top: 2px !important; overflow-wrap: anywhere; }
+#opmModal .opm-inh-cs small { color: #555; font-size: 12px; }
+#opmModal .opm-inh-ref { font-weight: 600; }
+#opmModal .opm-inh-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+#opmModal .opm-inh-acts .opm-btn { white-space: nowrap; }
+
+/* 選ぶ画面 */
+.opm-inh-ov { z-index: 1450; }
+.opm-inh-box { width: min(960px, 100%); }
+.opm-inh-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); min-height: 0; flex: 1 1 auto; overflow: hidden; border-top: 1px solid var(--border, #e4e7ec); }
+.opm-inh-l { display: flex; flex-direction: column; min-height: 0; padding: 10px; border-right: 1px solid var(--border, #e4e7ec); }
+.opm-inh-q { width: 100%; min-height: 36px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; padding: 4px 10px; font: inherit; }
+.opm-inh-fl { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.opm-inh-chip { border: 1px solid var(--border, #d0d5dd); background: #fff; border-radius: 999px; padding: 3px 12px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.opm-inh-chip.is-on { background: #2b5d8c; border-color: #2b5d8c; color: #fff; }
+.opm-inh-list { overflow-y: auto; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; }
+.opm-inh-c { display: block; width: 100%; text-align: left; border: 1px solid var(--border, #e4e7ec); background: #fff; border-radius: 8px; padding: 8px 10px; font: inherit; cursor: pointer; }
+.opm-inh-c:hover { border-color: #98a2b3; }
+.opm-inh-c.is-sel { border: 2px solid #2b5d8c; padding: 7px 9px; background: #f2f7fc; }
+.opm-inh-c b { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.opm-inh-c small { display: block; color: #667085; font-size: 12px; }
+.opm-inh-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.opm-inh-tags i { font-style: normal; font-size: 11px; background: #e8eff7; color: #2b5d8c; border-radius: 4px; padding: 0 6px; }
+.opm-inh-r { overflow-y: auto; min-height: 0; padding: 10px 12px; }
+.opm-inh-pvh { margin: 0 0 6px; font-size: 14px; }
+.opm-inh-steps { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border, #e4e7ec); border-radius: 8px; }
+.opm-inh-steps li { display: flex; gap: 8px; align-items: baseline; padding: 7px 10px; border-top: 1px solid var(--border, #eaecf0); font-size: 13px; }
+.opm-inh-steps li:first-child { border-top: 0; }
+.opm-inh-steps li > span { flex: 1 1 auto; overflow-wrap: anywhere; }
+.opm-inh-steps em { font-style: normal; font-size: 12px; color: #667085; white-space: nowrap; }
+.opm-inh-steps li.is-del > span { color: #b3261e; text-decoration: line-through; }
+.opm-inh-add, .opm-inh-del { font-style: normal; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 0 8px; margin-left: 6px; white-space: nowrap; display: inline-block; text-decoration: none; }
+.opm-inh-add { background: #e6f5ea; color: #1d7a3a; }
+.opm-inh-del { background: #fdecea; color: #b3261e; }
+.opm-inh-pre { display: block; color: #667085; font-size: 11px; }
+.opm-inh-note { color: #667085; font-size: 12px; margin: 8px 2px 0; }
+@media (max-width: 760px) {
+  .opm-inh-grid { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .opm-inh-l { border-right: 0; border-bottom: 1px solid var(--border, #e4e7ec); }
+  .opm-inh-q { font-size: 16px; }
+}
+
+/* ［＋ 便］のあとのお知らせ（ボタンつき・8 秒で消える） */
+.ops-inh-bar { position: fixed; z-index: 100000; left: 50%; bottom: 28px; transform: translateX(-50%); background: #1d2939; color: #fff; border-radius: 10px; padding: 10px 12px 10px 16px; font-size: 14px; display: flex; gap: 10px; align-items: center; box-shadow: 0 8px 24px rgba(0,0,0,.3); width: max-content; max-width: min(720px, 92vw); }
+.ops-inh-bar[hidden] { display: none; }
+.ops-inh-bar > span { overflow-wrap: anywhere; }
+.ops-inh-bar-b { background: transparent; border: 1px solid #98a2b3; color: #fff; border-radius: 6px; padding: 4px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
+.ops-inh-bar-x { background: transparent; border: 0; color: #d0d5dd; font: inherit; cursor: pointer; padding: 4px; }
+@media print { .ops-inh-bar { display: none !important; } }
+@media (max-width: 600px) { .ops-inh-bar { flex-wrap: wrap; width: 92vw; bottom: 84px; } .ops-inh-bar > span { flex: 1 1 100%; } }
