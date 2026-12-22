@@ -158,7 +158,7 @@
       '<div class="omc-list" id="omcList" aria-live="polite"></div></div></div></div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', e => { if (e.target === ov) close(); });
-    ov.addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('omc-warn-more')) { const li = d.closest('.omc-m'); if (li) S.open['w' + li.dataset.id] = d.open; } }, true);
+    ov.addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('omc-warn-more')) { const li = d.closest('.omc-m'); if (li) S.open['w' + li.dataset.id] = d.open; } if (d && d.classList && d.classList.contains('omc-ocr') && d.dataset.ok) S.open['o' + d.dataset.ok] = d.open; }, true);
     ov.addEventListener('change', e => {
       if (e.target && e.target.id === 'omcRegF') { S.regField = e.target.value; keepRegName(); render(); }
       if (e.target && e.target.id === 'omcRegC') { const nw = e.target.value === '__newco'; if (nw !== !!S.regNew) { S.regNew = nw; keepRegName(); render(); const i = nw && $('omcRegCo'); if (i) { i.focus(); i.select(); } } }
@@ -384,6 +384,102 @@
     const t = Date.parse(m.created_at || '');
     return !!(m.files_gone || (t && Date.now() - t > FILE_DAYS * 864e5));
   }
+  // ---- 🖼 本文に貼られた画像（インライン画像・2026-12）----
+  // 受け口（ops-mail-in）が mail.files に inl:1・cid（本文の [cid:…] の印）を付けて保存する。
+  // 本文の印の所に小さく出し（押すと大きく）、印の無い画像は本文の下に並べる。保存していない画像（署名のロゴなど）の印は小さな 🖼 に。
+  // ［🤖 AI で読む］は押したときだけ（確かめてから）受け口の op:'imgread' へ。結果は files[i].ocr に残る（📝 まとめにも使われる）
+  const CID_H = /\[cid:([^\]\s<]+)\]/gi;
+  const IMG_EXT = /\.(png|jpe?g|gif|webp)$/i;
+  const isImgFile = f => !!f && (/^image\/(png|jpe?g|gif|webp)$/i.test(String(f.t || '')) || IMG_EXT.test(String(f.n || '').trim()));
+  const cidMark = '<span class="omc-img-x" title="本文に画像がありました（署名のロゴなど小さい画像・前のメールと同じ画像は保存していません）" aria-label="保存していない画像">🖼</span>';
+  const noCidHtml = html => String(html || '').replace(CID_H, cidMark);
+  S.imgUrl = S.imgUrl || {}; S.imgBusy = S.imgBusy || {};
+  function ocrHtml(m, i, f) {
+    const k = m.id + ':' + i, o = f.ocr;
+    if (S.imgBusy[k]) return '<div class="omc-ocr is-busy" role="status">🤖 AI が読んでいます…</div>';
+    if (!o) return filesExpired(m) ? '' : '<button type="button" class="opm-link omc-img-ai" data-omc="imgai" data-id="' + esc(m.id) + '" data-i="' + i + '" title="画像の中の文字を AI が書き起こします（押したときだけ・確かめてから送ります）">🤖 AI で読む</button>';
+    const imp = quoteIdOf(S.target) && quoteIdOf(S.target) === openQuoteId() && typeof window.eiOpenWithText === 'function' && o.t
+      ? '<button type="button" class="opm-link" data-omc="ocrimp" data-id="' + esc(m.id) + '" data-i="' + i + '">📥 見積に取り込む</button>' : '';
+    return '<details class="omc-ocr"' + (S.open['o' + k] ? ' open' : '') + ' data-ok="' + esc(k) + '"><summary>🤖 ' + esc(o.s || 'AI が読んだ文字') + '</summary>' +
+      (o.t ? '<pre class="omc-ocr-t">' + esc(o.t) + '</pre>' : '<p class="omc-ocr-none">文字はありませんでした</p>') +
+      '<div class="omc-ocr-acts">' + (o.t ? '<button type="button" class="opm-link" data-omc="ocrcopy" data-id="' + esc(m.id) + '" data-i="' + i + '">📋 文字をコピー</button>' : '') + imp +
+      '<small>AI が読んだ文字です。数字・日付は画像と見比べてください' + (o.by ? '（' + esc(nameOf(o.by)) + 'が読ませました）' : '') + '</small></div></details>';
+  }
+  function imgHtml(m, i) {
+    const f = ((m.mail || {}).files || [])[i]; if (!f) return '';
+    const d = Array.isArray(f.d) ? f.d : null;
+    const pic = filesExpired(m)
+      ? '<div class="omc-img-gone">🖼 貼られた画像（保存期間 ' + FILE_DAYS + ' 日が過ぎたため消しました）</div>'
+      : '<button type="button" class="omc-img-b" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '" title="押すと大きく見られます">' +
+        '<img alt="本文に貼られた画像" loading="lazy" data-omc-img="' + esc(f.p) + '"' + (S.imgUrl[f.p] ? ' src="' + esc(S.imgUrl[f.p].u) + '"' : '') + (d ? ' width="' + (+d[0] || 0) + '" height="' + (+d[1] || 0) + '"' : '') + '></button>';
+    return '<figure class="omc-img">' + pic + '<figcaption>' + ocrHtml(m, i, f) + '</figcaption></figure>';
+  }
+  // 本文（linkify 済み）の [cid:…] の所に画像を入れる。返り値：本文と、印の無かった画像
+  function bodyWithImgs(m, html) {
+    const fs = ((m.mail || {}).files || []), used = new Set();
+    // 画像は 1 段（ブロック）で出すので、前後の改行（<br>）を 1 つずつ食べる（空の行が増えないように）
+    const out = String(html || '').replace(/(<br>)?\[cid:([^\]\s<]+)\](<br>)?/gi, (all, b1, c, b2) => {
+      const k = String(c).toLowerCase(), i = fs.findIndex((f, j) => f && f.inl && f.cid === k && !used.has(j));
+      if (i < 0) return (b1 || '') + cidMark + (b2 || '');
+      used.add(i); return imgHtml(m, i);
+    });
+    const rest = fs.map((f, i) => (f && f.inl && !used.has(i) ? imgHtml(m, i) : '')).join('');
+    return { body: out, rest: rest ? '<div class="omc-imgs"><div class="omc-imgs-h">🖼 本文に貼られた画像</div>' + rest + '</div>' : '' };
+  }
+  // 画面に出た画像の読み込み（署名つきの URL を 1 時間・まとめて作る）
+  async function loadImgs() {
+    const root = $('omcModal'), c = client(); if (!root || !c) return;
+    const imgs = Array.from(root.querySelectorAll('img[data-omc-img]'));
+    const now = Date.now(), fresh = p => S.imgUrl[p] && now - S.imgUrl[p].at < 50 * 60000;
+    imgs.forEach(im => { const p = im.dataset.omcImg; if (fresh(p) && im.getAttribute('src') !== S.imgUrl[p].u) im.src = S.imgUrl[p].u; });
+    const need = Array.from(new Set(imgs.map(im => im.dataset.omcImg).filter(p => p && !fresh(p) && !S.imgUrl['?' + p])));
+    if (!need.length) return;
+    need.forEach(p => { S.imgUrl['?' + p] = 1; });
+    try {
+      const { data } = await c.storage.from(BUCKET).createSignedUrls(need, 3600);
+      (data || []).forEach(x => { if (x && x.signedUrl && x.path) S.imgUrl[x.path] = { u: x.signedUrl, at: Date.now() }; });
+    } catch (e) { /* 出せなければ枠のまま */ }
+    need.forEach(p => { delete S.imgUrl['?' + p]; });
+    root.querySelectorAll('img[data-omc-img]').forEach(im => { const u = S.imgUrl[im.dataset.omcImg]; if (u && im.getAttribute('src') !== u.u) im.src = u.u; });
+  }
+  async function imgAi(id, i) {
+    const m = S.list.find(x => x.id === id), f = m && m.mail && (m.mail.files || [])[i];
+    if (!m || !f) return;
+    const k = id + ':' + i;
+    if (!S.imgOk) {
+      const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'この画像を AI で読みますか？',
+        lines: ['画像の中の文字を AI が書き起こし、短い要点を付けます。読んだ結果はこのメールに残り、チームの人も見られます（📝 まとめにも使います）。',
+          '⚠ 画像はそのまま AI に送ります。メールの文と違い、画像の中の会社名・人の名前・金額は伏せられません。',
+          'この画面を開いている間は、次から確認しません。'], okLabel: '🤖 読む' }) : window.confirm('この画像を AI で読みますか？（画像の中の名前は伏せられません）');
+      if (!okk) return;
+      S.imgOk = true;
+    }
+    S.imgBusy[k] = 1; render();
+    const { res, j } = await callIn({ op: 'imgread', id, i });
+    delete S.imgBusy[k];
+    if (res && res.ok && j.ok && j.ocr) {
+      const cur = S.list.find(x => x.id === id);
+      if (cur && cur.mail && cur.mail.files && cur.mail.files[i]) cur.mail.files[i].ocr = j.ocr;
+      S.open['o' + k] = true;
+      toast('🤖 画像を読みました', 'info');
+    } else if (res && res.status === 400 && j.error === 'bad_input') toast('サーバー側（ops-mail-in）が古いため、画像を読めません。管理者が入れ直してください', 'warn');
+    else toast((j && j.message) || 'AI で読めませんでした', 'error');
+    render();
+  }
+  function ocrOf(id, i) { const m = S.list.find(x => x.id === id), f = m && m.mail && (m.mail.files || [])[i]; return f && f.ocr ? f.ocr : null; }
+  async function ocrCopy(id, i) {
+    const o = ocrOf(id, i); if (!o || !o.t) return;
+    try { await navigator.clipboard.writeText(o.t); toast('コピーしました', 'info'); } catch (e) {
+      try { const t = document.createElement('textarea'); t.value = o.t; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); toast('コピーしました', 'info'); } catch (e2) { toast('コピーできませんでした', 'error'); }
+    }
+  }
+  function ocrImport(id, i) {
+    const m = S.list.find(x => x.id === id), o = ocrOf(id, i);
+    if (!m || !o || !o.t || typeof window.eiOpenWithText !== 'function') return;
+    const w = whoOf(m, S.box, S.target), ml = m.mail || {};
+    close();
+    window.eiOpenWithText((ml.subject ? '件名：' + ml.subject + '\n\n' : '') + '（メールに貼られた画像を AI が読んだ文字）\n' + o.t, { sv: (w.field === 'sv' || w.field === 'agent') && w.company ? w.company : '' });
+  }
   function teamMail(m) {
     if (!window.OpsSender) return false;
     try { const w = window.OpsSender.whoIn(m.mail || {}, S.target); return w.role === 'team' || w.role === 'teamdom'; } catch (e) { return false; }
@@ -468,14 +564,14 @@
     if (S.reg === m.id) h += regFormHtml(m, w);
     if (S.role === m.id) h += roleFormHtml(m, w);
     if (cc.length && !window.OpsSender) h += '<div class="omc-cc">宛先：' + esc(cc.slice(0, 8).join(', ')) + (cc.length > 8 ? ' ほか ' + (cc.length - 8) + ' 件' : '') + '</div>';   // 札（誰から → 誰宛）が出せないときだけ
-    h += '<div class="omc-body">' + linkify(m.body || '') + '</div>';
+    { const bi = bodyWithImgs(m, linkify(m.body || '')); h += '<div class="omc-body">' + bi.body + '</div>' + bi.rest; }   // 🖼 本文に貼られた画像
     if (ml.sigcut > 0) h += '<div class="omc-sigcut">✂ 前と同じ署名（' + (+ml.sigcut) + ' 行）を省きました</div>';
     if (ml.trunc) h += '<div class="omc-warn">※ 長い・大きいメールのため、途中までです。全文は元のメールで確かめてください。</div>';
     h += filesHtml(m);
     h += aiHtml(m);
     h += importHtml(m, w);
     if (ml.quoted) h += '<button type="button" class="opm-link omc-q-tog" data-omc="quote" data-id="' + esc(m.id) + '" aria-expanded="' + op + '">' + (op ? '▾ 前のメールの引用を隠す' : '▸ 前のメールの引用を表示') + '</button>' +
-      (op ? '<div class="omc-quoted">' + linkify(ml.quoted) + '</div>' : '');
+      (op ? '<div class="omc-quoted">' + noCidHtml(linkify(ml.quoted)) + '</div>' : '');
     else if (ml.qdrop) h += '<div class="omc-qdrop">前のメールの引用は、このチャットに届いているメールと同じため保存していません</div>';
     return h + '</li>';
   }
@@ -1224,13 +1320,14 @@
   // 📎 メールの添付の一覧（届いたメール・チャットから送ったメール共通）
   function filesHtml(m) {
     const ml = m.mail || {}, fs = ml.files || [], sk = ml.skipped || [];
-    if (!fs.length && !sk.length) return '';
+    if (!fs.some(f => f && !f.inl) && !sk.length) return '';   // 🖼 本文に貼られた画像（inl）は本文の所に出す
     const gone = fs.length && filesExpired(m);
     const li = ([f, i]) => gone
       ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。' + (m.kind === 'sent' ? '' : '元のメールで確かめてください') + '</small></li>'
-      : '<li' + (f.enc ? ' class="is-enc"' : '') + '><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small>' +
+      : '<li class="' + (f.enc ? 'is-enc' : '') + (isImgFile(f) && f.ocr ? ' has-ocr' : '') + '"><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small>' +
+        (isImgFile(f) && m.kind === 'mail' ? ocrHtml(m, i, f) : '') +   // 🖼 添付の画像も［🤖 AI で読む］
         (f.enc ? '<span class="omc-f-lock" title="パスワードの付いた ZIP です（PPAP）。ダウンロードしてから、別のメールで届いたパスワードで開いてください。AI は中身を読めません。鍵付きの ZIP はウイルスの検査ができないため、心当たりが無ければ開かないでください。">🔒 鍵付き ZIP・AI は中身を読めません</span>' : '') + '</li>';
-    const all = fs.map((f, i) => [f, i]), docs = all.filter(x => !isPng(x[0] && x[0].n)), pngs = all.filter(x => isPng(x[0] && x[0].n));
+    const all = fs.map((f, i) => [f, i]).filter(x => !(x[0] && x[0].inl)), docs = all.filter(x => !isPng(x[0] && x[0].n)), pngs = all.filter(x => isPng(x[0] && x[0].n));
     // 🖼 PNG が 3 つ以上（返信を重ねたメールの署名のロゴなど）は「🖼 PNG 画像 N 個」にたたむ（押すと開く）
     const pngHtml = pngs.length >= 3
       ? '<li class="omc-png-fold"><details><summary>🖼 PNG 画像 ' + pngs.length + ' 個<small>署名のロゴなど・押すと開きます</small></summary><ul class="omc-files">' + pngs.map(li).join('') + '</ul></details></li>'
@@ -1942,7 +2039,7 @@
   // 📖 左の一覧の 1 行（2026-12・案B）：差出人と札・時刻／件名／本文の出だし。未読（新着）は青い点
   const tShort = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const n = new Date(), p = x => String(x).padStart(2, '0');
     return d.toDateString() === n.toDateString() ? p(d.getHours()) + ':' + p(d.getMinutes()) : (d.getMonth() + 1) + '/' + d.getDate(); };
-  const firstLine = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+  const firstLine = t => String(t || '').replace(/\[cid:[^\]\s]+\]/gi, '🖼').replace(/\s+/g, ' ').trim().slice(0, 90);   // 🖼 貼られた画像の印は絵に
   const SIDE_TAG = { cust: ['🙋', 'お客様'], agent: ['🌏', '代理店'], sv: ['🚚', 'サブコン'], team: ['👤', '自社'] };
   // 👤 差出人の丸い印（2026-12・ユーザーの選択「案D」）：顔写真の代わりに、色の丸に絵と下に言葉。一覧の行の左と、読む欄の差出人の左に出す
   //   色＝お客様 緑／代理店 紫／サブコン 青／自社 濃い灰／送信・社内メモ 灰／未分類 白（点線）
@@ -1992,7 +2089,8 @@
     }
     if (S._dr && S._dr.id === m.id) { st = tag('draft', '📝 下書き', 'このメールへの書きかけの下書きがあります'); cls += ' has-draft'; }
     const clip = (ml.files || []).some(f => f && f.enc) ? ' <span class="omc-ix-clip is-enc" title="鍵付き ZIP の添付あり（AI は中身を読めません）" aria-label="鍵付き ZIP の添付あり">🔒📎</span>'
-      : (ml.files || []).length ? ' <span class="omc-ix-clip" title="添付あり" aria-label="添付あり">📎</span>' : '';
+      : (ml.files || []).some(f => f && !f.inl) ? ' <span class="omc-ix-clip" title="添付あり" aria-label="添付あり">📎</span>'
+      : (ml.files || []).length ? ' <span class="omc-ix-clip" title="本文に画像あり" aria-label="本文に画像あり">🖼</span>' : '';
     if (isNew) cls += ' is-new';
     if (sel) cls += ' is-sel';
     return '<button type="button" class="' + cls + '" role="listitem" data-omc="sel" data-id="' + esc(m.id) + '" aria-current="' + (sel ? 'true' : 'false') + '">' +
@@ -2108,6 +2206,7 @@
     $('omcIn').placeholder = one ? '💬 チームへのメモ（社内だけ）' : 'お客様に電話で確認済み など';
     $('omcIn').disabled = !sendOk; $('omcSend').querySelector('[data-omc="send"]').disabled = !sendOk || S.busy;
     renderComp();
+    loadImgs();   // 🖼 本文に貼られた画像
   }
   // ---- 操作 ----
   async function issue() {
@@ -2243,6 +2342,9 @@
     else if (a === 'send') send();
     else if (a === 'del') del(b.dataset.id);
     else if (a === 'file') openFile(b.dataset.id, +b.dataset.i);
+    else if (a === 'imgai') imgAi(b.dataset.id, +b.dataset.i);
+    else if (a === 'ocrcopy') ocrCopy(b.dataset.id, +b.dataset.i);
+    else if (a === 'ocrimp') ocrImport(b.dataset.id, +b.dataset.i);
     else if (a === 'aiapply') aiApplyNow(b.dataset.id);
     else if (a === 'eimp') importMail(b.dataset.id);
     else if (a === 'aioff') setAiOff(b.dataset.v === '1');
