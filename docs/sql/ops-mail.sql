@@ -16,6 +16,7 @@
 --   ⑬ 案件ごとの差出人の役（ops_mailboxes.roles）：2026-12 追加。① のあとに実行する。
 --   ⑭ 差出人のラベル（チームで共有する自由な札・ops_mail_labels）：2026-12 追加。いつ実行してもよい。
 --   ⑮ 書きかけのメール（下書き・人ごと・案件ごとに 1 通・ops_mail_drafts）：2026-12 追加。いつ実行してもよい。
+--   ⑯ Outlook で返信中（ほかのメンバーに知らせる札・ops_mail_replying）：2026-12 追加。いつ実行してもよい。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -480,3 +481,48 @@ create policy "omd delete" on public.ops_mail_drafts for delete to authenticated
   using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
 revoke all on public.ops_mail_drafts from anon, authenticated;
 grant select, insert, update, delete on public.ops_mail_drafts to authenticated;
+
+-- ================================================================
+-- ⑯ Outlook で返信中を、ほかのメンバーにも知らせる（2026-12）
+--   案件チャットで［Outlook を開く］を押したとき、「✉ 田中さんが Outlook で返信中（22:15〜）」を
+--   同じチャットを開いているほかのメンバーにも出す（画面 js/quote/ops-replying.js）。
+--   1 行＝だれが・どの案件の・どのメールに。チームのメンバーはみんな見られる。書ける・消せるのは自分の行だけ。
+--   消えるのは：送ったメールが案件のアドレスに届いて「✓ 対応した」になったとき・［やめた］・30 分たったとき（画面が古い行を出さず、本人の画面が消す）。
+--   アプリで書いている「✍ 返信を書いています」は Realtime の Presence だけで、この表は使わない。いつ実行してもよい。
+-- ================================================================
+create table if not exists public.ops_mail_replying (
+  target  text        not null check (char_length(target) between 3 and 200),
+  msg_id  text        not null check (char_length(msg_id) between 1 and 100),
+  email   text        not null default lower(auth.jwt() ->> 'email'),
+  name    text        check (name is null or char_length(name) <= 100),
+  subj    text        check (subj is null or char_length(subj) <= 300),
+  at      timestamptz not null default now(),
+  primary key (target, msg_id, email)
+);
+create index if not exists ops_mail_replying_at on public.ops_mail_replying (at);
+alter table public.ops_mail_replying enable row level security;
+drop policy if exists "omy select" on public.ops_mail_replying;
+create policy "omy select" on public.ops_mail_replying for select to authenticated
+  using (public.is_team_member());
+drop policy if exists "omy insert" on public.ops_mail_replying;
+create policy "omy insert" on public.ops_mail_replying for insert to authenticated
+  with check (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "omy update" on public.ops_mail_replying;
+create policy "omy update" on public.ops_mail_replying for update to authenticated
+  using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'))
+  with check (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "omy delete" on public.ops_mail_replying;
+create policy "omy delete" on public.ops_mail_replying for delete to authenticated
+  using (public.is_team_member() and email = lower(auth.jwt() ->> 'email'));
+revoke all on public.ops_mail_replying from anon, authenticated;
+grant select, insert, update, delete on public.ops_mail_replying to authenticated;
+-- 1 日より古い行は、だれかが書いたときに片づける（消し忘れの行が溜まらないように）
+create or replace function public.ops_mail_replying_sweep() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  delete from public.ops_mail_replying where at < now() - interval '1 day';
+  return new;
+end $$;
+revoke all on function public.ops_mail_replying_sweep() from public, anon, authenticated;
+drop trigger if exists ops_mail_replying_sweep on public.ops_mail_replying;
+create trigger ops_mail_replying_sweep after insert on public.ops_mail_replying
+  for each statement execute function public.ops_mail_replying_sweep();

@@ -1,0 +1,18 @@
+/* 👀 ✍ 返信中の人をほかのメンバーに知らせる（2026-12・js/quote/ops-replying.js・ops-mail.js rplPaint） */
+.omc-who { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+.omc-who[hidden] { display: none; }
+.omc-who-see, .omc-who-new { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; line-height: 1.6; white-space: nowrap; }
+.omc-who-see { background: #e8f1fb; color: #1d4f86; }
+.omc-who-new { background: #e6f6ec; color: #17603a; }
+/* メールの下：ほかのメンバーが返信中 */
+.omc-rpl { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; }
+.omc-rpl[hidden] { display: none; }
+.omc-rpl-i { display: block; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; background: #e6f6ec; color: #17603a; }
+.omc-rpl-i.is-outlook { background: #e8f1fb; color: #1d4f86; }
+/* 一覧の行の札 */
+.omc-ix-rpl { flex: none; padding: 0 6px; border-radius: 999px; background: #e6f6ec; color: #17603a; font-size: 10.5px; font-weight: 700; line-height: 1.7; white-space: nowrap; }
+.omc-ix-rpl[hidden] { display: none; }
+@media (max-width: 759px) {
+  .omc-who { width: 100%; }
+}
+.omc-sub-row:has(> .omc-who:not([hidden])) { flex-wrap: wrap; }

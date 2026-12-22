@@ -139,7 +139,7 @@
     // 見出しは 1 段（2026-12・Design 62）：題／アドレス（#omcAddr）／📝 まとめ（#omcSum）／［やりとり｜🕘 履歴］（#omcTabs）／⚙（#omcCfg）／✕。
     // 狭い画面（759px まで）は ［✉］（アドレスの小窓）・［⋯］（履歴・⚙）にしまい、まとめは 2 段目の 1 行
     ov.innerHTML = '<div class="omc-box" role="dialog" aria-modal="true" aria-labelledby="omcTitle">' +
-      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small><span id="omcRef" class="o-refs"></span>' +
+      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small><span id="omcRef" class="o-refs"></span><span id="omcWho" class="omc-who" role="status" hidden></span>' +
       '<button type="button" class="opm-link omc-case" id="omcCase" data-omc="case" hidden>📂 案件を開く ›</button></span></div>' +   // 📂 案件の画面へ（2026-12）
       '<div class="omc-hpop"><div class="omc-addr" id="omcAddr"></div></div>' +
       '<div class="omc-sum" id="omcSum" hidden></div>' +   // 📝 まとめ（2026-12）
@@ -256,6 +256,7 @@
     await Promise.all([load(), ownLoad(), loadSender(), loadHist()]);
     render();
     startLive();
+    if (window.OpsReplying && S.target === target && !$('omcModal').hidden) window.OpsReplying.join(target);   // 👀 ✍ ほかのメンバーに見ている・書いていることを知らせる（2026-12）
     if (!S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(target);   // 開いた＝読んだ
   }
   function close() {
@@ -266,6 +267,7 @@
     S.compMax = false;
     if (S.draft) { attDiscard(S.draft); S.draft = null; }
     stopLive();
+    if (window.OpsReplying) window.OpsReplying.leave();
     if (S.target && !S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(S.target);   // 開いている間に届いた分も読んだことに
     if (S.target) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
     // 見積の案件なら、見積画面の「申し送り」も新しくする（発行・止める・届いたメールを反映）
@@ -555,6 +557,7 @@
     }
     if (!ug && !teamMail(m) && doneOf(m)) h += doneHtml(m);   // ✓ ○○ が対応（緑の字）
     h += olWaitHtml(m);   // ⏳ Outlook で返信中
+    h += '<div class="omc-rpl" data-rpl="' + esc(m.id) + '" role="status" hidden></div>';   // ✍ ほかのメンバーが返信中（rplPaint が入れる）
     // ⚠ 注意は 1 つの赤い箱（2026-12・Design 62）：いちばん重いものを太字で、残りは「▾ ほか N 件の注意（…）」に畳む。
     // 重い順＝振込先の変更 → 似たドメイン（名前のなりすまし・返信先のすり替え）→ 送信元の確認に失敗 → だれから届いたか分からない
     const WN = [];
@@ -1285,7 +1288,7 @@
     const lab = a => { const y = rcptKinds([a], []).list[0]; return y && y.t ? a + '（' + y.t + '）' : a; };
     const reId = fromComp ? (S.comp && S.comp.re) || '' : m ? m.id : '';
     O.open({ title, to, cc: cc.map(a => ({ a, lab: lab(a), on: true })), subject, head, lines, lang, caseAddr, needAddr: !(S.sender && typeof S.sender === 'object' && S.sender.cc_addr) && !O.addrLocal(), addr: '', appLabel, phone: !olPC() }, {
-      onGo: () => { if (reId) { O.pendSet(S.target, reId, { at: Date.now(), subj: subject }); render(); } },
+      onGo: () => { if (reId) { O.pendSet(S.target, reId, { at: Date.now(), subj: subject }); if (window.OpsReplying) window.OpsReplying.olPut(reId, subject); render(); } },
       onApp, onAddr: olSaveAddr,
     });
   }
@@ -1316,7 +1319,7 @@
     const O = window.OpsOutlook, p = O && O.pendOf(S.target, m.id); if (!p || doneOf(m)) return '';
     return '<div class="omc-olwait' + (O.late(p) ? ' is-late' : '') + '" role="note">⏳ Outlook で返信中（' + esc(dt(new Date(p.at).toISOString())) + ' に開きました）' +
       (O.late(p) ? '<span>まだ案件のアドレスに届いていません。送ったメールの CC に案件のアドレスが入っているか確かめてください。</span>' : '<span>送ったメールが案件のアドレスに届くと「✓ 対応した」になります。</span>') +
-      '<button type="button" class="opm-link" data-omc="olundo" data-id="' + esc(m.id) + '">札を外す</button></div>';
+      '<button type="button" class="opm-link" data-omc="olundo" data-id="' + esc(m.id) + '" title="Outlook で返信するのをやめたときに。ほかのメンバーの画面の「Outlook で返信中」も消えます">やめた（札を外す）</button></div>';
   }
   // 自分（または自社）から同じ件名のメールが、開いたあとに案件のアドレスへ届いていたら ✓ 対応した にする
   const OL_BUSY = new Set();
@@ -1326,13 +1329,13 @@
     O.pendList(S.target).forEach(p => {
       const m = S.list.find(x => x.id === p.id);
       if (!m) return;
-      if (doneOf(m)) { O.pendSet(S.target, p.id, null); return; }
+      if (doneOf(m)) { O.pendSet(S.target, p.id, null); if (window.OpsReplying) window.OpsReplying.olDrop(p.id); return; }
       const key = O.subjKey(p.subj);
       const hit = S.list.find(x => x.kind === 'mail' && x.id !== p.id && new Date(x.created_at).getTime() >= p.at - 120e3 &&
         (mine.includes(String((x.mail || {}).from || '').toLowerCase()) || teamMail(x)) && O.subjKey((x.mail || {}).subject) === key);
       if (!hit || OL_BUSY.has(p.id) || typeof window.opsUrgentAck !== 'function') return;
       OL_BUSY.add(p.id);
-      Promise.resolve(window.opsUrgentAck(p.id)).then(ok => { OL_BUSY.delete(p.id); if (ok) { O.pendSet(S.target, p.id, null); render(); } }, () => OL_BUSY.delete(p.id));
+      Promise.resolve(window.opsUrgentAck(p.id)).then(ok => { OL_BUSY.delete(p.id); if (ok) { O.pendSet(S.target, p.id, null); if (window.OpsReplying) window.OpsReplying.olDrop(p.id); render(); } }, () => OL_BUSY.delete(p.id));
     });
   }
   // 👥 宛先が多いメールを書いているとき（6 人以上）：アプリは 1 通 10 人まで・人数ぶんの通数になるので Outlook を勧める
@@ -1729,6 +1732,7 @@
     const kind = compKind(m ? m.id : '', fwd ? 'fwd' : all);
     // 同じメールの書く欄をもう開いていれば、そのまま続ける（書いたものを作り直さない）
     if (S.comp && ckey(S.comp) === kind) { S.det = true; render(true); compFocus('.omc-ed'); return; }
+    if (m && !fwd && !force && !(await rplGuard(m.id))) return;   // ✍ ほかのメンバーが同じメールに返信中なら確かめる（2026-12）
     // 📝 別のメールの下書き（書いている途中・残したもの・この端末に残したもの）があるときは、黙って消さずに確かめる（2026-12）
     if (!force) {
       const sv0 = S.target ? draftsRead()[S.target] : null;
@@ -2208,7 +2212,7 @@
     if (sel) cls += ' is-sel';
     return '<button type="button" class="' + cls + '" role="listitem" data-omc="sel" data-id="' + esc(m.id) + '" aria-current="' + (sel ? 'true' : 'false') + '">' +
       '<span class="omc-ix-dot" aria-hidden="true"></span>' + av +
-      '<span class="omc-ix-r1"><span class="omc-ix-who">' + who + '</span>' + st + '<time class="omc-ix-t">' + esc(tShort(ml.date || m.created_at)) + '</time></span>' +
+      '<span class="omc-ix-r1"><span class="omc-ix-who">' + who + '</span>' + st + (m.kind === 'mail' ? '<span class="omc-ix-rpl" data-rpl-ix="' + esc(m.id) + '" hidden></span>' : '') + '<time class="omc-ix-t">' + esc(tShort(ml.date || m.created_at)) + '</time></span>' +
       (m.kind !== 'note' ? '<span class="omc-ix-sub">' + esc(sub || '（件名なし）') + clip + '</span>' : '') +
       '<span class="omc-ix-pv">' + party + '<span class="omc-ix-pvt">' + esc(firstLine(m.body)) + '</span></span></button>';
   }
@@ -2279,6 +2283,7 @@
     { const se = $('omcSides'); if (se) { se.innerHTML = isHist ? '' : sideBar; se.hidden = isHist || !sideBar; } }
     { const nb = $('omcNewBtn'); if (nb) { nb.hidden = !canSend() || mode === 'err' || mode === 'load' || isHist; const pc = olPC(); nb.textContent = pc ? '✉ 新規（Outlook）' : '✉ 新規'; nb.title = pc ? 'Outlook で新しいメールを書きます（CC に案件のアドレスが入ります）' : '社外へ新しいメールを書きます'; } }
     olCheck();
+    rplMine();
     const read = mode === 'read', two = mode !== 'err' && mode !== 'hist';
     if (!read) S.det = false;
     const comp = !!(S.comp && canSend());
@@ -2321,6 +2326,46 @@
     $('omcIn').disabled = !sendOk; $('omcSend').querySelector('[data-omc="send"]').disabled = !sendOk || S.busy;
     renderComp();
     loadImgs();   // 🖼 本文に貼られた画像
+    rplPaint();   // 👀 ✍ ほかのメンバー
+  }
+  // ---- 👀 ✍ 返信中の人をほかのメンバーに知らせる（2026-12・js/quote/ops-replying.js）----
+  // 自分がアプリで書いているもの（新しいメール・どのメールへの返信か）を知らせる。転送は「新しいメール」と同じ扱い
+  function rplMine() {
+    const RP = window.OpsReplying; if (!RP) return;
+    RP.setMine(S.comp && canSend() ? (S.comp.re || 'new') : '');
+  }
+  const hm = t => { const d = new Date(t); if (isNaN(d)) return ''; return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function rplLine(x, raw) {
+    const san = n => (raw ? String(n || '') : esc(n)) + 'さん';
+    return x.via === 'outlook' ? '✉ ' + san(x.name) + 'が Outlook で返信中' + (hm(x.at) ? '（' + hm(x.at) + '〜）' : '') : '✍ ' + san(x.name) + 'が返信を書いています';
+  }
+  function rplPaint() {
+    const RP = window.OpsReplying, root = $('omcModal'); if (!RP || !root || root.hidden) return;
+    const busy = !S.loading && !S.err && !S.missing;
+    // 見出し：👀 見ている人・✍ 新しいメールを書いている人
+    { const w = $('omcWho'), oth = busy ? RP.others() : [], nw = oth.filter(p => p.comp === 'new');
+      let t = '';
+      const san = n => esc(n) + 'さん';
+      if (oth.length) t = '<span class="omc-who-see" title="' + esc(oth.map(p => p.name).join('、')) + ' もこのチャットを開いています">👀 ' + oth.map(p => san(p.name)).join('・') + 'も見ています</span>';
+      if (nw.length) t += '<span class="omc-who-new">✍ ' + nw.map(p => san(p.name)).join('・') + 'が新しいメールを書いています</span>';
+      if (w) { w.innerHTML = t; w.hidden = !t; } }
+    // メールごと：✍ アプリで書いている／✉ Outlook で返信中（対応済みのメールには出さない）
+    root.querySelectorAll('[data-rpl],[data-rpl-ix]').forEach(el => {
+      const id = el.dataset.rpl || el.dataset.rplIx, m = S.list.find(x => x.id === id);
+      const l = busy && m && !doneOf(m) ? RP.replyingTo(id) : [];
+      if (el.dataset.rpl) { el.innerHTML = l.map(x => '<span class="omc-rpl-i is-' + x.via + '">' + rplLine(x) + '</span>').join(''); el.hidden = !l.length; }
+      else { el.textContent = l.length ? (l.some(x => x.via === 'app') ? '✍' : '✉') + ' 返信中' : ''; el.title = l.map(x => x.name + 'さん（' + (x.via === 'outlook' ? 'Outlook' : 'アプリ') + '）').join('、'); el.hidden = !l.length; }
+    });
+  }
+  if (window.OpsReplying) window.OpsReplying.onChange(rplPaint);
+  // 同じメールに返信しようとしたとき、ほかのメンバーが返信中なら確かめる（止めはしない）
+  async function rplGuard(id) {
+    const RP = window.OpsReplying, m = id ? S.list.find(x => x.id === id) : null;
+    if (!RP || !m || doneOf(m)) return true;
+    const l = RP.replyingTo(id); if (!l.length) return true;
+    const who = l.map(x => x.name + 'さん').filter((v, i, a) => a.indexOf(v) === i).join('・');
+    const lines = l.map(x => rplLine(x, true)).concat(['同じメールに二重に返信しないよう、声をかけてから進めると安心です。急ぎなら、このまま続けられます。']);
+    return typeof window.uiConfirm === 'function' ? !!(await window.uiConfirm({ title: who + 'が返信中です。続けますか？', lines, okLabel: '続けて返信する' })) : window.confirm(who + 'が返信中です。続けますか？');
   }
   // ---- 操作 ----
   async function issue() {
@@ -2470,9 +2515,9 @@
     else if (a === 'regsave') regSave(b.dataset.id);
     else if (a === 'quote') { S.open[b.dataset.id] = !S.open[b.dataset.id]; render(); }
     else if (a === 'compose') { if (olPC() && canSend()) olOpen(''); else startComp(''); }
-    else if (a === 'olreply') olOpen(b.dataset.id);
+    else if (a === 'olreply') { const id = b.dataset.id; rplGuard(id).then(ok => { if (ok) olOpen(id); }); }
     else if (a === 'olcomp') olOpen(S.comp && (S.comp.re || ''), true);
-    else if (a === 'olundo') { if (window.OpsOutlook) window.OpsOutlook.pendSet(S.target, b.dataset.id, null); render(); }
+    else if (a === 'olundo') { if (window.OpsOutlook) window.OpsOutlook.pendSet(S.target, b.dataset.id, null); if (window.OpsReplying) window.OpsReplying.olDrop(b.dataset.id); render(); }
     else if (a === 'sel') selectItem(b.dataset.id);
     else if (a === 'back') { S.det = false; render(); }
     else if (a === 'prev') moveSel(-1);
