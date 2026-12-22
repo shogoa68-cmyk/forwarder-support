@@ -119,11 +119,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // ④ 見積に入れる
   await p.evaluate(() => { const c = document.getElementById('oqCustomer'); c.value = 'テスト商事'; c.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('oqApply').click(); });
   await p.waitForTimeout(1200);
-  const f = await p.evaluate(() => ({ cust: document.getElementById('qf-customer').value, ref: document.getElementById('qf-ref').value, date: document.getElementById('qf-date').value, valid: document.getElementById('qf-valid-until').value,
+  const f = await p.evaluate(() => ({ recv: document.getElementById('qf-received').value, cust: document.getElementById('qf-customer').value, ref: document.getElementById('qf-ref').value, date: document.getElementById('qf-date').value, valid: document.getElementById('qf-valid-until').value,
     name: document.getElementById('qf-case-name').value, inco: document.getElementById('cond-incoterms').value, pol: document.getElementById('z2Pol').value, pod: document.getElementById('z2Pod').value,
     cont: window.getContainerEntries().filter(e => e.count > 0).map(e => e.type + '×' + e.count), tags: document.getElementById('qf-tags-data').value, memo: document.getElementById('qf-memo').value,
     oq: document.getElementById('oqModal').hidden, ei: document.getElementById('emailImportModal')?.classList.contains('open') }));
   ok('入れる：お客様・番号・見積日・有効期限・案件名', f.cust === 'テスト商事' && f.ref === 'OLD-2025-0042' && f.date === '2025-03-10' && f.valid === '2025-03-31' && f.name === 'ハイフォン向け 海上輸送', f);
+  ok('入れる：依頼受信日は見積書の発行日（今日の自動の日付を上書き）', f.recv === '2025-03-10', f.recv);
   ok('入れる：貿易条件・港・コンテナ（依頼の文と同じ入れ方）', /^FOB/.test(f.inco) && f.pol === 'TOKYO' && f.pod === 'HAIPHONG' && f.cont.join() === "40'HQ×2", f);
   ok('入れる：案件タグ「旧フォーマット取込」・前提は社内メモへ', /旧フォーマット取込/.test(f.tags) && /【旧フォーマットの見積書から】/.test(f.memo) && /フリータイム 7 日/.test(f.memo), f);
   ok('入れる：確認画面は閉じ、明細はいつもの取込の確認画面へ', f.oq && f.ei, f);
