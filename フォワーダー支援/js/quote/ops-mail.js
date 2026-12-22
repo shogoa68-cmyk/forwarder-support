@@ -1210,16 +1210,26 @@
       S.sender = isMissing(error) ? 'missing' : error ? null : ((data || [])[0] || null);
     } catch (x) { S.sender = null; }
   }
+  // 🖼 PNG は後ろへ（2026-12・ユーザーの依頼）：署名のロゴ・アイコンの PNG が先に並んで、PDF・Excel などの書類が埋もれないように。
+  //   並びだけを変える（元の番号 i はそのまま＝ダウンロード・転送で使う）。PNG どうし・書類どうしは元の順のまま
+  const isPng = n => /\.png$/i.test(String(n || '').trim());
+  const pngLast = (list, nameOf) => list.filter(x => !isPng(nameOf(x))).concat(list.filter(x => isPng(nameOf(x))));
   // 📎 メールの添付の一覧（届いたメール・チャットから送ったメール共通）
   function filesHtml(m) {
     const ml = m.mail || {}, fs = ml.files || [], sk = ml.skipped || [];
     if (!fs.length && !sk.length) return '';
     const gone = fs.length && filesExpired(m);
-    return '<ul class="omc-files">' + fs.map((f, i) => gone
+    const li = ([f, i]) => gone
       ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。' + (m.kind === 'sent' ? '' : '元のメールで確かめてください') + '</small></li>'
       : '<li' + (f.enc ? ' class="is-enc"' : '') + '><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small>' +
-        (f.enc ? '<span class="omc-f-lock" title="パスワードの付いた ZIP です（PPAP）。ダウンロードしてから、別のメールで届いたパスワードで開いてください。AI は中身を読めません。鍵付きの ZIP はウイルスの検査ができないため、心当たりが無ければ開かないでください。">🔒 鍵付き ZIP・AI は中身を読めません</span>' : '') + '</li>').join('') +
-      sk.map(f => '<li class="is-skip">📎 ' + esc(f.n) + '<small>' + (f.why === 'large' ? '大きすぎて保存していません（10MB まで）' : f.why === 'many' ? '数が多いため保存していません' : '保存できませんでした') + '</small></li>').join('') + '</ul>';
+        (f.enc ? '<span class="omc-f-lock" title="パスワードの付いた ZIP です（PPAP）。ダウンロードしてから、別のメールで届いたパスワードで開いてください。AI は中身を読めません。鍵付きの ZIP はウイルスの検査ができないため、心当たりが無ければ開かないでください。">🔒 鍵付き ZIP・AI は中身を読めません</span>' : '') + '</li>';
+    const all = fs.map((f, i) => [f, i]), docs = all.filter(x => !isPng(x[0] && x[0].n)), pngs = all.filter(x => isPng(x[0] && x[0].n));
+    // 🖼 PNG が 3 つ以上（返信を重ねたメールの署名のロゴなど）は「🖼 PNG 画像 N 個」にたたむ（押すと開く）
+    const pngHtml = pngs.length >= 3
+      ? '<li class="omc-png-fold"><details><summary>🖼 PNG 画像 ' + pngs.length + ' 個<small>署名のロゴなど・押すと開きます</small></summary><ul class="omc-files">' + pngs.map(li).join('') + '</ul></details></li>'
+      : pngs.map(li).join('');
+    return '<ul class="omc-files">' + docs.map(li).join('') + pngHtml +
+      pngLast(sk, f => f && f.n).map(f => '<li class="is-skip">📎 ' + esc(f.n) + '<small>' + (f.why === 'large' ? '大きすぎて保存していません（10MB まで）' : f.why === 'many' ? '数が多いため保存していません' : '保存できませんでした') + '</small></li>').join('') + '</ul>';
   }
   function sentHtml(m) {
     const ml = m.mail || {}, rc = (ml.to || []).concat((ml.cc || []).map(x => 'CC ' + x));
@@ -1273,7 +1283,7 @@
       const ml = m.mail || {};
       (ml.files || []).forEach((f, i) => { if (f && f.p) out.push({ id: m.id, i, n: String(f.n || 'file'), s: +f.s || 0, who: ml.name || ml.from || '', at: ml.date || m.created_at }); });
     });
-    return out.slice(0, 40);
+    return pngLast(out.slice(0, 40), f => f.n);   // 🖼 PNG は後ろへ（新しい順のまま）
   }
   function attErr(C, n, size) {
     if (ATT_BLOCK.includes(extOf(n))) return 'この種類のファイル（.' + extOf(n) + '）は送れません：' + n;
@@ -1539,7 +1549,7 @@
       C.html = '<div><br></div>' + origBlockHtml(m, '-----Original Message-----');
       C.body = ED().htmlToText(C.html);
       const fs = receivedFiles().filter(f => f.id === m.id), skip = [];
-      fs.sort((a, b) => a.i - b.i).forEach(f => { const e = attErr(C, f.n, f.s); if (e) skip.push(f.n); else C.atts.push({ key: 'a' + (++ATT_SEQ), k: 'mail', id: f.id, i: f.i, n: f.n, s: f.s, st: 'ok' }); });
+      pngLast(fs.sort((a, b) => a.i - b.i), f => f.n).forEach(f => { const e = attErr(C, f.n, f.s); if (e) skip.push(f.n); else C.atts.push({ key: 'a' + (++ATT_SEQ), k: 'mail', id: f.id, i: f.i, n: f.n, s: f.s, st: 'ok' }); });
       if (skip.length) toast('大きさ・数の上限で付けられなかった添付：' + skip.join('、'), 'info');
       else if ((ml.files || []).length && !fs.length) toast('このメールの添付は保存期間（' + FILE_DAYS + ' 日）が過ぎたため付けられません', 'info');
     }

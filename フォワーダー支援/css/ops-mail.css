@@ -932,3 +932,12 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
   .omc-wl.has-av, .omc-box.is-read .omc-list .omc-wl.has-av { grid-template-columns: 50px minmax(0, 1fr); column-gap: 8px; }
   .omc-wl.has-av > .omc-av > b { width: 44px; height: 44px; font-size: 22px; }
 }
+
+/* 🖼 PNG 画像が 3 つ以上のときは 1 つにたたむ（署名のロゴなどで PDF・Excel が埋もれないように・2026-12） */
+.omc-files li.omc-png-fold, .omc-box.is-read .omc-files li.omc-png-fold { display: block; padding: 0; border: 0; background: none; min-height: 0; flex-basis: 100%; }
+.omc-png-fold > details > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 10px; border: 1px dashed var(--border, #d0d5dd); border-radius: 8px; color: var(--text-muted, #667085); font-size: 12px; list-style: none; min-height: 32px; box-sizing: border-box; }
+.omc-png-fold > details > summary::-webkit-details-marker { display: none; }
+.omc-png-fold > details > summary::after { content: '▸'; }
+.omc-png-fold > details[open] > summary::after { content: '▾'; }
+.omc-png-fold > details > summary small { font-size: 11px; }
+.omc-png-fold > details > .omc-files { margin-top: 6px; }
