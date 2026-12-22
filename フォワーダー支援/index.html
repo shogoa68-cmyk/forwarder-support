@@ -125,6 +125,7 @@
 <link rel="stylesheet" href="css/group-header-b.css">
 <link rel="stylesheet" href="css/cost-a.css">
 <link rel="stylesheet" href="css/ctn-link.css">
+<link rel="stylesheet" href="css/deal-via.css">
 <link rel="stylesheet" href="css/cat-colors.css">
 <link rel="stylesheet" href="css/tax-mark.css">
 <link rel="stylesheet" href="css/design-polish.css">
@@ -2907,6 +2908,7 @@
               <button type="button" id="qfCustomerCardBtn" class="ccd-open-btn qf-customer-card-btn" onclick="customerCardOpen(document.getElementById('qf-customer').value)" hidden title="お客様カード（このお客様の実績・取引ルール・事例を 1 枚で見る）">🪪 カード</button>
             </div>
           </div>
+          <input type="hidden" id="qf-via" value=""><!-- 取引のかたち（この見積だけ）：業務委託／同業者経由／直接・直接の打診あり（JSON・js/quote/deal-via.js） -->
           <div id="crBanner" class="cr-banner" hidden aria-live="polite"></div>
           </div>
           <div class="ci-cell ci-cell-case">
@@ -5266,6 +5268,7 @@
 <script src="js/quote/bulk-valid.js"></script>
 <script src="js/quote/cost-a.js"></script>
 <script src="js/quote/ctn-link.js"></script>
+<script src="js/quote/deal-via.js"></script>
 <script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>
 <script src="js/quote/packing-import.js"></script>

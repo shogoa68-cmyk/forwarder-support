@@ -2031,6 +2031,7 @@
       ref:       (f['qf-ref']         || '').trim(),
       customer:  (f['qf-customer']    || '').trim(),
       person:    (f['qf-person']      || '').trim(),
+      viaRaw:    f['qf-via'] || '',            // 取引のかたち（この見積だけ・deal-via.js）
       incoterms: (f['cond-incoterms'] || '').trim(),
       mode:      (f['cond-mode']      || '').trim(),
       pol, pod, carrier, routes,
