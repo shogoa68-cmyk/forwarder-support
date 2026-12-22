@@ -198,10 +198,11 @@ export const FOOT_MAX = 1500;
 // 送る言葉：'en'＝英語／それ以外は日本語
 export type MailLang = 'ja' | 'en';
 export const langOf = (v: unknown): MailLang => (v === 'en' ? 'en' : 'ja');
-export function brandOf(v: any): { company: string; sig: boolean; footer: string; cc: boolean; companyEn: string; footerEn: string } {
+// archive＝📥 送ったメールの写し（BCC）を受け取るチームのアドレス（Outlook などのバックアップ・2026-12）。空なら付けない
+export function brandOf(v: any): { company: string; sig: boolean; footer: string; cc: boolean; companyEn: string; footerEn: string; archive: string } {
   const o = v && typeof v === 'object' ? v : {};
   const ft = (x: unknown) => String(x == null ? '' : x).replace(/\r\n?/g, '\n').slice(0, FOOT_MAX);
-  return { company: cleanName(o.company).slice(0, 40), sig: o.sig !== false, footer: ft(o.footer), cc: o.cc !== false, companyEn: cleanName(o.companyEn).slice(0, 60), footerEn: ft(o.footerEn) };
+  return { company: cleanName(o.company).slice(0, 40), sig: o.sig !== false, footer: ft(o.footer), cc: o.cc !== false, companyEn: cleanName(o.companyEn).slice(0, 60), footerEn: ft(o.footerEn), archive: String(o.archive == null ? '' : o.archive).trim().toLowerCase().slice(0, 254) };
 }
 // 相手に見える名前：会社名がまだ入っていなければ「山田 太郎（株式会社JCT）」
 export function brandName(name: unknown, company: unknown, lang?: MailLang): string {
@@ -230,17 +231,20 @@ export function renderFooter(tpl: string, vars: { company: string; name: string;
 }
 // 送る前にまとめて決める：相手に見える名前・足す CC・本文の後ろに付ける文
 // lang＝'en'（英語で送る・2026-12）：会社名は英語の会社名（無ければ日本語の会社名）、ひな形は英語のひな形（無ければ英語の既定）
-export function applyBrand(p: { brand: any; name: string; ccAddr?: string | null; fromAddr: string; to: string[]; cc: string[]; ownDomain: string; lang?: MailLang }): { name: string; cc: string[]; addCc: string; foot: string } {
+// archive＝📥 写し（BCC）を送る先。宛先・CC・BCC にもう入っていれば付けない（同じメールが 2 通届かないように）
+export function applyBrand(p: { brand: any; name: string; ccAddr?: string | null; fromAddr: string; to: string[]; cc: string[]; bcc?: string[]; ownDomain: string; lang?: MailLang }): { name: string; cc: string[]; addCc: string; foot: string; archive: string } {
   const b0 = brandOf(p.brand), en = p.lang === 'en';
   const b = en ? { ...b0, company: b0.companyEn || b0.company, footer: b0.footerEn } : b0;
   const ca = ccAddrOk(p.ccAddr, p.ownDomain) ? String(p.ccAddr).trim().toLowerCase() : '';
   const cc = p.cc.slice();
   let addCc = '';
   if (b.cc && ca && !p.to.includes(ca) && !cc.includes(ca)) { cc.push(ca); addCc = ca; }
-  if (!b.company) return { name: cleanName(p.name), cc, addCc, foot: '' };
+  const ar = b0.archive;
+  const archive = ccAddrOk(ar, p.ownDomain) && !p.to.includes(ar) && !cc.includes(ar) && !(p.bcc || []).includes(ar) ? ar : '';
+  if (!b.company) return { name: cleanName(p.name), cc, addCc, foot: '', archive };
   const name = brandName(p.name, b.company, p.lang);
   const foot = b.sig ? renderFooter(b.footer.trim() ? b.footer : (en ? FOOT_DEFAULT_EN : FOOT_DEFAULT), { company: b.company, name: cleanName(p.name), ccAddr: (b.cc && ca) ? ca : '', from: p.fromAddr }) : '';
-  return { name, cc, addCc, foot };
+  return { name, cc, addCc, foot, archive };
 }
 // 本文に署名・案内文をつなぐ（本文の最後の空行はそろえる）
 export function withFooter(body: string, foot: string): string {
@@ -259,13 +263,14 @@ export function resendPayload(p: { from: string; to: string[]; cc: string[]; bcc
   return o;
 }
 // チャットに残す 1 行（kind='sent'）。files＝付けたファイル（受け取ったメールと同じ形 {n,s,t,p}）
-export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; bcc?: string[]; html?: string; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string; quoted?: string; lang?: MailLang }): any {
+export function sentRow(p: { target: string; by: string; fromAddr: string; fromName: string; to: string[]; cc: string[]; bcc?: string[]; html?: string; subject: string; body: string; mid: string; re: string; pid: string; nowIso: string; files?: { n: string; s: number; t: string; p: string }[]; foot?: string; addCc?: string; archive?: string; quoted?: string; lang?: MailLang }): any {
   const mail: any = { from: p.fromAddr, name: p.fromName, by: p.by, to: p.to, cc: p.cc, subject: p.subject, date: p.nowIso, re: p.re || null, pid: p.pid || null, n: p.to.length + p.cc.length + (p.bcc ? p.bcc.length : 0), known: true };
   if (p.bcc && p.bcc.length) mail.bcc = p.bcc;   // BCC（チームの中だけで見える）
   if (p.html && p.html.length <= MAX_HTML) mail.html = p.html;   // 書式つきの本文（チャットで書式のまま見せる・きれいにしたもの）
   if (p.files && p.files.length) mail.files = p.files;
   if (p.foot) mail.foot = p.foot;          // 本文の後ろに付けた署名・案内文（チャットでは畳んで見せる）
   if (p.addCc) mail.autoCc = p.addCc;      // 自動で CC に入れた本人の会社アドレス
+  if (p.archive) mail.archive = p.archive; // 📥 写し（BCC）を送ったチームのアドレス（宛先の数には数えない・2026-12）
   if (p.quoted) mail.quoted = p.quoted;    // 付けた引用（チャットでは畳んで見せる・本文には入れない）
   if (p.lang === 'en') mail.lang = 'en';   // 🌐 英語で送った（署名・引用の見出しを英語に・2026-12）
   return { target: p.target, kind: 'sent', body: p.body, mid: p.mid, created_by: p.by, mail };

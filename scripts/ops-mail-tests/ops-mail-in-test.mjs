@@ -527,7 +527,7 @@ else {
   // worker.js を読み込む（export default を外して中身を取り出す）
   const wsrc = readFileSync(path.join(root, 'cloudflare/ops-mail-worker/worker.js'), 'utf8').replace('export default', 'return');
   const worker = new Function(wsrc)();
-  async function send(handler, { to, from, raw, secret = SECRET, tamper = false }) {
+  async function send(handler, { to, from, raw, secret = SECRET, tamper = false, envX = {}, hdr = {} }) {
     const sent = [];
     const fetchFake = async (url, init) => {
       sent.push({ url, init });
@@ -536,10 +536,11 @@ else {
     };
     const old = globalThis.fetch; globalThis.fetch = fetchFake;
     let forwarded = null;
+    const fwds = [];
     try {
-      await worker.email({ to, from, raw: new Response(raw).body, forward: async (a) => { forwarded = a; } }, { FUNCTION_URL: 'https://x.supabase.co/functions/v1/ops-mail-in', MAIL_IN_SECRET: secret, FALLBACK_TO: 'box@x.jp' });
+      await worker.email({ to, from, raw: new Response(raw).body, headers: new Headers(hdr), forward: async (a, h) => { if (forwarded === null) forwarded = a; fwds.push({ a, h: h ? Object.fromEntries(h.entries()) : null }); } }, { FUNCTION_URL: 'https://x.supabase.co/functions/v1/ops-mail-in', MAIL_IN_SECRET: secret, FALLBACK_TO: 'box@x.jp', ...envX });
     } finally { globalThis.fetch = old; }
-    return { sent, forwarded };
+    return { sent, forwarded, fwds };
   }
   const mime = (o) => [
     ...(o.auth ? ['Received: from mail.cust.jp by mx.cloudflare.net', `ARC-Authentication-Results: i=1; mx.cloudflare.net; ${o.auth}`, 'Received: from pc by mail.cust.jp'] : []),
@@ -589,6 +590,22 @@ else {
   ok(db.ops_chat.length === n0 && r.forwarded === 'box@x.jp', '署名が違うと保存しない（Worker は控えのアドレスへ転送）');
   r = await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'm9' }), tamper: true });
   ok(db.ops_chat.length === n0 && r.sent.length === 1, '途中で中身が変わると保存しない（4xx はやり直さない）');
+
+  // 📥 届いたメールの写しを COPY_TO（Outlook などのバックアップ）へ転送（2026-12）
+  {
+    const C = { COPY_TO: 'Backup@Corp.jp' };
+    r = await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'cp1' }), envX: C, hdr: { to: 'tanaka@x.jp', cc: 'c-abcde12345@fwd-mail.com' } });
+    eq(r.fwds.map((x) => x.a), ['Backup@Corp.jp'], 'Worker：COPY_TO があれば、うまくいっても写しを転送');
+    eq(r.fwds[0] && r.fwds[0].h, { 'x-fsupport-copy': 'case-mail' }, 'Worker：写しに見出し X-Fsupport-Copy を付ける');
+    r = await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'cp2' }), envX: C, hdr: { to: 'tanaka@x.jp', cc: '"Backup" <backup@corp.jp>, c-abcde12345@fwd-mail.com' } });
+    eq(r.fwds.length, 0, 'Worker：相手が CC にそのアドレスを入れていれば転送しない（2 通にしない）');
+    r = await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'cp3' }), secret: 'WRONG', envX: C, hdr: { to: 'c-abcde12345@fwd-mail.com' } });
+    eq(r.fwds.map((x) => x.a), ['box@x.jp', 'Backup@Corp.jp'], 'Worker：アプリに渡せなかったときも控え（FALLBACK_TO）と写しの両方へ');
+    r = await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'cp4' }), secret: 'WRONG', envX: { COPY_TO: 'box@x.jp' }, hdr: { to: 'c-abcde12345@fwd-mail.com' } });
+    eq(r.fwds.map((x) => x.a), ['box@x.jp'], 'Worker：控えと写しが同じアドレスなら 1 通だけ');
+    r = await send(h, { to: 'info@fwd-mail.com', from: 'a@b.jp', raw: mime({ from: 'a@b.jp', mid: 'cp5' }), envX: C });
+    eq(r.fwds.length, 0, 'Worker：合言葉の形でない宛先は写しも送らない');
+  }
 
   // 既出の引用：チャットにあるメール（m1）への返信なら、引用を保存しない
   await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm20', reply: 'm1', text: '追記です。\n\n2026年12月9日 田中 <tanaka@x.jp>:\n> ブッキング確定しました。' }) });

@@ -8,6 +8,10 @@
 //        FUNCTION_URL   … https://<プロジェクト>.supabase.co/functions/v1/ops-mail-in
 //        MAIL_IN_SECRET … 長いランダムな文字（Supabase の Secrets の OPS_MAIL_SECRET と同じ値）※「シークレット」で入れる
 //        FALLBACK_TO    … （任意）渡せなかったときに転送する、確認済みのメールアドレス
+//        COPY_TO        … （任意）届いたメールの写しを、いつも転送するアドレス（Outlook などのバックアップ・2026-12）
+//                         ※ FALLBACK_TO・COPY_TO は、Email Routing の「宛先アドレス」で確認（届いたメールのリンクを押す）を済ませたものだけ使える
+//                         ※ 相手がそのアドレスを宛先・CC に入れていたメールは、同じものが 2 通届かないよう転送しない
+//                         ※ 転送した写しには見出し X-Fsupport-Copy: case-mail を付ける（Outlook の仕分けルールに使える）
 //   3) メールのドメイン → Email Routing → ルーティングルール → 「すべてのアドレス（キャッチオール）」の動作を
 //      「Worker に送信」にして、この Worker を選ぶ
 //
@@ -20,6 +24,14 @@ async function hmacHex(secret, text) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return hex(await crypto.subtle.sign('HMAC', key, enc.encode(text)));
+}
+
+// 見出し（To・Cc）にそのアドレスがもう入っているか（大文字・小文字は区別しない）
+function listedIn(headerText, addr) {
+  const a = String(addr || '').trim().toLowerCase();
+  if (!a) return false;
+  const found = String(headerText || '').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+/g) || [];
+  return found.includes(a);
 }
 
 export default {
@@ -45,9 +57,20 @@ export default {
         if (!ok && status < 500) break;
       } catch (e) { status = -1; }
     }
+    const copyTo = String(env.COPY_TO || '').trim();
+    const fallback = String(env.FALLBACK_TO || '').trim();
     if (!ok) {
       console.log(JSON.stringify({ event: 'ops_mail_forward_failed', status }));
-      if (env.FALLBACK_TO) { try { await message.forward(env.FALLBACK_TO); } catch (e) { /* 何もしない */ } }
+      if (fallback && fallback.toLowerCase() !== copyTo.toLowerCase()) { try { await message.forward(fallback); } catch (e) { /* 何もしない */ } }
+    }
+    // 📥 届いたメールの写しを、チームのバックアップ（Outlook など）へ。アプリに渡せなかったときも送る（2026-12）
+    if (copyTo) {
+      const hd = message.headers;
+      const listed = listedIn([hd.get('to'), hd.get('cc')].join(','), copyTo);
+      if (!listed) {
+        try { await message.forward(copyTo, new Headers({ 'X-Fsupport-Copy': 'case-mail' })); }
+        catch (e) { console.log(JSON.stringify({ event: 'ops_mail_copy_failed', message: String(e && e.message || e).slice(0, 200) })); }
+      }
     }
   },
 };
