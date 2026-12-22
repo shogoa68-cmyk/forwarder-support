@@ -20,6 +20,9 @@
   const nameOf = e => (e && typeof window.cloudNameFor === 'function') ? (window.cloudNameFor(e) || e) : (e || '');
   const DAYS = 30;
   const PROD = 'https://shogoa68-cmyk.github.io/forwarder-support/ms.html';
+  // 指で操作する端末（スマホ・タブレット）：iOS は通信を待ったあとのコピーを許さないため自動ではコピーせず、共有メニュー（［📤 送る］）を出す
+  const touch = () => { try { return matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } };
+  const canShare = () => touch() && typeof navigator.share === 'function';
   const S = { list: [], loaded: false, loading: null, missing: false, target: '', busy: false, syncing: false, again: false, timer: 0 };
 
   function viewBase() {
@@ -100,7 +103,14 @@
       e.stopPropagation(); e.__opsHandled = true; close();
     }, true);
   }
-  function close() { if ($('ossModal')) $('ossModal').hidden = true; }
+  function close() { if ($('ossModal')) $('ossModal').hidden = true; fit(); }
+  // スマホ：キーボードが出ても見えている範囲（visualViewport）に窓を合わせる（下に隠れない）
+  function fit() {
+    const ov = $('ossModal'); if (!ov) return;
+    const vv = window.visualViewport, on = !ov.hidden && vv && innerWidth <= 600;
+    ov.style.top = on ? vv.offsetTop + 'px' : ''; ov.style.height = on ? vv.height + 'px' : ''; ov.style.bottom = on ? 'auto' : '';
+  }
+  if (window.visualViewport) { visualViewport.addEventListener('resize', fit); visualViewport.addEventListener('scroll', fit); }
   const dt = v => { if (!v) return ''; const t = new Date(v); return isNaN(t) ? '' : (t.getMonth() + 1) + '/' + t.getDate() + ' ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); };
   const dday = v => { if (!v) return ''; const t = new Date(v); return isNaN(t) ? '' : (t.getMonth() + 1) + '/' + t.getDate(); };
   function rowHtml(sh) {
@@ -110,7 +120,8 @@
       '<small>' + esc(nameOf(sh.created_by)) + ' が ' + dday(sh.created_at) + ' に作成</small></div>';
     if (on) {
       h += '<div class="oss-url"><input type="text" readonly value="' + esc(urlOf(sh)) + '" aria-label="リンク" data-oss="sel">' +
-        '<button type="button" class="opm-btn is-pri" data-oss="copy">📋 コピー</button>' +
+        (canShare() ? '<button type="button" class="opm-btn is-pri" data-oss="share">📤 送る</button>' : '') +
+        '<button type="button" class="opm-btn' + (canShare() ? '' : ' is-pri') + '" data-oss="copy">📋 コピー</button>' +
         '<a class="opm-btn" href="' + esc(urlOf(sh)) + '" target="_blank" rel="noopener">👁 相手の画面</a></div>' +
         '<div class="oss-meta"><span>⏳ ' + dday(sh.expires_at) + ' まで <button type="button" class="opm-link" data-oss="extend" title="期限を 30 日延ばす">＋30日</button></span>' +
         '<span>👀 開かれた ' + (sh.views || 0) + ' 回' + (sh.last_view_at ? '（最後 ' + dt(sh.last_view_at) + '）' : '') + '</span>' +
@@ -153,7 +164,10 @@
       render(); return;
     }
     S.list.push(data[0]); render();
-    copy(data[0], '🔗 リンクを作ってコピーしました。メールなどに貼って渡してください');
+    const li = $('ossBody') && $('ossBody').querySelector('.oss-row[data-id="' + data[0].id + '"]');
+    if (li) { li.classList.add('is-new'); try { li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { li.scrollIntoView(); } }
+    if (touch()) { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); toast('🔗 リンクを作りました。' + (canShare() ? '［📤 送る］か［📋 コピー］' : '［📋 コピー］') + 'で相手に渡してください', 'success', 4500); }
+    else copy(data[0], '🔗 リンクを作ってコピーしました。メールなどに貼って渡してください');
   }
   async function copy(sh, msg) {
     const u = urlOf(sh);
@@ -175,6 +189,11 @@
     if (act === 'close') close();
     else if (act === 'sel') b.select();
     else if (act === 'copy' && sh) copy(sh);
+    else if (act === 'share' && sh) {
+      const a = api(), lbl = a ? a.label(sh.target) : '';
+      try { await navigator.share({ title: '出荷の予定' + (lbl ? '　' + lbl : ''), text: '出荷の予定（締め切り・予定日）です。日付が変わるとページも自動で新しくなります。', url: urlOf(sh) }); }
+      catch (er) { if (!er || er.name !== 'AbortError') copy(sh); }
+    }
     else if (act === 'stop' && sh) {
       const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'このリンクを止めますか？', lines: ['「' + (sh.label || '名前なし') + '」に渡したリンクは、すぐに開けなくなります。', '止めたリンクは元に戻せません（また見せるときは新しいリンクを作ります）。'], okLabel: '止める', danger: true }) : true;
       if (!ok) return;
@@ -191,10 +210,10 @@
   window.opsShareOpen = async function (target) {
     if (!target) return;
     ensure(); S.target = target;
-    $('ossModal').hidden = false; render();
+    $('ossModal').hidden = false; render(); fit();
     await load(); render();
     if (!S.missing) syncAll(target);
-    const f = $('ossLabel'); if (f) f.focus();
+    const f = $('ossLabel'); if (f && !touch()) f.focus();   // スマホはいきなりキーボードを出さない
   };
   window.opsShareState = () => ({ loaded: S.loaded, missing: S.missing, list: S.list.slice() });
   window.opsShareSync = () => syncAll();

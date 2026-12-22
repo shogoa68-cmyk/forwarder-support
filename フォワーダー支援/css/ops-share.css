@@ -39,3 +39,19 @@
   .oss-new input[type=text] { font-size: 16px; }
   .oss-rt small { margin-left: 0; flex-basis: 100%; }
 }
+/* スマホで押しやすく（2026-12）：作る欄・リンクを先に、説明は下に。押す所は 44px。中だけ動かす（後ろの画面を動かさない） */
+.oss-body { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.oss-row.is-new { animation: oss-new 1.6s ease-out; }
+@keyframes oss-new { from { background: #fff3b0; } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .oss-row.is-new { animation: none; } }
+@media (max-width: 600px) {
+  .oss-box { max-height: calc(100% - 12px); }
+  .oss-body { display: flex; flex-direction: column; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .oss-body > .oss-lead { order: 9; margin: 14px 0 0; font-size: 13px; }
+  .oss-body > .oss-note { order: 10; }
+  .oss-new .opm-btn { flex: 1 1 100%; }
+  .oss-url .opm-btn { flex: 1 1 0; justify-content: center; min-width: 0; }
+  .oss-meta { gap: 2px 12px; }
+  .oss-meta .opm-link { min-height: 44px; padding: 0 10px; }
+  .oss-stop { border: 1px solid #f1b8b2 !important; border-radius: 6px; text-decoration: none !important; }
+}
