@@ -134,6 +134,17 @@ ok(!L.isKnownSender('evil@bad.jp', ['t@x.jp'], ['@cust.jp'], []), '差出人：�
   eq(r.skipped, [{ n: 'big.zip', why: 'large' }], '添付：残さなかったものは名前と理由');
   const many = L.pickAttachments(Array.from({ length: L.MAX_FILES + 2 }, (_, i) => ({ filename: i + '.txt', content: new Uint8Array(1) })));
   ok(many.keep.length === L.MAX_FILES && many.skipped.length === 2 && many.skipped[0].why === 'many', '添付：数の上限');
+  { // 🖼 PNG は後回し（2026-12）：先頭に PNG が 25 個並んでも、後ろの PDF・Excel は保存する。並びは元の順のまま
+    const f = (n, t) => ({ filename: n, mimeType: t, content: new Uint8Array(1) });
+    const list = Array.from({ length: 25 }, (_, i) => f('image' + String(i + 1).padStart(3, '0') + '.png', 'image/png')).concat([f('SI.pdf', 'application/pdf'), f('PL.xlsx', 'application/octet-stream'), f('photo.JPG', 'image/jpeg'), f('noext', 'image/png')]);
+    const r = L.pickAttachments(list);
+    const kn = r.keep.map(a => a.filename);
+    ok(r.keep.length === L.MAX_FILES && kn.includes('SI.pdf') && kn.includes('PL.xlsx') && kn.includes('photo.JPG'), '添付：PNG が多くても PDF・Excel・JPG は保存する', JSON.stringify(kn.slice(-4)));
+    ok(kn.filter(n => /\.png$/.test(n)).length === L.MAX_FILES - 3 && kn[0] === 'image001.png' && kn[kn.length - 1] === 'photo.JPG', '添付：余った枠は PNG に（元の順のまま）', JSON.stringify(kn));
+    ok(r.skipped.length === 9 && r.skipped.every(s => s.why === 'many') && r.skipped.some(s => s.n === 'noext'), '添付：入らなかった PNG（形式が image/png のものも）は名前だけ', JSON.stringify(r.skipped));
+    const few = L.pickAttachments([f('logo.png', 'image/png'), f('a.pdf', 'application/pdf')]);
+    eq(few.keep.map(a => a.filename), ['logo.png', 'a.pdf'], '添付：上限に届かなければ PNG もそのまま全部残す');
+  }
 }
 eq(L.safeName('請求書 12月.PDF'), '12.pdf', '保存の名前：ASCII だけ');
 eq(L.safeName('../../etc/passwd'), 'passwd', '保存の名前：フォルダーを上がれない');
