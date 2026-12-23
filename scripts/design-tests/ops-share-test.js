@@ -20,7 +20,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   async function open(opts) {
     opts = opts || {};
-    const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
+    const ctx = await b.newContext(opts.phone ? Object.assign({}, require('playwright').devices['iPhone 13'], { locale: 'ja-JP' }) : { viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
+    if (opts.phone) await ctx.addInitScript(() => { navigator.share = async o => { window.__shared = o; }; });
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
     await ctx.addInitScript(missing => {
       window.__missing = missing || [];
@@ -95,7 +96,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const errs = [];
     p.on('pageerror', e => errs.push(e.message));
     p.setDefaultTimeout(10000);
-    await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(800);
+    await p.goto(URL + (opts.phone ? '?home=1' : ''), { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(800);
     await p.evaluate(() => { const t = document.querySelector('[onclick*="quote-make"]'); t && t.click(); }); await p.waitForTimeout(1500);
     await p.evaluate(() => window.qpShowDashboard && window.qpShowDashboard()); await p.waitForTimeout(1500);
     return { ctx, p, errs };
@@ -170,6 +171,24 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('止めると revoked_at が入り、「止めたリンク」に移る', await p.evaluate(() => !!window.__db.ops_ms_shares[0].revoked_at && !document.querySelector('#ossModal .oss-list:not(.oss-old .oss-list) [data-oss="stop"]') && /止めたリンク/.test(document.getElementById('ossBody').textContent)));
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
+
+  // スマホ（iPhone・指で操作）：［⋯］から開ける・キーボードをいきなり出さない・［📤 送る］・押す所は 44px（2026-12 ユーザー「スマホだとうまく操作できない」）
+  { const o = await open({ phone: true }), q = o.p;
+    await q.evaluate(() => window.lazyLoad && window.lazyLoad('ops')).catch(() => {}); await q.waitForTimeout(300);
+    await q.evaluate(() => window.opsOpen('B1')); await q.waitForTimeout(600);
+    await q.tap('#opmPhBar [aria-label="そのほかの操作"]'); await q.waitForTimeout(300);
+    await q.tap('#opmPhBar [data-opm="share"]'); await q.waitForTimeout(700);
+    ok('スマホ：下の［⋯］から窓が開く・入力欄に勝手にキーボードを出さない', await q.evaluate(() => !document.getElementById('ossModal').hidden && document.activeElement && document.activeElement.id !== 'ossLabel'));
+    ok('スマホ：作る欄が説明より上', await q.evaluate(() => document.querySelector('#ossModal .oss-new').getBoundingClientRect().top < document.querySelector('#ossModal .oss-lead').getBoundingClientRect().top));
+    await q.tap('#ossLabel'); await q.keyboard.type('代理店 ABC'); await q.tap('#ossModal button[type=submit]'); await q.waitForTimeout(900);
+    const hs = await q.evaluate(() => [...document.querySelectorAll('#ossModal .oss-url .opm-btn, #ossModal .oss-meta .opm-link')].map(b => [b.textContent.trim(), Math.round(b.getBoundingClientRect().height)]));
+    ok('スマホ：作ったリンクに［📤 送る］［📋 コピー］［相手の画面］［＋30日］［止める］・どれも 44px 以上', hs.length === 5 && /送る/.test(hs[0][0]) && hs.every(h => h[1] >= 44), hs);
+    await q.tap('#ossModal [data-oss="share"]'); await q.waitForTimeout(300);
+    ok('スマホ：［📤 送る］で共有メニューにリンクを渡す', await q.evaluate(() => !!window.__shared && /ms\.html#tok/.test(window.__shared.url)));
+    ok('スマホ：窓が画面からはみ出さない', await q.evaluate(() => { const r = document.querySelector('#ossModal .oss-box').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0; }));
+    if (OUT) await q.screenshot({ path: path.join(OUT, 'link-window-iphone.png') });
+    ok('（スマホ）ページのエラーなし', o.errs.length === 0, o.errs);
+    await o.ctx.close(); }
 
   // 表がまだ無いとき
   { const o = await open({ missing: ['ops_ms_shares'] });

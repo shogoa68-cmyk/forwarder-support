@@ -6497,6 +6497,9 @@
     if (!st || !Array.isArray(st.dl)) return;
     const keys = String(st.tpl || 'gen').split('+'), two = keys.length > 1;
     const ts = kind === 'case' ? (rowById(id) ? targetsForCase(rowById(id)) : []) : (jobById(id) ? targetsForJob(jobById(id), shipId) : []);
+    // 港（⏱ 輸送日数＝js/quote/ops-transit.js が航路ごとに数える）：進行の積出港・揚げ港 ＞ 見積のルート。復路は逆向き
+    let pl = { pol: '', pod: '' };
+    try { const r0 = kind === 'case' ? rowById(id) : null, j0 = kind === 'case' ? null : jobById(id); if (r0 || j0) pl = placesOf(r0 ? { src: 'quote', r: r0 } : { src: j0.kind, job: j0 }); } catch (e) {}
     st.dl.forEach(x => {
       if (!x || !ORIG_K.has(x.k)) return;
       const tk = keys[x.g || 0] || '';
@@ -6512,7 +6515,8 @@
       const cr = trkCarrier(kind === 'case' ? 'case' : 'job', id, kk);
       const dir = legDirs(dirField)[x.g || 0] || (/^exp/.test(tk) ? 'export' : /^imp/.test(tk) ? 'import' : '');
       out.push({ target, kind, id, shipId: shipId || '', title: title || '', ref: ref || '', leg: two ? (x.g ? '復路' : '往路') : '', k: x.k,
-        carrier: cr ? (cr.key || crCanon(cr.name) || cr.name) : '', vessel: vsNorm(kk.vs), dir, orig, origSrc, guess: !!(x.o && x.oq), plan: x.d || '', act, actSrc, changes,
+        carrier: cr ? (cr.key || crCanon(cr.name) || cr.name) : '', vessel: vsNorm(kk.vs), dir, g: x.g || 0,
+        pol: two && x.g ? pl.pod : pl.pol, pod: two && x.g ? pl.pol : pl.pod, orig, origSrc, guess: !!(x.o && x.oq), plan: x.d || '', act, actSrc, changes,
         hist: hist.map(e => ({ from: e.v_from || '', to: e.v_to || '', at: e.created_at || '' })) });
     });
   }
@@ -6568,6 +6572,11 @@
       // 受注して進行中の見積は、進行管理タブを開いてその案件の作業の進み具合へ（2026-12・ユーザー「進行中の案件なら進行管理の画面へ」）。
       //   受注前の見積（見積だけの段階）は今までどおり見積の入力画面
       if (!rowById(m[2]) && typeof window.cloudListPresets === 'function') { try { await window.cloudListPresets(); } catch (e) { /* 見つからなければ見積の画面へ */ } }
+      // 見積から作った進行（分納・レギュラー・つないだ進行）があれば、そちらを優先（2026-12・ユーザー「見積と進行がある場合は進行を優先で開いて」）。
+      //   いくつもあれば、済んでいないもののうち最初（分納1 から）。全部済んでいれば最初のもの
+      if (!JOBS.loaded) { try { await loadJobs(); } catch (e) { /* 読めなければ見積の進み具合で開く */ } }
+      const js = splitsOf(m[2]);
+      if (js.length) { const j = js.find(x => x.status !== 'done') || js[0]; return window.opsOpenTarget('j:' + j.id); }
       const r = rowById(m[2]);
       if (r && isTarget(r)) {
         if (_cur) close();
@@ -6590,7 +6599,7 @@
   window.opsTargetGoesOps = function (target) {
     const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
     if (m[1] === 'j') return true;
-    const r = rowById(m[2]); return !!(r && isTarget(r));
+    const r = rowById(m[2]); return !!(r && isTarget(r)) || splitsOf(m[2]).length > 0;
   };
   // その案件の画面がもう開いているか（案件のチャットの［📂 案件を開く］：開いていれば、チャットを閉じて戻るだけ・2026-12）
   window.opsTargetIsOpen = function (target) {
