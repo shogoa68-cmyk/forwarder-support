@@ -230,12 +230,16 @@
       '<button type="button" role="tab" data-onew-a="tab" data-v="old" aria-selected="' + (tab === 'old') + '">📖 最近読んだ</button></div>';
     if (tab === 'old') return head + tabs + oldHtml() + where;
     const G = groups();
+    // 🖼 画像付きのメールは件名の後ろに「🖼 N」（2026-12・本文に貼られた画像＋6KB 以上の添付の画像。署名のロゴくらいの小さい画像は数えない）
+    const isImg = f => /^image\/(png|jpe?g|gif|webp)$/i.test(String(f.t || '')) || /\.(png|jpe?g|gif|webp)$/i.test(String(f.n || '').trim());
+    const imgN = r => { const fs = rowMail(r).files; return Array.isArray(fs) ? fs.filter(f => f && isImg(f) && !f.enc && (f.inl || (+f.s || 0) >= 6 * 1024)).length : 0; };
+    const imgTag = (G0, g) => { const n = S.list.filter(r => r.target === g.t).reduce((a, r) => a + imgN(r), 0); return n ? ' <span class="onew-img" title="画像 ' + n + ' 枚">🖼 ' + n + '</span>' : ''; };
     if (!G.length) return head + tabs + opt + '<p class="ourg-none">新しいメールはありません。</p>' + where;
     return head + tabs + opt + '<ul class="ourg-l">' + G.map(g => {
       const ml = rowMail(g.last), t = titleOf(g.t) || '（案件名なし）';
       return '<li class="ourg-i onew-i" data-t="' + esc(g.t) + '">' +
         '<div class="ourg-t"><b>' + esc(t) + '</b><span class="onew-n">' + g.n + ' 通</span></div>' +
-        '<div class="ourg-m">' + esc(ml.subject || '（件名なし）') + '</div>' +
+        '<div class="ourg-m">' + esc(ml.subject || '（件名なし）') + imgTag(G, g) + '</div>' +
         '<div class="ourg-m"><small>' + esc(ml.name || ml.from || '') + ' ・ ' + esc(dt(g.last.created_at)) + '</small></div>' +
         '<div class="ourg-a"><button type="button" class="opm-link" data-onew-a="open" data-t="' + esc(g.t) + '">チャットで開く ›</button>' + caseBtn(g.t) +
         '<button type="button" class="opm-link" data-onew-a="read" data-t="' + esc(g.t) + '">読んだことにする</button></div></li>';
