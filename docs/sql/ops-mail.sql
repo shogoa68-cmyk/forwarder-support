@@ -17,6 +17,7 @@
 --   ⑭ 差出人のラベル（チームで共有する自由な札・ops_mail_labels）：2026-12 追加。いつ実行してもよい。
 --   ⑮ 書きかけのメール（下書き・人ごと・案件ごとに 1 通・ops_mail_drafts）：2026-12 追加。いつ実行してもよい。
 --   ⑯ Outlook で返信中（ほかのメンバーに知らせる札・ops_mail_replying）：2026-12 追加。いつ実行してもよい。
+--   ⑰ 添付の書類の札（後から探す・版で並べる・札を付けた書類は 7 日で消さない・ops_mail_docs）：2026-12 追加。② のあとに実行する。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -526,3 +527,67 @@ revoke all on function public.ops_mail_replying_sweep() from public, anon, authe
 drop trigger if exists ops_mail_replying_sweep on public.ops_mail_replying;
 create trigger ops_mail_replying_sweep after insert on public.ops_mail_replying
   for each statement execute function public.ops_mail_replying_sweep();
+
+-- ================================================================
+-- ⑰ 届いた添付・送った添付に「書類の札」を付けて、後から探せるようにする（2026-12）
+--   画面 js/quote/ops-docs.js：添付ごとに札（インボイス・B/L・A/N など）・書類番号・メモを付ける。
+--   1 行＝メール 1 通（ops_chat の id）の何番目の添付か（fidx＝mail.files の位置）。札は 1 つの添付に 1 つ。
+--   同じ案件・同じ札・同じ書類番号の書類を、届いた順に「第 1 版・第 2 版…」と並べる（版は画面が数える）。
+--   ★ 札を付けた添付は、7 日たっても消さない（受け口 ops-mail-in の purgeOldFiles がこの表を見て残す）。
+--     札を外すとき、もう 7 日を過ぎていれば行は消さずに removed_at を入れる → 受け口が次の片付けでファイルを消し、行も消す。
+--   名前・大きさ・置き場・差出人・件名は、全部の案件をまたいで探すときに速く出すための写し（元は ops_chat.mail.files）。
+--   読む＝チームのメンバー、付ける・直す・外す＝書けるメンバー（見るだけの人は書けない）。② のあとに実行する。
+-- ================================================================
+create table if not exists public.ops_mail_docs (
+  id          uuid        primary key default gen_random_uuid(),
+  chat_id     uuid        not null references public.ops_chat (id) on delete cascade,
+  fidx        int         not null check (fidx between 0 and 99),
+  label       text        not null check (char_length(btrim(label)) between 1 and 20 and label = btrim(label)),
+  ref         text        not null default '' check (char_length(ref) <= 40),     -- 書類番号など（同じ札でも別の書類を分ける）
+  note        text        not null default '' check (char_length(note) <= 100),   -- メモ（「訂正版」など）
+  name        text        not null default '' check (char_length(name) <= 200),
+  size        bigint      not null default 0,
+  ftype       text        not null default '' check (char_length(ftype) <= 100),
+  path        text        not null default '' check (char_length(path) <= 500),
+  sender      text        not null default '' check (char_length(sender) <= 300),
+  subject     text        not null default '' check (char_length(subject) <= 300),
+  mail_at     timestamptz,
+  removed_at  timestamptz,                                                         -- 札を外した（7 日を過ぎたファイルを受け口が消すしるし）
+  created_by  text        default (auth.jwt() ->> 'email'),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  unique (chat_id, fidx)
+);
+create index if not exists idx_ops_mail_docs_label on public.ops_mail_docs (label, mail_at);
+create index if not exists idx_ops_mail_docs_removed on public.ops_mail_docs (removed_at) where removed_at is not null;
+-- 付けた人・日時はサーバーが決める（直したときは updated_at だけ変わる）
+create or replace function public.ops_mail_docs_touch() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_by := auth.jwt() ->> 'email'; new.created_at := now();
+  else
+    new.chat_id := old.chat_id; new.fidx := old.fidx; new.created_by := old.created_by; new.created_at := old.created_at;
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+drop trigger if exists ops_mail_docs_touch on public.ops_mail_docs;
+create trigger ops_mail_docs_touch before insert or update on public.ops_mail_docs
+  for each row execute function public.ops_mail_docs_touch();
+alter table public.ops_mail_docs enable row level security;
+do $$
+declare w text := case when to_regprocedure('public.can_write_team_data()') is not null then ' and public.can_write_team_data()' else '' end;
+begin
+  execute 'drop policy if exists "omd select" on public.ops_mail_docs';
+  execute 'create policy "omd select" on public.ops_mail_docs for select to authenticated using (public.is_team_member())';
+  execute 'drop policy if exists "omd insert" on public.ops_mail_docs';
+  execute 'create policy "omd insert" on public.ops_mail_docs for insert to authenticated with check (public.is_team_member()' || w || ')';
+  execute 'drop policy if exists "omd update" on public.ops_mail_docs';
+  execute 'create policy "omd update" on public.ops_mail_docs for update to authenticated using (public.is_team_member()' || w || ') with check (public.is_team_member()' || w || ')';
+  execute 'drop policy if exists "omd delete" on public.ops_mail_docs';
+  execute 'create policy "omd delete" on public.ops_mail_docs for delete to authenticated using (public.is_team_member()' || w || ')';
+end $$;
+revoke all on public.ops_mail_docs from anon, authenticated;
+grant select, insert, update, delete on public.ops_mail_docs to authenticated;
+-- 受け口（ops-mail-in）は残す添付を調べ、外した札のファイルを消して行も消す。送信（ops-mail-send）は残した添付を付けられる
+grant select, delete on public.ops_mail_docs to service_role;

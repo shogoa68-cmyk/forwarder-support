@@ -126,6 +126,19 @@ ok(!L.isKnownSender('evil@bad.jp', ['t@x.jp'], [], [{ from: 'z@x.jp', to: ['evil
 ok(!L.isKnownSender('evil@bad.jp', ['t@x.jp'], ['@cust.jp'], []), '差出人：知らない人');
 
 {
+  // 📌 札を付けた添付を残す片付けの計画（2026-12）
+  const rows = [{ id: 'a', mail: { files: [{ n: 'x.pdf', p: 'p/x' }, { n: 'y.png', p: 'p/y' }] } }, { id: 'b', mail: { files: [{ n: 'z.pdf', p: 'p/z' }] } }];
+  const r1 = L.planPurge(rows, new Set(['a:0']));
+  ok(JSON.stringify(r1.paths) === JSON.stringify(['p/y', 'p/z']), '片付け：札の無い添付だけ消す', JSON.stringify(r1.paths));
+  ok(r1.ups.find((u) => u.id === 'a').mail.files[1].gone === 1 && !r1.ups.find((u) => u.id === 'a').mail.files[0].gone && r1.ups.find((u) => u.id === 'b').mail === null, '片付け：残すものがあるメールだけ gone の印を付けた mail を返す');
+  const r2 = L.planPurge(rows, new Set());
+  ok(r2.paths.length === 3 && r2.ups.every((u) => u.mail === null), '片付け：札が無ければ今までどおり全部消す');
+  const r3 = L.planPurge([{ id: 'c', mail: { files: [{ n: 'q.pdf', p: 'p/q', gone: 1 }] } }], new Set(['c:0']));
+  ok(r3.paths.length === 0 && r3.ups[0].mail === null, '片付け：もう消えた添付は消し直さない・残さない');
+  const u = L.planUnkeep({ mail: { files: [{ n: 'a', p: 'p/a' }, { n: 'b', p: 'p/b' }] } }, [1]);
+  ok(JSON.stringify(u.paths) === '["p/b"]' && u.mail.files[1].gone === 1 && !u.mail.files[0].gone, '外した札：その添付だけ消す');
+}
+{
   const big = { filename: 'big.zip', mimeType: 'application/zip', content: new Uint8Array(L.MAX_FILE_BYTES + 1) };
   const logo = { filename: 'logo.png', mimeType: 'image/png', disposition: 'inline', contentId: '<x>', content: new Uint8Array(10) };
   const pdf = { filename: 'inv.pdf', mimeType: 'application/pdf', disposition: 'attachment', content: new Uint8Array(10) };
@@ -532,6 +545,8 @@ else {
           eq(k, v) { f.push((r) => r[k] === v); return api; }, in(k, vs) { f.push((r) => vs.includes(r[k])); return api; },
           lt(k, v) { f.push((r) => r[k] < v); return api; },
           is(k, v) { f.push((r) => (r[k] == null) === (v == null)); return api; },
+          not(k, op, v) { if (op === 'is' && v === null) f.push((r) => r[k] != null); return api; },
+          delete() { upd = '__del'; return api; },
           update(vals) { upd = vals; return api; },
           insert(row) {
             const res = (() => {
@@ -545,6 +560,7 @@ else {
           },
           then(res, rej) {
             const rows = (db[t] || []).filter((r) => f.every((g) => g(r)));
+            if (upd === '__del') { db[t] = (db[t] || []).filter((r) => !rows.includes(r)); return Promise.resolve({ data: null, error: null }).then(res, rej); }
             if (upd) { rows.forEach((r) => Object.assign(r, upd)); return Promise.resolve({ data: null, error: null }).then(res, rej); }
             return Promise.resolve({ data: rows, error: null }).then(res, rej);
           },
@@ -674,6 +690,22 @@ else {
   eq(db.objects.length, nObj, '期限切れ：新しいメールの添付は残る（1 つ増えて 1 つ減る）');
   ok(db.ops_chat.filter((x) => x !== old).every((x) => x.files_gone === false), '期限切れ：新しいメールには印を付けない', JSON.stringify(db.ops_chat.map((x) => [x.mid, x.files_gone, x.created_at])));
   ok(logs.some((l) => /mail_purged/.test(l)), '期限切れ：消したことを記録');
+  // 📌 札を付けた添付（ops_mail_docs・2026-12）は 7 日を過ぎても消さない。同じメールのほかの添付は消して gone の印
+  {
+    db.objects.push({ p: 'q_B1/k/1_inv.pdf' }, { p: 'q_B1/k/2_logo.png' }, { p: 'q_B1/k/1_bl.pdf' });
+    const kr = { id: 'keep1', target: 'q:B1', kind: 'mail', body: 'x', created_at: new Date(Date.now() - 9 * 86400000).toISOString(), files_gone: false,
+      mail: { files: [{ n: 'inv.pdf', s: 1, p: 'q_B1/k/1_inv.pdf' }, { n: 'logo.png', s: 1, p: 'q_B1/k/2_logo.png' }] } };
+    const ur = { id: 'unk1', target: 'q:B1', kind: 'mail', body: 'x', created_at: new Date(Date.now() - 20 * 86400000).toISOString(), files_gone: true,
+      mail: { files: [{ n: 'bl.pdf', s: 1, p: 'q_B1/k/1_bl.pdf' }] } };
+    db.ops_chat.push(kr, ur);
+    db.ops_mail_docs = [{ id: 'd1', chat_id: 'keep1', fidx: 0, label: 'インボイス', removed_at: null }, { id: 'd2', chat_id: 'unk1', fidx: 0, label: 'B/L', removed_at: new Date().toISOString() }];
+    await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm23', text: 'もう 1 通' }) });
+    ok(db.objects.some((o) => o.p === 'q_B1/k/1_inv.pdf'), '📌 札：札を付けた添付は 7 日を過ぎても残す');
+    ok(!db.objects.some((o) => o.p === 'q_B1/k/2_logo.png') && kr.mail.files[1].gone === 1 && !kr.mail.files[0].gone && kr.files_gone === true, '📌 札：同じメールの札の無い添付は消して gone の印', JSON.stringify(kr));
+    ok(!db.objects.some((o) => o.p === 'q_B1/k/1_bl.pdf') && ur.mail.files[0].gone === 1 && !db.ops_mail_docs.some((d) => d.id === 'd2') && db.ops_mail_docs.some((d) => d.id === 'd1'), '📌 札：外した札（removed_at）のファイルを消し、札の行も消す', JSON.stringify(db.ops_mail_docs));
+    ok(!logs.some((l) => /mail_purge_failed|mail_unkeep_failed/.test(l)), '📌 札：片付けの失敗なし', logs.filter((l) => /fail/.test(l)).join('\n'));
+    db.ops_chat.splice(db.ops_chat.indexOf(kr), 1); db.ops_chat.splice(db.ops_chat.indexOf(ur), 1); delete db.ops_mail_docs;
+  }
 
   ok(!db.aiCalls, 'AI：設定が無ければ呼ばない');
   await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm30', auth: 'dkim=pass header.d=cust.jp; dmarc=pass; spf=pass' }) });

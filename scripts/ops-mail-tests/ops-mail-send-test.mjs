@@ -59,6 +59,8 @@ eq(L.checkSend({ ...base, to: 'a@x.jp', cc: 'a@x.jp, b@x.jp' }, 'd.com').cc, ['b
   eq(L.attTotalErr([{ n: 'a.pdf', s: 9e6 }, { n: 'b.pdf', s: 9e6 }, { n: 'c.pdf', s: 4e6 }]), 'att_total', '添付：合計 20MB まで');
   eq(L.attTotalErr([{ n: 'a.pdf', s: 9e6 }, { n: 'b.xlsx', s: 9e6 }]), '', '添付：合計 18MB は送れる');
   ok(L.mailFileAlive({ created_at: new Date().toISOString() }, Date.now()) && !L.mailFileAlive({ created_at: new Date(Date.now() - 8 * 864e5).toISOString() }, Date.now()) && !L.mailFileAlive({ files_gone: true }, Date.now()), '添付：届いた添付は 7 日まで');
+  { const old = { created_at: new Date(Date.now() - 30 * 864e5).toISOString(), files_gone: true, mail: { files: [{ n: 'a' }, { n: 'b', gone: 1 }] } };
+    ok(L.mailFileAlive(old, Date.now(), true, 0) && !L.mailFileAlive(old, Date.now(), true, 1) && !L.mailFileAlive(old, Date.now(), false, 0), '添付：📌 札を付けて残した添付は 7 日を過ぎても付けられる（gone の印があれば不可）'); }
   const p = L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'r', subject: 's', text: 't', messageId: '<m@d>', attachments: [{ filename: '見積.pdf', path: 'https://s/sign?token=1' }] });
   eq(p.attachments, [{ filename: '見積.pdf', path: 'https://s/sign?token=1' }], '添付：送信サービスへはリンクで渡す');
   eq('attachments' in L.resendPayload({ from: 'f', to: ['a@x'], cc: [], replyTo: 'r', subject: 's', text: 't', messageId: '<m@d>' }), false, '添付：無いときは送らない');
