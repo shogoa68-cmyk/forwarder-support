@@ -7,6 +7,7 @@
 (function () {
   'use strict';
   const _esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const _opsT = id => { try { return typeof window.opsTargetGoesOps === 'function' && window.opsTargetGoesOps('q:' + id); } catch (e) { return false; } };   // 案件を開くの行き先が進行管理か
   const _c = () => (typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null);
   const _me = () => { const u = typeof window.cloudCurrentUser === 'function' ? window.cloudCurrentUser() : null; return u ? (u.email || '') : ''; };
   const _who = e => (typeof window.cloudNameFor === 'function' ? window.cloudNameFor(e) : (typeof window._nameFor === 'function' ? window._nameFor(e) : String(e || '').split('@')[0]));
@@ -127,7 +128,7 @@
   function itemHtml(x) {
     const T = TYPES[x.type];
     const isNew = _seenBefore && _t(x.at) > _seenBefore && x.who !== _me();
-    const target = x.type === 'comment' ? `<button type="button" class="sf-open" data-sf="case" data-id="${_esc(x.presetId)}">💼 案件を開く</button>`
+    const target = x.type === 'comment' ? `<button type="button" class="sf-open" data-sf="case" data-id="${_esc(x.presetId)}"${_opsT(x.presetId) ? ' title="進行管理で作業の進み具合を開きます"' : ''}>💼 案件を開く</button>`
       : x.field === 'other' ? `<span class="sf-open sf-open-other">📌 ${_esc(x.company || 'その他')}</span>`
       : x.company ? `<button type="button" class="sf-open" data-sf="master" data-k="${x.type}" data-f="${_esc(x.field || 'customer')}" data-name="${_esc(x.company)}">${x.field === 'sv' ? '🤝' : '🏢'} ${_esc(x.company)}</button>` : '';
     return `<li class="sf-item sf-t-${x.type}${x.important ? ' is-imp' : ''}${isNew ? ' is-new' : ''}">
@@ -188,6 +189,8 @@
     }
     else if (a === 'case') {
       const id = b.dataset.id; if (!id) return;
+      // 受注して進行中の案件（進行があるとき）は進行管理の作業の進み具合を優先（ops-progress.js opsOpenTarget・2026-12）
+      if (typeof window.opsOpenTarget === 'function') { window.opsOpenTarget('q:' + id); return; }
       const btn = document.querySelector('.cat-btn[aria-controls="tab-quote-make"]');
       if (typeof window.switchCategory === 'function') window.switchCategory('quote', btn);
       setTimeout(() => { if (typeof window.cloudLoadPreset === 'function') window.cloudLoadPreset(encodeURIComponent(id)); }, 0);

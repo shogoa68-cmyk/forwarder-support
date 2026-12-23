@@ -227,6 +227,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await clickSel(p, '#opmModal .opm-split-i [data-opm="openjob"]'); await p.waitForTimeout(500);
     ok('一覧の［開く］でその分納の進行が開く', await dom(p, () => !document.getElementById('ojModal').hidden && document.getElementById('opmModal').hidden));
     await clickSel(p, '#ojModal [data-oj="close"]'); await p.waitForTimeout(300);
+    // ［案件を開く］（新着・申し送り）：見積と進行があれば進行を優先（2026-12・ユーザー「見積と進行がある場合は進行を優先で開いて」）
+    await p.evaluate(() => window.opsOpenTarget('q:B1')); await p.waitForTimeout(600);
+    ok('案件を開く（分納のある見積）：見積ではなく分納1 の作業の進み具合', await dom(p, () => { const j1 = window.__db.ops_jobs.find(j => j.preset_id === 'B1' && j.data && j.data.split === 1); return !!j1 && window.opsTargetIsOpen('j:' + j1.id) && window.opsTargetGoesOps('q:B1'); }));
+    await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    await p.evaluate(() => { const o = document.querySelector('#opmModal .opm-x'); if (o && !document.getElementById('opmModal').hidden) o.click(); }); await p.waitForTimeout(300);
     // ダッシュボードの札
     const card = await dom(p, () => { const d = document.createElement('div'); d.innerHTML = window.opsCardHtml(window.cloudGetAllRows().find(r => r.id === 'B1')); return d.textContent.replace(/\s+/g, ' '); });
     ok('見積カードの札は分納のまとめ（分納 4件・完了 0）', card.includes('分納 4件') && card.includes('完了 0'), card);
