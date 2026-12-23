@@ -1184,25 +1184,34 @@
     'その他':                         { k: 'other', ico: '📁', lbl: 'その他' },
   };
   const nameCanonOrSelf = v => (typeof window.nameCanon === 'function' ? window.nameCanon('customer', v) : v) || v;   // 同業者の名前が変わっていても代表名で出す
-  function _custDealChip(customer) {
+  // 取引のかたち（この見積だけ・deal-via.js）。viaRaw＝見積の隠し項目 qf-via の値（無ければマスターの経由どおり）
+  function _viaInfo(customer, viaRaw) {
+    if (typeof window.quoteViaOf === 'function') return window.quoteViaOf({ 'qf-via': viaRaw || '' }, customer);
+    const rec = customer && typeof window.mdGetCanon === 'function' ? window.mdGetCanon('customer', String(customer).trim()) : null;
+    const d = rec && rec.details;
+    return d && d.via ? { k: 'via', v: nameCanonOrSelf(d.via), o: false, src: 'master' } : null;
+  }
+  function _custDealChip(customer, viaRaw) {
     const name = String(customer == null ? '' : customer).trim();
     if (!name || typeof window.mdGetCanon !== 'function') return '';
     const rec = window.mdGetCanon('customer', name);
     const d = rec && rec.details;
     const def = d && _DEAL_CHIPS[d.dealType];
-    if (!def) return '';
-    const via = d.via ? '／経由：' + (nameCanonOrSelf(d.via)) : '';   // 同業者の先のお客様なら経由先も添える
+    const vi = _viaInfo(name, viaRaw);
+    const offer = vi && vi.o ? '<span class="cloud-via-offer" title="お客様から直接取引の打診があります（まだ決まっていません）">💬</span>' : '';
+    if (!def) return offer;
+    const via = typeof window.quoteViaTitle === 'function' ? window.quoteViaTitle(vi) : (d.via ? '／経由：' + (nameCanonOrSelf(d.via)) : '');   // 同業者の先のお客様なら経由先も添える
     return '<span class="cloud-deal cloud-deal--' + def.k + '" title="取引形態：' + escHtml(d.dealType + via) + '">' +
-      def.ico + ' ' + def.lbl + '</span>';
+      def.ico + ' ' + def.lbl + '</span>' + offer;
   }
   window.quoteCustomerDealChip = _custDealChip;
   // 案件カード（詳細表示）の左ブロック：お客様・取引形態の札・担当者・経由する同業者（Design 21「C-3」）。色は取引形態ごと（data-deal）
-  function _cc3Left(customer, personH) {
+  function _cc3Left(customer, personH, viaRaw) {
     const name = String(customer == null ? '' : customer).trim();
     const rec = name && typeof window.mdGetCanon === 'function' ? window.mdGetCanon('customer', name) : null;
     const d = rec && rec.details;
     const def = d && _DEAL_CHIPS[d.dealType];
-    const via = d && d.via ? nameCanonOrSelf(d.via) : '';
+    const vi = name ? _viaInfo(name, viaRaw) : null;
     return '<div class="cc3-left"' + (def ? ' data-deal="' + def.k + '"' : '') + '>' +
       '<span class="cc3-lbl">' + (def ? '<span class="cc3-kind" title="取引形態：' + escHtml(d.dealType) + '">' + escHtml(def.lbl) + '</span>' : '') +
         (name && typeof window.customerCardBtnHtml === 'function' ? window.customerCardBtnHtml(name, 'cc3-card-btn') : '') + '</span>' +
@@ -1211,7 +1220,8 @@
         : '<b class="cc3-cust" title="' + escHtml(name) + '">' + escHtml(name) + '</b>' + _custRegHtml(name))
         : '<b class="cc3-cust is-empty">（お客様未入力）</b>') +
       (personH ? '<span class="cc3-person" title="' + escHtml(personH) + '">' + escHtml(personH) + '</span>' : '<span class="cc3-person is-empty">（担当者なし）</span>') +
-      (via ? '<span class="cc3-via" title="経由する同業者：' + escHtml(via) + '">↳ 経由：' + escHtml(via) + '</span>' : '') +
+      (vi ? (typeof window.quoteViaLineHtml === 'function' ? window.quoteViaLineHtml(vi)
+        : '<span class="cc3-via" title="経由する同業者：' + escHtml(vi.v) + '">↳ 経由：' + escHtml(vi.v) + '</span>') : '') +
     '</div>';
   }
   // 作業者の 1 行：作成者と更新した人（editors＝新しい順・最大 20 名）を全員並べる。丸いアイコン＋名前＋作成／更新（自分は「あなた」）
@@ -1412,7 +1422,7 @@
         caseCondList(inco).filter(v => v !== '設定なし').map(v => '<span class="cloud-tag cloud-tag-inco">' + escHtml(String(v).split('（')[0]) + '</span>').join('') +
         caseCondList(mode).map(v => '<span class="cloud-tag cloud-tag-mode" data-m="' + (/航空|AIR/i.test(v) ? 'air' : /陸|トラック|TRUCK/i.test(v) ? 'land' : 'sea') + '">' + escHtml(v) + '</span>').join('');
       const personH = person && (window.formatPersonWithHonorific ? window.formatPersonWithHonorific(person) : person);
-      const custDd = _custDealChip(customer) + [customer && _custNameHtml(customer), personH && escHtml(personH)].filter(Boolean).join('・');
+      const custDd = _custDealChip(customer, m && m.viaRaw) + [customer && _custNameHtml(customer), personH && escHtml(personH)].filter(Boolean).join('・');
       const titleText = (m && m.ref) ? m.ref : r.name;   // 見出しは仮REF#のみ（顧客/担当は下に別掲）
       const memoLine  = (m && m.memo) ? m.memo : '';
       // 締切バッジ（締切超過／締切まで）は下書き中の案件のみ表示。提出済み以降は締切が無意味なため出さない
@@ -1573,7 +1583,7 @@
           _crownHtml(r) +
           '<div class="cloud-card-main">' +
           '<div class="cc3-title' + (memoLine ? '' : ' is-empty') + '" title="' + escHtml(memoLine || '（案件名なし）') + '">' + (typeof window.casePrioMark === 'function' ? window.casePrioMark(r.id) : '') + escHtml(memoLine || '（案件名なし）') + '</div>' +
-          _cc3Left(customer, personH) +
+          _cc3Left(customer, personH, m && m.viaRaw) +
           '<div class="cloud-card-row1">' +
             linkChk +
             statusBadge +
@@ -1773,7 +1783,7 @@
         linkChk +
         _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
         '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + (typeof window.casePrioMark === 'function' ? window.casePrioMark(r.id) : '') + '<b class="qpd-row-headline">' + escHtml(headline) + '</b><small class="qpd-row-ref">' + escHtml(title) + '</small>' + ((m && m.ref && window.refCopyHtml) ? window.refCopyHtml(m.ref) : '') + hm.post + '</span>' +
-        '<span class="qpd-row-cust">' + _custDealChip(cust) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
+        '<span class="qpd-row-cust">' + _custDealChip(cust, m && m.viaRaw) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
         '<span class="qpd-row-route">' + escHtml(routePlain) + '</span>' +
         '<span class="qpd-row-ts">' + ts + '</span>' +
         '<span class="qpd-row-open" onclick="event.stopPropagation()"><button type="button" class="btn-preset-load qpd-row-open-btn" onclick="cloudLoadPreset(\'' + idAttr + '\')">開く</button></span>' +
@@ -1785,7 +1795,7 @@
       linkChk +
       _statusSelect(idAttr, status, lockedBy, 'qpd-row-status') +
       '<span class="qpd-row-title">' + hm.pre + (_pendingImport(r) ? '<span class="qpd-pend-mark" title="自由入力で保管したまま、まだ表に取り込んでいない原文があります">📩 未取込 ' + _pendingImport(r).length + '件</span>' : '') + (typeof window.casePrioMark === 'function' ? window.casePrioMark(r.id) : '') + escHtml(title) + hm.post + '</span>' +
-      '<span class="qpd-row-cust">' + _custDealChip(cust) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
+      '<span class="qpd-row-cust">' + _custDealChip(cust, m && m.viaRaw) + _custNameHtml(cust) + (person ? ' <small>/ ' + escHtml(person) + '</small>' : '') + '</span>' +
       '<span class="qpd-row-who" title="' + escHtml(_whoTitle(r)) + '">' + escHtml(who) +
         (others > 0 ? '<span class="cloud-card-edn">+' + others + '</span>' : '') + '</span>' +
       '<span class="qpd-row-ts">' + ts + '</span>' +
@@ -3907,7 +3917,7 @@
     document.querySelectorAll('#section-ref input[id], #section-ref select[id], #section-ref textarea[id]').forEach(_keep);
     // 新しい画面では、ステータス・日付・REF# などを右の列（#sbAside）へ移すため、id でも守る
     ['qf-status','qf-date','qf-valid-until','qf-due','qf-received','qf-recv-time','qf-core-ref','qf-core-ref2',
-     'qf-related-data','qf-tags-data','qf-first-presented','qf-lost-reason','qf-route','qf-ref','qf-customer','qf-person',
+     'qf-related-data','qf-tags-data','qf-first-presented','qf-lost-reason','qf-route','qf-ref','qf-customer','qf-person','qf-via',
      'qf-case-name','qf-memo','qf-refurl','qf-cp-keys','qf-cp-keys-ai','qf-core-ref-ai','qf-cp-sub','qf-ship-docs','qf-ops','qf-won-past','qf-follower','qf-follow-log','qf-free-entries',
      'qf-requests']   // 依頼事項（お客様から頼まれていること）はその案件だけのもの。引用で上書きしない
       .forEach(id => { const el = document.getElementById(id); if (el) _keep(el); });

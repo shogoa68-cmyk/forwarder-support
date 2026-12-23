@@ -68,7 +68,9 @@
 <link rel="stylesheet" href="css/cp-news.css">
 <link rel="stylesheet" href="css/stats-mobile.css">
 <link rel="stylesheet" href="css/stats-analysis.css">
+<link rel="stylesheet" href="css/stats-trend.css">
 <link rel="stylesheet" href="css/sched-rel.css">
+<link rel="stylesheet" href="css/transit-days.css">
 <link rel="stylesheet" href="css/master-mobile.css">
 <link rel="stylesheet" href="css/master-drawer.css">
 <link rel="stylesheet" href="css/mail-addr.css">
@@ -104,6 +106,7 @@
 <link rel="stylesheet" href="css/bm-quick.css">
 <link rel="stylesheet" href="css/ops-mail-editor.css">
 <link rel="stylesheet" href="css/ops-outlook.css">
+<link rel="stylesheet" href="css/ops-replying.css">
 <link rel="stylesheet" href="css/ops-labels.css">
 <link rel="stylesheet" href="css/ops-61.css">
 <link rel="stylesheet" href="css/ops-share.css">
@@ -124,6 +127,7 @@
 <link rel="stylesheet" href="css/group-header-b.css">
 <link rel="stylesheet" href="css/cost-a.css">
 <link rel="stylesheet" href="css/ctn-link.css">
+<link rel="stylesheet" href="css/deal-via.css">
 <link rel="stylesheet" href="css/cat-colors.css">
 <link rel="stylesheet" href="css/tax-mark.css">
 <link rel="stylesheet" href="css/design-polish.css">
@@ -2906,6 +2910,7 @@
               <button type="button" id="qfCustomerCardBtn" class="ccd-open-btn qf-customer-card-btn" onclick="customerCardOpen(document.getElementById('qf-customer').value)" hidden title="お客様カード（このお客様の実績・取引ルール・事例を 1 枚で見る）">🪪 カード</button>
             </div>
           </div>
+          <input type="hidden" id="qf-via" value=""><!-- 取引のかたち（この見積だけ）：業務委託／同業者経由／直接・直接の打診あり（JSON・js/quote/deal-via.js） -->
           <div id="crBanner" class="cr-banner" hidden aria-live="polite"></div>
           </div>
           <div class="ci-cell ci-cell-case">
@@ -4989,6 +4994,7 @@
 
     <div class="stats-tabs" role="tablist" aria-label="統計サブタブ">
       <span class="stats-tab-group-label">集計・分析</span>
+      <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-trend"   id="statsTabBtn-trend"   onclick="statsSetPane('trend')">📈 傾向</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-svport"   id="statsTabBtn-svport"   onclick="statsSetPane('svport')">🔗 サブコン×港</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-custitem" id="statsTabBtn-custitem" onclick="statsSetPane('custitem')">🧾 お客様×品名</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-ledger" id="statsTabBtn-ledger" onclick="statsSetPane('ledger')">📒 明細台帳</button>
@@ -4998,9 +5004,11 @@
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-data"     id="statsTabBtn-data"     onclick="statsSetPane('data')">📊 データ</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-kpi"      id="statsTabBtn-kpi"      onclick="statsSetPane('kpi')">🎯 KPI</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-schedrel" id="statsTabBtn-schedrel" onclick="statsSetPane('schedrel')">🚢 船会社の遵守率</button>
+      <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-transit"  id="statsTabBtn-transit"  onclick="statsSetPane('transit')">⏱ 輸送日数</button>
     </div>
 
     <div class="stats-moved-note" id="statsMovedNote">🔧 名前の整理（表記ゆれ・未登録の確認）は「🗂 マスター管理」へ移りました。<button type="button" class="stats-moved-btn" onclick="statsSetPane('sv')">開く →</button></div>
+    <div id="statsPane-trend"    class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-trend"></div>
     <div id="statsPane-svport"   class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-svport"></div>
     <div id="statsPane-custitem" class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-custitem"></div>
     <div id="statsPane-ledger" class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-ledger"></div>
@@ -5010,6 +5018,7 @@
     <div id="statsPane-data"     class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-data"></div>
     <div id="statsPane-kpi"      class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-kpi"></div>
     <div id="statsPane-schedrel" class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-schedrel"></div>
+    <div id="statsPane-transit"  class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-transit"></div>
   </div>
 
   <!-- ===================== Tab: マスター管理（統計から独立したトップレベルタブ） ===================== -->
@@ -5265,6 +5274,7 @@
 <script src="js/quote/bulk-valid.js"></script>
 <script src="js/quote/cost-a.js"></script>
 <script src="js/quote/ctn-link.js"></script>
+<script src="js/quote/deal-via.js"></script>
 <script src="js/quote/table-copy.js"></script>
 <script src="js/quote/cat-colors.js"></script>
 <script src="js/quote/packing-import.js"></script>
@@ -5327,6 +5337,7 @@
 <script src="js/alias-rules.js"></script>
 <script src="js/stats-mobile.js"></script>
 <script src="js/stats-analysis.js"></script>
+<script src="js/stats-trend.js"></script>
 <script src="js/master-mobile.js"></script>
 <script src="js/phone-tabs.js"></script>
 <script src="js/drift-engine.js"></script>
@@ -5375,10 +5386,12 @@
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-labels.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-progress.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-sched-rel.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-transit.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-share.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail-editor.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail-drafts.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-outlook.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-replying.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-urgent.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-newmail.js"></script>

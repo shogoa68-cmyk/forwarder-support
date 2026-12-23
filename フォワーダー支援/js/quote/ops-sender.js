@@ -265,7 +265,10 @@
 
   // 🙏 お礼・了解だけのメール（2026-12・畳んで 1 行に・新着／通知に数えない）。受け口の言葉の判定（mail.ack）か AI（ai.ack）。
   //   人が決めたもの（mail.ackSet.v＝'yes'|'no'）が先。添付・急ぎ・振込先の話・別の案件の印があるものは畳まない
+  //   【やめた（2026-12 ユーザーの判断「大事なメールを見落とすと危ない」）】いつも false＝畳まない・新着／通知から外さない。
+  //   受け口（ops-mail-in）は今も mail.ack／ai.ack を記録するが、画面では使わない。window.OPS_ACK_FOLD = true で戻る（試験用）
   function isAck(ml, ai) {
+    if (root.OPS_ACK_FOLD !== true) return false;
     ml = ml || {}; ai = ai || {};
     const set = ml.ackSet && ml.ackSet.v;
     if (set === 'yes') return true;

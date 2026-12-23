@@ -139,7 +139,7 @@
     // 見出しは 1 段（2026-12・Design 62）：題／アドレス（#omcAddr）／📝 まとめ（#omcSum）／［やりとり｜🕘 履歴］（#omcTabs）／⚙（#omcCfg）／✕。
     // 狭い画面（759px まで）は ［✉］（アドレスの小窓）・［⋯］（履歴・⚙）にしまい、まとめは 2 段目の 1 行
     ov.innerHTML = '<div class="omc-box" role="dialog" aria-modal="true" aria-labelledby="omcTitle">' +
-      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small><span id="omcRef" class="o-refs"></span>' +
+      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small><span id="omcRef" class="o-refs"></span><span id="omcWho" class="omc-who" role="status" hidden></span>' +
       '<button type="button" class="opm-link omc-case" id="omcCase" data-omc="case" hidden>📂 案件を開く ›</button></span></div>' +   // 📂 案件の画面へ（2026-12）
       '<div class="omc-hpop"><div class="omc-addr" id="omcAddr"></div></div>' +
       '<div class="omc-sum" id="omcSum" hidden></div>' +   // 📝 まとめ（2026-12）
@@ -256,6 +256,7 @@
     await Promise.all([load(), ownLoad(), loadSender(), loadHist()]);
     render();
     startLive();
+    if (window.OpsReplying && S.target === target && !$('omcModal').hidden) window.OpsReplying.join(target);   // 👀 ✍ ほかのメンバーに見ている・書いていることを知らせる（2026-12）
     if (!S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(target);   // 開いた＝読んだ
   }
   function close() {
@@ -266,6 +267,7 @@
     S.compMax = false;
     if (S.draft) { attDiscard(S.draft); S.draft = null; }
     stopLive();
+    if (window.OpsReplying) window.OpsReplying.leave();
     if (S.target && !S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(S.target);   // 開いている間に届いた分も読んだことに
     if (S.target) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
     // 見積の案件なら、見積画面の「申し送り」も新しくする（発行・止める・届いたメールを反映）
@@ -414,8 +416,47 @@
       '<div class="omc-ocr-acts">' + (o.t ? '<button type="button" class="opm-link" data-omc="ocrcopy" data-id="' + esc(m.id) + '" data-i="' + i + '">📋 文字をコピー</button>' : '') + imp +
       '<small>AI が読んだ文字です。数字・日付は画像と見比べてください' + (o.by ? '（' + esc(nameOf(o.by)) + 'が読ませました）' : '') + '</small></div></details>';
   }
+  // 🖼 添付で届いた画像も本文の下に絵で出す（2026-12・ユーザーの依頼「画像付きメールに気づきにくい」）
+  //   メールソフトによっては、本文に貼った画像が inline でなく普通の添付（📎）で届き、名前しか出なかった。
+  //   署名のロゴなどの小さい画像（6KB 未満）と、同じ案件の前のメールにも付いていた画像（同じ名前の形・同じ大きさ）は出さない。
+  //   読み込んだあと縦横が小さいと分かった画像（幅 80・高さ 60 未満・面積 4 万未満）も隠す（受け口の logoLike と同じ）
+  const ATT_IMG_MIN = 6 * 1024;
+  const imgKey = f => (String(f.t || '').toLowerCase() || String(f.n || '').split('.').pop().toLowerCase()) + ':' + (+f.s || 0);
+  function seenImgs(m) {
+    const t = Date.parse(m.created_at || '') || 0, seen = new Set();
+    (S.list || []).forEach(x => {
+      if (!x || x.id === m.id || x.kind !== 'mail' || !((Date.parse(x.created_at || '') || 0) < t)) return;
+      ((x.mail || {}).files || []).forEach(f => { if (f && isImgFile(f)) seen.add(imgKey(f)); });
+    });
+    return seen;
+  }
+  // 本文の下に絵で出す「添付の画像」の番号（files の i）
+  function attImgIdx(m) {
+    if (!m || m.kind !== 'mail' || filesExpired(m)) return [];
+    // 一覧の行ごとに呼ばれるので、同じ一覧（S.list）の間は覚えておく
+    const C = S._attImg && S._attImg.l === S.list && S._attImg.n === (S.list || []).length ? S._attImg : (S._attImg = { l: S.list, n: (S.list || []).length, m: {} });
+    const fk = m.id + ':' + (((m.mail || {}).files || []).length);
+    if (C.m[fk]) return C.m[fk];
+    return (C.m[fk] = attImgIdx0(m));
+  }
+  function attImgIdx0(m) {
+    const fs = ((m.mail || {}).files || []); let seen = null;
+    return fs.map((f, i) => [f, i]).filter(([f]) => {
+      if (!f || f.inl || f.enc || !isImgFile(f) || (+f.s || 0) < ATT_IMG_MIN) return false;
+      seen = seen || seenImgs(m); return !seen.has(imgKey(f));
+    }).map(x => x[1]);
+  }
+  window.opsMailImgCount = function (files) {   // ✉ 新着・一覧の札「🖼 N」用（同じ案件の前のメールとの重なりは見ない）
+    return (files || []).filter(f => f && isImgFile(f) && !f.enc && (f.inl || (+f.s || 0) >= ATT_IMG_MIN)).length;
+  };
   function imgHtml(m, i) {
     const f = ((m.mail || {}).files || [])[i]; if (!f) return '';
+    if (!f.inl) {   // 添付の画像：押すと大きく・［🤖 AI で読む］は絵の下に（添付の一覧には出さない）
+      return '<figure class="omc-img is-att">' +
+        '<button type="button" class="omc-img-b" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '" title="' + esc(f.n) + '（押すと大きく見られます）">' +
+        '<img alt="添付の画像 ' + esc(f.n) + '" loading="lazy" data-omc-img="' + esc(f.p) + '" data-omc-att="1"' + (S.imgUrl[f.p] ? ' src="' + esc(S.imgUrl[f.p].u) + '"' : '') + '></button>' +
+        '<figcaption><small class="omc-img-n">📎 ' + esc(f.n) + '</small>' + ocrHtml(m, i, f) + '</figcaption></figure>';
+    }
     const d = Array.isArray(f.d) ? f.d : null;
     const pic = filesExpired(m)
       ? '<div class="omc-img-gone">🖼 貼られた画像（保存期間 ' + FILE_DAYS + ' 日が過ぎたため消しました）</div>'
@@ -432,8 +473,11 @@
       if (i < 0) return (b1 || '') + cidMarkOf(m) + (b2 || '');
       used.add(i); return imgHtml(m, i);
     });
-    const rest = fs.map((f, i) => (f && f.inl && !used.has(i) ? imgHtml(m, i) : '')).join('');
-    return { body: out, rest: rest ? '<div class="omc-imgs"><div class="omc-imgs-h">🖼 本文に貼られた画像</div>' + rest + '</div>' : '' };
+    const inl = fs.map((f, i) => (f && f.inl && !used.has(i) ? i : -1)).filter(i => i >= 0), att = attImgIdx(m);
+    const n = inl.length + att.length;
+    if (!n) return { body: out, rest: '' };
+    const h = !att.length ? '🖼 本文に貼られた画像' : !inl.length ? '🖼 添付の画像' : '🖼 画像';
+    return { body: out, rest: '<div class="omc-imgs"><div class="omc-imgs-h">' + h + ' <span class="omc-imgs-n">' + n + ' 枚</span></div>' + inl.concat(att).map(i => imgHtml(m, i)).join('') + '</div>' };
   }
   // 画面に出た画像の読み込み（署名つきの URL を 1 時間・まとめて作る）
   async function loadImgs() {
@@ -451,6 +495,19 @@
     need.forEach(p => { delete S.imgUrl['?' + p]; });
     root.querySelectorAll('img[data-omc-img]').forEach(im => { const u = S.imgUrl[im.dataset.omcImg]; if (u && im.getAttribute('src') !== u.u) im.src = u.u; });
   }
+  // 添付の画像が、読み込んでみたらロゴくらいの小ささだったら隠す（添付の一覧にはそのまま残る）
+  document.addEventListener('load', e => {
+    const im = e.target; if (!im || im.tagName !== 'IMG' || !im.dataset || !im.dataset.omcAtt) return;
+    const w = im.naturalWidth || 0, h = im.naturalHeight || 0;
+    if (w && h && (w < 80 || h < 60 || w * h < 40000)) {
+      const fg = im.closest('figure.omc-img'), box = fg && fg.closest('.omc-imgs');
+      if (fg) fg.hidden = true;
+      if (box) {
+        const left = box.querySelectorAll('figure.omc-img:not([hidden])').length, c = box.querySelector('.omc-imgs-n');
+        if (!left) box.hidden = true; else if (c) c.textContent = left + ' 枚';
+      }
+    }
+  }, true);
   async function imgAi(id, i) {
     const m = S.list.find(x => x.id === id), f = m && m.mail && (m.mail.files || [])[i];
     if (!m || !f) return;
@@ -546,7 +603,7 @@
       }
       const more = olMore;
       if (!ug && !teamMail(m) && !doneOf(m)) more.push(doneHtml(m));   // ✓ 対応した（急ぎのメールは急ぎの帯で）
-      if (!ackM(m) && !teamMail(m) && client()) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="ackset" data-id="' + esc(m.id) + '" data-v="yes" title="お礼・了解だけのメールとして一覧で畳み、新着・通知に数えないようにします">🙏 お礼・了解だけにする</button></div>');
+      if (window.OPS_ACK_FOLD === true && !ackM(m) && !teamMail(m) && client()) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="ackset" data-id="' + esc(m.id) + '" data-v="yes" title="お礼・了解だけのメールとして一覧で畳み、新着・通知に数えないようにします">🙏 お礼・了解だけにする</button></div>');
       if (canRole(w, m)) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="role" data-id="' + esc(m.id) + '" title="この会社が案件ごとにお客様・サブコンなど役が変わるときに、この案件での役を決めます">🎭 この案件での役を変える</button></div>');
       if (!teamMail(m) && client() && !strayNow(m) && S.pick !== m.id) more.push('<div class="omc-mv"><button type="button" class="opm-link" data-omc="spick" data-id="' + esc(m.id) + '" title="ほかの案件の話だったときに、そのチャットへ移します">🔀 別の案件へ移す</button></div>');
       acts += moreHtml(more);
@@ -555,6 +612,7 @@
     }
     if (!ug && !teamMail(m) && doneOf(m)) h += doneHtml(m);   // ✓ ○○ が対応（緑の字）
     h += olWaitHtml(m);   // ⏳ Outlook で返信中
+    h += '<div class="omc-rpl" data-rpl="' + esc(m.id) + '" role="status" hidden></div>';   // ✍ ほかのメンバーが返信中（rplPaint が入れる）
     // ⚠ 注意は 1 つの赤い箱（2026-12・Design 62）：いちばん重いものを太字で、残りは「▾ ほか N 件の注意（…）」に畳む。
     // 重い順＝振込先の変更 → 似たドメイン（名前のなりすまし・返信先のすり替え）→ 送信元の確認に失敗 → だれから届いたか分からない
     const WN = [];
@@ -1285,7 +1343,7 @@
     const lab = a => { const y = rcptKinds([a], []).list[0]; return y && y.t ? a + '（' + y.t + '）' : a; };
     const reId = fromComp ? (S.comp && S.comp.re) || '' : m ? m.id : '';
     O.open({ title, to, cc: cc.map(a => ({ a, lab: lab(a), on: true })), subject, head, lines, lang, caseAddr, needAddr: !(S.sender && typeof S.sender === 'object' && S.sender.cc_addr) && !O.addrLocal(), addr: '', appLabel, phone: !olPC() }, {
-      onGo: () => { if (reId) { O.pendSet(S.target, reId, { at: Date.now(), subj: subject }); render(); } },
+      onGo: () => { if (reId) { O.pendSet(S.target, reId, { at: Date.now(), subj: subject }); if (window.OpsReplying) window.OpsReplying.olPut(reId, subject); render(); } },
       onApp, onAddr: olSaveAddr,
     });
   }
@@ -1316,7 +1374,7 @@
     const O = window.OpsOutlook, p = O && O.pendOf(S.target, m.id); if (!p || doneOf(m)) return '';
     return '<div class="omc-olwait' + (O.late(p) ? ' is-late' : '') + '" role="note">⏳ Outlook で返信中（' + esc(dt(new Date(p.at).toISOString())) + ' に開きました）' +
       (O.late(p) ? '<span>まだ案件のアドレスに届いていません。送ったメールの CC に案件のアドレスが入っているか確かめてください。</span>' : '<span>送ったメールが案件のアドレスに届くと「✓ 対応した」になります。</span>') +
-      '<button type="button" class="opm-link" data-omc="olundo" data-id="' + esc(m.id) + '">札を外す</button></div>';
+      '<button type="button" class="opm-link" data-omc="olundo" data-id="' + esc(m.id) + '" title="Outlook で返信するのをやめたときに。ほかのメンバーの画面の「Outlook で返信中」も消えます">やめた（札を外す）</button></div>';
   }
   // 自分（または自社）から同じ件名のメールが、開いたあとに案件のアドレスへ届いていたら ✓ 対応した にする
   const OL_BUSY = new Set();
@@ -1326,13 +1384,13 @@
     O.pendList(S.target).forEach(p => {
       const m = S.list.find(x => x.id === p.id);
       if (!m) return;
-      if (doneOf(m)) { O.pendSet(S.target, p.id, null); return; }
+      if (doneOf(m)) { O.pendSet(S.target, p.id, null); if (window.OpsReplying) window.OpsReplying.olDrop(p.id); return; }
       const key = O.subjKey(p.subj);
       const hit = S.list.find(x => x.kind === 'mail' && x.id !== p.id && new Date(x.created_at).getTime() >= p.at - 120e3 &&
         (mine.includes(String((x.mail || {}).from || '').toLowerCase()) || teamMail(x)) && O.subjKey((x.mail || {}).subject) === key);
       if (!hit || OL_BUSY.has(p.id) || typeof window.opsUrgentAck !== 'function') return;
       OL_BUSY.add(p.id);
-      Promise.resolve(window.opsUrgentAck(p.id)).then(ok => { OL_BUSY.delete(p.id); if (ok) { O.pendSet(S.target, p.id, null); render(); } }, () => OL_BUSY.delete(p.id));
+      Promise.resolve(window.opsUrgentAck(p.id)).then(ok => { OL_BUSY.delete(p.id); if (ok) { O.pendSet(S.target, p.id, null); if (window.OpsReplying) window.OpsReplying.olDrop(p.id); render(); } }, () => OL_BUSY.delete(p.id));
     });
   }
   // 👥 宛先が多いメールを書いているとき（6 人以上）：アプリは 1 通 10 人まで・人数ぶんの通数になるので Outlook を勧める
@@ -1434,11 +1492,11 @@
   function filesHtml(m) {
     const ml = m.mail || {}, fs = ml.files || [], sk = ml.skipped || [];
     if (!fs.some(f => f && !f.inl) && !sk.length) return '';   // 🖼 本文に貼られた画像（inl）は本文の所に出す
-    const gone = fs.length && filesExpired(m);
+    const gone = fs.length && filesExpired(m), shown = new Set(attImgIdx(m));   // 本文の下に絵で出した画像は、［🤖 AI で読む］を絵の下に出す
     const li = ([f, i]) => gone
       ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。' + (m.kind === 'sent' ? '' : '元のメールで確かめてください') + '</small></li>'
-      : '<li class="' + (f.enc ? 'is-enc' : '') + (isImgFile(f) && f.ocr ? ' has-ocr' : '') + '"><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small>' +
-        (isImgFile(f) && m.kind === 'mail' ? ocrHtml(m, i, f) : '') +   // 🖼 添付の画像も［🤖 AI で読む］
+      : '<li class="' + (f.enc ? 'is-enc' : '') + (isImgFile(f) && f.ocr && !shown.has(i) ? ' has-ocr' : '') + '"><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small>' +
+        (isImgFile(f) && m.kind === 'mail' && !shown.has(i) ? ocrHtml(m, i, f) : '') +   // 🖼 添付の画像も［🤖 AI で読む］
         (f.enc ? '<span class="omc-f-lock" title="パスワードの付いた ZIP です（PPAP）。ダウンロードしてから、別のメールで届いたパスワードで開いてください。AI は中身を読めません。鍵付きの ZIP はウイルスの検査ができないため、心当たりが無ければ開かないでください。">🔒 鍵付き ZIP・AI は中身を読めません</span>' : '') + '</li>';
     const all = fs.map((f, i) => [f, i]).filter(x => !(x[0] && x[0].inl)), docs = all.filter(x => !isPng(x[0] && x[0].n)), pngs = all.filter(x => isPng(x[0] && x[0].n));
     // 🖼 PNG が 3 つ以上（返信を重ねたメールの署名のロゴなど）は「🖼 PNG 画像 N 個」にたたむ（押すと開く）
@@ -1729,6 +1787,7 @@
     const kind = compKind(m ? m.id : '', fwd ? 'fwd' : all);
     // 同じメールの書く欄をもう開いていれば、そのまま続ける（書いたものを作り直さない）
     if (S.comp && ckey(S.comp) === kind) { S.det = true; render(true); compFocus('.omc-ed'); return; }
+    if (m && !fwd && !force && !(await rplGuard(m.id))) return;   // ✍ ほかのメンバーが同じメールに返信中なら確かめる（2026-12）
     // 📝 別のメールの下書き（書いている途中・残したもの・この端末に残したもの）があるときは、黙って消さずに確かめる（2026-12）
     if (!force) {
       const sv0 = S.target ? draftsRead()[S.target] : null;
@@ -2202,14 +2261,17 @@
     }
     if (S._dr && S._dr.id === m.id) { st = tag('draft', '📝 下書き', 'このメールへの書きかけの下書きがあります'); cls += ' has-draft'; }
     const clip = (ml.files || []).some(f => f && f.enc) ? ' <span class="omc-ix-clip is-enc" title="鍵付き ZIP の添付あり（AI は中身を読めません）" aria-label="鍵付き ZIP の添付あり">🔒📎</span>'
-      : (ml.files || []).some(f => f && !f.inl) ? ' <span class="omc-ix-clip" title="添付あり" aria-label="添付あり">📎</span>'
-      : (ml.files || []).length ? ' <span class="omc-ix-clip" title="本文に画像あり" aria-label="本文に画像あり">🖼</span>' : '';
+      : (ml.files || []).some(f => f && !f.inl && !isImgFile(f)) ? ' <span class="omc-ix-clip" title="添付あり" aria-label="添付あり">📎</span>' : '';
+    // 🖼 画像の札（本文に貼られた画像＋添付の画像・ロゴくらいの小さい画像と前のメールと同じ画像は数えない・2026-12）
+    const nImg = (ml.files || []).filter(f => f && f.inl).length + attImgIdx(m).length;
+    const imgTag = nImg ? ' <span class="omc-ix-img" title="画像 ' + nImg + ' 枚" aria-label="画像 ' + nImg + ' 枚">🖼 ' + nImg + '</span>'
+      : (ml.files || []).some(f => f && !f.inl && isImgFile(f)) && !clip ? ' <span class="omc-ix-clip" title="添付あり" aria-label="添付あり">📎</span>' : '';
     if (isNew) cls += ' is-new';
     if (sel) cls += ' is-sel';
     return '<button type="button" class="' + cls + '" role="listitem" data-omc="sel" data-id="' + esc(m.id) + '" aria-current="' + (sel ? 'true' : 'false') + '">' +
       '<span class="omc-ix-dot" aria-hidden="true"></span>' + av +
-      '<span class="omc-ix-r1"><span class="omc-ix-who">' + who + '</span>' + st + '<time class="omc-ix-t">' + esc(tShort(ml.date || m.created_at)) + '</time></span>' +
-      (m.kind !== 'note' ? '<span class="omc-ix-sub">' + esc(sub || '（件名なし）') + clip + '</span>' : '') +
+      '<span class="omc-ix-r1"><span class="omc-ix-who">' + who + '</span>' + st + (m.kind === 'mail' ? '<span class="omc-ix-rpl" data-rpl-ix="' + esc(m.id) + '" hidden></span>' : '') + '<time class="omc-ix-t">' + esc(tShort(ml.date || m.created_at)) + '</time></span>' +
+      (m.kind !== 'note' ? '<span class="omc-ix-sub">' + esc(sub || '（件名なし）') + clip + imgTag + '</span>' : '') +
       '<span class="omc-ix-pv">' + party + '<span class="omc-ix-pvt">' + esc(firstLine(m.body)) + '</span></span></button>';
   }
   const selLi = () => S.sel ? $('omcList').querySelector('.omc-m[data-id="' + (window.CSS && CSS.escape ? CSS.escape(S.sel) : S.sel) + '"]') : null;
@@ -2279,6 +2341,7 @@
     { const se = $('omcSides'); if (se) { se.innerHTML = isHist ? '' : sideBar; se.hidden = isHist || !sideBar; } }
     { const nb = $('omcNewBtn'); if (nb) { nb.hidden = !canSend() || mode === 'err' || mode === 'load' || isHist; const pc = olPC(); nb.textContent = pc ? '✉ 新規（Outlook）' : '✉ 新規'; nb.title = pc ? 'Outlook で新しいメールを書きます（CC に案件のアドレスが入ります）' : '社外へ新しいメールを書きます'; } }
     olCheck();
+    rplMine();
     const read = mode === 'read', two = mode !== 'err' && mode !== 'hist';
     if (!read) S.det = false;
     const comp = !!(S.comp && canSend());
@@ -2321,6 +2384,46 @@
     $('omcIn').disabled = !sendOk; $('omcSend').querySelector('[data-omc="send"]').disabled = !sendOk || S.busy;
     renderComp();
     loadImgs();   // 🖼 本文に貼られた画像
+    rplPaint();   // 👀 ✍ ほかのメンバー
+  }
+  // ---- 👀 ✍ 返信中の人をほかのメンバーに知らせる（2026-12・js/quote/ops-replying.js）----
+  // 自分がアプリで書いているもの（新しいメール・どのメールへの返信か）を知らせる。転送は「新しいメール」と同じ扱い
+  function rplMine() {
+    const RP = window.OpsReplying; if (!RP) return;
+    RP.setMine(S.comp && canSend() ? (S.comp.re || 'new') : '');
+  }
+  const hm = t => { const d = new Date(t); if (isNaN(d)) return ''; return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  function rplLine(x, raw) {
+    const san = n => (raw ? String(n || '') : esc(n)) + 'さん';
+    return x.via === 'outlook' ? '✉ ' + san(x.name) + 'が Outlook で返信中' + (hm(x.at) ? '（' + hm(x.at) + '〜）' : '') : '✍ ' + san(x.name) + 'が返信を書いています';
+  }
+  function rplPaint() {
+    const RP = window.OpsReplying, root = $('omcModal'); if (!RP || !root || root.hidden) return;
+    const busy = !S.loading && !S.err && !S.missing;
+    // 見出し：👀 見ている人・✍ 新しいメールを書いている人
+    { const w = $('omcWho'), oth = busy ? RP.others() : [], nw = oth.filter(p => p.comp === 'new');
+      let t = '';
+      const san = n => esc(n) + 'さん';
+      if (oth.length) t = '<span class="omc-who-see" title="' + esc(oth.map(p => p.name).join('、')) + ' もこのチャットを開いています">👀 ' + oth.map(p => san(p.name)).join('・') + 'も見ています</span>';
+      if (nw.length) t += '<span class="omc-who-new">✍ ' + nw.map(p => san(p.name)).join('・') + 'が新しいメールを書いています</span>';
+      if (w) { w.innerHTML = t; w.hidden = !t; } }
+    // メールごと：✍ アプリで書いている／✉ Outlook で返信中（対応済みのメールには出さない）
+    root.querySelectorAll('[data-rpl],[data-rpl-ix]').forEach(el => {
+      const id = el.dataset.rpl || el.dataset.rplIx, m = S.list.find(x => x.id === id);
+      const l = busy && m && !doneOf(m) ? RP.replyingTo(id) : [];
+      if (el.dataset.rpl) { el.innerHTML = l.map(x => '<span class="omc-rpl-i is-' + x.via + '">' + rplLine(x) + '</span>').join(''); el.hidden = !l.length; }
+      else { el.textContent = l.length ? (l.some(x => x.via === 'app') ? '✍' : '✉') + ' 返信中' : ''; el.title = l.map(x => x.name + 'さん（' + (x.via === 'outlook' ? 'Outlook' : 'アプリ') + '）').join('、'); el.hidden = !l.length; }
+    });
+  }
+  if (window.OpsReplying) window.OpsReplying.onChange(rplPaint);
+  // 同じメールに返信しようとしたとき、ほかのメンバーが返信中なら確かめる（止めはしない）
+  async function rplGuard(id) {
+    const RP = window.OpsReplying, m = id ? S.list.find(x => x.id === id) : null;
+    if (!RP || !m || doneOf(m)) return true;
+    const l = RP.replyingTo(id); if (!l.length) return true;
+    const who = l.map(x => x.name + 'さん').filter((v, i, a) => a.indexOf(v) === i).join('・');
+    const lines = l.map(x => rplLine(x, true)).concat(['同じメールに二重に返信しないよう、声をかけてから進めると安心です。急ぎなら、このまま続けられます。']);
+    return typeof window.uiConfirm === 'function' ? !!(await window.uiConfirm({ title: who + 'が返信中です。続けますか？', lines, okLabel: '続けて返信する' })) : window.confirm(who + 'が返信中です。続けますか？');
   }
   // ---- 操作 ----
   async function issue() {
@@ -2470,9 +2573,9 @@
     else if (a === 'regsave') regSave(b.dataset.id);
     else if (a === 'quote') { S.open[b.dataset.id] = !S.open[b.dataset.id]; render(); }
     else if (a === 'compose') { if (olPC() && canSend()) olOpen(''); else startComp(''); }
-    else if (a === 'olreply') olOpen(b.dataset.id);
+    else if (a === 'olreply') { const id = b.dataset.id; rplGuard(id).then(ok => { if (ok) olOpen(id); }); }
     else if (a === 'olcomp') olOpen(S.comp && (S.comp.re || ''), true);
-    else if (a === 'olundo') { if (window.OpsOutlook) window.OpsOutlook.pendSet(S.target, b.dataset.id, null); render(); }
+    else if (a === 'olundo') { if (window.OpsOutlook) window.OpsOutlook.pendSet(S.target, b.dataset.id, null); if (window.OpsReplying) window.OpsReplying.olDrop(b.dataset.id); render(); }
     else if (a === 'sel') selectItem(b.dataset.id);
     else if (a === 'back') { S.det = false; render(); }
     else if (a === 'prev') moveSel(-1);
