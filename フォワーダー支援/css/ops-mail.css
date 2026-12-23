@@ -966,3 +966,14 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 @media (max-width: 600px) {
   .omc-img-b img { max-width: 100%; max-height: 300px; }
 }
+
+/* 🖼 画像付きのメールに気づきやすく（2026-12）：添付で届いた画像も本文の下に絵で・一覧と ✉ 新着に「🖼 N」の札 */
+.omc-imgs-n { font-weight: 400; color: var(--omc-ink-3, #6c757d); margin-left: 4px; }
+.omc-img.is-att .omc-img-b img { max-height: 240px; width: auto; }
+.omc-img-n { display: block; font-size: 11px; color: var(--omc-ink-3, #6c757d); overflow-wrap: anywhere; }
+.omc-ix-img, .onew-img { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 9px; background: #e8f1fb; color: #1d5fa8; font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; vertical-align: 1px; }
+.omc-imgs { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.omc-imgs > .omc-imgs-h { flex: 0 0 100%; }
+.omc-imgs > .omc-img { margin: 0; min-width: 0; }
+.omc-imgs > .omc-img.is-att { max-width: min(100%, 320px); }
+.omc-imgs [hidden], .omc-imgs[hidden] { display: none !important; }

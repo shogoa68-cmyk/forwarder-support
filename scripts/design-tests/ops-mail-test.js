@@ -1289,7 +1289,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       N('N1', 'q:B1', 'yamada@cust.jp', ago(60)),
       N('N3', 'q:B2', 'sato@cust.jp', ago(45)),
       N('N4', 'q:B1', 'tanaka@x.com', ago(40)),
-      N('N2', 'q:B1', 'ito@cust.jp', ago(30)),
+      N('N2', 'q:B1', 'ito@cust.jp', ago(30), { mail: { from: 'ito@cust.jp', name: '差出人N2', subject: '件名N2', date: ago(30), known: true, files: [{ n: 'image001.png', s: 72000, t: 'image/png' }, { n: 'logo.png', s: 900, t: 'image/png' }] } }),
       N('N8', 'q:B1', 'kimura@cust.jp', ago(20), { handled: { by: 'tanaka@x.com', at: ago(10), how: 'reply' } }),
     ];
     const A = await open({ oc });
@@ -1304,6 +1304,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await C('#hdrNewMailBtn'); await P.waitForTimeout(400);
     const pop = await T('#onewPop');
     ok('新着：一覧は案件ごと（通数・最新の件名と差出人・［チャットで開く］）', /2 通/.test(pop || '') && /件名N2/.test(pop || '') && /差出人N2/.test(pop || '') && /1 通/.test(pop || '') && /件名N3/.test(pop || '') && !/件名N4|件名N5/.test(pop || '') && (await P.$$('#onewPop .onew-i')).length === 2, pop);
+    ok('新着：画像付きのメールは件名の後ろに「🖼 1」（ロゴくらいの小さい画像は数えない）', (await T('#onewPop .onew-i[data-t="q:B1"] .onew-img')) === '🖼 1' && !(await P.$('#onewPop .onew-i[data-t="q:B2"] .onew-img')), await T('#onewPop .onew-i[data-t="q:B1"]'));
     ok('新着：通知は［急ぎだけ］が既定', await P.evaluate(() => document.querySelector('#onewPop [data-onew-a="mode"][data-v="urgent"]').getAttribute('aria-pressed') === 'true'));
     await C('#onewPop .onew-i[data-t="q:B1"] [data-onew-a="open"]'); await P.waitForTimeout(1500);
     ok('新着：チャットに「ここから上が新しいメール（2 通）」の線（いちばん古い新着の下）', await P.evaluate(() => { const l = document.querySelector('#omcList .omc-newline'); return !!l && /2 通/.test(l.textContent) && l.previousElementSibling && l.previousElementSibling.dataset.id === 'N1'; }), await T('#omcList .omc-newline'));
