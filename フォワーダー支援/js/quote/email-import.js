@@ -120,7 +120,7 @@
   const _POST_WORD_UNIT_RE = /^\s+(W\/M|R\/T|RT|CBM|M3|TEU|FEU)\s*\.?\s*$/i;
   // 金額の直前に表の単位の列だけが残った「SEAL FEE Container JPY 3,000」「保管料 台 JPY 12,000」。
   //  品名にもなりうる語（Container・Shipment・Truck）は、品名が 2 語以上残るときだけ単位にする
-  const _PRE_UNITCOL_RE  = /(?:^|\s)(CNTRS?|CTNRS?|VANS?|B\/L|BL|HAWB|MAWB|HBL|MBL|AWB|SHPT|HOURS?|HRS?|件|台|葉|枚|本|Containers?|Shipments?|Trucks?)\s*$/i;
+  const _PRE_UNITCOL_RE  = /(?:^|\s)(CNTRS?|CTNRS?|VANS?|B\/L|BL|HAWB|MAWB|HBL|MBL|AWB|SHPT|R\/T|RT|HOURS?|HRS?|時間|回|件|台|葉|枚|本|Containers?|Shipments?|Trucks?)\s*$/i;
   const _UNITCOL_WEAK_RE = /^(?:containers?|shipments?|trucks?)$/i;
   // 単位の列が「RT/日」「CBM/月」のように期間つきのとき（「保管料 RT/日 JPY 300」）は 1 つの単位にする
   const _PRE_UNITCOL2_RE = /(?:^|\s)((?:R\/T|RT|CBM|M3|KGS?|台|件|個|PLT)\s*\/\s*(?:日|DAY|週|WEEK|月|MONTH|期|年))\s*$/i;
@@ -229,6 +229,7 @@
         if (toks.length !== 1) return;
         const pt = post.replace(/^[-－ー—]+(?=\s|$)/, '');
         if (!/[A-Za-z\u3040-\u30ff\u4e00-\u9fff]/.test(pt) || /^\s*[\d(（]/.test(pt)) return;
+        if (_TRAIL_X_RE.test(pt)) return;   // 「x 2」「× 3台」は数量なので備考に回さない
         const n = pt.replace(/^[\s\/／:：,，、]+|[\s\/／:：,，、]+$/g, '').replace(/\s+/g, ' ').trim();
         if (!n) return;
         perNote = perNote ? perNote + ' / ' + n : n;
@@ -259,6 +260,7 @@
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
+        if (!_POST_WORD_UNIT_RE.test(post)) takePost();
       }
       else if (!sm && (sm = pre.match(_PRE_SIZE2_RE)) && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
@@ -283,9 +285,10 @@
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
         takePost();
       }
-      // 「Seal Fee Per Pieces JPY 2,000」：金額の直前の「Per ○○」（○○が単位の一覧に無い英字の語）も単位にする（品名が残るときだけ）
-      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(/(?:^|\s)(per\s+([A-Za-z]{2,15}))\s*$/i))
-        && /[A-Za-z぀-ヿ一-鿿]/.test(pre.slice(0, sm.index)) && !new RegExp('^' + _UNIT_SRC + '$', 'i').test(sm[2])) {
+      // 「Seal Fee Per Pieces JPY 2,000」：金額の直前の「Per ○○」（○○は英字の語・B/L）も単位にする（品名が残るときだけ・後ろの文は備考へ）
+      //  単位の一覧にある語は、その前に別の「per ○○」（「per CBM per day」）が無いときだけ
+      else if (!_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && (sm = pre.match(/(?:^|\s)(per\s+(B\/L|[A-Za-z]{2,15}))\s*$/i))
+        && /[A-Za-z぀-ヿ一-鿿]/.test(pre.slice(0, sm.index)) && (!new RegExp('^' + _UNIT_SRC + '$', 'i').test(sm[2]) || !_PER_RE.test(pre.slice(0, sm.index)))) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
         preUnit = sm[2];
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);

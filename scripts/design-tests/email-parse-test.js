@@ -237,4 +237,21 @@ chk("数量 1 の「品名 1 単位 通貨 単価 [注記]」は単位を分け�
 r = p("Sample Surcharge H 40' DC/TK USD 60 ZONE1, AB, Per Container, 2026/12/1-12/31\nSample Surcharge I 20' DC/TK USD 15");
 chk("金額の直前の「40' DC/TK」と後ろの文の「Per Container」も、サイズを単位にして後ろの文は備考へ",
   its(r).length === 2 && its(r)[0].name === 'Sample Surcharge H' && its(r)[0].unit === "40'DC/TK" && its(r)[0].price === 60 && /ZONE1, AB/.test(its(r)[0].note) && !/Per Container/i.test(its(r)[0].note), its(r));
+r = p("サンプル立会 時間 JPY 4,000\nサンプル点検料 回 JPY 12,000\nサンプル詰料 RT JPY 3,500 必要時\nサンプル保管 3 回 JPY 9,000");
+chk("金額の直前の単位の列が「時間」「回」「RT」の行も、その語を単位にする（「3 回」のように数量が付く行は従来どおり変えない）",
+  its(r).length === 4 && its(r)[0].name === 'サンプル立会' && its(r)[0].unit === '時間' && its(r)[0].price === 4000
+  && its(r)[1].name === 'サンプル点検料' && its(r)[1].unit === '回' && its(r)[1].price === 12000
+  && its(r)[2].name === 'サンプル詰料' && its(r)[2].unit === 'RT' && its(r)[2].price === 3500 && /必要時/.test(its(r)[2].note)
+  && its(r)[3].name === 'サンプル保管 3 回' && its(r)[3].unit === '' && its(r)[3].price === 9000, its(r));
+r = p("SAMPLE - TESTPORT 20'DC USD 2,500 Route X1 / CY-CY / Expiry 2026/12/31\nSample Rate 40’ EUR 1,800 up to 20 tons\nSample Freight 40' USD 1,200 x 2\nSample Freight 20' USD 900");
+chk("金額の直前のサイズ（20'DC・40’）のあとに文が続く行は、文を品名に残さず備考へ（「x 2」は数量のまま）",
+  its(r).length === 4 && its(r)[0].name === 'SAMPLE - TESTPORT' && its(r)[0].unit === "20'DC" && its(r)[0].price === 2500 && /Route X1 \/ CY-CY/.test(its(r)[0].note)
+  && its(r)[1].name === 'Sample Rate' && its(r)[1].unit === "40'" && its(r)[1].price === 1800 && /up to 20 tons/.test(its(r)[1].note)
+  && its(r)[2].name === 'Sample Freight' && its(r)[2].qty === 2 && its(r)[2].unit === "40'" && its(r)[2].price === 1200 && !its(r)[2].note
+  && its(r)[3].name === 'Sample Freight' && its(r)[3].unit === "20'" && !its(r)[3].note, its(r));
+r = p("Sample Manifest Charge Per BL USD 35 AB, Master B/L\nSample Doc Fee Per B/L JPY 5,000 CD, Effective 2026/1/1\nSample Storage per CBM per day USD 5");
+chk("金額の直前の「Per BL」「Per B/L」（既知の単位）のあとに文が続く行も、文は備考へ（「per CBM per day」は従来どおり）",
+  its(r).length === 3 && its(r)[0].name === 'Sample Manifest Charge' && its(r)[0].unit === 'BL' && its(r)[0].price === 35 && /AB, Master B\/L/.test(its(r)[0].note)
+  && its(r)[1].name === 'Sample Doc Fee' && its(r)[1].unit === 'B/L' && its(r)[1].price === 5000 && /Effective/.test(its(r)[1].note)
+  && its(r)[2].unit === 'CBM', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
