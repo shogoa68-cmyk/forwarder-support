@@ -2069,6 +2069,14 @@
     return v;
   };
 
+  // 📈 傾向（js/stats-trend.js）に、受注分析と同じ「数字を押すと案件の一覧」と受注率の決まりを貸す
+  window._statsTrendApi = {
+    drill: (list, title) => _wrNum(list, 'all', title),
+    drillReset: () => { _wrDrill = []; },
+    isSent: s => _isSent(s),
+    firstPresented: f => _firstPresentedOf(f),
+  };
+
   window.statsWrSet = function (key, val) {
     _wr[key] = val; _listLimit = {};
     _renderWinRate();
@@ -4491,6 +4499,7 @@
     else if (id === 'alias')    _renderAlias();
     else if (id === 'data')     _renderData();
     else if (id === 'kpi')      _renderKpi();
+    else if (id === 'trend' && typeof window.statsRenderTrend === 'function') window.statsRenderTrend();
   }
 
   // === サブタブ切替 ===
@@ -4534,6 +4543,7 @@
     // どれも選択されない状態にならないよう、先頭のサブタブへ退避する。
     if (!document.getElementById('statsTabBtn-' + paneId) && !document.getElementById('statsPane-' + paneId)) paneId = 'winrate';
     _listLimit = {};
+    document.getElementById('tab-stats')?.classList.toggle('stats-on-trend', paneId === 'trend');   // 📈 傾向は自分の期間を持つので、上の「期間」を隠す
     document.querySelectorAll('#tab-stats .stats-tab-btn').forEach(b => {
       b.classList.remove('is-active');
       b.setAttribute('aria-selected', 'false');
@@ -4565,6 +4575,7 @@
     else if (paneId === 'data')     _renderData();
     else if (paneId === 'kpi')      _renderKpi();
     else if (paneId === 'schedrel') _renderSchedRel();
+    else if (paneId === 'trend' && typeof window.statsRenderTrend === 'function') window.statsRenderTrend();
   }
   // 🚢 船会社のスケジュール遵守率（2026-12）：中身は js/quote/ops-sched-rel.js（進行管理と一緒にあとから読む組 ops）
   function _renderSchedRel() {

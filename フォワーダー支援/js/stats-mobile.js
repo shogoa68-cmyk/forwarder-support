@@ -12,6 +12,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const GROUPS = [
     ['名寄せ', [['sv', 'サブコン'], ['carrier', 'キャリア'], ['customer', 'お客様'], ['nm', '品名'], ['un', '単位'], ['charges', 'チャージ']]],
+    ['傾向', [['trend', '傾向（期間・国・品物）']]],
     ['分析', [['svport', 'サブコン×港'], ['custitem', 'お客様×品名'], ['ledger', '明細台帳'], ['margindiff', 'マージンばらつき'], ['winrate', '受注分析'], ['pattern', 'パターン別']]],
     ['指標', [['data', 'データ'], ['kpi', 'KPI'], ['schedrel', '船会社の遵守率']]],
   ];
