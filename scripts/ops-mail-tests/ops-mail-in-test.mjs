@@ -704,6 +704,19 @@ else {
     ok(!db.objects.some((o) => o.p === 'q_B1/k/2_logo.png') && kr.mail.files[1].gone === 1 && !kr.mail.files[0].gone && kr.files_gone === true, '📌 札：同じメールの札の無い添付は消して gone の印', JSON.stringify(kr));
     ok(!db.objects.some((o) => o.p === 'q_B1/k/1_bl.pdf') && ur.mail.files[0].gone === 1 && !db.ops_mail_docs.some((d) => d.id === 'd2') && db.ops_mail_docs.some((d) => d.id === 'd1'), '📌 札：外した札（removed_at）のファイルを消し、札の行も消す', JSON.stringify(db.ops_mail_docs));
     ok(!logs.some((l) => /mail_purge_failed|mail_unkeep_failed/.test(l)), '📌 札：片付けの失敗なし', logs.filter((l) => /fail/.test(l)).join('\n'));
+    // 🚚 移し替えてから MOVED_DAYS 日を過ぎた書類はアプリのファイルを消し、purged_at（札の行は残す）。日の浅いものは残す
+    db.objects.push({ p: 'q_B1/k/9_a.pdf' }, { p: 'q_B1/k/9_b.pdf' });
+    const mr = { id: 'mv1', target: 'q:B1', kind: 'mail', body: 'x', created_at: new Date(Date.now() - 40 * 86400000).toISOString(), files_gone: true,
+      mail: { files: [{ n: 'a.pdf', s: 1, p: 'q_B1/k/9_a.pdf' }, { n: 'b.pdf', s: 1, p: 'q_B1/k/9_b.pdf' }] } };
+    db.ops_chat.push(mr);
+    db.ops_mail_docs.push({ id: 'm1', chat_id: 'mv1', fidx: 0, label: 'B/L', removed_at: null, purged_at: null, moved_at: new Date(Date.now() - (L.MOVED_DAYS + 1) * 86400000).toISOString() },
+      { id: 'm2', chat_id: 'mv1', fidx: 1, label: 'A/N', removed_at: null, purged_at: null, moved_at: new Date(Date.now() - 86400000).toISOString() });
+    await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp', mid: 'm24', text: 'さらに 1 通' }) });
+    const m1 = db.ops_mail_docs.find((d) => d.id === 'm1'), m2 = db.ops_mail_docs.find((d) => d.id === 'm2');
+    ok(L.MOVED_DAYS === 7, '🚚 移し替え：アプリから消すのは 7 日後（ユーザーの選択）');
+    ok(!db.objects.some((o) => o.p === 'q_B1/k/9_a.pdf') && mr.mail.files[0].gone === 1 && m1 && m1.purged_at, '🚚 移し替え：日数を過ぎたらファイルを消し purged_at（札の行は残す）', JSON.stringify(m1));
+    ok(db.objects.some((o) => o.p === 'q_B1/k/9_b.pdf') && !mr.mail.files[1].gone && m2 && !m2.purged_at, '🚚 移し替え：日数の前は残す');
+    db.ops_chat.splice(db.ops_chat.indexOf(mr), 1);
     db.ops_chat.splice(db.ops_chat.indexOf(kr), 1); db.ops_chat.splice(db.ops_chat.indexOf(ur), 1); delete db.ops_mail_docs;
   }
 

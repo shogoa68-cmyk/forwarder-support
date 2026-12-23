@@ -22,6 +22,24 @@
   const FILE_DAYS = 7;   // 札の無い添付を残す日数（ops-mail-in の ATTACH_DAYS と同じ）
   const MAXLEN = 20, REFLEN = 40, NOTELEN = 100;
   const BUCKET = 'ops-mail';
+  const MOVED_DAYS = 7;   // 🚚 移し替えてからアプリのファイルを消すまでの日数（ops-mail-in の MOVED_DAYS と同じ）
+  const DCOLS = 'id,chat_id,fidx,label,ref,note,name,size,path,mail_at,removed_at,moved_at,moved_by,moved_to,purged_at,created_by,created_at,updated_at';
+  const nameOf = e => (e && typeof window.cloudNameFor === 'function') ? (window.cloudNameFor(e) || e) : (e || '');
+  const TO_KEY = 'opsDocsMovedTo_v1';   // 最後に入れた移し先（この端末）
+  const lastTo = () => { try { return localStorage.getItem(TO_KEY) || ''; } catch (e) { return ''; } };
+  // 🚚 移し替えの札（まだ／済み・だれが・いつ・どこへ）
+  function moveHtml(d, opt) {
+    opt = opt || {};
+    if (!d) return '';
+    if (!d.moved_at) return '<span class="odoc-mv is-todo" title="社内サーバーなど所定の場所へ、まだ移していません">🚚 まだ移し替えていない</span>' +
+      (canWrite() && !opt.noBtn ? (srvOn() ? ' <button type="button" class="opm-btn opm-btn-pri odoc-mv-btn" data-odoc="srvsave" data-ids="' + esc(d.id) + '" title="' + esc(srvName() + 'のフォルダへ保存して、「移し替えた」にします') + '">💾 ' + esc(srvName()) + 'へ保存</button>' : '') +
+        ' <button type="button" class="opm-btn odoc-mv-btn" data-odoc="move" data-ids="' + esc(d.id) + '">✓ 移し替えた</button>' : '');
+    const left = Math.max(0, Math.ceil((Date.parse(d.moved_at) + MOVED_DAYS * 864e5 - Date.now()) / 864e5));
+    return '<span class="odoc-mv is-done" title="' + esc('移した人：' + nameOf(d.moved_by) + '・' + dShort(d.moved_at) + (d.moved_to ? '・移し先：' + d.moved_to : '')) + '">✓ 移し替え済み</span>' +
+      '<small class="odoc-mv-who">' + esc(nameOf(d.moved_by)) + '・' + esc(dShort(d.moved_at)) + (d.moved_to ? '・<span class="odoc-mv-to">' + esc(d.moved_to) + '</span>' : '') +
+      (d.purged_at ? '・アプリのファイルは消しました' : '・アプリのファイルはあと ' + left + ' 日で消えます') + '</small>' +
+      (canWrite() && !opt.noBtn && !d.purged_at ? ' <button type="button" class="opm-link odoc-mv-undo" data-odoc="unmove" data-id="' + esc(d.id) + '">まだに戻す</button>' : '');
+  }
 
   // 札の種類（並べる順）。ファイル名の決まり（re）は上から順に見て、最初に合ったものを候補にする
   const KINDS = [
@@ -56,12 +74,13 @@
   const changed = () => { try { document.dispatchEvent(new CustomEvent('opsdocs')); } catch (e) { /* 古いブラウザ */ } };
   async function load(ids, force) {
     const c = client(); if (!c) return;
+    loadCfg();   // 💾 社内サーバーへ保存の設定（待たない）
     const need = (ids || []).filter(id => id && (force || !st.loaded.has(id)));
     if (!need.length) return;
     for (let k = 0; k < need.length; k += 150) {
       const part = need.slice(k, k + 150);
       try {
-        const { data, error } = await c.from('ops_mail_docs').select('id,chat_id,fidx,label,ref,note,name,size,path,mail_at,removed_at,created_by,created_at,updated_at').in('chat_id', part).limit(3000);
+        const { data, error } = await c.from('ops_mail_docs').select(DCOLS).in('chat_id', part).limit(3000);
         if (error) { if (isMissing(error)) st.missing = true; return; }
         st.missing = false;
         part.forEach(id => { st.loaded.add(id); for (const kk of Array.from(st.by.keys())) if (kk.indexOf(id + ':') === 0) st.by.delete(kk); });
@@ -80,6 +99,11 @@
     if (m.files_gone) return true;
     const t = Date.parse(m.created_at || '');
     return !!(t && Date.now() - t > FILE_DAYS * 864e5);
+  }
+  // 移し替えて消したファイルの説明（ops-mail.js の消えた添付の行に出す）
+  function goneNote(m, i) {
+    const d = m && of(m.id, i);
+    return d && d.purged_at ? '移し替え済みのため、アプリのファイルは消しました（' + nameOf(d.moved_by) + (d.moved_to ? '・移し先：' + d.moved_to : '') + '）' : '';
   }
   const daysLeft = m => { const t = Date.parse(m.created_at || ''); return t ? Math.max(0, Math.ceil((t + FILE_DAYS * 864e5 - Date.now()) / 864e5)) : FILE_DAYS; };
 
@@ -112,7 +136,9 @@
     if (d) {
       const vv = versions(caseRows(list)).ver.get(d.id);
       return '<span class="odoc-tagw"><button type="button" class="odoc-chip is-kept" data-odoc="edit" data-id="' + esc(m.id) + '" data-i="' + i + '"' + (w ? '' : ' disabled') + ' title="札を付けた書類は 7 日で消えずに残ります' + (w ? '（押すと直せます）' : '') + '">📌 ' + icOf(d.label) + ' ' + esc(d.label) + (d.ref ? ' ' + esc(d.ref) : '') +
-        (vv && vv.n > 1 ? ' <b>第' + vv.v + '版' + (vv.latest ? '・最新' : '') + '</b>' : '') + '</button>' + (d.note ? '<small class="odoc-note">' + esc(d.note) + '</small>' : '') + '</span>';
+        (vv && vv.n > 1 ? ' <b>第' + vv.v + '版' + (vv.latest ? '・最新' : '') + '</b>' : '') + '</button>' +
+        (d.moved_at ? '<span class="odoc-mv is-done is-mini" title="' + esc('移し替え済み：' + nameOf(d.moved_by) + '・' + dShort(d.moved_at) + (d.moved_to ? '・' + d.moved_to : '')) + '">✓ 移し替え済み</span>' : '<span class="odoc-mv is-todo is-mini" title="社内サーバーなど所定の場所へ、まだ移していません（［📎 書類］で「移し替えた」にできます）">🚚 まだ</span>') +
+        (d.note ? '<small class="odoc-note">' + esc(d.note) + '</small>' : '') + '</span>';
     }
     if (!w || gone(m, i)) return '';
     const sg = suggest(f.n, f.t);
@@ -125,6 +151,7 @@
     ctx = ctx || {};
     if (st.missing) return '<p class="omc-empty">書類の札の表がまだありません（管理者が docs/sql/ops-mail.sql の ⑰ を実行すると使えます）。それまで添付は 7 日で消えます。</p>';
     const rows = caseRows(list), V = versions(rows), w = canWrite();
+    st.caseTarget = ctx.target || '';
     // 札の無いファイル（本文に貼られた画像は除く）
     const free = [], lost = [];
     (list || []).slice().reverse().forEach(m => {
@@ -137,6 +164,13 @@
       '<button type="button" class="opm-btn odoc-all-btn" data-odoc="search">🔎 ほかの案件もさがす</button></div>';
     if (labels.length > 1) h += '<div class="odoc-chips" role="group" aria-label="札で絞り込む"><button type="button" class="odoc-fchip is-on" data-odoc="filter" data-l="">すべて <b>' + rows.length + '</b></button>' +
       labels.map(l => '<button type="button" class="odoc-fchip" data-odoc="filter" data-l="' + esc(l) + '">' + icOf(l) + ' ' + esc(l) + ' <b>' + rows.filter(r => r.label === l).length + '</b></button>').join('') + '</div>';
+    const todo = rows.filter(r => !r.moved_at);
+    if (rows.length) h += '<div class="odoc-mvbar' + (todo.length ? ' is-todo' : ' is-done') + '">' + (todo.length
+      ? '🚚 社内サーバーなどへ<b>まだ移し替えていない書類 ' + todo.length + ' 件</b>' + (w && srvOn() ? '<button type="button" class="opm-btn opm-btn-pri odoc-mv-btn" data-odoc="srvsave" data-ids="' + esc(todo.map(r => r.id).join(',')) + '">💾 ' + todo.length + ' 件を' + esc(srvName()) + 'へ保存</button>' : '') +
+        (w ? '<button type="button" class="opm-btn odoc-mv-btn" data-odoc="move" data-ids="' + esc(todo.map(r => r.id).join(',')) + '">✓ ' + todo.length + ' 件をまとめて移し替えた</button>' : '') +
+        '<label class="odoc-todo-only"><input type="checkbox" data-odoc="todo"> まだのものだけ</label>'
+      : '✓ 残している書類は、すべて移し替え済みです') + '<small>移し替えた書類は ' + MOVED_DAYS + ' 日でアプリから消えます（記録は残ります）' +
+        (isAdmin() ? ' ・ <button type="button" class="opm-link" data-odoc="srvcfg">⚙ 移し先の設定</button>' : '') + '</small></div>';
     h += '<section class="odoc-sec"><h4>📌 残している書類 <small>' + rows.length + ' 件・7 日で消えません</small></h4>';
     if (!rows.length) h += '<p class="odoc-empty">まだありません。下の「札のないファイル」の［🏷］や候補を押すと、書類として残せます。</p>';
     else {
@@ -149,10 +183,11 @@
           g.slice().reverse().map(r => {
             const vv = V.ver.get(r.id), m = r._m, ml = m.mail || {}, f = r._f;
             const txt = (s + ' ' + f.n + ' ' + (r.note || '') + ' ' + (ml.name || '') + ' ' + (ml.from || '') + ' ' + (ml.subject || '')).toLowerCase();
-            return '<li class="odoc-v' + (vv.latest ? ' is-latest' : '') + '" data-s="' + esc(txt) + '"><span class="odoc-vn">' + (g.length > 1 ? '第' + vv.v + '版' : '') + (vv.latest && g.length > 1 ? '<em>最新</em>' : '') + '</span>' +
-              '<div class="odoc-vb"><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + r._i + '">📎 ' + esc(f.n) + '</button> <small>' + fmtSize(+f.s || 0) + '</small>' +
+            return '<li class="odoc-v' + (vv.latest ? ' is-latest' : '') + (r.moved_at ? ' is-moved' : ' is-todo') + '" data-s="' + esc(txt) + '"><span class="odoc-vn">' + (g.length > 1 ? '第' + vv.v + '版' : '') + (vv.latest && g.length > 1 ? '<em>最新</em>' : '') + '</span>' +
+              '<div class="odoc-vb">' + (gone(m, r._i) ? '<span class="odoc-gone">📎 ' + esc(f.n) + '</span>' : '<button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + r._i + '">📎 ' + esc(f.n) + '</button>') + ' <small>' + fmtSize(+f.s || 0) + '</small>' +
               (vv.same ? ' <small class="odoc-same">前の版と同じファイル</small>' : '') + (r.note ? '<div class="odoc-note">' + esc(r.note) + '</div>' : '') +
-              '<div class="odoc-meta">' + esc(dShort(ml.date || m.created_at)) + ' ・ ' + (m.kind === 'sent' ? '送信' : esc(ml.name || ml.from || '')) + (ml.subject ? ' ・ ' + esc(ml.subject) : '') + '</div></div>' +
+              '<div class="odoc-meta">' + esc(dShort(ml.date || m.created_at)) + ' ・ ' + (m.kind === 'sent' ? '送信' : esc(ml.name || ml.from || '')) + (ml.subject ? ' ・ ' + esc(ml.subject) : '') + '</div>' +
+              '<div class="odoc-mvl">' + moveHtml(r) + '</div></div>' +
               '<div class="odoc-va">' + (w ? '<button type="button" class="opm-link" data-odoc="edit" data-id="' + esc(m.id) + '" data-i="' + r._i + '">🏷 直す</button>' : '') +
               '<button type="button" class="opm-link" data-omc="histgo" data-id="' + esc(m.id) + '">元のメール ›</button></div></li>';
           }).join('') + '</ol></div>';
@@ -179,18 +214,20 @@
     const q = String((scope.querySelector('[data-odoc-q]') || {}).value || '').trim().toLowerCase();
     const on = scope.querySelector('.odoc-fchip.is-on'), l = on ? on.getAttribute('data-l') || '' : '';
     const words = q.split(/\s+/).filter(Boolean);
+    const todoOnly = !!(scope.querySelector('[data-odoc="todo"]') || {}).checked;
     let n = 0;
     scope.querySelectorAll('[data-s]').forEach(li => {
       const grp = li.closest('[data-l]'), lab = grp ? grp.getAttribute('data-l') : '';
       const okL = !l || (grp ? lab === l : false);
       const s = li.getAttribute('data-s') || '';
-      const ok = okL && words.every(w => s.indexOf(w) >= 0);
+      const okT = !todoOnly || li.classList.contains('is-todo');
+      const ok = okL && okT && words.every(w => s.indexOf(w) >= 0);
       li.hidden = !ok; if (ok) n++;
     });
     scope.querySelectorAll('.odoc-grp').forEach(g => { g.hidden = !g.querySelector('[data-s]:not([hidden])'); });
-    scope.querySelectorAll('.odoc-sec-free, .omc-png-fold').forEach(s => { s.hidden = !!l || !s.querySelector('[data-s]:not([hidden])'); });
-    const lost = scope.querySelector('.odoc-lost'); if (lost) lost.hidden = !!(q || l);
-    const none = scope.querySelector('.odoc-none'); if (none) none.hidden = n > 0 || !(q || l);
+    scope.querySelectorAll('.odoc-sec-free, .omc-png-fold').forEach(s => { s.hidden = !!l || todoOnly || !s.querySelector('[data-s]:not([hidden])'); });
+    const lost = scope.querySelector('.odoc-lost'); if (lost) lost.hidden = !!(q || l || todoOnly);
+    const none = scope.querySelector('.odoc-none'); if (none) none.hidden = n > 0 || !(q || l || todoOnly);
   }
 
   // ---- 札を付ける・直す小窓 ----
@@ -244,11 +281,11 @@
     const row = { chat_id: id, fidx: i, label: vals.label, ref: vals.ref || '', note: vals.note || '', name: String(f.n || '').slice(0, 200), size: +f.s || 0, ftype: String(f.t || '').slice(0, 100),
       path: String(f.p || '').slice(0, 500), sender: String(m.kind === 'sent' ? (ml.from || '') : (ml.name ? ml.name + ' <' + (ml.from || '') + '>' : (ml.from || ''))).slice(0, 300), subject: String(ml.subject || '').slice(0, 300),
       mail_at: ml.date && !isNaN(Date.parse(ml.date)) ? new Date(ml.date).toISOString() : m.created_at, removed_at: null };
-    const { data, error } = await c.from('ops_mail_docs').upsert(row, { onConflict: 'chat_id,fidx' }).select('id,chat_id,fidx,label,ref,note,name,size,path,mail_at,removed_at,created_by,created_at,updated_at');
+    const { data, error } = await c.from('ops_mail_docs').upsert(row, { onConflict: 'chat_id,fidx' }).select(DCOLS);
     if (error) { if (isMissing(error)) { st.missing = true; changed(); } toast('札を付けられませんでした：' + (error.message || error.code), 'error'); return false; }
     const r = (data || [])[0]; if (!r) { toast('札を付けられませんでした（権限がありません）', 'error'); return false; }
     st.by.set(key(id, i), r); st.all = null;
-    changed();
+    changed(); countTodo(true);
     return true;
   }
   async function remove(id, i) {
@@ -268,13 +305,176 @@
     changed();
   }
 
+  // ---- 🚚 移し替えた（1 件・まとめて）：移し先を入れて「移し替えた」にする。移した人・日時はサーバーが決める ----
+  const docById = id => { for (const d of st.by.values()) if (d.id === id) return d; return (st.all || []).find(x => x.id === id) || null; };
+  function openMove(ids, anchor) {
+    if (!canWrite()) { toast('見るだけの権限では変えられません', 'info'); return; }
+    ids = (ids || []).filter(Boolean); if (!ids.length) return;
+    closePop();
+    const ds = ids.map(docById).filter(Boolean);
+    const p = document.createElement('div');
+    p.id = 'odocPop'; p.className = 'odoc-pop'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', '移し替えた');
+    const me = typeof window.cloudCurrentEmail === 'function' ? window.cloudCurrentEmail() : '';
+    p.innerHTML = '<div class="odoc-pop-h"><b>🚚 移し替えた</b><button type="button" class="odoc-pop-x" data-odoc="close" aria-label="閉じる">✕</button></div>' +
+      '<div class="odoc-pop-f">' + (ds.length === 1 ? '📎 ' + esc(ds[0].name) : '📎 ' + ds.length + ' 件の書類（' + esc(ds.slice(0, 3).map(d => d.name).join('、')) + (ds.length > 3 ? ' ほか' : '') + '）') + '</div>' +
+      '<label class="odoc-fld">移し先（社内サーバーのフォルダなど）<input type="text" id="odocTo" maxlength="300" value="' + esc(lastTo()) + '" placeholder="例：\\\\fileserver\\輸出\\2026\\R-123"></label>' +
+      '<p class="odoc-pop-tip">移した人（' + esc(nameOf(me) || '自分') + '）と日時を記録します。アプリのファイルは ' + MOVED_DAYS + ' 日後に消え、札・移し先・移した人の記録は残ります。</p>' +
+      '<div class="odoc-pop-b"><span></span><button type="button" class="opm-btn" data-odoc="close">やめる</button><button type="button" class="opm-btn opm-btn-pri" data-odoc="movesave">移し替えたにする</button></div>';
+    p._ctx = { ids: ds.map(d => d.id) };
+    document.body.appendChild(p);
+    place(p, anchor);
+    st.pop = p;
+    const inp = $('odocTo'); if (inp && !(window.matchMedia && matchMedia('(pointer: coarse)').matches)) inp.focus();
+  }
+  function applyRow(r) {
+    if (!r) return;
+    const k = key(r.chat_id, r.fidx); if (st.by.has(k)) st.by.set(k, Object.assign({}, st.by.get(k), r));
+    if (st.all) { const x = st.all.find(a => a.id === r.id); if (x) Object.assign(x, r); }
+  }
+  async function setMoved(ids, moved, to, quiet) {
+    const c = client(); if (!c || !ids.length) return false;
+    const vals = moved ? { moved_at: new Date().toISOString(), moved_to: String(to || '').slice(0, 300) } : { moved_at: null, moved_to: '' };
+    const { data, error } = await c.from('ops_mail_docs').update(vals).in('id', ids).select(DCOLS);
+    if (error || !(data || []).length) { toast('変えられませんでした' + (error ? '：' + (error.message || error.code) : '（権限がありません）'), 'error'); return false; }
+    (data || []).forEach(applyRow);
+    if (quiet) return true;
+    if (moved && to) { try { localStorage.setItem(TO_KEY, String(to).slice(0, 300)); } catch (e) { /* 何もしない */ } }
+    changed(); refreshSearch(); countTodo();
+    return true;
+  }
+  function refreshSearch() {
+    const b = $('odocSearchB'), ov = $('odocSearch'); if (!b || !ov || ov.hidden || !st.all) return;
+    const sc = b.querySelector('[data-odoc-scope]'), q = sc && sc.querySelector('[data-odoc-q]'), on = sc && sc.querySelector('.odoc-fchip.is-on');
+    const keep = { q: q ? q.value : '', l: on ? on.getAttribute('data-l') || '' : '', old: !!(sc && (sc.querySelector('[data-odoc="oldv"]') || {}).checked), todo: !!(sc && (sc.querySelector('[data-odoc="todo"]') || {}).checked) };
+    b.innerHTML = searchHtml(st.all);
+    const n = b.querySelector('[data-odoc-scope]'); if (!n) return;
+    const q2 = n.querySelector('[data-odoc-q]'); if (q2) q2.value = keep.q;
+    const ch = Array.from(n.querySelectorAll('.odoc-fchip')).find(x => (x.getAttribute('data-l') || '') === keep.l); if (ch) n.querySelectorAll('.odoc-fchip').forEach(x => x.classList.toggle('is-on', x === ch));
+    const o = n.querySelector('[data-odoc="oldv"]'); if (o) o.checked = keep.old;
+    const t = n.querySelector('[data-odoc="todo"]'); if (t) t.checked = keep.todo;
+    applyOld(n);
+  }
+  // ヘッダーの［📎 書類］に「まだ移し替えていない」件数（5 分に 1 回）
+  let todoN = 0, todoAt = 0;
+  async function countTodo(force) {
+    if (!client() || st.missing) return;
+    if (!force && st.all && Date.now() - st.allAt < 60000) { todoN = st.all.filter(r => !r.moved_at).length; paintBtn(); return; }
+    if (!force && Date.now() - todoAt < 300000) return;
+    todoAt = Date.now();
+    try {
+      const { count, error } = await client().from('ops_mail_docs').select('id', { count: 'exact', head: true }).is('removed_at', null).is('moved_at', null);
+      if (error) { if (isMissing(error)) st.missing = true; return; }
+      todoN = count || 0; paintBtn();
+    } catch (e) { /* 何もしない */ }
+  }
+
+  // ---- 💾 社内サーバーへ保存（2026-12・ユーザーの依頼「社内稟議を通してから。条件がそろえば設定できる状態に」）----
+  //   チームの設定 app_settings 'doc_move'＝{on, name, path, sub}（書けるのは管理者だけ・既定はオフ＝今までどおり手で移す）。
+  //   オンにすると、PC の Chrome・Edge（File System Access API がある・指の端末でない）に［💾 社内サーバーへ保存］が出る。
+  //   押すと、最初の 1 回だけ社内サーバーの共有フォルダ（エクスプローラーで開ける \\サーバー\… や Z: など）を選ぶ（この端末のブラウザが覚える）→
+  //   案件ごとのフォルダ（sub='case'）にファイルを書き込み → 「移し替えた」（移し先＝設定の path＋案件のフォルダ＋ファイル名・移した人はサーバーが決める）。
+  //   アプリのサーバーから社内へ入り口を開けることはしない（ファイルは押した人のパソコンのブラウザが書き込む）。
+  const isAdmin = () => window._myRole === 'admin';
+  const CFG = { v: null, at: 0 };
+  const srvCfg = () => CFG.v || {};
+  const fsOk = () => typeof window.showDirectoryPicker === 'function' && !(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+  const srvOn = () => !!srvCfg().on && fsOk();
+  const srvName = () => String(srvCfg().name || '社内サーバー').slice(0, 20);
+  async function loadCfg(force) {
+    const c = client(); if (!c || (!force && Date.now() - CFG.at < 300000)) return;
+    CFG.at = Date.now();
+    try {
+      const { data, error } = await c.from('app_settings').select('value').eq('key', 'doc_move').limit(1);
+      if (error) return;
+      const v = (data && data[0] && data[0].value) || {};
+      const nv = { on: !!v.on, name: String(v.name || '').slice(0, 20), path: String(v.path || '').slice(0, 200), sub: v.sub === 'none' ? 'none' : 'case' };
+      const ch = JSON.stringify(nv) !== JSON.stringify(CFG.v);
+      CFG.v = nv; if (ch) changed();
+    } catch (e) { /* 何もしない */ }
+  }
+  function openCfg(anchor) {
+    if (!isAdmin()) { toast('移し先の設定は管理者だけが変えられます', 'info'); return; }
+    closePop();
+    const v = srvCfg();
+    const p = document.createElement('div');
+    p.id = 'odocPop'; p.className = 'odoc-pop'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', '移し先の設定');
+    p.innerHTML = '<div class="odoc-pop-h"><b>⚙ 移し先の設定（チーム・管理者）</b><button type="button" class="odoc-pop-x" data-odoc="close" aria-label="閉じる">✕</button></div>' +
+      '<label class="odoc-chk"><input type="checkbox" id="odocCfgOn"' + (v.on ? ' checked' : '') + '> ［💾 社内サーバーへ保存］のボタンを使う</label>' +
+      '<p class="odoc-pop-tip">会社の許可（稟議）が出てからオンにしてください。オフの間は、ダウンロードして手で移し、［✓ 移し替えた］を押す今までの形です。<br>' +
+      'ボタンが出るのは パソコンの Chrome・Edge だけです（スマホ・Safari・Firefox は今までの形）。最初の 1 回だけ、エクスプローラーで開ける共有フォルダ（例：\\\\fs01\\共有\\輸出 や Z:）を選びます。アプリのサーバーから社内へ入ることはなく、押した人のパソコンが書き込みます。</p>' +
+      '<label class="odoc-fld">呼び名（ボタンの文字）<input type="text" id="odocCfgName" maxlength="20" value="' + esc(v.name || '') + '" placeholder="社内サーバー"></label>' +
+      '<label class="odoc-fld">フォルダの場所（記録に残す文字）<input type="text" id="odocCfgPath" maxlength="200" value="' + esc(v.path || '') + '" placeholder="例：\\\\fs01\\共有\\輸出"></label>' +
+      '<label class="odoc-fld">中の分け方<select id="odocCfgSub"><option value="case"' + (v.sub !== 'none' ? ' selected' : '') + '>案件ごとのフォルダを作る</option><option value="none"' + (v.sub === 'none' ? ' selected' : '') + '>選んだフォルダにそのまま入れる</option></select></label>' +
+      (fsOk() ? '' : '<p class="odoc-pop-tip is-warn">この端末のブラウザでは、ボタンでの保存は使えません（パソコンの Chrome・Edge で使えます）。</p>') +
+      '<div class="odoc-pop-b"><span></span><button type="button" class="opm-btn" data-odoc="close">やめる</button><button type="button" class="opm-btn opm-btn-pri" data-odoc="cfgsave">保存</button></div>';
+    document.body.appendChild(p); place(p, anchor); st.pop = p;
+  }
+  async function saveCfg() {
+    const c = client(); if (!c) return false;
+    const v = { on: !!($('odocCfgOn') || {}).checked, name: String(($('odocCfgName') || {}).value || '').trim().slice(0, 20), path: String(($('odocCfgPath') || {}).value || '').trim().slice(0, 200), sub: (($('odocCfgSub') || {}).value === 'none') ? 'none' : 'case' };
+    const { data, error } = await c.from('app_settings').upsert({ key: 'doc_move', value: v }, { onConflict: 'key' }).select('key');
+    if (error || (Array.isArray(data) && !data.length)) { toast('保存できませんでした' + (error ? '：' + (error.message || error.code) : '（管理者だけが変えられます）'), 'error'); return false; }
+    CFG.v = v; CFG.at = Date.now(); changed(); refreshSearch();
+    toast(v.on ? '［💾 ' + (v.name || '社内サーバー') + 'へ保存］を使い始めました' : '移し先の設定を保存しました（ボタンは使いません）', 'success');
+    return true;
+  }
+  // 選んだフォルダはこの端末のブラウザ（IndexedDB）に覚える
+  const IDB = 'opsDocsDir', IST = 'h';
+  function idb() { return new Promise((res, rej) => { const r = indexedDB.open(IDB, 1); r.onupgradeneeded = () => r.result.createObjectStore(IST); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+  let memDir = null;   // 開いている間は覚えておく（IndexedDB に入れられない古いブラウザでも続けて使えるように）
+  async function dirGet() { if (memDir) return memDir; try { const d = await idb(); return await new Promise(res => { const g = d.transaction(IST).objectStore(IST).get('dir'); g.onsuccess = () => res(g.result || null); g.onerror = () => res(null); }); } catch (e) { return null; } }
+  async function dirPut(h) { memDir = h; try { const d = await idb(); await new Promise(res => { const t = d.transaction(IST, 'readwrite'); t.objectStore(IST).put(h, 'dir'); t.oncomplete = res; t.onerror = res; }); } catch (e) { /* 何もしない */ } }
+  const safeSeg = n => String(n || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/[. ]+$/g, '').trim().slice(0, 80) || '書類';
+  async function freeName(dir, name) {
+    const m = /^(.*?)(\.[^.]*)?$/.exec(name), base = m[1] || name, ext = m[2] || '';
+    for (let k = 1; k < 100; k++) {
+      const n = k === 1 ? name : base + ' (' + k + ')' + ext;
+      try { await dir.getFileHandle(n); } catch (e) { return n; }   // 無ければ使える
+    }
+    return base + ' (' + Date.now() + ')' + ext;
+  }
+  async function srvSave(ids) {
+    // 押した流れの中で、まずフォルダの許可（ブラウザが押した直後しか聞けないため、待つ前に）
+    let dir = await dirGet();
+    try {
+      if (dir && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') dir = null;
+    } catch (e) { dir = null; }
+    if (!dir) memDir = null;
+    if (!dir) {
+      try { dir = await window.showDirectoryPicker({ id: 'odoc', mode: 'readwrite' }); } catch (e) { if (e && e.name === 'AbortError') return; toast('フォルダを開けませんでした：' + (e && e.message || e), 'error'); return; }
+      await dirPut(dir);
+    }
+    const c = client(); if (!c) return;
+    const ds = ids.map(docById).filter(d => d && !d.moved_at);
+    const done = [], fail = [];
+    for (const d of ds) {
+      try {
+        const m = mailOf(d.chat_id), target = (m && m.target) || d.target || st.caseTarget || '';
+        const path = (m && ((m.mail || {}).files || [])[d.fidx] || {}).p || d.path;
+        if (!path) throw new Error('no path');
+        const { data: blob, error } = await c.storage.from(BUCKET).download(path);
+        if (error || !blob) throw error || new Error('download');
+        let to = dir, sub = '';
+        if (srvCfg().sub !== 'none') { sub = safeSeg(titleOf(target) || target); to = await dir.getDirectoryHandle(sub, { create: true }); }
+        const nm = await freeName(to, safeSeg(d.name || 'file'));
+        const fh = await to.getFileHandle(nm, { create: true }), w = await fh.createWritable();
+        await w.write(blob); await w.close();
+        const base = srvCfg().path || dir.name;
+        done.push({ id: d.id, to: [base, sub, nm].filter(Boolean).join('\\') });
+      } catch (e) { fail.push(d.name); }
+    }
+    for (const x of done) await setMoved([x.id], true, x.to, true);
+    if (done.length) { changed(); refreshSearch(); countTodo(true); toast(done.length + ' 件を' + srvName() + 'へ保存し、「移し替えた」にしました', 'success'); }
+    if (fail.length) toast('保存できなかった書類：' + fail.join('、') + '（［✓ 移し替えた］で手で記録できます）', 'error');
+  }
+
   // ---- 全部の案件をまたいで探す窓（ヘッダーの［📎 書類］・チャットの［🔎 ほかの案件もさがす］） ----
   const titleOf = t => (typeof window.opsTargetTitle === 'function' ? (window.opsTargetTitle(t) || '') : '');
   async function loadAll(force) {
     if (st.all && !force && Date.now() - st.allAt < 60000) return st.all;
     const c = client(); if (!c) return [];
     try {
-      const { data, error } = await c.from('ops_mail_docs').select('id,chat_id,fidx,label,ref,note,name,size,ftype,path,sender,subject,mail_at,created_by,created_at,ops_chat(target)').is('removed_at', null).order('mail_at', { ascending: false }).limit(2000);
+      const { data, error } = await c.from('ops_mail_docs').select(DCOLS + ',ftype,sender,subject,ops_chat(target)').is('removed_at', null).order('mail_at', { ascending: false }).limit(2000);
       if (error) { if (isMissing(error)) st.missing = true; st.all = []; st.allErr = error.message || error.code; return st.all; }
       st.allErr = ''; st.all = (data || []).map(r => Object.assign({}, r, { target: (r.ops_chat && r.ops_chat.target) || '' })).sort((a, b) => String(b.mail_at || b.created_at).localeCompare(String(a.mail_at || a.created_at))); st.allAt = Date.now();
     } catch (e) { st.all = []; }
@@ -291,15 +491,16 @@
     return '<div class="odoc-tab" data-odoc-scope="all"><div class="odoc-top"><input type="search" class="odoc-q" data-odoc-q placeholder="🔍 案件名・ファイル名・札・書類番号・差出人" aria-label="書類をさがす"></div>' +
       '<div class="odoc-chips" role="group" aria-label="札で絞り込む"><button type="button" class="odoc-fchip is-on" data-odoc="filter" data-l="">すべて <b>' + all.length + '</b></button>' +
       labels.map(l => '<button type="button" class="odoc-fchip" data-odoc="filter" data-l="' + esc(l) + '">' + icOf(l) + ' ' + esc(l) + ' <b>' + all.filter(r => r.label === l).length + '</b></button>').join('') + '</div>' +
-      '<label class="odoc-old"><input type="checkbox" data-odoc="oldv"> 古い版も出す</label>' +
+      (isAdmin() ? '<button type="button" class="opm-link odoc-cfg-link" data-odoc="srvcfg">⚙ 移し先の設定</button>' : '') + '<label class="odoc-old"><input type="checkbox" data-odoc="oldv"> 古い版も出す</label><label class="odoc-old odoc-todo-only"><input type="checkbox" data-odoc="todo"> まだ移し替えていないものだけ <b>' + all.filter(r => !r.moved_at).length + '</b></label>' +
       '<ul class="odoc-fl odoc-all">' + all.map(r => {
         const v = ver.get(r.id) || { v: 1, n: 1, latest: true }, tt = titleOf(r.target);
         const s = (r.label + ' ' + r.ref + ' ' + r.name + ' ' + r.note + ' ' + r.sender + ' ' + r.subject + ' ' + tt + ' ' + r.target).toLowerCase();
-        return '<li class="odoc-free' + (v.latest ? ' is-latest' : ' is-oldv') + '" data-l="' + esc(r.label) + '" data-s="' + esc(s) + '"><div class="odoc-vb">' +
+        return '<li class="odoc-free' + (v.latest ? ' is-latest' : ' is-oldv') + (r.moved_at ? ' is-moved' : ' is-todo') + '" data-l="' + esc(r.label) + '" data-s="' + esc(s) + '"><div class="odoc-vb">' +
           '<span class="odoc-chip is-kept is-static">' + icOf(r.label) + ' ' + esc(r.label) + (r.ref ? ' ' + esc(r.ref) : '') + (v.n > 1 ? ' <b>第' + v.v + '版' + (v.latest ? '・最新' : '') + '</b>' : '') + '</span> ' +
-          '<button type="button" class="omc-f" data-odoc="dl" data-id="' + esc(r.id) + '">📎 ' + esc(r.name) + '</button> <small>' + fmtSize(+r.size || 0) + '</small>' +
+          (r.purged_at ? '<span class="odoc-gone">📎 ' + esc(r.name) + '</span>' : '<button type="button" class="omc-f" data-odoc="dl" data-id="' + esc(r.id) + '">📎 ' + esc(r.name) + '</button>') + ' <small>' + fmtSize(+r.size || 0) + '</small>' +
           (r.note ? '<div class="odoc-note">' + esc(r.note) + '</div>' : '') +
-          '<div class="odoc-meta">📂 ' + esc(tt || r.target) + ' ・ ' + esc(dYmd(r.mail_at || r.created_at)) + (r.sender ? ' ・ ' + esc(r.sender) : '') + '</div></div>' +
+          '<div class="odoc-meta">📂 ' + esc(tt || r.target) + ' ・ ' + esc(dYmd(r.mail_at || r.created_at)) + (r.sender ? ' ・ ' + esc(r.sender) : '') + '</div>' +
+          '<div class="odoc-mvl">' + moveHtml(r) + '</div></div>' +
           '<div class="odoc-va">' + (r.target ? '<button type="button" class="opm-link" data-odoc="chat" data-t="' + esc(r.target) + '">チャットで見る ›</button>' : '') + '</div></li>';
       }).join('') + '</ul><p class="odoc-none" hidden>この条件の書類はありません</p></div>';
   }
@@ -314,7 +515,7 @@
       document.body.appendChild(ov);
     }
     ov.hidden = false;
-    const all = await loadAll(true);
+    const [all] = await Promise.all([loadAll(true), loadCfg(true)]);
     const b = $('odocSearchB'); if (!b) return;
     b.innerHTML = searchHtml(all);
     applyOld(b.querySelector('[data-odoc-scope]'));
@@ -357,8 +558,12 @@
     const b = ensureBtn(); if (!b) return;
     const ok = !!client() && typeof window.cloudCurrentEmail === 'function' && !!window.cloudCurrentEmail() && !st.missing;
     b.hidden = !ok;
+    const h = '📎<span class="hdr-w"> 書類</span>' + (todoN ? ' <b class="hdr-docs-n">' + todoN + '</b>' : '');
+    if (b.innerHTML !== h) b.innerHTML = h;
+    b.title = todoN ? '札を付けた書類を、全部の案件からさがす（まだ移し替えていない書類 ' + todoN + ' 件）' : '札を付けた書類を、全部の案件からさがす';
+    b.classList.toggle('has-todo', !!todoN);
   }
-  setInterval(paintBtn, 5000);
+  setInterval(() => { paintBtn(); if (!document.hidden) { countTodo(); loadCfg(); } }, 5000);
   setTimeout(paintBtn, 500);
 
   // ---- 押したとき ----
@@ -387,6 +592,18 @@
       sc.getAttribute('data-odoc-scope') === 'all' ? applyOld(sc) : applyFilter(sc);
     }
     else if (a === 'oldv') applyOld(b.closest('[data-odoc-scope]'));
+    else if (a === 'todo') { const sc = b.closest('[data-odoc-scope]'); sc && sc.getAttribute('data-odoc-scope') === 'all' ? applyOld(sc) : applyFilter(sc); }
+    else if (a === 'move') { e.preventDefault(); e.stopPropagation(); openMove(String(b.dataset.ids || '').split(','), b); }
+    else if (a === 'movesave') {
+      const p = b.closest('#odocPop'); if (!p || !p._ctx) return;
+      b.disabled = true;
+      const to = String(($('odocTo') || {}).value || '').trim();
+      if (await setMoved(p._ctx.ids, true, to)) { closePop(); toast(p._ctx.ids.length + ' 件を「移し替えた」にしました（' + MOVED_DAYS + ' 日後にアプリのファイルを消します）', 'success'); } else b.disabled = false;
+    }
+    else if (a === 'srvsave') { e.preventDefault(); e.stopPropagation(); if (b.disabled) return; b.disabled = true; try { await srvSave(String(b.dataset.ids || '').split(',').filter(Boolean)); } finally { b.disabled = false; } }
+    else if (a === 'srvcfg') { e.preventDefault(); e.stopPropagation(); await loadCfg(true); openCfg(b); }
+    else if (a === 'cfgsave') { b.disabled = true; if (await saveCfg()) closePop(); else b.disabled = false; }
+    else if (a === 'unmove') { b.disabled = true; if (await setMoved([b.dataset.id], false)) toast('「まだ移し替えていない」に戻しました', 'info'); else b.disabled = false; }
     else if (a === 'search') openSearch();
     else if (a === 'sclose') closeSearch();
     else if (a === 'dl') download(b.dataset.id);
@@ -405,7 +622,8 @@
   window.addEventListener('resize', () => { if (st.pop) closePop(); });
 
   window.OpsDocs = {
-    KINDS, suggest, load, of, kept, gone, rowHtml, tabHtml, count, openSearch, closeSearch, edit, setSource, versions, applyFilter,
+    loadCfg, get cfg() { return srvCfg(); }, srvOn,
+    KINDS, suggest, load, of, kept, gone, goneNote, rowHtml, openMove, countTodo, MOVED_DAYS, tabHtml, count, openSearch, closeSearch, edit, setSource, versions, applyFilter,
     get missing() { return st.missing; },
     _reset() { st.by.clear(); st.loaded.clear(); st.all = null; st.missing = false; },
   };

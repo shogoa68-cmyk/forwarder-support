@@ -1499,8 +1499,9 @@
     const ml = m.mail || {}, fs = ml.files || [], sk = ml.skipped || [];
     if (!fs.some(f => f && !f.inl) && !sk.length) return '';   // 🖼 本文に貼られた画像（inl）は本文の所に出す
     const shown = new Set(attImgIdx(m)), docTag = i => window.OpsDocs ? window.OpsDocs.rowHtml(m, i, S.list) : '';   // 📌 書類の札（2026-12）   // 本文の下に絵で出した画像は、［🤖 AI で読む］を絵の下に出す
+    const gnote = i => window.OpsDocs && window.OpsDocs.goneNote ? window.OpsDocs.goneNote(m, i) : '';   // 🚚 移し替え済みで消したファイル
     const li = ([f, i]) => fileGone(m, i)
-      ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。' + (m.kind === 'sent' ? '' : '元のメールで確かめてください') + '</small></li>'
+      ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>' + (gnote(i) ? esc(gnote(i)) : '保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。' + (m.kind === 'sent' ? '' : '元のメールで確かめてください')) + '</small></li>'
       : '<li class="' + (f.enc ? 'is-enc' : '') + (isImgFile(f) && f.ocr && !shown.has(i) ? ' has-ocr' : '') + '"><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small>' + docTag(i) +
         (isImgFile(f) && m.kind === 'mail' && !shown.has(i) ? ocrHtml(m, i, f) : '') +   // 🖼 添付の画像も［🤖 AI で読む］
         (f.enc ? '<span class="omc-f-lock" title="パスワードの付いた ZIP です（PPAP）。ダウンロードしてから、別のメールで届いたパスワードで開いてください。AI は中身を読めません。鍵付きの ZIP はウイルスの検査ができないため、心当たりが無ければ開かないでください。">🔒 鍵付き ZIP・AI は中身を読めません</span>' : '') + '</li>';

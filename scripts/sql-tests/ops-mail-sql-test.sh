@@ -194,6 +194,12 @@ check "札：チーム外は付けられない" "new row violates row-level secu
 check "札：関数（service_role）は読める・消せる" "1" "$(as service_role '' "with d as (delete from ops_mail_docs where removed_at is null and fidx=0 returning 1) select count(*) from d;")"
 check "札：関数（service_role）は書き換えられない" "permission denied" "$(as service_role '' "insert into ops_mail_docs(chat_id,fidx,label) values ('$CID',3,'B/L');" | err)"
 as authenticated member@example.com "insert into ops_mail_docs(chat_id,fidx,label) values ('$CID',0,'インボイス');" >/dev/null
+check "移し替え：移した人と日時はサーバーが決める（画面の値は使わない）" "member@example.com|1" "$(as authenticated member@example.com "update ops_mail_docs set moved_at='2000-01-01', moved_by='evil@x.jp', moved_to='\\\\fs01\\a' where fidx=0 returning moved_by||'|'||(moved_at > now() - interval '1 minute')::int;")"
+check "移し替え：ほかの人が直しても移した人は変わらない" "member@example.com" "$(as authenticated admin@example.com "update ops_mail_docs set moved_at=now(), note='x' where fidx=0 returning moved_by;")"
+check "移し替え：まだに戻すと移した人も消える" "t" "$(as authenticated admin@example.com "update ops_mail_docs set moved_at=null where fidx=0 returning moved_by is null;")"
+check "移し替え：画面から purged_at は入れられない" "t" "$(as authenticated admin@example.com "update ops_mail_docs set purged_at=now() where fidx=0 returning purged_at is null;")"
+check "移し替え：関数（service_role）は purged_at を入れられる" "1" "$(as service_role '' "with u as (update ops_mail_docs set purged_at=now() where fidx=0 returning 1) select count(*) from u;")"
+check "移し替え：関数（service_role）は移した人を書き換えられない" "permission denied" "$(as service_role '' "update ops_mail_docs set moved_by='x';" | err)"
 check "札：メールが消えたら札も消える" "0" "$(as service_role '' "delete from ops_chat where id='$CID'; select count(*) from ops_mail_docs;")"
 
 echo "ops-mail SQL：$PASS 件 OK / $FAIL 件 NG"

@@ -18,6 +18,8 @@ export const MAX_QUOTED_CHARS = 30000;
 export const ATTACH_DAYS = 7;
 // 1 回の呼び出しで消す（古い添付を持つ）メールの数の上限
 export const PURGE_BATCH = 50;
+// 🚚 札つきの書類を「移し替えた」にしてから、アプリのファイルを消すまでの日数（札・移し先・移した人の記録は残す・2026-12）
+export const MOVED_DAYS = 7;
 
 // 📌 札を付けた添付（表 ops_mail_docs・2026-12）は ATTACH_DAYS を過ぎても消さない。
 //   rows＝期限を過ぎてまだ片付けていないメール（{id, mail}）、kept＝残す添付の「id:位置」の集まり。

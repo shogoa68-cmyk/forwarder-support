@@ -90,6 +90,30 @@
 .hdr-docs { background: #eff8ff; color: #1849a9; border: 1px solid #b2ddff; font-weight: 700; }
 .hdr-docs:hover { background: #d1e9ff; }
 
+/* 🚚 移し替え（まだ＝橙・済み＝緑） */
+.odoc-mv { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.odoc-mv.is-todo { background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+.odoc-mv.is-done { background: #ecfdf3; color: #067647; border: 1px solid #abefc6; }
+.odoc-mv.is-mini { min-height: 20px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+.odoc-mvl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.odoc-mv-who { color: #475467; font-size: 12px; }
+.odoc-mv-to { font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+.odoc-mv-btn { min-height: 30px; }
+.odoc-mvbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px; }
+.odoc-mvbar.is-todo { background: #fffaeb; border: 1px solid #fedf89; color: #93370d; }
+.odoc-mvbar.is-done { background: #ecfdf3; border: 1px solid #abefc6; color: #067647; }
+.odoc-mvbar small { flex-basis: 100%; color: #667085; }
+.odoc-todo-only { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.odoc-gone { color: #98a2b3; text-decoration: line-through; }
+.hdr-docs .hdr-docs-n { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: #f79009; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+
+/* 💾 社内サーバーへ保存の設定 */
+.odoc-chk { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 700; font-size: 14px; }
+.odoc-chk input { width: 18px; height: 18px; }
+.odoc-pop-tip.is-warn { background: #fffaeb; color: #93370d; }
+.odoc-fld select { min-height: 34px; padding: 4px 8px; border: 1px solid #d0d5dd; border-radius: 8px; font: inherit; font-size: 14px; font-weight: 400; }
+.odoc-cfg-link { margin-right: 12px; font-size: 12px; }
+
 @media (max-width: 600px) {
   .odoc-top { flex-wrap: wrap; }
   .odoc-all-btn { width: 100%; }

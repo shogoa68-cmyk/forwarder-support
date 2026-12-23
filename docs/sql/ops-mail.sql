@@ -17,7 +17,7 @@
 --   ⑭ 差出人のラベル（チームで共有する自由な札・ops_mail_labels）：2026-12 追加。いつ実行してもよい。
 --   ⑮ 書きかけのメール（下書き・人ごと・案件ごとに 1 通・ops_mail_drafts）：2026-12 追加。いつ実行してもよい。
 --   ⑯ Outlook で返信中（ほかのメンバーに知らせる札・ops_mail_replying）：2026-12 追加。いつ実行してもよい。
---   ⑰ 添付の書類の札（後から探す・版で並べる・札を付けた書類は 7 日で消さない・ops_mail_docs）：2026-12 追加。② のあとに実行する。
+--   ⑰ 添付の書類の札（後から探す・版で並べる・札を付けた書類は 7 日で消さない・移し替えた／まだ・ops_mail_docs）：2026-12 追加。② のあとに実行する。
 --   ③ 保存領域 ops-mail（非公開）：メールの添付ファイル。Edge Function だけが置き、チームのメンバーが読む。
 
 create extension if not exists pgcrypto;
@@ -558,15 +558,31 @@ create table if not exists public.ops_mail_docs (
   updated_at  timestamptz not null default now(),
   unique (chat_id, fidx)
 );
+-- 🚚 移し替え（2026-12）：札つきの書類はずっとは残さない。社内サーバーなど所定の場所へ移したら「移し替えた」にする。
+--   moved_at／moved_by（移した人・サーバーが決める）／moved_to（移し先・自由な文）。移し替えてから決めた日数（ops-mail-in の MOVED_DAYS）で
+--   受け口がアプリのファイルを消し、purged_at を入れる（札・移し先・移した人の記録は残る）
+alter table public.ops_mail_docs add column if not exists moved_at  timestamptz;
+alter table public.ops_mail_docs add column if not exists moved_by  text;
+alter table public.ops_mail_docs add column if not exists moved_to  text not null default '' check (char_length(moved_to) <= 300);
+alter table public.ops_mail_docs add column if not exists purged_at timestamptz;
 create index if not exists idx_ops_mail_docs_label on public.ops_mail_docs (label, mail_at);
+create index if not exists idx_ops_mail_docs_moved on public.ops_mail_docs (moved_at) where moved_at is not null and purged_at is null;
 create index if not exists idx_ops_mail_docs_removed on public.ops_mail_docs (removed_at) where removed_at is not null;
 -- 付けた人・日時はサーバーが決める（直したときは updated_at だけ変わる）
 create or replace function public.ops_mail_docs_touch() returns trigger language plpgsql as $$
 begin
+  if coalesce(auth.jwt() ->> 'role', '') = 'service_role' then return new; end if;   -- 受け口は purged_at だけを書く
   if tg_op = 'INSERT' then
     new.created_by := auth.jwt() ->> 'email'; new.created_at := now();
+    new.purged_at := null;
+    if new.moved_at is not null then new.moved_at := now(); new.moved_by := auth.jwt() ->> 'email'; else new.moved_by := null; end if;
   else
     new.chat_id := old.chat_id; new.fidx := old.fidx; new.created_by := old.created_by; new.created_at := old.created_at;
+    new.purged_at := old.purged_at;
+    -- 移し替えた／まだ：日時と移した人はサーバーが決める（画面からは選べない）
+    if new.moved_at is null then new.moved_by := null;
+    elsif old.moved_at is null then new.moved_at := now(); new.moved_by := auth.jwt() ->> 'email';
+    else new.moved_at := old.moved_at; new.moved_by := old.moved_by; end if;
   end if;
   new.updated_at := now();
   return new;
@@ -591,3 +607,4 @@ revoke all on public.ops_mail_docs from anon, authenticated;
 grant select, insert, update, delete on public.ops_mail_docs to authenticated;
 -- 受け口（ops-mail-in）は残す添付を調べ、外した札のファイルを消して行も消す。送信（ops-mail-send）は残した添付を付けられる
 grant select, delete on public.ops_mail_docs to service_role;
+grant update (purged_at) on public.ops_mail_docs to service_role;   -- 移し替え済みのファイルを消した印だけ

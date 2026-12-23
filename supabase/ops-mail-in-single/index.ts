@@ -45,6 +45,8 @@ const MAX_QUOTED_CHARS = 30000;
 const ATTACH_DAYS = 7;
 // 1 回の呼び出しで消す（古い添付を持つ）メールの数の上限
 const PURGE_BATCH = 50;
+// 🚚 札つきの書類を「移し替えた」にしてから、アプリのファイルを消すまでの日数（札・移し先・移した人の記録は残す・2026-12）
+const MOVED_DAYS = 7;
 
 // 📌 札を付けた添付（表 ops_mail_docs・2026-12）は ATTACH_DAYS を過ぎても消さない。
 //   rows＝期限を過ぎてまだ片付けていないメール（{id, mail}）、kept＝残す添付の「id:位置」の集まり。
@@ -1573,7 +1575,25 @@ async function purgeOldFiles() {
       log({ event: 'mail_purged', rows: data.length, files: paths.length, kept: ups.filter((u) => u.mail).length });
     }
     await purgeUnkept();
+    await purgeMoved();
   } catch (e) { log({ event: 'mail_purge_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
+}
+// 🚚 移し替えてから MOVED_DAYS 日を過ぎた書類：アプリのファイルを消し、purged_at を入れる（札の行は残す）
+async function purgeMoved() {
+  const before = new Date(Date.now() - MOVED_DAYS * 86400000).toISOString();
+  const { data: mv, error } = await admin.from('ops_mail_docs').select('id,chat_id,fidx').is('removed_at', null).is('purged_at', null).lt('moved_at', before).limit(PURGE_BATCH);
+  if (error || !mv || !mv.length) return;
+  const ids = [...new Set((mv as any[]).map((d) => d.chat_id))];
+  const { data: rows } = await admin.from('ops_chat').select('id,mail').in('id', ids);
+  const now = new Date().toISOString();
+  for (const r of (rows || []) as any[]) {
+    const mine = (mv as any[]).filter((d) => d.chat_id === r.id);
+    const { paths, mail } = planUnkeep(r, mine.map((d) => d.fidx));
+    if (paths.length) { const { error: re } = await admin.storage.from(BUCKET).remove(paths); if (re) { log({ event: 'mail_moved_purge_failed', message: String(re.message).slice(0, 200) }); continue; } }
+    if (mail) await admin.from('ops_chat').update({ mail }).eq('id', r.id);
+    await admin.from('ops_mail_docs').update({ purged_at: now }).in('id', mine.map((d) => d.id));
+  }
+  log({ event: 'mail_moved_purged', rows: mv.length });
 }
 // 📌 札を外した添付（removed_at のある行）：保存期間がまだなら行だけ消す、過ぎていればファイルも消す
 async function purgeUnkept() {

@@ -91,7 +91,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
             else if (st.op === 'update') {
               const hit = rows.filter(r => st.filters.every(f => f(r)) && !(t === 'quote_presets' && isLocked(r)));   // 編集ロック中は RLS で 0 行
               hit.forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.payload))));
-              data = hit.map(r => ({ id: r.id }));
+              if (t === 'ops_mail_docs') hit.forEach(r => { r.moved_by = r.moved_at ? (r.moved_by || 'me@x.com') : null; });   // サーバーのトリガーの代わり
+              data = t === 'ops_mail_docs' ? hit.map(r => JSON.parse(JSON.stringify(r))) : hit.map(r => ({ id: r.id }));
               window.__writes.push({ t, op: 'update', n: hit.length });
             } else {
               data = rows.filter(r => st.filters.every(f => f(r))).map(r => JSON.parse(JSON.stringify(r)));
@@ -204,6 +205,73 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => { const b = [...document.querySelectorAll('#omcList .odoc-grp[data-l="インボイス"] [data-omc="histgo"]')][0]; b.click(); }); await p.waitForTimeout(300);
   ok('［元のメール ›］でやりとりのタブのそのメールへ', await p.evaluate(() => !!document.querySelector('#omcTabs [data-v="chat"].is-on') && !!document.querySelector('#omcList .omc-m.is-sel[data-id="M2"]')));
 
+  // 🚚 移し替え（まだ／済み・移した人・移し先）
+  await click('#omcTabs [data-v="docs"]'); await p.waitForTimeout(300);
+  ok('移し替え：書類タブに「まだ移し替えていない書類 4 件」と［まとめて移し替えた］', /まだ移し替えていない書類 4 件/.test(await txt('#omcList .odoc-mvbar') || '') && !!(await p.$('#omcList .odoc-mvbar [data-odoc="move"]')), await txt('#omcList .odoc-mvbar'));
+  ok('移し替え：版ごとに「🚚 まだ移し替えていない」と［✓ 移し替えた］', await p.evaluate(() => [...document.querySelectorAll('#omcList .odoc-v')].every(li => /まだ移し替えていない/.test(li.textContent) && li.querySelector('[data-odoc="move"]'))));
+  await click('#omcList .odoc-grp[data-l="B/L"] [data-odoc="move"]'); await p.waitForTimeout(250);
+  ok('移し替え：小窓に移し先の欄と「移した人と日時を記録」', !!(await p.$('#odocPop #odocTo')) && /移した人/.test(await txt('#odocPop') || '') && /7 日後/.test(await txt('#odocPop') || ''));
+  await p.fill('#odocTo', '\\\\fs01\\輸出\\R-B1'); await click('#odocPop [data-odoc="movesave"]'); await p.waitForTimeout(400);
+  docs = await p.evaluate(() => window.__db.ops_mail_docs);
+  ok('移し替え：保存すると moved_at・移し先（移した人はサーバー）', docs.some(d => d.label === 'B/L' && d.moved_at && d.moved_to === '\\\\fs01\\輸出\\R-B1' && d.moved_by === 'me@x.com'), docs.filter(d => d.label === 'B/L'));
+  ok('移し替え：書類タブに「✓ 移し替え済み」・移した人・移し先・あと 7 日', await p.evaluate(() => { const t = document.querySelector('#omcList .odoc-grp[data-l="B/L"]').textContent; return /✓ 移し替え済み/.test(t) && /自分/.test(t) && /fs01/.test(t) && /あと 7 日で消えます/.test(t) && !!document.querySelector('#omcList .odoc-grp[data-l="B/L"] [data-odoc="unmove"]'); }), await txt('#omcList .odoc-grp[data-l="B/L"]'));
+  ok('移し替え：残りは「3 件」', /まだ移し替えていない書類 3 件/.test(await txt('#omcList .odoc-mvbar') || ''));
+  ok('移し替え：移し先はこの端末に覚える', await p.evaluate(() => localStorage.getItem('opsDocsMovedTo_v1') === '\\\\fs01\\輸出\\R-B1'));
+  await click('#omcList [data-odoc="todo"]'); await p.waitForTimeout(150);
+  ok('移し替え：［まだのものだけ］で済みを隠す', await p.evaluate(() => document.querySelector('#omcList .odoc-grp[data-l="B/L"]').hidden && !document.querySelector('#omcList .odoc-grp[data-l="インボイス"]').hidden));
+  await click('#omcList [data-odoc="todo"]'); await p.waitForTimeout(150);
+  await click('#omcList .odoc-grp[data-l="B/L"] [data-odoc="unmove"]'); await p.waitForTimeout(400);
+  ok('移し替え：［まだに戻す］で moved_at・移した人を消す', (await p.evaluate(() => window.__db.ops_mail_docs)).some(d => d.label === 'B/L' && !d.moved_at && !d.moved_by) && /まだ移し替えていない書類 4 件/.test(await txt('#omcList .odoc-mvbar') || ''));
+  await click('#omcList .odoc-mvbar [data-odoc="move"]'); await p.waitForTimeout(250);
+  ok('移し替え：まとめての小窓に「4 件の書類」・前の移し先が入っている', /4 件の書類/.test(await txt('#odocPop') || '') && (await p.inputValue('#odocTo')) === '\\\\fs01\\輸出\\R-B1');
+  await click('#odocPop [data-odoc="movesave"]'); await p.waitForTimeout(400);
+  ok('移し替え：まとめて 4 件とも済み・「すべて移し替え済み」', (await p.evaluate(() => window.__db.ops_mail_docs)).filter(d => !d.removed_at).every(d => d.moved_at) && /すべて移し替え済み/.test(await txt('#omcList .odoc-mvbar') || ''), await txt('#omcList .odoc-mvbar'));
+  await click('#omcTabs [data-v="chat"]'); await p.waitForTimeout(200); await sel('M2'); await p.waitForTimeout(200);
+  ok('移し替え：メールの添付の札にも「✓ 移し替え済み」', /✓ 移し替え済み/.test(await txt('#omcList .omc-m[data-id="M2"] .omc-files') || ''));
+  // アプリのファイルを消したあと（purged_at・gone の印）
+  await p.evaluate(() => { const d = window.__db.ops_mail_docs.find(x => x.chat_id === 'M2' && x.fidx === 2); d.purged_at = new Date().toISOString(); const m = window.__db.ops_chat.find(x => x.id === 'M2'); m.mail.files[2].gone = 1; });
+  await p.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
+  await p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await p.waitForTimeout(700);
+  await sel('M2'); await p.waitForTimeout(200);
+  ok('移し替え：消したファイルは「移し替え済みのため、アプリのファイルは消しました（移し先）」', await p.evaluate(() => { const li = [...document.querySelectorAll('#omcList .omc-m[data-id="M2"] .omc-files li')].find(l => /BL_draft/.test(l.textContent)); return !!li && li.classList.contains('is-gone') && /移し替え済みのため/.test(li.textContent) && /fs01/.test(li.textContent); }));
+  // 元に戻す（以下の試験のため）
+  await p.evaluate(() => { window.__db.ops_mail_docs.forEach(d => { d.moved_at = null; d.moved_by = null; d.moved_to = ''; d.purged_at = null; }); delete window.__db.ops_chat.find(x => x.id === 'M2').mail.files[2].gone; });
+  await p.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
+  await p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await p.waitForTimeout(700);
+
+  // 💾 社内サーバーへ保存（既定はオフ・管理者がオンにすると PC の Chrome・Edge にボタン）
+  await click('#omcTabs [data-v="docs"]'); await p.waitForTimeout(300);
+  ok('社内サーバー：設定がオフの間はボタンを出さない', !(await p.$('#omcList [data-odoc="srvsave"]')));
+  ok('社内サーバー：管理者には［⚙ 移し先の設定］', !!(await p.$('#omcList [data-odoc="srvcfg"]')));
+  // 作り物のフォルダ（File System Access API の代わり）
+  await p.evaluate(() => {
+    const mkDir = (name) => { const files = {}, dirs = {}; return { kind: 'directory', name, files, dirs,
+      queryPermission: async () => 'granted', requestPermission: async () => 'granted',
+      getDirectoryHandle: async (n, o) => { if (!dirs[n]) { if (!(o && o.create)) throw new DOMException('nf', 'NotFoundError'); dirs[n] = mkDir(n); } return dirs[n]; },
+      getFileHandle: async (n, o) => { if (!(n in files)) { if (!(o && o.create)) throw new DOMException('nf', 'NotFoundError'); files[n] = null; } return { createWritable: async () => ({ write: async b => { files[n] = b && b.size; }, close: async () => {} }) }; } }; };
+    window.__root = mkDir('輸出'); window.__root.files; window.__root.dirs;
+    window.showDirectoryPicker = async () => { window.__picked = (window.__picked || 0) + 1; return window.__root; };
+  });
+  await click('#omcList [data-odoc="srvcfg"]'); await p.waitForTimeout(400);
+  ok('社内サーバー：設定の小窓（稟議のあとでオンに）', /稟議/.test(await txt('#odocPop') || '') && !!(await p.$('#odocCfgOn')));
+  await p.check('#odocCfgOn'); await p.fill('#odocCfgName', '社内サーバー'); await p.fill('#odocCfgPath', '\\\\fs01\\共有\\輸出');
+  await click('#odocPop [data-odoc="cfgsave"]'); await p.waitForTimeout(400);
+  ok('社内サーバー：チームの設定 doc_move に保存', await p.evaluate(() => { const r = (window.__db.app_settings || []).find(x => x.key === 'doc_move'); return !!r && r.value.on === true && r.value.path === '\\\\fs01\\共有\\輸出' && r.value.sub === 'case'; }));
+  if (!(await p.evaluate(() => matchMedia('(pointer: coarse)').matches))) {
+    ok('社内サーバー：オンにすると［💾 社内サーバーへ保存］', !!(await p.$('#omcList .odoc-grp[data-l="B/L"] [data-odoc="srvsave"]')) && !!(await p.$('#omcList .odoc-mvbar [data-odoc="srvsave"]')));
+    await click('#omcList .odoc-grp[data-l="B/L"] [data-odoc="srvsave"]'); await p.waitForTimeout(800);
+    const saved = await p.evaluate(() => { const d = window.__root.dirs; const k = Object.keys(d)[0]; return k ? { k, files: Object.keys(d[k].files) } : null; });
+    ok('社内サーバー：初回はフォルダを選び、案件のフォルダにファイルを書き込む', !!saved && /輸出FCL案件/.test(saved.k) && saved.files.includes('BL_draft.pdf') && (await p.evaluate(() => window.__picked)) === 1, saved);
+    docs = await p.evaluate(() => window.__db.ops_mail_docs);
+    ok('社内サーバー：書き込んだら「移し替えた」（移し先＝場所＋案件のフォルダ＋ファイル名）', docs.some(d => d.label === 'B/L' && d.moved_at && /^\\\\fs01\\共有\\輸出\\.*輸出FCL案件.*\\BL_draft\.pdf$/.test(d.moved_to)), docs.filter(d => d.label === 'B/L').map(d => d.moved_to));
+    await click('#omcList .odoc-mvbar [data-odoc="srvsave"]'); await p.waitForTimeout(1000);
+    ok('社内サーバー：2 回目はフォルダを選び直さない・まとめて保存', (await p.evaluate(() => window.__picked)) === 1 && (await p.evaluate(() => window.__db.ops_mail_docs.filter(d => !d.removed_at).every(d => d.moved_at))));
+  } else ok('社内サーバー：スマホ（指の端末）はオンでもボタンを出さない', !(await p.$('#omcList [data-odoc="srvsave"]')));
+  await p.evaluate(() => { window.__db.app_settings = []; window.__db.ops_mail_docs.forEach(d => { d.moved_at = null; d.moved_by = null; d.moved_to = ''; }); });
+  await p.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
+  await p.evaluate(() => window.OpsDocs.loadCfg(true));
+  await p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await p.waitForTimeout(700);
+
   // 札を外す：7 日より前（M1）→ 確かめて removed_at、7 日以内（M2）→ 行を消す
   await sel('M1'); await p.waitForTimeout(200);
   await click('#omcList .omc-m[data-id="M1"] [data-odoc="edit"]'); await p.waitForTimeout(200);
@@ -229,6 +297,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('ふだんは最新の版だけ（古い版は隠す）', await p.evaluate(() => { const li = [...document.querySelectorAll('#odocSearch li[data-s]')]; const old = li.find(l => /inv_v0/.test(l.textContent)); return !!old && old.hidden && li.some(l => /Invoice_rev2/.test(l.textContent) && !l.hidden); }));
   await click('#odocSearch [data-odoc="oldv"]'); await p.waitForTimeout(150);
   ok('［古い版も出す］で古い版も', await p.evaluate(() => { const old = [...document.querySelectorAll('#odocSearch li[data-s]')].find(l => /inv_v0/.test(l.textContent)); return !!old && !old.hidden; }));
+  await click('#odocSearch [data-odoc="todo"]'); await p.waitForTimeout(150);
+  ok('全部の窓：［まだ移し替えていないものだけ］', await p.evaluate(() => [...document.querySelectorAll('#odocSearch li[data-s]')].filter(l => !l.hidden).every(l => l.classList.contains('is-todo'))));
+  await click('#odocSearch [data-odoc="todo"]'); await p.waitForTimeout(150);
   await p.fill('#odocSearch [data-odoc-q]', 'bl-001'); await p.waitForTimeout(150);
   ok('全部の窓：書類番号で探せる', await p.evaluate(() => { const v = [...document.querySelectorAll('#odocSearch li[data-s]')].filter(l => !l.hidden); return v.length === 1 && /BL_draft/.test(v[0].textContent); }));
   await click('#odocSearch li[data-s]:not([hidden]) [data-odoc="dl"]'); await p.waitForTimeout(300);
@@ -255,6 +326,15 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.screenshot({ path: path.join(dir, (W < 600 ? 'スマホ' : 'PC') + '-全部の案件から探す.png') });
   }
   await ctx.close();
+
+  // スマホ（指の端末）：社内サーバーの設定がオンでも［💾 保存］は出さない（今までの形）
+  { const o = await setup({ phone: true, as: [{ key: 'doc_move', value: { on: true, name: '社内サーバー', path: 'x', sub: 'case' } }] });
+    await o.p.evaluate(() => { window.showDirectoryPicker = async () => null; });
+    await o.p.evaluate(() => window.OpsDocs.loadCfg(true));
+    await o.p.evaluate(() => { const b = document.querySelector('#omcTabs [data-v="docs"]'); b && b.click(); }); await o.p.waitForTimeout(400);
+    ok('スマホ：設定がオンでも［💾 社内サーバーへ保存］は出さない', await o.p.evaluate(() => !!document.querySelector('#omcList .odoc-tab') && !document.querySelector('#omcList [data-odoc="srvsave"]') && !!document.querySelector('#omcList [data-odoc="move"]')));
+    ok('スマホ：ページのエラーなし', !o.errs.length, o.errs);
+    await o.ctx.close(); }
 
   // 表がまだ無いとき：札のボタンを出さず、今までどおり
   { const o = await setup({ missing: ['ops_mail_docs'] });

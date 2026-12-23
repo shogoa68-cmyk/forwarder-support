@@ -29,7 +29,7 @@ import {
   limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
   quoteMailAiOn, QUOTE_MAIL_PROMPT, QUOTE_MAIL_SCHEMA, quoteMailInput, cleanQuoteMail, quoteMailCount,
   noCid, cidOf, imgDims, pickInline, sha256Hex, splitQuoted, htmlToText, IMG_MAX_BYTES, IMG_PROMPT, IMG_SCHEMA, cleanImgRead, imgModel, imgTypeOf, b64Of,
-  ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, planPurge, planUnkeep, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
+  ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, MOVED_DAYS, planPurge, planUnkeep, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
@@ -72,7 +72,25 @@ async function purgeOldFiles() {
       log({ event: 'mail_purged', rows: data.length, files: paths.length, kept: ups.filter((u) => u.mail).length });
     }
     await purgeUnkept();
+    await purgeMoved();
   } catch (e) { log({ event: 'mail_purge_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
+}
+// 🚚 移し替えてから MOVED_DAYS 日を過ぎた書類：アプリのファイルを消し、purged_at を入れる（札の行は残す）
+async function purgeMoved() {
+  const before = new Date(Date.now() - MOVED_DAYS * 86400000).toISOString();
+  const { data: mv, error } = await admin.from('ops_mail_docs').select('id,chat_id,fidx').is('removed_at', null).is('purged_at', null).lt('moved_at', before).limit(PURGE_BATCH);
+  if (error || !mv || !mv.length) return;
+  const ids = [...new Set((mv as any[]).map((d) => d.chat_id))];
+  const { data: rows } = await admin.from('ops_chat').select('id,mail').in('id', ids);
+  const now = new Date().toISOString();
+  for (const r of (rows || []) as any[]) {
+    const mine = (mv as any[]).filter((d) => d.chat_id === r.id);
+    const { paths, mail } = planUnkeep(r, mine.map((d) => d.fidx));
+    if (paths.length) { const { error: re } = await admin.storage.from(BUCKET).remove(paths); if (re) { log({ event: 'mail_moved_purge_failed', message: String(re.message).slice(0, 200) }); continue; } }
+    if (mail) await admin.from('ops_chat').update({ mail }).eq('id', r.id);
+    await admin.from('ops_mail_docs').update({ purged_at: now }).in('id', mine.map((d) => d.id));
+  }
+  log({ event: 'mail_moved_purged', rows: mv.length });
 }
 // 📌 札を外した添付（removed_at のある行）：保存期間がまだなら行だけ消す、過ぎていればファイルも消す
 async function purgeUnkept() {
