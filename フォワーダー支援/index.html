@@ -69,6 +69,7 @@
 <link rel="stylesheet" href="css/stats-mobile.css">
 <link rel="stylesheet" href="css/stats-analysis.css">
 <link rel="stylesheet" href="css/stats-trend.css">
+<link rel="stylesheet" href="css/reciprocity.css">
 <link rel="stylesheet" href="css/sched-rel.css">
 <link rel="stylesheet" href="css/transit-days.css">
 <link rel="stylesheet" href="css/master-mobile.css">
@@ -4995,6 +4996,7 @@
     <div class="stats-tabs" role="tablist" aria-label="統計サブタブ">
       <span class="stats-tab-group-label">集計・分析</span>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-trend"   id="statsTabBtn-trend"   onclick="statsSetPane('trend')">📈 傾向</button>
+      <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-rcp"     id="statsTabBtn-rcp"     onclick="statsSetPane('rcp')">🤝 同業者の貸し借り</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-svport"   id="statsTabBtn-svport"   onclick="statsSetPane('svport')">🔗 サブコン×港</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-custitem" id="statsTabBtn-custitem" onclick="statsSetPane('custitem')">🧾 お客様×品名</button>
       <button class="stats-tab-btn"           role="tab" aria-selected="false" aria-controls="statsPane-ledger" id="statsTabBtn-ledger" onclick="statsSetPane('ledger')">📒 明細台帳</button>
@@ -5009,6 +5011,7 @@
 
     <div class="stats-moved-note" id="statsMovedNote">🔧 名前の整理（表記ゆれ・未登録の確認）は「🗂 マスター管理」へ移りました。<button type="button" class="stats-moved-btn" onclick="statsSetPane('sv')">開く →</button></div>
     <div id="statsPane-trend"    class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-trend"></div>
+    <div id="statsPane-rcp"      class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-rcp"></div>
     <div id="statsPane-svport"   class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-svport"></div>
     <div id="statsPane-custitem" class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-custitem"></div>
     <div id="statsPane-ledger" class="stats-pane" role="tabpanel" aria-labelledby="statsTabBtn-ledger"></div>
@@ -5338,6 +5341,7 @@
 <script src="js/stats-mobile.js"></script>
 <script src="js/stats-analysis.js"></script>
 <script src="js/stats-trend.js"></script>
+<script src="js/reciprocity.js"></script>
 <script src="js/master-mobile.js"></script>
 <script src="js/phone-tabs.js"></script>
 <script src="js/drift-engine.js"></script>
