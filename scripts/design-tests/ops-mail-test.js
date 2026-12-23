@@ -1101,9 +1101,36 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await Q.ctx.close();
   }
 
-  // 🙏 お礼・了解だけのメールは畳んで 1 行に・新着／通知に数えない（2026-12）
+  // 🙏 お礼・了解だけのメールの畳みは 2026-12 にやめた（大事なメールを見落とさないため）＝既定では畳まない・新着に数える
   {
     const Q = await open(); const P = Q.p;
+    const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
+    await P.evaluate(() => {
+      window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com';
+      window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [], ai_off: false }];
+      const t = m => new Date(Date.now() - m * 60e3).toISOString();
+      const M = (id, body, mins, mail, ai) => ({ id, target: 'q:B1', kind: 'mail', body, created_by: 'yamada@cust.jp', created_at: t(mins), mail: Object.assign({ from: 'yamada@cust.jp', name: '山田', subject: 'Re: ブッキング', known: true, files: [] }, mail || {}), ai: ai || null });
+      window.__db.ops_chat = [
+        M('A0', 'ブッキングをお願いします。', 50),
+        M('A1', 'ありがとうございます。承知しました。', 40, { ack: { w: 'ありがと' } }),
+        M('A2', 'Well received with thanks.', 30, {}, { v: 1, sum: 'お礼', dls: [], steps: [], ack: true }),
+        M('A5', '了解です。', 20, { ack: { w: '了解' }, ackSet: { v: 'yes', by: 'me@x.com', at: new Date().toISOString() } }),
+      ];
+    });
+    ok('お礼の畳みをやめた：isAck はいつも false（言葉・AI・手で決めたものでも）', await P.evaluate(() => { const I = window.OpsSender.isAck; return !I({ ack: { w: 'x' } }) && !I({}, { ack: true }) && !I({ ackSet: { v: 'yes' } }); }));
+    await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+    const ids = await P.evaluate(() => [...document.querySelectorAll('#omcIdx .omc-ix[data-id]')].map(x => x.dataset.id));
+    ok('お礼の畳みをやめた：一覧に全部出て、畳みの行・札・説明が無い', JSON.stringify(ids) === JSON.stringify(['A5', 'A2', 'A1', 'A0']) && !(await P.$('#omcIdx .omc-ix-ack')) && !/🙏 お礼/.test(await T('#omcIdx') || '') && !(await P.$('#omcList .omc-ack')), [ids, await T('#omcIdx')]);
+    ok('お礼の畳みをやめた：いちばん新しいメール（お礼でも）を選ぶ', await P.evaluate(() => document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id === 'A5'));
+    ok('お礼の畳みをやめた：［⋯］に「お礼・了解だけにする」を出さない', !(await P.$('#omcList [data-omc="ackset"]')));
+    ok('ページのエラーなし（お礼の畳みをやめた）', Q.errs.length === 0, Q.errs);
+    await Q.ctx.close();
+  }
+
+  // （戻すとき用）window.OPS_ACK_FOLD = true のときだけ、前の畳みが動く
+  {
+    const Q = await open(); const P = Q.p;
+    await P.evaluate(() => { window.OPS_ACK_FOLD = true; });
     const T = sel => P.evaluate(sel => { const e = document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, sel);
     const C = sel => P.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
     await P.evaluate(() => {
@@ -1262,7 +1289,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       N('N1', 'q:B1', 'yamada@cust.jp', ago(60)),
       N('N3', 'q:B2', 'sato@cust.jp', ago(45)),
       N('N4', 'q:B1', 'tanaka@x.com', ago(40)),
-      N('N2', 'q:B1', 'ito@cust.jp', ago(30)),
+      N('N2', 'q:B1', 'ito@cust.jp', ago(30), { mail: { from: 'ito@cust.jp', name: '差出人N2', subject: '件名N2', date: ago(30), known: true, files: [{ n: 'image001.png', s: 72000, t: 'image/png' }, { n: 'logo.png', s: 900, t: 'image/png' }] } }),
       N('N8', 'q:B1', 'kimura@cust.jp', ago(20), { handled: { by: 'tanaka@x.com', at: ago(10), how: 'reply' } }),
     ];
     const A = await open({ oc });
@@ -1277,6 +1304,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await C('#hdrNewMailBtn'); await P.waitForTimeout(400);
     const pop = await T('#onewPop');
     ok('新着：一覧は案件ごと（通数・最新の件名と差出人・［チャットで開く］）', /2 通/.test(pop || '') && /件名N2/.test(pop || '') && /差出人N2/.test(pop || '') && /1 通/.test(pop || '') && /件名N3/.test(pop || '') && !/件名N4|件名N5/.test(pop || '') && (await P.$$('#onewPop .onew-i')).length === 2, pop);
+    ok('新着：画像付きのメールは件名の後ろに「🖼 1」（ロゴくらいの小さい画像は数えない）', (await T('#onewPop .onew-i[data-t="q:B1"] .onew-img')) === '🖼 1' && !(await P.$('#onewPop .onew-i[data-t="q:B2"] .onew-img')), await T('#onewPop .onew-i[data-t="q:B1"]'));
     ok('新着：通知は［急ぎだけ］が既定', await P.evaluate(() => document.querySelector('#onewPop [data-onew-a="mode"][data-v="urgent"]').getAttribute('aria-pressed') === 'true'));
     await C('#onewPop .onew-i[data-t="q:B1"] [data-onew-a="open"]'); await P.waitForTimeout(1500);
     ok('新着：チャットに「ここから上が新しいメール（2 通）」の線（いちばん古い新着の下）', await P.evaluate(() => { const l = document.querySelector('#omcList .omc-newline'); return !!l && /2 通/.test(l.textContent) && l.previousElementSibling && l.previousElementSibling.dataset.id === 'N1'; }), await T('#omcList .omc-newline'));

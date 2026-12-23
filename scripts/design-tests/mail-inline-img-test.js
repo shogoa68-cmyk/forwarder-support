@@ -183,7 +183,33 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
   await C('#omcModal .omc-ix[data-id="M0"]'); await P.waitForTimeout(600);
   ok('前に届いたメールは「画像（残っていません・元のメールで見てください）」', /残っていません・元のメールで見てください/.test(await T('#omcList .omc-m[data-id="M0"] .omc-body .omc-img-x.is-old') || ''), await T('#omcList .omc-m[data-id="M0"] .omc-body'));
-  if (process.env.SHOT) { await P.evaluate(M => document.querySelector(M).scrollIntoView(), M); await P.waitForTimeout(300); await P.screenshot({ path: process.env.SHOT }); }
+  // 🖼 添付で届いた画像も本文の下に絵で出す（2026-12）
+  await P.evaluate(() => {
+    const cv = document.createElement('canvas'); cv.width = 40; cv.height = 40; cv.getContext('2d').fillRect(0, 0, 40, 40);
+    const tiny = cv.toDataURL('image/png'), cl = window.cloudGetClient(), from0 = cl.storage.from;
+    cl.storage.from = bk => { const o = from0(bk), m0 = o.createSignedUrls; return Object.assign(o, { createSignedUrls: async ps => { const r = await m0(ps); r.data.forEach(x => { if (/tiny/.test(x.path)) x.signedUrl = tiny; }); return r; } }); };
+    const t0 = new Date(Date.now() + 1000).toISOString(), t1 = new Date(Date.now() + 2000).toISOString();
+    const A = (n, s, i) => ({ n, s, t: 'image/png', p: 'q_B1/202612/v/' + i + '_' + n });
+    window.__db.ops_chat.push(
+      { id: 'MA0', target: 'q:B1', kind: 'mail', body: '署名つきのメール', created_by: 'aoki@a-sha.co.jp', created_at: t0,
+        mail: { from: 'aoki@a-sha.co.jp', name: '青木', subject: '前のメール', known: true, auth: { ok: true }, files: [A('sig.png', 40796, 1)] } },
+      { id: 'MA1', target: 'q:B1', kind: 'mail', body: '画面を送ります。', created_by: 'aoki@a-sha.co.jp', created_at: t1,
+        mail: { from: 'aoki@a-sha.co.jp', name: '青木', subject: '添付の画像', known: true, auth: { ok: true }, files: [A('image001.png', 72819, 2), A('logo.png', 900, 3), A('tiny.png', 20000, 4), A('sig.png', 40796, 5), { n: 'IV.pdf', s: 30000, t: 'application/pdf', p: 'q_B1/202612/v/6_IV.pdf' }] } });
+  });
+  await P.evaluate(() => window.opsMailOpen('q:B1', '輸出FCL案件')); await P.waitForTimeout(900);
+  const MA = '#omcList .omc-m[data-id="MA1"]';
+  ok('一覧の札：画像の数「🖼 2」と 📎（PDF）', await P.evaluate(() => { const s = document.querySelector('#omcModal .omc-ix[data-id="MA1"]'); return !!s && /🖼 2/.test(s.querySelector('.omc-ix-img').textContent) && /📎/.test(s.textContent); }), await T('#omcModal .omc-ix[data-id="MA1"]'));
+  ok('一覧の札：前のメール（署名の画像 1 枚）は「🖼 1」で 📎 は出さない', await P.evaluate(() => { const s = document.querySelector('#omcModal .omc-ix[data-id="MA0"]'); return !!s && /🖼 1/.test(s.textContent) && !s.querySelector('.omc-ix-clip'); }), await T('#omcModal .omc-ix[data-id="MA0"]'));
+  await C('#omcModal .omc-ix[data-id="MA1"]'); await P.waitForTimeout(900);
+  ok('添付の画像を本文の下に「🖼 添付の画像」で絵に（小さいロゴ・前のメールと同じ画像は出さない）', await P.evaluate(MA => { const b = document.querySelector(MA + ' .omc-imgs'); if (!b) return false; const ps = [...b.querySelectorAll('img[data-omc-img]')].map(i => i.dataset.omcImg); return /添付の画像/.test(b.textContent) && ps.some(p => /image001/.test(p)) && !ps.some(p => /logo|sig/.test(p)); }, MA), await T(MA + ' .omc-imgs'));
+  ok('読んでみて小さかった画像（40×40）は隠し、枚数を直す', await P.evaluate(MA => { const b = document.querySelector(MA + ' .omc-imgs'); const f = b && b.querySelector('img[data-omc-img*="tiny"]'); return !!f && f.closest('figure').hidden && getComputedStyle(f.closest('figure')).display === 'none' && /1 枚/.test(b.querySelector('.omc-imgs-n').textContent); }, MA), await T(MA + ' .omc-imgs'));
+  ok('添付の一覧には名前が残る（［🤖 AI で読む］は絵の下にだけ）', await P.evaluate(MA => { const l = document.querySelector(MA + ' .omc-files'); const im = document.querySelector(MA + ' .omc-imgs figure:not([hidden])'); return !!l && /image001\.png/.test(l.textContent) && /IV\.pdf/.test(l.textContent) && !l.querySelector('button[data-i="0"] ~ [data-omc="imgai"]') && !!im && !!im.querySelector('[data-omc="imgai"][data-i="0"]'); }, MA));
+  ok('添付の画像を押すと大きく（openFile・元の番号）', await P.evaluate(MA => { const x = document.querySelector(MA + ' .omc-imgs .omc-img-b'); return !!x && x.dataset.omc === 'file' && x.dataset.i === '0'; }, MA));
+  ok('添付の画像は欄の中に収まる', await P.evaluate(MA => { const b = document.querySelector(MA + ' .omc-body').getBoundingClientRect(); return [...document.querySelectorAll(MA + ' .omc-imgs figure:not([hidden]) .omc-img-b')].every(x => { const r = x.getBoundingClientRect(); return r.width > 50 && r.right <= b.right + 1 && r.height <= 262; }); }, MA));
+  if (W >= 600) { await C('#omcModal .omc-ix[data-id="MA0"]'); await P.waitForTimeout(600); } else { await C('#omcModal .omc-ix[data-id="MA0"]'); await P.waitForTimeout(600); }
+  ok('前のメールでは同じ画像（sig.png）を出す', !!(await P.$('#omcList .omc-m[data-id="MA0"] .omc-imgs img[data-omc-img$="sig.png"]')));
+  if (process.env.SHOT) { await C('#omcModal .omc-ix[data-id="MA1"]'); await P.waitForTimeout(800); }
+  if (process.env.SHOT) { await P.evaluate(M => document.querySelector(M).scrollIntoView(), MA); await P.waitForTimeout(300); await P.screenshot({ path: process.env.SHOT }); }
   ok('ページのエラーなし', Q.errs.length === 0, Q.errs);
   await Q.ctx.close();
   await b.close(); srv.close();
