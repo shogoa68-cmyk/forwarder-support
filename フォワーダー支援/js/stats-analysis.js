@@ -4,6 +4,7 @@
 (function () {
   'use strict';
   var GROUPS = [
+    ['傾向', ['trend']],
     ['受注・粗利', ['winrate', 'margindiff', 'pattern']],
     ['取引の見え方', ['svport', 'custitem', 'ledger']],
     ['指標', ['data', 'kpi']],
