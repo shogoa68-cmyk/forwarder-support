@@ -1,0 +1,76 @@
+/* ⏱ 輸送日数（統計タブ・js/quote/ops-transit.js）＋見積の T/T 欄の横の「実績」の札 */
+.tt-wrap { max-width: 1180px; }
+.tt-head h3 { margin: 4px 0 6px; font-size: 18px; }
+.tt-sub { margin: 0 0 10px; color: #555; font-size: 13px; line-height: 1.6; }
+.tt-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+.tt-tools select { font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid #cfd6de; }
+.tt-empty { padding: 24px 12px; color: #666; background: #fafbfc; border: 1px dashed #cfd6de; border-radius: 8px; line-height: 1.7; }
+.tt-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: #666; margin: 0 0 8px; }
+.tt-legend i { display: inline-block; width: 14px; height: 10px; margin-right: 5px; vertical-align: -1px; border-radius: 2px; }
+.tt-legend .lg-plan { background: #f4c7c2; }
+.tt-legend .lg-pland { background: #c0392b; width: 3px; height: 14px; }
+.tt-legend .lg-act { background: #9fc0de; }
+.tt-legend .lg-actd { background: #2f6fa8; width: 4px; height: 14px; }
+.tt-scroll { overflow-x: auto; }
+.tt-t { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; }
+.tt-t > thead th { text-align: left; font-size: 12px; color: #666; font-weight: 600; padding: 8px; border-bottom: 2px solid #dde3ea; white-space: nowrap; }
+.tt-t > tbody > tr.tt-row > td { padding: 10px 8px; border-bottom: 1px solid #e8ecf0; vertical-align: top; }
+.tt-row { cursor: pointer; }
+.tt-row:hover, .tt-row:focus-visible { background: #f5f8fb; outline: none; }
+.tt-row.is-open { background: #eef4fa; }
+.tt-r { font-weight: 600; white-space: nowrap; }
+.tt-r small, .tt-a small, .tt-p small { display: block; font-weight: 400; color: #888; font-size: 11px; }
+.tt-p span { display: block; white-space: nowrap; }
+.tt-p span small { display: inline; margin-left: 4px; }
+.tt-a b { font-size: 15px; }
+.tt-c { white-space: nowrap; }
+.tt-row.is-few td { color: #8a8f96; }
+.tt-row.is-few .tt-act-r { background: #cdd3d9; }
+.tt-row.is-few .tt-act-d { background: #8a8f96; }
+.tt-none { color: #aaa; }
+.tt-bh { width: 32%; }
+.tt-bar { min-width: 180px; padding-top: 6px; }
+.tt-trk { position: relative; display: block; height: 14px; background: #f0f3f6; border-radius: 7px; }
+.tt-plan-r { position: absolute; top: 0; height: 14px; background: #f4c7c2; border-radius: 7px; }
+.tt-act-r { position: absolute; top: 3px; height: 8px; background: #9fc0de; border-radius: 4px; }
+.tt-act-d { position: absolute; top: -2px; width: 4px; height: 18px; margin-left: -2px; background: #2f6fa8; border-radius: 2px; }
+.tt-plan-d { position: absolute; top: -4px; width: 3px; height: 22px; margin-left: -1px; background: #c0392b; }
+.tt-d { white-space: nowrap; font-weight: 600; }
+.tt-d.is-late { color: #c0392b; }
+.tt-d.is-early { color: #b26a00; }
+.tt-detail > td { padding: 4px 8px 12px 24px; background: #f7f9fb; border-bottom: 1px solid #e8ecf0; }
+.tt-detail h4 { margin: 8px 0 4px; font-size: 12px; color: #555; }
+.tt-dt { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tt-dt th { text-align: left; font-size: 11px; color: #777; font-weight: 600; padding: 5px 6px; border-bottom: 1px solid #dde3ea; }
+.tt-dt td { padding: 5px 6px; border-bottom: 1px solid #edf0f3; }
+.tt-dt td small { color: #888; font-size: 11px; margin-left: 4px; }
+.tt-n { white-space: nowrap; }
+.tt-open, .tt-openq { background: none; border: 0; padding: 0; color: #2f6fa8; text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
+.tt-foot { margin: 10px 0 0; color: #777; font-size: 12px; line-height: 1.7; }
+@media (max-width: 600px) {   /* スマホ：1 航路＝1 枚 */
+  .tt-t, .tt-t > tbody { display: block; }
+  .tt-t > thead { display: none; }
+  .tt-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; padding: 10px 6px; border-bottom: 1px solid #e8ecf0; }
+  .tt-t > tbody > tr.tt-row > td { display: block; padding: 0; border: 0; }
+  .tt-row > td.tt-r { grid-column: 1 / -1; white-space: normal; }
+  .tt-row > td.tt-c { grid-column: 1 / -1; color: #555; font-size: 13px; }
+  .tt-row > td.tt-b { grid-column: 1 / -1; }
+  .tt-row > td.tt-p::before { content: '予定'; display: block; font-size: 11px; color: #888; }
+  .tt-row > td.tt-a::before { content: '実際'; display: block; font-size: 11px; color: #888; }
+  .tt-row > td.tt-d::before { content: 'ずれ '; font-size: 11px; color: #888; font-weight: 400; }
+  .tt-bar { min-width: 0; }
+  .tt-detail, .tt-detail > td { display: block; }
+  .tt-detail > td { padding: 4px 6px 10px; }
+  .tt-dt, .tt-dt tbody { display: block; }
+  .tt-dt thead { display: none; }
+  .tt-dt tr { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid #edf0f3; }
+  .tt-dt td { padding: 0; border: 0; }
+  .tt-dt td:first-child { flex: 1 1 100%; }
+}
+
+/* 見積の T/T 欄の下：「実績 平均 12日（7件・10〜15日）」押すと T/T 欄へ */
+.z2-tt-actual-row { flex: 0 0 100%; display: flex; justify-content: flex-end; margin: -2px 0 6px; }
+.z2-tt-actual-row[hidden] { display: none; }
+.z2-tt-actual { max-width: 100%; padding: 3px 10px; font-size: 12px; line-height: 1.5; color: #1f5f8b; background: #eaf2f9; border: 1px solid #c6dbee; border-radius: 12px; cursor: pointer; text-align: left; }
+.z2-tt-actual:hover, .z2-tt-actual:focus-visible { background: #d9e9f6; outline: 2px solid #2f6fa8; outline-offset: 1px; }
+.z2-tt-actual[hidden] { display: none; }

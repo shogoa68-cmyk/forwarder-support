@@ -63,7 +63,7 @@ srv.listen(0, async () => {
     ok('SP: ‹ 今日の確認へ で戻る', await vis(p, '#smHome') && !(await vis(p, '#statsPane-ledger')));
     // シート
     await p.click('#smAll'); await p.waitForTimeout(200);
-    ok('SP: 集計を選ぶシート（16 件・4 系統）', (await p.$$eval('#smSheet [data-pane]', e => e.length)) === 16 && (await p.$$eval('#smSheet .sm-grp', e => e.map(x => x.textContent).join('|'))) === '名寄せ|傾向|分析|指標');
+    ok('SP: 集計を選ぶシート（17 件・4 系統）', (await p.$$eval('#smSheet [data-pane]', e => e.length)) === 17 && (await p.$$eval('#smSheet .sm-grp', e => e.map(x => x.textContent).join('|'))) === '名寄せ|傾向|分析|指標');
     await p.click('#smSheet [data-pane="winrate"]'); await p.waitForTimeout(800);
     ok('SP: 受注分析が開く', await vis(p, '#statsPane-winrate') && (await p.textContent('#smCur')) === '受注分析' && !(await vis(p, '#smSheet')));
     await p.click('#smPick'); await p.waitForTimeout(200);

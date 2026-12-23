@@ -6487,6 +6487,9 @@
     if (!st || !Array.isArray(st.dl)) return;
     const keys = String(st.tpl || 'gen').split('+'), two = keys.length > 1;
     const ts = kind === 'case' ? (rowById(id) ? targetsForCase(rowById(id)) : []) : (jobById(id) ? targetsForJob(jobById(id), shipId) : []);
+    // 港（⏱ 輸送日数＝js/quote/ops-transit.js が航路ごとに数える）：進行の積出港・揚げ港 ＞ 見積のルート。復路は逆向き
+    let pl = { pol: '', pod: '' };
+    try { const r0 = kind === 'case' ? rowById(id) : null, j0 = kind === 'case' ? null : jobById(id); if (r0 || j0) pl = placesOf(r0 ? { src: 'quote', r: r0 } : { src: j0.kind, job: j0 }); } catch (e) {}
     st.dl.forEach(x => {
       if (!x || !ORIG_K.has(x.k)) return;
       const tk = keys[x.g || 0] || '';
@@ -6502,7 +6505,8 @@
       const cr = trkCarrier(kind === 'case' ? 'case' : 'job', id, kk);
       const dir = legDirs(dirField)[x.g || 0] || (/^exp/.test(tk) ? 'export' : /^imp/.test(tk) ? 'import' : '');
       out.push({ target, kind, id, shipId: shipId || '', title: title || '', ref: ref || '', leg: two ? (x.g ? '復路' : '往路') : '', k: x.k,
-        carrier: cr ? (cr.key || crCanon(cr.name) || cr.name) : '', vessel: vsNorm(kk.vs), dir, orig, origSrc, guess: !!(x.o && x.oq), plan: x.d || '', act, actSrc, changes,
+        carrier: cr ? (cr.key || crCanon(cr.name) || cr.name) : '', vessel: vsNorm(kk.vs), dir, g: x.g || 0,
+        pol: two && x.g ? pl.pod : pl.pol, pod: two && x.g ? pl.pol : pl.pod, orig, origSrc, guess: !!(x.o && x.oq), plan: x.d || '', act, actSrc, changes,
         hist: hist.map(e => ({ from: e.v_from || '', to: e.v_to || '', at: e.created_at || '' })) });
     });
   }
