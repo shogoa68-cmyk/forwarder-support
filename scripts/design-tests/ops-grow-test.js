@@ -161,6 +161,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const jv = await dom(p, () => ({ grew: (document.querySelector('#ojBody .oj-grew') || {}).textContent || '', from: !!document.querySelector('#ojBody .oj-ship-from'), ref: (document.querySelector('#ojBody .oj-ship-ref input') || {}).value }));
     ok('画面に「🌱 見積で始めたスポットから育ったレギュラー」', /育ったレギュラー/.test(jv.grew), jv);
     ok('便の行に「🌱 元のスポット」と REF# の欄（EXP2612001-00）', jv.from && jv.ref === 'EXP2612001-00', jv);
+    // 📖 やり方の「この案件だけ」（2026-12）：見積から作ったレギュラーは、もとの見積と同じ key（q:<見積 id>）＝見積で書いたやり方がどの便にも出る
+    const kk = await dom(p, () => { const j = window.__db.ops_jobs.find(x => x.preset_id === 'B1'); window.__opsTest.openJobSteps(j.id, j.data.ships[0].id); const A = window.opsImportApi; return { k: A.guideKeyFor({ l: 'ブッキング' }, 'k', ''), nm: A.guideScopeName({ l: 'ブッキング' }, 'k') }; });
+    ok('見積から作ったレギュラーの「この案件だけ」は見積の key（|k:q:B1）', kk.k === 'ブッキング|k:q:B1' && kk.nm === 'この案件', kk);
+    await dom(p, () => { const m = document.getElementById('opmModal'); if (m && !m.hidden) { const x = m.querySelector('[data-opm="close"]'); x && x.click(); } });
     // ---- ④ 便ごとの REF#：便を足して入れる・重なり・向きの違いは断る ----
     await clickSel(p, '#ojBody [data-oj="shipadd"]'); await p.waitForTimeout(600);
     js = await J(p);
@@ -194,6 +198,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('同じ進行（id S1）のまま kind regular', g && g.kind === 'regular' && js.filter(j => j.title === '部品のスポット').length === 1, g && g.kind);
     ok('作業・REF#・🤖 の印を便1 へ、取引全体の st・coreId は消す', g && g.data.ships.length === 1 && g.data.ships[0].st.s.length === 2 && g.data.ships[0].coreId === 'EXP2612777-00' && g.data.ships[0].refAi && g.data.ships[0].refAi[1] && !g.data.st && !g.data.coreId && !g.data.coreRefAi, g && g.data);
     ok('料金の控え・手がかりはそのまま', g && g.data.charges.length === 1 && g.data.cpKeys && g.data.cpKeys[1].bl === 'BL123');
+    const kk2 = await dom(p, () => { window.__opsTest.openJobSteps('S1', window.__db.ops_jobs.find(x => x.id === 'S1').data.ships[0].id); const k = window.opsImportApi.guideKeyFor({ l: 'ブッキング' }, 'k', '#n'.slice(1)); const m = document.getElementById('opmModal'); const x = m && m.querySelector('[data-opm="close"]'); x && x.click(); return k; });
+    ok('スポットから育てたレギュラーの「この案件だけ」は同じ進行の key（|k:j:S1）', kk2 === 'ブッキング|k:j:S1#n', kk2);
     ok('便1 の日付＝ETD（12/5）・grewFrom spot', g && g.data.ships[0].date === '2026-12-05' && g.data.grewFrom.from === 'spot');
     ok('変更履歴に「進行の種類 スポット → レギュラー」', await dom(p, () => (window.__db.ops_change_log || []).some(r => r.target === 'j:S1' && r.item === '進行の種類' && /レギュラー/.test(r.v_to))));
     const jv2 = await dom(p, () => ({ ai: !!document.querySelector('#ojBody .oj-ship-ref.is-ai'), undo: !!document.querySelector('#ojBody [data-oj="shiprefundo"]') }));
