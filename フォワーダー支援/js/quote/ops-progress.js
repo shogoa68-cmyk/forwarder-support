@@ -3621,6 +3621,7 @@
       else if (a === 'hmore') { TAB.hmore = !TAB.hmore; TAB.more = ''; renderTab(); }
       else if (a === 'rmore') { TAB.more = TAB.more === b.dataset.k ? '' : b.dataset.k; TAB.hmore = false; renderTab(); }
       else if (a === 'linscope') { LIN.scope = b.dataset.v; linSave(); renderTab(); }
+      else if (a === 'linhidedone') { LIN.hideDone = !LIN.hideDone; linSave(); renderTab(); }
       else if (a === 'linmv') { const i = +b.dataset.i, j = i + (+b.dataset.d); const l = LIN.lv; [l[i], l[j]] = [l[j], l[i]]; LIN.open.clear(); LIN.touched = false; linSave(); renderTab(); }
       else if (a === 'lindel') { LIN.lv.splice(+b.dataset.i, 1); LIN.open.clear(); LIN.touched = false; linSave(); renderTab(); }
       else if (a === 'linreset') { LIN.lv = LIN_DEF.slice(); LIN.open.clear(); LIN.touched = false; linSave(); renderTab(); }
@@ -3747,9 +3748,9 @@
   const LIN_KEY = 'opsLineage_v2';
   const LIN_LV = { cust: '🏢 お客様', person: '👤 ご担当者', dir: '↔ 輸出入', mode: '🚢 輸送モード', pair: '⚓ 港のペア', cargo: '📦 品名', dest: '📍 揚げ地・仕向地', pol: '⚓ 積み地', inco: '📑 貿易条件' };
   const LIN_DEF = ['cust', 'person', 'dir', 'mode', 'pair', 'cargo'];
-  const LIN = { lv: LIN_DEF.slice(), scope: 'ops', open: new Set(), touched: false };
-  try { const v = JSON.parse(localStorage.getItem(LIN_KEY) || 'null'); if (v) { if (Array.isArray(v.lv)) { const l = v.lv.filter(k => LIN_LV[k]); if (l.length) LIN.lv = l; } if (v.scope === 'all') LIN.scope = 'all'; } } catch (e) {}
-  function linSave() { try { localStorage.setItem(LIN_KEY, JSON.stringify({ lv: LIN.lv, scope: LIN.scope })); } catch (e) {} }
+  const LIN = { lv: LIN_DEF.slice(), scope: 'ops', hideDone: false, open: new Set(), touched: false };
+  try { const v = JSON.parse(localStorage.getItem(LIN_KEY) || 'null'); if (v) { if (Array.isArray(v.lv)) { const l = v.lv.filter(k => LIN_LV[k]); if (l.length) LIN.lv = l; } if (v.scope === 'all') LIN.scope = 'all'; if (v.hideDone === true) LIN.hideDone = true; } } catch (e) {}
+  function linSave() { try { localStorage.setItem(LIN_KEY, JSON.stringify({ lv: LIN.lv, scope: LIN.scope, hideDone: LIN.hideDone })); } catch (e) {} }
   const linCanon = (field, v) => { v = String(v || '').trim(); if (!v) return ''; try { return (typeof window.nameCanon === 'function' && window.nameCanon(field, v)) || v; } catch (e) { return v; } };
   const linPort = s => String(s || '').split(/[,，、/／]/).map(t => t.trim()).filter(Boolean);
   // 1 件の案件・進行から、系譜の各段の値を取り出す（空は ''）
@@ -3837,6 +3838,9 @@
     let items = linItems(all);
     if (LIN.scope === 'all') items = items.filter(it => !TAB.src || (it.x ? it.x.src === TAB.src : TAB.src === 'quote'));
     if (q) items = items.filter(it => norm(it.title + ' ' + it.ref + ' ' + Object.values(it.v).join(' ')).includes(q));
+    // 完了を隠す（2026-12 ユーザー依頼）：作業がすべて終わった進行（status '完了'）を系譜から外す。隠した件数は横に出す
+    const nDone = items.filter(it => it.status === '完了').length;
+    if (LIN.hideDone) items = items.filter(it => it.status !== '完了');
     const tree = linTree(items);
     let leaves = 0; (function cnt(n, d) { if (d === LIN.lv.length) { leaves++; return; } n.kids.forEach(k => cnt(k, d + 1)); })(tree, 0);
     const lvBar = '<div class="oln-lvs" role="group" aria-label="系譜の段">' + LIN.lv.map((k, i) =>
@@ -3852,6 +3856,7 @@
       '<div class="oln-tools"><div class="opt-seg" role="group" aria-label="対象">' +
         '<button type="button" class="opt-seg-b' + (LIN.scope === 'ops' ? ' is-on' : '') + '" data-opt="linscope" data-v="ops" aria-pressed="' + (LIN.scope === 'ops') + '">進行（受注）だけ</button>' +
         '<button type="button" class="opt-seg-b' + (LIN.scope === 'all' ? ' is-on' : '') + '" data-opt="linscope" data-v="all" aria-pressed="' + (LIN.scope === 'all') + '">すべての見積</button></div>' +
+        '<button type="button" class="oln-tb oln-hide-done' + (LIN.hideDone ? ' is-on' : '') + '" data-opt="linhidedone" aria-pressed="' + LIN.hideDone + '" title="作業がすべて終わった案件を系譜から外します">' + (LIN.hideDone ? '☑' : '☐') + ' 完了を隠す' + (LIN.hideDone && nDone ? '（' + nDone + '件）' : '') + '</button>' +
         '<span class="oln-sum">' + items.length + '件 · パターン ' + leaves + ' 種類</span>' +
         '<button type="button" class="oln-tb" data-opt="linopen" data-v="1">すべて開く</button><button type="button" class="oln-tb" data-opt="linopen" data-v="0">すべて閉じる</button></div></div>';
     if (!items.length) return '<div class="oln">' + head + '<div class="opt-empty">当てはまる案件はありません。</div></div>';

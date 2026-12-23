@@ -1540,3 +1540,5 @@ body.opm-lk-dragging, body.opm-lk-dragging * { cursor: grabbing !important; user
 @media (max-width: 600px) {
   .oj-ship .oj-ship-ref input[type="text"] { width: 150px; min-height: 44px; }
 }
+/* 🌳 系譜：［完了を隠す］が ON のとき（2026-12） */
+.oln-tb.oln-hide-done.is-on { background: #eef4ff; border-color: #6b8fd6; color: #1f3d7a; font-weight: 600; }
