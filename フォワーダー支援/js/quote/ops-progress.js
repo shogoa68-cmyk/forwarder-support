@@ -538,17 +538,18 @@
       else if (act === 'lndel') delLink(i, +b.dataset.k);
       else if (act === 'whome') setWho(i, me());
       else if (act === 'gedit') { _cur.gedit = b.dataset.id + '|' + (b.dataset.s || 'all') + '|' + (b.dataset.k || ''); _cur.gnew = false; _cur.gpre = ''; _cur.gsrc = null; render(); const ta = $('opmModal').querySelector('.opc-g-in'); if (ta) ta.focus(); }
-      else if (act === 'gadd') { const x = _cur.st.s[i]; if (x) { _cur.gedit = x.id + '|all|' + (b.dataset.k || ''); _cur.gnew = true; _cur.gpre = ''; _cur.gsrc = null; render(); const ta = $('opmModal').querySelector('.opc-g-in'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } } }
+      else if (act === 'gadd') { const x = _cur.st.s[i]; if (x) { _cur.gedit = x.id + '|' + defScope(x) + '|' + (b.dataset.k || ''); _cur.gnew = true; _cur.gpre = ''; _cur.gsrc = null; render(); const ta = $('opmModal').querySelector('.opc-g-in'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } } }
       else if (act === 'gscope') { const p0 = (_cur.gedit || '').split('|'); const ta = $('opmModal').querySelector('.opc-g-in'); if (ta && _cur.gpre === '') _cur.gpre = ''; _cur.gedit = p0[0] + '|' + (b.dataset.s || 'all') + '|' + (p0[2] || ''); render(); const t2 = $('opmModal').querySelector('.opc-g-in'); if (t2) t2.focus(); }
       else if (act === 'gcancel') { _cur.gedit = ''; _cur.gnew = false; _cur.gpre = ''; _cur.gsrc = null; render(); }
       else if (act === 'gsave') saveGuide(i, b.dataset.s || 'all', b.dataset.k || '');
       else if (act === 'gdel') delGuide(i, b.dataset.s || 'all', b.dataset.k || '');
+      else if (act === 'gup') upGuide(i, b.dataset.k || '');
       else if (act === 'chip') { const x = _cur.st.s[i]; if (x) { const c = b.dataset.c; _cur.chip = _cur.chip && _cur.chip.id === x.id && _cur.chip.c === c ? null : { id: x.id, c }; render(); } }
       else if (act === 'rec') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = !_cur.rec[id]; render(); }
       else if (act === 'ctab') { _cur.ctab = _cur.ctab || {}; _cur.ctab[b.dataset.id] = b.dataset.v; render(); }
       else if (act === 'recwrite') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = true; _cur.ctab = _cur.ctab || {}; _cur.ctab[id] = 'rec'; render(); const ta = $('opmModal').querySelector('.opc-n-in[data-i="' + i + '"]'); if (ta) ta.focus(); }
       else if (act === 'promote') promote(i, b.dataset.t, b.dataset.id);
-      else if (act === 'sadd') { const x = _cur.st.s[i]; if (x) { _cur.sampleAdd = { id: x.id, scope: 'all' }; render(); } }
+      else if (act === 'sadd') { const x = _cur.st.s[i]; if (x) { _cur.sampleAdd = { id: x.id, scope: defScope(x) }; render(); } }
       else if (act === 'sscope') { if (_cur.sampleAdd) { _cur.sampleAdd.scope = b.dataset.s || 'all'; render(); } }
       else if (act === 'scancel') { _cur.sampleAdd = null; render(); }
       else if (act === 'scopy') sampleCommit(i, null);
@@ -1487,7 +1488,8 @@
   const GUIDE = { map: new Map(), loaded: false, loading: false, missing: false };
   // 手順メモの「範囲」：共通（作業の名前だけで判定）／お客様ごと（この進行のお客様）／サブコンごと（作業カードの「相手（サブコン）」）
   // key＝共通は作業の名前、範囲つきは「作業の名前（70 字まで）|c:お客様」「…|s:サブコン」（名前は代表名にそろえ、空白・大小・全角半角を無視）
-  const GSCOPES = [['all', '共通'], ['c', 'お客様'], ['s', 'サブコン']];
+  // 2026-12：「この案件だけ」（k）を足した（ユーザー「レギュラー化を念頭に案件毎に」）。並びは細かい順＝この案件 → お客様 → サブコン → 共通
+  const GSCOPES = [['k', 'この案件'], ['c', 'お客様'], ['s', 'サブコン'], ['all', '共通']];
   const normName = v => String(v || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
   const canonName = (f, v) => { v = String(v || '').trim(); if (!v) return ''; try { return (typeof window.nameCanon === 'function' && window.nameCanon(f, v)) || v; } catch (e) { return v; } };
   function curCustomer() {
@@ -1495,12 +1497,27 @@
     if (_cur.kind === 'job') { const j = jobById(_cur.jobId); return j ? (j.customer || '') : ''; }
     const r = rowById(_cur.id); return r ? (r.customer || '') : '';
   }
-  function guideScopeName(x, scope) { return scope === 'c' ? canonName('customer', curCustomer()) : scope === 's' ? canonName('sv', x.sv) : ''; }
+  function guideScopeName(x, scope) { return scope === 'c' ? canonName('customer', curCustomer()) : scope === 's' ? canonName('sv', x.sv) : scope === 'k' ? (caseScopeIds()[0] ? 'この案件' : '') : ''; }
+  // 「この案件だけ」の id：見積の案件＝q:<見積 id>。見積なしの進行＝j:<進行 id>、ただし見積から作った進行（レギュラー・分納）は q:<見積 id>
+  // ＝見積からレギュラーにしても・分納にしても同じやり方が出る（スポット→レギュラーに育てても進行 id は同じ）。
+  // 2 つ目＝あとから見積に紐づけた進行の、紐づける前の j:<進行 id>（そちらにだけ書いてあれば、そちらを使う）
+  function caseScopeIds() {
+    if (!_cur) return [];
+    if (_cur.kind === 'job') { const j = jobById(_cur.jobId); if (!j) return _cur.jobId ? ['j:' + _cur.jobId] : []; return j.preset_id ? ['q:' + j.preset_id, 'j:' + j.id] : ['j:' + j.id]; }
+    return _cur.id ? ['q:' + _cur.id] : [];
+  }
+  const isRegularCur = () => !!(_cur && _cur.kind === 'job' && (jobById(_cur.jobId) || {}).kind === 'regular');
   // kind＝''（手順）／'p'（使うページ）／'n'（注意点）。手順以外は key の末尾に「#p」「#n」（ops_guides の 1 行＝1 区画・SQL 不要）
   function guideKeyFor(x, scope, kind) {
     const b = guideKey(x.l); if (!b) return '';
     const sfx = kind ? '#' + kind : '';
     if (scope === 'all') return (sfx ? b.slice(0, 110) : b) + sfx;
+    if (scope === 'k') {
+      const ids = caseScopeIds(); if (!ids.length) return '';
+      const keys = ids.map(id => b.slice(0, 70) + '|k:' + String(id).slice(0, 44) + sfx);
+      if (keys.length > 1 && !GUIDE.map.get(keys[0]) && GUIDE.map.get(keys[1])) return keys[1];
+      return keys[0];
+    }
     const n = normName(guideScopeName(x, scope)); if (!n) return '';
     return b.slice(0, 70) + '|' + scope + ':' + n.slice(0, 40) + sfx;
   }
@@ -2190,6 +2207,10 @@
     return '<span class="opc-tag is-case">この案件だけ</span>';
   };
   const HOW_KINDS = [['', '手順'], ['p', '使うページ'], ['n', '注意点']];
+  const scopeBtnLabel = (x, sc) => sc === 'all' ? 'チーム共通' : sc === 'k' ? 'この案件だけ' : sc === 'c' ? esc(guideScopeName(x, 'c') || 'お客様') + 'だけ' : esc(guideScopeName(x, 's') || 'サブコン') + 'だけ';
+  const scopeOffTitle = sc => sc === 'c' ? 'この進行にお客様が入っていません' : sc === 'k' ? 'この案件はまだ保存されていません' : '相手を入れると選べます';
+  // 書くときに最初に選んでおく範囲：この案件だけ（ほかの案件に勝手に出ない）。案件が無いときはチーム共通
+  const defScope = x => (guideKeyFor(x, 'k', '') ? 'k' : 'all');
   // 「使うページ」の 1 行＝「名前 URL」（URL だけでもよい）
   function pageItems(body) {
     return String(body || '').split(/\n+/).map(l => {
@@ -2285,7 +2306,7 @@
     const nRec = (NOTES.missing ? 0 : notesOf(x).length) + (FILES.missing ? 0 : filesOf(x).length) + linksOf(x).length + (k === 'irr' ? 1 : 0);
     h += '<div class="opc-tabs" role="tablist"><button type="button" role="tab" data-opm="ctab" data-id="' + esc(x.id) + '" data-v="how" aria-selected="' + (ctab === 'how') + '">📖 やり方</button><button type="button" role="tab" data-opm="ctab" data-id="' + esc(x.id) + '" data-v="rec" aria-selected="' + (ctab === 'rec') + '">🗂 記録 ' + nRec + '</button></div>';
     // ② この作業のやり方（手順書になる部分・共有）
-    h += '<section class="opc-how' + (ctab === 'how' ? ' is-tab' : '') + '"><div class="opc-how-h"><h5>📖 この作業のやり方</h5><small>手順書になる部分 ・ 次の案件にも出ます</small></div><div class="opc-how-b">';
+    h += '<section class="opc-how' + (ctab === 'how' ? ' is-tab' : '') + '"><div class="opc-how-h"><h5>📖 この作業のやり方</h5><small>手順書になる部分 ・ 札の範囲（この案件・お客様・サブコン・チーム共通）の案件に出ます</small></div><div class="opc-how-b">';
     if (GUIDE.missing) h += '<p class="opc-miss">やり方を共有するには、管理者が Supabase で <code>docs/sql/ops-cards.sql</code> を実行してください。</p>';
     else {
       let any = false;
@@ -2298,10 +2319,12 @@
         h += '<div class="opc-gs opc-gs-' + scope + ' opc-gk-' + (kd[0] || 'g') + (g && g.body ? ' has-body' : '') + '" data-scope="' + scope + '" data-kind="' + kd[0] + '"><div class="opc-gs-h">' + SCOPE_TAG(scope, nm) + '<b>' + kd[1] + '</b>' +
           (from ? '<span class="opc-from">' + (from.t === 'note' ? '💬 やりとり' : from.t === 'link' ? '🔗 リンク' : '⚠ イレギュラー') + 'から入れました</span>' : '') +
           (scope === 'all' && !editing ? '<small class="opc-gs-all">「' + esc(stripLeg(x.l)) + '」の全案件に出ます</small>' : '') +
-          (!editing && logged ? '<button type="button" class="opm-link opc-gs-ed" data-opm="gedit" data-id="' + esc(x.id) + '" data-s="' + scope + '" data-k="' + kd[0] + '">✎ 直す</button><button type="button" class="opm-link opc-gs-del" data-opm="gdel" data-i="' + i + '" data-s="' + scope + '" data-k="' + kd[0] + '" title="このやり方を消します（同じ名前の作業すべてから消えます）">🗑 消す</button>' : '') + '</div>';
+          (scope === 'k' && !editing ? '<small class="opc-gs-all">' + (isRegularCur() ? 'この取引のどの便にも出ます' : 'この案件だけに出ます') + '</small>' : '') +
+          (scope === 'k' && !editing && logged && g && g.body ? '<button type="button" class="opm-link opc-gs-up" data-opm="gup" data-i="' + i + '" data-k="' + kd[0] + '" title="' + (guideKeyFor(x, 'c', kd[0]) ? 'お客様「' + esc(guideScopeName(x, 'c')) + '」のほかの案件にも出すようにします' : 'チーム共通にして、同じ名前の作業すべてに出します') + '">↑ ' + (guideKeyFor(x, 'c', kd[0]) ? esc(guideScopeName(x, 'c')) + 'のやり方にする' : 'チーム共通にする') + '</button>' : '') +
+          (!editing && logged ? '<button type="button" class="opm-link opc-gs-ed" data-opm="gedit" data-id="' + esc(x.id) + '" data-s="' + scope + '" data-k="' + kd[0] + '">✎ 直す</button><button type="button" class="opm-link opc-gs-del" data-opm="gdel" data-i="' + i + '" data-s="' + scope + '" data-k="' + kd[0] + '" title="' + (scope === 'k' ? 'このやり方を消します（この案件から消えます）' : 'このやり方を消します（同じ名前の作業すべてから消えます）') + '">🗑 消す</button>' : '') + '</div>';
         if (editing) {
           const pre = _cur.gpre ? (g && g.body ? g.body + '\n' : '') + _cur.gpre : (g ? g.body : '');
-          if (_cur.gnew) h += '<div class="opc-gscope" role="group" aria-label="出す範囲">' + GSCOPES.map(s2 => { const ok = !!guideKeyFor(x, s2[0], kd[0]); return '<button type="button" class="opc-gsc" data-opm="gscope" data-i="' + i + '" data-s="' + s2[0] + '" aria-pressed="' + (s2[0] === scope) + '"' + (ok ? '' : ' disabled title="' + (s2[0] === 'c' ? 'この進行にお客様が入っていません' : '相手を入れると選べます') + '"') + '>' + (s2[0] === 'all' ? 'チーム共通' : s2[0] === 'c' ? esc(guideScopeName(x, 'c') || 'お客様') + 'だけ' : esc(guideScopeName(x, 's') || 'サブコン') + 'だけ') + '</button>'; }).join('') + '</div>';
+          if (_cur.gnew) h += '<div class="opc-gscope" role="group" aria-label="出す範囲">' + GSCOPES.map(s2 => { const ok = !!guideKeyFor(x, s2[0], kd[0]); return '<button type="button" class="opc-gsc" data-opm="gscope" data-i="' + i + '" data-s="' + s2[0] + '" aria-pressed="' + (s2[0] === scope) + '"' + (ok ? '' : ' disabled title="' + scopeOffTitle(s2[0]) + '"') + '>' + scopeBtnLabel(x, s2[0]) + '</button>'; }).join('') + '</div>';
           h += '<textarea class="opc-g-in" rows="5" maxlength="4000" placeholder="' + (kd[0] === 'p' ? '1 行に 1 つ：名前 と URL（例：ONE ブッキング https://…）' : kd[0] === 'n' ? '例）金曜の午後の依頼は月曜扱い。木曜までに送る。' : '例）&#10;1. 船会社の Web で予約&#10;2. ブッキング番号を手がかりへ') + '">' + esc(pre) + '</textarea>' +
             '<div class="opc-acts">' + (g && g.body && !_cur.gnew ? '<button type="button" class="opm-link opc-gs-del" data-opm="gdel" data-i="' + i + '" data-s="' + scope + '" data-k="' + kd[0] + '">🗑 消す</button>' : '') + '<button type="button" class="opm-link" data-opm="gcancel">やめる</button><button type="button" class="opm-btn opm-btn-pri" data-opm="gsave" data-i="' + i + '" data-s="' + scope + '" data-k="' + kd[0] + '">保存</button></div>';
         } else h += howBodyHtml(kd[0], g.body) + '<small class="opc-meta">最後に直した人：' + esc(nameOf(g.updated_by)) + (g.updated_at ? '（' + esc(whenText(g.updated_at)) + '）' : '') + '</small>';
@@ -2321,14 +2344,14 @@
       if (sa && logged) {
         const srcF = sa.from ? FILES.list.find(f => f.id === sa.from) : null;
         h += '<div class="opc-gs opc-gk-f opc-sample-add"><div class="opc-gs-h"><b>書類の見本を置く</b>' + (srcF ? '<small>この案件の添付「' + esc(srcF.file_name) + '」を写します（元の添付も残ります）</small>' : '') + '</div>' +
-          '<div class="opc-gscope" role="group" aria-label="出す範囲">' + GSCOPES.map(s2 => { const ok = !!sampleTarget(x, s2[0]); return '<button type="button" class="opc-gsc" data-opm="sscope" data-s="' + s2[0] + '" aria-pressed="' + ((sa.scope || 'all') === s2[0]) + '"' + (ok ? '' : ' disabled title="' + (s2[0] === 'c' ? 'この進行にお客様が入っていません' : '相手を入れると選べます') + '"') + '>' + (s2[0] === 'all' ? 'チーム共通' : s2[0] === 'c' ? esc(guideScopeName(x, 'c') || 'お客様') + 'だけ' : esc(guideScopeName(x, 's') || 'サブコン') + 'だけ') + '</button>'; }).join('') + '</div>' +
+          '<div class="opc-gscope" role="group" aria-label="出す範囲">' + GSCOPES.map(s2 => { const ok = !!sampleTarget(x, s2[0]); return '<button type="button" class="opc-gsc" data-opm="sscope" data-s="' + s2[0] + '" aria-pressed="' + ((sa.scope || 'all') === s2[0]) + '"' + (ok ? '' : ' disabled title="' + scopeOffTitle(s2[0]) + '"') + '>' + scopeBtnLabel(x, s2[0]) + '</button>'; }).join('') + '</div>' +
           (srcF ? '<div class="opc-acts"><button type="button" class="opm-link" data-opm="scancel">やめる</button><button type="button" class="opm-btn opm-btn-pri" data-opm="scopy" data-i="' + i + '">写す</button></div>'
             : '<label class="opc-f-drop"><input type="file" class="opc-sample-in" data-i="' + i + '" multiple hidden>＋ 見本にするファイルを選ぶ</label><div class="opc-acts"><button type="button" class="opm-link" data-opm="scancel">やめる</button></div>') + '</div>';
       }
       if (!any) h += '<p class="opc-empty opc-how-empty">まだやり方がありません。書いておくと次の案件から出ます。</p>';
       if (logged) h += '<div class="opc-how-add">' + HOW_KINDS.map(kd => '<button type="button" class="opm-link" data-opm="gadd" data-i="' + i + '" data-k="' + kd[0] + '">＋ ' + kd[1] + '</button>').join('') +
         (FILES.missing ? '' : '<button type="button" class="opm-link" data-opm="sadd" data-i="' + i + '">＋ 書類の見本</button>') +
-        '<small>「' + esc(cust || 'お客様') + 'だけ」「' + esc(svNm || '相手') + 'だけ」は書くときに選べます</small></div>';
+        '<small>書くときに「この案件だけ」「' + esc(cust || 'お客様') + 'だけ」「' + esc(svNm || '相手') + 'だけ」「チーム共通」から選べます</small></div>';
     }
     h += '</div></section>';
     // ③ この案件の記録（畳む）
@@ -2438,9 +2461,9 @@
     if (t === 'note') { const n = (NOTES.list || []).find(n => n.id === id); text = n ? n.body : ''; }
     else if (t === 'link') { const l = linksOf(x)[+String(id).split(':')[0]]; if (l) { kind = 'p'; text = (l.t ? l.t + ' ' : '') + l.u; } }
     else if (t === 'irr') text = x.ir ? '起きたこと：' + x.ir : '';
-    else if (t === 'file') { _cur.sampleAdd = { id: x.id, scope: 'all', from: id }; render(); const b = $('opmModal').querySelector('.opc-sample-add'); if (b) b.scrollIntoView({ block: 'center' }); return; }
+    else if (t === 'file') { _cur.sampleAdd = { id: x.id, scope: defScope(x), from: id }; render(); const b = $('opmModal').querySelector('.opc-sample-add'); if (b) b.scrollIntoView({ block: 'center' }); return; }
     if (!text) return;
-    _cur.gedit = x.id + '|all|' + kind; _cur.gnew = true; _cur.gpre = text; _cur.gsrc = { s: t + ':' + id, t };
+    _cur.gedit = x.id + '|' + defScope(x) + '|' + kind; _cur.gnew = true; _cur.gpre = text; _cur.gsrc = { s: t + ':' + id, t };
     render();
     const ta = $('opmModal').querySelector('.opc-g-in'); if (ta) { ta.focus(); ta.scrollIntoView({ block: 'center' }); }
   }
@@ -2450,7 +2473,7 @@
     const ta = $('opmModal').querySelector('.opc-g-in'); const body = (ta ? ta.value : '').replace(/\s+$/, '');
     const key = guideKeyFor(x, scope, kind); if (!key) return;
     const nm = guideScopeName(x, scope);
-    const label = (stripLeg(x.l) + (kind === 'p' ? '・使うページ' : kind === 'n' ? '・注意点' : '') + (scope === 'all' ? '' : '（' + (scope === 'c' ? 'お客様' : 'サブコン') + '：' + nm + '）')).slice(0, 120);
+    const label = guideLabel(x.l, scope, kind, scope === 'k' ? caseLabel() : nm);
     const src = _cur.gsrc;
     const { data, error } = await c.from('ops_guides').upsert({ key, label, body }, { onConflict: 'key' }).select('key,label,body,updated_by,updated_at');
     if (error) { if (isMissingRel(error)) GUIDE.missing = true; toast('⚠️ 手順を保存できませんでした：' + (error.message || error.code), 'warn', 5000); render(); return; }
@@ -2458,7 +2481,7 @@
     GUIDE.map.set(key, row); if (_cur) { _cur.gedit = ''; _cur.gnew = false; _cur.gpre = ''; _cur.gsrc = null; }
     // 記録から入れたときは、その記録に「✓ 手順に入れた」の印（作業の pm・7 日はやり方の区画に「…から入れました」）
     if (src && body) { const pm = (x.pm || []).filter(p => p.s !== src.s); pm.push({ s: src.s, t: src.t, key, at: new Date().toISOString() }); x.pm = pm.slice(-40); commit(); }
-    toast('📖 手順を保存しました（' + (scope === 'all' ? '同じ名前の作業すべてに出ます' : scope === 'c' ? 'このお客様の同じ名前の作業に出ます' : 'このサブコンが相手の同じ名前の作業に出ます') + '）', 'success', 3000); render();
+    toast('📖 手順を保存しました（' + (scope === 'all' ? '同じ名前の作業すべてに出ます' : scope === 'k' ? (isRegularCur() ? 'この取引のどの便にも出ます' : 'この案件だけに出ます') : scope === 'c' ? 'このお客様の同じ名前の作業に出ます' : 'このサブコンが相手の同じ名前の作業に出ます') + '）', 'success', 3000); render();
   }
   // やり方（手順・使うページ・注意点）を消す：表 ops_guides の行を消す（同じ名前の作業すべてから消える）
   async function delGuide(i, scope, kind) {
@@ -2467,7 +2490,7 @@
     const key = guideKeyFor(x, scope, kind); if (!key) return;
     const nm = guideScopeName(x, scope);
     const what = kind === 'p' ? '使うページ' : kind === 'n' ? '注意点' : '手順';
-    const where = scope === 'all' ? '「' + stripLeg(x.l) + '」という名前の作業すべて' : (scope === 'c' ? 'お客様「' + nm + '」' : 'サブコン「' + nm + '」') + 'の「' + stripLeg(x.l) + '」';
+    const where = scope === 'all' ? '「' + stripLeg(x.l) + '」という名前の作業すべて' : scope === 'k' ? 'この案件の「' + stripLeg(x.l) + '」' : (scope === 'c' ? 'お客様「' + nm + '」' : 'サブコン「' + nm + '」') + 'の「' + stripLeg(x.l) + '」';
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'この' + what + 'を消しますか？', lines: [where + 'から消えます。', '消したやり方は元に戻せません。'], okLabel: '消す', danger: true }) : true;
     if (!ok) return;
     const { error } = await c.from('ops_guides').delete().eq('key', key);
@@ -2475,6 +2498,34 @@
     GUIDE.map.delete(key);
     if (_cur) { _cur.gedit = ''; _cur.gnew = false; _cur.gpre = ''; _cur.gsrc = null; }
     toast('🗑 ' + what + 'を消しました', 'success', 3000); render();
+  }
+  // 「この案件だけ」のやり方を、お客様だけ（お客様が無ければチーム共通）へ上げる。上げた先に書いてあれば下に足す。元の「この案件だけ」は消す
+  async function upGuide(i, kind) {
+    const x = _cur && _cur.st.s[i], c = client(); if (!x || !c) return;
+    kind = kind || '';
+    const from = guideKeyFor(x, 'k', kind), g = from ? GUIDE.map.get(from) : null; if (!g || !g.body) return;
+    const scope = guideKeyFor(x, 'c', kind) ? 'c' : 'all', to = guideKeyFor(x, scope, kind); if (!to) return;
+    const nm = guideScopeName(x, scope), cur = GUIDE.map.get(to);
+    const what = kind === 'p' ? '使うページ' : kind === 'n' ? '注意点' : '手順';
+    const dest = scope === 'c' ? 'お客様「' + nm + '」のほかの案件' : '「' + stripLeg(x.l) + '」という名前の作業すべて';
+    const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'この' + what + 'を' + (scope === 'c' ? nm + 'のやり方' : 'チーム共通') + 'にしますか？', okLabel: scope === 'c' ? '↑ ' + nm + 'のやり方にする' : '↑ チーム共通にする', lines: [
+      dest + 'にも出るようになります。',
+      cur && cur.body ? 'すでに書いてある' + (scope === 'c' ? nm + 'だけ' : 'チーム共通') + 'の' + what + 'の下に足します。' : '',
+      '「この案件だけ」の' + what + 'は、移したあと消します。'].filter(Boolean) }) : true;
+    if (!ok) return;
+    const body = (cur && cur.body ? cur.body.replace(/\s+$/, '') + '\n' : '') + g.body;
+    const { data, error } = await c.from('ops_guides').upsert({ key: to, label: guideLabel(x.l, scope, kind, nm), body: body.slice(0, 4000) }, { onConflict: 'key' }).select('key,label,body,updated_by,updated_at');
+    if (error) { if (isMissingRel(error)) GUIDE.missing = true; toast('⚠️ 移せませんでした：' + (error.message || error.code), 'warn', 5000); render(); return; }
+    GUIDE.map.set(to, (data && data[0]) || { key: to, label: '', body, updated_by: me(), updated_at: new Date().toISOString() });
+    const del = await c.from('ops_guides').delete().eq('key', from);
+    if (!del || !del.error) GUIDE.map.delete(from);
+    toast('↑ ' + what + 'を' + (scope === 'c' ? nm + 'のやり方' : 'チーム共通') + 'にしました', 'success', 3000); render();
+  }
+  // 「この案件だけ」の名前（ops_guides の label に入れる・見るだけ）
+  function caseLabel() {
+    if (!_cur) return '';
+    if (_cur.kind === 'job') { const j = jobById(_cur.jobId); return j ? String(j.title || '').slice(0, 40) : ''; }
+    const r = rowById(_cur.id); return r ? String(refOf(r) || r.name || '').slice(0, 40) : '';
   }
   async function addNote(i) {
     const x = _cur && _cur.st.s[i], c = client(); if (!x || !c) return;
@@ -6539,7 +6590,7 @@
     return { error: null };
   }
   function guideLabel(name, scope, kind, nm) {
-    return (stripLeg(name) + (kind === 'p' ? '・使うページ' : kind === 'n' ? '・注意点' : '') + (scope === 'all' ? '' : '（' + (scope === 'c' ? 'お客様' : 'サブコン') + '：' + nm + '）')).slice(0, 120);
+    return (stripLeg(name) + (kind === 'p' ? '・使うページ' : kind === 'n' ? '・注意点' : '') + (scope === 'all' ? '' : '（' + (scope === 'c' ? 'お客様' : scope === 'k' ? 'この案件' : 'サブコン') + '：' + nm + '）')).slice(0, 120);
   }
   // いまのチェックリストの案件の管理番号（顧客カルテの「案件」に入れる）
   function curRef() {
