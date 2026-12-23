@@ -13,7 +13,7 @@
   const GROUPS = [
     ['名寄せ', [['sv', 'サブコン'], ['carrier', 'キャリア'], ['customer', 'お客様'], ['nm', '品名'], ['un', '単位'], ['charges', 'チャージ']]],
     ['分析', [['svport', 'サブコン×港'], ['custitem', 'お客様×品名'], ['ledger', '明細台帳'], ['margindiff', 'マージンばらつき'], ['winrate', '受注分析'], ['pattern', 'パターン別']]],
-    ['指標', [['data', 'データ'], ['kpi', 'KPI'], ['schedrel', '船会社の遵守率']]],
+    ['指標', [['data', 'データ'], ['kpi', 'KPI'], ['schedrel', '船会社の遵守率'], ['transit', '輸送日数']]],
   ];
   const LABEL = {}; GROUPS.forEach(g => g[1].forEach(t => { LABEL[t[0]] = t[1]; }));
   let view = 'home', cur = 'sv', inited = false;
