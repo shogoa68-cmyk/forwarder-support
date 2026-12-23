@@ -7,7 +7,7 @@ level: 中級
 open: tab-master
 covers: tab-master
 watch: js/stats.js, js/master-tabs.js, js/master-card.js, js/alias-rules.js, js/drift-check.js, js/master-mobile.js, js/shipment-history.js, js/master-cases.js, js/web-profile.js, js/map-link.js
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 お客様・サブコン（協力会社）・代理店（海外の代理店）・港・品名などの **正しい名前** をチームで登録しておく場所です。登録すると、見積の入力で候補に出て、表記の違い（全角・半角、略称）をそろえられます。
 

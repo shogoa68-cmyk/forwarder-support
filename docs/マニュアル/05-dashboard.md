@@ -6,14 +6,15 @@ order: 50
 level: 初級
 open: tab-quote-make
 covers: 
-watch: js/quote/dash-top.js, js/quote/cloud.js, js/quote/quote-week.js, css/card-c3.css
-updated: 2026-12-21
+watch: js/quote/dash-top.js, js/quote/cloud.js, js/quote/quote-week.js, js/quote/deal-via.js, css/card-c3.css
+updated: 2026-12-24
 ---
 `💼 見積を作る` を押して最初に出る画面が、チームの見積の一覧（ダッシュボード）です。
 
 ## カードの見方
 
 - 左：お客様の名前とご担当者。色の帯は取引の形（荷主＝青・同業者＝橙 など）。
+- ご担当者の下：同業者を通す見積には「↳ 経由：○○」か「↳ 業務委託：○○」、直接の取引には「🏭 直接」、直接取引の相談が来ているものには「💬 直接の打診あり」が出ます（見積の ① 基本の「取引のかたち」で決めます）。
 - 右上：案件名と、5 つの印（条件・貨物・仕入・利益・出力）。緑はできている所です。
 - 下：作った人・更新した人。
 - 見積番号の横の小さなコピーのボタンで、番号をコピーできます（リスト表示の行にもあります）。
