@@ -977,3 +977,12 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 .omc-imgs > .omc-img { margin: 0; min-width: 0; }
 .omc-imgs > .omc-img.is-att { max-width: min(100%, 320px); }
 .omc-imgs [hidden], .omc-imgs[hidden] { display: none !important; }
+
+/* 🔁 メールのラリー数（2026-12・js/quote/ops-rally.js）：話が進んだメールの数＝案件の重みの目安。10 通から少し濃く・20 通から橙 */
+.ops-rally { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; padding: 1px 7px; border: 1px solid #d5dbe3; border-radius: 999px; background: #f4f6f9; color: #4a5566; font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; vertical-align: middle; cursor: help; font-variant-numeric: tabular-nums; }
+.ops-rally.is-mid { background: #e6e9ef; border-color: #aab3c0; color: #2d3644; }
+.ops-rally.is-heavy { background: #fff1e0; border-color: #f0b46a; color: #8a4b00; }
+.ops-rally-slot:empty { display: none; }
+.ops-rally-slot .ccc-rally { margin: 4px 0 4px 6px; }
+.omc-rally:empty { display: none; }
+.omc-rally .ops-rally { margin-left: 6px; }

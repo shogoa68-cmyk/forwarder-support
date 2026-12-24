@@ -139,7 +139,7 @@
     // 見出しは 1 段（2026-12・Design 62）：題／アドレス（#omcAddr）／📝 まとめ（#omcSum）／［やりとり｜🕘 履歴］（#omcTabs）／⚙（#omcCfg）／✕。
     // 狭い画面（759px まで）は ［✉］（アドレスの小窓）・［⋯］（履歴・⚙）にしまい、まとめは 2 段目の 1 行
     ov.innerHTML = '<div class="omc-box" role="dialog" aria-modal="true" aria-labelledby="omcTitle">' +
-      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small><span id="omcRef" class="o-refs"></span><span id="omcWho" class="omc-who" role="status" hidden></span>' +
+      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small><span id="omcRef" class="o-refs"></span><span id="omcRally" class="omc-rally"></span><span id="omcWho" class="omc-who" role="status" hidden></span>' +
       '<button type="button" class="opm-link omc-case" id="omcCase" data-omc="case" hidden>📂 案件を開く ›</button></span></div>' +   // 📂 案件の画面へ（2026-12）
       '<div class="omc-hpop"><div class="omc-addr" id="omcAddr"></div></div>' +
       '<div class="omc-sum" id="omcSum" hidden></div>' +   // 📝 まとめ（2026-12）
@@ -2313,6 +2313,8 @@
     $('omcCfg').innerHTML = cfgHtml();
     { const se = $('omcSum'); if (!(S.sumEdit && se.querySelector('.omc-sum-ed'))) { const sh = sumHtml(); se.innerHTML = sh; se.hidden = !sh; } }   // 直している間は欄を作り直さない（打った文・カーソルを消さない）
     { const th = tabsHtml(), te = $('omcTabs'); te.innerHTML = th; te.hidden = !th; }
+    // 🔁 メールのラリー数（ops-rally.js・2026-12）：お礼・了解だけ・別の案件らしいメールを除いた、話が進んだメールの数
+    { const re = $('omcRally'); if (re) { const st = window.OpsRally && !S.loading && !S.err ? window.OpsRally.count(S.list, S.target) : null; re.innerHTML = st && st.n ? '<span class="ops-rally" title="' + esc(window.OpsRally.title(st)) + '">🔁 ラリー ' + st.n + '</span>' : ''; } }
     const isDocs = S.tab === 'docs' && !!window.OpsDocs, isHist = (S.tab === 'hist' || isDocs) && !S.loading && !S.missing && !S.err;   // 📎 書類も 1 列の形
     box.classList.toggle('is-hist', isHist);
     S._dr = draftInfo();   // 📝 下書き（一覧の上の帯・元のメールの札）
