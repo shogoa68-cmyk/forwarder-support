@@ -235,14 +235,14 @@
     close();
   }, true);
 
-  async function open(target, title) {
+  async function open(target, title, opt) {
     const big = document.getElementById('cccModal'); if (big) { const x = big.querySelector('.ccc-modal-close'); if (x) x.click(); else big.remove(); }   // 申し送りの拡大表示から開いたときは、それを閉じる（重なって隠れないように）
     ensureModal();
     stopLive();
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) attDiscard(S.comp);
     if (S.draft) attDiscard(S.draft);
-    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: 'chat', hist: [], histMissing: false, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: opt && opt.tab === 'docs' ? 'docs' : 'chat', hist: [], histMissing: false, docQ: null, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
     $('omcSub').textContent = title || '';
     refHead(target);
     { const cb = $('omcCase'), q = !(typeof window.opsTargetGoesOps === 'function' ? window.opsTargetGoesOps(target) : /^j:/.test(String(target || ''))), ok = typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(String(target || ''));
@@ -287,6 +287,8 @@
       if (isMissing(bx.error) || isMissing(ch.error)) S.missing = true;
       else if (bx.error || ch.error) S.err = (bx.error || ch.error).message || 'error';
       else { S.box = (bx.data || [])[0] || null; S.list = ch.data || []; }
+      // 📌 書類の札（2026-12）：添付のあるメールの分だけ
+      if (window.OpsDocs && S.list.length) await window.OpsDocs.load(S.list.filter(m => ((m.mail || {}).files || []).length).map(m => m.id), true).catch(() => {});
       // 📦 分納にした見積なら「分納1」を控える（アドレスとチャットは分納1 で扱う・2026-12）
       const qm = /^q:([^:]+)$/.exec(t);
       S.split1 = qm && typeof window.opsSplit1Of === 'function' ? await window.opsSplit1Of(qm[1]).catch(() => null) : null;
@@ -303,6 +305,8 @@
   document.addEventListener('ops:ai-synced', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });
   document.addEventListener('mqf:filled', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });   // 📨 見積の段階のメールを見積へ入れた／元に戻した
   document.addEventListener('opslabels', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });
+  document.addEventListener('opsdocs', () => { if ($('omcModal') && !$('omcModal').hidden) render(); });   // 📌 書類の札を付けた・外した
+  if (window.OpsDocs) window.OpsDocs.setSource(id => S.list.find(x => x.id === id) || null);
   function startLive() {
     const c = client(), t = S.target;
     if (!c || typeof c.channel !== 'function' || S.missing) return;
@@ -386,6 +390,8 @@
     const t = Date.parse(m.created_at || '');
     return !!(m.files_gone || (t && Date.now() - t > FILE_DAYS * 864e5));
   }
+  // 📌 添付 1 つずつ：札を付けた書類（js/quote/ops-docs.js・2026-12）は 7 日を過ぎても残る
+  const fileGone = (m, i) => window.OpsDocs && !window.OpsDocs.missing ? window.OpsDocs.gone(m, i) : filesExpired(m);
   // ---- 🖼 本文に貼られた画像（インライン画像・2026-12）----
   // 受け口（ops-mail-in）が mail.files に inl:1・cid（本文の [cid:…] の印）を付けて保存する。
   // 本文の印の所に小さく出し（押すと大きく）、印の無い画像は本文の下に並べる。保存していない画像（署名のロゴなど）の印は小さな 🖼 に。
@@ -1492,10 +1498,11 @@
   function filesHtml(m) {
     const ml = m.mail || {}, fs = ml.files || [], sk = ml.skipped || [];
     if (!fs.some(f => f && !f.inl) && !sk.length) return '';   // 🖼 本文に貼られた画像（inl）は本文の所に出す
-    const gone = fs.length && filesExpired(m), shown = new Set(attImgIdx(m));   // 本文の下に絵で出した画像は、［🤖 AI で読む］を絵の下に出す
-    const li = ([f, i]) => gone
-      ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。' + (m.kind === 'sent' ? '' : '元のメールで確かめてください') + '</small></li>'
-      : '<li class="' + (f.enc ? 'is-enc' : '') + (isImgFile(f) && f.ocr && !shown.has(i) ? ' has-ocr' : '') + '"><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small>' +
+    const shown = new Set(attImgIdx(m)), docTag = i => window.OpsDocs ? window.OpsDocs.rowHtml(m, i, S.list) : '';   // 📌 書類の札（2026-12）   // 本文の下に絵で出した画像は、［🤖 AI で読む］を絵の下に出す
+    const gnote = i => window.OpsDocs && window.OpsDocs.goneNote ? window.OpsDocs.goneNote(m, i) : '';   // 🚚 移し替え済みで消したファイル
+    const li = ([f, i]) => fileGone(m, i)
+      ? '<li class="is-gone">📎 ' + esc(f.n) + '<small>' + (gnote(i) ? esc(gnote(i)) : '保存期間（' + FILE_DAYS + ' 日）が過ぎたため消しました。' + (m.kind === 'sent' ? '' : '元のメールで確かめてください')) + '</small></li>'
+      : '<li class="' + (f.enc ? 'is-enc' : '') + (isImgFile(f) && f.ocr && !shown.has(i) ? ' has-ocr' : '') + '"><button type="button" class="omc-f" data-omc="file" data-id="' + esc(m.id) + '" data-i="' + i + '">📎 ' + esc(f.n) + '</button><small>' + fmtSize(+f.s || 0) + '</small>' + docTag(i) +
         (isImgFile(f) && m.kind === 'mail' && !shown.has(i) ? ocrHtml(m, i, f) : '') +   // 🖼 添付の画像も［🤖 AI で読む］
         (f.enc ? '<span class="omc-f-lock" title="パスワードの付いた ZIP です（PPAP）。ダウンロードしてから、別のメールで届いたパスワードで開いてください。AI は中身を読めません。鍵付きの ZIP はウイルスの検査ができないため、心当たりが無ければ開かないでください。">🔒 鍵付き ZIP・AI は中身を読めません</span>' : '') + '</li>';
     const all = fs.map((f, i) => [f, i]).filter(x => !(x[0] && x[0].inl)), docs = all.filter(x => !isPng(x[0] && x[0].n)), pngs = all.filter(x => isPng(x[0] && x[0].n));
@@ -1555,9 +1562,9 @@
   function receivedFiles() {
     const out = [];
     S.list.slice().reverse().forEach(m => {
-      if (m.kind !== 'mail' || filesExpired(m)) return;
+      if (m.kind !== 'mail') return;
       const ml = m.mail || {};
-      (ml.files || []).forEach((f, i) => { if (f && f.p) out.push({ id: m.id, i, n: String(f.n || 'file'), s: +f.s || 0, who: ml.name || ml.from || '', at: ml.date || m.created_at }); });
+      (ml.files || []).forEach((f, i) => { if (f && f.p && !fileGone(m, i)) out.push({ id: m.id, i, n: String(f.n || 'file'), s: +f.s || 0, who: ml.name || ml.from || '', at: ml.date || m.created_at }); });
     });
     return pngLast(out.slice(0, 40), f => f.n);   // 🖼 PNG は後ろへ（新しい順のまま）
   }
@@ -2200,7 +2207,8 @@
     if (S.loading || S.missing || S.err === 'login') return '';
     const n = histItems().length;
     const t = (v, lbl) => '<button type="button" role="tab" class="omc-tab' + (S.tab === v ? ' is-on' : '') + '" aria-selected="' + (S.tab === v) + '" data-omc="tab" data-v="' + v + '">' + lbl + '</button>';
-    return t('chat', 'やりとり') + t('hist', '🕘 履歴' + (n ? ' <small>' + n + '</small>' : ''));
+    const nd = window.OpsDocs && !window.OpsDocs.missing ? window.OpsDocs.count(S.list) : 0;
+    return t('chat', 'やりとり') + (window.OpsDocs ? t('docs', '📎 書類' + (nd ? ' <small>' + nd + '</small>' : '')) : '') + t('hist', '🕘 履歴' + (n ? ' <small>' + n + '</small>' : ''));
   }
   function histGo(id) {
     S.tab = 'chat'; S.sel = id; S.det = true; render(true);
@@ -2301,7 +2309,7 @@
     $('omcCfg').innerHTML = cfgHtml();
     { const se = $('omcSum'); if (!(S.sumEdit && se.querySelector('.omc-sum-ed'))) { const sh = sumHtml(); se.innerHTML = sh; se.hidden = !sh; } }   // 直している間は欄を作り直さない（打った文・カーソルを消さない）
     { const th = tabsHtml(), te = $('omcTabs'); te.innerHTML = th; te.hidden = !th; }
-    const isHist = S.tab === 'hist' && !S.loading && !S.missing && !S.err;
+    const isDocs = S.tab === 'docs' && !!window.OpsDocs, isHist = (S.tab === 'hist' || isDocs) && !S.loading && !S.missing && !S.err;   // 📎 書類も 1 列の形
     box.classList.toggle('is-hist', isHist);
     S._dr = draftInfo();   // 📝 下書き（一覧の上の帯・元のメールの札）
     SIDE_C = new Map(); MIX_C = new Map();
@@ -2311,7 +2319,7 @@
     else if (S.err === 'login') { mode = 'err'; h = '<p class="omc-empty">ログインすると、チャットを見られます。</p>'; }
     else if (S.missing) { mode = 'err'; h = '<p class="omc-empty">サーバー側の準備（表の作成）がまだです。管理者が docs/sql/ops-mail.sql を Supabase で実行すると使えます。</p>'; }
     else if (S.err) { mode = 'err'; h = '<p class="omc-empty is-err">読み込めませんでした：' + esc(S.err) + '</p>'; }
-    else if (isHist) { mode = 'hist'; h = histHtml(); }
+    else if (isHist) { mode = 'hist'; h = isDocs ? window.OpsDocs.tabHtml(S.list, { target: S.target }) : histHtml(); }
     else if (!S.list.length) { mode = 'zero'; h = emptyHtml(); ix = '<div class="omc-ix-zero">' + emptyHtml() + '</div>'; }
     // 並びは新しい順（最新が上）。S.list は古い順のまま持ち、描くときだけ逆にする
     else {
@@ -2368,7 +2376,17 @@
     // スクロールするのは、ふだんは読む欄（#omcList）、スマホでは画面全体（.omc-box）
     const L = $('omcList'), SC = getComputedStyle(L).overflowY === 'visible' ? (L.closest('.omc-rpane') && getComputedStyle(L.closest('.omc-rpane')).overflowY !== 'visible' ? L.closest('.omc-rpane') : (L.closest('.omc-box') || L)) : L;
     const top0 = SC.scrollTop, sh0 = SC.scrollHeight;
+    // 📎 書類のタブ：描き直しても、打った検索の言葉・選んだ札をそのまま（欄にカーソルがあれば戻す）
+    const dq0 = L.querySelector('[data-odoc-scope="case"]'), dqf = dq0 && document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-odoc-q]');
+    if (dq0) { const q = dq0.querySelector('[data-odoc-q]'), on = dq0.querySelector('.odoc-fchip.is-on'); S.docQ = { q: q ? q.value : '', l: on ? on.getAttribute('data-l') || '' : '' }; }
     L.innerHTML = h;
+    { const sc = L.querySelector('[data-odoc-scope="case"]');
+      if (sc && S.docQ && (S.docQ.q || S.docQ.l)) {
+        const q = sc.querySelector('[data-odoc-q]'); if (q) q.value = S.docQ.q;
+        const ch = Array.from(sc.querySelectorAll('.odoc-fchip')).find(x => (x.getAttribute('data-l') || '') === S.docQ.l); if (ch) sc.querySelectorAll('.odoc-fchip').forEach(x => x.classList.toggle('is-on', x === ch));
+        window.OpsDocs.applyFilter(sc);
+        if (dqf && q) { q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch (e) { /* 何もしない */ } }
+      } }
     if (read) { const li = selLi(); if (li) li.classList.add('is-sel'); }
     // 開いた・書いた・送ったとき、いちばん上を見ていたときは先頭へ。
     // 読んでいる途中に描き直したときは、上に増えたぶんだけずらして、読んでいる場所を動かさない（一覧と読む欄の形では、選んだ 1 通しか見えないので動かさない）
@@ -2641,7 +2659,7 @@
     else if (a === 'sokundo') strayOk(b.dataset.id, true);
     else if (a === 'spick') { S.pick = b.dataset.id; S.pickRes = { q: '', list: null }; render(true); pickSearch(''); setTimeout(() => { const i = $('omcPickQ'); if (i) i.focus(); }, 0); }
     else if (a === 'spickx') { S.pick = ''; render(true); }
-    else if (a === 'tab') { S.tab = b.dataset.v === 'hist' ? 'hist' : 'chat'; render(true); if (S.tab === 'hist') loadHist().then(() => render(), () => {}); }
+    else if (a === 'tab') { S.tab = b.dataset.v === 'hist' ? 'hist' : b.dataset.v === 'docs' && window.OpsDocs ? 'docs' : 'chat'; render(true); if (S.tab === 'hist') loadHist().then(() => render(), () => {}); }
     else if (a === 'histgo') histGo(b.dataset.id);
   });
   // ✍ 道具の帯：本文で選んでいる所が太字などなら、そのボタンを押した見た目に（Outlook と同じ）

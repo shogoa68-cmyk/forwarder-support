@@ -166,8 +166,13 @@ export function attTotalErr(files: { n: string; s: number }[]): string {
   return t > MAX_ATT_TOTAL ? 'att_total' : '';
 }
 // 届いた添付がまだ残っているか（ATT_DAYS 日で消える）
-export function mailFileAlive(row: any, nowMs: number): boolean {
-  if (!row || row.files_gone) return false;
+// 📌 札を付けた添付（表 ops_mail_docs・2026-12）は日数を過ぎても残る＝kept が true で、その添付に gone の印が無ければ残っている
+export function mailFileAlive(row: any, nowMs: number, kept = false, i = -1): boolean {
+  if (!row) return false;
+  const f = i >= 0 && row.mail && Array.isArray(row.mail.files) ? row.mail.files[i] : null;
+  if (f && f.gone) return false;
+  if (kept) return true;
+  if (row.files_gone) return false;
   const t = Date.parse(String(row.created_at || ''));
   return !t || nowMs - t <= ATT_DAYS * 86400000;
 }

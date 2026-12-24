@@ -1,0 +1,129 @@
+/* 📎 添付の書類の札（2026-12・js/quote/ops-docs.js）
+   札を付けた書類＝青い塗りの札（📌）、ファイル名からの候補＝点線の札、札を付ける＝灰の点線。版は「第2版・最新」。 */
+.odoc-tagw { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.odoc-chip {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 0 8px; border-radius: 999px;
+  font: inherit; font-size: 12px; font-weight: 600; line-height: 22px; white-space: nowrap; cursor: pointer;
+  border: 1px solid #b2ddff; background: #eff8ff; color: #175cd3;
+}
+.odoc-chip b { font-weight: 700; color: #1849a9; }
+.odoc-chip.is-kept { border-color: #84caff; background: #d1e9ff; color: #1849a9; }
+.odoc-chip.is-kept:hover:not(:disabled) { background: #b2ddff; }
+.odoc-chip.is-sug { border-style: dashed; border-color: #84caff; background: #fff; color: #175cd3; }
+.odoc-chip.is-sug:hover { background: #eff8ff; }
+.odoc-chip.is-add { border-style: dashed; border-color: #d0d5dd; background: transparent; color: #667085; font-weight: 500; }
+.odoc-chip.is-add:hover, .odoc-chip.is-add:focus-visible { border-color: #98a2b3; color: #344054; background: #f9fafb; }
+.odoc-chip.is-static { cursor: default; }
+.odoc-chip:disabled { cursor: default; opacity: 1; }
+.odoc-note { display: block; margin-top: 2px; color: #475467; font-size: 12px; }
+.odoc-tagw .odoc-note { display: inline; margin: 0; }
+
+/* 小窓 */
+.odoc-pop {
+  position: fixed; z-index: 10060; width: 400px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto;
+  padding: 12px 14px; border: 1px solid #d0d5dd; border-radius: 12px; background: #fff; color: #101828;
+  box-shadow: 0 16px 36px rgba(16, 24, 40, .22); font-size: 13px;
+}
+.odoc-pop.is-sheet { left: 0 !important; right: 0; bottom: 0; top: auto !important; width: auto !important; max-width: none; max-height: 85vh; border-radius: 14px 14px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+.odoc-pop-h, .odoc-box-h { display: flex; align-items: center; gap: 8px; }
+.odoc-pop-h b, .odoc-box-h b { font-size: 15px; }
+.odoc-pop-x { margin-left: auto; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; font-size: 16px; color: #475467; cursor: pointer; }
+.odoc-pop-x:hover { background: #f2f4f7; }
+.odoc-pop-f { margin: 4px 0 8px; color: #475467; font-size: 12px; word-break: break-all; }
+.odoc-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.odoc-k { min-height: 32px; padding: 0 10px; border: 1px solid #d0d5dd; border-radius: 999px; background: #fff; color: #344054; font: inherit; font-size: 13px; cursor: pointer; }
+.odoc-k:hover { background: #f9fafb; }
+.odoc-k.is-on { border-color: #2e90fa; background: #d1e9ff; color: #1849a9; font-weight: 700; }
+.odoc-fld { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; color: #344054; font-size: 12px; font-weight: 600; }
+.odoc-fld input { min-height: 34px; padding: 4px 8px; border: 1px solid #d0d5dd; border-radius: 8px; font: inherit; font-size: 14px; font-weight: 400; }
+.odoc-pop-tip { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #f5faff; color: #344054; font-size: 12px; line-height: 1.55; }
+.odoc-pop-b { display: flex; align-items: center; gap: 8px; }
+.odoc-pop-b > span { flex: 1; }
+.odoc-rm { color: #b42318 !important; }
+
+/* ［📎 書類］タブ・全部の案件の窓 */
+.odoc-tab { padding: 4px 2px 16px; }
+.odoc-top { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.odoc-q { flex: 1; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid #d0d5dd; border-radius: 8px; font: inherit; font-size: 14px; }
+.odoc-all-btn { white-space: nowrap; }
+.odoc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.odoc-fchip { min-height: 30px; padding: 0 10px; border: 1px solid #d0d5dd; border-radius: 999px; background: #fff; color: #344054; font: inherit; font-size: 12px; cursor: pointer; }
+.odoc-fchip b { color: #667085; font-weight: 600; }
+.odoc-fchip.is-on { border-color: #2e90fa; background: #d1e9ff; color: #1849a9; font-weight: 700; }
+.odoc-sec { margin: 10px 0 14px; }
+.odoc-sec h4 { margin: 0 0 6px; font-size: 14px; color: #101828; }
+.odoc-sec h4 small { margin-left: 6px; color: #667085; font-weight: 400; font-size: 12px; }
+.odoc-empty { margin: 4px 0; color: #667085; font-size: 13px; }
+.odoc-grp { margin-bottom: 10px; border: 1px solid #e4e7ec; border-radius: 10px; background: #fff; overflow: hidden; }
+.odoc-gh { padding: 6px 10px; background: #f5faff; border-bottom: 1px solid #e4e7ec; font-size: 13px; }
+.odoc-gh small { margin-left: 6px; color: #667085; }
+.odoc-ref { padding: 0 6px; border-radius: 4px; background: #fff; border: 1px solid #d0d5dd; font-size: 12px; }
+.odoc-vl, .odoc-fl { list-style: none; margin: 0; padding: 0; }
+.odoc-v, .odoc-free { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-top: 1px solid #f2f4f7; }
+.odoc-vl > .odoc-v:first-child { border-top: 0; }
+.odoc-v:not(.is-latest) { background: #fcfcfd; }
+.odoc-v:not(.is-latest) .omc-f { color: #475467; }
+.odoc-vn { flex: none; width: 4.2em; font-size: 12px; color: #475467; font-weight: 600; }
+.odoc-vn em { display: block; width: fit-content; margin-top: 2px; padding: 0 6px; border-radius: 4px; background: #dcfae6; color: #067647; font-style: normal; font-size: 11px; }
+.odoc-vb { flex: 1; min-width: 0; word-break: break-word; }
+.odoc-vb small { color: #667085; }
+.odoc-same { padding: 0 4px; border-radius: 4px; background: #f2f4f7; }
+.odoc-meta { margin-top: 2px; color: #667085; font-size: 12px; }
+.odoc-va { flex: none; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; max-width: 45%; }
+.odoc-va .odoc-tagw { margin-left: 0; }
+.odoc-sec-free .odoc-fl, .odoc-all { border: 1px solid #e4e7ec; border-radius: 10px; background: #fff; }
+.odoc-sec-free .odoc-free:first-child, .odoc-all > .odoc-free:first-child { border-top: 0; }
+.odoc-sec-free .omc-png-fold { list-style: none; padding: 6px 10px; border-top: 1px solid #f2f4f7; }
+.odoc-lost { margin-top: 8px; color: #667085; font-size: 12px; }
+.odoc-lost ul { margin: 4px 0 0; padding-left: 18px; }
+.odoc-none { color: #667085; font-size: 13px; }
+.odoc-old { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 12px; color: #475467; }
+.odoc-all .odoc-vb .odoc-chip { margin-right: 4px; }
+
+.odoc-ov { position: fixed; inset: 0; z-index: 1500; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(16, 24, 40, .45); }
+.odoc-ov[hidden] { display: none; }
+.odoc-box { display: flex; flex-direction: column; width: min(880px, 100%); max-height: min(86vh, 900px); border-radius: 14px; background: #fff; box-shadow: 0 20px 48px rgba(16, 24, 40, .25); }
+.odoc-box-h { padding: 12px 16px; border-bottom: 1px solid #e4e7ec; }
+.odoc-box-h small { color: #667085; }
+.odoc-box-b { overflow: auto; padding: 12px 16px; overscroll-behavior: contain; }
+
+.hdr-docs { background: #eff8ff; color: #1849a9; border: 1px solid #b2ddff; font-weight: 700; }
+.hdr-docs:hover { background: #d1e9ff; }
+
+/* 🚚 移し替え（まだ＝橙・済み＝緑） */
+.odoc-mv { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.odoc-mv.is-todo { background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+.odoc-mv.is-done { background: #ecfdf3; color: #067647; border: 1px solid #abefc6; }
+.odoc-mv.is-mini { min-height: 20px; padding: 0 6px; font-size: 11px; font-weight: 600; }
+.odoc-mvl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
+.odoc-mv-who { color: #475467; font-size: 12px; }
+.odoc-mv-to { font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+.odoc-mv-btn { min-height: 30px; }
+.odoc-mvbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px; }
+.odoc-mvbar.is-todo { background: #fffaeb; border: 1px solid #fedf89; color: #93370d; }
+.odoc-mvbar.is-done { background: #ecfdf3; border: 1px solid #abefc6; color: #067647; }
+.odoc-mvbar small { flex-basis: 100%; color: #667085; }
+.odoc-todo-only { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.odoc-gone { color: #98a2b3; text-decoration: line-through; }
+.hdr-docs .hdr-docs-n { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: #f79009; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+
+/* 💾 社内サーバーへ保存の設定 */
+.odoc-chk { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 700; font-size: 14px; }
+.odoc-chk input { width: 18px; height: 18px; }
+.odoc-pop-tip.is-warn { background: #fffaeb; color: #93370d; }
+.odoc-fld select { min-height: 34px; padding: 4px 8px; border: 1px solid #d0d5dd; border-radius: 8px; font: inherit; font-size: 14px; font-weight: 400; }
+.odoc-cfg-link { margin-right: 12px; font-size: 12px; }
+
+@media (max-width: 600px) {
+  .odoc-top { flex-wrap: wrap; }
+  .odoc-all-btn { width: 100%; }
+  .odoc-v, .odoc-free { flex-wrap: wrap; }
+  .odoc-va { max-width: none; width: 100%; justify-content: flex-start; padding-left: 0; }
+  .odoc-ov { padding: 0; align-items: flex-end; }
+  .odoc-box { max-height: 92vh; border-radius: 14px 14px 0 0; }
+  .odoc-k { min-height: 40px; }
+  .odoc-chip { min-height: 30px; }
+  .hdr-roadmap.hdr-docs { font-size: var(--fs-13, 13px) !important; padding: var(--sp-5, 5px) var(--sp-7, 7px) !important; }
+  .hdr-roadmap.hdr-docs::before { content: none !important; }
+}
+@media (max-width: 400px) { .hdr-docs .hdr-w { display: none; } }
