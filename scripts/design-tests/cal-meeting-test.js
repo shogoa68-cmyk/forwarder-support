@@ -82,6 +82,17 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>{document.querySelector('#cmtMs .cmt-chip-name').click();});await p.waitForTimeout(150);
  ok('入力中は開かずに知らせる（書いた内容を消さない）',await p.evaluate(()=>!window.__jump.length&&document.getElementById('calMeetModal').classList.contains('open')&&document.getElementById('cmtNote').value==='書きかけ'),null);
  await p.evaluate(()=>{if(window.modalGuard)window.modalGuard.reset(document.getElementById('calMeetModal'));window.CalMeet.close();});
+ // お客様カードへの近道
+ ok('お客様とつないだ予定に［🪪 お客様カード］（代理店には出さない）',await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/新しい航路/.test(x.textContent));const bs=it?[...it.querySelectorAll('.cmt-card')]:[];return bs.length===1&&bs[0].dataset.n==='△△物産'&&/お客様カード/.test(bs[0].textContent);}),null);
+ await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/新しい航路/.test(x.textContent));it.querySelector('.cmt-card').click();});await p.waitForTimeout(400);
+ ok('押すとそのお客様のお客様カードが開く',await p.evaluate(()=>{const o=document.querySelector('.ccd-overlay');return !!o&&!o.hidden&&getComputedStyle(o).display!=='none'&&/△△物産/.test(o.textContent);}),null);
+ if(process.env.SHOT){await p.screenshot({path:process.env.SHOT.replace(/\.png$/,'')+'-お客様カード.png'});}
+ await p.evaluate(()=>{if(window.customerCardClose)window.customerCardClose();});await p.waitForTimeout(150);
+ await p.evaluate(()=>window.CalMeet.edit(window.__T.calendar_meetings.find(x=>x.title==='新しい航路のご相談').id));await p.waitForTimeout(150);
+ ok('窓：お客様の札の横に 🪪（代理店には無し）',await p.evaluate(()=>document.querySelectorAll('#cmtMs .cmt-chip-card').length===1),null);
+ await p.evaluate(()=>document.querySelector('#cmtMs .cmt-chip-card').click());await p.waitForTimeout(400);
+ ok('窓の 🪪 を押すと窓を閉じてお客様カードを開く',await p.evaluate(()=>{const o=document.querySelector('.ccd-overlay');return !document.getElementById('calMeetModal').classList.contains('open')&&!!o&&!o.hidden&&/△△物産/.test(o.textContent);}),null);
+ await p.evaluate(()=>{if(window.customerCardClose)window.customerCardClose();});await p.waitForTimeout(150);
  // 訪問：住所のカード
  ok('訪問の予定は、つないだ会社の住所をカードで出す（押すと地図アプリの道案内）',await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/定例のごあいさつ/.test(x.textContent));const a=it&&it.querySelector('.cmt-addr-main');return !!a&&/東京都港区芝浦1-2-3/.test(a.textContent)&&/△△物産/.test(a.textContent)&&a.href.startsWith('https://www.google.com/maps/dir/?api=1&destination=')&&decodeURIComponent(a.href).includes('東京都港区芝浦1-2-3')&&a.target==='_blank';}),null);
  ok('オンラインの予定には住所のカードを出さない',await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/新しい航路/.test(x.textContent));return !!it&&!it.querySelector('.cmt-addr-main,.cmt-addr-none');}),null);
@@ -91,7 +102,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('窓：「訪問」を選ぶとその場で住所のカード（住所のある会社だけ）',await p.evaluate(()=>{const e=document.getElementById('cmtAddr');return !e.hidden&&e.querySelectorAll('.cmt-addr-main').length===1&&/芝浦/.test(e.textContent)&&!/ZZ Agent<\/b>/.test(e.innerHTML);}),null);
  if(process.env.SHOT){const b=await p.evaluate(()=>{const r=document.querySelector('#calMeetModal .cal-modal-box').getBoundingClientRect();return {x:r.left,y:r.top,width:r.width,height:Math.min(r.height,innerHeight-r.top)};});await p.screenshot({path:process.env.SHOT.replace(/\.png$/,'')+'-訪問の住所.png',clip:b});}
  await p.fill('#cmtPlace','');
- await p.evaluate(()=>{const b=[...document.querySelectorAll('#cmtMs .cmt-x')].find(x=>/△△物産/.test(x.getAttribute('aria-label')));b.click();});await p.waitForTimeout(100);
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#cmtMs .cmt-x[data-cmt="msrm"]')].find(x=>/△△物産/.test(x.getAttribute('aria-label')));b.click();});await p.waitForTimeout(100);
  ok('住所のある会社を外すと「住所がありません」の案内',await p.evaluate(()=>/住所がありません/.test(document.getElementById('cmtAddr').textContent)),null);
  await p.fill('#cmtPlace','横浜市中区1-1');await p.waitForTimeout(100);
  ok('マスターに住所が無いときは「場所」の欄の住所でカード',await p.evaluate(()=>{const a=document.querySelector('#cmtAddr .cmt-addr-main');return !!a&&decodeURIComponent(a.href).includes('横浜市中区1-1');}),null);

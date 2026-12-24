@@ -100,6 +100,23 @@
   // 会社の札：押すとその会社のマスター詳細を開く
   const chip = m => '<button type="button" class="cmt-chip cmt-chip-link" data-cmt="master" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '" title="' + esc((FIELDS[m.field] || FIELDS.customer).l + '：' + m.name + ' のマスター詳細を開く') + '"><span aria-hidden="true">' + (FIELDS[m.field] || FIELDS.customer).icon + '</span>' + esc(m.name) + '<span class="cmt-go" aria-hidden="true">›</span></button>';
 
+  // お客様カード（js/customer-card.js）を開くボタン：お客様だけ
+  const canCard = () => typeof window.customerCardOpen === 'function';
+  function cardBtns(masters) {
+    if (!canCard()) return '';
+    const cs = (masters || []).filter(m => m.field === 'customer');
+    return cs.map(m => '<button type="button" class="cmt-card" data-cmt="card" data-n="' + esc(m.name) + '" title="' + esc(m.name) + ' のお客様カード（実績・取引ルール・事例を 1 枚で見る）を開く">🪪 ' + (cs.length > 1 ? esc(m.name) + ' の' : '') + 'お客様カード</button>').join('');
+  }
+  function openCard(name) {
+    if (!name || !canCard()) return;
+    const m = document.getElementById('calMeetModal');
+    if (m && m.classList.contains('open')) {
+      if (window.modalGuard && typeof window.modalGuard.isDirty === 'function' && window.modalGuard.isDirty(m)) { toast('入力中です。保存するか［キャンセル］してから開いてください', 'warn'); return; }
+      close();
+    }
+    window.customerCardOpen(canon('customer', name));
+  }
+
   // ---- 📅 カレンダー（js/calendar.js）へ渡す帯 ----
   function events() {
     return _rows.map(r => {
@@ -124,13 +141,15 @@
     const recBtns = ms.map(m => recorded(r, m)
       ? '<button type="button" class="cmt-rec is-done" data-cmt="rec" data-id="' + esc(r.id) + '" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '" title="記録を開く">✓ ' + (ms.length > 1 ? esc(m.name) + ' の' : '') + '記録あり</button>'
       : '<button type="button" class="cmt-rec' + (past ? ' is-due' : '') + '" data-cmt="rec" data-id="' + esc(r.id) + '" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '">📝 ' + (ms.length > 1 ? esc(m.name) + ' の' : '') + '記録を書く</button>').join('');
+    // お客様とつないだ予定：お客様カードを開く近道（マスター詳細の中ではカードのボタンが詳細にあるので出さない）
+    const cards = opt && opt.only ? '' : cardBtns(r.masters);
     return '<li class="cmt-item' + (past ? ' is-past' : '') + '">' +
       '<div class="cmt-date"><b>' + (d.getMonth() + 1) + '/' + d.getDate() + '</b><small>(' + dow + ')' + (timeTxt(r) ? ' ' + esc(timeTxt(r)) : '') + '</small></div>' +
       '<div class="cmt-main"><div class="cmt-title">' + esc(r.title) + '</div>' +
       '<div class="cmt-meta">' + (opt && opt.hideChips ? '' : r.masters.map(chip).join('')) + (methodTxt(r) ? '<span class="cmt-how">' + esc(methodTxt(r)) + '</span>' : '') + (r.attendees ? '<span class="cmt-how">当社：' + esc(r.attendees) + '</span>' : '') + '</div>' +
       (r.note ? '<div class="cmt-note">' + esc(r.note) + '</div>' : '') +
       addrCardsHtml(r.method, opt && opt.only ? r.masters.filter(m => sameMaster(m, opt.only.field, opt.only.name)) : r.masters, r.place) +
-      '<div class="cmt-btns">' + recBtns + '<button type="button" class="cmt-edit" data-cmt="edit" data-id="' + esc(r.id) + '">編集</button><button type="button" class="cmt-del" data-cmt="delrow" data-id="' + esc(r.id) + '">削除</button></div></div></li>';
+      '<div class="cmt-btns">' + recBtns + cards + '<button type="button" class="cmt-edit" data-cmt="edit" data-id="' + esc(r.id) + '">編集</button><button type="button" class="cmt-del" data-cmt="delrow" data-id="' + esc(r.id) + '">削除</button></div></div></li>';
   }
   // カレンダーの下：これからの面談（＋この 30 日に終わって記録がまだのもの）
   function listHtml() {
@@ -206,6 +225,7 @@
   function paintMs() {
     const el = document.getElementById('cmtMs'); if (!el || !_draft) return;
     el.innerHTML = _draft.masters.map((m, i) => '<span class="cmt-chip">' + '<button type="button" class="cmt-chip-name" data-cmt="master" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '" title="マスター詳細を開く"><span aria-hidden="true">' + (FIELDS[m.field] || FIELDS.customer).icon + '</span>' + esc(m.name) + '</button>' +
+      (m.field === 'customer' && canCard() ? '<button type="button" class="cmt-x cmt-chip-card" data-cmt="card" data-n="' + esc(m.name) + '" aria-label="' + esc(m.name) + ' のお客様カードを開く" title="お客様カードを開く">🪪</button>' : '') +
       '<button type="button" class="cmt-x" data-cmt="msrm" data-i="' + i + '" aria-label="' + esc(m.name) + ' を外す" title="外す">✕</button></span>').join('') +
       '<button type="button" class="cmt-add" data-cmt="pick">＋ ' + (_draft.masters.length ? '足す' : 'マスターから選ぶ') + '</button>';
     paintAddr();
@@ -381,6 +401,7 @@
     if (k === 'del') { if (_draft && _draft.id) del(_draft.id); return; }
     if (k === 'delrow') { del(b.dataset.id); return; }
     if (k === 'master') { e.stopPropagation(); openMaster(b.dataset.f, b.dataset.n); return; }
+    if (k === 'card') { e.stopPropagation(); openCard(b.dataset.n); return; }
     if (k === 'rec') { writeRecord(b.dataset.id, b.dataset.f, b.dataset.n); return; }
     if (k === 'pick') { e.stopPropagation(); openPick(b); return; }
     if (k === 'pickx') { closePick(); return; }
@@ -396,6 +417,6 @@
   window.CalMeet = {
     load, events, listHtml, mountMaster, forMaster, open, openMaster, edit: id => { const r = byId(id); if (r) open(r); }, close, writeRecord,
     all: () => _rows.slice(), isMissing: () => _missing, onChange: f => { _subs.add(f); return () => _subs.delete(f); },
-    FIELDS, METHODS, COLOR,
+    openCard, FIELDS, METHODS, COLOR,
   };
 })();

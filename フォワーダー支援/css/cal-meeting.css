@@ -123,3 +123,9 @@
   .cmt-addr-main { flex-wrap: wrap; }
   .cmt-addr-go { flex-basis: 100%; text-align: right; }
 }
+
+/* お客様とつないだ予定：お客様カードを開く近道（2026-12） */
+.cmt-card { border: 1px solid #b9c9e6; background: #eef3fb; color: #2f5fb3; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; min-height: 36px; }
+.cmt-card:hover, .cmt-card:focus-visible { background: #dde7f7; border-color: #2f5fb3; }
+.cmt-chip-card { font-size: 14px; }
+@media (max-width: 600px) { .cmt-card { min-height: 44px; } }
