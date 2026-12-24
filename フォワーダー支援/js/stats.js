@@ -1888,7 +1888,12 @@
     } catch (e) { /* 履歴が読めなければ記録なし */ }
     return null;
   }
+  // 旧フォーマットの見積書から取り込んだ見積（札「旧フォーマット取込」）は、受信日も提示日も見積書の発行日なので数えない
+  function _isOldFmtFields(f) {
+    try { const t = JSON.parse(f['qf-tags-data'] || '[]'); return Array.isArray(t) && t.some(x => /旧フォーマット取込/.test(String(x))); } catch (e) { return false; }
+  }
   function _respOf(f) {
+    if (_isOldFmtFields(f)) return null;
     const r = (f['qf-received'] || '').trim(); if (!r) return null;
     const t = (f['qf-recv-time'] || '').trim();
     const start = new Date(r + 'T' + (t || '00:00') + ':00'), end = _firstPresentedOf(f);
