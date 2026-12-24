@@ -96,3 +96,7 @@
 .opm-tlc-more { flex: 0 0 auto; }
 .opm-tlc-h .opm-rename { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 600px) { .opm-tlc-more { order: 2; } }
+/* 🗂 記録の札（やりとり・リンク・添付の数・時間の線と表の両方・2026-12） */
+#opmModal .opm-rec { display: inline-flex; gap: 6px; align-items: center; font: inherit; font-size: 11px; font-weight: 600; color: #2f5d8a; background: #eaf1f8; border: 1px solid #9fb3c8;
+  border-radius: 999px; padding: 1px 8px; cursor: pointer; white-space: nowrap; }
+#opmModal .opm-rec:hover { background: #dce8f4; }

@@ -184,6 +184,18 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(i => { document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] [data-opm="del"]').click(); }, di); await p.waitForTimeout(300);
   await p.evaluate(() => { const b = document.querySelector('.confirm-overlay .confirm-actions .btn-danger, .confirm-overlay .confirm-actions .btn-primary'); b && b.click(); }); await p.waitForTimeout(600);
   ok('「削除」で確かめてから消える（保存からも消える）', await p.evaluate(() => !JSON.parse(window.__db.quote_presets.find(x => x.id === 'B1').data.fields['qf-ops']).s.some(s => s.l === '写真を受け取る') && ![...document.querySelectorAll('#opmModal .opm-tlc-l')].some(b => /写真を受け取る/.test(b.textContent))));
+  // 🗂 記録に書いたもの（やりとり）の札：時間の線・表の両方
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#opmModal .opm-tlc-l')].find(b => /ブッキング依頼/.test(b.textContent)); (window.__db.ops_notes = window.__db.ops_notes || []).push({ id: 'n1', target: 'q:B1', step_id: b.dataset.id, body: '電話で確認済み', created_by: 'me@x.com', created_at: new Date().toISOString() }); });
+  await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(300);
+  await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(700);
+  const recOf = () => p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc, #opmModal .opm-step')].find(c => /ブッキング依頼/.test(c.textContent)); const r = c && c.querySelector('.opm-rec'); return r ? r.textContent : null; });
+  ok('時間の線：記録に書いた作業に札「💬 1」', /💬 1/.test((await recOf()) || ''), await recOf());
+  await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /ブッキング依頼/.test(c.textContent)).querySelector('.opm-rec').click()); await p.waitForTimeout(600);
+  ok('札を押すと作業カードが開き、記録に「電話で確認済み」', await p.evaluate(() => !document.getElementById('opmDrawer').hidden && /電話で確認済み/.test(document.getElementById('opmDrawer').textContent)));
+  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
+  await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
+  ok('表：同じ作業に札「💬 1」', /💬 1/.test((await recOf()) || ''), await recOf());
+  await click(p, '#opmModal .opm-vsw-b[data-v="tl"]'); await p.waitForTimeout(300);
   if (process.env.SHOT) { await p.evaluate(() => { document.getElementById('opmBody').scrollTop = 0; }); await p.waitForTimeout(200); await p.locator('#opmModal .opm-box').screenshot({ path: process.env.SHOT }); }
   // 表に切り替え・覚える
   await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);

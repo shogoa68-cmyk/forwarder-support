@@ -581,6 +581,7 @@
       else if (act === 'gdel') delGuide(i, b.dataset.s || 'all', b.dataset.k || '');
       else if (act === 'gup') upGuide(i, b.dataset.k || '');
       else if (act === 'chip') { const x = _cur.st.s[i]; if (x) { const c = b.dataset.c; _cur.chip = _cur.chip && _cur.chip.id === x.id && _cur.chip.c === c ? null : { id: x.id, c }; render(); } }
+      else if (act === 'recopen') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = true; _cur.ctab = _cur.ctab || {}; _cur.ctab[id] = 'rec'; if (_cur.open !== id) toggleCard(id); else render(); }
       else if (act === 'rec') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = !_cur.rec[id]; render(); }
       else if (act === 'ctab') { _cur.ctab = _cur.ctab || {}; _cur.ctab[b.dataset.id] = b.dataset.v; render(); }
       else if (act === 'recwrite') { const id = b.dataset.id; _cur.rec = _cur.rec || {}; _cur.rec[id] = true; _cur.ctab = _cur.ctab || {}; _cur.ctab[id] = 'rec'; render(); const ta = $('opmModal').querySelector('.opc-n-in[data-i="' + i + '"]'); if (ta) ta.focus(); }
@@ -765,13 +766,18 @@
     if (!x.d && x.w === 'wait') b.push('<span class="opm-mt is-wait" title="返事待ち">⏳ 返事待ち' + (x.wn ? '：' + esc(x.wn) : '') + '</span>');
     const dl = x.dk ? dlOf(st).find(d => d.id === x.dk) : null;
     if (dl && !x.d && dlDiff(x, dl)) b.push('<span class="opm-mt is-diff" title="つないだ締め切りと、この作業の期限の日付が違います（作業カードでそろえられます）">⚠ ' + esc(stripLeg(dlLabel(st, dl))) + 'と違う</span>');
-    const n = notesOf(x).length, nl = linksOf(x).length, nf = filesOf(x).length;
-    if (n) b.push('<span class="opm-mt" title="やりとり・記録">💬 ' + n + '</span>');
-    if (nl) b.push('<span class="opm-mt" title="リンク">🔗 ' + nl + '</span>');
-    if (nf) b.push('<span class="opm-mt" title="添付ファイル">📎 ' + nf + '</span>');
+    { const rc = recChipsHtml(x); if (rc) b.push(rc); }
     if (hasGuide(x)) b.push('<span class="opm-mt" title="手順メモがあります">📖</span>');
     if (x.d && x.at) b.push('<span class="opm-mt opm-done-by">' + esc(whenText(x.at)) + (x.by ? ' ' + esc(nameOf(x.by)) : '') + ' が完了' + (x.src ? '（' + esc(x.src) + '）' : '') + '</span>');
     return b.length ? '<span class="opm-meta">' + b.join('<i aria-hidden="true"> ・ </i>') + '</span>' : '';
+  }
+  // 🗂 この案件の記録に書いたもの（やりとり・リンク・添付）の札。押すと作業カードの記録を開く（2026-12・ユーザー「記録に書き込んだら時間の線・表の両方にチップ」）
+  function recChipsHtml(x) {
+    const n = notesOf(x).length, nl = linksOf(x).length, nf = filesOf(x).length;
+    if (!n && !nl && !nf) return '';
+    const lst = n ? notesOf(x)[n - 1] : null, tip = '記録：' + [n ? 'やりとり ' + n : '', nl ? 'リンク ' + nl : '', nf ? '添付 ' + nf : ''].filter(Boolean).join('・') + (lst ? '\n最新：' + String(lst.body || '').slice(0, 60) : '') + '\n押すと記録を開く';
+    return '<button type="button" class="opm-rec" data-opm="recopen" data-id="' + esc(x.id) + '" title="' + esc(tip) + '">' +
+      (n ? '<span>💬 ' + n + '</span>' : '') + (nl ? '<span>🔗 ' + nl + '</span>' : '') + (nf ? '<span>📎 ' + nf + '</span>' : '') + '</button>';
   }
   function stepLiHtml(x, i, st, sm, ro, today, hid) {
     const isNext = sm.next === x, open = _cur.open === x.id;
@@ -866,6 +872,7 @@
     if (dl && dl.d && x.due && !x.d) { const n = daysBetween(x.due, dl.d); tags.push('<span class="opm-tlt is-rel" title="つないだ締め切りとの間">📅 ' + esc(stripLeg(dlLabel(st, dl))) + (n > 0 ? 'の ' + n + ' 日前' : n < 0 ? 'の ' + (-n) + ' 日後' : 'と同じ日') + '</span>'); }
     else if (dl && !x.d) tags.push('<span class="opm-tlt is-rel" title="つないだ締め切り">📅 ' + esc(stripLeg(dlLabel(st, dl))) + 'に合わせる</span>');
     { const cb = !x.d && blockedBy(st, x); if (cb) tags.push('<span class="opm-tlt is-blk" title="' + esc((cb.gate ? '締め切りの関所「' : 'コアポイント「') + cb.l + '」が済むまで止まっています') + '">' + (cb.gate ? '⛩ ' : '🏐 ') + esc(stripLeg(cb.l)) + ' 待ち</span>'); }
+    if (x.d) { const rc = recChipsHtml(x); if (rc) tags.push(rc); }
     if (x.d) tags.push('<span class="opm-tlt is-ok">✓ 済み' + (x.at ? ' ' + esc(whenText(x.at)) : '') + '</span>');
     else if (und) tags.push('<span class="opm-tlt is-und" title="期限を入れると、その日付の位置に移ります">' + (und === 'top' ? '日付なし' : '日付なし（前の作業のあと）') + '</span>');
     const pk = x.d ? null : guidePeek(x);
