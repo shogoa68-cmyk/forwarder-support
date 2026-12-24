@@ -360,3 +360,10 @@ body.opm-open .opm-ms-overlay .opm-ms-items { width: auto; flex: 1 1 auto; }
 #tab-ops .opt-chips-clr { min-height: 30px; padding: 0 8px; border: 0; background: none; color: var(--accent, #2f5fb3); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
 @media (max-width: 600px) { #tab-ops .opt-chip, #tab-ops .opt-chips-clr { min-height: 36px; } #tab-ops .opt-chip { overflow: hidden; text-overflow: ellipsis; } }
 @media print { #tab-ops .opt-chips { display: none !important; } }
+/* 作業カードの上の名前を押すとその場で直せる（2026-12・ops-progress.js cardRename）。✎ はいつも薄く見せる（スマホはマウスを乗せられないため） */
+#opmModal .opc-head-t .opc-name-b { appearance: none; display: block; max-width: 100%; width: fit-content; margin: 0 0 0 -4px; padding: 0 4px; border: 0; border-radius: 6px; background: none; font: inherit; color: inherit; text-align: left; cursor: text; }
+#opmModal .opc-head-t .opc-name-b b { overflow-wrap: anywhere; }
+#opmModal .opc-head-t .opc-name-ic { margin-left: 6px; font-size: 14px; font-weight: 400; color: var(--accent, #2f5fb3); white-space: nowrap; }
+#opmModal .opc-head-t .opc-name-b:hover, #opmModal .opc-head-t .opc-name-b:focus-visible { background: #f5f8fd; }
+#opmModal .opc-head-t .opc-name-b:hover b { text-decoration: underline dotted #98a2b3; text-underline-offset: 3px; }
+#opmModal .opc-head-t .opc-name-in { width: 100%; min-width: 0; box-sizing: border-box; padding: 4px 8px; border: 1px solid var(--accent, #2f5fb3); border-radius: 6px; font: inherit; font-size: 17px; font-weight: 700; }
