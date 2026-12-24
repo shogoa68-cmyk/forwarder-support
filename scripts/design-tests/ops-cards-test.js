@@ -242,7 +242,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('やり方が無いときは「まだやり方がありません」の 1 行だけ', await p.evaluate(() => !document.querySelector('#opmModal .opm-card .opc-gs') && /まだやり方がありません/.test(document.querySelector('#opmModal .opc-how').textContent)));
   const gwrite = async (k, scope, text) => {
     await p.evaluate(k => document.querySelector('#opmModal .opm-card [data-opm="gadd"][data-k="' + k + '"]').click(), k); await p.waitForTimeout(200);
-    if (scope !== 'all') { await p.evaluate(sc => document.querySelector('#opmModal .opc-gsc[data-s="' + sc + '"]').click(), scope); await p.waitForTimeout(200); }
+    await p.evaluate(sc => document.querySelector('#opmModal .opc-gsc[data-s="' + sc + '"]').click(), scope); await p.waitForTimeout(200);
     await p.evaluate(t => { document.querySelector('#opmModal .opc-g-in').value = t; document.querySelector('#opmModal [data-opm="gsave"]').click(); }, text); await p.waitForTimeout(600);
   };
   await gwrite('', 'all', '1. 船会社の SI 画面で入力 https://example.com/si\n2. 荷主に確認');
@@ -277,6 +277,26 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('直している最中にも［🗑 消す］', await p.evaluate(() => !!document.querySelector('#opmModal .opc-acts [data-opm="gdel"]')));
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="gcancel"]').click()); await p.waitForTimeout(200);
   await gwrite('p', 'all', 'ONE ブッキング https://example.com/one');
+  // 「この案件だけ」（2026-12）：書くときは最初からこの案件だけ・key は「作業名|k:q:<見積 id>」・［↑ X社のやり方にする］で上げる
+  await p.evaluate(() => document.querySelector('#opmModal .opm-card [data-opm="gadd"][data-k="n"]').click()); await p.waitForTimeout(200);
+  ok('［＋ 注意点］は最初から「この案件だけ」が選ばれている（4 つの範囲から選べる）', await p.evaluate(() => { const bs = [...document.querySelectorAll('#opmModal .opc-gsc')]; return bs.map(b => b.dataset.s).join() === 'k,c,s,all' && bs[0].getAttribute('aria-pressed') === 'true' && /この案件だけ/.test(bs[0].textContent); }));
+  await p.evaluate(() => { document.querySelector('#opmModal .opc-g-in').value = 'この案件は 2 日前に締める'; document.querySelector('#opmModal [data-opm="gsave"]').click(); }); await p.waitForTimeout(600);
+  gd2 = await p.evaluate(() => window.__db.ops_guides || []);
+  ok('この案件だけの注意点は「作業名|k:q:B1#n」の key で保存', gd2.some(g => g.key === 'si(船積指示)の提出|k:q:B1#n' && /2 日前/.test(g.body)), gd2.map(g => g.key));
+  ok('区画に札「この案件だけ」と「この案件だけに出ます」', await p.evaluate(() => { const h = document.querySelector('#opmModal .opc-gs-k .opc-gs-h'); const first = document.querySelector('#opmModal .opc-how .opc-gs.opc-gk-n'); return !!h && /この案件だけ/.test(h.querySelector('.opc-tag').textContent) && /この案件だけに出ます/.test(h.textContent) && first && first.classList.contains('opc-gs-k'); }));
+  if (process.env.SHOT) { await p.evaluate(() => { const e = document.querySelector('#opmModal .opc-gs-k'); e && e.scrollIntoView({ block: 'center' }); }); await p.waitForTimeout(200); await (await p.$('#opmModal .opm-card')).screenshot({ path: process.env.SHOT }); }
+  ok('この案件だけの区画に［↑ X社のやり方にする］', await p.evaluate(() => /X社のやり方にする/.test((document.querySelector('#opmModal .opc-gs-k [data-opm="gup"]') || {}).textContent || '')));
+  await p.evaluate(() => document.querySelector('#opmModal .opc-gs-k [data-opm="gup"]').click()); await p.waitForTimeout(300);
+  ok('上げる前に確認（ほかの案件にも出る・この案件だけは消す）', await p.evaluate(() => { const t = (document.querySelector('.confirm-overlay') || {}).textContent || ''; return /X社」のほかの案件/.test(t) && /消します/.test(t); }));
+  await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-overlay button')].find(b => /やり方にする/.test(b.textContent)); b && b.click(); }); await p.waitForTimeout(700);
+  gd2 = await p.evaluate(() => window.__db.ops_guides || []);
+  ok('上げるとお客様の注意点（|c:x社#n）になり、この案件だけは消える', gd2.some(g => g.key === 'si(船積指示)の提出|c:x社#n' && /2 日前/.test(g.body)) && !gd2.some(g => /\|k:/.test(g.key)) && await p.evaluate(() => !document.querySelector('#opmModal .opc-gs-k')), gd2.map(g => g.key));
+  await p.evaluate(() => { const r = window.__db.ops_guides.find(g => g.key === 'si(船積指示)の提出|c:x社#n'); if (r) window.__db.ops_guides.splice(window.__db.ops_guides.indexOf(r), 1); });
+  await p.evaluate(() => window.opsImportApi.loadGuides(true)); await p.waitForTimeout(300);
+  // あとで「ほかの案件には出ない」を確かめるため、この案件だけの手順を 1 つ残す
+  await gwrite('', 'k', 'B1 だけの手順');
+  if (process.env.SHOT2) { await p.evaluate(() => document.querySelector('#opmModal .opm-card [data-opm="gadd"][data-k=""]').click()); await p.waitForTimeout(200); await p.evaluate(() => { const e = document.querySelector('#opmModal .opc-gscope'); e && e.scrollIntoView({ block: 'center' }); }); await (await p.$('#opmModal .opm-card')).screenshot({ path: process.env.SHOT2 }); await p.evaluate(() => document.querySelector('#opmModal [data-opm="gcancel"]').click()); await p.waitForTimeout(200); }
+  ok('手順の中は「この案件だけ → お客様だけ → サブコンだけ → チーム共通」の順', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opc-how .opc-gs.opc-gk-g')].map(e => e.dataset.scope).join() === 'k,c,s,all'));
   // ① チップ
   ok('① 設定の表に担当・相手', await p.evaluate(() => { const t = document.querySelector('#opmModal .opm-card .opc-tbl').textContent; return /👤 自分/.test(t) && /山田運送/.test(t); }));
   ok('チップを押すと、その欄だけ開く', await p.evaluate(() => { document.querySelector('#opmModal .opm-card .opc-chip[data-c="who"]').click(); return true; }) && await p.evaluate(() => !document.querySelector('#opmModal .opc-pnl[data-c="who"]').hidden && document.querySelector('#opmModal .opc-pnl[data-c="kind"]').hidden));
@@ -290,6 +310,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('作業の行に「💬 1」「📖」の札', await p.evaluate(i => { const t = document.querySelector('#opmModal .opm-step[data-i="' + i + '"]').textContent; return /💬 1/.test(t) && /📖/.test(t); }, SI));
   // 手順に入れる（やりとり → 注意点）
   await click(p, '#opmModal [data-opm="promote"][data-t="note"]'); await p.waitForTimeout(300);
+  ok('［📖 手順に入れる］も最初は「この案件だけ」が選ばれている', await p.evaluate(() => (document.querySelector('#opmModal .opc-gsc[data-s="k"]') || {}).getAttribute && document.querySelector('#opmModal .opc-gsc[data-s="k"]').getAttribute('aria-pressed') === 'true'));
+  await p.evaluate(() => document.querySelector('#opmModal .opc-gsc[data-s="all"]').click()); await p.waitForTimeout(200);
   ok('［📖 手順に入れる］で注意点の入力が、やりとりの文の入った状態で開く', await p.evaluate(() => /INV の確認を依頼/.test((document.querySelector('#opmModal .opc-g-in') || {}).value || '') && !!document.querySelector('#opmModal .opc-gs.opc-gk-n')));
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="gsave"]').click()); await p.waitForTimeout(700);
   gd2 = await p.evaluate(() => window.__db.ops_guides || []);
@@ -309,6 +331,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('10MB を超えるファイルは付けない', (await p.evaluate(() => (window.__db.ops_files || []).length)) === 1);
   // 📎 添付を「書類の見本」に写す（チーム共通・target＝g:作業名#f）
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="promote"][data-t="file"]').click()); await p.waitForTimeout(300);
+  await p.evaluate(() => document.querySelector('#opmModal [data-opm="sscope"][data-s="all"]').click()); await p.waitForTimeout(200);
   ok('添付の［📖 手順に入れる］で「書類の見本を置く」（範囲を選ぶ）', await p.evaluate(() => !!document.querySelector('#opmModal .opc-sample-add') && /BLドラフト/.test(document.querySelector('#opmModal .opc-sample-add').textContent)));
   await p.evaluate(() => document.querySelector('#opmModal [data-opm="scopy"]').click()); await p.waitForTimeout(800);
   const smp = await p.evaluate(() => (window.__db.ops_files || []).filter(f => /^g:/.test(f.target)));
@@ -340,6 +363,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const lclDl = (await dlRows()).map(r => r.l).join('|');
   ok('輸出 LCL の締め切り（CFS カット・倉庫の搬入締め切り・SI カット・ETD）', lclDl === 'CFS カット|倉庫の搬入締め切り|SI カット|ETD（出港予定日）', lclDl);
   ok('ほかの案件の同じ名前の作業にも 📖（手順メモは共有）', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-step')].some(li => /SI（船積指示）/.test(li.textContent) && /📖/.test(li.textContent))));
+  await p.evaluate(() => { const li = [...document.querySelectorAll('#opmModal .opm-step')].find(li => /SI（船積指示）/.test(li.textContent)); const b = li && li.querySelector('[data-opm="card"]'); b && b.click(); }); await p.waitForTimeout(400);
+  ok('ほかの案件には「この案件だけ」の手順は出ない（チーム共通は出る）', await p.evaluate(() => { const t = (document.querySelector('#opmModal .opc-how') || {}).textContent || ''; return /SI 画面/.test(t) && !/B1 だけの手順/.test(t) && !document.querySelector('#opmModal .opc-gs-k'); }));
   ok('ほかの案件には、ほかの案件のやりとりは出ない', await p.evaluate(() => ![...document.querySelectorAll('#opmModal .opm-step')].some(li => /💬/.test(li.textContent))));
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   // 記録は書いた本人が消せる

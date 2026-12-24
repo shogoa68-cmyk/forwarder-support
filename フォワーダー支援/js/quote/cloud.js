@@ -1523,6 +1523,7 @@
           '</button>' +
           // 💬 メールが届いている見積は、カードからすぐチャットの画面を開ける（2026-12・入り口を分かりやすく）
           '<button type="button" class="ccc-chat-open" data-omc="open" data-t="q:' + escHtml(r.id) + '" data-title="' + escHtml(r.name || '') + '" title="この見積のメールとチャットを開く"' + (_chatC && _chatC.mails ? '' : ' hidden') + '>💬 チャット ' + (_chatC && _chatC.mails ? _chatC.count : '') + ' ›</button>' +
+          (window.OpsRally ? window.OpsRally.slotHtml('q:' + r.id, 'ccc-rally') : '') +   // 🔁 メールのラリー数（ops-rally.js・2026-12 案件の重みの目安）
           '<div class="ccc-panel" hidden>' +
             '<div class="ccc-panelbar"><button type="button" class="ccc-expand" onclick="event.stopPropagation();dashExpandCardChat(this)" title="申し送りを大きく表示">⤢ 拡大</button></div>' +
             '<div class="ccc-mailstrip"></div>' +
@@ -1675,6 +1676,7 @@
             + shown.map(r => _cloudListRow(r, simpleList)).join('') + moreBtn)
         : (_newCaseCardHtml() + shown.map(r => _cloudCardHtml(r, true)).join('') + moreBtn);
       if (!listMode) _loadDashChatSummaries(shown);   // 💬 申し送りの件数/最新は描画済みぶんだけ取得
+      if (window.OpsRally) window.OpsRally.load();   // 🔁 ラリー数（読み終わるとカードの置き場を埋める）
       if (!listMode) _loadDashLinks(shown);           // 🔗 関連案件も描画済みぶんだけ一括取得
     }
   }

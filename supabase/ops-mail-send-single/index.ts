@@ -193,8 +193,13 @@ function attTotalErr(files: { n: string; s: number }[]): string {
   return t > MAX_ATT_TOTAL ? 'att_total' : '';
 }
 // 届いた添付がまだ残っているか（ATT_DAYS 日で消える）
-function mailFileAlive(row: any, nowMs: number): boolean {
-  if (!row || row.files_gone) return false;
+// 📌 札を付けた添付（表 ops_mail_docs・2026-12）は日数を過ぎても残る＝kept が true で、その添付に gone の印が無ければ残っている
+function mailFileAlive(row: any, nowMs: number, kept = false, i = -1): boolean {
+  if (!row) return false;
+  const f = i >= 0 && row.mail && Array.isArray(row.mail.files) ? row.mail.files[i] : null;
+  if (f && f.gone) return false;
+  if (kept) return true;
+  if (row.files_gone) return false;
   const t = Date.parse(String(row.created_at || ''));
   return !t || nowMs - t <= ATT_DAYS * 86400000;
 }
@@ -666,9 +671,13 @@ Deno.serve(async (req: Request) => {
     const ids = [...new Set(ac.mail.map((x) => x.id))];
     const { data: ms, error: me2 } = await admin.from('ops_chat').select('id,mail,files_gone,created_at').eq('target', target).eq('kind', 'mail').in('id', ids);
     if (me2) { log({ event: 'send_att_lookup_failed', message: String(me2.message).slice(0, 200) }); return fail(req, 500, 'db'); }
+    // 📌 札を付けて残している添付（表が無い・読めないときは今までどおり 7 日まで）
+    const kept = new Set<string>();
+    { const { data: kd } = await admin.from('ops_mail_docs').select('chat_id,fidx').in('chat_id', ids).is('removed_at', null).limit(500);
+      for (const d of (kd || []) as any[]) kept.add(d.chat_id + ':' + d.fidx); }
     for (const r of ac.mail) {
       const row: any = (ms || []).find((x: any) => x.id === r.id);
-      const f = row && mailFileAlive(row, Date.now()) && row.mail && Array.isArray(row.mail.files) ? row.mail.files[r.i] : null;
+      const f = row && mailFileAlive(row, Date.now(), kept.has(r.id + ':' + r.i), r.i) && row.mail && Array.isArray(row.mail.files) ? row.mail.files[r.i] : null;
       if (!f || !f.p) return fail(req, 400, 'att_missing', f && f.n ? { name: String(f.n) } : {});
       fwd.push(files.length);
       files.push({ n: String(f.n || 'file').slice(0, 200), s: Number(f.s) || 0, t: String(f.t || 'application/octet-stream').slice(0, 100), p: String(f.p) });

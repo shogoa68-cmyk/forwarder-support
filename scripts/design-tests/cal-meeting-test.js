@@ -34,6 +34,9 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
   window._nameFor=e=>e==='me@x.jp'?'自分':e;
   window.statsGetMasters=()=>[{field:'customer',value:'△△物産'},{field:'customer',value:'△△化学'},{field:'sv',value:'□□運輸'},{field:'agent',value:'ZZ Agent'},{field:'port',value:'東京'}];
   window.uiConfirm=async()=>true;
+  const MD={'customer|△△物産':{location:'東京都港区芝浦1-2-3 △△ビル 5F'},'agent|ZZ Agent':{}};
+  window.mdGet=(f,v)=>MD[f+'|'+v]?{field:f,value:v,details:MD[f+'|'+v]}:null;window.mdGetCanon=window.mdGet;
+  window.mdGetAll=f=>Object.keys(MD).filter(k=>k.startsWith(f+'|')).map(k=>({field:f,value:k.split('|')[1],details:MD[k]}));
  },noSql);
  await setup(false);
  await p.evaluate(()=>window.mnLoad&&window.mnLoad(true));
@@ -78,6 +81,20 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.fill('#cmtNote','書きかけ');
  await p.evaluate(()=>{document.querySelector('#cmtMs .cmt-chip-name').click();});await p.waitForTimeout(150);
  ok('入力中は開かずに知らせる（書いた内容を消さない）',await p.evaluate(()=>!window.__jump.length&&document.getElementById('calMeetModal').classList.contains('open')&&document.getElementById('cmtNote').value==='書きかけ'),null);
+ await p.evaluate(()=>{if(window.modalGuard)window.modalGuard.reset(document.getElementById('calMeetModal'));window.CalMeet.close();});
+ // 訪問：住所のカード
+ ok('訪問の予定は、つないだ会社の住所をカードで出す（押すと地図アプリの道案内）',await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/定例のごあいさつ/.test(x.textContent));const a=it&&it.querySelector('.cmt-addr-main');return !!a&&/東京都港区芝浦1-2-3/.test(a.textContent)&&/△△物産/.test(a.textContent)&&a.href.startsWith('https://www.google.com/maps/dir/?api=1&destination=')&&decodeURIComponent(a.href).includes('東京都港区芝浦1-2-3')&&a.target==='_blank';}),null);
+ ok('オンラインの予定には住所のカードを出さない',await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/新しい航路/.test(x.textContent));return !!it&&!it.querySelector('.cmt-addr-main,.cmt-addr-none');}),null);
+ await p.evaluate(()=>window.CalMeet.edit(window.__T.calendar_meetings.find(x=>x.title==='新しい航路のご相談').id));await p.waitForTimeout(150);
+ ok('窓：オンラインのときは出さない',await p.evaluate(()=>document.getElementById('cmtAddr').hidden),null);
+ await p.selectOption('#cmtMethod','visit');await p.waitForTimeout(100);
+ ok('窓：「訪問」を選ぶとその場で住所のカード（住所のある会社だけ）',await p.evaluate(()=>{const e=document.getElementById('cmtAddr');return !e.hidden&&e.querySelectorAll('.cmt-addr-main').length===1&&/芝浦/.test(e.textContent)&&!/ZZ Agent<\/b>/.test(e.innerHTML);}),null);
+ if(process.env.SHOT){const b=await p.evaluate(()=>{const r=document.querySelector('#calMeetModal .cal-modal-box').getBoundingClientRect();return {x:r.left,y:r.top,width:r.width,height:Math.min(r.height,innerHeight-r.top)};});await p.screenshot({path:process.env.SHOT.replace(/\.png$/,'')+'-訪問の住所.png',clip:b});}
+ await p.fill('#cmtPlace','');
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#cmtMs .cmt-x')].find(x=>/△△物産/.test(x.getAttribute('aria-label')));b.click();});await p.waitForTimeout(100);
+ ok('住所のある会社を外すと「住所がありません」の案内',await p.evaluate(()=>/住所がありません/.test(document.getElementById('cmtAddr').textContent)),null);
+ await p.fill('#cmtPlace','横浜市中区1-1');await p.waitForTimeout(100);
+ ok('マスターに住所が無いときは「場所」の欄の住所でカード',await p.evaluate(()=>{const a=document.querySelector('#cmtAddr .cmt-addr-main');return !!a&&decodeURIComponent(a.href).includes('横浜市中区1-1');}),null);
  await p.evaluate(()=>{if(window.modalGuard)window.modalGuard.reset(document.getElementById('calMeetModal'));window.CalMeet.close();});
  // 日付を押して予定を追加
  const cellOf=d=>p.evaluate(d=>{const c=document.querySelector('#calGridWrap .cal-day[data-date="'+d+'"]');return !!c;},d);

@@ -26,6 +26,9 @@ create function public.is_team_member() returns boolean language sql security de
   $f$ select exists (select 1 from public.allowed_emails where email = lower(coalesce(auth.jwt() ->> 'email',''))) $f$;
 create function public.get_my_role() returns text language sql security definer stable as
   $f$ select role from public.allowed_emails where email = lower(coalesce(auth.jwt() ->> 'email','')) $f$;
+create function public.can_write_team_data() returns boolean language sql security definer stable as
+  $f$ select coalesce((select role from public.allowed_emails where email = lower(coalesce(auth.jwt() ->> 'email',''))), '') in ('admin','member') $f$;
+grant execute on function public.can_write_team_data() to anon, authenticated, service_role;
 create schema storage;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
 create table storage.objects (id serial primary key, bucket_id text, name text, metadata jsonb, owner_id text default (auth.jwt() ->> 'sub'));
@@ -179,6 +182,25 @@ check "番号：形の違う文字（%・短い）は使わない" "0" "$(as ser
 check "番号：メンバーは直接呼べない" "permission denied" "$(as authenticated member@example.com "select * from ops_mail_ref_hits(array['GIQ263926']);" | err)"
 check "移す：関数（service_role）は target・mail を書ける" "1" "$(as service_role '' "with u as (update ops_chat set target='q:$P2', mail=mail||'{\"moved\":{}}' where target='j:$J1:s1' returning 1) select count(*) from u;")"
 check "移す：メンバーは target を直接書けない" "permission denied" "$(as authenticated member@example.com "update ops_chat set target='q:x';" | err)"
+
+# ⑰ 📌 添付の書類の札（ops_mail_docs）
+CID=$(as service_role '' "insert into ops_chat(target,kind,body,mail,created_by) values ('q:doc','mail','x','{\"files\":[{\"n\":\"inv.pdf\",\"p\":\"q_doc/1_inv.pdf\"}]}','a@b.jp') returning id;")
+check "札：メンバーは付けられる（付けた人はサーバーが決める）" "member@example.com" "$(as authenticated member@example.com "insert into ops_mail_docs(chat_id,fidx,label,name,created_by) values ('$CID',0,'インボイス','inv.pdf','evil@x.jp') returning created_by;")"
+check "札：同じ添付に 2 つ目は付けられない（1 つの添付に札は 1 つ）" "duplicate key value" "$(as authenticated member@example.com "insert into ops_mail_docs(chat_id,fidx,label) values ('$CID',0,'B/L');" | err)"
+check "札：直せる（書類番号・メモ）・chat_id は変えられない" "INV-1|$CID" "$(as authenticated member@example.com "update ops_mail_docs set ref='INV-1', chat_id=gen_random_uuid() where fidx=0 returning ref||'|'||chat_id;")"
+check "札：長すぎる札は入れられない" "violates check constraint" "$(as authenticated member@example.com "insert into ops_mail_docs(chat_id,fidx,label) values ('$CID',1,'あいうえおかきくけこさしすせそたちつてとな');" | sed -E 's/.*(violates check constraint).*/\1/')"
+check "札：チーム外は読めない" "0" "$(as authenticated stranger@example.com "select count(*) from ops_mail_docs;")"
+check "札：チーム外は付けられない" "new row violates row-level security policy" "$(as authenticated stranger@example.com "insert into ops_mail_docs(chat_id,fidx,label) values ('$CID',2,'B/L');" | err)"
+check "札：関数（service_role）は読める・消せる" "1" "$(as service_role '' "with d as (delete from ops_mail_docs where removed_at is null and fidx=0 returning 1) select count(*) from d;")"
+check "札：関数（service_role）は書き換えられない" "permission denied" "$(as service_role '' "insert into ops_mail_docs(chat_id,fidx,label) values ('$CID',3,'B/L');" | err)"
+as authenticated member@example.com "insert into ops_mail_docs(chat_id,fidx,label) values ('$CID',0,'インボイス');" >/dev/null
+check "移し替え：移した人と日時はサーバーが決める（画面の値は使わない）" "member@example.com|1" "$(as authenticated member@example.com "update ops_mail_docs set moved_at='2000-01-01', moved_by='evil@x.jp', moved_to='\\\\fs01\\a' where fidx=0 returning moved_by||'|'||(moved_at > now() - interval '1 minute')::int;")"
+check "移し替え：ほかの人が直しても移した人は変わらない" "member@example.com" "$(as authenticated admin@example.com "update ops_mail_docs set moved_at=now(), note='x' where fidx=0 returning moved_by;")"
+check "移し替え：まだに戻すと移した人も消える" "t" "$(as authenticated admin@example.com "update ops_mail_docs set moved_at=null where fidx=0 returning moved_by is null;")"
+check "移し替え：画面から purged_at は入れられない" "t" "$(as authenticated admin@example.com "update ops_mail_docs set purged_at=now() where fidx=0 returning purged_at is null;")"
+check "移し替え：関数（service_role）は purged_at を入れられる" "1" "$(as service_role '' "with u as (update ops_mail_docs set purged_at=now() where fidx=0 returning 1) select count(*) from u;")"
+check "移し替え：関数（service_role）は移した人を書き換えられない" "permission denied" "$(as service_role '' "update ops_mail_docs set moved_by='x';" | err)"
+check "札：メールが消えたら札も消える" "0" "$(as service_role '' "delete from ops_chat where id='$CID'; select count(*) from ops_mail_docs;")"
 
 echo "ops-mail SQL：$PASS 件 OK / $FAIL 件 NG"
 [ "$FAIL" = 0 ]

@@ -2075,6 +2075,11 @@
     drillReset: () => { _wrDrill = []; },
     isSent: s => _isSent(s),
     firstPresented: f => _firstPresentedOf(f),
+    // 🤝 同業者の貸し借り（js/reciprocity.js）：明細 1 行の仕入・売を円に直す（受注分析・粗利率と同じ決まり）
+    sv: c => (c[CI.sv] || '').trim(),
+    costJ: c => { const pp = _num(c[CI.pp]); if (pp == null) return null; const q = _num(c[5]) > 0 ? _num(c[5]) : 1; const v = _toJ(minAmt(pp * q, c[CI.ppmin]), (c[CI.pc] || 'JPY').trim() || 'JPY'); return v != null && isFinite(v) ? v : null; },
+    billJ: c => { const bp = _num(c[CI.bp]); if (bp == null) return null; const q = _num(c[CI.bq]) > 0 ? _num(c[CI.bq]) : 1; const v = _toJ(minAmt(bp * q, c[CI.bpmin]), (c[CI.bc] || 'JPY').trim() || 'JPY'); return v != null && isFinite(v) ? v : null; },
+    pairJ: c => _pairJ(c),
   };
 
   window.statsWrSet = function (key, val) {
@@ -4500,6 +4505,7 @@
     else if (id === 'data')     _renderData();
     else if (id === 'kpi')      _renderKpi();
     else if (id === 'trend' && typeof window.statsRenderTrend === 'function') window.statsRenderTrend();
+    else if (id === 'rcp' && typeof window.statsRenderRcp === 'function') window.statsRenderRcp();
   }
 
   // === サブタブ切替 ===
@@ -4543,7 +4549,7 @@
     // どれも選択されない状態にならないよう、先頭のサブタブへ退避する。
     if (!document.getElementById('statsTabBtn-' + paneId) && !document.getElementById('statsPane-' + paneId)) paneId = 'winrate';
     _listLimit = {};
-    document.getElementById('tab-stats')?.classList.toggle('stats-on-trend', paneId === 'trend');   // 📈 傾向は自分の期間を持つので、上の「期間」を隠す
+    document.getElementById('tab-stats')?.classList.toggle('stats-on-trend', paneId === 'trend' || paneId === 'rcp');   // 📈 傾向・🤝 同業者の貸し借りは自分の期間を持つので、上の「期間」を隠す
     document.querySelectorAll('#tab-stats .stats-tab-btn').forEach(b => {
       b.classList.remove('is-active');
       b.setAttribute('aria-selected', 'false');
@@ -4577,6 +4583,7 @@
     else if (paneId === 'schedrel') _renderSchedRel();
     else if (paneId === 'trend' && typeof window.statsRenderTrend === 'function') window.statsRenderTrend();
     else if (paneId === 'transit')  _renderTransit();
+    else if (paneId === 'rcp' && typeof window.statsRenderRcp === 'function') window.statsRenderRcp();
   }
   // 🚢 船会社のスケジュール遵守率（2026-12）：中身は js/quote/ops-sched-rel.js（進行管理と一緒にあとから読む組 ops）
   function _renderSchedRel() {

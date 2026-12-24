@@ -557,6 +557,7 @@ body.opm-dragging, body.opm-dragging * { cursor: grabbing !important; user-selec
 .opc-gs-all { border-left-color: #98a2b3; }
 .opc-gs-c { border-left-color: #2f5fb3; }
 .opc-gs-s { border-left-color: #d9822b; }
+.opc-gs-k { border-left-color: #7a5af8; }
 .opc-gs-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 4px; font-size: var(--text-sm, 13px); }
 .opc-gs-h small { color: var(--text-muted, #667085); font-size: var(--text-xs, 12px); }
 .opc-gs .opc-empty { margin: 0; }
@@ -1115,7 +1116,7 @@ body.hf-t-ops:not(#hfz):not([data-ops-from="quote"]) #backToQuoteFab { display: 
 #opmModal .opc-tag.is-all { background: var(--ok-50, #e8f6ee); color: var(--ok, #1e7a4a); }
 #opmModal .opc-tag.is-c { background: var(--pri-50, #eef3fb); color: var(--pri, #2f5fb3); }
 #opmModal .opc-tag.is-s { background: #fff4ed; color: #c4320a; }
-#opmModal .opc-tag.is-case { background: #f2f4f7; color: #475467; }
+#opmModal .opc-tag.is-case { background: #f4f3ff; color: #5925dc; }   /* この案件だけ（2026-12・紫） */
 #opmModal .opc-chips { display: flex; flex-wrap: wrap; gap: 6px 8px; }
 #opmModal .opc-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 14px; border-radius: 999px; border: 1px solid #d0d5dd; background: #fff; font: inherit; font-size: var(--text-sm, 13px); font-weight: 700; color: var(--text, #101828); cursor: pointer; position: relative; }
 #opmModal .opc-chip::after { content: ''; position: absolute; inset: -4px 0; }
@@ -1140,7 +1141,9 @@ body.hf-t-ops:not(#hfz):not([data-ops-from="quote"]) #backToQuoteFab { display: 
 #opmModal .opc-gs-all { margin-left: auto; color: var(--pri, #2f5fb3); font-size: var(--text-xs, 12px); }
 #opmModal .opc-gs-ed { font-size: var(--text-xs, 12px); }
 #opmModal .opc-gs-all + .opc-gs-ed { margin-left: 8px; }
-#opmModal .opc-gs-h > .opc-gs-ed:not(.opc-gs-all + .opc-gs-ed) { margin-left: auto; }
+#opmModal .opc-gs-h > .opc-gs-ed:not(.opc-gs-all + .opc-gs-ed, .opc-gs-up + .opc-gs-ed) { margin-left: auto; }
+#opmModal .opc-gs-up { font-size: var(--text-xs, 12px); margin-left: 8px; }
+#opmModal .opc-gs-up + .opc-gs-ed { margin-left: 8px; }
 #opmModal .opc-gs-del { font-size: var(--text-xs, 12px); color: #b42318; margin-left: 8px; }
 #opmModal .opc-acts > .opc-gs-del { margin-right: auto; margin-left: 0; }
 #opmModal .opc-from { padding: 1px 8px; border-radius: 999px; border: 1px solid #b7e4c7; color: var(--ok, #1e7a4a); font-size: var(--text-xs, 12px); background: #fff; }
@@ -1537,3 +1540,5 @@ body.opm-lk-dragging, body.opm-lk-dragging * { cursor: grabbing !important; user
 @media (max-width: 600px) {
   .oj-ship .oj-ship-ref input[type="text"] { width: 150px; min-height: 44px; }
 }
+/* 🌳 系譜：［完了を隠す］が ON のとき（2026-12） */
+.oln-tb.oln-hide-done.is-on { background: #eef4ff; border-color: #6b8fd6; color: #1f3d7a; font-weight: 600; }
