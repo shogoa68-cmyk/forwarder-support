@@ -157,6 +157,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const ci = await tlIdx(/コンテナの写真をもらう/);
   await p.evaluate(i => document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-chk').click(), ci); await p.waitForTimeout(400);
   ok('関所（SI カット）より後ろの作業も、確かめずに済みにできる', await p.evaluate(() => !document.querySelector('.confirm-overlay')));
+  ok('済みにした作業のチェック欄は緑で ✓', await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /コンテナの写真をもらう/.test(c.textContent)); const b = c && c.querySelector('.opm-chk'); return !!b && b.textContent === '✓' && getComputedStyle(b).backgroundColor === 'rgb(46, 158, 91)'; }));
   ok('済みにした作業は同じ段のまま「✓ 済み」', (await rowOf(/コンテナの写真をもらう/)) === dCy && await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /コンテナの写真をもらう/.test(c.textContent)); return !!c && c.classList.contains('is-done') && /✓ 済み/.test(c.textContent); }));
   // ⛩ 締め切りの関所（2026-12）：つないだ作業が済むまで、後ろの段の作業は止まる
   const card = re => p.evaluate(src => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => new RegExp(src).test(c.querySelector('.opm-tlc-l').textContent)); return c ? { cls: c.className, t: c.textContent } : null; }, re.source);
