@@ -196,6 +196,7 @@
   }
   // ---- 業界紙の候補（記事に社名が出たもの）。📌 残す／✕ 関係ない／記事を読む ----
   const _CAND_N = 5;
+  let _matSub = null;
   const _api = () => window.industryNews;
   async function _fillCands(el) {
     const ctx = el._mn, slot = el.querySelector('.mn-cands-slot');
@@ -203,7 +204,10 @@
     if (slot && !_api() && typeof window.lazyLoad === 'function' && ['sv', 'customer', 'agent'].includes(ctx.field)) { try { await window.lazyLoad('industry'); } catch (e) { } }
     if (!slot || !_api() || typeof _api().articlesForCompany !== 'function' || !['sv', 'customer', 'agent'].includes(ctx.field)) return;
     if (!ctx.cands) {
-      if (!ctx.candsP) ctx.candsP = _api().articlesForCompany(ctx.field, ctx.name).then(r => { ctx.cands = r.state === 'ok' ? r.items : []; }).catch(() => { ctx.cands = []; });
+      // 🤖 自動のタグ・手で入れたタグ（js/master-autotags.js）でも記事を探す
+      if (!ctx.candsP) ctx.candsP = (window.MAT ? window.MAT.collect(ctx.field, ctx.name).catch(() => []) : Promise.resolve([]))
+        .then(tags => { ctx.tags = tags || []; return _api().articlesForCompany(ctx.field, ctx.name, { tags: ctx.tags }); })
+        .then(r => { ctx.cands = r.state === 'ok' ? r.items : []; }).catch(() => { ctx.cands = []; });
       await ctx.candsP;
     }
     const s2 = el.querySelector('.mn-cands-slot'); if (!s2) return;
@@ -213,7 +217,8 @@
     const pinned = window.mnPinnedIds(ctx.field, ctx.name), dis = window.mnDismissedIds(ctx.field, ctx.name);
     const open = (ctx.cands || []).filter(it => !pinned.has(it.a.id) && !dis.has(it.a.id));
     const gone = (ctx.cands || []).filter(it => dis.has(it.a.id) && !pinned.has(it.a.id));
-    if (!open.length && !gone.length) return '';
+    const chips = window.MAT ? window.MAT.chipsHtml(ctx.tags, ctx.field, ctx.name) : '';
+    if (!open.length && !gone.length) return chips ? '<section class="mn-cands" aria-label="業界紙の候補"><div class="mn-cands-h">🔎 業界紙の候補<small>社名と下の手がかりで探しましたが、いまは候補がありません</small></div>' + chips + '</section>' : '';
     const shown = ctx.candAll ? open : open.slice(0, _CAND_N);
     const li = it => {
       const a = it.a;
@@ -224,10 +229,10 @@
         `<button type="button" data-mn="read" data-id="${_esc(a.id)}">記事を読む</button></div></li>`;
     };
     return '<section class="mn-cands" aria-label="業界紙の候補">' +
-      (open.length ? `<div class="mn-cands-h">🔎 業界紙の候補 <b>${open.length}</b> 本<small>業界ニュースの記事に社名が出たもの（直近 180 日）。残すか、関係ないかを決めてください</small></div>` +
+      (open.length ? `<div class="mn-cands-h">🔎 業界紙の候補 <b>${open.length}</b> 本<small>業界ニュースの記事に社名か下の手がかり（タグ）が出たもの（直近 180 日）。残すか、関係ないかを決めてください</small></div>` + chips +
         `<ul class="mn-cand-list">${shown.map(li).join('')}</ul>` +
         (open.length > shown.length ? `<button type="button" class="mn-cand-more" data-mn="cmore">ほか ${open.length - shown.length} 本を見る</button>` : '')
-        : '<div class="mn-cands-h">🔎 業界紙の候補<small>いまは決めていない候補はありません</small></div>') +
+        : '<div class="mn-cands-h">🔎 業界紙の候補<small>いまは決めていない候補はありません</small></div>' + chips) +
       (gone.length ? `<details class="mn-dis"><summary>✕ 関係ないにした記事 ${gone.length} 本</summary><ul>` +
         gone.map(it => `<li><span>${_esc(_ymd(it.a.pub_date))} ${_esc(it.a.title)}</span><button type="button" data-mn="undis" data-id="${_esc(it.a.id)}">候補に戻す</button></li>`).join('') + '</ul></details>' : '') +
       '</section>';
@@ -281,6 +286,13 @@
       el.addEventListener('change', ev => { if (ev.target.matches('.mn-f-kind')) window.mnMeetingTemplate(ev.target, el.querySelector('.mn-f-body')); });
       el._mnBound = true;
     }
+    // 🤖 タグを外したら、開いている同じ会社のニュースタブの候補を探し直す
+    if (window.MAT && !_matSub) _matSub = window.MAT.onChange((f, n) => {
+      document.querySelectorAll('.mn-cands-slot').forEach(sl => {
+        let p = sl.parentElement; while (p && !p._mn) p = p.parentElement;
+        if (p && p._mn.field === f && p._mn.name === n) { p._mn.cands = null; p._mn.candsP = null; _fillCands(p); }
+      });
+    });
     el.innerHTML = '<div class="mn-empty">読み込み中…</div>';
     await window.mnLoad();
     if (document.body.contains(el)) _paint(el);

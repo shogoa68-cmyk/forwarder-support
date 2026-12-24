@@ -1481,6 +1481,9 @@
   // ---------- 会社の「ニュース」タブの候補（js/master-news.js） ----------
   // 記事の会社名の札（companies）が、この会社（お客様・サブコン・代理店）の名前と同じ記事。別名は代表名にそろえて比べる。
   // 読み込んである直近 180 日の記事が対象。返り値 { state, items:[{ a, why }] }（新しい順）
+  // 会社の記事の候補：記事に社名が出たもの（いちばん強い）＋手がかりの言葉（o.tags＝master-autotags.js の 🤖 タグ・手で入れたタグ）
+  //   港＝記事の港 2 点・船会社＝記事の会社 2 点・品物／タグ＝見出し・要点・まとめ 2 点・国＝地域・航路・見出し・記事の港の国 1 点・
+  //   「航空貨物」＝記事のテーマ 1 点。社名が無いときは 2 点以上の記事だけ（国だけ・テーマだけでは出さない）
   async function articlesForCompany(field, name, o) {
     o = o || {};
     await Data.load(false);
@@ -1488,12 +1491,39 @@
     const f = field;
     const key = norm(canon(f, name || '')), raw = norm(name || '');
     if (!key) return { state: 'ok', items: [] };
+    const tags = Array.isArray(o.tags) ? o.tags : [];
+    const pk = p => S.portName ? S.portName(p) : p;
+    const pn = p => norm(canon('port', pk(p)));
+    const tPorts = tags.filter(t => t.kind === 'port').map(t => ({ t, ks: [pn(t.t), norm(t.t)].concat(t.alt ? [pn(t.alt), norm(t.alt)] : []).filter(Boolean) }));
+    const tCars = tags.filter(t => t.kind === 'carrier').map(t => ({ t, k: norm(canon('sv', t.t)) }));
+    const tWords = tags.filter(t => t.kind === 'goods' || t.kind === 'tag').map(t => ({ t, k: norm(t.t) })).filter(x => x.k.length >= 2);
+    const tCtry = tags.filter(t => t.kind === 'country').map(t => ({ t, k: norm(t.t), code: String(t.code || '').toUpperCase() }));
+    const tTopic = tags.filter(t => t.kind === 'topic').map(t => t.t);
     const items = [];
     ST.rows.forEach(r => {
+      const why = []; let sc = 0;
       const c = r.companies.find(x => { const n = norm(x); return n === raw || n === key || norm(canon(f, x)) === key; });
-      if (c) items.push({ a: r, why: '記事に社名「' + c + '」' });
+      if (c) { why.push('記事に社名「' + c + '」'); sc += 5; }
+      if (tags.length) {
+        const rp = r.ports.map(x => ({ x, k: pn(x), k2: norm(x) }));
+        const ps = tPorts.filter(t => rp.some(a => t.ks.includes(a.k) || t.ks.includes(a.k2)));
+        if (ps.length) { why.push('よく使う港「' + ps.map(x => x.t.t).join('・') + '」'); sc += 2; }
+        const cs = tCars.filter(t => r.companies.some(x => norm(canon('sv', x)) === t.k));
+        if (cs.length) { why.push('よく使う船会社「' + cs.map(x => x.t.t).join('・') + '」'); sc += 2; }
+        const txt = norm([r.title, r.summary, (r.points || []).join(' '), r.companies.join(' ')].join(' '));
+        const ws = tWords.filter(t => txt.includes(t.k));
+        if (ws.length) { why.push(ws.map(x => (x.t.kind === 'tag' ? 'タグ' : '商材') + '「' + x.t.t + '」').join('・')); sc += 2; }
+        if (!ps.length) {
+          const place = norm([r.title, r.regions.join(' '), r.routes.join(' ')].join(' '));
+          const pc = new Set(r.ports.map(x => String(portCountry(pk(x)) || '').toUpperCase()));
+          const ks = tCtry.filter(t => (t.k && place.includes(t.k)) || (t.code && pc.has(t.code)));
+          if (ks.length) { why.push('取引のある国「' + ks.map(x => x.t.t).join('・') + '」'); sc += 1; }
+        }
+        if (tTopic.some(t => r.topics.includes(t))) { why.push('テーマ「' + tTopic.filter(t => r.topics.includes(t)).join('・') + '」'); sc += 1; }
+      }
+      if (c || sc >= 2) items.push({ a: r, why: why.join('・'), sc, byName: !!c });
     });
-    items.sort((x, y) => y.a.pub_date.localeCompare(x.a.pub_date) || (y.a.importance || 0) - (x.a.importance || 0));
+    items.sort((x, y) => (y.sc - x.sc) || y.a.pub_date.localeCompare(x.a.pub_date) || (y.a.importance || 0) - (x.a.importance || 0));
     return { state: 'ok', items: o.limit ? items.slice(0, o.limit) : items };
   }
   // 業界ニュースの画面へ移り、記事を開く（見積入力・マスター詳細から）
