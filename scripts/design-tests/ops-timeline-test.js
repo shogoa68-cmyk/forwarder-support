@@ -1,0 +1,199 @@
+// 📦 進行管理：🗺 時間の線（作業カードとマイルストーンを 1 つに・ops-progress.js tlHtml／css/ops-timeline.css）
+//   node scripts/design-tests/ops-timeline-test.js   （W=390／SHOT=画像のパス で画面を撮る）
+const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
+const http = require('http'), fs = require('fs'), path = require('path');
+
+(async () => {
+  const root = path.resolve(__dirname, '..', '..');
+  const srv = http.createServer((q, r) => {
+    const f = path.join(root, decodeURIComponent(q.url.split('?')[0]));
+    if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); r.end(); return; }
+    r.writeHead(200, { 'Content-Type': f.endsWith('.css') ? 'text/css' : f.endsWith('.js') ? 'text/javascript' : 'text/html; charset=utf-8' });
+    fs.createReadStream(f).pipe(r);
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const URL = `http://127.0.0.1:${srv.address().port}/${encodeURIComponent('フォワーダー支援')}/index.html`;
+  const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--no-sandbox'] });
+  let fails = 0;
+  const ok = (n, c, d) => { if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' → ' + JSON.stringify(d))); };
+  const W = parseInt(process.env.W || '1400', 10);
+
+  async function open(opts) {
+    opts = opts || {};
+    const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
+    if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
+    await ctx.addInitScript(missing => {
+      window.__missing = missing || [];
+      try { localStorage.setItem('fwd.uiMode', 'detail'); if (!window.__noTl) localStorage.setItem('opsStepView_v1', 'tl'); } catch (e) {}
+      const iso = d => { const t = new Date(); t.setDate(t.getDate() + d); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+      const mk = (id, ct, status, follower, extra) => Object.assign({
+        id, name: '案件' + id, status, customer: 'X社', created_by: 'tanaka@x.com', owner_email: 'tanaka@x.com',
+        updated_at: '2026-11-' + ct + 'T00:00:00Z', ref: 'R-' + id,
+        data: { fields: Object.assign({ 'qf-ref': 'R-' + id, 'qf-status': status }, follower ? { 'qf-follower': follower } : {}), rows: [] },
+      }, extra || {});
+      const fresh = new Date().toISOString();
+      const db = {
+        quote_presets: [
+          mk('B1', '10', '受注', '', { name: '輸出FCL案件' }),
+          mk('B2', '11', '受注', '', { name: '輸入AIR案件' }),
+          mk('B3', '12', '下書き中', '', { name: '下書き案件' }),
+          mk('B4', '13', '受注', '', { name: '編集中の受注', locked_by: 'tanaka@x.com', locked_at: fresh }),
+        ],
+        allowed_emails: [{ email: 'me@x.com', role: 'admin', member_no: 1 }, { email: 'tanaka@x.com', role: 'member', member_no: 2 }, { email: 'suzuki@x.com', role: 'member', member_no: 3 }],
+        user_profiles: [{ email: 'me@x.com', display_name: '自分' }, { email: 'tanaka@x.com', display_name: '田中' }, { email: 'suzuki@x.com', display_name: '鈴木' }],
+        quote_comments: [], quote_preset_links: [], ops_guides: [{ key: 'ブッキング確定(b/k番号の受領)', label: '', body: '船会社のサイトで確定を見る\nブッキング番号を控える\n確認書を保存する' }, { key: 'ブッキング確定(b/k番号の受領)#n', label: '', body: '週末は確定が遅れる' }], master_votes: [], synonym_groups: [], master_details: [], alias_rules: [], organizations: [], teams: [], org_members: [], team_members: [],
+      };
+      Object.assign(db.quote_presets[0].data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
+      Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）' });
+      window.__iso = iso;
+      window.__db = db; window.__writes = [];
+      const isLocked = r => r.locked_by && r.locked_by !== 'me@x.com' && (Date.now() - new Date(r.locked_at).getTime()) < 90000;
+      const qb = t => {
+        const st = { op: 'select', filters: [], payload: null };
+        const api = {
+          select() { return api; }, order() { return api; }, limit() { return api; }, not() { return api; }, is() { return api; }, ilike() { return api; },
+          gte() { return api; }, lte() { return api; }, neq() { return api; }, contains() { return api; }, range() { return api; }, or() { return api; },
+          eq(k, v) { st.filters.push(r => r[k] === v); return api; },
+          in(k, vs) { st.filters.push(r => vs.includes(r[k])); return api; },
+          upsert(o) { st.op = 'insert'; st.payload = o; return api; }, insert(o) { st.op = 'insert'; st.payload = o; return api; },
+          update(o) { st.op = 'update'; st.payload = o; return api; }, delete() { st.op = 'delete'; return api; },
+          single() { st.single = true; return api; }, maybeSingle() { st.single = true; return api; },
+          then(res, rej) {
+            if (window.__missing.includes(t)) return Promise.resolve({ data: null, error: { code: '42P01', message: 'relation "public.' + t + '" does not exist' } }).then(res, rej);
+            const rows = (db[t] = db[t] || []);
+            let data = null;
+            if (st.op === 'insert') {
+              const made = [].concat(st.payload).map(o => Object.assign({ id: 'id' + Math.random().toString(36).slice(2), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), created_by: 'me@x.com', updated_by: 'me@x.com', uploaded_by: 'me@x.com' }, JSON.parse(JSON.stringify(o))));
+              made.forEach(r => rows.push(r)); data = st.single ? made[0] : made;
+              window.__writes.push({ t, op: 'insert', payload: JSON.parse(JSON.stringify(st.payload)) });
+            } else if (st.op === 'delete') { data = rows.filter(r => st.filters.every(f => f(r))).map(r => ({ id: r.id })); db[t] = rows.filter(r => !st.filters.every(f => f(r))); }
+            else if (st.op === 'update') {
+              const hit = rows.filter(r => st.filters.every(f => f(r)) && !(t === 'quote_presets' && isLocked(r)));   // 編集ロック中は RLS で 0 行
+              hit.forEach(r => Object.assign(r, JSON.parse(JSON.stringify(st.payload))));
+              data = hit.map(r => ({ id: r.id }));
+              window.__writes.push({ t, op: 'update', n: hit.length });
+            } else {
+              data = rows.filter(r => st.filters.every(f => f(r))).map(r => JSON.parse(JSON.stringify(r)));
+              if (st.single) data = data[0] || null;
+            }
+            return Promise.resolve({ data, error: null }).then(res, rej);
+          },
+        };
+        return api;
+      };
+      const ch = { on() { return ch; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return ch; }, track() { return Promise.resolve(); }, untrack() { return Promise.resolve(); }, unsubscribe() {}, send() { return Promise.resolve(); }, presenceState() { return {}; } };
+      const user = { email: 'me@x.com', user_metadata: { full_name: '自分' } };
+      const client = {
+        from: qb, rpc: name => Promise.resolve({ data: name === 'get_my_role' ? 'admin' : (name === 'quote_acquire_lock' ? 'OK' : null), error: null }), channel: () => ch, removeChannel() {},
+        auth: { getSession: () => Promise.resolve({ data: { session: { user } } }), onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; }, signInWithOAuth() { return Promise.resolve({}); }, signOut() { return Promise.resolve({}); } },
+        storage: { from: bk => ({ upload: async (path, f) => { (window.__obj = window.__obj || []).push({ bk, path, size: f && f.size }); return { error: null }; }, remove: async ps => { window.__obj = (window.__obj || []).filter(o => !ps.includes(o.path)); return { error: null }; }, createSignedUrls: async () => ({ data: [], error: null }), createSignedUrl: async (path, sec, o) => { (window.__signed = window.__signed || []).push({ path, dl: !!(o && o.download) }); return { data: { signedUrl: 'http://127.0.0.1:1/' + path }, error: null }; } }) },
+      };
+      window.supabase = { createClient: () => client };
+    }, opts.missing || []);
+    await ctx.route(u => !u.href.startsWith('http://127.0.0.1'), r => r.abort());
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    p.setDefaultTimeout(10000);
+    await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(800);
+    await p.evaluate(() => { const t = document.querySelector('[onclick*="quote-make"]'); t && t.click(); }); await p.waitForTimeout(1500);
+    await p.evaluate(() => window.qpShowDashboard && window.qpShowDashboard()); await p.waitForTimeout(1500);
+    return { ctx, p, errs };
+  }
+
+  const chip = (p, nm) => p.evaluate(nm => {
+    const c = [...document.querySelectorAll('#qpdListWrap .cloud-card')].find(c => c.querySelector('.cloud-card-links') && c.querySelector('.cloud-card-links').dataset.lid === nm);
+    const e = c && c.querySelector('.ops-chip'); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null;
+  }, nm);
+  const ops = (p, id) => p.evaluate(id => { const r = window.__db.quote_presets.find(x => x.id === id); const v = r && r.data.fields['qf-ops']; return v ? JSON.parse(v) : null; }, id);
+  const steps = p => p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-step')].map(li => ({ l: li.querySelector('.opm-step-l') ? li.querySelector('.opm-step-l').textContent : '', d: li.classList.contains('is-done'), next: li.classList.contains('is-next'), by: (li.querySelector('.opm-done-by') || {}).textContent || '' })));
+  const click = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
+
+  const { ctx, p, errs } = await open();
+  const setv = (sel, v) => p.evaluate(([sel, v]) => { const i = document.querySelector(sel); if (!i) return false; i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [sel, v]);
+  const iso = n => p.evaluate(n => window.__iso(n), n);
+  const md = s => { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(s); return (+m[1]) + '/' + (+m[2]); };
+  const tlIdx = re => p.evaluate(src => (b => b ? +b.closest('.opm-tlc').dataset.i : -1)([...document.querySelectorAll('#opmModal .opm-tlc .opm-tlc-l')].find(b => new RegExp(src).test(b.textContent))), re.source);
+  const rowOf = re => p.evaluate(src => { const b = [...document.querySelectorAll('#opmModal .opm-tl-row .opm-tlc-l, #opmModal .opm-tl-row .opm-tld-l')].find(b => new RegExp(src).test(b.textContent)); const r = b && b.closest('.opm-tl-row'); return r ? (r.dataset.d || (r.classList.contains('is-top') ? 'top' : '?')) : null; }, re.source);
+  await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(600);
+  ok('切り替え［🗺 時間の線｜☰ 表］があり、時間の線が選ばれている', await p.evaluate(() => { const b = [...document.querySelectorAll('#opmModal .opm-vsw-b')]; return b.length === 2 && b[0].classList.contains('is-on') && /時間の線/.test(b[0].textContent) && /表/.test(b[1].textContent); }));
+  ok('時間の線のときは表（.opm-steps）を出さず、線（.opm-tl）を出す', await p.evaluate(() => !document.querySelector('#opmModal .opm-steps') && !!document.querySelector('#opmModal .opm-tl')));
+  ok('日付がまだ無いうちは、作業も締め切りも「日付なし」の段にまとまる', await p.evaluate(() => { const t = document.querySelector('#opmModal .opm-tl-row.is-top'); return !!t && t.querySelectorAll('.opm-tlc').length >= 3 && t.querySelectorAll('.opm-tld').length >= 2; }));
+  // 日付を入れる：CY カット（バンニングとつながる）・SI カット（過ぎた）・ブッキング確定の期限
+  await click(p, '#opmModal [data-opm="dltoggle"]'); await p.waitForTimeout(200);
+  const dCy = await iso(3), dSi = await iso(-2), dBk = await iso(8);
+  await setv('#opmModal .opm-dl-d[data-i="1"]', dCy); await p.waitForTimeout(400);
+  await setv('#opmModal .opm-dl-d[data-i="2"]', dSi); await p.waitForTimeout(400);
+  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
+  const bk = await tlIdx(/ブッキング確定/);
+  ok('時間の線の作業カードにも期限の欄がある', bk >= 0 && await p.evaluate(i => !!document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-due'), bk));
+  await setv('#opmModal .opm-tlc[data-i="' + bk + '"] .opm-due', dBk); await p.waitForTimeout(500);
+  const ds = await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tl-row[data-d]')].map(r => r.dataset.d));
+  ok('段は日付の順', ds.join() === ds.slice().sort().join() && ds.length >= 3, ds);
+  ok('締め切り（📅 CY カット）はその日付の段に青い帯で出る', (await rowOf(/CY カット/)) === dCy);
+  ok('締め切りとつないだ作業（バンニング）は、締め切りの日付の段に入る', (await rowOf(/バンニング/)) === dCy);
+  ok('期限を入れた作業（ブッキング確定）はその日付の段へ移る', (await rowOf(/ブッキング確定/)) === dBk);
+  ok('過ぎた締め切りの段は赤（is-over）', await p.evaluate(d => /is-over/.test(document.querySelector('#opmModal .opm-tl-row[data-d="' + d + '"]').className), dSi));
+  ok('今日の印（▲ 今日）が日付の間に入る', await p.evaluate(() => { const rows = [...document.querySelectorAll('#opmModal .opm-tl > .opm-tl-row')]; const n = rows.findIndex(r => r.classList.contains('is-now') || r.classList.contains('is-today')); return n > 0 && n < rows.length - 1; }));
+  ok('日付の無い作業は、前の日付のある作業のすぐ後ろ（点線の箱・「日付なし」の札）', await p.evaluate(d => { const r = document.querySelector('#opmModal .opm-tl-row[data-d="' + d + '"]'); return !!r && [...r.querySelectorAll('.opm-tlc.is-und')].length >= 1 && /日付なし/.test(r.querySelector('.opm-tlc.is-und .opm-tlt.is-und').textContent); }, dBk));
+  ok('作業カードに「📖 やり方」の頭（2 行まで・ほか N 行）と注意点', await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /ブッキング確定/.test(c.textContent)); const h = c && c.querySelector('.opm-tlc-how'); return !!h && /船会社のサイトで確定を見る/.test(h.textContent) && /ほか 1 行/.test(h.textContent) && !/確認書を保存する/.test(h.textContent) && /週末は確定が遅れる/.test(h.textContent); }));
+  // 作業名を押すと右の引き出しに作業カード
+  await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tlc-l')].find(b => /ブッキング確定/.test(b.textContent)).click()); await p.waitForTimeout(400);
+  ok('作業名を押すと作業カードが開き、その作業の箱に色が付く', await p.evaluate(() => !document.getElementById('opmDrawer').hidden && /ブッキング確定/.test((document.querySelector('#opmModal .opm-tlc.is-open') || {}).textContent || '')));
+  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
+  // 締め切りの帯を押すと予定の編集
+  await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tld-b')].find(b => /CY カット/.test(b.textContent)).click()); await p.waitForTimeout(400);
+  ok('締め切りの帯を押すと、予定の編集を開いてその行へ', await p.evaluate(() => !!document.querySelector('#opmModal .opm-dl-row.opm-flash')));
+  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
+  // ＋ この日に作業を挟む
+  const n0 = await p.evaluate(() => document.querySelectorAll('#opmModal .opm-tlc').length);
+  await p.evaluate(d => document.querySelector('#opmModal .opm-tl-row[data-d="' + d + '"] [data-opm="tlins"]').click(), dCy); await p.waitForTimeout(300);
+  ok('［＋ この日に作業を挟む］で追加の欄が開き、「○/○ に挟みます」', await p.evaluate(() => !!document.getElementById('opmAddIn') && /に挟みます/.test((document.querySelector('#opmModal .opm-add-due') || {}).textContent || '')));
+  await p.fill('#opmAddIn', 'コンテナの写真をもらう'); await click(p, '#opmModal [data-opm="add"]'); await p.waitForTimeout(600);
+  ok('足した作業はその日付の段に入る（期限が入る）', (await rowOf(/コンテナの写真をもらう/)) === dCy && await p.evaluate(() => document.querySelectorAll('#opmModal .opm-tlc').length) === n0 + 1);
+  ok('保存された作業にも期限が入っている', await p.evaluate(d => { const r = window.__db.quote_presets.find(x => x.id === 'B1'); const st = JSON.parse(r.data.fields['qf-ops']); const x = st.s.find(s => s.l === 'コンテナの写真をもらう'); return !!x && x.due === d; }, dCy));
+  ok('足したあとは「挟みます」が消える（次は日付なし）', await p.evaluate(() => !document.querySelector('#opmModal .opm-add-due')));
+  // 済みにすると段に ✓
+  const ci = await tlIdx(/コンテナの写真をもらう/);
+  await p.evaluate(i => document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-chk').click(), ci); await p.waitForTimeout(400);
+  ok('関所（SI カット）より後ろの作業も、確かめずに済みにできる', await p.evaluate(() => !document.querySelector('.confirm-overlay')));
+  ok('済みにした作業は同じ段のまま「✓ 済み」', (await rowOf(/コンテナの写真をもらう/)) === dCy && await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /コンテナの写真をもらう/.test(c.textContent)); return !!c && c.classList.contains('is-done') && /✓ 済み/.test(c.textContent); }));
+  // ⛩ 締め切りの関所（2026-12）：つないだ作業が済むまで、後ろの段の作業は止まる
+  const card = re => p.evaluate(src => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => new RegExp(src).test(c.querySelector('.opm-tlc-l').textContent)); return c ? { cls: c.className, t: c.textContent } : null; }, re.source);
+  ok('いちばん早いまだ済んでいない関所（SI カット）の帯に「⛩ 関所 ・ 0/1 済み ・ ここで止まっています」', await p.evaluate(() => { const b = [...document.querySelectorAll('#opmModal .opm-tld')].find(b => /SI カット/.test(b.textContent)); return !!b && b.classList.contains('is-gate-now') && /⛩ 関所 ・ 0\/1 済み ・ ここで止まっています/.test(b.textContent); }));
+  ok('関所より後ろの段の作業（バンニング）は止まっている（「⛩ SI カット 待ち」）', await (async () => { const c = await card(/バンニング/); return !!c && /is-blocked/.test(c.cls) && /⛩ SI カット 待ち/.test(c.t); })());
+  ok('関所につないだ作業（SI の提出）は止まらない', await (async () => { const c = await card(/SI（船積指示）の提出/); return !!c && !/is-blocked/.test(c.cls); })());
+  ok('右の列に「⛩ 関所」の箱（SI カット・あとの N 件が待っています）', await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-side .opm-ball.is-gate'); return !!b && /SI カット/.test(b.textContent) && /あとの \d+ 件が待っています/.test(b.textContent); }));
+  ok('「次」の作業は止まっていない作業', await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-tlc.is-next'); return !!c && !c.classList.contains('is-blocked'); }));
+  await p.evaluate(i => document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-chk').click(), await tlIdx(/SI（船積指示）の提出/)); await p.waitForTimeout(500);
+  ok('SI の提出を済ませると関所は CY カットへ移り、バンニングは動ける', await (async () => { const c = await card(/バンニング/); return !!c && !/is-blocked/.test(c.cls) && await p.evaluate(() => /CY カット/.test((document.querySelector('#opmModal .opm-side .opm-ball.is-gate') || {}).textContent || '')); })());
+  ok('CY カットより後ろの段の作業（ブッキング確定）は「⛩ CY カット 待ち」', /⛩ CY カット 待ち/.test(((await card(/ブッキング確定/)) || {}).t || ''));
+  await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
+  ok('表の［⋯］に「コアポイントにする」は出さない（関所に置き換え）', await p.evaluate(() => !/コアポイントにする/.test(document.getElementById('opmBody').innerHTML)));
+  await click(p, '#opmModal .opm-vsw-b[data-v="tl"]'); await p.waitForTimeout(300);
+  if (process.env.SHOT) { await p.evaluate(() => { document.getElementById('opmBody').scrollTop = 0; }); await p.waitForTimeout(200); await p.locator('#opmModal .opm-box').screenshot({ path: process.env.SHOT }); }
+  // 表に切り替え・覚える
+  await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
+  ok('［☰ 表］で今までの表に戻る', await p.evaluate(() => !!document.querySelector('#opmModal .opm-steps .opm-step') && !document.querySelector('#opmModal .opm-tl') && localStorage.getItem('opsStepView_v1') === 'table'));
+  await click(p, '#opmModal .opm-vsw-b[data-v="tl"]'); await p.waitForTimeout(300);
+  ok('［🗺 時間の線］でまた線に（端末に覚える）', await p.evaluate(() => !!document.querySelector('#opmModal .opm-tl') && localStorage.getItem('opsStepView_v1') === 'tl'));
+  // 予定と作業をひとつに（2026-12）：時間の線のときは右の「📅 予定」の箱・スマホの［📅 予定］タブを出さない
+  ok('時間の線のときは右の「📅 予定」の箱を出さない（表に切り替えると出る）', await p.evaluate(() => !document.querySelector('#opmModal .opm-side .opm-plan')));
+  ok('スマホのタブは［🗺 作業と予定｜💬 チャット］の 2 つ', await p.evaluate(() => { const t = [...document.querySelectorAll('#opmModal .opm-ptab')].map(b => b.textContent); return t.length === 2 && /作業と予定/.test(t[0]) && /チャット/.test(t[1]); }));
+  ok('見出しは「🗺 作業と予定」で、［⤢ 図］［締め切りの編集］がある', await p.evaluate(() => /作業と予定/.test(document.querySelector('#opmModal .opm-steps-h .opm-sec-h').textContent) && !!document.querySelector('#opmModal .opm-tl-acts [data-opm="ms"]') && !!document.querySelector('#opmModal .opm-tl-acts [data-opm="dltoggle"]')));
+  await click(p, '#opmModal .opm-tl-acts [data-opm="ms"]'); await p.waitForTimeout(300);
+  await p.evaluate(() => [...document.querySelectorAll('#opmMs .opm-ms-it.is-step')].find(b => /ブッキング確定/.test(b.textContent)).click()); await p.waitForTimeout(400);
+  ok('大きな図の作業を押すと、線の中のその作業のカードを開く', await p.evaluate(() => /ブッキング確定/.test((document.querySelector('#opmModal .opm-tlc.is-open') || {}).textContent || '')));
+  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
+  await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
+  ok('表のときは今までどおり「📅 予定」の箱と［📅 予定］タブ', await p.evaluate(() => !!document.querySelector('#opmModal .opm-side .opm-plan') && document.querySelectorAll('#opmModal .opm-ptab').length === 3));
+  await click(p, '#opmModal .opm-vsw-b[data-v="tl"]'); await p.waitForTimeout(300);
+  ok('ページのエラーなし', errs.length === 0, errs);
+  await ctx.close();
+  // 自動テスト（webdriver）で何も覚えていなければ表のまま＝今までの試験に影響しない
+  const o2 = await (async () => { const c = await b.newContext({ viewport: { width: W, height: 900 } }); await c.addInitScript(() => { window.__noTl = 1; }); return c; })();
+  await o2.close();
+  console.log(fails ? '\n' + fails + ' 件失敗' : '\nすべて成功');
+  await b.close(); srv.close();
+  process.exit(fails ? 1 : 0);
+})();

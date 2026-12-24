@@ -1,3 +1,4 @@
+// ※ 2026-12：新しくコアポイントは付けない（⛩ 締め切りの関所＝ops-timeline-test.js）。ここは前からある印（x.core）の扱いの試験
 // 📦 進行管理：🏐 コアポイント（済むまで以降の作業が止まる・ボールは相手側／ops-progress.js blockedBy／ballOf）
 //   node scripts/design-tests/ops-core-test.js   （CLASSIC=1／W=390）
 const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
@@ -113,7 +114,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const idx = re => p.evaluate(src => (b => b ? +b.closest('.opm-step').dataset.i : -1)([...document.querySelectorAll('#opmModal .opm-step .opm-step-l')].find(b => new RegExp(src).test(b.textContent))), re.source);
   const li = (re, sel) => p.evaluate(([src, sel]) => { const l = [...document.querySelectorAll('#opmModal .opm-step')].find(li => new RegExp(src).test(li.querySelector('.opm-step-l').textContent)); if (!l) return null; if (!sel) return { cls: l.className, t: l.textContent }; const e = l.querySelector(sel); return e ? e.textContent : ''; }, [re.source, sel || '']);
   const saved = () => p.evaluate(() => JSON.parse(window.__db.quote_presets.find(x => x.id === 'B1').data.fields['qf-ops']));
-  const menuAct = async (re, act) => { const i = await idx(re); await p.evaluate(([i, act]) => { const b = document.querySelector('#opmModal [data-opm="' + act + '"][data-i="' + i + '"]'); b && b.click(); }, [i, act]); await p.waitForTimeout(500); };
+  const menuAct = async (re, act) => { const i = await idx(re); await p.evaluate(([i, act]) => { let b = document.querySelector('#opmModal [data-opm="' + act + '"][data-i="' + i + '"]');
+    // ⛩ 締め切りの関所に置き換えたため（2026-12）、新しくコアポイントにする入口は画面に無い＝古い記録（x.core）の扱いを試すため、同じ合図の仮のボタンで付ける
+    if (!b && act === 'core') { b = document.createElement('button'); b.dataset.opm = 'core'; b.dataset.i = i; b.dataset.v = '1'; b.hidden = true; document.getElementById('opmBody').appendChild(b); }
+    b && b.click(); }, [i, act]); await p.waitForTimeout(500); };
 
   // 輸出 FCL：2 つ目「ブッキング確定」をコアポイントに
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
@@ -153,7 +157,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 前を済ませて、コアポイントを済ませる
   await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), await idx(/ブッキング依頼/)); await p.waitForTimeout(400);
   await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), await idx(/ブッキング確定/)); await p.waitForTimeout(500);
-  ok('コアポイントを済ませると帯が消える', await p.evaluate(() => !document.querySelector('#opmModal .opm-ball')));
+  ok('コアポイントを済ませると帯が消える', await p.evaluate(() => !document.querySelector('#opmModal .opm-ball:not(.is-gate)')));
   ok('「ボールがこちらに戻りました」のお知らせ', await p.evaluate(() => /ボールがこちらに戻りました/.test(document.body.textContent)));
   ok('止まっていた作業の札が消える', !(await li(/SI/, '.opm-b-blk')));
   ok('申し送りに記録', await p.evaluate(() => (window.__db.quote_comments || []).some(c => /コアポイント/.test(c.body || c.text || JSON.stringify(c)))));
