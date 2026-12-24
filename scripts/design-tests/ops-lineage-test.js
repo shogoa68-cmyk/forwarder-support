@@ -144,6 +144,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('✕ で段を外す', await p.evaluate(() => document.querySelectorAll('#opsRoot .oln-chip').length === 5));
   await p.evaluate(() => { const s = document.getElementById('olnAdd'); s.value = 'inco'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(300);
   ok('＋ 段を足す（貿易条件）', await p.evaluate(() => /貿易条件/.test([...document.querySelectorAll('#opsRoot .oln-chip')].pop().textContent)));
+  await p.evaluate(() => { const s = document.getElementById('olnAdd'); s.value = 'title'; s.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(300);
+  ok('＋ 段を足す（案件名）', await p.evaluate(() => /案件名/.test([...document.querySelectorAll('#opsRoot .oln-chip')].pop().textContent)));
+  await p.evaluate(() => document.querySelectorAll('#opsRoot details.oln-d').forEach(d => { d.open = true; }));
+  const tl = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .oln-s')].filter(s => s.querySelector('.oln-lv').textContent === '📝').map(s => s.querySelector('.oln-l').textContent));
+  ok('案件名の段に案件名（REF# は付けない）', tl.includes('香港向け部品') && tl.includes('上海向け') && tl.includes('スポットの進行') && !tl.some(t => /R-A/.test(t)), tl);
+  ok('案件名の段は端末に保存', await p.evaluate(() => JSON.parse(localStorage.getItem('opsLineage_v2')).lv.includes('title')));
   await p.evaluate(() => document.querySelector('#opsRoot [data-opt="linreset"]').click()); await p.waitForTimeout(300);
   ok('元の並びに戻す', (await top()).join() === 'X社:4件,Y社:2件');
   // 検索

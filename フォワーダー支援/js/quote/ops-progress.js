@@ -3746,7 +3746,7 @@
   }
   // ---------- 🌳 案件の系譜（お客様 > 輸送モード > 品物 > 揚げ地・仕向地 のツリー）。読むだけ ----------
   const LIN_KEY = 'opsLineage_v2';
-  const LIN_LV = { cust: '🏢 お客様', person: '👤 ご担当者', dir: '↔ 輸出入', mode: '🚢 輸送モード', pair: '⚓ 港のペア', cargo: '📦 品名', dest: '📍 揚げ地・仕向地', pol: '⚓ 積み地', inco: '📑 貿易条件' };
+  const LIN_LV = { cust: '🏢 お客様', person: '👤 ご担当者', dir: '↔ 輸出入', mode: '🚢 輸送モード', pair: '⚓ 港のペア', cargo: '📦 品名', dest: '📍 揚げ地・仕向地', pol: '⚓ 積み地', inco: '📑 貿易条件', title: '📝 案件名' };
   const LIN_DEF = ['cust', 'person', 'dir', 'mode', 'pair', 'cargo'];
   const LIN = { lv: LIN_DEF.slice(), scope: 'ops', hideDone: false, open: new Set(), touched: false };
   try { const v = JSON.parse(localStorage.getItem(LIN_KEY) || 'null'); if (v) { if (Array.isArray(v.lv)) { const l = v.lv.filter(k => LIN_LV[k]); if (l.length) LIN.lv = l; } if (v.scope === 'all') LIN.scope = 'all'; if (v.hideDone === true) LIN.hideDone = true; } } catch (e) {}
@@ -3771,6 +3771,8 @@
       pol: linCanon('port', pol),
       dir: ({ export: '輸出', import: '輸入', export_import: '往復（輸出→輸入）', import_export: '往復（輸入→輸出）' })[dir] || '',
       inco: String(f['cond-incoterms'] || '').split(/[（(]/)[0].trim(),
+      // 案件名（2026-12 ユーザー依頼：系譜の段に足せる）。REF# は付けない。分納の「（分納1）」「（分納1+2）」は外して同じ名前にまとめる
+      title: String((job && job.title) || String(f['qf-case-name'] || '').trim() || String(f['qf-memo'] || '').split('\n')[0].trim() || (r && r.name) || '').trim().replace(/\s*[（(]分納[0-9０-９+＋・、,\s]*[）)]\s*$/, ''),
     };
   }
   // 系譜にのせる案件：進行（進行管理の一覧と同じ）か、すべての見積＋進行
