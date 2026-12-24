@@ -109,3 +109,8 @@
   .odoc-k { min-height: 40px; }
   .odoc-chip { min-height: 30px; }
 }
+
+/* メールを書く画面の［📎 添付］に出す書類の札（2026-12・ユーザー「設定したラベルは添付でも反映させて」） */
+.omc-att-tag { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-bottom: 1px; }
+.omc-att-tag .odoc-chip.odoc-att-tag { min-height: 0; padding: 0 6px; font-size: 11px; line-height: 18px; }
+@media (max-width: 600px) { .omc-att-tag .odoc-chip.odoc-att-tag { min-height: 0; } }

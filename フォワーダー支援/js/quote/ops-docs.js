@@ -5,7 +5,7 @@
  *   ・版：同じ案件・同じ札・同じ書類番号の書類を、届いた順に第 1 版・第 2 版…（いちばん新しいものが「最新」）
  *   ・札の候補はファイル名から決まりで出す（AI は使わない・押すまで札にしない）
  *   ・案件チャットの［📎 書類］タブ（tabHtml）だけ。書類は案件の中で扱う（2026-12 ユーザー「全体の書類は不要」で、ヘッダーの［📎 書類］と全部の案件をまたいで探す窓は外した）
- *   窓口：window.OpsDocs = { KINDS, suggest, load, of, kept, gone, rowHtml, tabHtml, count, edit, missing }
+ *   窓口：window.OpsDocs = { KINDS, suggest, load, of, tagHtml, kept, gone, rowHtml, tabHtml, count, edit, missing }
  *   変わったら document に 'opsdocs' を送る（ops-mail.js が描き直す）。表がまだ無いときは札のボタンを出さない。
  */
 (function () {
@@ -145,6 +145,15 @@
     const sg = suggest(f.n, f.t);
     return '<span class="odoc-tagw">' + (sg ? '<button type="button" class="odoc-chip is-sug" data-odoc="quick" data-id="' + esc(m.id) + '" data-i="' + i + '" data-l="' + esc(sg) + '" title="ファイル名から「' + esc(sg) + '」らしいと思いました。押すと札にして残します（7 日で消えません）">＋ ' + icOf(sg) + ' ' + esc(sg) + '？</button>' : '') +
       '<button type="button" class="odoc-chip is-add" data-odoc="edit" data-id="' + esc(m.id) + '" data-i="' + i + '" title="書類の札を付けて残します（7 日で消えません・後から［📎 書類］で探せます）">🏷' + (sg ? '' : ' 札') + '</button></span>';
+  }
+
+  // ---- メールを書く画面の［📎 添付］（ops-mail.js）に出す札：押せない小さな札（📌 種類 書類番号 第N版・最新）・無ければ '' ----
+  function tagHtml(id, i, list) {
+    if (st.missing) return '';
+    const d = of(id, i); if (!d) return '';
+    const vv = versions(caseRows(list)).ver.get(d.id);
+    return '<span class="odoc-chip is-kept is-static odoc-att-tag" title="' + esc('書類の札：' + d.label + (d.ref ? ' ' + d.ref : '') + (d.note ? '（' + d.note + '）' : '')) + '">📌 ' + icOf(d.label) + ' ' + esc(d.label) + (d.ref ? ' ' + esc(d.ref) : '') +
+      (vv && vv.n > 1 ? ' <b>第' + vv.v + '版' + (vv.latest ? '・最新' : '') + '</b>' : '') + '</span>';
   }
 
   // ---- 案件チャットの［📎 書類］タブ ----
@@ -493,7 +502,7 @@
 
   window.OpsDocs = {
     loadCfg, get cfg() { return srvCfg(); }, srvOn,
-    KINDS, suggest, load, of, kept, gone, goneNote, rowHtml, openMove, MOVED_DAYS, tabHtml, count, edit, setSource, versions, applyFilter,
+    KINDS, suggest, load, of, tagHtml, kept, gone, goneNote, rowHtml, openMove, MOVED_DAYS, tabHtml, count, edit, setSource, versions, applyFilter,
     get missing() { return st.missing; },
     _reset() { st.by.clear(); st.loaded.clear(); st.missing = false; },
   };
