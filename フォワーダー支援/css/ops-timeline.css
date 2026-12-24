@@ -90,3 +90,5 @@
 .opm-tlt.is-blk { color: #8a4b00; border-color: #f0c48a; background: #fff4e0; }
 .opm-tlc.is-blocked { background: #fafbfc; }
 .ops-ball.is-gate, .opm-ball-ph.is-gate { background: #fff4e0; border-color: #f0c48a; color: #8a4b00; }
+/* 済んだ作業のチェック欄は緑で ✓（表の .opm-step.is-done と同じ見た目・2026-12） */
+.opm-tlc.is-done .opm-chk { border-color: #2e9e5b; background: #2e9e5b; color: #fff; }
