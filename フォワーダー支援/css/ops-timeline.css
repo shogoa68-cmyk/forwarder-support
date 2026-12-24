@@ -100,3 +100,18 @@
 #opmModal .opm-rec { display: inline-flex; gap: 6px; align-items: center; font: inherit; font-size: 11px; font-weight: 600; color: #2f5d8a; background: #eaf1f8; border: 1px solid #9fb3c8;
   border-radius: 999px; padding: 1px 8px; cursor: pointer; white-space: nowrap; }
 #opmModal .opm-rec:hover { background: #dce8f4; }
+
+/* ⛳ チェックポイントの「前」「後」（2026-12）：前の作業はチェックポイントの上、後の作業は下に、少し右へ寄せて並べる */
+.opm-tld-ins { display: flex; gap: 12px; justify-content: flex-end; padding: 2px 4px 0; }
+.opm-tld-ins .opm-link { font-size: 11px; }
+.opm-tlc.is-bef, .opm-tlc.is-aft { margin-left: 14px; position: relative; }
+.opm-tlc.is-bef::before, .opm-tlc.is-aft::before { content: ''; position: absolute; left: -9px; width: 2px; background: #9fb3c8; }
+.opm-tlc.is-bef::before { top: 50%; bottom: -8px; }
+.opm-tlc.is-aft::before { top: -8px; bottom: 50%; }
+.opm-tlt.is-rel.is-bef { background: #eaf1f8; color: #2f5d8a; }
+.opm-tlt.is-rel.is-aft { background: #f1ecf8; color: #5b3f8a; }
+.opm-add-due.is-dk { background: #eaf1f8; }
+@media (max-width: 600px) {
+  .opm-tlc.is-bef, .opm-tlc.is-aft { margin-left: 8px; }
+  .opm-tld-ins .opm-link { min-height: 32px; }
+}
