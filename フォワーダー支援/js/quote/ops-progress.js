@@ -506,6 +506,7 @@
       else if (act === 'prenew') addLinked(i, b.dataset.s === '1');
       else if (act === 'prenewx') { _cur.preNew = null; render(); }
       else if (act === 'rename') rename(i);
+      else if (act === 'cardrename') cardRename(i, b);
       else if (act === 'reset') { headMenu(false); reset(); }
       else if (act === 'inhuse') inhApply(inhBest());
       else if (act === 'inhpick') { headMenu(false); inhPickOpen(); }
@@ -633,6 +634,7 @@
     document.addEventListener('keydown', e => {
       if (e.key !== 'Escape') return;
       if (e.target && e.target.matches && e.target.matches('#opmModal .opc-pre-new')) return;
+      if (e.target && e.target.matches && e.target.matches('#opmModal .opm-rename')) return;   // 名前を直している欄は、その欄だけやめる（rename／cardRename の keydown）
       if ($('opsManual') && !$('opsManual').hidden) return;   // 📘 手順書が開いていれば、そちらを先に閉じる（ensureManual の keydown）   // 新しい作業の名前の欄は、その欄だけ閉じる（下の ov の keydown）
       if ($('opmMs') && !$('opmMs').hidden) { e.stopPropagation(); e.__opsHandled = true; msClose(); return; }   // 🗺 マイルストーンを先に閉じる
       if ($('opmModal') && !$('opmModal').hidden && !document.querySelector('.confirm-overlay')) {
@@ -1234,6 +1236,22 @@
     const span = li.querySelector('.opm-step-l');
     const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'opm-rename'; inp.maxLength = 60; inp.value = x.l;
     span.replaceWith(inp); inp.focus(); inp.select();
+    let done = false;
+    const fin = ok => {
+      if (done) return; done = true;
+      const v = inp.value.trim();
+      if (ok && v && v !== x.l) { x.l = v; commit(); } else render();
+    };
+    inp.addEventListener('keydown', e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); fin(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fin(false); } });
+    inp.addEventListener('blur', () => fin(true));
+  }
+  // 作業カードの上の名前を押すと、その場で直す（2026-12・一覧・系譜の件名と同じ動き）。Enter／外を押す＝保存・Esc＝やめる
+  function cardRename(i, btn) {
+    if (readOnly()) return;
+    const x = _cur.st.s[i]; if (!x || !btn) return;
+    const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'opm-rename opc-name-in'; inp.maxLength = 60; inp.value = x.l;
+    inp.defaultValue = x.l; inp.setAttribute('aria-label', '作業の名前'); inp.setAttribute('data-mg-ignore', '');
+    btn.replaceWith(inp); inp.focus(); inp.select();
     let done = false;
     const fin = ok => {
       if (done) return; done = true;
@@ -2459,7 +2477,7 @@
     // Design 61 段階 3：右からの引き出し（560px）。見出し → いまの状態 → この案件での設定（表）→ やり方 → 記録 → 下に固定の［✓ この作業を済みにする］
     let h = '<div class="opm-card" data-step="' + esc(x.id) + '">';
     h += '<div class="opc-head opm-dr-head"><button type="button" class="opm-dr-back" data-opm="card" data-id="' + esc(x.id) + '" aria-label="作業の一覧へ戻る">‹</button>' +
-      '<div class="opc-head-t"><b>' + esc(x.l) + '</b><small>作業 ' + (i + 1) + ' / ' + st.s.length + (cust ? ' ・ ' + esc(cust) : '') + '</small></div>' +
+      '<div class="opc-head-t">' + (ro ? '<b>' + esc(x.l) + '</b>' : '<button type="button" class="opc-name-b" data-opm="cardrename" data-i="' + i + '" title="押すと作業の名前をここで直せます"><b>' + esc(x.l) + '</b><span class="opc-name-ic" aria-hidden="true">✎</span></button>') + '<small>作業 ' + (i + 1) + ' / ' + st.s.length + (cust ? ' ・ ' + esc(cust) : '') + '</small></div>' +
       (ro ? '' : '<button type="button" class="opm-btn opc-dup" data-opm="dup" data-i="' + i + '">📋 複製</button>') +
       '<button type="button" class="opm-x opc-close" data-opm="card" data-id="' + esc(x.id) + '" aria-label="作業カードを閉じる">✕</button></div>';
     h += '<div class="opm-dr-body">';
