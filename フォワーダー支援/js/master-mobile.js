@@ -48,7 +48,7 @@
     try { window.scrollTo({ top: 0 }); } catch (e) {}
   }
   function go(k) {
-    if (k === 'req') { wtab = 'req'; show('work'); } else if (k === 'drift') { wtab = 'drift'; show('work'); } else if (k === 'list') show('list'); else if (k === 'fix') show('fix'); else if (k === 'mail') show('mail'); else if (k === 'ship') show('ship'); else if (k === 'mine') { wtab = 'req'; show('work'); }
+    if (k === 'req') { wtab = 'req'; show('work'); } else if (k === 'drift') { wtab = 'drift'; show('work'); } else if (k === 'list') show('list'); else if (k === 'fix') show('fix'); else if (k === 'mail') show('mail'); else if (k === 'ship') show('ship'); else if (k === 'new') window.statsMasterToggleRegister(); else if (k === 'mine') { wtab = 'req'; show('work'); }
   }
 
   function act(go, icon, title, sub, tone) {
@@ -65,6 +65,8 @@
     const nfN = nf ? (nf.blur || 0) + (nf.unorg || 0) : 0;
     s += act('fix', '🧹', '名前の整理' + (nfN ? ' ' + nfN + ' 件' : ''), nfN ? '表記ゆれ・未登録の名前を 1 件ずつ整えます' : '整理が必要な名前は見つかっていません', nfN ? 'warn' : '');
     s += act('list', '🗂', 'マスター一覧', '検索・絞り込み・詳細の確認');
+    // 新規登録（2026-12）：以前は一覧のいちばん下にしか無く、件数が多いと見つからなかった
+    if (typeof window.statsMasterToggleRegister === 'function') { const rq = i.approvalOn && !i.admin; s += act('new', rq ? '📨' : '＋', rq ? 'マスターを申請' : 'マスターを新規登録', 'お客様・サブコン・代理店・港・品名など' + (rq ? '（管理者の承認後に登録）' : '')); }
     // 届いたメールアドレス（PC はタブ［✉ メールアドレス］・2026-12）。スマホにはタブが無いので、ここから入る
     if (typeof window.maddrRender === 'function') s += act('mail', '✉', '届いたメールアドレス', '差出人・宛先の一覧と、マスターに無い人の登録');
     s += act('ship', '🚢', '過去の出荷記録', '基幹システムの CSV から取り込んだ出荷の一覧');   // 📥 過去の出荷記録（js/shipment-history.js・2026-12）
