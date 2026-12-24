@@ -294,10 +294,15 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('案件の［📎 書類］に［ほかの案件もさがす］を出さない', await p.evaluate(() => !document.querySelector('[data-odoc="search"]') && !document.getElementById('odocSearch')));
   // メールを書く画面の［📎 添付］にも書類の札（2026-12・ユーザー「設定したラベルはメール作成画面の添付でも反映させて」）
   await p.evaluate(() => { const b = document.querySelector('#omcTabs [data-v]:not([data-v="docs"])'); b && b.click(); }); await p.waitForTimeout(300);
+  // 7 日を過ぎた第 1 版（inv_v1）の札を戻して、チャットを開き直す（外したときに画面で付けた「消えた」印を消すため）
+  await p.evaluate(() => { window.__db.ops_mail_docs.forEach(d => { if (d.id === 'D1') d.removed_at = null; }); document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
+  await p.evaluate(() => window.OpsDocs._reset());
+  await p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await p.waitForTimeout(700);
   await click('#omcNewBtn'); await p.waitForTimeout(300);
   await click('#omcComp [data-omc="attpick"]'); await p.waitForTimeout(200);
   ok('書く画面の添付：届いたファイルに書類の札（B/L BL-001）', await p.evaluate(() => { const li = [...document.querySelectorAll('#omcComp .omc-att-pick li')].find(l => /BL_draft/.test(l.textContent)); return !!li && !!li.querySelector('.omc-att-tag .odoc-att-tag') && /B\/L BL-001/.test(li.querySelector('.omc-att-tag').textContent); }), await txt('#omcComp .omc-att-menu'));
   ok('書く画面の添付：札を付けたものが先頭・札の無いものは札なし', await p.evaluate(() => { const li = [...document.querySelectorAll('#omcComp .omc-att-pick li')]; const fi = li.findIndex(l => !l.querySelector('.omc-att-tag')); return li.length > 1 && !!li[0].querySelector('.omc-att-tag') && fi > 0 && li.slice(fi).every(l => !l.querySelector('.omc-att-tag')); }));
+  ok('書く画面の添付：2 つ以上ある書類は版も（第2版・最新／第1版）', await p.evaluate(() => { const t = n => ([...document.querySelectorAll('#omcComp .omc-att-pick li')].find(l => n.test(l.textContent)) || {}).textContent || ''; return /インボイス.*第2版・最新/.test(t(/Invoice_rev2/)) && /インボイス.*第1版/.test(t(/inv_v1/)) && !/第\d版/.test(t(/BL_draft/)); }), await txt('#omcComp .omc-att-menu'));
   if (process.env.SHOT) { const dir = process.env.SHOT; fs.mkdirSync(dir, { recursive: true }); await p.screenshot({ path: path.join(dir, (W < 600 ? 'スマホ' : 'PC') + '-書く画面の添付と札.png') }); }
   await p.evaluate(() => { const li = [...document.querySelectorAll('#omcComp .omc-att-pick li')].find(l => /BL_draft/.test(l.textContent)); li.querySelector('[data-omc="attmail"]').click(); }); await p.waitForTimeout(200);
   ok('書く画面の添付：付けた添付の札（件名の下）にも書類の札', await p.evaluate(() => { const c = [...document.querySelectorAll('#omcComp .omc-att-card')].find(l => /BL_draft/.test(l.textContent)); return !!c && /B\/L BL-001/.test((c.querySelector('.omc-att-tag') || {}).textContent || ''); }), await txt('#omcComp .omc-att-list'));
