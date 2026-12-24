@@ -139,7 +139,7 @@
     $('ossSub').textContent = a ? a.label(S.target) : '';
     if (S.missing) { body.innerHTML = '<div class="oss-empty">🛠 サーバー側の準備がまだです。管理者が Supabase で <code>docs/sql/ops-ms-share.sql</code> を実行すると使えます。</div>'; return; }
     const mine = S.list.filter(x => x.target === S.target), on = mine.filter(live), off = mine.filter(x => !live(x));
-    let h = '<p class="oss-lead">締め切り・予定日（CY カット・ETD・ETA など）と、お客様・サブコンの作業の期限を、<b>ログインなしで見られるページ</b>にします。日付を直して保存すると、ページも自動で最新になります。<br><small>社内メモ・やりとり・料金・担当者の名前・お客様やサブコンの名前は載りません。リンクを知っている人ならだれでも見られるので、渡す相手ごとに作り、要らなくなったら止めてください。</small></p>' +
+    let h = '<p class="oss-lead">⛳ チェックポイントの日付（CY カット・ETD・ETA・搬入日・配送日など）と、お客様・サブコンの作業の期限を、<b>ログインなしで見られるページ</b>にします。日付を直して保存すると、ページも自動で最新になります。<br><small>社内メモ・やりとり・料金・担当者の名前・お客様やサブコンの名前は載りません。リンクを知っている人ならだれでも見られるので、渡す相手ごとに作り、要らなくなったら止めてください。</small></p>' +
       '<form class="oss-new" data-oss="form"><label>渡す相手<input type="text" id="ossLabel" maxlength="60" placeholder="例：お客様 ○○様／代理店 △△" autocomplete="off"></label>' +
       '<label class="oss-chk"><input type="checkbox" id="ossTitleOn"> 案件名も出す</label>' +
       '<button type="submit" class="opm-btn is-pri"' + (S.busy ? ' disabled' : '') + '>＋ リンクを作る</button></form>';
@@ -191,7 +191,7 @@
     else if (act === 'copy' && sh) copy(sh);
     else if (act === 'share' && sh) {
       const a = api(), lbl = a ? a.label(sh.target) : '';
-      try { await navigator.share({ title: '出荷の予定' + (lbl ? '　' + lbl : ''), text: '出荷の予定（締め切り・予定日）です。日付が変わるとページも自動で新しくなります。', url: urlOf(sh) }); }
+      try { await navigator.share({ title: '出荷の予定' + (lbl ? '　' + lbl : ''), text: '出荷の予定（チェックポイントの日付）です。日付が変わるとページも自動で新しくなります。', url: urlOf(sh) }); }
       catch (er) { if (!er || er.name !== 'AbortError') copy(sh); }
     }
     else if (act === 'stop' && sh) {

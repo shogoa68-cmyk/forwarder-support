@@ -9,7 +9,7 @@
 <!--
   🔗 進行管理のマイルストーンを社外の関係者に見せるページ（2026-12・js/quote/ops-share.js）。
   URL の # の後ろの合言葉で、Supabase の読み出し口 ops_ms_share_view（docs/sql/ops-ms-share.sql）から「写し」だけを読む。
-  写しには締め切り・予定日・REF#・積み地→揚げ地・輸送の種類・自社名だけが入る（社内メモ・料金・担当者名は入らない）。
+  写しにはチェックポイント（締め切り・予定日・作業日）・REF#・積み地→揚げ地・輸送の種類・自社名だけが入る（社内メモ・料金・担当者名は入らない）。
   合言葉はサーバーのアクセス記録に残らないよう、URL の # の後ろに置き、本文（POST）で送る。5 分ごと・画面に戻ったときに読み直す。
 -->
 <style>
@@ -71,7 +71,7 @@
     ja: { title: '出荷の予定', next: '次', done: 'すべて済みました', met: '済み', soon: '', over: '期日を過ぎています', past: '予定日を過ぎました', tbd: '日付未定', today: '今日', tmr: '明日', inN: n => 'あと ' + n + ' 日', agoN: n => n + ' 日前', count: (a, b) => '済み ' + a + ' / ' + b,
       out: '往路', ret: '復路', c: 'お客様の作業', s: '協力会社の作業', exp: '輸出', imp: '輸入', LAND: '陸送', upd: '最終更新', until: 'このページは {d} まで見られます。', note: '日付は予定です。変わったときは、このページも自動で新しくなります。', wk: ['日', '月', '火', '水', '木', '金', '土'],
       bad: 'このリンクは使えません', badSub: '期限が過ぎたか、送った人が止めた可能性があります。お手数ですが、送った人に確かめてください。', net: '読み込めませんでした', netSub: '通信の状態を確かめて、もう一度開いてください。', empty: 'まだ日付が入っていません。' },
-    en: { title: 'Shipment schedule', next: 'Next', done: 'All milestones completed', met: 'Done', soon: '', over: 'Past due', past: 'Date passed', tbd: 'Date TBD', today: 'Today', tmr: 'Tomorrow', inN: n => 'in ' + n + ' days', agoN: n => n + ' days ago', count: (a, b) => a + ' of ' + b + ' done',
+    en: { title: 'Shipment schedule', next: 'Next', done: 'All checkpoints completed', met: 'Done', soon: '', over: 'Past due', past: 'Date passed', tbd: 'Date TBD', today: 'Today', tmr: 'Tomorrow', inN: n => 'in ' + n + ' days', agoN: n => n + ' days ago', count: (a, b) => a + ' of ' + b + ' done',
       out: 'Outbound', ret: 'Return', c: 'Customer action', s: 'Partner action', exp: 'Export', imp: 'Import', LAND: 'Trucking', upd: 'Last updated', until: 'This page is available until {d}.', note: 'Dates are estimates. This page updates automatically when they change.', wk: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
       bad: 'This link is no longer available', badSub: 'It may have expired or been turned off by the sender. Please check with the person who sent it.', net: 'Could not load', netSub: 'Please check your connection and open the page again.', empty: 'No dates have been set yet.' },
   };
