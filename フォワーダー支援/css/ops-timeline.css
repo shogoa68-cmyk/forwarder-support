@@ -80,3 +80,13 @@
   .opm-tl-row.is-top .opm-tl-date b { font-size: 11px; white-space: nowrap; }
   .opm-vsw-b { min-height: 36px; }
 }
+/* 予定と作業をひとつに（2026-12）：見出しの右の［⤢ 図］［締め切りの編集］・COLINS／AI の日付の知らせ */
+.opm-tl-acts { font-size: 12px; flex: 0 0 auto; }
+.opm-tl-notes { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 4px 0 2px; }
+/* ⛩ 締め切りの関所（2026-12・🏐 コアポイントの代わり）：つないだ作業が済むまで、後ろの段の作業は止まる */
+.opm-tld-g { font-size: 11px; color: #8a4b00; background: #fff4e0; border: 1px solid #f0c48a; border-radius: 999px; padding: 0 8px; }
+.opm-tld.is-gate-now .opm-tld-b { box-shadow: 0 0 0 2px #f0c48a; }
+.opm-tld.is-gate-now .opm-tld-g { background: #e07b00; color: #fff; border-color: #e07b00; font-weight: 700; }
+.opm-tlt.is-blk { color: #8a4b00; border-color: #f0c48a; background: #fff4e0; }
+.opm-tlc.is-blocked { background: #fafbfc; }
+.ops-ball.is-gate, .opm-ball-ph.is-gate { background: #fff4e0; border-color: #f0c48a; color: #8a4b00; }
