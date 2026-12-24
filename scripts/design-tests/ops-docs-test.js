@@ -292,6 +292,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('ヘッダーに［📎 書類］を出さない', await p.evaluate(() => !document.getElementById('hdrDocsBtn')));
   await click('#omcTabs [data-v="docs"]'); await p.waitForTimeout(300);
   ok('案件の［📎 書類］に［ほかの案件もさがす］を出さない', await p.evaluate(() => !document.querySelector('[data-odoc="search"]') && !document.getElementById('odocSearch')));
+  // メールを書く画面の［📎 添付］にも書類の札（2026-12・ユーザー「設定したラベルはメール作成画面の添付でも反映させて」）
+  await p.evaluate(() => { const b = document.querySelector('#omcTabs [data-v]:not([data-v="docs"])'); b && b.click(); }); await p.waitForTimeout(300);
+  await click('#omcNewBtn'); await p.waitForTimeout(300);
+  await click('#omcComp [data-omc="attpick"]'); await p.waitForTimeout(200);
+  ok('書く画面の添付：届いたファイルに書類の札（B/L BL-001）', await p.evaluate(() => { const li = [...document.querySelectorAll('#omcComp .omc-att-pick li')].find(l => /BL_draft/.test(l.textContent)); return !!li && !!li.querySelector('.omc-att-tag .odoc-att-tag') && /B\/L BL-001/.test(li.querySelector('.omc-att-tag').textContent); }), await txt('#omcComp .omc-att-menu'));
+  ok('書く画面の添付：札を付けたものが先頭・札の無いものは札なし', await p.evaluate(() => { const li = [...document.querySelectorAll('#omcComp .omc-att-pick li')]; const fi = li.findIndex(l => !l.querySelector('.omc-att-tag')); return li.length > 1 && !!li[0].querySelector('.omc-att-tag') && fi > 0 && li.slice(fi).every(l => !l.querySelector('.omc-att-tag')); }));
+  if (process.env.SHOT) { const dir = process.env.SHOT; fs.mkdirSync(dir, { recursive: true }); await p.screenshot({ path: path.join(dir, (W < 600 ? 'スマホ' : 'PC') + '-書く画面の添付と札.png') }); }
+  await p.evaluate(() => { const li = [...document.querySelectorAll('#omcComp .omc-att-pick li')].find(l => /BL_draft/.test(l.textContent)); li.querySelector('[data-omc="attmail"]').click(); }); await p.waitForTimeout(200);
+  ok('書く画面の添付：付けた添付の札（件名の下）にも書類の札', await p.evaluate(() => { const c = [...document.querySelectorAll('#omcComp .omc-att-card')].find(l => /BL_draft/.test(l.textContent)); return !!c && /B\/L BL-001/.test((c.querySelector('.omc-att-tag') || {}).textContent || ''); }), await txt('#omcComp .omc-att-list'));
+  await p.evaluate(() => { const b = document.querySelector('#omcComp [data-omc="ccancel"]'); b && b.click(); }); await p.waitForTimeout(200);
+  await p.evaluate(() => { const b = document.querySelector('.confirm-dialog .confirm-ok, .confirm-dialog [data-ok]'); b && b.click(); }); await p.waitForTimeout(200);
   ok('ページのエラーなし', !errs.length, errs);
   if (process.env.SHOT) {
     const dir = process.env.SHOT; fs.mkdirSync(dir, { recursive: true });
