@@ -288,24 +288,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('外す（7 日以内）：確かめずに行を消す（ファイルは 7 日で消える）', !(await p.$('.confirm-dialog')) && !docs.some(d => d.chat_id === 'M2' && d.fidx === 3), docs);
   ok('インボイスは 1 版だけになり「第N版」を出さない', await p.evaluate(() => { const t = [...document.querySelectorAll('#omcList .omc-m[data-id="M2"] .omc-files li')].find(l => /Invoice_rev2/.test(l.textContent)).textContent; return /インボイス/.test(t) && !/第\d版/.test(t); }));
 
-  // 全部の案件から探す
-  ok('ヘッダーに［📎 書類］', await p.evaluate(() => { const b = document.getElementById('hdrDocsBtn'); return !!b && !b.hidden; }));
-  await p.evaluate(() => { const ov = document.getElementById('omcModal'); const x = ov.querySelector('[data-omc="close"]'); x && x.click(); }); await p.waitForTimeout(200);
-  await p.evaluate(() => window.__db.ops_mail_docs.push({ id: 'D9', chat_id: 'M1', fidx: 0, label: 'インボイス', ref: '', note: '', name: 'inv_v0.pdf', size: 1, path: 'x/inv_v0.pdf', mail_at: new Date(Date.now() - 30 * 864e5).toISOString(), created_at: new Date().toISOString(), removed_at: null }));
-  await click('#hdrDocsBtn'); await p.waitForTimeout(500);
-  ok('［📎 書類］で全部の案件の書類の窓（案件名つき）', await p.evaluate(() => { const b = document.getElementById('odocSearch'); return !!b && !b.hidden && /輸出FCL案件|q:B1/.test(b.textContent) && /BL_draft/.test(b.textContent); }), await txt('#odocSearch'));
-  ok('ふだんは最新の版だけ（古い版は隠す）', await p.evaluate(() => { const li = [...document.querySelectorAll('#odocSearch li[data-s]')]; const old = li.find(l => /inv_v0/.test(l.textContent)); return !!old && old.hidden && li.some(l => /Invoice_rev2/.test(l.textContent) && !l.hidden); }));
-  await click('#odocSearch [data-odoc="oldv"]'); await p.waitForTimeout(150);
-  ok('［古い版も出す］で古い版も', await p.evaluate(() => { const old = [...document.querySelectorAll('#odocSearch li[data-s]')].find(l => /inv_v0/.test(l.textContent)); return !!old && !old.hidden; }));
-  await click('#odocSearch [data-odoc="todo"]'); await p.waitForTimeout(150);
-  ok('全部の窓：［まだ移し替えていないものだけ］', await p.evaluate(() => [...document.querySelectorAll('#odocSearch li[data-s]')].filter(l => !l.hidden).every(l => l.classList.contains('is-todo'))));
-  await click('#odocSearch [data-odoc="todo"]'); await p.waitForTimeout(150);
-  await p.fill('#odocSearch [data-odoc-q]', 'bl-001'); await p.waitForTimeout(150);
-  ok('全部の窓：書類番号で探せる', await p.evaluate(() => { const v = [...document.querySelectorAll('#odocSearch li[data-s]')].filter(l => !l.hidden); return v.length === 1 && /BL_draft/.test(v[0].textContent); }));
-  await click('#odocSearch li[data-s]:not([hidden]) [data-odoc="dl"]'); await p.waitForTimeout(300);
-  ok('全部の窓：ファイルを押すと期限つきの URL', await p.evaluate(() => (window.__signed || []).some(s => /BL_draft/.test(s.path))));
-  await click('#odocSearch li[data-s]:not([hidden]) [data-odoc="chat"]'); await p.waitForTimeout(800);
-  ok('［チャットで見る ›］でその案件のチャットの［📎 書類］', await p.evaluate(() => !document.getElementById('omcModal').hidden && document.getElementById('odocSearch').hidden && !!document.querySelector('#omcTabs [data-v="docs"].is-on') && !!document.querySelector('#omcList .odoc-tab')));
+  // 全体の書類（ヘッダーの［📎 書類］・全部の案件をまたいで探す窓）は外した（2026-12 ユーザー「書類は案件の中で。全体は不要」）
+  ok('ヘッダーに［📎 書類］を出さない', await p.evaluate(() => !document.getElementById('hdrDocsBtn')));
+  await click('#omcTabs [data-v="docs"]'); await p.waitForTimeout(300);
+  ok('案件の［📎 書類］に［ほかの案件もさがす］を出さない', await p.evaluate(() => !document.querySelector('[data-odoc="search"]') && !document.getElementById('odocSearch')));
   ok('ページのエラーなし', !errs.length, errs);
   if (process.env.SHOT) {
     const dir = process.env.SHOT; fs.mkdirSync(dir, { recursive: true });
@@ -320,10 +306,6 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.keyboard.press('Escape');
     await click('#omcTabs [data-v="docs"]'); await p.waitForTimeout(300);
     await p.screenshot({ path: path.join(dir, (W < 600 ? 'スマホ' : 'PC') + '-書類のタブ.png') });
-    await p.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
-    await click('#hdrDocsBtn'); await p.waitForTimeout(500);
-    await click('#odocSearch [data-odoc="oldv"]'); await p.waitForTimeout(150);
-    await p.screenshot({ path: path.join(dir, (W < 600 ? 'スマホ' : 'PC') + '-全部の案件から探す.png') });
   }
   await ctx.close();
 
