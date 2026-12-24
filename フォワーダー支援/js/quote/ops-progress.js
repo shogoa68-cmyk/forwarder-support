@@ -520,6 +520,14 @@
       else if (act === 'wslndel') wsDelLink(+b.dataset.k);
       else if (act === 'wsren') wsRename(+b.dataset.k);
       else if (act === 'wsrensave') { const t = $('opmDrawer').querySelector('.opw-ren'); wsRenameSave(+b.dataset.k, t ? t.value : ''); }
+      else if (act === 'wsmlname') wsMlName(b.dataset.u);
+      else if (act === 'wsmlkeep') { const d = $('opmDrawer'), t = d && d.querySelector('.opw-ml-ren'), kd = d && d.querySelector('.opw-ml-kd'); wsMlKeep(b.dataset.u, t ? t.value : '', kd ? kd.value : ''); }
+      else if (act === 'wsmlcancel') { _cur.wsMlEdit = ''; render(); }
+      else if (act === 'wsmlhide') wsMlHide(b.dataset.u);
+      else if (act === 'wsmlunhide') wsMlUnhide();
+      else if (act === 'wsmlnoise') { _cur.wsMlNoise = !_cur.wsMlNoise; render(); }
+      else if (act === 'wsmlreload') wsMlLoad(true);
+      else if (act === 'wsbm') wsToBm(b.dataset.u, b.dataset.t || '');
       else if (act === 'wsfopen') wsOpenFile(b.dataset.id, false);
       else if (act === 'wsfdl') wsOpenFile(b.dataset.id, true);
       else if (act === 'wsfdel') wsDelFile(b.dataset.id, true);
@@ -603,6 +611,10 @@
       if (e.key === 'Enter' && e.target.id === 'opmAddIn' && !e.isComposing) { e.preventDefault(); add(); }
       else if (e.key === 'Enter' && !e.isComposing && e.target.matches && e.target.matches('.opc-ln-u, .opc-ln-t')) { e.preventDefault(); addLinks(+e.target.dataset.i); }
       else if (e.key === 'Enter' && !e.isComposing && e.target.matches && e.target.matches('.opw-ln-u, .opw-ln-t')) { e.preventDefault(); wsAddLinks(); }
+      else if (e.target.matches && e.target.matches('.opw-ml-ren') && !e.isComposing && (e.key === 'Enter' || e.key === 'Escape')) {
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === 'Enter') { const kd = $('opmDrawer').querySelector('.opw-ml-kd'); wsMlKeep(e.target.dataset.u, e.target.value, kd ? kd.value : ''); } else { _cur.wsMlEdit = ''; render(); }
+      }
       else if (e.target.matches && e.target.matches('.opw-ren') && !e.isComposing && (e.key === 'Enter' || e.key === 'Escape')) {
         e.preventDefault(); e.stopPropagation();
         if (e.key === 'Enter') wsRenameSave(+e.target.dataset.k, e.target.value); else { _cur.wsEdit = null; render(); }
@@ -1746,21 +1758,22 @@
   }
   const wsLinks = () => (Array.isArray(wsData().ln) ? wsData().ln : []).filter(l => l && /^https?:\/\//i.test(l.u || ''));
   const wsReadOnly = () => readOnly();
-  async function wsSaveLinks(ln, comment) {
+  // patch＝{ ln?: [...], lnx?: [...] }（空の配列はキーごと消す）
+  async function wsSavePatch(patch, comment) {
     if (!_cur) return false;
+    const apply = ws => { ws = Object.assign({}, ws || {}, patch); Object.keys(patch).forEach(k => { if (Array.isArray(ws[k]) && !ws[k].length) delete ws[k]; }); return ws; };
     if (_cur.kind === 'job') {
       const j = jobById(_cur.jobId); if (!j) return false;
-      const d = jobData(j); d.ws = Object.assign({}, d.ws || {}, { ln });
-      if (!ln.length) delete d.ws.ln;
+      const d = jobData(j); d.ws = apply(d.ws);
       if (!Object.keys(d.ws).length) delete d.ws;
       const ok = await saveJob(j.id, { data: d });
       render(); return ok;
     }
-    _cur.st.ws = Object.assign({}, _cur.st.ws || {}, { ln });
-    if (!ln.length) delete _cur.st.ws.ln;
+    _cur.st.ws = apply(_cur.st.ws);
     if (!Object.keys(_cur.st.ws).length) delete _cur.st.ws;
     return commit(comment || '');
   }
+  const wsSaveLinks = (ln, comment) => wsSavePatch({ ln }, comment);
   function wsAddLinks() {
     if (wsReadOnly()) return;
     const d = $('opmDrawer'); if (!d) return;
@@ -1801,6 +1814,208 @@
     v = String(v || '').trim().slice(0, 60);
     if ((cur[k].t || '') === v) { render(); return; }
     cur[k].t = v; wsSaveLinks(cur);
+  }
+  // ---------- ✉ メールで共有されたリンク（2026-12）----------
+  //  案件のメール（届いた・送った）とチャットの本文から URL を拾い、ワークスペースの「🔗 リンク」の下に自動で並べる（SQL・関数なし）。
+  //  - 引用（前のメール）は拾わない（本文 body だけ。引用は mail.quoted に分けて保存されている）。
+  //  - 署名の SNS・会社のトップページ・住所の地図・配信停止・画像・メールの安全確認の中継などは「よけたもの」に分ける（見て戻せる）。
+  //  - Outlook の安全なリンク（safelinks）・Google の中継（google.com/url）は元の URL に戻す。
+  //  - ［🏷 名前を付けて残す］＝ふつうのリンク（ln に src:'mail'・mf＝共有した人）として残す。✕＝この案件では出さない（ws.lnx＝URL の控え）。
+  //  - どのリンクも［🔖 BOOKMARK へ］でチームのブックマーク登録の窓（bookmarks.js openAddBmModal）を、名前と URL を入れて開ける。
+  const WS_ML_HIDE_MAX = 200;
+  const ML_SNS = /(^|\.)(linkedin\.com|facebook\.com|fb\.com|fb\.me|twitter\.com|x\.com|instagram\.com|youtube\.com|youtu\.be|tiktok\.com|line\.me|lin\.ee|weibo\.com|threads\.net|pinterest\.com|wa\.me|whatsapp\.com|skype\.com)$/i;
+  const ML_SCAN = /(^|\.)(hornetsecurity\.com|mimecast\.com|barracudanetworks\.com|trendmicro\.com|urldefense\.com|urldefense\.proofpoint\.com|protection\.outlook\.com)$/i;
+  const ML_OPT = /(unsubscribe|opt-?out|optout|list-manage\.com|\/privacy|privacy-?policy|gdpr|complycloud|hsforms|mailchimp|\/disclaimer)/i;
+  const ML_REASON = { sns: 'SNS', top: '会社のトップページ', map: '住所の地図（署名）', scan: 'メールの安全確認の中継', opt: '配信停止・個人情報の案内', img: '画像' };
+  // 末尾にくっついた記号（。、）> など）・Outlook が付ける %3E（>）を外す
+  function mlClean(u) {
+    let s = String(u || ''), prev;
+    do { prev = s; s = s.replace(/(%3E|%3C|&gt;|&lt;|&amp;$|[.,;:!?'"*\]}>）」』】。、・])+$/i, ''); if (/\)$/.test(s) && (s.split('(').length < s.split(')').length)) s = s.slice(0, -1); } while (s !== prev);
+    return s;
+  }
+  // 中継の URL（Outlook の安全なリンク・Google の中継）を元に戻す
+  function mlUnwrap(u) {
+    try {
+      const x = new URL(u), h = x.hostname.toLowerCase();
+      let inner = '';
+      if (/(^|\.)safelinks\.protection\.outlook\.com$/.test(h)) inner = x.searchParams.get('url') || '';
+      else if (/(^|\.)google\.[a-z.]+$/.test(h) && x.pathname === '/url') inner = x.searchParams.get('q') || x.searchParams.get('url') || '';
+      if (inner && /^https?:\/\//i.test(inner)) return mlClean(inner);
+    } catch (e) { /* 読めない URL はそのまま */ }
+    return u;
+  }
+  function mlExtract(text) {
+    const out = [], seen = new Set();
+    (String(text || '').match(/https?:\/\/[^\s<>"'`、。「」『』【】（）\u3000]+/gi) || []).forEach(raw => {
+      let u = mlUnwrap(mlClean(raw));
+      if (!/^https?:\/\/[^/?#]+\.[^/?#]+/i.test(u) || u.length > 1000) return;
+      if (window.isUnsafeUrl && window.isUnsafeUrl(u)) return;
+      const k = mlKey(u); if (seen.has(k)) return; seen.add(k); out.push(u);
+    });
+    return out;
+  }
+  // 同じリンクかを見る鍵（ホスト名の大文字小文字・末尾の / を気にしない）
+  function mlKey(u) {
+    try { const x = new URL(u); return (x.protocol + '//' + x.host.toLowerCase().replace(/^www\./, '') + x.pathname.replace(/\/+$/, '') + x.search + x.hash).replace(/^http:/, 'https:'); }
+    catch (e) { return String(u || '').trim().replace(/\/+$/, ''); }
+  }
+  // よけるもの（理由のキー）。空＝役に立ちそうなリンク
+  function mlNoise(u) {
+    let x; try { x = new URL(u); } catch (e) { return 'top'; }
+    const h = x.hostname.toLowerCase(), path = x.pathname.replace(/\/+$/, '');
+    if (ML_SNS.test(h)) return 'sns';
+    if (ML_SCAN.test(h)) return 'scan';
+    if (/(^|\.)google\.[a-z.]+$/.test(h) && /^\/maps\/(search|place\/[^/]*\d{3}-?\d{4})/.test(x.pathname)) return 'map';   // Outlook が署名の住所に付ける地図
+    if (ML_OPT.test(u)) return 'opt';
+    if (/\.(png|jpe?g|gif|bmp|svg|webp|ico)(\?|#|$)/i.test(x.pathname)) return 'img';
+    if ((!path || /^\/(index\.(html?|php|aspx?)|(ja|jp|en|english|japanese|home|top))$/i.test(path)) && !x.search && (!x.hash || x.hash === '#')) return 'top';
+    return '';
+  }
+  // メール・チャット（新しい順）から、リンクごとに 1 つへまとめる：最初に共有した人・回数・最後に出た日
+  function mlCollect(rows) {
+    const m = new Map();
+    rows.slice().sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))).forEach(r => {
+      const ml = r.mail || {};
+      const from = r.kind === 'mail' ? (ml.from || r.created_by || '') : (r.created_by || '');
+      mlExtract(r.body).forEach(u => {
+        const k = mlKey(u), x = m.get(k);
+        if (x) { x.n++; x.last = r.created_at; return; }
+        m.set(k, { u, k, n: 1, at: r.created_at, last: r.created_at, kind: r.kind, from, name: r.kind === 'mail' ? (ml.name || '') : '', subj: ml.subject || '', noise: mlNoise(u) });
+      });
+    });
+    return Array.from(m.values()).sort((a, b) => String(b.last || '').localeCompare(String(a.last || '')));
+  }
+  const WSM = { target: '', list: [], loading: false, err: '', bmAt: 0, bmUrls: new Set(), bmHost: new Map(), bmLoading: false };
+  async function wsMlLoad(force) {
+    const c = client(), t = wsTarget(); if (!c || !t || readOnlyFiles()) return;
+    if (WSM.target !== t) WSM.list = [];   // 前の案件のリンクを出さない（同じ案件なら、読み直すあいだも今の一覧を出しておく）
+    WSM.loading = true; WSM.target = t; WSM.err = ''; if (force) render();
+    try {
+      // 案件＝q:<id>、見積なしの進行＝j:<id>（レギュラーは便ごとの j:<id>:<便> も含めて取引全体）
+      const { data, error } = await c.from('ops_chat').select('id,target,kind,body,mail,created_by,created_at').like('target', t + '%')
+        .in('kind', ['mail', 'sent', 'note']).order('created_at', { ascending: false }).limit(400);
+      if (wsTarget() !== t) { WSM.loading = false; return; }
+      if (error) { WSM.list = []; WSM.err = isMissingRel(error) ? '' : (error.message || error.code || ''); }
+      else WSM.list = mlCollect((data || []).filter(r => r && (r.target === t || String(r.target || '').startsWith(t + ':'))));
+    } catch (e) { WSM.err = String(e && e.message || e); }
+    WSM.loading = false;
+    wsBmCheck();
+    if (_cur) render();
+  }
+  // チームの BOOKMARK にもう入っているか（URL）・ホスト名から会社の目安（5 分に 1 回まとめて読む）
+  async function wsBmCheck(force) {
+    const c = client(); if (!c || WSM.bmLoading || readOnlyFiles() || (!force && Date.now() - WSM.bmAt < 300000)) return;
+    WSM.bmLoading = true;
+    try {
+      const { data, error } = await c.from('bookmarks').select('url,carrier').not('url', 'is', null).limit(3000);
+      if (!error) {
+        const urls = new Set(), cnt = new Map();
+        (data || []).forEach(r => {
+          if (!r || !r.url) return; urls.add(mlKey(r.url));
+          if (!r.carrier) return; let h = ''; try { h = new URL(r.url).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { return; }
+          const m = cnt.get(h) || new Map(); m.set(r.carrier, (m.get(r.carrier) || 0) + 1); cnt.set(h, m);
+        });
+        const host = new Map(); cnt.forEach((m, h) => { const top = Array.from(m.entries()).sort((a, b) => b[1] - a[1])[0]; if (top) host.set(h, top[0]); });
+        WSM.bmUrls = urls; WSM.bmHost = host;
+      }
+      WSM.bmAt = Date.now();
+    } catch (e) { /* BOOKMARK を読めなくても、ワークスペースはそのまま */ }
+    WSM.bmLoading = false;
+    if (_cur && _cur.wsOpen) render();
+  }
+  const wsMlHidden = () => new Set((Array.isArray(wsData().lnx) ? wsData().lnx : []).map(String));
+  // いま並べるメールのリンク（残したもの・✕ にしたものは除く）
+  function wsMlView() {
+    if (!_cur || WSM.target !== wsTarget()) return { show: [], noise: [], hidden: 0 };
+    const saved = new Set(wsLinks().map(l => mlKey(l.u))), hid = wsMlHidden();
+    const rest = WSM.list.filter(x => !saved.has(x.k));
+    const vis = rest.filter(x => !hid.has(x.k));
+    return { show: vis.filter(x => !x.noise), noise: vis.filter(x => x.noise), hidden: rest.length - vis.length };
+  }
+  const wsMlFind = k => WSM.list.find(x => x.k === k);
+  function wsMlName(k) {
+    if (wsReadOnly() || !wsMlFind(k)) return;
+    _cur.wsMlEdit = k; render();
+    const t = $('opmDrawer') && $('opmDrawer').querySelector('.opw-ml-ren'); if (t) { t.focus(); t.select(); }
+  }
+  function wsMlKeep(k, title, kind) {
+    if (wsReadOnly()) return;
+    const x = wsMlFind(k); _cur.wsMlEdit = ''; if (!x) { render(); return; }
+    const cur = wsLinks().slice();
+    if (cur.length >= WS_LINK_MAX) { toast('⚠️ リンクは 1 つの案件に ' + WS_LINK_MAX + ' 件までです。いらないリンクを外してから残してください', 'warn', 4000); render(); return; }
+    if (cur.some(l => mlKey(l.u) === k)) { render(); return; }
+    const l = { u: x.u.slice(0, 1000), t: String(title || '').trim().slice(0, 60), k: WS_KINDS.some(a => a[0] === kind) ? kind : wsGuessKind(x.u), by: me(), at: new Date().toISOString(), src: 'mail' };
+    if (x.from) l.mf = String(x.from).slice(0, 200);
+    cur.push(l);
+    wsSaveLinks(cur, '🧰 ワークスペース：メールのリンクを残す（' + hostOf(x.u) + (l.t ? '・' + l.t : '') + '）');
+  }
+  function wsMlHide(k) {
+    if (wsReadOnly()) return;
+    const a = (Array.isArray(wsData().lnx) ? wsData().lnx : []).filter(v => v !== k);
+    a.push(k);
+    wsSavePatch({ lnx: a.slice(-WS_ML_HIDE_MAX) });
+  }
+  function wsMlUnhide() {
+    if (wsReadOnly()) return;
+    wsSavePatch({ lnx: [] });
+  }
+  // 🔖 チームの BOOKMARK へ（いつもの登録の窓を、名前・URL・会社の目安を入れて開く。保存はその窓で）
+  function wsToBm(u, t) {
+    const open = window.openAddBmModal;
+    if (typeof open !== 'function' || !$('bmAddModal')) { toast('⚠️ BOOKMARK の登録画面を開けませんでした', 'warn', 3000); return; }
+    let host = ''; try { host = new URL(u).hostname.toLowerCase().replace(/^www\./, ''); } catch (e) { /* なし */ }
+    const kd = wsGuessKind(u);
+    const fn = /schedule|vessel-?schedule/i.test(u) ? 'スケジュール' : kd === 'bk' ? 'ブッキング' : kd === 'trk' ? '追跡' : '';
+    open({ label: t || '', url: u, fn });
+    const car = WSM.bmHost.get(host), ce = $('bmFormCarrier');
+    if (car && ce && !ce.value) ce.value = car;   // 会社名は目安だけ入れる（入れ直せる）
+    // 窓が閉じたら、BOOKMARK に入ったかを読み直す
+    const m = $('bmAddModal');
+    if (m && window.MutationObserver) {
+      const ob = new MutationObserver(() => { if (!m.classList.contains('open')) { ob.disconnect(); setTimeout(() => wsBmCheck(true), 600); } });
+      ob.observe(m, { attributes: true, attributeFilter: ['class'] });
+    }
+  }
+  function wsBmBtnHtml(u, t, ro) {
+    if (WSM.bmUrls.has(mlKey(u))) return '<span class="opw-bm-done" title="チームの BOOKMARK に入っています">🔖 BOOKMARK 済み</span>';
+    if (ro || readOnlyFiles()) return '';
+    return '<button type="button" class="opw-x opw-bm" data-opm="wsbm" data-u="' + esc(u) + '" data-t="' + esc(t || '') + '" aria-label="チームの BOOKMARK に入れる" title="チームの BOOKMARK に入れる（みんなが使うリンクに）">🔖</button>';
+  }
+  function wsMlItemHtml(x, ro) {
+    const kd = wsGuessKind(x.u);
+    const who = x.kind === 'mail' ? (x.name || nameOf(x.from) || x.from) : nameOf(x.from) || x.from;
+    const how = x.kind === 'mail' ? 'のメール' : x.kind === 'sent' ? 'が送ったメール' : 'のチャット';
+    const meta = esc(who || '') + how + ' ・ ' + esc(wsAgo(x.at)) + (x.n > 1 ? ' ・ ' + x.n + ' 回' : '') + (x.subj ? ' ・ ' + esc(String(x.subj).slice(0, 40)) : '');
+    let path = ''; try { const y = new URL(x.u); path = decodeURIComponent(y.pathname + y.search + y.hash).replace(/^\/$/, ''); } catch (e) { path = ''; }
+    if (_cur.wsMlEdit === x.k && !ro) return '<li class="opw-l opw-ml is-edit">' +
+      '<input type="text" class="opw-ml-ren" data-u="' + esc(x.k) + '" maxlength="60" placeholder="名前（例：ONE のブッキング画面）・空でも可" aria-label="リンクの名前">' +
+      '<select class="opw-ml-kd" aria-label="種類">' + WS_KINDS.map(a => '<option value="' + a[0] + '"' + (a[0] === kd ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select>' +
+      '<button type="button" class="opm-btn opm-btn-pri opw-sm" data-opm="wsmlkeep" data-u="' + esc(x.k) + '">残す</button><button type="button" class="opm-link" data-opm="wsmlcancel">やめる</button>' +
+      '<small class="opw-ml-meta">' + esc(hostOf(x.u)) + ' ・ ' + meta + '</small></li>';
+    return '<li class="opw-l opw-ml' + (x.noise ? ' is-noise' : '') + '"><span class="opw-kd is-' + kd + '">' + esc(wsKindLbl(kd)) + '</span>' +
+      '<a class="opw-a" href="' + esc(x.u) + '" target="_blank" rel="noopener noreferrer" title="' + esc(x.u) + '">' + esc(hostOf(x.u)) + (path ? '<span class="opw-ml-path">' + esc(path.slice(0, 60)) + '</span>' : '') + ' ↗</a>' +
+      (x.noise ? '<span class="opw-ml-why">' + esc(ML_REASON[x.noise] || '') + '</span>' : '') +
+      '<small class="opw-ml-meta">' + meta + '</small>' +
+      (ro ? '' : '<span class="opw-ml-acts"><button type="button" class="opm-btn opw-sm opw-ml-keep" data-opm="wsmlname" data-u="' + esc(x.k) + '" title="名前と種類を付けて、上のリンクに残す">🏷 名前を付けて残す</button>' +
+        wsBmBtnHtml(x.u, '', ro) +
+        '<button type="button" class="opw-x" data-opm="wsmlhide" data-u="' + esc(x.k) + '" aria-label="この案件では出さない" title="この案件では出さない">✕</button></span>') + '</li>';
+  }
+  function wsMlHtml(ro) {
+    if (readOnlyFiles()) return '';
+    const v = wsMlView();
+    let h = '<div class="opw-ml-box"><div class="opw-ml-h"><b>✉ メールで共有されたリンク' + (v.show.length ? ' <span class="opw-ml-n">' + v.show.length + '</span>' : '') + '</b>' +
+      '<small>この案件のメール・チャットから自動で拾っています（前のメールの引用は除く）</small>' +
+      '<button type="button" class="opm-link opw-ml-re" data-opm="wsmlreload" title="メールを読み直す">↻</button></div>';
+    if (WSM.loading && !WSM.list.length) h += '<p class="opw-none">メールを読んでいます…</p>';
+    else if (WSM.err) h += '<p class="opw-none">メールを読めませんでした：' + esc(WSM.err) + '</p>';
+    else if (!v.show.length) h += '<p class="opw-none">' + (WSM.list.length ? 'メールのリンクは、上に残したもの・よけたものだけです。' : 'この案件のメールに、まだリンクはありません。') + '</p>';
+    if (v.show.length) h += '<ul class="opw-llist opw-ml-list">' + v.show.map(x => wsMlItemHtml(x, ro)).join('') + '</ul>';
+    const foot = [];
+    if (v.noise.length) foot.push('<button type="button" class="opm-link" data-opm="wsmlnoise" aria-expanded="' + !!_cur.wsMlNoise + '">' + (_cur.wsMlNoise ? 'よけたものを隠す' : '署名・SNS などでよけたもの ' + v.noise.length + ' 件を見る') + '</button>');
+    if (v.hidden && !ro) foot.push('<button type="button" class="opm-link" data-opm="wsmlunhide">✕ で出さないことにした ' + v.hidden + ' 件を戻す</button>');
+    if (_cur.wsMlNoise && v.noise.length) h += '<ul class="opw-llist opw-ml-list is-noise">' + v.noise.map(x => wsMlItemHtml(x, ro)).join('') + '</ul>';
+    if (foot.length) h += '<p class="opw-ml-foot">' + foot.join(' ・ ') + '</p>';
+    return h + '</div>';
   }
   // ファイルを置く（name＝差し替えのときの名前。同じ名前があれば新しい版になる）
   async function wsUpload(list, asName) {
@@ -2121,12 +2336,13 @@
         const l = ln[k], kd = WS_KINDS.some(a => a[0] === l.k) ? l.k : 'etc';
         if (_cur.wsEdit === k) return '<li class="opw-l is-edit"><input type="text" class="opw-ren" data-k="' + k + '" maxlength="60" value="' + esc(l.t || '') + '" placeholder="' + esc(hostOf(l.u)) + '" aria-label="リンクの名前"><button type="button" class="opm-btn opm-btn-pri opw-sm" data-opm="wsrensave" data-k="' + k + '">保存</button></li>';
         return '<li class="opw-l"><span class="opw-kd is-' + kd + '">' + esc(wsKindLbl(kd)) + '</span><a class="opw-a" href="' + esc(l.u) + '" target="_blank" rel="noopener noreferrer" title="' + esc(l.u) + '">' + esc(l.t || hostOf(l.u)) + ' ↗</a>' +
-          '<small class="opw-host">' + esc(l.t ? hostOf(l.u) : '') + '</small>' +
+          '<small class="opw-host">' + (l.src === 'mail' ? '<span class="opw-ml-from" title="' + esc((l.mf ? nameOf(l.mf) + ' の' : '') + 'メールで共有されたリンク') + '">✉ メールから</span>' + (l.t ? ' ・ ' : '') : '') + esc(l.t ? hostOf(l.u) : '') + '</small>' + wsBmBtnHtml(l.u, l.t || '', ro) +
           (ro ? '' : '<select class="opw-kd-sel" data-k="' + k + '" aria-label="種類を変える">' + WS_KINDS.map(a => '<option value="' + a[0] + '"' + (a[0] === kd ? ' selected' : '') + '>' + a[1] + '</option>').join('') + '</select>' +
             '<button type="button" class="opw-x" data-opm="wsren" data-k="' + k + '" aria-label="名前を変える" title="名前を変える">✎</button>' +
             '<button type="button" class="opw-x" data-opm="wslndel" data-k="' + k + '" aria-label="このリンクを外す" title="外す">✕</button>') + '</li>';
       }).join('') + '</ul>';
     } else if (!_cur.wsAdd) h += '<p class="opw-none">' + (ro ? 'リンクはまだありません。' : '［＋ リンクを貼る］で、船会社のブッキング画面や共有エクセルの場所を置いておけます。') + '</p>';
+    h += wsMlHtml(ro);
     h += '</section>';
     // ③ 船会社のページ（自動）
     h += '<section class="opw-sec opw-auto" aria-label="船会社のページ"><div class="opw-h"><h4>🚢 船会社のページ<small>手がかり（番号・本船名・船会社）から自動で並べます</small></h4></div>' + wsTrkHtml() + '</section>';
@@ -2137,8 +2353,8 @@
   function wsOpen(on) {
     if (!_cur) return;
     _cur.wsOpen = on === undefined ? !_cur.wsOpen : !!on;
-    if (_cur.wsOpen) { _cur.open = ''; _cur.dlOpen = false; _cur.chip = null; if (WSF.target !== wsTarget() && !WSF.loading) { WSF.target = ''; WSF.list = []; wsLoadFiles(); } if (FILES.target !== curTarget() && !FILES.loading) loadFiles(); }
-    else { _cur.wsAdd = false; _cur.wsEdit = null; _cur.wsVer = ''; }
+    if (_cur.wsOpen) { _cur.open = ''; _cur.dlOpen = false; _cur.chip = null; if (WSF.target !== wsTarget() && !WSF.loading) { WSF.target = ''; WSF.list = []; wsLoadFiles(); } if (!WSM.loading) wsMlLoad(); if (FILES.target !== curTarget() && !FILES.loading) loadFiles(); }
+    else { _cur.wsAdd = false; _cur.wsEdit = null; _cur.wsVer = ''; _cur.wsMlEdit = ''; }
     render();
   }
   // 進行管理の一覧の札「🧰 N」：ワークスペースのファイルの数（名前でまとめた数）を、ログイン中に 1 回まとめて読む（5 分ごとまで）
@@ -2165,6 +2381,7 @@
     const c = client(); if (!c || CHC.loading || CHC.missing || (!force && Date.now() - CHC.at < 120000)) return;
     CHC.loading = true;
     try {
+      if (window.OpsRally) window.OpsRally.load(force);
       const { data, error } = await c.from('ops_chat').select('target').limit(10000);
       if (error) { if (isMissingRel(error)) CHC.missing = true; }
       else { const m = new Map(); (data || []).forEach(r => { if (r && r.target) m.set(r.target, (m.get(r.target) || 0) + 1); }); CHC.map = m; }
@@ -2173,13 +2390,16 @@
     CHC.loading = false;
     if (CHC.map.size) renderTab();
   }
+  // 🔁 メールのラリー数（ops-rally.js・2026-12 案件の重みの目安）：チャットの数と一緒に読み、読み終わったら描き直す
+  const rallyHtml = x => (window.OpsRally && x && x.key ? window.OpsRally.chipHtml(x.key) : '');
+  { let tm = null; document.addEventListener('opsrally', () => { clearTimeout(tm); tm = setTimeout(() => { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest && a.closest('#tab-ops')) return; renderTab(true); }, 200); }); }
   const chatN = x => (x && x.key && CHC.map.get(x.key)) || 0;
   // 一覧の行：押すとチャットの画面がすぐ開く札（メールもチャットも無い案件には出さない）
   // 📝 書きかけのメールの下書きがある案件（ops-mail-drafts.js・ほかの端末で書いたものも・2026-12）
   const draftHas = t => !!t && !!window.OpsMailDrafts && window.OpsMailDrafts.has(t);
   function chatChipHtml(x) {
     const n = chatN(x), dr = draftHas(x && x.key); if (!n && !dr) return '';
-    return '<button type="button" class="opt-chat' + (dr ? ' has-draft' : '') + '" data-omc="open" data-t="' + esc(x.key) + '" data-title="' + esc((x.title || '') + (portsText(x) ? ' ・ ⚓ ' + portsText(x) : '')) + '" title="この案件のメールとチャットを開く' + (n ? '（' + n + ' 件）' : '') + (dr ? '・書きかけのメールの下書きがあります' : '') + '">💬 チャット' + (n ? ' ' + n : '') + (dr ? '<span class="opt-chat-dr">📝 下書き</span>' : '') + '</button>';
+    return '<button type="button" class="opt-chat' + (dr ? ' has-draft' : '') + '" data-omc="open" data-t="' + esc(x.key) + '" data-title="' + esc((x.title || '') + (portsText(x) ? ' ・ ⚓ ' + portsText(x) : '')) + '" title="この案件のメールとチャットを開く' + (n ? '（' + n + ' 件）' : '') + (dr ? '・書きかけのメールの下書きがあります' : '') + '">💬 チャット' + (n ? ' ' + n : '') + (dr ? '<span class="opt-chat-dr">📝 下書き</span>' : '') + '</button>' + rallyHtml(x);
   }
   { let tm = null; document.addEventListener('opsmaildrafts', () => { clearTimeout(tm); tm = setTimeout(() => { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest && a.closest('#tab-ops')) return; renderTab(true); }, 400); }); }
   window.opsChatCountReload = () => chatCountLoad(true);   // 試験・新しいメールのあと

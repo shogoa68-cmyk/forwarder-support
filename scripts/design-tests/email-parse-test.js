@@ -254,4 +254,15 @@ chk("金額の直前の「Per BL」「Per B/L」（既知の単位）のあと�
   its(r).length === 3 && its(r)[0].name === 'Sample Manifest Charge' && its(r)[0].unit === 'BL' && its(r)[0].price === 35 && /AB, Master B\/L/.test(its(r)[0].note)
   && its(r)[1].name === 'Sample Doc Fee' && its(r)[1].unit === 'B/L' && its(r)[1].price === 5000 && /Effective/.test(its(r)[1].note)
   && its(r)[2].unit === 'CBM', its(r));
+r = p("Sample Rail Surcharge 40’/direction EUR 90\nSample Toll 20'GP/direction EUR 45 indicative only\nSample Rate EUR 700/40'\nItem\tUnit\tCurrency\tAmount\tRemarks\nSample Energy A\t40’/direction\tEUR\t15\tzone 1\nSample Energy B\t40'\tEUR\t20\t");
+chk("単位が「40’/direction」（片道あたり）のときは、サイズを単位にして「per direction」を備考へ（金額の直前・表の単位のセル）",
+  its(r).length === 5 && its(r)[0].name === 'Sample Rail Surcharge' && its(r)[0].unit === "40'" && its(r)[0].price === 90 && its(r)[0].note === 'per direction'
+  && its(r)[1].name === 'Sample Toll' && its(r)[1].unit === "20'GP" && /per direction/.test(its(r)[1].note) && /indicative only/.test(its(r)[1].note)
+  && its(r)[2].unit === "40'" && !its(r)[2].note
+  && its(r)[3].name === 'Sample Energy A' && its(r)[3].unit === "40'" && its(r)[3].price === 15 && its(r)[3].note === 'per direction / zone 1'
+  && its(r)[4].unit === "40'" && !its(r)[4].note, its(r));
+r = p("サンプル夜間高速費用実費\nサンプル駐車料金実費\nサンプル保管料 実費\n燃料費は実費となります。\nサンプル立替費用実費精算");
+chk("「〜費用実費」「〜料金実費」のように空白なしで続く短い行も実費の明細にする（文章の中の「実費」は従来どおり拾わない）",
+  its(r).length === 3 && its(r)[0].name === 'サンプル夜間高速費用' && its(r)[0].actual === true && its(r)[0].price == null
+  && its(r)[1].name === 'サンプル駐車料金' && its(r)[1].actual === true && its(r)[2].name === 'サンプル保管料' && its(r)[2].actual === true, its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

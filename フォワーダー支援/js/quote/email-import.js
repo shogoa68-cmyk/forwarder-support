@@ -115,6 +115,8 @@
   // 金額の直前の「20ft DRY」「40ft DRY,HC」「20’DRY,HQ/DG」「20'dry & HC」（DRY→GP・HQ→HC にそろえて「20'GP/HC」にする）
   // 末尾の「(NON-DG)」（危険品ではない＝ふつうのドライ）は付いていても同じサイズとして読む（「40FT DRY (NON-DG)」）
   const _PRE_SIZE2_RE = /(?:^|\s)((20|40|45)\s*(?:['’]|FT)\s*(DRY|DV|DC|GP|HC|HQ)(?:\s*(?:,|&|\/)\s*(DRY|DV|DC|GP|HC|HQ))?(?:\s*\/\s*(DG))?(?:\s*[(（]\s*NON[\s-]?DG\s*[)）])?)\s*$/i;
+  // 鉄道の諸費用などの「40’/direction」（片道あたり）。サイズを単位にし、「per direction」は備考へ
+  const _PRE_SIZE_DIR_RE = /(?:^|\s)((?:20|40|45)\s*['’]\s*(?:GP|HC|HQ|DC|DV)?)(\s*\/\s*direction)\s*$/i;
   const _sizeType = t => ({ DRY: 'GP', DV: 'GP', DC: 'GP', GP: 'GP', HQ: 'HC', HC: 'HC' })[String(t).toUpperCase()];
   const _PRE_WORD_UNIT_RE  = /(?:^|\s)(TEU|FEU)\s*$/i;
   const _POST_WORD_UNIT_RE = /^\s+(W\/M|R\/T|RT|CBM|M3|TEU|FEU)\s*\.?\s*$/i;
@@ -261,6 +263,13 @@
         preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
         body = body.slice(0, i0) + ' '.repeat(sm[1].length) + body.slice(i0 + sm[1].length);
         if (!_POST_WORD_UNIT_RE.test(post)) takePost();
+      }
+      else if (!sm && (sm = pre.match(_PRE_SIZE_DIR_RE)) && pre.slice(0, sm.index).trim()) {
+        const i0 = sm.index + sm[0].indexOf(sm[1]), len = sm[1].length + sm[2].length;
+        preUnit = sm[1].replace(/\s+/g, '').replace(/’/g, "'");
+        perNote = 'per direction';
+        body = body.slice(0, i0) + ' '.repeat(len) + body.slice(i0 + len);
+        takePost();
       }
       else if (!sm && (sm = pre.match(_PRE_SIZE2_RE)) && !_PER_RE.test(post) && !_PAREN_UNIT_RE.test(post) && pre.slice(0, sm.index).trim()) {
         const i0 = sm.index + sm[0].indexOf(sm[1]);
@@ -469,6 +478,8 @@
       price = moneyCells[0].v; ccy = moneyCells[0].ccy;
       if (numCells.length) qty = numCells[0];
     }
+    const dm = String(unit).match(_PRE_SIZE_DIR_RE);   // 単位のセルが「40’/direction」
+    if (dm) { unit = dm[1].replace(/\s+/g, '').replace(/’/g, "'"); note = 'per direction' + (note ? ' / ' + note : ''); }
     name = String(name || '').trim();
     if (!name || (price == null && !actual && pct == null)) return null;
     return { name, qty: qty ?? 1, unit, ccy: ccy || 'JPY', price, note, _noCcy: !ccy && price != null, actual, cond, pct, pctOf };
@@ -650,6 +661,8 @@
       }
 
       // パターンB（自形式・実費）
+      // 「夜間高速費用実費」のように空白なしで続く短い行（行末が「費用／料金／料／代／費」＋「実費」のときだけ）も実費として読む
+      if (/^[^。、,，]{1,30}(?:費用|料金|料|代|費)実費$/.test(body) && !_findMoneyAll(body).length) body = body.replace(/実費$/, ' 実費');
       const _ACT_RE = /(^|[\s:：])(?:実費|at\s+cost)(?=[\s.。]|$)[.。]?/i;   // 英語の「At cost」も実費
       if (_ACT_RE.test(body)) {   // 「諸掛り：実費」のようにコロンで区切った書き方も
         const nm2 = body.replace(_ACT_RE, ' ').replace(/\s+/g, ' ').replace(/[\s:：]+$/, '').replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').trim();

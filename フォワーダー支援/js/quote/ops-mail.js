@@ -139,7 +139,7 @@
     // 見出しは 1 段（2026-12・Design 62）：題／アドレス（#omcAddr）／📝 まとめ（#omcSum）／［やりとり｜🕘 履歴］（#omcTabs）／⚙（#omcCfg）／✕。
     // 狭い画面（759px まで）は ［✉］（アドレスの小窓）・［⋯］（履歴・⚙）にしまい、まとめは 2 段目の 1 行
     ov.innerHTML = '<div class="omc-box" role="dialog" aria-modal="true" aria-labelledby="omcTitle">' +
-      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small><span id="omcRef" class="o-refs"></span><span id="omcWho" class="omc-who" role="status" hidden></span>' +
+      '<div class="omc-head"><div class="omc-head-t"><b id="omcTitle">💬 案件のチャット</b><span class="omc-sub-row"><small id="omcSub"></small><span id="omcRef" class="o-refs"></span><span id="omcRally" class="omc-rally"></span><span id="omcWho" class="omc-who" role="status" hidden></span>' +
       '<button type="button" class="opm-link omc-case" id="omcCase" data-omc="case" hidden>📂 案件を開く ›</button></span></div>' +   // 📂 案件の画面へ（2026-12）
       '<div class="omc-hpop"><div class="omc-addr" id="omcAddr"></div></div>' +
       '<div class="omc-sum" id="omcSum" hidden></div>' +   // 📝 まとめ（2026-12）
@@ -1564,10 +1564,14 @@
     S.list.slice().reverse().forEach(m => {
       if (m.kind !== 'mail') return;
       const ml = m.mail || {};
-      (ml.files || []).forEach((f, i) => { if (f && f.p && !fileGone(m, i)) out.push({ id: m.id, i, n: String(f.n || 'file'), s: +f.s || 0, who: ml.name || ml.from || '', at: ml.date || m.created_at }); });
+      (ml.files || []).forEach((f, i) => { if (f && f.p && !fileGone(m, i)) out.push({ id: m.id, i, n: String(f.n || 'file'), s: +f.s || 0, who: ml.name || ml.from || '', at: ml.date || m.created_at, tag: docTagOf(m.id, i) }); });
     });
-    return pngLast(out.slice(0, 40), f => f.n);   // 🖼 PNG は後ろへ（新しい順のまま）
+    // 📌 書類の札を付けたものを先に（札は［📎 書類］で付けたもの・2026-12）→ 残りは新しい順・🖼 PNG は後ろへ
+    const tagged = out.filter(f => f.tag), rest = out.filter(f => !f.tag);
+    return tagged.concat(pngLast(rest.slice(0, Math.max(0, 40 - tagged.length)), f => f.n));
   }
+  // 書類の札（ops-docs.js）：押せない小さな札の HTML・無ければ ''
+  function docTagOf(id, i) { return window.OpsDocs && typeof window.OpsDocs.tagHtml === 'function' ? window.OpsDocs.tagHtml(id, i, S.list) : ''; }
   function attErr(C, n, size) {
     if (ATT_BLOCK.includes(extOf(n))) return 'この種類のファイル（.' + extOf(n) + '）は送れません：' + n;
     if (size > ATT_FILE) return '1 つ 10MB までです：' + n + '（' + fmtSize(size) + '）';
@@ -1633,7 +1637,7 @@
     else h += '<ul class="omc-att-pick">' + rf.map(f => {
       const on = at.some(a => a.k === 'mail' && a.id === f.id && a.i === f.i);
       return '<li><button type="button" class="omc-att-pi' + (on ? ' is-on' : '') + '" role="menuitemcheckbox" data-omc="attmail" data-id="' + esc(f.id) + '" data-i="' + f.i + '" aria-checked="' + on + '">' +
-        '<span class="omc-att-ck" aria-hidden="true">' + (on ? '✓' : '') + '</span>' + ftIcon(f.n) + '<span class="omc-att-pn"><b>' + esc(f.n) + '</b><small>' + fmtSize(f.s) + ' ・ ' + esc(dt(f.at)) + ' ' + esc(f.who) + '</small></span></button></li>';
+        '<span class="omc-att-ck" aria-hidden="true">' + (on ? '✓' : '') + '</span>' + ftIcon(f.n) + '<span class="omc-att-pn">' + (f.tag ? '<span class="omc-att-tag">' + f.tag + '</span>' : '') + '<b>' + esc(f.n) + '</b><small>' + fmtSize(f.s) + ' ・ ' + esc(dt(f.at)) + ' ' + esc(f.who) + '</small></span></button></li>';
     }).join('') + '</ul>';
     return h + '<div class="omc-att-mf">1 つ 10MB・合計 20MB・' + ATT_MAX + ' 個まで。本文の欄へファイルを落としても付けられます。</div></div>';
   }
@@ -1641,7 +1645,7 @@
     const at = C.atts || [];
     if (!at.length) return '';
     return '<div class="omc-att-row"><span class="omc-cf-l">添付</span><ul class="omc-att-list">' + at.map(a => '<li class="omc-att-card' + (a.st === 'err' ? ' is-err' : a.st === 'up' ? ' is-up' : '') + '" title="' + esc(a.n) + '">' +
-      ftIcon(a.n) + '<span class="omc-att-pn"><span class="omc-att-n">' + esc(a.n) + '</span><small>' + (a.st === 'up' ? '置いています…' : a.st === 'err' ? esc(a.msg || 'うまく付けられませんでした') : fmtSize(+a.s || 0) + (a.k === 'mail' ? ' ・ 届いた添付' : '')) + '</small></span>' +
+      ftIcon(a.n) + '<span class="omc-att-pn">' + (a.k === 'mail' && docTagOf(a.id, a.i) ? '<span class="omc-att-tag">' + docTagOf(a.id, a.i) + '</span>' : '') + '<span class="omc-att-n">' + esc(a.n) + '</span><small>' + (a.st === 'up' ? '置いています…' : a.st === 'err' ? esc(a.msg || 'うまく付けられませんでした') : fmtSize(+a.s || 0) + (a.k === 'mail' ? ' ・ 届いた添付' : '')) + '</small></span>' +
       '<button type="button" class="omc-x omc-att-x" data-omc="attx" data-k="' + a.key + '" aria-label="' + esc(a.n) + ' を外す" title="外す">✕</button></li>').join('') +
       '</ul><span class="omc-att-sum">' + attLive(C).length + ' 個 ・ ' + fmtSize(attSum(C)) + ' ／ 20 MB</span></div>';
   }
@@ -2309,6 +2313,8 @@
     $('omcCfg').innerHTML = cfgHtml();
     { const se = $('omcSum'); if (!(S.sumEdit && se.querySelector('.omc-sum-ed'))) { const sh = sumHtml(); se.innerHTML = sh; se.hidden = !sh; } }   // 直している間は欄を作り直さない（打った文・カーソルを消さない）
     { const th = tabsHtml(), te = $('omcTabs'); te.innerHTML = th; te.hidden = !th; }
+    // 🔁 メールのラリー数（ops-rally.js・2026-12）：お礼・了解だけ・別の案件らしいメールを除いた、話が進んだメールの数
+    { const re = $('omcRally'); if (re) { const st = window.OpsRally && !S.loading && !S.err ? window.OpsRally.count(S.list, S.target) : null; re.innerHTML = st && st.n ? '<span class="ops-rally" title="' + esc(window.OpsRally.title(st)) + '">🔁 ラリー ' + st.n + '</span>' : ''; } }
     const isDocs = S.tab === 'docs' && !!window.OpsDocs, isHist = (S.tab === 'hist' || isDocs) && !S.loading && !S.missing && !S.err;   // 📎 書類も 1 列の形
     box.classList.toggle('is-hist', isHist);
     S._dr = draftInfo();   // 📝 下書き（一覧の上の帯・元のメールの札）
