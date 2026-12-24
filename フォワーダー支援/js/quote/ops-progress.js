@@ -3817,10 +3817,19 @@
       return '<li class="oln-node" data-depth="' + depth + '"><details class="oln-d" data-path="' + esc(p) + '"' + (open ? ' open' : '') + '><summary class="oln-s">' +
         '<span class="oln-lv">' + esc(LIN_LV[lvk].split(' ')[0]) + '</span>' +
         '<span class="oln-l' + (c.label ? '' : ' is-empty') + '">' + esc(c.label || '（未設定）') + '</span>' +
+        (lvk === 'title' ? linRefsHtml(its) : '') +
         '<b class="oln-n">' + c.n + '件</b>' + (meta ? '<small class="oln-m">' + esc(meta) + '</small>' : '') + '</summary>' +
         (last ? '<ul class="oln-cases">' + c.items.slice().sort((a, b) => String(b.updated).localeCompare(String(a.updated))).map(linCaseHtml).join('') + '</ul>'
           : '<ul class="oln-tree">' + linNodeHtml(c, depth + 1, p) + '</ul>') + '</details></li>';
     }).join('');
+  }
+  // 📝 案件名の段の見出しに基幹 REF# の札（2026-12 ユーザー依頼「案件名は REF# があれば表示」）。
+  //   分納などで同じ名前にまとまった案件の REF# は重ねずに並べ、4 つ目からは「ほか N」。無ければ出さない
+  function linRefsHtml(its) {
+    const ids = [...new Set(its.flatMap(it => (it.x ? idsOf(it.x) : caseIds(it.r)) || []))];
+    if (!ids.length) return '';
+    const more = ids.length > 3 ? '<small class="oln-refmore" title="' + esc(ids.slice(3).map(v => '#' + v).join(' ')) + '">ほか ' + (ids.length - 3) + '</small>' : '';
+    return '<span class="o-refs oln-refs">' + refTagsHtml(ids.slice(0, 3)) + more + '</span>';
   }
   function linCaseHtml(it) {
     const x = it.x, r = it.r, id = esc(encodeURIComponent(x ? x.id : r.id));
