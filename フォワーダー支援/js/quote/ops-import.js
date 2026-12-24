@@ -30,7 +30,7 @@
   const DATE_RE = new RegExp([
     '(\\d{4})\\s*[-/.年]\\s*(\\d{1,2})\\s*[-/.月]\\s*(\\d{1,2})\\s*日?',                                         // 2026-12-05・2026/12/5・2026年12月5日
     '(?<![\\d/])(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*日',                                                         // 12月5日
-    '(?<![\\d/.:])(\\d{1,2})\\s*/\\s*(\\d{1,2})(?![\\d/])',                                                    // 12/5
+    '(?<![\\d/.])(?<!\\d:)(\\d{1,2})\\s*/\\s*(\\d{1,2})(?![\\d/])',                                           // 12/5（「CY CUT:12/5」も。時刻の「10:12/5」は除く）
     '\\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\\.?\\s*(\\d{1,2})(?:st|nd|rd|th)?\\b',      // Dec 5
     '\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*[- ]\\s*(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\\b',  // 5 Dec・5-Dec
   ].join('|'), 'gi');
@@ -87,7 +87,9 @@
     const items = [], seen = new Set();
     const push = it => { const k = it.kind + '|' + it.type + '|' + it.name + '|' + it.date; if (seen.has(k)) return; seen.add(k); items.push(it); };
     String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach((raw, ln) => {
-      const line = raw.replace(/^\s*>+\s*/, '').trim();
+      // 全角の数字・英字・記号（「ＣＹ　ＣＵＴ：１２／２７」）は半角にそろえてから読む。元の文（src）は貼ったまま（意地悪テスト 2026-12-24）
+      const orig = raw.replace(/^\s*[>＞]+\s*/, '').trim();
+      const line = orig.normalize('NFKC');
       if (!line || line.length > 200 || SKIP_RE.test(line) || /@|https?:\/\//i.test(line)) return;
       const dates = findDates(line, today);
       // 締め切りの言葉（同じ行に複数あれば、それぞれの後ろの日付）
@@ -104,7 +106,7 @@
           if (!d && hits.length === 1) d = dates.find(x => x.i < h.i) || dates[0];
           const seg = line.slice(h.i, next);
           const tm = timeOf(d ? line.slice(d.end, Math.min(next, d.end + 14)) : seg);
-          push({ kind: 'deadline', type: h.k, name: '', date: d ? d.v : '', note: tm, src: line, ln });
+          push({ kind: 'deadline', type: h.k, name: '', date: d ? d.v : '', note: tm, src: orig, ln });
         });
         return;
       }
@@ -113,7 +115,7 @@
       if (!ACT_RE.test(line)) return;
       const name = taskName(line, dates);
       if (!name || name.length < 2) return;
-      push({ kind: 'task', type: '', name, date: dates[0] ? dates[0].v : '', note: timeOf(line), src: line, ln });
+      push({ kind: 'task', type: '', name, date: dates[0] ? dates[0].v : '', note: timeOf(line), src: orig, ln });
     });
     return items.slice(0, 40);
   }
