@@ -54,6 +54,49 @@
   }
   const timeTxt = r => r.start_time ? hm(r.start_time) + (r.end_time ? '〜' + hm(r.end_time) : '') : '';
   const methodTxt = r => [METHODS[r.method] || '', r.place || ''].filter(Boolean).join('・');
+  // ---- 訪問の予定：つないだ会社のマスターの住所をカードで出す（押すと地図アプリで道案内・js/map-link.js と同じリンク）----
+  const isApple = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const dirUrl = a => typeof window.mapDirUrl === 'function' ? window.mapDirUrl(a) : 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(a);
+  const appleUrl = a => typeof window.mapAppleUrl === 'function' ? window.mapAppleUrl(a) : 'https://maps.apple.com/?daddr=' + encodeURIComponent(a) + '&dirflg=d';
+  function addrOf(m) {
+    const get = window.mdGetCanon || window.mdGet;
+    let rec = null; try { rec = typeof get === 'function' ? get(m.field, m.name) : null; } catch (e) { rec = null; }
+    return String((rec && rec.details && rec.details.location) || '').replace(/\s+/g, ' ').trim();
+  }
+  let _mdAsked = false;
+  // マスターの詳細（住所）がまだ読まれていなければ、1 回だけ読みに行って描き直す
+  function ensureMd() {
+    if (_mdAsked) return;
+    const has = typeof window.mdGetAll === 'function' && ['customer', 'sv', 'agent'].some(f => window.mdGetAll(f).length);
+    if (has) return;
+    _mdAsked = true;
+    const ld = typeof window.mdLoadCloud === 'function' ? window.mdLoadCloud : (typeof window.statsLoadMasterCache === 'function' ? window.statsLoadMasterCache : null);
+    if (ld) Promise.resolve(ld()).then(() => { changed(); paintAddr(); }).catch(() => { });
+  }
+  function addrCardsHtml(method, masters, place) {
+    if (method !== 'visit') return '';
+    ensureMd();
+    const cards = [];
+    (masters || []).forEach(m => { const a = addrOf(m); if (a) cards.push({ who: m.name, icon: (FIELDS[m.field] || FIELDS.customer).icon, a }); });
+    if (!cards.length && place) cards.push({ who: '場所', icon: '📍', a: String(place).trim() });
+    if (!cards.length) return (masters || []).length ? '<div class="cmt-addr-none">📍 つないだ会社のマスターに住所がありません（マスターの「所在地」に入れると、ここに地図のカードが出ます）</div>' : '';
+    const apple = isApple();
+    return '<div class="cmt-addrs">' + cards.map(c =>
+      '<div class="cmt-addr"><a class="cmt-addr-main" href="' + esc(dirUrl(c.a)) + '" target="_blank" rel="noopener noreferrer" title="地図アプリで、現在地からこの住所までの道案内を開きます">' +
+        '<span class="cmt-addr-pin" aria-hidden="true">📍</span><span class="cmt-addr-txt"><b><span aria-hidden="true">' + c.icon + '</span> ' + esc(c.who) + '</b><span>' + esc(c.a) + '</span></span>' +
+        '<span class="cmt-addr-go">🧭 地図で開く ›</span></a>' +
+        (apple ? '<a class="cmt-addr-apple" href="' + esc(appleUrl(c.a)) + '" target="_blank" rel="noopener noreferrer">Apple マップで開く</a>' : '') +
+      '</div>').join('') + '</div>';
+  }
+  function paintAddr() {
+    const el = document.getElementById('cmtAddr'); if (!el || !_draft) return;
+    const m = document.getElementById('calMeetModal');
+    const method = m ? (m.querySelector('#cmtMethod') || {}).value : '';
+    const place = m ? (m.querySelector('#cmtPlace') || {}).value : '';
+    el.innerHTML = addrCardsHtml(method, _draft.masters, place);
+    el.hidden = !el.innerHTML;
+  }
+
   // 会社の札：押すとその会社のマスター詳細を開く
   const chip = m => '<button type="button" class="cmt-chip cmt-chip-link" data-cmt="master" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '" title="' + esc((FIELDS[m.field] || FIELDS.customer).l + '：' + m.name + ' のマスター詳細を開く') + '"><span aria-hidden="true">' + (FIELDS[m.field] || FIELDS.customer).icon + '</span>' + esc(m.name) + '<span class="cmt-go" aria-hidden="true">›</span></button>';
 
@@ -86,6 +129,7 @@
       '<div class="cmt-main"><div class="cmt-title">' + esc(r.title) + '</div>' +
       '<div class="cmt-meta">' + (opt && opt.hideChips ? '' : r.masters.map(chip).join('')) + (methodTxt(r) ? '<span class="cmt-how">' + esc(methodTxt(r)) + '</span>' : '') + (r.attendees ? '<span class="cmt-how">当社：' + esc(r.attendees) + '</span>' : '') + '</div>' +
       (r.note ? '<div class="cmt-note">' + esc(r.note) + '</div>' : '') +
+      addrCardsHtml(r.method, opt && opt.only ? r.masters.filter(m => sameMaster(m, opt.only.field, opt.only.name)) : r.masters, r.place) +
       '<div class="cmt-btns">' + recBtns + '<button type="button" class="cmt-edit" data-cmt="edit" data-id="' + esc(r.id) + '">編集</button><button type="button" class="cmt-del" data-cmt="delrow" data-id="' + esc(r.id) + '">削除</button></div></div></li>';
   }
   // カレンダーの下：これからの面談（＋この 30 日に終わって記録がまだのもの）
@@ -144,6 +188,7 @@
       '<div class="cal-form-row cal-form-row-2col"><div><label class="cal-form-label" for="cmtMethod">やり方 <span class="cal-optional">任意</span></label><select id="cmtMethod" class="cal-form-sel"><option value="">（えらぶ）</option>' +
       Object.keys(METHODS).map(k => '<option value="' + k + '">' + METHODS[k] + '</option>').join('') + '</select></div>' +
       '<div><label class="cal-form-label" for="cmtPlace">場所・URL <span class="cal-optional">任意</span></label><input type="text" id="cmtPlace" class="cal-form-input" maxlength="200" placeholder="例：先方 本社 3F／Teams"></div></div>' +
+      '<div class="cmt-addr-row" id="cmtAddr" hidden></div>' +
       '<div class="cal-form-row"><label class="cal-form-label" for="cmtAtt">当社の出席者 <span class="cal-optional">任意</span></label><input type="text" id="cmtAtt" class="cal-form-input" maxlength="200" placeholder="例：山田・佐藤"></div>' +
       '<div class="cal-form-row"><label class="cal-form-label" for="cmtNote">メモ <span class="cal-optional">任意・聞きたいこと、持っていくものなど</span></label><textarea id="cmtNote" class="cal-form-textarea" rows="3"></textarea></div>' +
       '<div class="cmt-recs" id="cmtRecs" hidden></div>' +
@@ -154,6 +199,8 @@
     m.addEventListener('mousedown', e => { m._downOut = e.target === m; });
     m.addEventListener('click', e => { if (e.target === m && m._downOut) close(); });
     m.querySelector('#cmtForm').addEventListener('submit', e => { e.preventDefault(); save(); });
+    m.querySelector('#cmtMethod').addEventListener('change', paintAddr);
+    m.querySelector('#cmtPlace').addEventListener('input', paintAddr);
     return m;
   }
   function paintMs() {
@@ -161,6 +208,7 @@
     el.innerHTML = _draft.masters.map((m, i) => '<span class="cmt-chip">' + '<button type="button" class="cmt-chip-name" data-cmt="master" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '" title="マスター詳細を開く"><span aria-hidden="true">' + (FIELDS[m.field] || FIELDS.customer).icon + '</span>' + esc(m.name) + '</button>' +
       '<button type="button" class="cmt-x" data-cmt="msrm" data-i="' + i + '" aria-label="' + esc(m.name) + ' を外す" title="外す">✕</button></span>').join('') +
       '<button type="button" class="cmt-add" data-cmt="pick">＋ ' + (_draft.masters.length ? '足す' : 'マスターから選ぶ') + '</button>';
+    paintAddr();
   }
   function paintRecs() {
     const el = document.getElementById('cmtRecs'); if (!el || !_draft) return;

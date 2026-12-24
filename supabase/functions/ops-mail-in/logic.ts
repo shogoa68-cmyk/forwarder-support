@@ -18,6 +18,41 @@ export const MAX_QUOTED_CHARS = 30000;
 export const ATTACH_DAYS = 7;
 // 1 回の呼び出しで消す（古い添付を持つ）メールの数の上限
 export const PURGE_BATCH = 50;
+// 🚚 札つきの書類を「移し替えた」にしてから、アプリのファイルを消すまでの日数（札・移し先・移した人の記録は残す・2026-12）
+export const MOVED_DAYS = 7;
+
+// 📌 札を付けた添付（表 ops_mail_docs・2026-12）は ATTACH_DAYS を過ぎても消さない。
+//   rows＝期限を過ぎてまだ片付けていないメール（{id, mail}）、kept＝残す添付の「id:位置」の集まり。
+//   返すもの：消すファイルの置き場（paths）と、メールごとの直し（mail＝消した添付に gone:1 を付けた mail。残す添付が無ければ null）。
+//   どのメールも files_gone=true にする（画面は「files_gone で、札が無い添付」を消えたものとして出す）
+export function planPurge(rows: any[], kept: Set<string>): { paths: string[]; ups: { id: string; mail: any | null }[] } {
+  const paths: string[] = [], ups: { id: string; mail: any | null }[] = [];
+  for (const r of rows || []) {
+    if (!r || !r.id) continue;
+    const fs = r.mail && Array.isArray(r.mail.files) ? r.mail.files : [];
+    const keepI = (f: any, i: number) => !!f && typeof f === 'object' && !f.gone && kept.has(r.id + ':' + i);
+    const anyKeep = fs.some(keepI);
+    const nf = fs.map((f: any, i: number) => {
+      if (!f || typeof f !== 'object' || keepI(f, i)) return f;
+      if (f.p && !f.gone) paths.push(String(f.p));
+      return anyKeep ? Object.assign({}, f, { gone: 1 }) : f;
+    });
+    ups.push({ id: r.id, mail: anyKeep ? Object.assign({}, r.mail, { files: nf }) : null });
+  }
+  return { paths, ups };
+}
+// 札を外した添付（removed_at のある行）：消すファイルの置き場と、gone:1 を付けた mail を返す（置き場は mail.files のものだけを使う）
+export function planUnkeep(row: any, idxs: number[]): { paths: string[]; mail: any | null } {
+  const fs = row && row.mail && Array.isArray(row.mail.files) ? row.mail.files : null;
+  if (!fs) return { paths: [], mail: null };
+  const paths: string[] = [];
+  const nf = fs.map((f: any, i: number) => {
+    if (!f || typeof f !== 'object' || !idxs.includes(i) || f.gone) return f;
+    if (f.p) paths.push(String(f.p));
+    return Object.assign({}, f, { gone: 1 });
+  });
+  return { paths, mail: Object.assign({}, row.mail, { files: nf }) };
+}
 
 // 貼り付けで混ざりがちな前後の空白・引用符を取り除く（秘密の文字用）
 export function cleanSecret(v: unknown): string {

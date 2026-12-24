@@ -22,6 +22,8 @@
     // 基本情報
     const top = document.createElement('div'); top.className = 'mt-basic';
     basic.forEach(e => top.appendChild(e));
+    // 🤝 お互いさま（2026-12・js/reciprocity.js）：お客様としてもサブコンとしても見積に出てくる会社だけ、もらった仕事と出した仕事のつり合いを出す
+    if (typeof window.rcpMount === 'function') { const rb = document.createElement('div'); rb.className = 'rcp-md'; rb.hidden = true; top.appendChild(rb); window.rcpMount(rb, modal.dataset.mtField, modal.dataset.mtValue || ''); }
     // タブ
     const bar = document.createElement('div'); bar.className = 'mt-tabs'; bar.setAttribute('role', 'tablist');
     const panels = {};

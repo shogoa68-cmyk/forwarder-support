@@ -102,3 +102,24 @@
 @media (max-width: 600px) { .cal-qa-add { min-height: 44px; } }
 .cmt-btns .cmt-del { color: #a8382c; border-color: #e3b9b3; }
 .cmt-btns .cmt-del:hover { background: #fdeceb; }
+
+/* 訪問の予定：つないだ会社の住所のカード（押すと地図アプリ・2026-12） */
+.cmt-addrs { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.cmt-addr { display: flex; flex-direction: column; gap: 2px; }
+.cmt-addr-main {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 52px; box-sizing: border-box;
+  border: 1px solid #b9d7dc; border-radius: 10px; background: #f3fafb; color: #1f2d3a; text-decoration: none;
+}
+.cmt-addr-main:hover, .cmt-addr-main:focus-visible { background: #e3f2f4; border-color: #1f7d8c; }
+.cmt-addr-pin { font-size: 20px; flex: 0 0 auto; }
+.cmt-addr-txt { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.4; }
+.cmt-addr-txt b { font-size: 12px; color: #17525c; }
+.cmt-addr-txt span { overflow-wrap: anywhere; }
+.cmt-addr-go { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: #1f7d8c; white-space: nowrap; }
+.cmt-addr-apple { align-self: flex-end; font-size: 11.5px; color: #1f7d8c; padding: 2px 4px; }
+.cmt-addr-none { margin-top: 8px; font-size: 12px; color: #8a5300; background: #fff6e6; border-radius: 6px; padding: 6px 10px; }
+.cmt-addr-row .cmt-addrs, .cmt-addr-row .cmt-addr-none { margin-top: 0; }
+@media (max-width: 600px) {
+  .cmt-addr-main { flex-wrap: wrap; }
+  .cmt-addr-go { flex-basis: 100%; text-align: right; }
+}
