@@ -2147,6 +2147,7 @@
     const c = client(); if (!c || CHC.loading || CHC.missing || (!force && Date.now() - CHC.at < 120000)) return;
     CHC.loading = true;
     try {
+      if (window.OpsRally) window.OpsRally.load(force);
       const { data, error } = await c.from('ops_chat').select('target').limit(10000);
       if (error) { if (isMissingRel(error)) CHC.missing = true; }
       else { const m = new Map(); (data || []).forEach(r => { if (r && r.target) m.set(r.target, (m.get(r.target) || 0) + 1); }); CHC.map = m; }
@@ -2155,13 +2156,16 @@
     CHC.loading = false;
     if (CHC.map.size) renderTab();
   }
+  // 🔁 メールのラリー数（ops-rally.js・2026-12 案件の重みの目安）：チャットの数と一緒に読み、読み終わったら描き直す
+  const rallyHtml = x => (window.OpsRally && x && x.key ? window.OpsRally.chipHtml(x.key) : '');
+  { let tm = null; document.addEventListener('opsrally', () => { clearTimeout(tm); tm = setTimeout(() => { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest && a.closest('#tab-ops')) return; renderTab(true); }, 200); }); }
   const chatN = x => (x && x.key && CHC.map.get(x.key)) || 0;
   // 一覧の行：押すとチャットの画面がすぐ開く札（メールもチャットも無い案件には出さない）
   // 📝 書きかけのメールの下書きがある案件（ops-mail-drafts.js・ほかの端末で書いたものも・2026-12）
   const draftHas = t => !!t && !!window.OpsMailDrafts && window.OpsMailDrafts.has(t);
   function chatChipHtml(x) {
     const n = chatN(x), dr = draftHas(x && x.key); if (!n && !dr) return '';
-    return '<button type="button" class="opt-chat' + (dr ? ' has-draft' : '') + '" data-omc="open" data-t="' + esc(x.key) + '" data-title="' + esc((x.title || '') + (portsText(x) ? ' ・ ⚓ ' + portsText(x) : '')) + '" title="この案件のメールとチャットを開く' + (n ? '（' + n + ' 件）' : '') + (dr ? '・書きかけのメールの下書きがあります' : '') + '">💬 チャット' + (n ? ' ' + n : '') + (dr ? '<span class="opt-chat-dr">📝 下書き</span>' : '') + '</button>';
+    return '<button type="button" class="opt-chat' + (dr ? ' has-draft' : '') + '" data-omc="open" data-t="' + esc(x.key) + '" data-title="' + esc((x.title || '') + (portsText(x) ? ' ・ ⚓ ' + portsText(x) : '')) + '" title="この案件のメールとチャットを開く' + (n ? '（' + n + ' 件）' : '') + (dr ? '・書きかけのメールの下書きがあります' : '') + '">💬 チャット' + (n ? ' ' + n : '') + (dr ? '<span class="opt-chat-dr">📝 下書き</span>' : '') + '</button>' + rallyHtml(x);
   }
   { let tm = null; document.addEventListener('opsmaildrafts', () => { clearTimeout(tm); tm = setTimeout(() => { const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest && a.closest('#tab-ops')) return; renderTab(true); }, 400); }); }
   window.opsChatCountReload = () => chatCountLoad(true);   // 試験・新しいメールのあと
