@@ -879,9 +879,22 @@
       '<input type="date" class="opm-due" data-i="' + i + '" value="' + esc(x.due || '') + '" aria-label="' + esc(x.l) + 'の期限"></label>' : '';
     return '<li class="opm-tlc' + (x.d ? ' is-done' : '') + (sm.next === x ? ' is-next' : '') + (open ? ' is-open' : '') + (k ? ' is-k-' + k : '') + (und ? ' is-und' : '') + (blockedBy(st, x) ? ' is-blocked' : '') + '" data-i="' + i + '">' +
       '<div class="opm-tlc-h"><button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + !!x.d + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '">' + (x.d ? '✓' : '') + '</button>' +
-      '<button type="button" class="opm-tlc-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="作業カード（やり方・担当・やりとり・リンク・添付）を開く">' + (sm.next === x ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' + due + '</div>' +
+      '<button type="button" class="opm-tlc-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="作業カード（やり方・担当・やりとり・リンク・添付）を開く">' + (sm.next === x ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' + due + tlMenuHtml(x, i, ro, open) + '</div>' +
       (tags.length ? '<div class="opm-tlc-tags">' + tags.join('') + '</div>' : '') + body +
       (x.d ? '' : stepMeta(x, st).replace('class="opm-meta"', 'class="opm-meta opm-tlc-meta"')) + '</li>';
+  }
+  // 時間の線の作業の［⋯］（2026-12・ユーザー「タイムラインから作業カードの削除ができない」）：表の［⋯］から並べ替え（上へ・下へ）を除いたもの
+  function tlMenuHtml(x, i, ro, open) {
+    const it = (opm, txt, cls) => '<button type="button" role="menuitem"' + (cls ? ' class="' + cls + '"' : '') + ' data-opm="' + opm + '" data-i="' + i + '">' + txt + '</button>';
+    return '<div class="opm-step-more opm-tlc-more"><button type="button" class="opm-more-b" data-opm="menu" aria-haspopup="menu" aria-expanded="false" aria-label="この作業の操作" title="この作業の操作">⋯</button>' +
+      '<div class="opm-menu" role="menu" hidden>' +
+        '<button type="button" role="menuitem" data-opm="card" data-id="' + esc(x.id) + '">' + (open ? '詳細を閉じる' : '詳細を開く') + '</button>' +
+        (ro ? '' : it('rename', '名前を変える') +
+          (x.d ? '' : (x.due ? it('dueclear', '期限を消す（日付なしにする）') : '')) +
+          it('whofocus', '担当を変える') +
+          (x.core ? '<button type="button" role="menuitem" data-opm="core" data-i="' + i + '" data-v="0">🏐 コアポイントを外す</button>' : '') +
+          it('dup', '複製する') + it('del', '削除', 'is-danger')) +
+      '</div></div>';
   }
   function tlDlHtml(st, k, today) {
     const x = dlOf(st)[k], stt = dlState(st, x, today), g = gateOf(st), L = (st.s || []).filter(s => s.dk === x.id);
@@ -1375,8 +1388,8 @@
   }
   function rename(i) {
     if (readOnly()) return;
-    const li = $('opmBody').querySelector('.opm-step[data-i="' + i + '"]'); const x = _cur.st.s[i]; if (!li || !x) return;
-    const span = li.querySelector('.opm-step-l');
+    const li = $('opmBody').querySelector('.opm-step[data-i="' + i + '"], .opm-tlc[data-i="' + i + '"]'); const x = _cur.st.s[i]; if (!li || !x) return;
+    const span = li.querySelector('.opm-step-l, .opm-tlc-l');
     const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'opm-rename'; inp.maxLength = 60; inp.value = x.l;
     span.replaceWith(inp); inp.focus(); inp.select();
     let done = false;

@@ -75,7 +75,7 @@
   .opm-tl-date b { font-size: 12px; }
   .opm-tlc-tags, .opm-tlc-how, .opm-tlc-meta { margin-left: 0; }
   .opm-tlc-h { flex-wrap: wrap; row-gap: 4px; }
-  .opm-tlc-l { flex: 1 1 calc(100% - 60px); }
+  .opm-tlc-l { flex: 1 1 calc(100% - 112px); }
   .opm-tlc-due { order: 3; margin-left: 52px; }
   .opm-tl-row.is-top .opm-tl-date b { font-size: 11px; white-space: nowrap; }
   .opm-vsw-b { min-height: 36px; }
@@ -92,3 +92,7 @@
 .ops-ball.is-gate, .opm-ball-ph.is-gate { background: #fff4e0; border-color: #f0c48a; color: #8a4b00; }
 /* 済んだ作業のチェック欄は緑で ✓（表の .opm-step.is-done と同じ見た目・2026-12） */
 .opm-tlc.is-done .opm-chk { border-color: #2e9e5b; background: #2e9e5b; color: #fff; }
+/* 時間の線の作業の［⋯］（削除・名前を変える・複製など・2026-12） */
+.opm-tlc-more { flex: 0 0 auto; }
+.opm-tlc-h .opm-rename { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 600px) { .opm-tlc-more { order: 2; } }

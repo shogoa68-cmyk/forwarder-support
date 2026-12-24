@@ -172,6 +172,18 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
   ok('表の［⋯］に「コアポイントにする」は出さない（関所に置き換え）', await p.evaluate(() => !/コアポイントにする/.test(document.getElementById('opmBody').innerHTML)));
   await click(p, '#opmModal .opm-vsw-b[data-v="tl"]'); await p.waitForTimeout(300);
+  // 時間の線の［⋯］：名前を変える・削除（2026-12）
+  const ri = await tlIdx(/コンテナの写真をもらう/);
+  ok('作業の箱に［⋯］（名前を変える・担当・複製・削除。上へ／下へは無い）', await p.evaluate(i => { const m = document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-tlc-more .opm-menu'); const t = m ? [...m.querySelectorAll('button')].map(b => b.textContent) : []; return t.includes('名前を変える') && t.includes('担当を変える') && t.includes('複製する') && t.includes('削除') && !t.includes('上へ'); }, ri));
+  await p.evaluate(i => { document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-tlc-more [data-opm="menu"]').click(); }, ri); await p.waitForTimeout(150);
+  ok('［⋯］を押すとメニューが開く', await p.evaluate(i => !document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-tlc-more .opm-menu').hidden, ri));
+  await p.evaluate(i => { document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] [data-opm="rename"]').click(); }, ri); await p.waitForTimeout(200);
+  await p.evaluate(() => { const i = document.querySelector('#opmModal .opm-tlc .opm-rename'); i.value = '写真を受け取る'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await p.waitForTimeout(500);
+  ok('「名前を変える」でその場で直せる（保存される）', await p.evaluate(() => JSON.parse(window.__db.quote_presets.find(x => x.id === 'B1').data.fields['qf-ops']).s.some(s => s.l === '写真を受け取る')));
+  const di = await tlIdx(/写真を受け取る/);
+  await p.evaluate(i => { document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] [data-opm="del"]').click(); }, di); await p.waitForTimeout(300);
+  await p.evaluate(() => { const b = document.querySelector('.confirm-overlay .confirm-actions .btn-danger, .confirm-overlay .confirm-actions .btn-primary'); b && b.click(); }); await p.waitForTimeout(600);
+  ok('「削除」で確かめてから消える（保存からも消える）', await p.evaluate(() => !JSON.parse(window.__db.quote_presets.find(x => x.id === 'B1').data.fields['qf-ops']).s.some(s => s.l === '写真を受け取る') && ![...document.querySelectorAll('#opmModal .opm-tlc-l')].some(b => /写真を受け取る/.test(b.textContent))));
   if (process.env.SHOT) { await p.evaluate(() => { document.getElementById('opmBody').scrollTop = 0; }); await p.waitForTimeout(200); await p.locator('#opmModal .opm-box').screenshot({ path: process.env.SHOT }); }
   // 表に切り替え・覚える
   await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
