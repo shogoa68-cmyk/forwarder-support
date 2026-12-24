@@ -86,3 +86,13 @@
 .nql-qi-b button { min-height: 30px; padding: 0 10px; border: 1px solid #c8d0da; border-radius: 6px; background: #fff; color: inherit; font: inherit; font-size: var(--text-xs, 12px); cursor: pointer; }
 @media (pointer: coarse) { .nql-add, .nql-cand, .nql-chip, .nql-qi-b button { min-height: 44px; } .nql-x { min-width: 40px; min-height: 40px; } }
 @media print { .nql, .nql-pick { display: none !important; } }
+
+/* 🤖 自動のタグ（js/master-autotags.js）：マスター詳細のタグ欄の下・会社のニュースタブの候補の上 */
+.mat-slot { flex-basis: 100%; width: 100%; }
+.mat-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; }
+.mat-lbl { font-size: 12px; color: #4a5d72; font-weight: 600; margin-right: 2px; cursor: help; }
+.mat-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 9px; border: 1px dashed #8aa4bf; border-radius: 999px; background: #f3f7fb; color: #23405e; font-size: 12px; line-height: 1.6; cursor: help; }
+.mat-chip button { border: 0; background: transparent; color: #6b7f94; cursor: pointer; font-size: 12px; padding: 0 4px; min-width: 22px; min-height: 22px; border-radius: 999px; }
+.mat-chip button:hover { background: #dfe8f2; color: #1c3550; }
+.mn-cands .mat-row { margin: 4px 0 8px; }
+@media (max-width: 600px) { .mat-chip button { min-width: 32px; min-height: 32px; } }

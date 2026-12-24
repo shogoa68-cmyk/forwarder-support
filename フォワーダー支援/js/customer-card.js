@@ -218,6 +218,8 @@
       if (cts.length) mrows.push(['担当者', cts.slice(0, 4).map(c => esc(c.name) + (c.dept ? ` <small>${esc(c.dept)}</small>` : '')).join('、') + (cts.length > 4 ? ` ほか ${cts.length - 4} 名` : '')]);
       const tags = Array.isArray(det.tags) ? det.tags : [];
       if (tags.length) mrows.push(['タグ', tags.map(t => `<span class="ccd-chip">${esc(t)}</span>`).join('')]);
+      // 🤖 自動のタグ（js/master-autotags.js・あとから入れる。見るだけ・外すのはマスターの詳細で）
+      if (window.MAT) mrows.push(['🤖 自動のタグ', `<span class="ccd-mat" data-name="${esc(d.canon)}">…</span>`]);
     }
     const mbody = d.rec ? (mrows.length ? '<dl class="ccd-dl">' + mrows.map(r => `<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('') + '</dl>' : '<p class="ccd-none">詳細はまだ入っていません。</p>')
       : (d.state === 'none' && typeof window.statsOpenRegister === 'function' ? `<p class="ccd-none">マスターに未登録です。 <button type="button" class="ccd-btn" data-ccd="register">＋ マスター登録</button></p>` : '<p class="ccd-none">マスターに未登録です。</p>');
@@ -243,6 +245,13 @@
     }
     h += '<p class="ccd-note">数字はチーム共有の案件（全期間）から数えています。受注率＝受注 ÷ 提示した案件（提示済み・提出済み・ヨコヨコ提示・受注・失注）。総合の点数は付けていません。</p>';
     box.innerHTML = h;
+    const mat = box.querySelector('.ccd-mat');
+    if (mat && window.MAT) window.MAT.collect('customer', mat.dataset.name).then(list => {
+      const auto = (list || []).filter(x => x.auto);
+      const dd = mat.closest('dd'), dt = dd && dd.previousElementSibling;
+      if (!auto.length) { if (dd) dd.remove(); if (dt) dt.remove(); return; }
+      mat.innerHTML = auto.map(x => `<span class="ccd-chip" title="${esc(x.src)}">${(window.MAT.KIND_IC[x.kind] || '')} ${esc(x.t)}</span>`).join('');
+    }).catch(() => { });
     const foot = document.getElementById('ccdFoot');
     if (foot) foot.innerHTML = (typeof window.salesKitOpen === 'function' ? '<button type="button" class="ccd-btn" data-ccd="sales" title="このお客様の営業資料（お客様に渡す版・社内の商談準備版）を作る">📄 営業資料を作る</button>' : '') + (d.rec && typeof window.mdShowDetailPopup === 'function' ? '<button type="button" class="ccd-btn" data-ccd="detail">📇 マスターの詳細</button>' : '') +
       (typeof window.statsJumpToMaster === 'function' && d.rec ? '<button type="button" class="ccd-btn" data-ccd="master">🗂 マスター管理で開く</button>' : '') +
