@@ -106,3 +106,43 @@
 .opw-ctn-dl { color: var(--text-md, #475467); }
 .opw-ctn-dl.is-near { color: #b54708; font-weight: 700; }
 .opw-ctn-dl.is-over { color: #b42318; font-weight: 800; }
+
+/* ✉ メールで共有されたリンク・🔖 BOOKMARK へ（2026-12・ops-progress.js wsMlHtml／wsBmBtnHtml） */
+@media (min-width: 601px) {
+  .opw-l { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; grid-template-areas: "k a s b r x" "k h s b r x"; }
+}
+@media (max-width: 600px) {
+  .opw-l { grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "k b r x" "a b r x" "h b r x" "s s s s"; }
+}
+.opw-l.opw-ml, .opw-l.is-edit { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: none; }
+.opw-l > .opw-bm, .opw-l > .opw-bm-done { grid-area: b; }
+.opw-bm-done { font-size: 11px; font-weight: 700; color: #1d6b45; white-space: nowrap; }
+.opw-ml-from { color: var(--primary, #2b5d8a); font-weight: 700; }
+.opw-ml-box { margin-top: 10px; padding: 10px 10px 6px; border: 1px dashed var(--border-md, #c8cfd9); border-radius: 8px; background: var(--bg-soft, #f7f9fb); }
+.opw-ml-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 4px; }
+.opw-ml-h b { font-size: 13.5px; }
+.opw-ml-h small { flex: 1 1 200px; font-size: 11.5px; color: var(--text-muted, #667085); }
+.opw-ml-n { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--primary, #2b5d8a); color: #fff; font-size: 11px; text-align: center; }
+.opw-ml-re { font-size: 15px; }
+.opw-l.opw-ml { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 8px 0; }
+.opw-l.opw-ml > .opw-a { flex: 1 1 0; min-width: 0; }
+.opw-ml-path { margin-left: 4px; font-weight: 400; color: var(--text-muted, #667085); font-size: 12px; }
+.opw-ml-meta { flex: 1 1 200px; min-width: 0; font-size: 11.5px; color: var(--text-muted, #667085); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opw-ml-acts { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.opw-ml-why { padding: 1px 6px; border-radius: 4px; background: #f2f4f7; color: #667085; font-size: 11px; white-space: nowrap; }
+.opw-l.opw-ml.is-noise { opacity: .78; }
+.opw-l.opw-ml.is-edit > .opw-ml-ren { flex: 1 1 180px; }
+.opw-l.opw-ml.is-edit > .opw-ml-meta { flex-basis: 100%; }
+.opw-ml-kd { max-width: 140px; }
+.opw-ml-foot { margin: 6px 0 2px; font-size: 12px; }
+.opw-ml-ren, .opw-ml-kd { min-height: 36px; padding: 0 10px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 6px; background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; font-size: 14px; }
+@media (max-width: 600px) {
+  .opw-ml-meta { flex-basis: 100%; white-space: normal; }
+  .opw-ml-acts { flex: 1 0 100%; }
+  .opw-ml-keep { flex: 1 1 auto; min-height: 40px; }
+  .opw-ml-acts .opw-x { width: 40px; height: 40px; }
+}
+@media (min-width: 601px) {
+  .opw-l.opw-ml > .opw-ml-meta { order: 2; flex-basis: 100%; }   /* 1 行目＝種類・リンク・ボタン／2 行目＝だれのメールか */
+  .opw-l.opw-ml > .opw-ml-acts { order: 1; }
+}
