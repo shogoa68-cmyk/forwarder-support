@@ -57,6 +57,8 @@
   }
   // 回答スピード：依頼受信（日付＋任意の時刻）から初回の提示までの日数・時間を表示する。提示前は経過日数
   function respInfo() {
+    // 旧フォーマットの見積書から取り込んだ見積は、受信日も提示日も見積書の発行日なので出さない（stats.js _respOf と同じ）
+    if (/旧フォーマット取込/.test($('qf-tags-data')?.value || '')) return null;
     const r = $('qf-received')?.value || ''; if (!r) return null;
     const t = $('qf-recv-time')?.value || '';
     const start = new Date(r + 'T' + (t || '00:00') + ':00');

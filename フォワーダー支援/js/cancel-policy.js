@@ -174,6 +174,7 @@
           <textarea id="cpolText" class="cpol-text" placeholder="船会社から届いたキャンセル規定の文を貼り付けます（英語のままで大丈夫です）">${esc(S.text)}</textarea>
           <div class="cpol-filebar">
             <label class="cpol-file">📎 PDF・画像を選ぶ<input type="file" id="cpolFile" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" hidden></label>
+            ${S.fileName ? '' : '<span class="fdrop-tip">ドラッグ&ドロップでも入れられます</span>'}
             ${S.fileName ? `<span class="cpol-muted">${esc(S.fileName)}${S.images.length ? `（画像 ${S.images.length} 枚）` : '（文を取り出しました）'} <button type="button" class="cpol-x" data-a="clearfile" title="外す">✕</button></span>` : ''}
           </div>
           <label class="cpol-lbl">原文の場所（URL・あれば）<input id="cpolUrl" class="cpol-in" value="${esc(S.url)}" placeholder="https://…"></label>
@@ -385,6 +386,12 @@
   }
 
   window.cpolLoad = load;
+  // PDF・画像をこの窓にドラッグ&ドロップしても読み込む（js/file-drop.js）。要約している間は受けない
+  (window.fileDropZones = window.fileDropZones || []).push({
+    sel: '#cpolModal.open', box: '.cpol-box', kinds: ['pdf', 'image'], label: 'ここに PDF・画像を落とすと読み込みます',
+    ok: () => !!S && !S.busy,
+    onFile: (f) => pickFile(f),
+  });
   window.cpolTileHtml = tileHtml;
   window.cpolPopHtml = popHtml;
   window.cpolOpenEditor = openEditor;

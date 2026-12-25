@@ -335,6 +335,12 @@
     if (window.quoteShowToast) quoteShowToast('📋 ' + n + ' 件の荷姿明細を追加しました', 'success');
   }
 
+  // PDF をこの窓にドラッグ&ドロップしても読み込む（js/file-drop.js）
+  (window.fileDropZones = window.fileDropZones || []).push({
+    sel: '#packingImportModal.open', box: '#packingImportBox', kinds: ['pdf'], label: 'ここに PDF を落とすと荷姿・貨物明細を読み取ります',
+    onFile: (f) => pkiHandlePdfFile(f),
+  });
+
   Object.assign(window, {
     openPackingImport, closePackingImport, pkiParse, pkiHandlePdfFile, pkiExtractPdfLines, pkiOnColMapChange, pkiToggleAll, pkiToggleEntry, pkiUpdateEntry, pkiInsertRows,
   });

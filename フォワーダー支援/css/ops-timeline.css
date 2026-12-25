@@ -1,0 +1,117 @@
+/* 🗺 時間の線（2026-12・js/quote/ops-progress.js tlHtml）：チェックリストの作業を、締め切りと一緒に日付の順の縦の線に並べる */
+.opm-steps-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.opm-steps-h .opm-sec-h { flex: 1 1 auto; }
+.opm-vsw { display: inline-flex; border: 1px solid #9fb3c8; border-radius: 8px; overflow: hidden; flex: 0 0 auto; }
+.opm-vsw-b { border: 0; background: #fff; color: #2f4b66; font: inherit; font-size: 12px; font-weight: 600; padding: 5px 10px; cursor: pointer; min-height: 30px; }
+.opm-vsw-b + .opm-vsw-b { border-left: 1px solid #9fb3c8; }
+.opm-vsw-b.is-on { background: #2f5d8a; color: #fff; }
+.opm-tl { list-style: none; margin: 6px 0 8px; padding: 0; }
+.opm-tl-row { display: grid; grid-template-columns: 64px 22px minmax(0, 1fr); column-gap: 8px; position: relative; }
+.opm-tl-row::before { content: ""; position: absolute; left: calc(64px + 8px + 10px); top: 0; bottom: 0; width: 2px; background: #c5d2df; }
+.opm-tl-row:first-child::before { top: 14px; }
+.opm-tl-row:last-child::before { bottom: auto; height: 14px; }
+.opm-tl-date { text-align: right; padding-top: 6px; line-height: 1.25; }
+.opm-tl-date b { display: block; font-size: 13px; }
+.opm-tl-date small { display: block; font-size: 11px; color: #6b7a89; }
+.opm-tl-dot { position: relative; z-index: 1; width: 16px; height: 16px; margin: 8px 0 0 3px; border-radius: 50%; background: #fff; border: 3px solid #2f5d8a;
+  font-size: 9px; line-height: 10px; text-align: center; color: #fff; box-sizing: border-box; }
+.opm-tl-row.is-met .opm-tl-dot { background: #2f8a5a; border-color: #2f8a5a; }
+.opm-tl-row.is-over .opm-tl-dot { border-color: #c0392b; }
+.opm-tl-row.is-over .opm-tl-date small { color: #c0392b; font-weight: 600; }
+.opm-tl-row.is-today .opm-tl-dot, .opm-tl-row.is-now .opm-tl-dot { border-color: #e07b00; box-shadow: 0 0 0 4px #ffe2bd; }
+.opm-tl-row.is-top .opm-tl-dot { border-style: dashed; border-color: #9fb3c8; }
+.opm-tl-row.is-now .opm-tl-date, .opm-tl-now { color: #e07b00; font-weight: 700; }
+.opm-tl-now { display: block; padding: 7px 0 8px; font-size: 12px; }
+.opm-tl-body { min-width: 0; padding-bottom: 10px; }
+.opm-tl-cap { margin: 6px 0 4px; font-size: 12px; color: #6b7a89; }
+.opm-tl-items { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.opm-tld-b { width: 100%; text-align: left; border: 0; border-left: 5px solid #2f5d8a; border-radius: 8px; background: #eaf1f8; padding: 7px 10px; font: inherit; cursor: pointer;
+  display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; color: #1d2733; }
+.opm-tld-l { font-weight: 700; }
+.opm-tld-s { font-size: 11px; color: #5d6b7a; }
+.opm-tld.is-met .opm-tld-b { background: #e8f5ee; border-left-color: #2f8a5a; }
+.opm-tld.is-over .opm-tld-b { background: #fdecea; border-left-color: #c0392b; }
+.opm-tld.is-soon .opm-tld-b { background: #fff4e0; border-left-color: #e07b00; }
+.opm-tld.is-none .opm-tld-b { background: #f4f6f8; border-left-color: #9fb3c8; border-left-style: dashed; }
+.opm-tlc { border: 1px solid #cfd8e3; border-radius: 10px; background: #fff; padding: 7px 10px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.opm-tlc.is-next { border-color: #e9a23b; box-shadow: inset 3px 0 0 #e9a23b; background: #fffaf2; }
+.opm-tlc.is-open { border-color: #2f5d8a; box-shadow: 0 0 0 2px rgba(47,93,138,.25); }
+.opm-tlc.is-done { background: #fafbfc; }
+.opm-tlc.is-done .opm-tlc-l { color: #6b7a89; text-decoration: line-through; text-decoration-color: #b5c0cb; }
+.opm-tlc.is-und { border-style: dashed; }
+.opm-tlc.is-blocked { opacity: .75; }
+.opm-tlc-h { display: flex; align-items: center; gap: 8px; }
+.opm-tlc-h .opm-chk { flex: 0 0 auto; }
+.opm-tlc-l { flex: 1 1 auto; min-width: 0; text-align: left; border: 0; background: none; padding: 2px 0; font: inherit; font-weight: 700; color: #1d2733; cursor: pointer; overflow-wrap: anywhere; }
+.opm-tlc-l:hover { text-decoration: underline; }
+.opm-tlc-due { position: relative; flex: 0 0 auto; font-size: 12px; color: #2f5d8a; border: 1px solid #c5d2df; border-radius: 6px; padding: 2px 7px; cursor: pointer; white-space: nowrap; }
+.opm-tlc-due.is-empty { border-style: dashed; color: #6b7a89; }
+.opm-tlc-due input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.opm-tlc-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 0 34px; }
+.opm-tlt { font-size: 11px; border: 1px solid #d4dce5; border-radius: 999px; padding: 1px 8px; background: #f7f9fb; color: #4d5c6b; white-space: nowrap; }
+.opm-tlt.is-cu { color: #8a4b00; border-color: #f0c48a; background: #fff4e5; }
+.opm-tlt.is-sv { color: #6a3d99; border-color: #c9b1e6; background: #f6f0fd; }
+.opm-tlt.is-irr { color: #a33; border-color: #f0b3b3; background: #fff0f0; }
+.opm-tlt.is-who { color: #2f5d8a; border-color: #9fb3c8; background: #f1f6fb; }
+.opm-tlt.is-ok { color: #2f8a5a; border-color: #9fd3b5; background: #ecf8f1; }
+.opm-tlt.is-und { border-style: dashed; color: #6b7a89; }
+.opm-tlc-how { margin: 6px 0 0 34px; padding: 6px 8px; border-radius: 6px; background: #f1f8f3; font-size: 12px; line-height: 1.55; }
+.opm-tlc-hs { margin: 0; display: flex; flex-direction: column; }
+.opm-tlc-hs b { color: #2f8a5a; font-size: 11px; }
+.opm-tlc-hs small { color: #6b7a89; }
+.opm-tlc-hn { margin: 4px 0 0; color: #8a4b00; background: #fff3e0; border-radius: 4px; padding: 2px 6px; }
+.opm-tlc-meta { margin: 4px 0 0 34px; }
+.opm-tl-ins { margin-top: 6px; border: 1px dashed #c5d2df; background: none; color: #6b7a89; border-radius: 8px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.opm-tl-ins:hover { color: #2f5d8a; border-color: #2f5d8a; }
+@media (hover: hover) and (pointer: fine) {
+  .opm-tl-ins { opacity: 0; transition: opacity .15s; }
+  .opm-tl-row:hover .opm-tl-ins, .opm-tl-ins:focus-visible { opacity: 1; }
+}
+.opm-tl-hint { font-size: 12px; color: #6b7a89; margin: 4px 0; }
+.opm-add-due { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #2f5d8a; background: #eaf1f8; border-radius: 999px; padding: 2px 8px; margin-right: 6px; }
+@media (max-width: 600px) {
+  .opm-tl-row { grid-template-columns: 44px 22px minmax(0, 1fr); column-gap: 4px; }
+  .opm-tl-row::before { left: calc(44px + 4px + 10px); }
+  .opm-tl-date b { font-size: 12px; }
+  .opm-tlc-tags, .opm-tlc-how, .opm-tlc-meta { margin-left: 0; }
+  .opm-tlc-h { flex-wrap: wrap; row-gap: 4px; }
+  .opm-tlc-l { flex: 1 1 calc(100% - 112px); }
+  .opm-tlc-due { order: 3; margin-left: 52px; }
+  .opm-tl-row.is-top .opm-tl-date b { font-size: 11px; white-space: nowrap; }
+  .opm-vsw-b { min-height: 36px; }
+}
+/* 予定と作業をひとつに（2026-12）：見出しの右の［⤢ 図］［締め切りの編集］・COLINS／AI の日付の知らせ */
+.opm-tl-acts { font-size: 12px; flex: 0 0 auto; }
+.opm-tl-notes { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 4px 0 2px; }
+/* ⛩ 締め切りの関所（2026-12・🏐 コアポイントの代わり）：つないだ作業が済むまで、後ろの段の作業は止まる */
+.opm-tld-g { font-size: 11px; color: #8a4b00; background: #fff4e0; border: 1px solid #f0c48a; border-radius: 999px; padding: 0 8px; }
+.opm-tld.is-gate-now .opm-tld-b { box-shadow: 0 0 0 2px #f0c48a; }
+.opm-tld.is-gate-now .opm-tld-g { background: #e07b00; color: #fff; border-color: #e07b00; font-weight: 700; }
+.opm-tlt.is-blk { color: #8a4b00; border-color: #f0c48a; background: #fff4e0; }
+.opm-tlc.is-blocked { background: #fafbfc; }
+.ops-ball.is-gate, .opm-ball-ph.is-gate { background: #fff4e0; border-color: #f0c48a; color: #8a4b00; }
+/* 済んだ作業のチェック欄は緑で ✓（表の .opm-step.is-done と同じ見た目・2026-12） */
+.opm-tlc.is-done .opm-chk { border-color: #2e9e5b; background: #2e9e5b; color: #fff; }
+/* 時間の線の作業の［⋯］（削除・名前を変える・複製など・2026-12） */
+.opm-tlc-more { flex: 0 0 auto; }
+.opm-tlc-h .opm-rename { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 600px) { .opm-tlc-more { order: 2; } }
+/* 🗂 記録の札（やりとり・リンク・添付の数・時間の線と表の両方・2026-12） */
+#opmModal .opm-rec { display: inline-flex; gap: 6px; align-items: center; font: inherit; font-size: 11px; font-weight: 600; color: #2f5d8a; background: #eaf1f8; border: 1px solid #9fb3c8;
+  border-radius: 999px; padding: 1px 8px; cursor: pointer; white-space: nowrap; }
+#opmModal .opm-rec:hover { background: #dce8f4; }
+
+/* ⛳ チェックポイントの「前」「後」（2026-12）：前の作業はチェックポイントの上、後の作業は下に、少し右へ寄せて並べる */
+.opm-tld-ins { display: flex; gap: 12px; justify-content: flex-end; padding: 2px 4px 0; }
+.opm-tld-ins .opm-link { font-size: 11px; }
+.opm-tlc.is-bef, .opm-tlc.is-aft { margin-left: 14px; position: relative; }
+.opm-tlc.is-bef::before, .opm-tlc.is-aft::before { content: ''; position: absolute; left: -9px; width: 2px; background: #9fb3c8; }
+.opm-tlc.is-bef::before { top: 50%; bottom: -8px; }
+.opm-tlc.is-aft::before { top: -8px; bottom: 50%; }
+.opm-tlt.is-rel.is-bef { background: #eaf1f8; color: #2f5d8a; }
+.opm-tlt.is-rel.is-aft { background: #f1ecf8; color: #5b3f8a; }
+.opm-add-due.is-dk { background: #eaf1f8; }
+@media (max-width: 600px) {
+  .opm-tlc.is-bef, .opm-tlc.is-aft { margin-left: 8px; }
+  .opm-tld-ins .opm-link { min-height: 32px; }
+}

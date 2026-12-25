@@ -458,7 +458,7 @@
       if (price == null && pct == null) actual = _ATCOST_RE.test(c('price')) || _ATCOST_RE.test(c('amount')) || _ATCOST_RE.test(note) || cond;   // 金額も率も無い「必要時」の行は実費として残す
       if (cond) name = name.replace(_COND_RE, ' ').replace(/[（(]\s*[)）]/g, ' ').replace(/\s+/g, ' ').trim() || name;
       if (actual && price == null) {
-        name = name.replace(_ATCOST_RE, ' ').replace(/\s+/g, ' ').trim() || name;
+        name = name.replace(_ATCOST_PAREN_RE, ' ').replace(_ATCOST_RE, ' ').replace(/\s+/g, ' ').trim() || name;
         note = note.replace(_ATCOST_RE, ' ').replace(/\s+/g, ' ').trim();
       }
       if (cond) note = note.replace(_COND_RE, ' ').replace(/^[\s・,、/]+|[\s・,、/]+$/g, '').replace(/\s+/g, ' ').trim();
@@ -480,12 +480,13 @@
     }
     const dm = String(unit).match(_PRE_SIZE_DIR_RE);   // 単位のセルが「40’/direction」
     if (dm) { unit = dm[1].replace(/\s+/g, '').replace(/’/g, "'"); note = 'per direction' + (note ? ' / ' + note : ''); }
-    name = String(name || '').trim();
+    name = String(name || '').trim().replace(/^[・･●○]\s*(?=\S)/, '');   // 品名の先頭の箇条書きの印は外す
     if (!name || (price == null && !actual && pct == null)) return null;
     return { name, qty: qty ?? 1, unit, ccy: ccy || 'JPY', price, note, _noCcy: !ccy && price != null, actual, cond, pct, pctOf };
   }
   // 金額の代わりに言葉・率が書いてある表の行（2026-12）：実費／必要時（都度）／％
   const _ATCOST_RE = /(?:^|[\s:：(（])(?:実費|at\s*cost|as\s+(?:actual|per\s+actual)|at\s+actual(?:\s+cost)?)(?=$|[\s.。)）,、])/i;
+  const _ATCOST_PAREN_RE = /[（(]\s*(?:実費|at\s*cost|as\s+(?:actual|per\s+actual)|at\s+actual(?:\s+cost)?)\s*[)）]/i;   // 品名の「(実費)」は括弧ごと外す
   const _COND_RE = /[（(]?\s*(?:発生時\/?必要時のみ|必要時のみ|発生時のみ|必要時|発生時|都度|if\s+(?:required|any|necessary|applicable|needed)|as\s+(?:required|needed|necessary)|when\s+(?:required|applicable|necessary)|where\s+applicable)\s*[)）]?/i;
   function _pctOf(s) {
     const t = _fw(String(s || '')).trim();
@@ -859,21 +860,46 @@
   async function icPdfSelected(input) {
     const file = input && input.files && input.files[0];
     if (!file) return;
+    try { await icPdfFile(file, false); } finally { input.value = ''; }
+  }
+  // PDF の文字を取り出して、メール取込の貼る欄に入れて解析する（選ぶボタン・ドラッグ&ドロップ共通）
+  // inBox＝メール取込の画面に直接落としたとき（画面は開き直さない）
+  async function icPdfFile(file, inBox) {
+    if (!file) return;
     const canon = _chooserCanon;
-    try {
+    {
       const fn = window.pkiExtractPdfLines;
       const r = typeof fn === 'function' ? await fn(file) : { error: 'PDFの取り込み機能が読み込まれていません' };
       if (r.error) { if (window.quoteShowToast) quoteShowToast('⚠️ ' + r.error, 'warn', 7000); return; }
-      closeImportChooser();
-      if (canon) eiOpenForSubcon(canon); else openEmailImport();
+      if (!inBox) { closeImportChooser(); if (canon) eiOpenForSubcon(canon); else openEmailImport(); }
       const t = document.getElementById('eiText'); if (!t) return;
       // 表の列は Tab でつなぐ（表として読む解析にそのまま渡せる）
       t.value = r.lines.map(cells => cells.join('\t')).join('\n');
       _srcKind = 'pdf';
       eiParse();
       if (window.quoteShowToast) quoteShowToast('📄 PDFの文字を取り出して解析しました。内容を確認してから挿入してください（表の崩れは文字を直すか、AI整形用プロンプトをお使いください）', 'success', 6000);
-    } finally { input.value = ''; }
+    }
   }
+  // ドラッグ&ドロップ（js/file-drop.js）：
+  //   ① 取り込みの入口に落とす＝PDF は「PDFで取り込む」、画像は「画像を AI で読む」へ
+  //   ② メール取込の「① 貼る」の画面に PDF を落とす＝文字を取り出して貼る欄に入れて解析
+  (window.fileDropZones = window.fileDropZones || []).push({
+    sel: '#importChooser.open', box: '.ic-box', kinds: ['pdf', 'image'], label: 'ここに PDF・画像を落とすと取り込みます',
+    onFile: (f) => {
+      if (window.fileDropKind && window.fileDropKind(f) === 'image') {
+        const canon = _chooserCanon;
+        if (typeof window.aiOcrOpen !== 'function') { if (window.quoteShowToast) quoteShowToast('⚠️ 画像の AI 読み取りの部品が読み込まれていません', 'warn'); return; }
+        closeImportChooser();
+        Promise.resolve(window.aiOcrOpen(canon)).then(() => { if (typeof window.aiOcrLoadFile === 'function') window.aiOcrLoadFile(f); });
+        return;
+      }
+      icPdfFile(f, false);
+    },
+  }, {
+    sel: '#emailImportModal.open', box: '#emailImportBox', kinds: ['pdf'], label: 'ここに PDF を落とすと文字を取り出して解析します',
+    ok: () => { const b = document.getElementById('emailImportBox'); return !!b && b.dataset.eiStep === 'paste'; },
+    onFile: (f) => icPdfFile(f, true),
+  });
 
   // 取り込み画面の貼り付け文・確認画面は、閉じても残る（うっかり閉じても失わないため）。ただし、前の取り込みと「入口」が違う（別のサブコン見出し・通常の取込）か、
   // 前の取り込みを挿入し終えているときは、別のサブコンの名前が入った確認画面が残らないよう、開くときに空にする。

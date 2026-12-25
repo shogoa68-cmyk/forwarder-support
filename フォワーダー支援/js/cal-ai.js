@@ -101,7 +101,7 @@
       '<textarea id="caiText" class="cai-text" rows="9" placeholder="例）弊社は誠に勝手ながら、12月29日（月）〜1月4日（日）を年末年始休業とさせていただきます。&#10;例）2027年1月15日より、アジア→北米航路に GRI USD 300/20GP を適用いたします。&#10;例）CY OPEN 12/3、CY CUT 12/8 12:00、ETD 12/10">' + esc(S.text) + '</textarea>' +
       '<div class="cai-file">' +
         '<label class="cai-btn cai-file-btn">📄 PDF・画像を選ぶ<input type="file" id="caiFile" accept="application/pdf,image/png,image/jpeg,image/webp" hidden></label>' +
-        '<span class="cai-file-name">' + (S.file ? esc(S.file.name) + (S.images.length ? '（画像 ' + S.images.length + ' 枚を送ります）' : '（文字を取り出しました）') + ' <button type="button" class="cai-link" data-cai="unfile">外す</button>' : '文字の入った PDF は、文字を取り出して上の欄に入れます') + '</span>' +
+        '<span class="cai-file-name">' + (S.file ? esc(S.file.name) + (S.images.length ? '（画像 ' + S.images.length + ' 枚を送ります）' : '（文字を取り出しました）') + ' <button type="button" class="cai-link" data-cai="unfile">外す</button>' : '文字の入った PDF は、文字を取り出して上の欄に入れます<span class="fdrop-tip">（ここへドラッグ&ドロップしても読み込めます）</span>') + '</span>' +
       '</div>' +
       (S.ctx === 'cal' ? '<label class="cai-lbl" for="caiFrom">だれからのお知らせ？（任意）</label>' +
         '<input type="text" id="caiFrom" class="cai-in" list="svSuggestions" maxlength="80" value="' + esc(S.from) + '" placeholder="例）〇〇運送（協力会社の休業日・サーチャージの船会社に入ります）">' +
@@ -430,6 +430,12 @@
   }
 
   window.calAiOpen = open;
+  // PDF・画像をこの窓にドラッグ&ドロップしても読み込む（js/file-drop.js）。① 入れる画面のときだけ・読み取り中は受けない
+  (window.fileDropZones = window.fileDropZones || []).push({
+    sel: '#caiModal:not([hidden])', box: '.cai-box', kinds: ['pdf', 'image'], label: 'ここに PDF・画像を落とすと読み込みます',
+    ok: () => !!S && S.step === 'input' && !S.busy,
+    onFile: (f) => pickFile(f),
+  });
   window.calAiClose = close;
   window.calAiState = () => S;   // 試験用
 })();
