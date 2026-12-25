@@ -12,13 +12,20 @@
  *     ・チャットの中に「ここから上が新しいメール」の線（js/quote/ops-mail.js が window.opsNewReadAt を使う）
  *     ・パソコンへの通知：「急ぎだけ」（既定・js/quote/ops-urgent.js）／「新着ぜんぶ」を一覧で選ぶ（この端末）
  *   読み込みは 1 分に 1 回（画面に戻ったときも）。本文・引用は読まない
+ *   📉 通信量を減らす（2026-12・Supabase の転送量が無料枠を超えたため）：
+ *     ・1 分ごとの読み込みは「前回より新しいメール（＋直近 30 分＝AI があとから書く急ぎ・お礼の印を拾う）」だけ。
+ *       直近 7 日ぶんを丸ごと取り直すのは 10 分に 1 回（チームのだれかの［対応した］・案件の移動などを拾う）と、
+ *       一覧を開いたとき・画面に戻ったとき（前の丸ごとから 2 分以上たっていれば）だけ。
+ *     ・画面を見ていない（裏のタブ・最小化）間は 5 分に 1 回、新しい分だけ（🔥 急ぎの通知はほかのタブを見ていても出るように残す）。
+ *     ・🔥 急ぎ（ops-urgent.js）は自分では読まず、ここで読んだメールを使う（window.opsMailRows・'ops:mailrows'）。
+ *       以前は新着と急ぎが別々に 1 分ごとに直近 7 日を丸ごと取り、開きっぱなしのタブで 1 日 数 GB 相当になっていた
  *   📖 最近読んだ（2026-12・ユーザーの選択「見返す一覧＋［未読に戻す］」）：一覧の切り替え［新着 N｜最近読んだ］。
  *     直近 7 日に届いて既読になったメール（自社の人のメールは除く・対応済みは印つき）を新しい順に。［未読に戻す］は
  *     ops_mail_reads に target='!<メールの id>'（その時刻）を書く＝その案件を次に開くまで、そのメールを新着に数える（SQL 不要）
  * ============================================================ */
 (function () {
   'use strict';
-  const DAYS = 7, POLL_MS = 60 * 1000, FIRST_BACK_MS = 2 * 864e5, NOTIFY_WITHIN_MS = 60 * 60 * 1000;
+  const DAYS = 7, POLL_MS = 60 * 1000, HIDDEN_MS = 5 * 60 * 1000, FULL_MS = 10 * 60 * 1000, FULL_ON_OPEN_MS = 2 * 60 * 1000, RECENT_MS = 30 * 60 * 1000, FULL_LIMIT = 1000, FIRST_BACK_MS = 2 * 864e5, NOTIFY_WITHIN_MS = 60 * 60 * 1000;
   const LS_READ = 'opsMailRead_v1', LS_SEEN = 'opsNewSeen_v1', LS_MODE = 'opsNotifyMode_v1', BASE = '*base';
   const client = () => (typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null);
   const loggedIn = () => typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn();
@@ -26,7 +33,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const dt = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
   const ms = v => { const t = Date.parse(v || ''); return isNaN(t) ? 0 : t; };
-  const S = { doneCols: ',urgent_ack,handled', reads: null, local: false, list: [], old: [], tab: 'new', busy: false, timer: null, open: false, first: true, readsAt: 0 };
+  const S = { doneCols: ',urgent_ack,handled', reads: null, local: false, list: [], old: [], tab: 'new', busy: false, timer: null, open: false, first: true, readsAt: 0, rows: null, fullAt: 0, lastAt: 0 };
   const OLD_MAX = 40;
 
   // ---- 読んだ記録 ----
@@ -103,42 +110,80 @@
     if (!window.OpsSender || !r.target) return false;
     try { const w = window.OpsSender.whoIn(rowMail(r), r.target); return w.role === 'team' || w.role === 'teamdom'; } catch (e) { return false; }
   }
-  async function loadMails() {
+  // 急ぎ（ops-urgent.js）が使う形（mail・ai の中の要る所だけ）にした行
+  function urgRow(r) {
+    if (r.mail) return { id: r.id, target: r.target, kind: r.kind, created_at: r.created_at, urgent_ack: r.urgent_ack || null, mail: r.mail, ai: r.ai || {} };   // 列を絞らずに読めた行（試験など）
+    return { id: r.id, target: r.target, kind: r.kind, created_at: r.created_at, urgent_ack: r.urgent_ack || null,
+      mail: { subject: r.msubj || '', name: r.mname || '', from: r.mfrom || '', to: r.mto || [], cc: r.mcc || [], urg: r.murg || null, ack: r.mack, ackSet: r.mackset, files: r.mfiles, pay: r.mpay, stray: r.mstray, strayOk: r.mstrayok, moved: r.mmoved },
+      ai: { urg: r.aurg || null, ack: r.aack, other: r.aother } };
+  }
+  function publish() {
+    const rows = S.rows || [];
+    window.opsMailRows = rows;
+    try { document.dispatchEvent(new CustomEvent('ops:mailrows', { detail: { rows, urg: rows.filter(r => r.murg || r.aurg || (r.mail && r.mail.urg) || (r.ai && r.ai.urg)).map(urgRow), noAck: !/urgent_ack/.test(S.doneCols) } })); } catch (e) { /* 古いブラウザ */ }
+  }
+  // full＝直近 7 日を丸ごと（10 分に 1 回など）／それ以外＝前回より新しい分＋直近 30 分だけ取り、手元の一覧に足す
+  async function loadMails(full) {
     const c = client(); if (!c) return null;
-    const since = new Date(Date.now() - DAYS * 864e5).toISOString();
-    const q = cols => c.from('ops_chat').select(cols).eq('kind', 'mail').gte('created_at', since).order('created_at', { ascending: false }).limit(300);
+    const now = Date.now(), since = new Date(now - DAYS * 864e5).toISOString();
+    if (!S.rows) full = true;
+    const from = full ? since : new Date(Math.max(now - DAYS * 864e5, Math.min(S.lastAt || now, now - RECENT_MS))).toISOString();
+    const q = cols => c.from('ops_chat').select(cols).eq('kind', 'mail').gte('created_at', from).order('created_at', { ascending: false }).limit(full ? FULL_LIMIT : 300);
     const COLS = 'id,target,kind,created_at,msubj:mail->>subject,mname:mail->>name,mfrom:mail->>from,mto:mail->to,mcc:mail->cc,murg:mail->urg,aurg:ai->urg,mack:mail->ack,mackset:mail->ackSet,aack:ai->ack,mfiles:mail->files,mpay:mail->pay,mstray:mail->stray,mstrayok:mail->strayOk,mmoved:mail->moved,msplit:mail->splitMove->>from,aother:ai->other';
     let r = await q(COLS + S.doneCols);
     // 対応の記録の列（⑥ urgent_ack・⑧ handled）がまだ無ければ、無しで読み直す
     if (r.error && S.doneCols && (r.error.code === '42703' || /handled|urgent_ack/.test(r.error.message || ''))) { S.doneCols = /handled/.test(r.error.message || '') ? ',urgent_ack' : ''; r = await q(COLS + S.doneCols); }
     if (r.error && S.doneCols && (r.error.code === '42703' || /urgent_ack/.test(r.error.message || ''))) { S.doneCols = ''; r = await q(COLS); }
     if (r.error) return null;
-    return r.data || [];
+    const got = r.data || [];
+    if (full) { S.rows = got; S.fullAt = now; }
+    else {
+      const m = new Map(S.rows.map(x => [x.id, x]));
+      got.forEach(x => m.set(x.id, x));
+      const lim = ms(since);
+      S.rows = [...m.values()].filter(x => ms(x.created_at) >= lim).sort((a, b) => ms(b.created_at) - ms(a.created_at)).slice(0, FULL_LIMIT);
+    }
+    S.lastAt = S.rows.length ? ms(S.rows[0].created_at) : now - RECENT_MS;
+    publish();
+    return S.rows;
   }
-  async function refresh() {
-    if (S.busy || !loggedIn()) { if (!loggedIn()) { S.list = []; paint(); } return; }
-    S.busy = true;
+  // 前の丸ごとの読み込みからの時間で、今回は丸ごと取るか決める
+  const needFull = gap => !S.rows || Date.now() - S.fullAt > gap;
+  // opt.full＝丸ごと取る（一覧を開いた・画面に戻った）。opt.tick＝時計から（画面を見ていない間は 5 分に 1 回だけ）
+  async function refresh(opt) {
+    opt = opt && typeof opt === 'object' ? opt : {};
+    if (S.busy || !loggedIn()) { if (!loggedIn()) { S.list = []; S.rows = null; paint(); } return; }
+    const hidden = document.visibilityState === 'hidden';
+    if (opt.tick && hidden && Date.now() - (S.tickAt || 0) < HIDDEN_MS - 5000) return;
+    S.busy = true; S.tickAt = Date.now();
     try {
-      if (!S.reads || Date.now() - S.readsAt > 5 * 60e3) await loadReads();   // ほかの端末で読んだ分も 5 分ごとに取り込む
-      if (!S.reads || !(S.reads[BASE] || S.local)) { paint(); return; }   // 読んだ記録がまだ分からない間は、新着を数え直さない
       // 自社のドメイン（チームの設定 own_mail）を先に読む。以前はチャットを開くまで読まず、開き直した直後は自分たちが CC で送ったメールまで新着・急ぎに数えていた（2026-12）
-      if (typeof window.opsOwnMailLoad === 'function') { try { await window.opsOwnMailLoad(); } catch (e) { /* 読めなくても続ける */ } }
-      const rows = await loadMails(); if (!rows) { paint(); return; }
-      // チームのだれかが対応した（handled／急ぎの urgent_ack）メールは、ほかの人の新着からも外す（2026-12 ユーザーの判断・印はチャットに残る）
-      // ［未読に戻す］を押したメール（'!<id>' の時刻がその案件を読んだ時刻より新しい）も新着に数える
-      const R = S.reads || {}, unr = r => (R['!' + r.id] || 0) > readAt(r.target);
-      // 🙏 お礼・了解だけのメールは新着・通知に数えない（2026-12・チャットでは畳んで 1 行に）
-      const mine = rows.filter(r => (!r.kind || r.kind === 'mail') && r.target && !isTeam(r) && !isAck(r));
-      // 📦 分納にしたとき見積から分納1 へ移したメールは、見積のほうで読んだ時刻も既読として引き継ぐ
-      const rAt = r => { const sp = r.msplit || (r.mail && r.mail.splitMove && r.mail.splitMove.from); return Math.max(readAt(r.target), sp ? readAt(sp) : 0); };
-      const isNew = r => unr(r) || (ms(r.created_at) > rAt(r) && !r.handled && !r.urgent_ack);
-      const list = mine.filter(isNew);
-      notifyNew(list);
-      S.list = list;
-      S.old = mine.filter(r => !isNew(r)).slice(0, OLD_MAX);   // 📖 最近読んだ（新しい順）
-      paint();
+      if (typeof window.opsOwnMailLoad === 'function' && (!hidden || !window.__opsOwnMail)) { try { await window.opsOwnMailLoad(); } catch (e) { /* 読めなくても続ける */ } }   // 見ていない間は読み直さない
+      // メールは読んだ記録より先に読む（🔥 急ぎは読んだ記録に関係なく、このメールを使うため）
+      const rows = await loadMails(opt.full ? needFull(FULL_ON_OPEN_MS) : (!hidden && needFull(FULL_MS)));
+      if (!S.reads || (!hidden && Date.now() - S.readsAt > 5 * 60e3)) await loadReads();   // ほかの端末で読んだ分も 5 分ごとに取り込む（見ていない間は読まない）
+      if (!rows) { paint(); return; }
+      recompute();
     } catch (e) { /* 次の回にまた読む */ }
     finally { S.busy = false; }
+  }
+  // 手元のメール（S.rows）と読んだ記録から、新着と最近読んだを数え直す（通信しない）
+  function recompute() {
+    const rows = S.rows;
+    if (!rows || !S.reads || !(S.reads[BASE] || S.local)) { paint(); return; }   // 読んだ記録がまだ分からない間は、新着を数え直さない
+    // チームのだれかが対応した（handled／急ぎの urgent_ack）メールは、ほかの人の新着からも外す（2026-12 ユーザーの判断・印はチャットに残る）
+    // ［未読に戻す］を押したメール（'!<id>' の時刻がその案件を読んだ時刻より新しい）も新着に数える
+    const R = S.reads || {}, unr = r => (R['!' + r.id] || 0) > readAt(r.target);
+    // 🙏 お礼・了解だけのメールは新着・通知に数えない（2026-12・チャットでは畳んで 1 行に）
+    const mine = rows.filter(r => (!r.kind || r.kind === 'mail') && r.target && !isTeam(r) && !isAck(r));
+    // 📦 分納にしたとき見積から分納1 へ移したメールは、見積のほうで読んだ時刻も既読として引き継ぐ
+    const rAt = r => { const sp = r.msplit || (r.mail && r.mail.splitMove && r.mail.splitMove.from); return Math.max(readAt(r.target), sp ? readAt(sp) : 0); };
+    const isNew = r => unr(r) || (ms(r.created_at) > rAt(r) && !r.handled && !r.urgent_ack);
+    const list = mine.filter(isNew);
+    notifyNew(list);
+    S.list = list;
+    S.old = mine.filter(r => !isNew(r)).slice(0, OLD_MAX);   // 📖 最近読んだ（新しい順）
+    paint();
   }
   // 案件ごとにまとめる（新しい順）
   function groups() {
@@ -281,7 +326,7 @@
     p.style.right = Math.max(8, Math.round(document.documentElement.clientWidth - r.right)) + 'px';
     p.hidden = false; S.open = true; b.setAttribute('aria-expanded', 'true');
     renderPop();
-    refresh();
+    refresh({ full: true });
   }
   function closePop() { const p = document.getElementById('onewPop'); if (p) p.hidden = true; S.open = false; const b = document.getElementById('hdrNewMailBtn'); if (b) b.setAttribute('aria-expanded', 'false'); }
 
@@ -322,15 +367,20 @@
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) closePop(); });
   // ［✓ 対応した］を押したら、そのメールを新着から外す（取り消したら読み直す）
-  document.addEventListener('ops:urgent-ack', e => { const d = e.detail || {}; if (d.ack) { S.list = S.list.filter(r => r.id !== d.id); paint(); } else refresh(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+  // 手元のメールの記録も書き換えて、急ぎ（ops-urgent.js）にも知らせる（読み直さずに済むように）
+  document.addEventListener('ops:urgent-ack', e => {
+    const d = e.detail || {}, row = (S.rows || []).find(r => r.id === d.id);
+    if (row) { row.urgent_ack = d.ack || null; if (/handled/.test(S.doneCols)) row.handled = d.ack || null; publish(); }
+    if (d.ack) { S.list = S.list.filter(r => r.id !== d.id); paint(); } else if (row) recompute(); else refresh({ full: true });
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh({ full: true }); });
   // 一覧・カードを描き直したら、札を埋め直す
   let chipT = 0;
   const mo = typeof MutationObserver === 'function' ? new MutationObserver(() => { if (chipT) return; chipT = setTimeout(() => { chipT = 0; paintChips(); }, 120); }) : null;
 
   function start() {
     if (S.timer) return;
-    S.timer = setInterval(refresh, POLL_MS);
+    S.timer = setInterval(() => refresh({ tick: true }), POLL_MS);
     setTimeout(refresh, 1800);
     if (mo && document.body) mo.observe(document.body, { childList: true, subtree: true });
   }
@@ -338,6 +388,8 @@
 
   window.opsNewReadAt = t => (S.reads ? readAt(t) : 0);   // チャットの「ここから上が新しいメール」の線に使う（0＝まだ分からない）
   window.opsNewMarkRead = markRead;
+  window.opsNewRefresh = refresh;
+  document.addEventListener('ops:mailrows-ask', () => { if (S.rows) publish(); });   // 急ぎ（ops-urgent.js）が［対応した］を取り消したときなどに読み直す
   window.opsNewCount = count;
   window.opsNewRefresh = refresh;
   window.opsNewTotal = () => S.list.length;

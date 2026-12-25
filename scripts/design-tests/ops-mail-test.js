@@ -775,6 +775,27 @@ const http = require('http'), fs = require('fs'), path = require('path');
         ok('狭い画面：［∧］で一覧の 1 つ上のメールへ', await P.evaluate(id => document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id === id, o[i - 1]), o);
         await C('#omcRbar [data-omc="next"]'); await P.waitForTimeout(200);
         ok('狭い画面：［∨］で下へ戻る', await P.evaluate(() => document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id === 'W1')); }
+      // 👆 横に払って前後のメールへ（2026-12）：左へ＝次（下）・右へ＝前（上）。小さく動かした・縦に動かした・左の端から払ったときは動かない
+      { const o = await P.evaluate(() => [...document.querySelectorAll('#omcIdx .omc-ix')].map(x => x.dataset.id)), i = o.indexOf('W1');
+        const sw = (x0, y0, x1, y1) => P.evaluate(([x0, y0, x1, y1]) => {
+          const el = document.querySelector('#omcList .omc-m[data-id="' + document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id + '"]') || document.getElementById('omcList');
+          const tp = (x, y) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+          const fire = (type, x, y) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [tp(x, y)], changedTouches: [tp(x, y)] }));
+          fire('touchstart', x0, y0); fire('touchmove', (x0 + x1) / 2, (y0 + y1) / 2); fire('touchmove', x1, y1); fire('touchend', x1, y1);
+        }, [x0, y0, x1, y1]);
+        const selId = () => P.evaluate(() => document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id);
+        await sw(100, 300, 290, 290); await P.waitForTimeout(250);
+        ok('狭い画面：右へ払うと前のメール（一覧の上）', (await selId()) === o[i - 1], [await selId(), o[i - 1]]);
+        await sw(300, 300, 120, 310); await P.waitForTimeout(250);
+        ok('狭い画面：左へ払うと次のメール（一覧の下）へ戻る', (await selId()) === 'W1', await selId());
+        if (i === o.length - 1) { await sw(300, 300, 120, 300); await P.waitForTimeout(250); ok('狭い画面：最後のメールで左へ払っても何も起きない', (await selId()) === 'W1'); }
+        await sw(300, 300, 260, 300); await P.waitForTimeout(250);
+        ok('狭い画面：少しだけ横に動かしても移らない', (await selId()) === 'W1');
+        await sw(300, 200, 200, 450); await P.waitForTimeout(250);
+        ok('狭い画面：縦に動かした（スクロール）ときは移らない', (await selId()) === 'W1');
+        await sw(10, 300, 250, 300); await P.waitForTimeout(250);
+        ok('狭い画面：画面の左の端から払った（iPhone の戻る）ときは移らない', (await selId()) === 'W1');
+        ok('狭い画面：払ったあと本文の位置が元に戻る', await P.evaluate(() => new Promise(r => setTimeout(() => r(!document.getElementById('omcList').style.transform), 260)))); }
       await C('#omcRbar [data-omc="back"]'); await P.waitForTimeout(250);
       ok('狭い画面：［‹ 一覧へ］で一覧に戻る', await P.evaluate(() => getComputedStyle(document.querySelector('#omcModal .omc-lpane')).display !== 'none' && document.getElementById('omcRbar').hidden));
       await P.setViewportSize({ width: W, height: 800 }); await P.waitForTimeout(300);

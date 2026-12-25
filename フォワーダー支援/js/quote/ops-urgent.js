@@ -9,18 +9,19 @@
  *     ・ヘッダーの［🔥 急ぎ N］と一覧（開く・対応した）
  *     ・ブラウザ通知（アプリを開いている間・ほかのタブを見ていても。最初に一覧の［🔔 パソコンに通知する］で許可）
  *     ・チャットのメール・帯にも 🔥（js/quote/ops-mail.js が window.opsUrgentOf を使う）
- *   読み込みは 1 分に 1 回（画面に戻ったときも）。小さな列だけ読む（本文・引用は読まない）
+ *   読み込みは自分ではしない（2026-12・通信量を減らす）：✉ 新着（ops-newmail.js）が 1 分ごとに読んだメールの中から急ぎを選ぶ
+ *     （'ops:mailrows' の detail.urg）。以前は急ぎだけのために 1 分ごとに直近 7 日の急ぎのメールを丸ごと（本文の情報まで）取っていた
  * ============================================================ */
 (function () {
   'use strict';
-  const DAYS = 7, POLL_MS = 60 * 1000, NOTIFY_WITHIN_MS = 60 * 60 * 1000, SEEN_KEY = 'opsUrgentSeen_v1';
+  const NOTIFY_WITHIN_MS = 60 * 60 * 1000, SEEN_KEY = 'opsUrgentSeen_v1';
   const client = () => (typeof window.cloudGetClient === 'function' ? window.cloudGetClient() : null);
   const loggedIn = () => typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const nameOf = e => (e && typeof window.cloudNameFor === 'function' ? (window.cloudNameFor(e) || e) : (e || ''));
   const md = ymd => { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(ymd || '')); return m ? (+m[1]) + '/' + (+m[2]) : ''; };
   const dt = iso => { const d = new Date(iso); if (isNaN(d)) return ''; const p = n => String(n).padStart(2, '0'); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
-  const S = { list: [], missing: false, noAck: false, busy: false, timer: null, open: false, first: true };
+  const S = { list: [], noAck: false, open: false, first: true, started: false };
 
   // 1 通のメールが「急ぎ」か（自社の人のメール・対応済みは null）。row＝{ kind, target, mail, ai, urgent_ack }
   function of(row, opt) {
@@ -41,33 +42,21 @@
     return (u.why || (u.w ? '「' + u.w + '」と書かれています' : '急ぎの対応を求めています')) + (u.by ? '（期限 ' + md(u.by) + '）' : '');
   }
 
-  // ---- 読み込み ----
-  async function load() {
-    const c = client(); if (!c || !loggedIn() || S.missing) return null;
-    const since = new Date(Date.now() - DAYS * 864e5).toISOString();
-    const q = cols => {
-      let x = c.from('ops_chat').select(cols).eq('kind', 'mail').gte('created_at', since);
-      if (!S.noAck) x = x.is('urgent_ack', null);
-      return x.or('mail->urg.not.is.null,ai->urg.not.is.null').order('created_at', { ascending: false }).limit(50);
-    };
-    const COLS = 'id,target,kind,created_at,mail,ai';
-    let r = await q(S.noAck ? COLS : COLS + ',urgent_ack');
-    if (r.error && !S.noAck && (r.error.code === '42703' || /urgent_ack/.test(r.error.message || ''))) { S.noAck = true; r = await q(COLS); }
-    if (r.error) { if (r.error.code === '42P01' || r.error.code === 'PGRST205') S.missing = true; return null; }
-    return r.data || [];
+  // ---- 読み込み（✉ 新着が読んだメールを使う） ----
+  function fromRows(d) {
+    d = d || {};
+    if (!loggedIn()) { S.list = []; paint(); return; }
+    S.noAck = !!d.noAck;
+    const rows = (Array.isArray(d.urg) ? d.urg : []).filter(r => !r.urgent_ack).slice(0, 50);
+    const list = rows.map(r => ({ r, u: of(r) })).filter(x => x.u);
+    notifyNew(list);
+    S.list = list;
+    paint();
   }
+  document.addEventListener('ops:mailrows', e => { try { fromRows(e.detail); } catch (er) { /* 次の回にまた */ } });
+  // 読み直す＝新着のほうに頼む（一覧を開いたとき・［戻す］のあと）
   async function refresh() {
-    if (S.busy) return; S.busy = true;
-    try {
-      // 自社のドメイン（チームの設定 own_mail）を先に読む。以前はチャットを開くまで読まず、開き直した直後は自分たちが CC で送ったメールまで新着・急ぎに数えていた（2026-12）
-      if (typeof window.opsOwnMailLoad === 'function') { try { await window.opsOwnMailLoad(); } catch (e) { /* 読めなくても続ける */ } }
-      const rows = await load(); if (!rows) { paint(); return; }
-      const list = rows.map(r => ({ r, u: of(r) })).filter(x => x.u);
-      notifyNew(list);
-      S.list = list;
-      paint();
-    } catch (e) { /* 次の回にまた読む */ }
-    finally { S.busy = false; }
+    if (typeof window.opsNewRefresh === 'function') await window.opsNewRefresh({ full: true });
   }
 
   // ---- ブラウザ通知（新しく来た急ぎだけ・同じメールは 1 回） ----
@@ -186,10 +175,10 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.open) closePop(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
 
+  // 新着が先に読み終えていたら、その結果で描く（読み込みの順番がどちらでも）
   function start() {
-    if (S.timer) return;
-    S.timer = setInterval(refresh, POLL_MS);
-    setTimeout(refresh, 1500);
+    if (S.started) return; S.started = true;
+    if (Array.isArray(window.opsMailRows)) document.dispatchEvent(new CustomEvent('ops:mailrows-ask'));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 

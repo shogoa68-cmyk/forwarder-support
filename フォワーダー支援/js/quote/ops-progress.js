@@ -479,6 +479,7 @@
       '<div class="opm-head-prog" id="opmHeadProg"></div>' +
       '<span class="opm-head-add" id="opmHeadAdd"><button type="button" class="opm-btn opm-head-ab" data-opm="menu" aria-haspopup="menu" aria-expanded="false" title="作業・チェックポイントを足す／メール・メモから読み取る">＋ 追加 ▾</button><div class="opm-menu opm-add-menu" role="menu" hidden>' + ADD_MENU + '</div></span>' +
       '<button type="button" class="opm-btn opm-head-chat" id="opmHeadChat" data-omc="open" hidden title="この案件のメールとチャットを開く">💬 チャット<span class="opm-chat-n" id="opmChatN"></span></button>' +   // 入り口を分かりやすく（2026-12）
+      '<button type="button" class="opm-btn opm-head-call" id="opmHeadCall" data-ocall="open" hidden title="電話で話したことを、この案件のチャットにメモとして残す（次にやることは作業カードにできます）">📞 電話メモ</button>' +
       '<button type="button" class="opm-btn opm-head-ws" data-opm="ws" aria-expanded="false" title="この案件で使うファイル（エクセルなど）・リンク（ブッキング・動静の画面など）をまとめて置く場所">🧰 ワークスペース<span class="opm-ws-n" id="opmWsN"></span></button>' +
       '<button type="button" class="opm-btn opm-head-man" data-opm="manual" title="同じひな形（＋お客様）の記録とチーム共有のやり方から、作業手順書を作る（社内用）">📘 手順書</button>' +
       '<span class="opm-head-more"><button type="button" class="opm-more-b opm-head-mb" data-opm="headmore" aria-haspopup="menu" aria-expanded="false" aria-label="そのほかの操作" title="分納・レギュラー・ひな形から作り直す">⋯</button><div class="opm-menu opm-head-menu" id="opmHeadMenu" role="menu" hidden></div></span>' +
@@ -765,6 +766,7 @@
     if (k === 'extc') b.push('<span class="opm-mt is-ext" title="お客様がする作業（こちらは確認するだけ）">🙋 お客様の作業</span>');
     else if (k === 'exts') b.push('<span class="opm-mt is-ext" title="サブコンがする作業（こちらは確認するだけ）">🤝 サブコンの作業' + (x.sv ? '：' + esc(x.sv) : '') + '</span>');
     else if (k === 'irr') b.push('<span class="opm-mt is-irr" title="' + esc('予定外に発生した作業' + (x.ir ? '：' + x.ir : '')) + '">⚠ イレギュラー</span>');
+    if (x.ph && !x.d) b.push('<span class="opm-mt opm-b-ph" title="' + esc('電話メモから作った作業（' + x.ph + '）・元のメモは案件のチャット') + '">📞 電話メモから</span>');
     if (x.ai) b.push(aiTagHtml('s', x));
     if (x.aid && !x.d) b.push(aiTagHtml('due', x));
     if (x.aiw) b.push(aiwTagHtml('s', x));
@@ -1035,6 +1037,7 @@
     if (sv === 'tl' && _cur.ptab === 'plan') _cur.ptab = 'work';   // 時間の線のときは予定のタブを出さない（作業と予定をひとつに・2026-12）
     const ptab = _cur.ptab || 'work';
     const mailN = typeof window.opsMailCount === 'function' ? window.opsMailCount(curTarget()) : 0;
+    { const hk = $('opmHeadCall'); if (hk) { const t = curTarget(), ok = !!t && !!window.OpsCall; hk.hidden = !ok; if (ok) { hk.dataset.t = t; hk.dataset.title = $('opmSub').textContent || ''; } } }   // 📞 電話メモ（js/quote/ops-call.js）
     { const hc = $('opmHeadChat'); if (hc) { const t = curTarget(), ok = !!t && typeof window.opsMailBarHtml === 'function'; hc.hidden = !ok; if (ok) { hc.dataset.t = t; hc.dataset.title = $('opmSub').textContent || ''; const n = $('opmChatN'); if (n) n.textContent = mailN ? ' ' + mailN : ''; const dr = draftHas(t); hc.classList.toggle('has-draft', dr); let ds = hc.querySelector('.opt-chat-dr'); if (dr && !ds) { ds = document.createElement('span'); ds.className = 'opt-chat-dr'; ds.textContent = '📝 下書き'; hc.appendChild(ds); } else if (!dr && ds) ds.remove(); hc.title = 'この案件のメールとチャットを開く' + (dr ? '・書きかけのメールの下書きがあります' : ''); } } }
     let side = '';
     if (sm.core) side += '<section class="opm-sbox opm-ball" role="status" aria-label="ボール"><h5 class="opm-sbox-h">🏐 ボールは相手側</h5>' +
@@ -1080,6 +1083,7 @@
     $('opmBody').innerHTML = h;
     drawerRender(st, ro, today);
     $('opmPhBar').innerHTML = ro ? '' : '<span class="opm-ph-w"><button type="button" class="opm-btn" data-opm="menu" aria-haspopup="menu" aria-expanded="false">＋ 追加</button><div class="opm-menu opm-ph-menu" role="menu" hidden>' + ADD_MENU + '</div></span>' +
+      (curTarget() && window.OpsCall ? '<button type="button" class="opm-btn opm-ph-call" data-ocall="open" data-t="' + esc(curTarget()) + '" data-title="' + esc($('opmSub').textContent || '') + '" title="電話メモを残す">📞 電話</button>' : '') +
       '<button type="button" class="opm-btn" data-opm="ws">🧰' + (wsCount() ? ' ' + wsCount() : '') + '</button>' +
       '<button type="button" class="opm-btn" data-opm="manual">📘 手順書</button>' +
       '<span class="opm-ph-w"><button type="button" class="opm-btn" data-opm="menu" aria-haspopup="menu" aria-expanded="false" aria-label="そのほかの操作">⋯</button><div class="opm-menu opm-ph-menu is-r" role="menu" hidden>' + headMenuHtml(isJob, ro) + '</div></span>';
@@ -6355,10 +6359,28 @@
     }
     return n;
   }
+  // aiLoad が読む mail の項目（引用 quoted・html・foot 以外のいま使われている項目）
+  const AI_MAIL_KEYS = ['from', 'name', 'to', 'cc', 'subject', 'date', 'files', 'auth', 'known', 'replyTo', 'pay', 'urg', 'ack', 'ackSet', 'stray', 'strayOk', 'moved', 'splitMove', 'famSet', 'skipped', 'trunc', 'qdrop', 'sigcut', 'autoCc', 'lang', 're', 'by', 'pid', 'n'];
+  // mail を引用ぬきで読む select の列と、読んだ行を { mail: {...} } の形に戻す（列を絞らずに読めた行＝試験などはそのまま）
+  const AI_MAIL_COLS = AI_MAIL_KEYS.map(k => 'm_' + k + ':mail->' + k).join(',');
+  function aiMailRow(r) {
+    if (!r || r.mail) return r;
+    const o = {}; Object.keys(r).forEach(k => { if (k.indexOf('m_') !== 0) o[k] = r[k]; }); o.mail = {};
+    AI_MAIL_KEYS.forEach(k => { const v = r['m_' + k]; if (v !== null && v !== undefined) o.mail[k] = v; });
+    return o;
+  }
+  // mail を引用ぬきで読む。select の列が通らなければ（古い環境など）mail を丸ごと
+  async function slimMailQuery(base, build) {
+    let r = await build(base + ',' + AI_MAIL_COLS);
+    if (!r.error) return { data: (r.data || []).map(aiMailRow), error: null };
+    return build(base + ',mail');
+  }
   async function aiLoad() {
     const c = client(); if (!c) return null;
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
-    const { data, error } = await c.from('ops_chat').select('id,target,ai,mail,created_at').eq('kind', 'mail').not('ai', 'is', null).gte('created_at', since).order('created_at', { ascending: true }).limit(300);
+    // mail は引用（quoted＝前のメール）・HTML・署名を除いた項目だけ読む（2026-12 通信量を減らす。mail の大きさの約 9 割が引用で、
+    // 1 回 約 3MB を一覧を描き直すたびに読んでいた。ここでは引用を使わない）。読めなければ今までどおり mail を丸ごと
+    const { data, error } = await slimMailQuery('id,target,ai,created_at', cols => c.from('ops_chat').select(cols).eq('kind', 'mail').not('ai', 'is', null).gte('created_at', since).order('created_at', { ascending: true }).limit(300));
     if (error) { if (error.code === '42703' || error.code === '42P01' || error.code === 'PGRST205' || /ai|ops_chat/.test(error.message || '')) AIM.missing = true; return null; }
     return data || [];
   }
@@ -6508,7 +6530,7 @@
   async function refLoad(targets) {
     const c = client(); if (!c || !targets.length) return [];
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
-    const { data, error } = await c.from('ops_chat').select('id,target,kind,body,mail,created_at').in('kind', ['mail', 'sent']).in('target', targets.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: true }).limit(500);
+    const { data, error } = await slimMailQuery('id,target,kind,body,created_at', cols => c.from('ops_chat').select(cols).in('kind', ['mail', 'sent']).in('target', targets.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: true }).limit(500));   // 引用ぬき（通信量を減らす）
     return error ? [] : (data || []);
   }
   // REF# が空の欄がある案件・進行の、届いた・送ったメールを読んで入れる。返り値＝入れた数
@@ -6707,7 +6729,7 @@
   async function keysLoad(targets) {
     const c = client(); if (!c || !targets.length) return [];
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
-    const { data, error } = await c.from('ops_chat').select('id,target,kind,body,mail,ai,created_at').in('kind', ['mail', 'sent']).in('target', targets.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: true }).limit(500);
+    const { data, error } = await slimMailQuery('id,target,kind,body,ai,created_at', cols => c.from('ops_chat').select(cols).in('kind', ['mail', 'sent']).in('target', targets.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: true }).limit(500));   // 引用ぬき（通信量を減らす）
     return error ? [] : (data || []);
   }
   window.opsKeysSync = keysSyncRun;
@@ -6738,6 +6760,37 @@
     // 📦 分納：どれかの分納に入れていれば「入れた」
     if (t.kind === 'j' && !t.shipId && famMembers(t.j).some(m => Array.isArray(m.data.st.mx) && m.data.st.mx.some(x => x === chatId || String(x).indexOf(chatId + '~') === 0))) return true;
     return AIM.busy ? false : (AIM.fail[chatId] || false);
+  };
+
+  // 📞 電話メモの「次にやること」を作業カードにする（2026-12・js/quote/ops-call.js から）
+  //   opsStepTargetOk(target)＝入れる先があるか（受注した見積・進行）。opsAddStepTo(target, {l, due, who, ph})＝作業を 1 つ足して保存（成功で作業 id）
+  //   開いているチェックリストはその場で、ほかは保存されている内容に足す（aiApplyRow と同じ流れ）。ほかの人が編集中の見積には入れない
+  window.opsStepTargetOk = function (target) {
+    const t = aiTargetOf(target); if (!t) return false;
+    if (!(typeof window.cloudIsLoggedIn === 'function' && window.cloudIsLoggedIn())) return false;
+    if (t.kind === 'q' && !isOpenTarget(t) && typeof window.cloudIsLockedByOther === 'function' && window.cloudIsLockedByOther(t.id)) return false;
+    return true;
+  };
+  window.opsAddStepTo = async function (target, o) {
+    const t = aiTargetOf(target), l = String((o && o.l) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!t || !l) return '';
+    const mk = () => { const y = { id: newId(), l, d: false, at: '', by: '', due: /^\d{4}-\d{2}-\d{2}$/.test(o.due || '') ? o.due : '' }; if (o.who) y.who = String(o.who); if (o.ph) y.ph = String(o.ph).slice(0, 80); return y; };
+    const msg = '📞 業務：電話メモから作業「' + l + '」を追加';
+    if (isOpenTarget(t)) {
+      if (readOnly()) return '';
+      const y = mk(); _cur.st.s.push(y);
+      return (await commit(msg)) === false ? '' : y.id;
+    }
+    if (t.kind === 'q') {
+      if (typeof window.cloudIsLockedByOther === 'function' && window.cloudIsLockedByOther(t.id)) return '';
+      const st = ensureDl(JSON.parse(JSON.stringify(stateOf(t.r)))), y = mk();
+      st.s.push(y); sortSteps(st);
+      return (await save(t.id, st, msg)) ? y.id : '';
+    }
+    const d = jobData(t.j), sh = t.shipId ? (d.ships || []).find(x => x.id === t.shipId) : null;
+    const st = t.shipId ? (sh && sh.st) : d.st; if (!st || !Array.isArray(st.s)) return '';
+    const y = mk(); st.s.push(y); sortSteps(st);
+    return (await saveJob(t.id, { data: d })) ? y.id : '';
   };
 
   // 一覧が描き直されるたび（cloud.js → dtRefresh）に、帯とタブを更新する
