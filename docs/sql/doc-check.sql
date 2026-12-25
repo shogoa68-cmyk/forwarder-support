@@ -4,11 +4,11 @@
 --   ② ops_doc_fields：AI が書類から読んだ「比べるための欄」を書類ごとに 1 つ覚える（同じ書類を何度も AI に送らない）。
 --      中身は画面で伏せ字を元の名前に戻してから保存する（元の書類と同じくチームの中だけで見る）。書類の札を消すと一緒に消える
 --   ③ ops_doc_checks：見比べた記録（どの書類を・いつ・だれが・食い違いの数・［問題なし］［相手に確認する］の判断）
---   ops-mail.sql の ⑰（ops_mail_docs）のあとに実行する。何度流しても同じ結果。
+--   ops-mail.sql の ⑰（ops_mail_docs）のあとに実行する（ai-usage-mail-ask.sql の 'mailAsk' も含む）。何度流しても同じ結果。
 -- ================================================================
 -- ①
 alter table public.ai_usage_log drop constraint if exists ai_usage_log_action_check;
-alter table public.ai_usage_log add constraint ai_usage_log_action_check check (action in ('read', 'readText', 'ask', 'readCard', 'term', 'readDates', 'readRoute', 'readRemarks', 'readTasks', 'guessHs', 'translateJe', 'readShipDoc', 'readCancel', 'mailAi', 'mailSummary', 'newsAsk', 'factCheck', 'salesPitch', 'readOldQuote', 'webProfile', 'docCheck'));
+alter table public.ai_usage_log add constraint ai_usage_log_action_check check (action in ('read', 'readText', 'ask', 'readCard', 'term', 'readDates', 'readRoute', 'readRemarks', 'readTasks', 'guessHs', 'translateJe', 'readShipDoc', 'readCancel', 'mailAi', 'mailSummary', 'newsAsk', 'factCheck', 'salesPitch', 'readOldQuote', 'webProfile', 'mailAsk', 'docCheck'));
 
 -- ②
 create table if not exists public.ops_doc_fields (
