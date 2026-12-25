@@ -943,6 +943,13 @@ export const MAIL_AI_PROMPT = [
   '  訂正・取り消しのときだけ is_correction=true にし、quote に根拠の文（本文のまま・80 文字まで）。そうでなければ false（ほかは空）。予定が変わっただけ（変更のお知らせ）は訂正ではない。',
   '  deadlines には「前の日付が誤り・無効」と書いてある締め切りの type と leg（正しい日付が書いてあれば、それは上の deadlines にも入れる）。',
   '  steps には「済んだ・送った」などの前の連絡が誤りで、まだ済んでいない作業の id（作業の一覧にあるものだけ）。それぞれ quote に根拠の文。',
+  '・tasks：このメールで相手がこちらに頼んでいること・聞いていることのうち、こちらがする作業で、作業の一覧にまだ無いもの（人が見て［作業に足す］を押す候補・最大 5 つ）。',
+  '  title は、こちらが最初にする作業を「〜する」で終わる短い文で（30 文字まで）。頼みごとをかなえるために、先に倉庫・業者・船会社などへ確認や手配が要るなら、その確認・手配を title にする。',
+  '  例：「倉庫のスタッフに写真を撮ってもらい送ってほしい」→ title「倉庫に積み込み車両の写真撮影ができるか確認する」、next「撮れたら写真を受け取り、依頼した人へ送る」。',
+  '  next は、title のあとに続けてすること（頼みごとそのもの・返事など。無ければ空・40 文字まで）。',
+  '  due は、その作業の期限（YYYY-MM-DD・年の決め方は deadlines と同じ）。はっきりした期限が無くても、作業が間に合わなくなる日（引き取り・搬入・出港の日など）が書いてあれば、その日。無ければ空。',
+  '  due_note は期限の言い方（例「12/28 14:00 の引き取りより前」・20 文字まで・無ければ空）。quote は根拠の文（本文のまま・80 文字まで）。',
+  '  作業の一覧にある作業と同じこと・お礼や了解だけ・こちらがすることの無い連絡（お知らせ・相手がする作業）は書かない。自社のメンバーが自分あてに書いたメモの「やること」は書いてよい。',
   MASK_NOTE,
 ].join('\n');
 export const MAIL_AI_SCHEMA = {
@@ -979,8 +986,11 @@ export const MAIL_AI_SCHEMA = {
         id: { type: 'string' }, quote: { type: 'string' },
       }, required: ['id', 'quote'], additionalProperties: false } },
     }, required: ['is_correction', 'quote', 'deadlines', 'steps'], additionalProperties: false },
+    tasks: { type: 'array', items: { type: 'object', properties: {
+      title: { type: 'string' }, next: { type: 'string' }, due: { type: 'string' }, due_note: { type: 'string' }, quote: { type: 'string' },
+    }, required: ['title', 'next', 'due', 'due_note', 'quote'], additionalProperties: false } },
   },
-  required: ['summary', 'summary_en', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only', 'keys', 'correction'],
+  required: ['summary', 'summary_en', 'deadlines', 'steps', 'changes', 'urgent', 'other_case', 'thanks_only', 'keys', 'correction', 'tasks'],
   additionalProperties: false,
 };
 // 📦 分納の読み分け（2026-12・ユーザーの選択「この案で作る」）
@@ -1054,7 +1064,7 @@ const isYmdStr = (v: unknown) => {
   const d = new Date(t + 'T00:00:00Z'); return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 };
 // AI の返事を整える：根拠（quote）が本文（伏せ字にした後）に本当にあるものだけ残す・作業は一覧にあるものだけ
-export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { self: number; ns: number[]; labels: Record<string, string> }): { sum: string; sumEn?: string; dls: any[]; steps: any[]; chg: any[]; urg?: any; ack?: boolean; fam?: any; fix?: any } {
+export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], fam?: { self: number; ns: number[]; labels: Record<string, string> }, stepLabels?: string[]): { sum: string; sumEn?: string; dls: any[]; steps: any[]; chg: any[]; tsk?: any[]; urg?: any; ack?: boolean; fam?: any; fix?: any } {
   const o = (raw && typeof raw === 'object') ? raw as Record<string, any> : {};
   const hay = squash(sentBody);
   const qOk = (q: unknown) => { const t = squash(q).slice(0, 120); return t.length >= 2 && hay.includes(t) ? t : ''; };
@@ -1092,12 +1102,26 @@ export function cleanMailAi(raw: unknown, sentBody: string, stepIds: string[], f
   // ↩ 訂正・取り消しのメール（2026-12・打ち間違いの対策）。根拠が本文に無いものは捨てる。
   //   fix＝{on:1, q, dls:[{k,g,q,sp?}], steps:[{id,q,sp?,l?}]}（画面 js/quote/ops-ai.js が、AI が入れたままの値を元に戻す・人の値には ⚠ の知らせ）
   const fix = cleanMailFix(o.correction, qOk, ids, fam);
+  // 💡 新しい作業の候補（2026-12・ユーザーの選択「候補を出して人が足す」）。作業カードへは自動で入れない（チャットの［＋ 作業に足す］で）
+  //   tsk＝[{l:作業の名前, nx?:続けてすること, due?:YYYY-MM-DD, dn?:期限の言い方, q:根拠}]。根拠が本文に無いもの・作業の一覧と同じ名前は捨てる
+  const tsk = cleanMailTasks(o.tasks, qOk, stepLabels);
   // 🙏 お礼・了解だけ（書き出すものが何も無いときだけ）
-  const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other && !keys && !fix;
+  const ack = o.thanks_only === true && !dls.length && !steps.length && !chg.length && !urg && !other && !keys && !fix && !tsk.length;
   // 🌐 英語の要点（英語で返信するときの「前のやりとり」の 1 行・2026-12）。日本語の文字が混ざっていれば使わない
   const sumEn = squash(o.summary_en).slice(0, 160);
   const en = sumEn && !/[\u3040-\u30ff\u3400-\u9fff]/.test(sumEn) ? sumEn : '';
-  return Object.assign({ sum: squash(o.summary).slice(0, 80) }, en ? { sumEn: en } : {}, { dls, steps, chg }, urg ? { urg } : {}, other ? { other } : {}, keys ? { keys } : {}, ack ? { ack: true } : {}, fix ? { fix } : {}, fam ? { fam: { self: fam.self, ns: fam.ns.slice() } } : {});
+  return Object.assign({ sum: squash(o.summary).slice(0, 80) }, en ? { sumEn: en } : {}, { dls, steps, chg }, tsk.length ? { tsk } : {}, urg ? { urg } : {}, other ? { other } : {}, keys ? { keys } : {}, ack ? { ack: true } : {}, fix ? { fix } : {}, fam ? { fam: { self: fam.self, ns: fam.ns.slice() } } : {});
+}
+// 💡 新しい作業の候補を整える（作業の一覧と同じ名前・根拠の無いもの・同じ名前の重なりは捨てる）
+const taskKey = (v: unknown) => squash(v).replace(/^【(往路|復路)】/, '').replace(/[\s　・、。「」（）()]/g, '').toLowerCase();
+export function cleanMailTasks(raw: unknown, qOk: (q: unknown) => string, stepLabels?: string[]): any[] {
+  const have = new Set((stepLabels || []).map(taskKey).filter(Boolean));
+  const seen = new Set<string>();
+  return (Array.isArray(raw) ? raw : []).slice(0, 8).map((x: any) => {
+    const l = squash(x && x.title).slice(0, 40), nx = squash(x && x.next).slice(0, 50), dn = squash(x && x.due_note).slice(0, 30);
+    const due = isYmdStr(x && x.due) ? String(x.due) : '';
+    return Object.assign({ l, q: qOk(x && x.quote) }, nx && nx !== l ? { nx } : {}, due ? { due } : {}, dn ? { dn } : {});
+  }).filter((x: any) => { const k = taskKey(x.l); if (k.length < 2 || !x.q || have.has(k) || seen.has(k)) return false; seen.add(k); return true; }).slice(0, 5);
 }
 function cleanMailFix(raw: unknown, qOk: (q: unknown) => string, ids: Set<string>, fam?: { self: number; ns: number[]; labels: Record<string, string> }): any {
   const c = (raw && typeof raw === 'object') ? raw as Record<string, any> : null;

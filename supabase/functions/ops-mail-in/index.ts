@@ -417,12 +417,12 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     } as never);
     const out = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
-    const res = parsed ? cleanMailAi(parsed, body, steps.map((x) => x.id), fam || undefined) : null;
+    const res = parsed ? cleanMailAi(parsed, body, steps.map((x) => x.id), fam || undefined, steps.map((x) => x.l)) : null;
     const ai = res ? { v: 1, at: new Date().toISOString(), ...res } : { v: 1, at: new Date().toISOString(), err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
     const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
     const u = r.usage || {};
     const logged = await logMailUsage(r, st0.model, 'mailAi', (ai as any).err || 'ok', 'auto');
-    log({ event: 'mail_ai', fam: fam ? fam.ns.length : 0, logged, dls: ai.dls.length, steps: ai.steps.length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
+    log({ event: 'mail_ai', fam: fam ? fam.ns.length : 0, logged, dls: ai.dls.length, steps: ai.steps.length, tsk: ((ai as any).tsk || []).length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
     return 'ok';
   } catch (e) { if (aiHitLimit(e, 'mail_ai')) return 'limit'; log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
 }
