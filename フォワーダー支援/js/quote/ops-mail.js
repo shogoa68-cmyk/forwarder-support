@@ -2555,6 +2555,46 @@
     selectItem(o[j]);
     const bx = $('omcModal').querySelector('.omc-box'); if (bx && getComputedStyle(bx).overflowY !== 'visible') bx.scrollTop = 0;
   }
+  // 👆 スマホで 1 通を読んでいるとき、横に払うと前後のメールへ（2026-12・ユーザーの依頼）：
+  //   左へ払う＝次のメール（［∨］と同じ）、右へ払う＝前のメール（［∧］と同じ）。
+  //   横に十分（70px 以上）動かし、縦より横がはっきり大きいときだけ。画面の左の端（iPhone の「戻る」の払い）・入力欄・横に動かせる表や引用の中・文字を選んでいる間は数えない。
+  //   払っている間は本文を少し指について動かし、端（最初／最後のメール）ではあまり動かさない。
+  (function swipe() {
+    let T = null;
+    const box = () => { const m = $('omcModal'); return m && !m.hidden ? m.querySelector('.omc-box') : null; };
+    const on = b => b && b.classList.contains('is-read') && b.classList.contains('is-one') && b.classList.contains('is-det') && !b.classList.contains('is-comp');
+    const hScroll = (el, stop) => { for (; el && el !== stop; el = el.parentElement) { const cs = getComputedStyle(el); if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 2) return true; } return false; };
+    const reset = (L, anim) => { if (!L) return; L.style.transition = anim ? 'transform .18s ease-out' : ''; L.style.transform = ''; if (anim) setTimeout(() => { L.style.transition = ''; }, 200); };
+    document.addEventListener('touchstart', e => {
+      T = null;
+      const b = box(); if (!on(b) || e.touches.length !== 1) return;
+      const L = $('omcList'), t = e.target; if (!L || !t || !t.closest || !L.contains(t)) return;
+      if (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') || hScroll(t, L)) return;
+      const p = e.touches[0]; if (p.clientX < 24) return;
+      const o = S.order || [], i = o.indexOf(S.sel);
+      T = { x: p.clientX, y: p.clientY, t: Date.now(), L, dir: 0, first: i <= 0, last: i < 0 || i >= o.length - 1 };
+    }, { passive: true });
+    document.addEventListener('touchmove', e => {
+      if (!T || e.touches.length !== 1) return;
+      const p = e.touches[0], dx = p.clientX - T.x, dy = p.clientY - T.y;
+      if (!T.dir) { if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return; T.dir = Math.abs(dx) > Math.abs(dy) * 1.5 ? 1 : -1; }
+      if (T.dir < 0) return;
+      const sel = window.getSelection && window.getSelection(); if (sel && !sel.isCollapsed) { T.dir = -1; reset(T.L); return; }
+      const end = dx < 0 ? T.last : T.first;
+      T.L.style.transition = ''; T.L.style.transform = 'translateX(' + Math.round(dx * (end ? 0.15 : 0.4)) + 'px)';
+    }, { passive: true });
+    const fin = e => {
+      const s = T; T = null; if (!s) return;
+      reset(s.L, true);
+      if (s.dir !== 1 || !e.changedTouches || !e.changedTouches[0]) return;
+      const p = e.changedTouches[0], dx = p.clientX - s.x, dy = p.clientY - s.y;
+      if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - s.t > 900) return;
+      if (!on(box())) return;
+      moveSel(dx < 0 ? 1 : -1);
+    };
+    document.addEventListener('touchend', fin, { passive: true });
+    document.addEventListener('touchcancel', () => { if (T) reset(T.L, true); T = null; }, { passive: true });
+  })();
   document.addEventListener('click', e => {
     if ($('omcModal') && !$('omcModal').hidden && e.target && e.target.closest) {
       const inH = e.target.closest('.omc-hpop, .omc-hmenu, [data-omc="hpop"], [data-omc="hmenu"]'), inC = e.target.closest('.omc-cfg');
