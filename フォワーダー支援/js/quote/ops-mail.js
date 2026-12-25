@@ -2626,45 +2626,52 @@
     selectItem(o[j]);
     const bx = $('omcModal').querySelector('.omc-box'); if (bx && getComputedStyle(bx).overflowY !== 'visible') bx.scrollTop = 0;
   }
-  // 👆 スマホで 1 通を読んでいるとき、横に払うと前後のメールへ（2026-12・ユーザーの依頼）：
-  //   左へ払う＝次のメール（［∨］と同じ）、右へ払う＝前のメール（［∧］と同じ）。
-  //   横に十分（70px 以上）動かし、縦より横がはっきり大きいときだけ。画面の左の端（iPhone の「戻る」の払い）・入力欄・横に動かせる表や引用の中・文字を選んでいる間は数えない。
-  //   払っている間は本文を少し指について動かし、端（最初／最後のメール）ではあまり動かさない。
-  (function swipe() {
-    let T = null;
+  // 👆 スマホで 1 通を読んでいるとき、上下に引っ張って前後のメールへ（2026-12・ユーザーの選択「上下だけにする」）：
+  //   本文のいちばん下まで読んだあと、もう一度上へ引っ張る＝次のメール（［∨］と同じ）、
+  //   いちばん上でもう一度下へ引っ張る＝前のメール（［∧］と同じ）。
+  //   指を置いたときに端にいたときだけ数える（読み進めるスクロールの勢いでは移らない）。80px 以上引っ張ると札が「離すと…」に変わり、離すと移る。
+  //   入力欄・横に動かせる表や引用の中・文字を選んでいる間は数えない。最初／最後のメールでは何もしない。
+  (function pull() {
+    const MIN = 80; let T = null;
     const box = () => { const m = $('omcModal'); return m && !m.hidden ? m.querySelector('.omc-box') : null; };
     const on = b => b && b.classList.contains('is-read') && b.classList.contains('is-one') && b.classList.contains('is-det') && !b.classList.contains('is-comp');
+    const scroller = (L, b) => { for (let el = L; el; el = el.parentElement) { const oy = getComputedStyle(el).overflowY; if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) return el; if (el === b) break; } return null; };
     const hScroll = (el, stop) => { for (; el && el !== stop; el = el.parentElement) { const cs = getComputedStyle(el); if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 2) return true; } return false; };
-    const reset = (L, anim) => { if (!L) return; L.style.transition = anim ? 'transform .18s ease-out' : ''; L.style.transform = ''; if (anim) setTimeout(() => { L.style.transition = ''; }, 200); };
+    const tip = () => { let t = $('omcPull'); if (!t) { t = document.createElement('div'); t.id = 'omcPull'; t.className = 'omc-pull'; t.setAttribute('aria-hidden', 'true'); $('omcModal').appendChild(t); } return t; };
+    const hide = () => { const t = $('omcPull'); if (t) t.className = 'omc-pull'; };
+    const show = (d, go, k) => { const t = tip(); t.className = 'omc-pull is-on ' + (d > 0 ? 'is-next' : 'is-prev') + (go ? ' is-go' : ''); t.textContent = d > 0 ? (go ? '↑ 離すと次のメール' : '↑ 引っ張ると次のメール') : (go ? '↓ 離すと前のメール' : '↓ 引っ張ると前のメール'); t.style.setProperty('--pull', Math.round(k * 100) + '%'); };
+    const reset = L => { if (!L) return; L.style.transition = 'transform .18s ease-out'; L.style.transform = ''; setTimeout(() => { L.style.transition = ''; }, 200); };
     document.addEventListener('touchstart', e => {
-      T = null;
+      T = null; hide();
       const b = box(); if (!on(b) || e.touches.length !== 1) return;
       const L = $('omcList'), t = e.target; if (!L || !t || !t.closest || !L.contains(t)) return;
       if (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') || hScroll(t, L)) return;
-      const p = e.touches[0]; if (p.clientX < 24) return;
-      const o = S.order || [], i = o.indexOf(S.sel);
-      T = { x: p.clientX, y: p.clientY, t: Date.now(), L, dir: 0, first: i <= 0, last: i < 0 || i >= o.length - 1 };
+      const sc = scroller(L, b), o = S.order || [], i = o.indexOf(S.sel);
+      const top = !sc || sc.scrollTop <= 1, bot = !sc || sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+      T = { y: e.touches[0].clientY, x: e.touches[0].clientX, L, sc, top: top && i > 0, bot: bot && i >= 0 && i < o.length - 1, dir: 0 };
+      if (!T.top && !T.bot) T = null;
     }, { passive: true });
     document.addEventListener('touchmove', e => {
       if (!T || e.touches.length !== 1) return;
-      const p = e.touches[0], dx = p.clientX - T.x, dy = p.clientY - T.y;
-      if (!T.dir) { if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return; T.dir = Math.abs(dx) > Math.abs(dy) * 1.5 ? 1 : -1; }
-      if (T.dir < 0) return;
-      const sel = window.getSelection && window.getSelection(); if (sel && !sel.isCollapsed) { T.dir = -1; reset(T.L); return; }
-      const end = dx < 0 ? T.last : T.first;
-      T.L.style.transition = ''; T.L.style.transform = 'translateX(' + Math.round(dx * (end ? 0.15 : 0.4)) + 'px)';
+      const p = e.touches[0], dy = p.clientY - T.y, dx = p.clientX - T.x;
+      if (!T.dir) { if (Math.abs(dy) < 10) return; T.dir = Math.abs(dy) > Math.abs(dx) ? (dy < 0 ? 1 : -1) : 9; }
+      if (T.dir === 9 || (T.dir > 0 && !T.bot) || (T.dir < 0 && !T.top)) { T.dir = 9; return; }
+      const sel = window.getSelection && window.getSelection(); if (sel && !sel.isCollapsed) { T.dir = 9; reset(T.L); hide(); return; }
+      // 端からもう一度引っ張っているか（途中でスクロールが戻ったら数えない）
+      if (T.sc && (T.dir > 0 ? T.sc.scrollTop + T.sc.clientHeight < T.sc.scrollHeight - 2 : T.sc.scrollTop > 1)) { T.dir = 9; reset(T.L); hide(); return; }
+      const d = T.dir > 0 ? -dy : dy; if (d <= 0) { T.L.style.transform = ''; hide(); return; }
+      T.L.style.transition = ''; T.L.style.transform = 'translateY(' + Math.round((T.dir > 0 ? -1 : 1) * Math.min(d, 160) * 0.35) + 'px)';
+      show(T.dir, d >= MIN, Math.min(1, d / MIN));
     }, { passive: true });
-    const fin = e => {
+    document.addEventListener('touchend', e => {
       const s = T; T = null; if (!s) return;
-      reset(s.L, true);
-      if (s.dir !== 1 || !e.changedTouches || !e.changedTouches[0]) return;
-      const p = e.changedTouches[0], dx = p.clientX - s.x, dy = p.clientY - s.y;
-      if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - s.t > 900) return;
-      if (!on(box())) return;
-      moveSel(dx < 0 ? 1 : -1);
-    };
-    document.addEventListener('touchend', fin, { passive: true });
-    document.addEventListener('touchcancel', () => { if (T) reset(T.L, true); T = null; }, { passive: true });
+      reset(s.L); hide();
+      if (!(s.dir === 1 || s.dir === -1) || !e.changedTouches || !e.changedTouches[0]) return;
+      const dy = e.changedTouches[0].clientY - s.y, d = s.dir > 0 ? -dy : dy;
+      if (d < MIN || !on(box())) return;
+      moveSel(s.dir);
+    }, { passive: true });
+    document.addEventListener('touchcancel', () => { if (T) reset(T.L); T = null; hide(); }, { passive: true });
   })();
   document.addEventListener('click', e => {
     if ($('omcModal') && !$('omcModal').hidden && e.target && e.target.closest) {
