@@ -767,6 +767,7 @@
     else if (k === 'exts') b.push('<span class="opm-mt is-ext" title="サブコンがする作業（こちらは確認するだけ）">🤝 サブコンの作業' + (x.sv ? '：' + esc(x.sv) : '') + '</span>');
     else if (k === 'irr') b.push('<span class="opm-mt is-irr" title="' + esc('予定外に発生した作業' + (x.ir ? '：' + x.ir : '')) + '">⚠ イレギュラー</span>');
     if (x.ph && !x.d) b.push('<span class="opm-mt opm-b-ph" title="' + esc('電話メモから作った作業（' + x.ph + '）・元のメモは案件のチャット') + '">📞 電話メモから</span>');
+    if (x.ml && !x.d) b.push('<span class="opm-mt opm-b-ml" title="' + esc('メールの頼みごとから作った作業' + (x.ml.f ? '（' + x.ml.f + '）' : '') + (x.ml.dn ? '\n期限：' + x.ml.dn : '') + (x.ml.q ? '\n「' + x.ml.q + '」' : '') + '\n元のメールは案件のチャット') + '">✉ メールから' + (x.ml.dn ? '：' + esc(x.ml.dn) : '') + '</span>');
     if (x.ai) b.push(aiTagHtml('s', x));
     if (x.aid && !x.d) b.push(aiTagHtml('due', x));
     if (x.aiw) b.push(aiwTagHtml('s', x));
@@ -6772,25 +6773,85 @@
     return true;
   };
   window.opsAddStepTo = async function (target, o) {
-    const t = aiTargetOf(target), l = String((o && o.l) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-    if (!t || !l) return '';
+    const l = String((o && o.l) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!l) return '';
     const mk = () => { const y = { id: newId(), l, d: false, at: '', by: '', due: /^\d{4}-\d{2}-\d{2}$/.test(o.due || '') ? o.due : '' }; if (o.who) y.who = String(o.who); if (o.ph) y.ph = String(o.ph).slice(0, 80); return y; };
-    const msg = '📞 業務：電話メモから作業「' + l + '」を追加';
+    let id = '';
+    const ok = await stEdit(target, st => { const y = mk(); st.s.push(y); id = y.id; return true; }, '📞 業務：電話メモから作業「' + l + '」を追加');
+    return ok ? id : '';
+  };
+  // 案件の作業カード（st）を 1 回だけ書き換えて保存する（開いているチェックリストはその場で・ほかは保存されている内容に）。
+  //   fn(st) が false を返したら保存しない。返り値＝保存できたか
+  async function stEdit(target, fn, msg) {
+    const t = aiTargetOf(target); if (!t) return false;
     if (isOpenTarget(t)) {
-      if (readOnly()) return '';
-      const y = mk(); _cur.st.s.push(y);
-      return (await commit(msg)) === false ? '' : y.id;
+      if (readOnly()) return false;
+      if (fn(_cur.st) === false) return false;
+      return (await commit(msg)) !== false;
     }
     if (t.kind === 'q') {
-      if (typeof window.cloudIsLockedByOther === 'function' && window.cloudIsLockedByOther(t.id)) return '';
-      const st = ensureDl(JSON.parse(JSON.stringify(stateOf(t.r)))), y = mk();
-      st.s.push(y); sortSteps(st);
-      return (await save(t.id, st, msg)) ? y.id : '';
+      if (typeof window.cloudIsLockedByOther === 'function' && window.cloudIsLockedByOther(t.id)) return false;
+      const st0 = stateOf(t.r); if (!st0 || !Array.isArray(st0.s)) return false;
+      const st = ensureDl(JSON.parse(JSON.stringify(st0)));
+      if (fn(st) === false) return false;
+      sortSteps(st);
+      return !!(await save(t.id, st, msg));
     }
     const d = jobData(t.j), sh = t.shipId ? (d.ships || []).find(x => x.id === t.shipId) : null;
-    const st = t.shipId ? (sh && sh.st) : d.st; if (!st || !Array.isArray(st.s)) return '';
-    const y = mk(); st.s.push(y); sortSteps(st);
-    return (await saveJob(t.id, { data: d })) ? y.id : '';
+    const st = t.shipId ? (sh && sh.st) : d.st; if (!st || !Array.isArray(st.s)) return false;
+    if (fn(st) === false) return false;
+    sortSteps(st);
+    return !!(await saveJob(t.id, { data: d }));
+  }
+  // 💡 メールの頼みごとから作った新しい作業の候補（2026-12・ユーザーの選択「候補を出して人が足す」）
+  //   受け口 ops-mail-in が ai.tsk＝[{l, nx?, due?, dn?, q}] を書く。チャットの［＋ 作業に足す］で作業カードへ（自動では入れない）。
+  //   足した作業には x.ml＝{c:チャットの行 id, i:何番目, q:根拠, f:差出人, at, s:件名, dn:期限の言い方}（札「✉ メールから」）。
+  //   続けてすること（nx）も足すときは、続きの作業を「足した作業のあと」（x.pre）につなぐ。［いらない］は st.tx に覚える（チームで同じ）
+  const TX_MAX = 300;
+  const mtKey = (c, i) => String(c) + '#' + i;
+  function mailTaskSt(target) {
+    const t = aiTargetOf(target); if (!t) return null;
+    return isOpenTarget(t) ? _cur.st : t.kind === 'q' ? stateOf(t.r) : (t.shipId ? ((t.j.data.ships || []).find(x => x.id === t.shipId) || {}).st : t.j.data.st);
+  }
+  const normLbl = v => String(v || '').replace(/^【(往路|復路)】/, '').replace(/[\s　・、。「」（）()]/g, '').toLowerCase();
+  // 返り値：'added'＝足した（{st:'added', id, l}）／'dropped'＝いらないにした／'have'＝同じ名前の作業がもうある／'none'＝作業カードが無い／''＝まだ
+  window.opsMailTaskState = function (target, chatId, i, l) {
+    const st = mailTaskSt(target);
+    if (!st || !Array.isArray(st.s)) return { st: rowsAll().length || JOBS.list.length ? 'none' : 'wait' };
+    const k = mtKey(chatId, i), x = st.s.find(e => e && e.ml && mtKey(e.ml.c, e.ml.i) === k);
+    if (x) return { st: 'added', id: x.id, l: x.l, d: !!x.d };
+    if (Array.isArray(st.tx) && st.tx.includes(k)) return { st: 'dropped' };
+    const n = normLbl(l); if (n && st.s.some(e => e && normLbl(e.l) === n)) return { st: 'have' };
+    return { st: '' };
+  };
+  // row＝{ id, target, name, from, subject, created_at, mailAt }、it＝ai.tsk の 1 つ、withNext＝続けてすることも足すか
+  window.opsMailTaskAdd = async function (row, i, it, withNext) {
+    const l = String((it && it.l) || '').replace(/\s+/g, ' ').trim().slice(0, 60), nx = withNext ? String((it && it.nx) || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    if (!row || !row.id || !l) return false;
+    const src = { c: row.id, i, q: String(it.q || '').slice(0, 120), f: String(row.name || row.from || '').slice(0, 60), at: row.mailAt || row.created_at || '', s: String(row.subject || '').slice(0, 80) };
+    if (it.dn) src.dn = String(it.dn).slice(0, 30);
+    const due = /^\d{4}-\d{2}-\d{2}$/.test(it.due || '') ? it.due : '';
+    const ok = await stEdit(row.target, st => {
+      const k = mtKey(row.id, i);
+      if (st.s.some(e => e && e.ml && mtKey(e.ml.c, e.ml.i) === k)) return false;   // ほかの人がもう足した
+      const y = { id: newId(), l, d: false, at: '', by: '', due, ml: src };
+      st.s.push(y);
+      if (nx) st.s.push({ id: newId(), l: nx, d: false, at: '', by: '', due: '', pre: [y.id], ml: Object.assign({}, src, { nx: 1 }) });
+      if (Array.isArray(st.tx)) st.tx = st.tx.filter(v => v !== k);
+      return true;
+    }, '✉ 業務：メール' + (src.f ? '（' + src.f + '）' : '') + 'の頼みごとから作業「' + l + '」' + (nx ? 'と続きの「' + nx + '」' : '') + 'を追加');
+    if (ok) { renderBand(); renderTab(); }
+    return ok;
+  };
+  window.opsMailTaskDrop = async function (row, i, undo) {
+    if (!row || !row.id) return false;
+    const k = mtKey(row.id, i);
+    return stEdit(row.target, st => {
+      const tx = Array.isArray(st.tx) ? st.tx : [];
+      if (undo) { if (!tx.includes(k)) return false; st.tx = tx.filter(v => v !== k); return true; }
+      if (tx.includes(k)) return false;
+      st.tx = tx.concat(k).slice(-TX_MAX); return true;
+    }, '');
   };
 
   // 一覧が描き直されるたび（cloud.js → dtRefresh）に、帯とタブを更新する

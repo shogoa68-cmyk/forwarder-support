@@ -894,7 +894,8 @@
     if (a.kind === 'quote') return quoteAiHtml(m, a);
     // ✏ メールに書いてあった変更（作業カードへは入れない・🕘 変更履歴にも並ぶ）
     const chg = Array.isArray(a.chg) && a.chg.length ? '<ul class="omc-ai-chg">' + a.chg.map(x => '<li>✏ ' + esc(x.i) + '：' + (x.f ? '<s>' + esc(x.f) + '</s> → ' : '') + '<b>' + esc(x.t) + '</b>' + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + '</li>').join('') + '</ul>' : '';
-    if (!items.length) return a.sum || chg ? '<div class="omc-ai is-none"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' + chg + '<small>作業カードに入れることはありませんでした</small></div>' : '';
+    const tsk = taskHtml(m, a);
+    if (!items.length) return a.sum || chg || tsk ? '<div class="omc-ai is-none' + (tsk ? ' has-tsk' : '') + '"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' + chg + (tsk ? '' : '<small>作業カードに入れることはありませんでした</small>') + tsk + '</div>' : '';
     const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null, hold = !!strayNow(m), auto = whoOf(m, S.box, S.target).auto && !hold;
     // 📦 分納の読み分け（2026-12）：1 つずつに「どの分納の話か」の札。分からないもの（?）は人が［分納N に入れる］で決める（mail.famSet）
     const fam = a.fam && Array.isArray(a.fam.ns) ? a.fam : null, fs = ml.famSet || {};
@@ -925,7 +926,52 @@
       : '<em class="omc-ai-st">作業カードへ入れています…</em>';
     return '<div class="omc-ai"><span class="omc-ai-h">🤖 ' + esc(a.sum || 'AI が読みました') + '</span>' +
       (fam ? '<small class="omc-fam-note">📦 分納の案件です。AI が、どの分納の話かを分けて、それぞれの作業カードに入れます</small>' : '') +
-      '<ul class="omc-ai-l">' + items.map(x => '<li>' + famTag(x) + esc(x.t) + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + famPick(x) + '</li>').join('') + '</ul>' + chg + st + '</div>';
+      '<ul class="omc-ai-l">' + items.map(x => '<li>' + famTag(x) + esc(x.t) + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '') + famPick(x) + '</li>').join('') + '</ul>' + chg + st + tsk + '</div>';
+  }
+  // 💡 メールの頼みごとから、新しい作業の候補（2026-12・ユーザーの選択「候補を出して人が足す」）
+  //   受け口 ops-mail-in が ai.tsk＝[{l, nx?, due?, dn?, q}] を書く。自動では作業カードに入れず、［＋ 作業に足す］を押したときだけ足す
+  //   （js/quote/ops-progress.js の opsMailTaskAdd・足したか／いらないにしたかは作業カードに残るのでチームで同じ）
+  const mtMd = d => { const x = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return x ? (+x[2]) + '/' + (+x[3]) : ''; };
+  function taskHtml(m, a) {
+    const md = mtMd;
+    const L = Array.isArray(a.tsk) ? a.tsk : []; if (!L.length) return '';
+    const target = m.target || S.target, can = typeof window.opsMailTaskState === 'function';
+    const rows = L.map((x, i) => {
+      const s = can ? window.opsMailTaskState(target, m.id, i, x.l) : { st: 'wait' };
+      const due = x.due ? '<span class="omc-mt-due">📅 期限：' + esc(x.dn || md(x.due)) + (x.dn && x.due ? '（' + md(x.due) + '）' : '') + '</span>' : x.dn ? '<span class="omc-mt-due">📅 ' + esc(x.dn) + '</span>' : '';
+      const nx = x.nx ? '<span class="omc-mt-nx">↳ 続き：' + esc(x.nx) + '</span>' : '';
+      const head = '<b class="omc-mt-l">' + esc(x.l) + '</b>' + due + nx + (x.q ? '<small>「' + esc(x.q) + '」</small>' : '');
+      const data = ' data-id="' + esc(m.id) + '" data-i="' + i + '"';
+      let act;
+      if (s.st === 'added') act = '<em class="omc-mt-st is-done">✓ 作業カードに足しました' + (s.d ? '（済み）' : '') + '</em>';
+      else if (s.st === 'dropped') act = '<em class="omc-mt-st">いらないにしました</em><button type="button" class="opm-link" data-omc="mtundo"' + data + '>候補に戻す</button>';
+      else if (s.st === 'have') act = '<em class="omc-mt-st">同じ名前の作業が、もう作業カードにあります</em>';
+      else if (s.st === 'none') act = '<em class="omc-mt-st is-hold">受注して作業カード（受注後の業務）ができると足せます</em>';
+      else if (s.st === 'wait') act = '<em class="omc-mt-st">作業カードを読み込んでいます…</em>';
+      else act = (x.nx ? '<label class="omc-mt-chk"><input type="checkbox" class="omc-mt-wnx" checked> 続きも作業にする</label>' : '') +
+        '<button type="button" class="opm-btn opm-btn-pri" data-omc="mtadd"' + data + '>＋ 作業に足す</button><button type="button" class="opm-link" data-omc="mtdrop"' + data + '>いらない</button>';
+      return '<li class="omc-mt' + (s.st ? ' is-' + s.st : '') + '">' + head + '<span class="omc-mt-acts">' + act + '</span></li>';
+    });
+    return '<div class="omc-mts"><span class="omc-mts-h">💡 新しい作業の候補 <small>（メールの頼みごとから AI が考えました。押したときだけ作業カードに足します）</small></span><ul>' + rows.join('') + '</ul></div>';
+  }
+  async function mailTaskAct(act, id, i, btn) {
+    const m = S.list.find(x => x.id === id), a = m && m.ai, it = a && Array.isArray(a.tsk) ? a.tsk[i] : null;
+    if (!m || !it) return;
+    const ml = m.mail || {}, row = { id: m.id, target: m.target || S.target, name: ml.name || '', from: ml.from || '', subject: ml.subject || '', created_at: m.created_at, mailAt: ml.date || m.created_at };
+    if (act === 'mtadd') {
+      if (typeof window.opsMailTaskAdd !== 'function') { toast('作業カードを読み込んでから、もう一度押してください', 'info'); return; }
+      const hold = !!strayNow(m), auto = whoOf(m, S.box, S.target).auto && !hold;
+      if (!auto && typeof window.uiConfirm === 'function' && !(await window.uiConfirm({ title: hold ? '別の案件のメールかもしれません' : '差出人・送信元を確かめられないメールです', lines: [hold ? 'この案件の作業でよいか確かめてください。' : 'なりすましの可能性もあります。内容を確かめてから足してください。', '「' + it.l + '」を作業カードに足しますか？'], okLabel: '作業に足す' }))) return;
+      const li = btn && btn.closest('.omc-mt'), cb = li && li.querySelector('.omc-mt-wnx');
+      if (btn) btn.disabled = true;
+      const ok = await window.opsMailTaskAdd(row, i, it, !!(it.nx && (!cb || cb.checked)));
+      toast(ok ? '✉ 作業「' + it.l + '」を作業カードに足しました' : '作業カードに足せませんでした（ほかの人が編集中・もう足してある・ログインしていない など）', ok ? 'success' : 'error', ok ? 3000 : 5000);
+    } else if (typeof window.opsMailTaskDrop === 'function') {
+      if (btn) btn.disabled = true;
+      const ok = await window.opsMailTaskDrop(row, i, act === 'mtundo');
+      if (!ok) toast('変えられませんでした（ほかの人が編集中・ログインしていない など）', 'error', 4000);
+    }
+    render();
   }
   async function famSet(id, key, to, btn) {
     const m = S.list.find(x => x.id === id); if (!m || !key || !to) return;
@@ -2705,6 +2751,7 @@
     else if (a === 'ocrcopy') ocrCopy(b.dataset.id, +b.dataset.i);
     else if (a === 'ocrimp') ocrImport(b.dataset.id, +b.dataset.i);
     else if (a === 'aiapply') aiApplyNow(b.dataset.id);
+    else if (a === 'mtadd' || a === 'mtdrop' || a === 'mtundo') mailTaskAct(a, b.dataset.id, +b.dataset.i, b);
     else if (a === 'eimp') importMail(b.dataset.id);
     else if (a === 'aioff') setAiOff(b.dataset.v === '1');
     else if (a === 'reg') { S.reg = S.reg === b.dataset.id ? '' : b.dataset.id; S.regField = ''; S.regNew = false; S.regCo = null; S.regName = null; render(); }

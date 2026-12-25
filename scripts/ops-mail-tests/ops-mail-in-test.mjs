@@ -75,6 +75,21 @@ eq(L.splitMoveMail({ from: 'a@b.jp' }, 'q:x', 'me@x.jp', 'T').splitMove, { from:
   ok(ff.fix.dls[0].sp === '2', '訂正：分納の番号も付ける', ff.fix);
   ok(L.MAIL_AI_SCHEMA.required.includes('correction') && L.mailAiSchema(true).properties.correction.properties.deadlines.items.required.includes('split') && !L.MAIL_AI_SCHEMA.properties.correction.properties.deadlines.items.properties.split && /correction/.test(L.MAIL_AI_PROMPT), '訂正：AI の出力の形・指示に correction（分納のときだけ split）');
 }
+{ // 💡 メールの頼みごとから新しい作業の候補（2026-12・ユーザーの選択「候補を出して人が足す」）
+  const bd = '来週月曜日12/28午後2時に〇〇倉庫から荷主様の引き取り業者が車両をお引き取りされますが、その際倉庫のスタッフさんに車両を積みこんだ業者の車載車の写真を撮ってもらい小職へお送りいただけますでしょうか？';
+  const q = 'その際倉庫のスタッフさんに車両を積みこんだ業者の車載車の写真を撮ってもらい小職へお送りいただけますでしょうか？';
+  const nu = { level: 'normal', reason: '', by: '', quote: '' }, no2 = { likely: false, reason: '', quote: '' };
+  const base = { summary: 's', deadlines: [], steps: [], changes: [], urgent: nu, other_case: no2, thanks_only: true };
+  const t = L.cleanMailAi(Object.assign({}, base, { tasks: [
+    { title: '倉庫に積み込み車両の写真撮影ができるか確認する', next: '撮れたら写真を受け取り、依頼した人へ送る', due: '2026-12-28', due_note: '12/28 14:00 の引き取りより前', quote: q },
+    { title: '倉庫に積み込み車両の写真撮影ができるか確認する', next: '', due: '', due_note: '', quote: q },
+    { title: 'SI を送る', next: '', due: '', due_note: '', quote: q },
+    { title: '本文に無い根拠', next: '', due: '2026-13-40', due_note: '', quote: '本文に無い文' }] }), bd, [], undefined, ['【往路】SI を送る']);
+  ok(t.tsk && t.tsk.length === 1 && t.tsk[0].l === '倉庫に積み込み車両の写真撮影ができるか確認する' && t.tsk[0].nx === '撮れたら写真を受け取り、依頼した人へ送る' && t.tsk[0].due === '2026-12-28' && t.tsk[0].dn === '12/28 14:00 の引き取りより前' && t.tsk[0].q === q && !t.ack,
+    '新しい作業の候補：根拠が本文にある・作業の一覧と同じ名前・重なりは捨てる（お礼だけにはしない）', t.tsk);
+  ok(!('tsk' in L.cleanMailAi(base, bd, [])), '新しい作業の候補：無ければ tsk を付けない');
+  ok(L.MAIL_AI_SCHEMA.required.includes('tasks') && L.mailAiSchema(true).required.includes('tasks') && /tasks/.test(L.MAIL_AI_PROMPT) && /倉庫に積み込み車両の写真撮影ができるか確認する/.test(L.MAIL_AI_PROMPT), '新しい作業の候補：AI の出力の形・指示に tasks（先にすることを title に）');
+}
 eq(L.normAddr('"山田" <Yamada@Cust.CO.JP>'), 'yamada@cust.co.jp', 'アドレスをそろえる');
 {
   const SIG = '\n--\n株式会社シーブリッジ  営業部\n山田 太郎\nTEL 03-1111-2222\n';

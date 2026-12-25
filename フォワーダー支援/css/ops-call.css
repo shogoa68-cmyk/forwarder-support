@@ -67,6 +67,7 @@ html.ocl-lock, html.ocl-lock body { overflow: hidden; }
 #opmModal .opm-head-call[hidden] { display: none; }
 @media (max-width: 600px) { #opmModal .opm-head-call { display: none; } }
 .opm-mt.opm-b-ph { color: #93370d; font-weight: 700; }
+.opm-mt.opm-b-ml { color: #7a5a00; font-weight: 700; }   /* ✉ メールの頼みごとから作った作業（ops-progress.js stepMeta） */
 
 @media (max-width: 600px) {
   .ocl-overlay { align-items: flex-end; padding: 0; }
