@@ -860,21 +860,46 @@
   async function icPdfSelected(input) {
     const file = input && input.files && input.files[0];
     if (!file) return;
+    try { await icPdfFile(file, false); } finally { input.value = ''; }
+  }
+  // PDF の文字を取り出して、メール取込の貼る欄に入れて解析する（選ぶボタン・ドラッグ&ドロップ共通）
+  // inBox＝メール取込の画面に直接落としたとき（画面は開き直さない）
+  async function icPdfFile(file, inBox) {
+    if (!file) return;
     const canon = _chooserCanon;
-    try {
+    {
       const fn = window.pkiExtractPdfLines;
       const r = typeof fn === 'function' ? await fn(file) : { error: 'PDFの取り込み機能が読み込まれていません' };
       if (r.error) { if (window.quoteShowToast) quoteShowToast('⚠️ ' + r.error, 'warn', 7000); return; }
-      closeImportChooser();
-      if (canon) eiOpenForSubcon(canon); else openEmailImport();
+      if (!inBox) { closeImportChooser(); if (canon) eiOpenForSubcon(canon); else openEmailImport(); }
       const t = document.getElementById('eiText'); if (!t) return;
       // 表の列は Tab でつなぐ（表として読む解析にそのまま渡せる）
       t.value = r.lines.map(cells => cells.join('\t')).join('\n');
       _srcKind = 'pdf';
       eiParse();
       if (window.quoteShowToast) quoteShowToast('📄 PDFの文字を取り出して解析しました。内容を確認してから挿入してください（表の崩れは文字を直すか、AI整形用プロンプトをお使いください）', 'success', 6000);
-    } finally { input.value = ''; }
+    }
   }
+  // ドラッグ&ドロップ（js/file-drop.js）：
+  //   ① 取り込みの入口に落とす＝PDF は「PDFで取り込む」、画像は「画像を AI で読む」へ
+  //   ② メール取込の「① 貼る」の画面に PDF を落とす＝文字を取り出して貼る欄に入れて解析
+  (window.fileDropZones = window.fileDropZones || []).push({
+    sel: '#importChooser.open', box: '.ic-box', kinds: ['pdf', 'image'], label: 'ここに PDF・画像を落とすと取り込みます',
+    onFile: (f) => {
+      if (window.fileDropKind && window.fileDropKind(f) === 'image') {
+        const canon = _chooserCanon;
+        if (typeof window.aiOcrOpen !== 'function') { if (window.quoteShowToast) quoteShowToast('⚠️ 画像の AI 読み取りの部品が読み込まれていません', 'warn'); return; }
+        closeImportChooser();
+        Promise.resolve(window.aiOcrOpen(canon)).then(() => { if (typeof window.aiOcrLoadFile === 'function') window.aiOcrLoadFile(f); });
+        return;
+      }
+      icPdfFile(f, false);
+    },
+  }, {
+    sel: '#emailImportModal.open', box: '#emailImportBox', kinds: ['pdf'], label: 'ここに PDF を落とすと文字を取り出して解析します',
+    ok: () => { const b = document.getElementById('emailImportBox'); return !!b && b.dataset.eiStep === 'paste'; },
+    onFile: (f) => icPdfFile(f, true),
+  });
 
   // 取り込み画面の貼り付け文・確認画面は、閉じても残る（うっかり閉じても失わないため）。ただし、前の取り込みと「入口」が違う（別のサブコン見出し・通常の取込）か、
   // 前の取り込みを挿入し終えているときは、別のサブコンの名前が入った確認画面が残らないよう、開くときに空にする。

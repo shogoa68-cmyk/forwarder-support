@@ -179,7 +179,7 @@
         '<p class="ao-sub" id="aoSub"></p>' +
         '<div class="ao-banner" id="aoBanner" hidden></div>' +
         '<div id="aoCost"></div>' +
-        '<div class="ao-pick" id="aoPick"><button type="button" class="ao-primary" data-ao="pick">画像・PDF を選ぶ</button><span>写真・スキャン・文字の無い PDF（開いて確かめたページをまとめて読みます）</span></div>' +
+        '<div class="ao-pick" id="aoPick"><button type="button" class="ao-primary" data-ao="pick">画像・PDF を選ぶ</button><span>写真・スキャン・文字の無い PDF（開いて確かめたページをまとめて読みます）<span class="fdrop-tip">この窓にドラッグ&ドロップしても読み込めます</span></span></div>' +
         '<div class="ao-edit" id="aoEdit" hidden>' +
           '<div class="ao-tools" role="toolbar" aria-label="画像の加工">' +
             '<button type="button" class="ao-tool" data-ao="tool" data-t="crop" aria-pressed="true">✂️ 表だけ切り抜く</button>' +
@@ -799,6 +799,13 @@
   }
 
   window.aiOcrOpen = open;
+  window.aiOcrLoadFile = (f) => { if ($('aoModal')?.classList.contains('open') && f) return loadFile(f); };
+  // PDF・画像をこの窓にドラッグ&ドロップしても読み込む（js/file-drop.js）。書類のチェック（doccheck）は読む書類が決まっているので受けない
+  (window.fileDropZones = window.fileDropZones || []).push({
+    sel: '#aoModal.open', box: '.ao-box', kinds: ['pdf', 'image'], label: 'ここに PDF・画像を落とすと読み込みます',
+    ok: () => !(_target && _target.kind === 'doccheck') && !($('aoSend') && $('aoSend').dataset.busy),
+    onFile: (f) => loadFile(f),
+  });
   window.aiOcrClose = close;
   window.aiOcrStatus = loadStatus;
   window.aiOcrPost = post;

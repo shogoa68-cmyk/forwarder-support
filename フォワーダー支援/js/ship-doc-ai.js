@@ -204,7 +204,7 @@
       '<div class="sda-drop" id="sdaDrop">' +
         '<p><b>' + nm + ' の PDF・写真を選ぶ</b>（' + MAX_PAGES + ' ページまで）</p>' +
         '<label class="sda-btn sda-pri">📄 PDF・画像を選ぶ<input type="file" id="sdaFile" accept="application/pdf,image/png,image/jpeg,image/webp" hidden></label>' +
-        '<p class="sda-hint">ここにファイルを落としても選べます。</p>' +
+        '<p class="sda-hint">この窓にファイルをドラッグ&ドロップしても選べます。</p>' +
         (S.file ? '<p class="sda-file">' + esc(S.file.name) + '（' + S.pages.length + ' ページを送ります） <button type="button" class="sda-link" data-sda="unfile">外す</button></p>' : '') + pv +
       '</div>' +
       '<details class="sda-alt"' + (S.text ? ' open' : '') + '><summary>文で貼り付ける（メール本文の ' + nm + ' など）</summary>' +
@@ -356,13 +356,11 @@
       const el = document.querySelector('#sdaModal [data-p="' + p + '"]'); if (el && document.activeElement === document.body) el.focus();
     }
   }
-  // ファイルを落として選ぶ
-  document.addEventListener('dragover', (e) => { if (S && S.step === 'input' && e.target.closest && e.target.closest('#sdaDrop')) { e.preventDefault(); e.target.closest('#sdaDrop').classList.add('is-drag'); } });
-  document.addEventListener('dragleave', (e) => { const d = e.target.closest && e.target.closest('#sdaDrop'); if (d) d.classList.remove('is-drag'); });
-  document.addEventListener('drop', (e) => {
-    const d = e.target.closest && e.target.closest('#sdaDrop'); if (!d || !S) return;
-    e.preventDefault(); d.classList.remove('is-drag');
-    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) pickFile(f);
+  // ファイルを落として選ぶ（js/file-drop.js）：以前は点線の枠（#sdaDrop）の中だけだったのを、① 入れる画面のときは窓のどこに落としてもよいようにした
+  (window.fileDropZones = window.fileDropZones || []).push({
+    sel: '#sdaModal:not([hidden])', box: '.sda-box', kinds: ['pdf', 'image'], label: 'ここに PDF・画像を落とすと読み込みます',
+    ok: () => !!S && S.step === 'input' && !S.busy,
+    onFile: (f) => pickFile(f),
   });
 
   // ---------- ファイル ----------
