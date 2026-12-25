@@ -147,6 +147,7 @@
 <link rel="stylesheet" href="css/filing-factcheck.css">
 <link rel="stylesheet" href="css/filing-page.css">
 <link rel="stylesheet" href="css/close-x.css">
+<link rel="stylesheet" href="css/file-drop.css">
 <link rel="stylesheet" href="css/ui-kit.css">
 <link rel="stylesheet" href="css/ui-apply.css">
 <link rel="stylesheet" href="css/ui-apply-2.css">
@@ -4373,6 +4374,7 @@
       <div class="ic-box">
         <div class="ei-head"><h3>📥 取り込み</h3><button type="button" class="ei-close" onclick="closeImportChooser()" title="閉じる">✕</button></div>
         <p class="ic-sub" id="icSub">取り込み方を選んでください</p>
+        <p class="ic-sub fdrop-tip">PDF・画像は、この窓にドラッグ&ドロップしても読み込めます</p>
         <button type="button" class="ic-opt" onclick="icChoose('text')"><span class="ic-ico">📝</span><span><b>テキストで取り込む</b><small>メール本文などを貼り付けて、見積の行にします</small></span></button>
         <button type="button" class="ic-opt" onclick="icChoose('pdf')"><span class="ic-ico">📄</span><span><b>PDFで取り込む</b><small>文字が入ったPDFから文字を取り出して解析します（スキャン画像のPDFは非対応）</small></span></button>
         <button type="button" class="ic-opt" id="icAiOcr" onclick="icChoose('aiocr')"><span class="ic-ico">📷</span><span><b>画像を AI で読む（準備中）</b><small>写真・スキャン・文字の無い PDF。表だけ切り抜き、社名などを黒く塗ってから送ります（管理者の設定が済むまでは送れません）</small></span></button>
@@ -4505,7 +4507,8 @@
           <button type="button" class="ei-parse-btn" onclick="pkiParse()">🔍 解析する</button>
           <span class="pki-or">または</span>
           <button type="button" class="ei-parse-btn pki-pdf-btn" onclick="document.getElementById('pkiPdfFile').click()">📎 PDFをアップロード</button>
-          <input type="file" id="pkiPdfFile" accept="application/pdf" hidden onchange="pkiHandlePdfFile(this.files[0])">
+          <input type="file" id="pkiPdfFile" accept="application/pdf" hidden onchange="pkiHandlePdfFile(this.files[0]); this.value='';">
+          <span class="fdrop-tip">（この窓に PDF をドラッグ&ドロップしても読み込めます）</span>
         </div>
         <p class="pki-pdf-hint">⚠️ PDFアップロードは<strong>文字ベースのPDF</strong>（Excel/Wordから出力した表など）のみ対応です。スキャン画像のPDFは現時点では読み取れません（テキストが抽出できない場合はエラー表示されます）。</p>
         <div id="pkiMapWrap"></div>
@@ -5196,6 +5199,7 @@
 <script src="shared/ui-utils.js"></script>
 <script src="js/modal-guard.js"></script>
 <script src="js/close-x.js"></script>
+<script src="js/file-drop.js"></script>
 <script src="shared/calc.js"></script>
 <script src="data/carriers.js"></script>
 <script src="data/countries.js"></script>
