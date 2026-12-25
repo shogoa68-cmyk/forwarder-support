@@ -953,6 +953,44 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await C('#omcSum [data-omc="sumedit"]'); await P.waitForTimeout(200);
     await C('#omcSum [data-omc="sumcancel"]'); await P.waitForTimeout(200);
     ok('手直し：［やめる］で欄を閉じ、何も変えない', !(await P.$('#omcSum .omc-sum-ed')) && JSON.stringify(await P.evaluate(() => window.__db.ops_mailboxes[0].summary)) === JSON.stringify(sm2));
+    // 💬 まとめに質問（2026-12）：聞いた人の画面にだけ答え・根拠のメール・［📌 メモとして残す］
+    {
+      await P.evaluate(() => {
+        window.__askReq = []; const of = window.fetch; window.__ofAsk = of;
+        window.fetch = async (u, init) => {
+          if (!String(u).includes('/functions/v1/ops-mail-in')) return of(u, init);
+          const bd = JSON.parse(init.body); window.__askReq.push(bd);
+          if (bd.q === '失敗') return new Response(JSON.stringify({ ok: false, error: 'ai_off', message: 'この案件のメールは AI に読ませない設定です' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify({ ok: true, answer: 'はい、12/13 のメールでブッキングは確定しています。', found: true, refs: ['H1', 'ZZ'], n: 1, at: new Date().toISOString() }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        };
+        const d = document.querySelector('#omcSum details.omc-sum-in'); if (d) d.open = true;
+      });
+      await P.waitForTimeout(100);
+      ok('質問：まとめの中に「💬 まとめに質問」の欄と［聞く］・伏せて送る旨', !!(await P.$('#omcSum #omcAskQ')) && !!(await P.$('#omcSum [data-omc="ask"]')) && /名前・会社名は伏せて送ります/.test(await T('#omcSum') || ''), await T('#omcSum'));
+      await P.click('#omcAskQ'); await P.keyboard.type('ブッキングは取れた？');
+      await P.evaluate(() => document.dispatchEvent(new CustomEvent('ops:hist', { detail: { target: 'q:B1' } }))); await P.waitForTimeout(300);
+      ok('質問：打っている間に描き直されても、打った文と焦点は消えない', await P.evaluate(() => { const i = document.getElementById('omcAskQ'); return !!i && i.value === 'ブッキングは取れた？' && document.activeElement === i; }));
+      const n0 = await P.evaluate(() => (window.__db.ops_chat || []).length);
+      await P.keyboard.press('Enter'); await P.waitForTimeout(500);
+      ok('質問：Enter で関数に頼む（op=ask・この案件・質問の文）', JSON.stringify(await P.evaluate(() => window.__askReq)) === JSON.stringify([{ op: 'ask', target: 'q:B1', q: 'ブッキングは取れた？' }]), await P.evaluate(() => window.__askReq));
+      const A = await T('#omcSum .omc-ask-a');
+      ok('質問：答え（Q と A）と「あなたの画面にだけ」の注意を出す', /Q\. ブッキングは取れた？/.test(A || '') && /ブッキングは確定/.test(A || '') && /あなたの画面にだけ/.test(A || ''), A);
+      ok('質問：もとにしたメールを札で出す（無い id は出さない）', await P.evaluate(() => { const b = [...document.querySelectorAll('#omcSum .omc-ask-ref')]; return b.length === 1 && b[0].dataset.id === 'H1' && /Re: ブッキング/.test(b[0].textContent); }));
+      if (process.env.ASK_SHOT) await P.screenshot({ path: process.env.ASK_SHOT });   // 💬 質問の答えの写真（ASK_SHOT=<png>）
+      ok('質問：答えは保存しない（チャットの行は増えない）', (await P.evaluate(() => (window.__db.ops_chat || []).length)) === n0);
+      ok('質問：聞いたあとは欄を空に', await P.evaluate(() => document.getElementById('omcAskQ').value === ''));
+      await C('#omcSum [data-omc="asksave"]'); await P.waitForTimeout(500);
+      const nt = await P.evaluate(() => (window.__db.ops_chat || []).filter(r => r.kind === 'note').map(r => r.body));
+      ok('質問：［📌 メモとして残す］で質問と答えを社内の書き込みに', nt.some(b => /💬 AI に質問：ブッキングは取れた？/.test(b) && /🤖 答え（AI/.test(b) && /ブッキングは確定/.test(b)) && /メモに残しました/.test(await T('#omcSum') || ''), nt);
+      await C('#omcSum .omc-ask-ref[data-id="H1"]'); await P.waitForTimeout(300);
+      ok('質問：もとにしたメールを押すと、そのメールを光らせる', await P.evaluate(() => { const li = document.querySelector('#omcList .omc-m[data-id="H1"]'); return !!li && li.classList.contains('is-flash'); }));
+      await P.evaluate(() => { const d = document.querySelector('#omcSum details.omc-sum-in'); if (d) d.open = true; });
+      await P.fill('#omcAskQ', '失敗'); await C('#omcSum [data-omc="ask"]'); await P.waitForTimeout(500);
+      ok('質問：断られたら前の答えは残し、打った文も残す', /ブッキングは確定/.test(await T('#omcSum .omc-ask-a') || '') && (await P.evaluate(() => document.getElementById('omcAskQ').value)) === '失敗');
+      await C('#omcSum [data-omc="askclear"]'); await P.waitForTimeout(200);
+      ok('質問：［消す］で答えを消す', !(await P.$('#omcSum .omc-ask-a')));
+      await P.evaluate(() => { window.fetch = window.__ofAsk; });
+    }
     // ［📝 まとめを作る］（まだまとめが無い）
     await P.evaluate(() => {
       window.__db.ops_mailboxes[0].summary = null; window.__sumReq = [];

@@ -179,6 +179,7 @@
     // 📤 送る欄の入力は S.comp に控える（描き直しても消えないように）
     ov.addEventListener('input', e => {
       if (e.target && e.target.dataset && e.target.dataset.sumf) { sumEditInput(e.target); return; }
+      if (e.target && e.target.id === 'omcAskQ') { askSt().q = e.target.value; return; }
       if (e.target && (e.target.id === 'omcRegCo' || e.target.id === 'omcRegN')) { keepRegName(); return; }
       if (e.target && e.target.id === 'omcPickQ') { const q = e.target.value; clearTimeout(pickTimer); pickTimer = setTimeout(() => pickSearch(q), 300); return; }
       const t = e.target, ds = t && t.dataset ? t.dataset : {};
@@ -189,6 +190,7 @@
     });
     ov.addEventListener('keydown', e => {
       if (e.isComposing) return;
+      if (e.key === 'Enter' && e.target && e.target.id === 'omcAskQ') { e.preventDefault(); askRun(); return; }   // 💬 質問は Enter で聞く（変換中は上で除く）
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target && e.target.id === 'omcIn') { e.preventDefault(); send(); }
       if (S.comp && e.target && e.target.closest && e.target.closest("#omcComp")) compKeydown(e);
     });
@@ -2067,7 +2069,8 @@
         '<div class="omc-sum-f"><small>' + (hu ? '手直しした内容は、新しいメールが届いて AI が作り直すときも引き継ぎます。' : 'AI のまとめです。大事なことは元のメールで確かめてください。') + (old ? ' まとめたあとに新しいやりとりがあります。' : '') + '</small>' +
         '<button type="button" class="opm-link" data-omc="sumedit">✎ 直す</button>' +
         (hu ? '<button type="button" class="opm-link" data-omc="sumunedit" title="手直しをやめて、次からは AI だけでまとめます">手直しをやめる</button>' : '') +
-        '<button type="button" class="opm-link" data-omc="summake"' + (S.sumBusy ? ' disabled' : '') + '>' + (S.sumBusy ? 'まとめています…' : '↻ 作り直す') + '</button></div>';
+        '<button type="button" class="opm-link" data-omc="summake"' + (S.sumBusy ? ' disabled' : '') + '>' + (S.sumBusy ? 'まとめています…' : '↻ 作り直す') + '</button></div>' +
+        askHtml();
     return '<details class="omc-sum-in' + (hu ? ' is-human' : '') + (ed ? ' is-editing' : '') + '"' + (ed || sumOpenNow() ? ' open' : '') + '><summary><span class="omc-sum-t">📝 まとめ' + (hu ? ' <span class="omc-sum-hm" title="人が手直ししたまとめ">✎</span>' : '') + '</span>' +
       (sm.headline ? '<span class="omc-sum-hl">' + esc(sm.headline) + '</span>' : '<span class="omc-sum-hl"></span>') +
       '<small class="omc-sum-tm">' + esc(dt(sm.at)) + ' ・ <span class="omc-sum-car" aria-hidden="true">▾</span></small></summary>' +
@@ -2149,6 +2152,59 @@
     else if (j.result === 'limit' || j.result === 'budget' || j.error === 'spend_limit' || j.error === 'user_limit' || j.error === 'team_limit' || j.error === 'no_credit') toast(j.message || 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください', 'error');
     else toast(j.result === 'off' ? 'AI の設定が無い・この案件は AI に読ませない設定のため、まとめを作れません' : j.result === 'empty' ? 'まとめる材料（メール・書き込み）がありません' : 'まとめを作れませんでした（' + (j.error || j.result || res.status) + '）', 'error');
     render();
+  }
+  // ---- 💬 まとめに質問（2026-12・ユーザー「チャット内の AI のまとめへ質問できるようにしたい」）----
+  //   受け口 ops-mail-in の op 'ask'。材料は 📝 まとめと同じ伏せ方（名前・会社名は札・アドレス・電話・口座・署名は消す）で、質問の文も伏せる。
+  //   答えは聞いた人の画面にだけ出す（保存しない・ユーザーの選択）。チームに伝えたいときは［📌 メモとして残す］で社内の書き込みにする。
+  const ASK_MAX = 300;
+  function askSt() { if (!S.ask || S.ask.t !== S.target) S.ask = { t: S.target, q: '', busy: false, res: null }; return S.ask; }
+  function askHtml() {
+    const A = askSt(), r = A.res;
+    const refs = r && r.refs && r.refs.length ? '<div class="omc-ask-refs"><small>もとにしたメール：</small>' + r.refs.map(id => {
+      const m = S.list.find(x => x.id === id); if (!m) return '';
+      const ml = m.mail || {}, lbl = m.kind === 'note' ? '💬 社内の書き込み' : (m.kind === 'sent' ? '📤 ' : '✉ ') + (ml.subject || '（件名なし）');
+      return '<button type="button" class="omc-ask-ref" data-omc="histgo" data-id="' + esc(id) + '" title="このメールを開く">' + esc(tShort(m.created_at)) + ' ' + esc(String(lbl).slice(0, 40)) + '</button>';
+    }).join('') + '</div>' : '';
+    const ans = r ? '<div class="omc-ask-a' + (r.found ? '' : ' is-nf') + '" role="status"><div class="omc-ask-aq">Q. ' + esc(r.q) + '</div><div class="omc-ask-at">' + esc(r.answer).replace(/\n/g, '<br>') + '</div>' + refs +
+      '<div class="omc-ask-af"><small>AI の答えです（あなたの画面にだけ出ています）。大事なことは元のメールで確かめてください。</small>' +
+      (r.saved ? '<span class="omc-ask-sv">✓ メモに残しました</span>' : '<button type="button" class="opm-link" data-omc="asksave" title="質問と答えを、チャットに社内の書き込みとして残します（チームの人も見られます）">📌 メモとして残す</button>') +
+      '<button type="button" class="opm-link" data-omc="askclear">消す</button></div></div>' : '';
+    return '<div class="omc-ask"><label class="omc-ask-l" for="omcAskQ"><b>💬 まとめに質問</b><small>この案件のメールをもとに AI が答えます。名前・会社名は伏せて送ります。</small></label>' +
+      '<div class="omc-ask-row"><input type="text" id="omcAskQ" maxlength="' + ASK_MAX + '" placeholder="例：ブッキングはもう取れた？ お客様が最後に頼んできたことは？" value="' + esc(A.q) + '"' + (A.busy ? ' disabled' : '') + '>' +
+      '<button type="button" class="opm-btn opm-btn-pri" data-omc="ask"' + (A.busy ? ' disabled' : '') + '>' + (A.busy ? '考えています…' : '聞く') + '</button></div>' + ans + '</div>';
+  }
+  async function askRun() {
+    const A = askSt(), c = client(); if (!c || A.busy) return;
+    const inp = $('omcAskQ'); if (inp) A.q = inp.value;
+    const q = String(A.q || '').replace(/\s+/g, ' ').trim();
+    if (!q) { if (inp) inp.focus(); return; }
+    if (q.length > ASK_MAX) { toast('質問は ' + ASK_MAX + ' 文字までにしてください', 'warn'); return; }
+    let ses = null; try { ses = (await c.auth.getSession()).data.session; } catch (x) { ses = null; }
+    if (!ses) { toast('ログインすると、AI に質問できます', 'warn'); return; }
+    const t = S.target; A.busy = true; S.askForce = true; render();
+    let res = null, j = {};
+    try {
+      res = await fetch(fnInUrl(), { method: 'POST', headers: { Authorization: 'Bearer ' + ses.access_token, apikey: (window.CLOUD_CONFIG || {}).publishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'ask', target: t, q }) });
+      j = await res.json().catch(() => ({}));
+    } catch (x) { res = null; }
+    A.busy = false;
+    if (S.target !== t) return;   // 待っている間にほかの案件へ移った
+    if (j && j.ok && j.answer) { A.res = { q, answer: j.answer, found: j.found !== false, refs: Array.isArray(j.refs) ? j.refs : [], at: j.at || new Date().toISOString(), saved: false }; A.q = ''; S.sumOpen = true; }
+    else if (!res) toast('AI に聞けませんでした（つながりませんでした）', 'error');
+    else toast(j.message || ('AI に聞けませんでした（' + (j.error || res.status) + '）'), 'error');
+    S.askForce = true; render();
+    if (!(j && j.ok)) { const i2 = $('omcAskQ'); if (i2) i2.focus(); }
+  }
+  async function askSave() {
+    const A = askSt(), r = A.res, c = client(); if (!c || !r || r.saved || A.saving) return;
+    const body = ('💬 AI に質問：' + r.q + '\n🤖 答え（AI・' + dt(r.at) + '）：' + r.answer).slice(0, NOTE_MAX);
+    A.saving = true;
+    try {
+      const { data, error } = await c.from('ops_chat').insert({ target: S.target, kind: 'note', body }).select('id,kind,body,mail,created_by,created_at');
+      if (error) toast('残せませんでした：' + (error.message || error.code), 'error');
+      else { (data || []).forEach(x => { if (!S.list.some(y => y.id === x.id)) S.list.push(x); }); r.saved = true; toast('質問と答えをチャットに残しました', 'info'); }
+    } catch (e) { toast('残せませんでした', 'error'); }
+    A.saving = false; S.askForce = true; render(true);
   }
   // 受け口がまとめを書き直すのは、AI がメールを読んだ少しあと。チャットを開いている間に届いたら、少し待って読み直す
   let sumTimer = null;
@@ -2311,7 +2367,9 @@
     const box = $('omcModal').querySelector('.omc-box'), one = onePane();
     $('omcAddr').innerHTML = addrHtml();
     $('omcCfg').innerHTML = cfgHtml();
-    { const se = $('omcSum'); if (!(S.sumEdit && se.querySelector('.omc-sum-ed'))) { const sh = sumHtml(); se.innerHTML = sh; se.hidden = !sh; } }   // 直している間は欄を作り直さない（打った文・カーソルを消さない）
+    { const se = $('omcSum'), ae = document.activeElement, asking = !S.askForce && ae && ae.id === 'omcAskQ' && se.contains(ae);   // 💬 質問を打っている間も作り直さない
+      S.askForce = false;
+      if (!(S.sumEdit && se.querySelector('.omc-sum-ed')) && !asking) { const sh = sumHtml(); se.innerHTML = sh; se.hidden = !sh; } }   // 直している間は欄を作り直さない（打った文・カーソルを消さない）
     { const th = tabsHtml(), te = $('omcTabs'); te.innerHTML = th; te.hidden = !th; }
     // 🔁 メールのラリー数（ops-rally.js・2026-12）：お礼・了解だけ・別の案件らしいメールを除いた、話が進んだメールの数
     { const re = $('omcRally'); if (re) { const st = window.OpsRally && !S.loading && !S.err ? window.OpsRally.count(S.list, S.target) : null; re.innerHTML = st && st.n ? '<span class="ops-rally" title="' + esc(window.OpsRally.title(st)) + '">🔁 ラリー ' + st.n + '</span>' : ''; } }
@@ -2660,6 +2718,9 @@
     else if (a === 'sumcancel') { S.sumEdit = null; render(); }
     else if (a === 'sumsave') sumSave();
     else if (a === 'sumunedit') sumUnedit();
+    else if (a === 'ask') askRun();
+    else if (a === 'asksave') askSave();
+    else if (a === 'askclear') { askSt().res = null; S.askForce = true; render(); }
     else if (a === 'smove') strayMove(b.dataset.id, b.dataset.to);
     else if (a === 'sok') strayOk(b.dataset.id);
     else if (a === 'sokundo') strayOk(b.dataset.id, true);
