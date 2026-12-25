@@ -130,7 +130,8 @@
   ];
   const clean = l => String(l || '').replace(/\*\*|__/g, '').replace(/^\s*#{1,6}\s*/, '').replace(/^\s*[-*•・]\s+/, '').replace(/\s+$/, '');
   function kbField(line) {
-    const m = /^\s*([^:：]{1,14})\s*[:：]\s*(.*)$/.exec(line); if (!m) return null;
+    // 行頭の「・」「•」は空白なしでも外して欄を探す（「・作業名：搬入」・意地悪テスト 2026-12-25）
+    const m = /^\s*([^:：]{1,14})\s*[:：]\s*(.*)$/.exec(String(line || '').replace(/^\s*[・•]\s*/, '')); if (!m) return null;
     const lab = m[1].replace(/[\s　【】\[\]]/g, '');
     const f = KB_FIELDS.find(x => x[2].test(lab)); return f ? { g: f[0], k: f[1], v: m[2].trim() } : null;
   }
@@ -165,10 +166,10 @@
       return { name: g.name.trim().slice(0, 60), who, steps: g.steps.trim(), notes: g.notes.trim(), scope: sc, sv: '' };
     }).filter(g => g.name && (g.steps || g.notes));
     const c2 = cases.map(c => {
-      const d = findDates(c.date, today)[0];
+      const d = findDates(String(c.date || '').normalize('NFKC'), today)[0];   // 全角の日付も読む
       const kind = (CK.find(k => k[1].test(c.kind)) || ['other'])[0];
-      const st = /解決済|完了|済み/.test(c.status) ? 'resolved' : 'open';
-      return { date: d ? d.v : '', kind, title: c.title.trim().slice(0, 80), what: c.what.trim(), how: c.how.trim() === '未解決' ? '' : c.how.trim(), next: c.next.trim(), status: st };
+      const st = !/未|していない|できていない/.test(c.status) && /解決済|完了|済み/.test(c.status) ? 'resolved' : 'open';   // 「未完了」「未済み」は未解決
+      return { date: d ? d.v : '', kind, title: c.title.trim().slice(0, 80), what: c.what.trim(), how: /^未解決[。．.]?$/.test(c.how.trim()) ? '' : c.how.trim(), next: c.next.trim(), status: st };
     }).filter(c => c.title && !/^(?:なし|無し|特になし|該当なし|不明)$/.test(c.title));
     return { guides: g2, cases: c2, rest: rest.join('\n') };
   }
