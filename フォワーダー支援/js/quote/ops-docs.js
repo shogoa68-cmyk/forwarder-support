@@ -171,6 +171,9 @@
     const labels = Array.from(new Set(rows.map(r => r.label))).sort((a, b) => KINDS.findIndex(x => x.k === a) - KINDS.findIndex(x => x.k === b));
     let h = '<div class="odoc-tab" data-odoc-scope="case">';
     h += '<div class="odoc-top"><input type="search" class="odoc-q" data-odoc-q placeholder="🔍 ファイル名・札・書類番号・差出人" aria-label="書類をさがす"></div>';
+    // 🔍 書類の食い違いチェック（doc-check.js・2026-12）：書類にチェック →［食い違いを調べる］
+    const DC = window.DocCheck;
+    if (DC) { DC.setCase(list, ctx.target || ''); h += DC.barHtml(rows); }
     if (labels.length > 1) h += '<div class="odoc-chips" role="group" aria-label="札で絞り込む"><button type="button" class="odoc-fchip is-on" data-odoc="filter" data-l="">すべて <b>' + rows.length + '</b></button>' +
       labels.map(l => '<button type="button" class="odoc-fchip" data-odoc="filter" data-l="' + esc(l) + '">' + icOf(l) + ' ' + esc(l) + ' <b>' + rows.filter(r => r.label === l).length + '</b></button>').join('') + '</div>';
     const todo = rows.filter(r => !r.moved_at);
@@ -189,7 +192,7 @@
       h += gs.map(g => {
         const r0 = g[0], s = (r0.label + ' ' + r0.ref).toLowerCase();
         return '<div class="odoc-grp" data-l="' + esc(r0.label) + '"><div class="odoc-gh">' + icOf(r0.label) + ' <b>' + esc(r0.label) + '</b>' + (r0.ref ? ' <span class="odoc-ref">' + esc(r0.ref) + '</span>' : '') +
-          (g.length > 1 ? ' <small>' + g.length + ' 版</small>' : '') + '</div><ol class="odoc-vl">' +
+          (g.length > 1 ? ' <small>' + g.length + ' 版</small>' : '') + (DC ? DC.grpBtnHtml(g) : '') + '</div><ol class="odoc-vl">' +
           g.slice().reverse().map(r => {
             const vv = V.ver.get(r.id), m = r._m, ml = m.mail || {}, f = r._f;
             const txt = (s + ' ' + f.n + ' ' + (r.note || '') + ' ' + (ml.name || '') + ' ' + (ml.from || '') + ' ' + (ml.subject || '')).toLowerCase();
@@ -198,7 +201,7 @@
               (vv.same ? ' <small class="odoc-same">前の版と同じファイル</small>' : '') + (r.note ? '<div class="odoc-note">' + esc(r.note) + '</div>' : '') +
               '<div class="odoc-meta">' + esc(dShort(ml.date || m.created_at)) + ' ・ ' + (m.kind === 'sent' ? '送信' : esc(ml.name || ml.from || '')) + (ml.subject ? ' ・ ' + esc(ml.subject) : '') + '</div>' +
               '<div class="odoc-mvl">' + moveHtml(r) + '</div></div>' +
-              '<div class="odoc-va">' + (w ? '<button type="button" class="opm-link" data-odoc="edit" data-id="' + esc(m.id) + '" data-i="' + r._i + '">🏷 直す</button>' : '') +
+              '<div class="odoc-va">' + (DC && rows.length > 1 ? DC.ckHtml(r) : '') + (w ? '<button type="button" class="opm-link" data-odoc="edit" data-id="' + esc(m.id) + '" data-i="' + r._i + '">🏷 直す</button>' : '') +
               '<button type="button" class="opm-link" data-omc="histgo" data-id="' + esc(m.id) + '">元のメール ›</button></div></li>';
           }).join('') + '</ol></div>';
       }).join('');
@@ -502,7 +505,7 @@
 
   window.OpsDocs = {
     loadCfg, get cfg() { return srvCfg(); }, srvOn,
-    KINDS, suggest, load, of, tagHtml, kept, gone, goneNote, rowHtml, openMove, MOVED_DAYS, tabHtml, count, edit, setSource, versions, applyFilter,
+    KINDS, suggest, load, of, tagHtml, kept, gone, goneNote, rowHtml, openMove, MOVED_DAYS, tabHtml, count, edit, setSource, versions, applyFilter, caseRows,
     get missing() { return st.missing; },
     _reset() { st.by.clear(); st.loaded.clear(); st.missing = false; },
   };
