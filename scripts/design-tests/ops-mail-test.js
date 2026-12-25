@@ -775,27 +775,44 @@ const http = require('http'), fs = require('fs'), path = require('path');
         ok('狭い画面：［∧］で一覧の 1 つ上のメールへ', await P.evaluate(id => document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id === id, o[i - 1]), o);
         await C('#omcRbar [data-omc="next"]'); await P.waitForTimeout(200);
         ok('狭い画面：［∨］で下へ戻る', await P.evaluate(() => document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id === 'W1')); }
-      // 👆 横に払って前後のメールへ（2026-12）：左へ＝次（下）・右へ＝前（上）。小さく動かした・縦に動かした・左の端から払ったときは動かない
+      // 👆 端でもう一度引っ張って前後のメールへ（2026-12・上下だけ）：いちばん下で上へ＝次・いちばん上で下へ＝前。途中・少しだけ・横では動かない
       { const o = await P.evaluate(() => [...document.querySelectorAll('#omcIdx .omc-ix')].map(x => x.dataset.id)), i = o.indexOf('W1');
-        const sw = (x0, y0, x1, y1) => P.evaluate(([x0, y0, x1, y1]) => {
+        const edge = w => P.evaluate(w => { for (let el = document.getElementById('omcList'); el; el = el.parentElement) { if (el.scrollHeight > el.clientHeight + 1) el.scrollTop = w === 'bot' ? el.scrollHeight : w === 'mid' ? Math.max(5, (el.scrollHeight - el.clientHeight) / 2) : 0; if (el.id === 'omcModal') break; } }, w);
+        const sw = (x0, y0, x1, y1, peek) => P.evaluate(([x0, y0, x1, y1, peek]) => {
           const el = document.querySelector('#omcList .omc-m[data-id="' + document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id + '"]') || document.getElementById('omcList');
           const tp = (x, y) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
           const fire = (type, x, y) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [tp(x, y)], changedTouches: [tp(x, y)] }));
-          fire('touchstart', x0, y0); fire('touchmove', (x0 + x1) / 2, (y0 + y1) / 2); fire('touchmove', x1, y1); fire('touchend', x1, y1);
-        }, [x0, y0, x1, y1]);
+          fire('touchstart', x0, y0); fire('touchmove', (x0 + x1) / 2, (y0 + y1) / 2); fire('touchmove', x1, y1);
+          const t = document.getElementById('omcPull'), r = peek ? (t ? t.textContent : '') : '';
+          fire('touchend', x1, y1); return r;
+        }, [x0, y0, x1, y1, !!peek]);
         const selId = () => P.evaluate(() => document.querySelector('#omcIdx .omc-ix.is-sel').dataset.id);
-        await sw(100, 300, 290, 290); await P.waitForTimeout(250);
-        ok('狭い画面：右へ払うと前のメール（一覧の上）', (await selId()) === o[i - 1], [await selId(), o[i - 1]]);
-        await sw(300, 300, 120, 310); await P.waitForTimeout(250);
-        ok('狭い画面：左へ払うと次のメール（一覧の下）へ戻る', (await selId()) === 'W1', await selId());
-        if (i === o.length - 1) { await sw(300, 300, 120, 300); await P.waitForTimeout(250); ok('狭い画面：最後のメールで左へ払っても何も起きない', (await selId()) === 'W1'); }
-        await sw(300, 300, 260, 300); await P.waitForTimeout(250);
-        ok('狭い画面：少しだけ横に動かしても移らない', (await selId()) === 'W1');
-        await sw(300, 200, 200, 450); await P.waitForTimeout(250);
-        ok('狭い画面：縦に動かした（スクロール）ときは移らない', (await selId()) === 'W1');
-        await sw(10, 300, 250, 300); await P.waitForTimeout(250);
-        ok('狭い画面：画面の左の端から払った（iPhone の戻る）ときは移らない', (await selId()) === 'W1');
-        ok('狭い画面：払ったあと本文の位置が元に戻る', await P.evaluate(() => new Promise(r => setTimeout(() => r(!document.getElementById('omcList').style.transform), 260)))); }
+        await edge('top');
+        const tip = await sw(200, 250, 200, 400, true); await P.waitForTimeout(250);
+        ok('狭い画面：いちばん上でもう一度下へ引っ張ると前のメール（札「離すと前のメール」）', (await selId()) === o[i - 1] && /離すと前のメール/.test(tip), [await selId(), tip]);
+        await edge('bot');
+        const tip2 = await sw(200, 500, 200, 350, true); await P.waitForTimeout(250);
+        ok('狭い画面：いちばん下でもう一度上へ引っ張ると次のメールへ戻る（札「離すと次のメール」）', (await selId()) === 'W1' && /離すと次のメール/.test(tip2), [await selId(), tip2]);
+        await edge('top'); await sw(200, 250, 200, 290); await P.waitForTimeout(250);
+        ok('狭い画面：少しだけ引っ張っても移らない', (await selId()) === 'W1');
+        await edge('top'); await sw(100, 300, 300, 330); await P.waitForTimeout(250);
+        ok('狭い画面：左右に払っても移らない（上下だけ）', (await selId()) === 'W1');
+        // 長いメール（1 つ上のメールを長くして試す）：途中では上へ引っ張っても移らない・いちばん下まで読んでから引っ張ると次へ
+        await C('#omcRbar [data-omc="prev"]'); await P.waitForTimeout(200);
+        await P.evaluate(id => { const m = document.querySelector('#omcList .omc-m[data-id="' + id + '"]'); const d = document.createElement('div'); d.id = 'pullTall'; d.style.height = '2400px'; m.appendChild(d); }, o[i - 1]);
+        await edge('mid'); await sw(200, 500, 200, 300); await P.waitForTimeout(250);
+        ok('狭い画面：長いメールの途中では上へ引っ張っても移らない（ふつうのスクロール）', (await selId()) === o[i - 1], await selId());
+        await edge('mid'); await sw(200, 250, 200, 450); await P.waitForTimeout(250);
+        ok('狭い画面：長いメールの途中では下へ引っ張っても移らない', (await selId()) === o[i - 1], await selId());
+        await P.evaluate(() => { const d = document.getElementById('pullTall'); if (d) d.remove(); });
+        await P.evaluate(id => { const m = document.querySelector('#omcList .omc-m[data-id="' + id + '"]'); const d = document.createElement('div'); d.id = 'pullTall'; d.style.height = '2400px'; m.appendChild(d); }, o[i - 1]);
+        await edge('bot'); await sw(200, 500, 200, 350); await P.waitForTimeout(250);
+        ok('狭い画面：長いメールもいちばん下まで読んでから引っ張ると次へ', (await selId()) === 'W1', await selId());
+        await P.evaluate(() => { const d = document.getElementById('pullTall'); if (d) d.remove(); });
+        const canMid = await P.evaluate(() => { for (let el = document.getElementById('omcList'); el; el = el.parentElement) { if (el.scrollHeight > el.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return true; if (el.id === 'omcModal') break; } return false; });
+        if (canMid) { await edge('mid'); await sw(200, 250, 200, 450); await P.waitForTimeout(250); ok('狭い画面：本文の途中では下へ引っ張っても移らない（ふつうのスクロール）', (await selId()) === 'W1'); }
+        if (i === o.length - 1) { await edge('bot'); await sw(200, 500, 200, 330); await P.waitForTimeout(250); ok('狭い画面：最後のメールで上へ引っ張っても何も起きない', (await selId()) === 'W1'); }
+        ok('狭い画面：引っ張ったあと本文の位置が元に戻り、札も消える', await P.evaluate(() => new Promise(r => setTimeout(() => { const t = document.getElementById('omcPull'); r(!document.getElementById('omcList').style.transform && (!t || !t.classList.contains('is-on'))); }, 260)))); }
       await C('#omcRbar [data-omc="back"]'); await P.waitForTimeout(250);
       ok('狭い画面：［‹ 一覧へ］で一覧に戻る', await P.evaluate(() => getComputedStyle(document.querySelector('#omcModal .omc-lpane')).display !== 'none' && document.getElementById('omcRbar').hidden));
       await P.setViewportSize({ width: W, height: 800 }); await P.waitForTimeout(300);
