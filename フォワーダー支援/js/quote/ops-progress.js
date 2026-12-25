@@ -6359,10 +6359,28 @@
     }
     return n;
   }
+  // aiLoad が読む mail の項目（引用 quoted・html・foot 以外のいま使われている項目）
+  const AI_MAIL_KEYS = ['from', 'name', 'to', 'cc', 'subject', 'date', 'files', 'auth', 'known', 'replyTo', 'pay', 'urg', 'ack', 'ackSet', 'stray', 'strayOk', 'moved', 'splitMove', 'famSet', 'skipped', 'trunc', 'qdrop', 'sigcut', 'autoCc', 'lang', 're', 'by', 'pid', 'n'];
+  // mail を引用ぬきで読む select の列と、読んだ行を { mail: {...} } の形に戻す（列を絞らずに読めた行＝試験などはそのまま）
+  const AI_MAIL_COLS = AI_MAIL_KEYS.map(k => 'm_' + k + ':mail->' + k).join(',');
+  function aiMailRow(r) {
+    if (!r || r.mail) return r;
+    const o = {}; Object.keys(r).forEach(k => { if (k.indexOf('m_') !== 0) o[k] = r[k]; }); o.mail = {};
+    AI_MAIL_KEYS.forEach(k => { const v = r['m_' + k]; if (v !== null && v !== undefined) o.mail[k] = v; });
+    return o;
+  }
+  // mail を引用ぬきで読む。select の列が通らなければ（古い環境など）mail を丸ごと
+  async function slimMailQuery(base, build) {
+    let r = await build(base + ',' + AI_MAIL_COLS);
+    if (!r.error) return { data: (r.data || []).map(aiMailRow), error: null };
+    return build(base + ',mail');
+  }
   async function aiLoad() {
     const c = client(); if (!c) return null;
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
-    const { data, error } = await c.from('ops_chat').select('id,target,ai,mail,created_at').eq('kind', 'mail').not('ai', 'is', null).gte('created_at', since).order('created_at', { ascending: true }).limit(300);
+    // mail は引用（quoted＝前のメール）・HTML・署名を除いた項目だけ読む（2026-12 通信量を減らす。mail の大きさの約 9 割が引用で、
+    // 1 回 約 3MB を一覧を描き直すたびに読んでいた。ここでは引用を使わない）。読めなければ今までどおり mail を丸ごと
+    const { data, error } = await slimMailQuery('id,target,ai,created_at', cols => c.from('ops_chat').select(cols).eq('kind', 'mail').not('ai', 'is', null).gte('created_at', since).order('created_at', { ascending: true }).limit(300));
     if (error) { if (error.code === '42703' || error.code === '42P01' || error.code === 'PGRST205' || /ai|ops_chat/.test(error.message || '')) AIM.missing = true; return null; }
     return data || [];
   }
@@ -6512,7 +6530,7 @@
   async function refLoad(targets) {
     const c = client(); if (!c || !targets.length) return [];
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
-    const { data, error } = await c.from('ops_chat').select('id,target,kind,body,mail,created_at').in('kind', ['mail', 'sent']).in('target', targets.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: true }).limit(500);
+    const { data, error } = await slimMailQuery('id,target,kind,body,created_at', cols => c.from('ops_chat').select(cols).in('kind', ['mail', 'sent']).in('target', targets.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: true }).limit(500));   // 引用ぬき（通信量を減らす）
     return error ? [] : (data || []);
   }
   // REF# が空の欄がある案件・進行の、届いた・送ったメールを読んで入れる。返り値＝入れた数
@@ -6711,7 +6729,7 @@
   async function keysLoad(targets) {
     const c = client(); if (!c || !targets.length) return [];
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
-    const { data, error } = await c.from('ops_chat').select('id,target,kind,body,mail,ai,created_at').in('kind', ['mail', 'sent']).in('target', targets.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: true }).limit(500);
+    const { data, error } = await slimMailQuery('id,target,kind,body,ai,created_at', cols => c.from('ops_chat').select(cols).in('kind', ['mail', 'sent']).in('target', targets.slice(0, 200)).gte('created_at', since).order('created_at', { ascending: true }).limit(500));   // 引用ぬき（通信量を減らす）
     return error ? [] : (data || []);
   }
   window.opsKeysSync = keysSyncRun;

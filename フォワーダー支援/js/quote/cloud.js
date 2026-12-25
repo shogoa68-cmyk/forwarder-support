@@ -442,6 +442,26 @@
     _lcDo('readwrite', st => st.clear()).catch(() => {});
   }
   window.cloudListCacheClear = _lcClear;
+  // 全案件を本体（data）つきで（👷 サブコン別行挿入・仕向地からのサブコン提案が使う・2026-12 通信量を減らす）。
+  // 以前は 5 分ごとに全案件の本体（約 9MB）を丸ごと取り直していた。いまは本体以外の列だけ取り、本体は一覧と同じ
+  // 使い回し（_bodyCache・端末に覚えた一覧）から出して、目印が変わった案件だけ取り直す。戻り値は { data, error }（supabase と同じ形）
+  window.cloudAllPresetsWithData = async function () {
+    const c = _getClient();
+    if (!c || !_cloudUser) return null;
+    await _lcPrime();
+    const BASE = 'id,name,customer,person,status,transport_mode,pol,pod,updated_at';
+    let res = null;
+    for (const ex of [',tags,editors', ',editors', ',tags', '']) {
+      res = await c.from(_table()).select(BASE + ex).order('updated_at', { ascending: false });
+      if (!res.error) break;
+    }
+    if (res.error) return res;
+    try {
+      // _attachBodies は渡した行だけを使い回しに残すので、全件を渡す（一覧の使い回しを減らさない）
+      const rows = await _attachBodies(c, (res.data || []).map(r => Object.assign({}, r)));
+      return { data: rows, error: null };
+    } catch (e) { return { data: null, error: e }; }
+  };
   window.cloudListFromDevice = () => _lcFromDevice;
 
   function _renderList() {

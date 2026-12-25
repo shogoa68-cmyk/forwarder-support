@@ -225,9 +225,13 @@
     if (_allPresetsCache && _allPresetsCache.uid === uid && Date.now() - _allPresetsCache.at < _ALL_PRESETS_TTL) {
       return _allPresetsCache.res;
     }
-    const BASE = 'id,name,customer,person,status,transport_mode,pol,pod,data,updated_at';
-    let res = await db.from('quote_presets').select(BASE + ',tags');
-    if (res.error) res = await db.from('quote_presets').select(BASE);
+    // 本体は見積一覧と同じ使い回し（端末に覚えた一覧）から出し、変わった案件だけ取る（cloud.js・2026-12 通信量を減らす）
+    let res = typeof window.cloudAllPresetsWithData === 'function' ? await window.cloudAllPresetsWithData() : null;
+    if (!res || res.error) {
+      const BASE = 'id,name,customer,person,status,transport_mode,pol,pod,data,updated_at';
+      res = await db.from('quote_presets').select(BASE + ',tags');
+      if (res.error) res = await db.from('quote_presets').select(BASE);
+    }
     if (!res.error) _allPresetsCache = { at: Date.now(), uid, res };
     return res;
   }

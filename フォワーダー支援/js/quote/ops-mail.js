@@ -253,7 +253,7 @@
     // 書く欄にすぐ入れる。ただし指で使う端末（スマホ）では、キーボードが出てメールが見えなくなるので入れない
     const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
     const inp = $('omcIn'); if (inp && !coarse) setTimeout(() => inp.focus(), 0);
-    await Promise.all([load(), ownLoad(), loadSender(), loadHist()]);
+    await Promise.all([load(), ownLoad(60000), loadSender(), loadHist()]);   // チャットを開いたときは 1 分より古ければ読み直す
     render();
     startLive();
     if (window.OpsReplying && S.target === target && !$('omcModal').hidden) window.OpsReplying.join(target);   // 👀 ✍ ほかのメンバーに見ている・書いていることを知らせる（2026-12）
@@ -1177,9 +1177,12 @@
   }
   // ---- 自社のドメイン・アドレス（チームの設定 app_settings・key='own_mail'・value={domains:[], addrs:[]}）----
   // 読むのはチームのメンバー、書けるのは管理者だけ（docs/sql/app-settings.sql の決まり）。OpsSender が window.__opsOwnMail を見る
+  // force＝true は必ず読む・数字はその ms 以内なら読まない（既定 10 分）。以前は 1 分ごとの新着確認のたびに
+  // 自社・信頼・ラベル・会社名の 4 つを読み直していた（チームの設定はめったに変わらないため 10 分に・2026-12 通信量を減らす）
   let ownAt = 0;
   async function ownLoad(force) {
-    const c = client(); if (!c || (!force && Date.now() - ownAt < 60000)) return;
+    const ttl = force === true ? 0 : (typeof force === 'number' ? force : 10 * 60 * 1000);
+    const c = client(); if (!c || (ttl && Date.now() - ownAt < ttl)) return;
     ownAt = Date.now();
     try {
       const { data, error } = await c.from('app_settings').select('value').eq('key', 'own_mail').limit(1);
