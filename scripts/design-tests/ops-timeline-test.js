@@ -233,6 +233,25 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => { const b = document.querySelector('.confirm-overlay .confirm-actions .btn-primary, .confirm-overlay .confirm-actions .btn-danger'); b && b.click(); }); await p.waitForTimeout(600);
   { const o = await opsB1(); ok('作業カードは消え、同じ名前・日付のチェックポイントになる', !o.s.some(s => s.l === 'デバン作業') && o.dl.some(d => d.k === 'free' && d.l === 'デバン作業' && d.d === dvDue), o.dl); }
   ok('時間の線に「⛳ デバン作業」の帯', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tld-l')].some(l => /⛳ デバン作業/.test(l.textContent))));
+  // ⛳ チェックポイントの名前を変える（2026-12・ユーザー「チェックポイントの名前が変更できない」）
+  const renameVia = async (sel, v, key) => { await p.evaluate(s => document.querySelector(s).click(), sel); await p.waitForTimeout(200);
+    await p.evaluate(([v, key]) => { const i = document.querySelector('#opmModal .opm-dl-rename'); i.value = v; i.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); }, [v, key]); await p.waitForTimeout(500); };
+  const cyId = (await opsB1()).dl.find(d => d.k === 'cy_cut').id;
+  ok('チェックポイントの帯に［✎ 名前］', await p.evaluate(id => !!document.querySelector('#opmModal .opm-tld[data-dl="' + id + '"] [data-opm="dlrename"]'), cyId));
+  await renameVia('#opmModal .opm-tld[data-dl="' + cyId + '"] [data-opm="dlrename"]', 'CY 搬入（バンニング後）', 'Enter');
+  ok('名前を変えると保存され、帯の名前も変わる（種類はそのまま）', await p.evaluate(id => { const d = JSON.parse(window.__db.quote_presets.find(x => x.id === 'B1').data.fields['qf-ops']).dl.find(d => d.id === id); return d.k === 'cy_cut' && d.l === 'CY 搬入（バンニング後）' && /CY 搬入（バンニング後）/.test(document.querySelector('#opmModal .opm-tld[data-dl="' + id + '"] .opm-tld-l').textContent); }, cyId));
+  ok('つないだ作業の札も新しい名前（⛳ CY 搬入（バンニング後）までに）', /CY 搬入（バンニング後）までに/.test(((await card(/保険の手配/)) || {}).t || ''));
+  await renameVia('#opmModal .opm-tld[data-dl="' + cyId + '"] [data-opm="dlrename"]', 'ちがう名前', 'Escape');
+  ok('Esc でやめると変わらない', (await opsB1()).dl.find(d => d.id === cyId).l === 'CY 搬入（バンニング後）');
+  await renameVia('#opmModal .opm-tld[data-dl="' + cyId + '"] [data-opm="dlrename"]', '', 'Enter');
+  ok('空にすると元の種類の名前（CY カット）に戻る', await p.evaluate(id => { const d = JSON.parse(window.__db.quote_presets.find(x => x.id === 'B1').data.fields['qf-ops']).dl.find(d => d.id === id); return !d.l && /CY カット/.test(document.querySelector('#opmModal .opm-tld[data-dl="' + id + '"] .opm-tld-l').textContent); }, cyId));
+  await click(p, '#opmModal [data-opm="dltoggle"]'); await p.waitForTimeout(400);
+  const dvId = (await opsB1()).dl.find(d => d.l === 'デバン作業').id;
+  ok('チェックポイントの編集の［⋯］に「名前を変える」', await p.evaluate(id => !!document.querySelector('#opmModal .opm-dl-row[data-dl="' + id + '"] [data-opm="dlrename"]'), dvId));
+  await p.evaluate(id => document.querySelector('#opmModal .opm-dl-row[data-dl="' + id + '"] [data-opm="menu"]').click(), dvId); await p.waitForTimeout(150);
+  await renameVia('#opmModal .opm-dl-row[data-dl="' + dvId + '"] [data-opm="dlrename"]', 'デバン日', 'Enter');
+  ok('編集の行からも名前を変えられる', (await opsB1()).dl.find(d => d.id === dvId).l === 'デバン日');
+  await click(p, '#opmModal [data-opm="dltoggle"]'); await p.waitForTimeout(300);
   // 表に切り替え・覚える
   await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
   ok('［☰ 表］で今までの表に戻る', await p.evaluate(() => !!document.querySelector('#opmModal .opm-steps .opm-step') && !document.querySelector('#opmModal .opm-tl') && localStorage.getItem('opsStepView_v1') === 'table'));

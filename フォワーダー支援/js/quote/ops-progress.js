@@ -111,7 +111,8 @@
   const stripLeg = l => String(l || '').replace(/^【(往路|復路)】/, '');
   function dlLabel(st, x) {
     if (x.virt) return x.l;
-    let l = x.k === 'free' ? (x.l || '（名前なし）') : (DL_TYPES[x.k] || [x.k])[0];
+    // 名前を変えたチェックポイント（2026-12・ユーザー「チェックポイントの名前が変更できない」）は x.l を使う。種類（x.k）はそのまま
+    let l = x.k === 'free' || x.l ? (x.l || '（名前なし）') : (DL_TYPES[x.k] || [x.k])[0];
     const keys = String(st.tpl || '').split('+'), tk = keys[x.g || 0] || '';
     if (/-air$/.test(tk)) l = l.replace('出港予定日', '出発予定日').replace('入港予定日', '到着予定日');
     return (keys.length > 1 ? (x.g ? '【復路】' : '【往路】') : '') + l;
@@ -611,6 +612,7 @@
       else if (act === 'dlapply') { dlSetDate(i, b.dataset.v, '🛰 COLINS'); }
       else if (act === 'dlignore') { if (readOnly()) return; const x = dlOf(_cur.st)[i]; if (x) { x.cx = b.dataset.v; commit(); } }
       else if (act === 'dldel') dlDel(i);
+      else if (act === 'dlrename') { $('opmModal').querySelectorAll('.opm-menu:not([hidden])').forEach(m => { m.hidden = true; }); dlRename(b.dataset.dl); }
     });
     ov.addEventListener('change', e => {
       const t = e.target;
@@ -923,7 +925,7 @@
   function tlDlHtml(st, k, today) {
     const x = dlOf(st)[k], stt = dlState(st, x, today), g = gateOf(st), L = befOf(st, x.id);
     const gate = L.length && x.d && stt !== 'met', ro = readOnly();
-    const ins = ro ? '' : '<span class="opm-tld-ins"><button type="button" class="opm-link" data-opm="tlinsdk" data-dl="' + esc(x.id) + '" data-p="before" title="このチェックポイントまでに済ませる作業を足す">＋ 前に作業</button>' +
+    const ins = ro ? '' : '<span class="opm-tld-ins"><button type="button" class="opm-link" data-opm="dlrename" data-dl="' + esc(x.id) + '" title="このチェックポイントの名前を変える">✎ 名前</button><button type="button" class="opm-link" data-opm="tlinsdk" data-dl="' + esc(x.id) + '" data-p="before" title="このチェックポイントまでに済ませる作業を足す">＋ 前に作業</button>' +
       '<button type="button" class="opm-link" data-opm="tlinsdk" data-dl="' + esc(x.id) + '" data-p="after" title="このチェックポイントのあとでする作業を足す">＋ 後に作業</button></span>';
     return '<li class="opm-tld is-' + (x.d ? stt : 'none') + (gate ? ' is-gate' : '') + (g && g.id === x.id ? ' is-gate-now' : '') + '" data-dl="' + esc(x.id) + '"><button type="button" class="opm-tld-b" data-opm="msgo" data-dl="' + esc(x.id) + '" title="チェックポイントの日付・メモを直す">' +
       '<span class="opm-tld-l">⛳ ' + esc(stripLeg(dlLabel(st, x))) + (stt === 'met' ? ' ✓ 通過' : '') + '</span>' +
@@ -1470,6 +1472,29 @@
     inp.addEventListener('keydown', e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); fin(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fin(false); } });
     inp.addEventListener('blur', () => fin(true));
   }
+  // ⛳ チェックポイントの名前を変える（時間の線の帯・チェックポイントの編集の行）。種類の名前に戻したい・空にしたときは元の名前（自由な名前は空にできない）
+  function dlRename(id) {
+    if (readOnly()) return;
+    const x = dlOf(_cur.st).find(d => d.id === id); if (!x) return;
+    const sel = '[data-dl="' + CSS.escape(id) + '"]';
+    const span = $('opmModal').querySelector('.opm-tld' + sel + ' .opm-tld-l, .opm-dl-row' + sel + ' .opm-dl-l');
+    const cur = stripLeg(dlLabel(_cur.st, x)), def = x.k === 'free' ? '' : (DL_TYPES[x.k] || [''])[0];
+    const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'opm-rename opm-dl-rename'; inp.maxLength = 40; inp.value = cur; inp.defaultValue = cur;
+    inp.setAttribute('aria-label', 'チェックポイントの名前'); inp.setAttribute('data-mg-ignore', '');
+    if (span) { const bt = span.closest('button'); (bt || span).replaceWith(inp); } else return;
+    inp.focus(); inp.select();
+    let done = false;
+    const fin = ok => {
+      if (done) return; done = true;
+      const v = inp.value.trim().slice(0, 40);
+      if (!ok || v === cur || (!v && x.k === 'free')) { render(); return; }
+      const nl = !v || v === def ? '' : v;
+      if (x.k === 'free') x.l = v; else if (nl) x.l = nl; else delete x.l;
+      commit('⛳ 業務：チェックポイント「' + cur + '」の名前を「' + stripLeg(dlLabel(_cur.st, x)) + '」に');
+    };
+    inp.addEventListener('keydown', e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); fin(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fin(false); } });
+    inp.addEventListener('blur', () => fin(true));
+  }
   // 作業カードの上の名前を押すと、その場で直す（2026-12・一覧・系譜の件名と同じ動き）。Enter／外を押す＝保存・Esc＝やめる
   function cardRename(i, btn) {
     if (readOnly()) return;
@@ -1537,7 +1562,7 @@
       st.dl = [];
       src.dl.forEach(x => {
         if (!x || x.virt || !x.k) return;
-        const y = { id: 'd' + newId().slice(1), k: x.k, l: x.k === 'free' ? String(x.l || '') : '', d: '', note: '', g: x.g || 0 };
+        const y = { id: 'd' + newId().slice(1), k: x.k, l: String(x.l || ''), d: '', note: '', g: x.g || 0 };
         dlMap.set(x.id, y.id); st.dl.push(y);
       });
     }
@@ -3069,6 +3094,7 @@
         '<input type="text" class="opm-dl-note" data-i="' + i + '" maxlength="80" value="' + esc(x.note || '') + '" placeholder="メモ" aria-label="メモ"' + dis + '>' +
         (ro ? '' : '<div class="opm-step-more"><button type="button" class="opm-more-b" data-opm="menu" aria-haspopup="menu" aria-expanded="false" aria-label="このチェックポイントの操作" title="このチェックポイントの操作">⋯</button>' +
           '<div class="opm-menu" role="menu" hidden>' + (linked.length ? '' : '<label class="opm-dl-okw" role="menuitemcheckbox"><input type="checkbox" class="opm-dl-ok" data-i="' + i + '"' + (x.ok ? ' checked' : '') + dis + '> 済みにする</label>') +
+          '<button type="button" role="menuitem" data-opm="dlrename" data-dl="' + esc(x.id) + '">名前を変える</button>' +
           (x.d ? '<button type="button" role="menuitem" data-opm="dlclear" data-i="' + i + '">日付を消す（未定にする）</button>' : '') +
           (ORIG_K.has(x.k) && x.d && x.o !== x.d ? '<button type="button" role="menuitem" data-opm="dlorig" data-i="' + i + '" title="最初に入った日付が仮の見込みだったときなど。船会社の遵守率はオリジナルと実際の日を比べます">オリジナルを今の日付（' + md(x.d) + '）にする</button>' : '') +
           '<button type="button" role="menuitem" class="is-danger opm-dl-x" data-opm="dldel" data-i="' + i + '">削除</button></div></div>') +
@@ -3214,7 +3240,7 @@
       if (x.virt) { const s = (st.s || []).find(z => z.id === x.sid); if (!s || !['extc', 'exts'].includes(kindOf(s))) return; linked = [s]; }
       else linked = (st.s || []).filter(s => s.dk === x.id);
       const l = stripLeg(dlLabel(st, x)), air = /-air$/.test(keys[x.g || 0] || '');
-      let en = x.virt || x.k === 'free' ? shareEn(l) : (DL_EN[x.k] || '');
+      let en = x.virt || x.k === 'free' || x.l ? shareEn(l) : (DL_EN[x.k] || '');
       if (air && en) en = en.replace('estimated departure', 'estimated flight departure').replace('estimated arrival', 'estimated flight arrival');
       items.push({ d: x.d || '', l, en, g: two ? (x.g || 0) : 0, kind: x.virt ? (kindOf(linked[0]) === 'extc' ? 'c' : 's') : 'dl',
         met: !!(x.ok || (linked.length && linked.every(s => s.d))), cut: !!(DL_CUT.has(x.k) || linked.length) });
