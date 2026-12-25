@@ -1293,6 +1293,7 @@
 
   function noteHtml(m) {
     const mine = m.created_by && m.created_by === me();
+    if (window.OpsCall && window.OpsCall.parse(m.body)) return window.OpsCall.noteHtml(m, { mine, who: nameOf(m.created_by), when: dt(m.created_at) });   // 📞 電話メモ（js/quote/ops-call.js）
     return '<li class="omc-m is-note' + (mine ? ' is-mine' : '') + '" data-id="' + esc(m.id) + '"><div class="omc-m-h"><span class="omc-who"><b class="omc-who-n">💬 ' + esc(nameOf(m.created_by)) + '</b> <span class="omc-addr-s">（社内メモ・メールでは送られていません）</span></span>' +
       '<time class="omc-time">' + esc(dt(m.created_at)) + '</time>' +
       (mine ? '<button type="button" class="omc-del" data-omc="del" data-id="' + esc(m.id) + '" title="この書き込みを消す" aria-label="この書き込みを消す">✕</button>' : '') + '</div>' +
@@ -2227,7 +2228,7 @@
   const SIDE_TAG = { cust: ['🙋', 'お客様'], agent: ['🌏', '代理店'], sv: ['🚚', 'サブコン'], team: ['👤', '自社'] };
   // 👤 差出人の丸い印（2026-12・ユーザーの選択「案D」）：顔写真の代わりに、色の丸に絵と下に言葉。一覧の行の左と、読む欄の差出人の左に出す
   //   色＝お客様 緑／代理店 紫／サブコン 青／自社 濃い灰／送信・社内メモ 灰／未分類 白（点線）
-  const AV = { cust: ['🙋', 'お客様'], agent: ['🌏', '代理店'], sv: ['🚚', 'サブコン'], team: ['🏢', '自社'], sent: ['📤', '送信'], note: ['💬', '社内'], thread: ['🔁', '以前の人'], none: ['❓', '未分類'] };
+  const AV = { cust: ['🙋', 'お客様'], agent: ['🌏', '代理店'], sv: ['🚚', 'サブコン'], team: ['🏢', '自社'], sent: ['📤', '送信'], note: ['💬', '社内'], call: ['📞', '電話'], thread: ['🔁', '以前の人'], none: ['❓', '未分類'] };
   const avHtml = (k, ttl) => { const a = AV[k] || AV.none; return '<span class="omc-av is-' + (AV[k] ? k : 'none') + '"' + (ttl ? ' title="' + esc(ttl) + '"' : '') + '><b aria-hidden="true">' + a[0] + '</b><i>' + a[1] + '</i></span>'; };
   // 差出人の側：自社 → 差出人のマスターの種類（お客様・代理店・サブコン）→ 宛先も含めた側が 1 つならそれ → 未分類
   function avSide(w, sd) {
@@ -2242,7 +2243,9 @@
     const ml = m.mail || {}, sel = m.id === S.sel;
     let who = '', sub = '', st = '', party = '', cls = 'omc-ix is-' + m.kind, av = '';
     const tag = (k, t, ttl) => '<span class="omc-ix-tag is-' + k + '"' + (ttl ? ' title="' + ttl + '"' : '') + '>' + t + '</span>';
-    if (m.kind === 'note') { who = esc(nameOf(m.created_by)) + '<small>（社内メモ）</small>'; av = avHtml('note', '社内メモ（メールでは送られません）'); }
+    const call = m.kind === 'note' && window.OpsCall ? window.OpsCall.parse(m.body) : null;   // 📞 電話メモ
+    if (call) { who = esc(nameOf(m.created_by)) + '<small>（📞 電話メモ）</small>'; av = avHtml('call', '電話メモ（社内だけ・メールでは送られません）'); st = tag('call', call.dir === 'out' ? '📱 かけた' : '📞 受けた', '電話の内容を書いたメモ'); }
+    else if (m.kind === 'note') { who = esc(nameOf(m.created_by)) + '<small>（社内メモ）</small>'; av = avHtml('note', '社内メモ（メールでは送られません）'); }
     else if (m.kind === 'sent') {
       const to = (ml.to || [])[0], p = to ? partyOf(to, S.target) : null, mine = m.created_by && m.created_by === me();
       who = esc(mine ? '自分' : nameOf(m.created_by)) + (p ? ' → ' + esc(p.s || p.t || to) + ((ml.to || []).length + (ml.cc || []).length > 1 ? ' ほか' : '') : '');
@@ -2284,7 +2287,7 @@
       '<span class="omc-ix-dot" aria-hidden="true"></span>' + av +
       '<span class="omc-ix-r1"><span class="omc-ix-who">' + who + '</span>' + st + (m.kind === 'mail' ? '<span class="omc-ix-rpl" data-rpl-ix="' + esc(m.id) + '" hidden></span>' : '') + '<time class="omc-ix-t">' + esc(tShort(ml.date || m.created_at)) + '</time></span>' +
       (m.kind !== 'note' ? '<span class="omc-ix-sub">' + esc(sub || '（件名なし）') + clip + imgTag + '</span>' : '') +
-      '<span class="omc-ix-pv">' + party + '<span class="omc-ix-pvt">' + esc(firstLine(m.body)) + '</span></span></button>';
+      '<span class="omc-ix-pv">' + party + '<span class="omc-ix-pvt">' + esc(call ? window.OpsCall.preview(call) : firstLine(m.body)) + '</span></span></button>';
   }
   const selLi = () => S.sel ? $('omcList').querySelector('.omc-m[data-id="' + (window.CSS && CSS.escape ? CSS.escape(S.sel) : S.sel) + '"]') : null;
   // 一覧の行を押す：右（狭い画面では全文の画面）にその 1 通を出す
@@ -2402,7 +2405,7 @@
     const sendOk = !S.loading && !S.missing && !S.err;
     // 💬 チームへのメモ（社内だけ・2026-12・Design 62）：見出しと、入力欄の中の［メモを残す］
     if (!$('omcIn')) $('omcSend').innerHTML = '<div class="omc-send-h">💬 チームへのメモ <small>社内だけ・メールでは送られません</small></div>' +
-      '<div class="omc-send-in"><textarea id="omcIn" rows="1" maxlength="' + NOTE_MAX + '" aria-label="チームへのメモ（社内だけ）"></textarea>' +
+      '<div class="omc-send-in">' + (window.OpsCall ? '<button type="button" class="opm-btn omc-call-btn" data-ocall="open" title="電話で話したことを「だれと・決まったこと・次にやること」で残す（社内だけ・次にやることは作業カードにできます）">📞<span class="omc-call-l"> 電話メモ</span></button>' : '') + '<textarea id="omcIn" rows="1" maxlength="' + NOTE_MAX + '" aria-label="チームへのメモ（社内だけ）"></textarea>' +
       '<button type="button" class="opm-btn" data-omc="send" title="Ctrl＋Enter でも残せます"><span class="omc-pc-only">メモを残す</span><span class="omc-ph-only">残す</span></button></div>';
     $('omcIn').placeholder = one ? '💬 チームへのメモ（社内だけ）' : 'お客様に電話で確認済み など';
     $('omcIn').disabled = !sendOk; $('omcSend').querySelector('[data-omc="send"]').disabled = !sendOk || S.busy;
@@ -2501,6 +2504,13 @@
     S.busy = false; render(true);
     const i2 = $('omcIn'); if (i2) i2.focus();
   }
+  // 📞 電話メモ（js/quote/ops-call.js）が書き込みを足した：開いている同じ案件のチャットへすぐ出し、帯の件数も読み直す
+  window.opsMailNoteAdded = function (r) {
+    if (!r || !r.target) return;
+    if ($('omcModal') && !$('omcModal').hidden && r.target === S.target && !S.list.some(x => x.id === r.id)) { S.list.push(r); S.sel = r.id; render(true); }
+    CNT.delete(r.target); loadCount(r.target);
+  };
+  window.opsMailTarget = () => ($('omcModal') && !$('omcModal').hidden ? { target: S.target, title: S.title } : null);
   async function del(id) {
     const c = client(); if (!c) return;
     const okk = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: 'この書き込みを消しますか？', lines: ['この書き込みをチャットから消します。'], irreversible: '消すと元に戻せません。', okLabel: '消す', danger: true }) : window.confirm('この書き込みを消しますか？');
