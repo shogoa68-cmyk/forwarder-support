@@ -458,7 +458,7 @@
       if (price == null && pct == null) actual = _ATCOST_RE.test(c('price')) || _ATCOST_RE.test(c('amount')) || _ATCOST_RE.test(note) || cond;   // 金額も率も無い「必要時」の行は実費として残す
       if (cond) name = name.replace(_COND_RE, ' ').replace(/[（(]\s*[)）]/g, ' ').replace(/\s+/g, ' ').trim() || name;
       if (actual && price == null) {
-        name = name.replace(_ATCOST_RE, ' ').replace(/\s+/g, ' ').trim() || name;
+        name = name.replace(_ATCOST_PAREN_RE, ' ').replace(_ATCOST_RE, ' ').replace(/\s+/g, ' ').trim() || name;
         note = note.replace(_ATCOST_RE, ' ').replace(/\s+/g, ' ').trim();
       }
       if (cond) note = note.replace(_COND_RE, ' ').replace(/^[\s・,、/]+|[\s・,、/]+$/g, '').replace(/\s+/g, ' ').trim();
@@ -480,12 +480,13 @@
     }
     const dm = String(unit).match(_PRE_SIZE_DIR_RE);   // 単位のセルが「40’/direction」
     if (dm) { unit = dm[1].replace(/\s+/g, '').replace(/’/g, "'"); note = 'per direction' + (note ? ' / ' + note : ''); }
-    name = String(name || '').trim();
+    name = String(name || '').trim().replace(/^[・･●○]\s*(?=\S)/, '');   // 品名の先頭の箇条書きの印は外す
     if (!name || (price == null && !actual && pct == null)) return null;
     return { name, qty: qty ?? 1, unit, ccy: ccy || 'JPY', price, note, _noCcy: !ccy && price != null, actual, cond, pct, pctOf };
   }
   // 金額の代わりに言葉・率が書いてある表の行（2026-12）：実費／必要時（都度）／％
   const _ATCOST_RE = /(?:^|[\s:：(（])(?:実費|at\s*cost|as\s+(?:actual|per\s+actual)|at\s+actual(?:\s+cost)?)(?=$|[\s.。)）,、])/i;
+  const _ATCOST_PAREN_RE = /[（(]\s*(?:実費|at\s*cost|as\s+(?:actual|per\s+actual)|at\s+actual(?:\s+cost)?)\s*[)）]/i;   // 品名の「(実費)」は括弧ごと外す
   const _COND_RE = /[（(]?\s*(?:発生時\/?必要時のみ|必要時のみ|発生時のみ|必要時|発生時|都度|if\s+(?:required|any|necessary|applicable|needed)|as\s+(?:required|needed|necessary)|when\s+(?:required|applicable|necessary)|where\s+applicable)\s*[)）]?/i;
   function _pctOf(s) {
     const t = _fw(String(s || '')).trim();
