@@ -265,4 +265,11 @@ r = p("サンプル夜間高速費用実費\nサンプル駐車料金実費\nサ
 chk("「〜費用実費」「〜料金実費」のように空白なしで続く短い行も実費の明細にする（文章の中の「実費」は従来どおり拾わない）",
   its(r).length === 3 && its(r)[0].name === 'サンプル夜間高速費用' && its(r)[0].actual === true && its(r)[0].price == null
   && its(r)[1].name === 'サンプル駐車料金' && its(r)[1].actual === true && its(r)[2].name === 'サンプル保管料' && its(r)[2].actual === true, its(r));
+r = p("項目\t数量\t単位\t通貨\t単価\t金額\t備考\nサンプル高速代-A市(実費)\t1\t件\tJPY\t実費\t\t*課税対象\nサンプル駐車料（実費）\t1\t件\tJPY\t実費\t\t\nSample Toll (at cost)\t1\t件\tJPY\tat cost\t\t\nサンプル立替 実費\t1\t件\tJPY\t実費\t\t\nサンプル洗浄料（A区）\t1\t件\tJPY\t実費\t\t\nサンプル清掃料(実費)\t1\t件\tJPY\t3,000\t3,000\t");
+chk('表の品名の「(実費)」「（実費）」「(at cost)」は括弧ごと外す（閉じ括弧だけが品名に残らない・ほかの括弧や金額のある行は従来どおり）',
+  its(r).length === 6 && its(r)[0].name === 'サンプル高速代-A市' && its(r)[0].actual === true && its(r)[0].unit === '件' && its(r)[1].name === 'サンプル駐車料' && its(r)[2].name === 'Sample Toll'
+  && its(r)[3].name === 'サンプル立替' && its(r)[4].name === 'サンプル洗浄料（A区）' && its(r)[5].name === 'サンプル清掃料(実費)' && its(r)[5].price === 3000, its(r));
+r = p("項目\t数量\t単位\t通貨\t単価\n・サンプル4t車\t1\t台\tJPY\t30,000\nA・B 作業料\t1\t件\tJPY\t5,000\n・サンプル点検料\t¥2,000");
+chk('表の品名の先頭の「・」は外す（途中の「・」は残す）',
+  its(r).length === 3 && its(r)[0].name === 'サンプル4t車' && its(r)[0].price === 30000 && its(r)[1].name === 'A・B 作業料' && its(r)[2].name === 'サンプル点検料', its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
