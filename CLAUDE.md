@@ -8,6 +8,8 @@
 > ※ VISION 文書は公開対象（GitHub Pages = `フォワーダー支援/`）に含めないため、リポジトリ直下に置く。
 > ※ ユーザー公開ロードマップ：`docs/アイデア台帳.md` から `node scripts/build-roadmap.js` で `フォワーダー支援/roadmap.html` を生成（ヘッダー「📣 改修予定・アイデア」からリンク）。**台帳を編集したら再生成すること**。事業化・売却方針や内部技術詳細は生成時に自動除外。
 
+> **🎨 画面を作る・直すときの決まり（2026-12-26・ユーザーの依頼「多機能化で散らかる画面の統一感を保つ」）**：色・文字の大きさ・角の丸み・動きは**数字を直接書かず名前で書く**＝色 `var(--ui-*)`（`css/ui-kit.css`）・文字 `var(--text-xs|sm|base|lg|xl)`・丸み `var(--ui-r-sm|--ui-r|--ui-r-lg)`・動き `var(--ui-dur-fast|--ui-dur|--ui-dur-slow)`＋`var(--ui-ease)`・光らせる／引き出し／シート／小窓は共通の `.ui-flash`／`.ui-in-right`／`.ui-in-up`／`.ui-pop`（新しい `@keyframes` を作らない）・ボタンなどの部品は `.ui-btn` ほか（一覧と理由は `DESIGN_VISION.md`「値の決まり」）。白・黒・`rgba()` はそのまま可、どうしても要る行は末尾に `/* ui-ok: 理由 */`。**PR を出す前に `node scripts/design-lint.js --diff` で確かめる**（PR ごとに `.github/workflows/design-lint.yml` が同じ点検をして注意を付ける・止めはしない）。古い CSS を寄せるときは `--fix <CSS>`、全体の数字は `--stats`（毎週月曜の点検で前の週と比べる）。
+
 ## 構成（2026-06-12 / Phase 5 完了時点）
 
 ```

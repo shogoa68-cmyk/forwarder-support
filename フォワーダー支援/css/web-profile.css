@@ -1,35 +1,35 @@
 /* web-profile.css — 🌐 ホームページから事業・特徴を集める（js/web-profile.js）・お客様カードの表示 */
-#mdDetailModal .wp-box { border: 1px solid #c9d8ef; background: #f4f8fe; border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; font-size: 13px; }
+#mdDetailModal .wp-box { border: 1px solid var(--ui-pri-line); background: var(--ui-pri-lt); border-radius: var(--ui-r); padding: 10px 12px; margin: 0 0 12px; font-size: var(--text-sm); }
 #mdDetailModal .wp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-#mdDetailModal .wp-title { font-weight: 700; color: #1f4f8f; }
-#mdDetailModal .wp-go { margin-left: auto; background: #1f5fae; color: #fff; border: 1px solid #1f5fae; border-radius: 6px; padding: 4px 12px; min-height: 32px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+#mdDetailModal .wp-title { font-weight: 700; color: var(--ui-pri-dk); }
+#mdDetailModal .wp-go { margin-left: auto; background: var(--ui-pri); color: #fff; border: 1px solid var(--ui-pri); border-radius: var(--ui-r); padding: 4px 12px; min-height: 32px; font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; white-space: nowrap; }
 #mdDetailModal .wp-go[disabled] { opacity: .65; cursor: progress; }
-#mdDetailModal .wp-note { margin: 6px 0 0; color: #5b6472; font-size: 12px; line-height: 1.6; }
-#mdDetailModal .wp-busy { color: #1f4f8f; }
-#mdDetailModal .wp-meta { margin: 6px 0 0; color: #5b6472; font-size: 12px; }
-#mdDetailModal .wp-meta a { color: #1f5fae; }
-#mdDetailModal .wp-match { margin: 6px 0; padding: 6px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+#mdDetailModal .wp-note { margin: 6px 0 0; color: var(--ui-sub); font-size: var(--text-xs); line-height: 1.6; }
+#mdDetailModal .wp-busy { color: var(--ui-pri-dk); }
+#mdDetailModal .wp-meta { margin: 6px 0 0; color: var(--ui-sub); font-size: var(--text-xs); }
+#mdDetailModal .wp-meta a { color: var(--ui-pri); }
+#mdDetailModal .wp-match { margin: 6px 0; padding: 6px 8px; border-radius: var(--ui-r); font-size: var(--text-xs); font-weight: 600; }
 #mdDetailModal .wp-match small { font-weight: 400; margin-left: 4px; }
-#mdDetailModal .wp-match.is-ok { background: #e8f5ec; color: #1e6b3a; }
-#mdDetailModal .wp-match.is-maybe { background: #fff6dc; color: #7a5b00; }
-#mdDetailModal .wp-match.is-no { background: #fdecec; color: #9b2c2c; }
+#mdDetailModal .wp-match.is-ok { background: var(--ui-ok-lt); color: var(--ui-ok); }
+#mdDetailModal .wp-match.is-maybe { background: var(--ui-warn-lt); color: #7a5b00; }
+#mdDetailModal .wp-match.is-no { background: var(--ui-danger-lt); color: #9b2c2c; }
 #mdDetailModal .wp-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-#mdDetailModal .wp-item { display: grid; grid-template-columns: 7em 1fr auto; grid-template-areas: "what val acts" ". cur acts"; align-items: start; gap: 2px 8px; background: #fff; border: 1px solid #dbe4f2; border-radius: 6px; padding: 6px 8px; }
-#mdDetailModal .wp-what { grid-area: what; color: #555; font-size: 12px; padding-top: 2px; }
+#mdDetailModal .wp-item { display: grid; grid-template-columns: 7em 1fr auto; grid-template-areas: "what val acts" ". cur acts"; align-items: start; gap: 2px 8px; background: #fff; border: 1px solid var(--ui-line-lt); border-radius: var(--ui-r); padding: 6px 8px; }
+#mdDetailModal .wp-what { grid-area: what; color: var(--ui-sub); font-size: var(--text-xs); padding-top: 2px; }
 #mdDetailModal .wp-val { grid-area: val; font-weight: 600; word-break: break-word; }
 #mdDetailModal .wp-val.is-multi { white-space: pre-wrap; font-weight: 400; line-height: 1.6; }
-#mdDetailModal .wp-cur { grid-area: cur; color: #8a8a8a; font-size: 11px; }
+#mdDetailModal .wp-cur { grid-area: cur; color: #8a8a8a; font-size: var(--text-xs); }
 #mdDetailModal .wp-acts { grid-area: acts; }
-#mdDetailModal .wp-add, #mdDetailModal .wp-rep, #mdDetailModal .wp-all { font: inherit; font-size: 12px; border-radius: 6px; padding: 4px 10px; min-height: 30px; cursor: pointer; white-space: nowrap; }
-#mdDetailModal .wp-add { background: #1f5fae; color: #fff; border: 1px solid #1f5fae; }
-#mdDetailModal .wp-rep { background: #fff; color: #1f5fae; border: 1px solid #1f5fae; }
-#mdDetailModal .wp-all { margin-top: 6px; background: #fff; color: #1f5fae; border: 1px solid #1f5fae; }
-#mdDetailModal .wp-src { margin-top: 6px; font-size: 12px; }
-#mdDetailModal .wp-src summary { cursor: pointer; color: #1f5fae; }
+#mdDetailModal .wp-add, #mdDetailModal .wp-rep, #mdDetailModal .wp-all { font: inherit; font-size: var(--text-xs); border-radius: var(--ui-r); padding: 4px 10px; min-height: 30px; cursor: pointer; white-space: nowrap; }
+#mdDetailModal .wp-add { background: var(--ui-pri); color: #fff; border: 1px solid var(--ui-pri); }
+#mdDetailModal .wp-rep { background: #fff; color: var(--ui-pri); border: 1px solid var(--ui-pri); }
+#mdDetailModal .wp-all { margin-top: 6px; background: #fff; color: var(--ui-pri); border: 1px solid var(--ui-pri); }
+#mdDetailModal .wp-src { margin-top: 6px; font-size: var(--text-xs); }
+#mdDetailModal .wp-src summary { cursor: pointer; color: var(--ui-pri); }
 #mdDetailModal .wp-src ul { margin: 4px 0 0; padding-left: 18px; }
-#mdDetailModal .wp-src a { color: #1f5fae; word-break: break-all; }
+#mdDetailModal .wp-src a { color: var(--ui-pri); word-break: break-all; }
 .wp-send { display: grid; grid-template-columns: 6em 1fr; gap: 4px 8px; margin: 6px 0; }
-.wp-send dt { color: #5b6472; }
+.wp-send dt { color: var(--ui-sub); }
 .wp-send dd { margin: 0; font-weight: 600; word-break: break-all; }
 /* お客様カード */
 .ccd-pre { white-space: pre-wrap; line-height: 1.6; }

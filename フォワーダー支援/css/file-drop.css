@@ -2,12 +2,12 @@
 .fdrop-over { outline: 3px dashed #2f6fb0 !important; outline-offset: -6px; }
 .fdrop-hint {
   position: fixed; z-index: 100000; transform: translate(-50%, -50%);
-  padding: 12px 20px; border-radius: 10px; background: #2f6fb0; color: #fff;
-  font-size: 15px; font-weight: 700; line-height: 1.4; white-space: nowrap; max-width: 90vw;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, .25); pointer-events: none; opacity: 0; transition: opacity .12s;
+  padding: 12px 20px; border-radius: var(--ui-r); background: #2f6fb0; color: #fff;
+  font-size: var(--text-base); font-weight: 700; line-height: 1.4; white-space: nowrap; max-width: 90vw;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .25); pointer-events: none; opacity: 0; transition: opacity var(--ui-dur-fast);
 }
 .fdrop-hint.is-on { opacity: 1; }
-@media (max-width: 600px) { .fdrop-hint { white-space: normal; text-align: center; font-size: 14px; } }
+@media (max-width: 600px) { .fdrop-hint { white-space: normal; text-align: center; font-size: var(--text-base); } }
 /* 「選ぶ」ボタンの横に出す「ここへ落としても読めます」の一言 */
-.fdrop-tip { color: #5b6b7d; font-size: 12px; margin-left: 6px; }
+.fdrop-tip { color: var(--ui-sub); font-size: var(--text-xs); margin-left: 6px; }
 @media (pointer: coarse) { .fdrop-tip { display: none; } }
