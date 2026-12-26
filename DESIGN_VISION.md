@@ -222,7 +222,7 @@ const USER_PREF = {
 
 **見張り**：`node scripts/design-lint.js --diff`（PR ごとに GitHub Actions の `design-lint.yml` が自動で実行）が、足した行の中の「決まりにない色・px の文字・px の丸み・直書きの動きの長さ・新しい @keyframes」を知らせる（今は知らせるだけで止めない）。古い画面を寄せるときは `node scripts/design-lint.js --fix <CSS>`（色は見た目の差が小さいものだけ置き換え、遠い色は残して知らせる）。どうしても決まりの外の値が要る行は、行の末尾に `/* ui-ok: 理由 */`。
 
-**定期の点検**：毎週月曜の朝、`node scripts/design-lint.js --stats` の数字（色の種類・決まりの外の値の数など）を前の週と比べ、主な画面を撮って「直す候補」を報告する。
+**定期の点検**：毎週日曜の朝 5 時、`node scripts/design-lint.js --stats` の数字（色の種類・決まりの外の値の数など）を前の週と比べ、主な画面を撮って「直す候補」を報告する。
 
 ---
 
