@@ -159,6 +159,7 @@
       '<button type="button" class="omc-hb omc-hb-addr" data-omc="hpop" aria-label="この案件のアドレス" title="この案件のアドレス">✉</button>' +
       '<button type="button" class="omc-hb omc-hb-menu" data-omc="hmenu" aria-label="履歴と設定" title="履歴と設定">⋯</button>' +
       '<button type="button" class="omc-x omc-hb" data-omc="close" aria-label="閉じる">✕</button></div>' +
+      '<div class="omc-from" id="omcFrom" hidden></div>' +   // ✉ 新着・🔥 急ぎから開いたときの［‹ 一覧へ］［次の新着 ›］（2026-12・paintFrom）
       // 📖 一覧と読む欄（2026-12・ユーザーの選択「案B 一覧と読む欄に分ける」＝Outlook と同じ形）：
       // 左に絞り込みと［✉ 新規］・一覧（#omcIdx）・チームへのメモ（#omcSend）、右に選んだ 1 通（#omcList は全部を描き、選んでいない行は CSS で隠す）とメールを書く欄（#omcComp）。
       // 狭い画面（759px まで）は 1 列：一覧 → 押すと全文（［‹ 一覧］・［∧］［∨］で前後へ）
@@ -259,6 +260,8 @@
     const big = document.getElementById('cccModal'); if (big) { const x = big.querySelector('.ccc-modal-close'); if (x) x.click(); else big.remove(); }   // 申し送りの拡大表示から開いたときは、それを閉じる（重なって隠れないように）
     ensureModal();
     if (!$('omcModal').hidden && S.target && S.target !== target) close();   // ほかの案件のチャットが開いていれば、書きかけを残して閉じる
+    // ✉ 新着・🔥 急ぎの一覧から開いたか（window.opsMailFrom＝{ src, t, at }・案件の画面のタブに回ったときも、あとで開くこの呼び出しで受け取る・前の案件を閉じたあとに）
+    { const fr = window.opsMailFrom; window.opsMailFrom = null; S.from = fr && fr.t === target && Date.now() - fr.at < 20000 ? fr.src : ''; }
     { const ov = $('omcModal'), host = opt && opt.dock;
       if (host) { if (ov.parentNode !== host) host.appendChild(ov); ov.classList.add('is-dock'); }
       else { if (ov.parentNode !== document.body) document.body.appendChild(ov); ov.classList.remove('is-dock'); } }
@@ -272,6 +275,7 @@
     { const cb = $('omcCase'), q = !(typeof window.opsTargetGoesOps === 'function' ? window.opsTargetGoesOps(target) : /^j:/.test(String(target || ''))), ok = typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(String(target || ''));
       cb.hidden = !ok; cb.title = q ? 'この見積の入力画面を開きます（チャットは閉じます）' : 'この進行の作業の進み具合を開きます（チャットは閉じます）'; }
     $('omcModal').hidden = false;
+    paintFrom();
     if (!isDock()) document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
     render();
     // 書く欄にすぐ入れる。ただし指で使う端末（スマホ）では、キーボードが出てメールが見えなくなるので入れない
@@ -283,10 +287,27 @@
     if (window.OpsReplying && S.target === target && !$('omcModal').hidden) window.OpsReplying.join(target);   // 👀 ✍ ほかのメンバーに見ている・書いていることを知らせる（2026-12）
     if (!S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(target);   // 開いた＝読んだ
   }
+  // ✉ 新着・🔥 急ぎの一覧から開いたチャットの帯（2026-12・操作記録で「閉じる→新着を開き直す」が多かったため）：
+  //   ［‹ 新着の一覧へ］＝チャットを閉じて一覧を開く／［次の新着 › 案件名］＝次の案件のチャットへ（読んだ案件は一覧から消える）
+  function paintFrom() {
+    const el = $('omcFrom'); if (!el) return;
+    if (!S.from || $('omcModal').hidden) { el.hidden = true; if (el.innerHTML) el.innerHTML = ''; return; }
+    const urg = S.from === 'urgent';
+    const nx = urg && typeof window.opsUrgentNext === 'function' ? window.opsUrgentNext(S.target) : typeof window.opsNewNext === 'function' ? window.opsNewNext(S.target) : null;
+    const h = '<button type="button" class="opm-link omc-from-back" data-omc="fromback">‹ ' + (urg ? '🔥 急ぎ' : '✉ 新着') + 'の一覧へ</button>' +
+      (nx ? '<button type="button" class="opm-btn omc-from-next" data-omc="fromnext" data-t="' + esc(nx.t) + '" data-title="' + esc(nx.title || '') + '" title="次の' + (urg ? '急ぎ' : '新着') + 'の案件のチャットを開きます">' +
+          '<span>次の' + (urg ? '急ぎ' : '新着') + '</span><b>' + esc(nx.title || '（案件名なし）') + '</b>' + (nx.left > 1 ? '<small>ほか ' + (nx.left - 1) + ' 件</small>' : '') + '<span aria-hidden="true">›</span></button>'
+        : '<span class="omc-from-none">✓ ほかの' + (urg ? '急ぎ' : '新着') + 'はありません</span>');
+    if (el.innerHTML !== h) el.innerHTML = h;
+    el.hidden = false;
+  }
+  document.addEventListener('ops:newmail', () => { if (S.from === 'new') paintFrom(); });
+  document.addEventListener('ops:urgent', () => { if (S.from === 'urgent') paintFrom(); });
   function close() {
     if (!$('omcModal')) return;
     if ($('omcModal').hidden && !S.target) return;
     $('omcModal').hidden = true;
+    S.from = ''; paintFrom();
     if (isDock()) { $('omcModal').classList.remove('is-dock'); document.body.appendChild($('omcModal')); }   // 案件の画面のタブから外す
     document.documentElement.classList.remove('omc-lock');
     if (S.comp) { clearTimeout(draftTimer); draftStore(S.comp); attDiscard(S.comp); S.comp = null; }   // 送らずに閉じたら、置いたファイルを消す（書いた文はこの端末に残す＝次に開くと戻る）
@@ -2752,12 +2773,15 @@
     }
     const b = e.target && e.target.closest ? e.target.closest('[data-omc]') : null; if (!b || b.disabled) return;
     const a = b.dataset.omc;
+    if (a === 'open' && b.closest('#ourgPop')) window.opsMailFrom = { src: 'urgent', t: b.dataset.t, at: Date.now() };   // 🔥 急ぎの一覧から
     if (a === 'open') { const bar = b.closest('.omc-bar'); open(b.dataset.t, bar ? bar.dataset.title : (b.dataset.title || '')); }
     else if (a === 'qissue') qIssue(b.dataset.t);
     else if (a === 'qcopy') qCopy(b.dataset.t, b);
     else if (a === 'done' || a === 'undone') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'undone').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'urgack' || a === 'urgundo') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'urgundo').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'close') close();
+    else if (a === 'fromback') { const src = S.from; if (!isDock()) close(); setTimeout(() => { const f = src === 'urgent' ? window.opsUrgentOpenPop : window.opsNewOpenPop; if (typeof f === 'function') f(); }, 0); }
+    else if (a === 'fromnext') { window.opsMailFrom = { src: S.from, t: b.dataset.t, at: Date.now() }; open(b.dataset.t, b.dataset.title || ''); }
     else if (a === 'issue') issue();
     else if (a === 'famset') famSet(b.dataset.id, b.dataset.key, b.dataset.to, b);
     else if (a === 'case') openCase();
