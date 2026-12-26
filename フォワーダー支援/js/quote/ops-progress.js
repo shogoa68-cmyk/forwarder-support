@@ -586,7 +586,7 @@
       else if (act === 'wscp') wsCpGo(b.dataset.a, +b.dataset.n || 1);
       else if (act === 'wsgomore') { setTab('info'); const m = $('opmBody').querySelector('.opm-ibox-ids'); if (m) { m.scrollIntoView({ block: 'start' }); const k = m.querySelector('.oid-in'); if (k) k.focus(); } }
       else if (act === 'list') { close(); opsGoTab('active'); }
-      else if (act === 'card') toggleCard(b.dataset.id);
+      else if (act === 'card') { if (b.classList.contains('opm-dr-back') || b.classList.contains('opc-close')) drawerClose(); else toggleCard(b.dataset.id); }   // スマホの全画面の作業カードの ‹／✕ は閉じる（Design 63 で toggleCard がいつも開く形になり、戻れなくなっていた）
       else if (act === 'wstate') setWState(i, b.dataset.v);
       else if (act === 'dkp') { if (readOnly()) return; const x = _cur.st.s[i]; if (!x || !x.dk) return; const p = b.dataset.v === 'after' ? 'after' : 'before'; if ((p === 'after') === isAft(x)) return; setDk(x, x.dk, p); commit(); }
       else if (act === 'core') { headMenu(false); setCore(i, b.dataset.v === '1'); }

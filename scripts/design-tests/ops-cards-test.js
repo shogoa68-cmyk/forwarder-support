@@ -20,7 +20,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   async function open(opts) {
     opts = opts || {};
-    const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
+    const ctx = await b.newContext({ viewport: { width: opts.w || W, height: 1000 }, locale: 'ja-JP' });
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
     await ctx.addInitScript(missing => {
       window.__missing = missing || [];
@@ -109,6 +109,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const steps = p => p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-step')].map(li => ({ l: li.querySelector('.opm-step-l') ? li.querySelector('.opm-step-l').textContent : '', d: li.classList.contains('is-done'), next: li.classList.contains('is-next'), by: (li.querySelector('.opm-done-by') || {}).textContent || '' })));
   const click = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
 
+  // ---- スマホ：全画面の作業カードから ‹ で戻れる（2026-12・Design 63 のあと戻れなくなっていた） ----
+  {
+    const r = await open({ w: 390 });
+    await r.p.evaluate(() => window.opsOpen('B1')); await r.p.waitForTimeout(500);
+    await r.p.evaluate(() => document.querySelectorAll('#opmModal .opm-step-l')[1].click()); await r.p.waitForTimeout(500);
+    const vis = () => r.p.evaluate(() => { const d = document.querySelector('#opmDrawer'); return !!d && !d.hidden && getComputedStyle(d).display !== 'none'; });
+    ok('（スマホ）作業を押すと全画面の作業カード', await vis());
+    await r.p.evaluate(() => document.querySelector('#opmDrawer .opm-dr-back').click()); await r.p.waitForTimeout(400);
+    ok('（スマホ）‹ で作業カードを閉じ、案件の作業の一覧に戻る', !(await vis()) && await r.p.evaluate(() => !!document.querySelector('#opmModal .opm-step')));
+    await r.ctx.close();
+  }
   const { ctx, p, errs } = await open();
   const setv = (sel, v) => p.evaluate(([sel, v]) => { const i = document.querySelector(sel); if (!i) return false; i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [sel, v]);
   const iso = n => p.evaluate(n => window.__iso(n), n);
