@@ -343,7 +343,7 @@ function _calRenderGrid() {
     const barsHtml = week.lanes.flat().map(sg => {
       const ev = sg.ev;
       const clickAttr = ev.editable
-        ? ` onclick="event.stopPropagation();${ev.kind === 'holiday' ? 'calEditHoliday' : ev.kind === 'meeting' ? 'calEditMeeting' : 'calEditSurcharge'}('${escHtml(ev.id)}')"`
+        ? ` onclick="event.stopPropagation();${ev.kind === 'holiday' ? 'calEditHoliday' : ev.kind === 'meeting' ? 'calViewMeeting' : 'calEditSurcharge'}('${escHtml(ev.id)}')"`
         : '';
       const cls = 'cal-bar cal-tip'
         + (sg.isStart ? ' is-start' : '')
@@ -472,6 +472,8 @@ function calEditHoliday(id) {
   openAddCalHolidayModal(r);
 }
 function calEditMeeting(id) { if (window.CalMeet) window.CalMeet.edit(id); }
+// カレンダーの面談を押したとき：まず見るだけの小窓（準備・記録・編集のボタンつき・2026-12）
+function calViewMeeting(id) { if (window.CalMeet) (window.CalMeet.view || window.CalMeet.edit)(id); }
 function openAddCalMeetingModal() { if (window.CalMeet) window.CalMeet.open({}); }
 function calEditSurcharge(id) {
   const r = _calSurcharges.find(s => s.id === id);
@@ -824,7 +826,7 @@ document.addEventListener('click', e => {
     else if (k === 'ev') {
       _calQaClose();
       const id = qa.dataset.id;
-      if (qa.dataset.kind === 'meeting') calEditMeeting(id); else if (qa.dataset.kind === 'holiday') calEditHoliday(id); else calEditSurcharge(id);
+      if (qa.dataset.kind === 'meeting') calViewMeeting(id); else if (qa.dataset.kind === 'holiday') calEditHoliday(id); else calEditSurcharge(id);
     }
     return;
   }

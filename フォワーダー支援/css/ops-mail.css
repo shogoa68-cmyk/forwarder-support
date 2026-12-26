@@ -1031,3 +1031,21 @@ html:not(.mode-simple) #qpDashboard #qpdListWrap .cloud-card-main > .cloud-card-
 .omc-pull.is-next { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
 .omc-pull.is-prev { top: calc(72px + env(safe-area-inset-top, 0px)); }
 .omc-pull.is-go { background: #175cd3; }
+
+/* ✉ 新着・🔥 急ぎの一覧から開いたチャットの帯（2026-12・ops-mail.js paintFrom）：［‹ 新着の一覧へ］［次の新着 › 案件名］ */
+.omc-from { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 6px 18px; background: var(--omc-pri-50, #eef3fb); border-bottom: 1px solid var(--omc-line, #e2e6ec); font-size: 13px; }
+.omc-from[hidden] { display: none; }
+.omc-from-back { font-weight: 600; }
+.omc-from-next { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 32px; }
+.omc-from-next > span:first-child { color: var(--omc-ink-3, #667085); font-weight: 400; }
+.omc-from-next b { min-width: 0; max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omc-from-next small { color: var(--omc-ink-3, #667085); white-space: nowrap; }
+.omc-from-none { margin-left: auto; color: var(--omc-ink-3, #667085); }
+@media (max-width: 759px) {
+  .omc-from { padding: 6px 12px; flex-wrap: nowrap; }
+  .omc-from-back { white-space: nowrap; flex: none; }
+  .omc-from-next { min-height: 40px; flex: 0 1 auto; padding-left: 8px; padding-right: 8px; }
+  .omc-from-next small { display: none; }
+  .omc-from-next > span:first-child { white-space: nowrap; }
+  .omc-from-next b { max-width: none; }
+}

@@ -129,3 +129,12 @@
 .cmt-card:hover, .cmt-card:focus-visible { background: #dde7f7; border-color: #2f5fb3; }
 .cmt-chip-card { font-size: 14px; }
 @media (max-width: 600px) { .cmt-card { min-height: 44px; } }
+
+/* 📄 商談の準備（2026-12・社内の商談準備版を 1 回で開く） */
+.cmt-prep { border: 1px solid #1f7d8c; background: #1f7d8c; color: #fff; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; min-height: 36px; }
+.cmt-btns .cmt-prep { border-color: #1f7d8c; background: #1f7d8c; color: #fff; }
+.cmt-prep:hover, .cmt-prep:focus-visible, .cmt-btns .cmt-prep:hover { background: #17636f; border-color: #17636f; }
+/* 見るだけの小窓（カレンダーの面談を押したとき） */
+.cmt-view .cal-modal-box { max-width: 560px; }
+.cmt-view .cmt-list { margin: 0; padding: 12px 16px 16px; }
+.cmt-view .cmt-item { border-left-width: 4px; }
