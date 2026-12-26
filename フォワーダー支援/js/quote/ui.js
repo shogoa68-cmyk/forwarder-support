@@ -1747,10 +1747,13 @@
     try {
       // 数字・演算子以外の文字（USD・GP・e など）を黙って削ると、
       // 「USD 1,200/20GP」→ 60 のような別の値になるため、削るのは先頭の「=」・カンマ・空白だけ。
-      const clean = String(expr).replace(/^\s*=/, '').replace(/[,\s]/g, '');
+      // 全角の数字・記号（１２００＋３００・＝・，・．）は半角にそろえる（NFKC）
+      const clean = String(expr).normalize('NFKC').replace(/^\s*=/, '').replace(/[,\s]/g, '');
       if (!clean || !/^[0-9+\-*/.()]+$/.test(clean)) return null;
       // 日付（2026-11-24・2026/11/24）と、幅の書き方（1000-1500）は式として扱わない
       if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(clean)) return null;
+      // 日-月-年・月/日/年（12-11-2026・11/24/2026）も日付（以前は -2025 や 0.0002 が単価に入った）
+      if (/^\d{1,2}[-/]\d{1,2}[-/]\d{4}$/.test(clean)) return null;
       const rg = clean.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
       if (rg && Number(rg[2]) > Number(rg[1])) return null;   // 「1,000-1,500」は幅（引き算ではない）
       // 2 つの値の間に演算子があるときだけ式（「-500」のような符号だけは式ではない）
@@ -1759,6 +1762,19 @@
       const result = Function('"use strict"; return (' + clean + ')')();
       return (typeof result === 'number' && isFinite(result)) ? result : null;
     } catch(e) { return null; }
+  }
+
+  // 数の欄へ貼り付けた文字から入れる値を決める（入れないときは null＝ブラウザに任せる）。
+  //   式 → { value, expr: true }／「1,200」や全角の「１，２００」「１２００」→ { value, expr: false }
+  function pasteNumberValue(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    const result = safeEvalExpr(text);
+    if (result !== null) return { value: result, expr: true };
+    const n = text.normalize('NFKC').trim();
+    // 「1,200」のようなカンマ区切りの数、全角だけの数（「１２００」）はそのまま数として入れる
+    if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(n)) return { value: Number(n.replace(/,/g, '')), expr: false };
+    if (n !== text && /^-?\d+(\.\d+)?$/.test(n)) return { value: Number(n), expr: false };
+    return null;
   }
 
   // 数式セル（#tableBody/#calcBody 内の数値入力）か判定
@@ -1825,20 +1841,12 @@
       if (el.type !== 'number') return;
       if (!el.closest('#tableBody, #calcBody')) return;
       const text = (e.clipboardData || window.clipboardData).getData('text').trim();
-      const result = safeEvalExpr(text);
-      // 「1,200」のようなカンマ区切りの数だけの貼り付けは、そのまま数として入れる
-      if (result === null && /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(text)) {
-        e.preventDefault();
-        el.value = text.replace(/,/g, '');
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        return;
-      }
-      if (result !== null) {
-        e.preventDefault();
-        el.value = parseFloat(result.toFixed(6));
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        quoteShowToast('🧮 ' + text + ' = ' + result.toLocaleString('ja-JP', {maximumFractionDigits:4}), 'info');
-      }
+      const pv = pasteNumberValue(text);
+      if (!pv) return;
+      e.preventDefault();
+      el.value = parseFloat(pv.value.toFixed(6));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      if (pv.expr) quoteShowToast('🧮 ' + text + ' = ' + pv.value.toLocaleString('ja-JP', {maximumFractionDigits:4}), 'info');
     });
 
     // Excel ライク直打ち数式：number セルで "=" を押すと数式モードに入る。
@@ -4133,7 +4141,7 @@
     try {
       const pk = JSON.parse(document.getElementById('cond-packing-data')?.value || '[]');
       const named = pk.filter(e => e.pkg);
-      if (named.length) volParts.push(named.map(e => `${e.pkg}×${e.qty||1}`).join('・'));
+      if (named.length) volParts.push(named.map(e => `${e.pkg}×${(e.qty === '' || e.qty == null) ? 1 : Math.max(0, parseInt(e.qty, 10) || 0)}`).join('・')); // 個数は合計と同じ数え方（空＝1・マイナス＝0・小数は切り捨て）
     } catch(e) {}
     // 自動計算メトリクス（GW・CBM・R/T・CW）
     const _m = (typeof window.getCargoMetrics === 'function') ? window.getCargoMetrics() : null;

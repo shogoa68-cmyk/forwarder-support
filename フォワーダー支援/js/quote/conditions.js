@@ -68,7 +68,7 @@
     }
     // 荷姿：明細（荷姿×個数）対応。未登録なら空
     const packing = _packingEntries.length
-      ? _packingEntries.filter(e => e.pkg).map(e => `${e.pkg}×${e.qty||1}`).join('、')
+      ? _packingEntries.filter(e => e.pkg).map(e => `${e.pkg}×${_eqty(e)}`).join('、')
       : '';
     // 航路：複数登録があれば先頭の有効航路を代表 POL/POD に（無ければ単体入力欄）
     const _activeRoutes = _routeEntries.filter(r => r.enabled !== false);
@@ -3210,16 +3210,19 @@
   // 荷姿の数値は 0 より小さければ 0 として数える（マイナスを打つと合計が減っていた）
   function _nn(v) { const n = parseFloat(v); return n > 0 ? n : 0; }
   function _nq(v) { const n = parseInt(v, 10); return n > 0 ? n : 0; }
+  // 荷姿 1 行の個数：空（未入力）は 1 個（見積書・コピーの文も「× 1」と出すため）、それ以外は _nq（マイナス→0・小数は切り捨て）。
+  // 以前は文が「× 1」「-3個」「2.5」なのに、合計は 0・0・2 で数えていた（意地悪テスト 2026-12-21）
+  function _eqty(e) { const v = e ? e.qty : ''; return (v === '' || v == null) ? 1 : _nq(v); }
   function _rowCbm(e) {
     const l = _nn(e.l), w = _nn(e.w), h = _nn(e.h);
-    const q = _nq(e.qty);
+    const q = _eqty(e);
     return (l * w * h / 1000000) * q; // cm³ → m³
   }
 
   function _updatePackingTotals() {
     let totQty = 0, totCbm = 0, totKg = 0, totVolWt = 0;
     _packingEntries.forEach(e => {
-      const q = _nq(e.qty);
+      const q = _eqty(e);
       totQty += q;
       totCbm += _rowCbm(e);
       totKg  += _nn(e.kg) * q;   // 重量は1個あたり × 個数
@@ -3298,7 +3301,7 @@
       const kg = e.kg ? (en ? `${e.kg}kg/pc` : `${e.kg}kg/個`) : '';
       const stackNote = e.stack === '不可' ? (en ? 'Do not stack' : '段積み不可') : '';
       const extra = [dim, vol, kg, stackNote].filter(Boolean).join(en ? ', ' : '、');
-      return `${e.pkg || (en ? 'Packing not specified' : '荷姿未設定')} × ${e.qty || 1}${extra ? (en ? ` (${extra})` : `（${extra}）`) : ''}`;
+      return `${e.pkg || (en ? 'Packing not specified' : '荷姿未設定')} × ${_eqty(e)}${extra ? (en ? ` (${extra})` : `（${extra}）`) : ''}`;
     }).join('\n');
   }
 
@@ -3345,7 +3348,7 @@
   function _patternWeightCbm(entries) {
     let kg = 0, cbm = 0, volWt = 0;
     (entries || []).forEach(e => {
-      const q = _nq(e.qty);
+      const q = _eqty(e);
       kg  += _nn(e.kg) * q;
       cbm += _rowCbm(e);
       const l = _nn(e.l), w = _nn(e.w), h = _nn(e.h);
@@ -3417,7 +3420,7 @@
     const rows = (pt.entries || []).filter(e => e && (e.pkg || e.l || e.w || e.h || e.kg));
     if (!rows.length) return '';
     const lines = rows.map(e => {
-      const parts = [e.pkg || '荷姿未設定', `${e.qty || 1}個`];
+      const parts = [e.pkg || '荷姿未設定', `${_eqty(e)}個`];
       if ([e.l, e.w, e.h].every(x => parseFloat(x) > 0)) parts.push(`${e.l}×${e.w}×${e.h}cm`);
       if (parseFloat(e.kg) > 0) parts.push(`${e.kg}kg/個`);
       const c = _rowCbm(e);
@@ -3425,7 +3428,7 @@
       if (e.stack === '不可') parts.push('段積み不可'); else if (e.stack === '可') parts.push('段積み可');
       return '・' + parts.join('　');
     });
-    const qty = rows.reduce((a, e) => a + (parseInt(e.qty, 10) || 0), 0);
+    const qty = rows.reduce((a, e) => a + _eqty(e), 0);
     const { kg, cbm, rt, cw } = _patternWeightCbm(pt.entries);
     const tot = [];
     if (qty > 0) tot.push(`${qty}個`);

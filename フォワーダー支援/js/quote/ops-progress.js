@@ -5705,7 +5705,17 @@
   const idExFor = dir => dir === 'import' ? 'IMP2612345-00' : 'EXP2612345-00';
   function idMask(raw, noTrail) {
     if (!ID_MASK) return normId(raw);
-    const v = normId(raw), m = v.match(/^[A-Z]{0,3}/)[0], d = v.slice(m.length).replace(/\D/g, '').slice(0, 9);
+    // ラベルや日付ごと貼ったとき（「REF# EXP2611303-00」「2026/11/30 EXP…」）は、EXP／IMP＋数字の所から読む（意地悪テスト 2026-12-22）
+    //   EXP／IMP が 2 か所あるとき（先に入っていた EXP の後ろに貼った など）は、型にぴったり合う所を先に使う
+    let v = normId(raw); const ks = [...v.matchAll(/(EXP|IMP)(?=\d)/g)].map(x => x.index);
+    if (ks.length && (ks[0] > 0 || ks.length > 1)) {
+      const fit = ks.find(k => ID_RE && ID_RE.test(idMaskCore(v.slice(k))));
+      v = v.slice(fit != null ? fit : ks[0]);
+    }
+    return idMaskCore(v, noTrail);
+  }
+  function idMaskCore(v, noTrail) {
+    const m = v.match(/^[A-Z]{0,3}/)[0], d = v.slice(m.length).replace(/\D/g, '').slice(0, 9);
     if (!d) return m;
     return m + d.slice(0, 7) + (d.length > 7 || (d.length === 7 && !noTrail) ? '-' + d.slice(7) : '');
   }

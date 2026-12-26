@@ -43,12 +43,16 @@
   function context() {
     const haz = (($('cond-hazmat') || {}).value || '');
     const conts = (typeof window.getContainerEntries === 'function' ? window.getContainerEntries() : []).filter(e => e.count > 0);
-    const pcs = arr('cond-packing-data').filter(e => e && (+e.l || +e.w || +e.h || +e.kg));
+    // 個数が 0・マイナスの行（今回は出さない荷姿）は見ない。空は 1 個（荷姿の合計と同じ数え方・意地悪テスト 2026-12-23）
+    const qOk = e => e.qty === '' || e.qty == null || parseInt(e.qty, 10) > 0;
+    const pcs = arr('cond-packing-data').filter(e => e && (+e.l || +e.w || +e.h || +e.kg) && qOk(e));
     const n = x => parseFloat(x) || 0;
     let maxH = 0, maxW = 0, maxL = 0, maxKg = 0;
     pcs.forEach(e => {
       const a = n(e.l), b = n(e.w);
-      maxH = Math.max(maxH, n(e.h)); maxW = Math.max(maxW, Math.min(a || b, b || a)); maxL = Math.max(maxL, Math.max(a, b)); maxKg = Math.max(maxKg, n(e.kg));
+      // 幅＝長さと幅の短い方。長さだけで幅が空の行は、幅が分からないので幅の注意に使わない（以前は長さを幅と読んでいた）
+      const wd = a > 0 && b > 0 ? Math.min(a, b) : (b > 0 ? b : 0);
+      maxH = Math.max(maxH, n(e.h)); maxW = Math.max(maxW, wd); maxL = Math.max(maxL, Math.max(a, b)); maxKg = Math.max(maxKg, n(e.kg));
     });
     const he = hazEntries();
     const fire = [...new Set(he.map(e => (String(e.fireLaw || '').match(/第\s*(\d)\s*類/) || [])[1]).filter(Boolean))].sort();
