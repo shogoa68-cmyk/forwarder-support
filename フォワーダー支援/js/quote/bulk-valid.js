@@ -88,6 +88,8 @@
     const run = (from, end, msg) => {
       const n = applyValid(t.rows, from, end);
       close();
+      // 選んだ行から開いたときは、入れ終わったらチェックを外す（2026-12・ほかのまとめての処理と同じ）
+      if (t.fromSel) { if (typeof window.caClearSel === 'function') setTimeout(window.caClearSel, 80); else if (typeof window.clearRowSelection === 'function') window.clearRowSelection(); }
       toast(msg.replace('{n}', n) + (t.skipped ? '（サーチャージ以外の ' + t.skipped + ' 行は飛ばしました）' : '') + (n ? ' ・ Ctrl+Z で元に戻せます' : ''), 'success', 3600);
     };
     pop.addEventListener('click', e => {
