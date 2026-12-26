@@ -252,7 +252,7 @@
       else { if (ov.parentNode !== document.body) document.body.appendChild(ov); ov.classList.remove('is-dock'); } }
     stopLive();
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
-    if (S.comp) attDiscard(S.comp);
+    if (S.comp) { if (S.target === target) { clearTimeout(draftTimer); draftStore(S.comp); } attDiscard(S.comp); }   // 同じ案件を開き直すときも書きかけは残す（Design 63・タブの中で読み直す）
     if (S.draft) attDiscard(S.draft);
     Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: opt && opt.tab === 'docs' ? 'docs' : 'chat', hist: [], histMissing: false, docQ: null, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
     $('omcSub').textContent = title || '';

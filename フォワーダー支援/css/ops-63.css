@@ -146,3 +146,45 @@ body.opm-lk-dragging #opmModal .opm-tlc .opm-tlc-l { cursor: grabbing; }
 #opmModal .opm-ibox .oid-sec, #opmModal .opm-ibox .oj-sec { margin: 0; padding: 0; border: 0; }
 #opmModal .opm-box.is63 .opm-cpane { padding: 0; align-items: stretch; }
 #omcModal.is-dock { align-items: stretch; justify-content: stretch; }
+#opmModal .opm-tab-s { display: none; }
+/* ===== スマホ（〜759px・Design 63）：1 画面ずつ。作業カード・チェックポイントは全画面、上は ∧∨ ===== */
+@media (max-width: 759px) {
+  #opmModal.opm-overlay { padding: 0; align-items: stretch; }
+  #opmModal > .opm-box.is63:not(.opm-box-sm):not(.opm-box-job):not(.opm-box-list) { width: 100%; }
+  #opmModal .opm-box.is63 { height: 100vh; height: 100dvh; max-height: none; border-radius: 0; }
+  #opmModal .opm-box.is63 .opm-head { flex-wrap: wrap; gap: 6px 8px; padding: 10px 12px 6px; }
+  #opmModal .opm-box.is63 .opm-head-t { order: 1; flex: 1 1 0; }
+  #opmModal .opm-box.is63 #opmTitle { font-size: 18px; }
+  #opmModal .opm-box.is63 #opmNav { order: 2; }
+  #opmModal .opm-box.is63 .opm-head > .opm-x { order: 3; }
+  #opmModal .opm-box.is63 #opmHeadProg { order: 4; flex: 1 1 100%; }
+  #opmModal .opm-box.is63 .opm-back { order: 0; flex: 1 1 100%; justify-content: flex-start; text-align: left; padding: 0 4px; }
+  #opmModal .opm-box.is63 .opm-head-add, #opmModal .opm-box.is63 .opm-head-call, #opmModal .opm-box.is63 .opm-head-more { display: none; }
+  #opmModal .opm-nav-pc { display: none; }
+  #opmModal .opm-nav-ph { display: inline; }
+  #opmModal .opm-box.is63 .opm-nav-n { display: none; }
+  #opmModal .opm-box.is63 .opm-tabs { padding: 0 6px; gap: 0; }
+  #opmModal .opm-box.is63 .opm-tab { flex: 1 1 0; justify-content: center; padding: 0 4px; min-height: 44px; }
+  #opmModal .opm-tab-l { display: none; }
+  #opmModal .opm-tab-s { display: inline; }
+  #opmModal .opm-box.is63 .opm-body { padding: 12px 12px 20px; }
+  /* 作業の表は 1 列。右の列は出さず、作業を押したら全画面 */
+  #opmModal .opm-box.is63 .opm-drawer { display: none; }
+  #opmModal .opm-box.is63.tab-work.ph-card .opm-drawer:not([hidden]),
+  #opmModal .opm-box.is63.tab-plan.pv-dl .opm-drawer:not([hidden]) { display: flex; position: fixed; inset: 0; z-index: 1450; width: 100%; max-width: none; border-left: 0; }
+  #opmModal .opm-box.is63 .opm-drawer .opm-dr-back { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border: 0; background: none; color: #2f5fb3; font: inherit; font-size: 28px; cursor: pointer; }
+  #opmModal .opm-box.is63 .opm-drawer .opm-dr-head .opm-x { display: none; }
+  /* 予定：［時間の線｜チェックポイント］・横の図は PC だけ */
+  #opmModal .opm-pv-zu { display: none; }
+  #opmModal .opm-pv-dl { display: inline-block; }
+  #opmModal .opm-pv-b + .opm-pv-b { border-left: 0; }
+  #opmModal .opm-pv-tl + .opm-pv-dl { border-left: 1px solid var(--border-md, #c8cfd9); }
+  /* 案件の情報：右の列（ワークスペース）は下に続けて並べる */
+  #opmModal .opm-box.is63.tab-info .opm-cbody { flex-direction: column; overflow-y: auto; }
+  #opmModal .opm-box.is63.tab-info .opm-body { flex: none; overflow: visible; }
+  #opmModal .opm-box.is63.tab-info .opm-drawer:not([hidden]) { display: flex; flex: none; width: 100%; max-width: none; border-left: 0; border-top: 1px solid var(--border, #e2e6ec); }
+  #opmModal .opm-box.is63.tab-info .opm-drawer .opm-dr-body { overflow: visible; }
+  #opmModal .opm-box.is63 .opm-step { grid-template-columns: 16px 44px minmax(0, 1fr) 40px; }
+  #opmModal .opm-ibox dl { grid-template-columns: 88px minmax(0, 1fr); }
+}
+#opmModal .opm-box.is63 .opm-dr-ms { display: none; }   /* 横の図は予定のタブの［横の図］で出す */

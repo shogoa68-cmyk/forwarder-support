@@ -733,8 +733,9 @@
     const nb = d.querySelector('.opm-dr-body'); if (nb && keep) nb.scrollTop = keep;
   }
   // 右の列はいつも出ている（Design 63）。スマホで作業カードを開いているときだけ「閉じる」＝作業の表へ戻る
-  function drawerOpen() { return !!(_cur && _cur.phCard); }
-  function drawerClose() { if (!_cur) return; _cur.phCard = false; _cur.chip = null; _cur.wsAdd = false; _cur.wsEdit = null; _cur.wsVer = ''; render(); }
+  function isPhone() { return window.matchMedia && window.matchMedia('(max-width: 759px)').matches; }
+  function drawerOpen() { return !!(_cur && (_cur.phCard || (isPhone() && _cur.tab === 'plan' && _cur.pv === 'dl'))); }
+  function drawerClose() { if (!_cur) return; if (_cur.tab === 'plan' && _cur.pv === 'dl' && isPhone()) _cur.pv = 'tl'; _cur.phCard = false; _cur.chip = null; _cur.wsAdd = false; _cur.wsEdit = null; _cur.wsVer = ''; render(); }
   // ---- Design 61 段階 2：チェックリストの部品 ----
   // まとまり（止まっている作業・済んだ作業）を開いているか。済みは 4 件以上なら畳んで始める。開いた作業カードがあれば開く
   function grpOpen(g) {
@@ -1031,7 +1032,8 @@
   function chatDock() {
     const host = $('opmChatHost'), t = curTarget(); if (!host || !t || typeof window.opsMailOpen !== 'function') return;
     const om = $('omcModal'), cur = typeof window.opsMailTarget === 'function' ? window.opsMailTarget() : null;
-    if (om && om.classList.contains('is-dock') && cur && cur.target === t) { if (om.parentNode !== host) host.appendChild(om); return; }
+    if (om && om.classList.contains('is-dock') && cur && cur.target === t && !_cur.chatForce) { if (om.parentNode !== host) host.appendChild(om); return; }
+    _cur.chatForce = false;
     const ct = _cur.chatTab || ''; _cur.chatTab = '';
     window.opsMailOpen(t, curTitleText(), { dock: host, tab: ct });
   }
@@ -1075,9 +1077,9 @@
     const ctx = isJob ? ctxTargets('job', _cur.jobId, _cur.shipId) : ctxTargets('case', _cur.id);
     const nPlan = allDls(st).filter(x => !x.virt && (dlCandShow(x, dlCand(x, ctx.ts, ctx.dir)) || x.aic || x.aiw)).length;
     // ---- タブ ----
-    $('opmTabs').innerHTML = [['work', '☑ 作業', ''], ['plan', '📅 予定', nPlan], ['mail', '💬 メール・チャット', mailN, draftHas(t)], ['info', '📇 案件の情報', '']].map(v =>
+    $('opmTabs').innerHTML = [['work', '☑ 作業', '', '', '作業'], ['plan', '📅 予定', nPlan, '', '予定'], ['mail', '💬 メール・チャット', mailN, draftHas(t), 'メール'], ['info', '📇 案件の情報', '', '', '情報']].map(v =>
       '<button type="button" role="tab" class="opm-tab' + (tab === v[0] ? ' is-on' : '') + '" data-opm="tab" data-v="' + v[0] + '" aria-selected="' + (tab === v[0]) + '"' + (v[0] === 'mail' ? ' title="この案件のメールとチャット' + (v[3] ? '・書きかけの下書きがあります' : '') + '"' : '') + '>' +
-        '<span class="opm-tab-l">' + v[1] + '</span>' + (v[2] ? '<em class="opm-tab-n">' + v[2] + '</em>' : '') + (v[3] ? '<span class="opt-chat-dr">📝</span>' : '') + '</button>').join('');
+        '<span class="opm-tab-l">' + v[1] + '</span><span class="opm-tab-s">' + v[4] + '</span>' + (v[2] ? '<em class="opm-tab-n">' + v[2] + '</em>' : '') + (v[3] ? '<span class="opt-chat-dr">📝</span>' : '') + '</button>').join('');
     const box = $('opmModal').querySelector('.opm-box');
     ['work', 'plan', 'mail', 'info'].forEach(k => box.classList.toggle('tab-' + k, k === tab));
     box.classList.toggle('ph-card', tab === 'work' && !!_cur.phCard);
@@ -1110,7 +1112,7 @@
     } else if (tab === 'plan') {
       const pv = _cur.pv || 'tl';
       h += note;
-      h += '<div class="opm-pv" role="group" aria-label="予定の見せ方">' + [['tl', '縦の線', 'チェックポイントと作業を日付の順に 1 本の線に'], ['zu', '横の図', '流れの図（マイルストーン）'], ['dl', 'チェックポイント', 'チェックポイントの日付・メモを直す／足す']].map(v =>
+      h += '<div class="opm-pv" role="group" aria-label="予定の見せ方">' + [['tl', '<span class="opm-tab-l">縦の線</span><span class="opm-tab-s">時間の線</span>', 'チェックポイントと作業を日付の順に 1 本の線に'], ['zu', '横の図', '流れの図（マイルストーン）'], ['dl', 'チェックポイント', 'チェックポイントの日付・メモを直す／足す']].map(v =>
         '<button type="button" class="opm-pv-b opm-pv-' + v[0] + (pv === v[0] ? ' is-on' : '') + '" data-opm="pv" data-v="' + v[0] + '" aria-pressed="' + (pv === v[0]) + '" title="' + v[2] + '">' + v[1] + '</button>').join('') + '</div>';
       h += planNoticeHtml(st);
       h += pv === 'zu' ? '<div class="opm-msi63">' + msBodyHtml() + '</div>' : tlHtml(st, sm, ro, today);
@@ -3455,7 +3457,7 @@
   window.opsMilestoneData = () => _cur ? msData(_cur.st, todayStr()) : null;
 
   // 戻る（Design 63）：スマホで作業カードを開いていれば案件へ、それ以外は来た画面へ
-  function goBack() { if (_cur && _cur.phCard) { drawerClose(); return; } close(); }
+  function goBack() { if (drawerOpen()) { drawerClose(); return; } close(); }
   function close() {
     _navKey = '';
     chatUndock();   // メール・チャットのタブを見ていたら、書きかけを残して閉じる
@@ -7350,7 +7352,7 @@
     if (opt && opt.tab === 'docs' && !/^(q|j):/.test(String(target || ''))) return false;
     if (!window.opsTargetGoesOps(target)) return false;
     const ct = opt && opt.tab === 'docs' ? 'docs' : '';
-    if (_cur && $('opmModal') && !$('opmModal').hidden && curTarget() === target) { _cur.chatTab = ct; setTab('mail'); return true; }
+    if (_cur && $('opmModal') && !$('opmModal').hidden && curTarget() === target) { _cur.chatTab = ct; _cur.chatForce = true; setTab('mail'); return true; }   // 開いている案件なら、メールのタブで読み直す（今までの「開き直す」と同じ）
     _nextTab = 'mail'; _nextChatTab = ct;
     Promise.resolve(window.opsOpenTarget(target)).then(ok => { if (!ok) { _nextTab = ''; _nextChatTab = ''; } });
     return true;
