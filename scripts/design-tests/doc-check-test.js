@@ -182,7 +182,7 @@ const AI = { reqs: [], doc: () => ({}) };
       window.__toasts = []; const t0 = window.quoteShowToast; window.quoteShowToast = (m, t, ms) => { window.__toasts.push(String(m)); return t0 && t0(m, t, ms); };
     }, { docs: JSON.parse(JSON.stringify(seedDocs)), pdf: PDF });
     await o.p.evaluate(() => window.opsOpen('B1')); await o.p.waitForTimeout(500);
-    await o.p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await o.p.waitForTimeout(700);
+    await o.p.evaluate(() => { const e = document.querySelector('#opmTabs [data-v="mail"]'); e && e.click();   /* Design 63：チャットは案件の画面のタブ */ }); await o.p.waitForTimeout(700);
     await o.p.evaluate(() => { const b = document.querySelector('#omcTabs [data-v="docs"]'); b && b.click(); }); await o.p.waitForTimeout(400);
     return o;
   }

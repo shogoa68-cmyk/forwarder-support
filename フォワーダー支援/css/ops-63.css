@@ -1,0 +1,257 @@
+/* Design 63：進行管理を「1 つの案件画面」に（2026-12・js/quote/ops-progress.js）
+   第 1 段：週のカードは案件名を先頭に／一覧の行のどこでも開く／上を 2 段に／⋯ の整理 */
+
+/* ---- 週のカード：案件名を先頭に（REF# は小さく下へ・未入力の札は出さない） ---- */
+#tab-ops .owk-card .owk-name { font-size: 13px; font-weight: 700; }
+#tab-ops .owk-card .owk-ref { font-size: 11px; font-weight: 500; }
+
+/* ---- 上の 1 段目：題＋状態の札＋［↻］［⋯］［＋ 進行を作る］ ---- */
+#tab-ops .opt-head63 { flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 16px; }
+#tab-ops .opt-head63 .opt-tiles { flex: 1 1 auto; min-width: 0; margin: 0; flex-wrap: wrap; }
+#tab-ops .opt-head63 .opt-head-acts { margin-left: auto; flex: none; }
+/* 色を付けるのは 1 件以上のときだけ（is-over／is-today は数があるときだけ付く） */
+#tab-ops .opt-head63 .opt-tile.is-over { border-color: #e2a39b; background: #fff5f4; }
+#tab-ops .opt-head63 .opt-tile.is-over span { color: #b42318; }
+#tab-ops .opt-head63 .opt-tile.is-today { border-color: #f0c08a; background: #fff8ef; }
+#tab-ops .opt-head63 .opt-tile.is-today span { color: #9a4a06; }
+#tab-ops .opt-head63 .opt-tile.is-zero.o-over b, #tab-ops .opt-head63 .opt-tile.is-zero.o-today b, #tab-ops .opt-head63 .opt-tile.is-zero.o-dl b { color: var(--text-sub, #98a2b3); }
+#tab-ops .opt-head63 .opt-tile.is-on { background: #1d2b45; border-color: #1d2b45; }
+#tab-ops .opt-head63 .opt-tile.is-on span, #tab-ops .opt-head63 .opt-tile.is-on b { color: #fff; }
+
+/* ---- 2 段目：［📅 週｜☰ 一覧｜ほかの見方 ▾］［絞り込み ▾］［🔍 検索］ ---- */
+#tab-ops .opt-bar { align-items: center; }
+#tab-ops .opt-bar .opt-q { flex: 1 1 240px; min-height: 40px; }
+#tab-ops .opt-vmore-w { position: relative; display: inline-flex; }
+#tab-ops .opt-vmore { min-height: 40px; white-space: nowrap; }
+#tab-ops .opt-vmenu { left: 0; right: auto; min-width: 240px; }
+#tab-ops .opt-vmenu button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: 48px; }
+#tab-ops .opt-vmenu button b { font-size: 14px; }
+#tab-ops .opt-vmenu button small { font-size: 12px; color: var(--text-md, #667085); white-space: normal; }
+#tab-ops .opt-vmenu button.is-on { background: var(--accent-lt, #eef3fb); }
+/* 種類・状態・並び順は「絞り込み ▾」の中 */
+#tab-ops .opt-fs .opt-seg-src { display: flex; flex-wrap: wrap; }
+#tab-ops .opt-fs .opt-sort { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* ---- 一覧の行：どこを押しても開く。1 行目＝案件名 ✎／2 行目＝お客様・種類・向き／3 行目＝番号・REF#・見積 ---- */
+#tab-ops .opt-row[data-key] { cursor: pointer; }
+#tab-ops .opt-row[data-key]:hover { box-shadow: 0 0 0 2px var(--accent-lt, #dbe6f7) inset; }
+#tab-ops .opt-main .opt-t b.opt-ttl, #tab-ops .opt-main .opt-t .opt-ttl { font-size: 15px; font-weight: 700; color: var(--text, #1d2939); }
+#tab-ops .opt-ttl-pen { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-md, #667085); font-size: 13px; cursor: pointer; }
+#tab-ops .opt-ttl-pen:hover, #tab-ops .opt-ttl-pen:focus-visible { background: var(--accent-lt, #eef3fb); color: var(--accent, #2f5fb3); }
+#tab-ops .opt-sub63 { display: block; font-size: 12px; color: var(--text-md, #667085); }
+#tab-ops .opt-sub63 .opt-cust { font-size: 12px; font-weight: 400; color: inherit; }
+#tab-ops .opt-sub63 .opt-kind { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 12px; }
+#tab-ops .opt-meta-q { padding: 0; border: 0; background: none; color: var(--accent, #2f5fb3); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+#tab-ops .opt-meta-q:hover, #tab-ops .opt-meta-q:focus-visible { text-decoration: underline; }
+#tab-ops button.opt-meta-ref.is-empty { color: var(--accent, #2f5fb3); font-weight: 600; text-decoration: none; }
+#tab-ops .opt-acts { grid-template-columns: 120px 36px; }
+#tab-ops .opt-go { width: 36px; min-width: 36px; padding: 0; border-color: transparent; background: transparent; font-size: 20px; color: var(--text-md, #667085); }
+#tab-ops .opt-row:hover .opt-go { color: var(--accent, #2f5fb3); }
+@media (min-width: 1101px) {
+  #tab-ops .opt-lhead, #tab-ops .opt-row { grid-template-columns: 96px minmax(0, 1fr) 150px 260px 168px; }
+}
+
+/* ---- 案件の［⋯］：3 つの組 ---- */
+#opmModal .opm-mgrp { display: flex; flex-direction: column; padding: 4px 0; border-top: 1px solid var(--border, #e2e6ec); }
+#opmModal .opm-mgrp-h { padding: 4px 12px 2px; font-size: 11px; font-weight: 700; color: var(--text-md, #667085); }
+#opmModal .o-reftag.is-go { padding: 0 6px; border: 0; background: none; color: var(--accent, #2f5fb3); font-weight: 700; cursor: pointer; }
+
+/* ---- スマホ：上は題と札（横に流す）・2 段目は［週｜一覧｜ほか ▾］［絞り込み］［🔍］ ---- */
+@media (max-width: 600px) {
+  #tab-ops .opt-head63 { flex-wrap: wrap; gap: 8px; }
+  #tab-ops .opt-head63 .opt-head-t { order: 0; }
+  #tab-ops .opt-head63 .opt-head-acts { order: 1; }
+  #tab-ops .opt-head63 .opt-tiles { order: 2; flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; }
+  #tab-ops .opt-v-s { display: inline; } #tab-ops .opt-v-l { display: none; }
+  #tab-ops .opt-vmenu { position: fixed; left: 0; right: 0; top: auto; bottom: 0; z-index: 1300; border-radius: 14px 14px 0 0; padding: 10px 10px calc(10px + env(safe-area-inset-bottom)); }
+  #tab-ops .opt-acts { grid-template-columns: none; }
+  #tab-ops .opt-go { display: none; }
+}
+#tab-ops .opt-sub63 .opt-cust { display: inline; }
+#tab-ops .opt-meta .opt-qref { color: var(--text-md, #667085); }
+#tab-ops .opt-meta .ref-copy, #tab-ops .opt-meta [class*="ref-copy"] { vertical-align: middle; }
+#opmModal .opm-mgrp > button { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text, #1d2939); font: inherit; font-size: var(--text-sm, 13px); text-align: left; cursor: pointer; white-space: nowrap; width: auto; height: auto; }
+#opmModal .opm-mgrp > button:hover { background: var(--bg, #f2f4f7); }
+/* 案件の題（1 行目）と、お客様・番号・区間・REF#（2 行目） */
+#opmModal .opm-head-t { flex-wrap: wrap; align-items: baseline; }
+#opmModal .opm-head-t #opmTitle { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; }
+#opmModal .opm-head-t #opmSub { flex: 0 1 auto; }
+
+/* ================================================================
+   第 2 段：案件の画面＝頭／タブ／中身＋右の列（作業カード・チェックポイント・リンクとファイル）
+   ================================================================ */
+#opmModal > .opm-box.is63:not(.opm-box-sm):not(.opm-box-job):not(.opm-box-list) { width: min(1400px, 100%); }
+#opmModal .opm-box.is63 { height: calc(100vh - 32px); max-height: none; display: flex; flex-direction: row; padding: 0; overflow: hidden; position: relative; }
+#opmModal .opm-box.is63 .opm-left { flex: 0 0 288px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); }
+#opmModal .opm-box.is63 .opm-left[hidden] { display: none; }
+#opmModal .opm-box.is63 .opm-cpane { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+/* 頭：題（2 行）＋ 進み具合 ＋［＋ 追加 ▾］［📞 電話メモ］［⋯］ ＋ ‹ › */
+#opmModal .opm-box.is63 .opm-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 20px 8px; border-bottom: 0; }
+#opmModal .opm-box.is63 .opm-head-t { flex: 1 1 auto; min-width: 0; }
+#opmModal .opm-box.is63 .opm-head-call { white-space: nowrap; min-height: 36px; }
+#opmModal .opm-box.is63 .opm-back { flex: none; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--accent, #2f5fb3); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+#opmModal .opm-box.is63 .opm-back[hidden] { display: none; }
+#opmModal .opm-box.is63 .opm-back:hover, #opmModal .opm-box.is63 .opm-back:focus-visible { background: var(--accent-lt, #eef3fb); }
+#opmModal .opm-nav-ph { display: none; }
+/* タブ */
+#opmModal .opm-box.is63 .opm-tabs { flex: none; display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--border, #e2e6ec); overflow-x: auto; }
+#opmModal .opm-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text-md, #475467); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+#opmModal .opm-tab:hover { color: var(--text, #1d2939); }
+#opmModal .opm-tab.is-on { color: var(--accent, #2f5fb3); border-bottom-color: var(--accent, #2f5fb3); }
+#opmModal .opm-tab-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent, #2f5fb3); color: #fff; font-size: 12px; font-style: normal; line-height: 20px; text-align: center; }
+#opmModal .opm-tab-unk { color: #b45309; font-size: 12px; font-weight: 700; }
+#opmModal .opm-tab .opt-chat-dr { font-size: 12px; }
+/* 中身と右の列 */
+#opmModal .opm-box.is63 .opm-cbody { flex: 1 1 auto; min-height: 0; display: flex; }
+#opmModal .opm-box.is63 .opm-body { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 16px 20px 24px; }
+#opmModal .opm-box.is63 .opm-drawer { position: static; flex: 0 0 400px; width: 400px; max-width: 45%; z-index: auto; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border, #e2e6ec); box-shadow: none; animation: none; }
+#opmModal .opm-box.is63 .opm-drawer[hidden] { display: none; }
+#opmModal .opm-box.is63 .opm-drawer .opm-dr-back, #opmModal .opm-box.is63 .opm-drawer .opm-dr-x { display: none; }
+/* 作業のタブ：表の上の 1 行の帯・［＋ 作業を足す］ */
+#opmModal .opm-band { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; margin: 0 0 10px; padding: 8px 14px; border: 1px solid var(--border, #e2e6ec); border-radius: 8px; background: var(--bg, #f6f8fb); color: var(--text, #1d2939); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+#opmModal .opm-band small { color: var(--text-md, #667085); }
+#opmModal .opm-band.is-ball { background: #fff8e1; border-color: #f2d38a; }
+#opmModal .opm-band.is-gate { background: #fff5f4; border-color: #f0b8b0; }
+#opmModal .opm-band.is-new { background: #eef4ff; border-color: #c6d6f5; }
+#opmModal .opm-band-go { margin-left: auto; color: var(--accent, #2f5fb3); font-weight: 700; white-space: nowrap; }
+#opmModal .opm-add-step { margin-top: 12px; min-height: 40px; }
+#opmModal .opm-box.is63 .opm-step.is-open { background: var(--accent-lt, #eef3fb); box-shadow: inset 3px 0 0 var(--accent, #2f5fb3); }
+/* 予定のタブ：［縦の線｜横の図］（スマホは［時間の線｜チェックポイント］） */
+#opmModal .opm-pv { display: inline-flex; margin-bottom: 12px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 8px; overflow: hidden; }
+#opmModal .opm-pv-b { min-height: 36px; padding: 0 14px; border: 0; background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+#opmModal .opm-pv-b + .opm-pv-b { border-left: 1px solid var(--border-md, #c8cfd9); }
+#opmModal .opm-pv-b.is-on { background: #1d2b45; color: #fff; }
+#opmModal .opm-pv-dl { display: none; }
+#opmModal .opm-msi63 { border: 1px solid var(--border, #e2e6ec); border-radius: 10px; padding: 12px; }
+#opmModal .opm-box.is63 .opm-tlc:not(.is-done) .opm-tlc-l { cursor: grab; }
+body.opm-lk-dragging #opmModal .opm-tlc .opm-tlc-l { cursor: grabbing; }
+#opmModal .opm-box.is63 .opm-drawer .opm-dl-row.is-lk-tgt { outline: 2px dashed var(--accent, #2f5fb3); outline-offset: -2px; background: var(--accent-lt, #eef3fb); }
+#opmModal .opm-box.is63 .opm-drawer .opm-dl-row .opm-dl-l { cursor: default; }
+/* メール・チャットのタブ：中にチャットの箱（依頼 62 の画面）をそのまま入れる */
+#opmModal .opm-box.tab-mail .opm-body { padding: 0; overflow: hidden; display: flex; }
+#opmModal .opm-chat-host { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }
+#omcModal.is-dock { position: static; inset: auto; z-index: auto; flex: 1 1 auto; min-width: 0; min-height: 0; padding: 0; background: none; display: flex; }
+#omcModal.is-dock[hidden] { display: none; }
+#omcModal.is-dock .omc-box { width: 100%; max-width: none; height: auto; max-height: none; flex: 1 1 auto; min-height: 0; border-radius: 0; box-shadow: none; }
+#omcModal.is-dock #omcTitle, #omcModal.is-dock .omc-case, #omcModal.is-dock .omc-x, #omcModal.is-dock #omcSub, #omcModal.is-dock #omcRef { display: none !important; }
+/* 案件の情報のタブ：3 つの箱（リンク・ファイルは右の列） */
+#opmModal .opm-info { display: grid; gap: 14px; }
+#opmModal .opm-ibox { padding: 14px 16px; border: 1px solid var(--border, #e2e6ec); border-radius: 10px; background: var(--surface, #fff); }
+#opmModal .opm-ibox h4 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0 0 10px; font-size: 15px; }
+#opmModal .opm-ibox h4 small { font-size: 12px; font-weight: 400; color: var(--text-md, #667085); }
+#opmModal .opm-ibox-ed { margin-left: auto; min-height: 32px; }
+#opmModal .opm-ibox dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 12px; margin: 0 0 8px; }
+#opmModal .opm-kv { display: contents; }
+#opmModal .opm-kv dt { color: var(--text-md, #667085); font-size: 13px; }
+#opmModal .opm-kv dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+#opmModal .opm-ibox .oid-sec, #opmModal .opm-ibox .oj-sec { margin: 0; padding: 0; border: 0; }
+#opmModal .opm-box.is63 .opm-cpane { padding: 0; align-items: stretch; }
+#omcModal.is-dock { align-items: stretch; justify-content: stretch; }
+#opmModal .opm-tab-s { display: none; }
+/* ===== スマホ（〜759px・Design 63）：1 画面ずつ。作業カード・チェックポイントは全画面、上は ∧∨ ===== */
+@media (max-width: 759px) {
+  #opmModal.opm-overlay { padding: 0; align-items: stretch; }
+  #opmModal > .opm-box.is63:not(.opm-box-sm):not(.opm-box-job):not(.opm-box-list) { width: 100%; }
+  #opmModal .opm-box.is63 { height: 100vh; height: 100dvh; max-height: none; border-radius: 0; }
+  #opmModal .opm-box.is63 .opm-head { flex-wrap: wrap; gap: 6px 8px; padding: 10px 12px 6px; }
+  #opmModal .opm-box.is63 .opm-head-t { order: 1; flex: 1 1 0; }
+  #opmModal .opm-box.is63 #opmTitle { font-size: 18px; }
+  #opmModal .opm-box.is63 #opmNav { order: 2; }
+  #opmModal .opm-box.is63 .opm-head > .opm-x { order: 3; }
+  #opmModal .opm-box.is63 #opmHeadProg { order: 4; flex: 1 1 100%; }
+  #opmModal .opm-box.is63 .opm-back { order: 0; flex: 1 1 100%; justify-content: flex-start; text-align: left; padding: 0 4px; }
+  #opmModal .opm-box.is63 .opm-head-add, #opmModal .opm-box.is63 .opm-head-call, #opmModal .opm-box.is63 .opm-head-more { display: none; }
+  #opmModal .opm-nav-pc { display: none; }
+  #opmModal .opm-nav-ph { display: inline; }
+  #opmModal .opm-box.is63 .opm-nav-n { display: none; }
+  #opmModal .opm-box.is63 .opm-tabs { padding: 0 6px; gap: 0; }
+  #opmModal .opm-box.is63 .opm-tab { flex: 1 1 0; justify-content: center; padding: 0 4px; min-height: 44px; }
+  #opmModal .opm-tab-l { display: none; }
+  #opmModal .opm-tab-s { display: inline; }
+  #opmModal .opm-box.is63 .opm-body { padding: 12px 12px 20px; }
+  /* 作業の表は 1 列。右の列は出さず、作業を押したら全画面 */
+  #opmModal .opm-box.is63 .opm-drawer { display: none; }
+  #opmModal .opm-box.is63.tab-work.ph-card .opm-drawer:not([hidden]),
+  #opmModal .opm-box.is63.tab-plan.pv-dl .opm-drawer:not([hidden]) { display: flex; position: fixed; inset: 0; z-index: 1450; width: 100%; max-width: none; border-left: 0; }
+  #opmModal .opm-box.is63 .opm-drawer .opm-dr-back { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border: 0; background: none; color: #2f5fb3; font: inherit; font-size: 28px; cursor: pointer; }
+  #opmModal .opm-box.is63 .opm-drawer .opm-dr-head .opm-x { display: none; }
+  /* 予定：［時間の線｜チェックポイント］・横の図は PC だけ */
+  #opmModal .opm-pv-zu { display: none; }
+  #opmModal .opm-pv-dl { display: inline-block; }
+  #opmModal .opm-pv-b + .opm-pv-b { border-left: 0; }
+  #opmModal .opm-pv-tl + .opm-pv-dl { border-left: 1px solid var(--border-md, #c8cfd9); }
+  /* 案件の情報：右の列（ワークスペース）は下に続けて並べる */
+  #opmModal .opm-box.is63.tab-info .opm-cbody { flex-direction: column; overflow-y: auto; }
+  #opmModal .opm-box.is63.tab-info .opm-body { flex: none; overflow: visible; }
+  #opmModal .opm-box.is63.tab-info .opm-drawer:not([hidden]) { display: flex; flex: none; width: 100%; max-width: none; border-left: 0; border-top: 1px solid var(--border, #e2e6ec); }
+  #opmModal .opm-box.is63.tab-info .opm-drawer .opm-dr-body { overflow: visible; }
+  #opmModal .opm-box.is63 .opm-step { grid-template-columns: 16px 44px minmax(0, 1fr) 40px; }
+  #opmModal .opm-ibox dl { grid-template-columns: 88px minmax(0, 1fr); }
+}
+#opmModal .opm-box.is63 .opm-dr-ms { display: none; }   /* 横の図は予定のタブの［横の図］で出す */
+
+/* ===== Design 63 第 3 段：窓をやめて、進行管理の画面の中に 2 列（左の一覧 288＋案件） ===== */
+#opmModal.is-page { position: static; inset: auto; z-index: auto; display: block; padding: 0; background: none; }
+#opmModal.is-page[hidden] { display: none; }
+#tab-ops.opm-has-case > #opsRoot { display: none; }
+#opmModal.is-page > .opm-box.is63:not(.opm-box-sm):not(.opm-box-job):not(.opm-box-list) { width: 100%; max-width: none; }
+#opmModal.is-page > .opm-box.is63 { height: var(--opm-h, calc(100vh - 150px)); min-height: 480px; gap: 16px; padding: 0; overflow: visible; background: none; border-radius: 0; box-shadow: none; }
+#opmModal.is-page .opm-cpane { border: 1px solid var(--border, #e2e6ec); border-radius: 12px; background: var(--surface, #fff); overflow: hidden; }
+#opmModal.is-page .opm-head > .opm-x { display: none; }   /* ✕ と［閉じる］は無い（戻るは 1 つ） */
+#opmModal.is-page .opm-box.has-left #opmNav { display: none; }   /* 左に一覧があるときは ‹ › を出さない（Alt+←→ は効く） */
+#opmModal.is-page .opm-l-show { flex: none; min-height: 36px; padding: 0 8px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+#opmModal.is-page .opm-l-show[hidden] { display: none; }
+/* 左の一覧 */
+#opmModal.is-page .opm-left { border: 1px solid var(--border, #e2e6ec); border-radius: 12px; overflow: hidden; }
+#opmModal .opm-l-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 6px; }
+#opmModal .opm-l-head .opm-back { padding: 0 6px; }
+#opmModal .opm-l-hide { min-height: 32px; padding: 0 6px; border: 0; background: none; color: var(--accent, #2f5fb3); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+#opmModal .opm-l-q { flex: none; padding: 0 10px 10px; }
+#opmModal .opm-l-in { width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 8px; background: var(--surface, #fff); font: inherit; font-size: 13px; }
+#opmModal .opm-l-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border, #e2e6ec); }
+#opmModal .opm-l-g { padding: 7px 12px; border-top: 1px solid var(--border, #e2e6ec); background: var(--bg, #f6f8fb); color: var(--text-md, #475467); font-size: 12px; font-weight: 700; }
+#opmModal .opm-l-list > .opm-l-g:first-child { border-top: 0; }
+#opmModal .opm-l-g.is-over { color: #b42318; }
+#opmModal .opm-l-g.is-today { color: #b54708; }
+#opmModal .opm-li { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; text-align: left; cursor: pointer; }
+#opmModal .opm-li:hover { background: #f2f6fc; }
+#opmModal .opm-li:focus-visible { outline: 2px solid var(--accent, #2f5fb3); outline-offset: -2px; }
+#opmModal .opm-li.is-on { background: var(--accent, #2f5fb3); color: #fff; }
+#opmModal .opm-li > span { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+#opmModal .opm-li-1 b { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 800; }
+#opmModal .opm-li-d { flex: none; font-size: 12px; font-style: normal; font-weight: 700; }
+#opmModal .opm-li-d.is-over { color: #b42318; }
+#opmModal .opm-li-d.is-soon { color: #b54708; }
+#opmModal .opm-li-2, #opmModal .opm-li-3 { color: var(--text-md, #667085); font-size: 12px; }
+#opmModal .opm-li-2 > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#opmModal .opm-li-3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; }
+#opmModal .opm-li-m { flex: none; font-style: normal; }
+#opmModal .opm-li.is-on .opm-li-2, #opmModal .opm-li.is-on .opm-li-3, #opmModal .opm-li.is-on .opm-li-d { color: #fff; }
+#opmModal .opm-l-none { margin: 16px 12px; color: var(--text-md, #667085); font-size: 13px; }
+/* 便・分納のボタン（題の下） */
+#opmModal .opm-ships { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#opmModal .opm-ships[hidden] { display: none; }
+#opmModal .opm-shp { min-height: 30px; padding: 0 12px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 999px; background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+#opmModal .opm-shp.is-on { border-color: var(--accent, #2f5fb3); background: var(--accent-lt, #eef3fb); color: var(--accent, #2f5fb3); }
+#opmModal .opm-shp.is-add { border-style: dashed; color: var(--accent, #2f5fb3); }
+/* 案件を開いている間は、浮かぶ「← 見積を作るに戻る」と「?」を出さない（一覧の行に重なるため） */
+body.opm-page #retNavBtn, body.opm-page #backToQuoteFab, body.opm-page #fbQuickFab, body.opm-page #fbFabHint, body.opm-page #qfMemoFab { display: none !important; }
+/* 900px ほど（左の一覧なし）：右の列を 320px に */
+@media (max-width: 1099px) and (min-width: 760px) {
+  #opmModal .opm-box.is63 .opm-drawer { flex-basis: 320px; width: 320px; }
+}
+/* スマホ：案件を開いたら画面いっぱい（アプリの下のタブは隠す） */
+@media (max-width: 759px) {
+  #opmModal.is-page:not([hidden]) { position: fixed; inset: 0; z-index: 1300; background: var(--surface, #fff); }
+  #opmModal.is-page > .opm-box.is63 { height: 100vh; height: 100dvh; min-height: 0; gap: 0; }
+  #opmModal.is-page .opm-cpane { border: 0; border-radius: 0; }
+  body.opm-page #homeTabbar { display: none !important; }
+  #opmModal.is-page .opm-box.is63 .opm-back { flex: 0 0 auto; order: 0; }
+  #opmModal.is-page .opm-box.is63 .opm-head-t { flex: 1 1 100%; order: 5; }
+  #opmModal.is-page .opm-box.is63 #opmNav { margin-left: auto; }
+}
+#opmModal .opm-box.is63 .opm-drawer .opm-dr-head .opm-x { display: none; }   /* 右の列はいつも出ている（作業を選ぶと替わる） */
+@media (max-width: 759px) { #opmModal.is-page .opm-box.is63 #opmHeadProg { order: 6; } }
+@media (max-width: 600px) { #tab-ops .opt-vmenu .opt-view-cal { display: none !important; } }   /* 月は狭い画面では出さない（今までどおり） */
+/* Design 63：［情報］タブでは「ルートの会社のリンク」をワークスペース（🚢 船会社のページ）の 1 か所だけに（番号の欄の写しは隠す＝同じものを 2 つ並べない） */
+#opmModal .opm-info .opm-ibox-ids .opm-bm { display: none; }

@@ -133,7 +133,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   // ① 受注した案件のチャット：メールの下に候補
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(600);
-  await p.evaluate(() => { const b = document.querySelector('#opmModal [data-omc="open"]'); b && b.click(); }); await p.waitForTimeout(800);
+  await p.evaluate(() => { const b = document.querySelector('#opmTabs [data-v="mail"]'); b && b.click();   /* Design 63：チャットは案件の画面のタブ */ }); await p.waitForTimeout(800);
   await readMail();
   const box = '#omcList .omc-mts';
   ok('メールの下に「💡 新しい作業の候補」', /新しい作業の候補/.test(await txt(box) || ''), await txt('#omcList'));

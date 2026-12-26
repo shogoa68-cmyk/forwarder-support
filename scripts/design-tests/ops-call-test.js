@@ -135,7 +135,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   if (W390) ok('スマホ：下の帯に［📞 電話］', await p.evaluate(() => { const b = document.querySelector('#opmPhBar [data-ocall="open"]'); return !!b && b.dataset.t === 'q:B1' && b.getBoundingClientRect().height >= 36; }));
   else ok('PC：見出しに［📞 電話メモ］', await p.evaluate(() => { const b = document.getElementById('opmHeadCall'); return !!b && !b.hidden && b.dataset.t === 'q:B1' && b.getBoundingClientRect().width > 40; }));
   await click(W390 ? '#opmPhBar [data-ocall="open"]' : '#opmHeadCall'); await p.waitForTimeout(300);
-  ok('押すと電話メモの窓（作業の進み具合より上）', await p.evaluate(() => { const m = document.getElementById('oclModal'); return !!m && !m.hidden && +getComputedStyle(m).zIndex > +getComputedStyle(document.getElementById('opmModal')).zIndex; }));
+  ok('押すと電話メモの窓（作業の進み具合より上）', await p.evaluate(() => { const m = document.getElementById('oclModal'); return !!m && !m.hidden && +getComputedStyle(m).zIndex > (+getComputedStyle(document.getElementById('opmModal')).zIndex || 0)   /* Design 63：案件の画面は窓でなくページ（z-index: auto） */; }));
   ok('見出しに案件名', /輸出FCL案件/.test(await txt('#oclSub') || ''), await txt('#oclSub'));
   ok('受けた／かけた（既定は受けた）・時刻は今', await p.evaluate(() => { const on = document.querySelector('#oclModal .ocl-seg-b.is-on'); return !!on && on.dataset.v === 'in' && /^\d{2}:\d{2}$/.test(document.getElementById('oclTm').value); }));
   ok('相手の候補にお客様（X社）', /X社/.test(await txt('#oclChips') || ''), await txt('#oclChips'));
@@ -164,7 +164,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   // ③ チャットで見る
   await p.evaluate(() => window.OpsMail ? 0 : 0);
-  await p.evaluate(() => { const b = document.querySelector('#opmModal [data-omc="open"]'); b && b.click(); }); await p.waitForTimeout(700);
+  await p.evaluate(() => { const b = document.querySelector('#opmTabs [data-v="mail"]'); b && b.click();   /* Design 63：チャットは案件の画面のタブ */ }); await p.waitForTimeout(700);
   ok('チャットの一覧に「📱 かけた」の札と要約', await p.evaluate(() => { const ix = document.querySelector('#omcIdx .omc-ix.is-note'); return !!ix && /かけた/.test(ix.textContent) && /電話メモ/.test(ix.textContent) && /X社/.test(ix.textContent) && /→ ドレージ/.test(ix.textContent) && !!ix.querySelector('.omc-av.is-call'); }), await txt('#omcIdx'));
   await click('#omcIdx .omc-ix.is-note'); await p.waitForTimeout(300);
   ok('読む欄は 📞 のカード（相手・決まったこと・次にやること・☑ 作業カードに入れました）', await p.evaluate(() => { const li = document.querySelector('#omcList .omc-m.is-call'); if (!li) return false; const t = li.textContent; return /電話をかけた/.test(t) && /X社/.test(t) && /搬入は12\/27まで大丈夫/.test(t) && /ドレージに搬入日の変更を連絡/.test(t) && /作業カードに入れました/.test(t) && li.querySelector('.ocl-dl').children.length === 3; }), await txt('#omcList .omc-m.is-call'));
