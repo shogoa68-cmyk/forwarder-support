@@ -157,7 +157,7 @@
       '<div class="omc-rpane"><div class="omc-rbar" id="omcRbar" hidden></div><div class="omc-comp" id="omcComp" hidden></div>' +
       '<div class="omc-list" id="omcList" aria-live="polite"></div></div></div></div>';
     document.body.appendChild(ov);
-    ov.addEventListener('click', e => { if (e.target === ov) close(); });
+    ov.addEventListener('click', e => { if (e.target === ov && !isDock()) close(); });
     ov.addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('omc-warn-more')) { const li = d.closest('.omc-m'); if (li) S.open['w' + li.dataset.id] = d.open; } if (d && d.classList && d.classList.contains('omc-ocr') && d.dataset.ok) S.open['o' + d.dataset.ok] = d.open; }, true);
     ov.addEventListener('change', e => {
       if (e.target && e.target.id === 'omcRegF') { S.regField = e.target.value; keepRegName(); render(); }
@@ -224,6 +224,8 @@
   // 閉じる（Esc）はチェックリストより先に（window の捕捉の段で受けて、下へ流さない）
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !$('omcModal') || $('omcModal').hidden || document.querySelector('.confirm-overlay')) return;
+    // 案件の画面のタブの中：書く欄の Esc だけここで受け、ほかは案件の画面（戻る）へ流す
+    if (isDock()) { const cp0 = $('omcComp'); if (!(S.comp && cp0 && !cp0.hidden && (cp0.contains(document.activeElement) || S.compMax))) return; }
     e.stopPropagation(); e.preventDefault();
     // 書く欄の中の Esc は、書く欄だけを閉じる（下書きを残す・Outlook と同じく書いたものは消さない）。リンクの欄・色の選択が開いていればそれを閉じる
     const ae = document.activeElement, cp = $('omcComp');
@@ -237,9 +239,17 @@
     close();
   }, true);
 
+  // Design 63：進行管理の案件は、案件の画面の［💬 メール・チャット］タブの中に出す（opt.dock＝入れる箱）。
+  //   それ以外（受注前の見積など）は今までどおりの窓。進行管理の側で引き受けたら（window.opsCaseChat が true）ここでは開かない
+  const isDock = () => !!($('omcModal') && $('omcModal').classList.contains('is-dock'));
   async function open(target, title, opt) {
+    if (!(opt && opt.dock) && typeof window.opsCaseChat === 'function' && window.opsCaseChat(target, title, opt)) return;
     const big = document.getElementById('cccModal'); if (big) { const x = big.querySelector('.ccc-modal-close'); if (x) x.click(); else big.remove(); }   // 申し送りの拡大表示から開いたときは、それを閉じる（重なって隠れないように）
     ensureModal();
+    if (!$('omcModal').hidden && S.target && S.target !== target) close();   // ほかの案件のチャットが開いていれば、書きかけを残して閉じる
+    { const ov = $('omcModal'), host = opt && opt.dock;
+      if (host) { if (ov.parentNode !== host) host.appendChild(ov); ov.classList.add('is-dock'); }
+      else { if (ov.parentNode !== document.body) document.body.appendChild(ov); ov.classList.remove('is-dock'); } }
     stopLive();
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) attDiscard(S.comp);
@@ -250,7 +260,7 @@
     { const cb = $('omcCase'), q = !(typeof window.opsTargetGoesOps === 'function' ? window.opsTargetGoesOps(target) : /^j:/.test(String(target || ''))), ok = typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(String(target || ''));
       cb.hidden = !ok; cb.title = q ? 'この見積の入力画面を開きます（チャットは閉じます）' : 'この進行の作業の進み具合を開きます（チャットは閉じます）'; }
     $('omcModal').hidden = false;
-    document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
+    if (!isDock()) document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
     render();
     // 書く欄にすぐ入れる。ただし指で使う端末（スマホ）では、キーボードが出てメールが見えなくなるので入れない
     const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
@@ -263,7 +273,9 @@
   }
   function close() {
     if (!$('omcModal')) return;
+    if ($('omcModal').hidden && !S.target) return;
     $('omcModal').hidden = true;
+    if (isDock()) { $('omcModal').classList.remove('is-dock'); document.body.appendChild($('omcModal')); }   // 案件の画面のタブから外す
     document.documentElement.classList.remove('omc-lock');
     if (S.comp) { clearTimeout(draftTimer); draftStore(S.comp); attDiscard(S.comp); S.comp = null; }   // 送らずに閉じたら、置いたファイルを消す（書いた文はこの端末に残す＝次に開くと戻る）
     S.compMax = false;
@@ -2934,4 +2946,5 @@
     if (S.target && m) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); }
   });
   window.opsMailOpen = open;
+  window.opsMailClose = close;   // 案件の画面のタブを替える・案件を閉じるとき（書きかけを残して閉じる）
 })();
