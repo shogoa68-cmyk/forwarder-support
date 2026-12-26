@@ -107,6 +107,26 @@
     const cs = (masters || []).filter(m => m.field === 'customer');
     return cs.map(m => '<button type="button" class="cmt-card" data-cmt="card" data-n="' + esc(m.name) + '" title="' + esc(m.name) + ' のお客様カード（実績・取引ルール・事例を 1 枚で見る）を開く">🪪 ' + (cs.length > 1 ? esc(m.name) + ' の' : '') + 'お客様カード</button>').join('');
   }
+  // 📄 商談の準備（2026-12・操作記録で「会社名→マスター詳細→お客様カード→営業資料→社内の商談準備版」が多かったため）：
+  //   これからの面談の行から、社内の商談準備版（js/sales-kit.js・あとから読む組 sales）を 1 回で開く
+  const canPrep = () => typeof window.salesKitOpen === 'function' || typeof window.lazyLoad === 'function';
+  function prepBtns(r, masters) {
+    if (!canPrep() || String(r.meet_date).slice(0, 10) < today()) return '';
+    const cs = (masters || []).filter(m => m.field === 'customer');
+    return cs.map(m => '<button type="button" class="cmt-prep" data-cmt="prep" data-n="' + esc(m.name) + '" title="' + esc(m.name) + ' の商談準備（社内用：実績・取引ルール・話のきっかけ）を開く">📄 ' + (cs.length > 1 ? esc(m.name) + ' の' : '') + '商談の準備</button>').join('');
+  }
+  async function openPrep(name) {
+    if (!name) return;
+    closeView();
+    const m = document.getElementById('calMeetModal');
+    if (m && m.classList.contains('open')) {
+      if (window.modalGuard && typeof window.modalGuard.isDirty === 'function' && window.modalGuard.isDirty(m)) { toast('入力中です。保存するか［キャンセル］してから開いてください', 'warn'); return; }
+      close();
+    }
+    if (typeof window.salesKitOpen !== 'function' && typeof window.lazyLoad === 'function') { try { await window.lazyLoad('sales'); } catch (e) { /* 下で知らせる */ } }
+    if (typeof window.salesKitOpen !== 'function') { toast('商談の準備を開けませんでした。少し待ってからもう一度押してください', 'warn'); return; }
+    window.salesKitOpen(canon('customer', name), 'int');
+  }
   function openCard(name) {
     if (!name || !canCard()) return;
     const m = document.getElementById('calMeetModal');
@@ -142,7 +162,7 @@
       ? '<button type="button" class="cmt-rec is-done" data-cmt="rec" data-id="' + esc(r.id) + '" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '" title="記録を開く">✓ ' + (ms.length > 1 ? esc(m.name) + ' の' : '') + '記録あり</button>'
       : '<button type="button" class="cmt-rec' + (past ? ' is-due' : '') + '" data-cmt="rec" data-id="' + esc(r.id) + '" data-f="' + esc(m.field) + '" data-n="' + esc(m.name) + '">📝 ' + (ms.length > 1 ? esc(m.name) + ' の' : '') + '記録を書く</button>').join('');
     // お客様とつないだ予定：お客様カードを開く近道（マスター詳細の中ではカードのボタンが詳細にあるので出さない）
-    const cards = opt && opt.only ? '' : cardBtns(r.masters);
+    const cards = opt && opt.only ? '' : prepBtns(r, r.masters) + cardBtns(r.masters);
     return '<li class="cmt-item' + (past ? ' is-past' : '') + '">' +
       '<div class="cmt-date"><b>' + (d.getMonth() + 1) + '/' + d.getDate() + '</b><small>(' + dow + ')' + (timeTxt(r) ? ' ' + esc(timeTxt(r)) : '') + '</small></div>' +
       '<div class="cmt-main"><div class="cmt-title">' + esc(r.title) + '</div>' +
@@ -186,6 +206,26 @@
     if (typeof window.mnLoad === 'function') { try { await window.mnLoad(); } catch (e) { } }
     paint();
   }
+
+  // ---- 見るだけの小窓（2026-12）：カレンダーの面談を押したとき。以前はいきなり編集の窓が開き、何も変えずに閉じることが多かった ----
+  function view(id) {
+    const r = byId(id); if (!r) return;
+    let v = document.getElementById('calMeetView');
+    if (!v) {
+      v = document.createElement('div');
+      v.id = 'calMeetView'; v.className = 'cal-modal-overlay cmt-view'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-labelledby', 'cmtViewTitle');
+      document.body.appendChild(v);
+      v.addEventListener('mousedown', e => { v._downOut = e.target === v; });
+      v.addEventListener('click', e => { if (e.target === v && v._downOut) closeView(); });
+    }
+    v.dataset.id = r.id;
+    v.innerHTML = '<div class="cal-modal-box"><div class="cal-modal-head"><h3 id="cmtViewTitle">🗓 面談の予定</h3>' +
+      '<button type="button" class="cal-modal-close" data-cmt="vclose" aria-label="閉じる">✕</button></div>' +
+      '<ul class="cmt-list">' + itemHtml(r) + '</ul></div>';
+    v.classList.add('open');
+    setTimeout(() => { const f = v.querySelector('.cmt-prep, .cmt-rec, .cmt-edit'); if (f) f.focus(); }, 30);
+  }
+  function closeView() { const v = document.getElementById('calMeetView'); if (v) v.classList.remove('open'); }
 
   // ---- 入力の窓 ----
   let _draft = null;   // { id, masters: [] }
@@ -395,7 +435,10 @@
     if (!b) { if (document.getElementById('cmtPick') && !e.target.closest('#cmtPick') ) closePick(); return; }
     const k = b.dataset.cmt;
     e.preventDefault();
+    if (k === 'vclose') { closeView(); return; }
+    if (b.closest('#calMeetView') && k !== 'prep') closeView();   // 見るだけの小窓のボタン（記録・編集・マスターなど）は、小窓を閉じてから
     if (k === 'close') { close(); return; }
+    if (k === 'prep') { e.stopPropagation(); openPrep(b.dataset.n); return; }
     if (k === 'new') { const pre = b.dataset.f ? { masters: [{ field: b.dataset.f, name: b.dataset.n }] } : {}; open(pre); return; }
     if (k === 'edit') { const r = byId(b.dataset.id); if (r) open(r); return; }
     if (k === 'del') { if (_draft && _draft.id) del(_draft.id); return; }
@@ -411,11 +454,12 @@
   document.addEventListener('input', e => { if (e.target && e.target.id === 'cmtPickQ') { const l = document.getElementById('cmtPickL'); if (l) l.innerHTML = pickList(e.target.value); } });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
-    if (document.getElementById('cmtPick')) { closePick(); e.stopPropagation(); }
+    if (document.getElementById('cmtPick')) { closePick(); e.stopPropagation(); return; }
+    const v = document.getElementById('calMeetView'); if (v && v.classList.contains('open')) { closeView(); e.stopPropagation(); }
   }, true);
 
   window.CalMeet = {
-    load, events, listHtml, mountMaster, forMaster, open, openMaster, edit: id => { const r = byId(id); if (r) open(r); }, close, writeRecord,
+    load, events, listHtml, mountMaster, forMaster, open, openMaster, edit: id => { const r = byId(id); if (r) open(r); }, view, closeView, openPrep, close, writeRecord,
     all: () => _rows.slice(), isMissing: () => _missing, onChange: f => { _subs.add(f); return () => _subs.delete(f); },
     openCard, FIELDS, METHODS, COLOR,
   };

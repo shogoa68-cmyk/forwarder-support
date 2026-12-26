@@ -187,4 +187,7 @@
   window.opsUrgentAck = ack;
   window.opsUrgentRefresh = refresh;
   window.opsUrgentCount = () => S.list.length;
+  // 次の急ぎの案件（いま開いている案件を除く・一覧の並び）
+  window.opsUrgentNext = ex => { const ts = [...new Set(S.list.map(x => x.r.target))].filter(t => t && t !== ex); return ts.length ? { t: ts[0], title: titleOf(ts[0]), left: ts.length } : null; };
+  window.opsUrgentOpenPop = openPop;
 })();

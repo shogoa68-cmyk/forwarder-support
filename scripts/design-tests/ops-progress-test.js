@@ -193,7 +193,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   let ls = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-row')].map(x => x.textContent.replace(/\s+/g, ' ')));
   ok('タブは期限切れで絞り込まれ、該当の案件だけ', ls.length === 1 && ls[0].includes('R-B1'), ls);
   const tiles = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-tile')].map(x => x.textContent.replace(/\s+/g, '')));
-  ok('タイル：進行中 3・期限切れ 1・完了 0', tiles.some(t => t === '進行中3') && tiles.some(t => t.includes('期限切れ1')) && tiles.some(t => t === '完了0'), tiles);
+  ok('タイル：進行中 3・期限切れ 1（完了は「絞り込み ▾」の状態へ・Design 63）', tiles.some(t => t === '進行中3') && tiles.some(t => t.includes('期限切れ1')) && !tiles.some(t => /^完了/.test(t)), tiles);
   await p.evaluate(() => document.querySelector('#opsRoot .opt-tile[data-f="active"]').click()); await p.waitForTimeout(200);
   ls = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-row')].map(x => x.textContent.replace(/\s+/g, ' ')));
   ok('「進行中」で 3 件・期限切れが先頭', ls.length === 3 && ls[0].includes('R-B1'), ls);
@@ -254,12 +254,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p2.evaluate(() => { const b = document.querySelector('.cat-btn[aria-controls="tab-ops"]'); b.click(); }); await p2.waitForTimeout(2500);
     const n = await p2.evaluate(() => document.querySelectorAll('#opsRoot .opt-row').length);
     ok('いきなり「進行管理」を開いても受注の案件が並ぶ', n >= 3, n);
-    // Design 61：［💼］は行の［⋯］の中
-    await p2.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B2')); r.querySelector('[data-opt="rmore"]').click(); }); await p2.waitForTimeout(200);
-    await p2.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B2')); r.querySelector('.opt-rmenu [data-opt="quote"]').click(); });
+    // Design 63：行の［⋯］は無くし、2 行目の「💼 見積」から見積を開く
+    await p2.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('R-B2')); r.querySelector('[data-opt="quote"]').click(); });
     await p2.waitForTimeout(2000);
     const q = await p2.evaluate(() => ({ tab: document.getElementById('tab-quote-make').classList.contains('active'), ref: (document.getElementById('qf-ref') || {}).value }));
-    ok('［⋯］→「💼 見積を開く」でその案件の見積を開く', q.tab && q.ref === 'R-B2', q);
+    ok('行の「💼 見積」でその案件の見積を開く', q.tab && q.ref === 'R-B2', q);
     ok('（2 枚目）ページのエラーなし', e2.length === 0, e2);
     await p2.close();
   }

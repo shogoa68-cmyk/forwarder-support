@@ -226,7 +226,7 @@
     return '<button type="button" class="opm-link onew-case" data-onew-a="case" data-t="' + esc(t) + '" title="' + (ops ? '進行管理で作業の進み具合を開きます' : '見積の入力画面を開きます') + '">📂 案件を開く ›</button>';
   }
   function openCase(t) { closePop(); if (typeof window.opsOpenTarget === 'function') window.opsOpenTarget(t); }
-  function openChat(t) { closePop(); if (typeof window.opsMailOpen === 'function') window.opsMailOpen(t, titleOf(t)); }
+  function openChat(t) { closePop(); window.opsMailFrom = { src: 'new', t, at: Date.now() }; if (typeof window.opsMailOpen === 'function') window.opsMailOpen(t, titleOf(t)); }   // 一覧から開いた印（チャットの帯［‹ 新着の一覧へ］［次の新着 ›］）
   function ensureBtn() {
     let b = document.getElementById('hdrNewMailBtn'); if (b) return b;
     const auth = document.getElementById('cloudHeaderAuth'); if (!auth || !auth.parentNode) return null;
@@ -393,4 +393,7 @@
   window.opsNewCount = count;
   window.opsNewRefresh = refresh;
   window.opsNewTotal = () => S.list.length;
+  // 次の新着の案件（いま開いている案件を除いた、いちばん新しいもの）。left＝除いたあとの案件の数
+  window.opsNewNext = ex => { const G = groups().filter(g => g.t !== ex); return G.length ? { t: G[0].t, title: titleOf(G[0].t), left: G.length } : null; };
+  window.opsNewOpenPop = openPop;
 })();

@@ -160,7 +160,7 @@ const FAKE = (missing => {
   await p.tab('filing'); await p.evaluate(() => document.querySelectorAll('#tab-filing details').forEach(d => { d.open = true; })); await p.waitForTimeout(300);
   let v = await p.evaluate(VERT);
   ok('ファイリング：早見表の国名などが縦に折り返さない', v.length === 0, v);
-  await p.tab('ops'); await clickTxt('#tab-ops button', '一覧'); await p.waitForTimeout(600); await clickTxt('#tab-ops button', '開く'); await p.waitForTimeout(900);
+  await p.tab('ops'); await clickTxt('#tab-ops button', '一覧'); await p.waitForTimeout(600); await p.evaluate(() => { const b = [...document.querySelectorAll('#tab-ops .opt-go')].find(x => x.offsetParent); if (b) b.click(); }); await p.waitForTimeout(900);   // Design 63：行の［›］で開く
   const opm = await p.evaluate(() => !!document.querySelector('#opmModal')); v = await p.evaluate(VERT);
   ok('作業カード：ボタンが縦に折り返さない', opm && v.length === 0, { opm, v });
   await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.evaluate(() => { const m = document.getElementById('opmModal'); if (m) m.remove(); });
