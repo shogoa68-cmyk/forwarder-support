@@ -2181,12 +2181,16 @@
   // ====== 読み取れなかった行の記録（解析パターンを増やすための材料）======
   //  数字をすべて 9 に伏せた形だけを、チーム共有の表（email_import_unread・docs/sql/email-import-unread.sql）へ自動で記録する。
   //  金額・社名・メールアドレス・URL・案件の情報は送らない。ログインしていないとき・SQL が未実行のときは何もしない
+  // 全角の英数字・記号（ｔａｒｏ＠ｅｘａｍｐｌｅ．ｃｏ．ｊｐ／ｈｔｔｐｓ：／／…）も同じように伏せる
+  const _MK_W = '\\w\\-+.Ａ-Ｚａ-ｚ０-９．＋－＿';
+  const _MK_MAIL = new RegExp('[' + _MK_W + ']+[@＠][' + _MK_W.replace('+.', '') + ']+(?:[.．][' + _MK_W.replace('+.', '') + ']+)+', 'g');
+  const _MK_URL = /(?:https?|ｈｔｔｐｓ?)[:：][\/／]{2}\S+|(?:www|ｗｗｗ)[.．]\S+/gi;
   function eiMaskLine(line) {
     return String(line == null ? '' : line).trim().replace(/\s+/g, ' ')
-      .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '<mail>')
-      .replace(/https?:\/\/\S+/gi, '<url>')
-      .replace(/\S*(?:株式会社|有限会社|合同会社|㈱|[（(]株[）)]|御中)\S*/g, '<社名>')   // 社名・宛名は残さない
-      .replace(/\S+\s?(?:様|殿)(?![぀-ゟ一-鿿])/g, '<宛名>')
+      .replace(_MK_MAIL, '<mail>')   // 全角で書いたメール・URL も伏せる（意地悪テスト 2026-12-26）
+      .replace(_MK_URL, '<url>')
+      .replace(/\S*(?:株式会社|有限会社|合同会社|㈱|㈲|[（(][株有][）)]|御中)\S*/g, '<社名>')   // 社名・宛名は残さない
+      .replace(/(?:[一-鿿々ぁ-んァ-ヶー]{1,4} )?\S+\s?(?:様|殿)(?![぀-ゟ一-鿿])/g, '<宛名>')   // 「山田 太郎 様」の姓も
       .replace(/\b[A-Za-z][\w&.,'-]*(?:\s+[A-Za-z][\w&.,'-]*)*\s+(?:Co\.?,?\s*Ltd\.?|Ltd\.?|Inc\.?|Corp\.?|LLC|GmbH|Pte\.?(?:\s*Ltd\.?)?|Limited)(?![A-Za-z])/gi, '<社名>')
       .replace(_knownNameRe('co'), '<社名>')   // アプリが知っている社名（サブコン・お客様のマスターと別名・いまの案件のお客様）
       .replace(_knownNameRe('pp'), '<人名>')   // アプリが知っている人名（いまの案件のご担当者・チームのメンバー）
@@ -2266,13 +2270,14 @@
   //  送る前に、伏せた文そのものを確認画面で見せる。読んだ結果はいつもの確認画面に「🤖AI」の印つきで入る（人が確かめてから挿入）
   function eiAiMask(text) {
     let t = String(text || '');
-    t = t.replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<mail>').replace(/https?:\/\/\S+|www\.\S+/gi, '<url>');
-    t = t.replace(/〒\s*\d{3}-?\d{4}/g, '〒<郵便番号>');
-    t = t.replace(/((?:TEL|FAX|Tel|Fax|tel|fax|電話|携帯|ＴＥＬ|ＦＡＸ)\s*[:：.]?\s*)[+\d()（）\-－‐ ]{6,}/g, '$1<tel>');
-    t = t.replace(/(?:\+\d{1,3}[- ]?)?\(?0\d{1,4}\)?[-－‐]\d{1,4}[-－‐]\d{3,4}/g, '<tel>');
+    t = t.replace(_MK_MAIL, '<mail>').replace(_MK_URL, '<url>');   // 全角のメール・URL も（意地悪テスト 2026-12-26）
+    t = t.replace(/〒\s*[0-9０-９]{3}[-－−‐ー]?[0-9０-９]{4}/g, '〒<郵便番号>');
+    t = t.replace(/((?:TEL|FAX|Tel|Fax|tel|fax|電話|携帯|ＴＥＬ|ＦＡＸ|Ｔｅｌ|Ｆａｘ)\s*[:：.．]?\s*)([+＋\d０-９()（）\-－−‐ ]{6,})/g, (m, a, num) => a + '<tel>' + (/\s$/.test(num) ? ' ' : ''));
+    t = t.replace(/(?:[+＋][\d０-９]{1,3}[-－−‐ ]?)?[(（]?[0０][\d０-９]{1,4}[)）]?[-－−‐][\d０-９]{1,4}[-－−‐][\d０-９]{3,4}/g, '<tel>');
+    t = t.replace(/[+＋][\d０-９]{1,3}[-－−‐ ][\d０-９]{1,4}[-－−‐ ][\d０-９]{1,4}[-－−‐ ][\d０-９]{3,4}/g, '<tel>');   // +81-3-1234-5678
     try { t = t.replace(_knownNameRe('co'), '<社名>').replace(_knownNameRe('pp'), '<人名>'); } catch (e) { /* 名前の一覧が無いときはそのまま */ }
     t = t.replace(/^.*(株式会社|有限会社|合同会社|\(株\)|（株）|Co\.,?\s*Ltd|Inc\.|Corporation|LLC).*$/gim, l => /\d/.test(l) && /[¥$€£]|USD|JPY|EUR|円/.test(l) ? l : '<社名の行>');
-    t = t.replace(/(\S{1,20})\s*(様|殿|御中)/g, '<宛名>$2');
+    t = t.replace(/(?:[一-鿿々ぁ-んァ-ヶー]{1,4}[ 　])?(\S{1,20})\s*(様|殿|御中)/g, '<宛名>$2');   // 「山田　太郎 様」の姓も
     return t;
   }
   function _aiNum(v) { const n = parseFloat(String(v == null ? '' : v).replace(/[,，\s]/g, '')); return isFinite(n) ? n : null; }
