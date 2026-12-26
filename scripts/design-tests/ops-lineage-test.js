@@ -102,8 +102,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   }
   const { ctx, p, errs } = await open();
   await p.evaluate(() => window.opsGoTab('active')); await p.waitForTimeout(800);
-  ok('［🌳 系譜］のボタンがある', await p.evaluate(() => !!document.querySelector('#opsRoot [data-opt="view"][data-v="tree"]')));
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="view"][data-v="tree"]').click()); await p.waitForTimeout(400);
+  ok('［🌳 系譜］のボタンがある（Design 63：「ほかの見方 ▾」の中）', await p.evaluate(() => { const m = document.querySelector('#opsRoot [data-opt="vmore"]'); if (!m) return false; m.click(); const ok = !!document.querySelector('#opsRoot .opt-vmenu [data-opt="view"][data-v="tree"]'); document.querySelector('#opsRoot [data-opt="vmore"]').click(); return ok; }));
+  await p.evaluate(() => (document.querySelector('#opsRoot [data-opt="view"][data-v="tree"]') || (document.querySelector('#opsRoot [data-opt="vmore"]').click(), document.querySelector('#opsRoot [data-opt="view"][data-v="tree"]'))).click()   /* Design 63：月・系譜・負担は「ほかの見方 ▾」の中 */); await p.waitForTimeout(400);
   const top = () => p.evaluate(() => [...document.querySelectorAll('#opsRoot .oln-root > .oln-node > .oln-d > .oln-s')].map(s => s.querySelector('.oln-l').textContent + ':' + s.querySelector('.oln-n').textContent));
   ok('段の並び（お客様 › ご担当者 › 輸出入 › 輸送モード › 港のペア › 品名）', await p.evaluate(() => [...document.querySelectorAll('#opsRoot .oln-chip')].map(c => c.textContent.replace(/[◀▶✕]/g, '').trim()).join('|') === '🏢 お客様|👤 ご担当者|↔ 輸出入|🚢 輸送モード|⚓ 港のペア|📦 品名'));
   let T = await top();
@@ -128,7 +128,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('Enter で案件名を保存し、系譜の件名も変わる', await p.evaluate(id => { const r = window.cloudGetAllRows().find(r => r.id === id); return !document.querySelector('#opsRoot .opt-ttl-in') && r.data.fields['qf-case-name'] === 'LOT36 合わせ出荷' && [...document.querySelectorAll('#opsRoot .oln-ct')].some(e => / \/ LOT36 合わせ出荷$/.test(e.textContent)); }, lc));
   await p.evaluate(() => document.querySelector('#opsRoot .oln-case [data-opt="list"]').click()); await p.waitForTimeout(500);
   ok('［☑ 開く］でチェックリスト', await p.evaluate(() => !document.getElementById('opmModal').hidden));
-  ok('作業の進み具合の見出しに REF# の札', await p.evaluate(() => !!document.querySelector('#opmRef .o-reftag') && !/#|REF#/.test(document.getElementById('opmSub').textContent)), await p.evaluate(() => document.getElementById('opmRef').innerHTML));
+  ok('作業の進み具合の見出しに REF# の札', await p.evaluate(() => !!document.querySelector('#opmRef .o-reftag') && !/#|REF#/.test((document.getElementById('opmTitle').textContent + ' ' + document.getElementById('opmSub').textContent))), await p.evaluate(() => document.getElementById('opmRef').innerHTML));
   if (process.env.REFSHOT) await p.locator('#opmModal .opm-head').screenshot({ path: process.env.REFSHOT });
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   // 対象を「すべての見積」に

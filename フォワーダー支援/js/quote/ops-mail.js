@@ -103,10 +103,22 @@
     return '<div class="omc-bar" data-t="' + esc(target) + '" data-title="' + esc((opt && opt.title) || '') + '">' + barInner(target) + '</div>';
   };
   // 作業カードのスマホのタブ［💬 チャット N］と、上の帯の［💬 チャット N］（2026-12・入り口を分かりやすく）
+  window.opsMailPaintTabs = t => { if (CNT.has(t)) paintTabs(t); };   // 案件の画面のタブを描き直したあと、覚えている数え（件数・⚠）を入れ直す
   function paintTabs(t) {
     const c = CNT.get(t), n = c && c.n ? c.n : 0;
     const dr = !!window.OpsMailDrafts && window.OpsMailDrafts.has(t);   // 📝 書きかけの下書き（2026-12）
     document.querySelectorAll('#opmModal .opm-ptab[data-v="mail"]').forEach(b => { if (!b.dataset.t || b.dataset.t === t) b.textContent = '💬 チャット' + (n ? ' ' + n : '') + (dr ? ' 📝' : ''); });
+    // Design 63：案件の画面のタブ［💬 メール・チャット N 📝］
+    document.querySelectorAll('#opmTabs .opm-tab[data-v="mail"]').forEach(b => {
+      if (b.dataset.t !== t) return;
+      let en = b.querySelector('.opm-tab-n'); if (n && !en) { en = document.createElement('em'); en.className = 'opm-tab-n'; b.querySelector('.opm-tab-s').after(en); }
+      if (en) { if (n) en.textContent = n; else en.remove(); }
+      let ds = b.querySelector('.opt-chat-dr'); if (dr && !ds) { ds = document.createElement('span'); ds.className = 'opt-chat-dr'; ds.textContent = '📝'; b.appendChild(ds); } else if (!dr && ds) ds.remove();
+      const unk = c && c.unk ? c.unk : 0;   // ⚠ 未確認の差出人（今までの帯の「⚠ 未確認の差出人 N」）
+      let uk = b.querySelector('.opm-tab-unk'); if (unk && !uk) { uk = document.createElement('span'); uk.className = 'opm-tab-unk'; b.appendChild(uk); }
+      if (uk) { if (unk) { uk.textContent = '⚠' + unk; uk.title = '未確認の差出人 ' + unk; } else uk.remove(); }
+      b.title = 'この案件のメールとチャット' + (dr ? '・書きかけの下書きがあります' : '') + (unk ? '・未確認の差出人 ' + unk : '');
+    });
     const hc = document.getElementById('opmHeadChat'), hn = document.getElementById('opmChatN');
     if (hc && hn && hc.dataset.t === t) {
       hn.textContent = n ? ' ' + n : '';
@@ -116,7 +128,7 @@
     }
   }
   // 下書きが増えた・消えた（この端末・ほかの端末）：作業カードの［💬 チャット］を描き直す
-  document.addEventListener('opsmaildrafts', () => { const hc = document.getElementById('opmHeadChat'), tb = document.querySelector('#opmModal .opm-ptab[data-v="mail"]'), t = (hc && hc.dataset.t) || (tb && tb.dataset.t); if (t) paintTabs(t); });
+  document.addEventListener('opsmaildrafts', () => { const hc = document.getElementById('opmHeadChat'), tb = document.querySelector('#opmModal .opm-ptab[data-v="mail"]') || document.querySelector('#opmTabs .opm-tab[data-v="mail"]'), t = (hc && hc.dataset.t) || (tb && tb.dataset.t); if (t) paintTabs(t); });
   function paintBars(t) { document.querySelectorAll('.omc-bar').forEach(b => { if (b.dataset.t === t) b.innerHTML = barInner(t); }); }
   async function loadCount(t) {
     const c = client(); if (!c || LOADING.has(t)) return;
@@ -243,7 +255,7 @@
   //   それ以外（受注前の見積など）は今までどおりの窓。進行管理の側で引き受けたら（window.opsCaseChat が true）ここでは開かない
   const isDock = () => !!($('omcModal') && $('omcModal').classList.contains('is-dock'));
   async function open(target, title, opt) {
-    if (!(opt && opt.dock) && typeof window.opsCaseChat === 'function' && window.opsCaseChat(target, title, opt)) return;
+    if (!(opt && (opt.dock || opt.noCase)) && typeof window.opsCaseChat === 'function' && window.opsCaseChat(target, title, opt)) return;
     const big = document.getElementById('cccModal'); if (big) { const x = big.querySelector('.ccc-modal-close'); if (x) x.click(); else big.remove(); }   // 申し送りの拡大表示から開いたときは、それを閉じる（重なって隠れないように）
     ensureModal();
     if (!$('omcModal').hidden && S.target && S.target !== target) close();   // ほかの案件のチャットが開いていれば、書きかけを残して閉じる

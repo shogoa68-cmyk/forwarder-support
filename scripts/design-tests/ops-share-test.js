@@ -113,7 +113,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
   ok('ops-share.js が読み込まれている', await p.evaluate(() => typeof window.opsShareOpen === 'function' && !!window.__opsShareApi));
   // 日付を入れる（CY カット＝3 日後・SI カット＝2 日前）
-  await click(p, '#opmModal [data-opm="dltoggle"]'); await p.waitForTimeout(200);
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(200);
   await setv('#opmModal .opm-dl-d[data-i="1"]', await iso(3)); await p.waitForTimeout(500);
   await setv('#opmModal .opm-dl-d[data-i="2"]', await iso(-2)); await p.waitForTimeout(500);
   // ［⋯］に入口
@@ -138,7 +138,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 日付を変えると写しが自動で新しくなる
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   ok('Esc でリンクの窓だけ閉じる', await p.evaluate(() => document.getElementById('ossModal').hidden && !document.getElementById('opmModal').hidden));
-  await p.evaluate(() => { if (!document.querySelector('#opmModal .opm-dl-d[data-i="1"]')) document.querySelector('#opmModal [data-opm="dltoggle"]').click(); }); await p.waitForTimeout(200);
+  await p.evaluate(() => { if (!document.querySelector('#opmModal .opm-dl-d[data-i="1"]')) document.querySelector('#opmTabs [data-v="plan"]').click(); }); await p.waitForTimeout(200);
   await setv('#opmModal .opm-dl-d[data-i="1"]', await iso(5)); await p.waitForTimeout(2000);
   const row2 = await p.evaluate(() => window.__db.ops_ms_shares[0]);
   ok('日付を直して保存すると、写しも新しい日付になる', !!row2.snap.items.find(x => /CY カット/.test(x.l) && x.d === row2.snap.items.find(y => /CY カット/.test(y.l)).d) && row2.snap.items.find(x => /CY カット/.test(x.l)).d === await iso(5), row2.snap.items);

@@ -138,11 +138,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('進行管理の一覧：札を押すとチャットの画面' + L, await P.evaluate(() => { const m = document.getElementById('omcModal'); return !!m && !m.hidden; }));
     await P.evaluate(() => { const x = document.querySelector('#omcModal [data-omc="close"]'); x && x.click(); }); await P.waitForTimeout(400);
     await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(1800);
-    const cb = await P.evaluate(() => { const h = document.getElementById('opmHeadChat'), t = document.querySelector('.opm-ptab-chat'); const vis = e => !!e && !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0; return { head: vis(h) ? h.textContent : null, tab: vis(t) ? t.textContent : null }; });
-    if (ph) ok('スマホの作業カード：タブが「💬 チャット 3」', cb.tab === '💬 チャット 3', cb);
-    else ok('PC の作業カード：上の帯に［💬 チャット 3］', cb.head === '💬 チャット 3', cb);
-    await P.evaluate(sel => document.querySelector(sel).click(), ph ? '.opm-ptab-chat' : '#opmHeadChat'); await P.waitForTimeout(1500);
-    ok('作業カード：押すとすぐチャットの画面' + L, await P.evaluate(() => { const m = document.getElementById('omcModal'); return !!m && !m.hidden && /輸出FCL案件|R-B1/.test(document.getElementById('omcSub').textContent); }), await P.evaluate(() => document.getElementById('omcSub').textContent));
+    // Design 63：チャットは案件の画面のタブ［💬 メール・チャット 3］（スマホは［メール 3］）
+    const cb = await P.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="mail"]'); return t ? { t: t.textContent.replace(/\s+/g, ' ').trim(), n: (t.querySelector('.opm-tab-n') || {}).textContent } : null; });
+    ok('案件の画面：タブ［メール・チャット］に件数 3' + L, !!cb && cb.n === '3' && /メール/.test(cb.t), cb);
+    await P.evaluate(() => document.querySelector('#opmTabs [data-v="mail"]').click()); await P.waitForTimeout(1500);
+    ok('タブを押すと、案件の画面の中にチャット' + L, await P.evaluate(() => { const m = document.getElementById('omcModal'); return !!m && !m.hidden && m.classList.contains('is-dock') && !!m.closest('#opmBody') && /輸出FCL案件|R-B1/.test(document.getElementById('omcSub').textContent); }), await P.evaluate(() => document.getElementById('omcSub').textContent));
     ok('ページのエラーなし' + L, !A.errs.length, A.errs);
     await A.ctx.close();
   }

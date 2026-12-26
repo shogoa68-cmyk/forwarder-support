@@ -122,9 +122,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 輸出 FCL：2 つ目「ブッキング確定」をコアポイントに
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
   const before = await names();
-  ok('（前提）コアポイントの帯は無い', await p.evaluate(() => !document.querySelector('#opmModal .opm-ball')));
+  ok('（前提）コアポイントの帯は無い', await p.evaluate(() => !document.querySelector('#opmModal .opm-band.is-ball')));
   await menuAct(/ブッキング確定/, 'core');
-  ok('［⋯］からコアポイントにすると帯「ボールは相手側」が出る', await p.evaluate(() => /ボールは相手側/.test((document.querySelector('#opmModal .opm-ball') || {}).textContent || '')));
+  ok('［⋯］からコアポイントにすると帯「ボールは相手側」が出る', await p.evaluate(() => /ボールは相手側/.test((document.querySelector('#opmModal .opm-band.is-ball') || {}).textContent || '')));
   ok('保存に core が入る', (await saved()).s.find(s => /ブッキング確定/.test(s.l)).core === 1);
   // Design 61：行の札はやめ、作業名の下の小さな字「🏐 相手」・止まっている作業は見出し「⛓ この N 件は…止まっています」の下にまとめる
   ok('コアポイントの行の下に小さな字「🏐 相手」', /^🏐 \S/.test(await li(/ブッキング確定/, '.opm-mt.is-core') || ''), await li(/ブッキング確定/, '.opm-meta'));
@@ -135,8 +135,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('「⛓ この N 件は…」を押すと止まっている作業を畳む', await p.evaluate(() => { const rows = [...document.querySelectorAll('#opmModal .opm-step.is-blocked')]; return rows.length > 0 && rows.every(r => r.getClientRects().length === 0) && document.querySelector('#opmModal .opm-grp.is-blk [data-opm="grp"]').getAttribute('aria-expanded') === 'false'; }));
   await p.evaluate(() => document.querySelector('#opmModal .opm-grp.is-blk [data-opm="grp"]').click()); await p.waitForTimeout(300);
   ok('もう一度押すと開く', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-step.is-blocked')].every(r => r.getClientRects().length > 0)));
-  ok('右の列の「🏐 ボールは相手側」の箱に、あとの件数', await p.evaluate(() => /あとの \d+ 件が待っています/.test((document.querySelector('#opmModal .opm-side .opm-ball') || {}).textContent || '')));
-  ok('帯に止まっている件数', await p.evaluate(n => new RegExp((n - 2) + ' 件').test(document.querySelector('#opmModal .opm-ball').textContent), before.length));
+  ok('「🏐 ボールは相手側」の帯に、あとの件数（Design 63：表の上の 1 行の帯）', await p.evaluate(() => /あとの \d+ 件が待っています/.test((document.querySelector('#opmModal .opm-band.is-ball') || {}).textContent || '')));
+  ok('帯に止まっている件数', await p.evaluate(n => new RegExp((n - 2) + ' 件').test(document.querySelector('#opmModal .opm-band.is-ball').textContent), before.length));
   // 後ろの作業に期限を入れても、コアポイントより前には来ない
   await setv('#opmModal .opm-due[data-i="' + (await idx(/本船出港/)) + '"]', '2026-01-02'); await p.waitForTimeout(500);
   ok('期限の早い後ろの作業もコアポイントをまたがない', (await idx(/本船出港/)) > (await idx(/ブッキング確定/)), await names());
@@ -150,21 +150,21 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(i => { const c = document.querySelector('#opmModal .opc-chip[data-c="core"][data-i="' + i + '"]'); c && c.click(); }, await idx(/ブッキング確定/)); await p.waitForTimeout(300);
   ok('カードの「いまの状態」に「🏐 コアポイント ・ ボールは…側」と［変える］', await p.evaluate(() => { const r = document.querySelector('#opmModal .opm-drawer .opc-ballr'); return !!r && /コアポイント/.test(r.textContent) && !!r.querySelector('.opc-chip.is-core'); }));
   await setv('#opmModal .opc-bn', 'ONE（ブッキングの返事）'); await p.waitForTimeout(500);
-  ok('相手の名前が帯に出る', await p.evaluate(() => /ONE（ブッキングの返事）/.test(document.querySelector('#opmModal .opm-ball').textContent)));
+  ok('相手の名前が帯に出る', await p.evaluate(() => /ONE（ブッキングの返事）/.test(document.querySelector('#opmModal .opm-band.is-ball').textContent)));
   ok('保存に bn', (await saved()).s.find(s => /ブッキング確定/.test(s.l)).bn === 'ONE（ブッキングの返事）');
   // ダッシュボードのカードと進行管理の一覧に「ボールは相手側」
   ok('案件カードの札に「ボールは相手側」', /ボールは相手側：ONE/.test(await p.evaluate(() => { const e = [...document.querySelectorAll('.ops-chip')].find(c => /ボール/.test(c.textContent)); return e ? e.textContent : ''; })));
   // 前を済ませて、コアポイントを済ませる
   await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), await idx(/ブッキング依頼/)); await p.waitForTimeout(400);
   await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), await idx(/ブッキング確定/)); await p.waitForTimeout(500);
-  ok('コアポイントを済ませると帯が消える', await p.evaluate(() => !document.querySelector('#opmModal .opm-ball:not(.is-gate)')));
+  ok('コアポイントを済ませると帯が消える', await p.evaluate(() => !document.querySelector('#opmModal .opm-band.is-ball')));
   ok('「ボールがこちらに戻りました」のお知らせ', await p.evaluate(() => /ボールがこちらに戻りました/.test(document.body.textContent)));
   ok('止まっていた作業の札が消える', !(await li(/SI/, '.opm-b-blk')));
   ok('申し送りに記録', await p.evaluate(() => (window.__db.quote_comments || []).some(c => /コアポイント/.test(c.body || c.text || JSON.stringify(c)))));
   // 外す
   const coreI = await idx(/ブッキング確定/);
   await p.evaluate(i => document.querySelector('#opmModal .opm-chk[data-i="' + i + '"]').click(), coreI); await p.waitForTimeout(500);
-  ok('完了を取り消すと、また「ボールは相手側」の帯が出る', await p.evaluate(() => !!document.querySelector('#opmModal .opm-ball')));
+  ok('完了を取り消すと、また「ボールは相手側」の帯が出る', await p.evaluate(() => !!document.querySelector('#opmModal .opm-band.is-ball')));
   await menuAct(/ブッキング確定/, 'core');
   ok('外すと止まらない・保存から消える', !(await li(/SI/, '.opm-b-blk')) && !(await saved()).s.find(s => /ブッキング確定/.test(s.l)).core);
   // 進行管理タブの絞り込み「ボールが相手側」

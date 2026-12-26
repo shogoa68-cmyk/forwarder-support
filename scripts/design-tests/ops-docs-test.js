@@ -138,7 +138,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const o = await open(Object.assign({ oc: JSON.parse(JSON.stringify(oc)) }, opts || {}));
     await o.p.evaluate(d => { window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [] }]; window.__db.ops_mail_docs = d; window.__olPC = false; }, opts && opts.noDocs ? [] : JSON.parse(JSON.stringify(seedDocs)));
     await o.p.evaluate(() => window.opsOpen('B1')); await o.p.waitForTimeout(500);
-    await o.p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await o.p.waitForTimeout(700);
+    await o.p.evaluate(() => { const e = document.querySelector('#opmTabs [data-v="mail"]'); e && e.click();   /* Design 63：チャットは案件の画面のタブ */ }); await o.p.waitForTimeout(700);
     return o;
   }
   const { p, errs, ctx } = await setup();
@@ -231,13 +231,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // アプリのファイルを消したあと（purged_at・gone の印）
   await p.evaluate(() => { const d = window.__db.ops_mail_docs.find(x => x.chat_id === 'M2' && x.fidx === 2); d.purged_at = new Date().toISOString(); const m = window.__db.ops_chat.find(x => x.id === 'M2'); m.mail.files[2].gone = 1; });
   await p.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
-  await p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await p.waitForTimeout(700);
+  await p.evaluate(() => { const e = document.querySelector('#opmTabs [data-v="mail"]'); e && e.click();   /* Design 63：チャットは案件の画面のタブ */ }); await p.waitForTimeout(700);
   await sel('M2'); await p.waitForTimeout(200);
   ok('移し替え：消したファイルは「移し替え済みのため、アプリのファイルは消しました（移し先）」', await p.evaluate(() => { const li = [...document.querySelectorAll('#omcList .omc-m[data-id="M2"] .omc-files li')].find(l => /BL_draft/.test(l.textContent)); return !!li && li.classList.contains('is-gone') && /移し替え済みのため/.test(li.textContent) && /fs01/.test(li.textContent); }));
   // 元に戻す（以下の試験のため）
   await p.evaluate(() => { window.__db.ops_mail_docs.forEach(d => { d.moved_at = null; d.moved_by = null; d.moved_to = ''; d.purged_at = null; }); delete window.__db.ops_chat.find(x => x.id === 'M2').mail.files[2].gone; });
   await p.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
-  await p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await p.waitForTimeout(700);
+  await p.evaluate(() => { const e = document.querySelector('#opmTabs [data-v="mail"]'); e && e.click();   /* Design 63：チャットは案件の画面のタブ */ }); await p.waitForTimeout(700);
 
   // 💾 社内サーバーへ保存（既定はオフ・管理者がオンにすると PC の Chrome・Edge にボタン）
   await click('#omcTabs [data-v="docs"]'); await p.waitForTimeout(300);
@@ -270,7 +270,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => { window.__db.app_settings = []; window.__db.ops_mail_docs.forEach(d => { d.moved_at = null; d.moved_by = null; d.moved_to = ''; }); });
   await p.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
   await p.evaluate(() => window.OpsDocs.loadCfg(true));
-  await p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await p.waitForTimeout(700);
+  await p.evaluate(() => { const e = document.querySelector('#opmTabs [data-v="mail"]'); e && e.click();   /* Design 63：チャットは案件の画面のタブ */ }); await p.waitForTimeout(700);
 
   // 札を外す：7 日より前（M1）→ 確かめて removed_at、7 日以内（M2）→ 行を消す
   await sel('M1'); await p.waitForTimeout(200);
@@ -297,7 +297,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 7 日を過ぎた第 1 版（inv_v1）の札を戻して、チャットを開き直す（外したときに画面で付けた「消えた」印を消すため）
   await p.evaluate(() => { window.__db.ops_mail_docs.forEach(d => { if (d.id === 'D1') d.removed_at = null; }); document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
   await p.evaluate(() => window.OpsDocs._reset());
-  await p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await p.waitForTimeout(700);
+  await p.evaluate(() => { const e = document.querySelector('#opmTabs [data-v="mail"]'); e && e.click();   /* Design 63：チャットは案件の画面のタブ */ }); await p.waitForTimeout(700);
   await click('#omcNewBtn'); await p.waitForTimeout(300);
   await click('#omcComp [data-omc="attpick"]'); await p.waitForTimeout(200);
   ok('書く画面の添付：届いたファイルに書類の札（B/L BL-001）', await p.evaluate(() => { const li = [...document.querySelectorAll('#omcComp .omc-att-pick li')].find(l => /BL_draft/.test(l.textContent)); return !!li && !!li.querySelector('.omc-att-tag .odoc-att-tag') && /B\/L BL-001/.test(li.querySelector('.omc-att-tag').textContent); }), await txt('#omcComp .omc-att-menu'));
@@ -314,7 +314,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => window.__db.ops_mail_docs.forEach(d => { if (d.id === 'D1') d.removed_at = null; }));
     await p.evaluate(() => { document.querySelector('#omcModal [data-omc="close"]').click(); }); await p.waitForTimeout(200);
     await p.evaluate(() => window.OpsDocs._reset());
-    await p.evaluate(() => { const e = document.querySelector('#opmModal .omc-bar [data-omc="open"]'); e && e.click(); }); await p.waitForTimeout(700);
+    await p.evaluate(() => { const e = document.querySelector('#opmTabs [data-v="mail"]'); e && e.click();   /* Design 63：チャットは案件の画面のタブ */ }); await p.waitForTimeout(700);
     await sel('M2'); await p.waitForTimeout(300);
     await p.screenshot({ path: path.join(dir, (W < 600 ? 'スマホ' : 'PC') + '-メールの添付と札.png') });
     await p.evaluate(() => { const li = [...document.querySelectorAll('#omcList .omc-m[data-id="M2"] .omc-files li')].find(l => /photo\.jpg/.test(l.textContent)); li.querySelector('[data-odoc="edit"]').click(); }); await p.waitForTimeout(300);

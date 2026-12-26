@@ -114,7 +114,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const dom = (p, fn, a) => p.evaluate(fn, a);
   const clickSel = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); if (e) e.click(); return !!e; }, sel);
   // 一覧の［開く］は作業の進み具合から開く（2026-12）。基本情報・料金は見出しの右端の［⚙］から
-  const openBasic = async p => { if (await p.evaluate(() => { const o = document.getElementById('ojModal'); return !!o && !o.hidden; })) return; await clickSel(p, '#opmHeadJob'); await p.waitForTimeout(300); };
+  const openBasic = async p => { if (await p.evaluate(() => { const o = document.getElementById('ojModal'); return !!o && !o.hidden; })) return; await clickSel(p, '#opmModal [data-opm="headmore"]'); await p.waitForTimeout(150); await clickSel(p, '#opmHeadMenu [data-opm="openjob"]'); await p.waitForTimeout(300); };   // Design 63：［⚙］は見出しの［⋯］の中
   const setVal = (p, sel, v) => p.evaluate(([sel, v]) => { const e = document.querySelector(sel); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);
   const rowOf = (p, txt) => p.evaluate(txt => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes(txt)); return r ? r.textContent.replace(/\s+/g, ' ') : null; }, txt);
   const goTab = async p => { await p.evaluate(() => document.querySelector('.cat-btn[aria-controls="tab-ops"]').click()); await p.waitForTimeout(500); };
@@ -148,7 +148,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('一覧の行に新しい港', ((await rowOf(p, 'Y社 スポット')) || '').includes('⚓ YOKOHAMA → LONG BEACH'), await rowOf(p, 'Y社 スポット'));
     // ---- 前からの進行：区間の文字から初めの値 → 片方だけ直しても、もう片方を残す ----
     await p.evaluate(() => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('前からのスポット')); r.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(600);
-    ok('作業の進み具合の見出しに「⚓ KOBE → BUSAN」', await dom(p, () => document.getElementById('opmSub').textContent.includes('⚓ KOBE → BUSAN')), await dom(p, () => document.getElementById('opmSub').textContent));
+    ok('案件の画面の 2 行目に「KOBE → BUSAN」', await dom(p, () => (document.getElementById('opmTitle').textContent + ' ' + document.getElementById('opmSub').textContent).includes('KOBE → BUSAN')), await dom(p, () => (document.getElementById('opmTitle').textContent + ' ' + document.getElementById('opmSub').textContent)));
     await shot('head');
     await openBasic(p);
     ok('区間の文字から初めの値（KOBE／BUSAN）', await dom(p, () => document.querySelector('#ojModal [data-oj-f="pol"]').value === 'KOBE' && document.querySelector('#ojModal [data-oj-f="pod"]').value === 'BUSAN'));

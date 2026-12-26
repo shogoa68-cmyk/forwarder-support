@@ -141,7 +141,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     });
     await P.evaluate(() => { const b = document.querySelector('.cat-btn[aria-controls="tab-ops"]'); window.switchCategory('ops', b); }); await P.waitForTimeout(1500);
     await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(1500);
-    await P.evaluate(sel => document.querySelector(sel).click(), ph ? '.opm-ptab-chat' : '#opmHeadChat'); await P.waitForTimeout(1500);
+    await P.evaluate(sel => document.querySelector(sel).click(), '#opmTabs [data-v="mail"]'); await P.waitForTimeout(1500);
     ok('ops-replying.js が読み込まれている' + L + M, await P.evaluate(() => !!window.OpsReplying));
     ok('開くと案件ごとのチャンネルに入る（自分のアドレスで）' + L + M, await P.evaluate(n => window.__chs.some(c => c.name === n && c.cfg.config.presence.key === 'me@x.com'), CH));
     ok('入ったら「書いていない」状態を送る' + L + M, await P.evaluate(n => window.__tracks.some(t => t.name === n && t.m && t.m.email === 'me@x.com' && t.m.comp === ''), CH));
@@ -195,7 +195,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       // 対応済みになったら出さない
       await P.evaluate(() => { const r = window.__db.ops_chat.find(x => x.id === 'M2'); r.handled = { by: 'suzuki@x.com', at: new Date().toISOString(), how: 'mail' }; });
       await C('[data-omc="close"]'); await P.waitForTimeout(300);
-      await P.evaluate(sel => document.querySelector(sel).click(), ph ? '.opm-ptab-chat' : '#opmHeadChat'); await P.waitForTimeout(1500);
+      await P.evaluate(sel => document.querySelector(sel).click(), '#opmTabs [data-v="mail"]'); await P.waitForTimeout(1500);
       await C('#omcIdx .omc-ix[data-id="M2"]'); await P.waitForTimeout(300);
       ok('「✓ 対応した」のメールには返信中を出さない' + L, !(await vis('#omcList .omc-m[data-id="M2"] .omc-rpl')));
     } else {

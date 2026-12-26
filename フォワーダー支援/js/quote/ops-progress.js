@@ -703,11 +703,13 @@
       if (e.target && e.target.matches && e.target.matches('#opmModal .opm-rename')) return;   // 名前を直している欄は、その欄だけやめる（rename／cardRename の keydown）
       if ($('opsManual') && !$('opsManual').hidden) return;   // 📘 手順書が開いていれば、そちらを先に閉じる（ensureManual の keydown）   // 新しい作業の名前の欄は、その欄だけ閉じる（下の ov の keydown）
       if ($('opmMs') && !$('opmMs').hidden) { e.stopPropagation(); e.__opsHandled = true; msClose(); return; }   // 🗺 マイルストーンを先に閉じる
+      if (isPage() && (($('ossModal') && !$('ossModal').hidden) || ($('ojModal') && !$('ojModal').hidden))) return;   // Design 63：上に開いた窓（🔗 関係者に見せるリンク・基本情報）は、その窓だけ閉じる（それぞれの keydown）
       if ($('opmModal') && !$('opmModal').hidden && !document.querySelector('.confirm-overlay') && (!isPage() || opsTabOn())) {
         if (isPage() && e.target && e.target.id === 'opmLeftQ' && e.target.value) return;   // 探す欄に字があれば、まず字を消す（ブラウザの決まり）
         e.stopPropagation(); e.__opsHandled = true;
         if ($('opmHeadMenu') && !$('opmHeadMenu').hidden) { headMenu(false); return; }
         if (closeMenus()) return;   // 開いている［⋯］を先に閉じる
+        if (isPage() && _cur && _cur.tab === 'mail' && !drawerOpen()) { setTab(_cur.tabPrev || 'work'); return; }   // メール・チャットのタブ → 前のタブ（ブラウザの戻ると同じ）
         goBack();   // スマホの作業カード → 案件 → 元の画面（Design 63）
       }
     }, true);
@@ -1133,7 +1135,7 @@
   function leftItemHtml(x, today, cur) {
     const nm = (x.src === 'quote' ? ((ttlParts('quote', x.id) || {}).val || x.title) : x.title) || '（名前なし）';
     const d = x.sm.nearest || '', dc = !d ? '' : x.sm.overdue ? ' is-over' : d <= addDays(today, 1) ? ' is-soon' : '';
-    const mailN = typeof window.opsMailCount === 'function' ? window.opsMailCount(x.key) : 0;
+    const mailN = chatN(x) || (typeof window.opsMailCount === 'function' ? window.opsMailCount(x.key) : 0);
     const nx = x.sm.next, who = nx && nx.who ? nameOf(nx.who) : '';
     return '<button type="button" class="opm-li' + (x.key === cur ? ' is-on' : '') + '" data-opm="lgo" data-key="' + esc(x.key) + '"' + (x.key === cur ? ' aria-current="true"' : '') + '>' +
       '<span class="opm-li-1"><b>' + esc(nm) + '</b>' + (d ? '<em class="opm-li-d' + dc + '">' + md(d) + '</em>' : '') + '</span>' +
@@ -1241,13 +1243,20 @@
     { const ha = $('opmHeadAdd'); if (ha) ha.hidden = ro; }
     const t = curTarget(), title = curTitleText();
     { const hk = $('opmHeadCall'); if (hk) { const ok = !!t && !!window.OpsCall; hk.hidden = !ok; if (ok) { hk.dataset.t = t; hk.dataset.title = title; } } }   // 📞 電話メモ（js/quote/ops-call.js）
-    const mailN = typeof window.opsMailCount === 'function' ? window.opsMailCount(t) : 0;
+    // メールの数：一覧で数えた数（追加の読み込みなし）→ なければチャットの数え（1 回だけ・今までの［💬 チャット］の帯と同じ）
+    let mailN = (typeof window.opsMailCount === 'function' ? window.opsMailCount(t) : 0) || (t && CHC.map.get(t)) || 0;
+    if (t && typeof window.opsMailBarHtml === 'function') window.opsMailBarHtml(t);   // 案件ごとに 1 回だけ数える（覚えていれば読まない＝今までの帯と同じ量・⚠ 未確認の差出人もここで）
     const ctx = isJob ? ctxTargets('job', _cur.jobId, _cur.shipId) : ctxTargets('case', _cur.id);
     const nPlan = allDls(st).filter(x => !x.virt && (dlCandShow(x, dlCand(x, ctx.ts, ctx.dir)) || x.aic || x.aiw)).length;
+    // 🤖 メールから読んだ REF#・手がかり（確認待ち）：今までの畳んだ見出しの印を［情報］タブと番号の欄の見出しに（見積の案件だけ・今までと同じ）
+    const aiRef = !isJob && idLegs('case', _cur.id).some(L => refMarkOf('case', _cur.id, L.n, L.val));
+    const aiKeys = !isJob && idLegs('case', _cur.id).some(L => Object.keys(keysMarksOf('case', _cur.id, L.n)).length);
+    _cur.aiIdNote = (aiRef ? ' <span class="o-refai is-sum">🤖 メールから読んだ REF#・確認待ち</span>' : '') + (aiKeys ? ' <span class="o-refai is-sum">🤖 メールから読んだ手がかり・確認待ち</span>' : '');
     // ---- タブ ----
     $('opmTabs').innerHTML = [['work', '☑ 作業', '', '', '作業'], ['plan', '📅 予定', nPlan, '', '予定'], ['mail', '💬 メール・チャット', mailN, draftHas(t), 'メール'], ['info', '📇 案件の情報', '', '', '情報']].map(v =>
-      '<button type="button" role="tab" class="opm-tab' + (tab === v[0] ? ' is-on' : '') + '" data-opm="tab" data-v="' + v[0] + '" aria-selected="' + (tab === v[0]) + '"' + (v[0] === 'mail' ? ' title="この案件のメールとチャット' + (v[3] ? '・書きかけの下書きがあります' : '') + '"' : '') + '>' +
-        '<span class="opm-tab-l">' + v[1] + '</span><span class="opm-tab-s">' + v[4] + '</span>' + (v[2] ? '<em class="opm-tab-n">' + v[2] + '</em>' : '') + (v[3] ? '<span class="opt-chat-dr">📝</span>' : '') + '</button>').join('');
+      '<button type="button" role="tab" class="opm-tab' + (tab === v[0] ? ' is-on' : '') + '" data-opm="tab" data-v="' + v[0] + '" aria-selected="' + (tab === v[0]) + '"' + (v[0] === 'mail' ? ' data-t="' + esc(t || '') + '" title="この案件のメールとチャット' + (v[3] ? '・書きかけの下書きがあります' : '') + '"' : '') + '>' +
+        '<span class="opm-tab-l">' + v[1] + '</span><span class="opm-tab-s">' + v[4] + '</span>' + (v[2] ? '<em class="opm-tab-n">' + v[2] + '</em>' : '') + (v[3] ? '<span class="opt-chat-dr">📝</span>' : '') + (v[0] === 'info' && (aiRef || aiKeys) ? '<span class="o-refai opm-tab-ai" title="メールから読んだ番号・手がかりの確認待ちがあります">🤖</span>' : '') + '</button>').join('');
+    if (t && typeof window.opsMailPaintTabs === 'function') window.opsMailPaintTabs(t);   // ⚠ 未確認の差出人など（チャットで数えた分）
     const box = $('opmModal').querySelector('.opm-box');
     ['work', 'plan', 'mail', 'info'].forEach(k => box.classList.toggle('tab-' + k, k === tab));
     box.classList.toggle('ph-card', tab === 'work' && !!_cur.phCard);
@@ -1283,7 +1292,7 @@
       h += '<div class="opm-pv" role="group" aria-label="予定の見せ方">' + [['tl', '<span class="opm-tab-l">縦の線</span><span class="opm-tab-s">時間の線</span>', 'チェックポイントと作業を日付の順に 1 本の線に'], ['zu', '横の図', '流れの図（マイルストーン）'], ['dl', 'チェックポイント', 'チェックポイントの日付・メモを直す／足す']].map(v =>
         '<button type="button" class="opm-pv-b opm-pv-' + v[0] + (pv === v[0] ? ' is-on' : '') + '" data-opm="pv" data-v="' + v[0] + '" aria-pressed="' + (pv === v[0]) + '" title="' + v[2] + '">' + v[1] + '</button>').join('') + '</div>';
       h += planNoticeHtml(st);
-      h += pv === 'zu' ? '<div class="opm-msi63">' + msBodyHtml() + '</div>' : tlHtml(st, sm, ro, today);
+      h += pv === 'zu' ? '<div class="opm-msi63">' + msBodyHtml(true) + '</div>' : tlHtml(st, sm, ro, today);
       h += addBox;
     } else if (tab === 'mail') {
       h += '<div class="opm-chat-host" id="opmChatHost"></div>';
@@ -1320,7 +1329,7 @@
     const whos = [...new Set((st.s || []).map(s => s.who).filter(Boolean))].map(nameOf);
     const pid = j ? (j.preset_id && rowById(j.preset_id) ? j.preset_id : '') : _cur.id;
     let h = '<div class="opm-info">';
-    h += '<section class="opm-ibox opm-ibox-ids"><h4>🔢 番号・手がかり<small>REF#・B/L・ブッキング・コンテナなど（サイバーポートも）</small></h4>' + (ids || '<p class="opm-sbox-none">番号の欄はありません。</p>') + '</section>';
+    h += '<section class="opm-ibox opm-ibox-ids"><h4>🔢 番号・手がかり<small>REF#・B/L・ブッキング・コンテナなど（サイバーポートも）</small>' + (_cur.aiIdNote || '') + '</h4>' + (ids || '<p class="opm-sbox-none">番号の欄はありません。</p>') + '</section>';
     h += '<section class="opm-ibox opm-ibox-basic"><h4>📋 基本情報' + (j ? (idReadOnly('job', j.id) ? '' : '<button type="button" class="opm-btn opm-ibox-ed" data-opm="openjob" data-jid="' + esc(j.id) + '">✎ 直す</button>') : pid ? '<button type="button" class="opm-btn opm-ibox-ed" data-opm="quote" data-pid="' + esc(encodeURIComponent(pid)) + '" title="見積の入力画面で直します">💼 見積で直す</button>' : '') + '</h4><dl>' +
       row('お客様', esc(j ? j.customer || '' : r ? r.customer || '' : '')) + row('種類', esc(j ? KIND_LBL[j.kind] : '📦 見積から受注')) +
       row('向き・輸送', esc(x ? [dirLbl(x), x.mode].filter(Boolean).join(' ') : '')) + row('区間', esc(x ? portsText(x) : '')) +
@@ -2769,7 +2778,7 @@
       return root;
     };
     if (sec) { try { sec.scrollIntoView({ block: 'start' }); } catch (e) {} }
-    if (a === 'ids') { const root = focusRow(); const k = root && root.querySelector('.oid-in[data-oid-n="' + n + '"]'); if (k && !k.disabled) k.focus(); return; }
+    if (a === 'ids') { const go = () => { const root = focusRow(); const k = root && (root.querySelector('.oid-in[data-oid-n="' + n + '"]') || root.querySelector('.oid-in')); if (k && !k.disabled) k.focus(); }; go(); setTimeout(go, 60); return; }   // タブを描き直した後にもう一度（描き直しで欄が作り直されることがある）
     await idCheck(kind, id, n);
     if (a === 'write' && _idp && _idp.trade && !_idp.rep) await repLoad(kind, id, n);
     focusRow();
@@ -3569,7 +3578,7 @@
     if (sc && tn && sc.scrollWidth > sc.clientWidth) sc.scrollLeft = Math.max(0, tn.offsetLeft - sc.clientWidth / 3);
   }
   // 流れの図（マイルストーン）の中身。予定のタブの［横の図］でも使う（Design 63）
-  function msBodyHtml() {
+  function msBodyHtml(inl) {   // inl＝予定のタブの「横の図」（Design 63・押すと案件の画面の中で動く）
     const st = _cur.st, today = todayStr(), dt = msData(st, today), N = dt.dated.length;
     const met = dt.dated.filter(x => x.state === 'met').length, over = dt.dated.filter(x => x.state === 'over').length;
     const next = dt.dated.find(x => x.state !== 'met' && x.state !== 'past' && x.d >= today);
@@ -3583,10 +3592,10 @@
         '<span><small>済み</small><b>' + met + ' / ' + N + '</b></span>' +
         '<span class="' + (over ? 'is-over' : '') + '"><small>過ぎた</small><b>' + over + '</b></span>' +
         '<span><small>次</small><b>' + (next ? esc(next.l) + '（' + md(next.d) + '・' + relText(next.d, today) + '）' : '—') + '</b></span></div>';
-      h += msLineHtml(dt, today, false);
+      h += msLineHtml(dt, today, !!inl);
       h += '<div class="opm-ms-legend"><span class="is-met">済み</span><span class="is-over">過ぎた</span><span class="is-soon">今日・明日</span><span class="is-later">これから</span><span class="is-past">予定日が過ぎた</span><span>⛳ チェックポイント ・ ☑ 作業の期限</span></div>';
     }
-    if (dt.undated.length) h += '<div class="opm-ms-und"><b>日付未定 ' + dt.undated.length + '件</b>' + dt.undated.map(msItemHtml).join('') + '</div>';
+    if (dt.undated.length) h += '<div class="opm-ms-und"><b>日付未定 ' + dt.undated.length + '件</b>' + dt.undated.map(x => msItemHtml(x, !!inl)).join('') + '</div>';
     return h;
   }
   function ensureMs() {
@@ -3615,11 +3624,13 @@
   function msGo(sid, dlid) {
     msClose(); if (!_cur) return;
     if (sid) {
+      if (_cur.tab && _cur.tab !== 'work') setTab('work');   // Design 63：横の図（予定のタブ）から → 作業のタブでその作業のカードを開く
       if (_cur.open !== sid) toggleCard(sid);
       const li = Array.from($('opmBody').querySelectorAll('.opm-step, .opm-tlc')).find(l => l.querySelector('[data-opm="card"][data-id="' + CSS.escape(sid) + '"]'));
       if (li) { li.scrollIntoView({ block: 'center' }); li.classList.add('opm-flash'); setTimeout(() => li.classList.remove('opm-flash'), 1600); }
     } else if (dlid) {
-      _cur.dlOpen = true; if (_cur.tab !== 'plan') setTab('plan'); else render();
+      _cur.dlOpen = true; if (_cur.tab === 'plan' && _cur.pv === 'zu') _cur.pv = 'dl';   // 横の図から → チェックポイントの表
+      if (_cur.tab !== 'plan') setTab('plan'); else render();
       const row = $('opmModal').querySelector('.opm-dl-row[data-dl="' + CSS.escape(dlid) + '"]');
       if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('opm-flash'); setTimeout(() => row.classList.remove('opm-flash'), 1600); }
     }
@@ -3732,6 +3743,7 @@
     onOpenCard();
     render(); dlReconcileCur();
     showCase(_fromLeft);
+    if (isPage() && $('ojModal') && !$('ojModal').hidden) closeJob();   // Design 63：案件の画面は窓ではないので、基本情報の窓を閉じて見せる（［⚙］でまた開ける）
   }
   // レギュラーの進み具合：まだ済んでいない便のうち、いちばん古い便を「いまの便」にする
   function regularInfo(j) {
@@ -3946,7 +3958,7 @@
     const reg = sibs.find(j => j.kind === 'regular');
     if (reg) { if (_cur) close(); openJobFromList(encodeURIComponent(reg.id)); return; }   // もうあるレギュラー＝2 回目からは作業の進み具合
     if (sibs.length === 1 && sibs[0].kind === 'spot') { if (_cur) close(); growJob(sibs[0].id); return; }   // 🌱 見積の進行が 1 件だけ＝その進行をレギュラーに育てる
-    if (sibs.length) { toast('ℹ️ この見積は分納 ' + sibs.length + ' 件で管理しています。レギュラーに育てるときは、先に分納を 1 つにまとめてください（行の ⋯「ほかの分納とまとめる」）', 'info', 7000); return; }
+    if (sibs.length) { toast('ℹ️ この見積は分納 ' + sibs.length + ' 件で管理しています。レギュラーに育てるときは、先に分納を 1 つにまとめてください（分納の案件の画面の ⋯「ほかの分納とまとめる」）', 'info', 7000); return; }
     const f = fieldsOf(r), charges = quoteCharges(r), st0 = savedOf(r), sm0 = st0 ? summary(st0) : null;
     const ok = typeof window.uiConfirm === 'function' ? await window.uiConfirm({ title: '料金固定のレギュラーにしますか？', okLabel: 'レギュラーにする', lines: [
       '同じ料金で繰り返す取引として、進行「' + baseTitle(r) + '」を作ります。出荷のたびに「便」を足して、便ごとに作業を記録します。',
@@ -7523,7 +7535,7 @@
     const ct = opt && opt.tab === 'docs' ? 'docs' : '';
     if (_cur && $('opmModal') && !$('opmModal').hidden && curTarget() === target) { _cur.chatTab = ct; _cur.chatForce = true; setTab('mail'); return true; }   // 開いている案件なら、メールのタブで読み直す（今までの「開き直す」と同じ）
     _nextTab = 'mail'; _nextChatTab = ct;
-    Promise.resolve(window.opsOpenTarget(target)).then(ok => { if (!ok) { _nextTab = ''; _nextChatTab = ''; } });
+    Promise.resolve(window.opsOpenTarget(target)).then(ok => { if (!ok) { _nextTab = ''; _nextChatTab = ''; if (typeof window.opsMailOpen === 'function') window.opsMailOpen(target, title, Object.assign({}, opt || {}, { noCase: true })); } });   // 案件を開けなければ、今までの窓でチャットだけ出す（何も出ないままにしない）
     return true;
   };
   window.opsTargetGoesOps = function (target) {

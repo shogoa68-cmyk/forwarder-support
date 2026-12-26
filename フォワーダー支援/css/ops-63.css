@@ -99,6 +99,7 @@
 #opmModal .opm-tab:hover { color: var(--text, #1d2939); }
 #opmModal .opm-tab.is-on { color: var(--accent, #2f5fb3); border-bottom-color: var(--accent, #2f5fb3); }
 #opmModal .opm-tab-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent, #2f5fb3); color: #fff; font-size: 12px; font-style: normal; line-height: 20px; text-align: center; }
+#opmModal .opm-tab-unk { color: #b45309; font-size: 12px; font-weight: 700; }
 #opmModal .opm-tab .opt-chat-dr { font-size: 12px; }
 /* 中身と右の列 */
 #opmModal .opm-box.is63 .opm-cbody { flex: 1 1 auto; min-height: 0; display: flex; }
@@ -252,3 +253,5 @@ body.opm-page #retNavBtn, body.opm-page #backToQuoteFab, body.opm-page #fbQuickF
 #opmModal .opm-box.is63 .opm-drawer .opm-dr-head .opm-x { display: none; }   /* 右の列はいつも出ている（作業を選ぶと替わる） */
 @media (max-width: 759px) { #opmModal.is-page .opm-box.is63 #opmHeadProg { order: 6; } }
 @media (max-width: 600px) { #tab-ops .opt-vmenu .opt-view-cal { display: none !important; } }   /* 月は狭い画面では出さない（今までどおり） */
+/* Design 63：［情報］タブでは「ルートの会社のリンク」をワークスペース（🚢 船会社のページ）の 1 か所だけに（番号の欄の写しは隠す＝同じものを 2 つ並べない） */
+#opmModal .opm-info .opm-ibox-ids .opm-bm { display: none; }

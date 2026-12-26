@@ -133,15 +133,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('チェックリストの見出しの下に管理番号のコピー', await dom(p, () => (document.querySelector('#opmSub .ref-copy-mini') || {}).dataset?.ref === 'R-B1'));
     await clickSel(p, '#opmSub .ref-copy-mini'); await p.waitForTimeout(150);
     ok('押すと「R-B1」をコピーし、チェックリストは開いたまま', await dom(p, () => window.__copied.join() === 'R-B1' && !document.getElementById('opmModal').hidden));
-    // ルートの会社のリンク
-    await p.waitForTimeout(500);
+    // ルートの会社のリンク（Design 63：［📇 案件の情報］タブ）
+    await clickSel(p, '#opmTabs [data-v="info"]'); await p.waitForTimeout(500);
     const bm = await dom(p, () => { const s = document.querySelector('#opmModal .opm-bm'); return s ? { t: s.textContent.replace(/\s+/g, ' '), chips: [...s.querySelectorAll('.opm-bm-chip')].map(a => a.textContent + '|' + a.getAttribute('href')) } : null; });
     ok('見積のチェックリストに「ルートの会社のリンク」（出発地側 ヤマト運輸・幹線輸送 ONE）', bm && bm.t.includes('ヤマト運輸') && bm.t.includes('ONE'), bm);
     ok('ONE のブックマークがチップで出る（新しいタブのリンク）', bm && bm.chips.some(c => c.startsWith('ONE トラッキング|https://example.com/one')), bm);
-    ok('ルートの会社のリンクは「基幹 ID・手がかり・船会社のリンク」の中', await dom(p, () => !!document.querySelector('#opmModal details.opm-more .oid-sec .opm-bm') && document.querySelectorAll('#opmModal .opm-bm').length === 1));
+    ok('ルートの会社のリンクは［情報］タブのワークスペースに 1 つだけ（同じものを 2 つ並べない）', await dom(p, () => { const v = [...document.querySelectorAll('#opmModal .opm-bm')].filter(e => e.getClientRects().length > 0); return v.length === 1 && !!v[0].closest('#opmDrawer .opw-sec'); }));
     ok('使用不可の航路（MSC）は出さない', bm && !bm.t.includes('MSC'), bm);
     ok('ブックマークの無い会社は「まだブックマークがありません」', bm && bm.t.includes('まだブックマークがありません'), bm);
     // 先に 1 つ作業を済ませておく（分納1 に引き継がれるか）
+    await clickSel(p, '#opmTabs [data-v="work"]'); await p.waitForTimeout(300);
     await clickSel(p, '#opmModal .opm-chk'); await p.waitForTimeout(600);
     await dom(p, () => { window.__sm = []; window.opsMailSplitMove = (f, t, o) => { window.__sm.push([f, t, o && o.title]); return Promise.resolve({ ok: true }); }; });
     await clickSel(p, '#opmModal [data-opm="split"]');
@@ -202,6 +203,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('進行の画面にも見積の管理番号のコピー（見出しの下・紐付けの欄）', await dom(p, () => [...document.querySelectorAll('#ojModal .ref-copy-mini')].filter(b => b.dataset.ref === 'R-B1').length >= 1));
     await clickSel(p, '#ojModal [data-oj="close"]'); await p.waitForTimeout(300);
     // ---- 一覧：見積の見出しの下にまとまる ----
+    await dom(p, () => window.opsGoTab()); await p.waitForTimeout(500);   // 案件の画面を閉じて一覧へ（Design 63）
     {
       const rc = await dom(p, () => { window.__copied = []; const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(r => r.textContent.includes('輸入AIR案件')); const b = row && row.querySelector('.ref-copy-mini'); if (b) b.click(); return { has: !!b, ref: b && b.dataset.ref, grp: !!document.querySelector('#opsRoot .opt-grp .ref-copy-mini'), open: !document.getElementById('opmModal').hidden }; });
       ok('一覧の行・見積の見出しに管理番号のコピー（押しても行は開かない）', rc.has && rc.ref === 'R-B2' && rc.grp && !rc.open && (await dom(p, () => window.__copied.join())) === 'R-B2', rc);
@@ -243,9 +245,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
       // 手がかり・締め切りを入れておく（写るか）
       await dom(p, ([a, b2]) => { const db = window.__db.ops_jobs; const x = db.find(j => j.id === a), y = db.find(j => j.id === b2); x.data.cpKeys = { 1: { bk: 'BK111', ctn: 'TCLU1234567' } }; y.data.cpKeys = { 1: { bl: 'BL222', ctn: 'TCLU7654321 TCLU1234567' } }; x.data.coreId = 'EXP2612001-00'; }, [s1.id, s2.id]);
       await dom(p, () => window.opsReloadJobs()); await p.waitForTimeout(600);
-      const menu = await dom(p, id => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.querySelector('[data-opt="job"][data-id="' + encodeURIComponent(id) + '"]')); if (!r) return 'norow'; r.querySelector('[data-opt="rmore"]').click(); return 'ok'; }, s1.id); await p.waitForTimeout(300);
-      ok('分納の行の［⋯］に「📦 ほかの分納とまとめる（合わせ出荷）」', menu === 'ok' && await dom(p, () => !!document.querySelector('#opsRoot .opt-rmenu [data-opt="splitmerge"]')), menu);
-      await clickSel(p, '#opsRoot .opt-rmenu [data-opt="splitmerge"]'); await p.waitForSelector('.confirm-dialog .osm-pick');
+      // Design 63：行の［⋯］は無くし、合わせ出荷は案件の画面の見出しの［⋯］
+      const menu = await dom(p, id => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.querySelector('[data-opt="job"][data-id="' + encodeURIComponent(id) + '"]')); if (!r) return 'norow'; r.querySelector('[data-opt="job"]').click(); return 'ok'; }, s1.id); await p.waitForTimeout(500);
+      await clickSel(p, '#opmModal [data-opm="headmore"]'); await p.waitForTimeout(200);
+      ok('分納の案件の［⋯］に「📦 ほかの分納とまとめる（合わせ出荷）」', menu === 'ok' && await dom(p, () => !!document.querySelector('#opmHeadMenu [data-opm="splitmerge"]')), menu);
+      await clickSel(p, '#opmHeadMenu [data-opm="splitmerge"]'); await p.waitForSelector('.confirm-dialog .osm-pick');
       const pk = await dom(p, ([a, b2]) => { const c = id => document.querySelector('.osm-ck[value="' + id + '"]'); const r0 = { n: document.querySelectorAll('.osm-ck').length, a: c(a).checked, b: c(b2).checked }; c(b2).click(); r0.title = document.querySelector('.osm-title').value; return r0; }, [s1.id, s2.id]);
       ok('まとめる窓：分納の一覧（押した分納だけ選んだ状態）・名前は「〜（分納1+2）」', pk.n === 4 && pk.a && !pk.b && /（分納1\+2）$/.test(pk.title), pk);
       if (process.env.PKSHOT) await p.locator('.confirm-dialog').screenshot({ path: process.env.PKSHOT });

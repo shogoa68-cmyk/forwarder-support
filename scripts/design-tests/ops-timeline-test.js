@@ -115,16 +115,19 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const md = s => { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(s); return (+m[1]) + '/' + (+m[2]); };
   const tlIdx = re => p.evaluate(src => (b => b ? +b.closest('.opm-tlc').dataset.i : -1)([...document.querySelectorAll('#opmModal .opm-tlc .opm-tlc-l')].find(b => new RegExp(src).test(b.textContent))), re.source);
   const rowOf = re => p.evaluate(src => { const b = [...document.querySelectorAll('#opmModal .opm-tl-row .opm-tlc-l, #opmModal .opm-tl-row .opm-tld-l')].find(b => new RegExp(src).test(b.textContent)); const r = b && b.closest('.opm-tl-row'); return r ? (r.dataset.d || (r.classList.contains('is-top') ? 'top' : '?')) : null; }, re.source);
+  // Design 63：作業カードは［作業］タブで開く。時間の線を見る試験なので、閉じたら［予定］タブ（縦の線）へ戻る
+  const toPlan = async () => { if (await p.evaluate(() => (document.querySelector('#opmTabs .opm-tab.is-on') || {}).dataset.v !== 'plan')) { await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(250); } };
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(600);
-  ok('切り替え［🗺 時間の線｜☰ 表］があり、時間の線が選ばれている', await p.evaluate(() => { const b = [...document.querySelectorAll('#opmModal .opm-vsw-b')]; return b.length === 2 && b[0].classList.contains('is-on') && /時間の線/.test(b[0].textContent) && /表/.test(b[1].textContent); }));
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(300);
+  ok('［予定］タブで時間の線（縦の線）が選ばれている（Design 63）', await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-pv-tl'); return !!b && b.classList.contains('is-on'); }));
   ok('時間の線のときは表（.opm-steps）を出さず、線（.opm-tl）を出す', await p.evaluate(() => !document.querySelector('#opmModal .opm-steps') && !!document.querySelector('#opmModal .opm-tl')));
   ok('日付がまだ無いうちは、作業も締め切りも「日付なし」の段にまとまる', await p.evaluate(() => { const t = document.querySelector('#opmModal .opm-tl-row.is-top'); return !!t && t.querySelectorAll('.opm-tlc').length >= 3 && t.querySelectorAll('.opm-tld').length >= 2; }));
   // 日付を入れる：CY カット（バンニングとつながる）・SI カット（過ぎた）・ブッキング確定の期限
-  await click(p, '#opmModal [data-opm="dltoggle"]'); await p.waitForTimeout(200);
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(200);
   const dCy = await iso(3), dSi = await iso(-2), dBk = await iso(8);
   await setv('#opmModal .opm-dl-d[data-i="1"]', dCy); await p.waitForTimeout(400);
   await setv('#opmModal .opm-dl-d[data-i="2"]', dSi); await p.waitForTimeout(400);
-  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
+  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200); await toPlan();
   const bk = await tlIdx(/ブッキング確定/);
   ok('時間の線の作業カードにも期限の欄がある', bk >= 0 && await p.evaluate(i => !!document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-due'), bk));
   await setv('#opmModal .opm-tlc[data-i="' + bk + '"] .opm-due', dBk); await p.waitForTimeout(500);
@@ -139,12 +142,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('作業カードに「📖 やり方」の頭（2 行まで・ほか N 行）と注意点', await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /ブッキング確定/.test(c.textContent)); const h = c && c.querySelector('.opm-tlc-how'); return !!h && /船会社のサイトで確定を見る/.test(h.textContent) && /ほか 1 行/.test(h.textContent) && !/確認書を保存する/.test(h.textContent) && /週末は確定が遅れる/.test(h.textContent); }));
   // 作業名を押すと右の引き出しに作業カード
   await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tlc-l')].find(b => /ブッキング確定/.test(b.textContent)).click()); await p.waitForTimeout(400);
-  ok('作業名を押すと作業カードが開き、その作業の箱に色が付く', await p.evaluate(() => !document.getElementById('opmDrawer').hidden && /ブッキング確定/.test((document.querySelector('#opmModal .opm-tlc.is-open') || {}).textContent || '')));
-  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
+  ok('作業名を押すと［作業］タブでその作業のカードが開く（Design 63）', await p.evaluate(() => (document.querySelector('#opmTabs .opm-tab.is-on') || {}).dataset.v === 'work' && !document.getElementById('opmDrawer').hidden && /ブッキング確定/.test((document.querySelector('#opmModal .opm-step.is-open') || {}).textContent || '')));
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(300);
   // 締め切りの帯を押すと予定の編集
   await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tld-b')].find(b => /CY カット/.test(b.textContent)).click()); await p.waitForTimeout(400);
   ok('締め切りの帯を押すと、予定の編集を開いてその行へ', await p.evaluate(() => !!document.querySelector('#opmModal .opm-dl-row.opm-flash')));
-  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
+  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200); await toPlan();
   // ＋ この日に作業を挟む
   const n0 = await p.evaluate(() => document.querySelectorAll('#opmModal .opm-tlc').length);
   await p.evaluate(d => document.querySelector('#opmModal .opm-tl-row[data-d="' + d + '"] [data-opm="tlins"]').click(), dCy); await p.waitForTimeout(300);
@@ -164,14 +167,19 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('いちばん早いまだ済んでいない関所（SI カット）の帯に「前の作業 0/1 済み ・ ここで止まっています」', await p.evaluate(() => { const b = [...document.querySelectorAll('#opmModal .opm-tld')].find(b => /SI カット/.test(b.textContent)); return !!b && b.classList.contains('is-gate-now') && /前の作業 0\/1 済み ・ ここで止まっています/.test(b.textContent); }));
   ok('関所より後ろの段の作業（バンニング）は止まっている（「⛳ SI カット 待ち」）', await (async () => { const c = await card(/バンニング/); return !!c && /is-blocked/.test(c.cls) && /⛳ SI カット 待ち/.test(c.t); })());
   ok('関所につないだ作業（SI の提出）は止まらない', await (async () => { const c = await card(/SI（船積指示）の提出/); return !!c && !/is-blocked/.test(c.cls); })());
-  ok('右の列に「⛩ 関所」の箱（SI カット・あとの N 件が待っています）', await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-side .opm-ball.is-gate'); return !!b && /SI カット/.test(b.textContent) && /あとの \d+ 件が待っています/.test(b.textContent); }));
+  await click(p, '#opmTabs [data-v="work"]'); await p.waitForTimeout(250);
+  ok('「⛳ ここで止まっています」の帯（SI カット・あとの N 件が待っています・Design 63）', await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-band.is-gate'); return !!b && /SI カット/.test(b.textContent) && /あとの \d+ 件が待っています/.test(b.textContent); }));
+  await toPlan();
   ok('「次」の作業は止まっていない作業', await p.evaluate(() => { const c = document.querySelector('#opmModal .opm-tlc.is-next'); return !!c && !c.classList.contains('is-blocked'); }));
   await p.evaluate(i => document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-chk').click(), await tlIdx(/SI（船積指示）の提出/)); await p.waitForTimeout(500);
-  ok('SI の提出を済ませると関所は CY カットへ移り、バンニングは動ける', await (async () => { const c = await card(/バンニング/); return !!c && !/is-blocked/.test(c.cls) && await p.evaluate(() => /CY カット/.test((document.querySelector('#opmModal .opm-side .opm-ball.is-gate') || {}).textContent || '')); })());
+  { const c = await card(/バンニング/);
+    await click(p, '#opmTabs [data-v="work"]'); await p.waitForTimeout(250);
+    ok('SI の提出を済ませると関所は CY カットへ移り、バンニングは動ける', !!c && !/is-blocked/.test(c.cls) && await p.evaluate(() => /CY カット/.test((document.querySelector('#opmModal .opm-band.is-gate') || {}).textContent || ''))); }
+  await toPlan();
   ok('CY カットより後ろの段の作業（ブッキング確定）は「⛳ CY カット 待ち」', /⛳ CY カット 待ち/.test(((await card(/ブッキング確定/)) || {}).t || ''));
-  await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
+  await click(p, '#opmTabs [data-v="work"]'); await p.waitForTimeout(300);
   ok('表の［⋯］に「コアポイントにする」は出さない（関所に置き換え）', await p.evaluate(() => !/コアポイントにする/.test(document.getElementById('opmBody').innerHTML)));
-  await click(p, '#opmModal .opm-vsw-b[data-v="tl"]'); await p.waitForTimeout(300);
+  await click(p, '#opmTabs [data-v="plan"]'); await click(p, '#opmModal .opm-pv-tl'); await p.waitForTimeout(300);
   // 時間の線の［⋯］：名前を変える・削除（2026-12）
   const ri = await tlIdx(/コンテナの写真をもらう/);
   ok('作業の箱に［⋯］（名前を変える・担当・複製・削除。上へ／下へは無い）', await p.evaluate(i => { const m = document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-tlc-more .opm-menu'); const t = m ? [...m.querySelectorAll('button')].map(b => b.textContent) : []; return t.includes('名前を変える') && t.includes('担当を変える') && t.includes('複製する') && t.includes('削除') && !t.includes('上へ'); }, ri));
@@ -192,10 +200,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('時間の線：記録に書いた作業に札「💬 1」', /💬 1/.test((await recOf()) || ''), await recOf());
   await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /ブッキング依頼/.test(c.textContent)).querySelector('.opm-rec').click()); await p.waitForTimeout(600);
   ok('札を押すと作業カードが開き、記録に「電話で確認済み」', await p.evaluate(() => !document.getElementById('opmDrawer').hidden && /電話で確認済み/.test(document.getElementById('opmDrawer').textContent)));
-  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
-  await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
+  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200); await toPlan();
+  await click(p, '#opmTabs [data-v="work"]'); await p.waitForTimeout(300);
   ok('表：同じ作業に札「💬 1」', /💬 1/.test((await recOf()) || ''), await recOf());
-  await click(p, '#opmModal .opm-vsw-b[data-v="tl"]'); await p.waitForTimeout(300);
+  await click(p, '#opmTabs [data-v="plan"]'); await click(p, '#opmModal .opm-pv-tl'); await p.waitForTimeout(300);
   // ⛳ チェックポイントの前・後（2026-12）
   const opsB1 = () => p.evaluate(() => JSON.parse(window.__db.quote_presets.find(x => x.id === 'B1').data.fields['qf-ops']));
   const tldBtn = (re, pp) => p.evaluate(([src, pp]) => { const li = [...document.querySelectorAll('#opmModal .opm-tld')].find(b => new RegExp(src).test(b.querySelector('.opm-tld-l').textContent)); const b = li && li.querySelector('[data-opm="tlinsdk"][data-p="' + pp + '"]'); if (b) b.click(); return !!b; }, [re.source, pp]);
@@ -221,7 +229,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('作業カードに［前（〜までに）｜後（〜のあとで）］', await p.evaluate(() => { const g = document.querySelector('#opmDrawer .opc-dkp'); return !!g && g.querySelector('[data-v="after"]').getAttribute('aria-pressed') === 'true'; }));
   await p.evaluate(() => document.querySelector('#opmDrawer .opc-dkp [data-v="before"]').click()); await p.waitForTimeout(500);
   { const o = await opsB1(), x = o.s.find(s => s.l === '入庫票の入手'), cy = o.dl.find(d => d.k === 'cy_cut'); ok('［前］にすると「前」になり、期限がチェックポイントの日付にそろう', !!x && !x.dkp && x.due === cy.d, x); }
-  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
+  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200); await toPlan();
   // 日付のある作業カードをチェックポイントに変える
   await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-tl-ins'); b && b.click(); }); await p.waitForTimeout(300);
   await addStep('デバン作業');
@@ -245,29 +253,23 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('Esc でやめると変わらない', (await opsB1()).dl.find(d => d.id === cyId).l === 'CY 搬入（バンニング後）');
   await renameVia('#opmModal .opm-tld[data-dl="' + cyId + '"] [data-opm="dlrename"]', '', 'Enter');
   ok('空にすると元の種類の名前（CY カット）に戻る', await p.evaluate(id => { const d = JSON.parse(window.__db.quote_presets.find(x => x.id === 'B1').data.fields['qf-ops']).dl.find(d => d.id === id); return !d.l && /CY カット/.test(document.querySelector('#opmModal .opm-tld[data-dl="' + id + '"] .opm-tld-l').textContent); }, cyId));
-  await click(p, '#opmModal [data-opm="dltoggle"]'); await p.waitForTimeout(400);
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(400);
   const dvId = (await opsB1()).dl.find(d => d.l === 'デバン作業').id;
   ok('チェックポイントの編集の［⋯］に「名前を変える」', await p.evaluate(id => !!document.querySelector('#opmModal .opm-dl-row[data-dl="' + id + '"] [data-opm="dlrename"]'), dvId));
   await p.evaluate(id => document.querySelector('#opmModal .opm-dl-row[data-dl="' + id + '"] [data-opm="menu"]').click(), dvId); await p.waitForTimeout(150);
   await renameVia('#opmModal .opm-dl-row[data-dl="' + dvId + '"] [data-opm="dlrename"]', 'デバン日', 'Enter');
   ok('編集の行からも名前を変えられる', (await opsB1()).dl.find(d => d.id === dvId).l === 'デバン日');
-  await click(p, '#opmModal [data-opm="dltoggle"]'); await p.waitForTimeout(300);
-  // 表に切り替え・覚える
-  await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
-  ok('［☰ 表］で今までの表に戻る', await p.evaluate(() => !!document.querySelector('#opmModal .opm-steps .opm-step') && !document.querySelector('#opmModal .opm-tl') && localStorage.getItem('opsStepView_v1') === 'table'));
-  await click(p, '#opmModal .opm-vsw-b[data-v="tl"]'); await p.waitForTimeout(300);
-  ok('［🗺 時間の線］でまた線に（端末に覚える）', await p.evaluate(() => !!document.querySelector('#opmModal .opm-tl') && localStorage.getItem('opsStepView_v1') === 'tl'));
-  // 予定と作業をひとつに（2026-12）：時間の線のときは右の「📅 予定」の箱・スマホの［📅 予定］タブを出さない
-  ok('時間の線のときは右の「📅 予定」の箱を出さない（表に切り替えると出る）', await p.evaluate(() => !document.querySelector('#opmModal .opm-side .opm-plan')));
-  ok('スマホのタブは［🗺 作業｜💬 チャット］の 2 つ', await p.evaluate(() => { const t = [...document.querySelectorAll('#opmModal .opm-ptab')].map(b => b.textContent); return t.length === 2 && /作業/.test(t[0]) && /チャット/.test(t[1]); }));
-  ok('見出しは「🗺 作業とチェックポイント」で、［⤢ 図］［チェックポイントの編集］がある', await p.evaluate(() => /作業とチェックポイント/.test(document.querySelector('#opmModal .opm-steps-h .opm-sec-h').textContent) && !!document.querySelector('#opmModal .opm-tl-acts [data-opm="ms"]') && !!document.querySelector('#opmModal .opm-tl-acts [data-opm="dltoggle"]')));
-  await click(p, '#opmModal .opm-tl-acts [data-opm="ms"]'); await p.waitForTimeout(300);
-  await p.evaluate(() => [...document.querySelectorAll('#opmMs .opm-ms-it.is-step')].find(b => /ブッキング確定/.test(b.textContent)).click()); await p.waitForTimeout(400);
-  ok('大きな図の作業を押すと、線の中のその作業のカードを開く', await p.evaluate(() => /ブッキング確定/.test((document.querySelector('#opmModal .opm-tlc.is-open') || {}).textContent || '')));
-  await click(p, '#opmModal [data-opm="drclose"]'); await p.waitForTimeout(200);
-  await click(p, '#opmModal .opm-vsw-b[data-v="table"]'); await p.waitForTimeout(300);
-  ok('表のときは今までどおり「📅 予定」の箱と［📅 予定］タブ', await p.evaluate(() => !!document.querySelector('#opmModal .opm-side .opm-plan') && document.querySelectorAll('#opmModal .opm-ptab').length === 3));
-  await click(p, '#opmModal .opm-vsw-b[data-v="tl"]'); await p.waitForTimeout(300);
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(300);
+  // Design 63：［表］は［作業］タブ、［時間の線］は［予定］タブの「縦の線」（切り替えのボタンはタブに置き換えた）
+  await click(p, '#opmTabs [data-v="work"]'); await p.waitForTimeout(300);
+  ok('［作業］タブは今までの表', await p.evaluate(() => !!document.querySelector('#opmModal .opm-steps .opm-step') && !document.querySelector('#opmModal .opm-tl')));
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(300);
+  ok('［予定］タブは時間の線（作業の表は出さない）', await p.evaluate(() => !!document.querySelector('#opmModal .opm-tl') && !document.querySelector('#opmModal .opm-steps')));
+  ok('予定の見せ方［縦の線｜横の図｜チェックポイント］', await p.evaluate(() => ['tl', 'zu', 'dl'].every(v => !!document.querySelector('#opmModal .opm-pv-' + v)) && document.querySelector('#opmModal .opm-pv-tl').classList.contains('is-on')));
+  await click(p, '#opmModal .opm-pv-zu'); await p.waitForTimeout(300);
+  await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-msi63 .opm-ms-it.is-step')].find(b => /ブッキング確定/.test(b.textContent)).click()); await p.waitForTimeout(400);
+  ok('横の図の作業を押すと、作業のタブでその作業のカードを開く', await p.evaluate(() => (document.querySelector('#opmTabs .opm-tab.is-on') || {}).dataset.v === 'work' && /ブッキング確定/.test((document.querySelector('#opmModal .opm-step.is-open') || {}).textContent || '')));
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(200); await click(p, '#opmModal .opm-pv-tl'); await p.waitForTimeout(300);
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
   // 自動テスト（webdriver）で何も覚えていなければ表のまま＝今までの試験に影響しない
