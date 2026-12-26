@@ -624,7 +624,7 @@
       else if (act === 'dlapply') { dlSetDate(i, b.dataset.v, '🛰 COLINS'); }
       else if (act === 'dlignore') { if (readOnly()) return; const x = dlOf(_cur.st)[i]; if (x) { x.cx = b.dataset.v; commit(); } }
       else if (act === 'dldel') dlDel(i);
-      else if (act === 'dlrename') { $('opmModal').querySelectorAll('.opm-menu:not([hidden])').forEach(m => { m.hidden = true; }); dlRename(b.dataset.dl); }
+      else if (act === 'dlrename') { $('opmModal').querySelectorAll('.opm-menu:not([hidden])').forEach(m => { m.hidden = true; }); dlRename(b.dataset.dl, b); }
     });
     ov.addEventListener('change', e => {
       const t = e.target;
@@ -1721,11 +1721,13 @@
     inp.addEventListener('blur', () => fin(true));
   }
   // ⛳ チェックポイントの名前を変える（時間の線の帯・チェックポイントの編集の行）。種類の名前に戻したい・空にしたときは元の名前（自由な名前は空にできない）
-  function dlRename(id) {
+  function dlRename(id, from) {
     if (readOnly()) return;
     const x = dlOf(_cur.st).find(d => d.id === id); if (!x) return;
-    const sel = '[data-dl="' + CSS.escape(id) + '"]';
-    const span = $('opmModal').querySelector('.opm-tld' + sel + ' .opm-tld-l, .opm-dl-row' + sel + ' .opm-dl-l');
+    const sel = '[data-dl="' + CSS.escape(id) + '"]', q = '.opm-tld' + sel + ' .opm-tld-l, .opm-dl-row' + sel + ' .opm-dl-l';
+    // 押したボタンと同じ所（引き出し＝チェックポイントの編集／時間の線）の名前を入れ替える。スマホは引き出しが画面を覆うので、裏の時間の線に欄を出すと見えない（2026-12）
+    const box = from && from.closest && from.closest('#opmDrawer');
+    const span = (box && box.querySelector(q)) || $('opmModal').querySelector(q);
     const cur = stripLeg(dlLabel(_cur.st, x)), def = x.k === 'free' ? '' : (DL_TYPES[x.k] || [''])[0];
     const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'opm-rename opm-dl-rename'; inp.maxLength = 40; inp.value = cur; inp.defaultValue = cur;
     inp.setAttribute('aria-label', 'チェックポイントの名前'); inp.setAttribute('data-mg-ignore', '');
