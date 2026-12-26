@@ -243,7 +243,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('時間の線に「⛳ デバン作業」の帯', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tld-l')].some(l => /⛳ デバン作業/.test(l.textContent))));
   // ⛳ チェックポイントの名前を変える（2026-12・ユーザー「チェックポイントの名前が変更できない」）
   const renameVia = async (sel, v, key) => { await p.evaluate(s => document.querySelector(s).click(), sel); await p.waitForTimeout(200);
-    await p.evaluate(([v, key]) => { const i = document.querySelector('#opmModal .opm-dl-rename'); i.value = v; i.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); }, [v, key]); await p.waitForTimeout(500); };
+    const where = await p.evaluate(() => { const i = document.querySelector('#opmModal .opm-dl-rename'); return i ? (i.closest('.opm-dl-row') ? 'row' : i.closest('.opm-tld') ? 'band' : 'other') : 'none'; });
+    await p.evaluate(([v, key]) => { const i = document.querySelector('#opmModal .opm-dl-rename'); i.value = v; i.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); }, [v, key]); await p.waitForTimeout(500); return where; };
   const cyId = (await opsB1()).dl.find(d => d.k === 'cy_cut').id;
   ok('チェックポイントの帯に［✎ 名前］', await p.evaluate(id => !!document.querySelector('#opmModal .opm-tld[data-dl="' + id + '"] [data-opm="dlrename"]'), cyId));
   await renameVia('#opmModal .opm-tld[data-dl="' + cyId + '"] [data-opm="dlrename"]', 'CY 搬入（バンニング後）', 'Enter');
@@ -257,7 +258,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const dvId = (await opsB1()).dl.find(d => d.l === 'デバン作業').id;
   ok('チェックポイントの編集の［⋯］に「名前を変える」', await p.evaluate(id => !!document.querySelector('#opmModal .opm-dl-row[data-dl="' + id + '"] [data-opm="dlrename"]'), dvId));
   await p.evaluate(id => document.querySelector('#opmModal .opm-dl-row[data-dl="' + id + '"] [data-opm="menu"]').click(), dvId); await p.waitForTimeout(150);
-  await renameVia('#opmModal .opm-dl-row[data-dl="' + dvId + '"] [data-opm="dlrename"]', 'デバン日', 'Enter');
+  const dvWhere = await renameVia('#opmModal .opm-dl-row[data-dl="' + dvId + '"] [data-opm="dlrename"]', 'デバン日', 'Enter');
+  ok('編集の行の［⋯］から変えると、名前の欄はその行に出る（裏の時間の線ではない・スマホで見えなかった不具合）', dvWhere === 'row', dvWhere);
   ok('編集の行からも名前を変えられる', (await opsB1()).dl.find(d => d.id === dvId).l === 'デバン日');
   await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(300);
   // Design 63：［表］は［作業］タブ、［時間の線］は［予定］タブの「縦の線」（切り替えのボタンはタブに置き換えた）
