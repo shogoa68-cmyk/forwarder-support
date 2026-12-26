@@ -1,17 +1,17 @@
 /* 📨 見積の段階のメールから自動で入れた知らせ・料金の回答の案内（js/quote/mail-quote-fill.js） */
 .mqf-bar { position: fixed; bottom: 128px; right: 16px; z-index: 950; width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 6px; }
 .mqf-bar[hidden] { display: none; }
-#mqfBar .mqf-row { box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 10px 12px; background: #fff; border: 1px solid #c9d6e3; border-left: 4px solid #2f6fb0; border-radius: 8px; box-shadow: 0 4px 14px rgba(20, 40, 70, .14); font-size: 13px; color: #1d2b3a; }
+#mqfBar .mqf-row { box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 10px 12px; background: #fff; border: 1px solid var(--ui-line); border-left: 4px solid #2f6fb0; border-radius: var(--ui-r); box-shadow: 0 4px 14px rgba(20, 40, 70, .14); font-size: var(--text-sm); color: var(--ui-ink-2); }
 .mqf-row.is-price { border-left-color: #c07a00; }
 .mqf-t { grid-column: 1; font-weight: 600; }
-.mqf-s { grid-column: 1; color: #55657a; font-size: 12px; line-height: 1.45; }
+.mqf-s { grid-column: 1; color: var(--ui-sub); font-size: var(--text-xs); line-height: 1.45; }
 .mqf-acts { grid-column: 2; grid-row: 1 / span 3; display: flex; gap: 6px; align-items: center; }
-.mqf-btn { min-height: 32px; padding: 4px 10px; border: 1px solid #b8c6d6; border-radius: 8px; background: #fff; color: #1d2b3a; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.mqf-btn { min-height: 32px; padding: 4px 10px; border: 1px solid var(--ui-pri-line); border-radius: var(--ui-r); background: #fff; color: var(--ui-ink-2); font-size: var(--text-xs); cursor: pointer; white-space: nowrap; }
 .mqf-btn.is-pri { background: #2f6fb0; border-color: #2f6fb0; color: #fff; }
 .mqf-btn:hover { filter: brightness(.96); }
-.mqf-x { width: 28px; height: 28px; border: 0; background: transparent; color: #6b7a8c; font-size: 14px; cursor: pointer; border-radius: 6px; }
-.mqf-x:hover { background: #eef2f6; }
-.mqf-more { font-size: 12px; color: #55657a; text-align: right; }
+.mqf-x { width: 28px; height: 28px; border: 0; background: transparent; color: var(--ui-sub); font-size: var(--text-base); cursor: pointer; border-radius: var(--ui-r); }
+.mqf-x:hover { background: var(--ui-bg); }
+.mqf-more { font-size: var(--text-xs); color: var(--ui-sub); text-align: right; }
 /* ダッシュボード・ほかの画面・プレビューでは出さない */
 #tab-quote-make.qp-dash .mqf-bar, body:has(#previewOverlay.open) .mqf-bar { display: none; }
 @media (max-width: 600px) {
@@ -22,5 +22,5 @@
   .mqf-x { width: 40px; height: 40px; }
 }
 /* 案件チャット：見積の段階のメールで読んだ条件（js/quote/ops-mail.js） */
-.omc-ai.is-quote .omc-ai-q { display: block; margin-top: 4px; font-size: 12px; color: #33475b; line-height: 1.5; }
-.omc-ai .omc-ai-price { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 10px; background: #fff3dc; color: #8a5600; font-size: 12px; font-weight: 600; }
+.omc-ai.is-quote .omc-ai-q { display: block; margin-top: 4px; font-size: var(--text-xs); color: var(--ui-ink-2); line-height: 1.5; }
+.omc-ai .omc-ai-price { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: var(--ui-r); background: var(--ui-warn-lt); color: #8a5600; font-size: var(--text-xs); font-weight: 600; }
