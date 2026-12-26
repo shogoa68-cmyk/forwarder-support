@@ -22,7 +22,40 @@
   --ui-surface: #ffffff;      /* 箱の地 */
   --ui-on: #1e2a3a;           /* 選んだチップの地（紺） */
   --ui-danger: #b42318;
-  --ui-r: 8px;                /* 角丸はこれ 1 つ（チップだけ丸） */
+  /* ── 2026-12 追加：新しい画面が自分で色を決めないよう、よく使われていた色をここへまとめた（scripts/design-lint.js が見張る） ── */
+  --ui-ink-2: #344054;        /* 濃い説明の文字・表の見出し */
+  --ui-mute: #98a2b3;         /* うすい文字・アイコン・「―」 */
+  --ui-line-lt: #e4e7ec;      /* うすい区切り線 */
+  --ui-bg-lt: #f8f9fb;        /* 箱の中の一段うすい地 */
+  --ui-pri-line: #c7d7f0;     /* 選んだ箱の青い線 */
+  --ui-ok: #067647;           /* 済み・つり合い（緑） */
+  --ui-ok-lt: #ecfdf3;
+  --ui-ok-line: #abefc6;
+  --ui-warn: #b54708;         /* 注意・期限が近い（橙） */
+  --ui-warn-mid: #f79009;
+  --ui-warn-lt: #fffaeb;
+  --ui-warn-line: #fedf89;
+  --ui-danger-lt: #fef3f2;    /* 期限切れ・食い違いの地 */
+  --ui-danger-line: #fda29b;
+  --ui-teal: #1f7d8c;         /* 進行管理の予定・つながり */
+  --ui-teal-lt: #eaf4f6;
+  --ui-ai: #6941c6;           /* AI が書いたもの */
+  --ui-ai-lt: #f3ecff;
+  --ui-hl: #fff3b0;           /* 変わった所を光らせる */
+  --ui-hl-line: #f5b800;
+  --ui-r-sm: 4px;             /* 小さな札・入力の中の部品 */
+  --ui-r: 8px;                /* 角丸の基本（ボタン・箱） */
+  --ui-r-lg: 12px;            /* 大きな箱・窓 */
+  /* ── 動き（2026-12）：速さは 3 つ・動き方は 1 つ。ばらばらの .08〜.75s・8 種類の動き方をここへまとめる ── */
+  --ui-dur-fast: .12s;        /* ホバー・押したとき・色が変わるだけ */
+  --ui-dur: .2s;              /* 小窓・メニュー・吹き出しが出る */
+  --ui-dur-slow: .28s;        /* 右からの引き出し・下からのシート */
+  --ui-dur-flash: 1.6s;       /* 変わった所・飛んだ先を光らせる（光ってから消える） */
+  --ui-ease: cubic-bezier(.2, .8, .2, 1);   /* 出るとき（速く出て、ゆっくり止まる） */
+  --ui-ease-in: cubic-bezier(.4, 0, 1, 1);  /* 消えるとき */
+  /* ── 操作の見え方（2026-12）── */
+  --ui-focus: 0 0 0 3px rgba(47, 95, 179, .35);  /* キーボードで選んだときの輪（box-shadow に使う） */
+  --ui-disabled: .45;         /* 押せないときの薄さ（opacity）。カーソルは not-allowed */
   --ui-h: 36px;               /* ボタン・チップ・入力の高さ */
   --ui-fs: 14px;
   --ui-fs-sm: 13px;
@@ -37,10 +70,10 @@
   border: 1.5px solid var(--ui-pri); border-radius: var(--ui-r);
   background: var(--ui-surface); color: var(--ui-pri);
   font-family: inherit; font-size: var(--ui-fs); font-weight: 700; line-height: 1.2; white-space: nowrap; cursor: pointer;
-  transition: background-color .12s, border-color .12s, color .12s;
+  transition: background-color var(--ui-dur-fast), border-color var(--ui-dur-fast), color var(--ui-dur-fast);
 }
 .ui-btn:hover { background: var(--ui-pri-lt); }
-.ui-btn:focus-visible { outline: 3px solid rgba(47, 95, 179, .35); outline-offset: 2px; }
+.ui-btn:focus-visible { outline: 3px solid rgba(47, 95, 179, .35); outline-offset: 2px; }  /* = --ui-focus と同じ色 */
 .ui-btn.is-pri { background: var(--ui-pri); color: #fff; }
 .ui-btn.is-pri:hover { background: var(--ui-pri-dk); border-color: var(--ui-pri-dk); }
 .ui-btn.is-text { border-color: transparent; background: transparent; padding: 0 8px; }
@@ -48,7 +81,7 @@
 .ui-btn.is-danger { border-color: var(--ui-danger); color: var(--ui-danger); }
 .ui-btn.is-danger:hover { background: #fdecea; }
 .ui-btn.is-icon { width: var(--ui-h); padding: 0; border-color: var(--ui-line); color: var(--ui-ink); }
-.ui-btn:disabled, .ui-btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.ui-btn:disabled, .ui-btn[aria-disabled="true"] { opacity: var(--ui-disabled); cursor: not-allowed; }
 
 /* ── 絞り込みのチップ ── */
 .ui-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -86,6 +119,18 @@
 .ui-empty { padding: 40px 16px; text-align: center; color: var(--ui-sub); border: 1.5px dashed var(--ui-line); border-radius: var(--ui-r); background: var(--ui-surface); }
 .ui-empty b { display: block; color: var(--ui-ink); font-size: 16px; margin-bottom: 6px; }
 .ui-empty .ui-btn { margin-top: 14px; }
+
+/* ── 共通の動き（2026-12）：新しい画面は自分で @keyframes を作らず、これを使う ──
+   .ui-flash      … 変わった所・飛んだ先を黄色く光らせてから消す（JS でクラスを付け、animationend で外す）
+   .ui-in-right   … 右から出る引き出し        .ui-in-up … 下から出るシート（スマホ）        .ui-pop … 小窓・メニュー */
+@keyframes ui-flash { 0%, 35% { background-color: var(--ui-hl); box-shadow: inset 0 0 0 2px var(--ui-hl-line); } 100% { background-color: transparent; box-shadow: inset 0 0 0 0 transparent; } }
+@keyframes ui-in-right { from { transform: translateX(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes ui-in-up { from { transform: translateY(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes ui-pop { from { transform: translateY(-4px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
+.ui-flash { animation: ui-flash var(--ui-dur-flash) var(--ui-ease); }
+.ui-in-right { animation: ui-in-right var(--ui-dur-slow) var(--ui-ease); }
+.ui-in-up { animation: ui-in-up var(--ui-dur-slow) var(--ui-ease); }
+.ui-pop { animation: ui-pop var(--ui-dur) var(--ui-ease); }
 
 @media (max-width: 600px) {
   .ui-head .ui-acts { width: 100%; }

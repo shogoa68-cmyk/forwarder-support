@@ -2,14 +2,14 @@
 .oq-overlay { z-index: 2450; }
 .oq-box { width: min(760px, 100%); }
 .oq-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin: 10px 0 6px; }
-.oq-f { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm, 13px); color: #344054; font-weight: 600; }
-.oq-f input { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid #d0d5dd; border-radius: 8px; min-height: 40px; box-sizing: border-box; width: 100%; }
+.oq-f { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm, 13px); color: var(--ui-ink-2); font-weight: 600; }
+.oq-f input { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid var(--ui-line); border-radius: var(--ui-r); min-height: 40px; box-sizing: border-box; width: 100%; }
 .oq-f input:focus { outline: 2px solid #2e6fd8; outline-offset: 0; border-color: #2e6fd8; }
-.oq-sec { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #e4e7ec; border-radius: 8px; background: #f9fafb; font-size: var(--text-sm, 13px); }
+.oq-sec { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--ui-line-lt); border-radius: var(--ui-r); background: var(--ui-bg-lt); font-size: var(--text-sm, 13px); }
 .oq-route { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
-.oq-route dt { color: #5a6475; }
+.oq-route dt { color: var(--ui-sub); }
 .oq-route dd { margin: 0; font-weight: 600; word-break: break-word; }
-.oq-hint { margin: 6px 0; color: #475467; }
+.oq-hint { margin: 6px 0; color: var(--ui-ink-2); }
 .oq-ck { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; line-height: 1.5; }
 .oq-ck input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
 /* 新しい見積を作る画面：カードが 4 つになったので PC は 2 列×2 段に（route-ai.css の 3 列を上書き） */

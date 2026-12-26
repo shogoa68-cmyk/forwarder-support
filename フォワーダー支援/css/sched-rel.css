@@ -1,62 +1,62 @@
 /* 🚢 船会社のスケジュール遵守率（統計タブ・js/quote/ops-sched-rel.js）＋作業カードの締め切りの「オリジナル」（ops-progress.js origHtml） */
 .sr-wrap { max-width: 1100px; }
-.sr-head h3 { margin: 4px 0 6px; font-size: 18px; }
-.sr-sub { margin: 0 0 10px; color: #555; font-size: 13px; line-height: 1.6; }
-.sr-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; font-size: 13px; }
-.sr-tools select { font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid #cfd6de; }
-.sr-empty { padding: 24px 12px; color: #666; background: #fafbfc; border: 1px dashed #cfd6de; border-radius: 8px; line-height: 1.7; }
+.sr-head h3 { margin: 4px 0 6px; font-size: var(--text-xl); }
+.sr-sub { margin: 0 0 10px; color: var(--ui-sub); font-size: var(--text-sm); line-height: 1.6; }
+.sr-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; font-size: var(--text-sm); }
+.sr-tools select { font-size: var(--text-sm); padding: 4px 6px; border-radius: var(--ui-r); border: 1px solid var(--ui-line); }
+.sr-empty { padding: 24px 12px; color: var(--ui-sub); background: var(--ui-bg-lt); border: 1px dashed var(--ui-line); border-radius: var(--ui-r); line-height: 1.7; }
 .sr-scroll { overflow-x: auto; }
-.sr-t { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; }
-.sr-t > thead th { text-align: left; font-size: 12px; color: #666; font-weight: 600; padding: 8px; border-bottom: 2px solid #dde3ea; white-space: nowrap; }
-.sr-t > tbody > tr.sr-row > td { padding: 10px 8px; border-bottom: 1px solid #e8ecf0; vertical-align: top; }
+.sr-t { width: 100%; border-collapse: collapse; font-size: var(--text-base); background: #fff; }
+.sr-t > thead th { text-align: left; font-size: var(--text-xs); color: var(--ui-sub); font-weight: 600; padding: 8px; border-bottom: 2px solid var(--ui-line-lt); white-space: nowrap; }
+.sr-t > tbody > tr.sr-row > td { padding: 10px 8px; border-bottom: 1px solid var(--ui-line-lt); vertical-align: top; }
 .sr-row { cursor: pointer; }
-.sr-row:hover, .sr-row:focus-visible { background: #f5f8fb; outline: none; }
-.sr-row.is-open { background: #eef4fa; }
+.sr-row:hover, .sr-row:focus-visible { background: var(--ui-bg-lt); outline: none; }
+.sr-row.is-open { background: var(--ui-pri-lt); }
 .sr-c { font-weight: 600; white-space: nowrap; }
-.sr-c small { display: block; font-weight: 400; color: #888; font-size: 11px; }
-.sr-row.is-few td { color: #8a8f96; }
-.sr-row.is-few .sr-bar-t i { background: #b5bcc4; }
+.sr-c small { display: block; font-weight: 400; color: #888; font-size: var(--text-xs); }
+.sr-row.is-few td { color: var(--ui-mute); }
+.sr-row.is-few .sr-bar-t i { background: var(--ui-line); }
 .sr-bar { display: flex; align-items: center; gap: 6px; min-width: 150px; }
-.sr-bar-t { flex: 1 1 80px; height: 8px; background: #e8ecf0; border-radius: 4px; overflow: hidden; }
-.sr-bar-t i { display: block; height: 100%; background: #2f6fa8; border-radius: 4px; }
-.sr-bar b { font-size: 15px; min-width: 3em; text-align: right; }
-.sr-bar small, .sr-late { color: #888; font-size: 11px; }
+.sr-bar-t { flex: 1 1 80px; height: 8px; background: var(--ui-line-lt); border-radius: var(--ui-r-sm); overflow: hidden; }
+.sr-bar-t i { display: block; height: 100%; background: #2f6fa8; border-radius: var(--ui-r-sm); }
+.sr-bar b { font-size: var(--text-base); min-width: 3em; text-align: right; }
+.sr-bar small, .sr-late { color: #888; font-size: var(--text-xs); }
 .sr-late { display: block; margin-top: 2px; }
-.sr-none { color: #aaa; }
-.sr-detail > td { padding: 0 8px 12px 24px; background: #f7f9fb; border-bottom: 1px solid #e8ecf0; }
-.sr-dt { width: 100%; border-collapse: collapse; font-size: 13px; }
-.sr-dt th { text-align: left; font-size: 11px; color: #777; font-weight: 600; padding: 6px; border-bottom: 1px solid #dde3ea; }
-.sr-dt td { padding: 6px; border-bottom: 1px solid #edf0f3; }
-.sr-dt td small { color: #888; font-size: 11px; margin-left: 4px; }
-.sr-dt tr.is-late .sr-d { color: #c0392b; font-weight: 700; }
+.sr-none { color: var(--ui-mute); }
+.sr-detail > td { padding: 0 8px 12px 24px; background: var(--ui-bg-lt); border-bottom: 1px solid var(--ui-line-lt); }
+.sr-dt { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.sr-dt th { text-align: left; font-size: var(--text-xs); color: var(--ui-sub); font-weight: 600; padding: 6px; border-bottom: 1px solid var(--ui-line-lt); }
+.sr-dt td { padding: 6px; border-bottom: 1px solid var(--ui-bg); }
+.sr-dt td small { color: #888; font-size: var(--text-xs); margin-left: 4px; }
+.sr-dt tr.is-late .sr-d { color: var(--ui-danger); font-weight: 700; }
 .sr-dt tr.is-early .sr-d { color: #b26a00; font-weight: 700; }
-.sr-dt tr.is-on .sr-d { color: #2f7a3e; }
+.sr-dt tr.is-on .sr-d { color: var(--ui-ok); }
 .sr-open { background: none; border: 0; padding: 0; color: #2f6fa8; text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
-.sr-foot { margin: 10px 0 0; color: #777; font-size: 12px; line-height: 1.7; }
+.sr-foot { margin: 10px 0 0; color: var(--ui-sub); font-size: var(--text-xs); line-height: 1.7; }
 @media (max-width: 600px) {   /* スマホ：船会社 1 社＝1 枚（出港・入港を 2 列）、便は 1 件＝1 段 */
   .sr-t, .sr-t > tbody { display: block; }
   .sr-t > thead { display: none; }
-  .sr-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; padding: 10px 6px; border-bottom: 1px solid #e8ecf0; }
+  .sr-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; padding: 10px 6px; border-bottom: 1px solid var(--ui-line-lt); }
   .sr-t > tbody > tr.sr-row > td { display: block; padding: 0; border: 0; }
   .sr-row > td.sr-c { grid-column: 1 / -1; white-space: normal; }
-  .sr-row > td:nth-child(2)::before { content: '出港'; display: block; font-size: 11px; color: #888; }
-  .sr-row > td:nth-child(3)::before { content: '入港'; display: block; font-size: 11px; color: #888; }
+  .sr-row > td:nth-child(2)::before { content: '出港'; display: block; font-size: var(--text-xs); color: #888; }
+  .sr-row > td:nth-child(3)::before { content: '入港'; display: block; font-size: var(--text-xs); color: #888; }
   .sr-row > td:nth-child(4), .sr-row > td:nth-child(5) { display: none !important; }
   .sr-bar { min-width: 0; }
   .sr-detail, .sr-detail > td { display: block; }
   .sr-detail > td { padding: 4px 6px 10px; }
   .sr-dt, .sr-dt tbody { display: block; }
   .sr-dt thead { display: none; }
-  .sr-dt tr { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid #edf0f3; }
+  .sr-dt tr { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--ui-bg); }
   .sr-dt td { padding: 0; border: 0; }
   .sr-dt td:first-child { flex: 1 1 100%; }
-  .sr-dt td:nth-child(4)::before { content: 'オリジナル '; color: #888; font-size: 11px; }
-  .sr-dt td:nth-child(5)::before { content: '変更 '; color: #888; font-size: 11px; }
-  .sr-dt td:nth-child(6)::before { content: '→ 実際 '; color: #888; font-size: 11px; }
+  .sr-dt td:nth-child(4)::before { content: 'オリジナル '; color: #888; font-size: var(--text-xs); }
+  .sr-dt td:nth-child(5)::before { content: '変更 '; color: #888; font-size: var(--text-xs); }
+  .sr-dt td:nth-child(6)::before { content: '→ 実際 '; color: #888; font-size: var(--text-xs); }
 }
 
 /* 作業カードの締め切りの行：「オリジナル 12/21・+3日・実際 12/24 ✓」 */
-.opm-dl-orig { display: block; font-size: 11px; color: #777; font-weight: 400; margin-top: 2px; }
-.opm-dl-orig.is-late { color: #c0392b; }
+.opm-dl-orig { display: block; font-size: var(--text-xs); color: var(--ui-sub); font-weight: 400; margin-top: 2px; }
+.opm-dl-orig.is-late { color: var(--ui-danger); }
 .opm-dl-orig.is-early { color: #b26a00; }
-.opm-dl-orig.is-on { color: #2f7a3e; }
+.opm-dl-orig.is-on { color: var(--ui-ok); }
