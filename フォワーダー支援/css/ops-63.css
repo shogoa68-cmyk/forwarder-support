@@ -188,3 +188,67 @@ body.opm-lk-dragging #opmModal .opm-tlc .opm-tlc-l { cursor: grabbing; }
   #opmModal .opm-ibox dl { grid-template-columns: 88px minmax(0, 1fr); }
 }
 #opmModal .opm-box.is63 .opm-dr-ms { display: none; }   /* 横の図は予定のタブの［横の図］で出す */
+
+/* ===== Design 63 第 3 段：窓をやめて、進行管理の画面の中に 2 列（左の一覧 288＋案件） ===== */
+#opmModal.is-page { position: static; inset: auto; z-index: auto; display: block; padding: 0; background: none; }
+#opmModal.is-page[hidden] { display: none; }
+#tab-ops.opm-has-case > #opsRoot { display: none; }
+#opmModal.is-page > .opm-box.is63:not(.opm-box-sm):not(.opm-box-job):not(.opm-box-list) { width: 100%; max-width: none; }
+#opmModal.is-page > .opm-box.is63 { height: var(--opm-h, calc(100vh - 150px)); min-height: 480px; gap: 16px; padding: 0; overflow: visible; background: none; border-radius: 0; box-shadow: none; }
+#opmModal.is-page .opm-cpane { border: 1px solid var(--border, #e2e6ec); border-radius: 12px; background: var(--surface, #fff); overflow: hidden; }
+#opmModal.is-page .opm-head > .opm-x { display: none; }   /* ✕ と［閉じる］は無い（戻るは 1 つ） */
+#opmModal.is-page .opm-box.has-left #opmNav { display: none; }   /* 左に一覧があるときは ‹ › を出さない（Alt+←→ は効く） */
+#opmModal.is-page .opm-l-show { flex: none; min-height: 36px; padding: 0 8px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+#opmModal.is-page .opm-l-show[hidden] { display: none; }
+/* 左の一覧 */
+#opmModal.is-page .opm-left { border: 1px solid var(--border, #e2e6ec); border-radius: 12px; overflow: hidden; }
+#opmModal .opm-l-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 6px; }
+#opmModal .opm-l-head .opm-back { padding: 0 6px; }
+#opmModal .opm-l-hide { min-height: 32px; padding: 0 6px; border: 0; background: none; color: var(--accent, #2f5fb3); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+#opmModal .opm-l-q { flex: none; padding: 0 10px 10px; }
+#opmModal .opm-l-in { width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 8px; background: var(--surface, #fff); font: inherit; font-size: 13px; }
+#opmModal .opm-l-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border, #e2e6ec); }
+#opmModal .opm-l-g { padding: 7px 12px; border-top: 1px solid var(--border, #e2e6ec); background: var(--bg, #f6f8fb); color: var(--text-md, #475467); font-size: 12px; font-weight: 700; }
+#opmModal .opm-l-list > .opm-l-g:first-child { border-top: 0; }
+#opmModal .opm-l-g.is-over { color: #b42318; }
+#opmModal .opm-l-g.is-today { color: #b54708; }
+#opmModal .opm-li { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--border, #e2e6ec); background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; text-align: left; cursor: pointer; }
+#opmModal .opm-li:hover { background: #f2f6fc; }
+#opmModal .opm-li:focus-visible { outline: 2px solid var(--accent, #2f5fb3); outline-offset: -2px; }
+#opmModal .opm-li.is-on { background: var(--accent, #2f5fb3); color: #fff; }
+#opmModal .opm-li > span { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+#opmModal .opm-li-1 b { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 800; }
+#opmModal .opm-li-d { flex: none; font-size: 12px; font-style: normal; font-weight: 700; }
+#opmModal .opm-li-d.is-over { color: #b42318; }
+#opmModal .opm-li-d.is-soon { color: #b54708; }
+#opmModal .opm-li-2, #opmModal .opm-li-3 { color: var(--text-md, #667085); font-size: 12px; }
+#opmModal .opm-li-2 > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#opmModal .opm-li-3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; }
+#opmModal .opm-li-m { flex: none; font-style: normal; }
+#opmModal .opm-li.is-on .opm-li-2, #opmModal .opm-li.is-on .opm-li-3, #opmModal .opm-li.is-on .opm-li-d { color: #fff; }
+#opmModal .opm-l-none { margin: 16px 12px; color: var(--text-md, #667085); font-size: 13px; }
+/* 便・分納のボタン（題の下） */
+#opmModal .opm-ships { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#opmModal .opm-ships[hidden] { display: none; }
+#opmModal .opm-shp { min-height: 30px; padding: 0 12px; border: 1px solid var(--border-md, #c8cfd9); border-radius: 999px; background: var(--surface, #fff); color: var(--text, #1d2939); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+#opmModal .opm-shp.is-on { border-color: var(--accent, #2f5fb3); background: var(--accent-lt, #eef3fb); color: var(--accent, #2f5fb3); }
+#opmModal .opm-shp.is-add { border-style: dashed; color: var(--accent, #2f5fb3); }
+/* 案件を開いている間は、浮かぶ「← 見積を作るに戻る」と「?」を出さない（一覧の行に重なるため） */
+body.opm-page #retNavBtn, body.opm-page #backToQuoteFab, body.opm-page #fbQuickFab, body.opm-page #fbFabHint, body.opm-page #qfMemoFab { display: none !important; }
+/* 900px ほど（左の一覧なし）：右の列を 320px に */
+@media (max-width: 1099px) and (min-width: 760px) {
+  #opmModal .opm-box.is63 .opm-drawer { flex-basis: 320px; width: 320px; }
+}
+/* スマホ：案件を開いたら画面いっぱい（アプリの下のタブは隠す） */
+@media (max-width: 759px) {
+  #opmModal.is-page:not([hidden]) { position: fixed; inset: 0; z-index: 1300; background: var(--surface, #fff); }
+  #opmModal.is-page > .opm-box.is63 { height: 100vh; height: 100dvh; min-height: 0; gap: 0; }
+  #opmModal.is-page .opm-cpane { border: 0; border-radius: 0; }
+  body.opm-page #homeTabbar { display: none !important; }
+  #opmModal.is-page .opm-box.is63 .opm-back { flex: 0 0 auto; order: 0; }
+  #opmModal.is-page .opm-box.is63 .opm-head-t { flex: 1 1 100%; order: 5; }
+  #opmModal.is-page .opm-box.is63 #opmNav { margin-left: auto; }
+}
+#opmModal .opm-box.is63 .opm-drawer .opm-dr-head .opm-x { display: none; }   /* 右の列はいつも出ている（作業を選ぶと替わる） */
+@media (max-width: 759px) { #opmModal.is-page .opm-box.is63 #opmHeadProg { order: 6; } }
+@media (max-width: 600px) { #tab-ops .opt-vmenu .opt-view-cal { display: none !important; } }   /* 月は狭い画面では出さない（今までどおり） */
