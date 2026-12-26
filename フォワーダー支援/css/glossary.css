@@ -154,3 +154,11 @@ button.gl-term:focus-visible { outline: 2px solid var(--gl-pri); outline-offset:
 .gl-dup-f .gl-btn { min-height: 36px; }
 .gl-dup-err { color: var(--gl-danger); margin: 6px 0 0 !important; }
 @media (max-width: 600px) { .gl-dup-f .gl-btn { min-height: 44px; flex: 1 1 100%; } }
+
+/* 📱 スマホ：［?］の説明が画面の右へはみ出して読めなかった（2026-12・phone-layout-sweep で見つけた）。
+   見出しの幅いっぱいに、見出しの下へ出す */
+@media (max-width: 600px) {
+  .gl-head { position: relative; }
+  .gl-help { position: static; }
+  .gl-help p { left: 0; right: 0; width: auto; top: 100%; margin-top: 4px; }
+}

@@ -6612,3 +6612,12 @@ html.theme-industry #sqPanel { --sq-pri: #2f5fb3; --sq-pri-50: #eef3fb; --sq-pri
 #statsPane-winrate .wr-f-dot { flex: none; font-size: var(--text-xs); line-height: 1.9; }
 #statsPane-winrate .wr-findings-note { margin: 6px 0 0; font-size: var(--text-xs); color: var(--text-muted, #6b7683); }
 .wr-drill-pop .stats-usage-pop-meta { white-space: normal; }
+
+/* 📱 スマホ：料金改定のお知らせの「改定の検出」見出し。件数「未選択」が 1 文字ずつ縦に並んでいた（2026-12・phone-layout-sweep で見つけた）。
+   見出しとボタンの段を折り返し、件数は 1 行のまま */
+@media (max-width: 600px) {
+  .rn-section-head { flex-wrap: wrap; row-gap: var(--sp-6, 6px); }
+  .rn-section-head .rn-h { flex: 1 1 14em; }
+  .rn-plan-actions { flex-wrap: wrap; }
+  .rn-count { white-space: nowrap; }
+}
