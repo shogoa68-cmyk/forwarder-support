@@ -1,0 +1,36 @@
+/* ui-motion.css — アプリ全体の「動き」をそろえる（2026-12・画面デザインの統一感を保つ）
+   ui-kit.css の動きの決まり（--ui-dur-*・--ui-ease・共通の @keyframes）を、今ある画面へ当てる。HTML・JS・クラス名は変えない。
+   ①「変わった所・飛んだ先を光らせる」は 9 か所で色 7 種類・長さ 0.9〜3 秒とばらばらだった
+     → 同じ名前の @keyframes をここで上書きし、黄色（--ui-hl）で光って 1.6 秒で消える形に統一。
+     色に意味のあるもの（メール取込の「確かめて」の赤 eiFlash）はそのまま。
+   ② 右から出る引き出し 4 つ（見積の右の欄・業界ニュース・マスター詳細・進行管理の作業カード）の出方を同じ形に。
+   動きを減らす設定（prefers-reduced-motion）のときは style.css の決まりで全部止まる。 */
+
+/* ① 光らせる：同じ名前の動きを上書き（後から読んだ @keyframes が勝つ） */
+@keyframes pprefFlash { 0%, 35% { background-color: var(--ui-hl); box-shadow: inset 0 0 0 2px var(--ui-hl-line); } 100% { background-color: transparent; box-shadow: inset 0 0 0 0 transparent; } }
+@keyframes cptEvFlash { 0%, 35% { background-color: var(--ui-hl); } 100% { background-color: transparent; } }
+@keyframes mcFlash { 0%, 35% { background-color: var(--ui-hl); box-shadow: inset 0 0 0 2px var(--ui-hl-line); } 100% { background-color: transparent; box-shadow: inset 0 0 0 0 transparent; } }
+@keyframes mgFlash { 0%, 35% { background-color: var(--ui-hl); box-shadow: 0 0 0 2px var(--ui-hl-line); } 100% { background-color: transparent; box-shadow: 0 0 0 0 transparent; } }
+@keyframes opmFlash { 0%, 35% { background-color: var(--ui-hl); } 100% { background-color: transparent; } }
+@keyframes oss-new { 0%, 35% { background-color: var(--ui-hl); } 100% { background-color: transparent; } }
+@keyframes flash-green { 0%, 35% { background-color: var(--ui-hl); } 100% { background-color: transparent; } }
+@keyframes grpFlash { 0%, 35% { background-color: var(--ui-hl); box-shadow: inset 0 0 0 2px var(--ui-hl-line); } 100% { background-color: transparent; box-shadow: inset 0 0 0 0 transparent; } }
+@keyframes statsMasterJumpFlash { 0%, 35% { background-color: var(--ui-hl); } 100% { background-color: transparent; } }
+
+/* 長さと動き方をそろえる（元の指定より少しだけ強いセレクタで） */
+html #tab-quote-make #tableBody tr.ppref-flash > td,
+html #tab-cptest .cpt-ev-new td,
+html .md-contact-row.mc-flash,
+html #mdDetailModal .mg-flash,
+html .opm-flash,
+html .oss-row.is-new,
+html #tab-quote-make .flash-reflect,
+html #tab-quote-make tr.grp-flash > td,
+html .jump-target-flash,
+html .stats-master-jump-hl { animation-duration: var(--ui-dur-flash); animation-timing-function: var(--ui-ease); }
+
+/* ② 右から出る引き出し：出方を ui-in-right と同じ形に */
+@keyframes e2DrawerIn { from { transform: translateX(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes inDrawerIn { from { transform: translateX(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes mdDrawerIn { from { transform: translateX(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes opmDrIn { from { transform: translateX(24px); opacity: .4; } to { transform: none; opacity: 1; } }

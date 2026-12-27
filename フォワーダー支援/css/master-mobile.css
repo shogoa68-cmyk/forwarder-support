@@ -68,7 +68,7 @@
 
   /* ---- 一覧（第 2 回）---- */
   #tab-master.mm-view-list #statsPane-master { display: flex; flex-direction: column; padding-bottom: 88px; }
-  #tab-master.mm-view-list .master-register-bar { order: 99; margin-top: 12px; }
+  #tab-master.mm-view-list .master-register-bar { order: -1; margin: 0 0 8px; }   /* 一覧のいちばん上（以前は下の端＝件数が多いと見つからなかった・2026-12） */
   #tab-master.mm-view-list .master-register-bar .master-register-toggle { width: 100%; min-height: 48px; border: 2px dashed var(--accent, #416180); border-radius: 10px; }
   #tab-master.mm-view-list .master-search-input { min-width: 0; min-height: 44px; font-size: var(--text-base, 14px); }
   #tab-master.mm-view-list .master-filter-chips:not(.master-type-chips):not(.master-sort-chips) { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }

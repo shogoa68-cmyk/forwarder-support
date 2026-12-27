@@ -1,53 +1,53 @@
 /* ✉ Outlook で返信（2026-12・js/quote/ops-outlook.js と ops-mail.js の olOpen／olWaitHtml／olBandHtml） */
 /* Outlook のボタン：Outlook の青。主ボタン（.omc-act-pri）のときも同じ青 */
-.omc-ol, .omc-act-pri.omc-ol { background: #0f6cbd; border-color: #0f6cbd; color: #fff; }
+.omc-ol, .omc-act-pri.omc-ol { background: var(--ui-pri); border-color: var(--ui-pri); color: #fff; }
 .omc-ol:hover { filter: brightness(.95); }
-.omc-ol.omc-ol-sm { font-size: 12px; padding: 4px 10px; }
-.omc-reply .omc-ol:not(.omc-act-pri) { background: #fff; color: #0f6cbd; }
+.omc-ol.omc-ol-sm { font-size: var(--text-xs); padding: 4px 10px; }
+.omc-reply .omc-ol:not(.omc-act-pri) { background: #fff; color: var(--ui-pri); }
 
 /* 確かめる窓：チャットの上のまん中に出す小さな箱（チャットは閉じない） */
 .ool-pop { position: fixed; inset: 0; z-index: 1470; display: grid; place-items: center; pointer-events: none; padding: 12px; }
 .ool-pop[hidden] { display: none; }
-.ool-box { pointer-events: auto; width: min(560px, 100%); max-height: calc(100dvh - 24px); overflow: auto; background: #fff; color: #1f2937; border: 2px solid #0f6cbd; border-radius: 12px; box-shadow: 0 16px 48px rgba(15, 108, 189, .28); padding: 14px 16px; font-size: 13px; }
+.ool-box { pointer-events: auto; width: min(560px, 100%); max-height: calc(100dvh - 24px); overflow: auto; background: #fff; color: var(--ui-ink); border: 2px solid var(--ui-pri); border-radius: var(--ui-r-lg); box-shadow: 0 16px 48px rgba(15, 108, 189, .28); padding: 14px 16px; font-size: var(--text-sm); }
 .ool-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-.ool-head b { font-size: 15px; }
-.ool-x { border: 0; background: none; font-size: 18px; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; color: #475569; }
-.ool-x:hover { background: #f1f5f9; }
-.ool-addr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: end; background: #fff7e0; border: 1px solid #f2d27a; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+.ool-head b { font-size: var(--text-base); }
+.ool-x { border: 0; background: none; font-size: var(--text-xl); width: 36px; height: 36px; border-radius: var(--ui-r); cursor: pointer; color: var(--ui-ink-2); }
+.ool-x:hover { background: var(--ui-bg-lt); }
+.ool-addr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: end; background: var(--ui-warn-lt); border: 1px solid var(--ui-warn-line); border-radius: var(--ui-r); padding: 8px 10px; margin-bottom: 10px; }
 .ool-addr label { display: grid; gap: 4px; font-weight: 700; }
-.ool-addr input { font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; min-width: 0; }
+.ool-addr input { font: inherit; font-size: var(--text-base); padding: 6px 8px; border: 1px solid var(--ui-line); border-radius: var(--ui-r); min-width: 0; }
 .ool-addr small { grid-column: 1 / -1; color: #6b5a1e; }
 .ool-f { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 8px 10px; align-items: start; }
-.ool-f > span { color: #64748b; padding-top: 3px; }
-.ool-f small { display: block; color: #64748b; }
-.ool-to { display: inline-block; background: #eef3f8; border-radius: 999px; padding: 2px 9px; margin: 0 4px 4px 0; overflow-wrap: anywhere; }
+.ool-f > span { color: var(--ui-sub); padding-top: 3px; }
+.ool-f small { display: block; color: var(--ui-sub); }
+.ool-to { display: inline-block; background: var(--ui-pri-lt); border-radius: 999px; padding: 2px 9px; margin: 0 4px 4px 0; overflow-wrap: anywhere; }
 .ool-ccs { display: flex; flex-wrap: wrap; gap: 4px; }
-.ool-cc { display: inline-flex; align-items: center; gap: 4px; background: #eef3f8; border-radius: 999px; padding: 2px 9px 2px 6px; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
-.ool-cc.is-case { background: #fff0f4; color: #9f1d47; font-weight: 700; cursor: default; }
-.ool-cc.is-off { color: #94a3b8; text-decoration: line-through; }
+.ool-cc { display: inline-flex; align-items: center; gap: 4px; background: var(--ui-pri-lt); border-radius: 999px; padding: 2px 9px 2px 6px; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
+.ool-cc.is-case { background: var(--ui-danger-lt); color: #9f1d47; font-weight: 700; cursor: default; }
+.ool-cc.is-off { color: var(--ui-mute); text-decoration: line-through; }
 .ool-cc input { margin: 0; }
 .ool-note { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .ool-note-t { margin: 2px 0 4px; }
 .ool-warn { margin: 10px 0 0; color: #92400e; }
 .ool-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .ool-acts .opm-btn { min-height: 36px; }
-.ool-go { text-decoration: none; display: inline-flex; align-items: center; background: #0f6cbd !important; border-color: #0f6cbd !important; color: #fff !important; font-weight: 700; }
+.ool-go { text-decoration: none; display: inline-flex; align-items: center; background: var(--ui-pri) !important; border-color: var(--ui-pri) !important; color: #fff !important; font-weight: 700; }
 .ool-app { margin-left: auto; }
-.ool-foot { display: block; margin-top: 8px; color: #94a3b8; }
+.ool-foot { display: block; margin-top: 8px; color: var(--ui-mute); }
 
 /* ⏳ Outlook で返信中 */
-.omc-olwait { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0 0; padding: 6px 10px; border-radius: 8px; background: #fff6dc; color: #7a4f00; font-size: 12px; font-weight: 700; }
+.omc-olwait { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0 0; padding: 6px 10px; border-radius: var(--ui-r); background: var(--ui-warn-lt); color: #7a4f00; font-size: var(--text-xs); font-weight: 700; }
 .omc-olwait span { font-weight: 400; }
-.omc-olwait.is-late { background: #fdecec; color: #9b1c1c; }
+.omc-olwait.is-late { background: var(--ui-danger-lt); color: #9b1c1c; }
 .omc-olwait .opm-link { margin-left: auto; font-weight: 400; }
 
 /* 👥 宛先が多いときの帯（書く欄） */
-.omc-olband { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 6px; padding: 8px 10px; border-radius: 8px; background: #fff6dc; border: 1px solid #f0d58a; color: #5b4300; font-size: 12.5px; }
+.omc-olband { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 6px; padding: 8px 10px; border-radius: var(--ui-r); background: var(--ui-warn-lt); border: 1px solid var(--ui-warn-line); color: #5b4300; font-size: var(--text-xs); }
 .omc-olband .opm-btn { margin-left: auto; }
 
 @media (max-width: 600px) {
   .ool-pop { place-items: end center; padding: 0; }
-  .ool-box { width: 100%; border-radius: 14px 14px 0 0; border-width: 2px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .ool-box { width: 100%; border-radius: var(--ui-r-lg) var(--ui-r-lg) 0 0; border-width: 2px 0 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   .ool-acts .opm-btn, .ool-go { min-height: 44px; }
   .ool-app { margin-left: 0; }
 }

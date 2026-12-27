@@ -17,6 +17,8 @@
 //      → {ok, items:[{ja,en,kind,audience}], unreadable}  見積・取引条件からリマーク（条件・免責）を書き出す
 //   {action:'readRoute', text:'…', today?}              → {ok, route:{incoterms,direction,mode,pol,via,pod,…,pickups,deliveries,cargo,containers,packages,requests,…}}
 //      依頼の文から見積のルート・貨物の項目を読む（社名・人名・連絡先は画面側で伏せてから送る）
+//   {action:'docCheck', op:'read', kind?:'B/L' など, text:'…'（社名は札にしたもの）か images:[…]（4 ページまで・黒塗りしたもの）, strong?:true（精度の高い AI）} → {ok, doc:{docNo,…,goods[],containers[],total}, model, usage}
+//   {action:'docCheck', op:'same', pairs:[{a,b}]（30 組まで）} → {ok, items:[{i, verdict:'same'|'different'|'unsure', reason}], usage}（言いかえが同じ意味か・Haiku）
 //   {action:'cardGate'}                                → {ok, gate:true|false|null}  名刺の利用開始の確認がそろっているか（null＝設定の表が無い）
 //   {action:'readTasks', text:'…', today:'YYYY-MM-DD'} → {ok, items:[{kind:'deadline'|'task', type, name, date, note}]}（進行管理：メール・メモから作業・締め切りを読む。伏せてから送る）
 //   {action:'guessHs', cargo:'…', detail:'…', dir:'export'|'import'|''} → {ok, candidates:[{hs,desc,reason,confidence}], questions, note}
@@ -53,7 +55,7 @@
 // ============================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
-import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, BC_PROMPT, BC_SCHEMA, cleanBookingConf, bookingConfFieldCount, type BookingConf, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, OLDQ_BRIEF_SCHEMA, OLDQ_BRIEF_NOTE, OLDQ_BRIEF_JSON_HINT, oldQuoteModel, looseJson, cleanOldQuoteHints, oldQuoteHintText, type OldQuoteHints, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage, WEB_PROMPT, WEB_MAX_FETCHES, WEB_MAX_SEARCHES, WEB_TIME_BUDGET_MS, checkWebInput, cleanWebProfile, webProfileCount } from './logic.ts';
+import { limitsOf, overBudget, type OverBudget, spendLimitOf, maxTokensFor, modelFor, canFallback, allowRate, cleanRemarks, REMARKS_PROMPT, REMARKS_SCHEMA, CARD_PROMPT, CARD_SCHEMA, checkImage, checkText, checkToday, cleanCard, cleanDates, cleanResult, cleanRoute, DATES_PROMPT, DATES_SCHEMA, gateOk, isOriginAllowed, OUTPUT_SCHEMA, parseOrigins, readiness, ROUTE_PROMPT, ROUTE_SCHEMA, routeFieldCount, type RouteResult, SYSTEM_PROMPT, TEXT_PROMPT, type Usage, usageOf, usageRow, TASKS_PROMPT, TASKS_SCHEMA, cleanTasks, HS_PROMPT, HS_SCHEMA, cleanHs, checkHsInput, type HsResult, JE_PROMPT, JE_SCHEMA, checkJeItems, cleanJe, SALES_PROMPT, SALES_SCHEMA, checkSalesFacts, cleanSales, SHIPDOC_PROMPT, SHIPDOC_SCHEMA, SHIPDOC_TYPES, cleanShipDoc, shipDocFieldCount, type ShipDoc, BC_PROMPT, BC_SCHEMA, cleanBookingConf, bookingConfFieldCount, type BookingConf, OLDQ_PROMPT, OLDQ_SCHEMA, OLDQ_MAX_PAGES, OLDQ_JSON_HINT, OLDQ_BRIEF_SCHEMA, OLDQ_BRIEF_NOTE, OLDQ_BRIEF_JSON_HINT, oldQuoteModel, looseJson, cleanOldQuoteHints, oldQuoteHintText, type OldQuoteHints, cleanOldQuote, oldQuoteFieldCount, type OldQuote, CANCEL_PROMPT, CANCEL_SCHEMA, CANCEL_MAX_PAGES, cleanCancel, type CancelResult, FACT_PROMPT, FACT_MAX_SEARCHES, factModelFor, FACT_TIME_BUDGET_MS, factKey, checkFactInput, parseFactJson, cleanFactCheck, citedPages, addUsage, WEB_PROMPT, WEB_MAX_FETCHES, WEB_MAX_SEARCHES, WEB_TIME_BUDGET_MS, checkWebInput, cleanWebProfile, webProfileCount, DOCCHECK_PROMPT, DOCCHECK_SCHEMA, DOCCHECK_MAX_PAGES, DOCCHECK_KINDS, cleanDocFields, docFieldCount, type DocFields, SAME_PROMPT, SAME_SCHEMA, checkSameInput, cleanSame, docCheckModel } from './logic.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -682,7 +684,56 @@ async function handleWebProfile(req: Request, body: Record<string, unknown>, ema
   }
 }
 
-const AI_ACTIONS = new Set(['read', 'readText', 'readCard', 'readShipDoc', 'readOldQuote', 'readCancel', 'readTasks', 'readDates', 'readRoute', 'readRemarks', 'guessHs', 'translateJe', 'salesPitch', 'webProfile']);
+// 🔍 書類の食い違いチェック（2026-12）：op:'read'＝書類 1 つを比べるための欄に読む／op:'same'＝言いかえが同じ意味か
+//   社名・住所は画面で札にしてから（文）・黒く塗ってから（画像）送られてくる。読んだ結果は画面が保存し、ここでは残さない
+async function handleDocCheck(req: Request, body: Record<string, unknown>, email: string, st: { ready: boolean; reason: string; model: string }) {
+  if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
+  const op = body.op === 'same' ? 'same' : 'read';
+  const model = docCheckModel(op, body.strong, (k) => Deno.env.get(k));
+  let content: unknown[] = [], pages = 0;
+  if (op === 'same') {
+    const c = checkSameInput(body.pairs); if (!c.ok) return fail(req, 400, c.code, c.message);
+    content = [{ type: 'text', text: '<pairs>\n' + c.pairs.map((p, i) => i + ': a=' + JSON.stringify(p.a) + ' / b=' + JSON.stringify(p.b)).join('\n').replace(/<\/?pairs>/gi, '') + '\n</pairs>\n組ごとに、決められた形の JSON で答えてください（i は組の番号）。' }];
+  } else {
+    const imgs = Array.isArray(body.images) ? (body.images as Record<string, unknown>[]).map((x) => ({ image: x && x.image as string, mediaType: x && x.mediaType as string })) : [];
+    if (imgs.length > DOCCHECK_MAX_PAGES) return fail(req, 400, 'too_many_pages', '一度に送れるのは ' + DOCCHECK_MAX_PAGES + ' ページまでです');
+    if (imgs.length) { for (const im of imgs) { const c = checkImage(im.image, im.mediaType); if (!c.ok) return fail(req, 400, c.code, c.message); } }
+    else { const c = checkText(body.text); if (!c.ok) return fail(req, 400, c.code, c.message); }
+    const kind = (DOCCHECK_KINDS as readonly string[]).includes(String(body.kind || '')) ? String(body.kind) : '';
+    const ask = (kind ? 'この書類（種類の札：' + kind + '）' : 'この書類') + (imgs.length ? '（画像 ' + imgs.length + ' 枚＝同じ書類のページ）' : 'の文') + 'から、見比べるための項目を決められた形の JSON で書き出してください。';
+    content = imgs.length
+      ? [...imgs.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.image } })), { type: 'text', text: ask }]
+      : [{ type: 'text', text: '<document>\n' + String(body.text).replace(/<\/?document>/gi, '') + '\n</document>\n' + ask }];
+    pages = imgs.length;
+  }
+  if (!allowRate(rateLog, email, Date.now())) return fail(req, 429, 'rate_limited', '短い時間に続けて使われました。1 分ほど待ってからもう一度お試しください');
+  try {
+    const out = op === 'same' ? await callClaude(SAME_PROMPT, content, model, SAME_SCHEMA, cleanSame) : await callClaude(DOCCHECK_PROMPT, content, model, DOCCHECK_SCHEMA, cleanDocFields);
+    const failU = (status: number, code: string, msg: string) => logUsage(out.usage, 'docCheck', code, 0, email)
+      .then((logged) => json(req, { ok: false, error: code, message: msg, usage: out.usage, logged }, status));
+    if ('refused' in out) return failU(422, 'refused', 'この書類は読み取れませんでした（AI が読み取りを断りました）');
+    if ('tooLong' in out) return failU(422, 'too_long', '書類が長すぎて読み切れませんでした。ページを分けて送ってください');
+    if ('badJson' in out) return failU(502, 'bad_output', '読み取り結果の形が正しくありませんでした。もう一度お試しください');
+    if (op === 'same') {
+      const r = out.result as { items: { i: number; verdict: string; reason: string }[] };
+      const logged = await logUsage(out.usage, 'docCheck', 'ok', r.items.length, email);
+      return json(req, { ok: true, items: r.items, usage: out.usage, logged });
+    }
+    const doc = out.result as DocFields;
+    const n = docFieldCount(doc);
+    const logged = await logUsage(out.usage, 'docCheck', 'ok', n, email);
+    console.log(JSON.stringify({ event: 'ai_doccheck_read', pages, fields: n, strong: body.strong === true, tokens: out.usage.total, logged }));   // 数と量だけ（中身・人は書かない）
+    return json(req, { ok: true, doc, model, usage: out.usage, logged });
+  } catch (e) {
+    { const sl = spendLimitOf(e); if (sl) { console.log(JSON.stringify({ event: 'ai_spend_limit', code: sl.code, until: sl.until })); return json(req, { ok: false, error: sl.code, message: sl.message, until: sl.until }, 503); } }
+    if (e instanceof Anthropic.RateLimitError) return fail(req, 429, 'upstream_rate', 'AI の利用が混み合っています。少し待ってからもう一度お試しください');
+    if (e instanceof Anthropic.AuthenticationError) return fail(req, 503, 'bad_key', 'AI 読み取りの鍵が正しくありません（管理者が確認してください）');
+    if (e instanceof Anthropic.APIError) return fail(req, 502, 'upstream_error', 'AI の読み取りでエラーが起きました（' + (e as { status?: number }).status + '）');
+    return fail(req, 502, 'network', 'AI に接続できませんでした');
+  }
+}
+
+const AI_ACTIONS = new Set(['read', 'readText', 'readCard', 'readShipDoc', 'readOldQuote', 'readCancel', 'readTasks', 'readDates', 'readRoute', 'readRemarks', 'guessHs', 'translateJe', 'salesPitch', 'webProfile', 'docCheck']);
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsFor(req) });
@@ -717,6 +768,7 @@ Deno.serve(async (req) => {
   if (body.action === 'translateJe') return handleJe(req, body, user.email, st);
   if (body.action === 'salesPitch') return handleSales(req, body, user.email, st);
   if (body.action === 'webProfile') return handleWebProfile(req, body, user.email, st);
+  if (body.action === 'docCheck') return handleDocCheck(req, body, user.email, st);
   if (body.action !== 'read' && body.action !== 'readText') return fail(req, 400, 'bad_action', '使えない操作です');
   if (!st.ready) return fail(req, 503, st.reason === 'no_key' ? 'not_configured' : 'disabled', st.reason === 'no_key' ? 'AI 読み取りの鍵がまだ設定されていません（管理者の設定が必要です）' : 'AI 読み取りはまだ使えない設定です（管理者が AI_OCR_ENABLED を 1 にすると使えます）');
   const isText = body.action === 'readText';

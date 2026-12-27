@@ -26,7 +26,7 @@ import Anthropic from 'npm:@anthropic-ai/sdk';
 import {
   aiConfidential, zipEncrypted, isZipName, aiReadiness, aiSkipQuote, splitMoveCheck, splitMoveMail, splitMergeCheck, mergedIntoOf, caseInfoOf, caseRef, caseKey, refTokens, stAllDone, strayOf, cleanMailAi, mailAiInput, maskForAi, MAIL_AI_PROMPT, MAIL_AI_SCHEMA, famClue, famBlock, MAIL_AI_FAM_PROMPT, mailAiSchema, famSplitOf, openSteps, stOfCase,
   buildNameMask, cutSignature, type NameMask,
-  limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA,
+  limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA, ASK_PROMPT, ASK_SCHEMA, askInput, cleanAsk, cleanAskQuestion,
   quoteMailAiOn, QUOTE_MAIL_PROMPT, QUOTE_MAIL_SCHEMA, quoteMailInput, cleanQuoteMail, quoteMailCount,
   noCid, cidOf, imgDims, pickInline, sha256Hex, splitQuoted, htmlToText, IMG_MAX_BYTES, IMG_PROMPT, IMG_SCHEMA, cleanImgRead, imgModel, imgTypeOf, b64Of,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, MOVED_DAYS, planPurge, planUnkeep, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
@@ -304,8 +304,13 @@ async function mailBudget(by: string): Promise<OverBudget | null> {
   return ob;
 }
 // 使った量を表 ai_usage_log に 1 行（失敗しても止めない）
-async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSummary', result: string, by: string) {
-  try { const { error } = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, action, result, by)); return !error; } catch (_e) { return false; }
+async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSummary' | 'mailAsk', result: string, by: string) {
+  try {
+    const { error } = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, action, result, by));
+    // 💬 mailAsk は表の決まり（ai_usage_log_action_check）に足す SQL がまだのときは通らない → 「案件のまとめ」として数える（上限から漏らさない）
+    if (error && action === 'mailAsk') { const r2 = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, 'mailSummary', 'ask_' + result, by)); return !r2.error; }
+    return !error;
+  } catch (_e) { return false; }
 }
 
 // 🙈 名前を札にする道具を作る（2026-12・ユーザーの選択「札のまま見せる」）
@@ -412,12 +417,12 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     } as never);
     const out = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
-    const res = parsed ? cleanMailAi(parsed, body, steps.map((x) => x.id), fam || undefined) : null;
+    const res = parsed ? cleanMailAi(parsed, body, steps.map((x) => x.id), fam || undefined, steps.map((x) => x.l)) : null;
     const ai = res ? { v: 1, at: new Date().toISOString(), ...res } : { v: 1, at: new Date().toISOString(), err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
     const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
     const u = r.usage || {};
     const logged = await logMailUsage(r, st0.model, 'mailAi', (ai as any).err || 'ok', 'auto');
-    log({ event: 'mail_ai', fam: fam ? fam.ns.length : 0, logged, dls: ai.dls.length, steps: ai.steps.length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
+    log({ event: 'mail_ai', fam: fam ? fam.ns.length : 0, logged, dls: ai.dls.length, steps: ai.steps.length, tsk: ((ai as any).tsk || []).length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
     return 'ok';
   } catch (e) { if (aiHitLimit(e, 'mail_ai')) return 'limit'; log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
 }
@@ -566,6 +571,52 @@ async function imgReadRequest(input: any, me: string, cj: (b: unknown, s?: numbe
     return cj({ ok: false, error: 'ai', message: 'AI で読めませんでした。少し待ってからもう一度お試しください' }, 502);
   }
 }
+// 💬 まとめに質問（画面から・ログイン中のチームのメンバーだけ・2026-12）：入力 { op:'ask', target, q }。
+//   材料は 📝 まとめと同じ伏せ方（アドレス・電話・口座・パスワード・署名を消し、名前・会社名は札に）。質問の文も伏せる。
+//   この案件を AI に読ませない（ai_off）・機密やパスワードのメールは使わない。質問・答えの中身はログに書かない（量だけ）。
+//   答えは保存しない（聞いた人の画面にだけ出す・ユーザーの選択）。
+async function askRequest(input: any, me: string, cj: (b: unknown, s?: number) => Response): Promise<Response> {
+  const target = String(input.target || ''), q = cleanAskQuestion(input.q);
+  if (!/^(q|j):[^\s]{1,190}$/.test(target) || !q) return cj({ ok: false, error: 'bad_input', message: '質問は 1〜300 文字で書いてください' }, 400);
+  const st0 = aiReadiness((k) => Deno.env.get(k));
+  if (!st0.ready || Deno.env.get('OPS_MAIL_ASK') === '0') return cj({ ok: false, error: 'off', message: 'AI への質問が使えない設定です（管理者の設定が必要です）' }, 503);
+  if (aiPaused()) return cj({ ok: false, error: 'spend_limit', message: _aiPauseMsg || 'AI の月の利用上限に達したため、いまは使えません' }, 503);
+  const { data: bx } = await admin.from('ops_mailboxes').select('target,ai_off,summary').eq('target', target).limit(1);
+  const box: any = (bx || [])[0];
+  if (!box) return cj({ ok: false, error: 'empty', message: 'この案件にはまだメールがありません' }, 404);
+  if (box.ai_off) return cj({ ok: false, error: 'ai_off', message: 'この案件のメールは AI に読ませない設定です' }, 403);
+  { const ob = await mailBudget(me); if (ob) return cj({ ok: false, result: 'budget', error: ob.code, message: ob.message, limit: ob.limit }, 403); }
+  try {
+    const { data: rows } = await admin.from('ops_chat').select('id,kind,body,mail,ai,created_at').eq('target', target)
+      .order('created_at', { ascending: false }).limit(SUM_MAX_ROWS + 20);
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    const human = box.summary && typeof box.summary === 'object' && box.summary.human && typeof box.summary.human === 'object' ? box.summary.human : null;
+    const nm = await nameMaskFor(target, await caseCustomer(target));   // 🙈 名前を札に
+    const inp = summaryInput((rows || []).slice().reverse(), { today, human, nm, num: true });
+    if (!inp.n) return cj({ ok: false, error: 'empty', message: '質問に使えるメール・書き込みがありません' }, 404);
+    const qm = nm ? nm.mask(maskForAi(q)) : maskForAi(q);
+    const sumNow = human ? null : box.summary;   // 手直しの版は <human> で渡している
+    const client = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY'), maxRetries: 2 });
+    const r: any = await client.beta.messages.create({
+      model: st0.model, max_tokens: 1200,
+      ...(canFallback(st0.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: ASK_SCHEMA } },
+      system: ASK_PROMPT, messages: [{ role: 'user', content: [{ type: 'text', text: askInput(inp.text, sumNow, qm, nm ? (x: string) => nm.mask(x) : undefined) }] }],
+    } as never);
+    const out = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+    let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
+    const res = r.stop_reason === 'refusal' ? null : cleanAsk(parsed, inp.ids);
+    const u = r.usage || {};
+    const logged = await logMailUsage(r, st0.model, 'mailAsk', res ? 'ok' : 'bad_output', me);
+    log({ event: 'mail_ask', logged, ok: !!res, n: inp.n, tin: u.input_tokens || 0, tout: u.output_tokens || 0 });   // 量だけ（質問・答えは書かない）
+    if (!res) return cj({ ok: false, error: 'bad_output', message: '答えを作れませんでした。言い方を変えてもう一度お試しください' }, 502);
+    return cj({ ok: true, ...res, n: inp.n, at: new Date().toISOString() });
+  } catch (e) {
+    if (aiHitLimit(e, 'mail_ask')) return cj({ ok: false, error: 'spend_limit', message: _aiPauseMsg || 'AI の月の利用上限に達しました' }, 503);
+    log({ event: 'mail_ask_failed', message: String((e as Error)?.message ?? e).slice(0, 200) });
+    return cj({ ok: false, error: 'ai', message: 'AI に聞けませんでした。少し待ってからもう一度お試しください' }, 502);
+  }
+}
 async function summaryRequest(req: Request): Promise<Response> {
   const cj = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsFor(req), 'Content-Type': 'application/json' } });
   const me = await authUser(req);
@@ -576,6 +627,7 @@ async function summaryRequest(req: Request): Promise<Response> {
   if (input && input.op === 'splitmove') return splitMoveRequest(input, me, cj);
   if (input && input.op === 'splitmerge') return splitMergeRequest(input, me, cj);
   if (input && input.op === 'imgread') return imgReadRequest(input, me, cj);
+  if (input && input.op === 'ask') return askRequest(input, me, cj);
   if (!input || input.op !== 'summary' || !/^(q|j):[^\s]{1,190}$/.test(target)) return cj({ ok: false, error: 'bad_input' }, 400);
   // 続けて押されたら、20 秒は今のまとめを返す（料金の節約）
   const { data: bx } = await admin.from('ops_mailboxes').select('summary').eq('target', target).limit(1);

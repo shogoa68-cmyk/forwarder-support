@@ -13,6 +13,7 @@
   const JPEG_Q = 0.85;
   let _canon = '', _status = null, _statusAt = 0;
   let _target = null;   // null＝料金の明細（いつもの確認画面へ）／{kind:'remarks', onResult}＝リマーク（remark-ai.js の確認画面へ）
+  //   {kind:'doccheck', onResult, onCancel, memKey}＝🔍 書類の食い違いチェック（doc-check.js）：黒く塗った画像を返すだけ（ここでは AI に送らない）
   let _work = null;             // いまの画像（canvas・_raw に黒塗りと切り抜きを当てたもの＝送る画像）
   let _raw = null;              // 加工前の画像（canvas）
   let _ed = null;               // 加工：{crop:{x,y,w,h}|null, blacks:[手で塗った四角], auto:[自動で塗る所], text:文字の有無}（座標はすべて _raw の上）
@@ -117,7 +118,7 @@
     const adminLink = window._myRole === 'admin' ? '<p class="ao-cost-note"><a href="#" onclick="if(typeof openUserMgr===\'function\'){openUserMgr();setTimeout(function(){switchUmTab(\'ai\')},50)}return false;">🤖 チーム管理の「AI の使用量」で人ごと・月ごとに見る／上限を決める</a></p>' : '';
     return limHtml + '<details class="ao-cost"' + (warn ? ' open' : '') + '><summary>🔢 AI の料金（目安）　<b>今月 ' + _sumLine(sum.month) + '</b>　今日 ' + _sumLine(sum.today) + '</summary>' +
       '<ul><li>あなた（今月）：' + _sumLine(sum.mine) + (myLim ? '（上限 $' + myLim + '）' : '') + '</li>' +
-      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '／リマーク ' + _sumLine(ba.readRemarks) + (ba.readTasks ? '／進行管理の読み取り ' + _sumLine(ba.readTasks) : '') + (ba.guessHs ? '／HS コードの推測 ' + _sumLine(ba.guessHs) : '') + (ba.translateJe ? '／英訳の下書き ' + _sumLine(ba.translateJe) : '') + (ba.readShipDoc ? '／船積の書類 ' + _sumLine(ba.readShipDoc) : '') + (ba.readCancel ? '／キャンセル規定 ' + _sumLine(ba.readCancel) : '') + (ba.mailAi ? '／届いたメールを読む ' + _sumLine(ba.mailAi) : '') + (ba.mailSummary ? '／案件のまとめ ' + _sumLine(ba.mailSummary) : '') + (ba.newsAsk ? '／記事への質問 ' + _sumLine(ba.newsAsk) : '') + (ba.factCheck ? '／ファクトチェック ' + _sumLine(ba.factCheck) : '') + (ba.salesPitch ? '／営業資料の提案文 ' + _sumLine(ba.salesPitch) : '') + (ba.readOldQuote ? '／旧フォーマットの見積書 ' + _sumLine(ba.readOldQuote) : '') + '</li>' +
+      '<li>今月の内訳：画像 ' + _sumLine(ba.read) + '／文 ' + _sumLine(ba.readText) + '／AI トレーナー ' + _sumLine(ba.ask) + '／用語集の下書き ' + _sumLine(ba.term) + '／ルート・貨物 ' + _sumLine(ba.readRoute) + '／リマーク ' + _sumLine(ba.readRemarks) + (ba.readTasks ? '／進行管理の読み取り ' + _sumLine(ba.readTasks) : '') + (ba.guessHs ? '／HS コードの推測 ' + _sumLine(ba.guessHs) : '') + (ba.translateJe ? '／英訳の下書き ' + _sumLine(ba.translateJe) : '') + (ba.readShipDoc ? '／船積の書類 ' + _sumLine(ba.readShipDoc) : '') + (ba.readCancel ? '／キャンセル規定 ' + _sumLine(ba.readCancel) : '') + (ba.mailAi ? '／届いたメールを読む ' + _sumLine(ba.mailAi) : '') + (ba.mailSummary ? '／案件のまとめ ' + _sumLine(ba.mailSummary) : '') + (ba.newsAsk ? '／記事への質問 ' + _sumLine(ba.newsAsk) : '') + (ba.factCheck ? '／ファクトチェック ' + _sumLine(ba.factCheck) : '') + (ba.salesPitch ? '／営業資料の提案文 ' + _sumLine(ba.salesPitch) : '') + (ba.readOldQuote ? '／旧フォーマットの見積書 ' + _sumLine(ba.readOldQuote) : '') + (ba.docCheck ? '／書類の食い違いチェック ' + _sumLine(ba.docCheck) : '') + '</li>' +
       '<li>これまでの合計：' + _sumLine(sum.all) + '（読めた行 ' + fmtN(sum.all && sum.all.rows) + '）</li></ul>' +
       (users ? '<div class="ao-cost-sub">今月の人ごと（管理者だけに表示）</div><ul>' + users + '</ul>' : '') +
       '<p class="ao-cost-note">料金は Anthropic の公開価格から計算した目安です（失敗した回も含みます）。実際の請求は Claude Console で確認してください。</p>' + adminLink + '</details>';
@@ -140,7 +141,33 @@
   const CK_TEXT = {
     rows: ['宛先・差出人・署名・ロゴは写っていない（切り抜いた・塗った）', '表の中の会社名・人名・区間・本船名・番号は塗った', '社内の決まり・お客様やサブコンとの約束で、料金の表を送ってよいことを確認した'],
     oldquote: ['お客様の会社名・担当者名・住所・連絡先は黒く塗った（お客様は読んだあとで選び直します）', '自社の担当者名・印影・署名・電話番号・メールアドレスは塗った', '社内の決まりで、自社の過去の見積書（料金）を外部の AI に送ってよいことを確認した'],
+    doccheck: ['荷送人・荷受人などの会社名・人名・住所・電話・メール・印影・署名は黒く塗った', 'インボイスなどの単価・金額の欄は黒く塗った（金額は比べません）', '社内の決まり・お客様との約束で、この書類を外部の AI に送ってよいことを確認した'],
   };
+  // 🔍 書類チェック：同じ書式（札＋差出人のドメイン）で塗った場所を、この端末で覚えて次から先に塗る（ページごと・画像の大きさに対する割合）
+  const MASK_MEM_KEY = 'docCheckMask_v1';
+  const memAll = () => { try { return JSON.parse(localStorage.getItem(MASK_MEM_KEY) || '{}') || {}; } catch (_) { return {}; } };
+  function memApply(n) {
+    if (!_target || _target.kind !== 'doccheck' || !_target.memKey || !_ed || !_raw) return false;
+    const m = memAll()[_target.memKey], list = m && m.pages && m.pages[n];
+    if (!Array.isArray(list) || !list.length || _ed.blacks.length) return false;
+    const W = _raw.width, H = _raw.height;
+    _ed.blacks = list.map((r) => ({ x: Math.round(r[0] * W), y: Math.round(r[1] * H), w: Math.round(r[2] * W), h: Math.round(r[3] * H) })).filter((r) => r.w > 0 && r.h > 0);
+    _target.memUsed = true;
+    compose();
+    return true;
+  }
+  function memSave() {
+    if (!_target || _target.kind !== 'doccheck' || !_target.memKey) return;
+    const pages = {};
+    const put = (n, raw, ed) => { if (!raw || !ed || !ed.blacks.length) return; pages[n] = ed.blacks.slice(0, 60).map((r) => [r.x / raw.width, r.y / raw.height, r.w / raw.width, r.h / raw.height].map((v) => Math.round(v * 10000) / 10000)); };
+    if (_pdf) Object.keys(_pages).forEach((n) => put(n, _pages[n].raw, _pages[n].ed)); else put(1, _raw, _ed);
+    try {
+      const all = memAll();
+      if (Object.keys(pages).length) all[_target.memKey] = { pages, at: Date.now() }; else delete all[_target.memKey];
+      const ks = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0)); ks.slice(80).forEach((k) => delete all[k]);   // 80 書式まで
+      localStorage.setItem(MASK_MEM_KEY, JSON.stringify(all));
+    } catch (_) { /* 覚えられなくても送れる */ }
+  }
   // ---------- 画面 ----------
   function ensureModal() {
     if ($('aoModal')) return;
@@ -152,7 +179,7 @@
         '<p class="ao-sub" id="aoSub"></p>' +
         '<div class="ao-banner" id="aoBanner" hidden></div>' +
         '<div id="aoCost"></div>' +
-        '<div class="ao-pick" id="aoPick"><button type="button" class="ao-primary" data-ao="pick">画像・PDF を選ぶ</button><span>写真・スキャン・文字の無い PDF（開いて確かめたページをまとめて読みます）</span></div>' +
+        '<div class="ao-pick" id="aoPick"><button type="button" class="ao-primary" data-ao="pick">画像・PDF を選ぶ</button><span>写真・スキャン・文字の無い PDF（開いて確かめたページをまとめて読みます）<span class="fdrop-tip">この窓にドラッグ&ドロップしても読み込めます</span></span></div>' +
         '<div class="ao-edit" id="aoEdit" hidden>' +
           '<div class="ao-tools" role="toolbar" aria-label="画像の加工">' +
             '<button type="button" class="ao-tool" data-ao="tool" data-t="crop" aria-pressed="true">✂️ 表だけ切り抜く</button>' +
@@ -208,26 +235,33 @@
   async function open(canon, opts) {
     ensureModal();
     _canon = String(canon || '').trim();
-    const kind = opts && (opts.target === 'remarks' || opts.target === 'oldquote') ? opts.target : '';
-    _target = kind ? { kind, onResult: opts.onResult, hints: opts.hints || null } : null;   // hints＝旧見積の読み取りルール（AI に渡す）
-    $('aoTitle').textContent = kind === 'remarks' ? '📷 画像からリマーク（条件）を AI で読む' : kind === 'oldquote' ? '📄 旧フォーマットの見積書を AI で読む' : '📷 画像を AI で読む';
-    $('aoSub').textContent = kind === 'remarks'
+    const kind = opts && (opts.target === 'remarks' || opts.target === 'oldquote' || opts.target === 'doccheck') ? opts.target : '';
+    if (_target && _target.kind === 'doccheck' && typeof _target.onCancel === 'function' && !_target.done) { const f = _target.onCancel; _target.done = true; f(); }
+    _target = kind ? { kind, onResult: opts.onResult, onCancel: opts.onCancel, memKey: opts.memKey || '', hints: opts.hints || null } : null;   // hints＝旧見積の読み取りルール（AI に渡す）
+    $('aoTitle').textContent = kind === 'remarks' ? '📷 画像からリマーク（条件）を AI で読む' : kind === 'oldquote' ? '📄 旧フォーマットの見積書を AI で読む' : kind === 'doccheck' ? '🔍 書類を AI で読む前に黒く塗る' + (opts.title ? '：' + opts.title : '') : '📷 画像を AI で読む';
+    $('aoSub').textContent = kind === 'doccheck'
+      ? '画像・スキャンの書類は、アプリが中の文字を読めないため、名前を自動では伏せられません。会社名・住所・連絡先・印影・金額を「⬛ 黒く塗る」で囲んでから送ってください（品名・数量・重量・コンテナ番号などは塗らずに残します・' + OLDQ_MAX + ' ページまで）。塗った場所は同じ書式の次の書類で先に塗ります。'
+      : kind === 'remarks'
       ? '条件・免責事項が書かれた部分だけを切り抜き、会社名などを黒く塗ってから送ります。読んだ結果は確認画面で選んでからリマーク欄に入れます。'
       : kind === 'oldquote'
         ? '以前の書式で作った御見積書（PDF・写真）を読み、新しい見積に移します。お客様名・担当者名など、隠したい所を黒く塗ってから送ってください（ページ全体のまま送れます・' + OLDQ_MAX + ' ページまで）。読んだ結果は確かめてから入れます。'
         : (_canon ? '「' + _canon + '」の明細グループに取り込みます。' : '') + '見積の表の部分だけを切り抜き、会社名などを黒く塗ってから送ります。読んだ結果はいつもの確認画面で確かめてから挿入します。';
-    const ck = CK_TEXT[kind === 'oldquote' ? 'oldquote' : 'rows'];
+    const ck = CK_TEXT[kind === 'oldquote' || kind === 'doccheck' ? kind : 'rows'];
     document.querySelectorAll('#aoModal .ao-ck-t').forEach((el, i) => { el.textContent = ck[i] || ''; });
     resetAll();
-    if (kind === 'oldquote') { _tool = 'black'; syncTools(); }
+    if (kind === 'oldquote' || kind === 'doccheck') { _tool = 'black'; syncTools(); }
     syncOqMode();   // 頭書きもルートも読むので、切り抜かずに塗るところから
     $('aoModal').classList.add('open');
     const st = await loadStatus(false);
     renderBanner(st);
     syncSend();
     renderCost(false);
+    if (kind === 'doccheck' && opts.file) await loadFile(opts.file);
   }
-  function close() { $('aoModal')?.classList.remove('open'); resetAll(); }
+  function close() {
+    $('aoModal')?.classList.remove('open'); resetAll();
+    if (_target && _target.kind === 'doccheck' && !_target.done) { _target.done = true; if (typeof _target.onCancel === 'function') _target.onCancel(); }
+  }
   function resetAll() {
     _work = null; _raw = null; _ed = null; _hist = []; _pdf = null; _page = 1; _pages = {}; _send = {}; _zoom = 1; _tool = 'crop';
     if ($('aoEdit')) { $('aoEdit').hidden = true; $('aoPick').hidden = false; $('aoSend').disabled = true; }
@@ -318,6 +352,9 @@
     const f = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    return loadFile(f);
+  }
+  async function loadFile(f) {
     // 別のファイルにしたら、確認のチェックはやり直してもらう（同じファイルの中では、ページを移っても・塗り足しても消さない）
     document.querySelectorAll('#aoModal .ao-ck').forEach((c) => { c.checked = false; });
     _send = {}; _zoom = 1;
@@ -332,6 +369,7 @@
         _pdf = null; _pages = {};
         const img = await loadImg(f);
         setWork(fit(img, img.naturalWidth || img.width, img.naturalHeight || img.height), { image: true });
+        memApply(1);
       } else { toast('画像（JPEG・PNG など）か PDF を選んでください', 'warn'); }
     } catch (err) { toast('⚠️ ファイルを開けませんでした', 'warn'); }
   }
@@ -366,6 +404,7 @@
     } catch (_) { /* 文字が読めなくても手で塗れる */ }
     _page = n;
     setWork(c, { auto, text });
+    memApply(n);
   }
   // 長辺を MAX_SIDE 以下にして描き直す（ここで元のファイルの中の隠れた情報も落ちる）
   function fit(src, w, h) {
@@ -687,6 +726,16 @@
   }
   async function send() {
     const btn = $('aoSend'); if (!btn || btn.disabled || !_work) return;
+    if (_target && _target.kind === 'doccheck') {
+      keepPage(); const pages = sendPages(); if (!pages.length) return;
+      if (pages.length > OLDQ_MAX) { toast('⚠️ 一度に送れるのは ' + OLDQ_MAX + ' ページまでです。「このページを送る」を外して ' + OLDQ_MAX + ' ページ以下にしてください', 'warn', 6000); return; }
+      const images = pages.map((n) => { const cv = _pdf ? (_pages[n] && _pages[n].work) : _work; return cv ? { image: cv.toDataURL('image/jpeg', JPEG_Q).split(',')[1], mediaType: 'image/jpeg' } : null; }).filter(Boolean);
+      memSave();
+      const cb = _target.onResult; _target.done = true;
+      close();
+      if (typeof cb === 'function') cb({ images });
+      return;
+    }
     if (_target && _target.kind === 'oldquote') { keepPage(); const pages = sendPages(); if (!pages.length) return; return sendOldQuote(btn, pages); }
     if (_target && _target.kind === 'remarks') {
       keepPage();
@@ -750,6 +799,13 @@
   }
 
   window.aiOcrOpen = open;
+  window.aiOcrLoadFile = (f) => { if ($('aoModal')?.classList.contains('open') && f) return loadFile(f); };
+  // PDF・画像をこの窓にドラッグ&ドロップしても読み込む（js/file-drop.js）。書類のチェック（doccheck）は読む書類が決まっているので受けない
+  (window.fileDropZones = window.fileDropZones || []).push({
+    sel: '#aoModal.open', box: '.ao-box', kinds: ['pdf', 'image'], label: 'ここに PDF・画像を落とすと読み込みます',
+    ok: () => !(_target && _target.kind === 'doccheck') && !($('aoSend') && $('aoSend').dataset.busy),
+    onFile: (f) => loadFile(f),
+  });
   window.aiOcrClose = close;
   window.aiOcrStatus = loadStatus;
   window.aiOcrPost = post;

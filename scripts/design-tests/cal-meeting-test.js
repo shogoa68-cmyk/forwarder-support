@@ -75,6 +75,11 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('一覧の会社の札を押すと、その会社のマスター詳細を開く（代理店）',await p.evaluate(()=>JSON.stringify(window.__jump[0])===JSON.stringify(['agent','ZZ Agent',true])),await p.evaluate(()=>window.__jump));
  ok('一覧で見つからないときは詳細だけ開く',await p.evaluate(()=>window.__jump.some(x=>x[0]==='detail'&&x[1]==='agent'&&x[2]==='ZZ Agent')),null);
  await p.evaluate(()=>{window.__jump=[];const b=[...document.querySelectorAll('.cal-bar--meeting')].find(x=>/新しい航路/.test(x.textContent));b.click();});await p.waitForTimeout(150);
+ ok('カレンダーの面談を押すと、まず見るだけの小窓（編集の窓は開かない）',await p.evaluate(()=>{const v=document.getElementById('calMeetView');return !!v&&v.classList.contains('open')&&/新しい航路のご相談/.test(v.textContent)&&!document.getElementById('calMeetModal').classList.contains('open');}),null);
+ ok('小窓に［📄 商談の準備］［編集］',await p.evaluate(()=>{const v=document.getElementById('calMeetView');return !!v.querySelector('.cmt-prep[data-n="△△物産"]')&&!!v.querySelector('.cmt-edit');}),null);
+ if(process.env.SHOT){const b=await p.evaluate(()=>{const r=document.querySelector('#calMeetView .cal-modal-box').getBoundingClientRect();return {x:r.left,y:r.top,width:r.width,height:r.height};});await p.screenshot({path:process.env.SHOT.replace(/\.png$/,'')+'-見るだけ.png',clip:b});}
+ await p.click('#calMeetView .cmt-edit');await p.waitForTimeout(150);
+ ok('小窓の［編集］で小窓が閉じて編集の窓',await p.evaluate(()=>!document.getElementById('calMeetView').classList.contains('open')&&document.getElementById('calMeetModal').classList.contains('open')),null);
  await p.evaluate(()=>{const b=[...document.querySelectorAll('#cmtMs .cmt-chip-name')].find(x=>/△△物産/.test(x.textContent));b.click();});await p.waitForTimeout(150);
  ok('予定の窓の会社名を押しても開く（窓は閉じる）',await p.evaluate(()=>window.__jump[0]&&window.__jump[0][0]==='customer'&&window.__jump[0][1]==='△△物産'&&!document.getElementById('calMeetModal').classList.contains('open')),await p.evaluate(()=>window.__jump));
  await p.evaluate(()=>{window.__jump=[];window.CalMeet.edit(window.__T.calendar_meetings.find(x=>x.title==='新しい航路のご相談').id);});await p.waitForTimeout(150);
@@ -82,6 +87,17 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>{document.querySelector('#cmtMs .cmt-chip-name').click();});await p.waitForTimeout(150);
  ok('入力中は開かずに知らせる（書いた内容を消さない）',await p.evaluate(()=>!window.__jump.length&&document.getElementById('calMeetModal').classList.contains('open')&&document.getElementById('cmtNote').value==='書きかけ'),null);
  await p.evaluate(()=>{if(window.modalGuard)window.modalGuard.reset(document.getElementById('calMeetModal'));window.CalMeet.close();});
+ // お客様カードへの近道
+ ok('お客様とつないだ予定に［🪪 お客様カード］（代理店には出さない）',await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/新しい航路/.test(x.textContent));const bs=it?[...it.querySelectorAll('.cmt-card')]:[];return bs.length===1&&bs[0].dataset.n==='△△物産'&&/お客様カード/.test(bs[0].textContent);}),null);
+ await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/新しい航路/.test(x.textContent));it.querySelector('.cmt-card').click();});await p.waitForTimeout(400);
+ ok('押すとそのお客様のお客様カードが開く',await p.evaluate(()=>{const o=document.querySelector('.ccd-overlay');return !!o&&!o.hidden&&getComputedStyle(o).display!=='none'&&/△△物産/.test(o.textContent);}),null);
+ if(process.env.SHOT){await p.screenshot({path:process.env.SHOT.replace(/\.png$/,'')+'-お客様カード.png'});}
+ await p.evaluate(()=>{if(window.customerCardClose)window.customerCardClose();});await p.waitForTimeout(150);
+ await p.evaluate(()=>window.CalMeet.edit(window.__T.calendar_meetings.find(x=>x.title==='新しい航路のご相談').id));await p.waitForTimeout(150);
+ ok('窓：お客様の札の横に 🪪（代理店には無し）',await p.evaluate(()=>document.querySelectorAll('#cmtMs .cmt-chip-card').length===1),null);
+ await p.evaluate(()=>document.querySelector('#cmtMs .cmt-chip-card').click());await p.waitForTimeout(400);
+ ok('窓の 🪪 を押すと窓を閉じてお客様カードを開く',await p.evaluate(()=>{const o=document.querySelector('.ccd-overlay');return !document.getElementById('calMeetModal').classList.contains('open')&&!!o&&!o.hidden&&/△△物産/.test(o.textContent);}),null);
+ await p.evaluate(()=>{if(window.customerCardClose)window.customerCardClose();});await p.waitForTimeout(150);
  // 訪問：住所のカード
  ok('訪問の予定は、つないだ会社の住所をカードで出す（押すと地図アプリの道案内）',await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/定例のごあいさつ/.test(x.textContent));const a=it&&it.querySelector('.cmt-addr-main');return !!a&&/東京都港区芝浦1-2-3/.test(a.textContent)&&/△△物産/.test(a.textContent)&&a.href.startsWith('https://www.google.com/maps/dir/?api=1&destination=')&&decodeURIComponent(a.href).includes('東京都港区芝浦1-2-3')&&a.target==='_blank';}),null);
  ok('オンラインの予定には住所のカードを出さない',await p.evaluate(()=>{const it=[...document.querySelectorAll('#calMeetingListWrap .cmt-item')].find(x=>/新しい航路/.test(x.textContent));return !!it&&!it.querySelector('.cmt-addr-main,.cmt-addr-none');}),null);
@@ -91,7 +107,7 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  ok('窓：「訪問」を選ぶとその場で住所のカード（住所のある会社だけ）',await p.evaluate(()=>{const e=document.getElementById('cmtAddr');return !e.hidden&&e.querySelectorAll('.cmt-addr-main').length===1&&/芝浦/.test(e.textContent)&&!/ZZ Agent<\/b>/.test(e.innerHTML);}),null);
  if(process.env.SHOT){const b=await p.evaluate(()=>{const r=document.querySelector('#calMeetModal .cal-modal-box').getBoundingClientRect();return {x:r.left,y:r.top,width:r.width,height:Math.min(r.height,innerHeight-r.top)};});await p.screenshot({path:process.env.SHOT.replace(/\.png$/,'')+'-訪問の住所.png',clip:b});}
  await p.fill('#cmtPlace','');
- await p.evaluate(()=>{const b=[...document.querySelectorAll('#cmtMs .cmt-x')].find(x=>/△△物産/.test(x.getAttribute('aria-label')));b.click();});await p.waitForTimeout(100);
+ await p.evaluate(()=>{const b=[...document.querySelectorAll('#cmtMs .cmt-x[data-cmt="msrm"]')].find(x=>/△△物産/.test(x.getAttribute('aria-label')));b.click();});await p.waitForTimeout(100);
  ok('住所のある会社を外すと「住所がありません」の案内',await p.evaluate(()=>/住所がありません/.test(document.getElementById('cmtAddr').textContent)),null);
  await p.fill('#cmtPlace','横浜市中区1-1');await p.waitForTimeout(100);
  ok('マスターに住所が無いときは「場所」の欄の住所でカード',await p.evaluate(()=>{const a=document.querySelector('#cmtAddr .cmt-addr-main');return !!a&&decodeURIComponent(a.href).includes('横浜市中区1-1');}),null);
@@ -106,7 +122,9 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
   ok('予定のある日を押すと小窓（その日の予定＋この日に追加 3 種類）',qa&&/新しい航路のご相談/.test(qa.t)&&qa.adds.length===3&&/面談/.test(qa.adds[0])&&/休業日/.test(qa.adds[1])&&/サーチャージ/.test(qa.adds[2]),qa);
   if(process.env.SHOT){await p.screenshot({path:process.env.SHOT.replace(/\.png$/,'')+'-日付を押した.png'});}
   await p.click('#calQuickAdd .cal-qa-ev');await p.waitForTimeout(200);
-  ok('小窓の予定を押すとその予定が開く',await p.evaluate(()=>!document.getElementById('calQuickAdd')&&/直す/.test(document.getElementById('cmtTitle').textContent)),null);
+  ok('小窓の予定を押すと、その予定の見るだけの小窓',await p.evaluate(()=>!document.getElementById('calQuickAdd')&&document.getElementById('calMeetView').classList.contains('open')),null);
+  await p.click('#calMeetView .cmt-edit');await p.waitForTimeout(200);
+  ok('［編集］でその予定が開く',await p.evaluate(()=>/直す/.test(document.getElementById('cmtTitle').textContent)&&document.getElementById('calMeetModal').classList.contains('open')),null);
   await p.evaluate(()=>window.CalMeet.close());
   await p.click('#calGridWrap .cal-day[data-date="'+d5+'"]',{position:{x:8,y:60}});await p.waitForTimeout(150);
   ok('予定の無い日は「予定はありません」',await p.evaluate(()=>/予定はありません/.test(document.getElementById('calQuickAdd').textContent)),null);
@@ -137,7 +155,8 @@ let fail=0,pass=0;const ok=(n,c,x)=>{if(!c)fail++;else pass++;console.log((c?'PA
  await p.evaluate(()=>calSetType(''));await p.waitForTimeout(150);
  // 帯を押して直す
  await p.evaluate(()=>{const b=[...document.querySelectorAll('.cal-bar--meeting')].find(x=>/新しい航路/.test(x.textContent));if(b)b.click();});await p.waitForTimeout(200);
- ok('帯を押すと「直す」の窓（中身が入っている・削除ボタン・記録のボタン 2 社分）',await p.evaluate(()=>/直す/.test(document.getElementById('cmtTitle').textContent)&&document.getElementById('cmtAtt').value==='山田・佐藤'&&!document.getElementById('cmtDel').hidden&&document.querySelectorAll('#cmtRecs .cmt-rec').length===2),null);
+ await p.click('#calMeetView .cmt-edit');await p.waitForTimeout(200);
+ ok('帯→小窓の［編集］で「直す」の窓（中身が入っている・削除ボタン・記録のボタン 2 社分）',await p.evaluate(()=>/直す/.test(document.getElementById('cmtTitle').textContent)&&document.getElementById('cmtAtt').value==='山田・佐藤'&&!document.getElementById('cmtDel').hidden&&document.querySelectorAll('#cmtRecs .cmt-rec').length===2),null);
  await p.evaluate(()=>window.CalMeet.close());
  // マスター詳細のニュースタブ
  const mount=(f,nm)=>p.evaluate(async([f,nm])=>{let el=document.getElementById('tPanel');if(el)el.remove();el=document.createElement('div');el.id='tPanel';el.style.cssText='max-width:620px;margin:20px;background:#fff;padding:12px';document.body.prepend(el);await window.mnMountPanel(el,f,nm,()=>{});await new Promise(r=>setTimeout(r,400));},[f,nm]);

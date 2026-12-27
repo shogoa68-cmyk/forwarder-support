@@ -146,10 +146,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const j2 = await p.evaluate(() => window.__db.ops_jobs.find(j => j.id === 'J2').data.st);
   const j2d = j2 && j2.s.find(x => /本船出港/.test(x.l));
   ok('見積とつながらないスポットの進行も、基幹 ID の追跡で自動チェック', !!j2d && j2d.d && /09:15/.test(j2d.src), j2d);
-  // ---- 見積の案件：ID を入れる ----
+  // ---- 見積の案件：ID を入れる（Design 63：番号の欄は［📇 案件の情報］タブ）----
   const setId = (sel, v) => p.evaluate(([sel, v]) => { const i = document.querySelector(sel); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);
   // 形のチェック・向きのチェック
-  await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(400);
+  await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(400); await p.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await p.waitForTimeout(200);
   await setId('#opmModal .oid-in[data-oid-n="1"]', 'EXP26113'); await p.waitForTimeout(500);
   await setId('#opmModal .oid-in[data-oid-n="1"]', 'EXP2613303-00'); await p.waitForTimeout(500);
   await setId('#opmModal .oid-in[data-oid-n="1"]', 'IMP2611303-05'); await p.waitForTimeout(500);
@@ -163,7 +163,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('REF# が空のまま手がかりを保存できる（REF# は空のまま）', nk.keys['1'] && nk.keys['1'].bk === 'NRBK001' && nk.ref === '' && nk.v === 'NRBK001', nk);
   if (process.env.NRSHOT) { await p.evaluate(() => { const d = document.querySelector('#opmModal details.opm-more'); if (d) d.open = true; document.querySelectorAll('.toast,[class*=toast]').forEach(t => { t.style.display = 'none'; }); document.querySelector('#opmModal .oid-sec').scrollIntoView({ block: 'center' }); }); await p.waitForTimeout(300); await p.screenshot({ path: process.env.NRSHOT }); }
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
-  await p.evaluate(() => window.opsOpen('B9')); await p.waitForTimeout(500);
+  await p.evaluate(() => window.opsOpen('B9')); await p.waitForTimeout(500); await p.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await p.waitForTimeout(200);
   const sec = await p.evaluate(() => { const s = document.querySelector('#opmModal .oid-sec'); return s ? { n: s.querySelectorAll('.oid-in').length, t: s.textContent } : null; });
   ok('チェックリストに「🆔 基幹 ID・サイバーポート」の欄（片道は 1 つ）', !!sec && sec.n === 1, sec);
   await setId('#opmModal .oid-in[data-oid-n="1"]', ' exp2611303ー00 '); await p.waitForTimeout(800);
@@ -183,13 +183,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('入力の型：月が 13 などのときは案内で知らせる', /月（01〜12）/.test(mk.hint2), mk.hint2);
   // 重複
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
-  await p.evaluate(() => window.opsOpen('B5')); await p.waitForTimeout(400);
+  await p.evaluate(() => window.opsOpen('B5')); await p.waitForTimeout(400); await p.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await p.waitForTimeout(200);
   await setId('#opmModal .oid-in[data-oid-n="1"]', 'EXP2611303-00'); await p.waitForTimeout(600);
   const f5 = await p.evaluate(() => window.__db.quote_presets.find(r => r.id === 'B5').data.fields['qf-core-ref'] || '');
   ok('ほかの案件と同じ ID は保存しない', f5 === '', f5);
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   // 往復は 2 つ
-  await p.evaluate(() => window.opsOpen('B6')); await p.waitForTimeout(400);
+  await p.evaluate(() => window.opsOpen('B6')); await p.waitForTimeout(400); await p.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await p.waitForTimeout(200);
   const legs = await p.evaluate(() => [...document.querySelectorAll('#opmModal .oid-l')].map(x => x.textContent));
   ok('往復の案件は往路（輸出）・復路（輸入）の 2 つの欄', legs.length === 2 && /往路輸出/.test(legs[0]) && /復路輸入/.test(legs[1]), legs);
   await setId('#opmModal .oid-in[data-oid-n="2"]', 'IMP2611411-01'); await p.waitForTimeout(600);
@@ -197,7 +197,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('復路の ID は qf-core-ref2 に保存', f6['qf-core-ref2'] === 'IMP2611411-01' && !f6['qf-core-ref'], f6['qf-core-ref2']);
   await click(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(200);
   // ---- サイバーポートで確認 → 追いかける ----
-  await p.evaluate(() => window.opsOpen('B9')); await p.waitForTimeout(400);
+  await p.evaluate(() => window.opsOpen('B9')); await p.waitForTimeout(400); await p.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await p.waitForTimeout(200);
   // 手がかりはアプリに保存する（自分で入れたブッキング番号）
   await setId('#opmModal .oid-k[data-k="bk"]', ' ngosj0416 2965 '); await p.waitForTimeout(700);
   const ck = await p.evaluate(() => JSON.parse(window.__db.quote_presets.find(r => r.id === 'B9').data.fields['qf-cp-keys'] || '{}'));
@@ -205,7 +205,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await setId('#opmModal .oid-k[data-k="ctn"]', 'ABC123'); await p.waitForTimeout(500);
   const ck2 = await p.evaluate(() => JSON.parse(window.__db.quote_presets.find(r => r.id === 'B9').data.fields['qf-cp-keys'] || '{}'));
   ok('形の違うコンテナ番号は保存しない', !ck2['1'].ctn, ck2);
-  await p.evaluate(() => window.opsOpen('B9')); await p.waitForTimeout(300);
+  await p.evaluate(() => window.opsOpen('B9')); await p.waitForTimeout(300); await p.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await p.waitForTimeout(200);
   await click(p, '#opmModal [data-oid="check"]'); await p.waitForTimeout(800);
   const bkv = await p.evaluate(() => (document.querySelector('#opmModal .oid-pane [data-k="bk"]') || {}).value);
   ok('確認の欄にはアプリに保存したブッキング番号が入る', bkv === 'NGOSJ04162965', bkv);
@@ -281,7 +281,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('追いかけ中に手がかりを直すと、名簿の手がかりもそろう', !!w2 && w2.booking_no === 'NGOSJ04169999', w2 && w2.booking_no);
   const st9b = await p.evaluate(() => (document.querySelector('#opmModal .oid-st') || {}).textContent || '');
   ok('登録後は「🛰 追跡中」', /追跡中/.test(st9b), st9b);
+  await p.evaluate(() => document.querySelector('#opmTabs [data-v="work"]').click()); await p.waitForTimeout(200);
   ok('「サイバーポートで追跡中」の案内が出る', await p.evaluate(() => !!document.querySelector('#opmModal .opm-auto')));
+  await p.evaluate(() => document.querySelector('#opmTabs [data-v="info"]').click()); await p.waitForTimeout(200);
   // ---- 🔎 船会社のトラッキング・本船の動静への近道 ----
   const trk = await p.evaluate(() => { const x = document.querySelector('#opmModal .oid-trk'); return x ? { t: x.textContent, a: [...x.querySelectorAll('a')].map(a => ({ h: a.href, t: a.textContent, c: a.getAttribute('data-cg-copy'), tg: a.target })) } : null; });
   ok('コンテナ番号の頭文字（MSCU）から船会社を推測し、近道を出す', !!trk && /MSC/.test(trk.t) && /頭文字から推測/.test(trk.t), trk && trk.t);
@@ -315,7 +317,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const o9 = await ops(p, 'B9'), d9 = o9 && o9.s.find(x => /本船出港/.test(x.l));
   ok('取引名（基幹 ID）で結び付けた追跡の実績で、案件の「本船出港」に自動チェック', !!d9 && d9.d && /07:40/.test(d9.src), d9);
   // 見つからない番号
-  await p.evaluate(() => window.opsOpen('B5')); await p.waitForTimeout(400);
+  await p.evaluate(() => window.opsOpen('B5')); await p.waitForTimeout(400); await p.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await p.waitForTimeout(200);
   await setId('#opmModal .oid-in[data-oid-n="1"]', 'IMP2611999-00'); await p.waitForTimeout(700);
   await click(p, '#opmModal [data-oid="check"]'); await p.waitForTimeout(600);
   const err = await p.evaluate(() => (document.querySelector('#opmModal .oid-pane.is-err') || {}).textContent || '');
@@ -357,7 +359,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   {
     const r = await open({ nowatch: true });
     await r.p.evaluate(() => window.opsAutoSync()); await r.p.waitForTimeout(600);
-    await r.p.evaluate(() => window.opsOpen('B9')); await r.p.waitForTimeout(500);
+    await r.p.evaluate(() => window.opsOpen('B9')); await r.p.waitForTimeout(500); await r.p.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await r.p.waitForTimeout(200);
     const t = await r.p.evaluate(() => (document.querySelector('#opmModal .oid-sec') || {}).textContent || '');
     ok('名簿の表が無いときは案内を出す（壊れない）', /cp-watch\.sql/.test(t), t.slice(0, 120));
     ok('（表なし）ページのエラーなし', r.errs.length === 0, r.errs);
@@ -366,7 +368,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // ---- メンバー（承認制）は申請になる ----
   {
     const r = await open({ role: 'member' });
-    await r.p.evaluate(() => window.opsOpen('B1')); await r.p.waitForTimeout(400);
+    await r.p.evaluate(() => window.opsOpen('B1')); await r.p.waitForTimeout(400); await r.p.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await r.p.waitForTimeout(200);
     await r.p.evaluate(() => { const i = document.querySelector('#opmModal .oid-in'); i.value = 'EXP2611399-00'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await r.p.waitForTimeout(700);
     await r.p.evaluate(() => { const i = document.querySelector('#opmModal .oid-k[data-k="cr"]'); i.value = 'NEW LINE'; i.dispatchEvent(new Event('change', { bubbles: true })); }); await r.p.waitForTimeout(700);
     const mk = await r.p.evaluate(() => (document.querySelector('#opmModal .oid-cr-mark') || {}).textContent || '');
@@ -408,8 +410,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('メールから：引用の部分（> …）の番号は読まない', (await F('B7', 'qf-core-ref')) === '');
     ok('メールから：受注でない見積には入れない', (await F('B3', 'qf-core-ref')) === '');
     ok('メールから：入れた数を返す（3 か所）', n === 3, n);
-    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(500);
-    ok('畳んだ「基幹 ID・手がかり…」の見出しにも「🤖 メールから読んだ REF#・確認待ち」', /メールから読んだ REF#/.test(await P.evaluate(() => (document.querySelector('#opmModal details.opm-more > summary') || {}).textContent || '')));
+    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(500); await P.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await P.waitForTimeout(200);
+    ok('［情報］タブに 🤖・番号の欄の見出しに「🤖 メールから読んだ REF#・確認待ち」（Design 63）', await P.evaluate(() => !!document.querySelector('#opmTabs [data-v="info"] .opm-tab-ai')) && /メールから読んだ REF#/.test(await P.evaluate(() => (document.querySelector('#opmModal .opm-ibox-ids > h4') || {}).textContent || '')));
     await P.evaluate(() => { const d = document.querySelector('#opmModal details.opm-more'); if (d && !d.open) d.querySelector('summary').click(); }); await P.waitForTimeout(300);
     const ai = await P.evaluate(() => (document.querySelector('#opmModal .oid-ai') || {}).textContent || '');
     ok('チェックリストの基幹 ID の欄に「🤖 チャットから送ったメール（自分）から読みました」［✓ 確かめた］［元に戻す］', /🤖 チャットから送ったメール（自分）から読みました/.test(ai) && /確かめた/.test(ai) && /元に戻す/.test(ai), ai);
@@ -457,8 +459,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('手がかり：ほかの案件で使っている番号・マスターに無い船会社は入れない（本船は入れる）', b9.k['1'] && !b9.k['1'].bk && !b9.k['1'].cr && b9.k['1'].vs === 'EVER GIVEN 001W', b9.k);
     ok('手がかり：だれか分からない差出人のメールからは入れない', !((await K('B7')).k['1']));
     ok('手がかり：入れた数（B1 5・B6 1・B9 1）', n === 7, n);
-    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(500);
-    ok('畳んだ見出しに「🤖 メールから読んだ手がかり・確認待ち」', /メールから読んだ手がかり/.test(await P.evaluate(() => (document.querySelector('#opmModal details.opm-more > summary') || {}).textContent || '')));
+    await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(500); await P.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await P.waitForTimeout(200);
+    ok('番号の欄の見出しに「🤖 メールから読んだ手がかり・確認待ち」', /メールから読んだ手がかり/.test(await P.evaluate(() => (document.querySelector('#opmModal .opm-ibox-ids > h4') || {}).textContent || '')));
     await P.evaluate(() => { const d = document.querySelector('#opmModal details.opm-more'); if (d && !d.open) d.querySelector('summary').click(); }); await P.waitForTimeout(300);
     const ui = await P.evaluate(() => ({ line: (document.querySelector('#opmModal .oid-kai-line') || {}).textContent || '', bots: document.querySelectorAll('#opmModal .oid-keys .oid-kai').length }));
     ok('手がかりの欄：見出しに 🤖（5 つ）と「メール（船会社 田中）から読んで入れました［✓ 確かめた］［元に戻す］」', ui.bots === 5 && /メール（船会社 田中）から読んで入れました/.test(ui.line) && /確かめた/.test(ui.line) && /元に戻す/.test(ui.line), ui);
@@ -479,7 +481,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await P.evaluate(() => window.opsKeysSync()); await P.waitForTimeout(400);
     x = await K('B1');
     ok('元に戻した値は、同じメールからもう入れない', !x.k['1'].bl && !x.k['1'].ctn && !x.k['1'].vs, x.k);
-    await P.evaluate(() => { const d = window.__db.quote_presets.find(q => q.id === 'B9'); window.opsOpen('B9'); }); await P.waitForTimeout(500);
+    await P.evaluate(() => { const d = window.__db.quote_presets.find(q => q.id === 'B9'); window.opsOpen('B9'); }); await P.waitForTimeout(500); await P.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="info"]'); if (t) t.click(); }); await P.waitForTimeout(200);
     await P.evaluate(() => { const d = document.querySelector('#opmModal details.opm-more'); if (d && !d.open) d.querySelector('summary').click(); }); await P.waitForTimeout(300);
     await P.evaluate(() => document.querySelector('#opmModal [data-oid="kaiok"]').click()); await P.waitForTimeout(700);
     x = await K('B9');

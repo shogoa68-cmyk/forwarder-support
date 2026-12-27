@@ -142,7 +142,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   // ② 作業カードで日付を入れる → 直す
   await p.evaluate(() => window.opsOpen('B20')); await p.waitForTimeout(500);
-  await p.evaluate(() => { const b = document.querySelector('#opmModal [data-opm="dltoggle"]'); b && b.click(); }); await p.waitForTimeout(300);   // 📅 予定の編集を開く
+  await p.evaluate(() => { const b = document.querySelector('#opmTabs [data-v="plan"]'); b && b.click(); }); await p.waitForTimeout(300);   // 📅 予定の編集を開く
   const setD = (v) => p.evaluate(v => { const e = [...document.querySelectorAll('#opmModal .opm-dl-d')].find(e => /ETD/.test(e.getAttribute('aria-label') || '')); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, v);
   await setD('2026-12-20'); await p.waitForTimeout(700);
   let o20 = await ops(p, 'B20'); let e20 = o20 && o20.dl.find(x => x.k === 'etd');

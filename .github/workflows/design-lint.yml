@@ -1,0 +1,35 @@
+name: Design lint
+
+# 見た目の決まり（css/ui-kit.css）の見張り役。PR で足した行の中に、決まりにない色・px の文字の大きさ・px の角の丸み・
+# 直書きの動きの長さ・新しい @keyframes があれば、その行に注意（warning）を付けて知らせる。
+# 今は知らせるだけで、PR は止めない（DESIGN_LINT_STRICT=1 にすると止める）。くわしくは DESIGN_VISION.md「値の決まり」。
+
+on:
+  pull_request:
+    paths:
+      - 'フォワーダー支援/**/*.css'
+      - 'フォワーダー支援/**/*.js'
+      - 'フォワーダー支援/**/*.html'
+      - 'scripts/design-lint.js'
+      - '.github/workflows/design-lint.yml'
+  workflow_dispatch:
+
+jobs:
+  design-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check added lines against the design rules
+        run: node scripts/design-lint.js --diff "origin/${{ github.base_ref || 'main' }}"
+
+      - name: Design health numbers
+        run: node scripts/design-lint.js --stats >> "$GITHUB_STEP_SUMMARY"

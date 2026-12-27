@@ -157,6 +157,15 @@
     // 依頼受信日も見積書の発行日にそろえる（新しい見積を作ると今日が自動で入るため、上書きする・2026-12 ユーザーの依頼）
     if (v('oqDate') && setVal('qf-received', v('oqDate'))) { const b = $('ciAutoRecv'); if (b) b.hidden = true; }
     setVal('qf-valid-until', v('oqValid'));
+    // ステータスは「提示済み」、初めて提示した日は見積書の発行日にする（もう出した見積のため・2026-12 ユーザーの依頼）。
+    // 提示の版（履歴）は記録しない（明細を入れる前で、中身が空の版になるため）。下書き中のときだけ変える
+    const fp = $('qf-first-presented');
+    if (fp && !fp.value && v('oqDate')) { const d = new Date(v('oqDate') + 'T00:00:00'); if (!isNaN(d)) { fp.value = d.toISOString(); fire(fp); } }
+    const sEl = $('qf-status');
+    if (sEl && (!sEl.value || sEl.value === '下書き中')) {
+      sEl.value = '提示済み'; sEl.dispatchEvent(new Event('change', { bubbles: true }));
+      if (typeof window.updateQuoteStatusUI === 'function') try { window.updateQuoteStatusUI(); } catch (_) {}
+    }
     // ルート・貨物（依頼の文から読むときと同じ入れ方。前提の文は社内メモへ「旧フォーマットの見積書から」として足す）
     const route = Object.assign({}, q.route || {}, { notes: [], requests: [], unclear: [] });
     if (typeof window.routeAiApply === 'function') try { window.routeAiApply(route, { quiet: true, by: 'ai' }); } catch (_) {}
@@ -165,6 +174,7 @@
     const m = $('qf-memo');
     if ((notes.length || rmk.length) && m) { const add = (notes.length ? '【旧フォーマットの見積書から】\n' + notes.join('\n') : '') + (rmk.length ? (notes.length ? '\n' : '') + '【旧フォーマットの見積書のリマーク】\n' + rmk.join('\n') : ''); m.value = m.value.trim() ? m.value.replace(/\s+$/, '') + '\n' + add : add; fire(m); if (typeof window.qmfSync === 'function') try { window.qmfSync(); } catch (_) {} }
     addTag(st.brief ? [TAG, TAG_BRIEF] : [TAG]);
+    if (typeof window.ciSync === 'function') try { window.ciSync(); } catch (_) {}   // 「⏱ 受信から…」の目安を消す（札を見て出さない）
     if (typeof window.cloudMarkDirty === 'function') window.cloudMarkDirty();
     close();
     if (st.brief) { toast('📝 頭書き・ルート' + (rmk.length ? '・リマーク（社内メモ）' : '') + 'を入れました（料金は読んでいません）。中身を確かめてから保存してください', 'success', 6000); return; }

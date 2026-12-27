@@ -114,8 +114,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const iso = n => p.evaluate(n => window.__iso(n), n);
   const stepOf = (o, re) => o.s.find(s => re.test(s.l));
   const center = (sel) => p.evaluate(sel => { const e = document.querySelector(sel); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
-  const stepSel = (re) => p.evaluate(src => { const re = new RegExp(src); const li = [...document.querySelectorAll('#opmModal .opm-step')].find(l => re.test(l.querySelector('.opm-step-l').textContent)); return li ? '#opmModal .opm-step[data-i="' + li.dataset.i + '"]' : null; }, re.source);
-  const planSel = (re) => p.evaluate(src => { const re = new RegExp(src); const b = [...document.querySelectorAll('#opmModal .opm-side .opm-plan-r')].find(b => re.test(b.querySelector('.opm-plan-l').textContent)); return b ? '#opmModal .opm-side .opm-plan-r[data-dl="' + b.dataset.dl + '"]' : null; }, re.source);
+  // Design 63：つなぐのは［📅 予定］のタブ。作業＝時間の線のカード（.opm-tlc）、予定＝右の列のチェックポイント（#opmDrawer .opm-dl-row）
+  const stepSel = (re) => p.evaluate(src => { const re = new RegExp(src); const li = [...document.querySelectorAll('#opmModal .opm-tlc')].find(l => re.test(l.querySelector('.opm-tlc-l').textContent)); return li ? '#opmModal .opm-tlc[data-i="' + li.dataset.i + '"] .opm-tlc-l' : null; }, re.source);
+  const planSel = (re) => p.evaluate(src => { const re = new RegExp(src); const b = [...document.querySelectorAll('#opmDrawer .opm-dl-row[data-dl]')].find(b => re.test(b.querySelector('.opm-dl-l').textContent)); return b ? '#opmDrawer .opm-dl-row[data-dl="' + b.dataset.dl + '"] .opm-dl-l' : null; }, re.source);
+  const workSel = (re) => p.evaluate(src => { const re = new RegExp(src); const li = [...document.querySelectorAll('#opmModal .opm-step')].find(l => re.test(l.querySelector('.opm-step-l').textContent)); return li ? '#opmModal .opm-step[data-i="' + li.dataset.i + '"]' : null; }, re.source);
   async function drag(from, to, peek) {
     const a = await center(from), z = await center(to);
     if (!a || !z) return null;
@@ -128,7 +130,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
   if (W <= 600) {
-    const side = await p.evaluate(() => { const s = document.querySelector('#opmModal .opm-side .opm-plan'); return !!(s && s.getClientRects().length); });
+    await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(300);
+    const side = await p.evaluate(() => { const s = document.querySelector('#opmDrawer .opm-dl-list'); return !!(s && s.getClientRects().length); });
     const ps = side ? await planSel(/SI カット/) : null, ss = await stepSel(/B\/L/);
     if (ps && ss) await drag(ps, ss);
     const o = await ops(p, 'B1');
@@ -137,25 +140,26 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await b.close(); srv.close(); console.log(fails ? `\n${fails} FAIL` : '\nALL PASS'); process.exit(fails ? 1 : 0);
   }
   // 予定に日付を入れる（CY カット＝5 日後）
-  await click(p, '#opmModal [data-opm="dltoggle"]'); await p.waitForTimeout(300);
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(300);
   const d5 = await iso(5);
   const cyIdx = await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-dl-row')].findIndex(r => /^CY カット/.test(r.querySelector('.opm-dl-l').textContent)));
   await setv('#opmModal .opm-dl-d[data-i="' + cyIdx + '"]', d5); await p.waitForTimeout(600);
   await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(300);   // 最後に予定を見ていたので予定のタブで開くが、念のため
   let o = await ops(p, 'B1');
   const cy = o.dl.find(d => d.k === 'cy_cut'), si = o.dl.find(d => d.k === 'si_cut');
   ok('はじめは「輸出通関」はどの予定ともつながっていない', !stepOf(o, /輸出通関/).dk, stepOf(o, /輸出通関/));
 
   // ① 作業（⠿）→ 予定
   const ord00 = JSON.stringify(o.s.map(s => s.l));
-  let seen = await drag((await stepSel(/輸出通関/)) + ' .opm-grip', await planSel(/CY カット/), true);
+  let seen = await drag(await stepSel(/輸出通関/), await planSel(/CY カット/), true);
   ok('運んでいる間：影の札・落とす先の青い枠・予定の箱の点線が出る', seen && seen.ghost && seen.tgt && seen.zone, seen);
   ok('落とす前に「CY カット につなぎます・期限も M/D」と教える', seen && /CY カット/.test(seen.tip) && /につなぎます/.test(seen.tip) && /期限/.test(seen.tip), seen);
   o = await ops(p, 'B1');
   ok('作業 → 予定：落とすとつながり、作業の期限が予定の日付になる', stepOf(o, /輸出通関/).dk === cy.id && stepOf(o, /輸出通関/).due === d5, stepOf(o, /輸出通関/));
   ok('影の札・説明は片づく', await p.evaluate(() => !document.querySelector('.opm-lk-ghost') && !document.querySelector('.opm-lk-tip') && !document.body.classList.contains('opm-lk-dragging')));
   ok('［元に戻す］の帯が出る', await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-lk-undo'); return !!b && !b.hidden && /輸出通関/.test(b.textContent) && /CY カット/.test(b.textContent); }));
-  ok('つながった作業が黄色く光る', await p.evaluate(() => document.querySelectorAll('#opmModal .opm-step.is-lk-hi').length >= 2 && !!document.querySelector('#opmModal .opm-plan-r.is-lk-hi')));
+  ok('つながった作業が黄色く光る', await p.evaluate(() => document.querySelectorAll('#opmModal .opm-tlc.is-lk-hi').length >= 2 && !!document.querySelector('#opmDrawer .opm-dl-row.is-lk-hi')));
   ok('並べ替えは起きていない（つなぐだけ）', JSON.stringify(o.s.map(s => s.l)) === ord00, o.s.map(s => s.l));
   await click(p, '#opmModal .opm-lk-undo-b'); await p.waitForTimeout(600);
   o = await ops(p, 'B1');
@@ -167,13 +171,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('予定 → 作業：運んでいる間に作業の行が青く・説明が出る', seen && seen.tgt && /SI カット/.test(seen.tip), seen);
   o = await ops(p, 'B1');
   ok('予定 → 作業：落とすとつながる', stepOf(o, /B\/L/).dk === si.id, stepOf(o, /B\/L/));
-  ok('運んだあとに予定の行のクリック（その場所へ移る）は起きない', await p.evaluate(() => !document.querySelector('#opmModal .opm-drawer:not([hidden]) .opm-dl-body')));
+  ok('運んだあとも予定のタブのまま（ほかへ移らない）', await p.evaluate(() => document.querySelector('#opmTabs .opm-tab.is-on').dataset.v === 'plan'));
 
   // ③ 期限で自動に並ぶ作業（📅）も、つなぐためにつかめる：CY カットにつながったバンニングを、未定の VGM カットへ
   const vgm = o.dl.find(d => d.k === 'vgm_cut');
   const vanSel = await stepSel(/バンニング/);
-  ok('バンニングは期限のある作業（📅 の印）', await p.evaluate(s => !!document.querySelector(s + ' .opm-grip.is-auto'), vanSel));
-  seen = await drag(vanSel + ' .opm-grip', await planSel(/VGM カット/), true);
+  ok('バンニングは CY カットとつながっている', !!vanSel && stepOf(o, /バンニング/).dk === cy.id, stepOf(o, /バンニング/));
+  seen = await drag(vanSel, await planSel(/VGM カット/), true);
   ok('つなぎ替えのときは「いまの CY カットからつなぎ替えます」と教える', seen && /つなぎ替え/.test(seen.tip), seen);
   o = await ops(p, 'B1');
   ok('📅 の作業もつなげる・未定の予定に作業の期限が入る', stepOf(o, /バンニング/).dk === vgm.id && o.dl.find(d => d.id === vgm.id).d === d5, { s: stepOf(o, /バンニング/), vgm: o.dl.find(d => d.id === vgm.id) });
@@ -182,12 +186,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const before = JSON.stringify((await ops(p, 'B1')).s.map(s => s.dk || ''));
   const pc = await center(await planSel(/ETD/)); await p.mouse.move(pc.x, pc.y); await p.mouse.down(); await p.mouse.up(); await p.waitForTimeout(400);
   ok('予定の行を押しただけでは何もつながない', JSON.stringify((await ops(p, 'B1')).s.map(s => s.dk || '')) === before);
-  await p.evaluate(() => window.opsOpen('B1')); await p.waitForTimeout(500);
+  await click(p, '#opmTabs [data-v="work"]'); await p.waitForTimeout(400);   // 並べ替えは作業のタブの ⠿ で
   const ord0 = (await ops(p, 'B1')).s.map(s => s.l);
-  await drag((await stepSel(/請求書/)) + ' .opm-grip', await stepSel(/ブッキング確定/));
+  await drag((await workSel(/請求書/)) + ' .opm-grip', await workSel(/ブッキング確定/));
   const ord1 = (await ops(p, 'B1')).s.map(s => s.l);
   ok('⠿ を作業の中で動かすと、並べ替えになる（今までどおり）', ord1.indexOf('請求書の発行') < ord0.indexOf('請求書の発行') && !stepOf(await ops(p, 'B1'), /請求書/).dk, { ord0, ord1 });
   // ⑤ Esc で取り消し
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(400);
   const a = await center(await planSel(/ETD/)), z = await center(await stepSel(/請求書/));
   await p.mouse.move(a.x, a.y); await p.mouse.down(); for (let k = 1; k <= 6; k++) { await p.mouse.move(a.x + (z.x - a.x) * k / 6, a.y + (z.y - a.y) * k / 6); await p.waitForTimeout(20); }
   await p.keyboard.press('Escape'); await p.mouse.up(); await p.waitForTimeout(400);

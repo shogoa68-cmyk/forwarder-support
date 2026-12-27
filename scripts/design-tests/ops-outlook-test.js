@@ -135,7 +135,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   });
   await P.evaluate(() => { const b = document.querySelector('.cat-btn[aria-controls="tab-ops"]'); window.switchCategory('ops', b); }); await P.waitForTimeout(1500);
   await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(1500);
-  const openChat = async () => { await P.evaluate(sel => document.querySelector(sel).click(), ph ? '.opm-ptab-chat' : '#opmHeadChat'); await P.waitForTimeout(1500); await P.evaluate(() => window.opsOwnMailLoad && window.opsOwnMailLoad(true)); await P.waitForTimeout(400); };
+  const openChat = async () => { await P.evaluate(sel => document.querySelector(sel).click(), '#opmTabs [data-v="mail"]'); await P.waitForTimeout(1500); await P.evaluate(() => window.opsOwnMailLoad && window.opsOwnMailLoad(true)); await P.waitForTimeout(400); };
   await openChat();
   ok('ops-outlook.js が読み込まれている' + L, await P.evaluate(() => !!window.OpsOutlook));
   await C('#omcIdx .omc-ix[data-id="M1"]'); await P.waitForTimeout(300);

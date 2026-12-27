@@ -111,7 +111,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const dom = (p, fn, a) => p.evaluate(fn, a);
   const clickSel = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); if (e) e.click(); return !!e; }, sel);
   // 一覧の［開く］は作業の進み具合から開く（2026-12）。基本情報・料金は見出しの右端の［⚙］から
-  const openBasic = async p => { if (await p.evaluate(() => { const o = document.getElementById('ojModal'); return !!o && !o.hidden; })) return; await clickSel(p, '#opmHeadJob'); await p.waitForTimeout(300); };
+  const openBasic = async p => { if (await p.evaluate(() => { const o = document.getElementById('ojModal'); return !!o && !o.hidden; })) return; await clickSel(p, '#opmModal [data-opm="headmore"]'); await p.waitForTimeout(150); await clickSel(p, '#opmHeadMenu [data-opm="openjob"]'); await p.waitForTimeout(300); };   // Design 63：［⚙］は見出しの［⋯］の中
   const setVal = (p, sel, v) => p.evaluate(([sel, v]) => { const e = document.querySelector(sel); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);
   const rowOf = (p, txt) => p.evaluate(txt => { const r = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes(txt)); return r ? r.textContent.replace(/\s+/g, ' ') : null; }, txt);
   const goTab = async p => { await p.evaluate(() => document.querySelector('.cat-btn[aria-controls="tab-ops"]').click()); await p.waitForTimeout(500); };
@@ -144,12 +144,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('合計が出る（USD 2,400）', (await dom(p, () => (document.querySelector('#ojModal .oj-total') || {}).textContent || '')).includes('USD 2,400'));
     // ---- チェックリスト（進行の画面の上から） ----
     await clickSel(p, '#ojModal [data-oj="steps"]'); await p.waitForTimeout(300);
-    ok('チェックリストが進行の画面の上に開く', await dom(p, () => !document.getElementById('opmModal').hidden && !document.getElementById('ojModal').hidden && document.getElementById('opmTitle').textContent.includes('作業の進み具合')));
+    ok('チェックリストで案件の画面が開く（基本情報の窓は閉じる・Design 63）', await dom(p, () => !document.getElementById('opmModal').hidden && document.getElementById('ojModal').hidden));
     await clickSel(p, '#opmModal .opm-chk[data-i="0"]'); await p.waitForTimeout(600);
     spot = (await J(p)).find(j => j.kind === 'spot');
     ok('チェックが進行に保存される（日時・名前）', spot.data.st.s.some(s => s.d && s.by === 'me@x.com'));
     await p.keyboard.press('Escape'); await p.waitForTimeout(300);
-    ok('Esc でチェックリストだけ閉じ、進行の画面は残る', await dom(p, () => document.getElementById('opmModal').hidden && !document.getElementById('ojModal').hidden));
+    ok('Esc で案件の画面を閉じて一覧へ（Design 63）', await dom(p, () => document.getElementById('opmModal').hidden && document.getElementById('ojModal').hidden));
     await p.keyboard.press('Escape'); await p.waitForTimeout(300);
     ok('もう一度 Esc で進行の画面も閉じる', await dom(p, () => document.getElementById('ojModal').hidden));
     let r = await rowOf(p, 'X社 スポット輸出');
@@ -169,13 +169,14 @@ const http = require('http'), fs = require('fs'), path = require('path');
     let reg = (await J(p)).find(j => j.kind === 'regular');
     ok('便を 2 つ足せる（輸入 AIR のひな形 6 作業つき）', reg.data.ships.length === 2 && reg.data.ships.every(s => s.st.s.length === 6), reg.data.ships.map(s => s.st.s.length));
     const shipId = reg.data.ships[0].id;
+    await openBasic(p);
     await setVal(p, '#ojModal [data-oj-s="' + shipId + '"][data-k="label"]', '11月 第1便'); await p.waitForTimeout(400);
     await p.evaluate(id => { const c = document.querySelector('#ojModal [data-oj-s="' + id + '"][data-k="billed"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }, shipId); await p.waitForTimeout(400);
     reg = (await J(p)).find(j => j.kind === 'regular');
     const s0 = reg.data.ships.find(s => s.id === shipId);
     ok('便の名前・請求済みが保存される', s0.label === '11月 第1便' && s0.billed === true, s0);
     await clickSel(p, '#ojModal [data-oj="steps"][data-ship="' + shipId + '"]'); await p.waitForTimeout(300);
-    ok('便のチェックリストの見出しに便の名前', (await dom(p, () => document.getElementById('opmSub').textContent)).includes('11月 第1便'));
+    ok('便の案件の画面で、その便のボタンが選ばれている（Design 63）', (await dom(p, () => ((document.querySelector('#opmShips .is-on') || {}).textContent || ''))).includes('11月 第1便'));
     await clickSel(p, '#opmModal .opm-chk[data-i="0"]'); await p.waitForTimeout(600);
     reg = (await J(p)).find(j => j.kind === 'regular');
     ok('便のチェックが便に保存される', reg.data.ships.find(s => s.id === shipId).st.s.some(x => x.d) && !reg.data.ships.find(s => s.id !== shipId).st.s.some(x => x.d));
@@ -212,7 +213,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('紐づけた見積は「見積から」の行に重ねて出さない', !rows.some(t => t.includes('R-B2')), rows);
     // ---- 進行から見積を作る → 保存で自動の紐付け ----
     await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('X社 スポット輸出')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300);
-    ok('一覧の［開く］：見積なしの進行も作業の進み具合から開き、見出しの右端（✕ の左）に［⚙］', await dom(p, () => { const g = document.getElementById('opmHeadJob'); return !document.getElementById('opmModal').hidden && document.getElementById('ojModal').hidden && document.getElementById('opmTitle').textContent.includes('作業の進み具合') && !g.hidden && g.textContent.trim() === '⚙' && g.nextElementSibling && g.nextElementSibling.classList.contains('opm-x') && g.getBoundingClientRect().width > 0; }));
+    ok('一覧の［開く］：見積なしの進行も案件の画面で開く（基本情報は見出しの［⋯］・Design 63）', await dom(p, () => !document.getElementById('opmModal').hidden && document.getElementById('ojModal').hidden && /スポット輸出/.test(document.getElementById('opmTitle').textContent)));
     {   // 📂 案件のチャットの［案件を開く］：開いている進行は「もう開いている」（2026-12）
       const jsx = await J(p), sp = jsx.find(j => j.title === 'X社 スポット輸出'), other = jsx.find(j => j.title !== 'X社 スポット輸出');
       ok('opsTargetIsOpen：開いている進行は true・ほかの進行と見積は false', sp && (await dom(p, ([a, b]) => window.opsTargetIsOpen('j:' + a) && !window.opsTargetIsOpen('j:' + b) && !window.opsTargetIsOpen('q:B2'), [sp.id, other && other.id])), [sp && sp.id, other && other.id]);
@@ -220,7 +221,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     if (process.env.SHOT) { await p.addStyleTag({ content: '.toast,#toast,.quote-toast,[class*="toast"]{display:none!important}' }); await p.screenshot({ path: process.env.SHOT + '-' + W + '.png', clip: { x: 0, y: 0, width: W, height: W < 600 ? 420 : 260 } }); }
     ok('⋯ の中にも［⚙ 基本情報・料金を編集］', await dom(p, () => !!document.querySelector('#opmHeadMenu [data-opm="openjob"]')));
     await openBasic(p);
-    ok('［⚙］で基本情報の画面が開く', await dom(p, () => !document.getElementById('ojModal').hidden && document.getElementById('opmModal').hidden));
+    ok('［⋯］→［⚙ 基本情報・料金を編集］で基本情報の画面が開く', await dom(p, () => !document.getElementById('ojModal').hidden));
     await clickSel(p, '#ojModal [data-oj="mkquote"]'); await p.waitForTimeout(1500);
     const ed = await dom(p, () => ({ tab: document.getElementById('tab-quote-make').classList.contains('active'), cust: document.getElementById('qf-customer').value, name: (document.getElementById('qf-case-name') || {}).value, nms: [...document.querySelectorAll('#tableBody tr:not([data-virtual]) [data-field="nm"]')].map(x => x.value), pp: [...document.querySelectorAll('#tableBody tr:not([data-virtual]) [data-field="pp"]')].map(x => x.value) }));
     ok('見積の画面にお客様・名前・料金の行が写る', ed.tab && ed.cust === 'X社' && ed.name === 'X社 スポット輸出' && ed.nms.includes('OCEAN FREIGHT') && ed.pp.includes('1200'), ed);
@@ -235,8 +236,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await clickSel(p, '#ojModal [data-oj="status"][data-v="done"]'); await p.waitForTimeout(600);
     ok('「完了にする」で status=done', (await J(p)).find(j => j.kind === 'spot').status === 'done');
     await clickSel(p, '#ojModal [data-oj="close"]'); await p.waitForTimeout(300);
-    await clickSel(p, '#opsRoot .opt-tile[data-f="done"]'); await p.waitForTimeout(200);
-    ok('完了のタイルに出る', !!(await rowOf(p, 'X社 スポット輸出')));
+    await p.evaluate(() => window.opsGoTab('done')); await p.waitForTimeout(500);   // Design 63：完了は［絞り込み ▾］の「状態」（案件の画面を閉じて一覧へ）
+    ok('「状態：完了」の一覧に出る', !!(await rowOf(p, 'X社 スポット輸出')));
     await p.evaluate(() => { const row = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => x.textContent.includes('X社 スポット輸出')); row.querySelector('[data-opt="job"]').click(); }); await p.waitForTimeout(300); await openBasic(p);
     await clickSel(p, '#ojModal [data-oj="delete"]'); await p.waitForSelector('.confirm-dialog');
     await p.evaluate(() => { const b = [...document.querySelectorAll('.confirm-dialog button')].find(x => x.textContent.trim() === '削除する'); b.click(); }); await p.waitForTimeout(700);

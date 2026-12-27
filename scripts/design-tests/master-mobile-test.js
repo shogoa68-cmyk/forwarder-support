@@ -192,6 +192,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
       const det = await p.$('#statsPane-master table.master-grid > tbody > tr:not(.master-tag-group-row) td.ops button:not(.master-ops-more)');
       if (det) { await det.click(); await p.waitForTimeout(800); const full = await p.evaluate(() => { const m = document.querySelector('#mdDetailModal .md-modal'); if (!m) return null; const r = m.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), innerWidth, innerHeight]; }); ok(L + '詳細は全画面', !!full && full[0] === full[2] && full[1] === full[3], full); ok(L + '保存バーが見える', await vis(p, '#mdDetailModal .mt-foot')); if (process.env.OUT) await p.screenshot({ path: path.join(process.env.OUT, 'mm-detail-' + role + '.png') }); }
     }
+    // 新規登録の入り口（2026-12）：一覧のいちばん上・今日やることにも
+    await p.evaluate(() => { const d = document.getElementById('mdDetailModal'); if (d) window.statsCloseMasterDetail && window.statsCloseMasterDetail(); window.scrollTo(0, 0); }); await p.waitForTimeout(200);
+    const rb = await p.evaluate(() => { const b = document.querySelector('#statsPane-master .master-register-toggle'), c = document.querySelector('#statsPane-master table.master-grid'); if (!b) return null; const r = b.getBoundingClientRect(); return { top: Math.round(r.top), h: Math.round(r.height), above: !c || r.bottom <= c.getBoundingClientRect().top + 1, txt: b.textContent }; });
+    ok(L + '一覧：新規登録（申請）のボタンは一覧より上・すぐ見える', rb && rb.above && rb.top < 844 && rb.h >= 44, rb);
+    await p.evaluate(() => window.mmShow('home')); await p.waitForTimeout(200);
+    const hb = await p.evaluate(() => { const b = document.querySelector('#mmHome [data-go="new"]'); return b ? b.textContent : null; });
+    ok(L + '今日やること：［' + (role === 'admin' ? '＋ マスターを新規登録' : '新規登録／申請') + '］がある', !!hb && /マスターを(新規登録|申請)/.test(hb), hb);
+    await p.evaluate(() => document.querySelector('#mmHome [data-go="new"]').click()); await p.waitForTimeout(300);
+    ok(L + '押すと新規登録のシートが開く', await p.evaluate(() => !!document.getElementById('masterNewModal')));
+    await p.evaluate(() => window.statsMasterCloseRegister && window.statsMasterCloseRegister()); await p.waitForTimeout(150);
+    await p.evaluate(() => window.mmShow('list')); await p.waitForTimeout(200);
     // ===== Design 42-4 =====
     await p.evaluate(() => { const d = document.getElementById('mdDetailModal'); if (d) window.statsCloseMasterDetail && window.statsCloseMasterDetail(); });
     await p.evaluate(() => window.statsMasterToggleRegister()); await p.waitForTimeout(300);

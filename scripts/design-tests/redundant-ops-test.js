@@ -128,22 +128,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('③ 一覧に［開く］が 2 件以上', keys.length >= 2, keys);
     await p.evaluate(() => [...document.querySelectorAll('#opsRoot [data-opt="list"][data-id], #opsRoot [data-opt="job"][data-id]')].find(b => b.getClientRects().length).click());
     await p.waitForTimeout(900);
-    const n1 = await p.evaluate(() => { const n = document.getElementById('opmNav'); return n && { hidden: n.hidden, t: n.textContent, prev: n.querySelector('[data-opm="navprev"]').disabled, next: n.querySelector('[data-opm="navnext"]').disabled, title: document.getElementById('opmSub').textContent + document.getElementById('opmRef').textContent, vis: !!n.getClientRects().length }; });
+    // Design 63：PC の広い画面は左に一覧を出すので［‹］［›］は隠す。左の一覧をしまうと［‹］［›］が出る
+    if (W >= 1100) { ok('③ 広い画面は左に一覧（［‹］［›］は隠す）', await p.evaluate(() => !!document.querySelector('#opmModal .opm-li.is-on') && document.getElementById('opmNav').getClientRects().length === 0)); await p.evaluate(() => document.querySelector('#opmModal [data-opm="lhide"]').click()); await p.waitForTimeout(400); }
+    const n1 = await p.evaluate(() => { const n = document.getElementById('opmNav'); return n && { hidden: n.hidden, t: n.textContent, prev: n.querySelector('[data-opm="navprev"]').disabled, next: n.querySelector('[data-opm="navnext"]').disabled, title: (document.getElementById('opmTitle').textContent + ' ' + document.getElementById('opmSub').textContent) + document.getElementById('opmRef').textContent, vis: !!n.getClientRects().length }; });
     ok('③ 一覧から開くと見出しに［‹］［›］と「1 / N」・最初は［‹］が押せない', n1 && !n1.hidden && n1.vis && /1 \/ \d+/.test(n1.t) && n1.prev && !n1.next, n1);
     await shot(p, 'opm-nav', '#opmModal .opm-head');
     await p.click('#opmNav [data-opm="navnext"]'); await p.waitForTimeout(900);
-    const n2 = await p.evaluate(() => { const n = document.getElementById('opmNav'); return { open: !document.getElementById('opmModal').hidden, t: n.textContent, prev: n.querySelector('[data-opm="navprev"]').disabled, title: document.getElementById('opmSub').textContent + document.getElementById('opmRef').textContent }; });
+    const n2 = await p.evaluate(() => { const n = document.getElementById('opmNav'); return { open: !document.getElementById('opmModal').hidden, t: n.textContent, prev: n.querySelector('[data-opm="navprev"]').disabled, title: (document.getElementById('opmTitle').textContent + ' ' + document.getElementById('opmSub').textContent) + document.getElementById('opmRef').textContent }; });
     ok('③［›］で次の案件のチェックリストに変わる（2 / N・［‹］が押せる）', n2.open && /2 \/ \d+/.test(n2.t) && !n2.prev && n2.title !== n1.title, { n1, n2 });
     await p.keyboard.press('Alt+ArrowLeft'); await p.waitForTimeout(900);
     ok('③ Alt+← で前の案件へ戻る', await p.evaluate(() => /1 \/ \d+/.test(document.getElementById('opmNav').textContent)));
-    await p.click('#opmModal [data-opm="close"]'); await p.waitForTimeout(300);
-    // 一覧以外から開いたときは出さない
-    const id0 = keys.find(k => k.startsWith('list|'));
-    if (id0) {
-      await p.evaluate(id => window.opsOpen(id), id0.slice(5)); await p.waitForTimeout(900);
-      ok('③ 一覧の［開く］以外から開いたときは［‹］［›］を出さない', await p.evaluate(() => document.getElementById('opmNav').hidden));
-      await p.click('#opmModal [data-opm="close"]'); await p.waitForTimeout(300);
-    }
+    await p.evaluate(() => { const b = document.querySelector('#opmModal [data-opm="lshow"]'); if (b) b.click(); window.opsGoTab(); }); await p.waitForTimeout(400);   // 左の一覧を戻して閉じる
     // ② 急ぎメールの小窓
     await p.evaluate(() => { const b = document.getElementById('hdrUrgentBtn'); if (b) { b.hidden = false; b.click(); } });
     await p.waitForTimeout(300);

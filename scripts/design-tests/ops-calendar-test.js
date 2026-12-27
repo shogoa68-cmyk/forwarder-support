@@ -122,7 +122,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const { ctx, p, errs } = await open();
   const iso = n => p.evaluate(n => window.__iso(n), n);
   await p.evaluate(() => window.opsGoTab('active')); await p.waitForTimeout(800);
-  ok('進行管理に［📅 週｜🗓 月｜☰ 一覧｜🌳 系譜｜👥 負担］の切り替え', await p.evaluate(() => [...document.querySelectorAll('#opsRoot .opt-view [data-opt="view"]')].map(b => b.dataset.v).join() === 'week,cal,list,tree,load'));
+  // Design 63：［📅 週｜☰ 一覧｜ほかの見方 ▾］（月・系譜・負担は ▾ の中）
+  ok('進行管理に［📅 週｜☰ 一覧｜ほかの見方 ▾（🗓 月・🌳 系譜・👥 負担）］の切り替え', await p.evaluate(() => { const a = [...document.querySelectorAll('#opsRoot .opt-view [data-opt="view"]')].map(b => b.dataset.v).join(); document.querySelector('#opsRoot [data-opt="vmore"]').click(); const m = [...document.querySelectorAll('#opsRoot .opt-vmenu [data-opt="view"]')].map(b => b.dataset.v).join(); document.querySelector('#opsRoot [data-opt="vmore"]').click(); return a === 'week,list' && m === 'cal,tree,load'; }));
   // Design 61：開いたら必ず「週」（今日から 7 日）
   ok('開いたら「📅 週」・今日から 7 日（今日がいちばん左）', await p.evaluate(t0 => { const d = [...document.querySelectorAll('#opsRoot .owk-day')]; return document.querySelector('#opsRoot [data-opt="view"][data-v="week"]').classList.contains('is-on') && d.length === 7 && d[0].dataset.day === t0 && d[0].classList.contains('is-today'); }, await p.evaluate(() => window.__iso(0))));
   {
@@ -135,10 +136,10 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const PL = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .owk-card')].map(c => ({ t: c.textContent, b: (c.querySelector('.owk-pl-b') || {}).textContent || '', s: (c.querySelector('.owk-pl-s') || {}).textContent || '' })));
     ok('週のカード：輸出は仕向地（SHANGHAI）を大きく', PL.some(c => /輸出 FCL/.test(c.t) && c.b === 'SHANGHAI' && c.s === 'TOKYO →'), PL);
     ok('週のカード：輸入は日本側（NARITA）を大きく、積み地は小さく', PL.some(c => /輸入 AIR/.test(c.t) && c.b === 'NARITA' && c.s === 'LOS ANGELES →'), PL);
-    ok('週のカード：REF# 未入力・輸送モードの札「🚢 輸出 FCL」', (W[t1] || []).some(c => /REF# 未入力/.test(c.t) && /輸出 FCL/.test(c.t)), W[t1]);
+    ok('週のカード：REF# が無ければ案件名から（「REF# 未入力」は出さない・Design 63）・輸送モードの札「🚢 輸出 FCL」', (W[t1] || []).some(c => /^(R-\S+ \/ )?輸出FCL案件/.test(c.t) && !/REF# 未入力/.test(c.t) && /輸出 FCL/.test(c.t)), W[t1]);
     {   // 案件名（2026-12・ユーザー「週の表示でタイトルが隠れている」）：REF# のすぐ下に 1 行
-      const NM = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .owk-card')].map(c => { const n = c.querySelector('.owk-name'), r = c.querySelector('.owk-ref'), cs = n && getComputedStyle(n), b = n && n.getBoundingClientRect(); return { n: n ? n.textContent : '', next: !!(n && r && r.nextElementSibling === n), one: !!(cs && cs.whiteSpace === 'nowrap' && cs.textOverflow === 'ellipsis'), vis: !!(b && b.width > 0 && b.height > 0), title: (c.getAttribute('title') || '').split('　')[0] }; }));
-      ok('週のカード：案件名を REF# のすぐ下に 1 行で出す（見える・長いと…）', NM.length > 0 && NM.every(c => !c.title || (c.n === c.title && c.next && c.one && c.vis)), NM);
+      const NM = await p.evaluate(() => [...document.querySelectorAll('#opsRoot .owk-card')].map(c => { const n = c.querySelector('.owk-name'), r = c.querySelector('.owk-ref'), cs = n && getComputedStyle(n), b = n && n.getBoundingClientRect(); return { n: n ? n.textContent : '', next: !!(n && !n.previousElementSibling), one: !!(cs && cs.whiteSpace === 'nowrap' && cs.textOverflow === 'ellipsis'), vis: !!(b && b.width > 0 && b.height > 0), title: (c.getAttribute('title') || '').split('　')[0] }; }));
+      ok('週のカード：案件名をいちばん上に 1 行で出す（Design 63・見える・長いと…）', NM.length > 0 && NM.every(c => !c.title || (c.n === c.title && c.next && c.one && c.vis)), NM);
       if (process.env.WKSHOT) await p.screenshot({ path: process.env.WKSHOT });
     }
     ok('⚠ 過ぎたもの の帯（3 日前の ETD）', await p.evaluate(() => { const o = document.querySelector('#opsRoot .owk-over'); return !!o && /過ぎたもの/.test(o.textContent) && /ETD/.test(o.textContent); }));
@@ -151,7 +152,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('週のカードを押すとチェックリストが開く', await p.evaluate(() => !document.getElementById('opmModal').hidden));
     await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   }
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="view"][data-v="cal"]').click()); await p.waitForTimeout(400);
+  await p.evaluate(() => (document.querySelector('#opsRoot [data-opt="view"][data-v="cal"]') || (document.querySelector('#opsRoot [data-opt="vmore"]').click(), document.querySelector('#opsRoot [data-opt="view"][data-v="cal"]'))).click()   /* Design 63：月・系譜・負担は「ほかの見方 ▾」の中 */); await p.waitForTimeout(400);
   ok('ほかの表示に変えたら、その日のうちは覚える', await p.evaluate(() => { const v = JSON.parse(localStorage.getItem('opsView_v1') || 'null'); return !!v && v.v === 'cal'; }));
   const ev = () => p.evaluate(() => [...document.querySelectorAll('#opsRoot .opc-day')].map(d => ({ d: d.dataset.day, ev: [...d.querySelectorAll('.opc-ev')].map(e => ({ t: e.querySelector('.opc-ev-k').textContent, c: e.className })) })).filter(x => x.ev.length));
   let m = await ev();
@@ -173,7 +174,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // 月の日付を押すと、その日からの「週」へ
   await p.evaluate(t0 => document.querySelector('#opsRoot .opc-day[data-day="' + t0 + '"] .opc-day-n').click(), t0); await p.waitForTimeout(300);
   ok('月の日付を押すと、その日からの週の表示へ', await p.evaluate(t0 => { const d = document.querySelector('#opsRoot .owk-day'); return !!d && d.dataset.day === t0; }, t0));
-  await p.evaluate(() => document.querySelector('#opsRoot [data-opt="view"][data-v="cal"]').click()); await p.waitForTimeout(300);
+  await p.evaluate(() => (document.querySelector('#opsRoot [data-opt="view"][data-v="cal"]') || (document.querySelector('#opsRoot [data-opt="vmore"]').click(), document.querySelector('#opsRoot [data-opt="view"][data-v="cal"]'))).click()   /* Design 63：月・系譜・負担は「ほかの見方 ▾」の中 */); await p.waitForTimeout(300);
   // 検索
   await p.evaluate(() => { const q = document.getElementById('optQ'); q.value = 'CY カット'; q.dispatchEvent(new Event('input', { bubbles: true })); }); await p.waitForTimeout(300);
   ok('検索で絞り込める', await p.evaluate(() => { const ks = [...document.querySelectorAll('#opsRoot .opc-ev-k')].map(e => e.textContent); return ks.length >= 1 && ks.every(k => /CY カット/.test(k)); }));

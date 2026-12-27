@@ -1,28 +1,28 @@
 /* 取引のかたち（この見積だけ・js/quote/deal-via.js）：お客様名称の下に［🤝 業務委託｜↳ 同業者経由｜🏭 直接］＋経由する同業者＋💬 直接の打診あり */
-#tab-quote-make .qf-via-bar { margin-top: 6px; font-size: 12px; }
+#tab-quote-make .qf-via-bar { margin-top: 6px; font-size: var(--text-xs); }
 #tab-quote-make .qf-via-bar .qf-via-add {
-  border: 0; background: none; padding: 2px 0; color: #4a6a8a; font-size: 12px; cursor: pointer; text-decoration: underline dotted;
+  border: 0; background: none; padding: 2px 0; color: #4a6a8a; font-size: var(--text-xs); cursor: pointer; text-decoration: underline dotted;
 }
-#tab-quote-make .qf-via-bar .qf-via-add:hover { color: #1f4f82; }
+#tab-quote-make .qf-via-bar .qf-via-add:hover { color: var(--ui-pri-dk); }
 #tab-quote-make .qf-via-bar.is-open .qf-via-add { display: none; }
 #tab-quote-make .qf-via-bar .qf-via-body { display: none; }
 #tab-quote-make .qf-via-bar.is-open .qf-via-body {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
-  padding: 6px 8px; border: 1px solid #e3d3bd; border-radius: 8px; background: #fffaf2;
+  padding: 6px 8px; border: 1px solid #e3d3bd; border-radius: var(--ui-r); background: var(--ui-warn-lt);
 }
 #tab-quote-make .qf-via-lbl { font-weight: 600; color: #6b4a1f; white-space: nowrap; }
 #tab-quote-make .qf-via-lbl small { font-weight: 400; color: #8a7a66; margin-left: 2px; }
-#tab-quote-make .qf-via-seg { display: inline-flex; border: 1px solid #d9c3a3; border-radius: 6px; overflow: hidden; background: #fff; }
+#tab-quote-make .qf-via-seg { display: inline-flex; border: 1px solid #d9c3a3; border-radius: var(--ui-r); overflow: hidden; background: #fff; }
 #tab-quote-make .qf-via-seg button {
-  border: 0; border-left: 1px solid #d9c3a3; background: #fff; color: #5a4a36; padding: 4px 9px; font-size: 12px; cursor: pointer; white-space: nowrap; min-height: 28px;
+  border: 0; border-left: 1px solid #d9c3a3; background: #fff; color: #5a4a36; padding: 4px 9px; font-size: var(--text-xs); cursor: pointer; white-space: nowrap; min-height: 28px;
 }
 #tab-quote-make .qf-via-seg button:first-child { border-left: 0; }
 #tab-quote-make .qf-via-seg button.is-on { background: #8a4b0a; color: #fff; font-weight: 600; }
-#tab-quote-make .qf-via-bar[data-via-k="direct"] .qf-via-seg button.is-on { background: #1f4f82; }
+#tab-quote-make .qf-via-bar[data-via-k="direct"] .qf-via-seg button.is-on { background: var(--ui-pri-dk); }
 #tab-quote-make .qf-via-name { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: #6b5a44; }
-#tab-quote-make .qf-via-name input { width: 13em; max-width: 100%; padding: 3px 6px; font-size: 12px; border: 1px solid #d9c3a3; border-radius: 5px; }
+#tab-quote-make .qf-via-name input { width: 13em; max-width: 100%; padding: 3px 6px; font-size: var(--text-xs); border: 1px solid #d9c3a3; border-radius: var(--ui-r-sm); }
 #tab-quote-make .qf-via-offer { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: #8a5a00; cursor: pointer; }
-#tab-quote-make .qf-via-note { color: #8a7a66; font-size: 11px; }
+#tab-quote-make .qf-via-note { color: #8a7a66; font-size: var(--text-xs); }
 @media (max-width: 600px) {
   #tab-quote-make .qf-via-seg button { padding: 6px 8px; min-height: 36px; }
   #tab-quote-make .qf-via-name { flex: 1 1 100%; }
@@ -31,11 +31,11 @@
 
 /* 見積カード（cloud.js）：業務委託・直接・打診ありの見分け */
 #tab-quote-make .cc3-via.is-itaku { color: #7a3d00; font-weight: 600; }
-#tab-quote-make .cc3-via.is-direct { color: #1f4f82; font-weight: 600; }
-#tab-quote-make .cc3-via.is-direct small { font-weight: 400; color: #6a7a8a; }
+#tab-quote-make .cc3-via.is-direct { color: var(--ui-pri-dk); font-weight: 600; }
+#tab-quote-make .cc3-via.is-direct small { font-weight: 400; color: var(--ui-sub); }
 #tab-quote-make .cc3-via-offer, #tab-quote-make .cloud-via-offer {
-  display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: 9px; font-size: 11px; line-height: 18px;
-  background: #fff3b0; color: #7a5a00; border: 1px solid #f0d36a; white-space: nowrap;
+  display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: var(--ui-r); font-size: var(--text-xs); line-height: 18px;
+  background: var(--ui-hl); color: #7a5a00; border: 1px solid var(--ui-warn-line); white-space: nowrap;
 }
 #tab-quote-make .cloud-via-offer { margin: 0 4px 0 2px; padding: 0 4px; }
 #tab-quote-make .qf-via-bar[data-via-k="direct"] .qf-via-offer { display: none; }   /* 直接に決まったら打診の印は使わない */

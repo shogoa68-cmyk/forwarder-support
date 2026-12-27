@@ -165,6 +165,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const kk = await dom(p, () => { const j = window.__db.ops_jobs.find(x => x.preset_id === 'B1'); window.__opsTest.openJobSteps(j.id, j.data.ships[0].id); const A = window.opsImportApi; return { k: A.guideKeyFor({ l: 'ブッキング' }, 'k', ''), nm: A.guideScopeName({ l: 'ブッキング' }, 'k') }; });
     ok('見積から作ったレギュラーの「この案件だけ」は見積の key（|k:q:B1）', kk.k === 'ブッキング|k:q:B1' && kk.nm === 'この案件', kk);
     await dom(p, () => { const m = document.getElementById('opmModal'); if (m && !m.hidden) { const x = m.querySelector('[data-opm="close"]'); x && x.click(); } });
+    await dom(p, () => window.opsOpenJob(encodeURIComponent(window.__db.ops_jobs.find(j => j.preset_id === 'B1').id))); await p.waitForTimeout(500);   // Design 63：作業の画面を開くと基本情報の窓は閉じるので、開き直す
     // ---- ④ 便ごとの REF#：便を足して入れる・重なり・向きの違いは断る ----
     await clickSel(p, '#ojBody [data-oj="shipadd"]'); await p.waitForTimeout(600);
     js = await J(p);
@@ -200,6 +201,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('料金の控え・手がかりはそのまま', g && g.data.charges.length === 1 && g.data.cpKeys && g.data.cpKeys[1].bl === 'BL123');
     const kk2 = await dom(p, () => { window.__opsTest.openJobSteps('S1', window.__db.ops_jobs.find(x => x.id === 'S1').data.ships[0].id); const k = window.opsImportApi.guideKeyFor({ l: 'ブッキング' }, 'k', '#n'.slice(1)); const m = document.getElementById('opmModal'); const x = m && m.querySelector('[data-opm="close"]'); x && x.click(); return k; });
     ok('スポットから育てたレギュラーの「この案件だけ」は同じ進行の key（|k:j:S1）', kk2 === 'ブッキング|k:j:S1#n', kk2);
+    await dom(p, () => window.opsOpenJob('S1')); await p.waitForTimeout(500);   // Design 63：作業の画面を開くと基本情報の窓は閉じるので、開き直す
     ok('便1 の日付＝ETD（12/5）・grewFrom spot', g && g.data.ships[0].date === '2026-12-05' && g.data.grewFrom.from === 'spot');
     ok('変更履歴に「進行の種類 スポット → レギュラー」', await dom(p, () => (window.__db.ops_change_log || []).some(r => r.target === 'j:S1' && r.item === '進行の種類' && /レギュラー/.test(r.v_to))));
     const jv2 = await dom(p, () => ({ ai: !!document.querySelector('#ojBody .oj-ship-ref.is-ai'), undo: !!document.querySelector('#ojBody [data-oj="shiprefundo"]') }));
@@ -212,9 +214,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await clickSel(p, '#ojModal [data-oj="close"]'); await p.waitForTimeout(300);
 
     // ---- ③ 見積（B2）に紐づくスポットが 1 件：一覧の ⋯ から育てる ----
-    await dom(p, () => { const li = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => /輸入AIR案件/.test(x.textContent)); li.querySelector('[data-opt="rmore"]').click(); }); await p.waitForTimeout(300);
-    ok('一覧の ⋯ に［🔁 レギュラーに育てる］', await dom(p, () => !!document.querySelector('#opsRoot [data-opt="grow"]')));
-    await clickSel(p, '#opsRoot [data-opt="grow"]');
+    // Design 63：行の ⋯ は無くし、案件の画面の見出しの ⋯ から
+    await dom(p, () => { const li = [...document.querySelectorAll('#opsRoot .opt-row')].find(x => /輸入AIR案件/.test(x.textContent)); li.querySelector('.opt-go').click(); }); await p.waitForTimeout(500);
+    await clickSel(p, '#opmModal [data-opm="headmore"]'); await p.waitForTimeout(200);
+    ok('案件の ⋯ に［🔁 レギュラーに育てる］', await dom(p, () => !!document.querySelector('#opmHeadMenu [data-opm="grow"]')));
+    await clickSel(p, '#opmHeadMenu [data-opm="grow"]');
     await confirmOk(p, 'レギュラーに育てる');
     js = await J(p);
     const g3 = js.find(j => j.id === 'S2');

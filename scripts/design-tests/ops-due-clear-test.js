@@ -141,7 +141,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // ③ 締め切りの表から
   const di = q.dl.findIndex(d => !(q.s.some(s => s.dk === d.id)));
   if (di >= 0) {
-    await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-dl-band [data-opm="dltoggle"], #opmModal [data-opm="dltoggle"]'); b && b.click(); }); await p.waitForTimeout(300);
+    await p.evaluate(() => { const b = document.querySelector('#opmTabs [data-v="plan"]'); b && b.click(); }); await p.waitForTimeout(300);
     await ev('#opmModal .opm-dl-d[data-i="' + di + '"]', await iso(9)); await p.waitForTimeout(500);
     ok('締め切りに日付が入る', !!(await ops(p, 'B1')).dl[di].d);
     ok('締め切りの［⋯］に「日付を消す」', await p.evaluate(di => !!document.querySelector('#opmModal [data-opm="dlclear"][data-i="' + di + '"]'), di));

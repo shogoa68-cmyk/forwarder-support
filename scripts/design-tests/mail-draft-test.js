@@ -135,11 +135,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('進行管理の一覧：下書きのある案件の［💬 チャット］に「📝 下書き」' + L, lc.length === 1 && /^q:B1:💬 チャット 2📝 下書き$/.test(lc[0]), lc);
   if (process.env.SHOT) await P.screenshot({ path: process.env.SHOT + '-進行管理の一覧.png' });
   await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(1800);
-  const cb = await P.evaluate(() => { const h = document.getElementById('opmHeadChat'), t = document.querySelector('.opm-ptab-chat'); const vis = e => !!e && !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0; return { head: vis(h) ? h.textContent : null, tab: vis(t) ? t.textContent : null }; });
-  if (ph) ok('スマホの作業カード：タブに 📝', cb.tab === '💬 チャット 2 📝', [cb, await P.evaluate(() => [localStorage.getItem('omcDrafts_v1'), document.querySelector('.opm-ptab-chat').dataset.t])]);
-  else ok('PC の作業カード：上の［💬 チャット］に「📝 下書き」', cb.head === '💬 チャット 2📝 下書き', cb);
+  // Design 63：チャットは案件の画面のタブ。下書きがあればタブに 📝
+  const cb = await P.evaluate(() => { const t = document.querySelector('#opmTabs [data-v="mail"]'); return t ? { n: (t.querySelector('.opm-tab-n') || {}).textContent, dr: !!t.querySelector('.opt-chat-dr'), title: t.title } : null; });
+  ok('案件の画面：タブ［メール・チャット 2］に「📝」（下書きあり）' + L, !!cb && cb.n === '2' && cb.dr && /下書き/.test(cb.title), [cb, await P.evaluate(() => [window.opsMailCount('q:B1'), document.querySelector('#opmTabs [data-v="mail"]').outerHTML])]);
   if (process.env.SHOT) await P.screenshot({ path: process.env.SHOT + '-作業カード.png' });
-  await P.evaluate(sel => document.querySelector(sel).click(), ph ? '.opm-ptab-chat' : '#opmHeadChat'); await P.waitForTimeout(1500);
+  await P.evaluate(() => document.querySelector('#opmTabs [data-v="mail"]').click()); await P.waitForTimeout(1500);
   // ③ チャットの中：一覧の上の帯・元のメールの札
   ok('チャット：一覧のいちばん上に「📝 下書き」（相手・件名）' + L, /📝 下書き/.test(await T('#omcIdx .omc-draft-bar') || '') && /山田 への返信：RE: Re: ブッキング/.test(await T('#omcIdx .omc-draft-bar') || ''), await T('#omcIdx .omc-draft-bar'));
   ok('チャット：元のメールの行に「📝 下書き」の札' + L, /下書き/.test(await T('#omcIdx .omc-ix[data-id="M1"] .omc-ix-tag.is-draft') || ''));
