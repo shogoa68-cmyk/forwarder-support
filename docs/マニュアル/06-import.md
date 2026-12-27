@@ -6,8 +6,8 @@ order: 60
 level: 中級
 open: tab-quote-make
 covers: 
-watch: js/quote/email-import.js, js/quote/ai-ocr.js, js/quote/packing-import.js, js/quote/conditions.js, js/quote/route-ai.js, js/quote/remark-ai.js, js/quote/mail-quote-fill.js, js/quote/old-quote-import.js
-updated: 2026-12-25
+watch: js/quote/email-import.js, js/quote/ai-ocr.js, js/quote/packing-import.js, js/quote/conditions.js, js/quote/route-ai.js, js/quote/remark-ai.js, js/quote/mail-quote-fill.js, js/quote/old-quote-import.js, js/file-drop.js
+updated: 2026-12-28
 ---
 協力会社から届いた見積（メール・PDF・画像）を、手で打ち直さずに明細へ入れられます。
 
@@ -17,6 +17,7 @@ updated: 2026-12-25
 - 「📝 テキストで取り込む」：メール本文を貼り付けます。
 - 「📄 PDF で取り込む」：文字の入った PDF を選びます（スキャンした画像の PDF は読めません）。
 - 「📷 画像を AI で読む」：写真・スキャン。社名などを黒く塗ってから送ります（管理者が使える設定にしているときだけ）。
+- PDF・画像は、入口の窓にドラッグ＆ドロップしても読み込めます（1 つずつ）。
 - AI で読んだ結果は、まちがえていることがあります。金額・通貨・数量は元の資料と見比べてください。くわしくは [AI を使うときの注意](#manual:ai-safety)。
 
 ## 画面の流れ（① 貼る → ② 確かめる → ③ 入れる）
