@@ -136,3 +136,20 @@ html.theme-industry #tab-filing .fil-tbl .fil-link { white-space: nowrap; }
 .md-modal-head { flex-wrap: wrap; row-gap: 6px; }
 .md-modal-head h3 { flex: 1 1 14em; }
 @media (max-width: 600px) { .md-modal-head h3 { padding-right: 44px; } .md-modal-head > :not(h3):not(.md-modal-close) { margin-left: 0; } }
+
+/* 📱 スマホ：見積の中身を開かずに見る窓（#cloudPreviewModal）。左右 2 列のままで左の列が細くなり、
+   「添付ファイル」と下のボタンの文字が 1 文字ずつ縦に並んでいた（2026-12・phone-layout-sweep で再現）。
+   上下 1 列（明細の表 → 添付 → サマリ／チャット）にして窓ごと縦に動かし、下のボタンは折り返して並べる */
+@media (max-width: 600px) {
+  #tab-quote-make .cloud-preview-box { width: 100%; max-width: 100%; max-height: 92dvh; }
+  #tab-quote-make .cp-columns { flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
+  #tab-quote-make .cp-col-left { flex: none; overflow: visible; border-right: 0; border-bottom: 1px solid var(--ui-line, rgba(0, 0, 0, .12)); }
+  #tab-quote-make .cp-col-left .cloud-preview-body { flex: none; max-height: 45dvh; }
+  #tab-quote-make .cp-col-right { width: auto; flex: none; overflow: visible; }
+  #tab-quote-make .cp-attach-header { flex-wrap: wrap; gap: var(--sp-6, 6px); }
+  #tab-quote-make .cp-attach-title { white-space: nowrap; }
+  #tab-quote-make .cloud-preview-foot { flex-wrap: wrap; gap: var(--sp-6, 6px); padding: var(--sp-8, 8px) var(--sp-10, 10px) calc(var(--sp-8, 8px) + env(safe-area-inset-bottom, 0px)); }
+  #tab-quote-make .cloud-preview-foot .cp-sel-count,
+  #tab-quote-make .cloud-preview-foot .cp-remark-opt { flex: 1 0 100%; }
+  #tab-quote-make .cloud-preview-foot > button { flex: 1 1 auto; white-space: nowrap; min-height: 44px; }
+}
