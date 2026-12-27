@@ -210,6 +210,20 @@ const AI = { reqs: [], doc: () => ({}) };
   }, PDF.INV);
   ok('伏せる：会社名・住所・電話・金額が文から消える', !/ABC TRADING|XYZ IMPORT|MINATO|03-1234-5678|5,000/.test(pure.t) && /〈会社①〉/.test(pure.t) && /〈金額〉/.test(pure.t), pure.t);
   ok('伏せる：品名・重量・書類番号は残す', /USED MOTOR VEHICLE TOYOTA/.test(pure.t) && /1,250\.00 KGS/.test(pure.t) && /INV-001/.test(pure.t), pure.t);
+  // 2026-12 意地悪チェックで見つけた漏れ（大文字の社名・横のマスの社名・人名・都道府県なしの住所・表の金額）
+  const leak = await p.evaluate(() => {
+    const D = window.DocCheck, mk = (t, o) => D.maskText(t, Object.assign({ invoice: true, names: { co: [], pp: [] } }, o || {})).text;
+    return {
+      t: [mk('MARKS: ABC TRADING CO., LTD. OSAKA'), mk('Remarks: deliver to XYZ LOGISTICS INC. warehouse'), mk('Consignee\tSHANGHAI ABC IMPORT & EXPORT CO.,LTD\tNO.8 HUAIHAI RD'),
+        mk('Contact: Mr. John Smith'), mk('Attn John Smith'), mk('担当 鈴木'), mk('山田太郎さん'), mk('大阪市北区梅田1-1-1'), mk('1-2-3 Umeda Kita-ku Osaka'),
+        mk('Description\tQty\tUnit Price\tAmount\nWIDGET\t100 PCS\t12.5\t1250'), mk('INVOICE TOTAL: 12500')].join('\n'),
+      keep: [mk('TOTAL: 100 CTNS / 1,200 KGS / 5.5 CBM'), mk('HS CODE 8471.30'), mk('Description\tHS Code\tQty\tAmount\nWIDGET\t8471.30\t10\t1250.00'), mk('皆さんへ'), mk('仕様書のとおり'), mk('Please pay attention to the marks')].join('\n'),
+    };
+  });
+  ok('伏せる：大文字の社名・横のマスの社名・敬称や担当の人名・都道府県なしの住所・表の金額も伏せる',
+    !/ABC TRADING|XYZ LOGISTICS|SHANGHAI ABC|HUAIHAI|John|Smith|鈴木|山田|梅田|Umeda|12\.5|1250|12500/.test(leak.t), leak.t);
+  ok('伏せる：個数・重量・容積・HS コード・ふつうの言葉は残す',
+    /100 CTNS \/ 1,200 KGS \/ 5\.5 CBM/.test(leak.keep) && /HS CODE 8471\.30/.test(leak.keep) && /WIDGET\t8471\.30\t10\t〈金額〉/.test(leak.keep) && /皆さんへ/.test(leak.keep) && /仕様書のとおり/.test(leak.keep) && /attention to the marks/.test(leak.keep), leak.keep);
   ok('戻す：札を元の名前に戻す（文・配列の中も）', /ABC TRADING CO\., LTD\./.test(pure.back) && pure.arr === 'ABC TRADING CO., LTD.', pure.back);
   ok('会社名の書き方の違い（CO., LTD.／Co Ltd・大文字小文字）は同じ会社とみなす', pure.party[0] && !pure.party[1], pure.party);
   ok('荷姿の言い方（CTNS／cartons）をそろえる', pure.pkg.join() === 'CTN,CTN,PLT', pure.pkg);
