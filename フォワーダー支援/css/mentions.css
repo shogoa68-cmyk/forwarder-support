@@ -1,0 +1,55 @@
+/* 🔔 メンション（@名前）と知らせ（2026-12・js/mentions.js） */
+
+/* ヘッダーの［🔔 N］ */
+.hdr-mention { background: var(--ui-surface); color: var(--ui-pri); border: 1px solid var(--ui-pri-line); font-weight: 700; cursor: pointer; }
+.hdr-mention[hidden] { display: none !important; }
+.hdr-mention:not(.is-zero) { background: var(--ui-warn-lt); color: var(--ui-warn); border-color: var(--ui-warn-line); }
+.hdr-mention.is-zero { opacity: .7; }
+.hdr-mention .mtn-n { font-weight: 800; }
+@media (max-width: 400px) {
+  .hdr-roadmap.hdr-mention { font-size: var(--text-sm) !important; padding: 5px 7px !important; white-space: nowrap; }
+  .hdr-roadmap.hdr-mention::before { content: none !important; }
+  .hdr-mention .hdr-w { display: none; }
+}
+
+/* 一覧の小窓 */
+.mtn-pop { position: absolute; z-index: 9500; width: min(420px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--ui-r-lg); box-shadow: 0 10px 30px rgba(0, 0, 0, .18);
+  padding: 10px 12px; font-size: var(--text-sm); color: var(--ui-ink); }
+.mtn-pop[hidden] { display: none; }
+.mtn-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.mtn-x { border: 0; background: none; font-size: var(--text-lg); cursor: pointer; min-width: 32px; min-height: 32px; color: var(--ui-sub); }
+.mtn-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ui-line-lt); margin-bottom: 6px; }
+.mtn-tabs button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 6px 10px; font-size: var(--text-sm); cursor: pointer; min-height: 32px; color: var(--ui-sub); }
+.mtn-tabs button[aria-selected="true"] { border-bottom-color: var(--ui-pri); color: var(--ui-pri); font-weight: 700; }
+.mtn-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 0 8px; color: var(--ui-sub); font-size: var(--text-xs); }
+.mtn-none { color: var(--ui-mute); margin: 10px 0; }
+.mtn-how { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--ui-line-lt); color: var(--ui-mute); font-size: var(--text-xs); }
+.mtn-l { list-style: none; margin: 0; padding: 0; }
+.mtn-i { border-top: 1px solid var(--ui-line-lt); padding: 8px 0; }
+.mtn-i:first-child { border-top: 0; }
+.mtn-i.is-seen { opacity: .65; }
+.mtn-i-h { display: flex; align-items: center; gap: 6px; }
+.mtn-i-h small { margin-left: auto; color: var(--ui-mute); font-size: var(--text-xs); white-space: nowrap; }
+.mtn-i-w { margin: 2px 0 0 30px; color: var(--ui-sub); font-size: var(--text-xs); }
+.mtn-i-b { margin: 4px 0 0 30px; padding: 6px 8px; border-radius: var(--ui-r-sm); background: var(--ui-bg); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.mtn-i-b mark { background: var(--ui-hl); border-radius: var(--ui-r-sm); padding: 0 2px; font-weight: 700; color: inherit; }
+.mtn-i-a { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 4px; }
+.mtn-seen { color: var(--ui-ok); font-size: var(--text-xs); }
+.mtn-foot { padding-top: 8px; border-top: 1px solid var(--ui-line-lt); text-align: right; }
+.mtn-av { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 24px; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--ui-pri-lt); color: var(--ui-pri); font-size: var(--text-xs); font-weight: 700; }
+@media (max-width: 600px) { .mtn-pop { position: fixed; left: 8px; right: 8px !important; top: 60px !important; width: auto; } }
+
+/* 「@」と打ったときの候補 */
+.mtn-ac { position: fixed; z-index: 10050; width: 290px; max-height: 320px; overflow-y: auto; background: var(--ui-surface);
+  border: 1px solid var(--ui-line); border-radius: var(--ui-r); box-shadow: 0 8px 24px rgba(0, 0, 0, .16); padding: 4px; font-size: var(--text-sm); }
+.mtn-ac[hidden] { display: none; }
+.mtn-ac-h { padding: 4px 8px 6px; color: var(--ui-sub); font-size: var(--text-xs); }
+.mtn-ac-h small { color: var(--ui-mute); margin-left: 4px; }
+.mtn-ac-i { display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 36px; border-radius: var(--ui-r-sm); cursor: pointer; }
+.mtn-ac-i small { margin-left: auto; color: var(--ui-mute); font-size: var(--text-xs); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtn-ac-i.is-on, .mtn-ac-i:hover { background: var(--ui-pri-lt); }
+.mtn-ac-n { font-weight: 700; color: var(--ui-ink); }
+.mtn-ac-none { padding: 8px; color: var(--ui-mute); }
+@media (pointer: coarse) { .mtn-ac-i { min-height: 44px; } }
