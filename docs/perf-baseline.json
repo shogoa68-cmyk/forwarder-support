@@ -1,0 +1,23 @@
+{
+  "at": "2026-12-27",
+  "env": {
+    "cpus": 4,
+    "model": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+  },
+  "values": {
+    "起動（スマホ幅・DCL）": 2585,
+    "入力（明細50行・1文字）": 267,
+    "切り替え：home": 51,
+    "切り替え：quote-make": 53,
+    "切り替え：ops": 58,
+    "切り替え：master": 64,
+    "切り替え：stats": 67,
+    "切り替え：bookmark": 43,
+    "切り替え：calc": 53,
+    "切り替え：industry": 95,
+    "切り替え：news": 51,
+    "切り替え：allfeat": 38,
+    "切り替え：calendar": 49,
+    "切り替え：filing": 169
+  }
+}

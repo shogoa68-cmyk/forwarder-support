@@ -69,9 +69,14 @@
     if (g) parts.push('【くわしい解説：' + ((guideOf(key) || {}).dataset || {}).title + '】\n' + g);
     return parts.join('\n\n').slice(0, 7800);
   }
+  // 文（text）は使うときに作る（2026-12・軽量化）。以前は画面を開くたびに全部の国の解説を画面の外に貼って
+  // innerText で読み、それだけでスマホ相当 0.4 秒近くかかっていた。一覧に要るのは国の印と名前だけ
   function topics() {
     const keys = ['VGM'].concat(filingCountries());
-    return keys.map(k => ({ key: k, name: nameOf(k), text: topicText(k) })).filter(t => t.text);
+    return keys.filter(k => ownFiling(k).length || guideOf(k)).map(k => {
+      let txt = null;
+      return { key: k, name: nameOf(k), get text() { if (txt === null) txt = topicText(k); return txt; } };
+    });
   }
 
   // ---------- 表示 ----------
