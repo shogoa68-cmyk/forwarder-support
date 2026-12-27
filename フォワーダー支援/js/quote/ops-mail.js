@@ -275,6 +275,7 @@
     { const cb = $('omcCase'), q = !(typeof window.opsTargetGoesOps === 'function' ? window.opsTargetGoesOps(target) : /^j:/.test(String(target || ''))), ok = typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(String(target || ''));
       cb.hidden = !ok; cb.title = q ? 'この見積の入力画面を開きます（チャットは閉じます）' : 'この進行の作業の進み具合を開きます（チャットは閉じます）'; }
     $('omcModal').hidden = false;
+    try { document.dispatchEvent(new CustomEvent('ops:mail-open', { detail: { target } })); } catch (e) { /* 何もしない */ }   // 🔔 この案件へのメンションを「見た」に（js/mentions.js）
     paintFrom();
     if (!isDock()) document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
     render();
@@ -2651,6 +2652,7 @@
       else {
         (data || []).forEach(r => { if (!S.list.some(x => x.id === r.id)) S.list.push(r); });
         inp.value = '';
+        if (typeof window.mentionNotify === 'function') window.mentionNotify({ src: 'chat', target: S.target, refId: (data && data[0] && data[0].id) || '', body, label: S.title });   // 🔔 @名前 の相手に知らせる（js/mentions.js）
       }
     } catch (e) { toast('送れませんでした', 'error'); }
     S.busy = false; render(true);
