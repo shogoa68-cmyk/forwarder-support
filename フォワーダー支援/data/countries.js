@@ -10,9 +10,11 @@
   COUNTRIES.forEach(c => { [c.code, c.ja, c.en].forEach(n => byName.set(norm(n), c)); });
   // よく使う別の呼び方
   [['USA', 'US'], ['UNITEDSTATESOFAMERICA', 'US'], ['アメリカ', 'US'], ['米国', 'US'], ['UK', 'GB'], ['GREATBRITAIN', 'GB'], ['イギリス', 'GB'], ['英国', 'GB'], ['KOREA', 'KR'], ['REPUBLICOFKOREA', 'KR'], ['UAE', 'AE'], ['アラブ首長国連邦', 'AE'], ['UAE', 'AE'], ['PRC', 'CN'], ['PEOPLESREPUBLICOFCHINA', 'CN'], ['VIETNAM', 'VN'], ['VIETNAM', 'VN'], ['VIETNAM', 'VN'], ['CZECHREPUBLIC', 'CZ'], ['TURKIYE', 'TR'], ['トルコ', 'TR'], ['ホンコン', 'HK'], ['台湾', 'TW']].forEach(([n, c]) => byName.set(norm(n), byCode.get(c)));
+  // 正式名（意地悪テスト 2026-12-27）
+  [['大韓民国', 'KR'], ['中華人民共和国', 'CN'], ['アメリカ合衆国', 'US'], ['ベトナム社会主義共和国', 'VN'], ['タイ王国', 'TH'], ['中華民国', 'TW'], ['グレートブリテンおよび北アイルランド連合王国', 'GB'], ['インド共和国', 'IN'], ['インドネシア共和国', 'ID'], ['フィリピン共和国', 'PH'], ['マレーシア連邦', 'MY'], ['シンガポール共和国', 'SG'], ['ドイツ連邦共和国', 'DE'], ['フランス共和国', 'FR']].forEach(([n, c]) => { if (byCode.get(c)) byName.set(norm(n), byCode.get(c)); });
   // 入力（コード・日本語名・英語名・「ベトナム（VN）」の形）から国を探す
   window.findCountry = function (text) {
-    const t = String(text || '').trim();
+    const t = String(text || '').normalize('NFKC').trim();   // 「ベトナム（ＶＮ）」の全角のコードも
     if (!t) return null;
     const m = t.match(/[（(]([A-Za-z]{2})[）)]\s*$/);
     return (m && byCode.get(m[1].toUpperCase())) || byName.get(norm(t)) || null;
@@ -76,10 +78,17 @@
     const t = String(name || '').trim();
     if (!t) return null;
     const parts = t.split(/[,，、\/／]/).map(x => x.trim()).filter(Boolean);
-    if (parts.length > 1) { const c = window.findCountry(parts[parts.length - 1]); if (c) return c.code; }
-    const direct = portIdx.get(norm(parts[0]));
+    if (!parts.length) return null;
+    // 知っている港の名前を先に見る（「LOS ANGELES, CA」の CA は州の略で、カナダではない・意地悪テスト 2026-12-27）。
+    // 「BANGKOK (LAEM CHABANG)」「KEELUNG(基隆)」のような括弧書きは、括弧の外と中の両方で探す
+    const byPort = s => { const n = norm(s); return n ? (portIdx.get(n) || portIdx.get(n.replace(/(port|ポート|港|ko|terminal|ターミナル)$/g, '')) || null) : null; };
+    // ただし国名を書いてあるとき（2 文字のコードでないとき）はそちらを先に（「LA, Philippines」の LA は港の略ではない）
+    const last = parts.length > 1 ? parts[parts.length - 1] : '';
+    if (last && norm(last).length > 2) { const c = window.findCountry(last); if (c) return c.code; }
+    const p0 = parts[0], inner = (p0.match(/[（(]([^（()）]+)[）)]/) || [])[1];
+    const direct = byPort(p0) || byPort(p0.replace(/[（(][^（()）]*[）)]/g, '')) || (inner ? byPort(inner) : null);
     if (direct) return direct;
-    const stripped = norm(parts[0]).replace(/(port|ポート|港|ko|terminal|ターミナル)$/g, '');
-    return portIdx.get(stripped) || null;
+    if (parts.length > 1) { const c = window.findCountry(parts[parts.length - 1]); if (c) return c.code; }
+    return null;
   };
 })();
