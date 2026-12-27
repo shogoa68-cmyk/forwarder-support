@@ -350,6 +350,9 @@
     const fl = tiles.find(t => t.classList.contains('qpd-stat--follow')), pe = tiles.find(t => t.classList.contains('qpd-stat--pend'));
     if (fl) bd.push('<button type="button" class="dt-badge' + (fl.classList.contains('is-active') ? ' is-on' : '') + '" data-dt-tile="follow">🔔 要フォロー ' + esc((fl.querySelector('.qpd-stat-n').textContent || '').replace(/[^\d]/g, '')) + '</button>');
     if (pe) bd.push('<button type="button" class="dt-badge' + (pe.classList.contains('is-active') ? ' is-on' : '') + '" data-dt-tile="pend">📩 未取込 ' + esc((pe.querySelector('.qpd-stat-n').textContent || '').replace(/[^\d]/g, '')) + '</button>');
+    // 📋 結果を付ける（js/quote/result-bulk.js・押すと窓が開く）
+    const rbt = document.querySelector('#qpdStats .qpd-stat--result');
+    if (rbt) bd.unshift('<button type="button" class="dt-badge dt-badge--result" data-dt-tile="result" title="' + esc(rbt.title || '') + '">📋 結果を付ける ' + esc((rbt.querySelector('.qpd-stat-n').textContent || '').replace(/[^\d]/g, '')) + '</button>');
     $('dtBadges').innerHTML = bd.join('');
     // 範囲（select）
     const chipsS = [...document.querySelectorAll('#qpdScope .qpd-scope-chip')];

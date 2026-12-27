@@ -213,10 +213,17 @@
   // ================================================================
   const PARTY_H = /^\s*(SHIPPER|EXPORTER|CONSIGNOR|SELLER|CONSIGNEE|BUYER|IMPORTER|NOTIFY(?:\s+PARTY)?|ALSO\s+NOTIFY|MESSRS\.?|SOLD\s+TO|SHIP\s+TO|BILL\s+TO|DELIVER(?:Y)?\s+(?:TO|AGENT)|FORWARDING\s+AGENT|荷送人|荷受人|通知先|輸出者|輸入者|買主|売主|荷主)\b\s*(?:\([^)]*\))?\s*[:：]?\s*/i;
   const FIELD_H = /(B\/L|BOOKING|VESSEL|VOYAGE|PORT\s+OF|PLACE\s+OF|INVOICE\s+NO|DATE|NO\.|NUMBER|MARKS|DESCRIPTION|CONTAINER|SEAL|GROSS|WEIGHT|MEASUREMENT|FREIGHT|TERMS|ORIGIN|PAYMENT|L\/C|REF)/i;
+  const FIELD_CELL = /^(B\/L|BOOKING|VESSEL|VOYAGE|PORT\s+OF|PLACE\s+OF|INVOICE|DATE|MARKS|DESCRIPTION|CONTAINER|SEAL|GROSS|WEIGHT|MEASUREMENT|FREIGHT|TERMS|ORIGIN|PAYMENT|L\/C|REF)\b/i;   // 横のマスが別の欄の見出しか
   const CO_RE = [/\S*(?:株式会社|有限会社|合同会社|合資会社|㈱|㈲|\(株\)|\(有\))\S*/g,
-    /\b[A-Za-z][\w&.,'-]*(?:\s+[A-Za-z][\w&.,'-]*){0,5}\s+(?:Co\.?,?\s*Ltd\.?|Ltd\.?|Inc\.?|Corp\.?|Corporation|LLC|GmbH|Pte\.?(?:\s*Ltd\.?)?|Limited|S\.?A\.?|B\.?V\.?|PLC)(?![A-Za-z])/g];
+    // 英語の社名は大文字・小文字を問わない（B/L・インボイスはほとんど大文字＝以前は「ABC TRADING CO., LTD.」を伏せられなかった・2026-12 意地悪チェック）
+    /\b[A-Za-z][\w&.,'-]*(?:\s+[A-Za-z][\w&.,'-]*){0,5}\s+(?:Co\.?,?\s*Ltd\.?|Ltd\.?|Inc\.?|Corp\.?|Corporation|Company|Co\.(?=\s|,|$)|LLC|GmbH|Pte\.?(?:\s*Ltd\.?)?|Pvt\.?\s*Ltd\.?|Sdn\.?\s*Bhd\.?|K\.K\.?|Limited|S\.A\.?|B\.V\.?|PLC|JSC)(?![A-Za-z])/gi];
   const MONEY_RE = /(?:USD|JPY|EUR|CNY|RMB|GBP|HKD|SGD|THB|KRW|TWD|AUD|CAD|US\$|\$|¥|￥|€|£)\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:USD|JPY|EUR|CNY|RMB|GBP|円|ドル|元)(?![A-Za-z])/g;
-  const MONEY_LINE = /(AMOUNT|PRICE|VALUE|TOTAL\s+(?:INVOICE|VALUE)|C\.?I\.?F\.?\s+VALUE|F\.?O\.?B\.?\s+VALUE|金額|単価|価格|合計金額)/i;
+  const MONEY_LINE = /(AMOUNT|PRICE|VALUE|TOTAL\s+(?:INVOICE|VALUE)|(?:INVOICE|GRAND)\s+TOTAL|C\.?I\.?F\.?\s+VALUE|F\.?O\.?B\.?\s+VALUE|金額|単価|価格|合計金額)/i;
+  // 金額の行・列で、単位の付いていない数字（個数・重量・容積は残す）
+  const NUM_NOT_QTY = /(?<![\d.,])\d[\d,]*(?:\.\d+)?(?![\d.,])(?!\s*(?:KGS?|KG|M3|CBM|MT|LBS?|CFT|PCS|PIECES?|CTNS?|CARTONS?|PKGS?|PACKAGES?|CASES?|SETS?|UNITS?|PALLETS?|ケース|個|箱|台))/gi;
+  const MONEY_COL = /^(?:UNIT\s*)?(?:AMOUNT|PRICE|VALUE|TOTAL(?:\s+AMOUNT)?|金額|単価|価格|合計)\b/i;
+  const HONOR = /\b(Mr|Mrs|Ms|Miss|Dr)\.?\s+([A-Z][A-Za-z'-]*(?:\s+[A-Z][A-Za-z'-]*){0,2})/g;
+  const isHonor = w => /^(Mr|Mrs|Ms|Miss|Dr)\.?$/i.test(w);
   // 名前の一覧（画面にある候補・アプリが知っている社名と人名）。短すぎる名前は普通の語を壊すので使わない
   function knownNames() {
     const co = new Set(), pp = new Set();
@@ -245,6 +252,7 @@
     const lines = nfkc(text).replace(/\r\n?/g, '\n').split('\n');
     const out = [];
     let party = 0;   // 何者かの欄の中（あと何行）
+    let moneyCols = null;   // 表の金額の列（見出しの行で決める・空の行で終わり）
     const rc = nameRe(kn.co || []), rp = nameRe(kn.pp || []);
     lines.forEach(line0 => {
       let segs = line0.split('\t');
@@ -253,7 +261,11 @@
         party = 5;
         const rest = segs[0].slice(hd[0].length).trim();
         if (rest) { segs[0] = segs[0].slice(0, hd[0].length) + tok('会社', rest); party = 4; }
-        else segs[0] = segs[0];
+        else {   // Excel の「Consignee｜社名｜住所…」のように横のマスに書いてある（以前は伏せていなかった）
+          //   ただし「SHIPPER｜INVOICE NO. …」のように横が別の欄の見出しなら触らない（社名は次の行）
+          const k = segs.findIndex((x, i) => i > 0 && x.trim());
+          if (k > 0 && !FIELD_CELL.test(segs[k].trim())) { segs[k] = tok('会社', segs[k]); for (let i = k + 1; i < segs.length; i++) if (segs[i].trim() && !FIELD_CELL.test(segs[i].trim())) segs[i] = tok('住所', segs[i]); party = 4; }
+        }
         out.push(segs.join('\t').replace(/\s+$/, '') + ''); return;
       }
       if (party > 0) {
@@ -273,15 +285,27 @@
       l = l.replace(/(?:\+\d{1,3}[- ]?)?\(?0\d{1,4}\)?[-‐ ]\d{1,4}[-‐ ]\d{3,4}(?!\d)/g, () => tok('連絡先', 'x'));
       l = l.replace(/〒\s*\d{3}\s*-?\s*\d{4}[^\t]*/g, m0 => tok('住所', m0));
       l = l.replace(/(?:北海道|東京都|大阪府|京都府|[一-龥]{2,3}県)[^\s\t,、]*?[市区町村郡][^\t,、]*/g, m0 => tok('住所', m0));
+      // 都道府県から始まらない住所（大阪市北区梅田1-1-1）・ローマ字の日本の住所（1-2-3 MARUNOUCHI CHIYODA-KU）
+      l = l.replace(/[一-龥]{1,5}[市郡][一-龥ぁ-んァ-ヶ]{0,8}?(?:区|町|村)?[一-龥ぁ-んァ-ヶ]*[0-9０-９][^\t,、\s]*/g, m0 => tok('住所', m0));
+      l = l.replace(/\b\d{1,4}(?:-\d{1,4}){1,3}\s+[A-Za-z][A-Za-z ,-]*?-(?:KU|SHI|CHO|MACHI|GUN|KEN)\b[^\t]*/gi, m0 => tok('住所', m0));
       CO_RE.forEach(re => { l = l.replace(re, m0 => tok('会社', m0)); });
       if (rc) l = l.replace(rc, m0 => tok('会社', m0));
       if (rp) l = l.replace(rp, m0 => tok('人名', m0));
-      l = l.replace(/(\S{1,20}?)\s*(様|殿|御中)(?![一-龥ぁ-ん])/g, (m0, a, b) => /(仕様|同様|模様|多様|客様|皆様)$/.test(a + b) ? m0 : tok('人名', a) + b);
-      l = l.replace(/((?:ATTN|ATTENTION|担当者?|ご担当)\s*[.:：]\s*)(\S+(?:\s\S+)?)/gi, (m0, a, b) => a + tok('人名', b));
+      // 敬称の付いた英語の名前（Mr. John Smith）・連絡先の欄（Contact／Attn／担当。区切りの「:」が無くても）
+      l = l.replace(HONOR, (m0, a, b) => a + '. ' + tok('人名', b));
+      l = l.replace(/(\S{1,20}?)\s*(様|殿|御中|さん)(?![一-龥ぁ-ん])/g, (m0, a, b) => /(仕様|同様|模様|多様|客様|皆様|皆さん|みなさん|客さん|奥さん)$/.test(a + b) || /〈/.test(a) ? m0 : tok('人名', a) + b);
+      const who = (m0, a, b) => (/〈/.test(b) || isHonor(b.split(/\s/)[0])) ? m0 : a + tok('人名', b);
+      l = l.replace(/((?:ATTN|ATTENTION|CONTACT(?:\s+PERSON)?|PIC|担当者?|ご担当)\s*[.:：]\s*)(\S+(?:\s\S+)?)/gi, who);
+      l = l.replace(/((?:^|\t)\s*(?:ATTN|CONTACT|担当者?|ご担当)\s+)(\S+(?:\s\S+)?)/gi, who);
       // 金額：通貨の付いた数字・金額の行の数字・インボイスの小数（単位の付いた重量・容積は残す）
       l = l.replace(MONEY_RE, () => tok('金額', 'x'));
-      if (MONEY_LINE.test(l)) l = l.replace(/\d[\d,]*\.\d{2,}(?!\s*(?:KGS?|KG|M3|CBM|MT|LBS?|CFT|PCS|CTNS?))/gi, () => tok('金額', 'x'));
-      else if (opts.invoice) l = l.replace(/(^|[\s\t])(\d[\d,]*\.\d{2,4})(?=[\s\t]|$)(?!\s*(?:KGS?|KG|M3|CBM|MT|LBS?|CFT))/gi, (m0, a) => a + tok('金額', 'x'));
+      // 表の見出しに「Amount」「Unit Price」などの列があれば、下の行のその列の数字を伏せる（以前は小数 2 桁のものだけ）
+      const cells = l.split('\t');
+      if (cells.length > 1 && cells.some(x => MONEY_COL.test(x.trim()))) { moneyCols = cells.map(x => MONEY_COL.test(x.trim())); out.push(l); return; }
+      if (!l.trim()) moneyCols = null;
+      else if (moneyCols && cells.length > 1) l = cells.map((x, i) => moneyCols[i] && /\d/.test(x) ? x.replace(NUM_NOT_QTY, () => tok('金額', 'x')) : x).join('\t');
+      if (MONEY_LINE.test(l.replace(/〈[^〉]*〉/g, ''))) l = l.replace(NUM_NOT_QTY, m0 => /^\d{1,2}$/.test(m0) ? m0 : tok('金額', 'x'));
+      else if (opts.invoice && !(moneyCols && cells.length > 1) && !/\b(?:HS|H\.S\.|HTS|TARIFF)\b|統計品目|税番/i.test(l)) l = l.replace(/(^|[\s\t])(\d[\d,]*\.\d{2,4})(?=[\s\t]|$)(?!\s*(?:KGS?|KG|M3|CBM|MT|LBS?|CFT))/gi, (m0, a) => a + tok('金額', 'x'));
       out.push(l);
     });
     return { text: out.join('\n'), map, n };

@@ -20,7 +20,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   async function open(opts) {
     opts = opts || {};
-    const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
+    const ctx = await b.newContext({ viewport: { width: opts.w || W, height: 1000 }, locale: 'ja-JP' });
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
     await ctx.addInitScript(missing => {
       window.__missing = missing || [];
@@ -109,6 +109,33 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const steps = p => p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-step')].map(li => ({ l: li.querySelector('.opm-step-l') ? li.querySelector('.opm-step-l').textContent : '', d: li.classList.contains('is-done'), next: li.classList.contains('is-next'), by: (li.querySelector('.opm-done-by') || {}).textContent || '' })));
   const click = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); e && e.click(); return !!e; }, sel);
 
+  // ---- スマホ：全画面の作業カードから ‹ で戻れる（2026-12・Design 63 のあと戻れなくなっていた） ----
+  {
+    const r = await open({ w: 390 });
+    await r.p.evaluate(() => window.opsOpen('B1')); await r.p.waitForTimeout(500);
+    await r.p.evaluate(() => document.querySelectorAll('#opmModal .opm-step-l')[1].click()); await r.p.waitForTimeout(500);
+    const vis = () => r.p.evaluate(() => { const d = document.querySelector('#opmDrawer'); return !!d && !d.hidden && getComputedStyle(d).display !== 'none'; });
+    ok('（スマホ）作業を押すと全画面の作業カード', await vis());
+    await r.p.evaluate(() => document.querySelector('#opmDrawer .opm-dr-back').click()); await r.p.waitForTimeout(400);
+    ok('（スマホ）‹ で作業カードを閉じ、案件の作業の一覧に戻る', !(await vis()) && await r.p.evaluate(() => !!document.querySelector('#opmModal .opm-step')));
+    await r.ctx.close();
+  }
+  // 案件を開いたまま上のナビでほかの画面へ移ると、ブラウザの「戻る」の段を外す（以前は次の「戻る」が裏の案件を閉じるだけだった・2026-12 意地悪チェック）
+  for (const w of [1400, 390]) {
+    const r = await open({ w });
+    const hs = () => r.p.evaluate(() => ({ opm: (history.state && history.state.opm) || 0, tab: (document.querySelector('.tab-content.active') || {}).id, shown: !document.getElementById('opmModal').hidden }));
+    await r.p.evaluate(() => window.opsOpen('B1')); await r.p.waitForTimeout(500);
+    const a = await hs();
+    await r.p.evaluate(() => { const b = document.querySelector('.cat-btn[aria-controls="tab-quote-make"]') || document.querySelector('[onclick*="quote-make"]'); b && b.click(); }); await r.p.waitForTimeout(500);
+    const b = await hs();
+    await r.p.evaluate(() => document.querySelector('.cat-btn[aria-controls="tab-ops"]').click()); await r.p.waitForTimeout(500);
+    const c = await hs();
+    await r.p.goBack(); await r.p.waitForTimeout(500);
+    const d = await hs();
+    ok('（' + w + 'px）案件を開いたままほかの画面へ移ると「戻る」の段を外し、戻ってきたら付け直す・そこで戻ると案件を閉じる',
+      a.opm === 1 && b.opm === 0 && b.tab === 'tab-quote-make' && c.opm === 1 && c.shown && d.opm === 0 && d.tab === 'tab-ops' && !d.shown, { a, b, c, d });
+    await r.ctx.close();
+  }
   const { ctx, p, errs } = await open();
   const setv = (sel, v) => p.evaluate(([sel, v]) => { const i = document.querySelector(sel); if (!i) return false; i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [sel, v]);
   const iso = n => p.evaluate(n => window.__iso(n), n);

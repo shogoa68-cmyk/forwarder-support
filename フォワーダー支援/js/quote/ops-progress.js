@@ -586,7 +586,7 @@
       else if (act === 'wscp') wsCpGo(b.dataset.a, +b.dataset.n || 1);
       else if (act === 'wsgomore') { setTab('info'); const m = $('opmBody').querySelector('.opm-ibox-ids'); if (m) { m.scrollIntoView({ block: 'start' }); const k = m.querySelector('.oid-in'); if (k) k.focus(); } }
       else if (act === 'list') { close(); opsGoTab('active'); }
-      else if (act === 'card') toggleCard(b.dataset.id);
+      else if (act === 'card') { if (b.classList.contains('opm-dr-back') || b.classList.contains('opc-close')) drawerClose(); else toggleCard(b.dataset.id); }   // スマホの全画面の作業カードの ‹／✕ は閉じる（Design 63 で toggleCard がいつも開く形になり、戻れなくなっていた）
       else if (act === 'wstate') setWState(i, b.dataset.v);
       else if (act === 'dkp') { if (readOnly()) return; const x = _cur.st.s[i]; if (!x || !x.dk) return; const p = b.dataset.v === 'after' ? 'after' : 'before'; if ((p === 'after') === isAft(x)) return; setDk(x, x.dk, p); commit(); }
       else if (act === 'core') { headMenu(false); setCore(i, b.dataset.v === '1'); }
@@ -1100,6 +1100,19 @@
       else leaveCase();
     } finally { _popping = false; }
   });
+  // 案件を開いたまま上のナビでほかの画面へ移ったら、ブラウザの「戻る」の段を外す（案件は裏で開いたまま）。
+  // 以前は段が残り、ほかの画面で押した次の「戻る」が裏の案件を閉じるだけで何も起きないように見えた（2026-12 意地悪チェック）。
+  // 進行管理に戻ってきて案件がまだ出ていれば、段を付け直す
+  (function watchOpsTab() {
+    const t = $('tab-ops'); if (!t || typeof MutationObserver !== 'function') return;
+    let was = opsTabOn();
+    new MutationObserver(() => {
+      const on = opsTabOn(); if (on === was) return; was = on;
+      if (!isPage() || !caseShown()) return;
+      if (!on) histPop(0);
+      else { histPush(1); if (_cur && (_cur.tab === 'mail' || drawerOpen())) histPush(2); }
+    }).observe(t, { attributes: true, attributeFilter: ['class'] });
+  })();
   // 案件の画面を出す（opsOpen・openJobSteps から）。もう出ていれば中身だけ替える
   function showCase(fromLeft) {
     const ov = $('opmModal'), was = !ov.hidden;

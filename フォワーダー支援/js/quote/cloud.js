@@ -1866,6 +1866,8 @@
         '" onclick="cloudTogglePendingFilter()" title="自由入力で保管したまま、まだ表に取り込んでいない案件だけに絞り込み">' +
         '<span class="qpd-stat-n">📩 ' + pends.length + '</span><span class="qpd-stat-l">未取込</span></button>';
     }
+    // 📋 結果待ち（提示したまま受注・失注が決まっていない見積）をまとめて付ける窓（js/quote/result-bulk.js）
+    if (typeof window.resultBulkTile === 'function') html += window.resultBulkTile(_cloudRows);
     box.innerHTML = html;
     if (typeof window.dtRefresh === 'function') window.dtRefresh();
   }
@@ -2979,20 +2981,25 @@
   }
 
   // 行のステータス変更
+  // opts（📋 結果をまとめて付ける result-bulk.js から）：
+  //   quiet＝知らせ（トースト）・失注理由の確認を出さない／noRender＝一覧を描き直さない（まとめて変えたあとに 1 回だけ cloudRerenderDash）
+  //   lost＝{reason, note}：失注・辞退の理由を同じ 1 回の書き込みで残す（null の項目は触らない）
+  //   戻り値：true＝変えた／'same'＝もともと同じ／false＝変えられなかった（作業中・失敗）
   async function cloudSetStatus(rawId, status, opts) {
+    opts = opts || {};
     const c = _getClient();
-    if (!c || !_cloudUser) { quoteShowToast('⚠️ 先に Google でログインしてください', 'warn'); return; }
+    if (!c || !_cloudUser) { quoteShowToast('⚠️ 先に Google でログインしてください', 'warn'); return false; }
     const id = decodeURIComponent(rawId);
     const row = _cloudRows.find(r => r.id === id);
     const prev = row ? (row.status || CLOUD_STATUS_DEFAULT) : '';
-    if (prev === status) return;                       // 変化なし（プルダウンの選び直し）
+    if (prev === status && !opts.lost) return 'same';  // 変化なし（プルダウンの選び直し）
     // 他メンバーが編集ロック中は変更しない。updated_at を動かすと
     // その人の保存時の競合検知が誤作動するため。
     const lockedBy = row ? _lockedByOther(row) : null;
     if (lockedBy) {
-      quoteShowToast('🔒 ' + _nameFor(lockedBy) + ' さんが作業中のため変更できません', 'warn', 4000);
-      _applyCloudFilter();                             // プルダウンの見た目を元に戻す
-      return;
+      if (!opts.quiet) quoteShowToast('🔒 ' + _nameFor(lockedBy) + ' さんが作業中のため変更できません', 'warn', 4000);
+      if (!opts.noRender) _applyCloudFilter();         // プルダウンの見た目を元に戻す
+      return false;
     }
     // 📜 旧フォーマットの見積を受注にするときは「過去の受注」の印を付ける（進行を作らない・won-past.js）
     let _wonPast = null;
@@ -3006,6 +3013,10 @@
       fields: Object.assign({}, baseData.fields, { 'qf-status': status }),
     }) : undefined;
     if (newData && _wonPast !== null) newData.fields['qf-won-past'] = _wonPast ? '1' : '';
+    if (newData && opts.lost) {
+      if (opts.lost.reason != null) newData.fields['qf-lost-reason'] = String(opts.lost.reason);
+      if (opts.lost.note != null) newData.fields['qf-lost-note'] = String(opts.lost.note);
+    }
     // 提示済み／ヨコヨコ提示にしたとき、その時点の客先向け内容を提示履歴（版）に積む（quote-versions.js）
     if (newData && typeof window.qvOnPresentedData === 'function') {
       const vj = window.qvOnPresentedData(newData, status, _cloudUser.email);
@@ -3015,13 +3026,13 @@
     if (newData && ['提示済み', '提出済み', 'ヨコヨコ提示'].includes(status) && !newData.fields['qf-first-presented']) newData.fields['qf-first-presented'] = new Date().toISOString();
     const updatePayload = { status, owner_email: _cloudUser.email, updated_at: new Date().toISOString() };
     if (newData) updatePayload.data = newData;
-    const { error } = await c.from(_table())
+    const { data: upd, error } = await c.from(_table())
       .update(updatePayload)
-      .eq('id', id);
-    if (error) {
-      quoteShowToast('⚠️ ステータス更新に失敗：' + error.message, 'warn', 5000);
-      _applyCloudFilter();                             // 失敗時も見た目を元に戻す
-      return;
+      .eq('id', id).select('id');
+    if (error || (opts.quiet && Array.isArray(upd) && !upd.length)) {   // 0 行＝他の人が作業中（RLS）
+      if (!opts.quiet) quoteShowToast('⚠️ ステータス更新に失敗：' + error.message, 'warn', 5000);
+      if (!opts.noRender) _applyCloudFilter();         // 失敗時も見た目を元に戻す
+      return false;
     }
     // ローカルキャッシュも更新して即時反映
     if (row) {
@@ -3035,9 +3046,12 @@
       if (el && el.value !== status) window.setQuoteStatus(status);
       else if (typeof window.wonPastRenderNote === 'function') window.wonPastRenderNote();
     }
-    _renderStatusChips();
-    _renderQpdStats();                                 // 上部の件数カードも更新する
-    _applyCloudFilter();
+    if (!opts.noRender) {
+      _renderStatusChips();
+      _renderQpdStats();                               // 上部の件数カードも更新する
+      _applyCloudFilter();
+    }
+    if (opts.quiet) return true;
     quoteShowToast('🔖 ステータスを「' + status + '」に変更しました', 'success', 3000, {
       label: '元に戻す',
       fn: () => cloudSetStatus(rawId, prev),
@@ -3046,7 +3060,9 @@
     if ((status === '失注' || status === '辞退') && row && !(row.data && row.data.fields && row.data.fields['qf-lost-reason'])) {
       _askLostReason(id, status);
     }
+    return true;
   }
+
 
   // 失注・辞退の理由を聞く小さな確認画面（ダッシュボードでステータスを変えた直後）。「あとで」で何も保存しない。
   function _askLostReason(id, status) {
@@ -4817,7 +4833,7 @@
     if (newRef && opts.usedRefs) opts.usedRefs.add(newRef);
     if (newRef && subParentRef) _sessionSubRefs.add(newRef);
     delete newData.fields['qf-core-ref'];   // 基幹REF#は手配した案件に固有のため、コピーには引き継がない
-    ['qf-lost-reason', 'qf-lost-note', 'qf-inq-kind', 'qf-inq-channel', 'qf-inq-spec'].forEach(k => delete newData.fields[k]);   // 失注理由・引き合いの経路は元の案件／依頼に固有
+    ['qf-lost-reason', 'qf-lost-note', 'qf-inq-kind', 'qf-inq-channel', 'qf-inq-spec', 'qf-result-snooze'].forEach(k => delete newData.fields[k]);   // 失注理由・引き合いの経路は元の案件／依頼に固有
     delete newData.fields['qf-first-presented'];   // 初回の提示日時（回答スピード）もコピー元のもの
     delete newData.fields['qf-recv-time'];   // 受信時刻も元の依頼に固有
     delete newData.fields['qf-versions'];   // 提示履歴（版）はコピー元の案件のものなので引き継がない
@@ -5985,7 +6001,7 @@
   window.qpDockAction      = qpDockAction;
   // ダッシュボード：詳細検索・並び替え・表示切替
   window.qpdToggleAdv   = qpdToggleAdv;
-  window.cloudRerenderDash = function () { try { _renderQpdStats(); _applyCloudFilter(); } catch (e) {} };   // 表示モード切替時に一覧を描き直す（js/ui-mode.js）
+  window.cloudRerenderDash = function () { try { _renderStatusChips(); _renderQpdStats(); _applyCloudFilter(); } catch (e) {} };   // 表示モード切替・📋 結果をまとめて付けたあと（js/ui-mode.js・result-bulk.js）   // 表示モード切替時に一覧を描き直す（js/ui-mode.js）
   window.qpdApplyAdv    = qpdApplyAdv;
   window.qpdClearAdv    = qpdClearAdv;
   window.qpdClearSearch = qpdClearSearch;
