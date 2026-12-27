@@ -1100,6 +1100,19 @@
       else leaveCase();
     } finally { _popping = false; }
   });
+  // 案件を開いたまま上のナビでほかの画面へ移ったら、ブラウザの「戻る」の段を外す（案件は裏で開いたまま）。
+  // 以前は段が残り、ほかの画面で押した次の「戻る」が裏の案件を閉じるだけで何も起きないように見えた（2026-12 意地悪チェック）。
+  // 進行管理に戻ってきて案件がまだ出ていれば、段を付け直す
+  (function watchOpsTab() {
+    const t = $('tab-ops'); if (!t || typeof MutationObserver !== 'function') return;
+    let was = opsTabOn();
+    new MutationObserver(() => {
+      const on = opsTabOn(); if (on === was) return; was = on;
+      if (!isPage() || !caseShown()) return;
+      if (!on) histPop(0);
+      else { histPush(1); if (_cur && (_cur.tab === 'mail' || drawerOpen())) histPush(2); }
+    }).observe(t, { attributes: true, attributeFilter: ['class'] });
+  })();
   // 案件の画面を出す（opsOpen・openJobSteps から）。もう出ていれば中身だけ替える
   function showCase(fromLeft) {
     const ov = $('opmModal'), was = !ov.hidden;
