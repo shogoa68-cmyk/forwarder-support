@@ -74,13 +74,36 @@
   // 注意が要るメール：だれか分からない・なりすましの疑い・送信元の確認に失敗・案件の関係者でない
   const needsCare = (m, box, target) => { const w = whoOf(m, box, target); return !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false; };
   // 帯（チェックリストの右の列の箱）に出す数と、最新の 1 件（だれ・いつ・1 行・Design 61）
+  // 👥 メールの相手（2026-12・案件の情報の「関係者」）：数えるときに読んだメールから、差出人を会社ごとにまとめる（新しい読み込みなし）
+  const partyAdd = (P, m, w) => {
+    const ml = m.mail || {}, from = String(ml.from || w.from || '').toLowerCase(); if (!from) return;
+    const dom = from.split('@')[1] || '', team = w.role === 'team' || w.role === 'teamdom';
+    const free = !dom || !!(window.OpsSender && window.OpsSender.FREE && window.OpsSender.FREE.has(dom));
+    const key = team ? 't:' + from : w.company ? 'c:' + w.company : !free ? 'd:' + dom : 'a:' + from;
+    let p = P.get(key);
+    if (!p) P.set(key, p = { company: team ? '' : w.company || '', field: team ? 'team' : (w.company || w.roleBy === 'manual') ? w.field || '' : '', stance: w.stance || '', stanceBy: w.roleBy === 'manual' && w.stance ? 'manual' : w.stanceBy || '', dom: free ? '' : dom, people: [], n: 0, at: '', warn: false });
+    p.n++;
+    if (m.created_at && m.created_at > p.at) p.at = m.created_at;
+    if ((w.warn && w.warn.length) || w.auth === 'ng') p.warn = true;
+    if (!p.people.some(x => x.from === from) && p.people.length < 8) p.people.push({ name: String(w.person || ml.name || '').trim(), from });
+  };
   const countOf = (list, box, target) => {
     const last = list[list.length - 1] || null, ml = (last && last.mail) || {};
     const line = last ? String((last.kind === 'mail' && ml.subject) || last.body || '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
-    return { n: list.length, unk: list.filter(m => m.kind === 'mail' && needsCare(m, box, target)).length,
+    let unk = 0; const P = new Map();
+    list.forEach(m => {
+      if (m.kind !== 'mail') return;
+      let w; try { w = whoOf(m, box, target); } catch (e) { w = { role: '', warn: [] }; }
+      if (!w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false) unk++;   // needsCare と同じ
+      try { partyAdd(P, m, w); } catch (e) { /* 何もしない */ }
+    });
+    return { n: list.length, unk,
       urg: typeof window.opsUrgentOf === 'function' ? list.filter(m => window.opsUrgentOf(Object.assign({ target }, m))).length : 0,
+      parties: [...P.values()].sort((a, b) => b.n - a.n),
       last: last ? { mail: last.kind === 'mail', who: last.kind === 'mail' ? (ml.name || ml.from || '（差出人不明）') : nameOf(last.created_by), at: last.created_at || '', line } : null };
   };
+  const cntSet = (t, v) => { CNT.set(t, v); try { document.dispatchEvent(new CustomEvent('ops:mailparties', { detail: { target: t } })); } catch (e) { /* 何もしない */ } };
+  window.opsMailParties = t => { const c = CNT.get(t); return c ? c.parties || [] : null; };
 
   // ---- チェックリストの帯 ----
   // Design 61：右の列の箱＝見出し「✉️ メール・チャット」＋右上の［開く ›］、下に最新の 1 件（無ければ案内）
@@ -138,7 +161,7 @@
         chatCols(cols => c.from('ops_chat').select(cols).eq('target', t).order('created_at', { ascending: true }).limit(500)),
         boxQ(cols => c.from('ops_mailboxes').select(cols).eq('target', t).limit(1)),
       ]);
-      if (!ch.error) { CNT.set(t, countOf(ch.data || [], (bx.data || [])[0] || null, t)); paintBars(t); paintTabs(t); }
+      if (!ch.error) { cntSet(t, countOf(ch.data || [], (bx.data || [])[0] || null, t)); paintBars(t); paintTabs(t); }
     } catch (e) { /* 何もしない（帯は「開く」だけ） */ }
     LOADING.delete(t);
   }
@@ -317,7 +340,7 @@
     stopLive();
     if (window.OpsReplying) window.OpsReplying.leave();
     if (S.target && !S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(S.target);   // 開いている間に届いた分も読んだことに
-    if (S.target) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
+    if (S.target) { cntSet(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
     // 見積の案件なら、見積画面の「申し送り」も新しくする（発行・止める・届いたメールを反映）
     if (/^q:/.test(S.target) && typeof window.qspLoadChat === 'function' && document.getElementById('qspPane-chat')?.classList.contains('is-active')) window.qspLoadChat();
   }
@@ -3018,7 +3041,7 @@
   document.addEventListener('ops:urgent-ack', e => {
     const d = e.detail || {}, m = S.list.find(x => x.id === d.id);
     if (m) { m.urgent_ack = d.ack; m.handled = d.ack; render(); }
-    if (S.target && m) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); }
+    if (S.target && m) { cntSet(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); }
   });
   window.opsMailOpen = open;
   window.opsMailClose = close;   // 案件の画面のタブを替える・案件を閉じるとき（書きかけを残して閉じる）

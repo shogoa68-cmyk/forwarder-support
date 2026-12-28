@@ -524,6 +524,7 @@
       else if (act === 'dltoggle') { if (_cur.tab !== 'plan') setTab('plan'); else if (window.matchMedia && matchMedia('(max-width: 759px)').matches) { _cur.pv = 'dl'; render(); } }   // チェックポイントの編集＝予定のタブの右の列
       else if (act === 'dladdopen') { _cur.dlOpen = true; _cur.dlAddOpen = true; if (window.matchMedia && matchMedia('(max-width: 759px)').matches) _cur.pv = 'dl'; setTab('plan'); const t = $('opmDlType'); if (t) t.focus(); }
       else if (act === 'tab') setTab(b.dataset.v);
+      else if (act === 'mdopen') { if (typeof window.mdShowDetailPopup === 'function') window.mdShowDetailPopup(b.dataset.f, b.dataset.v); }
       else if (act === 'pv') { _cur.pv = b.dataset.v || 'tl'; _cur.zuSet = false; render(); }
       else if (act === 'back') goBack();
       else if (act === 'drclose') { drawerClose(); }
@@ -1348,11 +1349,123 @@
       row('向き・輸送', esc(x ? [dirLbl(x), x.mode].filter(Boolean).join(' ') : '')) + row('区間', esc(x ? portsText(x) : '')) +
       row('番号', esc(refOf(j ? (j.preset_id ? rowById(j.preset_id) : null) : r))) + row('請求の控え', esc(tot ? tot + (j && j.kind === 'regular' ? '／便' : '') : '')) +
       row('ひな形', esc(tplName(st) || '')) + row('メモ', esc(memo).replace(/\n/g, '<br>')) + '</dl></section>';
-    h += '<section class="opm-ibox opm-ibox-who"><h4>👥 関係者</h4><dl>' + row('お客様', esc((j ? j.customer : r && r.customer) || '未設定')) +
-      row('社内の担当', esc(whos.join('、') || '（作業に担当がまだいません）')) + '</dl>' +
-      '<button type="button" class="opm-link" data-opm="tab" data-v="mail">💬 メールの相手は「メール・チャット」で見る ›</button></section>';
+    h += partiesHtml(isJob, r, st);
     return h + '</div>';
   }
+  // 👥 関係者（2026-12・ユーザーの依頼「関連するプレイヤーはすべて情報として渡したい」）
+  //   6 つの組：お客様（ご担当者・立場・SI の名前）／取引のかたち（qf-via）／サブコン・代理店（明細のサブコン欄＋作業の相手）／
+  //   船会社（手がかり・見積の航路）／メールの相手（チャットの件数を数えたときに読んだメール＝ops-mail.js opsMailParties・新しい読み込みなし）／社内。
+  //   マスターにある会社は名前を押すとマスターの詳細（mdShowDetailPopup）
+  const P_FIELD = { customer: ['🙋', 'お客様', 'cust'], agent: ['🌏', '代理店', 'agent'], sv: ['🚚', 'サブコン', 'sv'], team: ['👤', '自社', 'team'] };
+  function mdHas(f, v) { try { return !!(v && typeof window.mdGet === 'function' && (window.mdGetCanon || window.mdGet)(f, v)); } catch (e) { return false; } }
+  function pName(f, v, quiet) {
+    v = String(v || '').trim(); if (!v) return '';
+    const fs = f === 'agent' ? ['agent', 'sv'] : [f];
+    const hit = fs.find(x => mdHas(x, v));
+    return hit && typeof window.mdShowDetailPopup === 'function'
+      ? '<button type="button" class="opm-link opm-pl-md" data-opm="mdopen" data-f="' + hit + '" data-v="' + esc(v) + '" title="マスターの詳細を開く">' + esc(v) + '</button>'
+      : '<span class="opm-pl-nm">' + esc(v) + (f === 'team' || quiet ? '' : '<small class="opm-pl-unreg" title="マスターに登録がありません">未登録</small>') + '</span>';
+  }
+  const isAgentName = v => { try { return typeof window.statsIsAgent === 'function' && !!window.statsIsAgent(v); } catch (e) { return false; } };
+  const coKeyP = v => String(v || '').toLowerCase().replace(/(株式会社|有限会社|\(株\)|（株）|co\.?,?\s*ltd\.?|inc\.?|corp(oration)?\.?|limited|company|[\s.,・()（）])/g, '');
+  function partiesData(isJob, r, st) {
+    const j = isJob ? jobById(_cur.jobId) : null, q = j ? (j.preset_id ? rowById(j.preset_id) : null) : r;
+    const f = (q && q.data && q.data.fields) || {}, kind = isJob ? 'job' : 'case', id = isJob ? _cur.jobId : _cur.id;
+    const cust = String((j ? j.customer : r && r.customer) || (q && q.customer) || f['qf-customer'] || '').trim();
+    const person = String(f['qf-person'] || (q && q.person) || '').trim();
+    const dir = j ? (j.data.dir || '') : (f['cond-direction'] || '');
+    const t = curTarget(), mail = typeof window.opsMailParties === 'function' ? window.opsMailParties(t) : null;
+    // 立場：メールの画面で手で決めた役 → AI で読んだ SI の名前 → 輸出入の向き
+    let ship = shipNames(kind, id); if (!ship && isJob && q) ship = shipNames('case', q.id);
+    let stance = '', stanceBy = '';
+    const man = (mail || []).find(p => p.field === 'customer' && p.stanceBy === 'manual' && p.stance);
+    if (man) { stance = man.stance; stanceBy = 'manual'; }
+    else if (cust && ship) { const ck = coKeyP(cust); const hit = ck.length >= 2 && ['shipper', 'consignee', 'notify'].find(k => (ship[k] || []).some(v => { const vk = coKeyP(v); return vk.length >= 2 && (vk.includes(ck) || ck.includes(vk)); })); if (hit) { stance = hit; stanceBy = 'si'; } }
+    if (!stance && cust) { if (/^export/.test(dir)) { stance = 'shipper'; stanceBy = 'dir'; } else if (/^import/.test(dir)) { stance = 'consignee'; stanceBy = 'dir'; } }
+    // サブコン・代理店：明細のサブコン欄（行の数）＋作業の相手（作業の名前）
+    const svs = new Map(), svAdd = (name, how) => { const v = String(name || '').trim(); if (!v) return; const k = canonName('sv', v) || v; let o = svs.get(k); if (!o) svs.set(k, o = { name: k, rows: 0, steps: [] }); how(o); };
+    const rows = (q && q.data && q.data.rows) || [];
+    rows.forEach(x => { if (x && x._type === 'data' && Array.isArray(x.cells)) svAdd(x.cells[2], o => o.rows++); });
+    ((st && st.s) || []).forEach(x => { if (x && x.sv) svAdd(x.sv, o => { const nm = String(x.l || "").trim(); if (nm && !o.steps.includes(nm)) o.steps.push(nm); }); });
+    // 船会社：手がかりの欄（往路・復路）→ 見積の航路のキャリア → 見積の船会社
+    const crs = [], crAdd = (v, why) => { v = String(v || '').trim(); if (v && !crs.some(c => c.name === v)) crs.push({ name: v, why }); };
+    idLegs(kind, id).forEach(L => { const k = idKeys(kind, id, L.n); crAdd(k.cr, (L.label ? L.label + 'の' : '') + '手がかり'); });
+    if (isJob && q) idLegs('case', q.id).forEach(L => crAdd(idKeys('case', q.id, L.n).cr, '見積の手がかり'));
+    try { (JSON.parse(f['z2-routes-data'] || '[]') || []).forEach(x => { if (x && x.enabled !== false && !x.ng && x.carrier) crAdd(x.carrier, '見積の航路'); }); } catch (e) { /* 何もしない */ }
+    crAdd(f.z2Carrier, '見積の航路'); crAdd(q && q.carrier, '見積');
+    // 社内
+    const team = [], tAdd = (e, what) => { if (!e) return; let o = team.find(x => x.e === e); if (!o) team.push(o = { e, what: [] }); if (!o.what.includes(what)) o.what.push(what); };
+    ((st && st.s) || []).forEach(x => { if (x && x.who) tAdd(x.who, '作業の担当'); });
+    tAdd(f['qf-follower'], 'フォロー');
+    tAdd(j ? j.created_by : q && q.created_by, j ? '進行を作った' : '見積を作った');
+    const via = q && typeof window.quoteViaOf === 'function' ? window.quoteViaOf(f, cust) : null;
+    return { cust, person, honor: String(f['qf-person-honor'] || '').trim(), stance, stanceBy, ship, via, svs: [...svs.values()], crs, mail, team, t };
+  }
+  function partiesHtml(isJob, r, st) {
+    const d = partiesData(isJob, r, st), ST = (window.OpsSender && window.OpsSender.STANCE) || {};
+    const grp = (cls, title, body, sub) => '<div class="opm-pl-g opm-pl-' + cls + '"><h5>' + title + (sub ? '<small>' + sub + '</small>' : '') + '</h5>' + body + '</div>';
+    const none = t => '<p class="opm-pl-none">' + t + '</p>';
+    const li = (a, b) => '<li><span class="opm-pl-a">' + a + '</span>' + (b ? '<span class="opm-pl-b">' + b + '</span>' : '') + '</li>';
+    let h = '<section class="opm-ibox opm-ibox-who"><h4>👥 関係者<small>この案件にかかわる会社・人</small></h4><div class="opm-pl">';
+    // ① お客様
+    {
+      let b = '';
+      if (d.cust) {
+        const by = d.stanceBy === 'manual' ? 'メールの画面で決めた立場' : d.stanceBy === 'si' ? 'SI の名前からの目安' : d.stanceBy === 'dir' ? '輸出入の向きからの目安' : '';
+        b += '<ul class="opm-pl-ul">' + li(pName('customer', d.cust), (d.stance && ST[d.stance] ? '<span class="opm-pl-chip is-cust" title="' + esc(by) + '">' + esc(ST[d.stance]) + '</span>' : '') +
+          (d.person ? '<span class="opm-pl-sm">ご担当：' + esc(d.person) + (d.honor === 'none' ? '' : ' ' + esc(d.honor || '様')) + '</span>' : '')) + '</ul>';
+      } else b += none('お客様が未設定です。');
+      if (d.ship) {
+        const SL = { shipper: '荷送人', consignee: '荷受人', notify: '通知先' };
+        b += '<ul class="opm-pl-ul opm-pl-si">' + Object.keys(SL).filter(k => (d.ship[k] || []).length).map(k => li('<small class="opm-pl-k">SI の' + SL[k] + '</small>', [...new Set(d.ship[k])].map(v => pName('customer', v, true)).join('、'))).join('') + '</ul>';
+      }
+      h += grp('cust', '🙋 お客様', b);
+    }
+    // ② 取引のかたち
+    if (d.via && (d.via.v || d.via.k === 'direct' || d.via.o)) {
+      const v = d.via, lbl = v.k === 'itaku' ? '🤝 業務委託' : v.k === 'direct' ? '🏭 直接' : '↳ 同業者経由';
+      const nm = v.v ? pName(isAgentName(v.v) ? 'agent' : mdHas('sv', v.v) ? 'sv' : 'customer', v.v) : '';
+      h += grp('via', '🤝 取引のかたち', '<ul class="opm-pl-ul">' + li('<span class="opm-pl-chip">' + lbl + '</span>', (nm ? (v.k === 'direct' ? '元の経由先：' : v.k === 'itaku' ? '委託元：' : '経由：') + nm : '') + (v.o ? ' <span class="opm-pl-sm">💬 直接の打診あり</span>' : '') + (v.src === 'master' ? ' <span class="opm-pl-sm">（マスターから）</span>' : '')) + '</ul>');
+    }
+    // ③ サブコン・代理店
+    {
+      const ag = d.svs.filter(o => isAgentName(o.name)), sv = d.svs.filter(o => !isAgentName(o.name));
+      const one = (o, f) => li(pName(f, o.name), [o.rows ? '<span class="opm-pl-sm">見積の明細 ' + o.rows + ' 行</span>' : '', o.steps.length ? '<span class="opm-pl-sm">作業：' + o.steps.slice(0, 3).map(esc).join('、') + (o.steps.length > 3 ? ' ほか ' + (o.steps.length - 3) : '') + '</span>' : ''].join(''));
+      h += grp('sv', '🚚 サブコン・🌏 代理店', (ag.length || sv.length) ? '<ul class="opm-pl-ul">' + ag.map(o => one(o, 'agent')).join('') + sv.map(o => one(o, 'sv')).join('') + '</ul>' : none('見積の明細のサブコン欄・作業の相手に、まだ会社がありません。'));
+    }
+    // ④ 船会社
+    if (d.crs.length) h += grp('cr', '🚢 船会社', '<ul class="opm-pl-ul">' + d.crs.map(c => li(pName('sv', c.name), '<span class="opm-pl-sm">' + esc(c.why) + '</span>')).join('') + '</ul>');
+    // ⑤ メールの相手
+    {
+      const ms = (d.mail || []).filter(p => p.field !== 'team');
+      let b;
+      if (!d.mail) b = none(d.t ? 'メールを数えています…' : 'この案件にはメールのアドレスがありません。');
+      else if (!ms.length) b = none('社外からのメールはまだありません。');
+      else b = '<ul class="opm-pl-ul">' + ms.map(p => {
+        const F = P_FIELD[p.field] || null;
+        const chip = F ? '<span class="opm-pl-chip is-' + F[2] + '">' + F[0] + ' ' + F[1] + (p.field === 'customer' && p.stance && ST[p.stance] ? '・' + esc(ST[p.stance]) : '') + '</span>' : '<span class="opm-pl-chip is-none" title="マスターに登録のない差出人">❓ 未登録</span>';
+        const who = p.company ? pName(p.field === 'agent' ? 'agent' : p.field || 'customer', p.company) : '<span class="opm-pl-nm">' + esc(p.dom ? '@' + p.dom : (p.people[0] || {}).from || '') + '</span>';
+        const ppl = p.people.map(x => esc(x.name || x.from)).filter(Boolean);
+        return li(who + chip + (p.warn ? '<span class="opm-pl-chip is-warn" title="なりすましの疑い・送信元の確認に失敗したメールがあります">⚠ 確認</span>' : ''),
+          '<span class="opm-pl-sm">' + p.n + ' 通' + (ppl.length ? '・' + ppl.slice(0, 4).join('、') + (ppl.length > 4 ? ' ほか' : '') : '') + '</span>');
+      }).join('') + '</ul>';
+      h += grp('mail', '✉ メールの相手', b + '<button type="button" class="opm-link opm-pl-go" data-opm="tab" data-v="mail">💬 メール・チャットを開く ›</button>', 'この案件に届いたメールの差出人');
+    }
+    // ⑥ 社内
+    {
+      const tm = d.team.slice();
+      (d.mail || []).filter(p => p.field === 'team').forEach(p => p.people.forEach(x => { const e = x.from; let o = tm.find(y => y.e === e); if (!o) tm.push(o = { e, what: [], nm: x.name }); if (!o.what.includes('メールを送った')) o.what.push('メールを送った'); }));
+      h += grp('team', '👤 社内', tm.length ? '<ul class="opm-pl-ul">' + tm.map(o => li('<span class="opm-pl-nm">' + esc(nameOf(o.e) || o.nm || o.e) + '</span>', '<span class="opm-pl-sm">' + o.what.map(esc).join('・') + '</span>')).join('') + '</ul>' : none('作業に担当がまだいません。'));
+    }
+    return h + '</div></section>';
+  }
+  // メールの相手は、チャットの件数を数え終わったときに届く（ops-mail.js）→ 開いている［案件の情報］の関係者だけ描き直す
+  document.addEventListener('ops:mailparties', e => {
+    if (!_cur || _cur.tab !== 'info' || !e.detail || e.detail.target !== curTarget()) return;
+    const old = $('opmModal') && $('opmModal').querySelector('.opm-ibox-who'); if (!old) return;
+    const isJob = _cur.kind === 'job';
+    old.outerHTML = partiesHtml(isJob, isJob ? null : rowById(_cur.id), _cur.st);
+  });
   async function commit(comment) {
     if (!_cur) return;
     if (_lkUndo) lkUndoHide();   // ほかの変更をしたら、ドラッグでつないだ直後の［元に戻す］は消す（あとの変更まで戻さない）
