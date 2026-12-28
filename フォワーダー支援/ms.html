@@ -88,6 +88,7 @@
   function stateOf(x, today) {
     if (x.met) return 'met';
     if (!x.d) return 'tbd';
+    if (x.rdy) return x.d < today ? 'met' : x.d <= addD(today, 1) ? 'soon' : 'later';   // 前の作業は済み：日付が過ぎたら通過
     if (x.d < today) return x.cut ? 'over' : 'past';
     if (x.d <= addD(today, 1)) return 'soon';
     return 'later';

@@ -115,3 +115,5 @@
   .opm-tlc.is-bef, .opm-tlc.is-aft { margin-left: 8px; }
   .opm-tld-ins .opm-link { min-height: 32px; }
 }
+/* 前の作業は済み・日付が過ぎると通過（2026-12） */
+.opm-tld-g.is-ready { color: var(--ui-ok); background: var(--ui-ok-lt); border-color: var(--ui-ok-line); }

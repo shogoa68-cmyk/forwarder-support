@@ -207,17 +207,22 @@
   function addDays(ymd, n) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); if (!m) return ''; const t = new Date(+m[1], +m[2] - 1, +m[3] + n); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); }
   function daysBetween(a, b) { const p = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; }; return Math.round((p(b) - p(a)) / 86400000); }
   // 締め切りの状態：met（間に合った）／over（過ぎた）／soon（48 時間以内＝今日・明日）／later／past（予定日が過ぎた・知らせない）／none（日付なし）
+  // ready（2026-12・ユーザー「前行程が完了していて予定の日付が過ぎたら通過」）：チェックポイントの前の作業は全部済んだが、日付がまだ過ぎていない
+  //   （当日も含む）＝まだ通過ではない。知らせの一覧には出さない（することは無いので）。日付が過ぎた翌日から met（通過）。
+  //   日付の無いチェックポイントは、今までどおり前の作業が全部済めば通過。手で［済み］にしたもの（x.ok）はすぐ通過。作業の期限（virt）は作業が済めば済み
   function dlState(st, x, today) {
     const linked = x.virt ? (st.s || []).filter(s => s.id === x.sid) : befOf(st, x.id);
-    if (x.ok || (linked.length && linked.every(s => s.d))) return 'met';
-    if (!x.d) return 'none';
     today = today || todayStr();
+    if (x.ok) return 'met';
+    if (linked.length && linked.every(s => s.d)) return x.virt || !x.d || x.d < today ? 'met' : 'ready';
+    if (!x.d) return 'none';
     if (x.d < today) return DL_CUT.has(x.k) || linked.length ? 'over' : 'past';
     if (x.d <= addDays(today, 1)) return 'soon';
     return 'later';
   }
   function dlRemain(x, state, today) {
     if (state === 'met') return '✅ 済み';
+    if (state === 'ready') { const n = daysBetween(today || todayStr(), x.d); return '前の作業は済み・' + (n === 0 ? '今日' : n === 1 ? '明日' : 'あと ' + n + ' 日') + '（日付が過ぎると通過）'; }
     if (state === 'none') return '—';
     const n = daysBetween(today || todayStr(), x.d);
     if (n < 0) return state === 'past' ? '過ぎました' : '⚠ ' + (-n) + ' 日過ぎています';
@@ -304,6 +309,12 @@
     return dlOf(st).filter(d => { const B = befOf(st, d.id); return d.d && !d.ok && B.length && !B.every(s => s.d); })
       .sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0)[0] || null;
   }
+  // 後の作業は、つないだチェックポイントの前の作業が済んでも、日付が過ぎて通過になるまで止まる（2026-12）
+  function aftWait(st, x) {
+    if (!x || x.d || !isAft(x) || !x.dk) return null;
+    const c = dlOf(st).find(d => d.id === x.dk);
+    return c && dlState(st, c) === 'ready' ? { id: '', l: stripLeg(dlLabel(st, c)), gate: c, d: c.d } : null;
+  }
   function gatePos(st) {   // 作業ごとの段の日付（時間の線と同じ決め方）
     const t = tlData(st), m = new Map();
     t.rows.forEach(r => r.steps.forEach(o => m.set(st.s[o.i], { d: r.d, und: !!o.und })));
@@ -311,6 +322,7 @@
   }
   function gateBlocks(st, x, g, pos) {
     if (!x || x.d) return null;
+    { const own = aftWait(st, x); if (own) return own; }
     g = g === undefined ? gateOf(st) : g; if (!g) return null;
     if (x.dk === g.id) return isAft(x) ? { id: '', l: stripLeg(dlLabel(st, g)), gate: g, d: g.d } : null;   // 後の作業は、そのチェックポイントを通るまで止まる
     const q = (pos || gatePos(st)).get(x);   // 関所の段に「前の作業のあと」で入った日付なしの作業も、関所より後ろとみなす
@@ -367,8 +379,8 @@
     const core = ordered.find(x => !x.d && x.core) || null, cIdx = core ? ordered.indexOf(core) : -1;
     const free = (x, k) => !x.d && (cIdx < 0 || k <= cIdx);   // コアポイントより後の作業は止まっている
     const gate = core ? null : gateOf(st), gp = gate ? gatePos(st) : null;
-    const gFree = x => !gate || !gateBlocks(st, x, gate, gp);
-    const blocked = cIdx < 0 ? (gate ? ordered.filter(x => !gFree(x)).length : 0) : ordered.filter((x, k) => !x.d && k > cIdx).length;
+    const gFree = x => !aftWait(st, x) && (!gate || !gateBlocks(st, x, gate, gp));
+    const blocked = cIdx < 0 ? ordered.filter(x => !gFree(x)).length : ordered.filter((x, k) => !x.d && k > cIdx).length;
     const next = ordered.find((x, k) => free(x, k) && gFree(x) && !waitingOn(st, x).length) || ordered.find((x, k) => free(x, k) && gFree(x)) || ordered.find(x => !x.d) || null;
     const today = todayStr();
     const overdue = st.s.filter(x => !x.d && x.due && x.due < today).length;
@@ -773,7 +785,7 @@
     const nAi = all.filter(x => !x.virt && x.aic).length, nWarn = all.filter(x => !x.virt && x.aiw).length;
     const rows = ord.map(i => {
       const x = all[i], stt = dlState(st, x, today), lb = stripLeg(x.virt ? x.l : dlLabel(st, x));
-      const hot = stt !== 'met' && x.d && x.d <= addDays(today, 1);
+      const hot = stt !== 'met' && stt !== 'ready' && x.d && x.d <= addDays(today, 1);
       return '<li><button type="button" class="opm-dlc opm-plan-r is-' + (x.d ? stt : 'none') + (hot ? ' is-hot' : '') + '" data-opm="msgo" data-sid="' + esc(x.virt ? x.sid : '') + '" data-dl="' + esc(x.virt ? '' : x.id) + '" title="' + esc(lb + (x.d ? '（' + relText(x.d, today) + '）' : '（日付は未定）')) + '">' +
         '<span class="opm-plan-l">' + (stt === 'met' ? '✓ ' : '') + (x.ai ? '<i class="opm-plan-ai" title="AI がメールから入れました（編集で確かめられます）">🤖</i> ' : '') + esc(lb) + '</span><span class="opm-plan-d">' + (x.d ? md(x.d) + (hot || stt === 'over' ? ' ' + relText(x.d, today) : '') : '未定') + '</span></button></li>';
     }).join('');
@@ -957,12 +969,13 @@
   }
   function tlDlHtml(st, k, today) {
     const x = dlOf(st)[k], stt = dlState(st, x, today), g = gateOf(st), L = befOf(st, x.id);
-    const gate = L.length && x.d && stt !== 'met', ro = readOnly();
+    const gate = L.length && x.d && stt !== 'met' && stt !== 'ready', ro = readOnly();
     const ins = ro ? '' : '<span class="opm-tld-ins"><button type="button" class="opm-link" data-opm="dlrename" data-dl="' + esc(x.id) + '" title="このチェックポイントの名前を変える">✎ 名前</button><button type="button" class="opm-link" data-opm="tlinsdk" data-dl="' + esc(x.id) + '" data-p="before" title="このチェックポイントまでに済ませる作業を足す">＋ 前に作業</button>' +
       '<button type="button" class="opm-link" data-opm="tlinsdk" data-dl="' + esc(x.id) + '" data-p="after" title="このチェックポイントのあとでする作業を足す">＋ 後に作業</button></span>';
     return '<li class="opm-tld is-' + (x.d ? stt : 'none') + (gate ? ' is-gate' : '') + (g && g.id === x.id ? ' is-gate-now' : '') + '" data-dl="' + esc(x.id) + '"><button type="button" class="opm-tld-b" data-opm="msgo" data-dl="' + esc(x.id) + '" title="チェックポイントの日付・メモを直す">' +
       '<span class="opm-tld-l">⛳ ' + esc(stripLeg(dlLabel(st, x))) + (stt === 'met' ? ' ✓ 通過' : '') + '</span>' +
       (x.d ? '' : '<small class="opm-tld-s">日付は未定</small>') +
+      (stt === 'ready' ? '<small class="opm-tld-g is-ready" title="前の作業はすべて済みました。日付が過ぎると通過になります">前の作業 ' + L.length + '/' + L.length + ' 済み ・ ' + md(x.d) + ' を過ぎると通過</small>' : '') +
       (gate ? '<small class="opm-tld-g" title="前の作業がすべて済むまで、この日より後の作業は止まります">前の作業 ' + L.filter(s => s.d).length + '/' + L.length + ' 済み' + (g && g.id === x.id ? ' ・ ここで止まっています' : '') + '</small>' : '') + (x.note ? '<small class="opm-tld-s">' + esc(String(x.note).slice(0, 40)) + '</small>' : '') + '</button>' + ins + '</li>';
   }
   function tlHtml(st, sm, ro, today) {
@@ -3458,7 +3471,7 @@
     });
     return { nodes, undated: items.filter(x => !x.d), dated };
   }
-  const MS_STATE = { met: '済み', over: '過ぎた', soon: '今日・明日', later: 'これから', past: '予定日が過ぎた', none: '日付なし', today: '今日' };
+  const MS_STATE = { met: '済み', ready: '前の作業は済み（日付が過ぎると通過）', over: '過ぎた', soon: '今日・明日', later: 'これから', past: '予定日が過ぎた', none: '日付なし', today: '今日' };
   function msItemHtml(x, inl) {
     return '<button type="button" class="opm-ms-it is-' + x.state + ' is-' + x.kind + '" ' + (inl ? 'data-opm="msgo"' : 'data-ms="go"') + ' data-sid="' + esc(x.sid) + '" data-dl="' + esc(x.dlid) + '"' +
       ' title="' + esc((x.kind === 'dl' ? 'チェックポイント' : '作業の期限') + '：' + x.l + '（' + MS_STATE[x.state] + '）' + (x.sub ? '\nつないだ作業：' + x.sub : '')) + '">' +
@@ -3506,12 +3519,13 @@
     allDls(st).forEach(x => {
       let linked;
       if (x.virt) { const s = (st.s || []).find(z => z.id === x.sid); if (!s || !['extc', 'exts'].includes(kindOf(s))) return; linked = [s]; }
-      else linked = (st.s || []).filter(s => s.dk === x.id);
+      else linked = befOf(st, x.id);   // 後の作業は通過に数えない（アプリの中と同じ）
       const l = stripLeg(dlLabel(st, x)), air = /-air$/.test(keys[x.g || 0] || '');
       let en = x.virt || x.k === 'free' || x.l ? shareEn(l) : (DL_EN[x.k] || '');
       if (air && en) en = en.replace('estimated departure', 'estimated flight departure').replace('estimated arrival', 'estimated flight arrival');
       items.push({ d: x.d || '', l, en, g: two ? (x.g || 0) : 0, kind: x.virt ? (kindOf(linked[0]) === 'extc' ? 'c' : 's') : 'dl',
-        met: !!(x.ok || (linked.length && linked.every(s => s.d))), cut: !!(DL_CUT.has(x.k) || linked.length) });
+        // チェックポイントは前の作業が済んでも日付が過ぎるまで通過にしない：rdy＝前の作業は済み（見る日に ms.html が日付と比べる）
+        met: !!(x.ok || (linked.length && linked.every(s => s.d) && (x.virt || !x.d))), rdy: !!(!x.virt && !x.ok && x.d && linked.length && linked.every(s => s.d)), cut: !!(DL_CUT.has(x.k) || linked.length) });
     });
     items.sort((a, b) => (a.d ? 0 : 1) - (b.d ? 0 : 1) || (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
     const md0 = String(o.mode || ''), k = dirKind({ dir: o.dir, mode: o.mode }), air = /航空|AIR/i.test(md0), land = /陸|国内/.test(md0);
@@ -7552,7 +7566,7 @@
     guide: key => GUIDE.map.get(key) || null, guideMissing: () => GUIDE.missing, canonName,
   };
   window.opsGoTab = opsGoTab;
-  window.__opsTest = { openJobSteps };   // 試験用（ops-workspace-test.js）：見積なしの進行のチェックリストを直接開く
+  window.__opsTest = { openJobSteps, dlState, blockedBy };   // 試験用（ops-workspace-test.js）：見積なしの進行のチェックリストを直接開く・dlState／blockedBy は ops-timeline-test.js
   // 案件の画面を開く（✉ 新着の一覧の［📂 案件を開く］から）：q:<見積 id>＝見積の入力画面、j:<進行 id>[:<便 id>]＝進行管理タブの進行カード
   window.opsOpenTarget = async function (target) {
     const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
