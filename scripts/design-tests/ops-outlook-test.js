@@ -117,7 +117,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const many = ['a1@agent.in', 'a2@agent.in', 'a3@agent.in', 'a4@agent.in', 'a5@agent.in', 'a6@agent.in'];
   const longBody = Array.from({ length: 40 }, (_, i) => (i + 1) + '行目：ブッキングの件、ETD と CY カットを教えてください。よろしくお願いします。').join('\n');
   const oc = [
-    { id: 'M1', target: 'q:B1', kind: 'mail', body: longBody, created_by: 'rahul@agent.in', created_at: ago(60), mail: { from: 'rahul@agent.in', name: 'Rahul', subject: 'Booking request', to: ['c-k7f3q9x2ab@fwd-mail.com'], cc: many.concat(['me@x.com', 'tanaka@x.com']), known: true, files: [] } },
+    { id: 'M1', target: 'q:B1', kind: 'mail', body: longBody, created_by: 'rahul@agent.in', created_at: ago(60), mail: { from: 'rahul@agent.in', name: 'Rahul', subject: 'Booking request', to: ['c-k7f3q9x2ab@fwd-mail.com'], cc: many.concat(['me@x.com', 'tanaka@x.com']), known: true, files: [], qdrop: true } },
+    // 📋 引用の全文の試験用：同じ会社（agent.in）との前のやりとり 2 通と、ほかの会社が入ったメール 1 通
+    { id: 'M0', target: 'q:B1', kind: 'mail', body: '前のやりとり：CY は大井です。', created_by: 'rahul@agent.in', created_at: ago(300), mail: { from: 'rahul@agent.in', name: 'Rahul', subject: 'Booking request', to: ['c-k7f3q9x2ab@fwd-mail.com'], cc: ['a1@agent.in'], known: true, files: [] } },
+    { id: 'S0', target: 'q:B1', kind: 'sent', body: '自社から送った返事です。', created_by: 'me@x.com', created_at: ago(200), mail: { from: 'c-k7f3q9x2ab@fwd-mail.com', name: '自社', subject: 'Re: Booking request', to: ['rahul@agent.in'], cc: [], foot: '――署名――', files: [] } },
+    { id: 'MX', target: 'q:B1', kind: 'mail', body: 'ほかの会社のメール（入れない）', created_by: 'yamada@cust.jp', created_at: ago(250), mail: { from: 'yamada@cust.jp', name: '山田', subject: '別件', to: ['c-k7f3q9x2ab@fwd-mail.com'], cc: ['rahul@agent.in'], known: true, files: [] } },
     { id: 'M2', target: 'q:B1', kind: 'mail', body: '見積をお願いします。', created_by: 'yamada@cust.jp', created_at: ago(30), mail: { from: 'yamada@cust.jp', name: '山田', subject: '見積のお願い', to: ['c-k7f3q9x2ab@fwd-mail.com'], cc: [], known: true, files: [] } },
   ];
   const ph = W < 600, L = ph ? '（スマホ）' : '（PC）';
@@ -148,6 +152,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('PC：［➡ 転送］は残る', await has(M1 + ' .omc-reply [data-omc="fwd"]'));
     ok('PC：⋯ の中に「アプリで返信」「アプリで全員に返信」', await has(M1 + ' .omc-more [data-omc="reply"]') && await has(M1 + ' .omc-more [data-omc="replyall"]'));
     ok('PC：［✉ 新規（Outlook）］', (await txt('#omcNewBtn')) === '✉ 新規（Outlook）', await txt('#omcNewBtn'));
+    // まずはコピーできないブラウザの動き（いままでどおりリンクに引用の最初の数行）
+    await P.evaluate(() => { window.__olCopy = false; window.__olCopied = null; window.__olCopyHook = q => { window.__olCopied = q; }; });
     await C(M1 + ' [data-omc="olreply"]'); await P.waitForTimeout(300);
     ok('PC：押すと確かめる窓が出る', await P.evaluate(() => { const p = document.getElementById('omcOlPop'); return !!p && !p.hidden && /Outlook で全員に返信/.test(p.textContent); }));
     ok('窓：Outlook のアドレスが未登録なら入力欄', await has('#oolAddr'));
@@ -179,8 +185,23 @@ const http = require('http'), fs = require('fs'), path = require('path');
     // Outlook を開く（実際には移動しない）
     await P.evaluate(() => { window.addEventListener('click', e => { if (e.target.closest && e.target.closest('#oolGo')) e.preventDefault(); }, true); });
     await C('#oolGo'); await P.waitForTimeout(400);
+    ok('コピーできないブラウザでは、引用はリンクに入れたまま（コピーしない）', await P.evaluate(() => !window.__olCopied));
     ok('開いたら窓は閉じる', await P.evaluate(() => document.getElementById('omcOlPop').hidden));
     ok('⏳ Outlook で返信中 の札', /Outlook で返信中/.test(await txt(M1 + ' .omc-olwait')));
+    // 📋 引用の全文をコピー（コピーできるブラウザ）
+    await P.evaluate(() => { window.__olCopy = true; window.__olCopied = null; });
+    await C(M1 + ' [data-omc="olreply"]'); await P.waitForTimeout(300);
+    h = parse(await href());
+    ok('コピー：リンクの本文に引用を入れない（貼ったときに二重にならない）', !/元のメッセージ|1行目/.test(h.body) && /全員に返信/.test(h.body), h.body.slice(0, 200));
+    ok('コピー：窓に「全文をコピー・いちばん下で Ctrl+V」の説明と［📋 引用をコピー］', /全文.*Ctrl\+V/.test(await txt('#omcOlPop .ool-qcopy')) && /前のやりとり 2 通/.test(await txt('#omcOlPop .ool-qcopy')) && await has('#omcOlPop [data-ool="qcopy"]'), await txt('#omcOlPop .ool-qcopy'));
+    await C('#oolGo'); await P.waitForTimeout(400);
+    const q = await P.evaluate(() => window.__olCopied);
+    ok('コピー：［Outlook を開く］で全文をコピー（40 行目まで）', !!q && /1行目/.test(q.text) && /40行目/.test(q.text), q && q.text.length);
+    ok('コピー：見出し（差出人・送信日時・宛先・CC・件名）入り', !!q && /差出人: Rahul <rahul@agent\.in>/.test(q.text) && /宛先: /.test(q.text) && /CC: .*a1@agent\.in/.test(q.text) && /件名: Booking request/.test(q.text));
+    ok('コピー：同じ会社との前のやりとり（届いた・送った＋署名）も新しい順に入る', !!q && q.n === 3 && q.text.indexOf('自社から送った返事') < q.text.indexOf('CY は大井') && /――署名――/.test(q.text), q && q.n);
+    ok('コピー：ほかの会社が入ったメールは入れない', !!q && !/ほかの会社のメール/.test(q.text));
+    ok('コピー：書式つき（HTML）でも入る（Outlook と同じ灰色の線）', !!q && /border-top:solid #e1e1e1/.test(q.html) && /<b>差出人:<\/b>/.test(q.html));
+    ok('コピー：終わったらお知らせ（いちばん下で Ctrl+V）', await P.evaluate(() => /いちばん下で Ctrl\+V/.test(document.body.textContent)));
     // Esc は窓だけ閉じる
     await C('#omcNewBtn'); await P.waitForTimeout(300);
     ok('新規：窓が出る（宛先は空・CC は案件のアドレス）', await P.evaluate(() => { const p = document.getElementById('omcOlPop'); return !p.hidden && /新しいメール/.test(p.textContent); }) && parse(await href()).to === '', parse(await href()));
