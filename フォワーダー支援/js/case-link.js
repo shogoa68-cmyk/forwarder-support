@@ -50,7 +50,8 @@
       if (typeof window.opsOpenTarget !== 'function' && typeof window.lazyLoad === 'function') { try { await window.lazyLoad('ops'); } catch (e) { /* 下で知らせる */ } }
       if (typeof window.opsOpenTarget !== 'function') { toast('⚠️ 案件を開けませんでした。もう一度リンクを開いてください', 'warn', 6000); clear(); return; }
       clear();   // 先に消す（開けなくても同じリンクを何度も開こうとしない）
-      await window.opsOpenTarget(t);
+      const ok = await window.opsOpenTarget(t);
+      if (ok !== false) setTimeout(showWord, 600);   // 画面が出てから、検索ワードのコピーの帯
     } finally { _busy = false; }
   }
   function take() {
@@ -59,6 +60,44 @@
     // アドレスから外す（このあと画面を移ると #view=… に変わる。再読み込みで同じ案件を開き直さない）
     try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* 何もしない */ }
     setTimeout(run, 0);
+  }
+
+  // ---------------- 開いた案件の検索ワードをコピー（2026-12・ユーザー「REF番号 → 案件名 → お客様名の優先順位で」） ----------------
+  // リンクから開いたときは、まだ画面が押されていないので自動では書き込めない（ブラウザ・特に iPhone が止める）。
+  // 開いた案件の下に［📋 REF# ○○ をコピー］の帯を出し、1 回押してもらう。30 秒で消える
+  function searchWord() {
+    const op = document.getElementById('opmModal');
+    if (op && !op.hidden && typeof window.opsCaseSearchWord === 'function') { const w = window.opsCaseSearchWord(); if (w) return w; }
+    const tab = document.getElementById('tab-quote-make');
+    if (tab && tab.classList.contains('active')) {
+      const v = id => { const e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; };
+      if (v('qf-ref')) return { k: 'REF#', v: v('qf-ref') };
+      if (v('qf-case-name')) return { k: '案件名', v: v('qf-case-name') };
+      if (v('qf-customer')) return { k: 'お客様名', v: v('qf-customer') };
+    }
+    return null;
+  }
+  let _wordTimer = 0;
+  function hideWord() { clearTimeout(_wordTimer); const b = document.getElementById('clWord'); if (b) b.hidden = true; }
+  function showWord() {
+    const w = searchWord(); if (!w) return;
+    let bar = document.getElementById('clWord');
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'clWord'; bar.className = 'cl-word ui-in-up'; bar.setAttribute('role', 'status');
+      bar.innerHTML = '<span class="cl-word-t">🔗 リンクの案件を開きました</span><button type="button" class="ui-btn is-pri cl-word-b"></button><button type="button" class="ui-btn is-text cl-word-x" aria-label="閉じる">✕</button>';
+      document.body.appendChild(bar);
+      bar.querySelector('.cl-word-x').onclick = hideWord;
+      bar.querySelector('.cl-word-b').onclick = async () => {
+        const v = bar.dataset.v || '', k = bar.dataset.k || '';
+        const ok = await copy(v);
+        toast(ok ? '✓ ' + k + '「' + v + '」をコピーしました' : '⚠️ コピーできませんでした', ok ? 'success' : 'warn', 3500);
+        if (ok) hideWord();
+      };
+    }
+    bar.dataset.v = w.v; bar.dataset.k = w.k;
+    const b = bar.querySelector('.cl-word-b'); b.textContent = '📋 ' + w.k + '「' + w.v + '」をコピー'; b.title = '検索に使えるよう、' + w.k + 'をクリップボードに入れます';
+    bar.hidden = false;
+    clearTimeout(_wordTimer); _wordTimer = setTimeout(hideWord, 30000);
   }
 
   // ---------------- リンクを渡す ----------------
@@ -126,6 +165,7 @@
   window.caseLinkPending = pending;
   window.caseLinkCanShare = canShare;
   window.caseLinkSync = syncQuoteBtn;
+  window.caseLinkSearchWord = searchWord;
   // ログインの戻り（#access_token=…）でアドレスが書き換わる前に、#case=… を控える
   if (fromHash()) save(fromHash());
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

@@ -1,5 +1,5 @@
 // 🔗 案件をリンク（URL）でメンバーに渡す（js/case-link.js・ops-progress.js の［⋯］「この案件のリンクをコピー」）
-//   node scripts/design-tests/case-link-test.js   （W=390 も）
+//   node scripts/design-tests/case-link-test.js   （W=390 も・SHOT=<png> でスマホの帯を撮る）
 const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
 const http = require('http'), fs = require('fs'), path = require('path');
 
@@ -48,6 +48,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
       };
       Object.assign(db.quote_presets[0].data.fields, { 'cond-direction': 'export', 'cond-mode': '海上（FCL）' });
       Object.assign(db.quote_presets[1].data.fields, { 'cond-direction': 'import', 'cond-mode': '航空（AIR）' });
+      { const r5 = mk('B5', '14', '受注', '', { name: '名前だけ案件', ref: '' }); delete r5.data.fields['qf-ref']; r5.data.fields['qf-case-name'] = '横浜→ドバイ 自動車'; db.quote_presets.push(r5); }
       window.__iso = iso;
       window.__db = db; window.__writes = [];
       const isLocked = r => r.locked_by && r.locked_by !== 'me@x.com' && (Date.now() - new Date(r.locked_at).getTime()) < 90000;
@@ -112,6 +113,11 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('開いたあと、アドレスの #case= は外れ、控えも消える', !/case=/.test(st.hash) && !st.pend, st);
     const ttl = await p.evaluate(() => (document.querySelector('#opmModal') || {}).textContent || '');
     ok('開いた案件は B1（輸出FCL案件）', /輸出FCL案件/.test(ttl));
+    // 検索ワードのコピーの帯（REF# が先）
+    const bar = await p.evaluate(() => { const e = document.getElementById('clWord'); return e && !e.hidden ? e.querySelector('.cl-word-b').textContent : ''; });
+    ok('リンクで開くと［📋 REF#「R-B1」をコピー］の帯が出る', /REF#「R-B1」/.test(bar), bar);
+    await click(p, '#clWord .cl-word-b'); await p.waitForTimeout(300);
+    ok('帯を押すと REF# がコピーされ、帯は消える', (await p.evaluate(() => window.__clip)) === 'R-B1' && await p.evaluate(() => document.getElementById('clWord').hidden));
     // ［⋯］にリンクのコピー
     await p.evaluate(() => document.querySelector('#opmModal [data-opm="headmore"]').click()); await p.waitForTimeout(200);
     const it = await p.evaluate(() => { const b = document.querySelector('#opmHeadMenu [data-opm="caselink"]'); return b ? b.textContent : ''; });
@@ -124,6 +130,12 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.evaluate(() => { location.hash = '#case=q:B3'; }); await p.waitForTimeout(2500);
     const st2 = await p.evaluate(() => ({ quote: document.getElementById('tab-quote-make').classList.contains('active'), id: window.cloudLoadedId && window.cloudLoadedId() }));
     ok('同じタブで #case=q:B3（受注前）に変えると見積画面で B3 が開く', st2.quote && st2.id === 'B3', st2);
+    ok('見積画面で開いたときも帯が出る（REF#「R-B3」）', await p.evaluate(() => { const e = document.getElementById('clWord'); return !!e && !e.hidden && /R-B3/.test(e.textContent); }));
+    // REF# が無い案件は案件名
+    await p.evaluate(() => { location.hash = '#case=q:B5'; }); await p.waitForTimeout(2500);
+    const w5 = await p.evaluate(() => { const e = document.getElementById('clWord'); return e && !e.hidden ? e.querySelector('.cl-word-b').textContent : ''; });
+    ok('REF# が無い案件は案件名「横浜→ドバイ 自動車」', /案件名「横浜→ドバイ 自動車」/.test(w5), w5);
+    await p.evaluate(() => { location.hash = '#case=q:B3'; }); await p.waitForTimeout(2500);
     // 見積画面の帯に［🔗 リンク］
     const qb = await p.evaluate(() => { const b = document.getElementById('qmCaseLink'); return b ? { hidden: b.hidden, t: b.textContent } : null; });
     ok('見積画面の上の帯に［🔗 リンク］が出る（保存済みの見積）', !!qb && !qb.hidden && /リンク/.test(qb.t), qb);
@@ -170,6 +182,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // ④ スマホは共有メニュー
   {
     const { ctx, p, errs } = await open({ phone: true, hash: '#case=q:B1', wait: 5000 });
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
     await p.evaluate(() => document.querySelector('#opmModal [data-opm="headmore"]').click()); await p.waitForTimeout(200);
     const it = await p.evaluate(() => { const b = document.querySelector('#opmHeadMenu [data-opm="caselink"]'); return b ? b.textContent : ''; });
     ok('スマホ：［⋯］は「📤 この案件のリンクを送る」', /リンクを送る/.test(it), it);
