@@ -181,6 +181,7 @@
       '<div class="omc-hmenu"><div class="omc-tabs" id="omcTabs" role="tablist" hidden></div><div class="omc-cfgw" id="omcCfg"></div></div>' +
       '<button type="button" class="omc-hb omc-hb-addr" data-omc="hpop" aria-label="この案件のアドレス" title="この案件のアドレス">✉</button>' +
       '<button type="button" class="omc-hb omc-hb-menu" data-omc="hmenu" aria-label="履歴と設定" title="履歴と設定">⋯</button>' +
+      '<button type="button" class="omc-hb omc-hb-big" id="omcBigBtn" data-omc="big" aria-pressed="false" title="メールの画面を大きく表示します（もう一度押すか Esc で戻ります）">⤢ 大きく表示</button>' +   // ⤢ 大きく表示（2026-12・パソコンだけ）
       '<button type="button" class="omc-x omc-hb" data-omc="close" aria-label="閉じる">✕</button></div>' +
       '<div class="omc-from" id="omcFrom" hidden></div>' +   // ✉ 新着・🔥 急ぎから開いたときの［‹ 一覧へ］［次の新着 ›］（2026-12・paintFrom）
       // 📖 一覧と読む欄（2026-12・ユーザーの選択「案B 一覧と読む欄に分ける」＝Outlook と同じ形）：
@@ -260,6 +261,9 @@
   // 閉じる（Esc）はチェックリストより先に（window の捕捉の段で受けて、下へ流さない）
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !$('omcModal') || $('omcModal').hidden || document.querySelector('.confirm-overlay')) return;
+    // ⤢ 大きく表示のときの Esc は、まず元の大きさに戻す（書く欄の中・書く欄を広げているときは書く欄のほうを先に）
+    { const cp0 = $('omcComp'), inComp = S.comp && cp0 && !cp0.hidden && (cp0.contains(document.activeElement) || S.compMax);
+      if (bigOn() && !inComp) { e.stopPropagation(); e.preventDefault(); setBig(false); return; } }
     // 案件の画面のタブの中：書く欄の Esc だけここで受け、ほかは案件の画面（戻る）へ流す
     if (isDock()) { const cp0 = $('omcComp'); if (!(S.comp && cp0 && !cp0.hidden && (cp0.contains(document.activeElement) || S.compMax))) return; }
     e.stopPropagation(); e.preventDefault();
@@ -278,6 +282,23 @@
   // Design 63：進行管理の案件は、案件の画面の［💬 メール・チャット］タブの中に出す（opt.dock＝入れる箱）。
   //   それ以外（受注前の見積など）は今までどおりの窓。進行管理の側で引き受けたら（window.opsCaseChat が true）ここでは開かない
   const isDock = () => !!($('omcModal') && $('omcModal').classList.contains('is-dock'));
+  // ⤢ 大きく表示（2026-12・ユーザーの依頼「メールの確認画面を大きく表示させたい」）：一覧と読む欄の箱ごと画面いっぱいに広げる。
+  //   パソコンだけ（狭い画面はもともと 1 通ずつ全体に出す）。最後に選んだ形をこの端末に覚える（localStorage fwd.omcBig）
+  const BIG_KEY = 'fwd.omcBig';
+  S.big = (() => { try { return localStorage.getItem(BIG_KEY) === '1'; } catch (e) { return false; } })();
+  const bigOn = () => !!(S.big && $('omcModal') && !$('omcModal').hidden && !onePane());
+  function paintBig() {
+    const ov = $('omcModal'); if (!ov) return;
+    const on = bigOn(), box = ov.querySelector('.omc-box'), b = $('omcBigBtn');
+    if (box) box.classList.toggle('is-big', on);
+    document.documentElement.classList.toggle('omc-big', on);
+    if (b) { b.textContent = on ? '⤡ 元に戻す' : '⤢ 大きく表示'; b.setAttribute('aria-pressed', String(on)); b.title = on ? '元の大きさに戻します（Esc でも戻ります）' : 'メールの画面を大きく表示します（もう一度押すか Esc で戻ります）'; }
+  }
+  function setBig(v) {
+    S.big = !!v;
+    try { localStorage.setItem(BIG_KEY, S.big ? '1' : '0'); } catch (e) { /* 何もしない */ }
+    paintBig();
+  }
   async function open(target, title, opt) {
     if (!(opt && (opt.dock || opt.noCase)) && typeof window.opsCaseChat === 'function' && window.opsCaseChat(target, title, opt)) return;
     const big = document.getElementById('cccModal'); if (big) { const x = big.querySelector('.ccc-modal-close'); if (x) x.click(); else big.remove(); }   // 申し送りの拡大表示から開いたときは、それを閉じる（重なって隠れないように）
@@ -334,6 +355,7 @@
     S.from = ''; paintFrom();
     if (isDock()) { $('omcModal').classList.remove('is-dock'); document.body.appendChild($('omcModal')); }   // 案件の画面のタブから外す
     document.documentElement.classList.remove('omc-lock');
+    paintBig();   // 閉じたら大きく表示の覆いも外す（覚えた形は次に開いたとき使う）
     if (S.comp) { clearTimeout(draftTimer); draftStore(S.comp); attDiscard(S.comp); S.comp = null; }   // 送らずに閉じたら、置いたファイルを消す（書いた文はこの端末に残す＝次に開くと戻る）
     S.compMax = false;
     if (S.draft) { attDiscard(S.draft); S.draft = null; }
@@ -2648,6 +2670,7 @@
     box.classList.toggle('is-two', two);
     box.classList.toggle('is-read', read);
     box.classList.toggle('is-one', one);
+    paintBig();
     box.classList.toggle('is-det', two && one && (read && !!S.det || comp));
     box.classList.toggle('is-load', mode === 'load');
     box.classList.toggle('is-zero', mode === 'zero');
@@ -2912,6 +2935,7 @@
     else if (a === 'done' || a === 'undone') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'undone').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'urgack' || a === 'urgundo') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'urgundo').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'close') close();
+    else if (a === 'big') setBig(!bigOn());
     else if (a === 'fromback') { const src = S.from; if (!isDock()) close(); setTimeout(() => { const f = src === 'urgent' ? window.opsUrgentOpenPop : window.opsNewOpenPop; if (typeof f === 'function') f(); }, 0); }
     else if (a === 'fromnext') { window.opsMailFrom = { src: S.from, t: b.dataset.t, at: Date.now() }; open(b.dataset.t, b.dataset.title || ''); }
     else if (a === 'issue') issue();
