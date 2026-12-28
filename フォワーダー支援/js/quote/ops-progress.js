@@ -3781,6 +3781,7 @@
       if (li) { li.scrollIntoView({ block: 'center' }); li.classList.add('opm-flash'); setTimeout(() => li.classList.remove('opm-flash'), 1600); }
     } else if (dlid) {
       _cur.dlOpen = true; if (_cur.tab === 'plan' && _cur.pv === 'zu') _cur.pv = 'dl';   // 横の図から → チェックポイントの表
+      if (isPhone()) _cur.pv = 'dl';   // スマホはチェックポイントの表（［⋯］→［済みにする］）が引き出しの中にしか無いので、時間の線・作業のタブから来ても開く
       if (_cur.tab !== 'plan') setTab('plan'); else render();
       const row = $('opmModal').querySelector('.opm-dl-row[data-dl="' + CSS.escape(dlid) + '"]');
       if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('opm-flash'); setTimeout(() => row.classList.remove('opm-flash'), 1600); }
