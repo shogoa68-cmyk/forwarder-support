@@ -13,6 +13,9 @@
 //    コピーできないブラウザ（http など）は、いままでどおりリンクに最初の数行だけ入れる
 //  ・引用の文字（2026-12・ユーザーの選択「人ごとに選べる」）：コピーする引用のフォントと大きさを窓で選ぶ（この端末に覚える・既定は 游ゴシック 11pt）。
 //    書式つき（HTML）の外側の箱にだけ付ける＝送ったメールの中の書式はそのまま。文字（text/plain）には関係しない
+//  ・長いラリー（2026-12・ユーザーの選択）：返信元＋前の 5 通は全文、それより前は 1 通 1 行の要点（アプリの返信と同じ・ops-mail.js olQuote）
+//  ・文字飾り（2026-12・ユーザーの判断「基本は維持」）：届いたメールの返事の部分の書式（受け口が表 ops_mail_html に置く）を、
+//    窓を開いたときに入れる数通だけ読んで使う。無ければ文字。送ったメールは前から書式つき
 //  ・添付ファイルはリンクでは渡せない（Outlook で付け直す）
 //  ・⏳ Outlook で返信中（この端末だけ・localStorage）：［Outlook を開く］を押したメールに札。自分のアドレスから同じ件名のメールが
 //    案件アドレスに届いたら ✓ 対応した にする（ops-mail.js の olCheck）。1 日たっても届かなければ「まだ届いていません」
@@ -157,7 +160,7 @@
       '<span>件名</span><div>' + (v.subject ? esc(v.subject) : '<small>（Outlook で入れてください）</small>') + '</div>' +
       '<span>本文</span><div><label class="ool-note"><input type="checkbox" data-ool="note"' + (v.noteOn ? ' checked' : '') + '> 案内の一文を入れる</label><small class="ool-note-t">' + esc(v.note) + '</small>' +
       (quote ? '<small>＋ ' + esc(quote) + '</small>' : '') +
-      (v.copyMode ? '<small class="ool-qcopy">＋ 元のメールの全文' + (v.quote.n > 1 ? '（前のやりとり ' + (v.quote.n - 1) + ' 通も）' : '') + 'は、押したときにコピーします。Outlook の本文の<b>いちばん下で Ctrl+V</b></small>' + fontHtml() : '') + '</div></div>' +
+      (v.copyMode ? '<small class="ool-qcopy">＋ 元のメールの全文' + (v.quote.n > 1 ? '（前のやりとり ' + (v.quote.n - 1) + ' 通も' + (v.quote.dig ? '・それより前の ' + v.quote.dig + ' 通は 1 行の要点' : '') + '）' : v.quote.dig ? '（前のやりとり ' + v.quote.dig + ' 通は 1 行の要点）' : '') + 'は、押したときにコピーします。Outlook の本文の<b>いちばん下で Ctrl+V</b></small>' + fontHtml() : '') + '</div></div>' +
       '<p class="ool-warn">📎 添付ファイルは渡せません。Outlook で付け直してください。' + (v.phone ? '' : '署名は Outlook の設定のものが付きます。') + '</p>' +
       '<div class="ool-acts"><a class="opm-btn opm-btn-pri ool-go" id="oolGo" href="' + esc(b.url) + '" data-ool="go">✉ Outlook を開く</a>' +
       (v.copyMode ? '<button type="button" class="opm-btn" data-ool="qcopy" title="元のメールの全文をもう一度コピーします">📋 引用をコピー</button>' : '') +

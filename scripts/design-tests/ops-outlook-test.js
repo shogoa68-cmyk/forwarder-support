@@ -134,6 +134,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     window.CLOUD_CONFIG.opsMailDomain = 'fwd-mail.com';
     window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [], ai_off: false }];
     window.__db.ops_mail_senders = [{ email: 'me@x.com', local: 'me', name: '自分' }];
+    window.__db.ops_mail_html = [{ chat_id: 'M1', html: '<p><b>重要：</b><span style="color:#ff0000">赤い字</span></p><table><tr><td>CNTR</td></tr></table><script>alert(1)</script>' }];   // 🎨 文字飾り（受け口が置く）
     window.__db.app_settings = [{ key: 'mail_brand', value: { company: '株式会社テスト' } }, { key: 'own_mail', value: { domains: ['x.com', 'jct.co.jp'], addrs: [] } }];
     try { localStorage.removeItem('omcOlPend_v1'); localStorage.removeItem('omcOlAddr_v1'); localStorage.removeItem('omcOlNote_v1'); localStorage.removeItem('omcOlFont_v1'); } catch (e) {}
   });
@@ -202,6 +203,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('コピー：ほかの会社が入ったメールは入れない', !!q && !/ほかの会社のメール/.test(q.text));
     ok('コピー：書式つき（HTML）でも入る（Outlook と同じ灰色の線）', !!q && /border-top:solid #e1e1e1/.test(q.html) && /<b>差出人:<\/b>/.test(q.html));
     ok('コピー：終わったらお知らせ（いちばん下で Ctrl+V）', await P.evaluate(() => /いちばん下で Ctrl\+V/.test(document.body.textContent)));
+    ok('文字飾り：届いたメールの書式つきの版を使う（太字・色・表）', !!q && /<b>重要：<\/b>/.test(q.html) && /color:\s*(#ff0000|rgb\(255, 0, 0\))/i.test(q.html) && /<table/.test(q.html) && !/<script|alert\(1\)/.test(q.html), q && q.html.slice(0, 400));
+    ok('文字飾り：文字（text）の版は今までどおり', !!q && /1行目/.test(q.text) && !/赤い字/.test(q.text));
     ok('引用の文字：既定は 游ゴシック 11pt', !!q && /Yu Gothic/.test(q.html) && /font-size:11pt/.test(q.html), q && q.html.slice(0, 120));
     // 引用の文字を選ぶ（この端末に覚える）
     await C(M1 + ' [data-omc="olreply"]'); await P.waitForTimeout(300);
@@ -214,6 +217,28 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await C('[data-ool="close"]'); await P.waitForTimeout(150);
     await C(M1 + ' [data-omc="olreply"]'); await P.waitForTimeout(300);
     ok('引用の文字：次に開いても選んだまま', await P.evaluate(() => document.querySelector('#omcOlPop select[data-ool-font="k"]').value === 'msp' && document.querySelector('#omcOlPop select[data-ool-font="s"]').value === '10.5'));
+    await C('[data-ool="close"]'); await P.waitForTimeout(150);
+    // 📜 長いラリー：返信元＋前の 5 通は全文、それより前は 1 行の要点（古い順）・機密は並べない
+    await P.evaluate(() => {
+      const ago = m => new Date(Date.now() - m * 60e3).toISOString();
+      for (let i = 1; i <= 9; i++) window.__db.ops_chat.push({ id: 'R' + i, target: 'q:B1', kind: 'mail', body: 'Dear Sir,\nラリー' + i + '通目の本文です。\n詳細は以下。', created_by: 'rahul@agent.in', created_at: ago(1000 + i * 60),
+        ai: i === 8 ? { sum: 'AIの要点：8通目はCYの変更' } : i === 5 ? { skip: 'confidential' } : null,
+        mail: { from: 'rahul@agent.in', name: 'Rahul', subject: i === 7 ? '【社外秘】価格' : 'Booking request', to: ['c-k7f3q9x2ab@fwd-mail.com'], cc: [], known: true, files: [] } });
+    });
+    await C('[data-omc="close"]'); await P.waitForTimeout(300);
+    await openChat();
+    await C('#omcIdx .omc-ix[data-id="M1"]'); await P.waitForTimeout(300);
+    await C(M1 + ' [data-omc="olreply"]'); await P.waitForTimeout(300);
+    ok('長いラリー：窓に「それより前の N 通は 1 行の要点」', /前のやりとり 5 通も・それより前の \d+ 通は 1 行の要点/.test(await txt('#omcOlPop .ool-qcopy')), await txt('#omcOlPop .ool-qcopy'));
+    await P.evaluate(() => { window.__olCopied = null; }); await C('#omcOlPop [data-ool="qcopy"]'); await P.waitForTimeout(300);
+    const q3 = await P.evaluate(() => window.__olCopied) || { text: '', html: '' };
+    const full = (q3.text.match(/^件名: /gm) || []).length;
+    ok('長いラリー：全文は返信元＋前の 5 通（見出し 6 つ）', q3.n === 6 && full === 6, q3.n + '/' + full);
+    ok('長いラリー：それより前は要点の見出しと説明の一文', /これより前のやりとり（要点・古い順）/.test(q3.text) && /1 通 1 行の要点にしています/.test(q3.text) && /これより前のやりとり/.test(q3.html), q3.text.slice(-600));
+    const dig = q3.text.slice(q3.text.indexOf('これより前のやりとり'));
+    ok('長いラリー：要点は AI の要点か、あいさつを飛ばした最初の 1 行・古い順', /AIの要点：8通目はCYの変更/.test(dig) && !/ラリー8通目/.test(dig) && /Rahul：ラリー9通目の本文です。/.test(dig) && !/Dear Sir/.test(dig) && dig.indexOf('ラリー9通目') < dig.indexOf('ラリー4通目'), dig);
+    ok('長いラリー：機密の印のあるメールは要点に並べない', !/ラリー5通目|ラリー7通目|社外秘/.test(dig), dig);
+    ok('長いラリー：全文に入れた分は要点に重ねない', !/ラリー1通目/.test(dig) && /ラリー1通目/.test(q3.text.slice(0, q3.text.indexOf('これより前のやりとり'))), dig);
     await C('[data-ool="close"]'); await P.waitForTimeout(150);
     // Esc は窓だけ閉じる
     await C('#omcNewBtn'); await P.waitForTimeout(300);

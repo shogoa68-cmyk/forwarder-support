@@ -1455,24 +1455,71 @@
   //   返信元と同じ会社の人だけがかかわるもの（関数 ops-mail-send の historyAll と同じ決まり）を新しい順に。
   //   文字はアプリの中で作るだけ（サーバーには送らない・通信なし）。戻り値 { html, text, n（入れたメールの数） }
   const OL_FREE = ['gmail.com', 'googlemail.com', 'yahoo.co.jp', 'yahoo.com', 'outlook.com', 'outlook.jp', 'hotmail.com', 'hotmail.co.jp', 'live.com', 'live.jp', 'msn.com', 'icloud.com', 'me.com', 'mac.com', 'aol.com', 'qq.com', '163.com', '126.com', 'naver.com', 'docomo.ne.jp', 'ezweb.ne.jp', 'au.com', 'softbank.ne.jp', 'i.softbank.jp'];
-  const OL_QMAX = 200000, OL_HMAX = 30;
-  function olQuote(m, lang) {
-    if (!m) return null;
-    const en = lang === 'en', d = domain(), mine = olMine(), own = window.__opsOwnMail || {};
+  // 📜 長いラリー（2026-12・ユーザーの選択「新しい 5 通は全文・前は 1 行の要点」＝アプリの返信（関数 ops-mail-send の buildDigest）と同じ）
+  //   返信元＋前の OL_FULL 通は全文、それより前は 1 通 1 行の要点（AI の要点 ai.sum、無ければ本文のはじめの 1 行）を古い順に OL_DIG 通まで。
+  //   機密の印のあるメール・AI に読ませない設定のメールは要点に並べない。
+  // 🎨 文字飾り（2026-12）：届いたメールは受け口が「返事の部分」の書式つきの版を表 ops_mail_html に置く。窓を開いたときに入れる数通だけ読み（olHtmlLoad）、
+  //   あれば文字の代わりに使う（無い・古い・読めないときは今までどおり文字）。
+  const OL_QMAX = 200000, OL_FULL = 5, OL_DIG = 40;
+  const OL_DIG_NOTE = '※ メールが長くなりすぎないよう、ここから前のやりとりは 1 通 1 行の要点にしています。全文が必要なときはお知らせください。';
+  const OL_DIG_NOTE_EN = '* To keep this email short, earlier messages are listed below as one-line summaries. Please let us know if you need the full text.';
+  const OL_GREET = /(様|さま|御中|各位|殿)\s*[、,:：]?$|^(お世話に|いつも|お疲れ|おつかれ|ご連絡ありがとう|ありがとうございます|失礼いたします|dear\b|hi\b|hello\b|good (morning|afternoon|evening))/i;
+  const OL_CONF = /(機密|社外秘|極秘|部外秘|取扱注意|confidential|strictly\s+private)/i;
+  const OL_CONF_B = /[【\[［(（<〈]\s*(機密|社外秘|極秘|部外秘|取扱注意|confidential)\s*(情報)?\s*[】\]］)）>〉]/i;
+  const olDigHidden = r => { const a = r.ai || {}, ml = r.mail || {}; return a.skip === 'confidential' || a.skip === 'off' || OL_CONF.test(String(ml.subject || '')) || OL_CONF_B.test(String(r.body || '')); };
+  function olDigLine(r, en) {
+    const a = r.ai || {}, ml = r.mail || {};
+    let t = String((en ? a.sumEn : a.sum) || '').trim();
+    if (!t) {
+      const ls = String(r.body || '').replace(/\r\n?/g, '\n').split('\n').map(l => l.trim()).filter(l => l && !/^>/.test(l) && !/^[-―─=＿_]{2,}/.test(l));
+      t = ls.find(l => !OL_GREET.test(l)) || ls[0] || '';
+    }
+    t = t.replace(/\s+/g, ' ');
+    const mx = en ? 120 : 60; if (t.length > mx) t = t.slice(0, mx - 1) + '…';
+    const nm = String(ml.name || '').replace(/[\r\n<>]+/g, ' ').trim() || String(ml.from || '').split('@')[0] || '';
+    const who = r.kind === 'sent' ? (en ? '(us) ' : '自社 ') + nm : nm;
+    const d = new Date(ml.date || r.created_at || ''), dd = isNaN(d.getTime()) ? '' : String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0');
+    return (dd ? dd + ' ' : '') + who + (en ? ': ' + (t || '(no text)') : '：' + (t || '（本文なし）'));
+  }
+  // 引用に入れるメール：返信元（全文）と、前のやりとり（新しい順）
+  function olRows(m) {
+    const d = domain(), mine = olMine(), own = window.__opsOwnMail || {};
     const ownDom = (own.domains || []).map(x => String(x || '').toLowerCase()), ownAddr = (own.addrs || []).map(x => String(x || '').toLowerCase());
     const dom = a => (a.split('@')[1] || '');
     const isUs = a => !a || mine.includes(a) || ownAddr.includes(a) || /^c-[a-z0-9]{10}(\+[^@]*)?@/.test(a) || (!!d && (a.endsWith('@' + d) || a.endsWith('.' + d))) || ownDom.some(x => x && (dom(a) === x || dom(a).endsWith('.' + x)));
     const parties = r => { const ml = (r && r.mail) || {}; return (r.kind === 'mail' ? [ml.from] : []).concat(ml.to || [], ml.cc || []).map(a => String(a || '').trim().toLowerCase()).filter(a => a && !isUs(a)); };
     const pk = a => { const x = dom(a); return !x || OL_FREE.includes(x) ? a : '@' + x; };
-    const rows = [m], ml0 = m.mail || {};
+    const ml0 = m.mail || {};
+    let hist = [];
     if (!String(ml0.quoted || '').trim() && ml0.qdrop) {
       const keys = new Set(parties(m).map(pk)), t0 = Date.parse(m.created_at || '') || Infinity;
-      if (keys.size) S.list.filter(r => r && r.id !== m.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0)
+      if (keys.size) hist = S.list.filter(r => r && r.id !== m.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0)
         .filter(r => { const ps = parties(r); return ps.length && ps.every(a => keys.has(pk(a))); })
-        .sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)).slice(0, OL_HMAX).forEach(r => rows.push(r));
+        .sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
     }
+    return { full: [m].concat(hist.slice(0, OL_FULL)), older: hist.slice(OL_FULL) };
+  }
+  // 🎨 書式つきの版：id → html（'' ＝無い）。案件を移ると消す
+  const OL_HTML = new Map();
+  let olHtmlOff = false;   // 表がまだ無い（SQL 前）＝この画面では読まない
+  async function olHtmlLoad(m) {
+    const c = client(); if (!c || olHtmlOff || !m) return false;
+    const ids = olRows(m).full.filter(r => r.kind === 'mail' && !OL_HTML.has(r.id)).map(r => r.id);
+    if (!ids.length) return false;
+    const { data, error } = await c.from('ops_mail_html').select('chat_id,html').in('chat_id', ids);
+    if (error) { if (/ops_mail_html|42P01|PGRST205|schema cache/i.test(String(error.code || '') + ' ' + String(error.message || ''))) olHtmlOff = true; return false; }
+    ids.forEach(id => OL_HTML.set(id, ''));
+    (data || []).forEach(x => OL_HTML.set(x.chat_id, String(x.html || '')));
+    if (OL_HTML.size > 300) OL_HTML.clear();
+    return (data || []).length > 0;
+  }
+  function olQuote(m, lang) {
+    if (!m) return null;
+    const en = lang === 'en', ml0 = m.mail || {}, rr = olRows(m), rows = rr.full;
     const headOf = r => origHead(r).map(x => [en ? (OL_EN[x[0]] || x[0]) : x[0], x[1]]);
-    const bodyOf = (r, i) => String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '') + (i === 0 && String(ml0.quoted || '').trim() ? '\n\n' + String(ml0.quoted).trim() : '');
+    const q0 = i => (i === 0 && String(ml0.quoted || '').trim() ? '\n\n' + String(ml0.quoted).trim() : '');
+    const bodyOf = (r, i) => String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '') + q0(i);
+    const SAN = h => window.OpsMailEditor ? window.OpsMailEditor.sanitize(h).html : '';
     const T = [], H = [];
     let len = 0;
     for (let i = 0; i < rows.length; i++) {
@@ -1480,11 +1527,29 @@
       if (i && len + b.length > OL_QMAX) break;
       len += b.length;
       T.push('', '________________________________', hd.map(x => x[0] + ': ' + x[1]).join('\n'), '', b);
+      const sent = r.kind === 'sent' && r.mail && r.mail.html && SAN(r.mail.html);
+      const got = r.kind === 'mail' && OL_HTML.get(r.id) && SAN(OL_HTML.get(r.id));
       H.push('<div><br></div><div style="border:none;border-top:solid #e1e1e1 1pt;padding:3pt 0 0 0">' + hd.map(x => '<div><b>' + esc(x[0]) + ':</b> ' + esc(x[1]) + '</div>').join('') + '</div><div><br></div>' +
-        (r.kind === 'sent' && r.mail && r.mail.html && window.OpsMailEditor ? window.OpsMailEditor.sanitize(r.mail.html).html + (r.mail.foot ? ED().textToHtml('\n' + r.mail.foot) : '') + (i === 0 && String(ml0.quoted || '').trim() ? ED().textToHtml('\n' + String(ml0.quoted).trim()) : '') : ED().textToHtml(b.slice(0, OL_QMAX))));
+        (sent ? sent + (r.mail.foot ? ED().textToHtml('\n' + r.mail.foot) : '') + (q0(i) ? ED().textToHtml(q0(i)) : '')
+          : got ? got + (q0(i) ? ED().textToHtml(q0(i)) : '')
+          : ED().textToHtml(b.slice(0, OL_QMAX))));
+    }
+    // 前のやりとりの要点（全文に入れきれなかったものも含める）
+    const vis = rows.slice(H.length).concat(rr.older).filter(r => !olDigHidden(r));
+    const dg = vis.slice(0, OL_DIG), more = vis.length - dg.length;
+    let dn = 0;
+    if (dg.length) {
+      const L = dg.slice().reverse().map(r => olDigLine(r, en));
+      const head = en ? '──── Earlier messages (summary, oldest first) ────' : '──── これより前のやりとり（要点・古い順）────';
+      const mo = more > 0 ? [en ? '... and ' + more + ' more (earlier)' : '…ほか ' + more + ' 通（さらに前）'] : [];
+      T.push('', head, en ? OL_DIG_NOTE_EN : OL_DIG_NOTE, ...mo, ...L);
+      H.push('<div><br></div><div style="border:none;border-top:solid #e1e1e1 1pt;padding:3pt 0 0 0"><div><b>' + esc(head.replace(/─/g, '').trim()) + '</b></div><div style="color:#555555">' + esc(en ? OL_DIG_NOTE_EN : OL_DIG_NOTE) + '</div></div><div><br></div>' +   /* ui-ok: Outlook に貼る HTML（変数は効かない・Outlook と同じ灰色） */
+        mo.map(x => '<div style="color:#555555">' + esc(x) + '</div>').join('') + L.map(x => '<div>' + esc(x) + '</div>').join(''));   /* ui-ok: Outlook に貼る HTML */
+      dn = dg.length;
     }
     const body = H.join('');   // 文字の箱（フォント・大きさ）は OpsOutlook.wrapQuote が付ける（窓で選んだもの）
-    return { text: T.join('\r\n').replace(/\r?\n/g, '\r\n'), body, html: window.OpsOutlook && window.OpsOutlook.wrapQuote ? window.OpsOutlook.wrapQuote(body) : '<div style="font-family:\'Yu Gothic\',Meiryo,Calibri,Arial,sans-serif;font-size:11pt">' + body + '</div>', n: H.length };
+    const nFull = H.length - (dn ? 1 : 0);
+    return { text: T.join('\r\n').replace(/\r?\n/g, '\r\n'), body, html: window.OpsOutlook && window.OpsOutlook.wrapQuote ? window.OpsOutlook.wrapQuote(body) : '<div style="font-family:\'Yu Gothic\',Meiryo,Calibri,Arial,sans-serif;font-size:11pt">' + body + '</div>', n: nFull, dig: dn + Math.max(0, more), fmt: rows.slice(0, nFull).filter(r => r.kind === 'mail' && OL_HTML.get(r.id)).length };
   }
   function olOpen(id, fromComp) {
     const O = window.OpsOutlook; if (!O || !canSend()) return;
@@ -1509,6 +1574,8 @@
     const lab = a => { const y = rcptKinds([a], []).list[0]; return y && y.t ? a + '（' + y.t + '）' : a; };
     const reId = fromComp ? (S.comp && S.comp.re) || '' : m ? m.id : '';
     const quote = m && !fromComp ? olQuote(m, lang) : null;
+    // 🎨 文字飾りの版を読み、届いたら引用を作り直す（押したときにコピーするのは、その時点の中身）
+    if (quote && !olHtmlOff) olHtmlLoad(m).then(got => { if (got) Object.assign(quote, olQuote(m, lang)); }, () => {});
     O.open({ title, to, cc: cc.map(a => ({ a, lab: lab(a), on: true })), subject, head, lines, quote, lang, caseAddr, needAddr: !(S.sender && typeof S.sender === 'object' && S.sender.cc_addr) && !O.addrLocal(), addr: '', appLabel, phone: !olPC() }, {
       onGo: () => { if (reId) { O.pendSet(S.target, reId, { at: Date.now(), subj: subject }); if (window.OpsReplying) window.OpsReplying.olPut(reId, subject); render(); } },
       onApp, onAddr: olSaveAddr,
