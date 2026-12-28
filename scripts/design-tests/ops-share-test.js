@@ -205,7 +205,8 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const snap = { v: 1, co: '株式会社テスト', coEn: 'Test Co., Ltd.', ids: ['EXP2612045-01'], title: '', pol: 'TOKYO', pod: 'LOS ANGELES', two: false, mode: { d: 'exp', t: 'FCL' },
       items: [{ d: d(-4), l: 'CY オープン', en: 'CY open', g: 0, kind: 'dl', met: true, cut: false }, { d: d(-1), l: 'SI カット', en: 'SI cut-off', g: 0, kind: 'dl', met: false, cut: true },
         { d: d(1), l: 'CY カット', en: 'CY cut-off', g: 0, kind: 'dl', met: false, cut: true }, { d: d(1), l: '輸出許可書の送付', en: '', g: 0, kind: 'c', met: false, cut: true },
-        { d: d(4), l: 'ETD（出港予定日）', en: 'ETD (estimated departure)', g: 0, kind: 'dl', met: false, cut: false }, { d: '', l: 'VGM カット', en: 'VGM cut-off', g: 0, kind: 'dl', met: false, cut: true }] };
+        { d: d(4), l: 'ETD（出港予定日）', en: 'ETD (estimated departure)', g: 0, kind: 'dl', met: false, cut: false }, { d: '', l: 'VGM カット', en: 'VGM cut-off', g: 0, kind: 'dl', met: false, cut: true },
+        { d: d(-2), l: 'デバン日', en: '', g: 0, kind: 'dl', met: false, rdy: true, cut: false }, { d: d(6), l: '配送日', en: '', g: 0, kind: 'dl', met: false, rdy: true, cut: false }] };
     const bodies = [];
     await ctx2.route(u => !u.href.startsWith('http://127.0.0.1'), r => {
       if (/\/rest\/v1\/rpc\/ops_ms_share_view$/.test(r.request().url())) {
@@ -223,6 +224,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('公開ページ：自社名・REF#・揚げ地・輸出 FCL', /株式会社テスト/.test(t) && /EXP2612045-01/.test(t) && /LOS ANGELES/.test(t) && /輸出 FCL/.test(t), t);
     ok('公開ページ：次＝CY カット（明日）', /次：CY カット .*明日/.test(t), t);
     ok('公開ページ：過ぎた SI カットは「期日を過ぎています」、済みは「✓ 済み」', /期日を過ぎています/.test(t) && /✓ 済み/.test(t), t);
+    { const it = re => pg.evaluate(src => { const e = [...document.querySelectorAll('.it')].find(e => new RegExp(src).test(e.textContent)); return e ? e.textContent : ''; }, re.source);
+      const a = await it(/デバン日/), z = await it(/配送日/);
+      ok('公開ページ：前の作業が済んだチェックポイントは、日付が過ぎたら「✓ 済み」・まだ先なら済みにしない（rdy）', /✓ 済み/.test(a) && !/済み/.test(z), [a, z]); }
     ok('公開ページ：お客様の作業の印・日付未定の欄', /お客様の作業/.test(t) && /日付未定[\s\S]*VGM カット/.test(t), t);
     ok('公開ページ：今日の位置に印', await pg.evaluate(() => !!document.querySelector('ol.tl li.is-today')));
     ok('公開ページ：検索に出ない（noindex）', await pg.evaluate(() => /noindex/.test((document.querySelector('meta[name="robots"]') || {}).content || '')));

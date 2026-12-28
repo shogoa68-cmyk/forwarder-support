@@ -3859,6 +3859,7 @@
 
     _cpId = id;
     _cpFullName = data.name || '（無題）';
+    try { document.dispatchEvent(new CustomEvent('cloud:preview-open', { detail: { id } })); } catch (e) { /* 何もしない */ }   // 🔔 この見積の申し送りへのメンションを「見た」に（js/mentions.js）
     const rawData = data.data;
     _cpFields = (rawData && rawData.fields) || {};
     // マイグレーション（グローバル関数として公開されていないため簡易版を行う）
@@ -5252,6 +5253,7 @@
     }
     wrap.innerHTML = '<span class="cp-chat-loading">読み込み中…</span>';
     const id = _loadedCloudId, target = 'q:' + id;
+    try { document.dispatchEvent(new CustomEvent('cloud:preview-open', { detail: { id } })); } catch (e) { /* 何もしない */ }   // 🔔 申し送りを開いた＝この見積へのメンションを「見た」に（js/mentions.js）
     // ✉️ この見積に届いたメール（進行管理と同じ ops_chat・js/quote/ops-mail.js）も一緒に読む
     const mailP = typeof window.opsMailQuoteLoad === 'function' ? window.opsMailQuoteLoad(target) : Promise.resolve(null);
     const [{ data, error }, mr] = await Promise.all([c
@@ -5324,6 +5326,7 @@
       });
       if (error) throw error;
       if (input) input.value = '';
+      if (typeof window.mentionNotify === 'function') window.mentionNotify({ src: 'comment', target: _loadedCloudId, body });   // 🔔 @名前（js/mentions.js）
       await _loadQspComments();
     } catch(e) {
       quoteShowToast('⚠️ 送信失敗：' + (e.message || e), 'warn', 5000);
@@ -5512,6 +5515,7 @@
       });
       if (error) throw error;
       input.value = '';
+      if (typeof window.mentionNotify === 'function') window.mentionNotify({ src: 'comment', target: box.dataset.cid, body });   // 🔔 @名前（js/mentions.js）
       const id = box.dataset.cid;
       const s = _dashChatCache[id] || (_dashChatCache[id] = { count: 0, body: '', rows: [] });
       if (!Array.isArray(s.rows)) s.rows = [];
@@ -5771,6 +5775,7 @@
       });
       if (error) throw error;
       if (input) input.value = '';
+      if (typeof window.mentionNotify === 'function') window.mentionNotify({ src: 'comment', target: _cpId, body });   // 🔔 @名前（js/mentions.js）
       await _loadComments(_cpId);
     } catch(e) {
       quoteShowToast('⚠️ 送信失敗：' + (e.message || e), 'warn', 5000);

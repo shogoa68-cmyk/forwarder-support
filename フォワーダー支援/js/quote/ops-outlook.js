@@ -7,6 +7,10 @@
 //  ・自分のアドレス（ログインのアドレス・登録した「会社のアドレス」）は CC から外す（Outlook から送るのは自分なので）
 //  ・本文＝案内の一文（「全員に返信で CC の案件アドレスを残して」・入れないこともできる）＋元のメールの見出しと最初の数行。
 //    リンク全体は約 2,000 文字までにする（古い Outlook はそれより長いリンクを切る）＝入りきらない引用の行は後ろから外す
+//  ・引用の全文（2026-12・ユーザーの選択「全文を自動でコピー」）：リンクに入る引用は約 2,000 文字までで切れるため、
+//    コピーできるブラウザでは、リンクに引用を入れず、［Outlook を開く］を押したときに元のメールの全文（見出し・前のやりとりも）を
+//    書式つき（HTML）と文字の両方でコピーする。Outlook の本文のいちばん下で Ctrl+V。リンクには引用を入れないので二重にならない。
+//    コピーできないブラウザ（http など）は、いままでどおりリンクに最初の数行だけ入れる
 //  ・添付ファイルはリンクでは渡せない（Outlook で付け直す）
 //  ・⏳ Outlook で返信中（この端末だけ・localStorage）：［Outlook を開く］を押したメールに札。自分のアドレスから同じ件名のメールが
 //    案件アドレスに届いたら ✓ 対応した にする（ops-mail.js の olCheck）。1 日たっても届かなければ「まだ届いていません」
@@ -67,6 +71,21 @@
     return { url: body ? url(body) : base, kept: Math.max(0, n), all: lines.length, body, to, cc, headIn: n >= 0 && !!(o.head && o.head.length) };
   }
 
+  // ---- 📋 引用の全文をコピー（書式つき＋文字）----
+  // ボタンを押した流れの中で呼ぶ（待ってから呼ぶとブラウザが断る）
+  const canCopy = () => typeof window.__olCopy === 'boolean' ? window.__olCopy : !!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem && window.isSecureContext);
+  function copyQuote(q) {
+    if (!q || !q.text) return Promise.reject(new Error('empty'));
+    if (typeof window.__olCopyHook === 'function') return Promise.resolve(window.__olCopyHook(q));
+    const it = new window.ClipboardItem({ 'text/html': new Blob([q.html || '', ''], { type: 'text/html' }), 'text/plain': new Blob([q.text], { type: 'text/plain' }) });
+    return navigator.clipboard.write([it]);
+  }
+  function copyToast(ok) {
+    if (typeof window.quoteShowToast !== 'function') return;
+    if (ok) window.quoteShowToast('📋 元のメールの全文をコピーしました。Outlook の本文のいちばん下で Ctrl+V を押すと入ります', 'success', 9000);
+    else window.quoteShowToast('元のメールをコピーできませんでした。もう一度［Outlook で返信］から［📋 引用をコピー］を押してください', 'error', 7000);
+  }
+
   // ---- ⏳ Outlook で返信中（この端末だけ）----
   function pendAll() {
     const all = ls.get(PKEY, {}) || {}, now = Date.now(); let ch = false;
@@ -95,7 +114,7 @@
     const b = v.built, chip = x => '<label class="ool-cc' + (x.fixed ? ' is-case' : '') + (x.on ? '' : ' is-off') + '" title="' + esc(x.a) + '">' +
       (x.fixed ? '<span>🔒</span>' : '<input type="checkbox" data-ool-cc="' + x.idx + '"' + (x.on ? ' checked' : '') + ' aria-label="' + esc(x.a) + ' を CC に入れる">') +
       '<span>' + esc(x.lab || x.a) + '</span></label>';
-    const quote = !v.hasQuote ? '' : b.headIn ? (b.kept < b.all ? '元のメールの見出しと最初の ' + b.kept + ' 行（長いメールは入りきらないため）' : '元のメールの見出しと本文') : '元のメールは入りきらないため入れません';
+    const quote = v.copyMode ? '' : !v.hasQuote ? '' : b.headIn ? (b.kept < b.all ? '元のメールの見出しと最初の ' + b.kept + ' 行（長いメールは入りきらないため）' : '元のメールの見出しと本文') : '元のメールは入りきらないため入れません';
     return '<div class="ool-box" role="dialog" aria-modal="false" aria-labelledby="oolTitle">' +
       '<div class="ool-head"><b id="oolTitle">' + esc(v.title) + '</b><button type="button" class="ool-x" data-ool="close" aria-label="閉じる">✕</button></div>' +
       (v.needAddr ? '<div class="ool-addr"><label>あなたの Outlook（会社）のメールアドレス<input type="email" id="oolAddr" maxlength="254" value="' + esc(v.addr || '') + '" placeholder="例：yamada@jctyo.co.jp" autocapitalize="off" spellcheck="false"></label>' +
@@ -104,9 +123,11 @@
       '<span>CC</span><div class="ool-ccs">' + v.cc.map(chip).join('') + '</div>' +
       '<span>件名</span><div>' + (v.subject ? esc(v.subject) : '<small>（Outlook で入れてください）</small>') + '</div>' +
       '<span>本文</span><div><label class="ool-note"><input type="checkbox" data-ool="note"' + (v.noteOn ? ' checked' : '') + '> 案内の一文を入れる</label><small class="ool-note-t">' + esc(v.note) + '</small>' +
-      (quote ? '<small>＋ ' + esc(quote) + '</small>' : '') + '</div></div>' +
+      (quote ? '<small>＋ ' + esc(quote) + '</small>' : '') +
+      (v.copyMode ? '<small class="ool-qcopy">＋ 元のメールの全文' + (v.quote.n > 1 ? '（前のやりとり ' + (v.quote.n - 1) + ' 通も）' : '') + 'は、押したときにコピーします。Outlook の本文の<b>いちばん下で Ctrl+V</b></small>' : '') + '</div></div>' +
       '<p class="ool-warn">📎 添付ファイルは渡せません。Outlook で付け直してください。' + (v.phone ? '' : '署名は Outlook の設定のものが付きます。') + '</p>' +
       '<div class="ool-acts"><a class="opm-btn opm-btn-pri ool-go" id="oolGo" href="' + esc(b.url) + '" data-ool="go">✉ Outlook を開く</a>' +
+      (v.copyMode ? '<button type="button" class="opm-btn" data-ool="qcopy" title="元のメールの全文をもう一度コピーします">📋 引用をコピー</button>' : '') +
       '<button type="button" class="opm-btn" data-ool="copy" title="Outlook にある元のメールに「全員に返信」して CC に貼るときなどに">📋 CC をコピー</button>' +
       (v.appLabel ? '<button type="button" class="opm-link ool-app" data-ool="app">' + esc(v.appLabel) + '</button>' : '') + '</div>' +
       (v.phone ? '' : '<small class="ool-foot">Outlook が開かないときは、パソコンの「既定のメールアプリ」を Outlook にしてください。</small>') + '</div>';
@@ -121,7 +142,8 @@
     if (!P) return;
     const v = P.v, cc = [v.caseAddr].concat(v.cc.filter(x => x.on).map(x => x.a));
     v.note = noteText(v.lang, v.caseAddr); v.noteOn = noteOn();
-    v.built = build({ to: v.to, cc, subject: v.subject, note: v.noteOn ? v.note : '', head: v.head, lines: v.lines, lang: v.lang });
+    v.copyMode = !!(v.quote && v.quote.text && canCopy());
+    v.built = build({ to: v.to, cc, subject: v.subject, note: v.noteOn ? v.note : '', head: v.copyMode ? [] : v.head, lines: v.copyMode ? [] : v.lines, lang: v.lang });
     v.hasQuote = !!(v.head && v.head.length);
     const el = popEl(); el.innerHTML = popHtml(Object.assign({}, v, { cc: [{ a: v.caseAddr, lab: '案件のアドレス（自動）', on: true, fixed: true }].concat(v.cc.map((x, idx) => Object.assign({ idx }, x))) }));
   }
@@ -144,6 +166,7 @@
     else if (a === 'go') {
       // a の href（mailto）をブラウザがそのまま開く。ここでは記録だけ
       const v = P.v, cb = P.cb;
+      if (v.copyMode) { try { copyQuote(v.quote).then(() => copyToast(true), () => copyToast(false)); } catch (er) { copyToast(false); } }
       if (cb.onGo) cb.onGo(v.built);
       setTimeout(close, 0);
     }
@@ -154,6 +177,7 @@
       if (typeof window.SharedUI === 'object' && window.SharedUI.copyToClipboard) window.SharedUI.copyToClipboard(txt).then(done, done);
       else if (navigator.clipboard) navigator.clipboard.writeText(txt).then(done, () => {});
     }
+    else if (a === 'qcopy') { e.preventDefault(); try { copyQuote(P.v.quote).then(() => copyToast(true), () => copyToast(false)); } catch (er) { copyToast(false); } }
     else if (a === 'app') { e.preventDefault(); const cb = P.cb; close(); if (cb.onApp) cb.onApp(); }
     else if (a === 'addr') {
       e.preventDefault();
@@ -177,5 +201,5 @@
   // Esc はこの窓だけを閉じる（チャットは閉じない）
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && P) { e.stopImmediatePropagation(); e.preventDefault(); close(); } }, true);
 
-  window.OpsOutlook = { isPC, build, noteText, noteOn, MANY, URL_MAX, pendOf, pendSet, pendList, late, subjKey, addrLocal, addrLocalSet, open, close, isOpen };
+  window.OpsOutlook = { isPC, canCopy, copyQuote, build, noteText, noteOn, MANY, URL_MAX, pendOf, pendSet, pendList, late, subjKey, addrLocal, addrLocalSet, open, close, isOpen };
 })();

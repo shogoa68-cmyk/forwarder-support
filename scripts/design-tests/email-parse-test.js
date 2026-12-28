@@ -272,4 +272,11 @@ chk('表の品名の「(実費)」「（実費）」「(at cost)」は括弧ご�
 r = p("項目\t数量\t単位\t通貨\t単価\n・サンプル4t車\t1\t台\tJPY\t30,000\nA・B 作業料\t1\t件\tJPY\t5,000\n・サンプル点検料\t¥2,000");
 chk('表の品名の先頭の「・」は外す（途中の「・」は残す）',
   its(r).length === 3 && its(r)[0].name === 'サンプル4t車' && its(r)[0].price === 30000 && its(r)[1].name === 'A・B 作業料' && its(r)[2].name === 'サンプル点検料', its(r));
+r = p("サンプル高速代 1 件 JPY 実費 *必要時は連絡\nサンプル橋代-A市(実費) 2 台 JPY 実費 見積上 1,000 JPY\nSample Toll 1 BL USD at cost\nサンプル保管料 実費\nサンプル関税 JPY 実費\nサンプル洗浄 1 件 JPY 3,000 実費精算");
+chk('表を 1 行に貼った「品名 数量 単位 通貨 実費 [注記]」は、数量・単位・通貨を分けて実費の明細にし、後ろの文は備考へ（ほかの実費の行は従来どおり）',
+  its(r).length === 6 && its(r)[0].name === 'サンプル高速代' && its(r)[0].qty === 1 && its(r)[0].unit === '件' && its(r)[0].ccy === 'JPY' && its(r)[0].actual === true && its(r)[0].price == null && /必要時は連絡/.test(its(r)[0].note)
+  && its(r)[1].name === 'サンプル橋代-A市' && its(r)[1].qty === 2 && its(r)[1].unit === '台' && its(r)[1].actual === true && its(r)[1].price == null && /1,000/.test(its(r)[1].note)
+  && its(r)[2].name === 'Sample Toll' && its(r)[2].unit === 'BL' && its(r)[2].ccy === 'USD' && its(r)[2].actual === true && !its(r)[2].note
+  && its(r)[3].name === 'サンプル保管料' && its(r)[3].actual === true && its(r)[3].qty === '' && its(r)[4].actual === true && its(r)[4].name === 'サンプル関税 JPY'
+  && its(r)[5].price === 3000 && !its(r)[5].actual, its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

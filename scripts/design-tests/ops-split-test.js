@@ -251,24 +251,30 @@ const http = require('http'), fs = require('fs'), path = require('path');
       ok('分納の案件の［⋯］に「📦 ほかの分納とまとめる（合わせ出荷）」', menu === 'ok' && await dom(p, () => !!document.querySelector('#opmHeadMenu [data-opm="splitmerge"]')), menu);
       await clickSel(p, '#opmHeadMenu [data-opm="splitmerge"]'); await p.waitForSelector('.confirm-dialog .osm-pick');
       const pk = await dom(p, ([a, b2]) => { const c = id => document.querySelector('.osm-ck[value="' + id + '"]'); const r0 = { n: document.querySelectorAll('.osm-ck').length, a: c(a).checked, b: c(b2).checked }; c(b2).click(); r0.title = document.querySelector('.osm-title').value; return r0; }, [s1.id, s2.id]);
-      ok('まとめる窓：分納の一覧（押した分納だけ選んだ状態）・名前は「〜（分納1+2）」', pk.n === 4 && pk.a && !pk.b && /（分納1\+2）$/.test(pk.title), pk);
+      ok('まとめる窓：分納の一覧（押した分納だけ選んだ状態）・名前は「〜（分納5（1+2））」', pk.n === 4 && pk.a && !pk.b && /（分納5（1\+2））$/.test(pk.title), pk);
       if (process.env.PKSHOT) await p.locator('.confirm-dialog').screenshot({ path: process.env.PKSHOT });
       await confirmOk(p, 'まとめる'); await p.waitForTimeout(600);
       jb = await J(p);
       const nj = jb.find(j => j.data && j.data.splitLbl === '1+2'), o1 = jb.find(j => j.id === s1.id), o2 = jb.find(j => j.id === s2.id);
-      ok('新しい進行「分納1+2」（split 5・まとめた元を記録・見積に紐づく）', !!nj && nj.kind === 'spot' && nj.preset_id === 'B1' && nj.data.split === 5 && nj.data.mergedFrom.map(m => m.split).join() === '1,2' && /（分納1\+2）$/.test(nj.title), nj);
+      ok('新しい進行「分納5（1+2）」（split 5・まとめた元を記録・見積に紐づく）', !!nj && nj.kind === 'spot' && nj.preset_id === 'B1' && nj.data.split === 5 && nj.data.mergedFrom.map(m => m.split).join() === '1,2' && /（分納5（1\+2））$/.test(nj.title), nj);
       ok('手がかり：番号は空いている所だけ・コンテナは足し合わせる・REF# も写す', !!nj && nj.data.cpKeys[1].bk === 'BK111' && nj.data.cpKeys[1].bl === 'BL222' && nj.data.cpKeys[1].ctn === 'TCLU1234567 TCLU7654321' && nj.data.coreId === 'EXP2612001-00', nj && nj.data.cpKeys);
       ok('チェックリストはひな形から（済みの記録は引き継がない）', !!nj && nj.data.st.s.length > 0 && nj.data.st.s.every(x => !x.d), nj && nj.data.st.s.filter(x => x.d).length);
       ok('まとめた分納 1・2 はしまう（archived・mergedInto）', o1.status === 'archived' && o2.status === 'archived' && o1.data.mergedInto === nj.id && o2.data.mergedInto === nj.id, [o1.status, o2.status]);
       const smg = await dom(p, () => window.__smg);
       ok('メール：分納 1・2 のチャットを新しい進行へ（op splitmerge）', smg.length === 1 && smg[0][0].join() === 'j:' + s1.id + ',j:' + s2.id && smg[0][1] === 'j:' + nj.id, smg);
-      ok('まとめたら新しい進行の作業の進み具合が開く', await dom(p, () => !document.getElementById('opmModal').hidden && /分納1\+2/.test(document.getElementById('opmModal').textContent)));
+      ok('まとめたら新しい進行の作業の進み具合が開く', await dom(p, () => !document.getElementById('opmModal').hidden && /分納5（1\+2）/.test(document.getElementById('opmModal').textContent)));
       if (process.env.SMSHOT) await p.screenshot({ path: process.env.SMSHOT });
       await clickSel(p, '#opmModal [data-opm="close"]'); await p.waitForTimeout(300);
       const rows = await dom(p, () => [...document.querySelectorAll('#opsRoot .opt-row')].map(x => x.textContent));
-      ok('一覧：分納 1・2 は消え、札「📦 分納1+2」の行', rows.some(t => /📦 分納1\+2/.test(t)) && !rows.some(t => /分納1\/|分納2\//.test(t)), rows.map(t => t.slice(0, 50)));
+      ok('一覧：分納 1・2 は消え、札「📦 分納5（1+2）」の行', rows.some(t => /📦 分納5（1\+2）/.test(t)) && !rows.some(t => /分納1\/|分納2\//.test(t)), rows.map(t => t.slice(0, 50)));
       const m1 = await dom(p, () => window.opsSplit1Of('B1'));
-      ok('見積のアドレスの行き先（opsSplit1Of）は、分納1 を含む「分納1+2」', m1 && m1.id === nj.id, m1);
+      ok('見積のアドレスの行き先（opsSplit1Of）は、分納1 を含む「分納5（1+2）」', m1 && m1.id === nj.id, m1);
+      // 前に「1+2」で作った進行（題も前の形）も札は「分納5（1+2）」・系譜の名前は（分納5（1+2））を外してまとめる
+      const nm = await dom(p, () => [window.opsSplitNameOf && window.opsSplitNameOf({ data: { split: 3, splitLbl: '1+2' } }), window.opsSplitNameOf && window.opsSplitNameOf({ data: { split: 4 } })]);
+      ok('分納の呼び名：まとめた進行は「分納3（1+2）」・ふつうは「分納4」', nm[0] === '分納3（1+2）' && nm[1] === '分納4', nm);
+      // チャットの札の呼び名：まとめる前の「分納2」の話は、いま受け持つ進行の名前を添える（2026-12）
+      const fn = await dom(p, (id) => [window.opsFamName('j:' + id, '2'), window.opsFamName('j:' + id, '5'), window.opsFamName('j:' + id, '9')], nj.id);
+      ok('チャットの札：まとめる前の分納2 →「分納2→分納5（1+2）」・まとめた進行は「分納5（1+2）」', fn[0] === '分納2→分納5（1+2）' && fn[1] === '分納5（1+2）' && fn[2] === '分納9', fn);
     }
     // ---- レギュラー（料金固定） ----
     await p.evaluate(() => window.opsOpen('B2')); await p.waitForTimeout(400);

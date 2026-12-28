@@ -241,6 +241,7 @@
     }
     drSave(t, null);
     if (typeof window.opsMailNoteAdded === 'function') window.opsMailNoteAdded(row);
+    if (typeof window.mentionNotify === 'function') window.mentionNotify({ src: 'chat', target: t, refId: row.id, body });   // 🔔 @名前 の相手に知らせる（js/mentions.js）
     try { document.dispatchEvent(new CustomEvent('ops:call-saved', { detail: { target: t, id: row.id, step: F.stepId } })); } catch (e) { /* 何もしない */ }
     F.busy = false; F.who = F.dec = F.next = ''; close();
     toast(cardFail ? '📞 電話メモを残しました。作業カードには入れられませんでした（あとで作業カードから足してください）' : card ? '📞 電話メモを残し、「' + next + '」を作業カードに入れました' : '📞 電話メモを残しました', cardFail ? 'warn' : 'success', cardFail ? 6000 : 3500);

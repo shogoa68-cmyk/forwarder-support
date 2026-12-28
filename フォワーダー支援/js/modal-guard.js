@@ -119,6 +119,7 @@
   // Esc
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
+    if (typeof window.mentionAcOpen === 'function' && window.mentionAcOpen()) return;   // 🔔「@」の候補が出ている間の Esc は、候補を閉じるだけ（js/mentions.js が受け取る）
     // ③ 変換中・変換を終えた直後の Esc は、変換の取り消し（窓は閉じない）
     if (e.isComposing || e.keyCode === 229 || Date.now() - lastCompEnd < 200) { e.stopImmediatePropagation(); e.stopPropagation(); return; }
     prune();

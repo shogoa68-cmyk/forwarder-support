@@ -74,13 +74,36 @@
   // 注意が要るメール：だれか分からない・なりすましの疑い・送信元の確認に失敗・案件の関係者でない
   const needsCare = (m, box, target) => { const w = whoOf(m, box, target); return !w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false; };
   // 帯（チェックリストの右の列の箱）に出す数と、最新の 1 件（だれ・いつ・1 行・Design 61）
+  // 👥 メールの相手（2026-12・案件の情報の「関係者」）：数えるときに読んだメールから、差出人を会社ごとにまとめる（新しい読み込みなし）
+  const partyAdd = (P, m, w) => {
+    const ml = m.mail || {}, from = String(ml.from || w.from || '').toLowerCase(); if (!from) return;
+    const dom = from.split('@')[1] || '', team = w.role === 'team' || w.role === 'teamdom';
+    const free = !dom || !!(window.OpsSender && window.OpsSender.FREE && window.OpsSender.FREE.has(dom));
+    const key = team ? 't:' + from : w.company ? 'c:' + w.company : !free ? 'd:' + dom : 'a:' + from;
+    let p = P.get(key);
+    if (!p) P.set(key, p = { company: team ? '' : w.company || '', field: team ? 'team' : (w.company || w.roleBy === 'manual') ? w.field || '' : '', stance: w.stance || '', stanceBy: w.roleBy === 'manual' && w.stance ? 'manual' : w.stanceBy || '', dom: free ? '' : dom, people: [], n: 0, at: '', warn: false });
+    p.n++;
+    if (m.created_at && m.created_at > p.at) p.at = m.created_at;
+    if ((w.warn && w.warn.length) || w.auth === 'ng') p.warn = true;
+    if (!p.people.some(x => x.from === from) && p.people.length < 8) p.people.push({ name: String(w.person || ml.name || '').trim(), from });
+  };
   const countOf = (list, box, target) => {
     const last = list[list.length - 1] || null, ml = (last && last.mail) || {};
     const line = last ? String((last.kind === 'mail' && ml.subject) || last.body || '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
-    return { n: list.length, unk: list.filter(m => m.kind === 'mail' && needsCare(m, box, target)).length,
+    let unk = 0; const P = new Map();
+    list.forEach(m => {
+      if (m.kind !== 'mail') return;
+      let w; try { w = whoOf(m, box, target); } catch (e) { w = { role: '', warn: [] }; }
+      if (!w.role || w.warn.length > 0 || w.pay || w.auth === 'ng' || w.inCase === false) unk++;   // needsCare と同じ
+      try { partyAdd(P, m, w); } catch (e) { /* 何もしない */ }
+    });
+    return { n: list.length, unk,
       urg: typeof window.opsUrgentOf === 'function' ? list.filter(m => window.opsUrgentOf(Object.assign({ target }, m))).length : 0,
+      parties: [...P.values()].sort((a, b) => b.n - a.n),
       last: last ? { mail: last.kind === 'mail', who: last.kind === 'mail' ? (ml.name || ml.from || '（差出人不明）') : nameOf(last.created_by), at: last.created_at || '', line } : null };
   };
+  const cntSet = (t, v) => { CNT.set(t, v); try { document.dispatchEvent(new CustomEvent('ops:mailparties', { detail: { target: t } })); } catch (e) { /* 何もしない */ } };
+  window.opsMailParties = t => { const c = CNT.get(t); return c ? c.parties || [] : null; };
 
   // ---- チェックリストの帯 ----
   // Design 61：右の列の箱＝見出し「✉️ メール・チャット」＋右上の［開く ›］、下に最新の 1 件（無ければ案内）
@@ -138,7 +161,7 @@
         chatCols(cols => c.from('ops_chat').select(cols).eq('target', t).order('created_at', { ascending: true }).limit(500)),
         boxQ(cols => c.from('ops_mailboxes').select(cols).eq('target', t).limit(1)),
       ]);
-      if (!ch.error) { CNT.set(t, countOf(ch.data || [], (bx.data || [])[0] || null, t)); paintBars(t); paintTabs(t); }
+      if (!ch.error) { cntSet(t, countOf(ch.data || [], (bx.data || [])[0] || null, t)); paintBars(t); paintTabs(t); }
     } catch (e) { /* 何もしない（帯は「開く」だけ） */ }
     LOADING.delete(t);
   }
@@ -275,6 +298,7 @@
     { const cb = $('omcCase'), q = !(typeof window.opsTargetGoesOps === 'function' ? window.opsTargetGoesOps(target) : /^j:/.test(String(target || ''))), ok = typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(String(target || ''));
       cb.hidden = !ok; cb.title = q ? 'この見積の入力画面を開きます（チャットは閉じます）' : 'この進行の作業の進み具合を開きます（チャットは閉じます）'; }
     $('omcModal').hidden = false;
+    try { document.dispatchEvent(new CustomEvent('ops:mail-open', { detail: { target } })); } catch (e) { /* 何もしない */ }   // 🔔 この案件へのメンションを「見た」に（js/mentions.js）
     paintFrom();
     if (!isDock()) document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
     render();
@@ -316,7 +340,7 @@
     stopLive();
     if (window.OpsReplying) window.OpsReplying.leave();
     if (S.target && !S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(S.target);   // 開いている間に届いた分も読んだことに
-    if (S.target) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
+    if (S.target) { cntSet(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); paintTabs(S.target); }
     // 見積の案件なら、見積画面の「申し送り」も新しくする（発行・止める・届いたメールを反映）
     if (/^q:/.test(S.target) && typeof window.qspLoadChat === 'function' && document.getElementById('qspPane-chat')?.classList.contains('is-active')) window.qspLoadChat();
   }
@@ -944,17 +968,19 @@
     const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null, hold = !!strayNow(m), auto = whoOf(m, S.box, S.target).auto && !hold;
     // 📦 分納の読み分け（2026-12）：1 つずつに「どの分納の話か」の札。分からないもの（?）は人が［分納N に入れる］で決める（mail.famSet）
     const fam = a.fam && Array.isArray(a.fam.ns) ? a.fam : null, fs = ml.famSet || {};
+    // 札の呼び名：まとめた分納は「分納2→分納3（1+2）」（いまどの進行が受け持っているか）
+    const fnm = n => typeof window.opsFamName === 'function' ? window.opsFamName(S.target, n) : '分納' + n;
     const famTag = x => {
       if (!fam || (x.fix && !x.sp)) return '';
       const sp = String(x.sp || '?');
-      if (sp !== '?') return '<b class="omc-fam' + (sp === 'all' ? ' is-all' : '') + '">📦 ' + (sp === 'all' ? '全部の分納' : '分納' + esc(sp)) + '</b>';
+      if (sp !== '?') return '<b class="omc-fam' + (sp === 'all' ? ' is-all' : '') + '">📦 ' + (sp === 'all' ? '全部の分納（' + esc(fam.ns.join('・')) + '）' : esc(fnm(sp))) + '</b>';
       const f = fs[x.key];
-      if (f) return '<b class="omc-fam is-set">📦 ' + (f.to === 'none' ? '入れない' : f.to === 'all' ? '全部の分納' : '分納' + esc(f.to)) + '</b><small class="omc-fam-by">（' + esc(nameOf(f.by) || f.by || '') + 'が選択）</small> <button type="button" class="opm-link" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="auto">選び直す</button>';
+      if (f) return '<b class="omc-fam is-set">📦 ' + (f.to === 'none' ? '入れない' : f.to === 'all' ? '全部の分納' : esc(fnm(f.to))) + '</b><small class="omc-fam-by">（' + esc(nameOf(f.by) || f.by || '') + 'が選択）</small> <button type="button" class="opm-link" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="auto">選び直す</button>';
       return '<b class="omc-fam is-q">❓ どの分納か分かりません</b>';
     };
     const famPick = x => {
       if (!fam || x.fix || String(x.sp || '?') !== '?' || fs[x.key]) return '';
-      return '<span class="omc-fam-pick">' + fam.ns.map(n => '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="' + n + '">分納' + n + ' に入れる</button>').join('') +
+      return '<span class="omc-fam-pick">' + fam.ns.map(n => '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="' + n + '">' + esc(fnm(n)) + ' に入れる</button>').join('') +
         '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="all">全部に入れる</button><button type="button" class="opm-link" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="none">入れない</button></span>';
     };
     const famWait = fam && !items.some(x => String(x.sp || '?') !== '?' || (fs[x.key] && fs[x.key].to !== 'none'));
@@ -1422,7 +1448,43 @@
   }
   // 全員に返信したときの宛先＋CC の人数（上限で切らない）
   function olRcptN(ml) { const r = replyAllOf(ml, Object.assign(raCtx(), { max: 999 })); return r.to.length + r.cc.length; }
-  const OL_EN = { '差出人': 'From', '送信日時': 'Sent', '件名': 'Subject' };
+  const OL_EN = { '差出人': 'From', '送信日時': 'Sent', '宛先': 'To', 'CC': 'Cc', '件名': 'Subject' };
+  // 📋 Outlook に貼る引用の全文（2026-12・ユーザーの選択「全文を自動でコピー」）
+  //   Outlook の返信と同じ形：線＋見出し（差出人・送信日時・宛先・CC・件名）＋本文。返信元に前のやりとり（mail.quoted）が残っていればそれも。
+  //   無ければ（チャットに同じものがあるため保存していない＝qdrop）、チャットの前のメール・送ったメールのうち、
+  //   返信元と同じ会社の人だけがかかわるもの（関数 ops-mail-send の historyAll と同じ決まり）を新しい順に。
+  //   文字はアプリの中で作るだけ（サーバーには送らない・通信なし）。戻り値 { html, text, n（入れたメールの数） }
+  const OL_FREE = ['gmail.com', 'googlemail.com', 'yahoo.co.jp', 'yahoo.com', 'outlook.com', 'outlook.jp', 'hotmail.com', 'hotmail.co.jp', 'live.com', 'live.jp', 'msn.com', 'icloud.com', 'me.com', 'mac.com', 'aol.com', 'qq.com', '163.com', '126.com', 'naver.com', 'docomo.ne.jp', 'ezweb.ne.jp', 'au.com', 'softbank.ne.jp', 'i.softbank.jp'];
+  const OL_QMAX = 200000, OL_HMAX = 30;
+  function olQuote(m, lang) {
+    if (!m) return null;
+    const en = lang === 'en', d = domain(), mine = olMine(), own = window.__opsOwnMail || {};
+    const ownDom = (own.domains || []).map(x => String(x || '').toLowerCase()), ownAddr = (own.addrs || []).map(x => String(x || '').toLowerCase());
+    const dom = a => (a.split('@')[1] || '');
+    const isUs = a => !a || mine.includes(a) || ownAddr.includes(a) || /^c-[a-z0-9]{10}(\+[^@]*)?@/.test(a) || (!!d && (a.endsWith('@' + d) || a.endsWith('.' + d))) || ownDom.some(x => x && (dom(a) === x || dom(a).endsWith('.' + x)));
+    const parties = r => { const ml = (r && r.mail) || {}; return (r.kind === 'mail' ? [ml.from] : []).concat(ml.to || [], ml.cc || []).map(a => String(a || '').trim().toLowerCase()).filter(a => a && !isUs(a)); };
+    const pk = a => { const x = dom(a); return !x || OL_FREE.includes(x) ? a : '@' + x; };
+    const rows = [m], ml0 = m.mail || {};
+    if (!String(ml0.quoted || '').trim() && ml0.qdrop) {
+      const keys = new Set(parties(m).map(pk)), t0 = Date.parse(m.created_at || '') || Infinity;
+      if (keys.size) S.list.filter(r => r && r.id !== m.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0)
+        .filter(r => { const ps = parties(r); return ps.length && ps.every(a => keys.has(pk(a))); })
+        .sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)).slice(0, OL_HMAX).forEach(r => rows.push(r));
+    }
+    const headOf = r => origHead(r).map(x => [en ? (OL_EN[x[0]] || x[0]) : x[0], x[1]]);
+    const bodyOf = (r, i) => String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '') + (i === 0 && String(ml0.quoted || '').trim() ? '\n\n' + String(ml0.quoted).trim() : '');
+    const T = [], H = [];
+    let len = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i], hd = headOf(r), b = bodyOf(r, i);
+      if (i && len + b.length > OL_QMAX) break;
+      len += b.length;
+      T.push('', '________________________________', hd.map(x => x[0] + ': ' + x[1]).join('\n'), '', b);
+      H.push('<div><br></div><div style="border:none;border-top:solid #e1e1e1 1pt;padding:3pt 0 0 0">' + hd.map(x => '<div><b>' + esc(x[0]) + ':</b> ' + esc(x[1]) + '</div>').join('') + '</div><div><br></div>' +
+        (r.kind === 'sent' && r.mail && r.mail.html && window.OpsMailEditor ? window.OpsMailEditor.sanitize(r.mail.html).html + (r.mail.foot ? ED().textToHtml('\n' + r.mail.foot) : '') + (i === 0 && String(ml0.quoted || '').trim() ? ED().textToHtml('\n' + String(ml0.quoted).trim()) : '') : ED().textToHtml(b.slice(0, OL_QMAX))));
+    }
+    return { text: T.join('\r\n').replace(/\r?\n/g, '\r\n'), html: '<div style="font-family:\'Yu Gothic\',Meiryo,Calibri,Arial,sans-serif;font-size:11pt">' + H.join('') + '</div>', n: H.length };
+  }
   function olOpen(id, fromComp) {
     const O = window.OpsOutlook; if (!O || !canSend()) return;
     const caseAddr = addrOf(S.box); if (!caseAddr) return;
@@ -1445,7 +1507,8 @@
       : fromComp && S.comp ? String(S.comp.body || '').split(/\r?\n/) : [];
     const lab = a => { const y = rcptKinds([a], []).list[0]; return y && y.t ? a + '（' + y.t + '）' : a; };
     const reId = fromComp ? (S.comp && S.comp.re) || '' : m ? m.id : '';
-    O.open({ title, to, cc: cc.map(a => ({ a, lab: lab(a), on: true })), subject, head, lines, lang, caseAddr, needAddr: !(S.sender && typeof S.sender === 'object' && S.sender.cc_addr) && !O.addrLocal(), addr: '', appLabel, phone: !olPC() }, {
+    const quote = m && !fromComp ? olQuote(m, lang) : null;
+    O.open({ title, to, cc: cc.map(a => ({ a, lab: lab(a), on: true })), subject, head, lines, quote, lang, caseAddr, needAddr: !(S.sender && typeof S.sender === 'object' && S.sender.cc_addr) && !O.addrLocal(), addr: '', appLabel, phone: !olPC() }, {
       onGo: () => { if (reId) { O.pendSet(S.target, reId, { at: Date.now(), subj: subject }); if (window.OpsReplying) window.OpsReplying.olPut(reId, subject); render(); } },
       onApp, onAddr: olSaveAddr,
     });
@@ -2651,6 +2714,7 @@
       else {
         (data || []).forEach(r => { if (!S.list.some(x => x.id === r.id)) S.list.push(r); });
         inp.value = '';
+        if (typeof window.mentionNotify === 'function') window.mentionNotify({ src: 'chat', target: S.target, refId: (data && data[0] && data[0].id) || '', body, label: S.title });   // 🔔 @名前 の相手に知らせる（js/mentions.js）
       }
     } catch (e) { toast('送れませんでした', 'error'); }
     S.busy = false; render(true);
@@ -2979,7 +3043,7 @@
   document.addEventListener('ops:urgent-ack', e => {
     const d = e.detail || {}, m = S.list.find(x => x.id === d.id);
     if (m) { m.urgent_ack = d.ack; m.handled = d.ack; render(); }
-    if (S.target && m) { CNT.set(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); }
+    if (S.target && m) { cntSet(S.target, countOf(S.list, S.box, S.target)); paintBars(S.target); }
   });
   window.opsMailOpen = open;
   window.opsMailClose = close;   // 案件の画面のタブを替える・案件を閉じるとき（書きかけを残して閉じる）

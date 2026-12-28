@@ -1,4 +1,5 @@
 // 💬 案件チャットの入り口（2026-12）：スマホのヘッダーの ✉ 件数・作業カードの［💬 チャット N］・スマホのタブ・進行管理の一覧の札・見積ダッシュボードのカードの札
+//   ほかの画面に移っても裏に開いたままの案件を、✉ 新着の［チャットで開く ›］で開き直す
 //   node scripts/design-tests/chat-entry-test.js
 const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
 const http = require('http'), fs = require('fs'), path = require('path');
@@ -143,6 +144,15 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('案件の画面：タブ［メール・チャット］に件数 3' + L, !!cb && cb.n === '3' && /メール/.test(cb.t), cb);
     await P.evaluate(() => document.querySelector('#opmTabs [data-v="mail"]').click()); await P.waitForTimeout(1500);
     ok('タブを押すと、案件の画面の中にチャット' + L, await P.evaluate(() => { const m = document.getElementById('omcModal'); return !!m && !m.hidden && m.classList.contains('is-dock') && !!m.closest('#opmBody') && /輸出FCL案件|R-B1/.test(document.getElementById('omcSub').textContent); }), await P.evaluate(() => document.getElementById('omcSub').textContent));
+    // 案件を開いたまま（メールのタブ）ほかの画面へ移り、ヘッダーの ✉ 新着から同じ案件の［チャットで開く ›］（2026-12・以前は裏の案件のタブだけ変わり、何も見えなかった）
+    await P.evaluate(() => { window.__db.ops_chat.push({ id: 'M9', target: 'q:B1', kind: 'mail', body: 'もう一通', created_by: 'yamada@cust.jp', created_at: new Date(Date.now()+5000).toISOString(), mail: { from: 'yamada@cust.jp', name: '山田', subject: '追加', known: true, files: [] } }); });
+    await P.evaluate(() => document.querySelector('.cat-btn[aria-controls="tab-quote-make"]')?.click() || window.switchCategory('quote-make', document.querySelector('.cat-btn[aria-controls="tab-quote-make"]'))); await P.waitForTimeout(1200);
+    await P.evaluate(() => window.opsNewRefresh && window.opsNewRefresh(true)); await P.waitForTimeout(2000);
+    await P.evaluate(() => document.getElementById('hdrNewMailBtn').click()); await P.waitForTimeout(800);
+    await P.evaluate(() => { const b=document.querySelector('#onewPop [data-onew-a="tab"][data-v="old"]'); if (!document.querySelector('#onewPop [data-onew-a="open"]') && b) b.click(); }); await P.waitForTimeout(500);
+    await P.click('#onewPop [data-onew-a="open"][data-t="q:B1"]'); await P.waitForTimeout(2000);
+    const st = await P.evaluate(() => { const m = document.getElementById('omcModal'); const r = m && m.getBoundingClientRect(); return { tab: document.querySelector('.tab-content.active')?.id, omc: !!m && !m.hidden, visible: !!r && r.width > 0 && r.height > 0, dock: m && m.classList.contains('is-dock') }; });
+    ok('案件を開いたままほかの画面へ移っても、新着の［チャットで開く ›］でチャットが見える' + L, st.tab === 'tab-ops' && st.omc && st.visible, st);
     ok('ページのエラーなし' + L, !A.errs.length, A.errs);
     await A.ctx.close();
   }
