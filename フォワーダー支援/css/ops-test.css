@@ -1,0 +1,72 @@
+/* ============================================================
+   🧪 テスト運用（js/quote/ops-test.js）：札・まとめの［👍／👎］・レポートの窓・完了したときの知らせ
+   ============================================================ */
+.otr-chip {
+  display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding: 0 6px;
+  border: 1px solid var(--ui-ai); border-radius: var(--ui-r-sm); background: var(--ui-ai-lt); color: var(--ui-ai);
+  font-size: var(--text-xs); font-weight: 600; line-height: 1.6; white-space: nowrap; vertical-align: middle;
+}
+
+/* 📝 まとめの下の［👍／👎］ */
+.otr-vote {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; padding: 8px 10px;
+  border: 1px dashed var(--ui-ai); border-radius: var(--ui-r); background: var(--ui-ai-lt); white-space: normal;
+}
+.otr-vote-q { flex: 1 1 100%; font-size: var(--text-sm); color: var(--ui-ink); font-weight: 600; }
+.otr-vote .ui-btn { height: 30px; font-size: var(--text-sm); }
+.otr-vote-n { display: inline-flex; flex: 1 1 220px; gap: 4px; min-width: 0; }
+.otr-vote-n input { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--ui-line); border-radius: var(--ui-r-sm); font-size: var(--text-sm); }
+.otr-vote-ok { color: var(--ui-ok); font-size: var(--text-xs); }
+
+/* レポートの窓 */
+.otr-overlay { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .45); }
+.otr-overlay[hidden] { display: none; }
+.otr-box { display: flex; flex-direction: column; width: min(720px, 100%); max-height: calc(100dvh - 32px); border-radius: var(--ui-r-lg); background: var(--ui-surface); box-shadow: 0 12px 40px rgba(0, 0, 0, .25); overflow: hidden; }
+.otr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--ui-line); font-size: var(--text-lg); }
+.otr-x { border: 0; background: transparent; font-size: var(--text-lg); color: var(--ui-mute); cursor: pointer; padding: 4px 8px; }
+.otr-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px 16px; font-size: var(--text-sm); color: var(--ui-ink); }
+.otr-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--ui-line); }
+.otr-wait { padding: 24px 0; text-align: center; color: var(--ui-mute); }
+.otr-case { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 10px; }
+.otr-case b { font-size: var(--text-base); }
+.otr-case span { color: var(--ui-sub); }
+.otr-case small { flex: 1 1 100%; color: var(--ui-mute); }
+.otr-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.otr-card { display: flex; flex-direction: column; gap: 2px; padding: 10px; border: 1px solid var(--ui-line); border-radius: var(--ui-r); background: var(--ui-bg-lt); }
+.otr-card small { color: var(--ui-sub); font-size: var(--text-xs); }
+.otr-v { font-size: var(--text-xl); line-height: 1.2; color: var(--ui-pri); }
+.otr-v-sm { font-size: var(--text-lg); }
+.otr-card span { font-weight: 600; }
+.otr-card em { font-style: normal; font-size: var(--text-xs); color: var(--ui-sub); }
+.otr-body h4 { margin: 14px 0 6px; font-size: var(--text-sm); }
+.otr-t { width: 100%; border-collapse: collapse; }
+.otr-t th, .otr-t td { padding: 5px 6px; border-bottom: 1px solid var(--ui-line-lt); text-align: left; vertical-align: top; }
+.otr-t th { width: 42%; font-weight: 500; color: var(--ui-sub); }
+.otr-t td small { display: block; color: var(--ui-mute); font-size: var(--text-xs); }
+.otr-items { margin-top: 6px; }
+.otr-items summary { cursor: pointer; color: var(--ui-pri); }
+.otr-items ul, .otr-notes ul { margin: 6px 0 0; padding-left: 18px; }
+.otr-items li { margin-bottom: 4px; overflow-wrap: anywhere; }
+.otr-items li em { font-style: normal; font-size: var(--text-xs); color: var(--ui-warn); }
+.otr-items li em.is-undo { color: var(--ui-danger); }
+.otr-items li small { display: block; color: var(--ui-mute); }
+.otr-notes { margin-top: 8px; padding: 8px 10px; border-radius: var(--ui-r-sm); background: var(--ui-warn-lt); }
+.otr-note { margin: 6px 0 0; color: var(--ui-mute); font-size: var(--text-xs); }
+
+/* 完了したときの知らせ（20 秒で消える） */
+.otr-toast {
+  position: fixed; right: 16px; bottom: 16px; z-index: 1250; display: flex; align-items: center; gap: 8px;
+  max-width: min(460px, calc(100vw - 32px)); padding: 10px 12px; border-radius: var(--ui-r); background: var(--ui-surface);
+  border: 1px solid var(--ui-ai); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); font-size: var(--text-sm);
+}
+.otr-toast span { flex: 1 1 auto; min-width: 0; }
+
+@media (max-width: 600px) {
+  .otr-overlay { padding: 0; align-items: stretch; }
+  .otr-box { width: 100%; max-height: none; height: 100dvh; border-radius: 0; }
+  .otr-cards { grid-template-columns: 1fr; }
+  .otr-t th { width: 48%; }
+  .otr-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .otr-foot .ui-btn { flex: 1 1 auto; }
+  .otr-toast { left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
