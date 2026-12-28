@@ -20,6 +20,22 @@ function ok(cond, name, extra = '') { if (cond) pass++; else { failN++; console.
 function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, ' 実際=' + JSON.stringify(a) + ' 期待=' + JSON.stringify(b)); }
 
 // ============ ① logic.ts ============
+{ // 🎨 届いたメールの文字飾り（返事の部分だけ・2026-12）
+  const ol = '<html><head><style>p{color:red}</style></head><body><div><p>いつもお世話になります。</p><p><b>ETD は 1/5</b> に<span style="color:#ff0000">変更</span>です。</p>' +
+    '<table><tr><td>CNTR</td><td>2</td></tr></table></div><div id="appendonsend"></div><hr><div id="divRplyFwdMsg"><b>From:</b> 田中<br><b>Sent:</b> x</div><div>前のメールの本文</div></body></html>';
+  const h = L.mailBodyHtml(ol, 'いつもお世話になります。\nETD は 1/5 に変更です。\n\nFrom: 田中\nSent: x\nTo: y\nSubject: z\n前のメールの本文');
+  ok(/<b>ETD は 1\/5<\/b>/.test(h) && /color:#ff0000/.test(h) && /<table/.test(h), '文字飾り：太字・色・表が残る', h);
+  ok(!/前のメールの本文|From:/.test(h) && !/<style|color:red/.test(h), '文字飾り：引用と style の中身は残さない', h);
+  const gm = '<div dir="ltr">Please <b>confirm</b>.</div><br><div class="gmail_quote"><div class="gmail_attr">On Mon wrote:</div><blockquote>old</blockquote></div>';
+  ok(/<b>confirm<\/b>/.test(L.mailBodyHtml(gm, 'Please confirm.\n\nOn Mon, Jan 1, 2026 Tanaka <t@x.jp> wrote:\n> old')) && !/old/.test(L.mailBodyHtml(gm, '')), '文字飾り：Gmail の引用を外す');
+  eq(L.mailBodyHtml('<div>本文<b>太字</b></div><div>-----Original Message-----<br>From: a</div>', '本文太字\n-----Original Message-----\nFrom: a'), '<div>本文<b>太字</b></div>', '文字飾り：「-----Original Message-----」で切る');
+  eq(L.mailBodyHtml('<div>本文<b>太字</b></div><p>From: a<br>Sent: b<br>To: c<br>Subject: d</p>old', '本文太字\nFrom: a\nSent: b\nTo: c\nSubject: d\nold'), '', '文字飾り：引用があるのに区切りが分からないときは残さない');
+  eq(L.mailBodyHtml('<p>ただの文字です</p>', 'ただの文字です'), '', '文字飾り：飾りが無ければ残さない（文字の版と同じ）');
+  eq(L.mailBodyHtml('', 'x'), '', '文字飾り：HTML の無いメール');
+  const bad = L.mailBodyHtml('<div onclick="x()"><b>a</b><script>alert(1)</script><img src="http://x/t.png"><a href="javascript:alert(1)">l</a><a href="https://ok.jp/">ok</a></div>', 'a l ok');
+  ok(!/onclick|script|alert|<img|javascript/.test(bad) && /href="https:\/\/ok\.jp\/"/.test(bad), '文字飾り：危ない書き込み・画像を外す', bad);
+  eq(L.mailBodyHtml('<b>' + 'あ'.repeat(L.HTML_KEEP_MAX + 10) + '</b>', 'x'), '', '文字飾り：長すぎるものは残さない');
+}
 eq(L.tokensFrom(['C-AbCdE12345@fwd-mail.com', '"x" <c-abcde12345@fwd-mail.com>', 'tanaka@x.jp', 'c-short@x.com']), ['abcde12345'], '合言葉：大文字小文字・名前つき・重なり・形の違うものは除く');
 eq(L.tokensFrom(['c-abcde12345+memo@x.com']), ['abcde12345'], '合言葉：+ の付いたアドレスも');
 eq(L.splitMoveCheck('q:11111111-1111-4111-8111-111111111111', 'j:22222222-2222-4222-8222-222222222222', { preset_id: '11111111-1111-4111-8111-111111111111' }), '', '分納へ移す：その見積の分納なら通す');
@@ -651,6 +667,18 @@ else {
   eq((m.mail.files || []).map((f) => f.n), ['inv.pdf'], '受け口：添付ファイルの名前');
   ok(db.objects.length === 1 && /^q_B1\/\d{6}\/[0-9a-f-]{36}\/1_inv\.pdf$/.test(db.objects[0].p), '受け口：添付ファイルは保存領域へ', JSON.stringify(db.objects));
   ok(r.forwarded === null, 'Worker：うまくいったら転送しない');
+  { // 🎨 文字飾りのあるメール：返事の部分の HTML を別の表へ（2026-12）
+    const dbh = { ops_mailboxes: db.ops_mailboxes, ops_chat: [], ops_mail_html: [], allowed_emails: [], objects: [] };
+    const raw = ['From: yamada@cust.jp', 'To: tanaka@x.jp', 'Cc: c-abcde12345@fwd-mail.com', 'Subject: 変更', 'Message-ID: <h1@cust.jp>', 'Date: Wed, 9 Dec 2026 10:00:00 +0900', 'MIME-Version: 1.0',
+      'Content-Type: multipart/alternative; boundary=a', '', '--a', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 8bit', '', 'ETD は 1/5 に変更です。', '',
+      '--a', 'Content-Type: text/html; charset=utf-8', 'Content-Transfer-Encoding: 8bit', '', '<html><body><p><b>ETD は 1/5</b> に<span style="color:red">変更</span>です。</p></body></html>', '--a--', ''].join('\r\n');
+    await send(load(dbh), { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw });
+    const c = dbh.ops_chat[0] || {}, hh = dbh.ops_mail_html[0] || {};
+    ok(hh.chat_id === c.id && /<b>ETD は 1\/5<\/b>/.test(hh.html || '') && !('html' in (c.mail || {})), '受け口：文字飾りは別の表に（チャットの行には入れない）', JSON.stringify(hh));
+    const dbn = { ops_mailboxes: db.ops_mailboxes, ops_chat: [], allowed_emails: [], objects: [] };   // 表がまだ無い（試験の偽物では書けない）
+    await send(load(dbn), { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw });
+    eq(dbn.ops_chat.length, 1, '受け口：文字飾りの表が無くても受け取りは止めない');
+  }
 
   r = await send(h, { to: 'c-abcde12345@fwd-mail.com', from: 'yamada@cust.jp', raw: mime({ from: 'yamada@cust.jp' }) });
   eq(db.ops_chat.length, 1, '受け口：同じメール（Message-ID）は 1 件のまま');
