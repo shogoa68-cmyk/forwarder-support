@@ -1883,11 +1883,18 @@ async function mailBudget(by: string): Promise<OverBudget | null> {
   return ob;
 }
 // 使った量を表 ai_usage_log に 1 行（失敗しても止めない）
-async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSummary' | 'mailAsk', result: string, by: string) {
+async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSummary' | 'mailAsk', result: string, by: string, target?: string) {
   try {
-    const { error } = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, action, result, by));
+    // 🧪 どの案件の分か（ai_usage_log.target・docs/sql/ops-test-run.sql）。列がまだ無いときは名札なしで入れ直す
+    const tg = typeof target === 'string' && target ? target.slice(0, 200) : null;
+    const ins = async (row: any) => {
+      let res = await admin.from('ai_usage_log').insert(tg ? { ...row, target: tg } : row);
+      if (res.error && tg && /target/i.test(String(res.error.message || ''))) res = await admin.from('ai_usage_log').insert(row);
+      return res;
+    };
+    const { error } = await ins(mailUsageRow(r, model, action, result, by));
     // 💬 mailAsk は表の決まり（ai_usage_log_action_check）に足す SQL がまだのときは通らない → 「案件のまとめ」として数える（上限から漏らさない）
-    if (error && action === 'mailAsk') { const r2 = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, 'mailSummary', 'ask_' + result, by)); return !r2.error; }
+    if (error && action === 'mailAsk') { const r2 = await ins(mailUsageRow(r, model, 'mailSummary', 'ask_' + result, by)); return !r2.error; }
     return !error;
   } catch (_e) { return false; }
 }
@@ -2000,7 +2007,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     const ai = res ? { v: 1, at: new Date().toISOString(), ...res } : { v: 1, at: new Date().toISOString(), err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
     const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
     const u = r.usage || {};
-    const logged = await logMailUsage(r, st0.model, 'mailAi', (ai as any).err || 'ok', 'auto');
+    const logged = await logMailUsage(r, st0.model, 'mailAi', (ai as any).err || 'ok', 'auto', job.target);
     log({ event: 'mail_ai', fam: fam ? fam.ns.length : 0, logged, dls: ai.dls.length, steps: ai.steps.length, tsk: ((ai as any).tsk || []).length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
     return 'ok';
   } catch (e) { if (aiHitLimit(e, 'mail_ai')) return 'limit'; log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
@@ -2032,7 +2039,7 @@ async function quoteRead(job: { id: string; target: string; row: any; fromTeam: 
     : { v: 1, at: now, kind: 'quote', err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
   const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
   const u = r.usage || {};
-  const logged = await logMailUsage(r, model, 'mailAi', (ai as any).err || 'ok', 'auto');
+  const logged = await logMailUsage(r, model, 'mailAi', (ai as any).err || 'ok', 'auto', job.target);
   log({ event: 'mail_ai_quote', logged, n: res ? quoteMailCount(res.q) : 0, price: !!(res && res.price), err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
   return 'ok';
 }
@@ -2068,7 +2075,7 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
     const res = cleanSummary(parsed);
     const u = r.usage || {};
-    const logged = await logMailUsage(r, st0.model, 'mailSummary', res ? 'ok' : 'bad_output', by);
+    const logged = await logMailUsage(r, st0.model, 'mailSummary', res ? 'ok' : 'bad_output', by, target);
     log({ event: 'mail_summary', logged, ok: !!res, n: inp.n, by: by === 'auto' ? 'auto' : 'button', tin: u.input_tokens || 0, tout: u.output_tokens || 0 });
     if (!res) return { r: 'err' };
     const summary: Record<string, unknown> = { v: 1, at: new Date().toISOString(), n: inp.n, by, ...res };
@@ -2131,7 +2138,7 @@ async function imgReadRequest(input: any, me: string, cj: (b: unknown, s?: numbe
     const out = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
     const res = r.stop_reason === 'refusal' ? null : cleanImgRead(parsed);
-    const logged = await logMailUsage(r, model, 'mailAi', res ? 'ok' : 'bad_output', me);
+    const logged = await logMailUsage(r, model, 'mailAi', res ? 'ok' : 'bad_output', me, row.target);
     log({ event: 'mail_img_read', ok: !!res, logged, bytes: bytes.byteLength });   // 量だけ（中身・人は書かない）
     if (!res) return cj({ ok: false, error: 'bad_output', message: r.stop_reason === 'refusal' ? 'この画像は読み取れませんでした（AI が断りました）' : '読み取りの結果の形が正しくありませんでした。もう一度お試しください' }, 502);
     const ocr = { ...res, at: new Date().toISOString(), by: me };
@@ -2186,7 +2193,7 @@ async function askRequest(input: any, me: string, cj: (b: unknown, s?: number) =
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
     const res = r.stop_reason === 'refusal' ? null : cleanAsk(parsed, inp.ids);
     const u = r.usage || {};
-    const logged = await logMailUsage(r, st0.model, 'mailAsk', res ? 'ok' : 'bad_output', me);
+    const logged = await logMailUsage(r, st0.model, 'mailAsk', res ? 'ok' : 'bad_output', me, target);
     log({ event: 'mail_ask', logged, ok: !!res, n: inp.n, tin: u.input_tokens || 0, tout: u.output_tokens || 0 });   // 量だけ（質問・答えは書かない）
     if (!res) return cj({ ok: false, error: 'bad_output', message: '答えを作れませんでした。言い方を変えてもう一度お試しください' }, 502);
     return cj({ ok: true, ...res, n: inp.n, at: new Date().toISOString() });
