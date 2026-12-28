@@ -608,3 +608,40 @@ grant select, insert, update, delete on public.ops_mail_docs to authenticated;
 -- 受け口（ops-mail-in）は残す添付を調べ、外した札のファイルを消して行も消す。送信（ops-mail-send）は残した添付を付けられる
 grant select, delete on public.ops_mail_docs to service_role;
 grant update (purged_at) on public.ops_mail_docs to service_role;   -- 移し替え済みのファイルを消した印だけ
+
+-- ================================================================
+-- ⑱ 届いたメールの文字飾り（太字・色・表）を残す（2026-12・Outlook に貼る引用で文字飾りを維持する）
+--   受け口 ops-mail-in が、届いたメールの「返事の部分」（前のメールの引用より前）を、危ない書き込みを取り除いた HTML にして 1 通 1 行で置く。
+--   ★ ops_chat に列を足さないのは、チャットの読み込み・Realtime（届いた行を全員に配る）で毎回いっしょに流れて通信量が増えるため。
+--     画面が読むのは［✉ Outlook で返信］の窓を開いたときの、その引用に入れる数通（最大 6 通）だけ。
+--   メールの行が消えれば一緒に消える。120 日より古いものは ops_mail_html_purge() が消す（pg_cron で毎日）＝古いメールは文字だけの引用になる。
+--   読む＝チームのメンバー、書く＝受け口（service_role）だけ。② のあとに実行する。
+-- ================================================================
+create table if not exists public.ops_mail_html (
+  chat_id     uuid        primary key references public.ops_chat (id) on delete cascade,
+  html        text        not null check (char_length(html) <= 100000),
+  created_at  timestamptz not null default now()
+);
+create index if not exists idx_ops_mail_html_created on public.ops_mail_html (created_at);
+alter table public.ops_mail_html enable row level security;
+drop policy if exists "omh select" on public.ops_mail_html;
+create policy "omh select" on public.ops_mail_html for select to authenticated using (public.is_team_member());
+revoke all on public.ops_mail_html from anon, authenticated;
+grant select on public.ops_mail_html to authenticated;
+grant select, insert, delete on public.ops_mail_html to service_role;
+create or replace function public.ops_mail_html_purge() returns integer
+language sql security definer set search_path = public as $$
+  with d as (delete from public.ops_mail_html where created_at < now() - interval '120 days' returning 1)
+  select count(*)::int from d
+$$;
+revoke all on function public.ops_mail_html_purge() from public, anon, authenticated;
+do $$ begin
+  perform cron.unschedule(jobid) from cron.job where jobname = 'purge-ops-mail-html';
+  perform cron.schedule('purge-ops-mail-html', '45 3 * * *', $c$select public.ops_mail_html_purge();$c$);
+exception when others then
+  raise notice '掃除の予約は未設定です（pg_cron が無い）：%', sqlerrm;
+end $$;
+-- 元に戻す（やめるとき）：
+--   select cron.unschedule('purge-ops-mail-html');
+--   drop function if exists public.ops_mail_html_purge();
+--   drop table if exists public.ops_mail_html;

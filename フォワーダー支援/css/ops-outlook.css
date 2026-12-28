@@ -28,6 +28,10 @@
 .ool-cc input { margin: 0; }
 .ool-note { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .ool-note-t { margin: 2px 0 4px; }
+.ool-font { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; }
+.ool-font > span { color: var(--ui-sub); }
+.ool-font select { font: inherit; padding: 3px 6px; border: 1px solid var(--ui-line); border-radius: var(--ui-r-sm); background: #fff; }
+.ool-f .ool-font small { display: inline; color: var(--ui-mute); }
 .ool-warn { margin: 10px 0 0; color: #92400e; }
 .ool-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .ool-acts .opm-btn { min-height: 36px; }

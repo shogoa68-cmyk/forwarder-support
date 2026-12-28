@@ -11,6 +11,11 @@
 //    コピーできるブラウザでは、リンクに引用を入れず、［Outlook を開く］を押したときに元のメールの全文（見出し・前のやりとりも）を
 //    書式つき（HTML）と文字の両方でコピーする。Outlook の本文のいちばん下で Ctrl+V。リンクには引用を入れないので二重にならない。
 //    コピーできないブラウザ（http など）は、いままでどおりリンクに最初の数行だけ入れる
+//  ・引用の文字（2026-12・ユーザーの選択「人ごとに選べる」）：コピーする引用のフォントと大きさを窓で選ぶ（この端末に覚える・既定は 游ゴシック 11pt）。
+//    書式つき（HTML）の外側の箱にだけ付ける＝送ったメールの中の書式はそのまま。文字（text/plain）には関係しない
+//  ・長いラリー（2026-12・ユーザーの選択）：返信元＋前の 5 通は全文、それより前は 1 通 1 行の要点（アプリの返信と同じ・ops-mail.js olQuote）
+//  ・文字飾り（2026-12・ユーザーの判断「基本は維持」）：届いたメールの返事の部分の書式（受け口が表 ops_mail_html に置く）を、
+//    窓を開いたときに入れる数通だけ読んで使う。無ければ文字。送ったメールは前から書式つき
 //  ・添付ファイルはリンクでは渡せない（Outlook で付け直す）
 //  ・⏳ Outlook で返信中（この端末だけ・localStorage）：［Outlook を開く］を押したメールに札。自分のアドレスから同じ件名のメールが
 //    案件アドレスに届いたら ✓ 対応した にする（ops-mail.js の olCheck）。1 日たっても届かなければ「まだ届いていません」
@@ -22,7 +27,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const URL_MAX = 1900;   // mailto の長さの上限（古い Outlook のリンクの上限 2,084 文字より少し短く）
   const MANY = 6;         // スマホで Outlook を勧める宛先＋CC の人数（届いたメールの平均は 6.1 人）
-  const PKEY = 'omcOlPend_v1', NKEY = 'omcOlNote_v1', AKEY = 'omcOlAddr_v1';
+  const PKEY = 'omcOlPend_v1', NKEY = 'omcOlNote_v1', AKEY = 'omcOlAddr_v1', FKEY = 'omcOlFont_v1';
   const WAIT_LATE = 24 * 3600e3, WAIT_DROP = 7 * 24 * 3600e3;
   const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 何もしない */ } } };
 
@@ -71,11 +76,42 @@
     return { url: body ? url(body) : base, kept: Math.max(0, n), all: lines.length, body, to, cc, headIn: n >= 0 && !!(o.head && o.head.length) };
   }
 
+  // ---- 引用の文字（フォント・大きさ）：この端末に覚える ----
+  const FONTS = [
+    { k: 'yu', lab: '游ゴシック', css: "'Yu Gothic','游ゴシック',YuGothic,Meiryo,sans-serif" },
+    { k: 'meiryo', lab: 'メイリオ', css: "Meiryo,'メイリオ',sans-serif" },
+    { k: 'msp', lab: 'MS P ゴシック', css: "'MS PGothic','ＭＳ Ｐゴシック',sans-serif" },
+    { k: 'msg', lab: 'MS ゴシック', css: "'MS Gothic','ＭＳ ゴシック',monospace" },
+    { k: 'msm', lab: 'MS 明朝', css: "'MS Mincho','ＭＳ 明朝',serif" },
+    { k: 'calibri', lab: 'Calibri（英語向け）', css: 'Calibri,Arial,sans-serif' },
+    { k: 'arial', lab: 'Arial（英語向け）', css: 'Arial,Helvetica,sans-serif' },
+  ];
+  const SIZES = ['9', '10', '10.5', '11', '12', '14'];
+  function fontGet() {
+    const v = ls.get(FKEY, null) || {};
+    return { k: FONTS.some(f => f.k === v.k) ? v.k : 'yu', s: SIZES.includes(String(v.s)) ? String(v.s) : '11' };
+  }
+  const fontSet = v => ls.set(FKEY, { k: v.k, s: String(v.s) });
+  // 引用の中身（HTML）を、選んだ文字の箱で包む
+  function wrapQuote(inner, f) {
+    f = f || fontGet();
+    const ff = (FONTS.find(x => x.k === f.k) || FONTS[0]).css.replace(/"/g, "'");
+    return '<div style="font-family:' + ff + ';font-size:' + f.s + 'pt">' + String(inner || '') + '</div>';
+  }
+  const fontHtml = () => {
+    const f = fontGet();
+    return '<div class="ool-font"><span>引用の文字</span>' +
+      '<select data-ool-font="k" aria-label="引用のフォント">' + FONTS.map(x => '<option value="' + x.k + '"' + (x.k === f.k ? ' selected' : '') + '>' + esc(x.lab) + '</option>').join('') + '</select>' +
+      '<select data-ool-font="s" aria-label="引用の文字の大きさ">' + SIZES.map(x => '<option value="' + x + '"' + (x === f.s ? ' selected' : '') + '>' + x + ' pt</option>').join('') + '</select>' +
+      '<small>この端末に覚えます</small></div>';
+  };
+
   // ---- 📋 引用の全文をコピー（書式つき＋文字）----
   // ボタンを押した流れの中で呼ぶ（待ってから呼ぶとブラウザが断る）
   const canCopy = () => typeof window.__olCopy === 'boolean' ? window.__olCopy : !!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem && window.isSecureContext);
   function copyQuote(q) {
     if (!q || !q.text) return Promise.reject(new Error('empty'));
+    if (q.body != null) q.html = wrapQuote(q.body);   // コピーするときの文字の選択で包み直す
     if (typeof window.__olCopyHook === 'function') return Promise.resolve(window.__olCopyHook(q));
     const it = new window.ClipboardItem({ 'text/html': new Blob([q.html || '', ''], { type: 'text/html' }), 'text/plain': new Blob([q.text], { type: 'text/plain' }) });
     return navigator.clipboard.write([it]);
@@ -124,7 +160,7 @@
       '<span>件名</span><div>' + (v.subject ? esc(v.subject) : '<small>（Outlook で入れてください）</small>') + '</div>' +
       '<span>本文</span><div><label class="ool-note"><input type="checkbox" data-ool="note"' + (v.noteOn ? ' checked' : '') + '> 案内の一文を入れる</label><small class="ool-note-t">' + esc(v.note) + '</small>' +
       (quote ? '<small>＋ ' + esc(quote) + '</small>' : '') +
-      (v.copyMode ? '<small class="ool-qcopy">＋ 元のメールの全文' + (v.quote.n > 1 ? '（前のやりとり ' + (v.quote.n - 1) + ' 通も）' : '') + 'は、押したときにコピーします。Outlook の本文の<b>いちばん下で Ctrl+V</b></small>' : '') + '</div></div>' +
+      (v.copyMode ? '<small class="ool-qcopy">＋ 元のメールの全文' + (v.quote.n > 1 ? '（前のやりとり ' + (v.quote.n - 1) + ' 通も' + (v.quote.dig ? '・それより前の ' + v.quote.dig + ' 通は 1 行の要点' : '') + '）' : v.quote.dig ? '（前のやりとり ' + v.quote.dig + ' 通は 1 行の要点）' : '') + 'は、押したときにコピーします。Outlook の本文の<b>いちばん下で Ctrl+V</b></small>' + fontHtml() : '') + '</div></div>' +
       '<p class="ool-warn">📎 添付ファイルは渡せません。Outlook で付け直してください。' + (v.phone ? '' : '署名は Outlook の設定のものが付きます。') + '</p>' +
       '<div class="ool-acts"><a class="opm-btn opm-btn-pri ool-go" id="oolGo" href="' + esc(b.url) + '" data-ool="go">✉ Outlook を開く</a>' +
       (v.copyMode ? '<button type="button" class="opm-btn" data-ool="qcopy" title="元のメールの全文をもう一度コピーします">📋 引用をコピー</button>' : '') +
@@ -195,11 +231,13 @@
     }
   });
   document.addEventListener('change', e => {
-    const t = e.target; if (!P || !t || !t.dataset || t.dataset.oolCc == null) return;
+    const t = e.target; if (!P || !t || !t.dataset) return;
+    if (t.dataset.oolFont) { const f = fontGet(); f[t.dataset.oolFont] = t.value; fontSet(f); return; }
+    if (t.dataset.oolCc == null) return;
     const x = P.v.cc[+t.dataset.oolCc]; if (x) { x.on = !!t.checked; paint(); }
   });
   // Esc はこの窓だけを閉じる（チャットは閉じない）
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && P) { e.stopImmediatePropagation(); e.preventDefault(); close(); } }, true);
 
-  window.OpsOutlook = { isPC, canCopy, copyQuote, build, noteText, noteOn, MANY, URL_MAX, pendOf, pendSet, pendList, late, subjKey, addrLocal, addrLocalSet, open, close, isOpen };
+  window.OpsOutlook = { isPC, canCopy, copyQuote, wrapQuote, fontGet, fontSet, FONTS, SIZES, build, noteText, noteOn, MANY, URL_MAX, pendOf, pendSet, pendList, late, subjKey, addrLocal, addrLocalSet, open, close, isOpen };
 })();

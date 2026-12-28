@@ -70,6 +70,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     await p.click('#bulkValidPop [data-bv="ok"]'); await p.waitForTimeout(600);
     v = await vals();
     ok('選んだサーチャージ（EBS）だけに入る', v[0] === '~' && v[1] === '~' && v[2] === '2026-12-01~2026-12-31' && v[3] === '~', v);
+    ok('選んだ行から入れたあとは、チェックが外れて帯が消える', await p.evaluate(() => !document.querySelector('#tableBody .row-select-chk:checked') && document.getElementById('caSel').hidden));
   }
   // 3) 終了日が開始日より前は入れない
   await p.evaluate(() => window.openBulkValid(document.body, { all: true })); await p.waitForTimeout(100);

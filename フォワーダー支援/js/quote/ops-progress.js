@@ -7717,14 +7717,6 @@
     if (_cur.kind === 'job') { const j = jobById(_cur.jobId); if (!j) return ''; const r = j.preset_id ? rowById(j.preset_id) : null; return (j.kind === 'regular' ? jobIds(j, _cur.shipId)[0] : '') || (r && refOf(r)) || (j.data && j.data.coreId) || ''; }
     return refOf(rowById(_cur.id));
   }
-  // 🔗 リンクで開いた案件の検索ワード（js/case-link.js）：REF# → 案件名 → お客様名の順で、ある最初のもの
-  window.opsCaseSearchWord = function () {
-    if (!_cur) return null;
-    const ref = String(curRef() || '').trim(); if (ref) return { k: 'REF#', v: ref };
-    const p = _cur.kind === 'job' ? ttlParts('job', _cur.jobId) : ttlParts('quote', _cur.id);
-    const nm = String((p && p.val) || '').trim(); if (nm) return { k: '案件名', v: nm };
-    const cu = String(curCustomer() || '').trim(); return cu ? { k: 'お客様名', v: cu } : null;
-  };
   window.opsImportApi = {
     cur: () => _cur, readOnly, render, commit, ensureDl, dlLabel, dlOf, DL_TYPES, DL_STEP, stripLeg, legOf, newId, todayStr, md,
     legs: () => (_cur ? String(_cur.st.tpl || '').split('+').length : 1),
