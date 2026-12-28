@@ -945,17 +945,19 @@
     const done = typeof window.opsAiApplied === 'function' ? window.opsAiApplied(S.target, m.id) : null, hold = !!strayNow(m), auto = whoOf(m, S.box, S.target).auto && !hold;
     // 📦 分納の読み分け（2026-12）：1 つずつに「どの分納の話か」の札。分からないもの（?）は人が［分納N に入れる］で決める（mail.famSet）
     const fam = a.fam && Array.isArray(a.fam.ns) ? a.fam : null, fs = ml.famSet || {};
+    // 札の呼び名：まとめた分納は「分納2→分納3（1+2）」（いまどの進行が受け持っているか）
+    const fnm = n => typeof window.opsFamName === 'function' ? window.opsFamName(S.target, n) : '分納' + n;
     const famTag = x => {
       if (!fam || (x.fix && !x.sp)) return '';
       const sp = String(x.sp || '?');
-      if (sp !== '?') return '<b class="omc-fam' + (sp === 'all' ? ' is-all' : '') + '">📦 ' + (sp === 'all' ? '全部の分納' : '分納' + esc(sp)) + '</b>';
+      if (sp !== '?') return '<b class="omc-fam' + (sp === 'all' ? ' is-all' : '') + '">📦 ' + (sp === 'all' ? '全部の分納（' + esc(fam.ns.join('・')) + '）' : esc(fnm(sp))) + '</b>';
       const f = fs[x.key];
-      if (f) return '<b class="omc-fam is-set">📦 ' + (f.to === 'none' ? '入れない' : f.to === 'all' ? '全部の分納' : '分納' + esc(f.to)) + '</b><small class="omc-fam-by">（' + esc(nameOf(f.by) || f.by || '') + 'が選択）</small> <button type="button" class="opm-link" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="auto">選び直す</button>';
+      if (f) return '<b class="omc-fam is-set">📦 ' + (f.to === 'none' ? '入れない' : f.to === 'all' ? '全部の分納' : esc(fnm(f.to))) + '</b><small class="omc-fam-by">（' + esc(nameOf(f.by) || f.by || '') + 'が選択）</small> <button type="button" class="opm-link" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="auto">選び直す</button>';
       return '<b class="omc-fam is-q">❓ どの分納か分かりません</b>';
     };
     const famPick = x => {
       if (!fam || x.fix || String(x.sp || '?') !== '?' || fs[x.key]) return '';
-      return '<span class="omc-fam-pick">' + fam.ns.map(n => '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="' + n + '">分納' + n + ' に入れる</button>').join('') +
+      return '<span class="omc-fam-pick">' + fam.ns.map(n => '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="' + n + '">' + esc(fnm(n)) + ' に入れる</button>').join('') +
         '<button type="button" class="opm-btn" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="all">全部に入れる</button><button type="button" class="opm-link" data-omc="famset" data-id="' + esc(m.id) + '" data-key="' + esc(x.key) + '" data-to="none">入れない</button></span>';
     };
     const famWait = fam && !items.some(x => String(x.sp || '?') !== '?' || (fs[x.key] && fs[x.key].to !== 'none'));
