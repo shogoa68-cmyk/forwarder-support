@@ -1,5 +1,5 @@
 // 📦 進行管理：🗺 マイルストーン（日付のある作業・締め切りを日付の順につないだサブ画面・ops-progress.js msOpen）
-//   node scripts/design-tests/ops-milestone-test.js   （CLASSIC=1／W=390・OUT=画像のパス で画面を撮る）
+//   node scripts/design-tests/ops-milestone-test.js   （CLASSIC=1／W=390・OUT=画像のパス で画面を撮る・OUT2＝⛳ から開いた［⋯］の画面）
 const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
 const http = require('http'), fs = require('fs'), path = require('path');
 
@@ -165,6 +165,18 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('見出しの［⋯］に 分納・レギュラー・ひな形から作り直す', !!hm && hm.some(t => /分納に分ける/.test(t)) && hm.some(t => /レギュラー/.test(t)) && hm.some(t => /ひな形から作り直す/.test(t)), hm);
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   ok('Esc は［⋯］だけ閉じる', await p.evaluate(() => document.getElementById('opmHeadMenu').hidden && !document.getElementById('opmModal').hidden));
+  // 時間の線（縦の線）の ⛳ を押す → チェックポイントの表のその行へ。スマホ（W=390）は引き出しが開き、行の［⋯］→［済みにする］まで押せる（2026-12 スマホで開かなかった不具合）
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(200);
+  await click(p, '#opmModal .opm-pv-tl'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const b = [...document.querySelectorAll('#opmModal .opm-tld-b')].find(b => /CY オープン/.test(b.textContent)); b && b.click(); }); await p.waitForTimeout(500);
+  const fr = await p.evaluate(() => { const r = document.querySelector('#opmModal .opm-dl-row.opm-flash'); if (!r) return null; const b = r.getBoundingClientRect(); return { w: b.width, top: b.top, bottom: b.bottom, vh: innerHeight, t: r.textContent.slice(0, 20) }; });
+  ok('時間の線の ⛳ を押すと、チェックポイントの表のその行が画面に出る', !!fr && fr.w > 0 && fr.top >= 0 && fr.bottom <= fr.vh && /CY オープン/.test(fr.t), fr);
+  const more = p.locator('#opmModal .opm-dl-row.opm-flash .opm-more-b');
+  let okw = false;
+  if (await more.count()) { await more.click(); await p.waitForTimeout(200); okw = await p.evaluate(() => { const m = document.querySelector('#opmModal .opm-dl-row[data-dl] .opm-menu:not([hidden])'); if (!m) return 'メニューが開かない'; const l = m.querySelector('.opm-dl-okw'); if (!l) return [...m.querySelectorAll('button')].map(b => b.textContent).join('|'); const b = l.getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!e && l.contains(e) && b.bottom <= innerHeight; }); }
+  if (process.env.OUT2) await p.screenshot({ path: process.env.OUT2 });
+  ok('その行の［⋯］を押すと［済みにする］が見えて押せる', okw === true, okw);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
   await b.close(); srv.close();

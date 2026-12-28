@@ -1,0 +1,17 @@
+/* 🔗 リンクで開いた案件の「検索ワードをコピー」の帯（js/case-link.js・2026-12）
+   リンクから開いたときは画面がまだ押されていないので、ブラウザが自動でクリップボードに書かせない。1 回押してもらう帯を出す */
+.cl-word {
+  position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 1300; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
+  width: min(440px, calc(100vw - 24px)); padding: 8px 10px 8px 14px;
+  background: var(--ui-surface); color: var(--ui-ink); border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r-lg); box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+  font-size: var(--text-sm);
+}
+.cl-word[hidden] { display: none; }
+.cl-word-t { color: var(--ui-sub); flex: 1 1 100%; text-align: center; }
+.cl-word-b { flex: 1 1 auto; min-width: 0; max-width: calc(100% - 52px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-word-x { min-width: 36px; }
+@media (max-width: 600px) {
+  .cl-word { bottom: calc(72px + env(safe-area-inset-bottom)); }   /* スマホの下のタブの上 */
+}

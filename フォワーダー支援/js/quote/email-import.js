@@ -665,6 +665,17 @@
       // 「夜間高速費用実費」のように空白なしで続く短い行（行末が「費用／料金／料／代／費」＋「実費」のときだけ）も実費として読む
       if (/^[^。、,，]{1,30}(?:費用|料金|料|代|費)実費$/.test(body) && !_findMoneyAll(body).length) body = body.replace(/実費$/, ' 実費');
       const _ACT_RE = /(^|[\s:：])(?:実費|at\s+cost)(?=[\s.。]|$)[.。]?/i;   // 英語の「At cost」も実費
+      // 表を 1 行に貼った「品名 数量 単位 通貨 実費 [注記]」は、数量・単位・通貨を分け、後ろの文は備考へ（数量・単位・通貨がそろっているときだけ）
+      const am0 = body.match(new RegExp('^(.*\\S)\\s+(\\d+(?:\\.\\d+)?)\\s+(' + _UNIT_SRC + ')\\s+(' + _CCY_ALL + ')\\s+(?:実費|at\\s+cost)(?=[\\s.。]|$)[.。]?\\s*(.*)$', 'i'));
+      if (am0 && /[A-Za-z぀-ヿ一-鿿]/.test(am0[1])) {
+        const nm0 = am0[1].replace(_ATCOST_PAREN_RE, ' ').replace(/\s+/g, ' ').replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim();
+        if (nm0) {
+          const cc0 = am0[4].toUpperCase();
+          pushItem({ _kind: 'item', conf: 'high', name: nm0, qty: _num(am0[2]), unit: am0[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: cc0 === 'RMB' ? 'CNY' : cc0, price: null, actual: true,
+            taxed, taxSrc: tax, cond, ref: refFlg, note: [am0[5].trim(), note].filter(Boolean).join(' / ') });
+          return;
+        }
+      }
       if (_ACT_RE.test(body)) {   // 「諸掛り：実費」のようにコロンで区切った書き方も
         const nm2 = body.replace(_ACT_RE, ' ').replace(/\s+/g, ' ').replace(/[\s:：]+$/, '').replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').trim();
         if (nm2) {
