@@ -7548,7 +7548,8 @@
     if (opt && opt.tab === 'docs' && !/^(q|j):/.test(String(target || ''))) return false;
     if (!window.opsTargetGoesOps(target)) return false;
     const ct = opt && opt.tab === 'docs' ? 'docs' : '';
-    if (_cur && $('opmModal') && !$('opmModal').hidden && curTarget() === target) { _cur.chatTab = ct; _cur.chatForce = true; setTab('mail'); return true; }   // 開いている案件なら、メールのタブで読み直す（今までの「開き直す」と同じ）
+    if (_cur && $('opmModal') && !$('opmModal').hidden && curTarget() === target) { enterOpsTab(); _cur.chatTab = ct; _cur.chatForce = true; setTab('mail'); return true; }   // 開いている案件なら、メールのタブで読み直す（今までの「開き直す」と同じ）。
+    //   ほかの画面（ホームなど）へ移っても案件は進行管理の画面の裏に開いたまま。そのときは進行管理の画面へ移ってから（2026-12・以前は裏でタブだけ変わり、［チャットで開く］を押しても何も起きなかった）
     _nextTab = 'mail'; _nextChatTab = ct;
     Promise.resolve(window.opsOpenTarget(target)).then(ok => { if (!ok) { _nextTab = ''; _nextChatTab = ''; if (typeof window.opsMailOpen === 'function') window.opsMailOpen(target, title, Object.assign({}, opt || {}, { noCase: true })); } });   // 案件を開けなければ、今までの窓でチャットだけ出す（何も出ないままにしない）
     return true;
@@ -7561,7 +7562,7 @@
   // その案件の画面がもう開いているか（案件のチャットの［📂 案件を開く］：開いていれば、チャットを閉じて戻るだけ・2026-12）
   window.opsTargetIsOpen = function (target) {
     const m = /^(q|j):([^:]+)/.exec(String(target || '')); if (!m) return false;
-    const opm = $('opmModal'), opmOn = !!(opm && !opm.hidden && _cur);
+    const opm = $('opmModal'), opmOn = !!(opm && !opm.hidden && _cur && (!isPage() || opsTabOn()));   // 進行管理の画面を離れていれば、裏に開いていても「開いていない」（戻るだけでは見えないため）
     if (m[1] === 'j') { const oj = $('ojModal'); return (opmOn && _cur.kind === 'job' && _cur.jobId === m[2]) || (!!(oj && !oj.hidden) && _job === m[2]); }
     if (opmOn && _cur.kind !== 'job' && _cur.id === m[2]) return true;
     const tab = document.getElementById('tab-quote-make');   // 見積の入力画面（ダッシュボードではない）でこの見積を開いている
