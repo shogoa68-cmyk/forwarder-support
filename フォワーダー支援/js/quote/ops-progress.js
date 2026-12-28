@@ -3903,7 +3903,8 @@
   //   選んだ分納（2 つ以上）から新しい進行「〜（分納1+2）」を作る。チェックリストはひな形から作り直し（済みの記録は引き継がない）、
   //   締め切りの日付・基幹 REF#・手がかり（番号は空いている所だけ・コンテナは足し合わせる）・読んだ SI を写す。
   //   メール・チャットは ops-mail-in の op 'splitmerge' で新しい進行へ（アドレスは変わらない）。まとめた分納はしまう（archived・data.mergedInto）
-  const splitName = j => j && j.data ? '分納' + (j.data.splitLbl || j.data.split || '') : '';
+  //   表示は「分納3（1+2）」（2026-12 ユーザー依頼）。data.split＝新しい番号、data.splitLbl＝まとめた番号（'1+2'）のまま＝前にまとめた進行も同じ表示になる
+  const splitName = j => !j || !j.data ? '' : '分納' + (j.data.splitLbl ? (j.data.split ? j.data.split + '（' + j.data.splitLbl + '）' : j.data.splitLbl) : (j.data.split || ''));
   function mergeData(picked, r, n) {
     const first = picked[0], d0 = jobData(first);
     const d = { dir: d0.dir || '', mode: d0.mode || '', route: d0.route || '', pol: d0.pol || '', pod: d0.pod || '', note: '', charges: [], ships: [] };
@@ -3936,13 +3937,14 @@
     const pid = j0.preset_id, r = rowById(pid);
     const sibs = splitsOf(pid).filter(j => j.kind === 'spot' && j.data && j.data.split);
     if (sibs.length < 2) { toast('ℹ️ まとめられるほかの分納がありません', 'info', 3500); return; }
-    const base = r ? baseTitle(r) : String(j0.title || '').replace(/（分納[^）]*）\s*$/, '');
+    const base = r ? baseTitle(r) : String(j0.title || '').replace(/（分納[^（）]*(?:（[^）]*）)?）\s*$/, '');
+    const n = sibs.reduce((m, j) => Math.max(m, j.data.split || 0), 0) + 1;   // 新しい番号（まとめたあとに足す分納は、この次の番号になる）
     const box = document.createElement('div'); box.className = 'osm-pick';
     box.innerHTML = '<p class="osm-h">まとめる分納（2 つ以上）</p>' + sibs.map(j => '<label class="osm-row"><input type="checkbox" class="osm-ck" value="' + esc(j.id) + '"' + (j.id === j0.id || sibs.length === 2 ? ' checked' : '') + '> <b>' + esc(splitName(j)) + '</b> <span>' + esc(j.title || '') + '</span></label>').join('') +
       '<label class="osm-tl"><span>新しい進行の名前</span><input type="text" class="osm-title" maxlength="80"></label>';
     const ti = box.querySelector('.osm-title'); let typed = false;
     const picks = () => sibs.filter(j => box.querySelector('.osm-ck[value="' + j.id + '"]').checked);
-    const sync = () => { if (!typed) ti.value = base + '（分納' + picks().map(j => j.data.splitLbl || j.data.split).join('+') + '）'; };
+    const sync = () => { if (!typed) ti.value = base + '（分納' + n + '（' + picks().map(j => j.data.splitLbl || j.data.split).join('+') + '））'; };
     box.addEventListener('change', e => { if (e.target.classList.contains('osm-ck')) sync(); });
     ti.addEventListener('input', () => { typed = true; });
     sync();
@@ -3957,7 +3959,6 @@
     if (!title) { toast('⚠️ 新しい進行の名前を入れてください', 'warn', 3500); return; }
     _splitBusy = true;
     try {
-      const n = sibs.reduce((m, j) => Math.max(m, j.data.split || 0), 0) + 1;
       const nj = await insertJob({ kind: 'spot', title, customer: j0.customer || (r && r.customer) || '', preset_id: pid, data: mergeData(picked, r, n) });
       if (!nj) return;
       // 先にメール（アドレスの付け替え・チャットの移動）。そのあと分納をしまう（関数が「同じ見積の進行か」を確かめるため、順番はこのまま）
@@ -4576,7 +4577,7 @@
       dir: ({ export: '輸出', import: '輸入', export_import: '往復（輸出→輸入）', import_export: '往復（輸入→輸出）' })[dir] || '',
       inco: String(f['cond-incoterms'] || '').split(/[（(]/)[0].trim(),
       // 案件名（2026-12 ユーザー依頼：系譜の段に足せる）。REF# は付けない。分納の「（分納1）」「（分納1+2）」は外して同じ名前にまとめる
-      title: String((job && job.title) || String(f['qf-case-name'] || '').trim() || String(f['qf-memo'] || '').split('\n')[0].trim() || (r && r.name) || '').trim().replace(/\s*[（(]分納[0-9０-９+＋・、,\s]*[）)]\s*$/, ''),
+      title: String((job && job.title) || String(f['qf-case-name'] || '').trim() || String(f['qf-memo'] || '').split('\n')[0].trim() || (r && r.name) || '').trim().replace(/\s*[（(]分納[0-9０-９+＋・、,\s]*(?:[（(][0-9０-９+＋・、,\s]*[）)])?[）)]\s*$/, ''),
     };
   }
   // 系譜にのせる案件：進行（進行管理の一覧と同じ）か、すべての見積＋進行
@@ -7600,6 +7601,7 @@
     const m = mailJobOf(pid);
     if (m && typeof window.opsMailSplitMove === 'function') window.opsMailSplitMove('q:' + pid, 'j:' + m.id, Object.assign({ title: m.title, kind: m.kind }, opt || {}));
   }
+  window.opsSplitNameOf = splitName;   // 分納の呼び名（「分納3（1+2）」）・試験用
   window.opsSplit1Of = async function (pid) {
     if (!pid) return null;
     if (!JOBS.loaded) { try { await loadJobs(); } catch (e) { return null; } }
