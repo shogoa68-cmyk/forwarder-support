@@ -135,7 +135,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     window.__db.ops_mailboxes = [{ token: 'k7f3q9x2ab', target: 'q:B1', active: true, trusted: [], ai_off: false }];
     window.__db.ops_mail_senders = [{ email: 'me@x.com', local: 'me', name: '自分' }];
     window.__db.app_settings = [{ key: 'mail_brand', value: { company: '株式会社テスト' } }, { key: 'own_mail', value: { domains: ['x.com', 'jct.co.jp'], addrs: [] } }];
-    try { localStorage.removeItem('omcOlPend_v1'); localStorage.removeItem('omcOlAddr_v1'); localStorage.removeItem('omcOlNote_v1'); } catch (e) {}
+    try { localStorage.removeItem('omcOlPend_v1'); localStorage.removeItem('omcOlAddr_v1'); localStorage.removeItem('omcOlNote_v1'); localStorage.removeItem('omcOlFont_v1'); } catch (e) {}
   });
   await P.evaluate(() => { const b = document.querySelector('.cat-btn[aria-controls="tab-ops"]'); window.switchCategory('ops', b); }); await P.waitForTimeout(1500);
   await P.evaluate(() => window.opsOpen('B1')); await P.waitForTimeout(1500);
@@ -202,6 +202,19 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('コピー：ほかの会社が入ったメールは入れない', !!q && !/ほかの会社のメール/.test(q.text));
     ok('コピー：書式つき（HTML）でも入る（Outlook と同じ灰色の線）', !!q && /border-top:solid #e1e1e1/.test(q.html) && /<b>差出人:<\/b>/.test(q.html));
     ok('コピー：終わったらお知らせ（いちばん下で Ctrl+V）', await P.evaluate(() => /いちばん下で Ctrl\+V/.test(document.body.textContent)));
+    ok('引用の文字：既定は 游ゴシック 11pt', !!q && /Yu Gothic/.test(q.html) && /font-size:11pt/.test(q.html), q && q.html.slice(0, 120));
+    // 引用の文字を選ぶ（この端末に覚える）
+    await C(M1 + ' [data-omc="olreply"]'); await P.waitForTimeout(300);
+    ok('引用の文字：窓にフォントと大きさの選択', await has('#omcOlPop select[data-ool-font="k"]') && await has('#omcOlPop select[data-ool-font="s"]'));
+    await P.selectOption('#omcOlPop select[data-ool-font="k"]', 'msp'); await P.selectOption('#omcOlPop select[data-ool-font="s"]', '10.5'); await P.waitForTimeout(150);
+    await P.evaluate(() => { window.__olCopied = null; }); await C('#omcOlPop [data-ool="qcopy"]'); await P.waitForTimeout(300);
+    const q2 = await P.evaluate(() => window.__olCopied);
+    ok('引用の文字：選んだ MS P ゴシック 10.5pt でコピー（中身は同じ）', !!q2 && /MS PGothic/.test(q2.html) && /font-size:10\.5pt/.test(q2.html) && /border-top:solid #e1e1e1/.test(q2.html) && q2.text === q.text, q2 && q2.html.slice(0, 120));
+    ok('引用の文字：この端末に覚える', await P.evaluate(() => { const v = JSON.parse(localStorage.getItem('omcOlFont_v1') || '{}'); return v.k === 'msp' && v.s === '10.5'; }));
+    await C('[data-ool="close"]'); await P.waitForTimeout(150);
+    await C(M1 + ' [data-omc="olreply"]'); await P.waitForTimeout(300);
+    ok('引用の文字：次に開いても選んだまま', await P.evaluate(() => document.querySelector('#omcOlPop select[data-ool-font="k"]').value === 'msp' && document.querySelector('#omcOlPop select[data-ool-font="s"]').value === '10.5'));
+    await C('[data-ool="close"]'); await P.waitForTimeout(150);
     // Esc は窓だけ閉じる
     await C('#omcNewBtn'); await P.waitForTimeout(300);
     ok('新規：窓が出る（宛先は空・CC は案件のアドレス）', await P.evaluate(() => { const p = document.getElementById('omcOlPop'); return !p.hidden && /新しいメール/.test(p.textContent); }) && parse(await href()).to === '', parse(await href()));

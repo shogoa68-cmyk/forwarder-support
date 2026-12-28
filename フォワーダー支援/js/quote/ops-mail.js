@@ -1483,7 +1483,8 @@
       H.push('<div><br></div><div style="border:none;border-top:solid #e1e1e1 1pt;padding:3pt 0 0 0">' + hd.map(x => '<div><b>' + esc(x[0]) + ':</b> ' + esc(x[1]) + '</div>').join('') + '</div><div><br></div>' +
         (r.kind === 'sent' && r.mail && r.mail.html && window.OpsMailEditor ? window.OpsMailEditor.sanitize(r.mail.html).html + (r.mail.foot ? ED().textToHtml('\n' + r.mail.foot) : '') + (i === 0 && String(ml0.quoted || '').trim() ? ED().textToHtml('\n' + String(ml0.quoted).trim()) : '') : ED().textToHtml(b.slice(0, OL_QMAX))));
     }
-    return { text: T.join('\r\n').replace(/\r?\n/g, '\r\n'), html: '<div style="font-family:\'Yu Gothic\',Meiryo,Calibri,Arial,sans-serif;font-size:11pt">' + H.join('') + '</div>', n: H.length };
+    const body = H.join('');   // 文字の箱（フォント・大きさ）は OpsOutlook.wrapQuote が付ける（窓で選んだもの）
+    return { text: T.join('\r\n').replace(/\r?\n/g, '\r\n'), body, html: window.OpsOutlook && window.OpsOutlook.wrapQuote ? window.OpsOutlook.wrapQuote(body) : '<div style="font-family:\'Yu Gothic\',Meiryo,Calibri,Arial,sans-serif;font-size:11pt">' + body + '</div>', n: H.length };
   }
   function olOpen(id, fromComp) {
     const O = window.OpsOutlook; if (!O || !canSend()) return;
