@@ -9,7 +9,12 @@
   // ---- 番号の正規化（検証シートの課題：'ONEY TYOGF8748400' → 'ONEYTYOGF8748400'）----
   // 空白（全角含む）をすべて取り除き、英字を大文字にそろえる。ハイフンは番号の一部のため残す。
   function normalizeNo(raw) {
-    return String(raw == null ? '' : raw).replace(/[\s　]+/g, '').toUpperCase();
+    // 全角をそろえ（ＭＳＫＵ１２３…・－）、空白を外し、英字を大文字に。ハイフンは番号の一部のため残すが、
+    // コンテナ番号の書き方「MSKU 123456-7」「MSKU-1234567」のハイフンは外す（意地悪テスト 2026-12-28）
+    var s = String(raw == null ? '' : raw);
+    try { s = s.normalize('NFKC'); } catch (e) {}
+    s = s.replace(/[\u2010-\u2015\u2212\u30fc\uff70]/g, '-').replace(/\s+/g, '').toUpperCase();
+    return /^[A-Z]{4}-?\d{6}-?\d$/.test(s) ? s.replace(/-/g, '') : s;
   }
 
   function esc(s) {
@@ -932,8 +937,8 @@
     if (!/^[A-Z]{2}[A-Z0-9]{3}$/.test(port)) {
       setMsg({ kind: 'invalid', title: '港コードを確かめてください', body: '港コードは、英字2文字＋英数字3文字の5桁で入力してください（例：JPTYO＝東京、JPYOK＝横浜）。' }, k); paint(); return;
     }
-    var vn = inVal('cptVessel').trim(), q = vn ? { vesselName: vn } : {};
-    var voy = inVal('cptVoyage').replace(/[\s\u3000]+/g, '').toUpperCase();
+    var vn = inVal('cptVessel').normalize('NFKC').replace(/\s+/g, ' ').trim(), q = vn ? { vesselName: vn } : {};
+    var voy = window.CyberPort.normalizeNo(inVal('cptVoyage'));
     if (voy) q.voyageNo = voy;
     var names = {};
     busy(true);
