@@ -562,6 +562,7 @@
       else if (act === 'inhno') inhNo();
       else if (act === 'headmore') headMenu($('opmHeadMenu').hidden);
       else if (act === 'manual') manualOpen();
+      else if (act === 'caselink') { headMenu(false); caseLinkShareCur(); }
       else if (act === 'ws') setTab('info');
       else if (act === 'wsaddopen') { _cur.wsAdd = !_cur.wsAdd; render(); const u = $('opmDrawer') && $('opmDrawer').querySelector('.opw-ln-u'); if (u) u.focus(); }
       else if (act === 'wsaddclose') { _cur.wsAdd = false; render(); }
@@ -3564,12 +3565,20 @@
     if (!ro) shape.push(it('inhpick', '🧬 過去の案件の並びで作り直す…', ' title="似た過去の案件の作業の並び（足した作業・担当・前後のつなぎ）を写す"'), it('reset', 'ひな形から作り直す…'));
     h += grp('案件の形を変える', shape);
     h += grp('見せる・調べる', [
+      typeof window.caseLinkShare === 'function' ? it('caselink', (typeof window.caseLinkCanShare === 'function' && window.caseLinkCanShare() ? '📤 この案件のリンクを送る' : '🔗 この案件のリンクをコピー'), ' title="ログインできるメンバーがこのリンクを押すと、この案件が開きます（社外の人は見られません）"') : '',
       typeof window.opsShareOpen === 'function' ? it('share', '🔗 関係者に見せるリンク', ' title="マイルストーン（チェックポイント・予定日）だけを、社外の人がログインなしで見られるページにする"') : '',
       it('manual', '📘 作業手順書（社内用）', ' title="同じひな形（＋お客様）の記録とチーム共有のやり方から、作業手順書を作る"'),
       it('help', '❔ この画面の説明'),
     ]);
     if (!isPage()) h += it('list', '📦 進行管理で一覧を見る');
     return h;
+  }
+  // 🔗 この案件のリンク（js/case-link.js）：見積から始まった案件は q:<見積 id>（受注前は見積画面・進行中は案件画面へ）、見積なしの進行は j:<進行 id>
+  function caseLinkShareCur() {
+    if (!_cur || typeof window.caseLinkShare !== 'function') return;
+    const isJob = _cur.kind === 'job';
+    const p = ttlParts(isJob ? 'job' : 'quote', isJob ? _cur.jobId : _cur.id);
+    window.caseLinkShare(isJob ? 'j:' + _cur.jobId : 'q:' + _cur.id, p ? p.val : '');
   }
   function headMenu(on) {
     const m = $('opmHeadMenu'), b = $('opmModal') && $('opmModal').querySelector('.opm-head-mb'); if (!m) return;
