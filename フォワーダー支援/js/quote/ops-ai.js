@@ -281,24 +281,36 @@
     const ai = (row && row.ai) || {}, fam = ai.fam || null;
     if (!fam || !row.id) return [];
     famSet = famSet || {};
-    const out = [];
+    const out = [], ns = (Array.isArray(fam.ns) ? fam.ns : []).map(String);
     (members || []).forEach(m => {
       if (!m || !m.n) return;
       const me = String(m.n), self = m.n === fam.self;
+      // 📦 そのメールを読んだときにあった分納だけ（あとから作った分納に「全部の分納」を入れない・2026-12）。
+      //   まとめた進行（al＝まとめた元の番号も）は、元の分納の話を受け持つ。まとめる前に読んだメール（ns に自分の番号が無い）は、
+      //   元の分納にもう入れてあり、日付もまとめたときに写したので、まとめたあとに人が選んだもの（famSet の at が since より後）だけ入れる
+      const al = (Array.isArray(m.al) && m.al.length ? m.al : [m.n]).map(String);
+      const was = al.filter(x => ns.includes(x));
+      if (!was.length) return;
+      const now = ns.includes(me), since = String(m.since || '');
       const stepFor = it => {
         if (self) return it.id;
         const lb = stripLeg(it.l || ''); if (!lb) return '';
         const x = ((m.st && m.st.s) || []).find(s => s && s.id && stripLeg(s.l) === lb);
         return x ? x.id : '';
       };
-      const take = (it, key) => { const sp = String(it && it.sp || '?'); if (sp !== '?') return sp === me || sp === 'all' ? row.id : null;
-        const f = famSet[key]; return f && (f.to === me || f.to === 'all') ? row.id + '~' + key : null; };
-      const by = new Map();
-      const put = (id, kind, v) => { if (!by.has(id)) by.set(id, { n: m.n, id, dls: [], steps: [], fdls: [], fsteps: [] }); by.get(id)[kind].push(v); };
+      const take = (it, key) => { const sp = String(it && it.sp || '?'); if (sp !== '?' && now) return sp === me || sp === 'all' ? row.id : null;
+        const f = famSet[key]; if (!f || !(f.to === 'all' || was.includes(String(f.to)))) return null;
+        if (!now && !(since && String(f.at || '') > since)) return null;
+        return row.id + '~' + key; };
+      const by = new Map(), seen = new Set();
+      const put = (id, kind, v) => {   // 元の分納 2 つ分の話が 1 つの進行に来ても、同じ締め切り・作業は最初の 1 つだけ
+        const dk = id + '|' + kind + '|' + (kind === 'dls' || kind === 'fdls' ? v.k + '|' + (v.g || 0) : v.id);
+        if (seen.has(dk)) return; seen.add(dk);
+        if (!by.has(id)) by.set(id, { n: m.n, id, dls: [], steps: [], fdls: [], fsteps: [] }); by.get(id)[kind].push(v); };
       (Array.isArray(ai.dls) ? ai.dls : []).forEach((it, i) => { const id = take(it, 'd' + i); if (id) put(id, 'dls', it); });
       (Array.isArray(ai.steps) ? ai.steps : []).forEach((it, i) => { const id = take(it, 's' + i); if (!id) return; const sid = stepFor(it); if (sid) put(id, 'steps', Object.assign({}, it, { id: sid })); });
       // ↩ 訂正（取り消し）：分納が分かるものだけ（? は入れない）
-      const fx = ai.fix && ai.fix.on ? ai.fix : null;
+      const fx = ai.fix && ai.fix.on && now ? ai.fix : null;
       if (fx) {
         const own = it => { const sp = String(it && it.sp || '?'); return sp === me || sp === 'all'; };
         (fx.dls || []).forEach(it => { if (own(it)) put(row.id, 'fdls', it); });

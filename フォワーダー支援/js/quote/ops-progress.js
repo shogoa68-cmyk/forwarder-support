@@ -6673,11 +6673,30 @@
   // 📦 分納の読み分け（2026-12）：ai.fam のあるメールは、分納ごとに分けて（OpsAi.famPlan）それぞれの作業カードへ入れる。
   //   返り値：入れた数／-1＝もう全部入れた（何もすることが無い）／0＝入れられなかった
   const famMembers = j => (j && j.preset_id ? splitsOf(j.preset_id) : []).filter(x => x.data && x.data.split && x.data.st);
+  // 📦 まとめた分納（2026-12）：その進行が受け持つ分納の番号（自分＋data.mergedFrom でまとめた元の分納・入れ子もたどる）と、元の分納の進行
+  function famSources(j, seen) {
+    seen = seen || new Set(); const out = [];
+    ((j && j.data && Array.isArray(j.data.mergedFrom)) ? j.data.mergedFrom : []).forEach(f => {
+      if (!f || seen.has(f.id)) return; seen.add(f.id);
+      const s = jobById(f.id); out.push(s || { id: f.id, data: { split: f.split } });
+      if (s) out.push(...famSources(s, seen));
+    });
+    return out;
+  }
+  const famAlias = j => [String((j && j.data && j.data.split) || '')].concat(famSources(j).map(s => String((s.data && s.data.split) || ''))).filter(Boolean);
+  // チャットの札の呼び名：分納 n の話を、いまどの進行が受け持っているか（まとめたあとは「分納2→分納3（1+2）」）
+  window.opsFamName = function (target, n) {
+    n = String(n || ''); const m = /^j:([^:]+)$/.exec(String(target || '')), j = m && jobById(m[1]);
+    const own = j && famMembers(j).find(x => famAlias(x).includes(n));
+    if (!own) return '分納' + n;
+    return String(own.data.split) === n ? splitName(own) : '分納' + n + '→' + splitName(own);
+  };
   async function aiApplyFam(row, force) {
     const t = aiTargetOf(row.target); if (!t || t.kind !== 'j' || !OA() || !OA().famPlan) return 0;
     const mem = famMembers(t.j);
     const stOf = m => (_cur && _cur.kind === 'job' && _cur.jobId === m.id && !_cur.shipId) ? _cur.st : m.data.st;
-    const plans = OA().famPlan(row, mem.map(m => ({ n: m.data.split, st: stOf(m), id: m.id })), (row.mail || {}).famSet);
+    // al＝受け持つ分納の番号（まとめた元も）・since＝進行を作った時刻（まとめる前に読んだメールは、まとめたあとに人が選んだものだけ入れる）
+    const plans = OA().famPlan(row, mem.map(m => ({ n: m.data.split, st: stOf(m), id: m.id, al: famAlias(m), since: m.created_at || '' })), (row.mail || {}).famSet);
     const todo = plans.filter(p => { const m = mem.find(x => x.data.split === p.n), st = m && stOf(m); return m && st && !(Array.isArray(st.mx) && st.mx.includes(p.id)); });
     if (!todo.length) return -1;
     let n = 0;
@@ -7088,6 +7107,8 @@
     if (st && Array.isArray(st.mx) && st.mx.includes(chatId)) return true;
     // 📦 分納：どれかの分納に入れていれば「入れた」
     if (t.kind === 'j' && !t.shipId && famMembers(t.j).some(m => Array.isArray(m.data.st.mx) && m.data.st.mx.some(x => x === chatId || String(x).indexOf(chatId + '~') === 0))) return true;
+    // まとめる前に、元の分納（いまはしまってある）に入れたメール
+    if (t.kind === 'j' && !t.shipId && famSources(t.j).some(s => s.data && s.data.st && Array.isArray(s.data.st.mx) && s.data.st.mx.some(x => x === chatId || String(x).indexOf(chatId + '~') === 0))) return true;
     return AIM.busy ? false : (AIM.fail[chatId] || false);
   };
 

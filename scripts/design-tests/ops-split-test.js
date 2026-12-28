@@ -272,6 +272,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
       // 前に「1+2」で作った進行（題も前の形）も札は「分納5（1+2）」・系譜の名前は（分納5（1+2））を外してまとめる
       const nm = await dom(p, () => [window.opsSplitNameOf && window.opsSplitNameOf({ data: { split: 3, splitLbl: '1+2' } }), window.opsSplitNameOf && window.opsSplitNameOf({ data: { split: 4 } })]);
       ok('分納の呼び名：まとめた進行は「分納3（1+2）」・ふつうは「分納4」', nm[0] === '分納3（1+2）' && nm[1] === '分納4', nm);
+      // チャットの札の呼び名：まとめる前の「分納2」の話は、いま受け持つ進行の名前を添える（2026-12）
+      const fn = await dom(p, (id) => [window.opsFamName('j:' + id, '2'), window.opsFamName('j:' + id, '5'), window.opsFamName('j:' + id, '9')], nj.id);
+      ok('チャットの札：まとめる前の分納2 →「分納2→分納5（1+2）」・まとめた進行は「分納5（1+2）」', fn[0] === '分納2→分納5（1+2）' && fn[1] === '分納5（1+2）' && fn[2] === '分納9', fn);
     }
     // ---- レギュラー（料金固定） ----
     await p.evaluate(() => window.opsOpen('B2')); await p.waitForTimeout(400);
