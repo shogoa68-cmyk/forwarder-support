@@ -816,6 +816,7 @@
     else if (k === 'exts') b.push('<span class="opm-mt is-ext" title="サブコンがする作業（こちらは確認するだけ）">🤝 サブコンの作業' + (x.sv ? '：' + esc(x.sv) : '') + '</span>');
     else if (k === 'irr') b.push('<span class="opm-mt is-irr" title="' + esc('予定外に発生した作業' + (x.ir ? '：' + x.ir : '')) + '">⚠ イレギュラー</span>');
     if (x.ph && !x.d) b.push('<span class="opm-mt opm-b-ph" title="' + esc('電話メモから作った作業（' + x.ph + '）・元のメモは案件のチャット') + '">📞 電話メモから</span>');
+    if (x.sm && !x.d) b.push('<span class="opm-mt opm-b-ml opm-b-sm" title="' + esc('案件チャットの 📝 まとめ（' + ({ done: '決まったこと', wait: '待っていること', next: '次にやること' }[x.sm.k] || '') + '）から作った作業\n「' + (x.sm.t || '') + '」\nAI のまとめです。元のメールで確かめてください') + '">📝 まとめから</span>');
     if (x.ml && !x.d) b.push('<span class="opm-mt opm-b-ml" title="' + esc('メールの頼みごとから作った作業' + (x.ml.f ? '（' + x.ml.f + '）' : '') + (x.ml.dn ? '\n期限：' + x.ml.dn : '') + (x.ml.q ? '\n「' + x.ml.q + '」' : '') + '\n元のメールは案件のチャット') + '">✉ メールから' + (x.ml.dn ? '：' + esc(x.ml.dn) : '') + '</span>');
     if (x.ai) b.push(aiTagHtml('s', x));
     if (x.aid && !x.d) b.push(aiTagHtml('due', x));
@@ -7358,6 +7359,57 @@
       if (tx.includes(k)) return false;
       st.tx = tx.concat(k).slice(-TX_MAX); return true;
     }, '');
+  };
+
+  // 📝 まとめから作業カードへ（2026-12・ユーザーの選択「チャットの中のまとめタブ＋両方の書き方」・js/quote/ops-mail.js の［＋ 作業カードへ］）
+  //   ①新しい作業として足す＝作業に x.sm＝{t:まとめの文, k:'done'|'wait'|'next', at:まとめの時刻}（札「📝 まとめから」）
+  //   ②いまある作業の記録（やりとり＝ops_notes）に書く＝本文の頭に SUM_NOTE。AI は呼ばない・新しい読み込みもしない（作業名が近いかはこの端末で比べる）
+  const SUM_NOTE = '📝 まとめから';
+  const sumNoteText = b => { const m = String(b || '').match(/^📝 まとめから(?:（[^）]*）)?：([\s\S]*)$/); return m ? m[1] : null; };
+  // 作業カードがあるか・書けるか・作業の一覧（済んでいないものを先に）
+  window.opsSumCard = function (target) {
+    const st = mailTaskSt(target);
+    if (!st || !Array.isArray(st.s)) return { ok: false, why: rowsAll().length || JOBS.list.length ? 'none' : 'wait' };
+    const can = window.opsStepTargetOk(target);
+    const steps = st.s.filter(x => x && x.id && x.l).map(x => ({ id: x.id, l: stripLeg(x.l), d: !!x.d }));
+    return { ok: can, why: can ? '' : 'lock', steps: steps.filter(x => !x.d).concat(steps.filter(x => x.d)) };
+  };
+  // まとめの 1 行が、もう作業・記録になっているか：'added'＝まとめから足した／'noted'＝記録に書いた／'have'＝同じ名前の作業がある／''＝まだ
+  window.opsSumItemState = function (target, text) {
+    const st = mailTaskSt(target), n = normLbl(text); if (!n || !st || !Array.isArray(st.s)) return { st: '' };
+    const a = st.s.find(e => e && e.sm && normLbl(e.sm.t) === n);
+    if (a) return { st: 'added', id: a.id, l: stripLeg(a.l), d: !!a.d };
+    if (NOTES.target === target) {
+      const nt = NOTES.list.find(x => normLbl(sumNoteText(x.body)) === n);
+      if (nt) { const y = st.s.find(e => e && e.id === nt.step_id); return { st: 'noted', id: nt.step_id, l: y ? stripLeg(y.l) : '' }; }
+    }
+    const h = st.s.find(e => e && normLbl(e.l) === n);
+    return h ? { st: 'have', id: h.id, l: stripLeg(h.l), d: !!h.d } : { st: '' };
+  };
+  // ①新しい作業として足す。o＝{t, k, at, due}。返り値＝足した作業の id（足せなかったら ''）
+  window.opsSumTaskAdd = async function (target, o) {
+    const t = String((o && o.t) || '').replace(/\s+/g, ' ').trim(), l = t.slice(0, 60);
+    if (!l || !window.opsStepTargetOk(target)) return '';
+    const n = normLbl(l), due = /^\d{4}-\d{2}-\d{2}$/.test(o.due || '') ? o.due : '';
+    let id = '';
+    const ok = await stEdit(target, st => {
+      if (st.s.some(e => e && e.sm && normLbl(e.sm.t) === n)) return false;   // ほかの人がもう足した
+      const y = { id: newId(), l, d: false, at: '', by: '', due, sm: { t: t.slice(0, 120), k: ['done', 'wait', 'next'].includes(o.k) ? o.k : 'next', at: String(o.at || '').slice(0, 30) } };
+      st.s.push(y); id = y.id; return true;
+    }, '📝 業務：まとめから作業「' + l + '」を追加');
+    if (ok) { renderBand(); renderTab(); }
+    return ok ? id : '';
+  };
+  // ②いまある作業の記録（やりとり）に書く。返り値＝書けたか
+  window.opsSumNoteAdd = async function (target, stepId, o) {
+    const c = client(), st = mailTaskSt(target), t = String((o && o.t) || '').replace(/\s+/g, ' ').trim();
+    if (!c || !t || !st || !Array.isArray(st.s) || !st.s.some(e => e && e.id === stepId) || !window.opsStepTargetOk(target)) return false;
+    const lb = { done: '決まったこと', wait: '待っていること', next: '次にやること' }[o.k] || '';
+    const body = SUM_NOTE + (lb ? '（' + lb + '）' : '') + '：' + t.slice(0, 300);
+    const { data, error } = await c.from('ops_notes').insert({ target, step_id: stepId, body }).select('id,step_id,body,created_by,created_at');
+    if (error) { if (isMissingRel(error)) NOTES.missing = true; toast('⚠️ 記録に書けませんでした：' + (error.message || error.code), 'warn', 5000); return false; }
+    if (NOTES.target === target) { NOTES.list.push((data && data[0]) || { id: 'tmp' + Date.now(), step_id: stepId, body, created_by: me(), created_at: new Date().toISOString() }); if (_cur) render(); }
+    return true;
   };
 
   // 一覧が描き直されるたび（cloud.js → dtRefresh）に、帯とタブを更新する
