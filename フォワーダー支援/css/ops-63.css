@@ -255,3 +255,26 @@ body.opm-page #retNavBtn, body.opm-page #backToQuoteFab, body.opm-page #fbQuickF
 @media (max-width: 600px) { #tab-ops .opt-vmenu .opt-view-cal { display: none !important; } }   /* 月は狭い画面では出さない（今までどおり） */
 /* Design 63：［情報］タブでは「ルートの会社のリンク」をワークスペース（🚢 船会社のページ）の 1 か所だけに（番号の欄の写しは隠す＝同じものを 2 つ並べない） */
 #opmModal .opm-info .opm-ibox-ids .opm-bm { display: none; }
+
+/* 👥 関係者（2026-12・6 つの組：お客様／取引のかたち／サブコン・代理店／船会社／メールの相手／社内） */
+#opmModal .opm-pl { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px 16px; }
+#opmModal .opm-pl-g { min-width: 0; padding: 10px 12px; border: 1px solid var(--ui-line-lt); border-radius: var(--ui-r); background: var(--ui-bg-lt); }
+#opmModal .opm-pl-g h5 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin: 0 0 6px; font-size: var(--text-sm); color: var(--ui-ink-2); }
+#opmModal .opm-pl-g h5 small { font-size: var(--text-xs); font-weight: 400; color: var(--ui-sub); }
+#opmModal .opm-pl-ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#opmModal .opm-pl-ul + .opm-pl-ul { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--ui-line-lt); }
+#opmModal .opm-pl-ul li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; font-size: var(--text-sm); }
+#opmModal .opm-pl-a { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--ui-ink); }
+#opmModal .opm-pl-b { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; overflow-wrap: anywhere; }
+#opmModal .opm-pl-md { font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+#opmModal .opm-pl-sm, #opmModal .opm-pl-k { font-size: var(--text-xs); font-weight: 400; color: var(--ui-sub); }
+#opmModal .opm-pl-unreg { margin-left: 4px; padding: 0 4px; border-radius: var(--ui-r-sm); font-size: var(--text-xs); font-weight: 400; color: var(--ui-sub); background: var(--ui-line-lt); }
+#opmModal .opm-pl-chip { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: var(--ui-r-sm); font-size: var(--text-xs); font-weight: 600; white-space: nowrap; color: var(--ui-ink-2); background: var(--ui-line-lt); }
+#opmModal .opm-pl-chip.is-cust { color: var(--ui-ok); background: var(--ui-ok-lt); }
+#opmModal .opm-pl-chip.is-agent { color: var(--ui-ai); background: var(--ui-ai-lt); }
+#opmModal .opm-pl-chip.is-sv { color: var(--ui-pri); background: var(--ui-pri-lt); }
+#opmModal .opm-pl-chip.is-warn { color: var(--ui-warn); background: var(--ui-warn-lt); }
+#opmModal .opm-pl-none { margin: 0; font-size: var(--text-sm); color: var(--ui-sub); }
+#opmModal .opm-pl-go { margin-top: 8px; }
+@media (max-width: 600px) { #opmModal .opm-pl { grid-template-columns: minmax(0, 1fr); } }
+#opmModal .opm-pl .opm-pl-md { min-height: 0; padding: 0; border: 0; background: none; }

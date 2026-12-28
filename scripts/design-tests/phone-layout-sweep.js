@@ -3,7 +3,7 @@
 //   ①ページ全体が横にはみ出す（横スクロールが出る）②部品が画面の右へはみ出す（横に動かせる箱の中は除く）
 //   ③文字が 1〜2 文字ずつ縦に並ぶ（縦割れ）④ボタンの文字が切れる（はみ出して隠れる）。
 //   偽の Supabase（ui-apply2-test と同じ形）で案件を並べる。崩れが 0 なら終了コード 0。
-// 使い方: node scripts/design-tests/phone-layout-sweep.js   （W=360 で狭いスマホ・TABS=quote-make,ops で画面を絞る・SHOT=<フォルダ> で写真）
+// 使い方: node scripts/design-tests/phone-layout-sweep.js   （W=360 で狭いスマホ・TABS=quote-make,ops で画面を絞る（TABS=none で画面は見ない）・SCENE=<名前の一部> で窓を絞る・SHOT=<フォルダ> で写真）
 const { chromium } = (() => { try { return require('playwright-core'); } catch (e) { return require('playwright'); } })();
 const http = require('http'), fs = require('fs'), path = require('path');
 const FAKE = (missing => {
@@ -106,11 +106,11 @@ function inspect() {
       }
       wideSet.add(el);
     }
-    // 縦割れ：自分の文字（子の要素でない）が 3 文字以上あるのに、幅が文字 2 つぶん未満で、高さが 3 行以上
+    // 縦割れ：自分の文字（子の要素でない）が 3 文字以上あるのに、幅が文字 2 つぶん未満で、高さが 3 行以上（または 5 文字以上で幅が文字 4 つぶん未満・高さ 4 行より上＝ボタンが細く押しつぶされた形）
     const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join('');
     if (own.length >= 3) {
       const cs = getComputedStyle(el), fs = parseFloat(cs.fontSize) || 14, lh = parseFloat(cs.lineHeight) || fs * 1.4;
-      if (r.width < fs * 2.2 && r.height > lh * 2.6 && cs.writingMode === 'horizontal-tb') out.tate.push({ el: name(el), w: Math.round(r.width), h: Math.round(r.height), t: own.slice(0, 20) });
+      if (cs.writingMode === 'horizontal-tb' && ((r.width < fs * 2.2 && r.height > lh * 2.6) || (own.length >= 5 && r.width < fs * 4 && r.height > lh * 4))) out.tate.push({ el: name(el), w: Math.round(r.width), h: Math.round(r.height), t: own.slice(0, 20) });
     }
     // ボタンの文字が切れる（省略記号の指定なしに隠れる）
     if (el.matches('button, .btn, [role="button"], a.btn, label.chip, .chip') && own.length >= 2) {
@@ -137,7 +137,7 @@ function inspect() {
   await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(2000);
   await p.evaluate(() => window.lazyAll && window.lazyAll()).catch(() => {}); await p.waitForTimeout(800);
   let tabs = await p.evaluate(() => [...document.querySelectorAll('[id^="tab-"]')].filter(e => e.classList.contains('tab-content') || e.closest('main') || true).map(e => e.id.slice(4)).filter((v, i, a) => a.indexOf(v) === i));
-  if (process.env.TABS) tabs = process.env.TABS.split(',');
+  if (process.env.TABS) tabs = process.env.TABS === 'none' ? [] : process.env.TABS.split(',');
   const shot = process.env.SHOT; if (shot) fs.mkdirSync(shot, { recursive: true });
   let bad = 0; const report = [];
   for (const t of tabs) {
@@ -164,12 +164,13 @@ function inspect() {
     ['案件チャット（一覧）', "opsMailOpen('q:B1', '輸出FCL案件')"],
     ['進行管理の案件', "switchTab('ops'); opsOpenJobSteps('J1')"],
     ['進行管理の案件（定期便）', "switchTab('ops'); opsOpenJob('J2')"],
+    ['見積の中身（開かずに見る）', "cloudPreviewPreset(encodeURIComponent('B1'))"],
     ['見積を開く', "switchTab('quote-make'); opsOpen('B1')"],
     ['御見積書を出す', "switchTab('quote-make'); openQuoteDoc()"],
     ['用語集の説明', "switchTab('glossary'); setTimeout(() => { const d = document.querySelector('.gl-help'); if (d) d.open = true; }, 600)"],
     ...['trend', 'rcp', 'winrate', 'kpi', 'sv', 'svport', 'ledger', 'pattern', 'margindiff', 'custitem', 'transit', 'schedrel'].map(k => ['実績を見る：' + k, "switchTab('stats'); statsSetPane('" + k + "'); window.smOpenPane && smOpenPane('" + k + "')"]),
   ];
-  for (const [label, js] of process.env.TABS ? [] : SCENES) {
+  for (const [label, js] of SCENES.filter(([l]) => process.env.SCENE ? l.includes(process.env.SCENE) : !process.env.TABS)) {
     await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(1600);
     await p.evaluate(() => window.lazyAll && window.lazyAll()).catch(() => {}); await p.waitForTimeout(500);
     const e = await p.evaluate(js => { try { (0, eval)(js); return ''; } catch (er) { return String(er.message || er); } }, js);

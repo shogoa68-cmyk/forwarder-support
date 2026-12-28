@@ -272,6 +272,22 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-msi63 .opm-ms-it.is-step')].find(b => /ブッキング確定/.test(b.textContent)).click()); await p.waitForTimeout(400);
   ok('横の図の作業を押すと、作業のタブでその作業のカードを開く', await p.evaluate(() => (document.querySelector('#opmTabs .opm-tab.is-on') || {}).dataset.v === 'work' && /ブッキング確定/.test((document.querySelector('#opmModal .opm-step.is-open') || {}).textContent || '')));
   await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(200); await click(p, '#opmModal .opm-pv-tl'); await p.waitForTimeout(300);
+  // ⛳ 通過の判定（2026-12・ユーザー「前行程が完了していて予定の日付が過ぎたら通過」）：前の作業が済んでも、日付が過ぎるまでは通過にしない
+  { const r = await p.evaluate(() => {
+      const T = window.__opsTest, iso = window.__iso, today = iso(0);
+      const mk = (d, done, extra) => ({ dl: [Object.assign({ id: 'c1', k: 'etd', d }, extra || {})], s: [{ id: 'a', l: '前の作業', dk: 'c1', d: done }, { id: 'b', l: '後の作業', dk: 'c1', dkp: 'after', d: false }] });
+      const st1 = mk(iso(3), true), st2 = mk(iso(0), true), st3 = mk(iso(-1), true), st4 = mk(iso(-1), false), st5 = mk('', true), st6 = mk(iso(3), false, { ok: true });
+      return { future: T.dlState(st1, st1.dl[0], today), today: T.dlState(st2, st2.dl[0], today), past: T.dlState(st3, st3.dl[0], today), pastUndone: T.dlState(st4, st4.dl[0], today),
+        undated: T.dlState(st5, st5.dl[0], today), manual: T.dlState(st6, st6.dl[0], today),
+        aftWait: !!T.blockedBy(st1, st1.s[1]), aftFree: !T.blockedBy(st3, st3.s[1]) };
+    });
+    ok('前の作業が済んでも日付がまだ先なら通過にしない（ready）', r.future === 'ready', r);
+    ok('予定日の当日もまだ通過にしない（過ぎた翌日から）', r.today === 'ready', r);
+    ok('前の作業が済み・日付が過ぎたら通過（met）', r.past === 'met', r);
+    ok('日付が過ぎても前の作業が済んでいなければ通過にしない（over）', r.pastUndone === 'over', r);
+    ok('日付のないチェックポイントは、今までどおり前の作業が済めば通過', r.undated === 'met', r);
+    ok('手で［済み］にしたチェックポイントはすぐ通過', r.manual === 'met', r);
+    ok('後の作業は、チェックポイントの日付が過ぎて通過するまで止まる', r.aftWait && r.aftFree, r); }
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
   // 自動テスト（webdriver）で何も覚えていなければ表のまま＝今までの試験に影響しない
