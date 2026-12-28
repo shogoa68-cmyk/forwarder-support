@@ -28,6 +28,7 @@ import {
   buildNameMask, cutSignature, type NameMask,
   limitsOf, overBudget, type OverBudget, spendLimitOf, mailUsageRow, canFallback, cleanSummary, summaryInput, SUM_MAX_ROWS, SUM_PROMPT, SUM_SCHEMA, ASK_PROMPT, ASK_SCHEMA, askInput, cleanAsk, cleanAskQuestion,
   quoteMailAiOn, QUOTE_MAIL_PROMPT, QUOTE_MAIL_SCHEMA, quoteMailInput, cleanQuoteMail, quoteMailCount,
+  mailBodyHtml,
   noCid, cidOf, imgDims, pickInline, sha256Hex, splitQuoted, htmlToText, IMG_MAX_BYTES, IMG_PROMPT, IMG_SCHEMA, cleanImgRead, imgModel, imgTypeOf, b64Of,
   ATTACH_DAYS, MAX_RAW_BYTES, PURGE_BATCH, MOVED_DAYS, planPurge, planUnkeep, buildMailRow, replyToKnown, repliedMailId, cleanSecret, isKnownSender, normAddr, pickAttachments, safeName, targetDir, tokensFrom, verifyRequest,
 } from './logic.ts';
@@ -761,6 +762,16 @@ Deno.serve(async (req: Request) => {
     }
     results.push({ target: box.target, files: files.length, known });
     const insId = ins && (ins as any[])[0] && (ins as any[])[0].id;
+    // 🎨 文字飾りのある返事の部分を別の表に残す（Outlook に貼る引用で使う・2026-12。表がまだ無い間・失敗しても受け取りは止めない）
+    if (insId) {
+      try {
+        const bh = mailBodyHtml(parsed.html, parsed.text);
+        if (bh) {
+          const { error: he } = await admin.from('ops_mail_html').insert({ chat_id: insId, html: bh });
+          log({ event: 'mail_html', n: bh.length, ok: !he, why: he ? String(he.code || he.message || '').slice(0, 60) : undefined });
+        }
+      } catch (e) { log({ event: 'mail_html_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
+    }
     if (insId && box.ai_off) {   // 🔒 この案件は AI に読ませない（印だけ書く）
       await admin.from('ops_chat').update({ ai: { v: 1, at: nowIso, skip: 'off', sum: '', dls: [], steps: [] } }).eq('id', insId);
       log({ event: 'mail_ai_skip', why: 'off' });
