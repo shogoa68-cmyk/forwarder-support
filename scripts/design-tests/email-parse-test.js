@@ -279,4 +279,14 @@ chk('表を 1 行に貼った「品名 数量 単位 通貨 実費 [注記]」�
   && its(r)[2].name === 'Sample Toll' && its(r)[2].unit === 'BL' && its(r)[2].ccy === 'USD' && its(r)[2].actual === true && !its(r)[2].note
   && its(r)[3].name === 'サンプル保管料' && its(r)[3].actual === true && its(r)[3].qty === '' && its(r)[4].actual === true && its(r)[4].name === 'サンプル関税 JPY'
   && its(r)[5].price === 3000 && !its(r)[5].actual, its(r));
+r = p("サンプル通関料 | JPY | 5,900 | 葉\n*サンプル取扱料 | JPY | 6,500 | 件\nSample Fee | 3 | BL | USD | 20 | 60 | monthly\n| Sample Seal | USD | 12 | CNTR |\nサンプル保管料 | JPY 700 | RT");
+chk('見出しの無い「|」区切りの表で、通貨と金額が別のセル（品名 | JPY | 5,900 | 葉）でも読む（通貨のすぐ右の数字が単価・その前の数字は数量・同じセルの行は従来どおり）',
+  its(r).length === 5 && r.unread.length === 0
+  && its(r)[0].name === 'サンプル通関料' && its(r)[0].ccy === 'JPY' && its(r)[0].price === 5900 && its(r)[0].qty === 1 && its(r)[0].unit === '葉'
+  && its(r)[1].name === 'サンプル取扱料' && its(r)[1].price === 6500 && its(r)[1].unit === '件'
+  && its(r)[2].name === 'Sample Fee' && its(r)[2].qty === 3 && its(r)[2].unit === 'BL' && its(r)[2].ccy === 'USD' && its(r)[2].price === 20 && its(r)[2].note === 'monthly'
+  && its(r)[3].name === 'Sample Seal' && its(r)[3].price === 12 && its(r)[3].unit === 'CNTR'
+  && its(r)[4].price === 700 && its(r)[4].unit === 'RT', r);
+r = p("サンプルA | 葉 | 5,900\nサンプルB | JPY | 1,000 | 7 | 葉\nサンプルC | JPY | USD | 1,000\nサンプルD | JPY | 担当 12");
+chk('「|」区切りでも、通貨の無い数字・金額の後ろの意味が分からない数字・通貨が 2 つ・通貨の右が数字でない行は取り込まない', its(r).length === 0, its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
