@@ -53,7 +53,8 @@
   function parseSignature(text) {
     const r = { name: '', furigana: '', dept: '', title: '', phone: '', mobile: '', fax: '', email: '', url: '', address: '', company: '', other: '', nameEn: '', unused: [] };
     const others = [], depts = [];
-    let lastAddr = false;
+    let lastAddr = false, kanaPending = '';   // 漢字の名前より先に書いたカタカナの読み（意地悪テスト 2026-12-29）
+    const noHon = (t) => t.replace(/(様|殿)$/, '');
     const lines = String(text || '').replace(/\r/g, '').split('\n');
     for (let raw of lines) {
       let l = raw.normalize('NFKC').replace(/[​﻿]/g, '').replace(/^[\s>]+/, '').replace(/^[■□◆◇●○★☆※・▼▽►▶]+\s*/, '').replace(/\s+/g, ' ').trim();
@@ -62,9 +63,11 @@
       if (!l) continue;
       const orig = l;
       // メール
-      l = l.replace(/(E-?mail|Mail|メール|Ｅメール)\s*[.:：]?\s*(?=[A-Za-z0-9._%+\-]+@)/gi, '');
-      (l.match(EMAIL_RE) || []).forEach((m) => { if (!r.email) r.email = m; else others.push(m); });
+      l = l.replace(/mailto:/gi, '').replace(/(E-?mail|Mail|メール|Ｅメール)\s*[.:：]?\s*(?=[A-Za-z0-9._%+\-]+@)/gi, '');
+      const mails = l.match(EMAIL_RE) || [];
+      mails.forEach((m) => { if (!r.email) r.email = m; else others.push(m); });
       l = l.replace(EMAIL_RE, ' ');
+      if (mails.length) l = l.replace(/[<>;]/g, ' ');   // 「<a@b>」「a@b; c@d」の残り
       // ウェブサイト
       l = l.replace(/(URL|HP|Web|Website|ホームページ)\s*[.:：]\s*/gi, '');
       (l.match(URL_RE) || []).forEach((m) => { if (!r.url) r.url = m.replace(/[、。,.]+$/, ''); });
@@ -75,11 +78,11 @@
       // 郵便番号・住所（電話の数字と混ざらないよう、先に見る）
       const isAddr = POSTAL_RE.test(l) || PREF_RE.test(l) || (ADDR_RE.test(l) && !COMPANY_RE.test(l));
       // 電話（ラベルつき）
-      let hadTel = false;
+      let hadTel = false, telKey = '';
       l = l.replace(PHONE_LABEL_RE, (m, lb, num) => {
         const t = telOf(num); if (!t) return m;
         hadTel = true; const k = phoneKind(lb);
-        if (!r[k]) r[k] = t; else others.push((k === 'fax' ? 'FAX ' : k === 'mobile' ? '携帯 ' : 'TEL ') + t);
+        if (!r[k]) { r[k] = t; telKey = k; } else others.push((k === 'fax' ? 'FAX ' : k === 'mobile' ? '携帯 ' : 'TEL ') + t);
         return ' ';
       });
       if (isAddr) {
@@ -89,9 +92,14 @@
       }
       // 電話（ラベルなし）
       if (!hadTel) {
-        l = l.replace(PHONE_BARE_RE, (m) => { const t = telOf(m); if (!t) return m; if (!r.phone) r.phone = t; else others.push('TEL ' + t); hadTel = true; return ' '; });
+        l = l.replace(PHONE_BARE_RE, (m) => { const t = telOf(m); if (!t) return m; if (!r.phone) { r.phone = t; telKey = 'phone'; } else others.push('TEL ' + t); hadTel = true; return ' '; });
+      }
+      if (hadTel) {   // 「（代表）」は外し、内線は電話の後ろにつける
+        l = l.replace(/[(（]\s*代表\s*[)）]/g, ' ');
+        l = l.replace(/(内線|ext\.?|EXT\.?)\s*(\d{1,6})(?!\d)/i, (m, a, n) => { if (!telKey) return m; r[telKey] += ' ' + a + n; return ' '; });
       }
       l = l.replace(/[/／|｜、]+/g, ' ').replace(/\s+/g, ' ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
+      if (/^[\s.,;:：<>()（）]*$/.test(l) || (hadTel && /^(TEL|FAX|PHONE|MOBILE|電話)?\s*[.:：]?$/i.test(l))) l = '';
       if (!l) { lastAddr = false; continue; }
       // 住所の続き（ビル名・階）
       if (lastAddr && BLDG_RE.test(l) && !COMPANY_RE.test(l) && !titleOf(l)) { r.address += ' ' + l; continue; }
@@ -102,19 +110,37 @@
       const cm = l.match(COMPANY_RE);
       if (cm) {
         const toks = l.split(' ');
-        const rest = [], comp = [];
-        let afterComp = false;
-        toks.forEach((t) => { if (afterComp && (DEPT_RE.test(t) || titleOf(t))) rest.push(t); else { comp.push(t); if (COMPANY_RE.test(t) || /^(Co\.?,?|Ltd\.?|Inc\.?)$/i.test(t)) afterComp = true; } });
+        const rest = [], comp = [], nameT = [];
+        let afterComp = false, sawDT = false;
+        toks.forEach((t) => {
+          if (afterComp && (DEPT_RE.test(t) || titleOf(t))) { rest.push(t); sawDT = true; }
+          else if (afterComp && sawDT && JNAME_CH.test(noHon(t))) { if (noHon(t)) nameT.push(noHon(t)); }   // 「テスト株式会社 営業部 部長 山田 太郎」の名前
+          else { comp.push(t); if (COMPANY_RE.test(t) || /^(Co\.?,?|Ltd\.?|Inc\.?)$/i.test(t)) afterComp = true; }
+        });
         if (!r.company) r.company = comp.join(' '); else r.unused.push(comp.join(' '));
+        const nmc = nameT.join(' ');
+        if (nameT.length && nameT.length <= 3 && nmc.replace(/\s/g, '').length >= 2 && nmc.replace(/\s/g, '').length <= 8 && !r.name) r.name = nmc;
+        else if (nameT.length) r.unused.push(nmc);
         rest.forEach((t) => { const tt = titleOf(t); if (tt) { if (!r.title) r.title = tt; } else depts.push(t); });
         continue;
       }
       l = l.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+      // 括弧の英語の名前「山田 太郎（Taro Yamada）」・「Taro Yamada (Mr.)」
+      l = l.replace(/\(\s*((?:Mr\.|Ms\.|Mrs\.)?\s*[A-Za-z][A-Za-z'\- .]*)\s*\)/, (m, e) => {
+        const v = e.replace(/^(Mr\.|Ms\.|Mrs\.)\s*/, '').trim();
+        if (/^(Mr|Ms|Mrs)\.?$/i.test(e.trim())) return ' ';
+        if (EN_NAME_RE.test(v)) { if (!r.nameEn) r.nameEn = v; return ' '; }
+        return m;
+      }).replace(/\s+/g, ' ').trim();
+      if (!l) continue;
       // 英語の部署（「Sales Dept.」「Overseas Sales Division」）は行ごと
       if (/^[A-Za-z&.\s]+$/.test(l) && /\b(Dept\.?|Department|Division|Section|Team|Group|Unit)$/i.test(l)) { depts.push(l); continue; }
       // ふりがなの行
       if (!r.furigana && KANA_LINE.test(l) && l.replace(/\s/g, '').length <= 16 && (/[ぁ-ん]/.test(l) || r.name)) {
         r.furigana = kata2hira(l).replace(/・/g, ' ').trim(); continue;
+      }
+      if (!r.furigana && !kanaPending && KANA_LINE.test(l) && l.replace(/\s/g, '').length <= 16 && !titleOf(l) && !DEPT_RE.test(l) && l.split(' ').length <= 3) {
+        kanaPending = l; continue;   // カタカナだけの行：後に漢字の名前が来ればふりがな、来なければ氏名
       }
       // 英語の名前
       if (EN_NAME_RE.test(l) && !TITLE_EN_RE.test(l)) { if (!r.nameEn) r.nameEn = l.replace(/^(Mr\.|Ms\.|Mrs\.)\s*/, ''); continue; }
@@ -128,9 +154,12 @@
         const tt = titleOf(t);
         if (tt) { if (!r.title) r.title = tt; else leftover.push(t); return; }
         if (DEPT_RE.test(t) && (t.length >= 3 || /[\dA-Za-z]/.test(t))) { depts.push(t); return; }   // 「阿部」のような 2 文字の姓は部署にしない
-        if (JNAME_CH.test(t)) { nameToks.push(t); return; }
+        if (t === '様' || t === '殿') return;
+        if (JNAME_CH.test(noHon(t))) { nameToks.push(noHon(t)); return; }   // 「山田様」の敬称は外す
         leftover.push(t);
       });
+      // 名前の後ろの英語の名前（「山田 太郎 Taro Yamada」「山田 太郎 / Taro Yamada」）
+      if (nameToks.length && leftover.length && EN_NAME_RE.test(leftover.join(' '))) { if (!r.nameEn) r.nameEn = leftover.join(' ').replace(/^(Mr\.|Ms\.|Mrs\.)\s*/, ''); leftover.length = 0; }
       const nm = nameToks.join(' ');
       if (nameToks.length && nameToks.length <= 3 && nm.replace(/\s/g, '').length >= 2 && nm.replace(/\s/g, '').length <= 8 && !r.name) {
         r.name = nm; if (furi && !r.furigana) r.furigana = kata2hira(furi).trim();
@@ -138,6 +167,10 @@
       } else if (nameToks.length || leftover.length) {
         r.unused.push(orig);
       }
+    }
+    if (kanaPending) {
+      if (r.name) { if (!r.furigana) r.furigana = kata2hira(kanaPending).replace(/・/g, ' ').trim(); }
+      else r.name = kanaPending;
     }
     if (!r.name && r.nameEn) r.name = r.nameEn;
     r.dept = depts.join(' ');
