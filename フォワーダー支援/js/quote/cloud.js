@@ -164,10 +164,30 @@
     }
   }
 
+  // ログアウト（2026-12）：signOut だけでは画面・覚えている情報・端末の控えが残っていたため、
+  // 消すもの（js/logout-clean.js）を消してページを読み直す。未保存の見積・この端末だけの下書きがあれば先に確かめる。
   async function cloudLogout() {
     const c = _getClient();
     if (!c) return;
-    await c.auth.signOut();   // onAuthStateChange が UI を更新する
+    const LC = window.logoutClean;
+    if (LC && LC.busy()) return;
+    const dirty = _shareMode === 'edit' && _dirtyNow();
+    const drafts = LC ? LC.drafts() : [];
+    if ((dirty || drafts.length) && typeof window.uiConfirm === 'function') {
+      const lines = [];
+      if (dirty) lines.push('開いている見積に、保存していない入力があります。ログアウトすると消えます。');
+      if (drafts.length) lines.push('この端末だけに残っている次のものも消します：' + drafts.map(d => d.label + ' ' + d.n + '件').join('、') + '。');
+      lines.push('ログイン中に見た案件・メール・お客様などの情報も、この端末と画面から消します。');
+      const ok = await window.uiConfirm({ title: 'ログアウトしますか？', lines, irreversible: '消したものは元に戻せません。', okLabel: 'ログアウトする', danger: true });
+      if (!ok) return;
+    }
+    if (LC) LC.begin();
+    const held = _lockHeldId;
+    _stopLockHeartbeat(); _lockHeldId = null;
+    if (held) { try { await _releaseLock(held); } catch (e) { /* 90 秒で自動で外れる */ } }   // ログインのあるうちに編集権を返す
+    try { await c.auth.signOut(); } catch (e) { console.warn('[cloud] signOut に失敗', e); }
+    _bodyCache = new Map(); _cloudRows = [];
+    if (LC) { await LC.wipe({ drafts: true }); LC.reload(); }
   }
 
   // ---------- 認証 UI 反映 ----------
@@ -5093,7 +5113,7 @@
     window.addEventListener('beforeunload', (e) => {
       // 編集中に未保存の変更があるまま再読込・タブを閉じようとしたら、ブラウザ標準の確認を出す（自動保存は廃止済みで、そのままだと入力が消える）。
       // 実際に離れるとき（pagehide）にロックは解放されるので、ここでは確認を出す場合は解放しない（「このページに留まる」を選んでも編集を続けられる）。
-      if (_shareMode === 'edit' && _dirtyNow()) { e.preventDefault(); e.returnValue = ''; return; }
+      if (!window.__fwdLoggingOut && _shareMode === 'edit' && _dirtyNow()) { e.preventDefault(); e.returnValue = ''; return; }   // ログアウトの読み直しは、確認を済ませている
       if (_lockHeldId) _dropLock();
     });
     const c = _getClient();
@@ -5124,6 +5144,7 @@
     // ログイン状態変化を監視
     c.auth.onAuthStateChange((_event, session) => {
       const u = (session && session.user) || null;
+      const wasIn = !!_authUid;
       const same = !!u && _authUid === u.id;
       _cloudUser = u;   // トークンなど最新のユーザー情報には差し替える
       _authUid = u ? u.id : null;
@@ -5144,6 +5165,9 @@
       } else {
         _teardownPresence();
         if (_event === 'SIGNED_OUT') { _bodyCache = new Map(); _cloudRows = []; _lcClear(); }   // 端末に覚えた一覧も消す
+        // ほかのタブでログアウトした・ログインが切れた：見た情報の控えを消して読み直す（下書きは本人のものなので残す）
+        const LC = window.logoutClean;
+        if (_event === 'SIGNED_OUT' && wasIn && LC && !LC.busy()) { LC.begin(); LC.wipe({ drafts: false }).then(LC.reload, LC.reload); }
       }
     });
   }
