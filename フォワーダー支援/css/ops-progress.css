@@ -1524,6 +1524,15 @@ body.opm-lk-dragging, body.opm-lk-dragging * { cursor: grabbing !important; user
 #opmModal .opm-tld.is-lk-tgt > .opm-tld-b { background: var(--ui-pri-lt) !important; box-shadow: inset 0 0 0 2px var(--ui-pri); border-radius: var(--ui-r); }
 #opmModal .opm-tld.is-lk-hi > .opm-tld-b { background: var(--ui-hl) !important; transition: background var(--ui-dur-slow) var(--ui-ease); }
 .opm-lk-tip .opm-lk-tip-k { color: var(--ui-pri-line); }
+/* スマホ・タブレット（指）：作業カードの右の「つまみ」⠿ で運ぶ（2026-12）。つまみの上だけスクロールを止める（touch-action: none） */
+#opmModal .opm-tlc-grip { display: none; }
+@media (pointer: coarse) {
+  #opmModal .opm-tlc-grip { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 32px; height: var(--ui-h); margin-left: -2px; border-radius: var(--ui-r); color: var(--ui-sub); font-size: var(--text-lg); line-height: 1; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+  #opmModal .opm-tlc-grip:active { background: var(--ui-pri-lt); color: var(--ui-pri); }
+}
+#opmModal .opm-tlc.is-lk-src { opacity: .5; outline: 2px dashed var(--ui-pri); outline-offset: -2px; }
+.opm-lk-tip.is-touch { right: 8px; max-width: none; font-size: var(--text-sm); }
+@media (max-width: 600px) { #opmModal .opm-lk-undo { left: 8px; right: 8px; transform: none; bottom: calc(76px + env(safe-area-inset-bottom)); max-width: none; justify-content: space-between; font-size: var(--text-sm); } }
 @media print { .opm-lk-ghost, .opm-lk-tip, .opm-lk-mark, #opmModal .opm-lk-undo { display: none !important; } }
 
 /* 一覧の前／次の案件（2026-12・アプリのシンプル化） */

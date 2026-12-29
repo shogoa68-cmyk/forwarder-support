@@ -20,7 +20,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   async function open(opts) {
     opts = opts || {};
-    const ctx = await b.newContext({ viewport: { width: W, height: 1000 }, locale: 'ja-JP' });
+    const ctx = await b.newContext(Object.assign({ viewport: { width: W, height: W <= 600 ? 844 : 1000 }, locale: 'ja-JP' }, W <= 600 ? { hasTouch: true, isMobile: true } : {}));
     if (process.env.CLASSIC) await ctx.addInitScript(() => { try { localStorage.setItem('forwarderTheme_v1', JSON.stringify({ site: false, doc: false })); } catch (e) {} });
     await ctx.addInitScript(missing => {
       window.__missing = missing || [];
@@ -139,8 +139,65 @@ const http = require('http'), fs = require('fs'), path = require('path');
     const side = await p.evaluate(() => { const s = document.querySelector('#opmDrawer .opm-dl-list'); return !!(s && s.getClientRects().length); });
     const ps = side ? await planSel(/SI カット/) : null, ss = await stepSel(/B\/L/);
     if (ps && ss) await drag(ps, ss);
-    const o = await ops(p, 'B1');
+    let o = await ops(p, 'B1');
     ok('スマホ幅ではドラッグでつながない（作業カードの選択欄のまま）', !o || !stepOf(o, /B\/L/).dk, o && stepOf(o, /B\/L/));
+    const sx = (o, re) => (o && stepOf(o, re)) || {};
+    // ---- 指のつまみ ⠿ で運ぶ（2026-12・ユーザー「つまみを作って動かせるように」） ----
+    await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(300);
+    const cdp = await ctx.newCDPSession(p);
+    const T = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const tlc = re => p.evaluate(src => { const re = new RegExp(src); const li = [...document.querySelectorAll('#opmModal .opm-tlc')].find(l => re.test(l.querySelector('.opm-tlc-l').textContent)); return li ? '#opmModal .opm-tlc[data-i="' + li.dataset.i + '"]' : null; }, re.source);
+    const tld = re => p.evaluate(src => { const re = new RegExp(src); const b = [...document.querySelectorAll('#opmModal .opm-tld')].find(b => re.test(b.querySelector('.opm-tld-l').textContent)); return b ? '#opmModal .opm-tld[data-dl="' + b.dataset.dl + '"] .opm-tld-b' : null; }, re.source);
+    const pos = (sel, fy) => p.evaluate(([sel, fy]) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * fy, top: r.top, bottom: r.bottom }; }, [sel, fy]);
+    let shotN = 0;
+    async function tdrag(from, toSel, fy, peek) {   // from＝つかむ所の位置、toSel を押さえたあとに測って運ぶ
+      await T('touchStart', from.x, from.y); await p.waitForTimeout(30);
+      await T('touchMove', from.x - 3, from.y + 6); await T('touchMove', from.x - 6, from.y + 12); await p.waitForTimeout(30);
+      const z = await pos(toSel, fy);
+      for (let k = 1; k <= 8; k++) { await T('touchMove', from.x + (z.x - from.x) * k / 8, from.y + (z.y - from.y) * k / 8); await p.waitForTimeout(25); }
+      const seen = peek ? await p.evaluate(() => { const t = document.querySelector('.opm-lk-tip'), m = document.querySelector('.opm-lk-mark'), g = document.querySelector('.opm-lk-ghost'); return { tip: t ? t.textContent : '', tipTouch: !!(t && t.classList.contains('is-touch')), tipR: t ? (r => ({ top: r.top, bottom: r.bottom, left: r.left, right: r.right }))(t.getBoundingClientRect()) : null, mark: m ? m.textContent : '', ghostR: g ? (r => ({ top: r.top, bottom: r.bottom }))(g.getBoundingClientRect()) : null }; }) : null;
+      if (peek) seen.z = z;
+      if (peek && process.env.SHOT) await p.screenshot({ path: process.env.SHOT.replace(/\.png$/, '') + '-phone-' + (++shotN) + '.png' });
+      await T('touchEnd'); await p.waitForTimeout(500);
+      return seen;
+    }
+    const gsel = (await tlc(/請求書/)) + ' .opm-tlc-grip';
+    ok('指の端末：作業カードにつまみ ⠿ が出る', await p.evaluate(s => { const g = document.querySelector(s); return !!g && g.getClientRects().length > 0 && getComputedStyle(g).touchAction === 'none'; }, gsel));
+    // カードの名前の所を指で動かしても、つながない（スクロールのまま）
+    const nm = await pos((await tlc(/請求書/)) + ' .opm-tlc-l', 0.5);
+    await T('touchStart', nm.x, nm.y); for (let k = 1; k <= 6; k++) { await T('touchMove', nm.x, nm.y - k * 20); await p.waitForTimeout(20); } await T('touchEnd'); await p.waitForTimeout(300);
+    o = await ops(p, 'B1');
+    ok('つまみ以外を指で動かしても、つながない', !sx(o, /請求書/).dk && await p.evaluate(() => !document.querySelector('.opm-lk-ghost')), sx(o, /請求書/));
+    // つまみ → ETD の帯の下半分＝後（本船出港はすぐ上にある）
+    await p.evaluate(s => document.querySelector(s).scrollIntoView({ block: 'center' }), await tld(/ETD/));
+    let g0 = await pos((await tlc(/本船出港/)) + ' .opm-tlc-grip', 0.5);
+    let seen = await tdrag(g0, await tld(/ETD/), 0.8, true);
+    ok('運んでいる間：説明は画面の端に横長（指で隠れない）・「ETD の後」', seen && seen.tipTouch && /ETD.*の後/.test(seen.tip) && (seen.tipR.bottom < seen.z.y - 20 || seen.tipR.top > seen.z.y + 20), seen);
+    ok('運んでいる間：影の札は指より上・入る場所の札が出る', seen && seen.ghostR && seen.ghostR.bottom < seen.z.y && /後/.test(seen.mark), seen);
+    o = await ops(p, 'B1');
+    const etd = (o ? o.dl : []).find(d => d.k === 'etd') || {};
+    ok('つまみで ⛳ の下半分へ＝後でつながる', sx(o, /本船出港/).dk === etd.id && sx(o, /本船出港/).dkp === 'after', sx(o, /本船出港/));
+    // つまみ → CY カットの上半分＝前（バンニングはもとから CY カットの前 → 下半分で後 → 上半分で前に戻す）
+    await p.evaluate(s => document.querySelector(s).scrollIntoView({ block: 'center' }), await tld(/CY カット/));
+    g0 = await pos((await tlc(/バンニング/)) + ' .opm-tlc-grip', 0.5);
+    seen = await tdrag(g0, await tld(/CY カット/), 0.85, true);
+    o = await ops(p, 'B1');
+    const cyc = ((o ? o.dl : []).find(d => d.k === 'cy_cut') || {}).id;
+    ok('前につながった作業を ⛳ の下半分へ＝後に変わる', sx(o, /バンニング/).dk === cyc && sx(o, /バンニング/).dkp === 'after', { s: sx(o, /バンニング/), seen });
+    await p.evaluate(s => document.querySelector(s).scrollIntoView({ block: 'center' }), await tld(/CY カット/));
+    g0 = await pos((await tlc(/バンニング/)) + ' .opm-tlc-grip', 0.5);
+    seen = await tdrag(g0, await tld(/CY カット/), 0.15, true);
+    o = await ops(p, 'B1');
+    ok('つまみで ⛳ の上半分へ＝前に戻る', sx(o, /バンニング/).dk === cyc && !sx(o, /バンニング/).dkp, { s: sx(o, /バンニング/), seen });
+    // 画面の下の端で止めると、自動でスクロールする
+    await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-body'); b.scrollTop = 0; });
+    const g1 = await p.evaluate(() => { const g = [...document.querySelectorAll('#opmModal .opm-tlc-grip')].map(g => g.getBoundingClientRect()).find(r => r.top > 150 && r.bottom < 500); return g && { x: g.left + g.width / 2, y: g.top + g.height / 2 }; });
+    const box = await p.evaluate(() => { const r = document.querySelector('#opmModal .opm-body').getBoundingClientRect(); return { top: r.top, bottom: Math.min(r.bottom, innerHeight) }; });
+    await T('touchStart', g1.x, g1.y); await T('touchMove', g1.x, g1.y + 8); await T('touchMove', g1.x, box.bottom - 20); await p.waitForTimeout(700);
+    const sc = await p.evaluate(() => document.querySelector('#opmModal .opm-body').scrollTop);
+    await T('touchEnd'); await p.waitForTimeout(400);
+    ok('下の端で止めると自動でスクロールする', sc > 60, sc);
+    ok('運び終わると、影の札・説明・線は片づく', await p.evaluate(() => !document.querySelector('.opm-lk-ghost') && !document.querySelector('.opm-lk-tip') && !document.querySelector('.opm-lk-mark') && !document.body.classList.contains('opm-lk-dragging')));
     ok('ページのエラーなし', errs.length === 0, errs);
     await b.close(); srv.close(); console.log(fails ? `\n${fails} FAIL` : '\nALL PASS'); process.exit(fails ? 1 : 0);
   }
