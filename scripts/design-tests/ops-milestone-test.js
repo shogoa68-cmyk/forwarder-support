@@ -177,6 +177,24 @@ const http = require('http'), fs = require('fs'), path = require('path');
   if (process.env.OUT2) await p.screenshot({ path: process.env.OUT2 });
   ok('その行の［⋯］を押すと［済みにする］が見えて押せる', okw === true, okw);
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+  // ［⋯］の小窓は画面の中に収まる（2026-12 スマホで下の行の小窓が画面の下・下の帯の裏にはみ出していた＝fitMenu）
+  const inView = async sel => {
+    const n = await p.locator(sel).count(), bad = [];
+    for (let k = 0; k < n; k++) {
+      const b = p.locator(sel).nth(k); if (!(await b.isVisible())) continue;
+      await b.evaluate(e => e.scrollIntoView({ block: 'end' })); await b.click(); await p.waitForTimeout(150);
+      const r = await p.evaluate(() => { const m = document.querySelector('#opmModal .opm-menu:not([hidden])'); if (!m) return null; const x = m.getBoundingClientRect(), bar = document.getElementById('opmPhBar'); const H = bar && !bar.hidden && bar.offsetParent && !bar.contains(m) ? bar.getBoundingClientRect().top : innerHeight; return { l: x.left, r: x.right, t: x.top, b: x.bottom, W: innerWidth, H }; });
+      if (r && (r.l < 0 || r.r > r.W || r.t < 0 || r.b > r.H + 1)) bad.push(r);
+      await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+    }
+    return { n, bad };
+  };
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(200); await click(p, '#opmModal .opm-pv-tl'); await p.waitForTimeout(300);
+  const mtl = await inView('#opmModal .opm-tlc-more .opm-more-b');
+  ok('時間の線の［⋯］の小窓は画面の中（下の帯の裏に入らない）', mtl.n > 0 && !mtl.bad.length, mtl);
+  await click(p, '#opmTabs [data-v="work"]'); await p.waitForTimeout(300);
+  const mwk = await inView('#opmModal .opm-step .opm-more-b');
+  ok('作業の表の［⋯］の小窓も画面の中', mwk.n > 0 && !mwk.bad.length, mwk);
   ok('ページのエラーなし', errs.length === 0, errs);
   await ctx.close();
   await b.close(); srv.close();
