@@ -461,19 +461,142 @@
       }, () => {});
     } catch (e) { /* 何もしない */ }
   }
-  function save(id, st, comment) {
+  // 🤝 同時に直しても消えない（2026-12・ユーザーの選択「A＋B」・js/quote/ops-merge.js）
+  //   opts.base＝この中身を作ったもとの保存済みの中身（開いている案件は _cur.base・省略＝一覧が覚えている中身）
+  //   opts.auto＝AI・自動の書き込み（ぶつかったら人の値を残し、聞かない）／opts.done(merged)＝重ねて保存できた中身
+  const OM = () => window.OpsMerge || null;
+  const deepSame = (a, b) => (OM() ? OM().same(a, b) : JSON.stringify(a) === JSON.stringify(b));
+  // 重ねる。人に聞くべきぶつかりがあれば窓で選んでもらう（answers は読み直しをくり返しても覚えておく）
+  async function mergeAsk(run, meta, opts, answers) {
+    let res = run(k => answers[k]);
+    if (opts.auto) return res.value;
+    const asks = res.conflicts.filter(c => !(c.key in answers)).map(c => ({ c, d: OM().describe(c, res.mine, res.theirs, dlLabel) })).filter(o => o.d);
+    if (!asks.length) return res.value;
+    const pick = await askConflicts(asks, meta && meta.by);
+    asks.forEach(o => { answers[o.c.key] = pick[o.c.key] || 't'; });
+    res = run(k => answers[k]);
+    return res.value;
+  }
+  // ぶつかった所を選ぶ窓：項目ごとに［相手の値｜自分の値］（既定は自分）。やめる・Esc＝相手の値にそろえる（相手の変更を消さない）
+  async function askConflicts(asks, by) {
+    const who = by && by !== me() ? nameOf(by) + ' さん' : 'ほかのメンバー';
+    const pick = {};
+    asks.forEach(o => { pick[o.c.key] = 'm'; });
+    if (typeof window.uiConfirm !== 'function') return pick;
+    const box = document.createElement('div');
+    box.className = 'omg-ask';
+    box.innerHTML = asks.map((o, i) => '<fieldset class="omg-row"><legend>' + esc(o.d.what) + '</legend>' +
+      '<label class="omg-opt"><input type="radio" name="omg' + i + '" value="t"><small>' + esc(who) + 'の値</small><b>' + esc(OM().showVal(o.c.t, o.d.f)) + '</b></label>' +
+      '<label class="omg-opt"><input type="radio" name="omg' + i + '" value="m" checked><small>あなたの値</small><b>' + esc(OM().showVal(o.c.m, o.d.f)) + '</b></label></fieldset>').join('');
+    const ok = await window.uiConfirm({ title: '⚠ ' + who + 'も同じところを直していました', lines: ['あなたが開いたあとに、' + who + 'が保存しています。同じところはどちらにしますか？ ほかの所の変更は、両方とも残ります。'], content: box, okLabel: '選んだとおりに保存', cancelLabel: who + 'の値にそろえる' });
+    asks.forEach((o, i) => { const r = box.querySelector('input[name="omg' + i + '"]:checked'); pick[o.c.key] = ok && r ? r.value : 't'; });
+    return pick;
+  }
+  function save(id, st, comment, opts) {
+    opts = opts || {};
     const run = async () => {
       if (typeof window.cloudWriteCaseFields !== 'function') return false;
-      const r0 = rowById(id), sv0 = r0 ? savedOf(r0) : null, before = sv0 ? JSON.parse(JSON.stringify(sv0)) : null;   // まだ保存していない（ひな形のまま）なら作業の差は数えない
+      const r0 = rowById(id), sv0 = r0 ? savedOf(r0) : null;
+      const base = opts.base !== undefined ? opts.base : sv0;
       origStamp(st, sv0);   // 🚢 ETD・ETA のオリジナルを引き継ぐ／初めて入った日付を控える
-      const ok = await window.cloudWriteCaseFields(encodeURIComponent(id), { [FIELD]: JSON.stringify(st) }, { comment: comment || '' });
-      if (ok) histLog('q:' + id, before, st);
+      let before = sv0 ? JSON.parse(JSON.stringify(sv0)) : null, merged = st;   // まだ保存していない（ひな形のまま）なら作業の差は数えない
+      const answers = {};
+      const wopts = { comment: comment || '' };
+      if (OM()) wopts.merge = async (fields, meta) => {
+        let theirs = null;
+        try { theirs = fields[FIELD] ? JSON.parse(fields[FIELD]) : null; } catch (e) { theirs = null; }
+        if (!(theirs && Array.isArray(theirs.s))) theirs = null;
+        const v = await mergeAsk(pk => Object.assign(OM().mergeSt(base, st, theirs, { tpl: () => fromTemplate(r0 && r0.data), pick: pk, def: opts.auto ? 't' : 'm' }), { mine: st, theirs }), meta, opts, answers);
+        if (!v) return null;
+        origStamp(v, theirs);
+        before = theirs ? JSON.parse(JSON.stringify(theirs)) : null; merged = v;
+        return { [FIELD]: JSON.stringify(v) };
+      };
+      const ok = await window.cloudWriteCaseFields(encodeURIComponent(id), { [FIELD]: JSON.stringify(st) }, wopts);
+      if (ok) {
+        histLog('q:' + id, before, merged);
+        presSaved('q:' + id);
+        if (typeof opts.done === 'function') { try { opts.done(merged); } catch (e) { /* 何もしない */ } }
+      }
       return ok;
     };
     const p = _queue.then(run, run);
     _queue = p.catch(() => {});
     return p;
   }
+
+  // ---------- 👀 同じ案件を開いている人・だれかが保存したら最新に（2026-12・ユーザーの選択「A＋B」の B・js/quote/ops-presence.js） ----------
+  //   札：案件の見出しに「👀 田中さんも開いています」（3 人以上は「ほか N 人」）。
+  //   知らせ：保存した人が「この案件を保存した」とだけ送る → 開いている人だけ、その案件 1 件ぶんを読み直し、
+  //   自分が直していない所は最新に・直した所は重ねる（ops-merge.js）。変わった作業を光らせ、だれが変えたかを知らせる。
+  //   文字を入力している間は読み直さない（入力欄が消えるため）。入力を終えたら読み直す。
+  const recKey = () => !_cur ? '' : _cur.kind === 'job' ? 'j:' + _cur.jobId : 'q:' + _cur.id;
+  function presSaved(key) { try { if (window.OpsPresence) window.OpsPresence.saved(key); } catch (e) { /* 何もしない */ } }
+  function presPaint() {
+    const P = window.OpsPresence, el = $('opmPeers'); if (!el) return;
+    const k = recKey(); if (P) P.setKey(k);
+    const os = P && k ? P.others(k) : [];
+    el.hidden = !os.length;
+    if (!os.length) { el.innerHTML = ''; el.removeAttribute('title'); return; }
+    const nm = os.map(o => o.name || nameOf(o.email));
+    const txt = nm[0] + ' さん' + (nm.length > 1 ? ' ほか ' + (nm.length - 1) + ' 人' : '') + 'も開いています';
+    el.innerHTML = os.slice(0, 3).map(o => '<span class="opm-peer-av" aria-hidden="true">' + esc(String(o.name || o.email || '?').slice(0, 1)) + '</span>').join('') + '<span class="opm-peers-t">👀 ' + esc(txt) + '</span>';
+    el.title = nm.join('、') + ' さんがこの案件を開いています。同時に直しても、ほかの所の変更は両方とも残ります';
+    el.setAttribute('aria-label', '👀 ' + txt);
+  }
+  const PRS = { pend: null, busy: null };
+  function editingNow() {
+    const a = document.activeElement, m = $('opmModal');
+    return !!(a && m && m.contains(a) && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
+  }
+  async function presOnSaved(p) {
+    if (!p || !p.key || p.key !== recKey()) return;
+    if (editingNow() || PRS.busy) { PRS.pend = p; return; }
+    PRS.pend = null;
+    PRS.busy = (async () => {
+      await _queue.catch(() => {});   // 自分の保存が終わってから
+      const cur = _cur; if (!cur || p.key !== recKey()) return;
+      const c = client(); if (!c) return;
+      let theirs = null, tpl = null;
+      if (cur.kind === 'job') {
+        let fr = null; try { fr = await c.from('ops_jobs').select('*').eq('id', cur.jobId).limit(1); } catch (e) { fr = null; }
+        const r0 = fr && !fr.error && fr.data && fr.data[0]; if (!r0) return;
+        const old = jobById(cur.jobId), raw = rawJob(r0);
+        if (old) {   // まだ作業カードを保存していない行は、いま覚えている作業カードのまま（ひな形の id を変えない）
+          if (!(raw.data.st && Array.isArray(raw.data.st.s)) && old.data.st) raw.data.st = old.data.st;
+          raw.data.ships.forEach(sh => { const o = (old.data.ships || []).find(x => x.id === sh.id); if (!(sh.st && Array.isArray(sh.st.s)) && o && o.st) sh.st = o.st; });
+        }
+        const nj = normJob(raw), k = JOBS.list.findIndex(x => x.id === nj.id); if (k >= 0) JOBS.list[k] = nj;
+        theirs = cur.shipId ? ((nj.data.ships || []).find(x => x.id === cur.shipId) || {}).st : nj.data.st;
+      } else {
+        if (typeof window.cloudReloadCaseFields !== 'function') return;
+        const row = await window.cloudReloadCaseFields(cur.id); if (!row) return;
+        theirs = savedOf(row); tpl = () => fromTemplate(row.data);
+      }
+      if (_cur !== cur || !theirs || !Array.isArray(theirs.s)) { renderTab(); return; }
+      if (editingNow()) { PRS.pend = p; return; }
+      const old = cur.st;
+      const nst = deepSame(cur.st, cur.base) || !OM() ? theirs : OM().mergeSt(cur.base, cur.st, theirs, { tpl }).value;
+      cur.base = JSON.parse(JSON.stringify(theirs));
+      if (deepSame(nst, old)) { renderTab(); return; }
+      cur.st = ensureDl(JSON.parse(JSON.stringify(nst)));
+      const om = new Map((old.s || []).map(x => [x.id, x]));
+      const changed = cur.st.s.filter(x => !deepSame(om.get(x.id), x));
+      const dlCh = !deepSame(old.dl || [], cur.st.dl || []);
+      render(); renderTab();
+      changed.forEach(x => { const b = $('opmModal') && $('opmModal').querySelector('.opm-step-l[data-id="' + (window.CSS && CSS.escape ? CSS.escape(x.id) : x.id) + '"]'); const li = b && b.closest('.opm-step'); if (li) { li.classList.remove('ui-flash'); void li.offsetWidth; li.classList.add('ui-flash'); li.addEventListener('animationend', () => li.classList.remove('ui-flash'), { once: true }); } });
+      const who = p.by && p.by !== me() ? (p.name || nameOf(p.by)) + ' さん' : 'ほかのメンバー';
+      const what = changed.length ? '「' + changed[0].l + '」' + (changed.length > 1 ? 'ほか ' + (changed.length - 1) + ' 件' : '') : dlCh ? '予定（チェックポイント）' : 'この案件';
+      toast('↻ ' + who + 'が' + what + 'を更新しました（画面を最新にしました）', 'info', 4500);
+    })().finally(() => { PRS.busy = null; if (PRS.pend) { const q = PRS.pend; setTimeout(() => presOnSaved(q), 50); } });
+    return PRS.busy;
+  }
+  if (window.OpsPresence) {
+    window.OpsPresence.onChange(() => { if (_cur) presPaint(); });
+    window.OpsPresence.onSaved(p => { presOnSaved(p); });
+  }
+  // 入力を終えたら、そのあいだに届いた知らせの分を読み直す
+  document.addEventListener('focusout', () => setTimeout(() => { if (PRS.pend && !editingNow() && !PRS.busy) presOnSaved(PRS.pend); }, 300));
 
   // ---------- ③チェックリストの画面 ----------
   let _cur = null;   // 見積の進行＝{ id, st }／見積なしの進行＝{ kind:'job', jobId, shipId, st }
@@ -490,7 +613,7 @@
       '<aside class="opm-left" id="opmLeft" aria-label="案件の一覧" hidden></aside>' +
       '<div class="opm-cpane">' +
       '<div class="opm-head"><button type="button" class="opm-back" id="opmBack" data-opm="back" hidden>‹ 戻る</button><button type="button" class="opm-link opm-l-show" id="opmLShow" data-opm="lshow" hidden title="左に案件の一覧を出す">☰ 一覧を出す</button>' +
-      '<div class="opm-head-t"><b id="opmTitle"></b><small id="opmSub"></small><span id="opmRef" class="o-refs"></span><div class="opm-ships" id="opmShips" hidden></div></div>' +
+      '<div class="opm-head-t"><b id="opmTitle"></b><small id="opmSub"></small><span id="opmRef" class="o-refs"></span><span class="opm-peers" id="opmPeers" role="status" hidden></span><div class="opm-ships" id="opmShips" hidden></div></div>' +
       '<div class="opm-head-prog" id="opmHeadProg"></div>' +
       '<span class="opm-head-add" id="opmHeadAdd"><button type="button" class="opm-btn opm-head-ab" data-opm="menu" aria-haspopup="menu" aria-expanded="false" title="作業・チェックポイントを足す／メール・メモから読み取る">＋ 追加 ▾</button><div class="opm-menu opm-add-menu" role="menu" hidden>' + ADD_MENU + '</div></span>' +
       '<button type="button" class="opm-btn opm-head-call" id="opmHeadCall" data-ocall="open" hidden title="電話で話したことを、この案件のチャットにメモとして残す（次にやることは作業カードにできます）">📞 電話メモ</button>' +
@@ -1269,6 +1392,7 @@
       const ids = isJob ? jobIds(j, _cur.shipId) : caseIds(r);
       const rf = $('opmRef'); if (rf) rf.innerHTML = ids && ids.length ? refTagsHtml(ids) : readOnly() ? refTagsHtml([], true) : '<button type="button" class="opm-link o-reftag is-empty is-go" data-opm="refgo" title="基幹 REF#（サイバーポートの取引名）を入れる">REF# を入れる</button>';
     }
+    presPaint();   // 👀 同じ案件を開いている人
     const pct = sm.total ? Math.round(sm.done / sm.total * 100) : 0;
     $('opmHeadProg').innerHTML = '<span class="opm-bar"><span style="width:' + pct + '%"></span></span><b>' + sm.done + '/' + sm.total + ' 完了</b>';
     if (!_cur.tab) { _cur.tab = _nextTab || firstTab(); _cur.chatTab = _nextChatTab || ''; _nextTab = ''; _nextChatTab = ''; }
@@ -1487,19 +1611,27 @@
     const isJob = _cur.kind === 'job';
     old.outerHTML = partiesHtml(isJob, isJob ? null : rowById(_cur.id), _cur.st);
   });
-  async function commit(comment) {
+  // 🤝 重ねて保存できたあと：ほかの人の変更が入っていれば画面にも入れる（保存している間に自分がさらに直した分は残す）
+  function afterMerge(cur, snap, merged) {
+    if (!cur || !merged) return;
+    cur.base = JSON.parse(JSON.stringify(merged));
+    if (_cur !== cur || deepSame(merged, snap)) return;
+    cur.st = ensureDl(JSON.parse(JSON.stringify(deepSame(cur.st, snap) ? merged : OM().mergeSt(snap, cur.st, merged).value)));
+    render();
+  }
+  async function commit(comment, copts) {
     if (!_cur) return;
     if (_lkUndo) lkUndoHide();   // ほかの変更をしたら、ドラッグでつないだ直後の［元に戻す］は消す（あとの変更まで戻さない）
-    if (_cur.kind === 'job') return commitJobSteps();
+    if (_cur.kind === 'job') return commitJobSteps(copts);
     sortSteps(_cur.st);
     origStamp(_cur.st, savedOf(rowById(_cur.id)));
-    const id = _cur.id, snapshot = JSON.parse(JSON.stringify(_cur.st));
+    const id = _cur.id, snapshot = JSON.parse(JSON.stringify(_cur.st)), cur = _cur;
     render();
-    const ok = await save(id, snapshot, comment);
+    const ok = await save(id, snapshot, comment, { base: cur.base, auto: !!(copts && copts.auto), done: m => afterMerge(cur, snapshot, m) });
     renderTab();
     if (ok) { try { document.dispatchEvent(new CustomEvent('ops:saved', { detail: { target: 'q:' + id } })); } catch (e) { /* 何もしない */ } }
     if (!ok && _cur && _cur.id === id) {   // 書けなかったら、保存されている内容へ戻す
-      const r = rowById(id); _cur.st = r ? ensureDl(JSON.parse(JSON.stringify(stateOf(r)))) : _cur.st; render();
+      const r = rowById(id); _cur.st = r ? ensureDl(JSON.parse(JSON.stringify(stateOf(r)))) : _cur.st; _cur.base = r ? savedOf(r) : _cur.base; render();
     }
     return ok;
   }
@@ -3608,7 +3740,7 @@
     ensureModal();
     pendFlush();
     const ov = typeof ovrOf === 'function' ? ovrOf('q:' + id) : null;   // 保存中の［次を完了］があれば、その内容から開く
-    _cur = { id, st: ensureDl(JSON.parse(JSON.stringify(ov && ov.st ? ov.st : stateOf(r)))) };
+    _cur = { id, st: ensureDl(JSON.parse(JSON.stringify(ov && ov.st ? ov.st : stateOf(r)))), base: savedOf(r) };   // base＝重ねて保存するときのもと（保存済みの中身・まだ無ければ null）
     onOpenCard();
     render(); dlReconcileCur();
     showCase(_fromLeft);
@@ -3855,6 +3987,7 @@
   function goBack() { if (drawerOpen()) { drawerClose(); return; } if (isPage()) leaveCase(); else close(); }
   function close() {
     _navKey = '';
+    if (window.OpsPresence) window.OpsPresence.setKey('');   // 👀 開いている案件はなし
     chatUndock();   // メール・チャットのタブを見ていたら、書きかけを残して閉じる
     msClose();
     if ($('opmModal')) $('opmModal').hidden = true;
@@ -3904,10 +4037,18 @@
     refreshAll();
   }
   // 書き込みは順番に（同じ進行へ続けて書いても取りこぼさない）。失敗したら元の内容へ戻す
-  function saveJob(id, patch) {
+  // 見積なしの進行の 1 行を、手元の中身から実際の行へ（作業カードは作らない＝相手の行にまだ無ければ重ねる側で base を使う）
+  function rawJob(r) {
+    const j = JSON.parse(JSON.stringify(r || {}));
+    j.data = Object.assign({ dir: '', mode: '', route: '', note: '', charges: [], ships: [] }, j.data || {});
+    return j;
+  }
+  // opts.base＝この patch を作ったもとの行（開いている作業カードは _cur.base を入れた行・省略＝一覧が覚えている行）／opts.auto／opts.done(row)
+  function saveJob(id, patch, opts) {
+    opts = opts || {};
     const run = async () => {
       const c = client(), j = jobById(id); if (!c || !j) return false;
-      const before = JSON.parse(JSON.stringify(j));
+      const before = JSON.parse(JSON.stringify(j)), baseRow = opts.base || before;
       if (patch.data) {   // 🚢 ETD・ETA のオリジナルを引き継ぐ／初めて入った日付を控える
         const bd = before.data || {};
         if (patch.data.st) origStamp(patch.data.st, bd.st);
@@ -3915,16 +4056,36 @@
       }
       Object.assign(j, JSON.parse(JSON.stringify(patch)));   // 先に画面へ反映
       refreshAll();
-      const body = Object.assign({}, patch, { updated_by: me() });
-      const { data, error } = await c.from('ops_jobs').update(body).eq('id', id).select('*');
+      let body = Object.assign({}, patch, { updated_by: me() }), data = null, error = null, histFrom = before.data || {};
+      const answers = {}, keys = Object.keys(patch);
+      const part = o => { const x = {}; keys.forEach(k => { x[k] = o ? o[k] : undefined; }); return x; };
+      for (let tries = 0; ; tries++) {
+        // 🤝 保存の直前に最新の行を読み直し、自分が変えた所だけを重ねる（1 行・数 KB）。読めなければ今までどおり
+        let fresh = null;
+        if (OM()) { try { const fr = await c.from('ops_jobs').select('*').eq('id', id).limit(1); fresh = !fr.error && fr.data && fr.data[0] ? rawJob(fr.data[0]) : null; } catch (e) { fresh = null; } }
+        let q;
+        if (fresh) {
+          const mine = Object.assign(part(baseRow), JSON.parse(JSON.stringify(patch)));
+          const v = await mergeAsk(pk => { const r = OM().mergeJob(part(baseRow), mine, part(fresh), { pick: pk, def: opts.auto ? 't' : 'm' }); return Object.assign(r, { mine, theirs: part(fresh) }); }, { by: fresh.updated_by, at: fresh.updated_at }, opts, answers);
+          if (!v) { error = { message: 'やめました' }; break; }
+          body = Object.assign({}, v, { updated_by: me() });
+          histFrom = fresh.data || {};
+          q = c.from('ops_jobs').update(body).eq('id', id);
+          if (fresh.updated_at) q = q.eq('updated_at', fresh.updated_at);
+        } else q = c.from('ops_jobs').update(body).eq('id', id);
+        ({ data, error } = await q.select('*'));
+        if (error || (data && data.length) || !fresh || !fresh.updated_at || tries >= 2) break;   // 0 行＝読み直したあとにほかの人が保存した → もう一度重ねる
+      }
       if (error || !data || !data.length) {
         const k = JOBS.list.indexOf(j); if (k >= 0) JOBS.list[k] = before;
         toast(isDupErr(error) ? 'ℹ️ ' + SPLIT_SQL_MSG : '⚠️ 保存できませんでした' + (error ? '：' + error.message : ''), 'warn', isDupErr(error) ? 7000 : 5000);
         refreshAll(); return false;
       }
       const k = JOBS.list.findIndex(x => x.id === id); if (k >= 0) JOBS.list[k] = normJob(data[0]);
-      if (patch.data) {   // 🕘 変更履歴：進行そのもの（j:<id>）と、便ごと（j:<id>:<便 id>）
-        const bd = before.data || {}, ad = patch.data;
+      presSaved('j:' + id);
+      if (typeof opts.done === 'function') { try { opts.done(JOBS.list[k >= 0 ? k : 0] && JOBS.list[k].id === id ? JOBS.list[k] : normJob(data[0])); } catch (e) { /* 何もしない */ } }
+      if (body.data) {   // 🕘 変更履歴：進行そのもの（j:<id>）と、便ごと（j:<id>:<便 id>）。比べるのは保存の直前の行と、重ねたあとの中身
+        const bd = histFrom, ad = body.data;
         if (ad.st) histLog('j:' + id, bd.st, ad.st);
         (ad.ships || []).forEach(sh => { if (sh && sh.id && sh.st) histLog('j:' + id + ':' + sh.id, ((bd.ships || []).find(x => x && x.id === sh.id) || {}).st, sh.st); });
       }
@@ -3935,7 +4096,7 @@
     return p;
   }
   function jobData(j) { return JSON.parse(JSON.stringify(j.data)); }
-  async function commitJobSteps() {
+  async function commitJobSteps(copts) {
     const cur = _cur, j = jobById(cur.jobId); if (!j) return;
     sortSteps(cur.st);
     { const sh0 = cur.shipId ? (j.data.ships || []).find(x => x.id === cur.shipId) : null; origStamp(cur.st, sh0 ? sh0.st : j.data.st); }
@@ -3943,8 +4104,12 @@
     if (cur.shipId) { const sh = d.ships.find(x => x.id === cur.shipId); if (!sh) return; sh.st = snap; }
     else d.st = snap;
     render();
-    const ok = await saveJob(j.id, { data: d });
-    if (!ok && _cur === cur) { const j2 = jobById(cur.jobId); const sh = j2 && cur.shipId ? j2.data.ships.find(x => x.id === cur.shipId) : null; cur.st = JSON.parse(JSON.stringify(sh ? sh.st : j2.data.st)); render(); }
+    // 🤝 もとの行＝一覧が覚えている行の、この作業カードだけを開いたときの中身（cur.base）にする
+    const baseRow = JSON.parse(JSON.stringify(j));
+    if (cur.base) { if (cur.shipId) { const bs = (baseRow.data.ships || []).find(x => x.id === cur.shipId); if (bs) bs.st = JSON.parse(JSON.stringify(cur.base)); } else baseRow.data.st = JSON.parse(JSON.stringify(cur.base)); }
+    const stOfRow = row => { const sh = row && cur.shipId ? (row.data.ships || []).find(x => x.id === cur.shipId) : null; return row ? (cur.shipId ? sh && sh.st : row.data.st) : null; };
+    const ok = await saveJob(j.id, { data: d }, { base: baseRow, auto: !!(copts && copts.auto), done: row => afterMerge(cur, snap, stOfRow(row)) });
+    if (!ok && _cur === cur) { const j2 = jobById(cur.jobId); const sh = j2 && cur.shipId ? j2.data.ships.find(x => x.id === cur.shipId) : null; cur.st = JSON.parse(JSON.stringify(sh ? sh.st : j2.data.st)); cur.base = JSON.parse(JSON.stringify(cur.st)); render(); }
     return ok;
   }
   function openJobSteps(jobId, shipId) {
@@ -3952,7 +4117,7 @@
     const sh = shipId ? j.data.ships.find(x => x.id === shipId) : null;
     if (shipId && !sh) return;
     ensureModal();
-    _cur = { kind: 'job', jobId, shipId: shipId || '', st: ensureDl(JSON.parse(JSON.stringify(sh ? sh.st : j.data.st))) };
+    _cur = { kind: 'job', jobId, shipId: shipId || '', st: ensureDl(JSON.parse(JSON.stringify(sh ? sh.st : j.data.st))), base: JSON.parse(JSON.stringify(sh ? sh.st : j.data.st)) };
     onOpenCard();
     render(); dlReconcileCur();
     showCase(_fromLeft);
@@ -5762,7 +5927,7 @@
       const nt = fromTemplate(jobTplData(j2)); nt.inh = { no: 1 }; if (s2.st.ws) nt.ws = s2.st.ws;
       s2.st = nt;
       if (await saveJob(j2.id, { data: d2 })) {
-        if (_cur && _cur.kind === 'job' && _cur.jobId === j2.id && _cur.shipId === sh.id) { _cur.st = ensureDl(JSON.parse(JSON.stringify(nt))); render(); }
+        if (_cur && _cur.kind === 'job' && _cur.jobId === j2.id && _cur.shipId === sh.id) { _cur.st = ensureDl(JSON.parse(JSON.stringify(nt))); _cur.base = JSON.parse(JSON.stringify(nt)); render(); }
         toast('↺ 「' + sh.label + '」をいつものひな形にしました', 'success', 3000);
       }
     });
@@ -6742,14 +6907,14 @@
         const f = (r.data && r.data.fields) || {};
         const done = [].concat(...ts.map(t => autoApply(st, t, f['cond-direction'])));
         if (!done.length) continue;
-        const ok = await save(r.id, st, done.map(x => '🛰 業務：「' + x.l + '」を自動で完了（' + x.src + '）').join('\n'));
+        const ok = await save(r.id, st, done.map(x => '🛰 業務：「' + x.l + '」を自動で完了（' + x.src + '）').join('\n'), { auto: true });
         if (ok) n += done.length;
       }
       for (const j of JOBS.list) {
         const ts = targetsForJob(j); if (!ts.length || j.status !== 'active') continue;
         if (_cur && _cur.kind === 'job' && _cur.jobId === j.id) continue;
         const d = jobData(j), done = [].concat(...ts.map(t => autoApply(d.st, t, d.dir || '')));
-        if (done.length && await saveJob(j.id, { data: d })) n += done.length;
+        if (done.length && await saveJob(j.id, { data: d }, { auto: true })) n += done.length;
       }
     } catch (e) { /* 自動確認の読み取りに失敗しても、画面は止めない */ }
     finally { AUTO.busy = false; }
@@ -6865,7 +7030,7 @@
       if (readOnly()) return 0;
       const st = ensureDl(_cur.st), res = OA().apply(st, r, { force, mkDlId: () => 'd' + newId().slice(1) });
       if (res.skipped) return 0;
-      await commit(aiNote(res, r, String(st.tpl || '').includes('+')));
+      await commit(aiNote(res, r, String(st.tpl || '').includes('+')), { auto: true });
       return res.changes.length || 0.5;
     }
     if (t.kind === 'q') {
@@ -6874,7 +7039,7 @@
       const res = OA().apply(st, r, { force, mkDlId: () => 'd' + newId().slice(1) });
       if (res.skipped) return 0;
       sortSteps(st);
-      return (await save(t.id, st, aiNote(res, r, String(st.tpl || '').includes('+')))) ? (res.changes.length || 0.5) : 0;
+      return (await save(t.id, st, aiNote(res, r, String(st.tpl || '').includes('+')), { auto: true })) ? (res.changes.length || 0.5) : 0;
     }
     const d = jobData(t.j), sh = t.shipId ? (d.ships || []).find(x => x.id === t.shipId) : null;
     const st = t.shipId ? (sh && sh.st) : d.st; if (!st) return 0;
@@ -6882,7 +7047,7 @@
     const res = OA().apply(st, r, { force, mkDlId: () => 'd' + newId().slice(1) });
     if (res.skipped) return 0;
     sortSteps(st);
-    return (await saveJob(t.id, { data: d })) ? (res.changes.length || 0.5) : 0;
+    return (await saveJob(t.id, { data: d }, { auto: true })) ? (res.changes.length || 0.5) : 0;
   }
   // 📦 分納の読み分け（2026-12）：ai.fam のあるメールは、分納ごとに分けて（OpsAi.famPlan）それぞれの作業カードへ入れる。
   //   返り値：入れた数／-1＝もう全部入れた（何もすることが無い）／0＝入れられなかった
