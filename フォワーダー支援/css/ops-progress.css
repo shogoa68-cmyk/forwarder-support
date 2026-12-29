@@ -1563,3 +1563,8 @@ body.opm-lk-dragging, body.opm-lk-dragging * { cursor: grabbing !important; user
 
 /* ［⋯］などの小窓：画面の下に入りきらないときは上に開く（2026-12・ops-progress.js fitMenu） */
 #opmModal .opm-menu.is-up { top: auto; bottom: calc(100% + 4px); }
+/* スマホ（指・〜600px）：つまみ ⠿ のぶんだけ名前を狭くして、［⋯］とつまみを名前と同じ 1 行目に並べる（2026-12-30 の見回りで、［⋯］が 2 行目の左に落ちていた） */
+@media (pointer: coarse) and (max-width: 600px) {
+  #opmModal .opm-tlc-h > .opm-tlc-grip { order: 2; }
+  #opmModal .opm-tlc-h:has(> .opm-tlc-grip) > .opm-tlc-l { flex-basis: calc(100% - 152px); }
+}

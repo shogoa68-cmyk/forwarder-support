@@ -166,6 +166,12 @@ function inspect() {
     ['進行管理の案件（定期便）', "switchTab('ops'); opsOpenJob('J2')"],
     ['見積の中身（開かずに見る）', "cloudPreviewPreset(encodeURIComponent('B1'))"],
     ['見積を開く', "switchTab('quote-make'); opsOpen('B1')"],
+    // 2026-12-30 足した窓：進行管理の案件のタブ（予定＝時間の線・チェックポイント／案件の情報＝関係者）・案件チャットの📝まとめタブ・🔔 メンションの一覧
+    ['進行管理の案件：予定（時間の線）', "switchTab('ops'); opsOpen('B1'); setTimeout(() => { const t = document.querySelector('#opmTabs [data-v=\"plan\"]'); t && t.click(); const v = document.querySelector('#opmModal .opm-pv-tl'); v && v.click(); }, 400)"],
+    ['進行管理の案件：チェックポイント', "switchTab('ops'); opsOpen('B1'); setTimeout(() => { const t = document.querySelector('#opmTabs [data-v=\"plan\"]'); t && t.click(); setTimeout(() => { const v = document.querySelector('#opmModal .opm-pv-dl'); v && v.click(); }, 200); }, 400)"],
+    ['進行管理の案件：案件の情報', "switchTab('ops'); opsOpen('B1'); setTimeout(() => { const t = document.querySelector('#opmTabs [data-v=\"info\"]'); t && t.click(); }, 400)"],
+    ['案件チャット（まとめタブ）', "opsMailOpen('q:B1', '輸出FCL案件'); setTimeout(() => { const t = document.querySelector('#omcModal [data-omc=\"tab\"][data-v=\"sum\"], #omcModal [data-tab=\"sum\"]'); t && t.click(); }, 600)"],
+    ['メンションの一覧', "const b = document.getElementById('hdrMentionBtn'); if (!b) throw new Error('🔔 なし'); b.hidden = false; b.click()"],
     ['御見積書を出す', "switchTab('quote-make'); openQuoteDoc()"],
     ['用語集の説明', "switchTab('glossary'); setTimeout(() => { const d = document.querySelector('.gl-help'); if (d) d.open = true; }, 600)"],
     ...['trend', 'rcp', 'winrate', 'kpi', 'sv', 'svport', 'ledger', 'pattern', 'margindiff', 'custitem', 'transit', 'schedrel'].map(k => ['実績を見る：' + k, "switchTab('stats'); statsSetPane('" + k + "'); window.smOpenPane && smOpenPane('" + k + "')"]),
