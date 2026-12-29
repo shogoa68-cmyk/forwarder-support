@@ -1098,22 +1098,26 @@
     t.rows.forEach(r => r.steps.forEach(o => pos.set(o.i, { d: r.d, und: o.und })));
     t.top.steps.forEach(o => pos.set(o.i, { d: '', und: 'top' }));
     const segs = R.map(() => []).concat([[]]), ix = new Map(R.map((d, k) => [d.id, k]));
+    let prevK = 0;   // 日付もつながりも無い作業は、保存の並びで前の作業と同じ区間（前の作業のあと）
     S.forEach((x, i) => {
       let k;
       if (x.dk && ix.has(x.dk)) k = ix.get(x.dk) + (isAft(x) ? 1 : 0);
       else {
         const q = pos.get(i) || { d: '' };
-        if (!q.d) k = 0;
+        if (!q.d) k = prevK;
         else { k = R.findIndex(d => d.d && (d.d > q.d || (d.d === q.d && !q.und))); if (k < 0) k = R.length; }
       }
       segs[k].push({ i, aft: !!(x.dk && isAft(x) && ix.has(x.dk)), d: (pos.get(i) || {}).d || '' });
+      prevK = k;
     });
     // 区間の中：チェックポイントの後の作業を先に、あとは日付の順（同じ日付なら保存の並び）
     segs.forEach(a => a.sort((p, q) => (q.aft - p.aft) || (p.d && q.d && p.d !== q.d ? (p.d < q.d ? -1 : 1) : p.i - q.i)));
     const st8 = R.map(d => dlState(st, d, today));
     // いまの駅＝まだ通過していない最初の駅（日付が未定で、つないだ作業も無い駅は飛ばす）
     let cur = R.findIndex((d, k) => st8[k] !== 'met' && (d.d || befOf(st, d.id).length)); if (cur < 0) cur = R.length;
-    let now = R.findIndex(d => d.d && d.d >= today); if (now < 0) now = R.length;   // 今日の印を入れる区間
+    // 今日の印を入れる区間＝今日以降の最初の日付のある駅の手前。無ければ最後の日付のある駅のすぐ後ろ。日付のある駅が 1 つも無ければ出さない
+    let now = R.findIndex(d => d.d && d.d >= today);
+    if (now < 0) { let last = -1; R.forEach((d, k) => { if (d.d) last = k; }); now = last < 0 ? -1 : last + 1; }
     return { R, segs, st8, cur, now, pos };
   }
   const rtShort = l => stripLeg(l).replace(/（[^）]*）/g, '').trim();
@@ -1216,7 +1220,7 @@
         } else {
           let body = '', put = !hasNow;
           a.forEach(o => {
-            if (!put && o.d && o.d > today) { body += todayLi(); put = true; }
+            if (!put && (!o.d || o.d > today)) { body += todayLi(); put = true; }
             body += tlCardHtml(S[o.i], o.i, st, sm, ro, today);
           });
           if (!put) body += todayLi();
