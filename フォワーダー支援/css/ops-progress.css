@@ -1515,7 +1515,16 @@ body.opm-lk-dragging, body.opm-lk-dragging * { cursor: grabbing !important; user
 #opmModal .opm-lk-undo[hidden] { display: none; }
 #opmModal .opm-lk-undo-b { background: transparent; border: 1px solid #98a2b3; color: #fff; border-radius: 6px; padding: 4px 12px; font: inherit; cursor: pointer; white-space: nowrap; }
 #opmModal .opm-lk-undo-b:hover { background: rgba(255,255,255,.12); }
-@media print { .opm-lk-ghost, .opm-lk-tip, #opmModal .opm-lk-undo { display: none !important; } }
+/* 落とす位置で前／後（2026-12）：入る場所に太い線と札。前＝青・後＝紫（時間の線の「前」「後」の札と同じ色） */
+.opm-lk-mark { position: fixed; z-index: 100001; pointer-events: none; height: 4px; border-radius: var(--ui-r-sm); background: var(--ui-pri); box-shadow: 0 0 0 2px rgba(255,255,255,.9); }
+.opm-lk-mark.is-aft { background: var(--ui-ai); }
+.opm-lk-mark > span { position: absolute; left: 6px; top: 6px; background: var(--ui-pri); color: #fff; font-size: var(--text-xs, 12px); font-weight: 700; line-height: 1; padding: 4px 8px; border-radius: var(--ui-r-sm); white-space: nowrap; box-shadow: 0 2px 6px rgba(16,24,40,.2); }
+.opm-lk-mark.is-top > span { top: auto; bottom: 6px; }
+.opm-lk-mark.is-aft > span { background: var(--ui-ai); }
+#opmModal .opm-tld.is-lk-tgt > .opm-tld-b { background: var(--ui-pri-lt) !important; box-shadow: inset 0 0 0 2px var(--ui-pri); border-radius: var(--ui-r); }
+#opmModal .opm-tld.is-lk-hi > .opm-tld-b { background: var(--ui-hl) !important; transition: background var(--ui-dur-slow) var(--ui-ease); }
+.opm-lk-tip .opm-lk-tip-k { color: var(--ui-pri-line); }
+@media print { .opm-lk-ghost, .opm-lk-tip, .opm-lk-mark, #opmModal .opm-lk-undo { display: none !important; } }
 
 /* 一覧の前／次の案件（2026-12・アプリのシンプル化） */
 #opmModal .opm-nav { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: 4px; }
