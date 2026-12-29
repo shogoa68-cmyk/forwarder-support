@@ -671,6 +671,9 @@
       if (g && g.closest('.opm-step:not(.is-done)')) { lkPress(e, 'step', g.closest('.opm-step')); return; }
       const pr = e.target.closest && e.target.closest('.opm-side .opm-plan-r[data-dl]:not([data-dl=""]), #opmDrawer .opm-dl-row[data-dl] .opm-dl-l');
       if (pr) { lkPress(e, 'dl', pr.closest('[data-dl]')); return; }
+      // スマホ・タブレット（指）：作業カードの右の「つまみ」⠿ だけで運ぶ（ほかの所は今までどおりスクロール・2026-12）
+      const tg = e.target.closest && e.target.closest('.opm-tlc-grip');
+      if (tg && tg.closest('.opm-tlc:not(.is-done)')) { lkPress(e, 'step', tg.closest('.opm-tlc'), true); return; }
       // 予定のタブ（Design 63）：時間の線の作業（名前の所）をつかんで、右のチェックポイントの行へ
       const tc = e.target.closest && e.target.closest('.opm-tlc:not(.is-done)');
       if (tc && !e.target.closest('input, select, label, textarea, .opm-chk, .opm-tlc-due')) lkPress(e, 'step', tc);
@@ -952,7 +955,7 @@
       '<input type="date" class="opm-due" data-i="' + i + '" value="' + esc(x.due || '') + '" aria-label="' + esc(x.l) + 'の期限"></label>' : '';
     return '<li class="opm-tlc' + (x.d ? ' is-done' : '') + (sm.next === x ? ' is-next' : '') + (open ? ' is-open' : '') + (k ? ' is-k-' + k : '') + (und ? ' is-und' : '') + (blockedBy(st, x) ? ' is-blocked' : '') + (dl ? (isAft(x) ? ' is-aft' : ' is-bef') : '') + '" data-i="' + i + '">' +
       '<div class="opm-tlc-h"><button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + !!x.d + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '">' + (x.d ? '✓' : '') + '</button>' +
-      '<button type="button" class="opm-tlc-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="作業カード（やり方・担当・やりとり・リンク・添付）を開く">' + (sm.next === x ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' + due + tlMenuHtml(x, i, ro, open) + '</div>' +
+      '<button type="button" class="opm-tlc-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="作業カード（やり方・担当・やりとり・リンク・添付）を開く">' + (sm.next === x ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' + due + tlMenuHtml(x, i, ro, open) + (x.d || ro ? '' : '<span class="opm-tlc-grip" aria-hidden="true" title="押さえたまま、チェックポイント（⛳）の上か下へ運ぶ">⠿</span>') + '</div>' +
       (tags.length ? '<div class="opm-tlc-tags">' + tags.join('') + '</div>' : '') + body +
       (x.d ? '' : stepMeta(x, st).replace('class="opm-meta"', 'class="opm-meta opm-tlc-meta"')) + '</li>';
   }
@@ -1625,14 +1628,14 @@
     const side = $('opmModal') && $('opmModal').querySelector('.opm-side .opm-plan, #opmDrawer .opm-dl-list');
     return !!(side && side.getClientRects().length && getComputedStyle(side).visibility !== 'hidden');
   }
-  function lkPress(e, kind, el) {   // 押しただけ（クリック）と区別するため、5px 動いてからつかむ
-    if (e.button > 0 || !lkOn()) return;
+  function lkPress(e, kind, el, touch) {   // 押しただけ（クリック）と区別するため、5px 動いてからつかむ。touch＝指のつまみ（右の欄が無くても、時間の線の ⛳ へ運べる）
+    if (e.button > 0 || (touch ? readOnly() : !lkOn())) return;
     const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
     const cleanup = () => { document.removeEventListener('pointermove', mv, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', cc, true); window.removeEventListener('keydown', esc_, true); };
     const mv = ev => {
       if (ev.pointerId !== pid) return;
-      if (!_lk) { if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return; _lk = { kind, el }; el.classList.add('is-lk-src'); document.body.classList.add('opm-lk-dragging'); try { window.getSelection().removeAllRanges(); } catch (_) {} }
-      ev.preventDefault(); lkHover(_lk, ev);
+      if (!_lk) { if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return; _lk = { kind, el, touch: !!touch }; el.classList.add('is-lk-src'); document.body.classList.add('opm-lk-dragging'); try { window.getSelection().removeAllRanges(); } catch (_) {} lkAutoScroll(_lk); }
+      ev.preventDefault(); _lk.ev = { clientX: ev.clientX, clientY: ev.clientY }; lkHover(_lk, _lk.ev);
     };
     const up = ev => { if (ev.pointerId !== pid) return; cleanup(); const d = _lk; _lk = null; if (!d) return; const t = d.tgt; lkClear(d);
       // 運んだあとのクリック（予定の行＝その場所へ移る）を 1 回だけ止める
@@ -1641,7 +1644,29 @@
     const cc = ev => { if (ev.pointerId !== pid) return; cleanup(); const d = _lk; _lk = null; if (d) lkClear(d); };
     const esc_ = ev => { if (ev.key !== 'Escape' || !_lk) return; ev.preventDefault(); ev.stopImmediatePropagation(); ev.__opsHandled = true; cleanup(); const d = _lk; _lk = null; lkClear(d); };
     document.addEventListener('pointermove', mv, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', cc, true); window.addEventListener('keydown', esc_, true);
-    if (kind === 'step') e.preventDefault();   // ⠿ をつかんだときは文字の選択を始めない（予定の行はボタンなので押したままにする）
+    if (kind === 'step' || touch) e.preventDefault();   // ⠿ をつかんだときは文字の選択を始めない（予定の行はボタンなので押したままにする）
+  }
+  // 運んでいる間、画面（中身の箱）の上下の端に近づいたら自動でスクロールする（止まっていても続ける・指でも PC でも）
+  function lkScroller(x, y) {
+    const ov = $('opmModal'); let e = document.elementFromPoint(x, y);
+    while (e && e !== document.body) { if (ov && !ov.contains(e)) break; const cs = getComputedStyle(e); if (/(auto|scroll)/.test(cs.overflowY) && e.scrollHeight > e.clientHeight + 2) return e; e = e.parentElement; }
+    return (ov && ov.querySelector('.opm-body')) || document.scrollingElement;
+  }
+  function lkAutoScroll(d) {
+    const tick = () => {
+      if (_lk !== d) return;
+      const ev = d.ev;
+      if (ev) {
+        const box = lkScroller(ev.clientX, ev.clientY), r = box === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : box.getBoundingClientRect();
+        const top = Math.max(r.top, 0), bot = Math.min(r.bottom, window.innerHeight), edge = d.touch ? 72 : 48;
+        let v = 0;
+        if (ev.clientY < top + edge) v = -Math.ceil((top + edge - ev.clientY) / edge * 14);
+        else if (ev.clientY > bot - edge) v = Math.ceil((ev.clientY - (bot - edge)) / edge * 14);
+        if (v) { const b0 = box.scrollTop; box.scrollTop += Math.max(-20, Math.min(20, v)); if (box.scrollTop !== b0) lkHover(d, ev); }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
   function lkSrc(d) {   // 運んでいるもの → { x: 作業, dl: チェックポイント }
     const st = _cur && _cur.st; if (!st) return {};
@@ -1690,12 +1715,12 @@
       const zone = d.kind === 'step' ? ov.querySelector('.opm-side .opm-plan, #opmDrawer .opm-dl-list') : s0 && (s0.closest('.opm-tl') || s0.parentElement);
       if (zone) { zone.classList.add('is-lk-zone'); d.zone = zone; }
     }
-    d.ghost.style.left = (e.clientX + 14) + 'px'; d.ghost.style.top = (e.clientY + 10) + 'px';
+    if (d.touch) { d.ghost.style.left = Math.max(4, e.clientX - 150) + 'px'; d.ghost.style.top = Math.max(4, e.clientY - 64) + 'px'; }   // 指の左上に出す（指で隠れない）
+    else { d.ghost.style.left = (e.clientX + 14) + 'px'; d.ghost.style.top = (e.clientY + 10) + 'px'; }
     const hit = document.elementFromPoint(e.clientX, e.clientY);
     let tgt = null, x = s.x, dl = s.dl;
     if (d.kind === 'step') { const b = hit && hit.closest && hit.closest('.opm-side .opm-plan-r[data-dl]:not([data-dl=""]), #opmDrawer .opm-dl-row[data-dl], #opmModal .opm-tld[data-dl]'); if (b) { dl = dlOf(st).find(o => o.id === b.dataset.dl); if (dl) tgt = b; } }
     else { const li = hit && hit.closest && hit.closest('#opmModal .opm-step:not(.is-done), #opmModal .opm-tlc:not(.is-done)'); if (li && li.dataset.i != null) { x = st.s[+li.dataset.i]; if (x) tgt = li; } }
-    if (d.kind === 'dl') { const box = ov.querySelector('.opm-body'); if (box) { const r = box.getBoundingClientRect(); if (e.clientY < r.top + 40) box.scrollTop -= 12; else if (e.clientY > r.bottom - 40) box.scrollTop += 12; } }
     const side = tgt && x && dl ? lkSide(d, tgt, e) : '';
     if (tgt !== d.tgtEl || side !== d.side) {
       if (d.tgtEl) d.tgtEl.classList.remove('is-lk-tgt');
@@ -1711,6 +1736,9 @@
         let left = d.kind === 'step' ? (inTl ? r.right + 12 : r.left - tw - 12) : r.left + 40, top = d.kind === 'step' ? r.top + r.height / 2 - th / 2 : r.bottom + 6;
         if (d.kind === 'dl' && side === 'before') top += 28;   // 下の端の線と札の下へ
         if (d.kind === 'dl' && top + th > window.innerHeight - 8) top = r.top - th - (side === 'after' ? 34 : 6);
+        if (d.touch) {   // 指で隠れないよう、画面の上か下の端に横長で（指が下半分なら上・上半分なら下）
+          tip.classList.add('is-touch'); left = 8; top = e.clientY > window.innerHeight / 2 ? 8 : window.innerHeight - tip.offsetHeight - 8;
+        }
         tip.style.left = Math.max(8, Math.min(left, window.innerWidth - tw - 8)) + 'px'; tip.style.top = Math.max(8, top) + 'px';
       }
     }
