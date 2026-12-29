@@ -748,7 +748,25 @@
   function toggleMenu(b) {
     const m = b.parentElement.querySelector('.opm-menu'); if (!m) return;
     const open = m.hidden; closeMenus();
-    if (open) { m.hidden = false; b.setAttribute('aria-expanded', 'true'); const f = m.querySelector('button:not(:disabled)'); if (f) f.focus(); }
+    if (open) { m.hidden = false; b.setAttribute('aria-expanded', 'true'); fitMenu(m, b); const f = m.querySelector('button:not(:disabled)'); if (f) f.focus({ preventScroll: true }); }
+  }
+  // ［⋯］などの小窓を画面の中に収める（2026-12・スマホで下の行の小窓が画面の下・下の帯の裏にはみ出していた）
+  // 下に入りきらず上のほうが広ければ上に開く。どちらにも入りきらなければ広いほうに開いて、小窓の中をスクロール。左右も画面の中へ寄せる
+  function fitMenu(m, b) {
+    m.classList.remove('is-up'); m.style.maxHeight = ''; m.style.overflowY = ''; m.style.transform = '';
+    const vv = window.visualViewport, vTop = vv ? vv.offsetTop : 0, vH = vv ? vv.height : innerHeight, vW = document.documentElement.clientWidth || innerWidth;
+    let bottom = vTop + vH;
+    const bar = $('opmPhBar'); if (bar && !bar.hidden && bar.offsetParent && !bar.contains(m)) { const t = bar.getBoundingClientRect().top; if (t > vTop && t < bottom) bottom = t; }
+    // 上の限り＝スクロールする箱の上の端（タブ・見出しの裏に入らない）
+    let top = vTop;
+    for (let e = b.parentElement; e && e !== document.body; e = e.parentElement) { const oy = getComputedStyle(e).overflowY; if ((oy === 'auto' || oy === 'scroll') && e.scrollHeight > e.clientHeight) { const t = e.getBoundingClientRect().top; if (t > top && t < bottom - 120) top = t; break; } }
+    const br = b.getBoundingClientRect(), mh = m.scrollHeight + 2, gap = 8;
+    const below = bottom - br.bottom - gap, above = br.top - top - gap;
+    if (mh > below && above > below) { m.classList.add('is-up'); if (mh > above) { m.style.maxHeight = Math.max(120, above) + 'px'; m.style.overflowY = 'auto'; } }
+    else if (mh > below) { m.style.maxHeight = Math.max(120, below) + 'px'; m.style.overflowY = 'auto'; }
+    const r = m.getBoundingClientRect();
+    if (r.right > vW - 4) m.style.transform = 'translateX(' + Math.round(vW - 4 - r.right) + 'px)';
+    else if (r.left < 4) m.style.transform = 'translateX(' + Math.round(4 - r.left) + 'px)';
   }
   const dateIn = (cls, i, v, lbl, dis) => '<span class="opm-dw' + (v ? '' : ' is-empty') + '"><span class="opm-dw-un" aria-hidden="true">未定</span>' +
     '<input type="date" class="' + cls + '" data-i="' + i + '" value="' + esc(v || '') + '" aria-label="' + esc(lbl) + '"' + dis + '></span>';

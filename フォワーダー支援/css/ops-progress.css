@@ -1560,3 +1560,6 @@ body.opm-lk-dragging, body.opm-lk-dragging * { cursor: grabbing !important; user
 }
 /* 🌳 系譜：［完了を隠す］が ON のとき（2026-12） */
 .oln-tb.oln-hide-done.is-on { background: #eef4ff; border-color: #6b8fd6; color: #1f3d7a; font-weight: 600; }
+
+/* ［⋯］などの小窓：画面の下に入りきらないときは上に開く（2026-12・ops-progress.js fitMenu） */
+#opmModal .opm-menu.is-up { top: auto; bottom: calc(100% + 4px); }
