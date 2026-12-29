@@ -849,6 +849,7 @@
     document.addEventListener('click', function (e) { if (!e.target.closest('.wf-menu')) closeMenu(); });
     window.addEventListener('scroll', closeMenu, true);
     window.addEventListener('beforeunload', function (e) {
+      if (window.__fwdLoggingOut) return;   // ログアウトの読み直し（logout-clean.js）は止めない
       if (S.uploads.some(function (u) { return u.status === 'run' || u.status === 'wait'; })) { e.preventDefault(); e.returnValue = ''; }
     });
     // ログイン／ログアウトで作り直す
