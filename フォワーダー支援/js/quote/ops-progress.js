@@ -1648,15 +1648,36 @@
     if (d.kind === 'step') return { x: st.s[+d.el.dataset.i] };
     return { dl: dlOf(st).find(o => o.id === d.el.dataset.dl) };
   }
-  function lkTip(x, dl) {
-    const st = _cur.st, lb = stripLeg(dlLabel(st, dl));
-    if (x.dk === dl.id) return '⛓ <b>' + esc(lb) + '</b> と、もうつながっています';
+  // 落とす位置で「前（〜までに）」か「後（〜のあとで）」かを決める（2026-12・ユーザー「予定の前か後かをドラッグする位置で直感的に」）。
+  // 作業 → チェックポイント：チェックポイントの上半分＝前・下半分＝後（作業がチェックポイントの上／下に入る）。
+  // チェックポイント → 作業：作業の上半分＝チェックポイントが作業の上に入る＝作業は後・下半分＝作業は前。
+  const SIDE_TXT = { before: '前', after: '後' };
+  const lkBar = el => (el.classList.contains('opm-tld') && el.querySelector(':scope > .opm-tld-b')) || el;   // 時間の線の ⛳ は、帯（ボタン）の上下で決める（下の［＋ 前に作業］の段は「下」）
+  function lkSide(d, el, e) {
+    const r = lkBar(el).getBoundingClientRect(), top = e.clientY < r.top + r.height / 2;
+    return d.kind === 'step' ? (top ? 'before' : 'after') : (top ? 'after' : 'before');
+  }
+  function lkTip(x, dl, side, kind) {
+    const st = _cur.st, lb = stripLeg(dlLabel(st, dl)), af = side === 'after', cur = x.dk === dl.id ? (isAft(x) ? 'after' : 'before') : '';
+    const what = af ? '<b>' + esc(lb) + ' の後</b>（通ってからする作業）' : '<b>' + esc(lb) + ' の前</b>（それまでに済ませる作業）';
+    if (cur === side) return '⛓ 「' + esc(stripLeg(x.l)) + '」は、もう ' + what + ' です';
     const prev = x.dk ? dlOf(st).find(o => o.id === x.dk) : null;
-    let t = '⛓ 「' + esc(stripLeg(x.l)) + '」を <b>' + esc(lb) + '</b> につなぎます';
-    if (dl.d) { if (x.due !== dl.d) t += '<br>作業の期限' + (x.due ? '（いま ' + esc(md(x.due)) + '）' : '') + 'が <b>' + esc(md(dl.d)) + '</b> になります'; }
-    else if (x.due) t += '<br>未定の予定に、作業の期限 <b>' + esc(md(x.due)) + '</b> が入ります';
-    if (prev) t += '<br><small>いまの「' + esc(stripLeg(dlLabel(st, prev))) + '」からつなぎ替えます</small>';
-    return t;
+    let t = (af ? '▼ ' : '▲ ') + '「' + esc(stripLeg(x.l)) + '」を ' + what + ' にします';
+    if (!af) {
+      if (dl.d) { if (x.due !== dl.d) t += '<br>作業の期限' + (x.due ? '（いま ' + esc(md(x.due)) + '）' : '') + 'が <b>' + esc(md(dl.d)) + '</b> になります'; }
+      else if (x.due) t += '<br>未定の予定に、作業の期限 <b>' + esc(md(x.due)) + '</b> が入ります';
+    } else t += '<br><small>' + esc(lb) + ' を通るまで、この作業は止まります</small>';
+    if (cur) t += '<br><small>いまは「' + SIDE_TXT[cur] + '」です。「' + SIDE_TXT[side] + '」に変えます</small>';
+    else if (prev) t += '<br><small>いまの「' + esc(stripLeg(dlLabel(st, prev))) + '」からつなぎ替えます</small>';
+    return t + '<br><small class="opm-lk-tip-k">「' + SIDE_TXT[af ? 'before' : 'after'] + '」にするには、少し' + ((kind === 'step') === af ? '上' : '下') + 'へ</small>';
+  }
+  function lkMark(d, el, side) {   // 入る場所に線と札（作業 → ⛳ は ⛳ の上か下、⛳ → 作業は作業の上か下）
+    let m = d.mark;
+    if (!m) { m = d.mark = document.createElement('div'); m.className = 'opm-lk-mark'; m.setAttribute('aria-hidden', 'true'); m.innerHTML = '<span></span>'; document.body.appendChild(m); }
+    const r = lkBar(el).getBoundingClientRect(), top = d.kind === 'step' ? side === 'before' : side === 'after';
+    m.classList.toggle('is-aft', side === 'after'); m.classList.toggle('is-top', top);
+    m.style.left = r.left + 'px'; m.style.width = r.width + 'px'; m.style.top = (top ? r.top - 2 : r.bottom - 2) + 'px';
+    m.firstChild.textContent = d.kind === 'step' ? (side === 'after' ? '▼ 後（のあとで）' : '▲ 前（までに）') : '⛳ ここに入る → 作業は「' + SIDE_TXT[side] + '」';
   }
   function lkHover(d, e) {
     const st = _cur && _cur.st; if (!st) return null;
@@ -1672,30 +1693,36 @@
     d.ghost.style.left = (e.clientX + 14) + 'px'; d.ghost.style.top = (e.clientY + 10) + 'px';
     const hit = document.elementFromPoint(e.clientX, e.clientY);
     let tgt = null, x = s.x, dl = s.dl;
-    if (d.kind === 'step') { const b = hit && hit.closest && hit.closest('.opm-side .opm-plan-r[data-dl]:not([data-dl=""]), #opmDrawer .opm-dl-row[data-dl]'); if (b) { dl = dlOf(st).find(o => o.id === b.dataset.dl); if (dl) tgt = b; } }
+    if (d.kind === 'step') { const b = hit && hit.closest && hit.closest('.opm-side .opm-plan-r[data-dl]:not([data-dl=""]), #opmDrawer .opm-dl-row[data-dl], #opmModal .opm-tld[data-dl]'); if (b) { dl = dlOf(st).find(o => o.id === b.dataset.dl); if (dl) tgt = b; } }
     else { const li = hit && hit.closest && hit.closest('#opmModal .opm-step:not(.is-done), #opmModal .opm-tlc:not(.is-done)'); if (li && li.dataset.i != null) { x = st.s[+li.dataset.i]; if (x) tgt = li; } }
     if (d.kind === 'dl') { const box = ov.querySelector('.opm-body'); if (box) { const r = box.getBoundingClientRect(); if (e.clientY < r.top + 40) box.scrollTop -= 12; else if (e.clientY > r.bottom - 40) box.scrollTop += 12; } }
-    if (tgt !== d.tgtEl) {
+    const side = tgt && x && dl ? lkSide(d, tgt, e) : '';
+    if (tgt !== d.tgtEl || side !== d.side) {
       if (d.tgtEl) d.tgtEl.classList.remove('is-lk-tgt');
       if (d.tip) { d.tip.remove(); d.tip = null; }
-      d.tgtEl = tgt;
+      if (d.mark && !side) { d.mark.remove(); d.mark = null; }
+      d.tgtEl = tgt; d.side = side;
       if (tgt && x && dl) {
-        tgt.classList.add('is-lk-tgt');
-        const tip = d.tip = document.createElement('div'); tip.className = 'opm-lk-tip'; tip.setAttribute('role', 'status'); tip.innerHTML = lkTip(x, dl);
+        tgt.classList.add('is-lk-tgt'); lkMark(d, tgt, side);
+        const tip = d.tip = document.createElement('div'); tip.className = 'opm-lk-tip'; tip.setAttribute('role', 'status'); tip.innerHTML = lkTip(x, dl, side, d.kind);
         document.body.appendChild(tip);
         const r = tgt.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
-        let left = d.kind === 'step' ? r.left - tw - 12 : r.left + 40, top = d.kind === 'step' ? r.top + r.height / 2 - th / 2 : r.bottom + 6;
-        if (d.kind === 'dl' && top + th > window.innerHeight - 8) top = r.top - th - 6;
+        const inTl = tgt.classList.contains('opm-tld');   // 時間の線の ⛳ に落とすときは、説明を右に（左は案件の一覧）
+        let left = d.kind === 'step' ? (inTl ? r.right + 12 : r.left - tw - 12) : r.left + 40, top = d.kind === 'step' ? r.top + r.height / 2 - th / 2 : r.bottom + 6;
+        if (d.kind === 'dl' && side === 'before') top += 28;   // 下の端の線と札の下へ
+        if (d.kind === 'dl' && top + th > window.innerHeight - 8) top = r.top - th - (side === 'after' ? 34 : 6);
         tip.style.left = Math.max(8, Math.min(left, window.innerWidth - tw - 8)) + 'px'; tip.style.top = Math.max(8, top) + 'px';
       }
     }
-    d.tgt = tgt && x && dl ? { x, dl } : null;
+    else if (d.mark && d.tgtEl) lkMark(d, d.tgtEl, side);   // 中身が動いた（スクロール）ときも線を合わせる
+    d.tgt = tgt && x && dl ? { x, dl, side } : null;
     return d.tgt;
   }
   function lkClear(d, keep) {   // keep＝並べ替えに戻るとき（影の札だけ片づけ、つかんだ印は残す）
     if (!d) return;
     if (d.tgtEl) d.tgtEl.classList.remove('is-lk-tgt'); d.tgtEl = null; d.tgt = null;
     if (d.tip) { d.tip.remove(); d.tip = null; }
+    if (d.mark) { d.mark.remove(); d.mark = null; } d.side = '';
     if (d.ghost) { d.ghost.remove(); d.ghost = null; }
     if (d.zone) { d.zone.classList.remove('is-lk-zone'); d.zone = null; }
     if (!keep) { if (d.el) d.el.classList.remove('is-lk-src'); document.body.classList.remove('opm-lk-dragging'); }
@@ -1705,11 +1732,12 @@
     const st = _cur.st, x = t.x, dl = t.dl;
     if (!x || !dl || x.d || st.s.indexOf(x) < 0) return;
     const lb = stripLeg(dlLabel(st, dl));
-    if (x.dk === dl.id) { toast('「' + stripLeg(x.l) + '」は「' + lb + '」と、もうつながっています', 'info', 2500); return; }
+    const side = t.side === 'after' ? 'after' : 'before';
+    if (x.dk === dl.id && isAft(x) === (side === 'after')) { toast('「' + stripLeg(x.l) + '」は、もう「' + lb + '」の' + SIDE_TXT[side] + 'です', 'info', 2500); return; }
     const before = JSON.parse(JSON.stringify(st)), id = _cur.id;
-    setDk(x, dl.id);
+    setDk(x, dl.id, side);
     commit();
-    const msg = '⛓ 「' + stripLeg(x.l) + '」を「' + lb + '」につなぎました' + (dl.d ? '（期限 ' + md(dl.d) + '）' : '');
+    const msg = '⛓ 「' + stripLeg(x.l) + '」を「' + lb + '」の' + SIDE_TXT[side] + 'にしました' + (side === 'before' && dl.d ? '（期限 ' + md(dl.d) + '）' : '');
     lkFlash(dl.id);
     lkUndoShow(id, before, msg);
   }
@@ -1717,7 +1745,7 @@
     const ov = $('opmModal'); if (!ov || !_cur) return;
     const els = [];
     _cur.st.s.forEach((s, i) => { if (s.dk === dlId) { const li = ov.querySelector('.opm-step[data-i="' + i + '"], .opm-tlc[data-i="' + i + '"]'); if (li) els.push(li); } });
-    ov.querySelectorAll('.opm-plan-r[data-dl], #opmDrawer .opm-dl-row[data-dl]').forEach(b => { if (b.dataset.dl === dlId) els.push(b); });
+    ov.querySelectorAll('.opm-plan-r[data-dl], #opmDrawer .opm-dl-row[data-dl], .opm-tld[data-dl]').forEach(b => { if (b.dataset.dl === dlId) els.push(b); });
     els.forEach(el => el.classList.add('is-lk-hi'));
     setTimeout(() => els.forEach(el => el.classList.remove('is-lk-hi')), 1800);
   }

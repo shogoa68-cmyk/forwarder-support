@@ -113,17 +113,22 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const setv = (sel, v) => p.evaluate(([sel, v]) => { const i = document.querySelector(sel); if (!i) return false; i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [sel, v]);
   const iso = n => p.evaluate(n => window.__iso(n), n);
   const stepOf = (o, re) => o.s.find(s => re.test(s.l));
-  const center = (sel) => p.evaluate(sel => { const e = document.querySelector(sel); if (!e) return null; e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
+  // fy＝落とす高さ（0＝上の端・1＝下の端）。sel が行の中の文字なら、行（[data-dl]／[data-i]）の高さで測る
+  const center = (sel, fy) => p.evaluate(([sel, fy]) => { const e = document.querySelector(sel); if (!e) return null; const row = fy == null ? e : (e.closest('.opm-tld-b, .opm-dl-row, .opm-plan-r, .opm-tlc, .opm-step') || e); row.scrollIntoView({ block: fy == null ? 'nearest' : 'center' }); const r = e.getBoundingClientRect(), R = row.getBoundingClientRect(); return { x: r.left + r.width / 2, y: fy == null ? r.top + r.height / 2 : R.top + R.height * fy }; }, [sel, fy == null ? null : fy]);
   // Design 63：つなぐのは［📅 予定］のタブ。作業＝時間の線のカード（.opm-tlc）、予定＝右の列のチェックポイント（#opmDrawer .opm-dl-row）
   const stepSel = (re) => p.evaluate(src => { const re = new RegExp(src); const li = [...document.querySelectorAll('#opmModal .opm-tlc')].find(l => re.test(l.querySelector('.opm-tlc-l').textContent)); return li ? '#opmModal .opm-tlc[data-i="' + li.dataset.i + '"] .opm-tlc-l' : null; }, re.source);
   const planSel = (re) => p.evaluate(src => { const re = new RegExp(src); const b = [...document.querySelectorAll('#opmDrawer .opm-dl-row[data-dl]')].find(b => re.test(b.querySelector('.opm-dl-l').textContent)); return b ? '#opmDrawer .opm-dl-row[data-dl="' + b.dataset.dl + '"] .opm-dl-l' : null; }, re.source);
   const workSel = (re) => p.evaluate(src => { const re = new RegExp(src); const li = [...document.querySelectorAll('#opmModal .opm-step')].find(l => re.test(l.querySelector('.opm-step-l').textContent)); return li ? '#opmModal .opm-step[data-i="' + li.dataset.i + '"]' : null; }, re.source);
-  async function drag(from, to, peek) {
-    const a = await center(from), z = await center(to);
-    if (!a || !z) return null;
-    await p.mouse.move(a.x, a.y); await p.mouse.down();
+  // fy：0.25＝上半分・0.75＝下半分（作業 → ⛳：上＝前・下＝後／⛳ → 作業：上＝作業は後・下＝作業は前）
+  let shotN = 0;
+  async function drag(from, to, peek, fy) {
+    const a = await center(from); if (!a) return null;
+    await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(a.x + 4, a.y + 4); await p.mouse.move(a.x + 8, a.y + 8); await p.waitForTimeout(30);
+    const z = await center(to, fy);   // 押したとき（フォーカス）に中身が動くことがあるので、つかんでから測る
+    if (!z) { await p.mouse.up(); return null; }
     for (let k = 1; k <= 8; k++) { await p.mouse.move(a.x + (z.x - a.x) * k / 8, a.y + (z.y - a.y) * k / 8); await p.waitForTimeout(20); }
-    const seen = peek ? await p.evaluate(() => ({ tip: (document.querySelector('.opm-lk-tip') || {}).textContent || '', ghost: !!document.querySelector('.opm-lk-ghost'), tgt: !!document.querySelector('#opmModal .is-lk-tgt'), zone: !!document.querySelector('#opmModal .is-lk-zone') })) : null;
+    const seen = peek ? await p.evaluate(() => { const m = document.querySelector('.opm-lk-mark'), t = document.querySelector('#opmModal .is-lk-tgt'); return { tip: (document.querySelector('.opm-lk-tip') || {}).textContent || '', ghost: !!document.querySelector('.opm-lk-ghost'), tgt: !!t, zone: !!document.querySelector('#opmModal .is-lk-zone'), mark: m ? m.textContent : '', markTop: !!(m && m.classList.contains('is-top')), markAft: !!(m && m.classList.contains('is-aft')), markY: m ? m.getBoundingClientRect().top : null, tgtR: t ? (r => ({ top: r.top, bottom: r.bottom }))(t.getBoundingClientRect()) : null }; }) : null;
+    if (peek && process.env.SHOT) await p.screenshot({ path: process.env.SHOT.replace(/\.png$/, '') + '-' + (++shotN) + '.png' });
     await p.mouse.up(); await p.waitForTimeout(600);
     return seen;
   }
@@ -152,9 +157,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
   // ① 作業（⠿）→ 予定
   const ord00 = JSON.stringify(o.s.map(s => s.l));
-  let seen = await drag(await stepSel(/輸出通関/), await planSel(/CY カット/), true);
+  let seen = await drag(await stepSel(/輸出通関/), await planSel(/CY カット/), true, 0.25);
   ok('運んでいる間：影の札・落とす先の青い枠・予定の箱の点線が出る', seen && seen.ghost && seen.tgt && seen.zone, seen);
-  ok('落とす前に「CY カット につなぎます・期限も M/D」と教える', seen && /CY カット/.test(seen.tip) && /につなぎます/.test(seen.tip) && /期限/.test(seen.tip), seen);
+  ok('落とす前に「CY カット の前にします・期限も M/D」と教える', seen && /CY カット/.test(seen.tip) && /の前/.test(seen.tip) && /にします/.test(seen.tip) && /期限/.test(seen.tip), seen);
   o = await ops(p, 'B1');
   ok('作業 → 予定：落とすとつながり、作業の期限が予定の日付になる', stepOf(o, /輸出通関/).dk === cy.id && stepOf(o, /輸出通関/).due === d5, stepOf(o, /輸出通関/));
   ok('影の札・説明は片づく', await p.evaluate(() => !document.querySelector('.opm-lk-ghost') && !document.querySelector('.opm-lk-tip') && !document.body.classList.contains('opm-lk-dragging')));
@@ -167,7 +172,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('戻したら帯は消える', await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-lk-undo'); return !b || b.hidden; }));
 
   // ② 予定 → 作業（日付が未定の SI カット → 期限のない B/L）
-  seen = await drag(await planSel(/SI カット/), await stepSel(/B\/L/), true);
+  seen = await drag(await planSel(/SI カット/), await stepSel(/B\/L/), true, 0.75);
   ok('予定 → 作業：運んでいる間に作業の行が青く・説明が出る', seen && seen.tgt && /SI カット/.test(seen.tip), seen);
   o = await ops(p, 'B1');
   ok('予定 → 作業：落とすとつながる', stepOf(o, /B\/L/).dk === si.id, stepOf(o, /B\/L/));
@@ -177,7 +182,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const vgm = o.dl.find(d => d.k === 'vgm_cut');
   const vanSel = await stepSel(/バンニング/);
   ok('バンニングは CY カットとつながっている', !!vanSel && stepOf(o, /バンニング/).dk === cy.id, stepOf(o, /バンニング/));
-  seen = await drag(vanSel, await planSel(/VGM カット/), true);
+  seen = await drag(vanSel, await planSel(/VGM カット/), true, 0.25);
   ok('つなぎ替えのときは「いまの CY カットからつなぎ替えます」と教える', seen && /つなぎ替え/.test(seen.tip), seen);
   o = await ops(p, 'B1');
   ok('📅 の作業もつなげる・未定の予定に作業の期限が入る', stepOf(o, /バンニング/).dk === vgm.id && o.dl.find(d => d.id === vgm.id).d === d5, { s: stepOf(o, /バンニング/), vgm: o.dl.find(d => d.id === vgm.id) });
@@ -191,12 +196,46 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await drag((await workSel(/請求書/)) + ' .opm-grip', await workSel(/ブッキング確定/));
   const ord1 = (await ops(p, 'B1')).s.map(s => s.l);
   ok('⠿ を作業の中で動かすと、並べ替えになる（今までどおり）', ord1.indexOf('請求書の発行') < ord0.indexOf('請求書の発行') && !stepOf(await ops(p, 'B1'), /請求書/).dk, { ord0, ord1 });
+  // ⑥ 落とす位置で前／後（2026-12）
+  await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(400);
+  o = await ops(p, 'B1');
+  ok('予定 → 作業の下半分：作業は「前」（後の印は付かない）', stepOf(o, /B\/L/).dk === si.id && !stepOf(o, /B\/L/).dkp, stepOf(o, /B\/L/));
+  // 作業 → チェックポイントの下半分＝後
+  seen = await drag(await stepSel(/請求書/), await planSel(/ETD/), true, 0.75);
+  ok('下半分：説明が「ETD の後」・入る場所の線は下の端・紫', seen && /ETD.*の後/.test(seen.tip) && !seen.markTop && seen.markAft && /後/.test(seen.mark) && seen.markY > (seen.tgtR.top + seen.tgtR.bottom) / 2, seen);
+  ok('説明に「前にするには少し上へ」', seen && /「前」にするには、少し上へ/.test(seen.tip), seen && seen.tip);
+  o = await ops(p, 'B1');
+  const etd = o.dl.find(d => d.k === 'etd');
+  ok('下半分に落とすと「後」でつながる（期限はそろえない）', stepOf(o, /請求書/).dk === etd.id && stepOf(o, /請求書/).dkp === 'after' && !stepOf(o, /請求書/).due, stepOf(o, /請求書/));
+  ok('［元に戻す］の帯に「ETD の後にしました」', await p.evaluate(() => /ETD.*の後にしました/.test((document.querySelector('#opmModal .opm-lk-undo') || {}).textContent || '')));
+  ok('時間の線でも ETD の後ろに並ぶ', await p.evaluate(() => { const L = [...document.querySelectorAll('#opmModal .opm-tl .opm-tld, #opmModal .opm-tl .opm-tlc')]; const a = L.findIndex(e => e.classList.contains('opm-tld') && /ETD/.test(e.textContent)), b = L.findIndex(e => e.classList.contains('opm-tlc') && /請求書/.test(e.textContent)); return a >= 0 && b > a; }));
+  // 同じチェックポイントの上半分へ＝後 → 前に変える
+  seen = await drag(await stepSel(/請求書/), await planSel(/ETD/), true, 0.25);
+  ok('上半分：説明が「ETD の前」・「いまは後です。前に変えます」・線は上の端・青', seen && /ETD.*の前/.test(seen.tip) && /いまは「後」/.test(seen.tip) && seen.markTop && !seen.markAft && seen.markY < (seen.tgtR.top + seen.tgtR.bottom) / 2, seen);
+  o = await ops(p, 'B1');
+  ok('後 → 前に変わる', stepOf(o, /請求書/).dk === etd.id && !stepOf(o, /請求書/).dkp, stepOf(o, /請求書/));
+  // 同じ側にもう一度＝何もしない
+  seen = await drag(await stepSel(/請求書/), await planSel(/ETD/), true, 0.25);
+  ok('同じ側にもう一度：「もう ETD の前です」で変わらない', seen && /もう.*ETD.*の前/.test(seen.tip) && !stepOf(await ops(p, 'B1'), /請求書/).dkp, seen && seen.tip);
+  // 時間の線の ⛳（左）にも落とせる：下半分＝後
+  const tld = re => p.evaluate(src => { const re = new RegExp(src); const b = [...document.querySelectorAll('#opmModal .opm-tld')].find(b => re.test(b.querySelector('.opm-tld-l').textContent)); return b ? '#opmModal .opm-tld[data-dl="' + b.dataset.dl + '"] .opm-tld-b' : null; }, re.source);
+  seen = await drag(await stepSel(/本船出港/), await tld(/VGM カット/), true, 0.75);
+  ok('時間の線の ⛳ にも落とせる（説明・線が出る）', seen && seen.tgt && /VGM カット.*の後/.test(seen.tip) && /後/.test(seen.mark), seen);
+  o = await ops(p, 'B1');
+  ok('時間の線の ⛳ の下半分＝後でつながる', stepOf(o, /本船出港/).dk === vgm.id && stepOf(o, /本船出港/).dkp === 'after', stepOf(o, /本船出港/));
+  // 予定 → 作業の上半分＝作業は「後」
+  seen = await drag(await planSel(/CY オープン/), await stepSel(/ブッキング確定/), true, 0.25);
+  ok('予定 → 作業の上半分：線は作業の上の端・「作業は後」', seen && seen.markTop && /作業は「後」/.test(seen.mark) && /CY オープン.*の後/.test(seen.tip), seen);
+  o = await ops(p, 'B1');
+  ok('予定 → 作業の上半分：作業は「後」でつながる', stepOf(o, /ブッキング確定/).dkp === 'after' && stepOf(o, /ブッキング確定/).dk === o.dl.find(d => d.k === 'cy_open').id, stepOf(o, /ブッキング確定/));
+  ok('線・説明は片づく', await p.evaluate(() => !document.querySelector('.opm-lk-mark') && !document.querySelector('.opm-lk-tip')));
+
   // ⑤ Esc で取り消し
   await click(p, '#opmTabs [data-v="plan"]'); await p.waitForTimeout(400);
-  const a = await center(await planSel(/ETD/)), z = await center(await stepSel(/請求書/));
+  const a = await center(await planSel(/ETD/)), z = await center(await stepSel(/輸出通関/));
   await p.mouse.move(a.x, a.y); await p.mouse.down(); for (let k = 1; k <= 6; k++) { await p.mouse.move(a.x + (z.x - a.x) * k / 6, a.y + (z.y - a.y) * k / 6); await p.waitForTimeout(20); }
   await p.keyboard.press('Escape'); await p.mouse.up(); await p.waitForTimeout(400);
-  const escR = { dk: stepOf(await ops(p, 'B1'), /請求書/).dk || '', open: await p.evaluate(() => { const m = document.getElementById('opmModal'); return !!m && !m.hidden && getComputedStyle(m).display !== 'none'; }), ghost: await p.evaluate(() => !!document.querySelector('.opm-lk-ghost')) };
+  const escR = { dk: stepOf(await ops(p, 'B1'), /輸出通関/).dk || '', open: await p.evaluate(() => { const m = document.getElementById('opmModal'); return !!m && !m.hidden && getComputedStyle(m).display !== 'none'; }), ghost: await p.evaluate(() => !!document.querySelector('.opm-lk-ghost')) };
   ok('Esc を押すと取り消し（つながない・チェックリストは閉じない）', !escR.dk && escR.open && !escR.ghost, escR);
 
   ok('ページのエラーなし', errs.length === 0, errs);
