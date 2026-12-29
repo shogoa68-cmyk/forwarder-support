@@ -1,0 +1,27 @@
+/* 👀 同じ案件を開いている人の札（js/quote/ops-presence.js・ops-progress.js presPaint）
+   🤝 同じところを 2 人が直したときに選ぶ窓（ops-progress.js askConflicts・uiConfirm の中身）2026-12 */
+#opmModal .opm-peers { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; padding: 1px 10px 1px 3px; border-radius: 999px;
+  background: var(--ui-pri-lt); color: var(--ui-pri-dk); font-size: var(--text-xs); font-weight: 700; line-height: 1.6; }
+#opmModal .opm-peers[hidden] { display: none; }
+#opmModal .opm-peer-av { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--ui-pri); color: #fff; font-size: var(--text-xs); line-height: 1; }
+#opmModal .opm-peer-av + .opm-peer-av { margin-left: -8px; box-shadow: 0 0 0 2px var(--ui-pri-lt); }
+#opmModal .opm-peers-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ぶつかった所：項目ごとに［相手の値｜あなたの値］ */
+.omg-ask { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; max-height: 50vh; overflow: auto; }
+.omg-row { margin: 0; padding: 8px 10px 10px; border: 1px solid var(--ui-line); border-radius: var(--ui-r); min-width: 0; }
+.omg-row legend { padding: 0 4px; font-size: var(--text-sm); font-weight: 700; color: var(--ui-ink); }
+.omg-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.omg-opt { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px 8px 32px; position: relative; border: 1px solid var(--ui-line); border-radius: var(--ui-r);
+  cursor: pointer; transition: background-color var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-fast) var(--ui-ease); }
+.omg-opt input { position: absolute; left: 10px; top: 10px; margin: 0; }
+.omg-opt small { font-size: var(--text-xs); color: var(--ui-sub); }
+.omg-opt b { font-size: var(--text-base); overflow-wrap: anywhere; }
+.omg-opt:has(input:checked) { border-color: var(--ui-pri); background: var(--ui-pri-lt); }
+@media (max-width: 600px) {
+  .omg-row { grid-template-columns: minmax(0, 1fr); }
+  .omg-opt { min-height: 44px; }
+  #opmModal .opm-peers-t { max-width: 60vw; }
+}
+@media (prefers-reduced-motion: reduce) { .omg-opt { transition: none; } }

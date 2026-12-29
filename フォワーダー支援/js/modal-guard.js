@@ -144,6 +144,7 @@
   ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick'].forEach(t => window.addEventListener(t, onSideButton, true));
   // ⑤ 入力中の窓があるまま、ページを離れる（戻る・再読み込み・タブを閉じる・トラックパッドを横に払う）ときは、ブラウザの確認を出す
   window.addEventListener('beforeunload', e => {
+    if (window.__fwdLoggingOut) return;   // ログアウトの読み直し（logout-clean.js）は止めない
     prune();
     if (openOverlays().some(ov => !excluded(ov) && isDirty(ov))) { e.preventDefault(); e.returnValue = ''; }
   });

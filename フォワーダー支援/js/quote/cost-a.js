@@ -411,23 +411,35 @@
     const picked = new Set(rows);
     document.querySelectorAll('#tableBody tr.ca-row').forEach(tr => { const v = picked.has(tr); if (tr.classList.contains('ca-picked') !== v) tr.classList.toggle('ca-picked', v); });
   }
+  // 選んだ行のチェックをすべて外す（［✕ 選択を外す］と、まとめての処理が終わったあと）
+  function clearSel() {
+    if (typeof window.clearRowSelection === 'function') window.clearRowSelection();
+    else selected().forEach(tr => { const c = tr.querySelector('.row-select-chk'); if (c) { c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); } });
+    syncSel();
+  }
+  window.caClearSel = clearSel;
+  // まとめての処理が終わったら、チェックを外す（2026-12・ユーザーの依頼「処理完了を契機にチェックは外してほしい」）
+  //   残したままだと、次の操作でうっかり同じ行にもう一度効いてしまうため。保持・コピー（行は変わらない）・やめたときは外さない
+  const doneSel = () => setTimeout(clearSel, 80);
   function selAction(k, btn) {
     const rows = selected();
-    if (k === 'clear') { if (typeof window.clearRowSelection === 'function') window.clearRowSelection(); else rows.forEach(tr => { const c = tr.querySelector('.row-select-chk'); if (c) { c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); } }); syncSel(); return; }
+    if (k === 'clear') { clearSel(); return; }
     if (!rows.length) return;
     if (k === 'dup') { if (typeof window.copySelectedRows === 'function') window.copySelectedRows('below'); }
     else if (k === 'del') { if (typeof window.deleteSelectedRows === 'function') window.deleteSelectedRows(); }
-    else if (k === 'hide') { rows.forEach(tr => { if (!tr.classList.contains('row-hidden-quote')) tr.querySelector('.row-hidequote-btn')?.click(); }); }
+    else if (k === 'hide') { rows.forEach(tr => { if (!tr.classList.contains('row-hidden-quote')) tr.querySelector('.row-hidequote-btn')?.click(); }); doneSel(); return; }
     else if (k === 'done') {   // 選んだ行をまとめて入力完了（2026-12・1 行ずつ 5〜8 回押していたため）
       let n = 0; rows.forEach(tr => { if (tr.dataset.done !== '1') { const b = tr.querySelector('.row-done-btn'); if (b) { b.click(); n++; } } });
       if (typeof window.quoteShowToast === 'function') window.quoteShowToast(n ? n + ' 行を入力完了にしました' : '選んだ行はもう入力完了です', 'success', 2200);
+      doneSel(); return;
     }
     else if (k === 'qty') {
       const v = prompt('選んだ ' + rows.length + ' 行の数量を入れてください', '');
       if (v == null || v.trim() === '' || isNaN(+v)) return;
       rows.forEach(tr => { const e = tr.querySelector('input[data-field="pq"]'); if (e) { e.value = v.trim(); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } });
       if (typeof window.quoteShowToast === 'function') window.quoteShowToast(rows.length + ' 行の数量を ' + v.trim() + ' にしました', 'success', 2200);
-    } else if (k === 'merge') { if (rows.length >= 2 && typeof window.mergeSelectedRowsFromToolbar === 'function') window.mergeSelectedRowsFromToolbar(); }
+      doneSel(); return;
+    } else if (k === 'merge') { if (rows.length >= 2 && typeof window.mergeSelectedRowsFromToolbar === 'function') { window.mergeSelectedRowsFromToolbar(); doneSel(); return; } }
     else if (k === 'more') openSelMore(btn, rows);
     else if (k === 'move') openMove(btn);
     else if (k === 'pat') openPat(btn, rows);
@@ -516,12 +528,12 @@
     const sel = $(selId); if (!sel || typeof window[apply] !== 'function') return;
     const opts = [...sel.options].filter(o => o.value && o.value !== '__none__');
     if (!opts.length) { if (typeof window.quoteShowToast === 'function') window.quoteShowToast('選べる項目がありません', 'warn'); return; }
-    listMenu(anchor, [[title, () => {}, ' '], '-'].concat(opts.map(o => [o.textContent.trim(), () => { sel.value = o.value; window[apply](sel); setTimeout(syncSel, 80); }])));
+    listMenu(anchor, [[title, () => {}, ' '], '-'].concat(opts.map(o => [o.textContent.trim(), () => { sel.value = o.value; window[apply](sel); doneSel(); }])));
   }
   function askBulk(anchor, inputId, apply, o) {
     askText(anchor, o, v => {
       const b = $(inputId); if (!b || typeof window[apply] !== 'function') return;
-      b.value = v; window[apply](); setTimeout(syncSel, 80);
+      b.value = v; window[apply](); if (b.value === '') doneSel(); else setTimeout(syncSel, 80);   // 入れた値が消えた＝処理できた（数字でないなどで断られたときは選択を残す）
     });
   }
   function openSelMore(anchor, rows) {
@@ -545,7 +557,7 @@
     askText(anchor, { title: '移す先のサブコン', list: 'svSuggestions', placeholder: 'サブコン名（候補から選べます）', ok: '移す' }, v => {
       const b = $('bulkSubconSet');
       if (!b || typeof window.applyBulkSubcon !== 'function') return;
-      b.value = v; window.applyBulkSubcon(); setTimeout(syncSel, 80);
+      b.value = v; window.applyBulkSubcon(); if (b.value === '') doneSel(); else setTimeout(syncSel, 80);
     });
   }
   // 選んだ行にパターンを付ける（既存の一括設定 applyBulkPattern と同じ処理・空にするとパターンなし）
@@ -554,7 +566,7 @@
     askText(anchor, { title: '選んだ ' + rows.length + ' 行のパターン', list: 'ptSuggestions', placeholder: '例）FCL案', value: cur.length === 1 ? cur[0] : '', note: '空にすると「パターンなし」に戻します', ok: '付ける' }, v => {
       const b = $('bulkPatternSet');
       if (!b || typeof window.applyBulkPattern !== 'function') return;
-      b.value = v; window.applyBulkPattern(); setTimeout(syncSel, 80);
+      b.value = v; window.applyBulkPattern(); doneSel();   // 空＝パターンを外す、も処理の 1 つ
     });
   }
 

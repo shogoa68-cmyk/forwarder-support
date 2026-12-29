@@ -109,6 +109,7 @@
 <link rel="stylesheet" href="css/ops-mail-editor.css">
 <link rel="stylesheet" href="css/ops-outlook.css">
 <link rel="stylesheet" href="css/ops-replying.css">
+<link rel="stylesheet" href="css/ops-presence.css"><!-- 👀 同じ案件を開いている人・🤝 ぶつかった所を選ぶ窓（ops-presence.js・ops-progress.js） -->
 <link rel="stylesheet" href="css/ops-call.css">
 <link rel="stylesheet" href="css/ops-labels.css">
 <link rel="stylesheet" href="css/ops-docs.css">
@@ -151,12 +152,12 @@
 <link rel="stylesheet" href="css/close-x.css">
 <link rel="stylesheet" href="css/file-drop.css">
 <link rel="stylesheet" href="css/ui-kit.css">
-<link rel="stylesheet" href="css/case-link.css">
 <link rel="stylesheet" href="css/ui-apply.css">
 <link rel="stylesheet" href="css/ui-apply-2.css">
 <link rel="stylesheet" href="css/ui-motion.css">
 <link rel="stylesheet" href="css/nav-simplify.css">
 <link rel="stylesheet" href="css/info-tip.css">
+<link rel="stylesheet" href="css/ops-test.css"><!-- 🧪 テスト運用の札・レポート（js/quote/ops-test.js） -->
 <link rel="stylesheet" href="css/ops-63.css"><!-- Design 63：進行管理を 1 つの案件画面に（ops-progress.js） -->
 <script>
 /* テーマ切替の早期適用（画面の描画前に実行して、ちらつきを防ぐ）。設定は js/tweaks.js のパネル「デザイン」で変更。
@@ -5236,6 +5237,7 @@
 <script src="js/quote/select-mode.js"></script>
 <script src="js/quote/cloud-config.js"></script>
 <script src="js/quote/cloud.js"></script>
+<script src="js/logout-clean.js"></script>
 <script src="js/quote/quote-week.js"></script>
 <script src="js/quote/dash-top.js"></script>
 <script src="js/quote/help-req.js"></script>
@@ -5408,6 +5410,8 @@
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-labels.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-docs.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/doc-check.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-merge.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-presence.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-progress.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-sched-rel.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-transit.js"></script>
@@ -5420,6 +5424,7 @@
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-mail.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-urgent.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-rally.js"></script>
+<script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-test.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-newmail.js"></script>
 <script type="text/plain" data-lazy="ops" data-tabs="ops" data-src="js/quote/ops-import.js"></script>
 <script type="text/plain" data-lazy="country" data-tabs="countryrules,filing" data-src="data/country-rules.js"></script>

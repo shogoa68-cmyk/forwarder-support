@@ -7,7 +7,7 @@ level: 初級
 open: tab-quote-make
 covers: 
 watch: js/quote/row.js, js/quote/cost-a.js, js/quote/group-header-b.js, js/quote/subcon-insert.js, js/quote/mobile-cost.js, js/quote/mobile-sheet.js, js/quote/bulk-valid.js, js/quote/dest-subcon.js, js/quote/ctn-link.js
-updated: 2026-12-21
+updated: 2026-12-28
 ---
 ④ 費用では、料金を **サブコン（協力会社）ごとのまとまり** に分けて入れます。
 

@@ -1607,6 +1607,114 @@ function cleanImgRead(raw: unknown): { t: string; s: string; k: string } | null 
   const k = ['text', 'table', 'photo', 'logo', 'other'].includes(String(o.kind)) ? String(o.kind) : 'other';
   return t || s ? { t, s, k } : null;
 }
+
+// ============================================================
+// 🎨 届いたメールの文字飾り（太字・色・表）を残す（2026-12・ユーザーの依頼「Outlook に貼る引用で文字飾りを維持」）
+//   本文は今までどおり文字だけ（ops_chat.body）。書式つきの版は別の表 ops_mail_html に 1 通 1 行で置く。
+//   ※ ops_chat に列を足すと、チャットの読み込み・Realtime（届いた行を全員に配る）で毎回いっしょに流れて通信量が増えるため、別の表にする。
+//   画面が読むのは［✉ Outlook で返信］の窓を開いたときの、その引用に入れる数通だけ。
+//   残すのは「返事の部分」だけ（前のメールの引用より前）。引用の始まりが HTML の中で見つからないときは残さない（文字だけの引用になる）。
+//   危ない書き込み（スクリプト・画像・外へのリンク以外の属性など）は、送るときと同じ決まり（sanitizeHtml）で取り除く。
+// ============================================================
+const HTML_RAW_MAX = 600000;     // 読む元の HTML の長さ（これより後ろは見ない）
+const HTML_KEEP_MAX = 100000;    // 残す書式つきの版の長さの上限（文字）。超えたら残さない
+const H_TAGS = ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'sub', 'sup', 'br', 'p', 'div', 'span', 'font', 'ul', 'ol', 'li', 'a', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'hr', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'colgroup', 'col', 'pre', 'code'];
+const H_VOID = ['br', 'hr', 'col'];
+const H_DROP_BLOCK = ['script', 'style', 'head', 'title', 'iframe', 'object', 'noscript', 'template', 'svg', 'math', 'textarea', 'select', 'xml', 'frameset', 'video', 'audio', 'canvas', 'button'];
+const H_CSS = ['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'font-family', 'text-decoration', 'text-align', 'vertical-align', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-collapse', 'padding', 'padding-left', 'margin-left', 'width', 'white-space'];
+const cssValOk = (v: string) => /^[#a-z0-9 .,%()'"\-_\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]*$/i.test(v) && !/url\s*\(|expression|javascript|@import|\\/i.test(v);
+function cleanCss(s: unknown): string {
+  return String(s == null ? '' : s).split(';').map((d) => {
+    const i = d.indexOf(':'); if (i < 0) return '';
+    const k = d.slice(0, i).trim().toLowerCase(), v = d.slice(i + 1).trim().replace(/\s*!important$/i, '');
+    return H_CSS.includes(k) && v && v.length <= 120 && cssValOk(v) ? k + ':' + v : '';
+  }).filter(Boolean).join(';');
+}
+const hrefSafe = (h: unknown) => /^(https?:\/\/|mailto:)[^\s"'<>]+$/i.test(String(h == null ? '' : h).trim());
+const attrEsc = (v: string) => v.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function attrsOf(s: string): Record<string, string> {
+  const o: Record<string, string> = {};
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) { const k = m[1].toLowerCase(); if (!(k in o)) o[k] = m[2] ?? m[3] ?? m[4] ?? ''; }
+  return o;
+}
+function tagOut(t: string, a: Record<string, string>): string {
+  const out: string[] = [];
+  let st = cleanCss(a.style);
+  if (t === 'a' && hrefSafe(a.href)) out.push('href="' + attrEsc(a.href.trim()) + '"', 'target="_blank"', 'rel="noopener"');
+  if (t === 'font') { if (/^[1-7]$/.test(a.size || '')) out.push('size="' + a.size + '"'); if (/^#?[a-z0-9]{3,20}$/i.test(a.color || '')) out.push('color="' + a.color + '"'); }
+  if (t === 'td' || t === 'th') ['colspan', 'rowspan'].forEach((k) => { if (/^\d{1,2}$/.test(a[k] || '')) out.push(k + '="' + a[k] + '"'); });
+  if (['td', 'th', 'p', 'div', 'h1', 'h2', 'h3', 'h4'].includes(t) && ['left', 'center', 'right'].includes((a.align || '').toLowerCase())) out.push('align="' + a.align.toLowerCase() + '"');
+  if (t === 'table' && !/border-collapse/.test(st)) st = (st ? st + ';' : '') + 'border-collapse:collapse';
+  if ((t === 'td' || t === 'th') && !/border/.test(st)) st = (st ? st + ';' : '') + 'border:1px solid #98a2b3;padding:2px 6px';
+  if (st) out.unshift('style="' + attrEsc(st) + '"');
+  return '<' + t + (out.length ? ' ' + out.join(' ') : '') + '>';
+}
+function sanitizeHtml(html: unknown): string {
+  let s = String(html == null ? '' : html).slice(0, HTML_RAW_MAX);
+  s = s.replace(/<!--[\s\S]*?(-->|$)/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+  const out: string[] = [], stack: string[] = [];
+  const re = /<\/?([a-zA-Z][a-zA-Z0-9:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|<[!?][^>]*>/g;
+  let last = 0, m: RegExpExecArray | null;
+  const text = (x: string) => x.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  while ((m = re.exec(s))) {
+    out.push(text(s.slice(last, m.index)));
+    last = re.lastIndex;
+    if (!m[1]) continue;   // <!DOCTYPE> など
+    const t = m[1].toLowerCase(), close = m[0][1] === '/';
+    if (H_DROP_BLOCK.includes(t)) {   // 中身ごと外す（閉じタグまで。無ければ最後まで）
+      if (close) continue;
+      const end = new RegExp('<\\/' + t + '\\s*>', 'ig'); end.lastIndex = re.lastIndex;
+      const e = end.exec(s); last = re.lastIndex = e ? end.lastIndex : s.length;
+      continue;
+    }
+    if (!H_TAGS.includes(t)) continue;   // 知らないタグは外す（中の文字は残す）
+    if (close) {
+      if (H_VOID.includes(t)) continue;
+      const i = stack.lastIndexOf(t); if (i < 0) continue;
+      while (stack.length > i) out.push('</' + stack.pop() + '>');
+      continue;
+    }
+    out.push(tagOut(t, attrsOf(m[2] || '')));
+    if (!H_VOID.includes(t)) { if (stack.length >= 60) { out.pop(); continue; } stack.push(t); }
+  }
+  out.push(text(s.slice(last)));
+  while (stack.length) out.push('</' + stack.pop() + '>');
+  return out.join('');
+}
+
+// 引用（前のメール）が始まる所：Outlook（デスクトップ・Web）・Gmail・Apple・Yahoo・Thunderbird・「-----Original Message-----」
+const HTML_Q_MARKS: RegExp[] = [
+  /<[a-z]+[^>]*\bid\s*=\s*["']?(divRplyFwdMsg|appendonsend|mail-editor-reference-message-container)\b/i,
+  /<[a-z]+[^>]*\bclass\s*=\s*["'][^"']*\b(gmail_quote|gmail_attr|yahoo_quoted|moz-cite-prefix|OutlookMessageHeader)\b/i,
+  /<blockquote[^>]*\btype\s*=\s*["']?cite/i,
+  /<div[^>]*style\s*=\s*["'][^"']*border-top\s*:\s*solid\s+#(e1e1e1|b5c4df)/i,
+  /-{2,}\s*(original message|forwarded message|元のメッセージ|転送されたメッセージ|転送メッセージ)\s*-{2,}/i,
+];
+// 返す：残す書式つきの版（'' ＝残さない）。text＝本文の文字（splitQuoted の前の全部）
+function mailBodyHtml(html: unknown, text?: unknown): string {
+  const raw = String(html == null ? '' : html).slice(0, HTML_RAW_MAX);
+  if (!raw.trim() || !/<[a-z]/i.test(raw)) return '';
+  const hasQ = !!splitQuoted(text == null || !String(text).trim() ? htmlToText(raw) : text).quoted;
+  const bodyAt = raw.search(/<body\b/i);
+  let cut = -1;
+  for (const re of HTML_Q_MARKS) {
+    const m = re.exec(raw.slice(Math.max(0, bodyAt)));
+    if (!m) continue;
+    let i = m.index + Math.max(0, bodyAt);
+    if (raw[i] !== '<') { const lt = raw.lastIndexOf('<', i); if (lt >= 0) i = lt; }
+    if (cut < 0 || i < cut) cut = i;
+  }
+  if (hasQ && cut < 0) return '';            // 引用があるのに区切りが分からない → 引用ごと残すと二重になるため残さない
+  const part = cut >= 0 ? raw.slice(0, cut) : raw;
+  const out = sanitizeHtml(part).replace(/(<br>\s*|<div>\s*<\/div>\s*|<p>\s*<\/p>\s*|&nbsp;\s*)+$/i, '').trim();
+  if (!out || out.length > HTML_KEEP_MAX) return '';
+  if (!htmlToText(out).replace(/\s+/g, '')) return '';   // 文字が無い（画像だけなど）
+  // 文字飾りが何も無い（ただの文字・段落だけ）なら残さない（文字の版と同じになるため）
+  if (!/<(b|strong|i|em|u|s|strike|del|font|table|ul|ol|h[1-4]|blockquote|pre|a)\b|style="/i.test(out)) return '';
+  return out;
+}
 // ======== logic.ts ここまで ========
 import PostalMime from 'npm:postal-mime@2';
 import Anthropic from 'npm:@anthropic-ai/sdk';
@@ -1883,11 +1991,18 @@ async function mailBudget(by: string): Promise<OverBudget | null> {
   return ob;
 }
 // 使った量を表 ai_usage_log に 1 行（失敗しても止めない）
-async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSummary' | 'mailAsk', result: string, by: string) {
+async function logMailUsage(r: any, model: string, action: 'mailAi' | 'mailSummary' | 'mailAsk', result: string, by: string, target?: string) {
   try {
-    const { error } = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, action, result, by));
+    // 🧪 どの案件の分か（ai_usage_log.target・docs/sql/ops-test-run.sql）。列がまだ無いときは名札なしで入れ直す
+    const tg = typeof target === 'string' && target ? target.slice(0, 200) : null;
+    const ins = async (row: any) => {
+      let res = await admin.from('ai_usage_log').insert(tg ? { ...row, target: tg } : row);
+      if (res.error && tg && /target/i.test(String(res.error.message || ''))) res = await admin.from('ai_usage_log').insert(row);
+      return res;
+    };
+    const { error } = await ins(mailUsageRow(r, model, action, result, by));
     // 💬 mailAsk は表の決まり（ai_usage_log_action_check）に足す SQL がまだのときは通らない → 「案件のまとめ」として数える（上限から漏らさない）
-    if (error && action === 'mailAsk') { const r2 = await admin.from('ai_usage_log').insert(mailUsageRow(r, model, 'mailSummary', 'ask_' + result, by)); return !r2.error; }
+    if (error && action === 'mailAsk') { const r2 = await ins(mailUsageRow(r, model, 'mailSummary', 'ask_' + result, by)); return !r2.error; }
     return !error;
   } catch (_e) { return false; }
 }
@@ -2000,7 +2115,7 @@ async function aiRead(job: { id: string; target: string; row: any; fromTeam: boo
     const ai = res ? { v: 1, at: new Date().toISOString(), ...res } : { v: 1, at: new Date().toISOString(), err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
     const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
     const u = r.usage || {};
-    const logged = await logMailUsage(r, st0.model, 'mailAi', (ai as any).err || 'ok', 'auto');
+    const logged = await logMailUsage(r, st0.model, 'mailAi', (ai as any).err || 'ok', 'auto', job.target);
     log({ event: 'mail_ai', fam: fam ? fam.ns.length : 0, logged, dls: ai.dls.length, steps: ai.steps.length, tsk: ((ai as any).tsk || []).length, chg: ((ai as any).chg || []).length, err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
     return 'ok';
   } catch (e) { if (aiHitLimit(e, 'mail_ai')) return 'limit'; log({ event: 'mail_ai_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); return 'err'; }
@@ -2032,7 +2147,7 @@ async function quoteRead(job: { id: string; target: string; row: any; fromTeam: 
     : { v: 1, at: now, kind: 'quote', err: r.stop_reason === 'refusal' ? 'refused' : 'bad_output', sum: '', dls: [], steps: [] };
   const { error } = await admin.from('ops_chat').update({ ai }).eq('id', job.id);
   const u = r.usage || {};
-  const logged = await logMailUsage(r, model, 'mailAi', (ai as any).err || 'ok', 'auto');
+  const logged = await logMailUsage(r, model, 'mailAi', (ai as any).err || 'ok', 'auto', job.target);
   log({ event: 'mail_ai_quote', logged, n: res ? quoteMailCount(res.q) : 0, price: !!(res && res.price), err: (ai as any).err || '', tin: u.input_tokens || 0, tout: u.output_tokens || 0, saved: !error });
   return 'ok';
 }
@@ -2068,7 +2183,7 @@ async function caseSummary(target: string, by: string): Promise<{ r: string; sum
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
     const res = cleanSummary(parsed);
     const u = r.usage || {};
-    const logged = await logMailUsage(r, st0.model, 'mailSummary', res ? 'ok' : 'bad_output', by);
+    const logged = await logMailUsage(r, st0.model, 'mailSummary', res ? 'ok' : 'bad_output', by, target);
     log({ event: 'mail_summary', logged, ok: !!res, n: inp.n, by: by === 'auto' ? 'auto' : 'button', tin: u.input_tokens || 0, tout: u.output_tokens || 0 });
     if (!res) return { r: 'err' };
     const summary: Record<string, unknown> = { v: 1, at: new Date().toISOString(), n: inp.n, by, ...res };
@@ -2131,7 +2246,7 @@ async function imgReadRequest(input: any, me: string, cj: (b: unknown, s?: numbe
     const out = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
     const res = r.stop_reason === 'refusal' ? null : cleanImgRead(parsed);
-    const logged = await logMailUsage(r, model, 'mailAi', res ? 'ok' : 'bad_output', me);
+    const logged = await logMailUsage(r, model, 'mailAi', res ? 'ok' : 'bad_output', me, row.target);
     log({ event: 'mail_img_read', ok: !!res, logged, bytes: bytes.byteLength });   // 量だけ（中身・人は書かない）
     if (!res) return cj({ ok: false, error: 'bad_output', message: r.stop_reason === 'refusal' ? 'この画像は読み取れませんでした（AI が断りました）' : '読み取りの結果の形が正しくありませんでした。もう一度お試しください' }, 502);
     const ocr = { ...res, at: new Date().toISOString(), by: me };
@@ -2186,7 +2301,7 @@ async function askRequest(input: any, me: string, cj: (b: unknown, s?: number) =
     let parsed: unknown = null; try { parsed = JSON.parse(out); } catch (_e) { /* 形が違う */ }
     const res = r.stop_reason === 'refusal' ? null : cleanAsk(parsed, inp.ids);
     const u = r.usage || {};
-    const logged = await logMailUsage(r, st0.model, 'mailAsk', res ? 'ok' : 'bad_output', me);
+    const logged = await logMailUsage(r, st0.model, 'mailAsk', res ? 'ok' : 'bad_output', me, target);
     log({ event: 'mail_ask', logged, ok: !!res, n: inp.n, tin: u.input_tokens || 0, tout: u.output_tokens || 0 });   // 量だけ（質問・答えは書かない）
     if (!res) return cj({ ok: false, error: 'bad_output', message: '答えを作れませんでした。言い方を変えてもう一度お試しください' }, 502);
     return cj({ ok: true, ...res, n: inp.n, at: new Date().toISOString() });
@@ -2333,6 +2448,16 @@ Deno.serve(async (req: Request) => {
     }
     results.push({ target: box.target, files: files.length, known });
     const insId = ins && (ins as any[])[0] && (ins as any[])[0].id;
+    // 🎨 文字飾りのある返事の部分を別の表に残す（Outlook に貼る引用で使う・2026-12。表がまだ無い間・失敗しても受け取りは止めない）
+    if (insId) {
+      try {
+        const bh = mailBodyHtml(parsed.html, parsed.text);
+        if (bh) {
+          const { error: he } = await admin.from('ops_mail_html').insert({ chat_id: insId, html: bh });
+          log({ event: 'mail_html', n: bh.length, ok: !he, why: he ? String(he.code || he.message || '').slice(0, 60) : undefined });
+        }
+      } catch (e) { log({ event: 'mail_html_failed', message: String((e as Error)?.message ?? e).slice(0, 200) }); }
+    }
     if (insId && box.ai_off) {   // 🔒 この案件は AI に読ませない（印だけ書く）
       await admin.from('ops_chat').update({ ai: { v: 1, at: nowIso, skip: 'off', sum: '', dls: [], steps: [] } }).eq('id', insId);
       log({ event: 'mail_ai_skip', why: 'off' });

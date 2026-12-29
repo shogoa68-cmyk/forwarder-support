@@ -181,6 +181,7 @@
       '<div class="omc-hmenu"><div class="omc-tabs" id="omcTabs" role="tablist" hidden></div><div class="omc-cfgw" id="omcCfg"></div></div>' +
       '<button type="button" class="omc-hb omc-hb-addr" data-omc="hpop" aria-label="この案件のアドレス" title="この案件のアドレス">✉</button>' +
       '<button type="button" class="omc-hb omc-hb-menu" data-omc="hmenu" aria-label="履歴と設定" title="履歴と設定">⋯</button>' +
+      '<button type="button" class="omc-hb omc-hb-big" id="omcBigBtn" data-omc="big" aria-pressed="false" title="メールの画面を大きく表示します（もう一度押すか Esc で戻ります）">⤢ 大きく表示</button>' +   // ⤢ 大きく表示（2026-12・パソコンだけ）
       '<button type="button" class="omc-x omc-hb" data-omc="close" aria-label="閉じる">✕</button></div>' +
       '<div class="omc-from" id="omcFrom" hidden></div>' +   // ✉ 新着・🔥 急ぎから開いたときの［‹ 一覧へ］［次の新着 ›］（2026-12・paintFrom）
       // 📖 一覧と読む欄（2026-12・ユーザーの選択「案B 一覧と読む欄に分ける」＝Outlook と同じ形）：
@@ -216,6 +217,7 @@
     ov.addEventListener('input', e => {
       if (e.target && e.target.dataset && e.target.dataset.sumf) { sumEditInput(e.target); return; }
       if (e.target && e.target.id === 'omcAskQ') { askSt().q = e.target.value; return; }
+      if (e.target && e.target.matches && e.target.matches('[data-sumpick]')) { S.sumPick = { k: S.sumAdd, id: e.target.value }; return; }
       if (e.target && (e.target.id === 'omcRegCo' || e.target.id === 'omcRegN')) { keepRegName(); return; }
       if (e.target && e.target.id === 'omcPickQ') { const q = e.target.value; clearTimeout(pickTimer); pickTimer = setTimeout(() => pickSearch(q), 300); return; }
       const t = e.target, ds = t && t.dataset ? t.dataset : {};
@@ -260,6 +262,9 @@
   // 閉じる（Esc）はチェックリストより先に（window の捕捉の段で受けて、下へ流さない）
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !$('omcModal') || $('omcModal').hidden || document.querySelector('.confirm-overlay')) return;
+    // ⤢ 大きく表示のときの Esc は、まず元の大きさに戻す（書く欄の中・書く欄を広げているときは書く欄のほうを先に）
+    { const cp0 = $('omcComp'), inComp = S.comp && cp0 && !cp0.hidden && (cp0.contains(document.activeElement) || S.compMax);
+      if (bigOn() && !inComp) { e.stopPropagation(); e.preventDefault(); setBig(false); return; } }
     // 案件の画面のタブの中：書く欄の Esc だけここで受け、ほかは案件の画面（戻る）へ流す
     if (isDock()) { const cp0 = $('omcComp'); if (!(S.comp && cp0 && !cp0.hidden && (cp0.contains(document.activeElement) || S.compMax))) return; }
     e.stopPropagation(); e.preventDefault();
@@ -278,6 +283,23 @@
   // Design 63：進行管理の案件は、案件の画面の［💬 メール・チャット］タブの中に出す（opt.dock＝入れる箱）。
   //   それ以外（受注前の見積など）は今までどおりの窓。進行管理の側で引き受けたら（window.opsCaseChat が true）ここでは開かない
   const isDock = () => !!($('omcModal') && $('omcModal').classList.contains('is-dock'));
+  // ⤢ 大きく表示（2026-12・ユーザーの依頼「メールの確認画面を大きく表示させたい」）：一覧と読む欄の箱ごと画面いっぱいに広げる。
+  //   パソコンだけ（狭い画面はもともと 1 通ずつ全体に出す）。最後に選んだ形をこの端末に覚える（localStorage fwd.omcBig）
+  const BIG_KEY = 'fwd.omcBig';
+  S.big = (() => { try { return localStorage.getItem(BIG_KEY) === '1'; } catch (e) { return false; } })();
+  const bigOn = () => !!(S.big && $('omcModal') && !$('omcModal').hidden && !onePane());
+  function paintBig() {
+    const ov = $('omcModal'); if (!ov) return;
+    const on = bigOn(), box = ov.querySelector('.omc-box'), b = $('omcBigBtn');
+    if (box) box.classList.toggle('is-big', on);
+    document.documentElement.classList.toggle('omc-big', on);
+    if (b) { b.textContent = on ? '⤡ 元に戻す' : '⤢ 大きく表示'; b.setAttribute('aria-pressed', String(on)); b.title = on ? '元の大きさに戻します（Esc でも戻ります）' : 'メールの画面を大きく表示します（もう一度押すか Esc で戻ります）'; }
+  }
+  function setBig(v) {
+    S.big = !!v;
+    try { localStorage.setItem(BIG_KEY, S.big ? '1' : '0'); } catch (e) { /* 何もしない */ }
+    paintBig();
+  }
   async function open(target, title, opt) {
     if (!(opt && (opt.dock || opt.noCase)) && typeof window.opsCaseChat === 'function' && window.opsCaseChat(target, title, opt)) return;
     const big = document.getElementById('cccModal'); if (big) { const x = big.querySelector('.ccc-modal-close'); if (x) x.click(); else big.remove(); }   // 申し送りの拡大表示から開いたときは、それを閉じる（重なって隠れないように）
@@ -292,7 +314,7 @@
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) { if (S.target === target) { clearTimeout(draftTimer); draftStore(S.comp); } attDiscard(S.comp); }   // 同じ案件を開き直すときも書きかけは残す（Design 63・タブの中で読み直す）
     if (S.draft) attDiscard(S.draft);
-    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: opt && opt.tab === 'docs' ? 'docs' : 'chat', hist: [], histMissing: false, docQ: null, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: opt && (opt.tab === 'docs' || opt.tab === 'sum') ? opt.tab : 'chat', sumAdd: '', sumDone: {}, hist: [], histMissing: false, docQ: null, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
     $('omcSub').textContent = title || '';
     refHead(target);
     { const cb = $('omcCase'), q = !(typeof window.opsTargetGoesOps === 'function' ? window.opsTargetGoesOps(target) : /^j:/.test(String(target || ''))), ok = typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(String(target || ''));
@@ -334,6 +356,7 @@
     S.from = ''; paintFrom();
     if (isDock()) { $('omcModal').classList.remove('is-dock'); document.body.appendChild($('omcModal')); }   // 案件の画面のタブから外す
     document.documentElement.classList.remove('omc-lock');
+    paintBig();   // 閉じたら大きく表示の覆いも外す（覚えた形は次に開いたとき使う）
     if (S.comp) { clearTimeout(draftTimer); draftStore(S.comp); attDiscard(S.comp); S.comp = null; }   // 送らずに閉じたら、置いたファイルを消す（書いた文はこの端末に残す＝次に開くと戻る）
     S.compMax = false;
     if (S.draft) { attDiscard(S.draft); S.draft = null; }
@@ -1455,24 +1478,71 @@
   //   返信元と同じ会社の人だけがかかわるもの（関数 ops-mail-send の historyAll と同じ決まり）を新しい順に。
   //   文字はアプリの中で作るだけ（サーバーには送らない・通信なし）。戻り値 { html, text, n（入れたメールの数） }
   const OL_FREE = ['gmail.com', 'googlemail.com', 'yahoo.co.jp', 'yahoo.com', 'outlook.com', 'outlook.jp', 'hotmail.com', 'hotmail.co.jp', 'live.com', 'live.jp', 'msn.com', 'icloud.com', 'me.com', 'mac.com', 'aol.com', 'qq.com', '163.com', '126.com', 'naver.com', 'docomo.ne.jp', 'ezweb.ne.jp', 'au.com', 'softbank.ne.jp', 'i.softbank.jp'];
-  const OL_QMAX = 200000, OL_HMAX = 30;
-  function olQuote(m, lang) {
-    if (!m) return null;
-    const en = lang === 'en', d = domain(), mine = olMine(), own = window.__opsOwnMail || {};
+  // 📜 長いラリー（2026-12・ユーザーの選択「新しい 5 通は全文・前は 1 行の要点」＝アプリの返信（関数 ops-mail-send の buildDigest）と同じ）
+  //   返信元＋前の OL_FULL 通は全文、それより前は 1 通 1 行の要点（AI の要点 ai.sum、無ければ本文のはじめの 1 行）を古い順に OL_DIG 通まで。
+  //   機密の印のあるメール・AI に読ませない設定のメールは要点に並べない。
+  // 🎨 文字飾り（2026-12）：届いたメールは受け口が「返事の部分」の書式つきの版を表 ops_mail_html に置く。窓を開いたときに入れる数通だけ読み（olHtmlLoad）、
+  //   あれば文字の代わりに使う（無い・古い・読めないときは今までどおり文字）。
+  const OL_QMAX = 200000, OL_FULL = 5, OL_DIG = 40;
+  const OL_DIG_NOTE = '※ メールが長くなりすぎないよう、ここから前のやりとりは 1 通 1 行の要点にしています。全文が必要なときはお知らせください。';
+  const OL_DIG_NOTE_EN = '* To keep this email short, earlier messages are listed below as one-line summaries. Please let us know if you need the full text.';
+  const OL_GREET = /(様|さま|御中|各位|殿)\s*[、,:：]?$|^(お世話に|いつも|お疲れ|おつかれ|ご連絡ありがとう|ありがとうございます|失礼いたします|dear\b|hi\b|hello\b|good (morning|afternoon|evening))/i;
+  const OL_CONF = /(機密|社外秘|極秘|部外秘|取扱注意|confidential|strictly\s+private)/i;
+  const OL_CONF_B = /[【\[［(（<〈]\s*(機密|社外秘|極秘|部外秘|取扱注意|confidential)\s*(情報)?\s*[】\]］)）>〉]/i;
+  const olDigHidden = r => { const a = r.ai || {}, ml = r.mail || {}; return a.skip === 'confidential' || a.skip === 'off' || OL_CONF.test(String(ml.subject || '')) || OL_CONF_B.test(String(r.body || '')); };
+  function olDigLine(r, en) {
+    const a = r.ai || {}, ml = r.mail || {};
+    let t = String((en ? a.sumEn : a.sum) || '').trim();
+    if (!t) {
+      const ls = String(r.body || '').replace(/\r\n?/g, '\n').split('\n').map(l => l.trim()).filter(l => l && !/^>/.test(l) && !/^[-―─=＿_]{2,}/.test(l));
+      t = ls.find(l => !OL_GREET.test(l)) || ls[0] || '';
+    }
+    t = t.replace(/\s+/g, ' ');
+    const mx = en ? 120 : 60; if (t.length > mx) t = t.slice(0, mx - 1) + '…';
+    const nm = String(ml.name || '').replace(/[\r\n<>]+/g, ' ').trim() || String(ml.from || '').split('@')[0] || '';
+    const who = r.kind === 'sent' ? (en ? '(us) ' : '自社 ') + nm : nm;
+    const d = new Date(ml.date || r.created_at || ''), dd = isNaN(d.getTime()) ? '' : String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0');
+    return (dd ? dd + ' ' : '') + who + (en ? ': ' + (t || '(no text)') : '：' + (t || '（本文なし）'));
+  }
+  // 引用に入れるメール：返信元（全文）と、前のやりとり（新しい順）
+  function olRows(m) {
+    const d = domain(), mine = olMine(), own = window.__opsOwnMail || {};
     const ownDom = (own.domains || []).map(x => String(x || '').toLowerCase()), ownAddr = (own.addrs || []).map(x => String(x || '').toLowerCase());
     const dom = a => (a.split('@')[1] || '');
     const isUs = a => !a || mine.includes(a) || ownAddr.includes(a) || /^c-[a-z0-9]{10}(\+[^@]*)?@/.test(a) || (!!d && (a.endsWith('@' + d) || a.endsWith('.' + d))) || ownDom.some(x => x && (dom(a) === x || dom(a).endsWith('.' + x)));
     const parties = r => { const ml = (r && r.mail) || {}; return (r.kind === 'mail' ? [ml.from] : []).concat(ml.to || [], ml.cc || []).map(a => String(a || '').trim().toLowerCase()).filter(a => a && !isUs(a)); };
     const pk = a => { const x = dom(a); return !x || OL_FREE.includes(x) ? a : '@' + x; };
-    const rows = [m], ml0 = m.mail || {};
+    const ml0 = m.mail || {};
+    let hist = [];
     if (!String(ml0.quoted || '').trim() && ml0.qdrop) {
       const keys = new Set(parties(m).map(pk)), t0 = Date.parse(m.created_at || '') || Infinity;
-      if (keys.size) S.list.filter(r => r && r.id !== m.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0)
+      if (keys.size) hist = S.list.filter(r => r && r.id !== m.id && (r.kind === 'mail' || r.kind === 'sent') && (Date.parse(r.created_at || '') || 0) < t0)
         .filter(r => { const ps = parties(r); return ps.length && ps.every(a => keys.has(pk(a))); })
-        .sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0)).slice(0, OL_HMAX).forEach(r => rows.push(r));
+        .sort((a, b) => (Date.parse(b.created_at || '') || 0) - (Date.parse(a.created_at || '') || 0));
     }
+    return { full: [m].concat(hist.slice(0, OL_FULL)), older: hist.slice(OL_FULL) };
+  }
+  // 🎨 書式つきの版：id → html（'' ＝無い）。案件を移ると消す
+  const OL_HTML = new Map();
+  let olHtmlOff = false;   // 表がまだ無い（SQL 前）＝この画面では読まない
+  async function olHtmlLoad(m) {
+    const c = client(); if (!c || olHtmlOff || !m) return false;
+    const ids = olRows(m).full.filter(r => r.kind === 'mail' && !OL_HTML.has(r.id)).map(r => r.id);
+    if (!ids.length) return false;
+    const { data, error } = await c.from('ops_mail_html').select('chat_id,html').in('chat_id', ids);
+    if (error) { if (/ops_mail_html|42P01|PGRST205|schema cache/i.test(String(error.code || '') + ' ' + String(error.message || ''))) olHtmlOff = true; return false; }
+    ids.forEach(id => OL_HTML.set(id, ''));
+    (data || []).forEach(x => OL_HTML.set(x.chat_id, String(x.html || '')));
+    if (OL_HTML.size > 300) OL_HTML.clear();
+    return (data || []).length > 0;
+  }
+  function olQuote(m, lang) {
+    if (!m) return null;
+    const en = lang === 'en', ml0 = m.mail || {}, rr = olRows(m), rows = rr.full;
     const headOf = r => origHead(r).map(x => [en ? (OL_EN[x[0]] || x[0]) : x[0], x[1]]);
-    const bodyOf = (r, i) => String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '') + (i === 0 && String(ml0.quoted || '').trim() ? '\n\n' + String(ml0.quoted).trim() : '');
+    const q0 = i => (i === 0 && String(ml0.quoted || '').trim() ? '\n\n' + String(ml0.quoted).trim() : '');
+    const bodyOf = (r, i) => String(r.body || '').replace(/\s+$/, '') + (r.kind === 'sent' && r.mail && r.mail.foot ? '\n\n' + String(r.mail.foot) : '') + q0(i);
+    const SAN = h => window.OpsMailEditor ? window.OpsMailEditor.sanitize(h).html : '';
     const T = [], H = [];
     let len = 0;
     for (let i = 0; i < rows.length; i++) {
@@ -1480,10 +1550,29 @@
       if (i && len + b.length > OL_QMAX) break;
       len += b.length;
       T.push('', '________________________________', hd.map(x => x[0] + ': ' + x[1]).join('\n'), '', b);
+      const sent = r.kind === 'sent' && r.mail && r.mail.html && SAN(r.mail.html);
+      const got = r.kind === 'mail' && OL_HTML.get(r.id) && SAN(OL_HTML.get(r.id));
       H.push('<div><br></div><div style="border:none;border-top:solid #e1e1e1 1pt;padding:3pt 0 0 0">' + hd.map(x => '<div><b>' + esc(x[0]) + ':</b> ' + esc(x[1]) + '</div>').join('') + '</div><div><br></div>' +
-        (r.kind === 'sent' && r.mail && r.mail.html && window.OpsMailEditor ? window.OpsMailEditor.sanitize(r.mail.html).html + (r.mail.foot ? ED().textToHtml('\n' + r.mail.foot) : '') + (i === 0 && String(ml0.quoted || '').trim() ? ED().textToHtml('\n' + String(ml0.quoted).trim()) : '') : ED().textToHtml(b.slice(0, OL_QMAX))));
+        (sent ? sent + (r.mail.foot ? ED().textToHtml('\n' + r.mail.foot) : '') + (q0(i) ? ED().textToHtml(q0(i)) : '')
+          : got ? got + (q0(i) ? ED().textToHtml(q0(i)) : '')
+          : ED().textToHtml(b.slice(0, OL_QMAX))));
     }
-    return { text: T.join('\r\n').replace(/\r?\n/g, '\r\n'), html: '<div style="font-family:\'Yu Gothic\',Meiryo,Calibri,Arial,sans-serif;font-size:11pt">' + H.join('') + '</div>', n: H.length };
+    // 前のやりとりの要点（全文に入れきれなかったものも含める）
+    const vis = rows.slice(H.length).concat(rr.older).filter(r => !olDigHidden(r));
+    const dg = vis.slice(0, OL_DIG), more = vis.length - dg.length;
+    let dn = 0;
+    if (dg.length) {
+      const L = dg.slice().reverse().map(r => olDigLine(r, en));
+      const head = en ? '──── Earlier messages (summary, oldest first) ────' : '──── これより前のやりとり（要点・古い順）────';
+      const mo = more > 0 ? [en ? '... and ' + more + ' more (earlier)' : '…ほか ' + more + ' 通（さらに前）'] : [];
+      T.push('', head, en ? OL_DIG_NOTE_EN : OL_DIG_NOTE, ...mo, ...L);
+      H.push('<div><br></div><div style="border:none;border-top:solid #e1e1e1 1pt;padding:3pt 0 0 0"><div><b>' + esc(head.replace(/─/g, '').trim()) + '</b></div><div style="color:#555555">' + esc(en ? OL_DIG_NOTE_EN : OL_DIG_NOTE) + '</div></div><div><br></div>' +   /* ui-ok: Outlook に貼る HTML（変数は効かない・Outlook と同じ灰色） */
+        mo.map(x => '<div style="color:#555555">' + esc(x) + '</div>').join('') + L.map(x => '<div>' + esc(x) + '</div>').join(''));   /* ui-ok: Outlook に貼る HTML */
+      dn = dg.length;
+    }
+    const body = H.join('');   // 文字の箱（フォント・大きさ）は OpsOutlook.wrapQuote が付ける（窓で選んだもの）
+    const nFull = H.length - (dn ? 1 : 0);
+    return { text: T.join('\r\n').replace(/\r?\n/g, '\r\n'), body, html: window.OpsOutlook && window.OpsOutlook.wrapQuote ? window.OpsOutlook.wrapQuote(body) : '<div style="font-family:\'Yu Gothic\',Meiryo,Calibri,Arial,sans-serif;font-size:11pt">' + body + '</div>', n: nFull, dig: dn + Math.max(0, more), fmt: rows.slice(0, nFull).filter(r => r.kind === 'mail' && OL_HTML.get(r.id)).length };
   }
   function olOpen(id, fromComp) {
     const O = window.OpsOutlook; if (!O || !canSend()) return;
@@ -1508,6 +1597,8 @@
     const lab = a => { const y = rcptKinds([a], []).list[0]; return y && y.t ? a + '（' + y.t + '）' : a; };
     const reId = fromComp ? (S.comp && S.comp.re) || '' : m ? m.id : '';
     const quote = m && !fromComp ? olQuote(m, lang) : null;
+    // 🎨 文字飾りの版を読み、届いたら引用を作り直す（押したときにコピーするのは、その時点の中身）
+    if (quote && !olHtmlOff) olHtmlLoad(m).then(got => { if (got) Object.assign(quote, olQuote(m, lang)); }, () => {});
     O.open({ title, to, cc: cc.map(a => ({ a, lab: lab(a), on: true })), subject, head, lines, quote, lang, caseAddr, needAddr: !(S.sender && typeof S.sender === 'object' && S.sender.cc_addr) && !O.addrLocal(), addr: '', appLabel, phone: !olPC() }, {
       onGo: () => { if (reId) { O.pendSet(S.target, reId, { at: Date.now(), subj: subject }); if (window.OpsReplying) window.OpsReplying.olPut(reId, subject); render(); } },
       onApp, onAddr: olSaveAddr,
@@ -2204,16 +2295,36 @@
   // 📝 まとめは畳んで始める（2026-12・ユーザー「AI まとめが上の大半を占有」）：閉じていても 1 行で一言（headline）は見える。開け閉めはこの端末で覚える
   const SUM_KEY = 'omcSumOpen_v1';
   function sumOpenNow() { if (typeof S.sumOpen === 'boolean') return S.sumOpen; try { return localStorage.getItem(SUM_KEY) === '1'; } catch (e) { return false; } }
+  // 📝 まとめは専用のタブ（2026-12・ユーザー「チャット内の案件のまとめを別に。まとめタブからも作業カードへ追記」）。
+  //   見出しには一言の 1 行だけ（押すとまとめタブ・まとめタブを見ている間に押すとやりとりへ戻る）。中身・✎ 直す・💬 質問・［＋ 作業カードへ］はタブの中
+  const sumHas = () => { const b = S.box; return !!(b && !S.loading && !S.missing && !S.err && ('summary' in b)); };
   function sumHtml() {
-    const b = S.box; if (!b || S.loading || S.missing || S.err || !('summary' in b)) return '';
-    // 見出しの 1 段に入る 1 行（2026-12・Design 62）。▾ で下に開く
+    if (!sumHas()) return '';
+    const b = S.box;
     if (b.ai_off) return '<div class="omc-sum-in is-off" title="この案件は「AI に読ませない」設定のため、まとめは作りません">📝 <span>AI のまとめは止めています（⚙ から）</span></div>';
     const sm = b.summary, n = mailCount();
     if (!sm || typeof sm !== 'object') {
       const btn = n ? '<button type="button" class="opm-link" data-omc="summake"' + (S.sumBusy ? ' disabled' : '') + '>' + (S.sumBusy ? 'まとめています…' : '📝 まとめを作る') + '</button>' : '';
       return '<div class="omc-sum-in is-empty">📝 <span>' + (n < 2 ? 'メールが 2 通以上届くと、AI がまとめます' : 'まだまとめはありません') + '</span>' + btn + '</div>';
     }
-    const sec = (ic, t, xs) => xs && xs.length ? '<div class="omc-sum-sec"><b>' + ic + ' ' + t + '</b><ul>' + xs.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '';
+    const on = S.tab === 'sum', hu = sm.human && typeof sm.human === 'object';
+    return '<div class="omc-sum-in is-line' + (on ? ' is-on' : '') + '"><button type="button" class="omc-sum-go" data-omc="tab" data-v="' + (on ? 'chat' : 'sum') + '" title="' + (on ? 'やりとりに戻る' : 'まとめを開く（決まったこと・待っていること・次にやること）') + '">' +
+      '<span class="omc-sum-t">📝 まとめ' + (hu ? ' <span class="omc-sum-hm" title="人が手直ししたまとめ">✎</span>' : '') + '</span>' +
+      '<span class="omc-sum-hl">' + esc(sm.headline || '') + '</span>' +
+      '<small class="omc-sum-tm">' + esc(dt(sm.at)) + ' ・ <span class="omc-sum-car" aria-hidden="true">' + (on ? '✕' : '›') + '</span></small></button></div>';
+  }
+  // まとめタブの中身
+  const SUM_SEC = [['done', '✅', '決まったこと'], ['wait', '⏳', '待っていること'], ['next', '▶', '次にやること']];
+  const sumKey = (k, x) => k + ':' + String(x || '').replace(/\s+/g, ' ').trim();
+  function sumTabHtml() {
+    const back = '<div class="omc-sumt-back"><button type="button" class="opm-btn" data-omc="tab" data-v="chat">‹ やりとりへ</button></div>';
+    const b = S.box;
+    if (b.ai_off) return back + '<p class="omc-empty">この案件は「AI に読ませない」設定のため、まとめは作りません（⚙ から変えられます）。</p>';
+    const sm = b.summary, n = mailCount();
+    if (!sm || typeof sm !== 'object') {
+      return back + '<div class="omc-sumt is-empty"><p class="omc-empty">' + (n < 2 ? 'メールが 2 通以上届くと、AI がまとめます。' : 'まだまとめはありません。') + '</p>' +
+        (n ? '<button type="button" class="opm-btn opm-btn-pri" data-omc="summake"' + (S.sumBusy ? ' disabled' : '') + '>' + (S.sumBusy ? 'まとめています…' : '📝 まとめを作る') + '</button>' : '') + '</div>';
+    }
     const old = sm.n != null && n > (+sm.n || 0) && !S.sumBusy;   // まとめたあとに届いたものがある
     const hu = sm.human && typeof sm.human === 'object' ? sm.human : null;
     // ✎ 手直し（2026-12・ユーザー「AI のまとめは手直しできると良い」）：人が直した版は summary.human に残し、
@@ -2222,18 +2333,90 @@
       ? (sm.keep ? '🤖 AI（' + esc(nameOf(hu.by)) + 'の手直しを引き継いで更新）' : '✎ ' + esc(nameOf(hu.by)) + 'が手直し（' + esc(dt(hu.at)) + '）')
       : '🤖 AI' + (sm.by && sm.by !== 'auto' ? '（' + esc(nameOf(sm.by)) + 'が作成）' : '');
     const ed = S.sumEdit;
+    const card = typeof window.opsSumCard === 'function' ? window.opsSumCard(S.target) : { ok: false, why: 'wait' };
+    const cardNote = card.ok ? '' : '<p class="omc-sumt-nocard">' + (card.why === 'lock' ? '🔒 いまは作業カードに書けません（ほかの人が編集中・ログインしていない など）。' : card.why === 'wait' ? '作業カードを読み込むと、ここから作業カードへ書けます。' : '📋 作業カードはまだありません。受注して作業カードができると、ここから作業カードへ書けます。') + '</p>';
     const body = ed ? sumEditHtml(ed)
-      : sec('✅', '決まったこと', sm.done) + sec('⏳', '待っていること', sm.wait) + sec('▶', '次にやること', sm.next) +
-        '<div class="omc-sum-f"><small>' + (hu ? '手直しした内容は、新しいメールが届いて AI が作り直すときも引き継ぎます。' : 'AI のまとめです。大事なことは元のメールで確かめてください。') + (old ? ' まとめたあとに新しいやりとりがあります。' : '') + '</small>' +
+      : '<div class="omc-sumt-grid">' + SUM_SEC.map(([k, ic, t]) => sumSecHtml(k, ic, t, sm[k], card)).join('') + '</div>' + cardNote +
+        '<div class="omc-sum-f"><small>' + (hu ? '手直しした内容は、新しいメールが届いて AI が作り直すときも引き継ぎます。' : 'AI のまとめです。大事なことは元のメールで確かめてください。') + (old ? ' <b class="omc-sumt-old">まとめたあとに新しいやりとりがあります。</b>' : '') + '</small>' +
         '<button type="button" class="opm-link" data-omc="sumedit">✎ 直す</button>' +
         (hu ? '<button type="button" class="opm-link" data-omc="sumunedit" title="手直しをやめて、次からは AI だけでまとめます">手直しをやめる</button>' : '') +
         '<button type="button" class="opm-link" data-omc="summake"' + (S.sumBusy ? ' disabled' : '') + '>' + (S.sumBusy ? 'まとめています…' : '↻ 作り直す') + '</button></div>' +
+        (typeof window.opsTestVoteHtml === 'function' ? window.opsTestVoteHtml(S.target, sm) : '') +   // 🧪 テスト運用の案件だけ［👍／👎］（ops-test.js）
         askHtml();
-    return '<details class="omc-sum-in' + (hu ? ' is-human' : '') + (ed ? ' is-editing' : '') + '"' + (ed || sumOpenNow() ? ' open' : '') + '><summary><span class="omc-sum-t">📝 まとめ' + (hu ? ' <span class="omc-sum-hm" title="人が手直ししたまとめ">✎</span>' : '') + '</span>' +
-      (sm.headline ? '<span class="omc-sum-hl">' + esc(sm.headline) + '</span>' : '<span class="omc-sum-hl"></span>') +
-      '<small class="omc-sum-tm">' + esc(dt(sm.at)) + ' ・ <span class="omc-sum-car" aria-hidden="true">▾</span></small></summary>' +
-      '<div class="omc-sum-b"><small class="omc-sum-m">' + esc(dt(sm.at)) + ' 時点' + (sm.n ? '・' + sm.n + ' 件から' : '') + '・' + meta + '</small>' +
-      body + '</div></details>';
+    return back + '<section class="omc-sumt omc-sum-in' + (hu ? ' is-human' : '') + (ed ? ' is-editing' : '') + '">' +
+      '<small class="omc-sum-m">' + esc(dt(sm.at)) + ' 時点' + (sm.n ? '・' + sm.n + ' 件から' : '') + '・' + meta + '</small>' +
+      (ed ? '' : '<p class="omc-sumt-hl">' + (hu ? '<span class="omc-sum-hm" title="人が手直ししたまとめ">✎</span> ' : '') + esc(sm.headline || '（ひとことなし）') + '</p>') + body + '</section>';
+  }
+  // 1 つの組（決まったこと・待っていること・次にやること）。1 行ごとに［＋ 作業カードへ］
+  function sumSecHtml(k, ic, t, xs, card) {
+    xs = Array.isArray(xs) ? xs.filter(Boolean) : [];
+    if (!xs.length) return '<div class="omc-sumt-sec is-' + k + ' is-none"><b>' + ic + ' ' + t + '</b><p>なし</p></div>';
+    return '<div class="omc-sumt-sec is-' + k + '"><b>' + ic + ' ' + t + '</b><ul>' + xs.map(x => sumItemHtml(k, x, card)).join('') + '</ul></div>';
+  }
+  function sumItemHtml(k, x, card) {
+    const key = sumKey(k, x), loc = S.sumDone && S.sumDone[key];
+    const st = typeof window.opsSumItemState === 'function' ? window.opsSumItemState(S.target, x) : { st: '' };
+    let right = '';
+    if (st.st === 'added') right = '<span class="omc-sumt-ok" title="' + esc('作業「' + st.l + '」') + '">✓ 作業に足しました' + (st.d ? '（済み）' : '') + '</span>';
+    else if (st.st === 'noted' || (loc && loc.note)) right = '<span class="omc-sumt-ok" title="作業の記録（やりとり）に書きました">✓ 記録に書きました' + ((st.l || (loc && loc.l)) ? '<small>（' + esc(st.l || loc.l) + '）</small>' : '') + '</span>';
+    else if (card.ok) right = (st.st === 'have' ? '<span class="omc-sumt-have" title="' + esc('同じ名前の作業「' + st.l + '」があります') + '">作業にあります</span>' : '') +
+      '<button type="button" class="opm-link omc-sumt-add' + (S.sumAdd === key ? ' is-on' : '') + '" data-omc="sumtadd" data-k="' + esc(key) + '" aria-expanded="' + (S.sumAdd === key) + '" title="この 1 行を作業カードへ（新しい作業／いまの作業の記録）">＋ 作業カードへ</button>';
+    return '<li class="omc-sumt-it' + (S.sumAdd === key ? ' is-open' : '') + '"><span class="omc-sumt-t">' + esc(x) + '</span>' + right + (S.sumAdd === key && card.ok && !right.includes('omc-sumt-ok') ? sumPopHtml(k, x, card, st) : '') + '</li>';
+  }
+  // 文の中の「1/5」「1月5日」を期限の候補に（今日から 60 日より前なら来年）
+  function sumDue(x) {
+    const m = String(x || '').match(/(\d{1,2})\s*[\/月]\s*(\d{1,2})日?/); if (!m) return null;
+    const mo = +m[1], d = +m[2]; if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    const now = new Date(); let y = now.getFullYear();
+    const p = v => String(v).padStart(2, '0');
+    let dt0 = new Date(y, mo - 1, d); if (dt0.getMonth() !== mo - 1) return null;
+    if (dt0 < new Date(now.getFullYear(), now.getMonth(), now.getDate() - 60)) { y++; dt0 = new Date(y, mo - 1, d); }
+    return { iso: y + '-' + p(mo) + '-' + p(d), lbl: mo + '/' + d };
+  }
+  // 作業名の近さ（2 文字ずつの重なり）。AI は使わない
+  const big = v => { const s0 = String(v || '').replace(/[\s　・、。「」（）()【】]/g, '').toLowerCase(), r = new Set(); for (let i = 0; i < s0.length - 1; i++) r.add(s0.slice(i, i + 2)); return r; };
+  function sumNear(x, steps) {
+    const a = big(x); if (!a.size) return steps.slice();
+    const sc = s0 => { const b2 = big(s0.l); let n = 0; b2.forEach(g => { if (a.has(g)) n++; }); return b2.size ? n / Math.min(a.size, b2.size) : 0; };
+    return steps.map((s0, i) => ({ s: s0, v: sc(s0), i })).sort((p, q) => (p.s.d - q.s.d) || (q.v - p.v) || (p.i - q.i)).map(o => Object.assign({ near: o.v >= 0.34 }, o.s));
+  }
+  function sumPopHtml(k, x, card, st) {
+    const du = sumDue(x), near = sumNear(x, card.steps || []), sel = S.sumPick && S.sumPick.k === sumKey(k, x) ? S.sumPick.id : (st.st === 'have' ? st.id : near[0] && near[0].near && !near[0].d ? near[0].id : '');
+    const newB = '<div class="omc-sumt-row"><button type="button" class="opm-btn' + (k !== 'done' && st.st !== 'have' ? ' opm-btn-pri' : '') + '" data-omc="sumtnew"' + (S.sumBusy2 ? ' disabled' : '') + '>☑ 新しい作業として足す</button>' +
+      (du ? '<label class="omc-sumt-due"><input type="checkbox" data-sumdue checked> 期限「' + esc(du.lbl) + '」も入れる</label>' : '') + '</div>';
+    const noteB = near.length ? '<div class="omc-sumt-row"><label class="omc-sumt-pick"><span>💬 いまの作業の記録に書く：</span><select data-sumpick>' +
+      '<option value="">作業を選ぶ…</option>' + near.map(s0 => '<option value="' + esc(s0.id) + '"' + (s0.id === sel ? ' selected' : '') + '>' + (s0.d ? '✓ ' : '') + esc(s0.l) + (s0.near && !s0.d ? '（名前が近い）' : '') + '</option>').join('') + '</select></label>' +
+      '<button type="button" class="opm-btn' + (k === 'done' || st.st === 'have' ? ' opm-btn-pri' : '') + '" data-omc="sumtnote"' + (S.sumBusy2 ? ' disabled' : '') + '>記録に書く</button></div>' : '';
+    return '<div class="omc-sumt-pop" role="group" aria-label="この 1 行を作業カードへ"><b>この 1 行を作業カードへ</b>' +
+      (k === 'done' ? noteB + newB : newB + noteB) +
+      '<small>足した作業には「📝 まとめから」の札が付きます。記録はチームの人も見られます。</small>' +
+      '<button type="button" class="opm-link" data-omc="sumtx">やめる</button></div>';
+  }
+  async function sumTAct(kind) {
+    const key = S.sumAdd; if (!key || S.sumBusy2) return;
+    const i = key.indexOf(':'), k = key.slice(0, i), x = key.slice(i + 1), sm = S.box && S.box.summary, t = S.target;
+    if (!x || !sm) return;
+    const pop = document.querySelector('#omcList .omc-sumt-pop');
+    if (kind === 'new') {
+      if (typeof window.opsSumTaskAdd !== 'function') { toast('作業カードを読み込んでから、もう一度押してください', 'info'); return; }
+      const du = sumDue(x), dc = pop && pop.querySelector('[data-sumdue]');
+      S.sumBusy2 = true; S.askForce = true; render();
+      const id = await window.opsSumTaskAdd(t, { t: x, k, at: sm.at, due: du && (!dc || dc.checked) ? du.iso : '' });
+      S.sumBusy2 = false;
+      if (id) { S.sumAdd = ''; toast('作業「' + x.slice(0, 30) + '」を作業カードに足しました', 'success'); }
+      else { const s2 = window.opsSumItemState ? window.opsSumItemState(t, x) : {}; toast(s2.st === 'added' ? 'ほかの人がもう足していました' : '作業カードに足せませんでした（ほかの人が編集中・ログインしていない など）', s2.st === 'added' ? 'info' : 'warn'); if (s2.st === 'added') S.sumAdd = ''; }
+      if (S.target === t) { S.askForce = true; render(); }
+      return;
+    }
+    const pk = pop && pop.querySelector('[data-sumpick]'), sid = pk ? pk.value : '';
+    if (!sid) { if (pk) pk.focus(); toast('記録に書く作業を選んでください', 'info'); return; }
+    if (typeof window.opsSumNoteAdd !== 'function') { toast('作業カードを読み込んでから、もう一度押してください', 'info'); return; }
+    const lbl = pk.options[pk.selectedIndex] ? pk.options[pk.selectedIndex].textContent.replace(/^✓ /, '').replace(/（名前が近い）$/, '') : '';
+    S.sumBusy2 = true; S.askForce = true; render();
+    const ok = await window.opsSumNoteAdd(t, sid, { t: x, k });
+    S.sumBusy2 = false;
+    if (ok) { S.sumAdd = ''; S.sumPick = null; S.sumDone[key] = { note: 1, l: lbl }; toast('作業「' + lbl.slice(0, 30) + '」の記録に書きました', 'success'); }
+    if (S.target === t) { S.askForce = true; render(); }
   }
   // ✎ 直す欄：一言は 1 行、3 つの項目は 1 行に 1 件（空の行は消す）
   const SUM_LIM = { hl: 80, item: 60, n: 6 };
@@ -2250,8 +2433,8 @@
   function sumEditStart() {
     const sm = S.box && S.box.summary; if (!sm || typeof sm !== 'object') return;
     S.sumEdit = { headline: sm.headline || '', done: (sm.done || []).slice(), wait: (sm.wait || []).slice(), next: (sm.next || []).slice() };
-    S.sumOpen = true; render();
-    setTimeout(() => { const i = document.querySelector('#omcSum [data-sumf="headline"]'); if (i) i.focus(); }, 0);
+    S.sumOpen = true; S.tab = 'sum'; S.sumAdd = ''; render(true);
+    setTimeout(() => { const i = document.querySelector('#omcModal [data-sumf="headline"]'); if (i) i.focus(); }, 0);
   }
   function sumEditInput(t) {
     const k = t.dataset.sumf; if (!S.sumEdit || !k) return;
@@ -2259,7 +2442,7 @@
   }
   async function sumSaveBox(summary, hist) {
     const c = client(), t = S.target; if (!c || !S.box) return false;
-    S.sumSaving = true; { const b = document.querySelector('#omcSum [data-omc="sumsave"]'); if (b) { b.disabled = true; b.textContent = '保存しています…'; } }
+    S.sumSaving = true; { const b = document.querySelector('#omcModal [data-omc="sumsave"]'); if (b) { b.disabled = true; b.textContent = '保存しています…'; } }
     let err = null;
     try { const r = await c.from('ops_mailboxes').update({ summary }).eq('target', t); err = r && r.error; } catch (e) { err = e; }
     S.sumSaving = false;
@@ -2304,7 +2487,7 @@
       } catch (x) { res = null; }
     }
     S.sumBusy = false;
-    if (j && j.summary && S.box) { S.box.summary = j.summary; S.sumOpen = true; }
+    if (j && j.summary && S.box) { S.box.summary = j.summary; S.sumOpen = true; S.tab = 'sum'; }
     else if (!ses) toast('ログインすると、まとめを作れます', 'warn');
     else if (!res) toast('まとめを作れませんでした（つながりませんでした）', 'error');
     else if (j.result === 'limit' || j.result === 'budget' || j.error === 'spend_limit' || j.error === 'user_limit' || j.error === 'team_limit' || j.error === 'no_credit') toast(j.message || 'AI の月の利用上限に達したため、いまは使えません。管理者に連絡してください', 'error');
@@ -2426,7 +2609,7 @@
     const n = histItems().length;
     const t = (v, lbl) => '<button type="button" role="tab" class="omc-tab' + (S.tab === v ? ' is-on' : '') + '" aria-selected="' + (S.tab === v) + '" data-omc="tab" data-v="' + v + '">' + lbl + '</button>';
     const nd = window.OpsDocs && !window.OpsDocs.missing ? window.OpsDocs.count(S.list) : 0;
-    return t('chat', 'やりとり') + (window.OpsDocs ? t('docs', '📎 書類' + (nd ? ' <small>' + nd + '</small>' : '')) : '') + t('hist', '🕘 履歴' + (n ? ' <small>' + n + '</small>' : ''));
+    return (sumHas() ? t('sum', '📝 まとめ') : '') + t('chat', 'やりとり') + (window.OpsDocs ? t('docs', '📎 書類' + (nd ? ' <small>' + nd + '</small>' : '')) : '') + t('hist', '🕘 履歴' + (n ? ' <small>' + n + '</small>' : ''));
   }
   function histGo(id) {
     S.tab = 'chat'; S.sel = id; S.det = true; render(true);
@@ -2527,13 +2710,13 @@
     const box = $('omcModal').querySelector('.omc-box'), one = onePane();
     $('omcAddr').innerHTML = addrHtml();
     $('omcCfg').innerHTML = cfgHtml();
-    { const se = $('omcSum'), ae = document.activeElement, asking = !S.askForce && ae && ae.id === 'omcAskQ' && se.contains(ae);   // 💬 質問を打っている間も作り直さない
-      S.askForce = false;
-      if (!(S.sumEdit && se.querySelector('.omc-sum-ed')) && !asking) { const sh = sumHtml(); se.innerHTML = sh; se.hidden = !sh; } }   // 直している間は欄を作り直さない（打った文・カーソルを消さない）
+    { const se = $('omcSum'), sh = sumHtml(); se.innerHTML = sh; se.hidden = !sh; }   // 📝 見出しは一言の 1 行だけ（中身はまとめタブ）
     { const th = tabsHtml(), te = $('omcTabs'); te.innerHTML = th; te.hidden = !th; }
     // 🔁 メールのラリー数（ops-rally.js・2026-12）：お礼・了解だけ・別の案件らしいメールを除いた、話が進んだメールの数
     { const re = $('omcRally'); if (re) { const st = window.OpsRally && !S.loading && !S.err ? window.OpsRally.count(S.list, S.target) : null; re.innerHTML = st && st.n ? '<span class="ops-rally" title="' + esc(window.OpsRally.title(st)) + '">🔁 ラリー ' + st.n + '</span>' : ''; } }
-    const isDocs = S.tab === 'docs' && !!window.OpsDocs, isHist = (S.tab === 'hist' || isDocs) && !S.loading && !S.missing && !S.err;   // 📎 書類も 1 列の形
+    if (S.tab === 'sum' && !S.loading && !S.missing && !S.err && !sumHas()) S.tab = 'chat';
+    const isDocs = S.tab === 'docs' && !!window.OpsDocs, isSum = S.tab === 'sum' && sumHas(), isHist = (S.tab === 'hist' || isDocs || isSum) && !S.loading && !S.missing && !S.err;   // 📎 書類・📝 まとめも 1 列の形
+    box.classList.toggle('is-sumt', isSum && isHist);
     box.classList.toggle('is-hist', isHist);
     S._dr = draftInfo();   // 📝 下書き（一覧の上の帯・元のメールの札）
     SIDE_C = new Map(); MIX_C = new Map();
@@ -2543,7 +2726,7 @@
     else if (S.err === 'login') { mode = 'err'; h = '<p class="omc-empty">ログインすると、チャットを見られます。</p>'; }
     else if (S.missing) { mode = 'err'; h = '<p class="omc-empty">サーバー側の準備（表の作成）がまだです。管理者が docs/sql/ops-mail.sql を Supabase で実行すると使えます。</p>'; }
     else if (S.err) { mode = 'err'; h = '<p class="omc-empty is-err">読み込めませんでした：' + esc(S.err) + '</p>'; }
-    else if (isHist) { mode = 'hist'; h = isDocs ? window.OpsDocs.tabHtml(S.list, { target: S.target }) : histHtml(); }
+    else if (isHist) { mode = 'hist'; h = isSum ? sumTabHtml() : isDocs ? window.OpsDocs.tabHtml(S.list, { target: S.target }) : histHtml(); }
     else if (!S.list.length) { mode = 'zero'; h = emptyHtml(); ix = '<div class="omc-ix-zero">' + emptyHtml() + '</div>'; }
     // 並びは新しい順（最新が上）。S.list は古い順のまま持ち、描くときだけ逆にする
     else {
@@ -2580,6 +2763,7 @@
     box.classList.toggle('is-two', two);
     box.classList.toggle('is-read', read);
     box.classList.toggle('is-one', one);
+    paintBig();
     box.classList.toggle('is-det', two && one && (read && !!S.det || comp));
     box.classList.toggle('is-load', mode === 'load');
     box.classList.toggle('is-zero', mode === 'zero');
@@ -2603,7 +2787,11 @@
     // 📎 書類のタブ：描き直しても、打った検索の言葉・選んだ札をそのまま（欄にカーソルがあれば戻す）
     const dq0 = L.querySelector('[data-odoc-scope="case"]'), dqf = dq0 && document.activeElement && document.activeElement.matches && document.activeElement.matches('[data-odoc-q]');
     if (dq0) { const q = dq0.querySelector('[data-odoc-q]'), on = dq0.querySelector('.odoc-fchip.is-on'); S.docQ = { q: q ? q.value : '', l: on ? on.getAttribute('data-l') || '' : '' }; }
-    L.innerHTML = h;
+    // 📝 まとめタブ：直している間・質問を打っている間・作業を選んでいる間は作り直さない（打った文・カーソルを消さない）
+    const ae = document.activeElement, keepSum = mode === 'hist' && S.tab === 'sum' && !S.askForce && L.querySelector('.omc-sumt') &&
+      ((S.sumEdit && L.querySelector('.omc-sum-ed')) || (ae && L.contains(ae) && (ae.id === 'omcAskQ' || ae.matches('[data-sumpick]'))));
+    S.askForce = false;
+    if (!keepSum) L.innerHTML = h;
     { const sc = L.querySelector('[data-odoc-scope="case"]');
       if (sc && S.docQ && (S.docQ.q || S.docQ.l)) {
         const q = sc.querySelector('[data-odoc-q]'); if (q) q.value = S.docQ.q;
@@ -2844,6 +3032,7 @@
     else if (a === 'done' || a === 'undone') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'undone').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'urgack' || a === 'urgundo') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'urgundo').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'close') close();
+    else if (a === 'big') setBig(!bigOn());
     else if (a === 'fromback') { const src = S.from; if (!isDock()) close(); setTimeout(() => { const f = src === 'urgent' ? window.opsUrgentOpenPop : window.opsNewOpenPop; if (typeof f === 'function') f(); }, 0); }
     else if (a === 'fromnext') { window.opsMailFrom = { src: S.from, t: b.dataset.t, at: Date.now() }; open(b.dataset.t, b.dataset.title || ''); }
     else if (a === 'issue') issue();
@@ -2945,7 +3134,11 @@
     else if (a === 'sokundo') strayOk(b.dataset.id, true);
     else if (a === 'spick') { S.pick = b.dataset.id; S.pickRes = { q: '', list: null }; render(true); pickSearch(''); setTimeout(() => { const i = $('omcPickQ'); if (i) i.focus(); }, 0); }
     else if (a === 'spickx') { S.pick = ''; render(true); }
-    else if (a === 'tab') { S.tab = b.dataset.v === 'hist' ? 'hist' : b.dataset.v === 'docs' && window.OpsDocs ? 'docs' : 'chat'; render(true); if (S.tab === 'hist') loadHist().then(() => render(), () => {}); }
+    else if (a === 'sumtadd') { S.sumAdd = S.sumAdd === b.dataset.k ? '' : b.dataset.k; S.sumPick = null; S.askForce = true; render(); }
+    else if (a === 'sumtx') { S.sumAdd = ''; S.sumPick = null; S.askForce = true; render(); }
+    else if (a === 'sumtnew') sumTAct('new');
+    else if (a === 'sumtnote') sumTAct('note');
+    else if (a === 'tab') { S.tab = b.dataset.v === 'hist' ? 'hist' : b.dataset.v === 'docs' && window.OpsDocs ? 'docs' : b.dataset.v === 'sum' && sumHas() ? 'sum' : 'chat'; S.sumAdd = ''; if (S.hpop) S.hpop = ''; render(true); if (S.tab === 'hist') loadHist().then(() => render(), () => {}); }
     else if (a === 'histgo') histGo(b.dataset.id);
   });
   // ✍ 道具の帯：本文で選んでいる所が太字などなら、そのボタンを押した見た目に（Outlook と同じ）

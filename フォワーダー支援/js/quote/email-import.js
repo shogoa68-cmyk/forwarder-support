@@ -438,6 +438,17 @@
     if (!m) return u;
     return m[1] + "'" + [_sizeType(m[2]), m[3] && _sizeType(m[3])].filter((v, i, a) => v && a.indexOf(v) === i).join('/');
   };
+  // 見出しの無い「|」区切りの行で、通貨だけのセルのすぐ右が数字だけのセル（「品名 | JPY | 5,900 | 葉」）＝その 2 つを「JPY 5,900」の 1 セルにまとめる。
+  //  通貨のセルがちょうど 1 つのときだけ。金額の右にまだ数字があるときは「数量×単価＝金額」が合うものだけ（合わなければ意味が分からないのでまとめない）
+  function _joinCcyCell(cells) {
+    const num = c => /^[\d,]+(?:\.\d+)?$/.test(c || '') ? _num(c) : null, isCcy = new RegExp('^(?:' + _CCY_ALL + ')$', 'i');
+    if (cells.some(c => _findMoneyAll(c).length)) return cells;
+    const at = cells.map((c, i) => isCcy.test(c) ? i : -1).filter(i => i >= 0), i = at[0];
+    if (at.length !== 1 || i < 1 || num(cells[i + 1]) == null) return cells;
+    const qty = cells.slice(0, i).map(num).filter(v => v != null), rest = cells.slice(i + 2).map(num).filter(v => v != null);
+    if (qty.length > 1 || rest.length > 1 || (rest.length && Math.abs((qty.length ? qty[0] : 1) * num(cells[i + 1]) - rest[0]) >= 1)) return cells;
+    return [cells[0].replace(/^\*\s*(?=\S)/, ''), ...cells.slice(1, i), cells[i].toUpperCase() + ' ' + cells[i + 1], ...cells.slice(i + 2).filter(c => num(c) == null)];
+  }
   function _tableRow(cells, cols) {
     const plain = s => /^[\d,]+(?:\.\d+)?$/.test(s) ? _num(s) : null;
     let name = '', qty = null, unit = '', note = '', price = null, ccy = '', amt = null;
@@ -613,7 +624,7 @@
           if (cells.every(c => /^:?-{2,}:?$/.test(c) || !c)) return;   // 「|---|---|」の区切り行
           const hdr = _tableHeader(cells);
           if (hdr) { tableCols = hdr; return; }
-          const row = _tableRow(cells, tableCols);
+          const row = _tableRow(tableCols || /\t/.test(t) ? cells : _joinCcyCell(cells), tableCols);
           if (row) {
             const tx = _taxOf(row.name + ' ' + row.note);
             const nm = _stripTaxMarks(row.name).replace(/\s+/g, ' ').trim();
