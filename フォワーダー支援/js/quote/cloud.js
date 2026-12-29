@@ -2991,6 +2991,15 @@
   // 一覧のキャッシュ（_cloudRows）は読込後に他メンバーが保存していると古い。そのまま data 全体を
   // 書き戻すと相手の保存を巻き戻してしまうため、書く直前に最新の data を取り直す。
   // 取得に失敗したときは、従来どおりキャッシュの data を使う。
+  // 🤝 重ねて保存するとき用：中身と、最後に保存した人・時刻（同じ 1 行・列を 2 つ足すだけ）
+  async function _freshRowMeta(id) {
+    try {
+      const c = _getClient();
+      const { data, error } = await c.from(_table()).select('data,owner_email,updated_at').eq('id', id).single();
+      if (!error && data && data.data) return data;
+    } catch (e) {}
+    return null;
+  }
   async function _freshRowData(id, row) {
     try {
       const c = _getClient();
@@ -3263,12 +3272,31 @@
     const row = _cloudRows.find(r => r.id === id);
     const lockedBy = row ? _lockedByOther(row) : null;
     if (lockedBy) { quoteShowToast('🔒 ' + _nameFor(lockedBy) + ' さんが作業中のため変更できません（作業が終わってからお試しください）', 'warn', 5000); return false; }
-    const base = await _freshRowData(id, row);
-    if (!base) { quoteShowToast('⚠️ 案件を読み込めませんでした', 'warn', 4000); return false; }
-    const me = _cloudUser.email, nowIso = new Date().toISOString();
-    const newData = Object.assign({}, base, { fields: Object.assign({}, base.fields, patch) });
-    const { data: upd, error } = await c.from(_table())
-      .update({ data: newData, owner_email: me, updated_at: nowIso }).eq('id', id).select('id');
+    const me = _cloudUser.email;
+    let base, newData, nowIso, upd, error;
+    // 🤝 opts.merge（2026-12・同時に直しても消えない）：読み直した最新の中身を渡し、重ねた patch を返してもらう。
+    //   読み直してから書くまでの間にほかの人が保存していたら（updated_at が変わっていたら）、もう 1 回だけ読み直して重ね直す
+    for (let tries = 0; ; tries++) {
+      let fresh = null;
+      if (typeof opts.merge === 'function') {
+        fresh = await _freshRowMeta(id);
+        base = fresh ? fresh.data : ((row && row.data) || undefined);
+      } else base = await _freshRowData(id, row);
+      if (!base) { quoteShowToast('⚠️ 案件を読み込めませんでした', 'warn', 4000); return false; }
+      if (typeof opts.merge === 'function') {
+        const mp = await opts.merge(base.fields || {}, { by: fresh ? fresh.owner_email || '' : '', at: fresh ? fresh.updated_at || '' : '' });
+        if (!mp) return false;   // やめた（ぶつかった所を選ぶ窓で［やめる］）
+        patch = mp;
+      }
+      nowIso = new Date().toISOString();
+      newData = Object.assign({}, base, { fields: Object.assign({}, base.fields, patch) });
+      let q = c.from(_table()).update({ data: newData, owner_email: me, updated_at: nowIso }).eq('id', id);
+      if (fresh && fresh.updated_at) q = q.eq('updated_at', fresh.updated_at);
+      ({ data: upd, error } = await q.select('id'));
+      if (error || (upd && upd.length) || !fresh || !fresh.updated_at || tries >= 2) break;
+      const now2 = await _freshRowMeta(id);   // 0 行：ほかの人が先に保存した（もう一度重ねる）か、編集ロック
+      if (!now2 || now2.updated_at === fresh.updated_at) break;
+    }
     if (error) { quoteShowToast('⚠️ 保存に失敗：' + error.message, 'warn', 5000); return false; }
     if (!upd || !upd.length) { quoteShowToast('🔒 他メンバーが編集中のため変更できません（作業が終わってからお試しください）', 'warn', 6000); return false; }
     if (row) { row.data = newData; row.owner_email = me; row.updated_at = nowIso; }
@@ -3280,6 +3308,23 @@
     if (opts.comment) await _followPostComment(c, id, opts.comment);
     if (!opts.noRender) _applyCloudFilter();
     return true;
+  }
+  // 👀 進行管理で開いている案件を、ほかの人が保存したとき（ops-progress.js presOnSaved）：その案件の fields だけを読み直して一覧の控えへ入れる。
+  //   明細（rows）は読まない（fields だけ・通信量）。戻り値＝控えの行（読めなければ null）
+  async function cloudReloadCaseFields(id) {
+    const c = _getClient();
+    if (!c || !_cloudUser) return null;
+    const row = _cloudRows.find(r => r.id === id); if (!row) return null;
+    let r = null;
+    try { const res = await c.from(_table()).select('updated_at,owner_email,fields:data->fields').eq('id', id).single(); if (!res.error && res.data) r = res.data; } catch (e) { r = null; }
+    const fields = r && (r.fields || (r.data && r.data.fields));
+    if (!fields || typeof fields !== 'object') return null;
+    row.data = Object.assign({}, row.data, { fields: Object.assign({}, (row.data && row.data.fields) || {}, fields) });
+    if (r.updated_at) row.updated_at = r.updated_at;
+    if (r.owner_email) row.owner_email = r.owner_email;
+    _bodyCacheDrop(id);
+    if (_loadedCloudId === id) { const el = document.getElementById('qf-ops'); if (el && typeof fields['qf-ops'] === 'string') el.value = fields['qf-ops']; }   // 見積の画面でも開いていれば、作業カードの隠し項目だけそろえる
+    return row;
   }
   // ================================================================
   // ========== 🙋 フォロー担当（案件ごとに 1 人・アプリ内で宣言／引き継ぎ） ==========
@@ -5990,6 +6035,7 @@
   window.cloudConfirmLeaveUnsaved = _confirmLeaveUnsaved;
   window.cloudAddFreeEntry = cloudAddFreeEntry;
   window.cloudWriteCaseFields = cloudWriteCaseFields;
+  window.cloudReloadCaseFields = cloudReloadCaseFields;
   window.cloudIsLockedByOther = id => { const r = (_cloudRows || []).find(x => x.id === id); return r ? _lockedByOther(r) : null; };
   window.cloudFollowMe = cloudFollowMe;
   window.cloudFollowAssign = cloudFollowAssign;
