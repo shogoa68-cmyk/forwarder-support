@@ -34,10 +34,41 @@ window.QuoteApp = window.QuoteApp || { state: {}, data: {}, fx: {} };
     try { v = v.normalize('NFKC'); } catch (e) {}
     return v.toUpperCase().replace(/[\s./\\_・,，()（）\[\]［］^*\-]/g, '');
   }
+  // 「per R/T」「@CBM」「R/Tあたり」「R/T（W/M）」「CBM/M3」のような書き方（意地悪テスト・2026-12-30）：
+  //   頭の per／@／毎 と後ろの あたり／当たり／毎 を外し、同じ単位の書き方が並んでいるだけ（or でつないだものも）なら、その単位として読む。
+  //   違う単位どうし（C/W kg）・複合単位（R/T/日・kg/個）は今までどおり読まない。
+  const _UNIT_SEG_TOKENS = Array.from(_UNIT_KIND_MAP.keys()).filter(t => !/^[コケヶ]$/.test(t)).sort((a, b) => b.length - a.length);
+  function _unitLooseKind(n) {
+    let v = n.replace(/^(?:PER|EVERY|@|毎)+/, '').replace(/(?:あたり|当たり|当り|毎|PER)+$/, '');
+    if (!v || v.length > 40) return null;
+    if (_UNIT_KIND_MAP.has(v)) return _UNIT_KIND_MAP.get(v);
+    // 先頭から、知っている単位（と or）だけで区切れるか（区切り方を記録して、全体を覆えるかを見る）
+    const memo = new Map();
+    const seg = i => {
+      if (i === v.length) return '';
+      if (memo.has(i)) return memo.get(i);
+      let res = null;
+      for (const t of _UNIT_SEG_TOKENS.concat(['OR'])) {
+        if (!v.startsWith(t, i)) continue;
+        const rest = seg(i + t.length);
+        if (rest === null) continue;
+        const k = t === 'OR' ? '' : _UNIT_KIND_MAP.get(t);
+        if (rest && k && rest !== k) continue;   // 違う単位が混ざる
+        res = k || rest;
+        break;
+      }
+      memo.set(i, res);
+      return res;
+    };
+    const k = seg(0);
+    return k || null;
+  }
   window.quoteUnitKind = function (raw) {
     const n = _unitNorm(raw);
     if (!n) return null;
     if (_UNIT_KIND_MAP.has(n)) return _UNIT_KIND_MAP.get(n);
+    const loose = _unitLooseKind(n);
+    if (loose) return loose;
     // 単位マスターの別名（例：「ﾗﾎﾞ」→「R/T」）。代表名にそろえて判定する
     try {
       if (typeof window.nameCanon === 'function') {
