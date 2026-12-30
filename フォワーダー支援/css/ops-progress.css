@@ -1568,3 +1568,9 @@ body.opm-lk-dragging, body.opm-lk-dragging * { cursor: grabbing !important; user
   #opmModal .opm-tlc-h > .opm-tlc-grip { order: 2; }
   #opmModal .opm-tlc-h:has(> .opm-tlc-grip) > .opm-tlc-l { flex-basis: calc(100% - 152px); }
 }
+
+/* ✉ 根拠のメールへ飛ぶ（2026-12・ops-progress.js aiMailBtn／stepMeta の ✉ メールから） */
+.opm-ai-go { align-self: flex-start; font-size: var(--text-sm); font-weight: 600; }
+.opm-dl-cand .opm-ai-go { display: inline-block; margin-top: 2px; }
+button.opm-mt.opm-b-go { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+button.opm-mt.opm-b-go:hover { text-decoration-thickness: 2px; }
