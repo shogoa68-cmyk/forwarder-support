@@ -668,6 +668,7 @@
       else if (act === 'addclose') { _cur.addOpen = false; _cur.addDue = ''; _cur.addDk = null; render(); }
       else if (act === 'stepview') { setStepView(b.dataset.v === 'table' ? 'table' : 'tl'); render(); }
       else if (act === 'tlins') { _cur.addOpen = true; _cur.addDk = null; _cur.addDue = b.dataset.d || ''; render(); const t = $('opmAddIn'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }
+      else if (act === 'rtall' || act === 'rtseg' || act === 'rtgo') rtAct(act, b);
       else if (act === 'tlinsdk') { const dl = dlOf(_cur.st).find(d => d.id === b.dataset.dl); if (!dl) return; _cur.addOpen = true; _cur.addDue = ''; _cur.addDk = { id: dl.id, p: b.dataset.p === 'after' ? 'after' : 'before' }; render(); const t = $('opmAddIn'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }
       else if (act === 'adddk0') { _cur.addDk = null; render(); const t = $('opmAddIn'); if (t) t.focus(); }
       else if (act === 'adddue0') { _cur.addDue = ''; render(); const t = $('opmAddIn'); if (t) t.focus(); }
@@ -1069,36 +1070,89 @@
     });
     return { top, rows: [...groups.values()].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0), dateOf };
   }
-  function tlCardHtml(x, i, st, sm, ro, today, und, dateOf) {
-    const open = _cur.open === x.id, k = kindOf(x), dl = x.dk ? dlOf(st).find(d => d.id === x.dk) : null;
+  // ---- 🚉 駅の線（2026-12・ユーザーの選択「B＋C」＝チェックポイントを駅にした路線図＋上の小さな路線・いまの区間だけ開く）----
+  // チェックポイントを駅として線の上に並べ（日付の順。日付の決まっていない駅は、ひな形の並びで前にある駅のすぐ後ろ）、
+  // 作業は「次の駅までにすること」として駅と駅の間（区間）に並べる。区間の決め方は関所（gateBlocks）と同じ tlData の段の日付を使う＝止まっている作業は止めている駅の後ろに出る。
+  // いまの区間（まだ通過していない最初の駅の手前）と、済んでいない作業がある前の区間・「次」の作業がある区間だけ開き、ほかは 1 行にたたむ（押すと開く・［すべて開く］）。保存の形は変えない（見せ方だけ）
+  const RT_ORD = ['cy_open', 'cfs_cut', 'wh_cut', 'si_cut', 'vgm_cut', 'cy_cut', 'etd', 'eta', 'ft_end', 'pickup', 'deliv', 'ret'];   // 日付が未定の駅を置く、ふだんの順番
+  function rtRoute(st) {
+    const D = dlOf(st), dated = D.filter(d => d.d).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0), out = dated.slice();
+    const rk = d => RT_ORD.indexOf(d.k);
+    D.forEach((d, n) => {
+      if (d.d) return;
+      let p = -1;
+      if (rk(d) >= 0) {   // ふだんの順番（CY オープン → … → CY カット → ETD → ETA → …）で、前に来る駅のすぐ後ろ。無ければ後ろに来る駅のすぐ前
+        for (let q = out.length - 1; q >= 0 && p < 0; q--) { const o = out[q]; if ((o.g || 0) === (d.g || 0) && rk(o) >= 0 && rk(o) <= rk(d)) p = q + 1; }
+        if (p < 0) { const q = out.findIndex(o => (o.g || 0) === (d.g || 0) && rk(o) > rk(d)); if (q >= 0) p = q; }
+      }
+      if (p < 0) {   // 自由な名前の駅など：ひな形の並びで前にある（もう置いた）駅のすぐ後ろ。無ければ、後ろにある駅のすぐ前
+        for (let j = n - 1; j >= 0 && p < 0; j--) { const q = out.indexOf(D[j]); if (q >= 0) p = q + 1; }
+        if (p < 0) { for (let j = n + 1; j < D.length && p < 0; j++) { const q = out.indexOf(D[j]); if (q >= 0) p = q; } }
+      }
+      out.splice(p < 0 ? out.length : p, 0, d);
+    });
+    return out;
+  }
+  function rtData(st, today) {
+    const S = st.s || [], R = rtRoute(st), t = tlData(st), pos = new Map();
+    t.rows.forEach(r => r.steps.forEach(o => pos.set(o.i, { d: r.d, und: o.und })));
+    t.top.steps.forEach(o => pos.set(o.i, { d: '', und: 'top' }));
+    const segs = R.map(() => []).concat([[]]), ix = new Map(R.map((d, k) => [d.id, k]));
+    let prevK = 0;   // 日付もつながりも無い作業は、保存の並びで前の作業と同じ区間（前の作業のあと）
+    S.forEach((x, i) => {
+      let k;
+      if (x.dk && ix.has(x.dk)) k = ix.get(x.dk) + (isAft(x) ? 1 : 0);
+      else {
+        const q = pos.get(i) || { d: '' };
+        if (!q.d) k = prevK;
+        else { k = R.findIndex(d => d.d && (d.d > q.d || (d.d === q.d && !q.und))); if (k < 0) k = R.length; }
+      }
+      segs[k].push({ i, aft: !!(x.dk && isAft(x) && ix.has(x.dk)), d: (pos.get(i) || {}).d || '' });
+      prevK = k;
+    });
+    // 区間の中：チェックポイントの後の作業を先に、あとは日付の順（同じ日付なら保存の並び）
+    segs.forEach(a => a.sort((p, q) => (q.aft - p.aft) || (p.d && q.d && p.d !== q.d ? (p.d < q.d ? -1 : 1) : p.i - q.i)));
+    const st8 = R.map(d => dlState(st, d, today));
+    // いまの駅＝まだ通過していない最初の駅（日付が未定で、つないだ作業も無い駅は飛ばす）
+    // 予定日が過ぎただけの駅（past）も飛ばす・日付のある駅が 1 つも無い案件は最初の駅（Design 64）
+    const noDate = !R.some(d => d.d);
+    let cur = R.findIndex((d, k) => st8[k] !== 'met' && st8[k] !== 'past' && (d.d || noDate || befOf(st, d.id).length)); if (cur < 0) cur = R.length;
+    // 今日の印を入れる区間＝今日以降の最初の日付のある駅の手前。無ければ最後の日付のある駅のすぐ後ろ。日付のある駅が 1 つも無ければ出さない
+    let now = R.findIndex(d => d.d && d.d >= today);
+    if (now < 0) { let last = -1; R.forEach((d, k) => { if (d.d) last = k; }); now = last < 0 ? -1 : last + 1; }
+    return { R, segs, st8, cur, now, pos };
+  }
+  const rtShort = l => stripLeg(l).replace(/（[^）]*）/g, '').trim();
+  function tlCardHtml(x, i, st, sm, ro, today) {
+    const open = _cur.open === x.id, k = kindOf(x), blk = !x.d && blockedBy(st, x), next = sm.next === x, two = String(st.tpl || '').split('+').length > 1;
     const tags = [];
-    if (k === 'extc') tags.push('<span class="opm-tlt is-cu">🙋 お客様</span>');
-    else if (k === 'exts') tags.push('<span class="opm-tlt is-sv">🤝 ' + esc(x.sv ? 'サブコン：' + x.sv : 'サブコン') + '</span>');
-    else if (k === 'irr') tags.push('<span class="opm-tlt is-irr">⚠ イレギュラー</span>');
-    if (x.who) tags.push('<span class="opm-tlt is-who">' + esc(nameOf(x.who)) + '</span>');
-    if (dl && !x.d) {
-      const af = isAft(x), dl0 = esc(stripLeg(dlLabel(st, dl))), n = dl.d && x.due ? daysBetween(x.due, dl.d) : 0;
-      tags.push('<span class="opm-tlt is-rel' + (af ? ' is-aft' : ' is-bef') + '" title="' + (af ? 'チェックポイントのあとでする作業（チェックポイントを通るまで止まります）' : 'チェックポイントまでに済ませる作業（全部済むとチェックポイントを通過）') + '">⛳ ' + dl0 +
-        (af ? (n < 0 ? 'の ' + (-n) + ' 日後' : 'のあとで') : (n > 0 ? 'の ' + n + ' 日前' : 'までに')) + '</span>');
+    if (x.d) {   // 済んでいない作業の「お客様・サブコン・イレギュラー」は stepMeta が出す（2 回出さない）
+      if (k === 'extc') tags.push('<span class="opm-tlt is-cu">🙋 お客様</span>');
+      else if (k === 'exts') tags.push('<span class="opm-tlt is-sv">🤝 ' + esc(x.sv ? 'サブコン：' + x.sv : 'サブコン') + '</span>');
+      else if (k === 'irr') tags.push('<span class="opm-tlt is-irr">⚠ イレギュラー</span>');
     }
-    { const cb = !x.d && blockedBy(st, x); if (cb) tags.push('<span class="opm-tlt is-blk" title="' + esc((cb.gate ? 'チェックポイント「' + cb.l + '」を通るまで' : 'コアポイント「' + cb.l + '」が済むまで') + '止まっています') + '">' + (cb.gate ? '⛳ ' : '🏐 ') + esc(stripLeg(cb.l)) + ' 待ち</span>'); }
+    if (x.who) tags.push('<span class="opm-tlt is-who">' + esc(nameOf(x.who)) + '</span>');
     if (x.d) { const rc = recChipsHtml(x); if (rc) tags.push(rc); }
-    if (x.d) tags.push('<span class="opm-tlt is-ok">✓ 済み' + (x.at ? ' ' + esc(whenText(x.at)) : '') + '</span>');
-    else if (und) tags.push('<span class="opm-tlt is-und" title="期限を入れると、その日付の位置に移ります">' + (und === 'top' ? '日付なし' : '日付なし（前の作業のあと）') + '</span>');
-    const pk = x.d ? null : guidePeek(x);
+    if (x.d && x.at) tags.push('<span class="opm-tlt is-ok">' + esc(whenText(x.at)) + ' に済み</span>');
+    // やり方（手順・注意点）の頭は「次」の作業だけ（ほかは作業カードで）
+    const pk = !x.d && next ? guidePeek(x) : null;
     let body = '';
     if (pk && (pk.st || pk.nt)) {
       body = '<div class="opm-tlc-how">' +
         (pk.st ? '<p class="opm-tlc-hs"><b>📖 やり方</b>' + pk.st.ls.slice(0, 2).map((l, n) => '<span>' + (n + 1) + '. ' + esc(l.slice(0, 80)) + '</span>').join('') + (pk.st.ls.length > 2 ? '<small>ほか ' + (pk.st.ls.length - 2) + ' 行</small>' : '') + '</p>' : '') +
         (pk.nt ? '<p class="opm-tlc-hn">⚠ <b>' + esc(pk.nt.sc) + '</b>：' + esc(pk.nt.ls[0].slice(0, 90)) + '</p>' : '') + '</div>';
     }
-    const due = !x.d && !ro ? '<label class="opm-tlc-due' + (x.due ? '' : ' is-empty') + '" title="期限を入れる・変える"><span>' + (x.due ? '期限 ' + md(x.due) : '📅 期限を入れる') + '</span>' +
-      '<input type="date" class="opm-due" data-i="' + i + '" value="' + esc(x.due || '') + '" aria-label="' + esc(x.l) + 'の期限"></label>' : '';
-    return '<li class="opm-tlc' + (x.d ? ' is-done' : '') + (sm.next === x ? ' is-next' : '') + (open ? ' is-open' : '') + (k ? ' is-k-' + k : '') + (und ? ' is-und' : '') + (blockedBy(st, x) ? ' is-blocked' : '') + (dl ? (isAft(x) ? ' is-aft' : ' is-bef') : '') + '" data-i="' + i + '">' +
-      '<div class="opm-tlc-h"><button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + !!x.d + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '">' + (x.d ? '✓' : '') + '</button>' +
-      '<button type="button" class="opm-tlc-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="作業カード（やり方・担当・やりとり・リンク・添付）を開く">' + (sm.next === x ? '<em class="opm-next-tag">次</em>' : '') + esc(x.l) + '</button>' + due + tlMenuHtml(x, i, ro, open) + (x.d || ro ? '' : '<span class="opm-tlc-grip" aria-hidden="true" title="押さえたまま、チェックポイント（⛳）の上か下へ運ぶ">⠿</span>') + '</div>' +
-      (tags.length ? '<div class="opm-tlc-tags">' + tags.join('') + '</div>' : '') + body +
-      (x.d ? '' : stepMeta(x, st).replace('class="opm-meta"', 'class="opm-meta opm-tlc-meta"')) + '</li>';
+    const late = !x.d && x.due && x.due < today, dueT = x.due ? md(x.due) + (late ? ' 過ぎ' : x.due === today ? ' 今日' : '') : '📅';
+    const due = !x.d && !ro ? '<label class="opm-tlc-due' + (x.due ? '' : ' is-empty') + (late ? ' is-late' : '') + '" title="' + (x.due ? '期限を変える' : '期限を入れる（入れるとその日付の区間に移ります）') + '"><span>' + dueT + '</span>' +
+      '<input type="date" class="opm-due" data-i="' + i + '" value="' + esc(x.due || '') + '" aria-label="' + esc(x.l) + 'の期限"></label>' : (x.d || !x.due ? '' : '<span class="opm-tlc-due is-ro' + (late ? ' is-late' : '') + '">' + dueT + '</span>');
+    const meta = x.d ? '' : stepMeta(x, st).replace('class="opm-meta"', 'class="opm-meta opm-tlc-meta"');
+    const blkT = blk ? (blk.gate ? 'チェックポイント「' + blk.l + '」を通るまで' : 'コアポイント「' + blk.l + '」が済むまで') + '止まっています' : '';
+    const sub = (tags.length ? '<span class="opm-tlc-tags">' + tags.join('') + '</span>' : '') + meta;
+    return '<li class="opm-tlc' + (x.d ? ' is-done' : '') + (next ? ' is-next' : '') + (open ? ' is-open' : '') + (k ? ' is-k-' + k : '') + (blk ? ' is-blocked' : '') + '" data-i="' + i + '"' + (blk ? ' title="' + esc(blkT) + '"' : '') + '>' +
+      (x.d || ro ? '' : '<span class="opm-tlc-grip" aria-hidden="true" title="つかんだまま、駅の上か下へ運ぶ">⠿</span>') +
+      '<div class="opm-tlc-h"><button type="button" class="opm-chk" data-opm="toggle" data-i="' + i + '" role="checkbox" aria-checked="' + !!x.d + '" aria-label="' + esc(x.l) + '"' + (ro ? ' disabled' : '') + ' title="' + (x.d ? '完了を取り消す' : '完了にする') + '"><span>' + (x.d ? '✓' : '') + '</span></button>' +
+      '<button type="button" class="opm-tlc-l" data-opm="card" data-id="' + esc(x.id) + '" aria-expanded="' + open + '" title="作業カード（やり方・担当・やりとり・リンク・添付）を開く">' + (next ? '<em class="opm-next-tag">次</em>' : '') + (blk ? '<i class="opm-tlc-lock" aria-label="' + esc(blkT) + '">🔒</i>' : '') + (two ? '<em class="opm-rt-lg">' + (legOf(x.l) ? '復路' : '往路') + '</em>' : '') + esc(two ? stripLeg(x.l) : x.l) + '</button>' + due + tlMenuHtml(x, i, ro, open) + '</div>' +
+      (sub ? '<div class="opm-tlc-sub">' + sub + '</div>' : '') + body + '</li>';
   }
   // 時間の線の作業の［⋯］（2026-12・ユーザー「タイムラインから作業カードの削除ができない」）：表の［⋯］から並べ替え（上へ・下へ）を除いたもの
   function tlMenuHtml(x, i, ro, open) {
@@ -1114,54 +1168,106 @@
           it('dup', '複製する') + it('del', '削除', 'is-danger')) +
       '</div></div>';
   }
-  function tlDlHtml(st, k, today) {
-    const x = dlOf(st)[k], stt = dlState(st, x, today), g = gateOf(st), L = befOf(st, x.id);
-    const gate = L.length && x.d && stt !== 'met' && stt !== 'ready', ro = readOnly();
-    const ins = ro ? '' : '<span class="opm-tld-ins"><button type="button" class="opm-link" data-opm="dlrename" data-dl="' + esc(x.id) + '" title="このチェックポイントの名前を変える">✎ 名前</button><button type="button" class="opm-link" data-opm="tlinsdk" data-dl="' + esc(x.id) + '" data-p="before" title="このチェックポイントまでに済ませる作業を足す">＋ 前に作業</button>' +
-      '<button type="button" class="opm-link" data-opm="tlinsdk" data-dl="' + esc(x.id) + '" data-p="after" title="このチェックポイントのあとでする作業を足す">＋ 後に作業</button></span>';
-    return '<li class="opm-tld is-' + (x.d ? stt : 'none') + (gate ? ' is-gate' : '') + (g && g.id === x.id ? ' is-gate-now' : '') + '" data-dl="' + esc(x.id) + '"><button type="button" class="opm-tld-b" data-opm="msgo" data-dl="' + esc(x.id) + '" title="チェックポイントの日付・メモを直す">' +
-      '<span class="opm-tld-l">⛳ ' + esc(stripLeg(dlLabel(st, x))) + (stt === 'met' ? ' ✓ 通過' : '') + '</span>' +
-      (x.d ? '' : '<small class="opm-tld-s">日付は未定</small>') +
-      (stt === 'ready' ? '<small class="opm-tld-g is-ready" title="前の作業はすべて済みました。日付が過ぎると通過になります">前の作業 ' + L.length + '/' + L.length + ' 済み ・ ' + md(x.d) + ' を過ぎると通過</small>' : '') +
-      (gate ? '<small class="opm-tld-g" title="前の作業がすべて済むまで、この日より後の作業は止まります">前の作業 ' + L.filter(s => s.d).length + '/' + L.length + ' 済み' + (g && g.id === x.id ? ' ・ ここで止まっています' : '') + '</small>' : '') + (x.note ? '<small class="opm-tld-s">' + esc(String(x.note).slice(0, 40)) + '</small>' : '') + '</button>' + ins + '</li>';
+  // 駅（⛳ チェックポイント）：帯を押すと日付・メモの編集。［✎ 名前］［＋ 前に作業］［＋ 後に作業］は［⋯］の中
+  function tlDlHtml(st, x, stt, today, nWait, isCur) {
+    const g = gateOf(st), L = befOf(st, x.id), ro = readOnly(), left = L.filter(s => !s.d).length;
+    const gate = L.length && x.d && stt !== 'met' && stt !== 'ready', isNow = g && g.id === x.id;
+    const two = String(st.tpl || '').split('+').length > 1;
+    const menu = ro ? '' : '<div class="opm-step-more opm-tld-more"><button type="button" class="opm-more-b" data-opm="menu" aria-haspopup="menu" aria-expanded="false" aria-label="このチェックポイントの操作" title="このチェックポイントの操作">⋯</button>' +
+      '<div class="opm-menu opm-tld-ins" role="menu" hidden><button type="button" role="menuitem" data-opm="msgo" data-dl="' + esc(x.id) + '">📅 日付・メモを直す</button>' +
+      '<button type="button" role="menuitem" data-opm="dlrename" data-dl="' + esc(x.id) + '" title="このチェックポイントの名前を変える">✎ 名前を変える</button>' +
+      '<button type="button" role="menuitem" data-opm="tlinsdk" data-dl="' + esc(x.id) + '" data-p="before" title="このチェックポイントまでに済ませる作業を足す">＋ 前に作業を足す</button>' +
+      '<button type="button" role="menuitem" data-opm="tlinsdk" data-dl="' + esc(x.id) + '" data-p="after" title="このチェックポイントのあとでする作業を足す">＋ 後に作業を足す</button></div></div>';
+    const when = x.d ? '<b>' + md(x.d) + '</b><i>' + (x.d === today ? '今日' : relText(x.d, today)) + '</i>' : '<i>未定</i>';
+    const ask = !x.d && !ro && stt !== 'met' && isCur;
+    return '<li class="opm-tld opm-rt-st is-' + (x.d || stt === 'met' ? stt : 'none') + (gate ? ' is-gate' : '') + (isNow ? ' is-gate-now' : '') + (isCur ? ' is-cur' : '') + '" data-dl="' + esc(x.id) + '" id="opmSt-' + esc(x.id) + '"' + (isCur ? ' aria-current="step"' : '') + '>' +
+      '<span class="opm-rt-stn" aria-hidden="true">' + (stt === 'met' ? '✓' : '') + '</span>' +
+      '<button type="button" class="opm-tld-b" data-opm="msgo" data-dl="' + esc(x.id) + '" title="チェックポイントの日付・メモを直す">' +
+      '<span class="opm-tld-n">' + (two ? '<em class="opm-rt-lg">' + (x.g ? '復路' : '往路') + '</em>' : '') + '<span class="opm-tld-l">' + esc(stripLeg(dlLabel(st, x))) + '</span>' + (stt === 'met' ? '<span class="opm-rt-ok">通過</span>' : '') + '</span>' +
+      '<small class="opm-tld-s opm-rt-when">' + when + '</small>' +
+      (ask ? '<small class="opm-rt-ask">📅 日付を入れる</small>' : '') +
+      (stt === 'ready' ? '<small class="opm-tld-g is-ready" title="前の作業はすべて済みました。日付が過ぎると通過になります">前の作業はすべて済み ・ ' + md(x.d) + ' を過ぎると通過</small>' : '') +
+      (gate ? '<small class="opm-tld-g" title="' + (isNow ? 'ここで止まっています。' : '') + '前の作業（' + L.filter(s => s.d).length + '/' + L.length + ' 済み）がすべて済むまで、この日より後の作業は止まります">' + (isNow ? '🔒 ' : '') + '前の作業 あと ' + left + ' 件' + (isNow && nWait ? ' ・ 先 ' + nWait + ' 件待ち' : '') + '</small>' : '') +
+      (x.note ? '<small class="opm-tld-s opm-rt-note">' + esc(String(x.note).slice(0, 40)) + '</small>' : '') + '</button>' + menu + '</li>';
   }
   function tlHtml(st, sm, ro, today) {
-    if (!GUIDE.loaded && !GUIDE.loading) setTimeout(loadGuides, 0);   // やり方の頭を出すため（読み終わると描き直す）
-    const t = tlData(st), S = st.s || [];
-    const cards = (arr) => arr.map(o => tlCardHtml(S[o.i], o.i, st, sm, ro, today, o.und, t.dateOf)).join('');
-    // 段の中の並び：チェックポイントごとに「前の作業 → ⛳ チェックポイント → 後の作業」、そのあとにつないでいない作業
-    const items = (ks, steps) => {
-      const D = dlOf(st), used = new Set();
-      let o = '';
-      ks.forEach(k => {
-        const id = D[k].id, bf = steps.filter(q => S[q.i].dk === id && !isAft(S[q.i])), af = steps.filter(q => S[q.i].dk === id && isAft(S[q.i]));
-        bf.concat(af).forEach(q => used.add(q));
-        o += cards(bf) + tlDlHtml(st, k, today) + cards(af);
-      });
-      return o + cards(steps.filter(q => !used.has(q)));
+    if (!GUIDE.loaded && !GUIDE.loading) setTimeout(loadGuides, 0);   // 「次」の作業のやり方の頭を出すため（読み終わると描き直す）
+    const S = st.s || [], r = rtData(st, today), R = r.R;
+    if (!S.length && !R.length) return ro ? '' : '<p class="opm-tl-hint">チェックポイントや作業を足すと、駅（チェックポイント）と、その間の作業の線になります。</p>';
+    const segKey = k => k < R.length ? R[k].id : '_end';
+    const seen = _cur.rtSeg || (_cur.rtSeg = {});
+    const nWait = S.filter(x => !x.d && blockedBy(st, x)).length;
+    const nextK = sm.next ? r.segs.findIndex(a => a.some(o => S[o.i] === sm.next)) : -1;
+    const noDate = R.length > 0 && !R.some(d => d.d), two = String(st.tpl || '').split('+').length > 1;
+    const isOpen = k => {
+      if (_cur.rtAll) return true;
+      const v = seen[segKey(k)]; if (v != null) return v;
+      return k === r.cur || k === nextK || (k < r.cur && r.segs[k].some(o => !S[o.i].d));
     };
-    const ins = d => ro ? '' : '<button type="button" class="opm-tl-ins" data-opm="tlins" data-d="' + esc(d) + '" title="この日付に作業を足す（期限が入ります）">＋ この日に作業を挟む</button>';
-    let h = '<ol class="opm-tl" aria-label="作業とチェックポイント（日付の順）">';
-    if (t.top.dls.length || t.top.steps.length) {
-      h += '<li class="opm-tl-row is-top"><div class="opm-tl-date"><b>日付なし</b><small>未定</small></div><span class="opm-tl-dot" aria-hidden="true"></span><div class="opm-tl-body">' +
-        '<p class="opm-tl-cap">日付の決まっていないチェックポイント・作業。期限を入れると、その日付の位置に移ります。</p><ul class="opm-tl-items">' + items(t.top.dls, t.top.steps) + '</ul></div></li>';
+    // 上の小さな路線（駅の丸だけ・押すとその駅へ）。往復は、往路／復路が変わる所に札
+    let h = '';
+    if (R.length) {
+      h += '<div class="opm-rtm" role="list" aria-label="チェックポイントの路線（押すとその駅へ）">' + R.map((d, k) => {
+        const s = r.st8[k], c = [s === 'met' ? 'is-met' : s === 'past' ? 'is-gone' : s === 'over' ? 'is-over' : !d.d ? 'is-tbd' : '', k === r.cur ? 'is-cur' : ''].join(' ');
+        const leg = two && (!k || (R[k - 1].g || 0) !== (d.g || 0)) ? '<em>' + (d.g ? '復路' : '往路') + '</em>' : '';
+        return '<button type="button" role="listitem" class="opm-rtm-b ' + c + '" data-opm="rtgo" data-dl="' + esc(d.id) + '" title="' + esc(stripLeg(dlLabel(st, d)) + '（' + (d.d ? md(d.d) : '日付未定') + (s === 'met' ? '・通過' : '') + '）') + '">' +
+          leg + '<b aria-hidden="true">' + (s === 'met' ? '✓' : '') + '</b><span>' + esc(rtShort(dlLabel(st, d))) + '</span><small>' + (d.d ? md(d.d) : '未定') + '</small></button>';
+      }).join('') + '</div>';
     }
-    let todayDone = false;
-    const todayRow = () => '<li class="opm-tl-row is-now"><div class="opm-tl-date"><b>' + md(today) + '</b><small>今日</small></div><span class="opm-tl-dot" aria-hidden="true"></span><div class="opm-tl-body"><span class="opm-tl-now">▲ 今日</span></div></li>';
-    t.rows.forEach(r => {
-      if (!todayDone && r.d > today) { h += todayRow(); todayDone = true; }
-      const isT = r.d === today; if (isT) todayDone = true;
-      const all = r.steps.map(o => S[o.i]), dlx = r.dls.map(k => dlOf(st)[k]);
-      const met = all.every(x => x.d) && dlx.every(x => dlState(st, x, today) === 'met');
-      const over = r.d < today && !met;
-      h += '<li class="opm-tl-row' + (met ? ' is-met' : over ? ' is-over' : '') + (isT ? ' is-today' : '') + '" data-d="' + r.d + '"><div class="opm-tl-date"><b>' + md(r.d) + '</b><small>' + (isT ? '今日' : relText(r.d, today)) + '</small></div>' +
-        '<span class="opm-tl-dot" aria-hidden="true">' + (met ? '✓' : '') + '</span><div class="opm-tl-body"><ul class="opm-tl-items">' +
-        items(r.dls, r.steps) + '</ul>' + ins(r.d) + '</div></li>';
-    });
-    if (!todayDone && t.rows.length) h += todayRow();
+    const cd = R[r.cur], cLeft = cd ? befOf(st, cd.id).filter(s => !s.d).length : 0;
+    h += '<div class="opm-rt-tools"><span class="opm-rt-cap">' + (cd ? '次の駅 <b>' + esc(rtShort(dlLabel(st, cd))) + '</b>' + (cd.d ? ' ' + md(cd.d) + '（' + relText(cd.d, today) + '）' : '（日付未定）') + (cLeft ? '<span class="opm-rt-left">あと ' + cLeft + ' 件</span>' : '') : R.length ? '✓ すべての駅を通過しました' : '') + '</span>' +
+      '<span class="opm-rt-acts">' + (ro || _cur.addOpen ? '' : '<button type="button" class="opm-link" data-opm="addopen" title="作業を足す（期限を入れると、その日付の区間に移ります）">＋ 作業</button>') +
+      '<button type="button" class="opm-link opm-rt-all" data-opm="rtall" aria-pressed="' + !!_cur.rtAll + '">' + (_cur.rtAll ? 'いまの区間だけ' : 'すべて開く') + '</button></span></div>';
+    if (noDate && !ro) {   // 日付が 1 つも無い案件：まず入れる 1 つだけを案内（ETA か ETD。無ければ最初の駅）
+      const a = R.find(d => d.k === 'eta' || d.k === 'etd') || R[0];
+      h += '<div class="opm-rt-tbd"><p><b>まだ日付がありません</b>1 つ入れると、駅と作業が日付の順に並びます。</p><button type="button" class="ui-btn" data-opm="msgo" data-dl="' + esc(a.id) + '">📅 ' + esc(rtShort(dlLabel(st, a))) + ' の日付を入れる</button></div>';
+    }
+    const todayLi = () => '<li class="opm-rt-now"><span><b>今日</b> ' + md(today) + '</span></li>';
+    h += '<ol class="opm-tl opm-rt" aria-label="駅（チェックポイント）と、その間の作業">';
+    for (let k = 0; k <= R.length; k++) {
+      const a = r.segs[k], past = k < r.cur && a.every(o => S[o.i].d), hasNow = k === r.now;   // 線を緑にするのは、通った区間で作業も全部済んだときだけ
+      if (a.length || hasNow) {
+        const cls = 'opm-rt-seg' + (past ? ' is-past' : '') + (k === r.cur ? ' is-cur' : '');
+        if (k === R.length && R.length && a.length) h += '<li class="opm-rt-cap2' + (past ? ' is-past' : '') + '">' + esc(rtShort(dlLabel(st, R[k - 1]))) + ' のあと</li>';
+        if (a.length && !isOpen(k)) {
+          const nd = a.filter(o => S[o.i].d).length, nb = a.filter(o => !S[o.i].d && blockedBy(st, S[o.i])).length, all = nd === a.length;
+          const nm = a.filter(o => all || !S[o.i].d).map(o => stripLeg(S[o.i].l)).join('、');   // 済んでいない作業の名前（全部済みなら全部）
+          h += '<li class="' + cls + ' is-fold" data-seg="' + esc(segKey(k)) + '"><button type="button" class="opm-rt-fold" data-opm="rtseg" data-seg="' + esc(segKey(k)) + '" aria-expanded="false" title="' + esc(nm) + '"><span class="opm-rt-ar" aria-hidden="true">▸</span>' +
+            '<b>' + (all ? '✓ 済み ' + nd + ' 件' : (nb === a.length - nd ? '🔒 ' : '') + '作業 ' + (a.length - nd) + ' 件') + '</b><span class="opm-rt-nm">' + esc(nm) + '</span>' +
+            (nb && nb !== a.length - nd ? '<small>🔒 ' + nb + '</small>' : '') + (hasNow ? '<small class="is-now">今日</small>' : '') + '</button></li>';
+        } else {
+          let body = '', put = !hasNow;
+          a.forEach(o => {
+            if (!put && (!o.d || o.d > today)) { body += todayLi(); put = true; }
+            body += tlCardHtml(S[o.i], o.i, st, sm, ro, today);
+          });
+          if (!put) body += todayLi();
+          const fb = a.length && (seen[segKey(k)] === true || (!_cur.rtAll && k !== r.cur && k !== nextK)) ? '<button type="button" class="opm-link opm-rt-close" data-opm="rtseg" data-seg="' + esc(segKey(k)) + '" aria-expanded="true">たたむ ▴</button>' : '';
+          h += '<li class="' + cls + '" data-seg="' + esc(segKey(k)) + '"><ul class="opm-tl-items">' + body + '</ul>' + fb + '</li>';
+        }
+      }
+      if (k < R.length) h += tlDlHtml(st, R[k], r.st8[k], today, R[k] === gateOf(st) ? nWait : 0, k === r.cur);
+    }
     h += '</ol>';
-    if (!t.rows.length && !ro) h += '<p class="opm-tl-hint">チェックポイントや作業の期限に日付を入れると、日付の順に線の上に並びます。</p>';
     return h;
+  }
+  // 上の小さな路線で、いまの駅を真ん中へ（render() のあと）
+  function rtCenter() {
+    const m = $('opmBody') && $('opmBody').querySelector('.opm-rtm'), c = m && m.querySelector('.is-cur');
+    if (c) m.scrollLeft = c.offsetLeft - (m.clientWidth - c.offsetWidth) / 2;
+  }
+  // 駅の線の操作：区間を開く／たたむ・すべて開く・上の路線から駅へ
+  function rtAct(act, b) {
+    if (!_cur) return;
+    if (act === 'rtall') { _cur.rtAll = !_cur.rtAll; if (!_cur.rtAll) _cur.rtSeg = {}; render(); return; }
+    if (act === 'rtseg') { const s = _cur.rtSeg || (_cur.rtSeg = {}); if (_cur.rtAll) { dlOf(_cur.st).forEach(d => { s[d.id] = true; }); s._end = true; } const k = b.dataset.seg; s[k] = b.getAttribute('aria-expanded') !== 'true'; _cur.rtAll = false; render(); const e = $('opmBody') && $('opmBody').querySelector('.opm-rt-seg[data-seg="' + CSS.escape(k) + '"]'); if (e && s[k]) e.scrollIntoView({ block: 'nearest' }); return; }
+    if (act === 'rtgo') {
+      const id = b.dataset.dl, s = _cur.rtSeg || (_cur.rtSeg = {}); s[id] = true; render();
+      const e = $('opmSt-' + id); if (!e) return;
+      const sg = e.previousElementSibling && e.previousElementSibling.classList.contains('opm-rt-seg') ? e.previousElementSibling : e;
+      sg.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      e.classList.add('ui-flash'); setTimeout(() => e.classList.remove('ui-flash'), 1600);
+    }
   }
   // チャット・電話メモに渡す案件の名前（題＋2 行目）
   const curTitleText = () => [($('opmTitle') || {}).textContent, ($('opmSub') || {}).textContent].filter(Boolean).join(' ・ ');
@@ -1480,6 +1586,7 @@
     { const om = $('omcModal'); if (om && $('opmBody').contains(om)) document.body.appendChild(om); }
     $('opmBody').innerHTML = h;
     $('opmBody').dataset.tab = tab;
+    rtCenter();
     drawerRender(st, ro, today);
     // ---- スマホの下の帯は 1 本だけ（Design 63）：作業・予定・情報＝［＋ 追加］［📞 電話メモ］［⋯］。作業カード・チャットは中の帯を使う ----
     $('opmPhBar').innerHTML = ro || tab === 'mail' || _cur.phCard ? '' : '<span class="opm-ph-w"><button type="button" class="opm-btn" data-opm="menu" aria-haspopup="menu" aria-expanded="false">＋ 追加</button><div class="opm-menu opm-ph-menu" role="menu" hidden>' + ADD_MENU + '</div></span>' +
@@ -1775,7 +1882,7 @@
   function lkOn() {
     if (readOnly()) return false;
     if (window.matchMedia && !window.matchMedia('(pointer: fine)').matches) return false;
-    const side = $('opmModal') && $('opmModal').querySelector('.opm-side .opm-plan, #opmDrawer .opm-dl-list');
+    const side = $('opmModal') && $('opmModal').querySelector('.opm-side .opm-plan, #opmDrawer .opm-dl-list, .opm-rt .opm-tld');
     return !!(side && side.getClientRects().length && getComputedStyle(side).visibility !== 'hidden');
   }
   function lkPress(e, kind, el, touch) {   // 押しただけ（クリック）と区別するため、5px 動いてからつかむ。touch＝指のつまみ（右の欄が無くても、時間の線の ⛳ へ運べる）

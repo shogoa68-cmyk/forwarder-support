@@ -116,7 +116,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   // fy＝落とす高さ（0＝上の端・1＝下の端）。sel が行の中の文字なら、行（[data-dl]／[data-i]）の高さで測る
   const center = (sel, fy) => p.evaluate(([sel, fy]) => { const e = document.querySelector(sel); if (!e) return null; const row = fy == null ? e : (e.closest('.opm-tld-b, .opm-dl-row, .opm-plan-r, .opm-tlc, .opm-step') || e); row.scrollIntoView({ block: fy == null ? 'nearest' : 'center' }); const r = e.getBoundingClientRect(), R = row.getBoundingClientRect(); return { x: r.left + r.width / 2, y: fy == null ? r.top + r.height / 2 : R.top + R.height * fy }; }, [sel, fy == null ? null : fy]);
   // Design 63：つなぐのは［📅 予定］のタブ。作業＝時間の線のカード（.opm-tlc）、予定＝右の列のチェックポイント（#opmDrawer .opm-dl-row）
-  const stepSel = (re) => p.evaluate(src => { const re = new RegExp(src); const li = [...document.querySelectorAll('#opmModal .opm-tlc')].find(l => re.test(l.querySelector('.opm-tlc-l').textContent)); return li ? '#opmModal .opm-tlc[data-i="' + li.dataset.i + '"] .opm-tlc-l' : null; }, re.source);
+  const stepSel = (re) => p.evaluate(src => { const re = new RegExp(src); { const ra = document.querySelector('#opmModal [data-opm="rtall"]'); if (ra && ra.getAttribute('aria-pressed') !== 'true') ra.click(); }   /* 駅の線：たたんだ区間も開く */ const li = [...document.querySelectorAll('#opmModal .opm-tlc')].find(l => re.test(l.querySelector('.opm-tlc-l').textContent)); return li ? '#opmModal .opm-tlc[data-i="' + li.dataset.i + '"] .opm-tlc-l' : null; }, re.source);
   const planSel = (re) => p.evaluate(src => { const re = new RegExp(src); const b = [...document.querySelectorAll('#opmDrawer .opm-dl-row[data-dl]')].find(b => re.test(b.querySelector('.opm-dl-l').textContent)); return b ? '#opmDrawer .opm-dl-row[data-dl="' + b.dataset.dl + '"] .opm-dl-l' : null; }, re.source);
   const workSel = (re) => p.evaluate(src => { const re = new RegExp(src); const li = [...document.querySelectorAll('#opmModal .opm-step')].find(l => re.test(l.querySelector('.opm-step-l').textContent)); return li ? '#opmModal .opm-step[data-i="' + li.dataset.i + '"]' : null; }, re.source);
   // fy：0.25＝上半分・0.75＝下半分（作業 → ⛳：上＝前・下＝後／⛳ → 作業：上＝作業は後・下＝作業は前）
@@ -191,7 +191,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('つまみで ⛳ の上半分へ＝前に戻る', sx(o, /バンニング/).dk === cyc && !sx(o, /バンニング/).dkp, { s: sx(o, /バンニング/), seen });
     // 画面の下の端で止めると、自動でスクロールする
     await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-body'); b.scrollTop = 0; });
-    const g1 = await p.evaluate(() => { const g = [...document.querySelectorAll('#opmModal .opm-tlc-grip')].map(g => g.getBoundingClientRect()).find(r => r.top > 150 && r.bottom < 500); return g && { x: g.left + g.width / 2, y: g.top + g.height / 2 }; });
+    const g1 = await p.evaluate(() => { const g = [...document.querySelectorAll('#opmModal .opm-tlc-grip')].map(g => g.getBoundingClientRect()).find(r => r.width && r.top > 120 && r.bottom < innerHeight - 200); return g && { x: g.left + g.width / 2, y: g.top + g.height / 2 }; });
     const box = await p.evaluate(() => { const r = document.querySelector('#opmModal .opm-body').getBoundingClientRect(); return { top: r.top, bottom: Math.min(r.bottom, innerHeight) }; });
     await T('touchStart', g1.x, g1.y); await T('touchMove', g1.x, g1.y + 8); await T('touchMove', g1.x, box.bottom - 20); await p.waitForTimeout(700);
     const sc = await p.evaluate(() => document.querySelector('#opmModal .opm-body').scrollTop);
