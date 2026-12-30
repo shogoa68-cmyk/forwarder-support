@@ -683,7 +683,9 @@
   }
   // 記事に出てくる日付（実施日・締め切りなど）のうち、今日以降でいちばん近いもの（60 日先まで）
   function effDate(r) {
-    const txt = [r.title, r.summary, (r.points || []).join(' '), r.sales_angle].join(' ');
+    // 全角の数字（１２月１５日）も読めるよう半角にそろえる
+    let txt = [r.title, r.summary, (r.points || []).join(' '), r.sales_angle].join(' ');
+    try { txt = txt.normalize('NFKC'); } catch (_) {}
     const base = dayNum(r.pub_date), now = new Date(); now.setHours(0, 0, 0, 0);
     const py = new Date(base).getFullYear();
     let best = null;
@@ -694,7 +696,8 @@
       if (/^.{0,10}?(した|しました|だった|済み|済ん|された|開いた)/.test(txt.slice(re.lastIndex, re.lastIndex + 14))) continue;
       const d = m[3] ? +m[3] : m[4] === '中旬' ? 11 : m[4] === '下旬' ? 21 : m[4] === '末' ? 28 : 1; if (d < 1 || d > 31) continue;
       let y = m[1] ? +m[1] : py; let t = new Date(y, mo - 1, d).getTime();
-      if (!m[1] && t < base - 30 * DAY) t = new Date(y + 1, mo - 1, d).getTime();
+      if (!m[1] && t < base - 30 * DAY) { y++; t = new Date(y, mo - 1, d).getTime(); }
+      if (new Date(t).getMonth() !== mo - 1) continue;   // 「11月31日」「2月30日」のような無い日付は使わない（以前は翌月の日になった）
       const days = Math.round((t - now.getTime()) / DAY);
       if (days < 0 || days > 60) continue;
       if (!best || days < best.days) best = { t, days };

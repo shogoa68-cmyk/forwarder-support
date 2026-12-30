@@ -10,7 +10,7 @@
  *   CyberPort.colinsVessels(dir, 港コード, query) / colinsContainers(dir, 番号, query)   COLINS の本船の動静・コンテナの状況
  *   CyberPort.tradeCreate({tradeName, tradeType})  取引を 1 件作る（管理者だけ・同じ取引名があれば 409 exists＋tradeNo）
  *   CyberPort.reportKeys({reportType, tradeNo, vesselName, voyageNo, bookingNo, blNo, containers, dry})  帳票の提出で番号を書き込む（管理者だけ）
- *   CyberPort.normalizeNo(s)              番号の整え（空白除去・大文字化）
+ *   CyberPort.normalizeNo(s)              番号の整え（全角→半角・空白除去・大文字化・コンテナ番号のハイフン除去）
  * 失敗は Error（code と message が日本語）。code：login／network／nofunction／cp_not_configured／token_failed／
  *   upstream_auth／not_found／upstream_error／upstream_network／rate_limited／path_not_allowed … */
 (function () {
@@ -22,7 +22,12 @@
   function mkErr(code, msg, extra) { var e = new Error(msg); e.code = code; if (extra) Object.assign(e, extra); return e; }
 
   function normalizeNo(raw) {
-    return String(raw == null ? '' : raw).replace(/[\s　]+/g, '').toUpperCase();
+    // 全角をそろえ（ＭＳＫＵ１２３…・－）、空白を外し、英字を大文字に。ハイフンは番号の一部のため残すが、
+    // コンテナ番号の書き方「MSKU 123456-7」「MSKU-1234567」のハイフンは外す（意地悪テスト 2026-12-28）
+    var s = String(raw == null ? '' : raw);
+    try { s = s.normalize('NFKC'); } catch (e) {}
+    s = s.replace(/[\u2010-\u2015\u2212\u30fc\uff70]/g, '-').replace(/\s+/g, '').toUpperCase();
+    return /^[A-Z]{4}-?\d{6}-?\d$/.test(s) ? s.replace(/-/g, '') : s;
   }
 
   async function headers() {
@@ -73,7 +78,7 @@
     // COLINS（コンテナ物流情報）：direction は 'import'（輸入）／'export'（輸出）。
     //   本船の動静：港コード（UN/LOCODE 5桁・例 JPTYO）必須。query に vesselName・voyageNo・scacCode・callsign（任意）
     colinsVessels: function (direction, portCode, query) {
-      var port = String(portCode == null ? '' : portCode).replace(/[\s\u3000]+/g, '').toUpperCase();
+      var port = normalizeNo(portCode);
       return this.get('/API/v2/ColinsViewers/Get' + (direction === 'export' ? 'Export' : 'Import') + 'Vessels/' + encodeURIComponent(port), query);
     },
     //   コンテナの状況：コンテナ番号、または 輸入＝B/L番号／輸出＝ブッキング番号 のどれかで探す（番号は整えてから送る）
@@ -88,7 +93,7 @@
     },
     // ターミナルの一覧（コード→名前）。portCode（UN/LOCODE）で絞れる。応答は [{terminalCode, terminalName, terminalNameAb, terminalNameEn, …}]
     terminals: function (portCode) {
-      var port = String(portCode == null ? '' : portCode).replace(/[\s\u3000]+/g, '').toUpperCase();
+      var port = normalizeNo(portCode);
       return this.get('/API/v2/Terminals/GetList', port ? { portCode: port } : {});
     },
     // 通知できる操作の一覧（Webhook で何を知らせてもらえるか）。応答は [{notifiableOperationCode, operationType, reportType, process}]

@@ -87,8 +87,13 @@
       let k = String(kind || 'GP').toUpperCase().replace('DC', 'GP').replace('DRY', 'GP').replace('HQ', 'HC').replace('RH', 'RF');
       const key = sz + k; return CONT[key] ? key : (CONT[sz + 'GP'] ? sz + 'GP' : '');
     };
-    t.replace(/(20|40|45)\s*['’]?\s*(?:ft|feet|フィート)?\s*(GP|DC|DRY|HC|HQ|RF|RH|OT|FR)?\s*(?:[x×X\*]\s*(\d{1,3})|(\d{1,3})\s*本)/gi, (m, sz, k, n1, n2) => { const ty = typeOf(sz, k); if (ty) seen[ty] = (seen[ty] || 0) + parseInt(n1 || n2, 10); return m; });
-    t.replace(/(\d{1,3})\s*[x×X\*]\s*(20|40|45)\s*['’]?\s*(?:ft)?\s*(GP|DC|DRY|HC|HQ|RF|RH|OT|FR)?/gi, (m, n, sz, k) => { const ty = typeOf(sz, k); if (ty && !seen[ty]) seen[ty] = parseInt(n, 10); return m; });
+    //   箱・パレットの寸法（120x100x150cm）・金額（USD 20 x 3）・重さ（1,240 x 2 kg）をコンテナにしないよう、
+    //   ①サイズの前が数字でない ②「'」「ft」・種類（GP/HC…）・「本」のどれかがある ③数の後ろに「x 数」や cm・kg などが続かない、ときだけ読む
+    const NOT_DIM = "(?!\\d|[.,]\\d|\\s*[x×X\\*]\\s*\\d|\\s*(?:cm|mm|m\\b|kg|kgs|lbs?|in(?:ch)?\\b|ケース|カートン|cartons?|cs\\b|pcs?\\b|pallets?|枚|個|箱|ctn))";
+    const SZ_RE1 = new RegExp("(?<![\\d.,])(20|40|45)\\s*(['’])?\\s*(ft|feet|フィート)?\\s*(GP|DC|DRY|HC|HQ|RF|RH|OT|FR)?\\s*(?:[x×X\\*]\\s*(\\d{1,3})" + NOT_DIM + "|(\\d{1,3})\\s*本)", 'gi');
+    const SZ_RE2 = new RegExp("(?<![\\d.,])(\\d{1,3})\\s*[x×X\\*]\\s*(20|40|45)\\s*(['’])?\\s*(ft)?\\s*(GP|DC|DRY|HC|HQ|RF|RH|OT|FR)?(?!\\d|[.,]\\d|\\s*[x×X\\*]\\s*\\d|\\s*(?:cm|mm|kg))", 'gi');
+    t.replace(SZ_RE1, (m, sz, q, ft, k, n1, n2) => { if (!q && !ft && !k && !n2) return m; const ty = typeOf(sz, k); if (ty) seen[ty] = (seen[ty] || 0) + parseInt(n1 || n2, 10); return m; });
+    t.replace(SZ_RE2, (m, n, sz, q, ft, k) => { if (!q && !ft && !k) return m; const ty = typeOf(sz, k); if (ty && !seen[ty]) seen[ty] = parseInt(n, 10); return m; });
     r.containers = Object.keys(seen).filter(k => seen[k] > 0).map(k => ({ type: k, count: String(seen[k]) }));
     if (/\bLCL\b|混載/i.test(t)) r.mode = 'lcl';
     else if (/\bAIR\b|航空|エア便/i.test(t)) r.mode = 'air';
