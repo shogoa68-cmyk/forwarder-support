@@ -184,6 +184,7 @@
       '<button type="button" class="omc-hb omc-hb-big" id="omcBigBtn" data-omc="big" aria-pressed="false" title="メールの画面を大きく表示します（もう一度押すか Esc で戻ります）">⤢ 大きく表示</button>' +   // ⤢ 大きく表示（2026-12・パソコンだけ）
       '<button type="button" class="omc-x omc-hb" data-omc="close" aria-label="閉じる">✕</button></div>' +
       '<div class="omc-from" id="omcFrom" hidden></div>' +   // ✉ 新着・🔥 急ぎから開いたときの［‹ 一覧へ］［次の新着 ›］（2026-12・paintFrom）
+      '<div class="omc-from omc-back" id="omcBack" hidden></div>' +   // ✉ 根拠のメールへ飛んできたときの［‹ 元の画面に戻る］（2026-12・opsMailGo）
       // 📖 一覧と読む欄（2026-12・ユーザーの選択「案B 一覧と読む欄に分ける」＝Outlook と同じ形）：
       // 左に絞り込みと［✉ 新規］・一覧（#omcIdx）・チームへのメモ（#omcSend）、右に選んだ 1 通（#omcList は全部を描き、選んでいない行は CSS で隠す）とメールを書く欄（#omcComp）。
       // 狭い画面（759px まで）は 1 列：一覧 → 押すと全文（［‹ 一覧］・［∧］［∨］で前後へ）
@@ -314,14 +315,14 @@
     const readBefore = typeof window.opsNewReadAt === 'function' ? window.opsNewReadAt(target) : 0;   // ✉ 新着の線（開く前に読んだ時刻）
     if (S.comp) { if (S.target === target) { clearTimeout(draftTimer); draftStore(S.comp); } attDiscard(S.comp); }   // 同じ案件を開き直すときも書きかけは残す（Design 63・タブの中で読み直す）
     if (S.draft) attDiscard(S.draft);
-    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: opt && (opt.tab === 'docs' || opt.tab === 'sum') ? opt.tab : 'chat', sumAdd: '', sumDone: {}, hist: [], histMissing: false, docQ: null, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
+    Object.assign(S, { readBefore, target, title: title || '', box: null, list: [], loading: true, missing: false, err: '', open: {}, flash: '', comp: null, compErr: '', senderEdit: false, brandEdit: false, tab: opt && (opt.tab === 'docs' || opt.tab === 'sum') ? opt.tab : 'chat', sumAdd: '', sumDone: {}, hist: [], histMissing: false, docQ: null, sumBusy: false, sumEdit: null, sumSaving: false, compMax: false, ackOpen: false, view: '', back: null, goSel: '', pick: '', pickRes: null, sel: '', det: false, draft: null, origOpen: false, cfgOpen: false, hpop: '', split1: null });
     $('omcSub').textContent = title || '';
     refHead(target);
     { const cb = $('omcCase'), q = !(typeof window.opsTargetGoesOps === 'function' ? window.opsTargetGoesOps(target) : /^j:/.test(String(target || ''))), ok = typeof window.opsOpenTarget === 'function' && /^(q|j):/.test(String(target || ''));
       cb.hidden = !ok; cb.title = q ? 'この見積の入力画面を開きます（チャットは閉じます）' : 'この進行の作業の進み具合を開きます（チャットは閉じます）'; }
     $('omcModal').hidden = false;
     try { document.dispatchEvent(new CustomEvent('ops:mail-open', { detail: { target } })); } catch (e) { /* 何もしない */ }   // 🔔 この案件へのメンションを「見た」に（js/mentions.js）
-    paintFrom();
+    paintFrom(); paintBack();
     if (!isDock()) document.documentElement.classList.add('omc-lock');   // 開いているあいだ、後ろのページを動かさない（スマホで指が後ろを動かしていた）
     render();
     // 書く欄にすぐ入れる。ただし指で使う端末（スマホ）では、キーボードが出てメールが見えなくなるので入れない
@@ -329,6 +330,7 @@
     const inp = $('omcIn'); if (inp && !coarse) setTimeout(() => inp.focus(), 0);
     await Promise.all([load(), ownLoad(60000), loadSender(), loadHist()]);   // チャットを開いたときは 1 分より古ければ読み直す
     render();
+    if (S.goSel && S.target === target) { const g = S.goSel; S.goSel = ''; if (!S.err && !S.missing) goSel(g); }   // ✉ 根拠のメールへ（読み込みを待っていた分）
     startLive();
     if (window.OpsReplying && S.target === target && !$('omcModal').hidden) window.OpsReplying.join(target);   // 👀 ✍ ほかのメンバーに見ている・書いていることを知らせる（2026-12）
     if (!S.err && !S.missing && typeof window.opsNewMarkRead === 'function') window.opsNewMarkRead(target);   // 開いた＝読んだ
@@ -349,11 +351,35 @@
   }
   document.addEventListener('ops:newmail', () => { if (S.from === 'new') paintFrom(); });
   document.addEventListener('ops:urgent', () => { if (S.from === 'urgent') paintFrom(); });
+  // ✉ 根拠のメールへ飛ぶ（2026-12・ユーザーの依頼「根拠となったメールへジャンプ（元の画面に戻るも含め）」）：
+  //   進行管理の 🤖 の札・候補・⚠ 訂正・✉ メールからの作業（ops-progress.js aiMailGo）から。チャットの行 id のメールを選び、
+  //   上に［‹ 元の画面に戻る］の帯（back.back を呼ぶ）。チャットを読み込み中なら、読み終わってから選ぶ。新しい読み込みはしない
+  function goSel(id) {
+    const m = S.list.find(x => x.id === id);
+    if (!m) { toast('⚠️ 根拠のメールが見つかりません（消された・別の案件へ移されたなど）', 'warn'); return false; }
+    if (m.kind !== 'note' && viewNow() !== 'all' && !inSide(m, viewNow())) S.view = 'all';   // 絞り込みで隠れていれば「すべて」に（この端末の設定は変えない）
+    histGo(id);
+    return true;
+  }
+  function paintBack() {
+    const el = $('omcBack'); if (!el) return;
+    const on = !!(S.back && $('omcModal') && !$('omcModal').hidden);
+    const h = on ? '<button type="button" class="opm-btn omc-back-btn" data-omc="goback" title="メールを見る前の画面に戻ります">' + esc(S.back.label || '‹ 元の画面に戻る') + '</button><span class="omc-back-note">✉ 根拠のメールを開いています</span>' : '';
+    if (el.innerHTML !== h) el.innerHTML = h;
+    el.hidden = !on;
+  }
+  window.opsMailGo = function (id, back) {
+    if (!id || !$('omcModal') || $('omcModal').hidden) return false;
+    S.back = back && typeof back.back === 'function' ? back : null; paintBack();
+    if (S.loading) { S.goSel = id; return true; }
+    return goSel(id);
+  };
   function close() {
     if (!$('omcModal')) return;
     if ($('omcModal').hidden && !S.target) return;
     $('omcModal').hidden = true;
     S.from = ''; paintFrom();
+    S.back = null; S.goSel = ''; paintBack();
     if (isDock()) { $('omcModal').classList.remove('is-dock'); document.body.appendChild($('omcModal')); }   // 案件の画面のタブから外す
     document.documentElement.classList.remove('omc-lock');
     paintBig();   // 閉じたら大きく表示の覆いも外す（覚えた形は次に開いたとき使う）
@@ -3033,6 +3059,7 @@
     else if (a === 'urgack' || a === 'urgundo') { if (typeof window.opsUrgentAck === 'function') { b.disabled = true; window.opsUrgentAck(b.dataset.id, a === 'urgundo').then(ok => { if (!ok) b.disabled = false; }); } }
     else if (a === 'close') close();
     else if (a === 'big') setBig(!bigOn());
+    else if (a === 'goback') { const f = S.back && S.back.back; S.back = null; paintBack(); if (f) f(); else if (!isDock()) close(); }
     else if (a === 'fromback') { const src = S.from; if (!isDock()) close(); setTimeout(() => { const f = src === 'urgent' ? window.opsUrgentOpenPop : window.opsNewOpenPop; if (typeof f === 'function') f(); }, 0); }
     else if (a === 'fromnext') { window.opsMailFrom = { src: S.from, t: b.dataset.t, at: Date.now() }; open(b.dataset.t, b.dataset.title || ''); }
     else if (a === 'issue') issue();

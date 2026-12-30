@@ -1103,3 +1103,11 @@ html.omc-big, html.omc-big body { overflow: hidden; }
 /* 案件の画面のタブの中で大きくしたときは、どの案件かわかるよう案件名と REF# を見出しに出す */
 #omcModal.is-dock .omc-box.is-big #omcSub { display: inline !important; font-size: var(--text-base); font-weight: 700; color: var(--ui-ink); }
 #omcModal.is-dock .omc-box.is-big #omcRef { display: inline-flex !important; }
+
+/* ✉ 根拠のメールへ飛んできたときの［‹ 元の画面に戻る］の帯（2026-12・ops-mail.js paintBack） */
+.omc-back[hidden] { display: none; }
+.omc-back-btn { min-height: 32px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omc-back-note { color: var(--ui-sub); font-size: var(--text-xs); }
+/* スマホ（1 列）は箱ごと動くので、読み進めても［‹ 戻る］が上に見えたまま */
+.omc-box.is-one .omc-back { position: sticky; top: 0; z-index: 3; }
+.omc-box.is-one .omc-back-note { display: none; }

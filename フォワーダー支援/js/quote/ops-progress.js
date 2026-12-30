@@ -677,6 +677,7 @@
       else if (act === 'addfocus') { const t = $('opmAddIn'); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); } }
       else if (act === 'aiinfo') { const k = b.dataset.kind + ':' + b.dataset.id; _cur.aiOpen = _cur.aiOpen === k ? '' : k; render(); }
       else if (/^ai(ok|undo|take|drop|wok)$/.test(act)) aiAct(act, b.dataset.kind, b.dataset.id);
+      else if (act === 'aimail') aiMailGo(b.dataset.c, b.dataset.kind, b.dataset.id);
       else if (act === 'dueclear') setDue(i, '');
       else if (act === 'dlclear') dlSetDate(i, '');
       else if (act === 'dlorig') dlOrigToCur(i);
@@ -962,7 +963,9 @@
     else if (k === 'irr') b.push('<span class="opm-mt is-irr" title="' + esc('予定外に発生した作業' + (x.ir ? '：' + x.ir : '')) + '">⚠ イレギュラー</span>');
     if (x.ph && !x.d) b.push('<span class="opm-mt opm-b-ph" title="' + esc('電話メモから作った作業（' + x.ph + '）・元のメモは案件のチャット') + '">📞 電話メモから</span>');
     if (x.sm && !x.d) b.push('<span class="opm-mt opm-b-ml opm-b-sm" title="' + esc('案件チャットの 📝 まとめ（' + ({ done: '決まったこと', wait: '待っていること', next: '次にやること' }[x.sm.k] || '') + '）から作った作業\n「' + (x.sm.t || '') + '」\nAI のまとめです。元のメールで確かめてください') + '">📝 まとめから</span>');
-    if (x.ml && !x.d) b.push('<span class="opm-mt opm-b-ml" title="' + esc('メールの頼みごとから作った作業' + (x.ml.f ? '（' + x.ml.f + '）' : '') + (x.ml.dn ? '\n期限：' + x.ml.dn : '') + (x.ml.q ? '\n「' + x.ml.q + '」' : '') + '\n元のメールは案件のチャット') + '">✉ メールから' + (x.ml.dn ? '：' + esc(x.ml.dn) : '') + '</span>');
+    if (x.ml && !x.d) b.push(x.ml.c
+      ? '<button type="button" class="opm-mt opm-b-ml opm-b-go" data-opm="aimail" data-c="' + esc(x.ml.c) + '" data-kind="ml" data-id="' + esc(x.id) + '" title="' + esc('メールの頼みごとから作った作業' + (x.ml.f ? '（' + x.ml.f + '）' : '') + (x.ml.dn ? '\n期限：' + x.ml.dn : '') + (x.ml.q ? '\n「' + x.ml.q + '」' : '') + '\n押すと元のメールを開きます') + '">✉ メールから' + (x.ml.dn ? '：' + esc(x.ml.dn) : '') + ' ›</button>'
+      : '<span class="opm-mt opm-b-ml" title="' + esc('メールの頼みごとから作った作業' + (x.ml.f ? '（' + x.ml.f + '）' : '') + (x.ml.dn ? '\n期限：' + x.ml.dn : '') + (x.ml.q ? '\n「' + x.ml.q + '」' : '') + '\n元のメールは案件のチャット') + '">✉ メールから' + (x.ml.dn ? '：' + esc(x.ml.dn) : '') + '</span>');
     if (x.ai) b.push(aiTagHtml('s', x));
     if (x.aid && !x.d) b.push(aiTagHtml('due', x));
     if (x.aiw) b.push(aiwTagHtml('s', x));
@@ -1469,10 +1472,14 @@
     if (!_cur || !['work', 'plan', 'mail', 'info'].includes(t)) return;
     if (t !== 'mail') chatUndock();
     if (t === 'mail' && _cur.tab && _cur.tab !== 'mail') _cur.tabPrev = _cur.tab;
+    const mb = t !== 'mail' ? _cur.mailBack : null;   // ✉ 根拠のメールから戻る（aiMailGo）
+    if (t !== 'mail') _cur.mailBack = null;
+    if (mb && mb.tab === t) { _cur.aiOpen = mb.aiOpen; if (t === 'work' && mb.open && (_cur.st.s || []).some(s => s.id === mb.open)) _cur.open = mb.open; }
     _cur.tab = t; _cur.phCard = false;
     if (t === 'info') wsLoadForInfo();
     if (t === 'work' || t === 'plan') { try { localStorage.setItem(CASE_TAB_KEY, t); } catch (e) { /* 何もしない */ } }
     render();
+    if (mb && mb.tab === t) requestAnimationFrame(() => aiMailBackPaint(mb));
     const b = $('opmTabs') && $('opmTabs').querySelector('[data-v="' + t + '"]'); if (b && document.activeElement && document.activeElement.closest && document.activeElement.closest('#opmTabs')) b.focus();
   }
   // チャットの箱（ops-mail.js の #omcModal）を、メール・チャットのタブに入れる／外す。読み込むのはこのタブを見たときだけ（通信量）
@@ -7056,6 +7063,41 @@
     const lb = kind === 'due' ? (t.how === 'link' ? '🤖 ⛓ チェックポイントとつないだ' : '🤖 期限') : '🤖 AI';
     return '<button type="button" class="opm-ai-tag' + (kind === 'due' ? ' is-due' : '') + '" data-opm="aiinfo" data-kind="' + kind + '" data-id="' + esc(x.id) + '" title="' + esc('AI がメールから入れました' + (t.f ? '（' + t.f + '）' : '') + '：押すと根拠') + '">' + lb + '</button>';
   }
+  // ✉ 根拠のメールへ飛ぶ・元の画面へ戻る（2026-12・ユーザーの依頼「根拠となったメールへジャンプ（元の画面に戻るも含め）」）
+  //   🤖 の札・候補・⚠ 訂正・✉ メールからの作業は、根拠のメールのチャットの行 id（c）を持っている。押すと［💬 メール・チャット］タブでそのメールを選び、
+  //   上に［‹ 元の画面に戻る］の帯（ops-mail.js opsMailGo）。戻ると前のタブ・開いていた根拠の小窓・作業カードに戻し、その行へ動かして光らせる。
+  //   ブラウザの「戻る」（メールのタブ → 前のタブ）でも同じように戻る。読み込みは増やさない（チャットのタブを開いたときの 1 回だけ）
+  function aiMailBtn(c, kind, id) {
+    return c ? '<button type="button" class="opm-link opm-ai-go" data-opm="aimail" data-c="' + esc(c) + '" data-kind="' + esc(kind) + '" data-id="' + esc(id) + '" title="根拠のメールを案件のチャットで開きます（上の［‹ 戻る］で、この画面に戻れます）">✉ 根拠のメールを見る ›</button>' : '';
+  }
+  function aiMailWhat(kind, id) {
+    const st = _cur && _cur.st; if (!st) return '';
+    const isDl = kind === 'dl' || kind === 'wdl' || kind === 'cand';
+    const x = isDl ? dlOf(st).find(e => e.id === id) : (st.s || []).find(e => e.id === id);
+    return x ? stripLeg(isDl ? dlLabel(st, x) : x.l) : '';
+  }
+  function aiMailGo(c, kind, id) {
+    if (!_cur || !c) return;
+    const from = _cur.tab === 'mail' ? (_cur.tabPrev || 'work') : (_cur.tab || 'work');
+    const what = aiMailWhat(kind, id), tabLbl = { work: '作業', plan: '予定', info: '案件の情報' }[from] || '作業';
+    const back = { tab: from, aiOpen: _cur.aiOpen || '', open: _cur.open || '', kind: kind || '', id: id || '', y: window.scrollY || 0 };
+    setTab('mail');
+    _cur.mailBack = back;
+    if (typeof window.opsMailGo === 'function') window.opsMailGo(c, { label: '‹ ' + tabLbl + 'に戻る' + (what ? '（' + what + '）' : ''), back: aiMailBack });
+  }
+  // ［‹ 戻る］の帯から（ブラウザの「戻る」はメールのタブを離れるときに setTab が同じように戻す）
+  function aiMailBack() { if (_cur && _cur.mailBack) setTab(_cur.mailBack.tab); }
+  // 戻ったあと：根拠を見ていた行へ動かして光らせる
+  function aiMailBackPaint(mb) {
+    const ov = $('opmModal'); if (!ov) return;
+    const q = s => { try { return ov.querySelector(s); } catch (e) { return null; } }, ce = v => window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/"/g, '\\"');
+    const el = (mb.aiOpen && q('.opm-ai-pop')) || q('[data-opm="aimail"][data-id="' + ce(mb.id) + '"]') || q('.opm-dl-row[data-dl="' + ce(mb.id) + '"]') || q('[data-opm="aiinfo"][data-id="' + ce(mb.id) + '"]') || q('[data-opm="card"][data-id="' + ce(mb.id) + '"]');
+    if (!el) { if (mb.y) window.scrollTo(0, mb.y); return; }
+    const row = el.closest('.opm-step, .opm-dl-row, li') || el;
+    try { el.scrollIntoView({ block: 'center' }); } catch (e) { /* 何もしない */ }
+    row.classList.remove('ui-flash'); void row.offsetWidth; row.classList.add('ui-flash');
+    setTimeout(() => row.classList.remove('ui-flash'), 1600);
+  }
   function aiPopHtml(kind, x, ro) {
     const t = (kind === 'due' ? x.aid : x.ai) || {};
     const dlx = kind === 'due' && x.dk ? dlOf(_cur.st).find(d => d.id === x.dk) : null;
@@ -7066,6 +7108,7 @@
     return '<div class="opm-ai-pop" role="note"><b>🤖 AI がメールから ' + esc(what) + '</b>' +
       (t.q ? '<blockquote class="opm-ai-q">「' + esc(t.q) + '」</blockquote>' : '') +
       '<small>' + esc([t.f, aiWhen(t.at), t.s ? '件名：' + t.s : ''].filter(Boolean).join(' ・ ')) + '</small>' +
+      aiMailBtn(t.c, kind, x.id) +
       (ro ? '' : '<span class="opm-ai-acts"><button type="button" class="opm-btn opm-btn-pri" data-opm="aiok" data-kind="' + kind + '" data-id="' + esc(x.id) + '">✓ 確認した</button>' +
         '<button type="button" class="opm-link" data-opm="aiundo" data-kind="' + kind + '" data-id="' + esc(x.id) + '">元に戻す</button></span>') + '</div>';
   }
@@ -7073,7 +7116,7 @@
     const c = x.aic;
     return '<div class="opm-dl-cand is-ai' + (c.why ? ' is-odd' : '') + '"><span>🤖 メールでは <b>' + md(c.d) + '</b>（いまは ' + (x.d ? md(x.d) : '未定') + '）' +
       (c.why ? '<em class="opm-ai-why">⚠ ' + esc(c.why) + '。打ち間違いかもしれないため、まだ入れていません</em>' : '') +
-      '<small>「' + esc(c.q || '') + '」' + (c.f ? ' — ' + esc(c.f) : '') + '</small></span>' +
+      '<small>「' + esc(c.q || '') + '」' + (c.f ? ' — ' + esc(c.f) : '') + '</small>' + aiMailBtn(c.c, 'cand', x.id) + '</span>' +
       (ro ? '' : '<button type="button" class="opm-btn" data-opm="aitake" data-kind="dl" data-id="' + esc(x.id) + '">こちらにする</button><button type="button" class="opm-link" data-opm="aidrop" data-kind="dl" data-id="' + esc(x.id) + '">このままにする</button>') + '</div>';
   }
   // ⚠ 訂正のメールの知らせ（人が入れた・確かめた値に、訂正・取り消しのメールが来た・js/quote/ops-ai.js の x.aiw）
@@ -7087,6 +7130,7 @@
       (t.q ? '<blockquote class="opm-ai-q">「' + esc(t.q) + '」</blockquote>' : '') +
       '<small>' + esc([t.f, aiWhen(t.at), t.s ? '件名：' + t.s : ''].filter(Boolean).join(' ・ ')) + '</small>' +
       '<small>人が入れた（確かめた）' + (kind === 'dl' ? '日付' : '状態') + 'なので、自動では変えていません。違っていたら直してください。</small>' +
+      aiMailBtn(t.c, 'w' + kind, x.id) +
       (ro ? '' : '<span class="opm-ai-acts"><button type="button" class="opm-btn opm-btn-pri" data-opm="aiwok" data-kind="' + kind + '" data-id="' + esc(x.id) + '">✓ 確かめた</button></span>') + '</div>';
   }
   function aiAct(act, kind, id) {
