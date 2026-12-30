@@ -7,7 +7,7 @@ level: 初級
 open: 
 covers: 
 watch: js/quote/ai-ocr.js, js/ai-usage-admin.js, js/trainer.js, js/industry-news.js, js/cp-news.js, js/glossary.js, js/master-card.js, js/quote/hs-ai.js, js/quote/ja-en-dict.js, js/quote/ops-mail.js, js/quote/doc-check.js
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 このアプリで AI をどう使っているかを、1 つにまとめたレポートです。社内の説明や、税理士・顧問弁護士への相談のときの資料にも使えます。
 
