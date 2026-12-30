@@ -166,13 +166,13 @@ const http = require('http'), fs = require('fs'), path = require('path');
   const ci = await tlIdx(/コンテナの写真をもらう/);
   await p.evaluate(i => document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] .opm-chk').click(), ci); await p.waitForTimeout(400);
   ok('関所（SI カット）より後ろの作業も、確かめずに済みにできる', await p.evaluate(() => !document.querySelector('.confirm-overlay')));
-  ok('済みにした作業のチェック欄は緑で ✓', await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /コンテナの写真をもらう/.test(c.textContent)); const b = c && c.querySelector('.opm-chk'); return !!b && b.textContent === '✓' && getComputedStyle(b).backgroundColor === 'rgb(46, 158, 91)'; }));
-  ok('済みにした作業は同じ区間のまま「✓ 済み」', (await segOf(/コンテナの写真をもらう/)) === 'CY カット' && await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /コンテナの写真をもらう/.test(c.textContent)); return !!c && c.classList.contains('is-done') && /✓ 済み/.test(c.textContent); }));
+  ok('済みにした作業のチェック欄は緑で ✓', await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /コンテナの写真をもらう/.test(c.textContent)); const b = c && c.querySelector('.opm-chk'); const g = e => { const m = (getComputedStyle(e).backgroundColor.match(/\d+/g) || []).map(Number); return m.length >= 3 && (m.length < 4 || m[3] > 0) && m[1] > m[0] + 40 && m[1] > m[2] + 20; }; return !!b && b.textContent === '✓' && (g(b) || (!!b.firstElementChild && g(b.firstElementChild))); }));   // 指の端末は中の四角（Design 64）
+  ok('済みにした作業は同じ区間のまま「✓ 済み」', (await segOf(/コンテナの写真をもらう/)) === 'CY カット' && await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /コンテナの写真をもらう/.test(c.textContent)); return !!c && c.classList.contains('is-done') && c.querySelector('.opm-chk').getAttribute('aria-checked') === 'true'; }));
   // ⛩ 締め切りの関所（2026-12）：つないだ作業が済むまで、後ろの段の作業は止まる
   const card = re => p.evaluate(src => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => new RegExp(src).test(c.querySelector('.opm-tlc-l').textContent)); return c ? { cls: c.className, t: c.textContent } : null; }, re.source);
-  ok('いちばん早いまだ済んでいない関所（SI カット）の帯に「前の作業 0/1 済み ・ ここで止まっています」', await p.evaluate(() => { const b = [...document.querySelectorAll('#opmModal .opm-tld')].find(b => /SI カット/.test(b.textContent)); return !!b && b.classList.contains('is-gate-now') && /前の作業 0\/1 済み ・ ここで止まっています/.test(b.textContent); }));
+  ok('いちばん早いまだ済んでいない関所（SI カット）の駅に「🔒 前の作業 あと 1 件」（Design 64）', await p.evaluate(() => { const b = [...document.querySelectorAll('#opmModal .opm-tld')].find(b => /SI カット/.test(b.textContent)); return !!b && b.classList.contains('is-gate-now') && /🔒 前の作業 あと 1 件/.test(b.textContent); }));
   ok('関所より後ろの作業（バンニング）は止まっている（🔒・SI カットを通るまで）', await p.evaluate(() => { const c = [...document.querySelectorAll('#opmModal .opm-tlc')].find(c => /バンニング/.test(c.textContent)); return !!c && c.classList.contains('is-blocked') && !!c.querySelector('.opm-tlc-lock') && /SI カット/.test(c.title); }));
-  ok('止まっている数は駅に 1 回だけ（作業ごとの「○○ 待ち」の札は出さない）', await p.evaluate(() => !document.querySelector('#opmModal .opm-rt .opm-tlt.is-blk') && /あと \d+ 件が待っています/.test(([...document.querySelectorAll('#opmModal .opm-rt > .opm-tld.is-gate-now')][0] || {}).textContent || '')));
+  ok('止まっている数は駅に 1 回だけ（作業ごとの「○○ 待ち」の札は出さない）', await p.evaluate(() => !document.querySelector('#opmModal .opm-rt .opm-tlt.is-blk') && /先 \d+ 件待ち/.test(([...document.querySelectorAll('#opmModal .opm-rt > .opm-tld.is-gate-now')][0] || {}).textContent || '')));
   ok('関所につないだ作業（SI の提出）は止まらない', await (async () => { const c = await card(/SI（船積指示）の提出/); return !!c && !/is-blocked/.test(c.cls); })());
   await click(p, '#opmTabs [data-v="work"]'); await p.waitForTimeout(250);
   ok('「⛳ ここで止まっています」の帯（SI カット・あとの N 件が待っています・Design 63）', await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-band.is-gate'); return !!b && /SI カット/.test(b.textContent) && /あとの \d+ 件が待っています/.test(b.textContent); }));
@@ -255,7 +255,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
   await p.evaluate(i => document.querySelector('#opmModal .opm-tlc[data-i="' + i + '"] [data-opm="tocp"]').click(), dv); await p.waitForTimeout(300);
   await p.evaluate(() => { const b = document.querySelector('.confirm-overlay .confirm-actions .btn-primary, .confirm-overlay .confirm-actions .btn-danger'); b && b.click(); }); await p.waitForTimeout(600);
   { const o = await opsB1(); ok('作業カードは消え、同じ名前・日付のチェックポイントになる', !o.s.some(s => s.l === 'デバン作業') && o.dl.some(d => d.k === 'free' && d.l === 'デバン作業' && d.d === dvDue), o.dl); }
-  ok('時間の線に「⛳ デバン作業」の帯', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tld-l')].some(l => /⛳ デバン作業/.test(l.textContent))));
+  ok('時間の線に「デバン作業」の駅', await p.evaluate(() => [...document.querySelectorAll('#opmModal .opm-tld-l')].some(l => /デバン作業/.test(l.textContent))));
   // ⛳ チェックポイントの名前を変える（2026-12・ユーザー「チェックポイントの名前が変更できない」）
   const renameVia = async (sel, v, key) => { await p.evaluate(s => document.querySelector(s).click(), sel); await p.waitForTimeout(200);
     const where = await p.evaluate(() => { const i = document.querySelector('#opmModal .opm-dl-rename'); return i ? (i.closest('.opm-dl-row') ? 'row' : i.closest('.opm-tld') ? 'band' : 'other') : 'none'; });

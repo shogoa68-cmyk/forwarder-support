@@ -191,7 +191,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('つまみで ⛳ の上半分へ＝前に戻る', sx(o, /バンニング/).dk === cyc && !sx(o, /バンニング/).dkp, { s: sx(o, /バンニング/), seen });
     // 画面の下の端で止めると、自動でスクロールする
     await p.evaluate(() => { const b = document.querySelector('#opmModal .opm-body'); b.scrollTop = 0; });
-    const g1 = await p.evaluate(() => { const g = [...document.querySelectorAll('#opmModal .opm-tlc-grip')].map(g => g.getBoundingClientRect()).find(r => r.top > 150 && r.bottom < 500); return g && { x: g.left + g.width / 2, y: g.top + g.height / 2 }; });
+    const g1 = await p.evaluate(() => { const g = [...document.querySelectorAll('#opmModal .opm-tlc-grip')].map(g => g.getBoundingClientRect()).find(r => r.width && r.top > 120 && r.bottom < innerHeight - 200); return g && { x: g.left + g.width / 2, y: g.top + g.height / 2 }; });
     const box = await p.evaluate(() => { const r = document.querySelector('#opmModal .opm-body').getBoundingClientRect(); return { top: r.top, bottom: Math.min(r.bottom, innerHeight) }; });
     await T('touchStart', g1.x, g1.y); await T('touchMove', g1.x, g1.y + 8); await T('touchMove', g1.x, box.bottom - 20); await p.waitForTimeout(700);
     const sc = await p.evaluate(() => document.querySelector('#opmModal .opm-body').scrollTop);
