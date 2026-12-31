@@ -352,8 +352,13 @@
 
   // ---------------- 段階 3：過去のリマークから候補を探す ----------------
   const DISMISS = 'rsCandDismiss_v1';
-  const BULLET = /^[\s・\-\*※●○◆■□▶►•＊]+|^[（(]?[0-9０-９①-⑳]+[\.．、)）]\s*/;
-  const keyLine = s => nfkc(s).replace(BULLET, '').replace(/\s+/g, ' ').trim();
+  // 行頭の箇条書きの印・番号（意地悪テスト・2026-12-31）：「1.5倍」「2.5t」の「1.」「2.」、「-18℃」の「-」は外さない。
+  //   丸数字（①）は句点が無くても外す。★◇▪ なども印として外す。重なった印（「・① 」）は順に外す
+  const BULLET = /^(?:[\s・\*※●○◆◇■□▶►•＊★☆▪▫◎▼▽△▲→]+|[\-－‐](?![0-9０-９])\s*|[（(]?[0-9０-９]+[\.．、)）](?![0-9０-９])\s*|[①-⑳]\s*)/;
+  const stripBullet = s => { let v = String(s || ''), i = 0; while (i++ < 4 && BULLET.test(v)) v = v.replace(BULLET, ''); return v; };
+  const keyLine = s => stripBullet(nfkc(stripBullet(String(s || '').trim()))).replace(/\s+/g, ' ').trim();   // ① は NFKC で「1」になるので先に外す
+  // 候補として見せる文は、書いたままの文字（全角の括弧・℃ など）を残し、行頭の印だけ外す
+  const showLine = s => stripBullet(String(s || '').trim()).replace(/\s+/g, ' ').trim();
   const maskNum = s => s.replace(/[0-9]+([.,][0-9]+)*/g, '9');
   function splitSentences(text) {
     const out = [];
@@ -381,7 +386,7 @@
         const key = maskNum(kl); if (known.has(key) || dismissed.has(key) || seenHere.has(key)) return;
         seenHere.add(key);
         const g = groups.get(key) || { key, n: 0, texts: new Map(), ctx: [] };
-        g.n++; g.texts.set(kl, (g.texts.get(kl) || 0) + 1); g.ctx.push(x); groups.set(key, g);
+        g.n++; { const sl = showLine(orig) || kl; g.texts.set(sl, (g.texts.get(sl) || 0) + 1); } g.ctx.push(x); groups.set(key, g);
       });
     });
     const min = cases < 10 ? 2 : 3;
