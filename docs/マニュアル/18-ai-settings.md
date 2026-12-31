@@ -7,7 +7,7 @@ level: 管理者
 open: 
 covers: 
 watch: js/quote/ai-ocr.js, js/ai-usage-admin.js, js/trainer.js, js/industry-news.js, js/master-card.js
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 AI 機能を安全に、むだな料金をかけずに使うための、おすすめの設定と順番です。設定するのは管理者です。
 

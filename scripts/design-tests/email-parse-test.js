@@ -289,4 +289,27 @@ chk('見出しの無い「|」区切りの表で、通貨と金額が別のセ�
   && its(r)[4].price === 700 && its(r)[4].unit === 'RT', r);
 r = p("サンプルA | 葉 | 5,900\nサンプルB | JPY | 1,000 | 7 | 葉\nサンプルC | JPY | USD | 1,000\nサンプルD | JPY | 担当 12");
 chk('「|」区切りでも、通貨の無い数字・金額の後ろの意味が分からない数字・通貨が 2 つ・通貨の右が数字でない行は取り込まない', its(r).length === 0, its(r));
+['', 'JPY'].forEach(d => {
+  r = p("サンプル銀行 テスト支店 普通 1234567 サンプル(ｶ\nテスト信用金庫 本店 当座預金 No.7654321 合計金額 120,000\n振込手数料 サンプル銀行 普通 ¥550\nサンプル作業料 ¥3,000", { defaultCcy: d });
+  chk('振込先の行（銀行名と口座番号）は明細にも読めなかった行にも出さない（金額のある「振込手数料」は従来どおり）' + (d ? '・既定の通貨あり' : ''),
+    its(r).length === 2 && its(r)[0].price === 550 && its(r)[1].name === 'サンプル作業料' && its(r)[1].price === 3000 && r.unread.length === 0, [its(r), r.unread]);
+});
+r = p("12/28（月）PM休業｜12/29（火）～1/3(日) 休業｜1/4(月) 通常営業\nETD: 12/31 までのオファーとなります。\n御支払条件 : 20日締 1ケ月後 20日回収");
+chk('日付だけの行（休業日の案内・ETD・支払条件）は読めなかった行に出さない', its(r).length === 0 && r.unread.length === 0, r.unread);
+r = p("サンプル保管料 12/28まで 900\nサンプル作業 20/40\nサンプル割増 12/28 休業日 1,500\nサンプル運賃 10/20");
+chk('日付のほかに数字が残る行・日付と分からない数字の行は、従来どおり読めなかった行に出す', its(r).length === 0 && r.unread.length === 4, r.unread);
+r = p("サンプル運賃 USD 1,100 / 2,200 per 20'/40’\nサンプル THC JPY 30,000/45,000 (20'/40'HC)");
+chk('「USD a / b per 20\'/40\'」は、サイズごとの 2 行に分ける', its(r).length === 4
+  && its(r).map(i => [i.name, i.unit, i.ccy, i.price].join('|')).join(' ') === "サンプル運賃|20'|USD|1100 サンプル運賃|40'|USD|2200 サンプル THC|20'|JPY|30000 サンプル THC|40'HC|JPY|45000" && r.unread.length === 0, its(r));
+r = p("POL: SAMPLE A / SAMPLE B / SAMPLE C → POD: EXAMPLE A / EXAMPLE B / EXAMPLE C / EXAMPLE D\nUSD 1100 / 2200 per 20'/40'");
+chk('品名の無い「USD a / b per 20\'/40\'」は、直前の見出しの行（POL → POD は長くても）を品名にする', its(r).length === 2
+  && its(r).every(i => /^POL: SAMPLE A .*EXAMPLE D$/.test(i.name)) && its(r)[0].price === 1100 && its(r)[1].price === 2200 && its(r)[1].unit === "40'" && r.unread.length === 0, [its(r), r.unread]);
+r = p("USD 1,100 / 2,200 per 20'/40'");
+chk('品名も見出しも無い「USD a / b per 20\'/40\'」は、従来どおり読めなかった行に出す', its(r).length === 0 && r.unread.length === 1, [its(r), r.unread]);
+r = p("サンプル料 USD 150/20'\nサンプル割増 USD 150/20'/40'HC\nサンプル諸費 USD 150 / 300");
+chk('金額が 1 つ・サイズの組が無い行は 2 行に分けない', its(r).length === 3 && its(r).every(i => i.price === 150), its(r));
+r = p("H B/L : TESTAB123456789\n船社 : サンプル M B/L NO.: TESTCD12345678\nサンプル県見本市例町1-23-4\n東京都見本区例町12-3-45 大阪府見本市例町9-8-76");
+chk('B/L 番号・住所だけの行は読めなかった行に出さない', its(r).length === 0 && r.unread.length === 0, r.unread);
+r = p("B/L FEE 12,000\n東京都見本区例町1-23-4 保管料 900\nH B/L : TESTAB123456789 諸費 5,000");
+chk('B/L 番号・住所のほかに数字が残る行は、従来どおり読めなかった行に出す', its(r).length === 0 && r.unread.length === 3, r.unread);
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
