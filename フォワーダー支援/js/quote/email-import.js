@@ -542,6 +542,22 @@
     return rest !== s && !/\d{2,}/.test(rest);
   }
 
+  // B/L 番号と、都道府県から始まる住所の番地を外した文（この 2 つの数字は金額の読み落としではない）
+  function _dropRefNums(s) {
+    return s.replace(/(\bB\/L\s*(?:No\.?)?\s*[:：]\s*)[A-Z]{3,}[A-Z0-9]*\d{6,}(?![\w,.])/gi, '$1')
+      .replace(/([都道府県][^\d\s]{1,20}?)\d{1,3}-\d{1,3}-\d{1,3}(?![\d\-,.])/g, '$1');
+  }
+  // 「[品名] USD 1,100 / 2,200 per 20'/40'」＝金額 2 つとサイズ 2 つの組。サイズごとの 2 行の文に分ける（組になっていなければ null）
+  const _PAIR_SIZE = "(?:20|40|45)\\s?['’]\\s?(?:GP|HC|HQ|DC|DV)?";
+  const _PAIR_RE = new RegExp("^(.*?)((?<![A-Za-z])(?:" + _CCY_ALL + ")|US\\$|[¥￥$€£])\\s?([\\d,]+(?:\\.\\d+)?)\\s*\\/\\s*([\\d,]+(?:\\.\\d+)?)\\s*(?:\\s|\\/|\\()\\s*(?:per\\s+)?(" + _PAIR_SIZE + ")\\s*\\/\\s*(" + _PAIR_SIZE + ")\\s*\\)?$", 'i');
+  function _splitPair(body) {
+    const m = body.match(_PAIR_RE);
+    if (!m || _findMoneyAll(m[1]).length) return null;
+    const sz = v => v.replace(/\s+/g, '').replace(/’/g, "'").toUpperCase(), a = sz(m[5]), b = sz(m[6]);
+    if (a === b) return null;
+    return { name: m[1].replace(/[\s:：]+$/, '').trim(), money: [m[2] + ' ' + m[3] + ' /' + a, m[2] + ' ' + m[4] + ' /' + b] };
+  }
+
   // ====== 本文パーサー ======
   // 戻り値：{ fields: {customer, ref, validUntil}, entries: [{_kind:'group'|'item', ...}] }
   function parseQuoteEmail(text, opts) {
@@ -713,7 +729,12 @@
         const inj = _injectCcy(body, defCcy);
         if (inj) { body = inj; assumed = true; }
       }
-      const segs = (_findMoneyAll(body).length >= 2 && /\s\+\s/.test(body)) ? body.split(/\s\+\s/) : [body];
+      let segs = (_findMoneyAll(body).length >= 2 && /\s\+\s/.test(body)) ? body.split(/\s\+\s/) : [body];
+      const pair = segs.length === 1 ? _splitPair(body) : null;
+      if (pair && (pair.name || prevHead)) {   // 品名が無ければ直前の見出しの行を品名にする
+        if (!pair.name && prevHead.uIdx >= 0 && unread[prevHead.uIdx] === prevHead.raw) unread.splice(prevHead.uIdx, 1);
+        segs = pair.money.map(v => (pair.name || prevHead.text) + ' ' + v);
+      }
       let produced = 0;
       segs.forEach((seg, si) => {
         const r = _parseFreeSeg(seg, { qtyAsUnit: !!opts.qtyAsUnit });
@@ -738,10 +759,10 @@
       });
       // 数字（2 桁以上）を含むのに読めなかった行を控える（日付・電話・住所らしい行は除く）
       let uIdx = -1;
-      if (!produced && /\d{2,}/.test(body.replace(_SIZE_ONLY_RE, ' ')) && body.length <= 120 && !_dateOnlyLine(body)
+      if (!produced && /\d{2,}/.test(_dropRefNums(body).replace(_SIZE_ONLY_RE, ' ')) && body.length <= 120 && !_dateOnlyLine(body)
           && !/\d{4}[\/\-.年]\s?\d{1,2}|\d{2,5}-\d{2,4}-\d{3,4}|\d{3}-\d{4}|〒|^(tel|fax|http)/i.test(body.trim())) { uIdx = unread.length; unread.push(t); }
       // 金額の無い短い見出しの行（文の終わりの句点・あいさつでない）は、次の行の品名の候補として控える
-      if (!produced && !_findMoneyAll(body).length && /[A-Za-z぀-ヿ一-鿿]/.test(body) && body.length <= 60
+      if (!produced && !_findMoneyAll(body).length && /[A-Za-z぀-ヿ一-鿿]/.test(body) && (body.length <= 60 || (body.length <= 120 && /^POL\b.*\bPOD\b/i.test(body)))
           && !/[。．！？!?]$/.test(body) && !_CLOSING_RE.test(body)) {
         const hn = body.replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim();
         if (hn) headLine = { text: hn, raw: t, uIdx };
