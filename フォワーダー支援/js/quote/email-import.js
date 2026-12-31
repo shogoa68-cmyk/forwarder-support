@@ -532,6 +532,16 @@
     return '';
   }
 
+  // 振込先の行（銀行名＋預金の種類＋口座番号）。口座番号を金額として読まないために使う
+  const _BANK_RE = /(?:銀行|信用金庫|信金|信用組合|信組|農協|労働金庫).*(?:普通|当座|貯蓄)(?:預金|口座)?\s*(?:No\.?|番号)?\s*[:：]?\s*\d{6,8}(?!\d|[,.]\d)/i;
+  // 日付の言葉（休業・ETD・〜まで・締め など）がある行で、日付と日数を除くと 2 桁以上の数字が残らない行（金額の読み落としではない）
+  function _dateOnlyLine(s) {
+    if (!/休業|休み|営業|まで|締|回収|払い?|ETD|ETA|CUT/i.test(s)) return false;
+    const rest = s.replace(/(^|[^\d\/.,])(?:1[0-2]|0?[1-9])\s?(?:\/|月)\s?(?:3[01]|[12]\d|0?[1-9])日?(?![\d\/.,])/g, '$1 ')
+      .replace(/(^|[^\d\/.,])(?:3[01]|[12]\d|0?[1-9])\s?日(?=締|回収|払|まで)/g, '$1 ');
+    return rest !== s && !/\d{2,}/.test(rest);
+  }
+
   // ====== 本文パーサー ======
   // 戻り値：{ fields: {customer, ref, validUntil}, entries: [{_kind:'group'|'item', ...}] }
   function parseQuoteEmail(text, opts) {
@@ -697,6 +707,7 @@
 
       // パターンC（一般自由文・低確度）：金額・単位（/20GP・per 40HC）・数量（× 3台）・範囲（〜）・Min を読み取る。
       //  「海上運賃 USD 1,200 + BAF USD 300 + THC ¥48,000」のように「 + 」でつないだ 1 行は、項目ごとに分ける
+      if (_BANK_RE.test(body) && !_findMoneyAll(body).length) return;   // 振込先の口座番号は金額ではない
       let assumed = false;
       if (defCcy && !_findMoneyAll(body).length) {   // サブコンの既定の通貨があるときだけ、通貨の書かれていない数字も金額として読む
         const inj = _injectCcy(body, defCcy);
@@ -727,7 +738,7 @@
       });
       // 数字（2 桁以上）を含むのに読めなかった行を控える（日付・電話・住所らしい行は除く）
       let uIdx = -1;
-      if (!produced && /\d{2,}/.test(body.replace(_SIZE_ONLY_RE, ' ')) && body.length <= 120
+      if (!produced && /\d{2,}/.test(body.replace(_SIZE_ONLY_RE, ' ')) && body.length <= 120 && !_dateOnlyLine(body)
           && !/\d{4}[\/\-.年]\s?\d{1,2}|\d{2,5}-\d{2,4}-\d{3,4}|\d{3}-\d{4}|〒|^(tel|fax|http)/i.test(body.trim())) { uIdx = unread.length; unread.push(t); }
       // 金額の無い短い見出しの行（文の終わりの句点・あいさつでない）は、次の行の品名の候補として控える
       if (!produced && !_findMoneyAll(body).length && /[A-Za-z぀-ヿ一-鿿]/.test(body) && body.length <= 60
