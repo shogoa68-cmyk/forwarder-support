@@ -2655,7 +2655,15 @@
       `<button type="button" class="qpat-cmb" onclick="caseComboOpen()" aria-label="航路とサブコンの組み合わせ" title="案ごとに、使う航路とサブコンの組み合わせを選ぶ">🧩</button></div>` +
       (multi && need ? `<button type="button" class="qpat-need" onclick="jumpToQtyNeedsCheck()" title="他の案では数量が設定されているのに、この案では未設定の行（値は自動では変わりません）。クリックで最初の行へ移動します">⚠ 要確認 ${need} 行</button>` : '') +
       (multi ? `<span class="qpat-legend"><i class="qpat-sw is-linked"></i>この案専用の数量<i class="qpat-sw is-check"></i>他の案だけに設定あり</span>` : '');
-    // 編集中のタブが見切れないように、横スクロールを合わせる（ページ自体はスクロールさせない）
+    // 編集中のタブが見切れないように、横スクロールを合わせる（ページ自体はスクロールさせない）。
+    // 大きさを測ると画面全体の配置を計算させるので、次の絵の直前に 1 回だけ（見積を開く途中で何度も呼ばれるため・2027-01）
+    if (!_qpatScrollPend) _qpatScrollPend = requestAnimationFrame(_qpatScrollToActive);
+  }
+  let _qpatScrollPend = 0;
+  function _qpatScrollToActive() {
+    _qpatScrollPend = 0;
+    const bar = document.getElementById('qtyPatternBar');
+    if (!bar || bar.hidden) return;
     [bar, bar.querySelector('.qpat-tabs')].forEach(sc => {
       const on = sc && bar.querySelector('.qpat-chip.is-active');
       if (!on || sc.scrollWidth <= sc.clientWidth + 1) return;

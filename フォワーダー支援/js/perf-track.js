@@ -8,6 +8,7 @@
      tab  … 画面（タブ）を切り替えてから、次の絵が出るまで（first＝そのページで初めて／again＝2 回目から）
      long … 0.2 秒以上ブラウザが固まった処理（Chrome・Edge だけが教えてくれる）
      slow … 押す・打つから画面が反応するまで 0.2 秒以上かかった操作（click / keydown など・Chrome・Edge だけ）
+   ・confirm / alert / prompt / print の窓を開いていた時間は差し引く（人が読んでいた時間で、遅さではないため）
    ・ログイン中だけ送る。1 ページで 100 件まで。60 秒ごと・画面を隠したときにまとめて送る（返事は件数だけ＝通信量ほぼ無し）。
    ・送り先は docs/sql/perf-events.sql の perf_record()。SQL が未実行なら記録をやめる。
    ・自動テスト（navigator.webdriver）では localStorage fwd.perfTrackTest='1' のときだけ動く。
@@ -124,6 +125,29 @@
     window.switchTab = w;
   }
 
+  // ---------------- ブラウザ標準の窓を開いていた時間は数えない ----------------
+  // confirm・alert・prompt・print の窓は、閉じるまで画面全体を止める。その間も「固まった処理」「遅い操作」に
+  // 数えられ、窓を読んでいた 5〜30 秒が「遅い」と残っていた（2027-01）。窓を開いていた時間を控えて差し引く。
+  var dlg = [];
+  function wrapDlg(name) {
+    var o = window[name];
+    if (typeof o !== 'function' || o.__perfDlg) return;
+    var w = function () {
+      var t = performance.now();
+      try { return o.apply(this, arguments); }
+      finally { dlg.push([t, performance.now()]); if (dlg.length > 50) dlg.shift(); }
+    };
+    w.__perfDlg = true;
+    try { window[name] = w; } catch (e) {}
+  }
+  ['confirm', 'alert', 'prompt', 'print'].forEach(wrapDlg);
+  // start から dur ミリ秒のうち、窓を開いていなかった時間
+  function minusDlg(start, dur) {
+    var end = start + dur, cut = 0;
+    dlg.forEach(function (d) { var a = Math.max(start, d[0]), b = Math.min(end, d[1]); if (b > a) cut += b - a; });
+    return dur - cut;
+  }
+
   // ---------------- 測る：固まった処理・遅い操作 ----------------
   function observe() {
     if (typeof PerformanceObserver !== 'function') return;
@@ -131,7 +155,7 @@
     if (types.indexOf('longtask') >= 0) {
       try {
         new PerformanceObserver(function (list) {
-          list.getEntries().forEach(function (e) { if (e.duration >= SLOW_MS) add('long', screenNow(), '', e.duration); });
+          list.getEntries().forEach(function (e) { var ms = minusDlg(e.startTime, e.duration); if (ms >= SLOW_MS) add('long', screenNow(), '', ms); });
         }).observe({ type: 'longtask', buffered: true });
       } catch (e) {}
     }
@@ -142,8 +166,10 @@
         new PerformanceObserver(function (list) {
           list.getEntries().forEach(function (e) {
             if (!e.interactionId || e.duration < SLOW_MS) return;
+            var ms = minusDlg(e.startTime, e.duration);
+            if (ms < SLOW_MS) return;
             var cur = byId[e.interactionId];
-            if (!cur || e.duration > cur.ms) byId[e.interactionId] = { ms: e.duration, n: e.name, s: screenNow() };
+            if (!cur || ms > cur.ms) byId[e.interactionId] = { ms: ms, n: e.name, s: screenNow() };
           });
           clearTimeout(timer);
           timer = setTimeout(function () { Object.keys(byId).forEach(function (k) { var v = byId[k]; add('slow', v.s, v.n, v.ms); }); byId = {}; }, 1000);

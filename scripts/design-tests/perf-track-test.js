@@ -61,6 +61,16 @@ const http = require('http'), fs = require('fs'), path = require('path');
     ok('入力した文字は記録に入らない', !JSON.stringify(q).includes('ひみつ') && !JSON.stringify(q).includes('12345'));
     ok('名乗りは自動操作なので agent', q.every(e => e.a === 'agent'), q.map(e => e.a));
     ok('端末の種類', q.every(e => e.d === (mobile ? 'phone' : 'pc')), q.map(e => e.d));
+    // 確認の窓（confirm）を 1.5 秒開いたままにしても「遅い」と数えない（人が読んでいた時間のため）
+    const before = q.length;
+    const onDlg = async d => { await new Promise(r => setTimeout(r, 1500)); await d.accept(); };
+    p.on('dialog', onDlg);
+    await p.evaluate(() => { const b = document.createElement('button'); b.id = 'pfDlg'; b.textContent = 'x'; b.style.cssText = 'position:fixed;left:0;top:0;z-index:99999'; b.onclick = () => confirm('確認'); document.body.appendChild(b); });
+    await p.click('#pfDlg');
+    await p.waitForTimeout(2000);
+    p.off('dialog', onDlg);
+    q = await p.evaluate(() => window.perfTrack.queue());
+    ok('確認の窓を開いていた時間は、固まった処理・遅い操作に数えない', q.slice(before).every(e => e.ms < 1000), q.slice(before));
     const n0 = q.length;
     const res = await p.evaluate(() => window.perfTrack.flush());
     const rpc = await p.evaluate(() => window.__rpc);
