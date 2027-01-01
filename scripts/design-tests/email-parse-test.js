@@ -312,4 +312,18 @@ r = p("H B/L : TESTAB123456789\n船社 : サンプル M B/L NO.: TESTCD12345678\
 chk('B/L 番号・住所だけの行は読めなかった行に出さない', its(r).length === 0 && r.unread.length === 0, r.unread);
 r = p("B/L FEE 12,000\n東京都見本区例町1-23-4 保管料 900\nH B/L : TESTAB123456789 諸費 5,000");
 chk('B/L 番号・住所のほかに数字が残る行は、従来どおり読めなかった行に出す', its(r).length === 0 && r.unread.length === 3, r.unread);
+['', 'JPY'].forEach(d => {
+  const o = { defaultCcy: d }, tag = d ? '・既定の通貨あり' : '';
+  r = p("上記の通りご案内します。 通貨 レート 免税他 小計 123,456\nサンプル作業料 ¥3,000", o);
+  chk('表の見出しと小計が 1 行につながった行（… 通貨 レート … 小計 N）は明細にも読めなかった行にも出さない' + tag,
+    its(r).length === 1 && its(r)[0].price === 3000 && r.unread.length === 0, [its(r), r.unread]);
+  r = p("最終仕向地 : SAMPLE CY G/W(KGS) : 1234.567 容積(M3): 12.345\nG/W : 1,234 KGS\n総重量 1,500 KGS 容積 12.5 M3", o);
+  chk('重量・容積だけの行（単位つき）は明細にも読めなかった行にも出さない' + tag, its(r).length === 0 && r.unread.length === 0, [its(r), r.unread]);
+  r = p("VOYAGE NO. : 123W 品名 : SAMPLE GOODS\n本船 : SAMPLE STAR VOY. 045E\n本船 : SAMPLE STAR VOY 123", o);
+  chk('航海番号だけの行は明細にも読めなかった行にも出さない' + tag, its(r).length === 0 && r.unread.length === 0, [its(r), r.unread]);
+});
+r = p("サンプル保管料 総重量 1,500 KGS 3,000\nサンプル割増 重量 1,000KG以上 4,000\nVOYAGE CHARGE 5,000\nサンプル料 小計 6,000", { defaultCcy: 'JPY' });
+chk('重量・航海番号の言葉があっても、ほかに数字が残る行は従来どおり読む（既定の通貨あり）', its(r).length === 4 && r.unread.length === 0, its(r));
+r = p("サンプル割増 重量 1,500KG以上 USD 50\nサンプル料 VOY 123 ¥700");
+chk('重量・航海番号があっても、通貨つきの金額がある行は従来どおり読む', its(r).length === 2 && its(r)[0].ccy === 'USD' && its(r)[0].price === 50 && its(r)[1].price === 700, its(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);

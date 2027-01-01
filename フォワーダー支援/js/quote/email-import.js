@@ -547,6 +547,12 @@
     return s.replace(/(\bB\/L\s*(?:No\.?)?\s*[:：]\s*)[A-Z]{3,}[A-Z0-9]*\d{6,}(?![\w,.])/gi, '$1')
       .replace(/([都道府県][^\d\s]{1,20}?)\d{1,3}-\d{1,3}-\d{1,3}(?![\d\-,.])/g, '$1');
   }
+  // 重量・容積（単位つき）と航海番号を外した文（どれも金額ではない）。請求書の PDF の見出しの行を、既定の通貨の金額として読まないために使う
+  const _MEAS_RE = /(?:G\/W|N\/W|総重量|重量|容積|MEASUREMENT)\s*(?:[（(]\s*(?:KGS?|M3|M³|CBM)\s*[）)]\s*[:：]?\s*\d[\d,]*(?:\.\d+)?(?![\d,.])|[:：]?\s*\d[\d,]*(?:\.\d+)?\s*(?:KGS?|M3|M³|CBM)(?![A-Za-z\d以超未\/]))/gi;
+  const _VOY_RE = /\bVOY(?:AGE)?\b\.?\s*(?:NO\.?)?\s*[:：]?\s*\d{2,4}[A-Z]?(?![\w,.])/gi;
+  function _dropMeasures(s) { return s.replace(_MEAS_RE, ' ').replace(_VOY_RE, ' '); }
+  // PDF の表の見出しと小計が 1 行につながった行（「… 通貨 レート 免税他 小計 123,456」）
+  const _HEAD_SUBTOTAL_RE = /通貨\s*レート.*小計\s*[:：]?\s*[¥￥]?\s*[\d,]+$/;
   // 「[品名] USD 1,100 / 2,200 per 20'/40'」＝金額 2 つとサイズ 2 つの組。サイズごとの 2 行の文に分ける（組になっていなければ null）
   const _PAIR_SIZE = "(?:20|40|45)\\s?['’]\\s?(?:GP|HC|HQ|DC|DV)?";
   const _PAIR_RE = new RegExp("^(.*?)((?<![A-Za-z])(?:" + _CCY_ALL + ")|US\\$|[¥￥$€£])\\s?([\\d,]+(?:\\.\\d+)?)\\s*\\/\\s*([\\d,]+(?:\\.\\d+)?)\\s*(?:\\s|\\/|\\()\\s*(?:per\\s+)?(" + _PAIR_SIZE + ")\\s*\\/\\s*(" + _PAIR_SIZE + ")\\s*\\)?$", 'i');
@@ -724,6 +730,11 @@
       // パターンC（一般自由文・低確度）：金額・単位（/20GP・per 40HC）・数量（× 3台）・範囲（〜）・Min を読み取る。
       //  「海上運賃 USD 1,200 + BAF USD 300 + THC ¥48,000」のように「 + 」でつないだ 1 行は、項目ごとに分ける
       if (_BANK_RE.test(body) && !_findMoneyAll(body).length) return;   // 振込先の口座番号は金額ではない
+      if (_HEAD_SUBTOTAL_RE.test(body)) return;
+      if (!_findMoneyAll(body).length) {   // 重量・容積・航海番号のほかに数字（2 桁以上）が無い行は金額ではない
+        const rest = _dropMeasures(body);
+        if (rest !== body && !/\d{2,}/.test(rest)) return;
+      }
       let assumed = false;
       if (defCcy && !_findMoneyAll(body).length) {   // サブコンの既定の通貨があるときだけ、通貨の書かれていない数字も金額として読む
         const inj = _injectCcy(body, defCcy);
