@@ -23,12 +23,13 @@
     FR: 'FR', FL: 'FR', FLAT: 'FR', FLATRACK: 'FR',
   };
   const ALL = new Set(['CNTR', 'CNTRS', 'CTNR', 'CTNRS', 'CNT', 'CONTAINER', 'CONTAINERS', 'VAN', 'VANS', 'UNIT', 'コンテナ', '本']);
+  const SIZE_FT = /^(20|40|45)(FT|FEET|FOOT|フィート|F(?![RL])|')/;
   function norm(raw) {
     let v = String(raw == null ? '' : raw);
     try { v = v.normalize('NFKC'); } catch (e) {}
     v = v.replace(/[（(][^）)]*[）)]/g, '');            // 「20'RF（冷凍）」の（冷凍）を外す
     v = v.toUpperCase().replace(/[’‘′`´]/g, "'").replace(/\s+/g, '');
-    v = v.replace(/^(20|40|45)(FT|FEET|FOOT|F|')/, "$1'");   // 20FT・40F → 20'
+    v = v.replace(SIZE_FT, "$1'");   // 20FT・40F・40フィート → 20'（40FR・20FL のフラットラックの F は残す）
     v = v.replace(/[.,・/\\\-_]+$/g, '').replace(/[.\-_/]/g, '');
     return v;
   }
@@ -36,6 +37,21 @@
   function parseSpec(raw) {
     const n = norm(raw);
     if (!n) return null;
+    return strictSpec(n) || looseSpec(n);
+  }
+  // 「per 20'GP」「40'HQあたり」「毎 40HC」「PER CNTR」「40'HQ CNTR」「20' DRY VAN」「40'HQ/本」などの、よくある言い回し（2026-12・意地悪テスト）
+  //   前の「PER・EACH・@・毎」と後ろの「あたり・当たり・毎・につき」を外し、サイズの後ろの「CNTR・CONTAINER・コンテナ・VAN・SOC・COC・本」を外して読み直す。
+  //   「20'GP/日」「per 20'GP per day」のように、ほかの単位（日・DAY など）が残るものは対象外のまま（本数とそろえてはいけないため）
+  function looseSpec(n) {
+    let s = n.replace(/^(?:PER|EACH|EVERY|@|毎)+/, '');
+    s = s.replace(/(?:あたり|当たり|当り|につき|毎|PER|EACH)$/, '');
+    if (!s || s === n && !/(?:CNTRS?|CTNRS?|CONTAINERS?|コンテナ|VANS?|SOC|COC|本)$/.test(s)) return null;
+    s = s.replace(SIZE_FT, "$1'");
+    const m = s.match(/^((?:20|40|45)(?:'[A-Z]*?|[A-Z]+?))(?:CNTRS?|CTNRS?|CONTAINERS?|コンテナ|VANS?|SOC|COC|本)+$/);
+    if (m) s = m[1];
+    return strictSpec(s);
+  }
+  function strictSpec(n) {
     if (n === 'ALL') return { all: true };
     if (ALL.has(n)) return { all: true };
     if (n === 'TEU' || n === 'TEUS') return { teu: true };
