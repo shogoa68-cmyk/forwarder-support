@@ -326,4 +326,17 @@ r = p("サンプル保管料 総重量 1,500 KGS 3,000\nサンプル割増 重�
 chk('重量・航海番号の言葉があっても、ほかに数字が残る行は従来どおり読む（既定の通貨あり）', its(r).length === 4 && r.unread.length === 0, its(r));
 r = p("サンプル割増 重量 1,500KG以上 USD 50\nサンプル料 VOY 123 ¥700");
 chk('重量・航海番号があっても、通貨つきの金額がある行は従来どおり読む', its(r).length === 2 && its(r)[0].ccy === 'USD' && its(r)[0].price === 50 && its(r)[1].price === 700, its(r));
+const one = r => its(r).map(i => [i.name, i.qty, i.unit, i.ccy, i.price, i.note].join('|')).join(' ## ');
+r = p("40HQ JPY 41,000 41,000\n20‘ 20‘ JPY 31000\n20F 20F JPY 32000\n20‘ VAN JPY 33000");
+chk('品名の列がサイズだけの表の行（サイズ ＋ 単位の列／同じ金額の列）は、サイズを品名にして読む',
+  one(r) === "40HQ|1|40HQ|JPY|41000| ## 20’|1|20'|JPY|31000| ## 20F|1|20F|JPY|32000| ## 20’|1|VAN|JPY|33000|" && r.unread.length === 0, [one(r), r.unread]);
+r = p("20' USD 150\n\n20‘ 20‘ 31000");
+chk('サイズと金額 1 つだけの行・通貨の無い行は、従来どおり読めなかった行に出す', its(r).length === 0 && r.unread.length === 2, [one(r), r.unread]);
+r = p("サンプル割増 (SAMPLE / for 20' only)\n20' 20' USD 150");
+chk('サイズだけの行の直前に見出しの行があるときは、従来どおり見出しを品名にする', its(r).length === 1 && /^サンプル割増/.test(its(r)[0].name), one(r));
+r = p("サンプル作業料 12.5 RT JPY 4,000 50,000 課 / 20FT：MIN/¥60,000 40FT：MIN/¥90,000");
+chk('サイズごとに最低料金が 2 つある表の行は、どちらも元の書き方のまま備考に残す',
+  one(r) === "サンプル作業料|12.5|RT|JPY|4000|課 / 20FT：MIN/¥60,000 40FT：MIN/¥90,000", one(r));
+r = p("サンプル料 USD 30/R/T MIN USD 60 MIN USD 90\nサンプル保管 12.5 RT JPY 4,000 50,000 課 MIN/¥60,000");
+chk('最低料金が 2 つある行は両方を備考に残し、1 つの行は従来どおり', /Min 60 USD \/ Min 90 USD/.test(its(r)[0].note) && its(r)[0].price === 30 && its(r)[1].note === '課 / Min ¥60,000', one(r));
 process.exit(ok === C.length && ng === 0 ? 0 : 1);
