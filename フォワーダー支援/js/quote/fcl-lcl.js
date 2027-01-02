@@ -167,7 +167,16 @@
       '<div class="fl-note">※ 各パターンに記録した数量・見積書の表示/非表示・サブコンの含む/除外を反映した合計です（切替先の画面と一致）。⭐＝見積合計が最安。</div>';
   }
 
+  // force なしの呼び出し（updateTotals・物量の変更・見積を開くときなど、1 回の操作で何度も来る）は、
+  // 次の絵の直前に 1 回だけ描く。以前はその場で「パネルが見えているか」（offsetParent）を確かめていたため、
+  // 見積を開く途中で画面全体の配置を何度も計算させ、明細 60 行の見積を開く時間の約 3 分の 1 を使っていた（2027-01）。
+  let _flPend = 0;
   window.renderFclLcl = function (force) {
+    if (force) { if (_flPend) { cancelAnimationFrame(_flPend); _flPend = 0; } return _renderFclLcl(true); }
+    if (_flPend) return;
+    _flPend = requestAnimationFrame(() => { _flPend = 0; _renderFclLcl(false); });
+  };
+  function _renderFclLcl(force) {
     const box = $('flResult');
     if (!box) return;
     const panel = $('flPanel');
@@ -230,7 +239,7 @@
     box.innerHTML = html;
     const ed = $('flEdit'), has = !!(r.now && isFinite(r.now.lcl) && r.now.fcl); if (ed) { if (!has) ed.open = true; else if (!window._flHad) ed.open = false; } window._flHad = has;
     if (window.qrcRefresh) window.qrcRefresh();
-  };
+  }
 
   document.addEventListener('DOMContentLoaded', () => { try { window.renderFclLcl(); } catch (e) {} });
 })();

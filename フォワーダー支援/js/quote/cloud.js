@@ -3762,17 +3762,21 @@
     _resetQuoteDirty();           // 保存済み＝未保存なし
     _draftClear(savedId); _draftBarHide();   // 保存できたので、放置時の下書きは不要
 
-    quoteShowToast('💾 「' + name + '」を保存して作業終了しました', 'success', 3500);
     cloudListPresets();
-    // 保存後の遷移はユーザーに選ばせる（OK＝ダッシュボードへ／キャンセル＝この見積に留まる）
-    // 自由入力の保管：stay＝確認なしでこの案件に留まる／toDashboard＝確認なしでダッシュボードへ戻る
-    if (opts && opts.stay === true) return true;
-    if (opts && opts.toDashboard === true) { qpShowDashboard(); return true; }
-    setTimeout(() => {
-      if (confirm('💾 保存しました。\n📊 ダッシュボードに戻りますか？\n（キャンセル＝この見積を表示したまま）')) {
-        qpShowDashboard();
-      }
-    }, 150);
+    // 保存後の遷移：stay＝この案件に留まる／toDashboard＝ダッシュボードへ戻る。
+    // どちらでもないときは、この見積を表示したまま、お知らせに［📊 ダッシュボードへ］を出す。
+    // （以前はブラウザ標準の confirm で聞いていたが、閉じるまで画面全体が止まり、
+    //   速さの記録にも「押してから 5〜30 秒」と残っていたため、止まらないお知らせにした・2027-01）
+    if (opts && opts.toDashboard === true) {
+      quoteShowToast('💾 「' + name + '」を保存して作業終了しました', 'success', 3500);
+      qpShowDashboard(); return true;
+    }
+    if (opts && opts.stay === true) {
+      quoteShowToast('💾 「' + name + '」を保存して作業終了しました', 'success', 3500);
+      return true;
+    }
+    quoteShowToast('💾 「' + name + '」を保存しました', 'success', 8000,
+      { label: '📊 ダッシュボードへ', fn: () => qpShowDashboard() });
     return true;   // 保存できた
   }
 

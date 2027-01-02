@@ -126,6 +126,8 @@
   const _UNITCOL_WEAK_RE = /^(?:containers?|shipments?|trucks?)$/i;
   // 単位の列が「RT/日」「CBM/月」のように期間つきのとき（「保管料 RT/日 JPY 300」）は 1 つの単位にする
   const _PRE_UNITCOL2_RE = /(?:^|\s)((?:R\/T|RT|CBM|M3|KGS?|台|件|個|PLT)\s*\/\s*(?:日|DAY|週|WEEK|月|MONTH|期|年))\s*$/i;
+  // 品名の列がサイズだけの表の行「40HQ JPY 41,000 41,000」「20’ 20’ JPY 31,000」「20’ VAN JPY 33,000」
+  const _SIZE_ROW_RE = /^\s*((?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|RF|OT|FR)?|GP|HC|HQ|DC|DV|RF|OT|FR|FT|F))(?:\s+((?:20|40|45)\s*(?:['’]\s*(?:GP|HC|HQ|DC|DV|RF|OT|FR)?|GP|HC|HQ|DC|DV|RF|OT|FR|FT|F)|VAN|CNTR|台))?\s*$/i;
   const _CNTR_TAIL_RE  = /(?:^|\s)((?:20|40|45)\s*['’]?\s*(?:GP|HC|HQ|DC|DV|ST|RF|RH|OT|FR|FT))\s*$/i;
   const _fmtMoney = t => (t.ccy === 'JPY' ? '¥' : '') + t.v.toLocaleString('en-US') + (t.ccy === 'JPY' ? '' : ' ' + t.ccy);
 
@@ -151,6 +153,15 @@
     if (r && yen) r.parenNote = r.parenNote ? r.parenNote + ' / ' + yen : yen;
     return r;
   }
+  // 品名の列がサイズだけの表の行は、サイズを品名にする（単位の列があるか、後ろに同じ金額の列があるときだけ。ほかの文が続く行は読まない）
+  function _parseSizeRow(body) {
+    const toks = _findMoneyAll(body), tk = toks[0];
+    if (toks.length !== 1 || tk.hi != null || !(tk.v > 0)) return null;
+    const m = body.slice(0, tk.start).match(_SIZE_ROW_RE), post = body.slice(tk.end).trim();
+    if (!m || (post && !(/^[\d,]+(?:\.\d+)?$/.test(post) && Math.abs(_num(post) - tk.v) < 0.005)) || !(m[2] || post)) return null;
+    const nm = m[1].replace(/\s+/g, '');
+    return { name: nm, qty: 1, unit: (m[2] || nm).replace(/\s+/g, '').replace(/’/g, "'"), ccy: tk.ccy, price: tk.v, priceHi: null, minNote: '', parenNote: '', sizeRow: true };
+  }
   function _parseFreeSegCore(body, popts) {
     popts = popts || {};
     const toks = _findMoneyAll(body);
@@ -160,7 +171,7 @@
     toks.forEach(tk => {
       const mm = body.slice(0, tk.start).match(_MIN_PRE_RE);
       if (mm) {
-        nMin++; if (!minNote) minNote = 'Min ' + _fmtMoney(tk);
+        nMin++; minNote += (minNote ? ' / ' : '') + 'Min ' + _fmtMoney(tk);   // 2 つ以上あれば全部残す
         // 「(MIN USD 2,000)」のように括弧で始まる最低料金は、閉じ括弧まで取り除く
         //  （「)」だけが残ると、その前の「x 2」「× 3台」を数量として読めず、品名に残って単価も数量で割られていた）
         const s0 = tk.start - mm[0].length;
@@ -188,7 +199,9 @@
       const tol = main.ccy === 'JPY' && q % 1 !== 0 && a != null && a % 1 === 0 ? 0.9999 : 0.005;
       if (q > 0 && a != null && Math.abs(q * main.v - a) < tol && /[A-Za-z぀-ヿ一-鿿]/.test(tm[1])) {
         const nm = tm[1].replace(/^[（(]?\d{1,2}[.)）](?!\d)\s*/, '').replace(/[\s:：]+$/, '').trim() || tm[1].trim();
-        return { name: nm, qty: q, unit: tm[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote, parenNote: (am[2] || '').replace(/\s+/g, ' ').trim() };
+        // サイズごとに最低料金が 2 つ以上ある（「20FT：MIN/¥60,000 40FT：MIN/¥90,000」）ときは、どのサイズの最低料金か分かるよう元の書き方のまま備考へ
+        const rawMin = nMin >= 2 && cut.every(c => c[0] >= main.start) ? body.slice(main.end).replace(/^\s+[\d,.]+/, '') : '';
+        return { name: nm, qty: q, unit: tm[3].replace(/\s+/g, '').replace(/’/g, "'"), ccy: main.ccy, price: main.v, priceHi: null, minNote: rawMin ? '' : minNote, parenNote: (rawMin || am[2] || '').replace(/\s+/g, ' ').trim() };
       }
       // 金額の列が無い「品名 数量 単位/単位 通貨 単価 [注記]」（「待機料 1.5 時間/VAN JPY 4,000 発生時」）は、
       //  単位が「時間/VAN」「RT/日」のように / でつながるときだけ（＝単価と分かるとき）数量・単位に分け、後ろの文は備考へ
@@ -748,7 +761,7 @@
       }
       let produced = 0;
       segs.forEach((seg, si) => {
-        const r = _parseFreeSeg(seg, { qtyAsUnit: !!opts.qtyAsUnit });
+        const r = (!prevHead && _parseSizeRow(seg)) || _parseFreeSeg(seg, { qtyAsUnit: !!opts.qtyAsUnit });
         // 「OW (OVER WEIGHT / for 20' only)」の次の行が「20' USD 150」のように品名の無い金額だけなら、直前の見出しの行を品名にする
         if (r && r.price != null && segs.length === 1 && prevHead && !String(r.name || '').replace(_SIZE_ONLY_RE, '').trim()) {
           // 品名の位置に残ったサイズ（「20'」）は単位にする
@@ -758,7 +771,7 @@
           if (prevHead.uIdx >= 0 && unread[prevHead.uIdx] === prevHead.raw) unread.splice(prevHead.uIdx, 1);
         }
         if (!r || !r.name || r.price == null) return;
-        if (!/[A-Za-z぀-ヿ一-鿿]/.test(r.name)) return;   // 数字・記号だけの名前（日付・番号など）は項目にしない
+        if (!r.sizeRow && !/[A-Za-z぀-ヿ一-鿿]/.test(r.name)) return;   // 数字・記号だけの名前（日付・番号など）は項目にしない
         if (/^(以上|宜しく|よろしく|お願い|下記|毎度|拝啓|敬具)/.test(r.name)) return;
         produced++;
         pushItem({

@@ -157,9 +157,17 @@ const http = require('http'), fs = require('fs'), path = require('path');
   ok('「復元して編集」で編集中になり、下書きの内容が入る', !(await viewing(p)) && (await p.inputValue('#qf-customer')) === '復元する会社');
   ok('帯は消える・下書きは保存するまで残す', !(await p.$('#qmDraftBar')) && !!(await draftRaw(p)).c1);
   ok('未保存の入力として扱う（quoteIsDirty）', await p.evaluate(() => window.quoteIsDirty()));
+  const dlgS = []; const onDlgS = d => { dlgS.push(d.message()); d.dismiss().catch(() => {}); }; p.on('dialog', onDlgS);
   await p.evaluate(() => window.cloudSaveCurrent()); await p.waitForTimeout(900);
+  p.off('dialog', onDlgS);
   ok('保存すると下書きが消える', !(await draftRaw(p)).c1);
   ok('保存された値がサーバへ', await p.evaluate(() => window.__db.quote_presets[0].data.fields['qf-customer'] === '復元する会社'));
+  // 保存のあとは画面を止める確認の窓を出さず、お知らせに［📊 ダッシュボードへ］（2027-01）
+  ok('保存のあと、ブラウザの確認の窓を出さない', dlgS.length === 0, dlgS);
+  const stBtn = await p.$('#toast-container .toast-action');
+  ok('お知らせに［📊 ダッシュボードへ］・見積は表示したまま', !!stBtn && /ダッシュボードへ/.test(await stBtn.textContent()) && await p.evaluate(() => !document.getElementById('tab-quote-make').classList.contains('qp-dash')));
+  if (stBtn) { await stBtn.click(); await p.waitForTimeout(300); }
+  ok('押すとダッシュボードへ', await p.evaluate(() => document.getElementById('tab-quote-make').classList.contains('qp-dash')));
 
   // 案件を開いて（編集中・変更なし）ダッシュボードに戻り、検索欄を触っても「未保存」にならない（更新時の警告が出ない）
   await p.evaluate(() => window.cloudLoadPreset('c1')); await p.waitForTimeout(600);
