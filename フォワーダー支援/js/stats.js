@@ -419,8 +419,13 @@
       form = [...forms].sort().join('+');
     }
     t = t
+      // 意地悪テスト（2027-01）：数字と数字の間の「.」「/」「-」（1.5t・1/2・1-2）と、かなの後ろの長音「ー」（ビール／ビル）は残す。
+      // 消すと「1.5t」と「15t」、「ビール」と「ビル」が同じ読みになり、表記ゆれチェックが自動で別名にしてしまう
+      .replace(/(\d)\s*([.\/\\\-‐―ー])\s*(?=\d)/g, (m, d, c) => d + (c === '.' ? '\x04' : (c === '/' || c === '\\') ? '\x05' : '\x06'))
+      .replace(/([ぁ-ゖァ-ヺ])ー/g, '$1\x07')
       .replace(/[\s　・ー―\-\/\\.,，、。()「」『』"'“”]+/g, '')
-      .replace(/[ァ-ン]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+      .replace(/[ァ-ン]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+      .replace(/[\x04-\x07]/g, c => ({ '\x04': '.', '\x05': '/', '\x06': '-', '\x07': 'ー' })[c]);
     if (!t) return String(s == null ? '' : s).normalize('NFKC').toLowerCase();   // 全文が除去対象でも空キーにしない
     return form ? t + _FORM_SEP + form : t;
   }
